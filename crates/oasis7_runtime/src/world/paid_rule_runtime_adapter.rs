@@ -106,6 +106,10 @@ impl PaidRuleAdapterError {
             failure_audit,
         }))
     }
+
+    pub(in crate::world) fn into_budget(self) -> PaidRuleBudgetError {
+        self.0.budget
+    }
 }
 
 impl std::ops::Deref for PaidRuleAdapterError {

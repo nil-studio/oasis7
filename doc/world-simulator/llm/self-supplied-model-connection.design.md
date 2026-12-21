@@ -94,7 +94,9 @@ schema 2 的发送许可与共用操作生命周期保持同一事务：`not_sen
 
 浏览器复用固定同源 `/api/public/hosted-account/v2` 的 participant、entry-owner/control 与 entry-executor/control 网关；部署将 World Service、world/genesis、服务公钥、identity namespace 和 participant issuer 公钥固定注入 runtime config。网关沿用登录 Cookie、CSRF、owner/admission/read 授权与路由白名单，不接收模型凭证；浏览器保留原签名、核验 typed 世界回执，登录本身不授予 executor 权限。请求和响应受大小、总期限和取消限制。启用前核对三类既有网关能力，缺失时禁用；CSP 仅在启用浏览器 BYOK 时精确增加供应商域名。
 
-部署显式设置 `OASIS7_BROWSER_BYOK_ENABLED=1`；默认关闭，开启要求 participant-entry、owner-control、executor-control 三个既有启用标记均为 1，以及完整的既有 participant trust、issuer 与 identity namespace/epoch 配置。关闭标记后不注入浏览器信任配置，也不增加模型 CSP 域名。
+手动首局按[正式入口规则](../viewer/first-session-content-delivery.design.md#hosted-world-first-session)单独检查部署允许的 participant、owner、世界服务与信任配置。满足条件时，即使关闭模型功能也提供手动路径所需的已验证配置和查询、报价、提交能力。缺少必要配置则显示具体阻塞。手动路径不开放模型网关，不增设供应商 CSP 域名，也不要求先登记模型 executor。
+
+浏览器付费代办另须部署显式设置 `OASIS7_BROWSER_BYOK_ENABLED=1`；默认关闭，开启要求 participant-entry、owner-control、executor-control 三个既有启用标记均为 1，以及完整的既有 participant trust、issuer 与 identity namespace/epoch 配置。关闭标记后不注入模型专用配置，也不增加模型 CSP 域名。
 
 <a id="model-management-reconciliation"></a>
 

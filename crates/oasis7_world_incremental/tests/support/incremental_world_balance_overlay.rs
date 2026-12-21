@@ -1,15 +1,14 @@
 use super::*;
-use oasis7_formal_protocol::{
-    incremental_execution::{
-        AuthorityBinding, ExecutionParent, ExecutionTransaction, RootSetV1, TransactionLimits,
-        TransitionVerifier,
-    },
-    incremental_value::ValueNodeWriter,
+use crate::overlay_suite_support::{
+    default_field_overlay_tx_limits, make_parent_with_roots, reopen_cold_store_for_classes,
+    run_field_overlay_poison_case, seal_verify_and_persist_transition,
 };
+use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
 use oasis7_world_incremental::incremental_field_overlay::{
     WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1,
 };
 use std::path::Path;
+
 fn main_balance(id: &str, [a, b, c]: [u64; 3]) -> WorldBalanceRefV1<'_> {
     WorldBalanceRefV1::MainToken {
         account_id: id,
@@ -18,6 +17,7 @@ fn main_balance(id: &str, [a, b, c]: [u64; 3]) -> WorldBalanceRefV1<'_> {
         restricted_starter_claim_balance: c,
     }
 }
+
 fn node_balance(id: &str, [a, b, c]: [u64; 3]) -> WorldBalanceRefV1<'_> {
     WorldBalanceRefV1::NodeAsset {
         node_id: id,
@@ -26,6 +26,7 @@ fn node_balance(id: &str, [a, b, c]: [u64; 3]) -> WorldBalanceRefV1<'_> {
         total_burned_credits: c,
     }
 }
+
 fn expected_summary(balance: WorldBalanceRefV1<'_>) -> WorldBalanceReadV1 {
     match balance {
         WorldBalanceRefV1::MainToken {
@@ -52,6 +53,7 @@ fn expected_summary(balance: WorldBalanceRefV1<'_>) -> WorldBalanceReadV1 {
         },
     }
 }
+
 fn expected_identity(balance: Option<WorldBalanceRefV1<'_>>) -> &str {
     match balance {
         Some(WorldBalanceRefV1::MainToken { account_id, .. }) => account_id,
@@ -59,26 +61,7 @@ fn expected_identity(balance: Option<WorldBalanceRefV1<'_>>) -> &str {
         None => "",
     }
 }
-struct CancelAfterPut<'a, W> {
-    inner: &'a mut W,
-    armed: &'a Cell<bool>,
-    cancelled: &'a Cell<bool>,
-    put: &'a Cell<bool>,
-}
-impl<W: ValueNodeWriter> ValueNodeWriter for CancelAfterPut<'_, W> {
-    fn put_node(
-        &mut self,
-        id: [u8; 32],
-        bytes: ReservedValue<Vec<u8>>,
-    ) -> Result<(), ValueTreeError> {
-        self.inner.put_node(id, bytes)?;
-        if self.armed.get() {
-            self.put.set(true);
-            self.cancelled.set(true);
-        }
-        Ok(())
-    }
-}
+
 pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u8>]) {
     use WorldBalanceFieldV1 as F;
     let original_main = main_balance(" 原\0é ", [0, u64::MAX, 17]);
@@ -96,27 +79,12 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
         let store =
             IncrementalPageStore::open(path, memory.clone(), compression, MemoryClass::Ordinary)
                 .unwrap();
-        let mut root_set = RootSetV1::empty("world-balances".into(), [3; 32]).unwrap();
-        *root_set
-            .state
-            .iter_mut()
-            .find(|r| r.namespace == Ns::Business)
-            .unwrap() = StateRootV1::from_canonical_bytes(&roots[0]).unwrap();
-        let parent = ExecutionParent {
-            commit: [4; 32],
-            roots: root_set,
-            authority: AuthorityBinding {
-                token: [5; 32],
-                epoch: 7,
-            },
-        };
+        let parent = make_parent_with_roots(
+            "world-balances",
+            [StateRootV1::from_canonical_bytes(&roots[0]).unwrap()],
+        );
         let live = parent.fence().unwrap();
-        let limits = TransactionLimits {
-            max_reads: 24,
-            max_writes: 8,
-            max_facts: 4,
-            max_pending_node_bytes: 4 << 20,
-        };
+        let limits = default_field_overlay_tx_limits();
         let state = store
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
@@ -197,12 +165,12 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                             key,
                             expected,
                             after,
-                            max_current_identity_bytes: 128
+                            max_current_identity_bytes: 128,
                         },
                         &mut read,
                         &mut write,
                         &guard,
-                        &live
+                        &live,
                     )
                     .unwrap_or_else(|e| panic!("balance update {field:?}/{key}: {e:?}")),
                     changed
@@ -219,8 +187,15 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                 }
             }
         }
-        let guard = tx.guard();
-        let sealed = tx.seal(&guard, &live, 1).unwrap();
+        let sealed = seal_verify_and_persist_transition(
+            tx,
+            &live,
+            &parent,
+            &store,
+            physical(),
+            &memory,
+            &mut writer,
+        );
         assert_eq!(sealed.record.reads.len(), 8);
         assert_eq!(sealed.record.writes.len(), 4);
         assert!(
@@ -230,20 +205,6 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                 .iter()
                 .all(|w| w.namespace == Ns::Business)
         );
-        let verifier = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        let verified = TransitionVerifier {
-            parent: &parent,
-            operation: [6; 32],
-            source: &verifier,
-            memory: &memory,
-            class: MemoryClass::Ordinary,
-            max_pending_node_bytes: 4 << 20,
-        }
-        .verify(&sealed.record)
-        .unwrap();
-        assert_eq!(verified.record.after, sealed.record.after);
         assert_eq!(
             parent
                 .roots
@@ -265,17 +226,6 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                 .leaf_count,
             8
         );
-        for node in &verified.new_nodes {
-            let charge = memory
-                .reserve(node.bytes.len(), MemoryClass::Ordinary)
-                .unwrap();
-            writer
-                .put_node(
-                    *blake3::hash(&node.bytes).as_bytes(),
-                    charge.retain(node.bytes.clone()),
-                )
-                .unwrap();
-        }
         let same_length_wrong_identity = " WRONG! ";
         assert_eq!(
             same_length_wrong_identity.len(),
@@ -286,9 +236,6 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
             expected_identity(Some(original_main)).as_bytes()
         );
         for case in 0..26 {
-            let state = store
-                .state_session(physical(), MemoryClass::Ordinary)
-                .unwrap();
             let mut case_parent = parent.clone();
             if (16..25).contains(&case) {
                 *case_parent
@@ -298,238 +245,149 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                     .find(|r| r.namespace == Ns::Business)
                     .unwrap() = StateRootV1::from_canonical_bytes(&roots[case - 15]).unwrap();
             }
-            let case_live = case_parent.fence().unwrap();
-            let alien = MemoryBudget::new(32 << 20, 1 << 20).unwrap();
-            let foreign = if case == 8 {
-                Some(
-                    ExecutionTransaction::begin(
-                        case_parent.clone(),
-                        [9; 32],
-                        &state,
-                        &memory,
-                        limits,
-                    )
-                    .unwrap()
-                    .guard(),
-                )
-            } else {
-                None
-            };
-            let mut tx =
-                ExecutionTransaction::begin(case_parent, [7; 32], &state, &memory, limits).unwrap();
-            let cancelled = Cell::new(false);
-            let armed = Cell::new(false);
-            let put = Cell::new(false);
-            let read_checks = Cell::new(0usize);
-            let write_checks = Cell::new(0usize);
-            let cancel_at = Cell::new(None::<usize>);
-            let mut cancel_writer = CancelAfterPut {
-                inner: &mut writer,
-                armed: &armed,
-                cancelled: &cancelled,
-                put: &put,
-            };
-            {
-                let mut read = WorldFieldOverlayContextV1 {
-                    transaction: &mut tx,
-                    values: ValueReadContext {
-                        source: &values,
-                        memory: &memory,
-                        class: MemoryClass::Ordinary,
-                        io: &mut logical(),
-                    },
-                    key_work: &mut SemanticKeyBudget {
-                        bytes_remaining: 8192,
-                    },
-                    semantic_bytes: 1024,
-                    record_bytes: 8192,
-                    take_state_error: || {
-                        state
-                            .take_read_error()
-                            .map(|_| ValueTreeError::Invalid("state page failure"))
-                    },
-                    cancelled: || {
-                        read_checks.set(read_checks.get() + 1);
-                        cancelled.get()
-                    },
-                };
-                let mut write = MemberRecordWriteContext {
-                    sink: &mut cancel_writer,
-                    memory: &memory,
-                    io: &mut logical(),
-                    key_work: &mut SemanticKeyBudget {
-                        bytes_remaining: 8192,
-                    },
-                    limits: MemberRecordLimitsV1 {
-                        semantic_bytes: 1024,
-                        payload_bytes: 160,
-                        record_bytes: 8192,
-                    },
-                    cancelled: || {
-                        if let Some(at) = cancel_at.get() {
-                            write_checks.set(write_checks.get() + 1);
-                            write_checks.get() >= at
-                        } else {
-                            false
-                        }
-                    },
-                };
-                let stale = read.transaction.guard();
-                assert!(
-                    change_world_balance_overlay_v1(
+            run_field_overlay_poison_case!(
+                store: store,
+                values: values,
+                writer: writer,
+                memory: memory,
+                case_parent: case_parent,
+                limits: limits,
+                payload_bytes: 160,
+                foreign_op: (case == 8).then_some([9; 32]),
+                case: case,
+                |case_live, alien, foreign, read, write, cancelled, armed, put, read_checks, write_checks, cancel_at| {
+                    let stale = read.transaction.guard();
+                    assert!(
+                        change_world_balance_overlay_v1(
+                            WorldBalanceChangeV1 {
+                                field: F::NodeAsset,
+                                key: "node-map",
+                                expected: Some(original_node),
+                                after: Some(node_balance("prefix", [1, 2, 3])),
+                                max_current_identity_bytes: 128,
+                            },
+                            &mut read,
+                            &mut write,
+                            &stale,
+                            &case_live,
+                        )
+                        .unwrap()
+                    );
+                    if case == 25 {
+                        let before = read_checks.get();
+                        let mut output = io::sink();
+                        assert_eq!(
+                            read_world_balance_overlay_v1(
+                                F::MainToken,
+                                "main-map",
+                                &mut read,
+                                128,
+                                &mut output,
+                            )
+                            .unwrap(),
+                            Some(expected_summary(original_main))
+                        );
+                        let count = read_checks.get() - before;
+                        assert!(count > 0);
+                        cancel_at.set(Some(count + 1));
+                    }
+                    let guard = if case == 8 {
+                        foreign.unwrap()
+                    } else if case == 7 {
+                        stale
+                    } else {
+                        read.transaction.guard()
+                    };
+                    let expected = match case {
+                        0 => None,
+                        1 => Some(main_balance(same_length_wrong_identity, [0, u64::MAX, 17])),
+                        2 => Some(main_balance(" 原\0é ", [1, u64::MAX, 17])),
+                        3 => Some(main_balance(" 原", [0, u64::MAX, 17])),
+                        4 => Some(main_balance(" 原\0é extra", [0, u64::MAX, 17])),
+                        5 => Some(node_balance(" 原\0é ", [0, u64::MAX, 17])),
+                        _ => Some(original_main),
+                    };
+                    let after = if case == 6 {
+                        Some(node_balance("next", [7, 8, 9]))
+                    } else if case == 25 {
+                        expected
+                    } else {
+                        Some(new_main)
+                    };
+                    if case == 9 {
+                        write.memory = &alien;
+                    }
+                    if case == 10 {
+                        read.values.class = MemoryClass::Recovery;
+                    }
+                    if case == 12 {
+                        write.limits.payload_bytes = 31;
+                    }
+                    if case == 13 {
+                        read.values.io.nodes_remaining = 0;
+                    }
+                    if case == 14 {
+                        cancelled.set(true);
+                    }
+                    if case == 15 {
+                        armed.set(true);
+                    }
+                    let result = change_world_balance_overlay_v1(
                         WorldBalanceChangeV1 {
-                            field: F::NodeAsset,
-                            key: "node-map",
-                            expected: Some(original_node),
-                            after: Some(node_balance("prefix", [1, 2, 3])),
-                            max_current_identity_bytes: 128
+                            field: F::MainToken,
+                            key: "main-map",
+                            expected,
+                            after,
+                            max_current_identity_bytes: if case == 11 { 0 } else { 128 },
                         },
                         &mut read,
                         &mut write,
-                        &stale,
-                        &case_live
-                    )
-                    .unwrap()
-                );
-                if case == 25 {
-                    let before = read_checks.get();
-                    let mut output = io::sink();
-                    assert_eq!(
-                        read_world_balance_overlay_v1(
-                            F::MainToken,
-                            "main-map",
-                            &mut read,
-                            128,
-                            &mut output
-                        )
-                        .unwrap(),
-                        Some(expected_summary(original_main))
+                        &guard,
+                        &case_live,
                     );
-                    let count = read_checks.get() - before;
-                    assert!(count > 0);
-                    cancel_at.set(Some(count + 1));
-                }
-                let guard = if case == 8 {
-                    foreign.unwrap()
-                } else if case == 7 {
-                    stale
-                } else {
-                    read.transaction.guard()
-                };
-                let expected = match case {
-                    0 => None,
-                    1 => Some(main_balance(same_length_wrong_identity, [0, u64::MAX, 17])),
-                    2 => Some(main_balance(" 原\0é ", [1, u64::MAX, 17])),
-                    3 => Some(main_balance(" 原", [0, u64::MAX, 17])),
-                    4 => Some(main_balance(" 原\0é extra", [0, u64::MAX, 17])),
-                    5 => Some(node_balance(" 原\0é ", [0, u64::MAX, 17])),
-                    _ => Some(original_main),
-                };
-                let after = if case == 6 {
-                    Some(node_balance("next", [7, 8, 9]))
-                } else if case == 25 {
-                    expected
-                } else {
-                    Some(new_main)
-                };
-                if case == 9 {
-                    write.memory = &alien;
-                }
-                if case == 10 {
-                    read.values.class = MemoryClass::Recovery;
-                }
-                if case == 12 {
-                    write.limits.payload_bytes = 31;
-                }
-                if case == 13 {
-                    read.values.io.nodes_remaining = 0;
-                }
-                if case == 14 {
-                    cancelled.set(true);
-                }
-                if case == 15 {
-                    armed.set(true);
-                }
-                let result = change_world_balance_overlay_v1(
-                    WorldBalanceChangeV1 {
-                        field: F::MainToken,
-                        key: "main-map",
-                        expected,
-                        after,
-                        max_current_identity_bytes: if case == 11 { 0 } else { 128 },
-                    },
-                    &mut read,
-                    &mut write,
-                    &guard,
-                    &case_live,
-                );
-                assert!(result.is_err(), "case {case}");
-                if case <= 4 {
-                    assert!(matches!(
-                        result,
-                        Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Invalid(
-                            "world balance expected value"
-                        )))
-                    ));
-                }
-                if case == 5 || case == 6 {
-                    assert!(matches!(
-                        result,
-                        Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Invalid(
-                            "world balance value type"
-                        )))
-                    ));
-                }
-                if case == 15 {
-                    assert!(put.get());
-                    assert!(matches!(
-                        result,
-                        Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Cancelled))
-                            | Err(WorldFieldOverlayErrorV1::Member(MemberRecordError::Value(
-                                ValueTreeError::Cancelled
+                    assert!(result.is_err(), "case {case}");
+                    if case <= 4 {
+                        assert!(matches!(
+                            result,
+                            Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Invalid(
+                                "world balance expected value"
                             )))
-                    ));
+                        ));
+                    }
+                    if case == 5 || case == 6 {
+                        assert!(matches!(
+                            result,
+                            Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Invalid(
+                                "world balance value type"
+                            )))
+                        ));
+                    }
+                    if case == 15 {
+                        assert!(put.get());
+                        assert!(matches!(
+                            result,
+                            Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Cancelled))
+                                | Err(WorldFieldOverlayErrorV1::Member(MemberRecordError::Value(
+                                    ValueTreeError::Cancelled
+                                )))
+                        ));
+                    }
+                    if case == 25 {
+                        assert_eq!(write_checks.get(), cancel_at.get().unwrap());
+                        assert!(matches!(
+                            result,
+                            Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Cancelled))
+                        ));
+                    }
                 }
-                if case == 25 {
-                    assert_eq!(write_checks.get(), cancel_at.get().unwrap());
-                    assert!(matches!(
-                        result,
-                        Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Cancelled))
-                    ));
-                }
-            }
-            let guard = tx.guard();
-            assert!(
-                tx.seal(&guard, &case_live, 1).is_err(),
-                "case {case} retained a sealable prefix"
             );
         }
         sealed.record.after.clone()
     };
-    for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
-        let memory = MemoryBudget::new(
-            4 << 20,
-            if class == MemoryClass::Recovery {
-                3 << 20
-            } else {
-                1 << 20
-            },
-        )
-        .unwrap();
-        let store = IncrementalPageStore::open(path, memory.clone(), compression, class).unwrap();
-        let _output = memory.reserve(8192, class).unwrap();
-        let _filler = if class == MemoryClass::Recovery {
-            Some(
-                memory
-                    .reserve((1 << 20) - memory.used(), MemoryClass::Ordinary)
-                    .unwrap(),
-            )
-        } else {
-            None
-        };
+    reopen_cold_store_for_classes(path, compression, true, |class, memory, store| {
         let reader = Reader {
-            store: &store,
-            memory: &memory,
+            store,
+            memory,
             class,
             state_io: physical(),
         };
@@ -578,5 +436,5 @@ pub(super) fn exercise(path: &Path, compression: PageCompression, roots: &[Vec<u
                 assert_eq!(output, expected_identity(expected).as_bytes());
             }
         }
-    }
+    });
 }

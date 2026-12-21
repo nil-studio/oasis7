@@ -97,7 +97,7 @@ Trace ID: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef
 - 验证方法：[LH-LOCALE](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-locale)、[LH-FALLBACK](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-fallback)、[LH-ACCESSIBILITY](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-accessibility)及 [PW-FRESHNESS](../../testing/manual/pixel-world-visualization-validation.manual.md#pw-freshness)，同候选逐项核桌面/窄屏/低高度、200%/IME、当前身份与恢复状态。
 - 实现状态：部分实现
 - 实现与验证依据：[Runtime gameplay快照生产](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L345-L455)→[snapshot到玩家摘要](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_feedback_module.js#L332-L380)→[snapshot/summary输入host](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L44-L65)→[世界HUD目标/blocker/next入口](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L315-L350)及[同一原回执读取](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L231-L273)构成真实生产/读取链；[双语locale选择与fallback](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_locale_preferences_module.js#L68-L78)与[Web世界host与图形失败文本/恢复](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/pixel_world_host.jsx#L1255-L1325)支持双语及图形失效保留目标/回执的直接子范围。
-- 基线：`B-4f6f` / `B-3c0a`（[共同基线](#surface-shared-review-baselines)）。
+- 基线：`B-4f6f` / `B-3c0a`（[共同基线][d1]）。
 - 剩余范围：设计已分别规定布局重排/四个锚点、语言与字体降级、连接/权限/原结果的组合语义；实际各 Web/native/适用相邻表面是否完整实现、当前状态消费者、目标设备可读性与真实下一步仍须逐项实施核验，不能写成仅欠测试。
 
 - 要求：在受支持 viewport、语言和连接状态下，玩家必须能找到当前目标、主要 blocker、最近可信反馈和下一决策或恢复入口；呈现变化不得改写权限或世界结果。
@@ -121,7 +121,7 @@ Trace ID: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64
 - 验证方法：[LH-OUTCOME O1/O3][surf-lh-out]、[H05 独立审校][surf-lh-rev]及 [Viewer QA 清单](../../world-simulator/viewer/viewer-manual.manual.md#target-qa-evidence-checklist)，分别核当前模式未支持、权限阻塞、原件未知和断连的叠加；无查询能力时保留受阻/安全返回。
 - 实现状态：部分实现
 - 实现与验证依据：[模式/就绪拒绝代码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/control_blocking.rs#L482-L527)生产 `llm_mode_required`/`llm_init_failed`；[实际发送前gate及请求状态](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/legacy_core.js#L1207-L1297)区分 blocked、unsupported-before-send 与 queued，[状态读取和可读解释](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_feedback_module.js#L475-L553)区分 accepted 等待 committed、`world_constraint`、rejected 及 completed；[FeedbackCard 实际界面](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L491-L516)与[gameplay 执行状态实际界面](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/viewer_app.jsx#L2575-L2602)消费独立状态（非仅凭 enum 存在）。
-- 基线：`B-4f6f` / `B-3c0a`（[共同基线](#surface-shared-review-baselines)）。
+- 基线：`B-4f6f` / `B-3c0a`（[共同基线][d1]）。
 - 剩余范围：仍须核验各入口实际能力、原请求持久恢复/授权 lookup 与消费者接线，验证断连/刷新/迟到不改变原结果或创造第二次效果；历史局部 pending 实现与当前真实行为应按各候选独立复核。
 
 - 要求：当当前模式不支持某行动、权限/规则阻塞或请求已被接受时，surface 必须与连接中断和未确认请求区分，并给出适用的替代、等待、返回或重新验证路径。
@@ -150,7 +150,7 @@ Trace ID: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6
 
 - 适用条件：适用于正式玩家表面的个人行动反馈及其重连、刷新和身份切换。
 - 要求：产品必须依据经确认的当前身份展示该玩家有权读取的行动反馈；无关玩家或匿名请求的失败不得覆盖、追加到或暴露为本人的个人反馈。匿名请求可以获得自身有权获得的拒绝说明，但不能借请求中的身份声明影响已鉴权玩家。
-- 理由：保留本人结果、避免误判和私有反馈泄露（细化上位承诺见[本节共同说明](#surface-shared-review-baselines)）。
+- 理由：保留本人结果、避免误判和私有反馈泄露（细化上位承诺见[本节共同说明][d1]）。
 - 专业权威：[玩家反馈归属合同](../../world-simulator/viewer/viewer-control-plane-split-live-playback.prd.md#player-scoped-gameplay-feedback)；产品经历见[反馈归属设计](player-readable-surface-continuity.design.md#player-feedback-ownership)。
 - 验收：[AC-AGENT-SURFACE-003](#ac-agent-surface-003)。
 
@@ -173,12 +173,12 @@ Trace ID: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4
 - 验证方法：控制面合法鉴权后的精确 builder code 矩阵，结合 [LH-REVIEW H03a/H05][surf-lh-rev]、[LH-OUTCOME O3][surf-lh-out]及 [LH-PLAYER](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md#lh-player)的真实原因/下一步独立对照；所有实际 surface 均按同候选取证。
 - 实现状态：部分实现
 - 实现与验证依据：[合法鉴权后builder错误码保真](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/gameplay_submit_api.rs#L275-L295)当前直接返回 `err.code`/`err.message`，不再把该分支统一改写为 `invalid_request`（属 HTTP adapter 切片，非所有失败类型的玩家恢复体验）；历史 [PR #2485 review](https://github.com/nil-studio/oasis7/pull/2485#discussion_r3614431998) 保留原问题语境。
-- 基线：`B-4f6f` / `B-3c0a`（[共同基线](#surface-shared-review-baselines)）。
+- 基线：`B-4f6f` / `B-3c0a`（[共同基线][d1]）。
 - 剩余范围：仍须实施/核对各正式入口实际接线、权限下的可读内容、翻译/缺译表现及世界结果；既有 HTTP adapter 静态事实不代签全入口恢复或真实玩家理解。
 
 - 适用条件：适用于本人有权获得的行动拒绝与失败说明。
 - 要求：产品必须保留足以区分修正输入、重新确认身份或权限、补齐世界条件、等待或安全停止的失败含义；已有明确原因不能统一降成“请求错误”或“请重连”。原因不足或结果未知时如实说明，不能编造成功、失败细节或必然有效的重试。
-- 理由：减少无效重试并让玩家继续决策（细化上位承诺见[本节共同说明](#surface-shared-review-baselines)）。
+- 理由：减少无效重试并让玩家继续决策（细化上位承诺见[本节共同说明][d1]）。
 - 专业权威：[行动错误语义合同](../../world-simulator/viewer/viewer-control-plane-split-live-playback.prd.md#gameplay-error-code-contract)；产品经历见[可操作拒绝设计](player-readable-surface-continuity.design.md#actionable-rejection)。
 - 验收：[AC-AGENT-SURFACE-004](#ac-agent-surface-004)。
 
@@ -201,12 +201,12 @@ Trace ID: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d
 - 验证方法：[PF-01～06](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#preflight-applicability-validation)要求独立导出全入口清单、固定同 cut 对照真实准入、非 canonical/估计反例、漂移/乱序、无玩法/实际配置写入、认证/控制元数据按原合同独立核验与原请求未知；依 [LH-REVIEW H03b][surf-lh-rev]核文本，不将文案核对代签真实资格一致。
 - 实现状态：部分实现
 - 实现与验证依据：[CollectData共同授权和资格计算](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/collect_data.rs#L113-L164)确认 Preflight/Submit 消费同一请求及 `data_collection_preflight`，blocked 时拒绝；[精确签名请求测试](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/tests/auth_actions_collect_data.rs#L855)为已读测试定义；[原交付 #2485](https://github.com/nil-studio/oasis7/pull/2485) 在 source `cac54892196bfd304401cebc6bb70d2b3ea3d681` 报告局部测试通过，不能代签当前全部受支持行动。
-- 基线：`B-4f6f` / `B-3c0a`（[共同基线](#surface-shared-review-baselines)）。
+- 基线：`B-4f6f` / `B-3c0a`（[共同基线][d1]）。
 - 剩余范围：设计已覆盖安全替代候选、Prompt 配置预览、CollectData、精炼、排产/原生建厂、运输、售电/续航、Product、市场、fragment、治理/战争与社会预览并区分仅估计或当前无提交项；各实际受支持入口的 authority/参数/共享准入、消费者接线及组合运行仍待实施验证。
 
 - 适用条件：仅适用于已提供提交前检查的受支持行动，不要求所有行动新增检查入口。
 - 要求：对同一经确认身份、同一行动意图与同一权威世界状态，检查对共享资格条件的判断必须与提交时的资格校验一致；无法确认身份或权威状态时明确不可确认或阻塞。检查不得被表达为行动已接受、已执行或已结算，也不保证状态变化后的提交成功。
-- 理由：玩家能够依据检查选择下一步，同时理解观察与行动之间的变化风险（细化上位承诺见[本节共同说明](#surface-shared-review-baselines)）。
+- 理由：玩家能够依据检查选择下一步，同时理解观察与行动之间的变化风险（细化上位承诺见[本节共同说明][d1]）。
 - 专业权威：[CollectData 检查与提交合同](../../world-simulator/viewer/viewer-control-plane-split-live-playback.prd.md#collect-data-preflight-contract)；产品经历见[检查与提交边界](player-readable-surface-continuity.design.md#preflight-submission-boundary)。
 - 验收：[AC-AGENT-SURFACE-005](#ac-agent-surface-005)。
 
@@ -315,3 +315,4 @@ Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34；承接[REQ-AGENT-SURFA
 
 [r1]: prd.md#5-done：成功标准与验收
 [r2]: ../../world-simulator/viewer/viewer-localization-and-context-help.design.md#help-submit-blocked
+[d1]: #surface-shared-review-baselines

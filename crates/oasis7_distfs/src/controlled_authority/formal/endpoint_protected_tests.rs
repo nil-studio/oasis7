@@ -27,7 +27,7 @@ fn oracle_idle_is_retryable_but_started_frames_are_bounded() {
         .unwrap();
     assert_eq!(recv::<u8>(&mut server), Ok(None));
     client.write_all(&[0]).unwrap();
-    assert!(recv::<u8>(&mut server).is_err());
+    assert_eq!(recv::<u8>(&mut server), Err(()));
 }
 
 fn send(stream: &mut TcpStream, reply: &SignedMonotonicOracleReplyV1) -> Result<(), ()> {
@@ -121,11 +121,13 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
         verify_formal_qualified(&second, &fixture.authority, Some(&first), None).unwrap();
     let (pending_input, pending_material) = fixture.frozen(&second_verified, 34);
     primary.store.fault = Some(1);
-    assert!(
-        primary
-            .freeze(pending_input.clone(), pending_material.clone())
-            .is_err()
-    );
+    assert!(matches!(
+        primary.freeze(pending_input.clone(), pending_material.clone()),
+        Err(FormalError::Io(_)
+            | FormalError::FencingUnproven
+            | FormalError::Invalid(_)
+            | FormalError::Rollback(_))
+    ));
     drop(primary);
     let mut primary = open(EndpointRole::Primary, &primary_oracle);
     assert!(primary.freeze(pending_input, pending_material).is_ok());
@@ -150,34 +152,43 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
     );
     let mut wrong = response.body.clone();
     wrong.minimum.record_id = h(235);
-    assert!(
+    assert!(matches!(
         super::super::native_rpc::verify_formal_rpc_checkpoint(
             &wrong,
             &fixture.authority,
             EndpointRole::Primary
-        )
-        .is_err()
-    );
+        ),
+        Err(FormalError::Invalid(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
+    ));
     wrong = response.body.clone();
     wrong.ancestry[0][0] ^= 1;
-    assert!(
+    assert!(matches!(
         super::super::native_rpc::verify_formal_rpc_checkpoint(
             &wrong,
             &fixture.authority,
             EndpointRole::Primary
-        )
-        .is_err()
-    );
+        ),
+        Err(FormalError::Invalid(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
+    ));
     wrong = response.body.clone();
     wrong.ancestry.clear();
-    assert!(
+    assert!(matches!(
         super::super::native_rpc::verify_formal_rpc_checkpoint(
             &wrong,
             &fixture.authority,
             EndpointRole::Primary
-        )
-        .is_err()
-    );
+        ),
+        Err(FormalError::Invalid(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
+    ));
     let checkpoint = primary.checkpoint().unwrap();
     let seal = primary.seal_epoch(&h(231), 2, &checkpoint).unwrap();
     assert!(
@@ -196,7 +207,7 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
     );
     let mut unsigned = seal.clone();
     unsigned.protected_signature = None;
-    assert!(
+    assert!(matches!(
         verify_epoch_seal(
             &unsigned,
             &TrustedFencingPolicyV1 {
@@ -207,9 +218,9 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
                     .authorized_fencing_resource_bindings
                     .clone()
             }
-        )
-        .is_err()
-    );
+        ),
+        Err(FencingError::Invalid(_) | FencingError::FencingUnproven)
+    ));
     let index_path = fixture
         .pdir
         .join("formal-objects-v1")
@@ -328,11 +339,10 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
     assert!(query_memory.used() > 0);
     drop(missing);
     assert_eq!(query_memory.used(), retained_minimum_bytes);
-    assert!(
-        client
-            .query_data_bounded(&h(250), &query_memory, &query_work, &mut || true,)
-            .is_err()
-    );
+    assert!(matches!(
+        client.query_data_bounded(&h(250), &query_memory, &query_work, &mut || true),
+        Err(FormalError::Invalid(_) | FormalError::Io(_))
+    ));
     assert_eq!(query_memory.used(), retained_minimum_bytes);
 
     let restored = client
@@ -452,27 +462,33 @@ fn simulated_remote_protected_signer_qualifies_reopens_and_seals_without_local_r
     let before_pin = historical_client(second_verified.head())
         .locate_native_position(1, &fixture.authority, &fixture.authority, None)
         .unwrap();
-    assert!(before_pin.service_read_anchor(&later_trusted).is_err());
-    assert!(
-        historical_client(first.head())
-            .restore_native_at(
-                &FormalHeadRefV1 {
-                    position: 1,
-                    record_id: h(250)
-                },
-                &fixture.authority,
-                &fixture.authority,
-                None
-            )
-            .is_err()
-    );
+    assert!(matches!(
+        before_pin.service_read_anchor(&later_trusted),
+        Err(FormalError::Invalid(_) | FormalError::Conflict(_) | FormalError::Rollback(_))
+    ));
+    assert!(matches!(
+        historical_client(first.head()).restore_native_at(
+            &FormalHeadRefV1 {
+                position: 1,
+                record_id: h(250)
+            },
+            &fixture.authority,
+            &fixture.authority,
+            None
+        ),
+        Err(FormalError::Invalid(_)
+            | FormalError::Conflict(_)
+            | FormalError::HistoryUnavailable(_))
+    ));
     expected_corruption.store(true, std::sync::atomic::Ordering::Release);
     fs::write(&index_path, b"corrupt-authenticated-index").unwrap();
-    assert!(
-        client
-            .restore_native_current(&fixture.authority, None, None)
-            .is_err()
-    );
+    assert!(matches!(
+        client.restore_native_current(&fixture.authority, None, None),
+        Err(FormalError::Invalid(_)
+            | FormalError::Io(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_))
+    ));
     fs::write(&index_path, original_index).unwrap();
     stop.store(true, std::sync::atomic::Ordering::Release);
     let _ = TcpStream::connect(address);
@@ -585,13 +601,13 @@ fn read_endpoint_ready_address(child: &mut EndpointChild) -> Result<std::net::So
         Err(RecvTimeoutError::Disconnected) => {
             let kill = child.kill();
             let status = child.wait();
-            let reader_failed = reader.join().is_err();
+            let reader_failed = matches!(reader.join(), Err(_));
             return Err(format!(
                 "endpoint readiness reader disconnected (panicked={reader_failed}); kill={kill:?}; exit={status:?}"
             ));
         }
     };
-    if reader.join().is_err() {
+    if matches!(reader.join(), Err(_)) {
         let kill = child.kill();
         let status = child.wait();
         return Err(format!(
@@ -876,7 +892,13 @@ fn signed_rpc_server_rejects_request_dto_when_raw_frame_alone_fits() {
         fixture.authority.definition().world.genesis_head().unwrap(),
     )
     .unwrap();
-    assert!(client.query(&h(250)).is_err());
+    assert!(matches!(
+        client.query(&h(250)),
+        Err(FormalError::Invalid(_)
+            | FormalError::Io(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_))
+    ));
     server.join().unwrap();
 }
 

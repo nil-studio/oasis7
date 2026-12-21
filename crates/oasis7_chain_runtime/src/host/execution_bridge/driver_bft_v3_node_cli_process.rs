@@ -54,7 +54,10 @@ pub(super) fn run(
             }
         }
     };
-    assert!(Instant::now() < deadline, "shipping child exceeded its deadline");
+    assert!(
+        Instant::now() < deadline,
+        "shipping child exceeded its deadline"
+    );
     let stderr = fs::read_to_string(stderr_path).unwrap_or_else(|error: io::Error| {
         panic!("could not read shipping child diagnostics: {error}")
     });

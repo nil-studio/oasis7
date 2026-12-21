@@ -126,6 +126,31 @@ impl<R> PagedActionWorld<R> {
             && manifest.genesis_ref.as_deref() == Some(genesis_digest)
             && manifest.chain_id == chain_id
     }
+    pub fn memory_budget(&self) -> &MemoryBudget {
+        &self.state().memory
+    }
+    pub fn active_rule_binding(&self) -> Option<&super::ActiveRuleBinding> {
+        self.state().world.active_rule_binding()
+    }
+    pub fn clear_active_rule_binding(&mut self) {
+        self.state_mut().world.clear_active_rule_binding();
+    }
+    pub fn set_active_rule_binding(
+        &mut self,
+        binding: super::ActiveRuleBinding,
+    ) -> Result<(), PagedActionError> {
+        if let super::ActiveRuleBinding::GovernedPlan(ref plan) = binding
+            && !plan.uses_budget(&self.state().memory)
+        {
+            return Err(PagedActionError::Invalid(
+                "VerifiedActiveRulePlan must share PagedActionWorld MemoryBudget pool",
+            ));
+        }
+        self.state_mut()
+            .world
+            .set_active_rule_binding(binding)
+            .map_err(|_| PagedActionError::Invalid("ActiveRuleBinding manifest validation failed"))
+    }
 }
 impl<R> Drop for PagedActionWorld<R> {
     fn drop(&mut self) {
@@ -533,7 +558,7 @@ pub(in crate::world) mod raw_command_worker_tests;
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
-// dark: #9175. Capability-gated runtime rule-plan budget adapter source before production cutover.
+// keep(dead_code): capability-gated runtime RulePlan worker call budget settlement helpers
 #[allow(dead_code)]
 #[path = "paid_rule_call_budget.rs"]
 pub(in crate::world) mod rule_call_budget;

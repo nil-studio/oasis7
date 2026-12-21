@@ -151,15 +151,6 @@ pub fn validate_committed_payload_metadata_v1<B: ConsensusPayloadBodyViewV1>(
     Ok(())
 }
 
-#[path = "consensus_action_wire_layout.rs"]
-mod layout;
-pub use layout::{
-    ConsensusPayloadOwnedLayoutV1, canonical_intent_result_owned_layout_v1,
-    capability_invocation_context_owned_layout_v1, legacy_payload_owned_layout_v1,
-    runtime_payload_owned_layout_v1, task_cleanup_request_owned_layout_v1,
-    task_closed_owned_layout_v1,
-};
-
 // Dark #8337: native strict candidate; wire into the complete owner or retire.
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "consensus_action_wire_strict.rs"]

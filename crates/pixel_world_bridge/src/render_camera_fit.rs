@@ -90,19 +90,17 @@ pub(super) fn maybe_auto_fit_camera(runtime: &mut BevyRuntimeState, width: f64, 
             points.push(point);
         }
     }
-    if modern {
-        // These positions already passed the authorized overlay projector.
-        // A historical event anchor remains historical; this does not follow it.
-        for visual in render_state
-            .industry_aggregates
-            .iter()
-            .chain(&render_state.world_events)
+    for visual in render_state
+        .spatial_crises
+        .iter()
+        .chain(&render_state.site_beacons)
+        .chain(render_state.industry_aggregates.iter().filter(|_| modern))
+        .chain(render_state.world_events.iter().filter(|_| modern))
+    {
+        if let Some(point) =
+            to_canvas_point_unsnapped(&visual.pos, world_bounds, width, height, &base_camera)
         {
-            if let Some(point) =
-                to_canvas_point_unsnapped(&visual.pos, world_bounds, width, height, &base_camera)
-            {
-                points.push(point);
-            }
+            points.push(point);
         }
     }
     if points.is_empty() {

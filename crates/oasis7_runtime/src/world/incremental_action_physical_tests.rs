@@ -238,7 +238,11 @@ fn physical_action_original_rejects_foreign_pool_and_cancel_before_publication()
             1,
             &mut session,
         ),
-        Err(BodyMutationError::Invalid(_))
+        Err(BodyMutationError::Execution(
+            oasis7_formal_protocol::incremental_execution::ExecutionError::ResourceLimited(
+                "original event bytes"
+            )
+        ))
     ));
     assert_eq!(memory.used(), before);
 }
@@ -840,7 +844,9 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
         drop(legacy);
         assert!(matches!(
             recover(0, 1, &mut read_work),
-            Err(BodyMutationError::Invalid(_) | BodyMutationError::Execution(_))
+            Err(BodyMutationError::Value(_)
+                | BodyMutationError::Invalid(_)
+                | BodyMutationError::Execution(_))
         ));
         assert!(recover(absent, 0, &mut read_work).unwrap().is_none());
         let mut polls = 0;

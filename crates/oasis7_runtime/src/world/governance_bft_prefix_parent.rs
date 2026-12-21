@@ -1,7 +1,7 @@
 //! Continue a genuinely H-anchored BFT prefix without replacing its cold
 //! controlled-history reader or borrowing H's policy for later authorization.
 use super::*;
-use oasis7_formal_protocol::bft::VerifiedFormalBftPrefixV1;
+use oasis7_formal_bft::VerifiedFormalBftPrefixV1;
 
 impl World {
     /// The prefix proves consensus ancestry, not execution. The caller must

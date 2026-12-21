@@ -6,7 +6,7 @@
 - 上位产品 PRD：[`prd.md`](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-12-17
+- Last reviewed：2026-12-20
 - 公开状态权威：[`README.md`][r1]
 - 专业域权威：[`doc/game/prd.md`](../../game/prd.md)、[`doc/world-runtime/prd.md`][r2]、[`doc/world-simulator/prd.md`][r3]、[`doc/testing/prd.md`][r4]
 
@@ -75,7 +75,7 @@ Trace ID: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251
 - 验收：[AC-ENTRY-PERFORMANCE-001][r32]
 - 系统设计状态：已覆盖
 - 系统设计依据：[显示投影与调度](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-render-projection)。
-- 基线：[`B-ebae` / `B-fb15`](#entry-perf-shared-baselines)。
+- 基线：[`B-ebae` / `B-fb15`][d1]。
 - 实现状态：部分实现
 - 实现与验证依据：在[`B-fb15` 与 PR #4909](#entry-perf-shared-baselines) 上实现有界显示白名单、普通 JSON/版本化 Rust 输入、同帧最新更新及相同显示派生复用；Host 回归覆盖 telemetry/tick、实体删除、可见性失效及回执处理；真实 Chrome 在 1440×1000、390×844 稀疏只读样例中显示 WebGL 画布并完成选择。
 - 后续实现范围：稳定身份排序与关键语义优先裁剪已补齐，输入与输出均缩减可选标记并保留源计数；可见标签总数 100、每项 128 个 Unicode 标量；Targets 分页限制同时挂载行数，完整授权搜索、计数与选择仍可达。
@@ -97,7 +97,7 @@ Trace ID: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae
 - 验收：[AC-ENTRY-PERFORMANCE-002][r31]
 - 系统设计状态：已覆盖
 - 系统设计依据：[资源交付与恢复](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-payload-delivery)。
-- 基线：[`B-ebae` / `B-fb15`](#entry-perf-shared-baselines)。
+- 基线：[`B-ebae` / `B-fb15`][d1]。
 - 实现状态：部分实现
 - 实现与验证依据：在[`B-fb15` 与 PR #4909](#entry-perf-shared-baselines) 上实现精简 WASM feature/发布符号、SHA-256 寻址和 gzip artifact、服务器编码协商与 immutable 公共资源缓存（稳定 JS/CSS 保持 revalidation，HTML 保留原运行时注入）；Loader 每次验证解码 bytes，仅损坏缓存自动重取一次并提供资源阶段与失败重试，打包与 HTTP/loader 回归验证内容、编码及失败边界。
 - 后续实现范围：每 attempt 的 manifest/payload/reload 下载和读 body 共享 30 秒预算，hash/compile/init 共享独立 10 秒预算，重试使用独立实例并拒绝过期结果；同步初始化超时只能在返回后检测，不能据此承诺阻塞期间界面仍及时响应。
@@ -159,7 +159,7 @@ Trace ID: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264
 
 - 要求：玩家入口必须明确其 primary mode、当前阶段、受支持能力和证据范围；viewer、pure_api、observer 或 blocked 结论不得由 alias、provider、deployment 或 session context 隐式推导或互相代签。
 - 验收：[AC-ENTRY-MODE-001][r37]
-- Hosted Viewer 的[首访试玩](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#trial-first)属于进入正式世界前的本机教学。玩家可用自然语言委托临时机器人，默认使用本机已就绪的端侧 AI，支持浏览器直连时也可主动使用自己的 DeepSeek Key 付费执行。机器人观察、规划并逐步执行，玩家可停止、改目标或手动接续；存档和账号选择延后到看到结果时。它沿用 viewer 展示面，不增加一种世界接入模式；按[教学隔离与转入](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#viewer-trial)分别核对端侧决策、单次付费授权、记录归属和正常准入，教学完成不能作为公开开放、真实首产或模型接入验收的证据。
+- Hosted Viewer 的[本机身份入口](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#trial-first)直接使用正式世界，沿用 `viewer`。在[正常登记与准入](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#viewer-trial)后核对真实玩家归属、可操作画面与[首局结果](../world-rules-core-gameplay/first-session-and-continuation.prd.md)。不要求提供模型 Key。绑定保护、异机控制接续、实际产物与模型代办分别取证。缺失准入、控制或渲染能力时明确对应阻塞，不得退回独立教学，或用模拟结果宣告就绪。
 - 适用范围：`viewer`/`pure_api` 入口的唯一模式、阶段、能力及独立证据表达。
 - 系统设计状态：已覆盖
 - 系统设计依据：[逐账号首次绑定与恢复](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)承接首次注册/返回与失败恢复；[Launcher 状态与双语文案][r9]承接交付表面可见的模式与阶段边界（只打开真实支持目标，不新增 `pure_api` 启动入口，不从链 observer 推导玩家模式）；[Viewer 入口/会话/世界组合][r11]与[Live/Playback 上下文](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md#uiux-live-playback-context)定义 `viewer` 的当前身份、阶段和受限能力；[正式 API 入口适用映射][r14]逐声明 `pure_api` 组合接收唯一 mode、实际消费者、协商能力和独立证据（SDK、CLI、HTTP 等组件与 primary mode 分开）。
@@ -241,7 +241,7 @@ Trace ID: O7-REQ-bafbce55-b1f3-414c-98e8-2cb5e70e6d1e
 - 系统设计依据：[支持入口与结果](../../readme/governance/player-support-and-service-lifecycle.design.md#support-entry-results)承接实际路径、结果文案和说明的采用；Launcher 的传输、门控及回落沿原反馈专业合同。
 - 实现状态：部分实现
 - 实现与验证依据：[runtime 请求构造](../../../crates/oasis7_chain_runtime/src/host/feedback_submit_api.rs)；原 `crates/oasis7_client_launcher/src/feedback_window.rs`（native 反馈窗口，已移除/已下线）、`crates/oasis7_client_launcher/src/feedback_entry.rs`（native 提交与本地回落，已移除/已下线）、`crates/oasis7_client_launcher/src/feedback_window_web.rs`（Web 反馈窗口，已移除/已下线）曾有各自门控与结果消费（仅历史源码审读，不代表同候选 UI 或网络验收）。
-- 基线：2026-11-03（[`B-d210`](#entry-preview-feedback-shared-baseline)）。
+- 基线：2026-11-03（[`B-d210`][d2]）。
 - 剩余范围：后续活跃候选仅按正式支持入口、Web `viewer` 与受支持控制面代理核验可用性、提交结果与恢复组合；本地文件和远端受理不等于人工已经接收处理。
 - 验收：[AC-ENTRY-PREVIEW-FEEDBACK-001][r27]。
 
@@ -265,8 +265,8 @@ Trace ID: O7-REQ-9bd3819f-e0fa-489c-9f36-6dd2f415f9ef
 - 系统设计状态：已覆盖
 - 系统设计依据：[分流、处置与复核](../../readme/governance/player-support-and-service-lifecycle.design.md#support-triage-review)承接真实分类、职责、处置理由、下一步和新证据复核；不新增自动工单协议或第六种 Issue 类型。
 - 实现状态：未核实
-- 实现与验证依据：已有[渠道升级方法](../../readme/governance/readme-moltbook-liveops-runbook.md#8-升级矩阵)和专业验证入口；本轮未取得当前 preview 的实际反馈、处置、重验与结果告知记录，不能由方法存在推定闭环已执行。
-- 基线：2026-11-03（[`B-d210`](#entry-preview-feedback-shared-baseline)）。
+- 实现与验证依据：已有[渠道升级方法](../../readme/governance/readme-moltbook-liveops-runbook.md#8-升级矩阵)与[分流与复核核对手册][r15]（含 `sample-candidate-A` 桌面推演），且[内测候选门禁历史证据](../../testing/evidence/closed-beta-candidate-release-gate-2026-03-22.md)体现了 QA 门禁阻断纪律；但证据库尚未取得真实外部 preview 轮次的 `Blocking / Opportunity / Idea` 分流台账、owner 处置与重验结果记录，不能由方法或桌面案例存在推定闭环已执行。
+- 核对日期与基线：2026-12-20 主干 [`b94d76d8`][d4] 对照手册与证据库复核（保留原 2026-11-03 [`B-d210`][d2] 基线）。
 - 剩余范围：当前候选的有效信号分流、owner 接收、受影响 gate 重验及实际处置结果须分别留证；其他渠道不能由单一渠道记录代签。
 - 验收：[AC-ENTRY-PREVIEW-FEEDBACK-002][r26]。
 
@@ -291,7 +291,7 @@ Trace ID: O7-REQ-eb290f7e-b49e-42dc-ba88-016ed9c87808
 - 系统设计依据：[支持数据边界](../../readme/governance/player-support-and-service-lifecycle.design.md#support-data-boundaries)承接最小内容、各路径数据流、公开告知与误传处置；本地诊断和 DistFS 数据合同仍由原专业 authority 拥有。
 - 实现状态：部分实现
 - 实现与验证依据：[缺陷模板](../../../.github/ISSUE_TEMPLATE/defect.yml)提示不上传凭据/敏感日志；原 `crates/oasis7_client_launcher/src/feedback_entry.rs`（本地反馈处理，已移除/已下线）曾包含 allowlist 及有界诊断；[反馈公开读取](../../../crates/oasis7_distfs_feedback/src/feedback.rs)保留追加历史（上述源码与模板存在不证明所有输入均已脱敏或误传资料可删除）。
-- 基线：2026-11-03（[`B-d210`](#entry-preview-feedback-shared-baseline)）。
+- 基线：2026-11-03（[`B-d210`][d2]）。
 - 剩余范围：本次告知的实际采用、各候选公开内容检查及误传处置仍待验证；统一保留/删除政策与未提供的私密入口不由本条虚构为已具备。
 - 验收：[AC-ENTRY-PREVIEW-FEEDBACK-003][r25]。
 
@@ -322,8 +322,8 @@ Trace ID: O7-REQ-a0b94d0f-456c-4702-8933-2232fdf0a544
 - 系统设计状态：部分覆盖
 - 系统设计依据：[发行材料与适用性](../../readme/governance/player-support-and-service-lifecycle.design.md#support-release-materials)承接内容输入、责任和缺项判定；实际商店/地区及相关专业执行尚须分别核实。
 - 实现状态：未核实
-- 实现与验证依据：已有 README、官网和候选发行要求；尚无本条完整范围的同候选渠道材料和专业核定记录。仓库内容可访问不证明全球发行许可。
-- 基线：2026-11-04（[基线 `B-f4f8`](#entry-support-lifecycle-shared-baselines)）。
+- 实现与验证依据：已有 README、官网、[发行材料核对手册][r12]（`RM01–RM05` 桌面核对）及[public-testnet 公开声明边界复核](../../testing/evidence/public-testnet-claims-boundary-review-2026-07-06.md)；但现有证据仅覆盖 `public_testnet` 技术声明边界，尚无具体商店/地区的年龄分级、服务协议、素材权利核验包与受众签收记录，仓库内容可访问不证明全球发行许可。
+- 核对日期与基线：2026-12-20 主干 [`b94d76d8`][d4] 对照手册与证据库复核（保留原 2026-11-04 [基线 `B-f4f8`][d3]）。
 - 剩余范围：具体候选的渠道/地区/受众选择、适用材料实际准备和核定、当前对外入口采用与验收。
 - 验收：[AC-ENTRY-RELEASE-MATERIALS-001][r24]。
 
@@ -349,8 +349,8 @@ Trace ID: O7-REQ-cd283368-58dd-4538-93a8-7dae3cb2de79
 - 关联专业依赖：[原反馈分流][r13]、[敏感材料与数据边界][r6]及[运营责任与容量](../../readme/governance/player-support-and-service-lifecycle.design.md#support-capacity-cost)保留各自职责。
 - 设计验证方法：[CM01–07][r7]分别核对批评、重复内容、规则内损失与独立骚扰、敏感误传、证据不足、利益冲突及复核不可达。
 - 实现状态：未核实
-- 实现与验证依据：已有公开 Issue 和渠道回流方法；未取得各渠道已采用本规则、具备相应权限或完成真实处置/复核的记录。
-- 基线：[`B-4c80` / `B-f4f8`](#entry-support-lifecycle-shared-baselines)。
+- 实现与验证依据：已有公开 Issue、渠道回流方法及[社区处置核对手册][r7]（`CM01–CM07` 桌面推演样例）；尚未取得各外部渠道正式采纳社区行为规则、版主权限名册或真实处罚通知与利益冲突回避复核的执行留档。
+- 核对日期与基线：2026-12-20 主干 [`b94d76d8`][d4] 对照手册与证据库复核（保留原 [`B-4c80` / `B-f4f8`][d3] 基线）。
 - 剩余范围：公开规则采用、实际管理和复核人员、可用权限、敏感报告的安全受理能力及真实案例验证；不承诺逐条答复或统一响应时限。
 - 验收：[AC-ENTRY-COMMUNITY-001][r33]。
 
@@ -376,8 +376,8 @@ Trace ID: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9
 - 关联专业依赖：[实际反馈数据路径与误传处置][r6]区分 Launcher 本地包、GitHub、DistFS 原件/公开视图和复制记录，不产生新的身份或世界权限。
 - 设计验证方法：[DR01–07][r8]核对到期、目的提前完成、有效例外、正文/历史/备份差异、请求者无权及逾期未处置。
 - 实现状态：未核实
-- 实现与验证依据：现有 Launcher 本地反馈、GitHub 和 DistFS 路径能力不同；本条没有新增私密入口、自动删除或全网擦除实现，当前技术边界见[原反馈数据合同](../../readme/governance/player-support-and-service-lifecycle.design.md#support-data-boundaries)。
-- 基线：[`B-4c80` / `B-f4f8`](#entry-support-lifecycle-shared-baselines)。
+- 实现与验证依据：现有 Launcher 本地反馈、GitHub 和 DistFS 路径能力不同（拆包后底层边界见 [`oasis7_distfs_feedback/feedback.rs`](https://github.com/nil-studio/oasis7/blob/b94d76d8868f4be7e390ebebd1fb10088dd46986/crates/oasis7_distfs_feedback/src/feedback.rs) 追加式墓碑与 [`oasis7_chain_runtime/feedback_submit_api.rs`](https://github.com/nil-studio/oasis7/blob/b94d76d8868f4be7e390ebebd1fb10088dd46986/crates/oasis7_chain_runtime/src/host/feedback_submit_api.rs) 7 天签名 TTL），且已有[保留与数据请求核对手册][r8]（`DR01–DR07` 桌面演练）与[数据与误传核对][r17]；但本条未新增私密入口、自动删除或全网擦除实现，当前技术边界见[原反馈数据合同][r6]，尚未取得生产运营副本到期清理或用户数据请求的真实处置记录。
+- 核对日期与基线：2026-12-20 主干 [`b94d76d8`][d4] 拆包源码与手册/证据库复核（保留原 [`B-4c80` / `B-f4f8`][d3] 基线）。
 - 剩余范围：当前持有资料、访问权限、政策告知采用、各渠道实际请求与处置验证；未知平台/地区的法定义务须按实际范围核定，不能由本条代签。
 - 验收：[AC-ENTRY-SUPPORT-DATA-001][r30]。
 
@@ -476,3 +476,7 @@ Trace refs: O7-REQ-96d24911-2209-4606-999e-545e4cd10fe9；承接[REQ-ENTRY-SUPPO
 [r35]: #req-entry-mode-001
 [r36]: #ac-entry-mode-002
 [r37]: #ac-entry-mode-001
+[d1]: #entry-perf-shared-baselines
+[d2]: #entry-preview-feedback-shared-baseline
+[d3]: #entry-support-lifecycle-shared-baselines
+[d4]: https://github.com/nil-studio/oasis7/blob/b94d76d8868f4be7e390ebebd1fb10088dd46986/Cargo.toml

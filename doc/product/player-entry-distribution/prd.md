@@ -15,7 +15,7 @@
 
 本文只组合玩家从了解产品到进入、安装、验证受支持技术预览的路径。根 `README.md` 是公开当前状态与 claim envelope 的唯一权威；Viewer、Launcher、发行资产与访问模式的实现合同由 `world-simulator` 专业域拥有。
 
-账号接入组合依赖[免邮箱注册与多凭证账号合同](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md)：推荐通行密钥，邮箱保持可选；账号创建、世界准入与运行时绑定分别验收。实现候选与虚拟认证器证据不自动升级公开就绪结论。
+托管网页按[账号与玩家身份合同](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#trial-first)以本机身份开始正式游戏，已有账号可直接登录。推荐用通行密钥保护当前账号，邮箱可选。分别验收本机回访、世界准入、原玩家归属、控制接续和实际操作。单凭账号登录或虚拟认证器验证不得开放换机续玩的承诺。
 
 ### 活跃产品专题
 
@@ -168,7 +168,7 @@ QA 关联会话变化、原请求、实际查询返回、权威结果及其资�
 | SC-8 | producer_system_designer / viewer_engineer / runtime_engineer / qa_engineer / liveops_community | PRD-WORLD_SIMULATOR-020 / PRD-WORLD_SIMULATOR-042 / PRD-WORLD_RUNTIME-014 / PRD-TESTING-003 | `doc/world-simulator/prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 真实发行资产覆盖兼容继续、写入前失败且可验证回退、未知或可能写入时阻止降级三类样例，并核对版本、平台、primary mode、候选资产、备份来源与权威状态非回退边界 | test_tier_full |
 | SC-9 | producer_system_designer / runtime_engineer / agent_engineer / viewer_engineer / blockchain_ops_engineer / qa_engineer | PRD-P2P-004 / PRD-P2P-023 / PRD-P2P-029 / PRD-WORLD_RUNTIME-001 / PRD-WORLD_RUNTIME-003 / PRD-WORLD_SIMULATOR-039 / PRD-WORLD_SIMULATOR-041 / PRD-WORLD_SIMULATOR-046 / PRD-TESTING-003 | `doc/p2p/prd.md`; `doc/world-runtime/prd.md`; `doc/world-simulator/prd.md`; `doc/testing/prd.md`; `doc/product/player-entry-distribution/access-modes-and-release-readiness.prd.md`; `doc/product/world-infrastructure/prd.md`; `doc/product/world-rules-core-gameplay/prd.md` | [SC-9-U1–U5 组合样例](#player-session-unknown-outcome-acceptance)：提交后丢回复、重新认证、原请求查询/幂等重试、查询受阻及错误归属；区分尚未决定与既定执行续接，核对 Agent 授权先于或晚于会话失效时的单次效果、无越权新提交、无自动续权，以及 Viewer 玩家可读状态、`pure_api` 结构化状态与原 receipt 的同义结果 | test_tier_full |
 | SC-10 | viewer_engineer / runtime_engineer / qa_engineer | PRD-WORLD_SIMULATOR-039 / PRD-WORLD_RUNTIME-003 / PRD-TESTING-003 | `doc/world-simulator/prd.md`; `doc/world-runtime/prd.md`; `doc/testing/prd.md` | 每个受支持平台上的错误 checksum、缺失/不可完成核对与重新取得正确候选的安装前负例；核对结果、可用恢复路径，以及不改写本地状态、不恢复世界 authority/receipt 的组合核对 | test_tier_required |
-| SC-11 | viewer_engineer / game_visual_interaction_designer / qa_engineer；模块维护者维护、发布责任人复核 | PRD-SITE-012 | `doc/site/prd.md`；[既有 deck 合同](../../site/prd.md#prd-site-012)、[AC-15](../../site/prd.md#ac-15)、[AC-16](../../site/prd.md#ac-16)、[AC-17](../../site/prd.md#ac-17) | [原专业验证入口](../../site/prd.md#validation-site-012)：docs hub / deck 入口、静态链接、导航和状态文案核对；双语/hash/键盘触控与页面比较沿原设计，当前未执行 | test_tier_required |
+| SC-11 | viewer_engineer / game_visual_interaction_designer / qa_engineer；模块维护者维护、发布责任人复核 | PRD-SITE-012 | `doc/site/prd.md`；[既有 deck 合同][r2]、[AC-15](../../site/prd.md#ac-15)、[AC-16](../../site/prd.md#ac-16)、[AC-17](../../site/prd.md#ac-17) | [原专业验证入口](../../site/prd.md#validation-site-012)：docs hub / deck 入口、静态链接、导航和状态文案核对；双语/hash/键盘触控与页面比较沿原设计，当前未执行 | test_tier_required |
 
 ### 5.2 首写与升级的系统设计承接
 

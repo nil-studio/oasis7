@@ -6,17 +6,15 @@ use oasis7_bft_protocol::{
         BftProposalHeaderV3, BftVotePhaseV3, BftVoteV3, BftVoteValueV3,
     },
 };
+use oasis7_formal_bft::{
+    BFT_FORMAL_EXECUTION_DOMAIN_V1, BftHeaderHeightScheduleV3, BftProfileTargetV2,
+    BftSchedulePolicyV2, FormalBftCertifiedHeaderV3, FormalBftExecutionCommitmentV1,
+    verify_formal_bft_handoff_v2,
+};
 use oasis7_formal_fixture_support::fixtures;
-use oasis7_formal_protocol::{
-    bft::{
-        BFT_FORMAL_EXECUTION_DOMAIN_V1, BftHeaderHeightScheduleV3, BftProfileTargetV2,
-        BftSchedulePolicyV2, FormalBftCertifiedHeaderV3, FormalBftExecutionCommitmentV1,
-        verify_formal_bft_handoff_v2,
-    },
-    controlled_authority::formal::{
-        self as formal, FormalCompletionBranchV1, InitialActivationTrustV1, ProfileHandoffV1,
-        VerifiedFormalReadAnchorV1,
-    },
+use oasis7_formal_protocol::controlled_authority::formal::{
+    self as formal, FormalCompletionBranchV1, InitialActivationTrustV1, ProfileHandoffV1,
+    VerifiedFormalReadAnchorV1,
 };
 
 use crate::authority_commit_verifier::{

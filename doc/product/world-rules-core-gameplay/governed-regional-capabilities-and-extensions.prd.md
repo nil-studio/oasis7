@@ -83,7 +83,7 @@ Trace ID: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8
 - 实现状态：部分实现
 - 系统设计依据：[micro_depot 有限库存生命周期](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.design.md#micro-depot-measured-lifecycle)与[当前提交及原结果接收](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.design.md#micro-depot-current-submission-recovery)承接当前采纳的代表性有限设施循环：压力/不足照实可读、报价不预留、明确提交时始终重验、有限服务、维护/耗尽、零退款回收和全额新装；原请求、领域事件与当前合法恢复分层，hash 不替代当前校验，内核 action/event 不冒作正式 API 的 operation（不升级为全部设施或未来持续供给）。
 - 系统设计验证方法：[设施操作方法](../../testing/manual/agent-runtime-self-playtest.manual.md#micro-depot-operation-validation)的 MD01–04 按原件身份、当前条件单变量漂移、独立资源账本、丢回复和当前读权分别核对。
-- 实现与验证依据：已交付 `micro_depot` v2 的单次 commissioning、有限库存服务、耗尽后 upkeep 拒绝和 destructive reclaim（消耗型设施切片）：[micro_depot.rs#L485-L612](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/simulator/kernel/micro_depot.rs#L485-L612)、[#L667-L920](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/simulator/kernel/micro_depot.rs#L667-L920)、[#L922-L1013](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/simulator/kernel/micro_depot.rs#L922-L1013)；测试定义：[micro_depot_measured_supply.rs#L90-L151](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/simulator/tests/micro_depot_measured_supply.rs#L90-L151)（审读记录见[`B-ef28 / B-25b3`](#gr-shared-review-baselines)）。
+- 实现与验证依据：已交付 `micro_depot` v2 的单次 commissioning、有限库存服务、耗尽后 upkeep 拒绝和 destructive reclaim（消耗型设施切片）：[micro_depot.rs#L485-L612](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/simulator/kernel/micro_depot.rs#L485-L612)、[#L667-L920](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/simulator/kernel/micro_depot.rs#L667-L920)、[#L922-L1013](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/simulator/kernel/micro_depot.rs#L922-L1013)；测试定义：[micro_depot_measured_supply.rs#L90-L151](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/simulator/tests/micro_depot_measured_supply.rs#L90-L151)（审读记录见[`B-ef28 / B-25b3`][r16]）。
 - 基线：2026-11-05 设计补核 `B-25b3` / 2026-10-15 实现 `B-ef28`（[共同基线][r16]）。
 - 剩余范围：仅 `micro_depot` 单次消耗型设施有代码核对；区域压力仍为 opaque reference，当前正式 adapter、持久原操作关联及玩家入口仍待核验；正式压力生产者、补货/epoch reset 与其他设施沿原专业 PRD 后续范围管理。
 
@@ -110,8 +110,8 @@ Trace ID: O7-REQ-ce8c31b1-5294-4acd-a65f-2012bcbef911
 - 系统设计依据：[玩家发布 authority](../../world-runtime/module/player-published-entities.design.md#ppe-publication-authority)保留完整 payload、当前 owner/审批角色与权威提交；[普通类型与稳定身份](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-identity)、[授权合取](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-authority)、[实际消费者](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-consumers)共同承接已采纳 Recipe/Product/Factory 的发布、安装、激活及实际能力使用；不能用验证结果、registry active 或旧批准代签实际世界效果。
 - 相关专业依赖：合取 GR-010 的[许可使用边界](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-license)（主责及验证沿原合同）。
 - 验证方法：[GEL-PF01](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-publication)、[GEL-PF02](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-factory)、[GEL-PF03](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-product)、[GEL-PF04](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-license)及[恢复/预算][r11]分别核真实类型、原身份/资金、当前消费者和拒绝零效果。
-- 实现与验证依据：已核玩家发布闭环的实际 Apply 路径（重读 exact artifact 当前 owner 与审批人当前 role binding，复核 reviewed manifest/profile commitment 与 append-only profile 前置后提交 module/profile/release）：[release_support.rs#L129-L444](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/world/module_actions/release_support.rs#L129-L444)；测试定义：[module_action_loop_regressions.rs#L346-L560](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/tests/module_action_loop_regressions.rs#L346-L560)（共同 prepared publication 与 `9f332f29` 消费者补核见[`B-bab8 / B-4f6f`](#gr-shared-review-baselines)）。
-- 基线：[`B-4f6f` / `B-bab8`](#gr-shared-review-baselines)。
+- 实现与验证依据：已核玩家发布闭环的实际 Apply 路径（重读 exact artifact 当前 owner 与审批人当前 role binding，复核 reviewed manifest/profile commitment 与 append-only profile 前置后提交 module/profile/release）：[release_support.rs#L129-L444](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/world/module_actions/release_support.rs#L129-L444)；测试定义：[module_action_loop_regressions.rs#L346-L560](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/tests/module_action_loop_regressions.rs#L346-L560)（共同 prepared publication 与 `9f332f29` 消费者补核见[`B-bab8 / B-4f6f`][r16]）。
+- 基线：[`B-4f6f` / `B-bab8`][r16]。
 - 剩余范围：实际 grant/binding、全入口当前守卫、完整来源/索引、许可及原生效果适配、正式消费者与同候选组合仍须实现和验证；任何新增工业类型须沿原四阶段明确支持，不能以未知类型名称取得能力。
 
 - 要求：扩展批准只提供受限准入资格；每次发布或激活都必须按当前授权、能力范围和世界前置重新校验，不能以技术构建成功、旧 receipt 或本地缓存替代权威生效。
@@ -137,8 +137,8 @@ Trace ID: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965
 - 系统设计依据：[玩家发布有限回滚](../../world-runtime/module/player-published-entities.design.md#ppe-rollback-disposition)保留 exact artifact 冻结新准入，[工业许可生命周期][r19]拥有许可和已发生收益；[普通类型处分](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-disposition)、[升级与单次替代](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-upgrade)、[原请求与同代恢复](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-recovery)承接已采纳类型的期限、限制、退出与原义务；无已声明合法最小路径时保留真实 blocked/未知责任，不没收资产、重做旧完成/付款或并行复活重叠授权。
 - 相关专业依赖：[完整影响闭包预算](../../world-runtime/runtime/governed-extension-lifecycle.design.md#extension-ordinary-budget)约束实际处分/替代（沿 GR-002 接收及原主责）。
 - 验证方法：[GEL-PF05](../../testing/manual/governed-extension-lifecycle.manual.md#gel-pf-exit-upgrade)与[GEL-PF06][r11]并联 `GEL-PF02`/`PF03` 的独立资产/工作账，核单一原结果、当前授权、存量义务与无双重价值。
-- 实现与验证依据：已核有限 rollback 选择“仅停止新的发布/激活”（恢复目标 instance 与 FROM exact module/version/hash 的 durable admission-freeze marker 同批发布，拒绝对应新准入并保留既有 profile、资产与历史）：[module_instance_transition.rs#L337-L392](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/state/module_instance_transition.rs#L337-L392)、[module_admission_freeze.rs#L6-L41](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/world/module_admission_freeze.rs#L6-L41)；测试定义：[rollback_admission_freeze_test.rs#L3-L164](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/world/rollback_admission_freeze_test.rs#L3-L164)（共同 prepared publication 与 `9f332f29` 消费者补核见[`B-bab8 / B-4f6f`](#gr-shared-review-baselines)）。
-- 基线：[`B-4f6f` / `B-bab8`](#gr-shared-review-baselines)。
+- 实现与验证依据：已核有限 rollback 选择“仅停止新的发布/激活”（恢复目标 instance 与 FROM exact module/version/hash 的 durable admission-freeze marker 同批发布，拒绝对应新准入并保留既有 profile、资产与历史）：[module_instance_transition.rs#L337-L392](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/state/module_instance_transition.rs#L337-L392)、[module_admission_freeze.rs#L6-L41](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/world/module_admission_freeze.rs#L6-L41)；测试定义：[rollback_admission_freeze_test.rs#L3-L164](https://github.com/nil-studio/oasis7/blob/bab8990cef3b42fe5a0a5538b5dd0c80ca3b19f5/crates/oasis7/src/runtime/world/rollback_admission_freeze_test.rs#L3-L164)（共同 prepared publication 与 `9f332f29` 消费者补核见[`B-bab8 / B-4f6f`][r16]）。
+- 基线：[`B-4f6f` / `B-bab8`][r16]。
 - 剩余范围：全量当前效果守卫、原生资源/资产适配、稳定范围索引、单次 CAS、完整持久化及当前 Viewer/API/Agent 仍须实现和同候选验收；原 rollback 仅冻结 exact marker 覆盖的新准入，不使既有实例自动停用或自动结清原责任。
 
 - 要求：撤销、到期、收缩或替代必须声明对既有能力的后续结果；历史 receipt 保留，同一重叠范围最多一个可执行授权，限制/退出期间只允许声明范围内的最小安全、价值保全或既有义务动作。
@@ -162,8 +162,8 @@ Trace ID: O7-REQ-7de05591-35c1-4d8a-94b2-f64fce61976e
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：2026-10-19 设计核对：[证据与审查](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-formation)、[接口][r13]、[原子提交][r18]。
-- 实现与验证依据：当前区域 charter 成立/合并/调整合同未实现；既有 Alliance 只接成员和 charter 字符串（[FormAlliance 写 AllianceFormed](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/action_to_event_gameplay.rs#L321-L418)），不能生成空间证据、bond、分层审查及 charter receipt；其余见[共同负向闭合链 `B-8bbce`](#gr-shared-review-baselines)。
-- 基线：2026-10-17 [`B-8bbce`](#gr-shared-review-baselines)。
+- 实现与验证依据：当前区域 charter 成立/合并/调整合同未实现；既有 Alliance 只接成员和 charter 字符串（[FormAlliance 写 AllianceFormed](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/event_processing/action_to_event_gameplay.rs#L321-L418)），不能生成空间证据、bond、分层审查及 charter receipt；其余见[共同负向闭合链 `B-8bbce`][r16]。
+- 基线：2026-10-17 [`B-8bbce`][r16]。
 - 剩余范围：实现空间锚定能力/需求/资源/bond 证据 producer、本地/邻区/全局独立权限审查、当前条件重验和唯一 charter receipt；缺项/自报/异议/漂移原子拒绝或待补且不产生部分权力（跟踪 [Refs #4857][r6]）。
 
 - 要求：提案人提供空间锚定边界、持续设施/物流/服务能力、需求/交付、Agent/资源、边界理由及 bond；本地审查、邻区异议和全局宪制/反圈地复核各守其作用范围。批准不预留权力，当前条件失效时不得部分成立。
@@ -187,8 +187,8 @@ Trace ID: O7-REQ-ee810b69-8c6a-4aca-86e8-ac387c8f8fcb
 - 系统设计状态：已覆盖
 - 实现状态：未实现
 - 系统设计依据：2026-10-19 设计核对：[双资格](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-dual-qualification)、[接口][r13]。
-- 实现与验证依据：当前成熟区域日常治理双资格合同未实现；Agent 票权/Alliance 成员与路线 owner 管理非受限 OC/控制人资格加持续本地贡献的合取执行器：[snapshot 取 Agent reputation 与 profile/stake/status](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state.rs#L903-L1006)、[路线 owner/capacity/available/tariff 结构][gr-url-1]；其余见[共同负向闭合链 `B-8bbce`](#gr-shared-review-baselines)。
-- 基线：2026-10-17 [`B-8bbce`](#gr-shared-review-baselines)。
+- 实现与验证依据：当前成熟区域日常治理双资格合同未实现；Agent 票权/Alliance 成员与路线 owner 管理非受限 OC/控制人资格加持续本地贡献的合取执行器：[snapshot 取 Agent reputation 与 profile/stake/status](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state.rs#L903-L1006)、[路线 owner/capacity/available/tariff 结构][gr-url-1]；其余见[共同负向闭合链 `B-8bbce`][r16]。
+- 基线：2026-10-17 [`B-8bbce`][r16]。
 - 剩余范围：实现持续本地贡献 producer、受限 OC/可撤回委托/控制人上限合取 gate、成熟区域事项边界及独立宪制路由，并在该区域权利上下文验证通行、容量结算、替代路线和独立恢复（跟踪 [Refs #4857][r6]）。
 
 - 要求：受限 OC/委托/控制人资格和持续本地贡献共同约束 charter 日常决策；任何一侧都不能凭短时资本、到访或头衔独揽控制，基本通行与独立恢复不受任意排他。受保护事项遵守独立宪制轨道。
@@ -213,7 +213,7 @@ Trace ID: O7-REQ-46939a8f-c2a9-4ab6-818c-6bfa4bc83c5c
 - 实现状态：未实现
 - 系统设计依据：2026-10-19 设计核对：[阶段与处置](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-degradation)、[原子提交与恢复][r18]。
 - 实现与验证依据：当前区域持续退化→观察恢复→高影响权限暂停→解散合同未实现；Alliance 的成员/文本状态和设施磨损非 charter 阶段状态机及相关资产历史处置（见[共同负向闭合链 `B-8bbce`](#gr-shared-review-baselines)）。
-- 基线：2026-10-17 [`B-8bbce`](#gr-shared-review-baselines)。
+- 基线：2026-10-17 [`B-8bbce`][r16]。
 - 剩余范围：实现退化事实/时钟、阶段状态与恢复/暂停/解散 producer、bond/设施/Agent/tenure/身份/合同历史的规则化处置及 receipt、迁移/回收/申诉读面；短时失败或停机不得静默清除（跟踪 [Refs #4857][r6]）。
 
 - 要求：持续退化先观察与恢复、再暂停高影响权限，无法恢复才解散回归未成熟；bond、设施、Agent、tenure、身份、合同和 receipt 依已公开规则处理，提供触发、限制、恢复、异议/申诉和下一步，不因短时失败或技术停机静默清除。
@@ -263,8 +263,8 @@ Trace ID: O7-REQ-17536c7e-c59a-464a-90e8-c36f0330c8f7
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
 - 系统设计依据：2026-10-19 设计核对：[授权与提交](../../world-runtime/runtime/public-levy-authorization-and-settlement.design.md#levy-authority)、[原子性与单次义务](../../world-runtime/runtime/public-levy-authorization-and-settlement.design.md#levy-transaction)。
-- 实现与验证依据：已实现可排他物流使用费直接子范围（只读 quote 展示 tariff/容量/到达与替代建议，开始 escrow，完成 owner payout 并记费用 receipt，`governance_tax=0`）：[物流服务只读 quote](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/logistics.rs#L860-L955)、[运输开始 escrow 与冻结费用](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/industry_transition/material_transit.rs#L35-L140)、[完成后 owner payout](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/industry_transition/material_transit.rs#L288-L350)、[路线 owner/capacity/tariff][gr-url-1]；公共 levy 负向闭合见[共同链 `B-8bbce`](#gr-shared-review-baselines)。
-- 基线：2026-10-17 [`B-8bbce`](#gr-shared-review-baselines)。
+- 实现与验证依据：已实现可排他物流使用费直接子范围（只读 quote 展示 tariff/容量/到达与替代建议，开始 escrow，完成 owner payout 并记费用 receipt，`governance_tax=0`）：[物流服务只读 quote](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/logistics.rs#L860-L955)、[运输开始 escrow 与冻结费用](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/industry_transition/material_transit.rs#L35-L140)、[完成后 owner payout](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/state/industry_transition/material_transit.rs#L288-L350)、[路线 owner/capacity/tariff][gr-url-1]；公共 levy 负向闭合见[共同链 `B-8bbce`][r16]。
+- 基线：2026-10-17 [`B-8bbce`][r16]。
 - 剩余范围：实现不可排他公共品 levy 的 charter 预授权、目的/受益 scope、预算费率上限/期限、公开账目与复核合取 gate 及到期处置（无效 levy 不得扣费、欠费或改资格/通行），补齐服务费/levy 比较读面及同候选重复/恢复验证。
 
 - 要求：可排他服务以透明使用/维护费或自愿合同为主；不可排他公共品 levy 仅在 charter 预授权、目的与受益范围、上限、期限、公开账目和复核均有效时成立；无效征费不得扣减、产生欠费或限制资格/通行。
@@ -315,7 +315,7 @@ Trace ID: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47
 - 实现状态：未实现
 - 系统设计依据：[有限权利与条款](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-authority)、[当前使用](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-use)、[真实计量与结算](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-settlement)、[到期/开放/替代][r19]、[有限争议](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-review)、[玩家读面](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-read)和[单次结果恢复](../../world-runtime/runtime/industrial-license-and-royalty-settlement.design.md#license-recovery)承接本条目标执行；首版只对可验证 recipe 完整批次收费，其他能力须明确无版税，不能使用任意 receipt 计费。
 - 产品表达与验证方法：[GAME-018 首版政策](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#industrial-license-policy-v1)拥有计量、期限、分配及有限程序规则；[许可结算手册](../../testing/manual/industrial-license-and-royalty-settlement.manual.md)分别核资金、窗口、并发、争议、转让与恢复。
-- 实现与验证依据：当前创作者工业许可/版税/收益与开放合同未实现；command grant 范围期限与 artifact owner 安装检查不具本条用途/区域/收益/维护/争议/开放条件：[安装 module 核 artifact owner 与 installer 关系](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/module_actions/artifact_actions.rs#L235-L266)、[M5 bootstrap 加载五种 builtin artifact](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/bootstrap_gameplay.rs#L14-L106)；其余见[共同负向闭合链 `B-8bbce`](#gr-shared-review-baselines)。
+- 实现与验证依据：当前创作者工业许可/版税/收益与开放合同未实现；command grant 范围期限与 artifact owner 安装检查不具本条用途/区域/收益/维护/争议/开放条件：[安装 module 核 artifact owner 与 installer 关系](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/module_actions/artifact_actions.rs#L235-L266)、[M5 bootstrap 加载五种 builtin artifact](https://github.com/nil-studio/oasis7/blob/8bbce1b1252a98366ba3dfa8abb3f46c881e2375/crates/oasis7/src/runtime/world/bootstrap_gameplay.rs#L14-L106)；其余见[共同负向闭合链 `B-8bbce`][r16]。
 - 基线：2026-11-04 设计补核 `B-ad2b` / 2026-10-17 实现 `B-8bbce`（[共同基线][r16]）。
 - 剩余范围：实现有限许可身份、来源/分配及权限、真实使用适配器、受保护版税/执行/闭合资金、同根 notice、收益池、当前本地 review authority、到期开放及跨入口恢复并取得同候选运行与平衡证据；其他收费单位须明确政策和适配器后开放，整个一般 R&D 制度不因本许可切片而完成。
 
@@ -415,11 +415,11 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2；声明：[REQ-WR-GR-01
 
 ## 全量语义追踪
 
-> **表注：** 下表各行除主责切点外，均共同联合 [`doc/testing/prd.md`][r3]、[`doc/p2p/prd.md`][r1]（`008` 除外）、[`doc/world-runtime/prd.md`][r2]（`004`、`006`～`009`、`011`）及 [`玩家发布实体合同`][r4]（`001`～`003`、`009`～`010`）取证。其中 `002` 与 `003` 共同消费[`区域设施合同`](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md#目标)、[有限 recipe 政策][r9]、[授权执行设计][r12]，验证证据均为原产品 AC 与 [AC-GAME-018-07](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-07)～[AC-GAME-018-14](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-14) 适用子集及[扩展生命周期验收方法](../../testing/manual/governed-extension-lifecycle.manual.md)（运行证据另取，表中简称 `同表首扩展生命周期证据`）；标“同表首追踪要求”表示核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
+> **表注：** 下表各行除主责切点外，均共同联合 [`doc/testing/prd.md`][r3]、[`doc/p2p/prd.md`][r1]（`008` 除外）、[`doc/world-runtime/prd.md`][r2]（`004`、`006`～`009`、`011`）及 [`玩家发布实体合同`][r4]（`001`～`003`、`009`～`010`）取证。其中 `002` 与 `003` 共同消费[`区域设施合同`][r29]、[有限 recipe 政策][r9]、[授权执行设计][r12]，验证证据均为原产品 AC 与 [AC-GAME-018-07](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-07)～[AC-GAME-018-14](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-14) 适用子集及[扩展生命周期验收方法](../../testing/manual/governed-extension-lifecycle.manual.md)（运行证据另取，表中简称 `同表首扩展生命周期证据`）；标“同表首追踪要求”表示核对本专题对应要求、验收与专业 authority 的可导航追踪证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-GR-001](#req-wr-gr-001) / [AC-WR-GR-001](#ac-wr-gr-001) | `producer_system_designer` | [`区域设施合同`](../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md#目标) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-GR-001](#req-wr-gr-001) / [AC-WR-GR-001](#ac-wr-gr-001) | `producer_system_designer` | [`区域设施合同`][r29] | 同表首追踪要求 | `test_tier_required` |
 | [REQ-WR-GR-002](#req-wr-gr-002) / [AC-WR-GR-002](#ac-wr-gr-002) | `producer_system_designer` | [授权执行设计][r12] | 同表首扩展生命周期证据 | `test_tier_required` |
 | [REQ-WR-GR-003](#req-wr-gr-003) / [AC-WR-GR-003](#ac-wr-gr-003) | `producer_system_designer` | [授权执行设计][r12] | 同表首扩展生命周期证据 | `test_tier_required` |
 | [REQ-WR-GR-004](#req-wr-gr-004) / [AC-WR-GR-004][r28] | `producer_system_designer` | [`PRD-GAME-017`](../../game/gameplay/gameplay-regional-charter-tenure-funding-contract.prd.md#ac-game-017-01) | 原区域 charter 成立项的能力/边界/bond 与分层审查、异议及失效负例 | `test_tier_full` |
@@ -466,3 +466,4 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2；声明：[REQ-WR-GR-01
 [r26]: #ac-wr-gr-006
 [r27]: #ac-wr-gr-005
 [r28]: #ac-wr-gr-004
+[r29]: ../../game/gameplay/gameplay-regional-infrastructure-micro-depot-contract.prd.md#目标

@@ -97,7 +97,7 @@ describe("first iron before signing in", () => {
 
   function allowByok() {
     vi.stubGlobal("isSecureContext", true);
-    viewerRuntimeConfig.mockReturnValue({ deploymentMode: "hosted_public_join", browserGameClient: {} });
+    viewerRuntimeConfig.mockReturnValue({ deploymentMode: "hosted_public_join", browserGameClient: { byokEnabled: true } });
   }
   function mockDevice(prompt, availability = "available") {
     const destroy = vi.fn();
@@ -233,7 +233,7 @@ describe("first iron before signing in", () => {
     expect(readTrial().done).toBe(true);
     expect(decide).toHaveBeenCalledTimes(1);
   });
-  it.each([[true, null], [false, {}]])("hides BYOK without a trusted browser deployment %#", async (secure, browserGameClient) => {
+  it.each([[true, null], [true, {}], [true, { byokEnabled: false }], [false, { byokEnabled: true }]])("hides BYOK without a trusted browser deployment %#", async (secure, browserGameClient) => {
     vi.stubGlobal("isSecureContext", secure);
     viewerRuntimeConfig.mockReturnValue({ deploymentMode: "hosted_public_join", browserGameClient });
     mountGate();

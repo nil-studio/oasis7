@@ -174,7 +174,10 @@ fn late_and_cross_chunk_ranges_read_only_intersecting_paths_and_chunks() {
         assert!(store.reads.get() <= 5);
         assert!(store.bytes.get() <= 2 * VALUE_MAX_NODE_BYTES + 2 * 5200);
     }
-    assert!(range(&root, u64::MAX, 2, &store, &mut Vec::new(), &memory).is_err());
+    assert!(matches!(
+        range(&root, u64::MAX, 2, &store, &mut Vec::new(), &memory),
+        Err(ValueTreeError::Invalid("range outside value"))
+    ));
 }
 
 #[test]
@@ -241,14 +244,20 @@ fn typed_edges_and_corrupt_index_boundaries_are_verified_before_output() {
         verified_value_links(id, bytes).unwrap();
         let mut bad = (**bytes).clone();
         bad[0] ^= 1;
-        assert!(verified_value_links(blake3::hash(&bad).as_bytes(), &bad).is_err());
+        assert!(matches!(
+            verified_value_links(blake3::hash(&bad).as_bytes(), &bad),
+            Err(ValueTreeError::Invalid(_))
+        ));
     }
     let index = &store.nodes[&root.0.id];
     let mut bad = (**index).clone();
     // First child claims a short interior chunk. Rehashing must not bypass
     // fixed logical boundaries, even when total length is left unchanged.
     bad[codec::INDEX_OVERHEAD..codec::INDEX_OVERHEAD + 8].copy_from_slice(&65535u64.to_be_bytes());
-    assert!(verified_value_links(blake3::hash(&bad).as_bytes(), &bad).is_err());
+    assert!(matches!(
+        verified_value_links(blake3::hash(&bad).as_bytes(), &bad),
+        Err(ValueTreeError::Invalid(_))
+    ));
     let mut quota = io();
     quota.nodes_remaining = 0;
     let mut output = Vec::new();
@@ -291,7 +300,10 @@ fn failure_cancellation_budget_and_last_reader_accounting_remain_explicit() {
     assert_eq!(memory.used(), used);
     drop(retained);
     assert!(memory.used() < used);
-    assert!(range(&root, 0, 1, &store, &mut Vec::new(), &memory).is_err());
+    assert!(matches!(
+        range(&root, 0, 1, &store, &mut Vec::new(), &memory),
+        Err(ValueTreeError::Invalid("missing source node"))
+    ));
     let tiny = MemoryBudget::new(1, 0).unwrap();
     assert!(matches!(
         write_value(
@@ -360,10 +372,16 @@ fn value_profile_vectors() {
         assert_eq!(hex::encode(root.digest().unwrap()), descriptor_id);
         let mut bad = root.canonical_bytes().unwrap();
         bad[0] ^= 1;
-        assert!(ValueRootV1::from_canonical_bytes(&bad).is_err());
+        assert!(matches!(
+            ValueRootV1::from_canonical_bytes(&bad),
+            Err(ValueTreeError::Invalid("root domain/length"))
+        ));
         bad = root.canonical_bytes().unwrap();
         *bad.last_mut().unwrap() = 8;
-        assert!(ValueRootV1::from_canonical_bytes(&bad).is_err());
+        assert!(matches!(
+            ValueRootV1::from_canonical_bytes(&bad),
+            Err(ValueTreeError::Invalid("root depth/length"))
+        ));
     }
 }
 
@@ -378,7 +396,10 @@ fn root_loading_rejects_wrong_types_and_cross_pool_or_undercharged_carriers() {
         io: &mut quota,
     };
     assert_eq!(context.load_root(&root.digest().unwrap()).unwrap(), root);
-    assert!(context.load_root(&root.0.id).is_err());
+    assert!(matches!(
+        context.load_root(&root.0.id),
+        Err(ValueTreeError::Invalid(_))
+    ));
 
     struct BadSource(Arc<ReservedValue<Vec<u8>>>);
     impl ValueNodeReader for BadSource {
@@ -395,16 +416,16 @@ fn root_loading_rejects_wrong_types_and_cross_pool_or_undercharged_carriers() {
     let other = MemoryBudget::new(1024 * 1024, 0).unwrap();
     let source = BadSource(store.nodes[&root.digest().unwrap()].clone());
     let mut quota = io();
-    assert!(
+    assert!(matches!(
         ValueReadContext {
             source: &source,
             memory: &other,
             class: MemoryClass::Ordinary,
             io: &mut quota
         }
-        .load_root(&root.digest().unwrap())
-        .is_err()
-    );
+        .load_root(&root.digest().unwrap()),
+        Err(ValueTreeError::Invalid("uncharged or wrong value root"))
+    ));
     let source = BadSource(Arc::new(
         other
             .reserve(1, MemoryClass::Ordinary)
@@ -412,16 +433,16 @@ fn root_loading_rejects_wrong_types_and_cross_pool_or_undercharged_carriers() {
             .retain(root.canonical_bytes().unwrap()),
     ));
     let mut quota = io();
-    assert!(
+    assert!(matches!(
         ValueReadContext {
             source: &source,
             memory: &other,
             class: MemoryClass::Ordinary,
             io: &mut quota
         }
-        .load_root(&root.digest().unwrap())
-        .is_err()
-    );
+        .load_root(&root.digest().unwrap()),
+        Err(ValueTreeError::Invalid("uncharged or wrong value root"))
+    ));
 }
 
 #[test]
@@ -576,18 +597,40 @@ fn failed_push_cannot_finish_even_when_cause_disappears() {
         )
         .unwrap();
         match mode {
-            0 => assert!(writer.write_all(&[0; 2]).is_err()),
+            0 => assert_eq!(
+                writer.write_all(&[0; 2]).unwrap_err().kind(),
+                std::io::ErrorKind::Other
+            ),
             1 => {
                 // A full chunk requires node admission during Write.
-                assert!(writer.write_all(&vec![0; VALUE_CHUNK_BYTES]).is_err());
+                assert_eq!(
+                    writer
+                        .write_all(&vec![0; VALUE_CHUNK_BYTES])
+                        .unwrap_err()
+                        .kind(),
+                    std::io::ErrorKind::Other
+                );
             }
             _ => {
                 cancel.set(true);
-                assert!(writer.write_all(b"x").is_err());
+                assert_eq!(
+                    writer.write_all(b"x").unwrap_err().kind(),
+                    std::io::ErrorKind::Other
+                );
                 cancel.set(false);
             }
         }
-        assert!(writer.finish().is_err());
+        match mode {
+            0 => assert!(matches!(
+                writer.finish(),
+                Err(ValueTreeError::ResourceLimited("serialized value length"))
+            )),
+            1 => assert!(matches!(
+                writer.finish(),
+                Err(ValueTreeError::ResourceLimited(_))
+            )),
+            _ => assert!(matches!(writer.finish(), Err(ValueTreeError::Cancelled))),
+        }
         assert!(store.nodes.is_empty());
     }
     assert_eq!(memory.used(), 0);
@@ -606,10 +649,16 @@ fn caught_cancellation_panic_does_not_restore_push_writer() {
         false
     })
     .unwrap();
-    assert!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| writer.write_all(b"x"))).is_err()
-    );
-    assert!(writer.finish().is_err());
+    let Err(caught) =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| writer.write_all(b"x")))
+    else {
+        panic!("cancel hook must panic");
+    };
+    assert_eq!(caught.downcast_ref::<&str>(), Some(&"cancel hook panic"));
+    assert!(matches!(
+        writer.finish(),
+        Err(ValueTreeError::Invalid("aborted value stream"))
+    ));
     assert!(store.nodes.is_empty());
     assert_eq!(memory.used(), 0);
 }
@@ -765,7 +814,13 @@ fn sink_cancel_at_leaf_or_final_descriptor_never_returns_a_pull_or_push_root() {
         || cancelled.get(),
     )
     .unwrap();
-    assert!(writer.write_all(&[7; VALUE_CHUNK_BYTES]).is_err());
+    assert_eq!(
+        writer
+            .write_all(&[7; VALUE_CHUNK_BYTES])
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::Other
+    );
     cancelled.set(false);
     assert!(matches!(writer.finish(), Err(ValueTreeError::Cancelled)));
     assert_eq!(sink.store.nodes.len(), 1);

@@ -1,12 +1,12 @@
 //! Object cold recovery with actual World retention and a queued Noise QC.
 //! The weighted other two validators form a real QC without forging Node0's key.
 use super::*;
+use oasis7_bft_protocol::v3::BftVotePhaseV3;
 use oasis7_consensus::tendermint_v3::{
     BftPeerContextV3, BftPublicPeerMessageV3, BftSigningJournalEventV3, BftVoteIntentV3,
     verify_commit_certificate_token_v3,
 };
 use oasis7_node::{NodeBftPeerTransportV3, NodeBftReceivedPublicV3};
-use oasis7_bft_protocol::v3::BftVotePhaseV3;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 fn prevote(bytes: &[u8]) -> bool {
     bytes

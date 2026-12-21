@@ -479,7 +479,7 @@ impl ViewerRuntimeLiveServer {
         let mut model = runtime_state_to_simulator_model(
             runtime_state,
             &self.llm_sidecar,
-            self.seed_model.as_ref(),
+            self.seed_model.as_deref(),
         );
         if self.config.world_service.is_some() {
             for profile in model.agent_prompt_profiles.values_mut() {

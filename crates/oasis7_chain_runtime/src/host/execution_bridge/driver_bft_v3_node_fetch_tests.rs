@@ -1,5 +1,6 @@
 //! Real private Noise reads with a gate-only barrier and explicit public partition.
 use super::*;
+use oasis7_bft_protocol::v3::BftVoteV3;
 use oasis7_consensus::tendermint_v3::{
     BftPeerContextV3, BftProposalIntentV3, BftPublicPeerMessageV3, BftPublicProposalV3,
     BftVoteIntentV3,
@@ -10,7 +11,6 @@ use oasis7_node::{
     NodeBftPrivateReadGateV3, NodeBftPrivateReadScopeV3, NodeBftReceivedPublicV3,
     NodeBftSharedSignerV3,
 };
-use oasis7_bft_protocol::v3::BftVoteV3;
 use std::sync::{
     Condvar,
     atomic::{AtomicBool, Ordering},

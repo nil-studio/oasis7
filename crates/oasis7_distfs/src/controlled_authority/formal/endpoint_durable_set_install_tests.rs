@@ -160,11 +160,32 @@ fn exercise_native_install(recover_uncertain_activation: bool) {
         .join("formal-objects-v1")
         .join(&artifact.content_hash);
     fs::write(&artifact_path, b"corrupt").unwrap();
-    assert!(rc.install().is_err());
-    assert!(rc.query_install().is_err());
+    assert!(matches!(
+        rc.install(),
+        Err(FormalError::Invalid(_)
+            | FormalError::FencingUnproven
+            | FormalError::Io(_)
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
+    ));
+    assert!(matches!(
+        rc.query_install(),
+        Err(FormalError::Invalid(_)
+            | FormalError::FencingUnproven
+            | FormalError::Io(_)
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
+    ));
     fs::write(&artifact_path, &artifact.bytes).unwrap();
     fs::remove_file(&artifact_path).unwrap();
-    assert!(rc.install().is_err());
+    assert!(matches!(
+        rc.install(),
+        Err(FormalError::Invalid(_)
+            | FormalError::FencingUnproven
+            | FormalError::Io(_)
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
+    ));
     fs::write(&artifact_path, &artifact.bytes).unwrap();
     #[cfg(unix)]
     {
@@ -178,10 +199,10 @@ fn exercise_native_install(recover_uncertain_activation: bool) {
     );
     // Installed alone cannot append or export a formal receipt. Old P can never
     // be re-acquired after its CAS consumes the sealed floor.
-    assert!(
-        pp.acquire(&fixture.authority.definition().primary.instance, &pcp)
-            .is_err()
-    );
+    assert!(matches!(
+        pp.acquire(&fixture.authority.definition().primary.instance, &pcp),
+        Err(fencing::FencingError::EpochSealed)
+    ));
     let mut awaiting = pp
         .query_durable_set_install(
             &sealed.transition().body().successor.primary.instance,
@@ -207,18 +228,24 @@ fn exercise_native_install(recover_uncertain_activation: bool) {
         )
         .unwrap(),
     };
-    assert!(awaiting.sign_endpoint(signing).is_err());
+    assert!(matches!(
+        awaiting.sign_endpoint(signing),
+        Err(fencing::FencingError::Invalid(_)
+            | fencing::FencingError::FencingUnproven
+            | fencing::FencingError::EpochSealed)
+    ));
     let current = awaiting.checkpoint().clone();
-    assert!(
-        awaiting
-            .begin(CheckpointIntentV1 {
-                previous: current.clone(),
-                next: current,
-                checkpoint_bytes: vec![],
-                seal: None
-            })
-            .is_err()
-    );
+    assert!(matches!(
+        awaiting.begin(CheckpointIntentV1 {
+            previous: current.clone(),
+            next: current,
+            checkpoint_bytes: vec![],
+            seal: None
+        }),
+        Err(fencing::FencingError::Invalid(_)
+            | fencing::FencingError::FencingUnproven
+            | fencing::FencingError::Rollback)
+    ));
     drop(awaiting);
     // Reply-loss/restart recovers the same immutable install, not a new epoch.
     drop(pc);
@@ -406,32 +433,33 @@ fn verify_remote_activated_boundary(
             assert_eq!(exact.proof(), first.proof());
             let mut wrong = first.reference();
             wrong.record_id = "ff".repeat(32);
-            assert!(
-                client
-                    .restore_first_normal_with_durable_set(
-                        &fixture.authority,
-                        activation,
-                        Some(&wrong)
-                    )
-                    .is_err()
-            );
+            assert!(matches!(
+                client.restore_first_normal_with_durable_set(
+                    &fixture.authority,
+                    activation,
+                    Some(&wrong)
+                ),
+                Err(FormalError::Invalid(_)
+                    | FormalError::Conflict(_)
+                    | FormalError::HistoryUnavailable(_))
+            ));
             wrong.position = 4;
-            assert!(
-                client
-                    .restore_first_normal_with_durable_set(
-                        &fixture.authority,
-                        activation,
-                        Some(&wrong)
-                    )
-                    .is_err()
-            );
+            assert!(matches!(
+                client.restore_first_normal_with_durable_set(
+                    &fixture.authority,
+                    activation,
+                    Some(&wrong)
+                ),
+                Err(FormalError::Invalid(_)
+                    | FormalError::Conflict(_)
+                    | FormalError::HistoryUnavailable(_))
+            ));
             return;
         }
-        assert!(
-            client
-                .restore_native_current(&fixture.authority, None, None)
-                .is_err()
-        );
+        assert!(matches!(
+            client.restore_native_current(&fixture.authority, None, None),
+            Err(FormalError::Invalid(_) | FormalError::Conflict(_) | FormalError::FencingUnproven)
+        ));
         let restored = client
             .restore_native_current_with_durable_set(&fixture.authority, activation, None)
             .unwrap();
@@ -487,16 +515,20 @@ fn verify_candidate_management_rpc(
         active
     });
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        assert!(
+        assert!(matches!(
             RemoteDurableSetCandidateV1::new(
                 address,
                 Duration::from_secs(3),
                 sealed.clone(),
                 EndpointRole::Primary,
                 key(19)
-            )
-            .is_err()
-        );
+            ),
+            Err(FormalError::Invalid(_)
+                | FormalError::Io(_)
+                | FormalError::FencingUnproven
+                | FormalError::Rollback(_)
+                | FormalError::HistoryUnavailable(_))
+        ));
         let mut client = RemoteDurableSetCandidateV1::new(
             address,
             Duration::from_secs(3),
@@ -601,7 +633,7 @@ fn remote_sealed_source(
         body,
     };
     let target = grant.body.target_instance_digest.clone();
-    assert!(
+    assert!(matches!(
         RemoteFormalEndpoint::new_archive_reader(
             address,
             Duration::from_secs(3),
@@ -610,10 +642,14 @@ fn remote_sealed_source(
             key(17),
             grant.clone(),
             &h(199)
-        )
-        .is_err()
-    );
-    assert!(
+        ),
+        Err(FormalError::Invalid(_)
+            | FormalError::Io(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
+    ));
+    assert!(matches!(
         RemoteFormalEndpoint::new_archive_reader(
             address,
             Duration::from_secs(3),
@@ -622,9 +658,13 @@ fn remote_sealed_source(
             key(4),
             grant.clone(),
             &target
-        )
-        .is_err()
-    );
+        ),
+        Err(FormalError::Invalid(_)
+            | FormalError::Io(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
+    ));
     // A writer signature alone cannot widen the endpoint's actual sealed cut.
     let mut wrong_scope = grant.clone();
     wrong_scope.body.sealed_cut.record_id = h(198);
@@ -644,11 +684,10 @@ fn remote_sealed_source(
     .unwrap();
     let empty_root =
         crate::controlled_authority::formal::business_index::BusinessIndexRootV1::empty().unwrap();
-    assert!(
-        wrong_scope_client
-            .business_index_path(&empty_root, &h(197))
-            .is_err()
-    );
+    assert!(matches!(
+        wrong_scope_client.business_index_path(&empty_root, &h(197)),
+        Err(FormalError::Invalid(_) | FormalError::Io(_) | FormalError::HistoryUnavailable(_))
+    ));
     denial_completed_rx
         .recv_timeout(Duration::from_secs(3))
         .unwrap();
@@ -672,7 +711,14 @@ fn remote_sealed_source(
             .is_none()
     );
     let checkpoint = client.checkpoint().unwrap();
-    assert!(client.seal_epoch(h(200), 3, checkpoint).is_err());
+    assert!(matches!(
+        client.seal_epoch(h(200), 3, checkpoint),
+        Err(FormalError::Invalid(_)
+            | FormalError::Io(_)
+            | FormalError::FencingUnproven
+            | FormalError::Rollback(_)
+            | FormalError::HistoryUnavailable(_))
+    ));
     denial_completed_rx
         .recv_timeout(Duration::from_secs(3))
         .unwrap();

@@ -3,7 +3,7 @@
 - 设计 ID：`DES-WR-OC-ISOLATION`
 - 状态：`active`，目标技术合同；当前转账路径与各域已实现范围见 §3，本文不表示完整消费者已经接线或通过运行验收。
 - Owner role：`runtime_engineer`；`blockchain_ops_engineer` 复核链资产、签名、费用与外部服务隔离，`gameplay_designer` 复核原权利边界，`qa_engineer` 复核跨域方法。
-- 上游：[GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011) 与 [GAME-018 AC03](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-03)。治理主体、事项快照与外部服务隔离沿 [GAME-019](../../game/gameplay/gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md)，本文只消费这些来源。
+- 上游：[GR-011][r1] 与 [GAME-018 AC03](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-03)。治理主体、事项快照与外部服务隔离沿 [GAME-019][r2]，本文只消费这些来源。
 - 源码审读基线：`2731f781536018a857e5daf2cfa7ede504e9cd69`；相对源码链接用于说明当前路径，实际验证须固定自己的候选、world、链/网络及激活版本。
 
 ## 1. 问题、目标与非目标
@@ -20,14 +20,14 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 链资产、原操作、世界事实及 quota 的身份、单位、版本和结果不可互换 | [来源与结果](#oc-isolation-source-types) | 原链资产、World writer、资格及服务 producer | 不用 balance、nonce 或链 included 单独证明 World 成功 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 资源、信用、库存、合同、信誉、作者/准入及全部声明权利双向隔离 | [完整消费者](#oc-isolation-consumers) | 各域原权限、账本、生产/使用与实际结果 | 不新增通用兑换、资格捷径或未采纳机会 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 治理输入仅在适用地方规则下与本地贡献合取，其他业务各守原 gate | [资格适用范围](#oc-isolation-governance) | GCB-004/005、区域 charter 与当前贡献来源 | 不把地方双资格扩为工业、合同、保供的通用前置 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 独立操作保留各自结果，显式合法付款遵守其原原子业务 | [付款与组合](#oc-isolation-explicit-payment) | 原 native MainToken、共同合同及各付款 writer | 不以“隔离”禁止合法付款或拆分原子合同 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 费用按原链/执行 authority；独立服务不产生治理、世界资产或 OC 兑换 | [费用与外部服务](#oc-isolation-fees-bridge) | 原 fee policy、计量、独立服务结果与历史原件 | Phase 1 quote 不冒充扣费；不新增 Phase 2 模型 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 失败、到期、重复、断连和 replay 各自至多一次，未知结果不重做 | [事务与恢复](#oc-isolation-recovery) | 原 operation/nonce、DWE、G1、当前 serving | 不把本地旧快照或读失败当作 canonical 未提交 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 全部声明消费者与来源/费用/读取保持有界，完整请求不能静默截断 | [范围与预算](#oc-isolation-bounds) | 原 reader、writer、制度调用与 host/world 限额 | 不引入全库扫描、免费额外调用或自建全局去重账 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 玩家分辨条件、成本、成功/失败和下一步，当前读取权限独立成立 | [跨入口结果](#oc-isolation-read-model) | Viewer、pure API、Agent 的原入口和 reader | 公开链可见不赋予私有 World 原件的读取权 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 链资产、原操作、世界事实及 quota 的身份、单位、版本和结果不可互换 | [来源与结果][r7] | 原链资产、World writer、资格及服务 producer | 不用 balance、nonce 或链 included 单独证明 World 成功 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 资源、信用、库存、合同、信誉、作者/准入及全部声明权利双向隔离 | [完整消费者][r11] | 各域原权限、账本、生产/使用与实际结果 | 不新增通用兑换、资格捷径或未采纳机会 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 治理输入仅在适用地方规则下与本地贡献合取，其他业务各守原 gate | [资格适用范围][r9] | GCB-004/005、区域 charter 与当前贡献来源 | 不把地方双资格扩为工业、合同、保供的通用前置 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 独立操作保留各自结果，显式合法付款遵守其原原子业务 | [付款与组合][r6] | 原 native MainToken、共同合同及各付款 writer | 不以“隔离”禁止合法付款或拆分原子合同 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 费用按原链/执行 authority；独立服务不产生治理、世界资产或 OC 兑换 | [费用与外部服务][r8] | 原 fee policy、计量、独立服务结果与历史原件 | Phase 1 quote 不冒充扣费；不新增 Phase 2 模型 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 失败、到期、重复、断连和 replay 各自至多一次，未知结果不重做 | [事务与恢复][r12] | 原 operation/nonce、DWE、G1、当前 serving | 不把本地旧快照或读失败当作 canonical 未提交 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 全部声明消费者与来源/费用/读取保持有界，完整请求不能静默截断 | [范围与预算][r13] | 原 reader、writer、制度调用与 host/world 限额 | 不引入全库扫描、免费额外调用或自建全局去重账 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | 玩家分辨条件、成本、成功/失败和下一步，当前读取权限独立成立 | [跨入口结果][r10] | Viewer、pure API、Agent 的原入口和 reader | 公开链可见不赋予私有 World 原件的读取权 |
 
 ## 3. 当前事实与目标差距
 
@@ -36,7 +36,7 @@
 | [transfer submit](../../../crates/oasis7_chain_runtime/src/host/transfer_submit_api.rs) 的 preflight 与 tracker | 已检查原 expiry、asset、余额与 nonce；tracker 的 `confirmed` 来自 committed batch | 单独 `confirmed` 不说明执行是否产生原 World 转账效果，更不说明其他资格 |
 | [转账 action](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_core_main_token.rs) 与 [货币准备/安装](../../../crates/oasis7_world_state/src/world/main_token_monetary_publication.rs) | `TransferMainToken` 准备实际 liquid 余额和原 sender nonce；余额不足、溢出、nonce replay 拒绝 | 当前独立转账机制不代签 §5 所有消费者和跨入口恢复 |
 | [理想交易 Phase 1](../../p2p/token/mainchain-token-ideal-transaction.design.md#itx-signed-metadata) | 签名绑定链/网络、资产、expiry 和 metadata；`client_request_id` 不是 consensus 去重键 | 原 Phase 2 payer/sponsor/真实收费仍需其独立合法模型与实现 |
-| §5 的各专业合同、[GR-011 读面](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-08-gr-011) | 资格、工业、合同、保供等已有各自规则和方法 | 各真实入口须接收本文的双向隔离、实际原结果与组合方法；静态设计不是接线或 full 验收 |
+| §5 的各专业合同、[GR-011 读面][r3] | 资格、工业、合同、保供等已有各自规则和方法 | 各真实入口须接收本文的双向隔离、实际原结果与组合方法；静态设计不是接线或 full 验收 |
 
 ## 4. 来源、身份与结果边界
 
@@ -69,16 +69,16 @@
 
 | ID / 原义务 | 实际 source / 当前条件 | 允许的原效果 | OC 与世界事实的双向边界 |
 | --- | --- | --- | --- |
-| GRI-C01 资源与库存 | 原资源/材料/物理 writer、owner、位置、容量及真实转移/生产；例如 [工业实体生命周期](governed-extension-lifecycle.design.md#extension-ordinary-authority) | 原合法数量、库存、位置、WIP 与对应费用；保留原守恒和 held/gross 规则 | OC 余额/receipt 不铸造材料、Electricity、Data 或库存；物品、资源或其估价不自行产生 OC transfer/mint/redeem |
+| GRI-C01 资源与库存 | 原资源/材料/物理 writer、owner、位置、容量及真实转移/生产；例如 [工业实体生命周期][r5] | 原合法数量、库存、位置、WIP 与对应费用；保留原守恒和 held/gross 规则 | OC 余额/receipt 不铸造材料、Electricity、Data 或库存；物品、资源或其估价不自行产生 OC transfer/mint/redeem |
 | GRI-C02 服务信用与贡献事实 | [真实服务结果](continuing-service-fulfillment-and-remedies.design.md#service-read) 及实际已采纳贡献 producer，逐来源保留本来单位/用途 | 原履行/贡献记录及其明确被授权消费者；不存在同名 producer 时不记一笔猜测 credit | `earn_world_credit` 不定义新币或 API；ServiceOutcome、reputation、quota、Electricity credit 不互相改名；OC 付款不冒充服务已完成，服务事实不自行成为可赎回资产 |
-| GRI-C03 合同及既有责任 | [同版接受](agent-mediated-contract-formation.design.md#contract-formation-required-acceptances)、[原履约族](agent-mediated-contract-formation.design.md#contract-formation-family-handoff) 与各原资金/资源/必需方 | 原接受、有限承诺、真实履行、款项和责任；接受本身不等于世界履行 | 支付人不自动成为资产 owner、签署代表或履行人；合同成立/fulfilled 不自动 OC 收入；明确合同支付仍按 §6 |
+| GRI-C03 合同及既有责任 | [同版接受](agent-mediated-contract-formation.design.md#contract-formation-required-acceptances)、[原履约族][r4] 与各原资金/资源/必需方 | 原接受、有限承诺、真实履行、款项和责任；接受本身不等于世界履行 | 支付人不自动成为资产 owner、签署代表或履行人；合同成立/fulfilled 不自动 OC 收入；明确合同支付仍按 §6 |
 | GRI-C04 市场信誉与情境资格 | [原实际来源与用途](contextual-reputation-evidence-and-review.design.md#reputation-all-consumers)、当前窗口/更正/控制人及独立性 | 原 purpose 的有界资格或事实，旧历史保留 | OC、支付额、组织标签或接受事件不生成全局 score；资格/recognition 不自动返币、费用折扣或未知机会 |
 | GRI-C05 工业作者与研发权益 | 原创作来源；[研发激活](rd-charter-provenance-and-share-transfer.design.md#rd-charter-activation)、[成员 epoch](rd-charter-provenance-and-share-transfer.design.md#rd-charter-membership-epochs)、原贡献/权利槽 | 原作者/贡献、已接受 slot/bps 与合法有限转让；旧费用、已付与责任保留 | 付款、股权持有或改代表不改旧作者；作者/slot/估值不直接成为 liquid OC；明确收益权支付沿原分配/许可结算 |
-| GRI-C06 提案、模拟、试点、准入和已采纳 product/factory | [工业准入](industrial-creation-simulation-and-admission.design.md#creation-admission) 与 [普通扩展授权](governed-extension-lifecycle.design.md#extension-ordinary-authority)，当前作者/授权/完整 scope/time、技术与资源条件 | 原批准范围内一次实际启用/生产和成本；退出仅保原允许安全/价值保全/义务动作 | OC 不补作者、试点或治理准入，不令模拟产物成为库存；准入/批准不产生 OC，也不使未来收入可用作本次资金 |
+| GRI-C06 提案、模拟、试点、准入和已采纳 product/factory | [工业准入](industrial-creation-simulation-and-admission.design.md#creation-admission) 与 [普通扩展授权][r5]，当前作者/授权/完整 scope/time、技术与资源条件 | 原批准范围内一次实际启用/生产和成本；退出仅保原允许安全/价值保全/义务动作 | OC 不补作者、试点或治理准入，不令模拟产物成为库存；准入/批准不产生 OC，也不使未来收入可用作本次资金 |
 | GRI-C07 许可、版税和收益权 | [原使用/交付与结算](industrial-license-and-royalty-settlement.design.md#license-settlement)、当前有限许可、原 pool/分配键/真实 payer | 原有限用途、逐真实使用结算和原授权支付 | 买入 OC 不获得许可；license receipt 不凭空生 royalty；转让、开放或退出不追溯重发已付、清掉旧责任 |
 | GRI-C08 Agent claim 与制造 | [claim purpose](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#claim-purpose-source)、[制造合同](agent-industrial-manufacturing.design.md)，原 slot/并集容量、来源、授权、预算 | 原合法 claim/受限 starter 使用或实际制造/交付；reserve/ready 不当 delivered | OC 资金不替代当前 purpose/capacity/制造前置；restricted starter 只沿原 slot-1 消费范围，不转 liquid 或塞进通用交换；Agent/资格不自动兑币 |
 | GRI-C09 charter 与地方资格 | [区域当前授权及双来源](regional-charter-authority-and-recovery.design.md#charter-authority-interfaces)；适用条件见 §5.2 | 原范围内 charter 能力及地方事项资格；资产/tenure/合同仍分属其 owner | OC 与贡献各不能单独覆盖另一缺项；charter 不代表 levy、tenure 或世界资产所有权，不创造 OC 权利 |
-| GRI-C10 普通治理与事项快照 | [GAME-019](../../game/gameplay/gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md) 的主体聚合、锁定/委托/控制人/事项快照；[当前分类执行](governance-classification-and-constitutional-execution.design.md#governance-commit) | 本事项原资格、快照、投票及合法后续执行；新动作当前重验 | 普通余额、外部转让、quota 或市场信誉不替代治理资格；生效窗口后的转让/撤回不追溯改票或双投；治理结果不铸币，明确财库拨款另需原 authority |
+| GRI-C10 普通治理与事项快照 | [GAME-019][r2] 的主体聚合、锁定/委托/控制人/事项快照；[当前分类执行](governance-classification-and-constitutional-execution.design.md#governance-commit) | 本事项原资格、快照、投票及合法后续执行；新动作当前重验 | 普通余额、外部转让、quota 或市场信誉不替代治理资格；生效窗口后的转让/撤回不追溯改票或双投；治理结果不铸币，明确财库拨款另需原 authority |
 | GRI-C11 tenure | [取得/续期/转让](location-tenure-and-disposition.design.md#tenure-acquire-renew-transfer)，原空间、holder、用途、期限、义务和付款 | 原登记及依法处置/补偿，权利停止与物理腾空分开 | OC 不购买未经接受的 tenure；tenure 转让不自动出售物品或接替旧债，补偿只来自原真实 payer，不自行产生可赎回 OC |
 | GRI-C12 levy | [具体征收授权](public-levy-authorization-and-settlement.design.md#levy-authority)、[原账本](public-levy-authorization-and-settlement.design.md#levy-ledger) 和当前范围/期限/上限 | 合法 levy 的一次实际扣款、专用分账、原路释放/合法支出 | 余额不是征收权，budget 不是资金；成员、到访或历史贡献不自带 levy；拒付不自动形成通行/治理禁令；无授权不自动兑换世界资源付税 |
 | GRI-C13 竞争与冲突 | [原参入/暴露](chartered-conflict-assets-and-soft-season-continuity.design.md#conflict-authority)、当前保护/资金/授权及原 war profile | 仅当前已合法激活的范围、损失、占用和有资金奖励；当前 War=Defer 保留 | OC 不产生参战同意、攻击权、结果或胜利；排名/控制不自动写治理权、tenure、reputation 或 OC 奖励 |
@@ -103,7 +103,7 @@
 | 原组合 | 必须检查与实际提交 | 失败、结果和保留 |
 | --- | --- | --- |
 | 独立 OC 转账 `O` 与独立世界操作 `W` | 各自在自己的原 authority 上校验、计费并产生原结果；一侧不替另一侧签名/授权 | `O` 成功而 `W` 拒绝，保留 `O` 与 `W` 的 blocker；`W` 成功而 `O` 拒绝，保留 `W`，不自动撤资格/抹贡献。没有预先签订补偿条款就不自动反转已确认交易 |
-| 明确采用 native MainToken liquid 的同世界 `immediate_exchange_v2` | 按 [原完整履约族](agent-mediated-contract-formation.design.md#contract-formation-family-handoff) 和 [原共同激活](agent-mediated-contract-formation.design.md#contract-formation-common-activation) 收齐必需方、原 token 授权/nonce、真实 owner/资源/位置/费用；所有腿、费用、held/usage、原结果同根 | 任一前置失败无部分业务效果；提交未知恢复原整个事务。不能先执行一笔外部转账再用它代签另一腿；不能把应原子提交的合同分成两次发布 |
+| 明确采用 native MainToken liquid 的同世界 `immediate_exchange_v2` | 按 [原完整履约族][r4] 和 [原共同激活](agent-mediated-contract-formation.design.md#contract-formation-common-activation) 收齐必需方、原 token 授权/nonce、真实 owner/资源/位置/费用；所有腿、费用、held/usage、原结果同根 | 任一前置失败无部分业务效果；提交未知恢复原整个事务。不能先执行一笔外部转账再用它代签另一腿；不能把应原子提交的合同分成两次发布 |
 | 原业务明确规定的先履行后支付、里程碑、补偿或收益分配 | 只按原 source-use、实际履行/里程碑、原 pool/付款权及当前合法结算 authority 消费一次 | 真实已发生工作、未结责任、待付与已付分开；结算失败不重做物理服务、不改旧作者/slot/bps/原已付；迟到结果恢复原付款，不换收款人/nonce 再付 |
 
 保留已确认世界记录不保证资格永久有效。新动作仍按当前原规则重验锁定、资金、委托、贡献、许可与窗口；失效可以阻止新动作，不能由此抹掉旧贡献、原付款、历史投票或已接受责任。
@@ -150,7 +150,7 @@ OC 沿原 sender nonce、签名 payload 和 action/transaction identity，World 
 ## 8. 跨入口的结果表达
 
 <a id="oc-isolation-read-model"></a>
-Viewer、pure API 和 Agent 使用原入口与当前可读结果，按 [GR-011 目标读面](../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-08-gr-011) 及 [pure API 能力映射](../../world-simulator/llm/external-agent-game-api.design.md#api-primary-entry-applicability) 接收，不新增钱包/兑换/资格万能按钮。每侧至少说明所做动作、原对象/请求、条件及缺项、范围/期限、实际已发生与未发生的效果、原费用/保留成本、来源新鲜度、当前结果和下一步。
+Viewer、pure API 和 Agent 使用原入口与当前可读结果，按 [GR-011 目标读面][r3] 及 [pure API 能力映射](../../world-simulator/llm/external-agent-game-api.design.md#api-primary-entry-applicability) 接收，不新增钱包/兑换/资格万能按钮。每侧至少说明所做动作、原对象/请求、条件及缺项、范围/期限、实际已发生与未发生的效果、原费用/保留成本、来源新鲜度、当前结果和下一步。
 
 独立两侧可以同时显示“OC 原转账成功；世界准入拒绝”或“世界贡献已记录；OC 原支付拒绝”。没有原结果时明确是哪一侧未确认。不得显示一个总 success/failed 覆盖两者；资格待审、已有旧结果与当前请求分开。可行下一步来自原 gate：补齐有权来源、取得当前许可、按原资金来源补款、选择原已存在替代、等待原决定、查询原请求或停止新操作。下一步不自动执行，也不保证一定有补偿/退款。
 
@@ -185,17 +185,31 @@ Viewer、pure API 和 Agent 使用原入口与当前可读结果，按 [GR-011 �
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [来源与结果](#oc-isolation-source-types) | 独立来源、原状态与单位，不把包含/余额/nonce 当原 World 效果 | [OI-01](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-01-source)；required/full；固定真实链/world/版本及原结果 | 签名/payload、action、原 receipt、各原账和当前读权限 | 单独 tracker 或截图不证明业务效果 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [完整消费者](#oc-isolation-consumers) | C01–C14 两向不自动权利、资产或外部价值 | [OI-02](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-02-consumers)；required/full；逐实际 consumer 绑定原正常场景及混用负例 | 原/后权利、资源、信誉、库存、合同与 OC 差分 | 一个原业务通过不代表其他行 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [资格适用范围](#oc-isolation-governance) | 地方声明的双资格与其他业务独立 gate | [OI-03](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-03-gates)；required/full；原地方规则/资格/贡献和各业务合法 fixture | 适用/不适用、eligible/ineligible/unknown、原单次结果 | 不替 GCB producer 的全部独立验收 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [付款与组合](#oc-isolation-explicit-payment) | 单侧成败保留与原同根原子族分别成立 | [OI-04](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-04-payment)；required/full；独立 O/W 与原合法 liquid 付款/原子业务分组 | 完整原写集、资金/nonce、两侧结果或同根结果 | 不开放新交换、payer 或退款权 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [费用与外部服务](#oc-isolation-fees-bridge) | quote/actual/hold/release、独立服务结果/历史原件、无 OC 兑换 | [OI-05](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-05-fees-bridge)；required/full；实际适用 fee/服务 profile | 原单位/金额/去向、order、服务原结果与历史 | Phase 1 不证明 Phase 2 已实现 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [事务与恢复](#oc-isolation-recovery) | 各原身份一次效果，unknown/G1/旧版本恢复准确 | [OI-06](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-06-recovery)；full；实际 authority 下故障/丢 ACK/断连/快照后缀与 replay | 原完整决定、同代状态、source-use/nonce、费用和两侧历史 | 本地快照及单一错误码不能代签 canonical 结论 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [范围与预算](#oc-isolation-bounds) | 原完整 scope/来源/预算与全部实际入口，无静默截断/新增调用 | [OI-07](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-07-coverage)；required/full；逐实际 writer/reader、原上下层限额和边界候选 | 完整目录、输入/输出及调用预算、超限/缺页/异代拒绝 | 目录存在不证明消费者已接线 |
-| [GR-011](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [跨入口结果](#oc-isolation-read-model) | 各侧条件/成本/结果/下一步可辨，当前读权与原件恢复保留 | [OI-08](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-08-surfaces)；required/full；Viewer/API/Agent 各真实支持入口 | 同原操作的可公开结果、受限/unknown、当前请求与旧结果 | 不从一种客户端外推全部协议或真人理解 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [来源与结果][r7] | 独立来源、原状态与单位，不把包含/余额/nonce 当原 World 效果 | [OI-01](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-01-source)；required/full；固定真实链/world/版本及原结果 | 签名/payload、action、原 receipt、各原账和当前读权限 | 单独 tracker 或截图不证明业务效果 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [完整消费者][r11] | C01–C14 两向不自动权利、资产或外部价值 | [OI-02](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-02-consumers)；required/full；逐实际 consumer 绑定原正常场景及混用负例 | 原/后权利、资源、信誉、库存、合同与 OC 差分 | 一个原业务通过不代表其他行 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [资格适用范围][r9] | 地方声明的双资格与其他业务独立 gate | [OI-03](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-03-gates)；required/full；原地方规则/资格/贡献和各业务合法 fixture | 适用/不适用、eligible/ineligible/unknown、原单次结果 | 不替 GCB producer 的全部独立验收 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [付款与组合][r6] | 单侧成败保留与原同根原子族分别成立 | [OI-04](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-04-payment)；required/full；独立 O/W 与原合法 liquid 付款/原子业务分组 | 完整原写集、资金/nonce、两侧结果或同根结果 | 不开放新交换、payer 或退款权 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [费用与外部服务][r8] | quote/actual/hold/release、独立服务结果/历史原件、无 OC 兑换 | [OI-05](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-05-fees-bridge)；required/full；实际适用 fee/服务 profile | 原单位/金额/去向、order、服务原结果与历史 | Phase 1 不证明 Phase 2 已实现 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [事务与恢复][r12] | 各原身份一次效果，unknown/G1/旧版本恢复准确 | [OI-06](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-06-recovery)；full；实际 authority 下故障/丢 ACK/断连/快照后缀与 replay | 原完整决定、同代状态、source-use/nonce、费用和两侧历史 | 本地快照及单一错误码不能代签 canonical 结论 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [范围与预算][r13] | 原完整 scope/来源/预算与全部实际入口，无静默截断/新增调用 | [OI-07](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-07-coverage)；required/full；逐实际 writer/reader、原上下层限额和边界候选 | 完整目录、输入/输出及调用预算、超限/缺页/异代拒绝 | 目录存在不证明消费者已接线 |
+| [GR-011][r1]；Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2 | [跨入口结果][r10] | 各侧条件/成本/结果/下一步可辨，当前读权与原件恢复保留 | [OI-08](../../testing/manual/oc-transfer-world-rights-isolation-acceptance.manual.md#oc-isolation-08-surfaces)；required/full；Viewer/API/Agent 各真实支持入口 | 同原操作的可公开结果、受限/unknown、当前请求与旧结果 | 不从一种客户端外推全部协议或真人理解 |
 
 ## 12. 设计决策与实施剩余
 
 采用各域原 writer、精确事实类型和独立结果对照，保持原显式付款/原子业务。这样无需新增全局兑换或资格协调状态，也能逐消费者核对“谁可以改变什么、依据是什么、失败后保留什么”。来源缺失、当前权限不足和原决定未知具有不同恢复路径，均不由另一侧的成功填补。
 
 本设计的必要决定包括完整 C01–C14 接收、来源/费用边界、适用治理合取、合法组合与原子性、原请求/G1/版本恢复、有界消费和对应方法。实施仍需各实际 writer/reader 接线、真实 authority/来源与同候选 full 证据；没有同名 credit producer 时如实保留该实际缺项，不以新币或空壳回执代替。原产品要求、GCB/各业务政策、Phase 2 gate 和发行限制不因此改变。
+
+[r1]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011
+[r2]: ../../game/gameplay/gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md
+[r3]: ../../world-simulator/viewer/viewer-governance-targets-uiux.design.md#t-gov-08-gr-011
+[r4]: agent-mediated-contract-formation.design.md#contract-formation-family-handoff
+[r5]: governed-extension-lifecycle.design.md#extension-ordinary-authority
+[r6]: #oc-isolation-explicit-payment
+[r7]: #oc-isolation-source-types
+[r8]: #oc-isolation-fees-bridge
+[r9]: #oc-isolation-governance
+[r10]: #oc-isolation-read-model
+[r11]: #oc-isolation-consumers
+[r12]: #oc-isolation-recovery
+[r13]: #oc-isolation-bounds

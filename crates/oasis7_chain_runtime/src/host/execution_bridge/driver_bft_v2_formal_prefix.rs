@@ -1,7 +1,7 @@
 //! Durable import/recovery of a complete formal BFT prefix. No votes are
 //! produced here, and an exact historical cut is not a freshness assertion.
 use super::*;
-use oasis7_formal_protocol::bft::{FormalBftCertifiedPrefixV1, VerifiedFormalBftPrefixV1};
+use oasis7_formal_bft::{FormalBftCertifiedPrefixV1, VerifiedFormalBftPrefixV1};
 
 #[derive(Clone)]
 struct OriginInputs {

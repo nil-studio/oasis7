@@ -408,9 +408,9 @@ impl RuntimeLlmSidecar {
             session_id: session.clone(),
         };
         let observation = self
-            .shadow_kernel
-            .as_mut()
-            .ok_or("fresh observation kernel missing")?
+            .observation_view
+            .as_ref()
+            .ok_or("fresh observation view missing")?
             .observe(&agent)
             .map_err(|error| format!("{error:?}"))?;
         let sequence = self

@@ -38,12 +38,12 @@
 
 | 上游 requirement / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [已确认事实与观察超时](game-client-launcher-blockchain-explorer.prd.md#explorer-query-lifecycle) | 按真实状态及区块关联呈现，重复登记不造成列表重复，超时可被有效确认纠正 | [可见生命周期](game-client-launcher-blockchain-explorer.design.md#des-explorer-query-lifecycle) | runtime 状态合并与有限索引；viewer/QA | 不由前端建立确认或推断结算、最终性；产品 N/A；reason: 后端状态与区块关联的忠实展示，不新增状态 authority，未查到独立 Explorer 玩家叶级 AC；scope: 不授予交易、钱包、External Agent 世界查询或 finality 能力，accepted/confirmed/timeout 不代签世界结果。 |
-| [独立查询与一致展示](game-client-launcher-blockchain-explorer.prd.md#explorer-query-independent) | 直接查询无其他页面前置，空态、未就绪与结构化错误可区分 | [独立查询接点](game-client-launcher-blockchain-explorer.design.md#des-explorer-query-independent) | runtime P0 同步入口；既有 native/Web 只读代理 | 不建立前端同步服务、保留策略或数值 SLA；产品 N/A；reason: P0-only 读取与错误透传，不新增世界读取权限，未查到独立 Explorer 玩家叶级 AC；scope: 不授予交易、钱包、External Agent 世界查询或 finality 能力，accepted/confirmed/timeout 不代签世界结果。 |
-| [组合过滤与分页](game-client-launcher-blockchain-explorer.prd.md#explorer-query-filters) | 全部已填写参数保留，结果、计数、排序、分页与回显同源 | [条件与结果传递](game-client-launcher-blockchain-explorer.design.md#des-explorer-query-filters) | runtime AND 求值；native/Web 查询构造 | 不新增参数别名、字段优先级或本地结果重算；产品 N/A；reason: 已有 HTTP 参数 AND 与分页传递，不新增交易执行，未查到独立 Explorer 玩家叶级 AC；scope: 不授予交易、钱包、External Agent 世界查询或 finality 能力，accepted/confirmed/timeout 不代签世界结果。 |
-| [刷新与详情连续性](game-client-launcher-blockchain-explorer.prd.md#explorer-client-refresh-continuity) | 已加载空结果不重新安排非活动列表，当前查询实际推进 | [E1 空态](game-client-launcher-blockchain-explorer.design.md#des-explorer-e1-empty) | Launcher 调度/响应消费；QA | 产品 N/A；reason: 空列表加载历史与待办调度，不新增查询能力，未查到独立 Explorer 玩家叶级 AC；scope: 不授予交易、钱包、External Agent 世界查询或 finality 能力，accepted/confirmed/timeout 不代签世界结果。 |
-| [刷新与详情连续性](game-client-launcher-blockchain-explorer.prd.md#explorer-client-refresh-continuity) | overview 到期或完成不吞掉当前 tab 待办 | [E2 慢概览](game-client-launcher-blockchain-explorer.design.md#des-explorer-e2-overview) | Launcher 调度/响应消费；QA | 产品 N/A；reason: overview 与当前 tab 待办推进，不新增轮询 SLA，未查到独立 Explorer 玩家叶级 AC；scope: 不授予交易、钱包、External Agent 世界查询或 finality 能力，accepted/confirmed/timeout 不代签世界结果。 |
-| [刷新与详情连续性](game-client-launcher-blockchain-explorer.prd.md#explorer-client-refresh-continuity) | 周期列表缺少选中对象不等于权威删除 | [E3 详情](game-client-launcher-blockchain-explorer.design.md#des-explorer-e3-detail) | Launcher 调度/响应消费；QA | 产品 N/A；reason: 周期列表与独立详情连续性，不新增账本保留承诺，未查到独立 Explorer 玩家叶级 AC；scope: 不授予交易、钱包、External Agent 世界查询或 finality 能力，accepted/confirmed/timeout 不代签世界结果。 |
+| [已确认事实与观察超时][r1] | 按真实状态及区块关联呈现，重复登记不造成列表重复，超时可被有效确认纠正 | [可见生命周期][r2] | runtime 状态合并与有限索引；viewer/QA | 不由前端建立确认或推断结算、最终性；产品 N/A；reason: 后端状态与区块关联的忠实展示，不新增状态 authority，未查到独立 Explorer 玩家叶级 AC；scope: 不授予交易、钱包、External Agent 世界查询或 finality 能力，accepted/confirmed/timeout 不代签世界结果。 |
+| [独立查询与一致展示][r3] | 直接查询无其他页面前置，空态、未就绪与结构化错误可区分 | [独立查询接点][r4] | runtime P0 同步入口；既有 native/Web 只读代理 | 不建立前端同步服务、保留策略或数值 SLA；产品 N/A；reason: P0-only 读取与错误透传，不新增世界读取权限，未查到独立 Explorer 玩家叶级 AC；scope: 不授予交易、钱包、External Agent 世界查询或 finality 能力，accepted/confirmed/timeout 不代签世界结果。 |
+| [组合过滤与分页][r5] | 全部已填写参数保留，结果、计数、排序、分页与回显同源 | [条件与结果传递][r6] | runtime AND 求值；native/Web 查询构造 | 不新增参数别名、字段优先级或本地结果重算；产品 N/A；reason: 已有 HTTP 参数 AND 与分页传递，不新增交易执行，未查到独立 Explorer 玩家叶级 AC；scope: 不授予交易、钱包、External Agent 世界查询或 finality 能力，accepted/confirmed/timeout 不代签世界结果。 |
+| [刷新与详情连续性][r7] | 已加载空结果不重新安排非活动列表，当前查询实际推进 | [E1 空态][r8] | Launcher 调度/响应消费；QA | 产品 N/A；reason: 空列表加载历史与待办调度，不新增查询能力，未查到独立 Explorer 玩家叶级 AC；scope: 不授予交易、钱包、External Agent 世界查询或 finality 能力，accepted/confirmed/timeout 不代签世界结果。 |
+| [刷新与详情连续性][r7] | overview 到期或完成不吞掉当前 tab 待办 | [E2 慢概览][r9] | Launcher 调度/响应消费；QA | 产品 N/A；reason: overview 与当前 tab 待办推进，不新增轮询 SLA，未查到独立 Explorer 玩家叶级 AC；scope: 不授予交易、钱包、External Agent 世界查询或 finality 能力，accepted/confirmed/timeout 不代签世界结果。 |
+| [刷新与详情连续性][r7] | 周期列表缺少选中对象不等于权威删除 | [E3 详情][r10] | Launcher 调度/响应消费；QA | 产品 N/A；reason: 周期列表与独立详情连续性，不新增账本保留承诺，未查到独立 Explorer 玩家叶级 AC；scope: 不授予交易、钱包、External Agent 世界查询或 finality 能力，accepted/confirmed/timeout 不代签世界结果。 |
 
 <a id="des-explorer-query-lifecycle"></a>
 ### 可见生命周期
@@ -70,19 +70,19 @@ Txs 构造请求时同时保留有效的 `action_id`、`account_id`、`status` �
 
 | 上游 requirement / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确 test/manual source、scenario/layer 与环境 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [已确认事实与观察超时](game-client-launcher-blockchain-explorer.prd.md#explorer-query-lifecycle) | [可见生命周期](game-client-launcher-blockchain-explorer.design.md#des-explorer-query-lifecycle) | 确认、块关联及唯一条目按后端事实呈现；迟到确认纠正观察超时 | [测试手册](../../../testing-manual.md) S6 Explorer/Transfer 条目；同候选隔离后端构造已确认后迟到登记、超时后确认及已保存索引重载，核对 native/Web 实际响应、可见状态和条目，planned；后端双 store barrier 单独验证 | #4450 H2 历史来源与后续实现 PR 的接口/表面证据 | 本次未运行；截图不证明后台幂等、持久化或执行最终性 |
-| [独立查询与一致展示](game-client-launcher-blockchain-explorer.prd.md#explorer-query-independent) | [独立查询接点](game-client-launcher-blockchain-explorer.design.md#des-explorer-query-independent) | P0 独立调用、结构化失败透传、空态与错误有别 | [测试手册](../../../testing-manual.md) S6 Explorer/Transfer 条目；同候选禁止 overview/status/history 后，核四类查询的 native/Web 代理请求与结果，并注入同步失败核错误，planned | #4450 H3 历史来源与后续实现 PR 的请求/响应及表面证据 | 本次未运行；默认页面顺序不证明 P0-only，无数值 SLA |
-| [组合过滤与分页](game-client-launcher-blockchain-explorer.prd.md#explorer-query-filters) | [条件与结果传递](game-client-launcher-blockchain-explorer.design.md#des-explorer-query-filters) | 组合参数不丢失，空结果、计数、排序、分页和回显一致 | [测试手册](../../../testing-manual.md) S6 Explorer/Transfer 条目；同候选 native/Web 分别覆盖账户错、状态错、全匹配、仅 action ID、清空和分页，采集实际 query 与返回并核呈现，planned | #4450 H4 历史来源与后续实现 PR 的参数矩阵和表面证据 | 本次未运行；单 status 测试或前端 fixture 不证明真实组合查询 |
-| [刷新与详情连续性](game-client-launcher-blockchain-explorer.prd.md#explorer-client-refresh-continuity) | [E1 空态](game-client-launcher-blockchain-explorer.design.md#des-explorer-e1-empty) | 已加载空结果不重新安排非活动列表，当前查询实际推进 | [测试手册](../../../testing-manual.md) S6；`explorer_window.rs`、`explorer_window_view.rs` 与受控 transport；成功空 Blocks 转 Search/Address；非空 Blocks 加空 filtered Txs 转 Search/P1，native/Web；planned | 实现 PR 的完整消费链：接收→清 in-flight→下一帧→实际请求；保留正常空态和显式/周期刷新 | 本次未运行；不证明后端一致性或世界结果 |
-| [刷新与详情连续性](game-client-launcher-blockchain-explorer.prd.md#explorer-client-refresh-continuity) | [E2 慢概览](game-client-launcher-blockchain-explorer.design.md#des-explorer-e2-overview) | overview 到期或完成不吞掉当前 tab 待办 | [测试手册](../../../testing-manual.md) S6；`explorer_window.rs`、`explorer_window_view.rs` 与受控 transport；非空已加载列表，连续约 1100ms overview；点击至空闲帧不足/超过一秒及快响应对照，native/Web；planned | 实现 PR 的完整消费链：有限轮次发出当前 tab 请求，不只检查 pending/last_poll | 本次未运行；不证明后端一致性或世界结果 |
-| [刷新与详情连续性](game-client-launcher-blockchain-explorer.prd.md#explorer-client-refresh-continuity) | [E3 详情](game-client-launcher-blockchain-explorer.design.md#des-explorer-e3-detail) | 周期列表缺少选中对象不等于权威删除 | [测试手册](../../../testing-manual.md) S6；`explorer_window.rs`、`explorer_window_view.rs` 与受控 transport；detail→周期调度→快速非空头页；Search 页外 block、过滤外 tx、页内同对象及明确清空/换选/not_found，native/Web；planned | 实现 PR 的完整消费链：页外详情保留，页内更新；直接 detail 失败不伪造 not_found；新筛选不保留假命中 | 本次未运行；不证明后端一致性或世界结果 |
+| [已确认事实与观察超时][r1] | [可见生命周期][r2] | 确认、块关联及唯一条目按后端事实呈现；迟到确认纠正观察超时 | [测试手册][r11] S6 Explorer/Transfer 条目；同候选隔离后端构造已确认后迟到登记、超时后确认及已保存索引重载，核对 native/Web 实际响应、可见状态和条目，planned；后端双 store barrier 单独验证 | #4450 H2 历史来源与后续实现 PR 的接口/表面证据 | 本次未运行；截图不证明后台幂等、持久化或执行最终性 |
+| [独立查询与一致展示][r3] | [独立查询接点][r4] | P0 独立调用、结构化失败透传、空态与错误有别 | [测试手册][r11] S6 Explorer/Transfer 条目；同候选禁止 overview/status/history 后，核四类查询的 native/Web 代理请求与结果，并注入同步失败核错误，planned | #4450 H3 历史来源与后续实现 PR 的请求/响应及表面证据 | 本次未运行；默认页面顺序不证明 P0-only，无数值 SLA |
+| [组合过滤与分页][r5] | [条件与结果传递][r6] | 组合参数不丢失，空结果、计数、排序、分页和回显一致 | [测试手册][r11] S6 Explorer/Transfer 条目；同候选 native/Web 分别覆盖账户错、状态错、全匹配、仅 action ID、清空和分页，采集实际 query 与返回并核呈现，planned | #4450 H4 历史来源与后续实现 PR 的参数矩阵和表面证据 | 本次未运行；单 status 测试或前端 fixture 不证明真实组合查询 |
+| [刷新与详情连续性][r7] | [E1 空态][r8] | 已加载空结果不重新安排非活动列表，当前查询实际推进 | [测试手册][r11] S6；`explorer_window.rs`、`explorer_window_view.rs` 与受控 transport；成功空 Blocks 转 Search/Address；非空 Blocks 加空 filtered Txs 转 Search/P1，native/Web；planned | 实现 PR 的完整消费链：接收→清 in-flight→下一帧→实际请求；保留正常空态和显式/周期刷新 | 本次未运行；不证明后端一致性或世界结果 |
+| [刷新与详情连续性][r7] | [E2 慢概览][r9] | overview 到期或完成不吞掉当前 tab 待办 | [测试手册][r11] S6；`explorer_window.rs`、`explorer_window_view.rs` 与受控 transport；非空已加载列表，连续约 1100ms overview；点击至空闲帧不足/超过一秒及快响应对照，native/Web；planned | 实现 PR 的完整消费链：有限轮次发出当前 tab 请求，不只检查 pending/last_poll | 本次未运行；不证明后端一致性或世界结果 |
+| [刷新与详情连续性][r7] | [E3 详情][r10] | 周期列表缺少选中对象不等于权威删除 | [测试手册][r11] S6；`explorer_window.rs`、`explorer_window_view.rs` 与受控 transport；detail→周期调度→快速非空头页；Search 页外 block、过滤外 tx、页内同对象及明确清空/换选/not_found，native/Web；planned | 实现 PR 的完整消费链：页外详情保留，页内更新；直接 detail 失败不伪造 not_found；新筛选不保留假命中 | 本次未运行；不证明后端一致性或世界结果 |
 
 后端身份与可靠处置的 H1 不由本界面表验收；其五项独立义务和定向测试入口以[后端验证映射](../../p2p/blockchain/chain-http-submit-explorer-contract.design.md#http-validation)为准。发生实际视觉或交互代码改动时，继续按上文 S6 与适用设计角色要求取证。
 
 <a id="des-explorer-client-refresh-continuity"></a>
 ## 客户端调度与详情保留
 
-本节承接[刷新与详情连续性](game-client-launcher-blockchain-explorer.prd.md#explorer-client-refresh-continuity)，作为现行客户端查询与详情连续性规范入口（原进度单 [#4406](https://github.com/nil-studio/oasis7/issues/4406) E1–E3 已按 `not_planned` 停止跟踪，[#4645](https://github.com/nil-studio/oasis7/issues/4645) 仅承接设计，不构成已实现或已验收证明；也不替代 #4450 历史来源所承接的后端一致性设计）。
+本节承接[刷新与详情连续性][r7]，作为现行客户端查询与详情连续性规范入口（原进度单 [#4406](https://github.com/nil-studio/oasis7/issues/4406) E1–E3 已按 `not_planned` 停止跟踪，[#4645](https://github.com/nil-studio/oasis7/issues/4645) 仅承接设计，不构成已实现或已验收证明；也不替代 #4450 历史来源所承接的后端一致性设计）。
 
 <a id="des-explorer-e1-empty"></a>
 ### 调度状态
@@ -99,7 +99,7 @@ Txs 构造请求时同时保留有效的 `action_id`、`account_id`、`status` �
 
 列表缓存与已选 detail 分开维护。周期列表响应可更新同身份的选中对象；没有命中时保留该对象的独立详情，不把 `.find(...) == None` 当作权威删除。当前对象的直接 detail 查询明确返回 not_found、用户清空或选择其他对象时，才按相应路径改变详情。失败查询仍显示真实错误，不伪造 not_found。
 
-上述保留只针对未改变选择的周期刷新。用户主动重置或改变组合过滤时继续执行[条件与结果传递](game-client-launcher-blockchain-explorer.design.md#des-explorer-query-filters)的现有规则，避免把历史选中详情当作新筛选的命中；此设计不新定主动换页行为。
+上述保留只针对未改变选择的周期刷新。用户主动重置或改变组合过滤时继续执行[条件与结果传递][r6]的现有规则，避免把历史选中详情当作新筛选的命中；此设计不新定主动换页行为。
 
 ### 源码接点与独立验证
 
@@ -119,3 +119,15 @@ Txs 构造请求时同时保留有效的 `action_id`、`account_id`、`status` �
 - 后端 `explorer_p0_store.rs::query_txs` 仍在 action_id 分支提前返回，绕过 account/status；前端参数传递不证明 AND 求值已修。只读消费此事实，不修改后端或 chain HTTP 设计。
 - 旧 `explorer_p0_blocks_txs_tx_search_queries_return_expected_payloads` 先轮询 transfer/status 至 Confirmed，再查 P0；它不是禁止 overview/status/history 的独立查询验证。NoopExecutionHook 与文档 gate 不证明执行、结算或世界最终性。
 - 保留普通 chain accepted、confirmed（入块观察）、timeout（观察超时）的专业语义；不外推 guarded WorldService receipt/commit、玩家可玩性或发行就绪。真实 native/Web 表面及后台竞态仍由同候选实现和 QA 分别验收。
+
+[r1]: game-client-launcher-blockchain-explorer.prd.md#explorer-query-lifecycle
+[r2]: game-client-launcher-blockchain-explorer.design.md#des-explorer-query-lifecycle
+[r3]: game-client-launcher-blockchain-explorer.prd.md#explorer-query-independent
+[r4]: game-client-launcher-blockchain-explorer.design.md#des-explorer-query-independent
+[r5]: game-client-launcher-blockchain-explorer.prd.md#explorer-query-filters
+[r6]: game-client-launcher-blockchain-explorer.design.md#des-explorer-query-filters
+[r7]: game-client-launcher-blockchain-explorer.prd.md#explorer-client-refresh-continuity
+[r8]: game-client-launcher-blockchain-explorer.design.md#des-explorer-e1-empty
+[r9]: game-client-launcher-blockchain-explorer.design.md#des-explorer-e2-overview
+[r10]: game-client-launcher-blockchain-explorer.design.md#des-explorer-e3-detail
+[r11]: ../../../testing-manual.md

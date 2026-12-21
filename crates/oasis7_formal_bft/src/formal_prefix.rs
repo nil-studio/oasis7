@@ -1,7 +1,7 @@
 //! Bounded, H-anchored protocol evidence. This never certifies World replay,
 //! current serving authority, signer installation, or checkpoint freshness.
 use super::*;
-use crate::bft::{VerifiedBftCommitCertificateV2, verify_commit_certificate_token_v2};
+use crate::{VerifiedBftCommitCertificateV2, verify_commit_certificate_token_v2};
 use oasis7_bft_protocol::v2::BftCommitCertificateV2;
 
 pub const BFT_FORMAL_PREFIX_MAX_HEIGHTS_V1: usize = 64;

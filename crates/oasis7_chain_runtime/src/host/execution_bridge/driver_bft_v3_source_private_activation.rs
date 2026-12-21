@@ -684,8 +684,7 @@ impl AuthenticatedOriginalV1 {
             .map_err(|_| "inspect covered original candidate pins")?
         {
             if shard.starts_with(&shard_prefix)
-                && (!known_shards.contains(&shard)
-                    || (shard == candidate.shard() && !existing))
+                && (!known_shards.contains(&shard) || (shard == candidate.shard() && !existing))
             {
                 return Err("covered original WAL/pin inventory changed".into());
             }

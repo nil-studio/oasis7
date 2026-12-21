@@ -891,6 +891,7 @@ impl World {
         world.rollback_nonce_outcomes = snapshot.rollback_nonce_outcomes;
         world.journal = journal;
         world.manifest = snapshot.manifest;
+        world.active_rule_binding = None;
         world.cognition = snapshot.cognition;
         // Every reconstruction path, including direct checkpoint/replay
         // installation, must validate the typed economy before exposing the

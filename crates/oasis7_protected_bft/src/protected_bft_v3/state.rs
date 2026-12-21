@@ -8,7 +8,7 @@ use oasis7_consensus::tendermint_v3::{
     BFT_MAX_SIGNING_JOURNAL_BYTES_V3, BftSigningJournalV3, replay_bft_signing_journal_v3,
     verify_bft_signing_journal_transition_v3, verify_reserved_bft_commit_transition_v3,
 };
-use oasis7_formal_protocol::bft::{
+use oasis7_formal_bft::{
     BftHeaderHeightScheduleV3, FormalBftCertifiedHeaderV3, verify_formal_bft_header_certificate_v3,
 };
 use serde::{Deserialize, Serialize};

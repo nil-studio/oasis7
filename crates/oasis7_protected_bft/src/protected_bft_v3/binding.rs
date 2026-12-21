@@ -4,7 +4,7 @@ use ed25519_dalek::VerifyingKey;
 use oasis7_bft_protocol::v2::BftScopeV2;
 use oasis7_bft_protocol::v3::BFT_MAX_VALIDATORS_V3;
 use oasis7_consensus::tendermint_v1::BftTimeoutsV1;
-use oasis7_formal_protocol::bft::{
+use oasis7_formal_bft::{
     BftHeaderHeightScheduleV3, BftProfileTargetV2, VerifiedBftHandoffTargetV2,
 };
 use serde::{Deserialize, Serialize};

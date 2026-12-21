@@ -1,5 +1,5 @@
 use super::*;
-use crate::bft::{
+use crate::{
     BFT_FORMAL_PREFIX_MAX_HEIGHTS_V1, BftHeightProposerScheduleV2, FormalBftCertifiedEntryV1,
     FormalBftCertifiedPrefixV1,
 };
@@ -90,7 +90,7 @@ fn prefix(
     for _ in 0..count {
         let entry = signed_entry(&cap, &target, &schedule, None);
         let token =
-            crate::bft::verify_commit_certificate_token_v2(&schedule, &entry.certificate).unwrap();
+            crate::verify_commit_certificate_token_v2(&schedule, &entry.certificate).unwrap();
         schedule = token.next_height_schedule().clone();
         proof.entries.push(entry);
     }
@@ -150,11 +150,8 @@ fn certified_prefix_rejects_missing_reordered_duplicate_and_detached_parent_clai
         Some(hash(201)),
     );
     assert!(
-        crate::bft::verify_commit_certificate_token_v2(
-            first.next_height_schedule(),
-            &bad.certificate,
-        )
-        .is_ok(),
+        crate::verify_commit_certificate_token_v2(first.next_height_schedule(), &bad.certificate,)
+            .is_ok(),
         "the ordinary QC alone does not bind the preimage parent root"
     );
     bad.commitment
@@ -228,7 +225,7 @@ fn certified_prefix_keeps_old_signers_through_h_plus_one_and_activates_at_h_plus
         voting_power: 7,
     }];
     let new_set =
-        crate::bft::BftValidatorSetV2::new(cap.scope().clone(), new_validators.clone()).unwrap();
+        crate::BftValidatorSetV2::new(cap.scope().clone(), new_validators.clone()).unwrap();
     let mut schedule = cap
         .initial_schedule_after_handoff_replay(&hash(101), cap.governing_manifest_digest())
         .unwrap();
@@ -269,7 +266,7 @@ fn certified_prefix_keeps_old_signers_through_h_plus_one_and_activates_at_h_plus
         };
         entry.certificate = sign_block(entry.certificate.proposal.block.clone(), &schedule, key);
         let token =
-            crate::bft::verify_commit_certificate_token_v2(&schedule, &entry.certificate).unwrap();
+            crate::verify_commit_certificate_token_v2(&schedule, &entry.certificate).unwrap();
         assert_eq!(
             token.active_validator_set().set_hash() == new_set.set_hash(),
             height == 8

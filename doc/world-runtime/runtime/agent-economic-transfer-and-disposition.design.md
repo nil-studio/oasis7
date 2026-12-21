@@ -12,23 +12,23 @@
 
 ## 2. 上游约束与相关角色
 
-原 [AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005) 拥有经济转让五门槛和连续性；[AUTH-002](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002) 拥有处置后身份、配置、责任与历史结果。玩法金额、冷却和库存处分采用 [Agent claim 取得用途](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-acquisition-context-source)及[本次首版处置政策](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-disposition-policy)，不由本 Runtime 文档另定价格或退款率；该政策是本次供原 Gameplay owner 评审采纳的明确提案，不是历史批准或已启用事实。形成使用 [CR001 完整条款](agent-mediated-contract-formation.design.md#contract-formation-common-terms)、[真实主体/mandate](agent-mediated-contract-formation.design.md#contract-formation-principals-mandates)、[完整接受](agent-mediated-contract-formation.design.md#contract-formation-required-acceptances)与[原 D/O/C](agent-mediated-contract-formation.design.md#contract-formation-cumulative-exposure)。既有服务/R&D/工业/组织 obligation 由各原域接收，不能由处置模块宣告履约。
+原 [AOS-005][r1] 拥有经济转让五门槛和连续性；[AUTH-002][r2] 拥有处置后身份、配置、责任与历史结果。玩法金额、冷却和库存处分采用 [Agent claim 取得用途](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-acquisition-context-source)及[本次首版处置政策][r7]，不由本 Runtime 文档另定价格或退款率；该政策是本次供原 Gameplay owner 评审采纳的明确提案，不是历史批准或已启用事实。形成使用 [CR001 完整条款](agent-mediated-contract-formation.design.md#contract-formation-common-terms)、[真实主体/mandate](agent-mediated-contract-formation.design.md#contract-formation-principals-mandates)、[完整接受](agent-mediated-contract-formation.design.md#contract-formation-required-acceptances)与[原 D/O/C](agent-mediated-contract-formation.design.md#contract-formation-cumulative-exposure)。既有服务/R&D/工业/组织 obligation 由各原域接收，不能由处置模块宣告履约。
 
 ### 2.1 需求承接与分配表
 
 | 上游 requirement / product AC / professional acceptance | 具体 obligation 与适用条件 | 本设计条款 | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 真实经济主体、当前代表及完整同版接受产生可执行处分来源 | [来源与形成](#ad-authority-formation) | claim/注册/制造、CR001、当前 authority | 控制绑定、组织标签、任意 Passed 不构成资产权 |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 完整请求在当前五门槛内；失败/过期/待决不给部分交割 | [五门槛](#ad-transfer-gates) | 原取得用途、共享容量、世界/治理政策 | 不取权限交集后静默缩单 |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 原库存、押金、资助目的、已付/未付与旧责任完整保留 | [经济清单](#ad-economic-inventory-continuity) | 原 ledger/hold/服务/R&D/组织消费者 | 不把旧债、受托物或 restricted 资金默认交给买方 |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 唯一生效点发布新 owner/source/generation 和全部控制 fence | [owner 生效](#ad-effective-owner-generation) | IA011、真实 current owner/task/executor | 交割本身不签新 grant 或目标 |
-| [REQ-AGENT-AUTH-002](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002)；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | 退休/报废停止新运行，保留资产去向、身份和责任 | [退休与报废](#ad-retire-scrap) | 原玩法处置政策及领域 drain | 不把 task retirement 或制造 WIP disposal 当作 Agent 终态 |
-| [REQ-AGENT-AUTH-002](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002)；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | 已用配置、旧结果与新控制准确分开，私有 provenance 不丢失 | [owner 生效](#ad-effective-owner-generation) | IA 配置/目标/记忆消费者、原受控存储 | 不移交旧私有内容、账户、key 或 provider session |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 所有相关 writer 接收同一当前权源和原负担，无法证明闭包即阻塞 | [writer 闭包](#ad-all-writers) | 各原 native/module/服务 writer | 不新增世界全扫描或万能协调调用 |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 原请求/业务键、一次效果、未知和同代恢复 | [事务与恢复](#ad-transaction-recovery) | Runtime 原事务、DWE、G1、正式 authority | 本地 Committed 不代正式 finality/serving |
-| [REQ-AGENT-AUTH-002](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002)；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | 处置恢复不洗旧配置、身份、结果和责任 | [事务与恢复](#ad-transaction-recovery) | snapshot/journal/原件/私有历史引用 | 不以空 snapshot 证明历史未发生 |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 有限完整调用、原费用与独立 capability 预算均可支付并保留退出 | [容量与计费](#ad-bounds) | actual ABI、manifest、原 payer/schedule/usage | 工程 cap 不是生产费率或真实收费量 |
-| [REQ-AGENT-AUTH-002](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002)；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | Viewer/native/API 可读同一生效点和有权历史，未知有真实下一步 | [读模型](#ad-read-model) | IA011 读者、原查询/认证 | 不把入口图稿或 SDK 能力当作已接线 |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 真实经济主体、当前代表及完整同版接受产生可执行处分来源 | [来源与形成][r11] | claim/注册/制造、CR001、当前 authority | 控制绑定、组织标签、任意 Passed 不构成资产权 |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 完整请求在当前五门槛内；失败/过期/待决不给部分交割 | [五门槛][r12] | 原取得用途、共享容量、世界/治理政策 | 不取权限交集后静默缩单 |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 原库存、押金、资助目的、已付/未付与旧责任完整保留 | [经济清单][r10] | 原 ledger/hold/服务/R&D/组织消费者 | 不把旧债、受托物或 restricted 资金默认交给买方 |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 唯一生效点发布新 owner/source/generation 和全部控制 fence | [owner 生效][r8] | IA011、真实 current owner/task/executor | 交割本身不签新 grant 或目标 |
+| [REQ-AGENT-AUTH-002][r2]；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | 退休/报废停止新运行，保留资产去向、身份和责任 | [退休与报废][r13] | 原玩法处置政策及领域 drain | 不把 task retirement 或制造 WIP disposal 当作 Agent 终态 |
+| [REQ-AGENT-AUTH-002][r2]；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | 已用配置、旧结果与新控制准确分开，私有 provenance 不丢失 | [owner 生效][r8] | IA 配置/目标/记忆消费者、原受控存储 | 不移交旧私有内容、账户、key 或 provider session |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 所有相关 writer 接收同一当前权源和原负担，无法证明闭包即阻塞 | [writer 闭包](#ad-all-writers) | 各原 native/module/服务 writer | 不新增世界全扫描或万能协调调用 |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 原请求/业务键、一次效果、未知和同代恢复 | [事务与恢复][r9] | Runtime 原事务、DWE、G1、正式 authority | 本地 Committed 不代正式 finality/serving |
+| [REQ-AGENT-AUTH-002][r2]；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | 处置恢复不洗旧配置、身份、结果和责任 | [事务与恢复][r9] | snapshot/journal/原件/私有历史引用 | 不以空 snapshot 证明历史未发生 |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | 有限完整调用、原费用与独立 capability 预算均可支付并保留退出 | [容量与计费](#ad-bounds) | actual ABI、manifest、原 payer/schedule/usage | 工程 cap 不是生产费率或真实收费量 |
+| [REQ-AGENT-AUTH-002][r2]；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | Viewer/native/API 可读同一生效点和有权历史，未知有真实下一步 | [读模型](#ad-read-model) | IA011 读者、原查询/认证 | 不把入口图稿或 SDK 能力当作已接线 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -39,7 +39,7 @@
 | [identity event](../../../crates/oasis7_runtime/src/world/capability_agent_identity_events.rs) | 普通 identity 单调更新；制造 identity 不能直接安装，root 变化会推进关联 checkpoint | 单独调用 helper 不能形成交割；必须包含经济与所有受影响控制依赖 |
 | [制造交付](../../../crates/oasis7_world_state/src/world_rules/industrial.rs) | DeliverAgentOrder 在完整制造条件下建立目标 Agent/claim；未交付 WIP 的 Dispose 有独立规则 | 既有 Agent 的转让/退休/报废不复用 WIP 终态；已交付来源保持 |
 | [AgentState](../../../crates/oasis7_world_state/src/agent_state.rs)、[AgentCell/intent](../../../crates/oasis7_world_state/src/agent_cell.rs) | 身体/slot/cargo、资源、mailbox、intent 分属真实字段 | 没有将这些字段全部安全交接/保留的现成生命周期合同；不能直接 remove Agent |
-| [IA 配置与历史接点](indirect-control-agency-execution-and-continuation.design.md#agent-disposition-control-history-consumer) | 当前 task/identity 有各自 fence；Prompt 当前 ACK 不证明 durable 跨 owner 历史 | 新配置归档、控制切点与三端 reader 是目标适配，不能据现有本地 ACK 代签 |
+| [IA 配置与历史接点][r3] | 当前 task/identity 有各自 fence；Prompt 当前 ACK 不证明 durable 跨 owner 历史 | 新配置归档、控制切点与三端 reader 是目标适配，不能据现有本地 ACK 代签 |
 
 ## 4. 边界与结构
 
@@ -50,7 +50,7 @@
 
 旧欠费、退款和未覆盖upkeep期使用该精确policy的typed结算公式，签定原claim/rate/source、逐项最大数量/金额和可执行窗口，render同时给出公式、当前预测与最大暴露。Final的canonical c/实际paidThrough是公式输入，必须来自同一当前parent；这不是只签一句“低于cap即可”。只允许原公式和明确范围内的状态演进，不以自由文本执行新计算；slot rate、价款、source、policy或责任范围变化仍需新修订/接受。
 
-这是按原形成[扩展决定](agent-mediated-contract-formation.design.md#adr-cf-01)与本次[处置政策](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-disposition-policy)提出的独立新family候选；原CR001已列六族和旧即时交换排除范围不被静默改写。适用组织签约附件及mandate必须显式包含`agent_disposition_v1`的准确family/action/object/产权source/期间/累计范围；新增范围由原有权方按原附件修订规则完整批准，并取得本次所有必需方接受。旧即时/服务签名、旧family通过、wildcard标签或普通组织资格不代签新产权处分；未完成正式新版本采纳/接线时本family不可用，不借另一个已上线family执行。
+这是按原形成[扩展决定](agent-mediated-contract-formation.design.md#adr-cf-01)与本次[处置政策][r7]提出的独立新family候选；原CR001已列六族和旧即时交换排除范围不被静默改写。适用组织签约附件及mandate必须显式包含`agent_disposition_v1`的准确family/action/object/产权source/期间/累计范围；新增范围由原有权方按原附件修订规则完整批准，并取得本次所有必需方接受。旧即时/服务签名、旧family通过、wildcard标签或普通组织资格不代签新产权处分；未完成正式新版本采纳/接线时本family不可用，不借另一个已上线family执行。
 
 卖方必须同时有真实经济权源和处分权。`claim_owner_id` 是原 claimer Agent ID，不是浏览器 player、组织、登录 session 或最终自然主体；当前 owner binding/稳定主体、当时取得事件和当前控制另行核对。具有可验证经济权的普通、制造及主 Agent 使用同一合同；只有首次控制绑定而无经济权的 Agent 不能凭绑定出售。该主体可依法停止自己的控制和配置，涉及实体资产退休/报废仍须真实财产处分来源；不把无权处置解释为没有历史。
 
@@ -139,7 +139,7 @@ Begin和Final的真实效果严格分开：Begin在canonical根提交本件`disp
 
 原 [trusted admission](../../../crates/oasis7_runtime/src/world/capability_authorization_command.rs)在guest前和commit前仍核当前subject/context、issuer、expiry/revocation与manifest。普通执行grant失效而独立close grant仍有效、原plan业务关闭权和全部窄条件成立时，当前caller才可一次Abort/Expire；close grant也失效/被撤、identity漂移或source不可核时返回准确authority_unavailable/recovery_required，保留guard/hold，先按原issuer authority恢复或取得当前合法fresh close-only授权再核原plan。新技术grant不改变原plan/terminal ordinal/World关闭预算或已花历史；它对应的真实CapabilityBudgetAccount须另有合法来源，旧账户及spent保留，不能通过换grant洗原责任或免费重试。没有当前技术来源就不声称自动已关，终结预算不充当调用授权；新授权若需独立原动作，其真实费用/责任先按原来源记录，不藏进本计划65次图。
 
-同一根还包括 IA 的[控制与历史消费者](indirect-control-agency-execution-and-continuation.design.md#agent-disposition-control-history-consumer)：旧 grant/任务/executor/认知许可不能再批准其已失效范围的新效果；未生效 pending 标记需当前重验，已 committed 结果保留原 owner/费用/cause。旧已用 Prompt/goal/memory-context 的不可变 provenance 先受控耐久准备，根候选固定完整引用；旧本地 runtime-instance ACK、缺失 sidecar 或新空 profile 均不能代证明。Final当前Prompt按原版本checked递增追加中性profile（原私有overrides清空，原因是处置authority），不覆盖旧版本或伪称新owner配置；新方后续用当前binding/expected_version显式配置。
+同一根还包括 IA 的[控制与历史消费者][r3]：旧 grant/任务/executor/认知许可不能再批准其已失效范围的新效果；未生效 pending 标记需当前重验，已 committed 结果保留原 owner/费用/cause。旧已用 Prompt/goal/memory-context 的不可变 provenance 先受控耐久准备，根候选固定完整引用；旧本地 runtime-instance ACK、缺失 sidecar 或新空 profile 均不能代证明。Final当前Prompt按原版本checked递增追加中性profile（原私有overrides清空，原因是处置authority），不覆盖旧版本或伪称新owner配置；新方后续用当前binding/expected_version显式配置。
 
 原私有正文、盐、key 不复制到公开 World/CAS；历史引用可被当前有权者解引用。目标执行上下文默认不继承旧私有策略/激活目标/memory/session。reader/sidecar 落后时只暂停该 Agent 的依赖新写入并追平原控制结果，不能重新交割；G1 提交未知另按 §7 隔离整个旧 World。
 
@@ -250,17 +250,17 @@ trusted command 另按 [CapabilityBudgetAccount](../../../crates/oasis7_runtime/
 
 | 上游要求 | 本设计条款 | 独立义务与失败边界 | 验证方法与场景 | 证据 | 当前边界 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [来源与形成](#ad-authority-formation) | 实际经济权/组织mandate/完整同版接受，注册或任意治理不代替来源 | [AD01](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-authority)：个人、组织、第三方source及缺签/来源错配 | 原source/proof/terms/render/acceptance及零效果差分 | 本轮只设计，入口/签名和组织接线未由本文证明 |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [五门槛](#ad-transfer-gates) | 正向完整交割与五门槛逐项失败/过期/pending、并发只一个winner | [AD02](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-transfer)：固定真实前态及资格/容量/资源/治理/反滥用反例 | 每gate当前源、报价/拒绝/原件、完整余额与容量差分 | 单个claim/release测试不能替代 |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [经济清单](#ad-economic-inventory-continuity) | 价格/押金/资助、原库存和旧债逐源守恒，有限继受不洗D/O/C | [AD03](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-obligations)：逐源retain/settle/return/succeed，unknown与不可分原件负例 | 原ledger/hold/obligation/source与前后量 | 合同形成/控制变化不是履约 |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [owner生效](#ad-effective-owner-generation) | 经济与当前控制同根；primary依赖、制造派生generation、pending和旧结果分开 | [AD04](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-owner)：相邻顺序、旧grant/task/identity冲突与root依赖 | 原receipt、source/generation与全部fence | 不以单identity安装代签 |
-| [REQ-AGENT-AUTH-002](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002)；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [退休报废](#ad-retire-scrap) | Begin不腾槽；终结保存原资产/责任，晚到结果/旧命令不复活 | [AD06](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-retirement)：退休/报废/未知/到期/终结费用保护 | 原计划、源清单、资金/容量/墓碑和历史 | WIP报废或task retirement非此证据 |
-| [REQ-AGENT-AUTH-002](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002)；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [owner生效](#ad-effective-owner-generation) | 原V/R与中性版本和新V2因果不混，旧私有内容不默认转让 | [AD05](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-history)：配置原件、sidecar缺失、角色/读权变化 | 不可变引用/实际受众/原结果与当前配置 | 当前instance ACK不证明耐久历史 |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [writer闭包](#ad-all-writers) | W01–12逐项接当前源、原负担与关闭guard，漏writer拒绝 | [AD03](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-obligations)：完整索引/absence、旧timer/native/module与并发 | 真实catalog/每源root、读写集合和拒绝差分 | 不以support标签或单入口覆盖未知族 |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [事务恢复](#ad-transaction-recovery) | 原请求一次效果、G1三态及正式authority边界 | [AD07](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-recovery)：precommit/丢ACK/unknown/混代/非空tail | 完整candidate/basegen/原决定/所有余额与控制差分 | 静态审读不代业务故障注入 |
-| [REQ-AGENT-AUTH-002](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002)；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [事务恢复](#ad-transaction-recovery) | 原历史/配置/结果和责任恢复后仍可受权核对 | [AD07](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-recovery)：原版本replay、私有引用丢失与投影追平 | 原件、同代索引/历史受众与无第二效果 | 健康旧snapshot不证明新候选未提交 |
-| [REQ-WR-AOS-005](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005)；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [容量计费](#ad-bounds) | 完整双层CBOR、真实图、World与cap分账、退出预算独立复算 | [AD08](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-bounds)：轻形/最大图/原source费用、单字节超限及actor不付费反例 | 完整编码、manifest/真实payer、逐调用预算与actual | 上界不当actual；未实跑不冒充性能通过 |
-| [REQ-AGENT-AUTH-002](../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002)；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [读模型](#ad-read-model) | 三端新控制/旧历史/当前受众/unknown同源，query-only零业务效果 | [AD05](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-history)：旧方/新方/旁观者及实际入口不可用 | 同root原件、身份/读权与可操作下一步 | 静态页面/SDK/mock不代真实三端验收 |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [来源与形成][r11] | 实际经济权/组织mandate/完整同版接受，注册或任意治理不代替来源 | [AD01](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-authority)：个人、组织、第三方source及缺签/来源错配 | 原source/proof/terms/render/acceptance及零效果差分 | 本轮只设计，入口/签名和组织接线未由本文证明 |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [五门槛][r12] | 正向完整交割与五门槛逐项失败/过期/pending、并发只一个winner | [AD02](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-transfer)：固定真实前态及资格/容量/资源/治理/反滥用反例 | 每gate当前源、报价/拒绝/原件、完整余额与容量差分 | 单个claim/release测试不能替代 |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [经济清单][r10] | 价格/押金/资助、原库存和旧债逐源守恒，有限继受不洗D/O/C | [AD03][r4]：逐源retain/settle/return/succeed，unknown与不可分原件负例 | 原ledger/hold/obligation/source与前后量 | 合同形成/控制变化不是履约 |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [owner生效][r8] | 经济与当前控制同根；primary依赖、制造派生generation、pending和旧结果分开 | [AD04](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-owner)：相邻顺序、旧grant/task/identity冲突与root依赖 | 原receipt、source/generation与全部fence | 不以单identity安装代签 |
+| [REQ-AGENT-AUTH-002][r2]；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [退休报废][r13] | Begin不腾槽；终结保存原资产/责任，晚到结果/旧命令不复活 | [AD06](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-retirement)：退休/报废/未知/到期/终结费用保护 | 原计划、源清单、资金/容量/墓碑和历史 | WIP报废或task retirement非此证据 |
+| [REQ-AGENT-AUTH-002][r2]；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [owner生效][r8] | 原V/R与中性版本和新V2因果不混，旧私有内容不默认转让 | [AD05][r6]：配置原件、sidecar缺失、角色/读权变化 | 不可变引用/实际受众/原结果与当前配置 | 当前instance ACK不证明耐久历史 |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [writer闭包](#ad-all-writers) | W01–12逐项接当前源、原负担与关闭guard，漏writer拒绝 | [AD03][r4]：完整索引/absence、旧timer/native/module与并发 | 真实catalog/每源root、读写集合和拒绝差分 | 不以support标签或单入口覆盖未知族 |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [事务恢复][r9] | 原请求一次效果、G1三态及正式authority边界 | [AD07][r5]：precommit/丢ACK/unknown/混代/非空tail | 完整candidate/basegen/原决定/所有余额与控制差分 | 静态审读不代业务故障注入 |
+| [REQ-AGENT-AUTH-002][r2]；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [事务恢复][r9] | 原历史/配置/结果和责任恢复后仍可受权核对 | [AD07][r5]：原版本replay、私有引用丢失与投影追平 | 原件、同代索引/历史受众与无第二效果 | 健康旧snapshot不证明新候选未提交 |
+| [REQ-WR-AOS-005][r1]；Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147 | [容量计费](#ad-bounds) | 完整双层CBOR、真实图、World与cap分账、退出预算独立复算 | [AD08](../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-bounds)：轻形/最大图/原source费用、单字节超限及actor不付费反例 | 完整编码、manifest/真实payer、逐调用预算与actual | 上界不当actual；未实跑不冒充性能通过 |
+| [REQ-AGENT-AUTH-002][r2]；Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [读模型](#ad-read-model) | 三端新控制/旧历史/当前受众/unknown同源，query-only零业务效果 | [AD05][r6]：旧方/新方/旁观者及实际入口不可用 | 同root原件、身份/读权与可操作下一步 | 静态页面/SDK/mock不代真实三端验收 |
 
 ### 11.2 接收层级
 
@@ -271,3 +271,17 @@ trusted command 另按 [CapabilityBudgetAccount](../../../crates/oasis7_runtime/
 本稿选择一个Agent/一次完整交割、当前来源完整包含、显式两阶段停运、完整原清单/责任和独立关闭预算；复用原形成/授权/费用/事务，不新增万能组织权或另一套财务真值。工程上限为可执行有限profile，其计数和完整编码必须同时满足。玩法价格、押金来源、upkeep切点、冷却及退休/报废的经济取舍由原玩法处置政策拥有；本稿只消费准确政策版本。
 
 剩余是实现并验证新的typed family/event/source resolver、完整原域保护索引与所有writer接收、正式source/grant/manifest、一次经济与控制提交、配置受控耐久引用、G1恢复和三端reader；现有release/claim/identity或单个staged路径都不能代签。历史source缺失、unsupported adapter或超出有界profile须准确阻塞并给原恢复/合法原域处理路径，不能把它们解释成用户无历史/无责任，也不能把本目标设计说成现有运行能力。
+
+[r1]: ../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-005
+[r2]: ../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002
+[r3]: indirect-control-agency-execution-and-continuation.design.md#agent-disposition-control-history-consumer
+[r4]: ../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-obligations
+[r5]: ../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-recovery
+[r6]: ../../testing/manual/agent-economic-disposition-acceptance.manual.md#agent-disposition-history
+[r7]: ../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-disposition-policy
+[r8]: #ad-effective-owner-generation
+[r9]: #ad-transaction-recovery
+[r10]: #ad-economic-inventory-continuity
+[r11]: #ad-authority-formation
+[r12]: #ad-transfer-gates
+[r13]: #ad-retire-scrap

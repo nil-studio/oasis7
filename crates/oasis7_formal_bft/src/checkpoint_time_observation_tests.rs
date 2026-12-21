@@ -1,6 +1,6 @@
 //! Signed protocol fixtures only: no protected clock or production authority.
 use super::*;
-use crate::bft::checkpoint_issuer_status::{
+use crate::checkpoint_issuer_status::{
     AuthenticatedBftCheckpointIssuerStatusV1, BftCheckpointIssuerRevocationV1,
     BftCheckpointIssuerStatusBodyV1,
 };
@@ -380,7 +380,7 @@ fn exact_safety_originals_and_capacity() {
 
 #[test]
 fn renewal_read_pins_original_predecessor_clock_and_safety_then_recovers() {
-    use crate::bft::checkpoint_renewal_read::PreparedBftCheckpointRenewalReadV1;
+    use crate::checkpoint_renewal_read::PreparedBftCheckpointRenewalReadV1;
 
     let policy = policy();
     let pin = policy.digest().unwrap();

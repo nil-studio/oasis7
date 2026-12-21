@@ -304,3 +304,9 @@ Trace ID: O7-REQ-b189f0a2-0425-4985-9a5d-86179428b586
 Workspace 共性配置、现行架构边界的可执行检查与协议产物的可重现生成，由 [Rust 工程契约需求](rust-governance/rust-engineering-contracts.prd.md) 拥有稳定要求与验收，[系统设计](rust-governance/rust-engineering-contracts.design.md) 承接配置等价、合法依赖范围、服务 profile、迁移与验证。三项要求在专业原文分别声明 Trace ID；此入口不重复声明。
 
 本专题先形成目标设计，当前实现与剩余范围在专业文档分别说明；文档采纳不代表自动检查已经启用。现有文件体量规则、required/full 门禁与通用开发流程保持各自主责，实际交付事实见 PR、CI 与评审记录。
+
+<a id="PRD-ENGINEERING-037"></a>
+
+## PRD-ENGINEERING-037 交付治理、代码卫生与三层度量
+
+PR 切片边界与架构环爆炸半径控制、暗发布过渡代码（`// dark:` 与非测试 `#[allow(dead_code)]`）工单绑定与 PR/Push 分层阻断、工作树洁净度以及三层开发体系全景统计报表，由 [交付治理、代码卫生与三层度量需求](workflow/delivery-governance-and-hygiene.prd.md) 拥有稳定要求与双状态卡，[系统设计](workflow/delivery-governance-and-hygiene.design.md) 承接门禁状态机与工作流安全契约验证映射；跨层全局 `O7-REQ-*` 追踪产品状态卡由 [跨层要求追踪产品需求](doc-governance/cross-layer-requirements-traceability.prd.md)（`PRD-ENGINEERING-038`）与 [跨层要求与验证映射](doc-governance/cross-layer-requirements-traceability.design.md) 配对承载。

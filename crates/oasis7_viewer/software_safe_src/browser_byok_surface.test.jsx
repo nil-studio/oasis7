@@ -11,7 +11,7 @@ it("requires read-only inspection before authorizing the actual executor fence",
   const modelSession = { subscribe: () => () => {}, snapshot: () => ({ hasKey: false }), stop: vi.fn() };
   const session = { modelSession, subscribe: (fn) => { listener = fn; return () => {}; }, snapshot: () => value,
     prepare: vi.fn(async (options) => { value = { phase: options.inspectOnly ? "inspected" : "ready", ready: !options.inspectOnly, fence, goal: "Make a product" }; listener(); }), dispose: vi.fn(), stop: vi.fn(), start: vi.fn() };
-  const view = render(() => <BrowserByokSurface {...ownerProps} config={{ servicePublicKey: "key" }} accountId="account" agentId="agent" ownerSigner={{ publicKey: "owner", sign: vi.fn() }} locale="en" createSession={() => session} />);
+  const view = render(() => <BrowserByokSurface {...ownerProps} config={{ servicePublicKey: "key", byokEnabled: true }} accountId="account" agentId="agent" ownerSigner={{ publicKey: "owner", sign: vi.fn() }} locale="en" createSession={() => session} />);
   await waitFor(() => expect(view.getByRole("button", { name: "Check task and register executor" }).disabled).toBe(true));
   expect(view.queryByLabelText("Inference API key")).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "Inspect current task" }));
@@ -188,4 +188,21 @@ it("clears prior consent when read-only inspection restores a different retained
  expect(consent.checked).toBe(false);
  expect(view.getByRole("button", { name: "Continue sending the retained original" }).disabled).toBe(true);
  expect(entry.prepare).not.toHaveBeenCalled(); expect(entry.continueOriginal).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("shows paid controls only when the deployment opts in (BYOK %s)", async byokEnabled => {
+  const session = {
+    snapshot: () => ({ phase: "ready", ready: true }), subscribe: () => () => {}, dispose: vi.fn(),
+    modelSession: byokEnabled ? { snapshot: () => ({ hasKey: false }), subscribe: () => () => {} } : null,
+  };
+  const onLogout = vi.fn();
+  const view = render(() => <BrowserByokSurface {...ownerProps} config={{ servicePublicKey: "key", byokEnabled }}
+    accountId="account" agentId="agent" ownerSigner={{ publicKey: "owner", sign: vi.fn() }} locale="en"
+    createSession={() => session} onModelLogoutReady={onLogout} />);
+  await view.findByRole("button", { name: "Inspect current task" });
+  expect(!!view.queryByLabelText("Inference API key")).toBe(byokEnabled);
+  expect(!!view.queryByRole("button", { name: "Confirm Agent start" })).toBe(byokEnabled);
+  expect(!!view.queryByRole("button", { name: "Forget local key" })).toBe(byokEnabled);
+  expect(onLogout).toHaveBeenCalledTimes(byokEnabled ? 1 : 0);
+  expect(view.getByRole("button", { name: "Look up original operations" })).toBeEnabled();
 });

@@ -13,6 +13,7 @@ oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
 oasis7_cas = { version = "0.1.0", path = "../oasis7_cas" }
 oasis7_consensus_membership = { path = "../oasis7_consensus_membership" }
 oasis7_consensus_tendermint = { path = "../oasis7_consensus_tendermint" }
+oasis7_formal_bft = { version = "0.1.0", path = "../oasis7_formal_bft" }
 oasis7_formal_protocol = { version = "0.1.0", path = "../oasis7_formal_protocol" }
 blake3 = "1"
 serde = { version = "1", features = ["derive"] }

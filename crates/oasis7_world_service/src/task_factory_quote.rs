@@ -2,19 +2,23 @@
 pub use oasis7_client_api::world_service::task_factory_quote::*;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::SignedReadRequest;
     use crate::authority::sign_read_request;
-    use crate::private_task_context::TASK_CONTEXT_READ_PATH;
-    use crate::private_task_context::TaskContextGetV1;
-    use oasis7_agent_api::game::TaskContextIdentityV1;
+    use crate::private_task_context::{TASK_CONTEXT_READ_PATH, TaskContextGetV1};
     use oasis7_agent_api::game::{
         DecimalU64, GameExecutorBindingV1, GameGoalReferenceV1, GameTaskFenceV1, GameTaskStatusV1,
+        TaskContextIdentityV1, parse_bounded_json,
     };
     use oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1;
+    use serde::{Serialize, de::DeserializeOwned};
 
-    fn request() -> SignedReadRequest<TaskFactoryQuoteRequestV1> {
+    pub(crate) fn quote_fixture_parts() -> (
+        String,
+        SignedReadRequest<TaskContextGetV1>,
+        RuntimeCognitionBaseBindingV1,
+    ) {
         let key = hex::encode([73; 32]);
         let public = sign_read_request("key", (), &key)
             .unwrap()
@@ -72,22 +76,73 @@ mod tests {
             &key,
         )
         .unwrap();
+        let expected_base_binding = RuntimeCognitionBaseBindingV1 {
+            world_id: "world".into(),
+            branch_id: "main".into(),
+            finality_epoch: 0,
+            finality_block_hash: None,
+            finality_status: "pending".into(),
+            base_tick: 0,
+            base_world_hash: format!("blake3:{}", "55".repeat(32)),
+            reorg_epoch: 0,
+            runtime_manifest_hash: format!("blake3:{}", "66".repeat(32)),
+        };
+        (key, context_proof, expected_base_binding)
+    }
+
+    pub(crate) fn assert_common_quote_rejections<T: Clone + Serialize>(
+        path: &str,
+        original: &SignedReadRequest<T>,
+        verify: fn(&SignedReadRequest<T>) -> Result<(), String>,
+        context_proof_mut: fn(&mut T) -> &mut SignedReadRequest<TaskContextGetV1>,
+        base_binding_mut: fn(&mut T) -> &mut RuntimeCognitionBaseBindingV1,
+    ) {
+        let outsider =
+            sign_read_request(path, original.request.clone(), &hex::encode([74; 32])).unwrap();
+        assert!(verify(&outsider).is_err());
+
+        let mut changed = original.request.clone();
+        context_proof_mut(&mut changed).request.prepare_operation_id = "changed".into();
+        let changed = sign_read_request(path, changed, &hex::encode([73; 32])).unwrap();
+        assert!(verify(&changed).is_err());
+
+        let mut changed = original.request.clone();
+        base_binding_mut(&mut changed).branch_id = "different".into();
+        let changed = sign_read_request(path, changed, &hex::encode([73; 32])).unwrap();
+        assert!(verify(&changed).is_err());
+    }
+
+    pub(crate) fn assert_quote_wire_rejections<T: Serialize + DeserializeOwned>(
+        original: &SignedReadRequest<T>,
+        forbidden_fields: &[&str],
+        needle: &str,
+        duplicate_replacement: &str,
+    ) {
+        for field in forbidden_fields {
+            let mut value = serde_json::to_value(original).unwrap();
+            value["request"][*field] = serde_json::json!({});
+            assert!(
+                parse_bounded_json::<SignedReadRequest<T>>(
+                    &serde_json::to_vec(&value).unwrap(),
+                    4096
+                )
+                .is_err()
+            );
+        }
+        let encoded = serde_json::to_string(original)
+            .unwrap()
+            .replace(needle, duplicate_replacement);
+        assert!(parse_bounded_json::<SignedReadRequest<T>>(encoded.as_bytes(), 4096).is_err());
+    }
+
+    fn request() -> SignedReadRequest<TaskFactoryQuoteRequestV1> {
+        let (key, context_proof, expected_base_binding) = quote_fixture_parts();
         sign_read_request(
             TASK_FACTORY_QUOTE_PATH,
             TaskFactoryQuoteRequestV1 {
                 schema_revision: 1,
                 context_proof,
-                expected_base_binding: RuntimeCognitionBaseBindingV1 {
-                    world_id: "world".into(),
-                    branch_id: "main".into(),
-                    finality_epoch: 0,
-                    finality_block_hash: None,
-                    finality_status: "pending".into(),
-                    base_tick: 0,
-                    base_world_hash: format!("blake3:{}", "55".repeat(32)),
-                    reorg_epoch: 0,
-                    runtime_manifest_hash: format!("blake3:{}", "66".repeat(32)),
-                },
+                expected_base_binding,
                 factory_id: "factory".into(),
                 factory_kind: "smelter".into(),
                 site_id: "site".into(),
@@ -96,6 +151,7 @@ mod tests {
         )
         .unwrap()
     }
+
     #[test]
     fn task_factory_quote_requires_matching_strict_nested_signatures_and_history() {
         let original = request();
@@ -116,46 +172,23 @@ mod tests {
         )
         .unwrap();
         assert!(verify_factory_quote_request(&wrong_path).is_err());
-        let outsider = sign_read_request(
+        assert_common_quote_rejections(
             TASK_FACTORY_QUOTE_PATH,
-            original.request.clone(),
-            &hex::encode([74; 32]),
-        )
-        .unwrap();
-        assert!(verify_factory_quote_request(&outsider).is_err());
-        let mut changed = original.request.clone();
-        changed.context_proof.request.prepare_operation_id = "changed".into();
-        let changed =
-            sign_read_request(TASK_FACTORY_QUOTE_PATH, changed, &hex::encode([73; 32])).unwrap();
-        assert!(verify_factory_quote_request(&changed).is_err());
-        let mut changed = original.request;
-        changed.expected_base_binding.branch_id = "different".into();
-        let changed =
-            sign_read_request(TASK_FACTORY_QUOTE_PATH, changed, &hex::encode([73; 32])).unwrap();
-        assert!(verify_factory_quote_request(&changed).is_err());
+            &original,
+            verify_factory_quote_request,
+            |r| &mut r.context_proof,
+            |r| &mut r.expected_base_binding,
+        );
     }
+
     #[test]
     fn task_factory_quote_wire_rejects_caller_plan_authorization_and_duplicate_fields() {
         let original = request();
-        for field in ["spec", "grant", "cost", "authorization", "action"] {
-            let mut value = serde_json::to_value(&original).unwrap();
-            value["request"][field] = serde_json::json!({});
-            assert!(
-                oasis7_agent_api::game::parse_bounded_json::<
-                    SignedReadRequest<TaskFactoryQuoteRequestV1>,
-                >(&serde_json::to_vec(&value).unwrap(), 4096)
-                .is_err()
-            );
-        }
-        let encoded = serde_json::to_string(&original).unwrap().replace(
+        assert_quote_wire_rejections(
+            &original,
+            &["spec", "grant", "cost", "authorization", "action"],
             "\"site_id\":\"site\"",
             "\"site_id\":\"site\",\"site_id\":\"other\"",
-        );
-        assert!(
-            oasis7_agent_api::game::parse_bounded_json::<
-                SignedReadRequest<TaskFactoryQuoteRequestV1>,
-            >(encoded.as_bytes(), 4096)
-            .is_err()
         );
     }
 }

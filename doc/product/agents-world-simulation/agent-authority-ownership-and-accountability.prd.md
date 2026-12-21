@@ -130,10 +130,10 @@ Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a；承接[REQ-AGENT-AUTH-
 
 | REQ / AC 关系 | 专业 owner 与真实边界 | 附加 PRD-ID | 专业权威（可导航） | 验证证据（应提供，不预示当前结果） | 测试层级 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-AGENT-AUTH-001](#req-agent-auth-001) / [AC-AGENT-AUTH-001](#ac-agent-auth-001) | `producer_system_designer`（累计授权/范围/责任语义，不含字段或去重实现）、`agent_engineer`（意图与请求来源）、`runtime_engineer`（再校验/容量/去重/receipt/结果）、`viewer_engineer`（blocker/额度/恢复表达）、`qa_engineer`（跨角色对账） | `PRD-GAME-001` | [`game PRD`](../../game/prd.md#3-player-facing-authority-boundary) | 累计授权覆盖同来源/对象范围的拆分、并发、重试、重连和 owner 切换；提交与接受余额再校验、至多一次消费、无隐藏债务/第二次效果，可读 blocker 与恢复路径 | `test_tier_full` |
-| [REQ-AGENT-AUTH-002](#req-agent-auth-002) / [AC-AGENT-AUTH-002](#ac-agent-auth-002) | `producer_system_designer`（转让后身份/责任/历史连续性语义，不含状态机或审计字段）、`runtime_engineer`（控制权生效/结果/receipt）、`agent_engineer`（配置/行为 provenance）、`viewer_engineer`（生效点/旧配置/历史表达）、`qa_engineer`（历史不可洗除证据） | 同表首三域基线 | [`world-runtime PRD`](../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix) | 转让、重配置、退休/报废场景对账生效点、旧配置、身份/来源、既有世界结果和责任 receipt，验证处置不删除历史或不把已生效结果改写为未发生 | `test_tier_full` |
-| [REQ-AGENT-AUTH-001](#req-agent-auth-001) / [AC-1](#ac-1) / [AC-2](#ac-2) / [AC-5](#ac-5) / [AC-8](#ac-8) / [AC-9](#ac-9) | 同上 `REQ-AGENT-AUTH-001` 五角色职责分工 | `PRD-GAME-001` | [`game PRD`](../../game/prd.md#3-player-facing-authority-boundary) | 追踪对应组合验收中的累计授权与有效范围切片（组合边界同表首说明） | `test_tier_full` |
-| [REQ-AGENT-AUTH-002](#req-agent-auth-002) / [AC-4](#ac-4) / [AC-6](#ac-6) / [AC-8](#ac-8) | 同上 `REQ-AGENT-AUTH-002` 五角色职责分工 | 同表首三域基线 | [`world-runtime PRD`](../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix) | 追踪对应组合验收中的身份与责任历史连续性切片（组合边界同表首说明） | `test_tier_full` |
+| [REQ-AGENT-AUTH-001](#req-agent-auth-001) / [AC-AGENT-AUTH-001](#ac-agent-auth-001) | `producer_system_designer`（累计授权/范围/责任语义，不含字段或去重实现）、`agent_engineer`（意图与请求来源）、`runtime_engineer`（再校验/容量/去重/receipt/结果）、`viewer_engineer`（blocker/额度/恢复表达）、`qa_engineer`（跨角色对账） | `PRD-GAME-001` | [`game PRD`][r6] | 累计授权覆盖同来源/对象范围的拆分、并发、重试、重连和 owner 切换；提交与接受余额再校验、至多一次消费、无隐藏债务/第二次效果，可读 blocker 与恢复路径 | `test_tier_full` |
+| [REQ-AGENT-AUTH-002](#req-agent-auth-002) / [AC-AGENT-AUTH-002](#ac-agent-auth-002) | `producer_system_designer`（转让后身份/责任/历史连续性语义，不含状态机或审计字段）、`runtime_engineer`（控制权生效/结果/receipt）、`agent_engineer`（配置/行为 provenance）、`viewer_engineer`（生效点/旧配置/历史表达）、`qa_engineer`（历史不可洗除证据） | 同表首三域基线 | [`world-runtime PRD`][r5] | 转让、重配置、退休/报废场景对账生效点、旧配置、身份/来源、既有世界结果和责任 receipt，验证处置不删除历史或不把已生效结果改写为未发生 | `test_tier_full` |
+| [REQ-AGENT-AUTH-001](#req-agent-auth-001) / [AC-1](#ac-1) / [AC-2](#ac-2) / [AC-5](#ac-5) / [AC-8](#ac-8) / [AC-9](#ac-9) | 同上 `REQ-AGENT-AUTH-001` 五角色职责分工 | `PRD-GAME-001` | [`game PRD`][r6] | 追踪对应组合验收中的累计授权与有效范围切片（组合边界同表首说明） | `test_tier_full` |
+| [REQ-AGENT-AUTH-002](#req-agent-auth-002) / [AC-4](#ac-4) / [AC-6](#ac-6) / [AC-8](#ac-8) | 同上 `REQ-AGENT-AUTH-002` 五角色职责分工 | 同表首三域基线 | [`world-runtime PRD`][r5] | 追踪对应组合验收中的身份与责任历史连续性切片（组合边界同表首说明） | `test_tier_full` |
 
 ### 6.2 组合验收
 
@@ -218,3 +218,5 @@ Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a；承接[REQ-AGENT-AUTH-
 [r2]: #auth-shared-review-baselines
 [r3]: ../../world-simulator/prd.md
 [r4]: ../../world-runtime/prd.md
+[r5]: ../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix
+[r6]: ../../game/prd.md#3-player-facing-authority-boundary

@@ -1,6 +1,6 @@
 //! Real loader preparation over retained H, not a current-authority test.
 use super::*;
-use oasis7_formal_protocol::bft::checkpoint_trust_policy::BftCheckpointTrustPolicyV1;
+use oasis7_formal_bft::checkpoint_trust_policy::BftCheckpointTrustPolicyV1;
 use oasis7_game_client::checkpoint_trust::BftCheckpointTrustConfigV1;
 use serde::Serialize;
 
@@ -178,7 +178,7 @@ pub(super) fn check_preparation(
     let mut foreign_source = value.clone();
     foreign_source["initial_anchor"]["source"]["binding_digest"] =
         serde_json::json!(fixtures::h(48));
-    let changed_source: oasis7_formal_protocol::bft::BftSuccessorWindowSourceV1 =
+    let changed_source: oasis7_formal_bft::BftSuccessorWindowSourceV1 =
         serde_json::from_value(foreign_source["initial_anchor"]["source"].clone()).unwrap();
     foreign_source["initial_anchor"]["checkpoint_digest"] =
         serde_json::json!(changed_source.origin_digest().unwrap());

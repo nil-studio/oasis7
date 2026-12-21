@@ -2,9 +2,9 @@
 
 本目录维护 Rust 文件结构、workspace 共性、架构依赖与协议产物的工程契约：
 
-- [Rust 1200 行与结构切片治理](rust-1200-line-root-cause-governance-2026-03-29.prd.md)
-- [Rust 工程契约需求](rust-engineering-contracts.prd.md)：Workspace 治理、架构边界和协议产物的范围与验收。
-- [Rust 工程契约系统设计](rust-engineering-contracts.design.md)：配置等价、方向矩阵、生成生命周期及验证；目标设计不表示新检查已启用。
+- [Rust 1200 行与结构切片治理需求](rust-1200-line-root-cause-governance-2026-03-29.prd.md)（`REQ-RUST-008`）与[配对系统设计](rust-1200-line-root-cause-governance-2026-03-29.design.md)
+- [Rust 工程契约需求](rust-engineering-contracts.prd.md)（`REQ-RUST-001`～`REQ-RUST-007`）：Workspace 治理、架构边界、五层净室拓扑、Feature 图冻结和协议产物的范围与验收。
+- [Rust 工程契约系统设计](rust-engineering-contracts.design.md)：配置等价、方向矩阵、五层净室拓扑、编译单元拆包、Feature 事实策略、生成生命周期及验证；目标设计不表示未接线检查已自动启用。
 - [Rust 工程契约验证手册](rust-engineering-contracts.manual.md)：工具就绪后的逐项验收方法、真实正反例和证据范围；不记录执行完成态。
 
 文件体量的扫描结果由 `scripts/check-rust-file-size.sh` 产生，required gate 在选中 `rust_baseline` 组时通过

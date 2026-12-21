@@ -1,5 +1,4 @@
 //! Pure formal-profile contracts and cryptographic verification; no storage services.
-pub mod bft;
 pub mod controlled_authority;
 pub use oasis7_formal_incremental::incremental_value;
 

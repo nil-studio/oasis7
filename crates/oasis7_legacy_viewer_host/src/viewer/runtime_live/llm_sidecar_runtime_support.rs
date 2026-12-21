@@ -1,4 +1,4 @@
-use super::super::mapping::runtime_state_to_simulator_model;
+use super::super::mapping::resolve_runtime_location;
 use super::*;
 
 impl RuntimeLlmSidecar {
@@ -75,32 +75,50 @@ impl RuntimeLlmSidecar {
         Ok(())
     }
 
-    /// Rebuild the simulator shadow from the authoritative Runtime snapshot
-    /// before provider-backed cognition reads or queues any decision.
-    pub(in crate::viewer::runtime_live) fn sync_shadow_kernel(
+    /// Hosted observations must come from the authorized service projection.
+    pub(in crate::viewer::runtime_live) fn refresh_observation_view(
         &mut self,
         world: &RuntimeWorld,
         config: &WorldConfig,
     ) -> Result<(), String> {
-        let (state, runtime_snapshot) = if self.provider_service_required {
-            let projection = self
+        self.observation_view = None;
+        let state = if self.provider_service_required {
+            &self
                 .provider_service_projection
                 .as_ref()
-                .ok_or("canonical Agent observation unavailable")?;
-            (&projection.state, None)
+                .ok_or("canonical Agent observation unavailable")?
+                .state
         } else {
-            (world.state(), Some(world.snapshot()))
+            world.state()
         };
-        let model = runtime_state_to_simulator_model(state, self, self.runtime_seed_model.as_ref());
-        self.shadow_kernel = Some(
-            WorldKernel::from_runtime_observation(
-                state.time,
-                config.clone(),
-                model,
-                runtime_snapshot,
-            )
-            .map_err(|err| format!("runtime live shadow kernel rebuild failed: {err:?}"))?,
-        );
+        let mut roster = oasis7_simulator::ObservationRoster::default();
+        for (id, cell) in &state.agents {
+            let pos = cell.state.pos;
+            let (location_id, added) = resolve_runtime_location(
+                self,
+                self.runtime_seed_model.as_deref(),
+                id,
+                pos,
+                &roster.added_locations,
+            );
+            if let Some(location) = added {
+                roster.added_locations.insert(location_id.clone(), location);
+            }
+            roster.agents.insert(
+                id.clone(),
+                oasis7_simulator::ObservationAgent {
+                    location_id,
+                    pos,
+                    resources: cell.state.resources.clone(),
+                },
+            );
+        }
+        self.observation_view = Some(AgentObservationView {
+            time: state.time,
+            visibility_range_cm: config.visibility_range_cm,
+            roster,
+            seed: self.runtime_seed_model.clone(),
+        });
         Ok(())
     }
 }

@@ -176,15 +176,24 @@ fn binds_every_outer_context_field_and_rejects_signature_cycle() {
     change!(valid_from_position, 1);
     change!(valid_through_position, 4);
     for outer in changes {
-        assert!(b.validate_authorization(&outer).is_err());
-        assert!(outer.signing_bytes(&a).is_err());
+        let Err(auth_err) = b.validate_authorization(&outer) else {
+            panic!("altered outer context must fail");
+        };
+        assert!(!auth_err.is_empty());
+        let Err(sign_err) = outer.signing_bytes(&a) else {
+            panic!("mismatched outer context must fail signing_bytes");
+        };
+        assert!(!sign_err.is_empty());
     }
     let mut cyclic = b;
     cyclic
         .authorization
         .signatures
         .insert("a".repeat(64), "b".repeat(128));
-    assert!(cyclic.validate().is_err());
+    assert_eq!(
+        cyclic.validate(),
+        Err("rotation body version or signed controller context".into())
+    );
 }
 #[test]
 fn rejects_bad_boundaries_keys_proof_roles_and_noncanonical_wire() {
@@ -201,27 +210,30 @@ fn rejects_bad_boundaries_keys_proof_roles_and_noncanonical_wire() {
             6 => bad.decision_height += 1,
             _ => bad.rotation_id = "x".repeat(257),
         }
-        assert!(bad.validate().is_err());
+        assert!(!bad.validate().unwrap_err().is_empty(), "field={field}");
     }
     let mut initial = b.clone();
     initial.expected_generation = 0;
     assert_eq!(initial.next_generation().unwrap(), 1);
     let old = proof(BootstrapFinalityKeyRotationRoleV1::OldKeyAuthorization);
-    assert!(
-        old.validate_for(&b, BootstrapFinalityKeyRotationRoleV1::NewKeyPossession)
-            .is_err()
+    assert_eq!(
+        old.validate_for(&b, BootstrapFinalityKeyRotationRoleV1::NewKeyPossession),
+        Err("rotation proof role/version/signature encoding".into())
     );
     let mut upper = old;
     upper.signature_hex = "A".repeat(128);
-    assert!(
-        upper
-            .validate_for(&b, BootstrapFinalityKeyRotationRoleV1::OldKeyAuthorization)
-            .is_err()
+    assert_eq!(
+        upper.validate_for(&b, BootstrapFinalityKeyRotationRoleV1::OldKeyAuthorization),
+        Err("rotation proof role/version/signature encoding".into())
     );
     let bytes = serde_cbor::to_vec(&b).unwrap();
     let mut trailing = bytes.clone();
     trailing.push(0);
-    assert!(BootstrapFinalityKeyRotationBodyV1::decode_canonical(&trailing).is_err());
+    assert!(
+        !BootstrapFinalityKeyRotationBodyV1::decode_canonical(&trailing)
+            .unwrap_err()
+            .is_empty()
+    );
     let mut noncanonical = bytes; // schema_version=1, represented with an unnecessary extra byte
     let key = b"schema_version";
     let offset = noncanonical
@@ -231,14 +243,17 @@ fn rejects_bad_boundaries_keys_proof_roles_and_noncanonical_wire() {
         + key.len();
     assert_eq!(noncanonical[offset], 1);
     noncanonical.insert(offset, 0x18);
-    assert!(BootstrapFinalityKeyRotationBodyV1::decode_canonical(&noncanonical).is_err());
-    assert!(
+    assert_eq!(
+        BootstrapFinalityKeyRotationBodyV1::decode_canonical(&noncanonical),
+        Err("noncanonical rotation body".into())
+    );
+    assert_eq!(
         BootstrapFinalityKeyRotationBodyV1::decode_canonical(&vec![
             0;
             BOOTSTRAP_FINALITY_KEY_ROTATION_MAX_BYTES_V1
                 + 1
-        ])
-        .is_err()
+        ]),
+        Err("rotation body byte capacity".into())
     );
     let raw = serde_json::to_string(&b).unwrap();
     let duplicated = raw.replacen(
@@ -246,7 +261,12 @@ fn rejects_bad_boundaries_keys_proof_roles_and_noncanonical_wire() {
         "\"rotation_id\":\"r\",\"rotation_id\":\"other\"",
         1,
     );
-    assert!(serde_json::from_str::<BootstrapFinalityKeyRotationBodyV1>(&duplicated).is_err());
+    assert!(
+        serde_json::from_str::<BootstrapFinalityKeyRotationBodyV1>(&duplicated)
+            .unwrap_err()
+            .to_string()
+            .contains("duplicate field")
+    );
 }
 
 #[test]
@@ -274,7 +294,10 @@ fn bootstrap_source_and_initial_key_are_bound_and_admitted_domains_stay_separate
         } else {
             changed.bootstrap_public_key_hex = "A".repeat(64);
         }
-        assert!(changed.validate().is_err());
+        assert_eq!(
+            changed.validate(),
+            Err("rotation key encoding or unchanged key".into())
+        );
     }
     assert_ne!(
         old.domain(),
@@ -285,7 +308,11 @@ fn bootstrap_source_and_initial_key_are_bound_and_admitted_domains_stay_separate
         crate::world_action::FINALITY_KEY_ROTATION_NEW_DOMAIN_V1
     );
     let encoded = serde_cbor::to_vec(&b).unwrap();
-    assert!(crate::world_action::FinalityKeyRotationBodyV1::decode_canonical(&encoded).is_err());
+    assert!(
+        !crate::world_action::FinalityKeyRotationBodyV1::decode_canonical(&encoded)
+            .unwrap_err()
+            .is_empty()
+    );
     let wire = serde_json::to_string(&action(b.clone())).unwrap();
     assert!(wire.contains("RotateGovernanceBootstrapFinalityKeyV1"));
     assert!(!wire.contains("candidate_id"));
@@ -326,5 +353,8 @@ fn borrowed_outer_context_keeps_signed_body_rejection_before_context_comparison(
         .authorization
         .signatures
         .insert("c".repeat(64), "d".repeat(128));
-    assert!(value.validate_authorization(&outer).is_err());
+    assert_eq!(
+        value.validate_authorization(&outer),
+        Err("rotation body version or signed controller context".into())
+    );
 }

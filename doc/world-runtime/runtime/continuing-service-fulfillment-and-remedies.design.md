@@ -3,7 +3,7 @@
 - 生命周期：active（目标技术合同；不表示代码、治理激活或运行验证完成）。
 - Owner role：runtime_engineer；gameplay_designer 拥有服务政策，Agent/Viewer 消费结果，治理/P2P 拥有真实身份、权限和随机来源，qa_engineer 负责独立验收。
 - 固定审读输入：nil-studio/oasis7，ebd9b8431f2dc084c4ef6be3bcea9ca054ab2a81，2026-11-05。
-- 上游：[CR002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；政策：[持续服务合同](../../game/gameplay/gameplay-continuing-service-fulfillment-and-remedies-contract.prd.md#continuing-service-policy)；方法：[验收手册](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#service-acceptance-scope)。
+- 上游：[CR002][r12]；政策：[持续服务合同](../../game/gameplay/gameplay-continuing-service-fulfillment-and-remedies-contract.prd.md#continuing-service-policy)；方法：[验收手册](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#service-acceptance-scope)。
 
 ## 1. 问题、目标与非目标
 
@@ -21,17 +21,17 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 四类服务以稳定单元保存已完成、未满足和责任，不把换版本当新效果 | [义务模型](#service-obligations) | 原领域 receipt/所有权与完整源索引 | 无来源的自然语言结果不产生履约 |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 个人/组织/多方角色、风险、资金和历史责任准确归属 | [主体与责任](#service-parties-liability) | CR001 当前代表 mandate、原资产权属、组织清偿 | 不把组织或成员关系变为财产权/无限连带责任 |
-| [AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 维护、运输、协作各有真实净履行与部分结果的正反判据 | [领域证据](#service-domain-evidence) | 维修/物流/工业/R&D 原 writer 与真实接收 | 当前源码的局部物理能力不代签服务接通 |
-| [AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 修复只处理残余，终止保留真实损失，最小保全不阻断无关义务 | [范围恢复](#service-scoped-recovery) | 原 work disposition、真实容量/返程/停止能力 | 不回滚实际 sink、在途或第三方结果 |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 有界证据/归责/随机本地程序、一次复核和有效责任优先的尾部 | [本地复核](#service-local-review) | 合法服务事项权限、名册、随机与费用 | 不借其他领域 panel 或运维身份裁定 |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 必需方明确接受后只交接真正残余；旧责任/资金/时界继续 | [继受与控制变化](#service-succession) | 原接受/当前 mandate、物理闭包及组织顺序 | 不自动转移个人 credential 或未知在途效果 |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 真实 payer、完整调用/物理成本及各主体程序/关闭预算可计算 | [资源与预算](#service-resource-budget) | 合法收费/资源 authority、mandatory metering、源 cap | 本次不证明生产价格、硬件吞吐或经济平衡 |
-| [AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 同一原请求/单位/付款去重，根未知 fence、完整恢复和历史重放 | [持久恢复](#service-persistence) | ExecutionTransaction、authority profile 与 generation | fixture 不代签未运行节点/故障域 |
-| [AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 重连同源区分已做/未满足/待裁/待付款及可做下一步 | [结果与来源读取](#service-read) | Service/API/Viewer/Agent 与情境来源 consumer | 不用投影或声誉改写原责任 |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 与共同形成同根激活完整服务，报价/接受待校验无业务效果 | [激活接缝](#service-activation) | CR001 不可变条款/所有必需接受与 family handoff | 不重复定义 CR001 签署/一般形成状态机 |
-| [AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 运输的当前路线/容量、真实托管/货权、部分交付/损耗和安全返程逐原件区分；资金与cargo一次结算 | [运输与托管](#service-transport) | 原物流/custody/terminal writer及跨区结算authority | arrival、运费或解除价款hold不代替交付/货权或真实返还 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 四类服务以稳定单元保存已完成、未满足和责任，不把换版本当新效果 | [义务模型][r22] | 原领域 receipt/所有权与完整源索引 | 无来源的自然语言结果不产生履约 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 个人/组织/多方角色、风险、资金和历史责任准确归属 | [主体与责任][r17] | CR001 当前代表 mandate、原资产权属、组织清偿 | 不把组织或成员关系变为财产权/无限连带责任 |
+| [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 维护、运输、协作各有真实净履行与部分结果的正反判据 | [领域证据][r18] | 维修/物流/工业/R&D 原 writer 与真实接收 | 当前源码的局部物理能力不代签服务接通 |
+| [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 修复只处理残余，终止保留真实损失，最小保全不阻断无关义务 | [范围恢复][r19] | 原 work disposition、真实容量/返程/停止能力 | 不回滚实际 sink、在途或第三方结果 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 有界证据/归责/随机本地程序、一次复核和有效责任优先的尾部 | [本地复核][r21] | 合法服务事项权限、名册、随机与费用 | 不借其他领域 panel 或运维身份裁定 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 必需方明确接受后只交接真正残余；旧责任/资金/时界继续 | [继受与控制变化][r24] | 原接受/当前 mandate、物理闭包及组织顺序 | 不自动转移个人 credential 或未知在途效果 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 真实 payer、完整调用/物理成本及各主体程序/关闭预算可计算 | [资源与预算][r20] | 合法收费/资源 authority、mandatory metering、源 cap | 本次不证明生产价格、硬件吞吐或经济平衡 |
+| [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 同一原请求/单位/付款去重，根未知 fence、完整恢复和历史重放 | [持久恢复][r23] | ExecutionTransaction、authority profile 与 generation | fixture 不代签未运行节点/故障域 |
+| [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 重连同源区分已做/未满足/待裁/待付款及可做下一步 | [结果与来源读取](#service-read) | Service/API/Viewer/Agent 与情境来源 consumer | 不用投影或声誉改写原责任 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 与共同形成同根激活完整服务，报价/接受待校验无业务效果 | [激活接缝][r25] | CR001 不可变条款/所有必需接受与 family handoff | 不重复定义 CR001 签署/一般形成状态机 |
+| [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | 运输的当前路线/容量、真实托管/货权、部分交付/损耗和安全返程逐原件区分；资金与cargo一次结算 | [运输与托管][r26] | 原物流/custody/terminal writer及跨区结算authority | arrival、运费或解除价款hold不代替交付/货权或真实返还 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -393,17 +393,17 @@ confirmed_unpaid 是已经成立而尚未支付的原债权，不是新贷款。
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [义务模型](#service-obligations) | 原单位/来源/数量与实际支付独立守恒，换请求不重用 | [CSF-01](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-01-domain-results)；固定四类真实adapter候选，独立物理/财务基线及源去重反例 | 原source、partitions、hold/paid/basis及同一receipt | 未接线代码、生产能力或其他未采纳服务 |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [主体与责任](#service-parties-liability) | 组织/多方真实权利、因果和清偿顺序；无隐式连带或成员资产 | [CSF-04](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-04-parties-succession)；多人/组织及当前来源对照，真实estate/claims adapter候选 | 全部必要同意、来源清单、逐方损害/paid/unpaid | 现有adapter_unavailable不能由手册代签 |
-| [AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [领域证据](#service-domain-evidence) | 真供能、真维修/完整维护窗口、真运输及原协作结果，前序不冒充完成 | [CSF-01](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-01-domain-results)；正向/缺接收/缺区间/失败实验/重复source | 前后物理账、已发生outbox和完成边界 | 不证明尚无授权的物理动作 |
-| [AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [范围恢复](#service-scoped-recovery) | 部分修复、真实取消/返程、最小保全，已做不回滚 | [CSF-02](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-02-scoped-recovery)；并行争议/无关义务及四恢复分支 | 原损失/费用、范围闭包、合法下一步及无关成功 | 物理不可达或基础设施失效不保证即时收尾 |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [本地复核](#service-local-review) | 原权限/随机/完整证据、固定半开时界和final guard | [CSF-03](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-03-review)；有/无责任独立证据、初审/申诉/尾部组合 | 选择proof、票/排除、有效决定、paid vs pending | 不证明一般法院/其他领域panel管辖 |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [继受与控制变化](#service-succession) | 当前完整必要接受、真残余/资金、旧责保留和一次交接 | [CSF-04](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-04-parties-succession)；17bundle/旧未付/未知在途/旧履约竞态 | source/acceptance/provider段、同根hold及拒绝 | 不自动转credential/成员资产/第三方责任 |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [资源与预算](#service-resource-budget) | 所选完整调用/物理/来源、全H/K程序、关闭和编码可容纳 | [CSF-05](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-05-budgets)；小合同全正向、16案/最大形状、满槽与编码反例 | independent budget/CBOR/ledger、实际meter及关闭 | 不证明硬件吞吐、生产经济平衡或真实fee授权 |
-| [AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [持久恢复](#service-persistence) | 三态根决定、全World fence、原物理/费用/责任一次且完整原件恢复 | [CSF-06](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-06-recovery-read)；各真实failure cut、双快照/tail/多案分页 | exact root/原operation/费用/原件、恢复后全部槽 | 静态推演不代签未运行故障域 |
-| [AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [结果与来源读取](#service-read) | 三表面同源、有效责任/付款/当前scope与受众准确 | [CSF-06](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-06-recovery-read)；原方/后继/旁观者与真实用户解释 | 来源投影、当前权限及玩家对下一步的独立复述 | 无玩家/正式UI/API运行不能宣称体验完成 |
-| [REQ-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [激活接缝](#service-activation) | 完整共同形成同原L2调用激活，无未绑定费用/义务 | [CSF-04](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-04-parties-succession)；精确条款/所有必需方、漂移/缺资金、成功及重放 | family/common原件、完整graph、唯一activation | 不代替CR001独立方法或原governance激活 |
-| [AC-WR-CR-002](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002)；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [运输与托管](#service-transport) | 真实cargo守恒、接收/货权与资金分层，部分履行/损耗/返程不免费回滚 | [CSF-01](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-01-domain-results)；固定真实运输adapter/route/仓储/terminal，按2.2独立核物理和资金，联动同手册CSF-02原取消/返程对照 | 原lot/route/custody/title/terminal receipts、单位账与价款/fee差分 | 原物理能力、正式跨区运行与故障域未执行不能由静态例代签 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [义务模型][r22] | 原单位/来源/数量与实际支付独立守恒，换请求不重用 | [CSF-01][r15]；固定四类真实adapter候选，独立物理/财务基线及源去重反例 | 原source、partitions、hold/paid/basis及同一receipt | 未接线代码、生产能力或其他未采纳服务 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [主体与责任][r17] | 组织/多方真实权利、因果和清偿顺序；无隐式连带或成员资产 | [CSF-04][r14]；多人/组织及当前来源对照，真实estate/claims adapter候选 | 全部必要同意、来源清单、逐方损害/paid/unpaid | 现有adapter_unavailable不能由手册代签 |
+| [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [领域证据][r18] | 真供能、真维修/完整维护窗口、真运输及原协作结果，前序不冒充完成 | [CSF-01][r15]；正向/缺接收/缺区间/失败实验/重复source | 前后物理账、已发生outbox和完成边界 | 不证明尚无授权的物理动作 |
+| [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [范围恢复][r19] | 部分修复、真实取消/返程、最小保全，已做不回滚 | [CSF-02](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-02-scoped-recovery)；并行争议/无关义务及四恢复分支 | 原损失/费用、范围闭包、合法下一步及无关成功 | 物理不可达或基础设施失效不保证即时收尾 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [本地复核][r21] | 原权限/随机/完整证据、固定半开时界和final guard | [CSF-03](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-03-review)；有/无责任独立证据、初审/申诉/尾部组合 | 选择proof、票/排除、有效决定、paid vs pending | 不证明一般法院/其他领域panel管辖 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [继受与控制变化][r24] | 当前完整必要接受、真残余/资金、旧责保留和一次交接 | [CSF-04][r14]；17bundle/旧未付/未知在途/旧履约竞态 | source/acceptance/provider段、同根hold及拒绝 | 不自动转credential/成员资产/第三方责任 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [资源与预算][r20] | 所选完整调用/物理/来源、全H/K程序、关闭和编码可容纳 | [CSF-05](../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-05-budgets)；小合同全正向、16案/最大形状、满槽与编码反例 | independent budget/CBOR/ledger、实际meter及关闭 | 不证明硬件吞吐、生产经济平衡或真实fee授权 |
+| [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [持久恢复][r23] | 三态根决定、全World fence、原物理/费用/责任一次且完整原件恢复 | [CSF-06][r16]；各真实failure cut、双快照/tail/多案分页 | exact root/原operation/费用/原件、恢复后全部槽 | 静态推演不代签未运行故障域 |
+| [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [结果与来源读取](#service-read) | 三表面同源、有效责任/付款/当前scope与受众准确 | [CSF-06][r16]；原方/后继/旁观者与真实用户解释 | 来源投影、当前权限及玩家对下一步的独立复述 | 无玩家/正式UI/API运行不能宣称体验完成 |
+| [REQ-WR-CR-002][r12]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [激活接缝][r25] | 完整共同形成同原L2调用激活，无未绑定费用/义务 | [CSF-04][r14]；精确条款/所有必需方、漂移/缺资金、成功及重放 | family/common原件、完整graph、唯一activation | 不代替CR001独立方法或原governance激活 |
+| [AC-WR-CR-002][r13]；Trace refs: O7-REQ-805fc92a-bbcb-4e77-b2d8-e40105522a0d | [运输与托管][r26] | 真实cargo守恒、接收/货权与资金分层，部分履行/损耗/返程不免费回滚 | [CSF-01][r15]；固定真实运输adapter/route/仓储/terminal，按2.2独立核物理和资金，联动同手册CSF-02原取消/返程对照 | 原lot/route/custody/title/terminal receipts、单位账与价款/fee差分 | 原物理能力、正式跨区运行与故障域未执行不能由静态例代签 |
 
 <a id="service-read"></a>
 ### 11.2 ServiceOutcomeSourceV1 与恢复后的表面
@@ -455,3 +455,18 @@ party读自己的原正文/付款/责任所需完整事实；原方即使已退�
 [r9]: ../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs
 [r10]: ../../../crates/oasis7_runtime/src/world/industrial_completion.rs
 [r11]: ../../../crates/oasis7_runtime/src/world/agent_delegation.rs
+[r12]: ../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#req-wr-cr-002
+[r13]: ../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-002
+[r14]: ../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-04-parties-succession
+[r15]: ../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-01-domain-results
+[r16]: ../../testing/manual/continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-06-recovery-read
+[r17]: #service-parties-liability
+[r18]: #service-domain-evidence
+[r19]: #service-scoped-recovery
+[r20]: #service-resource-budget
+[r21]: #service-local-review
+[r22]: #service-obligations
+[r23]: #service-persistence
+[r24]: #service-succession
+[r25]: #service-activation
+[r26]: #service-transport

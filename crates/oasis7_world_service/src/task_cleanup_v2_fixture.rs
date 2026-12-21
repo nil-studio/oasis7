@@ -2,11 +2,12 @@
 use super::*;
 use oasis7_agent_api::game::*;
 use oasis7_client_api::world_service::{
-    CommitRef, ExecutionBinding, WorldIdentity, sign_read_request,
+    CommitRef, ExecutionBinding, SignedReadRequest, WorldIdentity, sign_read_request,
 };
 use oasis7_runtime::{
     Action, SchedulerPolicyV1, World, WorldState, service_admission as admission,
 };
+
 struct Empty;
 impl oasis7_formal_protocol::controlled_authority::formal::business_index::BusinessIndexNodeReader
     for Empty
@@ -15,6 +16,15 @@ impl oasis7_formal_protocol::controlled_authority::formal::business_index::Busin
         Ok(None)
     }
 }
+
+pub(crate) struct CleanupFixtureIdentity<'a> {
+    pub(crate) world_id: &'a str,
+    pub(crate) chain_id: &'a str,
+    pub(crate) genesis_digest: &'a str,
+    pub(crate) runtime_manifest_hash: &'a str,
+    pub(crate) governance_manifest_hash: &'a str,
+}
+
 pub(super) fn pin(world: &World) -> CommitRef {
     let snapshot = world.snapshot();
     let binding = world.current_cognition_runtime_binding().unwrap();
@@ -54,6 +64,7 @@ pub(super) fn pin(world: &World) -> CommitRef {
             .to_string(),
     }
 }
+
 pub(crate) fn verified_parent_for_snapshot(
     snapshot_cbor: &[u8],
 ) -> oasis7_runtime::VerifiedFormalRetainedHistoryParentV1 {
@@ -133,7 +144,7 @@ pub(crate) fn verified_parent_for_snapshot(
     oasis7_runtime::VerifiedFormalRetainedHistoryParentV1::verify(&anchor, snapshot_cbor).unwrap()
 }
 
-pub(super) fn begin(world: &mut World, at: i64) -> oasis7_runtime::RuntimeCommittedTickContext {
+pub(crate) fn begin(world: &mut World, at: i64) -> oasis7_runtime::RuntimeCommittedTickContext {
     let snapshot = world.snapshot();
     let bytes = oasis7_world_state::codec::snapshot_cbor(&snapshot).unwrap();
     let parent = verified_parent_for_snapshot(&bytes);
@@ -152,23 +163,19 @@ pub(super) fn begin(world: &mut World, at: i64) -> oasis7_runtime::RuntimeCommit
     world.begin_formal_execution_tick(&context).unwrap();
     context
 }
+
 fn envelope(
+    world: WorldIdentity,
     payload: admission::WorldServicePayloadV1,
 ) -> admission::SubmitIntentRequest<admission::WorldServicePayloadV1> {
     admission::SubmitIntentRequest {
         contract_version: 1,
-        correlation: admission::derive_correlation(
-            WorldIdentity {
-                world_id: "world".into(),
-                genesis_digest: "fixture".into(),
-            },
-            &payload,
-        )
-        .unwrap(),
+        correlation: admission::derive_correlation(world, &payload).unwrap(),
         signed_payload: payload,
         deadline_unix_ms: None,
     }
 }
+
 fn record(
     world: &mut World,
     request: admission::SubmitIntentRequest<admission::WorldServicePayloadV1>,
@@ -185,7 +192,14 @@ fn record(
         })
         .unwrap();
 }
-pub(super) fn fixture() -> (World, TaskCleanupLookupV2, String) {
+
+pub(crate) fn build_cleanup_fixture(
+    id: CleanupFixtureIdentity<'_>,
+) -> (World, SignedReadRequest<GameTaskRevokeAndCloseV2>, String) {
+    let world_identity = WorldIdentity {
+        world_id: id.world_id.into(),
+        genesis_digest: id.genesis_digest.into(),
+    };
     let private = "11".repeat(32);
     let public = sign_read_request("key", (), &private)
         .unwrap()
@@ -207,16 +221,16 @@ pub(super) fn fixture() -> (World, TaskCleanupLookupV2, String) {
         .unwrap();
     let snapshot = world.snapshot_with_chain_resource_context(
         oasis7_runtime::ChainResourceDerivationContext {
-            world_id: "world",
-            chain_id: "fixture-chain",
-            genesis_ref: Some("fixture"),
+            world_id: id.world_id,
+            chain_id: id.chain_id,
+            genesis_ref: Some(id.genesis_digest),
             created_at_height: 0,
             manifest_height: 0,
             commit_block_hash: None,
             tick: 0,
         },
-        "fixture",
-        "fixture",
+        id.runtime_manifest_hash,
+        id.governance_manifest_hash,
     );
     world = World::from_snapshot(snapshot, world.journal().clone()).unwrap();
     world.initialize_empty_formal_history().unwrap();
@@ -235,26 +249,29 @@ pub(super) fn fixture() -> (World, TaskCleanupLookupV2, String) {
         .install_capability_agent_identity("agent", "owner", 1)
         .unwrap();
     world
-        .bind_cognition_runtime("world", "main", 0, None, "pending", 0)
+        .bind_cognition_runtime(id.world_id, "main", 0, None, "pending", 0)
         .unwrap();
-    let create = envelope(admission::WorldServicePayloadV1::GameTaskCreate(
-        sign_read_request(
-            GAME_TASK_CREATE_DOMAIN,
-            GameTaskCreateV1 {
-                api_rev: 1,
-                client_operation_id: "create".into(),
-                world_id: "world".into(),
-                genesis_digest: "fixture".into(),
-                branch_id: "main".into(),
-                reorg_epoch: DecimalU64(0),
-                agent_id: "agent".into(),
-                owner_binding: "owner".into(),
-                owner_generation: DecimalU64(1),
-            },
-            &private,
-        )
-        .unwrap(),
-    ));
+    let create = envelope(
+        world_identity.clone(),
+        admission::WorldServicePayloadV1::GameTaskCreate(
+            sign_read_request(
+                GAME_TASK_CREATE_DOMAIN,
+                GameTaskCreateV1 {
+                    api_rev: 1,
+                    client_operation_id: "create".into(),
+                    world_id: id.world_id.into(),
+                    genesis_digest: id.genesis_digest.into(),
+                    branch_id: "main".into(),
+                    reorg_epoch: DecimalU64(0),
+                    agent_id: "agent".into(),
+                    owner_binding: "owner".into(),
+                    owner_generation: DecimalU64(1),
+                },
+                &private,
+            )
+            .unwrap(),
+        ),
+    );
     let receipt = admission::game_task::prepare_create(&world, &create, []).unwrap();
     record(&mut world, create, receipt, 1);
     let initial = admission::game_task::current_control(&world, "agent")
@@ -278,9 +295,12 @@ pub(super) fn fixture() -> (World, TaskCleanupLookupV2, String) {
         prepare_operation_id: "prepare".into(),
         goal_ref: "33".repeat(32),
     };
-    let publish = envelope(admission::WorldServicePayloadV1::GameGoalPublish(
-        sign_read_request(GAME_GOAL_PUBLISH_DOMAIN, goal, &private).unwrap(),
-    ));
+    let publish = envelope(
+        world_identity.clone(),
+        admission::WorldServicePayloadV1::GameGoalPublish(
+            sign_read_request(GAME_GOAL_PUBLISH_DOMAIN, goal, &private).unwrap(),
+        ),
+    );
     let receipt = admission::game_task::prepare_publish(&world, &publish, [], 2).unwrap();
     record(&mut world, publish, receipt, 2);
     let delegate = sign_read_request("key", (), &"22".repeat(32))
@@ -291,7 +311,7 @@ pub(super) fn fixture() -> (World, TaskCleanupLookupV2, String) {
             &sign_read_request(
                 "delegation",
                 admission::AgentSignerDelegationChangeV1 {
-                    world_id: "world".into(),
+                    world_id: id.world_id.into(),
                     branch_id: "main".into(),
                     agent_id: "agent".into(),
                     owner_binding: "owner".into(),
@@ -309,23 +329,26 @@ pub(super) fn fixture() -> (World, TaskCleanupLookupV2, String) {
     let before_bind = admission::game_task::current_control(&world, "agent")
         .unwrap()
         .unwrap();
-    let bind = envelope(admission::WorldServicePayloadV1::GameExecutorControl(
-        sign_read_request(
-            GAME_EXECUTOR_CONTROL_DOMAIN,
-            GameExecutorControlV1 {
-                api_rev: 1,
-                client_operation_id: "bind".into(),
-                fence: GameTaskFenceV1::from_control(&before_bind),
-                operation: GameExecutorOperationV1::Bind {
-                    executor_id: "executor".into(),
-                    executor_public_key: delegate.clone(),
-                    delegation_generation: DecimalU64(1),
+    let bind = envelope(
+        world_identity,
+        admission::WorldServicePayloadV1::GameExecutorControl(
+            sign_read_request(
+                GAME_EXECUTOR_CONTROL_DOMAIN,
+                GameExecutorControlV1 {
+                    api_rev: 1,
+                    client_operation_id: "bind".into(),
+                    fence: GameTaskFenceV1::from_control(&before_bind),
+                    operation: GameExecutorOperationV1::Bind {
+                        executor_id: "executor".into(),
+                        executor_public_key: delegate.clone(),
+                        delegation_generation: DecimalU64(1),
+                    },
                 },
-            },
-            &private,
-        )
-        .unwrap(),
-    ));
+                &private,
+            )
+            .unwrap(),
+        ),
+    );
     let receipt = admission::game_task::prepare_executor_control(&world, &bind, []).unwrap();
     record(&mut world, bind, receipt, 3);
     let fence = GameTaskFenceV1::from_control(
@@ -354,6 +377,17 @@ pub(super) fn fixture() -> (World, TaskCleanupLookupV2, String) {
         &private,
     )
     .unwrap();
+    (world, original, private)
+}
+
+pub(super) fn fixture() -> (World, TaskCleanupLookupV2, String) {
+    let (world, original, private) = build_cleanup_fixture(CleanupFixtureIdentity {
+        world_id: "world",
+        chain_id: "fixture-chain",
+        genesis_digest: "fixture",
+        runtime_manifest_hash: "fixture",
+        governance_manifest_hash: "fixture",
+    });
     let request = TaskCleanupLookupV2 {
         api_revision: 2,
         observation_nonce: "55".repeat(32),

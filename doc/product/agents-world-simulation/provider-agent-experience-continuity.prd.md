@@ -63,7 +63,7 @@
 > **本节状态卡共同适用范围与静态审读基线：**
 > - **共同适用与证据边界**：`REQ-AGENT-PARITY-001`～`004` 适用范围均沿各条原条件与对应 `AC-AGENT-PARITY-*`，不扩大入口或阶段；目标系统设计与验证方法存在不等于运行通过，各轮均仅做源码/文档只读静态审读（未运行测试、模型、Runtime、浏览器、产品验收或部署；测试源码、组件 fixture 与历史 QA/PR 报告仅按各自原候选限定，不代签当前 `main` PASS，也不以创建任务证明交付）。
 > - **`B-d53e / B-8a9d`（`001`）**：设计核对（2026-11-05）固定已合入 `d53e6e745d68c88f59d9aca009cd94451fb6be44`（不改变原实现状态、实际支持或历史证据）；需求与静态实现核对（2026-10-17）固定 `main` `8a9d6b78c6fc94f1676cb29537c7af97665c3d0d`（逐文件 Git blob 与完整 tree 核验；未合入的 `#4865` 候选类型不使用）。
-> - **`B-3c0a`（`002`、`004`，2026-10-17）与 `#10018`/`#10131`/`#10140` 退役对齐（`004`，2026-12-20）**：`002` 与 `004` 历史切片固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；`004` 另对齐 `main` [#10018](https://github.com/nil-studio/oasis7/pull/10018)（`ba35057e7`）Launcher 本地托管模型执行退役为 `management_only`、[#10131][r8]（`2eb7700df`）移除遗留会话执行栈与 [#10140][r7]（`1bb09ddba`）解除 Launcher 对 `oasis7_model_provider` 直接依赖的终态。
+> - **`B-3c0a`（`002`、`004`，2026-10-17）与 `#10018`/`#10131`/`#10140` 退役对齐（`004`，2026-12-20）**：`002` 与 `004` 历史切片固定 `3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9`；`004` 另对齐 `main` [#10018][d1]（`ba35057e7`）Launcher 本地托管模型执行退役为 `management_only`、[#10131][r8]（`2eb7700df`）移除遗留会话执行栈与 [#10140][r7]（`1bb09ddba`）解除 Launcher 对 `oasis7_model_provider` 直接依赖的终态。
 > - **`B-d6f6`（`003`，2026-10-15）**：源码与原合同固定 `d6f6ff3d10f0f2990bf17a111d55c7b36ebf0a5d`（远程源码与文档只读审读）。
 
 <a id="req-agent-parity-001"></a>
@@ -76,7 +76,7 @@ Trace ID: O7-REQ-21f1c7b1-8be0-438e-8f92-d4d1b34be0e6
 - 设计验证方法：[PD01–08 声明消费](../../testing/manual/external-agent-runtime-contract-validation.manual.md#parity-declaration-consumption-validation)核来源、范围、单维漂移、错误结论、64KiB 边界、原请求和真实入口；原 paired/scorecard 仍各自取证。
 - 实现状态：部分实现
 - 实现与验证依据：[实际 bench 证据身份](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_provider_tools/src/bin/oasis7_provider_parity_bench.rs#L50-L53)固定 `simulator_world_kernel`/`not_certified`；[报告输入校验](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/scripts/provider-parity-p0.sh#L269-L288)拒绝 smoke 冒充认证，[聚合与输出](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/scripts/provider-parity-p0.sh#L884-L978)区分 benchmark/parity/release 并输出 blocked（属专业报告防过度 claim 能力，尚未成为产品支持声明发布源）；[正式模型配置](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/config.rs#L10-L22)明确非 public support attestation，[玩家表面](https://github.com/nil-studio/oasis7/blob/8a9d6b78c6fc94f1676cb29537c7af97665c3d0d/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L146-L180)仅消费部署 preset/技术状态，尚未建立声明 provider 组合/场景/权限/证据窗口→玩家受限表达消费者。
-- 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-17 实现 `B-8a9d`（[同本节共同基线](#parity-shared-review-baselines)，静态审读环境，未执行验收）；2026-12-20 主干 `453132a1` 拆包后源码复核。
+- 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-17 实现 `B-8a9d`（[同本节共同基线][d2]，静态审读环境，未执行验收）；2026-12-20 主干 `453132a1` 拆包后源码复核。
 - 剩余范围：落实可信 release/support manifest 的发布/校验和真实入口消费接线，取得同候选/实际组合的 PD01–08 及原 parity 证据；声明、一次探测或实验模型界面不证明正式支持、默认或发布就绪。
 - 要求：provider 切换的连续性只能在专业 authority 已声明的 provider 组合、玩家场景、权限和证据范围内作出产品承诺；技术接通、一次成功或历史样本不能扩大当前支持、默认或发布结论。
 - 验收：[AC-AGENT-PARITY-001][r15]。
@@ -99,7 +99,7 @@ Trace ID: O7-REQ-70188c23-ddbf-49ca-8a70-3fa05c152ba5
 - 设计验证方法：[原操作幂等](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-idempotency)、[执行方围栏](../../testing/manual/external-agent-runtime-contract-validation.manual.md#collab-bind)与[真实切换](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-cutover)组合 PSW01–09 及原持久恢复方法，分别核身份、权限、丢包/重启、迟到结果和同候选真实 provider。
 - 实现状态：部分实现
 - 实现与验证依据：[先扫描原操作且 pending/unknown 阻塞](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_agent_harness/src/native_task.rs#L231-L277)与[共享 SDK 恢复 #4768](https://github.com/nil-studio/oasis7/pull/4768#issuecomment-6202399190)（reviewed source `bb2149f230d2e5a68b61376cc5ac44e708ef1d39`、合入 `2f6ba83a246cf871d8cb06c378d406aaa5291b73`）确认重连/不确定投递原件恢复切片；[PSW 验证计划](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/doc/world-simulator/llm/provider-switch-intent-continuity.design.md#L171-L196)仍将 PSW-01..09 区分为计划，原件恢复不代签跨 provider cutover、durable pending handoff 或真实 provider 配对。
-- 核对日期与基线：2026-10-17（[基线 `B-3c0a`](#parity-shared-review-baselines)，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-10-17（[基线 `B-3c0a`][d2]，静态审读环境，未执行验收）。
 - 剩余范围：完成 provider/lane 绑定、durable pending handoff、实际玩家状态与跨真实 provider/入口接线，并取得 PSW01–09、AGC 及 paired 组合证据。
 - 要求：provider 切换、重连或体验降级必须保留候选、待决、已结算和已拒绝请求的真实区别，不得自动重放旧请求、伪造取消或产生第二次世界效果。
 - 验收：[AC-AGENT-PARITY-002][r14]。
@@ -125,7 +125,7 @@ Trace ID: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01
 - 系统设计依据：[职责与依赖](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-001)、[共享客户端合同][r4]、[执行与恢复](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-003)、[迁移覆盖][r1]。
 - 实现状态：部分实现
 - 实现与验证依据：[共享 Harness](../../../crates/oasis7_agent_harness/src/lib.rs)、[普通签名客户端](../../../crates/oasis7_game_client/src/device_client.rs)及[实际 Skill 范围](../../../skills/oasis7-play/SKILL.md)提供基础；内置仍有 [simulator 适配](../../../crates/oasis7_runtime_host/src/agent_execution/agent_harness_adapter.rs)，后续实现和实际验证由 [#4726](https://github.com/nil-studio/oasis7/issues/4726) 承接。
-- 核对日期与基线：2026-10-15（[基线 `B-d6f6`](#parity-shared-review-baselines)，静态审读环境，未执行验收）。
+- 核对日期与基线：2026-10-15（[基线 `B-d6f6`][d2]，静态审读环境，未执行验收）。
 - 剩余范围：共享 SDK 独立构建、内置路径迁移、能力映射及普通客户端同候选验证。
 
 <a id="ac-agent-parity-003"></a>
@@ -150,8 +150,8 @@ Trace ID: O7-REQ-d452396d-291d-41a5-a912-6d615b58c29e
 - 系统设计状态：已覆盖
 - 系统设计依据：[独立控制与世界推进](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-003)、[执行方生命周期和费用隔离][r3]、[受控迁移][r1]。
 - 实现状态：部分实现
-- 实现与验证依据：历史快照[可信 Launcher 执行器选择、预算和状态](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L48-L126)、[执行位置、计费/预算、停止与效果呈现](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L147-L180)及[已合入 #4744](https://github.com/nil-studio/oasis7/pull/4744#issuecomment-6209860321)（tested source `d5c111b560d1a8a11dd6169121ab615c3d229028`；组件 fixture 不证明真实登录/供应商/完整游戏）仅作 `3c0a31a6` 历史受限 native Launcher 切片证据，不代表当前 `main` 活跃托管模型执行交付：`oasis7_launcher_backend` 原 `hosted_model_client` 本地执行器已随 [#10018](https://github.com/nil-studio/oasis7/pull/10018)（`ba35057e7`）退役为 `management_only`（仅保留状态读取、`Stop` 与 `Forget`），并经 [#10131][r8]（`2eb7700df`）与 [#10140][r7]（`1bb09ddba`）移除 `oasis7_model_provider` 会话执行栈及 Launcher 对该 crate 的直接依赖。
-- 核对日期与基线：2026-12-20 对齐 `main` `#10018`（`ba35057e7`）/`#10131`（`2eb7700df`）/`#10140`（`1bb09ddba`）退役终态（历史切片基线同 [`B-3c0a`](#parity-shared-review-baselines)，静态审读环境，未执行验收）。
+- 实现与验证依据：历史快照[可信 Launcher 执行器选择、预算和状态](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L48-L126)、[执行位置、计费/预算、停止与效果呈现](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L147-L180)及[已合入 #4744](https://github.com/nil-studio/oasis7/pull/4744#issuecomment-6209860321)（tested source `d5c111b560d1a8a11dd6169121ab615c3d229028`；组件 fixture 不证明真实登录/供应商/完整游戏）仅作 `3c0a31a6` 历史受限 native Launcher 切片证据，不代表当前 `main` 活跃托管模型执行交付：`oasis7_launcher_backend` 原 `hosted_model_client` 本地执行器已随 [#10018][d1]（`ba35057e7`）退役为 `management_only`（仅保留状态读取、`Stop` 与 `Forget`），并经 [#10131][r8]（`2eb7700df`）与 [#10140][r7]（`1bb09ddba`）移除 `oasis7_model_provider` 会话执行栈及 Launcher 对该 crate 的直接依赖。
+- 核对日期与基线：2026-12-20 对齐 `main` `#10018`（`ba35057e7`）/`#10131`（`2eb7700df`）/`#10140`（`1bb09ddba`）退役终态（历史切片基线同 [`B-3c0a`][d2]，静态审读环境，未执行验收）。
 - 剩余范围：`oasis7_launcher_backend` 原 `hosted_model_client` 本地托管模型执行及 `oasis7_model_provider` 会话执行依赖已随 `#10018`/`#10131`/`#10140` 在 `main` 退役（新实例固定 `management_only`，不再声明活跃第一方 native Launcher 托管模型执行）；浏览器直连第一方执行方与其他声明执行方/平台组合、全部保留能力迁移、真实供应商与完整玩家 surface 验收仍未核清（关闭页面可能停止续期的明确边界不等于持续托管承诺）。
 
 <a id="ac-agent-parity-004"></a>
@@ -169,9 +169,9 @@ Trace refs: O7-REQ-d452396d-291d-41a5-a912-6d615b58c29e；承接[REQ-AGENT-PARIT
 
 | REQ / AC 关系 | 专业 owner 与真实边界 | 专项 PRD-ID | 专业权威（可导航） | 验证证据（应提供，不预示当前结果） | 测试层级 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-AGENT-PARITY-001][r11] / [AC-AGENT-PARITY-001][r15] | `producer_system_designer`（场景范围/窄承诺/readiness 边界）、`agent_engineer`（行为与失败反馈）、`viewer_engineer`（受限/退化与下一步表达）、`qa_engineer`（组合 parity 证据） | `PRD-WORLD_SIMULATOR-038/016` | [`provider parity authority`](../../world-simulator/llm/provider-agent-experience-parity.prd.md#1-executive-summary) | 已声明 provider 组合/场景正例及超范围/缺证负例，对比目标、等待、诊断与恢复语义，确认 blocked/limited 不被包装为等价体验或当前支持 | `test_tier_full` |
-| [REQ-AGENT-PARITY-002][r10] / [AC-AGENT-PARITY-002][r14] | `producer_system_designer`（切换窗口边界）、`agent_engineer`（意图 lineage/重试）、`runtime_engineer`（接受/结算/去重/单一效果）、`viewer_engineer`（候选/待决/已结算/拒绝可读性）、`qa_engineer`（切换/重连/退化对账） | `PRD-WORLD_SIMULATOR-038` / `PRD-WORLD_RUNTIME-001/031/033` | [`provider parity authority`](../../world-simulator/llm/provider-agent-experience-parity.prd.md#1-executive-summary)；[`DES-PSW-001..004`](../../world-simulator/llm/provider-switch-intent-continuity.design.md#des-psw-001)；[`world-runtime PRD`](../../world-runtime/prd.md) | 切换窗口覆盖候选不重放、待决请求真实结算/拒绝/过期、重连与退化无第二次提交、撤回/替换仅走专业支持路径，仅 committed receipt 表达世界后果 | `test_tier_full` |
-| [REQ-AGENT-PARITY-003](#req-agent-parity-003) / [AC-AGENT-PARITY-003][r13] | `agent_engineer`（客户端/执行方）、`runtime_engineer`（唯一准入/效果）、`qa_engineer`（同合同与反例） | `PRD-WORLD_SIMULATOR-016` / `PRD-WORLD_RUNTIME-001` | [职责与依赖][r5]、[共享客户端][r4]；[`world-runtime PRD`](../../world-runtime/prd.md) | AGC-01..05、07..09 的实际同候选证据；真实模型另按 AGC-11 | `test_tier_full` |
+| [REQ-AGENT-PARITY-001][r11] / [AC-AGENT-PARITY-001][r15] | `producer_system_designer`（场景范围/窄承诺/readiness 边界）、`agent_engineer`（行为与失败反馈）、`viewer_engineer`（受限/退化与下一步表达）、`qa_engineer`（组合 parity 证据） | `PRD-WORLD_SIMULATOR-038/016` | [`provider parity authority`][r16] | 已声明 provider 组合/场景正例及超范围/缺证负例，对比目标、等待、诊断与恢复语义，确认 blocked/limited 不被包装为等价体验或当前支持 | `test_tier_full` |
+| [REQ-AGENT-PARITY-002][r10] / [AC-AGENT-PARITY-002][r14] | `producer_system_designer`（切换窗口边界）、`agent_engineer`（意图 lineage/重试）、`runtime_engineer`（接受/结算/去重/单一效果）、`viewer_engineer`（候选/待决/已结算/拒绝可读性）、`qa_engineer`（切换/重连/退化对账） | `PRD-WORLD_SIMULATOR-038` / `PRD-WORLD_RUNTIME-001/031/033` | [`provider parity authority`][r16]；[`DES-PSW-001..004`][r2]；[`world-runtime PRD`][r17] | 切换窗口覆盖候选不重放、待决请求真实结算/拒绝/过期、重连与退化无第二次提交、撤回/替换仅走专业支持路径，仅 committed receipt 表达世界后果 | `test_tier_full` |
+| [REQ-AGENT-PARITY-003](#req-agent-parity-003) / [AC-AGENT-PARITY-003][r13] | `agent_engineer`（客户端/执行方）、`runtime_engineer`（唯一准入/效果）、`qa_engineer`（同合同与反例） | `PRD-WORLD_SIMULATOR-016` / `PRD-WORLD_RUNTIME-001` | [职责与依赖][r5]、[共享客户端][r4]；[`world-runtime PRD`][r17] | AGC-01..05、07..09 的实际同候选证据；真实模型另按 AGC-11 | `test_tier_full` |
 | [REQ-AGENT-PARITY-004](#req-agent-parity-004) / [AC-AGENT-PARITY-004][r12] | `agent_engineer`（独立执行）、`viewer_engineer`（状态/选择）、`qa_engineer`（平台与玩家 surface） | `PRD-WORLD_SIMULATOR-016` | [运行约束][r3]、[迁移范围][r1] | AGC-06、09..11：实际启动、断连、停止与预算故障；不代签托管 | `test_tier_full` |
 
 ## 3. 产品验收
@@ -219,3 +219,7 @@ Trace refs: O7-REQ-d452396d-291d-41a5-a912-6d615b58c29e；承接[REQ-AGENT-PARIT
 [r13]: #ac-agent-parity-003
 [r14]: #ac-agent-parity-002
 [r15]: #ac-agent-parity-001
+[d1]: https://github.com/nil-studio/oasis7/pull/10018
+[d2]: #parity-shared-review-baselines
+[r16]: ../../world-simulator/llm/provider-agent-experience-parity.prd.md#1-executive-summary
+[r17]: ../../world-runtime/prd.md

@@ -333,17 +333,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "oasis7_bft_protocol"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "ed25519-dalek",
- "hex",
- "serde",
- "serde_cbor_2",
-]
-
-[[package]]
 name = "oasis7_cas"
 version = "0.1.0"
 dependencies = [
@@ -408,7 +397,6 @@ dependencies = [
  "blake3",
  "ed25519-dalek",
  "hex",
- "oasis7_bft_protocol",
  "oasis7_formal_incremental",
  "oasis7_proto",
  "serde",

@@ -164,7 +164,7 @@ afterEach(() => {
 describe("CommandSurface browser owner entry", () => {
   afterEach(() => { entryFixture.config = undefined; });
   async function mountEntry(enabled = true, selected = false, projection = null, freshAccount = false) {
-    entryFixture.config = enabled ? { servicePublicKey: "test-service", world: { world_id: "world", genesis_digest: "genesis" } } : undefined;
+    entryFixture.config = enabled ? { byokEnabled: false, servicePublicKey: "test-service", world: { world_id: "world", genesis_digest: "genesis" } } : undefined;
     globalThis.fetch.mockImplementation(async (url) => String(url).endsWith("/hosted-account/v2/session")
       ? { ok: true, status: 200, json: async () => ({ api_version: 2, ok: true, authentication: { state: "authenticated" }, account: { account_id: "first-entry-account" } }) }
       : { ok: false, status: 404, json: async () => ({ ok: false, error_code: "not_found" }) });
@@ -213,15 +213,15 @@ describe("CommandSurface browser owner entry", () => {
     if (kind === "agent") expect(core.isAgentVisibleToCurrentSession(core.state.selectedId)).toBe(false);
     expect(document.querySelector("[data-command-agent]")).toBeNull();
     expect(await screen.findAllByRole("button", { name: "Prepare player, Agent and Task" })).toHaveLength(1);
-    const entrySurface = screen.getByRole("region", { name: "Browser BYOK Agent" });
+    const entrySurface = screen.getByRole("region", { name: "Browser game" });
     core.applySelection({ kind: "location", id: "loc-0" });
-    expect(screen.getByRole("region", { name: "Browser BYOK Agent" })).toBe(entrySurface);
+    expect(screen.getByRole("region", { name: "Browser game" })).toBe(entrySurface);
     await waitFor(() => expect(entryFixture.inspect).toHaveBeenCalledTimes(1));
     expect(entryFixture.prepare).not.toHaveBeenCalled(); expect(entryFixture.session).not.toHaveBeenCalled(); expect(entryFixture.model).not.toHaveBeenCalled();
   }, 60000);
   it("does not mount entry when deployment configuration is off", async () => {
     await mountEntry(false, true);
-    expect(screen.queryByRole("region", { name: "Browser BYOK Agent" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Browser game" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Prepare player, Agent and Task" })).toBeNull();
     expect(entryFixture.inspect).not.toHaveBeenCalled(); expect(entryFixture.prepare).not.toHaveBeenCalled();
   }, 60000);

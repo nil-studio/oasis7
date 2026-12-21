@@ -12,18 +12,18 @@ containment 限制扩散并保护基本连续性；恢复项目产生独立的�
 
 ## 2. 上游约束与相关角色
 
-产品权威为 [REQ-WR-CC-003](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003)及 [恢复项目生命周期](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#61-恢复项目生命周期与结果边界)。项目必须在有效 containment 之后开放，原 AC-6/7 以及 test_tier_full 组合边界保持，不由普通 Crisis 或工业维护测试替代。
+产品权威为 [REQ-WR-CC-003][r2]及 [恢复项目生命周期](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#61-恢复项目生命周期与结果边界)。项目必须在有效 containment 之后开放，原 AC-6/7 以及 test_tier_full 组合边界保持，不由普通 Crisis 或工业维护测试替代。
 
 ### 2.1 需求承接与分配表
 
 | 上游 requirement / product AC（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-CC-003](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | 系统性危机后公开项目范围、资格、资源义务、期限、里程碑、退出/申诉；完整记录作为开放前置 | [持久模型](#recovery-model) | gameplay/治理政策、Runtime、资源与效果 owner | 不新定政策值；不证明普通 Crisis 满足本条 |
-| [AC-6](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#ac-6)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | 多区域/公共条件危机的 containment 与规则化恢复独立，保留历史、审计与申诉且目标真实变化 | [authority](#recovery-authority) | 宪制化 containment 授权，受损对象权利保护 | 不替代共识灾备、重开世界或外部赔偿 |
-| [AC-7](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#ac-7)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | 两个不同 scope 项目中，贡献、source claim、参与和资格各自有效且不跨项目复用 | [贡献](#recovery-contribution) | Runtime、source 资源 owner、Agent/API | 不以普通 job 去重代签 |
-| [AC-7](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#ac-7)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | evidence-only decision 与真实资源/恢复效果分开，每个贡献和 milestone slot 仅一次结算 | [里程碑](#recovery-milestone) | Runtime、target/资源 writer、政策预算 | 不制定奖励数值和不支持的域外效果 |
-| [AC-7](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#ac-7)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | scope/revoke/cancel/expire 与完成竞争，退出/申诉及失败后的常态下一步可读 | [退出申诉](#recovery-exit-appeal) | 项目 owner、申诉 authority、资源处置 owner | 不自动退款、改投、延长期限或复活取消项 |
-| [AC-7](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#ac-7)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | 响应未知、跨入口重试与 snapshot/journal 恢复保持原项目身份、已生效结果和未决义务 | [事务恢复](#recovery-transaction) | Runtime 持久化、API/Viewer/Agent、QA | 本地 fixture 不代签全部真实入口和部署 |
+| [REQ-WR-CC-003][r2]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | 系统性危机后公开项目范围、资格、资源义务、期限、里程碑、退出/申诉；完整记录作为开放前置 | [持久模型](#recovery-model) | gameplay/治理政策、Runtime、资源与效果 owner | 不新定政策值；不证明普通 Crisis 满足本条 |
+| [AC-6][r3]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | 多区域/公共条件危机的 containment 与规则化恢复独立，保留历史、审计与申诉且目标真实变化 | [authority][r7] | 宪制化 containment 授权，受损对象权利保护 | 不替代共识灾备、重开世界或外部赔偿 |
+| [AC-7][r1]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | 两个不同 scope 项目中，贡献、source claim、参与和资格各自有效且不跨项目复用 | [贡献][r9] | Runtime、source 资源 owner、Agent/API | 不以普通 job 去重代签 |
+| [AC-7][r1]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | evidence-only decision 与真实资源/恢复效果分开，每个贡献和 milestone slot 仅一次结算 | [里程碑][r8] | Runtime、target/资源 writer、政策预算 | 不制定奖励数值和不支持的域外效果 |
+| [AC-7][r1]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | scope/revoke/cancel/expire 与完成竞争，退出/申诉及失败后的常态下一步可读 | [退出申诉][r5] | 项目 owner、申诉 authority、资源处置 owner | 不自动退款、改投、延长期限或复活取消项 |
+| [AC-7][r1]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | 响应未知、跨入口重试与 snapshot/journal 恢复保持原项目身份、已生效结果和未决义务 | [事务恢复][r6] | Runtime 持久化、API/Viewer/Agent、QA | 本地 fixture 不代签全部真实入口和部署 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -50,7 +50,7 @@ containment 限制扩散并保护基本连续性；恢复项目产生独立的�
 
 项目状态可承载在版本化 gameplay module instance state；领域 owner 提交 typed effect proposal，Runtime 校验 capability、预算、scope 和事务。模块不能直接改 Kernel 状态或 journal，节点/Viewer 不能提供第二套修复入口。containment 的独立专业授权来源继续由治理/宪制 authority 拥有；[治理分类和授权来源](governance-classification-and-constitutional-execution.design.md#governance-classification)负责拒绝普通票局结果、技术 brake、charter 地位或 emergency 标签代签，分类结果自身不签发 containment grant。
 
-`ContainmentRefV1` 必须解析到已提交的 authority decision、触发证据、world/scope、有效世界时界、允许限制/开放恢复的能力、当前 revision 和复核/申诉状态。项目开放时 missing、expired、revoked、scope mismatch 或保护条件未满足均为 blocked。项目不能自签 containment；暂停、到期及解除分别按原授权处理，不因项目 active 自动延长限制。实际恢复按 [里程碑到效果流程](#recovery-milestone)取得目标 writer 的 receipt；审计和申诉继续按 [退出申诉协议](#recovery-exit-appeal)保留。
+`ContainmentRefV1` 必须解析到已提交的 authority decision、触发证据、world/scope、有效世界时界、允许限制/开放恢复的能力、当前 revision 和复核/申诉状态。项目开放时 missing、expired、revoked、scope mismatch 或保护条件未满足均为 blocked。项目不能自签 containment；暂停、到期及解除分别按原授权处理，不因项目 active 自动延长限制。实际恢复按 [里程碑到效果流程][r8]取得目标 writer 的 receipt；审计和申诉继续按 [退出申诉协议][r5]保留。
 
 后续推进消费本次动作的当前恢复授权：可以是仍有效且明确允许该恢复动作的原授权，也可以是已提交、允许在原 containment 结束后继续的独立恢复授权。后者必须绑定原 containment 来源、同一世界和项目、目标/作用范围、允许动作、资源与效果上限、有效期及撤销/复核状态，并在项目 revision 中显式引用；仅换一条 grant ID 不成立。历史 containment 继续作为来源保留，其到期本身不否定有效的独立恢复授权，也不赋予新授权已结束的限制权。独立授权缺失、失效或不能覆盖当前动作时阻断；项目和目标 writer 仍重验本身的保护边界。
 
@@ -62,7 +62,7 @@ containment 限制扩散并保护基本连续性；恢复项目产生独立的�
 1. 受权主体提交 `ProposeRecoveryProject`，固定世界、containment、目标对象、policy revision、effect slots、资源来源/义务、资格及参与方式、里程碑与期限、退出/申诉和失败后的常态动作。提议/预览无 target effect，也不自动锁资源。
 2. Runtime 从同一快照核 containment、项目 owner 权限、目标 owner/区域 scope、非参与者保护、预算/资源 authority 和 policy 完整性。候选只有在完整记录 `RecoveryProjectV1` 后才可通过 `OpenRecoveryProject` 进入 recovery_open；unknown 不得当作零成本或默认允许。
 3. 项目范围、允许效果和参与规则固定为可读 revision。scope 扩大、资格改变或新增资源义务须新建 linked proposal/revision 并重新授权；受影响贡献不能自动迁入新政策。scope 收缩/撤权与待决贡献在一个原子边界记录处置，不能先改 scope 后让旧操作按缓存继续。
-4. 期限使用已提交 world-time 的 `[open_at, deadline)`；到达 deadline 后，即使到期事件尚未处理，也不得接受新贡献或产生未发生的恢复效果。每次推进按 [authority](#recovery-authority)选择并重验覆盖本次动作的当前恢复授权、项目写权和自身范围；containment 结束后须有明确仍有效的独立恢复授权，不能从旧 receipt 推导无限恢复权。历史效果查询和已承诺资源收尾按原处置合同继续，不延长项目期限。
+4. 期限使用已提交 world-time 的 `[open_at, deadline)`；到达 deadline 后，即使到期事件尚未处理，也不得接受新贡献或产生未发生的恢复效果。每次推进按 [authority][r7]选择并重验覆盖本次动作的当前恢复授权、项目写权和自身范围；containment 结束后须有明确仍有效的独立恢复授权，不能从旧 receipt 推导无限恢复权。历史效果查询和已承诺资源收尾按原处置合同继续，不延长项目期限。
 
 <a id="recovery-contribution"></a>
 ### 5.2 贡献申请、资格与资源义务
@@ -118,7 +118,7 @@ claim role 必须来自 source authority 已发布的受限枚举，并绑定 so
 | `RecoveryMilestoneReceiptV1` | stable settlement/effect keys、decision/source/eligibility/authority refs、actual resources/claims、target before/after/delta、beneficiaries及分配、remaining obligations、journal/commit ref | 与目标变更同事务生成；revision/重放不重发同 slot |
 | `RecoveryAppealV1` / `RecoveryDispositionV1` | appeal/close/withdraw intent、目标 project/contribution/receipt、reason/evidence、review authority、expiry、resolution；逐资源动作/执行状态/结果 receipt | 申请与执行分开；记录受权纠正及未决义务，不改历史 |
 
-这些持久模型经 [项目开放与准入](#recovery-open)、[生命周期](#recovery-lifecycle)和 [事务恢复](#recovery-transaction)执行。项目完成只看已确认效果和 obligation closure，不能用 `contribution_count`、百分比、系统消息或普通 crisis impact 代替。项目与贡献的字段有独立身份；同一 contributor 对不同项目可以有独立合法贡献，但不能重复使用同一 source effect。
+这些持久模型经 [项目开放与准入](#recovery-open)、[生命周期](#recovery-lifecycle)和 [事务恢复][r6]执行。项目完成只看已确认效果和 obligation closure，不能用 `contribution_count`、百分比、系统消息或普通 crisis impact 代替。项目与贡献的字段有独立身份；同一 contributor 对不同项目可以有独立合法贡献，但不能重复使用同一 source effect。
 
 ### 6.2 跨组件接口
 
@@ -197,18 +197,18 @@ Snapshot 保存完整 project/policy/participation/eligibility、contribution、
 
 ## 11. 验证设计与可追溯性
 
-本节给出的 scenario ID 是可实施测试定位，实际候选、命令、输入/输出与未执行项放在实施 PR。按 [testing-manual](../../../testing-manual.md)执行单元/合同/故障层，然后依 AC-6/7 的 `test_tier_full` 取得正式生产入口、授权 API/Viewer/Agent 读取和完整恢复证据。普通 Crisis、工业维护和存储恢复只能证明原范围。
+本节给出的 scenario ID 是可实施测试定位，实际候选、命令、输入/输出与未执行项放在实施 PR。按 [testing-manual][r4]执行单元/合同/故障层，然后依 AC-6/7 的 `test_tier_full` 取得正式生产入口、授权 API/Viewer/Agent 读取和完整恢复证据。普通 Crisis、工业维护和存储恢复只能证明原范围。
 
 ### 11.1 验证映射表
 
 | 上游 requirement / product AC（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、scenario/layer、candidate/environment | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-CC-003](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [持久模型](#recovery-model) | 项目 scope/资格/义务/里程碑/期限/退出申诉可读 | `RP-OPEN`：有效/缺失/失效 containment，完整/缺政策，越界 target；open 无 target effect；新增独立项目生产路径并验证 native/module 同义；按 [testing-manual](../../../testing-manual.md)组织同候选 full 分层验证 | 项目/授权/策略 receipt、read projection、拒绝无效果 | 不证明普通 Crisis 已支持项目 |
-| [AC-6](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#ac-6)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [authority](#recovery-authority) | 多区域/公共条件 containment 与恢复分离，真实效果且无 bailout | `RP-EFFECT`：系统性危机 fixture，选至少一类受损 target writer 的非零贡献恢复；对照 containment-only、self-reported success、普通 resolved；验证原身份/历史损失不变和实际目标变化；按 [testing-manual](../../../testing-manual.md)组织同候选 full 分层验证 | 触发事实、两类 receipt、source/target before/after、保护范围 | 不以进度计数、截图或文档存在代签 |
-| [AC-7](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#ac-7)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [贡献](#recovery-contribution) | 双项目 source claim、参与/资格和 scope 隔离 | `RP-ISOLATION`：两个不同 scope 项目、同主体/同 source 重复及可分量边界；更换 project/contribution id/claim role 重复认领、未经 source authority 声明的角色与跨角色 slice 超额均拒绝；跨入口同/不同 intent key；未参与/不合格/失效 delegation；合法不同 source 正例；按 [testing-manual](../../../testing-manual.md)组织同候选 full 分层验证 | claim ownership、source balance、eligibility/拒绝、效果唯一键 | 普通 job 去重不代签贡献认领 |
-| [AC-7](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#ac-7)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [里程碑](#recovery-milestone) | decision 与实际效果独立，聚合贡献和资源只结算一次 | `RP-SETTLE`：未完成/未知/错误 predicate/target revision；qualified 后 apply；policy revision 不重发 slot；多贡献聚合、surplus、已有 sink、原子失败；逐个 checkpoint 注入；按 [testing-manual](../../../testing-manual.md)组织同候选 full 分层验证 | decision/effect receipt、actual delta、一次资源结算与 remaining | 不声明奖励数值或域外效果支持 |
-| [AC-7](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#ac-7)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [退出申诉](#recovery-exit-appeal) | scope/revoke/cancel/expire 与完成竞态不越界，失败有下一步 | `RP-DISPOSITION`：所有竞争顺序、已部分 settled 项目、剩余在途/hold、合法 withdraw/改投、禁止取消项复活；申诉本身无效果及独立 correction；按 [testing-manual](../../../testing-manual.md)组织同候选 full 分层验证 | 每个原贡献/资源处置、时间/授权、next action/recheck | 不把 expired 当全部资源已归还 |
-| [AC-7](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#ac-7)；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [事务恢复](#recovery-transaction) | 响应丢失、重试、snapshot/journal、授权读面保持原身份与单次结果 | `RP-RECOVERY`：commit 前/后/回复前 crash，未知提交对账、乱序重复事件、非空 journal restore 与不中断对照；[现有 persistence recovery 入口](../../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs)新增独立项目 fixture；full 核 API/Viewer/Agent 对状态与下一步一致 | 固定候选/环境、完整 graph/source/receipt/root、授权消费者产物 | 本地 fixture 不证明全部真实入口或部署；未运行不能标通过 |
+| [REQ-WR-CC-003][r2]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [持久模型](#recovery-model) | 项目 scope/资格/义务/里程碑/期限/退出申诉可读 | `RP-OPEN`：有效/缺失/失效 containment，完整/缺政策，越界 target；open 无 target effect；新增独立项目生产路径并验证 native/module 同义；按 [testing-manual][r4]组织同候选 full 分层验证 | 项目/授权/策略 receipt、read projection、拒绝无效果 | 不证明普通 Crisis 已支持项目 |
+| [AC-6][r3]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [authority][r7] | 多区域/公共条件 containment 与恢复分离，真实效果且无 bailout | `RP-EFFECT`：系统性危机 fixture，选至少一类受损 target writer 的非零贡献恢复；对照 containment-only、self-reported success、普通 resolved；验证原身份/历史损失不变和实际目标变化；按 [testing-manual][r4]组织同候选 full 分层验证 | 触发事实、两类 receipt、source/target before/after、保护范围 | 不以进度计数、截图或文档存在代签 |
+| [AC-7][r1]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [贡献][r9] | 双项目 source claim、参与/资格和 scope 隔离 | `RP-ISOLATION`：两个不同 scope 项目、同主体/同 source 重复及可分量边界；更换 project/contribution id/claim role 重复认领、未经 source authority 声明的角色与跨角色 slice 超额均拒绝；跨入口同/不同 intent key；未参与/不合格/失效 delegation；合法不同 source 正例；按 [testing-manual][r4]组织同候选 full 分层验证 | claim ownership、source balance、eligibility/拒绝、效果唯一键 | 普通 job 去重不代签贡献认领 |
+| [AC-7][r1]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [里程碑][r8] | decision 与实际效果独立，聚合贡献和资源只结算一次 | `RP-SETTLE`：未完成/未知/错误 predicate/target revision；qualified 后 apply；policy revision 不重发 slot；多贡献聚合、surplus、已有 sink、原子失败；逐个 checkpoint 注入；按 [testing-manual][r4]组织同候选 full 分层验证 | decision/effect receipt、actual delta、一次资源结算与 remaining | 不声明奖励数值或域外效果支持 |
+| [AC-7][r1]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [退出申诉][r5] | scope/revoke/cancel/expire 与完成竞态不越界，失败有下一步 | `RP-DISPOSITION`：所有竞争顺序、已部分 settled 项目、剩余在途/hold、合法 withdraw/改投、禁止取消项复活；申诉本身无效果及独立 correction；按 [testing-manual][r4]组织同候选 full 分层验证 | 每个原贡献/资源处置、时间/授权、next action/recheck | 不把 expired 当全部资源已归还 |
+| [AC-7][r1]；Trace refs: O7-REQ-eedaa5cf-e91e-48df-9c33-158774b40168 | [事务恢复][r6] | 响应丢失、重试、snapshot/journal、授权读面保持原身份与单次结果 | `RP-RECOVERY`：commit 前/后/回复前 crash，未知提交对账、乱序重复事件、非空 journal restore 与不中断对照；[现有 persistence recovery 入口](../../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs)新增独立项目 fixture；full 核 API/Viewer/Agent 对状态与下一步一致 | 固定候选/环境、完整 graph/source/receipt/root、授权消费者产物 | 本地 fixture 不证明全部真实入口或部署；未运行不能标通过 |
 
 ### 11.2 授权续接、时界与持久化故障样例
 
@@ -221,3 +221,13 @@ Snapshot 保存完整 project/policy/participation/eligibility、contribution、
 选择独立项目、贡献、里程碑判定和实际效果记录，避免用一个 crisis status 或 success 布尔值承载资格与结算。选择 source claim 索引和稳定 effect slot 双重去重，解决“换贡献 ID/换项目重复认领”和“换政策 revision 重发效果”两个不同问题。选择目标 writer 与资源/receipt 同事务，使项目完成对应实际能力恢复；代价是每类可恢复对象都需提供明确的有界 delta 和事务接口，缺接口的类型保持不支持。
 
 具体 policy 的贡献种类、资格参数、预算、奖励、效果上限、期限和撤回/申诉规则由 gameplay/治理 owner 在开放前发布并绑定版本；本文不自行选择。资源与 target owner 必须为其支持类型提供可验证 receipt、单位/守恒、权限和恢复 reducer；missing/unknown 一律禁止相关 effect。Runtime/WASM owner 负责编码和 schema 兼容；QA 在同候选 AC-6/7 full 证据后才能支持实现完成结论。新政策或新 target kind 触发相应资格、scope、资源和恢复合同复核，不能借扩展记录绕过同一世界历史与非参与者保护。
+
+[r1]: ../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#ac-7
+[r2]: ../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-003
+[r3]: ../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#ac-6
+[r4]: ../../../testing-manual.md
+[r5]: #recovery-exit-appeal
+[r6]: #recovery-transaction
+[r7]: #recovery-authority
+[r8]: #recovery-milestone
+[r9]: #recovery-contribution

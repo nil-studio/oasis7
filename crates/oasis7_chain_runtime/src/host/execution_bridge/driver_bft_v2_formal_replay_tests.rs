@@ -1,6 +1,6 @@
 use super::super::{FormalCandidateContext, execute_formal_candidate};
 use super::*;
-use oasis7_formal_protocol::bft::{FormalBftCertifiedEntryV1, FormalBftCertifiedPrefixV1};
+use oasis7_formal_bft::{FormalBftCertifiedEntryV1, FormalBftCertifiedPrefixV1};
 
 #[test]
 fn formal_prefix_replay_reexecutes_all_heights_and_rejects_signed_false_outputs() {

@@ -18,20 +18,20 @@ R&D 必须服从原 Agent/owner 当前授权、来源使用许可和工作消费
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 全体必需方同版接受先于实质工作，未知/倒签/越界不激活 | [激活与工作时序](#rd-charter-activation) | 个人身份、Agent 当前授权、原工作 adapter | 不把 charter 当组织代表或工业准入 |
-| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 贡献事实、来源使用权与经济分配分开，先存输入不倒签 | [贡献来源](#rd-contribution-source) | 来源 grant、真实工作 producer、gameplay | 不证明科研正确性或现实知识产权 |
-| [AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | Agent 控制变化后仍保留身份、授权、训练/模块来源和关键 receipt | [Agent provenance](#rd-agent-provenance) | Agent 身份/控制历史、provider/module 来源、受众权限 | 不公开所有私有原件，不声称未知训练来源已验证 |
-| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 工作关闭后按真实来源交接不可变原分配，缺必要权利不可付费发行 | [冻结交接](#rd-distribution-handoff) | 工业 lineage/admission、许可 reader | 不扩大许可硬开放或适用收费单位 |
-| [AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 整槽转让保留旧账、固定比例和个人 credential 隔离 | [显式转让](#rd-share-transfer) | 当前 holder、受让人、许可池及原程序 | 不支持拆槽、合槽、追扣已付或自动继受服务责任 |
+| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 全体必需方同版接受先于实质工作，未知/倒签/越界不激活 | [激活与工作时序][r18] | 个人身份、Agent 当前授权、原工作 adapter | 不把 charter 当组织代表或工业准入 |
+| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 贡献事实、来源使用权与经济分配分开，先存输入不倒签 | [贡献来源][r20] | 来源 grant、真实工作 producer、gameplay | 不证明科研正确性或现实知识产权 |
+| [AC-WR-CR-003][r13]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | Agent 控制变化后仍保留身份、授权、训练/模块来源和关键 receipt | [Agent provenance][r21] | Agent 身份/控制历史、provider/module 来源、受众权限 | 不公开所有私有原件，不声称未知训练来源已验证 |
+| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 工作关闭后按真实来源交接不可变原分配，缺必要权利不可付费发行 | [冻结交接][r19] | 工业 lineage/admission、许可 reader | 不扩大许可硬开放或适用收费单位 |
+| [AC-WR-CR-003][r13]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 整槽转让保留旧账、固定比例和个人 credential 隔离 | [显式转让][r22] | 当前 holder、受让人、许可池及原程序 | 不支持拆槽、合槽、追扣已付或自动继受服务责任 |
 | [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | receipt-first、本地随机无冲突 panel、有限程序申诉、最小保全和硬尾部 | [归因复核](#rd-review) | 原世界授予的 RD 管辖、名册、随机和完整结果 | 不借用许可/服务管辖，不增一般法院 |
-| [AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 原提交未知、旧数据、转让与生命周期恢复不重放、不清历史 | [原请求恢复](#rd-recovery) | 原事务/请求日志、checkpoint 与受信 reader | 不用本地 marker 代替世界提交证明 |
+| [AC-WR-CR-003][r13]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 原提交未知、旧数据、转让与生命周期恢复不重放、不清历史 | [原请求恢复](#rd-recovery) | 原事务/请求日志、checkpoint 与受信 reader | 不用本地 marker 代替世界提交证明 |
 | [REQ-WR-GR-010][r5]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | proposal 消费当时证据，付费许可/建池/付款消费完整原来源及当前 holder | [直接消费者](#rd-consumers) | creation、许可/收益池、PPE、正式 API/Agent/Viewer | 不给旧 receipt 追溯收费或改累计 E |
 | [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 接受前保护真实 payer 的完整程序和闭合成本，不挪贡献款或单方耗尽他人机会 | [资源与预算](#rd-resources) | 当前 metering、狭义资源 hold、源工作退出适配器 | 参数复算不证明吞吐、价格平衡或实际可用 |
-| [AC-RD-08](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-08) | 组织/自然多方真实当前mandate、source owner与同版接受 | [rd-charter-activation](#rd-charter-activation) | CR001普通组织/共同形成、原身份与资金authority | 不从OC grant/名字自动创造代表或共有资金 |
-| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 原采纳的开放加入/退出和未来条款变化有正向执行 | [rd-charter-membership-epochs](#rd-charter-membership-epochs) | 当前holder/真实工作来源、common形成与原RD程序 | 原v1不追溯升级；不改同lineage经济向量 |
-| [AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 新epoch及组织变化后完整原件/永久provenance与旧权利不丢 | [rd-charter-membership-epochs](#rd-charter-membership-epochs) | 受权历史归档、source/rights/许可消费者 | 不以摘要或现代表代签历史 |
-| [AC-RD-09](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-09) | 4epoch变更边界和独立新成果不洗旧权益 | [rd-charter-membership-epochs](#rd-charter-membership-epochs) | 原工业lineage与来源authority | 不改名绕过容量或另开旧池 |
-| [AC-RD-10](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-10) | 完整canonical wire及每phase全程序/关闭成本可行 | [rd-capacity](#rd-capacity) | 原Module ABI/codec、metering及source proof、实际处理能力 | 不假定raw128KiB能直接装256KiB封套 |
+| [AC-RD-08][r14] | 组织/自然多方真实当前mandate、source owner与同版接受 | [rd-charter-activation][r18] | CR001普通组织/共同形成、原身份与资金authority | 不从OC grant/名字自动创造代表或共有资金 |
+| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 原采纳的开放加入/退出和未来条款变化有正向执行 | [rd-charter-membership-epochs][r17] | 当前holder/真实工作来源、common形成与原RD程序 | 原v1不追溯升级；不改同lineage经济向量 |
+| [AC-WR-CR-003][r13]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | 新epoch及组织变化后完整原件/永久provenance与旧权利不丢 | [rd-charter-membership-epochs][r17] | 受权历史归档、source/rights/许可消费者 | 不以摘要或现代表代签历史 |
+| [AC-RD-09][r15] | 4epoch变更边界和独立新成果不洗旧权益 | [rd-charter-membership-epochs][r17] | 原工业lineage与来源authority | 不改名绕过容量或另开旧池 |
+| [AC-RD-10][r16] | 完整canonical wire及每phase全程序/关闭成本可行 | [rd-capacity](#rd-capacity) | 原Module ABI/codec、metering及source proof、实际处理能力 | 不假定raw128KiB能直接装256KiB封套 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -335,20 +335,20 @@ K_case = m × (1受理/并案 + 16初审证据 + 16复核证据 + 1程序主张)
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [激活与工作时序](#rd-charter-activation) | 全体同版接受、开工顺序、拒绝零效果 | [RD01](../../testing/manual/rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd01-activation)：同候选真实激活/源开工，边界与并发反例 | 原件/顺序/授权、前后 root 和 receipt | 旧草稿或独立 validator 不证明正式链 |
-| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [贡献来源](#rd-contribution-source) | 来源、贡献和经济分离，客观更正不重写事实 | [RD02][r9]：真实源/缺项/伪造/先存与更正对照 | 完整 source/grant/结果、断裂与拒绝差分 | 不证明科研结论或外部法律权利 |
-| [AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [Agent provenance](#rd-agent-provenance) | 当时身份/来源永久因果及受众隔离 | [RD02][r9]：同源 Agent 转让/退休、未知训练源和多 audience | 历史/当前 binding、授权读回和屏蔽 | 不以 alias 证明完整训练资料 |
-| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [冻结交接](#rd-distribution-handoff) | 关闭与原 notice、完整来源、冻结分配 | [RD03][r10]：同候选真实 proposal/付费许可/池初始化正负组合 | 原关闭/目录/来源/notice、许可/池原件 | 缺工业准入与收费 adapter 不能代签 |
-| [AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [显式转让](#rd-share-transfer) | 同根 holder、旧权益、历史当事机会不丢 | [RD04](../../testing/manual/rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd04-transfer)：真实许可建池/付款与转让竞争、未知及上界 | 双根同 commit、E/slots/已付/未付/主体与预算 | 不支持拆槽/合槽或第三 instance |
+| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [激活与工作时序][r18] | 全体同版接受、开工顺序、拒绝零效果 | [RD01](../../testing/manual/rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd01-activation)：同候选真实激活/源开工，边界与并发反例 | 原件/顺序/授权、前后 root 和 receipt | 旧草稿或独立 validator 不证明正式链 |
+| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [贡献来源][r20] | 来源、贡献和经济分离，客观更正不重写事实 | [RD02][r9]：真实源/缺项/伪造/先存与更正对照 | 完整 source/grant/结果、断裂与拒绝差分 | 不证明科研结论或外部法律权利 |
+| [AC-WR-CR-003][r13]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [Agent provenance][r21] | 当时身份/来源永久因果及受众隔离 | [RD02][r9]：同源 Agent 转让/退休、未知训练源和多 audience | 历史/当前 binding、授权读回和屏蔽 | 不以 alias 证明完整训练资料 |
+| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [冻结交接][r19] | 关闭与原 notice、完整来源、冻结分配 | [RD03][r10]：同候选真实 proposal/付费许可/池初始化正负组合 | 原关闭/目录/来源/notice、许可/池原件 | 缺工业准入与收费 adapter 不能代签 |
+| [AC-WR-CR-003][r13]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [显式转让][r22] | 同根 holder、旧权益、历史当事机会不丢 | [RD04](../../testing/manual/rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd04-transfer)：真实许可建池/付款与转让竞争、未知及上界 | 双根同 commit、E/slots/已付/未付/主体与预算 | 不支持拆槽/合槽或第三 instance |
 | [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [归因复核](#rd-review) | 本地受权、随机无冲突、完整窗口与有限尾部 | [RD05](../../testing/manual/rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd05-review)：原名册/随机/窗口/无结论及跨程序反例 | 原案/证据/随机/final/解除或恢复记录 | 不能以 fixture 证明真实管辖已激活 |
-| [AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [原请求恢复](#rd-recovery) | 崩溃/重启/旧数据和未知付款不复制结果 | [RD06][r11]：固定候选、各提交边界及持久 checkpoint 恢复 | original payload/receipt、前后 root、历史与费用对账 | 只内存重试不证明持久恢复 |
+| [AC-WR-CR-003][r13]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [原请求恢复](#rd-recovery) | 崩溃/重启/旧数据和未知付款不复制结果 | [RD06][r11]：固定候选、各提交边界及持久 checkpoint 恢复 | original payload/receipt、前后 root、历史与费用对账 | 只内存重试不证明持久恢复 |
 | [REQ-WR-GR-010][r5]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [直接消费者](#rd-consumers) | 提案/付费/建池/付款各取真实来源、最多两 instance | [RD03][r10]：正式全部入口及实际调用图同候选走查 | source→consumer 原件、调用/费用/当前版本 | 一个 handler 通过不证明所有入口 |
 | [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [资源与预算](#rd-resources) | 真实 payer、每方机会、独立 closure 和容量组合 | [RD06][r11]：满额/缺一/异源/并发扣款/最大窗口突发 | 每来源守恒、actual/upper、调用/处理和 drain | 静态算例不证明性能或经济可用 |
-| [AC-RD-08](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-08) | [rd-charter-activation](#rd-charter-activation) | 组织/自然多方真实当前mandate、source owner与同版接受 | [RD08](../../testing/manual/rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd08-organizations)：真实组织与自然16方、换代表/共享source、无环digest/两invoke；同候选真实source/consumer | 签署与mandate原件、真实逐源资源及拒绝零效果 | 不从OC grant/名字自动创造代表或共有资金 |
-| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [rd-charter-membership-epochs](#rd-charter-membership-epochs) | 原采纳的开放加入/退出和未来条款变化有正向执行 | [RD09][r12]：0收益与整槽后加入、退出、4epoch和并发/unknown反例；同候选真实source/consumer | 原新terms/接受、历史工作及原经济账连续 | 原v1不追溯升级；不改同lineage经济向量 |
-| [AC-WR-CR-003](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003)；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [rd-charter-membership-epochs](#rd-charter-membership-epochs) | 新epoch及组织变化后完整原件/永久provenance与旧权利不丢 | [RD09][r12]：受众取回完整旧原件、同pool/E与第5阶段拒绝；同候选真实source/consumer | 原目录/正文/历史读、原case截止与付款对账 | 不以摘要或现代表代签历史 |
-| [AC-RD-09](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-09) | [rd-charter-membership-epochs](#rd-charter-membership-epochs) | 4epoch变更边界和独立新成果不洗旧权益 | [RD09][r12]：同scope改名/真正独立lineage正反例、旧阶段未闭合；同候选真实source/consumer | 拒绝/原件与独立来源、实际world容量 | 不改名绕过容量或另开旧池 |
-| [AC-RD-10](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-10) | [rd-capacity](#rd-capacity) | 完整canonical wire及每phase全程序/关闭成本可行 | [RD10][r8]：16方/512证据/两invoke封套、compact再激活、最大集中输入与超限；同候选真实source/consumer | 真实编码长度/费用独立算表、全量程序/closure及原件 | 不假定raw128KiB能直接装256KiB封套 |
+| [AC-RD-08][r14] | [rd-charter-activation][r18] | 组织/自然多方真实当前mandate、source owner与同版接受 | [RD08](../../testing/manual/rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd08-organizations)：真实组织与自然16方、换代表/共享source、无环digest/两invoke；同候选真实source/consumer | 签署与mandate原件、真实逐源资源及拒绝零效果 | 不从OC grant/名字自动创造代表或共有资金 |
+| [REQ-WR-CR-003][r4]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [rd-charter-membership-epochs][r17] | 原采纳的开放加入/退出和未来条款变化有正向执行 | [RD09][r12]：0收益与整槽后加入、退出、4epoch和并发/unknown反例；同候选真实source/consumer | 原新terms/接受、历史工作及原经济账连续 | 原v1不追溯升级；不改同lineage经济向量 |
+| [AC-WR-CR-003][r13]；Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905 | [rd-charter-membership-epochs][r17] | 新epoch及组织变化后完整原件/永久provenance与旧权利不丢 | [RD09][r12]：受众取回完整旧原件、同pool/E与第5阶段拒绝；同候选真实source/consumer | 原目录/正文/历史读、原case截止与付款对账 | 不以摘要或现代表代签历史 |
+| [AC-RD-09][r15] | [rd-charter-membership-epochs][r17] | 4epoch变更边界和独立新成果不洗旧权益 | [RD09][r12]：同scope改名/真正独立lineage正反例、旧阶段未闭合；同候选真实source/consumer | 拒绝/原件与独立来源、实际world容量 | 不改名绕过容量或另开旧池 |
+| [AC-RD-10][r16] | [rd-capacity](#rd-capacity) | 完整canonical wire及每phase全程序/关闭成本可行 | [RD10][r8]：16方/512证据/两invoke封套、compact再激活、最大集中输入与超限；同候选真实source/consumer | 真实编码长度/费用独立算表、全量程序/closure及原件 | 不假定raw128KiB能直接装256KiB封套 |
 
 ## 12. 决策、风险与复核触发
 
@@ -376,3 +376,13 @@ K_case = m × (1受理/并案 + 16初审证据 + 16复核证据 + 1程序主张)
 [r10]: ../../testing/manual/rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd03-handoff
 [r11]: ../../testing/manual/rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd06-recovery
 [r12]: ../../testing/manual/rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd09-membership-epochs
+[r13]: ../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md#ac-wr-cr-003
+[r14]: ../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-08
+[r15]: ../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-09
+[r16]: ../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#ac-rd-10
+[r17]: #rd-charter-membership-epochs
+[r18]: #rd-charter-activation
+[r19]: #rd-distribution-handoff
+[r20]: #rd-contribution-source
+[r21]: #rd-agent-provenance
+[r22]: #rd-share-transfer

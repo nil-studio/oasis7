@@ -391,6 +391,7 @@ impl PreparedGovernanceProposalApply {
         {
             let world = ctx.world_mut();
             world.manifest = manifest;
+            world.active_rule_binding = None;
             world.module_registry = module_registry;
             world.module_artifacts = module_artifacts;
             world.module_tick_schedule = module_tick_schedule;

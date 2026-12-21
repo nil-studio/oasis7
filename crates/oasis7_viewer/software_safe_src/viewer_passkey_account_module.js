@@ -1,6 +1,7 @@
 import { createOwnerSetupPanel } from "./viewer_custody_owner_setup_panel.js";
 import { renderAccountEmailRecovery } from "./viewer_account_email_recovery.js";
 import { renderImportedKey } from "./viewer_imported_key.js";
+import { createFirstBind, firstBindNotice, renderProtection } from "./viewer_first_bind.js";
 const API = "/api/public/hosted-account/v2";
 
 export function decodePasskeyBytes(encoded) {
@@ -40,7 +41,7 @@ export function serializePasskey(credential) {
 }
 
 export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch,
-  credentials = globalThis.navigator?.credentials } = {}) {
+  credentials = globalThis.navigator?.credentials, localIdentity } = {}) {
   let csrf = null;
   let importedSigner = null;
   let signerGeneration = 0;
@@ -49,8 +50,8 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
   let recoveryCancelOperation = null;
   const pendingCeremonies = new Map();
   const pendingActions = new Map();
-  async function request(path, body, method = body === undefined ? "GET" : "POST") {
-    if (body !== undefined) { const capabilities = await request("/capabilities"); csrf = capabilities.csrf_token; }
+  async function request(path, body, method = body === undefined ? "GET" : "POST", checkWrite) {
+    if (body !== undefined) { const capabilities = await request("/capabilities"); checkWrite?.(capabilities); csrf = capabilities.csrf_token; }
     const headers = { Accept: "application/json" };
     if (body !== undefined) { headers["Content-Type"] = "application/json"; headers["X-Oasis7-CSRF"] = csrf || ""; }
     let response;
@@ -245,7 +246,10 @@ export function createPasskeyAccountClient({ fetch: fetchImpl = globalThis.fetch
   }
   return {
     clearImportedKey,
+    firstBind: createFirstBind({ request, credentials, browserPasskeyOptions, serializePasskey, localIdentity }),
     async capabilities() { const result = await request("/capabilities"); csrf = result.csrf_token; return result; },
+    localOptions: (body, guard) => request("/local-identity/options", body, "POST", guard),
+    localComplete: (body, guard) => request("/local-identity/complete", body, "POST", guard),
     session: () => request("/session"),
     operation: (id) => request(`/operations/${encodeURIComponent(id)}`),
     credentials: () => listAll("/credentials", "credentials"),
@@ -397,6 +401,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   let credentialsLoaded = false;
   let takeover = null;
   let pendingOperation = null;
+  let checkingProtection = false;
   const emailRecoveryState = {};
   function element(tag, text) { const node = document.createElement(tag); if (text) node.textContent = text; if (tag === "p") node.style.overflowWrap = "anywhere"; return node; }
   function button(text, action, disabled = false) {
@@ -419,6 +424,15 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       if (pendingOperation) notice += ` ${accountErrorNotice(error)}`;
     }
     finally { busy = false; render(); }
+  }
+  async function protect(intent) {
+    const id = account.account_id, revision = generation;
+    const current = () => !disposed && revision === generation && account?.account_id === id;
+    const result = await client.firstBind(intent, id, current);
+    if (!current()) return;
+    checkingProtection = ["pending", "sign_in", "cleanup"].includes(result);
+    awaitingLogin = checkingProtection;
+    notice = firstBindNotice(result, label);
   }
   async function finishPasskey(result, handoff, expectedPhase) {
     await refresh(true);
@@ -481,6 +495,8 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       }));
       root.append(button("保持原设备控制", () => { takeover = null; }));
     }
+    if (renderProtection(root, { account, authentication, capabilities, label, element, button, protect,
+      pending: !!pendingOperation, checking: checkingProtection, logout: async () => { await client.logout(); invalidate(); } })) return;
     for (const [field, error] of Object.entries(managementErrors)) {
       root.append(element("p", accountErrorNotice(error, field === "credentials" ? "登录方式加载" : "会话列表加载")));
       root.append(button(field === "credentials" ? "重试加载登录方式" : "重试加载会话列表", () => loadManagement(generation, [field])));
@@ -508,7 +524,7 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
   }
   function invalidate() {
     const hadAccount = account;
-    custody.clear(); authentication = null;
+    custody.clear(); authentication = null; checkingProtection = false;
     account = null; credentialList = []; sessionList = []; managementErrors = {}; credentialsLoaded = false;
     client.clearImportedKey?.();
     onAccountState({ signedIn: false });
@@ -545,18 +561,26 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
       nextAccount = null;
       const anonymous = !account && (awaitingLogin || (!notifyAuthenticated && revision === 1)) &&
         error.code === "session_expired" && error.status === 401 && error.endpoint === "/session";
-      if (!disposed && revision === generation && !anonymous) notice = accountErrorNotice(error, "会话确认");
+      if (!disposed && revision === generation && !anonymous && !checkingProtection) notice = accountErrorNotice(error, "会话确认");
     }
     if (disposed || revision !== generation) return;
+    if (nextAccount?.account_id !== account?.account_id) checkingProtection = false;
     if (!nextAccount) invalidate();
     else { account = nextAccount; onAccountState({ signedIn: true, accountId: account.account_id }); credentialList = []; sessionList = []; managementErrors = {}; credentialsLoaded = false; }
     render();
     if (notifyAuthenticated && account) onAuthenticated(account);
-    if (account) void loadManagement(revision);
+    if (account && account.protection !== "local_only" && authentication?.method !== "browser_local") void loadManagement(revision);
     const result = await capabilityResult;
     if (disposed || revision !== generation) return;
-    if (result.value) capabilities = result.value;
-    else notice = accountErrorNotice(result.error, "能力检查");
+    if (result.value) {
+      capabilities = result.value;
+      if (account && client.firstBind && capabilities.local_identity?.available === true) {
+        const active = () => !disposed && revision === generation;
+        const state = await client.firstBind("inspect", account.account_id, active, capabilities);
+        if (!active()) return;
+        if (state === "pending") checkingProtection = true;
+      }
+    } else notice = accountErrorNotice(result.error, "能力检查");
     render();
   }
   render();

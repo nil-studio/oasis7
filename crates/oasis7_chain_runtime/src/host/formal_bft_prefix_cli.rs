@@ -2,7 +2,7 @@
 //! No provider-selected latest target or validator signing is installed.
 use super::formal_bft_read_cli::{self as handoff_files, CasBusinessIndexReader};
 use oasis7_consensus::tendermint_v2::BftProfileTargetV1;
-use oasis7_formal_protocol::bft::{BFT_FORMAL_PREFIX_MAX_BYTES_V1, FormalBftCertifiedPrefixV1};
+use oasis7_formal_bft::{BFT_FORMAL_PREFIX_MAX_BYTES_V1, FormalBftCertifiedPrefixV1};
 use oasis7_runtime::LocalCasStore;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;

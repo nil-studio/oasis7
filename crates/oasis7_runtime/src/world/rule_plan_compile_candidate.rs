@@ -23,6 +23,7 @@ use oasis7_wasm_orchestrator::{
 };
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 
+#[allow(dead_code)] // keep(dead_code): read-only candidate compiler API exercised by tests
 pub(super) struct PlanIdentityInput<'a> {
     pub(super) execution_version: &'a str,
     pub(super) governing_manifest_hash: RuleHashV1,
@@ -30,6 +31,7 @@ pub(super) struct PlanIdentityInput<'a> {
     pub(super) expected_plan_hash: RuleHashV1,
 }
 
+#[allow(dead_code)] // keep(dead_code): read-only candidate compiler API exercised by tests
 pub(super) struct PlanCompileInput<'a> {
     pub(super) wire_bounds: RuleWireBoundsV1,
     pub(super) host_limits: &'a RulePlanLimitsV1,
@@ -43,6 +45,7 @@ pub(super) struct PlanCompileInput<'a> {
     pub(super) max_transitions: usize,
 }
 
+#[allow(dead_code)] // keep(dead_code): error variants constructed by read-only candidate compiler & tests
 #[derive(Debug)]
 pub(super) enum PlanCandidateError {
     Compile(CompileError),
@@ -76,6 +79,7 @@ impl From<ControlPageError> for PlanCandidateError {
     }
 }
 
+#[allow(dead_code)] // keep(dead_code): read-only candidate compiler output exercised by tests
 #[derive(Debug)]
 pub(super) struct RuntimeCompiledRuleCandidate {
     pub(super) compiled: CompiledCandidate,
@@ -90,6 +94,7 @@ impl World {
     /// The continuing context pays for history, module lookups, manifest
     /// and artifact digests. Compiler internals, plan encoding and ownership
     /// of the compiled graph still need admission before Stage S1 wiring.
+    #[allow(dead_code)] // keep(dead_code): read-only candidate compiler entrypoint exercised by tests
     pub(super) fn compile_rule_plan_candidate<C: FnMut() -> bool>(
         &self,
         bytes: &[u8],
@@ -99,6 +104,7 @@ impl World {
         ctx.contribute(|ctx| self.compile_rule_plan_inner(bytes, input, ctx))
     }
 
+    #[allow(dead_code)] // keep(dead_code): read-only candidate compiler helper exercised by tests
     fn compile_rule_plan_inner<C: FnMut() -> bool>(
         &self,
         bytes: &[u8],

@@ -1,4 +1,4 @@
-//! Deterministic partition placement (v1 and v2 cost-aware LPT), suite/shard filtering,
+//! Deterministic partition placement (v2 cost-aware LPT), suite/shard filtering,
 //! complete case-coverage verification, and runnable CLI entry projection.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,58 +35,35 @@ pub fn compute_ordinary_partition_assignment(
 ) -> Result<PartitionAssignment, String> {
     let plan = resolve_effective_plan(bundle, plan_override)?;
     let owners = resolve_native_partitions(plan, policy)?;
-    let version = plan.and_then(|p| p.get("ordinary_artifact_partition_version")).and_then(JsonValue::as_int).unwrap_or(2);
-    if version != 1 && version != 2 {
-        return Err(format!("unsupported ordinary_artifact_partition_version: {version}"));
+    let version = plan
+        .and_then(|p| p.get("ordinary_artifact_partition_version"))
+        .and_then(JsonValue::as_int)
+        .unwrap_or(2);
+    if version != 2 {
+        return Err(format!(
+            "unsupported ordinary_artifact_partition_version: {version}"
+        ));
     }
-    let universal = version == 2
-        && plan.and_then(|p| p.get("ordinary_universal_sharding_version")).and_then(JsonValue::as_int) == Some(1);
+    let universal = plan
+        .and_then(|p| p.get("ordinary_universal_sharding_version"))
+        .and_then(JsonValue::as_int)
+        == Some(1);
     let base_items = base_ordinary_items(bundle, plan)?;
     if base_items.is_empty() {
         return Err("ordinary bundle has 0 runnable execution items".to_string());
     }
-    let (buckets, split_lanes, env_requirements, env_lanes) = if version == 1 {
-        (partition_v1(bundle, &base_items, &owners, policy)?, BTreeMap::new(), None, BTreeMap::new())
-    } else {
-        partition_v2(bundle, &base_items, &owners, plan, policy)?
-    };
+    let (buckets, split_lanes, env_requirements, env_lanes) =
+        partition_v2(bundle, &base_items, &owners, plan, policy)?;
     verify_complete_case_coverage(bundle, &base_items, &buckets)?;
-    Ok(PartitionAssignment { owners, version, universal, buckets, split_lanes, env_requirements, env_lanes })
-}
-
-fn partition_v1(
-    bundle: &ParsedBundle,
-    base_items: &[RawExecutionItem],
-    owners: &[String],
-    policy: &TestBundlePolicy,
-) -> Result<BTreeMap<String, Vec<RawExecutionItem>>, String> {
-    let mut buckets: BTreeMap<String, Vec<RawExecutionItem>> = owners.iter().map(|o| (o.clone(), Vec::new())).collect();
-    let mut sorted = base_items.to_vec();
-    sorted.sort_by(|a, b| {
-        let af = if let EntrySelector::Filter { pattern, .. } = &a.selector { pattern.as_str() } else { "" };
-        let bf = if let EntrySelector::Filter { pattern, .. } = &b.selector { pattern.as_str() } else { "" };
-        (&a.binary, af).cmp(&(&b.binary, bf))
-    });
-    let has_std_v1 = ["runtime", "component-libs", "integrations-0", "integrations-1"].iter().all(|k| buckets.contains_key(*k));
-    let mut int_idx = 0usize;
-    for item in sorted {
-        let bin = bundle.binaries.get(&item.binary).ok_or_else(|| format!("missing binary '{}'", item.binary))?;
-        let owner = if has_std_v1 {
-            if matches!(item.selector, EntrySelector::Batch { .. }) && bin.target_kind == ["lib"] {
-                if policy.matches_primary_runtime(bin) { "runtime".to_string() } else { "component-libs".to_string() }
-            } else {
-                let name = format!("integrations-{}", int_idx % 2);
-                int_idx += 1;
-                name
-            }
-        } else {
-            let name = owners[int_idx % owners.len()].clone();
-            int_idx += 1;
-            name
-        };
-        buckets.get_mut(&owner).ok_or_else(|| format!("unknown v1 partition owner '{owner}'"))?.push(item);
-    }
-    Ok(buckets)
+    Ok(PartitionAssignment {
+        owners,
+        version,
+        universal,
+        buckets,
+        split_lanes,
+        env_requirements,
+        env_lanes,
+    })
 }
 
 #[allow(clippy::type_complexity)]
@@ -96,10 +73,28 @@ fn partition_v2(
     owners: &[String],
     plan: Option<&BTreeMap<String, JsonValue>>,
     policy: &TestBundlePolicy,
-) -> Result<(BTreeMap<String, Vec<RawExecutionItem>>, BTreeMap<String, BTreeSet<String>>, Option<BTreeMap<String, bool>>, BTreeMap<String, BTreeSet<String>>), String> {
-    let universal = plan.and_then(|p| p.get("ordinary_universal_sharding_version")).and_then(JsonValue::as_int) == Some(1);
+) -> Result<
+    (
+        BTreeMap<String, Vec<RawExecutionItem>>,
+        BTreeMap<String, BTreeSet<String>>,
+        Option<BTreeMap<String, bool>>,
+        BTreeMap<String, BTreeSet<String>>,
+    ),
+    String,
+> {
+    let universal = plan
+        .and_then(|p| p.get("ordinary_universal_sharding_version"))
+        .and_then(JsonValue::as_int)
+        == Some(1);
     let costs = load_cost_table(plan, policy)?;
-    let expanded = expand_isolated_cases_with_costs(base_items.to_vec(), bundle, &policy.exclusive_cases, true, costs.as_ref(), policy)?;
+    let expanded = expand_isolated_cases_with_costs(
+        base_items.to_vec(),
+        bundle,
+        &policy.exclusive_cases,
+        true,
+        costs.as_ref(),
+        policy,
+    )?;
     let env_req = parse_environment_requirements(bundle, plan, &expanded, owners, policy)?;
 
     let mut splittable_pkgs = policy.splittable_packages.clone();
@@ -123,10 +118,16 @@ fn partition_v2(
         }
     }
     if !universal && policy.primary_runtime_target.is_some() && runtime_matches.len() != 1 {
-        return Err(format!("non-universal v2 partition requires exactly 1 primary runtime library match, found {}", runtime_matches.len()));
+        return Err(format!(
+            "non-universal v2 partition requires exactly 1 primary runtime library match, found {}",
+            runtime_matches.len()
+        ));
     }
     if universal && runtime_matches.len() > 1 {
-        return Err(format!("universal v2 partition found {} primary runtime library matches (expected <= 1)", runtime_matches.len()));
+        return Err(format!(
+            "universal v2 partition found {} primary runtime library matches (expected <= 1)",
+            runtime_matches.len()
+        ));
     }
 
     let mut split_indices = Vec::new();
@@ -140,7 +141,8 @@ fn partition_v2(
     }
     if universal {
         for (idx, item) in expanded.iter().enumerate() {
-            if !split_indices.contains(&idx) && matches!(item.selector, EntrySelector::Batch { .. }) {
+            if !split_indices.contains(&idx) && matches!(item.selector, EntrySelector::Batch { .. })
+            {
                 let bin = &bundle.binaries[&item.binary];
                 let elig = environment_lanes(plan, owners, env_req.as_ref(), &item.binary);
                 if splittable_pkgs.contains(&bin.package)
@@ -159,7 +161,11 @@ fn partition_v2(
             if matches!(item.selector, EntrySelector::Batch { .. }) {
                 let count = item_resolved_cases(item, &bundle.binaries[&item.binary])?.len();
                 let elig = environment_lanes(plan, owners, env_req.as_ref(), &item.binary);
-                if count >= elig.len() && best.as_ref().is_none_or(|(_, bc, bb)| (count, &item.binary) > (*bc, bb)) {
+                if count >= elig.len()
+                    && best
+                        .as_ref()
+                        .is_none_or(|(_, bc, bb)| (count, &item.binary) > (*bc, bb))
+                {
                     best = Some((idx, count, item.binary.clone()));
                 }
             }
@@ -171,18 +177,26 @@ fn partition_v2(
 
     let mut env_lanes_map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for it in &expanded {
-        env_lanes_map
-            .entry(it.binary.clone())
-            .or_insert_with(|| environment_lanes(plan, owners, env_req.as_ref(), &it.binary).into_iter().collect());
+        env_lanes_map.entry(it.binary.clone()).or_insert_with(|| {
+            environment_lanes(plan, owners, env_req.as_ref(), &it.binary)
+                .into_iter()
+                .collect()
+        });
     }
     let mut split_lanes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for &idx in &split_indices {
         let bname = &expanded[idx].binary;
-        split_lanes.insert(bname.clone(), env_lanes_map.get(bname).cloned().unwrap_or_default());
+        split_lanes.insert(
+            bname.clone(),
+            env_lanes_map.get(bname).cloned().unwrap_or_default(),
+        );
     }
 
     let mut host_targets = policy.host_docker_targets.clone();
-    if let Some(arr) = plan.and_then(|p| p.get("ordinary_host_docker_targets")).and_then(JsonValue::as_array) {
+    if let Some(arr) = plan
+        .and_then(|p| p.get("ordinary_host_docker_targets"))
+        .and_then(JsonValue::as_array)
+    {
         for o in arr.iter().filter_map(JsonValue::as_object) {
             if let (Some(p), Some(k), Some(n)) = (
                 o.get("package").and_then(JsonValue::as_str),
@@ -210,10 +224,12 @@ fn partition_v2(
     weighted_rem.sort_by(|(wa, a), (wb, b)| {
         let (af, an) = selector_sort_fields(&a.selector);
         let (bf, bn) = selector_sort_fields(&b.selector);
-        wb.cmp(wa).then_with(|| (&a.binary, af, an).cmp(&(&b.binary, bf, bn)))
+        wb.cmp(wa)
+            .then_with(|| (&a.binary, af, an).cmp(&(&b.binary, bf, bn)))
     });
 
-    let mut buckets: BTreeMap<String, Vec<RawExecutionItem>> = owners.iter().map(|o| (o.clone(), Vec::new())).collect();
+    let mut buckets: BTreeMap<String, Vec<RawExecutionItem>> =
+        owners.iter().map(|o| (o.clone(), Vec::new())).collect();
     let mut loads: BTreeMap<String, i64> = owners.iter().map(|o| (o.clone(), 0)).collect();
     let (mut pinned_items, mut lpt_items) = (Vec::new(), Vec::new());
 
@@ -222,7 +238,10 @@ fn partition_v2(
         if costs.is_some() {
             it.estimated_ms = Some(w);
         }
-        if env_req.is_none() && !host_targets.is_empty() && host_targets.contains(&(bin.package.clone(), bin.kind_joined(), bin.target.clone())) {
+        if env_req.is_none()
+            && !host_targets.is_empty()
+            && host_targets.contains(&(bin.package.clone(), bin.kind_joined(), bin.target.clone()))
+        {
             *loads.get_mut(&pinned_owner).unwrap() += w;
             pinned_items.push(it);
         } else {
@@ -246,13 +265,17 @@ fn partition_v2(
         )?;
     }
 
-    let sliced_counts: BTreeMap<String, usize> = buckets.iter().map(|(k, v)| (k.clone(), v.len())).collect();
+    let sliced_counts: BTreeMap<String, usize> =
+        buckets.iter().map(|(k, v)| (k.clone(), v.len())).collect();
     buckets.get_mut(&pinned_owner).unwrap().extend(pinned_items);
 
     for (w, it) in lpt_items {
         let elig = environment_lanes(plan, owners, env_req.as_ref(), &it.binary);
         if elig.is_empty() {
-            return Err(format!("ordinary execution item '{}' has no eligible environment lane", it.binary));
+            return Err(format!(
+                "ordinary execution item '{}' has no eligible environment lane",
+                it.binary
+            ));
         }
         let floor = elig.iter().map(|o| loads[o]).min().unwrap_or(0);
         let tied: Vec<&String> = if costs.is_some() {
@@ -261,16 +284,30 @@ fn partition_v2(
             Vec::new()
         };
         let target_owner = if !tied.is_empty() {
-            tied.into_iter().min_by_key(|o| (buckets[*o].len() - sliced_counts[*o], loads[*o], (*o).as_str())).unwrap().clone()
+            tied.into_iter()
+                .min_by_key(|o| {
+                    (
+                        buckets[*o].len() - sliced_counts[*o],
+                        loads[*o],
+                        (*o).as_str(),
+                    )
+                })
+                .unwrap()
+                .clone()
         } else {
-            elig.iter().min_by_key(|o| (loads[*o], (*o).as_str())).unwrap().clone()
+            elig.iter()
+                .min_by_key(|o| (loads[*o], (*o).as_str()))
+                .unwrap()
+                .clone()
         };
         buckets.get_mut(&target_owner).unwrap().push(it);
         *loads.get_mut(&target_owner).unwrap() += w;
     }
 
     if !policy.allow_empty_partitions && owners.iter().any(|o| buckets[o].is_empty()) {
-        return Err("targeted ordinary partitions must each execute at least one test item".to_string());
+        return Err(
+            "targeted ordinary partitions must each execute at least one test item".to_string(),
+        );
     }
     Ok((buckets, split_lanes, env_req, env_lanes_map))
 }
@@ -288,7 +325,11 @@ fn resolve_pinned_owner(plan: Option<&BTreeMap<String, JsonValue>>, owners: &[St
             }
         }
     }
-    if owners.iter().any(|o| o == "native-0") { "native-0".to_string() } else { owners[0].clone() }
+    if owners.iter().any(|o| o == "native-0") {
+        "native-0".to_string()
+    } else {
+        owners[0].clone()
+    }
 }
 
 fn selector_sort_fields(sel: &EntrySelector) -> (&str, &str) {
@@ -306,7 +347,10 @@ pub fn verify_complete_case_coverage(
 ) -> Result<(), String> {
     let mut expected = BTreeSet::new();
     for item in parent_items {
-        let bin = bundle.binaries.get(&item.binary).ok_or_else(|| format!("missing binary '{}'", item.binary))?;
+        let bin = bundle
+            .binaries
+            .get(&item.binary)
+            .ok_or_else(|| format!("missing binary '{}'", item.binary))?;
         for c in item_resolved_cases(item, bin)? {
             expected.insert((item.binary.clone(), c));
         }
@@ -314,17 +358,25 @@ pub fn verify_complete_case_coverage(
     let mut actual = BTreeSet::new();
     for items in buckets.values() {
         for item in items {
-            let bin = bundle.binaries.get(&item.binary).ok_or_else(|| format!("missing binary '{}'", item.binary))?;
+            let bin = bundle
+                .binaries
+                .get(&item.binary)
+                .ok_or_else(|| format!("missing binary '{}'", item.binary))?;
             for c in item_resolved_cases(item, bin)? {
                 let pair = (item.binary.clone(), c);
                 if !actual.insert(pair.clone()) {
-                    return Err(format!("duplicate case ownership across partitions: '{}::{}'", pair.0, pair.1));
+                    return Err(format!(
+                        "duplicate case ownership across partitions: '{}::{}'",
+                        pair.0, pair.1
+                    ));
                 }
             }
         }
     }
     if actual != expected {
-        return Err("partitioned items do not cover the complete runnable case inventory".to_string());
+        return Err(
+            "partitioned items do not cover the complete runnable case inventory".to_string(),
+        );
     }
     Ok(())
 }
@@ -343,36 +395,72 @@ pub fn filter_bundle_entries(
     let plan = resolve_effective_plan(bundle, plan_override)?;
     let raw_items = if let Some(part_name) = partition {
         let assignment = compute_ordinary_partition_assignment(bundle, plan_override, policy)?;
-        let mut items = assignment.buckets.get(part_name).cloned().ok_or_else(|| format!("unknown partition '{part_name}'"))?;
+        let mut items = assignment
+            .buckets
+            .get(part_name)
+            .cloned()
+            .ok_or_else(|| format!("unknown partition '{part_name}'"))?;
         if assignment.version == 1 {
             items = expand_isolated_cases(items, bundle, &policy.exclusive_cases, true)?;
         }
         if part_name.starts_with("native-") && !policy.slow_cases.is_empty() {
             let costs = load_cost_table(plan, policy)?;
-            items = expand_isolated_cases_with_costs(items, bundle, &policy.slow_cases, false, costs.as_ref(), policy)?;
+            items = expand_isolated_cases_with_costs(
+                items,
+                bundle,
+                &policy.slow_cases,
+                false,
+                costs.as_ref(),
+                policy,
+            )?;
         }
         items
     } else if let Some(shard_name) = shard {
         resolve_shard_items(bundle, plan, policy, shard_name)?
     } else {
-        let target_suite = suite.unwrap_or(if bundle.scope == "ordinary" { "ordinary" } else { bundle.scope.as_str() });
-        let has_explicit = bundle.raw.get("suites").and_then(JsonValue::as_object).is_some_and(|s| s.contains_key(target_suite));
+        let target_suite = suite.unwrap_or(if bundle.scope == "ordinary" {
+            "ordinary"
+        } else {
+            bundle.scope.as_str()
+        });
+        let has_explicit = bundle
+            .raw
+            .get("suites")
+            .and_then(JsonValue::as_object)
+            .is_some_and(|s| s.contains_key(target_suite));
         if target_suite == "ordinary" && !has_explicit {
-            expand_isolated_cases(base_ordinary_items(bundle, plan)?, bundle, &policy.exclusive_cases, true)?
+            expand_isolated_cases(
+                base_ordinary_items(bundle, plan)?,
+                bundle,
+                &policy.exclusive_cases,
+                true,
+            )?
         } else {
             resolve_named_suite_items(bundle, target_suite)?
         }
     };
 
     if raw_items.is_empty() {
-        return Err("selected filter-entries slice resolved to 0 runnable test entries".to_string());
+        return Err(
+            "selected filter-entries slice resolved to 0 runnable test entries".to_string(),
+        );
     }
     project_to_runnable_entries(bundle, plan, policy, raw_items, partition, shard)
 }
 
-fn resolve_named_suite_items(bundle: &ParsedBundle, suite_name: &str) -> Result<Vec<RawExecutionItem>, String> {
-    let suites = bundle.raw.get("suites").and_then(JsonValue::as_object).ok_or("bundle manifest missing suites object")?;
-    let arr = suites.get(suite_name).and_then(JsonValue::as_array).ok_or_else(|| format!("unknown suite '{suite_name}'"))?;
+fn resolve_named_suite_items(
+    bundle: &ParsedBundle,
+    suite_name: &str,
+) -> Result<Vec<RawExecutionItem>, String> {
+    let suites = bundle
+        .raw
+        .get("suites")
+        .and_then(JsonValue::as_object)
+        .ok_or("bundle manifest missing suites object")?;
+    let arr = suites
+        .get(suite_name)
+        .and_then(JsonValue::as_array)
+        .ok_or_else(|| format!("unknown suite '{suite_name}'"))?;
     parse_manifest_suite_array(arr, suite_name, bundle)
 }
 
@@ -385,13 +473,24 @@ fn resolve_shard_items(
     let selected_suites: Option<BTreeSet<String>> = plan
         .and_then(|p| p.get("formal_suites"))
         .and_then(JsonValue::as_array)
-        .map(|arr| arr.iter().filter_map(JsonValue::as_str).map(str::to_string).collect());
-    let suites = bundle.raw.get("suites").and_then(JsonValue::as_object).ok_or("bundle manifest missing suites object")?;
+        .map(|arr| {
+            arr.iter()
+                .filter_map(JsonValue::as_str)
+                .map(str::to_string)
+                .collect()
+        });
+    let suites = bundle
+        .raw
+        .get("suites")
+        .and_then(JsonValue::as_object)
+        .ok_or("bundle manifest missing suites object")?;
 
     let mut items = Vec::new();
     if let Some(mapped) = policy.shard_suites.get(shard_name) {
         for sname in mapped {
-            if selected_suites.as_ref().is_none_or(|sel| sel.contains(sname))
+            if selected_suites
+                .as_ref()
+                .is_none_or(|sel| sel.contains(sname))
                 && let Some(arr) = suites.get(sname).and_then(JsonValue::as_array)
             {
                 items.extend(parse_manifest_suite_array(arr, sname, bundle)?);
@@ -399,12 +498,19 @@ fn resolve_shard_items(
         }
     } else {
         for (sname, sval) in suites {
-            if selected_suites.as_ref().is_none_or(|sel| sel.contains(sname))
+            if selected_suites
+                .as_ref()
+                .is_none_or(|sel| sel.contains(sname))
                 && let Some(arr) = sval.as_array()
             {
                 let filtered: Vec<JsonValue> = arr
                     .iter()
-                    .filter(|v| v.as_object().and_then(|o| o.get("shard")).and_then(JsonValue::as_str) == Some(shard_name))
+                    .filter(|v| {
+                        v.as_object()
+                            .and_then(|o| o.get("shard"))
+                            .and_then(JsonValue::as_str)
+                            == Some(shard_name)
+                    })
                     .cloned()
                     .collect();
                 if !filtered.is_empty() {
@@ -416,12 +522,23 @@ fn resolve_shard_items(
     Ok(items)
 }
 
-fn parse_manifest_suite_array(arr: &[JsonValue], suite_name: &str, bundle: &ParsedBundle) -> Result<Vec<RawExecutionItem>, String> {
+fn parse_manifest_suite_array(
+    arr: &[JsonValue],
+    suite_name: &str,
+    bundle: &ParsedBundle,
+) -> Result<Vec<RawExecutionItem>, String> {
     let mut out = Vec::with_capacity(arr.len());
     for item in arr {
-        let o = item.as_object().ok_or_else(|| format!("suite '{suite_name}' entry must be an object"))?;
-        let bin_name = o.get("binary").and_then(JsonValue::as_str).ok_or_else(|| format!("suite '{suite_name}' entry missing binary"))?;
-        let bin = bundle.binaries.get(bin_name).ok_or_else(|| format!("suite '{suite_name}' references missing binary '{bin_name}'"))?;
+        let o = item
+            .as_object()
+            .ok_or_else(|| format!("suite '{suite_name}' entry must be an object"))?;
+        let bin_name = o
+            .get("binary")
+            .and_then(JsonValue::as_str)
+            .ok_or_else(|| format!("suite '{suite_name}' entry missing binary"))?;
+        let bin = bundle.binaries.get(bin_name).ok_or_else(|| {
+            format!("suite '{suite_name}' references missing binary '{bin_name}'")
+        })?;
         let selector = if o.get("batch").and_then(JsonValue::as_bool) == Some(true) {
             EntrySelector::Batch {
                 skip: extract_str_vec(o.get("skip")),
@@ -433,20 +550,37 @@ fn parse_manifest_suite_array(arr: &[JsonValue], suite_name: &str, bundle: &Pars
                 .get("count")
                 .and_then(JsonValue::as_int)
                 .and_then(|n| usize::try_from(n).ok())
-                .unwrap_or_else(|| bin.active_tests().iter().filter(|c| c.contains(flt)).count());
-            EntrySelector::Filter { pattern: flt.to_string(), count: cnt }
+                .unwrap_or_else(|| {
+                    bin.active_tests()
+                        .iter()
+                        .filter(|c| c.contains(flt))
+                        .count()
+                });
+            EntrySelector::Filter {
+                pattern: flt.to_string(),
+                count: cnt,
+            }
         } else {
-            let cname = o.get("name").and_then(JsonValue::as_str).ok_or_else(|| format!("suite '{suite_name}' entry missing case name"))?;
+            let cname = o
+                .get("name")
+                .and_then(JsonValue::as_str)
+                .ok_or_else(|| format!("suite '{suite_name}' entry missing case name"))?;
             EntrySelector::Exact {
                 case_name: cname.to_string(),
-                ignored: o.get("ignored").and_then(JsonValue::as_bool).unwrap_or(false),
+                ignored: o
+                    .get("ignored")
+                    .and_then(JsonValue::as_bool)
+                    .unwrap_or(false),
             }
         };
         out.push(RawExecutionItem {
             suite: suite_name.to_string(),
             binary: bin_name.to_string(),
             selector,
-            exclusive: o.get("exclusive").and_then(JsonValue::as_bool).unwrap_or(false),
+            exclusive: o
+                .get("exclusive")
+                .and_then(JsonValue::as_bool)
+                .unwrap_or(false),
             estimated_ms: o.get("estimated_ms").and_then(JsonValue::as_int),
         });
     }
@@ -455,7 +589,12 @@ fn parse_manifest_suite_array(arr: &[JsonValue], suite_name: &str, bundle: &Pars
 
 fn extract_str_vec(val: Option<&JsonValue>) -> Vec<String> {
     val.and_then(JsonValue::as_array)
-        .map(|a| a.iter().filter_map(JsonValue::as_str).map(str::to_string).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(JsonValue::as_str)
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -467,17 +606,34 @@ fn project_to_runnable_entries(
     partition: Option<&str>,
     shard: Option<&str>,
 ) -> Result<Vec<RunnableTestEntry>, String> {
-    let profile_env = plan.and_then(|p| p.get("execution_profile")).and_then(JsonValue::as_str).filter(|s| !s.is_empty());
-    let universal = plan.and_then(|p| p.get("ordinary_universal_sharding_version")).and_then(JsonValue::as_int) == Some(1);
+    let profile_env = plan
+        .and_then(|p| p.get("execution_profile"))
+        .and_then(JsonValue::as_str)
+        .filter(|s| !s.is_empty());
+    let universal = plan
+        .and_then(|p| p.get("ordinary_universal_sharding_version"))
+        .and_then(JsonValue::as_int)
+        == Some(1);
 
     let mut entries = Vec::with_capacity(raw_items.len());
     for item in raw_items {
-        let bin = bundle.binaries.get(&item.binary).ok_or_else(|| format!("missing binary '{}'", item.binary))?;
+        let bin = bundle
+            .binaries
+            .get(&item.binary)
+            .ok_or_else(|| format!("missing binary '{}'", item.binary))?;
         let expected_count = Some(item_resolved_cases(&item, bin)?.len());
 
         let (name, mode, mut args, is_slow) = match &item.selector {
-            EntrySelector::Batch { skip, skip_exact, batch_label } => {
-                let excluded: BTreeSet<&str> = skip.iter().chain(skip_exact.iter()).map(String::as_str).collect();
+            EntrySelector::Batch {
+                skip,
+                skip_exact,
+                batch_label,
+            } => {
+                let excluded: BTreeSet<&str> = skip
+                    .iter()
+                    .chain(skip_exact.iter())
+                    .map(String::as_str)
+                    .collect();
                 let mut a = Vec::new();
                 if !excluded.is_empty() {
                     a.push("--exact".to_string());
@@ -486,15 +642,30 @@ fn project_to_runnable_entries(
                         a.push(ex.to_string());
                     }
                 }
-                (batch_label.clone().unwrap_or_else(|| item.binary.clone()), "batch".to_string(), a, false)
+                (
+                    batch_label.clone().unwrap_or_else(|| item.binary.clone()),
+                    "batch".to_string(),
+                    a,
+                    false,
+                )
             }
-            EntrySelector::Filter { pattern, .. } => (pattern.clone(), "filter".to_string(), vec![pattern.clone()], false),
+            EntrySelector::Filter { pattern, .. } => (
+                pattern.clone(),
+                "filter".to_string(),
+                vec![pattern.clone()],
+                false,
+            ),
             EntrySelector::Exact { case_name, ignored } => {
                 let mut a = vec!["--exact".to_string(), case_name.clone()];
                 if *ignored {
                     a.push("--ignored".to_string());
                 }
-                let slow = !*ignored && bin.target_kind == ["lib"] && policy.slow_cases.get(&bin.package).is_some_and(|s| s.contains(case_name));
+                let slow = !*ignored
+                    && bin.target_kind == ["lib"]
+                    && policy
+                        .slow_cases
+                        .get(&bin.package)
+                        .is_some_and(|s| s.contains(case_name));
                 (case_name.clone(), "exact".to_string(), a, slow)
             }
         };
@@ -522,7 +693,11 @@ fn project_to_runnable_entries(
             env.insert("OASIS7_CI_PROFILE".to_string(), prof.to_string());
         }
         let sort_est = if is_slow {
-            Some(item.estimated_ms.unwrap_or(0).max(policy.slow_scheduling_floor_ms))
+            Some(
+                item.estimated_ms
+                    .unwrap_or(0)
+                    .max(policy.slow_scheduling_floor_ms),
+            )
         } else {
             item.estimated_ms
         };
@@ -549,8 +724,16 @@ fn project_to_runnable_entries(
         entries.sort_by(|a, b| {
             a.exclusive
                 .cmp(&b.exclusive)
-                .then_with(|| b.estimated_ms.unwrap_or(0).cmp(&a.estimated_ms.unwrap_or(0)))
-                .then_with(|| b.expected_count.unwrap_or(0).cmp(&a.expected_count.unwrap_or(0)))
+                .then_with(|| {
+                    b.estimated_ms
+                        .unwrap_or(0)
+                        .cmp(&a.estimated_ms.unwrap_or(0))
+                })
+                .then_with(|| {
+                    b.expected_count
+                        .unwrap_or(0)
+                        .cmp(&a.expected_count.unwrap_or(0))
+                })
                 .then_with(|| a.name.cmp(&b.name))
         });
     }

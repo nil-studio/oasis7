@@ -3,9 +3,8 @@
 use super::*;
 use oasis7_protected_bft::protected_bft_v3::{
     BftAuthorizedOriginalReserveInputV1, BftFirstReadyLocalVerifierV1, BftFirstReserveSourceV1,
-    BftFirstReservedOriginalV1, BftPrivateRetentionActivationV1,
-    BftPrivateRetentionAttestorV1, BftSignerBindingV3,
-    BftSignerErrorV3, BftSignerStateV3,
+    BftFirstReservedOriginalV1, BftPrivateRetentionActivationV1, BftPrivateRetentionAttestorV1,
+    BftSignerBindingV3, BftSignerErrorV3, BftSignerStateV3,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -527,10 +526,9 @@ impl BftFirstReadyLocalVerifierV1 for ArchivedOriginalSourceReaderV1 {
                 "first Ready original binding differs".into(),
             ));
         }
-        let (records, store) = self
-            .local_publication
-            .as_ref()
-            .ok_or_else(|| BftSignerErrorV3("first Ready Local publication not configured".into()))?;
+        let (records, store) = self.local_publication.as_ref().ok_or_else(|| {
+            BftSignerErrorV3("first Ready Local publication not configured".into())
+        })?;
         self.check_local_paths(records, store)
             .map_err(BftSignerErrorV3)?;
         let reference = original.input.descriptor()?;

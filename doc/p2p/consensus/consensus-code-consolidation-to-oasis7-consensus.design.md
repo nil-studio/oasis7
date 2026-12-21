@@ -16,7 +16,7 @@ runtime/P2P 拥有机制；ops 拥有同窗口部署事实；QA 拥有组合证�
 
 ### 2.1 需求承接与分配表
 
-有限产品关系只适用于下表 ordered-envelope 与 commit-replay 的原有子义务。Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607, O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405。唯一声明分别为 [REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001) 与 [REQ-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-002)；上层接收边界分别见 [runtime-deterministic-design](../../world-runtime/design.md#runtime-deterministic-design) 与 [runtime-pending-design](../../world-runtime/design.md#runtime-pending-design)。本关系不改产品 partial/未核实状态，不代签 full AC；core/dependency/stage2 的独立工程验收不借产品 ID 合并。
+有限产品关系只适用于下表 ordered-envelope 与 commit-replay 的原有子义务。Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607, O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405。唯一声明分别为 [REQ-DWE-001][r2] 与 [REQ-DWE-002][r4]；上层接收边界分别见 [runtime-deterministic-design](../../world-runtime/design.md#runtime-deterministic-design) 与 [runtime-pending-design](../../world-runtime/design.md#runtime-pending-design)。本关系不改产品 partial/未核实状态，不代签 full AC；core/dependency/stage2 的独立工程验收不借产品 ID 合并。
 
 > <a id="ccg-demand-shared"></a>**本表共用跨域依赖与排除边界：**
 > - **`D-CCG-BASE`（共用外部依赖与基础排除）**：外部依赖 `runtime / node / net / distfs 与 QA 及相关外部 authority`；排除 `local test source ≠ 执行通过；全拓扑、恢复、finality 与 release 未证明`。
@@ -25,12 +25,12 @@ runtime/P2P 拥有机制；ops 拥有同窗口部署事实；QA 拥有组合证�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [professional_acceptance: ccg-core](consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-core) | 唯一types/functions/status adapter；node保留接线与Consensus error、顺序不回退 | [des-ccg-core-adapter](#des-ccg-core-adapter) | 同表首 [D-CCG-BASE](#ccg-demand-shared) | 同表首 [D-CCG-NA](#ccg-demand-shared)（见目标条款 N/A 声明） |
-| [professional_acceptance: ccg-dependency](consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-dependency) | node→consensus单向、DHT/net abstractions内聚且无反向net dependency | [des-ccg-dependency](#des-ccg-dependency) | 同表首 [D-CCG-BASE](#ccg-demand-shared) | 同表首 [D-CCG-NA](#ccg-demand-shared)（见目标条款 N/A 声明） |
-| [professional_acceptance: ccg-stage2](consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-stage2) | 残留action-root/signature/messages纯逻辑集中；pos复用node_pos，外部API/闭环不回退 | [des-ccg-single-core](#des-ccg-single-core) | 同表首 [D-CCG-BASE](#ccg-demand-shared) | 同表首 [D-CCG-NA](#ccg-demand-shared)（见目标条款 N/A 声明） |
-| [product_requirement: REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001) | envelope hash/root/order/version提交前一致；不丢known runtime payload；专业来源：[professional_acceptance: ccg-ordered-replay](consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-ordered-replay) | [des-ccg-ordered-envelope](#des-ccg-ordered-envelope) | 同表首 [D-CCG-BASE](#ccg-demand-shared) | 同表首 [D-CCG-BASE](#ccg-demand-shared)；`DWE-001` 仅承接同 ordered input 的 envelope/action-root/版本完整性前置条件，不覆盖全部验证者、实例隔离、runtime 原子应用或 full `AC-DWE-001` |
-| [product_requirement: REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001) | 只committed按序回放；accepted/pending/empty batch非世界推进，失效显式拒绝/requeue；专业来源：[professional_acceptance: ccg-ordered-replay](consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-ordered-replay) | [des-ccg-commit-replay](#des-ccg-commit-replay) | 同表首 [D-CCG-BASE](#ccg-demand-shared) | 同表首 [D-CCG-REPLAY](#ccg-demand-shared) |
-| [product_requirement: REQ-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-002) | accepted/pending/empty batch非世界推进（仅 DWE-002 原无效果子义务；committed 同序与显式拒绝/requeue 仍由上一独立关系保留）；专业来源：[professional_acceptance: ccg-ordered-replay](consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-ordered-replay) | [des-ccg-commit-replay](#des-ccg-commit-replay) | 同表首 [D-CCG-BASE](#ccg-demand-shared) | 同表首 [D-CCG-REPLAY](#ccg-demand-shared) |
+| [professional_acceptance: ccg-core][r8] | 唯一types/functions/status adapter；node保留接线与Consensus error、顺序不回退 | [des-ccg-core-adapter][r11] | 同表首 [D-CCG-BASE][r3] | 同表首 [D-CCG-NA][r3]（见目标条款 N/A 声明） |
+| [professional_acceptance: ccg-dependency][r6] | node→consensus单向、DHT/net abstractions内聚且无反向net dependency | [des-ccg-dependency][r13] | 同表首 [D-CCG-BASE][r3] | 同表首 [D-CCG-NA][r3]（见目标条款 N/A 声明） |
+| [professional_acceptance: ccg-stage2][r7] | 残留action-root/signature/messages纯逻辑集中；pos复用node_pos，外部API/闭环不回退 | [des-ccg-single-core][r12] | 同表首 [D-CCG-BASE][r3] | 同表首 [D-CCG-NA][r3]（见目标条款 N/A 声明） |
+| [product_requirement: REQ-DWE-001][r2] | envelope hash/root/order/version提交前一致；不丢known runtime payload；专业来源：[professional_acceptance: ccg-ordered-replay][r1] | [des-ccg-ordered-envelope][r10] | 同表首 [D-CCG-BASE][r3] | 同表首 [D-CCG-BASE][r3]；`DWE-001` 仅承接同 ordered input 的 envelope/action-root/版本完整性前置条件，不覆盖全部验证者、实例隔离、runtime 原子应用或 full `AC-DWE-001` |
+| [product_requirement: REQ-DWE-001][r2] | 只committed按序回放；accepted/pending/empty batch非世界推进，失效显式拒绝/requeue；专业来源：[professional_acceptance: ccg-ordered-replay][r1] | [des-ccg-commit-replay][r9] | 同表首 [D-CCG-BASE][r3] | 同表首 [D-CCG-REPLAY][r3] |
+| [product_requirement: REQ-DWE-002][r4] | accepted/pending/empty batch非世界推进（仅 DWE-002 原无效果子义务；committed 同序与显式拒绝/requeue 仍由上一独立关系保留）；专业来源：[professional_acceptance: ccg-ordered-replay][r1] | [des-ccg-commit-replay][r9] | 同表首 [D-CCG-BASE][r3] | 同表首 [D-CCG-REPLAY][r3] |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -41,7 +41,7 @@ runtime/P2P 拥有机制；ops 拥有同窗口部署事实；QA 拥有组合证�
 
 ## 4. 边界与结构
 
-本专题的 core 收敛针对 PoS/Node 推进；基于 `oasis7_proto` wire 类型的共享、纯、版本化 BFT 证明验证合同由 `oasis7_formal_protocol::bft` 承载，`oasis7_consensus` 保留 machine、journal、持久化并重导出同一份协议 API，具体边界见 [P2P 结构](../design.md#4-边界与结构)。
+本专题的 core 收敛针对 PoS/Node 推进；基于 `oasis7_proto` wire 类型的共享、纯、版本化 BFT 证明验证合同由 `oasis7_formal_bft` 承载，`oasis7_consensus` 保留 machine、journal、持久化并重导出同一份协议 API，具体边界见 [P2P 结构](../design.md#4-边界与结构)。
 
 `oasis7_consensus::node_pos` 拥有泛型 attestation/pending/decision 与状态 adapter；`oasis7_node` 拥有 runtime state、网络 gossip/endpoint、复制/execution hook/snapshot 接线及 `NodeError` 翻译；`oasis7_pos` 复用同一 core。依赖保持 `node → consensus` 单向，`oasis7_consensus` 内聚 DHT/net abstraction，不能反向依赖 `oasis7_net`。
 
@@ -116,7 +116,7 @@ accepted、applied、persisted、published必须分别具备各自证据；workf
 | 环境/刺激 | 预期响应 | 判定指标/阈值来源 | 验证入口 | 当前证明范围 |
 | --- | --- | --- | --- | --- |
 | 同冻结候选的local unit/fixture，逐DES负例与旧数据兼容 | 精确拒绝/no false mutation；正确路径满足原顺序 | 配对PRD常量/default/policy；未定义容量/latency不新增数字 | §11.1逐场景的source/手册 | source定义/计划，SN1未执行 |
-| 多节点/恢复/服务角色组合，固定world/version/config/window | 同history/root或明确隔离/只读，不产生无证世界效果 | root与testing-manual S9A；root历史lag≤50、DistFS ratio≤0.1、mismatch0及insufficient_data阻断口径保留 | [testing-manual](../../../testing-manual.md) S9A/S9/S10；按原场景选择tier | 无真实规模、窗口或容量/SLA执行证明 |
+| 多节点/恢复/服务角色组合，固定world/version/config/window | 同history/root或明确隔离/只读，不产生无证世界效果 | root与testing-manual S9A；root历史lag≤50、DistFS ratio≤0.1、mismatch0及insufficient_data阻断口径保留 | [testing-manual][r5] S9A/S9/S10；按原场景选择tier | 无真实规模、窗口或容量/SLA执行证明 |
 
 ## 10. 兼容、迁移与回滚
 
@@ -133,19 +133,33 @@ accepted、applied、persisted、published必须分别具备各自证据；workf
 > <a id="ccg-val-shared"></a>**本表共用验证规则、evidence target 与未证明范围：**
 > - **`M-REPLAY`（`des-ccg-commit-replay` 局部测试基线）**：`crates/oasis7_node/src/tests_action_payload.rs::pos_engine_apply_rejected_decision_surfaces_requeue_overflow_instead_of_dropping` 定义保留 `requeue rejected consensus actions failed` 与 `engine buffer saturated` 原因、`queue len=1`、`next_height=1`；未运行，不证明 world apply 或 committed replay 原子性，node+runtime+consumer 同 candidate replay/error 场景仍 planned。
 > - **`EV-CCG`（证据基线）**：`当次 GitHub task Issue evidence、实际命令/exit code/log/artifact；实际 source/integration/tested tree/config/environment/window 在执行时绑定`。
-> - **`UNP-CCG-NA` / `UNP-CCG-REPLAY`（未证明基线）**：分别沿用 `§2.1` [表首 `D-CCG-NA` 与 `D-CCG-REPLAY` 排除边界](#ccg-demand-shared)。
+> - **`UNP-CCG-NA` / `UNP-CCG-REPLAY`（未证明基线）**：分别沿用 `§2.1` [表首 `D-CCG-NA` 与 `D-CCG-REPLAY` 排除边界][r3]。
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [professional_acceptance: ccg-core](consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-core) | [des-ccg-core-adapter](#des-ccg-core-adapter) | 唯一types/functions/status adapter；node保留接线与Consensus error、顺序不回退 | [testing-manual S4/S9A](../../../testing-manual.md)；`crates/oasis7_consensus/src/node_pos.rs::insert_attestation_rejects_overflow_without_mutating_proposal`（approved stake 溢出返回错误且提案状态不变；未运行，adapter old/new 完整序列比较仍 planned，局部 core 与 node 定向 required） | 同表首 [EV-CCG](#ccg-val-shared) | 同表首 [UNP-CCG-NA](#ccg-val-shared) |
-| [professional_acceptance: ccg-dependency](consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-dependency) | [des-ccg-dependency](#des-ccg-dependency) | node→consensus单向、DHT/net abstractions内聚且无反向net dependency | [testing-manual.md](../../../testing-manual.md)；S4 required 依赖图/调用点静态审读 + `consensus`/`node` 既有 lib suite 编译计划（只证明边界与编译，不是部署） | 同表首 [EV-CCG](#ccg-val-shared) | 同表首 [UNP-CCG-NA](#ccg-val-shared) |
-| [professional_acceptance: ccg-stage2](consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-stage2) | [des-ccg-single-core](#des-ccg-single-core) | 残留action-root/signature/messages纯逻辑集中；pos复用node_pos，外部API/闭环不回退 | [testing-manual.md](../../../testing-manual.md)；S4 required 定向 old/new 相同 proposal/attestation/decision 序列与 node/viewer committed replay（单核心调用点审读 planned，外部完整组合仍缺） | 同表首 [EV-CCG](#ccg-val-shared) | 同表首 [UNP-CCG-NA](#ccg-val-shared) |
-| [product_requirement: REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001) | [des-ccg-ordered-envelope](#des-ccg-ordered-envelope) | envelope hash/root/order/version提交前一致；不丢known runtime payload；专业来源：[professional_acceptance: ccg-ordered-replay](consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-ordered-replay) | [testing-manual S4/S9A](../../../testing-manual.md)；`crates/oasis7_node/src/tests_action_payload.rs` 三项 `submit_consensus_action_payload_rejects_*`（zero ID、5 bytes > limit 4、queue limit 1 饱和；未运行，tamper/root/order/version/decode/未知 vs 已知矩阵 planned） | 同表首 [EV-CCG](#ccg-val-shared) | 同表首 [D-CCG-BASE](#ccg-demand-shared)；仅承接同 ordered input 的 envelope/action-root/版本完整性前置条件，不覆盖 full `AC-DWE-001` |
-| [product_requirement: REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001) | [des-ccg-commit-replay](#des-ccg-commit-replay) | 只committed按序回放；accepted/pending/empty batch非世界推进，失效显式拒绝/requeue；专业来源：[professional_acceptance: ccg-ordered-replay](consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-ordered-replay) | [testing-manual S4/S9A](../../../testing-manual.md)；按表首 M-REPLAY 基线与 planned 同候选 replay/error 场景核验，不以本地成功关闭 `DWE-001` | 同表首 [EV-CCG](#ccg-val-shared) | 同表首 [UNP-CCG-REPLAY](#ccg-val-shared) |
-| [product_requirement: REQ-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-002) | [des-ccg-commit-replay](#des-ccg-commit-replay) | accepted/pending/empty batch非世界推进（仅 DWE-002 原无效果子义务；committed 同序与显式拒绝/requeue 仍由上一独立关系保留）；专业来源：[professional_acceptance: ccg-ordered-replay](consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-ordered-replay) | [testing-manual S4/S9A](../../../testing-manual.md)；按表首 M-REPLAY 基线（仅覆盖局部 requeue 失败断言），同候选下 `accepted/pending/empty` 三类输入的 committed receipt/世界状态零推进对照仍 planned，不关闭 `DWE-002` | 同表首 [EV-CCG](#ccg-val-shared) | 同表首 [UNP-CCG-REPLAY](#ccg-val-shared) |
+| [professional_acceptance: ccg-core][r8] | [des-ccg-core-adapter][r11] | 唯一types/functions/status adapter；node保留接线与Consensus error、顺序不回退 | [testing-manual S4/S9A][r5]；`crates/oasis7_consensus/src/node_pos.rs::insert_attestation_rejects_overflow_without_mutating_proposal`（approved stake 溢出返回错误且提案状态不变；未运行，adapter old/new 完整序列比较仍 planned，局部 core 与 node 定向 required） | 同表首 [EV-CCG](#ccg-val-shared) | 同表首 [UNP-CCG-NA](#ccg-val-shared) |
+| [professional_acceptance: ccg-dependency][r6] | [des-ccg-dependency][r13] | node→consensus单向、DHT/net abstractions内聚且无反向net dependency | [testing-manual.md][r5]；S4 required 依赖图/调用点静态审读 + `consensus`/`node` 既有 lib suite 编译计划（只证明边界与编译，不是部署） | 同表首 [EV-CCG](#ccg-val-shared) | 同表首 [UNP-CCG-NA](#ccg-val-shared) |
+| [professional_acceptance: ccg-stage2][r7] | [des-ccg-single-core][r12] | 残留action-root/signature/messages纯逻辑集中；pos复用node_pos，外部API/闭环不回退 | [testing-manual.md][r5]；S4 required 定向 old/new 相同 proposal/attestation/decision 序列与 node/viewer committed replay（单核心调用点审读 planned，外部完整组合仍缺） | 同表首 [EV-CCG](#ccg-val-shared) | 同表首 [UNP-CCG-NA](#ccg-val-shared) |
+| [product_requirement: REQ-DWE-001][r2] | [des-ccg-ordered-envelope][r10] | envelope hash/root/order/version提交前一致；不丢known runtime payload；专业来源：[professional_acceptance: ccg-ordered-replay][r1] | [testing-manual S4/S9A][r5]；`crates/oasis7_node/src/tests_action_payload.rs` 三项 `submit_consensus_action_payload_rejects_*`（zero ID、5 bytes > limit 4、queue limit 1 饱和；未运行，tamper/root/order/version/decode/未知 vs 已知矩阵 planned） | 同表首 [EV-CCG](#ccg-val-shared) | 同表首 [D-CCG-BASE][r3]；仅承接同 ordered input 的 envelope/action-root/版本完整性前置条件，不覆盖 full `AC-DWE-001` |
+| [product_requirement: REQ-DWE-001][r2] | [des-ccg-commit-replay][r9] | 只committed按序回放；accepted/pending/empty batch非世界推进，失效显式拒绝/requeue；专业来源：[professional_acceptance: ccg-ordered-replay][r1] | [testing-manual S4/S9A][r5]；按表首 M-REPLAY 基线与 planned 同候选 replay/error 场景核验，不以本地成功关闭 `DWE-001` | 同表首 [EV-CCG](#ccg-val-shared) | 同表首 [UNP-CCG-REPLAY](#ccg-val-shared) |
+| [product_requirement: REQ-DWE-002][r4] | [des-ccg-commit-replay][r9] | accepted/pending/empty batch非世界推进（仅 DWE-002 原无效果子义务；committed 同序与显式拒绝/requeue 仍由上一独立关系保留）；专业来源：[professional_acceptance: ccg-ordered-replay][r1] | [testing-manual S4/S9A][r5]；按表首 M-REPLAY 基线（仅覆盖局部 requeue 失败断言），同候选下 `accepted/pending/empty` 三类输入的 committed receipt/世界状态零推进对照仍 planned，不关闭 `DWE-002` | 同表首 [EV-CCG](#ccg-val-shared) | 同表首 [UNP-CCG-REPLAY](#ccg-val-shared) |
 
 ## 12. 决策、长期风险与未决问题
 
 选择保留现有专业合同并精确分配，拒绝以导航/历史标签免除真实设计，也拒绝将local证明升级为full。泛型复杂度、pending→commit时机、接口震荡和分散接线风险；core owner runtime/P2P在新状态/算法/ABI变化时联审，禁止把阶段完成当finality发布。
 
 runtime/P2P 负责缺失技术与实现；ops 负责环境事实；QA 负责计划覆盖与 verdict；producer 审读产品含义。新算法/schema、权限/默认值变化、额外消费者或 claim 扩展触发重新评审；未解除项保留在 GitHub 正式 evidence 及剩余 required set，不能靠未来 Issue 占位关闭。历史里程碑与审计轮次仅作 provenance 保留，不维护可变进度。
+
+[r1]: consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-ordered-replay
+[r2]: ../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001
+[r3]: #ccg-demand-shared
+[r4]: ../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-002
+[r5]: ../../../testing-manual.md
+[r6]: consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-dependency
+[r7]: consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-stage2
+[r8]: consensus-code-consolidation-to-oasis7-consensus.prd.md#ccg-core
+[r9]: #des-ccg-commit-replay
+[r10]: #des-ccg-ordered-envelope
+[r11]: #des-ccg-core-adapter
+[r12]: #des-ccg-single-core
+[r13]: #des-ccg-dependency

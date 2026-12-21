@@ -45,16 +45,6 @@ fn fixture_mode(
     String,
     String,
 ) {
-    let verified_authority = true;
-    let dir = temp_dir("world-service-owner-chat");
-    let owner = hex::encode([7u8; 32]);
-    let public = sign_read_request("owner", (), &owner)
-        .unwrap()
-        .subject_public_key;
-    let identity = WorldIdentity {
-        world_id: "w1".into(),
-        genesis_digest: "fixture-genesis-v1".into(),
-    };
     let mut initial = if starter_chain {
         super::starter_chain_playtest::initial_state()
     } else {
@@ -127,54 +117,24 @@ fn fixture_mode(
             },
         );
     }
-    let mut world = oasis7_runtime_host::world::new_with_state(initial);
-    world.submit_action(Action::RegisterAgent {
-        agent_id: "agent-a".into(),
-        pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
-    });
-    world.step().unwrap();
-    if world_rule {
-        world.set_agent_reputation_score("agent-a", 25).unwrap();
-    }
-    world
-        .set_agent_resource_balance(
-            "agent-a",
-            oasis7_agent_api::world_action::ResourceKind::Electricity,
-            100,
-        )
-        .unwrap();
-    world.submit_action(Action::ClaimStarterOc {
-        agent_id: "agent-a".into(),
-        player_id: "owner-a".into(),
-        public_key: Some(public.clone()),
-    });
-    world.step().unwrap();
-    assert!(world.state().starter_oc_claims.contains_key("agent-a"));
-    world
-        .install_capability_agent_identity("agent-a", "owner-a", 1)
-        .unwrap();
-    world
-        .bind_cognition_runtime(
-            "w1",
-            "main",
-            0,
-            verified_authority.then(|| {
-                format!(
-                    "blake3:{}",
-                    blake3::hash(b"native-task-finalized-provider-fixture:w1:main:0")
-                )
-            }),
-            "pending",
-            0,
-        )
-        .unwrap();
-    world_rule_identity::install_provider_fixture(&mut world, world_rule);
-    if verified_authority {
-        assert!(world.promote_cognition_runtime_finality().unwrap());
-    }
-    world
-        .provision_cognition_for_agent("agent-a", "provision-a", "owner-a", 100)
-        .unwrap();
+    let (dir, identity, owner, public, mut world) =
+        super::logistics_playtest::bootstrap_claimed_task_agent_world(
+            initial,
+            true,
+            |world| {
+                if world_rule {
+                    world.set_agent_reputation_score("agent-a", 25).unwrap();
+                }
+                world
+                    .set_agent_resource_balance(
+                        "agent-a",
+                        oasis7_agent_api::world_action::ResourceKind::Electricity,
+                        100,
+                    )
+                    .unwrap();
+            },
+            |world| world_rule_identity::install_provider_fixture(world, world_rule),
+        );
     if world_rule {
         world
             .install_test_native_delegation_grant(oasis7_runtime::AgentDelegationGrantV1 {
@@ -234,46 +194,7 @@ fn fixture_mode(
         assert!(quote.rejection.is_none());
         assert_eq!(quote.authorization.cost_units, 8);
     }
-    let context_hash = super::super::super::execution_hash::execution_resource_context_hash("w1");
-    world
-        .save_to_dir_with_chain_resource_context(
-            dir.join("world"),
-            oasis7_runtime::ChainResourceDerivationContext {
-                world_id: "w1",
-                chain_id: "w1",
-                genesis_ref: Some(identity.genesis_digest.as_str()),
-                created_at_height: world.state().time,
-                manifest_height: world.state().time,
-                commit_block_hash: None,
-                tick: world.state().time,
-            },
-            context_hash.clone(),
-            context_hash,
-        )
-        .unwrap();
-    fs::write(
-        dir.join("world/world-service-identity.json"),
-        serde_json::to_vec(&identity).unwrap(),
-    )
-    .unwrap();
-    let baseline = super::super::super::local_bootstrap::derive_local_execution_bootstrap(
-        &dir.join("world"),
-        &dir.join("records"),
-        "w1",
-        world.state().time,
-        "world-service-local-setup-boundary",
-        &oasis7_runtime::ReleaseSecurityPolicy::default(),
-    )
-    .unwrap();
-    let mut driver = NodeRuntimeExecutionDriver::new_with_local_bootstrap(
-        dir.join("state.json"),
-        dir.join("world"),
-        dir.join("records"),
-        dir.join("store"),
-        &oasis7_proto::storage_profile::StorageProfileConfig::default(),
-        baseline,
-    )
-    .unwrap();
+    let mut driver = super::logistics_playtest::persist_local_task_driver(&dir, &identity, &world);
     if world_rule {
         pin_world_rule_resource_identity(&mut driver, &identity);
     }
@@ -404,40 +325,11 @@ fn private_task_production_signed_quote_first_product_and_restart() {
                 true,
             )
         });
-        let until = Instant::now() + Duration::from_secs(15);
-        while !ready.exists() {
-            assert!(Instant::now() < until, "production host readiness timeout");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let metadata: serde_json::Value =
-            serde_json::from_slice(&fs::read(&ready).unwrap()).unwrap();
-        let root = std::path::PathBuf::from(metadata["root"].as_str().unwrap());
-        struct StopHost(std::path::PathBuf);
-        impl Drop for StopHost {
-            fn drop(&mut self) {
-                let _ = fs::write(self.0.join("service-stop"), b"stop");
-            }
-        }
-        let stop_host = StopHost(root.clone());
-        let config: serde_json::Value =
-            serde_json::from_slice(&fs::read(metadata["config"].as_str().unwrap()).unwrap())
-                .unwrap();
-        let world = WorldIdentity {
-            world_id: "w1".into(),
-            genesis_digest: "fixture-genesis-v1".into(),
-        };
-        let delegate = hex::encode([73; 32]);
-        let client = RemoteWorldServiceClient::new(WorldServiceClientConfig {
-            endpoint: metadata["endpoint"].as_str().unwrap().into(),
-            trusted_service_public_key: config["service_public_key"].as_str().unwrap().into(),
-            expected_world: world.clone(),
-            scope_id: "agent:agent-a".into(),
-            read_private_key_hex: delegate.clone(),
-            timeout: Duration::from_secs(5),
-            formal_read_trust: None,
-            max_response_bytes: 2 * 1024 * 1024,
-        })
-        .unwrap();
+        let (root, stop_host, world, delegate, client) =
+            super::logistics_playtest::connect_ready_playtest_host(
+                &ready,
+                "production host readiness timeout",
+            );
         let pin = || {
             super::super::super::super::world_service_read::pin(
                 &root.join("records"),
@@ -464,63 +356,24 @@ fn private_task_production_signed_quote_first_product_and_restart() {
         let mut first_cognition_original_seen = false;
         let mut committed = None;
         for attempt in 0..8 {
-            assert!(
-                Instant::now() < deadline,
-                "bounded task chain deadline exhausted"
-            );
-            let proof = sign_read_request(
-                TASK_CONTEXT_PREPARE_PATH,
-                TaskContextPrepareV1 {
-                    authority_mode: None,
-                    schema_revision: 1,
-                    fence: GameTaskFenceV1::from_control(&control),
-                    client_operation_id: format!("production-delivery-context-{attempt}"),
-                    client_nonce: format!("{:064x}", attempt + 145),
-                },
-                &delegate,
-            )
-            .unwrap();
-            let prepared = loop {
-                match client.prepare_task_context(&proof) {
-                    Ok(prepared) => break prepared,
-                    Err(
-                        oasis7_world_service::client::WorldServiceClientError::Transport(_)
-                        | oasis7_world_service::client::WorldServiceClientError::Cooldown { .. },
-                    ) => {
-                        assert!(
-                            Instant::now() < deadline,
-                            "original private preparation transport unresolved"
-                        );
-                        std::thread::sleep(Duration::from_millis(100));
-                    }
-                    Err(error) => panic!("private preparation rejected: {error}"),
-                }
+            let Some((prepared, proof)) =
+                super::logistics_playtest::prepare_task_context_and_settle_prefix(
+                    &client,
+                    &world,
+                    &control,
+                    &delegate,
+                    "production-delivery-context",
+                    attempt,
+                    deadline,
+                    &root,
+                    "production-task-attempts.json",
+                    &mut categories,
+                    &mut attempts,
+                    || pin().world,
+                )
+            else {
+                continue;
             };
-            if attempt == 0 {
-                let tick = prepared.snapshot.captured_base_binding.base_tick;
-                while pin().world.state().time < tick + 2 {
-                    assert!(Instant::now() < deadline);
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-            }
-            let prefix_intent = legacy_first_prefix(public_prefix(&prepared).unwrap(), attempt);
-            let prefix = request(
-                &world,
-                WorldServicePayloadV1::Scheduler(
-                    sign_read_request("scheduler", prefix_intent, &delegate).unwrap(),
-                ),
-            );
-            match settle_cleanup_original(&client, &prefix, deadline, &mut categories) {
-                Ok(_) => {}
-                Err("canonical cleanup rejected") => {
-                    if attempt == 0 {
-                        assert_legacy_prefix_base_rejection(&pin().world, &prefix);
-                    }
-                    retain_terminal_original(&client, &prefix, "prefix", &root, &mut attempts);
-                    continue;
-                }
-                Err(reason) => panic!("original prefix remains unresolved: {reason}"),
-            }
             let get = sign_read_request(
                 TASK_CONTEXT_READ_PATH,
                 TaskContextGetV1 {
@@ -561,35 +414,35 @@ fn private_task_production_signed_quote_first_product_and_restart() {
             let expects_one_shot_503 = !first_cognition_original_seen;
             first_cognition_original_seen = true;
             let cleanup_before_original = categories;
+            let check_one_shot_503 = |categories: &CleanupCategories| {
+                assert_eq!(
+                    categories.submit_http_503 - cleanup_before_original.submit_http_503,
+                    if expects_one_shot_503 { 1 } else { 0 },
+                    "one-shot cognition 503 count must match this original"
+                );
+                if expects_one_shot_503 {
+                    assert!(
+                        categories.lookup_unknown > cleanup_before_original.lookup_unknown,
+                        "the exact original must be looked up after the unsigned 503"
+                    );
+                }
+            };
             match settle_cleanup_original(&client, &original, deadline, &mut categories) {
                 Ok(first) => {
-                    assert_eq!(
-                        categories.submit_http_503 - cleanup_before_original.submit_http_503,
-                        if expects_one_shot_503 { 1 } else { 0 },
-                        "one-shot cognition 503 count must match this original"
-                    );
-                    if expects_one_shot_503 {
-                        assert!(
-                            categories.lookup_unknown > cleanup_before_original.lookup_unknown,
-                            "the exact original must be looked up after the unsigned 503"
-                        );
-                    }
+                    check_one_shot_503(&categories);
                     committed = Some((captured, original, first, quote_proof, quoted));
                     break;
                 }
                 Err("canonical cleanup rejected") => {
-                    assert_eq!(
-                        categories.submit_http_503 - cleanup_before_original.submit_http_503,
-                        if expects_one_shot_503 { 1 } else { 0 },
-                        "one-shot cognition 503 count must match this original"
+                    check_one_shot_503(&categories);
+                    super::logistics_playtest::retain_terminal_original_to_file(
+                        &client,
+                        &original,
+                        "action",
+                        &root,
+                        "production-task-attempts.json",
+                        &mut attempts,
                     );
-                    if expects_one_shot_503 {
-                        assert!(
-                            categories.lookup_unknown > cleanup_before_original.lookup_unknown,
-                            "the exact original must be looked up after the unsigned 503"
-                        );
-                    }
-                    retain_terminal_original(&client, &original, "action", &root, &mut attempts);
                     assert_eq!(
                         pin().world.ledger_material_balance(
                             &oasis7_runtime::MaterialLedgerId::site("production-site"),
@@ -598,82 +451,19 @@ fn private_task_production_signed_quote_first_product_and_restart() {
                         8,
                         "rejected action must have no production effect"
                     );
-                    // Exact stale decisions now terminalize their original turn.
-                    // Generic rejection still requires the public cleanup lane.
-                    let already_terminal = verified_terminal_stale_action(
+                    super::logistics_playtest::close_rejected_action_and_record(
                         &client,
-                        &pin().world,
+                        &world,
+                        &delegate,
                         &prepared.identity,
                         &original,
-                    );
-                    forced_action_rejection |= already_terminal;
-                    if !already_terminal {
-                        let mut closed = false;
-                        for outcome_attempt in 0..8 {
-                            assert!(Instant::now() < deadline);
-                            let current_base =
-                                pin().world.current_cognition_base_binding().unwrap();
-                            let reason =
-                                if current_base.base_tick > prepared.identity.valid_until_tick.0 {
-                                    "context_expired"
-                                } else {
-                                    "executor_aborted"
-                                };
-                            let mut outcome =
-                                public_outcome_intent(&prepared.identity, current_base, reason)
-                                    .unwrap();
-                            // Scheduler request identity is independent of the exact context
-                            // identity; each new operation follows a verified terminal result.
-                            outcome.request_id = format!(
-                                "{}:outcome:{outcome_attempt}",
-                                prepared.identity.decision_request_id
-                            );
-                            let abort = request(
-                                &world,
-                                WorldServicePayloadV1::Scheduler(
-                                    sign_read_request("scheduler", outcome, &delegate).unwrap(),
-                                ),
-                            );
-                            match settle_cleanup_original(
-                                &client,
-                                &abort,
-                                deadline,
-                                &mut categories,
-                            ) {
-                                Ok(receipt) => {
-                                    attempts.push(serde_json::json!({"phase":"abort","original":abort,"settled":receipt}));
-                                    closed = true;
-                                    break;
-                                }
-                                Err("canonical cleanup rejected") => retain_terminal_original(
-                                    &client,
-                                    &abort,
-                                    "abort",
-                                    &root,
-                                    &mut attempts,
-                                ),
-                                Err(reason) => {
-                                    panic!("original abort remains unresolved: {reason}")
-                                }
-                            }
-                        }
-                        assert!(closed, "bounded public abort attempts exhausted");
-                    }
-                    let subject = sign_read_request("key", (), &delegate)
-                        .unwrap()
-                        .subject_public_key;
-                    assert!(
-                        game_task::validate_task_context_capture(
-                            &pin().world,
-                            &prepared.identity,
-                            &subject
-                        )
-                        .is_err(),
-                        "old context must be inactive before fresh preparation"
-                    );
-                    write_public_json(
-                        &root.join("production-task-attempts.json"),
-                        &serde_json::json!({"settled_attempts":attempts}),
+                        deadline,
+                        &root,
+                        "production-task-attempts.json",
+                        &mut forced_action_rejection,
+                        &mut categories,
+                        &mut attempts,
+                        || pin().world,
                     );
                 }
                 Err(reason) => panic!("original action remains unresolved: {reason}"),
@@ -689,14 +479,6 @@ fn private_task_production_signed_quote_first_product_and_restart() {
         );
         let (captured, original, first, quote_proof, quoted) =
             committed.expect("maximum eight task attempts exhausted");
-        let duplicate = settle_cleanup_original(
-            &client,
-            &original,
-            Instant::now() + Duration::from_secs(5),
-            &mut categories,
-        )
-        .unwrap();
-        assert_eq!(first, duplicate);
         let WorldServicePayloadV1::Cognition(signed) = &original.signed_payload else {
             unreachable!()
         };
@@ -706,33 +488,15 @@ fn private_task_production_signed_quote_first_product_and_restart() {
         } else {
             unreachable!();
         }
-        let changed = request(
+        super::logistics_playtest::assert_duplicate_idempotent_and_conflict_rejected(
+            &client,
             &world,
-            WorldServicePayloadV1::Cognition(
-                sign_read_request(
-                    "cognition",
-                    cognition_intent(&captured, altered_action).unwrap(),
-                    &delegate,
-                )
-                .unwrap(),
-            ),
-        );
-        assert!(matches!(
-            client.submit(changed.clone()),
-            Err(
-                oasis7_world_service::client::WorldServiceClientError::Rejected { status: 503, .. }
-            )
-        ));
-        assert!(
-            client
-                .lookup(
-                    LookupIntentRequest {
-                        contract_version: 1,
-                        key: original.correlation.key.clone()
-                    },
-                    changed.signed_payload
-                )
-                .is_err()
+            &delegate,
+            &captured,
+            &original,
+            &first,
+            altered_action,
+            &mut categories,
         );
         let delivered = loop {
             let p = pin();
@@ -786,35 +550,12 @@ fn private_task_production_signed_quote_first_product_and_restart() {
         assert_eq!(starts, 1);
         assert_eq!(finishes, 1);
         quote_retry::assert_delayed_quote_retry_reuses_original(&quote_proof, &quoted, &delegate);
-        drop(stop_host);
-        assert_eq!(host.join().unwrap(), root);
-        let bootstrap =
-            super::super::super::super::local_bootstrap::derive_service_execution_bootstrap(
-                &root.join("world"),
-                &root.join("records"),
-                &root.join("store"),
-                "w1",
-            )
-            .unwrap();
-        let restarted = NodeRuntimeExecutionDriver::new_with_local_bootstrap(
-            root.join("state.json"),
-            root.join("world"),
-            root.join("records"),
-            root.join("store"),
-            &oasis7_proto::storage_profile::StorageProfileConfig::default(),
-            bootstrap,
-        )
-        .unwrap();
-        let matches = restarted
-            .execution_world
-            .capability_revocation_state()
-            .world_service_results
-            .values()
-            .filter_map(|v| serde_json::from_value::<CanonicalIntentResultV1>(v.clone()).ok())
-            .filter(|r| r.request.correlation.key == original.correlation.key)
-            .collect::<Vec<_>>();
-        assert_eq!(matches.len(), 1);
-        assert!(matches[0].rejected.is_none());
+        let restarted = super::logistics_playtest::stop_host_and_reopen_verified_driver(
+            stop_host,
+            || host.join().unwrap(),
+            &root,
+            &original,
+        );
         assert_eq!(
             restarted.execution_world.ledger_material_balance(
                 &oasis7_runtime::MaterialLedgerId::site("production-site"),
@@ -825,40 +566,6 @@ fn private_task_production_signed_quote_first_product_and_restart() {
         fs::remove_file(&ready).unwrap();
         fs::remove_dir_all(root).unwrap();
     });
-}
-
-fn retain_terminal_original(
-    client: &RemoteWorldServiceClient,
-    original: &SubmitIntentRequest<WorldServicePayloadV1>,
-    phase: &str,
-    root: &Path,
-    attempts: &mut Vec<serde_json::Value>,
-) {
-    let settled = client
-        .lookup(
-            LookupIntentRequest {
-                contract_version: 1,
-                key: original.correlation.key.clone(),
-            },
-            original.signed_payload.clone(),
-        )
-        .unwrap();
-    assert!(
-        matches!(
-            settled.outcome,
-            IntentOutcome::Rejected { .. } | IntentOutcome::Expired
-        ),
-        "only authenticated terminal result permits replacement"
-    );
-    println!(
-        "TASK_LOGISTICS_SETTLED_REJECTION {}",
-        serde_json::to_string(&settled).unwrap()
-    );
-    attempts.push(serde_json::json!({"phase":phase,"original":original,"settled":settled}));
-    write_public_json(
-        &root.join("production-task-attempts.json"),
-        &serde_json::json!({"settled_attempts":attempts}),
-    );
 }
 
 fn verified_quote(

@@ -348,94 +348,31 @@ run_oasis7_test_tier_with_viewer() {
   )
 }
 
-oasis7_execute_lane() {
-  local ddir="${driver_dir:-scripts}" root="${repo_root:-${driver_dir:-scripts}/..}" mroot bin="" cand out pol_py pol_cache pol_tmp err_tmp rc=0 has_plan=0 arg prev=""
-  for arg in "$@"; do
-    if [[ "$prev" == "--plan" ]]; then
-      [[ -f "$arg" ]] || { "${ci_python:-python3}" "$ddir/ci-test-artifacts.py" required-args --repo-root "$root" "$@"; return; }
-      has_plan=1
-    fi
-    prev="$arg"
-  done
-  [[ -f "$ddir/ci-required-scope.json" && -f "$ddir/governance/ci_gate/execute_lane_policy.py" ]] || {
-    "${ci_python:-python3}" "$ddir/ci-test-artifacts.py" required-args --repo-root "$root" "$@"; return
-  }
-  if [[ -n "${OASIS7_CI_BIN:-}" && -x "$OASIS7_CI_BIN" ]]; then
-    out=$("$OASIS7_CI_BIN" execute-lane 2>&1)
-    if [[ $? -ne 0 || -n "$out" ]]; then bin="$OASIS7_CI_BIN"; fi
-  fi
-  if [[ -z "$bin" ]]; then
-    local ci_ver
-    ci_ver=$(sed -n 's/^ci_version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"$/\1/p' "$ddir/../ci/policy.toml" 2>/dev/null | head -n 1 || true)
-    [[ -n "$ci_ver" ]] || ci_ver="1.5.0"
-    for cand in "/opt/oasis7-ci/${ci_ver}/bin/oasis7-ci" "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/oasis7-ci-${ci_ver}-${UID:-0}/release/oasis7-ci" "$ddir"/../tools/oasis7-ci/target/{release,debug}/oasis7-ci; do
-      [[ -x "$cand" ]] && { bin="$cand"; break; }
-    done
-  fi
-  [[ -n "$bin" ]] || { "${ci_python:-python3}" "$ddir/ci-test-artifacts.py" required-args --repo-root "$root" "$@"; return; }
-  mroot="$root"
-  [[ -f "$mroot/Cargo.toml" || ! -f "$ddir/../Cargo.toml" ]] || mroot="$ddir/.."
-  pol_py="$ddir/governance/ci_gate/execute_lane_policy.py"
-  pol_cache="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/oasis7-execute-lane-policy-${UID:-0}.json"
-  if [[ ! -s "$pol_cache" || "$pol_py" -nt "$pol_cache" ]]; then
-    pol_tmp=$(mktemp "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/oasis7-lane-pol.XXXXXX") || return
-    "${ci_python:-python3}" -I "$pol_py" >"$pol_tmp" && mv -f "$pol_tmp" "$pol_cache" || { rc=$?; rm -f "$pol_tmp"; return "$rc"; }
-  fi
-  local -a id_args=(--skip-identity-check)
-  if [[ "$has_plan" == 1 ]]; then
-    local head_sha
-    head_sha=$(git -C "$root" rev-parse HEAD) || return
-    id_args=(--head-sha "$head_sha")
-  fi
-  err_tmp=$(mktemp "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/oasis7-lane-err.XXXXXX") || return
-  "$bin" execute-lane required-args --config "$ddir/ci-required-scope.json" --lane-policy "$pol_cache" \
-    --repo-root "$mroot" "${id_args[@]}" "$@" 2>"$err_tmp" || rc=$?
-  [[ ! -s "$err_tmp" ]] || sed -E 's/execution plan (tested|source) commit mismatch/execution plan identity mismatch: \1/g' "$err_tmp" >&2
-  rm -f "$err_tmp"
-  return "$rc"
-}
-
+# Keep binary selection, plan identity and lane policy in the artifact adapter.
 run_oasis7_required_tier_tests() {
   local plan_args=() wasm_args=() partition_args=() argument selected wasm_owner=oasis7_required
+  local lane=("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root")
   if [[ -n "${ordinary_partition:-}" && "$ordinary_partition" != all ]]; then
     partition_args=(--ordinary-partition "$ordinary_partition")
   fi
   if [[ -n "${required_plan:-}" ]]; then
     plan_args=(--plan "$required_plan")
     if [[ -n "${ordinary_partition:-}" ]]; then
-      if declare -F oasis7_execute_lane >/dev/null; then
-        oasis7_execute_lane "${plan_args[@]}" --phase partition --ordinary-partition "$ordinary_partition" || return
-      else
-        run python3 "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" "${plan_args[@]}" --phase partition --ordinary-partition "$ordinary_partition" || return
-      fi
+      "${lane[@]}" "${plan_args[@]}" --phase partition --ordinary-partition "$ordinary_partition" || return
     fi
     if [[ "${tier:-}" == required ]]; then
-      if declare -F oasis7_execute_lane >/dev/null; then
-        wasm_owner=$(oasis7_execute_lane "${plan_args[@]}" --phase wasm-group) || return
-      else
-        wasm_owner=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" "${plan_args[@]}" --phase wasm-group) || return
-      fi
+      wasm_owner=$("${lane[@]}" "${plan_args[@]}" --phase wasm-group) || return
     fi
-    case "${wasm_owner:-oasis7_required}" in
-      'oasis7_required')
-        if declare -F oasis7_execute_lane >/dev/null; then
-          selected=$(oasis7_execute_lane "${plan_args[@]}" --phase wasm) || return
-        else
-          selected=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" "${plan_args[@]}" --phase wasm) || return
-        fi
-        while IFS= read -r argument; do [[ -z "$argument" ]] || wasm_args+=("$argument"); done <<< "$selected"
-        if [[ ${#wasm_args[@]} -gt 0 ]]; then run_cargo check "${wasm_args[@]}"; fi
-        ;;
-      'rust_baseline') ;;
-      *) echo "Unknown ordinary WASM group: $wasm_owner" >&2; return 2 ;;
-    esac
-  elif declare -F oasis7_execute_lane >/dev/null; then
-    selected=$(oasis7_execute_lane --phase wasm) || return
-    while IFS= read -r argument; do [[ -z "$argument" ]] || wasm_args+=("$argument"); done <<< "$selected"
-    if [[ ${#wasm_args[@]} -gt 0 ]]; then run_cargo check "${wasm_args[@]}"; fi
-  else
-    run_cargo check -p oasis7_agent_api -p oasis7_simulator -p oasis7_viewer_codec -p oasis7_viewer_runtime --lib --target wasm32-unknown-unknown --locked
   fi
+  case "${wasm_owner:-oasis7_required}" in
+    'oasis7_required')
+      selected=$("${lane[@]}" "${plan_args[@]}" --phase wasm) || return
+      while IFS= read -r argument; do [[ -z "$argument" ]] || wasm_args+=("$argument"); done <<< "$selected"
+      if [[ ${#wasm_args[@]} -gt 0 ]]; then run_cargo check "${wasm_args[@]}"; fi
+      ;;
+    'rust_baseline') ;;
+    *) echo "Unknown ordinary WASM group: $wasm_owner" >&2; return 2 ;;
+  esac
   if [[ "${ordinary_partition:-}" == controls ]]; then return; fi
   if [[ -n "${OASIS7_CI_TEST_BUNDLE:-}" ]]; then
     local bundle_run_args=()
@@ -464,11 +401,7 @@ run_scenario_regression_tests() {
 run_oasis7_required_tier_clippy() {
   local selected argument args=()
   if [[ -n "${required_plan:-}" ]]; then
-    if declare -F oasis7_execute_lane >/dev/null; then
-      selected=$(oasis7_execute_lane --plan "$required_plan" --phase native-commands) || return
-    else
-      selected=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "${repo_root:-$driver_dir/..}" --plan "$required_plan" --phase native-commands) || return
-    fi
+    selected=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "${repo_root:-$driver_dir/..}" --plan "$required_plan" --phase native-commands) || return
     selected=$("$ci_python" - "$selected" <<'PY_NATIVE_COMMANDS'
 import json, sys
 commands = json.loads(sys.argv[1])
@@ -491,11 +424,7 @@ PY_NATIVE_COMMANDS
     [[ ${#args[@]} -eq 0 ]] || run_cargo_clippy "${args[@]}"
     return
   fi
-  if declare -F oasis7_execute_lane >/dev/null; then
-    selected=$(oasis7_execute_lane --phase native) || return
-  else
-    selected=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "${repo_root:-$driver_dir/..}" --phase native) || return
-  fi
+  selected=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "${repo_root:-$driver_dir/..}" --phase native) || return
   while IFS= read -r argument; do [[ -z "$argument" ]] || args+=("$argument"); done <<< "$selected"
   [[ ${#args[@]} -gt 0 ]] || { echo "Empty native required Clippy arguments" >&2; return 2; }
   run_cargo_clippy "${args[@]}"
@@ -504,13 +433,8 @@ PY_NATIVE_COMMANDS
 run_oasis7_required_clippy_for_group() {
   local selected_group=oasis7_required wasm_group=oasis7_required selected argument wasm_args=()
   if [[ "$tier" == required && -n "${required_plan:-}" ]]; then
-    if declare -F oasis7_execute_lane >/dev/null; then
-      selected_group=$(oasis7_execute_lane --plan "$required_plan" --phase clippy-group) || return
-      wasm_group=$(oasis7_execute_lane --plan "$required_plan" --phase wasm-group) || return
-    else
-      selected_group=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$required_plan" --phase clippy-group) || return
-      wasm_group=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$required_plan" --phase wasm-group) || return
-    fi
+    selected_group=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$required_plan" --phase clippy-group) || return
+    wasm_group=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$required_plan" --phase wasm-group) || return
   fi
   case "$selected_group" in
     oasis7_required|rust_baseline) ;;
@@ -532,11 +456,7 @@ PY_LAUNCHER_BACKEND
     fi
   fi
   if [[ "$1" == rust_baseline && "${wasm_group:-oasis7_required}" == rust_baseline && -n "${required_plan:-}" ]]; then
-    if declare -F oasis7_execute_lane >/dev/null; then
-      selected=$(oasis7_execute_lane --plan "$required_plan" --phase wasm) || return
-    else
-      selected=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$required_plan" --phase wasm) || return
-    fi
+    selected=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$required_plan" --phase wasm) || return
     while IFS= read -r argument; do [[ -z "$argument" ]] || wasm_args+=("$argument"); done <<< "$selected"
     if [[ ${#wasm_args[@]} -gt 0 ]]; then run_cargo check "${wasm_args[@]}"; fi
   fi
@@ -589,11 +509,7 @@ oasis7_distfs_industry_selection() {
   [[ -f "$repo_root/crates/oasis7_distfs/tests/incremental_industry_jobs.rs" ]] || { echo absent; return 0; }
   local selection=run plan="${required_plan:-${OASIS7_CI_DISTFS_PLAN_FILE:-}}"
   if [[ "${tier:-}" == required && -n "$plan" ]]; then
-    if declare -F oasis7_execute_lane >/dev/null; then
-      selection=$(oasis7_execute_lane --plan "$plan" --phase distfs-industry) || return
-    else
-      selection=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$plan" --phase distfs-industry) || return
-    fi
+    selection=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$plan" --phase distfs-industry) || return
   fi
   case "$selection" in
     skip|run) echo "$selection" ;;
@@ -626,21 +542,13 @@ run_oasis7_distfs_tests() {
 run_oasis7_distfs_clippy() {
   local owner=distfs industry_selection lint_output
   if [[ "${tier:-}" == required && -n "${required_plan:-}" ]]; then
-    if declare -F oasis7_execute_lane >/dev/null; then
-      owner=$(oasis7_execute_lane --plan "$required_plan" --phase distfs-clippy-group) || return
-    else
-      owner=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$required_plan" --phase distfs-clippy-group) || return
-    fi
+    owner=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$required_plan" --phase distfs-clippy-group) || return
   fi
   case "$owner" in
     rust_baseline) run_oasis7_distfs_industry clippy ;;
     distfs)
       industry_selection=$(oasis7_distfs_industry_selection) || return
-      if declare -F oasis7_execute_lane >/dev/null; then
-        lint_output=$(oasis7_execute_lane --phase distfs-clippy-commands) || return
-      else
-        lint_output=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --phase distfs-clippy-commands) || return
-      fi
+      lint_output=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --phase distfs-clippy-commands) || return
       local -a lint_lines=() lib_argv=() endpoint_argv=()
       mapfile -t lint_lines <<< "$lint_output"
       [[ ${#lint_lines[@]} -eq 2 ]] || { echo 'Invalid DistFS Clippy command inventory' >&2; return 2; }
@@ -1031,7 +939,7 @@ contract_wasm = contract.get('wasm_compile_checks', {}) if contract is not None 
 _JSON_FEATURES_LOCAL_MANIFESTS = frozenset(
     f'crates/{pkg}/Cargo.toml'
     for pkg in (
-        'oasis7_agent_api', 'oasis7_bft_protocol', 'oasis7_cas',
+        'oasis7_agent_api', 'oasis7_cas',
         'oasis7_client_api', 'oasis7_domain_types', 'oasis7_formal_incremental', 'oasis7_formal_protocol',
         'oasis7_proto', 'oasis7_wasm_abi', 'oasis7_world_state',
     )
@@ -2595,11 +2503,7 @@ run_full_extended_tier_tests() {
 run_rust_baseline() {
   local extra_checks='standalone_tool_lockfiles' check
   if [[ "$tier" == required && -n "${required_plan:-}" ]]; then
-    if declare -F oasis7_execute_lane >/dev/null; then
-      extra_checks=$(oasis7_execute_lane --plan "$required_plan" --phase baseline-checks) || return
-    else
-      extra_checks=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$required_plan" --phase baseline-checks) || return
-    fi
+    extra_checks=$("$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$required_plan" --phase baseline-checks) || return
   fi
   if [[ "${OASIS7_SKIP_RUSTFMT:-0}" != 1 ]]; then
     run "$ci_python" -I "$driver_dir/ci-workspace-rustfmt.py" --repo-root "$repo_root"
@@ -2720,11 +2624,7 @@ run_group() {
     rust_baseline) run_rust_baseline ;;
     oasis7_required)
       if [[ -n "${ordinary_partition:-}" ]]; then
-        if declare -F oasis7_execute_lane >/dev/null; then
-          oasis7_execute_lane --plan "$required_plan" --phase partition --ordinary-partition "$ordinary_partition" || return
-        else
-          run "$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$required_plan" --phase partition --ordinary-partition "$ordinary_partition" || return
-        fi
+        "$ci_python" "$driver_dir/ci-test-artifacts.py" required-args --repo-root "$repo_root" --plan "$required_plan" --phase partition --ordinary-partition "$ordinary_partition" || return
       fi
       case "${ordinary_partition:-all}" in
         runtime|component-libs|integrations-0|integrations-1|native-[0-3])

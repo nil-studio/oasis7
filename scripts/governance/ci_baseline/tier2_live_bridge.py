@@ -113,9 +113,22 @@ def extract_live_tier2_suites(
                 )
 
     # 2) Registered ordinary/full scale contract targets -> classify timing vs parallel CPU-bound
+    hc_fallback: Mapping[str, Any] | None = None
+    if "ordinary_harness_costs" not in cfg:
+        hc_sibling = (root / scope_config_rel_path).with_name("ci-ordinary-harness-costs.json")
+        if hc_sibling.is_file() and not hc_sibling.is_symlink():
+            try:
+                loaded_hc = json.loads(hc_sibling.read_text(encoding="utf-8"))
+                if isinstance(loaded_hc, Mapping):
+                    cand_hc = loaded_hc.get("ordinary_harness_costs")
+                    hc_fallback = cand_hc if isinstance(cand_hc, Mapping) else loaded_hc
+            except (OSError, ValueError, TypeError):
+                hc_fallback = None
     target_rows: list[Any] = []
     for section_key in ("ordinary_harness_costs", "ordinary_scale_contract"):
         sec_obj = cfg.get(section_key)
+        if sec_obj is None and section_key == "ordinary_harness_costs":
+            sec_obj = hc_fallback
         if isinstance(sec_obj, Mapping):
             for cand_rows in sec_obj.values():
                 if (

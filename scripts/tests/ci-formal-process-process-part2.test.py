@@ -80,8 +80,9 @@ def complete_artifact_partition_selection(packages=('oasis7_viewer_codec',), sui
         formal_suites=list(suites),
         test_policy_changed=False,
         architecture=dict(source='source', tested='tested'),
-        ordinary_artifact_partition_version=1,
-        ordinary_partitions=['controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-1'],
+        ordinary_artifact_partition_version=2,
+        ordinary_artifact_delivery_version=2,
+        ordinary_partitions=['controls', 'native-0', 'native-1', 'native-2', 'native-3'],
     )
 
 
@@ -429,28 +430,6 @@ class ProcessPart2(unittest.TestCase):
                         artifacts.validate_profile(logical, {'features': ['default', leaked]}, 'ordinary')
 
     def test_ordinary_controls_in_rust_baseline_omits_controls_partition_and_runs_clippy_and_wasm_in_baseline(self):
-        v1_plan = dict(
-            fast_plan_version=1,
-            execution_profile='periodic-full',
-            scope='explicit-full',
-            groups=['baseline', 'rust_baseline', 'oasis7_required'],
-            test_policy_changed=False,
-            ordinary_artifact_partition_version=1,
-            ordinary_artifact_delivery_version=1,
-            ordinary_controls_in_rust_baseline_version=1,
-            ordinary_clippy_group='rust_baseline',
-            ordinary_wasm_group='rust_baseline',
-            ordinary_partitions=['runtime', 'component-libs', 'integrations-0', 'integrations-1'],
-            oasis7_required_packages=['oasis7', 'oasis7_chain_runtime', 'oasis7_viewer_runtime'],
-            oasis7_required_wasm_packages=['oasis7_agent_api', 'oasis7_simulator'],
-        )
-        self.assertEqual(artifacts.ordinary_partitions(v1_plan),
-                         ['runtime', 'component-libs', 'integrations-0', 'integrations-1'])
-        self.assertEqual(artifacts.native_ordinary_partitions(v1_plan),
-                         ['runtime', 'component-libs', 'integrations-0', 'integrations-1'])
-        self.assertEqual(artifacts.required_arguments(v1_plan, 'clippy-group'), ['rust_baseline'])
-        self.assertEqual(artifacts.required_arguments(v1_plan, 'wasm-group'), ['rust_baseline'])
-
         v2_plan = dict(
             fast_plan_version=1,
             execution_profile='pr-fast',
@@ -523,8 +502,10 @@ class ProcessPart2(unittest.TestCase):
 
     def test_parallel_ordinary_bundle_consumer_uses_bounded_pool_and_honors_local_check_serial(self):
         selected = complete_artifact_partition_selection()
-        selected.pop('ordinary_artifact_partition_version', None)
-        selected.pop('ordinary_partitions', None)
+        for k in ('ordinary_artifact_partition_version', 'ordinary_artifact_delivery_version',
+                  'ordinary_universal_sharding_version', 'ordinary_harness_costs',
+                  'ordinary_artifact_partitions', 'ordinary_partitions'):
+            selected.pop(k, None)
         manifest = dict(
             execution_plan=selected,
             binaries={

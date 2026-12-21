@@ -504,7 +504,7 @@ fn supply_independent_review_cancels_only_unsettled_reservation_and_keeps_histor
             PreparedWorldRule::prepare(&state, &event("recipient", "decide-again", decide), 972)
                 .expect_err_msg("duplicate review decision must fail")
         )
-        .contains("missing_authority")
+        .contains("governance_proposal_already_consumed")
     );
 }
 

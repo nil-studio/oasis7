@@ -986,3 +986,109 @@ fn gateway_maps_429_to_cooldown_and_400_403_409_to_rejected() {
     ));
     server.join().unwrap();
 }
+
+#[test]
+fn gateway_maps_allowlisted_upstream_error_codes_without_leaking_body() {
+    let http_err = |status, code: &str| IdentityHttpError::HttpStatus {
+        status,
+        error_code: code.into(),
+        retry_after: None,
+        message: format!("{code}; retain original operation"),
+    };
+    for (status, code) in [
+        (400u16, "upstream_invalid_request"),
+        (403, "upstream_forbidden"),
+        (409, "upstream_conflict"),
+    ] {
+        assert!(matches!(
+            map_identity_gateway_error(http_err(status, code)),
+            Error::Rejected { status: s, message } if s == status && message == code
+        ));
+    }
+    assert!(matches!(
+        map_identity_gateway_error(http_err(503, "upstream_unavailable")),
+        Error::Transport(_)
+    ));
+
+    // End-to-end loopback check through identity_http allowlist -> executor_gateway.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (_root, identity, vault, fence) =
+        fixture(format!("http://{}", listener.local_addr().unwrap()));
+    let context = ExecutorGatewayContext::open(
+        identity,
+        "login".into(),
+        vault,
+        PASSWORD,
+        fence,
+        service_key(),
+        65536,
+    )
+    .unwrap();
+    let describe = context
+        .sign_read(
+            DESCRIBE_PATH,
+            DescribeWorldRequest {
+                contract_version: 1,
+                expected_world: context.world(),
+                trust_config_ref: service_key(),
+            },
+        )
+        .unwrap();
+    let server = thread::spawn(move || {
+        let mut posts = 0usize;
+        for _ in 0..7 {
+            let (mut socket, _) = listener.accept().unwrap();
+            let (path, _body) = read_http(&mut socket);
+            let (status, reply) = if path.ends_with("/session") {
+                (
+                    "200 OK",
+                    json!({"api_version":2,"ok":true,"account":{"account_id":"account"}}),
+                )
+            } else if path.ends_with("/capabilities") {
+                (
+                    "200 OK",
+                    json!({"api_version":2,"ok":true,"csrf_token":"c".repeat(64)}),
+                )
+            } else {
+                posts += 1;
+                match posts {
+                    1 => (
+                        "403 Forbidden",
+                        json!({"api_version":2,"ok":false,"error_code":"upstream_forbidden","detail":"secret-upstream-body"}),
+                    ),
+                    2 => (
+                        "400 Bad Request",
+                        json!({"api_version":2,"ok":false,"error_code":"upstream_invalid_request","detail":"secret-upstream-body"}),
+                    ),
+                    _ => (
+                        "503 Service Unavailable",
+                        json!({"api_version":2,"ok":false,"error_code":"upstream_unavailable","detail":"secret-upstream-body"}),
+                    ),
+                }
+            };
+            let bytes = serde_json::to_vec(&reply).unwrap();
+            write!(
+                socket,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            )
+            .unwrap();
+            socket.write_all(&bytes).unwrap();
+        }
+    });
+    assert!(matches!(
+        context.response_bytes(DESCRIBE_PATH, &describe, 65536).unwrap_err(),
+        Error::Rejected { status: 403, message } if message == "upstream_forbidden"
+    ));
+    assert!(matches!(
+        context.response_bytes(DESCRIBE_PATH, &describe, 65536).unwrap_err(),
+        Error::Rejected { status: 400, message } if message == "upstream_invalid_request"
+    ));
+    assert!(matches!(
+        context
+            .response_bytes(DESCRIBE_PATH, &describe, 65536)
+            .unwrap_err(),
+        Error::Transport(_)
+    ));
+    server.join().unwrap();
+}

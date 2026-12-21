@@ -1,7 +1,7 @@
 use super::super::formal_prefix_storage::PublicationFault;
 use super::super::{FormalBftPrefixExecutionV1, FormalCandidateContext, execute_formal_candidate};
 use super::*;
-use oasis7_formal_protocol::bft::{FormalBftCertifiedEntryV1, FormalBftCertifiedPrefixV1};
+use oasis7_formal_bft::{FormalBftCertifiedEntryV1, FormalBftCertifiedPrefixV1};
 use oasis7_runtime::{BlobStore, LocalCasStore};
 use std::collections::BTreeSet;
 

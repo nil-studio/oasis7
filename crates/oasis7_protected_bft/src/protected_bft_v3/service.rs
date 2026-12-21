@@ -8,7 +8,7 @@ use oasis7_consensus::tendermint_v3::{
     complete_reserved_bft_vote_v3,
 };
 
-use oasis7_formal_protocol::bft::verify_formal_bft_header_certificate_v3;
+use oasis7_formal_bft::verify_formal_bft_header_certificate_v3;
 
 use super::backend::{BftSignerAcquireOutcomeV3, BftSignerBackendSnapshotV3, BftSignerBackendV3};
 use super::binding::{

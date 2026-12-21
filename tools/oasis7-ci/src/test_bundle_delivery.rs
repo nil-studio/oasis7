@@ -19,7 +19,7 @@ use crate::cargo_target_fs::{file_sha256_hex, next_staging_nonce, now_epoch_ns, 
 use crate::test_bundle::{
     BundleCliArgs, MAX_BUNDLE_JSON_BYTES, apply_file_mode, emit_cli_json_result,
     ensure_real_directory, finalize_sha256_hex, is_executable_mode, is_hex64, is_safe_token,
-    jarr_strs, prepare_checked_output_path, resolve_checked_existing_path, sha256_file_and_size,
+    jarr_strs, prepare_checked_output_path, resolve_checked_existing_path,
     stat_regular_file_size_and_mode, test_bundle_usage, validate_rel_bundle_path,
 };
 use crate::test_bundle_partition::{
@@ -902,15 +902,19 @@ pub fn unpack_delivery_archives(
 
         let mut active_bins: Vec<String> = deliv.layout["common"].iter().chain(deliv.layout[partition].iter()).cloned().collect();
         active_bins.sort();
-        let verify_jobs = if active_bins.len() >= 4 { None } else { Some(1) };
-        parallel_map_try(&active_bins, verify_jobs, |bname| {
+        for bname in &active_bins {
             let b = &parsed.binaries[bname];
-            let (sha, _, mode) = sha256_file_and_size(&resolve_checked_existing_path(bundle_out, &b.path)?)?;
-            if sha != b.sha256 || !is_executable_mode(mode) {
-                return Err(format!("unpacked binary '{}' failed final sha256 or executable mode check", b.path));
+            let verified_sha = deliv.files["common"]
+                .get(&b.path)
+                .or_else(|| deliv.files[partition].get(&b.path));
+            if verified_sha.map(String::as_str) != Some(b.sha256.as_str()) {
+                return Err(format!("unpacked binary '{}' missing verified extraction digest", b.path));
             }
-            Ok(())
-        })?;
+            let (size, mode) = stat_regular_file_size_and_mode(&resolve_checked_existing_path(bundle_out, &b.path)?)?;
+            if (b.bytes > 0 && size != b.bytes) || !is_executable_mode(mode) {
+                return Err(format!("unpacked binary '{}' failed final size or executable mode check", b.path));
+            }
+        }
 
         let extracted_files = deliv.files["common"].len() + deliv.files[partition].len();
         let mut rep = BTreeMap::new();

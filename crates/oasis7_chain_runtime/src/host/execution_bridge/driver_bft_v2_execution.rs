@@ -5,7 +5,7 @@
 //! its existing hash payload and domain in `driver_bft_v2.rs`.
 use super::*;
 use oasis7_consensus::tendermint_v2::VerifiedBftHandoffTargetV1;
-use oasis7_formal_protocol::bft::VerifiedFormalBftPrefixV1;
+use oasis7_formal_bft::VerifiedFormalBftPrefixV1;
 
 pub(super) struct ExecutedWorldTransition {
     pub(super) world: RuntimeWorld,

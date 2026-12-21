@@ -878,7 +878,7 @@ fn prepare_batch<'a, C: FnMut() -> bool>(
 /// rule-plan shadow freezing (#9175), preserving identical work and memory
 /// accounting to [`prepare_batch`]'s `add_pending_workload` and
 /// `add_manufacturing_workload`.
-#[allow(dead_code)] // dark: #9175
+#[allow(dead_code)] // keep(dead_code): invoked by Linux wasmtime PagedFactoryWearRulePort cutover
 pub(in crate::world) fn collect_paid_active_jobs_by_embedded_factory_id<'a, C: FnMut() -> bool>(
     world: &'a World,
     factories: &FactoryRows<'a>,
@@ -1019,7 +1019,7 @@ where
         Self::begin(owner, control)?.depreciate_before_fifo(route, maximum)
     }
 
-    fn depreciate_before_fifo(
+    pub(super) fn depreciate_native_v0_before_fifo(
         self,
         route: FactoryDepreciationRoute<'_, '_>,
         maximum: usize,
@@ -1082,7 +1082,6 @@ where
         })
     }
 
-    #[allow(dead_code)] // dark: #9175
     pub(super) fn publish_depreciation(
         &mut self,
         body: OwnedTickDomainEvent,

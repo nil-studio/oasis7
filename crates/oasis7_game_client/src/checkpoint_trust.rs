@@ -1,6 +1,6 @@
 //! Explicit renewal-config preparation. This never returns current authority.
 use crate::remote_world_service::FormalReadTrustConfigV1;
-use oasis7_formal_protocol::bft::{
+use oasis7_formal_bft::{
     BftProfileTargetV2, BftSuccessorWindowSourceV1,
     checkpoint_renewal_read::PreparedBftCheckpointRenewalReadV1,
     checkpoint_time_observation::{
@@ -321,7 +321,7 @@ impl BftCheckpointTrustConfigV1 {
         expected_binding: &str,
         original_c0_pin: &str,
     ) -> Result<PreparedBftCheckpointTrustConfigV1, String> {
-        oasis7_formal_protocol::bft::checkpoint_trust_policy::preflight_checkpoint_config(bytes)?;
+        oasis7_formal_bft::checkpoint_trust_policy::preflight_checkpoint_config(bytes)?;
         let config: Self = serde_cbor::from_slice(bytes)
             .map_err(|e| format!("decode checkpoint configuration: {e}"))?;
         if canonical(&config)? != bytes {
@@ -377,7 +377,7 @@ mod tests {
     use super::*;
     #[test]
     fn renewal_read_original_shape_never_defaults_missing_protection_or_safety() {
-        use oasis7_formal_protocol::bft::checkpoint_time_observation::{
+        use oasis7_formal_bft::checkpoint_time_observation::{
             BftCheckpointPreviousObservationV1, BftCheckpointTimeChallengeV1,
             BftCheckpointTimeContinuityV1,
         };

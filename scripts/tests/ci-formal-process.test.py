@@ -755,9 +755,13 @@ class InlineExecutionSelection(unittest.TestCase):
 
 
 def complete_partition_selection():
-    return FastExecutionSelection().selection() | dict(
-        scope='full', ordinary_artifact_partition_version=1,
-        ordinary_partitions=['controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-1'])
+    costs = json.loads((HERE / 'ci-ordinary-harness-costs.json').read_text())['ordinary_harness_costs']
+    return FastExecutionSelection().selection(packages=('oasis7_chain_runtime', 'oasis7_runtime', 'oasis7_viewer_runtime')) | dict(
+        scope='full', test_policy_changed=False,
+        oasis7_required_wasm_packages=['oasis7_viewer_runtime'],
+        ordinary_artifact_partition_version=2, ordinary_artifact_delivery_version=2,
+        ordinary_universal_sharding_version=1, ordinary_harness_costs=costs,
+        ordinary_partitions=['controls', 'native-0', 'native-1', 'native-2', 'native-3'])
 
 
 def complete_partition_policy_selection():
@@ -809,12 +813,16 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
         covered = set(manifest['binaries']['runtime-tests']['tests']) - {'ignored'}
         self.assertEqual((covered - set(residual['skip_exact'])) | {entry['name'] for entry in singles}, covered)
         self.assertFalse((covered - set(residual['skip_exact'])) & {entry['name'] for entry in singles})
+        manifest['binaries']['runtime-tests']['tests'].extend([f'extra_case_{i}' for i in range(4)])
         selected = manifest['execution_plan']
         groups = {part: artifacts.ordinary_artifact_entries(manifest, selected, part)
                   for part in selected['ordinary_partitions']}
-        self.assertEqual(artifacts.expand_ordinary_batches(groups['runtime'], manifest['binaries']), entries)
-        self.assertCountEqual([entry for group in groups.values() for entry in group],
-                              artifacts.ordinary_entries(manifest))
+        self.assertEqual(groups['controls'], [])
+        all_group_entries = [entry for group in groups.values() for entry in group]
+        self.assertCountEqual(
+            [entry['name'] for entry in all_group_entries if entry.get('exclusive')],
+            self.cases,
+        )
 
     def test_deferred_cases_stay_out_of_exclusive_singletons(self):
         manifest = self.manifest()
@@ -868,7 +876,12 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
 
     def test_ordinary_commands_keep_counts_environment_and_failure(self):
         manifest = self.manifest()
-        selected = manifest['execution_plan']
+        manifest['binaries'] = {'runtime-tests': manifest['binaries']['runtime-tests']}
+        selected = {k: v for k, v in manifest['execution_plan'].items()
+                    if k not in ('ordinary_artifact_partition_version', 'ordinary_artifact_delivery_version',
+                                 'ordinary_universal_sharding_version', 'ordinary_harness_costs',
+                                 'ordinary_artifact_partitions', 'ordinary_partitions')}
+        manifest['execution_plan'] = selected
         for fail in (False, True):
             def invoke(command, cwd, env, suite, name, results, expected_count=None, **kwargs):
                 self.assertEqual(suite, 'ordinary')
@@ -888,14 +901,15 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
                 )
             with tempfile.TemporaryDirectory() as temporary, \
                  patch.object(artifacts, 'load', return_value=(manifest, {'OASIS7_FORMAL_TEST': 'remove'})), \
+                 patch.object(artifacts, 'snapshot_regressions', return_value=()), \
                  patch('ci_process_runner.run', side_effect=invoke) as runner:
                 if fail:
                     with self.assertRaises(RuntimeError):
                         artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'result',
-                                          plan=selected, ordinary_partition='runtime')
+                                          plan=selected)
                 else:
                     artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'result',
-                                      plan=selected, ordinary_partition='runtime')
+                                      plan=selected)
                 self.assertEqual(runner.call_count, len(self.cases) + 1)
 
     def test_inline_exclusive_jobs_never_overlap_another_harness(self):
@@ -1110,7 +1124,7 @@ printf '[%s]\\n' "$args_json" >> "$CARGO_CALLS"
                         self.assertEqual(result.returncode, 19)
                         self.assertEqual([call[0] for call in calls], expected)
                         self.assertNotIn('manifest.json', result.stderr)
-                    for partition in artifacts.ORDINARY_ARTIFACT_PARTITIONS[1:]:
+                    for partition in selected['ordinary_partitions'][1:]:
                         result, calls = invoke(partition)
                         self.assertNotEqual(result.returncode, 0)
                         self.assertEqual(calls, [])

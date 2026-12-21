@@ -51,34 +51,13 @@ impl<'a> RuntimePowerFacts<'a> {
 
         let mut visit = |id: &str, cell: &crate::runtime::AgentCell| {
             let pos = cell.state.pos;
-            let known = seed
-                .and_then(|model| {
-                    let key = &model.agents.get(id)?.location_id;
-                    model
-                        .locations
-                        .get(key)
-                        .map(Cow::Borrowed)
-                        .or_else(|| locations.get(key).cloned())
-                })
-                .filter(|location| location.pos == pos);
-            let location = known.or_else(|| {
-                super::mapping::seed_location_for_runtime_agent(sidecar, id, pos).map(Cow::Owned)
-            });
-            let location_id = location
-                .as_ref()
-                .map(|location| location.id.clone())
-                .unwrap_or_else(|| location_id_for_pos(pos));
-            if needs_locations {
-                locations.entry(location_id.clone()).or_insert_with(|| {
-                    location.unwrap_or_else(|| {
-                        Cow::Owned(Location::new(
-                            location_id.clone(),
-                            format!("runtime-{location_id}"),
-                            pos,
-                        ))
-                    })
-                });
-            }
+            let location_id = super::mapping::project_runtime_location(
+                sidecar,
+                seed,
+                id,
+                pos,
+                needs_locations.then_some(&mut locations),
+            );
             if id == actor || Some(id) == counterparty {
                 let mut agent = Agent::new(id, location_id, pos);
                 agent.resources = cell.state.resources.clone();
@@ -177,7 +156,7 @@ impl ViewerRuntimeLiveServer {
         let facts = RuntimePowerFacts::new(
             self.world.state(),
             &self.llm_sidecar,
-            self.seed_model.as_ref(),
+            self.seed_model.as_deref(),
             &self.snapshot_config,
             seller_agent_id,
             Some(&request.buyer_agent_id),

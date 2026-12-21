@@ -516,7 +516,8 @@ def _classify_path(
     elif path in RING_NAMESPACE_PROBE_INPUTS:
         add('actions-repo', path)
         add('rust-repo', path)
-    elif path in ('scripts/ci-required-scope.json', 'scripts/cargo-dev-architecture.json',
+    elif path in ('scripts/ci-required-scope.json', 'scripts/ci-ordinary-harness-costs.json',
+                  'scripts/cargo-dev-architecture.json',
                   'scripts/ci-h2-0.4.15-originals.json', 'scripts/ci-rustls-0.23.46-originals.json',
                   'scripts/ci-ring-0.17.14-originals.json', 'scripts/ci-ring-0.17.14-linux-namespace.json'):
         # Fixed CI policies consumed by the Python planning/architecture

@@ -707,9 +707,9 @@ class BuildAndBundles(unittest.TestCase):
         self.assertCountEqual(required_packages, [
             'oasis7_simulator', 'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_world_state', 'oasis7_world_incremental', 'oasis7_world_projection', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob', 'scenario_test_runner', 'oasis7_chain_runtime', 'oasis7_legacy_viewer_host', 'oasis7_executable_image', 'oasis7_client_cli', 'oasis7_client_dev_test_tools', 'oasis7_protocol_tools', 'oasis7_launcher_backend',
             'oasis7_ops_tools', 'oasis7_provider_local_bridge',
-            'oasis7_provider_tools', 'oasis7_viewer_runtime', 'oasis7_viewer_codec', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_observability',
+            'oasis7_provider_tools', 'oasis7_viewer_runtime', 'oasis7_viewer_codec', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_distfs_replicated', 'oasis7_observability',
             'oasis7_hosted_access',
-            'oasis7_wasm_materializer', 'oasis7_game_client', 'oasis7_browser_game_client', 'oasis7_cas', 'oasis7_formal_incremental', 'oasis7_formal_protocol',
+            'oasis7_wasm_materializer', 'oasis7_game_client', 'oasis7_browser_game_client', 'oasis7_cas', 'oasis7_formal_bft', 'oasis7_formal_incremental', 'oasis7_formal_protocol',
             'oasis7_consensus', 'oasis7_consensus_membership', 'oasis7_consensus_tendermint', 'oasis7_protected_bft_legacy', 'oasis7_node', 'oasis7_custody_core',
         ])
         self.assertIn('--tests', required)
@@ -1091,7 +1091,7 @@ class BuildAndBundles(unittest.TestCase):
                 'ordinary_artifact_partition_version': 2,
                 'ordinary_artifact_delivery_version': 2,
                 'ordinary_universal_sharding_version': 1,
-                'ordinary_harness_costs': json.loads((artifacts.ROOT / 'scripts/ci-required-scope.json').read_text())['ordinary_harness_costs'],
+                'ordinary_harness_costs': json.loads((artifacts.ROOT / 'scripts/ci-ordinary-harness-costs.json').read_text())['ordinary_harness_costs'],
                 'ordinary_controls_in_rust_baseline_version': 1,
                 'ordinary_clippy_group': 'rust_baseline',
                 'ordinary_wasm_group': 'rust_baseline',
@@ -1340,6 +1340,66 @@ class BuildAndBundles(unittest.TestCase):
                         json.loads((unpacked / receipt_name).read_bytes()),
                         merged_raw, owner, layout[owner],
                     )
+
+                # Scope=full pr-fast clean-policy round-trip: declared_fixtures covers both fixtures
+                # while needed_deferred == [] (required-tier binaries only). Archive integrity is still
+                # verified fail-closed and unused fixture directories are pruned from the unpacked bundle.
+                full_plan = {
+                    **plan,
+                    'scope': 'full',
+                    'test_policy_changed': False,
+                    'ordinary_execution_contract': {
+                        **plan['ordinary_execution_contract'],
+                        'candidate_container_eligible': True,
+                        'build_container_eligible': True,
+                    },
+                }
+                clean_bundle = root / 'bundle-full-clean'
+                clean_bundle.mkdir()
+                (clean_bundle / 'bin').mkdir()
+                (clean_bundle / 'lib').mkdir()
+                clean_manifest = {
+                    **json.loads((bundle / 'manifest.json').read_text()),
+                    'execution_plan': artifacts.fast_plan(full_plan),
+                    'binaries': {
+                        name: {
+                            **meta,
+                            'features': ['wasmtime', 'test_tier_required'] if meta['package'] == 'oasis7_runtime' else ['test_tier_required'],
+                        }
+                        for name, meta in manifest['binaries'].items()
+                    },
+                }
+                clean_manifest.pop('deferred_host_docker_wasm_fixtures', None)
+                for meta in clean_manifest['binaries'].values():
+                    src_bin = bundle / meta['path']
+                    dst_bin = clean_bundle / meta['path']
+                    dst_bin.write_bytes(src_bin.read_bytes())
+                    dst_bin.chmod(0o755)
+                with patch.object(artifacts.ProviderArtifact, 'identity', return_value=identity):
+                    artifacts._finalize_ordinary_wasm_fixtures(
+                        clean_bundle, clean_manifest, full_plan,
+                        scope='ordinary', defer_host_docker_wasm_fixtures=True,
+                    )
+                self.assertEqual(clean_manifest['deferred_host_docker_wasm_fixtures']['fixtures'], [])
+                self.assertEqual(
+                    clean_manifest['deferred_host_docker_wasm_fixtures']['declared_fixtures'],
+                    ['builtin_test_modules', 'provider_preview_wasm'],
+                )
+                (clean_bundle / 'manifest.json').write_text(json.dumps(clean_manifest, indent=2) + '\n')
+                clean_archives = root / 'archives-full-clean'
+                with patch.object(artifacts, 'required_packages', return_value=['oasis7_chain_runtime', 'oasis7_runtime', 'oasis7_viewer_runtime']):
+                    artifacts.pack_ordinary_delivery(clean_bundle, clean_archives, full_plan)
+                    unpacked_clean = root / 'unpacked-full-clean'
+                    artifacts.unpack_ordinary_delivery(
+                        clean_archives / 'common.tar.gz', clean_archives / 'native-0.tar.gz',
+                        unpacked_clean, full_plan, 'native-0', wasm_fixtures_archive=fx_archive,
+                    )
+                unpacked_clean_mf = json.loads((unpacked_clean / 'manifest.json').read_text())
+                self.assertNotIn('deferred_host_docker_wasm_fixtures', unpacked_clean_mf)
+                self.assertNotIn('preview_provider', unpacked_clean_mf)
+                self.assertNotIn('builtin_test_resources', unpacked_clean_mf)
+                self.assertFalse((unpacked_clean / artifacts.ProviderArtifact.DIRECTORY).exists())
+                self.assertFalse((unpacked_clean / artifacts.BuiltinTestArtifact.DIRECTORY).exists())
 
 
 if __name__ == '__main__':

@@ -3,15 +3,15 @@ use super::{
     BFT_FORMAL_EXECUTION_DOMAIN_V1, BFT_FORMAL_PROFILE_V1, BFT_FORMAL_PROFILE_VERSION_V1,
     BftProfileTargetV1, FormalBftExecutionCommitmentV1, verify_formal_bft_handoff_v1,
 };
-use crate::controlled_authority::formal::test_fixtures as formal_fixtures;
-use crate::controlled_authority::formal::{
-    FormalCompletionBranchV1, InitialActivationTrustV1, ProfileHandoffV1,
-    VerifiedFormalReadAnchorV1, verify_formal_qualified,
-};
 use ed25519_dalek::SigningKey;
 use oasis7_bft_protocol::v2::{
     BFT_MAX_SIGNED_MATERIAL_BYTES_V2, BFT_PROTOCOL_VERSION_V2, BftBlockV2, BftScopeV2,
     BftValidatorV2,
+};
+use oasis7_formal_fixture_support::fixtures as formal_fixtures;
+use oasis7_formal_protocol::controlled_authority::formal::{
+    FormalCompletionBranchV1, InitialActivationTrustV1, ProfileHandoffV1,
+    VerifiedFormalReadAnchorV1, verify_formal_qualified,
 };
 
 #[path = "formal_prefix_tests.rs"]

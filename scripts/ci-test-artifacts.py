@@ -4795,6 +4795,10 @@ def _merge_deferred_wasm_fixtures(bundle, manifest, wasm_fixtures_archive):
                         raise ValueError('invalid builtin file record in wasm fixtures archive')
                     expected_fx_files[exp_p] = entry['sha256']
         extract_artifact_files(archive, bundle, expected_fx_files)
+    for unused_fx in set(fx_list) - set(deferred['fixtures']):
+        unused_dir = bundle / _DEFERRED_WASM_FIXTURE_DIRS[unused_fx]
+        if unused_dir.exists():
+            shutil.rmtree(unused_dir)
     identity = {'tested_sha': manifest['tested_sha'], 'source_sha': manifest['source_sha'], 'checkout_tree_sha256': checkout_tree}
     if 'provider_preview_wasm' in deferred['fixtures']:
         checker = deferred['checkers']['provider_preview_wasm']
@@ -4868,7 +4872,7 @@ def unpack_ordinary_delivery(common, payload, bundle, plan, partition, *, diagno
         raise
 
 
-def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, expected_scope):
+def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, expected_scope, preverified_digests=None):
     if (not isinstance(shard_manifest, dict) or shard_manifest.get('schema_version') != 2 or shard_manifest.get('scope') != expected_scope
             or type(shard_manifest.get('ordinary_candidate_shard_version')) is not int
             or shard_manifest['ordinary_candidate_shard_version'] != 1 or shard_manifest.get('selection') is not None
@@ -4883,6 +4887,8 @@ def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, ex
     target_root = (ROOT / 'target').resolve()
     needed_libraries = set()
     files = []
+    pending_bin_hashes = []
+    preverified = preverified_digests if isinstance(preverified_digests, dict) else {}
     for logical in sorted(binaries):
         entry = binaries[logical]
         if (not isinstance(entry, dict) or not isinstance(logical, str) or not logical
@@ -4895,8 +4901,10 @@ def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, ex
             raise ValueError(f'invalid ordinary candidate shard executable metadata: {logical}')
         validate_profile(logical, entry, 'ordinary')
         path = ProviderArtifact.checked(root_dir, entry['path'])
-        if (digest(path) != entry['sha256'] or path.stat().st_size != entry.get('bytes') or not os.access(path, os.X_OK)):
+        if path.stat().st_size != entry.get('bytes') or not os.access(path, os.X_OK):
             raise ValueError(f'invalid ordinary candidate shard executable bytes or mode: {logical}')
+        if preverified.get(entry['path']) != entry['sha256']:
+            pending_bin_hashes.append((logical, path, entry['sha256']))
         tests = entry.get('tests', [])
         ignored = entry.get('ignored_tests', [])
         if (not isinstance(tests, list) or any(not isinstance(name, str) or not name for name in tests) or tests != sorted(set(tests))
@@ -4912,8 +4920,14 @@ def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, ex
             raise ValueError(f'invalid ordinary candidate shard binary libraries: {logical}')
         needed_libraries.update(entry_libs)
         files.append((entry['path'], entry['sha256']))
+    if pending_bin_hashes:
+        computed_bins = _digest_pairs((logical, path) for logical, path, _ in pending_bin_hashes)
+        for logical, _, expected_sha in pending_bin_hashes:
+            if computed_bins.get(logical) != expected_sha:
+                raise ValueError(f'invalid ordinary candidate shard executable bytes or mode: {logical}')
     if not needed_libraries <= set(libraries):
         raise ValueError(f'missing dynamic library dependency in {expected_scope}')
+    pending_lib_hashes = []
     for lib_name in sorted(libraries):
         lib_sha = libraries[lib_name]
         if (not isinstance(lib_name, str) or not lib_name.startswith('lib/') or len(Path(lib_name).parts) != 2
@@ -4921,9 +4935,14 @@ def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, ex
                 or re.fullmatch('[0-9a-f]{64}', lib_sha) is None):
             raise ValueError(f'invalid ordinary candidate shard library entry: {lib_name!r}')
         lib_path = ProviderArtifact.checked(root_dir, lib_name)
-        if digest(lib_path) != lib_sha:
-            raise ValueError(f'ordinary candidate shard library digest mismatch: {lib_name}')
+        if preverified.get(lib_name) != lib_sha:
+            pending_lib_hashes.append((lib_name, lib_path, lib_sha))
         files.append((lib_name, lib_sha))
+    if pending_lib_hashes:
+        computed_libs = _digest_pairs((lib_name, lib_path) for lib_name, lib_path, _ in pending_lib_hashes)
+        for lib_name, _, lib_sha in pending_lib_hashes:
+            if computed_libs.get(lib_name) != lib_sha:
+                raise ValueError(f'ordinary candidate shard library digest mismatch: {lib_name}')
     return files
 _CANDIDATE_SHARD_SCOPES = {'ordinary-candidate-runtime': 'runtime', 'ordinary-candidate-workspace': 'workspace',}
 def pack_ordinary_candidate_shard(bundle, archive_path, plan=None):
@@ -5171,7 +5190,7 @@ def merge_ordinary_candidate_shards(bundle, peer_archive, plan=None, *, defer_ho
                     raise ValueError(f'invalid {peer_label} shard archive library entry: {lib_name!r}')
                 expected_files[lib_name] = lib_sha
             extract_artifact_files(archive, peer_staging, expected_files)
-        _validate_ordinary_candidate_shard_inventory(peer_staging, peer_manifest, expected_scope=peer_scope)
+        _validate_ordinary_candidate_shard_inventory(peer_staging, peer_manifest, expected_scope=peer_scope, preverified_digests=expected_files)
         for entry in peer_manifest['binaries'].values():
             if (bundle / entry['path']).exists() or (bundle / entry['path']).is_symlink():
                 raise ValueError(f'{peer_label} shard executable collides with existing file: ' + entry['path'])
@@ -6311,13 +6330,16 @@ def _ordinary_bundle_cost_lookup(plan, manifest):
     source = plan if isinstance(plan, dict) else manifest.get('execution_plan')
     profile = source.get('ordinary_harness_costs') if isinstance(source, dict) else None
     if profile is None:
-        scope_file = ROOT / 'scripts/ci-required-scope.json'
-        if scope_file.is_file():
-            try:
-                loaded = json.loads(scope_file.read_text())
-                profile = loaded.get('ordinary_harness_costs') if isinstance(loaded, dict) else None
-            except (OSError, ValueError, TypeError):
-                profile = None
+        for rel_cfg in ('scripts/ci-ordinary-harness-costs.json', 'scripts/ci-required-scope.json'):
+            cfg_file = ROOT / rel_cfg
+            if cfg_file.is_file():
+                try:
+                    loaded = json.loads(cfg_file.read_text())
+                    profile = loaded.get('ordinary_harness_costs') if isinstance(loaded, dict) else None
+                except (OSError, ValueError, TypeError):
+                    profile = None
+                if profile is not None:
+                    break
     if profile is None:
         return {}
     try:
@@ -6326,18 +6348,7 @@ def _ordinary_bundle_cost_lookup(plan, manifest):
         return {}
     return {tuple(row[key] for key in ('package', 'target_kind', 'target_name', 'variant', 'mode', 'selector')):
             row['elapsed_ms'] for row in profile['harnesses']}
-def ordinary_v1_job_sort_key(job, binaries):
-    entry = job['_entry']
-    binary = binaries.get(job.get('binary'), {})
-    elapsed_ms = 0
-    if (binary.get('variant') == 'required' and binary.get('target_kind') == ['test']
-            and entry.get('batch') and not entry.get('skip') and not entry.get('skip_exact')):
-        hints = _DEFAULT_CAPS.get(binary.get('package'), {}).get('ordinary_v1_harness_costs', {})
-        hint = hints.get(binary.get('target'), {}) if isinstance(hints, dict) else {}
-        observed = hint.get('elapsed_ms') if isinstance(hint, dict) else None
-        if type(observed) is int and 0 < observed <= 3600000:
-            elapsed_ms = observed
-    return (-elapsed_ms, -(job['count'] or 0))
+
 
 
 # Isolate slow cases only after partition ownership and inventory validation.
@@ -6495,8 +6506,7 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                 sort_ms = max(est_ms, SLOW_RUNTIME_SCHEDULING_FLOOR_MS) if (not entry.get('batch') and entry.get('name') in SLOW_RUNTIME_CASES and binary.get('package') == SLOW_RUNTIME_PACKAGE and binary.get('target_kind') == ['lib']) else est_ms
                 return (bool(item.get('exclusive')), -sort_ms, -(item['count'] or 0), item['name'])
             jobs.sort(key=_v2_job_sort_key)
-        elif plan.get('ordinary_artifact_partition_version') == 1:
-            jobs.sort(key=lambda item: ordinary_v1_job_sort_key(item, manifest['binaries']))
+
         else:
             jobs.sort(key=lambda item: -(item['count'] or 0))
     can_use_native_runner = (

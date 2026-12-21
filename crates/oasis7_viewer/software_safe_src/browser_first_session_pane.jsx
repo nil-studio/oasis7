@@ -8,6 +8,7 @@ export function BrowserFirstSessionPane(props) {
  const [facts, setFacts] = createSignal(null), [busy, setBusy] = createSignal(false), [error, setError] = createSignal("");
  const [offerId, setOfferId] = createSignal(""), [slotId, setSlotId] = createSignal("");
  const [draft, setDraft] = createSignal(null), [consent, setConsent] = createSignal(false);
+ const [delegateBatch, setDelegateBatch] = createSignal(false);
  const [preview, setPreview] = createSignal(null), [transferKind, setTransferKind] = createSignal(""), [amount, setAmount] = createSignal("1");
  const [choice, setChoice] = createSignal("");
  let installed, generation = 0;
@@ -91,7 +92,7 @@ export function BrowserFirstSessionPane(props) {
   const result = await driver().preview({ permitId, confirmedFence: fence(), kind, selection: kind === "build"
    ? { site: claim.site_id, factory: claim.factory_id, kind: "factory.smelter.mk1" }
    : { factory: claim.factory_id, recipe: claim.recipe_id, batches: 1 } });
-  setPreview(result); setDraft(null); setConsent(false);
+  setDelegateBatch(false); setPreview(result); setDraft(null); setConsent(false);
  }
  function transferDraft() {
   const factory = facts().factory, count = Number(amount()), kind = transferKind();
@@ -109,18 +110,34 @@ export function BrowserFirstSessionPane(props) {
   const current = draft();
   await act(async () => { if (current.type === "grant") await driver().nativeGrant(current.value); else await driver().directAction(current.value); setDraft(null); });
  }
- async function executePreview(agent) {
-  if (!preview() || !consent()) return;
+ async function executePreview() {
+  if (!preview() || !consent() || disabled()) return;
+  const agent = delegateBatch();
+  if (agent && !canDelegate()) return;
   const current = preview();
   const permitId = agent ? digest("first-session-agent-one-batch", { fence: fence(), factory: current.selection.factory, recipe: current.selection.recipe })
    : digest("first-session-player-action", { fence: fence(), context: current.contextOperationId });
   await act(async () => {
+   // A lost result must not let the other route resubmit this quote.
+   setPreview(null);
    if (agent) await driver().start({ delegation: { permitId, selection: current.selection, contextOperationId: current.contextOperationId } });
    else await driver().directAction({ permitId, confirmedFence: current.confirmedFence, selection: current.selection, contextOperationId: current.contextOperationId });
-   setPreview(null);
   });
  }
- const modelReady = () => { state(); return driver()?.modelSession.snapshot().checked === true; };
+ const firstBatch = () => preview()?.selection.kind === "first_production" && !facts()?.first;
+ const canDelegate = () => {
+  if (!firstBatch()) return false;
+  state();
+  const model = driver()?.modelSession?.snapshot();
+  return model?.checked === true && model.hasKey === true;
+ };
+ function changeExecution(agent) {
+  setConsent(false);
+  setDelegateBatch(agent);
+ }
+ createEffect(() => {
+  if (delegateBatch() && !canDelegate()) changeExecution(false);
+ });
  const previewExpired = (pending) => {
   try { return pending.context?.valid_until_tick !== undefined && BigInt(facts().tick) > BigInt(pending.context.valid_until_tick); } catch { return false; }
  };
@@ -130,7 +147,7 @@ export function BrowserFirstSessionPane(props) {
   <h3>{tr("你的第一座工厂", "Your first factory")}</h3>
   <p>{tr("原料是生产投入，电力是每次行动的成本；授权规定 Agent 能操作哪些对象。请求确认、世界作业受理与产品结算分别核对。", "Materials are production inputs; electricity pays for actions. Authority determines which objects the Agent may operate. Request confirmation, job admission and product settlement are checked separately.")}</p>
   <button type="button" disabled={disabled()} onClick={() => void act(refresh)}>{tr("读取当前资源与作业", "Read current resources and jobs")}</button>
-  <Show when={!state()?.ready}><p>{tr("先在上方核对任务并登记执行身份。领取、授权、建厂和补料都不需要模型 Key。", "Verify the task and register the executor above. Claiming, granting authority, building and supplying materials do not require a model key.")}</p></Show>
+  <Show when={!state()?.ready}><p>{tr("先在上方核对任务并登记执行身份。你可以不用模型 Key，自己领取、授权、建厂、补料并提交首批生产。", "Verify the task and register the executor above. You can claim, authorize, build, supply and submit your first batch without a model key.")}</p></Show>
   <Show when={facts()}>
    <p>{tr("当前电力", "Current electricity")}: {facts()?.electricity ?? "—"}<br />{tr("我持有的材料", "Materials I hold")}: {readable(facts()?.agentMaterials)}</p>
    <For each={facts()?.openPreviews ?? []}>{(pending) => <div class="stack">
@@ -210,11 +227,16 @@ export function BrowserFirstSessionPane(props) {
     <h4>{tr("正式报价", "Authenticated quote")}</h4>
     <p>{preview()?.selection.kind === "first_production" ? tr("这座冶炼厂：铁锭 1 批", "This smelter: one iron-ingot batch") : tr("建造这座冶炼厂", "Build this smelter")}<br />{tr("完整投入上限", "Full input limit")}: {readable(preview()?.selection.maxConsume)} · {tr("电力上限", "Electricity limit")}: {preview()?.selection.maxElectricity}</p>
     <Show when={preview()?.selection.kind === "first_production"}><p>{tr("本次仅铁锭配方 1 批。原件一旦保存就消耗这次许可；等待、未知或拒绝都不会改造另一批。世界回执确认后继续看产品结算。", "This permits one iron-ingot batch. Saving the original spends this permission. Pending, unknown or rejected results never create another batch. Check product settlement after the request receipt.")}</p></Show>
-    <label><input type="checkbox" checked={consent()} onChange={(event) => setConsent(event.currentTarget.checked)} />{preview()?.selection.kind === "first_production" && !facts()?.first ? tr("我确认这份报价及当前任务；模型代办会在我的供应商账号计费", "I confirm this quote and current task; model delegation charges my provider account") : tr("我确认这份报价和这次玩家操作", "I confirm this quote and this player action")}</label>
-    <Show when={preview()?.selection.kind === "first_production" && !facts()?.first} fallback={<button type="button" disabled={disabled() || !consent()} onClick={() => void executePreview(false)}>{tr("由我提交这次操作", "Submit this action myself")}</button>}>
-     <button type="button" disabled={disabled() || !consent() || !modelReady()} onClick={() => void executePreview(true)}>{tr("让 Agent 只代办这一批", "Let the Agent handle only this batch")}</button>
-     <p>{tr("先在下方配置并检查模型连接。真正调用模型后才记作 Agent 代办。", "Configure and check the model connection below. Agent delegation is recorded only after a real model invocation.")}</p>
+    <Show when={firstBatch() && driver()?.modelSession}>
+     <Show when={canDelegate()} fallback={<p>{tr("可以自己提交首批。若想委托 Agent，请先配置并检查模型连接。", "You can submit this batch yourself. To delegate, configure and check a model connection first.")}</p>}>
+      <label>{tr("本批执行方式", "Batch execution")}<select value={delegateBatch() ? "agent" : "player"} disabled={disabled()} onChange={(event) => changeExecution(event.currentTarget.value === "agent")}>
+       <option value="player">{tr("自己提交", "Submit myself")}</option>
+       <option value="agent">{tr("委托 Agent（模型计费）", "Delegate to Agent (paid model)")}</option>
+      </select></label>
+     </Show>
     </Show>
+    <label><input type="checkbox" checked={consent()} disabled={disabled()} onChange={(event) => setConsent(event.currentTarget.checked)} />{delegateBatch() ? tr("我确认这份报价及当前任务；模型代办会在我的供应商账号计费", "I confirm this quote and current task; model delegation charges my provider account") : tr("我确认这份报价和这次玩家操作", "I confirm this quote and this player action")}</label>
+    <button type="button" disabled={disabled() || !consent()} onClick={() => void executePreview()}>{delegateBatch() ? tr("让 Agent 只代办这一批", "Let the Agent handle only this batch") : tr("由我提交这次操作", "Submit this action myself")}</button>
    </Show>
    <Show when={state()?.submissionState}><p role="status">{tr("请求结果", "Request result")}: {({ committed: tr("已确认", "Confirmed"), rejected: tr("已拒绝", "Rejected"), expired: tr("已过期", "Expired"), pending: tr("待确认", "Pending"), unknown: tr("未知，需查询原件", "Unknown; look up the original") })[state()?.submissionState] || tr("待核对", "Unverified")} · {state()?.agentDelegated ? tr("已调用模型的 Agent 代办", "Agent work after model invocation") : tr("玩家直接操作", "Direct player action")}<br />{tr("请求确认后，继续以上方世界事实核对建成或产出。", "After request confirmation, check the world facts above for construction or product settlement.")}</p></Show>
    <Show when={state()?.modelNote}><p>{tr("Agent 的判断（建议，结果以世界事实为准）", "Agent assessment (advice; world facts determine the result)")}: {state()?.modelNote}</p></Show>

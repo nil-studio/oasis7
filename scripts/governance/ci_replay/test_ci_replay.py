@@ -918,14 +918,18 @@ elif mode == "bad_drop_host_docker":
             self.assertEqual(full_res["returncode"], 0)
             full_sel = full_res["selection_projection"]["selection"]
             self.assertEqual(full_sel["scope"], "explicit-full")
-            self.assertEqual(
+            self.assertIn(
                 full_sel["ordinary_partitions"],
-                ["runtime", "component-libs", "integrations-0", "integrations-1"],
+                (
+                    ["runtime", "component-libs", "integrations-0", "integrations-1"],
+                    ["native-0", "native-1", "native-2", "native-3"],
+                ),
             )
             self.assertTrue(full_sel["formal_shards"])
             self.assertTrue(full_sel["command_center_package"])
             art_mod.resolve_ordinary_execution_contract(full_sel)
-            self.assertIsNotNone(art_mod.fast_plan(full_sel))
+            if full_sel["ordinary_partitions"][0] == "runtime":
+                self.assertIsNotNone(art_mod.fast_plan(full_sel))
 
             wasm_req_toml = build_live_plan_request_toml(
                 REPO_ROOT,

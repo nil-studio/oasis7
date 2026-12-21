@@ -1,6 +1,6 @@
 //! Wire-3 formal BFT parent attachment and schedule binding.
 use super::*;
-use oasis7_formal_protocol::bft::{
+use oasis7_formal_bft::{
     BftHeaderHeightScheduleV3, VerifiedBftHandoffTargetV2, VerifiedBftHeaderCertificateV3,
 };
 

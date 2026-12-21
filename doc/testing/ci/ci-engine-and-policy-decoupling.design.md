@@ -3,7 +3,7 @@
 - 状态：active execution contract（主架构已由 [#7344][r1] 与 [#7471][r2] 合入生效，残余棘轮与退役死代码收口由 [#7563][r3] 承接）
 - 专业 owner：`repository_health_engineer`；安全、受信基线与容器隔离边界经独立审读闭环
 - 固定审读基线：`nil-studio/oasis7@e1d796bdc71e42f0627ac2e53e38813c6f8f266c`
-- 上游要求：[PR 快速反馈与四小时完整回归][r4]、[未登记路径门禁][r5]
+- 上游要求：[CI 控制面引擎、独立基础包与构建产物需求](ci-control-plane-and-artifacts.prd.md#req-ci-eng-001)、[PR 快速反馈与四小时完整回归][r4]、[未登记路径门禁][r5]
 - 配套设计：[CI 分级执行设计](ci-tiered-execution.design.md)、[PR 快速反馈与周期完整回归分册](ci-pr-fast-and-periodic-full-design.md)、[CI 基础镜像](ci-base-images.design.md)
 - 通用流程权威：[开发流程规范](../../engineering/workflow/source-of-truth.md)、[测试手册](../../../testing-manual.md#local-check-entry)
 
@@ -46,6 +46,7 @@
 
 | 上游条款（`path#fragment`） | 本设计条款（`#anchor`） | 具体 obligation 与适用条件 | 验证方法与证据 | 未覆盖范围与产品适用性 |
 | --- | --- | --- | --- | --- |
+| Trace refs: `O7-REQ-5a8a5112-cacd-4e72-aa09-e64b37d68916`；[REQ-CI-ENG-001](ci-control-plane-and-artifacts.prd.md#req-ci-eng-001) | [三层解耦架构](#three-layer-architecture) | 维护 L1 `tools/oasis7-ci` 零业务字面量引擎、L2 `package_capabilities` 双域能力注册表与 L3 双物化执行契约，并通过 `r1-audit` 阻断业务标识回流 | CLI、投影与零耦合审计单测：[`tools/oasis7-ci/tests/cli_contracts.rs`][r7]、[`tools/oasis7-ci/tests/plan_projection_contracts.rs`][r8]、[`tools/oasis7-ci/tests/security_regressions.rs`](../../../tools/oasis7-ci/tests/security_regressions.rs) | 产品适用性：N/A；reason=CI 原生规划引擎三层解耦与零业务耦合门禁；scope=`tools/oasis7-ci`、`selection.json` 与执行侧契约读取 |
 | Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归][r4] | [三层解耦架构](#three-layer-architecture) | 剥离零业务标识的纯机制引擎层（`tools/oasis7-ci/src/`），同时切断 `ci-test-artifacts.py` 与 `ci-tests.sh` 对规划引擎的代码耦合依赖 | 契约集成测试与导入隔离审查：[`tools/oasis7-ci/tests/cli_contracts.rs`][r7]、[`tools/oasis7-ci/tests/plan_projection_contracts.rs`][r8]、[`scripts/tests/ci-support-profiles.test.py`][r9] | 产品适用性：N/A；reason=纯 CI 控制面架构分层与通用引擎抽离，不涉及游戏规则、玩家客户端或世界状态；scope=CI 原生 Rust 规划引擎（`tools/oasis7-ci`）、产物执行器与 shell 驱动。Hosted 十分钟 P95 由生产窗口遥测独立验收 |
 | Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归][r4] | [声明式能力契约](#capability-schema-contract) | 以 `<pkg>` 为唯一主键建立可组合 `package_capabilities` 注册表（保留双域包语义）并定义跨版本包增删改名配对规则 | 双域与包增删改名正反例契约测试：[`tools/oasis7-ci/tests/cli_contracts.rs`][r7]、[`tools/oasis7-ci/tests/planner_r4_replay_contracts.rs`][r10] | 产品适用性：N/A；reason=CI 包级能力声明、双域覆盖与跨版本拓扑配对治理；scope=`scripts/ci-required-scope.json` 与 `tools/oasis7-ci/src/plan_schema.rs` |
 | Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归][r4] | [显式执行契约](#explicit-execution-contract) | 物化 `ordinary_execution_contract` 与 `workspace_support_execution_contract`，对齐 `rust.yml` 容器路由、`ci-test-artifacts.py` 与 `ci-tests.sh` 并执行独立重放基准校验 | 产物、容器路由与 support 回归测试：[`scripts/tests/ci-formal-process.test.py`](../../../scripts/tests/ci-formal-process.test.py)、[`scripts/tests/ci-workflow.test.py`][r11] | 产品适用性：N/A；reason=CI 规划产物到工作流、产物执行器及 support 驱动的内部契约治理；scope=`selection.json`、`rust.yml`、`ci-test-artifacts.py`、`ci-tests.sh` |
@@ -160,7 +161,7 @@ flowchart TD
    - [`scripts/ci-full-result.py`][r13] 与 `oasis7-ci full-result definition-digest` 计算 `DefinitionDigest` 时，除哈希既有策略清单（含 `ci/policy.toml`、`scripts/governance/ci_launcher/oasis7_ci_launcher.py` 等存在性感知）外，通过 `git ls-tree -r "${revision}" -- tools/oasis7-ci third_party/oasis7-ci` 按路径字典序纳入全部原生引擎文件 blob（旧提交无对应目录时树查询为空，历史摘要保持兼容）。
 
 4. **控制面归属与 Rust 集成契约 / Python 治理测试登记**：
-   - `tools/oasis7-ci/**`、`third_party/oasis7-ci/**` 与 `ci/policy.toml` 归入共享总控路径（禁止登记进窄化豁免表 `scoped_control_paths`）；[`tools/oasis7-ci/tests/cli_contracts.rs`][r7]、[`tools/oasis7-ci/tests/plan_projection_contracts.rs`][r8] 等 18 个原生 Rust 集成契约测试套件通过 `cargo test --manifest-path tools/oasis7-ci/Cargo.toml --locked` 校验 CLI 协议、双契约投影、门禁裁决、R1 零业务耦合与路径安全回归。
+   - `tools/oasis7-ci/**`、`third_party/oasis7-ci/**` 与 `ci/policy.toml` 归入共享总控路径（禁止登记进窄化豁免表 `scoped_control_paths`）；[`tools/oasis7-ci/tests/cli_contracts.rs`][r7]、[`tools/oasis7-ci/tests/plan_projection_contracts.rs`][r8] 与 `phase4_atomic_multicore.rs` 等 19 个原生 Rust 集成契约测试套件通过 `cargo test --manifest-path tools/oasis7-ci/Cargo.toml --locked` 校验 CLI 协议、双契约投影、门禁裁决、R1 零业务耦合与路径安全回归。
    - 活跃 Python 控制脚本继续遵循 `scoped_control_paths` 与 `python_control_contracts` 键集合对齐不变量，并配合 [`scripts/tests/ci-workflow.test.py`][r11] 的 `set(EVOLVING_POLICY_TESTS) <= set(FIXED_TESTS)` 红线执行“固定 BASE 安全红线子集 + 候选完整回归”分层。
 
 5. **配置项双层权限分级与分层同树拓扑配对规则**：

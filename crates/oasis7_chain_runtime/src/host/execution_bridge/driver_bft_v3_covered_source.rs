@@ -56,14 +56,8 @@ pub(in super::super) fn hold_completed_local_publication(
         return Err("first Ready original ledger differs from original H".into());
     }
     let basename = super::private_store::source_activation::pending_original_basename(input)?;
-    let original = read_authenticated_original(
-        &ledger,
-        store,
-        binding,
-        attestor,
-        marker,
-        Some(&basename),
-    )?;
+    let original =
+        read_authenticated_original(&ledger, store, binding, attestor, marker, Some(&basename))?;
     original.verify_completed_local_publication(input, store, expected_identity, deadline)?;
     ledger.verify_carriers()?;
     Ok(Box::new(ledger))

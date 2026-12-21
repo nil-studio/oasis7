@@ -3,7 +3,7 @@
 - 主责：`producer_system_designer` 维护跨内容类型的制作范围与取舍；各内容作者、视觉设计、Viewer／Runtime 集成、发行维护者与 QA 维护自己的源、消费者和验收。
 - 生命周期：`active`。本文是非代码内容的制作与交接设计，不是新的玩法、采购批准或发行授权。
 - 源审读基线：`f4f8e1bb1be6cb9746ea767af3bdf71204e347e3`。下列数量是该版本的有界源盘点，实际候选、取得授权和生产成本分别取证。
-- 上游：[游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)、[非代码交付索引](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-deliverable-index)与[规模化制作证据](../../engineering/doc-governance/product-documentation-standard.design.md#content-scale-evidence)。操作方法见[配套手册](content-production-and-rights.manual.md#scope)。
+- 上游：[游戏设计领域覆盖][r3]、[非代码交付索引](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-deliverable-index)与[规模化制作证据][r2]。操作方法见[配套手册](content-production-and-rights.manual.md#scope)。
 
 ## 1. 问题、目标与范围
 
@@ -19,25 +19,25 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 区分内容单元、变体、源文件、导出和实际消费，不漏掉相邻入口 | [制作单元与范围](#production-scope) | 原内容目录、产品范围和实际消费者 | 产品层 N/A；理由：组织既有生产输入，不新增功能；范围：制作单元与来源定位。文件数量不证明游戏内容完整。 |
-| [非代码交付索引](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-design-deliverables)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 来源、编辑版本、取得材料及复用／署名边界可定位 | [来源与权利](#source-and-rights) | 制作方、依赖维护者、发行维护者 | 产品层 N/A；理由：来源交接不新增玩家功能；范围：本专题来源与权利资料。未取得授权材料不由文档、Git 作者或根许可代签。 |
-| [内容生产与交接](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-design-deliverables)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 按内容类型交接可编辑源、规格、转换和实际采用结果 | [类型交接](#production-handoff) | 原内容作者、构建与导入 owner、QA | 产品层 N/A；理由：制作协作不新增玩家功能；范围：内容制作与接收交接。不新增加载器、构建协议或世界写入权限。 |
-| [候选内容组合](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-design-deliverables)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 内容替换后仍能核对源、导出、实际消费与受影响证据 | [变更与候选](#change-and-candidate) | 原构建／发行记录、资源清单与加载证明 | 产品层 N/A；理由：交付关联不新增玩家功能；范围：受影响内容与候选绑定。固定文件版本不证明部署、可玩性或已有世界迁移。 |
-| [制作范围与维护](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-design-deliverables)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 有明确数量单位、复杂度、角色能力、外包边界与范围取舍 | [生产选择与人员](#production-selection) | 产品与制作 owner、实际投入和报价范围 | 产品层 N/A；理由：生产安排不新增玩家功能；范围：已有内容的批次与角色输入。不决定未采纳内容，不承诺人数或工期。 |
-| [规模化制作证据](../../engineering/doc-governance/product-documentation-standard.design.md#content-scale-evidence) | 初次建立、重复制作、集成／验证、返工、维护和等待成本分开核算 | [成本与容量](#cost-and-capacity) | 原制作记录、适用样本和报价 | 产品层 N/A；理由：成本核算不新增玩家功能；范围：本专题制作成本与容量。假设算例不成为实测、市场价格或预算批准。 |
+| [游戏设计领域覆盖][r3]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 区分内容单元、变体、源文件、导出和实际消费，不漏掉相邻入口 | [制作单元与范围][r12] | 原内容目录、产品范围和实际消费者 | 产品层 N/A；理由：组织既有生产输入，不新增功能；范围：制作单元与来源定位。文件数量不证明游戏内容完整。 |
+| [非代码交付索引][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 来源、编辑版本、取得材料及复用／署名边界可定位 | [来源与权利][r10] | 制作方、依赖维护者、发行维护者 | 产品层 N/A；理由：来源交接不新增玩家功能；范围：本专题来源与权利资料。未取得授权材料不由文档、Git 作者或根许可代签。 |
+| [内容生产与交接][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 按内容类型交接可编辑源、规格、转换和实际采用结果 | [类型交接][r9] | 原内容作者、构建与导入 owner、QA | 产品层 N/A；理由：制作协作不新增玩家功能；范围：内容制作与接收交接。不新增加载器、构建协议或世界写入权限。 |
+| [候选内容组合][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 内容替换后仍能核对源、导出、实际消费与受影响证据 | [变更与候选][r7] | 原构建／发行记录、资源清单与加载证明 | 产品层 N/A；理由：交付关联不新增玩家功能；范围：受影响内容与候选绑定。固定文件版本不证明部署、可玩性或已有世界迁移。 |
+| [制作范围与维护][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 有明确数量单位、复杂度、角色能力、外包边界与范围取舍 | [生产选择与人员][r8] | 产品与制作 owner、实际投入和报价范围 | 产品层 N/A；理由：生产安排不新增玩家功能；范围：已有内容的批次与角色输入。不决定未采纳内容，不承诺人数或工期。 |
+| [规模化制作证据][r2] | 初次建立、重复制作、集成／验证、返工、维护和等待成本分开核算 | [成本与容量][r11] | 原制作记录、适用样本和报价 | 产品层 N/A；理由：成本核算不新增玩家功能；范围：本专题制作成本与容量。假设算例不成为实测、市场价格或预算批准。 |
 
 ### 2.2 既有专业合同与技术边界
 
 本专题只承接制作信息与证据组织，产品层适用性限于表中说明。玩家体验及规则继续沿各行实际内容的原 authority，不借制作 N/A 排除声音、可访问性、多人或持续世界的玩家义务。
 
-运行内容的身份、加载、安全和恢复分别依赖[工业内容交接](industrial-native-content-delivery.design.md#content-change-handoff)、[WASM 输入闭包](../../world-runtime/wasm/wasm-deterministic-build-pipeline.design.md#build-source-input-rule)、[场景来源与消费](../../world-simulator/scenario/asteroid-scenario-content-delivery.design.md#provenance-and-candidate)、[Viewer 源与构建](../../world-simulator/viewer/viewer-world-visual-content-delivery.design.md#content-source-delivery)及[官网发布与纠正](../../site/github-pages/public-site-discovery-validation.manual.md#内容发布与纠正)。本文不改这些技术合同；需要改变加载、持久状态或权限时，由原 owner 先补相应设计与消费者。
+运行内容的身份、加载、安全和恢复分别依赖[工业内容交接][r5]、[WASM 输入闭包](../../world-runtime/wasm/wasm-deterministic-build-pipeline.design.md#build-source-input-rule)、[场景来源与消费](../../world-simulator/scenario/asteroid-scenario-content-delivery.design.md#provenance-and-candidate)、[Viewer 源与构建](../../world-simulator/viewer/viewer-world-visual-content-delivery.design.md#content-source-delivery)及[官网发布与纠正][r4]。本文不改这些技术合同；需要改变加载、持久状态或权限时，由原 owner 先补相应设计与消费者。
 
 ## 3. 制作范围、源与交付关系
 
 <a id="production-scope"></a>
 ### 3.1 当前可复核的制作单元
 
-以下是源审读基线的分类入口，不是另一份全仓资产状态表。新增或修改内容仍更新原目录／manifest；本文只维护计数口径和跨类型边界。按手册 [CP-SCOPE](content-production-and-rights.manual.md#cp-scope) 可以复核文件集合与目录数量。
+以下是源审读基线的分类入口，不是另一份全仓资产状态表。新增或修改内容仍更新原目录／manifest；本文只维护计数口径和跨类型边界。按手册 [CP-SCOPE][r6] 可以复核文件集合与目录数量。
 
 | 内容类型与原入口 | 基线可核数量及单位 | 制作真值与实际交付边界 |
 | --- | --- | --- |
@@ -85,12 +85,12 @@
 
 | 制作类型 | 制作方交付 | 消费方核验与结束条件 |
 | --- | --- | --- |
-| 配方／工厂／WASM 内容 | 原 canonical ID、用途、内容源、版本、依赖、源解释和原产物身份 | 沿[工业交接](industrial-native-content-delivery.design.md#content-change-handoff)核 native／module-backed 差异、完整输入／主副产物和初态；沿原 WASM pipeline 重建实际依赖闭包。文件交齐不证明世界当前可执行。 |
+| 配方／工厂／WASM 内容 | 原 canonical ID、用途、内容源、版本、依赖、源解释和原产物身份 | 沿[工业交接][r5]核 native／module-backed 差异、完整输入／主副产物和初态；沿原 WASM pipeline 重建实际依赖闭包。文件交齐不证明世界当前可执行。 |
 | 场景与生成输入 | 具体 JSON 或程序构造入口、有效配置、seed／profile、预期用途与生成约束 | 沿[场景导入](../../world-simulator/scenario/asteroid-scenario-content-delivery.design.md#editing-source-and-import)核实际初态和消费者保留；原来源绑定、生成品质与当前玩家开局仍分别验收。 |
 | 程序化图形 | 原内容键与表达意图、编辑源、已知／未知对照、语言和字号等组合依赖 | 沿[视觉交接](../../world-simulator/viewer/viewer-world-visual-content-delivery.design.md#content-change-handoff)构建 bridge，核实际加载、标记语义、文本等价与目标环境；不要求伪造独立贴图源。 |
 | Viewer 功能提示音 | S00／S01／S02 的数值配方、生成器版本、参考声波及来源资料 | 沿[音频交付](../../world-simulator/viewer/viewer-audio-content-delivery.design.md#audio-delivery-handoff)核实际合成消费者、事件与当前身份、静音等价和目标设备试听；参考 WAV 与运行实时合成字节分别识别，配方本身不证明听感。 |
 | 文案、双语、帮助与静态稿 | 原语义／状态、源文本、适用语言和入口、SVG 或原生文件、字体／资源依赖；保留参数与否定句 | 按[本地化手册](../../world-simulator/viewer/viewer-localization-and-context-help.manual.md)与原交互来源核正常／失败／返回、窄屏和可访问性。参考稿、译文和实际集成分别记录；图稿里的示例值不得进入世界事实。 |
-| 官网／小说／传播内容 | 原正文、素材源／导出、语言、provenance、署名与引用；新稿与已发布版本可区分 | 按[Site 发布与纠正](../../site/github-pages/public-site-discovery-validation.manual.md#内容发布与纠正)核详情、摘要、列表／RSS、双语与旧链接；小说继续保留原阅读单元，不转成玩法权威。 |
+| 官网／小说／传播内容 | 原正文、素材源／导出、语言、provenance、署名与引用；新稿与已发布版本可区分 | 按[Site 发布与纠正][r4]核详情、摘要、列表／RSS、双语与旧链接；小说继续保留原阅读单元，不转成玩法权威。 |
 | 外部资产与字体 | 所选文件版本、来源及用途依据、编辑／输出规格、署名／notice、修改限制和实际交接范围 | 原集成 owner 核目标入口、打包、fallback 和受影响内容；需要安装、下载、采购或改造加载器时沿原任务处理，不把收到文件当作已可用。 |
 
 共享模板、palette、术语表和同一二进制源由一个写入者合并；可独立的语义单元、文案包或素材包按原目录拆分。冲突在源解决，再由原工具重新导出；不在生成 WASM、bundle 或 raster 上补丁式消除冲突。文件重命名、拆分、复用和退役均应核对全部真实消费者，而非只核文档链接。
@@ -174,12 +174,12 @@ C   = Σ_r (H_r × P_r) + C_tool + C_vendor + C_other
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [制作单元与范围](#production-scope) | 计数可重算，源／内容／导出／消费者单位分开 | [CP-SCOPE](content-production-and-rights.manual.md#cp-scope)；固定源码与原目录，静态盘点 | 原 PR 的版本、集合摘要和语义审读 | 不证明运行状态、全游戏分母或所有模块内容完整。 |
-| [非代码交付索引](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-design-deliverables)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [来源与权利](#source-and-rights) | 对实际用途定位源与权利材料，未知项保留真实采用边界 | [CP-RIGHTS](content-production-and-rights.manual.md#cp-rights)；所选文件／依赖／来源的固定版本 | 原制作入口的资料定位与审阅结论 | 不补造缺失授权，不以静态扫描或元数据代签法律或发行结论。 |
-| [内容生产与交接](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-design-deliverables)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [类型交接](#production-handoff) | 制作方与消费方各自能确认输入和实际采用结果 | [CP-HANDOFF](content-production-and-rights.manual.md#cp-handoff)；选定真实类型与目标入口 | 原 Task／PR 的源、导出、实际接收及缺口 | 文档推演不证明已导入、构建或目标品质。 |
-| [候选内容组合](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-design-deliverables)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [变更与候选](#change-and-candidate) | 一项变更能追到实际消费者、重建／重验与旧证据边界 | [CP-CHANGE](content-production-and-rights.manual.md#cp-change)；原变更及新候选 | 原构建／发行与专业验证记录 | 旧截图或同名文件不能证明新的消费组合。 |
-| [制作范围与维护](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-design-deliverables)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [生产选择与人员](#production-selection) | 数量、复杂度、角色覆盖和外包包的实际义务可核 | [CP-PLAN](content-production-and-rights.manual.md#cp-plan)；实际范围与可用输入 | 原制作／报价记录和被采纳的范围决定 | 职能划分不证明人员到位、采购授权或排期可行。 |
-| [规模化制作证据](../../engineering/doc-governance/product-documentation-standard.design.md#content-scale-evidence) | [成本与容量](#cost-and-capacity) | 成本不重复计入，等待／实测／假设与维护可区分 | [CP-COST](content-production-and-rights.manual.md#cp-cost)；假设算例用于公式审查，生产结论使用真实代表样本 | 原 PR 的算术审查；实际制作记录的输入、费用和容量依据 | 31 人时算例不证明项目产能、预算或任何真实交付。 |
+| [游戏设计领域覆盖][r3]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [制作单元与范围][r12] | 计数可重算，源／内容／导出／消费者单位分开 | [CP-SCOPE][r6]；固定源码与原目录，静态盘点 | 原 PR 的版本、集合摘要和语义审读 | 不证明运行状态、全游戏分母或所有模块内容完整。 |
+| [非代码交付索引][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [来源与权利][r10] | 对实际用途定位源与权利材料，未知项保留真实采用边界 | [CP-RIGHTS](content-production-and-rights.manual.md#cp-rights)；所选文件／依赖／来源的固定版本 | 原制作入口的资料定位与审阅结论 | 不补造缺失授权，不以静态扫描或元数据代签法律或发行结论。 |
+| [内容生产与交接][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [类型交接][r9] | 制作方与消费方各自能确认输入和实际采用结果 | [CP-HANDOFF](content-production-and-rights.manual.md#cp-handoff)；选定真实类型与目标入口 | 原 Task／PR 的源、导出、实际接收及缺口 | 文档推演不证明已导入、构建或目标品质。 |
+| [候选内容组合][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [变更与候选][r7] | 一项变更能追到实际消费者、重建／重验与旧证据边界 | [CP-CHANGE](content-production-and-rights.manual.md#cp-change)；原变更及新候选 | 原构建／发行与专业验证记录 | 旧截图或同名文件不能证明新的消费组合。 |
+| [制作范围与维护][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [生产选择与人员][r8] | 数量、复杂度、角色覆盖和外包包的实际义务可核 | [CP-PLAN](content-production-and-rights.manual.md#cp-plan)；实际范围与可用输入 | 原制作／报价记录和被采纳的范围决定 | 职能划分不证明人员到位、采购授权或排期可行。 |
+| [规模化制作证据][r2] | [成本与容量][r11] | 成本不重复计入，等待／实测／假设与维护可区分 | [CP-COST](content-production-and-rights.manual.md#cp-cost)；假设算例用于公式审查，生产结论使用真实代表样本 | 原 PR 的算术审查；实际制作记录的输入、费用和容量依据 | 31 人时算例不证明项目产能、预算或任何真实交付。 |
 
 ## 12. 决策与剩余风险
 
@@ -188,3 +188,16 @@ C   = Σ_r (H_r × P_r) + C_tool + C_vendor + C_other
 当前仍需补齐的材料包括 Launcher 字体的实际取得／分发依据、Bevy 固定依赖的实际字体与 notice、各外部／生成图像的源与适用授权，以及具体候选加载和目标品质。它们分别由原资产／依赖／发行 owner 在采用或阶段验收时解决。现有声明不足时选择补证、换源或收窄该项实际用途，不能在汇总里将未知项视为通过。
 
 整游戏目标规模、具体人员／外包与货币预算尚无本文所需的全部输入；此处给出了实际内容基线、范围选择、可计算的成本模型和方法，未宣布预算已核定。扩大类别或数量前使用适用的代表性制作、集成、验证和变更记录；仍未覆盖的复杂度保留为风险。局部文档完整、源文件存在及工具可运行，都不能单独得出 GD-18／GD-20 或规模化制作已经完成。
+
+[r1]: ../../engineering/doc-governance/doc-structure-standard.design.md#non-code-design-deliverables
+[r2]: ../../engineering/doc-governance/product-documentation-standard.design.md#content-scale-evidence
+[r3]: ../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage
+[r4]: ../../site/github-pages/public-site-discovery-validation.manual.md#内容发布与纠正
+[r5]: industrial-native-content-delivery.design.md#content-change-handoff
+[r6]: content-production-and-rights.manual.md#cp-scope
+[r7]: #change-and-candidate
+[r8]: #production-selection
+[r9]: #production-handoff
+[r10]: #source-and-rights
+[r11]: #cost-and-capacity
+[r12]: #production-scope

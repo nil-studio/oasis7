@@ -8,7 +8,7 @@ use super::super::super::super::{
     controlled_capture, formal_business_package, formal_native_environment, formal_package,
 };
 use super::*;
-use oasis7_world_service::{CanonicalIntentResultV1, formal_result::FormalBusinessResultTreeV1};
+use oasis7_bft_protocol::v2::{BFT_MAX_ACTIONS_CBOR_BYTES_V2, BFT_PROTOCOL_VERSION_V2};
 use oasis7_consensus::tendermint_v2::{
     BFT_FORMAL_EXECUTION_DOMAIN_V1, BftHeightProposerScheduleV2, BftProfileTargetV1,
     FormalBftExecutionCommitmentV1, VerifiedBftHandoffTargetV1, verify_commit_certificate_token_v2,
@@ -22,8 +22,8 @@ use oasis7_distfs::controlled_authority::{
     replicated_protocol::{ArtifactRole, ClosedRecord},
 };
 use oasis7_node::{BftBlockV2, BftCommitCertificateV2, BftScopeV2};
-use oasis7_bft_protocol::v2::{BFT_MAX_ACTIONS_CBOR_BYTES_V2, BFT_PROTOCOL_VERSION_V2};
 use oasis7_runtime::{LocalCasStore, World as RuntimeWorld, blake3_hex};
+use oasis7_world_service::{CanonicalIntentResultV1, formal_result::FormalBusinessResultTreeV1};
 use serde::Serialize;
 use std::path::Path;
 use std::sync::Arc;
@@ -485,7 +485,7 @@ struct FormalCandidateContext<'a> {
     parent_result_tree: &'a FormalBusinessResultTreeV1,
     identity: &'a oasis7_formal_protocol::controlled_authority::formal::FormalWorldIdentityV1,
     business_reader: &'a formal_business_package::SharedBusinessReader,
-    prefix: Option<&'a oasis7_formal_protocol::bft::VerifiedFormalBftPrefixV1>,
+    prefix: Option<&'a oasis7_formal_bft::VerifiedFormalBftPrefixV1>,
 }
 
 fn execute_formal_candidate(

@@ -150,7 +150,7 @@ fn runtime_fragment_refill_preview_does_not_classify_unknown_service_projection_
     let (kernel, _) =
         crate::simulator::initialize_kernel(config, init).expect("initialize fragment seed");
     assert!(!kernel.model().chunk_resource_budgets.is_empty());
-    server.seed_model = Some(kernel.model().clone());
+    server.seed_model = Some(kernel.model().clone().into());
     let error_with_seed = server
         .handle_fragment_refill_preview(request)
         .expect_err("a startup seed is not an authoritative service resource projection");

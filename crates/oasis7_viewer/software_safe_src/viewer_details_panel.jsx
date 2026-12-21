@@ -95,6 +95,10 @@ export function DetailsPanel(props) {
       <Show when={viewerRuntimeConfig().orthogonalContinue}>
         <BrowserOrthogonalContinue locale={locale} />
       </Show>
+      <Show when={!viewerRuntimeConfig().browserGameClient && viewerRuntimeConfig().deploymentMode === "hosted_public_join"}>
+        <p role="status">{tr(locale(), "当前部署未提供正式浏览器操作入口。请让部署方核对世界配置、玩家登记、所有者和执行权限。",
+          "Browser gameplay is unavailable here. Ask the operator to verify the world configuration, participant entry, owner and executor permissions.")}</p>
+      </Show>
       <Show when={viewerRuntimeConfig().browserGameClient}>
         <BrowserCanonicalEntry locale={locale} config={() => viewerRuntimeConfig().browserGameClient} />
       </Show>

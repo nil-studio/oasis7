@@ -9,7 +9,7 @@ use oasis7_client_api::{
         MAX_FORMAL_BFT_HEADER_PREFIX_BYTES_V4, SignedReadRequest, WorldIdentity,
     },
 };
-use oasis7_formal_protocol::bft::{
+use oasis7_formal_bft::{
     BftProfileTargetV2, BftSuccessorWindowSourceV1, FormalBftCertifiedHeaderPrefixV3,
     FormalBftExecutionCommitmentV1, VerifiedBftHandoffTargetV2, VerifiedBftHeaderCertificateV3,
     VerifiedFormalBftHeaderPrefixV3, verify_formal_bft_handoff_v2,
@@ -19,9 +19,9 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::time::Duration;
 
 const _: [(); MAX_FORMAL_BFT_HEADER_PREFIX_BYTES_V4] =
-    [(); oasis7_formal_protocol::bft::BFT_FORMAL_HEADER_PREFIX_MAX_BYTES_V3];
+    [(); oasis7_formal_bft::BFT_FORMAL_HEADER_PREFIX_MAX_BYTES_V3];
 const _: [(); oasis7_client_api::world_service::MAX_FORMAL_BFT_HEADER_PREFIX_HEIGHTS_V4 as usize] =
-    [(); oasis7_formal_protocol::bft::BFT_FORMAL_HEADER_PREFIX_MAX_HEIGHTS_V3];
+    [(); oasis7_formal_bft::BFT_FORMAL_HEADER_PREFIX_MAX_HEIGHTS_V3];
 
 /// Network and local-authority settings for the explicit formal BFT endpoint.
 /// The exact target is an operator pin and is never learned from a reply.

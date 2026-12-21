@@ -72,7 +72,7 @@ export function BrowserCanonicalEntry(props) {
   onCleanup(() => { alive = false; generation += 1; previousModel = null; });
   return <section class="stack" aria-label={tr("普通账号首局入口", "Ordinary account first session")}>
     <h2>{tr("开始第一座工厂", "Start your first factory")}</h2>
-    <p>{tr("先登录账号，再核对本世界的玩家身份。首局会带你读资源、确认授权、让 Agent 代办一批生产，然后自己选择下一步。", "Sign in, then verify your player identity in this world. Read resources, confirm authority, delegate one production batch to your Agent, then choose your next step.")}</p>
+    <p>{tr("先登录账号，再核对本世界的玩家身份。首局会带你读资源、确认授权、亲手提交首批生产，然后自己选择下一步。", "Sign in, then verify your player identity in this world. Read resources, confirm authority, submit your first production batch, then choose your next step.")}</p>
     <button type="button" disabled={busy()} onClick={() => void refresh()}>{tr("核对登录与玩家身份", "Verify account and player identity")}</button>
     <Show when={!binding() && !busy() && !error()}><p role="status">{tr("在账号面板登录后，点击上方按钮继续。", "Sign in through the account panel, then use the button above to continue.")}</p></Show>
     <Show when={error()}><p role="alert">{error()}</p></Show>

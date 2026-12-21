@@ -590,7 +590,15 @@ def _scan_rust_source_for_scale(source: str) -> tuple[list[str], set[str], bool,
     for idx, (kind, tok, _) in enumerate(tokens):
         norm = tok.removeprefix("r#") if kind == "identifier" else tok
         if kind == "identifier" and norm == "mod":
-            if (
+            is_inline_metavar_mod = (
+                idx + 3 < len(tokens)
+                and tokens[idx + 1][1] == "$"
+                and tokens[idx + 2][0] == "identifier"
+                and tokens[idx + 3][1] == "{"
+            )
+            if is_inline_metavar_mod:
+                pass
+            elif (
                 idx + 2 >= len(tokens)
                 or tokens[idx + 1][0] != "identifier"
                 or tokens[idx + 2][1] not in (";", "{")
@@ -605,7 +613,19 @@ def _scan_rust_source_for_scale(source: str) -> tuple[list[str], set[str], bool,
                 opaque = True
         if (
             (kind == "identifier" and norm in inc_set and (idx + 1 >= len(tokens) or tokens[idx + 1][1] != "!") and any(s < idx < e for s, e in m_ranges))
-            or (tok == "$" and idx + 2 < len(tokens) and tokens[idx + 1][0] == "identifier" and tokens[idx + 2][1] == "!")
+            or (
+                tok == "$"
+                and idx + 2 < len(tokens)
+                and tokens[idx + 1][0] == "identifier"
+                and tokens[idx + 2][1] == "!"
+                and (
+                    idx + 3 not in closing
+                    or any(
+                        ak == "string" or av in ("$", "!")
+                        for ak, av, _ in tokens[idx + 4 : closing[idx + 3]]
+                    )
+                )
+            )
             or (kind == "identifier" and (norm == "macro" or (not tok.isascii() and unicodedata.normalize("NFC", tok) != tok)))
         ):
             opaque = True
@@ -1728,7 +1748,16 @@ def build_live_plan_request_toml(
     rings_by_pkg = _compute_monotonic_rings(sorted(ws_pkg_names), normal_deps_by_pkg, pinned_rings)
 
     raw_scope_cfg = _git_blob_text(root, policy_ref, "scripts/ci-required-scope.json")
-    scope_cfg: Mapping[str, Any] = json.loads(raw_scope_cfg) if raw_scope_cfg else {}
+    scope_cfg_mut: dict[str, Any] = dict(json.loads(raw_scope_cfg)) if raw_scope_cfg else {}
+    if "ordinary_harness_costs" not in scope_cfg_mut:
+        raw_hc_cfg = _git_blob_text(root, policy_ref, "scripts/ci-ordinary-harness-costs.json")
+        if raw_hc_cfg:
+            loaded_hc = json.loads(raw_hc_cfg)
+            if isinstance(loaded_hc, Mapping):
+                hc_val = loaded_hc.get("ordinary_harness_costs") if isinstance(loaded_hc.get("ordinary_harness_costs"), Mapping) else loaded_hc
+                if isinstance(hc_val, Mapping):
+                    scope_cfg_mut["ordinary_harness_costs"] = hc_val
+    scope_cfg: Mapping[str, Any] = scope_cfg_mut
     pkg_caps = scope_cfg.get("package_capabilities") if isinstance(scope_cfg.get("package_capabilities"), Mapping) else {}
     pkg_groups = scope_cfg.get("package_groups") if isinstance(scope_cfg.get("package_groups"), Mapping) else {}
     hd_rows = scope_cfg.get("ordinary_host_docker_targets") or ()

@@ -92,6 +92,7 @@ pub(in crate::world) const FACTORY_WEAR_INSTANCE_ID: &str = "inst.rule_plan.fact
 /// exact pre-`post_event` and post-FIFO state identically to `NativeV0`.
 pub(in crate::world) struct PagedFactoryWearRulePort<'a> {
     world: &'a World,
+    maximum_spatial_bytes: usize,
     adapter: Option<FactoryWearDomainAdapter<'a>>,
     pub(in crate::world) freeze_calls: usize,
     pub(in crate::world) stage_calls: usize,
@@ -101,8 +102,13 @@ pub(in crate::world) struct PagedFactoryWearRulePort<'a> {
 
 impl<'a> PagedFactoryWearRulePort<'a> {
     pub(in crate::world) fn new(world: &'a World) -> Self {
+        Self::with_maximum(world, 1 << 20)
+    }
+
+    pub(in crate::world) fn with_maximum(world: &'a World, maximum_spatial_bytes: usize) -> Self {
         Self {
             world,
+            maximum_spatial_bytes,
             adapter: None,
             freeze_calls: 0,
             stage_calls: 0,
@@ -143,6 +149,7 @@ where
             return Err(PortError::Refused);
         }
         let world = self.world;
+        let max_spatial = self.maximum_spatial_bytes;
         let tick_time = frame.clock.time();
         // Charge control-page qualification, verify that no earlier group or
         // prologue mutation altered `frame.factories` or `frame.recipes` prior to
@@ -183,8 +190,12 @@ where
                 } else {
                     (BTreeMap::new(), None)
                 };
-                let spatial =
-                    BudgetedSpatialPhysics::decode_from_state(&world.state, true, 1 << 20, ctx)?;
+                let spatial = BudgetedSpatialPhysics::decode_from_state(
+                    &world.state,
+                    true,
+                    max_spatial,
+                    ctx,
+                )?;
                 let max_override_bytes = if spatial.is_some() {
                     world.state.factories.values().fold(
                         std::mem::size_of::<BTreeMap<String, u32>>(),
@@ -511,7 +522,7 @@ where
             cancelled: &stop,
             maximum_owned: base_worker.maximum_owned,
         };
-        let phase = TickFrame::begin_before_fifo(
+        let phase = TickFrame::begin_native_v0_shadow_before_fifo(
             owner,
             &control,
             FactoryDepreciationRoute::WithModules(&mut worker),
@@ -918,4 +929,4 @@ pub(in crate::world) fn with_factory_wear_compile_contracts<T>(
 
 #[cfg(test)]
 #[path = "paged_tick_factory_wear_shadow_tests.rs"]
-mod tests;
+pub(in crate::world) mod tests;

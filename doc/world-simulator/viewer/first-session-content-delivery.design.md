@@ -3,7 +3,7 @@
 - 主责：`game_visual_interaction_designer`；所属模块为[智能体、世界模拟与交互](../../product/agents-world-simulation/prd.md)，专业入口为 [Viewer](README.md)。`viewer_engineer` 负责实际消费者，玩法和 Runtime 继续拥有规则与结算。
 - 生命周期：`active`。适用于 `starter-industrial-smelter-to-assembler-v1` / `production_only` 的 Viewer 内容制作与验收；pure API 仅作为同义核对入口。
 - 审读基线：`b442bf9350832825f6ba98eea2b9865a669cd22b` 的产品合同、源码和仓库素材。本文的建议文案是设计交付，不表示已替换运行文案；实际运行结果回到消费它的 PR 与原证据入口。
-- 上游：[首局具体样本](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#first-session-concrete-sample)、[首产物结算合同][r8]、[玩家可读表面](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)。具体 Trace refs 见 §2.1。
+- 上游：[首局具体样本](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#first-session-concrete-sample)、[首产物结算合同][r8]、[玩家可读表面][r27]。具体 Trace refs 见 §2.1。
 
 ## 1. 问题、目标与范围
 
@@ -19,19 +19,20 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-FIRST-INDUSTRIAL-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-001)；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | 推荐前表达当前 profile、可行性与真实缺口 | [内容来源](#content-source-boundary) | gameplay / Runtime 的 fresh feasibility | 不实现 Gate，不证明全部 profile 可行 |
-| [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | 将建厂、准备、排产和结算分成可读内容单元 | [首局内容矩阵](#content-units) | M4 同方案报价、Viewer 原动作入口 | 来源精炼/handoff/物流只按真实 profile 依赖适用 |
-| [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | 首产物只表达匹配结算，保留 produced/undelivered 边界 | [成果与归因](#outcome-attribution) | owner-bound ledger、持久 milestone、原 receipt | 不证明稳定窗口、终端交付或奖励 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 失效报价、结果未知与重入不引导重复提交 | [未知与回访](#unknown-and-return) | Runtime 原请求查询、当前读取资格 | 不实现幂等、持久化或跨节点恢复 |
-| [REQ-FIRST-INDUSTRIAL-006](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-006)；Trace refs: O7-REQ-d0041aa9-1dfb-46a0-95e0-67417b39bfa3 | 主 blocker、保留/已耗价值、复查条件与真实动作同时可读 | [首局内容矩阵](#content-units) | gameplay / M4 / Runtime 恢复查询 | 不补造补料、改道或退款能力 |
-| [REQ-FIRST-INDUSTRIAL-007](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-007)；Trace refs: O7-REQ-df0617cf-2ab6-40ca-934b-f050d6a66812 | Viewer 与 pure API 的同一结果表达同义 | [语言与可访问表达](#language-accessibility) | 两入口同候选的权威投影 | 本文不是双入口运行通过证明 |
-| [REQ-FIRST-INDUSTRIAL-008](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008)；Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | 首产物连接真实后继条件，并允许自然离场 | [成果与归因](#outcome-attribution) | 产品后继用途、当前合法动作 | 不宣称持续能力、经营分支或续玩意愿成立 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 窄屏、语言和图形降级仍保留目标/阻塞/可信反馈/下一步 | [语言与可访问表达](#language-accessibility) | Viewer 视觉规格、locale 与恢复合同 | 不代签所有语言、字体和辅助技术组合 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 本人反馈、公开世界事件与观察焦点不混同 | [成果与归因](#outcome-attribution) | 已验证玩家 scope、原操作关联 | 不授予读取权限或暴露另一玩家私有信息 |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 已知拒绝原因支持真实恢复；未知不改写成失败 | [首局内容矩阵](#content-units) | typed 错误与动作可用性 | 不把所有失败统一改写为重连 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 定位实际交付物、源/版本/依赖与权利核验边界 | [交付索引](#delivery-index) | 原非代码组织规范、实际消费 PR | 本行产品层 N/A；理由：组织规范不新增玩家功能；范围：本专题交付信息。上列玩家义务仍适用，不代表全游戏领域完成。 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 共用制作、交接与变化传播可执行 | [制作交接](#delivery-handoff) | 设计制作方、Viewer 消费方与 QA | 本行产品层 N/A；理由：制作协作不新增玩家功能；范围：本专题交接。文件或工具存在不证明规模化产能。 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 组合验证能定位实际消费的内容版本与环境 | [候选组合](#candidate-composition) | 原构建/资源/运行记录 | 本行产品层 N/A；理由：证据组合不新增玩家功能；范围：本专题候选定位。不新增平行 manifest，不代签发行。 |
+| [REQ-ENTRY-MODE-001][r36]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | 获准的本机玩家从真实世界起步，无模型可完成首批，绑定后按原归属续玩 | [正式首局][r42] | 账号服务、世界准入、当前控制与生产投影 | 不签发身份、控制权或奖励 |
+| [REQ-FIRST-INDUSTRIAL-001][r29]；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | 推荐前表达当前 profile、可行性与真实缺口 | [内容来源][r43] | gameplay / Runtime 的 fresh feasibility | 不实现 Gate，不证明全部 profile 可行 |
+| [REQ-FIRST-INDUSTRIAL-002][r26]；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | 将建厂、准备、排产和结算分成可读内容单元 | [首局内容矩阵](#content-units) | M4 同方案报价、Viewer 原动作入口 | 来源精炼/handoff/物流只按真实 profile 依赖适用 |
+| [REQ-FIRST-INDUSTRIAL-004][r30]；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | 首产物只表达匹配结算，保留 produced/undelivered 边界 | [成果与归因][r37] | owner-bound ledger、持久 milestone、原 receipt | 不证明稳定窗口、终端交付或奖励 |
+| [REQ-FIRST-INDUSTRIAL-005][r31]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 失效报价、结果未知与重入不引导重复提交 | [未知与回访][r19] | Runtime 原请求查询、当前读取资格 | 不实现幂等、持久化或跨节点恢复 |
+| [REQ-FIRST-INDUSTRIAL-006][r32]；Trace refs: O7-REQ-d0041aa9-1dfb-46a0-95e0-67417b39bfa3 | 主 blocker、保留/已耗价值、复查条件与真实动作同时可读 | [首局内容矩阵](#content-units) | gameplay / M4 / Runtime 恢复查询 | 不补造补料、改道或退款能力 |
+| [REQ-FIRST-INDUSTRIAL-007][r33]；Trace refs: O7-REQ-df0617cf-2ab6-40ca-934b-f050d6a66812 | Viewer 与 pure API 的同一结果表达同义 | [语言与可访问表达][r41] | 两入口同候选的权威投影 | 本文不是双入口运行通过证明 |
+| [REQ-FIRST-INDUSTRIAL-008][r34]；Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | 首产物连接真实后继条件，并允许自然离场 | [成果与归因][r37] | 产品后继用途、当前合法动作 | 不宣称持续能力、经营分支或续玩意愿成立 |
+| [REQ-AGENT-SURFACE-001][r27]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 窄屏、语言和图形降级仍保留目标/阻塞/可信反馈/下一步 | [语言与可访问表达][r41] | Viewer 视觉规格、locale 与恢复合同 | 不代签所有语言、字体和辅助技术组合 |
+| [REQ-AGENT-SURFACE-003][r35]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 本人反馈、公开世界事件与观察焦点不混同 | [成果与归因][r37] | 已验证玩家 scope、原操作关联 | 不授予读取权限或暴露另一玩家私有信息 |
+| [REQ-AGENT-SURFACE-004][r28]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 已知拒绝原因支持真实恢复；未知不改写成失败 | [首局内容矩阵](#content-units) | typed 错误与动作可用性 | 不把所有失败统一改写为重连 |
+| [游戏设计领域覆盖][r25]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 定位实际交付物、源/版本/依赖与权利核验边界 | [交付索引](#delivery-index) | 原非代码组织规范、实际消费 PR | 本行产品层 N/A；理由：组织规范不新增玩家功能；范围：本专题交付信息。上列玩家义务仍适用，不代表全游戏领域完成。 |
+| [游戏设计领域覆盖][r25]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 共用制作、交接与变化传播可执行 | [制作交接][r45] | 设计制作方、Viewer 消费方与 QA | 本行产品层 N/A；理由：制作协作不新增玩家功能；范围：本专题交接。文件或工具存在不证明规模化产能。 |
+| [游戏设计领域覆盖][r25]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 组合验证能定位实际消费的内容版本与环境 | [候选组合][r44] | 原构建/资源/运行记录 | 本行产品层 N/A；理由：证据组合不新增玩家功能；范围：本专题候选定位。不新增平行 manifest，不代签发行。 |
 
 ### 2.2 技术职责的实际承接
 
@@ -63,14 +64,14 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 | 单元与触发事实 | 玩家首读与反馈内容 | 表达依据与实际入口 | 未证或不可替代范围 |
 | --- | --- | --- | --- |
 | C01：同一 fresh feasibility 给出当前可用首局候选 | “生产第一笔铁锭，再评估后继生产能力。”同时说明当前对象、主要投入/缺口与可选的暂缓路径；无安全链时改为“当前无法确认安全的首产物方案：{原因}。” | [首局样本][r10]；原 Next Move | 采用目标不扣料；开放 Assembler 候选不表示铁锭已转入其建设消费账本，材料可用性仍按实际取得/转移事实核对。 |
-| C02：尚无合法可用 Smelter，或建厂结果已确认 | 准备时先表达可用地点、建设资格和可支配建材的当前缺口、取得路径及主要承诺；接受时显示“建厂请求已接受，等待建设结果”；只有真实建成后转为工厂就绪。已有合法工厂直接核对当前状态。 | [普通账号首厂路径](../../product/world-rules-core-gameplay/ordinary-account-first-factory-bootstrap.design.md)、[首产物因果链](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)；原合法取得/建设动作与行动回执 | 缺少实际取得入口时说明 blocker 和真实替代/暂缓路径，不以预置资产代替；选中、预览或接受均不是建成，不承诺 Agent 已支持代建。 |
+| C02：尚无合法可用 Smelter，或建厂结果已确认 | 准备时先表达可用地点、建设资格和可支配建材的当前缺口、取得路径及主要承诺；接受时显示“建厂请求已接受，等待建设结果”；只有真实建成后转为工厂就绪。已有合法工厂直接核对当前状态。 | [普通账号首厂路径](../../product/world-rules-core-gameplay/ordinary-account-first-factory-bootstrap.design.md)、[首产物因果链][r26]；原合法取得/建设动作与行动回执 | 缺少实际取得入口时说明 blocker 和真实替代/暂缓路径，不以预置资产代替；选中、预览或接受均不是建成，不承诺 Agent 已支持代建。 |
 | C03：取得与正式动作同源的固定方案/报价 | “核对本次方案：{工厂} · {配方} · {批次}。”呈现实际材料、能源、消费账本、预计产出与副产物等已发布决策信息；独立可编辑查询标“仅查询，尚未配置提交方案”。 | [M4 同方案绑定][r12]；现有 Gameplay Details/Quote | 报价不预留资源；未发布单位不自造 kWh 等单位；未知副产物不按“没有副产物”展示。 |
-| C04：当前权威主 blocker 或明确拒绝 | “当前受阻：{主要原因}。”随后列当前已保留/已消费值、真实可用动作及复查条件；材料不足指向当前消费账本，电力不足指向当前有效约束。无可执行恢复只交还下一决策。 | [恢复查询](viewer-gameplay-release-experience-overhaul.design.md#subject-capability-recovery-query)、[失败说明](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；原 blocker/fallback 区 | 等待、补足、减量、改道只在当前动作真实支持时出现；现有 fallback 比较卡本身没有执行按钮。 |
+| C04：当前权威主 blocker 或明确拒绝 | “当前受阻：{主要原因}。”随后列当前已保留/已消费值、真实可用动作及复查条件；材料不足指向当前消费账本，电力不足指向当前有效约束。无可执行恢复只交还下一决策。 | [恢复查询](viewer-gameplay-release-experience-overhaul.design.md#subject-capability-recovery-query)、[失败说明][r28]；原 blocker/fallback 区 | 等待、补足、减量、改道只在当前动作真实支持时出现；现有 fallback 比较卡本身没有执行按钮。 |
 | C05：当前适用权威状态明确确认尚未结算，并能区分已接受未开始与正在执行 | 已接受未开始：“生产请求已接受，尚未开始生产。”正在执行：“正在生产，尚未结算。”同时保留当前主要阻塞与下一复查条件；只展示权威已确认的阶段。 | [五阶段结算][r8]、[状态置信度][r17]；原行动回执 | 旧 accepted 或缺 receipt 不能证明当前尚未生效；无法确认当前结果转 C06。排队、扣减和世界动态不使用成果完成表达。 |
 | C06：原请求是否生效未知，或报价已失效 | 结果未知：“原操作结果尚未确认。”下一步只用实际查询能力核对原请求；报价失效：“条件已变化，请重新核对本次方案。”两者保留不同上下文。 | [原件状态标签][r18]、[未知恢复][r19] | 查询失败不能改成原动作被拒绝；新报价不消除旧提交未知。 |
 | C07：匹配的 owner-bound 正量铁锭结算与持久 milestone | “第一笔铁锭已结算。”先显示已结算产出、实际投入、已发布能源与归属，再给原回执定位；成功强调只用于这个有限成果。 | [成果卡源码][r1]、[R-GAME-18][r20]；同一 Action Receipt | 现有卡展示 `consume/produce/powerRequired`，不保证所有副产物/能源细目已投影；来源缺项保留内容缺口，不用图稿补值。 |
 | C08：真实后继资格已开放 | 源码已有：“下一候选：Assembler MK1。具备候选资格，建造仍需满足当前材料、用电与授权条件。”结合已满足条件/真实缺口选择查看、比较或当前合法建设动作。 | [现有成果卡][r1]、[后继阅读边界](viewer-gameplay-release-experience-overhaul.design.md#83-成果与后继目标的阅读边界) | 不把候选当建成；只读卡不因文案增加提交。稳定与交付继续分开。 |
-| C09：离场、重入或观察焦点变化 | 回来先展示已保留成果、当前目标、待决请求与当前合法下一步；读取旧成果时使用摘要，避免再次庆祝为新产出。原结果的对象保持不变。 | [回访边界][r19]、[个人反馈](#outcome-attribution)；原 Next Move/Receipt | 关闭页面不取消旧请求；不复活旧授权，不承诺离线收益。 |
+| C09：离场、重入或观察焦点变化 | 回来先展示已保留成果、当前目标、待决请求与当前合法下一步；读取旧成果时使用摘要，避免再次庆祝为新产出。原结果的对象保持不变。 | [回访边界][r19]、[个人反馈][r37]；原 Next Move/Receipt | 关闭页面不取消旧请求；不复活旧授权，不承诺离线收益。 |
 
 <a id="outcome-attribution"></a>
 ### 3.3 成果、归属与后继
@@ -130,7 +131,7 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 | 匹配结算 | Action Receipt 显示实际投入、铁锭 `9`、配方用电 `24`、owner、job/tick；副产物按 §3.6 的实际投影分支显示 | 有限确认 `production_only`；不自动弹奖励、不夺焦点，不把首笔生产升级为稳定、交付或额外奖励。 |
 | 后继 / 回访 | 可查看 Assembler 候选的当前条件，或自然返回 World；重入显示“上次已结算”与原 job | `9/10` 标明仅本笔产出比较。重入不再次庆祝、产生收益或自动建设；新对象选择不把 Agent A 的原件归给其他主体。权限改变时不恢复旧私有缓存。 |
 
-完整旅程的后继承接应让玩家依据当前结果和条件选择继续、恢复、改道或停止。渐进帮助可以解释当前原因和操作位置；在下一次未被逐步指定答案的决定中观察是否能够自主判断，保留正常状态与帮助入口。学习结果按[主责目标][r9]及[真人观察](first-session-content-delivery.manual.md#fs-content-player)单独核验，不从生产成功、界面进度或点完推荐路径推导。
+完整旅程的后继承接应让玩家依据当前结果和条件选择继续、恢复、改道或停止。渐进帮助可以解释当前原因和操作位置；在下一次未被逐步指定答案的决定中观察是否能够自主判断，保留正常状态与帮助入口。学习结果按[主责目标][r9]及[真人观察][r38]单独核验，不从生产成功、界面进度或点完推荐路径推导。
 
 窄屏沿相同 DOM 阅读顺序将方案/原件作为单一上下文面展开，返回入口始终可达。焦点回到打开它的控件；未知到已结算的更新使用状态说明而不跳焦点。具体桌面与窄屏、键盘、长文和 reduced motion 组合按[设计原型走查](first-session-content-delivery.manual.md#fs-content-prototype)记录；这些设计操作不能代替正式入口及真人验收。
 
@@ -139,13 +140,13 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 
 普通账号首版采用[默认方案合同](../../product/world-rules-core-gameplay/ordinary-account-first-factory-bootstrap.design.md#ordinary-starter-v1-contract)。这是实施目标，§3.6 的三批设计 fixture 仍只覆盖其原样本；普通首轮采用玩家确认的单批铁锭，批次与成本必须从实际方案读取。
 
-实际交互扩展已有 Browser BYOK 的 canonical participant / Task 会话，在原 Command 入口提供普通起步面板；pure API 消费同一 World Service。面板明确显示当前普通主体和世界，owner key 的取得/恢复沿正式账号入口，不依赖 legacy `/world/join` 先创建另一绑定。不能以相同公钥、选中 Agent 或相同邮箱推断两种玩家 ID 相同，也不能用 legacy snapshot 的库存/工厂补全 canonical 方案。
+实际交互复用 Browser BYOK 所用的 canonical participant / Task 会话，在原 Command 入口提供普通起步面板。正式浏览器玩法入口与模型代办能力分别判定。关闭 BYOK 仅隐藏或停用代办，不得屏蔽玩家直接动作；未开放正式浏览器玩法时明确说明部署限制；pure API 消费同一 World Service。面板明确显示当前普通主体和世界，owner key 的取得/恢复沿正式账号入口，不依赖 legacy `/world/join` 先创建另一绑定。不能以相同公钥、选中 Agent 或相同邮箱推断两种玩家 ID 相同，也不能用 legacy snapshot 的库存/工厂补全 canonical 方案。
 
 | 阶段 | 面板必须读到的事实与真实操作 |
 | --- | --- |
 | 准备 | 公开方案的有限场地、资格、真实供给、到账目标、一次配额及主要限制；明确领取还不是建厂或首产。没有发布方案/权限时显示实际 blocker，不指向反复刷新或世界推进。 |
 | 业务授权 | 读取当前 grant，显示对象、动作类别、额度与期限；玩家确认后由 owner signer 经正式 owner-control 提交并保存原件。committed 且权威读取确认匹配后才开放动作；unknown 只查询，不以换 ID 绕过旧 scope。可以并入同一次业务确认。 |
-| 玩家直接动作 | 公开领取的专用 WorldRule、建设和搬料使用匹配业务 grant、当前 executor Context 与原件机制；玩家点击建立限定对象/参数/一次原件的直接操作许可，不依赖模型 Key 或运行状态，与模型 run 互斥并共享恢复检查。点击前显示与实际提交相同的对象和成本，标为玩家操作。 |
+| 玩家直接动作 | 公开领取的专用 WorldRule、建设、搬料和首批排产使用匹配业务 grant、当前 executor Context 与原件机制；玩家点击建立限定对象/参数/一次原件的直接操作许可，不依赖模型 Key 或运行状态，与模型 run 互斥并共享恢复检查。点击前显示与实际提交相同的对象和成本，标为玩家操作。 |
 | 代办确认 | 自有工厂和投入已就绪时，显示单批方案、有效业务 grant 的范围/额度/期限、当前目标和模型预算；只有明确确认后才允许实际模型执行。executor 绑定不代替业务 grant。 |
 | 执行与恢复 | 将一次许可、quote/action 及原件状态贯穿 session、runner、client、恢复记录和界面。受理、生产中、已结算和未知分别表达；原件未知只查询，不新开代办。 |
 | 自主下一决定 | 本人且本轮的精确结算成立后，展示实际投入/所得及当前资源，撤去逐步答案；继续生产仅在当前条件确实满足时可选，保留成果/暂缓不取消旧义务。帮助仍可打开。 |
@@ -153,6 +154,24 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 后继不能默认提供厂址产物转回 builder 账本：现有受限 TransferMaterial 消费面只允许从该 Agent 的账本发出，其他方向须先有其真实专业能力。Assembler 候选与可建、可生产继续分判，不用不存在的转移按钮填平缺口。
 
 本人首轮结果与提示淡出按 world、canonical owner/Agent、方案版本和实际原件归属核对。localStorage 只保存帮助展示偏好，不签发成果或学习完成；换账号/世界、别人的工厂、旧请求 accepted 或仅有模型文本都不能触发完成表达。玩家的下一选择、理由及是否打开帮助由原真人方法记录，单次生产成功不转换成学习百分比。
+
+<a id="hosted-world-first-session"></a>
+### 3.9 托管网页的正式首局
+
+[本机身份入口](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#trial-first)与已有账号共用 §3.8。登录、世界控制和画面可用性分别来自账号服务、当前世界绑定和实际渲染结果。只有确认了本人的控制范围与当前对象，才为其显示可提交的业务动作。
+
+| 此时玩家看到什么 | 可执行的下一步与边界 |
+| --- | --- |
+| 打开网页，正在核对身份 | 探测期间保持中性提示。已确认无可用身份时显示「开始游戏」和「已有账号登录」。只有明确开始才创建本机身份。已识别本机凭证时可继续原玩家。退出或切换后不自动以旧身份进入。 |
+| 无法继续或尚未取得控制 | 区分会话失效、本地存储故障、服务不可用、资格不足、满员及已有控制者。按实际原因提供重新登录、重试、等待或明确确认接管。异常不触发新登记。换机已登录但归属未确认时不生成替代角色。 |
+| 进入世界，尚未建厂 | 在世界视图标出当前可控机器人与可核实的候选场地。选择场地只展开该处的供应、权利期限、成本与当前缺口。确认领取后按实际到账更新，再展示建厂条件。没有地点或坐标时显示缺口，不虚构地点、资源或移动轨迹。 |
+| 已有工厂，准备第一批 | 原场地建成后用实际工厂对象承接焦点。显示所需与可用材料、电力及真实补足动作。按正式报价提供「由我提交」，没有模型仍可操作。可选代办单独确认范围、模型费用与停止条件，切换方式不继承确认。 |
+| 工厂已接单或结果未知 | 在对应工厂区分等待、运行、阻塞与结算。只有实际作业状态能触发生产表现，结算后再显示实际投入、产物与下一选择。原请求未明时提供查询，不允许改由另一方重做。 |
+| 玩家保护账号或回访 | 未绑定时以不遮挡场景的提示说明清除站点数据可能失去访问。取消或完成绑定后保留当前对象，重读资格、报价和原请求。换机确认原归属并获得控制后恢复原工厂和未决事项，不重发起步物资或自动重开代办。 |
+
+渲染失败时保留真实连接状态和未决操作提示，提供重试渲染或实际可用的兼容环境指引。恢复后重新定位原对象并核对原请求；重试绘制不重新入场或提交动作。仅有文字反馈、画布占位或底图时，仍须记录可操作画面的缺口。
+
+正式入口只消费真实世界的动作、授权、资源和回执。退役临时机器人、独立教学资源与存档、专属模型调用及其路由，旧浏览器残留不触发续玩、资源兑换或凭证复用。正式模型执行、首局帮助和无障碍反馈保留。
 
 ## 4. 制作规格与交付物
 
@@ -182,8 +201,8 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 | --- | --- |
 | 编辑与合并 | 沿现有 PR 分工声明写入范围。Markdown/JSX 可按明确单元分工；同一 SVG 由一个写入者整合，避免两人覆盖图层。源/导出/引用改名或删除一并核对原索引、消费者与测试，不另加仓库锁系统。 |
 | 转换与导入 | SVG 原件留在原文档素材目录，预览留原本地验证输出位置且标为设计预览。文字被采用时修改实际 JSX/JS 消费点并记录原构建工具/锁文件版本；不把 SVG 自动导入 runtime，也不假称当前已有文案生成管线。 |
-| 制作方交付 | 提供固定版本、已画状态/语言、数值来源、依赖与已核权利范围；按[静态检查](first-session-content-delivery.manual.md#fs-content-static)和[语义审读](first-session-content-delivery.manual.md#fs-content-review)指出缺项。收到文件不等于已集成。 |
-| 消费方交接 | Viewer 核同源方案、原结果与实际加载；QA 按[入口验证](first-session-content-delivery.manual.md#fs-content-runtime)留候选、操作与 authority 对照。缺投影/动作的内容回到其技术 owner，不能由文案补造。 |
+| 制作方交付 | 提供固定版本、已画状态/语言、数值来源、依赖与已核权利范围；按[静态检查][r39]和[语义审读][r40]指出缺项。收到文件不等于已集成。 |
+| 消费方交接 | Viewer 核同源方案、原结果与实际加载；QA 按[入口验证][r24]留候选、操作与 authority 对照。缺投影/动作的内容回到其技术 owner，不能由文案补造。 |
 | 变更传播 | profile/配方/报价变化重查 C01～C08 和数值示例；反馈/权限变化重查 C04～C09；语言、字体或布局变化重查长文本和可访问性；资产、工具或配置变化重建实际受影响产物并核 freshness。旧候选截图、旧语言审校不能直接覆盖新组合。 |
 
 本专题保留九个编辑单元：C08 复用现有成果卡的整句，C06 复用原件未知标签；其余是在原首局体验与状态合同上细化的中文表达方案，不新增玩法内容。原有六份 SVG、既有双语成果卡和 canonical 工厂/配方继续复用；本次补入两份完整 native 示例稿及统一原型中的首局旅程。预览是相应原件的衍生物，不计为新的运行资产。交付边界是可审读设计/方法、两份图稿和可操作设计旅程；运行文案采用、译文审校、投影接入和玩家验证由实际消费 PR 另行交付。
@@ -207,19 +226,20 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-FIRST-INDUSTRIAL-001](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-001)；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | [内容来源](#content-source-boundary) | 候选/不可行文案与同一 profile 的真实 Gate 相符 | [FS-CONTENT-RUNTIME R1](first-session-content-delivery.manual.md#fs-content-runtime)，同候选可行/缺前置样例；静态语义先依手册 §2 核 C01 | 消费 PR 的来源审读与 R1 原状态/截图 | 全部 profile 的可行性与入场资源 |
-| [REQ-FIRST-INDUSTRIAL-002](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002)；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | [内容矩阵](#content-units) | 工厂、同源方案、排产与结算不混同 | [FS-CONTENT-RUNTIME R1/R2](first-session-content-delivery.manual.md#fs-content-runtime) 核真实报价、动作与原结果；设计审读依手册 §2 的 C02/C03/C05 | 消费 PR 中同方案/原请求/结算对照 | 非当前 profile 的来源/handoff/物流 |
-| [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | [成果与归因](#outcome-attribution) | 有/无结算分别显示，首产物不代签交付 | [FS-CONTENT-RUNTIME R2](first-session-content-delivery.manual.md#fs-content-runtime) 核实际 receipt、ledger、milestone 与页面；改消费者时按手册 §3 选择已有聚焦测试 | 原测试输出；消费 PR 的 R2 世界证据与截图 | 仅 UI 测试不证明真实结算；稳定与 delivery 未涵盖 |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [未知与回访](#unknown-and-return) | 原未知结果与旧成果重入不引导新效果 | [R3](first-session-content-delivery.manual.md#fs-content-runtime)，已有合法结果与真实断连/回读场景；无法制造未知则标未覆盖 | 消费 PR 的原请求、前后世界记录与页面反馈 | 未注入的丢回复、重启、乱序、跨节点场景 |
-| [REQ-FIRST-INDUSTRIAL-006](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-006)；Trace refs: O7-REQ-d0041aa9-1dfb-46a0-95e0-67417b39bfa3 | [内容矩阵](#content-units) | 当前真实 blocker、价值和恢复边界可读 | [R4](first-session-content-delivery.manual.md#fs-content-runtime)，同一准备来源的一个真实材料/电力约束；设计审读依手册 §2 的 C04 | 消费 PR 的报价/拒绝与页面对照 | 其他工业 blocker 和尚无真实动作的恢复路径 |
-| [REQ-FIRST-INDUSTRIAL-007](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-007)；Trace refs: O7-REQ-df0617cf-2ab6-40ca-934b-f050d6a66812 | [语言与可访问表达](#language-accessibility) | 同候选两入口的结果、下一步同义 | [R5](first-session-content-delivery.manual.md#fs-content-runtime)，同 world/window/subject 的 Viewer 与 pure API；脚本另跑只能证明其自身窗口 | 原 API 输出、Viewer state/截图及 join 信息 | 不同候选的文本相似、Agent parity、全部入口组合 |
-| [REQ-FIRST-INDUSTRIAL-008](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008)；Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | [成果与归因](#outcome-attribution) | 玩家分清后继候选、实际成果与自然离场 | [FS-CONTENT-PLAYER](first-session-content-delivery.manual.md#fs-content-player) 的成果/后继题，前置使用手册 R2/R3 实际候选 | 消费 PR 的结果与玩家原始回答 | 持续能力、留存、经营分支或主体感的完整结论 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [语言与可访问表达](#language-accessibility) | 实际支持表面的关键内容可读且可达 | [R6](first-session-content-delivery.manual.md#fs-content-runtime) 按 PW-ACCESSIBILITY 选桌面/窄屏、zh/en 与长文本；理解结论另依手册 §6 | 原 S6 截图/操作及玩家回答 | 未测字体、辅助技术与平台组合 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [成果与归因](#outcome-attribution) | 他人/匿名反馈与本人结果隔离 | [R7](first-session-content-delivery.manual.md#fs-content-runtime)，两名已鉴权主体及匿名拒绝；不能取得前置则记录缺口 | 消费 PR 的各主体独立页面与授权查询对照 | 单人截图不证明多主体隔离 |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [内容矩阵](#content-units) | 已知拒绝与未知结果支持不同恢复选择 | [R3/R4](first-session-content-delivery.manual.md#fs-content-runtime) 保留 typed 原因和原请求；设计审读依手册 §2 | 消费 PR 原错误/状态与玩家读面 | 未覆盖失败类别不由单一 blocker 代签 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [交付索引](#delivery-index) | 源/版本/依赖/权利核验范围可查 | [FS-CONTENT-STATIC](first-session-content-delivery.manual.md#fs-content-static) 核文件、SVG/目录解析及依赖审读 | 本文交付 PR 的静态结果 | 文件存在不证明品质或权利齐备 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [制作交接](#delivery-handoff) | 制作方和消费方可定位实际单元、输入、检查与缺口 | [FS-CONTENT-REVIEW](first-session-content-delivery.manual.md#fs-content-review) 按实际采用单元核来源、语义与依赖，结果留原 PR | 交付 PR 的逐单元审读与实际消费方接线范围 | 未估算产能/成本，不证明重复批次已就绪 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [候选组合](#candidate-composition) | 验证对象与实际加载的内容、程序和环境一致 | [组合准备](first-session-content-delivery.manual.md#fs-content-candidate) 核固定候选、资源与 authority join | 实际采用 PR 的原构建/资源/运行记录 | 静态素材版本不证明实际加载或发行就绪 |
+| [REQ-ENTRY-MODE-001][r36]；Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264 | [正式首局][r42] | 本机首次进入、绑定和换机的实际可操作画面 | 固定同一部署、世界和玩家，从空浏览器无模型起步，按 [R1–R4、R6][r24] 验证手动首批、重启及中英文桌面与窄屏。另测取消绑定、异机交接、渲染故障恢复、旧教学存档残留 | 脱敏记录首次可操作画面、对象选择、主要阻塞、登录与控制结果、原请求及账本前后值 | 不证明付费代办、全设备兼容或真人理解 |
+| [REQ-FIRST-INDUSTRIAL-001][r29]；Trace refs: O7-REQ-68214dc7-c00b-4c0d-8c3b-c1c24fb52502 | [内容来源][r43] | 候选/不可行文案与同一 profile 的真实 Gate 相符 | [FS-CONTENT-RUNTIME R1][r24]，同候选可行/缺前置样例；静态语义先依手册 §2 核 C01 | 消费 PR 的来源审读与 R1 原状态/截图 | 全部 profile 的可行性与入场资源 |
+| [REQ-FIRST-INDUSTRIAL-002][r26]；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | [内容矩阵](#content-units) | 工厂、同源方案、排产与结算不混同 | [FS-CONTENT-RUNTIME R1/R2][r24] 核真实报价、动作与原结果；设计审读依手册 §2 的 C02/C03/C05 | 消费 PR 中同方案/原请求/结算对照 | 非当前 profile 的来源/handoff/物流 |
+| [REQ-FIRST-INDUSTRIAL-004][r30]；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | [成果与归因][r37] | 有/无结算分别显示，首产物不代签交付 | [FS-CONTENT-RUNTIME R2][r24] 核实际 receipt、ledger、milestone 与页面；改消费者时按手册 §3 选择已有聚焦测试 | 原测试输出；消费 PR 的 R2 世界证据与截图 | 仅 UI 测试不证明真实结算；稳定与 delivery 未涵盖 |
+| [REQ-FIRST-INDUSTRIAL-005][r31]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [未知与回访][r19] | 原未知结果与旧成果重入不引导新效果 | [R3][r24]，已有合法结果与真实断连/回读场景；无法制造未知则标未覆盖 | 消费 PR 的原请求、前后世界记录与页面反馈 | 未注入的丢回复、重启、乱序、跨节点场景 |
+| [REQ-FIRST-INDUSTRIAL-006][r32]；Trace refs: O7-REQ-d0041aa9-1dfb-46a0-95e0-67417b39bfa3 | [内容矩阵](#content-units) | 当前真实 blocker、价值和恢复边界可读 | [R4][r24]，同一准备来源的一个真实材料/电力约束；设计审读依手册 §2 的 C04 | 消费 PR 的报价/拒绝与页面对照 | 其他工业 blocker 和尚无真实动作的恢复路径 |
+| [REQ-FIRST-INDUSTRIAL-007][r33]；Trace refs: O7-REQ-df0617cf-2ab6-40ca-934b-f050d6a66812 | [语言与可访问表达][r41] | 同候选两入口的结果、下一步同义 | [R5][r24]，同 world/window/subject 的 Viewer 与 pure API；脚本另跑只能证明其自身窗口 | 原 API 输出、Viewer state/截图及 join 信息 | 不同候选的文本相似、Agent parity、全部入口组合 |
+| [REQ-FIRST-INDUSTRIAL-008][r34]；Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | [成果与归因][r37] | 玩家分清后继候选、实际成果与自然离场 | [FS-CONTENT-PLAYER][r38] 的成果/后继题，前置使用手册 R2/R3 实际候选 | 消费 PR 的结果与玩家原始回答 | 持续能力、留存、经营分支或主体感的完整结论 |
+| [REQ-AGENT-SURFACE-001][r27]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [语言与可访问表达][r41] | 实际支持表面的关键内容可读且可达 | [R6][r24] 按 PW-ACCESSIBILITY 选桌面/窄屏、zh/en 与长文本；理解结论另依手册 §6 | 原 S6 截图/操作及玩家回答 | 未测字体、辅助技术与平台组合 |
+| [REQ-AGENT-SURFACE-003][r35]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [成果与归因][r37] | 他人/匿名反馈与本人结果隔离 | [R7][r24]，两名已鉴权主体及匿名拒绝；不能取得前置则记录缺口 | 消费 PR 的各主体独立页面与授权查询对照 | 单人截图不证明多主体隔离 |
+| [REQ-AGENT-SURFACE-004][r28]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [内容矩阵](#content-units) | 已知拒绝与未知结果支持不同恢复选择 | [R3/R4][r24] 保留 typed 原因和原请求；设计审读依手册 §2 | 消费 PR 原错误/状态与玩家读面 | 未覆盖失败类别不由单一 blocker 代签 |
+| [游戏设计领域覆盖][r25]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [交付索引](#delivery-index) | 源/版本/依赖/权利核验范围可查 | [FS-CONTENT-STATIC][r39] 核文件、SVG/目录解析及依赖审读 | 本文交付 PR 的静态结果 | 文件存在不证明品质或权利齐备 |
+| [游戏设计领域覆盖][r25]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [制作交接][r45] | 制作方和消费方可定位实际单元、输入、检查与缺口 | [FS-CONTENT-REVIEW][r40] 按实际采用单元核来源、语义与依赖，结果留原 PR | 交付 PR 的逐单元审读与实际消费方接线范围 | 未估算产能/成本，不证明重复批次已就绪 |
+| [游戏设计领域覆盖][r25]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [候选组合][r44] | 验证对象与实际加载的内容、程序和环境一致 | [组合准备](first-session-content-delivery.manual.md#fs-content-candidate) 核固定候选、资源与 authority join | 实际采用 PR 的原构建/资源/运行记录 | 静态素材版本不证明实际加载或发行就绪 |
 
 ## 12. 决策、风险与未决问题
 
@@ -245,3 +265,25 @@ C01～C03 在当前目标旁说明本次分工：玩家选择目标、约束及�
 [r21]: assets/ui-ux/interactive/index.html
 [r22]: assets/ui-ux/full-function/gameplay/frames/industrial-native-plan.svg
 [r23]: assets/ui-ux/full-function/gameplay/frames/industrial-native-result.svg
+[r24]: first-session-content-delivery.manual.md#fs-content-runtime
+[r25]: ../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage
+[r26]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-002
+[r27]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001
+[r28]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004
+[r29]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-001
+[r30]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004
+[r31]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005
+[r32]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-006
+[r33]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-007
+[r34]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008
+[r35]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003
+[r36]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001
+[r37]: #outcome-attribution
+[r38]: first-session-content-delivery.manual.md#fs-content-player
+[r39]: first-session-content-delivery.manual.md#fs-content-static
+[r40]: first-session-content-delivery.manual.md#fs-content-review
+[r41]: #language-accessibility
+[r42]: #hosted-world-first-session
+[r43]: #content-source-boundary
+[r44]: #candidate-composition
+[r45]: #delivery-handoff

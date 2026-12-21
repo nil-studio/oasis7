@@ -208,8 +208,9 @@ Trace ID: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-ENTRY-CLAIM-001](#req-entry-claim-001) / [AC-ENTRY-CLAIM-001](#ac-entry-claim-001) | `producer_system_designer` | [认领经济公开口径边界](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#public-claim-boundary) | 按 AC 抽样同候选文案与 README/QA/专业证据，对比历史或局部 green 负例（待取得审核记录） | `test_tier_required` |
-| [REQ-ENTRY-CLAIM-002](#req-entry-claim-002) / [AC-ENTRY-CLAIM-002](#ac-entry-claim-002) | `producer_system_designer` | [认领经济公开口径边界](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#public-claim-boundary) | 按 AC 演练事实漂移，核对所有活跃 surface 的纠正/撤回及实际发布定位（待取得同步记录） | `test_tier_required` |
-| [REQ-ENTRY-CLAIM-003](#req-entry-claim-003) / [AC-ENTRY-CLAIM-003](#ac-entry-claim-003) | `producer_system_designer` | [认领经济公开口径边界](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#public-claim-boundary) | 按 AC 审核四层字段与可发布条件；专业认领边界仅为一项输入，待取得完整公开 claim 审核记录 | `test_tier_required` |
+| [REQ-ENTRY-CLAIM-001](#req-entry-claim-001) / [AC-ENTRY-CLAIM-001](#ac-entry-claim-001) | `producer_system_designer` | [认领经济公开口径边界][r2] | 按 AC 抽样同候选文案与 README/QA/专业证据，对比历史或局部 green 负例（待取得审核记录） | `test_tier_required` |
+| [REQ-ENTRY-CLAIM-002](#req-entry-claim-002) / [AC-ENTRY-CLAIM-002](#ac-entry-claim-002) | `producer_system_designer` | [认领经济公开口径边界][r2] | 按 AC 演练事实漂移，核对所有活跃 surface 的纠正/撤回及实际发布定位（待取得同步记录） | `test_tier_required` |
+| [REQ-ENTRY-CLAIM-003](#req-entry-claim-003) / [AC-ENTRY-CLAIM-003](#ac-entry-claim-003) | `producer_system_designer` | [认领经济公开口径边界][r2] | 按 AC 审核四层字段与可发布条件；专业认领边界仅为一项输入，待取得完整公开 claim 审核记录 | `test_tier_required` |
 
 [r1]: ../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#public-claim-boundary
+[r2]: ../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#public-claim-boundary

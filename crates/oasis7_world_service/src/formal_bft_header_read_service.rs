@@ -2,8 +2,10 @@
 //! The route adapter supplies the actual driver cut; protocol QC verification
 //! alone never establishes execution, storage or current authorization.
 use crate::{
-    authority,
-    formal_bft_read_service::{VerifiedBftCutSpec, VerifiedBftPrefixPublicationCore},
+    formal_bft_read_service::{
+        BftReadEnvelopeCheck, VerifiedBftCutSpec, VerifiedBftPrefixPublicationCore,
+        require_exact_prefix_cut,
+    },
     formal_read_error::{FormalReadError, FormalReadResult},
     formal_result::FormalBusinessResultTreeV1,
     projection::WorldServiceProjection,
@@ -13,10 +15,10 @@ use oasis7_client_api::world_service::{
     FormalBftHeaderReadRequestV4, FormalBftHeaderReadResponseV4, FormalBftHeaderReadTargetV4,
     SignedReadRequest,
 };
-use oasis7_formal_protocol::{
-    bft::{BftProfileTargetV2, FormalBftCertifiedHeaderPrefixV3, verify_formal_bft_handoff_v2},
-    controlled_authority::formal::VerifiedFormalReadAnchorV1,
+use oasis7_formal_bft::{
+    BftProfileTargetV2, FormalBftCertifiedHeaderPrefixV3, verify_formal_bft_handoff_v2,
 };
+use oasis7_formal_protocol::controlled_authority::formal::VerifiedFormalReadAnchorV1;
 use oasis7_runtime::World;
 
 /// All state and evidence come from the same strict durable cut reread.
@@ -50,13 +52,12 @@ impl FormalBftHeaderReadPublicationV4 {
             .map_err(FormalReadError::Integrity)?;
         let block = &proof.certificate().certified_header().header;
         let commitment = proof.commitment();
-        if commitment.height != input.exact_target.height
-            || proof.certificate().block_id() != input.exact_target.header_id
-        {
-            return Err(FormalReadError::Integrity(
-                "formal BFT prefix differs from independently pinned exact cut".into(),
-            ));
-        }
+        require_exact_prefix_cut(
+            commitment.height,
+            input.exact_target.height,
+            proof.certificate().block_id(),
+            &input.exact_target.header_id,
+        )?;
         let core = VerifiedBftPrefixPublicationCore::verify(VerifiedBftCutSpec {
             handoff_anchor: &input.handoff_anchor,
             target_digest: handoff.target_digest(),
@@ -104,27 +105,20 @@ impl FormalBftHeaderReadPublicationV4 {
         signed_request: &SignedReadRequest<FormalBftHeaderReadRequestV4>,
         current_auth: Option<&World>,
     ) -> FormalReadResult<FormalBftHeaderReadResponseV4<WorldServiceProjection>> {
-        authority::verify_read_request(FORMAL_BFT_HEADER_READ_PATH_V4, signed_request)
-            .map_err(FormalReadError::RequestRejected)?;
         let request = &signed_request.request;
-        request
-            .validate()
-            .map_err(|error| FormalReadError::RequestRejected(error.to_string()))?;
-        if !self.core.matches_request_envelope(
-            &request.world,
-            &request.handoff_anchor,
-            &request.target_config_digest,
-            &request.activation_digest,
-        ) || request.exact_target != self.exact_target
-        {
-            return Err(FormalReadError::RequestRejected(
-                "formal BFT request differs from exact publication".into(),
-            ));
-        }
-
-        let (projection, view) = self.core.authorize_and_project(
-            &request.scope_id,
-            &signed_request.subject_public_key,
+        let (projection, view) = self.core.verify_signed_read_and_project(
+            FORMAL_BFT_HEADER_READ_PATH_V4,
+            signed_request,
+            FormalBftHeaderReadRequestV4::validate,
+            BftReadEnvelopeCheck {
+                world: &request.world,
+                handoff_anchor: &request.handoff_anchor,
+                target_config_digest: &request.target_config_digest,
+                activation_digest: &request.activation_digest,
+                request_target: &request.exact_target,
+                expected_target: &self.exact_target,
+                scope_id: &request.scope_id,
+            },
             current_auth,
         )?;
         let response = FormalBftHeaderReadResponseV4 {

@@ -1,7 +1,7 @@
 //! Private action material checked against the independent public V3 identity.
 use std::fmt;
 
-use oasis7_formal_protocol::bft::BoundFormalBftHeaderV3;
+use oasis7_formal_bft::BoundFormalBftHeaderV3;
 use serde::{
     Deserialize, Deserializer,
     de::{self, SeqAccess, Visitor},

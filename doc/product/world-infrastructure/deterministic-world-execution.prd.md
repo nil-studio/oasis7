@@ -81,13 +81,13 @@
 - 系统设计依据：[world-runtime 承接条款](../../world-runtime/design.md#runtime-deterministic-design)；同输入执行与原子拒绝已有设计；全部验证者组合、实例隔离和消费者完整范围仍须逐项核对。
 - 实现状态：部分实现
 - 实现与验证依据：execution driver 以 committed context 执行并校验/保存 execution state root；determinism 回归比较不同node provenance的两driver根和执行hash。 [源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/driver.rs)、[源码/回归定义](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_chain_runtime/execution_bridge/tests/determinism.rs)；[核验任务](https://github.com/nil-studio/oasis7/issues/4695)。本轮为固定源码审读，回归定义不等于实际通过。  本次存储子范围静态依据：[普通保存调用方](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/cognition_economy_world.rs#L98-L119)及[提交后维护路径](https://github.com/nil-studio/oasis7/blob/ed8d201059f84b8bebd04421e1fd0f56008bec11/crates/oasis7/src/runtime/world/persistence_support.rs#L641-L666)；仅核对下列已知差距，源码/测试定义不等于本轮执行通过。
-- 核对日期与基线：2026-10-15；需求与实现源码 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`（[审读约定](#dwe-review-env)）。 本次仅增补存储子范围核对：2026-10-17，固定源码 `ed8d201059f84b8bebd04421e1fd0f56008bec11`；静态审读，未运行恢复、故障或部署测试，不刷新上述其他子范围的证据基线。
+- 核对日期与基线：2026-10-15；需求与实现源码 `ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad`（[审读约定][d1]）。 本次仅增补存储子范围核对：2026-10-17，固定源码 `ed8d201059f84b8bebd04421e1fd0f56008bec11`；静态审读，未运行恢复、故障或部署测试，不刷新上述其他子范围的证据基线。
 - 剩余范围：设计仍按上述准确承接及其未覆盖边界；实现与验证方面，该回归使用空action局部输入，不证明全活动验证者、完整实例隔离、越权/缺证原子拒绝及native/WASM/transport组合；本轮未执行回归。 本地普通保存仍有已披露的 [G1](../../world-runtime/runtime/runtime-storage-footprint-governance.design.md#storage-generation-g1-design) 实现缺口：持久提交结果、调用方内存安装与维护失败尚未完整分离。已有同代持久化和故障回归基础，不能代签提交后维护失败仍保住已承诺世界、未知结果隔离及同请求重试的完整合同；本轮没有新增线上损失证据。 后续设计兼容与验收输入见 [Issue #4838](https://github.com/nil-studio/oasis7/issues/4838)；本处不另定存储方案。
 
 同一 execution version、已排序输入和 parent committed world state 必须产生同一权威结果；缺少适用证明、输入冲突、越权或版本不匹配时，执行不得产生部分世界效果。同一模块能力的不同实例必须保持结果隔离：一次已确认操作只影响其被授权的目标实例；目标不明确、失效或越权时，不能改写其他实例或产生部分业务结果。
 
 - 对应验收：[AC-DWE-001](#ac-dwe-001)。
-- 专业域权威：同[三域权威](#dwe-review-env)。
+- 专业域权威：同[三域权威][d1]。
 
 <a id="ac-dwe-001"></a>
 ### AC-DWE-001：验证者重执行与拒绝边界
@@ -107,10 +107,10 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；唯一要求声明：[
 - 系统设计依据：[Runtime 待决接收](../../world-runtime/design.md#runtime-pending-design)已定义完整签名原件、admitted 身份、持久 owner/去重与保存边界，区分已知无效果、固定 continuation 和未知提交，并在恢复后按当前权限/资源/期限/manifest 重审；[API 目标映射][r4]与 [Viewer 接收][r5]逐项保留真实处置和合法下一步。
 - 设计依赖：Runtime 接收继续使用 [SR2 原件/准入/决定的持久合同](../../world-runtime/module/module-lifecycle.md#sr2-pending-admission-recovery)；通用字段/编码与原件 authority 不迁移到产品卡。
 - 设计验证方法：[GWSC PL01–03/07–09][dwe-ref-2]及 [IR01–03/06][dwe-ref-3]核持久前后、恢复条件变化/有效正例、固定原决定、未知、实际消费者与协议未支持；保留原 required/full 和根组合边界。
-- 设计核对出处：同 `#5492`（[审读约定](#dwe-review-env)）。
+- 设计核对出处：同 `#5492`（[审读约定][d1]）。
 - 实现状态：部分实现
 - 实现与验证依据：formal-live 的 signed intent 提交只入 Node queue 并答 Received/Volatile；ready=false 在入队前拒绝。formal client lookup 对原请求结果页校验后才输出 Committed，合法分页尚未找到结果输出 Unknown。直接覆盖提交应答不冒充世界结果、该 API 结论由证明资格化的子范围；不是 finality 缺失时完整 durable pending 合同。 [formal_live_service.rs L784–862](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/formal_live_service.rs#L784-L862)；[client_formal_operations.rs L135–189](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7/src/world_service/client_formal_operations.rs#L135-L189)；[formal_writer.rs L965–1081](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/formal_writer.rs#L965-L1081)；[world_service_execution.rs L12–77](https://github.com/nil-studio/oasis7/blob/0ec10379419b0aaedb9d16157b81c92f4e6e3495/crates/oasis7_chain_runtime/src/bin/oasis7_chain_runtime/execution_bridge/world_service_execution.rs#L12-L77)。本轮仅固定源码审读，测试定义及CI汇总不代签业务通过。
-- 核对日期与基线：2026-10-17；需求与源码固定 `0ec10379419b0aaedb9d16157b81c92f4e6e3495`，同[本节静态审读约定](#dwe-review-env)（旧历史记录保持原候选/环境）。
+- 核对日期与基线：2026-10-17；需求与源码固定 `0ec10379419b0aaedb9d16157b81c92f4e6e3495`，同[本节静态审读约定][d1]（旧历史记录保持原候选/环境）。
 - 剩余范围：本条持久原件、恢复分类、当前重审与消费者目标已有设计和方法；实现与验证：无效/陈旧 finality 下所有通用 signed intent 的可读持久 pending、恢复时当前权限/资源/期限重裁决、过期/重新规划语义及玩家和 Agent 实际消费仍未闭合。已有 frozen-original resume 不等于 fresh pending 重裁决；postcommit publication 错误不能推导零 receipt。#4838 J1/J2 allocator/schedule 接续仍待安排，不能据恢复基础已交付写已修复。
 
 签名 intent 在 finality 不可用、陈旧或无法验证时必须保持可读的无效果待决；恢复后按当时有效权限和前置条件重新裁决，只有 committed receipt 才能更新玩家、Agent 或入口的世界结论。
@@ -136,16 +136,16 @@ finality 中断样例能区分仍待决、被拒绝/过期、须重新规划和�
 - 系统设计依据：[Runtime lineage 接收](../../world-runtime/design.md#runtime-lineage-design)已定义显式互斥与前驱校验、原 canonical 次序、winner 与已登记且仍待决成员的 loser 处置同事务发表、迟到成员不能再生效、拒绝/过期/无效果撤回只终止自身及独立并发；[API 原关系][r4]与 [Viewer 逐成员结果][r5]保留当前读权、缺历史和原件归属。
 - 设计依赖：Runtime 接收继续使用 [SR2 领域关系与原子发表合同](../../world-runtime/module/module-lifecycle.md#sr2-lineage-publication)；关系、字段和持久边界仍由原专业合同拥有。
 - 设计验证方法：[GWSC PL04–09][dwe-ref-2]及 [IR02–06][dwe-ref-3]核双序/同块、已知与迟到成员、独立有效正例、重复/冲突/重启及各消费者关系；保留原 LIN-01..04、required/full 和根组合边界。
-- 设计核对出处：同 `#5492`（[审读约定](#dwe-review-env)）。
+- 设计核对出处：同 `#5492`（[审读约定][d1]）。
 - 实现状态：部分实现
 - 实现与验证依据：Agent chat 已实现明确 replaces_intent_id 关联、旧请求 superseded 记录与精确 replay 检查。 [crates/oasis7/src/runtime/world/agent_intent.rs L382-L580](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/agent_intent.rs#L382-L580)。测试定义：[crates/oasis7/src/runtime/tests/agent_intent_v2/lifecycle.rs L110-L605](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/tests/agent_intent_v2/lifecycle.rs#L110-L605)。[相关历史交付/跟踪 #3612](https://github.com/nil-studio/oasis7/pull/3612)；本轮仅静态审读，测试定义不等于执行通过，未取得本条全部适用验收的实际运行记录。
-- 基线：2026-10-17 `3c0a31a6`（[审读约定](#dwe-review-env)）。
+- 基线：2026-10-17 `3c0a31a6`（[审读约定][d1]）。
 - 剩余范围：本条专业关系、原子胜者和消费者目标已有设计和方法；原实现与验证边界仍为单一 chat intent 槽位的替代，不能证明通用互斥 lineage 的首个有效 receipt 原子胜出；撤回竞态、拒绝/过期仅终止自身及独立 intent 并发仍未核清。持久故障、迟到成员和实际各入口同候选组合仍须实施验证，设计接收不提升实现状态。
 
 被专业域标记为互斥成员的原请求、撤回或 replacement 必须共享可读 lineage，并由首个有效 committed receipt 原子决定唯一胜者；拒绝或过期只终止自身，独立且未标记互斥的 intent 不被无故取消。
 
 - 对应验收：[AC-DWE-003](#ac-dwe-003)。
-- 专业域权威：同[三域权威](#dwe-review-env)。
+- 专业域权威：同[三域权威][d1]。
 
 <a id="ac-dwe-003"></a>
 ### AC-DWE-003：替代、重试与 receipt 重放
@@ -165,7 +165,7 @@ Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6；唯一要求声明：[
 - 系统设计依据：[Runtime 版本组合](../../world-runtime/design.md#runtime-version-design)已定义激活链及工件闭包、首次正式包含选版、普通 pending 与原决定恢复、跨版本互斥及历史原绑定；[GWSC 激活窗口方法][dwe-ref-1]逐项给出可区分版本的独立预期、故障与消费者读回，保留最终 `test_tier_full`。补充局部依据：[builtin 工件身份](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding)、[identity 完整性](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-identity-contract)；它们只承担原工件子范围。设计覆盖不表示真实激活、持久恢复、跨版本仲裁或 full 组合已经实现和运行。
 - 实现状态：部分实现
 - 实现与验证依据：FormalReadPublication 将当前 runtime manifest digest 与 canonical record 的 governing_manifest_digest 对照，不一致拒绝发布读面；版本/manifest 绑定已有真实局部实现。 [crates/oasis7/src/world_service/formal_read_service.rs L20-L49](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/world_service/formal_read_service.rs#L20-L49)；[crates/oasis7/src/runtime/world/release_manifest.rs L148-L259](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/runtime/world/release_manifest.rs#L148-L259)。测试定义：[crates/oasis7/src/world_service/formal_read_adapter_tests.rs L11-L74](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/world_service/formal_read_adapter_tests.rs#L11-L74)。[相关历史交付/跟踪 #4683](https://github.com/nil-studio/oasis7/pull/4683)；本轮仅静态审读，测试定义不等于执行通过，未取得本条全部适用验收的实际运行记录。
-- 基线：2026-10-17 `3c0a31a6`（[审读约定](#dwe-review-env)）。
+- 基线：2026-10-17 `3c0a31a6`（[审读约定][d1]）。
 - 新增局部设计关系核对：2026-10-15；`4e94163a3dff9ba69f6959b406ca3fcedf8aa097` 与本次文档候选；仅核对上述新增局部设计关系，不新增行为验证，既有实现与运行证据基线不变。
 - 设计关系核对：2026-11-05；已合入源码基线 `4f6f20ece923c5705e26ef879c2b83e0e637b3f9` 与本次文档候选；独立语义复审核对激活包含不得迟于生效边界、兼容正例与不兼容负例、受控 profile 的固定原 slot 边界；不新增行为验证，既有实现证据基线不变。
 - 剩余范围：实现及运行证据仍须完成完整 canonical activation before/at/after、合法激活链与原件可用性、历史原版本恢复、缺/冲突 activation proof、混合版本、跨版本替代和全部适用消费者的同候选 full 组合。静态测试定义及读面 manifest 绑定不等于执行选版全合同；本次设计合入不提升实现或发行状态。
@@ -173,7 +173,7 @@ Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6；唯一要求声明：[
 intent 的 governing version 必须由其首次进入已 committed、finality-verified 的 canonical execution block 与 manifest activation boundary 决定；客户端 compatibility declaration、提交时间、本地版本或 candidate block 不能选择世界规则。已确认历史按原 block 的 manifest replay，激活证据缺失或冲突时 fail closed。
 
 - 对应验收：[AC-DWE-004](#ac-dwe-004)。
-- 专业域权威：同[三域权威](#dwe-review-env)。
+- 专业域权威：同[三域权威][d1]。
 
 <a id="ac-dwe-004"></a>
 ### AC-DWE-004：版本激活窗口与历史回放
@@ -234,3 +234,4 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；唯一要求声明：[
 [r4]: ../../world-simulator/llm/external-agent-game-api.design.md#api-intent-results
 [r5]: ../../world-simulator/viewer/external-agent-world-view.design.md#view-intent-results
 [r6]: ../../world-simulator/prd.md
+[d1]: #dwe-review-env

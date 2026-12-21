@@ -13,7 +13,7 @@ impl RuntimeLlmSidecar {
         }
         self.llm_decision_mailbox = self.llm_decision_mailbox.saturating_sub(1);
 
-        if let Err(message) = self.sync_shadow_kernel(world, config) {
+        if let Err(message) = self.refresh_observation_view(world, config) {
             return Some(RuntimeLlmDecision::from_error(world, message));
         }
         if let Err(message) = self.ensure_runner_initialized() {
@@ -58,24 +58,17 @@ impl RuntimeLlmSidecar {
         // registration so Builtin and ProviderBacked lanes share the same
         // startup delivery guarantee.
         self.flush_pending_provider_world_events();
-        let mut kernel = match self.shadow_kernel.take() {
-            Some(kernel) => kernel,
+        let facts = match self.observation_view.take() {
+            Some(facts) => facts,
             None => {
                 return Some(RuntimeLlmDecision::from_error(
                     world,
-                    "shadow kernel not initialized".to_string(),
+                    "observation view not initialized".to_string(),
                 ));
             }
         };
-        if matches!(
-            self.runner,
-            Some(RuntimeDecisionRunner::Builtin(_) | RuntimeDecisionRunner::ProviderBacked(_))
-        ) {
-            let decision = self.next_async_provider_decision(world, &mut kernel, world_id);
-            self.shadow_kernel = Some(kernel);
-            return decision;
-        }
-        self.shadow_kernel = Some(kernel);
-        None
+        let decision = self.next_async_provider_decision(world, &facts, world_id);
+        self.observation_view = Some(facts);
+        decision
     }
 }

@@ -429,7 +429,7 @@ class Workflow(unittest.TestCase):
         subprocess.run(['git', 'init', '-q', '-b', 'main', str(repo)], check=True)
         def git(*args): return subprocess.check_output(['git', '-C', str(repo), *args], text=True).strip()
         git('config', 'user.name', 'CI fixture'); git('config', 'user.email', 'fixture@example.invalid')
-        for name in ('ci-required-scope.json', 'ci-formal-process-suites.json'):
+        for name in ('ci-required-scope.json', 'ci-ordinary-harness-costs.json', 'ci-formal-process-suites.json'):
             if (ROOT / 'scripts' / name).is_file(): (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
         def copy_native_tree():
             for rel in ('ci/policy.toml', 'third_party/oasis7-ci', 'scripts/governance', 'rust-toolchain.toml'):

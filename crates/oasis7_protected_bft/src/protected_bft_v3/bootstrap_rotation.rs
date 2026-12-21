@@ -6,9 +6,7 @@ use oasis7_agent_api::world_action::{
     BootstrapFinalityKeyRotationBodyV1, BootstrapFinalityKeyRotationProofV1,
     BootstrapFinalityKeyRotationRoleV1,
 };
-use oasis7_formal_protocol::bft::{
-    BftHeaderHeightScheduleV3, verify_formal_bft_header_certificate_v3,
-};
+use oasis7_formal_bft::{BftHeaderHeightScheduleV3, verify_formal_bft_header_certificate_v3};
 use serde::{Deserialize, Serialize};
 
 const ARCHIVE_BYTES: usize = 1024 * 1024;

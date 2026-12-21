@@ -9,7 +9,9 @@ use serde::{
 };
 use std::fmt;
 
-use crate::controlled_authority::formal::{FormalHeadRefV1, VerifiedFormalReadAnchorV1};
+use oasis7_formal_protocol::controlled_authority::formal::{
+    FormalHeadRefV1, VerifiedFormalReadAnchorV1,
+};
 
 use super::{
     BFT_FORMAL_PROFILE_V1, BFT_FORMAL_PROFILE_VERSION_V1, BFT_FORMAL_TICK_MAPPING_RULESET_V1,
@@ -260,7 +262,7 @@ pub fn verify_formal_bft_handoff_v2(
         schema_version: u32,
         target_digest: &'a str,
         handoff_head: &'a FormalHeadRefV1,
-        world: &'a crate::controlled_authority::formal::FormalWorldIdentityV1,
+        world: &'a oasis7_formal_protocol::controlled_authority::formal::FormalWorldIdentityV1,
         raw_snapshot_root: &'a str,
         governing_manifest_digest: &'a str,
         finalizing_authority_id: &'a str,

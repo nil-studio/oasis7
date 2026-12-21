@@ -23,6 +23,7 @@ mod social;
 mod state;
 mod step;
 pub use actions::PowerQuoteView;
+pub use observation::{ObservationAgent, ObservationRoster};
 pub use state::KernelState;
 mod types;
 
@@ -40,8 +41,8 @@ use super::types::{
 };
 use super::world_model::{AgentPromptProfile, FragmentResourceError, WorldConfig, WorldModel};
 
+/// Defaults initialize new worlds. Restoring a world requires its generation inputs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct ChunkRuntimeConfig {
     pub world_seed: u64,
     pub asteroid_fragment_enabled: bool,

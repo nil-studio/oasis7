@@ -4,7 +4,7 @@
 #[cfg(test)]
 use crate::formal_bft_payload_v3::decode_private_actions_v3 as decode;
 use crate::node_consensus_action::{NodeConsensusAction as Action, compute_consensus_action_root};
-use oasis7_formal_protocol::bft::BoundFormalBftHeaderV3;
+use oasis7_formal_bft::BoundFormalBftHeaderV3;
 use oasis7_proto::memory_budget::{
     MemoryBudget as Pool, MemoryClass::Ordinary, ReservedValue as Held,
 };

@@ -151,7 +151,7 @@ fn commit_single_authoritative_batch(
         mapped_events.push(map_runtime_event(
             runtime_event,
             &server.snapshot_config,
-            server.seed_model.as_ref(),
+            server.seed_model.as_deref(),
         ));
     }
     mapped_events.extend(server.pending_virtual_events.drain(..));

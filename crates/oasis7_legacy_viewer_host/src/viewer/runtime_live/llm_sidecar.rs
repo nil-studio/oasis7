@@ -16,7 +16,7 @@ use crate::simulator::ProviderOriginalMaterialStore;
 use crate::simulator::{
     ContinuousAgentResponseContextV1, LlmAgentBehavior, LlmAgentConfig, MemoryWriteStore,
     OpenAiChatCompletionClient, ProviderBackedAgentBehavior, ProviderLoopbackAdapter,
-    ProviderLoopbackHttpClient, WorldEvent, WorldKernel,
+    ProviderLoopbackHttpClient, WorldEvent,
 };
 use crate::viewer::ViewerLiveDecisionMode;
 use crate::viewer::protocol::{AgentChatAck, AgentChatError};
@@ -30,6 +30,40 @@ use oasis7_simulator::{
     ChunkRuntimeConfig, Location, ResourceOwner, WorldConfig, WorldEventKind, WorldModel,
 };
 use sha2::{Digest, Sha256};
+
+/// A fresh, read-only view for one runner cycle. It carries no action queue,
+/// archive, journal, or Runtime snapshot.
+#[derive(Debug)]
+pub(in crate::viewer::runtime_live) struct AgentObservationView {
+    time: oasis7_simulator::WorldTime,
+    visibility_range_cm: i64,
+    roster: oasis7_simulator::ObservationRoster,
+    seed: Option<std::sync::Arc<WorldModel>>,
+}
+
+impl AgentObservationView {
+    fn observe(
+        &self,
+        agent_id: &str,
+    ) -> Result<oasis7_simulator::Observation, oasis7_simulator::RejectReason> {
+        self.roster.observe_agent_at(
+            agent_id,
+            self.time,
+            self.visibility_range_cm,
+            self.seed.as_deref(),
+        )
+    }
+
+    #[cfg(all(test, feature = "test_tier_full"))]
+    fn empty() -> Self {
+        Self {
+            time: 0,
+            visibility_range_cm: WorldConfig::default().visibility_range_cm,
+            roster: Default::default(),
+            seed: None,
+        }
+    }
+}
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct RuntimePendingAction {
@@ -232,7 +266,7 @@ pub(in crate::viewer::runtime_live) struct RuntimeLlmSidecar {
         BTreeMap<(String, String, u64), RuntimeChatIntentAckRecord>,
     llm_decision_mailbox: u64,
     runner: Option<RuntimeDecisionRunner>,
-    shadow_kernel: Option<WorldKernel>,
+    observation_view: Option<AgentObservationView>,
     pending_actions: BTreeMap<u64, RuntimePendingAction>,
     pending_provider_agent_chats: VecDeque<RuntimePendingProviderAgentChat>,
     provider_check_snapshot: Option<RuntimeProviderCheckSnapshot>,
@@ -248,8 +282,7 @@ pub(in crate::viewer::runtime_live) struct RuntimeLlmSidecar {
     pub(in crate::viewer::runtime_live) hosted_service_memory_failure: Option<&'static str>,
     provider_metadata_generation: u64,
     provider_metadata_inflight: Option<(String, u64)>,
-    runtime_seed_locations: Vec<Location>,
-    runtime_seed_model: Option<WorldModel>,
+    runtime_seed_model: Option<std::sync::Arc<WorldModel>>,
     pub(in crate::viewer::runtime_live) chunk_runtime: ChunkRuntimeConfig,
     provider_session_ids: BTreeMap<String, String>,
     provider_agent_ids: BTreeSet<String>,
@@ -424,8 +457,8 @@ impl RuntimeLlmSidecar {
         self.ensure_canonical_agent_durable_admission()?;
         let agent_id = cognition.request.request_context.agent_subject.clone();
         let observation = self
-            .shadow_kernel
-            .as_mut()
+            .observation_view
+            .as_ref()
             .ok_or("test requires authenticated projection observation")?
             .observe(&agent_id)
             .map_err(|error| format!("{error:?}"))?;
@@ -591,18 +624,19 @@ impl RuntimeLlmSidecar {
 
     pub(in crate::viewer::runtime_live) fn with_runtime_seed_model(
         mut self,
-        model: &WorldModel,
+        model: std::sync::Arc<WorldModel>,
     ) -> Self {
-        self.runtime_seed_locations = model.locations.values().cloned().collect();
-        self.runtime_seed_model = Some(model.clone());
+        self.runtime_seed_model = Some(model);
         self
     }
     pub(in crate::viewer::runtime_live) fn seed_location_for_pos(
         &self,
         pos: GeoPos,
     ) -> Option<Location> {
-        self.runtime_seed_locations
-            .iter()
+        self.runtime_seed_model
+            .as_deref()?
+            .locations
+            .values()
             .find(|location| location.pos == pos)
             .cloned()
     }

@@ -16,6 +16,7 @@ oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
 oasis7_bft_protocol = { path = "../oasis7_bft_protocol" }
 oasis7_proto = { path = "../oasis7_proto" }
 oasis7_game_client = { path = "../oasis7_game_client" }
+oasis7_formal_bft = { path = "../oasis7_formal_bft" }
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_world_service_orthogonal_blob = { path = "../oasis7_world_service_orthogonal_blob" }
 serde = { version = "1", features = ["derive"] }

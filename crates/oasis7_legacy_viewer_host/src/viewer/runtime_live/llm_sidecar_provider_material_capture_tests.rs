@@ -543,8 +543,8 @@ fn live_server_owner_configuration_reaches_provider_sidecar_and_adapter() {
         .expect("install explicit owner through Viewer config entry");
     server
         .llm_sidecar
-        .sync_shadow_kernel(&server.world, &server.snapshot_config)
-        .expect("sync sidecar shadow kernel");
+        .refresh_observation_view(&server.world, &server.snapshot_config)
+        .expect("sync sidecar observation view");
     server
         .llm_sidecar
         .ensure_runner_initialized()
@@ -559,26 +559,26 @@ fn live_server_owner_configuration_reaches_provider_sidecar_and_adapter() {
             .expect("native async provider runner"),
     )
     .expect("restore provider feedback history");
-    let mut kernel = server
+    let facts = server
         .llm_sidecar
-        .shadow_kernel
+        .observation_view
         .take()
-        .expect("provider sidecar shadow kernel");
+        .expect("provider sidecar observation view");
     assert!(
         server
             .llm_sidecar
-            .next_async_provider_decision(&mut server.world, &mut kernel, world_id)
+            .next_async_provider_decision(&mut server.world, &facts, world_id)
             .is_none(),
         "first call starts the actual async ProviderBacked adapter"
     );
 
     let deadline = Instant::now() + Duration::from_secs(10);
     let decision = loop {
-        if let Some(decision) = server.llm_sidecar.next_async_provider_decision(
-            &mut server.world,
-            &mut kernel,
-            world_id,
-        ) {
+        if let Some(decision) =
+            server
+                .llm_sidecar
+                .next_async_provider_decision(&mut server.world, &facts, world_id)
+        {
             if decision.cognition.is_some() {
                 break decision;
             }

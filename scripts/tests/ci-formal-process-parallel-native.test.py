@@ -214,7 +214,7 @@ class ParallelNativeExecution(unittest.TestCase):
         return result
 
     def test_v1_measured_long_harnesses_start_first_without_changing_receipts(self):
-        for version in (1, 2):
+        for version in (2,):
             selected = inline_selection() | dict(
                 scope='full', ordinary_artifact_partition_version=version,
                 ordinary_partitions=['controls', 'runtime', 'component-libs', 'integrations-0', 'integrations-1'])
@@ -276,25 +276,6 @@ class ParallelNativeExecution(unittest.TestCase):
             self.assertEqual(sorted((record['test_name'], record['expected_count']) for record in records),
                              sorted(expected.items()))
             self.assertTrue(all(record['passed'] and record['cleanup_result'] == 'clean' for record in records))
-
-    def test_v1_cost_hints_do_not_rank_partial_or_different_harness_identities(self):
-        binary = dict(package='oasis7_chain_runtime', target='iws_legacy_workload',
-                      target_kind=['test'], variant='required')
-        binaries = dict(full=binary, partial=binary, exact=binary,
-                        variant=binary | dict(variant='required-fast-0'),
-                        library=binary | dict(target_kind=['lib']),
-                        unknown=binary | dict(target='new_harness'),
-                        tied=binary | dict(target='another_new_harness'))
-        jobs = [dict(binary=name, count=count, _entry=entry) for name, count, entry in [
-            ('partial', 100, dict(batch=True, skip_exact=['case'])),
-            ('variant', 90, dict(batch=True)), ('library', 80, dict(batch=True)),
-            ('exact', 70, dict(name='case')), ('unknown', 60, dict(batch=True)),
-            ('tied', 60, dict(batch=True)), ('full', 1, dict(batch=True))]]
-        original = json.dumps(jobs, sort_keys=True)
-        ordered = sorted(jobs, key=lambda job: artifacts.ordinary_v1_job_sort_key(job, binaries))
-        self.assertEqual([job['binary'] for job in ordered],
-                         ['full', 'partial', 'variant', 'library', 'exact', 'unknown', 'tied'])
-        self.assertEqual(json.dumps(jobs, sort_keys=True), original)
 
     def test_inline_runs_every_complete_harness_once_with_bounded_cpu_budget(self):
         selected = self.selection()

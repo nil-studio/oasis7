@@ -67,8 +67,7 @@ fn signed_lie_case() {
     }])
     .unwrap();
     let handoff =
-        oasis7_formal_protocol::bft::verify_formal_bft_handoff_v2(&h.anchor, h.target.clone())
-            .unwrap();
+        oasis7_formal_bft::verify_formal_bft_handoff_v2(&h.anchor, h.target.clone()).unwrap();
     input
         .public_prefix()
         .unwrap()
@@ -321,10 +320,9 @@ fn read_case() {
         .unwrap();
     verifier.verify_response(&signed, response.clone()).unwrap();
     let proof_bytes = hex::decode(&response.certified_prefix_cbor_hex).unwrap();
-    let decoded = oasis7_formal_protocol::bft::FormalBftCertifiedHeaderPrefixV3::decode_canonical(
-        &proof_bytes,
-    )
-    .unwrap();
+    let decoded =
+        oasis7_formal_bft::FormalBftCertifiedHeaderPrefixV3::decode_canonical(&proof_bytes)
+            .unwrap();
     assert_eq!(decoded, prefix);
     let encoded_private = serde_cbor::to_vec(&private_prefix.entries()[0].actions_cbor).unwrap();
     assert!(

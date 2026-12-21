@@ -149,12 +149,12 @@ Trace ID: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905
 - R&D 产品表达与验证方法：[组织/一般主体](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#rd-charter-general-parties)、[开放参加](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#rd-charter-open-participation)及[变更边界](../../game/gameplay/gameplay-rd-charter-attribution-and-share-transfer-contract.prd.md#rd-charter-change-boundary)维护玩家选择与旧权利；[RD08–10](../../testing/manual/rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd08-organizations)核当前组织授权、有限加入/退出/新工作前接受与完整编码容量，原贡献/转让方法保留。静态算例不代签真实工作、付款或玩家理解。
 - 组织/岗位产品表达与验证方法：[托管返还履历政策][r1]与[履历咨询验收手册](../../testing/manual/organization-custody-role-reputation-acceptance.manual.md)分别说明组织事项/原任期的玩家判断，以及真实来源、当前受众、纠错和正式入口取证；方法不代表咨询已可用。
 - 社会动作产品表达与验证方法：[五动作预览规则][cr-soc-con]与[后果预览验收手册](../../testing/manual/social-action-consequence-preview-acceptance.manual.md)分别说明提交前选择，以及真实来源、风险单位、当前授权、消费者覆盖、恢复和逐入口验证；方法不代表当前五入口已接通。
-- 实现与验证依据：已交付社会事实发布/挑战/裁决/撤销的局部生命周期及提交前只读影响预览，Viewer实际调用kernel quote；这是本条的一部分，不覆盖R&D charter、credential/份额转让或世界机会消费组合。 [源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/social.rs#L17-L86)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/social.rs#L397-L640)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/social_quote.rs#L334-L499)；[测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/tests/social.rs#L55-L103)。
+- 实现与验证依据：已交付社会事实发布/挑战/裁决/撤销的局部生命周期及提交前只读影响预览，Viewer原调用kernel quote（#10292 dd1063043 起改经 SocialQuoteView 直读 Runtime 库存与 seed 视图）；这是本条的一部分，不覆盖R&D charter、credential/份额转让或世界机会消费组合。 [源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/social.rs#L17-L86)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/kernel/social.rs#L397-L640)；[源码](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/viewer/runtime_live/social_quote.rs#L334-L499)；[测试定义](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7/src/simulator/tests/social.rs#L55-L103)。
 - 基线：`ebd9b843` / `3c0a31a6`（[共同基线][r4]）。
 - 设计补核：2026-11-04；固定输入 `ad2bf1bb9e29d315ea70b64603b57c206da1be0f`。新增合同来源投影仍为目标能力；现有 social facts/edges 与 native `reputation_scores` 是不同来源，旧分数和固定 quote 文案不能证明本 profile 已可用。
 - R&D 设计补核：2026-11-04；固定输入 `c3862d479ba835bddde3539e8e8e97c5cb563166`。补齐事前章程到工业许可消费的有界目标设计；现有组织连续性 charter、调用 provenance 或 module publisher 不能代签研究贡献与收益分配。
 - 组织/岗位设计适用基线：2026-11-04；固定输入 `803e81524e29a988b40f8f642776a2c3c03ab085`。现有组织登记、接替与窄托管返还分支提供部分来源基础；直接返还所需的合同清单/阶段推进仍会明确拒绝，测试注入处置阶段不能代签正式来源可达。历史任期/受众验证、有界咨询投影及三入口消费仍是目标合同，原 receipt 或当前成员列表不能代签。未执行该咨询的业务、恢复或玩家验收，不提升本条实现状态。
-- 社会预览适用基线：2026-11-04；固定输入 `8035c556ade7eb989491d37e74f890701509bd40`。现有 kernel quote 的固定机会标签、schema 名称推断和事件存在校验不证明实际消费者或声明真实性；Viewer 从 seed 副本构造的社会记录与全量 journal 映射不证明当前权威来源及有界读取，五动作的正式入口仍须分别适配。原发布者裁决不等于独立本地 panel；旧生命周期修复目标继续保留，未因预览文档完成而成为已实现。
+- 社会预览适用基线：2026-11-04；固定输入 `8035c556ade7eb989491d37e74f890701509bd40`。现有 kernel quote 的固定机会标签、schema 名称推断和事件存在校验不证明实际消费者或声明真实性；Viewer 依托 seed 视图与 journal 事件校验（#10292 已退场临时 WorldKernel 重建）仍不证明当前权威社会账本及有界读取，五动作的正式入口仍须分别适配。原发布者裁决不等于独立本地 panel；旧生命周期修复目标继续保留，未因预览文档完成而成为已实现。
 - 剩余范围：所有新来源/当期受众、情境投影、四类真实旧 score 消费者的版本隔离与采用、当前 claim/制造资格及 MW004 真实机会、组织研发/成员变更、归因和工业权利交接仍须实施并取得同候选证据。五动作预览的当前源/消费者和正式 surface 也保持原实现缺口；源存在不证明社会声明为真，派生纠正不能裁定实质责任。目标规则和方法不代签全局 score 已退出、免费公共资格、业务运行或真人通过。
 
 - 要求：玩家发布或质疑社会事实、或声明关系前，必须能查看只读预览，了解可能受影响的主体、合作/治理/claim 表面和争端/质押风险，并据此选择继续或暂缓；预览不判定事实、不处理质押、不改变资格或权限、不保证合作、访问、排名、治理权重或奖励。声誉按主体与情境记录，并支持到期、更新和有界申诉；R&D 在工作前以 charter 声明贡献与份额，Agent provenance 持续可追溯，份额转移不得自动转移个人 credential 或一般声誉。当该记录被世界内机会消费时，仍由[`成熟世界成长与区域参与`](mature-world-progression.prd.md#req-wr-mw-004)约束机会的作用域、容量、待决、结算和恢复边界；入口组合边界见[`免费进入、世界内成长与有界认可`](../player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-002)；本要求不授予区域分配或优先级，也不声称当前实现或 readiness。
@@ -175,7 +175,7 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；声明：[REQ-WR-CR-00
 
 | 产品层拥有 | 专业与执行权威 |
 | --- | --- |
-| 沟通与绑定合同的结果分层、atomic/持续服务区别、有限争端程序、情境声誉、社交事实决策预览、转让披露边界与 R&D 归因/份额的组合产品语义 | `doc/game/prd.md` 拥有玩家行为、经济和玩法平衡；[`gameplay-top-level-design.prd.md`](../../game/gameplay/gameplay-top-level-design.prd.md) 拥有社交动作的玩法呈现边界；[`social-fact-ledger-declarative-reputation.prd.md`](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.prd.md) 与配对 [`design`](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.design.md) 拥有社交事实/关系声明的技术 schema、权限、证据/质押校验、生命周期、事件与回放；`doc/world-runtime/prd.md` 拥有合同/资产/receipt 的权威执行、确定性和恢复；`doc/p2p/prd.md` 拥有身份、签名、治理和安全技术边界；`doc/testing/prd.md` 拥有证据与当前 verdict |
+| 沟通与绑定合同的结果分层、atomic/持续服务区别、有限争端程序、情境声誉、社交事实决策预览、转让披露边界与 R&D 归因/份额的组合产品语义 | `doc/game/prd.md` 拥有玩家行为、经济和玩法平衡；[`gameplay-top-level-design.prd.md`][r12] 拥有社交动作的玩法呈现边界；[`social-fact-ledger-declarative-reputation.prd.md`](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.prd.md) 与配对 [`design`](../../world-simulator/kernel/social-fact-ledger-declarative-reputation.design.md) 拥有社交事实/关系声明的技术 schema、权限、证据/质押校验、生命周期、事件与回放；`doc/world-runtime/prd.md` 拥有合同/资产/receipt 的权威执行、确定性和恢复；`doc/p2p/prd.md` 拥有身份、签名、治理和安全技术边界；`doc/testing/prd.md` 拥有证据与当前 verdict |
 
 本分册不扩大当前社交事实 adjudication 或工业专业合同，也不定义合同/仲裁/声誉/R&D 的实现、数值或法律效果。与 Agent 授权、组织 charter、区域治理或安全保护冲突时，以更窄的授权、权利与安全边界为准，并由相关专业 owner 显式裁决。
 
@@ -223,9 +223,9 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；声明：[REQ-WR-CR-00
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-CR-001](#req-wr-cr-001) / [AC-WR-CR-001](#ac-wr-cr-001) | 同表首 | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`合同形成条款`](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-terms) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-CR-002](#req-wr-cr-002) / [AC-WR-CR-002](#ac-wr-cr-002) | 同表首 | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`持续服务救济`](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-scoped-recovery) | 同表首追踪要求 | `test_tier_required` |
-| [REQ-WR-CR-003](#req-wr-cr-003) / [AC-WR-CR-003](#ac-wr-cr-003) | 同表首 | [`doc/game/prd.md`](../../game/prd.md#3-player-facing-authority-boundary)、[`gameplay-top-level-design.prd.md`](../../game/gameplay/gameplay-top-level-design.prd.md)、[`社交事实预览`][cr-soc-con]、[`预览设计`][cr-soc-src] | 提交前 preview 的受影响主体/合作/治理/claim/争端/质押风险与无 entitlement/readiness 承诺；同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-CR-001](#req-wr-cr-001) / [AC-WR-CR-001](#ac-wr-cr-001) | 同表首 | [`doc/game/prd.md`][r11]、[`合同形成条款`](../../world-runtime/runtime/agent-mediated-contract-formation.design.md#contract-formation-common-terms) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-CR-002](#req-wr-cr-002) / [AC-WR-CR-002](#ac-wr-cr-002) | 同表首 | [`doc/game/prd.md`][r11]、[`持续服务救济`](../../world-runtime/runtime/continuing-service-fulfillment-and-remedies.design.md#service-scoped-recovery) | 同表首追踪要求 | `test_tier_required` |
+| [REQ-WR-CR-003](#req-wr-cr-003) / [AC-WR-CR-003](#ac-wr-cr-003) | 同表首 | [`doc/game/prd.md`][r11]、[`gameplay-top-level-design.prd.md`][r12]、[`社交事实预览`][cr-soc-con]、[`预览设计`][cr-soc-src] | 提交前 preview 的受影响主体/合作/治理/claim/争端/质押风险与无 entitlement/readiness 承诺；同表首追踪要求 | `test_tier_required` |
 
 ## 未决问题与证据边界
 
@@ -245,3 +245,5 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905；声明：[REQ-WR-CR-00
 [r8]: ../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-purpose-admission
 [r9]: ../../world-runtime/runtime/rd-charter-provenance-and-share-transfer.design.md#rd-charter-membership-epochs
 [r10]: ../../world-runtime/runtime/contextual-reputation-evidence-and-review.design.md#reputation-general-subjects
+[r11]: ../../game/prd.md#3-player-facing-authority-boundary
+[r12]: ../../game/gameplay/gameplay-top-level-design.prd.md

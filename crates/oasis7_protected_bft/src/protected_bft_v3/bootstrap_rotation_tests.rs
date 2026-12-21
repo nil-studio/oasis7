@@ -383,7 +383,7 @@ struct LegacyState {
     schema_version: u32,
     binding_digest: String,
     revision: u64,
-    history: Vec<oasis7_formal_protocol::bft::FormalBftCertifiedHeaderV3>,
+    history: Vec<oasis7_formal_bft::FormalBftCertifiedHeaderV3>,
     journal: Option<oasis7_consensus::tendermint_v3::BftSigningJournalV3>,
     completed_journals: Vec<Option<oasis7_consensus::tendermint_v3::BftSigningJournalV3>>,
     pending_driver_apply: Option<BftDriverApplyIntentV3>,

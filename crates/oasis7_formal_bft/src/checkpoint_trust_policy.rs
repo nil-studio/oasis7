@@ -6,10 +6,12 @@
 #[path = "checkpoint_trust_bounds.rs"]
 mod bounds;
 use super::formal_handoff::{canonical_bytes, decode_canonical, domain_digest, validate_hash};
-use crate::controlled_authority::formal::{FormalHeadRefV1, FormalWorldIdentityV1};
 pub use bounds::preflight as preflight_checkpoint_config;
 pub(super) use bounds::{issuer_status_bounds, time_observation_bounds};
 use oasis7_bft_protocol::v2::BftScopeV2;
+use oasis7_formal_protocol::controlled_authority::formal::{
+    FormalHeadRefV1, FormalWorldIdentityV1,
+};
 use serde::{
     Deserialize, Deserializer, Serialize,
     de::{self, SeqAccess, Visitor},

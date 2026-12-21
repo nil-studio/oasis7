@@ -24,15 +24,15 @@ Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47, O7-REQ-ac12295b-63a5-44
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 已准入能力的用途、区域、期限、维护、收益与归属必须完整且可验证 | [许可 authority](#license-authority) | GAME-018、工业准入、原权利人及身份 authority | 不从 artifact owner 推导创作归因；不完成通用 R&D |
-| [AC-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 任何正式使用重验当前范围、资金和资源；试点、预览及旧请求不签发使用权 | [正式使用](#license-use) | current admission、配方 lifecycle、工业工作图、资源 hold | 不提供工业准入或生产资源 |
-| [AC-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 仅绑定真实使用事实的 verified receipt 产生一次版税，未完成不预赚 | [计量与结算](#license-settlement) | recipe completion、当前费用 authority、冻结分配条款 | 不以运输到达或任意 escrow 自动计费 |
-| [REQ-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 到期、开放、撤销和收缩有确定当前结果，不永久封锁或改写合法历史 | [生命周期](#license-lifecycle) | GAME-018；工业及配方处置 owner | 开放不扩大工业、安全、通行或资产权限 |
-| [REQ-WR-GR-003](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-003)；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | 工业许可限制/退出声明后续效果，保留历史和最小合法处置 | [生命周期](#license-lifecycle) | 当前工业授权；原 Root/Child/Disposition | 只覆盖工业许可；不覆盖全部已生效扩展 |
-| [AC-WR-GR-003](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-003)；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | 重叠工业许可替代原子交接；旧待决请求不能并行生效 | [生命周期](#license-lifecycle) | authoritative ordering 与同根事务 | 不使 PPE 回滚 marker 变成既有实例停机权 |
-| [REQ-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 审计、争议、维护责任和可读救济保持有界，不挪用已确认收益 | [有限争议](#license-review) | 许可专属本地管辖、合法名册和随机源 | 不借个人服务 panel 自动取得工业许可管辖 |
-| [AC-GAME-018-02](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-02)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 玩家可比较许可、续期、开放、替代与争议；显示成本、当前范围、失败和下一步 | [统一读面](#license-read) | Viewer/API/Agent、QA | 未支持的正式入口保持 unavailable |
-| [AC-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 重复、重连、旧缓存及恢复不续期、复制权利或追溯收费 | [事务与恢复](#license-recovery) | world commit、持久化与当前执行 authority | 不以文档或 fixture 代签正式网络验证 |
+| [REQ-WR-GR-010][r1]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 已准入能力的用途、区域、期限、维护、收益与归属必须完整且可验证 | [许可 authority][r11] | GAME-018、工业准入、原权利人及身份 authority | 不从 artifact owner 推导创作归因；不完成通用 R&D |
+| [AC-WR-GR-010][r2]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 任何正式使用重验当前范围、资金和资源；试点、预览及旧请求不签发使用权 | [正式使用](#license-use) | current admission、配方 lifecycle、工业工作图、资源 hold | 不提供工业准入或生产资源 |
+| [AC-WR-GR-010][r2]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 仅绑定真实使用事实的 verified receipt 产生一次版税，未完成不预赚 | [计量与结算][r10] | recipe completion、当前费用 authority、冻结分配条款 | 不以运输到达或任意 escrow 自动计费 |
+| [REQ-WR-GR-010][r1]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 到期、开放、撤销和收缩有确定当前结果，不永久封锁或改写合法历史 | [生命周期][r9] | GAME-018；工业及配方处置 owner | 开放不扩大工业、安全、通行或资产权限 |
+| [REQ-WR-GR-003][r4]；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | 工业许可限制/退出声明后续效果，保留历史和最小合法处置 | [生命周期][r9] | 当前工业授权；原 Root/Child/Disposition | 只覆盖工业许可；不覆盖全部已生效扩展 |
+| [AC-WR-GR-003][r5]；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | 重叠工业许可替代原子交接；旧待决请求不能并行生效 | [生命周期][r9] | authoritative ordering 与同根事务 | 不使 PPE 回滚 marker 变成既有实例停机权 |
+| [REQ-WR-GR-010][r1]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 审计、争议、维护责任和可读救济保持有界，不挪用已确认收益 | [有限争议](#license-review) | 许可专属本地管辖、合法名册和随机源 | 不借个人服务 panel 自动取得工业许可管辖 |
+| [AC-GAME-018-02][r6]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 玩家可比较许可、续期、开放、替代与争议；显示成本、当前范围、失败和下一步 | [统一读面](#license-read) | Viewer/API/Agent、QA | 未支持的正式入口保持 unavailable |
+| [AC-WR-GR-010][r2]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | 重复、重连、旧缓存及恢复不续期、复制权利或追溯收费 | [事务与恢复][r12] | world commit、持久化与当前执行 authority | 不以文档或 fixture 代签正式网络验证 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -43,8 +43,8 @@ Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47, O7-REQ-ac12295b-63a5-44
 | 原生资源与物流费用 | Electricity/Data 是资源种类；物流开始预扣 Electricity，完成记录 tariff、owner payouts，governance tax 为零 | 使用原生 Electricity 的受保护许可 hold、已赚取权益与独立付款 | tariff 不是版税；受保护占用必须覆盖所有可冲突扣减入口 | [资源种类](../../../crates/oasis7_agent_api/src/world_action/support.rs)、[运输实际消费者](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs) |
 | 配方完成 | 对比 pending payload、完成 receipt 与 settled job；工业 root 校验 first sink、slots、owner、设施、目的地和 plan | 在同一完成提交中加入精确许可、非重叠批次、fee unit 与 canonical notice | 现有完成记录无许可/收益份额绑定；普通 accepted_batches 不能追溯收费 | [完成准备器](../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs)、[工业完成 gate](../../../crates/oasis7_world_state/src/world_rules/industrial_completion.rs) |
 | 原生业务状态 | WorldRuleCommandV1 有 industrial work、substitution、供给、组织和制造等具型命令；WorldRuleReceiptV1 记录 command 结果 | 新许可操作、账本、验证和读面经正式 reducer / publication | 当前枚举和消费者未提供本合同；任意 WorldRule receipt 不等于 verified royalty use | [命令全集](../../../crates/oasis7_agent_api/src/world_action/world_rule.rs)、[当前 reducer](../../../crates/oasis7_world_state/src/world_rules.rs)、[实际事件分派](../../../crates/oasis7_runtime/src/world/event_processing.rs) |
-| 工业身份 | IndustrialRef/Root/Child/Receipt、immutable recipe origin 与工作处置已有专业合同和部分代码 | 引用原身份，不复制一套生产账 | 完整配方 lifecycle、creation admission 和 license 的合取仍需适配并验证 | [原生工业身份](../../../crates/oasis7_agent_api/src/world_action/industrial_work.rs)、[工业工作图](industrial-work-graph-and-recipe-lifecycle.design.md#recipe-work-disposition) |
-| 受保护资金、费用及 drain | 供能服务设计已规定 Kernel 全路径 hold、当前合法 payer/metering 与独立 closure 预算 | 许可复用相同资源保护和执行边界，采用本许可的独立 purpose/额度/程序槽 | 这是一项设计依赖，不能宣称已有完整实现 | [资源保护](checkpoint-power-service-fulfillment.design.md#service-resource-holds)、[费用预算](checkpoint-power-service-fulfillment.design.md#service-fee-budgets) |
+| 工业身份 | IndustrialRef/Root/Child/Receipt、immutable recipe origin 与工作处置已有专业合同和部分代码 | 引用原身份，不复制一套生产账 | 完整配方 lifecycle、creation admission 和 license 的合取仍需适配并验证 | [原生工业身份](../../../crates/oasis7_agent_api/src/world_action/industrial_work.rs)、[工业工作图][r7] |
+| 受保护资金、费用及 drain | 供能服务设计已规定 Kernel 全路径 hold、当前合法 payer/metering 与独立 closure 预算 | 许可复用相同资源保护和执行边界，采用本许可的独立 purpose/额度/程序槽 | 这是一项设计依赖，不能宣称已有完整实现 | [资源保护][r8]、[费用预算](checkpoint-power-service-fulfillment.design.md#service-fee-budgets) |
 | 归因及争议 authority | 产品要求预工作 R&D charter、永久 provenance、显式份额转让和 receipt-first 本地程序 | 许可只消费可核验归因、明确同版分配及许可专属 panel artifact | 现有模块 owner、治理投票或社交分数不具这些证明 | [合作与归因产品](../../product/world-rules-core-gameplay/communication-contracts-reputation-and-rd-continuity.prd.md)、[原生治理状态分派](../../../crates/oasis7_world_state/src/state.rs) |
 
 ## 4. 边界与结构
@@ -162,7 +162,7 @@ E = 已实付版税 + 个人payable + 分配尾差
 | 预览、待接受或待续期 | 关闭、重新报价或当前条款重提 | 没有资金/生产预留；旧待决请求不能延长许可 |
 | 有效许可、未确认 use | 当前条件仍有效才可确认；失效则拒绝 | 不允许用旧 quote 抢到期边界 |
 | use 已确认、尚未 sink | 当前取消/到期或限制决定下，原子解除真实未消费资源/版税 hold 与槽 | 不返还已经用于其他原义务的资产；不伪造已出产 |
-| 已 sink、仍未成功完成 | 按原[六类工作处置](industrial-work-graph-and-recipe-lifecycle.design.md#recipe-work-disposition)及当前工业准入选择 hold、合法收尾、return/terminate 或适用的显式转换 | 许可本身不提供额外宽限、继续生产权、瞬时返料或新收入 |
+| 已 sink、仍未成功完成 | 按原[六类工作处置][r7]及当前工业准入选择 hold、合法收尾、return/terminate 或适用的显式转换 | 许可本身不提供额外宽限、继续生产权、瞬时返料或新收入 |
 | 到期或提前公开时未完成 | 未赚取版税保持可核验原路释放；需继续的原 root 以显式当前授权原子换绑到有效新许可/零费开放条款 | 旧 binding 退出与新 binding 安装同根提交；保留 root、sink、累计完成、原投入和所有 disposition；不得另建免费 root 复制生产 |
 | 已成功完成、处于 notice/case/待分配 | 沿原 fee unit/N、程序和资金来源继续确权/结清 | 不因到期/公开退 payer 或重造一份收益；不是新工业能力 |
 | 已应计、未到账或已付款 | 原个人 payable 恢复合法收款；已付历史保持 | Agent 控制转移不转让个人权利；纠错另有明确资金及关联 receipt，不铸币或强制追缴历史 |
@@ -249,7 +249,7 @@ Viewer、pure API、Agent 使用相同源版本产生等义结果；未知或未
 
 ### 6.1 真实资金保护、执行费和闭合预算
 
-复用[受保护资源与狭义处分合同](checkpoint-power-service-fulfillment.design.md#service-resource-holds)的通用边界，设置独立 `royalty_unused`、`pending_earned`、`royalty_payable/tail`、`license_operational_fee` 和 `license_closure_fee` purpose。原余额、hold 索引和可用量同根变化；所有能扣该资源的入口均不能消耗他人或其他 purpose 的 hold。许可 actor 只能处分其原具体义务，不能因知道 hold ID 调整任意余额。
+复用[受保护资源与狭义处分合同][r8]的通用边界，设置独立 `royalty_unused`、`pending_earned`、`royalty_payable/tail`、`license_operational_fee` 和 `license_closure_fee` purpose。原余额、hold 索引和可用量同根变化；所有能扣该资源的入口均不能消耗他人或其他 purpose 的 hold。许可 actor 只能处分其原具体义务，不能因知道 hold ID 调整任意余额。
 
 实际交易费、强制 Kernel/module metering 分别解析合法 schedule、当前执行 artifact/instance、真实 payer、源账户、接收账、资源及 signed cap。不能用缺 owner 的免费分支、旧 artifact 或普通管理员代签；明确零费也须有适用 scope/version。业务费用、个人待分配权益和生产电力不能互相融资。当前 artifact owner 变化需要重新核验合法费用来源，不转移原受益权。
 
@@ -371,15 +371,15 @@ K_case = m × (1次受理/并案 + 16次初审证据 + 16次复核证据 + 1次�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立义务与失败边界 | 验证方法 / 测试入口 | 证据与版本 | 外部依赖 / 未覆盖范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [许可 authority](#license-authority) | 全条款、归属、来源/lineage、当前范围和维护责任完整 | [IL01](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il01-authority)：固定来源逐项缺失/派生/身份漂移对照 | exact source/terms/authority、原后状态；实施候选记录 | 通用 R&D、外部知识产权不在本次 |
-| [AC-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [正式使用](#license-use) | 正式所有入口的 current gate、生产/费用/闭合合取与并发额度 | [IL02](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il02-use)：native/WASM/自动/直接入口竞争，边界/余额/hold/预算反例 | 同根资源、费用、scope/slot 和拒绝差分 | 未适配入口不可由一个 handler 成功代签 |
-| [AC-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [计量与结算](#license-settlement) | 同根成功/N、分层金额、累计整数、拆单不变和个人受益权 | [IL03](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il03-settlement)：独立重算及错误 receipt/尾差/受益人反例 | fee-unit、N、E/slot/资金源、原后余额与提交定位 | 实际收款、治理费来源仍须真实候选 |
-| [REQ-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [生命周期](#license-lifecycle) | 到期/open/撤销保持历史、后续范围及合法存量处置 | [IL04](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il04-lifecycle)：时界与 effect 两种顺序、同 root 换绑和收尾拒绝 | 原新 binding、sink/批次、旧应付与 disposition | 原配方/工业处置当前合法性不可由许可制造 |
-| [REQ-WR-GR-003](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-003)；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | [生命周期](#license-lifecycle) | 工业许可限制/退出有明确结果、无追溯剥夺 | [IL04](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il04-lifecycle)：缺 disposition、只停新用/限制/退出对照 | 权威决定、当前 scope、已有资产与 receipt 差分 | 一般其他扩展退出仍独立 |
-| [AC-WR-GR-003](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-003)；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | [生命周期](#license-lifecycle) | 重叠范围最多一个 executable binding、旧待决不继承 | [IL04](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il04-lifecycle)：pending/commit/crash/旧重试及非重叠许可 | 原子交接、业务键、无部分 scope 的证据 | 不扩大 PPE 回滚含义 |
-| [REQ-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [有限争议](#license-review) | 有权随机无冲突 panel、有限窗口/申诉和最小保全/硬尾部 | [IL05](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il05-review)：固定名册/随机与全部窗口、final/unknown/无结论分支 | notice/case/证据/裁决、分槽预算与原资金来源 | 实际名册/随机/制度激活尚须证明 |
-| [AC-GAME-018-02](../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-02)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [统一读面](#license-read) | 三入口同义，玩家可比较成本、风险、范围、替代及真实下一步 | [IL06](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il06-reading)：同候选审读与正式入口任务观察 | 权限下投影、快照/截图、实际受试记录 | 纸面审读不代表玩家已理解或UI已交付 |
-| [AC-WR-GR-010](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-010)；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [事务与恢复](#license-recovery) | 重试/旧数据/崩溃不复制效果、重置时间或抹去权益 | [IL07](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il07-recovery)：各提交边界故障、缺依赖、旧新 schema 与重放 | durable 决定、世界根、账本/个人权利/原请求一致性 | 本地 fixture 不代签真实故障域 |
+| [REQ-WR-GR-010][r1]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [许可 authority][r11] | 全条款、归属、来源/lineage、当前范围和维护责任完整 | [IL01](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il01-authority)：固定来源逐项缺失/派生/身份漂移对照 | exact source/terms/authority、原后状态；实施候选记录 | 通用 R&D、外部知识产权不在本次 |
+| [AC-WR-GR-010][r2]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [正式使用](#license-use) | 正式所有入口的 current gate、生产/费用/闭合合取与并发额度 | [IL02](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il02-use)：native/WASM/自动/直接入口竞争，边界/余额/hold/预算反例 | 同根资源、费用、scope/slot 和拒绝差分 | 未适配入口不可由一个 handler 成功代签 |
+| [AC-WR-GR-010][r2]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [计量与结算][r10] | 同根成功/N、分层金额、累计整数、拆单不变和个人受益权 | [IL03](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il03-settlement)：独立重算及错误 receipt/尾差/受益人反例 | fee-unit、N、E/slot/资金源、原后余额与提交定位 | 实际收款、治理费来源仍须真实候选 |
+| [REQ-WR-GR-010][r1]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [生命周期][r9] | 到期/open/撤销保持历史、后续范围及合法存量处置 | [IL04][r3]：时界与 effect 两种顺序、同 root 换绑和收尾拒绝 | 原新 binding、sink/批次、旧应付与 disposition | 原配方/工业处置当前合法性不可由许可制造 |
+| [REQ-WR-GR-003][r4]；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | [生命周期][r9] | 工业许可限制/退出有明确结果、无追溯剥夺 | [IL04][r3]：缺 disposition、只停新用/限制/退出对照 | 权威决定、当前 scope、已有资产与 receipt 差分 | 一般其他扩展退出仍独立 |
+| [AC-WR-GR-003][r5]；Trace refs: O7-REQ-ac12295b-63a5-4440-9924-deaedafd7965 | [生命周期][r9] | 重叠范围最多一个 executable binding、旧待决不继承 | [IL04][r3]：pending/commit/crash/旧重试及非重叠许可 | 原子交接、业务键、无部分 scope 的证据 | 不扩大 PPE 回滚含义 |
+| [REQ-WR-GR-010][r1]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [有限争议](#license-review) | 有权随机无冲突 panel、有限窗口/申诉和最小保全/硬尾部 | [IL05](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il05-review)：固定名册/随机与全部窗口、final/unknown/无结论分支 | notice/case/证据/裁决、分槽预算与原资金来源 | 实际名册/随机/制度激活尚须证明 |
+| [AC-GAME-018-02][r6]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [统一读面](#license-read) | 三入口同义，玩家可比较成本、风险、范围、替代及真实下一步 | [IL06](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il06-reading)：同候选审读与正式入口任务观察 | 权限下投影、快照/截图、实际受试记录 | 纸面审读不代表玩家已理解或UI已交付 |
+| [AC-WR-GR-010][r2]；Trace refs: O7-REQ-0ec3d72f-51d1-4d64-9824-ebd9365f2d47 | [事务与恢复][r12] | 重试/旧数据/崩溃不复制效果、重置时间或抹去权益 | [IL07](../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il07-recovery)：各提交边界故障、缺依赖、旧新 schema 与重放 | durable 决定、世界根、账本/个人权利/原请求一致性 | 本地 fixture 不代签真实故障域 |
 
 ## 12. 决策、权衡与风险
 
@@ -397,3 +397,16 @@ K_case = m × (1次受理/并案 + 16次初审证据 + 16次复核证据 + 1次�
 | 正式持久化、三入口与权利恢复 | runtime/Viewer/Agent/QA；本轮均未运行 | IL01–IL07 的真实候选/环境记录 |
 
 上述前三类技术和制度实现缺口不是把已冻结 GR-010 产品结果改成“以后再决定”。本轮已明确可评审的政策及执行/验证合同；工程、治理激活和运行证据仍须按原 owner 实际交付，完整 R&D 与一般 GR-003 仍按各自原范围继续。
+
+[r1]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-010
+[r2]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-010
+[r3]: ../../testing/manual/industrial-license-and-royalty-settlement.manual.md#il04-lifecycle
+[r4]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-003
+[r5]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#ac-wr-gr-003
+[r6]: ../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#ac-game-018-02
+[r7]: industrial-work-graph-and-recipe-lifecycle.design.md#recipe-work-disposition
+[r8]: checkpoint-power-service-fulfillment.design.md#service-resource-holds
+[r9]: #license-lifecycle
+[r10]: #license-settlement
+[r11]: #license-authority
+[r12]: #license-recovery

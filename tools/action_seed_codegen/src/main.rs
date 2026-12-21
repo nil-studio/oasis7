@@ -1111,6 +1111,8 @@ fn main() {
 }
 
 #[cfg(test)]
+mod action_evolution_drill_tests;
+#[cfg(test)]
 mod effect_tests;
 #[cfg(test)]
 mod method_scope_tests;

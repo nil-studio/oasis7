@@ -228,6 +228,9 @@ jobs:
           for file in ci-required-scope.json ci-formal-process-suites.json; do
             git show "${policy_sha}:scripts/${file}" >"${authority}/${file}"
           done
+          if git cat-file -e "${policy_sha}:scripts/ci-ordinary-harness-costs.json" 2>/dev/null; then
+            git show "${policy_sha}:scripts/ci-ordinary-harness-costs.json" >"${authority}/ci-ordinary-harness-costs.json"
+          fi
           if git cat-file -e "${policy_sha}:scripts/ci_process_runner.py" 2>/dev/null; then
             git show "${policy_sha}:scripts/ci_process_runner.py" >"${authority}/ci_process_runner.py"
           fi
@@ -739,6 +742,28 @@ jobs:
                           3 if 'ordinary_default_production_binary' in rust_sel
                           else (2 if 'ordinary_production_binary' in rust_sel else 1)
                       )
+                      compact_sel = json.dumps(rust_sel, ensure_ascii=True, separators=(',', ':'))
+                      rust_sel_path.write_text(compact_sel + '\n', encoding='utf-8')
+                      rust_out_path.write_text(
+                          '\n'.join(
+                              ('plan=' + compact_sel) if ln.startswith('plan=') else ln
+                              for ln in rust_out_path.read_text(encoding='utf-8').splitlines()
+                          ) + '\n',
+                          encoding='utf-8',
+                      )
+
+              if (not is_full_prof and ci_hotfix_str != 'true'
+                      and rust_sel.get('scope') == 'full'
+                      and rust_sel.get('ordinary_main_fast_cache_writer_version') != 1
+                      and rust_sel.get('ordinary_artifact_delivery_version') in (1, 2)
+                      and isinstance(rust_sel.get('ordinary_execution_contract'), dict)
+                      and rust_sel['ordinary_execution_contract'].get('build_container_eligible') is True):
+                  req_fx = rust_sel['ordinary_execution_contract'].get('required_host_docker_wasm_fixtures')
+                  if (isinstance(req_fx, list) and req_fx
+                          and rust_sel['ordinary_execution_contract'].get('deferred_host_docker_wasm_fixtures') != req_fx):
+                      rust_sel['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'] = list(req_fx)
+                      if isinstance(res.get('normalized'), dict):
+                          res['normalized']['deferred_host_docker_wasm_fixtures'] = list(req_fx)
                       compact_sel = json.dumps(rust_sel, ensure_ascii=True, separators=(',', ':'))
                       rust_sel_path.write_text(compact_sel + '\n', encoding='utf-8')
                       rust_out_path.write_text(
@@ -1404,12 +1429,12 @@ jobs:
               'oasis7_client_storage', 'oasis7_game_client', 'oasis7_client_cli',
               'oasis7_private_fs', 'oasis7_domain_types', 'oasis7_proto',
               'oasis7_client_api', 'oasis7_agent_api', 'oasis7_wasm_abi',
-              'oasis7_bft_protocol', 'oasis7_formal_incremental', 'oasis7_formal_protocol',
+              'oasis7_bft_protocol', 'oasis7_formal_bft', 'oasis7_formal_incremental', 'oasis7_formal_protocol',
               'oasis7_observability', 'oasis7_viewer_codec',
           }
           closure_extra_packages = {
               'oasis7_agent_harness', 'oasis7_cas',
-              'oasis7_consensus', 'oasis7_consensus_membership', 'oasis7_consensus_tendermint', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental',
+              'oasis7_consensus', 'oasis7_consensus_membership', 'oasis7_consensus_tendermint', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_distfs_replicated',
               'oasis7_hosted_access', 'oasis7_legacy_viewer_host', 'oasis7_local_wal',
               'oasis7_model_provider', 'oasis7_net',
               'oasis7_node', 'oasis7_protected_bft', 'oasis7_protected_bft_legacy', 'oasis7_runtime', 'oasis7_runtime_host',
@@ -1437,6 +1462,7 @@ jobs:
                       'crates/oasis7_agent_api/',
                       'crates/oasis7_wasm_abi/',
                       'crates/oasis7_bft_protocol/',
+                      'crates/oasis7_formal_bft/',
                       'crates/oasis7_formal_incremental/',
                       'crates/oasis7_formal_protocol/',
                       'crates/oasis7_observability/',
