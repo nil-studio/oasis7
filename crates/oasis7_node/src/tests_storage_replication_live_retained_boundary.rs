@@ -3,15 +3,15 @@ use std::sync::Arc;
 
 use ed25519_dalek::SigningKey;
 use oasis7_proto::distributed_checkpoint_lineage::{
-    checkpoint_lineage_descriptor_digest, CheckpointLineageCheckpointV1,
-    CheckpointLineageEnvelopeV1, CheckpointLineageHeadV1,
     CHECKPOINT_LINEAGE_CLAIM_BOUNDARY_V1, CHECKPOINT_LINEAGE_ENVELOPE_SCHEMA_V1,
+    CheckpointLineageCheckpointV1, CheckpointLineageEnvelopeV1, CheckpointLineageHeadV1,
+    checkpoint_lineage_descriptor_digest,
 };
 
-use super::*;
 use super::storage_replication_first_ready_checkpoint_tests::{
-    lock_checkpoint_probe_nonce, CheckpointProbeNonceGuard,
+    CheckpointProbeNonceGuard, lock_checkpoint_probe_nonce,
 };
+use super::*;
 
 #[derive(Clone)]
 struct AdvertisedHeadRetainedCheckpointNetwork {
@@ -47,7 +47,7 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
                 return serde_json::to_vec(&super::replication::FetchCommitResponse {
                     found: false,
                     message: None,
-                lineage_envelope: None,
+                    lineage_envelope: None,
                 })
                 .map_err(|err| WorldError::DistributedValidationFailed {
                     reason: format!("encode advertised-head miss failed: {err}"),
@@ -157,38 +157,21 @@ fn fresh_observer_installs_latest_retained_checkpoint_below_non_aligned_live_hea
     let world_id = "world-live-head-retained-boundary-52079";
     let dir_a = temp_dir("live-head-retained-boundary-a");
     let dir_b = temp_dir("live-head-retained-boundary-b");
-    let (_, public_key_a) = deterministic_keypair_hex(208);
-    let (_, public_key_b) = deterministic_keypair_hex(209);
     let advertised_height = 52_079;
     let checkpoint_height = 52_032;
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 208)],
+    let PairedReplicationConfigs {
+        replication_config_a,
+        config_a,
+        config_b,
+        ..
+    } = paired_replication_node_configs(
+        world_id,
+        (&dir_a, 208),
+        (&dir_b, 209),
+        NodeRole::Observer,
+        true,
+        &[("node-a", 100, 208)],
     );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 208)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 209)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_require_execution_on_commit(true)
-        .with_replication(replication_config_b.clone());
     let mut replication_a =
         ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
             .expect("runtime a");
@@ -221,20 +204,21 @@ fn fresh_observer_installs_latest_retained_checkpoint_below_non_aligned_live_hea
         )
         .expect("build retained boundary checkpoint")
         .expect("retained boundary checkpoint message");
-    let network: Arc<dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync> =
-        Arc::new(AdvertisedHeadRetainedCheckpointNetwork {
-            inner: Arc::new(TestInMemoryNetwork::default()),
-            advertised_head: super::replication::FetchHeadResponse {
-                found: true,
-                head: Some(super::replication::ReplicationHeadSummary {
-                    world_id: world_id.to_string(),
-                    height: advertised_height,
-                    block_hash: format!("block-{advertised_height}"),
-                    state_root: format!("state-{advertised_height}"),
-                    timestamp_ms: 52_079,
-                }),
-            },
-        });
+    let network: Arc<
+        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
+    > = Arc::new(AdvertisedHeadRetainedCheckpointNetwork {
+        inner: Arc::new(TestInMemoryNetwork::default()),
+        advertised_head: super::replication::FetchHeadResponse {
+            found: true,
+            head: Some(super::replication::ReplicationHeadSummary {
+                world_id: world_id.to_string(),
+                height: advertised_height,
+                block_hash: format!("block-{advertised_height}"),
+                state_root: format!("state-{advertised_height}"),
+                timestamp_ms: 52_079,
+            }),
+        },
+    });
     register_replication_fetch_handlers(
         &NodeReplicationNetworkHandle::new(Arc::clone(&network)),
         &replication_config_a,
@@ -338,16 +322,18 @@ fn fresh_observer_rejects_lower_retained_checkpoint_without_head_lineage() {
         ],
         &[("node-a", 210), ("node-c", 212)],
     );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 210)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b.clone()])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 211)
-        .with_remote_writer_allowlist(vec![public_key_a.clone(), public_key_c.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a.clone(), public_key_c.clone()])
-        .expect("fetch allowlist b");
+    let replication_config_a = signed_replication_config_with_allowlists(
+        dir_a.clone(),
+        210,
+        vec![public_key_b.clone()],
+        vec![public_key_b.clone()],
+    );
+    let replication_config_b = signed_replication_config_with_allowlists(
+        dir_b.clone(),
+        211,
+        vec![public_key_a.clone(), public_key_c.clone()],
+        vec![public_key_a.clone(), public_key_c.clone()],
+    );
     let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
         .expect("config a")
         .with_pos_config(pos_config.clone())
@@ -439,10 +425,12 @@ fn fresh_observer_rejects_lower_retained_checkpoint_without_head_lineage() {
         );
     }
     assert_eq!(engine_b.peer_heads.len(), 2);
-    assert!(engine_b
-        .peer_heads
-        .values()
-        .all(|head| head.public_key_hex.is_some() && head.signature_hex.is_some()));
+    assert!(
+        engine_b
+            .peer_heads
+            .values()
+            .all(|head| head.public_key_hex.is_some() && head.signature_hex.is_some())
+    );
     assert_eq!(endpoint_b.connected_peer_ids(), vec!["node-a"]);
     let mut execution_hook = RetainedBoundaryExecutionHook {
         installed: Vec::new(),
@@ -480,10 +468,12 @@ fn fresh_observer_rejects_lower_retained_checkpoint_without_head_lineage() {
     assert!(execution_hook.incremental_commits.is_empty());
     assert_eq!(engine_b.committed_height, 0);
     assert_eq!(engine_b.replication_persisted_height, 0);
-    assert!(!dir_b
-        .join("checkpoint-verification")
-        .join(format!("{checkpoint_height}.json"))
-        .exists());
+    assert!(
+        !dir_b
+            .join("checkpoint-verification")
+            .join(format!("{checkpoint_height}.json"))
+            .exists()
+    );
     let _ = fs::remove_dir_all(&dir_a);
     let _ = fs::remove_dir_all(&dir_b);
 }
@@ -618,7 +608,12 @@ pub(crate) fn production_lineage_envelope(
         .expect("node-a production lineage vote")
         .vote;
     let vote_c = engine_c
-        .build_local_checkpoint_lineage_vote(world_id, checkpoint.clone(), head.clone(), round_id.clone())
+        .build_local_checkpoint_lineage_vote(
+            world_id,
+            checkpoint.clone(),
+            head.clone(),
+            round_id.clone(),
+        )
         .expect("node-c production lineage vote")
         .vote;
     CheckpointLineageEnvelopeV1 {
@@ -712,11 +707,7 @@ pub(crate) fn attach_production_lineage_envelope(
         votes,
     };
     replication
-        .attach_checkpoint_lineage_envelope(
-            source.node_id.as_str(),
-            world_id,
-            &envelope,
-        )
+        .attach_checkpoint_lineage_envelope(source.node_id.as_str(), world_id, &envelope)
         .expect("attach production lineage sidecar")
         .expect("source lineage sidecar attached");
     envelope
@@ -738,46 +729,24 @@ fn run_authenticated_head_lineage_case(divergent: bool) -> LineageProbeResult {
     };
     let dir_a = temp_dir("authenticated-head-lineage-a");
     let dir_b = temp_dir("authenticated-head-lineage-b");
-    let (_, public_key_a) = deterministic_keypair_hex(220);
-    let (_, public_key_b) = deterministic_keypair_hex(221);
     let checkpoint_height = 52_032;
     let advertised_height = 52_079;
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![
-            PosValidator {
-                validator_id: "node-a".to_string(),
-                stake: 70,
-            },
-            PosValidator {
-                validator_id: "node-c".to_string(),
-                stake: 30,
-            },
-        ],
-        &[("node-a", 220), ("node-c", 222)],
+    let PairedReplicationConfigs {
+        pos_config,
+        replication_config_a,
+        config_a,
+        config_b,
+        ..
+    } = paired_replication_node_configs(
+        world_id,
+        (&dir_a, 220),
+        (&dir_b, 221),
+        NodeRole::Observer,
+        true,
+        &[("node-a", 70, 220), ("node-c", 30, 222)],
     );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 220)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b.clone()])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 221)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a])
-        .expect("fetch allowlist b");
     let dir_c = temp_dir("authenticated-head-lineage-c");
     let replication_config_c = signed_replication_config(dir_c.clone(), 222);
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config b")
-        .with_require_execution_on_commit(true)
-        .with_replication(replication_config_b.clone());
     let config_c = NodeConfig::new("node-c", world_id, NodeRole::Sequencer)
         .expect("config c")
         .with_pos_config(pos_config.clone())
@@ -831,11 +800,10 @@ fn run_authenticated_head_lineage_case(divergent: bool) -> LineageProbeResult {
         )
         .expect("build lineage checkpoint")
         .expect("lineage checkpoint message");
-    let checkpoint_payload =
-        super::replication_state_reconcile::parse_replication_commit_payload(
-            checkpoint_message.payload.as_slice(),
-        )
-        .expect("parse source checkpoint payload");
+    let checkpoint_payload = super::replication_state_reconcile::parse_replication_commit_payload(
+        checkpoint_message.payload.as_slice(),
+    )
+    .expect("parse source checkpoint payload");
     let descriptor = checkpoint_payload
         .execution_checkpoint
         .as_ref()
@@ -1006,7 +974,11 @@ fn authenticated_head_accepts_checkpoint_with_quorum_signed_lineage_envelope() {
     let _nonce_lock = lock_checkpoint_probe_nonce();
     let _probe_nonce = CheckpointProbeNonceGuard::install();
     let result = run_authenticated_head_lineage_case(false);
-    assert_eq!(result.installed, vec![52_032], "valid lineage result={result:?}");
+    assert_eq!(
+        result.installed,
+        vec![52_032],
+        "valid lineage result={result:?}"
+    );
     assert!(result.incremental_commits.is_empty());
     assert_eq!(result.committed_height, 52_032);
     assert!(result.receipt_exists);

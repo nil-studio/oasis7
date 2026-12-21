@@ -34,7 +34,8 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError> for HeadlessT
                 protocol: protocol.to_string(),
             });
         }
-        self.inner.request_with_providers(protocol, payload, providers)
+        self.inner
+            .request_with_providers(protocol, payload, providers)
     }
 
     fn register_handler(
@@ -73,7 +74,8 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError> for SlowRespo
         providers: &[String],
     ) -> Result<Vec<u8>, WorldError> {
         thread::sleep(self.delay);
-        self.inner.request_with_providers(protocol, payload, providers)
+        self.inner
+            .request_with_providers(protocol, payload, providers)
     }
 
     fn register_handler(
@@ -90,37 +92,16 @@ fn gap_sync_limits_single_poll_work_to_publish_intermediate_progress() {
     let world_id = "world-gap-sync-single-poll-limit";
     let dir_a = temp_dir("gap-sync-single-poll-limit-a");
     let dir_b = temp_dir("gap-sync-single-poll-limit-b");
-    let (_, public_key_a) = deterministic_keypair_hex(166);
-    let (_, public_key_b) = deterministic_keypair_hex(167);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 166)],
+    let PairedReplicationConfigs {
+        config_a, config_b, ..
+    } = paired_replication_node_configs(
+        world_id,
+        (&dir_a, 166),
+        (&dir_b, 167),
+        NodeRole::Observer,
+        false,
+        &[("node-a", 100, 166)],
     );
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(
-            signed_replication_config(dir_a.clone(), 166)
-                .with_remote_writer_allowlist(vec![public_key_b.clone()])
-                .expect("allowlist a")
-                .with_fetch_requester_allowlist(vec![public_key_b])
-                .expect("fetch allowlist a"),
-        );
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(
-            signed_replication_config(dir_b.clone(), 167)
-                .with_remote_writer_allowlist(vec![public_key_a.clone()])
-                .expect("allowlist b")
-                .with_fetch_requester_allowlist(vec![public_key_a.clone()])
-                .expect("fetch allowlist b"),
-        );
 
     let mut replication_a =
         ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
@@ -217,37 +198,16 @@ fn gap_sync_uses_high_checkpoint_when_network_lag_exceeds_poll_window() {
     let world_id = "world-gap-sync-high-checkpoint";
     let dir_a = temp_dir("gap-sync-high-checkpoint-a");
     let dir_b = temp_dir("gap-sync-high-checkpoint-b");
-    let (_, public_key_a) = deterministic_keypair_hex(176);
-    let (_, public_key_b) = deterministic_keypair_hex(177);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 176)],
+    let PairedReplicationConfigs {
+        config_a, config_b, ..
+    } = paired_replication_node_configs(
+        world_id,
+        (&dir_a, 176),
+        (&dir_b, 177),
+        NodeRole::Observer,
+        false,
+        &[("node-a", 100, 176)],
     );
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(
-            signed_replication_config(dir_a.clone(), 176)
-                .with_remote_writer_allowlist(vec![public_key_b.clone()])
-                .expect("allowlist a")
-                .with_fetch_requester_allowlist(vec![public_key_b])
-                .expect("fetch allowlist a"),
-        );
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(
-            signed_replication_config(dir_b.clone(), 177)
-                .with_remote_writer_allowlist(vec![public_key_a.clone()])
-                .expect("allowlist b")
-                .with_fetch_requester_allowlist(vec![public_key_a.clone()])
-                .expect("fetch allowlist b"),
-        );
 
     let mut replication_a =
         ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
@@ -315,7 +275,10 @@ fn gap_sync_uses_high_checkpoint_when_network_lag_exceeds_poll_window() {
 
     let retained_checkpoint_height = REPLICATION_GAP_SYNC_MAX_HEIGHTS_PER_POLL;
     assert_eq!(engine_b.committed_height, retained_checkpoint_height);
-    assert_eq!(engine_b.replication_persisted_height, retained_checkpoint_height);
+    assert_eq!(
+        engine_b.replication_persisted_height,
+        retained_checkpoint_height
+    );
     assert_eq!(engine_b.last_execution_height, 0);
     assert!(engine_b.last_execution_block_hash.is_none());
     assert!(engine_b.execution_binding_for_height(high_height).is_none());
@@ -323,16 +286,20 @@ fn gap_sync_uses_high_checkpoint_when_network_lag_exceeds_poll_window() {
         replication_b
             .latest_persisted_commit_height(world_id)
             .expect("persisted height after high checkpoint"),
-            retained_checkpoint_height
+        retained_checkpoint_height
     );
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, 1)
-        .expect("load low height")
-        .is_none());
-    assert!(replication_b
-        .load_commit_message_by_height(world_id, retained_checkpoint_height)
-        .expect("load high checkpoint")
-        .is_some());
+    assert!(
+        replication_b
+            .load_commit_message_by_height(world_id, 1)
+            .expect("load low height")
+            .is_none()
+    );
+    assert!(
+        replication_b
+            .load_commit_message_by_height(world_id, retained_checkpoint_height)
+            .expect("load high checkpoint")
+            .is_some()
+    );
 
     let _ = fs::remove_dir_all(&dir_a);
     let _ = fs::remove_dir_all(&dir_b);
@@ -371,26 +338,24 @@ fn runtime_snapshot_advances_during_slow_gap_sync_before_poll_finishes() {
         .expect("tick a")
         .with_pos_config(pos_config.clone())
         .expect("pos config a")
-        .with_replication(
-            signed_replication_config(dir_a.clone(), 171)
-                .with_remote_writer_allowlist(vec![public_key_b.clone()])
-                .expect("allowlist a")
-                .with_fetch_requester_allowlist(vec![public_key_b])
-                .expect("fetch allowlist a"),
-        );
+        .with_replication(signed_replication_config_with_allowlists(
+            dir_a.clone(),
+            171,
+            vec![public_key_b.clone()],
+            vec![public_key_b],
+        ));
     let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
         .expect("config b")
         .with_tick_interval(Duration::from_millis(10))
         .expect("tick b")
         .with_pos_config(pos_config)
         .expect("pos config b")
-        .with_replication(
-            signed_replication_config(dir_b.clone(), 172)
-                .with_remote_writer_allowlist(vec![public_key_a.clone()])
-                .expect("allowlist b")
-                .with_fetch_requester_allowlist(vec![public_key_a.clone()])
-                .expect("fetch allowlist b"),
-        );
+        .with_replication(signed_replication_config_with_allowlists(
+            dir_b.clone(),
+            172,
+            vec![public_key_a.clone()],
+            vec![public_key_a.clone()],
+        ));
 
     let target_height = 24_u64;
     let mut replication_a =

@@ -382,6 +382,33 @@ mod tests {
         fee.retain(value)
     }
 
+    fn runtime_with_budget(config: NodeConfig, limit: usize) -> (MemoryBudget, NodeRuntime) {
+        let pool = MemoryBudget::new(limit, 0).unwrap();
+        let runtime = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        (pool, runtime)
+    }
+
+    fn prepare_ok(
+        runtime: &NodeRuntime,
+        id: u64,
+        input: &ReservedValue<Vec<u8>>,
+    ) -> ReservedValue<crate::NodeConsensusAction> {
+        runtime
+            .prepare_paid_main_token_original_v1(id, input, &mut allowance(), &mut || false)
+            .unwrap()
+    }
+
+    fn can_prepare_within_limit(config: &NodeConfig, bytes: &[u8], limit: usize) -> bool {
+        let (pool, node) = runtime_with_budget(config.clone(), limit);
+        let input = raw(bytes, &pool);
+        let result =
+            node.prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || false);
+        let success = result.is_ok();
+        drop(result);
+        assert_eq!(pool.used(), input.reserved_bytes());
+        success
+    }
+
     #[test]
     fn direct_scheduler_decodes_but_cannot_qualify_as_main_token() {
         use oasis7_client_api::{
@@ -398,8 +425,7 @@ mod tests {
             body: ConsensusActionPayloadBody::WorldServiceIntent { request },
         };
         let bytes = encode_canonical_cbor(&envelope).unwrap();
-        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
-        let runtime = NodeRuntime::new_with_memory_budget(fixture().1, pool.clone());
+        let (pool, runtime) = runtime_with_budget(fixture().1, 16 << 20);
         let original = raw(&bytes, &pool);
         let mut work = allowance();
         assert!(matches!(
@@ -432,8 +458,7 @@ mod tests {
     #[test]
     fn strict_proof_policy_qualification_uses_the_original_pool_and_refunds() {
         let (bytes, config) = fixture();
-        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
-        let runtime = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
+        let (pool, runtime) = runtime_with_budget(config.clone(), 16 << 20);
         let original = raw(&bytes, &pool);
         let mut work = allowance();
         runtime
@@ -474,8 +499,7 @@ mod tests {
         let mut high = 16 << 20;
         while low < high {
             let n = low + (high - low) / 2;
-            let candidate = MemoryBudget::new(n, 0).unwrap();
-            let rt = NodeRuntime::new_with_memory_budget(runtime.config.clone(), candidate.clone());
+            let (candidate, rt) = runtime_with_budget(runtime.config.clone(), n);
             let input = raw(&bytes, &candidate);
             let result = rt.qualify_paid_main_token_v1(&input, &mut allowance(), &mut || false);
             let success = result.is_ok();
@@ -489,8 +513,7 @@ mod tests {
         }
         assert!(low > bytes.len());
         for (limit, expected) in [(low - 1, false), (low, true)] {
-            let candidate = MemoryBudget::new(limit, 0).unwrap();
-            let rt = NodeRuntime::new_with_memory_budget(runtime.config.clone(), candidate.clone());
+            let (candidate, rt) = runtime_with_budget(runtime.config.clone(), limit);
             let input = raw(&bytes, &candidate);
             let result = rt.qualify_paid_main_token_v1(&input, &mut allowance(), &mut || false);
             assert_eq!(result.is_ok(), expected);
@@ -504,15 +527,10 @@ mod tests {
     #[test]
     fn paid_pending_owner_preserves_originals_and_refunds_independently() {
         let (bytes, config) = fixture();
-        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
-        let runtime = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
+        let (pool, runtime) = runtime_with_budget(config.clone(), 16 << 20);
         let input = raw(&bytes, &pool);
-        let first = runtime
-            .prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || false)
-            .unwrap();
-        let second = runtime
-            .prepare_paid_main_token_original_v1(8, &input, &mut allowance(), &mut || false)
-            .unwrap();
+        let first = prepare_ok(&runtime, 7, &input);
+        let second = prepare_ok(&runtime, 8, &input);
         let first_ptr = first.payload_cbor.as_ptr();
         let second_ptr = second.payload_cbor.as_ptr();
         let first_fee = first.reserved_bytes();
@@ -540,12 +558,9 @@ mod tests {
         assert!(queue.try_push(rejected).is_ok());
         drop(moved);
         assert_eq!(pool.used(), backing + second_fee);
-        let foreign = MemoryBudget::new(16 << 20, 0).unwrap();
-        let other_node = NodeRuntime::new_with_memory_budget(config, foreign.clone());
+        let (foreign, other_node) = runtime_with_budget(config, 16 << 20);
         let other_raw = raw(&bytes, &foreign);
-        let other = other_node
-            .prepare_paid_main_token_original_v1(9, &other_raw, &mut allowance(), &mut || false)
-            .unwrap();
+        let other = prepare_ok(&other_node, 9, &other_raw);
         drop(other_raw);
         let moved = queue.pop().unwrap();
         assert_eq!(moved.payload_cbor.as_ptr(), second_ptr);
@@ -564,14 +579,9 @@ mod tests {
     #[test]
     fn paid_bft_pending_admission_keeps_logical_bytes_and_original_owner() {
         let (bytes, config) = fixture();
-        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
-        let runtime = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
+        let (pool, runtime) = runtime_with_budget(config.clone(), 16 << 20);
         let input = raw(&bytes, &pool);
-        let make = |id| {
-            runtime
-                .prepare_paid_main_token_original_v1(id, &input, &mut allowance(), &mut || false)
-                .unwrap()
-        };
+        let make = |id| prepare_ok(&runtime, id, &input);
         let mut queue = PaidPendingOwnerV1::new(&pool, 2, bytes.len()).unwrap();
         let mut first = Some(make(7));
         let pointer = first.as_ref().unwrap().payload_cbor.as_ptr();
@@ -597,11 +607,7 @@ mod tests {
         let mut other_config = config;
         other_config.player_id = "other-player".into();
         let other = NodeRuntime::new_with_memory_budget(other_config, pool.clone());
-        let mut conflict = Some(
-            other
-                .prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || false)
-                .unwrap(),
-        );
+        let mut conflict = Some(prepare_ok(&other, 7, &input));
         assert!(matches!(
             queue.admit_bft(&mut conflict, &mut allowance(), &mut || false),
             Err(WorkError::Invalid(_))
@@ -641,14 +647,9 @@ mod tests {
     #[test]
     fn paid_pending_retirement_preserves_nonmatching_originals_and_refunds_exact_matches() {
         let (bytes, config) = fixture();
-        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
-        let runtime = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let (pool, runtime) = runtime_with_budget(config, 16 << 20);
         let input = raw(&bytes, &pool);
-        let make = |id| {
-            runtime
-                .prepare_paid_main_token_original_v1(id, &input, &mut allowance(), &mut || false)
-                .unwrap()
-        };
+        let make = |id| prepare_ok(&runtime, id, &input);
         let first = make(7);
         let second = make(8);
         let first_fee = first.reserved_bytes();
@@ -701,12 +702,9 @@ mod tests {
     #[test]
     fn paid_pending_borrowed_originals_and_short_owner_refusal() {
         let (bytes, config) = fixture();
-        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
-        let runtime = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
+        let (pool, runtime) = runtime_with_budget(config.clone(), 16 << 20);
         let input = raw(&bytes, &pool);
-        let first = runtime
-            .prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || false)
-            .unwrap();
+        let first = prepare_ok(&runtime, 7, &input);
         let pointer = first.payload_cbor.as_ptr();
         let mut queue = PaidPendingOwnerV1::new(&pool, 2, bytes.len() * 2).unwrap();
         assert!(queue.try_push(first).is_ok());
@@ -745,14 +743,9 @@ mod tests {
     #[test]
     fn paid_pending_distinct_ids_charge_probes_without_payload_comparison() {
         let (bytes, config) = fixture();
-        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
-        let runtime = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let (pool, runtime) = runtime_with_budget(config, 16 << 20);
         let input = raw(&bytes, &pool);
-        let make = |id| {
-            runtime
-                .prepare_paid_main_token_original_v1(id, &input, &mut allowance(), &mut || false)
-                .unwrap()
-        };
+        let make = |id| prepare_ok(&runtime, id, &input);
         let mut queue = PaidPendingOwnerV1::new(&pool, 2, bytes.len() * 2).unwrap();
         assert!(queue.try_push(make(7)).is_ok());
         let mut second = Some(make(8));
@@ -1008,8 +1001,7 @@ mod tests {
             + bytes.len()
             + config.player_id.len()
             + 64;
-        let pool = MemoryBudget::new(bytes.len() + retained + 256, 0).unwrap();
-        let runtime = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let (pool, runtime) = runtime_with_budget(config, bytes.len() + retained + 256);
         let input = raw(&bytes, &pool);
         let blocker = pool.reserve(1, MemoryClass::Ordinary).unwrap();
         assert!(matches!(
@@ -1020,9 +1012,7 @@ mod tests {
         ));
         assert_eq!(pool.used(), input.reserved_bytes() + 1);
         drop(blocker);
-        let action = runtime
-            .prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || false)
-            .unwrap();
+        let action = prepare_ok(&runtime, 7, &input);
         assert_eq!(action.reserved_bytes(), retained);
         assert_eq!(action.submitter_player_id, runtime.config.player_id);
         assert_eq!(pool.used(), input.reserved_bytes() + retained);
@@ -1038,8 +1028,7 @@ mod tests {
         let expected =
             crate::NodeConsensusAction::from_payload(7, config.player_id.clone(), bytes.clone())
                 .unwrap();
-        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
-        let runtime = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
+        let (pool, runtime) = runtime_with_budget(config.clone(), 16 << 20);
         let input = raw(&bytes, &pool);
         let mut calls = 0usize;
         let result = runtime
@@ -1090,17 +1079,7 @@ mod tests {
         let mut high = 16 << 20;
         while low < high {
             let limit = low + (high - low) / 2;
-            let pool = MemoryBudget::new(limit, 0).unwrap();
-            let node = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
-            let input = raw(&bytes, &pool);
-            let result =
-                node.prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || {
-                    false
-                });
-            let success = result.is_ok();
-            drop(result);
-            assert_eq!(pool.used(), input.reserved_bytes());
-            if success {
+            if can_prepare_within_limit(&config, &bytes, limit) {
                 high = limit;
             } else {
                 low = limit + 1;
@@ -1108,16 +1087,7 @@ mod tests {
         }
         assert!(low > bytes.len());
         for (limit, success) in [(low - 1, false), (low, true)] {
-            let pool = MemoryBudget::new(limit, 0).unwrap();
-            let node = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
-            let input = raw(&bytes, &pool);
-            let result =
-                node.prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || {
-                    false
-                });
-            assert_eq!(result.is_ok(), success);
-            drop(result);
-            assert_eq!(pool.used(), input.reserved_bytes());
+            assert_eq!(can_prepare_within_limit(&config, &bytes, limit), success);
         }
     }
 
@@ -1125,8 +1095,7 @@ mod tests {
     fn local_main_token_pending_cancellation_refunds_the_prepared_copy() {
         use super::paid_pending_owner::{LocalOriginal, LocalRefusal};
         let (bytes, config) = fixture();
-        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
-        let runtime = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let (pool, runtime) = runtime_with_budget(config, 16 << 20);
         let input = raw(&bytes, &pool);
         let mut pending = PaidPendingOwnerV1::new(&pool, 1, 16 << 20).unwrap();
         let baseline = pool.used();

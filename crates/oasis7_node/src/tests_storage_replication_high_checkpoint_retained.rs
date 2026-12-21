@@ -85,7 +85,9 @@ fn high_replication_checkpoint_candidates_cover_release_default_retained_window(
     let candidates = PosNodeEngine::high_replication_checkpoint_candidates(16_715, 0);
 
     assert_eq!(candidates.first().copied(), Some(16_715));
-    for height in [16_640, 16_576, 16_512, 16_448, 16_384, 16_320, 16_256, 16_192] {
+    for height in [
+        16_640, 16_576, 16_512, 16_448, 16_384, 16_320, 16_256, 16_192,
+    ] {
         assert!(
             candidates.contains(&height),
             "missing release_default retained checkpoint candidate {height}; candidates={candidates:?}"
@@ -175,15 +177,14 @@ fn fetch_commit_boundary_does_not_rescan_unrelated_retained_records_per_request(
         .join(format!("{:020}.json", 1));
     std::fs::write(&unrelated_path, b"unreadable-retained-record")
         .expect("write unrelated unreadable retained record");
-    let execution_hook: Arc<Mutex<Box<dyn NodeExecutionHook>>> = Arc::new(Mutex::new(Box::new(
-        BoundaryCheckpointExportHook {
+    let execution_hook: Arc<Mutex<Box<dyn NodeExecutionHook>>> =
+        Arc::new(Mutex::new(Box::new(BoundaryCheckpointExportHook {
             bundle: test_execution_checkpoint_bundle(
                 boundary_height,
                 "exec-block-64",
                 "exec-state-64",
             ),
-        },
-    )));
+        })));
 
     let served = attach_checkpoint_for_fetch_commit_if_boundary(
         Some(message),
@@ -219,14 +220,11 @@ fn high_replication_checkpoint_probe_continues_after_fetch_commit_timeout() {
 #[test]
 fn high_replication_checkpoint_probe_continues_after_fetch_commit_route_unavailable() {
     let err = NodeError::Replication {
-        reason:
-            "replication network route unavailable: /aw/node/replication/fetch-commit/1.0.0"
-                .to_string(),
+        reason: "replication network route unavailable: /aw/node/replication/fetch-commit/1.0.0"
+            .to_string(),
     };
 
-    assert!(PosNodeEngine::high_replication_checkpoint_probe_can_continue(
-        &err
-    ));
+    assert!(PosNodeEngine::high_replication_checkpoint_probe_can_continue(&err));
 }
 
 #[test]
@@ -235,8 +233,7 @@ fn high_replication_checkpoint_probe_continues_after_missing_checkpoint_blob() {
         reason: "execution checkpoint blob not found hash=missing-blob".to_string(),
     };
     let commit_blob_err = NodeError::Replication {
-        reason: "gap sync height 16640 blob not found for hash missing-commit-payload"
-            .to_string(),
+        reason: "gap sync height 16640 blob not found for hash missing-commit-payload".to_string(),
     };
     let execution_err = NodeError::Execution {
         reason: "execution checkpoint install returned mismatched binding at height 16640"
@@ -253,21 +250,15 @@ fn high_replication_checkpoint_probe_continues_after_missing_checkpoint_blob() {
                 .to_string(),
     };
 
-    assert!(PosNodeEngine::high_replication_checkpoint_probe_can_continue(
-        &blob_err
-    ));
-    assert!(PosNodeEngine::high_replication_checkpoint_probe_can_continue(
-        &commit_blob_err
-    ));
-    assert!(!PosNodeEngine::high_replication_checkpoint_probe_can_continue(
-        &execution_err
-    ));
-    assert!(!PosNodeEngine::high_replication_checkpoint_probe_can_continue(
-        &protocol_omitted_blob_timeout
-    ));
-    assert!(PosNodeEngine::high_replication_checkpoint_probe_can_continue(
-        &rate_limited_blob
-    ));
+    assert!(PosNodeEngine::high_replication_checkpoint_probe_can_continue(&blob_err));
+    assert!(PosNodeEngine::high_replication_checkpoint_probe_can_continue(&commit_blob_err));
+    assert!(!PosNodeEngine::high_replication_checkpoint_probe_can_continue(&execution_err));
+    assert!(
+        !PosNodeEngine::high_replication_checkpoint_probe_can_continue(
+            &protocol_omitted_blob_timeout
+        )
+    );
+    assert!(PosNodeEngine::high_replication_checkpoint_probe_can_continue(&rate_limited_blob));
 }
 
 #[test]
@@ -285,7 +276,8 @@ fn storage_rehydrates_and_resigns_existing_checkpoint_descriptor_with_local_clos
         .expect("storage config")
         .with_signing_keypair(storage_private, storage_public.clone())
         .expect("storage signer");
-    let mut source = ReplicationRuntime::new(&source_config, "node-source").expect("source runtime");
+    let mut source =
+        ReplicationRuntime::new(&source_config, "node-source").expect("source runtime");
     let mut storage =
         ReplicationRuntime::new(&storage_config, "node-storage").expect("storage runtime");
     let height = 64;
@@ -360,9 +352,11 @@ fn full_storage_publishes_execution_checkpoint_blob_providers() {
                 .with_fetch_requester_allowlist(vec![public_key])
                 .expect("fetch allowlist"),
         );
-    let replication =
-        ReplicationRuntime::new(config.replication.as_ref().expect("replication"), "node-storage")
-            .expect("runtime");
+    let replication = ReplicationRuntime::new(
+        config.replication.as_ref().expect("replication"),
+        "node-storage",
+    )
+    .expect("runtime");
     let bundle = test_execution_checkpoint_bundle(64, "exec-block-64", "exec-state-64");
     let manifest_hash = oasis7_distfs::blake3_hex(bundle.manifest_json.as_slice());
     let blob_hash = bundle
@@ -418,9 +412,11 @@ fn checkpoint_provider_publication_rejects_partial_closure_before_advertising() 
     let config = NodeConfig::new("node-storage", world_id, NodeRole::Storage)
         .expect("config")
         .with_replication(signed_replication_config(dir.clone(), 246));
-    let replication =
-        ReplicationRuntime::new(config.replication.as_ref().expect("replication"), "node-storage")
-            .expect("runtime");
+    let replication = ReplicationRuntime::new(
+        config.replication.as_ref().expect("replication"),
+        "node-storage",
+    )
+    .expect("runtime");
     let bundle = test_execution_checkpoint_bundle(64, "exec-block-64", "exec-state-64");
     let descriptor = replication
         .store_execution_checkpoint_bundle(&bundle)
@@ -524,7 +520,10 @@ fn fetch_commit_handler_publishes_commit_payload_provider_to_dht() {
     let network: Arc<
         dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
     > = Arc::new(TestInMemoryNetwork::default());
-    let dht = Arc::new(TestReplicaMaintenanceDht::new("remote-provider", "peer-seq"));
+    let dht = Arc::new(TestReplicaMaintenanceDht::new(
+        "remote-provider",
+        "peer-seq",
+    ));
     let handle = NodeReplicationNetworkHandle::new(Arc::clone(&network))
         .with_dht(dht.clone())
         .with_local_provider_id("peer-seq");
@@ -540,7 +539,9 @@ fn fetch_commit_handler_publishes_commit_payload_provider_to_dht() {
     let response_payload = network
         .request(
             REPLICATION_FETCH_COMMIT_PROTOCOL,
-            serde_json::to_vec(&request).expect("encode request").as_slice(),
+            serde_json::to_vec(&request)
+                .expect("encode request")
+                .as_slice(),
         )
         .expect("fetch commit");
     let response: super::replication::FetchCommitResponse =
@@ -548,11 +549,13 @@ fn fetch_commit_handler_publishes_commit_payload_provider_to_dht() {
 
     assert!(response.found, "fetch-commit should serve local commit");
     let published = wait_until(Instant::now() + Duration::from_secs(2), || {
-        dht.published_records().iter().any(
-            |(published_world, content_hash, provider_id)| published_world == world_id
-                && content_hash == &message.record.content_hash
-                && provider_id == "peer-seq",
-        )
+        dht.published_records()
+            .iter()
+            .any(|(published_world, content_hash, provider_id)| {
+                published_world == world_id
+                    && content_hash == &message.record.content_hash
+                    && provider_id == "peer-seq"
+            })
     });
     assert!(
         published,
@@ -575,9 +578,11 @@ fn fetch_commit_handler_rejects_same_size_corrupt_checkpoint_member_before_provi
                 .with_fetch_requester_allowlist(vec![public_key])
                 .expect("fetch allowlist"),
         );
-    let mut replication =
-        ReplicationRuntime::new(config.replication.as_ref().expect("replication"), "node-storage")
-            .expect("runtime");
+    let mut replication = ReplicationRuntime::new(
+        config.replication.as_ref().expect("replication"),
+        "node-storage",
+    )
+    .expect("runtime");
     let height = 64;
     let bundle = test_execution_checkpoint_bundle(height, "exec-block-64", "exec-state-64");
     let message = replication
@@ -607,9 +612,7 @@ fn fetch_commit_handler_rejects_same_size_corrupt_checkpoint_member_before_provi
         .expect("checkpoint message");
     let payload = parse_replication_commit_payload(message.payload.as_slice())
         .expect("parse checkpoint payload");
-    let descriptor = payload
-        .execution_checkpoint
-        .expect("checkpoint descriptor");
+    let descriptor = payload.execution_checkpoint.expect("checkpoint descriptor");
     let corrupt_hash = descriptor
         .blobs
         .first()
@@ -661,7 +664,10 @@ fn fetch_commit_handler_rejects_same_size_corrupt_checkpoint_member_before_provi
         .expect("fetch commit response");
     let response: super::replication::FetchCommitResponse =
         serde_json::from_slice(&response_payload).expect("decode response");
-    assert!(response.found, "handler should still return the persisted commit");
+    assert!(
+        response.found,
+        "handler should still return the persisted commit"
+    );
 
     let marker_height = height + 1;
     let marker_message = replication
@@ -704,11 +710,13 @@ fn fetch_commit_handler_rejects_same_size_corrupt_checkpoint_member_before_provi
     assert!(marker_response.found, "completion marker should be served");
 
     let marker_published = wait_until(Instant::now() + Duration::from_secs(2), || {
-        dht.published_records().iter().any(
-            |(published_world, content_hash, provider_id)| published_world == world_id
-                && content_hash == &marker_message.record.content_hash
-                && provider_id == "storage-provider",
-        )
+        dht.published_records()
+            .iter()
+            .any(|(published_world, content_hash, provider_id)| {
+                published_world == world_id
+                    && content_hash == &marker_message.record.content_hash
+                    && provider_id == "storage-provider"
+            })
     });
     assert!(
         marker_published,
@@ -717,13 +725,12 @@ fn fetch_commit_handler_rejects_same_size_corrupt_checkpoint_member_before_provi
     );
     let published = dht.published_records();
     assert!(
-        published == vec![
-            (
+        published
+            == vec![(
                 world_id.to_string(),
                 marker_message.record.content_hash.clone(),
                 "storage-provider".to_string(),
-            )
-        ],
+            )],
         "corrupt checkpoint closure must not advertise the payload or any checkpoint member: {:?}",
         published
     );
@@ -742,8 +749,7 @@ impl BlockingCheckpointProviderDht {
         let (lock, cvar) = &*self.entered_publish;
         let mut entered = lock.lock().expect("lock entered_publish");
         while !*entered {
-            let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now())
-            else {
+            let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now()) else {
                 return false;
             };
             let (next_entered, _) = cvar
@@ -775,9 +781,7 @@ impl proto_dht::DistributedDht<WorldError> for BlockingCheckpointProviderDht {
         let (release_lock, release_cvar) = &*self.release_publish;
         let mut released = release_lock.lock().expect("lock release_publish");
         while !*released {
-            released = release_cvar
-                .wait(released)
-                .expect("wait release_publish");
+            released = release_cvar.wait(released).expect("wait release_publish");
         }
         Ok(())
     }
@@ -825,7 +829,11 @@ impl proto_dht::DistributedDht<WorldError> for BlockingCheckpointProviderDht {
         Ok(None)
     }
 
-    fn put_peer_record(&self, _world_id: &str, _record: &SignedPeerRecord) -> Result<(), WorldError> {
+    fn put_peer_record(
+        &self,
+        _world_id: &str,
+        _record: &SignedPeerRecord,
+    ) -> Result<(), WorldError> {
         Ok(())
     }
 
@@ -849,15 +857,17 @@ fn fetch_commit_handler_does_not_block_on_checkpoint_provider_publish() {
     let config = NodeConfig::new("node-storage", world_id, NodeRole::Storage)
         .expect("config")
         .with_replication(replication_config.clone());
-    let mut replication =
-        ReplicationRuntime::new(config.replication.as_ref().expect("replication"), "node-storage")
-            .expect("runtime");
+    let mut replication = ReplicationRuntime::new(
+        config.replication.as_ref().expect("replication"),
+        "node-storage",
+    )
+    .expect("runtime");
     let height = 64;
     let decision = PosDecision {
         height,
         slot: height,
         epoch: 0,
-            proposer_id: "node-a".to_string(),
+        proposer_id: "node-a".to_string(),
         status: PosConsensusStatus::Committed,
         block_hash: "block-64".to_string(),
         action_root: empty_action_root(),
@@ -915,8 +925,8 @@ fn fetch_commit_handler_does_not_block_on_checkpoint_provider_publish() {
         started_at.elapsed() < Duration::from_millis(200),
         "fetch-commit handler should return before checkpoint provider publish completes"
     );
-    let decoded: FetchCommitResponse = serde_json::from_slice(response.as_slice())
-        .expect("decode fetch response");
+    let decoded: FetchCommitResponse =
+        serde_json::from_slice(response.as_slice()).expect("decode fetch response");
     assert!(decoded.found);
     assert!(
         dht.wait_until_publish_entered(Duration::from_secs(1)),
@@ -934,35 +944,19 @@ fn observer_gap_sync_recovers_local_state_block_with_retained_checkpoint() {
     let world_id = "world-gap-sync-retained-window-below-head";
     let dir_a = temp_dir("gap-sync-retained-window-below-head-a");
     let dir_b = temp_dir("gap-sync-retained-window-below-head-b");
-    let (_, public_key_a) = deterministic_keypair_hex(250);
-    let (_, public_key_b) = deterministic_keypair_hex(251);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 250)],
+    let PairedReplicationConfigs {
+        replication_config_a,
+        config_a,
+        config_b,
+        ..
+    } = paired_replication_node_configs(
+        world_id,
+        (&dir_a, 250),
+        (&dir_b, 251),
+        NodeRole::Observer,
+        false,
+        &[("node-a", 100, 250)],
     );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 250)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 251)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
 
     let mut replication_a =
         ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
@@ -990,12 +984,7 @@ fn observer_gap_sync_recovers_local_state_block_with_retained_checkpoint() {
         });
         if let Some(bundle) = checkpoint.as_ref() {
             provider_hashes.push(oasis7_distfs::blake3_hex(bundle.manifest_json.as_slice()));
-            provider_hashes.extend(
-                bundle
-                    .blobs
-                    .iter()
-                    .map(|blob| blob.content_hash.clone()),
-            );
+            provider_hashes.extend(bundle.blobs.iter().map(|blob| blob.content_hash.clone()));
         }
         let message = replication_a
             .build_local_commit_message_with_checkpoint(
