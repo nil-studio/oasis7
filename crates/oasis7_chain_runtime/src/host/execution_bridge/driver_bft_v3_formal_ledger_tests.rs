@@ -105,11 +105,12 @@ fn recovery() {
     let (height, id) = target(&input);
     let truncated = PrivateHeaderPrefixV3::from_entries(input.entries()[..1].to_vec()).unwrap();
     assert!(
-        open(&h, root.path(), &store, true)
+        !open(&h, root.path(), &store, true)
             .unwrap()
             .install_prefix(&truncated, height, &id)
-            .is_err(),
-        "a valid short prefix cannot satisfy a pinned later cut"
+            .err()
+            .expect("a valid short prefix cannot satisfy a pinned later cut")
+            .is_empty()
     );
     let cut = open(&h, root.path(), &store, true)
         .unwrap()
@@ -131,12 +132,17 @@ fn recovery() {
     drop(cut);
     let garbage = store.put_bytes(b"unretained-wire3-canary").unwrap();
     assert!(store.prune_unpinned(0).unwrap() > 0);
-    assert!(store.get_verified(&garbage).is_err());
+    assert!(matches!(
+        store.get_verified(&garbage),
+        Err(oasis7_runtime::WorldError::BlobNotFound { .. })
+    ));
     let mut reopened = open(&h, root.path(), &store, false).unwrap();
     assert!(
-        reopened
+        !reopened
             .verified_cut(height, &hash("wrong-exact-target"))
-            .is_err()
+            .err()
+            .expect("wrong exact header target must fail")
+            .is_empty()
     );
     let cut = reopened.verified_cut(height, &id).unwrap();
     reopened.assert_retained_records(&input);
@@ -225,7 +231,13 @@ fn publication_recovery() {
                 false,
             )
             .unwrap();
-        assert!(ledger.install_prefix(&input, height, &id).is_err());
+        assert!(
+            !ledger
+                .install_prefix(&input, height, &id)
+                .err()
+                .expect("injected publication failure must fail")
+                .is_empty()
+        );
         let first = input.entries()[0].certificate.execution_commitment.height;
         let name = if phase == "pins" {
             "reservation"
@@ -240,7 +252,9 @@ fn publication_recovery() {
             open(&h, root.path(), &store, true)
                 .unwrap()
                 .install_prefix(&alternate, height, &id)
-                .is_err(),
+                .err()
+                .expect("alternate QC round must conflict")
+                .contains("conflicts with original private history or pending QC"),
             "must preserve original QC round at {phase}"
         );
         assert_eq!(fs::read(&original_path).unwrap(), original_bytes);
@@ -272,9 +286,17 @@ fn missing_origin_case(populated: bool) {
     let shards = store.list_pin_scope_shards(scope).unwrap();
     assert_eq!(shards.len(), 1);
     store.remove_pin_scope_shard(scope, &shards[0]).unwrap();
-    assert!(open(&h, root.path(), &store, false).is_err());
     assert!(
-        open(&h, root.path(), &store, true).is_err(),
+        open(&h, root.path(), &store, false)
+            .err()
+            .expect("missing origin pin shard must fail reopen")
+            .contains("ledger_origin")
+    );
+    assert!(
+        open(&h, root.path(), &store, true)
+            .err()
+            .expect("install must not heal lost original retention")
+            .contains("ledger_origin"),
         "install must not heal lost original retention"
     );
     assert!(store.list_pin_scope_shards(scope).unwrap().is_empty());
@@ -307,11 +329,17 @@ fn lost_record_material() {
             .unwrap();
         }
         assert!(
-            open(&h, root.path(), &store, false).is_err(),
+            !open(&h, root.path(), &store, false)
+                .err()
+                .expect("verification must reject lost record material")
+                .is_empty(),
             "verification must reject lost {fault}"
         );
         assert!(
-            open(&h, root.path(), &store, true).is_err(),
+            !open(&h, root.path(), &store, true)
+                .err()
+                .expect("import must not repair lost original record material")
+                .is_empty(),
             "import must not repair lost original {fault}"
         );
         if fault == "pin" {
@@ -395,7 +423,10 @@ fn process_kill() {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(
-            open(&h, root.path(), &store, true).is_err(),
+            !open(&h, root.path(), &store, true)
+                .err()
+                .expect("live process holds the format lock")
+                .is_empty(),
             "live process holds the format lock"
         );
         child.kill().unwrap();
@@ -595,12 +626,27 @@ fn committed_archive() {
     assert_eq!(replay(&reference, &source, &id).unwrap(), original);
     let mut wrong_source = source.clone();
     wrong_source.material_identity = "56".repeat(32);
-    assert!(replay(&reference, &wrong_source, &id).is_err());
+    assert!(
+        !replay(&reference, &wrong_source, &id)
+            .err()
+            .expect("wrong material identity must fail replay")
+            .is_empty()
+    );
     let wrong_id = "78".repeat(32);
-    assert!(replay(&reference, &source, &wrong_id).is_err());
+    assert!(
+        !replay(&reference, &source, &wrong_id)
+            .err()
+            .expect("wrong target header id must fail replay")
+            .is_empty()
+    );
     let mut wrong_root = reference.clone();
     wrong_root.root = wrong_root.manifest.digest.clone();
-    assert!(replay(&wrong_root, &source, &id).is_err());
+    assert!(
+        !replay(&wrong_root, &source, &id)
+            .err()
+            .expect("wrong archive root must fail replay")
+            .is_empty()
+    );
 
     use super::super::super::formal_dependencies::{
         BUSINESS_INDEX_MAX_NODE_BYTES, MAX_RETAINED_INDEX_TOTAL_BYTES,
@@ -703,11 +749,13 @@ fn committed_archive() {
     .unwrap();
     archive_options["candidate"] = missing;
     assert!(
-        run_cli(&write_config(
+        !run_cli(&write_config(
             "missing-candidate.json",
             archive_options.clone()
         ))
-        .is_err()
+        .err()
+        .expect("missing candidate dependency must fail CLI verification")
+        .is_empty()
     );
     archive_options["candidate"] = extra;
     let error = run_cli(&write_config(

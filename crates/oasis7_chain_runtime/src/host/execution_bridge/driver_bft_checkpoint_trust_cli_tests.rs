@@ -1,7 +1,7 @@
 //! Real loader preparation over retained H, not a current-authority test.
 use super::*;
-use oasis7_game_client::checkpoint_trust::BftCheckpointTrustConfigV1;
 use oasis7_formal_protocol::bft::checkpoint_trust_policy::BftCheckpointTrustPolicyV1;
+use oasis7_game_client::checkpoint_trust::BftCheckpointTrustConfigV1;
 use serde::Serialize;
 
 fn canonical<T: Serialize>(value: &T) -> Vec<u8> {
@@ -140,14 +140,22 @@ pub(super) fn check_preparation(
         let mut altered = status.clone();
         altered[field] = invalid;
         write_status(altered, 118);
-        assert!(with_status().is_err(), "{field}");
+        assert!(
+            !with_status()
+                .err()
+                .expect("tampered status must fail")
+                .is_empty(),
+            "{field}"
+        );
     }
     let prepared =
         BftCheckpointTrustConfigV1::decode_and_prepare(&bytes, &policy_pin, &pin, &c0_pin).unwrap();
     assert_eq!(prepared.config(), &config);
     assert!(
         BftCheckpointTrustConfigV1::decode_and_prepare(&bytes, &fixtures::h(44), &pin, &c0_pin)
-            .is_err()
+            .err()
+            .expect("wrong policy pin must fail")
+            .contains("policy")
     );
     assert!(
         BftCheckpointTrustConfigV1::decode_and_prepare(
@@ -156,11 +164,20 @@ pub(super) fn check_preparation(
             &fixtures::h(45),
             &c0_pin
         )
-        .is_err()
+        .err()
+        .expect("wrong binding pin must fail")
+        .contains("binding")
     );
     assert!(
-        BftCheckpointTrustConfigV1::decode_and_prepare(&bytes, &policy_pin, &pin, &fixtures::h(47))
-            .is_err()
+        !BftCheckpointTrustConfigV1::decode_and_prepare(
+            &bytes,
+            &policy_pin,
+            &pin,
+            &fixtures::h(47)
+        )
+        .err()
+        .expect("wrong c0 pin must fail")
+        .is_empty()
     );
     let mut foreign_source = value.clone();
     foreign_source["initial_anchor"]["source"]["binding_digest"] =
@@ -183,19 +200,31 @@ pub(super) fn check_preparation(
     let mut trailing = bytes.clone();
     trailing.push(0);
     assert!(
-        BftCheckpointTrustConfigV1::decode_and_prepare(&trailing, &policy_pin, &pin, &c0_pin)
-            .is_err()
+        !BftCheckpointTrustConfigV1::decode_and_prepare(&trailing, &policy_pin, &pin, &c0_pin)
+            .err()
+            .expect("trailing bytes must fail")
+            .is_empty()
     );
     assert!(
-        BftCheckpointTrustConfigV1::decode_and_prepare(
+        !BftCheckpointTrustConfigV1::decode_and_prepare(
             &serde_json::to_vec(&config).unwrap(),
             &policy_pin,
             &pin,
             &c0_pin
         )
-        .is_err()
+        .err()
+        .expect("JSON bytes must fail CBOR framing")
+        .is_empty()
     );
-    assert!(serde_json::from_value::<oasis7_game_client::remote_world_service::FormalReadTrustConfigV1>(value.clone()).is_err());
+    assert!(
+        !serde_json::from_value::<
+            oasis7_game_client::remote_world_service::FormalReadTrustConfigV1,
+        >(value.clone())
+        .err()
+        .expect("checkpoint trust config must not deserialize as FormalReadTrustConfigV1")
+        .to_string()
+        .is_empty()
+    );
     for (field, replacement) in [
         ("initial_expires_at_unix_ms", serde_json::json!(91)),
         ("schema_version", serde_json::json!(2)),
@@ -203,13 +232,15 @@ pub(super) fn check_preparation(
         let mut bad = value.clone();
         bad[field] = replacement;
         assert!(
-            BftCheckpointTrustConfigV1::decode_and_prepare(
+            !BftCheckpointTrustConfigV1::decode_and_prepare(
                 &canonical(&bad),
                 &policy_pin,
                 &pin,
                 &c0_pin
             )
-            .is_err()
+            .err()
+            .expect("invalid top-level config field must fail")
+            .is_empty()
         );
     }
     for (field, replacement) in [
@@ -227,13 +258,15 @@ pub(super) fn check_preparation(
         let changed_pin = digest("policy", &bad["policy"]);
         bad["policy_digest"] = serde_json::json!(changed_pin);
         assert!(
-            BftCheckpointTrustConfigV1::decode_and_prepare(
+            !BftCheckpointTrustConfigV1::decode_and_prepare(
                 &canonical(&bad),
                 &changed_pin,
                 &pin,
                 &c0_pin
             )
-            .is_err()
+            .err()
+            .expect("invalid policy field must fail")
+            .is_empty()
         );
     }
     // The portable policy decoder must reject an origin from two different
@@ -252,10 +285,16 @@ pub(super) fn check_preparation(
         let altered: BftCheckpointTrustPolicyV1 =
             serde_json::from_value(bad["policy"].clone()).unwrap();
         let error = altered.validate_configuration().unwrap_err();
-        assert!(error.contains("origin world/chain mismatch"), "{field}: {error}");
+        assert!(
+            error.contains("origin world/chain mismatch"),
+            "{field}: {error}"
+        );
         let decoded = BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&altered));
         assert!(
-            decoded.is_err(),
+            decoded
+                .err()
+                .expect("portable canonical decode must also reject")
+                .contains("origin world/chain mismatch"),
             "{field}: portable canonical decode must also reject"
         );
     }
@@ -268,17 +307,17 @@ pub(super) fn check_preparation(
         disjoint["root_not_before_unix_ms"] = serde_json::json!(root_start);
         disjoint["root_authorized_at_unix_ms"] = serde_json::json!(root_start);
         disjoint["root_expires_at_unix_ms"] = serde_json::json!(root_end);
-        disjoint["max_root_revocation_staleness_ms"] =
-            serde_json::json!(root_end - root_start);
+        disjoint["max_root_revocation_staleness_ms"] = serde_json::json!(root_end - root_start);
         disjoint["policy_not_before_unix_ms"] = serde_json::json!(policy_start);
         disjoint["policy_expires_at_unix_ms"] = serde_json::json!(policy_end);
-        let policy: BftCheckpointTrustPolicyV1 =
-            serde_json::from_value(disjoint).unwrap();
+        let policy: BftCheckpointTrustPolicyV1 = serde_json::from_value(disjoint).unwrap();
         let error = policy.validate_configuration().unwrap_err();
         assert!(error.contains("status windows do not overlap"), "{error}");
         assert!(
-            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy)).is_err(),
-            "portable decode must reject disjoint root/policy status windows"
+            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy))
+                .err()
+                .expect("portable decode must reject disjoint root/policy status windows")
+                .contains("status windows do not overlap")
         );
     }
     // One millisecond of overlap is still a legitimate half-open interval;
@@ -292,8 +331,7 @@ pub(super) fn check_preparation(
     touching["security_policy"]["absolute_safe_until_unix_ms"] = serde_json::json!(100);
     touching["security_assumptions_digest"] =
         serde_json::json!(digest("security-policy", &touching["security_policy"]));
-    let touching: BftCheckpointTrustPolicyV1 =
-        serde_json::from_value(touching).unwrap();
+    let touching: BftCheckpointTrustPolicyV1 = serde_json::from_value(touching).unwrap();
     touching.validate_configuration().unwrap();
     // An independently pinned security bound disjoint from the root/policy
     // status window cannot authorize any checkpoint, regardless of the
@@ -305,8 +343,10 @@ pub(super) fn check_preparation(
             serde_json::json!(safe_start);
         disjoint["policy"]["security_policy"]["absolute_safe_until_unix_ms"] =
             serde_json::json!(safe_end);
-        disjoint["policy"]["security_assumptions_digest"] =
-            serde_json::json!(digest("security-policy", &disjoint["policy"]["security_policy"]));
+        disjoint["policy"]["security_assumptions_digest"] = serde_json::json!(digest(
+            "security-policy",
+            &disjoint["policy"]["security_policy"]
+        ));
         let updated_pin = digest("policy", &disjoint["policy"]);
         disjoint["policy_digest"] = serde_json::json!(updated_pin);
         let policy: BftCheckpointTrustPolicyV1 =
@@ -317,8 +357,10 @@ pub(super) fn check_preparation(
             "{error}"
         );
         assert!(
-            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy)).is_err(),
-            "portable decoder accepted a disjoint security window"
+            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy))
+                .err()
+                .expect("portable decoder accepted a disjoint security window")
+                .contains("security and authorization windows do not overlap")
         );
         let error = match BftCheckpointTrustConfigV1::decode_and_prepare(
             &canonical(&disjoint),
@@ -340,8 +382,7 @@ pub(super) fn check_preparation(
     edge_security["security_policy"]["absolute_safe_until_unix_ms"] = serde_json::json!(100);
     edge_security["security_assumptions_digest"] =
         serde_json::json!(digest("security-policy", &edge_security["security_policy"]));
-    let edge_security: BftCheckpointTrustPolicyV1 =
-        serde_json::from_value(edge_security).unwrap();
+    let edge_security: BftCheckpointTrustPolicyV1 = serde_json::from_value(edge_security).unwrap();
     edge_security.validate_configuration().unwrap();
     BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&edge_security)).unwrap();
 
@@ -350,21 +391,21 @@ pub(super) fn check_preparation(
     // issuer quorum is entirely outside the safe portion of that window.
     // Re-pin every modified policy digest so rejection comes from the actual
     // joint authorization check, not from a stale digest.
-    for (issuer_start, issuer_end, safe_start, safe_end) in [
-        (90u64, 100u64, 10u64, 90u64),
-        (10, 40, 40, 90),
-    ] {
+    for (issuer_start, issuer_end, safe_start, safe_end) in
+        [(90u64, 100u64, 10u64, 90u64), (10, 40, 40, 90)]
+    {
         let mut disjoint = value.clone();
         disjoint["policy"]["issuer_keys"][0]["not_before_unix_ms"] =
             serde_json::json!(issuer_start);
-        disjoint["policy"]["issuer_keys"][0]["expires_at_unix_ms"] =
-            serde_json::json!(issuer_end);
+        disjoint["policy"]["issuer_keys"][0]["expires_at_unix_ms"] = serde_json::json!(issuer_end);
         disjoint["policy"]["security_policy"]["security_not_before_unix_ms"] =
             serde_json::json!(safe_start);
         disjoint["policy"]["security_policy"]["absolute_safe_until_unix_ms"] =
             serde_json::json!(safe_end);
-        disjoint["policy"]["security_assumptions_digest"] =
-            serde_json::json!(digest("security-policy", &disjoint["policy"]["security_policy"]));
+        disjoint["policy"]["security_assumptions_digest"] = serde_json::json!(digest(
+            "security-policy",
+            &disjoint["policy"]["security_policy"]
+        ));
         let updated_pin = digest("policy", &disjoint["policy"]);
         disjoint["policy_digest"] = serde_json::json!(updated_pin);
         let policy: BftCheckpointTrustPolicyV1 =
@@ -372,8 +413,10 @@ pub(super) fn check_preparation(
         let error = policy.validate_configuration().unwrap_err();
         assert!(error.contains("no common authorization window"), "{error}");
         assert!(
-            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy)).is_err(),
-            "portable decoder accepted quorum entirely outside safety"
+            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy))
+                .err()
+                .expect("portable decoder accepted quorum entirely outside safety")
+                .contains("no common authorization window")
         );
         let error = match BftCheckpointTrustConfigV1::decode_and_prepare(
             &canonical(&disjoint),
@@ -390,10 +433,8 @@ pub(super) fn check_preparation(
     // An issuer quorum sharing exactly [89,90) with the independent safety
     // bound is valid; 90 itself is exclusive, not an invented extra millisecond.
     let mut safe_quorum_edge = value.clone();
-    safe_quorum_edge["policy"]["issuer_keys"][0]["not_before_unix_ms"] =
-        serde_json::json!(89);
-    safe_quorum_edge["policy"]["issuer_keys"][0]["expires_at_unix_ms"] =
-        serde_json::json!(100);
+    safe_quorum_edge["policy"]["issuer_keys"][0]["not_before_unix_ms"] = serde_json::json!(89);
+    safe_quorum_edge["policy"]["issuer_keys"][0]["expires_at_unix_ms"] = serde_json::json!(100);
     let edge_pin = digest("policy", &safe_quorum_edge["policy"]);
     safe_quorum_edge["policy_digest"] = serde_json::json!(edge_pin);
     let edge_policy: BftCheckpointTrustPolicyV1 =
@@ -418,15 +459,22 @@ pub(super) fn check_preparation(
             serde_json::json!(clock_start);
         disjoint["policy"]["clock_profile"]["time_key_expires_at_unix_ms"] =
             serde_json::json!(clock_end);
-        disjoint["policy"]["clock_profile_digest"] =
-            serde_json::json!(digest("clock-profile", &disjoint["policy"]["clock_profile"]));
+        disjoint["policy"]["clock_profile_digest"] = serde_json::json!(digest(
+            "clock-profile",
+            &disjoint["policy"]["clock_profile"]
+        ));
         let updated_pin = digest("policy", &disjoint["policy"]);
         disjoint["policy_digest"] = serde_json::json!(updated_pin);
         let policy: BftCheckpointTrustPolicyV1 =
             serde_json::from_value(disjoint["policy"].clone()).unwrap();
         let error = policy.validate_configuration().unwrap_err();
         assert!(error.contains("no common authorization window"), "{error}");
-        assert!(BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy)).is_err());
+        assert!(
+            BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&policy))
+                .err()
+                .expect("disjoint clock window must fail")
+                .contains("no common authorization window")
+        );
         let error = BftCheckpointTrustConfigV1::decode_and_prepare(
             &canonical(&disjoint),
             &updated_pin,
@@ -479,7 +527,11 @@ pub(super) fn check_preparation(
         assert_eq!(prepared.config().initial_not_before_unix_ms, 20);
         assert_eq!(prepared.config().initial_expires_at_unix_ms, 60);
         assert_eq!(
-            prepared.config().policy.clock_profile.time_key_not_before_unix_ms,
+            prepared
+                .config()
+                .policy
+                .clock_profile
+                .time_key_not_before_unix_ms,
             clock_start,
         );
         // Prepared configuration is not a live signing/following permit; the
@@ -491,21 +543,29 @@ pub(super) fn check_preparation(
     // The original root/policy limits also restrict the possible quorum time.
     let mut quorum_policy = value["policy"].clone();
     quorum_policy["issuer_keys"][0]["expires_at_unix_ms"] = serde_json::json!(40);
-    quorum_policy["issuer_keys"].as_array_mut().unwrap().push(serde_json::json!({
-        "issuer_id":"issuer-two",
-        "key_id":"issuer-key-two",
-        "public_key":hex::encode(fixtures::key(116).verifying_key().to_bytes()),
-        "issuer_generation":1,
-        "not_before_unix_ms":40,
-        "expires_at_unix_ms":90
-    }));
+    quorum_policy["issuer_keys"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "issuer_id":"issuer-two",
+            "key_id":"issuer-key-two",
+            "public_key":hex::encode(fixtures::key(116).verifying_key().to_bytes()),
+            "issuer_generation":1,
+            "not_before_unix_ms":40,
+            "expires_at_unix_ms":90
+        }));
     quorum_policy["max_issuer_keys"] = serde_json::json!(2);
     quorum_policy["threshold"] = serde_json::json!(2);
     let impossible: BftCheckpointTrustPolicyV1 =
         serde_json::from_value(quorum_policy.clone()).unwrap();
     let err = impossible.validate_configuration().unwrap_err();
     assert!(err.contains("no common authorization window"), "{err}");
-    assert!(BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&impossible)).is_err());
+    assert!(
+        BftCheckpointTrustPolicyV1::decode_canonical(&canonical(&impossible))
+            .err()
+            .expect("impossible quorum window must fail")
+            .contains("no common authorization window")
+    );
 
     // A one-millisecond shared interval [39,40) must be accepted. Preserve
     // all original independent config pins when taking the SDK preparation
@@ -518,8 +578,7 @@ pub(super) fn check_preparation(
     with_quorum["policy"] = quorum_policy.clone();
     let changed_pin = digest("policy", &quorum_policy);
     with_quorum["policy_digest"] = serde_json::json!(changed_pin);
-    let with_quorum: BftCheckpointTrustConfigV1 =
-        serde_json::from_value(with_quorum).unwrap();
+    let with_quorum: BftCheckpointTrustConfigV1 = serde_json::from_value(with_quorum).unwrap();
     BftCheckpointTrustConfigV1::decode_and_prepare(
         &canonical(&with_quorum),
         &changed_pin,
@@ -532,8 +591,7 @@ pub(super) fn check_preparation(
     // authorization; the independently pinned root must not be bypassed.
     quorum_policy["root_not_before_unix_ms"] = serde_json::json!(40);
     quorum_policy["root_authorized_at_unix_ms"] = serde_json::json!(40);
-    let outside_root: BftCheckpointTrustPolicyV1 =
-        serde_json::from_value(quorum_policy).unwrap();
+    let outside_root: BftCheckpointTrustPolicyV1 = serde_json::from_value(quorum_policy).unwrap();
     let err = outside_root.validate_configuration().unwrap_err();
     assert!(err.contains("no common authorization window"), "{err}");
 

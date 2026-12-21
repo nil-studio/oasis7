@@ -105,18 +105,29 @@ fn supply_requires_three_complete_windows_and_mature_complete_region() {
     assert!(policy.validate_evidence(&e, 780).is_ok());
     let mut invalid = e.clone();
     invalid.observations.pop();
-    assert!(policy.validate_evidence(&invalid, 780).is_err());
+    assert!(
+        format!("{:?}", policy.validate_evidence(&invalid, 780).unwrap_err())
+            .contains("evidence_stale")
+    );
     let mut invalid = e.clone();
     invalid.observations[0]
         .obligation_ids
         .remove("minimum-owner");
-    assert!(policy.validate_evidence(&invalid, 780).is_err());
+    assert!(
+        format!("{:?}", policy.validate_evidence(&invalid, 780).unwrap_err())
+            .contains("invalid_evidence")
+    );
     let mut invalid = e.clone();
     for w in &mut invalid.observations {
         w.normal_coverage.insert("minimum-recipient".into(), 100);
     }
-    assert!(policy.validate_evidence(&invalid, 780).is_err());
-    assert!(policy.validate_evidence(&e, 841).is_err());
+    assert!(
+        format!("{:?}", policy.validate_evidence(&invalid, 780).unwrap_err())
+            .contains("invalid_evidence")
+    );
+    assert!(
+        format!("{:?}", policy.validate_evidence(&e, 841).unwrap_err()).contains("evidence_stale")
+    );
     state
         .world_rules
         .as_mut()
@@ -127,13 +138,17 @@ fn supply_requires_three_complete_windows_and_mature_complete_region() {
         .unwrap()
         .registered_at = 1;
     assert!(
-        state
-            .world_rules
-            .as_ref()
-            .unwrap()
-            .emergency_supply
-            .validate_evidence(&e, 780)
-            .is_err()
+        format!(
+            "{:?}",
+            state
+                .world_rules
+                .as_ref()
+                .unwrap()
+                .emergency_supply
+                .validate_evidence(&e, 780)
+                .unwrap_err()
+        )
+        .contains("invalid_evidence")
     );
 }
 #[test]
@@ -154,7 +169,13 @@ fn supply_largest_fraction_precedes_lexical_identity_and_aggregation_is_stable()
         result.values().map(|n| i128::from(*n)).sum::<i128>(),
         i128::from(i64::MAX)
     );
-    assert!(emergency_proportional_allocation(&[("bad".into(), -1)].into(), 10).is_err());
+    assert!(
+        format!(
+            "{:?}",
+            emergency_proportional_allocation(&[("bad".into(), -1)].into(), 10).unwrap_err()
+        )
+        .contains("numeric_overflow")
+    );
 }
 #[test]
 fn supply_ordinary_approval_cannot_certify_source_evidence_or_electrical_delivery() {
@@ -237,27 +258,43 @@ fn supply_restricted_consumption_kernel_cannot_spend_outside_recipe_owner_or_int
         },
     );
     assert!(
-        rules
-            .prepare_consumption("recipient", "minimum-primary", "essential", 900, 1)
-            .is_err()
+        format!(
+            "{:?}",
+            rules
+                .prepare_consumption("recipient", "minimum-primary", "essential", 900, 1)
+                .unwrap_err()
+        )
+        .contains("scope_mismatch")
     );
     assert!(
-        rules
-            .prepare_consumption("primary", "minimum-primary", "expansion", 900, 1)
-            .is_err()
+        format!(
+            "{:?}",
+            rules
+                .prepare_consumption("primary", "minimum-primary", "expansion", 900, 1)
+                .unwrap_err()
+        )
+        .contains("scope_mismatch")
     );
     assert!(
-        rules
-            .prepare_consumption("primary", "minimum-primary", "essential", 899, 1)
-            .is_err()
+        format!(
+            "{:?}",
+            rules
+                .prepare_consumption("primary", "minimum-primary", "essential", 899, 1)
+                .unwrap_err()
+        )
+        .contains("resource_blocked")
     );
     let next = rules
         .prepare_consumption("primary", "minimum-primary", "essential", 900, 5)
         .unwrap();
     assert_eq!(next.restricted_power[&key].remaining, 0);
     assert!(
-        next.prepare_consumption("primary", "minimum-primary", "essential", 900, 1)
-            .is_err()
+        format!(
+            "{:?}",
+            next.prepare_consumption("primary", "minimum-primary", "essential", 900, 1)
+                .unwrap_err()
+        )
+        .contains("resource_blocked")
     );
     let restored: WorldState =
         serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
@@ -334,7 +371,8 @@ fn supply_capacity_overflow_persists_for_entire_window_and_blocks_prior_requests
     assert!(rules.overflowed_windows.contains(&("region".into(), 780)));
     assert_eq!(rules.authorizations["authorization"].requested.len(), 4096);
     assert!(rules.needs.values().all(|n| n.reserved == 0));
-    assert!(
+    let freeze_err = format!(
+        "{:?}",
         PreparedWorldRule::prepare(
             &state,
             &event(
@@ -346,7 +384,14 @@ fn supply_capacity_overflow_persists_for_entire_window_and_blocks_prior_requests
             ),
             840
         )
-        .is_err()
+        .err()
+        .expect("freeze overflow must fail")
+    );
+    assert!(
+        freeze_err.contains("snapshot_conflict")
+            || freeze_err.contains("batch_overflow")
+            || freeze_err.contains("numeric_overflow"),
+        "{freeze_err}"
     );
     let restored: WorldState =
         serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
@@ -416,7 +461,13 @@ fn supply_independent_review_cancels_only_unsettled_reservation_and_keeps_histor
         reason_ref: "canonical-result-dispute".into(),
     });
     assert!(
-        PreparedWorldRule::prepare(&state, &event("primary", "late", open.clone()), 962).is_err()
+        format!(
+            "{:?}",
+            PreparedWorldRule::prepare(&state, &event("primary", "late", open.clone()), 962)
+                .err()
+                .expect("late review must fail")
+        )
+        .contains("window_closed")
     );
     apply(&mut state, &event("primary", "review", open), 850);
     let id = request_key("primary", "review");
@@ -431,8 +482,13 @@ fn supply_independent_review_cancels_only_unsettled_reservation_and_keeps_histor
     });
     approve(&mut state, "owner", "decision", &decide);
     assert!(
-        PreparedWorldRule::prepare(&state, &event("owner", "self-review", decide.clone()), 971)
-            .is_err()
+        format!(
+            "{:?}",
+            PreparedWorldRule::prepare(&state, &event("owner", "self-review", decide.clone()), 971)
+                .err()
+                .expect("self-review must fail")
+        )
+        .contains("missing_authority")
     );
     approve(&mut state, "recipient", "decision", &decide);
     apply(
@@ -446,8 +502,13 @@ fn supply_independent_review_cancels_only_unsettled_reservation_and_keeps_histor
     assert_eq!(rules.batches["batch"].allocation["need"], 0);
     assert_eq!(rules.reviews[&id].decision, Some(true));
     assert!(
-        PreparedWorldRule::prepare(&state, &event("recipient", "decide-again", decide), 972)
-            .is_err()
+        format!(
+            "{:?}",
+            PreparedWorldRule::prepare(&state, &event("recipient", "decide-again", decide), 972)
+                .err()
+                .expect("duplicate review decision must fail")
+        )
+        .contains("missing_authority")
     );
 }
 

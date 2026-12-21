@@ -94,7 +94,7 @@ impl FormalNodeWriter for FakeWriter {
         };
         if original.context.height >= continuation.context.height
             || evidence.formal_record_id != exact_terminal_record_id
-            || result_for_continuation(original, evidence).is_err()
+            || matches!(result_for_continuation(original, evidence), Err(_))
         {
             return Err("fake writer refuses unrelated terminal replacement".into());
         }
@@ -312,28 +312,37 @@ fn initial_activation_uses_typed_bootstrap_and_rejects_missing_or_tampered_evide
         None,
     );
     missing.head_error = Some("signed InitialInput bootstrap closure unavailable".into());
-    assert!(FormalNodeHook::new(missing).is_err());
+    assert!(
+        FormalNodeHook::new(missing)
+            .err()
+            .expect("missing head evidence must fail")
+            .contains("signed InitialInput bootstrap closure unavailable")
+    );
 
     let mut wrong_height = initial_bootstrap(&world);
     wrong_height.height += 1;
     assert!(
-        FormalNodeHook::new(writer(
+        !FormalNodeHook::new(writer(
             world.clone(),
             initial_activation_evidence(wrong_height),
             None,
         ))
-        .is_err()
+        .err()
+        .expect("wrong initial height must fail")
+        .is_empty()
     );
 
     let mut wrong_root = initial_bootstrap(&world);
     wrong_root.execution_state_root = "not-the-world-root".to_string();
     assert!(
-        FormalNodeHook::new(writer(
+        !FormalNodeHook::new(writer(
             world.clone(),
             initial_activation_evidence(wrong_root),
             None,
         ))
-        .is_err()
+        .err()
+        .expect("wrong initial execution_state_root must fail")
+        .is_empty()
     );
 }
 
@@ -448,7 +457,13 @@ fn original_pending_is_retired_only_for_real_successful_frozen_actions() {
     // deliberately is a fake-writer unit, NOT independent P/R fault evidence.
     let pin = tracker.lock().unwrap().begin_freeze(&root).unwrap();
     assert_eq!(pin.count, 1);
-    assert!(hook.prepare_local_continuation(&c).is_err());
+    assert!(
+        !hook
+            .prepare_local_continuation(&c)
+            .err()
+            .expect("frozen arm must block prepare_local_continuation")
+            .is_empty()
+    );
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -480,7 +495,12 @@ fn prepare_is_durable_before_execution_and_successor_cannot_replace_pending() {
     let successor = continuation(&world, 5, "node-h5", "execution-h5");
     let mut successor = successor;
     successor.context.node_block_hash = "node-successor".to_string();
-    assert!(hook.prepare_local_continuation(&successor).is_err());
+    assert!(
+        hook.prepare_local_continuation(&successor)
+            .err()
+            .expect("conflicting successor must fail")
+            .contains("formal original continuation has priority")
+    );
     assert_eq!(hook.pending_local_continuation().unwrap(), Some(original));
     assert_eq!(hook.writer.prepared, 1);
     assert_eq!(hook.writer.resumed, 0);
@@ -516,14 +536,17 @@ fn completion_keeps_terminal_until_exact_successor_replaces_it() {
     let original = continuation(&world, 5, "node-h5", "execution-h5");
     hook.prepare_local_continuation(&original).unwrap();
 
-    assert!(hook.on_commit(original.context.clone()).is_err());
-    assert!(
-        hook.on_commit_with_expected(original.context.clone(), Some("peer-hash"), None)
-            .is_err()
+    assert_eq!(
+        hook.on_commit(original.context.clone()),
+        Err("formal Node execution requires the exact prepared local continuation".into())
     );
-    assert!(
-        hook.on_commit_with_expected(original.context.clone(), None, Some("peer-root"))
-            .is_err()
+    assert_eq!(
+        hook.on_commit_with_expected(original.context.clone(), Some("peer-hash"), None),
+        Err("formal Node execution rejects network-supplied expected continuation".into())
+    );
+    assert_eq!(
+        hook.on_commit_with_expected(original.context.clone(), None, Some("peer-root")),
+        Err("formal Node execution rejects network-supplied expected continuation".into())
     );
     assert_eq!(hook.writer.resumed, 0);
 
@@ -539,9 +562,9 @@ fn completion_keeps_terminal_until_exact_successor_replaces_it() {
 
     let mut successor_context = original.context.clone();
     successor_context.height += 1;
-    assert!(
-        hook.complete_local_continuation(&successor_context)
-            .is_err()
+    assert_eq!(
+        hook.complete_local_continuation(&successor_context),
+        Err("formal completion context differs from original pending Node decision".into())
     );
     assert!(hook.writer.successor_predecessors.is_empty());
     hook.complete_local_continuation(&original.context)
@@ -621,7 +644,12 @@ fn execution_bootstrap_rejects_non_v3_or_world_root_mismatch() {
         &action_root,
         super::super::EXECUTION_BRIDGE_RECORD_SCHEMA_V2,
     );
-    assert!(FormalNodeHook::new(writer(world.clone(), old_schema, None)).is_err());
+    assert!(
+        !FormalNodeHook::new(writer(world.clone(), old_schema, None))
+            .err()
+            .expect("old bridge record schema must fail")
+            .is_empty()
+    );
 
     let mut wrong_root = execution_evidence(
         &world,
@@ -636,7 +664,12 @@ fn execution_bootstrap_rejects_non_v3_or_world_root_mismatch() {
     if let CurrentHeadEvidence::Execution(evidence) = &mut wrong_root {
         evidence.result.execution_state_root = "another-world-root".into();
     }
-    assert!(FormalNodeHook::new(writer(world, wrong_root, None)).is_err());
+    assert!(
+        !FormalNodeHook::new(writer(world, wrong_root, None))
+            .err()
+            .expect("wrong execution_state_root must fail")
+            .is_empty()
+    );
 }
 
 #[test]
@@ -755,7 +788,12 @@ fn terminal_action_retention_retries_and_refunds_only_on_replacement_or_drop() {
         hook.complete_local_continuation(&original.context).unwrap();
         assert_eq!(budget.used(), bytes);
         assert_eq!(hook.writer.resumed, 1);
-        assert!(hook.prepare_local_continuation(&original).is_err());
+        assert!(
+            hook.prepare_local_continuation(&original)
+                .err()
+                .expect("already-consumed continuation must fail")
+                .contains("already-consumed request")
+        );
         assert_eq!(budget.used(), bytes);
         if replace {
             let next = continuation(&world, 6, "node-h6", "execution-h6-actual");
