@@ -588,3 +588,100 @@
   border: 1px solid #5c766c;
   border-radius: 10px;
 }
+
+/* Hosted local identity entry. The cover stays separate from the live map. */
+.auth-gate.local-gate {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 12px;
+  background: radial-gradient(ellipse at 50% 35%, #163947, #08131c 57%, #060d14);
+}
+.local-gate .local-gate__panel {
+  width: min(740px, 100%, max(410px, 200dvh - 600px));
+  max-height: calc(100dvh - 24px);
+  border: 1px solid #315058;
+  border-radius: 16px;
+  padding: 0;
+  background: #0d181b;
+  color: #e8f9f8;
+  overflow-wrap: anywhere;
+  box-shadow: 0 20px 90px #0007;
+}
+.local-gate .local-gate__account {
+  width: min(510px, 100%);
+  padding: clamp(16px, 4vw, 30px);
+}
+.local-gate__account h1 {
+  margin: 0 0 16px;
+  font-size: 22px;
+}
+.local-gate__art {
+  position: relative;
+  container-type: inline-size;
+}
+.local-gate__art svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.local-gate__art h1 {
+  position: absolute;
+  top: 14%;
+  left: 7%;
+  margin: 0;
+  color: #f0fff6;
+  font: 900 8.4cqw/1 system-ui, sans-serif;
+  letter-spacing: .07em;
+  text-shadow: 0 3px 24px #0a202c;
+}
+.local-gate__art span { color: #7df3d7; }
+.local-gate__body {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  padding: 4px clamp(16px, 4vw, 36px) 26px;
+}
+.local-gate__body p {
+  text-wrap: balance;
+  font-size: clamp(16px, 2.4vw, 19px);
+  line-height: 1.55;
+  margin: 0 0 22px;
+}
+.local-gate__body button {
+  width: min(320px, 100%);
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  color: #c9eee9;
+  box-shadow: none;
+  font: 600 15px/1.4 system-ui, sans-serif;
+  white-space: normal;
+}
+.local-gate__body button.local-gate__play {
+  background: linear-gradient(#91f5db, #53d8b7);
+  border-radius: 10px;
+  color: #0b2623;
+  box-shadow: 0 3px 0 #228770, 0 0 32px #55dbbd20;
+  min-height: 54px;
+  margin-bottom: 10px;
+  font-size: 19px;
+  font-weight: 750;
+}
+.local-gate__body button:enabled:hover { filter: brightness(1.11); }
+.local-gate__body .local-gate__login:hover { text-decoration: underline; }
+.local-gate button:focus-visible { outline: 2px solid #ffca78; outline-offset: 4px; }
+.local-gate__body small {
+  color: #a2bcbf;
+  margin-top: 14px;
+  line-height: 1.55;
+  font-size: 13px;
+}
+@media (max-height: 560px) and (min-width: 640px) {
+  .local-gate .local-gate__panel:not(.local-gate__account) {
+    display: grid;
+    grid-template-columns: 48% 52%;
+    align-items: center;
+    width: min(980px, 100%);
+  }
+  .local-gate__body { padding: 16px; }
+  .local-gate__body p { margin-bottom: 12px; }
+}

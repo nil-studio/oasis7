@@ -1,0 +1,190 @@
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createViewerLocalEntry, localCapabilities } from "./viewer_local_entry.js";
+import { createPasskeyAccountClient } from "./viewer_passkey_account_module.js";
+import { PasskeyAccountSurface } from "./viewer_passkey_account_surface.jsx";
+import { keepFocusInDialog } from "./viewer_modal_focus.js";
+import { MiningBelt } from "./viewer_entry_mining_belt.jsx";
+
+// Adapter #10343. The host must resolve the original participant and any in-flight
+// registration, verify the account again and observe signal before admitting.
+// Authentication here never creates an Owner, selects a world or grants control.
+export function LocalGameGate(props) {
+  const t = (zh, en) => props.locale === "zh" ? zh : en;
+  const client = createPasskeyAccountClient();
+  const controller = new AbortController();
+  const { signal } = controller;
+  const [result, setResult] = createSignal({ phase: "checking" });
+  const [accountOpen, setAccountOpen] = createSignal(Boolean(props.openAccount));
+  const [busy, setBusy] = createSignal(false);
+  let entry, namespace, dialog, previous, releaseFocus;
+  const phase = () => result().phase;
+
+  function validate(reply, action) {
+    if (signal.aborted) throw new Error("stale");
+    const caps = localCapabilities(reply, location.origin);
+    if (namespace && namespace !== caps.namespace) throw new Error("deployment_changed");
+    namespace = caps.namespace;
+    props.onV2Detected?.();
+    const enabled = caps.enrollment_enabled && caps.first_bind_available === true && reply.passkey?.available === true;
+    if (action === "enroll" && !enabled) throw Object.assign(new Error(), { code: "registration_closed" });
+    return enabled;
+  }
+
+  async function readSession(expected) {
+    const s = await client.session();
+    const id = s?.account?.account_id;
+    if (s?.api_version !== 2 || s.ok !== true || s.authentication?.state !== "authenticated"
+        || typeof id !== "string" || !id.trim() || id.length > 512) throw new Error("invalid_session");
+    if (expected && id !== expected) throw Object.assign(new Error(), { code: "account_changed" });
+    return s.account;
+  }
+
+  async function admit(accountId) {
+    if (typeof accountId !== "string" || !accountId.trim()) throw new Error("invalid_account");
+    await readSession(accountId);
+    if (signal.aborted) return;
+    setAccountOpen(false);
+    setResult({ phase: "admitting" });
+    // The host unmounts this dialog after actual admission. A fulfilled promise
+    // is not proof that control is available or that the map can be rendered.
+    let status;
+    try { status = (await props.requestAdmission({ accountId, signal }))?.phase; }
+    catch (error) { status = error?.code; }
+    if (signal.aborted) return;
+    const known = ["world_full", "not_eligible", "control_elsewhere", "render_failed", "world_unavailable"];
+    setResult({ phase: known.includes(status) ? status : "world_pending" });
+  }
+
+  let enrolling = false, canStart = false;
+  // The account client refreshes CSRF just before every write. Recheck
+  // enrollment and protection availability there as well as on the first probe.
+  const guard = check => reply => {
+    validate(reply, enrolling ? "enroll" : "inspect");
+    check(reply);
+  };
+  const localClient = {
+    ...client,
+    async capabilities() {
+      const reply = await client.capabilities();
+      canStart = validate(reply, enrolling ? "enroll" : "inspect");
+      return reply;
+    },
+    localOptions: (body, check) => client.localOptions(body, guard(check)),
+    localComplete: (body, check) => client.localComplete(body, guard(check)),
+  };
+
+  async function act(action, expected) {
+    if (busy() || signal.aborted || phase() === "world_pending") return;
+    setBusy(true);
+    enrolling = action === "enroll";
+    try {
+      if (action === "continue") return await admit(expected);
+      entry ??= createViewerLocalEntry({ client: localClient });
+      const next = await entry.run(action);
+      if (signal.aborted) return;
+      if (next.phase === "account_ready" && action !== "inspect") return await admit(next.accountId);
+      if (["account_ready", "existing_session"].includes(next.phase)) {
+        const account = await readSession(next.accountId);
+        if (!signal.aborted) setResult({ phase: "existing_session", account });
+      } else if (!canStart && ["new_player", "enroll_retry"].includes(next.phase)) {
+        setResult({ phase: "registration_closed" });
+      } else setResult(next);
+    } catch (error) {
+      if (!signal.aborted) {
+        setAccountOpen(false);
+        setResult({ phase: ["session_expired", "account_changed"].includes(error?.code)
+          ? error.code : "entry_unavailable" });
+      }
+    } finally {
+      enrolling = false;
+      if (!signal.aborted) { setBusy(false); focus(); }
+    }
+  }
+
+  function presentation() {
+    const retry = t("重新核对", "Check again");
+    const play = t("继续游戏", "Continue playing");
+    const signIn = t("请使用绑定的通行密钥登录。", "Sign in with your linked passkey.");
+    switch (phase()) {
+      case "checking": return [t("正在核对本机身份…", "Checking this browser…")];
+      case "new_player": return [t("指挥采矿机器人，建起第一座工厂。", "Start with a mining robot. Build your first factory."), t("开始游戏", "Start game"), "enroll"];
+      case "existing_session": return [t("已登录，进入前将核对玩家归属。", "Signed in. Your player will be verified before entry."), play, "continue"];
+      case "resume_available": return [t("已找到本机身份。", "Local identity found."), play, "resume"];
+      case "enroll_retry": return [t("上次登记未完成，可用原本机身份重试。", "Registration did not finish. Retry with the same local identity."), t("重试登记", "Retry registration"), "enroll"];
+      case "outcome_unknown": return result().nextAction === "resume"
+        ? [t("上次登记结果未知，先核对原身份。", "Registration is uncertain. Verify the original identity."), t("用本机身份核对", "Verify local identity"), "resume"]
+        : [t("正在等待账号服务确认上次操作。", "Waiting for the account service to confirm your last request."), retry, "inspect"];
+      case "admitting": return [t("正在核对世界归属与控制权…", "Checking player and control rights…")];
+      case "world_pending": return [t("世界准入尚未确认，请等待原请求结果。", "World admission is unconfirmed. Wait for the original request.")];
+      case "world_full": return [t("世界已满，请稍后再试。", "The world is full. Try again later."), retry, "inspect"];
+      case "not_eligible": return [t("当前账号暂无进入资格。", "This account is not eligible to enter.")];
+      case "control_elsewhere": return [t("其他设备正在控制该角色，请先在原设备确认交接。", "Your player is controlled elsewhere. Confirm handover on the original device."), retry, "inspect"];
+      case "render_failed": return [t("地图加载失败，请检查图形支持后刷新页面。", "Map loading failed. Check graphics support and reload.")];
+      case "registration_closed": return [t("暂不开放新登记，已有账号仍可登录。", "New registration is closed. Existing accounts can still sign in."), retry, "inspect"];
+      case "local_identity_retired": return [signIn];
+      case "local_identity_changed": return [t("本机身份已变化，请重新核对。", "The local identity changed. Verify it again."), retry, "inspect"];
+      case "account_changed": return [t("账号已变化，请重新核对。", "The account changed. Verify it again."), retry, "inspect"];
+      case "session_expired": return [t("会话已过期，请重新登录。", "Your session expired. Sign in again."), retry, "inspect"];
+      case "rate_limited": return [t("请求过于频繁，请稍后再试。", "Too many requests. Try again later."), retry, "inspect"];
+      default:
+        if (/^(indexeddb_|local_identity_(corrupt|storage|commit)|webcrypto_)/.test(phase()))
+          return [t("无法读取本机身份。请检查浏览器存储权限，勿清除站点数据。", "Cannot read the local identity. Check storage permissions without clearing site data."), retry, "inspect"];
+        return [t("暂时无法核对入口，请检查连接后重试。", "Entry is unavailable. Check your connection and try again."), retry, "inspect"];
+    }
+  }
+
+  function focus() {
+    queueMicrotask(() => {
+      if (!dialog?.isConnected || signal.aborted || dialog.contains(document.activeElement) && document.activeElement !== dialog) return;
+      (dialog.querySelector("button:not(:disabled)") || dialog).focus();
+    });
+  }
+  onMount(() => {
+    previous = document.activeElement;
+    releaseFocus = keepFocusInDialog(() => dialog);
+    dialog.focus();
+    if (!accountOpen()) void act("inspect");
+  });
+  onCleanup(() => {
+    controller.abort();
+    entry?.close();
+    releaseFocus?.();
+    if (previous?.isConnected) previous.focus?.();
+  });
+
+  return <div class="auth-gate local-gate" role="dialog" aria-modal="true" aria-labelledby="local-entry-title"
+    tabIndex="-1" ref={dialog} onKeyDown={props.onKeyDown}>
+    <section class="auth-gate__dialog local-gate__panel" classList={{ "local-gate__account": accountOpen() }}>
+      <Show when={!accountOpen()} fallback={<>
+        <h1 id="local-entry-title">{t("游戏账号", "Game account")}</h1>
+        <PasskeyAccountSurface locale={props.locale} gateLocale={props.locale} existingOnly
+          onV2Detected={props.onV2Detected} onSessionInvalidated={props.onSessionInvalidated}
+          onJoinWorld={account => act("continue", account.account_id)} />
+        <button type="button" class="button--secondary" disabled={busy()} onClick={() => {
+          if (dialog.querySelector('.hosted-passkey-account[aria-busy="true"]')) return;
+          setAccountOpen(false); void act("inspect");
+        }}>{t("返回", "Back")}</button>
+      </>}>
+        <div class="local-gate__art">
+          <MiningBelt />
+          <h1 id="local-entry-title">OASIS<span>7</span></h1>
+        </div>
+        <div class="local-gate__body" aria-busy={busy()}>
+          <p role="status"><Show when={result().account?.display_name}>{name => <b>{name()} · </b>}</Show>{presentation()[0]}</p>
+          <Show when={presentation()[1]}><button type="button" class="local-gate__play"
+            disabled={busy()} onClick={() => act(presentation()[2], result().account?.account_id)}>
+            {presentation()[1]}
+          </button></Show>
+          <Show when={!["checking", "admitting", "world_pending"].includes(phase())}>
+            <button type="button" class="local-gate__login" disabled={busy()} onClick={() => { setAccountOpen(true); focus(); }}>
+              {result().account ? t("账号与安全", "Account & security") : t("已有账号登录", "Sign in")}
+            </button>
+          </Show>
+          <Show when={["new_player", "enroll_retry", "resume_available"].includes(phase())}>
+            <small>{t("绑定前，清除浏览器数据或换设备可能丢失进度。", "Until you link your account, clearing browser data or changing devices can cost you access.")}</small>
+          </Show>
+        </div>
+      </Show>
+    </section>
+  </div>;
+}

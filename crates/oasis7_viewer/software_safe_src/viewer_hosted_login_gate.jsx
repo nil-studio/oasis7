@@ -1,4 +1,5 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { LocalGameGate } from "./viewer_local_gate.jsx";
 import { createTrialFlow, FirstIronTrial } from "./viewer_first_iron_trial.jsx";
 import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
@@ -57,9 +58,38 @@ function focusableElements(root) {
   )].filter((element) => !element.closest("[hidden], [inert]") && !element.hasAttribute("aria-hidden") && (!element.closest("details:not([open])") || element.tagName === "SUMMARY"));
 }
 
+function trapDialogFocus(event) {
+  const dialogRef = event.currentTarget;
+  if (event.key !== "Tab" || !dialogRef) {
+    return;
+  }
+  const focusables = focusableElements(dialogRef);
+  if (focusables.length === 0) {
+    event.preventDefault();
+    dialogRef.focus();
+    return;
+  }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
 export function HostedLoginGate(props) {
   return <Show when={shouldShowHostedLoginGate()}>
-    <TrialAccountDialog openAccount={props.openAccount} />
+    {/* Adapter #10343. Only a host with world-authorized admission can select this path. */}
+    <Show keyed when={typeof props.requestAdmission === "function" && props.requestAdmission}
+      fallback={<TrialAccountDialog openAccount={props.openAccount} />}>
+      {admit => <LocalGameGate requestAdmission={admit} openAccount={props.openAccount} onKeyDown={trapDialogFocus}
+        locale={localeCode(uiLocale())}
+        onV2Detected={() => core.disableLegacyHostedSession()}
+        onSessionInvalidated={() => core.invalidateHostedAccountSession()} />}
+    </Show>
   </Show>;
 }
 
@@ -111,27 +141,6 @@ function TrialAccountDialog(props) {
     if (accountSignedIn() || flow.trial()) flow.start();
     else flow.open("welcome");
   }
-
-  const trapDialogFocus = (event) => {
-    if (event.key !== "Tab" || !dialogRef) {
-      return;
-    }
-    const focusables = focusableElements(dialogRef);
-    if (focusables.length === 0) {
-      event.preventDefault();
-      dialogRef.focus();
-      return;
-    }
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
 
   return (
       <div

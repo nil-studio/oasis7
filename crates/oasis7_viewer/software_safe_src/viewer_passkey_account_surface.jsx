@@ -21,7 +21,7 @@ export function PasskeyAccountSurface(props) {
       if (!alive) return;
       props.onV2Detected?.();
       surface = mountPasskeyAccount(root, { client,
-        gateLocale: props.gateLocale, beginHandoff: props.beginHandoff,
+        gateLocale: props.gateLocale, beginHandoff: props.beginHandoff, existingOnly: props.existingOnly,
         onJoinWorld: props.onJoinWorld,
         onAccountState: props.onAccountState,
         onSessionInvalidated: props.onSessionInvalidated,
