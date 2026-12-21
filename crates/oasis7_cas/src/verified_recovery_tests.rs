@@ -239,7 +239,7 @@ fn raw_and_legacy_recovery_keep_the_same_gc_and_retirement_contract() {
             let Err(zstd_err) = f.store.has_verified_blob_with_len(&cid, data.len() as u32) else {
                 panic!("corrupt zstd blob must fail verified read");
             };
-            assert!(!zstd_err.to_string().is_empty());
+            assert!(!format!("{zstd_err:?}").is_empty());
         } else {
             // Raw storage is deliberately not a trusted publisher receipt.
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();

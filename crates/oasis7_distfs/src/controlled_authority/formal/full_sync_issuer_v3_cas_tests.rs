@@ -825,10 +825,7 @@ fn migration_resume_rejects_stale_v2_and_v3_mode_bundles() {
         migration,
         &mut witness,
     );
-    assert_formal_issuer_err(
-        result,
-        &format!("a V2-mode response for an old nonce is replayed"),
-    );
+    assert_formal_issuer_err(result, "a V2-mode response for an old nonce is replayed");
     assert_ne!(witness.resume_queries.last(), Some(&stale_query));
     assert_eq!(
         fs::read(directory.path().join(PENDING_FILE)).unwrap(),
@@ -888,7 +885,7 @@ fn migration_resume_rejects_stale_v2_and_v3_mode_bundles() {
     );
     assert_formal_issuer_err(
         result,
-        &format!("a V3-mode committed response for an old nonce is replayed"),
+        "a V3-mode committed response for an old nonce is replayed",
     );
     assert_ne!(witness.resume_queries.last(), Some(&stale_query));
     assert_eq!(
@@ -1052,7 +1049,7 @@ fn competing_migration_with_non_prefix_history_does_not_clear_pending() {
         migration_a,
         &mut witness,
     );
-    assert_formal_issuer_err(outcome, &format!("A's non-prefix V2 head must fail closed"));
+    assert_formal_issuer_err(outcome, "A's non-prefix V2 head must fail closed");
     assert_eq!(
         fs::read(a_directory.path().join(PENDING_FILE)).unwrap(),
         pending_before
@@ -1083,10 +1080,7 @@ fn competing_migration_does_not_clear_a_corrupt_original_pending_record() {
         migration_a,
         &mut witness,
     );
-    assert_formal_issuer_err(
-        outcome,
-        &format!("corrupt pending evidence must stop recovery"),
-    );
+    assert_formal_issuer_err(outcome, "corrupt pending evidence must stop recovery");
     assert_eq!(
         fs::read(a_directory.path().join(PENDING_FILE)).unwrap(),
         corrupt_pending

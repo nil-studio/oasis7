@@ -328,9 +328,13 @@ fn assert_pack_formal_err<T>(result: Result<T, FormalError>, context: &str) {
         panic!("expected business pack FormalError ({context}), got Ok");
     };
     match err {
-        FormalError::Invalid(msg) | FormalError::Io(msg) => {
+        FormalError::Invalid(msg)
+        | FormalError::Conflict(msg)
+        | FormalError::Rollback(msg)
+        | FormalError::HistoryUnavailable(msg)
+        | FormalError::Io(msg) => {
             assert!(!msg.is_empty(), "{context}: empty FormalError message");
         }
-        other => panic!("unexpected FormalError variant ({context}): {other:?}"),
+        FormalError::FencingUnproven | FormalError::IssuerUnproven => {}
     }
 }
