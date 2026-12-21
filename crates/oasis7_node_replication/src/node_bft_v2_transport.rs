@@ -11,10 +11,7 @@ use oasis7_consensus::tendermint_v2::{BFT_MAX_ROUNDS_PER_HEIGHT_V2, BftValidator
 
 const UDP_MAX_PAYLOAD_BYTES: usize = 65_507;
 
-pub(super) fn validate_capacity(
-    block: &BftBlockV2,
-    set: &BftValidatorSetV2,
-) -> Result<(), NodeError> {
+pub fn validate_capacity(block: &BftBlockV2, set: &BftValidatorSetV2) -> Result<(), NodeError> {
     let block_id = block.block_id().map_err(error)?;
     let candidates = set
         .validators()
@@ -101,7 +98,7 @@ pub(super) fn validate_capacity(
 /// Check both the candidate's QC and the first QC signed by a scheduled set.
 /// The future probe uses maximum numeric widths so an irreversible transition
 /// cannot install a set whose first certificate cannot traverse this UDP link.
-pub(super) fn validate_candidate_capacity(
+pub fn validate_candidate_capacity(
     block: &BftBlockV2,
     set: &BftValidatorSetV2,
 ) -> Result<(), NodeError> {
@@ -148,7 +145,7 @@ fn validate_future_transition_capacity(
     validate_capacity(&future_block, &future_set)
 }
 
-pub(super) fn validate_configuration(set: &BftValidatorSetV2) -> Result<(), NodeError> {
+pub fn validate_configuration(set: &BftValidatorSetV2) -> Result<(), NodeError> {
     let block = BftBlockV2 {
         protocol_version: BFT_PROTOCOL_VERSION_V2,
         scope: set.scope().clone(),

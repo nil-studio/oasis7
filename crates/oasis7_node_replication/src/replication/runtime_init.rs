@@ -4,17 +4,15 @@ impl ReplicationRuntime {
     /// Construct the stateful attachment helper without replaying startup
     /// reconciliation. FetchCommit already selected one validated message;
     /// request-time checkpoint export must not rescan unrelated history.
-    pub(crate) fn new_for_fetch_commit_attachment(
+    pub fn new_for_fetch_commit_attachment(
         config: &NodeReplicationConfig,
         node_id: &str,
     ) -> Result<Self, NodeError> {
         Self::from_config(config, node_id)
     }
 
-    pub(super) fn from_config(
-        config: &NodeReplicationConfig,
-        node_id: &str,
-    ) -> Result<Self, NodeError> {
+    #[doc(hidden)]
+    pub fn from_config(config: &NodeReplicationConfig, node_id: &str) -> Result<Self, NodeError> {
         fs::create_dir_all(&config.root_dir).map_err(|err| NodeError::Replication {
             reason: format!(
                 "create replication root {} failed: {}",

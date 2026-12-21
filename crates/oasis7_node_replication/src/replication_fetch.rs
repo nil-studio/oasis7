@@ -3,7 +3,7 @@ use oasis7_proto::distributed_checkpoint_lineage::CheckpointLineageEnvelopeV1;
 use serde::{Deserialize, Deserializer, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct FetchCommitRequest {
+pub struct FetchCommitRequest {
     pub world_id: String,
     pub height: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -13,7 +13,7 @@ pub(crate) struct FetchCommitRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct FetchCommitResponse {
+pub struct FetchCommitResponse {
     pub found: bool,
     pub message: Option<GossipReplicationMessage>,
     /// Immutable source-authority sidecar.  Providers may forward this value
@@ -23,7 +23,7 @@ pub(crate) struct FetchCommitResponse {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct FetchBlobRequest {
+pub struct FetchBlobRequest {
     pub content_hash: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offset_bytes: Option<u64>,
@@ -36,7 +36,7 @@ pub(crate) struct FetchBlobRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct FetchBlobResponse {
+pub struct FetchBlobResponse {
     pub found: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range_offset_bytes: Option<u64>,

@@ -3,7 +3,6 @@ use std::error::Error;
 use std::fmt;
 use std::fs::{self, File};
 use std::io;
-use std::ops::Deref;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, TryLockError, Weak};
@@ -13,53 +12,7 @@ use std::time::Duration;
 use crate::node_runtime_core::RuntimeState;
 use crate::{NodeConsensusSnapshot, NodeError};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NodeConsensusProgressObserverError {
-    pub code: Option<String>,
-    pub message: String,
-}
-
-impl NodeConsensusProgressObserverError {
-    pub fn new(message: impl Into<String>) -> Self {
-        Self {
-            code: None,
-            message: message.into(),
-        }
-    }
-
-    pub fn coded(code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self {
-            code: Some(code.into()),
-            message: message.into(),
-        }
-    }
-}
-
-impl fmt::Display for NodeConsensusProgressObserverError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.message.as_str())
-    }
-}
-
-impl Deref for NodeConsensusProgressObserverError {
-    type Target = str;
-
-    fn deref(&self) -> &Self::Target {
-        self.message.as_str()
-    }
-}
-
-impl From<String> for NodeConsensusProgressObserverError {
-    fn from(message: String) -> Self {
-        Self::new(message)
-    }
-}
-
-impl From<&str> for NodeConsensusProgressObserverError {
-    fn from(message: &str) -> Self {
-        Self::new(message)
-    }
-}
+pub use oasis7_node_replication::NodeConsensusProgressObserverError;
 
 pub trait NodeConsensusProgressObserver: Send {
     fn observe_consensus_progress(

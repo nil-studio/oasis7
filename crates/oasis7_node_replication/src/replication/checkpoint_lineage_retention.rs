@@ -45,7 +45,7 @@ struct EnvelopeCacheEntry {
 }
 
 impl ReplicationRuntime {
-    pub(crate) fn ensure_checkpoint_lineage_healthy(&self) -> Result<(), NodeError> {
+    pub fn ensure_checkpoint_lineage_healthy(&self) -> Result<(), NodeError> {
         let root = self.checkpoint_lineage_root();
         let journal = root.join(RETENTION_JOURNAL_FILE);
         if journal.exists() {
@@ -81,7 +81,7 @@ impl ReplicationRuntime {
         Ok(())
     }
 
-    pub(crate) fn reconcile_checkpoint_lineage_retention(&self) -> Result<(), NodeError> {
+    pub fn reconcile_checkpoint_lineage_retention(&self) -> Result<(), NodeError> {
         let root = self.checkpoint_lineage_root();
         fs::create_dir_all(&root).map_err(|err| NodeError::Replication {
             reason: format!(

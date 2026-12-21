@@ -428,7 +428,10 @@ fn retained_commit_publication_count(network: &TestInMemoryNetwork, world_id: &s
         .unwrap_or_default()
 }
 
-fn maintenance_poll_advanced(previous_poll_at_ms: Option<i64>, current_poll_at_ms: Option<i64>) -> bool {
+fn maintenance_poll_advanced(
+    previous_poll_at_ms: Option<i64>,
+    current_poll_at_ms: Option<i64>,
+) -> bool {
     match (previous_poll_at_ms, current_poll_at_ms) {
         (None, Some(_)) => true,
         (Some(previous), Some(current)) => current > previous,

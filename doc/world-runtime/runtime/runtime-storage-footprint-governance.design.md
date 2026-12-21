@@ -600,7 +600,7 @@ collector 提供实际目录关系及可用性，adapter 统一字段，summary 
   - `tick_consensus_records` 热冷分层索引字段
 - `crates/oasis7_chain_runtime/src/host.rs`
   - storage profile 配置与 metrics 发布
-- `crates/oasis7_node/src/replication.rs`
+- `crates/oasis7_node_replication/src/replication.rs`
   - hot/cold commit mirror 与 storage profile 对齐
 - `testing-manual.md`
   - footprint / replay contract / GC fail-safe 验收矩阵

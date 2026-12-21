@@ -79,7 +79,7 @@ impl ReplicationRuntime {
         Ok(freed)
     }
 
-    pub(crate) fn discard_blob_by_hash(&self, content_hash: &str) -> Result<bool, NodeError> {
+    pub fn discard_blob_by_hash(&self, content_hash: &str) -> Result<bool, NodeError> {
         let _retention = self
             .store
             .acquire_retention_guard()

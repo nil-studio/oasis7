@@ -11,15 +11,15 @@ use serde_json::Value;
 use crate::NodeError;
 use crate::execution_hook::NodeExecutionCheckpointDescriptor;
 use crate::gossip_udp::GossipCommitMessage;
-use crate::replication_state_reconcile::ReplicationCommitPayload;
+use crate::replication_commit_payload::ReplicationCommitPayload;
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct CheckpointLineageState {
-    pub(crate) votes: BTreeMap<String, BTreeMap<String, CheckpointLineageVoteV1>>,
-    pub(crate) envelopes: BTreeMap<String, CheckpointLineageEnvelopeV1>,
+pub struct CheckpointLineageState {
+    pub votes: BTreeMap<String, BTreeMap<String, CheckpointLineageVoteV1>>,
+    pub envelopes: BTreeMap<String, CheckpointLineageEnvelopeV1>,
 }
 
-pub(crate) fn checkpoint_lineage_cache_key(
+pub fn checkpoint_lineage_cache_key(
     envelope: &CheckpointLineageEnvelopeV1,
 ) -> Result<String, String> {
     let bytes = serde_cbor::to_vec(&(
@@ -51,7 +51,7 @@ pub(crate) fn checkpoint_lineage_cache_key(
     Ok(oasis7_distfs::blake3_hex(bytes.as_slice()))
 }
 
-pub(crate) fn checkpoint_lineage_authority(
+pub fn checkpoint_lineage_authority(
     validators: &BTreeMap<String, u64>,
     validator_signers: &BTreeMap<String, String>,
 ) -> Result<Vec<CheckpointLineageValidatorV1>, String> {
@@ -71,7 +71,7 @@ pub(crate) fn checkpoint_lineage_authority(
         .collect()
 }
 
-pub(crate) fn verify_checkpoint_lineage_vote(
+pub fn verify_checkpoint_lineage_vote(
     envelope: &CheckpointLineageEnvelopeV1,
     vote: &CheckpointLineageVoteV1,
     authority: &[CheckpointLineageValidatorV1],
@@ -139,7 +139,7 @@ pub(crate) fn verify_checkpoint_lineage_vote(
 /// Extract the source-authored lineage sidecar from an already validated
 /// replication payload.  This helper never creates or changes the envelope;
 /// malformed or absent sidecars are reported so callers can fail closed.
-pub(crate) fn lineage_envelope_from_payload(
+pub fn lineage_envelope_from_payload(
     payload: &[u8],
 ) -> Result<Option<CheckpointLineageEnvelopeV1>, NodeError> {
     let value: Value = serde_json::from_slice(payload).map_err(|err| NodeError::Replication {
@@ -161,9 +161,7 @@ pub(crate) fn lineage_envelope_from_payload(
 /// Build the exact H identity that was authenticated by the consensus commit
 /// signature.  A lineage envelope must name this H; callers must not derive H
 /// from transport connectivity or an unsigned world-head response.
-pub(crate) fn lineage_head_from_commit(
-    commit: &GossipCommitMessage,
-) -> Option<CheckpointLineageHeadV1> {
+pub fn lineage_head_from_commit(commit: &GossipCommitMessage) -> Option<CheckpointLineageHeadV1> {
     Some(CheckpointLineageHeadV1 {
         height: commit.height,
         block_hash: commit.block_hash.clone(),
@@ -181,7 +179,7 @@ pub(crate) fn lineage_head_from_commit(
     clippy::too_many_arguments,
     reason = "Stable checkpoint authority seam mirrors the signed lineage descriptor and validator context"
 )]
-pub(crate) fn verify_checkpoint_lineage_for_descriptor(
+pub fn verify_checkpoint_lineage_for_descriptor(
     envelope: &CheckpointLineageEnvelopeV1,
     world_id: &str,
     payload: &ReplicationCommitPayload,

@@ -95,6 +95,53 @@ impl std::fmt::Debug for NodeBftPrivateCandidatePackageV3 {
     }
 }
 
+/// Node-owned proposal copy. Hooks borrow the exact originals and their
+/// accounting pool for synchronous validation. No wire representation.
+pub struct NodeBftPaidProposalV3 {
+    #[doc(hidden)]
+    pub actions: Vec<NodeConsensusAction>,
+    #[doc(hidden)]
+    pub fee: oasis7_proto::memory_budget::MemoryReservation,
+    #[doc(hidden)]
+    pub memory: oasis7_proto::memory_budget::MemoryBudget,
+}
+
+impl NodeBftPaidProposalV3 {
+    pub fn new(
+        actions: Vec<NodeConsensusAction>,
+        fee: oasis7_proto::memory_budget::MemoryReservation,
+        memory: oasis7_proto::memory_budget::MemoryBudget,
+    ) -> Self {
+        Self {
+            actions,
+            fee,
+            memory,
+        }
+    }
+
+    pub fn into_parts(
+        self,
+    ) -> (
+        Vec<NodeConsensusAction>,
+        oasis7_proto::memory_budget::MemoryReservation,
+        oasis7_proto::memory_budget::MemoryBudget,
+    ) {
+        (self.actions, self.fee, self.memory)
+    }
+
+    pub fn actions(&self) -> &[NodeConsensusAction] {
+        &self.actions
+    }
+
+    pub fn memory(&self) -> &oasis7_proto::memory_budget::MemoryBudget {
+        &self.memory
+    }
+
+    pub fn reserved_bytes(&self) -> usize {
+        self.fee.bytes()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

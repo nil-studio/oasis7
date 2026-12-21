@@ -4,7 +4,7 @@ mod checkpoint_lineage_retention;
 use oasis7_proto::distributed_checkpoint_lineage::checkpoint_lineage_descriptor_digest;
 
 impl ReplicationRuntime {
-    pub(crate) fn persist_local_checkpoint_message_for_lineage(
+    pub fn persist_local_checkpoint_message_for_lineage(
         &self,
         node_id: &str,
         world_id: &str,
@@ -72,7 +72,7 @@ impl ReplicationRuntime {
         self.reconcile_checkpoint_lineage_retention()
     }
 
-    pub(crate) fn load_checkpoint_lineage_source_message_by_height(
+    pub fn load_checkpoint_lineage_source_message_by_height(
         &self,
         world_id: &str,
         height: u64,
@@ -107,11 +107,11 @@ impl ReplicationRuntime {
         Ok(Some(message))
     }
 
-    pub(crate) fn writer_last_replicated_height(&self) -> u64 {
+    pub fn writer_last_replicated_height(&self) -> u64 {
         self.writer_state.last_replicated_height
     }
 
-    pub(crate) fn load_commit_message_by_height(
+    pub fn load_commit_message_by_height(
         &self,
         world_id: &str,
         height: u64,
@@ -119,7 +119,7 @@ impl ReplicationRuntime {
         load_commit_message_from_root(self.config.root_dir.as_path(), world_id, height)
     }
 
-    pub(crate) fn persist_checkpoint_lineage_envelope(
+    pub fn persist_checkpoint_lineage_envelope(
         &self,
         envelope: &CheckpointLineageEnvelopeV1,
     ) -> Result<String, NodeError> {
@@ -142,7 +142,7 @@ impl ReplicationRuntime {
         Ok(key)
     }
 
-    pub(crate) fn load_checkpoint_lineage_envelope(
+    pub fn load_checkpoint_lineage_envelope(
         &self,
         key: &str,
     ) -> Result<Option<CheckpointLineageEnvelopeV1>, NodeError> {
@@ -190,7 +190,7 @@ impl ReplicationRuntime {
         Ok(Some(envelope))
     }
 
-    pub(crate) fn attach_checkpoint_lineage_envelope(
+    pub fn attach_checkpoint_lineage_envelope(
         &mut self,
         node_id: &str,
         world_id: &str,
