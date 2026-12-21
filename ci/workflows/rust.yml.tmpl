@@ -334,11 +334,7 @@ jobs:
           from ci_replay.workflow_select import run_trusted_rust_plan
 
           run_trusted_rust_plan(
-              policy_sha=policy_sha,
-              range_base=range_base,
-              source_sha=source_sha,
-              tested_sha=tested_sha,
-              profile=profile,
+              **dict(zip(('policy_sha', 'range_base', 'source_sha', 'tested_sha', 'profile'), sys.argv[1:6])),
               auth_dir=Path(auth_str),
               rust_auth=rust_auth,
               workspace_dir=Path(ws_str),
