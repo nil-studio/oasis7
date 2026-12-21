@@ -243,8 +243,34 @@ RETIRED_NAMESPACES = {
         'oasis7-ecs-native-image-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1',
     'oasis7-package-native-linux-x64-packaging-image-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb':
         'oasis7-package-native-linux-x64-packaging-image-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1',
+    'ci-rust-full-regression-d61c0b8676834eb65bb83faaa8783703587d22e17c9706abdae682de6982b757-native-v1':
+        'ci-rust-full-regression-cb950a06f21d6fa6f04c1084b7507706e54e991e9dddde13c1e683597c3ae374-native-v1',
+    'ci-rust-full-regression-208280010b30a8700cf439cd75240c82baded41ea03ea64b7775e1fed77f6762-native-v1':
+        'ci-rust-full-regression-cb950a06f21d6fa6f04c1084b7507706e54e991e9dddde13c1e683597c3ae374-native-v1',
+    'ci-formal-debug-deps-image-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
+        'ci-formal-debug-deps-image-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1',
+    'ci-formal-endpoint-deps-image-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
+        'ci-formal-endpoint-deps-image-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1',
+    'ci-ordinary-image-ec707b5b4b78e77e3e04e199aba71887330910776da56b642f498e85be5d25e3':
+        'ci-ordinary-image-394c5e13de54519b9e525c85a1317d834452a4a712b2173a407516364c3a5832',
+    'ci-rust-build-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
+        RUST_IMAGE_DEPENDENCY_NAMESPACE,
+    'ci-rust-build-components-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
+        'ci-rust-build-components-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1',
+    'ci-rust-package-runtime-6189a66e4726a72874f542c8096df518e9c84421e1a4288c3103bf55a94752ea':
+        'ci-rust-package-runtime-6177008e082daed6a13eee474fbe229c4051e626cc36fceb5235db58b9522829',
+    'ci-rust-release-web-a353a9ff408443b74e75d899b9f7ecd4b4ff478ddf6ef29b9d2d7b388f666d1f':
+        'ci-rust-release-web-b3048bd6023e45e3cd686178574fabf5c064e50f079f5bd5a8d2d49131ce2e1d',
+    'ci-rust-wasm-build-32088e5f8fb0f1f3619c17276f992ca51dd23dc2b6e9fe3b6fd816122d499bcb':
+        'ci-rust-wasm-build-fce7e8448bd37e49e86331c8965c77f66b0d0b41a0bd4ac698d98f8c43bbbd84',
+    'hosted-login-linux-x86-64-ci-rust-build-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
+        'hosted-login-linux-x86-64-ci-rust-build-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1',
+    'oasis7-ecs-native-image-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
+        'oasis7-ecs-native-image-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1',
+    'oasis7-package-native-linux-x64-packaging-image-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
+        'oasis7-package-native-linux-x64-packaging-image-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1',
 }
-IMAGE_DIGEST_NAMESPACE_SUFFIX = re.compile(r'-[0-9a-f]{64}\Z', re.ASCII)
+IMAGE_DIGEST_NAMESPACE_SUFFIX = re.compile(r'-[0-9a-f]{64}(?:-native-v1)?\Z', re.ASCII)
 RETIRED_IMAGE_NAMESPACES = frozenset(
     old for old, new in RETIRED_NAMESPACES.items()
     if IMAGE_DIGEST_NAMESPACE_SUFFIX.search(old) and IMAGE_DIGEST_NAMESPACE_SUFFIX.search(new)
