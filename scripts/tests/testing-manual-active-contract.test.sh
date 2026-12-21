@@ -252,8 +252,8 @@ fi
 
 s9b_references="$(
   awk '
-    /^### S9B：/ { active = 1; next }
-    active && /^### / { exit }
+    /^## S9B：/ { active = 1; next }
+    active && /^## / { exit }
     active { print }
   ' "$LONGRUN_MANUAL" | grep -Eo 'doc/[A-Za-z0-9_./-]+\.md' | sort -u
 )"
@@ -285,7 +285,7 @@ if ! grep -Fq '真实人类或受控外部玩家' <<<"$l5_section"; then
   failed=1
 fi
 
-technical_l5_titles="$(grep -En '^### S(6\.5|8|9|10)：.*L5' "$LONGRUN_MANUAL" || true)"
+technical_l5_titles="$(grep -En '^##?# S(6\.5|8|9|10)：.*L5' "$LONGRUN_MANUAL" || true)"
 if [[ -n "$technical_l5_titles" ]]; then
   echo "testing-manual technical suites must not carry L5 labels:" >&2
   printf '%s\n' "$technical_l5_titles" >&2
@@ -293,10 +293,10 @@ if [[ -n "$technical_l5_titles" ]]; then
 fi
 
 for required_heading in \
-  '### S6.5：Chain Runtime Storage Profile / Gate 技术核验' \
-  '### S8：长稳与压力技术套件' \
-  '### S9：P2P/存储/共识在线长跑技术套件' \
-  '### S10：五节点真实游戏数据在线长跑技术套件'; do
+  '## S6.5：Chain Runtime Storage Profile / Gate 技术核验' \
+  '## S8：长稳与压力技术套件' \
+  '## S9：P2P/存储/共识在线长跑技术套件' \
+  '## S10：五节点真实游戏数据在线长跑技术套件'; do
   if ! grep -Fqx "$required_heading" "$LONGRUN_MANUAL"; then
     echo "testing-manual missing technical-suite boundary heading: $required_heading" >&2
     failed=1
