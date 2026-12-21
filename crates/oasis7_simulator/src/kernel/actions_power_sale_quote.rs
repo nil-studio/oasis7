@@ -26,37 +26,77 @@ impl WorldKernel {
             .pos;
         let mut projection = self.clone();
         projection.ensure_chunk_generated_at(location_pos, ChunkGenerationCause::Action)?;
-        projection.quote_harvest_radiation_survival_generated(buyer, max_amount)
+        projection
+            .power_quote_view()
+            .quote_harvest_radiation_survival(buyer, max_amount)
     }
 
-    fn quote_harvest_radiation_survival_generated(
+    fn power_quote_view(&self) -> PowerQuoteView<'_, Location> {
+        PowerQuoteView {
+            config: &self.config,
+            agents: &self.model.agents,
+            locations: &self.model.locations,
+        }
+    }
+
+    pub fn quote_power_survival(
+        &self,
+        buyer: &ResourceOwner,
+        seller: &ResourceOwner,
+        amount: i64,
+        requested_price_per_pu: i64,
+    ) -> Result<PowerSurvivalQuote, RejectReason> {
+        self.power_quote_view()
+            .quote_power_survival(buyer, seller, amount, requested_price_per_pu)
+    }
+
+    pub fn quote_power_sale(
+        &self,
+        seller: &ResourceOwner,
+        buyer: &ResourceOwner,
+        amount: i64,
+        requested_price_per_pu: i64,
+    ) -> Result<PowerSaleQuote, RejectReason> {
+        self.power_quote_view()
+            .quote_power_sale(seller, buyer, amount, requested_price_per_pu)
+    }
+}
+
+/// A power quote only needs its participants and, for harvest, all visible
+/// radiation sources in location ID order. Callers supply sanitized config and
+/// already generated locations. Native kernels retain their chunk preflight.
+pub struct PowerQuoteView<'a, L> {
+    pub config: &'a super::WorldConfig,
+    pub agents: &'a BTreeMap<String, Agent>,
+    pub locations: &'a BTreeMap<String, L>,
+}
+
+impl<L: std::borrow::Borrow<Location>> PowerQuoteView<'_, L> {
+    pub fn quote_harvest_radiation_survival(
         &self,
         buyer: &ResourceOwner,
         max_amount: i64,
     ) -> Result<PowerSurvivalQuote, RejectReason> {
-        if max_amount <= 0 {
-            return Err(RejectReason::InvalidAmount { amount: max_amount });
-        }
         let ResourceOwner::Agent { agent_id } = buyer else {
             return Err(RejectReason::RuleDenied {
                 notes: vec![LOCATION_ELECTRICITY_POOL_REMOVED_NOTE.to_string()],
             });
         };
         let agent = self
-            .model
             .agents
             .get(agent_id)
             .ok_or_else(|| RejectReason::AgentNotFound {
                 agent_id: agent_id.clone(),
             })?;
-        let location = self
-            .model
-            .locations
-            .get(&agent.location_id)
-            .ok_or_else(|| RejectReason::LocationNotFound {
+        let location = self.locations.get(&agent.location_id).ok_or_else(|| {
+            RejectReason::LocationNotFound {
                 location_id: agent.location_id.clone(),
-            })?;
-        let local_available = self.radiation_available_at(location.pos);
+            }
+        })?;
+        if max_amount <= 0 {
+            return Err(RejectReason::InvalidAmount { amount: max_amount });
+        }
+        let local_available = self.radiation_available_at(location.borrow().pos);
         if local_available <= 0 {
             return Err(RejectReason::RadiationUnavailable {
                 location_id: agent.location_id.clone(),
@@ -148,13 +188,12 @@ impl WorldKernel {
                 notes: vec![LOCATION_ELECTRICITY_POOL_REMOVED_NOTE.to_string()],
             });
         };
-        let buyer_agent =
-            self.model
-                .agents
-                .get(agent_id)
-                .ok_or_else(|| RejectReason::AgentNotFound {
-                    agent_id: agent_id.clone(),
-                })?;
+        let buyer_agent = self
+            .agents
+            .get(agent_id)
+            .ok_or_else(|| RejectReason::AgentNotFound {
+                agent_id: agent_id.clone(),
+            })?;
         let current_power_level = buyer_agent.resources.get(ResourceKind::Electricity);
         let power_capacity = buyer_agent.power.capacity;
         let power_state_before_value = self
@@ -230,8 +269,7 @@ impl WorldKernel {
             });
         };
         let seller_agent =
-            self.model
-                .agents
+            self.agents
                 .get(agent_id)
                 .ok_or_else(|| RejectReason::AgentNotFound {
                     agent_id: agent_id.clone(),
@@ -306,27 +344,22 @@ impl WorldKernel {
         if amount <= 0 {
             return Err(RejectReason::InvalidAmount { amount });
         }
-        self.ensure_owner_exists(from)?;
-        self.ensure_owner_exists(to)?;
-        if matches!(from, ResourceOwner::Location { .. })
-            || matches!(to, ResourceOwner::Location { .. })
-        {
+        let seller = self.transfer_agent(from)?;
+        let buyer = self.transfer_agent(to)?;
+        let (Some((seller_id, seller)), Some((buyer_id, buyer))) = (seller, buyer) else {
             return Err(RejectReason::RuleDenied {
                 notes: vec![LOCATION_ELECTRICITY_POOL_REMOVED_NOTE.to_string()],
             });
+        };
+        // Electricity is agent-only. Cross-location transfers fail the
+        // colocation check before pricing, so successful quotes have zero loss.
+        if seller.location_id != buyer.location_id {
+            return Err(RejectReason::AgentsNotCoLocated {
+                agent_id: seller_id.to_owned(),
+                other_agent_id: buyer_id.to_owned(),
+            });
         }
-
-        let from_location = self.owner_location_id(from)?;
-        let to_location = self.owner_location_id(to)?;
-        if matches!(from, ResourceOwner::Agent { .. }) || matches!(to, ResourceOwner::Agent { .. })
-        {
-            self.ensure_colocated(from, to)?;
-        }
-
-        let seller_available_before = self
-            .owner_stock(from)
-            .map(|stock| stock.get(ResourceKind::Electricity))
-            .unwrap_or(0);
+        let seller_available_before = seller.resources.get(ResourceKind::Electricity);
         if seller_available_before < amount {
             return Err(RejectReason::InsufficientResource {
                 owner: from.clone(),
@@ -336,29 +369,104 @@ impl WorldKernel {
             });
         }
 
-        let loss = if from_location != to_location {
-            let distance_km = self.power_transfer_distance_km(&from_location, &to_location)?;
-            let max_distance_km = self.config.power.transfer_max_distance_km;
-            if distance_km > max_distance_km {
-                return Err(RejectReason::PowerTransferDistanceExceeded {
-                    distance_km,
-                    max_distance_km,
-                });
-            }
-            let loss = self.power_transfer_loss(amount, distance_km);
-            if loss >= amount {
-                return Err(RejectReason::PowerTransferLossExceedsAmount { amount, loss });
-            }
-            loss
-        } else {
-            0
-        };
-
         Ok(PreparedPowerTransfer {
-            loss,
+            loss: 0,
             quoted_price_per_pu: self
                 .quote_power_market_price_per_pu(amount, seller_available_before),
         })
+    }
+
+    // Validate both owners before rejecting location pools, as in execution.
+    fn transfer_agent<'a>(
+        &'a self,
+        owner: &'a ResourceOwner,
+    ) -> Result<Option<(&'a str, &'a Agent)>, RejectReason> {
+        match owner {
+            ResourceOwner::Agent { agent_id } => self
+                .agents
+                .get(agent_id)
+                .map(|agent| Some((agent_id.as_str(), agent)))
+                .ok_or_else(|| RejectReason::AgentNotFound {
+                    agent_id: agent_id.clone(),
+                }),
+            ResourceOwner::Location { location_id } if self.locations.contains_key(location_id) => {
+                Ok(None)
+            }
+            ResourceOwner::Location { location_id } => Err(RejectReason::LocationNotFound {
+                location_id: location_id.clone(),
+            }),
+        }
+    }
+
+    fn quote_power_market_price_per_pu(&self, amount: i64, seller_available_before: i64) -> i64 {
+        let cfg = &self.config.power;
+        let min_price = cfg.market_price_min_per_pu.max(0);
+        let max_price = cfg.market_price_max_per_pu.max(min_price);
+        let base_price = cfg.market_base_price_per_pu.clamp(min_price, max_price);
+
+        // Pure supply-demand pricing:
+        // demand_pressure_bps = clamp((requested / available - 1) * 10_000, 0, max_bps)
+        let demand_pressure_bps = if seller_available_before <= 0 {
+            cfg.market_scarcity_price_max_bps
+        } else {
+            ((amount as i128)
+                .saturating_mul(10_000)
+                .saturating_div(seller_available_before as i128))
+            .saturating_sub(10_000)
+            .clamp(0, cfg.market_scarcity_price_max_bps as i128) as i64
+        };
+        let demand_premium =
+            ((base_price as i128).saturating_mul(demand_pressure_bps as i128) / 10_000) as i64;
+
+        base_price
+            .saturating_add(demand_premium)
+            .clamp(min_price, max_price)
+    }
+
+    fn radiation_available_at(&self, harvest_pos: GeoPos) -> i64 {
+        let physics = &self.config.physics;
+        let near_range_cm = CHUNK_SIZE_X_CM.max(1) as f64;
+        let mut near_sources = 0.0;
+        let mut background = 0.0;
+
+        for source in self.locations.values() {
+            let source = source.borrow();
+            let contribution = self.radiation_source_contribution(harvest_pos, source);
+            if contribution <= 0.0 {
+                continue;
+            }
+
+            let source_radius_cm = source.profile.radius_cm.max(1) as f64;
+            let source_distance_cm = space_distance_cm(harvest_pos, source.pos).max(0) as f64;
+            let surface_distance_cm = (source_distance_cm - source_radius_cm).max(0.0);
+
+            if surface_distance_cm <= near_range_cm {
+                near_sources += contribution;
+            } else {
+                background += contribution;
+            }
+        }
+
+        let floor = physics.radiation_floor.max(0);
+        let floor_cap = physics.radiation_floor_cap_per_tick.max(0);
+        let floor_contribution = floor.min(floor_cap) as f64;
+        (near_sources + background + floor_contribution).floor() as i64
+    }
+
+    fn radiation_source_contribution(&self, harvest_pos: GeoPos, source: &Location) -> f64 {
+        let emission = source.profile.radiation_emission_per_tick.max(0) as f64;
+        if emission <= 0.0 {
+            return 0.0;
+        }
+
+        let source_radius_cm = source.profile.radius_cm.max(1) as f64;
+        let source_distance_cm = space_distance_cm(harvest_pos, source.pos).max(0) as f64;
+        let surface_distance_cm = (source_distance_cm - source_radius_cm).max(0.0);
+        let normalized_distance = surface_distance_cm / source_radius_cm;
+
+        let geometric_attenuation = 1.0 / (1.0 + normalized_distance * normalized_distance);
+        let medium_decay = (-self.config.physics.radiation_decay_k * surface_distance_cm).exp();
+        emission * geometric_attenuation * medium_decay
     }
 
     fn resolve_power_transfer_price(

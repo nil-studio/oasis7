@@ -10,6 +10,15 @@ pub(crate) fn default_next_social_edge_id() -> u64 {
     1
 }
 
+/// Read-only inputs for preflights against existing facts and relationships.
+/// A Viewer borrows the seed's social tables while ownership and stock come
+/// from its current Runtime projection. Native callers use one model for both.
+pub struct SocialQuoteView<'a, F> {
+    pub(crate) facts: Option<&'a std::collections::BTreeMap<u64, SocialFactState>>,
+    pub(crate) edges: Option<&'a std::collections::BTreeMap<u64, SocialEdgeState>>,
+    pub(crate) owner_stock: F,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SocialStake {
     pub kind: ResourceKind,

@@ -77,7 +77,7 @@ Trace refs: O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c；承接任务拆分、�
 
 按[独立开发会话](../../../doc/engineering/workflow/source-of-truth.md#independent-development-sessions)与[验收准备](../../../doc/engineering/workflow/source-of-truth.md#code-task-acceptance-readiness)派发就绪子项（采用代码队列时按[领取与状态维护](../../../doc/engineering/workflow/source-of-truth.md#coding-agent-task-claim)更新标签）。每个子 Issue 原则上只保持一个在途开放 PR；适用锁边界的切片仅为当前 `k/N` 建零改动契约 Draft，其余切片本地堆叠准备。
 
-- **交接最小集：** 引用子 Issue、设计版本与 PR，仅补充本轮目标、工作区、允许写入范围、共享文件负责人及预算，不重复抄写已有合同。
+- **交接最小集：** 引用子 Issue、设计版本与 PR，仅补充本轮目标、工作区、允许写入范围、共享文件负责人及预算，不重复抄写已有合同。并行独立会话与受控 subagent 同样严禁运行 `> 5 min` 的本地测试脚本和构建，CI 等待强制统一单次调用 `python3 scripts/governance/wait-pr-ci.py --pr NUMBER --head-sha SHA --json`（严禁使用 `gh run watch` 与 `gh pr checks --watch`）。
 - **范围变更与容量调度：** 计划不再成立时先更新受影响计划与剩余承接（不扩大已锁定 `Allowed-Crates`），触发[熔断条件](../../../doc/engineering/workflow/pr-slicing-and-circuit-breaker.md#4-自动熔断阈值与只读拆骨止损协议salvage-protocol)转只读拆骨。高扇出热点或 CI 排队拥堵时优先收尾关键路径与归并批次，暂停新开非关键细碎 PR。
 
 ## 6. 回收、整合与验收

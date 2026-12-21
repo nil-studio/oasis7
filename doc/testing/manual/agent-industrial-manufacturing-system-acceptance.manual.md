@@ -12,7 +12,7 @@ Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928
 `test_tier_required` 使用同一候选的规则与 runtime fixture 验证确定性、守恒、当前权限、完整提交和拒绝；`test_tier_full` 再覆盖正式持久世界、重启、适用跨节点顺序、正式 Service/host 及 Viewer/API/Agent。仅内存 replay 不证明正式持久恢复，仅 API accepted 不证明交付。以下数值来自首版政策或明确的对抗测试输入，实际运行按固定政策 artifact 读取，不维护第二套默认值。
 
 <a id="mfg-v01"></a>
-### MFG-V01：报价、费用与只读边界
+## MFG-V01：报价、费用与只读边界
 
 关联 [DES-AGENT-MFG-001](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-001)。在 required 规则 fixture 中覆盖标准五种材料、48 电力、slot-2/3 的逐项向上取整及 liquid 预留报价；主 Agent 只有注册绑定且没有经济 claim 时，额外制造仍不能取得 slot-1 费用或 starter 支持。
 
@@ -21,7 +21,7 @@ Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928
 证据为输入 policy/quote fixture、逐项计算结果、前后余额/预留与拒绝结果；不证明数值平衡或玩家理解。
 
 <a id="mfg-v02"></a>
-### MFG-V02：资源、产能与所有取得入口的共享守卫
+## MFG-V02：资源、产能与所有取得入口的共享守卫
 
 关联 [DES-AGENT-MFG-002](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-002)。固定同世界一座 Assembler MK1 的两个普通槽，required runtime 分别构造材料、电力、liquid、claim cap、recipe slot 或成品保管位不足。每个拒绝点比较完整账本、占用、订单和序号，不能留下部分预留或扣费。
 
@@ -32,7 +32,7 @@ Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928
 证据为事件顺序、完整余额/预留 oracle、工厂占用和容量集合，不能用单 handler 测试代签所有冲突 consumer 已接通。
 
 <a id="mfg-v03"></a>
-### MFG-V03：合法生产、取消、恢复与损失截止
+## MFG-V03：合法生产、取消、恢复与损失截止
 
 关联 [DES-AGENT-MFG-003](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-003)。required runtime 从固定 quote/order 与权威时间启动，分别观察：开工前取消全部原路解冻；开工后材料/电力只消耗一次，普通取消不能退回投入；永久失败或报废只解冻尚未结算认领款，没有自动返料或转卖。
 
@@ -43,7 +43,7 @@ Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928
 证据为逐 tick 状态、工作量、定时器依据、原授权/新授权及物料/资金分类差分；不推断远程运输、分段退料或 salvage 能力。
 
 <a id="mfg-v04"></a>
-### MFG-V04：原子交付、真实控制与跨请求唯一性
+## MFG-V04：原子交付、真实控制与跨请求唯一性
 
 关联 [DES-AGENT-MFG-004](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-004) 与 [DES-AGENT-MFG-005](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-005)。required runtime 固定 quote/order/lot，full 补正式 Service/host 鉴权与适用持久化观测。
 
@@ -59,7 +59,7 @@ Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928
 证据同时覆盖成功事实和失败零差分：Agent/claim/source/identity、余额、唯一索引和 receipt；仅 action ID、accepted 或历史 claim 回归不能证明此项。
 
 <a id="mfg-v05"></a>
-### MFG-V05：同切点恢复与旧数据兼容
+## MFG-V05：同切点恢复与旧数据兼容
 
 关联 [DES-AGENT-MFG-006](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-006)。full 在同 source/config/world 下，分别于确认、开工、完成、交付的 prepare/persist/publish 边界中断、丢 ACK 和重开，使用 snapshot + 非空 suffix replay 与不中断参考执行逐项比较。
 
@@ -70,7 +70,7 @@ Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928
 证据为正式持久世界版本、恢复前后状态 hash/逐项账本、receipt 与故障定位；内存 replay 不代签持久恢复或跨节点一致性。
 
 <a id="mfg-v06"></a>
-### MFG-V06：跨入口含义、容量与单主 Agent 路线
+## MFG-V06：跨入口含义、容量与单主 Agent 路线
 
 关联 [DES-AGENT-MFG-007](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-007)。full 使用同一候选与来源 commit，从正式 Viewer/API/Agent 读取全部订单阶段；对缺字段、旧缓存、主体切换、响应丢失和断线恢复分别核对。
 
@@ -81,7 +81,7 @@ Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928
 证据为各入口固定 projection、正式截图/API 结果、原主 Agent 行动回执和授权对照；静态文案不证明真实体验、时延或玩家理解。
 
 <a id="mfg-v07"></a>
-### MFG-V07：交付后的维护、权限变化与 quota 非供给
+## MFG-V07：交付后的维护、权限变化与 quota 非供给
 
 关联 [DES-AGENT-MFG-004](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-004) 与 [DES-AGENT-MFG-005](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#des-agent-mfg-005)。required 核对生命周期/权限不变量；full 以同候选已交付 Agent 跨真实 upkeep epoch、释放/新认领、正式鉴权与重启验证。
 
@@ -93,7 +93,7 @@ Trace refs: O7-REQ-e7deec0c-7c4b-4f08-a2df-db2839cda928
 既有 [claim 回归源码](../../../crates/oasis7_runtime/src/tests/agent_claims.rs)仅作对应原生命周期的对照，需新增制造来源实例后另行执行。适用实玩按[Agent 自测手册](agent-runtime-self-playtest.manual.md)组织正式支持入口的受限主 Agent 路线与扩张样例；输出 CI、世界结果、来源 generations、拒绝记录与行动归因。Agent/自动化证据不代签真人理解、完整部署或 AOS-005 经济转让验收。
 
 <a id="mfg-v08"></a>
-### MFG-V08：单主经营、团队扩张与当前授权的同候选比较
+## MFG-V08：单主经营、团队扩张与当前授权的同候选比较
 
 Trace refs: O7-REQ-f247bdc7-f4ae-4893-a35e-6840fab7f465；关联 [REQ-WR-AOS-003](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-003)、[AC-WR-AOS-003](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#ac-wr-aos-003)与[团队成长接收](../../world-runtime/runtime/agent-industrial-manufacturing.design.md#manufacturing-team-growth-reception)。本节为新增组合方法，未执行；V01–07 的原场景和证据边界完整保留。
 

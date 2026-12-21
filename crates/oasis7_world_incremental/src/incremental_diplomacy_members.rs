@@ -24,6 +24,11 @@ pub struct DiplomacyMemberChangeV1<'a> {
     pub max_current_payload_bytes: u64,
     pub max_pending_node_bytes: usize,
 }
+pub(super) type ProjectedPathsAndPayloads<'a, const N: usize> = (
+    [Option<Path>; N],
+    [Option<MemberPayloadRefV1<'a>>; N],
+    [Option<MemberPayloadRefV1<'a>>; N],
+);
 type Projection<'a> = (
     [Option<Path>; 6],
     [Option<MemberPayloadRefV1<'a>>; 6],
@@ -95,35 +100,48 @@ impl<'a> DiplomacyMemberChangeV1<'a> {
         Ok((paths, old, new, next))
     }
 }
-pub fn change_qualified_diplomacy_member_v1<
+pub(super) struct DiplomacyProjectedWriteSpecV1<'a> {
+    pub(super) field: DiplomacyFieldV1,
+    pub(super) id: &'a str,
+    pub(super) qualification: &'a ReservedValue<DiplomacyRecordQualificationV1>,
+    pub(super) max_current_payload_bytes: u64,
+    pub(super) max_pending_node_bytes: usize,
+    pub(super) invalid: fn() -> ValueTreeError,
+}
+pub(super) fn apply_qualified_diplomacy_projection_v1<
+    'a,
+    const N: usize,
     M: MerkleNodeReader,
     R: ValueNodeReader,
     E: FnMut() -> Option<ValueTreeError>,
     C: FnMut() -> bool,
     W: StatePageWriter,
     CW: FnMut() -> bool,
+    P: FnOnce() -> Result<ProjectedPathsAndPayloads<'a, N>, WorldFieldOverlayErrorV1>,
 >(
-    change: DiplomacyMemberChangeV1<'_>,
+    spec: DiplomacyProjectedWriteSpecV1<'a>,
+    project: P,
     context: &mut WorldFieldOverlayContextV1<'_, '_, '_, M, R, E, C>,
     write: &mut MemberRecordWriteContext<'_, W, CW>,
     guard: &PreparedGuard,
     live: &ExecutionFence,
 ) -> Result<Option<ReservedValue<DiplomacyRecordQualificationV1>>, WorldFieldOverlayErrorV1> {
-    let field = change.field;
+    let field = spec.field;
+    let invalid_err = spec.invalid;
     let cancel = &mut context.cancelled;
     let error = &mut context.take_state_error;
     context.transaction.contribute(|tx| {
         tx.validate_guard(guard, live)?;
-        let (paths, old, new, _next_length) = change.project()?;
+        let (paths, old, new) = project()?;
         if !tx.uses_budget(write.memory) {
-            return Err(invalid().into());
+            return Err(invalid_err().into());
         }
         let _operation = write
             .memory
             .reserve(32 << 10, MemoryClass::Ordinary)
             .map_err(ValueTreeError::Memory)?;
-        let mut keys: [Option<(WorldFieldKeyV1, u64)>; 6] = std::array::from_fn(|_| None);
-        let mut roots = [None; 6];
+        let mut keys: [Option<(WorldFieldKeyV1, u64)>; N] = std::array::from_fn(|_| None);
+        let mut roots = [None; N];
         let (outer, child) = {
             let mut combined = || cancel() || (write.cancelled)();
             let mut records = InventoryValueReader {
@@ -133,14 +151,8 @@ pub fn change_qualified_diplomacy_member_v1<
                 record_bytes: context.record_bytes,
                 cancelled: &mut combined,
             };
-            let (outer, child) = access::current(
-                field,
-                change.id,
-                change.qualification,
-                tx,
-                &mut records,
-                error,
-            )?;
+            let (outer, child) =
+                access::current(field, spec.id, spec.qualification, tx, &mut records, error)?;
             for (i, path) in paths.iter().enumerate() {
                 let Some(path) = path else { continue };
                 let key = path.overlay(field, &mut records)?;
@@ -151,17 +163,17 @@ pub fn change_qualified_diplomacy_member_v1<
                         &value,
                         &key,
                         &mut records,
-                        change.max_current_payload_bytes,
+                        spec.max_current_payload_bytes,
                     )?,
                     (None, None) => {}
-                    _ => return Err(invalid().into()),
+                    _ => return Err(invalid_err().into()),
                 }
                 keys[i] = Some(key);
                 roots[i] = root;
             }
             (outer, child)
         };
-        let mut mutations = Vec::with_capacity(6);
+        let mut mutations = Vec::with_capacity(N);
         for (i, path) in paths.iter().enumerate() {
             let Some(path) = path else { continue };
             let unchanged = scalars::equal(old[i], new[i]);
@@ -183,7 +195,7 @@ pub fn change_qualified_diplomacy_member_v1<
                 };
                 let row = path.write(field, payload, &mut combined)?;
                 if row.field_key != key.0 {
-                    return Err(invalid().into());
+                    return Err(invalid_err().into());
                 }
                 Some(row.value_root)
             } else {
@@ -212,7 +224,7 @@ pub fn change_qualified_diplomacy_member_v1<
             let key = WorldFieldKeyV1::new(field.descriptor()?, key.kind, key.semantic_key)
                 .map_err(ValueTreeError::Invalid)?;
             if key.as_bytes() != mutation.key {
-                return Err(invalid().into());
+                return Err(invalid_err().into());
             }
             after = crate::incremental_record_tree::edit(
                 after,
@@ -222,7 +234,7 @@ pub fn change_qualified_diplomacy_member_v1<
                 write,
                 cancel,
                 crate::incremental_record_tree::RecordTreeWritePolicyV1 {
-                    max_pending_node_bytes: change.max_pending_node_bytes,
+                    max_pending_node_bytes: spec.max_pending_node_bytes,
                     labels: inner_tree::LABELS,
                 },
             )?;
@@ -236,9 +248,9 @@ pub fn change_qualified_diplomacy_member_v1<
                 limits: write.limits,
                 cancelled: || cancel() || (write.cancelled)(),
             };
-            let row = write_diplomacy_root_reference_v1(field, change.id, &after, &mut combined)?;
+            let row = write_diplomacy_root_reference_v1(field, spec.id, &after, &mut combined)?;
             if row.field_key != outer {
-                return Err(invalid().into());
+                return Err(invalid_err().into());
             }
             row
         };
@@ -253,11 +265,44 @@ pub fn change_qualified_diplomacy_member_v1<
         let digest = WorldFieldKeyV1::from_bytes(outer.as_bytes())
             .map_err(ValueTreeError::Invalid)?
             .semantic_key
-            .ok_or_else(invalid)?;
+            .ok_or_else(invalid_err)?;
         let proof = access::mint(field, digest, &after, write.memory, MemoryClass::Ordinary)?;
         if cancel() || (write.cancelled)() {
             return Err(ValueTreeError::Cancelled.into());
         }
         Ok(Some(proof))
     })
+}
+pub fn change_qualified_diplomacy_member_v1<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+    W: StatePageWriter,
+    CW: FnMut() -> bool,
+>(
+    change: DiplomacyMemberChangeV1<'_>,
+    context: &mut WorldFieldOverlayContextV1<'_, '_, '_, M, R, E, C>,
+    write: &mut MemberRecordWriteContext<'_, W, CW>,
+    guard: &PreparedGuard,
+    live: &ExecutionFence,
+) -> Result<Option<ReservedValue<DiplomacyRecordQualificationV1>>, WorldFieldOverlayErrorV1> {
+    apply_qualified_diplomacy_projection_v1::<6, _, _, _, _, _, _, _>(
+        DiplomacyProjectedWriteSpecV1 {
+            field: change.field,
+            id: change.id,
+            qualification: change.qualification,
+            max_current_payload_bytes: change.max_current_payload_bytes,
+            max_pending_node_bytes: change.max_pending_node_bytes,
+            invalid,
+        },
+        || {
+            let (paths, old, new, _next_length) = change.project()?;
+            Ok((paths, old, new))
+        },
+        context,
+        write,
+        guard,
+        live,
+    )
 }

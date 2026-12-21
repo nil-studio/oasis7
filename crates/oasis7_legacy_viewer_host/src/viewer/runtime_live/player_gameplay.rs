@@ -28,7 +28,7 @@ use super::control_plane::{
 };
 use super::*;
 use crate::runtime::{IndustryStage, StarterIndustrialFeasibilityResult, WorldState};
-use crate::simulator::{PlayerGameplayAction, PlayerGameplayRecentFeedback, WorldKernel};
+use crate::simulator::{PlayerGameplayAction, PlayerGameplayRecentFeedback};
 use oasis7_simulator::ResourceOwner;
 use oasis7_wasm_abi::MaterialStack;
 #[path = "capability_backpressure_host.rs"]
@@ -513,24 +513,18 @@ impl ViewerRuntimeLiveServer {
             action_id: Some("quote_refine_compound".to_string()),
             target_agent_id: err.agent_id,
         })?;
-        let model = super::mapping::runtime_state_to_simulator_model(
+        let quote = runtime_refine_quote(
             self.world.state(),
-            &self.llm_sidecar,
-            self.seed_model.as_ref(),
-        );
-        let quote = WorldKernel::with_model(self.snapshot_config.clone(), model)
-            .quote_refine_compound(
-                &ResourceOwner::Agent {
-                    agent_id: agent_id.to_string(),
-                },
-                request.compound_mass_g,
-            )
-            .map_err(|reason| GameplayActionError {
-                code: "refine_quote_rejected".to_string(),
-                message: format!("quote_refine_compound rejected: {reason:?}"),
-                action_id: Some("quote_refine_compound".to_string()),
-                target_agent_id: Some(agent_id.to_string()),
-            })?;
+            &self.snapshot_config,
+            agent_id,
+            request.compound_mass_g,
+        )
+        .map_err(|reason| GameplayActionError {
+            code: "refine_quote_rejected".to_string(),
+            message: format!("quote_refine_compound rejected: {reason:?}"),
+            action_id: Some("quote_refine_compound".to_string()),
+            target_agent_id: Some(agent_id.to_string()),
+        })?;
         Ok(RefineQuotePreflight {
             owner_agent_id: agent_id.to_string(),
             compound_mass_g: quote.compound_mass_g,
@@ -1010,6 +1004,22 @@ fn industry_stage_label(stage: IndustryStage) -> &'static str {
         IndustryStage::ScaleOut => "scale_out",
         IndustryStage::Governance => "governance",
     }
+}
+
+pub(super) fn runtime_refine_quote(
+    state: &WorldState,
+    config: &WorldConfig,
+    agent_id: &str,
+    compound_mass_g: i64,
+) -> Result<oasis7_simulator::RefineQuote, SimulatorRejectReason> {
+    let stock = state.agents.get(agent_id).map(|cell| &cell.state.resources);
+    config.economy.clone().sanitized().quote_refine_from_stock(
+        &ResourceOwner::Agent {
+            agent_id: agent_id.to_string(),
+        },
+        stock,
+        compound_mass_g,
+    )
 }
 
 #[cfg(test)]

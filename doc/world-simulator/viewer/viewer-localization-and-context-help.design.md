@@ -19,26 +19,26 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 已支持语言的选择、默认与 fallback 来源可辨 | [入口语言边界](#locale-scope) | Viewer locale 模块；Launcher、官网各自消费者 | 不统一各入口优先级，不承诺云端同步 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 中英文保留关键领域概念的差别 | [领域术语](#domain-terminology) | 原规则、成果卡、Prompt 与模型合同 | 不替换品牌短标签或 canonical 物品名称 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 动态参数与原文不因翻译改变事实 | [参数与原文](#parameter-expression) | 当前合法投影与文本消费者 | 不翻译签名原文或从文案反推世界值 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 缺译、缺字体仍保留关键含义及真实恢复 | [语言降级](#language-fallback) | 双语字符串与实际字体链 | 不以缺译删除既有语言支持承诺 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 长文本、窄屏、缩放和局部帮助仍可读可操作 | [可访问表达](#language-accessibility) | Viewer 原布局、输入与帮助组件 | 不代签所有辅助技术或环境组合 |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 不支持、已受理、已确认结果与传输未知保留原语义 | [原操作结果](#original-outcome) | Runtime 原请求、状态与读取资格 | 不实现去重、状态机或查询能力 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 个人反馈不随语言或观察对象变成另一主体的结果 | [身份与归因](#identity-expression) | 当前经验证主体及原请求关联 | 文案不授予读取或控制资格 |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 帮助解释点选与实际行动的区别 | [H01 点选](#help-select) | 原世界舞台与当前合法动作 | 不把观察焦点变成控制或因果依据 |
-| [REQ-PROMPT-002](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002)；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | 帮助区分对话、草稿与持续配置 | [H02 高层指导](#help-command) | 对话与 Prompt 原 authority | 不新增 Prompt、持久化或直接操作能力 |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 阻塞帮助保留原因并给真实下一步 | [H03 不可提交](#help-submit-blocked) | typed 原因、当前动作可用性 | 不把所有失败改成重连或重试 |
-| [REQ-AGENT-SURFACE-005](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-005)；Trace refs: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d | 仅在已有预检的行动中解释检查与正式提交 | [H03 不可提交](#help-submit-blocked) | 同状态预检与提交资格 | 不要求每项行动增加预检，不预留未来资格 |
-| [REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002)；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | 保存和检查帮助保留凭证去向、保存范围与费用 | [H04 保存、检查、开始](#help-save-check-start) | 浏览器模型连接及原凭证合同 | 帮助不替代保存前的可见告知 |
-| [REQ-BYOK-003](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003)；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | 模型就绪、显式开始、游戏授权和世界结果不混同 | [H04 保存、检查、开始](#help-save-check-start) | 浏览器任务、执行许可与可见性 | 不承诺离页托管或模型赋予游戏权限 |
-| [REQ-BYOK-005](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005)；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | 模型检查通过不扩大供应商、模型或可玩性证明 | [H04 保存、检查、开始](#help-save-check-start) | 当前配置及独立供应商验收 | 不由一个预设推导全部模型可用 |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 结果未知时帮助玩家沿原操作核对 | [H05 核对原结果](#help-original-result) | 当前受支持的授权只读查询 | 不把刷新连接或重新开始当原件查询 |
-| [REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004)；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | 停止、更换与忘记不重放或撤销原世界行动 | [H06 停止与忘记](#help-stop-forget) | 原执行上下文、停止及恢复合同 | 不承诺撤销供应商 Key、已发费用或世界作业 |
-| [REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002)；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | 停止保留、忘记删除与删除失败各有准确表达 | [H06 停止与忘记](#help-stop-forget) | 本机保存、账号隔离和实际操作结果 | 不把旧托管凭证停用说成本机 Key 删除 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 内容单元、编辑源与实际消费者可定位 | [交付索引](#language-delivery) | 本专题制作方与原文件 owner | 本行产品层 N/A；理由：交付组织不新增玩家功能；范围：本批语言与帮助材料。上列玩家义务仍适用。 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 翻译审校、采用与变化传播可执行 | [制作交接](#language-handoff) | 设计、双语 reviewer、Viewer 与 QA | 本行产品层 N/A；理由：制作协作不新增玩家功能；范围：本批交接。不代签团队产能或语言审校。 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 验证绑定实际文本、构建与目标环境 | [候选组合](#language-candidate) | 原 PR、构建及运行记录 | 本行产品层 N/A；理由：证据定位不新增玩家功能；范围：实际采用本内容的候选。不新增平行全仓 manifest。 |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 已支持语言的选择、默认与 fallback 来源可辨 | [入口语言边界](#locale-scope) | Viewer locale 模块；Launcher、官网各自消费者 | 不统一各入口优先级，不承诺云端同步 |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 中英文保留关键领域概念的差别 | [领域术语](#domain-terminology) | 原规则、成果卡、Prompt 与模型合同 | 不替换品牌短标签或 canonical 物品名称 |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 动态参数与原文不因翻译改变事实 | [参数与原文](#parameter-expression) | 当前合法投影与文本消费者 | 不翻译签名原文或从文案反推世界值 |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 缺译、缺字体仍保留关键含义及真实恢复 | [语言降级](#language-fallback) | 双语字符串与实际字体链 | 不以缺译删除既有语言支持承诺 |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | 长文本、窄屏、缩放和局部帮助仍可读可操作 | [可访问表达](#language-accessibility) | Viewer 原布局、输入与帮助组件 | 不代签所有辅助技术或环境组合 |
+| [REQ-AGENT-SURFACE-002][r12]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | 不支持、已受理、已确认结果与传输未知保留原语义 | [原操作结果](#original-outcome) | Runtime 原请求、状态与读取资格 | 不实现去重、状态机或查询能力 |
+| [REQ-AGENT-SURFACE-003][r13]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | 个人反馈不随语言或观察对象变成另一主体的结果 | [身份与归因](#identity-expression) | 当前经验证主体及原请求关联 | 文案不授予读取或控制资格 |
+| [REQ-AGENT-STAGE-005][r14]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 帮助解释点选与实际行动的区别 | [H01 点选](#help-select) | 原世界舞台与当前合法动作 | 不把观察焦点变成控制或因果依据 |
+| [REQ-PROMPT-002][r15]；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | 帮助区分对话、草稿与持续配置 | [H02 高层指导](#help-command) | 对话与 Prompt 原 authority | 不新增 Prompt、持久化或直接操作能力 |
+| [REQ-AGENT-SURFACE-004][r16]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 阻塞帮助保留原因并给真实下一步 | [H03 不可提交](#help-submit-blocked) | typed 原因、当前动作可用性 | 不把所有失败改成重连或重试 |
+| [REQ-AGENT-SURFACE-005][r17]；Trace refs: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d | 仅在已有预检的行动中解释检查与正式提交 | [H03 不可提交](#help-submit-blocked) | 同状态预检与提交资格 | 不要求每项行动增加预检，不预留未来资格 |
+| [REQ-BYOK-002][r2]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | 保存和检查帮助保留凭证去向、保存范围与费用 | [H04 保存、检查、开始](#help-save-check-start) | 浏览器模型连接及原凭证合同 | 帮助不替代保存前的可见告知 |
+| [REQ-BYOK-003][r18]；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | 模型就绪、显式开始、游戏授权和世界结果不混同 | [H04 保存、检查、开始](#help-save-check-start) | 浏览器任务、执行许可与可见性 | 不承诺离页托管或模型赋予游戏权限 |
+| [REQ-BYOK-005][r19]；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | 模型检查通过不扩大供应商、模型或可玩性证明 | [H04 保存、检查、开始](#help-save-check-start) | 当前配置及独立供应商验收 | 不由一个预设推导全部模型可用 |
+| [REQ-AGENT-SURFACE-004][r16]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 结果未知时帮助玩家沿原操作核对 | [H05 核对原结果](#help-original-result) | 当前受支持的授权只读查询 | 不把刷新连接或重新开始当原件查询 |
+| [REQ-BYOK-004][r20]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | 停止、更换与忘记不重放或撤销原世界行动 | [H06 停止与忘记](#help-stop-forget) | 原执行上下文、停止及恢复合同 | 不承诺撤销供应商 Key、已发费用或世界作业 |
+| [REQ-BYOK-002][r2]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | 停止保留、忘记删除与删除失败各有准确表达 | [H06 停止与忘记](#help-stop-forget) | 本机保存、账号隔离和实际操作结果 | 不把旧托管凭证停用说成本机 Key 删除 |
+| [游戏设计领域覆盖][r21]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 内容单元、编辑源与实际消费者可定位 | [交付索引](#language-delivery) | 本专题制作方与原文件 owner | 本行产品层 N/A；理由：交付组织不新增玩家功能；范围：本批语言与帮助材料。上列玩家义务仍适用。 |
+| [游戏设计领域覆盖][r21]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 翻译审校、采用与变化传播可执行 | [制作交接](#language-handoff) | 设计、双语 reviewer、Viewer 与 QA | 本行产品层 N/A；理由：制作协作不新增玩家功能；范围：本批交接。不代签团队产能或语言审校。 |
+| [游戏设计领域覆盖][r21]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 验证绑定实际文本、构建与目标环境 | [候选组合](#language-candidate) | 原 PR、构建及运行记录 | 本行产品层 N/A；理由：证据定位不新增玩家功能；范围：实际采用本内容的候选。不新增平行全仓 manifest。 |
 
 ### 2.2 技术职责的实际承接
 
@@ -76,7 +76,7 @@ Viewer 的文本分散在主组件、[首产物卡][r4]、[认领选择卡](../.
 | 单元 | 中文 / English | 使用含义与不能混用的概念 | 语义来源 |
 | --- | --- | --- | --- |
 | G01 | 控制资格 / control authority | 当前玩家是否有权对目标行动；选中、可见或持有模型 Key 均不产生该资格。 | [Prompt 目标与资格](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-001) |
-| G02 | 本地草稿 / local draft | 尚待玩家确认的输入；填入预设不等于发送或应用，也不自带跨会话保存承诺。 | [草稿与配置](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002) |
+| G02 | 本地草稿 / local draft | 尚待玩家确认的输入；填入预设不等于发送或应用，也不自带跨会话保存承诺。 | [草稿与配置][r15] |
 | G03 | Prompt 覆盖值 / Prompt override | 有别于默认值的配置内容；采用、清除及应用范围依当前 authority，不能直译为永久保存。 | [默认与覆盖](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-003) |
 | G04 | 配方 / recipe | 正式方案引用的规则身份，不能用图标、自然语言目标或相似名称代替。 | [同方案绑定][r1] |
 | G05 | 批次 / batch | 当前方案与原结果中的批次数量；计划、接受和结算的数量各按来源表达。 | [首局内容来源][r7] |
@@ -88,7 +88,7 @@ Viewer 的文本分散在主组件、[首产物卡][r4]、[认领选择卡](../.
 | G11 | 交付 / delivery | 原目标要求的交付事实；生产、入账、候选开放不能自动写成交付完成。 | [首产物边界](../../game/gameplay/gameplay-industrial-starter-completion-contract.prd.md#4-currenttarget-evidence-cutline) |
 | G12 | 候选资格 / candidate eligibility | 可以评估后继候选；仍需当前材料、用电、授权等建设条件。 | [现有成果卡][r4] |
 | G13 | 原操作记录 / original operation record | 发起过的同一操作及其权威结果；此处“原件”不是美术源文件，也不是新建的一笔请求。 | [原请求回读][r5] |
-| G14 | 执行方 / executor | 在既有任务与授权内执行 Agent 循环的一方；模型供应商和游戏世界 authority 是不同主体。 | [模型就绪边界](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003) |
+| G14 | 执行方 / executor | 在既有任务与授权内执行 Agent 循环的一方；模型供应商和游戏世界 authority 是不同主体。 | [模型就绪边界][r18] |
 | G15 | 模型供应商 / model provider | 接收模型数据、按其账户计费的服务方；模型名称或路由不能隐去实际接收范围。 | [凭证与费用][r2] |
 | G16 | 已报告用量、估计费用 / reported usage, estimated cost | 可取得的用量与费用估计分开；未知不填零，应用预算不等于供应商账户硬封顶。 | [凭证与费用][r2] |
 
@@ -281,26 +281,26 @@ Viewer [viewer.html](../../../crates/oasis7_viewer/viewer.html)当前定义 body
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [入口语言边界](#locale-scope) | 语言优先级、存储失败与 alias/隔离保持实际合同 | [LH-LOCALE](viewer-localization-and-context-help.manual.md#lh-locale)，同候选分别核 query、偏好、默认和不可写负例；相邻入口按自身方法选择 | 原 PR 的来源与语言操作结果 | 跨设备同步、其他语言及未测入口 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [领域术语](#domain-terminology) | G01～G16 在中英文同一事实下保留区别 | [LH-REVIEW G](viewer-localization-and-context-help.manual.md#lh-review)，审读实际采用文本与原 authority；未集成时仅记设计审读 | 双语 reviewer 原意见和修订 | 全目录译名、世界规则与真人理解 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [参数与原文](#parameter-expression) | 参数、单位、原文和未知值不被翻译改写 | [LH-PARAMETERS](viewer-localization-and-context-help.manual.md#lh-parameters)，同输入跨语言核名字、数量、缺失与不可信文本 | 原输入/显示/原操作对照 | 所有数据类型及上游投影正确性 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [语言降级](#language-fallback) | 缺译或缺字保留关键含义与真实安全路径 | [LH-FALLBACK](viewer-localization-and-context-help.manual.md#lh-fallback)，在受控候选分别构造缺译/字体不可用，记录实际降级 | 缺陷、恢复截图与受影响语言 | 无缺陷证明、所有平台字体或新增语言 |
-| [REQ-AGENT-SURFACE-001](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001)；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [可访问表达](#language-accessibility) | 两语言的长文、帮助、焦点和输入可达 | [LH-ACCESSIBILITY](viewer-localization-and-context-help.manual.md#lh-accessibility)，按实际支持组合选宽窄/低高、200%、IME、键盘/触控及 reduced motion | 组合清单与实际操作证据 | 未测辅助技术和环境 |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [原操作结果](#original-outcome) | 已受理、未知、拒绝、已确认结果不因断连互换 | [LH-OUTCOME O1](viewer-localization-and-context-help.manual.md#lh-outcome)，同候选按真实状态源对照中英文独立负例 | 原请求/权威状态/显示对照 | Runtime 幂等与未覆盖故障 |
-| [REQ-AGENT-SURFACE-003](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003)；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [身份与归因](#identity-expression) | 语言与观察切换不污染个人反馈 | [LH-OUTCOME O2](viewer-localization-and-context-help.manual.md#lh-outcome)，实际双主体/匿名及身份切换，缺条件则记未执行 | 各主体可见信息与原反馈 | 全部权限组合或安全认证 |
-| [REQ-AGENT-STAGE-005](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005)；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [H01 点选](#help-select) | 点选帮助不暗示控制和行动效果 | [LH-REVIEW H01](viewer-localization-and-context-help.manual.md#lh-review)，逐语言对照查看、无权限和旧结果情境 | H01 语义审读与采用差异 | 选择实际效果和真人理解 |
-| [REQ-PROMPT-002](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002)；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | [H02 高层指导](#help-command) | 草稿、聊天和配置应用保持可分辨 | [LH-REVIEW H02](viewer-localization-and-context-help.manual.md#lh-review)，比较未发送、聊天接受及配置已应用的独立输入 | H02 双语审读与反例 | Prompt 运行合同或持久化 |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [H03 不可提交](#help-submit-blocked) | 原因对应真正可行下一步 | [LH-REVIEW H03a](viewer-localization-and-context-help.manual.md#lh-review)，分别核输入、权限、资源/规则、不支持及未知 | 原因/下一步逐项双语对照 | 所有动作和端到端恢复 |
-| [REQ-AGENT-SURFACE-005](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-005)；Trace refs: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d | [H03 不可提交](#help-submit-blocked) | 已有预检不被描述成受理或成功保证 | [LH-REVIEW H03b](viewer-localization-and-context-help.manual.md#lh-review)，同状态合格/不合格及检查后状态变化，未提供预检另记不适用理由 | 检查/提交含义审读 | 实际预检资格一致性 |
-| [REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002)；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [H04 保存、检查、开始](#help-save-check-start) | 保存范围、接收方和付费含义准确 | [LH-MODEL M1](viewer-localization-and-context-help.manual.md#lh-model)，核实际浏览器/旧管理路径和保存前告知；静态与真实调用分记 | 消费者与中英文告知对照 | 凭证安全和供应商账单证明 |
-| [REQ-BYOK-003](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003)；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | [H04 保存、检查、开始](#help-save-check-start) | 开始、游戏授权及离页边界不被连接成功覆盖 | [LH-MODEL M2](viewer-localization-and-context-help.manual.md#lh-model)，比较保存、检查就绪、无任务许可及明确开始情境 | 独立阶段和运行限制表达 | 浏览器生命周期与世界执行完整验收 |
-| [REQ-BYOK-005](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005)；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | [H04 保存、检查、开始](#help-save-check-start) | 检查结果只覆盖实际配置和检查范围 | [LH-MODEL M3](viewer-localization-and-context-help.manual.md#lh-model)，对照实际预设/未支持配置与独立供应商证据 | 支持声明与证据边界 | 全部模型、生产与发行就绪 |
-| [REQ-AGENT-SURFACE-004](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004)；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [H05 核对原结果](#help-original-result) | 未知原操作不引导新提交 | [LH-OUTCOME O3](viewer-localization-and-context-help.manual.md#lh-outcome)，有/无可用原查询及查询失败分别核真实下一步 | H05 与实际查询限制 | 不存在的查询能力与自动恢复 |
-| [REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004)；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | [H06 停止与忘记](#help-stop-forget) | 停止/忘记保留历史世界后果 | [LH-MODEL M4](viewer-localization-and-context-help.manual.md#lh-model)，分别核停止已确认、未知停止与历史已受理/未知操作 | 操作结果与 H06 条件文案 | 撤销供应商 Key、退款、世界取消 |
-| [REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002)；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [H06 停止与忘记](#help-stop-forget) | 本机保留/删除/删除失败与旧会话停用区分 | [LH-MODEL M5](viewer-localization-and-context-help.manual.md#lh-model)，按原存储故障方法核各结果，不用单一成功截图 | 路径、存储结果与显示 | 所有存储实现和账号隔离证明 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [交付索引](#language-delivery) | 编辑源、单元和消费者可定位 | [LH-STATIC](viewer-localization-and-context-help.manual.md#lh-static)，核两文件、稳定锚点及声明采用的实际源码 | 来源摘要和链接检查结果 | 集成、运行或语义通过 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [制作交接](#language-handoff) | 修订能传播到受影响文本与公开说明 | [LH-HANDOFF](viewer-localization-and-context-help.manual.md#lh-handoff)，沿一个真实改动追上游、两语言、实际组件和相关手册 | 原 PR 的采用/未采用及审校记录 | 生产吞吐和未经发生的完整批次 |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [候选组合](#language-candidate) | 运行/理解结果可定位到实际文字和环境 | [LH-CANDIDATE](viewer-localization-and-context-help.manual.md#lh-candidate)，复用原记录固定候选、语言、字体和范围 | 原 bundle/运行记录与实际单元关联 | 未运行、未采用或未测环境 |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [入口语言边界](#locale-scope) | 语言优先级、存储失败与 alias/隔离保持实际合同 | [LH-LOCALE](viewer-localization-and-context-help.manual.md#lh-locale)，同候选分别核 query、偏好、默认和不可写负例；相邻入口按自身方法选择 | 原 PR 的来源与语言操作结果 | 跨设备同步、其他语言及未测入口 |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [领域术语](#domain-terminology) | G01～G16 在中英文同一事实下保留区别 | [LH-REVIEW G][r22]，审读实际采用文本与原 authority；未集成时仅记设计审读 | 双语 reviewer 原意见和修订 | 全目录译名、世界规则与真人理解 |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [参数与原文](#parameter-expression) | 参数、单位、原文和未知值不被翻译改写 | [LH-PARAMETERS](viewer-localization-and-context-help.manual.md#lh-parameters)，同输入跨语言核名字、数量、缺失与不可信文本 | 原输入/显示/原操作对照 | 所有数据类型及上游投影正确性 |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [语言降级](#language-fallback) | 缺译或缺字保留关键含义与真实安全路径 | [LH-FALLBACK](viewer-localization-and-context-help.manual.md#lh-fallback)，在受控候选分别构造缺译/字体不可用，记录实际降级 | 缺陷、恢复截图与受影响语言 | 无缺陷证明、所有平台字体或新增语言 |
+| [REQ-AGENT-SURFACE-001][r11]；Trace refs: O7-REQ-20b49f66-b663-41ed-9b52-253ce76ed1ef | [可访问表达](#language-accessibility) | 两语言的长文、帮助、焦点和输入可达 | [LH-ACCESSIBILITY](viewer-localization-and-context-help.manual.md#lh-accessibility)，按实际支持组合选宽窄/低高、200%、IME、键盘/触控及 reduced motion | 组合清单与实际操作证据 | 未测辅助技术和环境 |
+| [REQ-AGENT-SURFACE-002][r12]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [原操作结果](#original-outcome) | 已受理、未知、拒绝、已确认结果不因断连互换 | [LH-OUTCOME O1][r23]，同候选按真实状态源对照中英文独立负例 | 原请求/权威状态/显示对照 | Runtime 幂等与未覆盖故障 |
+| [REQ-AGENT-SURFACE-003][r13]；Trace refs: O7-REQ-41b03765-cccf-4a1f-814c-7b498dc975f6 | [身份与归因](#identity-expression) | 语言与观察切换不污染个人反馈 | [LH-OUTCOME O2][r23]，实际双主体/匿名及身份切换，缺条件则记未执行 | 各主体可见信息与原反馈 | 全部权限组合或安全认证 |
+| [REQ-AGENT-STAGE-005][r14]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [H01 点选](#help-select) | 点选帮助不暗示控制和行动效果 | [LH-REVIEW H01][r22]，逐语言对照查看、无权限和旧结果情境 | H01 语义审读与采用差异 | 选择实际效果和真人理解 |
+| [REQ-PROMPT-002][r15]；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | [H02 高层指导](#help-command) | 草稿、聊天和配置应用保持可分辨 | [LH-REVIEW H02][r22]，比较未发送、聊天接受及配置已应用的独立输入 | H02 双语审读与反例 | Prompt 运行合同或持久化 |
+| [REQ-AGENT-SURFACE-004][r16]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [H03 不可提交](#help-submit-blocked) | 原因对应真正可行下一步 | [LH-REVIEW H03a][r22]，分别核输入、权限、资源/规则、不支持及未知 | 原因/下一步逐项双语对照 | 所有动作和端到端恢复 |
+| [REQ-AGENT-SURFACE-005][r17]；Trace refs: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d | [H03 不可提交](#help-submit-blocked) | 已有预检不被描述成受理或成功保证 | [LH-REVIEW H03b][r22]，同状态合格/不合格及检查后状态变化，未提供预检另记不适用理由 | 检查/提交含义审读 | 实际预检资格一致性 |
+| [REQ-BYOK-002][r2]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [H04 保存、检查、开始](#help-save-check-start) | 保存范围、接收方和付费含义准确 | [LH-MODEL M1][r24]，核实际浏览器/旧管理路径和保存前告知；静态与真实调用分记 | 消费者与中英文告知对照 | 凭证安全和供应商账单证明 |
+| [REQ-BYOK-003][r18]；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | [H04 保存、检查、开始](#help-save-check-start) | 开始、游戏授权及离页边界不被连接成功覆盖 | [LH-MODEL M2][r24]，比较保存、检查就绪、无任务许可及明确开始情境 | 独立阶段和运行限制表达 | 浏览器生命周期与世界执行完整验收 |
+| [REQ-BYOK-005][r19]；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | [H04 保存、检查、开始](#help-save-check-start) | 检查结果只覆盖实际配置和检查范围 | [LH-MODEL M3][r24]，对照实际预设/未支持配置与独立供应商证据 | 支持声明与证据边界 | 全部模型、生产与发行就绪 |
+| [REQ-AGENT-SURFACE-004][r16]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [H05 核对原结果](#help-original-result) | 未知原操作不引导新提交 | [LH-OUTCOME O3][r23]，有/无可用原查询及查询失败分别核真实下一步 | H05 与实际查询限制 | 不存在的查询能力与自动恢复 |
+| [REQ-BYOK-004][r20]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | [H06 停止与忘记](#help-stop-forget) | 停止/忘记保留历史世界后果 | [LH-MODEL M4][r24]，分别核停止已确认、未知停止与历史已受理/未知操作 | 操作结果与 H06 条件文案 | 撤销供应商 Key、退款、世界取消 |
+| [REQ-BYOK-002][r2]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [H06 停止与忘记](#help-stop-forget) | 本机保留/删除/删除失败与旧会话停用区分 | [LH-MODEL M5][r24]，按原存储故障方法核各结果，不用单一成功截图 | 路径、存储结果与显示 | 所有存储实现和账号隔离证明 |
+| [游戏设计领域覆盖][r21]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [交付索引](#language-delivery) | 编辑源、单元和消费者可定位 | [LH-STATIC](viewer-localization-and-context-help.manual.md#lh-static)，核两文件、稳定锚点及声明采用的实际源码 | 来源摘要和链接检查结果 | 集成、运行或语义通过 |
+| [游戏设计领域覆盖][r21]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [制作交接](#language-handoff) | 修订能传播到受影响文本与公开说明 | [LH-HANDOFF](viewer-localization-and-context-help.manual.md#lh-handoff)，沿一个真实改动追上游、两语言、实际组件和相关手册 | 原 PR 的采用/未采用及审校记录 | 生产吞吐和未经发生的完整批次 |
+| [游戏设计领域覆盖][r21]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [候选组合](#language-candidate) | 运行/理解结果可定位到实际文字和环境 | [LH-CANDIDATE](viewer-localization-and-context-help.manual.md#lh-candidate)，复用原记录固定候选、语言、字体和范围 | 原 bundle/运行记录与实际单元关联 | 未运行、未采用或未测环境 |
 
 ## 12. 决策、风险与未决问题
 
@@ -320,3 +320,18 @@ Viewer [viewer.html](../../../crates/oasis7_viewer/viewer.html)当前定义 body
 [r8]: ../../../crates/oasis7_viewer/software_safe_src/viewer_app.jsx
 [r9]: ../../../crates/oasis7_viewer/software_safe_src/legacy_core.js
 [r10]: first-session-content-delivery.design.md#outcome-attribution
+
+[r11]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-001
+[r12]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002
+[r13]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-003
+[r14]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-005
+[r15]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002
+[r16]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004
+[r17]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-005
+[r18]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003
+[r19]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005
+[r20]: ../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004
+[r21]: ../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage
+[r22]: viewer-localization-and-context-help.manual.md#lh-review
+[r23]: viewer-localization-and-context-help.manual.md#lh-outcome
+[r24]: viewer-localization-and-context-help.manual.md#lh-model

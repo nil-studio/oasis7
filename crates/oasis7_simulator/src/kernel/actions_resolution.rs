@@ -701,6 +701,7 @@ impl WorldKernel {
         Ok(PreparedPowerTransfer {
             loss,
             quoted_price_per_pu: self
+                .power_quote_view()
                 .quote_power_market_price_per_pu(amount, seller_available_before),
         })
     }
@@ -720,6 +721,7 @@ impl WorldKernel {
 
         let prepared = self.prepare_power_transfer(from, to, amount)?;
         let executed_price_per_pu = self
+            .power_quote_view()
             .resolve_power_transfer_price(requested_price_per_pu, prepared.quoted_price_per_pu)?;
 
         let delivered = amount - prepared.loss;
@@ -800,31 +802,6 @@ impl WorldKernel {
             .saturating_mul(bps as i128)
             / 10_000;
         loss.min(amount as i128) as i64
-    }
-
-    fn quote_power_market_price_per_pu(&self, amount: i64, seller_available_before: i64) -> i64 {
-        let cfg = &self.config.power;
-        let min_price = cfg.market_price_min_per_pu.max(0);
-        let max_price = cfg.market_price_max_per_pu.max(min_price);
-        let base_price = cfg.market_base_price_per_pu.clamp(min_price, max_price);
-
-        // Pure supply-demand pricing:
-        // demand_pressure_bps = clamp((requested / available - 1) * 10_000, 0, max_bps)
-        let demand_pressure_bps = if seller_available_before <= 0 {
-            cfg.market_scarcity_price_max_bps
-        } else {
-            ((amount as i128)
-                .saturating_mul(10_000)
-                .saturating_div(seller_available_before as i128))
-            .saturating_sub(10_000)
-            .clamp(0, cfg.market_scarcity_price_max_bps as i128) as i64
-        };
-        let demand_premium =
-            ((base_price as i128).saturating_mul(demand_pressure_bps as i128) / 10_000) as i64;
-
-        base_price
-            .saturating_add(demand_premium)
-            .clamp(min_price, max_price)
     }
 
     fn validate_transfer(
@@ -1052,48 +1029,7 @@ impl WorldKernel {
     }
 
     pub(super) fn radiation_available_at(&self, harvest_pos: GeoPos) -> i64 {
-        let physics = &self.config.physics;
-        let near_range_cm = CHUNK_SIZE_X_CM.max(1) as f64;
-        let mut near_sources = 0.0;
-        let mut background = 0.0;
-
-        for source in self.model.locations.values() {
-            let contribution = self.radiation_source_contribution(harvest_pos, source);
-            if contribution <= 0.0 {
-                continue;
-            }
-
-            let source_radius_cm = source.profile.radius_cm.max(1) as f64;
-            let source_distance_cm = space_distance_cm(harvest_pos, source.pos).max(0) as f64;
-            let surface_distance_cm = (source_distance_cm - source_radius_cm).max(0.0);
-
-            if surface_distance_cm <= near_range_cm {
-                near_sources += contribution;
-            } else {
-                background += contribution;
-            }
-        }
-
-        let floor = physics.radiation_floor.max(0);
-        let floor_cap = physics.radiation_floor_cap_per_tick.max(0);
-        let floor_contribution = floor.min(floor_cap) as f64;
-        (near_sources + background + floor_contribution).floor() as i64
-    }
-
-    fn radiation_source_contribution(&self, harvest_pos: GeoPos, source: &Location) -> f64 {
-        let emission = source.profile.radiation_emission_per_tick.max(0) as f64;
-        if emission <= 0.0 {
-            return 0.0;
-        }
-
-        let source_radius_cm = source.profile.radius_cm.max(1) as f64;
-        let source_distance_cm = space_distance_cm(harvest_pos, source.pos).max(0) as f64;
-        let surface_distance_cm = (source_distance_cm - source_radius_cm).max(0.0);
-        let normalized_distance = surface_distance_cm / source_radius_cm;
-
-        let geometric_attenuation = 1.0 / (1.0 + normalized_distance * normalized_distance);
-        let medium_decay = (-self.config.physics.radiation_decay_k * surface_distance_cm).exp();
-        emission * geometric_attenuation * medium_decay
+        self.power_quote_view().radiation_available_at(harvest_pos)
     }
 
     fn compute_mine_compound_electricity_cost(&self, compound_mass_g: i64) -> i64 {

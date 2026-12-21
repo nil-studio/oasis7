@@ -3,7 +3,7 @@
 本分册承接[仓库级测试手册](../../../testing-manual.md)中的存储配置、长稳、P2P 与分布式技术验证。命令和反引号中的仓库路径相对仓库根目录；原验收与证据范围不变，技术套件不替代 L5。
 
 <a id="longrun-distributed-suite-1"></a>
-### S6.5：Chain Runtime Storage Profile / Gate 技术核验
+## S6.5：Chain Runtime Storage Profile / Gate 技术核验
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib node_runtime_execution_driver_uses_storage_profile_checkpoint_interval -- --nocapture
 OASIS7_CHAIN_STORAGE_PROFILE=release_default bash -x <bundle>/run-game.sh --help
@@ -21,7 +21,7 @@ OASIS7_CHAIN_STORAGE_PROFILE=dev_local bash -x <bundle>/run-chain-runtime.sh --h
 
 <a id="storage-profile-retention-density-validation"></a>
 <a id="longrun-distributed-suite-2"></a>
-#### S6.5.1：release_default 保留密度配置断言
+### S6.5.1：release_default 保留密度配置断言
 
 此步承接存储专题 [SC-7 配置子断言](../../../doc/world-runtime/runtime/runtime-storage-footprint-governance.design.md#storage-case-sc7)，由 storage profile / QA 在实际候选核验。真实测试定义位于 [storage_profile.rs](../../../crates/oasis7_proto/src/storage_profile.rs) 的 `storage_profile::tests::storage_profiles_scale_retention_density`，当前断言 `release_default.execution_hot_head_heights == 64` 且等于 `execution_checkpoint_interval`；64 是当前 source 断言，不把专业合同的 ≤ 条件改为新的固定数值要求。
 
@@ -34,7 +34,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_proto --lib storage_profile::tests::st
 - 本次仅补准确验证方法，未运行上述命令，也未运行节点、GC、恢复或预算验收。driver_storage_profile 的 policy/cache/CAS 集成测试不是该配置 equality 的替代证据。
 
 <a id="longrun-distributed-suite-3"></a>
-### S8：长稳与压力技术套件
+## S8：长稳与压力技术套件
 - Viewer 当前 Web 性能 probe（当前活跃入口）：
 ```bash
 npm --prefix crates/oasis7_viewer run build:viewer:visual-test
@@ -81,7 +81,7 @@ npm --prefix crates/oasis7_viewer run build:viewer:visual-test
 <a id="testing-p2p-storage-consensus-long-running"></a>
 
 <a id="longrun-distributed-suite-4"></a>
-### S9：P2P/存储/共识在线长跑技术套件
+## S9：P2P/存储/共识在线长跑技术套件
 - 历史恢复记录（2026-02-28）：`scripts/p2p-longrun-soak.sh` 已恢复为可执行脚本，底座为多进程 `oasis7_chain_runtime`（下文 2026-02-28 的 300s 基线样本仅供历史追溯，不作现行发布证据）。
 - 时间语义说明：PoS 出块/提案节拍由 `--pos-slot-duration-ms` 与 `--pos-ticks-per-slot` 锚定；`--node-tick-ms` 仅表示 worker 轮询/回退间隔。
 - 建议命令（smoke）：
@@ -129,7 +129,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib --features test_ti
 
 <a id="s9a-gwsc-qa-receiver"></a>
 <a id="longrun-distributed-suite-5"></a>
-### S9A：链上大世界状态底座自闭环
+## S9A：链上大世界状态底座自闭环
 - 目标语义：本节的闭环对象不是单独的 libp2p/P2P transport，而是 `链上大世界状态底座`：P2P transport、分布式存储/blob closure、replication/gap sync/state sync、consensus/finality、execution record/receipt、observer/validator/storage ops，以及 API/viewer 对同一 world state 的投影。
 - Claim boundary / 状态提交闭环首读入口：`doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.prd.md`。涉及 world state sync、commit closure、state-sync bundle、observer catch-up 或 API/viewer projection 的结论，先按 GWSC 口径定档，再下钻 S9/S10 执行套件。
 - GWSC 的 [QA infrastructure receiver](../../../doc/testing/prd.md#qa-infrastructure-receiver) 固定 source/candidate 与 evidence join；完整 17 QA cases、10 runtime groups、8 SC-9 cells 的目标映射见 [GWSC design](../../../doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md)。设计/fixture/schema存在不等于实现或执行，required 与 full 环境差异按 [tier boundary](../../../doc/testing/prd.md#qa-infrastructure-tier-boundaries) 判定。
@@ -239,7 +239,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_distfs --lib
 <a id="testing-p2p-mixed-topology-matrix"></a>
 
 <a id="longrun-distributed-suite-6"></a>
-### S9B：P2P Mixed-Topology Matrix（P2PARCH-6）
+## S9B：P2P Mixed-Topology Matrix（P2PARCH-6）
 - 当前状态（2026-04-07）：`scripts/p2p-mixed-topology-matrix.sh` 已把 `P2PARCH-6` 收口成一个可执行矩阵，区分 `exact` 与 `proxy` 两类覆盖，并把 shared-window / dedicated-lab / pass-uplift 外部证据与 blocker 语义写进 `summary.json`。
 - 目标语义：
   - `exact`：直接运行当前仓库已经存在的 deterministic cargo tests，验证 private/validator_hidden/relay_only 边界、bootstrap poisoning、relay exhaustion 和 path failover。
@@ -398,7 +398,7 @@ P2PARCH6_STORAGE_SSH_PASSWORD='***' \
   - `relay_reserved`、`proxy` case pass、或 control-plane byte split 都不能单独支撑 `public reachable` / physical NAT / public_testnet readiness claim；这类 claim 必须回到 matrix taxonomy、same-window evidence 与 producer/QA pass-uplift decision。
 
 <a id="longrun-distributed-suite-7"></a>
-### S9C：P2P 用户模式自动选择验证（P2PARCH-8/P2PARCH-9）
+## S9C：P2P 用户模式自动选择验证（P2PARCH-8/P2PARCH-9）
 - 当前状态（2026-04-07）：
   - `P2PARCH-8` 已完成文档冻结：用户层默认只暴露 `自动加入 / 私有安全 / 公网入口` 三档简单模式，底层继续保留 `deployment_mode/node_role` 正式语义。
   - `P2PARCH-9` 已接通 viewer/launcher UX：`oasis7_web_launcher` 会把 chain runtime 的 P2P recommendation payload 一并透传给 `oasis7_client_launcher`，客户端会展示 requested/recommended/applied user mode、底层 role mapping 和 detection rationale，并为 `public_entry` 提供显式接受/拒绝路径。
@@ -467,7 +467,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib --features test_tier_req
   - 报告中的 `economy_report.alerts` 会同步升级为发布阻断违规项。
 
 <a id="longrun-distributed-suite-8"></a>
-### S10：五节点真实游戏数据在线长跑技术套件
+## S10：五节点真实游戏数据在线长跑技术套件
 - 当前状态（2026-02-28）：`scripts/s10-five-node-game-soak.sh` 已恢复为可执行脚本，底座为五进程 `oasis7_chain_runtime`。
 - DistFS probe 边界：reward worker 在空 blob set 时可幂等写入非敏感 seed，为 `distfs_total_checks` 提供采样前提；seed 成功不是 pass。当前窗口仍无样本时必须保留 `insufficient_data`，最终结论由完整 S10 metric gate 决定。
 - 时间语义说明：S10 与 S9 口径一致，`slot_duration_ms/ticks_per_slot` 决定 PoS 逻辑时间，`node_tick_ms` 仅作轮询/回退间隔。

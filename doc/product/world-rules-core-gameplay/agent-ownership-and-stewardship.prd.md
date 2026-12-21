@@ -114,7 +114,7 @@ Trace ID: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[逐候选承诺包](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#claim-choice-commitment)、[确认重验](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#claim-confirmation-revalidation)与[原件恢复](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#claim-current-recovery)已给出真实来源、用途差异、完整费用/runway、当前取得 guard、竞争拒绝与恢复。本次 UIUX 与图稿将 upfront 示例统一为 activation 4 + bond 8 + first upkeep 2 = 14，明确首期计入与只读恢复边界；三图静态渲染及对应索引已独立核对，设计交付物一致。
+- 系统设计依据：[逐候选承诺包](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#claim-choice-commitment)、[确认重验](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#claim-confirmation-revalidation)与[原件恢复][r8]已给出真实来源、用途差异、完整费用/runway、当前取得 guard、竞争拒绝与恢复。本次 UIUX 与图稿将 upfront 示例统一为 activation 4 + bond 8 + first upkeep 2 = 14，明确首期计入与只读恢复边界；三图静态渲染及对应索引已独立核对，设计交付物一致。
 - 设计验证方法：[CLAIM-01/02/04](../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-01-choice)按同候选分层验证。
 - 实现与验证依据：已交付非零 activation/bond/upkeep 的只读计算、slot 限制和资金来源拆分；不把此计算等同完整候选比较读面。 实现定位：[代码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/agent_claims.rs#L66-L118)；断言/历史样本：[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/agent_claims.rs#L188-L240)。
 - 核对日期与基线：2026-11-05 设计核对 `862120b23dd6f6df18e5daad426485e029647d3c`（三图、UIUX/索引修正与费用示例静态渲染独立核对）/ 2026-10-15 实现 `B-ef28`（[同本节共同基线](#aos-shared-review-baselines)）。
@@ -141,7 +141,7 @@ Trace ID: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287
 
 - 系统设计状态：已覆盖
 - 实现状态：部分实现
-- 系统设计依据：[失权原因、原账与责任连续性](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#claim-loss-continuity)及[当前重新准入与恢复](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#claim-current-recovery)承接主动释放、欠费/闲置、资金来源失效、真正适用的限制、原义务和当前读权。旧 native、制造来源、保护治理和独立经济处置各保其原 scope，不新增通用资产处罚或申诉权。
+- 系统设计依据：[失权原因、原账与责任连续性](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#claim-loss-continuity)及[当前重新准入与恢复][r8]承接主动释放、欠费/闲置、资金来源失效、真正适用的限制、原义务和当前读权。旧 native、制造来源、保护治理和独立经济处置各保其原 scope，不新增通用资产处罚或申诉权。
 - 设计验证方法：[CLAIM-03/04](../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-03-loss)覆盖边界、争抢、原件与 snapshot+非空 suffix。
 - 实现与验证依据：已交付 upkeep/grace、主动释放、闲置回收的独立原因与 restricted/liquid 退款拆分。 实现定位：[代码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/world/agent_claims.rs#L89-L242)；断言/历史样本：[证据](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/runtime/tests/agent_claims.rs#L328-L480)。
 - 核对日期与基线：2026-11-05 设计 `B-d53e` / 2026-10-15 实现 `B-ef28`（[同本节共同基线](#aos-shared-review-baselines)）。
@@ -327,3 +327,5 @@ Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147；声明：[REQ-WR-AOS-0
 [r5]: ../../testing/prd.md
 [r6]: ../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#agent-manufacturing-v1
 [r7]: https://github.com/nil-studio/oasis7/blob/6463975178f3d32ef6d8e19e14f0b24f1c7f9471/crates/oasis7/src/runtime/world/agent_claim_terminal_publication.rs#L221-L234
+
+[r8]: ../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#claim-current-recovery

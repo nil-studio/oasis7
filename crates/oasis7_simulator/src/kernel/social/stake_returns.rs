@@ -1,10 +1,13 @@
 use crate::social::{SocialFactState, SocialStake};
 
 use super::super::super::types::{ResourceKind, ResourceOwner};
-use super::super::WorldKernel;
 use super::super::types::RejectReason;
+use super::{ResourceStock, SocialQuoteView};
 
-impl WorldKernel {
+impl<'a, F> SocialQuoteView<'a, F>
+where
+    F: Fn(&ResourceOwner) -> Option<std::borrow::Cow<'a, ResourceStock>>,
+{
     pub(super) fn ensure_social_fact_stake_returns_fit(
         &self,
         fact: &SocialFactState,
@@ -32,11 +35,7 @@ impl WorldKernel {
         projected_returns: &mut Vec<(ResourceOwner, ResourceKind, i64)>,
     ) -> Result<(), RejectReason> {
         super::validate_social_stake(Some(stake))?;
-        self.ensure_owner_exists(owner)?;
-        let current = self
-            .owner_stock(owner)
-            .expect("owner exists after ensure_owner_exists")
-            .get(stake.kind);
+        let current = self.require_stock(owner)?.get(stake.kind);
         let already_projected = projected_returns
             .iter()
             .filter(|(projected_owner, projected_kind, _)| {
