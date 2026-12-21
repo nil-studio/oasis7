@@ -34,11 +34,10 @@ fn rejects_non_empty_effects_and_missing_or_wrong_emit() {
         cap_ref: "cap".to_string(),
         cap_slot: None,
     });
-    assert_eq!(
-        resolve_product_validation_output("alice", "mod-prod", &sample_stack(), &with_effect)
-            .unwrap_err(),
-        "product module output must not contain effects"
-    );
+    match resolve_product_validation_output("alice", "mod-prod", &sample_stack(), &with_effect) {
+        Err(err) => assert_eq!(err, "product module output must not contain effects"),
+        Ok(_) => panic!("expected effects error"),
+    }
 
     let missing_emit = ModuleOutput {
         new_state: None,
