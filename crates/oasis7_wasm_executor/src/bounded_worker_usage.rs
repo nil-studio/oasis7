@@ -172,6 +172,7 @@ impl ReceiveUsage for UsageReceiver<'_> {
             ));
         }
         self.sink.consume_output(&output)?;
+        observation::record_fuel(usage.fuel_used);
         Ok(())
     }
 }

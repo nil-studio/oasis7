@@ -1082,7 +1082,7 @@ where
         })
     }
 
-    #[allow(dead_code)] // dark: #9173
+    #[allow(dead_code)] // dark: #9175
     pub(super) fn publish_depreciation(
         &mut self,
         body: OwnedTickDomainEvent,

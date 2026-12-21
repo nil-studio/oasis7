@@ -310,7 +310,7 @@ impl World {
 
     /// Re-authenticate a governed rule-plan node against a live Tick `ModuleReadView`
     /// prior to group entry (including when the group freezes zero rows).
-    #[allow(dead_code)] // dark: #9173
+    #[allow(dead_code)] // dark: #9175
     pub(super) fn verify_live_rule_node_candidate<'a, C: FnMut() -> bool>(
         &self,
         view: ModuleReadView<'a>,
