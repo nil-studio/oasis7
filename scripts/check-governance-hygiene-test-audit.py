@@ -286,15 +286,25 @@ def _read_git_commit_blob_text(
     return blob_proc.stdout.decode("utf-8", errors="replace"), None
 
 
-def _normalize_scan_prefixes(repo_root: Path, paths: list[str]) -> list[str]:
+def _normalize_diff_scan_prefixes(repo_root: Path, paths: list[str]) -> list[str]:
+    """Normalize `--scan-path` filters lexically without following worktree symlinks."""
+    root_str = os.path.normpath(os.path.abspath(str(repo_root)))
     prefixes: list[str] = []
     for raw_p in paths:
-        target = (repo_root / raw_p).resolve()
-        try:
-            rel = target.relative_to(repo_root).as_posix()
-        except ValueError as exc:
-            raise TestAuditError(f"Scan path escapes repository root: {raw_p}") from exc
-        prefixes.append("" if rel == "." else rel.rstrip("/"))
+        if not raw_p or not raw_p.strip():
+            raise TestAuditError("Scan path must not be empty")
+        if os.path.isabs(raw_p):
+            cand_norm = os.path.normpath(raw_p)
+        else:
+            cand_norm = os.path.normpath(os.path.join(root_str, raw_p))
+        if cand_norm == root_str:
+            prefixes.append("")
+            continue
+        rel_os = os.path.relpath(cand_norm, root_str)
+        rel_posix = rel_os.replace(os.sep, "/")
+        if rel_posix == ".." or rel_posix.startswith("../"):
+            raise TestAuditError(f"Scan path escapes repository root: {raw_p}")
+        prefixes.append(rel_posix.rstrip("/"))
     return prefixes
 
 
@@ -320,7 +330,7 @@ def scan_test_value_clues(
         )
         diff_paths = sorted(touched_lines_map.keys())
         if paths:
-            prefixes = _normalize_scan_prefixes(repo_root, paths)
+            prefixes = _normalize_diff_scan_prefixes(repo_root, paths)
             target_rel_paths = [
                 rel
                 for rel in diff_paths

@@ -245,6 +245,29 @@ class TestValueCluesAndMutationPilotTests(unittest.TestCase):
                 ],
             )
 
+            # 5. Replacing `crates/demo_audit` with a worktree symlink to another directory
+            # must NOT redirect lexical `--scan-path` in fixed-commit diff mode.
+            other_dir = repo / "crates/other_target"
+            other_dir.mkdir(parents=True)
+            demo_dir = repo / "crates/demo_audit"
+            (demo_dir / "src").rmdir()
+            demo_dir.rmdir()
+            demo_dir.symlink_to(other_dir, target_is_directory=True)
+            symlink_scoped_res = test_audit.scan_test_value_clues(
+                repo,
+                paths=["crates/demo_audit"],
+                base=base_oid,
+                head="audit-head-tag",
+            )
+            self.assertEqual(symlink_scoped_res, scoped_res)
+            with self.assertRaisesRegex(test_audit.TestAuditError, "escapes repository root"):
+                test_audit.scan_test_value_clues(
+                    repo,
+                    paths=["../outside"],
+                    base=base_oid,
+                    head="audit-head-tag",
+                )
+
     def test_diff_mode_fails_closed_when_head_object_is_unreadable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
