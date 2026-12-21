@@ -97,8 +97,22 @@ function projectOnce(input, markerLimit) {
     }
     return row;
   };
-  const crisesOut = pick("spatial_crises").map(item=>withEdgePos(capLabel(copy(item.get(),spatialCrisis),"kind")));
-  const beaconsOut = pick("site_beacons").map(item=>capLabel(copy(item.get(),siteBeacon),"material_kind"));
+  const priorityOverlayKeys = new Set();
+  if ((source.selectedKind === "spatial_crisis" || source.selectedKind === "site_beacon") && typeof source.selectedId === "string" && source.selectedId) {
+    priorityOverlayKeys.add(`${source.selectedKind}:${source.selectedId}`);
+  }
+  const navTarget = raw(source.navigation?.target);
+  if ((navTarget?.kind === "spatial_crisis" || navTarget?.kind === "site_beacon") && typeof navTarget?.id === "string" && navTarget.id) {
+    priorityOverlayKeys.add(`${navTarget.kind}:${navTarget.id}`);
+  }
+  const crisisRows = pick("spatial_crises").map(item => [item.key, withEdgePos(copy(item.get(), spatialCrisis))]);
+  const beaconRows = pick("site_beacons").map(item => [item.key, copy(item.get(), siteBeacon)]);
+  for (const [k, row] of crisisRows) if (priorityOverlayKeys.has(k)) capLabel(row, "kind");
+  for (const [k, row] of beaconRows) if (priorityOverlayKeys.has(k)) capLabel(row, "material_kind");
+  for (const [k, row] of crisisRows) if (!priorityOverlayKeys.has(k)) capLabel(row, "kind");
+  for (const [k, row] of beaconRows) if (!priorityOverlayKeys.has(k)) capLabel(row, "material_kind");
+  const crisesOut = crisisRows.map(([, row]) => row);
+  const beaconsOut = beaconRows.map(([, row]) => row);
   const hasCrises = (gpSource.visibleSpatialCrises ?? gpSource.visible_spatial_crises ?? pgSource.visible_spatial_crises) !== undefined;
   const hasBeacons = (gpSource.readableSiteBeacons ?? gpSource.readable_site_beacons ?? pgSource.readable_site_beacons) !== undefined;
   const provenance = fields("geometry_source freshness valid_at_source_cut");

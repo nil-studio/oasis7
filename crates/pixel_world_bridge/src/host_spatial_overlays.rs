@@ -201,6 +201,13 @@ pub(super) fn project_gameplay(
     } else {
         100
     };
+    let is_priority = |kind: &str, id: &str| {
+        (str_key(input, "selectedKind") == Some(kind) && str_key(input, "selectedId") == Some(id))
+            || {
+                let nav = obj(obj(input, "navigation"), "target");
+                str_key(nav, "kind") == Some(kind) && str_key(nav, "id") == Some(id)
+            }
+    };
     let mut labels = 0usize;
     let mut take_label = |v: &Value, fallback: Option<&str>| -> String {
         if let Some(raw_l) = v.get("label").and_then(Value::as_str) {
@@ -218,20 +225,72 @@ pub(super) fn project_gameplay(
         }
         String::new()
     };
-    let crises = pick(gp, pg, "visible_spatial_crises", "visibleSpatialCrises")
-        .iter()
-        .filter_map(|c| {
-            let phase = nonempty(c, "phase")
-                .or_else(|| nonempty(c, "status"))
-                .unwrap_or("active");
-            if matches!(phase, "resolved" | "expired") {
-                return None;
-            }
-            let (id, pos) = (
-                nonempty(c, "crisis_id").or_else(|| nonempty(c, "id"))?,
-                resolve_pos(c, false)?,
-            );
-            let label = take_label(c, nonempty(c, "kind"));
+    let crisis_entries: Vec<(&str, Value, &str, &Value)> =
+        pick(gp, pg, "visible_spatial_crises", "visibleSpatialCrises")
+            .iter()
+            .filter_map(|c| {
+                let phase = nonempty(c, "phase")
+                    .or_else(|| nonempty(c, "status"))
+                    .unwrap_or("active");
+                if matches!(phase, "resolved" | "expired") {
+                    return None;
+                }
+                Some((
+                    nonempty(c, "crisis_id").or_else(|| nonempty(c, "id"))?,
+                    resolve_pos(c, false)?,
+                    phase,
+                    c,
+                ))
+            })
+            .collect();
+    let beacon_entries: Vec<(&str, Value, bool, &Value)> =
+        pick(gp, pg, "readable_site_beacons", "readableSiteBeacons")
+            .iter()
+            .filter_map(|b| {
+                if matches!(
+                    nonempty(b, "status"),
+                    Some("resolved" | "expired" | "cancelled" | "closed")
+                ) {
+                    return None;
+                }
+                let colocated = b["observer_colocated"]
+                    .as_bool()
+                    .or_else(|| b["co_located_fulfillable"].as_bool())
+                    .unwrap_or(true);
+                Some((
+                    nonempty(b, "beacon_id").or_else(|| nonempty(b, "id"))?,
+                    resolve_pos(b, true)?,
+                    colocated,
+                    b,
+                ))
+            })
+            .collect();
+    let mut crisis_labels = vec![String::new(); crisis_entries.len()];
+    let mut beacon_labels = vec![String::new(); beacon_entries.len()];
+    for (idx, (id, _, _, c)) in crisis_entries.iter().enumerate() {
+        if is_priority("spatial_crisis", id) {
+            crisis_labels[idx] = take_label(c, nonempty(c, "kind"));
+        }
+    }
+    for (idx, (id, _, _, b)) in beacon_entries.iter().enumerate() {
+        if is_priority("site_beacon", id) {
+            beacon_labels[idx] = take_label(b, nonempty(b, "material_kind"));
+        }
+    }
+    for (idx, (id, _, _, c)) in crisis_entries.iter().enumerate() {
+        if !is_priority("spatial_crisis", id) {
+            crisis_labels[idx] = take_label(c, nonempty(c, "kind"));
+        }
+    }
+    for (idx, (id, _, _, b)) in beacon_entries.iter().enumerate() {
+        if !is_priority("site_beacon", id) {
+            beacon_labels[idx] = take_label(b, nonempty(b, "material_kind"));
+        }
+    }
+    let crises = crisis_entries
+        .into_iter()
+        .zip(crisis_labels)
+        .map(|((id, pos, phase, c), label)| {
             let lead = (!label.is_empty() && phase != "active")
                 .then(|| {
                     c["remaining_lead_ticks"]
@@ -240,27 +299,13 @@ pub(super) fn project_gameplay(
                         .map(|n| format!("T-{n}"))
                 })
                 .flatten();
-            Some(json!({"id":id,"label":label,"pos":pos,"historical":phase!="active","member_count":lead}))
+            json!({"id":id,"label":label,"pos":pos,"historical":phase!="active","member_count":lead})
         })
         .collect();
-    let beacons = pick(gp, pg, "readable_site_beacons", "readableSiteBeacons")
-        .iter()
-        .filter_map(|b| {
-            if matches!(
-                nonempty(b, "status"),
-                Some("resolved" | "expired" | "cancelled" | "closed")
-            ) {
-                return None;
-            }
-            let (id, pos) = (
-                nonempty(b, "beacon_id").or_else(|| nonempty(b, "id"))?,
-                resolve_pos(b, true)?,
-            );
-            let label = take_label(b, nonempty(b, "material_kind"));
-            let colocated = b["observer_colocated"]
-                .as_bool()
-                .or_else(|| b["co_located_fulfillable"].as_bool())
-                .unwrap_or(true);
+    let beacons = beacon_entries
+        .into_iter()
+        .zip(beacon_labels)
+        .map(|((id, pos, colocated, b), label)| {
             let qty = (!label.is_empty() && !label.contains('×'))
                 .then(|| {
                     b["remaining_qty"]
@@ -269,9 +314,7 @@ pub(super) fn project_gameplay(
                         .map(|q| format!("×{q}"))
                 })
                 .flatten();
-            Some(
-                json!({"id":id,"label":label,"pos":pos,"historical":!colocated,"member_count":qty}),
-            )
+            json!({"id":id,"label":label,"pos":pos,"historical":!colocated,"member_count":qty})
         })
         .collect();
     (crises, beacons)

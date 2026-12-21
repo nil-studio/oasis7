@@ -97,7 +97,7 @@ describe("bounded renderer input", () => {
     expect(projectPixelWorldRenderInput(input).lists.agents).toEqual([]);
     expect(projectPixelWorldRenderInput(input).gameplay.recentFeedback.stage).toBe("committed");
   });
-  it("retains anchored crises (including hashed logistics_edge route IDs), site beacons, and real dilemma_inbox.cards actors ahead of 10k ambient entities while ignoring unanchored overlays", () => {
+  it("retains anchored crises (including hashed logistics_edge route IDs), site beacons, and real dilemma_inbox.cards actors ahead of 10k ambient entities while reserving label slots for selected overlays", () => {
     const agents = Array.from({length: 9850}, (_, i) => ({id: `A${String(i).padStart(5, "0")}`, name: `Ambient ${i}`, pos: {x_cm: i, y_cm: 1, z_cm: 0}}));
     const routeHash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
     const crises = Array.from({length: 60}, (_, i) => ({crisis_id: `C${String(i).padStart(3, "0")}`, kind: "solar_storm", severity: 3, phase: i < 20 ? "active" : "forecast", remaining_lead_ticks: i < 20 ? 0 : 4, current_tick_inflicts_loss: i < 20, anchor: i === 0 ? {anchor_kind: "logistics_edge", target: routeHash} : {anchor_kind: "chunk", target: {x: i % 4, y: 0, z: 0}}}));
@@ -130,6 +130,15 @@ describe("bounded renderer input", () => {
     expect(dto.gameplay.readable_site_beacons[0].label).toBe("hardware_part");
     expect(dto.gameplay.readable_site_beacons[79].label).toBe("");
     expect(dto.display_budget.projected_overlay_labels).toBe(100);
+    const selectedBeaconDto = projectPixelWorldRenderInput({...source, selectedKind: "site_beacon", selectedId: "B079"});
+    expect(selectedBeaconDto.gameplay.readable_site_beacons[79].label).toBe("hardware_part");
+    expect(selectedBeaconDto.gameplay.readable_site_beacons[39].label).toBe("");
+    expect(selectedBeaconDto.display_budget.projected_overlay_labels).toBe(100);
+    const manyCrises = Array.from({length: 101}, (_, i) => ({crisis_id: `C${String(i).padStart(3, "0")}`, kind: "solar_storm", phase: "forecast", remaining_lead_ticks: 4, anchor: {anchor_kind: "chunk", target: {x: 0, y: 0, z: 0}}}));
+    const selectedCrisisDto = projectPixelWorldRenderInput({lists: {agents: [], locations: []}, selectedKind: "spatial_crisis", selectedId: "C100", gameplay: {visible_spatial_crises: manyCrises}});
+    expect(selectedCrisisDto.gameplay.visible_spatial_crises[100].label).toBe("solar_storm");
+    expect(selectedCrisisDto.gameplay.visible_spatial_crises[99].label).toBe("");
+    expect(selectedCrisisDto.display_budget.projected_overlay_labels).toBe(100);
     const fiveHundredAgents = agents.slice(0, 500);
     const inboxProtected = projectPixelWorldRenderInput({
       snapshot: {player_gameplay: {dilemma_inbox: {cards: [{card_id: "c-last", agent_id: "A00499"}]}}},
