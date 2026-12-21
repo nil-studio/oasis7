@@ -4,14 +4,14 @@
 //! its pin names an externally qualified controlled-profile H and the exact
 //! BFT profile target committed by that H.
 use super::super::super::storage as common_storage;
-use oasis7_world_service::CanonicalIntentResultV1;
+use oasis7_bft_protocol::v2::{BFT_MAX_SIGNED_MATERIAL_BYTES_V2, BftBlockV2};
 use oasis7_consensus::tendermint_v2::{
     BftProfileTargetV1, FormalBftExecutionCommitmentV1, VerifiedBftHandoffTargetV1,
 };
 use oasis7_distfs::controlled_authority::formal::FormalHeadRefV1;
 use oasis7_node::{BftCommitCertificateV2, BftScopeV2};
-use oasis7_bft_protocol::v2::{BFT_MAX_SIGNED_MATERIAL_BYTES_V2, BftBlockV2};
 use oasis7_runtime::{LocalCasStore, blake3_hex};
+use oasis7_world_service::CanonicalIntentResultV1;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
@@ -735,8 +735,8 @@ fn validate_hash(name: &str, value: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oasis7_consensus::tendermint_v2::BftSchedulePolicyV2;
     use oasis7_bft_protocol::v2::BftValidatorV2;
+    use oasis7_consensus::tendermint_v2::BftSchedulePolicyV2;
     use oasis7_runtime::BlobStore;
     use std::time::{SystemTime, UNIX_EPOCH};
 

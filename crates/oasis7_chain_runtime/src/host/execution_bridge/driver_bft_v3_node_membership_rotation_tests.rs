@@ -5,11 +5,11 @@ use super::super::super::super::super::super::formal_header::FormalBftHeaderCand
 use super::super::super::super::execution_tests::certify;
 use super::fault_cases::{open_actual, remote_at};
 use super::*;
+use oasis7_bft_protocol::v3::BftVoteValueV3;
 use oasis7_consensus::tendermint_v3::{
     BftConsensusActionV3, BftSigningJournalEventV3, BftVoteIntentV3, replay_bft_signing_journal_v3,
     verify_bft_signing_journal_transition_v3, verify_commit_certificate_token_v3,
 };
-use oasis7_bft_protocol::v3::BftVoteValueV3;
 
 // Full-tier combinations retain both generations and all continuously live nodes.
 // The ordinary key-rotation, authority, commit and recovery contracts remain below.
@@ -197,10 +197,7 @@ fn sign_original_nil(
     lease: &mut dyn BftSignerLeaseV3,
     checkpoint: &mut BftSignerCheckpointV3,
     schedule: &BftHeaderHeightScheduleV3,
-) -> (
-    BftVoteIntentV3,
-    oasis7_bft_protocol::v3::BftVoteV3,
-) {
+) -> (BftVoteIntentV3, oasis7_bft_protocol::v3::BftVoteV3) {
     *checkpoint = lease.start_height_timer(checkpoint.state.revision).unwrap();
     let old = checkpoint.state.journal.as_ref().unwrap().clone();
     let mut machine =

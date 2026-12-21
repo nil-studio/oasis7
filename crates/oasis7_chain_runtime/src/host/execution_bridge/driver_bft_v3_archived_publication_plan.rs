@@ -5,12 +5,12 @@ use super::super::super::super::super::formal_ledger;
 use super::publication_metadata::MAX_PUBLICATION_METADATA_BYTES;
 
 use super::*;
-use oasis7_formal_protocol::bft::{
-    BFT_FORMAL_HEADER_PREFIX_MAX_HEIGHTS_V3, FormalBftCertifiedHeaderPrefixV3,
-};
 use oasis7_bft_protocol::v3::{
     BFT_PROTOCOL_VERSION_V3, BftHeaderCommitCertificateV3, BftProposalHeaderV3,
     BftValidRoundEvidenceV3, BftVotePhaseV3, BftVoteV3, BftVoteValueV3,
+};
+use oasis7_formal_bft::{
+    BFT_FORMAL_HEADER_PREFIX_MAX_HEIGHTS_V3, FormalBftCertifiedHeaderPrefixV3,
 };
 use serde::Serialize;
 // This is the exact successor-window record domain from the fixed producer.

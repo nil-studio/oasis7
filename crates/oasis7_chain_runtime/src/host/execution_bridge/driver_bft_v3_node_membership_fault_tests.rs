@@ -3,8 +3,8 @@
 use super::super::super::super::super::super::formal_header::FormalBftHeaderCandidateV3;
 use super::super::super::super::execution_tests::certify;
 use super::*;
-use oasis7_consensus::tendermint_v3::{BftVoteIntentV3, verify_commit_certificate_token_v3};
 use oasis7_bft_protocol::v3::{BftVotePhaseV3, BftVoteValueV3};
+use oasis7_consensus::tendermint_v3::{BftVoteIntentV3, verify_commit_certificate_token_v3};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 

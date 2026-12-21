@@ -2,7 +2,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use oasis7_bft_protocol::v3::BftVoteV3;
 use oasis7_consensus::tendermint_v3::BftProposalIntentV3;
 use oasis7_consensus::tendermint_v3::BftPublicProposalV3;
-use oasis7_formal_protocol::bft::FormalBftCertifiedHeaderV3;
+use oasis7_formal_bft::FormalBftCertifiedHeaderV3;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use super::binding::{BftSignerBindingV3, BftSignerErrorV3, invalid};

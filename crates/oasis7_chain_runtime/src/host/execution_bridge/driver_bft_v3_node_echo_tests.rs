@@ -1,8 +1,8 @@
 //! Replayed local messages traverse real Noise before the worker ignores them.
 use super::*;
+use oasis7_bft_protocol::v3::BftVotePhaseV3;
 use oasis7_consensus::tendermint_v3::{BftPublicPeerMessageV3, BftSigningJournalEventV3};
 use oasis7_node::NodeBftPeerTransportV3;
-use oasis7_bft_protocol::v3::BftVotePhaseV3;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(feature = "test_tier_full")]
 #[test]

@@ -8,7 +8,7 @@ use oasis7_bft_protocol::v2::BftScopeV2;
 use oasis7_consensus_tendermint::tendermint_v2::{
     BftHeightProposerScheduleV2, VerifiedBftHandoffTargetV1,
 };
-use oasis7_formal_protocol::bft::BftHeaderHeightScheduleV3;
+use oasis7_formal_bft::BftHeaderHeightScheduleV3;
 use oasis7_formal_protocol::controlled_authority::formal::FormalHeadRefV1;
 
 #[cfg(test)]

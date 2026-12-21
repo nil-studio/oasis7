@@ -223,8 +223,8 @@ impl NodeExecutionHook for TestHook {
         &mut self,
         c: NodeBftBuildContextV3,
     ) -> Result<NodeBftPrivateCandidateV3, String> {
-        use oasis7_consensus::tendermint_v3::FormalBftExecutionCommitmentV1;
         use oasis7_bft_protocol::v3::{BftBlockHeaderV3, actions_cbor_digest_v3};
+        use oasis7_consensus::tendermint_v3::FormalBftExecutionCommitmentV1;
         let mut s = self.0.lock().unwrap();
         if let Some(batch) = s.paid_batch.take() {
             assert_eq!(batch, (c.actions.as_ptr() as usize, c.actions.len()));
@@ -238,7 +238,7 @@ impl NodeExecutionHook for TestHook {
             oasis7_node::compute_consensus_action_root(&actions).map_err(|e| e.to_string())?;
         let x = &c.execution;
         let commitment = FormalBftExecutionCommitmentV1 {
-            domain: oasis7_formal_protocol::bft::BFT_FORMAL_EXECUTION_DOMAIN_V1.into(),
+            domain: oasis7_formal_bft::BFT_FORMAL_EXECUTION_DOMAIN_V1.into(),
             schema_version: 1,
             profile: "bft".into(),
             profile_version: 1,

@@ -29,8 +29,8 @@ use super::formal_bft_read_cli::{
     CasBusinessIndexReader, load_handoff_trust_config, load_qualified_handoff_anchor,
     read_qualified_handoff_material, require_existing_directory,
 };
-use oasis7_formal_protocol::bft::BftProfileTargetV2;
 use oasis7_bft_protocol::{BFT_MAX_ACTIONS_CBOR_BYTES_V1, v3::BftBlockHeaderV3};
+use oasis7_formal_bft::BftProfileTargetV2;
 use oasis7_runtime::LocalCasStore;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -51,7 +51,7 @@ struct Config {
 pub(super) struct Preview {
     schema_version: &'static str,
     header: BftBlockHeaderV3,
-    execution_commitment: oasis7_formal_protocol::bft::FormalBftExecutionCommitmentV1,
+    execution_commitment: oasis7_formal_bft::FormalBftExecutionCommitmentV1,
 }
 
 pub(super) fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<(), String> {
@@ -134,7 +134,7 @@ pub(super) fn preview_from_paths(
     super::controlled_live_config::require_private_owned(&cas, true)?;
     let anchor = load_qualified_handoff_anchor(&config.trust_config_path)
         .map_err(|_| "formal header preview trust rejected".to_string())?;
-    oasis7_formal_protocol::bft::verify_formal_bft_handoff_v2(&anchor, config.target.clone())
+    oasis7_formal_bft::verify_formal_bft_handoff_v2(&anchor, config.target.clone())
         .map_err(|_| "formal header preview target is not admitted by qualified H".to_string())?;
     super::controlled_live_config::require_private_owned(&config.handoff_material_path, false)?;
     let material = read_qualified_handoff_material(&config.handoff_material_path)

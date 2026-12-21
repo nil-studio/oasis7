@@ -5,11 +5,11 @@ use super::*;
 use oasis7_agent_api::world_action::{
     FinalityKeyRotationBodyV1, FinalityKeyRotationProofV1, FinalityKeyRotationRoleV1,
 };
-use oasis7_consensus::tendermint_v3::{
-    BftPublicProposalV3, replay_bft_signing_journal_with_effects_v3,
-};
 use oasis7_bft_protocol::v3::{
     BftHeaderCommitCertificateV3, BftProposalHeaderV3, BftVotePhaseV3, BftVoteV3,
+};
+use oasis7_consensus::tendermint_v3::{
+    BftPublicProposalV3, replay_bft_signing_journal_with_effects_v3,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -204,7 +204,8 @@ fn node_proofs(
         })
         .collect::<Vec<_>>();
     let state = Arc::new(NodeBftPeerExecutionStateV3::default());
-    let hook: NodeBftSharedExecutionHookV3 = Arc::new(Mutex::new(Box::new(ActualHook(actual, None))));
+    let hook: NodeBftSharedExecutionHookV3 =
+        Arc::new(Mutex::new(Box::new(ActualHook(actual, None))));
     let gates = crate::node_lifecycle::network_gates_for_count(h.trust.initial_trust.clone(), 4);
     let exchange = Arc::new(
         NodeBftLibp2pPrivateCandidateExchangeV3::new(

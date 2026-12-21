@@ -1,7 +1,7 @@
 //! Full H-to-tip replay. Protocol ancestry alone never creates this value.
 //! This stage performs no durable publication and grants no serving/signing authority.
 use super::*;
-use oasis7_formal_protocol::bft::{FormalBftCertifiedPrefixV1, VerifiedFormalBftPrefixV1};
+use oasis7_formal_bft::{FormalBftCertifiedPrefixV1, VerifiedFormalBftPrefixV1};
 
 pub(crate) struct ReplayedFormalBftPrefixV1 {
     pub(super) proof: VerifiedFormalBftPrefixV1,

@@ -13,7 +13,7 @@ use oasis7_bft_protocol::{
         BftValidRoundEvidenceV3, BftVotePhaseV3, BftVoteV3, BftVoteValueV3, actions_cbor_digest_v3,
     },
 };
-use oasis7_formal_protocol::bft::{
+use oasis7_formal_bft::{
     BFT_FORMAL_EXECUTION_DOMAIN_V1, BftHeaderHeightScheduleV3, BftProfileTargetV2,
     FormalBftCertifiedHeaderV3, FormalBftExecutionCommitmentV1, VerifiedBftHandoffTargetV2,
     verify_formal_bft_handoff_v2, verify_formal_bft_header_certificate_v3,

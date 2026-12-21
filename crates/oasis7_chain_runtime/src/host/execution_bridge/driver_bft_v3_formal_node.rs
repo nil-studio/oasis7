@@ -4,12 +4,12 @@ use super::super::super::formal_dependencies;
 use super::super::super::formal_prefix_files as files;
 use super::*;
 use oasis7_consensus::tendermint_v3::BftHeaderValueV3;
-use oasis7_protected_bft::protected_bft_v3::BftSignerBindingV3;
 use oasis7_node::{
     NodeBftBuildContextV3, NodeBftExecutionCommitResultV3, NodeBftExecutionContextV3,
     NodeBftExecutionHeadV3, NodeBftPrivateCandidatePackageV3, NodeBftPrivateCandidateV3,
     NodeExecutionHook,
 };
+use oasis7_protected_bft::protected_bft_v3::BftSignerBindingV3;
 
 fn encode_private_actions(
     actions: &[oasis7_node::NodeConsensusAction],
@@ -57,7 +57,9 @@ fn with_validation_bytes<T>(
 mod covered_source;
 #[path = "driver_bft_v3_node_private_store.rs"]
 mod private_store;
-pub(super) use covered_source::{hold_completed_local_publication, verify_archived_original_source};
+pub(super) use covered_source::{
+    hold_completed_local_publication, verify_archived_original_source,
+};
 use private_store::NodePrivateStore;
 
 #[cfg(test)]

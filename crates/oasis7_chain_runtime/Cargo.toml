@@ -37,6 +37,7 @@ url = { version = "2", optional = true }
 oasis7_world_state = { path = "../oasis7_world_state" }
 oasis7_world_projection = { path = "../oasis7_world_projection" }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
+oasis7_formal_bft = { path = "../oasis7_formal_bft" }
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_hosted_access = { path = "../oasis7_hosted_access" }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false }

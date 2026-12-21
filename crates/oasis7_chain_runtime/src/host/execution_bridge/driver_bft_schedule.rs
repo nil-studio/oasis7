@@ -1,9 +1,9 @@
 //! Internal field access after a version-specific opaque schedule was admitted.
 //! This view never constructs or converts authority capabilities.
-use oasis7_formal_protocol::bft::{
+use oasis7_bft_protocol::v2::{BftScopeV2, BftValidatorTransitionRefV2};
+use oasis7_formal_bft::{
     BftHeaderHeightScheduleV3, BftHeightProposerScheduleV2, BftSchedulePolicyV2, BftValidatorSetV2,
 };
-use oasis7_bft_protocol::v2::{BftScopeV2, BftValidatorTransitionRefV2};
 pub(super) trait ExecutionSchedule {
     fn scope(&self) -> &BftScopeV2;
     fn height(&self) -> u64;

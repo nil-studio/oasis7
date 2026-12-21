@@ -2,9 +2,7 @@
 //! Publication requires a second, strict H-to-tip World replay of durable bytes.
 use super::super::formal_ledger::{OriginContract, RecordContract};
 use super::*;
-use oasis7_formal_protocol::bft::{
-    FormalBftCertifiedHeaderPrefixV3, VerifiedFormalBftHeaderPrefixV3,
-};
+use oasis7_formal_bft::{FormalBftCertifiedHeaderPrefixV3, VerifiedFormalBftHeaderPrefixV3};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -367,36 +365,37 @@ fn material_pin_digest(
     material: &ClosedRecord,
 ) -> Result<String, String> {
     let world = &origin.parent_world;
-    let pin =
-        MaterialPin {
-            domain: "oasis7.formal.bft.header_material_pin.v1",
-            schema_version: 1,
-            target: origin.handoff.target(),
-            target_digest: origin.handoff.target_digest(),
-            activation_digest: origin.handoff.activation_digest(),
-            handoff_head: origin.handoff.handoff_head(),
-            raw_snapshot_root: origin.handoff.raw_snapshot_root(),
-            governing_manifest_digest: origin.handoff.governing_manifest_digest(),
-            parent_semantic_state_root: world
-                .execution_state_identity()
-                .map_err(|_| "read wire 3 H semantic root")?
-                .state_root_hash,
-            parent_manifest_hash: world
-                .current_manifest_hash()
-                .map_err(|_| "read wire 3 H manifest")?,
-            parent_journal_root: blake3_hex(
-                &oasis7_world_state::codec::journal_cbor(world.journal())
-                    .map_err(|_| "encode wire 3 H Journal")?,
-            ),
-            parent_result_root: origin.parent_result_tree.root()?,
-            parent_projection_root:
-                oasis7_world_service::formal_projection::commitments_for_world(world)?.root()?,
-            closed_material_digest: super::super::closed_material_digest(
-                &origin.parent_record,
-                material,
-            )?,
-            handoff_material_ref: blake3_hex(&encoded_h_material(material)?),
-        };
+    let pin = MaterialPin {
+        domain: "oasis7.formal.bft.header_material_pin.v1",
+        schema_version: 1,
+        target: origin.handoff.target(),
+        target_digest: origin.handoff.target_digest(),
+        activation_digest: origin.handoff.activation_digest(),
+        handoff_head: origin.handoff.handoff_head(),
+        raw_snapshot_root: origin.handoff.raw_snapshot_root(),
+        governing_manifest_digest: origin.handoff.governing_manifest_digest(),
+        parent_semantic_state_root: world
+            .execution_state_identity()
+            .map_err(|_| "read wire 3 H semantic root")?
+            .state_root_hash,
+        parent_manifest_hash: world
+            .current_manifest_hash()
+            .map_err(|_| "read wire 3 H manifest")?,
+        parent_journal_root: blake3_hex(
+            &oasis7_world_state::codec::journal_cbor(world.journal())
+                .map_err(|_| "encode wire 3 H Journal")?,
+        ),
+        parent_result_root: origin.parent_result_tree.root()?,
+        parent_projection_root: oasis7_world_service::formal_projection::commitments_for_world(
+            world,
+        )?
+        .root()?,
+        closed_material_digest: super::super::closed_material_digest(
+            &origin.parent_record,
+            material,
+        )?,
+        handoff_material_ref: blake3_hex(&encoded_h_material(material)?),
+    };
     Ok(blake3_hex(
         &serde_cbor::to_vec(&pin).map_err(|_| "encode wire 3 material pin")?,
     ))

@@ -1,8 +1,6 @@
 //! Provider-side binding adapters for the portable original source identity.
 use super::binding::{BftSignerBindingV3, BftSignerErrorV3, invalid};
-pub use oasis7_formal_protocol::bft::{
-    BFT_SUCCESSOR_WINDOW_ORIGIN_DOMAIN_V1, BftSuccessorWindowSourceV1,
-};
+pub use oasis7_formal_bft::{BFT_SUCCESSOR_WINDOW_ORIGIN_DOMAIN_V1, BftSuccessorWindowSourceV1};
 
 pub fn successor_source_from_binding_v3(
     binding: &BftSignerBindingV3,
