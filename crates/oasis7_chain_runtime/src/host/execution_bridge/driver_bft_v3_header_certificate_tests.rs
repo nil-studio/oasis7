@@ -6,17 +6,17 @@
 //! integration.
 use super::*;
 use ed25519_dalek::SigningKey;
-use oasis7_formal_protocol::bft::{
-    BFT_FORMAL_EXECUTION_DOMAIN_V1, BftHeaderHeightScheduleV3, BftProfileTargetV2,
-    FormalBftCertifiedHeaderV3, FormalBftExecutionCommitmentV1, VerifiedBftHandoffTargetV2,
-    verify_formal_bft_handoff_v2, verify_formal_bft_header_certificate_v3,
-};
 use oasis7_bft_protocol::{
     v2::{BftProposalHeaderV2, BftVotePhaseV2, BftVoteV2, BftVoteValueV2},
     v3::{
         BftBlockHeaderV3, BftHeaderCommitCertificateV3, BftProposalHeaderV3,
         BftValidRoundEvidenceV3, BftVotePhaseV3, BftVoteV3, BftVoteValueV3, actions_cbor_digest_v3,
     },
+};
+use oasis7_formal_protocol::bft::{
+    BFT_FORMAL_EXECUTION_DOMAIN_V1, BftHeaderHeightScheduleV3, BftProfileTargetV2,
+    FormalBftCertifiedHeaderV3, FormalBftExecutionCommitmentV1, VerifiedBftHandoffTargetV2,
+    verify_formal_bft_handoff_v2, verify_formal_bft_header_certificate_v3,
 };
 
 const EMPTY_ACTIONS_CBOR: &[u8] = &[0x80];
@@ -26,7 +26,7 @@ mod cli_execution_tests;
 #[path = "driver_bft_v3_formal_execution_tests.rs"]
 mod execution_tests;
 #[path = "driver_bft_v3_formal_read_private_tests.rs"]
-mod header_read_private_tests;
+pub(super) mod header_read_private_tests;
 #[path = "driver_bft_v3_formal_read_tests.rs"]
 mod header_read_tests;
 #[path = "driver_bft_v3_formal_ledger_tests.rs"]
