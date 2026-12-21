@@ -592,3 +592,50 @@ impl GovernedFactoryWearBenchWorld {
         }
     }
 }
+
+/// Preserve the original sparse workload. Vary density at a fixed scale and
+/// batch size separately, so neither its roots nor its deltas mix with F8.
+pub(super) fn measure_matrix(
+    worker: &std::fs::File,
+    cfg: super::RulePlanBenchRunConfig,
+    digests: &mut BTreeMap<String, String>,
+    scenarios: &mut Vec<super::BenchScenarioJson>,
+) {
+    let mut pair = |rows, active, batch, name: String| {
+        let mut measure = |wasm, suffix| {
+            super::measure_factory_wear_scenario(
+                active,
+                worker,
+                format!("{name}_{suffix}"),
+                wasm,
+                rows,
+                batch,
+                cfg.steady_ticks_matrix,
+                digests,
+            )
+        };
+        let native = measure(false, "native_v0");
+        let wasm = measure(true, "wasm_1mod");
+        assert_eq!(native.state_root_after, wasm.state_root_after, "{name}");
+        scenarios.extend([native, wasm]);
+    };
+    for &rows in cfg.row_scales {
+        pair(
+            rows,
+            None,
+            cfg.batch_rows,
+            format!("f8_factory_wear_r{rows}"),
+        );
+    }
+    if cfg.row_scales.contains(&256) {
+        // Headroom for dense rows under the existing per-call fuel limit.
+        for pct in [0, 25, 50, 100] {
+            pair(
+                256,
+                Some(256 * pct / 100),
+                cfg.batch_rows.min(128),
+                format!("factory_wear_r256_active_{pct}pct"),
+            );
+        }
+    }
+}
