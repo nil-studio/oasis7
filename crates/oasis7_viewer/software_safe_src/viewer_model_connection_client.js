@@ -33,6 +33,13 @@ export function modelConnectionSnapshot(value) {
   if (!value || !/^[a-zA-Z0-9_-]{1,128}$/.test(value.id || "") || !Number.isSafeInteger(value.version) || value.version < 1) throw new ModelConnectionError("request_failed");
   return { execution: executionEvidence(value.execution), id: value.id, version: value.version, preset_id: text(value.preset_id), state: CONNECTION_STATES.includes(value.state) ? value.state : "unknown", run_state: ["running", "stopped", "idle", "unavailable"].includes(value.run_state) ? value.run_state : "unknown", expires_at_ms: number(value.expires_at_ms), absolute_expires_at_ms: number(value.absolute_expires_at_ms), calls_spent: number(value.calls_spent), tokens_reserved: number(value.tokens_reserved), error_code: CODES.has(value.error_code) ? value.error_code : value.error_code ? "request_failed" : "" };
 }
+// Only an explicit negative response may hide old controls or skip the
+// session inventory. An absent endpoint or a conflicting policy cannot.
+export function hostedExecutionDisabled(cap) {
+  return cap?.ok === true && cap.enabled === false && cap.authenticated === false
+    && cap.reason === "deployment_unavailable" && cap.legacy_execution_policy == null
+    && (cap.executor_available === undefined || cap.executor_available === false);
+}
 export function createViewerModelConnectionClient({ fetch: fetchImpl = globalThis.fetch, operationId = () => globalThis.crypto.randomUUID() } = {}) {
   const pending = new Map();
   async function request(path, body, { method = body === undefined ? "GET" : "POST", identity = false, signal } = {}) {
@@ -83,6 +90,8 @@ export function createViewerModelConnectionClient({ fetch: fetchImpl = globalThi
         ok: value.ok === true,
         enabled: typeof value.enabled === "boolean" ? value.enabled : null,
         authenticated: typeof value.authenticated === "boolean" ? value.authenticated : null,
+        executor_available: !Object.hasOwn(value, "executor_available") ? undefined
+          : typeof value.executor_available === "boolean" ? value.executor_available : "unknown",
         legacy_execution_policy: !Object.hasOwn(value, "legacy_execution_policy") ? null
           : ["management_only", "session_execution"].includes(value.legacy_execution_policy) ? value.legacy_execution_policy : "unknown",
         reason: CODES.has(value.reason) ? value.reason : value.reason ? "request_failed" : "",

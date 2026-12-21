@@ -140,18 +140,25 @@ pub(crate) fn fixture() -> Fixture {
 }
 fn headers(f: &Fixture) -> String {
     format!(
-        "POST /v1/agent-client/model-connections HTTP/1.1\r\nCookie: __Host-oasis7_sid={}\r\nOrigin: https://localhost\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json; charset=utf-8\r\nX-Oasis7-CSRF: {}\r\n\r\n",
+        "POST /api/public/hosted-account/v2/logout HTTP/1.1\r\nCookie: __Host-oasis7_sid={}\r\nOrigin: https://localhost\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json; charset=utf-8\r\nX-Oasis7-CSRF: {}\r\n\r\n",
         f.token,
         digest(&[19; 32], "csrf", &f.token)
     )
 }
 #[test]
-fn model_writes_require_exact_origin_csrf_json_and_same_origin_fetch() {
+fn identity_writes_require_exact_origin_csrf_json_and_same_origin_fetch() {
     let mut f = fixture();
     let good = headers(&f);
-    let p = f.service.model_principal(&good, true).unwrap();
-    assert_eq!(p.account_id, "a");
-    assert_eq!(p.session_id, "session-one");
+    let csrf = digest(&f.service.config.session_key, "csrf", &f.token);
+    f.service.validate_json_write(&good, &csrf).unwrap();
+    let cookie =
+        |headers: &str| service::cookie_value(headers, "__Host-oasis7_sid").map(str::to_owned);
+    let (account, session) = f
+        .service
+        .session(cookie(&good).as_deref(), now_ms())
+        .unwrap();
+    assert_eq!(account.account_id, "a");
+    assert_eq!(session.session_id, "session-one");
     for bad in [
         good.replace("Origin: https://localhost", "Origin: https://localhost/"),
         good.replace(
@@ -169,7 +176,7 @@ fn model_writes_require_exact_origin_csrf_json_and_same_origin_fetch() {
         good.replace("__Host-oasis7_sid=", "other="),
     ] {
         assert!(
-            f.service.model_principal(&bad, true).is_err(),
+            f.service.validate_json_write(&bad, &csrf).is_err() || cookie(&bad).is_none(),
             "invalid write headers authenticated"
         );
     }
@@ -177,11 +184,15 @@ fn model_writes_require_exact_origin_csrf_json_and_same_origin_fetch() {
         "GET / HTTP/1.1\r\nCookie: __Host-oasis7_sid={}\r\n\r\n",
         f.token
     );
-    assert!(f.service.model_principal(&read, false).is_ok());
-    assert!(f.service.model_principal(&read, true).is_err());
+    assert!(
+        f.service
+            .session(cookie(&read).as_deref(), now_ms())
+            .is_ok()
+    );
+    assert!(f.service.validate_json_write(&read, &csrf).is_err());
 }
 #[test]
-fn existing_principal_rechecks_current_database_security_state() {
+fn existing_session_rechecks_current_database_security_state() {
     for mutation in [
         "revoke",
         "credential_state",
@@ -193,9 +204,8 @@ fn existing_principal_rechecks_current_database_security_state() {
         "session_epoch",
     ] {
         let mut f = fixture();
-        let h = headers(&f);
-        let p = f.service.model_principal(&h, true).unwrap();
-        assert!(f.service.model_session_current(&p));
+        let key = service::session_key(&f.service.config.session_key, &f.token);
+        f.service.session(Some(&f.token), now_ms()).unwrap();
         // A second SQLite connection models revocation by another request/worker.
         let mut db = IdentityStore::open(
             &f.service.config.sqlite_path,
@@ -235,7 +245,7 @@ fn existing_principal_rechecks_current_database_security_state() {
                     &row.value,
                 )?;
             } else {
-                let mut row = tx.get::<AccountSession>(&p.auth_ref)?.unwrap();
+                let mut row = tx.get::<AccountSession>(&key)?.unwrap();
                 match mutation {
                     "revoke" => row.value.revoked_at = Some(now_ms()),
                     "expiry" => row.value.expires_at = 1,
@@ -244,7 +254,7 @@ fn existing_principal_rechecks_current_database_security_state() {
                     _ => unreachable!(),
                 }
                 tx.replace(
-                    &p.auth_ref,
+                    &key,
                     row.row_version,
                     "session",
                     Some("a"),
@@ -256,21 +266,15 @@ fn existing_principal_rechecks_current_database_security_state() {
         })
         .unwrap();
         assert!(
-            !f.service.model_session_current(&p),
-            "stale principal survived {mutation}"
-        );
-        let h = headers(&f);
-        assert!(
-            f.service.model_principal(&h, true).is_err(),
+            f.service.session(Some(&f.token), now_ms()).is_err(),
             "cookie survived {mutation}"
         );
     }
 }
 #[test]
-fn offline_instance_epoch_advance_invalidates_previous_cookie_and_principal() {
+fn offline_instance_epoch_advance_invalidates_previous_cookie() {
     let mut f = fixture();
-    let h = headers(&f);
-    let p = f.service.model_principal(&h, true).unwrap();
+    f.service.session(Some(&f.token), now_ms()).unwrap();
     let Fixture {
         service: old,
         token,
@@ -289,8 +293,7 @@ fn offline_instance_epoch_advance_invalidates_previous_cookie_and_principal() {
     )
     .unwrap();
     let mut restarted = service(config);
-    assert!(!restarted.model_session_current(&p));
-    assert!(restarted.model_principal(&h, true).is_err());
+    assert!(restarted.session(Some(&token), now_ms()).is_err());
     drop(restarted);
     drop(token);
     drop(_directory);

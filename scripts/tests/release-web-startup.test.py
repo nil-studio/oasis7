@@ -28,7 +28,7 @@ class StartupTests(unittest.TestCase):
         # loopback responder and simulated restart instead of a one-minute wait.
         code = """set -euo pipefail
 run_dir=$1 viewer_port=$2 otp_timeout_secs=3 login_handle=qa@example.test
-otp_fetch_command='echo 009876' check_model_management=0 check_browser_continue=0
+otp_fetch_command='echo 009876' check_browser_continue=0
 export OASIS7_HOSTED_WEBAUTHN_ORIGINS=https://smoke.example.org
 start_launcher() { :; }
 stop_launcher() { :; }
@@ -45,7 +45,13 @@ release_web_check_startup() { :; }
                 paths.append(path)
                 response = dict(api_version=2, ok=True)
                 cookie, status = None, 200
-                if path == "capabilities":
+                if path == "/v1/agent-client/capabilities":
+                    response = dict(ok=True, enabled=False, authenticated=False, executor_available=False,
+                                    reason="deployment_unavailable")
+                elif path == "/v1/agent-client/model-connections":
+                    status = 404
+                    response = dict(ok=False, error_code="not_found")
+                elif path == "capabilities":
                     response.update(email={"available": True}, csrf_token="csrf")
                 elif path == "email/login/options":
                     response.update(otp_id="otp")
@@ -90,6 +96,9 @@ release_web_check_startup() { :; }
                         else:
                             self.assertEqual(result.returncode, 0, result.stderr)
                             self.assertTrue(json.loads(summary.read_text())["revoked_after_restart"])
+                            self.assertTrue(json.loads(summary.read_text())["hosted_model_routes_retired"])
+                            self.assertEqual(paths.count("/v1/agent-client/capabilities"), 4)
+                            self.assertEqual(paths.count("/v1/agent-client/model-connections"), 8)
                             self.assertNotIn("private-", summary.read_text())
             finally:
                 server.shutdown()

@@ -1,4 +1,4 @@
-import { createViewerModelConnectionClient, hostedRunState } from "./viewer_model_connection_client.js";
+import { createViewerModelConnectionClient, hostedExecutionDisabled, hostedRunState } from "./viewer_model_connection_client.js";
 export function browserAgentLockName(world, accountId, agentId) {
  return 'oasis7:browser-agent:' + JSON.stringify([world.world_id, world.genesis_digest, accountId, agentId]);
 }
@@ -10,9 +10,8 @@ export async function assertNoLegacyRun({ client = createViewerModelConnectionCl
  try {
   const cap = await client.capabilities({ signal });
   if (cap?.ok !== true) reject("legacy_state_unknown");
-  // A missing/unreachable endpoint is not evidence of a disabled deployment.
-  if (cap.enabled === false && cap.authenticated === false
-    && cap.reason === "deployment_unavailable" && cap.legacy_execution_policy == null) return;
+  if (hostedExecutionDisabled(cap)) return;
+  if (cap.executor_available !== undefined && cap.executor_available !== false) reject("legacy_state_unknown");
   if (cap.enabled !== true || cap.authenticated !== true) reject("legacy_state_unknown");
   if (cap.legacy_execution_policy !== "management_only") reject("legacy_migration_required");
   // This startup policy forbids legacy workers for every session. The list is
