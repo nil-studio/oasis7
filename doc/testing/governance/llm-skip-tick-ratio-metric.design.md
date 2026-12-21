@@ -29,14 +29,14 @@
 
 | 上游 requirement / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- |
-| [llmskip-classification](llm-skip-tick-ratio-metric.prd.md#llmskip-classification) | active 分母、两种 skipped 与同 tick 一次；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=trace 分类 | [des-llmskip-count](#des-llmskip-count) | 现有 tests.rs 仅复合条件 1/4 fixture，独立分类待验证 |
-| [llmskip-ratio-contract](llm-skip-tick-ratio-metric.prd.md#llmskip-ratio-contract) | floor ppm、零分母、足够宽/饱和整数；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=数值公式 | [des-llmskip-ratio](#des-llmskip-ratio) | 零分母/整数实现已定位，边界执行未证实 |
-| [llmskip-persistence](llm-skip-tick-ratio-metric.prd.md#llmskip-persistence) | TraceCounts 字段、终态日志与 report.trace_counts 持久化；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=demo/report 输出 | [des-llmskip-report](#des-llmskip-report) | 源码定义存在，未取得真实同 run artifact |
-| [llmskip-stress-output](llm-skip-tick-ratio-metric.prd.md#llmskip-stress-output) | 单场景 summary/TSV 与 aggregate JSON/summary 字段；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=stress 文件消费 | [des-llmskip-stress](#des-llmskip-stress) | 字段位置已定位，未运行 stress 或证明序列化一致 |
-| [llmskip-stress-output](llm-skip-tick-ratio-metric.prd.md#llmskip-stress-output) | 先 sum skipped/active 再算 ppm，不平均各场景；保留场景权重；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=加权聚合 | [des-llmskip-aggregate](#des-llmskip-aggregate) | 求和实现已定位，整数溢出/浮点精度和两路等价未证实 |
-| [llmskip-fallback](llm-skip-tick-ratio-metric.prd.md#llmskip-fallback) | 无 jq 时 Python/log 同口径；缺来源不冒充实际零；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=解析 fallback 与来源诊断 | [des-llmskip-fallback](#des-llmskip-fallback) | 默认 0 已定位，缺来源与真实零的完整诊断未证明 |
-| [llmskip-noninterference](llm-skip-tick-ratio-metric.prd.md#llmskip-noninterference) | 不改决策、gate、阈值、Viewer UI，不增敏感输出；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=观测兼容与安全 | [des-llmskip-noninterference](#des-llmskip-noninterference) | 本次无行为改动；不替全部运行链验收 |
-| [llmskip-regression](llm-skip-tick-ratio-metric.prd.md#llmskip-regression) | 离线 fixtures 和演进回归，不以缺环境记 pass；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=验证设计 | [des-llmskip-fixtures](#des-llmskip-fixtures) | 现有单测未执行，不能代签全部计划 fixture 或真实模型 |
+| [llmskip-classification][r1] | active 分母、两种 skipped 与同 tick 一次；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=trace 分类 | [des-llmskip-count][r2] | 现有 tests.rs 仅复合条件 1/4 fixture，独立分类待验证 |
+| [llmskip-ratio-contract][r3] | floor ppm、零分母、足够宽/饱和整数；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=数值公式 | [des-llmskip-ratio][r4] | 零分母/整数实现已定位，边界执行未证实 |
+| [llmskip-persistence][r5] | TraceCounts 字段、终态日志与 report.trace_counts 持久化；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=demo/report 输出 | [des-llmskip-report][r6] | 源码定义存在，未取得真实同 run artifact |
+| [llmskip-stress-output][r7] | 单场景 summary/TSV 与 aggregate JSON/summary 字段；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=stress 文件消费 | [des-llmskip-stress][r8] | 字段位置已定位，未运行 stress 或证明序列化一致 |
+| [llmskip-stress-output][r7] | 先 sum skipped/active 再算 ppm，不平均各场景；保留场景权重；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=加权聚合 | [des-llmskip-aggregate][r9] | 求和实现已定位，整数溢出/浮点精度和两路等价未证实 |
+| [llmskip-fallback][r10] | 无 jq 时 Python/log 同口径；缺来源不冒充实际零；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=解析 fallback 与来源诊断 | [des-llmskip-fallback][r11] | 默认 0 已定位，缺来源与真实零的完整诊断未证明 |
+| [llmskip-noninterference][r12] | 不改决策、gate、阈值、Viewer UI，不增敏感输出；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=观测兼容与安全 | [des-llmskip-noninterference][r13] | 本次无行为改动；不替全部运行链验收 |
+| [llmskip-regression][r14] | 离线 fixtures 和演进回归，不以缺环境记 pass；产品适用性：N/A；reason=仅 QA/debug 工程观测，不改变玩家行为或调度；scope=验证设计 | [des-llmskip-fixtures][r15] | 现有单测未执行，不能代签全部计划 fixture 或真实模型 |
 
 
 ## 3. 输出链路与边界
@@ -75,14 +75,14 @@
 
 | 上游 requirement / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment | 未证明范围 |
 | --- | --- | --- | --- | --- |
-| [llmskip-classification](llm-skip-tick-ratio-metric.prd.md#llmskip-classification) | [des-llmskip-count](#des-llmskip-count) | active 分母、两种 skipped 与同 tick 一次 | 独立 None-only、marker-only、双命中、普通 request、无 trace fixtures；核 runtime active 与 optional trace；[testing-manual](../../../testing-manual.md)（同表首 `V-SKIP`） | 现有 tests.rs 仅复合条件 1/4 fixture，独立分类待验证 |
-| [llmskip-ratio-contract](llm-skip-tick-ratio-metric.prd.md#llmskip-ratio-contract) | [des-llmskip-ratio](#des-llmskip-ratio) | floor ppm、零分母、足够宽/饱和整数 | 零 active、非整除、近上界 fixtures；核 CLI finalize 和 DEC-LLMSKIP-001/002；[testing-manual](../../../testing-manual.md)（同表首 `V-SKIP`） | 零分母/整数实现已定位，边界执行未证实 |
-| [llmskip-persistence](llm-skip-tick-ratio-metric.prd.md#llmskip-persistence) | [des-llmskip-report](#des-llmskip-report) | TraceCounts 字段、终态日志与 report.trace_counts 持久化 | 核 AC-1/2、runtime write_report_json；未来比较同 run stdout/report 字段和 active 分母；[testing-manual](../../../testing-manual.md)（同表首 `V-SKIP`） | 源码定义存在，未取得真实同 run artifact |
-| [llmskip-stress-output](llm-skip-tick-ratio-metric.prd.md#llmskip-stress-output) | [des-llmskip-stress](#des-llmskip-stress) | 单场景 summary/TSV 与 aggregate JSON/summary 字段 | 逐路径核 stress 提取和输出；未来同 fixture 比较实际四类文件键路径；[testing-manual](../../../testing-manual.md)（同表首 `V-SKIP`） | 字段位置已定位，未运行 stress 或证明序列化一致 |
-| [llmskip-stress-output](llm-skip-tick-ratio-metric.prd.md#llmskip-stress-output) | [des-llmskip-aggregate](#des-llmskip-aggregate) | 先 sum skipped/active 再算 ppm，不平均各场景；保留场景权重 | 不同 active 权重、非整除和近上界 fixtures；核 shell 与 Python aggregate JSON；[testing-manual](../../../testing-manual.md)（同表首 `V-SKIP`） | 求和实现已定位，整数溢出/浮点精度和两路等价未证实 |
-| [llmskip-fallback](llm-skip-tick-ratio-metric.prd.md#llmskip-fallback) | [des-llmskip-fallback](#des-llmskip-fallback) | 无 jq 时 Python/log 同口径；缺来源不冒充实际零 | 无 jq/无 Python、缺失/损坏 report、日志缺失、真实零 fixtures；比较三路字段和来源标记；[testing-manual](../../../testing-manual.md)（同表首 `V-SKIP`） | 默认 0 已定位，缺来源与真实零的完整诊断未证明 |
-| [llmskip-noninterference](llm-skip-tick-ratio-metric.prd.md#llmskip-noninterference) | [des-llmskip-noninterference](#des-llmskip-noninterference) | 不改决策、gate、阈值、Viewer UI，不增敏感输出 | 核 PRD Non-Goals / NFR-3 / Security 及只含 MD 的变更边界；原 gate 只读；[testing-manual](../../../testing-manual.md)（同表首 `V-SKIP`） | 本次无行为改动；不替全部运行链验收 |
-| [llmskip-regression](llm-skip-tick-ratio-metric.prd.md#llmskip-regression) | [des-llmskip-fixtures](#des-llmskip-fixtures) | 离线 fixtures 和演进回归，不以缺环境记 pass | S8 / test_tier_required 选择器见本设计 §13；将各 oracle 和实际命令/环境分别记录；[testing-manual](../../../testing-manual.md)（同表首 `V-SKIP`） | 现有单测未执行，不能代签全部计划 fixture 或真实模型 |
+| [llmskip-classification][r1] | [des-llmskip-count][r2] | active 分母、两种 skipped 与同 tick 一次 | 独立 None-only、marker-only、双命中、普通 request、无 trace fixtures；核 runtime active 与 optional trace；[testing-manual][r16]（同表首 `V-SKIP`） | 现有 tests.rs 仅复合条件 1/4 fixture，独立分类待验证 |
+| [llmskip-ratio-contract][r3] | [des-llmskip-ratio][r4] | floor ppm、零分母、足够宽/饱和整数 | 零 active、非整除、近上界 fixtures；核 CLI finalize 和 DEC-LLMSKIP-001/002；[testing-manual][r16]（同表首 `V-SKIP`） | 零分母/整数实现已定位，边界执行未证实 |
+| [llmskip-persistence][r5] | [des-llmskip-report][r6] | TraceCounts 字段、终态日志与 report.trace_counts 持久化 | 核 AC-1/2、runtime write_report_json；未来比较同 run stdout/report 字段和 active 分母；[testing-manual][r16]（同表首 `V-SKIP`） | 源码定义存在，未取得真实同 run artifact |
+| [llmskip-stress-output][r7] | [des-llmskip-stress][r8] | 单场景 summary/TSV 与 aggregate JSON/summary 字段 | 逐路径核 stress 提取和输出；未来同 fixture 比较实际四类文件键路径；[testing-manual][r16]（同表首 `V-SKIP`） | 字段位置已定位，未运行 stress 或证明序列化一致 |
+| [llmskip-stress-output][r7] | [des-llmskip-aggregate][r9] | 先 sum skipped/active 再算 ppm，不平均各场景；保留场景权重 | 不同 active 权重、非整除和近上界 fixtures；核 shell 与 Python aggregate JSON；[testing-manual][r16]（同表首 `V-SKIP`） | 求和实现已定位，整数溢出/浮点精度和两路等价未证实 |
+| [llmskip-fallback][r10] | [des-llmskip-fallback][r11] | 无 jq 时 Python/log 同口径；缺来源不冒充实际零 | 无 jq/无 Python、缺失/损坏 report、日志缺失、真实零 fixtures；比较三路字段和来源标记；[testing-manual][r16]（同表首 `V-SKIP`） | 默认 0 已定位，缺来源与真实零的完整诊断未证明 |
+| [llmskip-noninterference][r12] | [des-llmskip-noninterference][r13] | 不改决策、gate、阈值、Viewer UI，不增敏感输出 | 核 PRD Non-Goals / NFR-3 / Security 及只含 MD 的变更边界；原 gate 只读；[testing-manual][r16]（同表首 `V-SKIP`） | 本次无行为改动；不替全部运行链验收 |
+| [llmskip-regression][r14] | [des-llmskip-fixtures][r15] | 离线 fixtures 和演进回归，不以缺环境记 pass | S8 / test_tier_required 选择器见本设计 §13；将各 oracle 和实际命令/环境分别记录；[testing-manual][r16]（同表首 `V-SKIP`） | 现有单测未执行，不能代签全部计划 fixture 或真实模型 |
 
 
 <a id="des-llmskip-source-gaps"></a>
@@ -103,8 +103,25 @@
 
 ## 13. 验证执行边界与兼容决策
 
-真实 fixture 选择器为 `env -u RUSTC_WRAPPER cargo test -p oasis7_provider_tools --bin oasis7_llm_agent_demo --features test_tier_required tests::observe_trace_counts_llm_skipped_tick_ratio -- --exact`。该命令本次未执行，即使将来通过也仅证明上述复合 fixture。`bash -n scripts/llm-longrun-stress.sh` 仅为语法检查，不证明 fallback 或数值边界。S8 的 demo/report/stress 入口保留于 [testing-manual](../../../testing-manual.md)，不因纯文档变更启动 provider、长跑或改变 tier。
+真实 fixture 选择器为 `env -u RUSTC_WRAPPER cargo test -p oasis7_provider_tools --bin oasis7_llm_agent_demo --features test_tier_required tests::observe_trace_counts_llm_skipped_tick_ratio -- --exact`。该命令本次未执行，即使将来通过也仅证明上述复合 fixture。`bash -n scripts/llm-longrun-stress.sh` 仅为语法检查，不证明 fallback 或数值边界。S8 的 demo/report/stress 入口保留于 [testing-manual][r16]，不因纯文档变更启动 provider、长跑或改变 tier。
 
 待验证的独立 oracle：None-only、marker-only、双命中与普通请求；零分母、非整除及近上界；无 trace 的 active/skip 分离；report 序列化与终态日志一致；不同 active 权重先 sum 后 ratio；jq/Python/log 在无 jq、无 Python、report 缺失或损坏、实际全零时的来源诊断。源码额外 step-type-only 应由 owner 先确认语义，不能用现有复合测试替它作规范裁决。
 
 产品适用性：N/A；reason=本设计只固定 QA/debug 观测计数与离线文件消费，不改变玩家可见行为、Agent/provider 身份或 LLM 调度；scope=各承接行列明的局部工程机制。N/A 不取消技术验证义务。新增跳过路径仍先补判定与回归、同步所有消费者；数值与来源差距保持待核，不借 Agent 产品 ID 宣称实现覆盖。
+
+[r1]: llm-skip-tick-ratio-metric.prd.md#llmskip-classification
+[r2]: #des-llmskip-count
+[r3]: llm-skip-tick-ratio-metric.prd.md#llmskip-ratio-contract
+[r4]: #des-llmskip-ratio
+[r5]: llm-skip-tick-ratio-metric.prd.md#llmskip-persistence
+[r6]: #des-llmskip-report
+[r7]: llm-skip-tick-ratio-metric.prd.md#llmskip-stress-output
+[r8]: #des-llmskip-stress
+[r9]: #des-llmskip-aggregate
+[r10]: llm-skip-tick-ratio-metric.prd.md#llmskip-fallback
+[r11]: #des-llmskip-fallback
+[r12]: llm-skip-tick-ratio-metric.prd.md#llmskip-noninterference
+[r13]: #des-llmskip-noninterference
+[r14]: llm-skip-tick-ratio-metric.prd.md#llmskip-regression
+[r15]: #des-llmskip-fixtures
+[r16]: ../../../testing-manual.md

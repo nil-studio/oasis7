@@ -33,15 +33,15 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） |
 | --- | --- | --- |
-| [SC-1](observer-sync-source-mode.prd.md#sc-1) | 准确保留 dormant 负向边界，未来恢复须保留错误与一致性。 | [设计定位](#1-设计定位) |
-| [AC-1](observer-sync-source-mode.prd.md#ac-1) | 重新激活时提供非 DHT 策略枚举。 | [设计结构](#2-设计结构) |
-| [AC-2](observer-sync-source-mode.prd.md#ac-2) | 重新激活时实现 ObserverClient 模式接口、报告/结果/循环及 facade 导出。 | [设计结构](#2-设计结构) |
-| [AC-3](observer-sync-source-mode.prd.md#ac-3) | 保留历史目标模式集合，不把列表标题误作额外运行模式。 | [设计结构](#2-设计结构) |
-| [AC-4](observer-sync-source-mode.prd.md#ac-4) | NetworkOnly 仅走网络，失败直接返回。 | [设计结构](#2-设计结构) |
-| [AC-5](observer-sync-source-mode.prd.md#ac-5) | PathIndexOnly 仅走路径索引。 | [设计结构](#2-设计结构) |
-| [AC-6](observer-sync-source-mode.prd.md#ac-6) | NetworkThenPathIndex 仅在网络错误后回退。 | [设计结构](#2-设计结构) |
-| [AC-7](observer-sync-source-mode.prd.md#ac-7) | DHT 组合三模式保留原同步与一致性语义。 | [设计结构](#2-设计结构) |
-| [AC-8](observer-sync-source-mode.prd.md#ac-8) | 网络+DHT 报错才回退，二次失败保留两段诊断。 | [约束与边界](#4-约束与边界) |
+| [SC-1][r1] | 准确保留 dormant 负向边界，未来恢复须保留错误与一致性。 | [设计定位][r2] |
+| [AC-1](observer-sync-source-mode.prd.md#ac-1) | 重新激活时提供非 DHT 策略枚举。 | [设计结构][r3] |
+| [AC-2](observer-sync-source-mode.prd.md#ac-2) | 重新激活时实现 ObserverClient 模式接口、报告/结果/循环及 facade 导出。 | [设计结构][r3] |
+| [AC-3](observer-sync-source-mode.prd.md#ac-3) | 保留历史目标模式集合，不把列表标题误作额外运行模式。 | [设计结构][r3] |
+| [AC-4](observer-sync-source-mode.prd.md#ac-4) | NetworkOnly 仅走网络，失败直接返回。 | [设计结构][r3] |
+| [AC-5](observer-sync-source-mode.prd.md#ac-5) | PathIndexOnly 仅走路径索引。 | [设计结构][r3] |
+| [AC-6](observer-sync-source-mode.prd.md#ac-6) | NetworkThenPathIndex 仅在网络错误后回退。 | [设计结构][r3] |
+| [AC-7](observer-sync-source-mode.prd.md#ac-7) | DHT 组合三模式保留原同步与一致性语义。 | [设计结构][r3] |
+| [AC-8](observer-sync-source-mode.prd.md#ac-8) | 网络+DHT 报错才回退，二次失败保留两段诊断。 | [约束与边界][r4] |
 
 ## 3. 关键接口 / 入口
 
@@ -69,16 +69,22 @@
 
 ## 11. 验证与证据
 ### 11.1 验证映射表
-> **本表共用验证规则、evidence target 与未证明范围：** ① **验证选择与重接门槛：** 验证选择统一按 [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver)，源码审读与未来实际执行分别记录；`AC-1`–`AC-8` 当前逐项核对配对 PRD 历史策略与本文映射，未来 runtime 重接后按 S9A 选择适用 tier，新增并实际运行模式分发、成功/失败/回退与双错误的定向 Cargo 回归（当前无可执行旧模式 target，不借基础 flow 测试代签）；② **evidence target：** `同一候选的静态核对记录；未来实际命令、退出码、断言与适用环境分项记录`；③ **未证明范围：** `SC-1` 不证明当前模式 API 或端到端恢复，`AC-1`–`AC-8` 未实现的旧接口与行为仍待重新激活、不声明任何 tier 或 release 通过。
+> **本表共用验证规则、evidence target 与未证明范围：** ① **验证选择与重接门槛：** 验证选择统一按 [S9A 验证入口][r5]，源码审读与未来实际执行分别记录；`AC-1`–`AC-8` 当前逐项核对配对 PRD 历史策略与本文映射，未来 runtime 重接后按 S9A 选择适用 tier，新增并实际运行模式分发、成功/失败/回退与双错误的定向 Cargo 回归（当前无可执行旧模式 target，不借基础 flow 测试代签）；② **evidence target：** `同一候选的静态核对记录；未来实际命令、退出码、断言与适用环境分项记录`；③ **未证明范围：** `SC-1` 不证明当前模式 API 或端到端恢复，`AC-1`–`AC-8` 未实现的旧接口与行为仍待重新激活、不声明任何 tier 或 release 通过。
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 验证方法 / 精确来源 / candidate 与环境 |
 | --- | --- | --- | --- |
-| [SC-1](observer-sync-source-mode.prd.md#sc-1) | [设计定位](#1-设计定位) | 准确保留 dormant 负向边界，未来恢复须保留错误与一致性。 | 静态核对固定完整 tree、lib.rs 模块/facade 及 Cargo.toml 与当前基线（文档检查仅验证文本关系）；按 [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver) 分记 |
-| [AC-1](observer-sync-source-mode.prd.md#ac-1) | [设计结构](#2-设计结构) | 重新激活时提供非 DHT 策略枚举。 | [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver)（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
-| [AC-2](observer-sync-source-mode.prd.md#ac-2) | [设计结构](#2-设计结构) | 重新激活时实现 ObserverClient 模式接口、报告/结果/循环及 facade 导出。 | [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver)（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
-| [AC-3](observer-sync-source-mode.prd.md#ac-3) | [设计结构](#2-设计结构) | 保留历史目标模式集合，不把列表标题误作额外运行模式。 | [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver)（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
-| [AC-4](observer-sync-source-mode.prd.md#ac-4) | [设计结构](#2-设计结构) | NetworkOnly 仅走网络，失败直接返回。 | [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver)（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
-| [AC-5](observer-sync-source-mode.prd.md#ac-5) | [设计结构](#2-设计结构) | PathIndexOnly 仅走路径索引。 | [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver)（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
-| [AC-6](observer-sync-source-mode.prd.md#ac-6) | [设计结构](#2-设计结构) | NetworkThenPathIndex 仅在网络错误后回退。 | [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver)（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
-| [AC-7](observer-sync-source-mode.prd.md#ac-7) | [设计结构](#2-设计结构) | DHT 组合三模式保留原同步与一致性语义。 | [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver)（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
-| [AC-8](observer-sync-source-mode.prd.md#ac-8) | [约束与边界](#4-约束与边界) | 网络+DHT 报错才回退，二次失败保留两段诊断。 | [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver)（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
+| [SC-1][r1] | [设计定位][r2] | 准确保留 dormant 负向边界，未来恢复须保留错误与一致性。 | 静态核对固定完整 tree、lib.rs 模块/facade 及 Cargo.toml 与当前基线（文档检查仅验证文本关系）；按 [S9A 验证入口][r5] 分记 |
+| [AC-1](observer-sync-source-mode.prd.md#ac-1) | [设计结构][r3] | 重新激活时提供非 DHT 策略枚举。 | [S9A 验证入口][r5]（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
+| [AC-2](observer-sync-source-mode.prd.md#ac-2) | [设计结构][r3] | 重新激活时实现 ObserverClient 模式接口、报告/结果/循环及 facade 导出。 | [S9A 验证入口][r5]（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
+| [AC-3](observer-sync-source-mode.prd.md#ac-3) | [设计结构][r3] | 保留历史目标模式集合，不把列表标题误作额外运行模式。 | [S9A 验证入口][r5]（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
+| [AC-4](observer-sync-source-mode.prd.md#ac-4) | [设计结构][r3] | NetworkOnly 仅走网络，失败直接返回。 | [S9A 验证入口][r5]（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
+| [AC-5](observer-sync-source-mode.prd.md#ac-5) | [设计结构][r3] | PathIndexOnly 仅走路径索引。 | [S9A 验证入口][r5]（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
+| [AC-6](observer-sync-source-mode.prd.md#ac-6) | [设计结构][r3] | NetworkThenPathIndex 仅在网络错误后回退。 | [S9A 验证入口][r5]（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
+| [AC-7](observer-sync-source-mode.prd.md#ac-7) | [设计结构][r3] | DHT 组合三模式保留原同步与一致性语义。 | [S9A 验证入口][r5]（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
+| [AC-8](observer-sync-source-mode.prd.md#ac-8) | [约束与边界][r4] | 网络+DHT 报错才回退，二次失败保留两段诊断。 | [S9A 验证入口][r5]（当前 PRD/设计静态核对；重接后执行本项定向 Cargo 回归） |
+
+[r1]: observer-sync-source-mode.prd.md#sc-1
+[r2]: #1-设计定位
+[r3]: #2-设计结构
+[r4]: #4-约束与边界
+[r5]: ../../../testing-manual.md#s9a-gwsc-qa-receiver

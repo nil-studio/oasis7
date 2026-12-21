@@ -3,7 +3,7 @@
 - 主责：`gameplay_designer` 维护内容用途与组合说明；Runtime、WASM 构建和相应领域 owner 维护规则、工件及消费者；制作与 QA 负责交接和核查。
 - 生命周期：`active`。本文组织现有内容，不新增玩法、默认世界选择、模块发布或激活授权。
 - 源审读基线：`a23bc41943893da72dbbd78df65214a8a0ae964c`。目录和参数是该版本的可复核内容快照，运行采用情况须另绑定实际候选与世界。
-- 上游：[游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)、[非代码交付索引](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-deliverable-index)。操作方法见[配套手册](builtin-wasm-content-delivery.manual.md#scope)。
+- 上游：[游戏设计领域覆盖][r1]、[非代码交付索引][r2]。操作方法见[配套手册](builtin-wasm-content-delivery.manual.md#scope)。
 
 ## 1. 问题、目标与范围
 
@@ -11,7 +11,7 @@
 
 本文补齐 GD-06／GD-07 中现有 builtin 源内容的可读目录、有效默认、组合差异和生产交接。范围是 37 个 canonical builtin module ID，以及独立的 `local_test_provider`；目录中的 source、artifact、注册、激活、领域结果和玩家可用分别取证。它不是“37 项已经采用的玩家功能”，也不据此宣布 GD-06／GD-07 或全游戏设计完成。
 
-四个碎片场景继续使用[场景内容交付](../../world-simulator/scenario/asteroid-scenario-content-delivery.design.md#scenario-content-catalog)，native 的 2 类工厂／11 配方继续使用[原工业内容目录](industrial-native-content-delivery.design.md#native-content-catalog)。其他 scenario JSON 的工程用途沿[场景文件矩阵](../../world-simulator/scenario/scenario-files.prd.md)，不改称玩家关卡。正式统一 seed、starter、首 Agent 落点和正式业务记录仍沿[统一初态决策](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-decision-profile)。
+四个碎片场景继续使用[场景内容交付](../../world-simulator/scenario/asteroid-scenario-content-delivery.design.md#scenario-content-catalog)，native 的 2 类工厂／11 配方继续使用[原工业内容目录][r3]。其他 scenario JSON 的工程用途沿[场景文件矩阵](../../world-simulator/scenario/scenario-files.prd.md)，不改称玩家关卡。正式统一 seed、starter、首 Agent 落点和正式业务记录仍沿[统一初态决策][r4]。
 
 ## 2. 上游约束与职责
 
@@ -19,12 +19,12 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 对当前有界源集合逐项说明身份、用途与内容边界，保留已完整的相邻设计 | [内容目录](#builtin-content-catalog) | 原 manifest 映射、Gameplay 与相邻内容 owner | 产品层 N/A；理由：整理已有源内容；范围：目录与来源关系。不宣布 38 个包等于 38 个玩家功能或正式采纳。 |
-| [非代码交付索引](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-deliverable-index)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 可读参数、标签、profile 与真实规则消费者分开，含拒绝和未覆盖能力 | [内容语义与有效默认](#builtin-content-semantics) | M1／M4／M5 原规则、模板和领域消费者 | 产品层 N/A；理由：解释现有内容规格；范围：本目录参数与关联。不调整经济、能力、品质或治理规则。 |
-| [候选内容组合](../../engineering/doc-governance/doc-structure-standard.design.md#content-candidate-composition)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 区分可调用安装组合、有效初态、实际调用者和世界采用证据 | [组合与采用](#builtin-composition) | Runtime bootstrap、原模块生命周期、所选世界 | 产品层 N/A；理由：识别现有组合；范围：内容与消费关联。不决定正式初态，不把 fixture 当正式接入路径。 |
-| [非代码交付索引](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-deliverable-index)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 交接可编辑源、共享输入、导出身份、来源与消费者边界 | [制作交接](#builtin-delivery-handoff) | 内容作者、构建／发行维护者与接收方 | 产品层 N/A；理由：制作交接；范围：本专题材料。不新增 builder、许可或发布审批规则。 |
-| [候选内容组合](../../engineering/doc-governance/doc-structure-standard.design.md#content-candidate-composition)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 单项参数、共享模板或默认 profile 变化后定位受影响内容与候选 | [变更传播](#builtin-content-change) | 原 source closure／identity authority、领域 owner | 产品层 N/A；理由：内容变更关联；范围：受影响项与验收。不授权热替换、重算历史或已有世界迁移。 |
-| [规模化制作证据](../../engineering/doc-governance/product-documentation-standard.design.md#content-scale-evidence)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 区分参数型、规则型、组合型工作，取得适用制作与复验样本 | [生产与质量](#builtin-production) | 制作 owner、专业作者、集成与 QA；原成本模型 | 产品层 N/A；理由：生产安排；范围：该内容集合的质量与产能输入。不把包数换算为工期或预算。 |
+| [游戏设计领域覆盖][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 对当前有界源集合逐项说明身份、用途与内容边界，保留已完整的相邻设计 | [内容目录][r5] | 原 manifest 映射、Gameplay 与相邻内容 owner | 产品层 N/A；理由：整理已有源内容；范围：目录与来源关系。不宣布 38 个包等于 38 个玩家功能或正式采纳。 |
+| [非代码交付索引][r2]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 可读参数、标签、profile 与真实规则消费者分开，含拒绝和未覆盖能力 | [内容语义与有效默认][r6] | M1／M4／M5 原规则、模板和领域消费者 | 产品层 N/A；理由：解释现有内容规格；范围：本目录参数与关联。不调整经济、能力、品质或治理规则。 |
+| [候选内容组合][r7]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 区分可调用安装组合、有效初态、实际调用者和世界采用证据 | [组合与采用][r8] | Runtime bootstrap、原模块生命周期、所选世界 | 产品层 N/A；理由：识别现有组合；范围：内容与消费关联。不决定正式初态，不把 fixture 当正式接入路径。 |
+| [非代码交付索引][r2]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 交接可编辑源、共享输入、导出身份、来源与消费者边界 | [制作交接][r9] | 内容作者、构建／发行维护者与接收方 | 产品层 N/A；理由：制作交接；范围：本专题材料。不新增 builder、许可或发布审批规则。 |
+| [候选内容组合][r7]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 单项参数、共享模板或默认 profile 变化后定位受影响内容与候选 | [变更传播][r10] | 原 source closure／identity authority、领域 owner | 产品层 N/A；理由：内容变更关联；范围：受影响项与验收。不授权热替换、重算历史或已有世界迁移。 |
+| [规模化制作证据][r11]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 区分参数型、规则型、组合型工作，取得适用制作与复验样本 | [生产与质量][r12] | 制作 owner、专业作者、集成与 QA；原成本模型 | 产品层 N/A；理由：生产安排；范围：该内容集合的质量与产能输入。不把包数换算为工期或预算。 |
 
 ### 2.2 既有专业合同与技术依赖
 
@@ -33,10 +33,10 @@
 | 原 authority | 本文消费的边界 |
 | --- | --- |
 | [默认模块的安装、治理与兼容](../../world-runtime/module/agent-default-modules.prd.md#agent-default-modules-install-governance-compatibility)及其[设计](../../world-runtime/module/agent-default-modules.design.md#4-约束与边界) | power 先于可选 default package，安装走原治理路径；七类目标能力与当前 helper 安装集合分开。 |
-| [工业领域计算](../../world-simulator/m4/industrial-resource-flow-contract.design.md#industrial-quote-calculation-design)、[方案绑定](../../world-simulator/m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)、[产物 stack 准入合同](../../world-simulator/m4/industrial-resource-flow-contract.design.md#known-product-stack-admission) | 领域材料、有效 profile、真实账本、报价／提交与完成验证分别取证。内容目录不另定扣费、预检或恢复规则。 |
-| [战争政治数值基线](gameplay-war-politics-mvp-baseline.design.md#目标)、[区域冲突产品边界](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)、[公共决策边界](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001) | 现有 M5 结算内容与未来区域控制、软赛季、宪制执行等承诺分别判断，不靠同名模块扩张覆盖。 |
+| [工业领域计算](../../world-simulator/m4/industrial-resource-flow-contract.design.md#industrial-quote-calculation-design)、[方案绑定](../../world-simulator/m4/industrial-resource-flow-contract.design.md#starter-quote-submit-binding)、[产物 stack 准入合同][r13] | 领域材料、有效 profile、真实账本、报价／提交与完成验证分别取证。内容目录不另定扣费、预检或恢复规则。 |
+| [战争政治数值基线][r14]、[区域冲突产品边界](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)、[公共决策边界](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001) | 现有 M5 结算内容与未来区域控制、软赛季、宪制执行等承诺分别判断，不靠同名模块扩张覆盖。 |
 | [WASM 输入闭包](../../world-runtime/wasm/wasm-deterministic-build-pipeline.design.md#build-source-input-rule)、[materialization](../../world-runtime/wasm/wasm-deterministic-build-pipeline.design.md#build-materialization-contract)、[发行政策](../../world-runtime/wasm/wasm-deterministic-build-pipeline.design.md#build-release-policy-contract)、[工件与版本绑定](../../p2p/consensus/builtin-wasm-identity-consensus.design.md#builtin-artifact-version-binding) | 源、共享模板、receipt、实际 WASM hash、identity 与治理版本各自有主责；目录不替代这些事实，不补造生产构建或激活证据。 |
-| [模块治理与生命周期](../../world-runtime/module/module-lifecycle.md#module-governance-and-compatibility)、[制作来源与权利](content-production-and-rights.design.md#source-and-rights)、[成本与容量](content-production-and-rights.design.md#cost-and-capacity) | ABI／沙箱、状态、持久化、权限、恢复、来源和成本沿原合同。本文没有改变这些技术义务，也不新增平行台账。 |
+| [模块治理与生命周期](../../world-runtime/module/module-lifecycle.md#module-governance-and-compatibility)、[制作来源与权利][r15]、[成本与容量][r16] | ABI／沙箱、状态、持久化、权限、恢复、来源和成本沿原合同。本文没有改变这些技术义务，也不新增平行台账。 |
 
 ## 3. 当前内容与参数目录
 
@@ -66,7 +66,7 @@
 | `m1.memory.core`：[源](../../../crates/oasis7_builtin_wasm_modules/m1_memory_core/src/lib.rs) | 保存受识别领域事件的时间、标签和可选 Agent ID；保留最近 256 项 | default 四项之一；是模块事件摘要，不能代签完整 LLM 记忆、玩家日志或任意历史检索。 |
 | `m1.storage.cargo`：[源](../../../crates/oasis7_builtin_wasm_modules/m1_storage_cargo/src/lib.rs) | 处理 `BodyInterfaceExpanded`／`BodyInterfaceExpandRejected`，记录消耗道具计数、Agent 扩容级别和拒绝次数 | default 四项之一；当前源没有因此提供完整实体货物清单、体积容量和搬运链。 |
 | `m1.power.radiation_harvest`：[源](../../../crates/oasis7_builtin_wasm_modules/m1_power_radiation_harvest/src/lib.rs) | 跟踪注册／移动位置；在有效动作输入时，对已知 Agent 私有 level 加入位置相关的 1 或 2，发出 `power.radiation_harvest` | power 两项之一；源码 helper 名含 per_tick，但当前 bootstrap 订阅 PreAction，不据此称每个世界 tick 自动给世界 Electricity 入账。 |
-| `m1.power.storage`：[源](../../../crates/oasis7_builtin_wasm_modules/m1_power_storage/src/lib.rs) | 注册事件初始 level 6、容量 12；移动规则及成功移动事件的私有电量结算，带 `last_settled_event_id` | power 两项之一；基线 bootstrap 选择 0.2.0 并检查对应 artifact／历史状态。event era 与状态迁移约束见实际 [bootstrap](../../../crates/oasis7_runtime/src/world/bootstrap_power.rs)，不承诺任意旧世界可直接激活。 |
+| `m1.power.storage`：[源](../../../crates/oasis7_builtin_wasm_modules/m1_power_storage/src/lib.rs) | 注册事件初始 level 6、容量 12；移动规则及成功移动事件的私有电量结算，带 `last_settled_event_id` | power 两项之一；基线 bootstrap 选择 0.2.0 并检查对应 artifact／历史状态。event era 与状态迁移约束见实际 [bootstrap][r17]，不承诺任意旧世界可直接激活。 |
 
 这些模块的私有 state、规则 emit 和世界 Electricity／Data 余额不是一个账本。source 中的默认空状态也不能证明给已有 Agent 自动重建过全部历史；已有世界的初始化、事件补齐和迁移仍由原生命周期验证。完整机体槽位、接口扩容物来源及实体 cargo 的设计责任保留在[默认能力 PRD](../../world-runtime/module/agent-default-modules.prd.md)，不以包名结清。
 
@@ -80,7 +80,7 @@ Factory 模块共用 [factory template](../../../crates/oasis7_builtin_wasm_modu
 | `m4.factory.smelter.mk1` / `factory.smelter.mk1` | structural_frame 12、heat_coil 4、refractory_brick 6；最低 power 6；duration 1 tick | [Smelter 源](../../../crates/oasis7_builtin_wasm_modules/m4_factory_smelter_mk1/src/lib.rs)。与 native 同名种类的来源和账本仍按原工业设计区分。 |
 | `m4.factory.assembler.mk1` / `factory.assembler.mk1` | structural_frame 8、iron_ingot 10、copper_wire 8；最低 power 8；duration 1 tick | [Assembler 源](../../../crates/oasis7_builtin_wasm_modules/m4_factory_assembler_mk1/src/lib.rs)。建造 accepted 不是工厂已在世界投产。 |
 
-11 份 Recipe 共用 [recipe template](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_recipe_module_template.rs)，返回 `economy.recipe_execution_plan`。module ID 去掉开头 `m4.` 后就是该行的 `RECIPE_ID`；不能把 module ID 直接当 recipe ID。精确每批 consume／produce／byproducts／power 继续由各源常量拥有，其读者关系沿[原 11 配方目录](industrial-native-content-delivery.design.md#native-content-catalog)，这里不再维护一份配比权威。
+11 份 Recipe 共用 [recipe template](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_recipe_module_template.rs)，返回 `economy.recipe_execution_plan`。module ID 去掉开头 `m4.` 后就是该行的 `RECIPE_ID`；不能把 module ID 直接当 recipe ID。精确每批 consume／produce／byproducts／power 继续由各源常量拥有，其读者关系沿[原 11 配方目录][r3]，这里不再维护一份配比权威。
 
 | module ID | 可编辑源 | 默认 recipe profile 的 stage / preferred tags |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ Product 数量为 8，不等于每种材料都有 validator。copper_wire、poly
 
 ### 3.4 M4 profile：安装时的默认值和实际采用值
 
-默认值的编辑真值是 [`bootstrap_economy.rs`](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs)，不是上述 WASM 常量。`install_m4_profile_catalog_defaults` 按 key **仅补缺失项**：已有 profile 保留。当前缺省集合有 23 MaterialProfile、10 ProductProfile 和 11 RecipeProfile；有 profile 不意味着库存、工厂或其关联模块已经存在。
+默认值的编辑真值是 [`bootstrap_economy.rs`][r18]，不是上述 WASM 常量。`install_m4_profile_catalog_defaults` 按 key **仅补缺失项**：已有 profile 保留。当前缺省集合有 23 MaterialProfile、10 ProductProfile 和 11 RecipeProfile；有 profile 不意味着库存、工厂或其关联模块已经存在。
 
 | MaterialProfile 的 kind | tier / category | stack_limit | transport_loss_class |
 | --- | --- | ---: | --- |
@@ -133,7 +133,7 @@ Product 数量为 8，不等于每种材料都有 validator。copper_wire、poly
 | factory_core, relay_tower_kit, grid_buffer_pack | 5 / infrastructure | 100 | Medium |
 | hardware_part | 3 / component | 500 | Low |
 
-这些默认 MaterialProfile 的 `decay_bps_per_tick=0`；default_priority 均为 Standard，只有 hardware_part 为 Urgent。profile 的 stack_limit 与 active Product validator 的上限是不同来源。例如 logistics_drone 的两个默认数字分别为 200 和 32，不能任选较大值，也不能宣称发生数值冲突就自动同步。产物验证按实际所选 validator；可信预检、未知限制和历史任务继续沿[原 stack 准入合同](../../world-simulator/m4/industrial-resource-flow-contract.design.md#known-product-stack-admission)验证。
+这些默认 MaterialProfile 的 `decay_bps_per_tick=0`；default_priority 均为 Standard，只有 hardware_part 为 Urgent。profile 的 stack_limit 与 active Product validator 的上限是不同来源。例如 logistics_drone 的两个默认数字分别为 200 和 32，不能任选较大值，也不能宣称发生数值冲突就自动同步。产物验证按实际所选 validator；可信预检、未知限制和历史任务继续沿[原 stack 准入合同][r13]验证。
 
 | ProductProfile 的 product_id | role_tag | unlock_stage | tradable | 每个主产出单位的 maintenance_sink |
 | --- | --- | --- | --- | --- |
@@ -156,7 +156,7 @@ RecipeProfile 的 11 个 stage／preferred tags 已在 §3.3 列出，默认 sub
 
 | module ID 与可编辑源 | 当前消费的内容与结果 | 参数／未覆盖边界 |
 | --- | --- | --- |
-| `m5.gameplay.war.core`：[源](../../../crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/lib.rs) | 跟踪联盟、战争、声望及疲劳；到期输出 WarConclude 与参与者结果 | 当前评分包含 fatigue/4，区别于 core fallback；成本、时长、强度与结算数值由[战争政治基线](gameplay-war-politics-mvp-baseline.design.md#目标)拥有。不是区域占领、摧毁或恢复项目交付证明。 |
+| `m5.gameplay.war.core`：[源](../../../crates/oasis7_builtin_wasm_modules/m5_gameplay_war_core/src/lib.rs) | 跟踪联盟、战争、声望及疲劳；到期输出 WarConclude 与参与者结果 | 当前评分包含 fatigue/4，区别于 core fallback；成本、时长、强度与结算数值由[战争政治基线][r14]拥有。不是区域占领、摧毁或恢复项目交付证明。 |
 | `m5.gameplay.governance.council`：[源](../../../crates/oasis7_builtin_wasm_modules/m5_gameplay_governance_council/src/lib.rs) | 跟踪 proposal opened／vote cast／finalized；到 closes_at 依 quorum、pass_bps 和重投后的 tally 输出 GovernanceFinalize | 处理普通票局；通过结果不自动成为宪制执行、区域收费或技术 manifest 激活。 |
 | `m5.gameplay.crisis.cycle`：[源](../../../crates/oasis7_builtin_wasm_modules/m5_gameplay_crisis_cycle/src/lib.rs) | 输出 CrisisSpawn／CrisisTimeout；当前类型为 supply_shock、solar_storm、network_outage、governance_deadlock | 初始自动间隔 8 ticks；超时 streak 影响后续间隔、severity、期限和惩罚，不能全部按固定 8/6 ticks 宣传。类型标签不证明各自完整视听、任务或恢复体验。 |
 | `m5.gameplay.economic.overlay`：[源](../../../crates/oasis7_builtin_wasm_modules/m5_gameplay_economic_overlay/src/lib.rs) | 对危机成功、合约结算和过期作反馈，向 resilience／economy／reliability 轨道输出 MetaGrant；记录合约去重和连续成功 | `system.economic.overlay` 是当前输出 operator；不是玩家可自由发行积分、币或合约的授权。 |
@@ -171,10 +171,10 @@ RecipeProfile 的 11 个 stage／preferred tags 已在 §3.3 列出，默认 sub
 
 | helper 与源 | 成功执行时请求的内容组合 | 有效初态与限制 |
 | --- | --- | --- |
-| `install_m1_power_bootstrap_modules`：[源](../../../crates/oasis7_runtime/src/world/bootstrap_power.rs) | radiation_harvest + power.storage，共 2 项 | 先核 storage 版本工件及适用历史 state；不是填满每个 Agent 世界 Electricity。 |
+| `install_m1_power_bootstrap_modules`：[源][r17] | radiation_harvest + power.storage，共 2 项 | 先核 storage 版本工件及适用历史 state；不是填满每个 Agent 世界 Electricity。 |
 | `install_m1_agent_default_modules`：同源 | sensor + mobility + memory + cargo，共 4 项 | 没有 body.core，也没有三项独立 rule；不是七目标能力全装。 |
 | `install_m1_scenario_bootstrap_modules`：同源 | power 先执行，再按 `install_default_module_package` 安装四项；默认开关为 true | 空白初态成功时覆盖 6 或 2 项。false 只是不执行这次四项安装，不删除世界里已有的四项。 |
-| `install_m4_economy_bootstrap_modules`：[源](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs) | 先补缺省 profile，再处理 22 项模块 | profiles 不是材料赠送；已有 profile 不重置。后续 artifact／治理步骤失败不能推断先前 profile 写入已整体回滚。 |
+| `install_m4_economy_bootstrap_modules`：[源][r18] | 先补缺省 profile，再处理 22 项模块 | profiles 不是材料赠送；已有 profile 不重置。后续 artifact／治理步骤失败不能推断先前 profile 写入已整体回滚。 |
 | `install_m5_gameplay_bootstrap_modules`：[源](../../../crates/oasis7_runtime/src/world/bootstrap_gameplay.rs) | 5 个 M5 Gameplay 模块 | 当前按 Tick + PostEvent domain.* 订阅；已有 private state／实例和恢复条件独立核对。 |
 | `install_gameplay_scenario_bootstrap_modules`：同源 | 依次 M1 scenario → M4 → M5 | 无额外模块的适用初态且全部成功时，true 覆盖 33 项，false 覆盖 29 项；这不是世界模块总数上限、原子事务承诺或正式发行默认。 |
 
@@ -209,7 +209,7 @@ M4 则须固定所选 factory／recipe／validator 以及有效 profile。Native
 | 规则规格 | 采用的原数值／领域设计；本批改动前后参数、有效 profile 和 stage／tags 关系；未改动规则不另抄一套。 |
 | 构建与工件 | 原构建流程产生的 receipt、source/build/identity、实际 WASM hash 和适用 release 记录。按原输入闭包处理包外模板与依赖，不能只散列单个 lib.rs。 |
 | 世界与消费者 | 目标 world／候选、manifest 及版本、注册／active／实例状态、有效 profile、实际入口与消费结果；尚未采用就明确停在源或构建材料阶段。 |
-| 来源与继续编辑 | 原作者／取得来源、适用许可与 notice、所需编辑工具和依赖；沿[来源与权利](content-production-and-rights.design.md#source-and-rights)核实，不用 Git 作者或根 LICENSE 替代逐项来源。 |
+| 来源与继续编辑 | 原作者／取得来源、适用许可与 notice、所需编辑工具和依赖；沿[来源与权利][r15]核实，不用 Git 作者或根 LICENSE 替代逐项来源。 |
 | 质量与恢复 | 对应手册条目、正负例和实际结果；涉及旧 state、运行中任务或回放时由原 owner 提供兼容／恢复证据，不只交新空白世界样本。 |
 
 源包和原 templates 是本专题已经定位的实际内容源。本文没有生成新的 WASM、identity、receipt 或授权材料；这些交付物按真正采用阶段从原流程取得。生产 builder、远程 hash 验证、本地 materializer fallback 与生产 release policy 的边界保持原设计，不把其中一处检查当成完整生产发布闭环。
@@ -238,7 +238,7 @@ M4 则须固定所选 factory／recipe／validator 以及有效 profile。Native
 | 共享规则型 | 三类 M4 template；M1 私有状态；M5 生命周期 | 列出真实受影响包；读写 state／事件和拒绝路径有专业 owner；独立审阅具有相应 Runtime／领域能力。 |
 | 组合型 | M1 toggle、M4 profile 补缺、M5 部分集合 | 新／旧世界、已有 profile、未激活、部分失败与实际正式入口分别检查；不由单模块样本外推。 |
 
-首次建立闭包、工具和方法，重复制作、集成、验证、返工、维护及等待分别沿[成本与容量](content-production-and-rights.design.md#cost-and-capacity)取证。先取得适用的参数型和有状态／组合型样本，再估算相同复杂度的剩余批次；未取得样本时只报告估算范围及缺失输入。外包可以承接有明确规格的材料，内部仍负责规则裁决、工件／消费者接收和来源核验；本设计不据此决定人员、采购或工期。
+首次建立闭包、工具和方法，重复制作、集成、验证、返工、维护及等待分别沿[成本与容量][r16]取证。先取得适用的参数型和有状态／组合型样本，再估算相同复杂度的剩余批次；未取得样本时只报告估算范围及缺失输入。外包可以承接有明确规格的材料，内部仍负责规则裁决、工件／消费者接收和来源核验；本设计不据此决定人员、采购或工期。
 
 ## 11. 验证设计与可追溯性
 
@@ -246,15 +246,34 @@ M4 则须固定所选 factory／recipe／validator 以及有效 profile。Native
 
 | 上游 requirement / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source、scenario/layer、candidate/environment | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [游戏设计领域覆盖](../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [内容目录](#builtin-content-catalog) | 有界源集合与 ID、用途一一可定位，保留已完整相邻设计 | [BC-CATALOG](builtin-wasm-content-delivery.manual.md#bc-catalog)；固定源 commit 的静态集合、源码常量和映射核对 | 原 PR 的 commit、实际集合差异、37+1 分类结果 | 静态目录不证明工件、正式采用或全部游戏内容。 |
-| [非代码交付索引](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-deliverable-index)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [内容语义与有效默认](#builtin-content-semantics) | 参数、标签、profile 和消费者准确，正负例不跨层冒领 | [BC-CONTENT](builtin-wasm-content-delivery.manual.md#bc-content)；固定源参数核对与可执行语义读审；运行场景独立标记 | 逐项源／参数输出、反例判断、适用层与未验证项 | 文档审查不代签数值平衡、实际 Runtime／WASM 结果或完整玩家能力。 |
-| [候选内容组合](../../engineering/doc-governance/doc-structure-standard.design.md#content-candidate-composition)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [组合与采用](#builtin-composition) | helper 组合、有效初态和实际世界采用分别取证 | [BC-COMPOSITION](builtin-wasm-content-delivery.manual.md#bc-composition)；调用者检索、新旧初态与 M5 部分集合场景 | 原 PR 的检索范围；实际候选的有效 profile／manifest／结果 | 测试定义不证明正式入口已采用；未执行场景不标通过。 |
-| [非代码交付索引](../../engineering/doc-governance/doc-structure-standard.design.md#non-code-deliverable-index)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [制作交接](#builtin-delivery-handoff) | 编辑源、共享输入、工件和消费者可追，来源和授权不被替代 | [BC-HANDOFF](builtin-wasm-content-delivery.manual.md#bc-handoff)；以真实一项内容和所声明交付阶段逐项接收 | 原制作／构建／采用记录，缺失项与阶段结论 | 单个完整包不证明其余包、许可审清或生产发布完成。 |
-| [候选内容组合](../../engineering/doc-governance/doc-structure-standard.design.md#content-candidate-composition)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [变更传播](#builtin-content-change) | 改动能定位真实依赖、数值层和适用旧状态 | [BC-CHANGE](builtin-wasm-content-delivery.manual.md#bc-change)；drone 现有参数关系、模板和默认 profile 三类变更推演 | 影响集合及保留边界；真实变更时的新旧版本／候选证据 | 推演不构成数值变更、构建、激活或迁移授权。 |
-| [规模化制作证据](../../engineering/doc-governance/product-documentation-standard.design.md#content-scale-evidence)；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [生产与质量](#builtin-production) | 适用复杂度、角色、样本和维护成本可核 | [BC-PRODUCTION](builtin-wasm-content-delivery.manual.md#bc-production)；原生产模型下的代表样本与容量复核 | 实际制作记录、范围取舍、角色投入和估算依据 | 未取得样本不宣称规模化产能；源码数不能证明预算。 |
+| [游戏设计领域覆盖][r1]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [内容目录][r5] | 有界源集合与 ID、用途一一可定位，保留已完整相邻设计 | [BC-CATALOG](builtin-wasm-content-delivery.manual.md#bc-catalog)；固定源 commit 的静态集合、源码常量和映射核对 | 原 PR 的 commit、实际集合差异、37+1 分类结果 | 静态目录不证明工件、正式采用或全部游戏内容。 |
+| [非代码交付索引][r2]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [内容语义与有效默认][r6] | 参数、标签、profile 和消费者准确，正负例不跨层冒领 | [BC-CONTENT](builtin-wasm-content-delivery.manual.md#bc-content)；固定源参数核对与可执行语义读审；运行场景独立标记 | 逐项源／参数输出、反例判断、适用层与未验证项 | 文档审查不代签数值平衡、实际 Runtime／WASM 结果或完整玩家能力。 |
+| [候选内容组合][r7]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [组合与采用][r8] | helper 组合、有效初态和实际世界采用分别取证 | [BC-COMPOSITION](builtin-wasm-content-delivery.manual.md#bc-composition)；调用者检索、新旧初态与 M5 部分集合场景 | 原 PR 的检索范围；实际候选的有效 profile／manifest／结果 | 测试定义不证明正式入口已采用；未执行场景不标通过。 |
+| [非代码交付索引][r2]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [制作交接][r9] | 编辑源、共享输入、工件和消费者可追，来源和授权不被替代 | [BC-HANDOFF](builtin-wasm-content-delivery.manual.md#bc-handoff)；以真实一项内容和所声明交付阶段逐项接收 | 原制作／构建／采用记录，缺失项与阶段结论 | 单个完整包不证明其余包、许可审清或生产发布完成。 |
+| [候选内容组合][r7]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [变更传播][r10] | 改动能定位真实依赖、数值层和适用旧状态 | [BC-CHANGE](builtin-wasm-content-delivery.manual.md#bc-change)；drone 现有参数关系、模板和默认 profile 三类变更推演 | 影响集合及保留边界；真实变更时的新旧版本／候选证据 | 推演不构成数值变更、构建、激活或迁移授权。 |
+| [规模化制作证据][r11]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [生产与质量][r12] | 适用复杂度、角色、样本和维护成本可核 | [BC-PRODUCTION](builtin-wasm-content-delivery.manual.md#bc-production)；原生产模型下的代表样本与容量复核 | 实际制作记录、范围取舍、角色投入和估算依据 | 未取得样本不宣称规模化产能；源码数不能证明预算。 |
 
 ## 12. 决策与剩余边界
 
 本设计选择在原 module ID／manifest 上加可读内容解释，保留原规则和构建 authority，避免以同名内容制造第二套数值或发布规则。源目录这一层可以独立交付；它为制作和审阅提供完整的 37+1 有界集合，并使未实现能力、正式采用和实际验证各有明确落点。
 
-正式统一初态的[四项设计选择及实施边界](../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-decision-profile)已明确；真实初始工件、正式写端与消费者接线仍待交付和验证。其他仍由原主责解决的事项包括：正式入口是否采用哪套模块／profile、默认机体／实体 cargo 等目标能力、M5 产品承诺的实现与玩家反馈、旧 state 的具体迁移、生产构建／工件长期可用性，以及适用来源与实际产能材料。它们不是缺一张目录表就能消除的空白，也不能在本专题收尾时改写为已完成。
+正式统一初态的[四项设计选择及实施边界][r4]已明确；真实初始工件、正式写端与消费者接线仍待交付和验证。其他仍由原主责解决的事项包括：正式入口是否采用哪套模块／profile、默认机体／实体 cargo 等目标能力、M5 产品承诺的实现与玩家反馈、旧 state 的具体迁移、生产构建／工件长期可用性，以及适用来源与实际产能材料。它们不是缺一张目录表就能消除的空白，也不能在本专题收尾时改写为已完成。
+
+[r1]: ../../engineering/doc-governance/product-documentation-standard.design.md#game-design-coverage
+[r2]: ../../engineering/doc-governance/doc-structure-standard.design.md#non-code-deliverable-index
+[r3]: industrial-native-content-delivery.design.md#native-content-catalog
+[r4]: ../../world-simulator/scenario/unified-world-seed-fragment-runtime.design.md#unified-decision-profile
+[r5]: #builtin-content-catalog
+[r6]: #builtin-content-semantics
+[r7]: ../../engineering/doc-governance/doc-structure-standard.design.md#content-candidate-composition
+[r8]: #builtin-composition
+[r9]: #builtin-delivery-handoff
+[r10]: #builtin-content-change
+[r11]: ../../engineering/doc-governance/product-documentation-standard.design.md#content-scale-evidence
+[r12]: #builtin-production
+[r13]: ../../world-simulator/m4/industrial-resource-flow-contract.design.md#known-product-stack-admission
+[r14]: gameplay-war-politics-mvp-baseline.design.md#目标
+[r15]: content-production-and-rights.design.md#source-and-rights
+[r16]: content-production-and-rights.design.md#cost-and-capacity
+[r17]: ../../../crates/oasis7_runtime/src/world/bootstrap_power.rs
+[r18]: ../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs

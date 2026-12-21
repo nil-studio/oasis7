@@ -436,7 +436,7 @@ WASM 输出仅是 intent。Runtime 从不可变世界基线选择 activation、�
 ## 5. 关键运行流程
 <a id="sr2-pending-contract"></a>
 ### PendingIntentV1 与 IntentDecisionV1：目标单一字段 authority
-共享类型与 canonical profile 引用 [interface types](../wasm/wasm-interface.md#sr2-types)。字段均 required，只有带 `?` 的字段可省略；禁止 null、unknown property/version/enum。
+共享类型与 canonical profile 引用 [interface types][r1]。字段均 required，只有带 `?` 的字段可省略；禁止 null、unknown property/version/enum。
 
 `PendingIntentV1={schema_version:"PendingIntentV1",scope:WorldScopeV1,intent_id:Id,request_hash:Hash32,payload_hash:Hash32,subject_id:Id,target_hash:Hash32,lineage_id:Id,member_generation:U64,relation:original|linked_replacement|withdrawal|independent,exclusive_set_id?:Id,predecessor_intent_id?:Id,predecessor_request_hash?:Hash32,compatibility_declaration_hash:Hash32,accepted_position:JournalPositionV1,expiry_boundary?:U64,disposition:pending}`。
 
@@ -464,7 +464,7 @@ canonical order 的第一个成功有效 receipt 事务同时发布 winner 与 e
 
 收到相同原签名请求时先核原身份和去重关系，重用已保存的 admitted generation、hash 和状态。入队持久化不预占世界资源、不改变控制权或业务阶段，也不产生 module receipt；原来由其他已确认操作建立的费用/占用仍由其原合同解释，不能因本次 pending 或停止等待自动释放。容量不足只可在能够证明未接收时明确拒绝；已经持久接收的原件不能为腾空间静默丢弃。客户端仍在可能发送前保留原 outbox；本地 outbox 不代签服务端持久接收。
 
-恢复先查同原件是否已有 canonical decision、固定 execution continuation 或提交未知。已提交只回读原结果；固定 continuation 沿 [原决定恢复](../design.md#runtime-controlled-candidate-recovery-receiver) 使用原输入，不以当前条件重执行；未知先对账，不能推断零效果或释放原 nonce。只有确认尚无效果、无固定 continuation 的 pending 才在服务闸门恢复后进入 fresh canonical 重审。
+恢复先查同原件是否已有 canonical decision、固定 execution continuation 或提交未知。已提交只回读原结果；固定 continuation 沿 [原决定恢复][r2] 使用原输入，不以当前条件重执行；未知先对账，不能推断零效果或释放原 nonce。只有确认尚无效果、无固定 continuation 的 pending 才在服务闸门恢复后进入 fresh canonical 重审。
 
 重审对原 subject/target/payload 逐项检查当前权限、资源、前置条件、原期限与新 governing manifest，使用实际执行位置的 canonical 顺序。期限判断沿原 domain 已声明的边界，断连、重连、重投和新本地时间不续期；未声明期限不凭本桥接自造超时。缺证明或缺工件保持未确认；已证不合条件才提交对应无效果决定与具体原因。需要不同正文、报价、Context 或兼容声明时，由仍有权主体明确形成新请求；恢复器不暗改原件。各阶段 disposition 由 [API 目标映射](../../world-simulator/llm/external-agent-game-api.design.md#api-intent-results) 接收，不能把请求受理、最终处置和业务后续完成合成一个成功标记。
 
@@ -493,14 +493,14 @@ Core 是上述对象删除 activation_id/finality_binding 后的精确字段集�
 <a id="activation-artifact-identity"></a>
 #### 激活所承诺的工件身份（目标）
 
-本版为 `artifact_identity_hash` 新增以下摘要定义，沿用[共用类型与 H](../wasm/wasm-interface.md#sr2-types)和已签名的 [ModuleArtifactIdentity](../../../crates/oasis7_wasm_abi/src/lib.rs)。对每个已授权的 `(module_id, module_version, wasm_hash)`，从同一历史切点取得唯一对应的完整身份，按下式计算。
+本版为 `artifact_identity_hash` 新增以下摘要定义，沿用[共用类型与 H][r1]和已签名的 [ModuleArtifactIdentity](../../../crates/oasis7_wasm_abi/src/lib.rs)。对每个已授权的 `(module_id, module_version, wasm_hash)`，从同一历史切点取得唯一对应的完整身份，按下式计算。
 
 ```text
 artifact_identity_hash = H("oasis7/module-artifact-identity/v1",
     [source_hash, build_manifest_hash, signer_node_id, signature_scheme, artifact_signature])
 ```
 
-定长数组的前两项为 Hash32，各编码为 32 字节 CBOR 字节串。后三项按 Id 原文编码为文本，保留 `modsig:ed25519:v1:` 前缀。这里的签名属于已发布的工件原件，激活自身的签名与最终性证明仍在 core 之外。读取者还须逐项匹配模块清单、工件实际字节及激活记录，核对历史签名者公钥与[发布授权](online-module-release-legality-closure-2026-03-08.design.md#sr2-release-trust)。验证 Ed25519 签名沿用[原签名前像](../../../crates/oasis7_wasm_abi/src/module_artifact_identity_payload.rs)，其中散列仍用原文本，禁止改签上述数组。
+定长数组的前两项为 Hash32，各编码为 32 字节 CBOR 字节串。后三项按 Id 原文编码为文本，保留 `modsig:ed25519:v1:` 前缀。这里的签名属于已发布的工件原件，激活自身的签名与最终性证明仍在 core 之外。读取者还须逐项匹配模块清单、工件实际字节及激活记录，核对历史签名者公钥与[发布授权][r3]。验证 Ed25519 签名沿用[原签名前像](../../../crates/oasis7_wasm_abi/src/module_artifact_identity_payload.rs)，其中散列仍用原文本，禁止改签上述数组。
 
 [内置清单的 identity_hash](../../../crates/oasis7_wasm_materializer/src/builtin_identity_sync/candidate_partial.rs) 仅对 `module_id:source_hash:build_manifest_hash` 的 UTF-8 字节计算 SHA-256。[读取器](../../../crates/oasis7_runtime/src/builtin_wasm_identity_manifest.rs)另按 wasm_hash 取签名。该三项摘要及 `identity_hash_v1` 兼容分支均不能满足新计划的签名身份要求，旧记录沿用其原版本策略。
 
@@ -576,7 +576,7 @@ Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96
 <a id="activation-evidence-recovery"></a>
 #### 写入和恢复的配对验收（目标）
 
-按[原决定恢复](../design.md#runtime-controlled-candidate-recovery-receiver)和[历史向量](../design.md#runtime-activation-history-vectors)，以无故障提交作为对照。分别从本地已发表材料和受保护原件冷恢复，验证同一切点的记录 ID、角色根、激活链、计划摘要、nonce 和效果次数。以下是待实施的验收场景。
+按[原决定恢复][r2]和[历史向量](../design.md#runtime-activation-history-vectors)，以无故障提交作为对照。分别从本地已发表材料和受保护原件冷恢复，验证同一切点的记录 ID、角色根、激活链、计划摘要、nonce 和效果次数。以下是待实施的验收场景。
 
 | 变体或中断点 | 应验结果 |
 | --- | --- |
@@ -596,7 +596,7 @@ Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96
 
 `ExternalReceiptVerificationV1={receipt_id:Hash32,verdict:unverified|verified_canonical|reorged|suspended,reason_code?:Id}` 是有界验证投影，继承 exact receipt scope，不重写 immutable provider result。
 
-receipt core 删除 receipt_id/canonical_inclusion；`receipt_id=H("oasis7/external-effect-receipt/v1",core)`。Raw provider receipt 无 inclusion，不算 committed。Provider succeeded/failed 和验证状态是两条轴；failed 不制造 module committed_success。验证次序见 [release trust](online-module-release-legality-closure-2026-03-08.design.md#sr2-release-trust)。重复 exact bytes 返回原 decision；同 ID 不同 bytes、unknown intent、错 world/request/provider/key、proof/hash/root/branch 不符拒绝；outbox 重试保持 effect_intent_id，provider 不幂等时不能保证现实世界 exactly-once。当前 local EffectReceipt 和 receipt_leaf_hash 不证明此新 trust wire。
+receipt core 删除 receipt_id/canonical_inclusion；`receipt_id=H("oasis7/external-effect-receipt/v1",core)`。Raw provider receipt 无 inclusion，不算 committed。Provider succeeded/failed 和验证状态是两条轴；failed 不制造 module committed_success。验证次序见 [release trust][r3]。重复 exact bytes 返回原 decision；同 ID 不同 bytes、unknown intent、错 world/request/provider/key、proof/hash/root/branch 不符拒绝；outbox 重试保持 effect_intent_id，provider 不幂等时不能保证现实世界 exactly-once。当前 local EffectReceipt 和 receipt_leaf_hash 不证明此新 trust wire。
 
 ## 7. 状态、事务与持久化
 <a id="sr2-migration-publication"></a>
@@ -633,3 +633,7 @@ Production 不能从本地 unsigned/self-signed receipt、CI artifact 或 health
 
 ## 12. 决策、长期风险与未决问题
 选择 immutable pending + durable decisions，避免修改 authenticated request；选择 core/detached proof 防 hash recursion。旧分析 ManifestActivationV1/generation/committed_rejection 等候选名称在当前作者报告中保留为历史替代，被 R0-R5 exact contract 取代。解除 production proof 缺口需 runtime/WASM/P2P 实现与 QA 同候选 full evidence，触发条件是具体实现合同或 proof receiver 改变；本次不激活能力。
+
+[r1]: ../wasm/wasm-interface.md#sr2-types
+[r2]: ../design.md#runtime-controlled-candidate-recovery-receiver
+[r3]: online-module-release-legality-closure-2026-03-08.design.md#sr2-release-trust
