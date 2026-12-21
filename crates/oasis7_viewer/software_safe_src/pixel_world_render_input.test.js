@@ -129,4 +129,45 @@ describe("bounded renderer input", () => {
     expect(keepAgents.lists.agents).toHaveLength(500);
     expect(keepAgents.gameplay.visible_spatial_crises).toHaveLength(0);
   });
+  it("ignores world-view anchors whose provenance is not current so unrenderable beacons and route crises never displace valid actors", () => {
+    const currentProv = {geometry_source: "authoritative", freshness: "current", valid_at_source_cut: "C"};
+    const currentAgents = Array.from({length: 999}, (_, i) => ({
+      kind: "agent", entity_id: `A${String(i).padStart(4, "0")}`,
+      render_record: {name: "Actor", pos: {x_cm: String(i), y_cm: "10", z_cm: "0"}},
+      provenance: currentProv,
+    }));
+    const beacons = Array.from({length: 499}, (_, i) => ({
+      beacon_id: `B${String(i).padStart(3, "0")}`, site_id: "site-depot", location_id: "L-STALE",
+      material_kind: "hardware_part", remaining_qty: 2,
+    }));
+    const routeCrises = [{crisis_id: "C-ROUTE", kind: "route_jam", phase: "active", anchor: {anchor_kind: "logistics_edge", target: "R-STALE"}}];
+    const relations = [{relation_id: "R-STALE", kind: "logistics_route", source_class: "runtime_projection", status: "active", freshness: "current", valid_at_source_cut: "C", from: {kind: "agent", id: "A0000"}, to: {kind: "location", id: "L-STALE"}}];
+    for (const badProv of [
+      {geometry_source: "authoritative", freshness: "unknown", valid_at_source_cut: "C"},
+      {geometry_source: "authoritative", freshness: "last_known", valid_at_source_cut: "C"},
+      {geometry_source: "authoritative", freshness: "current", valid_at_source_cut: "OLD"},
+      {geometry_source: "display_aggregation", freshness: "current", valid_at_source_cut: "C"},
+    ]) {
+      const beaconDto = projectPixelWorldRenderInput({
+        worldView: {schema_version: 1, source_cut: "C", entities: [...currentAgents, {kind: "location", entity_id: "L-STALE", render_record: {pos: {x_cm: "50", y_cm: "60", z_cm: "0"}}, provenance: badProv}], relations: [], aggregates: [], events: []},
+        gameplay: {readable_site_beacons: beacons},
+      });
+      expect(beaconDto.gameplay.readable_site_beacons).toHaveLength(0);
+      expect(beaconDto.worldView.entities.filter(e => e.kind === "agent")).toHaveLength(999);
+      const routeDto = projectPixelWorldRenderInput({
+        worldView: {schema_version: 1, source_cut: "C", entities: [...currentAgents.slice(0, 998), {kind: "location", entity_id: "L-STALE", render_record: {pos: {x_cm: "50", y_cm: "60", z_cm: "0"}}, provenance: badProv}], relations, aggregates: [], events: []},
+        gameplay: {visible_spatial_crises: routeCrises, readable_site_beacons: beacons},
+      });
+      expect(routeDto.gameplay.readable_site_beacons).toHaveLength(0);
+      expect(routeDto.gameplay.visible_spatial_crises).toHaveLength(0);
+      expect(routeDto.worldView.entities.filter(e => e.kind === "agent")).toHaveLength(998);
+    }
+    const staleDto = projectPixelWorldRenderInput({
+      worldViewStale: true,
+      worldView: {schema_version: 1, source_cut: "C", entities: [...currentAgents, {kind: "location", entity_id: "L-STALE", render_record: {pos: {x_cm: "50", y_cm: "60", z_cm: "0"}}, provenance: currentProv}], relations: [], aggregates: [], events: []},
+      gameplay: {readable_site_beacons: beacons},
+    });
+    expect(staleDto.gameplay.readable_site_beacons).toHaveLength(0);
+    expect(staleDto.worldView.entities.filter(e => e.kind === "agent")).toHaveLength(999);
+  });
 });

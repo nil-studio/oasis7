@@ -6,7 +6,11 @@ const CHUNK_CM = 2000000;
 const fail = () => { throw Error("pixel world display capacity exceeded"); };
 const key = (kind, id) => `${kind}:${id}`;
 const compare = (a,b) => a < b ? -1 : a > b ? 1 : 0;
-const num = v => typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+const num = v => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER ? n : NaN;
+};
+const viewNum = v => typeof v === "number" ? num(v) : typeof v === "string" && /^-?\d+$/.test(v) ? num(v) : NaN;
 const ROUTE_KINDS = new Set(["route","logistics_route","supply_route","delivery_route"]);
 
 export function resolveLogisticsEdgeRoute(input, routeId) {
@@ -14,14 +18,16 @@ export function resolveLogisticsEdgeRoute(input, routeId) {
   input = raw(input) || {};
   const view = raw(input.worldView);
   if (view) {
-    if (input.worldViewStale === true) return null;
+    if (input.worldViewStale === true || typeof view.source_cut !== "string" || !view.source_cut) return null;
     const relations = raw(view.relations) || [];
     if (!Array.isArray(relations) || relations.length > MAX_SOURCE) return null;
     const rel = relations.map(raw).find(r => (r?.relation_id === routeId || r?.relation_id === `logistics_route:${routeId}` || r?.relation_id === `route:${routeId}`)
       && ROUTE_KINDS.has(r?.kind) && r?.source_class === "runtime_projection" && r?.status === "active" && r?.freshness === "current"
       && typeof r?.valid_at_source_cut === "string" && r.valid_at_source_cut === view.source_cut
       && ["agent","location","factory"].includes(raw(r.from)?.kind) && ["agent","location","factory"].includes(raw(r.to)?.kind));
-    return rel ? [key(raw(rel.from).kind, raw(rel.from).id), key(raw(rel.to).kind, raw(rel.to).id)] : null;
+    if (rel) return [key(raw(rel.from).kind, raw(rel.from).id), key(raw(rel.to).kind, raw(rel.to).id)];
+    const split = routeId.split("->");
+    return split.length === 2 && split[0] && split[1] ? [key("location", split[0]), key("location", split[1])] : null;
   }
   const snapshot = raw(input.snapshot) || {}, model = raw(snapshot.model) || {}, gameplay = raw(input.gameplay) || {};
   const routes = raw(model.logistics_routes ?? snapshot.logistics_routes ?? gameplay.logistics_routes);
@@ -59,17 +65,33 @@ export function budgetPixelWorldDisplay(input, limit) {
   const view = raw(input.worldView);
   const snapshot = raw(input.snapshot) || {};
   const model = raw(snapshot.model) || {};
-  const space = raw(view ? view.world_bounds : snapshot.config?.space);
-  const width = num(space?.width_cm), depth = num(space?.depth_cm);
-  const hasBounds = Number.isFinite(width) && Number.isFinite(depth) && width > 0 && depth > 0;
+  const useViewSpace = Boolean(view && raw(view.world_bounds)?.width_cm !== undefined);
+  const space = raw(useViewSpace ? view.world_bounds : snapshot.config?.space);
+  const sNum = useViewSpace ? viewNum : (v => typeof v === "number" ? num(v) : NaN);
+  const width = sNum(space?.width_cm), depth = sNum(space?.depth_cm), height = sNum(space?.height_cm);
+  const hasBounds = Number.isFinite(width) && Number.isFinite(depth) && Number.isFinite(height) && width > 0 && depth > 0 && height > 0;
   const parsePoint = p => {
     p = raw(p); const x = num(p?.x_cm), y = num(p?.y_cm), z = num(p?.z_cm ?? 0);
+    return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) && x >= 0 && y >= 0 && (!hasBounds || (x <= width && y <= depth)) ? {x_cm: x, y_cm: y, z_cm: z} : null;
+  };
+  const parseEntityPos = (p, isViewEntity) => {
+    p = raw(p);
+    if (!p || typeof p !== "object") return null;
+    const f = isViewEntity ? viewNum : (v => typeof v === "number" ? num(v) : NaN);
+    const x = f(p.x_cm), y = f(p.y_cm), z = f(p.z_cm);
     return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) && x >= 0 && y >= 0 && (!hasBounds || (x <= width && y <= depth)) ? {x_cm: x, y_cm: y, z_cm: z} : null;
   };
   const inPoint = p => parsePoint(p) !== null;
   const inChunk = c => {
     c = raw(c); const x = num(c?.x), y = num(c?.y), z = num(c?.z ?? 0);
     return Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(z) && x >= 0 && y >= 0 && (!hasBounds || (x * CHUNK_CM <= width && y * CHUNK_CM <= depth));
+  };
+  const currentCut = view && input.worldViewStale !== true && typeof view.source_cut === "string" && view.source_cut.length > 0 ? view.source_cut : null;
+  const isCurrentViewEntity = v => {
+    const rec = raw(v?.render_record), prov = raw(v?.provenance);
+    return Boolean(currentCut && rec && typeof rec === "object" && !Array.isArray(rec)
+      && (prov?.geometry_source === "authoritative" || prov?.geometry_source === "location_derived")
+      && prov?.freshness === "current" && prov?.valid_at_source_cut === currentCut);
   };
   const candidates = new Map();
   const counts = {agents:0,locations:0,modules:0,aggregates:0,events:0,spatial_crises:0,site_beacons:0};
@@ -114,13 +136,19 @@ export function budgetPixelWorldDisplay(input, limit) {
   const candidatePoint = (idKey, depth = 0) => {
     if (!idKey || depth > 3) return null;
     const item = candidates.get(idKey); if (!item) return null;
-    const v = item.get(), rec = view && (item.kind === "agent" || item.kind === "location" || item.kind === "factory") ? raw(v?.render_record) : v;
-    const direct = parsePoint(rec?.pos); if (direct) return direct;
-    const anc = raw(rec?.anchor);
-    if (anc?.type === "absolute") return parsePoint(raw(anc.data)?.pos);
-    if (anc?.type === "agent") return candidatePoint(key("agent", raw(anc.data)?.agent_id), depth + 1);
-    const lid = rec?.location_id || raw(anc?.data)?.location_id;
-    return lid ? candidatePoint(key("location", lid), depth + 1) : null;
+    const v = item.get(), isViewEntity = Boolean(view && (item.kind === "agent" || item.kind === "location" || item.kind === "factory"));
+    if (isViewEntity && !isCurrentViewEntity(v)) return null;
+    const rec = isViewEntity ? raw(v?.render_record) : v;
+    if (item.kind === "module_visual") {
+      const anc = raw(rec?.anchor), data = raw(anc?.data);
+      if (anc?.type === "absolute") return parseEntityPos(data?.pos, false);
+      if (anc?.type === "location") return data?.location_id ? candidatePoint(key("location", data.location_id), depth + 1) : null;
+      if (anc?.type === "agent") return data?.agent_id ? candidatePoint(key("agent", data.agent_id), depth + 1) : null;
+      return null;
+    }
+    const direct = parseEntityPos(rec?.pos, isViewEntity);
+    if (direct || item.kind === "location") return direct;
+    return rec?.location_id ? candidatePoint(key("location", rec.location_id), depth + 1) : null;
   };
   const edgeMidpoint = routeId => {
     const eps = resolveLogisticsEdgeRoute(input, routeId);
@@ -130,7 +158,9 @@ export function budgetPixelWorldDisplay(input, limit) {
   };
   const hasLoc = id => id && candidatePoint(key("location", id)) !== null;
   const renderableOverlay = (v, isBeacon) => {
-    if (!v || (v.phase ?? v.status) === "resolved" || (v.phase ?? v.status) === "expired") return false;
+    if (!v) return false;
+    const state = isBeacon ? v.status : (v.phase ?? v.status);
+    if (isBeacon ? ["resolved","expired","cancelled","closed"].includes(state) : ["resolved","expired"].includes(state)) return false;
     const anc = raw(v.anchor);
     return inPoint(v.pos) || inPoint(v.position) || inChunk(v.chunk_coord)
       || (anc?.anchor_kind === "chunk" && inChunk(anc.target))
@@ -152,14 +182,17 @@ export function budgetPixelWorldDisplay(input, limit) {
     if (!item || result.has(item.key)) return result;
     result.add(item.key);
     const value = item.get();
-    const record = view && (item.kind === "agent" || item.kind === "location" || item.kind === "factory") ? raw(value.render_record) : value;
+    const isViewEntity = Boolean(view && (item.kind === "agent" || item.kind === "location" || item.kind === "factory"));
+    if (isViewEntity && !isCurrentViewEntity(value)) return result;
+    const record = isViewEntity ? raw(value.render_record) : value;
+    const isOverlay = item.kind === "spatial_crisis" || item.kind === "site_beacon";
     const anc = raw(record?.anchor);
-    const location = record?.location_id || raw(anc?.data)?.location_id || facilityLoc.get(record?.site_id);
-    const agent = raw(anc?.data)?.agent_id;
-    if (location) closure(candidates.get(key("location",location)),result);
+    const location = record?.location_id || raw(anc?.data)?.location_id || (!isViewEntity ? facilityLoc.get(record?.site_id) : null);
+    const agent = !isViewEntity ? raw(anc?.data)?.agent_id : null;
+    if (location && (!isOverlay || hasLoc(location))) closure(candidates.get(key("location",location)),result);
     if (anc?.anchor_kind === "logistics_edge") {
       const eps = resolveLogisticsEdgeRoute(input, anc.target);
-      if (eps) for (const ep of eps) closure(candidates.get(ep),result);
+      if (eps && (!isOverlay || (candidatePoint(eps[0]) && candidatePoint(eps[1])))) for (const ep of eps) closure(candidates.get(ep),result);
     }
     if (agent) closure(candidates.get(key("agent",agent)),result);
     return result;

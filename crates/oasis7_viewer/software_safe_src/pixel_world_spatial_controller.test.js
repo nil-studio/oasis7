@@ -196,4 +196,5 @@ it('retains spatial_crisis and site_beacon overlay selections without subscribin
  controller.refresh({time:9});
  expect(controller.selection()).toBeNull();
  expect(controller.selectionFeedback()).toBeNull();
+ expect(effectRuns).toBe(beforeSelect+3);
 });

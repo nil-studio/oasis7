@@ -21,6 +21,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
   const [navigation,setNavigation] = createSignal(null);
   const [pauseVersion,setPauseVersion] = createSignal(0);
   const [spatialSelection,setSpatialSelection] = createSignal(null);
+  const [overlaySelectionPresent,setOverlaySelectionPresent] = createSignal(true);
   const [selectionStatus,setSelectionStatus] = createSignal(null);
   const [selectionFeedback,setSelectionFeedback] = createSignal(null);
   const [overviewStatus,setOverviewStatus] = createSignal(null);
@@ -99,10 +100,10 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
   }
   function pruneGameplayOverlaySelection(sceneOverride = undefined) {
     const selected = untrack(spatialSelection);
-    if (isGameplayOverlayKind(selected?.kind) && !hasGameplayOverlay(selected, sceneOverride)) {
-      setSpatialSelection(null);
-      if (isGameplayOverlayKind(untrack(selectionFeedback)?.ref?.kind)) setSelectionFeedback(null);
-    }
+    if (!isGameplayOverlayKind(selected?.kind)) return;
+    const present = hasGameplayOverlay(selected, sceneOverride);
+    setOverlaySelectionPresent(present);
+    if (!present && isGameplayOverlayKind(untrack(selectionFeedback)?.ref?.kind)) setSelectionFeedback(null);
   }
   function proved(ref, view) {
     ref = canonicalRef(ref);
@@ -144,7 +145,9 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
     const selected = proved(pending.ref,view);
     if (selected) {
       const feedback = selectionFeedback();
-      cancelPending();selectedCoreKey = coreKey();setSpatialSelection(selected);
+      cancelPending();selectedCoreKey = coreKey();
+      if (isGameplayOverlayKind(selected.kind)) setOverlaySelectionPresent(true);
+      setSpatialSelection(selected);
       if (feedback) setSelectionFeedback(Object.freeze({...feedback,phase:'selected'}));
     } else if (!next.loading || view.completeness === 'complete') cancelPending('unavailable');
   }
@@ -155,7 +158,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
   const selection = () => {
     if (untrack(() => pixelWorldScope(core.state)) !== scope) return null;
     const selected = spatialSelection();
-    if (isGameplayOverlayKind(selected?.kind)) return hasGameplayOverlay(selected) ? selected : null;
+    if (isGameplayOverlayKind(selected?.kind)) return overlaySelectionPresent() && hasGameplayOverlay(selected) ? selected : null;
     if (selected?.kind === 'world_event') return state().view?.events?.some(value=>value.event_id === selected.id) ? selected : null;
     if (selected?.kind === 'industry_aggregate') return state().view?.aggregates?.some(value=>value.aggregate_id === selected.id) ? selected : null;
     if (selected) return state().view?.entities?.some(entity => entity.kind === selected.kind && entity.entity_id === selected.id) ? selected : null;
@@ -229,7 +232,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
     if (isGameplayOverlayKind(ref?.kind)) {
       if (!hasGameplayOverlay(ref)) return null;
       const selected = {kind:ref.kind,id:ref.id};
-      selectedCoreKey = coreKey();setSpatialSelection(selected);beginFeedback(selected,'selected');return selected;
+      selectedCoreKey = coreKey();setOverlaySelectionPresent(true);setSpatialSelection(selected);beginFeedback(selected,'selected');return selected;
     }
     const view = state().view;
     if (view) {
@@ -391,7 +394,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
       cancelOverview();queryToken += 1;readStartViews = new WeakSet();
       scope = pixelWorldScope(core.state);feedbackScopeGeneration += 1;feedbackAuthority = null;cancelScheduled();command += 1;
       dirty = false;deferredCamera=false;lastSnapshot = null;lastPins = '';cameraBounds = null;cameraKey = '';currentQuery = {};following = null;selectedCoreKey = null;
-      setSpatialSelection(null);setNavigation(null);client.reset(scope,core.state.worldId);
+      setOverlaySelectionPresent(true);setSpatialSelection(null);setNavigation(null);client.reset(scope,core.state.worldId);
     },
     refresh(snapshot) {
       checkPending(state());
