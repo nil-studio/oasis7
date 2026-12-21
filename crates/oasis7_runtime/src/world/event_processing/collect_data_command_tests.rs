@@ -397,3 +397,348 @@ fn authenticated_collect_data_matches_legacy_precedence_and_replay_protection() 
         }) if notes.iter().any(|n| n.contains("authenticated collect_data nonce replay"))
     ));
 }
+
+#[derive(Default)]
+struct RecordingCollectDataBusinessRead {
+    exists: bool,
+    available: i64,
+    exists_calls: usize,
+    balance_calls: usize,
+    fail_on_exists: bool,
+    fail_on_balance: bool,
+}
+
+impl CollectDataBusinessRead for RecordingCollectDataBusinessRead {
+    type Error = &'static str;
+
+    fn collector_exists(&mut self, _collector_agent_id: &str) -> Result<bool, Self::Error> {
+        self.exists_calls += 1;
+        if self.fail_on_exists {
+            return Err("budget_or_cancel_on_exists");
+        }
+        Ok(self.exists)
+    }
+
+    fn available_electricity(&mut self, _collector_agent_id: &str) -> Result<i64, Self::Error> {
+        self.balance_calls += 1;
+        if self.fail_on_balance {
+            return Err("budget_or_cancel_on_balance");
+        }
+        Ok(self.available)
+    }
+}
+
+#[derive(Default)]
+struct RecordingCollectDataAuthRead {
+    sig_error: Option<&'static str>,
+    binding: (usize, bool),
+    last_nonce: u64,
+    sig_calls: usize,
+    binding_calls: usize,
+    nonce_calls: usize,
+    fail_on_sig: bool,
+    fail_on_binding: bool,
+    fail_on_nonce: bool,
+}
+
+impl CollectDataAuthRead for RecordingCollectDataAuthRead {
+    type Error = &'static str;
+    type SigError = &'static str;
+
+    fn verify_signature(
+        &mut self,
+        _request: &CollectDataAuthRequest<'_>,
+    ) -> Result<Option<Self::SigError>, Self::Error> {
+        self.sig_calls += 1;
+        if self.fail_on_sig {
+            return Err("budget_or_cancel_on_sig");
+        }
+        Ok(self.sig_error)
+    }
+
+    fn starter_oc_binding(
+        &mut self,
+        _player_id: &str,
+        _public_key: &str,
+        _collector_agent_id: &str,
+    ) -> Result<(usize, bool), Self::Error> {
+        self.binding_calls += 1;
+        if self.fail_on_binding {
+            return Err("budget_or_cancel_on_binding");
+        }
+        Ok(self.binding)
+    }
+
+    fn last_nonce(&mut self, _player_id: &str, _public_key: &str) -> Result<u64, Self::Error> {
+        self.nonce_calls += 1;
+        if self.fail_on_nonce {
+            return Err("budget_or_cancel_on_nonce");
+        }
+        Ok(self.last_nonce)
+    }
+}
+
+#[test]
+fn validate_with_preserves_two_phase_short_circuit_and_budget_error_propagation() {
+    // Missing collector never touches available_electricity.
+    let mut missing = RecordingCollectDataBusinessRead {
+        exists: false,
+        available: 99,
+        ..RecordingCollectDataBusinessRead::default()
+    };
+    let outcome = ValidatedCollectDataCommand::validate_with(
+        &mut missing,
+        CollectDataRequest {
+            collector_agent_id: "ghost",
+            electricity_cost: 0,
+            data_amount: -5,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        outcome.err(),
+        Some(CollectDataBusinessRejection::AgentNotFound("ghost"))
+    );
+    assert_eq!(missing.exists_calls, 1);
+    assert_eq!(missing.balance_calls, 0);
+
+    // Invalid electricity_cost and data_amount short-circuit before available_electricity.
+    for (cost, data, expected_amount) in [(0, 5, 0), (-3, 0, -3), (4, 0, 0), (4, -2, -2)] {
+        let mut bad_amt = RecordingCollectDataBusinessRead {
+            exists: true,
+            available: 100,
+            ..RecordingCollectDataBusinessRead::default()
+        };
+        let outcome = ValidatedCollectDataCommand::validate_with(
+            &mut bad_amt,
+            CollectDataRequest {
+                collector_agent_id: "collector",
+                electricity_cost: cost,
+                data_amount: data,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            outcome.err(),
+            Some(CollectDataBusinessRejection::InvalidAmount(expected_amount))
+        );
+        assert_eq!(bad_amt.exists_calls, 1);
+        assert_eq!(bad_amt.balance_calls, 0);
+    }
+
+    // Insufficient electricity reads phase-2 balance and reports exact available/requested.
+    let mut low = RecordingCollectDataBusinessRead {
+        exists: true,
+        available: 4,
+        ..RecordingCollectDataBusinessRead::default()
+    };
+    let outcome = ValidatedCollectDataCommand::validate_with(
+        &mut low,
+        CollectDataRequest {
+            collector_agent_id: "collector",
+            electricity_cost: 5,
+            data_amount: 8,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        outcome.err(),
+        Some(CollectDataBusinessRejection::InsufficientElectricity {
+            agent_id: "collector",
+            requested: 5,
+            available: 4,
+        })
+    );
+    assert_eq!(low.exists_calls, 1);
+    assert_eq!(low.balance_calls, 1);
+
+    // Valid request exposes validated inputs and available_electricity without second lookup.
+    let mut ok_read = RecordingCollectDataBusinessRead {
+        exists: true,
+        available: 12,
+        ..RecordingCollectDataBusinessRead::default()
+    };
+    let validated = ValidatedCollectDataCommand::validate_with(
+        &mut ok_read,
+        CollectDataRequest {
+            collector_agent_id: "collector",
+            electricity_cost: 5,
+            data_amount: 9,
+        },
+    )
+    .unwrap()
+    .expect("valid command");
+    assert_eq!(validated.collector_agent_id(), "collector");
+    assert_eq!(validated.electricity_cost(), 5);
+    assert_eq!(validated.data_amount(), 9);
+    assert_eq!(validated.available_electricity(), 12);
+    assert_eq!(ok_read.exists_calls, 1);
+    assert_eq!(ok_read.balance_calls, 1);
+
+    // Budget/cancel error propagation at both read phases.
+    let mut exists_err = RecordingCollectDataBusinessRead {
+        fail_on_exists: true,
+        ..RecordingCollectDataBusinessRead::default()
+    };
+    assert_eq!(
+        ValidatedCollectDataCommand::validate_with(
+            &mut exists_err,
+            CollectDataRequest {
+                collector_agent_id: "collector",
+                electricity_cost: 1,
+                data_amount: 1,
+            },
+        )
+        .unwrap_err(),
+        "budget_or_cancel_on_exists"
+    );
+    assert_eq!(exists_err.balance_calls, 0);
+
+    let mut balance_err = RecordingCollectDataBusinessRead {
+        exists: true,
+        fail_on_balance: true,
+        ..RecordingCollectDataBusinessRead::default()
+    };
+    assert_eq!(
+        ValidatedCollectDataCommand::validate_with(
+            &mut balance_err,
+            CollectDataRequest {
+                collector_agent_id: "collector",
+                electricity_cost: 1,
+                data_amount: 1,
+            },
+        )
+        .unwrap_err(),
+        "budget_or_cancel_on_balance"
+    );
+}
+
+#[test]
+fn verify_with_preserves_auth_order_messages_and_budget_error_propagation() {
+    let request = CollectDataAuthRequest {
+        business: CollectDataRequest {
+            collector_agent_id: "collector-auth",
+            electricity_cost: 5,
+            data_amount: 8,
+        },
+        player_id: "player-auth",
+        public_key: "pk-1",
+        nonce: 0,
+        signature: "sig-1",
+    };
+
+    // 1. Signature failure short-circuits before binding and nonce lookups.
+    let mut bad_sig = RecordingCollectDataAuthRead {
+        sig_error: Some("bad sig"),
+        ..RecordingCollectDataAuthRead::default()
+    };
+    let rej = VerifiedCollectDataAuth::verify_with(&mut bad_sig, &request)
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        rej.to_string(),
+        "authenticated collect_data signature invalid: bad sig"
+    );
+    assert_eq!(bad_sig.sig_calls, 1);
+    assert_eq!(bad_sig.binding_calls, 0);
+    assert_eq!(bad_sig.nonce_calls, 0);
+
+    // 2. Wrong binding (0 matches, wrong actor, or duplicate) short-circuits before nonce lookup.
+    for binding in [(0, false), (1, false), (2, true)] {
+        let mut bad_binding = RecordingCollectDataAuthRead {
+            binding,
+            ..RecordingCollectDataAuthRead::default()
+        };
+        let rej = VerifiedCollectDataAuth::verify_with(&mut bad_binding, &request)
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(
+            rej.to_string(),
+            format!(
+                "authenticated collect_data requires exactly one starter OC player/key binding for collector collector-auth; found {}",
+                binding.0
+            )
+        );
+        assert_eq!(bad_binding.sig_calls, 1);
+        assert_eq!(bad_binding.binding_calls, 1);
+        assert_eq!(bad_binding.nonce_calls, 0);
+    }
+
+    // 3. Zero nonce and replayed nonce fail with exact diagnostic.
+    for (last_nonce, received) in [(0, 0), (5, 5), (5, 4)] {
+        let mut replay = RecordingCollectDataAuthRead {
+            binding: (1, true),
+            last_nonce,
+            ..RecordingCollectDataAuthRead::default()
+        };
+        let req = CollectDataAuthRequest {
+            business: request.business,
+            player_id: request.player_id,
+            public_key: request.public_key,
+            nonce: received,
+            signature: request.signature,
+        };
+        let rej = VerifiedCollectDataAuth::verify_with(&mut replay, &req)
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(
+            rej.to_string(),
+            format!(
+                "authenticated collect_data nonce replay: expected nonce > {last_nonce}, received {received}"
+            )
+        );
+        assert_eq!(replay.nonce_calls, 1);
+    }
+
+    // 4. Valid strictly increasing nonce produces typed witness with exact fields.
+    let mut ok_auth = RecordingCollectDataAuthRead {
+        binding: (1, true),
+        last_nonce: 5,
+        ..RecordingCollectDataAuthRead::default()
+    };
+    let ok_req = CollectDataAuthRequest {
+        business: request.business,
+        player_id: "player-auth",
+        public_key: "pk-1",
+        nonce: 6,
+        signature: "sig-6",
+    };
+    let witness = VerifiedCollectDataAuth::verify_with(&mut ok_auth, &ok_req)
+        .unwrap()
+        .expect("verified witness");
+    assert_eq!(witness.player_id(), "player-auth");
+    assert_eq!(witness.public_key(), "pk-1");
+    assert_eq!(witness.nonce(), 6);
+    assert_eq!(witness.signature(), "sig-6");
+
+    // 5. Budget/cancel error propagation at each auth read step.
+    let mut sig_err = RecordingCollectDataAuthRead {
+        fail_on_sig: true,
+        ..RecordingCollectDataAuthRead::default()
+    };
+    assert_eq!(
+        VerifiedCollectDataAuth::verify_with(&mut sig_err, &ok_req).err(),
+        Some("budget_or_cancel_on_sig")
+    );
+    assert_eq!(sig_err.binding_calls, 0);
+
+    let mut bind_err = RecordingCollectDataAuthRead {
+        fail_on_binding: true,
+        ..RecordingCollectDataAuthRead::default()
+    };
+    assert_eq!(
+        VerifiedCollectDataAuth::verify_with(&mut bind_err, &ok_req).err(),
+        Some("budget_or_cancel_on_binding")
+    );
+    assert_eq!(bind_err.nonce_calls, 0);
+
+    let mut nonce_err = RecordingCollectDataAuthRead {
+        binding: (1, true),
+        fail_on_nonce: true,
+        ..RecordingCollectDataAuthRead::default()
+    };
+    assert_eq!(
+        VerifiedCollectDataAuth::verify_with(&mut nonce_err, &ok_req).err(),
+        Some("budget_or_cancel_on_nonce")
+    );
+}
