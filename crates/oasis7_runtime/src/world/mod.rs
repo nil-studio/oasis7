@@ -102,7 +102,7 @@ mod effect_publication;
 // dark: #8600 — ordinary Tick paid Rule worker integration.
 #[allow(dead_code)]
 mod paid_rule_worker;
-// dark: #9175, scoped candidate accounting before full host integration.
+// keep(dead_code): cross-target Linux wasmtime capability-gated RulePlan budget accounting
 #[allow(dead_code)]
 mod paid_rule_budget_scope;
 // The sole paged Effects owner consumes this private stage.
@@ -126,12 +126,10 @@ pub use formal_retention::FormalWorldRetentionPlanV1;
 use oasis7_wasm_router::PreparedSubscription;
 use runtime_support::PreparedSubscriptionCacheEntry;
 pub(crate) use runtime_support::SharedFormalHistoryReader;
+mod activation_evidence;
 mod gameplay_layer;
 mod gameplay_loop;
 mod governance;
-// dark: #9175, evidence consistency only.
-#[allow(dead_code)]
-mod activation_evidence;
 mod governance_authorization;
 mod governance_bft_parent;
 mod governance_bootstrap_finality_key_rotation;
@@ -234,19 +232,13 @@ mod resources;
 mod restricted_claim_grants;
 mod rollback;
 pub use rollback::{rollback_affected_census_digest, rollback_journal_commitment};
-mod movement_plan;
-// dark: #9175, candidate projection awaiting the canonical history reader.
-#[allow(dead_code)]
-mod rule_plan_activation_history;
-// dark: #9175, consumed by the governed rule-plan adapter.
-#[allow(dead_code)]
-mod rule_plan_candidate;
-// dark: #9175, candidate-only compiler adapter until governed activation.
-#[allow(dead_code)]
-mod rule_plan_compile_candidate;
-// dark: #9175 — governed VerifiedActiveRulePlan capability token & ActiveRuleBinding.
 pub mod governed_rule_plan_binding;
+mod movement_plan;
+mod rule_plan_activation_history;
+mod rule_plan_candidate;
+mod rule_plan_compile_candidate;
 pub use governed_rule_plan_binding::*;
+mod factory_wear_cutover;
 mod rules;
 mod scheduling;
 mod snapshot;
@@ -463,6 +455,10 @@ pub struct World {
     /// Heap allocation bounds World construction and clone stack frames.
     #[serde(skip, default)]
     bft_governance_parent: Option<Box<governance_bft_parent::BftGovernanceParentV2>>,
+    /// Process-local verified ActiveRuleBinding capability token, re-verified
+    /// against `self.manifest` on every tick and cleared on manifest change.
+    #[serde(skip, default)]
+    pub(in crate::world) active_rule_binding: Option<Arc<ActiveRuleBinding>>,
     pub(crate) journal: Journal,
     pub(crate) next_event_id: WorldEventId,
     #[serde(default)]
@@ -677,6 +673,7 @@ impl World {
             state,
             formal_history_reader: None,
             bft_governance_parent: None,
+            active_rule_binding: None,
             journal: Journal::new(),
             next_event_id: 1,
             next_event_id_era: 0,

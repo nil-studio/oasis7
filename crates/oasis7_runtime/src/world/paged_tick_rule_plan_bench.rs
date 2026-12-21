@@ -705,7 +705,7 @@ fn execute_one_factory_wear_full_tick(
             .unwrap()
             .phase
         } else {
-            TickFrame::begin_before_fifo(
+            TickFrame::begin_native_v0_shadow_before_fifo(
                 owner,
                 &control,
                 FactoryDepreciationRoute::WithModules(&mut worker),

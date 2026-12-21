@@ -336,7 +336,7 @@ impl World {
     ) -> Result<(), WorldError> {
         let (mut sandbox, committed_context) = match mode {
             TickExecutionMode::Ordinary => {
-                let _ = self.process_factory_depreciation()?;
+                self.process_pre_fifo_factory_depreciation_without_modules()?;
                 while let Some(envelope) = self.pop_control_action_hot() {
                     self.execute_ordinary_action(&envelope)?;
                 }
@@ -355,10 +355,7 @@ impl World {
                 // second depreciation event and apply the same work against a later
                 // in-memory generation. Continue at due-job processing instead.
                 if !resume_after_product_validation_intent {
-                    let events = self.process_factory_depreciation()?;
-                    for event in events {
-                        self.route_event_to_modules(&event, sandbox)?;
-                    }
+                    self.process_pre_fifo_factory_depreciation_with_modules(sandbox)?;
                     while let Some(envelope) = self.pop_control_action_hot() {
                         self.execute_module_action(&envelope, sandbox)?;
                     }

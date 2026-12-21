@@ -518,7 +518,10 @@ impl PreparedEventStateDelta {
                         .retain(|key, _| !key.starts_with(prefix.as_str()));
                 }
             }
-            Self::ManifestUpdated { manifest, .. } => world.manifest = manifest,
+            Self::ManifestUpdated { manifest, .. } => {
+                world.manifest = manifest;
+                world.active_rule_binding = None;
+            }
             Self::GovernanceRegistry(prepared) => prepared.install(&mut world.state),
             Self::CapabilityAuthorization(prepared) => (*prepared).install(world),
             Self::CapabilityCommandCommit(prepared) => prepared.install(world),

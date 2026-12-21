@@ -4,7 +4,7 @@
 //! `Active-Path-Impact: None`).
 
 #[path = "paged_tick_factory_wear_shadow_fixture.rs"]
-mod shadow_fixture;
+pub(in crate::world) mod shadow_fixture;
 
 use std::collections::BTreeMap;
 use std::fs;

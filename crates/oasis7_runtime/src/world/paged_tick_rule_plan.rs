@@ -508,7 +508,7 @@ where
     /// Mode-aware [`TickFrame`] prologue entrypoint enforcing zero WASM
     /// invocations during [`RulePlanPrologueMode::SkipProductValidationResume`]
     /// and [`RulePlanPrologueMode::SkipNonAdvancingOrCommittedReplay`].
-    #[allow(dead_code, clippy::too_many_arguments)] // dark: #9175
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn begin_before_fifo_with_rule_binding_and_mode<D>(
         owner: &'frame PagedActionWorld<R>,
         control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
@@ -605,8 +605,32 @@ where
             ))
             .into());
         }
+        let frame = Self::begin(owner, control)?;
+        frame.run_governed_plan_on_frame(plan, budget, domain, worker, stop, maximum)
+    }
 
-        let mut frame = Self::begin(owner, control)?;
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::world) fn run_governed_plan_on_frame<D>(
+        self,
+        plan: &VerifiedActiveRulePlan,
+        budget: &RulePlanPrologueBudget,
+        domain: &mut D,
+        worker: &mut RawCommandWorker<'_>,
+        stop: &AtomicBool,
+        maximum: usize,
+    ) -> Result<TickRulePrologueOutcome<'frame, 'io, 'parent, 'ctx, R, W, C>, RulePlanPrologueFailure>
+    where
+        D: RuntimeRuleDomainPort<R, W, C>,
+    {
+        if stop.load(Ordering::Acquire) || worker.cancelled.load(Ordering::Acquire) {
+            return Err(PaidRuleAdapterError::from(PaidRuleBudgetError::Logical(
+                PortError::Cancelled,
+            ))
+            .into());
+        }
+
+        let mut frame = self;
+        let control = frame.control;
         let time = frame.clock.time();
         let journal_limit = frame.base.runtime_memory_limits.max_journal_events.max(1);
         let initial_journal_height = frame.base.journal.events.len().min(journal_limit) as u64;
@@ -842,13 +866,14 @@ pub(in crate::world) fn verify_replayed_rule_plan_evidence(
     Ok(())
 }
 
-#[allow(dead_code)] // dark: #9175
+// keep(dead_code): retains shadow equivalence comparators alongside live PagedFactoryWearRulePort
+#[allow(dead_code)]
 #[path = "paged_tick_factory_wear_shadow.rs"]
 pub(in crate::world) mod factory_wear_shadow;
 
 #[cfg(test)]
 #[path = "paged_tick_rule_plan_tests.rs"]
-mod tests;
+pub(in crate::world) mod tests;
 
 #[cfg(test)]
 #[path = "paged_tick_rule_plan_four_guest_tests.rs"]
