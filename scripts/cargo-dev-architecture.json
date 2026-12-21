@@ -4767,6 +4767,9 @@
           "name": "oasis7_formal_protocol"
         },
         {
+          "name": "oasis7_formal_bft"
+        },
+        {
           "name": "oasis7_formal_incremental"
         },
         {
@@ -6260,6 +6263,11 @@
       "roots": [
         {
           "name": "oasis7_formal_protocol",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_formal_bft",
           "source": null,
           "version": "0.1.0"
         },

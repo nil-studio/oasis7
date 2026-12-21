@@ -319,3 +319,68 @@ fn depot_label_backing_follows_its_text_budget_without_hiding_the_marker() {
         1
     );
 }
+
+#[test]
+fn spatial_crisis_and_site_beacon_labels_outrank_ambient_entities_and_promote_on_selection() {
+    let mut app = budget_app();
+    for index in 0..110 {
+        let id = format!("agent-{index:03}");
+        app.world_mut().spawn((
+            Text2d::new(id.clone()),
+            agent_labels::PixelWorldAgentLabel { id },
+        ));
+    }
+    app.world_mut().spawn((
+        Text2d::new("solar_storm · T-4"),
+        spatial_overlays::SpatialOverlayVisual {
+            kind: "spatial_crisis",
+            id: "c-forecast".into(),
+            part: 2,
+        },
+    ));
+    let beacon_entity = app
+        .world_mut()
+        .spawn((
+            Text2d::new("hardware_part · ×4"),
+            spatial_overlays::SpatialOverlayVisual {
+                kind: "site_beacon",
+                id: "b-selected".into(),
+                part: 2,
+            },
+        ))
+        .id();
+    app.update();
+    let texts = visible_texts(&mut app);
+    assert_eq!(texts.len(), 100);
+    assert!(texts.contains(&"solar_storm · T-4".to_string()));
+    assert!(texts.contains(&"hardware_part · ×4".to_string()));
+    assert!(!texts.contains(&"agent-098".to_string()));
+
+    for index in 0..105 {
+        let id = format!("c-{index:03}");
+        app.world_mut().spawn((
+            Text2d::new(format!("crisis-{index:03}")),
+            spatial_overlays::SpatialOverlayVisual {
+                kind: "spatial_crisis",
+                id,
+                part: 2,
+            },
+        ));
+    }
+    app.update();
+    assert_eq!(
+        app.world().get::<Visibility>(beacon_entity),
+        Some(&Visibility::Hidden)
+    );
+    app.world_mut()
+        .resource_mut::<BevyRuntimeState>()
+        .render_state
+        .as_mut()
+        .expect("state")
+        .selection = Some(Selection {
+        kind: "site_beacon".into(),
+        id: "b-selected".into(),
+    });
+    app.update();
+    assert!(visible_texts(&mut app).contains(&"hardware_part · ×4".to_string()));
+}

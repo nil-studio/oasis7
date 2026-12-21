@@ -251,6 +251,7 @@ mod rules;
 mod scheduling;
 mod snapshot;
 mod starter_claim_admission;
+mod action_execution_pipeline;
 mod step;
 pub(crate) mod step_staged_clock;
 pub(crate) mod step_staged_driver;

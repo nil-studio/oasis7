@@ -35,11 +35,11 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） |
 | --- | --- | --- |
-| [模块与测试边界](observer-sync-mode-runtime-metrics.prd.md#observer-metrics-dormant-status-requirement) | 旧 metrics 模块/同文件测试不在当前编译图；基础 flow 仍存在。 | [本地合同](#observer-metrics-dormant-status-contract) |
-| [计数维度](observer-sync-mode-runtime-metrics.prd.md#计数维度) | 每报告 total +1，applied 仅在 report.applied.is_some() 时加一，fallback 按真实路径；调用方持有内存 metrics。 | [本地合同](#4-约束与边界) |
-| [模式报告](observer-sync-mode-runtime-metrics.prd.md#observer-sync-mode-observability-report) | mode、原报告、fallback_used 同时保留，不改 HeadSyncReport 兼容。 | [本地合同](#2-设计结构) |
-| [自动记录桥接](observer-sync-mode-runtime-metrics.prd.md#observer-sync-mode-automatic-record-bridge) | 每次成功报告只记一次；follow 保留 max_rounds 与 HeadFollowReport 聚合，无隐式全局状态。 | [本地合同](#2-设计结构) |
-| [重新激活测试](observer-sync-mode-runtime-metrics.prd.md#observer-metrics-reactivation-test-plan) | 新测试须进入实际 Cargo target；S9A 各 tier 证据独立。 | [本地合同](#4-约束与边界) |
+| [模块与测试边界][r1] | 旧 metrics 模块/同文件测试不在当前编译图；基础 flow 仍存在。 | [本地合同][r2] |
+| [计数维度][r3] | 每报告 total +1，applied 仅在 report.applied.is_some() 时加一，fallback 按真实路径；调用方持有内存 metrics。 | [本地合同][r4] |
+| [模式报告][r5] | mode、原报告、fallback_used 同时保留，不改 HeadSyncReport 兼容。 | [本地合同][r6] |
+| [自动记录桥接][r7] | 每次成功报告只记一次；follow 保留 max_rounds 与 HeadFollowReport 聚合，无隐式全局状态。 | [本地合同][r6] |
+| [重新激活测试][r8] | 新测试须进入实际 Cargo target；S9A 各 tier 证据独立。 | [本地合同][r4] |
 
 ## 3. 关键接口 / 入口
 - 以下名称描述 Git history 中实现的设计目标，不是当前 crate 可调用接口：
@@ -67,12 +67,22 @@
 
 ## 11. 验证与证据
 ### 11.1 验证映射表
-> **本表共用验证规则、evidence target 与未证明范围：** ① **验证选择规则：** 验证选择统一按 [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver)（tier 范围与声明边界见 [S9A 多节点状态同步闭环设计](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#2-claim-boundary)），源码审读与未来实际执行分别记录；② **evidence target：** `同一候选的静态核对记录；未来实际命令、退出码、断言与适用环境分项记录`；③ **未证明范围：** 不证明当前旧 metrics API、实际计数、Cargo 或 S9A pass，不推导公网、testnet 或 release readiness。
+> **本表共用验证规则、evidence target 与未证明范围：** ① **验证选择规则：** 验证选择统一按 [S9A 验证入口][r9]（tier 范围与声明边界见 [S9A 多节点状态同步闭环设计](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#2-claim-boundary)），源码审读与未来实际执行分别记录；② **evidence target：** `同一候选的静态核对记录；未来实际命令、退出码、断言与适用环境分项记录`；③ **未证明范围：** 不证明当前旧 metrics API、实际计数、Cargo 或 S9A pass，不推导公网、testnet 或 release readiness。
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 验证方法 / 精确来源 / candidate 与环境 |
 | --- | --- | --- | --- |
-| [模块与测试边界](observer-sync-mode-runtime-metrics.prd.md#observer-metrics-dormant-status-requirement) | [本地合同](#observer-metrics-dormant-status-contract) | 旧 metrics 模块/同文件测试不在当前编译图；基础 flow 仍存在。 | 核对固定完整 tree、lib.rs、Cargo.toml 与当前基线（不将缺旧行为测试解释为不能做静态验证）；按 [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver) 分记 |
-| [计数维度](observer-sync-mode-runtime-metrics.prd.md#计数维度) | [本地合同](#4-约束与边界) | 每报告 total +1，applied 仅在 report.applied.is_some() 时加一，fallback 按真实路径；调用方持有内存 metrics。 | 当前逐字段核对 PRD 计数与快照；重接后按 [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver) 验证非 DHT/DHT 三种模式的零次、多次及回退计数 |
-| [模式报告](observer-sync-mode-runtime-metrics.prd.md#observer-sync-mode-observability-report) | [本地合同](#2-设计结构) | mode、原报告、fallback_used 同时保留，不改 HeadSyncReport 兼容。 | 当前核对原报告定义与未来 observed report 字段；重接后按 [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver) 验证真实分发路径与旧消费者兼容 |
-| [自动记录桥接](observer-sync-mode-runtime-metrics.prd.md#observer-sync-mode-automatic-record-bridge) | [本地合同](#2-设计结构) | 每次成功报告只记一次；follow 保留 max_rounds 与 HeadFollowReport 聚合，无隐式全局状态。 | 当前对照 PRD 与 head_sync.rs 基础循环；重接后按 [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver) 补单轮/follow 零轮、停止、成功/失败与重复记录负例 |
-| [重新激活测试](observer-sync-mode-runtime-metrics.prd.md#observer-metrics-reactivation-test-plan) | [本地合同](#4-约束与边界) | 新测试须进入实际 Cargo target；S9A 各 tier 证据独立。 | 按 [S9A 验证入口](../../../testing-manual.md#s9a-gwsc-qa-receiver) 及上列 S9A tier 定义选择对应环境；当前核对测试计划，未来记录实际编译目标、断言与各 tier 结果 |
+| [模块与测试边界][r1] | [本地合同][r2] | 旧 metrics 模块/同文件测试不在当前编译图；基础 flow 仍存在。 | 核对固定完整 tree、lib.rs、Cargo.toml 与当前基线（不将缺旧行为测试解释为不能做静态验证）；按 [S9A 验证入口][r9] 分记 |
+| [计数维度][r3] | [本地合同][r4] | 每报告 total +1，applied 仅在 report.applied.is_some() 时加一，fallback 按真实路径；调用方持有内存 metrics。 | 当前逐字段核对 PRD 计数与快照；重接后按 [S9A 验证入口][r9] 验证非 DHT/DHT 三种模式的零次、多次及回退计数 |
+| [模式报告][r5] | [本地合同][r6] | mode、原报告、fallback_used 同时保留，不改 HeadSyncReport 兼容。 | 当前核对原报告定义与未来 observed report 字段；重接后按 [S9A 验证入口][r9] 验证真实分发路径与旧消费者兼容 |
+| [自动记录桥接][r7] | [本地合同][r6] | 每次成功报告只记一次；follow 保留 max_rounds 与 HeadFollowReport 聚合，无隐式全局状态。 | 当前对照 PRD 与 head_sync.rs 基础循环；重接后按 [S9A 验证入口][r9] 补单轮/follow 零轮、停止、成功/失败与重复记录负例 |
+| [重新激活测试][r8] | [本地合同][r4] | 新测试须进入实际 Cargo target；S9A 各 tier 证据独立。 | 按 [S9A 验证入口][r9] 及上列 S9A tier 定义选择对应环境；当前核对测试计划，未来记录实际编译目标、断言与各 tier 结果 |
+
+[r1]: observer-sync-mode-runtime-metrics.prd.md#observer-metrics-dormant-status-requirement
+[r2]: #observer-metrics-dormant-status-contract
+[r3]: observer-sync-mode-runtime-metrics.prd.md#计数维度
+[r4]: #4-约束与边界
+[r5]: observer-sync-mode-runtime-metrics.prd.md#observer-sync-mode-observability-report
+[r6]: #2-设计结构
+[r7]: observer-sync-mode-runtime-metrics.prd.md#observer-sync-mode-automatic-record-bridge
+[r8]: observer-sync-mode-runtime-metrics.prd.md#observer-metrics-reactivation-test-plan
+[r9]: ../../../testing-manual.md#s9a-gwsc-qa-receiver

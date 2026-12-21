@@ -37,7 +37,8 @@ use sha2::{Digest, Sha256};
 pub(in crate::viewer::runtime_live) struct AgentObservationView {
     time: oasis7_simulator::WorldTime,
     visibility_range_cm: i64,
-    model: WorldModel,
+    roster: oasis7_simulator::ObservationRoster,
+    seed: Option<std::sync::Arc<WorldModel>>,
 }
 
 impl AgentObservationView {
@@ -45,8 +46,12 @@ impl AgentObservationView {
         &self,
         agent_id: &str,
     ) -> Result<oasis7_simulator::Observation, oasis7_simulator::RejectReason> {
-        self.model
-            .observe_agent_at(agent_id, self.time, self.visibility_range_cm)
+        self.roster.observe_agent_at(
+            agent_id,
+            self.time,
+            self.visibility_range_cm,
+            self.seed.as_deref(),
+        )
     }
 
     #[cfg(all(test, feature = "test_tier_full"))]
@@ -54,7 +59,8 @@ impl AgentObservationView {
         Self {
             time: 0,
             visibility_range_cm: WorldConfig::default().visibility_range_cm,
-            model: WorldModel::default(),
+            roster: Default::default(),
+            seed: None,
         }
     }
 }
@@ -276,8 +282,7 @@ pub(in crate::viewer::runtime_live) struct RuntimeLlmSidecar {
     pub(in crate::viewer::runtime_live) hosted_service_memory_failure: Option<&'static str>,
     provider_metadata_generation: u64,
     provider_metadata_inflight: Option<(String, u64)>,
-    runtime_seed_locations: Vec<Location>,
-    runtime_seed_model: Option<WorldModel>,
+    runtime_seed_model: Option<std::sync::Arc<WorldModel>>,
     pub(in crate::viewer::runtime_live) chunk_runtime: ChunkRuntimeConfig,
     provider_session_ids: BTreeMap<String, String>,
     provider_agent_ids: BTreeSet<String>,
@@ -619,18 +624,19 @@ impl RuntimeLlmSidecar {
 
     pub(in crate::viewer::runtime_live) fn with_runtime_seed_model(
         mut self,
-        model: &WorldModel,
+        model: std::sync::Arc<WorldModel>,
     ) -> Self {
-        self.runtime_seed_locations = model.locations.values().cloned().collect();
-        self.runtime_seed_model = Some(model.clone());
+        self.runtime_seed_model = Some(model);
         self
     }
     pub(in crate::viewer::runtime_live) fn seed_location_for_pos(
         &self,
         pos: GeoPos,
     ) -> Option<Location> {
-        self.runtime_seed_locations
-            .iter()
+        self.runtime_seed_model
+            .as_deref()?
+            .locations
+            .values()
             .find(|location| location.pos == pos)
             .cloned()
     }

@@ -23,6 +23,7 @@ mod social;
 mod state;
 mod step;
 pub use actions::PowerQuoteView;
+pub use observation::{ObservationAgent, ObservationRoster};
 pub use state::KernelState;
 mod types;
 

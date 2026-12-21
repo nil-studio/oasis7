@@ -2,13 +2,15 @@
 use super::super::display_profile::DisplayProfile;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-const MARKERS: [(&str, &str); 6] = [
-    ("agents", "agent"),
-    ("locations", "location"),
-    ("module_visual_entities", "module_visual"),
-    ("micro_depot_facilities", "facility"),
-    ("industry_aggregates", "aggregate"),
-    ("world_events", "event"),
+const MARKERS: [(&str, &str, u8); 8] = [
+    ("spatial_crises", "spatial_crisis", 1),
+    ("site_beacons", "site_beacon", 2),
+    ("agents", "agent", 3),
+    ("locations", "location", 3),
+    ("module_visual_entities", "module_visual", 3),
+    ("micro_depot_facilities", "facility", 3),
+    ("industry_aggregates", "aggregate", 3),
+    ("world_events", "event", 3),
 ];
 const DECORATIONS: [&str; 3] = ["links", "social_links", "fragment_terrain"];
 
@@ -33,7 +35,7 @@ pub(super) fn fit(state: &mut Value, input: &Value) -> Result<(), String> {
     }
     let count: usize = MARKERS
         .iter()
-        .map(|(field, _)| state[field].as_array().map_or(0, Vec::len))
+        .map(|(field, _, _)| state[field].as_array().map_or(0, Vec::len))
         .sum();
     if count <= max_markers
         && serde_json::to_vec(state).map_err(|e| e.to_string())?.len() <= max_bytes
@@ -67,19 +69,19 @@ pub(super) fn fit(state: &mut Value, input: &Value) -> Result<(), String> {
         }
     }
     let mut entries = Vec::new();
-    for (field, kind) in MARKERS {
+    for (field, kind, base_tier) in MARKERS {
         let values = state[field]
             .as_array_mut()
             .map(std::mem::take)
             .unwrap_or_default();
         for value in values {
             let id = value["id"].as_str().unwrap_or("");
-            entries.push((
-                !essential.contains(&format!("{kind}:{id}")),
-                field,
-                id.to_string(),
-                value,
-            ));
+            let tier = if essential.contains(&format!("{kind}:{id}")) {
+                0
+            } else {
+                base_tier
+            };
+            entries.push((tier, field, id.to_string(), value));
         }
     }
     // Routes and terrain are decorative. Retaining orphan route geometry after
@@ -100,9 +102,9 @@ pub(super) fn fit(state: &mut Value, input: &Value) -> Result<(), String> {
     let mut remaining = max_bytes
         .checked_sub(base + 128)
         .ok_or("pixel world required display capacity exceeded")?;
-    entries.sort_by(|a, b| (&a.0, a.1, &a.2).cmp(&(&b.0, b.1, &b.2)));
+    entries.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
     let mut retained = 0;
-    for (optional, field, _, value) in entries {
+    for (tier, field, _, value) in entries {
         let bytes = serde_json::to_vec(&value).map_err(|e| e.to_string())?.len() + 1;
         // Marker values are at root -> array -> value depth. Charge each
         // subtree once, avoiding a full-scene scan for every optional marker.
@@ -118,7 +120,7 @@ pub(super) fn fit(state: &mut Value, input: &Value) -> Result<(), String> {
             remaining -= bytes;
             remaining_nodes -= nodes.expect("checked structure cost");
             retained += 1;
-        } else if !optional {
+        } else if tier == 0 {
             return Err("pixel world required display capacity exceeded".into());
         }
     }

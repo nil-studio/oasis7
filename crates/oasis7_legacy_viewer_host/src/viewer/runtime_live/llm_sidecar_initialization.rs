@@ -27,7 +27,6 @@ impl RuntimeLlmSidecar {
             hosted_service_memory_failure: None,
             provider_metadata_generation: 0,
             provider_metadata_inflight: None,
-            runtime_seed_locations: Vec::new(),
             runtime_seed_model: None,
             chunk_runtime: ChunkRuntimeConfig::default(),
             provider_session_ids: BTreeMap::new(),
