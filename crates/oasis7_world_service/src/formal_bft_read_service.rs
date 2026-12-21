@@ -57,6 +57,16 @@ pub(crate) struct VerifiedBftCutSpec<'a> {
     pub(crate) certified_result_root: &'a str,
 }
 
+pub(crate) struct BftReadEnvelopeCheck<'a, T> {
+    pub(crate) world: &'a WorldIdentity,
+    pub(crate) handoff_anchor: &'a FormalReadAnchorRefV1,
+    pub(crate) target_config_digest: &'a str,
+    pub(crate) activation_digest: &'a str,
+    pub(crate) request_target: &'a T,
+    pub(crate) expected_target: &'a T,
+    pub(crate) scope_id: &'a str,
+}
+
 pub(crate) struct CommittedWorldProjectionContext<'a> {
     pub(crate) committed_world: &'a World,
     pub(crate) world_identity: &'a WorldIdentity,
@@ -116,25 +126,33 @@ impl VerifiedBftPrefixPublicationCore {
         })
     }
 
-    pub(crate) fn matches_request_envelope(
+    pub(crate) fn verify_signed_read_and_project<Req, Target, E>(
         &self,
-        world: &WorldIdentity,
-        handoff_anchor: &FormalReadAnchorRefV1,
-        target_config_digest: &str,
-        activation_digest: &str,
-    ) -> bool {
-        world == &self.world_identity
-            && handoff_anchor == &self.handoff_anchor
-            && target_config_digest == self.target_config_digest
-            && activation_digest == self.activation_digest
-    }
-
-    pub(crate) fn authorize_and_project(
-        &self,
-        scope_id: &str,
-        subject_public_key: &str,
+        path: &str,
+        signed_request: &SignedReadRequest<Req>,
+        validate_request: fn(&Req) -> Result<(), E>,
+        envelope: BftReadEnvelopeCheck<'_, Target>,
         current_auth: Option<&World>,
-    ) -> FormalReadResult<(FormalProjectionInclusionV1, WorldServiceProjection)> {
+    ) -> FormalReadResult<(FormalProjectionInclusionV1, WorldServiceProjection)>
+    where
+        Req: serde::Serialize,
+        Target: PartialEq,
+        E: std::fmt::Display,
+    {
+        authority::verify_read_request(path, signed_request)
+            .map_err(FormalReadError::RequestRejected)?;
+        validate_request(&signed_request.request)
+            .map_err(|error| FormalReadError::RequestRejected(error.to_string()))?;
+        if envelope.world != &self.world_identity
+            || envelope.handoff_anchor != &self.handoff_anchor
+            || envelope.target_config_digest != self.target_config_digest
+            || envelope.activation_digest != self.activation_digest
+            || envelope.request_target != envelope.expected_target
+        {
+            return Err(FormalReadError::RequestRejected(
+                "formal BFT request differs from exact publication".into(),
+            ));
+        }
         authorize_and_project_committed_world(
             CommittedWorldProjectionContext {
                 committed_world: &self.committed_world,
@@ -143,8 +161,8 @@ impl VerifiedBftPrefixPublicationCore {
                 projection_tree: &self.projection_tree,
                 projection_root: &self.projection_root,
             },
-            scope_id,
-            subject_public_key,
+            envelope.scope_id,
+            &signed_request.subject_public_key,
             current_auth,
         )
     }
@@ -438,6 +456,20 @@ pub(crate) fn require_private_input_safe_light_proof(
     if block.actions_cbor != [0x80] {
         return Err(FormalReadError::NotReady(
             "action-bearing BFT blocks require a private-input-safe light proof version".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn require_exact_prefix_cut(
+    actual_height: u64,
+    expected_height: u64,
+    actual_id: &str,
+    expected_id: &str,
+) -> FormalReadResult<()> {
+    if actual_height != expected_height || actual_id != expected_id {
+        return Err(FormalReadError::Integrity(
+            "formal BFT prefix differs from independently pinned exact cut".into(),
         ));
     }
     Ok(())

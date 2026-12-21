@@ -2,6 +2,9 @@
 #![allow(dead_code, unused_imports)]
 #![allow(clippy::duplicate_mod)]
 
+#[path = "support/incremental_overlay_suite_support.rs"]
+pub(crate) mod overlay_suite_support;
+
 #[path = "suites/incremental_world_balances.rs"]
 mod incremental_world_balances;
 #[path = "suites/incremental_world_rule_organization_records.rs"]

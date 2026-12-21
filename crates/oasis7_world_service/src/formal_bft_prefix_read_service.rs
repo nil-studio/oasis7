@@ -2,10 +2,9 @@
 //! The route adapter supplies the actual driver cut; protocol QC verification
 //! alone never establishes execution, storage or current authorization.
 use crate::{
-    authority,
     formal_bft_read_service::{
-        VerifiedBftCutSpec, VerifiedBftPrefixPublicationCore,
-        require_private_input_safe_light_proof,
+        BftReadEnvelopeCheck, VerifiedBftCutSpec, VerifiedBftPrefixPublicationCore,
+        require_exact_prefix_cut, require_private_input_safe_light_proof,
     },
     formal_read_error::{FormalReadError, FormalReadResult},
     formal_result::FormalBusinessResultTreeV1,
@@ -55,13 +54,12 @@ impl FormalBftReadPublicationV3 {
             .map_err(FormalReadError::Integrity)?;
         let block = proof.certificate().block();
         let commitment = proof.commitment();
-        if block.height != input.exact_target.height
-            || proof.certificate().block_id() != input.exact_target.block_id
-        {
-            return Err(FormalReadError::Integrity(
-                "formal BFT prefix differs from independently pinned exact cut".into(),
-            ));
-        }
+        require_exact_prefix_cut(
+            block.height,
+            input.exact_target.height,
+            proof.certificate().block_id(),
+            &input.exact_target.block_id,
+        )?;
         let core = VerifiedBftPrefixPublicationCore::verify(VerifiedBftCutSpec {
             handoff_anchor: &input.handoff_anchor,
             target_digest: handoff.target_digest(),
@@ -109,27 +107,20 @@ impl FormalBftReadPublicationV3 {
         signed_request: &SignedReadRequest<FormalBftReadRequestV3>,
         current_auth: Option<&World>,
     ) -> FormalReadResult<FormalBftReadResponseV3<WorldServiceProjection>> {
-        authority::verify_read_request(FORMAL_BFT_READ_PATH_V3, signed_request)
-            .map_err(FormalReadError::RequestRejected)?;
         let request = &signed_request.request;
-        request
-            .validate()
-            .map_err(|error| FormalReadError::RequestRejected(error.to_string()))?;
-        if !self.core.matches_request_envelope(
-            &request.world,
-            &request.handoff_anchor,
-            &request.target_config_digest,
-            &request.activation_digest,
-        ) || request.exact_target != self.exact_target
-        {
-            return Err(FormalReadError::RequestRejected(
-                "formal BFT request differs from exact publication".into(),
-            ));
-        }
-
-        let (projection, view) = self.core.authorize_and_project(
-            &request.scope_id,
-            &signed_request.subject_public_key,
+        let (projection, view) = self.core.verify_signed_read_and_project(
+            FORMAL_BFT_READ_PATH_V3,
+            signed_request,
+            FormalBftReadRequestV3::validate,
+            BftReadEnvelopeCheck {
+                world: &request.world,
+                handoff_anchor: &request.handoff_anchor,
+                target_config_digest: &request.target_config_digest,
+                activation_digest: &request.activation_digest,
+                request_target: &request.exact_target,
+                expected_target: &self.exact_target,
+                scope_id: &request.scope_id,
+            },
             current_auth,
         )?;
         let response = FormalBftReadResponseV3 {
