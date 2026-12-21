@@ -162,11 +162,7 @@ fn runtime_fragment_refill_preview_does_not_classify_unknown_service_projection_
 #[test]
 fn runtime_fragment_refill_preview_requires_an_auth_proof() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = lock_shared_unconfigured_llm_minimal_server();
 
     let error = server
         .handle_fragment_refill_preview(crate::viewer::FragmentRefillPreviewRequest {

@@ -275,11 +275,7 @@ fn assert_runtime_canonical_provider_snapshot(retired: &str, initialization_dela
 #[test]
 fn compat_snapshot_exposes_player_gameplay_snapshot() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
-    let server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
-
-    let mut server = server;
+    let mut server = lock_shared_script_minimal_server();
     let snapshot = server.compat_snapshot(Some(SNAPSHOT_PLAYER_ID));
     let gameplay = snapshot
         .player_gameplay
@@ -365,11 +361,7 @@ fn compat_snapshot_requires_starter_oc_before_first_agent_chat() {
 #[test]
 fn compat_snapshot_does_not_publish_player_bound_actions_without_bound_agent() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = lock_shared_unconfigured_llm_minimal_server();
 
     let snapshot = server.compat_snapshot(Some("player-snapshot"));
     let gameplay = snapshot
