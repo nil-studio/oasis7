@@ -21,6 +21,9 @@ mod tests;
 #[path = "local_identity_first_bind.rs"]
 mod first_bind;
 
+#[path = "local_identity_recovery.rs"]
+pub(super) mod recovery;
+
 const SCOPE: &str = "browser-local:ed25519:v1";
 const DAY: u64 = 86_400_000;
 
@@ -46,6 +49,7 @@ enum Intent {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Options {
+    enrollment_operation_id: Option<String>,
     intent: Intent,
     public_key: String,
 }
@@ -78,6 +82,8 @@ struct Challenge {
 
 #[derive(Serialize, Deserialize)]
 struct Pending {
+    enrollment_operation_id: Option<String>,
+    generation: Option<recovery::Generation>,
     challenge: Challenge,
     source_digest: String,
     identity_epoch: u64,
@@ -225,8 +231,18 @@ impl IdentityService {
         if ctx.sid.is_some() {
             return Err(reject("already_authenticated"));
         }
+        let recovering = body.get("enrollment_operation_id").is_some();
         let request: Options =
             serde_json::from_value(body).map_err(|_| reject("invalid_request"))?;
+        if recovering
+            && (request.intent != Intent::Resume
+                || !request
+                    .enrollment_operation_id
+                    .as_deref()
+                    .is_some_and(recovery::valid_id))
+        {
+            return Err(reject("invalid_request"));
+        }
         if request.intent == Intent::FirstBind {
             // Separate authenticated action. This service never upgrades a session.
             return Err(reject("unsupported_intent"));
@@ -271,7 +287,11 @@ impl IdentityService {
             } else {
                 resume.as_ref().map(|f| f.account_id.clone())
             };
+            let generation = recovery::generation(tx, &challenge, recovering, ctx.now, expires_at)?;
+            let target_digest = enrolling.then(|| recovery::enrollment_target(&challenge));
             let state = Pending {
+                enrollment_operation_id: request.enrollment_operation_id,
+                generation,
                 challenge,
                 source_digest,
                 identity_epoch: config.rp.identity_instance_epoch,
@@ -289,7 +309,7 @@ impl IdentityService {
                 rp_config_version: config.rp.version,
                 owner_context_digest: ctx.owner_digest.into(),
                 target_account_id: account,
-                target_digest: None,
+                target_digest,
                 expires_at,
                 failed_attempts: 0,
                 status: "pending".into(),
@@ -341,9 +361,13 @@ impl IdentityService {
         {
             return self.complete_first_proof(ctx, &proof, &request_digest);
         }
+        enum Attempt {
+            Replay(Value),
+            Pending(Box<Versioned<CeremonyRecord>>),
+        }
         let original = self.store.transaction(|tx| {
-            if is_replay(tx, op, ctx.owner_digest, &request_digest)? {
-                return Ok(None);
+            if let Some(response) = replay(tx, op, ctx.owner_digest, &request_digest, ctx.now)? {
+                return Ok(Attempt::Replay(response));
             }
             if ctx.sid.is_some() {
                 return Err(reject("already_authenticated"));
@@ -352,10 +376,11 @@ impl IdentityService {
                 .get::<CeremonyRecord>(&ckey)?
                 .ok_or_else(|| reject("authentication_failed"))?;
             check_ceremony(&c.value, ctx.owner_digest, ctx.now)?;
-            Ok(Some(c))
+            Ok(Attempt::Pending(Box::new(c)))
         })?;
-        let Some(original) = original else {
-            return Ok(committed());
+        let original = match original {
+            Attempt::Replay(response) => return Ok((response, None)),
+            Attempt::Pending(c) => c,
         };
         let pending = validate_pending(&original.value, &self.config, ctx, op)?;
         let key = match pending.challenge.verify(&proof.signature) {
@@ -367,8 +392,8 @@ impl IdentityService {
         };
         let config = &self.config;
         self.store.transaction(|tx| {
-            if is_replay(tx, op, ctx.owner_digest, &request_digest)? {
-                return Ok(committed());
+            if let Some(response) = replay(tx, op, ctx.owner_digest, &request_digest, ctx.now)? {
+                return Ok((response, None));
             }
             let mut current = tx
                 .get::<CeremonyRecord>(&ckey)?
@@ -376,24 +401,27 @@ impl IdentityService {
             if current.row_version != original.row_version {
                 return Err(reject("state_changed"));
             }
-            check_ceremony(&current.value, ctx.owner_digest, ctx.now)?;
-            let account_id = current
-                .value
-                .target_account_id
-                .as_deref()
-                .ok_or_else(|| reject("authentication_failed"))?;
+            let now = if pending.enrollment_operation_id.is_some() {
+                ctx.now.max(super::now_ms())
+            } else {
+                ctx.now
+            };
+            check_ceremony(&current.value, ctx.owner_digest, now)?;
+            let Some(account_id) = current.value.target_account_id.as_deref() else {
+                return recovery::confirm_absence(tx, current, &pending, &key, request_digest, now);
+            };
             let (account, credential) = match pending.challenge.intent {
                 Intent::Enroll => {
                     if !(config.registration_enabled && ctx.enrollment_enabled) {
                         return Err(reject("registration_closed"));
                     }
-                    enroll(tx, &pending, account_id, &key, ctx.now)?
+                    enroll(tx, &pending, account_id, &key, now)?
                 }
-                Intent::Resume => resume(tx, &pending, account_id, &key, ctx.now)?,
+                Intent::Resume => resume(tx, &pending, account_id, &key, now)?,
                 Intent::FirstBind => return Err(reject("unsupported_intent")),
             };
             let token = random_token();
-            create_session(tx, config, &account, &credential, &token, ctx.now)?;
+            create_session(tx, config, &account, &credential, &token, now)?;
             current.value.status = "consumed".into();
             current.value.server_state = None;
             current.value.result_ref = Some(account.account_id.clone());
@@ -409,7 +437,7 @@ impl IdentityService {
                 &format!("receipt:{op}"),
                 "receipt",
                 Some(&account.account_id),
-                Some(ctx.now + 7 * DAY),
+                Some(now + 7 * DAY),
                 &OperationReceipt {
                     operation_id: op.clone(),
                     kind: current.value.kind,
@@ -417,10 +445,10 @@ impl IdentityService {
                     request_digest,
                     state: "committed".into(),
                     result_ids: vec![account.account_id.clone()],
-                    committed_at: ctx.now,
+                    committed_at: now,
                 },
             )?;
-            audit(tx, &account, "credential_authenticated", ctx.now)?;
+            audit(tx, &account, "credential_authenticated", now)?;
             Ok((
                 json!({
                     "api_version": 2, "ok": true, "phase": "authenticated",
@@ -468,29 +496,20 @@ fn validate_pending(
     Ok(pending)
 }
 
-fn committed() -> (Value, Option<String>) {
-    (
-        json!({
-            "api_version": 2, "ok": true, "phase": "operation_committed",
-            "next_action": "fresh_authentication"
-        }),
-        None,
-    )
-}
-
-fn is_replay(
+fn replay(
     tx: &IdentityTransaction<'_>,
     op: &str,
     owner: &str,
     request_digest: &str,
-) -> Result<bool, StoreError> {
+    now: u64,
+) -> Result<Option<Value>, StoreError> {
     let Some(receipt) = tx.get::<OperationReceipt>(&format!("receipt:{op}"))? else {
-        return Ok(false);
+        return Ok(None);
     };
     let r = receipt.value;
     if !matches!(
         r.kind.as_str(),
-        "local_enroll" | "local_resume" | "local_first_bind"
+        "local_enroll" | "local_resume" | "local_first_bind" | recovery::RETRY_KIND
     ) || r.operation_id != op
         || r.state != "committed"
         || r.owner_context_digest != owner
@@ -498,7 +517,13 @@ fn is_replay(
     {
         return Err(reject("idempotency_conflict"));
     }
-    Ok(true)
+    if r.kind == recovery::RETRY_KIND {
+        return recovery::response(&r, now.max(super::now_ms())).map(Some);
+    }
+    Ok(Some(json!({
+        "api_version": 2, "ok": true, "phase": "operation_committed",
+        "next_action": "fresh_authentication"
+    })))
 }
 
 fn enroll(
@@ -512,6 +537,7 @@ fn enroll(
     if tx.get::<CredentialLookup>(&index)?.is_some() {
         return Err(reject("credential_conflict"));
     }
+    recovery::check_generation(tx, state, now)?;
     consume_quota(
         tx,
         "accounts-source",
