@@ -102,7 +102,7 @@ impl HostedAuthContextV2 {
                 && self.capabilities != ["player_session_release"])
             || !matches!(
                 self.auth_method.as_str(),
-                "webauthn" | "email" | "native_key"
+                "webauthn" | "email" | "native_key" | "browser_local"
             )
             || self.auth_time > self.checked_at
         {

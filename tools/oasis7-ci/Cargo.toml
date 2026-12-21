@@ -18,6 +18,8 @@ name = "cli_contracts"
 path = "tests/cli_contracts.rs"
 
 [profile.release]
-opt-level = 1
+# Keep opt-level = 0 so cold-offline bootstrap stays strictly under the 10.0s launcher budget.
+# High-volume SHA-256 throughput is handled via x86_64 SHA-NI and large-file coreutils stdin fast path.
+opt-level = 0
 debug = false
 overflow-checks = false

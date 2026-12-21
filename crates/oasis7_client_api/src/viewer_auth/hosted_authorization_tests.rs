@@ -32,6 +32,39 @@ pub fn context() -> HostedAuthContextV2 {
 }
 
 #[test]
+fn local_identity_preserves_player_grant_boundaries_and_legacy_methods() {
+    let issuer = hex::encode([7; 32]);
+    let public = derive_hosted_registration_issuer_public_key(&issuer).unwrap();
+    for method in ["browser_local", "webauthn", "email", "native_key"] {
+        let mut grant = context();
+        grant.auth_method = method.into();
+        for capability in ["player_session", "player_session_release"] {
+            grant.capabilities = vec![capability.into()];
+            let signed = issue_hosted_authorization_grant(&grant, &issuer).unwrap();
+            assert_eq!(
+                verify_grant_signature(&signed, &public, 2_000).unwrap(),
+                grant
+            );
+            assert!(verify_grant_signature(&signed, &public, grant.expires_at).is_err());
+        }
+        for denied in [
+            "strong_auth",
+            "operator",
+            "asset_transfer",
+            "credential_bind",
+        ] {
+            grant.capabilities = vec![denied.into()];
+            assert!(issue_hosted_authorization_grant(&grant, &issuer).is_err());
+            grant.capabilities.push("player_session".into());
+            assert!(issue_hosted_authorization_grant(&grant, &issuer).is_err());
+        }
+    }
+    let mut unknown = context();
+    unknown.auth_method = "local".into();
+    assert!(issue_hosted_authorization_grant(&unknown, &issuer).is_err());
+}
+
+#[test]
 fn authorization_expires_at_original_authoritative_read_deadline() {
     let context = context();
     context.validate_at(1_100).unwrap();

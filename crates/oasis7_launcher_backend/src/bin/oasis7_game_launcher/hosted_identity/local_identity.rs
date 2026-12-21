@@ -294,7 +294,7 @@ impl IdentityService {
                 &format!("ceremony:{op}"),
                 "ceremony",
                 record.target_account_id.as_deref(),
-                Some(expires_at),
+                Some(super::service::ceremony_storage_expiry(&record)),
                 &record,
             )?;
             Ok(json!({
@@ -387,7 +387,7 @@ impl IdentityService {
                 current.row_version,
                 "ceremony",
                 Some(&account.account_id),
-                Some(current.value.expires_at),
+                Some(super::service::ceremony_storage_expiry(&current.value)),
                 &current.value,
             )?;
             tx.create(

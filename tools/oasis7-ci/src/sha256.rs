@@ -322,6 +322,66 @@ pub fn sha256_hex(data: &[u8]) -> String {
     digest_to_hex(&hasher.finalize())
 }
 
+/// Fast SHA-256 for large regular files (`>= 1 MiB`) on Unix by piping the already-opened
+/// file descriptor into `sha256sum` stdin (zero path arguments / zero TOCTOU race).
+/// Returns `None` when the file is small, non-Unix, or `sha256sum` is unavailable so callers
+/// fall back to in-process `Sha256`.
+#[must_use]
+pub fn sha256_regular_file_fast(
+    path: &std::path::Path,
+    expected_len: Option<u64>,
+) -> Option<String> {
+    #[cfg(not(unix))]
+    {
+        let _ = (path, expected_len);
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::fs::{self, File};
+        use std::process::{Command, Stdio};
+
+        const MIN_FAST_BYTES: u64 = 1 << 20;
+        let file = File::open(path).ok()?;
+        let meta = file.metadata().ok()?;
+        if !meta.is_file() || meta.len() < MIN_FAST_BYTES {
+            return None;
+        }
+        if let Some(exp) = expected_len
+            && meta.len() != exp
+        {
+            return None;
+        }
+        let out = Command::new("sha256sum")
+            .stdin(Stdio::from(file))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !out.status.success() || out.stdout.len() < 64 {
+            return None;
+        }
+        let digest = std::str::from_utf8(&out.stdout[..64]).ok()?;
+        if !digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return None;
+        }
+        let rest = std::str::from_utf8(&out.stdout[64..]).ok()?;
+        if rest != "  -\n" && rest != " *-\n" {
+            return None;
+        }
+        if let Some(exp) = expected_len {
+            let post = fs::symlink_metadata(path).ok()?;
+            if post.file_type().is_symlink() || !post.is_file() || post.len() != exp {
+                return None;
+            }
+        }
+        Some(digest.to_owned())
+    }
+}
+
 #[must_use]
 pub fn json_escape(input: &str) -> String {
     let mut out = String::with_capacity(input.len() + 2);
@@ -418,6 +478,19 @@ mod tests {
                 expected,
                 "streaming mismatch at len={len}"
             );
+        }
+    }
+
+    #[test]
+    fn sha256_regular_file_fast_matches_in_process_digest() {
+        let data = vec![0x5au8; (1 << 20) + 17];
+        let tmp =
+            std::env::temp_dir().join(format!("oasis7-ci-sha256-fast-{}.bin", std::process::id()));
+        std::fs::write(&tmp, &data).expect("write temp blob");
+        let fast = sha256_regular_file_fast(&tmp, Some(data.len() as u64));
+        let _ = std::fs::remove_file(&tmp);
+        if let Some(digest) = fast {
+            assert_eq!(digest, sha256_hex(&data));
         }
     }
 }
