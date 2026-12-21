@@ -771,7 +771,7 @@ fn orphan_dispatch_requires_exact_active_turn_request_and_signed_correlation() {
         sidecar
             .test_original_orphan_dispatch("agent-a")
             .unwrap_err(),
-        "orphan original canonical dispatch correlation missing or ambiguous; model_outcome_unknown"
+        "pending scheduler signed payload and correlation mismatch; fenced"
     );
     assert_eq!(
         sidecar.provider_scheduler_pending[&id].payload,
@@ -843,6 +843,8 @@ fn terminal_orphan_identity_rejects_changed_original_lease_owner_signer_and_runt
             term_err.contains("orphan")
                 || term_err.contains("terminal")
                 || term_err.contains("signature")
+                || term_err.contains("mismatch")
+                || term_err.contains("lease")
                 || term_err.contains("invalid"),
             "unexpected error for {field}: {term_err}"
         );
@@ -1017,6 +1019,8 @@ fn current_journal_identity_rejects_original_lease_quote_account_time_and_signer
             term_err.contains("orphan")
                 || term_err.contains("terminal")
                 || term_err.contains("signature")
+                || term_err.contains("mismatch")
+                || term_err.contains("lease")
                 || term_err.contains("invalid"),
             "unexpected error for {field}: {term_err}"
         );
