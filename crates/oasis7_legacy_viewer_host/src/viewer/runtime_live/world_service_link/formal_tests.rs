@@ -180,7 +180,7 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
     };
     let first =
         prepare_world_service_update(config.clone(), None, vec![], Default::default()).unwrap();
-    assert!(first.world.is_some());
+    assert!(!first.repeated_read);
     let first_view = first.verified_view.clone();
     assert!(first_view.formal_commit().is_some());
     assert_eq!(
@@ -222,7 +222,7 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
     let stale = fetch();
     assert!(stale.verified_view.formal_commit().is_some());
     assert!(stale.service_events.is_empty());
-    assert!(stale.world.is_none());
+    assert!(stale.repeated_read);
     assert!(viewer.can_reuse_service_refresh(&stale).unwrap());
 
     let history = viewer.public_world_feed(None, 50);
@@ -291,7 +291,7 @@ fn configured_formal_viewer_refresh_consumes_qualified_projection_without_change
     drift.reputation_scores.insert("local-drift".into(), 100);
     viewer.world = oasis7_runtime_host::world::new_with_state(drift);
     let repair = fetch();
-    assert!(repair.world.is_none());
+    assert!(repair.repeated_read);
     assert!(!viewer.can_reuse_service_refresh(&repair).unwrap());
     assert!(
         viewer

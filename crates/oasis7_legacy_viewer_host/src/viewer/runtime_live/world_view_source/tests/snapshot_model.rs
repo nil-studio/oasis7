@@ -77,6 +77,7 @@ fn displaced_snapshot_state_is_only_available_for_public_rendering() {
     let mut server = fixture_owned(41, 1, false, true);
     replace_session_view_from_provider_read(&mut server, "newer-owner-revoked");
     let mut embedded = server.world.snapshot();
+    assert!(server.initial_player_recovery(&embedded).unwrap().is_none());
     assert!(
         server
             .published_snapshot_view(&mut embedded, false)
@@ -282,10 +283,10 @@ fn same_cursor_provider_read_cannot_transfer_publication_to_a_new_reader() {
     // The ordinary unchanged path tolerates unplayable worlds. A different
     // reader must still match every field of the original installation.
     let mismatched = super::super::super::chain_link::PreparedChainLinkedRuntimeUpdate {
-        committed_height: server.last_chain_committed_height,
-        world: oasis7_runtime_host::world::new_with_state(crate::runtime::WorldState::default())
-            .into(),
-        verified_view: server.verified_world_view.as_ref().unwrap().clone(),
+        repeated_read: false,
+        verified_view: super::public_history::edited_view(&server, |reply| {
+            reply.view.state.agents.clear();
+        }),
         service_events: Vec::new(),
         intent_results: Vec::new(),
     };
@@ -313,8 +314,13 @@ fn same_height_repair_restores_snapshot_bytes_cursor_and_candidate_root() {
     let view = server.published_verified_service_view().unwrap().clone();
     let prepared =
         PreparedChainLinkedRuntimeUpdate::service_read(None, None, view, Vec::new(), Vec::new());
-    let expected_root =
-        compute_runtime_snapshot_hash(&prepared.world.as_ref().unwrap().snapshot()).unwrap();
+    let expected_root = compute_runtime_snapshot_hash(
+        &oasis7_runtime_host::world::new_with_state(
+            prepared.verified_view.projection().state.clone(),
+        )
+        .snapshot(),
+    )
+    .unwrap();
 
     // The local world has changed since the read. Compatibility output must
     // describe the current embedded snapshot without acknowledging it.
@@ -384,11 +390,10 @@ fn empty_same_height_candidate_cannot_replace_playable_installation() {
     assert!(original.state.agents.contains_key("a"));
     let batch = server.next_authoritative_batch_id;
     let update = super::super::super::chain_link::PreparedChainLinkedRuntimeUpdate {
-        committed_height: server.last_chain_committed_height,
-        world: Some(oasis7_runtime_host::world::new_with_state(
-            crate::runtime::WorldState::default(),
-        )),
-        verified_view: server.published_verified_service_view().unwrap().clone(),
+        repeated_read: false,
+        verified_view: super::public_history::edited_view(&server, |reply| {
+            reply.view.state = crate::runtime::WorldState::default();
+        }),
         service_events: Vec::new(),
         intent_results: Vec::new(),
     };
@@ -494,4 +499,69 @@ fn service_primary_intent_refuses_cross_audience_agent_and_world() {
                 .is_none()
         );
     }
+}
+
+#[test]
+fn same_cursor_with_different_playable_state_cannot_replace_the_published_cut() {
+    use super::super::super::chain_link::PreparedChainLinkedRuntimeUpdate;
+    let mut server = fixture_bound(41, 1, false);
+    let published = server.published_verified_service_view().unwrap().clone();
+    let conflicting = super::public_history::edited_view(&server, |reply| {
+        reply.view.state.reputation_scores.insert("drift".into(), 1);
+    });
+    let prepared = PreparedChainLinkedRuntimeUpdate::service_read(
+        server.configured_service_reader(),
+        Some(&published),
+        conflicting,
+        vec![],
+        vec![],
+    );
+    let batch = server.next_authoritative_batch_id;
+    let result = server
+        .apply_chain_linked_runtime_update(prepared, &mut RuntimeLiveSession::new())
+        .unwrap();
+    assert!(!result.advanced && result.responses.is_empty());
+    assert_eq!(server.next_authoritative_batch_id, batch);
+    assert!(std::ptr::eq(
+        server
+            .published_verified_service_view()
+            .unwrap()
+            .projection(),
+        published.projection()
+    ));
+    assert!(!server.world.state().reputation_scores.contains_key("drift"));
+}
+
+#[test]
+fn commit_only_update_retains_installed_agent_and_advances_player_recovery() {
+    use super::super::super::chain_link::PreparedChainLinkedRuntimeUpdate;
+    let mut server = fixture_bound(41, 1, false);
+    let agent = std::ptr::from_ref(&server.world.state().agents["a"]);
+    let next = super::public_history::edited_view(&server, |reply| {
+        reply.version.commit.position += 1;
+        reply.continuation.commit = reply.version.commit.clone();
+    });
+    let prepared = PreparedChainLinkedRuntimeUpdate::service_read(
+        server.configured_service_reader(),
+        server.verified_world_view.as_ref(),
+        next,
+        vec![],
+        vec![],
+    );
+    let result = server
+        .apply_chain_linked_runtime_update(prepared, &mut RuntimeLiveSession::new())
+        .unwrap();
+    assert!(result.advanced);
+    assert_eq!(agent, std::ptr::from_ref(&server.world.state().agents["a"]));
+    let mut embedded = server.world.snapshot();
+    server
+        .published_snapshot_view(&mut embedded, false)
+        .unwrap();
+    let (cursor, tick) = server.initial_player_recovery(&embedded).unwrap().unwrap();
+    assert_eq!(
+        (cursor.snapshot_height, cursor.log_cursor, tick),
+        (42, 1, 0)
+    );
+    embedded.action_id_era += 1;
+    assert!(server.initial_player_recovery(&embedded).unwrap().is_none());
 }
