@@ -999,7 +999,7 @@ load_workspace_tool_members() {
 crate_to_ring_static() {
   case "$1" in
     oasis7_private_fs|oasis7_local_wal|oasis7_proto|oasis7_transport_storage|oasis7_bft_protocol|oasis7_protected_bft|oasis7_protected_bft_legacy|oasis7_node|oasis7_net|oasis7_consensus|oasis7_distfs|\
-    oasis7_domain_types|oasis7_formal_incremental|oasis7_formal_protocol|oasis7_formal_fixture_source|oasis7_formal_fixture_support|oasis7_cas|oasis7_distfs_feedback|oasis7_distfs_incremental|oasis7_consensus_membership|oasis7_consensus_tendermint|oasis7_context|\
+    oasis7_domain_types|oasis7_formal_bft|oasis7_formal_incremental|oasis7_formal_protocol|oasis7_formal_fixture_source|oasis7_formal_fixture_support|oasis7_cas|oasis7_distfs_feedback|oasis7_distfs_incremental|oasis7_consensus_membership|oasis7_consensus_tendermint|oasis7_context|\
     oasis7_custody_core|oasis7_local_signer|oasis7_secure_envelope|\
     oasis7_signer_protocol|oasis7_observability)
       echo 0
