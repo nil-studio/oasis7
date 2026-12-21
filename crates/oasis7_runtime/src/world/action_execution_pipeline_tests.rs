@@ -241,7 +241,7 @@ fn module_tick_pipeline_matches_legacy_on_rule_deny_and_modify_override() {
 
     // Case 1: RuleVerdict::Deny
     let mut deny_legacy = base.clone();
-    deny_legacy.submit_action(Action::CollectData {
+    let deny_action_id = deny_legacy.submit_action(Action::CollectData {
         collector_agent_id: "collector".to_string(),
         electricity_cost: 3,
         data_amount: 6,
@@ -254,7 +254,7 @@ fn module_tick_pipeline_matches_legacy_on_rule_deny_and_modify_override() {
         emits: vec![oasis7_wasm_abi::ModuleEmit {
             kind: "rule.decision".to_string(),
             payload: serde_json::json!({
-                "action_id": 1,
+                "action_id": deny_action_id,
                 "verdict": "deny",
                 "cost": { "entries": {} },
                 "notes": ["denied_by_rule_module"]
@@ -296,7 +296,7 @@ fn module_tick_pipeline_matches_legacy_on_rule_deny_and_modify_override() {
 
     // Case 2: RuleVerdict::Modify overrides the action and strips privileged envelope authority.
     let mut modify_legacy = base;
-    modify_legacy.submit_action(Action::CollectData {
+    let modify_action_id = modify_legacy.submit_action(Action::CollectData {
         collector_agent_id: "collector".to_string(),
         electricity_cost: 3,
         data_amount: 6,
@@ -314,7 +314,7 @@ fn module_tick_pipeline_matches_legacy_on_rule_deny_and_modify_override() {
         emits: vec![oasis7_wasm_abi::ModuleEmit {
             kind: "rule.decision".to_string(),
             payload: serde_json::json!({
-                "action_id": 1,
+                "action_id": modify_action_id,
                 "verdict": RuleVerdict::Modify,
                 "override_action": override_action,
                 "cost": { "entries": {} },
