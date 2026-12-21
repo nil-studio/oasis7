@@ -57,6 +57,7 @@ export function createBrowserLocalIdentity({
       record = await database.get(key);
       if (!record || record.publicKeyHex !== winner?.publicKeyHex) gameStorageFail("local_identity_commit_failed");
     }
+    if (record?.retired === true) gameStorageFail("local_identity_retired");
     return validateBrowserSigningKey(record, scopeKey, purpose, cryptoImpl);
   }
 
@@ -82,6 +83,14 @@ export function createBrowserLocalIdentity({
   return {
     getExisting: () => open(false),
     getOrCreate: () => open(true),
+    async retireProtected(publicKeyHex) {
+      if (typeof publicKeyHex !== "string" || !/^[0-9a-f]{64}$/.test(publicKeyHex)) gameStorageFail("local_identity_changed");
+      await database.update(key, current => {
+        if (!current || current.publicKeyHex !== publicKeyHex) gameStorageFail("local_identity_changed");
+        // A protected login must never silently enroll a replacement after cleanup.
+        return { retired: true, publicKeyHex };
+      });
+    },
     close: () => database.close?.(),
   };
 }
