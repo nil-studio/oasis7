@@ -5,16 +5,14 @@ use crate::world::industrial_factory_decision::{
     FactoryBuildModuleOutcome, resolve_factory_build_output,
 };
 use crate::world::industrial_product_decision::resolve_product_validation_output;
+use crate::world::industrial_recipe_decision::resolve_recipe_execution_output;
 use crate::world::{
     capability_authorization_command_stage::{
         RawCommandWorker,
         economy_call::{self, Request, Resolution},
         rule_phase::RulePhaseFailure,
     },
-    economy::{
-        EconomyActionResolution as Decision, ProductValidationModuleCallRequest,
-        RECIPE_EXECUTION_PLAN_EMIT_KIND, decode_emit,
-    },
+    economy::{EconomyActionResolution as Decision, ProductValidationModuleCallRequest},
     paged_actions::PagedActionError,
 };
 use crate::{Action, MaterialLedgerId, RejectReason};
@@ -24,7 +22,7 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use oasis7_wasm_abi::{FactoryBuildRequest, MaterialStack};
-use oasis7_wasm_abi::{ModuleOutput, RecipeExecutionPlan, RecipeExecutionRequest};
+use oasis7_wasm_abi::{ModuleOutput, RecipeExecutionRequest};
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid("industrial module preflight")
@@ -64,31 +62,13 @@ fn resolve(action: &Action, output: &ModuleOutput) -> Result<Decision, String> {
             recipe_id,
             desired_batches,
             ..
-        } => {
-            if !output.effects.is_empty() {
-                return Err("recipe module output must not contain effects".into());
-            }
-            let plan: RecipeExecutionPlan = decode_emit(output, RECIPE_EXECUTION_PLAN_EMIT_KIND)?;
-            if let Some(reason) = &plan.reject_reason {
-                return Ok(Decision::Rejected(note(format!(
-                    "recipe module denied: {reason}"
-                ))));
-            }
-            if plan.accepted_batches > *desired_batches {
-                return Ok(Decision::Rejected(note(format!(
-                    "recipe module accepted_batches exceeds desired_batches: accepted_batches={} desired_batches={}",
-                    plan.accepted_batches, desired_batches
-                ))));
-            }
-            Ok(Decision::Resolved(Action::ScheduleRecipe {
-                requester_agent_id: requester_agent_id.clone(),
-                factory_id: factory_id.clone(),
-                recipe_id: recipe_id.clone(),
-                plan,
-                logistics_route_ids: vec![],
-                logistics_path_ids: vec![],
-            }))
-        }
+        } => resolve_recipe_execution_output(
+            requester_agent_id,
+            factory_id,
+            recipe_id,
+            *desired_batches,
+            output,
+        ),
         _ => unreachable!("only admitted industrial originals"),
     }
 }

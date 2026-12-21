@@ -82,8 +82,6 @@ mod cognition_persistence_validation;
 mod data_permission_admission;
 mod economic_contract_admission;
 mod economic_contract_settlement;
-// dark: #10378
-#[allow(dead_code)]
 mod industrial_recipe_decision;
 mod economy;
 mod economy_product_validation;
