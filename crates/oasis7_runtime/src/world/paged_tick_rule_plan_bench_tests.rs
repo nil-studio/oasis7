@@ -136,9 +136,10 @@ fn smoke_rule_plan_bench_verifies_four_mode_parity_and_json_schema() {
     let _ = std::fs::remove_file(&out_path);
     let parsed: serde_json::Value = serde_json::from_str(&raw).expect("valid JSON");
     assert_eq!(parsed["schema"], RULE_PLAN_BENCH_SCHEMA_V1);
-    assert!(parsed["scenarios"].as_array().unwrap().len() >= 18);
-    assert_eq!(
-        parsed["scenarios"][0]["state_progression"],
-        "fixed_snapshot_shadow_tick"
-    );
+    let arr = parsed["scenarios"].as_array().unwrap();
+    assert!(arr.len() >= 20);
+    assert_eq!(arr[0]["state_progression"], "fixed_snapshot_shadow_tick");
+    let last = arr.last().unwrap();
+    assert_eq!(last["state_progression"], "advancing_committed_state");
+    assert_eq!(last["pending_fifo_backlog_after"], 0);
 }
