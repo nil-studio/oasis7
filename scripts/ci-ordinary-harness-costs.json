@@ -245,6 +245,15 @@
         "elapsed_ms": 7
       },
       {
+        "package": "oasis7_formal_bft",
+        "target_kind": "lib",
+        "target_name": "oasis7_formal_bft",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 4000
+      },
+      {
         "package": "oasis7_formal_incremental",
         "target_kind": "lib",
         "target_name": "oasis7_formal_incremental",
