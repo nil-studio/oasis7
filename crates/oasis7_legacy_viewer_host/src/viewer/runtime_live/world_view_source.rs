@@ -242,8 +242,7 @@ pub(super) mod tests {
     fn session_recovery_lifecycle_uses_verified_cursor_tick_and_key_binding() {
         let mut server = fixture_owned(41, 1, false, true);
         let reread = super::super::chain_link::PreparedChainLinkedRuntimeUpdate {
-            committed_height: 41,
-            world: server.world.clone().into(),
+            repeated_read: false,
             verified_view: server.verified_world_view.as_ref().unwrap().clone(),
             service_events: Vec::new(),
             intent_results: Vec::new(),
@@ -957,11 +956,7 @@ pub(super) mod tests {
         let verified_view =
             authenticated_fixture_view(response, &request, config, ReadEvidencePolicy::Ordinary);
         let reread = super::super::chain_link::PreparedChainLinkedRuntimeUpdate {
-            committed_height: server.last_chain_committed_height,
-            world: oasis7_runtime_host::world::new_with_state(
-                verified_view.projection().state.clone(),
-            )
-            .into(),
+            repeated_read: false,
             verified_view,
             service_events: Vec::new(),
             intent_results: Vec::new(),

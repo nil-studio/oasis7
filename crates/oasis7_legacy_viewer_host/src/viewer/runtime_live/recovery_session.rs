@@ -1,5 +1,5 @@
 use super::authoritative::compute_runtime_snapshot_hash;
-use super::chain_link::LocalRecoveryMetadata;
+use super::chain_link::PublishedRecoveryProjection;
 use super::recovery_receipt::recovery_error;
 use super::session_policy::RuntimeRecoveryCursor;
 use super::*;
@@ -192,7 +192,7 @@ impl ViewerRuntimeLiveServer {
     ) -> Option<&crate::world_service::verified_view::VerifiedWorldView> {
         let working = self.configured_verified_service_view()?;
         let published = self.published_recovery_projection.as_ref()?;
-        let view = published.displaced.as_ref()?;
+        let view = &published.view;
         if !published.matches(view)
             || !self.service_view_matches_config(view)
             || view.version().commit.position != self.last_chain_committed_height
@@ -217,7 +217,7 @@ impl ViewerRuntimeLiveServer {
     fn snapshot_publication(
         &self,
         allow_displaced: bool,
-    ) -> Option<(&VerifiedWorldView, &LocalRecoveryMetadata)> {
+    ) -> Option<(&VerifiedWorldView, &PublishedRecoveryProjection)> {
         let published = self.published_recovery_projection.as_ref()?;
         let view = self.published_verified_service_view().or_else(|| {
             if allow_displaced {
@@ -226,7 +226,7 @@ impl ViewerRuntimeLiveServer {
                 None
             }
         })?;
-        Some((view, &published.local))
+        Some((view, published))
     }
 
     /// Select state and recovery metadata as a unit. Normalize only the
@@ -236,8 +236,8 @@ impl ViewerRuntimeLiveServer {
         snapshot: &mut RuntimeSnapshot,
         anonymous: bool,
     ) -> Option<&VerifiedWorldView> {
-        let (view, local) = self.snapshot_publication(anonymous)?;
-        if !local.matches_runtime(snapshot) {
+        let (view, publication) = self.snapshot_publication(anonymous)?;
+        if !publication.accepts_runtime(snapshot) {
             return None;
         }
         let state = &view.projection().state;
@@ -263,6 +263,27 @@ impl ViewerRuntimeLiveServer {
         Some(view)
     }
 
+    /// Negotiated player frames carry no execution archive. Only the current
+    /// authenticated publication can supply a player recovery cursor.
+    pub(super) fn initial_player_recovery(
+        &self,
+        runtime: &RuntimeSnapshot,
+    ) -> Result<Option<(RuntimeRecoveryCursor, u64)>, ViewerRuntimeLiveServerError> {
+        let Some((view, publication)) = self.snapshot_publication(false) else {
+            return Ok(None);
+        };
+        if runtime.state.time != view.logical_tick()
+            || runtime.state != view.projection().state
+            || !publication.accepts_runtime(runtime)
+        {
+            return Ok(None);
+        }
+        Ok(Some((
+            verified_view_recovery_cursor(view),
+            view.logical_tick(),
+        )))
+    }
+
     pub(super) fn initial_snapshot_recovery(
         &self,
         snapshot: Option<&WorldSnapshot>,
@@ -273,7 +294,7 @@ impl ViewerRuntimeLiveServer {
                 self.world.state().time,
             )));
         }
-        let Some((view, local)) = self.snapshot_publication(snapshot.is_some()) else {
+        let Some((view, publication)) = self.snapshot_publication(snapshot.is_some()) else {
             return Ok(None);
         };
         // Check the final wire state independently of model construction.
@@ -283,10 +304,24 @@ impl ViewerRuntimeLiveServer {
                 return Ok(None);
             };
             if snapshot.time != view.logical_tick()
-                || runtime.state.time != view.logical_tick()
-                || !local.matches_runtime(runtime)
-                || !local.matches_wire(snapshot)
+                || snapshot.journal_len != runtime.journal_len
+                || snapshot.next_event_id != runtime.last_event_id.saturating_add(1).max(1)
+                || snapshot.next_action_id != runtime.next_action_id.max(1)
+                || snapshot.chain_resource_manifest != runtime.chain_resource_manifest
+                || match &runtime.latest_chain_resource_delta {
+                    Some(delta) => delta != &snapshot.latest_chain_resource_delta,
+                    None => snapshot.latest_chain_resource_delta != Default::default(),
+                }
+            {
+                return Ok(None);
+            }
+            if self.published_verified_service_view().is_some() {
+                return self.initial_player_recovery(runtime);
+            }
+            // Only anonymous legacy frames can use the displaced publication.
+            if runtime.state.time != view.logical_tick()
                 || runtime.state != view.projection().state
+                || !publication.accepts_runtime(runtime)
             {
                 return Ok(None);
             }

@@ -137,7 +137,7 @@ impl ViewerRuntimeLiveServer {
             .expect("actual signed View/Changes must validate");
         assert_eq!(
             prepared.verified_view.version().commit.position,
-            prepared.committed_height
+            prepared.verified_view.continuation().commit.position
         );
         assert_eq!(prepared.intent_results.len(), completion.originals.len());
         assert!(

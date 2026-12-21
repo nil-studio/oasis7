@@ -208,11 +208,7 @@ impl LiveFixture {
         // Seed the already-primed connection with the same published mirror
         // and reader-bound projection a completed service read installs.
         let prepared = PreparedChainLinkedRuntimeUpdate {
-            committed_height: verified_view.version().commit.position,
-            world: oasis7_runtime_host::world::new_with_state(
-                verified_view.projection().state.clone(),
-            )
-            .into(),
+            repeated_read: false,
             verified_view,
             service_events: Vec::new(),
             intent_results: Vec::new(),

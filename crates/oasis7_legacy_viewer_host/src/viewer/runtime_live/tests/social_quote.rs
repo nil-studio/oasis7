@@ -1,3 +1,6 @@
+#[path = "social_quote_service.rs"]
+mod service;
+
 use super::*;
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_simulator::{

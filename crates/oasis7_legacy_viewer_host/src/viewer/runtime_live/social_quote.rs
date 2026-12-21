@@ -473,33 +473,9 @@ impl ViewerRuntimeLiveServer {
                 action_id: Some(ACTION_ID.to_string()),
                 target_agent_id: None,
             })?;
-        let publisher_agent_id = self
-            .llm_sidecar
-            .bound_agent_for_player(verified.player_id.as_str())
-            .ok_or_else(|| GameplayActionError {
-                code: "player_agent_binding_required".to_string(),
-                message: format!("{ACTION_ID} requires a bound player Agent session"),
-                action_id: Some(ACTION_ID.to_string()),
-                target_agent_id: None,
-            })?;
-        let public_key = normalize_optional_public_key(request.public_key.as_deref());
-        ensure_agent_player_access_runtime(
-            &self.world,
-            &self.llm_sidecar,
-            publisher_agent_id,
-            verified.player_id.as_str(),
-            public_key.as_deref(),
-        )
-        .map_err(|err| GameplayActionError {
-            code: err.code,
-            message: err.message,
-            action_id: Some(ACTION_ID.to_string()),
-            target_agent_id: err.agent_id,
-        })?;
-        let quote = runtime_publish_quote(
-            self.world.state(),
-            &self.world.journal().events,
-            publisher_agent_id,
+        let quote = self.quote_for_authenticated_publisher(
+            &verified.player_id,
+            &verified.public_key,
             request,
         )?;
         Ok(PublishSocialFactQuotePreflight {
@@ -520,6 +496,75 @@ impl ViewerRuntimeLiveServer {
             recommended_social_action: quote.recommended_social_action,
             why_this_action_matters: quote.why_this_action_matters,
         })
+    }
+
+    fn quote_for_authenticated_publisher(
+        &self,
+        player: &str,
+        key: &str,
+        request: PublishSocialFactQuoteRequest,
+    ) -> Result<SocialFactImpactQuote, GameplayActionError> {
+        const ACTION_ID: &str = PUBLISH_ACTION_ID;
+        if self.config.uses_world_service() {
+            // Service sessions bind to the published owner, not the offline sidecar.
+            // Evidence and stocks must come from that same authorized publication.
+            let unavailable = || GameplayActionError {
+                code: "player_agent_binding_required".into(),
+                message: format!("{ACTION_ID} requires a current authorized Agent view"),
+                action_id: Some(ACTION_ID.into()),
+                target_agent_id: None,
+            };
+            let view = self
+                .published_verified_service_view()
+                .ok_or_else(unavailable)?;
+            let publisher = self
+                .published_canonical_session_agent(player, key)
+                .ok_or_else(unavailable)?;
+            let scope = view.version().visibility_scope.as_str();
+            let projection = view.projection();
+            if (scope != "public" && scope.strip_prefix("agent:") != Some(publisher.as_str()))
+                || projection.state.time != view.logical_tick()
+                || self.world.state().time != view.logical_tick()
+            {
+                return Err(unavailable());
+            }
+            return runtime_publish_quote(
+                &projection.state,
+                &projection.events,
+                &publisher,
+                request,
+            );
+        }
+
+        let publisher_agent_id =
+            self.llm_sidecar
+                .bound_agent_for_player(player)
+                .ok_or_else(|| GameplayActionError {
+                    code: "player_agent_binding_required".to_string(),
+                    message: format!("{ACTION_ID} requires a bound player Agent session"),
+                    action_id: Some(ACTION_ID.to_string()),
+                    target_agent_id: None,
+                })?;
+        let public_key = normalize_optional_public_key(request.public_key.as_deref());
+        ensure_agent_player_access_runtime(
+            &self.world,
+            &self.llm_sidecar,
+            publisher_agent_id,
+            player,
+            public_key.as_deref(),
+        )
+        .map_err(|err| GameplayActionError {
+            code: err.code,
+            message: err.message,
+            action_id: Some(ACTION_ID.to_string()),
+            target_agent_id: err.agent_id,
+        })?;
+        runtime_publish_quote(
+            self.world.state(),
+            &self.world.journal().events,
+            publisher_agent_id,
+            request,
+        )
     }
 
     /// Computes an authenticated, non-mutating social-fact revocation preflight from runtime state.

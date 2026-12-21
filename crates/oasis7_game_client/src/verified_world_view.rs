@@ -5,6 +5,7 @@ use crate::formal_read::{
 use oasis7_client_api::world_service::{
     EventCursor, ProjectionVersion, ReadWorldViewRequest, ReadWorldViewResponse,
 };
+use std::sync::Arc;
 
 pub const CONTROLLED_PREREQUISITE_READ_SCOPE: &str = "replicated_durability_prerequisite";
 
@@ -27,18 +28,39 @@ impl ReadEvidencePolicy {
 /// Authenticated scoped observation. Legacy reads carry service assertions;
 /// formal reads additionally hold an independently verified qualified commit
 /// and its authorized history anchor. These assurance levels stay distinct.
-#[derive(Debug, Clone)]
+///
+/// Clones share the same immutable projection and evidence. Projection
+/// implementations must keep authenticated contents stable under shared
+/// access. Moving a view across threads requires a Send + Sync projection.
+#[derive(Clone)]
 pub struct VerifiedWorldView<P: FormalReadProjection> {
-    response: ReadWorldViewResponse<P>,
-    read_authority_identity: Option<String>,
+    response: Arc<ReadWorldViewResponse<P>>,
+    // Rebinding one handle must not change the authority of another.
+    read_authority_identity: Option<Arc<str>>,
     evidence_policy: ReadEvidencePolicy,
-    formal_commit:
-        Option<oasis7_formal_protocol::controlled_authority::formal::VerifiedFormalCommitV1>,
-    formal_minimum: Option<oasis7_client_api::world_service::CommitRef>,
-    formal_verifier: Option<Box<FormalReadVerifier<P>>>,
-    formal_read_anchor:
-        Option<oasis7_formal_protocol::controlled_authority::formal::VerifiedFormalReadAnchorV1>,
-    formal_history_page: Option<FormalReadHistoryPageV1>,
+    formal: Option<Arc<FormalEvidence<P>>>,
+}
+
+struct FormalEvidence<P: FormalReadProjection> {
+    observation: VerifiedFormalProjectionV1<P>,
+    minimum: Option<oasis7_client_api::world_service::CommitRef>,
+}
+
+// Preserve the original debug surface without exposing the observation's
+// private binding digest or reader public key.
+impl<P: FormalReadProjection> std::fmt::Debug for VerifiedWorldView<P> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VerifiedWorldView")
+            .field("response", &self.response)
+            .field("read_authority_identity", &self.read_authority_identity)
+            .field("evidence_policy", &self.evidence_policy)
+            .field("formal_commit", &self.formal_commit())
+            .field("formal_minimum", &self.formal_minimum())
+            .field("formal_verifier", &self.formal_verifier())
+            .field("formal_read_anchor", &self.formal_read_anchor())
+            .field("formal_history_page", &self.formal_history_page())
+            .finish()
+    }
 }
 
 impl<P: FormalReadProjection> VerifiedWorldView<P> {
@@ -95,14 +117,10 @@ impl<P: FormalReadProjection> VerifiedWorldView<P> {
         }
         Self::validate_contents(&response, request)?;
         Ok(Self {
-            response,
+            response: Arc::new(response),
             read_authority_identity: None,
             evidence_policy,
-            formal_commit: None,
-            formal_minimum: None,
-            formal_verifier: None,
-            formal_read_anchor: None,
-            formal_history_page: None,
+            formal: None,
         })
     }
     pub(crate) fn validate_contents(
@@ -122,35 +140,39 @@ impl<P: FormalReadProjection> VerifiedWorldView<P> {
         let mut shape_request = request.clone();
         shape_request.min_commit = None;
         let mut verified = Self::new(response, &shape_request)?;
-        verified.response.formal_profile = profile;
-        verified.response.formal_proof = sidecar;
-        verified.formal_commit = Some(observation.commit().clone());
-        verified.formal_minimum = request.min_commit.clone();
-        verified.formal_verifier = Some(Box::new(observation.verifier().clone()));
-        verified.formal_read_anchor = Some(observation.read_anchor().clone());
-        verified.formal_history_page = observation.history_page().cloned();
+        // Restore the exact envelope on the newly constructed, unpublished
+        // view before sharing it. No verifier replay state needs to be cloned.
+        let envelope = Arc::make_mut(&mut verified.response);
+        envelope.formal_profile = profile;
+        envelope.formal_proof = sidecar;
+        verified.formal = Some(Arc::new(FormalEvidence {
+            observation,
+            minimum: request.min_commit.clone(),
+        }));
         Ok(verified)
     }
+    fn formal_minimum(&self) -> Option<&oasis7_client_api::world_service::CommitRef> {
+        self.formal.as_ref()?.minimum.as_ref()
+    }
     pub(crate) fn formal_verifier(&self) -> Option<&FormalReadVerifier<P>> {
-        self.formal_verifier.as_deref()
+        Some(self.formal.as_ref()?.observation.verifier())
     }
     /// Bounded history page accepted by the formal verifier for this view.
     /// The page is useful only when replayed from the configured external pin.
     pub fn formal_history_page(&self) -> Option<&FormalReadHistoryPageV1> {
-        self.formal_history_page.as_ref()
+        self.formal.as_ref()?.observation.history_page()
     }
     /// Consistency cursor derived from this view's private verifier state.
     /// It is not a standalone trust anchor.
     pub fn formal_replay_cursor(&self) -> Result<Option<FormalReadReplayCursorV1>, String> {
-        self.formal_verifier
-            .as_deref()
+        self.formal_verifier()
             .map(FormalReadVerifier::replay_cursor)
             .transpose()
     }
     pub fn formal_commit(
         &self,
     ) -> Option<&oasis7_formal_protocol::controlled_authority::formal::VerifiedFormalCommitV1> {
-        self.formal_commit.as_ref()
+        Some(self.formal.as_ref()?.observation.commit())
     }
     /// Exact prior projection ancestry certified during this formal read.
     /// Neither a larger height nor a service assertion supplies this relation.
@@ -160,28 +182,28 @@ impl<P: FormalReadProjection> VerifiedWorldView<P> {
         self.formally_satisfies_view(previous)
     }
     pub(crate) fn formally_satisfies_view(&self, previous: &Self) -> bool {
-        self.formal_commit.is_some()
-            && previous.formal_commit.is_some()
+        self.formal.is_some()
+            && previous.formal.is_some()
             && self.read_authority_identity.is_some()
             && self.read_authority_identity == previous.read_authority_identity
             && (self.version().commit == previous.version().commit
-                || self.formal_minimum.as_ref() == Some(&previous.version().commit))
+                || self.formal_minimum() == Some(&previous.version().commit))
     }
     pub(crate) fn formal_minimum_matches(
         &self,
         minimum: &oasis7_client_api::world_service::CommitRef,
     ) -> bool {
-        self.formal_commit.is_some()
-            && (&self.version().commit == minimum || self.formal_minimum.as_ref() == Some(minimum))
+        self.formal.is_some()
+            && (&self.version().commit == minimum || self.formal_minimum() == Some(minimum))
     }
     pub fn formal_read_anchor(
         &self,
     ) -> Option<&oasis7_formal_protocol::controlled_authority::formal::VerifiedFormalReadAnchorV1>
     {
-        self.formal_read_anchor.as_ref()
+        Some(self.formal.as_ref()?.observation.read_anchor())
     }
     pub(crate) fn bind_read_authority(mut self, identity: String) -> Self {
-        self.read_authority_identity = Some(identity);
+        self.read_authority_identity = Some(identity.into());
         self
     }
     /// Whether this authenticated view was obtained by this exact configured
@@ -344,6 +366,40 @@ mod tests {
     }
 
     #[test]
+    fn clones_share_the_authenticated_read_but_rebind_independently() {
+        use crate::remote_world_service::ReadAuthorityId;
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<VerifiedWorldView>();
+
+        let (request, response) = fixture();
+        let first = ReadAuthorityId("first".into());
+        let second = ReadAuthorityId("second".into());
+        let view = VerifiedWorldView::new(response.clone(), &request)
+            .unwrap()
+            .bind_read_authority(first.0.clone());
+        let independent = VerifiedWorldView::new(response, &request).unwrap();
+        let copy = view.clone();
+        assert!(copy.belongs_to(&first));
+        assert!(std::ptr::eq(view.projection(), copy.projection()));
+        assert!(std::ptr::eq(view.version(), copy.version()));
+        assert!(std::ptr::eq(view.continuation(), copy.continuation()));
+        assert!(!std::ptr::eq(view.projection(), independent.projection()));
+        assert!(!copy.certifies_successor_of(&view));
+
+        let rebound = copy.bind_read_authority(second.0.clone());
+        assert!(view.belongs_to(&first));
+        assert!(!view.belongs_to(&second));
+        assert!(rebound.belongs_to(&second));
+        assert!(!rebound.belongs_to(&first));
+        assert!(std::ptr::eq(view.projection(), rebound.projection()));
+        drop(view);
+        assert_eq!(rebound.version(), independent.version());
+        assert_eq!(rebound.projection().state.time, rebound.logical_tick());
+        assert!(rebound.formal_commit().is_none());
+        assert!(rebound.formal_replay_cursor().unwrap().is_none());
+    }
+
+    #[test]
     fn absent_scope_preserves_original_view_cbor_signing_bytes() {
         #[derive(serde::Serialize)]
         struct OriginalView<'a> {
@@ -400,6 +456,15 @@ mod tests {
             verified.evidence_policy(),
             ReadEvidencePolicy::AllowControlledPrerequisite
         );
+        let copy = verified.clone();
+        assert!(std::ptr::eq(verified.projection(), copy.projection()));
+        assert_eq!(
+            copy.execution_evidence_scope(),
+            verified.execution_evidence_scope()
+        );
+        assert_eq!(copy.evidence_policy(), verified.evidence_policy());
+        assert!(copy.formal_read_anchor().is_none());
+        assert!(copy.formal_history_page().is_none());
         response.execution_evidence_scope = Some("formal_commit".into());
         assert!(
             VerifiedWorldView::new_with_evidence_policy(
