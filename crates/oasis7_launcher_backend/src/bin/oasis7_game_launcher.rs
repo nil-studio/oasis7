@@ -240,11 +240,16 @@ fn main() {
     }
 }
 
-fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), String> {
-    // Reject even an empty setting before starting a world or opening a listener.
-    if env::var_os("OASIS7_AGENT_CLIENT_CONFIG").is_some() {
+fn reject_retired_model_config(setting: Option<&std::ffi::OsStr>) -> Result<(), String> {
+    if setting.is_some() {
         return Err("OASIS7_AGENT_CLIENT_CONFIG was retired. Drain the previous Launcher before removing the setting.".into());
     }
+    Ok(())
+}
+
+fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), String> {
+    // Reject even an empty setting before starting a world or opening a listener.
+    reject_retired_model_config(env::var_os("OASIS7_AGENT_CLIENT_CONFIG").as_deref())?;
     install_signal_handler()?;
     TERMINATION_REQUESTED.store(false, Ordering::SeqCst);
     info!(

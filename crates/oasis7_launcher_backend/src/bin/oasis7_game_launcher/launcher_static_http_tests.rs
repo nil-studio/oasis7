@@ -521,25 +521,12 @@ fn hosted_without_v2_keeps_static_and_rejects_unconfigured_identity_routes() {
 }
 
 #[test]
-fn retired_model_config_blocks_startup_before_spawning_a_world() {
-    use std::ffi::OsStr;
-    let key = "OASIS7_AGENT_CLIENT_CONFIG";
-    if crate::hosted_test_env::run_scenarios(&[
-        (
-            "present",
-            &[(key, OsStr::new("/private/obsolete-model.toml"))],
-        ),
-        ("empty", &[(key, OsStr::new(""))]),
-    ])
-    .is_none()
-    {
-        return;
+fn retired_model_configuration_must_be_absent() {
+    assert!(crate::reject_retired_model_config(None).is_ok());
+    for path in ["", "/private/obsolete-model.toml"] {
+        let error =
+            crate::reject_retired_model_config(Some(std::ffi::OsStr::new(path))).unwrap_err();
+        assert!(error.contains("OASIS7_AGENT_CLIENT_CONFIG was retired"));
+        assert!(!error.contains("obsolete-model.toml"));
     }
-    let options = crate::CliOptions {
-        with_llm: false,
-        ..Default::default()
-    };
-    let error = crate::run_launcher(&options, "retired-config").unwrap_err();
-    assert!(error.contains("OASIS7_AGENT_CLIENT_CONFIG was retired"));
-    assert!(!error.contains("obsolete-model.toml"));
 }
