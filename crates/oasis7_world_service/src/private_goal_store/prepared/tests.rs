@@ -176,7 +176,12 @@ fn prepared_goal_exact_body_commitment_and_publication_fences() {
             12 => invalid.goal_ref = "cd".repeat(32),
             _ => invalid.goal_revision.0 += 1,
         }
-        assert!(store.get_prepared(&invalid).is_err());
+        assert!(matches!(
+            store.get_prepared(&invalid),
+            Err(PreparedGoalError::Invalid
+                | PreparedGoalError::Unavailable
+                | PreparedGoalError::Conflict)
+        ));
     }
     // A malicious service holding another genuine owner-signed proposal cannot
     // replace the body behind the reference signed in the public publication.
@@ -185,7 +190,7 @@ fn prepared_goal_exact_body_commitment_and_publication_fences() {
     r.content.goal_text.push('x');
     r.goal_digest = game_goal_version_digest(&r.task_id, r.goal_revision, &r.content).unwrap();
     altered.owner_proof = sign_goal_prepare(r, &hex::encode([9; 32])).unwrap();
-    assert!(altered.validate().is_err());
+    assert_prepared_goal_err(altered.validate(), "altered.validate()");
     altered.goal_ref = commitment(
         &hex::decode(&altered.reference_salt)
             .unwrap()
@@ -195,8 +200,11 @@ fn prepared_goal_exact_body_commitment_and_publication_fences() {
     )
     .unwrap();
     altered.validate().unwrap();
-    assert!(altered.validate_publish(&publish).is_err());
-    assert!(altered.validate_against(&p).is_err());
+    assert_prepared_goal_err(
+        altered.validate_publish(&publish),
+        "altered.validate_publish(&publish)",
+    );
+    assert_prepared_goal_err(altered.validate_against(&p), "altered.validate_against(&p)");
     let other_fixture = Fixture::new();
     let other = other_fixture.open().prepare(&p).unwrap();
     assert_ne!(record.goal_ref, other.goal_ref);
@@ -249,7 +257,10 @@ fn prepared_goal_missing_corrupt_relocated_or_linked_records_fail_closed() {
     );
     fs::write(&path, &original).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(store.get_prepared(&publish).is_err());
+    assert_eq!(
+        store.get_prepared(&publish).err(),
+        Some(PreparedGoalError::Unavailable)
+    );
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     let backup = path.with_extension("backup");
     fs::rename(&path, &backup).unwrap();
@@ -258,10 +269,16 @@ fn prepared_goal_missing_corrupt_relocated_or_linked_records_fail_closed() {
         Some(PreparedGoalError::Unavailable)
     );
     symlink(&backup, &path).unwrap();
-    assert!(store.get_prepared(&publish).is_err());
+    assert_eq!(
+        store.get_prepared(&publish).err(),
+        Some(PreparedGoalError::Unavailable)
+    );
     fs::remove_file(&path).unwrap();
     fs::hard_link(&backup, &path).unwrap();
-    assert!(store.get_prepared(&publish).is_err());
+    assert_eq!(
+        store.get_prepared(&publish).err(),
+        Some(PreparedGoalError::Unavailable)
+    );
     fs::remove_file(&backup).unwrap();
     assert!(store.get_prepared(&publish).is_ok());
     fs::remove_file(&path).unwrap();
@@ -294,18 +311,43 @@ fn prepared_goal_owner_client_checks_original_proof_and_service_trust() {
     }
     let mut modified = signed.clone();
     modified.payload.reference_salt = "cd".repeat(32);
-    assert!(verify_prepare_response(&p, &modified, &trust).is_err());
-    assert!(verify_prepare_response(&p, &signed, &"ab".repeat(32)).is_err());
+    assert_prepared_goal_err(
+        verify_prepare_response(&p, &modified, &trust),
+        "verify_prepare_response(&p, &modified, &trust)",
+    );
+    assert_prepared_goal_err(
+        verify_prepare_response(&p, &signed, &"ab".repeat(32)),
+        "verify_prepare_response(&p, &signed, &\"ab\".repeat(32))",
+    );
     let mut changed = p.request.clone();
     changed.client_operation_id.push('x');
     let changed = sign_goal_prepare(changed, &hex::encode([9; 32])).unwrap();
-    assert!(verify_prepare_response(&changed, &signed, &trust).is_err());
-    assert!(publication(&changed, &receipt, "public-operation".into()).is_err());
+    assert_prepared_goal_err(
+        verify_prepare_response(&changed, &signed, &trust),
+        "verify_prepare_response(&changed, &signed, &trust)",
+    );
+    assert_prepared_goal_err(
+        publication(&changed, &receipt, "public-operation".into()),
+        "publication(&changed, &receipt, \"public-operation\".into())",
+    );
     let identity = "01".to_owned() + &"00".repeat(31);
     let forged = crate::SignedServiceResponse {
         request_digest: signed.request_digest,
         payload: receipt,
         signature_hex: identity.clone() + &"00".repeat(32),
     };
-    assert!(verify_prepare_response(&p, &forged, &identity).is_err());
+    assert_prepared_goal_err(
+        verify_prepare_response(&p, &forged, &identity),
+        "verify_prepare_response(&p, &forged, &identity)",
+    );
+}
+
+fn assert_prepared_goal_err<T, E: std::fmt::Display>(result: Result<T, E>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected private goal rejection ({context}), got Ok");
+    };
+    assert!(
+        !err.to_string().is_empty(),
+        "{context}: empty error message"
+    );
 }

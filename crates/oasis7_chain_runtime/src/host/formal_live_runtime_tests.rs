@@ -119,14 +119,14 @@ fn pending_stop_retains_the_same_owner_until_an_in_flight_node_tick_finishes() {
 #[cfg(unix)]
 #[test]
 fn original_pending_final_marker_waits_for_real_node_stop_after_admission_quiescence() {
-    use oasis7_node::{NodeExecutionCommitContext, NodeExecutionCommitResult, NodeExecutionHook};
     use super::super::formal_live_original_pending_producer::{
         OriginalPendingOwnerV1, OriginalPendingProducerV1, cold_read_exact_frozen,
     };
     use oasis7_distfs::controlled_authority::LocalRequestIdentity;
+    use oasis7_node::{NodeExecutionCommitContext, NodeExecutionCommitResult, NodeExecutionHook};
     use std::os::unix::fs::PermissionsExt;
-    use std::sync::{Arc, Mutex, mpsc};
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Arc, Mutex, mpsc};
     static NEXT: AtomicU64 = AtomicU64::new(0);
 
     struct BlockingTick {
@@ -139,7 +139,10 @@ fn original_pending_final_marker_waits_for_real_node_stop_after_admission_quiesc
             &mut self,
             context: NodeExecutionCommitContext,
         ) -> Result<NodeExecutionCommitResult, String> {
-            let _admission = self.gate.lock().map_err(|_| "test admission gate poisoned")?;
+            let _admission = self
+                .gate
+                .lock()
+                .map_err(|_| "test admission gate poisoned")?;
             if let Some(entered) = self.entered.take() {
                 entered.send(()).map_err(|error| error.to_string())?;
                 self.release
@@ -175,7 +178,9 @@ fn original_pending_final_marker_waits_for_real_node_stop_after_admission_quiesc
         nonce_scope: "nonce-scope".into(),
         request_id: "request-1".into(),
     };
-    producer.note_accepted_enqueue(identity, vec![0x43, 0x01, 0x02]).unwrap();
+    producer
+        .note_accepted_enqueue(identity, vec![0x43, 0x01, 0x02])
+        .unwrap();
 
     let gate = Arc::new(Mutex::new(()));
     let (entered_send, entered_receive) = mpsc::sync_channel(1);
@@ -192,16 +197,24 @@ fn original_pending_final_marker_waits_for_real_node_stop_after_admission_quiesc
         },
     )));
     node.lock().unwrap().start().unwrap();
-    entered_receive.recv_timeout(Duration::from_secs(5)).unwrap();
+    entered_receive
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap();
 
-    assert!(cold_read_exact_frozen(&root, &owner, &"0".repeat(64), 1).is_err());
+    assert_formal_live_err(
+        cold_read_exact_frozen(&root, &owner, &"0".repeat(64), 1),
+        "cold_read_exact_frozen(&root, &owner, &\"0\".repeat(64), 1)",
+    );
     let release = release_send.send(());
     release.unwrap();
     let admission = gate.lock().unwrap();
     let prepared = producer.begin_freeze(&root).unwrap();
     drop(admission);
     assert_eq!(prepared.count, 1);
-    assert!(cold_read_exact_frozen(&root, &owner, &prepared.root, prepared.count).is_err());
+    assert_formal_live_err(
+        cold_read_exact_frozen(&root, &owner, &prepared.root, prepared.count),
+        "cold_read_exact_frozen(&root, &owner, &prepared.root, prepared.count)",
+    );
 
     let state = FormalLiveState::default();
     state.node_running.store(true, Ordering::Release);
@@ -214,7 +227,10 @@ fn original_pending_final_marker_waits_for_real_node_stop_after_admission_quiesc
     );
     assert_eq!(pending.worker.join().unwrap(), Ok(()));
     assert!(!node.lock().unwrap().snapshot().running);
-    assert!(cold_read_exact_frozen(&root, &owner, &prepared.root, prepared.count).is_err());
+    assert_formal_live_err(
+        cold_read_exact_frozen(&root, &owner, &prepared.root, prepared.count),
+        "cold_read_exact_frozen(&root, &owner, &prepared.root, prepared.count)",
+    );
 
     let frozen = producer.finish_node_freeze(&root).unwrap();
     assert_eq!(frozen, prepared);
@@ -236,7 +252,10 @@ fn business_reader_requires_dual_replica_content_addressed_bytes() {
         verify_dual_business_node(&digest, None, None).unwrap(),
         None
     );
-    assert!(verify_dual_business_node(&digest, Some(bytes.clone()), None).is_err());
+    assert_formal_live_err(
+        verify_dual_business_node(&digest, Some(bytes.clone()), None),
+        "verify_dual_business_node(&digest, Some(bytes.clone()), None)",
+    );
     let divergent =
         verify_dual_business_node(&digest, Some(bytes.clone()), Some(b"different".to_vec()))
             .unwrap_err();
@@ -244,19 +263,23 @@ fn business_reader_requires_dual_replica_content_addressed_bytes() {
         crate::formal_live_service::FormalReadError::from(divergent),
         crate::formal_live_service::FormalReadError::Integrity(_)
     ));
-    assert!(
-        verify_dual_business_node(&digest, Some(bytes.clone()), Some(b"different".to_vec()))
-            .is_err()
+    assert_formal_live_err(
+        verify_dual_business_node(&digest, Some(bytes.clone()), Some(b"different".to_vec())),
+        "verify_dual_business_node(&digest, Some(bytes.clone()), Some(b\"different",
     );
-    assert!(
+    assert_formal_live_err(
         verify_dual_business_node(
             &digest,
             Some(b"different".to_vec()),
-            Some(b"different".to_vec())
-        )
-        .is_err()
+            Some(b"different".to_vec()),
+        ),
+        "verify_dual_business_node( &digest, Some(b\"different\".to_vec()), Some(b\"",
     );
-    assert!(validate_business_node_digest(&digest.to_uppercase()).is_err());
+    assert!(
+        validate_business_node_digest(&digest.to_uppercase())
+            .unwrap_err()
+            .contains("canonical BLAKE3 hex")
+    );
 }
 
 #[test]
@@ -296,15 +319,15 @@ fn cache_seed_accepts_only_canonical_content_addressed_nodes() {
     assert_eq!(cache.get(&digest), Some(bytes));
 
     let mut bad_cache = BoundedBusinessNodeCache::new(1024, 8);
-    assert!(
+    assert_formal_live_err(
         seed_verified_business_writes(
             &mut bad_cache,
             vec![BusinessIndexNodeWriteV1 {
                 digest: digest.clone(),
                 bytes: b"not the object".to_vec(),
             }],
-        )
-        .is_err()
+        ),
+        "seed_verified_business_writes( &mut bad_cache, vec![BusinessIndexNodeWri",
     );
     assert!(bad_cache.entries.is_empty());
 }
@@ -346,22 +369,41 @@ fn business_path_requires_both_complete_root_bound_paths_before_cache_install() 
     );
     let mut corrupt = path.clone();
     corrupt.nodes.last_mut().unwrap().bytes.push(0);
-    assert!(verify_dual_business_path(&delta.new, &key, path.clone(), corrupt).is_err());
+    assert_formal_live_err(
+        verify_dual_business_path(&delta.new, &key, path.clone(), corrupt),
+        "verify_dual_business_path(&delta.new, &key, path.clone(), corrupt)",
+    );
     let mut missing = path.clone();
     missing.nodes.pop();
-    assert!(verify_dual_business_path(&delta.new, &key, path.clone(), missing).is_err());
-    assert!(
+    assert_formal_live_err(
+        verify_dual_business_path(&delta.new, &key, path.clone(), missing),
+        "verify_dual_business_path(&delta.new, &key, path.clone(), missing)",
+    );
+    assert_formal_live_err(
         verify_dual_business_path(
             &BusinessIndexRootV1::empty().unwrap(),
             &key,
             path.clone(),
-            path.clone()
-        )
-        .is_err()
+            path.clone(),
+        ),
+        "verify_dual_business_path( &BusinessIndexRootV1::empty().unwrap(), &key,",
     );
     let absent = hex::encode([7u8; 32]);
     let absence = delta.new.path_nodes(&absent, &nodes).unwrap();
     assert!(absence.verify(&delta.new, &absent).unwrap().is_none());
     assert!(verify_dual_business_path(&delta.new, &absent, absence.clone(), absence).is_ok());
-    assert!(verify_dual_business_path(&delta.new, &absent, path.clone(), path).is_err());
+    assert_formal_live_err(
+        verify_dual_business_path(&delta.new, &absent, path.clone(), path),
+        "verify_dual_business_path(&delta.new, &absent, path.clone(), path)",
+    );
+}
+
+fn assert_formal_live_err<T, E: std::fmt::Debug>(result: Result<T, E>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected formal live rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error message"
+    );
 }
