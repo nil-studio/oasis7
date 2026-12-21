@@ -10,9 +10,10 @@ use std::time::Instant;
 
 use crate::arch_check_helpers::{
     allowed_test_path, build_cargo_check_command, build_cargo_tree_command, build_witness,
-    dep_location_json, evaluate_anchor_reference_rule, evaluate_feature_unification_rule,
-    expanded_paths, extract_metadata_packages, matches_identity, parse_tree_nodes,
-    prefetch_cargo_tree_commands, resolved_declaration, run_vec_cmd, str_slice_json,
+    cargo_has_configured_build_target, dep_location_json, evaluate_anchor_reference_rule,
+    evaluate_feature_unification_rule, expanded_paths, extract_metadata_packages, matches_identity,
+    parse_tree_nodes, prefetch_cargo_tree_commands, resolved_declaration, run_vec_cmd,
+    str_slice_json,
 };
 use crate::arch_feature_policy::{parse_feature_policy_entries, run_clean_cmd};
 use crate::arch_ordinary_policy::{
@@ -477,8 +478,7 @@ pub fn inspect_architecture(
     let mut deduplicated_build_profiles: i64 = 0;
     let mut completed_checks: BTreeMap<Vec<String>, BTreeMap<String, JsonValue>> = BTreeMap::new();
     let mut results: Vec<JsonValue> = Vec::new();
-    let cargo_build_target_set =
-        std::env::var_os("CARGO_BUILD_TARGET").is_some_and(|val| !val.is_empty());
+    let cargo_build_target_set = cargo_has_configured_build_target(&root);
 
     let cfg_obj = config.as_object().unwrap();
     let rules = cfg_obj.get("rules").and_then(JsonValue::as_array).unwrap();

@@ -893,6 +893,48 @@ pub(crate) fn build_cargo_tree_command(
     cmd
 }
 
+pub(crate) fn cargo_has_configured_build_target(repo_root: &Path) -> bool {
+    if std::env::var_os("CARGO_BUILD_TARGET").is_some_and(|val| !val.is_empty()) {
+        return true;
+    }
+    let mut candidates = Vec::new();
+    let mut cur = Some(repo_root);
+    while let Some(dir) = cur {
+        candidates.push(dir.join(".cargo").join("config.toml"));
+        candidates.push(dir.join(".cargo").join("config"));
+        cur = dir.parent();
+    }
+    if let Some(cargo_home) = std::env::var_os("CARGO_HOME").filter(|v| !v.is_empty()) {
+        let ch = std::path::PathBuf::from(cargo_home);
+        candidates.push(ch.join("config.toml"));
+        candidates.push(ch.join("config"));
+    } else if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+        let ch = std::path::PathBuf::from(home).join(".cargo");
+        candidates.push(ch.join("config.toml"));
+        candidates.push(ch.join("config"));
+    }
+    for cfg_path in candidates {
+        if !cfg_path.is_file() {
+            continue;
+        }
+        let Ok(raw) = std::fs::read_to_string(&cfg_path) else {
+            return true; // fail-closed: unreadable config may set build.target
+        };
+        let Ok(parsed) = crate::toml_lite::parse_toml(&raw) else {
+            return true; // fail-closed: unparseable config may set build.target
+        };
+        if parsed
+            .get("build")
+            .and_then(crate::toml_lite::TomlValue::as_table)
+            .and_then(|tbl| tbl.get("target"))
+            .is_some()
+        {
+            return true;
+        }
+    }
+    false
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_cargo_check_command(
     pkg_name: &str,
@@ -1071,5 +1113,26 @@ mod tests {
                 .any(|w| w == ["--target", "x86_64-unknown-linux-gnu"])
         );
         assert!(cmd.windows(2).any(|w| w == ["--edges", "normal,build,dev"]));
+    }
+
+    #[test]
+    fn configured_build_target_detects_workspace_cargo_config() {
+        let tmp =
+            std::env::temp_dir().join(format!("oasis7-ci-cargo-target-cfg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".cargo")).expect("mkdir .cargo");
+        std::fs::write(
+            tmp.join(".cargo").join("config.toml"),
+            "[build]\ntarget = \"aarch64-unknown-linux-gnu\"\n",
+        )
+        .expect("write config.toml");
+        assert!(super::cargo_has_configured_build_target(&tmp));
+        std::fs::write(
+            tmp.join(".cargo").join("config.toml"),
+            "[net]\noffline = true\n",
+        )
+        .expect("rewrite config.toml without build.target");
+        assert!(!super::cargo_has_configured_build_target(&tmp));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
