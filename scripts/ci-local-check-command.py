@@ -39,6 +39,7 @@ JSON_FEATURES_LOCAL_MANIFESTS = frozenset(
         'oasis7_cas',
         'oasis7_client_api',
         'oasis7_domain_types',
+        'oasis7_formal_execution',
         'oasis7_formal_incremental',
         'oasis7_formal_protocol',
         'oasis7_proto',

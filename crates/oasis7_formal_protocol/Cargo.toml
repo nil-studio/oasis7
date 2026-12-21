@@ -12,6 +12,7 @@ ed25519-dalek = "3"
 blake3 = "1"
 hex = "0.4"
 oasis7_formal_incremental = { version = "0.1.0", path = "../oasis7_formal_incremental" }
+oasis7_formal_execution = { version = "0.1.0", path = "../oasis7_formal_execution" }
 oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
 
 [dev-dependencies]

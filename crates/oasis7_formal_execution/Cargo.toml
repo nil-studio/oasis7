@@ -1,0 +1,26 @@
+[package]
+name = "oasis7_formal_execution"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Pure L0 bounded meter/CBOR/wire codecs, business index, native environment, and incremental execution/history/artifact contracts"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_cbor = { package = "serde_cbor_2", version = "0.13" }
+serde_json = "1"
+ed25519-dalek = "3"
+blake3 = "1"
+hex = "0.4"
+oasis7_formal_incremental = { version = "0.1.0", path = "../oasis7_formal_incremental" }
+oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
+
+[dev-dependencies]
+oasis7_formal_fixture_source = { path = "../oasis7_formal_fixture_source" }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L0"
+capabilities = ["formal-protocol"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

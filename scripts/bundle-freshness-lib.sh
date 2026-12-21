@@ -35,6 +35,8 @@ base_scope = [
     "crates/oasis7_cas/src",
     "crates/oasis7_formal_bft/Cargo.toml",
     "crates/oasis7_formal_bft/src",
+    "crates/oasis7_formal_execution/Cargo.toml",
+    "crates/oasis7_formal_execution/src",
     "crates/oasis7_formal_incremental/Cargo.toml",
     "crates/oasis7_formal_incremental/src",
     "crates/oasis7_formal_protocol/Cargo.toml",

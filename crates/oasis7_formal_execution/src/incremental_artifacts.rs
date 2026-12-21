@@ -150,7 +150,8 @@ fn artifact_work(work: Option<&ArtifactWork<'_>>, bytes: usize) -> Result<(), Ex
 }
 
 #[derive(Debug)]
-pub(crate) enum ArtifactVisitError<E> {
+#[doc(hidden)]
+pub enum ArtifactVisitError<E> {
     Execution(ExecutionError),
     Tree(String),
     Visitor(E),
@@ -461,7 +462,8 @@ impl ArtifactCatalogV1 {
 impl ArtifactCatalogV1 {
     /// Caller admits DFS workspace and controls source/visitor quotas. All
     /// visitor effects remain provisional until the exact count is checked.
-    pub(crate) fn visit<E>(
+    #[doc(hidden)]
+    pub fn visit<E>(
         &self,
         source: &impl MerkleNodeReader,
         visitor: impl FnMut(&ArtifactEntryV1) -> Result<(), E>,
@@ -476,7 +478,8 @@ impl ArtifactCatalogV1 {
 
     /// Stream the same authenticated leaves without materializing the catalog.
     /// The hook pays before source attempts and keeps its original typed error.
-    pub(crate) fn visit_with_work<E>(
+    #[doc(hidden)]
+    pub fn visit_with_work<E>(
         &self,
         source: &impl MerkleNodeReader,
         visitor: impl FnMut(&ArtifactEntryV1) -> Result<(), E>,

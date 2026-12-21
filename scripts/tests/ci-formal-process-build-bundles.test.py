@@ -709,7 +709,7 @@ class BuildAndBundles(unittest.TestCase):
             'oasis7_ops_tools', 'oasis7_provider_local_bridge',
             'oasis7_provider_tools', 'oasis7_viewer_runtime', 'oasis7_viewer_codec', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_distfs_replicated', 'oasis7_observability',
             'oasis7_hosted_access',
-            'oasis7_wasm_materializer', 'oasis7_game_client_formal', 'oasis7_game_client', 'oasis7_browser_game_client', 'oasis7_cas', 'oasis7_formal_bft', 'oasis7_formal_incremental', 'oasis7_formal_protocol',
+            'oasis7_wasm_materializer', 'oasis7_game_client_formal', 'oasis7_game_client', 'oasis7_browser_game_client', 'oasis7_cas', 'oasis7_formal_bft', 'oasis7_formal_execution', 'oasis7_formal_incremental', 'oasis7_formal_protocol',
             'oasis7_consensus', 'oasis7_consensus_membership', 'oasis7_consensus_tendermint', 'oasis7_protected_bft_legacy', 'oasis7_node', 'oasis7_node_replication', 'oasis7_custody_core',
         ])
         self.assertIn('--tests', required)

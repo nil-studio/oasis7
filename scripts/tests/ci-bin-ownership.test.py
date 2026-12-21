@@ -942,7 +942,7 @@ class Ownership(unittest.TestCase):
                 dependencies.update(target.get('dependencies', {}))
             self.assertIn('oasis7_cas', dependencies)
             self.assertNotIn('oasis7_distfs', dependencies)
-        for formal_pkg in ('oasis7_formal_protocol', 'oasis7_formal_incremental', 'oasis7_formal_bft'):
+        for formal_pkg in ('oasis7_formal_protocol', 'oasis7_formal_execution', 'oasis7_formal_incremental', 'oasis7_formal_bft'):
             dependencies = manifest(formal_pkg)['dependencies']
             self.assertTrue({'oasis7_distfs', 'oasis7_cas', 'zstd'}.isdisjoint(dependencies))
 

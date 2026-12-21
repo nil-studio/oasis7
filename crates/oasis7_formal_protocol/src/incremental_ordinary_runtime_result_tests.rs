@@ -2,10 +2,9 @@
 use super::*;
 use crate::{
     controlled_authority::formal::bounded_context::{FormalBoundedContextV1, FormalBoundedWorkV1},
-    incremental_runtime_history_manifest::{
-        FROZEN_GEN_RUNTIME_HISTORY_V1, RuntimeHistoryManifestV1,
-    },
+    incremental_runtime_history_manifest::RuntimeHistoryManifestV1,
 };
+use oasis7_formal_fixture_source::FROZEN_GEN_RUNTIME_HISTORY_V1;
 
 fn native_manifest(roots: &RootSetV1) -> RuntimeHistoryManifestV1 {
     let mut manifest =
