@@ -197,7 +197,7 @@ pub(super) fn runtime_location_stock<'a>(
     None
 }
 
-fn runtime_agent_activity_to_simulator_projection(
+pub(super) fn runtime_agent_activity_to_simulator_projection(
     activity: &crate::runtime::AgentActivityV1,
 ) -> AgentActivityProjectionV1 {
     AgentActivityProjectionV1 {
