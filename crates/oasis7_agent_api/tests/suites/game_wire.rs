@@ -32,7 +32,12 @@ fn recovery_keeps_original_operation_and_unknown_statuses_fail_closed() {
         br#""success""#,
         br#""run_unknown""#,
     ] {
-        assert!(parse_request::<OperationStatusV1>(unknown).is_err());
+        assert!(
+            parse_request::<OperationStatusV1>(unknown)
+                .unwrap_err()
+                .to_string()
+                .contains("unknown variant")
+        );
     }
 }
 
@@ -50,7 +55,12 @@ fn action_roundtrip_preserves_full_u64_and_rejects_unknown_request_fields() {
         } else {
             value["actor_proof"]["authority"] = json!("owner");
         }
-        assert!(parse_request::<ActionSubmissionV1>(&serde_json::to_vec(&value).unwrap()).is_err());
+        assert!(
+            parse_request::<ActionSubmissionV1>(&serde_json::to_vec(&value).unwrap())
+                .unwrap_err()
+                .to_string()
+                .contains("unknown field")
+        );
     }
 }
 
@@ -67,11 +77,19 @@ fn decimal_codec_rejects_numeric_and_noncanonical_epochs() {
         json!("18446744073709551615\n"),
     ] {
         assert!(
-            serde_cbor::from_slice::<DecimalU64>(&serde_cbor::to_vec(&invalid).unwrap()).is_err()
+            !serde_cbor::from_slice::<DecimalU64>(&serde_cbor::to_vec(&invalid).unwrap())
+                .unwrap_err()
+                .to_string()
+                .is_empty()
         );
         let mut value = action();
         value["executor_epoch"] = invalid;
-        assert!(parse_request::<ActionSubmissionV1>(&serde_json::to_vec(&value).unwrap()).is_err());
+        assert!(
+            !parse_request::<ActionSubmissionV1>(&serde_json::to_vec(&value).unwrap())
+                .unwrap_err()
+                .to_string()
+                .is_empty()
+        );
     }
 }
 
@@ -91,14 +109,29 @@ fn duplicate_keys_are_rejected_even_inside_dynamic_arguments() {
 fn parser_enforces_exact_depth_byte_and_single_document_boundaries() {
     let nested = |depth: usize| format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
     assert!(parse_request::<Value>(nested(MAX_JSON_DEPTH).as_bytes()).is_ok());
-    assert!(parse_request::<Value>(nested(MAX_JSON_DEPTH + 1).as_bytes()).is_err());
+    assert!(
+        parse_request::<Value>(nested(MAX_JSON_DEPTH + 1).as_bytes())
+            .unwrap_err()
+            .to_string()
+            .contains("JSON depth exceeded")
+    );
     let mut bytes = b"null".to_vec();
     bytes.resize(MAX_REQUEST_BYTES, b' ');
     assert!(parse_request::<Value>(&bytes).is_ok());
     bytes.push(b' ');
-    assert!(parse_request::<Value>(&bytes).is_err());
+    assert!(
+        parse_request::<Value>(&bytes)
+            .unwrap_err()
+            .to_string()
+            .contains("Game API request exceeds byte limit")
+    );
     for invalid in [b"null null".as_slice(), b"{", b"[NaN]", b"\xff"] {
-        assert!(parse_request::<Value>(invalid).is_err());
+        assert!(
+            !parse_request::<Value>(invalid)
+                .unwrap_err()
+                .to_string()
+                .is_empty()
+        );
     }
 }
 
@@ -107,13 +140,16 @@ fn action_structure_cannot_claim_a_future_revision_or_scalar_arguments() {
     let mut request: ActionSubmissionV1 =
         parse_request(&serde_json::to_vec(&action()).unwrap()).unwrap();
     request.api_revision = 2;
-    assert!(request.validate().is_err());
+    assert_eq!(request.validate(), Err("unsupported API revision"));
     request.api_revision = 1;
     request.arguments = json!("freeform command");
-    assert!(request.validate().is_err());
+    assert_eq!(
+        request.validate(),
+        Err("action arguments must be an object")
+    );
     request.arguments = json!({});
     request.client_operation_id.clear();
-    assert!(request.validate().is_err());
+    assert_eq!(request.validate(), Err("invalid request identity"));
 }
 
 #[test]
@@ -213,14 +249,25 @@ fn task_create_codec_binds_owner_and_history_without_granting_execution() {
     ] {
         let mut altered = value.clone();
         altered[field] = invalid;
-        assert!(serde_json::from_value::<GameTaskCreateV1>(altered).is_err());
+        assert!(
+            !serde_json::from_value::<GameTaskCreateV1>(altered)
+                .unwrap_err()
+                .to_string()
+                .is_empty()
+        );
     }
     let mut altered = request.clone();
     altered.owner_generation = DecimalU64(0);
-    assert!(altered.validate().is_err());
+    assert_eq!(
+        altered.validate(),
+        Err("invalid Game task create identity".into())
+    );
     let mut altered = request;
     altered.api_rev += 1;
-    assert!(altered.validate().is_err());
+    assert_eq!(
+        altered.validate(),
+        Err("invalid Game task create identity".into())
+    );
 }
 
 #[test]

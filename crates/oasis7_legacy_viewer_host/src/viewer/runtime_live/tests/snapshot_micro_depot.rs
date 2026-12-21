@@ -5,9 +5,7 @@ const SNAPSHOT_PLAYER_ID: &str = "player-snapshot";
 #[test]
 fn compat_snapshot_exposes_micro_depot_facility_state_and_evidence() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = lock_shared_script_minimal_server();
     let mut model = WorldModel::default();
     model.regional_infrastructure.insert(
         "depot-compat".to_string(),
@@ -56,9 +54,9 @@ fn compat_snapshot_exposes_micro_depot_facility_state_and_evidence() {
             .insert(entry.facility_id.clone(), entry);
     }
     let original = model.regional_infrastructure.clone();
-    server.seed_model = Some(model.into());
-
+    let previous_seed_model = server.seed_model.replace(model.into());
     let snapshot = server.compat_snapshot(Some(SNAPSHOT_PLAYER_ID));
+    server.seed_model = previous_seed_model;
     assert_eq!(snapshot.model.regional_infrastructure, original);
     let gameplay = snapshot
         .player_gameplay

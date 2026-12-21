@@ -6,11 +6,8 @@ fn runtime_anonymous_gameplay_and_collect_data_rejections_stay_connection_scoped
     const ACTION_ID: &str = "build_factory_smelter_mk1";
     const ERROR_MESSAGE: &str = "gameplay_action requires auth proof";
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .expect("runtime server");
+    let mut server = lock_shared_unconfigured_llm_minimal_server();
+    server.scoped_gameplay_feedback.clear();
     let agent_id = server
         .world
         .state()

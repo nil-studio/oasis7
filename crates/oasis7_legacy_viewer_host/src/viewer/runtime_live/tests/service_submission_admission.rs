@@ -2,49 +2,55 @@ use super::*;
 
 #[test]
 fn signed_unregistered_mismatched_and_revoked_sessions_never_submit_to_service() {
+    let shared = Arc::new(Mutex::new(
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .unwrap(),
+    ));
+    let baseline = serde_json::to_value(shared.lock().unwrap().world.state()).unwrap();
     for state in ["unregistered", "mismatched", "revoked"] {
         for collect in [false, true] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             listener.set_nonblocking(true).unwrap();
-            let mut server = ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(
-                WorldScenario::Minimal,
-            ))
-            .unwrap();
             let service = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
-            server.config.world_service =
-                Some(crate::world_service::client::WorldServiceClientConfig {
-                    formal_read_trust: None,
-                    endpoint: format!("http://{}", listener.local_addr().unwrap()),
-                    trusted_service_public_key: hex::encode(service.verifying_key().to_bytes()),
-                    expected_world: oasis7_client_api::world_service::WorldIdentity {
-                        world_id: "test-world".into(),
-                        genesis_digest: "genesis".into(),
-                    },
-                    scope_id: "public".into(),
-                    read_private_key_hex: hex::encode([7; 32]),
-                    timeout: Duration::from_millis(100),
-                    max_response_bytes: 4096,
-                });
             let key = ed25519_dalek::SigningKey::from_bytes(&[5; 32]);
             let public = hex::encode(key.verifying_key().to_bytes());
-            match state {
-                "mismatched" => {
-                    server
-                        .session_policy
-                        .register_session("player-service", &hex::encode([6; 32]))
-                        .unwrap();
+            {
+                let mut server = shared.lock().unwrap();
+                server.session_policy = Default::default();
+                server.prepared_world_service_submission = None;
+                server.config.world_service =
+                    Some(crate::world_service::client::WorldServiceClientConfig {
+                        formal_read_trust: None,
+                        endpoint: format!("http://{}", listener.local_addr().unwrap()),
+                        trusted_service_public_key: hex::encode(service.verifying_key().to_bytes()),
+                        expected_world: oasis7_client_api::world_service::WorldIdentity {
+                            world_id: "test-world".into(),
+                            genesis_digest: "genesis".into(),
+                        },
+                        scope_id: "public".into(),
+                        read_private_key_hex: hex::encode([7; 32]),
+                        timeout: Duration::from_millis(100),
+                        max_response_bytes: 4096,
+                    });
+                match state {
+                    "mismatched" => {
+                        server
+                            .session_policy
+                            .register_session("player-service", &hex::encode([6; 32]))
+                            .unwrap();
+                    }
+                    "revoked" => {
+                        server
+                            .session_policy
+                            .register_session("player-service", &public)
+                            .unwrap();
+                        server
+                            .session_policy
+                            .revoke_session("player-service", Some(&public))
+                            .unwrap();
+                    }
+                    _ => {}
                 }
-                "revoked" => {
-                    server
-                        .session_policy
-                        .register_session("player-service", &public)
-                        .unwrap();
-                    server
-                        .session_policy
-                        .revoke_session("player-service", Some(&public))
-                        .unwrap();
-                }
-                _ => {}
             }
             let request = if collect {
                 let mut command = crate::viewer::CollectDataCommand::Submit {
@@ -86,8 +92,7 @@ fn signed_unregistered_mismatched_and_revoked_sessions_never_submit_to_service()
                     ),
                 }
             };
-            let baseline = serde_json::to_value(server.world.state()).unwrap();
-            let shared = Arc::new(Mutex::new(server));
+
             let prepared =
                 ViewerRuntimeLiveServer::prepare_shared_world_service_submission(&shared, &request)
                     .unwrap()

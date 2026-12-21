@@ -2,8 +2,9 @@ use super::*;
 #[test]
 fn missing_owner_capability_stops_before_any_local_identity_creation() {
     let discovery = serde_json::json!({"phase_capabilities":{"machine_registration":true,"participant_registration":true,"executor_control":true}});
-    assert!(
-        require_enabled(&discovery).is_err(),
+    assert_eq!(
+        require_enabled(&discovery),
+        Err("unsupported: cold entry phase unavailable; no identity or vault was created".into()),
         "a cold entry must not create keys or register while owner control is absent"
     );
 }
@@ -149,14 +150,20 @@ fn preflight_binds_every_pin_and_requires_no_unpublished_runtime_claim() {
     ] {
         let mut wrong = view.clone();
         *wrong.pointer_mut(path).unwrap() = json!("different");
-        assert!(validate_discovery(&plan, &wrong).is_err());
+        assert_eq!(
+            validate_discovery(&plan, &wrong),
+            Err("cold entry world, service pin or identity epoch mismatch".into())
+        );
     }
     // Discovery epochs are canonical decimal strings. A JSON number must not
     // become acceptable merely because its numeric value matches the pin.
     for epoch in [json!(1), json!("01"), json!("+1"), json!("1 "), Value::Null] {
         let mut wrong = view.clone();
         wrong["identity"]["instance_epoch"] = epoch;
-        assert!(validate_discovery(&plan, &wrong).is_err());
+        assert_eq!(
+            validate_discovery(&plan, &wrong),
+            Err("cold entry world, service pin or identity epoch mismatch".into())
+        );
     }
     for capability in [
         "machine_registration",
@@ -166,7 +173,13 @@ fn preflight_binds_every_pin_and_requires_no_unpublished_runtime_claim() {
     ] {
         let mut wrong = view.clone();
         wrong["phase_capabilities"][capability] = json!(false);
-        assert!(validate_discovery(&plan, &wrong).is_err());
+        assert_eq!(
+            validate_discovery(&plan, &wrong),
+            Err(
+                "unsupported: cold entry phase unavailable; no identity or vault was created"
+                    .into()
+            )
+        );
     }
 }
 #[test]
@@ -178,18 +191,33 @@ fn private_plan_rejects_links_permissions_and_overlapping_vaults() {
         .unwrap();
     assert!(private_json::<ColdEntryPlan>(&d.0.join("approved.json"), 16384).is_ok());
     symlink("approved.json", d.0.join("symlink.json")).unwrap();
-    assert!(private_json::<ColdEntryPlan>(&d.0.join("symlink.json"), 16384).is_err());
+    let Err(symlink_err) = private_json::<ColdEntryPlan>(&d.0.join("symlink.json"), 16384) else {
+        panic!("symlink must be rejected");
+    };
+    assert!(!symlink_err.is_empty());
     std::fs::hard_link(d.0.join("approved.json"), d.0.join("hardlink.json")).unwrap();
-    assert!(private_json::<ColdEntryPlan>(&d.0.join("approved.json"), 16384).is_err());
+    let Err(hardlink_err) = private_json::<ColdEntryPlan>(&d.0.join("approved.json"), 16384) else {
+        panic!("hardlink must be rejected");
+    };
+    assert!(!hardlink_err.is_empty());
     std::fs::remove_file(d.0.join("hardlink.json")).unwrap();
     std::fs::set_permissions(
         d.0.join("approved.json"),
         std::fs::Permissions::from_mode(0o644),
     )
     .unwrap();
-    assert!(private_json::<ColdEntryPlan>(&d.0.join("approved.json"), 16384).is_err());
+    let Err(perm_err) = private_json::<ColdEntryPlan>(&d.0.join("approved.json"), 16384) else {
+        panic!("group/world-readable file must be rejected");
+    };
+    assert!(!perm_err.is_empty());
     plan.executor_vault_directory = plan.entry.owner_state_directory.join("child");
-    assert!(plan.validate().is_err());
+    assert_eq!(
+        plan.validate(),
+        Err(
+            "cold entry directories must be absolute independent nonoverlapping private paths"
+                .into()
+        )
+    );
 }
 #[test]
 fn durable_plan_preserves_goal_ids_and_rejects_missing_or_replaced_role_vault() {
@@ -217,7 +245,12 @@ fn durable_plan_preserves_goal_ids_and_rejects_missing_or_replaced_role_vault() 
         .executor_vault_directory
         .join("executor-control.encrypted-v1");
     std::fs::remove_file(keyfile).unwrap();
-    assert!(execution::verify_keys(&store, &reopened.plan, PASSWORD).is_err());
+    {
+        let Err(err) = execution::verify_keys(&store, &reopened.plan, PASSWORD) else {
+            panic!("missing executor vault file must fail")
+        };
+        assert!(!err.is_empty());
+    }
     assert_eq!(status(&store, &reopened).unwrap()["stage"], "registration");
     assert!(
         !plan
@@ -249,7 +282,12 @@ fn partial_initialization_is_explicitly_blocked_and_never_rekeys() {
     assert_eq!(partial["state"], "action_required");
     assert!(partial.get("participant_operation_id").is_none());
     assert!(partial.get("active_login_operation_id").is_none());
-    assert!(execution::verify_keys(&store, &plan, PASSWORD).is_err());
+    {
+        let Err(err) = execution::verify_keys(&store, &plan, PASSWORD) else {
+            panic!("uninitialized keys must fail")
+        };
+        assert!(err.contains("action_required"));
+    }
     assert!(!plan.entry.identity.state_directory.exists());
 }
 fn seed_initialized_vaults(plan: &ColdEntryPlan) -> (OwnerControlStore, ImmutablePlan) {
@@ -543,7 +581,12 @@ fn lost_login_cookie_requires_explicit_fresh_id_and_resumes_same_new_original() 
         assert_eq!(new_wires[0], new_wires[1]);
     });
     let client = IdentityClient::new(immutable.plan.entry.identity.clone(), PASSWORD).unwrap();
-    assert!(client.login(&old).is_err());
+    {
+        let Err(err) = client.login(&old) else {
+            panic!("consumed old login operation must fail")
+        };
+        assert!(!err.is_empty());
+    }
     drop(client);
     let first = login::fresh_login(&store, &immutable, PASSWORD, &fresh).unwrap();
     assert_eq!(first["state"], "unknown");
@@ -668,14 +711,14 @@ fn executor_export_requires_exact_native_bytes_on_restart() {
     }
     let mut changed = native.clone();
     changed["fence"]["owner_generation"] = json!((fence.owner_generation.0 + 1).to_string());
-    assert!(
-        execution::publish_executor_config(
-            &plan.executor_config_directory,
-            "new-executor.json",
-            &changed
-        )
-        .is_err()
-    );
+    let Err(publish_err) = execution::publish_executor_config(
+        &plan.executor_config_directory,
+        "new-executor.json",
+        &changed,
+    ) else {
+        panic!("mutated immutable executor config must fail");
+    };
+    assert!(publish_err.contains("action_required"));
     let fresh: Value = serde_json::from_slice(
         &std::fs::read(plan.executor_config_directory.join("new-executor.json")).unwrap(),
     )
