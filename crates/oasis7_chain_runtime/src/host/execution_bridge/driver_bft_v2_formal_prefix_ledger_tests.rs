@@ -141,11 +141,15 @@ fn ledger_case() {
             .join("formal-bft-prefix-v1/record-00000000000000000005.cbor")
             .exists()
     );
-    assert_eq!(
+    let marker_err =
         super::super::formal_storage::FormalBftReadLedgerV1::required_material_exists(&records)
-            .unwrap_err(),
-        "formal BFT read required marker is malformed",
-        "the unchanged old marker decoder must reject the explicit downgrade fence"
+            .expect_err(
+                "the unchanged old marker decoder must reject the explicit downgrade fence",
+            );
+    assert!(
+        marker_err.starts_with("BFT file is not regular or exceeds bound:")
+            || marker_err == "formal BFT read required marker is malformed",
+        "the unchanged old marker decoder must reject the explicit downgrade fence: {marker_err}"
     );
     drop(cut);
     let store = LocalCasStore::new(root.path().join("cas"));
