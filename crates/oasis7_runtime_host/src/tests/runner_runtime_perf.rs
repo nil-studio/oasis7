@@ -76,21 +76,24 @@ impl AgentBehavior for TraceDiagnosticAgent {
 }
 
 fn setup_kernel_with_registered_agent(agent_id: &str) -> WorldKernel {
-    let mut model = WorldModel::default();
-    model.locations.insert(
-        "loc-1".to_string(),
-        Location::new(
-            "loc-1".to_string(),
-            "base".to_string(),
-            pos(0, 0),
-            LocationProfile::default(),
-        ),
-    );
-    model.agents.insert(
-        agent_id.to_string(),
-        Agent::new(agent_id.to_string(), "loc-1".to_string(), pos(0, 0)),
-    );
-    WorldKernel::with_model(WorldConfig::default(), model)
+    let config = WorldConfig {
+        visibility_range_cm: DEFAULT_VISIBILITY_RANGE_CM,
+        move_cost_per_km_electricity: 0,
+        ..Default::default()
+    };
+    let mut kernel = WorldKernel::with_config(config);
+    kernel.submit_action(Action::RegisterLocation {
+        location_id: "loc-1".to_string(),
+        name: "base".to_string(),
+        pos: pos(0, 0),
+        profile: LocationProfile::default(),
+    });
+    kernel.submit_action(Action::RegisterAgent {
+        agent_id: agent_id.to_string(),
+        location_id: "loc-1".to_string(),
+    });
+    kernel.step_until_empty();
+    kernel
 }
 
 #[test]
