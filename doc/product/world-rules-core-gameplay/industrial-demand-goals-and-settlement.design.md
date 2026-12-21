@@ -7,7 +7,7 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-11-06
-- 专业域权威：[`gameplay 工业 walkthrough 合同`](../../game/gameplay/gameplay-industrial-representative-execution-walkthrough.prd.md#3-五阶段玩家-walkthrough)、[`world-runtime 专业 PRD`](../../world-runtime/prd.md#consumer-compatibility-industrial-profile-and-stage-execution)、[`M4 工业资源流转合同`](../../world-simulator/m4/industrial-resource-flow-contract.prd.md#4-technical-specifications)、[`testing 专业 PRD`](../../testing/prd.md#6-validation-decision-record)
+- 专业域权威：[`gameplay 工业 walkthrough 合同`](../../game/gameplay/gameplay-industrial-representative-execution-walkthrough.prd.md#3-五阶段玩家-walkthrough)、[`world-runtime 专业 PRD`][r1]、[`M4 工业资源流转合同`][r2]、[`testing 专业 PRD`][r3]
 
 目标技术承接：[工业需求目标、承诺与匹配结算](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-authority)与[独立验收方法](../../testing/manual/industrial-demand-goal-acceptance.manual.md)补齐 producer、支持集、matching、补产、恢复与正式消费者；本批次普通输入交付选择待 owner 随 PR 采纳，不代表现有能力。
 
@@ -82,7 +82,7 @@ Viewer、pure API 和 Agent 可以采用不同表达方式，但必须使用同�
 
 ## 10. 相邻权威与未决边界
 
-[`game` 专业 PRD](../../game/prd.md#3-player-facing-authority-boundary) 拥有玩家动作和机会成本，[`world-runtime` 专业 PRD](../../world-runtime/prd.md#consumer-compatibility-industrial-profile-and-stage-execution) 拥有状态、root/revision、receipt、持久化和 replay，[`M4 工业资源流转合同`](../../world-simulator/m4/industrial-resource-flow-contract.prd.md#4-technical-specifications) 拥有批次、物流、终端、守恒和 profile，[`testing` 专业 PRD](../../testing/prd.md#6-validation-decision-record) 拥有组合证据；本设计只拥有产品体验和跨域连接。[本次目标设计选择](industrial-demand-goals-and-settlement.prd.md#72-本次目标设计选择与后续条件)将普通工业输入交付的 full/reduced、partial、surplus、显式补产及多入口语义具体化；它是本 PR 待采纳设计，尚无当前实现或组合证据。配方/费用/容量仍由原专业来源拥有，其他 profile 的 terminal、奖励、制度和服务窗口不隐含启用。#3650 是产品文档历史来源，不能证明本次策略早已批准。
+[`game` 专业 PRD](../../game/prd.md#3-player-facing-authority-boundary) 拥有玩家动作和机会成本，[`world-runtime` 专业 PRD][r1] 拥有状态、root/revision、receipt、持久化和 replay，[`M4 工业资源流转合同`][r2] 拥有批次、物流、终端、守恒和 profile，[`testing` 专业 PRD][r3] 拥有组合证据；本设计只拥有产品体验和跨域连接。[本次目标设计选择](industrial-demand-goals-and-settlement.prd.md#72-本次目标设计选择与后续条件)将普通工业输入交付的 full/reduced、partial、surplus、显式补产及多入口语义具体化；它是本 PR 待采纳设计，尚无当前实现或组合证据。配方/费用/容量仍由原专业来源拥有，其他 profile 的 terminal、奖励、制度和服务窗口不隐含启用。#3650 是产品文档历史来源，不能证明本次策略早已批准。
 成熟世界的[有限供应用途政策](../../game/gameplay/gameplay-mature-world-progression-contract.prd.md#regional-supply-use-policy-v1)与[执行设计](../../world-runtime/runtime/mature-world-regional-contribution.design.md#contribution-delivery)采用本专题原输入需求及匹配交付 authority：既有合法库存可以满足明确接受该来源的需求，原需求匹配后停止追加。接收方之后显式执行的用途属于其独立当前意图；用途已证、首次成长和本专题的交付/终端结算分别读取，不互相补签，也不自动续产、发奖或生成另一套需求账。该有限适配尚须实现，不改变其他 profile 的支持范围。
 
 ## PRD REQ/AC fragment mapping
@@ -100,3 +100,7 @@ This design delegates product requirements and acceptance semantics to its paire
 | [REQ-SC31-007](industrial-demand-goals-and-settlement.prd.md#req-sc31-007) Trace refs: O7-REQ-1e60706a-d6b6-43e8-b3f9-86af391700fd | [AC-SC31-008](industrial-demand-goals-and-settlement.prd.md#ac-sc31-008) |
 | [REQ-SC31-008](industrial-demand-goals-and-settlement.prd.md#req-sc31-008) Trace refs: O7-REQ-34f477af-5903-48fd-8889-ceb8b1028ef3 | [AC-SC31-009](industrial-demand-goals-and-settlement.prd.md#ac-sc31-009) |
 | [REQ-SC31-009](industrial-demand-goals-and-settlement.prd.md#req-sc31-009) Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2 | [AC-SC31-010](industrial-demand-goals-and-settlement.prd.md#ac-sc31-010) / [AC-SC31-011](industrial-demand-goals-and-settlement.prd.md#ac-sc31-011) |
+
+[r1]: ../../world-runtime/prd.md#consumer-compatibility-industrial-profile-and-stage-execution
+[r2]: ../../world-simulator/m4/industrial-resource-flow-contract.prd.md#4-technical-specifications
+[r3]: ../../testing/prd.md#6-validation-decision-record

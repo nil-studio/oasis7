@@ -9,8 +9,8 @@
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-12-17
 - 设计判定：`paired-design`。
-- 配对产品设计：[`public-site-discovery-and-showcase.design.md`](public-site-discovery-and-showcase.design.md)
-- 专业系统设计：[`官网发现与展示系统设计`](../../site/github-pages/public-site-discovery-and-showcase.design.md)
+- 配对产品设计：[`public-site-discovery-and-showcase.design.md`][r20]
+- 专业系统设计：[`官网发现与展示系统设计`][r21]
 - 专业权威：[`site PRD`](../../site/prd.md)、[`site 设计`](../../site/design.md#homepage-layout-authority)、[`公开口径`](release-communications-and-public-claims.prd.md#public-claim-four-layer-model)、[`README`](../../../README.md)
 
 <a id="paired-document-navigation"></a>
@@ -20,7 +20,7 @@
 
 | 产品需求 | 产品体验与视觉设计（设计师首读） | 系统实现设计（开发首读） |
 | --- | --- | --- |
-| [目标、范围与验收](public-site-discovery-and-showcase.prd.md) | [文案、布局、素材、分镜与交付物](public-site-discovery-and-showcase.design.md) | [结构、状态、资源与验证](../../site/github-pages/public-site-discovery-and-showcase.design.md) |
+| [目标、范围与验收](public-site-discovery-and-showcase.prd.md) | [文案、布局、素材、分镜与交付物][r20] | [结构、状态、资源与验证][r21] |
 
 设计师从产品体验与视觉设计开始，再按需核对产品要求；开发者从系统实现设计开始，并回查上游体验。文件位置不改变上述职责，文档存在不表示实现或验收完成。
 
@@ -315,3 +315,5 @@ Trace ID: O7-REQ-a4f7d9b0-6c28-4e15-a90d-3b62c5e87401
 [r17]: #ac-site-discovery-003
 [r18]: #ac-site-discovery-002
 [r19]: #ac-site-discovery-001
+[r20]: public-site-discovery-and-showcase.design.md
+[r21]: ../../site/github-pages/public-site-discovery-and-showcase.design.md

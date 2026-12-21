@@ -7,7 +7,7 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-12-01
-- 专业域权威：[`Launcher 专业入口`](../../world-simulator/launcher/README.md)、[`world-runtime PRD`](../../world-runtime/prd.md)、[`world-runtime 系统设计`](../../world-runtime/design.md#des-runtime-layered-topology-v2)、[`testing PRD`](../../testing/prd.md)
+- 专业域权威：[`Launcher 专业入口`](../../world-simulator/launcher/README.md)、[`world-runtime PRD`](../../world-runtime/prd.md)、[`world-runtime 系统设计`][r1]、[`testing PRD`](../../testing/prd.md)
 
 配对产品 PRD 的 canonical 路径为 `doc/product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md`。
 
@@ -58,7 +58,7 @@
 <a id="thin-client-continue-reconciliation"></a>
 ### 2.3 轻量终端本地隔离与跨会话 `Continue` 四步对账顺序
 
-- **极薄终端与本地服务隔离阅读边界**：客户端（Web `viewer`、客户端 SDK 与 CLI）在产品体验中始终呈现为无共识权威的轻量接入终端，仅持有本地身份与短期委托会话授权凭证、有界本地待发队列与已验证裁剪视图；本地单人/预览世界由受支持 Launcher 宿主作为独立后台服务生命周期管理，客户端不内嵌服务端共识、分布式存储或硬件加密模块，也不会把机房级多节点运维前置暴露为玩家本地启动门槛（底层 L0–L3 无环拓扑与南北向正交协议由 [`world-runtime 系统设计`](../../world-runtime/design.md#des-runtime-layered-topology-v2) 唯一定义）。
+- **极薄终端与本地服务隔离阅读边界**：客户端（Web `viewer`、客户端 SDK 与 CLI）在产品体验中始终呈现为无共识权威的轻量接入终端，仅持有本地身份与短期委托会话授权凭证、有界本地待发队列与已验证裁剪视图；本地单人/预览世界由受支持 Launcher 宿主作为独立后台服务生命周期管理，客户端不内嵌服务端共识、分布式存储或硬件加密模块，也不会把机房级多节点运维前置暴露为玩家本地启动门槛（底层 L0–L3 无环拓扑与南北向正交协议由 [`world-runtime 系统设计`][r1] 唯一定义）。
 - **跨会话 `Continue` 四步对账恢复顺序**：玩家刷新页面、重开客户端，或在本地/受控单权威服务完成恢复可服务校验后执行 `Continue` 时，恢复过程在“恢复中 -> 可用 / blocked”状态转换内遵循固定四步可解释顺序（例如重启后本地队列中 `seq=41` 已过期且持久结果未知、`seq=42` 仍在有效期内）：
   1. **核对权威已提交进度与原件凭证**：向当前已就绪的同世界 authority 查询当前逻辑进度、最新已提交序号及对应原请求的认证回执与摘要；authority 尚未通过可服务闸门时保持恢复中或明确展示主要 blocker。
   2. **按原请求认证证明与摘要裁剪，禁止仅凭水位裁剪**：不得仅凭“已提交水位 ≥ 某序号”就裁除本地待发项或将其误作完成证明；只有核对原请求的认证证明与摘要确认已权威落账后才可移出本地队列，保留全部已确认世界成果，不把断线前未知状态回退为失败。
@@ -94,3 +94,5 @@ This design delegates product requirements and acceptance semantics to its paire
 | --- | --- |
 | [REQ-ENTRY-LAUNCH-001](local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001) | [AC-ENTRY-LAUNCH-001](local-launch-session-continuity-and-recovery.prd.md#ac-entry-launch-001) |
 | [REQ-ENTRY-LAUNCH-002](local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-002) | [AC-ENTRY-LAUNCH-002](local-launch-session-continuity-and-recovery.prd.md#ac-entry-launch-002) |
+
+[r1]: ../../world-runtime/design.md#des-runtime-layered-topology-v2

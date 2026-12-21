@@ -157,7 +157,7 @@
 - 系统设计状态：已覆盖
 - 系统设计依据：[无损共享、编码与兼容](../../world-runtime/runtime/formal-world-storage-efficiency.design.md#des-lws-002)规定已接受内容的物理转换和错误边界；[新格式对象模型][r18]承接当前状态、追加历史与检查点的独立保存及跨代共享。
 - 实现状态：部分实现
-- 实现与验证依据：[正式路径物理共享](https://github.com/nil-studio/oasis7/blob/112a627e889cb0601ed368b2c0be204e39e7554a/crates/oasis7_distfs/src/controlled_authority/formal/physical.rs)已有按原内容读回的局部能力；[复制检查点存储](https://github.com/nil-studio/oasis7/blob/112a627e889cb0601ed368b2c0be204e39e7554a/crates/oasis7_node/src/replication_checkpoint.rs)仍保存完整对象。它们不构成新格式当前状态与追加历史分离的交付或验收。
+- 实现与验证依据：[正式路径物理共享](https://github.com/nil-studio/oasis7/blob/112a627e889cb0601ed368b2c0be204e39e7554a/crates/oasis7_distfs/src/controlled_authority/formal/physical.rs)已有按原内容读回的局部能力；[复制检查点存储](https://github.com/nil-studio/oasis7/blob/112a627e889cb0601ed368b2c0be204e39e7554a/crates/oasis7_node/src/replication_checkpoint.rs)（#10328 `011b63d60` 拆包后现位于 `crates/oasis7_node_replication/src/replication_checkpoint.rs`）仍保存完整对象。它们不构成新格式当前状态与追加历史分离的交付或验收。
 - 核对日期与基线：2026-10-28；实现为同一固定版本的上述路径，静态审查，未运行新格式场景。
 - 剩余范围：设计目标已承接；新格式独立状态与历史、跨代共享及其自身原内容/证明完整性待实现验证，旧格式转换不在新格式创建范围。
 

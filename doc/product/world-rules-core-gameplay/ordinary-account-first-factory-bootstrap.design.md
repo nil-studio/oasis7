@@ -7,7 +7,7 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-11-19
-- 专业域权威：[`game 专业 PRD`](../../game/prd.md)、[`首局工业 walkthrough`](../../game/gameplay/gameplay-industrial-representative-execution-walkthrough.prd.md#3-五阶段玩家-walkthrough)、[`受治理的区域能力与扩展`](governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)、[`工业原生内容交付设计`](../../game/gameplay/industrial-native-content-delivery.design.md)、[`world-runtime 专业 PRD`](../../world-runtime/prd.md)、[`testing 专业 PRD`](../../testing/prd.md)
+- 专业域权威：[`game 专业 PRD`](../../game/prd.md)、[`首局工业 walkthrough`](../../game/gameplay/gameplay-industrial-representative-execution-walkthrough.prd.md#3-五阶段玩家-walkthrough)、[`受治理的区域能力与扩展`](governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)、[`工业原生内容交付设计`][r3]、[`world-runtime 专业 PRD`](../../world-runtime/prd.md)、[`testing 专业 PRD`](../../testing/prd.md)
 
 本文是配对首局 PRD 的专项设计，补齐“普通账号已经进入世界并取得有效 Agent/Context，却没有预置工厂、厂址、建设许可或建材”时，首局怎样继续。它继承配对 PRD 的 `REQ-FIRST-INDUSTRIAL-*`、`REQ-FIRST-BRANCH-*`、AC 与 FS 组合验收，不创建第二套产品要求或完成状态。
 
@@ -363,7 +363,7 @@ owner-control 授权写入不依赖模型 Key 或模型运行状态。公开领�
 
 本普通账号组合的实现与玩家验证尚未核实；已有 starter 局部实现与历史样本仍按原专业来源理解。首版方案和事务边界沿 §10，具体支持世界的固定场地清单、电力额度和总库存必须在正式初始化中发布并测试；未发布前不宣称方案可用。补货、长期 tenure、跨客户端精确次数硬授权及其他世界/入口的采用不在首版默认能力中。任何后续扩展都不能削弱首局知识预算、真实权利/材料、无特权路径、幂等和无假成功要求。
 
-相邻 authority：[`first claim / generated context`][r2]拥有入场和 Context；[`REQ-WR-GR-007`](governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)及区域治理专业设计拥有地点权利；[`工业原生内容交付设计`](../../game/gameplay/industrial-native-content-delivery.design.md)拥有工业内容和 bootstrap 专业边界；配对首局 PRD 与其主设计拥有首产物、持续能力和回访；runtime、账本、空间/建设与持久化 authority 拥有事务、receipt 和 replay；testing/QA 拥有实际方法和 verdict。
+相邻 authority：[`first claim / generated context`][r2]拥有入场和 Context；[`REQ-WR-GR-007`](governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-007)及区域治理专业设计拥有地点权利；[`工业原生内容交付设计`][r3]拥有工业内容和 bootstrap 专业边界；配对首局 PRD 与其主设计拥有首产物、持续能力和回访；runtime、账本、空间/建设与持久化 authority 拥有事务、receipt 和 replay；testing/QA 拥有实际方法和 verdict。
 
 ## PRD REQ/AC fragment mapping
 
@@ -384,3 +384,4 @@ owner-control 授权写入不依赖模型 Key 或模型运行状态。公开领�
 
 [r1]: first-session-and-continuation.prd.md#minimum-independent-play
 [r2]: ../agents-world-simulation/prd.md#first-claim-generated-context
+[r3]: ../../game/gameplay/industrial-native-content-delivery.design.md

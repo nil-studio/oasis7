@@ -6,8 +6,8 @@
 - 上位产品 PRD：[`prd.md`](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- 专业域权威：[`readme 产品与治理 PRD`](../../readme/prd.md)、[`testing PRD`](../../testing/prd.md)、[`Gameplay Agent 认领经济合同`](../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#public-claim-boundary)、[`Gameplay Agent 认领经济合同 design`](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#public-claim-boundary)、[`restricted grant LiveOps runbook`](../../game/gameplay/gameplay-agent-claim-restricted-grant-liveops-runbook-2026-03-29.md#public-claim-boundary)、[`README.md`](../../../README.md)
-- 公开状态权威：[`README.md`](../../../README.md)
+- 专业域权威：[`readme 产品与治理 PRD`](../../readme/prd.md)、[`testing PRD`](../../testing/prd.md)、[`Gameplay Agent 认领经济合同`][r2]、[`Gameplay Agent 认领经济合同 design`][r1]、[`restricted grant LiveOps runbook`][r3]、[`README.md`][r4]
+- 公开状态权威：[`README.md`][r4]
 - Last reviewed：2026-12-17
 
 本文是长期产品分册，定义内部候选证据如何形成可审查、可发布、可纠正和可撤回的公开说明。它不保存具体候选 verdict、公告正文、渠道排期、字段模板、任务状态或历史发布记录。
@@ -204,7 +204,7 @@ Trace ID: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385
 
 ## 全量语义追踪
 
-> **表注：** 下表各行除表内认领经济公开口径主锚点外，均共同联合 [`readme 产品与治理 PRD`](../../readme/prd.md)、[`testing PRD`](../../testing/prd.md)、[`Gameplay Agent 认领经济合同 design`][r1]、[`restricted grant LiveOps runbook`](../../game/gameplay/gameplay-agent-claim-restricted-grant-liveops-runbook-2026-03-29.md#public-claim-boundary) 与 [`README.md`](../../../README.md) 取证；所列验证均为待执行方法，导航关系不等于通过证据。
+> **表注：** 下表各行除表内认领经济公开口径主锚点外，均共同联合 [`readme 产品与治理 PRD`](../../readme/prd.md)、[`testing PRD`](../../testing/prd.md)、[`Gameplay Agent 认领经济合同 design`][r1]、[`restricted grant LiveOps runbook`][r3] 与 [`README.md`][r4] 取证；所列验证均为待执行方法，导航关系不等于通过证据。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
@@ -214,3 +214,5 @@ Trace ID: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385
 
 [r1]: ../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#public-claim-boundary
 [r2]: ../../game/gameplay/gameplay-agent-claim-economy-contract.prd.md#public-claim-boundary
+[r3]: ../../game/gameplay/gameplay-agent-claim-restricted-grant-liveops-runbook-2026-03-29.md#public-claim-boundary
+[r4]: ../../../README.md
