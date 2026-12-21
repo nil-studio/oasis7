@@ -123,14 +123,46 @@ pub enum SkippedReason {
     NotInWorld,
 }
 
+/// Extracted LLM API latency sample from an optional decision trace,
+/// distinguishing untraced local decisions and explicit `0 ms` traces from
+/// traced decisions whose `llm_diagnostics.latency_ms` is absent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TraceLlmLatencySample {
+    pub duration: Duration,
+    pub missing_diagnostics_latency: bool,
+}
+
+/// Classify an optional decision trace into a pure `Duration` sample and
+/// whether `llm_diagnostics.latency_ms` was absent on an emitted trace.
+pub fn sample_llm_api_latency_from_trace(
+    decision_trace: Option<&AgentDecisionTrace>,
+) -> TraceLlmLatencySample {
+    let Some(trace) = decision_trace else {
+        return TraceLlmLatencySample {
+            duration: Duration::ZERO,
+            missing_diagnostics_latency: false,
+        };
+    };
+    match trace
+        .llm_diagnostics
+        .as_ref()
+        .and_then(|diagnostics| diagnostics.latency_ms)
+    {
+        Some(ms) => TraceLlmLatencySample {
+            duration: Duration::from_millis(ms),
+            missing_diagnostics_latency: false,
+        },
+        None => TraceLlmLatencySample {
+            duration: Duration::ZERO,
+            missing_diagnostics_latency: true,
+        },
+    }
+}
+
 /// Derive the previously host-local LLM latency sample from the immutable
 /// pure decision trace. Missing diagnostics remain zero, with no clock IO.
 pub fn llm_api_duration_from_trace(decision_trace: Option<&AgentDecisionTrace>) -> Duration {
-    let llm_api_latency_ms = decision_trace
-        .and_then(|trace| trace.llm_diagnostics.as_ref())
-        .and_then(|diagnostics| diagnostics.latency_ms)
-        .unwrap_or(0);
-    Duration::from_millis(llm_api_latency_ms)
+    sample_llm_api_latency_from_trace(decision_trace).duration
 }
 
 #[cfg(test)]
@@ -140,6 +172,84 @@ mod tests {
     #[test]
     fn absent_llm_trace_has_zero_sample() {
         assert_eq!(llm_api_duration_from_trace(None), Duration::ZERO);
+        assert_eq!(
+            sample_llm_api_latency_from_trace(None),
+            TraceLlmLatencySample {
+                duration: Duration::ZERO,
+                missing_diagnostics_latency: false,
+            }
+        );
+    }
+
+    #[test]
+    fn trace_llm_latency_classification_distinguishes_missing_from_explicit_zero() {
+        use crate::LlmDecisionDiagnostics;
+
+        let base_trace = AgentDecisionTrace {
+            agent_id: "agent-1".to_owned(),
+            time: 1,
+            decision: AgentDecision::Wait,
+            llm_input: Some("prompt".to_owned()),
+            llm_output: Some("reply".to_owned()),
+            llm_error: None,
+            parse_error: None,
+            llm_diagnostics: None,
+            llm_effect_intents: vec![],
+            llm_effect_receipts: vec![],
+            llm_step_trace: vec![],
+            llm_prompt_section_trace: vec![],
+            llm_chat_messages: vec![],
+        };
+
+        assert_eq!(
+            sample_llm_api_latency_from_trace(Some(&base_trace)),
+            TraceLlmLatencySample {
+                duration: Duration::ZERO,
+                missing_diagnostics_latency: true,
+            }
+        );
+
+        let mut missing_ms_trace = base_trace.clone();
+        missing_ms_trace.llm_diagnostics = Some(LlmDecisionDiagnostics {
+            model: Some("provider-x".to_owned()),
+            latency_ms: None,
+            ..LlmDecisionDiagnostics::default()
+        });
+        assert_eq!(
+            sample_llm_api_latency_from_trace(Some(&missing_ms_trace)),
+            TraceLlmLatencySample {
+                duration: Duration::ZERO,
+                missing_diagnostics_latency: true,
+            }
+        );
+
+        let mut explicit_zero_trace = base_trace.clone();
+        explicit_zero_trace.llm_diagnostics = Some(LlmDecisionDiagnostics {
+            model: Some("builtin-skip".to_owned()),
+            latency_ms: Some(0),
+            ..LlmDecisionDiagnostics::default()
+        });
+        assert_eq!(
+            sample_llm_api_latency_from_trace(Some(&explicit_zero_trace)),
+            TraceLlmLatencySample {
+                duration: Duration::ZERO,
+                missing_diagnostics_latency: false,
+            }
+        );
+
+        let mut measured_trace = base_trace;
+        measured_trace.llm_diagnostics = Some(LlmDecisionDiagnostics {
+            model: Some("provider-x".to_owned()),
+            latency_ms: Some(145),
+            ..LlmDecisionDiagnostics::default()
+        });
+        assert_eq!(
+            sample_llm_api_latency_from_trace(Some(&measured_trace)),
+            TraceLlmLatencySample {
+                duration: Duration::from_millis(145),
+                missing_diagnostics_latency: false,
+            }
+        );
     }
 
     #[test]

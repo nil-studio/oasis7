@@ -654,14 +654,19 @@ impl<B: AgentBehavior> AgentRunner<B> {
         decision_total_duration: Duration,
         decision_trace: Option<&AgentDecisionTrace>,
     ) -> Duration {
-        let llm_api_duration = oasis7_simulator::llm_api_duration_from_trace(decision_trace);
+        let llm_sample = oasis7_simulator::sample_llm_api_latency_from_trace(decision_trace);
         let decision_local_duration = decision_total_duration
-            .checked_sub(llm_api_duration)
+            .checked_sub(llm_sample.duration)
             .unwrap_or(Duration::from_millis(0));
         self.runtime_perf
             .record_decision_duration(decision_local_duration);
-        self.runtime_perf.record_llm_api_duration(llm_api_duration);
-        llm_api_duration
+        if llm_sample.missing_diagnostics_latency {
+            self.runtime_perf.record_missing_llm_api_latency();
+        } else {
+            self.runtime_perf
+                .record_llm_api_duration(llm_sample.duration);
+        }
+        llm_sample.duration
     }
 
     fn record_decision_trace_effects(

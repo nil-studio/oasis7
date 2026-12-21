@@ -34,6 +34,7 @@ fn build_chain_status_payload_surfaces_runtime_perf_snapshot() {
         llm_api: runtime_perf_series(980.0, 0),
         health: RuntimePerfHealth::Warn,
         bottleneck: RuntimePerfBottleneck::Decision,
+        ..RuntimePerfSnapshot::default()
     };
 
     let payload = build_minimal_status_payload_with_runtime_perf(runtime_perf);
@@ -56,6 +57,7 @@ fn build_chain_status_payload_warns_observability_for_runtime_perf_degradation()
         llm_api: runtime_perf_series(980.0, 0),
         health: RuntimePerfHealth::Warn,
         bottleneck: RuntimePerfBottleneck::Decision,
+        ..RuntimePerfSnapshot::default()
     };
 
     let payload = build_minimal_status_payload_with_runtime_perf(runtime_perf);
@@ -84,6 +86,7 @@ fn build_chain_status_payload_warns_when_only_llm_api_performance_is_over_budget
         llm_api: runtime_perf_series(980.0, 125_000),
         health: RuntimePerfHealth::Healthy,
         bottleneck: RuntimePerfBottleneck::None,
+        ..RuntimePerfSnapshot::default()
     };
 
     let payload = build_minimal_status_payload_with_runtime_perf(runtime_perf);
@@ -115,6 +118,7 @@ fn build_chain_status_payload_marks_runtime_perf_critical_not_ready() {
         llm_api: runtime_perf_series(980.0, 0),
         health: RuntimePerfHealth::Critical,
         bottleneck: RuntimePerfBottleneck::Tick,
+        ..RuntimePerfSnapshot::default()
     };
 
     let payload = build_minimal_status_payload_with_runtime_perf(runtime_perf);
@@ -326,4 +330,41 @@ fn runtime_perf_snapshot_from_execution_bridge_timing_marks_sustained_slow_commi
     let payload = build_minimal_status_payload_with_runtime_perf(runtime_perf);
     assert_eq!(payload.observability.status, "critical");
     assert!(!payload.observability.ready);
+}
+
+#[test]
+fn build_chain_status_payload_warns_when_llm_latency_observability_is_degraded() {
+    let runtime_perf = RuntimePerfSnapshot {
+        sample_window: 512,
+        tick: runtime_perf_series(10.0, 0),
+        decision: runtime_perf_series(12.0, 0),
+        action_execution: runtime_perf_series(8.0, 0),
+        callback: runtime_perf_series(2.0, 0),
+        llm_api: RuntimePerfSeriesSnapshot::default(),
+        llm_diagnostics_missing_latency_total: 3,
+        observability_degraded: true,
+        health: RuntimePerfHealth::Healthy,
+        bottleneck: RuntimePerfBottleneck::None,
+    };
+
+    let payload = build_minimal_status_payload_with_runtime_perf(runtime_perf);
+
+    assert_eq!(payload.observability.status, "warn");
+    assert!(payload.observability.ready);
+    assert!(!payload.observability.runtime_perf_degraded);
+    let surfaced = payload.runtime_perf.expect("runtime perf snapshot");
+    assert!(surfaced.observability_degraded);
+    assert_eq!(surfaced.llm_diagnostics_missing_latency_total, 3);
+    let alert = payload
+        .observability
+        .alerts
+        .iter()
+        .find(|alert| alert.code == "runtime_perf_llm_latency_observability_degraded")
+        .expect("missing LLM latency observability alert");
+    assert_eq!(alert.severity, "warn");
+    assert!(
+        alert
+            .summary
+            .contains("llm_diagnostics_missing_latency_total=3")
+    );
 }

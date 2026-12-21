@@ -92,8 +92,24 @@ pub struct RuntimePerfSnapshot {
     pub callback: RuntimePerfSeriesSnapshot,
     #[serde(default)]
     pub llm_api: RuntimePerfSeriesSnapshot,
+    /// Cumulative count of traced LLM/provider decisions since collector start or
+    /// `reset()` whose `llm_diagnostics.latency_ms` was absent, leaving external
+    /// model/network time unseparated from cumulative and window local metrics.
+    #[serde(default)]
+    pub llm_diagnostics_missing_latency_total: u64,
+    /// True when one or more traced decisions lacked `llm_diagnostics.latency_ms`
+    /// since collector start or `reset()`, indicating that local `decision`/`tick`
+    /// metrics cannot prove complete LLM API latency decoupling.
+    #[serde(default)]
+    pub observability_degraded: bool,
     pub health: RuntimePerfHealth,
     pub bottleneck: RuntimePerfBottleneck,
+}
+
+impl RuntimePerfSnapshot {
+    pub fn is_observability_degraded(&self) -> bool {
+        self.observability_degraded || self.llm_diagnostics_missing_latency_total > 0
+    }
 }
 
 /// Constructs the metrics snapshot used when runtime performance data is unavailable.
@@ -115,6 +131,7 @@ pub struct RuntimePerfCollector {
     action_execution: PerfSeriesState,
     callback: PerfSeriesState,
     llm_api: PerfSeriesState,
+    llm_diagnostics_missing_latency_total: u64,
 }
 
 impl Default for RuntimePerfCollector {
@@ -133,6 +150,7 @@ impl RuntimePerfCollector {
             action_execution: PerfSeriesState::new(DEFAULT_ACTION_EXECUTION_BUDGET_MS),
             callback: PerfSeriesState::new(DEFAULT_CALLBACK_BUDGET_MS),
             llm_api: PerfSeriesState::new(DEFAULT_LLM_API_BUDGET_MS),
+            llm_diagnostics_missing_latency_total: 0,
         }
     }
 
@@ -161,6 +179,11 @@ impl RuntimePerfCollector {
             .record(duration_to_ms(duration), self.sample_window);
     }
 
+    pub fn record_missing_llm_api_latency(&mut self) {
+        self.llm_diagnostics_missing_latency_total =
+            self.llm_diagnostics_missing_latency_total.saturating_add(1);
+    }
+
     pub fn snapshot(&self) -> RuntimePerfSnapshot {
         let mut percentile_scratch = Vec::new();
         let tick = self.tick.snapshot(&mut percentile_scratch);
@@ -170,6 +193,7 @@ impl RuntimePerfCollector {
         let llm_api = self.llm_api.snapshot(&mut percentile_scratch);
         let health = derive_health([&tick, &decision, &action_execution, &callback]);
         let bottleneck = derive_bottleneck(&tick, &decision, &action_execution, &callback);
+        let llm_diagnostics_missing_latency_total = self.llm_diagnostics_missing_latency_total;
         RuntimePerfSnapshot {
             sample_window: self.sample_window,
             tick,
@@ -177,6 +201,8 @@ impl RuntimePerfCollector {
             action_execution,
             callback,
             llm_api,
+            llm_diagnostics_missing_latency_total,
+            observability_degraded: llm_diagnostics_missing_latency_total > 0,
             health,
             bottleneck,
         }
@@ -188,6 +214,7 @@ impl RuntimePerfCollector {
         self.action_execution.reset();
         self.callback.reset();
         self.llm_api.reset();
+        self.llm_diagnostics_missing_latency_total = 0;
     }
 }
 
@@ -493,5 +520,48 @@ mod tests {
         assert_eq!(snapshot.bottleneck, RuntimePerfBottleneck::None);
         assert!(!snapshot.tick.has_samples());
         assert!(!snapshot.llm_api.has_samples());
+        assert_eq!(snapshot.llm_diagnostics_missing_latency_total, 0);
+        assert!(!snapshot.observability_degraded);
+        assert!(!snapshot.is_observability_degraded());
+    }
+
+    #[test]
+    fn collector_tracks_and_resets_missing_llm_latency_observability_degradation() {
+        let mut collector = RuntimePerfCollector::default();
+        collector.record_tick_duration(Duration::from_millis(8));
+        collector.record_decision_duration(Duration::from_millis(6));
+        assert!(!collector.snapshot().observability_degraded);
+        assert_eq!(
+            collector.snapshot().llm_diagnostics_missing_latency_total,
+            0
+        );
+
+        collector.record_missing_llm_api_latency();
+        collector.record_missing_llm_api_latency();
+        let degraded = collector.snapshot();
+        assert!(degraded.observability_degraded);
+        assert!(degraded.is_observability_degraded());
+        assert_eq!(degraded.llm_diagnostics_missing_latency_total, 2);
+        assert_eq!(degraded.health, RuntimePerfHealth::Healthy);
+
+        let legacy_json = serde_json::json!({
+            "sample_window": 512,
+            "tick": RuntimePerfSeriesSnapshot::default(),
+            "decision": RuntimePerfSeriesSnapshot::default(),
+            "action_execution": RuntimePerfSeriesSnapshot::default(),
+            "callback": RuntimePerfSeriesSnapshot::default(),
+            "health": "healthy",
+            "bottleneck": "none"
+        });
+        let legacy: RuntimePerfSnapshot = serde_json::from_value(legacy_json).unwrap();
+        assert!(!legacy.observability_degraded);
+        assert_eq!(legacy.llm_diagnostics_missing_latency_total, 0);
+        assert!(!legacy.is_observability_degraded());
+
+        collector.reset();
+        let cleared = collector.snapshot();
+        assert!(!cleared.observability_degraded);
+        assert!(!cleared.is_observability_degraded());
+        assert_eq!(cleared.llm_diagnostics_missing_latency_total, 0);
     }
 }

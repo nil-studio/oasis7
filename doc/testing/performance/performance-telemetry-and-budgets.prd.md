@@ -68,22 +68,22 @@ Trace ID: O7-REQ-b78cfbf1-0c79-4cc0-ae2c-8e97470b2774
 
 Runtime 性能观测与热路径探针必须遵循以下分层预算与解耦规则：
 1. **本地四阶段固定窗口遥测**：`RuntimePerfSnapshot` 必须以 512 样本滑动窗口独立统计 `tick`、`decision`、`action_execution`、`callback` 四个本地阶段的样本数、`last/avg/min/max/p50/p95/p99` 与累计 `over-budget`（默认本地预算分别为 `33 ms`、`20 ms`、`20 ms`、`10 ms`）；`health` 与 `bottleneck` 聚合仅依据已采样的四个本地阶段判定（无样本为 `unknown`；`p95` 超预算或超预算率达到 `50,000 ppm` 为 `warn`；`p95` 超过 2 倍预算或超预算率达到 `200,000 ppm` 为 `critical`）；
-2. **外部 LLM API 延迟解耦与缺失诊断降级契约**：当 `AgentDecisionTrace.llm_diagnostics.latency_ms` 可用时，本地 `decision` / `tick` 耗时按 `max(total - llm_api, 0)` 剥离外部网络与模型推理耗时，`llm_api` 以独立 `1000 ms` 诊断预算单独记录；当缺失该追踪耗时字段时（当前实现 `llm_api_duration_from_trace` 回退记 `0 ms` 且 `RuntimePerfSnapshot` 尚未导出显式降级标识），解释口径上属于观测降级（`observability-degraded`），不得据此宣称本地健康度已完成 API 解耦，目标态需补齐显式降级标记与回归保护；
+2. **外部 LLM API 延迟解耦与显式降级标识**：当 `AgentDecisionTrace.llm_diagnostics.latency_ms` 可用时，本地 `decision` / `tick` 耗时按 `max(total - llm_api, 0)` 剥离外部网络与模型推理耗时，`llm_api` 以独立 `1000 ms` 诊断预算单独记录；当已产出的决策追踪缺失 `llm_diagnostics` 或 `latency_ms` 时，`sample_llm_api_latency_from_trace` 在保持无时钟 IO 零值回退的同时，驱动 `RuntimePerfSnapshot` 累加 `llm_diagnostics_missing_latency_total` 并置位 `observability_degraded = true`（链节点状态负载同步发出 `runtime_perf_llm_latency_observability_degraded` 告警），严格区分无追踪规则智能体/显式 `Some(0)` 跳过调用与诊断缺失未解耦样本；
 3. **确定性内环探针与分布式短窗分层**：`scripts/runtime-module-routing-perf-harness.sh` 提供固定输入的确定性模块路由内环基准（输出机器可读 `event_avg_ms` / `action_avg_ms`），保持本地与报告候选层级；P2P/存储/共识长跑压测保持 `on-demand` 与 `release` 分层，不直接塞入普通 PR 默认同步门禁。
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[Runtime 四阶段滑动窗口预算、LLM 解耦与内环探针设计](performance-telemetry-and-budgets.design.md#runtime-stage-budgets-and-llm-decoupling)
-- 实现状态：部分实现
-- 实现与验证依据：[`crates/oasis7_simulator/src/runner_stats.rs`](../../../crates/oasis7_simulator/src/runner_stats.rs)、[`scripts/runtime-module-routing-perf-harness.sh`](../../../scripts/runtime-module-routing-perf-harness.sh)、[`scripts/tests/runtime-module-routing-perf-harness.test.py`](../../../scripts/tests/runtime-module-routing-perf-harness.test.py)、[`scripts/tests/provider-parity-p0-runtime-perf.test.sh`](../../../scripts/tests/provider-parity-p0-runtime-perf.test.sh)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8842ad4c`
-- 剩余范围：`llm_api_duration_from_trace` 在缺失 `llm_diagnostics.latency_ms` 时当前回退为 `0 ms`，`RuntimePerfSnapshot` 尚未携带显式 `observability-degraded` 指示字段与缺失诊断专门回归；此外需在不拉长冷 `release` 编译耗时的前提下，评估将更多稳定纯本地步进热路径纳入轻量确定性探针摘要
+- 实现状态：已实现待验证
+- 实现与验证依据：[`crates/oasis7_simulator/src/runtime_perf.rs`](../../../crates/oasis7_simulator/src/runtime_perf.rs)、[`crates/oasis7_simulator/src/runner_stats.rs`](../../../crates/oasis7_simulator/src/runner_stats.rs)、[`crates/oasis7_runtime_host/src/tests/runner_runtime_perf.rs`](../../../crates/oasis7_runtime_host/src/tests/runner_runtime_perf.rs)、[`crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_runtime_perf_tests.rs`](../../../crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_runtime_perf_tests.rs)、[`scripts/runtime-module-routing-perf-harness.sh`](../../../scripts/runtime-module-routing-perf-harness.sh)、[`scripts/tests/runtime-module-routing-perf-harness.test.py`](../../../scripts/tests/runtime-module-routing-perf-harness.test.py)、[`scripts/tests/provider-parity-p0-runtime-perf.test.sh`](../../../scripts/tests/provider-parity-p0-runtime-perf.test.sh)
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@dd65de9a`
+- 剩余范围：在不拉长冷 `release` 编译耗时的前提下，评估将更多稳定纯本地步进热路径纳入轻量确定性探针摘要
 
 <a id="ac-perf-rt-001"></a>
 #### AC-PERF-RT-001：本地阶段归因、API 延迟剥离与内环探针稳定性验收
 
 Trace refs: O7-REQ-b78cfbf1-0c79-4cc0-ae2c-8e97470b2774；对应 [REQ-PERF-RT-001](#req-perf-rt-001)。
 
-1. 注入高 `llm_api` 延迟且携带有效 `latency_ms` 诊断时，本地 `decision` 与 `tick` 健康度保持真实本地耗时判定而不误报本地瓶颈；缺失 `latency_ms` 时当前验证 `0 ms` 无时钟 IO 回退且不冒充已解耦证明，目标态补齐显式观测降级字段与专项回归。
+1. 注入高 `llm_api` 延迟且携带有效 `latency_ms` 诊断时，本地 `decision` 与 `tick` 健康度保持真实本地耗时判定而不误报本地瓶颈；当已产出的 `AgentDecisionTrace` 缺失 `llm_diagnostics` 或 `latency_ms` 时，`RuntimePerfSnapshot.observability_degraded` 置为 `true` 且 `llm_diagnostics_missing_latency_total` 精确计数，而无追踪规则智能体与显式 `Some(0)` 追踪保持 `observability_degraded = false`。
 2. `runtime-module-routing-perf-harness.sh` 在固定输入下稳定产出结构化耗时字段并通过配套契约单测。
 
 <a id="req-perf-web-001"></a>
