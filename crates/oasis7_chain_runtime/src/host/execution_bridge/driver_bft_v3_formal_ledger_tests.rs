@@ -108,8 +108,7 @@ fn recovery() {
         !open(&h, root.path(), &store, true)
             .unwrap()
             .install_prefix(&truncated, height, &id)
-            .err()
-            .expect("a valid short prefix cannot satisfy a pinned later cut")
+            .expect_err_msg("a valid short prefix cannot satisfy a pinned later cut")
             .is_empty()
     );
     let cut = open(&h, root.path(), &store, true)
@@ -134,14 +133,13 @@ fn recovery() {
     assert!(store.prune_unpinned(0).unwrap() > 0);
     assert!(matches!(
         store.get_verified(&garbage),
-        Err(oasis7_runtime::WorldError::BlobNotFound { .. })
+        Err(oasis7_net::WorldError::BlobNotFound { .. })
     ));
     let mut reopened = open(&h, root.path(), &store, false).unwrap();
     assert!(
         !reopened
             .verified_cut(height, &hash("wrong-exact-target"))
-            .err()
-            .expect("wrong exact header target must fail")
+            .expect_err_msg("wrong exact header target must fail")
             .is_empty()
     );
     let cut = reopened.verified_cut(height, &id).unwrap();
@@ -234,8 +232,7 @@ fn publication_recovery() {
         assert!(
             !ledger
                 .install_prefix(&input, height, &id)
-                .err()
-                .expect("injected publication failure must fail")
+                .expect_err_msg("injected publication failure must fail")
                 .is_empty()
         );
         let first = input.entries()[0].certificate.execution_commitment.height;
@@ -252,8 +249,7 @@ fn publication_recovery() {
             open(&h, root.path(), &store, true)
                 .unwrap()
                 .install_prefix(&alternate, height, &id)
-                .err()
-                .expect("alternate QC round must conflict")
+                .expect_err_msg("alternate QC round must conflict")
                 .contains("conflicts with original private history or pending QC"),
             "must preserve original QC round at {phase}"
         );
@@ -288,14 +284,12 @@ fn missing_origin_case(populated: bool) {
     store.remove_pin_scope_shard(scope, &shards[0]).unwrap();
     assert!(
         open(&h, root.path(), &store, false)
-            .err()
-            .expect("missing origin pin shard must fail reopen")
+            .expect_err_msg("missing origin pin shard must fail reopen")
             .contains("ledger_origin")
     );
     assert!(
         open(&h, root.path(), &store, true)
-            .err()
-            .expect("install must not heal lost original retention")
+            .expect_err_msg("install must not heal lost original retention")
             .contains("ledger_origin"),
         "install must not heal lost original retention"
     );
@@ -330,15 +324,13 @@ fn lost_record_material() {
         }
         assert!(
             !open(&h, root.path(), &store, false)
-                .err()
-                .expect("verification must reject lost record material")
+                .expect_err_msg("verification must reject lost record material")
                 .is_empty(),
             "verification must reject lost {fault}"
         );
         assert!(
             !open(&h, root.path(), &store, true)
-                .err()
-                .expect("import must not repair lost original record material")
+                .expect_err_msg("import must not repair lost original record material")
                 .is_empty(),
             "import must not repair lost original {fault}"
         );
@@ -424,8 +416,7 @@ fn process_kill() {
         }
         assert!(
             !open(&h, root.path(), &store, true)
-                .err()
-                .expect("live process holds the format lock")
+                .expect_err_msg("live process holds the format lock")
                 .is_empty(),
             "live process holds the format lock"
         );
@@ -628,23 +619,20 @@ fn committed_archive() {
     wrong_source.material_identity = "56".repeat(32);
     assert!(
         !replay(&reference, &wrong_source, &id)
-            .err()
-            .expect("wrong material identity must fail replay")
+            .expect_err_msg("wrong material identity must fail replay")
             .is_empty()
     );
     let wrong_id = "78".repeat(32);
     assert!(
         !replay(&reference, &source, &wrong_id)
-            .err()
-            .expect("wrong target header id must fail replay")
+            .expect_err_msg("wrong target header id must fail replay")
             .is_empty()
     );
     let mut wrong_root = reference.clone();
     wrong_root.root = wrong_root.manifest.digest.clone();
     assert!(
         !replay(&wrong_root, &source, &id)
-            .err()
-            .expect("wrong archive root must fail replay")
+            .expect_err_msg("wrong archive root must fail replay")
             .is_empty()
     );
 
@@ -753,8 +741,7 @@ fn committed_archive() {
             "missing-candidate.json",
             archive_options.clone()
         ))
-        .err()
-        .expect("missing candidate dependency must fail CLI verification")
+        .expect_err_msg("missing candidate dependency must fail CLI verification")
         .is_empty()
     );
     archive_options["candidate"] = extra;
@@ -868,4 +855,17 @@ fn first_reserve_price_case() {
     assert!(wrong_marker_error.contains("pinned original H source"));
     let price_error = run_cli(repriced.0, &marker_digest).unwrap_err();
     assert!(price_error.contains("price differs from original authenticated inventory"));
+}
+
+trait ExpectErrNoDebug<E> {
+    fn expect_err_msg(self, msg: &str) -> E;
+}
+
+impl<T, E> ExpectErrNoDebug<E> for Result<T, E> {
+    fn expect_err_msg(self, msg: &str) -> E {
+        match self {
+            Err(err) => err,
+            Ok(_) => panic!("{msg}"),
+        }
+    }
 }

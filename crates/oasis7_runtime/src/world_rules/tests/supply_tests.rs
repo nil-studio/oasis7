@@ -384,8 +384,7 @@ fn supply_capacity_overflow_persists_for_entire_window_and_blocks_prior_requests
             ),
             840
         )
-        .err()
-        .expect("freeze overflow must fail")
+        .expect_err_msg("freeze overflow must fail")
     );
     assert!(
         freeze_err.contains("snapshot_conflict")
@@ -464,8 +463,7 @@ fn supply_independent_review_cancels_only_unsettled_reservation_and_keeps_histor
         format!(
             "{:?}",
             PreparedWorldRule::prepare(&state, &event("primary", "late", open.clone()), 962)
-                .err()
-                .expect("late review must fail")
+                .expect_err_msg("late review must fail")
         )
         .contains("window_closed")
     );
@@ -485,8 +483,7 @@ fn supply_independent_review_cancels_only_unsettled_reservation_and_keeps_histor
         format!(
             "{:?}",
             PreparedWorldRule::prepare(&state, &event("owner", "self-review", decide.clone()), 971)
-                .err()
-                .expect("self-review must fail")
+                .expect_err_msg("self-review must fail")
         )
         .contains("missing_authority")
     );
@@ -505,8 +502,7 @@ fn supply_independent_review_cancels_only_unsettled_reservation_and_keeps_histor
         format!(
             "{:?}",
             PreparedWorldRule::prepare(&state, &event("recipient", "decide-again", decide), 972)
-                .err()
-                .expect("duplicate review decision must fail")
+                .expect_err_msg("duplicate review decision must fail")
         )
         .contains("missing_authority")
     );
@@ -530,3 +526,16 @@ pub fn freeze_fixture() -> World {
 }
 
 pub(crate) use adapter_tests::starter_minimum;
+
+trait ExpectErrNoDebug<E> {
+    fn expect_err_msg(self, msg: &str) -> E;
+}
+
+impl<T, E> ExpectErrNoDebug<E> for Result<T, E> {
+    fn expect_err_msg(self, msg: &str) -> E {
+        match self {
+            Err(err) => err,
+            Ok(_) => panic!("{msg}"),
+        }
+    }
+}

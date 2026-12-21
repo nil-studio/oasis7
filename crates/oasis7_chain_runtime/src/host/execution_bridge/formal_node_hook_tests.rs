@@ -314,8 +314,7 @@ fn initial_activation_uses_typed_bootstrap_and_rejects_missing_or_tampered_evide
     missing.head_error = Some("signed InitialInput bootstrap closure unavailable".into());
     assert!(
         FormalNodeHook::new(missing)
-            .err()
-            .expect("missing head evidence must fail")
+            .expect_err_msg("missing head evidence must fail")
             .contains("signed InitialInput bootstrap closure unavailable")
     );
 
@@ -327,8 +326,7 @@ fn initial_activation_uses_typed_bootstrap_and_rejects_missing_or_tampered_evide
             initial_activation_evidence(wrong_height),
             None,
         ))
-        .err()
-        .expect("wrong initial height must fail")
+        .expect_err_msg("wrong initial height must fail")
         .is_empty()
     );
 
@@ -340,8 +338,7 @@ fn initial_activation_uses_typed_bootstrap_and_rejects_missing_or_tampered_evide
             initial_activation_evidence(wrong_root),
             None,
         ))
-        .err()
-        .expect("wrong initial execution_state_root must fail")
+        .expect_err_msg("wrong initial execution_state_root must fail")
         .is_empty()
     );
 }
@@ -460,8 +457,7 @@ fn original_pending_is_retired_only_for_real_successful_frozen_actions() {
     assert!(
         !hook
             .prepare_local_continuation(&c)
-            .err()
-            .expect("frozen arm must block prepare_local_continuation")
+            .expect_err_msg("frozen arm must block prepare_local_continuation")
             .is_empty()
     );
     std::fs::remove_dir_all(&root).unwrap();
@@ -497,8 +493,7 @@ fn prepare_is_durable_before_execution_and_successor_cannot_replace_pending() {
     successor.context.node_block_hash = "node-successor".to_string();
     assert!(
         hook.prepare_local_continuation(&successor)
-            .err()
-            .expect("conflicting successor must fail")
+            .expect_err_msg("conflicting successor must fail")
             .contains("formal original continuation has priority")
     );
     assert_eq!(hook.pending_local_continuation().unwrap(), Some(original));
@@ -646,8 +641,7 @@ fn execution_bootstrap_rejects_non_v3_or_world_root_mismatch() {
     );
     assert!(
         !FormalNodeHook::new(writer(world.clone(), old_schema, None))
-            .err()
-            .expect("old bridge record schema must fail")
+            .expect_err_msg("old bridge record schema must fail")
             .is_empty()
     );
 
@@ -666,8 +660,7 @@ fn execution_bootstrap_rejects_non_v3_or_world_root_mismatch() {
     }
     assert!(
         !FormalNodeHook::new(writer(world, wrong_root, None))
-            .err()
-            .expect("wrong execution_state_root must fail")
+            .expect_err_msg("wrong execution_state_root must fail")
             .is_empty()
     );
 }
@@ -790,8 +783,7 @@ fn terminal_action_retention_retries_and_refunds_only_on_replacement_or_drop() {
         assert_eq!(hook.writer.resumed, 1);
         assert!(
             hook.prepare_local_continuation(&original)
-                .err()
-                .expect("already-consumed continuation must fail")
+                .expect_err_msg("already-consumed continuation must fail")
                 .contains("already-consumed request")
         );
         assert_eq!(budget.used(), bytes);
@@ -833,4 +825,17 @@ fn receipt_accounts_for_empty_batches_and_spare_string_capacity() {
     let expected = owned + root.capacity();
     receipt.predecessor_execution_state_root = Some(root);
     assert_eq!(receipt_owned_bytes(&receipt), Some(expected));
+}
+
+trait ExpectErrNoDebug<E> {
+    fn expect_err_msg(self, msg: &str) -> E;
+}
+
+impl<T, E> ExpectErrNoDebug<E> for Result<T, E> {
+    fn expect_err_msg(self, msg: &str) -> E {
+        match self {
+            Err(err) => err,
+            Ok(_) => panic!("{msg}"),
+        }
+    }
 }

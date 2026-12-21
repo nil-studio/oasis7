@@ -204,8 +204,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             budget(1),
             None
         )
-        .err()
-        .expect("missing-identity must fail reconstruct")
+        .expect_err_msg("missing-identity must fail reconstruct")
         .is_empty()
     );
     assert!(!identity_path.exists());
@@ -225,8 +224,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             budget(1),
             None
         )
-        .err()
-        .expect("wrong-identity must fail reconstruct")
+        .expect_err_msg("wrong-identity must fail reconstruct")
         .is_empty()
     );
     assert!(fs::read(&identity_path).unwrap() == wrong_identity_bytes);
@@ -248,8 +246,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             no_new,
             None
         )
-        .err()
-        .expect("publication-quota must fail rehydrate")
+        .expect_err_msg("publication-quota must fail rehydrate")
         .is_empty()
     );
     assert!(!pin_path.exists());
@@ -267,8 +264,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             partial,
             None
         )
-        .err()
-        .expect("publication-partial must fail rehydrate")
+        .expect_err_msg("publication-partial must fail rehydrate")
         .is_empty()
     );
     assert!(!pin_path.exists());
@@ -381,8 +377,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             &receipt.world,
             target
         )
-        .err()
-        .expect("empty pin set must fail pin_retained_at_height")
+        .expect_err_msg("empty pin set must fail pin_retained_at_height")
         .is_empty()
     );
     fs::write(&pin_path, &original_pins).unwrap();
@@ -391,8 +386,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
     conflicting.snapshot_ref = Some("00".repeat(32));
     assert!(
         !bridge::historical_material::hydrate(&conflicting, &source)
-            .err()
-            .expect("conflicting snapshot_ref must fail hydrate")
+            .expect_err_msg("conflicting snapshot_ref must fail hydrate")
             .is_empty()
     );
     assert!(fs::read(&target_path).unwrap() == original_header);
@@ -418,8 +412,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
                 publication_budget(),
                 None
             )
-            .err()
-            .expect("stopped rehydrate must fail")
+            .expect_err_msg("stopped rehydrate must fail")
             .is_empty()
         );
         assert!(!stopped_scratch.exists());
@@ -445,8 +438,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             budget(1),
             Some(local)
         )
-        .err()
-        .expect("mismatched local policy must fail reconstruct")
+        .expect_err_msg("mismatched local policy must fail reconstruct")
         .is_empty()
     );
     assert!(!policy_scratch.exists());
@@ -472,8 +464,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             budget(1),
             None,
         )
-        .err()
-        .expect("tampered envelope must fail reconstruct")
+        .expect_err_msg("tampered envelope must fail reconstruct")
         .is_empty()
     );
     assert!(!rejected_scratch.exists());
@@ -489,8 +480,7 @@ fn preview_history_reconstructs_compacted_original_without_changing_source() {
             budget(0),
             None,
         )
-        .err()
-        .expect("zero height budget must fail reconstruct")
+        .expect_err_msg("zero height budget must fail reconstruct")
         .is_empty()
     );
     assert!(!directory.0.join("bounded").exists());
@@ -579,8 +569,7 @@ fn preview_history_pin_namespace_symlinks_refuse_reads_and_publication() {
             &identity,
             17,
         )
-        .err()
-        .expect("reader must reject the namespace before parsing external bytes");
+        .expect_err_msg("reader must reject the namespace before parsing external bytes");
         assert_eq!(error, expected_error);
         assert_eq!(
             bridge::historical_material::protected_heights(&root.join("records"), &source)
@@ -732,8 +721,7 @@ fn exercise_verify_cli(directory: &Directory, options: &Options, pin: &str, heig
     args.truncate(args.len() - 2); // Existing diagnostic cannot be overwritten on another attempt.
     assert!(
         !super::super::super::preview_world_history::verify_run(args.iter().map(String::as_str))
-            .err()
-            .expect("existing diagnostic path must fail verify_run")
+            .expect_err_msg("existing diagnostic path must fail verify_run")
             .is_empty()
     );
     assert!(!directory.0.join("verify-wrong-height").exists());
@@ -741,9 +729,21 @@ fn exercise_verify_cli(directory: &Directory, options: &Options, pin: &str, heig
     set(&mut args, "--max-replay-heights", "0".into());
     assert!(
         !super::super::super::preview_world_history::verify_run(args.iter().map(String::as_str))
-            .err()
-            .expect("zero max-replay-heights must fail verify_run")
+            .expect_err_msg("zero max-replay-heights must fail verify_run")
             .is_empty()
     );
     assert_eq!(source_business_bytes(&options.root), before);
+}
+
+trait ExpectErrNoDebug<E> {
+    fn expect_err_msg(self, msg: &str) -> E;
+}
+
+impl<T, E> ExpectErrNoDebug<E> for Result<T, E> {
+    fn expect_err_msg(self, msg: &str) -> E {
+        match self {
+            Err(err) => err,
+            Ok(_) => panic!("{msg}"),
+        }
+    }
 }

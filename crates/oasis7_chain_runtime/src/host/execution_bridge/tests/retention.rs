@@ -8,8 +8,8 @@ use super::super::checkpoint::{
 use super::super::driver::NodeRuntimeExecutionDriver;
 use super::super::external_effect::build_execution_replay_plan;
 use super::*;
-use oasis7_node::NodeExecutionCommitContext;
 use oasis7_node::compute_consensus_action_root;
+use oasis7_node::{NodeExecutionCommitContext, NodeExecutionHook};
 use oasis7_proto::storage_profile::StorageProfile;
 use oasis7_proto::storage_profile::StorageProfileConfig;
 use oasis7_runtime::LocalCasStore;
