@@ -198,6 +198,40 @@ pub fn validate_registry(world: &World) -> Result<(), String> {
             return Err("participant operation without matching binding".into());
         }
     }
+    // dark: #10349. A valid receipt history alone is never authority.
+    // Reject populated checkpoints until all old writers check the fence.
+    let controls = &world.capability_revocation_state().participant_controls;
+    if !controls.is_empty() {
+        let policy = registry
+            .policy
+            .as_ref()
+            .ok_or("participant control policy missing")?;
+        for (key, row) in controls {
+            let binding = registry
+                .bindings
+                .get(key)
+                .ok_or("participant control without registration")?;
+            row.validate_binding(binding, policy, world.state().time)?;
+            let identity = world
+                .current_agent_identity(&binding.agent_id)
+                .ok_or("participant control identity missing")?;
+            if identity.owner_binding != binding.owner_binding
+                || identity.generation != binding.owner_generation.0
+            {
+                return Err("participant control identity mismatch".into());
+            }
+            let owner = world
+                .current_agent_owner(&binding.agent_id)
+                .ok_or("participant control owner missing")?;
+            if owner.player_id != binding.owner_binding
+                || owner.generation != binding.owner_generation.0
+                || owner.public_key.as_ref() != Some(&binding.owner_public_key)
+            {
+                return Err("participant control owner mismatch".into());
+            }
+        }
+        return Err("participant control enforcement not enabled".into());
+    }
     Ok(())
 }
 

@@ -546,3 +546,6 @@ fn cached_service_receipt_rechecks_the_supplied_participant_registry() {
     ));
     validate(world.capability_revocation_state()).unwrap();
 }
+
+#[path = "participant_control_tests.rs"]
+mod participant_control_tests;
