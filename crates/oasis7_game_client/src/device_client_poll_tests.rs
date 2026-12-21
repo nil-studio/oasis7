@@ -367,7 +367,7 @@ fn shared_cooldown_is_respected_before_querying_the_exact_original_again() {
     assert!(times[1].duration_since(times[0]) >= Duration::from_millis(1900));
 }
 #[test]
-fn repeated_cooldown_cannot_extend_the_query_window() {
+fn repeated_cooldown_cannot_extend_the_existing_eight_second_query_window() {
     let probe = Probe::new(Fault::Overloaded);
     let start = Instant::now();
     let window = Duration::from_secs(2);
