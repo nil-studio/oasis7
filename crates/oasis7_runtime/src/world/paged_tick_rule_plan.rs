@@ -749,8 +749,6 @@ where
             }
         };
 
-        #[cfg(any(test, feature = "test-support"))]
-        host::evidence(|| evidence.evidence_digest());
         let phase = frame.finish_before_fifo(true)?;
         Ok(TickRulePrologueOutcome {
             phase,

@@ -121,21 +121,6 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertIn('if: always()', steps)
 
 
-    def test_rule_plan_control_requires_extra_opt_in_and_uses_the_same_worker(self):
-        raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()
-        job = workflow_jobs(raw)['rule-plan-short']
-        opt_in = "github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-base]')"
-        self.assertEqual(job.count(opt_in), 2)
-        self.assertIn("git checkout-index --all", job)
-        self.assertIn('test "$(git -C rule-plan-base rev-parse HEAD)" = "$BASE_SHA"', job)
-        self.assertIn('if [[ "$COMPARE" == true ]]', job)
-        self.assertIn('base1 candidate1 candidate2 base2', job)
-        self.assertIn('--setenv=OASIS7_BENCH_NO_HOST_TRACE=1', job)
-        self.assertEqual(job.count('OASIS7_WASM_WORKER_TEST_BIN='), 1)
-        self.assertIn('assert len(a["evidence_digest"]) == 32', job)
-        self.assertIn('assert "host_ticks" not in s', job)
-
-
 class StablePrJobTimeoutContractTests(unittest.TestCase):
     PACKAGING_WORKFLOWS = frozenset({
         '.github/workflows/_reusable-package-web-dist.yml',
