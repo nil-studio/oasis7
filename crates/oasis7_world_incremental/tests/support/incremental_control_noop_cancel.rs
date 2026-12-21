@@ -1,5 +1,5 @@
 use super::*;
-use oasis7_distfs::incremental_page_store::PageIoBudget;
+use oasis7_distfs_incremental::incremental_page_store::PageIoBudget;
 use oasis7_formal_protocol::incremental_execution::{
     AuthorityBinding, ExecutionError, ExecutionParent, ExecutionTransaction, RootSetV1,
     TransactionLimits,

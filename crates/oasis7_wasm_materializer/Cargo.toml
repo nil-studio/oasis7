@@ -7,6 +7,7 @@ license = "MIT"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 oasis7_cas = { path = "../oasis7_cas" }
 oasis7_proto = { path = "../oasis7_proto" }
+ed25519-dalek = "3"
 sha2 = "0.11"
 hex = "0.4"
 reqwest = { version = "0.13.4", features = ["blocking", "rustls"], default-features = false }

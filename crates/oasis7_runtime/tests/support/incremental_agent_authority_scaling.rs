@@ -12,7 +12,9 @@ fn physical() -> PageIoBudget {
     physical_scope()
 }
 
-fn state_error(e: oasis7_distfs::incremental_page_store::PageStoreError) -> ValueTreeError {
+fn state_error(
+    e: oasis7_distfs_incremental::incremental_page_store::PageStoreError,
+) -> ValueTreeError {
     pages_harness::page_store_state_error(
         e,
         "agent authority physical page missing",

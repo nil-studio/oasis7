@@ -1,6 +1,6 @@
 //! Component scope: backing setup is excluded; cold operation drops World/old pool.
 use super::*;
-use oasis7_distfs::incremental_page_store::*;
+use oasis7_distfs_incremental::incremental_page_store::*;
 use oasis7_formal_protocol::{
     incremental_execution::TransitionVerifier,
     incremental_scratch_counter::{CounterScratchStore, ScratchCounterDelta},

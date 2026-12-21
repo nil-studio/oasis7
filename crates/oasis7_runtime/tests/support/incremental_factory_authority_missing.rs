@@ -1,5 +1,5 @@
 use super::*;
-use oasis7_distfs::incremental_page_store::PageStoreError;
+use oasis7_distfs_incremental::incremental_page_store::PageStoreError;
 #[path = "incremental_missing_child_harness.rs"]
 mod missing_harness;
 use missing_harness::{MissingChildCase, run_missing_typed_child_case};

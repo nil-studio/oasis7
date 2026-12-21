@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-use oasis7_distfs::incremental_page_store::{PageIoBudget, PageStoreError};
+use oasis7_distfs_incremental::incremental_page_store::{PageIoBudget, PageStoreError};
 use oasis7_formal_protocol::incremental_value::ValueTreeError;
 
 pub(crate) fn physical() -> PageIoBudget {

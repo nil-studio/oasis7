@@ -1,5 +1,5 @@
 use super::fixture;
-use oasis7_distfs::incremental_page_store::PageIoBudget;
+use oasis7_distfs_incremental::incremental_page_store::PageIoBudget;
 use oasis7_runtime::incremental_field_member::MemberRecordLimitsV1;
 
 pub(crate) fn physical() -> PageIoBudget {

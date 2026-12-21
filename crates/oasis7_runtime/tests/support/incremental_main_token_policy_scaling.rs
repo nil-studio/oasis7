@@ -1,6 +1,6 @@
 use super::fixture::{Directory, logical};
 use super::incremental_main_token_policy_fixture::{ctx, physical, scan, source, state_error};
-use oasis7_distfs::incremental_page_store::IncrementalPageStore;
+use oasis7_distfs_incremental::incremental_page_store::IncrementalPageStore;
 use oasis7_formal_protocol::{
     incremental_execution::*, incremental_state::*, incremental_value::*,
 };
