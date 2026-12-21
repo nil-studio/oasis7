@@ -103,6 +103,7 @@ type ParallelRunSummary = (
     usize,
     usize,
     Vec<u32>,
+    Vec<std::path::PathBuf>,
     LogicalUsage,
 );
 
@@ -156,19 +157,20 @@ fn run_parallel_ok(
             let peak = runner.peak_in_flight();
             let waits = runner.wait_for_earlier_count();
             let pids = runner.spawned_pids().to_vec();
+            let tempdirs = runner.spawned_tempdirs().to_vec();
             let plain = runner
                 .into_receipts()
                 .into_iter()
                 .map(|r| (*r).clone())
                 .collect();
-            Ok((staged, plain, peak, waits, pids))
+            Ok((staged, plain, peak, waits, pids, tempdirs))
         },
         |_, _, _| Ok(LogicalUsage::default()),
     )
     .unwrap();
     assert!(!ctx.is_poisoned());
     drop(remaining_ordinary);
-    (value.0, value.1, value.2, value.3, value.4, used)
+    (value.0, value.1, value.2, value.3, value.4, value.5, used)
 }
 
 fn failure_module_id(cause: &WorkerExecutionErrorV1) -> &str {
@@ -186,13 +188,14 @@ fn run_parallel_failure_case(
     wall_time_ms: u64,
     stop: &AtomicBool,
     ordinary_limit: u64,
-) -> (PaidRuleAdapterError, Vec<u32>) {
+) -> (PaidRuleAdapterError, Vec<u32>, Vec<std::path::PathBuf>) {
     let worker = raw_worker_with_wall(
         WorkerExecutableV1::SealedFd(worker_file),
         stop,
         wall_time_ms,
     );
     let mut captured_pids = Vec::new();
+    let mut captured_tempdirs = Vec::new();
     let mut io = quota();
     let mut ctx =
         ControlPageContext::new(memory, &mut io, work(), ordinary_limit, || false).unwrap();
@@ -222,13 +225,14 @@ fn run_parallel_failure_case(
                     .stage_parallel_plan(&BINDING, &mut host, term_budget, &mut Running)
             });
             captured_pids = runner.spawned_pids().to_vec();
+            captured_tempdirs = runner.spawned_tempdirs().to_vec();
             res
         },
         |_, _, _| panic!("tail phase must not run after parallel failure"),
     )
     .unwrap_err();
     assert!(ctx.is_poisoned());
-    (err, captured_pids)
+    (err, captured_pids, captured_tempdirs)
 }
 
 #[test]
@@ -356,7 +360,7 @@ fn diamond_abcd_parallel_matches_serial_across_concurrency_and_reversed_completi
         assert_eq!(memory.used(), baseline);
 
         for max_in_flight in [1usize, 2, 4] {
-            let (rows, receipts, peak, _, pids, used) = run_parallel_ok(
+            let (rows, receipts, peak, _, pids, tempdirs, used) = run_parallel_ok(
                 memory,
                 &worker,
                 &fx,
@@ -370,7 +374,7 @@ fn diamond_abcd_parallel_matches_serial_across_concurrency_and_reversed_completi
             assert_eq!(rows, serial_rows);
             assert_eq!(used, serial_used);
             assert_eq!(receipts, serial_receipts);
-            assert_all_pids_reaped_and_tempdirs_cleaned(&pids);
+            assert_all_pids_reaped_and_tempdirs_cleaned(&pids, &tempdirs);
             assert_eq!(memory.used(), baseline);
         }
     });
@@ -394,18 +398,18 @@ fn wait_for_earlier_falls_back_cleanly_on_logical_fuel_and_host_byte_scarcity() 
         let stop = AtomicBool::new(false);
         let worker = raw_worker_with_wall(WorkerExecutableV1::SealedFd(worker_file), &stop, 10_000);
 
-        let (rows, _, peak, waits, pids, used) =
+        let (rows, _, peak, waits, pids, tempdirs, used) =
             run_parallel_ok(memory, &worker, &fx, tight_fuel, &stop, vec![5], 4, None);
         assert_eq!(rows, vec![vec![17]]);
         assert!(waits >= 1 && peak == 1 && used.fuel < 10_000);
-        assert_all_pids_reaped_and_tempdirs_cleaned(&pids);
+        assert_all_pids_reaped_and_tempdirs_cleaned(&pids, &tempdirs);
         assert_eq!(memory.used(), baseline);
 
         let generous_fuel = LogicalUsage {
             fuel: 50_000,
             ..tight_fuel
         };
-        let (rows, _, peak, waits, pids, _) = run_parallel_ok(
+        let (rows, _, peak, waits, pids, tempdirs, _) = run_parallel_ok(
             memory,
             &worker,
             &fx,
@@ -417,7 +421,7 @@ fn wait_for_earlier_falls_back_cleanly_on_logical_fuel_and_host_byte_scarcity() 
         );
         assert_eq!(rows, vec![vec![17]]);
         assert!(waits >= 1 && peak == 1);
-        assert_all_pids_reaped_and_tempdirs_cleaned(&pids);
+        assert_all_pids_reaped_and_tempdirs_cleaned(&pids, &tempdirs);
         assert_eq!(memory.used(), baseline);
     });
 }
@@ -452,7 +456,7 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 500_000,
             );
             let stop = AtomicBool::new(false);
-            let (err, pids) = run_parallel_failure_case(
+            let (err, pids, tempdirs) = run_parallel_failure_case(
                 memory,
                 worker_file,
                 &fx,
@@ -465,7 +469,7 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
             let audit = err.failure_audit.as_ref().expect("retained VM trap audit");
             assert!(matches!(audit.cause, WorkerExecutionErrorV1::Vm(_)));
             assert_eq!(failure_module_id(&audit.cause), "mod.node_a");
-            assert_all_pids_reaped_and_tempdirs_cleaned(&pids);
+            assert_all_pids_reaped_and_tempdirs_cleaned(&pids, &tempdirs);
             drop(err);
             assert_eq!(memory.used(), baseline);
         }
@@ -480,7 +484,7 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 500_000,
             );
             let stop = AtomicBool::new(false);
-            let (err, pids) =
+            let (err, pids, tempdirs) =
                 run_parallel_failure_case(memory, worker_file, &fx, huge_fuel, 120, &stop, 500_000);
             assert_eq!(err.kind, PaidRuleFailureKind::SandboxUnavailable);
             assert!(matches!(
@@ -491,7 +495,7 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 failure_module_id(&err.failure_audit.as_ref().unwrap().cause),
                 "mod.node_a"
             );
-            assert_all_pids_reaped_and_tempdirs_cleaned(&pids);
+            assert_all_pids_reaped_and_tempdirs_cleaned(&pids, &tempdirs);
             drop(err);
             assert_eq!(memory.used(), baseline);
         }
@@ -511,7 +515,7 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 thread::sleep(Duration::from_millis(120));
                 stop_trigger.store(true, Ordering::Release);
             });
-            let (err, pids) = run_parallel_failure_case(
+            let (err, pids, tempdirs) = run_parallel_failure_case(
                 memory,
                 worker_file,
                 &fx,
@@ -522,7 +526,7 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
             );
             cancel_thread.join().unwrap();
             assert_eq!(pids.len(), 2);
-            assert_all_pids_reaped_and_tempdirs_cleaned(&pids);
+            assert_all_pids_reaped_and_tempdirs_cleaned(&pids, &tempdirs);
             drop(err);
             assert_eq!(memory.used(), baseline);
         }
@@ -544,7 +548,7 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 burn_iters: 12_000,
             });
             let stop = AtomicBool::new(false);
-            let (err, pids) = run_parallel_failure_case(
+            let (err, pids, tempdirs) = run_parallel_failure_case(
                 memory,
                 worker_file,
                 &fx_trap,
@@ -558,7 +562,7 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 failure_module_id(&err.failure_audit.as_ref().unwrap().cause),
                 "mod.node_a"
             );
-            assert_all_pids_reaped_and_tempdirs_cleaned(&pids);
+            assert_all_pids_reaped_and_tempdirs_cleaned(&pids, &tempdirs);
             drop(err);
             assert_eq!(memory.used(), baseline);
 
@@ -567,7 +571,7 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 burn_iters: 8_000,
             });
             let stop2 = AtomicBool::new(false);
-            let (err2, pids2) = run_parallel_failure_case(
+            let (err2, pids2, tempdirs2) = run_parallel_failure_case(
                 memory,
                 worker_file,
                 &fx_rate,
@@ -577,7 +581,7 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 100_000,
             );
             assert_eq!(err2.kind, PaidRuleFailureKind::CallRateExceeded);
-            assert_all_pids_reaped_and_tempdirs_cleaned(&pids2);
+            assert_all_pids_reaped_and_tempdirs_cleaned(&pids2, &tempdirs2);
             drop(err2);
             assert_eq!(memory.used(), baseline);
         }

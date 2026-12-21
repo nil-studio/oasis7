@@ -205,6 +205,8 @@ pub(in crate::world) struct PaidParallelRuleRunner<'a> {
     wait_for_earlier_count: usize,
     #[cfg(test)]
     spawned_pids: Vec<u32>,
+    #[cfg(test)]
+    spawned_tempdirs: Vec<std::path::PathBuf>,
     poisoned: bool,
 }
 
@@ -248,6 +250,8 @@ impl<'a> PaidParallelRuleRunner<'a> {
             wait_for_earlier_count: 0,
             #[cfg(test)]
             spawned_pids: Vec::new(),
+            #[cfg(test)]
+            spawned_tempdirs: Vec::new(),
             poisoned: false,
         })
     }
@@ -272,6 +276,11 @@ impl<'a> PaidParallelRuleRunner<'a> {
     #[cfg(test)]
     pub(in crate::world) fn spawned_pids(&self) -> &[u32] {
         &self.spawned_pids
+    }
+
+    #[cfg(test)]
+    pub(in crate::world) fn spawned_tempdirs(&self) -> &[std::path::PathBuf] {
+        &self.spawned_tempdirs
     }
 
     fn poison_preserve_inflight(&mut self) {
@@ -665,6 +674,10 @@ impl<'a> PaidParallelRuleRunner<'a> {
                             return Err(err.into());
                         }
                         let pid = child.pid();
+                        #[cfg(test)]
+                        if let Some(dir) = child.temp_dir() {
+                            self.spawned_tempdirs.push(dir.to_path_buf());
+                        }
                         (InFlightWorkerState::Running(child), pid)
                     }
                     SpawnedMeteredWorkerStartV1::Failed(failure) => {
