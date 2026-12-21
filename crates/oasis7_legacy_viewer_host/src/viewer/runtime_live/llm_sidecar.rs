@@ -135,8 +135,8 @@ use self::provider_support::{
     env_requests_provider_backend, provider_phase1_action_catalog, provider_phase1_memory_summary,
 };
 use self::runtime_support::{
-    hash_chat_message, normalize_optional_public_key, restore_behavior_long_term_memory_from_model,
-    runtime_provider_check_cache_key, runtime_provider_check_now_unix_ms,
+    hash_chat_message, normalize_optional_public_key, runtime_provider_check_cache_key,
+    runtime_provider_check_now_unix_ms,
 };
 pub(in crate::viewer::runtime_live) use self::runtime_support::{
     resolve_runtime_live_llm_timeout_ms, simulator_action_label, simulator_action_to_runtime,
@@ -705,11 +705,9 @@ impl RuntimeLlmSidecar {
         if !self.is_llm_mode() {
             return Err("gameplay requires runtime live server running with --llm".to_string());
         }
-        self.sync_shadow_kernel(world, config)?;
-        self.ensure_runner_initialized().map_err(|message| {
+        self.ensure_player_runner(world, config, |message| {
             format!("gameplay requires a configured and reachable LLM provider: {message}")
-        })?;
-        Ok(())
+        })
     }
     pub(in crate::viewer::runtime_live) fn consume_player_auth_nonce(
         &mut self,

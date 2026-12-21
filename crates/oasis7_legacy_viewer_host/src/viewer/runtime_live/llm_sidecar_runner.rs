@@ -1,5 +1,40 @@
 use super::*;
 
+enum RegistrationSource<'a> {
+    Offline(&'a RuntimeWorld),
+    Shadow,
+}
+
+// The observation mapper replaces the seed's agents with the Runtime roster
+// but preserves its long-term memories. Registration needs no other projection.
+struct RunnerRoster<'a> {
+    ids: Vec<String>,
+    memory_model: Option<&'a WorldModel>,
+}
+
+impl<'a> RunnerRoster<'a> {
+    fn offline(world: &RuntimeWorld, seed: Option<&'a WorldModel>) -> Self {
+        Self {
+            ids: world.state().agents.keys().cloned().collect(),
+            memory_model: seed,
+        }
+    }
+
+    fn projected(kernel: &'a WorldKernel) -> Self {
+        Self {
+            ids: kernel.model().agents.keys().cloned().collect(),
+            memory_model: Some(kernel.model()),
+        }
+    }
+
+    fn memory(&self, agent_id: &str) -> &'a [oasis7_simulator::LongTermMemoryEntry] {
+        self.memory_model
+            .and_then(|model| model.agent_long_term_memories.get(agent_id))
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+}
+
 impl RuntimeLlmSidecar {
     /// Lazily admit the Hosted local-mock provider context for prompt control
     /// after the authoritative chain world has arrived. A headed client may
@@ -222,11 +257,41 @@ impl RuntimeLlmSidecar {
         Ok(())
     }
 
+    pub(super) fn ensure_player_runner(
+        &mut self,
+        world: &RuntimeWorld,
+        config: &WorldConfig,
+        registration_error: impl FnOnce(String) -> String,
+    ) -> Result<(), String> {
+        if self.provider_service_required {
+            // Hosted wait/resume consumes this authenticated observation. A
+            // local world must never stand in for a missing service projection.
+            self.sync_shadow_kernel(world, config)?;
+            self.ensure_runner_initialized()
+        } else {
+            // Drop any previous observation. Decisions refresh after feedback
+            // and wake recovery and must not reuse a preflight-time snapshot.
+            self.shadow_kernel = None;
+            self.register_runner_agents(RegistrationSource::Offline(world))
+        }
+        .map_err(registration_error)
+    }
+
     pub(super) fn ensure_runner_initialized(&mut self) -> Result<(), String> {
-        let kernel = self
-            .shadow_kernel
-            .as_ref()
-            .ok_or_else(|| "shadow kernel not initialized".to_string())?;
+        self.register_runner_agents(RegistrationSource::Shadow)
+    }
+
+    fn register_runner_agents(&mut self, source: RegistrationSource<'_>) -> Result<(), String> {
+        let mut roster = match source {
+            RegistrationSource::Offline(world) => {
+                RunnerRoster::offline(world, self.runtime_seed_model.as_ref())
+            }
+            RegistrationSource::Shadow => RunnerRoster::projected(
+                self.shadow_kernel
+                    .as_ref()
+                    .ok_or_else(|| "shadow kernel not initialized".to_string())?,
+            ),
+        };
         let provider_settings = provider_settings_from_env()?;
         if self.runner.is_none() {
             self.runner = Some(match provider_settings.as_ref() {
@@ -240,7 +305,7 @@ impl RuntimeLlmSidecar {
             .runner
             .as_mut()
             .ok_or_else(|| "llm runner not initialized".to_string())?;
-        let mut agent_ids: Vec<String> = kernel.model().agents.keys().cloned().collect();
+        let mut agent_ids = std::mem::take(&mut roster.ids);
         agent_ids.sort();
         for agent_id in agent_ids {
             match runner {
@@ -266,11 +331,7 @@ impl RuntimeLlmSidecar {
                             .or_else(|| Some(runtime_live_phase1_short_term_goal())),
                         profile.and_then(|profile| profile.long_term_goal_override.clone()),
                     );
-                    restore_behavior_long_term_memory_from_model(
-                        &mut behavior,
-                        kernel,
-                        agent_id.as_str(),
-                    );
+                    behavior.restore_long_term_memory_entries(roster.memory(&agent_id));
                     runner
                         .register(behavior)
                         .map_err(|error| format!("builtin agent init failed: {error}"))?;
@@ -325,4 +386,47 @@ impl RuntimeLlmSidecar {
         }
         Ok(())
     }
+}
+
+#[test]
+fn offline_runner_roster_matches_projection_without_admitting_seed_only_agents() {
+    use oasis7_simulator::{Agent, LongTermMemoryEntry};
+
+    let mut world = oasis7_runtime_host::world::new();
+    for agent_id in ["agent-b", "agent-a"] {
+        world.submit_action(RuntimeAction::RegisterAgent {
+            agent_id: agent_id.into(),
+            pos: GeoPos::new(0, 0, 0),
+        });
+    }
+    world.step().expect("create runtime agents");
+    let mut seed = WorldModel::default();
+    seed.agents.insert(
+        "seed-only".into(),
+        Agent::new("seed-only", "loc", GeoPos::new(0, 0, 0)),
+    );
+    let entry = LongTermMemoryEntry::new("memory", 4, "retained");
+    seed.agent_long_term_memories
+        .insert("agent-a".into(), vec![entry.clone()]);
+    let mut sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
+    sidecar.runtime_seed_model = Some(seed);
+    sidecar
+        .sync_shadow_kernel(&world, &WorldConfig::default())
+        .expect("projection oracle");
+    let projected = RunnerRoster::projected(sidecar.shadow_kernel.as_ref().unwrap());
+    let mut offline = RunnerRoster::offline(&world, sidecar.runtime_seed_model.as_ref());
+    offline.ids.sort();
+    assert_eq!(offline.ids, ["agent-a", "agent-b"]);
+    assert_eq!(offline.ids.len(), projected.ids.len());
+    for id in &offline.ids {
+        assert!(projected.ids.contains(id));
+        assert_eq!(offline.memory(id), projected.memory(id));
+    }
+    assert_eq!(offline.memory("agent-a"), &[entry]);
+    assert!(offline.memory("agent-b").is_empty());
+    assert!(
+        RunnerRoster::offline(&world, None)
+            .memory("agent-a")
+            .is_empty()
+    );
 }

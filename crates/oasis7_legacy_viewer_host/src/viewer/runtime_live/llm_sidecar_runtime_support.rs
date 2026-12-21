@@ -445,15 +445,3 @@ fn parse_runtime_location_id(location_id: &str) -> Option<GeoPos> {
     }
     Some(GeoPos::new(x, y, z))
 }
-
-pub(super) fn restore_behavior_long_term_memory_from_model(
-    behavior: &mut LlmAgentBehavior<OpenAiChatCompletionClient>,
-    kernel: &WorldKernel,
-    agent_id: &str,
-) {
-    if let Some(entries) = kernel.long_term_memory_for_agent(agent_id) {
-        behavior.restore_long_term_memory_entries(entries);
-    } else {
-        behavior.restore_long_term_memory_entries(&[]);
-    }
-}
