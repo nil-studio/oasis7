@@ -258,7 +258,7 @@ fn context_conflict_read_is_a_read_failure_not_a_pending_operation() {
 #[test]
 fn context_read_diagnostics_preserve_mutation_unknown_and_drift_contracts() {
     use oasis7_client_api::world_service::{
-        private_goal::GOAL_PREPARE_PATH, task_context::*, task_context_projection::*,
+        private_goal_read::GOAL_PREPARE_PATH, task_context::*, task_context_projection::*,
     };
     for path in [
         TASK_CONTEXT_READ_PATH,
@@ -486,7 +486,7 @@ fn pure_read_quote_routes_preserve_coarse_upstream_status_without_leaking_body()
 #[test]
 fn mutation_routes_keep_fail_closed_outcome_unknown_on_upstream_403_and_503() {
     use oasis7_client_api::world_service::{
-        private_goal::GOAL_PREPARE_PATH, task_context::TASK_CONTEXT_PREPARE_PATH,
+        private_goal_read::GOAL_PREPARE_PATH, task_context::TASK_CONTEXT_PREPARE_PATH,
     };
     for path in [SUBMIT_PATH, TASK_CONTEXT_PREPARE_PATH, GOAL_PREPARE_PATH] {
         for upstream_status in [403, 503] {
