@@ -1015,3 +1015,6 @@ fn toctou_fence_advance_between_snapshot_and_prefix_returns_replan_required_with
         "TOCTOU ReplanRequired must not register an active write slot"
     );
 }
+
+#[path = "task_lifecycle_rejected_action_tests.rs"]
+mod rejected_action_tests;

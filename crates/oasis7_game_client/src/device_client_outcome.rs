@@ -1,8 +1,28 @@
 use super::*;
 
 impl Client {
+    /// Reject creating or submitting a context outcome while a cached original
+    /// action is not canonically verified `Rejected`. Unsettled (`Unknown`,
+    /// `Pending`, `Received`, `Expired`, `HistoryUnavailable`) and `Committed`
+    /// actions, as well as lookup/signature failures, always fail closed.
+    pub(super) fn ensure_no_unsettled_or_committed_action(
+        &self,
+        operation: &str,
+    ) -> Result<Option<SubmitIntentRequest<WorldServicePayloadV1>>, String> {
+        let Some(action) = self.cached_intent(ClientStateKind::Action, operation)? else {
+            return Ok(None);
+        };
+        let response = self.lookup(&action)?;
+        if matches!(response.outcome, IntentOutcome::Rejected { .. }) {
+            Ok(Some(action))
+        } else {
+            Err("context has an original action; recover that result instead".into())
+        }
+    }
+
     /// Settle only the original context with an explicit public terminal reason.
-    /// An existing action always retains this operation's identity.
+    /// An unsettled or committed action always retains this operation's identity;
+    /// only a canonically verified `Rejected` action may be followed by an outcome.
     pub fn outcome(&self, operation: &str, reason: &str) -> Result<IntentResponse<Value>, String> {
         if ![
             "executor_aborted",
@@ -14,12 +34,7 @@ impl Client {
         {
             return Err("unsupported context outcome".into());
         }
-        if self
-            .cached_intent(ClientStateKind::Action, operation)?
-            .is_some()
-        {
-            return Err("context has an original action; recover that result instead".into());
-        }
+        let verified_rejected_action = self.ensure_no_unsettled_or_committed_action(operation)?;
         let request = if let Some(request) =
             self.cached_intent(ClientStateKind::Outcome, operation)?
         {
@@ -81,7 +96,19 @@ impl Client {
                 outcome_intent(&self.captured(operation)?, reason)?
             };
             if reason == "context_expired" {
-                self.ensure_quote_has_no_write(operation)?;
+                if self
+                    .cached_intent(ClientStateKind::Outcome, operation)?
+                    .is_some()
+                {
+                    return Err("original write exists; query original result".into());
+                }
+                if let Some(current_action) =
+                    self.cached_intent(ClientStateKind::Action, operation)?
+                    && verified_rejected_action.as_ref().map(|a| &a.correlation)
+                        != Some(&current_action.correlation)
+                {
+                    self.ensure_no_unsettled_or_committed_action(operation)?;
+                }
             }
             let signed = self.sign("scheduler", intent)?;
             self.cache_intent(

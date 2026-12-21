@@ -143,79 +143,160 @@ fn unresolved_or_rejected_original_prefix_cannot_create_retirement_outcome() {
 #[test]
 #[cfg(any(unix, windows))]
 fn competing_original_action_blocks_retirement_without_network_or_new_outcome() {
-    let (client, root, payload) = fixture();
-    let WorldServicePayloadV1::Scheduler(prefix) = payload else {
-        unreachable!()
-    };
-    let context = context();
-    let request = oasis7_agent_api::world_cognition::RuntimeCognitionCommitRequestV1 {
-        agent_id: "a".into(),
-        agent_session_id: context.agent_session_id,
-        agent_turn_id: context.agent_turn_id,
-        decision_request_id: context.decision_request_id,
-        retry_seq: 1,
-        transport_attempt: 1,
-        request_digest: context.request_commitment,
-        observation_digest: format!("blake3:{}", "44".repeat(32)),
-        context_digest: context.context_commitment,
-        capability_snapshot_hash: format!("blake3:{}", "55".repeat(32)),
-        authority_context_hash: format!("blake3:{}", "66".repeat(32)),
-        captured_base_binding: prefix.request.captured_base_binding,
-    };
-    let mut artifact = oasis7_agent_api::world_cognition::RuntimeCognitionResponseArtifactV1 {
-        schema_version: 1,
-        context_discriminator: oasis7_agent_api::world_cognition::RuntimeCognitionResponseArtifactV1::CONTEXT_DISCRIMINATOR.into(),
-        context_version: 1,
-        agent_session_id: request.agent_session_id.clone(),
-        agent_turn_id: request.agent_turn_id.clone(),
-        decision_request_id: request.decision_request_id.clone(),
-        retry_seq: 1, transport_attempt: 1,
-        request_digest: request.request_digest.clone(),
-        response_digest: format!("blake3:{}", "77".repeat(32)),
-        artifact_digest: String::new(),
-    };
-    artifact.refresh_artifact_digest();
-    let intent = oasis7_client_api::world_service_wire::CognitionIntentV1 {
-        request,
-        action: oasis7_agent_api::world_action::Action::MoveAgent {
+    let make_action = |client: &Client, payload: &WorldServicePayloadV1| {
+        let WorldServicePayloadV1::Scheduler(prefix) = payload else {
+            unreachable!()
+        };
+        let context = context();
+        let request = oasis7_agent_api::world_cognition::RuntimeCognitionCommitRequestV1 {
             agent_id: "a".into(),
-            to: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
-        },
-        response_artifact: artifact,
-        delegation_generation: 1,
-        causal_proposal: None,
-        task_fence: Some(context.fence),
-    };
-    let payload = WorldServicePayloadV1::Cognition(
-        authority::sign_read_request("cognition", intent, &client.key_hex).unwrap(),
-    );
-    let original = client
-        .cache_intent(ClientStateKind::Action, "ctx", payload)
-        .unwrap();
-    assert!(
-        client
-            .outcome("ctx", "context_expired")
-            .unwrap_err()
-            .contains("original action")
-    );
-    assert!(
-        client
-            .cached_intent(ClientStateKind::Outcome, "ctx")
-            .unwrap()
-            .is_none()
-    );
-    assert_eq!(
-        serde_json::to_value(
-            client
-                .cached_intent(ClientStateKind::Action, "ctx")
-                .unwrap()
-                .unwrap()
+            agent_session_id: context.agent_session_id,
+            agent_turn_id: context.agent_turn_id,
+            decision_request_id: context.decision_request_id,
+            retry_seq: 1,
+            transport_attempt: 1,
+            request_digest: context.request_commitment,
+            observation_digest: format!("blake3:{}", "44".repeat(32)),
+            context_digest: context.context_commitment,
+            capability_snapshot_hash: format!("blake3:{}", "55".repeat(32)),
+            authority_context_hash: format!("blake3:{}", "66".repeat(32)),
+            captured_base_binding: prefix.request.captured_base_binding.clone(),
+        };
+        let mut artifact = oasis7_agent_api::world_cognition::RuntimeCognitionResponseArtifactV1 {
+            schema_version: 1,
+            context_discriminator:
+                oasis7_agent_api::world_cognition::RuntimeCognitionResponseArtifactV1::CONTEXT_DISCRIMINATOR
+                    .into(),
+            context_version: 1,
+            agent_session_id: request.agent_session_id.clone(),
+            agent_turn_id: request.agent_turn_id.clone(),
+            decision_request_id: request.decision_request_id.clone(),
+            retry_seq: 1,
+            transport_attempt: 1,
+            request_digest: request.request_digest.clone(),
+            response_digest: format!("blake3:{}", "77".repeat(32)),
+            artifact_digest: String::new(),
+        };
+        artifact.refresh_artifact_digest();
+        let intent = oasis7_client_api::world_service_wire::CognitionIntentV1 {
+            request,
+            action: oasis7_agent_api::world_action::Action::MoveAgent {
+                agent_id: "a".into(),
+                to: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+            },
+            response_artifact: artifact,
+            delegation_generation: 1,
+            causal_proposal: None,
+            task_fence: Some(context.fence),
+        };
+        WorldServicePayloadV1::Cognition(
+            authority::sign_read_request("cognition", intent, &client.key_hex).unwrap(),
         )
-        .unwrap(),
-        serde_json::to_value(original).unwrap()
+    };
+
+    // Unreachable transport fails closed without caching an outcome.
+    {
+        let (client, root, payload) = fixture();
+        let action_payload = make_action(&client, &payload);
+        let original = client
+            .cache_intent(ClientStateKind::Action, "ctx", action_payload)
+            .unwrap();
+        assert!(
+            client
+                .outcome("ctx", "context_expired")
+                .unwrap_err()
+                .contains("original result query")
+        );
+        assert!(
+            client
+                .cached_intent(ClientStateKind::Outcome, "ctx")
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            serde_json::to_value(
+                client
+                    .cached_intent(ClientStateKind::Action, "ctx")
+                    .unwrap()
+                    .unwrap()
+            )
+            .unwrap(),
+            serde_json::to_value(original).unwrap()
+        );
+        drop(client);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    // Every non-Rejected canonical outcome blocks outcome() and terminate_context() fail-closed.
+    let commit = Box::new(
+        crate::verified_task_view::tests::fixture("agent:a")
+            .1
+            .version
+            .commit,
     );
-    drop(client);
-    std::fs::remove_dir_all(root).unwrap();
+    for outcome in [
+        IntentOutcome::Unknown,
+        IntentOutcome::Pending,
+        IntentOutcome::Received {
+            durability: AdmissionDurability::Volatile,
+        },
+        IntentOutcome::Committed {
+            commit,
+            receipt: json!({"ok": true}),
+        },
+        IntentOutcome::HistoryUnavailable,
+        IntentOutcome::Expired,
+    ] {
+        let (mut client, root, payload) = fixture();
+        let action_payload = make_action(&client, &payload);
+        let original = client
+            .cache_intent(ClientStateKind::Action, "ctx", action_payload)
+            .unwrap();
+        let response = IntentResponse::<Value> {
+            terminal_recovery_authority: None,
+            contract_version: 1,
+            formal_profile: None,
+            execution_evidence_scope: None,
+            correlation: original.correlation.clone(),
+            outcome: outcome.clone(),
+        };
+        let (endpoint, server) = crate::tests::serve_payload(
+            LOOKUP_PATH,
+            serde_json::to_value(&response).unwrap(),
+            |_| {},
+        );
+        client.remote = crate::WorldServiceTaskClient::new(crate::tests::config(endpoint)).unwrap();
+        assert!(
+            client
+                .outcome("ctx", "context_expired")
+                .unwrap_err()
+                .contains("original action")
+        );
+        server.join().unwrap();
+
+        let (endpoint, server) = crate::tests::serve_payload(
+            LOOKUP_PATH,
+            serde_json::to_value(&response).unwrap(),
+            |_| {},
+        );
+        client.remote = crate::WorldServiceTaskClient::new(crate::tests::config(endpoint)).unwrap();
+        assert!(
+            client
+                .terminate_context("ctx", &context().fence, ContextTermination::Abort)
+                .unwrap_err()
+                .contains("original action")
+        );
+        server.join().unwrap();
+
+        assert!(
+            client
+                .cached_intent(ClientStateKind::Outcome, "ctx")
+                .unwrap()
+                .is_none()
+        );
+        drop(client);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[test]
