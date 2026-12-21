@@ -48,7 +48,7 @@ pub fn checkpoint_lineage_cache_key(
         envelope.round_id.as_str(),
     ))
     .map_err(|err| format!("encode checkpoint lineage cache key: {err}"))?;
-    Ok(oasis7_distfs::blake3_hex(bytes.as_slice()))
+    Ok(oasis7_cas::blake3_hex(bytes.as_slice()))
 }
 
 pub fn checkpoint_lineage_authority(
@@ -93,7 +93,7 @@ pub fn verify_checkpoint_lineage_vote(
             )
         })?;
     let payload = checkpoint_lineage_vote_signing_payload(envelope)?;
-    let evidence_hash = oasis7_distfs::blake3_hex(payload.as_slice());
+    let evidence_hash = oasis7_cas::blake3_hex(payload.as_slice());
     if vote.signature_evidence_hash != evidence_hash {
         return Err(format!(
             "checkpoint lineage vote evidence hash mismatch for {}",

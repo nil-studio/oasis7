@@ -107,7 +107,7 @@ fn validate_dependency_nodes(nodes: &[(String, Vec<u8>)]) -> Result<(), String> 
         if b.len() > 4 * 1024 * 1024 + 128 || blake3::hash(b).to_hex().as_str() != d {
             return Err("private dependency digest/bytes".into());
         }
-        oasis7_distfs::controlled_authority::formal::business_index::BusinessIndexNodeV1::decode(b)
+        oasis7_formal_protocol::controlled_authority::formal::business_index::BusinessIndexNodeV1::decode(b)
             .map_err(|_| "private dependency node schema")?;
         total = total
             .checked_add(b.len())

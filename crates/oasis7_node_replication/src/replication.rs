@@ -3,7 +3,7 @@ use crate::{
     NodeExecutionCheckpointDescriptor, PosConsensusStatus, PosDecision,
 };
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use oasis7_distfs::{
+use oasis7_cas::{
     BlobStore as _, FileReplicationRecord, FileStore as _, LocalCasStore,
     SingleWriterReplicationGuard, apply_replication_record, blake3_hex,
     build_replication_record_with_epoch,

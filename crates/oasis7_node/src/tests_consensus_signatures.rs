@@ -5,7 +5,7 @@ use oasis7_consensus::node_consensus_signature::{
     sign_attestation_message, sign_commit_message, sign_proposal_message,
     verify_commit_message_signature, NodeConsensusMessageSigner as ConsensusMessageSigner,
 };
-use oasis7_distfs::{FileStore as _, LocalCasStore, SingleWriterReplicationGuard};
+use oasis7_cas::{FileStore as _, LocalCasStore, SingleWriterReplicationGuard};
 use oasis7_proto::distributed::WorldHeadAnnounce;
 use oasis7_proto::distributed_dht::{
     self as proto_dht, MembershipDirectorySnapshot, ProviderRecord, SignedPeerRecord,

@@ -681,7 +681,7 @@ fn real_original_admission_noise_is_bound_and_charged() {
         }
     }
     let archive_root = ArchiveRoot(archive_root);
-    let archive = LocalBftSuccessorArchiveStoreV1::new(oasis7_distfs::LocalCasStore::new(
+    let archive = LocalBftSuccessorArchiveStoreV1::new(oasis7_cas::LocalCasStore::new(
         archive_root.0.join("cas"),
     ))
     .unwrap();

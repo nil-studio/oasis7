@@ -263,7 +263,7 @@ pub(in super::super) fn stage(bytes: &[u8]) -> (PrivateStage, Manifest) {
 }
 #[test]
 fn staged_candidate_accepts_maximum_public_value_and_near_capacity_closure() {
-    use oasis7_distfs::controlled_authority::formal::business_index::{
+    use oasis7_formal_protocol::controlled_authority::formal::business_index::{
         BusinessIndexLeafKindV1, BusinessIndexLeafV1, BusinessIndexNodeV1,
     };
     let actions =

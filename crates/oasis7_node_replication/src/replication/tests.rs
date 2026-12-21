@@ -688,7 +688,7 @@ fn prune_hot_commit_messages_keeps_pinned_execution_checkpoint_blobs() {
         execution_state_root: "exec-state-1".to_string(),
         manifest_json: br#"{"checkpoint":1}"#.to_vec(),
         blobs: vec![NodeExecutionCheckpointBlob {
-            content_hash: oasis7_distfs::blake3_hex(b"checkpoint-snapshot"),
+            content_hash: oasis7_cas::blake3_hex(b"checkpoint-snapshot"),
             bytes: b"checkpoint-snapshot".to_vec(),
         }],
     };

@@ -1,5 +1,5 @@
 use super::*;
-use oasis7_distfs::FileReplicationRecord;
+use oasis7_cas::FileReplicationRecord;
 use oasis7_proto::distributed_dht::{
     MembershipDirectorySnapshot, ProviderRecord, SignedPeerRecord,
 };
