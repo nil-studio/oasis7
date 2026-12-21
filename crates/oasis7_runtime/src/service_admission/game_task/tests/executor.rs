@@ -176,7 +176,7 @@ fn game_task_executor_staged_conflict_goal_change_and_revocation_are_fenced() {
         )
         .err()
         .unwrap(),
-        "task control fence changed"
+        "executor expected task fence mismatch"
     );
     let active = reduce(collect(&world, [&first]).unwrap())
         .unwrap()
@@ -374,14 +374,11 @@ fn game_task_executor_invalid_history_tail_and_weak_or_foreign_bind_fail_closed(
         "foreign",
         bind(&hex::encode([74; 32]), 1, "foreign"),
     );
-    let foreign_err = prepare_executor_control(&world, &foreign, [])
-        .err()
-        .unwrap();
-    assert!(
-        foreign_err == "executor binding requires canonical delegate"
-            || foreign_err.contains("executor")
-            || foreign_err.contains("delegate"),
-        "{foreign_err}"
+    assert_eq!(
+        prepare_executor_control(&world, &foreign, [])
+            .err()
+            .unwrap(),
+        "provider delegation revoked or fenced"
     );
     let proof = sign_read_request(
         GAME_EXECUTOR_CONTROL_DOMAIN,
