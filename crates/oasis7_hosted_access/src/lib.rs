@@ -292,6 +292,8 @@ pub fn web_launcher_public_endpoints() -> &'static [&'static str] {
         "/api/public/hosted-account/v2/passkeys/registration/complete",
         "/api/public/hosted-account/v2/passkeys/authentication/options",
         "/api/public/hosted-account/v2/passkeys/authentication/complete",
+        "/api/public/hosted-account/v2/local-identity/options",
+        "/api/public/hosted-account/v2/local-identity/complete",
         "/api/public/hosted-account/v2/native-key/options",
         "/api/public/hosted-account/v2/native-key/complete",
         "/api/public/hosted-account/v2/logout",
@@ -481,6 +483,22 @@ mod tests {
     #[test]
     fn web_launcher_public_endpoints_expose_director_capability_status_route() {
         assert!(web_launcher_public_endpoints().contains(&"/api/public/director/capability"));
+    }
+
+    #[test]
+    fn local_identity_exposes_only_the_two_ceremony_routes() {
+        let local: Vec<_> = web_launcher_public_endpoints()
+            .iter()
+            .copied()
+            .filter(|path| path.contains("/local-identity/"))
+            .collect();
+        assert_eq!(
+            local,
+            [
+                "/api/public/hosted-account/v2/local-identity/options",
+                "/api/public/hosted-account/v2/local-identity/complete",
+            ]
+        );
     }
 
     #[test]

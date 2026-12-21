@@ -27,6 +27,7 @@ fn service(config: IdentityConfig) -> IdentityService {
     IdentityService {
         custody: None,
         custody_management_enabled: false,
+        local_registration_enabled: false,
         participant_entry: None,
         config,
         store,
