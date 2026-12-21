@@ -340,19 +340,26 @@ fn find_action_enum(source: &str) -> Result<ItemEnum, String> {
 fn validate_action_labels(
     action_enum: &ItemEnum,
 ) -> Result<Vec<(&'static str, &'static str)>, String> {
-    if action_enum.variants.len() != LOCKED_ACTION_KIND_LABELS.len() {
+    validate_action_labels_with_table(action_enum, LOCKED_ACTION_KIND_LABELS)
+}
+
+fn validate_action_labels_with_table<'a>(
+    action_enum: &ItemEnum,
+    locked_labels: &[(u32, &'a str, &'a str)],
+) -> Result<Vec<(&'a str, &'a str)>, String> {
+    if action_enum.variants.len() != locked_labels.len() {
         return Err(format!(
             "Action variant count mismatch for action_kind_label: found {}, expected {} (update LOCKED_ACTION_KIND_LABELS after review)",
             action_enum.variants.len(),
-            LOCKED_ACTION_KIND_LABELS.len(),
+            locked_labels.len(),
         ));
     }
     let mut seen_labels = BTreeSet::new();
-    let mut entries = Vec::with_capacity(LOCKED_ACTION_KIND_LABELS.len());
+    let mut entries = Vec::with_capacity(locked_labels.len());
     for (pos, (variant, &(expected_index, expected_name, label))) in action_enum
         .variants
         .iter()
-        .zip(LOCKED_ACTION_KIND_LABELS.iter())
+        .zip(locked_labels.iter())
         .enumerate()
     {
         if pos as u32 != expected_index || variant.ident != expected_name {
@@ -401,6 +408,19 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let entries = validate_action_labels(&action_enum)?;
     let rendered = render_labels(&entries);
     super::emitter::save_generated(&root.join(LABELS_OUTLET), &rendered, check)
+}
+
+#[cfg(test)]
+pub(super) const LOCKED_ACTION_KIND_LABELS_FOR_TEST: &[(u32, &str, &str)] =
+    LOCKED_ACTION_KIND_LABELS;
+
+#[cfg(test)]
+pub(super) fn render_for_table(
+    action_enum: &ItemEnum,
+    locked_labels: &[(u32, &str, &str)],
+) -> Result<String, String> {
+    let entries = validate_action_labels_with_table(action_enum, locked_labels)?;
+    Ok(render_labels(&entries))
 }
 
 #[cfg(test)]
