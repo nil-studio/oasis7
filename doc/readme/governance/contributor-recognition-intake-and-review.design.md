@@ -13,24 +13,24 @@
 
 ## 2. 上游约束与相关角色
 
-评分唯一规则为 [reward pack PRD](readme-limited-preview-contributor-reward-pack.prd.md#recognition-score-v1)；逐行记录与批准的专业来源为 [ledger PRD](readme-limited-preview-contributor-reward-ledger.prd.md#recognition-ledger-contract)。原 [reserve consumer](../../p2p/token/mainchain-token-genesis-and-contributor-reward.design.md#des-economic-genesis-reward) 只消费 canonical ledger 中已批准、完成 actual-value review 的最终金额。操作包、发布说明和客户端不能代替这三者的决定。
+评分唯一规则为 [reward pack PRD][r1]；逐行记录与批准的专业来源为 [ledger PRD](readme-limited-preview-contributor-reward-ledger.prd.md#recognition-ledger-contract)。原 [reserve consumer](../../p2p/token/mainchain-token-genesis-and-contributor-reward.design.md#des-economic-genesis-reward) 只消费 canonical ledger 中已批准、完成 actual-value review 的最终金额。操作包、发布说明和客户端不能代替这三者的决定。
 
 ### 2.1 需求承接与分配表
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-001) | 收到、核验与后续批准各有真实来源，未申请不进入奖励审核 | [接收来源](#recognition-intake-source) | LiveOps、原入口 | 不自动创建权益或新渠道 |
-| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-002) | 同贡献跨渠道、身份和轮次保持主记录、来源及去重 | [贡献身份](#recognition-contribution-identity) | LiveOps、原作者与原证据 | 不将 first-submit 当归属证明 |
-| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-001) | 成员与汇总建议可算且不代批准或金额 | [评分消费](#recognition-scoring-policy) | pack producer | 不创建分数兑换率 |
-| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-002) | 重复、未核项、失效项不贡献第二次分数或资格 | [评分消费](#recognition-scoring-policy) | pack producer、主记录版本 | 不从负修正后的正数推出资格 |
-| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-001) | 批准、拒绝、延期与真实执行分别留痕 | [决定生命周期](#recognition-decision-lifecycle) | producer、执行 owner | 不以被审核代签权益 |
-| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-002) | 失证、撤回、合并和纠错只追加，不抹原批准/发放或造债 | [决定生命周期](#recognition-decision-lifecycle) | 原审核与决定来源 | 不自动追回、补发或惩罚 |
-| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-002) | 批准与原发放标识关联，unknown 先查原件，已执行不再发 | [发放消费者](#recognition-distribution-consumer) | 原 reserve/multisig | 不修改原链的签名、nonce 或费用 |
-| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-001) | 独立批准、对外签发与实际执行分层，无批准不得发起新支付 | [发放消费者](#recognition-distribution-consumer) | 原 producer、reserve/multisig | 不把受理或账本保留当成支付，也不声称可撤销已外发原件 |
-| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-001) | 全部已采用入口返回真实状态、证据、blocker 与下一步 | [反馈与恢复](#recognition-feedback-recovery) | 各入口、当前读权限 | 不把未接线表面说成已支持 |
-| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-002) | 关闭、跨入口重试和恢复不重置原窗口及资格 | [反馈与恢复](#recognition-feedback-recovery) | 原计划与当前读权限 | 不用新账号或新 round 重开旧机会 |
-| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-001) | 有限材料、完整被审集合与真实容量决定可完成的审核 | [容量与成本](#recognition-bounds) | LiveOps / producer / QA | 不承诺无限扫描或固定人工 SLA |
-| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-002) | 去重与旧分配恢复保留完整主项、alias 和历史，超限不得截断为未记录 | [容量与成本](#recognition-bounds) | 原主记录、分配与历史来源 | 不用局部集合重开奖励资格或抹除旧分配 |
+| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001][r2] | 收到、核验与后续批准各有真实来源，未申请不进入奖励审核 | [接收来源](#recognition-intake-source) | LiveOps、原入口 | 不自动创建权益或新渠道 |
+| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002][r3] | 同贡献跨渠道、身份和轮次保持主记录、来源及去重 | [贡献身份](#recognition-contribution-identity) | LiveOps、原作者与原证据 | 不将 first-submit 当归属证明 |
+| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001][r2] | 成员与汇总建议可算且不代批准或金额 | [评分消费](#recognition-scoring-policy) | pack producer | 不创建分数兑换率 |
+| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002][r3] | 重复、未核项、失效项不贡献第二次分数或资格 | [评分消费](#recognition-scoring-policy) | pack producer、主记录版本 | 不从负修正后的正数推出资格 |
+| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001][r2] | 批准、拒绝、延期与真实执行分别留痕 | [决定生命周期](#recognition-decision-lifecycle) | producer、执行 owner | 不以被审核代签权益 |
+| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002][r3] | 失证、撤回、合并和纠错只追加，不抹原批准/发放或造债 | [决定生命周期](#recognition-decision-lifecycle) | 原审核与决定来源 | 不自动追回、补发或惩罚 |
+| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002][r3] | 批准与原发放标识关联，unknown 先查原件，已执行不再发 | [发放消费者](#recognition-distribution-consumer) | 原 reserve/multisig | 不修改原链的签名、nonce 或费用 |
+| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001][r2] | 独立批准、对外签发与实际执行分层，无批准不得发起新支付 | [发放消费者](#recognition-distribution-consumer) | 原 producer、reserve/multisig | 不把受理或账本保留当成支付，也不声称可撤销已外发原件 |
+| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001][r2] | 全部已采用入口返回真实状态、证据、blocker 与下一步 | [反馈与恢复](#recognition-feedback-recovery) | 各入口、当前读权限 | 不把未接线表面说成已支持 |
+| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002][r3] | 关闭、跨入口重试和恢复不重置原窗口及资格 | [反馈与恢复](#recognition-feedback-recovery) | 原计划与当前读权限 | 不用新账号或新 round 重开旧机会 |
+| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001][r2] | 有限材料、完整被审集合与真实容量决定可完成的审核 | [容量与成本](#recognition-bounds) | LiveOps / producer / QA | 不承诺无限扫描或固定人工 SLA |
+| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002][r3] | 去重与旧分配恢复保留完整主项、alias 和历史，超限不得截断为未记录 | [容量与成本](#recognition-bounds) | 原主记录、分配与历史来源 | 不用局部集合重开奖励资格或抹除旧分配 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -77,7 +77,7 @@ contributor_ref 引用原 Contributor/Public Handle 的可核身份与必要别�
 <a id="recognition-scoring-policy"></a>
 ### 5.1 评分、成员与汇总
 
-评分按 [首版政策](readme-limited-preview-contributor-reward-pack.prd.md#recognition-score-v1) 的一个 base、一个 quality 修正和原阈值计算。每条成员行记录 qualification/evidence disposition、规则版本、base、选中的单一 quality、s 和自身 band；进入奖励建议还须原Reward Account、证据及reviewer字段齐全可核，普通反馈已收到不能绕过奖励deferred。C-07 恒为 0；不可核、虚假或失证项不能靠 base−20 仍为正数取得 eligible。duplicate 的别名不是第二个成员。
+评分按 [首版政策][r1] 的一个 base、一个 quality 修正和原阈值计算。每条成员行记录 qualification/evidence disposition、规则版本、base、选中的单一 quality、s 和自身 band；进入奖励建议还须原Reward Account、证据及reviewer字段齐全可核，普通反馈已收到不能绕过奖励deferred。C-07 恒为 0；不可核、虚假或失证项不能靠 base−20 仍为正数取得 eligible。duplicate 的别名不是第二个成员。
 
 bundle_id 是同一原 round、purpose 与已核 contributor 的建议集合身份，成员固定为互异主贡献及其明确版本。先记录全部候选及排除原因，再仅对当前有资格、可核且尚未被另一个认可决定消费的成员计算 S。未决项单独保留，不能默默从分母消失，也不阻塞可分离的已核成员；补证后加入同一 bundle 的后继版本，仍受原窗口约束。跨 round/purpose 的同一贡献沿原主项及既有决定，不加入第二份建议资格。历史包保留当时总分；当前更正/新增包明确列旧已消费项及本次真正可处理的增量。
 
@@ -216,18 +216,18 @@ PR/issue 用原受支持提交与回复/查询路径；DM 只在原获权私有�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-001) | [接收来源](#recognition-intake-source) | 五类来源与未申请/缺证正常分支，角色和受理分离 | [RI01](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-01-intake)；同候选，required；实际/fixture分别标明 | 原请求、导入/受理记录与返回对账 | 不证明真实生产审核或发放 |
-| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-002) | [稳定身份](#recognition-contribution-identity) | 跨渠道/handle/round/purpose、共同成果、先分后并与未决隔离 | [RI02](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-02-dedup)；同候选，full | 主项、别名、归属证据与历史差分 | 不证明全网未知投稿自动去重 |
-| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-001) | [评分消费](#recognition-scoring-policy) | 独立成员、90 正例、成员/汇总/金额三者分开 | [RI03](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-03-scoring)；同规则，required | 独立手算、候选/合格/排除清单与固定版本 | 不形成点数汇率或真实奖励承诺 |
-| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-002) | [评分消费](#recognition-scoring-policy) | duplicate/C07/失证不加分，不跨窗口再消费 | [RI03](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-03-scoring)；同规则，required | 错误累计/资格负例与未决项隔离 | 不以高分替代归属证明 |
-| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-001) | [决定生命周期](#recognition-decision-lifecycle) | 审核、批准、当前执行与 actual-value review 分开 | [RI04](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-04-decisions)；同权限，required | 决定来源、版本与玩家可读状态 | 不代替原 producer 的实际批准 |
-| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-002) | [决定生命周期](#recognition-decision-lifecycle) | 批准前/已批未发/unknown/已发后失效不抹史或造债 | [RI04](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-04-decisions)；同候选，full | 原事件与追加纠错、当前暂停/解除范围 | 不自动追回或撤销原链结果 |
-| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-002) | [发放消费者](#recognition-distribution-consumer) | 原分配/交易查询、ACK丢失/已发未回填及并发只一次 | [RI05](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-05-distribution)；原执行隔离fixture，full | allocation与批准/原执行/closure的对应 | 不执行真实多签/代币交易 |
-| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-001) | [发放消费者](#recognition-distribution-consumer) | 独立批准、对外签发与实际执行分层；无批准不发起新支付，原在途结果仍保留 | [RI05](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-05-distribution)；原执行隔离fixture，full | 批准版本、两次CAS切点、原签发与实际执行对应 | 不执行真实支付或承诺撤销已外发原件 |
-| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-001) | [反馈与恢复](#recognition-feedback-recovery) | 当前入口显示范围、可用性、状态、blocker与真实下一步 | [RI06](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-06-feedback)；各实际采用表面，required | 当前读权、实际反馈定位与未接线记录 | 不以模板代跨平台/真人证据 |
-| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-002) | [反馈与恢复](#recognition-feedback-recovery) | 关闭/换渠道/重连无重开机会，隐私与历史读保持 | [RI06](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-06-feedback)；同原计划，full | 原scope/window/身份、当前查询与重试差分 | 不授予新通路或私有材料权限 |
-| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-001) | [容量与成本](#recognition-bounds) | 有限完整manifest、超限/中断可恢复且不冒称完成 | [RI06](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-06-feedback)；选定有限profile，required | 规模/字节/次数、人时及未知成本 | 非生产性能或无限服务承诺 |
-| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002](../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-002) | [容量与成本](#recognition-bounds) | 去重和旧分配恢复须包含完整主项、alias 与历史；超限不得截断当未记录 | [RI06](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-06-feedback)；选定有限profile，required | 完整manifest/分片计划、排除与旧分配引用及恢复差分 | 不以部分扫描证明全局无重复或重新授予资格 |
+| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001][r2] | [接收来源](#recognition-intake-source) | 五类来源与未申请/缺证正常分支，角色和受理分离 | [RI01](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-01-intake)；同候选，required；实际/fixture分别标明 | 原请求、导入/受理记录与返回对账 | 不证明真实生产审核或发放 |
+| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002][r3] | [稳定身份](#recognition-contribution-identity) | 跨渠道/handle/round/purpose、共同成果、先分后并与未决隔离 | [RI02](../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-02-dedup)；同候选，full | 主项、别名、归属证据与历史差分 | 不证明全网未知投稿自动去重 |
+| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001][r2] | [评分消费](#recognition-scoring-policy) | 独立成员、90 正例、成员/汇总/金额三者分开 | [RI03][r4]；同规则，required | 独立手算、候选/合格/排除清单与固定版本 | 不形成点数汇率或真实奖励承诺 |
+| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002][r3] | [评分消费](#recognition-scoring-policy) | duplicate/C07/失证不加分，不跨窗口再消费 | [RI03][r4]；同规则，required | 错误累计/资格负例与未决项隔离 | 不以高分替代归属证明 |
+| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001][r2] | [决定生命周期](#recognition-decision-lifecycle) | 审核、批准、当前执行与 actual-value review 分开 | [RI04][r5]；同权限，required | 决定来源、版本与玩家可读状态 | 不代替原 producer 的实际批准 |
+| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002][r3] | [决定生命周期](#recognition-decision-lifecycle) | 批准前/已批未发/unknown/已发后失效不抹史或造债 | [RI04][r5]；同候选，full | 原事件与追加纠错、当前暂停/解除范围 | 不自动追回或撤销原链结果 |
+| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002][r3] | [发放消费者](#recognition-distribution-consumer) | 原分配/交易查询、ACK丢失/已发未回填及并发只一次 | [RI05][r6]；原执行隔离fixture，full | allocation与批准/原执行/closure的对应 | 不执行真实多签/代币交易 |
+| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001][r2] | [发放消费者](#recognition-distribution-consumer) | 独立批准、对外签发与实际执行分层；无批准不发起新支付，原在途结果仍保留 | [RI05][r6]；原执行隔离fixture，full | 批准版本、两次CAS切点、原签发与实际执行对应 | 不执行真实支付或承诺撤销已外发原件 |
+| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001][r2] | [反馈与恢复](#recognition-feedback-recovery) | 当前入口显示范围、可用性、状态、blocker与真实下一步 | [RI06][r7]；各实际采用表面，required | 当前读权、实际反馈定位与未接线记录 | 不以模板代跨平台/真人证据 |
+| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002][r3] | [反馈与恢复](#recognition-feedback-recovery) | 关闭/换渠道/重连无重开机会，隐私与历史读保持 | [RI06][r7]；同原计划，full | 原scope/window/身份、当前查询与重试差分 | 不授予新通路或私有材料权限 |
+| Trace refs: O7-REQ-c980624f-bb15-4fab-bc95-d950f6d83de5；[PART001][r2] | [容量与成本](#recognition-bounds) | 有限完整manifest、超限/中断可恢复且不冒称完成 | [RI06][r7]；选定有限profile，required | 规模/字节/次数、人时及未知成本 | 非生产性能或无限服务承诺 |
+| Trace refs: O7-REQ-ff67822b-5943-4728-ad4c-795c94fca95a；[PART002][r3] | [容量与成本](#recognition-bounds) | 去重和旧分配恢复须包含完整主项、alias 与历史；超限不得截断当未记录 | [RI06][r7]；选定有限profile，required | 完整manifest/分片计划、排除与旧分配引用及恢复差分 | 不以部分扫描证明全局无重复或重新授予资格 |
 
 ## 12. 决策、风险与实施剩余
 
@@ -239,3 +239,11 @@ PR/issue 用原受支持提交与回复/查询路径；DM 只在原获权私有�
 | ADR-RI-04 | 原有限渠道和原权限上提供同一反馈语义，缺接线准确标明 | 伪造通用API/World权利、以感谢代真实状态 | 各入口/QA；新增已采用入口须接同一读模型与方法 |
 
 当前必要的身份、评分、生命周期、决定、发放消费、恢复及方法均在本合同确定。实际存储/去重/查询接线、真实审核、发放、跨入口和容量验证仍须按其实际候选完成；缺这些运行证据不改写原设计决定，也不宣称当前业务已通过。历史资料的可核完整性是启用相关新决定的实际前置，无法确认时保留明确 blocker 与原责任，不由迁移脚本制造来源。
+
+[r1]: readme-limited-preview-contributor-reward-pack.prd.md#recognition-score-v1
+[r2]: ../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-001
+[r3]: ../../product/player-entry-distribution/participation-and-recognition-boundaries.prd.md#req-entry-part-002
+[r4]: ../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-03-scoring
+[r5]: ../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-04-decisions
+[r6]: ../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-05-distribution
+[r7]: ../../testing/manual/contributor-recognition-acceptance.manual.md#contributor-recognition-06-feedback

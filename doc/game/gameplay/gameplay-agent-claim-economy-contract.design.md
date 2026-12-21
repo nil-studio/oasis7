@@ -3,7 +3,7 @@
 历史状态边界：§9 的 2026-03-27 样本与 §10 的 2026-03-29 reopening 是原窗口记录，不表示今日闭环、任务状态或重新调参。原 AGC-005 接收 Task 尚未唯一定位，原过程保留；经济参数、维持理由及重新评估条件继续有效，实际能力须取当前候选证据。
 
 - 对应需求文档: [`Gameplay Agent 认领经济合同`](gameplay-agent-claim-economy-contract.prd.md)
-- 产品承诺入口：[`Agent 所有权与持续经营`](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001)
+- 产品承诺入口：[`Agent 所有权与持续经营`][r1]
 - 可变执行状态: 对应 GitHub Project task 与 issue evidence comments
 
 审计轮次: 2
@@ -13,7 +13,7 @@
 
 Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385
 
-本设计文件只负责 claim 状态机、成本、资金来源和 provenance 的专业设计，不拥有发行状态或公开 claim。其消费合同是玩家接入与发行模块的 [`REQ-ENTRY-CLAIM-003`](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003) 与 [`四层口径分离`](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#public-claim-four-layer-model)。
+本设计文件只负责 claim 状态机、成本、资金来源和 provenance 的专业设计，不拥有发行状态或公开 claim。其消费合同是玩家接入与发行模块的 [`REQ-ENTRY-CLAIM-003`][r2] 与 [`四层口径分离`](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#public-claim-four-layer-model)。
 
 - 当前事实（current fact）：设计中明确的是状态和约束的设计事实；它不能证明实现已经部署、某个账户已经获准、某个渠道已发布或当前可公开体验。
 - 产品目标（product goal）：让首个 claim 有明确成本，让受限 starter balance 只用于 `slot-1`，并让回收、退款和失败边界可审计、可向玩家解释。
@@ -45,20 +45,20 @@ Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385；[REQ-ENTRY-CLAIM-003](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003) | 认领经济说明区分当前事实、产品目标、假设与证据边界，缺少同窗依据不发布 | [公开口径边界](#public-claim-boundary) | 产品 / LiveOps / QA / 根 README | 只覆盖认领经济输入，不替代其他专业领域、全渠道审核或实际发布证据 |
-| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[`REQ-WR-AOS-001`](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001) | 首个经济 Agent 认领必须展示非零承诺包，并保持成本、资金来源与后续回收可审计。 | [`DES-CLAIM-ECONOMY-001`](#des-claim-economy-001) | `producer_system_designer` / `runtime_engineer` | 不证明具体实现、部署或公开 claim。 |
-| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[REQ-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001) | 同候选确认前逐项说明用途、差异、首个目标帮助、风险、完整 upfront/runway 与实际替代选择 | [候选承诺包](#claim-choice-commitment) | runtime 权威 producer / Viewer、API、Agent consumer | 不从模块名、候选唯一或 UI 存在推导正式适用；不新增经济参数或布局 |
+| Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385；[REQ-ENTRY-CLAIM-003][r2] | 认领经济说明区分当前事实、产品目标、假设与证据边界，缺少同窗依据不发布 | [公开口径边界](#public-claim-boundary) | 产品 / LiveOps / QA / 根 README | 只覆盖认领经济输入，不替代其他专业领域、全渠道审核或实际发布证据 |
+| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[`REQ-WR-AOS-001`][r1] | 首个经济 Agent 认领必须展示非零承诺包，并保持成本、资金来源与后续回收可审计。 | [`DES-CLAIM-ECONOMY-001`](#des-claim-economy-001) | `producer_system_designer` / `runtime_engineer` | 不证明具体实现、部署或公开 claim。 |
+| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[REQ-WR-AOS-001][r1] | 同候选确认前逐项说明用途、差异、首个目标帮助、风险、完整 upfront/runway 与实际替代选择 | [候选承诺包](#claim-choice-commitment) | runtime 权威 producer / Viewer、API、Agent consumer | 不从模块名、候选唯一或 UI 存在推导正式适用；不新增经济参数或布局 |
 | Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[AC-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#ac-wr-aos-001) | 只读预览无预留，确认时对同一目标、条款、来源、资格、容量与资金当前重验，漂移/争抢不半扣费 | [确认重验](#claim-confirmation-revalidation) | claim publication / current authority / 共享取得守卫 | 保留制造、首次注册及首次支持各自原准入，不让普通 ClaimAgent 绕工业供给 |
-| Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287；[REQ-WR-AOS-002](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-002) | 原因、范围、费用与仍存责任分别接收主动释放、欠费/闲置回收和真正适用的限制 | [失去控制与连续性](#claim-loss-continuity) | 原 claim、身份、制造、合同与适用保护 authority | 不新增罚则、通用申诉、资产转让或让治理资格限制变成全 Agent 禁用 |
+| Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287；[REQ-WR-AOS-002][r3] | 原因、范围、费用与仍存责任分别接收主动释放、欠费/闲置回收和真正适用的限制 | [失去控制与连续性](#claim-loss-continuity) | 原 claim、身份、制造、合同与适用保护 authority | 不新增罚则、通用申诉、资产转让或让治理资格限制变成全 Agent 禁用 |
 | Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287；[AC-WR-AOS-002](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#ac-wr-aos-002) | 重认领、恢复、原案救济与安全停止分别核当前来源；旧结果、旧义务和一次效果不断链 | [当前恢复](#claim-current-recovery) | 原请求查询 / 当前读权 / 原领域终结器 / G1 | 不把旧 receipt、余额变化或 active 列表缺项当作新取得资格 |
-| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[REQ-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001) | 确认丢 ACK、重连、来源失效后仍定位原目标和原结果，不静默重认领 | [当前恢复](#claim-current-recovery) | 原 GameplayAction / 正式结果回读 / QA | 查询不重新消费业务 nonce 或创建第二次 claim/support |
-| Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[REQ-AGC-ENTRY-001](gameplay-agent-claim-economy-contract.prd.md#req-agc-entry-001) | 同世界新账号的显式首次注册不依赖既有 claimer，返回账号恢复旧绑定；两者与经济 Claim 分开。 | [DES-CLAIM-ENTRY-001](#des-claim-entry-001) | `runtime_engineer` / identity / `viewer_engineer` / `qa_engineer` | 后继目标，当前固定 starter 与空世界测试不证明逐账号准入；不修改经济 Claim Prepare/Confirm。 |
+| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[REQ-WR-AOS-001][r1] | 确认丢 ACK、重连、来源失效后仍定位原目标和原结果，不静默重认领 | [当前恢复](#claim-current-recovery) | 原 GameplayAction / 正式结果回读 / QA | 查询不重新消费业务 nonce 或创建第二次 claim/support |
+| Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[REQ-AGC-ENTRY-001][r4] | 同世界新账号的显式首次注册不依赖既有 claimer，返回账号恢复旧绑定；两者与经济 Claim 分开。 | [DES-CLAIM-ENTRY-001](#des-claim-entry-001) | `runtime_engineer` / identity / `viewer_engineer` / `qa_engineer` | 后继目标，当前固定 starter 与空世界测试不证明逐账号准入；不修改经济 Claim Prepare/Confirm。 |
 | Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[AC-AGC-ENTRY-001](gameplay-agent-claim-economy-contract.prd.md#ac-agc-entry-001) | 同世界新账号的显式首次注册不依赖既有 claimer，返回账号恢复旧绑定；两者与经济 Claim 分开。 | [DES-CLAIM-ENTRY-001](#des-claim-entry-001) | `runtime_engineer` / identity / `viewer_engineer` / `qa_engineer` | 后继目标，当前固定 starter 与空世界测试不证明逐账号准入；不修改经济 Claim Prepare/Confirm。 |
-| [REQ-AGC-CHAT-001](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-001) | 已交付文案切片按 OR 条件披露，保留余额耗尽后记录仍有效与其他独立 gate 的区别。 | [DES-CLAIM-CHAT-002](#des-claim-chat-002) | `runtime_engineer` / `viewer_engineer` | 该切片不改 OC 额度、领取资格、账本或现有 chat gate。 |
-| [REQ-AGC-CHAT-002](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-002) | 注册/绑定不等于经济认领；权威延后说明按实际经济 claim 生成。 | [DES-CLAIM-CHAT-003](#des-claim-chat-003) | `runtime_engineer` / `gameplay_designer` | 不据此减免费用、清除历史未决义务或开放免费经济 claim。 |
-| [REQ-AGC-CHAT-003](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-003) | 已交付显示切片让中英文、Viewer/pure API 保留同一含义；旧版或缺失义务说明保守回退。 | [DES-CLAIM-CHAT-004](#des-claim-chat-004) | `viewer_engineer` / `qa_engineer` | 该切片不增加协议字段或把显示状态持久化为世界状态。 |
-| [REQ-AGC-CHAT-001](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-001) | service 以适用权威事实区分通过、阻塞与未知，跨入口保持范围、新鲜度与最终提交语义。 | [DES-CLAIM-CHAT-005](#des-claim-chat-005) | WorldService / `runtime_engineer` / `viewer_engineer` / Agent / QA | 待实现后继协议；不公开全账本、不扩执行/目标控制权限、不改变 OR 经济规则，既有文案测试不代签。 |
-| [REQ-AGC-CHAT-003](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-003) | service 以适用权威事实区分通过、阻塞与未知，跨入口保持范围、新鲜度与最终提交语义。 | [DES-CLAIM-CHAT-005](#des-claim-chat-005) | WorldService / `runtime_engineer` / `viewer_engineer` / Agent / QA | 待实现后继协议；不公开全账本、不扩执行/目标控制权限、不改变 OR 经济规则，既有文案测试不代签。 |
+| [REQ-AGC-CHAT-001][r5] | 已交付文案切片按 OR 条件披露，保留余额耗尽后记录仍有效与其他独立 gate 的区别。 | [DES-CLAIM-CHAT-002](#des-claim-chat-002) | `runtime_engineer` / `viewer_engineer` | 该切片不改 OC 额度、领取资格、账本或现有 chat gate。 |
+| [REQ-AGC-CHAT-002][r6] | 注册/绑定不等于经济认领；权威延后说明按实际经济 claim 生成。 | [DES-CLAIM-CHAT-003](#des-claim-chat-003) | `runtime_engineer` / `gameplay_designer` | 不据此减免费用、清除历史未决义务或开放免费经济 claim。 |
+| [REQ-AGC-CHAT-003][r7] | 已交付显示切片让中英文、Viewer/pure API 保留同一含义；旧版或缺失义务说明保守回退。 | [DES-CLAIM-CHAT-004](#des-claim-chat-004) | `viewer_engineer` / `qa_engineer` | 该切片不增加协议字段或把显示状态持久化为世界状态。 |
+| [REQ-AGC-CHAT-001][r5] | service 以适用权威事实区分通过、阻塞与未知，跨入口保持范围、新鲜度与最终提交语义。 | [DES-CLAIM-CHAT-005](#des-claim-chat-005) | WorldService / `runtime_engineer` / `viewer_engineer` / Agent / QA | 待实现后继协议；不公开全账本、不扩执行/目标控制权限、不改变 OR 经济规则，既有文案测试不代签。 |
+| [REQ-AGC-CHAT-003][r7] | service 以适用权威事实区分通过、阻塞与未知，跨入口保持范围、新鲜度与最终提交语义。 | [DES-CLAIM-CHAT-005](#des-claim-chat-005) | WorldService / `runtime_engineer` / `viewer_engineer` / Agent / QA | 待实现后继协议；不公开全账本、不扩执行/目标控制权限、不改变 OR 经济规则，既有文案测试不代签。 |
 
 <a id="des-claim-economy-001"></a>
 ### DES-CLAIM-ECONOMY-001：认领成本与资金来源承接
@@ -149,7 +149,7 @@ quote 与最终 claim publication 必须核对同一适用 policy、主体、wor
 
 | 组件 | 已交付文案切片的职责 | 依赖与边界 |
 | --- | --- | --- |
-| [claim_snapshot.rs](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/claim_snapshot.rs) | 读取调用方传入的 `WorldState` 和 `primary_agent_id`，保留现有 preview 生成条件，按真实 `owned_claims` 选择维护说明；输入覆盖范围见下文。 | 当前身份、控制权和动作 blocker 仍由既有控制面处理；本函数不接收旧 DTO、不写账本或执行动作。 |
+| [claim_snapshot.rs][r8] | 读取调用方传入的 `WorldState` 和 `primary_agent_id`，保留现有 preview 生成条件，按真实 `owned_claims` 选择维护说明；输入覆盖范围见下文。 | 当前身份、控制权和动作 blocker 仍由既有控制面处理；本函数不接收旧 DTO、不写账本或执行动作。 |
 | [first_chat_unlock_preview.jsx](../../../crates/oasis7_viewer/software_safe_src/first_chat_unlock_preview.jsx) | 本地化新的资源说明和两类权威维护文案；旧版无条件维护文案或缺失义务说明回退为 unknown。 | 只消费六字段 preview，不从字段缺省值、经济报价或英文句子反推 ownership 或动作资格。 |
 | [viewer_app.jsx](../../../crates/oasis7_viewer/software_safe_src/viewer_app.jsx) / 既有 API 投影入口 | 沿用当前预览传递、展示和可用动作合同；同一预览在 Viewer / API 中保留相同含义。 | 不为此次文案修正新增授权、身份、快照版本或缓存失效机制。 |
 
@@ -164,7 +164,7 @@ service 来源需单独限定：[world_service/projection.rs](../../../crates/oa
 
 Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270, O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196。
 
-承接 [REQ-AGC-ENTRY-001](gameplay-agent-claim-economy-contract.prd.md#req-agc-entry-001) 与 [REQ-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-018)。当前 [player_gameplay.rs](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/player_gameplay.rs) 的 native `claim_first_agent` 仍限制固定 `FIRST_AGENT_CLAIM_TARGET_AGENT_ID`，该目标已绑定时拒绝；[auth_actions_claims.rs](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/auth_actions_claims.rs) 的空世界注册、旧 sidecar binding 恢复只证明局部路径。此设计不宣称当前 WorldService 或该固定入口已能接纳第二账号。
+承接 [REQ-AGC-ENTRY-001][r4] 与 [REQ-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-018)。当前 [player_gameplay.rs](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/player_gameplay.rs) 的 native `claim_first_agent` 仍限制固定 `FIRST_AGENT_CLAIM_TARGET_AGENT_ID`，该目标已绑定时拒绝；[auth_actions_claims.rs][r9] 的空世界注册、旧 sidecar binding 恢复只证明局部路径。此设计不宣称当前 WorldService 或该固定入口已能接纳第二账号。
 
 后继入口继续复用注册与身份绑定 authority，按以下顺序执行，不让 Viewer 直接创建 canonical 归属：
 
@@ -206,7 +206,7 @@ DevLocal policy 由显式启用的本地 operator 管理来源授权，使用独
 <a id="des-claim-chat-002"></a>
 ### 6.2 首聊 gate 与资源边界投影
 
-承接 [REQ-AGC-CHAT-001](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-001) 的已交付文案切片。现有生成条件为 `liquid_balance == 0 && !starter_oc_claims.contains_key(primary_agent_id)`；文案修正不改变 chat gate。下表以余额与领取记录均完整的权威输入为前提，本地回归按此验证；service 当前限制见 6.1 节，待实现的未知状态协议见 6.5 节。
+承接 [REQ-AGC-CHAT-001][r5] 的已交付文案切片。现有生成条件为 `liquid_balance == 0 && !starter_oc_claims.contains_key(primary_agent_id)`；文案修正不改变 chat gate。下表以余额与领取记录均完整的权威输入为前提，本地回归按此验证；service 当前限制见 6.1 节，待实现的未知状态协议见 6.5 节。
 
 | 余额与记录完整的权威输入 | `first_chat_unlock_preview` | 必须表达的边界 |
 | --- | --- | --- |
@@ -221,7 +221,7 @@ DevLocal policy 由显式启用的本地 operator 管理来源授权，使用独
 <a id="des-claim-chat-003"></a>
 ### 6.3 经济 claim 事实与延后后果
 
-承接 [REQ-AGC-CHAT-002](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-002)。`chat_purpose` 统一使用当前有控制权的 Agent；经济维护责任由独立的真实 claim 事实决定。
+承接 [REQ-AGC-CHAT-002][r6]。`chat_purpose` 统一使用当前有控制权的 Agent；经济维护责任由独立的真实 claim 事实决定。
 
 | 输入与证据 | `defer_effect` 规则 | 判定所在层 |
 | --- | --- | --- |
@@ -234,7 +234,7 @@ DevLocal policy 由显式启用的本地 operator 管理来源授权，使用独
 <a id="des-claim-chat-004"></a>
 ### 6.4 显示、语言与兼容处理
 
-承接 [REQ-AGC-CHAT-003](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-003)。沿用六字段 preview、现有动作面与精确字符串本地化映射。新生产者直接输出准确英文；Viewer 对同一含义显示对应中文。
+承接 [REQ-AGC-CHAT-003][r7]。沿用六字段 preview、现有动作面与精确字符串本地化映射。新生产者直接输出准确英文；Viewer 对同一含义显示对应中文。
 
 | 场景 | 中文含义 | English meaning |
 | --- | --- | --- |
@@ -250,7 +250,7 @@ DevLocal policy 由显式启用的本地 operator 管理来源授权，使用独
 <a id="des-claim-chat-005"></a>
 ### 6.5 Service 权威资格与未知状态的后继目标
 
-承接 [REQ-AGC-CHAT-001](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-001) / [REQ-AGC-CHAT-003](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-003)。本节是尚未实现的后继协议，不是现有 DTO 或 gate 行为；它保留 OR 规则，修复裁剪输入被当作完整世界的歧义。
+承接 [REQ-AGC-CHAT-001][r5] / [REQ-AGC-CHAT-003][r7]。本节是尚未实现的后继协议，不是现有 DTO 或 gate 行为；它保留 OR 规则，修复裁剪输入被当作完整世界的歧义。
 
 **生产与权限。** WorldService 为经认证且具有该 Agent 资格读取权限的主体产生最小 eligibility 投影，不把 `main_token_balances` 全账本加入公共 allowlist。该投影只需表达“liquid 是否为正”和“starter 领取记录是否存在”的已知/未知事实、适用范围及 blocker/刷新线索，不要求公开金额、其他账号记录或原始目标文本。Agent 只能消费其已获准的同范围投影；public 或仅有执行权限的读者不能由此取得 owner 私有读权，缺读权返回 unavailable。
 
@@ -279,9 +279,9 @@ DevLocal policy 由显式启用的本地 operator 管理来源授权，使用独
 <a id="claim-choice-commitment"></a>
 ### 6.6 同候选的完整认领承诺包
 
-Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；承接 [REQ-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001) 与专业 PRD §2.2.1。本节细化既有 quote/choice 的生产与消费，不增加 claim 状态、经济字段、数值或 Viewer 布局。它适用于实际形成经济 claim 的入口；注册/会话绑定仅依其真实结果解释，已绑定主 Agent 也不能据此认领任意世界背景实体。
+Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；承接 [REQ-WR-AOS-001][r1] 与专业 PRD §2.2.1。本节细化既有 quote/choice 的生产与消费，不增加 claim 状态、经济字段、数值或 Viewer 布局。它适用于实际形成经济 claim 的入口；注册/会话绑定仅依其真实结果解释，已绑定主 Agent 也不能据此认领任意世界背景实体。
 
-**真实生产者与已知缺项。** [claim_snapshot.rs](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/claim_snapshot.rs) 的 `build_player_agent_claim_snapshot` 产生成本/runway，`build_slot_1_claim_choice_quote` 枚举候选并调用 `build_candidate_rationale`；当前实现仅在恰有一个已知理由候选时填充五个共同理由字段，多候选则保留 `compare_candidates_first` 但这些字段为空。现有候选按 body/frame 和模块 ID 过滤，不含完整正式能力/取得准入证明。[选择回归](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/claim_choice.rs)与[runway 回归](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/claim_runway.rs)是本地兼容 snapshot fixture，不能据此签署正式多候选比较、Service 接线或所有入口已实现。
+**真实生产者与已知缺项。** [claim_snapshot.rs][r8] 的 `build_player_agent_claim_snapshot` 产生成本/runway，`build_slot_1_claim_choice_quote` 枚举候选并调用 `build_candidate_rationale`；当前实现仅在恰有一个已知理由候选时填充五个共同理由字段，多候选则保留 `compare_candidates_first` 但这些字段为空。现有候选按 body/frame 和模块 ID 过滤，不含完整正式能力/取得准入证明。[选择回归](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/claim_choice.rs)与[runway 回归](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/claim_runway.rs)是本地兼容 snapshot fixture，不能据此签署正式多候选比较、Service 接线或所有入口已实现。
 
 最小目标 producer 仍使用原五个 `candidate_starting_location / candidate_specialty_summary / first_industrial_goal_help / candidate_risk_summary / candidate_recommendation_reason` 字符串。每名候选先独立生成五项；单候选沿原表达，多候选在每个字段内按候选 ID 稳定顺序分段，五项各段的 ID 必须精确指向同一 cut 的候选条目。字段不能只保留一条无对象的共享理由，也不能只列 module 名充当用途差异。客户端完整显示这些来源文本，不解析段落来授权、排序或构造新 action。现有多候选空理由需要 producer/consumer 接线后验证，不能以 `unknown` 作为完成设计的替代。
 
@@ -311,7 +311,7 @@ Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；承接 [AC-WR-AOS-001]
 <a id="claim-loss-continuity"></a>
 ### 6.8 失去控制的原因、资金与原责任
 
-Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287；承接 [REQ-WR-AOS-002](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-002)。结果包由原 domain result 与当前受众允许的状态组合，至少说明 target/原关系、原因、当前生效范围、原费用/退款出处、保留的成果和未结义务、下一合法动作及 blocker。阶段、控制可用性、资金结算、合同责任分别表达；`owned_claims` 只是当前集合，空列表或旧 active snapshot 均不能证明历史已终结、欠费清零或可以重领。
+Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287；承接 [REQ-WR-AOS-002][r3]。结果包由原 domain result 与当前受众允许的状态组合，至少说明 target/原关系、原因、当前生效范围、原费用/退款出处、保留的成果和未结义务、下一合法动作及 blocker。阶段、控制可用性、资金结算、合同责任分别表达；`owned_claims` 只是当前集合，空列表或旧 active snapshot 均不能证明历史已终结、欠费清零或可以重领。
 
 | 原因/来源 | 真实生效与资金边界 | 当前下一步及连续性 |
 | --- | --- | --- |
@@ -329,7 +329,7 @@ Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287；承接 [REQ-WR-AOS-002
 <a id="claim-current-recovery"></a>
 ### 6.9 当前重认领、原件恢复与安全停止
 
-Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf, O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287；分别承接 [REQ-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001) 的未知确认与 [AC-WR-AOS-002](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#ac-wr-aos-002) 的当前恢复。恢复先识别原操作及真实来源，不以“再次 Claim”覆盖所有失败。
+Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf, O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287；分别承接 [REQ-WR-AOS-001][r1] 的未知确认与 [AC-WR-AOS-002](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#ac-wr-aos-002) 的当前恢复。恢复先识别原操作及真实来源，不以“再次 Claim”覆盖所有失败。
 
 - 尚存 claim 的支付/身份恢复只沿其当前原合同；制造 suspended 来源可按原专用 Refresh 接收合法当前根，不能复活旧 grant。终态后新 claim 是新准入，必须重新验证当时资格、取得工业来源/容量、资源、原 restricted 用途与反滥用条件；旧收据、曾有主绑定或短暂退出都不足以授予新效果。
 - 首次支持发放记录、绑定、制造 order/lot、claim acquisition sequence、原接受/业务 nonce 和历史结果保持各自原键。旧请求重复不发第二份支持、不创建第二个 Agent、不重复退 bond；真正新的授权发放仅按原发放条件处理，不能从“重新选择”推导一次补贴，也不能把合法历史 liquid 重标为不可转让资产。
@@ -337,7 +337,7 @@ Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf, O7-REQ-8b94a27c-bbae-43
 - 原 committed/rejected/expired 结果与当前控制状态分别显示；replay 可按原 delta 重建应有 claim/余额/序号，不发起第二次实时业务或外部副作用。丢 ACK 不等于 World 故障。[G1](../../world-runtime/prd.md#runtime-generation-persistence-contract) 真正 StatusUnknown 时保留完整 staged/base generation，隔离整个旧 World 的写入、tick、save 与依赖 dispatch，先查原 generation；NotCommitted 保留该次原前态，Committed 只发布其既有结果。迟到读面先追平再依赖，不能回滚已提交经济效果。
 - Viewer、pure API、获准 Agent 对同一对象、原结果和当前 cut 的原因/资金/义务/下一步保持同义。换账号、世界、主绑定、当前读权或来源 revision 后撤下旧可执行建议；不得跨主体展示旧私有内容。静态示意图、旧字符串、本地 fixture 和 UI 测试各保留其证明范围，不因本设计/方法补齐而宣称所有 UI 资产、正式 producer 或实玩已交付。
 
-方法由[候选与承诺](../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-01-choice)、[确认重验](../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-02-confirmation)、[失去控制](../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-03-loss)、[当前恢复](../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-04-recovery)分别给同候选独立前后态与正反例；本次是设计/静态审读，不产生运行或发行结论。
+方法由[候选与承诺][r10]、[确认重验][r11]、[失去控制][r12]、[当前恢复][r13]分别给同候选独立前后态与正反例；本次是设计/静态审读，不产生运行或发行结论。
 
 ## 7. 设计边界
 - 这不是现实货币付费功能，也不是永久产权出售。
@@ -380,20 +380,20 @@ Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf, O7-REQ-8b94a27c-bbae-43
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385；[REQ-ENTRY-CLAIM-003](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003) | [公开口径边界](#public-claim-boundary) | 设计事实不得冒充认领能力已部署、账户已获准或渠道已发布 | 按 AC-ENTRY-CLAIM-003 人工审核同候选认领说明的四层字段，与根 README、专业规则及受限发放 runbook 同窗对账；加入缺证、历史样本与目标冒充事实负例。文档结构按 [testing-manual 文档验证入口](../../../testing-manual.md) 的 S0/docs-only 合同检查；该自动检查不代签口径审核 | 对应 PR/候选的 QA 与 LiveOps 审核记录；此处为方法，未新增执行结果 | 不证明当前上线、一般账户资格、结算就绪或其他领域/渠道的 claim |
-| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[`REQ-WR-AOS-001`](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001) | [`DES-CLAIM-ECONOMY-001`](#des-claim-economy-001) | 验证首个 claim 的非零成本、受限资金用途与回收边界保持同一规则链。 | [`agent claim runtime tests`](../../../crates/oasis7_runtime/src/tests/agent_claims.rs) | PR 与实际验证记录 / QA result | 不证明生产部署、公开资格或最终价格平衡。 |
-| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[REQ-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001) | [候选承诺包](#claim-choice-commitment) | 真实逐候选用途/差异、非零承诺、runway 与替代选择 | [CLAIM-01](../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-01-choice)：同 source/profile/cut 的单候选、多候选、能力缺项及375/374独立算例；required producer 与 full 真实适用入口分层 | 原来源输入、字段分段、金额/时期 oracle 与真实读面 | 旧多候选空理由、静态 UI/素材或模块 ID 不代签完整正式承诺 |
-| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[AC-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#ac-wr-aos-001) | [确认重验](#claim-confirmation-revalidation) | 只读零业务效果、同目标条款当前重验、竞争和漂移原子拒绝 | [CLAIM-02](../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-02-confirmation)：正式适用 claim producer，固定前态逐一改当前资格/资金/容量/目标/来源并竞争 | 前后 claim/余额/bond/支持/容量、原结果及拒绝差分 | 不绕工业取得守卫，不把 received 或 lookup 当取得 |
-| Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287；[REQ-WR-AOS-002](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-002) | [失去控制与连续性](#claim-loss-continuity) | 原生命周期原因、端点、退款 provenance 与旧责任/适用限制 | [CLAIM-03](../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-03-loss)：旧 claim 的 release/grace/idle 与真实受限来源、原领域限制对照；required/full 各记适用范围 | 原事件、时期、费用/退款、source generation 与未结义务 | 不新增通用处罚/救济，不将新处置政策套旧 Release |
-| Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287；[AC-WR-AOS-002](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#ac-wr-aos-002) | [当前恢复](#claim-current-recovery) | 新准入、旧结果保留、当前权限、重启/replay 与真实安全下一步 | [CLAIM-04](../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-04-recovery)：同世界原件查询/重认领、来源失效与 snapshot+非空 suffix；区分丢 ACK/G1 | 原请求/结果、受众、恢复切点及一次效果 oracle | 不以缺历史证明未提交或复活旧 grant，不代签实际恢复运行 |
-| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[REQ-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001) | [当前恢复](#claim-current-recovery) | 未知确认不重复经济 claim、支持发放或原 nonce | [CLAIM-04](../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-04-recovery)：同原件丢 ACK/查询、错主体及 reader 不可用的零业务重投对照 | 查询与提交计数、原 nonce 和当前权威结果 | 只读认证/限额仍适用；不把协议存在当每入口已接线 |
-| [REQ-AGC-CHAT-001](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-001) | [DES-CLAIM-CHAT-002](#des-claim-chat-002) | OR gate、余额耗尽后记录保留，以及资源字段独立披露。 | [首聊 snapshot 回归](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/snapshot_first_chat_unlock_preview.rs) 的 `compat_snapshot_projects_first_chat_unlock_preview_only_for_zero_liquid_without_starter_oc`；同一 source HEAD 的本地 required Rust 层。通过条件：零余额且无记录才有预览，两个文案字段均说明 OR 和余额用尽；这些组合区分实际 gate 与旧文案。 | PR 记录命令、HEAD、本地输入来源与实际测试 verdict。 | 不证明 service 余额投影与真实 gate 正确、provider 可用、重复领取资格或已完成真实对话。 |
-| [REQ-AGC-CHAT-002](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-002) | [DES-CLAIM-CHAT-003](#des-claim-chat-003) | 实际注册与经济认领的义务区分。 | [首聊 snapshot 回归](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/snapshot_first_chat_unlock_preview.rs) 的 `first_chat_unlock_preview_distinguishes_registration_from_economic_claims`；同一 source HEAD 的 action → snapshot 层。通过条件：真实 RegisterAgent 无经济 claim，真实 ClaimAgent 有 owner/upkeep，其他 Agent 的 claim 不污染文案；同时检查世界记录和说明，避免仅有字符串自证。 | PR 记录世界状态断言与实际测试 verdict。 | 不改变经济状态机或证明所有历史未决义务已结清。 |
-| [REQ-AGC-CHAT-003](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-003) | [DES-CLAIM-CHAT-004](#des-claim-chat-004) | 两种语言、旧版与缺失义务说明、预览更新保持相同含义。 | [首聊 Viewer 测试](../../../crates/oasis7_viewer/software_safe_src/first_chat_unlock_preview.test.jsx)；同一 source HEAD 的组件层并构建生成产物。通过条件：EN/ZH 对应、旧版和缺失说明为 unknown、无翻译保留来源、输入更新替换旧说明；覆盖精确字符串映射最易遗漏的兼容分支。 | PR 记录组件测试 verdict、构建结果与证据范围。 | 不证明新鲜度检测、全场景可玩性、真实留存或发行就绪。 |
-| Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[REQ-AGC-ENTRY-001](gameplay-agent-claim-economy-contract.prd.md#req-agc-entry-001) | [DES-CLAIM-ENTRY-001](#des-claim-entry-001) | 三情境注册/恢复、第二玩家、隔离与幂等。 | 11.3 后继验证矩阵的 ENTRY 场景；以现有 [auth_actions_claims.rs](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/auth_actions_claims.rs) 空世界样例为基线，后继实现增加 canonical service 两账号与原请求恢复测试，再做同候选入口验证。 | 实现 PR 的固定 source/build、世界身份、原请求/结果及实际测试或试玩记录。 | 当前基线不证明逐账号注册、正式 owner bootstrap 或同世界多玩家验收；本文未运行这些场景。 |
-| Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[AC-AGC-ENTRY-001](gameplay-agent-claim-economy-contract.prd.md#ac-agc-entry-001) | [DES-CLAIM-ENTRY-001](#des-claim-entry-001) | 三情境注册/恢复、第二玩家、隔离与幂等。 | 11.3 后继验证矩阵的 ENTRY 场景；以现有 [auth_actions_claims.rs](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/auth_actions_claims.rs) 空世界样例为基线，后继实现增加 canonical service 两账号与原请求恢复测试，再做同候选入口验证。 | 实现 PR 的固定 source/build、世界身份、原请求/结果及实际测试或试玩记录。 | 当前基线不证明逐账号注册、正式 owner bootstrap 或同世界多玩家验收；本文未运行这些场景。 |
-| [REQ-AGC-CHAT-001](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-001) | [DES-CLAIM-CHAT-005](#des-claim-chat-005) | 真实 service 三值事实、来源/隐私、失效/最终重验及三入口同义。 | 11.3 后继验证矩阵的 GATE 场景；以现有 [WorldService HTTP owner 隔离回归](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_agent_chat.rs) 的 `canonical_owner_goal_http_view_excludes_public_and_registered_delegate` 为基线，后继实现按真实 `WorldServiceProjection` producer→已认证 read→consumer→submit 增加资格、失效与集成回归。 | 实现 PR 的版本、主体/世界/commit 绑定、原始受限投影与各入口结果。 | 已交付本地 snapshot/组件及投影隔离测试不覆盖此后继资格协议；新增测试需在实现时落地，不声明现有自动化已通过。 |
-| [REQ-AGC-CHAT-003](gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-003) | [DES-CLAIM-CHAT-005](#des-claim-chat-005) | 真实 service 三值事实、来源/隐私、失效/最终重验及三入口同义。 | 11.3 后继验证矩阵的 GATE 场景；以现有 [WorldService HTTP owner 隔离回归](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_agent_chat.rs) 的 `canonical_owner_goal_http_view_excludes_public_and_registered_delegate` 为基线，后继实现按真实 `WorldServiceProjection` producer→已认证 read→consumer→submit 增加资格、失效与集成回归。 | 实现 PR 的版本、主体/世界/commit 绑定、原始受限投影与各入口结果。 | 已交付本地 snapshot/组件及投影隔离测试不覆盖此后继资格协议；新增测试需在实现时落地，不声明现有自动化已通过。 |
+| Trace refs: O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385；[REQ-ENTRY-CLAIM-003][r2] | [公开口径边界](#public-claim-boundary) | 设计事实不得冒充认领能力已部署、账户已获准或渠道已发布 | 按 AC-ENTRY-CLAIM-003 人工审核同候选认领说明的四层字段，与根 README、专业规则及受限发放 runbook 同窗对账；加入缺证、历史样本与目标冒充事实负例。文档结构按 [testing-manual 文档验证入口](../../../testing-manual.md) 的 S0/docs-only 合同检查；该自动检查不代签口径审核 | 对应 PR/候选的 QA 与 LiveOps 审核记录；此处为方法，未新增执行结果 | 不证明当前上线、一般账户资格、结算就绪或其他领域/渠道的 claim |
+| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[`REQ-WR-AOS-001`][r1] | [`DES-CLAIM-ECONOMY-001`](#des-claim-economy-001) | 验证首个 claim 的非零成本、受限资金用途与回收边界保持同一规则链。 | [`agent claim runtime tests`](../../../crates/oasis7_runtime/src/tests/agent_claims.rs) | PR 与实际验证记录 / QA result | 不证明生产部署、公开资格或最终价格平衡。 |
+| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[REQ-WR-AOS-001][r1] | [候选承诺包](#claim-choice-commitment) | 真实逐候选用途/差异、非零承诺、runway 与替代选择 | [CLAIM-01][r10]：同 source/profile/cut 的单候选、多候选、能力缺项及375/374独立算例；required producer 与 full 真实适用入口分层 | 原来源输入、字段分段、金额/时期 oracle 与真实读面 | 旧多候选空理由、静态 UI/素材或模块 ID 不代签完整正式承诺 |
+| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[AC-WR-AOS-001](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#ac-wr-aos-001) | [确认重验](#claim-confirmation-revalidation) | 只读零业务效果、同目标条款当前重验、竞争和漂移原子拒绝 | [CLAIM-02][r11]：正式适用 claim producer，固定前态逐一改当前资格/资金/容量/目标/来源并竞争 | 前后 claim/余额/bond/支持/容量、原结果及拒绝差分 | 不绕工业取得守卫，不把 received 或 lookup 当取得 |
+| Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287；[REQ-WR-AOS-002][r3] | [失去控制与连续性](#claim-loss-continuity) | 原生命周期原因、端点、退款 provenance 与旧责任/适用限制 | [CLAIM-03][r12]：旧 claim 的 release/grace/idle 与真实受限来源、原领域限制对照；required/full 各记适用范围 | 原事件、时期、费用/退款、source generation 与未结义务 | 不新增通用处罚/救济，不将新处置政策套旧 Release |
+| Trace refs: O7-REQ-8b94a27c-bbae-4349-94c1-f1f40f46e287；[AC-WR-AOS-002](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#ac-wr-aos-002) | [当前恢复](#claim-current-recovery) | 新准入、旧结果保留、当前权限、重启/replay 与真实安全下一步 | [CLAIM-04][r13]：同世界原件查询/重认领、来源失效与 snapshot+非空 suffix；区分丢 ACK/G1 | 原请求/结果、受众、恢复切点及一次效果 oracle | 不以缺历史证明未提交或复活旧 grant，不代签实际恢复运行 |
+| Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf；[REQ-WR-AOS-001][r1] | [当前恢复](#claim-current-recovery) | 未知确认不重复经济 claim、支持发放或原 nonce | [CLAIM-04][r13]：同原件丢 ACK/查询、错主体及 reader 不可用的零业务重投对照 | 查询与提交计数、原 nonce 和当前权威结果 | 只读认证/限额仍适用；不把协议存在当每入口已接线 |
+| [REQ-AGC-CHAT-001][r5] | [DES-CLAIM-CHAT-002](#des-claim-chat-002) | OR gate、余额耗尽后记录保留，以及资源字段独立披露。 | [首聊 snapshot 回归][r14] 的 `compat_snapshot_projects_first_chat_unlock_preview_only_for_zero_liquid_without_starter_oc`；同一 source HEAD 的本地 required Rust 层。通过条件：零余额且无记录才有预览，两个文案字段均说明 OR 和余额用尽；这些组合区分实际 gate 与旧文案。 | PR 记录命令、HEAD、本地输入来源与实际测试 verdict。 | 不证明 service 余额投影与真实 gate 正确、provider 可用、重复领取资格或已完成真实对话。 |
+| [REQ-AGC-CHAT-002][r6] | [DES-CLAIM-CHAT-003](#des-claim-chat-003) | 实际注册与经济认领的义务区分。 | [首聊 snapshot 回归][r14] 的 `first_chat_unlock_preview_distinguishes_registration_from_economic_claims`；同一 source HEAD 的 action → snapshot 层。通过条件：真实 RegisterAgent 无经济 claim，真实 ClaimAgent 有 owner/upkeep，其他 Agent 的 claim 不污染文案；同时检查世界记录和说明，避免仅有字符串自证。 | PR 记录世界状态断言与实际测试 verdict。 | 不改变经济状态机或证明所有历史未决义务已结清。 |
+| [REQ-AGC-CHAT-003][r7] | [DES-CLAIM-CHAT-004](#des-claim-chat-004) | 两种语言、旧版与缺失义务说明、预览更新保持相同含义。 | [首聊 Viewer 测试](../../../crates/oasis7_viewer/software_safe_src/first_chat_unlock_preview.test.jsx)；同一 source HEAD 的组件层并构建生成产物。通过条件：EN/ZH 对应、旧版和缺失说明为 unknown、无翻译保留来源、输入更新替换旧说明；覆盖精确字符串映射最易遗漏的兼容分支。 | PR 记录组件测试 verdict、构建结果与证据范围。 | 不证明新鲜度检测、全场景可玩性、真实留存或发行就绪。 |
+| Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[REQ-AGC-ENTRY-001][r4] | [DES-CLAIM-ENTRY-001](#des-claim-entry-001) | 三情境注册/恢复、第二玩家、隔离与幂等。 | 11.3 后继验证矩阵的 ENTRY 场景；以现有 [auth_actions_claims.rs][r9] 空世界样例为基线，后继实现增加 canonical service 两账号与原请求恢复测试，再做同候选入口验证。 | 实现 PR 的固定 source/build、世界身份、原请求/结果及实际测试或试玩记录。 | 当前基线不证明逐账号注册、正式 owner bootstrap 或同世界多玩家验收；本文未运行这些场景。 |
+| Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[AC-AGC-ENTRY-001](gameplay-agent-claim-economy-contract.prd.md#ac-agc-entry-001) | [DES-CLAIM-ENTRY-001](#des-claim-entry-001) | 三情境注册/恢复、第二玩家、隔离与幂等。 | 11.3 后继验证矩阵的 ENTRY 场景；以现有 [auth_actions_claims.rs][r9] 空世界样例为基线，后继实现增加 canonical service 两账号与原请求恢复测试，再做同候选入口验证。 | 实现 PR 的固定 source/build、世界身份、原请求/结果及实际测试或试玩记录。 | 当前基线不证明逐账号注册、正式 owner bootstrap 或同世界多玩家验收；本文未运行这些场景。 |
+| [REQ-AGC-CHAT-001][r5] | [DES-CLAIM-CHAT-005](#des-claim-chat-005) | 真实 service 三值事实、来源/隐私、失效/最终重验及三入口同义。 | 11.3 后继验证矩阵的 GATE 场景；以现有 [WorldService HTTP owner 隔离回归][r15] 的 `canonical_owner_goal_http_view_excludes_public_and_registered_delegate` 为基线，后继实现按真实 `WorldServiceProjection` producer→已认证 read→consumer→submit 增加资格、失效与集成回归。 | 实现 PR 的版本、主体/世界/commit 绑定、原始受限投影与各入口结果。 | 已交付本地 snapshot/组件及投影隔离测试不覆盖此后继资格协议；新增测试需在实现时落地，不声明现有自动化已通过。 |
+| [REQ-AGC-CHAT-003][r7] | [DES-CLAIM-CHAT-005](#des-claim-chat-005) | 真实 service 三值事实、来源/隐私、失效/最终重验及三入口同义。 | 11.3 后继验证矩阵的 GATE 场景；以现有 [WorldService HTTP owner 隔离回归][r15] 的 `canonical_owner_goal_http_view_excludes_public_and_registered_delegate` 为基线，后继实现按真实 `WorldServiceProjection` producer→已认证 read→consumer→submit 增加资格、失效与集成回归。 | 实现 PR 的版本、主体/世界/commit 绑定、原始受限投影与各入口结果。 | 已交付本地 snapshot/组件及投影隔离测试不覆盖此后继资格协议；新增测试需在实现时落地，不声明现有自动化已通过。 |
 
 <a id="first-chat-validation-matrix"></a>
 ### 11.2 首聊披露的最小验收矩阵
@@ -428,3 +428,19 @@ Trace refs: O7-REQ-612f4d3d-e831-48f9-9dfc-f0844690e6cf, O7-REQ-8b94a27c-bbae-43
 | GATE-5 跨入口 | 同候选、同世界和账号，在 Viewer 中英文、pure API、获准 Agent 读面读取同一权威窗口 | gate、未知原因、其他 blocker 与下一步同义；无读权入口 unavailable。API 与组件通过不代签实际图形交互、真实 provider 自主性或留存 |
 
 ENTRY 与 GATE 的受测世界/身份必须来自获准的测试条件；工程 fixture、正式世界开放和真人回访仍分别取证。经济 Claim Prepare/Confirm 及场景/refill 的独立验收不因本矩阵通过自动完成。
+
+[r1]: ../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001
+[r2]: ../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003
+[r3]: ../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-002
+[r4]: gameplay-agent-claim-economy-contract.prd.md#req-agc-entry-001
+[r5]: gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-001
+[r6]: gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-002
+[r7]: gameplay-agent-claim-economy-contract.prd.md#req-agc-chat-003
+[r8]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/claim_snapshot.rs
+[r9]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/auth_actions_claims.rs
+[r10]: ../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-01-choice
+[r11]: ../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-02-confirmation
+[r12]: ../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-03-loss
+[r13]: ../../testing/manual/agent-claim-and-stewardship-acceptance.manual.md#claim-04-recovery
+[r14]: ../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/snapshot_first_chat_unlock_preview.rs
+[r15]: ../../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/world_service_agent_chat.rs
