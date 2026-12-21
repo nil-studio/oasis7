@@ -57,7 +57,10 @@ fn native_c0_staging_qualification_and_reopen_preserve_external_original_bytes()
     let mut coordinator = fixture.coordinator();
     let (primary, replica) = coordinator.endpoints_mut();
     for endpoint in [primary, replica] {
-        assert!(endpoint.prepare(fixture.initial.clone()).is_err());
+        assert_native_env_endpoint_err(
+            endpoint.prepare(fixture.initial.clone()),
+            "endpoint.prepare(fixture.initial.clone())",
+        );
         endpoint
             .stage_native_environment(&descriptor, &chunks)
             .unwrap();
@@ -134,10 +137,9 @@ fn native_authenticated_rpc_stages_and_verifies_original_chunks() {
         assert_eq!(progress.descriptor_digest, descriptor.digest().unwrap());
         assert_eq!(progress.verified_chunks, 2);
         let id = descriptor.digest().unwrap();
-        assert!(
-            client
-                .release_native_environment_verification("bad-digest")
-                .is_err()
+        assert_native_env_endpoint_err(
+            client.release_native_environment_verification("bad-digest"),
+            "client .release_native_environment_verification(\"bad-digest\")",
         );
         client.release_native_environment_verification(&id).unwrap();
         client.release_native_environment_verification(&id).unwrap();
@@ -214,8 +216,14 @@ fn native_incomplete_readback_pin_allows_registered_append_and_blocks_reclamatio
         .unwrap();
     assert_eq!(endpoint.store.get::<(String, u64)>(&id).unwrap().1, 7);
     let directory = fixture.pdir.join("formal-objects-v1");
-    assert!(crate::controlled_authority::formal::physical::pin(&directory, true).is_err());
-    assert!(endpoint.collect_physical_orphans().is_err());
+    assert_native_env_endpoint_err(
+        crate::controlled_authority::formal::physical::pin(&directory, true),
+        "crate::controlled_authority::formal::physical::pin(&directory, true)",
+    );
+    assert_native_env_endpoint_err(
+        endpoint.collect_physical_orphans(),
+        "endpoint.collect_physical_orphans()",
+    );
     assert!(
         endpoint
             .advance_native_environment_verification(&descriptor)
@@ -250,11 +258,13 @@ fn releasing_completed_native_verification_is_idempotent_and_prepare_requires_fr
             .complete
     );
     let directory = fixture.pdir.join("formal-objects-v1");
-    assert!(crate::controlled_authority::formal::physical::pin(&directory, true).is_err());
-    assert!(
-        endpoint
-            .release_native_environment_verification("invalid-descriptor-digest")
-            .is_err()
+    assert_native_env_endpoint_err(
+        crate::controlled_authority::formal::physical::pin(&directory, true),
+        "crate::controlled_authority::formal::physical::pin(&directory, true)",
+    );
+    assert_native_env_endpoint_err(
+        endpoint.release_native_environment_verification("invalid-descriptor-digest"),
+        "endpoint .release_native_environment_verification(\"invalid-descriptor-di",
     );
     assert!(endpoint.native_environment_jobs.contains_key(&id));
     let unrelated = h(240);
@@ -346,7 +356,10 @@ fn already_qualified_native_submit_releases_unused_verification_pins_without_cha
         );
         assert!(!endpoint.native_environment_jobs.is_empty());
         let directory = endpoint.store.path.join("formal-objects-v1");
-        assert!(crate::controlled_authority::formal::physical::pin(&directory, true).is_err());
+        assert_native_env_endpoint_err(
+            crate::controlled_authority::formal::physical::pin(&directory, true),
+            "crate::controlled_authority::formal::physical::pin(&directory, true)",
+        );
     }
     let replayed = coordinator.submit(fixture.initial.clone()).unwrap();
     assert_eq!(
@@ -395,7 +408,10 @@ fn native_completed_idle_expiry_precedes_scheduler_early_returns_and_requires_fr
     let now = Instant::now();
     let directory = fixture.pdir.join("formal-objects-v1");
     assert_eq!(endpoint.reap_idle_native_environment_verifications(now), 0);
-    assert!(crate::controlled_authority::formal::physical::pin(&directory, true).is_err());
+    assert_native_env_endpoint_err(
+        crate::controlled_authority::formal::physical::pin(&directory, true),
+        "crate::controlled_authority::formal::physical::pin(&directory, true)",
+    );
     // Completed proof renewals are active calls too, while the other endpoint
     // can still be progressing through its independently registered bytes.
     endpoint
@@ -500,7 +516,10 @@ fn native_incomplete_idle_expiry_discards_progress_but_active_advance_renews_its
         0
     );
     let directory = fixture.pdir.join("formal-objects-v1");
-    assert!(crate::controlled_authority::formal::physical::pin(&directory, true).is_err());
+    assert_native_env_endpoint_err(
+        crate::controlled_authority::formal::physical::pin(&directory, true),
+        "crate::controlled_authority::formal::physical::pin(&directory, true)",
+    );
     assert_eq!(
         endpoint.reap_idle_native_environment_verifications(renewed + Duration::from_secs(300)),
         1
@@ -511,7 +530,10 @@ fn native_incomplete_idle_expiry_discards_progress_but_active_advance_renews_its
             .unwrap()
             .unwrap(),
     );
-    assert!(endpoint.prepare(fixture.initial.clone()).is_err());
+    assert_native_env_endpoint_err(
+        endpoint.prepare(fixture.initial.clone()),
+        "endpoint.prepare(fixture.initial.clone())",
+    );
     let restarted = endpoint
         .advance_native_environment_verification(&descriptor)
         .unwrap();
@@ -531,4 +553,17 @@ fn native_incomplete_idle_expiry_discards_progress_but_active_advance_renews_its
             chunk.bytes
         );
     }
+}
+
+fn assert_native_env_endpoint_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected native environment endpoint rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

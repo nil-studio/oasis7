@@ -160,9 +160,9 @@ fn qualified_initial_activation_and_fail_closed_boundaries() {
             6 => wrong.initial_state_root = "d".repeat(64),
             _ => wrong.execution_manifest_root = "e".repeat(64),
         }
-        assert!(
-            verify_initial_activation(&bytes, &evidence, &wrong, &genesis).is_err(),
-            "policy {field}"
+        assert_initial_activation_err(
+            verify_initial_activation(&bytes, &evidence, &wrong, &genesis),
+            &format!("policy {field}"),
         );
     }
     for field in 0..7 {
@@ -180,50 +180,65 @@ fn qualified_initial_activation_and_fail_closed_boundaries() {
                 .unwrap(),
             _ => wrong.after_state_root = "d".repeat(64),
         }
-        assert!(
+        assert_initial_activation_err(
             verify_initial_activation(
                 &serde_cbor::to_vec(&sign(wrong)).unwrap(),
                 &evidence,
                 &policy,
-                &genesis
-            )
-            .is_err(),
-            "body {field}"
+                &genesis,
+            ),
+            &format!("body {field}"),
         );
     }
-    assert!(
-        verify_initial_activation(&bytes, &evidence, &policy, verified.qualified_head()).is_err()
+    assert_initial_activation_err(
+        verify_initial_activation(&bytes, &evidence, &policy, verified.qualified_head()),
+        "verify_initial_activation(&bytes, &evidence, &policy, verified.qualified",
     );
     let mut bad = (*evidence).clone();
     bad.primary_receipt.body.stage = ReceiptStage::Prepared;
-    assert!(verify_initial_activation(&bytes, &bad, &policy, &genesis).is_err());
+    assert_initial_activation_err(
+        verify_initial_activation(&bytes, &bad, &policy, &genesis),
+        "verify_initial_activation(&bytes, &bad, &policy, &genesis)",
+    );
     let mut bad = (*evidence).clone();
     bad.replica_receipt = bad.primary_receipt.clone();
-    assert!(verify_initial_activation(&bytes, &bad, &policy, &genesis).is_err());
+    assert_initial_activation_err(
+        verify_initial_activation(&bytes, &bad, &policy, &genesis),
+        "verify_initial_activation(&bytes, &bad, &policy, &genesis)",
+    );
     let mut bad = (*evidence).clone();
     bad.replica_receipt.signature_hex = "0".repeat(128);
-    assert!(verify_initial_activation(&bytes, &bad, &policy, &genesis).is_err());
+    assert_initial_activation_err(
+        verify_initial_activation(&bytes, &bad, &policy, &genesis),
+        "verify_initial_activation(&bytes, &bad, &policy, &genesis)",
+    );
     let mut bad = (*evidence).clone();
     bad.proposal.body.record.objects[0].bytes[0] ^= 1;
-    assert!(verify_initial_activation(&bytes, &bad, &policy, &genesis).is_err());
+    assert_initial_activation_err(
+        verify_initial_activation(&bytes, &bad, &policy, &genesis),
+        "verify_initial_activation(&bytes, &bad, &policy, &genesis)",
+    );
     let mut wrong_signature = signed.clone();
     wrong_signature.signature_hex = hex::encode(
         key(4)
             .sign(&serde_cbor::to_vec(&signed.body).unwrap())
             .to_bytes(),
     );
-    assert!(
+    assert_initial_activation_err(
         verify_initial_activation(
             &serde_cbor::to_vec(&wrong_signature).unwrap(),
             &evidence,
             &policy,
-            &genesis
-        )
-        .is_err()
+            &genesis,
+        ),
+        "verify_initial_activation( &serde_cbor::to_vec(&wrong_signature).unwrap(",
     );
     let mut false_genesis = genesis.clone();
     false_genesis.decision_hash = "f".repeat(64);
-    assert!(verify_initial_activation(&bytes, &evidence, &policy, &false_genesis).is_err());
+    assert_initial_activation_err(
+        verify_initial_activation(&bytes, &evidence, &policy, &false_genesis),
+        "verify_initial_activation(&bytes, &evidence, &policy, &false_genesis)",
+    );
     let mut unknown: serde_cbor::Value = serde_cbor::from_slice(&bytes).unwrap();
     let serde_cbor::Value::Map(ref mut map) = unknown else {
         panic!("envelope map")
@@ -237,16 +252,32 @@ fn qualified_initial_activation_and_fail_closed_boundaries() {
     );
     let mut trailing = bytes.clone();
     trailing.push(0);
-    assert!(verify_initial_activation(&trailing, &evidence, &policy, &genesis).is_err());
-    assert!(
+    assert_initial_activation_err(
+        verify_initial_activation(&trailing, &evidence, &policy, &genesis),
+        "verify_initial_activation(&trailing, &evidence, &policy, &genesis)",
+    );
+    assert_initial_activation_err(
         verify_initial_activation(
             &vec![0; MAX_ENVELOPE_BYTES + 1],
             &evidence,
             &policy,
-            &genesis
-        )
-        .is_err()
+            &genesis,
+        ),
+        "verify_initial_activation( &vec![0; MAX_ENVELOPE_BYTES + 1], &evidence, ",
     );
     drop(coordinator);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_initial_activation_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected initial activation rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }
