@@ -4,7 +4,7 @@
 
 
 - 状态：设计已采用，分批实施与验收中
-- 上游要求：[CI 分级执行 PRD](ci-tiered-execution.prd.md)
+- 上游要求：[CI 控制面引擎、独立基础包与构建产物需求](ci-control-plane-and-artifacts.prd.md#req-ci-img-001)、[CI 分级执行 PRD](ci-tiered-execution.prd.md)
 - 控制与验证：[CI 分级执行设计](ci-tiered-execution.design.md)
 
 ## 上游需求与问题
@@ -17,11 +17,17 @@
 
 | 上游要求 | 承接与分配 | 本设计条款 | 主责与消费方 | 边界 |
 | --- | --- | --- | --- | --- |
+| Trace refs: O7-REQ-afda920e-abb8-4509-aae7-9641217e3115；[REQ-CI-IMG-001](ci-control-plane-and-artifacts.prd.md#req-ci-img-001) | 分层基础镜像 `@sha256` 唯一清单锁定、UID 1001 只读容器无 Docker socket 隔离及摘要命名空间轮转 | [镜像结构与消费边界](#ci-base-image-structure) | CI/治理维护者与基础镜像发布工作流 | 产品适用性：N/A；reason=Linux Hosted CI 基础镜像锁定与容器隔离底座；scope=`ci/policy.toml`、`PUBLISHED_CI_BASE_IMAGES` 与只读候选容器 |
+| Trace refs: O7-REQ-afda920e-abb8-4509-aae7-9641217e3115；[REQ-CI-IMG-001](ci-control-plane-and-artifacts.prd.md#req-ci-img-001) | 成套切换 `digest`、`image_source` 与缓存准入家族，阻断跨摘要混用与自动 apt 回退 | [构建、发布与信任决策](#ci-base-image-trust) | CI 发布工作流与缓存准入脚本 | 产品适用性：N/A；reason=CI 镜像摘要信任链与缓存池隔离治理；scope=GHCR 镜像发布与 `ci-rust-cache-admission.py` |
+| Trace refs: O7-REQ-5179ea10-dd90-49d4-90f3-495180610205；[REQ-CI-ART-001](ci-control-plane-and-artifacts.prd.md#req-ci-art-001) | 候选只读容器剥离宿主 Docker WASM 夹具至并行 `oasis7-wasm-fixtures-candidate` 并在 `unpack-ordinary` 合并验签 | [构建、发布与信任决策](#ci-base-image-trust) | CI 构建与普通产物分片执行器 | 产品适用性：N/A；reason=候选容器化构建与并行 WASM 测试夹具合流工程机制；scope=`_reusable-rust-ordinary-builds.yml` 与 `ci-test-artifacts.py` |
 | [APT 安装预算与故障处置](ci-tiered-execution.prd.md#ci-install-apt-budget) | 预构建分层基础镜像消除各常规 CI 作业现场 apt/rustup 联网安装波动 | [镜像结构与消费边界](#ci-base-image-structure) | CI/治理维护者；`rust.yml`、`rust-full.yml`、`site.yml`、`release-packages.yml` | 产品适用性：N/A；reason=纯 CI 执行底座与供应链隔离工程机制，不改变玩家产品体验；scope=Linux Hosted CI 基础镜像分层与离线工具链预装。 |
 | [缓存与镜像证据锁定](ci-tiered-execution.prd.md#ci-install-cache-evidence) | 统一登记 `PUBLISHED_CI_BASE_IMAGES` 摘要、`image_source` 及完整 digest 缓存命名空间隔离 | [构建、发布与信任决策](#ci-base-image-trust) | CI 发布工作流与缓存准入脚本 | 产品适用性：N/A；reason=CI 镜像摘要钉死与缓存命名空间治理不涉及产品规则；scope=GHCR 已发布镜像 digest 与 `FAMILIES` 同步契约。 |
 
 | 上游要求 | 本设计条款 | 机制与场景 | 验证来源 | 执行证据 | 未覆盖与状态 |
 | --- | --- | --- | --- | --- | --- |
+| Trace refs: O7-REQ-afda920e-abb8-4509-aae7-9641217e3115；[REQ-CI-IMG-001](ci-control-plane-and-artifacts.prd.md#req-ci-img-001) | [镜像结构与消费边界](#ci-base-image-structure) | 核验全仓 `@sha256` 引用一致性、UID 1001 隔离与零现场 apt 回退 | [镜像缓存契约单测](../../../scripts/tests/ci-image-cache.test.py) | `workflow-governance` 与候选构建预检日志 | macOS/Windows 原生作业保持各自平台环境 |
+| Trace refs: O7-REQ-afda920e-abb8-4509-aae7-9641217e3115；[REQ-CI-IMG-001](ci-control-plane-and-artifacts.prd.md#req-ci-img-001) | [构建、发布与信任决策](#ci-base-image-trust) | 核验 `digest`、`image_source` 与缓存准入家族成套切换 | [Web 与基础镜像清单单测](../../../scripts/tests/ci-release-web-image.test.py) | `workflow-governance` 与镜像轮转 PR 记录 | 冷镜像首次拉取延迟在摘要轮转运行中实测 |
+| Trace refs: O7-REQ-5179ea10-dd90-49d4-90f3-495180610205；[REQ-CI-ART-001](ci-control-plane-and-artifacts.prd.md#req-ci-art-001) | [构建、发布与信任决策](#ci-base-image-trust) | 核验并行 `oasis7-wasm-fixtures-candidate` 归档身份校验与只读 checker 合并 | [普通分片投递单测](../../../scripts/tests/ci-formal-process-ordinary-delivery.test.py) | 候选 `pr-fast` 构建与解包运行记录 | 宿主回退旧路径仅对显式 full 或不兼容旧基线保留 |
 | [APT 安装预算与故障处置](ci-tiered-execution.prd.md#ci-install-apt-budget) | [镜像结构与消费边界](#ci-base-image-structure) | 校验工作流与缓存命名空间对已发布镜像 digest 的一致性及无回退约束 | [镜像缓存契约单测](../../../scripts/tests/ci-image-cache.test.py) | PR/主干 CI `workflow-governance` 作业输出 | 宿主特权/macOS/Windows 原生作业保持各自平台基线，不在 Linux 基础镜像覆盖范围内 |
 | [缓存与镜像证据锁定](ci-tiered-execution.prd.md#ci-install-cache-evidence) | [构建、发布与信任决策](#ci-base-image-trust) | 校验 `PUBLISHED_CI_BASE_IMAGES` 中 `digest`、`image_source` 与全仓消费入口成套对齐 | [Web 与基础镜像清单单测](../../../scripts/tests/ci-release-web-image.test.py) | PR/主干 CI `workflow-governance` 作业输出 | 新一代候选镜像冷拉取耗时与发布收据在每次摘要提升 PR 中单独采样核验 |
 

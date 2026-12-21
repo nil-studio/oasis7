@@ -102,7 +102,8 @@ Builtin WASM CI 历史收口：早期 m1 independent multi-runner、required-che
 | `doc/testing/ci/ci-test-coverage.prd.md` | [CI 共享设计：独立承接](ci/ci-tiered-execution.design.md#ci-coverage-design) |
 | `doc/testing/ci/ci-testcase-tiering.prd.md` | [CI 共享设计：独立承接](ci/ci-tiered-execution.design.md#ci-case-tier-design) |
 | `doc/testing/ci/ci-tiered-execution.prd.md` | `doc/testing/ci/ci-tiered-execution.design.md` |
-| [CI 分级执行 PRD（共享原生产物与完整分层）](ci/ci-tiered-execution.prd.md#ci-formal-process) | `doc/testing/ci/preview-provider-native-test-artifacts.design.md` |
+| [CI 控制面引擎、独立基础包与构建产物需求](ci/ci-control-plane-and-artifacts.prd.md) | [通用引擎解耦](ci/ci-engine-and-policy-decoupling.design.md)；[版本化独立基础包](ci/ci-versioned-foundation-package.design.md)；[CI 基础镜像](ci/ci-base-images.design.md)；[原生测试附属产物](ci/preview-provider-native-test-artifacts.design.md) |
+| [CI 瘦身、同源熔断与安全退场需求](ci/ci-slimming-and-retirement.prd.md) | [CI 瘦身、同源熔断与安全退场系统设计](ci/ci-slimming-and-retirement.design.md)（配套运营规程：[瘦身治理分册](ci/ci-slimming-and-retirement-governance.md)） |
 | `doc/testing/governance/llm-skip-tick-ratio-metric.prd.md` | `doc/testing/governance/llm-skip-tick-ratio-metric.design.md` |
 | `doc/testing/prd.md`（Durable Playability Evidence Governance） | `testing-manual.md` 的 L4A/L4B/L5 operator steps | 已吸收的 2026-05 playability governance batch：Git history 与 PR 与实际验证记录 |
 | `doc/testing/governance/token-genesis-allocation-audit-checklist.prd.md` | `doc/testing/governance/token-genesis-allocation-audit-checklist.design.md` |

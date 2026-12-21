@@ -9,12 +9,13 @@
 
 ## 上游需求承接
 
-Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29。沿用[CI 分级执行设计](ci-tiered-execution.design.md)的共享原生产物与 full-tier 验收合同；不声明新要求或改变可信 BASE 的选择权限。
+Trace refs: O7-REQ-5179ea10-dd90-49d4-90f3-495180610205；O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29。承接[CI 控制面构建产物需求](ci-control-plane-and-artifacts.prd.md#req-ci-art-001)并沿用[CI 分级执行设计](ci-tiered-execution.design.md)的共享原生产物与 full-tier 验收合同；不声明新要求或改变可信 BASE 的选择权限。
 
 ### 2.1 需求承接与分配表
 
 | 上游要求 | 分配内容 | 本设计 | 负责范围 | 限制 |
 | --- | --- | --- | --- | --- |
+| Trace refs: O7-REQ-5179ea10-dd90-49d4-90f3-495180610205；[REQ-CI-ART-001](ci-control-plane-and-artifacts.prd.md#req-ci-art-001) | 原生测试产物单次构建分片投递与同源 WASM 附属夹具验签合并 | [产物合同](#preview-provider-native-design) | CI 维护者与 QA | 产品适用性：N/A；reason=CI 原生测试产物分片与附属 WASM 夹具投递；scope=`ci-test-artifacts.py` 与候选分片消费 |
 | Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；[共享原生产物](ci-tiered-execution.prd.md#ci-formal-process) | 同源 provider 附件准备与归档消费 | [产物合同](#preview-provider-native-design) | CI 维护者与 QA | 产品适用性：N/A；reason=测试附属产物；scope=原生测试 bundle，不改变发布权限 |
 | Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；[完整分层验收](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) | 实际 full-tier 消费者的材料准备 | [产物合同](#preview-provider-native-design) | CI 维护者与 QA | 产品适用性：N/A；reason=CI 验收接线；scope=provider 消费者，不代签 hosted 容量或性能 |
 
@@ -40,5 +41,6 @@ pack／load 验证完整材料、当前 source-input v2 和身份后，才向实
 
 | 上游要求 | 本设计 | 验收内容 | 验证来源 | 实际记录 | 限制 |
 | --- | --- | --- | --- | --- | --- |
+| Trace refs: O7-REQ-5179ea10-dd90-49d4-90f3-495180610205；[REQ-CI-ART-001](ci-control-plane-and-artifacts.prd.md#req-ci-art-001) | [产物合同](#preview-provider-native-design) | 分片打包、回滚保护与延迟 WASM 夹具同源合并验签 | [普通分片投递合同](../../../scripts/tests/ci-formal-process-ordinary-delivery.test.py) | 候选构建与分片解包 CI 记录 | 编排单测不替代业务世界执行 |
 | Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；[共享原生产物](ci-tiered-execution.prd.md#ci-formal-process) | [产物合同](#preview-provider-native-design) | 来源、完整性、路径拒绝与环境导出 | [原生归档合同](../../../scripts/tests/ci-formal-process.test.py) | 当前 PR 固定候选的官方构建、checker、pack/load 与测试记录 | mock 不代替真实 consumer |
 | Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；[完整分层验收](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) | [产物合同](#preview-provider-native-design) | full-tier CLI 接线和失败传播 | [工作流合同](../../../scripts/tests/ci-workflow.test.py) | 当前 PR 的 Linux 合同与 required CI | 本地合同不代签 hosted 完整覆盖和业务结果 |
