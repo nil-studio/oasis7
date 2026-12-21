@@ -1,8 +1,8 @@
 # testing PRD 文件级索引
 
-审计轮次: 10
+审计轮次: 11
 
-更新时间：2026-10-12
+更新时间：2026-12-21
 
 ## 入口
 - 模块 PRD：`doc/testing/prd.md`
@@ -17,7 +17,7 @@
 - 想判断好玩性证据、`L4A/L4B/L5` 边界、角色 subagent review 或 simulated player persona 的 canonical topic：先读 `doc/testing/governance/README.md`
 - 想在一个 worktree 里准备 `L4A + L4B` 执行包：先经 `doc/testing/governance/README.md` 确认所需证据层，再读 [L4 工具链合同与验收](../../testing-manual.md#l4-toolchain-validation)。`./scripts/prepare-playability-l4-review.sh` 只生成 scaffold；实际 L4B 需满足 release/UI、Hosted 会话与当前尝试结果合同，旧 runner 尚存实现差距。
 - 想执行 Web UI、Playwright、public-testnet attach 或模型视觉评审手册：先读 `doc/testing/manual/README.md`，再按问题进入对应 manual。
-- 想快速判断“现有性能测试覆盖到哪、哪些功能面最值得补性能测试、哪些更适合进 scoped gate”：先读 `doc/testing/performance/performance-coverage-gap-matrix-2026-06-09.md`
+- 想快速判断“编译/运行时/前端性能遥测预算契约、现有性能覆盖缺口，以及测试资产 LPT 分片与只读语义瘦身边界”：先读 [性能遥测与预算 PRD](performance/performance-telemetry-and-budgets.prd.md)、[测试资产瘦身与语义硬化 PRD](performance/test-asset-slimming-and-hardening.prd.md) 及 [性能补测矩阵](performance/performance-coverage-gap-matrix-2026-06-09.md)
 - 想先回答 world state sync、commit closure、state-sync bundle、API/viewer projection，或 `module_required/module_full/integration_required/release_full` 如何定档：先读 `doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.prd.md`，再下钻 S9/S10 执行套件。
 - 想确认当前任务、QA 阻断或收口状态：读取 PR、实际 CI 与评审记录（Issue 按需）；文档只提供稳定测试合同与证据边界。
 - 想直接决定要跑哪套测试或按步骤执行：先读 `testing-manual.md`；涉及专项操作再进入 `doc/testing/manual/README.md`。
@@ -40,7 +40,7 @@
 | `launcher/` | 启动器链路测试、playtest 与配置自动接线 |
 | `governance/` | 质量趋势、release-gate 指标、审计检查与 playability 证据治理；先读 `doc/testing/governance/README.md` 再按问题下钻 |
 | `templates/` | 证据包、报告、模型视觉评审卡与检查清单模板；默认按需进入 |
-| `performance/` | runtime / viewer 性能观测与方法学 |
+| `performance/` | 编译/Runtime/Viewer 性能遥测预算契约、测试资产 LPT 分片均衡与只读语义瘦身治理 |
 | `manual/` | 系统测试手册分册、Web UI / Playwright / public-testnet attach 与模型视觉评审分流；先读 `doc/testing/manual/README.md` |
 | `chaos-plans/` | 专项 chaos plan 入口 |
 
@@ -66,13 +66,13 @@
 - `testing-manual.md`：仓库级系统测试手册，不并入下方模块 PRD 三件套长表；其分册为 [发布与测试证据](manual/testing-manual-release-and-evidence.manual.md)、[长稳与分布式技术验证](manual/testing-manual-longrun-and-distributed-suites.manual.md)、[核心与 Viewer 测试套件](manual/testing-manual-core-and-viewer-suites.manual.md)、[本地验证与测试选择](manual/testing-manual-local-and-selection.manual.md)、[CI 实施与验证](ci/ci-execution-validation.manual.md)、[S4 分布式与 S4B Governance Registry Drill](manual/testing-manual-s4-distributed-and-governance-drills.manual.md) 与 [节点经济 planned QA、统一 seed/resource 验证计划与 Discovery 观测](manual/testing-manual-planned-and-discovery.manual.md)。
 - `doc/testing/manual/README.md`：`manual/` 子树 landing page，按 Web UI 页面闭环、真实 Playwright 流程、formal public-testnet attach 与模型视觉评审分流；具体 manual 保留 operator 真值，不并入下方模块 PRD 三件套长表。
 - `doc/testing/performance/performance-coverage-gap-matrix-2026-06-09.md`：按 surface 汇总现有性能覆盖、当前缺口、建议补测和建议 tier 的速查表。
-- `doc/testing/performance/compile-metrics-v2-warm-check.design.md`：Compile Metrics V2 warm/no-op check 的技术合同、冷/暖隔离、schema/identity、阈值与 rollout；它补充性能矩阵，不承载可变任务状态。
+- `doc/testing/performance/compile-metrics-v2-warm-check.design.md`：Compile Metrics V2 warm/no-op check 的技术合同、冷/暖隔离、schema/identity、阈值与 rollout；配对 [编译、运行时与前端性能遥测及预算需求](performance/performance-telemetry-and-budgets.prd.md)。
 - [`doc/testing/ci/ci-engine-and-policy-decoupling.design.md`](ci/ci-engine-and-policy-decoupling.design.md)：CI 控制面三层解耦（L1 `tools/oasis7-ci/src/` 零业务标识纯机制引擎、L2 可组合 `package_capabilities` 能力契约、L3 单一策略数据与 `ordinary` / `workspace_support` 双物化执行契约）、`policy_sha` 提取隔离与动态 AST 防耦合门禁设计。
 - [`doc/testing/ci/ci-slimming-and-retirement-governance.md`](ci/ci-slimming-and-retirement-governance.md)：CI 瘦身治理权威规范，定义门禁准入/准出四大原则、四维量化评估与全仓工作流五档处置基线，以及跨受信 `BASE` 五步安全退场 SOP 与消费者核查模板。
 - [`doc/testing/ci/ci-versioned-foundation-package.design.md`](ci/ci-versioned-foundation-package.design.md)：版本化 CI 独立基础包（`oasis7-ci`，采用与根业务 Workspace 物理隔离的独立 Rust Workspace 强类型 CLI 实现）与五层防回退目标架构设计（`#8835`），定义五类控制面分权、`policy_sha` 源码与预烘焙二进制双态发版/回滚准入、前置语言中立双语料历史 PR 回灌（永久精选集材料保全/测试侧格式归一 + 发版前滚动 100-PR）、仅消费静态配置投影的单一拓扑双 Rust 工作流编译、承接 `#8812`/`#8818`/`#8833` 的容器化与逐调用单元证据编译消重、同源缓存配对、按包渐进防降级配置、Tier-2 双池隔离、`R1..R6` 全仓总成本棘轮，以及按子命令“暗落盘默认关闭 -> 回灌+旁路影子验证 -> 独立切流”未验证不启用路线（终态对齐普通 PR `created_at` 全样本 `P95 <= 10m`）。
 - Provider dual-mode 历史 blocker 已收敛到 `doc/world-simulator/llm/provider-agent-dual-mode.prd.md`、`provider-agent-dual-mode-contract.md` 与复签 evidence；当前 task blockers 只从 PR、实际 CI 与评审记录（Issue 按需） 进入。
 
-Manual convergence note: Web UI manual 当前按 driver / evidence mode 分流，不再作为单一 PRD/design/project 三件套维护。`web-ui-agent-browser-closure-manual.*` 保留 Viewer 页面通用闭环的 PRD / project / manual 真值；`web-ui-playwright-closure-manual.manual.md` 保留真实本地栈 + 玩家 UI 操作流程的 `PWT-###` 系列入口；`web-ui-playwright-closure-manual.design.md` 仅作为历史/共享设计 companion 追溯，不再把两条 manual surface 合并成一个 normal triplet。
+Manual convergence note: Web UI manual 当前按 driver / evidence mode 分流，不再作为单一 PRD/design/project 三件套维护。`web-ui-agent-browser-closure-manual.*` 保留 Viewer 页面通用闭环的 PRD / manual 真值；`web-ui-playwright-closure-manual.manual.md` 保留真实本地栈 + 玩家 UI 操作流程的 `PWT-###` 系列入口；`web-ui-playwright-closure-manual.design.md` 仅作为历史/共享设计 companion 追溯，不再把两条 manual surface 合并成一个 normal triplet。
 
 ## 默认阅读面边界
 - 本页首屏只负责分流，不再要求读者从第一行开始顺扫完整长表。
@@ -89,9 +89,9 @@ Manual convergence note: Web UI manual 当前按 driver / evidence mode 分流�
 ## 专题清单（含历史完成项，按文件名精确检索）
 本表用于互链可达性和 traceability，不代表每一行都是默认首读或当前活跃执行面；一般已完成规划三件套应先读其 redirect / historical status，再进入当前 canonical 手册或 topic 文档。本表明确标记 CI 两专题的共享设计，以及 launcher 两专题的既有退休例外；不据此批量改变其他专题的组织方式。
 
-2026-07-15 governance note: 早期 launcher 专题三件套与已完成的 design/project 拆解已退役删除；当前 launcher / playtest / Web UI 闭环入口收敛到 `testing-manual.md`、`doc/testing/launcher/README.md`、两份 launcher 现行 PRD、Web UI manual、PR、实际 CI 与评审记录（Issue 按需） 与 Git 历史。
+2026-07-15 governance note: 早期 launcher 专题三件套与已完成的 design 拆解已退役删除；当前 launcher / playtest / Web UI 闭环入口收敛到 `testing-manual.md`、`doc/testing/launcher/README.md`、两份 launcher 现行 PRD、Web UI manual、PR、实际 CI 与评审记录（Issue 按需） 与 Git 历史。
 
-Performance observability historical/provenance note: 2026-02-25 的 runtime foundation、LLM/API decoupling、Viewer native bottleneck 与 Viewer methodology 四组三件套已完成专业权威合并并物理删除；当前 authority 为 `doc/testing/performance/performance-coverage-gap-matrix-2026-06-09.md`、`doc/testing/performance/viewer-current-web-performance-harness-2026-06-02.prd.md` 与 `testing-manual.md`。旧 Viewer native `RenderPerfSummary` / `PerfHotspot` / runtime-stage / CSV contract 随 old `perf_probe` / `viewer-owr4-stress` 退役；当前浏览器 probe 不承诺 hotspot 分类或 runtime-stage diagnosis。历史里程碑、阈值来源与完成证据仅从 Git/PR 与实际验证记录 追溯。
+Performance observability historical/provenance note: 2026-02-25 的 runtime foundation、LLM/API decoupling、Viewer native bottleneck 与 Viewer methodology 四组三件套已完成专业权威合并并物理删除；当前 authority 为 `doc/testing/performance/performance-telemetry-and-budgets.prd.md`、`doc/testing/performance/performance-telemetry-and-budgets.design.md`、`doc/testing/performance/test-asset-slimming-and-hardening.prd.md`、`doc/testing/performance/test-asset-slimming-and-hardening.design.md`、`doc/testing/performance/performance-coverage-gap-matrix-2026-06-09.md`、`doc/testing/performance/viewer-current-web-performance-harness-2026-06-02.prd.md` 与 `testing-manual.md`。旧 Viewer native `RenderPerfSummary` / `PerfHotspot` / runtime-stage / CSV contract 随 old `perf_probe` / `viewer-owr4-stress` 退役；当前浏览器 probe 不承诺 hotspot 分类或 runtime-stage diagnosis。历史里程碑、阈值来源与完成证据仅从 Git/PR 与实际验证记录 追溯。
 
 Builtin WASM CI 历史收口：早期 m1 independent multi-runner、required-check protection、base-gate hash、wasm32 target install 与 build-determinism guard 五组三件套已退役删除。当前测试入口为 `doc/testing/ci/ci-builtin-wasm-docker-canonical-gate.prd.md`、`doc/testing/prd.md`、`testing-manual.md` 与 `.github/workflows/wasm-determinism-gate.yml`；发布级 build/hash/identity/release evidence authority 为 `doc/world-runtime/wasm/wasm-deterministic-build-pipeline.prd.md`。历史实施与完成证据只从 Git history 和 PR、实际 CI 与评审记录（Issue 按需） 追溯。
 
@@ -105,15 +105,18 @@ Builtin WASM CI 历史收口：早期 m1 independent multi-runner、required-che
 | [CI 控制面引擎、独立基础包与构建产物需求](ci/ci-control-plane-and-artifacts.prd.md) | [通用引擎解耦](ci/ci-engine-and-policy-decoupling.design.md)；[版本化独立基础包](ci/ci-versioned-foundation-package.design.md)；[CI 基础镜像](ci/ci-base-images.design.md)；[原生测试附属产物](ci/preview-provider-native-test-artifacts.design.md) |
 | [CI 瘦身、同源熔断与安全退场需求](ci/ci-slimming-and-retirement.prd.md) | [CI 瘦身、同源熔断与安全退场系统设计](ci/ci-slimming-and-retirement.design.md)（配套运营规程：[瘦身治理分册](ci/ci-slimming-and-retirement-governance.md)） |
 | `doc/testing/governance/llm-skip-tick-ratio-metric.prd.md` | `doc/testing/governance/llm-skip-tick-ratio-metric.design.md` |
-| `doc/testing/prd.md`（Durable Playability Evidence Governance） | `testing-manual.md` 的 L4A/L4B/L5 operator steps | 已吸收的 2026-05 playability governance batch：Git history 与 PR 与实际验证记录 |
+| `doc/testing/prd.md`（Durable Playability Evidence Governance） | `testing-manual.md` 的 L4A/L4B/L5 operator steps |
 | `doc/testing/governance/token-genesis-allocation-audit-checklist.prd.md` | `doc/testing/governance/token-genesis-allocation-audit-checklist.design.md` |
 | `doc/testing/governance/testing-quality-trend-tracking-2026-03-11.prd.md` | `doc/testing/governance/testing-quality-trend-tracking-2026-03-11.design.md` |
-| `doc/testing/launcher/launcher-bundle-first-playtest-entry-2026-03-12.prd.md` | 当前设计决策与验收记录已并入 PRD | 已完成项目拆解见 Git 历史与 PR 与实际验证记录 |
-| `doc/testing/launcher/launcher-manual-test-checklist-2026-03-10.prd.md` | 当前执行设计与分层清单已并入 PRD | 已完成项目拆解见 Git 历史与 PR 与实际验证记录 |
+| `doc/testing/launcher/launcher-bundle-first-playtest-entry-2026-03-12.prd.md` | 当前设计决策与验收记录已并入 PRD（已完成拆解见 Git 历史与 PR 验证记录） |
+| `doc/testing/launcher/launcher-manual-test-checklist-2026-03-10.prd.md` | 当前执行设计与分层清单已并入 PRD（已完成拆解见 Git 历史与 PR 验证记录） |
 | `doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.prd.md` | `doc/testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md` |
 | `doc/testing/longrun/p2p-longrun-soak-and-chaos.prd.md` | `doc/testing/longrun/p2p-longrun-soak-and-chaos.design.md` |
 | `doc/testing/longrun/s10-five-node-real-game-soak.prd.md` | `doc/testing/longrun/s10-five-node-real-game-soak.design.md` |
+| [编译、运行时与前端性能遥测及预算需求](performance/performance-telemetry-and-budgets.prd.md) | [编译、运行时与前端性能遥测及预算系统设计](performance/performance-telemetry-and-budgets.design.md)；[Compile Metrics V2 冷暖检查专项设计](performance/compile-metrics-v2-warm-check.design.md) |
+| [Viewer 当前 Web 性能采集与评测 Harness](performance/viewer-current-web-performance-harness-2026-06-02.prd.md) | [性能遥测共享设计：Viewer Web 浏览器探针与 Report-Only 门禁边界](performance/performance-telemetry-and-budgets.design.md#viewer-web-perf-probe-and-gate) |
+| [测试资产瘦身、分片成本均衡与语义硬化需求](performance/test-asset-slimming-and-hardening.prd.md) | [测试资产瘦身、分片成本均衡与语义硬化系统设计](performance/test-asset-slimming-and-hardening.design.md) |
 
 ## 说明
 - 本索引用于保证模块专题文档在根入口文档树中可达。
-- 文档配对规则：一般专题保持需求、设计与交付记录分工；本页 CI 两专题通过精确章节链接共用设计，launcher 完成态保留既有退休例外。以上限定处置不作为全仓批量合并或删除授权。
+- 文档配对规则：一般专题保持需求、设计与交付记录分工；本页 CI 两专题与 Viewer 性能专项通过精确章节链接共用设计，launcher 完成态保留既有退休例外。以上限定处置不作为全仓批量合并或删除授权。

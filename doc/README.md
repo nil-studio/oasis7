@@ -56,6 +56,7 @@
 | [game](game/README.md) | [prd.md](game/prd.md) | [design.md](game/design.md) | `gameplay_designer` | 玩法循环、规则层、发行可玩性 |
 | [headless-runtime](headless-runtime/README.md) | [prd.md](headless-runtime/prd.md) | [design.md](headless-runtime/design.md) | `runtime_engineer` | 无界面运行链路与生产稳定性 |
 | [p2p](p2p/README.md) | [prd.md](p2p/prd.md) | [design.md](p2p/design.md) | `blockchain_ops_engineer` | 网络、共识、分布式存储 |
+| [scripts](scripts/README.md) | [prd.md](scripts/prd.md) | [design.md](scripts/design.md) | `repository_health_engineer` | 研发脚本入口、工作区隔离、本地构建加速与 PR 协同工具 |
 | [testing](testing/README.md) | [prd.md](testing/prd.md) | [design.md](testing/design.md) | `qa_engineer` | 分层测试体系与发布门禁 |
 | [world-runtime](world-runtime/README.md) | [prd.md](world-runtime/prd.md) | [design.md](world-runtime/design.md) | `runtime_engineer` | 运行时内核、WASM、治理与审计 |
 | [world-simulator](world-simulator/README.md) | [prd.md](world-simulator/prd.md) | [design.md](world-simulator/design.md) | `runtime_engineer` | 世界模拟、Viewer、LLM 与场景系统 |
@@ -65,7 +66,6 @@
 以下目录不属于核心工程域四入口矩阵；保留真实 README 导航及有实际用途的文档，不强制补齐 PRD、Design 或索引。
 
 - [readme](readme/README.md)：对外口径、材料和渠道运行文档。
-- [scripts](scripts/README.md)：自动化脚本能力和维护说明。
 - [site](site/README.md)：站点内容、发布与 SEO。
 
 ## 目录结构说明
