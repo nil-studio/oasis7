@@ -3,8 +3,8 @@
 - 状态：proposed target architecture（由 [#8835](https://github.com/nil-studio/oasis7/issues/8835) 跟踪分阶段落地，严格执行**“实现与启用物理分离、未验证通过严禁启用”**原则；各拆分能力在完成离线双语料回灌与 Hosted 旁路实证并经独立切流切片显式启用前一律保持默认关闭/未接线，现行运行合同仍以 [CI 分级执行设计](ci-tiered-execution.design.md)、[PR 快速反馈与周期完整回归设计](ci-pr-fast-and-periodic-full-design.md)、[CI 控制面通用引擎与业务策略解耦](ci-engine-and-policy-decoupling.design.md) 与 [CI 瘦身治理规范](ci-slimming-and-retirement-governance.md) 为唯一生效权威）
 - 专业 owner：`repository_health_engineer`；涉及 `policy_sha` 受信隔离、发版准入、容器权限、架构边界矩阵或分支保护调整时须经独立审读
 - 固定审读基线：`nil-studio/oasis7@5a4a9860e854c1b3eecb8e18925b3891cb373bf0`（30 天演进审计窗口：`89be6f27..32decad7`，并衔接 `#8646` 已合入防回退基线 `#8812`/`#8818`/`#8833` @ `038b021f`；统计数据待后续 Phase 1 回灌工具链独立复算留证）
-- 上游要求：[CI 控制面独立基础包需求](ci-control-plane-and-artifacts.prd.md#req-ci-pkg-001)、[PR 快速反馈与四小时完整回归](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)、[由单一真源生成工作流与防漂移校验](ci-tiered-execution.prd.md#ci-generated-contract-jobs)、[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs)、[可信工作区缓存与分层产物](ci-tiered-execution.prd.md#ci-formal-process)、[工程遥测观测](ci-tiered-execution.prd.md#engineering-telemetry)、[架构边界检查](../../engineering/rust-governance/rust-engineering-contracts.prd.md#req-rust-002)
-- 通用流程权威：[开发流程规范](../../engineering/workflow/source-of-truth.md)、[暗发布切片、契约锁边界与熔断规范](../../engineering/workflow/pr-slicing-and-circuit-breaker.md)、[testing-manual.md](../../../testing-manual.md)
+- 上游要求：[CI 控制面独立基础包需求](ci-control-plane-and-artifacts.prd.md#req-ci-pkg-001)、[PR 快速反馈与四小时完整回归][r1]、[由单一真源生成工作流与防漂移校验](ci-tiered-execution.prd.md#ci-generated-contract-jobs)、[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs)、[可信工作区缓存与分层产物](ci-tiered-execution.prd.md#ci-formal-process)、[工程遥测观测](ci-tiered-execution.prd.md#engineering-telemetry)、[架构边界检查](../../engineering/rust-governance/rust-engineering-contracts.prd.md#req-rust-002)
+- 通用流程权威：[开发流程规范](../../engineering/workflow/source-of-truth.md)、[暗发布切片、契约锁边界与熔断规范][r2]、[testing-manual.md](../../../testing-manual.md)
 
 ## 1. 问题、目标与非目标
 
@@ -31,7 +31,7 @@
 
 - **禁止一次性无回灌保护重写或未验证提前启用**：严禁脱离 Phase 1 语言中立回灌裁判一次性大爆炸重写全部 Python 脚本，亦严禁把未完成双语料回灌与 Hosted 旁路验证的 Rust 子命令、新工作流、新配置解析、编译消重或只读拦截直接挂载到 `required-gate` / `pr-boundary-gate` 生产必过路径。
 - **禁止将 `oasis7-ci` 并入根业务 Cargo Workspace 或向 Git 提交多平台编译二进制大文件**：避免业务 `Cargo.lock` 变更污染 CI 引擎、避免触发主工作区重型 Rust 构建、避免二进制大文件撑爆 Git 历史。
-- **初期不采用跨私有 Git 仓 Submodule 或远程私有 Action 载体**：避免跨仓 Token 权限、离线沙箱网络限制、本地 [`scripts/check-local.py`](../../../scripts/check-local.py) 断流及跨两仓同步死锁。
+- **初期不采用跨私有 Git 仓 Submodule 或远程私有 Action 载体**：避免跨仓 Token 权限、离线沙箱网络限制、本地 [`scripts/check-local.py`][r3] 断流及跨两仓同步死锁。
 - **不重造平行选择器或削弱 `policy_sha` 零信任边界**：复用 `#7344` / `#7471` `package_capabilities` 与 `#8646`（`#8812` / `#8818` / `#8833` / `#8663` / `#8664`）隔离合同；候选分支严禁自授边界豁免、`host_docker` 特权、跨分支写缓存或自降必跑测试覆盖。
 - **不放松上游长期性能北极星与分层终验合同**：不削弱上游 PRD 普通 PR `P95 <= 10m` 长期北极星，亦严禁剔除冷缓存样本、仅截取暖缓存子集代签总体 `P95`（`#8835` 本次 CI 拆包 `v1.0.0` 封版按标准 Runner 全样本 `P95 <= 25m` 阶段签收，后续继续渐进压缩至 `<= 10m`）；不把重型 Formal / 超长分布式套件塞回普通 `pr-fast`；不改变 `required-gate`、`Slice, Scope-Lock & Architecture Ring Gate` 及 `oasis7.ci-full-result/v1` 外部契约名。
 
@@ -112,9 +112,9 @@ flowchart TD
 ```
 
 1. **物理隔离的独立 Rust Workspace 真源与双态消费载体（零主工作区耦合、零 Git 二进制大文件膨胀）**：
-   - **独立隔离 Rust Workspace 可编辑开发真源**：在仓内建立唯一的 `oasis7-ci` Rust 可编辑源码真源（具体目录路径由 Phase 2 实施切片落定，并在根 `Cargo.toml` 的 `[workspace.exclude]` 中显式排除，**拥有独立极简 `Cargo.toml` / `Cargo.lock` 与独立构建缓存，对 58 个 `oasis7_*` 业务 Crate 保持 `0` 依赖**，核心仅使用 `serde`/`serde_json`/`toml`/`sha2` 等轻量纯数据与哈希库，冷编译 `<= 10s`）。Planner、缓存、Renderer、健康观测各子模块可在独立分支**并行用 Rust 开发并通过本地秒级定向 `cargo test --manifest-path ...` 调试合入候选真源**，业务 `Cargo.lock` 变更绝不波及引擎，遵循[并行开发规范](../../engineering/workflow/parallel-decomposition.md)。
+   - **独立隔离 Rust Workspace 可编辑开发真源**：在仓内建立唯一的 `oasis7-ci` Rust 可编辑源码真源（具体目录路径由 Phase 2 实施切片落定，并在根 `Cargo.toml` 的 `[workspace.exclude]` 中显式排除，**拥有独立极简 `Cargo.toml` / `Cargo.lock` 与独立构建缓存，对 58 个 `oasis7_*` 业务 Crate 保持 `0` 依赖**，核心仅使用 `serde`/`serde_json`/`toml`/`sha2` 等轻量纯数据与哈希库，冷编译 `<= 10s`）。Planner、缓存、Renderer、健康观测各子模块可在独立分支**并行用 Rust 开发并通过本地秒级定向 `cargo test --manifest-path ...` 调试合入候选真源**，业务 `Cargo.lock` 变更绝不波及引擎，遵循[并行开发规范][r4]。
    - **云端预烘焙静态二进制内置消费态（`0s` 编译启动）**：发版流水线以 `--locked --offline` 可复现构建产出静态/自包含 Linux 二进制固化于预制容器镜像（`ci-runtime`、`ci-rust-build`、`ci-rust-ordinary-builder`、`ci-rust-full-regression`）只读路径 `/opt/oasis7-ci/<version>/bin/oasis7-ci`（随镜像 `@sha256` 锁定），二进制与源码树 SHA-256 共同登记于 `RELEASE_MANIFEST.json`；云端 Job 直接执行预编译二进制，零编译开销、零 `sys.path` 动态脚本注入面。
-   - **本地纯文本冻结快照 + 完整离线依赖源码闭包 + 内容寻址二进制缓存消费态（[`scripts/check-local.py`](../../../scripts/check-local.py) 免重编译、跨平台冷离线可自举）**：仓内只读冻结目录 `third_party/oasis7-ci/` **提交纯文本锁定 Rust 发行源码快照、独立 `Cargo.lock`、完整传递第三方依赖源码闭包（如 `cargo vendor` 产出的依赖源码树、`.cargo-checksum.json` 完整性校验元数据及 `.cargo/config.toml` 本地源替换配置，全部纳入 `RELEASE_MANIFEST.json` 的 `source_tree_sha256` 统一锁定）与 `RELEASE_MANIFEST.json`，严禁将多平台 ELF/Mach-O/PE 编译二进制大文件提交进 Git 历史**。本地执行 `check-local.py` 时，薄启动器优先命中按 `(ci_version, source_tree_sha256, host_triple)` 校验的预编译发行二进制或本地内容寻址缓存二进制（热命中启动 `< 10ms`）；在升版首次且无预编译二进制、无 Cargo registry/git 缓存且完全禁网的冷离线环境下，**宿主前置条件仅为已预装仓库受支持的 Rust/Cargo 工具链（`rustc` + `cargo`）与宿主系统链接器**，无需任何外部网络拉取即可针对该极简独立 Rust Workspace 执行单次 `--locked --offline` 干净自举（`<= 10s`，**绝不触碰主业务 Workspace 或重型业务 `target/`**）。
+   - **本地纯文本冻结快照 + 完整离线依赖源码闭包 + 内容寻址二进制缓存消费态（[`scripts/check-local.py`][r3] 免重编译、跨平台冷离线可自举）**：仓内只读冻结目录 `third_party/oasis7-ci/` **提交纯文本锁定 Rust 发行源码快照、独立 `Cargo.lock`、完整传递第三方依赖源码闭包（如 `cargo vendor` 产出的依赖源码树、`.cargo-checksum.json` 完整性校验元数据及 `.cargo/config.toml` 本地源替换配置，全部纳入 `RELEASE_MANIFEST.json` 的 `source_tree_sha256` 统一锁定）与 `RELEASE_MANIFEST.json`，严禁将多平台 ELF/Mach-O/PE 编译二进制大文件提交进 Git 历史**。本地执行 `check-local.py` 时，薄启动器优先命中按 `(ci_version, source_tree_sha256, host_triple)` 校验的预编译发行二进制或本地内容寻址缓存二进制（热命中启动 `< 10ms`）；在升版首次且无预编译二进制、无 Cargo registry/git 缓存且完全禁网的冷离线环境下，**宿主前置条件仅为已预装仓库受支持的 Rust/Cargo 工具链（`rustc` + `cargo`）与宿主系统链接器**，无需任何外部网络拉取即可针对该极简独立 Rust Workspace 执行单次 `--locked --offline` 干净自举（`<= 10s`，**绝不触碰主业务 Workspace 或重型业务 `target/`**）。
 2. **业务专属断言归位原则**：凡绑定具体业务模块源码片段或特定补丁包语义的检查（如 `cargo-dev-architecture.py` 内 `_RUNTIME_SEED_REFERENCES` 及 `scripts/ci-prepare-linux-gateway-{rustls,h2}-fixtures.py`），迁回对应业务 Crate `tests/`，随普通受影响包增量跑测。
 
 ### 4.2 五类控制面资产所有权与切片保护矩阵
@@ -234,7 +234,7 @@ flowchart TD
 2. **30 GB 缓存池配额守卫**：维持 `CI_CACHE_REPOSITORY_BUDGET_BYTES = 30000000000` 与 `2.5 GiB` 轮换余量，清退无 Writer 历史家族并按活跃镜像代数自动回收休眠缓存。
 3. **生产过渡开关 TTL 退场与总维护成本约束**：
    - 生产引擎过渡开关必须登记 `{flag, target_version, retire_by_version, introduced_pr}`，全仓同时存活过渡开关硬上限 **`<= 3` 个**，满两个正式小版本即强制退场（历史回灌样本的老格式适配严禁滞留生产 Planner，统一收敛至回灌测试侧适配层）；
-   - **以全仓完整成本与开发流转衡量真实收益**：沿用 [CI 瘦身治理四维评估矩阵](ci-slimming-and-retirement-governance.md#evaluation-matrix)的全 Runner 池口径，防止仅将算力消耗和排障等待从日常 PR 转移到引擎发版流水线；独立 Rust 引擎 Workspace 必须严控第三方依赖体积（冷自举编译 `<= 10s`），复杂度按完整迁移后的净结果评估，统一受门禁 `R6` 约束。
+   - **以全仓完整成本与开发流转衡量真实收益**：沿用 [CI 瘦身治理四维评估矩阵][r5]的全 Runner 池口径，防止仅将算力消耗和排障等待从日常 PR 转移到引擎发版流水线；独立 Rust 引擎 Workspace 必须严控第三方依赖体积（冷自举编译 `<= 10s`），复杂度按完整迁移后的净结果评估，统一受门禁 `R6` 约束。
 
 ---
 
@@ -253,7 +253,7 @@ flowchart TD
 
 ### 9.2 统一性能遥测统计口径与样本充足度守卫
 
-严格对齐 [CI 分级执行 PRD 统计口径](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) 与 GitHub Actions `workflow-runs` API 字段语义：
+严格对齐 [CI 分级执行 PRD 统计口径][r1] 与 GitHub Actions `workflow-runs` API 字段语义：
 
 1. **端到端计时起止点（`created_at` 起算）**：固定从**当前 `source_sha`（PR 最新推送 `HEAD`）对应 workflow run 的创建时间 `created_at`** 起（完整涵盖启动前等待与排队，不用可能漏计启动前排队或受重跑重置的 `run_started_at`），至该 `source_sha` 最终 **`required-gate.completed_at`** 止；排队等待、执行阶段耗时与 `rerun` 分布另列展示。
 2. **强制分层维度与冷暖缓存总体纳入规则**：按 ① **Runner 类型**（标准 `ubuntu-24.04` vs `oasis7-priority-linux`，时延终验仅认标准 Runner）；② **变更范围类别**（`docs-only`、`ordinary-code-pr`、`cross-workspace-full-pr`，不用纯文档稀释代码 PR 分位数）；③ **执行尝试**（`attempt=1` vs `rerun`）；④ **终态结果**（`success` vs `failure`/`cancelled`/`superseded`，失败到结论耗时单列以免早失败拉低成功 P95）；⑤ **缓存冷暖态**（`warm_hit` vs `cold_miss`）输出。**自然观测窗内的所有普通成功样本（同时包含 `warm_hit` 与任何实际发生的 `cold_miss`）均无裁剪合并计入总体成功反馈 `P95`（`v1.0.0` 封版准出 `P95 <= 25m` / 长期北极星 `P95 <= 10m`），冷暖分层仅用于归因解释，严禁剔除冷缓存运行只截取暖缓存子集；同时当连续完整自然窗口实现 `100%` 暖缓存命中（`warm_hit >= 1` 且自然 `cold_miss == 0`）时，直接满足总体样本资格（不得要求人为制造冷缓存脱靶）**。
@@ -265,7 +265,7 @@ flowchart TD
 
 ### 10.1 三步暗发布与按子命令渐进 Rust 化铁律（未验证通过严禁启用）
 
-所有拆分与 Rust 引擎迁移严格遵循[暗发布切片规范](../../engineering/workflow/pr-slicing-and-circuit-breaker.md)与[并行开发规范](../../engineering/workflow/parallel-decomposition.md)：**依托 Phase 1 语言中立 JSON 双语料回灌裁判，按 CLI 子命令逐个用独立 Rust Workspace 等价实现，每项子能力必须依次跨越以下三步状态机，绝不允许一次性无保护重写、边开发边启用或多能力捆绑同时切流**：
+所有拆分与 Rust 引擎迁移严格遵循[暗发布切片规范][r2]与[并行开发规范][r4]：**依托 Phase 1 语言中立 JSON 双语料回灌裁判，按 CLI 子命令逐个用独立 Rust Workspace 等价实现，每项子能力必须依次跨越以下三步状态机，绝不允许一次性无保护重写、边开发边启用或多能力捆绑同时切流**：
 
 1. **Step 1 — 暗落盘默认关闭（Dark / Unwired Landing）**：Rust 子命令与适配切片合入 `main` 时一律处于**未接线或开关默认 `false` 状态**；现行已验证的生产工作流与稳定基线保持 **100% 唯一生效裁决权**，新代码不参与 `required-gate` 阻断、不写生产共享缓存、不阻塞日常业务 PR。
 2. **Step 2 — 离线双语料回灌 + Hosted 旁路影子实证（Offline Replay & Non-Blocking Shadow Verification）**：在独立候选流水线跑完双语料回灌对账（`R4`，对照现行生效基线与独立义务对账器，含代表样本真实 Cargo/Hosted 容器构建跑测），并在 Hosted 环境通过**只读非阻断旁路影子对账（Shadow Diff / Advisory，零合并否决权、零缓存写入）或 `candidate-full` 受控运行**逐字段核验等价性，拿齐零漏测、零误拦、性能与总成本不恶化的实测证据。
@@ -299,7 +299,7 @@ flowchart TD
    - **双语料与材料保全**：**永久精选集**（含 `#8630` 等严重缺陷样本，配齐可离线复现的最小保全材料；历史输入格式归一由回灌测试侧承担，不阻碍生产过渡分支退场）+ **发版前滚动最近 100 个已合入 PR**；**任何无法重放或材料/证据缺失的样本一律记为 `incomplete_coverage`（不计入通过）**；
    - **独立义务对账、两级执行成本记录与业务独立性正负例**：同源输入下通过语言中立 JSON 契约对比稳定版与候选 Rust `oasis7-ci` 输出，由独立义务对账器核验覆盖、车道、失败传播、编译量与 `scope=full` 回退率（100% 离线对账 + 风险代表样本真实 Cargo/Hosted 构建跑测，并分列两级执行耗时与 Runner 消耗）；同时自动验证**“只改合法普通非 Cargo 路由单 PR 通过”、“两个互不冲突包各自修改配置/代码或拆包独立单 PR 合入（零前置微 PR、零 YAML 漂移、无需等待 `CI-Release`）”**正例，以及候选企图自降验证义务或逆向越界的拒绝负例。
 5. **R5 五类控制面分权、静态投影 `< 1s` 防篡改与跨载体/跨版本升级回滚准入门禁**：验证日常业务切片、受控 `Chore`（维护非生成工作流/独立 Rust 引擎真源）与 `[Slice: CI-Release]` 严格符合 §4.2 与 §7.1/§7.2 权限边界；日常/受控 `Chore` PR 执行仅绑定 `static_policy_projection` 的 `< 1s` `verify-workflows --check`；每次 `CI-Release` 必测按目标载体分派的 `v_base -> v_next` 受信沙箱准入与 `v_next -> v_base` 单 Commit 回滚兼容性（**含迁移窗及 `v1.0.0` 回退窗口内的 `Python v0.x <-> Rust 首发版本/v1.0.0` 双向升级与回退演练**）。
-6. **R6 开发流转、全仓完整成本与维护负担三视角棘轮（复用既有遥测回执与瘦身治理口径，零新增重型治理系统）**：在固定对比窗口内相对 Phase 1 基线持续核验三个视角：① **开发流转**：标准包演进所需额外治理前置 PR 数（目标 `0`）、业务是否等待 `CI-Release` 及引擎候选就绪至发版等待时长；② **全仓完整成本与摊销值**：按 [CI 瘦身治理全 Runner 池口径](ci-slimming-and-retirement-governance.md#evaluation-matrix)汇总同一窗口内**普通 PR + 引擎开发/发版/回灌 + 镜像与缓存 Writer + 周期 `periodic-full`/`candidate-full`** 的全部实际计费消耗（含失败、取消与重跑），同时报告**窗口总量**与**每合入普通代码 PR 摊销成本**；③ **维护负担与轻量自举预算**：持续跟踪真实缺陷拦截、自锁/环境假失败率、Tier 0 自检墙钟（`<= 45s`）、**独立 Rust `oasis7-ci` 离线冷自举编译耗时（`<= 10s`）**与唯一权威 Planner / `<= 3` 过渡开关 TTL；完整迁移后净代码量与主干纯 CI 修补提交占比（`< 2%` 作为辅助观察指标，不单独代签降本或结项）列为辅助结构诊断。
+6. **R6 开发流转、全仓完整成本与维护负担三视角棘轮（复用既有遥测回执与瘦身治理口径，零新增重型治理系统）**：在固定对比窗口内相对 Phase 1 基线持续核验三个视角：① **开发流转**：标准包演进所需额外治理前置 PR 数（目标 `0`）、业务是否等待 `CI-Release` 及引擎候选就绪至发版等待时长；② **全仓完整成本与摊销值**：按 [CI 瘦身治理全 Runner 池口径][r5]汇总同一窗口内**普通 PR + 引擎开发/发版/回灌 + 镜像与缓存 Writer + 周期 `periodic-full`/`candidate-full`** 的全部实际计费消耗（含失败、取消与重跑），同时报告**窗口总量**与**每合入普通代码 PR 摊销成本**；③ **维护负担与轻量自举预算**：持续跟踪真实缺陷拦截、自锁/环境假失败率、Tier 0 自检墙钟（`<= 45s`）、**独立 Rust `oasis7-ci` 离线冷自举编译耗时（`<= 10s`）**与唯一权威 Planner / `<= 3` 过渡开关 TTL；完整迁移后净代码量与主干纯 CI 修补提交占比（`< 2%` 作为辅助观察指标，不单独代签降本或结项）列为辅助结构诊断。
 
 ---
 
@@ -323,3 +323,9 @@ flowchart TD
 
 ### 残余风险与缓解边界
 - **底层高扇出包物理编译耦合**：即使 CI 控制面完全固化为独立 Rust 基础包，`oasis7_wasm_abi`、`oasis7_proto` 与 `oasis7_domain_types` 的源码变更在物理上仍需重编大量下游 Rust 单元。本设计通过热缓存同源配对与单 PR 无摩擦拆包将跨仓慢路径封顶在 `<= 22m`，进一步压缩编译量仍需配合业务侧底层协议 Trait/DTO 解耦（如 `#8242` / `#8398` / `#8828`）。
+
+[r1]: ci-tiered-execution.prd.md#ci-fast-pr-periodic-full
+[r2]: ../../engineering/workflow/pr-slicing-and-circuit-breaker.md
+[r3]: ../../../scripts/check-local.py
+[r4]: ../../engineering/workflow/parallel-decomposition.md
+[r5]: ci-slimming-and-retirement-governance.md#evaluation-matrix

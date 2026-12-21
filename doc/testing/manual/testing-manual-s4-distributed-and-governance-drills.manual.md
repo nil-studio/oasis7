@@ -21,6 +21,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_net --lib
 env -u RUSTC_WRAPPER cargo test -p oasis7_proto --lib distributed_bft
 env -u RUSTC_WRAPPER cargo test -p oasis7_consensus_tendermint --lib tendermint_v1
 env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib node_bft
+env -u RUSTC_WRAPPER cargo test -p oasis7_node_replication --lib node_bft
 env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib node_bft_integration_tests::node_runtime_needs_quorum_and_late_fourth_node_catches_up_then_reopens -- --exact --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib four_node_runtime_commits_and_replays_through_real_execution_drivers -- --test-threads=1
 ```
@@ -38,6 +39,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib governance_bft_parent --
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib candidate_projection -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_protected_bft_legacy --lib protected_bft_v2 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib node_bft_v2 -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test -p oasis7_node_replication --lib node_bft_v2 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib driver_bft_v2 -- --test-threads=1
 ```
 
@@ -76,6 +78,7 @@ env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_re
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_bft_header_cli -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_runtime --lib governance_bft_parent -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_node --lib node_bft_v2 -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test --locked -p oasis7_node_replication --lib node_bft_v2 -- --test-threads=1
 ```
 
 Every filter must select tests. The new `execution_tests` and `cli_execution_tests` are actual World cases: restore the independently qualified wire-3 H, execute a nonempty private action, verify separately signed header QCs and advance multiple actual heights. A self-consistent wrong execution root signed by a real quorum must pass protocol authentication and fail deterministic execution. The CLI test replays private history before preview, compares against independently driven execution, rejects mixed inputs, permissive files and symlinks, and checks no ledger or committed receipt is created. Private input canaries are checked inside the decoded payload and against encoded raw-input leakage; ASCII-only search over a CBOR integer vector is insufficient.
@@ -121,6 +124,7 @@ Trace refs: `O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46`; `O7-REQ-0bb14512-622e
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_consensus --lib tendermint_v3 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_protected_bft --lib protected_bft_v3 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_node --lib bft_v3 -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test --locked -p oasis7_node_replication --lib bft_v3 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_read_node_private -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib node_execution_tests -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_read -- --test-threads=1

@@ -15,7 +15,7 @@ Launcher 后端是 `viewer` / `pure_api` 路径的本地交付与控制支撑，
 
 | 上游 requirement / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| [配置真值与恢复](game-client-launcher-guided-configuration-and-usability.prd.md#launcher-config-draft-truth) | Restore、dirty 与最近成功画像按实际接受/运行配置归属 | [草稿与确认设计](#launcher-config-draft-design) | Launcher 控制面、native 文件与 Web storage、QA | 不建立新画像产品或改运行中进程 |
+| [配置真值与恢复][r1] | Restore、dirty 与最近成功画像按实际接受/运行配置归属 | [草稿与确认设计][r2] | Launcher 控制面、native 文件与 Web storage、QA | 不建立新画像产品或改运行中进程 |
 | Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；[REQ-ENTRY-LAUNCH-001 / AC](../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001) | 配置/接受/运行的真实阶段与已有下一步在 Launcher 上优先可读 | [层级与主操作](#launcher-uiux-hierarchy) | 视觉 owner、Launcher 实现与 QA | 本行是配置与结果的表现子义务，不代整项本地会话或世界结果 |
 | Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[REQ-ENTRY-MODE-002 / AC](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002) | 失败原因与真实恢复/返回动作在适用 native/Web、双语、窄屏及键盘下可读可达 | [响应式与输入](#launcher-uiux-responsive) | 视觉 owner、平台输入与可访问性适配 | 本行是已有失败/恢复的交互子义务；静态稿不证明实际平台或辅助技术通过 |
 | Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；[REQ-ENTRY-LAUNCH-001 / AC](../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001) | 以可编辑目标稿和具体方法交接配置阶段/本次请求结果的表现 | [交付物](#launcher-uiux-deliverables) | game_visual_interaction_designer；viewer_engineer；qa_engineer | 本行是配置结果界面的制作交接子义务；稿件不替代整项实现或运行证据 |
@@ -48,14 +48,14 @@ Launcher 后端是 `viewer` / `pure_api` 路径的本地交付与控制支撑，
 <a id="launcher-config-draft-design"></a>
 ### 草稿、确认配置与成功画像
 
-本节实现[配对 PRD 的配置真值要求](game-client-launcher-guided-configuration-and-usability.prd.md#launcher-config-draft-truth)。当前源中的局部状态不足以证明“最近成功”；以下为目标合同。
+本节实现[配对 PRD 的配置真值要求][r1]。当前源中的局部状态不足以证明“最近成功”；以下为目标合同。
 
 1. 保留独立编辑态与控制面确认态。输入或 Restore 改变编辑态；normalize 后按同一相等性规则判断未确认差异。普通 poll 只更新确认态，不能抹掉 dirty 草稿。
 2. last-successful 绑定已接受配置与对应成功运行实例，不从渲染帧的 `self.config` 或全局 Running 取值。确认不足时保留之前画像。
 3. 控制面接受本次提交配置后再合并编辑状态；提交后又编辑出的新草稿不被旧回应清除。native/Web 保持相同语义，各自报告文件/storage 失败。
 4. Autofill 的候选来自真实 game binary 位置或显式选择，并复用启动预检；launcher GUI 自身不是 game fallback。
 
-复用 C1 Restore→旧快照、C2 Running A→dirty B→接受 C 和 L5 缺 game 而 GUI 存在的原场景，经真实 handler、poll 与 native/Web storage 验证，具体步骤见[验收方法](../../testing/manual/launcher-guided-uiux-acceptance.manual.md#launcher-uiux-02)。
+复用 C1 Restore→旧快照、C2 Running A→dirty B→接受 C 和 L5 缺 game 而 GUI 存在的原场景，经真实 handler、poll 与 native/Web storage 验证，具体步骤见[验收方法][r3]。
 
 <a id="launcher-uiux-hierarchy"></a>
 ## 5. 信息层级与主要旅程
@@ -171,7 +171,7 @@ SVG 使用可编辑文字和矢量形状；颜色来自本专题目标与原 Lau
 
 | 上游 requirement / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 验证方法、test/manual source 与环境 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [配置真值与恢复](game-client-launcher-guided-configuration-and-usability.prd.md#launcher-config-draft-truth) | [草稿与确认](#launcher-config-draft-design) | C1/C2/L5 真实 handler/poll/storage | [LG-02](../../testing/manual/launcher-guided-uiux-acceptance.manual.md#launcher-uiux-02)；按该方法分别固定 native/Web 与输入 | 配置与存储前后值 | planned；不证明世界或 provider 可用 |
+| [配置真值与恢复][r1] | [草稿与确认][r2] | C1/C2/L5 真实 handler/poll/storage | [LG-02][r3]；按该方法分别固定 native/Web 与输入 | 配置与存储前后值 | planned；不证明世界或 provider 可用 |
 | Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；[REQ-ENTRY-LAUNCH-001 / AC](../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001) | [层级](#launcher-uiux-hierarchy) | 配置/结果的正常入口、当前原因与已有 CTA | [LG-01](../../testing/manual/launcher-guided-uiux-acceptance.manual.md#launcher-uiux-01)；按该方法分别固定 native/Web 与输入 | 源/稿/实际操作对照 | planned；静态不证明实际 native/Web 或整项会话 |
 | Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[REQ-ENTRY-MODE-002 / AC](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002) | [响应式](#launcher-uiux-responsive) | 失败原因/恢复动作在双语、尺寸、键盘、IME、焦点下可读可达 | [LG-05](../../testing/manual/launcher-guided-uiux-acceptance.manual.md#launcher-uiux-05)；按该方法分别固定 native/Web 与输入 | 实际尺寸与操作/焦点序列 | planned；辅助技术按实际环境分别验，不代整项入口恢复 |
 | Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；[REQ-ENTRY-LAUNCH-001 / AC](../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001) | [交付物](#launcher-uiux-deliverables) | 配置结果表现的可编辑源、渲染及真实功能区分 | [LG-01](../../testing/manual/launcher-guided-uiux-acceptance.manual.md#launcher-uiux-01)；按该方法分别固定 native/Web 与输入 | SVG/XML/render 与源定位 | planned；不是运行截图或完整状态穷尽 |
@@ -192,3 +192,7 @@ SVG 使用可编辑文字和矢量形状；颜色来自本专题目标与原 Lau
 主要实施风险是旧 Running 被用于保存新草稿、返回快照抹去本次拒绝、过期 poll 恢复旧 Ready、窗口最小尺寸和键盘焦点不可达。对应方法必须经过真实 handler 与表面，不只构造最终状态。缺配置/实例关联时先显示未确认，不能用展示计算代替技术 owner 修复。
 
 本交付补齐 guided 配置与状态的 UIUX 目标；LLM 设置、转账、反馈、Explorer、Peers 的完整内部界面及 pure_api 正式玩家流程仍沿各自专业设计。实际接线、所有适用平台/辅助技术、真实运行和非作者理解证据尚未取得，状态保持与对应产品卡一致。
+
+[r1]: game-client-launcher-guided-configuration-and-usability.prd.md#launcher-config-draft-truth
+[r2]: #launcher-config-draft-design
+[r3]: ../../testing/manual/launcher-guided-uiux-acceptance.manual.md#launcher-uiux-02

@@ -130,9 +130,9 @@ Action/Event 从 envelope/ctx.stage 输入，按 instance_id 确定排序/隔离
 ### 状态、事务与持久化
 reducer state/new_state、module instance/registry、scheduler wake、pending effect 是不同持久事实；输入输出是候选，Kernel apply 后才为 canonical。目标统一 buffer 同时 prepare module state、费用、effects/emits、allocator/queue/journal/consensus，publish 前不改 live state；当前 direct/trusted 和 governed proposal typed stages 已有有界保证，step cloned boundary/其他生命周期/receipt/outbox/generation 整体仍 partial。事务失败不能消费 queue/费用/ID，infrastructure failure 不伪装业务拒绝。
 
-持久化用 [root generation/replay 合同](../design.md#runtime-pending-design) 及 ModuleStore integrity；replay 原事件/state 不重新调用 LLM，外部 effect 由目标 durable outbox postcommit 投递。通用 signed pending/lineage/service schemas 未完成，现有 effect queue 不能代签。
+持久化用 [root generation/replay 合同][r1] 及 ModuleStore integrity；replay 原事件/state 不重新调用 LLM，外部 effect 由目标 durable outbox postcommit 投递。通用 signed pending/lineage/service schemas 未完成，现有 effect queue 不能代签。
 
-LLM observation/decision/provider/context/memory/goal 依赖原 cognition/harness authority，推理失败/accepted acknowledgement 不产生世界效果。消费者受 [pending](../design.md#runtime-pending-design)、[lineage](../design.md#runtime-lineage-design)、[service](../design.md#runtime-recovery-design)、[world scope](../design.md#runtime-world-scope-design) 约束，只以 committed receipt 改结论，本节不新增 DTO/UI。
+LLM observation/decision/provider/context/memory/goal 依赖原 cognition/harness authority，推理失败/accepted acknowledgement 不产生世界效果。消费者受 [pending][r1]、[lineage](../design.md#runtime-lineage-design)、[service](../design.md#runtime-recovery-design)、[world scope](../design.md#runtime-world-scope-design) 约束，只以 committed receipt 改结论，本节不新增 DTO/UI。
 
 <a id="rule-plan-run"></a>
 ### 普通 Tick 内如何串联多个 WASM 模块（目标）
@@ -235,7 +235,7 @@ LLM observation/decision/provider/context/memory/goal 依赖原 cognition/harnes
 <a id="module-tick-journal-replay"></a>
 ### 成功 module tick 的 journal 结果与恢复
 
-本节承接 [journal suffix 恢复需求](../prd.md#runtime-journal-suffix-recovery) 与
+本节承接 [journal suffix 恢复需求][r2] 与
 [WASM tick ABI](../wasm/wasm-interface.md#wasm-tick-journal-replay)。审读基线为
 `27db6f894bd106e9a4fee9ee3062cd8fd86e1056`：成功 tick 已暂存并发布 schedule，
 snapshot 已携带 schedule，但其 wake/clear 尚无完整的 WorldJournal 结果记录。
@@ -246,7 +246,7 @@ snapshot 已携带 schedule，但其 wake/clear 尚无完整的 WorldJournal 结
 
 每次成功 tick 必须产生一条宿主拥有的 canonical 调度结果。记录沿用所属世界及
 WorldJournal 的 event id/era、logical time 与顺序约束，不新增 guest `ModuleOutput`
-字段；具体宿主事件编码随 [版本与旧历史合同](../design.md#runtime-journal-suffix-compatibility)
+字段；具体宿主事件编码随 [版本与旧历史合同][r3]
 冻结。最小语义如下，不能从 trace 字符串或 `new_state` 猜测其中任何结果：
 
 | 信息 | 约束 |
@@ -279,7 +279,7 @@ replay 从 C 的完整 schedule 出发，按 canonical 顺序读取结果，校�
 证据缺失，不能据此推定 suspend、每 tick wake 或从旧 state 反推。缺字段的 snapshot
 也不能靠 serde 默认空 map 证明所有实例已 suspend。能否从完整基线及保留记录恢复、
 缺记录区间的拒绝/诊断读取、新旧 reader 激活边界，统一依
-[旧历史兼容合同](../design.md#runtime-journal-suffix-compatibility)，不重写历史 bytes。
+[旧历史兼容合同][r3]，不重写历史 bytes。
 
 <a id="module-tick-journal-replay-validation"></a>
 #### 有界验证映射
@@ -313,12 +313,12 @@ replay 路径设置 sandbox 调用为零的断言。mock 的局部 route 测试�
 | 上游 requirement / acceptance | 具体 obligation 与条件 | 本设计条款 | 外部 owner / dependency | 排除或未覆盖 |
 | --- | --- | --- | --- | --- |
 | Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96 [普通 Tick 自治规则](../prd.md#runtime-autonomous-tick-rule) | 独立步骤可并行，按计划验收，预算覆盖整轮，失败不交付队首。 | [计划执行](#rule-plan-run) | Runtime 调度，WASM 受限执行，领域终端与执行桥校验。 | 无跨阶段临时依赖、递归调用或生产启用。 |
-| [条款](../prd.md#runtime-deterministic-acceptance) | hash load/CBOR/limits/pure-state/output/cap/policy/instance排序，missing/mismatch零业务效果 | [设计](#integration-module-boundary) | WASM ABI/executor；runtime Kernel | cache/ModuleCallFailed不等于durable receipt |
-| [条款](../prd.md#runtime-version-acceptance) | 历史governing version/artifact输入不可由cache/client选择 | [设计](#integration-module-boundary) | WASM compatibility与P2P proof | activation历史未proved |
-| [条款](../prd.md#runtime-pending-acceptance) | LLM/effect候选不等于world effect，no recall replay及pending真实处置 | [设计](#integration-state-persistence) | Agent cognition/harness；P2P/consumer | 通用pending DTO未落地 |
-| [条款](../prd.md#module-store-persistence-and-recovery-contract) | module state/registry/artifact/cache完整 hydration，mixed generation拒绝 | [设计](#integration-state-persistence) | runtime storage；WASM identity | whole root/outbox仍partial |
-| [journal suffix recovery](../prd.md#runtime-journal-suffix-recovery) | 成功 tick 的稳定实例、消费与最终 wake/clear 同批记录；较早 C 加非空 suffix 恢复及续跑等价 | [调度结果合同](#module-tick-journal-replay) | runtime journal/reducer；WASM executor；QA；共用兼容合同 | target；不改变 guest ABI、失败策略或签名/共识 |
-| [条款](../governance/zero-trust-governance-receipt-hardening-2026-02-26.prd.md#retained-active-hardening-contract-与历史-provenance) | wrapper与explicit finality API区分，ordered module→manifest→Applied | [设计](#integration-governance-api) | runtime governance；P2P finality；WASM | 历史两参数spelling非current API |
+| [条款][r4] | hash load/CBOR/limits/pure-state/output/cap/policy/instance排序，missing/mismatch零业务效果 | [设计][r5] | WASM ABI/executor；runtime Kernel | cache/ModuleCallFailed不等于durable receipt |
+| [条款][r6] | 历史governing version/artifact输入不可由cache/client选择 | [设计][r5] | WASM compatibility与P2P proof | activation历史未proved |
+| [条款][r7] | LLM/effect候选不等于world effect，no recall replay及pending真实处置 | [设计][r8] | Agent cognition/harness；P2P/consumer | 通用pending DTO未落地 |
+| [条款][r9] | module state/registry/artifact/cache完整 hydration，mixed generation拒绝 | [设计][r8] | runtime storage；WASM identity | whole root/outbox仍partial |
+| [journal suffix recovery][r2] | 成功 tick 的稳定实例、消费与最终 wake/clear 同批记录；较早 C 加非空 suffix 恢复及续跑等价 | [调度结果合同](#module-tick-journal-replay) | runtime journal/reducer；WASM executor；QA；共用兼容合同 | target；不改变 guest ABI、失败策略或签名/共识 |
+| [条款][r10] | wrapper与explicit finality API区分，ordered module→manifest→Applied | [设计](#integration-governance-api) | runtime governance；P2P finality；WASM | 历史两参数spelling非current API |
 
 ### 11.1 验证映射表
 
@@ -327,9 +327,20 @@ replay 路径设置 sandbox 调用为零的断言。mock 的局部 route 测试�
 | 上游 requirement / acceptance | 本设计条款 | 独立 obligation / 条件 | 验证 source / ID、层级及候选环境 | 证据目标 | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
 | Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96 [普通 Tick 自治规则](../prd.md#runtime-autonomous-tick-rule) | [计划执行](#rule-plan-run) | [组合对照](#rule-plan-example)、[整轮容量](#rule-plan-performance)及[折旧恢复](#factory-wear-integration)同时成立。 | Linux Release 扩展[执行事务回归](../../../crates/oasis7_runtime/src/tests/execution_transaction_regressions.rs)及[折旧测试](../../../crates/oasis7_runtime/src/world/paged_tick_factory_depreciation_tests.rs)，同输入用真实 Worker 做串并行、预算临界值及故障注入对照。 | 顺序、逐批用量、结果与根、整轮时延和内存峰值。 | 待实现并实测。 |
-| [条款](../prd.md#runtime-deterministic-acceptance) | [设计](#integration-module-boundary) | hash load/CBOR/limits/pure-state/output/cap/policy/instance排序，missing/mismatch零业务效果 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/modules_permissions_policy_hooks.rs)；required 局部 permit/deny/context hash；target同manifest/parent输出越限/pure-state拒绝和全部stage/default/subscription invalid，记录root/fee/event | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | cache/ModuleCallFailed不等于durable receipt |
-| [条款](../prd.md#runtime-version-acceptance) | [设计](#integration-module-boundary) | 历史governing version/artifact输入不可由cache/client选择 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/module_action_loop_release_controls.rs)；full target activation窗口+missing历史工件，局部release control定义，不执行 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | activation历史未proved |
-| [条款](../prd.md#runtime-pending-acceptance) | [设计](#integration-state-persistence) | LLM/effect候选不等于world effect，no recall replay及pending真实处置 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/execution_transaction_regressions.rs)；required局部queue/ingest rollback；target provider outage/restart/replay无调用/费用/效果及committed-only consumer | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 通用pending DTO未落地 |
-| [条款](../prd.md#module-store-persistence-and-recovery-contract) | [设计](#integration-state-persistence) | module state/registry/artifact/cache完整 hydration，mixed generation拒绝 | [现行 manual](../../../testing-manual.md)；精确局部 source ../../../crates/oasis7_runtime/src/world/module_store_load_transaction_regressions.rs（定义/入口，非执行证据）；required late record/missing/tamper/no-store兼容局部定义；full target generation/crash/历史binding | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | whole root/outbox仍partial |
-| [journal suffix recovery](../prd.md#runtime-journal-suffix-recovery) | [调度结果合同](#module-tick-journal-replay) | wake/clear、Pure/无 state、双实例、费用、原子性、兼容与恢复后续跑 | [现有 tick 事务测试](../../../crates/oasis7_runtime/src/tests/module_tick_routing_transaction_regressions.rs) 扩展本页 TICK-JOURNAL-01..05；required、真实 WASM 与既有 rollback v2 入口；同候选 C<T 非空 suffix | planned/未运行；schedule 与调用序列、journal、费用、状态及结构化拒绝的对照 | 已有 live/mock/T snapshot 用例不证明该矩阵，整体仍 partial |
-| [条款](../governance/zero-trust-governance-receipt-hardening-2026-02-26.prd.md#retained-active-hardening-contract-与历史-provenance) | [设计](#integration-governance-api) | wrapper与explicit finality API区分，ordered module→manifest→Applied | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/governance.rs)；required governance_policy_blocks_local_apply_proposal_path 定义；target复核调用边界/invalid certificate零部分apply | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 历史两参数spelling非current API |
+| [条款][r4] | [设计][r5] | hash load/CBOR/limits/pure-state/output/cap/policy/instance排序，missing/mismatch零业务效果 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/modules_permissions_policy_hooks.rs)；required 局部 permit/deny/context hash；target同manifest/parent输出越限/pure-state拒绝和全部stage/default/subscription invalid，记录root/fee/event | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | cache/ModuleCallFailed不等于durable receipt |
+| [条款][r6] | [设计][r5] | 历史governing version/artifact输入不可由cache/client选择 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/module_action_loop_release_controls.rs)；full target activation窗口+missing历史工件，局部release control定义，不执行 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | activation历史未proved |
+| [条款][r7] | [设计][r8] | LLM/effect候选不等于world effect，no recall replay及pending真实处置 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/execution_transaction_regressions.rs)；required局部queue/ingest rollback；target provider outage/restart/replay无调用/费用/效果及committed-only consumer | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 通用pending DTO未落地 |
+| [条款][r9] | [设计][r8] | module state/registry/artifact/cache完整 hydration，mixed generation拒绝 | [现行 manual](../../../testing-manual.md)；精确局部 source ../../../crates/oasis7_runtime/src/world/module_store_load_transaction_regressions.rs（定义/入口，非执行证据）；required late record/missing/tamper/no-store兼容局部定义；full target generation/crash/历史binding | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | whole root/outbox仍partial |
+| [journal suffix recovery][r2] | [调度结果合同](#module-tick-journal-replay) | wake/clear、Pure/无 state、双实例、费用、原子性、兼容与恢复后续跑 | [现有 tick 事务测试](../../../crates/oasis7_runtime/src/tests/module_tick_routing_transaction_regressions.rs) 扩展本页 TICK-JOURNAL-01..05；required、真实 WASM 与既有 rollback v2 入口；同候选 C<T 非空 suffix | planned/未运行；schedule 与调用序列、journal、费用、状态及结构化拒绝的对照 | 已有 live/mock/T snapshot 用例不证明该矩阵，整体仍 partial |
+| [条款][r10] | [设计](#integration-governance-api) | wrapper与explicit finality API区分，ordered module→manifest→Applied | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/governance.rs)；required governance_policy_blocks_local_apply_proposal_path 定义；target复核调用边界/invalid certificate零部分apply | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 历史两参数spelling非current API |
+
+[r1]: ../design.md#runtime-pending-design
+[r2]: ../prd.md#runtime-journal-suffix-recovery
+[r3]: ../design.md#runtime-journal-suffix-compatibility
+[r4]: ../prd.md#runtime-deterministic-acceptance
+[r5]: #integration-module-boundary
+[r6]: ../prd.md#runtime-version-acceptance
+[r7]: ../prd.md#runtime-pending-acceptance
+[r8]: #integration-state-persistence
+[r9]: ../prd.md#module-store-persistence-and-recovery-contract
+[r10]: ../governance/zero-trust-governance-receipt-hardening-2026-02-26.prd.md#retained-active-hardening-contract-与历史-provenance
