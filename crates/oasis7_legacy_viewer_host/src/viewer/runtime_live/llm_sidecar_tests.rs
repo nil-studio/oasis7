@@ -346,6 +346,60 @@ fn service_shadow_requires_projection_and_excludes_the_offline_snapshot() {
 }
 
 #[test]
+fn player_preflight_and_chat_skip_offline_shadow_and_preserve_service_fencing() {
+    let _guard = crate::viewer::runtime_live::canonical_runtime_provider_env_lock()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _env = ProviderEnvSnapshot::capture(&[
+        "OASIS7_AGENT_PROVIDER_MODE",
+        VIEWER_AGENT_DECISION_SOURCE_ENV,
+    ]);
+    let world = runtime_with_shadow_agent();
+    let config = WorldConfig::default();
+    let mut sidecar = RuntimeLlmSidecar::new(ViewerLiveDecisionMode::Llm);
+    sidecar
+        .replace_provider_backed_runner_for_test("offline-agent")
+        .unwrap();
+    sidecar.provider_agent_ids.clear();
+    let empty = RuntimeWorld::default();
+    sidecar.sync_shadow_kernel(&empty, &config).unwrap();
+    sidecar
+        .ensure_gameplay_ready(&world, &config)
+        .expect("register current agent");
+    assert!(sidecar.provider_agent_ids.contains("offline-agent"));
+    assert!(sidecar.shadow_kernel.is_none());
+
+    sidecar.sync_shadow_kernel(&empty, &config).unwrap();
+    let error = sidecar
+        .push_chat_message_with_intent(&world, &config, "absent", "player", "hello", None)
+        .expect_err("unknown chat agent");
+    assert_eq!(error.code, "agent_not_registered");
+    assert!(sidecar.shadow_kernel.is_none());
+    assert!(sidecar.pending_provider_agent_chats.is_empty());
+
+    sidecar.provider_service_required = true;
+    sidecar.provider_agent_ids.clear();
+    assert_eq!(
+        sidecar.ensure_gameplay_ready(&world, &config).unwrap_err(),
+        "canonical Agent observation unavailable"
+    );
+    let error = sidecar
+        .push_chat_message_with_intent(&world, &config, "offline-agent", "player", "hello", None)
+        .expect_err("missing authenticated service observation");
+    assert_eq!(error.code, "llm_init_failed");
+    assert_eq!(error.message, "canonical Agent observation unavailable");
+    sidecar.provider_service_projection =
+        Some(crate::world_service::projection::from_world(&empty, None).unwrap());
+    sidecar
+        .ensure_gameplay_ready(&world, &config)
+        .expect("empty service observation");
+    assert!(sidecar.provider_agent_ids.is_empty());
+    let shadow = sidecar.shadow_kernel.as_ref().expect("hosted observation");
+    assert!(!shadow.model().agents.contains_key("offline-agent"));
+    assert!(shadow.snapshot().runtime_snapshot.is_none());
+}
+
+#[test]
 fn sync_shadow_kernel_preserves_generated_seed_locations() {
     let seed_pos = GeoPos::new(7, 8, 9);
     let mut seed_model = WorldModel::default();

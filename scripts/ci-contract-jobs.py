@@ -40,8 +40,8 @@ def render_job(group: str) -> str:
             "        if: ${{ needs.select.outputs.tested_sha == '' || github.workflow_sha != needs.select.outputs.tested_sha }}\n"
         )
     image = {
-        "operational_contracts": "ci-rust-build@sha256:845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb",
-        "packaging_contracts": "ci-rust-build@sha256:845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb",
+        "operational_contracts": "ci-rust-build@sha256:d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c",
+        "packaging_contracts": "ci-rust-build@sha256:d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c",
     }[group]
     container_options = ""
     if group == "operational_contracts":

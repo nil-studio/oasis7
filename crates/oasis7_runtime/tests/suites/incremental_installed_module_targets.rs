@@ -1,6 +1,6 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
 use oasis7_agent_api::world_action::ModuleInstallTarget as Target;
-use oasis7_distfs::incremental_page_store::{
+use oasis7_distfs_incremental::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget, PageStoreError,
 };
 use oasis7_formal_protocol::{

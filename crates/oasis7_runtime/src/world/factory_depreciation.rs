@@ -39,7 +39,7 @@ impl<'a> HotSpatialWearSweep<'a> {
     pub(in crate::world) const fn new(state: &'a crate::WorldState) -> Self {
         Self(state, None)
     }
-    fn wear_bps(&mut self, site_id: &str, now: WorldTime) -> u32 {
+    pub(in crate::world) fn wear_bps(&mut self, site_id: &str, now: WorldTime) -> u32 {
         use oasis7_agent_api::{spatial_beacon::*, world_geometry::ChunkCoord};
         #[derive(serde::Deserialize)]
         struct Env {

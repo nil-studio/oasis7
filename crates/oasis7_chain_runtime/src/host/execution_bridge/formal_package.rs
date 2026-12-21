@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod frozen_snapshot;
 #[cfg(target_os = "linux")]
 #[path = "formal_native_worker_handoff.rs"]
-#[allow(dead_code)] // dark: #9410, wired to Stage S1 FactoryHost frozen handoff.
+#[allow(dead_code)] // dark: #8601, wired to Stage S1 FactoryHost frozen handoff.
 pub(crate) mod native_worker_handoff;
 #[cfg(unix)]
 #[path = "formal_original_input.rs"]

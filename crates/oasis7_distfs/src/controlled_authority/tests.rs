@@ -101,10 +101,13 @@ fn durable_append_retry_collision_and_reopen_rebuild_index() {
     );
     let mut different = prepared();
     different.payload_digest = "7".repeat(64);
-    assert!(
+    assert_eq!(
         journal
             .append(4, &genesis, request("first"), different)
-            .is_err()
+            .unwrap_err(),
+        LocalJournalError::Invalid(
+            "request identity reused with a different payload digest".into()
+        )
     );
     assert_eq!(journal.head_anchor().position, 1);
     let anchor = journal.head_anchor();
@@ -130,23 +133,28 @@ fn stale_epoch_and_parent_reject_without_changing_snapshot() {
     record(&mut journal, "first");
     let before = fs::read(root.journal().join(storage::SNAPSHOT_FILE)).unwrap();
     for epoch in [0, 3, 5] {
-        assert!(
+        assert_eq!(
             journal
                 .append(epoch, &journal.head_anchor(), request("next"), prepared())
-                .is_err()
+                .unwrap_err(),
+            LocalJournalError::Invalid(
+                "expected authority epoch/parent/head fence mismatch".into()
+            )
         );
     }
-    assert!(
+    assert_eq!(
         journal
             .append(4, &genesis, request("next"), prepared())
-            .is_err()
+            .unwrap_err(),
+        LocalJournalError::Invalid("expected authority epoch/parent/head fence mismatch".into())
     );
     let mut wrong = journal.head_anchor();
     wrong.proof_hash = "a".repeat(64);
-    assert!(
+    assert_eq!(
         journal
             .append(4, &wrong, request("next"), prepared())
-            .is_err()
+            .unwrap_err(),
+        LocalJournalError::Invalid("expected authority epoch/parent/head fence mismatch".into())
     );
     assert_eq!(
         fs::read(root.journal().join(storage::SNAPSHOT_FILE)).unwrap(),
@@ -262,16 +270,22 @@ fn external_anchor_rejects_truncation_and_missing_history() {
     let anchor = journal.head_anchor();
     drop(journal);
     fs::write(root.journal().join(storage::SNAPSHOT_FILE), &initial).unwrap();
-    assert!(
+    assert_eq!(
         ControlledAuthorityLocalJournal::open(&root.journal(), trusted(), signer(), anchor.clone())
-            .is_err()
+            .err()
+            .unwrap(),
+        LocalJournalError::Invalid(
+            "snapshot does not contain externally trusted minimum head anchor".into()
+        )
     );
     // Explicit genesis trust cannot detect this historical rollback; no stronger claim.
     drop(open(&root, genesis));
     fs::remove_file(root.journal().join(storage::SNAPSHOT_FILE)).unwrap();
-    assert!(
+    assert_eq!(
         ControlledAuthorityLocalJournal::open(&root.journal(), trusted(), signer(), anchor)
-            .is_err()
+            .err()
+            .unwrap(),
+        LocalJournalError::Invalid("missing journal cannot satisfy trusted history anchor".into())
     );
 }
 
@@ -285,27 +299,31 @@ fn reopen_rejects_wrong_identity_signer_epoch_and_corrupt_history() {
     drop(journal);
     let mut changed = trusted();
     changed.authority_epoch += 1;
-    assert!(
+    assert_eq!(
         ControlledAuthorityLocalJournal::open(&root.journal(), changed, signer(), anchor.clone())
-            .is_err()
+            .err()
+            .unwrap(),
+        LocalJournalError::Invalid("snapshot schema/trusted identity mismatch".into())
     );
-    assert!(
+    assert_eq!(
         ControlledAuthorityLocalJournal::open(
             &root.journal(),
             trusted(),
             SigningKey::from_bytes(&[9; 32]),
             anchor.clone()
         )
-        .is_err()
+        .err()
+        .unwrap(),
+        LocalJournalError::Invalid("private signer differs from trusted signer".into())
     );
     let path = root.journal().join(storage::SNAPSHOT_FILE);
     let mut value: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     value["decisions"][0]["decision"]["prepared"]["state_root"] = serde_json::json!("a".repeat(64));
     fs::write(path, serde_json::to_vec(&value).unwrap()).unwrap();
-    assert!(
-        ControlledAuthorityLocalJournal::open(&root.journal(), trusted(), signer(), anchor)
-            .is_err()
-    );
+    assert!(matches!(
+        ControlledAuthorityLocalJournal::open(&root.journal(), trusted(), signer(), anchor).err(),
+        Some(LocalJournalError::Invalid(reason)) if reason.contains("local decision signature")
+    ));
 }
 
 #[cfg(unix)]
@@ -322,7 +340,10 @@ fn offline_proof_rejects_tampering_cross_world_scope_schema_and_source_binding()
         hex::decode(&uppercase_signature.signature_hex).unwrap(),
         hex::decode(&proof.signature_hex).unwrap()
     );
-    assert!(verify_local_decision_proof(&uppercase_signature, &trusted(), &genesis).is_err());
+    assert_eq!(
+        verify_local_decision_proof(&uppercase_signature, &trusted(), &genesis).unwrap_err(),
+        LocalJournalError::Invalid("signature requires canonical lowercase 64-byte hex".into())
+    );
     let mut variants = Vec::new();
     let mut changed = proof.clone();
     changed.decision.scope = "committed".into();
@@ -356,17 +377,32 @@ fn offline_proof_rejects_tampering_cross_world_scope_schema_and_source_binding()
     changed.signature_hex = "0".repeat(128);
     variants.push(changed);
     for variant in variants {
-        assert!(verify_local_decision_proof(&variant, &trusted(), &genesis).is_err());
+        assert!(matches!(
+            verify_local_decision_proof(&variant, &trusted(), &genesis),
+            Err(LocalJournalError::Invalid(reason))
+                if reason == "proof schema/profile/scope/trusted authority mismatch"
+                    || reason.contains("local decision signature")
+        ));
     }
     let mut wrong_parent = genesis.clone();
     wrong_parent.proof_hash = "a".repeat(64);
-    assert!(verify_local_decision_proof(&proof, &trusted(), &wrong_parent).is_err());
+    assert_eq!(
+        verify_local_decision_proof(&proof, &trusted(), &wrong_parent).unwrap_err(),
+        LocalJournalError::Invalid(
+            "position-zero parent differs from trusted genesis anchor".into()
+        )
+    );
     // Even the trusted signer cannot redefine the fixed genesis root by signing
     // an otherwise well-formed first decision against an arbitrary zero parent.
     let mut false_genesis_body = proof.decision.clone();
     false_genesis_body.parent_hash = wrong_parent.proof_hash.clone();
     let resigned = proof::sign_local_decision(false_genesis_body, &signer()).unwrap();
-    assert!(verify_local_decision_proof(&resigned, &trusted(), &wrong_parent).is_err());
+    assert_eq!(
+        verify_local_decision_proof(&resigned, &trusted(), &wrong_parent).unwrap_err(),
+        LocalJournalError::Invalid(
+            "position-zero parent differs from trusted genesis anchor".into()
+        )
+    );
 }
 
 #[cfg(unix)]
@@ -384,15 +420,17 @@ fn malformed_and_duplicate_snapshot_history_fail_closed() {
         .unwrap()
         .push(serde_json::to_value(first).unwrap());
     fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
-    assert!(
+    assert_eq!(
         ControlledAuthorityLocalJournal::open(&root.journal(), trusted(), signer(), anchor.clone())
-            .is_err()
+            .err()
+            .unwrap(),
+        LocalJournalError::Invalid("proof position/parent mismatch".into())
     );
     fs::write(&path, b"{partial").unwrap();
-    assert!(
-        ControlledAuthorityLocalJournal::open(&root.journal(), trusted(), signer(), anchor)
-            .is_err()
-    );
+    assert!(matches!(
+        ControlledAuthorityLocalJournal::open(&root.journal(), trusted(), signer(), anchor).err(),
+        Some(LocalJournalError::Invalid(reason)) if reason.starts_with("snapshot decode:")
+    ));
 }
 
 #[cfg(unix)]
@@ -405,14 +443,16 @@ fn symlink_snapshot_cannot_be_used_as_authority_storage() {
     let path = root.journal().join(storage::SNAPSHOT_FILE);
     fs::rename(&path, root.0.join("other")).unwrap();
     symlink(root.0.join("other"), path).unwrap();
-    assert!(
+    assert_eq!(
         ControlledAuthorityLocalJournal::open(
             &root.journal(),
             trusted(),
             signer(),
             trusted().genesis_anchor().unwrap()
         )
-        .is_err()
+        .err()
+        .unwrap(),
+        LocalJournalError::Invalid("symlink in journal storage".into())
     );
 }
 

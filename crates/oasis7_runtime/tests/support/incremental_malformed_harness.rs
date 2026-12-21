@@ -1,5 +1,5 @@
 #![allow(dead_code, unused_imports)]
-use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageIoBudget};
+use oasis7_distfs_incremental::incremental_page_store::{IncrementalPageStore, PageIoBudget};
 use oasis7_formal_protocol::{
     incremental_execution::{
         ExecutionFence, ExecutionParent, ExecutionTransaction, TransactionLimits,
@@ -204,7 +204,7 @@ pub(super) fn open_state_session(
     store: &IncrementalPageStore,
     physical: PageIoBudget,
     use_read_memo: bool,
-) -> oasis7_distfs::incremental_page_store::StatePageSession<'_> {
+) -> oasis7_distfs_incremental::incremental_page_store::StatePageSession<'_> {
     let mut state = store
         .state_session(physical, MemoryClass::Ordinary)
         .unwrap();
@@ -401,7 +401,7 @@ pub(super) fn seal_and_verify_generic<'a>(
     outer: &WorldFieldKeyV1,
     value_root: [u8; 32],
 ) -> (
-    oasis7_distfs::incremental_page_store::StatePageSession<'a>,
+    oasis7_distfs_incremental::incremental_page_store::StatePageSession<'a>,
     TransitionRecordV1,
 ) {
     let state = open_state_session(store, physical, use_read_memo);

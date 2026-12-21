@@ -10,6 +10,11 @@ use super::super::{
 use super::World;
 use super::module_routing_runtime::MovementRulePhase;
 
+// dark: #9175 — factory-wear v1 RulePlan domain source/sink adapter and plan builder.
+#[allow(dead_code)]
+#[path = "factory_wear_rule_adapter.rs"]
+pub(in crate::world) mod factory_wear_rule_adapter;
+
 const RULE_DECISION_EMIT_KIND: &str = "rule.decision";
 
 struct CapturedOutput {

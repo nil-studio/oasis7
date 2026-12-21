@@ -171,28 +171,41 @@ fn real_witness_history_revocation_inventory_rejects_forks_and_reissued_targets(
         ),
     );
 
-    assert!(
+    assert_eq!(
         issuer
             .read_revocation_status(&hash(255), &inventory, &mut witness)
-            .is_err()
+            .unwrap_err(),
+        FormalError::Conflict("V3 revocation query differs from original request".into())
     );
 
     let mut missing_original = inventory.clone();
     missing_original.leases.clear();
-    assert!(missing_original.verify_inventory(&verified).is_err());
-    assert!(
+    assert_eq!(
+        missing_original.verify_inventory(&verified).unwrap_err(),
+        FormalError::Rollback("V3 cached revocation inventory differs from witness".into())
+    );
+    assert_eq!(
         issuer
             .read_revocation_status(&revoke_digest, &missing_original, &mut witness)
-            .is_err()
+            .unwrap_err(),
+        FormalError::Rollback("V3 cached revocation inventory differs from witness".into())
     );
     let mut forged_phase = inventory.clone();
     forged_phase.phase = FullSyncRevocationPhaseV1::SignedExpiryObserved;
-    assert!(forged_phase.verify_inventory(&verified).is_err());
+    assert_eq!(
+        forged_phase.verify_inventory(&verified).unwrap_err(),
+        FormalError::Rollback("V3 expiry phase lacks its signed witness".into())
+    );
     let floor = FullSyncV3RequiredFloorV1::from_verified_history(&verified).unwrap();
     floor.require_v3(&verified).unwrap();
     let mut bad_floor = floor;
     bad_floor.migration_record_digest = hash(48);
-    assert!(bad_floor.require_v3(&verified).is_err());
+    assert_eq!(
+        bad_floor.require_v3(&verified).unwrap_err(),
+        FormalError::Rollback(
+            "V3-required mode cannot downgrade or change original migration".into()
+        )
+    );
 
     let reactivate = SignedFullSyncIssuerCommandV3::sign(
         FullSyncIssuerCommandBodyV3 {
@@ -217,22 +230,26 @@ fn real_witness_history_revocation_inventory_rejects_forks_and_reissued_targets(
     .unwrap();
     issuer.manage(reactivate, &mut witness).unwrap();
     let reissued = issuer.synchronize_v3(&mut witness).unwrap();
-    assert!(
-        FullSyncRevocationInventoryV1::from_verified_history(&reissued, &revoke_digest,).is_err()
+    assert_eq!(
+        FullSyncRevocationInventoryV1::from_verified_history(&reissued, &revoke_digest)
+            .unwrap_err(),
+        FormalError::Conflict("V3 revocation superseded by later target transition".into())
     );
-    assert!(
+    assert_eq!(
         issuer
             .read_revocation_status(&revoke_digest, &inventory, &mut witness)
-            .is_err()
+            .unwrap_err(),
+        FormalError::Conflict("V3 revocation superseded by later target transition".into())
     );
-    assert!(
+    assert_eq!(
         issuer
             .retain_revocation_fence(
                 &revoke_digest,
                 &serde_json::to_vec(proven.target_gate_fence.as_ref().unwrap()).unwrap(),
                 &mut witness,
             )
-            .is_err()
+            .unwrap_err(),
+        FormalError::Conflict("V3 revocation superseded by later target transition".into())
     );
 }
 
@@ -265,28 +282,32 @@ fn retained_original_fences_are_cold_read_by_the_live_issuer(
     let commits = witness.event_commits;
     let mut wrong = lease.clone();
     wrong.body.original_lease.as_mut().unwrap().lease_id = hash(254);
-    assert!(
+    assert_eq!(
         issuer
             .retain_revocation_fence(digest, &serde_json::to_vec(&wrong).unwrap(), witness)
-            .is_err()
+            .unwrap_err(),
+        FormalError::Rollback("revocation fence witness signature mismatch".into())
     );
     let mut preimage = b"oasis7.formal.full-sync-revocation.fence.v1\0".to_vec();
     preimage.extend_from_slice(&serde_json::to_vec(&wrong.body).unwrap());
     wrong.signature_hex = hex::encode(key(4).sign(&preimage).to_bytes());
-    assert!(
+    assert_eq!(
         issuer
             .retain_revocation_fence(digest, &serde_json::to_vec(&wrong).unwrap(), witness)
-            .is_err()
+            .unwrap_err(),
+        FormalError::Conflict("unrecognized original lease fence".into())
     );
-    assert!(
+    assert_eq!(
         issuer
             .retain_revocation_fence(&hash(255), &gate_bytes, witness)
-            .is_err()
+            .unwrap_err(),
+        FormalError::Conflict("retained fence differs from original revocation".into())
     );
-    assert!(
+    assert_eq!(
         issuer
             .retain_revocation_fence(digest, &vec![b' '; 16 * 1024 + 1], witness)
-            .is_err()
+            .unwrap_err(),
+        FormalError::Invalid("original revocation receipt byte bound".into())
     );
     assert!(!path.exists());
     let pending = issuer
@@ -300,10 +321,11 @@ fn retained_original_fences_are_cold_read_by_the_live_issuer(
         .unwrap();
     assert_eq!(fs::read(&path).unwrap(), partial_bytes);
     // Even a semantically equal re-encoding cannot replace the retained bytes.
-    assert!(
+    assert_eq!(
         issuer
             .retain_revocation_fence(digest, &serde_json::to_vec(&gate).unwrap(), witness)
-            .is_err()
+            .unwrap_err(),
+        FormalError::Conflict("original revocation receipt bytes cannot be replaced".into())
     );
     assert_eq!(fs::read(&path).unwrap(), partial_bytes);
     // Discard the completed response, drop all issuer state, then retry the
@@ -339,11 +361,10 @@ fn retained_original_fences_are_cold_read_by_the_live_issuer(
     assert_eq!(witness.event_commits, commits);
     // Local complete receipts cannot bypass an unavailable current witness.
     let history = std::mem::take(&mut witness.new_entries);
-    assert!(
-        issuer
-            .read_revocation_status(digest, original, witness)
-            .is_err()
-    );
+    assert!(matches!(
+        issuer.read_revocation_status(digest, original, witness),
+        Err(FormalError::Rollback(_) | FormalError::Conflict(_))
+    ));
     witness.new_entries = history;
     fs::remove_file(&path).unwrap();
     let absent = issuer
@@ -353,11 +374,10 @@ fn retained_original_fences_are_cold_read_by_the_live_issuer(
     assert_eq!(absent.pending_lease_count, 1);
     for damaged in [b"{}".as_slice(), b"not json".as_slice()] {
         atomic_bounded(&directory, &path, damaged, MAX_LEDGER_BYTES).unwrap();
-        assert!(
-            issuer
-                .read_revocation_status(digest, original, witness)
-                .is_err()
-        );
+        assert!(matches!(
+            issuer.read_revocation_status(digest, original, witness),
+            Err(FormalError::Invalid(_))
+        ));
     }
     let mut altered = retained.clone();
     let mut forged = lease;
@@ -370,11 +390,13 @@ fn retained_original_fences_are_cold_read_by_the_live_issuer(
     for damaged in [altered, duplicate] {
         let bytes = serde_json::to_vec(&damaged).unwrap();
         atomic_bounded(&directory, &path, &bytes, MAX_LEDGER_BYTES).unwrap();
-        assert!(
-            issuer
-                .read_revocation_status(digest, original, witness)
-                .is_err()
-        );
+        assert!(matches!(
+            issuer.read_revocation_status(digest, original, witness),
+            Err(
+                FormalError::Rollback(reason) | FormalError::Conflict(reason)
+            ) if reason == "revocation fence witness signature mismatch"
+                || reason == "duplicate original revocation receipt identity"
+        ));
     }
     // Restoring the exact original cache does not create or re-sign a witness
     // event; current signed history and every original fence are rechecked.

@@ -2,7 +2,7 @@
 //! Logical node calls are separate from actual PageStore IO counters.
 use super::fixture;
 use super::incremental_cognition_fixture::{source, state_error};
-use oasis7_distfs::incremental_page_store::*;
+use oasis7_distfs_incremental::incremental_page_store::*;
 use oasis7_formal_protocol::incremental_execution::*;
 use oasis7_formal_protocol::{incremental_state::*, incremental_value::*};
 use oasis7_proto::memory_budget::ReservedValue;

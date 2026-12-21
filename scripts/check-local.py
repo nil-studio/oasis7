@@ -337,7 +337,10 @@ pb_manifest_path = prebuilt_dir / str(manifest_doc.get("ci_version", "")) / "REL
 if use_prebuilt and pb_manifest_path.is_file() and not pb_manifest_path.is_symlink():
     try:
         pb_doc = json.loads(pb_manifest_path.read_text(encoding="utf-8"))
-        if isinstance(pb_doc, dict) and pb_doc.get("source_tree_sha256") != manifest_doc.get("source_tree_sha256"):
+        if isinstance(pb_doc, dict) and (
+            pb_doc.get("source_tree_sha256") != manifest_doc.get("source_tree_sha256")
+            or pb_doc.get("linux_x86_64_bin_sha256") != manifest_doc.get("linux_x86_64_bin_sha256")
+        ):
             use_prebuilt = False
     except Exception:
         pass

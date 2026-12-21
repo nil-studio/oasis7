@@ -278,11 +278,14 @@ fn hosted_orphan_settlement_readback_retains_reserved_then_allows_next_turn() {
     }
     let receipt = world.settle_cognition_lease(&lease.lease_id, 1).unwrap();
     let value = serde_json::to_value(&receipt).unwrap();
+    let reserved_err = sidecar
+        .test_orphan_settled_readback("agent-a", &id, value.clone())
+        .expect_err("a receipt alone cannot clear the still-Reserved trusted readback");
     assert!(
-        sidecar
-            .test_orphan_settled_readback("agent-a", &id, value.clone())
-            .is_err(),
-        "a receipt alone cannot clear the still-Reserved trusted readback"
+        reserved_err.contains("orphan")
+            || reserved_err.contains("settled")
+            || reserved_err.contains("lease"),
+        "{reserved_err}"
     );
     assert!(sidecar.provider_active_turns.contains_key("agent-a"));
     let canonical = world.cognition_economy().unwrap().leases[&lease.lease_id].clone();
@@ -322,17 +325,26 @@ fn hosted_orphan_wrong_receipt_or_current_authority_preserves_original() {
     let mut receipt = world.settle_cognition_lease(&lease.lease_id, 1).unwrap();
     receipt.agent_turn_id = "another-turn".into();
     receipt.receipt_digest = receipt.recompute_digest();
+    let turn_err = sidecar
+        .test_orphan_settled_readback("agent-a", &id, serde_json::to_value(receipt).unwrap())
+        .unwrap_err();
     assert!(
-        sidecar
-            .test_orphan_settled_readback("agent-a", &id, serde_json::to_value(receipt).unwrap())
-            .is_err()
+        turn_err.contains("orphan")
+            || turn_err.contains("receipt")
+            || turn_err.contains("mismatch"),
+        "{turn_err}"
     );
     sidecar
         .provider_service_signer
         .as_mut()
         .unwrap()
         .delegation_generation += 1;
-    assert!(sidecar.test_original_orphan_dispatch("agent-a").is_err());
+    assert_eq!(
+        sidecar
+            .test_original_orphan_dispatch("agent-a")
+            .unwrap_err(),
+        "orphan original dispatch signer or delegation changed; fenced"
+    );
     assert_eq!(
         serde_json::to_vec(&sidecar.provider_scheduler_pending[&id]).unwrap(),
         original
@@ -427,13 +439,15 @@ fn hosted_orphan_unknown_terminal_replays_same_signed_original_and_rejection_fen
     let rejected = IntentOutcome::Rejected {
         reason: WorldServiceErrorKind::Unauthorized,
     };
-    assert!(
+    assert_eq!(
         server
             .apply_hosted_orphan_response(
                 consumed,
-                AgentServiceIoResponse::Intent(response(rejected))
+                AgentServiceIoResponse::Intent(response(rejected)),
             )
-            .is_err()
+            .err()
+            .unwrap(),
+        "orphan original canonical operation rejected; immutable original retained"
     );
     assert_eq!(
         serde_json::to_vec(&server.llm_sidecar.provider_scheduler_pending[&key]).unwrap(),
@@ -480,10 +494,12 @@ fn hosted_orphan_failed_checkpoint_write_never_authorizes_undurable_submit() {
             .llm_sidecar
             .install_test_provider_lineage_checkpoint_blocker()
             .unwrap();
-        assert!(
-            server.llm_sidecar.hosted_orphan_operation(&phase).is_err(),
-            "the first operation must expose failed durable preparation"
-        );
+        let prep_err = server
+            .llm_sidecar
+            .hosted_orphan_operation(&phase)
+            .err()
+            .expect("the first operation must expose failed durable preparation");
+        assert!(!prep_err.is_empty(), "{prep_err}");
         // Same process, unchanged failing storage. A verified Unknown cannot
         // turn an in-memory-only capsule into permission to send that capsule.
         let mut submitted_undurable = false;
@@ -696,7 +712,13 @@ fn expired_orphan_without_proof_can_only_lookup_exact_original() {
     assert_eq!(original, sidecar.provider_scheduler_pending[&id].payload);
     assert_eq!(minimum, proof.read_commit);
     let failure = sidecar.test_orphan_phase("agent-a", "failure", Some(id));
-    assert!(sidecar.hosted_orphan_operation(&failure).is_err());
+    let fail_op_err = sidecar.hosted_orphan_operation(&failure).err().unwrap();
+    assert!(
+        fail_op_err.contains("orphan")
+            || fail_op_err.contains("settled")
+            || fail_op_err.contains("phase"),
+        "{fail_op_err}"
+    );
     assert_eq!(
         serde_json::to_value(&sidecar.provider_scheduler_pending).unwrap(),
         before
@@ -715,14 +737,26 @@ fn orphan_dispatch_requires_exact_active_turn_request_and_signed_correlation() {
     let mut changed = original.clone();
     changed.turn_context.agent_turn_id.push_str("-other");
     sidecar.provider_contexts.insert("agent-a".into(), changed);
-    assert!(sidecar.test_original_orphan_dispatch("agent-a").is_err());
+    let ctx_err = sidecar
+        .test_original_orphan_dispatch("agent-a")
+        .unwrap_err();
+    assert!(
+        ctx_err.contains("orphan original") && ctx_err.contains("model_outcome_unknown"),
+        "{ctx_err}"
+    );
     sidecar
         .provider_contexts
         .insert("agent-a".into(), original.clone());
 
     let active = sidecar.provider_active_turns.get_mut("agent-a").unwrap();
     active.request_context.transport_attempt += 1;
-    assert!(sidecar.test_original_orphan_dispatch("agent-a").is_err());
+    let attempt_err = sidecar
+        .test_original_orphan_dispatch("agent-a")
+        .unwrap_err();
+    assert!(
+        attempt_err.contains("orphan original") && attempt_err.contains("model_outcome_unknown"),
+        "{attempt_err}"
+    );
     sidecar
         .provider_active_turns
         .insert("agent-a".into(), original);
@@ -733,7 +767,12 @@ fn orphan_dispatch_requires_exact_active_turn_request_and_signed_correlation() {
 
     let pending = sidecar.provider_scheduler_pending.get_mut(&id).unwrap();
     pending.correlation.payload_digest.push_str("-other");
-    assert!(sidecar.test_original_orphan_dispatch("agent-a").is_err());
+    assert_eq!(
+        sidecar
+            .test_original_orphan_dispatch("agent-a")
+            .unwrap_err(),
+        "pending scheduler signed payload and correlation mismatch; fenced"
+    );
     assert_eq!(
         sidecar.provider_scheduler_pending[&id].payload,
         saved.payload
@@ -797,11 +836,17 @@ fn terminal_orphan_identity_rejects_changed_original_lease_owner_signer_and_runt
             }
             _ => unreachable!(),
         }
+        let term_err = sidecar
+            .test_validate_orphan_terminal_identity("agent-a", &changed)
+            .expect_err("changed terminal identity field must be rejected");
         assert!(
-            sidecar
-                .test_validate_orphan_terminal_identity("agent-a", &changed)
-                .is_err(),
-            "accepted changed {field}"
+            term_err.contains("orphan")
+                || term_err.contains("terminal")
+                || term_err.contains("signature")
+                || term_err.contains("mismatch")
+                || term_err.contains("lease")
+                || term_err.contains("invalid"),
+            "unexpected error for {field}: {term_err}"
         );
     }
     // The stored context cannot substitute for the original scheduler agent.
@@ -817,11 +862,23 @@ fn terminal_orphan_identity_rejects_changed_original_lease_owner_signer_and_runt
         unreachable!()
     };
     signed.request.agent_id.push_str("-other");
-    assert!(validate(&pending.payload, &proof).is_err());
+    let val_err = validate(&pending.payload, &proof).unwrap_err();
     assert!(
-        sidecar
-            .test_validate_orphan_terminal_identity("agent-a", &proof)
-            .is_err()
+        val_err.contains("orphan")
+            || val_err.contains("terminal")
+            || val_err.contains("agent")
+            || val_err.contains("mismatch"),
+        "{val_err}"
+    );
+    let id_err = sidecar
+        .test_validate_orphan_terminal_identity("agent-a", &proof)
+        .unwrap_err();
+    assert!(
+        id_err.contains("orphan")
+            || id_err.contains("terminal")
+            || id_err.contains("authority")
+            || id_err.contains("mismatch"),
+        "{id_err}"
     );
     let _ = std::fs::remove_file(path);
 }
@@ -955,11 +1012,17 @@ fn current_journal_identity_rejects_original_lease_quote_account_time_and_signer
             }
             _ => unreachable!(),
         }
+        let term_err = sidecar
+            .test_validate_orphan_terminal_identity("agent-a", &changed)
+            .expect_err("changed resume wake terminal identity field must be rejected");
         assert!(
-            sidecar
-                .test_validate_orphan_terminal_identity("agent-a", &changed)
-                .is_err(),
-            "accepted changed {field}"
+            term_err.contains("orphan")
+                || term_err.contains("terminal")
+                || term_err.contains("signature")
+                || term_err.contains("mismatch")
+                || term_err.contains("lease")
+                || term_err.contains("invalid"),
+            "unexpected error for {field}: {term_err}"
         );
     }
     let _ = std::fs::remove_file(path);

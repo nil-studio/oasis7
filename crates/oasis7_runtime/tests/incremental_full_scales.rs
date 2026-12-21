@@ -81,7 +81,7 @@ fn unchanged_32m_cursor_is_not_read_by_scalar_sender_or_complete_receiver() {
 
 #[test]
 fn scalar_receiver_cost_excludes_unchanged_proposal_description() {
-    use oasis7_distfs::incremental_page_store::PageCompression;
+    use oasis7_distfs_incremental::incremental_page_store::PageCompression;
 
     governance_scaling::exercise(
         &[PageCompression::Raw, PageCompression::Zstd],
@@ -92,7 +92,7 @@ fn scalar_receiver_cost_excludes_unchanged_proposal_description() {
 
 #[test]
 fn scalar_receiver_cost_excludes_unchanged_intent_text() {
-    use oasis7_distfs::incremental_page_store::PageCompression;
+    use oasis7_distfs_incremental::incremental_page_store::PageCompression;
 
     agent_authority_scaling::exercise(
         &[PageCompression::Raw, PageCompression::Zstd],

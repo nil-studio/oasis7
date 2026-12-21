@@ -1,6 +1,6 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
 
-use oasis7_distfs::incremental_page_store::{
+use oasis7_distfs_incremental::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageStoreError,
 };
 use oasis7_formal_protocol::{
@@ -27,7 +27,7 @@ use std::io;
 #[path = "../support/incremental_factory_record_closure_fixture.rs"]
 mod fixture;
 
-fn physical() -> oasis7_distfs::incremental_page_store::PageIoBudget {
+fn physical() -> oasis7_distfs_incremental::incremental_page_store::PageIoBudget {
     fixture::physical()
 }
 fn logical() -> ValueIoBudget {

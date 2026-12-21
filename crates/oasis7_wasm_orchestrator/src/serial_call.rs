@@ -324,6 +324,18 @@ impl<'a> SerialCallSite<'a> {
     }
 }
 
+/// Single-use owned pairing detached from the borrowed output-range slice so a
+/// bounded parallel runner can hold a completed worker call until topological
+/// settlement re-supplies the matching [`SerialCallSite`].
+pub struct OwnedPreparedSerialCall {
+    request: ModuleCallRequest,
+    first: u64,
+    rows: usize,
+    output_arity: usize,
+    bounds: RuleWireBoundsV1,
+    request_bytes: u64,
+}
+
 impl PreparedSerialCall<'_> {
     pub fn request(&self) -> &ModuleCallRequest {
         &self.request
@@ -331,6 +343,17 @@ impl PreparedSerialCall<'_> {
 
     pub fn request_bytes(&self) -> u64 {
         self.request_bytes
+    }
+
+    pub fn into_owned(self) -> OwnedPreparedSerialCall {
+        OwnedPreparedSerialCall {
+            request: self.request,
+            first: self.expected.first,
+            rows: self.expected.rows,
+            output_arity: self.expected.columns.len(),
+            bounds: self.bounds,
+            request_bytes: self.request_bytes,
+        }
     }
 
     /// Decode unmodified guest bytes before any ordinary emit publication.
@@ -358,6 +381,42 @@ impl PreparedSerialCall<'_> {
         }
         cancellation.check()?;
         FrozenRows::try_new(count, columns, count, width)
+    }
+}
+
+impl OwnedPreparedSerialCall {
+    pub fn request(&self) -> &ModuleCallRequest {
+        &self.request
+    }
+
+    pub fn request_bytes(&self) -> u64 {
+        self.request_bytes
+    }
+
+    pub fn into_columns(
+        self,
+        site: &SerialCallSite<'_>,
+        raw: &[u8],
+        cancellation: &mut dyn CancellationPort,
+    ) -> Result<FrozenRows, PortError> {
+        if site.outputs.len() != self.output_arity
+            || site.node.module_id != self.request.module_id
+            || rule_hash_hex_v1(&site.node.wasm_hash) != self.request.wasm_hash
+            || site.outputs.iter().any(|(min, max)| min > max)
+        {
+            return Err(PortError::InvalidData);
+        }
+        PreparedSerialCall {
+            request: self.request,
+            expected: RuleResultExpectationV1 {
+                first: self.first,
+                rows: self.rows,
+                columns: site.outputs,
+            },
+            bounds: self.bounds,
+            request_bytes: self.request_bytes,
+        }
+        .into_columns(raw, cancellation)
     }
 }
 

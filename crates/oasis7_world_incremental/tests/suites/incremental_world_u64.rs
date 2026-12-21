@@ -1,4 +1,4 @@
-use oasis7_distfs::incremental_page_store::{
+use oasis7_distfs_incremental::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageStoreError,
 };
 use oasis7_formal_protocol::{

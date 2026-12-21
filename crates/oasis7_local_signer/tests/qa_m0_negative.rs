@@ -6,8 +6,8 @@ use oasis7_local_signer::authorization::authorize_sign;
 use oasis7_local_signer::error::SignerError;
 use oasis7_local_signer::installation::{current_egid, current_euid, trusted_sudo_caller};
 use oasis7_local_signer::protocol::{
-    ExplicitNull, IPC_SCHEMA, IpcRequest, RollbackProtocolContext, SignContext, decode_payload,
-    encode_request_frame, read_request_frame,
+    ExplicitNull, IPC_SCHEMA, IpcRequest, ProtocolError, RollbackProtocolContext, SignContext,
+    decode_payload, encode_request_frame, read_request_frame,
 };
 use oasis7_local_signer::types::{
     BatchGrant, CallerBinding, GRANT_SCHEMA, GrantItem, INSTALLATION_SCHEMA, InstallationConfig,
@@ -148,24 +148,39 @@ fn auth_fixture(store_dir: &Path) -> (InstallationConfig, Policy, BatchGrant, Ip
 #[test]
 fn invalid_utf8_and_empty_frames_fail_closed() {
     let invalid_utf8 = frame_json(&[0xff]);
-    assert!(read_request_frame(&mut Cursor::new(invalid_utf8)).is_err());
+    assert!(matches!(
+        read_request_frame(&mut Cursor::new(invalid_utf8)),
+        Err(ProtocolError::Json(_))
+    ));
 
-    assert!(read_request_frame(&mut Cursor::new([0_u8; 4])).is_err());
+    assert!(matches!(
+        read_request_frame(&mut Cursor::new([0_u8; 4])),
+        Err(ProtocolError::Oversized)
+    ));
 }
 
 #[test]
 fn unsupported_schema_and_world_apply_command_are_rejected() {
     let wrong_schema = br#"{"schema_version":"oasis7.local_signer_ipc.v2","command":"doctor","installation_id":"install-01"}"#;
-    assert!(read_request_frame(&mut Cursor::new(frame_json(wrong_schema))).is_err());
+    assert!(matches!(
+        read_request_frame(&mut Cursor::new(frame_json(wrong_schema))),
+        Err(ProtocolError::Invalid("unsupported schema_version"))
+    ));
 
     let world_apply = br#"{"schema_version":"oasis7.local_signer_ipc.v1","command":"apply","installation_id":"install-01"}"#;
-    assert!(read_request_frame(&mut Cursor::new(frame_json(world_apply))).is_err());
+    assert!(matches!(
+        read_request_frame(&mut Cursor::new(frame_json(world_apply))),
+        Err(ProtocolError::Json(_))
+    ));
 }
 
 #[test]
 fn role_and_task_claims_do_not_authenticate_the_os_caller() {
     let role_claim = br#"{"schema_version":"oasis7.local_signer_ipc.v1","command":"doctor","installation_id":"install-01","role":"admin"}"#;
-    assert!(read_request_frame(&mut Cursor::new(frame_json(role_claim))).is_err());
+    assert!(matches!(
+        read_request_frame(&mut Cursor::new(frame_json(role_claim))),
+        Err(ProtocolError::Json(_))
+    ));
 
     let (installation, policy, grant, request) = auth_fixture(Path::new("/tmp/qa-signer-store"));
     installation
@@ -190,7 +205,10 @@ fn installation_v1_and_missing_signer_gid_are_rejected() {
     let (mut installation, _policy, _grant, _request) =
         auth_fixture(Path::new("/tmp/qa-signer-store"));
     installation.schema_version = "oasis7.local_signer_installation.v1".to_owned();
-    assert!(installation.validate().is_err());
+    assert_eq!(
+        installation.validate().unwrap_err(),
+        "unsupported installation schema_version"
+    );
 
     installation.schema_version = "oasis7.local_signer_installation.v2".to_owned();
     let mut serialized = serde_json::to_value(&installation).expect("serialize v2 fixture");
@@ -200,7 +218,9 @@ fn installation_v1_and_missing_signer_gid_are_rejected() {
         .remove("signer_gid");
     assert!(
         serde_json::from_value::<oasis7_local_signer::types::InstallationConfig>(serialized)
-            .is_err()
+            .unwrap_err()
+            .to_string()
+            .contains("signer_gid")
     );
 }
 
@@ -368,18 +388,45 @@ mod job_path_tests {
 #[test]
 fn m0_signing_rejects_identity_purpose_and_provider_bound_rollback() {
     let identity = rollback_sign_request("public_testnet_identity_v2", Some("provider-01"));
-    assert!(encode_request_frame(&identity).is_err());
+    assert!(matches!(
+        encode_request_frame(&identity),
+        Err(ProtocolError::Invalid(
+            "local signing provider_id must be null"
+        ))
+    ));
+    let identity_null_provider = rollback_sign_request("public_testnet_identity_v2", None);
+    assert!(matches!(
+        encode_request_frame(&identity_null_provider),
+        Err(ProtocolError::Invalid("unsupported local signing purpose"))
+    ));
 
     let provider_bound_rollback =
         rollback_sign_request("rollback_strict_audit_v1", Some("provider-01"));
-    assert!(encode_request_frame(&provider_bound_rollback).is_err());
+    assert!(matches!(
+        encode_request_frame(&provider_bound_rollback),
+        Err(ProtocolError::Invalid(
+            "local signing provider_id must be null"
+        ))
+    ));
 }
 
 #[test]
 fn empty_malformed_and_noncanonical_payload_encodings_are_rejected() {
-    assert!(decode_payload("").is_err());
-    assert!(decode_payload("YQ").is_err());
-    assert!(decode_payload("YR==").is_err());
+    assert!(matches!(
+        decode_payload(""),
+        Err(ProtocolError::Invalid("payload must not be empty"))
+    ));
+    assert!(matches!(
+        decode_payload("YQ"),
+        Err(ProtocolError::Invalid("payload_base64 is malformed"))
+    ));
+    assert!(matches!(
+        decode_payload("YR=="),
+        Err(ProtocolError::Invalid(
+            "payload_base64 is malformed"
+                | "payload_base64 must use canonical padded standard encoding"
+        ))
+    ));
 }
 
 #[test]
@@ -422,17 +469,29 @@ fn detached_file_authorization_requires_exact_grant_hash_context_and_purpose() {
     );
     let mut wrong_hash = grant.clone();
     wrong_hash.items[0].payload_sha256 = "55".repeat(32);
-    assert!(authorize_sign(&installation, &policy, &wrong_hash, 100, &request, 1500).is_err());
+    assert!(matches!(
+        authorize_sign(&installation, &policy, &wrong_hash, 100, &request, 1500),
+        Err(SignerError::AuthorizationDenied)
+    ));
     let mut changed_request = request.clone();
     let IpcRequest::Sign { context, .. } = &mut changed_request else {
         unreachable!()
     };
     context.protocol_context.nonce = "other-nonce".into();
-    assert!(authorize_sign(&installation, &policy, &grant, 100, &changed_request, 1500).is_err());
+    assert!(matches!(
+        authorize_sign(&installation, &policy, &grant, 100, &changed_request, 1500),
+        Err(SignerError::CryptoOrBindingInvalid | SignerError::AuthorizationDenied)
+    ));
     let IpcRequest::Sign { purpose, .. } = &mut changed_request else {
         unreachable!()
     };
     *purpose = "rollback_strict_audit_v1".into();
-    assert!(authorize_sign(&installation, &policy, &grant, 100, &changed_request, 1500).is_err());
-    assert!(authorize_sign(&installation, &policy, &grant, 100, &request, 2000).is_err());
+    assert!(matches!(
+        authorize_sign(&installation, &policy, &grant, 100, &changed_request, 1500),
+        Err(SignerError::CryptoOrBindingInvalid | SignerError::AuthorizationDenied)
+    ));
+    assert!(matches!(
+        authorize_sign(&installation, &policy, &grant, 100, &request, 2000),
+        Err(SignerError::AuthorizationDenied)
+    ));
 }

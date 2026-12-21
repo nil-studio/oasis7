@@ -1,5 +1,5 @@
 use super::fixture;
-use oasis7_distfs::incremental_page_store::{PageIoBudget, PageStoreError};
+use oasis7_distfs_incremental::incremental_page_store::{PageIoBudget, PageStoreError};
 use oasis7_formal_protocol::{
     incremental_state::StateScanBudget, incremental_value::ValueTreeError,
 };
