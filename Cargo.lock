@@ -6032,6 +6032,7 @@ dependencies = [
  "oasis7_cas",
  "oasis7_distfs_feedback",
  "oasis7_distfs_incremental",
+ "oasis7_distfs_replicated",
  "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_private_fs",
@@ -6075,6 +6076,21 @@ dependencies = [
  "oasis7_private_fs",
  "oasis7_proto",
  "serde",
+]
+
+[[package]]
+name = "oasis7_distfs_replicated"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "hex",
+ "libc",
+ "oasis7_formal_protocol",
+ "polling",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
 ]
 
 [[package]]
