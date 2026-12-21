@@ -10,7 +10,7 @@ use crate::viewer::world_view_authority::{SourceAuthority, spatial_state_digest}
 use oasis7_simulator::{Agent, SpaceConfig};
 use serde_json::{Value, json};
 
-fn state() -> WorldState {
+pub(in crate::viewer::runtime_live) fn state() -> WorldState {
     let mut state = WorldState::default();
     let mut cell = AgentCell::new(AgentState::new("builder", GeoPos::new(11, 8, 0)), 0);
     cell.activity = Some(AgentActivityV1::executing("recipe", 17, "factory", 7));

@@ -16,6 +16,15 @@ describe('scope snapshot recovery correlation',()=>{
     expect(transport.handle({type:'scope_snapshot',request_generation:sent[0].request_generation,snapshot:fresh})).toBe(true);
     expect(await pending).toBe(fresh);expect(accepted).toHaveBeenCalledOnce();
   });
+  it('rejects only the matching scoped error and leaves ordinary recovery to the socket',async()=>{
+    const {transport,sent}=setup();
+    const pending=transport.request();
+    const error={type:'authoritative_recovery_error',error:{code:'source_unavailable'}};
+    expect(transport.handle(error)).toBe(false);
+    expect(transport.handle({...error,request_generation:'stale',error:{code:'stale'}})).toBe(true);
+    expect(transport.handle({...error,request_generation:sent[0].request_generation})).toBe(true);
+    await expect(pending).rejects.toThrow('source_unavailable');
+  });
   it('rejects a correlated reply captured for an old authorization scope',async()=>{
     const {transport,sent,setScope}=setup();const pending=transport.request();setScope('new');
     transport.handle({type:'scope_snapshot',request_generation:sent[0].request_generation,snapshot:{private:'old'}});

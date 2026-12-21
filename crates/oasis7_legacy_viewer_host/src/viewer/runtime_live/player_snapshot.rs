@@ -1,7 +1,10 @@
 //! The negotiated browser frame is presentation data. Recovery separately
 //! checks the authorized Runtime snapshot before issuing its cursor.
 use super::*;
+use crate::runtime::{MaterialLedgerId, WorldState};
 use crate::simulator::PlayerGameplaySnapshot;
+use oasis7_agent_api::world_action::{MountedCapabilityStatus, is_industrial_byproduct_kind};
+use oasis7_world_state::ResolvedAgentOwnerV1;
 use serde_json::{Value, json};
 
 pub(super) const CAPABILITY: &str = "player_snapshot_v1";
@@ -33,18 +36,22 @@ impl ViewerRuntimeLiveServer {
             let prepared = self.prepare_session_snapshot(session);
             if !prepared.published {
                 session.last_world_service_snapshot = None;
-                return send_response(
-                    writer,
-                    &ViewerResponse::AuthoritativeRecoveryError {
-                        error: super::recovery_receipt::recovery_error(
-                            "source_unavailable",
-                            "player snapshot requires a current verified projection",
-                            None,
-                            None,
-                            None,
-                        ),
-                    },
-                );
+                let error = ViewerResponse::AuthoritativeRecoveryError {
+                    error: super::recovery_receipt::recovery_error(
+                        "source_unavailable",
+                        "player snapshot requires a current verified projection",
+                        None,
+                        None,
+                        None,
+                    ),
+                };
+                if let Some(request_generation) = generation {
+                    let mut response = serde_json::to_value(error)
+                        .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
+                    response["request_generation"] = Value::String(request_generation);
+                    return write_frame(writer, &response);
+                }
+                return send_response(writer, &error);
             }
             return self.write_player_snapshot(writer, prepared, generation);
         }
@@ -90,11 +97,7 @@ impl ViewerRuntimeLiveServer {
             },
             None => Frame::Snapshot { snapshot },
         };
-        serde_json::to_writer(&mut *writer, &response)
-            .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
-        writer.write_all(b"\n")?;
-        writer.flush()?;
-        Ok(())
+        write_frame(writer, &response)
     }
 
     fn player_frame(
@@ -119,12 +122,10 @@ impl ViewerRuntimeLiveServer {
                 if id != primary
                     && state.is_manufactured_agent(id)
                     && let Some(derived) = state.resolved_agent_owner(id)
-                    && derived.player_id == player
+                    && same_owner(&derived, player, primary, key)
                 {
                     bindings.insert(id, player);
-                    if derived.public_key.as_deref() == Some(key) {
-                        keys.insert(id, key);
-                    }
+                    keys.insert(id, key);
                 }
                 if bindings.contains_key(id)
                     && let Some(profile) = self.llm_sidecar.prompt_profiles.get(id)
@@ -135,6 +136,13 @@ impl ViewerRuntimeLiveServer {
                 }
             }
         }
+        let debug: BTreeMap<_, _> = super::mapping::collect_agent_execution_debug_contexts(
+            bindings.keys().copied(),
+            &self.llm_sidecar,
+        )
+        .into_iter()
+        .map(|(id, context)| (id, owner_diagnostics(&context)))
+        .collect();
         let agents: BTreeMap<_,_> = records.agents.iter().map(|(&id, agent)| (id, json!({
             "id":id,"pos":agent.pos,"location_id":agent.location_id,"activity":agent.activity,
             "resources":agent.resources,"power":agent.power,
@@ -164,7 +172,7 @@ impl ViewerRuntimeLiveServer {
         let products: BTreeMap<_,_> = state.product_profiles.iter().map(|(id, p)| (id, json!({
             "product_id":p.product_id,"role_tag":p.role_tag,"tradable":p.tradable,"unlock_stage":p.unlock_stage,
         }))).collect();
-        json!({
+        let mut frame = json!({
             "version": SNAPSHOT_VERSION,
             "chunk_generation_schema_version": CHUNK_GENERATION_SCHEMA_VERSION,
             "time": state.time,
@@ -172,13 +180,126 @@ impl ViewerRuntimeLiveServer {
             "model": {
                 "agents":agents,"locations":locations,"factories":factories,
                 "agent_player_bindings":bindings,"agent_player_public_key_bindings":keys,
+                "agent_execution_debug_contexts":debug,
                 "agent_prompt_profiles":profiles,"module_visual_entities":state.module_visual_entities,
                 "social_edges":social_edges,
             },
             "runtime_snapshot":{"state":{"product_profiles":products,"industry_progress":{"stage":state.industry_progress.stage}}},
             "player_gameplay":prepared.gameplay,
-        })
+        });
+        if let Some(card) = backpressure_card(state, owner.map_or("", |(_, primary, _)| primary)) {
+            frame["player_gameplay"]["factory_capability_backpressure"] = card;
+        }
+        frame
     }
+}
+
+fn write_frame(
+    writer: &mut dyn Write,
+    response: &impl serde::Serialize,
+) -> Result<(), ViewerRuntimeLiveServerError> {
+    serde_json::to_writer(&mut *writer, response)
+        .map_err(|err| ViewerRuntimeLiveServerError::Serde(err.to_string()))?;
+    writer.write_all(b"\n")?;
+    writer.flush()?;
+    Ok(())
+}
+
+fn same_owner(derived: &ResolvedAgentOwnerV1, player: &str, primary: &str, key: &str) -> bool {
+    derived.player_id == player
+        && derived.primary_agent_id == primary
+        && derived.public_key.as_deref() == Some(key)
+}
+
+// Show the expected contract and the actual probe separately. Keep provider
+// configuration, raw error messages and free-form fallback details local.
+fn owner_diagnostics(c: &oasis7_simulator::AgentExecutionDebugContext) -> Value {
+    json!({
+        "provider_mode":c.provider_mode, "execution_mode":c.execution_mode,
+        "environment_class":c.environment_class, "observation_schema_version":c.observation_schema_version,
+        "action_schema_version":c.action_schema_version, "capabilities":c.capabilities,
+        "supported_action_sets":c.supported_action_sets,
+        "provider_check_status":c.provider_check_status, "provider_check_source":c.provider_check_source,
+        "provider_reported_capabilities":c.provider_reported_capabilities,
+        "provider_reported_supported_action_sets":c.provider_reported_supported_action_sets,
+    })
+}
+
+// Match the browser's held > configured > settled byproduct priority. Project
+// only the selected card, never its source ledgers, pending jobs or quotes.
+fn backpressure_card(state: &WorldState, operator: &str) -> Option<Value> {
+    if state.factories.is_empty() {
+        return None;
+    }
+    let registry = state.capability_backpressure_registry().ok()?;
+    let held: BTreeSet<_> = registry
+        .buffer_held_outputs
+        .values()
+        .map(|h| h.factory_id.as_str())
+        .collect();
+    let factory = state.factories.values().min_by_key(|factory| {
+        let id = factory.factory_id.as_str();
+        let ledger = state
+            .material_ledgers
+            .get(&factory.output_ledger)
+            .filter(|m| !m.is_empty())
+            .or_else(|| {
+                (factory.output_ledger == MaterialLedgerId::World).then_some(&state.materials)
+            });
+        if held.contains(id) {
+            0
+        } else if registry.output_container_specs.contains_key(id) {
+            1
+        } else if ledger.is_some_and(|m| {
+            m.iter()
+                .any(|(k, n)| *n > 0 && is_industrial_byproduct_kind(k))
+        }) {
+            2
+        } else if id == "factory.assembler.mk1" {
+            3
+        } else if id == "factory.smelter.mk1" {
+            4
+        } else {
+            5
+        }
+    })?;
+    let view = state.project_factory_capability_backpressure_view(operator, &factory.factory_id)?;
+    if view.output_container_spec.is_none()
+        && view.mounted_slots.is_empty()
+        && view.buffer_held.is_empty()
+        && view.clearance_comparisons.is_empty()
+    {
+        return None;
+    }
+    let slots: Vec<_> = view.mounted_slots.iter().map(|s|{
+        let status = match s.status { MountedCapabilityStatus::Active => "active", MountedCapabilityStatus::Retired{..}=>"retired" };
+        json!({"kind":s.kind, "remaining_service_units":s.remaining_service_units, "status":{"state":status}})
+    }).collect();
+    let occupancy: Vec<_> = view
+        .occupancy
+        .iter()
+        .map(|o| {
+            json!({
+                "kind":o.kind,"committed_total":o.committed_total, "saturated":o.saturated,
+                "capacity_limit":(o.capacity_limit != u64::MAX).then_some(o.capacity_limit),
+            })
+        })
+        .collect();
+    let comparisons: Vec<_> = view.clearance_comparisons.iter().map(|c|{
+        let backfill = c.slag_subgrade_backfill_quote.as_ref().filter(|q| c.available_amount >= q.slag_required)
+            .map(|q|json!({"slag_required":q.slag_required,"structural_frame_offset":q.structural_frame_offset}));
+        json!({
+            "byproduct_kind":c.byproduct_kind,"available_amount":c.available_amount,
+            "clear_to_sink_quote":{"electricity_cost":c.clear_to_sink_quote.electricity_cost},
+            "slag_subgrade_backfill_quote":backfill,
+        })
+    }).collect();
+    Some(json!({
+        "factory_id":view.factory_id,"site_id":view.site_id,"base_recipe_slots":view.base_recipe_slots,
+        "effective_concurrent_job_slots":view.effective_concurrent_job_slots,"mounted_slots":slots,
+        "distinct_slots_used":view.distinct_slots_used,"occupancy":occupancy,
+        "is_backpressured":view.is_backpressured,"clearance_comparisons":comparisons,
+    }))
 }
 
 #[cfg(test)]

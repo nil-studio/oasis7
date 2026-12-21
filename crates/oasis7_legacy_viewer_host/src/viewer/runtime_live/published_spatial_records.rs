@@ -66,4 +66,4 @@ pub(in crate::viewer::runtime_live) fn project<'a>(
 
 #[cfg(test)]
 #[path = "published_spatial_records_tests.rs"]
-mod tests;
+pub(in crate::viewer::runtime_live) mod tests;

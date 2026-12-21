@@ -89,7 +89,14 @@ fn service_loss_never_downgrades_a_negotiated_snapshot_to_the_mirror() {
             request_generation: "try".into(),
         },
     ] {
+        let scoped = matches!(request_kind, ViewerRequest::RequestScopeSnapshot { .. });
         let responses = request(&mut server, &mut session, request_kind);
+        assert_eq!(
+            responses[0]
+                .get("request_generation")
+                .and_then(Value::as_str),
+            scoped.then_some("try")
+        );
         assert_eq!(responses.len(), 1);
         assert_eq!(responses[0]["error"]["code"], "source_unavailable");
         assert!(session.last_world_service_snapshot.is_none());
@@ -122,4 +129,88 @@ fn only_authorized_profiles_are_visible_and_short_term_goals_never_cross_the_wir
         json!({})
     );
     assert!(!public.to_string().contains("owner-goal"));
+    assert_eq!(public["model"]["agent_execution_debug_contexts"], json!({}));
+    let mut stale = prepared;
+    stale.owner = Some(("former-owner".into(), "a".into()));
+    let mut wire = Vec::new();
+    server
+        .write_player_snapshot(&mut wire, stale, None)
+        .unwrap();
+    let rejected: Value = serde_json::from_slice(&wire).unwrap();
+    assert_eq!(
+        rejected["snapshot"]["model"]["agent_prompt_profiles"],
+        json!({})
+    );
+}
+
+#[test]
+fn manufactured_profiles_require_the_current_root_and_key() {
+    let derived = ResolvedAgentOwnerV1 {
+        primary_agent_id: "primary".into(),
+        player_id: "p".into(),
+        public_key: Some("new".into()),
+        source_id: "claim".into(),
+        generation: 2,
+    };
+    assert!(same_owner(&derived, "p", "primary", "new"));
+    assert!(!same_owner(&derived, "p", "primary", "old"));
+    assert!(!same_owner(&derived, "p", "former", "new"));
+    assert!(!same_owner(&derived, "other", "primary", "new"));
+}
+
+#[test]
+fn contract_and_probe_status_do_not_expose_provider_details() {
+    let context = oasis7_simulator::AgentExecutionDebugContext {
+        execution_mode: Some("contract".into()),
+        provider_check_status: Some("unreachable".into()),
+        provider_check_error: Some("private-error".into()),
+        provider_config_ref: Some("private-path".into()),
+        provider_check_fallback_reason: Some("private-reason".into()),
+        ..Default::default()
+    };
+    let data = owner_diagnostics(&context);
+    assert_eq!(data["execution_mode"], "contract");
+    assert_eq!(data["provider_check_status"], "unreachable");
+    assert!(!data.to_string().contains("private"));
+}
+
+#[test]
+fn published_card_selects_a_factory_with_byproducts_and_omits_source_records() {
+    let mut server = fixture();
+    let mut session = negotiate(&mut server);
+    let mut prepared = server.prepare_session_snapshot(&mut session);
+    let mut state =
+        crate::viewer::runtime_live::request_dispatch::published_spatial_records::tests::state();
+    let mut empty = state.factories["factory"].clone();
+    empty.factory_id = "a-first".into();
+    empty.output_ledger = MaterialLedgerId::site("empty");
+    state.factories.insert(empty.factory_id.clone(), empty);
+    state
+        .material_ledgers
+        .entry(MaterialLedgerId::site("site"))
+        .or_default()
+        .insert("slag".into(), 8);
+    prepared.runtime.state = state;
+    let frame = server.player_frame(&prepared, None);
+    let card = &frame["player_gameplay"]["factory_capability_backpressure"];
+    assert_eq!(card["factory_id"], "factory");
+    assert_eq!(card["occupancy"][0]["committed_total"], 8);
+    let comparison = &card["clearance_comparisons"][0];
+    assert_eq!(comparison["available_amount"], 8);
+    assert_eq!(
+        comparison["clear_to_sink_quote"],
+        json!({"electricity_cost":4})
+    );
+    assert_eq!(
+        comparison["slag_subgrade_backfill_quote"],
+        json!({"slag_required":8,"structural_frame_offset":2})
+    );
+    for key in [
+        "factories",
+        "material_ledgers",
+        "pending_recipe_jobs",
+        "module_states",
+    ] {
+        assert!(frame["runtime_snapshot"]["state"].get(key).is_none());
+    }
 }

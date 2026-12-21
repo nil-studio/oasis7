@@ -61,7 +61,10 @@ pub(super) fn runtime_state_to_simulator_model(
         agents: BTreeMap::new(),
         factories: BTreeMap::new(),
         module_visual_entities: state.module_visual_entities.clone(),
-        agent_execution_debug_contexts: collect_agent_execution_debug_contexts(state, sidecar),
+        agent_execution_debug_contexts: collect_agent_execution_debug_contexts(
+            state.agents.keys().map(String::as_str),
+            sidecar,
+        ),
         agent_prompt_profiles: sidecar.prompt_profiles.clone(),
         agent_player_bindings: sidecar.agent_player_bindings.clone(),
         agent_player_public_key_bindings: sidecar.agent_public_key_bindings.clone(),
@@ -297,8 +300,8 @@ fn seed_location_for_runtime_agent(
     formal_release_default_seed_location_for_pos(pos)
 }
 
-fn collect_agent_execution_debug_contexts(
-    state: &crate::runtime::WorldState,
+pub(super) fn collect_agent_execution_debug_contexts<'a>(
+    agent_ids: impl IntoIterator<Item = &'a str>,
     sidecar: &RuntimeLlmSidecar,
 ) -> BTreeMap<String, AgentExecutionDebugContext> {
     if !matches!(sidecar.decision_mode, ViewerLiveDecisionMode::Llm) {
@@ -309,13 +312,12 @@ fn collect_agent_execution_debug_contexts(
         return BTreeMap::new();
     };
 
-    state
-        .agents
-        .keys()
+    agent_ids
+        .into_iter()
         .map(|agent_id| {
             let provider_check_snapshot = sidecar.provider_check_snapshot().cloned();
             (
-                agent_id.clone(),
+                agent_id.to_owned(),
                 AgentExecutionDebugContext {
                     provider_mode: Some("provider_loopback_http".to_string()),
                     compatibility_status: Some("ready".to_string()),
