@@ -32,6 +32,8 @@ engineering 维护者拥有共性配置与检查工具；crate owner 确认 feat
 | Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | 精确作用域、语法能力、诊断级别与实际执行一致；产品适用性：N/A；reason=开发期检查治理；scope=登记源级规则及接线 | [源级检查接线][r22] | engineering 与既有 CI scope/required owner | 文档不启用新门禁，不宣称全程序类型/数据流分析 |
 | Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | 按真实领域、无环依赖与真实消费者调整编译单元边界，并实测净收益；产品适用性：N/A；reason=工程编译拓扑治理；scope=已登记候选与试点 | [编译拓扑与领域 crate 边界][r23] | 各 crate owner；#8242 遥测；#8397 CI 选测 | 不重做 CI planner/feature 治理，不切分原子合同，不承诺分钟级 SLA |
 | Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | 跨 Cargo invocation 保持 L0 零膨胀第三方与 host build-dep 下界对齐、native/`wasm32` 隔离及锁文件同步，防止核心 crate 重复编译回退；产品适用性：N/A；reason=工程编译指纹治理；scope=root `[workspace.dependencies]`、L0 底座与独立锁文件 | [跨 Invocation 第三方 Feature 下界][r24] | engineering 与 L0 crate owner；#8242/#8828 遥测 | 不下沉 `tokio`/`reqwest`/`rustls`/`wasmtime`/`libp2p`/`test-support`，不改变 `required-full-fast-*` 单包缓存契约 |
+| Trace refs: O7-REQ-eaf51cf7-40fa-4d38-b771-5653c499ac59；[AC-RUST-006](rust-engineering-contracts.prd.md#ac-rust-006) | 维护 `L0–L4` 五层单向依赖净室拓扑、`vendor/` 统一归口、伞包退役禁令与全成员 `L0–L3` 切片环完整映射；产品适用性：N/A；reason=工作区宏观分层拓扑与净室边界治理；scope=全体第一方 workspace 成员、`vendor/` 与架构/切片门禁登记 | [Workspace 五层依赖拓扑][r42] | engineering、各层 crate owner 与切片门禁维护者 | 不以宏观层号替代同层细粒度 `cargo-dev-architecture.json` 禁止边 |
+| Trace refs: O7-REQ-8a496546-e2ce-49b0-95d9-271a52ac4a0a；[AC-RUST-007](rust-engineering-contracts.prd.md#ac-rust-007) | 冻结 workspace Cargo feature 事实清单与 `pending -> active` 代际授权，保持拆包零隐式特性扩张及 L0 第三方下界稳定；产品适用性：N/A；reason=Cargo feature 演化与跨 invocation 编译缓存指纹保护；scope=全体成员 `Cargo.toml`、`oasis7-ci` `feature_policy` 与独立锁文件 | [Feature 事实与代际合同][r43] | engineering、`repository_health_engineer` 与各 crate owner | 不把 `cargo metadata` 声明清单等同于运行时全 feature 行为测试 |
 | [Runtime 状态与投影边界][r1] | 下层状态/投影不回拉上层执行，保留 Game Client 验证核心复用；产品适用性：N/A；reason=继承专业编译边界；scope=State/Projection/Runtime 结构 | [方向矩阵][r19] | Runtime、State、Projection owner | 不改变 patch、准入、恢复资格或 codec 所有权 |
 | [宿主与轻量入口][r6] | 轻量生产与真实宿主/测试职责分别表达；产品适用性：N/A；reason=继承宿主编译边界；scope=Launcher、协议工具与组合入口 | [方向矩阵][r19] | Launcher、Protocol Tools 与宿主 owner | 不清除实际执行本地世界的合法依赖 |
 | Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；[共享客户端要求][r25] | Game Client/Harness 不反向拥有主应用或世界实现 | [方向矩阵][r19] | Game Client/Harness/Service owner；DES-AGC-001 | 结构检查不证明完整内外执行方行为等价 |
@@ -49,7 +51,7 @@ engineering 维护者拥有共性配置与检查工具；crate owner 确认 feat
 
 | 对象 | 当前实现与依据 | 目标状态 | 差距 |
 | --- | --- | --- | --- |
-| Workspace | [根 manifest](../../../Cargo.toml) 集中共性依赖、`workspace.package` / `workspace.lints`，当前活跃 62 个 workspace 成员（`oasis7` 兼容伞包已于 `#7440` / `#6152` 从 `workspace.members` 退役）；[工具链](../../../rust-toolchain.toml) 固定为 `1.96.0` | 可继承的共性与显式成员差异 | 其余成员按需迁移；每批仍须等价检查，不修改 resolver/profiles/patch |
+| Workspace | [根 manifest](../../../Cargo.toml) 集中共性依赖、`workspace.package` / `workspace.lints`，当前活跃 72 个 workspace 成员（基线 `68cd29b5`，含 Round 1/2 拆出的 `oasis7_formal_bft`、`oasis7_protected_bft_legacy`、`oasis7_distfs_replicated` 等净室子包；`oasis7` 兼容伞包已于 `#7440` / `#6152` 从 `workspace.members` 退役）；[工具链](../../../rust-toolchain.toml) 固定为 `1.96.0` | 可继承的共性与显式成员差异 | 其余成员按需迁移；每批仍须等价检查，不修改 resolver/profiles/patch |
 | Lint | [ci-tests.sh][r15] 使用 `-D warnings`、`-D clippy::correctness`、`-D clippy::suspicious` | 相同规则定义可在本地消费，CI 强度继续明确 | 首批继承保持 correctness=deny、suspicious=warn 的本地级别；CI 继续升级，普通 clippy 不等于所有 CI 组合 |
 | 架构 | [Runtime][r5] 与 [Agent/SDK][r2] 已有边界；[Cargo 检查器][r14]按[当前配置](../../../scripts/cargo-dev-architecture.json)核对声明/闭包及编译（含 `oasis7` 伞包退役禁止边）；[Launcher 检查][r10]保留原范围 | 有作用域的规则、声明与解析闭包检查 | 规则/profile 集合以配置为准，包含后续 custody 边界与已锁定的 `oasis7` 禁止边；现有 Cargo 图不能表达同一 crate 内的错误决策依赖，不证明未登记组合 |
 | 错误事实 | [FormalReadError](../../../crates/oasis7_world_service/src/formal_read_error.rs)已有拒绝/未就绪/历史缺失/内部/完整性分类；[Node 分类][r8]已有 typed facts，[legacy adapter][r11]保留旧文本解释；首条源级规则 `node-network-policy-facts` 已接入[架构检查器][r14] | 保护已完成的类别传播，源级约束只补可定位的内部缺口 | 已有[typed failure 回归](../../../crates/oasis7_node/src/network_bridge_typed_failure_tests.rs)与 `node-network-policy-facts` 正反例回归；不将文本兼容字段列为待删除债务 |
@@ -127,7 +129,9 @@ Service → Runtime/Projection/Game Client/Client Storage 是合法组合；原�
 <a id="workspace-layering-topology"></a>
 #### 4.3.1 Workspace 五层依赖拓扑参考与净室治理（Current，Refs #6025 / #6152）
 
-为给全仓 62 个活跃 workspace 成员（具体成员集合以根 `Cargo.toml` 为准；`crates/oasis7` 历史兼容伞包已于 `#7440` 从 `workspace.members` 退役）提供清晰的宏观依赖视图与长期净室规则，本节记录 `L0–L4` Cargo 五层单向依赖拓扑（`L4 -> L3 -> L2 -> L1 -> L0`，注意区别于 `scripts/check-pr-boundaries.sh` 使用的 `L0–L3` PR 切片四环）。该表用于架构导航与增量收敛，**不替代**上文 `§4.2`–`§4.3` 的 `package × kind × target/features` 方向矩阵与 `scripts/cargo-dev-architecture.json` 可执行规则；同层内部的禁止关系（如 `oasis7_runtime` 不得依赖 `oasis7_simulator`、`oasis7_world_projection`、`oasis7_node`、`oasis7_distfs`，以及 `oasis7_game_client` 不得依赖 `oasis7_world_state`/`oasis7_runtime`）继续由方向矩阵与原专业合同裁定。
+Trace refs: O7-REQ-eaf51cf7-40fa-4d38-b771-5653c499ac59；承接 [REQ-RUST-006](rust-engineering-contracts.prd.md#req-rust-006)。
+
+为给全仓 72 个活跃 workspace 成员（基线 `68cd29b5`，具体成员集合以根 `Cargo.toml` 为准；`crates/oasis7` 历史兼容伞包已于 `#7440` 从 `workspace.members` 退役）提供清晰的宏观依赖视图与长期净室规则，本节记录 `L0–L4` Cargo 五层单向依赖拓扑（`L4 -> L3 -> L2 -> L1 -> L0`，注意区别于 `scripts/check-pr-boundaries.sh` 使用的 `L0–L3` PR 切片四环）。该表用于架构导航与增量收敛，**不替代**上文 `§4.2`–`§4.3` 的 `package × kind × target/features` 方向矩阵与 `scripts/cargo-dev-architecture.json` 可执行规则；同层内部的禁止关系（如 `oasis7_runtime` 不得依赖 `oasis7_simulator`、`oasis7_world_projection`、`oasis7_node`、`oasis7_distfs`，以及 `oasis7_game_client` 不得依赖 `oasis7_world_state`/`oasis7_runtime`）继续由方向矩阵与原专业合同裁定。
 
 ```mermaid
 flowchart TB
@@ -601,6 +605,8 @@ Workspace 归一、边界检查与 Bootstrap 产物可独立或并行推进；�
 | Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | [源级检查接线][r22] | 支持语法、准确例外、诊断级别及实际执行匹配 | [源级与错误验证][r38]；RG-S01（检查实施后执行）：真实函数违规、注释字符串正例、未解析/缺失范围及 warning/error 接线 | 实施 PR 的源码诊断、scope/required 结果 | 当前无源级门禁；词法扫描不证明全程序或全部宏/别名 |
 | Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | [编译拓扑与领域 crate 边界][r23] | 新成员无环且已登记，真实消费者切换，facade 退役，收益同配置可复核 | [编译拓扑验证](rust-engineering-contracts.manual.md#compile-topology-regressions)；RG-T01（试点实施后执行）：边界反例、登记与 scope 选择、消费者导入对账、同配置前后 Unit Profiler/`--timings` 样本 | 试点 PR 的依赖图、检查器反例、候选 CI 与 #8416 测量记录 | 不证明运行时权限、恢复或世界结果；样本不足时不外推分钟级收益 |
 | Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | [跨 Invocation 第三方 Feature 下界][r24] | L0 零膨胀下界、`wasm32` 与 native-only 隔离、host `[build-dependencies]` 不改 `build.rs`、独立锁文件同步 | [跨 Invocation 指纹防回退][r39]；RG-F01：`.fingerprint` 哈希对比、43 独立 lockfile、native/`wasm32` 架构图、`Rust Full` 7 大 L0–L1 单次编译监控 | PR #8847/#8889、`Rust Full 48250150053`（`16260607178`）与 #8828 实测记录 | 不覆盖有意保留的 `test-support`/`wasmtime`/`libp2p`/重型 TLS 隔离边界 |
+| Trace refs: O7-REQ-eaf51cf7-40fa-4d38-b771-5653c499ac59；[AC-RUST-006](rust-engineering-contracts.prd.md#ac-rust-006) | [Workspace 五层依赖拓扑][r42] | 全成员纳入 `L0–L4` 单向净室拓扑与 `L0–L3` 切片环映射，根目录零 `vendor-*` 残留，禁止回拉已退役 `oasis7` 伞包 | 架构契约、来源 provenance 与三层环映射回归：[架构检查契约单测][r44]、[libp2p 与补丁来源单测](../../../scripts/tests/libp2p-security-source.test.py)、[三层全景报表环映射单测](../../../scripts/tests/check-governance-hygiene-three-tier-report.test.py) | `cargo-dev-architecture.json` 门禁输出、三层报表 `unmapped_crates=0` 与候选 CI | 层号与环映射合规不替代具体业务协议或运行时行为测试 |
+| Trace refs: O7-REQ-8a496546-e2ce-49b0-95d9-271a52ac4a0a；[AC-RUST-007](rust-engineering-contracts.prd.md#ac-rust-007) | [Feature 事实与代际合同][r43] | 离线锁定比对 workspace feature 清单，阻断无受信 `pending` 授权的新增 feature 或 `optional` 内部边，同步独立工具锁文件 | Feature 策略契约与独立锁文件回归：[Feature Policy 契约单测][r45]、[独立工具锁文件单测](../../../scripts/tests/check-standalone-tool-lockfiles.test.sh)、[RG-F01][r39] | `oasis7-ci check-graph` 门禁记录、锁文件校验输出与候选 CI | 清单无新增不证明各已有 feature 组合下的业务语义正确 |
 | [Runtime 状态与投影边界][r1] | [方向矩阵][r19] | 下层状态、投影与 Runtime 保持原依赖方向 | [架构 owner 复核][r37]；RG-A02：对候选 rule 逐行核对专业合同、实际 manifest、测试归属和支持组合，审阅误报/漏报反例 | 实施 PR 的 Runtime owner 审阅与规则 diff | 不证明 patch 权限、snapshot 恢复资格或重编收益 |
 | [宿主与轻量入口][r6] | [方向矩阵][r19] | 宿主职责与生产/测试例外的范围准确 | [轻量与宿主例外复核][r37]；RG-A02：核对 Launcher、Protocol Tools、Client CLI、Provider tools 的生产/测试图，保留原 Launcher 版本限定 | 实施 PR 的接口/宿主 owner 审阅及依赖报告 | 不声称所有 CLI 都无世界依赖或所有 target 已覆盖 |
 | Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；[共享客户端要求][r25] | [方向矩阵][r19] | Game Client/Harness 隔离，真实世界测试留在适当 owner | [客户端隔离验证][r37]；RG-A02：按真实 manifest/target/features 构建 SDK/Harness，核对无世界/Viewer 回流和 backend dev 绕路 | 实际构建/边界报告与代码审阅 | 不证明完整内外执行方等价、玩法闭环或全部平台 |
@@ -640,7 +646,10 @@ Workspace 归一、边界检查与 Bootstrap 产物可独立或并行推进；�
 
 旧顶层API、Unix std File行为及Windows Unsupported不变。公共后端先供ClientStorage实际OS入口消费；IWS预算wrapper/工厂另交Adapter，再验Windows启用。存量RetainedPageSource兼容不证明默认Host依赖，#8146退役后当前Host/#8159消费另核。
 
+<a id="feature-inventory-policy"></a>
 ## Workspace 编译 Feature 事实盘点（#8242）
+
+Trace refs: O7-REQ-8a496546-e2ce-49b0-95d9-271a52ac4a0a；承接 [REQ-RUST-007](rust-engineering-contracts.prd.md#req-rust-007)。
 
 `oasis7-ci check-graph --feature-inventory` 通过 locked、offline、no-deps Cargo metadata 输出 workspace member 的规范化 Feature 声明、传播 token 与内部 path dependency 的 optional/default-features/显式 features 事实，包含 tools 成员、target/normal/dev/build 和继承后的依赖别名。事实以包名和相对 manifest 路径标识，不以目录绝对路径或 crate 同名猜测内部依赖。
 
@@ -718,3 +727,7 @@ Workspace 归一、边界检查与 Bootstrap 产物可独立或并行推进；�
 [r39]: rust-engineering-contracts.manual.md#rg-f01
 [r40]: rust-engineering-contracts.manual.md#wire-compatibility
 [r41]: rust-engineering-contracts.manual.md#protocol-generation
+[r42]: rust-engineering-contracts.design.md#workspace-layering-topology
+[r43]: rust-engineering-contracts.design.md#feature-inventory-policy
+[r44]: ../../../tools/oasis7-ci/tests/arch_check_contracts.rs
+[r45]: ../../../tools/oasis7-ci/tests/arch_feature_policy_contracts.rs
