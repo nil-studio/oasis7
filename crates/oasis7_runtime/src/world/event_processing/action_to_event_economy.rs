@@ -140,74 +140,21 @@ impl World {
             Action::GrantDataAccess {
                 owner_agent_id,
                 grantee_agent_id,
-            } => {
-                if !self.state.agents.contains_key(owner_agent_id) {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::AgentNotFound {
-                            agent_id: owner_agent_id.clone(),
-                        },
-                    }));
-                }
-                if !self.state.agents.contains_key(grantee_agent_id) {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::AgentNotFound {
-                            agent_id: grantee_agent_id.clone(),
-                        },
-                    }));
-                }
-                if owner_agent_id == grantee_agent_id {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![
-                                "data access grant requires distinct owner and grantee".to_string(),
-                            ],
-                        },
-                    }));
-                }
-                Ok(WorldEventBody::Domain(DomainEvent::DataAccessGranted {
-                    owner_agent_id: owner_agent_id.clone(),
-                    grantee_agent_id: grantee_agent_id.clone(),
-                }))
-            }
+            } => Ok(self.data_permission_to_event(
+                action_id,
+                owner_agent_id,
+                grantee_agent_id,
+                crate::world::data_permission_admission::DataPermissionOp::Grant,
+            )),
             Action::RevokeDataAccess {
                 owner_agent_id,
                 grantee_agent_id,
-            } => {
-                if !self.state.agents.contains_key(owner_agent_id) {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::AgentNotFound {
-                            agent_id: owner_agent_id.clone(),
-                        },
-                    }));
-                }
-                if !self.state.agents.contains_key(grantee_agent_id) {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::AgentNotFound {
-                            agent_id: grantee_agent_id.clone(),
-                        },
-                    }));
-                }
-                if owner_agent_id == grantee_agent_id {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![
-                                "data access revoke requires distinct owner and grantee"
-                                    .to_string(),
-                            ],
-                        },
-                    }));
-                }
-                Ok(WorldEventBody::Domain(DomainEvent::DataAccessRevoked {
-                    owner_agent_id: owner_agent_id.clone(),
-                    grantee_agent_id: grantee_agent_id.clone(),
-                }))
-            }
+            } => Ok(self.data_permission_to_event(
+                action_id,
+                owner_agent_id,
+                grantee_agent_id,
+                crate::world::data_permission_admission::DataPermissionOp::Revoke,
+            )),
             Action::BuildFactory {
                 builder_agent_id,
                 site_id,
@@ -275,6 +222,73 @@ impl World {
             }
             _ => unreachable!("action_to_event_economy received unsupported action variant"),
         }
+    }
+
+    fn data_permission_to_event(
+        &self,
+        action_id: ActionId,
+        owner_agent_id: &str,
+        grantee_agent_id: &str,
+        op: crate::world::data_permission_admission::DataPermissionOp,
+    ) -> WorldEventBody {
+        struct HotDataPermissionRead<'a>(&'a World);
+
+        impl crate::world::data_permission_admission::DataPermissionRead for HotDataPermissionRead<'_> {
+            type Error = std::convert::Infallible;
+
+            fn actor_exists(&mut self, actor: &str) -> Result<bool, Self::Error> {
+                Ok(self.0.state.agents.contains_key(actor))
+            }
+
+            fn charge_distinct_check(&mut self, _bytes: usize) -> Result<(), Self::Error> {
+                Ok(())
+            }
+        }
+
+        let mut read = HotDataPermissionRead(self);
+        let Ok(outcome) = crate::world::data_permission_admission::decide(
+            &mut read,
+            crate::world::data_permission_admission::DataPermissionRequest {
+                owner_agent_id,
+                grantee_agent_id,
+                op,
+            },
+        );
+        let event = match outcome {
+            Ok(admitted) => match admitted.op {
+                crate::world::data_permission_admission::DataPermissionOp::Grant => {
+                    DomainEvent::DataAccessGranted {
+                        owner_agent_id: admitted.owner_agent_id.to_string(),
+                        grantee_agent_id: admitted.grantee_agent_id.to_string(),
+                    }
+                }
+                crate::world::data_permission_admission::DataPermissionOp::Revoke => {
+                    DomainEvent::DataAccessRevoked {
+                        owner_agent_id: admitted.owner_agent_id.to_string(),
+                        grantee_agent_id: admitted.grantee_agent_id.to_string(),
+                    }
+                }
+            },
+            Err(crate::world::data_permission_admission::DataPermissionDenied::AgentNotFound(
+                agent_id,
+            )) => DomainEvent::ActionRejected {
+                action_id,
+                reason: RejectReason::AgentNotFound {
+                    agent_id: agent_id.to_string(),
+                },
+            },
+            Err(
+                crate::world::data_permission_admission::DataPermissionDenied::DistinctActorsRequired(
+                    note,
+                ),
+            ) => DomainEvent::ActionRejected {
+                action_id,
+                reason: RejectReason::RuleDenied {
+                    notes: vec![note.to_string()],
+                },
+            },
+        };
+        WorldEventBody::Domain(event)
     }
 }
 

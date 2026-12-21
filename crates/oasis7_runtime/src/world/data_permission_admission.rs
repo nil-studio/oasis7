@@ -8,49 +8,49 @@
 
 /// Data-access permission operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum DataPermissionOp {
+pub(in crate::world) enum DataPermissionOp {
     Grant,
     Revoke,
 }
 
 impl DataPermissionOp {
-    pub(super) const fn distinct_actors_note(self) -> &'static str {
+    pub(in crate::world) const fn distinct_actors_note(self) -> &'static str {
         match self {
             Self::Grant => "data access grant requires distinct owner and grantee",
             Self::Revoke => "data access revoke requires distinct owner and grantee",
         }
     }
 
-    pub(super) const fn is_grant(self) -> bool {
+    pub(in crate::world) const fn is_grant(self) -> bool {
         matches!(self, Self::Grant)
     }
 }
 
 /// Borrowed admission input shared by `GrantDataAccess` and `RevokeDataAccess`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct DataPermissionRequest<'a> {
-    pub(super) owner_agent_id: &'a str,
-    pub(super) grantee_agent_id: &'a str,
-    pub(super) op: DataPermissionOp,
+pub(in crate::world) struct DataPermissionRequest<'a> {
+    pub(in crate::world) owner_agent_id: &'a str,
+    pub(in crate::world) grantee_agent_id: &'a str,
+    pub(in crate::world) op: DataPermissionOp,
 }
 
 /// Borrowed rejection outcome with zero heap allocation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum DataPermissionDenied<'a> {
+pub(in crate::world) enum DataPermissionDenied<'a> {
     AgentNotFound(&'a str),
     DistinctActorsRequired(&'static str),
 }
 
 /// Admitted data-access permission mutation ready for Hot or Paged installation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct AdmittedDataPermission<'a> {
-    pub(super) owner_agent_id: &'a str,
-    pub(super) grantee_agent_id: &'a str,
-    pub(super) op: DataPermissionOp,
+pub(in crate::world) struct AdmittedDataPermission<'a> {
+    pub(in crate::world) owner_agent_id: &'a str,
+    pub(in crate::world) grantee_agent_id: &'a str,
+    pub(in crate::world) op: DataPermissionOp,
 }
 
 /// On-demand state read and work-charging adapter for Hot and Paged callers.
-pub(super) trait DataPermissionRead {
+pub(in crate::world) trait DataPermissionRead {
     type Error;
 
     fn actor_exists(&mut self, actor: &str) -> Result<bool, Self::Error>;
@@ -66,7 +66,7 @@ pub(super) trait DataPermissionRead {
 /// 2. `grantee_agent_id` exists
 /// 3. charge distinct-actor comparison work
 /// 4. `owner_agent_id != grantee_agent_id`
-pub(super) fn decide<'a, R: DataPermissionRead>(
+pub(in crate::world) fn decide<'a, R: DataPermissionRead>(
     read: &mut R,
     request: DataPermissionRequest<'a>,
 ) -> Result<Result<AdmittedDataPermission<'a>, DataPermissionDenied<'a>>, R::Error> {
