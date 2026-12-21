@@ -1,7 +1,51 @@
 use super::*;
+use crate::viewer::protocol::PlayerAuthProof;
 
 #[path = "prompt_control_enhanced_rollback.rs"]
 mod prompt_control_enhanced_rollback;
+
+struct EnhancedPromptAuthEnvelope<'a> {
+    operation: PromptControlOperation,
+    preview: bool,
+    request_id: Option<&'a str>,
+    agent_id: &'a str,
+    player_id: &'a str,
+    public_key: Option<&'a str>,
+    auth: Option<&'a PlayerAuthProof>,
+    session_epoch: Option<u64>,
+    binding_epoch: Option<u64>,
+    expected_authority_epoch: Option<&'a str>,
+    expected_version: Option<u64>,
+    updated_by: Option<&'a str>,
+}
+
+struct AuthorizedEnhancedPromptContext {
+    request_id: String,
+    agent_id: String,
+    player_id: String,
+    public_key: Option<String>,
+    verified: VerifiedPlayerAuth,
+    expected_authority_epoch: String,
+    current_binding_epoch: u64,
+    expected_version: u64,
+    session_epoch: Option<u64>,
+    binding_epoch: Option<u64>,
+}
+
+struct EnhancedPromptCommitInput {
+    operation: PromptControlOperation,
+    preview: bool,
+    update_operation: PromptUpdateOperation,
+    rolled_back_to_version: Option<u64>,
+    recheck_player_access: bool,
+    apply_mutation: bool,
+    current_version: u64,
+    candidate: AgentPromptProfile,
+    applied_fields: Vec<String>,
+    digest: String,
+    operation_digest: String,
+    ack: PromptControlAck,
+}
 
 impl ViewerRuntimeLiveServer {
     #[expect(
@@ -31,11 +75,21 @@ impl ViewerRuntimeLiveServer {
         }
         let missing_field = match &command {
             PromptControlCommand::Preview { request } | PromptControlCommand::Apply { request } => {
-                Self::missing_enhanced_apply_field(request)
+                Self::missing_enhanced_identity_field(
+                    request.request_id.as_deref(),
+                    request.session_epoch,
+                    request.binding_epoch,
+                    request.expected_authority_epoch.as_deref(),
+                    request.expected_version,
+                )
             }
-            PromptControlCommand::Rollback { request } => {
-                Self::missing_enhanced_rollback_field(request)
-            }
+            PromptControlCommand::Rollback { request } => Self::missing_enhanced_identity_field(
+                request.request_id.as_deref(),
+                request.session_epoch,
+                request.binding_epoch,
+                request.expected_authority_epoch.as_deref(),
+                request.expected_version,
+            ),
         };
         if let Some(field) = missing_field {
             let (request_id, operation, preview) = match &command {
@@ -72,57 +126,26 @@ impl ViewerRuntimeLiveServer {
         }
     }
 
-    fn missing_enhanced_apply_field(request: &PromptControlApplyRequest) -> Option<&'static str> {
-        if request
-            .request_id
-            .as_deref()
-            .is_none_or(|value| value.trim().is_empty())
-        {
-            return Some("request_id");
-        }
-        if request.session_epoch.is_none() {
-            return Some("session_epoch");
-        }
-        if request.binding_epoch.is_none() {
-            return Some("binding_epoch");
-        }
-        if request
-            .expected_authority_epoch
-            .as_deref()
-            .is_none_or(|value| value.trim().is_empty())
-        {
-            return Some("expected_authority_epoch");
-        }
-        if request.expected_version.is_none() {
-            return Some("expected_version");
-        }
-        None
-    }
-
-    fn missing_enhanced_rollback_field(
-        request: &PromptControlRollbackRequest,
+    fn missing_enhanced_identity_field(
+        request_id: Option<&str>,
+        session_epoch: Option<u64>,
+        binding_epoch: Option<u64>,
+        expected_authority_epoch: Option<&str>,
+        expected_version: Option<u64>,
     ) -> Option<&'static str> {
-        if request
-            .request_id
-            .as_deref()
-            .is_none_or(|value| value.trim().is_empty())
-        {
+        if request_id.is_none_or(|value| value.trim().is_empty()) {
             return Some("request_id");
         }
-        if request.session_epoch.is_none() {
+        if session_epoch.is_none() {
             return Some("session_epoch");
         }
-        if request.binding_epoch.is_none() {
+        if binding_epoch.is_none() {
             return Some("binding_epoch");
         }
-        if request
-            .expected_authority_epoch
-            .as_deref()
-            .is_none_or(|value| value.trim().is_empty())
-        {
+        if expected_authority_epoch.is_none_or(|value| value.trim().is_empty()) {
             return Some("expected_authority_epoch");
         }
-        if request.expected_version.is_none() {
+        if expected_version.is_none() {
             return Some("expected_version");
         }
         None
@@ -146,55 +169,25 @@ impl ViewerRuntimeLiveServer {
         )
     }
 
-    fn prepare_hosted_local_mock_prompt_context_after_authorization(
-        &mut self,
-        request_id: &str,
-        operation: PromptControlOperation,
-        preview: bool,
-    ) -> Result<(), Box<PromptControlError>> {
-        if !(self.hosted_local_mock_test_lane_active && self.llm_sidecar.is_llm_mode()) {
-            return Ok(());
-        }
-        self.llm_sidecar
-            .prepare_hosted_local_mock_prompt_context(
-                &mut self.world,
-                &self.snapshot_config,
-                self.config.world_id.as_str(),
-            )
-            .map_err(|error| {
-                tracing::warn!(
-                    error = %error,
-                    "Hosted local-mock prompt context preparation blocked authorized prompt control"
-                );
-                let mut blocked = prompt_control_enhanced_error(
-                    "prompt_control_runtime_context_unavailable",
-                    &format!("Hosted local-mock prompt context preparation failed: {error}"),
-                    Some(request_id.to_string()),
-                    operation,
-                    preview,
-                    None,
-                    None,
-                    PromptControlResultStatus::Blocked,
-                );
-                blocked.value_visibility = Some(PromptControlValueVisibility::Hidden);
-                blocked.reason_code =
-                    Some("prompt_control_runtime_context_unavailable".to_string());
-                blocked.next_step = Some("retry_after_runtime_resync".to_string());
-                Box::new(blocked)
-            })
-    }
-
     #[expect(
         clippy::result_large_err,
         reason = "Prompt-control protocol errors preserve the stable typed error envelope"
     )]
-    fn handle_enhanced_prompt_apply(
-        &mut self,
-        request: PromptControlApplyRequest,
-        preview: bool,
-    ) -> Result<PromptControlAck, PromptControlError> {
-        let operation = PromptControlOperation::Apply;
-        let request_id = match request.request_id.as_deref().map(str::trim) {
+    fn authorize_enhanced_prompt_envelope<F>(
+        &self,
+        env: EnhancedPromptAuthEnvelope<'_>,
+        verify_proof: F,
+    ) -> Result<AuthorizedEnhancedPromptContext, PromptControlError>
+    where
+        F: FnOnce(&PlayerAuthProof) -> Result<VerifiedPlayerAuth, String>,
+    {
+        let operation = env.operation;
+        let preview = env.preview;
+        let op_label = match operation {
+            PromptControlOperation::Apply => "prompt_control",
+            PromptControlOperation::Rollback => "prompt_control rollback",
+        };
+        let request_id = match env.request_id.map(str::trim) {
             Some(value) if !value.is_empty() && value.len() <= 128 => value.to_string(),
             Some(value) if value.len() > 128 => {
                 return Err(prompt_control_enhanced_error(
@@ -221,17 +214,16 @@ impl ViewerRuntimeLiveServer {
                 ));
             }
         };
-        let agent_id = request.agent_id.trim().to_string();
-        let player_id =
-            normalize_required_player_id(request.player_id.as_str(), agent_id.as_str())?;
+        let agent_id = env.agent_id.trim().to_string();
+        let player_id = normalize_required_player_id(env.player_id, agent_id.as_str())?;
         if !self.llm_sidecar.is_llm_mode() {
             return Err(prompt_control_enhanced_error(
                 "llm_mode_required",
-                "prompt_control requires runtime live server running with --llm",
+                &format!("{op_label} requires runtime live server running with --llm"),
                 Some(request_id),
                 operation,
                 preview,
-                Some(agent_id.clone()),
+                Some(agent_id),
                 Some(player_id),
                 PromptControlResultStatus::Blocked,
             ));
@@ -243,15 +235,15 @@ impl ViewerRuntimeLiveServer {
                 Some(request_id),
                 operation,
                 preview,
-                Some(agent_id.clone()),
+                Some(agent_id),
                 Some(player_id),
                 PromptControlResultStatus::Rejected,
             ));
         }
-        let Some(auth) = request.auth.as_ref() else {
+        let Some(auth) = env.auth else {
             return Err(prompt_control_enhanced_error(
                 "auth_required",
-                "prompt_control requires auth proof",
+                &format!("{op_label} requires auth proof"),
                 Some(request_id),
                 operation,
                 preview,
@@ -260,16 +252,7 @@ impl ViewerRuntimeLiveServer {
                 PromptControlResultStatus::Blocked,
             ));
         };
-        let verified = verify_prompt_control_apply_auth_proof(
-            if preview {
-                PromptControlAuthIntent::Preview
-            } else {
-                PromptControlAuthIntent::Apply
-            },
-            &request,
-            auth,
-        )
-        .map_err(|_| {
+        let verified = verify_proof(auth).map_err(|_| {
             prompt_control_enhanced_error(
                 "auth_invalid",
                 "prompt_control authentication failed",
@@ -281,9 +264,8 @@ impl ViewerRuntimeLiveServer {
                 PromptControlResultStatus::Blocked,
             )
         })?;
-        let expected_authority_epoch = request
+        let expected_authority_epoch = env
             .expected_authority_epoch
-            .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .ok_or_else(|| {
@@ -297,7 +279,8 @@ impl ViewerRuntimeLiveServer {
                     None,
                     PromptControlResultStatus::Rejected,
                 )
-            })?;
+            })?
+            .to_string();
         // A fresh authority has no live binding/session state to evaluate. In
         // that restart-only case preserve the redacted result_unknown fence;
         // when a binding or revoke record exists, continue so control_lost can
@@ -332,7 +315,7 @@ impl ViewerRuntimeLiveServer {
                     Some(agent_id.clone()),
                 )
             })?;
-        if request.session_epoch != Some(current_session_epoch) {
+        if env.session_epoch != Some(current_session_epoch) {
             return Err(prompt_control_control_lost_error(
                 &request_id,
                 operation,
@@ -343,7 +326,7 @@ impl ViewerRuntimeLiveServer {
         let current_binding_epoch = self
             .prompt_control_authority
             .binding_epoch(agent_id.as_str());
-        if request.binding_epoch != Some(current_binding_epoch) {
+        if env.binding_epoch != Some(current_binding_epoch) {
             return Err(prompt_control_control_lost_error(
                 &request_id,
                 operation,
@@ -351,7 +334,7 @@ impl ViewerRuntimeLiveServer {
                 Some(agent_id.clone()),
             ));
         }
-        let public_key = normalize_optional_public_key(request.public_key.as_deref());
+        let public_key = normalize_optional_public_key(env.public_key);
         ensure_agent_player_access_runtime(
             &self.world,
             &self.llm_sidecar,
@@ -375,7 +358,7 @@ impl ViewerRuntimeLiveServer {
         if expected_authority_epoch != self.prompt_control_authority.authority_epoch {
             return Err(prompt_control_result_unknown_error(&request_id));
         }
-        let expected_version = request.expected_version.ok_or_else(|| {
+        let expected_version = env.expected_version.ok_or_else(|| {
             prompt_control_enhanced_error(
                 "expected_version_required",
                 "prompt_control expected_version is required",
@@ -388,7 +371,7 @@ impl ViewerRuntimeLiveServer {
             )
         })?;
         if !preview {
-            let updated_by = request.updated_by.as_deref().map(str::trim).unwrap_or("");
+            let updated_by = env.updated_by.map(str::trim).unwrap_or("");
             if updated_by.is_empty() || updated_by != player_id {
                 return Err(prompt_control_enhanced_error(
                     "updated_by_required",
@@ -403,7 +386,7 @@ impl ViewerRuntimeLiveServer {
             }
         } else {
             ensure_updated_by_matches_player_runtime(
-                request.updated_by.as_deref(),
+                env.updated_by,
                 player_id.as_str(),
                 agent_id.as_str(),
             )
@@ -420,14 +403,60 @@ impl ViewerRuntimeLiveServer {
                 )
             })?;
         }
+        Ok(AuthorizedEnhancedPromptContext {
+            request_id,
+            agent_id,
+            player_id,
+            public_key,
+            verified,
+            expected_authority_epoch,
+            current_binding_epoch,
+            expected_version,
+            session_epoch: env.session_epoch,
+            binding_epoch: env.binding_epoch,
+        })
+    }
+
+    #[expect(
+        clippy::result_large_err,
+        reason = "Prompt-control protocol errors preserve the stable typed error envelope"
+    )]
+    fn handle_enhanced_prompt_apply(
+        &mut self,
+        request: PromptControlApplyRequest,
+        preview: bool,
+    ) -> Result<PromptControlAck, PromptControlError> {
+        let operation = PromptControlOperation::Apply;
+        let auth_intent = if preview {
+            PromptControlAuthIntent::Preview
+        } else {
+            PromptControlAuthIntent::Apply
+        };
+        let ctx = self.authorize_enhanced_prompt_envelope(
+            EnhancedPromptAuthEnvelope {
+                operation,
+                preview,
+                request_id: request.request_id.as_deref(),
+                agent_id: request.agent_id.as_str(),
+                player_id: request.player_id.as_str(),
+                public_key: request.public_key.as_deref(),
+                auth: request.auth.as_ref(),
+                session_epoch: request.session_epoch,
+                binding_epoch: request.binding_epoch,
+                expected_authority_epoch: request.expected_authority_epoch.as_deref(),
+                expected_version: request.expected_version,
+                updated_by: request.updated_by.as_deref(),
+            },
+            |auth| verify_prompt_control_apply_auth_proof(auth_intent, &request, auth),
+        )?;
         let identity = normalize_prompt_control_operation_identity(
             "apply",
             preview,
-            agent_id.as_str(),
-            player_id.as_str(),
+            ctx.agent_id.as_str(),
+            ctx.player_id.as_str(),
             request.session_epoch,
             request.binding_epoch,
-            Some(expected_authority_epoch),
+            Some(ctx.expected_authority_epoch.as_str()),
             request.expected_version,
             &request.system_prompt_override,
             &request.short_term_goal_override,
@@ -439,127 +468,34 @@ impl ViewerRuntimeLiveServer {
             prompt_control_enhanced_error(
                 "prompt_control_identity_invalid",
                 message.as_str(),
-                Some(request_id.clone()),
+                Some(ctx.request_id.clone()),
                 operation,
                 preview,
-                Some(agent_id.clone()),
-                Some(player_id.clone()),
+                Some(ctx.agent_id.clone()),
+                Some(ctx.player_id.clone()),
                 PromptControlResultStatus::Rejected,
             )
         })?;
         let operation_digest = prompt_control_operation_digest(&identity);
-        match self.prompt_control_authority.result_ledger.lookup(
-            self.prompt_control_authority.authority_epoch.as_str(),
-            player_id.as_str(),
-            request_id.as_str(),
-            operation_digest.as_str(),
-        ) {
-            PromptControlLedgerLookup::Replay(PromptControlLedgerReceipt::Ack(mut ack)) => {
-                ack.idempotent_replay = true;
-                return Ok(ack);
-            }
-            PromptControlLedgerLookup::Replay(PromptControlLedgerReceipt::Error(mut error)) => {
-                error.idempotent_replay = true;
-                return Err(error);
-            }
-            PromptControlLedgerLookup::Conflict => {
-                return Err(prompt_control_enhanced_error(
-                    "request_id_conflict",
-                    "request_id was already used for a different prompt operation",
-                    Some(request_id),
-                    operation,
-                    preview,
-                    None,
-                    None,
-                    PromptControlResultStatus::Rejected,
-                ));
-            }
-            PromptControlLedgerLookup::Missing => {}
-        }
-        if self.prompt_control_authority.result_ledger.is_full() {
-            return Err(prompt_control_result_cache_full_error(
-                Some(request_id),
-                operation,
-                preview,
-            ));
-        }
-        if self.hosted_public_join_mode() {
-            self.verify_hosted_prompt_control_apply_strong_auth(
-                if preview {
-                    PromptControlAuthIntent::Preview
-                } else {
-                    PromptControlAuthIntent::Apply
-                },
-                &request,
-            )
-            .map_err(|error| {
-                prompt_control_enhanced_error(
-                    if error.code == "strong_auth_required" {
-                        "auth_required"
-                    } else {
-                        "auth_invalid"
-                    },
-                    "prompt control authentication failed",
-                    Some(request_id.clone()),
-                    operation,
-                    preview,
-                    None,
-                    None,
-                    PromptControlResultStatus::Blocked,
-                )
-            })?;
-        }
-        self.prepare_hosted_local_mock_prompt_context_after_authorization(
-            request_id.as_str(),
+        if let Some(replayed) = self.lookup_enhanced_prompt_ledger_or_reserve(
+            &ctx,
             operation,
             preview,
-        )
-        .map_err(|error| *error)?;
-        let current = self
-            .current_prompt_profile(agent_id.as_str())
-            .map_err(|_| {
-                prompt_control_enhanced_error(
-                    "agent_not_found",
-                    "prompt control target Agent was not found",
-                    Some(request_id.clone()),
-                    operation,
-                    preview,
-                    Some(agent_id.clone()),
-                    Some(player_id.clone()),
-                    PromptControlResultStatus::Rejected,
-                )
-            })?;
-        if current.version != expected_version {
-            let mut stale = prompt_control_enhanced_error(
-                "version_conflict",
-                "prompt control expected_version does not match current version",
-                Some(request_id.clone()),
-                operation,
-                preview,
-                Some(agent_id.clone()),
-                Some(player_id.clone()),
-                PromptControlResultStatus::Stale,
-            );
-            stale.authority_epoch = Some(self.prompt_control_authority.authority_epoch.clone());
-            stale.session_epoch = request.session_epoch;
-            stale.binding_epoch = request.binding_epoch;
-            stale.expected_version = Some(expected_version);
-            stale.current_version = Some(current.version);
-            stale.version = Some(current.version);
-            stale.value_visibility = Some(PromptControlValueVisibility::LatestAllowed);
-            stale.next_step = Some("refresh_prompt_version".to_string());
-            stale.operation_digest = Some(operation_digest.clone());
-            self.prompt_control_authority
-                .result_ledger
-                .validate_error(&stale)
-                .map_err(|error| prompt_control_ledger_error(error, &request_id))?;
-            self.llm_sidecar
-                .consume_player_auth_nonce(verified.player_id.as_str(), verified.nonce)
-                .map_err(|_message| {
+            operation_digest.as_str(),
+        )? {
+            return Ok(replayed);
+        }
+        if self.hosted_public_join_mode() {
+            self.verify_hosted_prompt_control_apply_strong_auth(auth_intent, &request)
+                .map_err(|error| {
                     prompt_control_enhanced_error(
-                        "auth_invalid",
+                        if error.code == "strong_auth_required" {
+                            "auth_required"
+                        } else {
+                            "auth_invalid"
+                        },
                         "prompt control authentication failed",
-                        Some(request_id.clone()),
+                        Some(ctx.request_id.clone()),
                         operation,
                         preview,
                         None,
@@ -567,18 +503,13 @@ impl ViewerRuntimeLiveServer {
                         PromptControlResultStatus::Blocked,
                     )
                 })?;
-            self.prompt_control_authority
-                .result_ledger
-                .insert_error(
-                    self.prompt_control_authority.authority_epoch.as_str(),
-                    player_id.as_str(),
-                    request_id.as_str(),
-                    operation_digest,
-                    stale.clone(),
-                )
-                .map_err(|error| prompt_control_ledger_error(error, &request_id))?;
-            return Err(stale);
         }
+        let current = self.load_expected_prompt_profile_or_record_stale(
+            &ctx,
+            operation,
+            preview,
+            operation_digest.as_str(),
+        )?;
         let mut candidate = current.clone();
         apply_prompt_patch_runtime(&mut candidate, &request);
         let applied_fields = changed_prompt_fields_runtime(&current, &candidate);
@@ -591,13 +522,13 @@ impl ViewerRuntimeLiveServer {
         if changed {
             candidate.version = version;
             candidate.updated_at_tick = self.world.state().time;
-            candidate.updated_by = player_id.clone();
+            candidate.updated_by = ctx.player_id.clone();
         }
         let digest = prompt_profile_digest_runtime(&candidate);
-        let mut ack = PromptControlAck {
-            request_id: Some(request_id.clone()),
+        let ack = PromptControlAck {
+            request_id: Some(ctx.request_id.clone()),
             authority_epoch: Some(self.prompt_control_authority.authority_epoch.clone()),
-            agent_id: agent_id.clone(),
+            agent_id: ctx.agent_id.clone(),
             operation,
             preview,
             status: Some(if changed && !preview {
@@ -605,10 +536,10 @@ impl ViewerRuntimeLiveServer {
             } else {
                 PromptControlResultStatus::Accepted
             }),
-            player_id: Some(player_id.clone()),
+            player_id: Some(ctx.player_id.clone()),
             session_epoch: request.session_epoch,
             binding_epoch: request.binding_epoch,
-            expected_version: Some(expected_version),
+            expected_version: Some(ctx.expected_version),
             version,
             updated_at_tick: candidate.updated_at_tick,
             applied_fields: applied_fields.clone(),
@@ -646,96 +577,22 @@ impl ViewerRuntimeLiveServer {
             mutation_count: Some(u64::from(changed && !preview)),
             rolled_back_to_version: None,
         };
-        self.prompt_control_authority
-            .result_ledger
-            .validate_receipt(&ack)
-            .map_err(|error| prompt_control_ledger_error(error, &request_id))?;
-        self.llm_sidecar
-            .consume_player_auth_nonce(verified.player_id.as_str(), verified.nonce)
-            .map_err(|_message| {
-                prompt_control_enhanced_error(
-                    "auth_invalid",
-                    "prompt control authentication failed",
-                    Some(request_id.clone()),
-                    operation,
-                    preview,
-                    None,
-                    None,
-                    PromptControlResultStatus::Blocked,
-                )
-            })?;
-        if self.prompt_control_authority.authority_epoch != expected_authority_epoch
-            || self
-                .prompt_control_authority
-                .binding_epoch(agent_id.as_str())
-                != current_binding_epoch
-        {
-            return Err(prompt_control_result_unknown_error(&request_id));
-        }
-        ensure_agent_player_access_runtime(
-            &self.world,
-            &self.llm_sidecar,
-            agent_id.as_str(),
-            player_id.as_str(),
-            public_key.as_deref(),
-        )
-        .map_err(|_| prompt_control_result_unknown_error(&request_id))?;
-        if !preview && changed {
-            if let Err(message) = self.llm_sidecar.apply_prompt_profile_to_driver(&candidate) {
-                let enqueue_error = PromptControlError {
-                    code: "prompt_override_enqueue_failed".to_string(),
-                    message,
-                    request_id: Some(request_id.clone()),
-                    authority_epoch: Some(self.prompt_control_authority.authority_epoch.clone()),
-                    operation: Some(operation),
-                    preview: Some(preview),
-                    status: Some(PromptControlResultStatus::Blocked),
-                    value_visibility: Some(PromptControlValueVisibility::Hidden),
-                    agent_id: Some(agent_id.clone()),
-                    player_id: Some(player_id.clone()),
-                    expected_version: Some(expected_version),
-                    current_version: Some(current.version),
-                    reason_code: Some("prompt_override_enqueue_failed".to_string()),
-                    ..PromptControlError::default_legacy()
-                };
-                let recorded = self.record_enhanced_prompt_control_error(
-                    verified.player_id.as_str(),
-                    verified.nonce,
-                    player_id.as_str(),
-                    request_id.as_str(),
-                    operation_digest.clone(),
-                    enqueue_error,
-                    true,
-                )?;
-                return Err(recorded);
-            }
-            self.llm_sidecar.upsert_prompt_profile(candidate.clone());
-            self.bind_agent_player_access(
-                agent_id.as_str(),
-                player_id.as_str(),
-                public_key.as_deref(),
-            )?;
-            self.enqueue_virtual_event(WorldEventKind::AgentPromptUpdated {
-                profile: candidate.clone(),
-                operation: PromptUpdateOperation::Apply,
-                applied_fields: applied_fields.clone(),
-                digest: digest.clone(),
+        self.commit_enhanced_prompt_receipt(
+            &ctx,
+            EnhancedPromptCommitInput {
+                operation,
+                preview,
+                update_operation: PromptUpdateOperation::Apply,
                 rolled_back_to_version: None,
-            });
-            self.llm_sidecar.request_decision();
-        }
-        self.prompt_control_authority
-            .result_ledger
-            .insert(
-                self.prompt_control_authority.authority_epoch.as_str(),
-                player_id.as_str(),
-                request_id.as_str(),
+                recheck_player_access: true,
+                apply_mutation: !preview && changed,
+                current_version: current.version,
+                candidate,
+                applied_fields,
+                digest,
                 operation_digest,
-                ack.clone(),
-            )
-            .map_err(|error| prompt_control_ledger_error(error, &request_id))?;
-        self.record_local_prompt_write_feedback(&verified, &ack);
-        ack.idempotent_replay = false;
-        Ok(ack)
+                ack,
+            },
+        )
     }
 }
