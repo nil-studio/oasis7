@@ -36,11 +36,21 @@ fn context() -> RequestContext<'static> {
     }
 }
 
-fn proof(svc: &mut IdentityService, ctx: &RequestContext<'_>, key: &SigningKey, intent: Intent) -> Value {
-    let options = svc.local_options(ctx, json!({
-        "intent": intent,
-        "public_key": hex::encode(key.verifying_key().to_bytes())
-    })).unwrap();
+fn proof(
+    svc: &mut IdentityService,
+    ctx: &RequestContext<'_>,
+    key: &SigningKey,
+    intent: Intent,
+) -> Value {
+    let options = svc
+        .local_options(
+            ctx,
+            json!({
+                "intent": intent,
+                "public_key": hex::encode(key.verifying_key().to_bytes())
+            }),
+        )
+        .unwrap();
     let c: Challenge = serde_json::from_value(options["challenge"].clone()).unwrap();
     assert_eq!(c.intent, intent);
     assert_eq!(c.origin, ctx.origin);
@@ -62,9 +72,18 @@ fn matches_browser_generated_signatures() {
         nonce: "ab".repeat(32),
     };
     for (intent, signature) in [
-        (Intent::Enroll, "50aa38fa2e0798b78b30cf6b494c78b8a2d9220fabc27b8e8454705aa4cac4ab0a8e2768103fbe790438ad90eaa6169674c3c74b79d0f35910759ad585351905"),
-        (Intent::Resume, "67cdc586077ab8776ce00b4305afdc25eea4f7d0adedc584cb839ba474f7f548278338ed445831048a6154029cede69c88ef86b803d2b65f294ca11f58b4860e"),
-        (Intent::FirstBind, "bb285b2c7add4b7a2aa3f7462c7559ce976dd9af47d78e10090da2b185a6d618aaabcf5bc23262b7425ba11ccd02df6d5bc3817c6a1459c316eb00cfa873960b"),
+        (
+            Intent::Enroll,
+            "50aa38fa2e0798b78b30cf6b494c78b8a2d9220fabc27b8e8454705aa4cac4ab0a8e2768103fbe790438ad90eaa6169674c3c74b79d0f35910759ad585351905",
+        ),
+        (
+            Intent::Resume,
+            "67cdc586077ab8776ce00b4305afdc25eea4f7d0adedc584cb839ba474f7f548278338ed445831048a6154029cede69c88ef86b803d2b65f294ca11f58b4860e",
+        ),
+        (
+            Intent::FirstBind,
+            "bb285b2c7add4b7a2aa3f7462c7559ce976dd9af47d78e10090da2b185a6d618aaabcf5bc23262b7425ba11ccd02df6d5bc3817c6a1459c316eb00cfa873960b",
+        ),
     ] {
         c.intent = intent;
         assert_eq!(hex::encode(c.verify(signature).unwrap()), c.public_key);
@@ -97,23 +116,34 @@ fn one_credential_one_account_and_receipts_never_issue_sessions() {
         "idempotency_conflict"
     );
     assert_eq!(
-        service.local_complete(&ctx, concurrent).unwrap_err().to_string(),
+        service
+            .local_complete(&ctx, concurrent)
+            .unwrap_err()
+            .to_string(),
         "credential_conflict"
     );
-    service.store.transaction(|tx| {
-        assert_eq!(tx.all::<AccountRecord>("account", None)?.len(), 1);
-        assert_eq!(tx.all::<AccountSession>("session", None)?.len(), 1);
-        assert!(tx.all::<PlayerBinding>("binding", None)?.is_empty());
-        assert!(super::super::service::active_keys(tx, &account.account_id)?.is_empty());
-        let c = tx.get::<CredentialRecord>(&credential_key(&session.origin_credential_id))?
-            .unwrap().value;
-        assert_eq!(c.public_material.credential_type(), "browser_local");
-        assert!(!c.public_material.is_public_key());
-        Ok(())
-    }).unwrap();
+    service
+        .store
+        .transaction(|tx| {
+            assert_eq!(tx.all::<AccountRecord>("account", None)?.len(), 1);
+            assert_eq!(tx.all::<AccountSession>("session", None)?.len(), 1);
+            assert!(tx.all::<PlayerBinding>("binding", None)?.is_empty());
+            assert!(super::super::service::active_keys(tx, &account.account_id)?.is_empty());
+            let c = tx
+                .get::<CredentialRecord>(&credential_key(&session.origin_credential_id))?
+                .unwrap()
+                .value;
+            assert_eq!(c.public_material.credential_type(), "browser_local");
+            assert!(!c.public_material.is_public_key());
+            Ok(())
+        })
+        .unwrap();
 
     service.config.registration_enabled = false;
-    let ctx = RequestContext { enrollment_enabled: false, ..ctx };
+    let ctx = RequestContext {
+        enrollment_enabled: false,
+        ..ctx
+    };
     let resume = proof(&mut service, &ctx, &key, Intent::Resume);
     let (_, token) = service.local_complete(&ctx, resume).unwrap();
     let (continued, _) = service.session(token.as_deref(), ctx.now).unwrap();
@@ -131,11 +161,14 @@ fn an_unrecognized_or_retired_credential_cannot_resume() {
     let (account, _) = service.session(token.as_deref(), ctx.now).unwrap();
     assert!(service.local_complete(&ctx, missing).is_err());
     let pending = proof(&mut service, &ctx, &key, Intent::Resume);
-    service.store.transaction(|tx| {
-        let k = format!("local-only:{}", account.account_id);
-        let marker = tx.get::<LocalOnly>(&k)?.unwrap();
-        tx.delete(&k, marker.row_version)
-    }).unwrap();
+    service
+        .store
+        .transaction(|tx| {
+            let k = format!("local-only:{}", account.account_id);
+            let marker = tx.get::<LocalOnly>(&k)?.unwrap();
+            tx.delete(&k, marker.row_version)
+        })
+        .unwrap();
     assert!(service.local_complete(&ctx, pending).is_err());
     let retry = proof(&mut service, &ctx, &key, Intent::Resume);
     assert!(service.local_complete(&ctx, retry).is_err());
@@ -158,11 +191,26 @@ fn context_validation_closure_and_expiry_leave_storage_unchanged() {
     }
     let original = proof(&mut service, &ctx, &key, Intent::Enroll);
     for other in [
-        RequestContext { origin: "https://different.example", ..context() },
-        RequestContext { owner_digest: "other", ..context() },
-        RequestContext { sid: Some("existing"), ..context() },
-        RequestContext { now: ctx.now + 120_000, ..context() },
-        RequestContext { enrollment_enabled: false, ..context() },
+        RequestContext {
+            origin: "https://different.example",
+            ..context()
+        },
+        RequestContext {
+            owner_digest: "other",
+            ..context()
+        },
+        RequestContext {
+            sid: Some("existing"),
+            ..context()
+        },
+        RequestContext {
+            now: ctx.now + 120_000,
+            ..context()
+        },
+        RequestContext {
+            enrollment_enabled: false,
+            ..context()
+        },
     ] {
         assert!(service.local_complete(&other, original.clone()).is_err());
     }
@@ -172,10 +220,13 @@ fn context_validation_closure_and_expiry_leave_storage_unchanged() {
         assert!(service.local_complete(&ctx, invalid.clone()).is_err());
     }
     assert!(service.local_complete(&ctx, original).is_err());
-    service.store.transaction(|tx| {
-        assert!(tx.all::<AccountRecord>("account", None)?.is_empty());
-        assert!(tx.all::<AccountSession>("session", None)?.is_empty());
-        assert!(tx.all::<CredentialLookup>("lookup", None)?.is_empty());
-        Ok(())
-    }).unwrap();
+    service
+        .store
+        .transaction(|tx| {
+            assert!(tx.all::<AccountRecord>("account", None)?.is_empty());
+            assert!(tx.all::<AccountSession>("session", None)?.is_empty());
+            assert!(tx.all::<CredentialLookup>("lookup", None)?.is_empty());
+            Ok(())
+        })
+        .unwrap();
 }

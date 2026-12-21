@@ -92,7 +92,9 @@ struct ResumeFence {
 
 // Derived from the same unambiguous encoding that partitions IdentityStore.
 pub(super) fn browser_namespace(config: &IdentityConfig) -> String {
-    blake3::hash(config.namespace.key().as_bytes()).to_hex().to_string()
+    blake3::hash(config.namespace.key().as_bytes())
+        .to_hex()
+        .to_string()
 }
 
 fn lower_hex<const N: usize>(s: &str) -> Result<[u8; N], StoreError> {
@@ -105,8 +107,8 @@ fn lower_hex<const N: usize>(s: &str) -> Result<[u8; N], StoreError> {
 }
 
 fn public_key(s: &str) -> Result<VerifyingKey, StoreError> {
-    let key = VerifyingKey::from_bytes(&lower_hex::<32>(s)?)
-        .map_err(|_| reject("invalid_request"))?;
+    let key =
+        VerifyingKey::from_bytes(&lower_hex::<32>(s)?).map_err(|_| reject("invalid_request"))?;
     if key.is_weak() {
         return Err(reject("invalid_request"));
     }
@@ -223,7 +225,8 @@ impl IdentityService {
             // Separate authenticated action. This service never upgrades a session.
             return Err(reject("unsupported_intent"));
         }
-        if request.intent == Intent::Enroll && !(ctx.enrollment_enabled && config.registration_enabled)
+        if request.intent == Intent::Enroll
+            && !(ctx.enrollment_enabled && config.registration_enabled)
         {
             return Err(reject("registration_closed"));
         }
@@ -270,7 +273,12 @@ impl IdentityService {
             };
             let record = CeremonyRecord {
                 ceremony_id: op.clone(),
-                kind: if enrolling { "local_enroll" } else { "local_resume" }.into(),
+                kind: if enrolling {
+                    "local_enroll"
+                } else {
+                    "local_resume"
+                }
+                .into(),
                 namespace: config.namespace.clone(),
                 rp_config_version: config.rp.version,
                 owner_context_digest: ctx.owner_digest.into(),
@@ -304,7 +312,11 @@ impl IdentityService {
         let proof: Complete =
             serde_json::from_value(body).map_err(|_| reject("invalid_request"))?;
         let op = &proof.operation_id;
-        if op.len() != 43 || !op.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) {
+        if op.len() != 43
+            || !op
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+        {
             return Err(reject("invalid_request"));
         }
         let request_digest = digest(
@@ -343,7 +355,9 @@ impl IdentityService {
             if is_replay(tx, op, ctx.owner_digest, &request_digest)? {
                 return Ok(committed());
             }
-            let mut current = tx.get::<CeremonyRecord>(&ckey)?.ok_or(StoreError::Corrupt)?;
+            let mut current = tx
+                .get::<CeremonyRecord>(&ckey)?
+                .ok_or(StoreError::Corrupt)?;
             if current.row_version != original.row_version {
                 return Err(reject("state_changed"));
             }
@@ -421,10 +435,9 @@ fn validate_pending(
     {
         return Err(reject("authentication_failed"));
     }
-    let pending: Pending = serde_json::from_value(
-        ceremony.server_state.clone().ok_or(StoreError::Corrupt)?,
-    )
-    .map_err(|_| StoreError::Corrupt)?;
+    let pending: Pending =
+        serde_json::from_value(ceremony.server_state.clone().ok_or(StoreError::Corrupt)?)
+            .map_err(|_| StoreError::Corrupt)?;
     let challenge = &pending.challenge;
     if !matches!(
         (ceremony.kind.as_str(), challenge.intent),
@@ -482,9 +495,18 @@ fn enroll(
     if tx.get::<CredentialLookup>(&index)?.is_some() {
         return Err(reject("credential_conflict"));
     }
-    consume_quota(tx, "accounts-source", &state.source_digest, now, 3_600_000, 10)?;
+    consume_quota(
+        tx,
+        "accounts-source",
+        &state.source_digest,
+        now,
+        3_600_000,
+        10,
+    )?;
     consume_quota(tx, "accounts-total", "deployment", now, DAY, 100)?;
-    let display = account_id.get(account_id.len().saturating_sub(6)..).ok_or(StoreError::Corrupt)?;
+    let display = account_id
+        .get(account_id.len().saturating_sub(6)..)
+        .ok_or(StoreError::Corrupt)?;
     let account = AccountRecord {
         account_id: account_id.into(),
         user_handle: uuid::Uuid::new_v4().as_bytes().to_vec(),
