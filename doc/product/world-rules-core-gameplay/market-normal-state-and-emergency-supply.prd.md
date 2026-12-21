@@ -116,7 +116,7 @@ Trace ID: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1
 - 实现状态：部分实现
 - 系统设计依据：[DES-WR-ES-001](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-001)：本条覆盖危机证据、normal/effective 覆盖分离、首版政策、完整授权包、权限/预算、新鲜度与期限逐提交校验。
 - 实现与验证依据：普通材料市场报价、短缺拒绝和原生危机生命周期仍在；它们没有签发本合同紧急资格（见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)）。
-- 基线：[`e4bfdb8d`](#es-shared-review-baselines)。
+- 基线：[`e4bfdb8d`][d1]。
 - 剩余范围：实现仍需专用最低服务义务/证据 producer、授权命令与预算状态、原子校验和读面。
 
 - 要求：普通价格波动、局部故障和暂时短缺维持常态市场；只有预声明的系统性必需品危机具备证据、范围、授权来源、起止时间、介入方式和复核入口的最小授权包时，才可产生紧急世界效果。
@@ -141,7 +141,7 @@ Trace ID: O7-REQ-18fe18ca-4920-4fe0-aad3-69b5fc7b80a7
 - 实现状态：未实现
 - 系统设计依据：[DES-WR-ES-002](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-002)：本条覆盖固定窗口、完整不可变五类快照、按主体聚合的确定性分配、跨地点共用资源与需求/预算联合 CAS。
 - 实现与验证依据：沿 typed action、事件、bootstrap、native/builtin producer、WorldState 与 publication 核对，尚无本合同批次/需求/分配及其 receipt；普通快照与原子底座不代签业务。
-- 基线：[`e4bfdb8d`](#es-shared-review-baselines)。
+- 基线：[`e4bfdb8d`][d1]。
 - 剩余范围：实现仍需冻结批次与分配 producer、共享资源/资金/需求占用、同源 reducer 和专用重排/竞争验收。
 
 - 要求：同一授权批次必须冻结资格、需求、范围、资源和政策快照，使用已声明的优先依据与 tie resolution；快照漂移只能原子拒绝或形成新批次，不能以隐藏到达顺序追溯重排。
@@ -166,7 +166,7 @@ Trace ID: O7-REQ-51922b18-cc1e-4894-9c12-66c0a6def6d1
 - 实现状态：未实现
 - 系统设计依据：[DES-WR-ES-003](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-003)：本条覆盖到期/撤销/恢复关闭、未出发释放与已出发有限履约、跨授权累计需求、数量区间互斥、组织接替、申诉及恢复。
 - 实现与验证依据：普通 Crisis 的 Active/Resolved/TimedOut 不记录本合同授权、待决请求、需求累计或退出处置；现有 snapshot/replay 未承载本业务状态。
-- 基线：[`e4bfdb8d`](#es-shared-review-baselines)。
+- 基线：[`e4bfdb8d`][d1]。
 - 剩余范围：实现仍需授权/承诺生命周期、需求来源与累计账本、退回/损失/复核 adapter、持久恢复和历史/下一步投影。
 
 - 要求：紧急授权到期、撤销或范围改变时，未确认的请求不能自动跨入新授权；未使用资格失效，已确认 receipt 与历史结果保留，玩家可见常态替代、补证、申诉或重新规划路径。
@@ -191,7 +191,7 @@ Trace ID: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3
 - 实现状态：部分实现
 - 系统设计依据：[DES-WR-ES-004](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#des-wr-es-004)：本条覆盖同一义务的采购/补偿/分配/rationing、真实资源/escrow 来源、物理接收/用途限制、部分结算及两维结果投影。
 - 实现与验证依据：普通市场与材料运输仍校验库存、路线、到达及其原始结算；此窄子范围不证明保供专用 allocated/partial、补偿守恒或紧急用途约束（见[实现基线](../../world-runtime/runtime/emergency-supply-authorization-and-settlement.design.md#es-implementation-baseline)）。
-- 基线：[`e4bfdb8d`](#es-shared-review-baselines)。
+- 基线：[`e4bfdb8d`][d1]。
 - 剩余范围：实现仍需与真实电力路径、存储/使用、OC escrow/预算的业务联合提交，以及 API/Agent/正式 Viewer、并发与恢复验证。
 
 - 要求：正常价格、供需、竞争和局部故障继续由市场、合约与物流形成；只有预声明的系统性必需品危机并具备事实证据、品类、受影响范围、授权来源、开始/到期时间、介入方式、补偿/公开分配、复核和申诉入口的最小授权包，才可产生紧急世界效果。介入不得变成常态限价、永久配给、任意没收、可转让/可叠加资格或绕过路线、到达、存储、合同结算、世界资格与 receipt 的旁路。
@@ -266,3 +266,4 @@ Trace refs: O7-REQ-c17942de-f8ae-44fe-8525-88560dccf0a3；声明：[REQ-WR-ES-00
 核对责任由本文 Owner role 联合所列专业 owner 承担；解除触发是相应功能进入实现或对外 claim 评审前，按本条 REQ/AC 核定专业承接、固定候选与实际证据。未核清前保留上列缺口，不用结构检查推导完成。
 
 [es-pol-v1]: ../../game/gameplay/gameplay-industrial-creation-and-cross-region-market-contract.prd.md#emergency-supply-policy-v1
+[d1]: #es-shared-review-baselines
