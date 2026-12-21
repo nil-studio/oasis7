@@ -238,6 +238,10 @@ impl IdentityClient {
                 Some("authentication_failed" | "session_expired") => "authentication_failed",
                 Some("ceremony_expired") => "ceremony_expired",
                 Some("idempotency_conflict" | "credential_conflict") => "identity_conflict",
+                Some("upstream_invalid_request") => "upstream_invalid_request",
+                Some("upstream_forbidden") => "upstream_forbidden",
+                Some("upstream_conflict") => "upstream_conflict",
+                Some("upstream_unavailable") => "upstream_unavailable",
                 _ => "identity_outcome_unknown",
             };
             return Err(IdentityHttpError::HttpStatus {
