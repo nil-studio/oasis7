@@ -867,8 +867,7 @@ fn archive_task_history(world: &mut World) -> TaskHistoryNodes {
             .insert(node.digest.clone(), node.bytes.clone());
     }
     world.apply_formal_retention_plan(&plan).unwrap();
-    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(
-        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
     );
     world
         .attach_verified_formal_history(parent, std::sync::Arc::new(nodes.clone()))
@@ -921,8 +920,7 @@ fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
             < 41
     );
     assert_eq!(current_control(&world, "agent").unwrap().unwrap(), expected);
-    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(
-        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
     );
     let mut restored = World::from_verified_formal_snapshot(
         world.snapshot(),
@@ -943,9 +941,7 @@ fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
         43,
     );
     restored.record_world_service_result(next).unwrap();
-    restored
-        .finish_formal_administrative_tick(&successor)
-        .unwrap();
+    restored.finish_formal_administrative_tick(&successor).unwrap();
     assert_eq!(
         current_control(&restored, "agent")
             .unwrap()
