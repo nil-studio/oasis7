@@ -230,8 +230,14 @@ class WorkflowCorePart13(unittest.TestCase):
                 src, dst = ROOT / rel, repo / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(src, dst, dirs_exist_ok=True) if src.is_dir() else dst.write_bytes(src.read_bytes())
-            (repo / 'Cargo.toml').write_text('[workspace]\nmembers = []\nresolver = "2"\n', encoding='utf-8')
+            (repo / 'Cargo.toml').write_text('[workspace]\nmembers = ["crates/oasis7_world_state"]\nresolver = "2"\n', encoding='utf-8')
             (repo / 'Cargo.lock').write_text('version = 3\n', encoding='utf-8')
+            (repo / 'crates/oasis7_world_state/src').mkdir(parents=True)
+            (repo / 'crates/oasis7_world_state/Cargo.toml').write_text(
+                '[package]\nname = "oasis7_world_state"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[package.metadata.ci]\nschema_version = 1\nring = "L0"\n'
+                'required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]\n', encoding='utf-8')
+            (repo / 'crates/oasis7_world_state/src/lib.rs').write_text('pub fn v() -> u8 { 0 }\n', encoding='utf-8')
         if policy_config is not None:
             (repo / 'scripts/ci-required-scope.json').write_text(json.dumps(policy_config))
         (repo / 'scripts/ci-full-result.py').write_text('# producer is not executed by selection\n'); (repo / 'scripts/ci-tests.sh').write_text('echo trusted\n')
@@ -847,7 +853,7 @@ class RustArchitectureSplitTests(unittest.TestCase):
         name = 'Record Rust architecture execution context'
         self.assertEqual(workflow_step_script(baseline, name), workflow_step_script(architecture, name))
         self.assertIn('--rust-baseline-phase checks', baseline)
-        self.assertIn('ci-rust-build-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c',
+        self.assertIn('ci-rust-build-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1',
                       architecture)
         self.assertIn('save-if: false', architecture)
         script = workflow_step_script(architecture, 'Execute selected architecture profiles')
