@@ -39,6 +39,7 @@ impl IdentityService {
         let config = &self.config;
         let key = sid.map(|token| session_key(&config.session_key, token));
         self.store.transaction(|tx| {
+            let now=now.max(now_ms());
             let current = || {
                 let Some(key) = key.as_deref() else {
                     return Ok(None);
@@ -50,17 +51,22 @@ impl IdentityService {
                 }
             };
             if let Some(receipt) = tx.get::<OperationReceipt>(&format!("receipt:{id}"))? {
-                if receipt.value.owner_context_digest != owner {
+                let first_bind = matches!(receipt.value.kind.as_str(), "local_first_bind" | "register_first_bind");
+                let local = matches!(receipt.value.kind.as_str(), "local_enroll" | "local_resume");
+                if !first_bind && receipt.value.owner_context_digest != owner {
                     return Err(reject("authentication_failed"));
                 }
                 let mut result = json!({
                     "api_version": 2, "ok": true, "phase": "consumed",
                     "account_retained": true, "next_action": "fresh_authentication"
                 });
-                if matches!(receipt.value.kind.as_str(), "local_enroll" | "local_resume") {
+                if first_bind || local {
                     let matched = current()?.is_some_and(|(account, _)| {
                         receipt.value.result_ids.first() == Some(&account.account_id)
                     });
+                    if !matched && receipt.value.owner_context_digest != owner {
+                        return Err(reject("authentication_failed"));
+                    }
                     result["session_matches"] = json!(matched);
                 }
                 return Ok(result);
@@ -69,8 +75,10 @@ impl IdentityService {
                 .get::<CeremonyRecord>(&format!("ceremony:{id}"))?
                 .ok_or_else(|| reject("authentication_failed"))?;
             if c.value.owner_context_digest != owner {
-                let matched = current()?.is_some_and(|(_, session)| {
-                    digest(&config.session_key, "action-owner", &session.session_id)
+                let matched = current()?.is_some_and(|(account, session)| {
+                    (matches!(c.value.kind.as_str(), "local_first_bind" | "register_first_bind")
+                        && c.value.target_account_id.as_ref()==Some(&account.account_id))
+                    || digest(&config.session_key, "action-owner", &session.session_id)
                         == c.value.owner_context_digest
                 });
                 if !matched {

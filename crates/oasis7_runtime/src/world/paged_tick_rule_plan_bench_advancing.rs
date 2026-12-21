@@ -9,14 +9,13 @@
 //! page GC at `#8604` checkpoints (`1,000` ticks).
 
 use super::{
-    BENCH_MAX_OWNED, BenchFactoryWearPort, BenchPages, BenchRssSampleJson, BenchScenarioJson,
-    FactoryDepreciationRoute, GovernedFactoryWearBenchWorld, GovernedPowerBenchWorld,
-    IndexedCommandControl, PagedActionWorld, PowerBenchDomain, PowerBenchPlanShape,
-    PowerBenchTopology, PowerExecMode, RawCommandWorker, TickBeforeFifo, TickFrame, TickRulePrefix,
-    bench_cbor_work, bench_no_stop, bench_parent, bench_prologue_budget, bench_quota,
-    bench_raw_worker, bench_tx_limits, bootstrap_bench_owner, deterministic_power_rows,
-    eval_native_power_row, pay_lookup, power_summary_event,
-    support::STATE_PROGRESSION_ADVANCING_COMMITTED_STATE,
+    BENCH_MAX_OWNED, BenchPages, BenchRssSampleJson, BenchScenarioJson, FactoryDepreciationRoute,
+    GovernedFactoryWearBenchWorld, GovernedPowerBenchWorld, IndexedCommandControl,
+    PagedActionWorld, PowerBenchDomain, PowerBenchPlanShape, PowerBenchTopology, PowerExecMode,
+    RawCommandWorker, TickBeforeFifo, TickFrame, TickRulePrefix, bench_cbor_work, bench_no_stop,
+    bench_parent, bench_prologue_budget, bench_quota, bench_raw_worker, bench_tx_limits,
+    bootstrap_bench_owner, deterministic_power_rows, eval_native_power_row, pay_lookup,
+    power_summary_event, support::STATE_PROGRESSION_ADVANCING_COMMITTED_STATE,
 };
 use crate::{
     Action, MaterialLedgerId,
@@ -458,7 +457,6 @@ fn run_one_advancing_factory_wear_tick(
     p: &BenchPages,
     memory: &MemoryBudget,
     sealed_worker: &File,
-    fx: &GovernedFactoryWearBenchWorld,
     wasm_enabled: bool,
 ) -> (String, u64) {
     run_and_commit_advancing_tick(
@@ -466,33 +464,20 @@ fn run_one_advancing_factory_wear_tick(
         p,
         memory,
         sealed_worker,
-        |owner_ref, control, worker, stop| {
+        |owner_ref, control, worker, _| {
+            let route = FactoryDepreciationRoute::WithModules(worker);
+            // Keep the native oracle on the exact same governed world.
             if wasm_enabled {
-                let budget = bench_prologue_budget();
-                let mut port = BenchFactoryWearPort::new(&owner_ref.state().world);
-                TickFrame::begin_before_fifo_with_rule_binding(
-                    owner_ref,
-                    control,
-                    &fx.binding,
-                    &budget,
-                    &mut port,
-                    worker,
-                    stop,
-                    BENCH_MAX_OWNED,
-                )
-                .unwrap()
-                .phase
+                TickFrame::begin_before_fifo(owner_ref, control, route, BENCH_MAX_OWNED)
             } else {
                 TickFrame::begin_native_v0_shadow_before_fifo(
                     owner_ref,
                     control,
-                    FactoryDepreciationRoute::WithModules(worker),
+                    route,
                     BENCH_MAX_OWNED,
                 )
-                .unwrap_or_else(|_| {
-                    panic!("advancing bench native factory_wear begin_before_fifo failed")
-                })
             }
+            .unwrap_or_else(|_| panic!("advancing factory wear prologue failed"))
         },
     )
 }
@@ -615,6 +600,7 @@ pub(super) fn measure_advancing_power_scenario(
     assert_eq!(last_backlog_after, 0);
 
     BenchScenarioJson {
+        wear_progress: None,
         scenario_id,
         workload_shape: PowerBenchTopology::DiamondFanin.label().into(),
         mode: mode.label().into(),
@@ -680,19 +666,23 @@ pub(super) fn measure_advancing_factory_wear_scenario(
         .materials
         .insert("hardware_part".into(), 1_000_000);
 
+    // Authorize the actor registered in the cold tick. Draining a rejected
+    // MaintainFactory also empties the FIFO but cannot sustain the workload.
+    for f in fx.target_world.state.factories.values_mut() {
+        f.builder_agent_id = "fifo-fw-bench-alice".into();
+    }
     let pending_before = fx.target_world.pending_actions.len() as u64;
     let initial_time = fx.target_world.state.time;
     let (mut owner, p) = bootstrap_bench_owner((*fx.target_world).clone(), &memory);
 
+    if wasm_enabled {
+        owner
+            .set_active_rule_binding(fx.binding)
+            .expect("bind governed factory wear");
+    }
     let t_cold = Instant::now();
-    let (mut last_root, mut last_backlog_after) = run_one_advancing_factory_wear_tick(
-        &mut owner,
-        &p,
-        &memory,
-        sealed_worker,
-        &fx,
-        wasm_enabled,
-    );
+    let (mut last_root, mut last_backlog_after) =
+        run_one_advancing_factory_wear_tick(&mut owner, &p, &memory, sealed_worker, wasm_enabled);
     let cold_start_ns = u64::try_from(t_cold.elapsed().as_nanos()).unwrap_or(u64::MAX);
     p.gc_to_roots(owner.roots());
 
@@ -700,18 +690,49 @@ pub(super) fn measure_advancing_factory_wear_scenario(
     let obs_guard = enable_bounded_worker_observation_v1();
     let mut samples_ns = Vec::with_capacity(steady_ticks as usize);
     let mut rss_checkpoints_1000_kib = Vec::new();
+    let mut progress = super::support::WearProgress {
+        route: if wasm_enabled {
+            "paged_governed"
+        } else {
+            "native_shadow"
+        },
+        requested_ticks: steady_ticks,
+        first_height: owner.roots().height,
+        last_height: owner.roots().height,
+        first_tick: owner.roots().simulation_tick,
+        last_tick: owner.roots().simulation_tick,
+        active_rows: Vec::with_capacity(steady_ticks as usize),
+        submit_ns: Vec::with_capacity(steady_ticks as usize),
+        gc_ns: Vec::with_capacity(steady_ticks as usize),
+        end_to_end_ns: Vec::with_capacity(steady_ticks as usize),
+    };
     let wall_start = Instant::now();
     let active_wear_factories = factory_count.min(8);
     for tick_idx in 1..=steady_ticks {
-        if active_wear_factories > 0 {
+        let factories = &owner.state().world.state.factories;
+        let active = factories
+            .values()
+            .filter(|f| f.spec.maintenance_per_tick > 0 && f.durability_ppm > 0)
+            .count();
+        assert_eq!(active, active_wear_factories, "wear load decayed");
+        progress.active_rows.push(active as u64);
+        let expected = if active_wear_factories > 0 {
             let target_idx = ((tick_idx as usize) - 1) % active_wear_factories;
+            let id = format!("factory-{target_idx:04}");
+            let before = factories[&id].durability_ppm;
+            Some((id, (before - 1_000 + 25_000).min(1_000_000)))
+        } else {
+            None
+        };
+        let start = Instant::now();
+        if let Some((id, _)) = &expected {
             submit_and_install_one_action(
                 &mut owner,
                 &p,
                 &memory,
                 Action::MaintainFactory {
                     operator_agent_id: "fifo-fw-bench-alice".into(),
-                    factory_id: format!("factory-{target_idx:04}"),
+                    factory_id: id.clone(),
                     parts: 1,
                 },
             );
@@ -722,16 +743,39 @@ pub(super) fn measure_advancing_factory_wear_scenario(
             &p,
             &memory,
             sealed_worker,
-            &fx,
             wasm_enabled,
         );
-        let dt = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        samples_ns.push(dt.max(1));
-        last_root = root;
-        last_backlog_after = backlog_after;
-        if tick_idx % 32 == 0 || tick_idx % 1_000 == 0 {
+        let tick_end = Instant::now();
+        let gc_due = tick_idx % 32 == 0 || tick_idx % 1_000 == 0;
+        if gc_due {
             p.gc_to_roots(owner.roots());
         }
+        let finish = Instant::now();
+        let ns =
+            |from: Instant, to: Instant| u64::try_from(to.duration_since(from).as_nanos()).unwrap();
+        samples_ns.push(ns(t0, tick_end));
+        last_root = root;
+        last_backlog_after = backlog_after;
+        progress.submit_ns.push(ns(start, t0));
+        progress
+            .gc_ns
+            .push(if gc_due { ns(tick_end, finish) } else { 0 });
+        progress.end_to_end_ns.push(ns(start, finish));
+        if let Some((id, expected_ppm)) = expected {
+            assert_eq!(
+                owner.state().world.state.factories[&id].durability_ppm,
+                expected_ppm,
+                "repair must succeed after wear"
+            );
+        }
+        progress.last_height = owner.roots().height;
+        progress.last_tick = owner.roots().simulation_tick;
+        assert_eq!(progress.last_tick, progress.first_tick + tick_idx);
+        // One action submission and one tick each seal a transition.
+        assert_eq!(
+            progress.last_height,
+            progress.first_height + tick_idx * if active > 0 { 2 } else { 1 }
+        );
         if tick_idx % 1_000 == 0 {
             rss_checkpoints_1000_kib.push(sample_linux_process_rss_v1().parent_vm_rss_kib);
         }
@@ -752,6 +796,7 @@ pub(super) fn measure_advancing_factory_wear_scenario(
     assert_eq!(last_backlog_after, 0);
 
     BenchScenarioJson {
+        wear_progress: Some(progress),
         scenario_id,
         workload_shape: "factory_wear_v1_f8_candidate".into(),
         mode: if wasm_enabled {

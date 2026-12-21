@@ -1,8 +1,10 @@
 # Pre-commit 与显式本地修复
 
 - 执行记录: Git、PR、实际 CI 和评审记录；Issue 与 Project 按需使用
+- 上游模块 PRD: [scripts 模块 PRD](../prd.md)
+- 配对系统设计: [scripts 模块系统设计：显式本地检查与零隐式 Hook](../design.md#explicit-local-check-and-no-implicit-hook)
 
-审计轮次: 4
+审计轮次: 5
 
 
 ## 目标
@@ -13,6 +15,24 @@
 - **范围内**：维持“普通本地提交不隐式执行检查”的合同，为已安装旧版仓库 `pre-commit` hook 的工作区提供安全清理指引，并指明现行显式本地检查与格式化入口。
 - **范围内（历史说明）**：旧兼容壳 `scripts/pre-commit.sh`、其旧测试 `scripts/pre-commit.test.sh` 及显式修复包装 `scripts/fix-precommit.sh` 已随 `#7446` 移除，不再复活 no-op 壳。
 - **范围外**：在本专题重复定义 `commit` / `required` / `full` 覆盖矩阵或 CI 分层。
+
+## 稳定工程需求声明
+
+<a id="req-scr-005"></a>
+### REQ-SCR-005：普通本地提交零隐式 Hook 与显式按需本地检查入口契约
+
+Trace ID: O7-REQ-17f0f7bc-caec-4288-ab0e-ee2f9253bb8a
+
+仓库不得在普通本地 `git commit` 路径上安装或隐式触发格式化、编译、测试或治理拦截器（不读取也不修改暂存区），支持开发者在同一任务分支内通过低成本内部提交分步演进；推送或发起 PR 前的显式只读验证统一收敛至 `python3 scripts/check-local.py --profile quick` / `--profile affected`（含非阻断 `workflow_advisory` 切片规模提示），显式格式修复走 `env -u RUSTC_WRAPPER cargo fmt --all` 并在审查 `git diff` 后显式暂存。
+
+产品适用性：N/A；reason=本地提交体验与按需预检工具契约，不改变外部玩家功能；scope=`scripts/check-local.py` 与 `doc/scripts/precommit/`。
+
+- 系统设计状态：已覆盖
+- 系统设计依据：[显式本地检查规划与零隐式 Hook 边界设计](../design.md#explicit-local-check-and-no-implicit-hook)
+- 实现状态：已实现待验证
+- 实现与验证依据：[`scripts/check-local.py`](../../../scripts/check-local.py)、[`scripts/tests/ci-local-check.test.py`](../../../scripts/tests/ci-local-check.test.py)、[`scripts/tests/ci-local-check-plan.test.py`](../../../scripts/tests/ci-local-check-plan.test.py)
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8842ad4c`
+- 剩余范围：随 CI 范围配置（`ci-required-scope.json`）演进持续保持 `check-local.py --profile affected` 与云端变更检测规则同源对齐
 
 ## 接口 / 数据
 - 普通本地提交不运行仓库内置 hook，不读取或修改暂存区，不调用 `rustfmt`、`cargo`、`npm`、`ci-tests.sh` 或治理脚本；开发者可在同一任务分支内用多个本地 commit 低成本记录内部步骤，待显式本地检查收敛后再成批推送到单个完整 PR，避免逐小步高频 push 反复启动并取消远程 CI。

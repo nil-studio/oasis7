@@ -142,4 +142,26 @@ fn smoke_rule_plan_bench_verifies_four_mode_parity_and_json_schema() {
     let last = arr.last().unwrap();
     assert_eq!(last["state_progression"], "advancing_committed_state");
     assert_eq!(last["pending_fifo_backlog_after"], 0);
+    let progress = &last["wear_progress"];
+    assert_eq!(progress["route"], "paged_governed");
+    assert_eq!(progress["requested_ticks"], 2);
+    assert_eq!(progress["active_rows"], serde_json::json!([3, 3]));
+    assert_eq!(
+        progress["last_tick"].as_u64().unwrap() - progress["first_tick"].as_u64().unwrap(),
+        2
+    );
+    assert_eq!(
+        progress["last_height"].as_u64().unwrap() - progress["first_height"].as_u64().unwrap(),
+        4
+    );
+    assert_eq!(
+        arr[arr.len() - 2]["wear_progress"]["route"],
+        "native_shadow"
+    );
+    for i in 0..2_usize {
+        assert!(
+            progress["end_to_end_ns"][i].as_u64().unwrap()
+                >= last["samples_ns"][i].as_u64().unwrap()
+        );
+    }
 }

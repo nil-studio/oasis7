@@ -13,6 +13,7 @@
 //! 2. at least one WASM `advancing_committed_state` (`>= 64` committed ticks)
 //!    scenario verifying multi-tick commit, FIFO drain, and mark-and-sweep GC, and
 //! 3. every scenario in the report satisfying its release threshold tier.
+//!
 //! `steady_state_10000_tick_verified` remains strictly true only when a
 //! `>= 10,000`-tick scenario itself ran in `advancing_committed_state`.
 
@@ -183,7 +184,23 @@ pub struct RulePlanBenchRssSampleV1 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WearProgress {
+    pub route: String,
+    pub requested_ticks: u64,
+    pub first_height: u64,
+    pub last_height: u64,
+    pub first_tick: u64,
+    pub last_tick: u64,
+    pub active_rows: Vec<u64>,
+    pub submit_ns: Vec<u64>,
+    pub gc_ns: Vec<u64>,
+    pub end_to_end_ns: Vec<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RulePlanBenchScenarioInputV1 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wear_progress: Option<WearProgress>,
     pub scenario_id: String,
     pub workload_shape: String,
     pub mode: String,
@@ -221,6 +238,9 @@ pub struct RulePlanFullTickBenchmarkReportV1 {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RulePlanScenarioSummaryV1 {
+    /// End-to-end p50, p95 and p99 in ms, including FIFO submission and periodic GC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_to_end_ms: Option<[f64; 3]>,
     pub scenario_id: String,
     pub workload_shape: String,
     pub mode: String,
@@ -258,6 +278,9 @@ pub struct RulePlanScenarioSummaryV1 {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RulePlanFullTickSummaryV1 {
+    /// Evidence completeness only. Do not use this as a release threshold.
+    #[serde(default)]
+    pub factory_wear_10000_pair_complete: bool,
     pub schema: String,
     pub threshold_profile_id: String,
     pub all_release_thresholds_satisfied: bool,
@@ -311,6 +334,97 @@ fn round_2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
 
+fn wear_percentiles(s: &RulePlanBenchScenarioInputV1) -> Result<Option<[f64; 3]>, String> {
+    let Some(p) = &s.wear_progress else {
+        return Ok(None);
+    };
+    let ticks = s.steady_state_ticks;
+    let len = s.samples_ns.len();
+    let expected = match s.mode.as_str() {
+        "native_v0" => "native_shadow",
+        "wasm_synonymous_1mod" => "paged_governed",
+        _ => return Err(format!("unexpected wear mode for {}", s.scenario_id)),
+    };
+    let transitions = if s.row_count == 0 {
+        Some(ticks)
+    } else {
+        ticks.checked_mul(2)
+    };
+    if s.workload_shape != "factory_wear_v1_f8_candidate"
+        || s.state_progression != STATE_PROGRESSION_ADVANCING_COMMITTED_STATE
+        || p.route != expected
+        || p.requested_ticks != ticks
+        || ticks != len as u64
+        || p.last_tick.checked_sub(p.first_tick) != Some(ticks)
+        || transitions.is_none()
+        || p.last_height.checked_sub(p.first_height) != transitions
+        || p.end_to_end_ns.len() != len
+        || p.active_rows.len() != len
+        || p.gc_ns.len() != len
+        || p.submit_ns.len() != len
+        || p.active_rows.iter().any(|&rows| rows != s.row_count.min(8))
+        || (0..len).any(|i| {
+            let elapsed =
+                u128::from(p.submit_ns[i]) + u128::from(s.samples_ns[i]) + u128::from(p.gc_ns[i]);
+            s.samples_ns[i] == 0 || elapsed > u128::from(p.end_to_end_ns[i])
+        })
+        || p.end_to_end_ns.iter().map(|&n| u128::from(n)).sum::<u128>()
+            > u128::from(s.total_wall_ns)
+    {
+        return Err(format!(
+            "inconsistent factory wear progress for {}",
+            s.scenario_id
+        ));
+    }
+    let mut sorted = p.end_to_end_ns.clone();
+    sorted.sort_unstable();
+    let percentile = |rank| nearest_rank_ns(&sorted, rank, 100).map(ns_to_ms_3);
+    Ok(Some([percentile(50)?, percentile(95)?, percentile(99)?]))
+}
+
+// Legacy 10k flags cover other workloads too. Require both arms of the
+// same 256-row advancing experiment, never a fixed snapshot or power run.
+fn complete_wear_pair(report: &RulePlanFullTickBenchmarkReportV1) -> bool {
+    let mut pair = report.scenarios.iter().filter(|s| {
+        s.wear_progress.is_some()
+            && s.row_count == 256
+            && s.steady_state_ticks >= STEADY_STATE_MIN_TICKS_8604
+    });
+    let (Some(a), Some(b), None) = (pair.next(), pair.next(), pair.next()) else {
+        return false;
+    };
+    let (native, wasm) = if a.mode == "native_v0" {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let (Some(n), Some(w)) = (&native.wear_progress, &wasm.wear_progress) else {
+        return false;
+    };
+    report.environment.profile == "release"
+        && report.environment.os == "linux"
+        && native.mode == "native_v0"
+        && wasm.mode == "wasm_synonymous_1mod"
+        && native.worker_calls == 0
+        && wasm.worker_calls >= wasm.steady_state_ticks
+        && native.batch_rows == 256
+        && wasm.batch_rows == native.batch_rows
+        && native.steady_state_ticks == wasm.steady_state_ticks
+        && native.node_count == 0
+        && wasm.node_count == 1
+        && n.first_height == w.first_height
+        && n.first_tick == w.first_tick
+        && !native.state_root_after.is_empty()
+        && native.state_root_after == wasm.state_root_after
+        && [native, wasm].iter().all(|s| {
+            s.group_count == 1
+                && s.subscriber_fanout == 0
+                && s.pending_fifo_backlog_after == 0
+                && s.rss_checkpoints_1000_kib.len() as u64 == s.steady_state_ticks / 1000
+                && !s.rss_checkpoints_1000_kib.contains(&0)
+        })
+}
+
 pub fn summarize_rule_plan_benchmark(
     report: &RulePlanFullTickBenchmarkReportV1,
 ) -> Result<RulePlanFullTickSummaryV1, String> {
@@ -324,8 +438,7 @@ pub fn summarize_rule_plan_benchmark(
         return Err("benchmark report contains zero scenarios".to_string());
     }
 
-    let mut native_p95_by_shape: BTreeMap<(String, String, u64, u64, u32, u32, u64), u64> =
-        BTreeMap::new();
+    let mut native_p95_by_shape = BTreeMap::new();
     let mut sorted_by_idx: Vec<Vec<u64>> = Vec::with_capacity(report.scenarios.len());
 
     for scenario in &report.scenarios {
@@ -490,6 +603,7 @@ pub fn summarize_rule_plan_benchmark(
         }
 
         summaries.push(RulePlanScenarioSummaryV1 {
+            end_to_end_ms: wear_percentiles(scenario)?,
             scenario_id: scenario.scenario_id.clone(),
             workload_shape: scenario.workload_shape.clone(),
             mode: scenario.mode.clone(),
@@ -535,6 +649,7 @@ pub fn summarize_rule_plan_benchmark(
         && all_thresholds_ok;
 
     Ok(RulePlanFullTickSummaryV1 {
+        factory_wear_10000_pair_complete: complete_wear_pair(report),
         schema: RULE_PLAN_BENCH_SCHEMA_V1.to_string(),
         threshold_profile_id: RULE_PLAN_RELEASE_THRESHOLD_PROFILE_V1.to_string(),
         all_release_thresholds_satisfied: all_thresholds_ok,
@@ -586,6 +701,20 @@ pub fn render_rule_plan_summary_markdown(summary: &RulePlanFullTickSummaryV1) ->
         summary.steady_state_10000_tick_scenario_count,
         summary.all_within_8604_512mib_envelope
     ));
+
+    if summary.scenarios.iter().any(|s| s.end_to_end_ms.is_some()) {
+        out.push_str(&format!("## Committed factory wear including submission and GC\n\n- `factory_wear_10000_pair_complete = {}` (coverage only, independent of release approval)\n\n",summary.factory_wear_10000_pair_complete));
+        out.push_str("| Scenario | p50 (ms) | p95 (ms) | p99 (ms) |\n|---|---:|---:|---:|\n");
+        for s in &summary.scenarios {
+            if let Some([p50, p95, p99]) = s.end_to_end_ms {
+                out.push_str(&format!(
+                    "| `{}` | {p50:.3} | {p95:.3} | {p99:.3} |\n",
+                    s.scenario_id
+                ));
+            }
+        }
+        out.push('\n');
+    }
 
     out.push_str("## Full-Tick Latency, Native Delta, Throughput & Threshold Gate\n\n");
     out.push_str("| Scenario | Mode | State Progression | Rows | Batch | Fanout | Cold (ms) | p50 (ms) | p95 (ms) | p99 (ms) | Native p95 Delta (ms) | Ticks/s | Threshold Pass | Calls | Spawns (Par) | Req/Resp Bytes |\n");
@@ -729,6 +858,7 @@ mod tests {
             environment: sample_env(),
             scenarios: vec![
                 RulePlanBenchScenarioInputV1 {
+                    wear_progress: None,
                     scenario_id: "steady_10k_native".into(),
                     workload_shape: "diamond_4".into(),
                     mode: "native_v0".into(),
@@ -755,6 +885,7 @@ mod tests {
                     rss_checkpoints_1000_kib: ckpts.clone(),
                 },
                 RulePlanBenchScenarioInputV1 {
+                    wear_progress: None,
                     scenario_id: "steady_10k_wasm_1mod".into(),
                     workload_shape: "diamond_4".into(),
                     mode: "wasm_synonymous_1mod".into(),
@@ -781,6 +912,7 @@ mod tests {
                     rss_checkpoints_1000_kib: ckpts,
                 },
                 RulePlanBenchScenarioInputV1 {
+                    wear_progress: None,
                     scenario_id: "batch_256_native".into(),
                     workload_shape: "diamond_4".into(),
                     mode: "native_v0".into(),
@@ -807,6 +939,7 @@ mod tests {
                     rss_checkpoints_1000_kib: Vec::new(),
                 },
                 RulePlanBenchScenarioInputV1 {
+                    wear_progress: None,
                     scenario_id: "batch_256_serial_4".into(),
                     workload_shape: "diamond_4".into(),
                     mode: "serial_4_wasm".into(),
@@ -855,6 +988,7 @@ mod tests {
         report.scenarios[1].state_progression = STATE_PROGRESSION_ADVANCING_COMMITTED_STATE.into();
         let approved = summarize_rule_plan_benchmark(&report).expect("approved summary");
         assert!(approved.steady_state_10000_tick_verified);
+        assert!(!approved.factory_wear_10000_pair_complete);
         assert!(approved.advancing_committed_state_verified);
         assert_eq!(approved.steady_state_10000_tick_scenario_count, 2);
         assert_eq!(approved.advancing_committed_state_scenario_count, 2);
@@ -889,5 +1023,111 @@ mod tests {
         let failed_backlog = summarize_rule_plan_benchmark(&report).unwrap();
         assert!(!failed_backlog.all_release_thresholds_satisfied);
         assert!(!failed_backlog.production_threshold_approved);
+    }
+
+    fn wear_report(ticks: usize) -> RulePlanFullTickBenchmarkReportV1 {
+        let scenarios = [false, true].map(|wasm| {
+            let mode = if wasm {
+                "wasm_synonymous_1mod"
+            } else {
+                "native_v0"
+            };
+            RulePlanBenchScenarioInputV1 {
+                scenario_id: mode.into(),
+                workload_shape: "factory_wear_v1_f8_candidate".into(),
+                mode: mode.into(),
+                state_progression: STATE_PROGRESSION_ADVANCING_COMMITTED_STATE.into(),
+                row_count: 256,
+                batch_rows: 256,
+                group_count: 1,
+                node_count: u32::from(wasm),
+                subscriber_fanout: 0,
+                cold_start_ns: 1,
+                steady_state_ticks: ticks as u64,
+                samples_ns: vec![1_000_000; ticks],
+                total_wall_ns: ticks as u64 * 3_000_000,
+                pending_fifo_backlog_before: 1,
+                pending_fifo_backlog_after: 0,
+                worker_calls: if wasm { ticks as u64 } else { 0 },
+                worker_spawns: 0,
+                parallel_worker_spawns: 0,
+                request_wire_bytes: 0,
+                response_wire_bytes: 0,
+                fuel_used_total: 0,
+                state_root_after: "root".into(),
+                rss: sample_rss(10_000, 0),
+                rss_checkpoints_1000_kib: vec![10_000; ticks / 1000],
+                wear_progress: Some(WearProgress {
+                    route: if wasm {
+                        "paged_governed"
+                    } else {
+                        "native_shadow"
+                    }
+                    .into(),
+                    requested_ticks: ticks as u64,
+                    first_height: 1,
+                    last_height: 1 + ticks as u64 * 2,
+                    first_tick: 11,
+                    last_tick: 11 + ticks as u64,
+                    active_rows: vec![8; ticks],
+                    submit_ns: vec![100_000; ticks],
+                    gc_ns: vec![0; ticks],
+                    end_to_end_ns: vec![2_000_000; ticks],
+                }),
+            }
+        });
+        RulePlanFullTickBenchmarkReportV1 {
+            schema: RULE_PLAN_BENCH_SCHEMA_V1.into(),
+            environment: sample_env(),
+            scenarios: scenarios.into(),
+        }
+    }
+
+    #[test]
+    fn wear_requires_matched_advancing_arms_and_checkpoints() {
+        let complete = |r: &RulePlanFullTickBenchmarkReportV1| {
+            summarize_rule_plan_benchmark(r)
+                .unwrap()
+                .factory_wear_10000_pair_complete
+        };
+        assert!(!complete(&wear_report(257)));
+        let mut r = wear_report(10_000);
+        assert!(complete(&r));
+        let summary = summarize_rule_plan_benchmark(&r).unwrap();
+        assert_eq!(summary.scenarios[1].end_to_end_ms, Some([2.0; 3]));
+        assert!(
+            render_rule_plan_summary_markdown(&summary)
+                .contains("factory_wear_10000_pair_complete = true")
+        );
+        r.scenarios[0].state_root_after = "different".into();
+        assert!(!complete(&r));
+        r.scenarios[0].state_root_after = "root".into();
+        r.scenarios[1].rss_checkpoints_1000_kib.pop();
+        assert!(!complete(&r));
+        r.scenarios.pop();
+        assert!(!complete(&r));
+    }
+
+    #[test]
+    fn wear_rejects_silent_caps_inactive_load_and_mismatched_clocks() {
+        for case in 0..8 {
+            let mut report = wear_report(257);
+            let s = &mut report.scenarios[1];
+            let p = s.wear_progress.as_mut().unwrap();
+            match case {
+                0 => p.requested_ticks = 10_000,
+                1 => p.last_height -= 1,
+                2 => p.last_tick -= 1,
+                3 => p.active_rows[256] = 0,
+                4 => p.end_to_end_ns.truncate(256),
+                5 => s.samples_ns.truncate(256),
+                6 => s.state_progression = STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK.into(),
+                _ => p.route = "bench".into(),
+            }
+            assert!(
+                summarize_rule_plan_benchmark(&report).is_err(),
+                "case {case}"
+            );
+        }
     }
 }

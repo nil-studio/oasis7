@@ -7,7 +7,7 @@
 //! - Modes: `native_v0`, `wasm_synonymous_1mod`, `wasm_serial_4mod`, `wasm_parallel_4mod`
 //! - Topologies: `power_diamond_fanin`, `power_long_chain_4`, and F8 candidate
 //!   `factory_wear_v1` (`182,572`-byte `rule_factory_wear_v0_1_0.bin`)
-//! - Scales: `0`, `1`, `255`, `256`, `257`, `4096` rows (`batch_rows = 256`)
+//! - Scales: `0`, `1`, `255`, `256`, `257`, `512`, `4096` rows (`batch_rows = 256`)
 //! - Subscriber fanout: `0`, `1`, `2` (+ non-matching active subscriptions)
 //! - Cold-start separated from repeated fixed-snapshot disposable shadow-tick
 //!   runs (`state_progression = "fixed_snapshot_shadow_tick"`), plus `10,000`-tick
@@ -100,7 +100,7 @@ impl Default for RulePlanBenchRunConfig {
             steady_ticks_matrix: 16,
             long_steady_ticks: 10_000,
             parallel_max_in_flight: 4,
-            row_scales: &[0, 1, 255, 256, 257, 4096],
+            row_scales: &[0, 1, 255, 256, 257, 512, 4096],
         }
     }
 }
@@ -815,6 +815,7 @@ fn measure_power_scenario(
     }
 
     BenchScenarioJson {
+        wear_progress: None,
         scenario_id,
         workload_shape: topology.label().into(),
         mode: mode.label().into(),
@@ -848,7 +849,9 @@ fn measure_power_scenario(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn measure_factory_wear_scenario(
+    active: Option<usize>,
     sealed_worker: &File,
     scenario_id: String,
     wasm_enabled: bool,
@@ -858,7 +861,15 @@ fn measure_factory_wear_scenario(
     artifact_digests_out: &mut BTreeMap<String, String>,
 ) -> BenchScenarioJson {
     let memory = MemoryBudget::new(2 << 30, 0).unwrap();
-    let fx = GovernedFactoryWearBenchWorld::build(factory_count, batch_rows, wasm_enabled, &memory);
+    let mut fx =
+        GovernedFactoryWearBenchWorld::build(factory_count, batch_rows, wasm_enabled, &memory);
+    let mut workload_shape = "factory_wear_v1_f8_candidate".to_string();
+    if let Some(count) = active {
+        workload_shape = format!("factory_wear_v1_active_{count}");
+        for (idx, factory) in fx.target_world.state.factories.values_mut().enumerate() {
+            factory.spec.maintenance_per_tick = i64::from(idx < count);
+        }
+    }
     artifact_digests_out.insert(
         "module.rule_plan.factory_wear_v1@0.1.0".into(),
         fx.wasm_sha256.clone(),
@@ -911,8 +922,9 @@ fn measure_factory_wear_scenario(
     }
 
     BenchScenarioJson {
+        wear_progress: None,
         scenario_id,
-        workload_shape: "factory_wear_v1_f8_candidate".into(),
+        workload_shape,
         mode: if wasm_enabled {
             "wasm_synonymous_1mod".into()
         } else {
@@ -957,6 +969,9 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
     out_path: &Path,
     cfg: RulePlanBenchRunConfig,
 ) -> Result<(), String> {
+    if cfg.long_steady_ticks == 0 || cfg.steady_ticks_matrix == 0 || cfg.batch_rows == 0 {
+        return Err("benchmark ticks and batch rows must be positive".into());
+    }
     bench_checks::verify_row_shuffle_and_batch_boundary_invariance(sealed_worker);
 
     let mut artifact_digests = BTreeMap::new();
@@ -1093,35 +1108,7 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
         }
     }
 
-    // 4. F8 candidate `module.rule_plan.factory_wear_v1` (`0.1.0`, `182,572`-byte
-    //    `wasm32-unknown-unknown` release artifact) vs `native_v0` across all row
-    //    scales, plus `long_steady_ticks` (`10,000` ticks in Release) `#8604` runs!
-    for &rows in cfg.row_scales {
-        let native_sc = measure_factory_wear_scenario(
-            sealed_worker,
-            format!("f8_factory_wear_r{rows}_native_v0"),
-            false,
-            rows,
-            cfg.batch_rows,
-            cfg.steady_ticks_matrix,
-            &mut artifact_digests,
-        );
-        let wasm_sc = measure_factory_wear_scenario(
-            sealed_worker,
-            format!("f8_factory_wear_r{rows}_wasm_1mod"),
-            true,
-            rows,
-            cfg.batch_rows,
-            cfg.steady_ticks_matrix,
-            &mut artifact_digests,
-        );
-        assert_eq!(
-            native_sc.state_root_after, wasm_sc.state_root_after,
-            "F8 factory-wear state_root_after mismatch at rows={rows}"
-        );
-        scenarios.push(native_sc);
-        scenarios.push(wasm_sc);
-    }
+    factory_wear_bench::measure_matrix(sealed_worker, cfg, &mut artifact_digests, &mut scenarios);
 
     let steady_rows = if cfg.row_scales.contains(&256) {
         256
@@ -1159,7 +1146,7 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
     scenarios.push(adv_power_native);
     scenarios.push(adv_power_wasm);
 
-    let fw_adv_ticks = cfg.long_steady_ticks.min(256);
+    let fw_adv_ticks = cfg.long_steady_ticks;
     let adv_fw_native = advancing::measure_advancing_factory_wear_scenario(
         sealed_worker,
         format!("advancing_{fw_adv_ticks}t_f8_factory_wear_r{steady_rows}_native_v0"),
@@ -1179,6 +1166,9 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
         &mut artifact_digests,
     );
     assert_eq!(adv_fw_native.state_root_after, adv_fw_wasm.state_root_after);
+    for run in [&adv_fw_native, &adv_fw_wasm] {
+        assert_eq!(run.samples_ns.len() as u64, cfg.long_steady_ticks);
+    }
     scenarios.push(adv_fw_native);
     scenarios.push(adv_fw_wasm);
 
