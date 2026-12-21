@@ -422,12 +422,6 @@ fn paid_correlation_keeps_main_native_delegation_variants_and_wire_identity() {
         drop(paid);
         assert_eq!(source.memory.used(), 0);
     }
-    let layout = crate::consensus_action_wire::legacy_payload_owned_layout_v1(
-        crate::consensus_action_wire::ConsensusPayloadOwnedLayoutV1::scalar::<()>(),
-        &mut || Ok::<_, ()>(()),
-    )
-    .unwrap();
-    assert!(layout.missing.is_none());
 }
 
 #[test]

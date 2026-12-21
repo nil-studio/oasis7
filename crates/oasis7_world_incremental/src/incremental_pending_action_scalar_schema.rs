@@ -73,9 +73,15 @@ impl<T: Scalar> Scalar for Option<T> {
     }
 }
 
+/// Historical v1 scalar-column projection schema.
+///
+/// The `typed` table is frozen to preserve persistent-format compatibility for
+/// reading committed v1 Scheduler roots. All compound and newly added `Action`
+/// variants intentionally fall through to the wildcard arms (`supported == false`,
+/// `visit == Err`) so they use the `OriginalArtifactRefV1` locator path without
+/// requiring manual edits to `oasis7_world_incremental`.
 macro_rules! schema {
-    (typed {$($variant:ident { $($field:ident),+ } = $tag:literal,)*}
-     compound { $($other:ident),* $(,)? }) => {
+    (typed {$($variant:ident { $($field:ident),+ } = $tag:literal,)*}) => {
         pub(super) fn restore(cells: &mut Cells, child: &mut dyn ReadChild) -> Result<Action, ValueTreeError> {
             let action = match u64::restore(take(cells, "tag")?)? {
                 $($tag => Action::$variant {
@@ -91,7 +97,7 @@ macro_rules! schema {
         pub(super) fn supported(action: &Action) -> bool {
             match action {
                 $(Action::$variant { $($field: _),+ } => true,)*
-                $(Action::$other { .. })|* => false,
+                _ => false,
             }
         }
         pub(super) fn visit(
@@ -103,7 +109,7 @@ macro_rules! schema {
                     emit("tag", Field::Scalar(MemberPayloadRefV1::U64($tag)))?;
                     $(emit(stringify!($field), $field.as_field())?;)+
                 },)*
-                $(Action::$other { .. })|* => return Err(invalid().into()),
+                _ => return Err(invalid().into()),
             }
             Ok(())
         }
@@ -171,23 +177,6 @@ schema! {
         PauseFactoryProduction { requester_agent_id, factory_id, reason } = 83,
         ScheduleRecipeWithModule { requester_agent_id, factory_id, recipe_id, module_id, desired_batches, deterministic_seed } = 84,
     }
-    compound {
-        WorldRule, WorldServiceIntent, EmitObservation, BodyAction,
-        EmitBodyAttributes, DeployModuleArtifact, CompileModuleArtifactFromSource,
-        InstallModuleFromArtifact, InstallModuleFromArtifactWithFinality,
-        InstallModuleToTargetFromArtifact, InstallModuleToTargetFromArtifactWithFinality,
-        UpgradeModuleFromArtifact, UpgradeModuleFromArtifactWithFinality, ModuleReleaseSubmit,
-        ModuleReleaseApplyWithFinality,
-        RollbackModuleInstanceWithFinality,
-        ApplyNodePointsSettlementSigned, InitializeMainTokenGenesis,
-        UpdateMainTokenPolicy, DistributeMainTokenTreasury,
-        TransferMaterial, RegisterLogisticsRoute,
-        OpenEconomicContract,
-        BuildFactory, BuildFactoryWithModule, ScheduleRecipe,
-        ValidateProduct, ValidateProductWithModule, GovernMaterialProfile,
-        GovernProductProfile, GovernRecipeProfile, GovernFactoryProfile,
-        RotateGovernanceValidatorFinalityKeyV1, RotateGovernanceBootstrapFinalityKeyV1,
-    }
 }
 
 #[cfg(test)]
@@ -219,5 +208,28 @@ mod tests {
         assert!(bool::restore(ColumnCellV1::U64(1)).is_err());
         assert!(Option::<i64>::restore(ColumnCellV1::U64(0)).is_err());
         assert_eq!(Option::<i64>::restore(ColumnCellV1::Unit).unwrap(), None);
+    }
+
+    #[test]
+    fn frozen_v1_scalar_schema_falls_back_for_non_scalar_actions_without_enumeration() {
+        let scalar_action = Action::QueryObservation {
+            agent_id: "agent-1".into(),
+        };
+        assert!(supported(&scalar_action));
+        let mut emitted = 0usize;
+        visit(&scalar_action, |_, _| {
+            emitted += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(emitted, 2);
+
+        let non_scalar_action = Action::DeployModuleArtifact {
+            publisher_agent_id: "agent-1".into(),
+            wasm_hash: "hash-1".into(),
+            wasm_bytes: Vec::new(),
+        };
+        assert!(!supported(&non_scalar_action));
+        assert!(visit(&non_scalar_action, |_, _| Ok(())).is_err());
     }
 }
