@@ -88,10 +88,10 @@ fn matches_browser_generated_signatures() {
         c.intent = intent;
         assert_eq!(hex::encode(c.verify(signature).unwrap()), c.public_key);
         c.namespace.push('x');
-        assert!(c.verify(signature).is_err());
+        assert_local_identity_err(c.verify(signature), "c.verify(signature)");
         c.namespace.pop();
     }
-    assert!(c.verify("50aa38fa2e0798b78b30cf6b494c78b8a2d9220fabc27b8e8454705aa4cac4ab0a8e2768103fbe790438ad90eaa6169674c3c74b79d0f35910759ad585351905").is_err());
+    assert_local_identity_err(c.verify("50aa38fa2e0798b78b30cf6b494c78b8a2d9220fabc27b8e8454705aa4cac4ab0a8e2768103fbe790438ad90eaa6169674c3c74b79d0f35910759ad585351905"), "c.verify(\"50aa38fa2e0798b78b30cf6b494c78b8a2d9220fabc27b8e8454705aa4cac4");
 }
 
 #[test]
@@ -159,7 +159,10 @@ fn an_unrecognized_or_retired_credential_cannot_resume() {
     let enroll = proof(&mut service, &ctx, &key, Intent::Enroll);
     let (_, token) = service.local_complete(&ctx, enroll).unwrap();
     let (account, _) = service.session(token.as_deref(), ctx.now).unwrap();
-    assert!(service.local_complete(&ctx, missing).is_err());
+    assert_local_identity_err(
+        service.local_complete(&ctx, missing),
+        "service.local_complete(&ctx, missing)",
+    );
     let pending = proof(&mut service, &ctx, &key, Intent::Resume);
     service
         .store
@@ -169,11 +172,20 @@ fn an_unrecognized_or_retired_credential_cannot_resume() {
             tx.delete(&k, marker.row_version)
         })
         .unwrap();
-    assert!(service.local_complete(&ctx, pending).is_err());
+    assert_local_identity_err(
+        service.local_complete(&ctx, pending),
+        "service.local_complete(&ctx, pending)",
+    );
     let retry = proof(&mut service, &ctx, &key, Intent::Resume);
-    assert!(service.local_complete(&ctx, retry).is_err());
+    assert_local_identity_err(
+        service.local_complete(&ctx, retry),
+        "service.local_complete(&ctx, retry)",
+    );
     let enroll = proof(&mut service, &ctx, &key, Intent::Enroll);
-    assert!(service.local_complete(&ctx, enroll).is_err());
+    assert_local_identity_err(
+        service.local_complete(&ctx, enroll),
+        "service.local_complete(&ctx, enroll)",
+    );
 }
 
 #[test]
@@ -187,7 +199,10 @@ fn context_validation_closure_and_expiry_leave_storage_unchanged() {
         json!({"intent":"enroll", "public_key":public.to_ascii_uppercase()}),
         json!({"intent":"enroll", "public_key":public, "account_id":"ignored"}),
     ] {
-        assert!(service.local_options(&ctx, p).is_err());
+        assert_local_identity_err(
+            service.local_options(&ctx, p),
+            "service.local_options(&ctx, p)",
+        );
     }
     let original = proof(&mut service, &ctx, &key, Intent::Enroll);
     for other in [
@@ -212,14 +227,23 @@ fn context_validation_closure_and_expiry_leave_storage_unchanged() {
             ..context()
         },
     ] {
-        assert!(service.local_complete(&other, original.clone()).is_err());
+        assert_local_identity_err(
+            service.local_complete(&other, original.clone()),
+            "service.local_complete(&other, original.clone())",
+        );
     }
     let mut invalid = original.clone();
     invalid["signature"] = json!("00".repeat(64));
     for _ in 0..5 {
-        assert!(service.local_complete(&ctx, invalid.clone()).is_err());
+        assert_local_identity_err(
+            service.local_complete(&ctx, invalid.clone()),
+            "service.local_complete(&ctx, invalid.clone())",
+        );
     }
-    assert!(service.local_complete(&ctx, original).is_err());
+    assert_local_identity_err(
+        service.local_complete(&ctx, original),
+        "service.local_complete(&ctx, original)",
+    );
     service
         .store
         .transaction(|tx| {
@@ -229,4 +253,17 @@ fn context_validation_closure_and_expiry_leave_storage_unchanged() {
             Ok(())
         })
         .unwrap();
+}
+
+fn assert_local_identity_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected local identity rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

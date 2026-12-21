@@ -56,19 +56,25 @@ fn native_mode_is_signed_and_unknown_or_wrong_revision_is_rejected() {
     let mut changed = signed.clone();
     changed.request.authority_mode = None;
     changed.request.schema_revision = 1;
-    assert!(verify_prepare(&changed).is_err());
+    assert_task_native_authority_err(verify_prepare(&changed), "verify_prepare(&changed)");
     let mut wrong = native.clone();
     wrong.schema_revision = 1;
-    assert!(
+    assert_task_native_authority_err(
         verify_prepare(
-            &sign_read_request(TASK_CONTEXT_PREPARE_PATH, wrong, &"17".repeat(32)).unwrap()
-        )
-        .is_err()
+            &sign_read_request(TASK_CONTEXT_PREPARE_PATH, wrong, &"17".repeat(32)).unwrap(),
+        ),
+        "verify_prepare( &sign_read_request(TASK_CONTEXT_PREPARE_PATH, wrong, &\"1",
     );
     let mut unknown = serde_json::to_value(native).unwrap();
     unknown["authority_mode"] = serde_json::json!("unknown");
-    assert!(serde_json::from_value::<TaskContextPrepareV1>(unknown).is_err());
-    assert!(TaskAuthorityRef::select(None, None).is_err());
+    assert_task_native_authority_err(
+        serde_json::from_value::<TaskContextPrepareV1>(unknown),
+        "serde_json::from_value::<TaskContextPrepareV1>(unknown)",
+    );
+    assert_task_native_authority_err(
+        TaskAuthorityRef::select(None, None),
+        "TaskAuthorityRef::select(None, None)",
+    );
 }
 
 fn native_fixture() -> (NativeTaskAuthorityV1, RuntimeCognitionBaseBindingV1) {
@@ -133,8 +139,14 @@ fn native_authority_codec_requires_exactly_one_and_never_serializes_provider_pla
     let (native, base) = native_fixture();
     native.validate_for(&native.fence, &base).unwrap();
     let provider = provider_shape();
-    assert!(TaskAuthorityRef::select(Some(&provider), Some(&native)).is_err());
-    assert!(TaskAuthorityRef::select(None, None).is_err());
+    assert_task_native_authority_err(
+        TaskAuthorityRef::select(Some(&provider), Some(&native)),
+        "TaskAuthorityRef::select(Some(&provider), Some(&native))",
+    );
+    assert_task_native_authority_err(
+        TaskAuthorityRef::select(None, None),
+        "TaskAuthorityRef::select(None, None)",
+    );
     assert!(matches!(
         TaskAuthorityRef::select(None, Some(&native)).unwrap(),
         TaskAuthorityRef::Native(_)
@@ -160,14 +172,17 @@ fn native_authority_codec_rejects_wrong_world_fence_signer_root_and_lease() {
             8 => native.logical_tick += 1,
             _ => native.signer_delegation.owner_binding = "other".into(),
         }
-        assert!(
-            native.validate_for(&fence, &base).is_err(),
-            "accepted {case}"
+        assert_task_native_authority_err(
+            native.validate_for(&fence, &base),
+            &format!("accepted {case}"),
         );
     }
     let (native, mut base) = native_fixture();
     base.world_id = "other".into();
-    assert!(native.validate_for(&native.fence, &base).is_err());
+    assert_task_native_authority_err(
+        native.validate_for(&native.fence, &base),
+        "native.validate_for(&native.fence, &base)",
+    );
 }
 
 fn prefix_fixture() -> TaskSchedulerIntentV1 {
@@ -276,4 +291,17 @@ fn scheduler_revision_is_signed_and_only_known_task_prefix_revision_is_valid() {
             }
         }
     }
+}
+
+fn assert_task_native_authority_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected task native authority rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

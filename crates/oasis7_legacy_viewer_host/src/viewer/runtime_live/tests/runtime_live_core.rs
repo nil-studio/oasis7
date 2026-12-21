@@ -873,25 +873,37 @@ fn assert_provider_gateway_timeout_recovery_hint() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn runtime_prompt_control_unnegotiated_writes_do_not_change_local_or_hosted_state() {
-    assert_unnegotiated_prompt_writes_do_not_change_state(false);
-    assert_unnegotiated_prompt_writes_do_not_change_state(true);
+    let _llm_guard = lock_test_llm_env();
+    let mut server = ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    )
+    .unwrap();
+    for hosted in [false, true] {
+        assert_unnegotiated_prompt_writes_do_not_change_state(&mut server, hosted);
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn assert_unnegotiated_prompt_writes_do_not_change_state(hosted: bool) {
+fn assert_unnegotiated_prompt_writes_do_not_change_state(
+    server: &mut ViewerRuntimeLiveServer,
+    hosted: bool,
+) {
     use crate::viewer::{
         PromptControlApplyRequest, PromptControlAuthIntent, PromptControlCommand,
         PromptControlRollbackRequest,
     };
 
-    let _llm_guard = lock_test_llm_env();
     let _strong_auth_guard = lock_test_hosted_strong_auth_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm)
-            .with_hosted_public_join_mode(hosted),
-    )
-    .unwrap();
+    server.config.hosted_public_join_mode = hosted;
+    server.session_policy = Default::default();
+    server
+        .llm_sidecar
+        .clear_player_binding("player-hosted-legacy-refusal");
+    server
+        .llm_sidecar
+        .player_auth_last_nonce
+        .remove("player-hosted-legacy-refusal");
     let agent_id = server.world.state().agents.keys().next().unwrap().clone();
     let player_id = "player-hosted-legacy-refusal";
     let (player_public_key, player_private_key) = test_signer(104);
@@ -904,7 +916,7 @@ fn assert_unnegotiated_prompt_writes_do_not_change_state(hosted: bool) {
         );
     }
     let registration = register_runtime_session(
-        &mut server,
+        server,
         player_id,
         Some(agent_id.as_str()),
         1,
@@ -972,7 +984,7 @@ fn assert_unnegotiated_prompt_writes_do_not_change_state(hosted: bool) {
             "pending_virtual_events": format!("{:?}", server.pending_virtual_events),
         })
     };
-    let before = mutation_fingerprint(&server);
+    let before = mutation_fingerprint(server);
     let mut session = RuntimeLiveSession::new();
     let (mut writer, peer) = test_writer_pair();
     let session_feedback_before = format!("{:?}", session.local_gameplay_feedback.lock().unwrap());
@@ -1000,7 +1012,7 @@ fn assert_unnegotiated_prompt_writes_do_not_change_state(hosted: bool) {
             }
             other => panic!("expected capability refusal, got {other:?}"),
         }
-        assert_eq!(mutation_fingerprint(&server), before);
+        assert_eq!(mutation_fingerprint(server), before);
         assert_eq!(
             format!("{:?}", session.local_gameplay_feedback.lock().unwrap()),
             session_feedback_before,
