@@ -876,8 +876,7 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
 
     def test_ordinary_commands_keep_counts_environment_and_failure(self):
         manifest = self.manifest()
-        manifest['binaries'] = {k: v for k, v in manifest['binaries'].items()
-                                if k == 'runtime-tests' or not v.get('ordinary', True)}
+        manifest['binaries'] = {'runtime-tests': manifest['binaries']['runtime-tests']}
         selected = {k: v for k, v in manifest['execution_plan'].items()
                     if k not in ('ordinary_artifact_partition_version', 'ordinary_artifact_delivery_version',
                                  'ordinary_universal_sharding_version', 'ordinary_harness_costs',
@@ -902,6 +901,7 @@ class OrdinaryExclusiveExecution(unittest.TestCase):
                 )
             with tempfile.TemporaryDirectory() as temporary, \
                  patch.object(artifacts, 'load', return_value=(manifest, {'OASIS7_FORMAL_TEST': 'remove'})), \
+                 patch.object(artifacts, 'snapshot_regressions', return_value=()), \
                  patch('ci_process_runner.run', side_effect=invoke) as runner:
                 if fail:
                     with self.assertRaises(RuntimeError):
@@ -1124,7 +1124,7 @@ printf '[%s]\\n' "$args_json" >> "$CARGO_CALLS"
                         self.assertEqual(result.returncode, 19)
                         self.assertEqual([call[0] for call in calls], expected)
                         self.assertNotIn('manifest.json', result.stderr)
-                    for partition in artifacts.ORDINARY_ARTIFACT_PARTITIONS[1:]:
+                    for partition in selected['ordinary_partitions'][1:]:
                         result, calls = invoke(partition)
                         self.assertNotEqual(result.returncode, 0)
                         self.assertEqual(calls, [])

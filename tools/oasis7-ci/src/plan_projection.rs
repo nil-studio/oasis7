@@ -558,15 +558,23 @@ pub fn build_selection_projection(
         Vec::new()
     };
 
-    let deferred_hd_fixtures: Vec<String> = if build_container_eligible && !inline_build_eligible {
-        let mut def_set = BTreeSet::new();
-        if (policy_needs_builtin || risk_needs_builtin) && req_hd_fixtures.contains(builtin_fx) {
-            def_set.insert(builtin_fx.clone());
+    let deferred_hd_fixtures: Vec<String> = if can_defer_docker_fx {
+        if effective_scope == "full" && eff_main_fast_writer_ver.is_none() {
+            req_hd_fixtures.clone()
+        } else if !inline_build_eligible {
+            let mut def_set = BTreeSet::new();
+            if (policy_needs_builtin || risk_needs_builtin) && req_hd_fixtures.contains(builtin_fx)
+            {
+                def_set.insert(builtin_fx.clone());
+            }
+            if (policy_needs_preview || risk_needs_preview) && req_hd_fixtures.contains(preview_fx)
+            {
+                def_set.insert(preview_fx.clone());
+            }
+            def_set.into_iter().collect()
+        } else {
+            Vec::new()
         }
-        if (policy_needs_preview || risk_needs_preview) && req_hd_fixtures.contains(preview_fx) {
-            def_set.insert(preview_fx.clone());
-        }
-        def_set.into_iter().collect()
     } else {
         Vec::new()
     };

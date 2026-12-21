@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import ExitStack, contextmanager
 import errno
+from functools import lru_cache
 import gzip
 import hashlib
 import io
@@ -436,8 +437,8 @@ _REAL_SYS_PLATFORM = sys.platform
 _SCRIPT_REPO_ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_SCOPE_PATH = Path(__file__).resolve().with_name('ci-required-scope.json')
 _DEFAULT_LOAD_SCOPE_CONFIG = _load_scope_config
-_OASIS7_CI_BIN_CACHE: dict[tuple[str, str], Path] = {}
-_TEST_BUNDLE_BIN_CACHE: dict[tuple[str, str, str], Path] = {}
+_OASIS7_CI_BIN_CACHE: dict[tuple[str, str, str, str], Path] = {}
+_TEST_BUNDLE_BIN_CACHE: dict[tuple[str, str, str, str], Path] = {}
 _TEST_BUNDLE_BIN_LOCK = threading.Lock()
 _LANE_SCRATCH_STATE: dict[str, object] = {'pid': None, 'dir': None, 'policy': None, 'scopes': {}}
 _FAST_PLAN_CACHE: dict[tuple[str, str], str | None] = {}
@@ -674,16 +675,49 @@ def _policy_ci_version(roots: list[Path]) -> str:
     return '1.5.0'
 
 
+@lru_cache(maxsize=32)
+def _cli_release(path: Path, identity: tuple[int, ...]) -> str:
+    # Re-probe when a shared runner replaces the executable at the same path.
+    with _REAL_SUBPROCESS_POPEN([str(path), '--version'], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True) as proc:
+        try:
+            out, _ = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            return ''
+        return out.strip() if proc.returncode == 0 else ''
+
+
+def _matches_policy_release(path: Path, version: str) -> bool:
+    # Older releases expose the same commands but emit incompatible partitions.
+    try:
+        info = path.stat()
+        if not stat.S_ISREG(info.st_mode) or not os.access(path, os.X_OK):
+            return False
+        identity = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        return _cli_release(path.absolute(), identity) == f'oasis7-ci {version}'
+    except (OSError, UnicodeError):
+        return False
+
+
+def _artifact_cli_paths() -> tuple[str, str]:
+    # Path("./oasis7-ci") loses the slash and would search PATH at execution.
+    explicit = os.environ.get('OASIS7_CI_BIN')
+    tmp = os.environ.get('RUNNER_TEMP') or _REAL_TEMPFILE_GETTEMPDIR()
+    return str(Path(explicit).absolute()) if explicit else '', str(Path(tmp).absolute())
+
+
 def _resolve_test_bundle_bin() -> Path:
-    env_val, runner_tmp = os.environ.get('OASIS7_CI_BIN', ''), os.environ.get('RUNNER_TEMP', '')
+    env_val, runner_tmp = _artifact_cli_paths()
     roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
     ci_ver = _policy_ci_version(roots)
     cache_key = (env_val, runner_tmp, str(_SCRIPT_REPO_ROOT), ci_ver)
     with _TEST_BUNDLE_BIN_LOCK:
         cached = _TEST_BUNDLE_BIN_CACHE.get(cache_key)
-        if cached is not None and cached.is_file() and os.access(cached, os.X_OK):
+        if cached is not None and _matches_policy_release(cached, ci_ver):
             return cached
-        temp_target_dir = Path(runner_tmp or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
+        temp_target_dir = Path(runner_tmp) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
         prebuilt_rel = ('third_party/oasis7-ci/bin/linux-x86_64/oasis7-ci'
                         if sys.platform == 'linux' and os.uname().machine in ('x86_64', 'amd64') else None)
         candidates = ([Path(env_val)] if env_val else []) + [
@@ -693,7 +727,7 @@ def _resolve_test_bundle_bin() -> Path:
             *(base / f'tools/oasis7-ci/target/{prof}/oasis7-ci' for base in roots for prof in ('release', 'debug')),
         ]
         for cand in candidates:
-            if _is_usable_test_bundle_bin(cand):
+            if _is_usable_test_bundle_bin(cand) and _matches_policy_release(cand, ci_ver):
                 _TEST_BUNDLE_BIN_CACHE[cache_key] = cand
                 return cand
         cargo_bin, build_env = _resolve_real_cargo_and_env()
@@ -706,7 +740,7 @@ def _resolve_test_bundle_bin() -> Path:
                         '--manifest-path', str(manifest), '--target-dir', str(temp_target_dir),
                     ], env=build_env)
                     built = temp_target_dir / 'release/oasis7-ci'
-                    if rc != 0 or not _is_usable_test_bundle_bin(built):
+                    if rc != 0 or not _is_usable_test_bundle_bin(built) or not _matches_policy_release(built, ci_ver):
                         raise RuntimeError(f'failed to build oasis7-ci test-bundle binary: {err.strip()}')
                     _TEST_BUNDLE_BIN_CACHE[cache_key] = built
                     return built
@@ -714,21 +748,21 @@ def _resolve_test_bundle_bin() -> Path:
 
 
 def _resolve_oasis7_ci_bin() -> Path:
-    env_val = os.environ.get('OASIS7_CI_BIN', '')
+    env_val, runner_tmp = _artifact_cli_paths()
     roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
     ci_ver = _policy_ci_version(roots)
-    cache_key = (env_val, str(_SCRIPT_REPO_ROOT), ci_ver)
+    cache_key = (env_val, runner_tmp, str(_SCRIPT_REPO_ROOT), ci_ver)
     cached = _OASIS7_CI_BIN_CACHE.get(cache_key)
-    if cached is not None and cached.is_file():
+    if cached is not None and _matches_policy_release(cached, ci_ver):
         return cached
-    temp_target_dir = Path(os.environ.get('RUNNER_TEMP') or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
+    temp_target_dir = Path(runner_tmp) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
     candidates = ([Path(env_val)] if env_val else []) + [
         Path('/opt/oasis7-ci') / ci_ver / 'bin/oasis7-ci',
         temp_target_dir / 'release/oasis7-ci',
         *(base / f'tools/oasis7-ci/target/{prof}/oasis7-ci' for base in roots for prof in ('release', 'debug')),
     ]
     for cand in candidates:
-        if _is_usable_oasis7_ci_bin(cand):
+        if _is_usable_oasis7_ci_bin(cand) and _matches_policy_release(cand, ci_ver):
             _OASIS7_CI_BIN_CACHE[cache_key] = cand
             return cand
     return _resolve_test_bundle_bin()
@@ -4761,6 +4795,10 @@ def _merge_deferred_wasm_fixtures(bundle, manifest, wasm_fixtures_archive):
                         raise ValueError('invalid builtin file record in wasm fixtures archive')
                     expected_fx_files[exp_p] = entry['sha256']
         extract_artifact_files(archive, bundle, expected_fx_files)
+    for unused_fx in set(fx_list) - set(deferred['fixtures']):
+        unused_dir = bundle / _DEFERRED_WASM_FIXTURE_DIRS[unused_fx]
+        if unused_dir.exists():
+            shutil.rmtree(unused_dir)
     identity = {'tested_sha': manifest['tested_sha'], 'source_sha': manifest['source_sha'], 'checkout_tree_sha256': checkout_tree}
     if 'provider_preview_wasm' in deferred['fixtures']:
         checker = deferred['checkers']['provider_preview_wasm']
@@ -4834,7 +4872,7 @@ def unpack_ordinary_delivery(common, payload, bundle, plan, partition, *, diagno
         raise
 
 
-def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, expected_scope):
+def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, expected_scope, preverified_digests=None):
     if (not isinstance(shard_manifest, dict) or shard_manifest.get('schema_version') != 2 or shard_manifest.get('scope') != expected_scope
             or type(shard_manifest.get('ordinary_candidate_shard_version')) is not int
             or shard_manifest['ordinary_candidate_shard_version'] != 1 or shard_manifest.get('selection') is not None
@@ -4849,6 +4887,8 @@ def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, ex
     target_root = (ROOT / 'target').resolve()
     needed_libraries = set()
     files = []
+    pending_bin_hashes = []
+    preverified = preverified_digests if isinstance(preverified_digests, dict) else {}
     for logical in sorted(binaries):
         entry = binaries[logical]
         if (not isinstance(entry, dict) or not isinstance(logical, str) or not logical
@@ -4861,8 +4901,10 @@ def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, ex
             raise ValueError(f'invalid ordinary candidate shard executable metadata: {logical}')
         validate_profile(logical, entry, 'ordinary')
         path = ProviderArtifact.checked(root_dir, entry['path'])
-        if (digest(path) != entry['sha256'] or path.stat().st_size != entry.get('bytes') or not os.access(path, os.X_OK)):
+        if path.stat().st_size != entry.get('bytes') or not os.access(path, os.X_OK):
             raise ValueError(f'invalid ordinary candidate shard executable bytes or mode: {logical}')
+        if preverified.get(entry['path']) != entry['sha256']:
+            pending_bin_hashes.append((logical, path, entry['sha256']))
         tests = entry.get('tests', [])
         ignored = entry.get('ignored_tests', [])
         if (not isinstance(tests, list) or any(not isinstance(name, str) or not name for name in tests) or tests != sorted(set(tests))
@@ -4878,8 +4920,14 @@ def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, ex
             raise ValueError(f'invalid ordinary candidate shard binary libraries: {logical}')
         needed_libraries.update(entry_libs)
         files.append((entry['path'], entry['sha256']))
+    if pending_bin_hashes:
+        computed_bins = _digest_pairs((logical, path) for logical, path, _ in pending_bin_hashes)
+        for logical, _, expected_sha in pending_bin_hashes:
+            if computed_bins.get(logical) != expected_sha:
+                raise ValueError(f'invalid ordinary candidate shard executable bytes or mode: {logical}')
     if not needed_libraries <= set(libraries):
         raise ValueError(f'missing dynamic library dependency in {expected_scope}')
+    pending_lib_hashes = []
     for lib_name in sorted(libraries):
         lib_sha = libraries[lib_name]
         if (not isinstance(lib_name, str) or not lib_name.startswith('lib/') or len(Path(lib_name).parts) != 2
@@ -4887,9 +4935,14 @@ def _validate_ordinary_candidate_shard_inventory(root_dir, shard_manifest, *, ex
                 or re.fullmatch('[0-9a-f]{64}', lib_sha) is None):
             raise ValueError(f'invalid ordinary candidate shard library entry: {lib_name!r}')
         lib_path = ProviderArtifact.checked(root_dir, lib_name)
-        if digest(lib_path) != lib_sha:
-            raise ValueError(f'ordinary candidate shard library digest mismatch: {lib_name}')
+        if preverified.get(lib_name) != lib_sha:
+            pending_lib_hashes.append((lib_name, lib_path, lib_sha))
         files.append((lib_name, lib_sha))
+    if pending_lib_hashes:
+        computed_libs = _digest_pairs((lib_name, lib_path) for lib_name, lib_path, _ in pending_lib_hashes)
+        for lib_name, _, lib_sha in pending_lib_hashes:
+            if computed_libs.get(lib_name) != lib_sha:
+                raise ValueError(f'ordinary candidate shard library digest mismatch: {lib_name}')
     return files
 _CANDIDATE_SHARD_SCOPES = {'ordinary-candidate-runtime': 'runtime', 'ordinary-candidate-workspace': 'workspace',}
 def pack_ordinary_candidate_shard(bundle, archive_path, plan=None):
@@ -5137,7 +5190,7 @@ def merge_ordinary_candidate_shards(bundle, peer_archive, plan=None, *, defer_ho
                     raise ValueError(f'invalid {peer_label} shard archive library entry: {lib_name!r}')
                 expected_files[lib_name] = lib_sha
             extract_artifact_files(archive, peer_staging, expected_files)
-        _validate_ordinary_candidate_shard_inventory(peer_staging, peer_manifest, expected_scope=peer_scope)
+        _validate_ordinary_candidate_shard_inventory(peer_staging, peer_manifest, expected_scope=peer_scope, preverified_digests=expected_files)
         for entry in peer_manifest['binaries'].values():
             if (bundle / entry['path']).exists() or (bundle / entry['path']).is_symlink():
                 raise ValueError(f'{peer_label} shard executable collides with existing file: ' + entry['path'])

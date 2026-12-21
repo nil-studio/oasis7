@@ -7,7 +7,10 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 #[path = "world_view_aggregation.rs"]
 mod aggregation;
+#[path = "world_view_spatial_records.rs"]
+mod records;
 pub(super) use aggregation::query_objects;
+pub use records::{PublishedAgent, PublishedFactory, PublishedSpatialRecords, SpatialRecords};
 
 #[derive(Clone)]
 pub(super) struct Object {
@@ -84,18 +87,16 @@ fn factory_position(
                 .map(|site| site.location_id.as_str())
                 .unwrap_or(&factory.site_id);
             let pos = snapshot
-                .model
-                .locations
-                .get(location)
+                .records
+                .location(location)
                 .map(|l| json!(l.pos))
                 .unwrap_or(Value::Null);
             return (pos, location.into(), "location_derived".into(), false);
         }
     }
     let pos = snapshot
-        .model
-        .locations
-        .get(fallback_location)
+        .records
+        .location(fallback_location)
         .map(|l| json!(l.pos))
         .unwrap_or(Value::Null);
     (
@@ -109,7 +110,7 @@ fn factory_position(
 pub struct SpatialReadInput<'a> {
     pub time: u64,
     pub space: &'a oasis7_simulator::SpaceConfig,
-    pub model: &'a oasis7_simulator::WorldModel,
+    pub records: SpatialRecords<'a>,
     pub state: Option<&'a oasis7_runtime::WorldState>,
 }
 
@@ -118,7 +119,7 @@ impl<'a> From<&'a WorldSnapshot> for SpatialReadInput<'a> {
         Self {
             time: snapshot.time,
             space: &snapshot.config.space,
-            model: &snapshot.model,
+            records: SpatialRecords::Snapshot(&snapshot.model),
             state: snapshot
                 .runtime_snapshot
                 .as_ref()
@@ -138,12 +139,13 @@ pub fn prepare<'a>(
     let route_count = snapshot
         .state
         .map_or(0, |state| state.logistics_routes.len());
-    if snapshot
-        .model
-        .agents
+    let agents = snapshot.records.agents();
+    let locations = snapshot.records.locations();
+    let factories = snapshot.records.factories();
+    if agents
         .len()
-        .saturating_add(snapshot.model.locations.len())
-        .saturating_add(snapshot.model.factories.len())
+        .saturating_add(locations.len())
+        .saturating_add(factories.len())
         .saturating_add(route_count)
         .saturating_add(authority.events().len())
         > 50_000
@@ -164,7 +166,7 @@ pub fn prepare<'a>(
         objects.push(object);
         Some(())
     };
-    for (id, a) in &snapshot.model.agents {
+    for (id, a) in agents {
         push(entity(
             "agent",
             id,
@@ -175,7 +177,7 @@ pub fn prepare<'a>(
             authority,
         ))?;
     }
-    for (id, l) in &snapshot.model.locations {
+    for (id, l) in locations {
         let terrain_current = authority.terrain_current(l);
         let record = if terrain_current {
             crate::viewer::world_view_authority::terrain_render_record(l)
@@ -196,15 +198,14 @@ pub fn prepare<'a>(
         }
         push(object)?;
     }
-    for (id, f) in &snapshot.model.factories {
-        let (position, location, geometry, explicit) =
-            factory_position(snapshot, id, &f.location_id);
-        let label = format!("{} ({id})", f.kind);
+    for (id, (kind, location_id)) in factories {
+        let (position, location, geometry, explicit) = factory_position(snapshot, id, location_id);
+        let label = format!("{kind} ({id})");
         push(entity(
             "factory",
             id,
             &label,
-            json!({"id":id,"name":label,"kind":f.kind,"pos":position,"location_id":location}),
+            json!({"id":id,"name":label,"kind":kind,"pos":position,"location_id":location}),
             (position.clone(), &geometry, explicit && authority.current()),
             snapshot,
             authority,

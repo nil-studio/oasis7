@@ -104,17 +104,20 @@ fn runtime_provider_continuation_recovery_fence_blocks_retained_context_after_re
         .provider_agent_ids
         .extend(["agent-a".to_string(), "agent-b".to_string()]);
     first
-        .sync_shadow_kernel(&world, &WorldConfig::default())
-        .expect("sync provider shadow kernel");
-    let mut kernel = first.shadow_kernel.take().expect("provider shadow kernel");
+        .refresh_observation_view(&world, &WorldConfig::default())
+        .expect("sync provider observation view");
+    let facts = first
+        .observation_view
+        .take()
+        .expect("provider observation view");
     first.provider_contexts.insert(
         "agent-a".to_string(),
         test_provider_context("agent-a", "turn-a", "request-a", 1),
     );
     first
-        .prepare_provider_request_contexts(&mut world, &mut kernel, world_id)
+        .prepare_provider_request_contexts(&mut world, &facts, world_id)
         .expect("prepare retained provider contexts");
-    first.shadow_kernel = Some(kernel);
+    first.observation_view = Some(facts);
     assert!(first.provider_contexts.contains_key("agent-a"));
     assert!(first.provider_contexts.contains_key("agent-b"));
     first.provider_continuation_recovery_pending.insert(
@@ -140,13 +143,13 @@ fn runtime_provider_continuation_recovery_fence_blocks_retained_context_after_re
     let (provider_runner, provider_states) = provider_runner();
     restarted.runner = Some(provider_runner);
     restarted
-        .sync_shadow_kernel(&world, &WorldConfig::default())
-        .expect("sync restarted provider shadow kernel");
+        .refresh_observation_view(&world, &WorldConfig::default())
+        .expect("sync restarted provider observation view");
     let cognition_before = world.cognition().clone();
-    let mut kernel = restarted
-        .shadow_kernel
+    let facts = restarted
+        .observation_view
         .take()
-        .expect("restarted shadow kernel");
+        .expect("restarted observation view");
     crate::viewer::runtime_live::llm_sidecar_feedback_recovery::restore_agent_feedback_history(
         &world,
         restarted
@@ -156,7 +159,7 @@ fn runtime_provider_continuation_recovery_fence_blocks_retained_context_after_re
             .expect("restarted native provider runner"),
     )
     .expect("restore Runtime feedback history before sibling dispatch");
-    let decision = restarted.next_async_provider_decision(&mut world, &mut kernel, world_id);
+    let decision = restarted.next_async_provider_decision(&mut world, &facts, world_id);
     assert!(
         decision.is_none(),
         "fenced agents must not surface a decision: {decision:?}"
@@ -503,9 +506,12 @@ fn provider_dispatch_persists_active_marker_before_actor_start() {
     first.runner = Some(RuntimeDecisionRunner::ProviderBacked(runner));
     first.provider_agent_ids.insert("agent-0".to_string());
     first
-        .sync_shadow_kernel(&world, &WorldConfig::default())
-        .expect("sync provider shadow kernel");
-    let mut kernel = first.shadow_kernel.take().expect("provider shadow kernel");
+        .refresh_observation_view(&world, &WorldConfig::default())
+        .expect("sync provider observation view");
+    let facts = first
+        .observation_view
+        .take()
+        .expect("provider observation view");
     crate::viewer::runtime_live::llm_sidecar_feedback_recovery::restore_agent_feedback_history(
         &world,
         first
@@ -516,7 +522,7 @@ fn provider_dispatch_persists_active_marker_before_actor_start() {
     )
     .expect("restore Runtime feedback history before first marker dispatch");
 
-    let decision = first.next_async_provider_decision(&mut world, &mut kernel, world_id);
+    let decision = first.next_async_provider_decision(&mut world, &facts, world_id);
     assert!(
         decision.is_none(),
         "a durably marked async actor remains in flight: {decision:?}"
@@ -556,12 +562,12 @@ fn provider_dispatch_persists_active_marker_before_actor_start() {
         .expect("register restarted provider actor");
     restarted.runner = Some(RuntimeDecisionRunner::ProviderBacked(restarted_runner));
     restarted
-        .sync_shadow_kernel(&world, &WorldConfig::default())
-        .expect("sync restarted provider shadow kernel");
-    let mut restarted_kernel = restarted
-        .shadow_kernel
+        .refresh_observation_view(&world, &WorldConfig::default())
+        .expect("sync restarted provider observation view");
+    let restarted_view = restarted
+        .observation_view
         .take()
-        .expect("restarted provider shadow kernel");
+        .expect("restarted provider observation view");
     crate::viewer::runtime_live::llm_sidecar_feedback_recovery::restore_agent_feedback_history(
         &world,
         restarted
@@ -572,7 +578,7 @@ fn provider_dispatch_persists_active_marker_before_actor_start() {
     )
     .expect("restore Runtime feedback history before restart-fenced dispatch");
     let restarted_decision =
-        restarted.next_async_provider_decision(&mut world, &mut restarted_kernel, world_id);
+        restarted.next_async_provider_decision(&mut world, &restarted_view, world_id);
     assert!(
         restarted_decision.is_none(),
         "restart fence must suppress a second provider dispatch: {restarted_decision:?}"
@@ -703,15 +709,15 @@ fn provider_dispatch_persistence_failure_does_not_start_actor() {
     sidecar.runner = Some(RuntimeDecisionRunner::ProviderBacked(runner));
     sidecar.provider_agent_ids.insert("agent-0".to_string());
     sidecar
-        .sync_shadow_kernel(&world, &WorldConfig::default())
-        .expect("sync provider shadow kernel");
-    let mut kernel = sidecar
-        .shadow_kernel
+        .refresh_observation_view(&world, &WorldConfig::default())
+        .expect("sync provider observation view");
+    let facts = sidecar
+        .observation_view
         .take()
-        .expect("provider shadow kernel");
+        .expect("provider observation view");
 
     let decision = sidecar
-        .next_async_provider_decision(&mut world, &mut kernel, world_id)
+        .next_async_provider_decision(&mut world, &facts, world_id)
         .expect("failed marker persistence must return a typed decision");
     let error = decision
         .decision_trace

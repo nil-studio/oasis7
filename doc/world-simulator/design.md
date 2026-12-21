@@ -16,6 +16,8 @@
 
 原生 `KernelSnapshot` / `KernelJournal` / `KernelEvent` 仅表达内核状态、动作队列与事件，不拥有 Runtime snapshot/event、player gameplay 或 chain manifest/delta。`WorldSnapshot` / `WorldJournal` / `WorldEvent` 是宿主组合归档合同，保留当前字段顺序和 JSON/CBOR 编码。原生与宿主快照均按 [CG6](scenario/chunked-fragment-generation.prd.md#chunk-cg6-replay-contract) 校验版本和分块生成上下文。快照须显式保存 `intel_ttl_ticks`，零值表示禁用观测缓存。
 
+新建世界可使用 `ChunkRuntimeConfig::default()`。读取原生及宿主快照或直接内核状态时，`chunk_runtime` 必须包含 `world_seed`、`asteroid_fragment_enabled` 和 `asteroid_fragment_seed_offset`，即使值为零或关闭生成。最小间距 `min_fragment_spacing_cm` 可省略，显式零间距按原值恢复。
+
 共享的 `WorldModel` 要求每个 Agent 都有 `kinematics`，包括直接反序列化模型和内核时。静止 Agent 仍可省略移动目标、开始时间和预计到达时间。
 
 宿主通过显式拆分、重组方法保存内核值与归档扩展；拆出原生内核状态不是删除扩展的授权。完整归档的读取、编辑和回写必须同时保留扩展，不能把原生快照或裁剪的读取视图当作完整归档。内核导出/恢复只消费自身字段，旧归档适配承担扩展所有权，持久化兼容回归覆盖非空 Runtime、player、chain 字段及关联事件。

@@ -1341,6 +1341,66 @@ class BuildAndBundles(unittest.TestCase):
                         merged_raw, owner, layout[owner],
                     )
 
+                # Scope=full pr-fast clean-policy round-trip: declared_fixtures covers both fixtures
+                # while needed_deferred == [] (required-tier binaries only). Archive integrity is still
+                # verified fail-closed and unused fixture directories are pruned from the unpacked bundle.
+                full_plan = {
+                    **plan,
+                    'scope': 'full',
+                    'test_policy_changed': False,
+                    'ordinary_execution_contract': {
+                        **plan['ordinary_execution_contract'],
+                        'candidate_container_eligible': True,
+                        'build_container_eligible': True,
+                    },
+                }
+                clean_bundle = root / 'bundle-full-clean'
+                clean_bundle.mkdir()
+                (clean_bundle / 'bin').mkdir()
+                (clean_bundle / 'lib').mkdir()
+                clean_manifest = {
+                    **json.loads((bundle / 'manifest.json').read_text()),
+                    'execution_plan': artifacts.fast_plan(full_plan),
+                    'binaries': {
+                        name: {
+                            **meta,
+                            'features': ['wasmtime', 'test_tier_required'] if meta['package'] == 'oasis7_runtime' else ['test_tier_required'],
+                        }
+                        for name, meta in manifest['binaries'].items()
+                    },
+                }
+                clean_manifest.pop('deferred_host_docker_wasm_fixtures', None)
+                for meta in clean_manifest['binaries'].values():
+                    src_bin = bundle / meta['path']
+                    dst_bin = clean_bundle / meta['path']
+                    dst_bin.write_bytes(src_bin.read_bytes())
+                    dst_bin.chmod(0o755)
+                with patch.object(artifacts.ProviderArtifact, 'identity', return_value=identity):
+                    artifacts._finalize_ordinary_wasm_fixtures(
+                        clean_bundle, clean_manifest, full_plan,
+                        scope='ordinary', defer_host_docker_wasm_fixtures=True,
+                    )
+                self.assertEqual(clean_manifest['deferred_host_docker_wasm_fixtures']['fixtures'], [])
+                self.assertEqual(
+                    clean_manifest['deferred_host_docker_wasm_fixtures']['declared_fixtures'],
+                    ['builtin_test_modules', 'provider_preview_wasm'],
+                )
+                (clean_bundle / 'manifest.json').write_text(json.dumps(clean_manifest, indent=2) + '\n')
+                clean_archives = root / 'archives-full-clean'
+                with patch.object(artifacts, 'required_packages', return_value=['oasis7_chain_runtime', 'oasis7_runtime', 'oasis7_viewer_runtime']):
+                    artifacts.pack_ordinary_delivery(clean_bundle, clean_archives, full_plan)
+                    unpacked_clean = root / 'unpacked-full-clean'
+                    artifacts.unpack_ordinary_delivery(
+                        clean_archives / 'common.tar.gz', clean_archives / 'native-0.tar.gz',
+                        unpacked_clean, full_plan, 'native-0', wasm_fixtures_archive=fx_archive,
+                    )
+                unpacked_clean_mf = json.loads((unpacked_clean / 'manifest.json').read_text())
+                self.assertNotIn('deferred_host_docker_wasm_fixtures', unpacked_clean_mf)
+                self.assertNotIn('preview_provider', unpacked_clean_mf)
+                self.assertNotIn('builtin_test_resources', unpacked_clean_mf)
+                self.assertFalse((unpacked_clean / artifacts.ProviderArtifact.DIRECTORY).exists())
+                self.assertFalse((unpacked_clean / artifacts.BuiltinTestArtifact.DIRECTORY).exists())
+
 
 if __name__ == '__main__':
     unittest.main()

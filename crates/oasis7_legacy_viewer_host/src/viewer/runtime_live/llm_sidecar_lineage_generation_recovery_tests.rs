@@ -149,14 +149,14 @@ fn generation_changed_restore_releases_active_reserved_lease_before_fresh_planni
         .expect("register generation-change provider actor");
     restarted.runner = Some(RuntimeDecisionRunner::ProviderBacked(runner));
     restarted
-        .sync_shadow_kernel(&rotated_world, &WorldConfig::default())
-        .expect("sync generation-change provider shadow kernel");
-    let mut kernel = restarted
-        .shadow_kernel
+        .refresh_observation_view(&rotated_world, &WorldConfig::default())
+        .expect("sync generation-change provider observation view");
+    let facts = restarted
+        .observation_view
         .take()
-        .expect("generation-change provider shadow kernel");
+        .expect("generation-change provider observation view");
     restarted
-        .prepare_provider_request_contexts(&mut rotated_world, &mut kernel, "lease-recovery-world")
+        .prepare_provider_request_contexts(&mut rotated_world, &facts, "lease-recovery-world")
         .expect("old lease cleanup must precede fresh planning");
 
     let released = rotated_world

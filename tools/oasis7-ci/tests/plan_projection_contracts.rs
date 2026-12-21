@@ -631,3 +631,70 @@ fn member_manifest_narrows_by_default_and_escalates_only_when_configured() {
         vec!["native-0", "native-1", "native-2", "native-3"]
     );
 }
+
+#[test]
+fn full_scope_pr_fast_defers_host_docker_wasm_fixtures_while_main_fast_cache_writer_stays_inline() {
+    // 1. pr-fast escalated to scope=full (clean policy) emits deferred_host_docker_wasm_fixtures
+    //    while keeping inline_build_eligible / candidate_container_eligible intact.
+    let pr_full_toml = SYNTHETIC_PROJECTION_TOML.replace(
+        "changed_files = [\"modules/alpha_core/src/lib.rs\"]",
+        "changed_files = [\"rust-toolchain.toml\"]",
+    );
+    let req_pr = parse_plan_request(&pr_full_toml).expect("parse pr-fast full");
+    let res_pr = execute_plan(&req_pr, None).expect("exec pr-fast full");
+    let proj_pr = build_selection_projection(&req_pr, &res_pr).expect("proj pr-fast full");
+    let json_pr = parse_json_strict(&proj_pr.selection_json).expect("json pr-fast full");
+    let contract_pr = json_pr.as_object().unwrap()["ordinary_execution_contract"]
+        .as_object()
+        .unwrap();
+    assert_eq!(proj_pr.scope, "full");
+    assert_eq!(contract_pr["build_container_eligible"].as_bool(), Some(true));
+    assert!(
+        contract_pr["host_docker_partitions"].to_compact_json() != r#"["native-0","native-1","native-2","native-3"]"#,
+        "clean-policy scope=full pr-fast must keep native-1..3 container-eligible"
+    );
+    assert_eq!(
+        contract_pr["required_host_docker_wasm_fixtures"].to_compact_json(),
+        r#"["builtin_test_modules","preview_wasm_bundle"]"#
+    );
+    assert_eq!(
+        contract_pr["deferred_host_docker_wasm_fixtures"].to_compact_json(),
+        r#"["builtin_test_modules","preview_wasm_bundle"]"#
+    );
+
+    // 2. main-fast scope=full cache writer (eff_main_fast_writer_ver == Some(1)) keeps deferred empty.
+    let main_writer_toml = pr_full_toml.replace("profile = \"pr-fast\"", "profile = \"main-fast\"");
+    let req_mw = parse_plan_request(&main_writer_toml).expect("parse main-fast writer");
+    let res_mw = execute_plan(&req_mw, None).expect("exec main-fast writer");
+    let proj_mw = build_selection_projection(&req_mw, &res_mw).expect("proj main-fast writer");
+    let json_mw = parse_json_strict(&proj_mw.selection_json).expect("json main-fast writer");
+    let plan_mw = json_mw.as_object().unwrap();
+    let contract_mw = plan_mw["ordinary_execution_contract"].as_object().unwrap();
+    assert_eq!(
+        plan_mw["ordinary_main_fast_cache_writer_version"].as_int(),
+        Some(1)
+    );
+    assert_eq!(
+        contract_mw["deferred_host_docker_wasm_fixtures"].to_compact_json(),
+        "[]"
+    );
+
+    // 3. main-fast scope=full with test_policy_changed=true (routed to candidate lane) defers both fixtures.
+    let main_cand_toml = main_writer_toml
+        .replace("test_policy_changed = false", "test_policy_changed = true")
+        .replace(
+            "policy_stays_in_required_tier = true",
+            "policy_stays_in_required_tier = false",
+        );
+    let req_mc = parse_plan_request(&main_cand_toml).expect("parse main-fast candidate");
+    let res_mc = execute_plan(&req_mc, None).expect("exec main-fast candidate");
+    let proj_mc = build_selection_projection(&req_mc, &res_mc).expect("proj main-fast candidate");
+    let json_mc = parse_json_strict(&proj_mc.selection_json).expect("json main-fast candidate");
+    let plan_mc = json_mc.as_object().unwrap();
+    let contract_mc = plan_mc["ordinary_execution_contract"].as_object().unwrap();
+    assert!(!plan_mc.contains_key("ordinary_main_fast_cache_writer_version"));
+    assert_eq!(
+        contract_mc["deferred_host_docker_wasm_fixtures"].to_compact_json(),
+        r#"["builtin_test_modules","preview_wasm_bundle"]"#
+    );
+}
