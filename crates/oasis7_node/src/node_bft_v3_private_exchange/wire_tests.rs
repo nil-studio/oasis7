@@ -221,7 +221,7 @@ fn compact_wire2_rejects_old_domain_schema_noncanonical_and_trailing() {
     trailing.push(0);
     assert_eq!(
         decode_frame::<Request>(&trailing).unwrap_err(),
-        "private typed frame decode"
+        "private CBOR trailing"
     );
     assert_eq!(
         decode_frame::<u64>(&[0x18, 0x01]).unwrap_err(),
@@ -466,10 +466,8 @@ fn explicit_schema3_candidate_binary_batches_keep_legacy_frames_and_request_auth
     // visitor, before a caller could treat it as valid binary material.
     let mut malicious = vec![0x59, 0xc0, 0x01];
     malicious.resize(3 + (CHUNK * BATCH_CHUNKS) as usize + 1, 1);
-    let malicious_err = decode_frame::<BatchBytes>(&malicious).unwrap_err();
-    assert!(
-        malicious_err == "private frame exceeds 64KiB"
-            || malicious_err == "private typed frame decode",
-        "{malicious_err}"
+    assert_eq!(
+        decode_frame::<BatchBytes>(&malicious).unwrap_err(),
+        "private CBOR string capacity"
     );
 }
