@@ -28,7 +28,7 @@ Trace ID: O7-REQ-3069d725-18c3-49e7-8241-5a107cc09cd6
 - 实现状态：已实现待验证
 - 实现与验证依据：[`scripts/check-rust-file-size.sh`](../../../scripts/check-rust-file-size.sh)、[`scripts/tests/check-rust-file-size.test.sh`](../../../scripts/tests/check-rust-file-size.test.sh)
 - 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@68cd29b5d344f3b1c3b8b61f61bebce7a672c80f`（全仓超限与机械切片计数保持为 0，近限模块如 `#10247` 按语义职责前瞻拆分）
-- 剩余范围：随日常功能演进对接近 1200 行上限的热点文件持续做前瞻性语义拆分
+- 剩余范围：随日常功能演进对接近 1200 行上限的热点文件持续做前瞻性语义拆分；扫描器当前仅对匹配序号切片正则的 `include!` 目标自动阻断，非序号文件名的源码 `include!` 识别仍属待扩展范围
 
 <a id="ac-rust-008"></a>
 ### AC-RUST-008：可接受的拆分完成态与四零门禁验收

@@ -26,14 +26,14 @@
 
 | 上游条款（`path#fragment`） | 本设计条款（`#anchor`） | 具体 obligation 与适用条件 | 验证方法与证据 | 未覆盖范围与产品适用性 |
 | --- | --- | --- | --- | --- |
-| Trace refs: `O7-REQ-3069d725-18c3-49e7-8241-5a107cc09cd6`；[REQ-RUST-008](rust-1200-line-root-cause-governance-2026-03-29.prd.md#req-rust-008) | [扫描范围与反序号切片判定](#file-size-and-structural-slice-scanner) | 对 `crates/**/*.rs` 与 `tools/**/*.rs` 已跟踪首方源码执行 1200 行硬上限、`part*`/`split_part*`/`impl_part*` 命名禁令及跨文件 `include!` 零容忍扫描，并在 `rust_baseline` 阻断违规 | 扫描契约单测与正反例夹具：[`scripts/tests/check-rust-file-size.test.sh`](../../../scripts/tests/check-rust-file-size.test.sh) | 产品适用性：N/A；reason=纯工程源码结构与文件体量静态门禁，不改变游戏玩法、协议线格式或玩家可见行为；scope=`scripts/check-rust-file-size.sh` 及首方 Rust 源文件树。领域拆分后的运行时正确性仍由对应 crate 测试证明 |
+| Trace refs: `O7-REQ-3069d725-18c3-49e7-8241-5a107cc09cd6`；[REQ-RUST-008](rust-1200-line-root-cause-governance-2026-03-29.prd.md#req-rust-008) | [扫描范围与反序号切片判定](#file-size-and-structural-slice-scanner) | 对 `crates/**/*.rs` 与 `tools/**/*.rs` 已跟踪首方源码执行 1200 行硬上限、`part[0-9]+`/`split_part[0-9]+`/`impl_part[0-9]+` 序号切片命名禁令及指向上述序号切片目标的 `include!(...)` 扫描，并在 `rust_baseline` 阻断违规 | 扫描契约单测与正反例夹具：[`scripts/tests/check-rust-file-size.test.sh`](../../../scripts/tests/check-rust-file-size.test.sh) | 产品适用性：N/A；reason=纯工程源码结构与文件体量静态门禁，不改变游戏玩法、协议线格式或玩家可见行为；scope=`scripts/check-rust-file-size.sh` 及首方 Rust 源文件树。领域拆分后的运行时正确性仍由对应 crate 测试证明 |
 
 ## 3. 当前状态、目标状态与差距
 
 | 维度 | 当前状态（基线 `68cd29b5`） | 目标状态 | 差距与持续维护点 |
 | --- | --- | --- | --- |
 | 单文件 1200 行扫描 | `scripts/check-rust-file-size.sh` 已在 `rust_baseline` 全量执行，生产与测试超限文件均为 `0` | 持续保持 `0` 超限、零历史豁免表 | 近限文件（1050–1199 行）在后续触达扩展前按语义职责前瞻拆分（如 `#10247` 批次），不在门禁中设硬性的二次低阈值 |
-| 反机械序号切片与 `include!` | 扫描器同时检测 `split_part*`、`impl_part*`、`part[0-9]+` 文件名及跨文件源码 `include!`，当前违规数为 `0` | 新增拆分一律采用表达业务或技术限界上下文的模块名 | 宏或文档嵌入静态文本（如 `include_str!` / `include_bytes!`）按受管用途保留，不与跨文件拼接 Rust AST 的 `include!` 混淆 |
+| 反机械序号切片与 `include!` | 扫描器当前检测匹配 `(^|[_/])(split_part[0-9]+|part[0-9]+|impl_part[0-9]+)\.rs$` 的文件名，以及 `include!("...")` 目标匹配同一序号切片正则的 `include_target`（当前计数均为 `0`） | 新增拆分一律采用表达业务或技术限界上下文的模块名 | 以非序号语义文件名调用的 `include!("...")`（如现存少量拆解片段）当前尚未被 `include_target` 正则阻断，是否扩展至非 `OUT_DIR` 语义名 `include!` 属于后续待实现评估范围；`include_str!` / `include_bytes!` 按受管用途保留 |
 | 跨平台与增量耗时 | 纯 Git tracked 列表 + POSIX/awk 扫描，Linux 与 macOS 秒级完成（远低于 15 秒目标） | 本地单命令与 CI `rust_baseline` 口径完全一致 | `check-local.py --profile quick` 仅跑通用文档/脚本 `baseline`，触碰 Rust 文件时由 `--profile affected` 或直接调用脚本核验 |
 
 <a id="file-size-and-structural-slice-scanner"></a>
@@ -50,8 +50,8 @@
 
 1. **`oversized_code`**：非测试首方 `.rs` 文件物理行数超过 `1200` 行；
 2. **`oversized_test`**：位于 `tests/`、`*_tests.rs` 或测试子模块文件的物理行数超过 `1200` 行；
-3. **`structural_slice`**：路径或模块文件名匹配 `split_part*`、`impl_part*`、`*_part[0-9]*` 等机械序号切片模式；
-4. **`include_target`**：使用 `include!(...)` 拼接同包或跨目录 `.rs` 源码片段来规避单文件行数或模块可见性边界。
+3. **`structural_slice`（脚本内记为 `slice_file`）**：路径匹配 `(^|[_/])(split_part[0-9]+|part[0-9]+|impl_part[0-9]+)\.rs$` 机械序号切片模式；
+4. **`include_target`**：源码中的 `include!("...")` 字面量目标匹配上述同一机械序号切片正则（注：目标文件名不匹配序号切片正则的一般 `include!` 当前不在脚本自动阻断范围内，依靠代码评审约束，后续扩展另行立项）。
 
 ### 4.3 语义拆分模式
 

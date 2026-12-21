@@ -114,14 +114,14 @@ Trace ID: O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac
 - 实现状态：已实现待验证
 - 实现与验证依据：[`scripts/check-governance-hygiene-three-tier-report.py`](../../../scripts/check-governance-hygiene-three-tier-report.py)、[`scripts/tests/check-governance-hygiene-three-tier-report.test.py`](../../../scripts/tests/check-governance-hygiene-three-tier-report.test.py)
 - 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@68cd29b5d344f3b1c3b8b61f61bebce7a672c80f`（PR `#10345` 固化入仓并纳入 `baseline` 自动单测发现）
-- 剩余范围：在五大工程平台模块 `O7-REQ-*` 全量合入后，按需扩展报表中“玩家产品链 vs 工程平台链”的分轨明细展示
+- 剩余范围：当前报表的双状态卡分布与二层孤儿 ID 检查仅遍历 `doc/product/`（工程平台域目前仅统计 `professional_declared_ids` 声明数与全仓确定性格式/唯一性错误）；将工程平台 PRD 的状态卡与二层设计承接纳入报表聚合与 `--strict` 检查属于后续待实现范围
 
 <a id="ac-gov-trace-002"></a>
 #### AC-GOV-TRACE-002：离线/在线三层报表汇总与 `--strict` 门禁验收
 
 Trace refs: O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac；对应 [REQ-GOV-TRACE-002](#req-gov-trace-002)。
 
-1. 离线运行输出稳定的 `layer1_product`、`layer2_system_design`、`layer3_implementation` 与 `checks` 四段式 JSON，不发起隐式网络请求。
+1. 离线运行输出稳定的 `layer1_product`、`layer2_design_and_trace`、`layer3_execution_and_code` 三层分段及顶层 `schema_version`、`head`、`ok`、`blocking_findings` 字段的 JSON，不发起隐式网络请求。
 2. 传入 `--github` 或离线 `--github-issues-json` / `--github-prs-json` 快照时，准确检出缺 `type:*` 标签、互斥 `implementation:*` 标签冲突、引用未声明 `O7-REQ-*` 以及仅在 HTML 注释中含有 `Trace-Refs` 而可见正文缺失的违规业务 PR，并在 `--strict` 下返回非零。
 
 ## 4. 设计覆盖与实现状态总表
