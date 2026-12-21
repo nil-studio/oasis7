@@ -273,7 +273,9 @@ jobs:
           fi
           if true; then
             oasis7_ci_prebuilt_bin=""
-            if [[ -x /opt/oasis7-ci/1.5.0/bin/oasis7-ci ]]; then
+            if [[ -x /opt/oasis7-ci/1.6.0/bin/oasis7-ci ]]; then
+              oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.6.0/bin/oasis7-ci"
+            elif [[ -x /opt/oasis7-ci/1.5.0/bin/oasis7-ci ]]; then
               oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.5.0/bin/oasis7-ci"
             elif [[ -x /opt/oasis7-ci/1.4.0/bin/oasis7-ci ]]; then
               oasis7_ci_prebuilt_bin="/opt/oasis7-ci/1.4.0/bin/oasis7-ci"

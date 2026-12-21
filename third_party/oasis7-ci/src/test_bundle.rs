@@ -6,8 +6,9 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
+use crate::cargo_target_fs::parallel_map_try;
 use crate::json_lite::{JsonValue, jput, jput_str, parse_json_strict};
-use crate::sha256::{Sha256, json_escape, sha256_hex};
+use crate::sha256::{Sha256, digest_to_hex, json_escape, sha256_hex, sha256_regular_file_fast};
 use crate::test_bundle_delivery::{cmd_delivery_layout, cmd_pack_delivery, cmd_unpack_delivery};
 use crate::test_bundle_partition::ParsedBundle;
 use crate::test_bundle_runner::{cmd_filter_entries, cmd_run_shard};
@@ -57,7 +58,7 @@ pub(crate) fn test_bundle_usage() -> &'static str {
     "Usage:
   oasis7-ci test-bundle merge --sources <dir>... --bundle <out_dir> --output-scope <scope> [--plan-file <json>] [--policy-file <json>]
   oasis7-ci test-bundle delivery-layout (--manifest <json>|--bundle <dir>) [--plan-file <json>] [--policy-file <json>] [--diagnostic]
-  oasis7-ci test-bundle pack-delivery --bundle <dir> --out-dir <dir> [--plan-file <json>] [--policy-file <json>] [--codec <gzip|zstd|tar>] [--diagnostic]
+  oasis7-ci test-bundle pack-delivery --bundle <dir> --out-dir <dir> [--plan-file <json>] [--policy-file <json>] [--codec <gzip|zstd|tar>] [--jobs <n>] [--diagnostic]
   oasis7-ci test-bundle unpack-delivery --common <archive> --payload <archive> --bundle <out_dir> --partition <name> [--plan-file <json>] [--policy-file <json>] [--diagnostic]
   oasis7-ci test-bundle filter-entries (--manifest <json>|--bundle <dir>) [--plan-file <json>] [--policy-file <json>] [--partition <name>] [--shard <name>] [--suite <name>]
   oasis7-ci test-bundle run-shard (--entries-file <json>|--bundle <dir>) --results <results.jsonl> [--manifest <json>] [--plan-file <json>] [--policy-file <json>] [--partition <name>] [--shard <name>] [--suite <name>] [--repo-root <dir>] [--jobs <n>] [--timeout-seconds <sec>] [--fail-fast] [--capture-only]"
@@ -291,15 +292,10 @@ pub(crate) fn read_checked_json_object(
 }
 
 pub(crate) fn finalize_sha256_hex(hasher: Sha256) -> String {
-    use std::fmt::Write as _;
-    let mut hex = String::with_capacity(64);
-    for b in hasher.finalize() {
-        let _ = write!(hex, "{b:02x}");
-    }
-    hex
+    digest_to_hex(&hasher.finalize())
 }
 
-pub(crate) fn sha256_file_and_size(path: &Path) -> Result<(String, u64, u32), String> {
+pub(crate) fn stat_regular_file_size_and_mode(path: &Path) -> Result<(u64, u32), String> {
     let meta = fs::symlink_metadata(path).map_err(|e| format!("cannot stat '{}': {e}", path.display()))?;
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {
         return Err(format!("artifact '{}' must be a regular non-symlink file", path.display()));
@@ -311,7 +307,14 @@ pub(crate) fn sha256_file_and_size(path: &Path) -> Result<(String, u64, u32), St
     };
     #[cfg(not(unix))]
     let mode = 0o755u32;
+    Ok((meta.len(), mode))
+}
 
+pub(crate) fn sha256_file_and_size(path: &Path) -> Result<(String, u64, u32), String> {
+    let (expected_len, mode) = stat_regular_file_size_and_mode(path)?;
+    if let Some(digest) = sha256_regular_file_fast(path, Some(expected_len)) {
+        return Ok((digest, expected_len, mode));
+    }
     let mut file = File::open(path).map_err(|e| format!("cannot open '{}': {e}", path.display()))?;
     let (mut hasher, mut buf, mut total) = (Sha256::new(), [0u8; 64 * 1024], 0u64);
     loop {
@@ -325,7 +328,7 @@ pub(crate) fn sha256_file_and_size(path: &Path) -> Result<(String, u64, u32), St
             Err(e) => return Err(format!("read error on '{}': {e}", path.display())),
         }
     }
-    if total != meta.len() {
+    if total != expected_len {
         return Err(format!("artifact '{}' changed size during hashing", path.display()));
     }
     Ok((finalize_sha256_hex(hasher), total, mode))
@@ -390,24 +393,23 @@ pub(crate) fn parse_sorted_unique_strings(val: Option<&JsonValue>, label: &str) 
     Ok(out)
 }
 
-pub(crate) fn link_or_copy_verified(
+fn link_or_copy_preverified(
     src: &Path,
     dst: &Path,
     expected_sha: &str,
-    expected_bytes: Option<u64>,
+    pre_bytes: u64,
+    pre_mode: u32,
     require_exec: bool,
 ) -> Result<(), String> {
-    let (pre_sha, pre_bytes, pre_mode) = sha256_file_and_size(src)?;
-    if pre_sha != expected_sha || expected_bytes.is_some_and(|exp| pre_bytes != exp) {
-        return Err(format!("source artifact '{}' failed integrity check before transfer", src.display()));
+    if fs::hard_link(src, dst).is_ok() {
+        let (post_bytes, post_mode) = stat_regular_file_size_and_mode(dst)?;
+        if post_bytes != pre_bytes || (require_exec && !is_executable_mode(post_mode)) {
+            return Err(format!("transferred artifact '{}' failed post-transfer check", dst.display()));
+        }
+        return Ok(());
     }
-    if require_exec && !is_executable_mode(pre_mode) {
-        return Err(format!("source executable '{}' lacks executable permission", src.display()));
-    }
-    if fs::hard_link(src, dst).is_err() {
-        fs::copy(src, dst).map_err(|e| format!("copy '{}' -> '{}' failed: {e}", src.display(), dst.display()))?;
-        apply_file_mode(dst, pre_mode)?;
-    }
+    fs::copy(src, dst).map_err(|e| format!("copy '{}' -> '{}' failed: {e}", src.display(), dst.display()))?;
+    apply_file_mode(dst, pre_mode)?;
     let (post_sha, post_bytes, post_mode) = sha256_file_and_size(dst)?;
     if post_sha != expected_sha || post_bytes != pre_bytes || (require_exec && !is_executable_mode(post_mode)) {
         return Err(format!("transferred artifact '{}' failed post-transfer check", dst.display()));
@@ -418,7 +420,8 @@ pub(crate) fn link_or_copy_verified(
 struct VerifiedInputArtifact {
     src_path: PathBuf,
     sha256: String,
-    bytes: Option<u64>,
+    bytes: u64,
+    mode: u32,
     require_exec: bool,
 }
 
@@ -569,33 +572,39 @@ pub fn merge_test_bundles(
             return Err(format!("included_binaries mismatch in '{src_scope}'"));
         }
 
-        for (lib_rel, lib_sha) in &parsed.libraries {
+        let lib_entries: Vec<(&String, &String)> = parsed.libraries.iter().collect();
+        let checked_libs = parallel_map_try(&lib_entries, None, |(lib_rel, lib_sha)| {
             if !lib_rel.starts_with("lib/") || lib_rel.split('/').count() != 2 {
                 return Err(format!("invalid library path '{lib_rel}' in '{src_scope}'"));
             }
             let disk_lib = resolve_checked_existing_path(&src_dir, lib_rel)?;
-            if sha256_file_and_size(&disk_lib)?.0 != *lib_sha {
+            let (act_sha, act_bytes, act_mode) = sha256_file_and_size(&disk_lib)?;
+            if act_sha != **lib_sha {
                 return Err(format!("library digest mismatch for '{lib_rel}' in '{src_scope}'"));
             }
-            if let Some(prev) = merged_libraries.get(lib_rel) {
-                if prev != lib_sha {
+            Ok(((*lib_rel).clone(), (*lib_sha).clone(), disk_lib, act_bytes, act_mode))
+        })?;
+        for (lib_rel, lib_sha, disk_lib, act_bytes, act_mode) in checked_libs {
+            if let Some(prev) = merged_libraries.get(&lib_rel) {
+                if prev != &lib_sha {
                     return Err(format!("conflicting library digest for '{lib_rel}' across sources"));
                 }
             } else {
                 merged_libraries.insert(lib_rel.clone(), lib_sha.clone());
-                verified_inputs.insert(lib_rel.clone(), VerifiedInputArtifact { src_path: disk_lib, sha256: lib_sha.clone(), bytes: None, require_exec: false });
+                verified_inputs.insert(lib_rel, VerifiedInputArtifact { src_path: disk_lib, sha256: lib_sha, bytes: act_bytes, mode: act_mode, require_exec: false });
             }
         }
 
         let raw_bins = parsed.raw.get("binaries").and_then(JsonValue::as_object).unwrap();
-        for (logical, bin) in &parsed.binaries {
-            if merged_binaries.contains_key(logical) || verified_inputs.contains_key(&bin.path) {
+        let bin_entries: Vec<(&String, &crate::test_bundle_partition::BinaryRecord)> = parsed.binaries.iter().collect();
+        for (logical, bin) in &bin_entries {
+            if merged_binaries.contains_key(*logical) || verified_inputs.contains_key(&bin.path) {
                 return Err(format!("duplicate binary entry '{logical}' across merge sources"));
             }
             if bin.path != format!("bin/{logical}") {
                 return Err(format!("binary '{logical}' path '{}' must equal 'bin/{logical}'", bin.path));
             }
-            let raw_entry = raw_bins[logical].as_object().unwrap();
+            let raw_entry = raw_bins[*logical].as_object().unwrap();
             let has_bytes_field = raw_entry.get("bytes").and_then(JsonValue::as_int).is_some_and(|n| n >= 0);
             let has_test_field = raw_entry.get("test").and_then(JsonValue::as_bool).is_some();
             if !has_bytes_field || !has_test_field {
@@ -613,13 +622,19 @@ pub fn merge_test_bundles(
             if let Some(miss_lib) = bin.libraries.iter().find(|l| !parsed.libraries.contains_key(*l)) {
                 return Err(format!("binary '{logical}' references undeclared library '{miss_lib}'"));
             }
+        }
+        let checked_bins = parallel_map_try(&bin_entries, None, |(logical, bin)| {
             let disk_bin = resolve_checked_existing_path(&src_dir, &bin.path)?;
             let (act_sha, act_bytes, act_mode) = sha256_file_and_size(&disk_bin)?;
             if act_sha != bin.sha256 || act_bytes != bin.bytes || !is_executable_mode(act_mode) {
                 return Err(format!("binary '{logical}' failed sha256, byte-size, or executable verification"));
             }
-            merged_binaries.insert(logical.clone(), raw_bins[logical].clone());
-            verified_inputs.insert(bin.path.clone(), VerifiedInputArtifact { src_path: disk_bin, sha256: bin.sha256.clone(), bytes: Some(bin.bytes), require_exec: true });
+            Ok(((*logical).clone(), disk_bin, act_bytes, act_mode))
+        })?;
+        for (logical, disk_bin, act_bytes, act_mode) in checked_bins {
+            let bin = &parsed.binaries[&logical];
+            merged_binaries.insert(logical.clone(), raw_bins[&logical].clone());
+            verified_inputs.insert(bin.path.clone(), VerifiedInputArtifact { src_path: disk_bin, sha256: bin.sha256.clone(), bytes: act_bytes, mode: act_mode, require_exec: true });
         }
 
         let top_res_keys: BTreeSet<&String> = parsed.raw.get("resources").and_then(JsonValue::as_object).map(|m| m.keys().collect()).unwrap_or_default();
@@ -628,14 +643,14 @@ pub fn merge_test_bundles(
                 return Err(format!("invalid resource path '{res_rel}'"));
             }
             let disk_res = resolve_checked_existing_path(&src_dir, res_rel)?;
-            let (act_sha, act_bytes, _) = sha256_file_and_size(&disk_res)?;
+            let (act_sha, act_bytes, act_mode) = sha256_file_and_size(&disk_res)?;
             if &act_sha != res_sha { return Err(format!("resource '{res_rel}' digest mismatch")); }
             if merged_all_res.get(res_rel).is_some_and(|prev| prev != res_sha) {
                 return Err(format!("conflicting resource digest for '{res_rel}' across sources"));
             }
             if top_res_keys.contains(res_rel) { merged_resources.insert(res_rel.clone(), res_sha.clone()); }
             if merged_all_res.insert(res_rel.clone(), res_sha.clone()).is_none() {
-                verified_inputs.insert(res_rel.clone(), VerifiedInputArtifact { src_path: disk_res, sha256: res_sha.clone(), bytes: Some(act_bytes), require_exec: false });
+                verified_inputs.insert(res_rel.clone(), VerifiedInputArtifact { src_path: disk_res, sha256: res_sha.clone(), bytes: act_bytes, mode: act_mode, require_exec: false });
             }
         }
         for nkey in ["preview_provider", "builtin_test_resources", "deferred_host_docker_wasm_fixtures"] {
@@ -727,7 +742,7 @@ pub fn merge_test_bundles(
         fs::create_dir(bundle_dir.join("lib")).map_err(|e| format!("cannot create lib: {e}"))?;
         for (rel_path, item) in &verified_inputs {
             let dst = prepare_checked_output_path(bundle_dir, rel_path)?;
-            link_or_copy_verified(&item.src_path, &dst, &item.sha256, item.bytes, item.require_exec)?;
+            link_or_copy_preverified(&item.src_path, &dst, &item.sha256, item.bytes, item.mode, item.require_exec)?;
         }
         let mut mf_text = JsonValue::Object(merged_mf).to_pretty_json();
         mf_text.push('\n');
