@@ -228,6 +228,9 @@ jobs:
           for file in ci-required-scope.json ci-formal-process-suites.json; do
             git show "${policy_sha}:scripts/${file}" >"${authority}/${file}"
           done
+          if git cat-file -e "${policy_sha}:scripts/ci-ordinary-harness-costs.json" 2>/dev/null; then
+            git show "${policy_sha}:scripts/ci-ordinary-harness-costs.json" >"${authority}/ci-ordinary-harness-costs.json"
+          fi
           if git cat-file -e "${policy_sha}:scripts/ci_process_runner.py" 2>/dev/null; then
             git show "${policy_sha}:scripts/ci_process_runner.py" >"${authority}/ci_process_runner.py"
           fi

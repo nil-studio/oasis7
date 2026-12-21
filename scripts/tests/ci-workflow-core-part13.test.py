@@ -221,7 +221,7 @@ class WorkflowCorePart13(unittest.TestCase):
         git('config', 'user.name', 'CI fixture')
         git('config', 'user.email', 'fixture@example.invalid')
         (repo / 'scripts').mkdir()
-        for name in ('ci-required-scope.json', 'ci-formal-process-suites.json'):
+        for name in ('ci-required-scope.json', 'ci-ordinary-harness-costs.json', 'ci-formal-process-suites.json'):
             if (ROOT / 'scripts' / name).is_file():
                 (repo / 'scripts' / name).write_bytes((ROOT / 'scripts' / name).read_bytes())
         if not omit_engine:

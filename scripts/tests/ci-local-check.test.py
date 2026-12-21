@@ -103,7 +103,7 @@ class GitFixture(unittest.TestCase):
                                       and '.git' not in path.relative_to(self.root).parts})
 
     def install_policy(self, real=False, groups=('baseline',)):
-        for name in ('ci-required-scope.json', 'ci-formal-process-suites.json'):
+        for name in ('ci-required-scope.json', 'ci-ordinary-harness-costs.json', 'ci-formal-process-suites.json'):
             self.write('scripts/' + name, (HERE / name).read_text() if real else json.dumps({'groups': list(groups)}))
         if real:
             if (HERE / 'plan-rust-required-scope.py').is_file():
@@ -1796,7 +1796,7 @@ class Oasis7CiNativeLocalPlannerTests(GitFixture):
     def _install_rust_v110_policy(self, *, poison_legacy=True):
         bundle_dir, cache_dir = self._ensure_v110_bundle()
         repo_root = HERE.parent
-        for name in ('ci-required-scope.json', 'ci-formal-process-suites.json', 'cargo-dev-architecture.json'):
+        for name in ('ci-required-scope.json', 'ci-ordinary-harness-costs.json', 'ci-formal-process-suites.json', 'cargo-dev-architecture.json'):
             self.write('scripts/' + name, (HERE / name).read_text(encoding='utf-8'))
         import re, tomllib
         tool_ver = str(
