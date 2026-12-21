@@ -173,8 +173,15 @@ export function budgetPixelWorldDisplay(input, limit) {
   if (crises !== undefined) list(crises, "spatial_crisis", "spatial_crises", "crisis_id", 1, v => renderableOverlay(v, false));
   if (beacons !== undefined) list(beacons, "site_beacon", "site_beacons", "beacon_id", 2, v => renderableOverlay(v, true));
   const required = new Set();
-  const dilemmaIds = raw(gameplay.dilemmaTargetAgentIds ?? gameplay.dilemma_target_agent_ids) || [];
-  if (!Array.isArray(dilemmaIds) || dilemmaIds.length > MAX_SOURCE) fail();
+  const inbox = raw(pg.dilemma_inbox ?? pg.dilemmaInbox ?? gameplay.dilemma_inbox ?? gameplay.dilemmaInbox);
+  const inboxCards = raw(inbox?.cards) || [];
+  if (!Array.isArray(inboxCards) || inboxCards.length > MAX_SOURCE) fail();
+  const explicitDilemmaIds = raw(gameplay.dilemmaTargetAgentIds ?? gameplay.dilemma_target_agent_ids) || [];
+  if (!Array.isArray(explicitDilemmaIds) || explicitDilemmaIds.length > MAX_SOURCE) fail();
+  const dilemmaIds = [
+    ...inboxCards.map(c => { c = raw(c); const cause = raw(c?.escalation_cause ?? c?.escalationCause); return c?.agent_id ?? c?.agentId ?? cause?.agent_id ?? cause?.agentId; }),
+    ...explicitDilemmaIds,
+  ].filter(id => typeof id === "string" && id.length > 0);
   const wanted = [key(input.selectedKind,input.selectedId), key(input.navigation?.target?.kind,input.navigation?.target?.id),
     ...[gameplay.recommendedAction?.targetAgentId,gameplay.receiptTargetAgentId,gameplay.recentFeedback?.agentId,
       pg.primary_intent?.agent_id,...dilemmaIds].filter(Boolean).map(id=>key("agent",id))];

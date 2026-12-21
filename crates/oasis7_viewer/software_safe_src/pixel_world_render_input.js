@@ -20,7 +20,7 @@ const spatialCrisis = { ...fields("crisis_id id kind severity phase status forec
 const siteBeacon = { ...fields("beacon_id id site_id location_id is_micro_depot maker_owner_id side material_kind remaining_qty unit_price_electricity_or_oc settlement_currency revision expires_at_tick remaining_ttl_ticks observer_colocated co_located_fulfillable label"), pos: position, position, chunk_coord: fields("x y z") };
 const gameplay = {
   ...fields("acceptedIntentDetail acceptedIntentId acceptedIntentScope acceptedIntentSummary acceptedIntentTarget blockerDetail blockerKind blockerLabel executionCauseDetail executionCauseKind executionState executionStateLabel executionSummary goalKind goalTitle lastWorldChange narrativeBlockerDetail narrativeNextStep nextStepHint objective progressDetail progressPercent receiptTargetAgentId"),
-  availableActions: true, recentFeedback: true, recommendedAction: true,
+  availableActions: true, dilemmaTargetAgentIds: true, recentFeedback: true, recommendedAction: true,
   microDepotFacilities: true, micro_depot_facilities: true,
 };
 

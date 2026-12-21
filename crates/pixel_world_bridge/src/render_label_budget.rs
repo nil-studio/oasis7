@@ -22,6 +22,7 @@ type LabelQuery<'w, 's> = Query<
         Option<&'static map_labels::PixelWorldMapLabel>,
         Option<&'static PixelWorldSelectedResourceReadout>,
         Option<&'static micro_depot_facilities::PixelWorldMicroDepotThroughputTextVisual>,
+        Option<&'static spatial_overlays::SpatialOverlayVisual>,
     ),
 >;
 
@@ -63,7 +64,7 @@ pub(crate) fn enforce_label_budget(
     let primary_goal = primary_hotspot("goal");
     let primary_blocker = primary_hotspot("blocker");
     let mut candidates = Vec::new();
-    for (entity, text, visibility, hidden, agent, location, module, map, readout, _) in
+    for (entity, text, visibility, hidden, agent, location, module, map, readout, _, overlay) in
         labels.iter_mut()
     {
         // Preserve any producer's intentional visibility. Only labels hidden
@@ -74,7 +75,8 @@ pub(crate) fn enforce_label_budget(
         let identity = agent
             .map(|label| ("agent", label.id.as_str()))
             .or_else(|| location.map(|label| ("location", label.id.as_str())))
-            .or_else(|| module.map(|label| ("module_visual", label.id.as_str())));
+            .or_else(|| module.map(|label| ("module_visual", label.id.as_str())))
+            .or_else(|| overlay.map(|label| (label.kind, label.id.as_str())));
         let selected = identity.is_some_and(|(kind, id)| {
             selection.is_some_and(|selection| selection.kind == kind && selection.id == id)
         });
@@ -93,10 +95,14 @@ pub(crate) fn enforce_label_budget(
             2
         } else if hotspot.is_some() {
             3
-        } else if identity.is_some() {
+        } else if overlay.is_some_and(|overlay| overlay.kind == "spatial_crisis") {
             4
-        } else {
+        } else if overlay.is_some_and(|overlay| overlay.kind == "site_beacon") {
             5
+        } else if identity.is_some() {
+            6
+        } else {
+            7
         };
         let stable_id = identity
             .map(|(kind, id)| format!("{kind}:{id}"))
@@ -112,7 +118,7 @@ pub(crate) fn enforce_label_budget(
     });
     let mut visible_throughput_ids = HashSet::new();
     for (index, (_, _, entity)) in candidates.into_iter().enumerate() {
-        let Ok((_, mut text, mut visibility, hidden, _, _, _, _, _, throughput)) =
+        let Ok((_, mut text, mut visibility, hidden, _, _, _, _, _, throughput, _)) =
             labels.get_mut(entity)
         else {
             continue;
