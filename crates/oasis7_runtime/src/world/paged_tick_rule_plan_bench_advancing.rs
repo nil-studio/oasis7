@@ -483,7 +483,7 @@ fn run_one_advancing_factory_wear_tick(
                 .unwrap()
                 .phase
             } else {
-                TickFrame::begin_before_fifo(
+                TickFrame::begin_native_v0_shadow_before_fifo(
                     owner_ref,
                     control,
                     FactoryDepreciationRoute::WithModules(worker),

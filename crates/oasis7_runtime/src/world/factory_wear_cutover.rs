@@ -62,8 +62,8 @@ pub(in crate::world) fn manifest_has_governed_rule_plan_carrier(manifest: &Manif
 
 pub(in crate::world) fn default_cutover_cbor_work() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
-        visits_remaining: 2_000_000,
-        bytes_remaining: 32 * 1024 * 1024,
+        visits_remaining: 64_000_000,
+        bytes_remaining: 64 * 1024 * 1024,
         max_depth: 32,
         max_map_keys: 256,
         max_key_bytes: 256,

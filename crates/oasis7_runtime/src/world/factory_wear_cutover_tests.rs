@@ -370,7 +370,7 @@ fn governed_cutover_executes_stage_s1_batch_and_recovers_from_wal_deterministica
         )
         .unwrap();
 
-        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let memory = MemoryBudget::new(1 << 30, 0).unwrap();
         let p = pages(&memory);
         let mut storage = TestStageS1Storage(p.clone());
         let assets = VerifiedAssetScope::create_new(

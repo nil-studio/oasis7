@@ -626,27 +626,22 @@ impl GovernedPowerBenchWorld {
         let mut wasm_after = wasm_before.clone();
         let applied_hash = wasm_after.apply_proposal_with_finality(pid, &cert).unwrap();
 
-        let mut target_world = if shape.is_some() {
-            let mut w = wasm_after.clone();
-            for (inst_id, m, _) in &manifests {
-                w.state.module_instances.insert(
-                    inst_id.clone(),
-                    ModuleInstanceState {
-                        instance_id: inst_id.clone(),
-                        module_id: m.module_id.clone(),
-                        module_version: m.version.clone(),
-                        wasm_hash: m.wasm_hash.clone(),
-                        owner_agent_id: "operator".into(),
-                        install_target: Default::default(),
-                        active: true,
-                        installed_at: 0,
-                    },
-                );
-            }
-            w
-        } else {
-            genesis.clone()
-        };
+        let mut target_world = wasm_after.clone();
+        for (inst_id, m, _) in &manifests {
+            target_world.state.module_instances.insert(
+                inst_id.clone(),
+                ModuleInstanceState {
+                    instance_id: inst_id.clone(),
+                    module_id: m.module_id.clone(),
+                    module_version: m.version.clone(),
+                    wasm_hash: m.wasm_hash.clone(),
+                    owner_agent_id: "operator".into(),
+                    install_target: Default::default(),
+                    active: true,
+                    installed_at: 0,
+                },
+            );
+        }
         target_world.submit_action(Action::RegisterAgent {
             agent_id: "fifo-bench-alice".into(),
             pos: GeoPos {
