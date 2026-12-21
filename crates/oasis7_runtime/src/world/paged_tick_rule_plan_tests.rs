@@ -2,7 +2,7 @@
 //! serial `RulePlan` host and private `TickFrame` transaction (#9173).
 
 #[path = "paged_tick_rule_plan_fixture.rs"]
-mod fixture;
+pub(super) mod fixture;
 
 use super::*;
 use crate::{
@@ -12,9 +12,10 @@ use crate::{
         paid_rule_budget_scope::runtime_adapter::PaidRuleFailureKind,
     },
 };
+pub(super) use fixture::{MAX_OWNED, bootstrap_paged_owner, raw_worker, with_installed_worker};
 use fixture::{
-    MAX_OWNED, PowerLedgerDomain, RuleGuestKind, SubscriberMode, TwoGroupGovernedWorld,
-    bootstrap_paged_owner, default_prologue_budget, raw_worker, with_installed_worker,
+    PowerLedgerDomain, RuleGuestKind, SubscriberMode, TwoGroupGovernedWorld,
+    default_prologue_budget,
 };
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;

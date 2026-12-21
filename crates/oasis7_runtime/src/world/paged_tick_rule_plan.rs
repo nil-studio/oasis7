@@ -67,7 +67,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 const READ_POINT_DOMAIN: &[u8] = b"oasis7.runtime.rule_plan.read_point.v1";
 
-fn copy_cbor_work(work: &CanonicalCborWorkV1) -> CanonicalCborWorkV1 {
+pub(super) fn copy_cbor_work(work: &CanonicalCborWorkV1) -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: work.visits_remaining,
         bytes_remaining: work.bytes_remaining,
@@ -77,7 +77,7 @@ fn copy_cbor_work(work: &CanonicalCborWorkV1) -> CanonicalCborWorkV1 {
     }
 }
 
-fn clone_raw_worker<'a>(worker: &RawCommandWorker<'a>) -> RawCommandWorker<'a> {
+pub(super) fn clone_raw_worker<'a>(worker: &RawCommandWorker<'a>) -> RawCommandWorker<'a> {
     let executable = match &worker.executable {
         WorkerExecutableV1::FixturePath(p) => WorkerExecutableV1::FixturePath(p),
         WorkerExecutableV1::SealedFd(f) => WorkerExecutableV1::SealedFd(f),
@@ -780,6 +780,10 @@ pub(in crate::world) fn verify_replayed_rule_plan_evidence(
     }
     Ok(())
 }
+
+#[allow(dead_code)] // dark: #9175
+#[path = "paged_tick_factory_wear_shadow.rs"]
+pub(in crate::world) mod factory_wear_shadow;
 
 #[cfg(test)]
 #[path = "paged_tick_rule_plan_tests.rs"]
