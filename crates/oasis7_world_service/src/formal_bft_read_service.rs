@@ -130,8 +130,8 @@ impl VerifiedBftPrefixPublicationCore {
         &self,
         path: &str,
         signed_request: &SignedReadRequest<Req>,
-        validate_request: impl FnOnce(&Req) -> Result<(), E>,
-        envelope_of: impl FnOnce(&Req) -> BftReadEnvelopeCheck<'_, Target>,
+        validate_request: fn(&Req) -> Result<(), E>,
+        envelope: BftReadEnvelopeCheck<'_, Target>,
         current_auth: Option<&World>,
     ) -> FormalReadResult<(FormalProjectionInclusionV1, WorldServiceProjection)>
     where
@@ -141,10 +141,8 @@ impl VerifiedBftPrefixPublicationCore {
     {
         authority::verify_read_request(path, signed_request)
             .map_err(FormalReadError::RequestRejected)?;
-        let request = &signed_request.request;
-        validate_request(request)
+        validate_request(&signed_request.request)
             .map_err(|error| FormalReadError::RequestRejected(error.to_string()))?;
-        let envelope = envelope_of(request);
         if envelope.world != &self.world_identity
             || envelope.handoff_anchor != &self.handoff_anchor
             || envelope.target_config_digest != self.target_config_digest

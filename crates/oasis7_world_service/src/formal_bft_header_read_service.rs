@@ -110,14 +110,14 @@ impl FormalBftHeaderReadPublicationV4 {
             FORMAL_BFT_HEADER_READ_PATH_V4,
             signed_request,
             FormalBftHeaderReadRequestV4::validate,
-            |r| BftReadEnvelopeCheck {
-                world: &r.world,
-                handoff_anchor: &r.handoff_anchor,
-                target_config_digest: &r.target_config_digest,
-                activation_digest: &r.activation_digest,
-                request_target: &r.exact_target,
+            BftReadEnvelopeCheck {
+                world: &request.world,
+                handoff_anchor: &request.handoff_anchor,
+                target_config_digest: &request.target_config_digest,
+                activation_digest: &request.activation_digest,
+                request_target: &request.exact_target,
                 expected_target: &self.exact_target,
-                scope_id: &r.scope_id,
+                scope_id: &request.scope_id,
             },
             current_auth,
         )?;

@@ -16,7 +16,9 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use oasis7_world_incremental::{
-    incremental_field_member::{MemberRecordLimitsV1, MemberRecordWriteContext, SemanticKeyBudget},
+    incremental_field_member::{
+        MemberRecordLimitsV1, MemberRecordWriteContext, SemanticKeyBudget, WorldFieldKeyV1,
+    },
     incremental_field_overlay::WorldFieldOverlayContextV1,
     incremental_world_rule_effects::{
         WorldRuleEffectChangeV1, WorldRuleEffectExpectedV1, change_world_rule_effect_overlay_v1,
@@ -141,14 +143,14 @@ pub(crate) fn exercise_reopen_across_memory_classes(
     path: &Path,
     compression: PageCompression,
     state_root_bytes: &[u8; STATE_ROOT_BYTES],
-    field_key: &str,
+    field_key: &WorldFieldKeyV1,
     expected_value_root: &[u8; 32],
     mut check: impl FnMut(
         MemoryClass,
         &MemoryBudget,
         &IncrementalPageStore,
         &[u8; 32],
-        &dyn Fn(&str) -> [u8; 32],
+        &dyn Fn(&WorldFieldKeyV1) -> [u8; 32],
     ),
 ) {
     for class in [MemoryClass::Ordinary, MemoryClass::Recovery] {
@@ -173,7 +175,7 @@ pub(crate) fn exercise_reopen_across_memory_classes(
         } else {
             None
         };
-        let lookup_state_key = |k: &str| {
+        let lookup_state_key = |k: &WorldFieldKeyV1| {
             let _query = memory.reserve(512 << 10, class).unwrap();
             StateRootV1::from_canonical_bytes(state_root_bytes)
                 .unwrap()
