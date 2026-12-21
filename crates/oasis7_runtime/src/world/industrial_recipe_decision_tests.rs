@@ -35,10 +35,10 @@ fn rejects_non_empty_effects_and_missing_emit() {
         cap_ref: "cap".to_string(),
         cap_slot: None,
     });
-    assert_eq!(
-        resolve_recipe_execution_output("alice", "fac-1", "rec-1", 2, &with_effect).unwrap_err(),
-        "recipe module output must not contain effects"
-    );
+    match resolve_recipe_execution_output("alice", "fac-1", "rec-1", 2, &with_effect) {
+        Err(err) => assert_eq!(err, "recipe module output must not contain effects"),
+        Ok(_) => panic!("expected effects error"),
+    }
 
     let missing_emit = ModuleOutput {
         new_state: None,
