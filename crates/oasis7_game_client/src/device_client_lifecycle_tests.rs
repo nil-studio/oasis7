@@ -200,7 +200,7 @@ fn lifecycle_conflicts_wrong_lane_bad_signature_and_correlation_never_produce_co
 }
 
 #[test]
-fn lifecycle_missing_original_never_queries_or_writes_and_non_rejected_action_keeps_precedence() {
+fn lifecycle_missing_and_conflicting_originals_never_query_or_write() {
     let probe = Probe::new_kind(Fault::DropFirst, OriginalKind::Action);
     assert_eq!(
         probe.client.recover_operation("slot").unwrap().disposition,

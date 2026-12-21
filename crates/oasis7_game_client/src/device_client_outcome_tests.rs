@@ -142,7 +142,7 @@ fn unresolved_or_rejected_original_prefix_cannot_create_retirement_outcome() {
 }
 #[test]
 #[cfg(any(unix, windows))]
-fn competing_original_action_blocks_retirement_when_not_canonically_rejected() {
+fn competing_original_action_blocks_retirement_without_network_or_new_outcome() {
     let make_action = |client: &Client, payload: &WorldServicePayloadV1| {
         let WorldServicePayloadV1::Scheduler(prefix) = payload else {
             unreachable!()
