@@ -65,7 +65,7 @@ export function BrowserFirstDelegation(props) {
       blocked: tr("无法确认旧托管执行已停止。请先核对并停止旧执行，再核对原件。", "Hosted execution may still be active. Check and stop it before reconciling originals."),
       changed: tr("玩家或世界绑定已变化。请重新核对登录和原件。", "Player or world binding changed. Verify your account and saved requests."),
       other: tr("已有其他委托或委托即将过期。不会自动替换，请在原设备核对。", "A different delegation exists or this one is expiring. Check the original device. No delegation was replaced."),
-      pending: tr("请使用“继续核对待发请求”查询签名结果，不要另发建设。", "Use Continue saved requests to verify the result. Do not submit another build."),
+      pending: tr("建设结果未确认。请先“继续核对待发请求”，再查看世界结果。空队列不能证明建设成功，请勿重复提交。", "Build unconfirmed. Use Continue saved requests and check the world. An empty queue does not prove success. Do not submit another build."),
       old_epoch_proof: tr("旧会话仍需签名证明，请保留原件。", "Earlier sessions still require signed proof. Keep your originals."),
       unknown: tr("尚未确认委托。请保留本机数据，重新核对登记结果。", "Delegation unconfirmed. Keep your browser data and verify registration again."),
     })[status()]}</p></Show>

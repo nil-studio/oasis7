@@ -152,10 +152,13 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
     if (!before.outboxInitialized) before = await ctx.update(before, stored => ({ ...stored, outboxInitialized: true }));
     return { before, payload, current, session, recovery };
   }
-  function firstCertificate(ctx, payload, certificate) {
-    const info = ctx.active(payload, certificate);
+  function requireFirstTerms(info) {
     if (info.epoch !== 0 || info.scope !== FIRST_DELEGATION.scopeMask || info.quota !== FIRST_DELEGATION.maxQuotaSpend
       || decimal(info.expires) - decimal(info.issued) !== decimal(FIRST_DELEGATION.lifetimeTicks)) requireExisting("session_exists");
+  }
+  function firstCertificate(ctx, payload, certificate) {
+    const info = ctx.active(payload, certificate);
+    requireFirstTerms(info);
     if (decimal(payload.result.value.authority.cumulative_quota_spend) !== 0n) requireExisting("action_exists");
     return info;
   }
@@ -168,15 +171,25 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
         if (before.pending?.kind === "revoke") requireExisting("revoke_pending");
         const existing = before.pending ?? before.current;
         if (existing) {
-          // A lost registration ACK is resolved from signed authority. Never
-          // rotate, resend an uncertain delegation, or heal a missing outbox.
+          // Never rotate or heal a missing outbox.
+          if (before.pending && before.current) requireExisting("session_exists");
           if (before.outboxInitialized) {
             const { current, payload } = await recoverWith(ctx, { existingOnly: true, inspectOnly: true });
             firstCertificate(ctx, payload, current.certificate);
             return { registered: true, epoch: "0", existing: true };
           }
           const signed = await ctx.authority(before);
-          if (!signed.result.value.authority) requireExisting("delegate_pending");
+          if (signed.result.value.authority === null) {
+            // A guard failure after the durable commit can precede the first POST.
+            // Only explicit registration may resend the exact, still-valid original.
+            if (!before.pending || signed.result.value.next_registration_epoch !== 0) requireExisting("session_exists");
+            const info = ctx.metadata(existing.certificate), tick = decimal(signed.current_tick);
+            requireFirstTerms(info);
+            if (tick < decimal(info.issued) || tick > decimal(info.expires)) requireExisting("session_expiring");
+            await finishPending(ctx, { ...before, lastTick: signed.current_tick });
+            return { registered: true, epoch: "0", recovery: (await recoverWith(ctx)).recovery };
+          }
+          // A lost ACK with matching signed authority needs no registration POST.
           firstCertificate(ctx, signed, existing.certificate);
           if (before.pending) {
             if (!equal(existing.original, existing.certificate)) fail("session pending binding");
