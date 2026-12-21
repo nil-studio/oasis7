@@ -160,7 +160,7 @@ flowchart TD
    - [`scripts/ci-full-result.py`][r13] 与 `oasis7-ci full-result definition-digest` 计算 `DefinitionDigest` 时，除哈希既有策略清单（含 `ci/policy.toml`、`scripts/governance/ci_launcher/oasis7_ci_launcher.py` 等存在性感知）外，通过 `git ls-tree -r "${revision}" -- tools/oasis7-ci third_party/oasis7-ci` 按路径字典序纳入全部原生引擎文件 blob（旧提交无对应目录时树查询为空，历史摘要保持兼容）。
 
 4. **控制面归属与 Rust 集成契约 / Python 治理测试登记**：
-   - `tools/oasis7-ci/**`、`third_party/oasis7-ci/**` 与 `ci/policy.toml` 归入共享总控路径（禁止登记进窄化豁免表 `scoped_control_paths`）；[`tools/oasis7-ci/tests/cli_contracts.rs`][r7]、[`tools/oasis7-ci/tests/plan_projection_contracts.rs`][r8] 等 18 个原生 Rust 集成契约测试套件通过 `cargo test --manifest-path tools/oasis7-ci/Cargo.toml --locked` 校验 CLI 协议、双契约投影、门禁裁决、R1 零业务耦合与路径安全回归。
+   - `tools/oasis7-ci/**`、`third_party/oasis7-ci/**` 与 `ci/policy.toml` 归入共享总控路径（禁止登记进窄化豁免表 `scoped_control_paths`）；[`tools/oasis7-ci/tests/cli_contracts.rs`][r7]、[`tools/oasis7-ci/tests/plan_projection_contracts.rs`][r8] 与 `phase4_atomic_multicore.rs` 等 19 个原生 Rust 集成契约测试套件通过 `cargo test --manifest-path tools/oasis7-ci/Cargo.toml --locked` 校验 CLI 协议、双契约投影、门禁裁决、R1 零业务耦合与路径安全回归。
    - 活跃 Python 控制脚本继续遵循 `scoped_control_paths` 与 `python_control_contracts` 键集合对齐不变量，并配合 [`scripts/tests/ci-workflow.test.py`][r11] 的 `set(EVOLVING_POLICY_TESTS) <= set(FIXED_TESTS)` 红线执行“固定 BASE 安全红线子集 + 候选完整回归”分层。
 
 5. **配置项双层权限分级与分层同树拓扑配对规则**：
