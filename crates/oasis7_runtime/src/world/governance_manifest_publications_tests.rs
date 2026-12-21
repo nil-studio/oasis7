@@ -655,7 +655,7 @@ fn approval_history_checks_delay_against_the_application_tick_and_policy() {
         let Err(apply_err) = world.apply_proposal(id) else {
             panic!("timelocked proposal must fail early apply");
         };
-        assert!(!apply_err.to_string().is_empty());
+        assert!(!format!("{apply_err:?}").is_empty());
         let mut wrong = world.clone();
         let WorldEventBody::Governance(GovernanceEvent::Queued {
             timelock_ticks,

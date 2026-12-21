@@ -216,7 +216,7 @@ fn formal_effect_birth_rollover_keeps_same_payload_distinct_and_receipts_scoped(
     };
     assert_effect_birth_err(
         world.validate_agent_intent_receipt_reference(&event, Some(receipt_event_id + 1)),
-        &format!("old raw AgentIntent reference must not bind a new-era receipt"),
+        "old raw AgentIntent reference must not bind a new-era receipt",
     );
     completed.effect_intent_id = Some(other_era.identity_key());
     let event = crate::DomainEvent::AgentIntentTransitioned {
@@ -224,7 +224,7 @@ fn formal_effect_birth_rollover_keeps_same_payload_distinct_and_receipts_scoped(
     };
     assert_effect_birth_err(
         world.validate_agent_intent_receipt_reference(&event, Some(receipt_event_id + 1)),
-        &format!("same raw id with wrong era must not complete"),
+        "same raw id with wrong era must not complete",
     );
     completed.effect_intent_id = Some(second.identity_key());
     let event = crate::DomainEvent::AgentIntentTransitioned { intent: completed };
@@ -430,12 +430,12 @@ fn paid_tick_append_uses_exact_signed_archive_count_and_hot_boundary() {
     );
 }
 
-fn assert_effect_birth_err<T, E: std::fmt::Display>(result: Result<T, E>, context: &str) {
+fn assert_effect_birth_err<T, E: std::fmt::Debug>(result: Result<T, E>, context: &str) {
     let Err(err) = result else {
         panic!("expected effect birth rejection ({context}), got Ok");
     };
     assert!(
-        !err.to_string().is_empty(),
+        !format!("{err:?}").is_empty(),
         "{context}: empty error message"
     );
 }

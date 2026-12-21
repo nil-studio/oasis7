@@ -398,12 +398,12 @@ fn business_path_requires_both_complete_root_bound_paths_before_cache_install() 
     );
 }
 
-fn assert_formal_live_err<T, E: std::fmt::Display>(result: Result<T, E>, context: &str) {
+fn assert_formal_live_err<T, E: std::fmt::Debug>(result: Result<T, E>, context: &str) {
     let Err(err) = result else {
         panic!("expected formal live rejection ({context}), got Ok");
     };
     assert!(
-        !err.to_string().is_empty(),
+        !format!("{err:?}").is_empty(),
         "{context}: empty error message"
     );
 }

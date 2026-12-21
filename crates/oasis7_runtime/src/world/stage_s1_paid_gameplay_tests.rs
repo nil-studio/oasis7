@@ -482,5 +482,8 @@ fn assert_stage_s1_world_err<T>(result: Result<T, crate::WorldError>, context: &
     let Err(err) = result else {
         panic!("expected Stage S1 WorldError ({context}), got Ok");
     };
-    assert!(!err.to_string().is_empty(), "{context}: empty WorldError");
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty WorldError"
+    );
 }
