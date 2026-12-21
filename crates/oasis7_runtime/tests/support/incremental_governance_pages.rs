@@ -8,7 +8,7 @@ fn physical() -> PageIoBudget {
 }
 
 pub(super) fn state_error(
-    e: oasis7_distfs::incremental_page_store::PageStoreError,
+    e: oasis7_distfs_incremental::incremental_page_store::PageStoreError,
 ) -> ValueTreeError {
     pages_harness::page_store_state_error(
         e,

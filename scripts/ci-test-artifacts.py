@@ -661,19 +661,33 @@ def _is_usable_test_bundle_bin(cand: Path) -> bool:
         return False
 
 
+def _policy_ci_version(roots: list[Path]) -> str:
+    for base in roots:
+        pol = base / 'ci/policy.toml'
+        if pol.is_file() and not pol.is_symlink():
+            try:
+                ver = tomllib.loads(pol.read_text(encoding='utf-8')).get('ci_version')
+            except (OSError, tomllib.TOMLDecodeError):
+                continue
+            if isinstance(ver, str) and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', ver):
+                return ver
+    return '1.5.0'
+
+
 def _resolve_test_bundle_bin() -> Path:
     env_val, runner_tmp = os.environ.get('OASIS7_CI_BIN', ''), os.environ.get('RUNNER_TEMP', '')
-    cache_key = (env_val, runner_tmp, str(_SCRIPT_REPO_ROOT))
+    roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
+    ci_ver = _policy_ci_version(roots)
+    cache_key = (env_val, runner_tmp, str(_SCRIPT_REPO_ROOT), ci_ver)
     with _TEST_BUNDLE_BIN_LOCK:
         cached = _TEST_BUNDLE_BIN_CACHE.get(cache_key)
         if cached is not None and cached.is_file() and os.access(cached, os.X_OK):
             return cached
-        temp_target_dir = Path(runner_tmp or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-1.5.0-{_REAL_GETUID()}'
-        roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
+        temp_target_dir = Path(runner_tmp or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
         prebuilt_rel = ('third_party/oasis7-ci/bin/linux-x86_64/oasis7-ci'
                         if sys.platform == 'linux' and os.uname().machine in ('x86_64', 'amd64') else None)
         candidates = ([Path(env_val)] if env_val else []) + [
-            Path('/opt/oasis7-ci/1.5.0/bin/oasis7-ci'),
+            Path('/opt/oasis7-ci') / ci_ver / 'bin/oasis7-ci',
             *(base / prebuilt_rel for base in roots if prebuilt_rel),
             temp_target_dir / 'release/oasis7-ci',
             *(base / f'tools/oasis7-ci/target/{prof}/oasis7-ci' for base in roots for prof in ('release', 'debug')),
@@ -701,14 +715,15 @@ def _resolve_test_bundle_bin() -> Path:
 
 def _resolve_oasis7_ci_bin() -> Path:
     env_val = os.environ.get('OASIS7_CI_BIN', '')
-    cache_key = (env_val, str(_SCRIPT_REPO_ROOT))
+    roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
+    ci_ver = _policy_ci_version(roots)
+    cache_key = (env_val, str(_SCRIPT_REPO_ROOT), ci_ver)
     cached = _OASIS7_CI_BIN_CACHE.get(cache_key)
     if cached is not None and cached.is_file():
         return cached
-    temp_target_dir = Path(os.environ.get('RUNNER_TEMP') or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-1.5.0-{_REAL_GETUID()}'
-    roots = list(dict.fromkeys((_SCRIPT_REPO_ROOT, ROOT, Path.cwd())))
+    temp_target_dir = Path(os.environ.get('RUNNER_TEMP') or _REAL_TEMPFILE_GETTEMPDIR()) / f'oasis7-ci-{ci_ver}-{_REAL_GETUID()}'
     candidates = ([Path(env_val)] if env_val else []) + [
-        *(Path(f'/opt/oasis7-ci/{ver}/bin/oasis7-ci') for ver in ('1.5.0', '1.4.0', '1.3.0')),
+        Path('/opt/oasis7-ci') / ci_ver / 'bin/oasis7-ci',
         temp_target_dir / 'release/oasis7-ci',
         *(base / f'tools/oasis7-ci/target/{prof}/oasis7-ci' for base in roots for prof in ('release', 'debug')),
     ]

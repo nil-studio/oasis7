@@ -92,6 +92,20 @@ def _synth_hex64(value: str) -> str:
     return hashlib.sha256(b"oasis7-nonhex-digest:" + value.encode("utf-8")).hexdigest()
 
 
+def _policy_ci_version(*roots: Path) -> str:
+    import tomllib
+    for base in (*roots, Path(os.environ.get("GITHUB_WORKSPACE", os.getcwd())).resolve()):
+        pol = base / "ci/policy.toml"
+        if pol.is_file() and not pol.is_symlink():
+            try:
+                ver = tomllib.loads(pol.read_text(encoding="utf-8")).get("ci_version")
+            except (OSError, tomllib.TOMLDecodeError):
+                continue
+            if isinstance(ver, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", ver):
+                return ver
+    return "1.5.0"
+
+
 def _resolve_oasis7_ci_bin() -> Path:
     global _BIN_CACHE
     env_bin = os.environ.get("OASIS7_CI_BIN")
@@ -100,18 +114,30 @@ def _resolve_oasis7_ci_bin() -> Path:
     if _BIN_CACHE is not None and _BIN_CACHE.is_file():
         return _BIN_CACHE
     ws_root = Path(os.environ.get("GITHUB_WORKSPACE", os.getcwd())).resolve()
+    for base in (ROOT, ws_root):
+        br = base / "scripts/governance/ci_gate/binary_resolver.py"
+        if br.is_file():
+            spec = importlib.util.spec_from_file_location("_oasis7_bin_resolver", br)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _BIN_CACHE = mod.resolve_policy_oasis7_ci_bin(ROOT, ws_root, subprocess_run=_SUBPROCESS_RUN)
+            return _BIN_CACHE
+    ver = _policy_ci_version(ROOT, ws_root)
+    temp_target = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) / f"oasis7-ci-{ver}-{os.getuid()}"
     for cand in (
-        Path("/opt/oasis7-ci/1.3.0/bin/oasis7-ci"),
+        Path("/opt/oasis7-ci") / ver / "bin/oasis7-ci",
+        temp_target / "release/oasis7-ci",
         *(base / f"tools/oasis7-ci/target/{prof}/oasis7-ci" for base in (ROOT, ws_root) for prof in ("release", "debug")),
     ):
         if cand.is_file():
             _BIN_CACHE = cand
             return cand
     manifest_root = ROOT if (ROOT / "tools/oasis7-ci/Cargo.toml").is_file() else ws_root
-    _SUBPROCESS_RUN(["cargo", "build", "--manifest-path", str(manifest_root / "tools/oasis7-ci/Cargo.toml"),
-                     "--target-dir", str(manifest_root / "tools/oasis7-ci/target"),
-                     "--locked", "--offline"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    _BIN_CACHE = manifest_root / "tools/oasis7-ci/target/debug/oasis7-ci"
+    build_env = {k: v for k, v in os.environ.items() if k != "RUSTC_WRAPPER"}
+    _SUBPROCESS_RUN(["cargo", "build", "--release", "--manifest-path", str(manifest_root / "tools/oasis7-ci/Cargo.toml"),
+                     "--target-dir", str(temp_target), "--locked", "--offline"],
+                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=build_env)
+    _BIN_CACHE = temp_target / "release/oasis7-ci"
     return _BIN_CACHE
 
 

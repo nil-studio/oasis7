@@ -64,14 +64,7 @@ impl WorldKernel {
         batches: i64,
         resource_scope: ScheduleResourceScope,
     ) -> Result<ScheduleQuote, RejectReason> {
-        if recipe_id.trim().is_empty() {
-            return Err(RejectReason::RuleDenied {
-                notes: vec!["recipe_id cannot be empty".to_string()],
-            });
-        }
-        if batches <= 0 {
-            return Err(RejectReason::InvalidAmount { amount: batches });
-        }
+        validate_schedule_request(recipe_id, batches)?;
         self.ensure_owner_exists(owner)?;
 
         let Some(factory) = self.model.factories.get(factory_id) else {
@@ -89,19 +82,110 @@ impl WorldKernel {
         };
         self.ensure_colocated(owner, &site_owner)?;
 
-        let Some(plan) = self.config.economy.recipe_plan(recipe_id) else {
+        let power = match owner {
+            ResourceOwner::Agent { agent_id } => Some(&self.model.agents[agent_id].power),
+            ResourceOwner::Location { .. } => None,
+        };
+        let facts = ScheduleFacts {
+            factory_kind: &factory.kind,
+            stock: self
+                .owner_stock(owner)
+                .expect("owner exists after ensure_owner_exists"),
+            power,
+            simulator: match resource_scope {
+                ScheduleResourceScope::SimulatorStock => Some((self, &factory.location_id)),
+                ScheduleResourceScope::HostLedgers => None,
+            },
+        };
+        self.config
+            .schedule_quote(owner, factory_id, recipe_id, batches, facts)
+    }
+}
+
+struct ScheduleFacts<'a> {
+    factory_kind: &'a str,
+    stock: &'a crate::ResourceStock,
+    power: Option<&'a crate::AgentPowerStatus>,
+    simulator: Option<(&'a WorldKernel, &'a str)>,
+}
+
+fn validate_schedule_request(recipe_id: &str, batches: i64) -> Result<(), RejectReason> {
+    if recipe_id.trim().is_empty() {
+        return Err(RejectReason::RuleDenied {
+            notes: vec!["recipe_id cannot be empty".to_string()],
+        });
+    }
+    if batches <= 0 {
+        return Err(RejectReason::InvalidAmount { amount: batches });
+    }
+    Ok(())
+}
+
+impl crate::WorldConfig {
+    /// Advisory estimate for a host where factories follow their builder's location.
+    /// The host still checks its own input, output and payment ledgers. The two
+    /// optional rows are the requester's stock and power and the factory's builder and kind.
+    pub fn quote_builder_recipe(
+        &self,
+        agent_id: &str,
+        agent: Option<(&crate::ResourceStock, &crate::AgentPowerStatus)>,
+        factory_id: &str,
+        factory: Option<(&str, &str)>,
+        recipe_id: &str,
+        batches: i64,
+    ) -> Result<ScheduleQuote, RejectReason> {
+        validate_schedule_request(recipe_id, batches)?;
+        let (stock, power) = agent.ok_or_else(|| RejectReason::AgentNotFound {
+            agent_id: agent_id.to_string(),
+        })?;
+        let (builder, factory_kind) = factory.ok_or_else(|| RejectReason::FacilityNotFound {
+            facility_id: factory_id.to_string(),
+        })?;
+        if builder != agent_id {
+            return Err(RejectReason::RuleDenied {
+                notes: vec!["factory owner mismatch".to_string()],
+            });
+        }
+        self.schedule_quote(
+            &ResourceOwner::Agent {
+                agent_id: agent_id.to_string(),
+            },
+            factory_id,
+            recipe_id,
+            batches,
+            ScheduleFacts {
+                factory_kind,
+                stock,
+                power: Some(power),
+                simulator: None,
+            },
+        )
+    }
+
+    fn schedule_quote(
+        &self,
+        owner: &ResourceOwner,
+        factory_id: &str,
+        recipe_id: &str,
+        batches: i64,
+        facts: ScheduleFacts<'_>,
+    ) -> Result<ScheduleQuote, RejectReason> {
+        let ScheduleFacts {
+            factory_kind,
+            stock,
+            power,
+            simulator,
+        } = facts;
+        let Some(plan) = self.economy.recipe_plan(recipe_id) else {
             return Err(RejectReason::RuleDenied {
                 notes: vec![format!("unsupported recipe_id: {recipe_id}")],
             });
         };
-        if !factory
-            .kind
-            .eq_ignore_ascii_case(plan.required_factory_kind)
-        {
+        if !factory_kind.eq_ignore_ascii_case(plan.required_factory_kind) {
             return Err(RejectReason::RuleDenied {
                 notes: vec![format!(
-                    "recipe {recipe_id} requires factory kind {}, got {}",
-                    plan.required_factory_kind, factory.kind
+                    "recipe {recipe_id} requires factory kind {}, got {factory_kind}",
+                    plan.required_factory_kind,
                 )],
             });
         }
@@ -113,11 +197,8 @@ impl WorldKernel {
             .finished_product_units_per_batch
             .saturating_mul(batches);
 
-        let stock = self
-            .owner_stock(owner)
-            .expect("owner exists after ensure_owner_exists");
         let available_electricity = stock.get(ResourceKind::Electricity);
-        if matches!(resource_scope, ScheduleResourceScope::SimulatorStock) {
+        if let Some((kernel, location_id)) = simulator {
             if available_electricity < electricity_cost {
                 return Err(RejectReason::InsufficientResource {
                     owner: owner.clone(),
@@ -150,9 +231,9 @@ impl WorldKernel {
                     });
                 }
             }
-            self.check_recipe_deposit_and_fuel_headroom(
+            kernel.check_recipe_deposit_and_fuel_headroom(
                 owner,
-                factory.location_id.as_str(),
+                location_id,
                 plan.deposit_material_input,
                 batches,
                 plan.finished_product_id,
@@ -162,27 +243,18 @@ impl WorldKernel {
 
         let electricity_after = available_electricity.saturating_sub(electricity_cost);
         let (runway_before_ticks, runway_after_ticks, downtime_threshold_ppm, risk_is_elevated) =
-            match owner {
-                ResourceOwner::Agent { agent_id } => {
-                    let agent = self
-                        .model
-                        .agents
-                        .get(agent_id)
-                        .expect("agent exists after ensure_owner_exists");
-                    let power_state = self
-                        .config
-                        .power
-                        .compute_state(agent.power.level, agent.power.capacity);
-                    let idle_cost_per_tick = self.config.power.idle_cost_per_tick;
+            match power {
+                Some(power) => {
+                    let power_state = self.power.compute_state(power.level, power.capacity);
+                    let idle_cost_per_tick = self.power.idle_cost_per_tick;
                     let runway_ticks = if matches!(power_state, AgentPowerState::Shutdown) {
                         0
                     } else if idle_cost_per_tick <= 0 {
                         i64::MAX
                     } else {
-                        agent.power.level.max(0) / idle_cost_per_tick
+                        power.level.max(0) / idle_cost_per_tick
                     };
-                    let critical_threshold_pct =
-                        self.config.power.critical_threshold_pct.clamp(0, 100);
+                    let critical_threshold_pct = self.power.critical_threshold_pct.clamp(0, 100);
                     (
                         runway_ticks,
                         runway_ticks,
@@ -193,7 +265,7 @@ impl WorldKernel {
                         ),
                     )
                 }
-                ResourceOwner::Location { .. } => (i64::MAX, i64::MAX, 0, false),
+                None => (i64::MAX, i64::MAX, 0, false),
             };
         let continue_production_risk = if risk_is_elevated { "elevated" } else { "low" };
         let maintenance_pressure_delta = "unchanged";

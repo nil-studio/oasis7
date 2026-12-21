@@ -3,7 +3,7 @@
 #[path = "../support/incremental_cognition_fixture.rs"]
 mod incremental_cognition_fixture;
 use incremental_cognition_fixture::{physical, source, state_error};
-use oasis7_distfs::incremental_page_store::*;
+use oasis7_distfs_incremental::incremental_page_store::*;
 use oasis7_formal_protocol::{incremental_state::*, incremental_value::*};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use oasis7_runtime::{

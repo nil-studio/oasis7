@@ -169,7 +169,10 @@ fn committed(value: &BftHeaderValueV3) -> Request {
 fn compact_wire2_real_signed_requests_fit_with_maximum_transition() {
     let value = large_transition_value();
     assert!(encode(&value).unwrap().len() > MAX_FRAME);
-    assert!(encode_frame(&value).is_err());
+    assert_eq!(
+        encode_frame(&value).unwrap_err(),
+        "private frame exceeds 64KiB"
+    );
     for request in [pending(&value), committed(&value)] {
         request.validate().unwrap();
         request.target.validate_value(&value).unwrap();
@@ -192,7 +195,10 @@ fn compact_wire2_exact_value_binding_rejects_changed_identity() {
             _ => changed.execution_commitment_hash = hash(91),
         }
         changed.validate().unwrap();
-        assert!(changed.validate_value(&value).is_err());
+        assert_eq!(
+            changed.validate_value(&value).unwrap_err(),
+            "private compact target differs from original public value"
+        );
     }
 }
 #[test]
@@ -204,12 +210,23 @@ fn compact_wire2_rejects_old_domain_schema_noncanonical_and_trailing() {
         old.domain = domain.into();
         old.schema_version = schema;
         let decoded: Request = decode_frame(&encode_frame(&old).unwrap()).unwrap();
-        assert!(decoded.validate().is_err());
+        let err = decoded.validate().unwrap_err();
+        assert!(
+            err == "private request domain/schema"
+                || err == "private manifest/package operation/schema mismatch",
+            "{err}"
+        );
     }
     let mut trailing = encode_frame(&request).unwrap();
     trailing.push(0);
-    assert!(decode_frame::<Request>(&trailing).is_err());
-    assert!(decode_frame::<u64>(&[0x18, 0x01]).is_err());
+    assert_eq!(
+        decode_frame::<Request>(&trailing).unwrap_err(),
+        "private CBOR trailing"
+    );
+    assert_eq!(
+        decode_frame::<u64>(&[0x18, 0x01]).unwrap_err(),
+        "noncanonical private typed frame"
+    );
     assert_eq!(decode_frame::<u64>(&[0x01]).unwrap(), 1);
 }
 
@@ -300,7 +317,13 @@ fn staged_candidate_rejects_wrong_original_and_noncanonical_fields() {
             1 => manifest.total_bytes -= 1,
             _ => manifest.total_bytes += 1,
         }
-        assert!(package::decode_staged(stage, &manifest).is_err());
+        let err = package::decode_staged(stage, &manifest).unwrap_err();
+        assert!(
+            err == "private package original digest/length mismatch"
+                || err == "private package stream validation"
+                || err.contains("private"),
+            "{err}"
+        );
     }
     let mut cases = vec![bytes[..bytes.len() - 1].to_vec()];
     let mut trailing = bytes.clone();
@@ -321,7 +344,13 @@ fn staged_candidate_rejects_wrong_original_and_noncanonical_fields() {
     cases.push(noncanonical);
     for bytes in cases {
         let (stage, manifest) = stage(&bytes);
-        assert!(package::decode_staged(stage, &manifest).is_err());
+        let err = package::decode_staged(stage, &manifest).unwrap_err();
+        assert!(
+            err == "private package stream validation"
+                || err == "private package original digest/length mismatch"
+                || err.contains("private"),
+            "{err}"
+        );
     }
 }
 
@@ -399,25 +428,46 @@ fn explicit_schema3_candidate_binary_batches_keep_legacy_frames_and_request_auth
     assert_eq!(decoded.batch_bytes.unwrap().as_slice(), &[0xc9; 7]);
 
     request.chunk_index = Some(1);
-    assert!(request.validate().is_err());
+    assert_eq!(
+        request.validate().unwrap_err(),
+        "private batch schema/start chunk alignment"
+    );
     request.chunk_index = Some(6);
-    assert!(request.validate().is_err());
+    assert!(
+        request.validate().unwrap_err().contains("chunk"),
+        "out-of-range batch start chunk must fail"
+    );
     request.chunk_index = None;
-    assert!(request.validate().is_err());
+    assert_eq!(
+        request.validate().unwrap_err(),
+        "private manifest/package operation/schema mismatch"
+    );
     request.chunk_index = Some(0);
     request.schema_version = 4;
-    assert!(request.validate().is_err());
+    assert_eq!(
+        request.validate().unwrap_err(),
+        "private manifest/package operation/schema mismatch"
+    );
 
     // Schema-2 manifest and its request digest remain byte-for-byte canonical.
     let old: Request = decode_frame(&original_request).unwrap();
     old.validate().unwrap();
     assert_eq!(encode_frame(&old).unwrap(), original_request);
-    assert!(BatchBytes::new(Vec::new()).is_err());
-    assert!(BatchBytes::new(vec![0; (CHUNK * BATCH_CHUNKS) as usize + 1]).is_err());
+    assert_eq!(
+        BatchBytes::new(Vec::new()).unwrap_err(),
+        "private binary batch byte capacity"
+    );
+    assert_eq!(
+        BatchBytes::new(vec![0; (CHUNK * BATCH_CHUNKS) as usize + 1]).unwrap_err(),
+        "private binary batch byte capacity"
+    );
 
     // A correctly framed but oversized CBOR bstr must fail at the bounded
     // visitor, before a caller could treat it as valid binary material.
     let mut malicious = vec![0x59, 0xc0, 0x01];
     malicious.resize(3 + (CHUNK * BATCH_CHUNKS) as usize + 1, 1);
-    assert!(decode_frame::<BatchBytes>(&malicious).is_err());
+    assert_eq!(
+        decode_frame::<BatchBytes>(&malicious).unwrap_err(),
+        "private CBOR string capacity"
+    );
 }

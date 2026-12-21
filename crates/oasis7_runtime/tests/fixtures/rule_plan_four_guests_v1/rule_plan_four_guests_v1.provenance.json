@@ -1,0 +1,35 @@
+{
+  "target": "wasm32-unknown-unknown",
+  "profile": "release",
+  "canonicalizer": "strip-custom-sections-v1",
+  "path_remap": "/workspace,/cargo,/rustup",
+  "source_template": "crates/oasis7_builtin_wasm_modules/_templates/rule_plan_four_guests_v1_template.rs",
+  "production_release_membership": "excluded_test_fixture_only",
+  "artifacts": {
+    "rule_plan_node_a_v1.bin": {
+      "module_id": "module.rule_plan.power_available",
+      "byte_length": 180498,
+      "sha256": "407030e691394b487ee3cddf07bac4e332c156b70060bbb717d2c591eb873d2c"
+    },
+    "rule_plan_node_b_v1.bin": {
+      "module_id": "module.rule_plan.power_demand_cap",
+      "byte_length": 180502,
+      "sha256": "59425056b7b04bb3e862171e9b6bde9fdf972e79b159dce5c5cf255b92fe75a3"
+    },
+    "rule_plan_node_c_v1.bin": {
+      "module_id": "module.rule_plan.power_allocated",
+      "byte_length": 180513,
+      "sha256": "2fc3ccb0519ed1957aa2a248e928a32ca4f5d583069bc7b1ac3fda4387bb2a65"
+    },
+    "rule_plan_node_d_v1.bin": {
+      "module_id": "module.rule_plan.power_unused_available",
+      "byte_length": 180579,
+      "sha256": "7c6305759804d9c50e8196b8f29be3e712ef9a0e7f9ee380a5f4929573af8657"
+    },
+    "rule_plan_node_c_drop_row_v1.bin": {
+      "module_id": "module.rule_plan.power_allocated_drop_row",
+      "byte_length": 179764,
+      "sha256": "9425229785497b884d93649b180f3ee0ec44bde689c86b29b33ba4e37550c9f3"
+    }
+  }
+}

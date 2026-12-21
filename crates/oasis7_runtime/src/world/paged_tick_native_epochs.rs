@@ -89,8 +89,8 @@ pub(in super::super::super) struct BeforeCognition<
     W,
     C,
 > {
-    pub(in super::super) frame: TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
-    pub(in super::super) consensus:
+    pub(in super::super::super) frame: TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
+    pub(in super::super::super) consensus:
         oasis7_proto::memory_budget::ReservedValue<crate::TickConsensusRecord>,
 }
 impl<'frame, 'io, 'parent, 'ctx, R, W, C>

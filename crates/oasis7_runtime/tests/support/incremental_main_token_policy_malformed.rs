@@ -194,7 +194,7 @@ fn generic_valid_policy_receipts_require_closed_fields_original_keys_and_exact_d
     let memo_state = (!cfg!(feature = "test_tier_full")).then(|| {
         store
             .state_session(
-                oasis7_distfs::incremental_page_store::PageIoBudget {
+                oasis7_distfs_incremental::incremental_page_store::PageIoBudget {
                     reads_remaining: 50_000_000,
                     read_bytes_remaining: 16 << 30,
                     ..physical()

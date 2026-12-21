@@ -19,44 +19,44 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） |
 | --- | --- | --- |
-| [OBS-01](wasm-observability-timing-metrics.prd.md#sr2-domain-case-1) | 输入 restart窗口/reset、counter回退、zero traffic；断言 checked delta缩窗、reset=true、无fabricated p95 | [4.1.5.7 External Summary Script](#obs-summary) |
-| [OBS-02](wasm-observability-timing-metrics.prd.md#sr2-domain-case-2) | 输入 poisoned metrics lock、top11、large/default payload；断言 degraded而主调用继续；top10+truncated；64/128KiB budgets | [4.1.5.4 Executor Instrumentation Points](#obs-executor) |
-| [OBS-02](wasm-observability-timing-metrics.prd.md#sr2-domain-case-2) | 输入 poisoned metrics lock、top11、large/default payload；断言 degraded而主调用继续；top10+truncated；64/128KiB budgets | [4.1.5.8 Cardinality 与 Payload Guardrails](#obs-capacity) |
-| [OBS-02](wasm-observability-timing-metrics.prd.md#sr2-domain-case-2) | 输入 poisoned metrics lock、top11、large/default payload；断言 degraded而主调用继续；top10+truncated；64/128KiB budgets | [4.1.5.6 Status Payload Exposure](#obs-status) |
-| [OBS-03](wasm-observability-timing-metrics.prd.md#sr2-domain-case-3) | 输入 dry_run无timing、repeat0、private payload、timing变化；断言 显式missing/error；无secret；execution ID/charge不变 | [4.1.5.2 Build Timing Contract](#obs-build) |
-| [OBS-03](wasm-observability-timing-metrics.prd.md#sr2-domain-case-3) | 输入 dry_run无timing、repeat0、private payload、timing变化；断言 显式missing/error；无secret；execution ID/charge不变 | [4.1.9 Module-local observe 层](#obs-module) |
-| [OBS-03](wasm-observability-timing-metrics.prd.md#sr2-domain-case-3) | 输入 dry_run无timing、repeat0、private payload、timing变化；断言 显式missing/error；无secret；execution ID/charge不变 | [4.1.3 设计原则](#obs-isolation) |
-| [SC-1](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-1) | SC-1: /v1/chain/status.wasm 必须稳定暴露 build/executor/router 三组 machine-readable 指标，并与节点生命周期累计同步。 | [4.1.5.3 Runtime Snapshot Contract](#obs-snapshot) |
-| [SC-1](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-1) | SC-1: /v1/chain/status.wasm 必须稳定暴露 build/executor/router 三组 machine-readable 指标，并与节点生命周期累计同步。 | [4.1.5.6 Status Payload Exposure](#obs-status) |
-| [SC-2](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-2) | SC-2: 执行器必须区分 memory cache hit、disk cache hit、compile miss 三条路径，并提供对应的 wall-clock timing 聚合。 | [4.1.5.4 Executor Instrumentation Points](#obs-executor) |
-| [SC-3](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-3) | SC-3: build suite 必须输出 total_build_wall_ms 与至少 3 个阶段耗时字段，确保 canonical build 不再只有 hash/size 而无 cost 证据。 | [4.1.5.2 Build Timing Contract](#obs-build) |
-| [SC-4](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-4) | SC-4: router 必须提供 prepared subscription 与 parse-each-time 的 timing 对比入口，保证 TASK-WORLD_RUNTIME-060 的优化收益能持续复核。 | [4.1.5.5 Router Instrumentation Points](#obs-router) |
-| [SC-5](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-5) | SC-5: 指标设计不得把 trace_id、原始 payload 或无界 module_id 明细直接写入默认 status payload，默认口径需满足 bounded cardinality 与 deterministic isolation。 | [4.1.5.8 Cardinality 与 Payload Guardrails](#obs-capacity) |
-| [SC-5](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-5) | SC-5: 指标设计不得把 trace_id、原始 payload 或无界 module_id 明细直接写入默认 status payload，默认口径需满足 bounded cardinality 与 deterministic isolation。 | [4.1.3 设计原则](#obs-isolation) |
-| [PRD-WORLD_RUNTIME-036](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-036) | 承接表首 `PRD-036`：build 阶段有界耗时字段与 `dry_run` 区分 | [4.1.5.2 Build Timing Contract](#obs-build) |
-| [PRD-WORLD_RUNTIME-036](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-036) | 承接表首 `PRD-036`：进程级 `WasmMetricsSnapshot` 累计快照结构 | [4.1.5.3 Runtime Snapshot Contract](#obs-snapshot) |
-| [PRD-WORLD_RUNTIME-036](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-036) | 承接表首 `PRD-036`：executor cache/compile/call 埋点与锁降级 | [4.1.5.4 Executor Instrumentation Points](#obs-executor) |
-| [PRD-WORLD_RUNTIME-036](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-036) | 承接表首 `PRD-036`：router prepare/match/regex 有界耗时计数 | [4.1.5.5 Router Instrumentation Points](#obs-router) |
-| [PRD-WORLD_RUNTIME-036](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-036) | 承接表首 `PRD-036`：`/v1/chain/status.wasm` 只读累计快照暴露 | [4.1.5.6 Status Payload Exposure](#obs-status) |
-| [PRD-WORLD_RUNTIME-036](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-036) | 承接表首 `PRD-036`：窗口 delta、桶分位数与热点汇总脚本 | [4.1.5.7 External Summary Script](#obs-summary) |
-| [AC-1](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-1) | AC-1: tools/wasm_build_suite 必须为 canonical build 输出 total_build_wall_ms 与阶段耗时字段，且 dry-run 与真实构建在 schema 上可区分。 | [4.1.5.2 Build Timing Contract](#obs-build) |
-| [AC-2](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-2) | AC-2: oasis7_wasm_executor 必须区分 memory-cache hit、disk-cache hit、compile miss 三类路径，并为 compile/deserialize/instantiate/entrypoint/decode 提供累计耗时或固定 bucket。 | [4.1.5.4 Executor Instrumentation Points](#obs-executor) |
-| [AC-3](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-3) | AC-3: oasis7_wasm_router 必须输出 subscription prepare 与 filter match 的 timing/counter 指标，至少覆盖 prepared-hit、parse-fallback 与 regex-compile 三类信号。 | [4.1.5.5 Router Instrumentation Points](#obs-router) |
-| [AC-4](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-4) | AC-4: /v1/chain/status 必须新增 wasm section，并沿用 storage/traffic 的共享 snapshot 语义，不得把 timing 指标直接写入世界状态或共识数据。 | [4.1.5.6 Status Payload Exposure](#obs-status) |
-| [AC-4](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-4) | AC-4: /v1/chain/status 必须新增 wasm section，并沿用 storage/traffic 的共享 snapshot 语义，不得把 timing 指标直接写入世界状态或共识数据。 | [4.1.3 设计原则](#obs-isolation) |
-| [AC-5](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-5) | AC-5: 默认 status payload 不得包含 trace_id、原始 input/output bytes、无界 module_id -> metrics map；若需要模块级明细，必须限制为 top-N 或显式 allowlist。 | [4.1.5.8 Cardinality 与 Payload Guardrails](#obs-capacity) |
-| [AC-6](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-6) | AC-6: 节点或 status lock 降级时，degraded_reason 必须显式说明 WASM metrics 不可用，但模块执行本身不得因此失败。 | [4.1.5.4 Executor Instrumentation Points](#obs-executor) |
-| [AC-6](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-6) | AC-6: 节点或 status lock 降级时，degraded_reason 必须显式说明 WASM metrics 不可用，但模块执行本身不得因此失败。 | [4.1.5.6 Status Payload Exposure](#obs-status) |
-| [AC-7](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-7) | AC-7: repo 内必须提供可复用的 summary 入口，把 cumulative snapshot 转成窗口 delta、bucket-derived p50/p95 与热点摘要。 | [4.1.5.7 External Summary Script](#obs-summary) |
-| [AC-8](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-8) | AC-8: 观测设计必须与现有 TASK-WORLD_RUNTIME-060 perf probe、chain-status-traffic-metrics status snapshot 模式、runtime-release-gate-metrics-template 兼容，不得再引入一套平行口径。 | [4.1.6 与现有体系的关系](#obs-relations) |
-| [NFR-1](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-1) | NFR-1: 默认 /v1/chain/status.wasm payload 必须保持 bounded cardinality，未启用模块级 top-N 时不得随模块总数线性增长。 | [4.1.5.8 Cardinality 与 Payload Guardrails](#obs-capacity) |
-| [NFR-2](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-2) | NFR-2: 观测写入不得改变 deterministic execution 输出；所有 timing/metrics 仅限本地观测层，不得进入共识数据、world state 或 replay contract。 | [4.1.3 设计原则](#obs-isolation) |
-| [NFR-3](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-3) | NFR-3: 默认状态下，WASM metrics instrumentation 对现有 release perf probe 的额外 wall-clock 开销目标不高于 10%。 | [4.1.6 与现有体系的关系](#obs-relations) |
-| [NFR-4](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-4) | NFR-4: status payload 在默认配置下必须可在单次请求中稳定序列化，建议预算 <=64 KiB；开启 bounded top-N 明细后建议预算 <=128 KiB。 | [4.1.5.8 Cardinality 与 Payload Guardrails](#obs-capacity) |
-| [NFR-5](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-5) | NFR-5: 计时字段必须统一使用毫秒或微秒语义并显式标注单位，禁止不同子系统混用无单位整数。 | [4.1.5.2 Build Timing Contract](#obs-build) |
-| [NFR-5](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-5) | NFR-5: 计时字段必须统一使用毫秒或微秒语义并显式标注单位，禁止不同子系统混用无单位整数。 | [4.1.5.3 Runtime Snapshot Contract](#obs-snapshot) |
-| [NFR-6](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-6) | NFR-6: 模块级明细若存在，默认上限不得超过 top 10，且不得包含原始 payload 内容。 | [4.1.5.8 Cardinality 与 Payload Guardrails](#obs-capacity) |
-| [PRD-WORLD_RUNTIME-037](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-037) | 模块级观测标准化 runner、代表模块 spec、wrapper 检查与 JSON/Markdown 汇总契约 | [4.1.9 Module-local observe 层](#obs-module) |
+| [OBS-01][r1] | 输入 restart窗口/reset、counter回退、zero traffic；断言 checked delta缩窗、reset=true、无fabricated p95 | [4.1.5.7 External Summary Script](#obs-summary) |
+| [OBS-02][r2] | 输入 poisoned metrics lock、top11、large/default payload；断言 degraded而主调用继续；top10+truncated；64/128KiB budgets | [4.1.5.4 Executor Instrumentation Points](#obs-executor) |
+| [OBS-02][r2] | 输入 poisoned metrics lock、top11、large/default payload；断言 degraded而主调用继续；top10+truncated；64/128KiB budgets | [4.1.5.8 Cardinality 与 Payload Guardrails](#obs-capacity) |
+| [OBS-02][r2] | 输入 poisoned metrics lock、top11、large/default payload；断言 degraded而主调用继续；top10+truncated；64/128KiB budgets | [4.1.5.6 Status Payload Exposure](#obs-status) |
+| [OBS-03][r3] | 输入 dry_run无timing、repeat0、private payload、timing变化；断言 显式missing/error；无secret；execution ID/charge不变 | [4.1.5.2 Build Timing Contract](#obs-build) |
+| [OBS-03][r3] | 输入 dry_run无timing、repeat0、private payload、timing变化；断言 显式missing/error；无secret；execution ID/charge不变 | [4.1.9 Module-local observe 层](#obs-module) |
+| [OBS-03][r3] | 输入 dry_run无timing、repeat0、private payload、timing变化；断言 显式missing/error；无secret；execution ID/charge不变 | [4.1.3 设计原则](#obs-isolation) |
+| [SC-1][r4] | SC-1: /v1/chain/status.wasm 必须稳定暴露 build/executor/router 三组 machine-readable 指标，并与节点生命周期累计同步。 | [4.1.5.3 Runtime Snapshot Contract](#obs-snapshot) |
+| [SC-1][r4] | SC-1: /v1/chain/status.wasm 必须稳定暴露 build/executor/router 三组 machine-readable 指标，并与节点生命周期累计同步。 | [4.1.5.6 Status Payload Exposure](#obs-status) |
+| [SC-2][r5] | SC-2: 执行器必须区分 memory cache hit、disk cache hit、compile miss 三条路径，并提供对应的 wall-clock timing 聚合。 | [4.1.5.4 Executor Instrumentation Points](#obs-executor) |
+| [SC-3][r6] | SC-3: build suite 必须输出 total_build_wall_ms 与至少 3 个阶段耗时字段，确保 canonical build 不再只有 hash/size 而无 cost 证据。 | [4.1.5.2 Build Timing Contract](#obs-build) |
+| [SC-4][r7] | SC-4: router 必须提供 prepared subscription 与 parse-each-time 的 timing 对比入口，保证 TASK-WORLD_RUNTIME-060 的优化收益能持续复核。 | [4.1.5.5 Router Instrumentation Points](#obs-router) |
+| [SC-5][r8] | SC-5: 指标设计不得把 trace_id、原始 payload 或无界 module_id 明细直接写入默认 status payload，默认口径需满足 bounded cardinality 与 deterministic isolation。 | [4.1.5.8 Cardinality 与 Payload Guardrails](#obs-capacity) |
+| [SC-5][r8] | SC-5: 指标设计不得把 trace_id、原始 payload 或无界 module_id 明细直接写入默认 status payload，默认口径需满足 bounded cardinality 与 deterministic isolation。 | [4.1.3 设计原则](#obs-isolation) |
+| [PRD-WORLD_RUNTIME-036][r9] | 承接表首 `PRD-036`：build 阶段有界耗时字段与 `dry_run` 区分 | [4.1.5.2 Build Timing Contract](#obs-build) |
+| [PRD-WORLD_RUNTIME-036][r9] | 承接表首 `PRD-036`：进程级 `WasmMetricsSnapshot` 累计快照结构 | [4.1.5.3 Runtime Snapshot Contract](#obs-snapshot) |
+| [PRD-WORLD_RUNTIME-036][r9] | 承接表首 `PRD-036`：executor cache/compile/call 埋点与锁降级 | [4.1.5.4 Executor Instrumentation Points](#obs-executor) |
+| [PRD-WORLD_RUNTIME-036][r9] | 承接表首 `PRD-036`：router prepare/match/regex 有界耗时计数 | [4.1.5.5 Router Instrumentation Points](#obs-router) |
+| [PRD-WORLD_RUNTIME-036][r9] | 承接表首 `PRD-036`：`/v1/chain/status.wasm` 只读累计快照暴露 | [4.1.5.6 Status Payload Exposure](#obs-status) |
+| [PRD-WORLD_RUNTIME-036][r9] | 承接表首 `PRD-036`：窗口 delta、桶分位数与热点汇总脚本 | [4.1.5.7 External Summary Script](#obs-summary) |
+| [AC-1][r10] | AC-1: tools/wasm_build_suite 必须为 canonical build 输出 total_build_wall_ms 与阶段耗时字段，且 dry-run 与真实构建在 schema 上可区分。 | [4.1.5.2 Build Timing Contract](#obs-build) |
+| [AC-2][r11] | AC-2: oasis7_wasm_executor 必须区分 memory-cache hit、disk-cache hit、compile miss 三类路径，并为 compile/deserialize/instantiate/entrypoint/decode 提供累计耗时或固定 bucket。 | [4.1.5.4 Executor Instrumentation Points](#obs-executor) |
+| [AC-3][r12] | AC-3: oasis7_wasm_router 必须输出 subscription prepare 与 filter match 的 timing/counter 指标，至少覆盖 prepared-hit、parse-fallback 与 regex-compile 三类信号。 | [4.1.5.5 Router Instrumentation Points](#obs-router) |
+| [AC-4][r13] | AC-4: /v1/chain/status 必须新增 wasm section，并沿用 storage/traffic 的共享 snapshot 语义，不得把 timing 指标直接写入世界状态或共识数据。 | [4.1.5.6 Status Payload Exposure](#obs-status) |
+| [AC-4][r13] | AC-4: /v1/chain/status 必须新增 wasm section，并沿用 storage/traffic 的共享 snapshot 语义，不得把 timing 指标直接写入世界状态或共识数据。 | [4.1.3 设计原则](#obs-isolation) |
+| [AC-5][r14] | AC-5: 默认 status payload 不得包含 trace_id、原始 input/output bytes、无界 module_id -> metrics map；若需要模块级明细，必须限制为 top-N 或显式 allowlist。 | [4.1.5.8 Cardinality 与 Payload Guardrails](#obs-capacity) |
+| [AC-6][r15] | AC-6: 节点或 status lock 降级时，degraded_reason 必须显式说明 WASM metrics 不可用，但模块执行本身不得因此失败。 | [4.1.5.4 Executor Instrumentation Points](#obs-executor) |
+| [AC-6][r15] | AC-6: 节点或 status lock 降级时，degraded_reason 必须显式说明 WASM metrics 不可用，但模块执行本身不得因此失败。 | [4.1.5.6 Status Payload Exposure](#obs-status) |
+| [AC-7][r16] | AC-7: repo 内必须提供可复用的 summary 入口，把 cumulative snapshot 转成窗口 delta、bucket-derived p50/p95 与热点摘要。 | [4.1.5.7 External Summary Script](#obs-summary) |
+| [AC-8][r17] | AC-8: 观测设计必须与现有 TASK-WORLD_RUNTIME-060 perf probe、chain-status-traffic-metrics status snapshot 模式、runtime-release-gate-metrics-template 兼容，不得再引入一套平行口径。 | [4.1.6 与现有体系的关系](#obs-relations) |
+| [NFR-1][r18] | NFR-1: 默认 /v1/chain/status.wasm payload 必须保持 bounded cardinality，未启用模块级 top-N 时不得随模块总数线性增长。 | [4.1.5.8 Cardinality 与 Payload Guardrails](#obs-capacity) |
+| [NFR-2][r19] | NFR-2: 观测写入不得改变 deterministic execution 输出；所有 timing/metrics 仅限本地观测层，不得进入共识数据、world state 或 replay contract。 | [4.1.3 设计原则](#obs-isolation) |
+| [NFR-3][r20] | NFR-3: 默认状态下，WASM metrics instrumentation 对现有 release perf probe 的额外 wall-clock 开销目标不高于 10%。 | [4.1.6 与现有体系的关系](#obs-relations) |
+| [NFR-4][r21] | NFR-4: status payload 在默认配置下必须可在单次请求中稳定序列化，建议预算 <=64 KiB；开启 bounded top-N 明细后建议预算 <=128 KiB。 | [4.1.5.8 Cardinality 与 Payload Guardrails](#obs-capacity) |
+| [NFR-5][r22] | NFR-5: 计时字段必须统一使用毫秒或微秒语义并显式标注单位，禁止不同子系统混用无单位整数。 | [4.1.5.2 Build Timing Contract](#obs-build) |
+| [NFR-5][r22] | NFR-5: 计时字段必须统一使用毫秒或微秒语义并显式标注单位，禁止不同子系统混用无单位整数。 | [4.1.5.3 Runtime Snapshot Contract](#obs-snapshot) |
+| [NFR-6][r23] | NFR-6: 模块级明细若存在，默认上限不得超过 top 10，且不得包含原始 payload 内容。 | [4.1.5.8 Cardinality 与 Payload Guardrails](#obs-capacity) |
+| [PRD-WORLD_RUNTIME-037][r24] | 模块级观测标准化 runner、代表模块 spec、wrapper 检查与 JSON/Markdown 汇总契约 | [4.1.9 Module-local observe 层](#obs-module) |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -416,51 +416,80 @@ module observe contract/perf 不等于 functional/release/DC5 proof。观测 res
 
 ### 11.1 验证映射表
 
-> **本表共用验证规则、静态核读定位（`V-*`）、evidence target 与未证明范围：** ① **分层与基线：** 各行结合 `[实施验证手册](../../../testing-manual.md)` 在同 candidate 选定 `required` / `full`，本轮仅静态核读、未运行；② **按目标条款共用的静态核读入口与实施复核要求：** `V-BUILD`（`#obs-build`）静态核对 `tools/wasm_build_suite/src/lib.rs`（`run_build` / `dry_run` 与 `BuildTimingSnapshot`），实施时核 metadata/receipt 与 `dry_run` 无真实 timing；`V-SNAP`（`#obs-snapshot`）静态核对 `crates/oasis7_chain_runtime/src/host/wasm_status.rs`（partial build 降级 / 6 项 ms 读取 / parse 失败）；`V-EXEC`（`#obs-executor`）静态核对 `crates/oasis7_wasm_executor/src/metrics.rs`（`observe_wasm_executor_compile` / `call_result`），实施时触发 memory/disk/miss、失败与 poisoned lock 对照主调用继续执行；`V-ROUTER`（`#obs-router`）静态核对 `crates/oasis7_wasm_router/src/metrics.rs`（prepare / match / regex 计数），同 candidate 实测分支与性能差值；`V-STATUS`（`#obs-status`）静态核对 `crates/oasis7_chain_runtime/src/host/status_payload.rs` 与 `crates/oasis7_chain_runtime/src/host/wasm_status.rs`，实施验证真实 HTTP 序列化与 poisoned lock 隔离；`V-SUM`（`#obs-summary`）对位 `test_exclusive_bucket_percentiles_and_no_traffic_null` / `test_reset_window_shrinks_and_computes_checked_delta` / `test_single_sample_disables_window_delta` / `test_unavailable_metrics_disables_window` / `test_module_hotspots_latest_cumulative_top_n`；`V-CAP`（`#obs-capacity`）静态核对 `crates/oasis7_wasm_executor/src/metrics.rs`（top10 / UTF-8 ID 边界与 64/128 KiB 裁剪预算），实测 `truncated`、隐私字段与 `<=10%` 开销；`V-ISO`（`#obs-isolation`）对照 `wasm-interface.md#sr2-types` 确定性隔离边界，同输入仅改 timing 开关核 world/replay/ID/charge 不变且无 secret；`V-REL`（`#obs-relations`）对齐 `TASK-WORLD_RUNTIME-060` / traffic snapshot / release-gate 模板并实测 `<=10%` 开销；`V-MOD`（`#obs-module`）覆盖 `load_spec_resolves_manifest_relative_to_spec` / `load_spec_rejects_zero_repeat` / `load_spec_rejects_unknown_schema_version` 及三 case/两 probe 与失败 artifact（缺 `wasm32` 显式 skip 不作 pass）；③ **evidence target：** `实施证据记录具体 case、candidate/source、features/target、输入、命令、exit 及产物；本次仅文档`；④ **未证明范围：** `未证明 payload/perf、真实节点隔离、full finality 或 release`。
+> **本表共用验证规则、静态核读定位（`V-*`）、evidence target 与未证明范围：** ① **分层与基线：** 各行结合 `[实施验证手册][r25]` 在同 candidate 选定 `required` / `full`，本轮仅静态核读、未运行；② **按目标条款共用的静态核读入口与实施复核要求：** `V-BUILD`（`#obs-build`）静态核对 `tools/wasm_build_suite/src/lib.rs`（`run_build` / `dry_run` 与 `BuildTimingSnapshot`），实施时核 metadata/receipt 与 `dry_run` 无真实 timing；`V-SNAP`（`#obs-snapshot`）静态核对 `crates/oasis7_chain_runtime/src/host/wasm_status.rs`（partial build 降级 / 6 项 ms 读取 / parse 失败）；`V-EXEC`（`#obs-executor`）静态核对 `crates/oasis7_wasm_executor/src/metrics.rs`（`observe_wasm_executor_compile` / `call_result`），实施时触发 memory/disk/miss、失败与 poisoned lock 对照主调用继续执行；`V-ROUTER`（`#obs-router`）静态核对 `crates/oasis7_wasm_router/src/metrics.rs`（prepare / match / regex 计数），同 candidate 实测分支与性能差值；`V-STATUS`（`#obs-status`）静态核对 `crates/oasis7_chain_runtime/src/host/status_payload.rs` 与 `crates/oasis7_chain_runtime/src/host/wasm_status.rs`，实施验证真实 HTTP 序列化与 poisoned lock 隔离；`V-SUM`（`#obs-summary`）对位 `test_exclusive_bucket_percentiles_and_no_traffic_null` / `test_reset_window_shrinks_and_computes_checked_delta` / `test_single_sample_disables_window_delta` / `test_unavailable_metrics_disables_window` / `test_module_hotspots_latest_cumulative_top_n`；`V-CAP`（`#obs-capacity`）静态核对 `crates/oasis7_wasm_executor/src/metrics.rs`（top10 / UTF-8 ID 边界与 64/128 KiB 裁剪预算），实测 `truncated`、隐私字段与 `<=10%` 开销；`V-ISO`（`#obs-isolation`）对照 `wasm-interface.md#sr2-types` 确定性隔离边界，同输入仅改 timing 开关核 world/replay/ID/charge 不变且无 secret；`V-REL`（`#obs-relations`）对齐 `TASK-WORLD_RUNTIME-060` / traffic snapshot / release-gate 模板并实测 `<=10%` 开销；`V-MOD`（`#obs-module`）覆盖 `load_spec_resolves_manifest_relative_to_spec` / `load_spec_rejects_zero_repeat` / `load_spec_rejects_unknown_schema_version` 及三 case/两 probe 与失败 artifact（缺 `wasm32` 显式 skip 不作 pass）；③ **evidence target：** `实施证据记录具体 case、candidate/source、features/target、输入、命令、exit 及产物；本次仅文档`；④ **未证明范围：** `未证明 payload/perf、真实节点隔离、full finality 或 release`。
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID |
 | --- | --- | --- | --- |
-| [OBS-01](wasm-observability-timing-metrics.prd.md#sr2-domain-case-1) | [External Summary](#obs-summary) | checked delta 缩窗、`reset=true`、无流量不伪造 p95 | [实施验证手册](../../../testing-manual.md)、[oasis7-node-wasm-metrics-monitor.test.py](../../../scripts/tests/oasis7-node-wasm-metrics-monitor.test.py)（同表首 `V-SUM`） |
-| [OBS-02](wasm-observability-timing-metrics.prd.md#sr2-domain-case-2) | [Executor](#obs-executor) | poisoned metrics lock 下标 degraded 且主调用继续执行 | [实施验证手册](../../../testing-manual.md)（同表首 `V-EXEC`） |
-| [OBS-02](wasm-observability-timing-metrics.prd.md#sr2-domain-case-2) | [Guardrails](#obs-capacity) | top11 截断为 top10+`truncated`，遵守 64/128 KiB 预算 | [实施验证手册](../../../testing-manual.md)（同表首 `V-CAP`） |
-| [OBS-02](wasm-observability-timing-metrics.prd.md#sr2-domain-case-2) | [Status Exposure](#obs-status) | status 暴露降级原因与裁剪标志且不中断执行 | [实施验证手册](../../../testing-manual.md)（同表首 `V-STATUS`） |
-| [OBS-03](wasm-observability-timing-metrics.prd.md#sr2-domain-case-3) | [Build Timing](#obs-build) | `dry_run` 无真实 timing 时显式 missing，不伪造 `0ms` | [实施验证手册](../../../testing-manual.md)（同表首 `V-BUILD`） |
-| [OBS-03](wasm-observability-timing-metrics.prd.md#sr2-domain-case-3) | [Module observe](#obs-module) | `repeat=0` 显式报错，summary 不含 private payload | [实施验证手册](../../../testing-manual.md)、[spec.rs](../../../tools/wasm_module_observe/src/spec.rs)、[m1_rule_move.rs](../../../tools/wasm_module_observe/tests/m1_rule_move.rs)（同表首 `V-MOD`） |
-| [OBS-03](wasm-observability-timing-metrics.prd.md#sr2-domain-case-3) | [设计原则](#obs-isolation) | timing 变化不改变 execution ID、charge 或确定性结果 | [实施验证手册](../../../testing-manual.md)（同表首 `V-ISO`） |
-| [SC-1](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-1) | [Runtime Snapshot](#obs-snapshot) | build/executor/router 三组累计快照随节点生命周期同步 | [实施验证手册](../../../testing-manual.md)（同表首 `V-SNAP`） |
-| [SC-1](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-1) | [Status Exposure](#obs-status) | `/v1/chain/status.wasm` 稳定暴露三组 machine-readable 指标 | [实施验证手册](../../../testing-manual.md)（同表首 `V-STATUS`） |
-| [SC-2](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-2) | [Executor](#obs-executor) | 区分 memory hit、disk hit、compile miss 计数与耗时聚合 | [实施验证手册](../../../testing-manual.md)（同表首 `V-EXEC`） |
-| [SC-3](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-3) | [Build Timing](#obs-build) | 输出 `total_build_wall_ms` 与至少 3 个阶段耗时字段 | [实施验证手册](../../../testing-manual.md)（同表首 `V-BUILD`） |
-| [SC-4](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-4) | [Router](#obs-router) | 提供 prepared subscription 与 parse-each-time 耗时对比入口 | [实施验证手册](../../../testing-manual.md)、[m1_rule_move.rs](../../../tools/wasm_module_observe/tests/m1_rule_move.rs)（同表首 `V-ROUTER`） |
-| [SC-5](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-5) | [Guardrails](#obs-capacity) | 默认 payload 禁含 `trace_id`/原始 payload/无界 `module_id` map | [实施验证手册](../../../testing-manual.md)（同表首 `V-CAP`） |
-| [SC-5](wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-5) | [设计原则](#obs-isolation) | 默认观测口径保持 deterministic isolation | [实施验证手册](../../../testing-manual.md)（同表首 `V-ISO`） |
-| [PRD-WORLD_RUNTIME-036](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-036) | [Build Timing](#obs-build) | 承接 `PRD-036`：build 阶段有界耗时与 `dry_run` 区分 | [实施验证手册](../../../testing-manual.md)（同表首 `V-BUILD`） |
-| [PRD-WORLD_RUNTIME-036](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-036) | [Runtime Snapshot](#obs-snapshot) | 承接 `PRD-036`：进程级累计快照字段与可用性语义 | [实施验证手册](../../../testing-manual.md)（同表首 `V-SNAP`） |
-| [PRD-WORLD_RUNTIME-036](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-036) | [Executor](#obs-executor) | 承接 `PRD-036`：executor 缓存/编译/调用分段埋点 | [实施验证手册](../../../testing-manual.md)（同表首 `V-EXEC`） |
-| [PRD-WORLD_RUNTIME-036](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-036) | [Router](#obs-router) | 承接 `PRD-036`：router prepare/match/regex 埋点 | [实施验证手册](../../../testing-manual.md)、[m1_rule_move.rs](../../../tools/wasm_module_observe/tests/m1_rule_move.rs)（同表首 `V-ROUTER`） |
-| [PRD-WORLD_RUNTIME-036](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-036) | [Status Exposure](#obs-status) | 承接 `PRD-036`：`/v1/chain/status.wasm` 快照读取 | [实施验证手册](../../../testing-manual.md)（同表首 `V-STATUS`） |
-| [PRD-WORLD_RUNTIME-036](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-036) | [External Summary](#obs-summary) | 承接 `PRD-036`：窗口 delta 与热点归因汇总 | [实施验证手册](../../../testing-manual.md)、[oasis7-node-wasm-metrics-monitor.test.py](../../../scripts/tests/oasis7-node-wasm-metrics-monitor.test.py)（同表首 `V-SUM`） |
-| [AC-1](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-1) | [Build Timing](#obs-build) | canonical build 输出总耗时与阶段字段，schema 区分 `dry-run` | [实施验证手册](../../../testing-manual.md)（同表首 `V-BUILD`） |
-| [AC-2](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-2) | [Executor](#obs-executor) | 三类 cache 路径与 compile/deserialize/instantiate/call/decode 耗时或桶 | [实施验证手册](../../../testing-manual.md)（同表首 `V-EXEC`） |
-| [AC-3](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-3) | [Router](#obs-router) | 输出 prepared-hit、parse-fallback 与 regex-compile 计时/计数 | [实施验证手册](../../../testing-manual.md)、[m1_rule_move.rs](../../../tools/wasm_module_observe/tests/m1_rule_move.rs)（同表首 `V-ROUTER`） |
-| [AC-4](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-4) | [Status Exposure](#obs-status) | `/v1/chain/status` 新增 `wasm` 段并复用共享 snapshot 语义 | [实施验证手册](../../../testing-manual.md)（同表首 `V-STATUS`） |
-| [AC-4](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-4) | [设计原则](#obs-isolation) | timing 指标严禁写入世界状态或共识数据 | [实施验证手册](../../../testing-manual.md)（同表首 `V-ISO`） |
-| [AC-5](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-5) | [Guardrails](#obs-capacity) | 默认禁含 `trace_id`/原始字节/无界 map；模块明细限 top-N 或 allowlist | [实施验证手册](../../../testing-manual.md)（同表首 `V-CAP`） |
-| [AC-6](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-6) | [Executor](#obs-executor) | metrics lock 降级时模块主执行不因此失败 | [实施验证手册](../../../testing-manual.md)（同表首 `V-EXEC`） |
-| [AC-6](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-6) | [Status Exposure](#obs-status) | 降级时 `degraded_reason` 显式说明 WASM metrics 不可用 | [实施验证手册](../../../testing-manual.md)（同表首 `V-STATUS`） |
-| [AC-7](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-7) | [External Summary](#obs-summary) | summary 入口将累计快照转为窗口 delta、桶 p50/p95 与热点摘要 | [实施验证手册](../../../testing-manual.md)、[oasis7-node-wasm-metrics-monitor.test.py](../../../scripts/tests/oasis7-node-wasm-metrics-monitor.test.py)（同表首 `V-SUM`） |
-| [AC-8](wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-8) | [体系关系](#obs-relations) | 与 `TASK-WORLD_RUNTIME-060`、traffic snapshot 及 release-gate 模板兼容 | [实施验证手册](../../../testing-manual.md)、[oasis7-node-wasm-metrics-monitor.test.py](../../../scripts/tests/oasis7-node-wasm-metrics-monitor.test.py)（同表首 `V-REL`） |
-| [NFR-1](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-1) | [Guardrails](#obs-capacity) | 默认 `/v1/chain/status.wasm` 保持 bounded cardinality | [实施验证手册](../../../testing-manual.md)（同表首 `V-CAP`） |
-| [NFR-2](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-2) | [设计原则](#obs-isolation) | 观测仅限本地层，不改变 deterministic execution/replay | [实施验证手册](../../../testing-manual.md)（同表首 `V-ISO`） |
-| [NFR-3](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-3) | [体系关系](#obs-relations) | 默认 instrumentation 对 release perf probe 额外开销目标 `<=10%` | [实施验证手册](../../../testing-manual.md)、[oasis7-node-wasm-metrics-monitor.test.py](../../../scripts/tests/oasis7-node-wasm-metrics-monitor.test.py)（同表首 `V-REL`） |
-| [NFR-4](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-4) | [Guardrails](#obs-capacity) | 单次序列化预算：默认 `<=64 KiB`、开启 top-N 后 `<=128 KiB` | [实施验证手册](../../../testing-manual.md)（同表首 `V-CAP`） |
-| [NFR-5](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-5) | [Build Timing](#obs-build) | 构建计时字段统一显式标注 `_ms` 单位 | [实施验证手册](../../../testing-manual.md)（同表首 `V-BUILD`） |
-| [NFR-5](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-5) | [Runtime Snapshot](#obs-snapshot) | 运行时快照计时字段统一显式标注 `_ms` 单位 | [实施验证手册](../../../testing-manual.md)（同表首 `V-SNAP`） |
-| [NFR-6](wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-6) | [Guardrails](#obs-capacity) | 模块级明细默认上限 `<= top 10` 且禁含原始 payload | [实施验证手册](../../../testing-manual.md)（同表首 `V-CAP`） |
-| [PRD-WORLD_RUNTIME-037](wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-037) | [Module observe](#obs-module) | 模块级观测 runner、代表模块 spec、wrapper 检查与汇总契约 | [实施验证手册](../../../testing-manual.md)、[spec.rs](../../../tools/wasm_module_observe/src/spec.rs)、[m1_rule_move.rs](../../../tools/wasm_module_observe/tests/m1_rule_move.rs)（同表首 `V-MOD`） |
+| [OBS-01][r1] | [External Summary](#obs-summary) | checked delta 缩窗、`reset=true`、无流量不伪造 p95 | [实施验证手册][r25]、[oasis7-node-wasm-metrics-monitor.test.py][r26]（同表首 `V-SUM`） |
+| [OBS-02][r2] | [Executor](#obs-executor) | poisoned metrics lock 下标 degraded 且主调用继续执行 | [实施验证手册][r25]（同表首 `V-EXEC`） |
+| [OBS-02][r2] | [Guardrails](#obs-capacity) | top11 截断为 top10+`truncated`，遵守 64/128 KiB 预算 | [实施验证手册][r25]（同表首 `V-CAP`） |
+| [OBS-02][r2] | [Status Exposure](#obs-status) | status 暴露降级原因与裁剪标志且不中断执行 | [实施验证手册][r25]（同表首 `V-STATUS`） |
+| [OBS-03][r3] | [Build Timing](#obs-build) | `dry_run` 无真实 timing 时显式 missing，不伪造 `0ms` | [实施验证手册][r25]（同表首 `V-BUILD`） |
+| [OBS-03][r3] | [Module observe](#obs-module) | `repeat=0` 显式报错，summary 不含 private payload | [实施验证手册][r25]、[spec.rs][r27]、[m1_rule_move.rs][r28]（同表首 `V-MOD`） |
+| [OBS-03][r3] | [设计原则](#obs-isolation) | timing 变化不改变 execution ID、charge 或确定性结果 | [实施验证手册][r25]（同表首 `V-ISO`） |
+| [SC-1][r4] | [Runtime Snapshot](#obs-snapshot) | build/executor/router 三组累计快照随节点生命周期同步 | [实施验证手册][r25]（同表首 `V-SNAP`） |
+| [SC-1][r4] | [Status Exposure](#obs-status) | `/v1/chain/status.wasm` 稳定暴露三组 machine-readable 指标 | [实施验证手册][r25]（同表首 `V-STATUS`） |
+| [SC-2][r5] | [Executor](#obs-executor) | 区分 memory hit、disk hit、compile miss 计数与耗时聚合 | [实施验证手册][r25]（同表首 `V-EXEC`） |
+| [SC-3][r6] | [Build Timing](#obs-build) | 输出 `total_build_wall_ms` 与至少 3 个阶段耗时字段 | [实施验证手册][r25]（同表首 `V-BUILD`） |
+| [SC-4][r7] | [Router](#obs-router) | 提供 prepared subscription 与 parse-each-time 耗时对比入口 | [实施验证手册][r25]、[m1_rule_move.rs][r28]（同表首 `V-ROUTER`） |
+| [SC-5][r8] | [Guardrails](#obs-capacity) | 默认 payload 禁含 `trace_id`/原始 payload/无界 `module_id` map | [实施验证手册][r25]（同表首 `V-CAP`） |
+| [SC-5][r8] | [设计原则](#obs-isolation) | 默认观测口径保持 deterministic isolation | [实施验证手册][r25]（同表首 `V-ISO`） |
+| [PRD-WORLD_RUNTIME-036][r9] | [Build Timing](#obs-build) | 承接 `PRD-036`：build 阶段有界耗时与 `dry_run` 区分 | [实施验证手册][r25]（同表首 `V-BUILD`） |
+| [PRD-WORLD_RUNTIME-036][r9] | [Runtime Snapshot](#obs-snapshot) | 承接 `PRD-036`：进程级累计快照字段与可用性语义 | [实施验证手册][r25]（同表首 `V-SNAP`） |
+| [PRD-WORLD_RUNTIME-036][r9] | [Executor](#obs-executor) | 承接 `PRD-036`：executor 缓存/编译/调用分段埋点 | [实施验证手册][r25]（同表首 `V-EXEC`） |
+| [PRD-WORLD_RUNTIME-036][r9] | [Router](#obs-router) | 承接 `PRD-036`：router prepare/match/regex 埋点 | [实施验证手册][r25]、[m1_rule_move.rs][r28]（同表首 `V-ROUTER`） |
+| [PRD-WORLD_RUNTIME-036][r9] | [Status Exposure](#obs-status) | 承接 `PRD-036`：`/v1/chain/status.wasm` 快照读取 | [实施验证手册][r25]（同表首 `V-STATUS`） |
+| [PRD-WORLD_RUNTIME-036][r9] | [External Summary](#obs-summary) | 承接 `PRD-036`：窗口 delta 与热点归因汇总 | [实施验证手册][r25]、[oasis7-node-wasm-metrics-monitor.test.py][r26]（同表首 `V-SUM`） |
+| [AC-1][r10] | [Build Timing](#obs-build) | canonical build 输出总耗时与阶段字段，schema 区分 `dry-run` | [实施验证手册][r25]（同表首 `V-BUILD`） |
+| [AC-2][r11] | [Executor](#obs-executor) | 三类 cache 路径与 compile/deserialize/instantiate/call/decode 耗时或桶 | [实施验证手册][r25]（同表首 `V-EXEC`） |
+| [AC-3][r12] | [Router](#obs-router) | 输出 prepared-hit、parse-fallback 与 regex-compile 计时/计数 | [实施验证手册][r25]、[m1_rule_move.rs][r28]（同表首 `V-ROUTER`） |
+| [AC-4][r13] | [Status Exposure](#obs-status) | `/v1/chain/status` 新增 `wasm` 段并复用共享 snapshot 语义 | [实施验证手册][r25]（同表首 `V-STATUS`） |
+| [AC-4][r13] | [设计原则](#obs-isolation) | timing 指标严禁写入世界状态或共识数据 | [实施验证手册][r25]（同表首 `V-ISO`） |
+| [AC-5][r14] | [Guardrails](#obs-capacity) | 默认禁含 `trace_id`/原始字节/无界 map；模块明细限 top-N 或 allowlist | [实施验证手册][r25]（同表首 `V-CAP`） |
+| [AC-6][r15] | [Executor](#obs-executor) | metrics lock 降级时模块主执行不因此失败 | [实施验证手册][r25]（同表首 `V-EXEC`） |
+| [AC-6][r15] | [Status Exposure](#obs-status) | 降级时 `degraded_reason` 显式说明 WASM metrics 不可用 | [实施验证手册][r25]（同表首 `V-STATUS`） |
+| [AC-7][r16] | [External Summary](#obs-summary) | summary 入口将累计快照转为窗口 delta、桶 p50/p95 与热点摘要 | [实施验证手册][r25]、[oasis7-node-wasm-metrics-monitor.test.py][r26]（同表首 `V-SUM`） |
+| [AC-8][r17] | [体系关系](#obs-relations) | 与 `TASK-WORLD_RUNTIME-060`、traffic snapshot 及 release-gate 模板兼容 | [实施验证手册][r25]、[oasis7-node-wasm-metrics-monitor.test.py][r26]（同表首 `V-REL`） |
+| [NFR-1][r18] | [Guardrails](#obs-capacity) | 默认 `/v1/chain/status.wasm` 保持 bounded cardinality | [实施验证手册][r25]（同表首 `V-CAP`） |
+| [NFR-2][r19] | [设计原则](#obs-isolation) | 观测仅限本地层，不改变 deterministic execution/replay | [实施验证手册][r25]（同表首 `V-ISO`） |
+| [NFR-3][r20] | [体系关系](#obs-relations) | 默认 instrumentation 对 release perf probe 额外开销目标 `<=10%` | [实施验证手册][r25]、[oasis7-node-wasm-metrics-monitor.test.py][r26]（同表首 `V-REL`） |
+| [NFR-4][r21] | [Guardrails](#obs-capacity) | 单次序列化预算：默认 `<=64 KiB`、开启 top-N 后 `<=128 KiB` | [实施验证手册][r25]（同表首 `V-CAP`） |
+| [NFR-5][r22] | [Build Timing](#obs-build) | 构建计时字段统一显式标注 `_ms` 单位 | [实施验证手册][r25]（同表首 `V-BUILD`） |
+| [NFR-5][r22] | [Runtime Snapshot](#obs-snapshot) | 运行时快照计时字段统一显式标注 `_ms` 单位 | [实施验证手册][r25]（同表首 `V-SNAP`） |
+| [NFR-6][r23] | [Guardrails](#obs-capacity) | 模块级明细默认上限 `<= top 10` 且禁含原始 payload | [实施验证手册][r25]（同表首 `V-CAP`） |
+| [PRD-WORLD_RUNTIME-037][r24] | [Module observe](#obs-module) | 模块级观测 runner、代表模块 spec、wrapper 检查与汇总契约 | [实施验证手册][r25]、[spec.rs][r27]、[m1_rule_move.rs][r28]（同表首 `V-MOD`） |
 
 现有partial/unrun来源：`crates/oasis7_wasm_executor/src/tests.rs`（output/fuel/memory/cache），`crates/oasis7_wasm_abi/tests/open_module_commands.rs`（legacy/envelope），`crates/oasis7_runtime/src/world/module_runtime_tests.rs`（metrics/due-preflight），`scripts/tests/oasis7-node-wasm-metrics-monitor.test.py`（window summary），`scripts/ci-verify-m1-wasm-summaries.py`（build对账）。这些不是新target receipt/migration/DC5已覆盖证据。GWSC [negative matrix](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-qa-negative-matrix) 接收全部17QA cases，[runtime scenarios](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-runtime-scenarios) 接收10组runtime；本页domain rows为具体输入/assertion分配。
 
 ## 12. 决策、长期风险与未决问题
 
 选择单authority typedtarget而非重复wire，是为避免scope/hash/版本漂移。已知风险是implementation缺失、proof不可读、U64/UTF8投影误读、递归hash与历史误作新候选证据；WASM/runtime/QA分别按本页case和runtimereceiver解除。触发器为新ABI/schedule/schema、trust epoch、activation或consumer变更；需重新冻结合同与专业联审。SC9八fullcells及activeLLM/provider API parity、真实desktop+narrow/headed证据保持产品/QAauthority，不因本页文档完成消除。
+
+[r1]: wasm-observability-timing-metrics.prd.md#sr2-domain-case-1
+[r2]: wasm-observability-timing-metrics.prd.md#sr2-domain-case-2
+[r3]: wasm-observability-timing-metrics.prd.md#sr2-domain-case-3
+[r4]: wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-1
+[r5]: wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-2
+[r6]: wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-3
+[r7]: wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-4
+[r8]: wasm-observability-timing-metrics.prd.md#sr2-obligation-sc-5
+[r9]: wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-036
+[r10]: wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-1
+[r11]: wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-2
+[r12]: wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-3
+[r13]: wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-4
+[r14]: wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-5
+[r15]: wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-6
+[r16]: wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-7
+[r17]: wasm-observability-timing-metrics.prd.md#sr2-obligation-ac-8
+[r18]: wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-1
+[r19]: wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-2
+[r20]: wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-3
+[r21]: wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-4
+[r22]: wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-5
+[r23]: wasm-observability-timing-metrics.prd.md#sr2-obligation-nfr-6
+[r24]: wasm-observability-timing-metrics.prd.md#sr2-obligation-prd-world_runtime-037
+[r25]: ../../../testing-manual.md
+[r26]: ../../../scripts/tests/oasis7-node-wasm-metrics-monitor.test.py
+[r27]: ../../../tools/wasm_module_observe/src/spec.rs
+[r28]: ../../../tools/wasm_module_observe/tests/m1_rule_move.rs

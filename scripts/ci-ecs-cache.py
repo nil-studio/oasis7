@@ -44,23 +44,12 @@ class _NativeCacheArchive:
             return Path(env_bin)
         if cls._BIN_CACHE is not None and cls._BIN_CACHE.is_file():
             return cls._BIN_CACHE
+        import importlib.util
         repo_root = Path(__file__).resolve().parent.parent
-        for ver in ('1.4.0', '1.3.0'):
-            cand = Path(f'/opt/oasis7-ci/{ver}/bin/oasis7-ci')
-            if cand.is_file():
-                cls._BIN_CACHE = cand
-                return cand
-        for prof in ('release', 'debug'):
-            cand = repo_root / 'tools' / 'oasis7-ci' / 'target' / prof / 'oasis7-ci'
-            if cand.is_file():
-                cls._BIN_CACHE = cand
-                return cand
-        manifest = repo_root / 'tools' / 'oasis7-ci' / 'Cargo.toml'
-        subprocess.run(
-            ['cargo', 'build', '--manifest-path', str(manifest), '--target-dir', str(repo_root / 'tools' / 'oasis7-ci' / 'target'), '--locked', '--offline'],
-            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-        )
-        cls._BIN_CACHE = repo_root / 'tools' / 'oasis7-ci' / 'target' / 'debug' / 'oasis7-ci'
+        spec = importlib.util.spec_from_file_location('_oasis7_bin_resolver', repo_root / 'scripts/governance/ci_gate/binary_resolver.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cls._BIN_CACHE = mod.resolve_policy_oasis7_ci_bin(repo_root)
         return cls._BIN_CACHE
 
     @classmethod

@@ -40,7 +40,7 @@ fn check_routes(
 }
 
 // The structural Simulator probe must not enforce execution policy.
-// Dark #8337: for the committed Host path after bootstrap separation.
+// dark: #8285 — for the committed Host path after bootstrap separation.
 #[allow(dead_code)]
 pub(super) fn check_paid_routes(
     routes: &wire::consensus_action_payload::CommittedRoutesV1,
@@ -54,7 +54,7 @@ pub(super) fn check_paid_routes(
 }
 
 // Bootstrap is separated by the caller. Keep the validated
-// records and classification together through Host policy (dark #8337).
+// records and classification together through Host policy (dark: #8285).
 #[allow(dead_code)]
 #[derive(Debug)]
 pub(super) enum RetainedBatchError {
@@ -62,7 +62,7 @@ pub(super) enum RetainedBatchError {
     Composition(CleanupBatchErrorV2),
 }
 
-// Dark #8337. No profile grant, clock selection or World mutation.
+// dark: #8285 — no profile grant, clock selection or World mutation.
 #[allow(dead_code)]
 pub(super) fn retain_host_catalog(
     inputs: &[oasis7_proto::memory_budget::ReservedValue<Vec<u8>>],

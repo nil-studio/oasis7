@@ -16,15 +16,15 @@ fn scan() -> StateScanBudget {
 
 fn context<'a>(
     memory: &'a MemoryBudget,
-    state: &'a oasis7_distfs::incremental_page_store::StatePageSession<'a>,
-    values: &'a oasis7_distfs::incremental_page_store::ValuePageSession<'a>,
+    state: &'a oasis7_distfs_incremental::incremental_page_store::StatePageSession<'a>,
+    values: &'a oasis7_distfs_incremental::incremental_page_store::ValuePageSession<'a>,
     io: &'a mut oasis7_formal_protocol::incremental_value::ValueIoBudget,
     key_work: &'a mut SemanticKeyBudget,
     scans: &'a mut [StateScanBudget; RUNTIME_ARTIFACT_RESOURCES_SCAN_DEPTH_V1],
 ) -> RuntimeArtifactResourcesReadContextV1<
     'a,
-    oasis7_distfs::incremental_page_store::StatePageSession<'a>,
-    oasis7_distfs::incremental_page_store::ValuePageSession<'a>,
+    oasis7_distfs_incremental::incremental_page_store::StatePageSession<'a>,
+    oasis7_distfs_incremental::incremental_page_store::ValuePageSession<'a>,
     impl FnMut() -> Option<ValueTreeError> + 'a,
     impl FnMut() -> bool + 'a,
 > {

@@ -1,15 +1,18 @@
-//! Shared Cargo `target/` filesystem metadata, SHA-256, tree walk, and copy utilities
-//! for `cargo_target_cache` and `cargo_target_restore` (`R1`, `R2`).
+//! Shared Cargo `target/` filesystem metadata, SHA-256, tree walk, atomic staging,
+//! and `std::thread::scope` bounded multi-core helpers (`R1`, `R2`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::sha256::Sha256;
+use crate::sha256::{Sha256, digest_to_hex};
+
+static STAGING_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileMeta {
@@ -32,6 +35,203 @@ pub struct RecordedFile {
 pub struct DirMeta {
     pub mode: u32,
     pub mtime_ns: i64,
+}
+
+#[must_use]
+pub fn next_staging_nonce() -> u64 {
+    STAGING_SEQ.fetch_add(1, Ordering::Relaxed)
+}
+
+#[must_use]
+pub fn bounded_worker_count(items: usize, requested_jobs: Option<usize>) -> usize {
+    if items <= 1 {
+        return 1;
+    }
+    let hw = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1)
+        .clamp(1, 8);
+    let target = match requested_jobs {
+        Some(0) | None => hw,
+        Some(n) => n.clamp(1, 16),
+    };
+    target.min(items)
+}
+
+pub fn parallel_map_try<T, R, F>(
+    items: &[T],
+    requested_jobs: Option<usize>,
+    worker_fn: F,
+) -> Result<Vec<R>, String>
+where
+    T: Sync,
+    R: Send,
+    F: Fn(&T) -> Result<R, String> + Sync,
+{
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
+    let workers = bounded_worker_count(items.len(), requested_jobs);
+    if workers <= 1 {
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            out.push(worker_fn(item)?);
+        }
+        return Ok(out);
+    }
+
+    let next_idx = AtomicUsize::new(0);
+    let failed = AtomicBool::new(false);
+    let first_err: Mutex<Option<String>> = Mutex::new(None);
+
+    let partials: Vec<Vec<(usize, R)>> = std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(workers);
+        for _ in 0..workers {
+            handles.push(scope.spawn(|| {
+                let mut local = Vec::new();
+                loop {
+                    if failed.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                    if idx >= items.len() {
+                        break;
+                    }
+                    match worker_fn(&items[idx]) {
+                        Ok(val) => local.push((idx, val)),
+                        Err(err) => {
+                            failed.store(true, Ordering::Relaxed);
+                            if let Ok(mut slot) = first_err.lock()
+                                && slot.is_none()
+                            {
+                                *slot = Some(err);
+                            }
+                            break;
+                        }
+                    }
+                }
+                local
+            }));
+        }
+        let mut collected = Vec::with_capacity(workers);
+        for h in handles {
+            match h.join() {
+                Ok(vec) => collected.push(vec),
+                Err(_) => {
+                    failed.store(true, Ordering::Relaxed);
+                    if let Ok(mut slot) = first_err.lock()
+                        && slot.is_none()
+                    {
+                        *slot = Some("parallel worker thread panicked".to_string());
+                    }
+                }
+            }
+        }
+        collected
+    });
+
+    if let Some(err) = first_err.into_inner().unwrap_or(None) {
+        return Err(err);
+    }
+    let mut flat: Vec<(usize, R)> = Vec::with_capacity(items.len());
+    for part in partials {
+        flat.extend(part);
+    }
+    flat.sort_by_key(|(idx, _)| *idx);
+    if flat.len() != items.len() {
+        return Err("parallel worker pool terminated with incomplete results".to_string());
+    }
+    Ok(flat.into_iter().map(|(_, val)| val).collect())
+}
+
+pub fn create_sibling_temp_dir(target_dir: &Path, label: &str) -> Result<PathBuf, String> {
+    let parent = target_dir
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| format!("target directory '{}' has no parent", target_dir.display()))?;
+    if parent.exists() {
+        let pm = fs::symlink_metadata(parent)
+            .map_err(|e| format!("cannot stat parent '{}': {e}", parent.display()))?;
+        if pm.file_type().is_symlink() || !pm.file_type().is_dir() {
+            return Err(format!(
+                "staging parent '{}' must be a real non-symlink directory",
+                parent.display()
+            ));
+        }
+    } else {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create parent '{}': {e}", parent.display()))?;
+    }
+    let base_name = target_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("cache");
+    let pid = std::process::id();
+    for _ in 0..16 {
+        let cand = parent.join(format!(
+            ".{base_name}.{label}.{pid}.{}.{}",
+            now_epoch_ns(),
+            next_staging_nonce()
+        ));
+        match fs::create_dir(&cand) {
+            Ok(()) => return Ok(cand),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(format!(
+                    "cannot create sibling staging dir '{}': {e}",
+                    cand.display()
+                ));
+            }
+        }
+    }
+    Err(format!(
+        "exhausted retries creating sibling staging dir in '{}'",
+        parent.display()
+    ))
+}
+
+pub fn atomic_swap_staged_dir(staged_dir: &Path, target_dir: &Path) -> Result<(), String> {
+    if let Ok(meta) = fs::symlink_metadata(target_dir) {
+        if meta.file_type().is_symlink() {
+            return Err("cache staging directory is a symlink".to_string());
+        }
+        let parent = target_dir
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .ok_or_else(|| format!("target directory '{}' has no parent", target_dir.display()))?;
+        let base_name = target_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("cache");
+        let backup = parent.join(format!(
+            ".{base_name}.old.{}.{}.{}",
+            std::process::id(),
+            now_epoch_ns(),
+            next_staging_nonce()
+        ));
+        fs::rename(target_dir, &backup).map_err(|e| {
+            format!(
+                "cannot move previous directory '{}' aside: {e}",
+                target_dir.display()
+            )
+        })?;
+        if let Err(err) = fs::rename(staged_dir, target_dir) {
+            let _ = fs::rename(&backup, target_dir);
+            return Err(format!(
+                "cannot finalize staged directory '{}': {err}",
+                target_dir.display()
+            ));
+        }
+        let _ = fs::remove_dir_all(&backup);
+        Ok(())
+    } else {
+        fs::rename(staged_dir, target_dir).map_err(|e| {
+            format!(
+                "cannot finalize staged directory '{}': {e}",
+                target_dir.display()
+            )
+        })
+    }
 }
 
 pub fn now_epoch_ns() -> i64 {
@@ -132,20 +332,14 @@ pub fn file_sha256_hex(path: &Path) -> Result<String, String> {
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
-        let n = f
-            .read(&mut buf)
-            .map_err(|e| format!("read error on '{}': {e}", path.display()))?;
-        if n == 0 {
-            break;
+        match f.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => hasher.update(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(format!("read error on '{}': {e}", path.display())),
         }
-        hasher.update(&buf[..n]);
     }
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(64);
-    for b in digest {
-        let _ = write!(hex, "{b:02x}");
-    }
-    Ok(hex)
+    Ok(digest_to_hex(&hasher.finalize()))
 }
 
 pub type WalkTreeMaps = (BTreeMap<String, FileMeta>, BTreeMap<String, FileMeta>);
@@ -242,20 +436,21 @@ pub fn snapshot_inputs(
     excluded_paths: &BTreeSet<String>,
 ) -> Result<BTreeMap<String, RecordedFile>, String> {
     let (files, _) = walk_tree(root, &[".git", "target"], excluded_paths)?;
-    let mut out = BTreeMap::new();
-    for (name, meta) in files {
-        let sha256 = file_sha256_hex(&root.join(&name))?;
-        out.insert(
-            name,
+    let entries: Vec<(String, FileMeta)> = files.into_iter().collect();
+    let jobs = if entries.len() >= 4 { None } else { Some(1) };
+    let hashed = parallel_map_try(&entries, jobs, |(name, meta)| {
+        let sha256 = file_sha256_hex(&root.join(name))?;
+        Ok((
+            name.clone(),
             RecordedFile {
                 bytes: meta.bytes,
                 mode: meta.mode,
                 mtime_ns: meta.mtime_ns,
                 sha256,
             },
-        );
-    }
-    Ok(out)
+        ))
+    })?;
+    Ok(hashed.into_iter().collect())
 }
 
 pub fn validate_cache_location(
@@ -341,6 +536,7 @@ pub fn copy_cache_tree(
     inodes_src: &BTreeMap<String, (u64, u64)>,
 ) -> Result<(), String> {
     let mut written: Vec<PathBuf> = Vec::new();
+    let mut deferred_source_unlinks: Vec<PathBuf> = Vec::new();
     let mut copied_inodes: BTreeMap<(u64, u64), PathBuf> = BTreeMap::new();
     let res: Result<(), String> = (|| {
         for name in dirs.keys() {
@@ -366,11 +562,15 @@ pub fn copy_cache_tree(
             {
                 fs::hard_link(prev, &dst_p)
                     .map_err(|e| format!("cannot hardlink '{}': {e}", dst_p.display()))?;
+                if consume_source {
+                    deferred_source_unlinks.push(src_p);
+                }
             } else {
                 if consume_source {
                     if fs::rename(&src_p, &dst_p).is_err() {
                         fs::copy(&src_p, &dst_p)
                             .map_err(|e| format!("cannot copy '{}': {e}", src_p.display()))?;
+                        deferred_source_unlinks.push(src_p);
                     }
                 } else {
                     fs::copy(&src_p, &dst_p)
@@ -395,12 +595,20 @@ pub fn copy_cache_tree(
         }
         Ok(())
     })();
-    if res.is_err() {
-        for p in written {
-            let _ = fs::remove_file(p);
+    match res {
+        Ok(()) => {
+            for src_p in deferred_source_unlinks {
+                let _ = fs::remove_file(src_p);
+            }
+            Ok(())
+        }
+        Err(err) => {
+            for p in written {
+                let _ = fs::remove_file(p);
+            }
+            Err(err)
         }
     }
-    res
 }
 
 pub(crate) fn match_unit_hash_suffix(file_name: &str, target_name: &str) -> Option<String> {
@@ -431,4 +639,55 @@ pub(crate) fn relative_to_target(root: &Path, target: &Path, raw: &str) -> Resul
     let name = path_to_posix(rel);
     validate_cache_path(target, &name)?;
     Ok(name)
+}
+
+fn copy_path_preserve_all(src: &Path, dst: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(src).map_err(|e| format!("cannot stat '{}': {e}", src.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("refusing to copy symlink '{}'", src.display()));
+    }
+    let mode = meta.permissions().mode() & 0o777;
+    let mtime_ns = metadata_mtime_ns(&meta);
+    if meta.is_dir() {
+        fs::create_dir_all(dst).map_err(|e| format!("cannot create backup dir '{}': {e}", dst.display()))?;
+        for ent in fs::read_dir(src).map_err(|e| format!("cannot read dir '{}': {e}", src.display()))? {
+            let ent = ent.map_err(|e| format!("dir entry error: {e}"))?;
+            copy_path_preserve_all(&ent.path(), &dst.join(ent.file_name()))?;
+        }
+        fs::set_permissions(dst, fs::Permissions::from_mode(mode)).map_err(|e| format!("cannot chmod '{}': {e}", dst.display()))?;
+        let _ = set_dir_mtime_ns(dst, mtime_ns);
+        Ok(())
+    } else if meta.is_file() {
+        fs::copy(src, dst).map_err(|e| format!("cannot copy '{}': {e}", src.display()))?;
+        fs::set_permissions(dst, fs::Permissions::from_mode(mode)).map_err(|e| format!("cannot chmod '{}': {e}", dst.display()))?;
+        let _ = set_mtime_ns(dst, mtime_ns);
+        Ok(())
+    } else {
+        Err(format!("unsupported non-regular file '{}'", src.display()))
+    }
+}
+
+pub fn move_path_preserve(src: &Path, dst: &Path) -> Result<(), String> {
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("cannot create backup parent '{}': {e}", parent.display()))?;
+    }
+    if fs::rename(src, dst).is_ok() {
+        return Ok(());
+    }
+    let is_dir = fs::symlink_metadata(src)
+        .map_err(|e| format!("cannot stat '{}': {e}", src.display()))?
+        .is_dir();
+    if let Err(err) = copy_path_preserve_all(src, dst) {
+        if is_dir {
+            let _ = fs::remove_dir_all(dst);
+        } else {
+            let _ = fs::remove_file(dst);
+        }
+        return Err(err);
+    }
+    if is_dir {
+        fs::remove_dir_all(src).map_err(|e| format!("cannot remove original dir '{}': {e}", src.display()))
+    } else {
+        fs::remove_file(src).map_err(|e| format!("cannot remove original file '{}': {e}", src.display()))
+    }
 }

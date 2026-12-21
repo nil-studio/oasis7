@@ -133,7 +133,7 @@ pub fn qualify_ordinary(
     // Match the bounded, all-optional GEN cold-read fixture: this shared
     // family qualification reads every original Cognition JSON body, not just
     // the selected DelegationGrants child.
-    let bounded_physical = oasis7_distfs::incremental_page_store::PageIoBudget {
+    let bounded_physical = oasis7_distfs_incremental::incremental_page_store::PageIoBudget {
         reads_remaining: 3_000_000,
         ..physical()
     };

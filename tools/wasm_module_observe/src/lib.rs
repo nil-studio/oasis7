@@ -1,10 +1,17 @@
 mod report;
+pub mod rule_plan_bench_summary;
 mod spec;
 
 pub use report::{
     CaseActualSummary, CaseResultSummary, ExecutorMetricsDelta, FailedObserveSummary,
     ObserveFailureSummary, ObserveSummary, PerfStats, RouterMetricsDelta, RouterProbeResultSummary,
     render_markdown,
+};
+pub use rule_plan_bench_summary::{
+    RULE_PLAN_BENCH_SCHEMA_V1, RulePlanBenchEnvironmentV1, RulePlanBenchRssSampleV1,
+    RulePlanBenchScenarioInputV1, RulePlanFullTickBenchmarkReportV1, RulePlanFullTickSummaryV1,
+    RulePlanScenarioSummaryV1, SummarizeRulePlanBenchRequest, render_rule_plan_summary_markdown,
+    run_summarize_rule_plan_bench, summarize_rule_plan_benchmark,
 };
 pub use spec::{
     CaseExpectationSpec, CaseRequestSpec, ExpectedEmitSpec, ModuleObserveSpec, ObserveCaseSpec,

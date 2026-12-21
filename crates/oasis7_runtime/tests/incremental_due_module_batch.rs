@@ -1,6 +1,8 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
 //! Real page-store query proof, not a complete World/authority activation.
-use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageCompression, PageIoBudget};
+use oasis7_distfs_incremental::incremental_page_store::{
+    IncrementalPageStore, PageCompression, PageIoBudget,
+};
 use oasis7_formal_protocol::{
     incremental_execution::{
         AuthorityBinding, ExecutionParent, ExecutionTransaction, RootSetV1, TransactionLimits,

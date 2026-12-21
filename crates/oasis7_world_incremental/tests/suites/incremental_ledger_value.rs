@@ -1,4 +1,6 @@
-use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageCompression, PageIoBudget};
+use oasis7_distfs_incremental::incremental_page_store::{
+    IncrementalPageStore, PageCompression, PageIoBudget,
+};
 use oasis7_formal_protocol::incremental_value::{
     ValueIoBudget, ValueReadContext, ValueStreamWriter,
 };

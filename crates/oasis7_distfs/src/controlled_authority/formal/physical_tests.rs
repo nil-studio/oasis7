@@ -116,7 +116,10 @@ fn exact_bytes_and_cross_frame_range_survive_restart() {
             o.1[offset as usize..(offset as usize + limit as usize).min(o.1.len())]
         );
     }
-    assert!(read_range(&f.0.join(&o.0), &o.0, 200001, 1).is_err());
+    assert_eq!(
+        read_range(&f.0.join(&o.0), &o.0, 200001, 1).unwrap_err(),
+        FormalError::Invalid("physical logical range offset".into())
+    );
 }
 #[test]
 fn pack_aliases_share_recipe_and_frames_and_corruption_never_falls_back() {
@@ -147,7 +150,10 @@ fn pack_aliases_share_recipe_and_frames_and_corruption_never_falls_back() {
         .unwrap()
         .unwrap();
     fs::write(f.0.join(FRAMES).join(&recipe.frames[0].stored), b"broken").unwrap();
-    assert!(read_object(&f.0.join(&objects[0].0), &objects[0].0, false).is_err());
+    assert_eq!(
+        read_object(&f.0.join(&objects[0].0), &objects[0].0, false).unwrap_err(),
+        FormalError::Invalid("physical stored checksum".into())
+    );
 }
 #[test]
 fn explicit_selector_avoids_raw_magic_ambiguity_and_rejects_alias_substitution() {
@@ -164,7 +170,10 @@ fn explicit_selector_avoids_raw_magic_ambiguity_and_rejects_alias_substitution()
     assert!(persist(&f.0, std::slice::from_ref(&o)).unwrap());
     assert!(!f.0.join(&o.0).exists());
     fs::write(f.0.join(&o.0), &o.1).unwrap();
-    assert!(read_object(&f.0.join(&o.0), &o.0, false).is_err());
+    assert_eq!(
+        read_object(&f.0.join(&o.0), &o.0, false).unwrap_err(),
+        FormalError::Invalid("physical ambiguous canonical alias changed".into())
+    );
 }
 #[test]
 fn small_raw_and_duplicate_frames_do_not_grow_redundant_payload() {
@@ -193,7 +202,10 @@ fn private_frame_selector_and_alias_interruptions_recover_exact_batch_on_reopen_
         let mut objects = vec![object(vec![31; 100000]), object(vec![32; 100000])];
         objects.sort_by(|a, b| a.0.cmp(&b.0));
         publication::fail_at(stage);
-        assert!(persist(&fixture.0, &objects).is_err());
+        assert!(matches!(
+            persist(&fixture.0, &objects),
+            Err(FormalError::Io(_) | FormalError::Invalid(_))
+        ));
         initialize(&fixture.0).unwrap();
         // Retry can be a strict subset of the interrupted batch.
         assert!(persist(&fixture.0, &objects[..1]).unwrap());
@@ -221,23 +233,38 @@ fn physical_recipe_descriptor_bitrot_rejects_range_without_full_logical_decode()
     let last = bytes.len() - 1;
     bytes[last] ^= 1;
     fs::write(&selected, bytes).unwrap();
-    assert!(read_range(&f.0.join(&value.0), &value.0, 0, 1).is_err());
-    assert!(read_object(&f.0.join(&value.0), &value.0, false).is_err());
+    assert!(matches!(
+        read_range(&f.0.join(&value.0), &value.0, 0, 1),
+        Err(FormalError::Invalid(reason)) if reason.contains("physical recipe")
+    ));
+    assert!(matches!(
+        read_object(&f.0.join(&value.0), &value.0, false),
+        Err(FormalError::Invalid(reason)) if reason.contains("physical recipe")
+    ));
 }
 
 #[test]
 fn enabled_store_never_recreates_missing_fixed_fence_or_retention_head() {
     let fixture = Fixture::new();
     fs::remove_file(fixture.0.join(GUARD)).unwrap();
-    assert!(initialize(&fixture.0).is_err());
+    assert_eq!(
+        initialize(&fixture.0).unwrap_err(),
+        FormalError::Invalid("enabled physical store lost its fixed fence".into())
+    );
     assert!(!fixture.0.join(GUARD).exists());
     let fixture = Fixture::new();
     fs::remove_file(fixture.0.join(PUBLICATION_GUARD)).unwrap();
-    assert!(initialize(&fixture.0).is_err());
+    assert_eq!(
+        initialize(&fixture.0).unwrap_err(),
+        FormalError::Invalid("enabled physical store lost its fixed fence".into())
+    );
     assert!(!fixture.0.join(PUBLICATION_GUARD).exists());
     let fixture = Fixture::new();
     fs::remove_file(fixture.0.join(".retained-logical-v1").join("head.cbor")).unwrap();
-    assert!(initialize(&fixture.0).is_err());
+    assert!(matches!(
+        initialize(&fixture.0),
+        Err(FormalError::Io(_) | FormalError::Invalid(_))
+    ));
     assert!(
         !fixture
             .0
@@ -282,16 +309,19 @@ fn independent_readback_amortizes_recipe_sync_but_never_caches_logical_verificat
         b"corrupt",
     )
     .unwrap();
-    assert!(
+    assert!(matches!(
         super::super::business_pack::read_object_durable_once(
             &fixture.0.join(&values[0].0),
             &values[0].0,
             &markers
-        )
-        .is_err()
-    );
+        ),
+        Err(FormalError::Invalid(reason)) if reason.contains("physical") || reason.contains("checksum")
+    ));
     assert!(
-        persist(&fixture.0, &values).is_err(),
+        matches!(
+            persist(&fixture.0, &values),
+            Err(FormalError::Invalid(reason)) if reason.contains("physical") || reason.contains("checksum")
+        ),
         "new publication cannot reuse prior readback evidence after corruption"
     );
 }
@@ -303,10 +333,16 @@ fn long_reader_allows_serialized_immutable_append_but_fences_retirement() {
     let value = object(vec![101; 100000]);
     let writer = publication_guard(&fixture.0).unwrap();
     assert!(
-        publication_guard(&fixture.0).is_err(),
+        matches!(
+            publication_guard(&fixture.0),
+            Err(FormalError::Conflict(reason)) if reason == "physical publication busy"
+        ),
         "two publishers must not overlap"
     );
-    assert!(pin(&fixture.0, true).is_err());
+    assert!(matches!(
+        pin(&fixture.0, true),
+        Err(FormalError::Conflict(reason)) if reason.contains("physical reader/writer lease busy")
+    ));
     assert!(persist_guarded(&fixture.0, std::slice::from_ref(&value), &writer).unwrap());
     drop(writer);
     // The legacy/raw fallback and retention ledger use the SAME writer fence.
@@ -324,7 +360,10 @@ fn long_reader_allows_serialized_immutable_append_but_fences_retirement() {
         Some(raw.1)
     );
     initialize(&fixture.0).unwrap();
-    assert!(pin(&fixture.0, true).is_err());
+    assert!(matches!(
+        pin(&fixture.0, true),
+        Err(FormalError::Conflict(reason)) if reason.contains("physical reader/writer lease busy")
+    ));
     drop(reader);
     assert!(pin(&fixture.0, true).is_ok());
 }
@@ -351,7 +390,10 @@ fn parsed_recipe_cache_rechecks_current_bytes_and_touched_frames_after_same_inod
     let mut file = OpenOptions::new().write(true).open(&selected).unwrap();
     file.write_all(&encoded).unwrap();
     file.sync_all().unwrap();
-    assert!(read_object(&fixture.0.join(&values[0].0), &values[0].0, false).is_err());
+    assert!(matches!(
+        read_object(&fixture.0.join(&values[0].0), &values[0].0, false),
+        Err(FormalError::Invalid(reason)) if reason.contains("physical recipe")
+    ));
     drop(file);
     fs::write(&selected, &original).unwrap();
     let (_, parsed) = selector(&fixture.0.join(&values[0].0), &values[0].0)
@@ -361,7 +403,10 @@ fn parsed_recipe_cache_rechecks_current_bytes_and_touched_frames_after_same_inod
     let mut bytes = fs::read(&frame).unwrap();
     bytes[0] ^= 1;
     fs::write(frame, bytes).unwrap();
-    assert!(read_object(&fixture.0.join(&values[0].0), &values[0].0, false).is_err());
+    assert_eq!(
+        read_object(&fixture.0.join(&values[0].0), &values[0].0, false).unwrap_err(),
+        FormalError::Invalid("physical stored checksum".into())
+    );
 }
 
 #[test]

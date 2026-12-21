@@ -1,6 +1,6 @@
 # Viewer Pixel World Semantic Positioning 详细设计
 
-### 2.1 需求承接与分配表
+## 2.1 需求承接与分配表
 
 | 上游 requirement / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 未覆盖范围 |
 | --- | --- | --- | --- | --- |

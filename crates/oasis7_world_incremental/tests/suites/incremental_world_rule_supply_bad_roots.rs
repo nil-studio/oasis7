@@ -1,4 +1,4 @@
-use oasis7_distfs::incremental_page_store::{
+use oasis7_distfs_incremental::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget, PageStoreError,
 };
 use oasis7_formal_protocol::{
@@ -101,8 +101,8 @@ macro_rules! fixed {
     };
 }
 enum TieredWriter<'a> {
-    Buffered(oasis7_distfs::incremental_page_store::BufferedPageWriter<'a>),
-    Session(oasis7_distfs::incremental_page_store::ValuePageSession<'a>),
+    Buffered(oasis7_distfs_incremental::incremental_page_store::BufferedPageWriter<'a>),
+    Session(oasis7_distfs_incremental::incremental_page_store::ValuePageSession<'a>),
 }
 impl TieredWriter<'_> {
     fn finish(self) {

@@ -49,9 +49,7 @@ fn runtime_live_run_accepts_probe_while_viewer_session_is_open() {
 
 #[test]
 fn runtime_live_minimal_session_contracts_cover_default_snapshot_hello_and_events_subscription() {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = lock_shared_script_minimal_server();
 
     {
         let mut session = RuntimeLiveSession::new();

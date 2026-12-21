@@ -15,11 +15,12 @@ use crate::cache_archive_tar::{
 };
 use crate::json_lite::{JsonValue, jput, jput_str, parse_json_strict};
 use crate::sha256::{Sha256, sha256_hex};
+use crate::cargo_target_fs::{file_sha256_hex, next_staging_nonce, now_epoch_ns, parallel_map_try};
 use crate::test_bundle::{
     BundleCliArgs, MAX_BUNDLE_JSON_BYTES, apply_file_mode, emit_cli_json_result,
     ensure_real_directory, finalize_sha256_hex, is_executable_mode, is_hex64, is_safe_token,
     jarr_strs, prepare_checked_output_path, resolve_checked_existing_path, sha256_file_and_size,
-    test_bundle_usage, validate_rel_bundle_path,
+    stat_regular_file_size_and_mode, test_bundle_usage, validate_rel_bundle_path,
 };
 use crate::test_bundle_partition::{
     BinaryRecord, ParsedBundle, TestBundlePolicy, base_ordinary_items, load_manifest_plan_policy,
@@ -356,20 +357,21 @@ fn stream_ustar_archive<W: Write>(
         if let Some(canon_name) = seen_identities.get(&ident)
             && canon_name.len() <= 100
         {
+            if file_sha256_hex(&item.disk_path)? != item.sha256 {
+                return Err(format!("bundle file '{}' failed sha256 check while packing", item.rel_path));
+            }
             let hdr = build_ustar_entry_header(&item.rel_path, 0, item.mode, Some(canon_name))?;
             writer.write_all(&hdr).map_err(|e| format!("tar write error: {e}"))?;
             consumed += TAR_BLOCKSIZE as u64;
             continue;
         }
-        if item.rel_path.len() <= 100 {
-            seen_identities.insert(ident, item.rel_path.clone());
-        }
         let hdr = build_ustar_entry_header(&item.rel_path, item.bytes, item.mode, None)?;
         writer.write_all(&hdr).map_err(|e| format!("tar write error: {e}"))?;
         let mut f = File::open(&item.disk_path).map_err(|e| format!("cannot open '{}': {e}", item.disk_path.display()))?;
         let (mut hasher, mut copied) = (Sha256::new(), 0u64);
-        loop {
-            match f.read(&mut buf) {
+        while copied < item.bytes {
+            let want = usize::try_from((item.bytes - copied).min(buf.len() as u64)).unwrap_or(buf.len());
+            match f.read(&mut buf[..want]) {
                 Ok(0) => break,
                 Ok(n) => {
                     writer.write_all(&buf[..n]).map_err(|e| format!("tar write error: {e}"))?;
@@ -380,8 +382,13 @@ fn stream_ustar_archive<W: Write>(
                 Err(e) => return Err(format!("read error on '{}': {e}", item.disk_path.display())),
             }
         }
-        if copied != item.bytes || finalize_sha256_hex(hasher) != item.sha256 {
-            return Err(format!("artifact '{}' changed while packing", item.rel_path));
+        let mut extra = [0u8; 1];
+        let grew = f.read(&mut extra).map_err(|e| format!("read error on '{}': {e}", item.disk_path.display()))? > 0;
+        if grew || copied != item.bytes || finalize_sha256_hex(hasher) != item.sha256 {
+            return Err(format!("bundle file '{}' failed sha256 or size check while packing", item.rel_path));
+        }
+        if item.rel_path.len() <= 100 {
+            seen_identities.insert(ident, item.rel_path.clone());
         }
         consumed += (TAR_BLOCKSIZE as u64) + item.bytes + write_tar_padding(writer, item.bytes)?;
     }
@@ -389,25 +396,22 @@ fn stream_ustar_archive<W: Write>(
     Ok(raw_bytes)
 }
 
-fn write_compressed_delivery_archive(
+fn stage_compressed_delivery_archive(
     archive_path: &Path,
     codec: ArchiveCodec,
     metadata_files: &[(&str, &[u8])],
     payload_files: &[VerifiedPayloadSource],
-) -> Result<(u64, u64, f64), String> {
+) -> Result<(PathBuf, u64, u64, f64), String> {
     let meta_names: BTreeSet<&str> = metadata_files.iter().map(|(n, _)| *n).collect();
     if payload_files.iter().any(|p| meta_names.contains(p.rel_path.as_str())) {
         return Err("delivery payload overlaps archive metadata".to_string());
     }
-    if let Some(parent) = archive_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent).map_err(|e| format!("cannot create '{}': {e}", parent.display()))?;
-    }
     let pending = archive_path.with_file_name(format!(
-        ".{}.{}.pending",
+        ".{}.{}.{}.{}.pending",
         archive_path.file_name().and_then(|s| s.to_str()).unwrap_or("delivery"),
-        std::process::id()
+        std::process::id(),
+        now_epoch_ns(),
+        next_staging_nonce()
     ));
     let started = Instant::now();
 
@@ -465,17 +469,24 @@ fn write_compressed_delivery_archive(
                 rb
             }
         };
-        fs::rename(&pending, archive_path)
-            .map_err(|e| format!("failed to finalize archive '{}': {e}", archive_path.display()))?;
         Ok(raw_bytes)
     })();
 
-    if res.is_err() {
-        let _ = fs::remove_file(&pending);
-    }
-    let raw_bytes = res?;
-    let compressed_bytes = fs::metadata(archive_path).map_err(|e| format!("cannot stat archive: {e}"))?.len();
-    Ok((raw_bytes, compressed_bytes, started.elapsed().as_secs_f64()))
+    let raw_bytes = match res {
+        Ok(rb) => rb,
+        Err(err) => {
+            let _ = fs::remove_file(&pending);
+            return Err(err);
+        }
+    };
+    let compressed_bytes = match fs::metadata(&pending) {
+        Ok(m) => m.len(),
+        Err(e) => {
+            let _ = fs::remove_file(&pending);
+            return Err(format!("cannot stat staged archive: {e}"));
+        }
+    };
+    Ok((pending, raw_bytes, compressed_bytes, started.elapsed().as_secs_f64()))
 }
 
 enum ArchiveReader {
@@ -636,6 +647,18 @@ pub fn pack_delivery_archives(
     codec: ArchiveCodec,
     diagnostic: bool,
 ) -> Result<JsonValue, String> {
+    pack_delivery_archives_with_jobs(bundle_dir, out_dir, plan_file, policy_file, codec, diagnostic, None)
+}
+
+pub fn pack_delivery_archives_with_jobs(
+    bundle_dir: &Path,
+    out_dir: &Path,
+    plan_file: Option<&Path>,
+    policy_file: Option<&Path>,
+    codec: ArchiveCodec,
+    diagnostic: bool,
+    requested_jobs: Option<usize>,
+) -> Result<JsonValue, String> {
     let ctx = load_manifest_plan_policy(None, Some(bundle_dir), plan_file, policy_file, "pack-delivery")?;
     let (parsed_bundle, plan_obj, policy) = (ctx.bundle, ctx.plan, ctx.policy);
     let deliv = compute_delivery_layout(&parsed_bundle, plan_obj.as_ref(), &policy, diagnostic)?;
@@ -647,10 +670,7 @@ pub fn pack_delivery_archives(
         let mut list = Vec::with_capacity(fmap.len());
         for (rel_path, expected_sha) in fmap {
             let disk_p = resolve_checked_existing_path(bundle_dir, rel_path)?;
-            let (actual_sha, actual_bytes, actual_mode) = sha256_file_and_size(&disk_p)?;
-            if &actual_sha != expected_sha {
-                return Err(format!("bundle file '{rel_path}' failed sha256 check before packing"));
-            }
+            let (actual_bytes, actual_mode) = stat_regular_file_size_and_mode(&disk_p)?;
             if let Some(bin_rec) = bin_by_path.get(rel_path.as_str())
                 && ((bin_rec.bytes > 0 && actual_bytes != bin_rec.bytes) || !is_executable_mode(actual_mode))
             {
@@ -675,37 +695,80 @@ pub fn pack_delivery_archives(
     fs::create_dir_all(out_dir).map_err(|e| format!("cannot create '{}': {e}", out_dir.display()))?;
     ensure_real_directory(out_dir, "delivery output directory")?;
 
-    let (mut archives_rep, mut producer_compressed) = (BTreeMap::new(), 0u64);
     let mut roles = vec!["common".to_string()];
     roles.extend(deliv.partitions.iter().cloned());
-
+    let delivery_json_final = out_dir.join("delivery.json");
+    if fs::symlink_metadata(&delivery_json_final).is_ok() {
+        return Err(format!("refusing to overwrite existing delivery manifest '{}'", delivery_json_final.display()));
+    }
     for role in &roles {
-        let receipt_val = build_delivery_receipt(&parent_sha, role, &deliv.layout[role], diagnostic);
-        let mut receipt_text = receipt_val.to_pretty_json();
-        receipt_text.push('\n');
-        let receipt_bytes = receipt_text.into_bytes();
-        let receipt_name = if role == "common" { policy.receipt_names.0.as_str() } else { policy.receipt_names.1.as_str() };
-        let meta_entries: Vec<(&str, &[u8])> = if role == "common" {
-            vec![("manifest.json", parent_bytes.as_slice()), (receipt_name, receipt_bytes.as_slice())]
-        } else {
-            vec![(receipt_name, receipt_bytes.as_slice())]
-        };
-
         let archive_file = out_dir.join(format!("{role}.{}", codec.extension()));
         if fs::symlink_metadata(&archive_file).is_ok() {
             return Err(format!("refusing to overwrite existing archive '{}'", archive_file.display()));
         }
-        let (raw_b, comp_b, elapsed) =
-            write_compressed_delivery_archive(&archive_file, codec, &meta_entries, &verified_by_role[role])?;
-        producer_compressed = producer_compressed.saturating_add(comp_b);
+    }
 
-        let mut row = receipt_val.as_object().unwrap().clone();
+    struct RolePackTask {
+        role: String,
+        archive_file: PathBuf,
+        receipt_val: JsonValue,
+        receipt_bytes: Vec<u8>,
+        receipt_name: String,
+    }
+    let tasks: Vec<RolePackTask> = roles
+        .iter()
+        .map(|role| {
+            let receipt_val = build_delivery_receipt(&parent_sha, role, &deliv.layout[role], diagnostic);
+            let mut receipt_text = receipt_val.to_pretty_json();
+            receipt_text.push('\n');
+            let receipt_name = if role == "common" { policy.receipt_names.0.clone() } else { policy.receipt_names.1.clone() };
+            RolePackTask {
+                role: role.clone(),
+                archive_file: out_dir.join(format!("{role}.{}", codec.extension())),
+                receipt_val,
+                receipt_bytes: receipt_text.into_bytes(),
+                receipt_name,
+            }
+        })
+        .collect();
+
+    let staged_paths = std::sync::Mutex::new(Vec::<PathBuf>::new());
+    let packed_roles = match parallel_map_try(&tasks, requested_jobs, |task| {
+        let meta_entries: Vec<(&str, &[u8])> = if task.role == "common" {
+            vec![("manifest.json", parent_bytes.as_slice()), (task.receipt_name.as_str(), task.receipt_bytes.as_slice())]
+        } else {
+            vec![(task.receipt_name.as_str(), task.receipt_bytes.as_slice())]
+        };
+        let (pending, raw_b, comp_b, elapsed) =
+            stage_compressed_delivery_archive(&task.archive_file, codec, &meta_entries, &verified_by_role[&task.role])?;
+        if let Ok(mut guard) = staged_paths.lock() {
+            guard.push(pending.clone());
+        }
+        let mut row = task.receipt_val.as_object().unwrap().clone();
         jput_str(&mut row, "codec", codec.as_str());
         jput(&mut row, "raw_bytes", JsonValue::Int(i64::try_from(raw_b).unwrap_or(i64::MAX)));
         jput(&mut row, "compressed_bytes", JsonValue::Int(i64::try_from(comp_b).unwrap_or(i64::MAX)));
-        jput(&mut row, "files", JsonValue::Int(i64::try_from(verified_by_role[role].len()).unwrap_or(0)));
+        jput(&mut row, "files", JsonValue::Int(i64::try_from(verified_by_role[&task.role].len()).unwrap_or(0)));
         jput(&mut row, "elapsed_seconds", JsonValue::NumberRaw(format!("{elapsed:.3}")));
-        archives_rep.insert(role.clone(), JsonValue::Object(row));
+        Ok((task.role.clone(), pending, task.archive_file.clone(), comp_b, JsonValue::Object(row)))
+    }) {
+        Ok(v) => v,
+        Err(err) => {
+            if let Ok(paths) = staged_paths.into_inner() {
+                for p in paths {
+                    let _ = fs::remove_file(p);
+                }
+            }
+            return Err(err);
+        }
+    };
+
+    let (mut archives_rep, mut producer_compressed) = (BTreeMap::new(), 0u64);
+    let mut renames: Vec<(PathBuf, PathBuf)> = Vec::with_capacity(packed_roles.len() + 1);
+    for (role, pending, final_p, comp_b, row_val) in packed_roles {
+        producer_compressed = producer_compressed.saturating_add(comp_b);
+        archives_rep.insert(role, row_val);
+        renames.push((pending, final_p));
     }
 
     let common_comp = archives_rep["common"].as_object().and_then(|o| o.get("compressed_bytes")).and_then(JsonValue::as_int).unwrap_or(0);
@@ -734,7 +797,22 @@ pub fn pack_delivery_archives(
     let rep_val = JsonValue::Object(report);
     let mut rep_text = rep_val.to_pretty_json();
     rep_text.push('\n');
-    fs::write(out_dir.join("delivery.json"), rep_text.as_bytes()).map_err(|e| format!("failed to write delivery.json: {e}"))?;
+    let json_pending = out_dir.join(format!(".delivery.json.{}.{}.{}.pending", std::process::id(), now_epoch_ns(), next_staging_nonce()));
+    if let Err(e) = OpenOptions::new().write(true).create_new(true).open(&json_pending).and_then(|mut f| f.write_all(rep_text.as_bytes()).and_then(|()| f.flush())) {
+        let _ = fs::remove_file(&json_pending);
+        for (p, _) in &renames { let _ = fs::remove_file(p); }
+        return Err(format!("failed to stage delivery.json: {e}"));
+    }
+    renames.push((json_pending, delivery_json_final));
+    let mut committed: Vec<PathBuf> = Vec::with_capacity(renames.len());
+    for (pending, final_p) in &renames {
+        if let Err(e) = fs::rename(pending, final_p) {
+            for c in &committed { let _ = fs::remove_file(c); }
+            for (rem, _) in &renames { let _ = fs::remove_file(rem); }
+            return Err(format!("failed to finalize delivery artifact '{}': {e}", final_p.display()));
+        }
+        committed.push(final_p.clone());
+    }
     Ok(rep_val)
 }
 
@@ -824,13 +902,15 @@ pub fn unpack_delivery_archives(
 
         let mut active_bins: Vec<String> = deliv.layout["common"].iter().chain(deliv.layout[partition].iter()).cloned().collect();
         active_bins.sort();
-        for bname in &active_bins {
+        let verify_jobs = if active_bins.len() >= 4 { None } else { Some(1) };
+        parallel_map_try(&active_bins, verify_jobs, |bname| {
             let b = &parsed.binaries[bname];
             let (sha, _, mode) = sha256_file_and_size(&resolve_checked_existing_path(bundle_out, &b.path)?)?;
             if sha != b.sha256 || !is_executable_mode(mode) {
                 return Err(format!("unpacked binary '{}' failed final sha256 or executable mode check", b.path));
             }
-        }
+            Ok(())
+        })?;
 
         let extracted_files = deliv.files["common"].len() + deliv.files[partition].len();
         let mut rep = BTreeMap::new();
@@ -896,7 +976,7 @@ pub(crate) fn cmd_pack_delivery(args: &[String]) -> i32 {
         eprintln!("error: pack-delivery requires --bundle and --out-dir");
         return 2;
     };
-    emit_cli_json_result(pack_delivery_archives(&bdir, &odir, cli.plan_file.as_deref(), cli.policy_file.as_deref(), codec, cli.diagnostic))
+    emit_cli_json_result(pack_delivery_archives_with_jobs(&bdir, &odir, cli.plan_file.as_deref(), cli.policy_file.as_deref(), codec, cli.diagnostic, cli.jobs))
 }
 
 pub(crate) fn cmd_unpack_delivery(args: &[String]) -> i32 {

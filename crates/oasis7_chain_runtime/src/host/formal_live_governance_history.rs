@@ -4,7 +4,7 @@ use super::*;
 mod read_source;
 use read_source::{GovernanceProjection, GovernanceProjectionReader};
 
-// #9415: optional evidence reader, never used for ordinary restoration.
+// keep(dead_code): optional governance evidence reader, never used for ordinary restoration.
 #[allow(dead_code)]
 #[path = "formal_live_rule_history.rs"]
 pub(crate) mod rule_history;

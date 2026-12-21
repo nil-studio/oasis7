@@ -3,7 +3,7 @@
 - 主设计文档：[`incremental-world-state-storage.design.md`](incremental-world-state-storage.design.md)
 - 本分册按 #6507 原样承接 `incremental-world-state-storage.design.md` §12.3 起的逐领域字段与结构闭包设计明细，不改变既有契约、Trace 归属或验证边界。
 
-### 12.3 通用字段键与语义投影边界
+## 12.3 通用字段键与语义投影边界
 
 Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c；落实 §6.2 的完整字段归属与 §12.2 的编码冻结，不新增业务要求。
 
@@ -26,7 +26,7 @@ record-kind 固定 Metadata=1、Group=2、Entry=3、Bytes=4。Metadata 的 diges
 本节只冻结通用字段键。语义 key 的规范摘要前像见 §12.4；对应 value/outer marker 的编码、完整字段登记、借用来源到专用 codec 的路由，以及恢复消费者仍须在其实现中冻结并验证；在这些义务和 §12.2 其他条件完成前，新格式世界保持不可启用。不能仅凭本键 codec 宣称完整 World 创世、闭包验证、恢复或 GC 已接通。
 
 
-### 12.4 语义键的借用编码与摘要
+## 12.4 语义键的借用编码与摘要
 
 Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。通用字段的实际 key 来源采用封闭的 `SemanticKeyV1` 类型集合，不用任意 Serde 对象作为身份前像。当前来源为 unit、UTF-8 文本、u64、ResourceKind、MaterialLedgerId、这些类型的借用以及二元组。新增来源类型须显式选择格式能力，不能依赖 Rust 类型名、Serde `into` 转换或不稳定 map 顺序自动扩展。
 
@@ -37,7 +37,7 @@ pair 嵌套最多16层，这是逻辑 profile 上限；字节操作额度不改�
 本节不把 schema-owned 原文键的解析升级为字段注册、授权或 head 接受资格。原语义键须随对应 value/索引内容保留以供恢复并重新核对摘要；完整 value wire、producer/reader 与 World 生命周期仍按 §12.3/§12.2 接通后才允许激活。
 
 
-### 12.5 generic field member 原键与值封装
+## 12.5 generic field member 原键与值封装
 
 <a id="iws-field-member-v1"></a>
 
@@ -52,7 +52,7 @@ payload-codec 固定 Unit=1（零字节）、U64=2（8字节大端）、I64=3（
 raw reader 从期望值 root 与期望完整 field key 开始，以明确 pool/class 和有限节点/读写额度验证 descriptor、固定有界 header、field key、长度以及原语义键 digest；先确认声明总长与认证 root 自洽，再应用操作额度。key digest 匹配后才输出 payload。两段输出在整个读取成功前均为 provisional。该接口提供认证范围，不解析语义 token/UTF-8 或 payload，不返回已解码业务值；owner 后续必须按已登记 profile 验证键、值及业务身份，不能用 raw read 代签 typed 恢复。恢复 class 不得偷偷借用 Ordinary 配额，取消、错误和未完成读取均不得产出完成元数据。
 
 
-### 12.6 generic field 与 outer group 存在标记
+## 12.6 generic field 与 outer group 存在标记
 
 <a id="iws-field-presence-v1"></a>
 
@@ -67,7 +67,7 @@ raw reader 从期望值 root 与期望完整 field key 开始，以明确 pool/c
 raw reader 不解析语义 token 或业务身份，不用结构合法或摘要匹配代签 typed 恢复、完整 World 创世、激活、复制闭包或 GC。缺标记与认证缺失的判定须经实际字段恢复流程，不能把预算不足、取消或读失败当作空集合。
 
 
-### 12.7 资源、材料与材料账本的创世生产者
+## 12.7 资源、材料与材料账本的创世生产者
 
 <a id="iws-inventory-genesis-v1"></a>
 
@@ -80,7 +80,7 @@ raw reader 不解析语义 token 或业务身份，不用结构合法或摘要�
 输出顺序用于确定性创世遍历，不代替 StateDelta 的唯一、有序写集合同；实际 sink 在已准入的有界批次中整理写集并构建暂存树。错误、取消或额度耗尽不返回完成摘要，调用者丢弃整个未完成创世前缀，不能发布部分字段；已有暂存页也不因此取得 authority。成功摘要仅报告这三个字段的完整生产，不表示全部 World family 已覆盖、原始 genesis guard 已验证或新格式已可激活。普通提交必须由实际变更入口产生增量 write-set，不通过重扫这三个 map 模拟点更新。
 
 
-### 12.8 资源三字段的类型化点读
+## 12.8 资源三字段的类型化点读
 
 <a id="iws-inventory-point-read-v1"></a>
 
@@ -93,7 +93,7 @@ raw reader 不解析语义 token 或业务身份，不用结构合法或摘要�
 这提供指定根下的类型化点内容，不授予根 authority，也不证明完整 family 闭包、完整 World 恢复或可激活。原 root/物理代保护、完整 owner 登记、源身份和业务授权仍由外层负责。
 
 
-### 12.9 库存数量的有界点变更准备
+## 12.9 库存数量的有界点变更准备
 
 <a id="iws-inventory-point-change-v1"></a>
 
@@ -106,7 +106,7 @@ raw reader 不解析语义 token 或业务身份，不用结构合法或摘要�
 完成结果携带源 StateRoot 的完整规范 bytes，外层必须绑定同一 prepared guard、合并业务已决定的最终写集、校验全部读依赖并在有界批次中构建 StateDelta；不能把同一旧根上的多次独立计算误当作可顺序重放的业务命令。暂存页、点写完成和业务提交/接受保持不同状态。本片不提供完整事务、账本删除、完整 World facade、authority 发布或恢复续跑的验收。
 
 
-### AgentMoved 的共享事务贡献
+## AgentMoved 的共享事务贡献
 
 <a id="iws-agent-move-v1"></a>
 
@@ -115,7 +115,7 @@ Runtime 的原 AgentMoved 事件与 BodyAttributesUpdated 复用同一 AgentEven
 输入事件、原件编码临时空间、页和输出均须按适用范围预先准入；读写使用同一预算池的 Ordinary 额度以及有限 I/O/记录上限和取消。任一原类型、clock/allocator/mailbox 前置、读写、原件回调或取消失败使整笔共享事务不能 seal，不能采用先前成功写入。此贡献入口不执行移动权限、费用结算、M1-v2 era 接受检查或 authority/head 发布；适用原 owner 与外层 driver 仍须在接受链路接通，不将暂态 contributor 当作新格式激活。
 
 物理分量验证保存原事件后关闭并重开实际 Raw/Zstd store，以认证根继续 body/move，独立核对原事件 bytes 与缓存相等目标的坐标前后值。此 fixture 仍保留 World 的旧上下文和预期 transition 元数据，不声称完整 World 重建、C<T 非空后缀恢复、到期模块动作或正式独立持久保障。
-### 12.10 库存点准备对共享事务的贡献
+## 12.10 库存点准备对共享事务的贡献
 
 <a id="iws-inventory-transaction-v1"></a>
 
@@ -126,7 +126,7 @@ Runtime 的原 AgentMoved 事件与 BodyAttributesUpdated 复用同一 AgentEven
 此入口接受原 owner 已决定的最终 after roots，不赋予业务授权，不证明这些 roots 的耐久闭包或完整字段家族，也不安装活 World 或发布 head。基于同一 parent 的多次点计算若触及已改变的依赖须拒绝并重做，不能把此批量贡献冒充 overlay 上的顺序业务计算。
 
 
-### 12.11 共享事务中的类型化库存读取
+## 12.11 共享事务中的类型化库存读取
 
 <a id="iws-inventory-overlay-read-v1"></a>
 
@@ -137,7 +137,7 @@ Runtime 的原 AgentMoved 事件与 BodyAttributesUpdated 复用同一 AgentEven
 每次查询包在一次 contribute 中；缺 Metadata、已知 orphan member、错误原键/codec、缺暂存页、损坏、取消或额度不足均使整个事务不可 seal，外层不能捕获查询错误后发布先前部分写。查询成功只提供当前事务的点内容，不授予授权，不完成持久闭包、完整家族枚举、World 激活或 C<T 恢复。当前 owner 仍须在同一事务内依据这些结果计算和提交其业务效果。
 
 
-### 12.12 当前库存 overlay 的连续点写
+## 12.12 当前库存 overlay 的连续点写
 
 <a id="iws-inventory-overlay-change-v1"></a>
 
@@ -150,7 +150,7 @@ Runtime 的原 AgentMoved 事件与 BodyAttributesUpdated 复用同一 AgentEven
 该入口写原 owner 已决定的最终数量，不执行费用、余额许可或外部效果；不能用存储 setter 代替业务授权。它不提供完整 World、Group 删除、持久闭包资格、复制或恢复激活，仍须接入完整 owner 与原提交合同。
 
 
-### 12.13 世界时钟与固定 u64 字段
+## 12.13 世界时钟与固定 u64 字段
 
 <a id="iws-world-u64-fields-v1"></a>
 
@@ -162,7 +162,7 @@ Runtime 的原 AgentMoved 事件与 BodyAttributesUpdated 复用同一 AgentEven
 
 标量 setter 接受原 owner 已决定的值，不分配 ID、不替代 era/防重放规则、时钟推进或调度业务授权；包含 rollover 的变化仍须由同一完整事务更新相关控制字段。共享字段读取上下文只提供各 typed adapter 共用的有限读取与错误传播，不因通用化而授予字段/根 authority。此片不代表完整 World、C<T 恢复、复制/GC 或规模验收，结构化可增长字段仍须单独实现，禁止以整块 Serde 代替。
 
-### 12.14 产品验证交付游标
+## 12.14 产品验证交付游标
 
 <a id="iws-delivery-cursor-v1"></a>
 
@@ -170,7 +170,7 @@ product_validation_delivery_cursor 沿唯一字段登记保持 WorldState/Value/
 
 创世生产借用原游标，仅输出两条带 reservation 的 Scheduler 写；缺失 Metadata/Entry、错 namespace、错 codec、固定长度错误均报错，不默认游标零值。固定根读取沿用同池/class、有限键/I/O/内存和逐节点取消合同，Ordinary/Recovery 均可使用。生产入口只保存原 owner 决定的 era-aware 游标，不调用 advance_to 或授权重送；完整事件身份、原结果、交付账本和共享事务仍须原提交链路共同认证。事务内入口在同一 contribute 中认证当前 Metadata 与 Unit Entry，比较完整 era/event ID expected-before；守住当前 guard/live fence、同池 Ordinary、组合读写取消及封闭 writer 输出键。no-op 保留两条读取依赖，任一失败使整笔事务不可 seal。它直接保存原 owner 决定的最终游标，不自行调用 advance_to；跨 era 的后续合法交付仍由原业务合同决定。该单字段接线与持久成功不代替完整 World 或 C<T 续跑资格。
 
-### 12.15 结算与回收 ID 集合
+## 12.15 结算与回收 ID 集合
 
 <a id="iws-world-id-sets-v1"></a>
 
@@ -178,7 +178,7 @@ completed_logistics_route_ids、retired_factory_ids 保留原 String ID；settle
 
 创世按源集合借用逐项输出，不 clone World 或先收集全部 ID；记录数、键工作、I/O、取消及进程池额度持续有限。空集合仍保留 Metadata；缺必需 Metadata 是错误，只有在认证有效字段根后查不到成员才是 false。固定根点查使用同池同 class 的 Ordinary/Recovery reader，认证原键、Unit codec 和零 payload。全部暂存输出保持 provisional，失败须整体丢弃。集合点变更将由同一业务事务贡献，不能将集合落盘视为结算授权、完整 receipt、实际费用或交付已完成；相应 owner 仍须原子提交原结果及必需控制字段。集合事务点查及增删在同一 contribute 中认证当前 Metadata/成员，核对当前 guard/live fence、同池 Ordinary、完整类型化 key 与 expected-before；no-op 保留依赖，失败或取消使整个事务不可 seal。删除只移除成员，永不删除必需 Metadata。创世、点读及事务增删仍不构成完整 World 资格或上层结算链路已接通。
 
-### 12.16 固定数值映射
+## 12.16 固定数值映射
 
 <a id="iws-world-number-maps-v1"></a>
 
@@ -186,7 +186,7 @@ industry_settlement_orders 保留 ActionId/u64 键与 u64 原序号；agent_clai
 
 创世借用对应 map 逐条输出，空 map 仍保存 Metadata，不先收集或 clone 全部键值。固定根点读只有认证有效字段且成员缺失时返回 None；Some(0)、i64::MIN/MAX 和 u64::MAX 保留原值，缺 Metadata、错误键类型、错误 codec 或 namespace 均拒绝。所有读写沿用有限键工作、I/O、记录数、同池/class、预准入与取消规则。事务入口在同一 contribute 中认证当前 Metadata/成员、检查当前 guard/live fence 与同池 Ordinary，并比较完整 Option<有符号/无符号数值> expected-before；None 与 Some(0) 不合并。新增和替换使用原封闭 codec，删除只移除成员，必需 Metadata 保留。键/数值类型不符、前置冲突、取消或额度失败使整笔事务不可 seal；no-op 保留读取依赖。原 owner 的完整业务结果仍需接通，不把数值 setter 当成结算、声望或 ID 分配授权，也不以部分字段 root 取得完整 World 资格。
 
-### 12.17 认证采集 nonce 映射
+## 12.17 认证采集 nonce 映射
 
 <a id="iws-authenticated-nonces-v1"></a>
 
@@ -195,12 +195,12 @@ authenticated_collect_data_last_nonces 沿唯一登记保持 WorldState/NestedMa
 创世借用原 nested map 逐组逐项流写，不 clone 玩家 map 或汇总全部 nonce；空玩家 Group 仍输出，记录数、键/I/O、内存与取消使用持续有限额度。固定根点查分别返回 PlayerAbsent、KeyAbsent、Value(u64)，不将三者或 Value(0) 合并。Metadata 缺失、当前查询成员的 orphan、原键/codec/namespace 错误均拒绝，目标 Group 与成员必须共同认证。PlayerAbsent 只说明该查询路径的玩家 Group 标记缺失，点读不扫描兄弟公钥，不能据此证明整个玩家子图没有 orphan；接入业务授权前必须依赖 §12.2 的完整字段族资格，当前点查入口本身不产生该资格。读者支持同池/class 的 Ordinary/Recovery，所有暂存写在完整调用成功前 provisional。事务点读/更新在一次 contribute 中认证当前 Metadata/Group/成员，精确比较三态 expected-before，并检查当前 guard/live fence、同池 Ordinary、组合取消及 writer 实际返回键。新增玩家 Group 必须显式 create_player；该标志可单独创建空 Group，删除只移除目标成员，不推定无兄弟键或删除 Group。任何失败使整笔事务不可 seal，no-op 保留三条读取依赖。原验签、nonce 单调性、费用与原业务结果仍须由 owner 在共享事务内接通，存储记录本身不授予采集或重放权限，不代表完整 World/C<T 续跑资格。
 
 
-### 12.18 授权 MapSet 原键成员
+## 12.18 授权 MapSet 原键成员
 
 <a id="iws-authorization-mapsets-v1"></a>
 
 data_access_permissions 与 module_release_role_bindings 沿 WorldState/MapSet/Authorization 唯一登记。必需 Metadata，每个原主体 String（包括空集合）有 Group；成员以规范二元语义键 (主体, 原成员 String) 写 Entry/Unit，不能拼接、规范化或重命名任一部分。创世借用原 map/set 逐条输出，不 clone 或收集全部成员。固定根点读分别返回 GroupAbsent、MemberAbsent、Present，只有认证 Metadata、目标 Group 与成员之后才返回；缺 Metadata、目标 orphan、错误 codec/namespace 均拒绝。GroupAbsent 只描述当前 Group 标记，不能证明所有兄弟成员无 orphan；业务授权仍要求 §12.2 的完整字段族资格及原 owner 校验。原角色或权限含义不由该存储入口授予。沿用有限记录数、语义键、I/O、同池/class 预算及取消；共享事务入口在同一次 contribute 中认证当前 Metadata/Group/成员并比较完整三态 expected，核对当前 guard/live fence、同池 Ordinary 及读写组合取消。新增组必须显式 create_group，允许单独建立空组；删除只移除目标成员，不能从点查推定空组并删除 Group。no-op 保留三条读取依赖，任何冲突、预算或取消失败使整笔不可 seal。原 owner 仍决定权限/角色变化，存储 setter 不提供业务授权或完整 World 激活。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
-### Runtime 提交候选组合
+## Runtime 提交候选组合
 
 <a id="iws-runtime-commit-v1"></a>
 
@@ -217,21 +217,21 @@ Runtime 组合入口将同一原 operation、parent、authority fence 和所有�
 Runtime 的局部 step 上下文只借用外层唯一 Formal ExecutionTransaction，不创建、seal 或安装另一笔事务。入口核对 guard/live fence，在同一 overlay 验证已登记 Time 的 metadata/entry 与预期 T 后按原 U64 语义写 T+1；溢出或任一后继失败使整笔事务不可 seal。事件、分配器及模块唤醒/到期清除共用该事务、原 canonical codec 和连续额度。BodyAttributesUpdated、AgentMoved 的实际原件、分配序列、mailbox、body、位置和 last-active 均从输入或认证 overlay 获得，不借 World 缓存作前置条件；未支持事件明确拒绝。原件回调成功后仍须作末尾取消检查。该局部入口不提供业务授权、完整 tick、全部 step phase、候选接受或耐久选头资格，不为未接通阶段调用旧 clone/snapshot 路径兜底。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
 <a id="iws-runtime-rolling-allocators-v1"></a>
-### Runtime 滚动分配器
+## Runtime 滚动分配器
 
 Runtime 的 event、action、intent、proposal 四组 next/era 使用同一 allocator 根中的四个固定键，创世从原字段借用读取，不从已有最大 ID 推断。event 沿用原 EventSequenceV1 键与规范 bytes，不再写第二份通用字段；其余三组使用 `oasis7.iws.runtime-sequence-key.v1\0` 加 action=1、intent=2、proposal=3 单字节，值为 `oasis7.iws.runtime-sequence.v1\0`、同一单字节与 next/era 两个大端 u64。未知标签、跨组值、长度或 domain 错误拒绝。
 
 分配贡献从同一 ExecutionTransaction 的认证 overlay 读完整 next/era，与调用者的精确期望值核对，然后复用原滚动规则：零归一为 1、最大 ID 后 next=1，era 饱和加一。它返回原分配 ID 和新 next/era；不修改活 World，不单独授予事件或业务接受资格。事件 owner 已贡献分配时不得再次调用分配入口。重复分配读取本次 overlay，必须使用更新后的期望值。固定读与写必须同池 Ordinary、有限 I/O，错误或最后取消检查失败 poison 包括先前成功贡献的整笔事务。恢复只读这些原值，不另行分配。四组字段不代表预分配 provenance、其他计数器或完整 Runtime 控制覆盖。Trace refs: O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
 <a id="iws-world-clock-owner"></a>
-### 世界时钟的唯一字段表示
+## 世界时钟的唯一字段表示
 
 WorldState.time 只使用字段登记的 WorldState / Value / Allocator profile：Metadata 存在标记和以 Unit 原键封装的 U64 Entry。Runtime 的 body、事件移动和 scheduler 检查同一 Metadata 与 Entry 的精确期望值；已知固定值可按该规范重新计算值 ID 后核对认证路径，不必读取或物化其他字段。完整创世对 time 只选择一个 owner 生产者，拒绝重复输出键；不得同时调用 WorldState 标量家族生产者和 Runtime 的分量时钟 helper。字段 visitor 只是借用分类接口，不作为任意 Serialize 落盘入口。创世生产与控制字段 setter 使用同一 profile，不再生成独立 world-time-key/value 副本，也不保留双写或旧键回退。该统一针对尚未正式启用的新格式组件，不承担旧世界导入。RootSet.simulation_tick 与 commit height 仍是独立语义。
 
 时钟不符、缺 Metadata/Entry、同池检查或最后取消失败均沿共享事务贡献传播，不能 seal 先前成功前缀。固定两项编码、比较、输出遵守 Ordinary 预先准入及调用方连续 I/O 预算；不为校验扫描 World、历史或所有字段。控制字段变化后的 Runtime 后继读取必须看同一 overlay，不能继续采用旧专用时钟。Trace refs: O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
 
-### 12.19 原文本映射
+## 12.19 原文本映射
 
 <a id="iws-world-text-maps-v1"></a>
 
@@ -240,7 +240,7 @@ module_artifact_owners 属于 Business；node_identity_bindings、node_main_toke
 文本映射事务点读与点更新在一次 contribute 中认证 Metadata 与当前原键成员，读取依赖进入同一 ExecutionTransaction。更新核对精确 guard/live fence、读写同池 Ordinary、原 expected 的 None/空字符串/完整 UTF-8 字节，随后保存 owner 决定的原 after 或 tombstone；不收集完整旧值，流式比较只借用 expected。no-op 仍保留两条读取依赖。旧值读取与新值写入分别受明确 payload/record 上限，读写取消组合检查直至 transaction.write 后；原键、namespace 或预期值不符、错误 UTF-8、预算/取消及任一后续错误均 poison 整笔事务，不能 seal 已有前缀。原 owner 仍负责账户/公钥/工件身份授权及跨字段业务规则，该 setter 不授予权限或完整字段族资格。
 
 
-### 12.20 原已安装模块目标表
+## 12.20 原已安装模块目标表
 
 <a id="iws-installed-module-targets-v1"></a>
 
@@ -251,7 +251,7 @@ installed_module_targets 沿 WorldState/Map/Artifacts 唯一登记，保留原 S
 目标表共享事务入口在同一次 contribute 中认证 Metadata 与目标成员，以完整原变体及原位置字节核对 expected；Absent、SelfAgent 与空位置均不合并。旧位置流式比较，不收集完整字符串；复用文本映射的借用字节比较器，变体判断保留在各 owner adapter 中。更新核对当前 guard/live fence、读写同池 Ordinary、有限原位置/record/key/I/O 额度及组合取消，再写原 after 或成员 tombstone；不移除 Metadata。no-op 保留两项读取依赖，并在可能较长的原字符串比较后再次检查取消。任何错误使整笔事务不可 seal，暂存页/输出不因先前成功贡献取得资格。目标与模块实例、工件及原权限的一致性仍由 owner 接通，本 setter 不签发安装或完整 World 资格。
 
 
-### 12.21 原账户及节点余额记录
+## 12.21 原账户及节点余额记录
 
 <a id="iws-world-account-balances-v1"></a>
 
@@ -264,7 +264,7 @@ main_token_balances 与 node_asset_balances 均沿 WorldState/Map/Business 唯�
 余额共享事务入口以具名借用 view 同时表示原身份和三个量，view 由原结构无省略解构得到，创世与点更新复用同一映射。field 与 view 类型不符立即拒绝，不能把节点余额的三个数按主代币余额解释。一次 contribute 认证 Metadata 和当前成员，流式比较 expected 原身份，并精确比较原具名数值与缺失状态；不收集旧身份，不以 map key 回填。检查当前 guard/live fence、读写同池 Ordinary、有限原身份/record/key/I/O 与组合取消后，保存 owner 的最终 after 或成员 tombstone；Metadata 不删除。no-op 保留两项读取依赖，并在可能较长的 view 比较后再查取消。类型/预期/原记录/额度/取消或后续写入失败均 poison 整笔事务。view/存储 setter 不校验供给、业务余额约束、转账/铸造权限或全字段资格，原 owner 仍须在同一共享事务内接通这些规则。
 
 <a id="iws-factory-records-v1"></a>
-### 12.28 工厂与待建造记录
+## 12.28 工厂与待建造记录
 
 factories 保持 WorldState/Map/Business，pending_factory_builds 保持 WorldState/Map/Scheduler 唯一登记。外层 Entry 以原 String/u64 map key 为身份，保留完整原 semantic preimage；不能用记录内 factory_id、job_id 或 spec.factory_id 替换，也不裁剪、归一化或合并真实 ID。每个字段保留必需 Metadata 和 Entry/Unit 格式标记，标记键为 (factory_record_closure_v1, unit)。此为尚未发布的新 profile，拒绝旧平面列/成员，不从旧 tuple 证据推定新 profile 已验证。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
@@ -281,7 +281,7 @@ factories 保持 WorldState/Map/Business，pending_factory_builds 保持 WorldSt
 复制和 GC mark 必须实际沿已绑定 typed child edge 遍历子状态页及其 ValueTree；只保留外层 value pages 不完整。所有暂存输出与复制前缀在完整验证成功前 provisional，不发布部分资格。此组件不改变建设、生产、权限和电费规则，不把独立 receipt/recipe job 算入两个字段，也不单独授予完整 World、恢复/持久性或业务执行资格。
 
 <a id="iws-record-root-reference"></a>
-### 记录闭包的类型化子状态根引用
+## 记录闭包的类型化子状态根引用
 
 动态记录使用独立子状态树时，外层原 key 的认证 entry 承载封闭的 RecordRootRefV1：`oasis7.iws.record-root.v1\0`、大端 u32 正文长度、owner 定义的 32 字节 schema 身份、原语义 key 的 32 字节 digest，以及原 StateRootV1 的完整 canonical bytes。schema 身份必须区分记录种类；子根 namespace 必须与 owner 的固定预期一致。长度固定，拒绝尾随字节、未知版本、错误绑定或非法子根描述，不以任意 Bytes/Serde 包装后静默忽略子根。
 
@@ -290,7 +290,7 @@ factories 保持 WorldState/Map/Business，pending_factory_builds 保持 WorldSt
 
 <a id="iws-industry-job-records"></a>
 
-### 12.30 工业任务与终态回执记录
+## 12.30 工业任务与终态回执记录
 
 本族覆盖原 Scheduler Map 字段 pending_recipe_jobs、pending_material_transits，以及原 Authorization Map 字段 recipe_completion_receipts、factory_production_failure_dispositions、logistics_settlement_receipts。立即 material transfer 的独立回执、行业进度、世界规则工业图、Factory 记录及原 settled-ID/order 字段保持各自 owner，不以本族资格代签。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c；沿用 §12.28 的计费、取消和闭包合同；本节不授予业务结算权限。
 
@@ -302,7 +302,7 @@ factories 保持 WorldState/Map/Business，pending_factory_builds 保持 WorldSt
 
 <a id="iws-logistics-route-records"></a>
 
-### 12.32 物流路线与已完成路径
+## 12.32 物流路线与已完成路径
 
 本族仅覆盖原 WorldState/Map/Business 的 logistics_routes 和 WorldState/Map/Authorization 的 completed_logistics_paths。原 String outer map key 与记录内 route_id/path_id 分别保留原字节，不裁剪、归一化、排序或用其中一个回填另一个。原 LogisticsRouteV1 的11字段、LogisticsPathAuthorityV1 的7字段均须无省略借用解构；此两 DTO 无 Option 字段，不新增可选语义。账本沿原封闭 Ledger codec；MaterialTransitPriority 的 Standard=0、Urgent=1，拒绝其他值；I64 包括负数/极值原位保存，存储层不自行执行路线可用性、容量、收费或 recipe 数量业务规则。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
@@ -312,7 +312,7 @@ factories 保持 WorldState/Map/Business，pending_factory_builds 保持 WorldSt
 
 接收端在通用 transition replay 之外，从 qualified 父 child 和全部 changed paths 推导后继闭包；固定列/marker 不得增删，Vec 数量净变化及首尾 slot 必须与计数一致，不能每次扫未变长文本或整 Vec。typed mark/transfer 显式沿两族 RootRef 到子状态及 ValueTree，复制先准入；所有回执在成功 finish 最后缓冲发布前 provisional。根恢复必须丢弃原 pool/store 后在有限小池重开验证；通用顶层 ValueTree 资格不代签本族子根或完整 World GC/激活资格。
 
-### 12.33 Material profile 与直接转移原始回执
+## 12.33 Material profile 与直接转移原始回执
 
 `material_profiles`（Business，原 String 外键）与 `direct_material_transfer_receipts`（Authorization，原 ActionId 外键）各使用隔离的 record StateRoot；外键与原记录内 kind/transfer_id 独立保留，不能因不一致而归一化。每个 record 包含唯一 metadata、Unit 记录标记和封闭原字段，未知字段或缺失字段拒绝完整资格。原始大 Text 与 Ledger 身份沿既有流式 codec 处理，不将完整记录串行化为单个 Vec。
 
@@ -330,7 +330,7 @@ Material 的普通事务 getter 与 setter 共用经过 guard、同池 Ordinary�
 
 <a id="iws-agent-authority-records"></a>
 
-### 12.35 Agent 意图账本与位置身份原记录
+## 12.35 Agent 意图账本与位置身份原记录
 
 本节只覆盖 WorldState/Map/Authorization 的 agent_intent_ledger，以及 WorldState/Map/Business 的 agent_location_authorities、location_anchors。12.34 在独立外交交付分支固定，本节不复制或重排其内容。AgentCell.intent 的已有借用投影不是独立耐久 ledger 的生产或闭包证明；agents children、claims、starter OC、FactorySite/Power 与 Runtime/Cognition owner 不在本族范围。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
@@ -342,7 +342,7 @@ Material 的普通事务 getter 与 setter 共用经过 guard、同池 Ordinary�
 
 本族资格只证明存储完整性，不授玩家、意图替换或站点准入权限；Agent存在、active anchor、revision/effective_at、事件序号、receipt与principal绑定仍由原业务消费者裁定。共用 intent 借用 helper 必须有 AgentCell 与 ledger 两个真实消费者，保持旧 Agent 字段键、ordinal、值 codec 和输出顺序；公开 oracle 应覆盖31原字段、十个 Option 的 None/empty/0、outer/embedded 不等、原 Unicode/极值、同 TX 操作、固定 Δ 放大未变文本、来源/预算/取消/真实发布故障与冷恢复。不得把本族 token 代签完整 World 激活或 GC。
 
-### 12.36 固定经济全局值的封闭记录
+## 12.36 固定经济全局值的封闭记录
 
 <a id="iws-fixed-economy-records-v1"></a>
 
@@ -355,7 +355,7 @@ MainTokenSupplyState 穷尽 total_supply/circulating_supply/total_issued/total_b
 正常 receiver 先独立验证 generic 转移，再按真实四字段外写及 child changed Merkle 路径验证原 schema、身份、primitive 和完整固定列关系；仅继承已 qualified 父的未变闭包，禁止移除或引入非本格式外叶。page mark/transfer 复用完整本组资格，追随所有 child state/value 页，有限集合在分配前计费；包括 buffered finish 在内的全部输出成功前保持暂态。此组不授予经济业务权限、协议接受或全 World GC；仍须组合其他 owner、历史/lease、未决和回滚保护。独立字面原值、Raw/Zstd 冷根/合法后继、generic-valid 但 typed-invalid、真实 put 故障、精确预算及原子失败分别验证；末次取消的独立边界回归须有独立前序基线，不能用被测函数自身总回调自校准替代。
 
 
-### 12.54 Runtime Artifacts 配置与 registry 闭包
+## 12.54 Runtime Artifacts 配置与 registry 闭包
 
 <a id="iws-runtime-artifact-config-v1"></a>
 
@@ -364,7 +364,7 @@ MainTokenSupplyState 穷尽 total_supply/circulating_supply/total_issued/total_b
 每个全局值和 active 成员具有独立 child StateRoot。一个 registry record 的四个原列分别以原 descriptor/schema/外键的 RootRef165 指向同一个完整 record child；完整资格必须核对四列同键齐备且 child 相同，不得从只读某列成功授完整 registry 资格。child 保留 metadata、封闭 body-kind 标记和逐原名列。ModuleManifest 穷尽十三字段；Limits 保留六列及三个 u32 上界；Security 穷尽四 Bool。ModuleAbiContract 七字段、GameplayContract 四字段、ModuleArtifactIdentity 五字段与 CommandDeclaration 五字段分别穷尽。Vec 以原 ordinal/认证 length 保序并保留重复值，cap_slots 保留原 String 成员；Option 以 Unit/实际值或显式 presence 与完整子结构区分 None、Some(0/empty/null)。不调用 resolved_stage 补造默认值，不用完整 ModuleManifest CBOR DOM 或 DTO JSON 影子叶。仅实际 JsonValue 的 Manifest.content 与 subscription.filters 使用中性 JSON 子树 schema。
 
 新 profile 内部相对地址为 section/column、外 ordinal、内 ordinal、原 map member 的封闭 tuple；每个可缺组件有独立存在位，不以零或空串代替不存在。原 Unit、String 外键及业务 hash 字段原值不变。借用 GEN 仅产 provisional writes，所有 cell、JSON node/depth、key/IO/heap 预算连续有界。root-only 资格须凭认证 RootSet 与保存内容完整拒绝未知列、缺列、孤儿、Option/Vec 关系错误；不能要求原 World snapshot 作恢复 oracle。普通同事务点读/精确 expected 修改须复用已资格父，仅访问目标及必要关系，长比较、NoOp、末次 put 后均组合取消，任何失败 poison 整笔成功前缀。receiver 独立 generic replay 后仅检查实际 changed paths，继承未变闭包。typed pages 追随全部 child/JSON 页，buffered finish 前保持暂态。本节是此 owner 的实现合同；单独 visitor/GEN checkpoint 不登记 ready，不授部署、签名、政策、完整 Runtime/World 或 GC 权限。
-### 12.43 Runtime 调度确定性控制组
+## 12.43 Runtime 调度确定性控制组
 
 <a id="iws-runtime-scheduler-controls-v1"></a>
 
@@ -378,7 +378,7 @@ MainTokenSupplyState 穷尽 total_supply/circulating_supply/total_issued/total_b
 
 family 与 routing 私有资格须记录真实 mint class，所有使用入口同时核验同池与 class。Recovery 冷恢复资格不能直接供 Ordinary 消费；显式重新准入须先支付 Ordinary 临时与保留 metadata 费用，核对原精确根绑定、复制全部固定资格并在最终取消检查后返回。此桥不重扫旧长游标、不改变根或业务权限，也不证明持久可用性、完整驱动或 GC。
 
-### 12.45 Runtime capability 执行账本
+## 12.45 Runtime capability 执行账本
 
 <a id="iws-runtime-capability-execution-records-v1"></a>
 
@@ -392,7 +392,7 @@ family 与 routing 私有资格须记录真实 mint class，所有使用入口�
 
 family 与单记录资格保留真实 mint class，读写、生命周期及 receiver 不得仅凭同池将 Recovery 资格转作 Ordinary。显式重新准入只在同池、原精确 RootSet 绑定和足够新 Ordinary 费用下复制固定 metadata；额度不足或取消不返回资格，不扫描旧 grant/主体长文本，不提升授权、身份或可用性。
 
-### 12.58 Runtime 原 grant 与 policy 的快照结构闭包
+## 12.58 Runtime 原 grant 与 policy 的快照结构闭包
 
 <a id="iws-runtime-module-authorization-v1"></a>
 
@@ -411,7 +411,7 @@ family 与单记录资格保留真实 mint class，读写、生命周期及 rece
 
 原 WASM bytes 从独立 content owner 的精确 OriginalArtifactRef 流验证后才进入现有 Arc ABI；set membership 与 bytes map 不新加强制联立。原 String artifact key 与 raw BLAKE3 ID 保持独立。Vec→Arc 峰值及保留体积均先付 Ordinary 费用，准备对象只借出 bytes，不能脱离 charge。一个借用唯一 ExecutionTxn 的准备入口检查原 guard/live、parent RootSet、三个 owner 的同池 Ordinary 资格，后续任何读取、编码、source 或末取消失败 poison 整笔前缀。私有准备对象只证明此次选择/来源/资源，不授业务 grant、policy、Invocation、selected-head 或完整 World 权限；真正 dispatch、费用、五类输出与 ModuleState 接线仍由实际调用目标闭合。
 
-### 12.46 Runtime effect intent 的有界原件与执行存储
+## 12.46 Runtime effect intent 的有界原件与执行存储
 
 <a id="iws-runtime-effect-intent-records-v1"></a>
 
@@ -427,7 +427,7 @@ JSON 结构算法由 Effects 与 Cognition 真实消费者共用；各 owner 固
 
 完整 owner 仍须覆盖 GEN、root-only 资格/冷读、同 ExecutionTxn 普通贡献、独立 generic+typed receiver、typed 页闭包/finish 与恢复后合法后继；单个 codec/borrowed visitor 的完成不表示这两族已经 ready。Chain 已有正式 outbox/obligation、accepted World/continuation 与 provider 幂等合同不嫁接为这两个 World descriptor；外调 unknown 必须保留原身份且不因存储重试重派。此组不改变业务 capability 检查、effect dispatch 策略、nonce 分配或 history/World 激活权限。
 <a id="iws-agent-subtree-closure-v1"></a>
-### 12.41 原 Agent 子树结构、事务与历史依赖
+## 12.41 原 Agent 子树结构、事务与历史依赖
 
 WorldState.agents 是 Children 委派的 BTreeMap<String, AgentCell>，不能仅凭字段名登记为完整 owner。复用唯一 agent-field-key.v1/agent-scalar.v1 的五十三字段、agent-body-key/value.v1、mailbox-key/frontier/event.v1；不另造 Member/RootRef 影子键或整 Agent JSON。原 visitor 的 map key、state.agent_id、存在时 intent.agent_id 相等合同保持，原非空且有界 ID 准入也保持。BodyModuleSlot/CargoEntityEntry 原顺序及重复 ID、两 ResourceKind 成员的缺失/零、Activity/Intent 的不存在与内部各 Optional 字段的 None/Some(empty/0) 均须独立保留。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
@@ -436,7 +436,7 @@ WorldState.agents 是 Children 委派的 BTreeMap<String, AgentCell>，不能仅
 AgentSubtreeStructureQualification 仅证明这些状态字段/集合关系；Mailbox 引用中的原 WorldEvent flat ID 须以原 canonical CBOR 与 BLAKE3 身份、真实 HistoryPrefix/catalog/接受历史见证独立闭合。GEN 的 mailbox_original 回调必须定位实际 matching Domain occurrence，不得合成 envelope；结构扫描的观察 callback 或引用格式正确不能授历史完整性。未取得真实历史 witness，不得 mint 完整 Agent 资格或让 owner aggregator 将该子树视为接受就绪。typed page mark/transfer 明确报告状态页与外部原件依赖，不能将三十二字节名字当作已验证原件。
 
 普通点写、Option/成员结构变更与 receiver 在 NoOp/长 Text 比较后和最后真实 put 后均检查组合取消，任一错误使整笔成功前缀不可 seal。receiver 先 generic replay，再从绑定父资格继承未变关系；新增 Agent 与结构切换按其明确完整范围验证。有限小池 root-only 冷重开、原 key/wire 字面 oracle、generic-valid/typed-invalid、缺历史/缺页、same-pool credit、真实 put/finish 故障和固定增量成本分别验证。当前实现分别输出私有 root-bound 结构资格与状态页/外部原件 ID 集合，普通事务和 receiver 只提升结构关系；它们都不能授接受历史资格。对未变 summary 与行集合的固定增量验证分别计量逻辑节点调用/编码字节和真实页会话 IO，不以 CI 时长或逻辑节点数代签完整 World 激活/GC、C<T 或整体性能通过。12.40 在独立 MainToken 交付分支维护，本分支不复制其内容。
-### 12.52 Cognition 原字段存储闭包
+## 12.52 Cognition 原字段存储闭包
 
 <a id="iws-cognition-owner-v1"></a>
 
@@ -463,7 +463,7 @@ scalar 接收端必须绑定同池保留的父 CurrentStateQualification 与 bef
 完整资格必须从认证 RootSet、全部当前状态 cohort 与各独立 side owner 的真实证明组合，校验 required/optional 关系与未知/孤儿；普通事务只沿目标路径和必要关系访问，不能扫描未变大文本/集合。精确 expected、guard/live、同池 Ordinary、连续有限 key/逻辑/物理/heap 额度、NoOp/最后实际 put/finish 的组合取消、所有失败 poison 前缀合同继续适用。接收端先 generic replay，再从已资格父与完整 changed-path 写集推导新闭包；新记录全量资格，未变子树仅继承原已认证闭包。typed pages 跟随全部子 State/Value 引用并等待实际 sink finish，冷恢复不能依赖旧 Snapshot、缓存或旧内存池。本节不新增 cognition 调度、授权、投票或业务规则，不能代签 accepted history 或全 World GC。
 
 
-### 12.52.1 Cognition History 原件与视图绑定
+## 12.52.1 Cognition History 原件与视图绑定
 
 <a id="iws-cognition-history-view-v1"></a>
 
@@ -487,12 +487,12 @@ HistoryView v1 的固定原件 magic 为 `oasis7.cognition.history-view.v1\0`，
 
 enabled 的视图与同一 RootSet 下完整 current30 资格及三组原 head 值交叉绑定；disabled 必须有该 RootSet 六根的显式有界 absence 证明，未知、孤儿或错误 namespace 的 Cognition-owned cell 都不能略过。该绑定仍不证明 History 原件语义。私有资格记录真实 mint class；同池不等于 Recovery 资格可以直接用于 Ordinary 事务。显式 Ordinary 资源重新准入须先足额计费并独立复制全部固定 metadata，Formal occurrence 必须调用原 owner 的私有证明桥，保留 exact accepted record、RootSet、body、kind、location 与长度，不从公开 getters 重新制造权限。Current30 的嵌套证明也须逐实际 capacity 复制计费，不能共享 Recovery Arc 冒称迁移；重新准入不得重扫 H，且最终取消、原根与 accepted generation 绑定仍须检查。
 
-### 12.56 绑定最终状态根的末尾原 fact
+## 12.56 绑定最终状态根的末尾原 fact
 
 需要引用本次 after RootSet 的原 Result（例如 Cognition History view）在同一 ExecutionTransaction 冻结真实写集、计算并校验 after roots 后生成，不预测根、不重新创建事务，也不修改已 seal 的不可变 prepared 结构。唯一末尾 fact 的额度和完整临时内存须在调用生产者前准入；callback 只读实际 after RootSet，不能改 roots、写集或原 fact 顺序。生成失败保留原错误类型；取消在生产前后及返回 prepared 前均检查，任一错误消费并丢弃该 overlay，不返回可 seal 的成功前缀。已经写出的原件仍为 provisional，沿既有 pending/保留与正式接受规则处理，不因本 hook 授予业务或耐久权限。
 
 ordered_fact_count 仅给出当前追加位置，不能用作接受历史证明。原无末尾 fact 的 seal 复用同一冻结路径并保持原 wire 与结果；正式 fact 原件、签名候选、完整 typed closure 和最终接受仍分别验证。RootSet 不引用本次 fact/history/body，因此末尾原件绑定 roots 不形成回填循环。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
-### 12.53 Runtime 治理控制字段
+## 12.53 Runtime 治理控制字段
 
 原 Runtime 的 tick_consensus_authority_source（Text）、next_governance_identity_penalty_id（U64）和 governance_emergency_brake_until_tick（Unit/U64）各保留独立 Value 记录。原名称、owner、namespace 和内容不规范化，None 与 Some(0) 严格区分。Scheduler cursor、内存限制、回压计数及确定性 routing 继续使用 §12.43 的既有专用 owner，不建立第二套平行 producer/资格。
 
@@ -500,14 +500,14 @@ ordered_fact_count 仅给出当前追加位置，不能用作接受历史证明�
 
 Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
-### 12.55 Runtime 原工件登记与内容
+## 12.55 Runtime 原工件登记与内容
 
 module_artifacts（Set）与 module_artifact_bytes（ByteMap）属于 Runtime/Artifacts 两个独立 descriptor。原 String 键完整保留，不能由存储层强制转成 SHA-256、裁剪或规范化，也不要求两集合必然同时存在。业务部署原有 SHA-256/manifest 校验仍由原 owner 负责；原字节的 flat BLAKE3 ID 和长度是 OriginalArtifactRef，不以原 String 键代替。借用 GEN 不 clone 完整字节，使用唯一 world-field-key 的 Metadata、原键 Entry/Unit 或 Bytes/Bytes 原件引用；完整引用使用独立 domain 固定 ID/长度，不能把三十二字节名字当已验证原件。
 
 此组须闭合 root-only 结构资格、同 ExecutionTxn expected 更新及错误 poison、独立 generic+typed receiver、状态页与外部原件的不同 typed 闭包。原件验证共享明确 pool/class、条目/bytes/时间及取消预算，流式核对原 bytes/hash/实际长度，拒绝 source 吞掉输出错误、截断、错误长度、错误 ID 和最终取消；source 成功并不授予接受历史、业务执行或独立持久保障。实际持久消费者须完成对象 finish/locator/原件回读。未变原件复用精确已资格父的闭包，普通增删只访问实际 changed paths；全量 bootstrap/审计按其实际范围另计。两集合成员可独立新增和删除，必须保留原权限与保留要求，不把登记删除等同于历史原件可回收。
 
 Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。本节是完整 owner 的实现合同；单独原件 codec/流验证不代表 Runtime、World 或 GC 已就绪。
-### 12.38 系统订单池 epoch 预算与有序奖励铸造原记录
+## 12.38 系统订单池 epoch 预算与有序奖励铸造原记录
 
 <a id="iws-reward-budget-records-v1"></a>
 
@@ -521,7 +521,7 @@ Mint 另有 (reward_budget_record_closure_v1, length) Entry/U64 全局长度，�
 
 <a id="iws-factory-authority-records"></a>
 
-### 12.37 场地权限与建造供电配置
+## 12.37 场地权限与建造供电配置
 
 `factory_site_authorities` 和 `factory_construction_power_profiles` 均沿原 WorldState/Map/Business descriptor 保存。原 String 外键与 site_id/factory_id 分别保留，不作归一化或互相回填；字段级存储不授予场地准入、模块治理或供电业务权限。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
@@ -543,7 +543,7 @@ Site 原八字段全部借用解构；Power 原七字段全部借用解构。sou
 
 <a id="iws-governance-records"></a>
 
-### 12.39 治理身份、提案与投票原始记录
+## 12.39 治理身份、提案与投票原始记录
 
 本族仅覆盖 WorldState/Map/Authorization 的 governance_identity_profiles、governance_proposals、governance_votes。沿各原 String 外键保存，不能以内嵌 agent_id/proposal_key 替换、回填或规范化；snapshot 与 ballot 的原 String 成员键也独立于值内身份。存储不新增 staking、warmup、身份处罚、quorum、提案结算、投票资格或权重业务规则。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
@@ -555,7 +555,7 @@ GEN 对明确的全部记录/成员范围使用连续有限 cell/record/key/stat
 
 取消/no-op/相等比较后、最后真实 put 后和 buffered sink finish 失败均不可接受成功前缀。typed page mark/transfer 必须显式追踪本族 child StateRoot 与 ValueTree，最终 finish 成功后才可完成；原 pool/store 销毁后的有限小池 root-only 恢复须独立验证。本节定义目标合同，GEN checkpoint 不代签未实现的 qualification、普通事务、receiver、页传输、完整 World 激活/GC 或整体 H/S 性能验收。
 
-### 12.40 主代币配置与发行治理记录的封闭存储
+## 12.40 主代币配置与发行治理记录的封闭存储
 
 <a id="iws-main-token-policy-records-v1"></a>
 
@@ -569,7 +569,7 @@ bucket 八字段、issuance 七字段、grant 十一字段均为原类型的独�
 
 后继接收端先独立 generic replay，再根据 actual outer writes 与 changed Merkle 子树验证本 owner 闭包，继承 qualified 父的未变关系，不重复扫描未变 Text。页 mark/transfer 复用完整本组资格并显式追踪 child state/value，集合分配前计费，含 buffered finish 的全部输出成功前均为暂态。本组资格只证明存储完整性，不授代币发行、grant 花费或政策生效权限，不代签完整 World 激活/GC。独立字面字段/键 oracle、Raw/Zstd 冷根恢复及合法后继、generic-valid/typed-invalid、真实发布故障与取消、预算原子性和固定增量成本分别验证，未完成者不得由 GEN/check 或局部 visitor 冒称已闭合。
 
-### 12.57 Runtime 资源账本与内置发布清单
+## 12.57 Runtime 资源账本与内置发布清单
 
 <a id="iws-runtime-artifact-resources-v1"></a>
 
@@ -594,7 +594,7 @@ ordinary 变化必须使用同一 `ExecutionTransaction`、原 accepted family t
 Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
 Artifacts 的恢复资格与普通执行资格不得隐式互换。配置 family/body、内容 family 和资源清单 family 可以显式重新准入：仅从同池且保留原计费的 Recovery 私有资格复制固定 metadata，保持原完整 RootSet 或 body kind/root 绑定，在分配前取得新的 Ordinary 计费并保留至最后持有者释放。该桥不读取原页、原件或历史，不更换 head、root、schema 或 owner，不授业务/派发权限；Ordinary 额度不足、错误绑定/池/来源和前后取消均不得返回可采用的新资格。旧 Recovery carrier 可独立释放；实际存储读取、事务与接受仍分别验证原合同。
-### 12.22 世界规则治理效果映射
+## 12.22 世界规则治理效果映射
 
 <a id="iws-world-rule-effects-v1"></a>
 
@@ -605,7 +605,7 @@ world_rules 保持 WorldState/Value/Authorization 的唯一字段登记，内部
 共享事务点读/点写在同一次 contribute 中保留三项读取依赖，精确比较三态 expected 和原 Text 字节，核对当前 guard/live fence、同池 Ordinary、有限额度和读写组合取消。此子字段 setter 不能把原 None 创建为 Some，也不删除父 marker；父不存在时仅允许精确 RulesAbsent→无成员的 no-op，不能据此局部构造其余尚未接通的规则状态。成员 put/delete 仍由原 owner 决定，no-op 在长字符串比较后检查取消，任何后续失败使整笔事务不可 seal。原治理提案、幂等、权限、result 身份及跨字段规则仍由业务 owner 接通；本入口不授予治理权限、完整世界规则族资格、World/C<T 恢复或激活。
 
 
-### 12.23 世界规则供应谱系固定记录
+## 12.23 世界规则供应谱系固定记录
 
 <a id="iws-world-rule-lineages-v1"></a>
 
@@ -616,7 +616,7 @@ world_rules.supply_lineages 继续属于原 world_rules Value/Authorization 登�
 固定根与共享事务查询共同认证父两项、记录存在及三个数值，共六项路径依赖。父或记录不存在但当前四个子记录任一存在均拒绝；存在记录缺少任何数值、错 codec/原键/长度均拒绝，不补零。返回 RulesAbsent、LineageAbsent 或原具名三量；不扫描其他谱系或签发完整字段族资格。事务 setter 精确比较完整三态，核对当前 guard/live、同池 Ordinary、有限额度与组合取消；父 None 不允许局部创建。新增谱系必须原子写完整四项，变更只写不同数值，删除仅移除本封闭记录四项，父 marker 保留。no-op 保留六项依赖，任何后续失败 poison 整笔事务。原供应政策、授权、供需约束和原结果仍由 owner 决定，本存储入口不激活草案供应路径或完整 World/C<T。
 
 
-### 12.24 世界规则供应运输封闭记录
+## 12.24 世界规则供应运输封闭记录
 
 <a id="iws-world-rule-supply-shipments-v1"></a>
 
@@ -627,7 +627,7 @@ world_rules.supply_shipments 仍属于原 world_rules Value/Authorization 登记
 事务 setter 用原完整七字段 expected，四段 Text 经借用流比较，数值/Bool 精确比较；长比较后仍检查取消。当前 guard/live、同池 Ordinary、有限原键/记录/内存/I/O 和读写组合取消持续生效；每次贡献保留完整十项依赖，失败使整个事务不可 seal。新增八项原子写入、只更新真正不同列、删除完整封闭记录而不删父 marker；父 None 不得局部创建。此存储入口不授予供应权限、结算权限或激活被禁止草案路径。SupplyAuthorization/Batch 的动态集合须另行分解，未覆盖它们、其他规则状态和 World/C<T 时不得宣称完整 supply/world_rules 资格。
 
 
-### 12.25 供应授权的固定列与动态成员
+## 12.25 供应授权的固定列与动态成员
 
 <a id="iws-world-rule-supply-authorizations-v1"></a>
 
@@ -642,7 +642,7 @@ beneficiaries 与 requests 分别在 ((授权键, 原集合名), Unit) 保存 En
 创世借用所有原固定列、Option 和两个动态集合；同一冻结 owner 先产生一次可选父，再组合记录并共享有限条目、键、payload/record、I/O、内存及取消额度，任一失败丢弃整个前缀。普通变更区分标量 expected 与动态集合 expected：标量接口明确不声称比较两个动态集合，集合接口精确比较目标成员。授权标量更新只处理已存在记录，空集合授权创建在任何写入前拒绝原来源中非空 beneficiaries 或 requests，不能借标量投影静默丢失成员；标量更新仍允许投影非空来源而不替换集合。空创建一次原子贡献全部必需固定列和两项集合元标记，之后可在同一事务添加成员；不得局部创建 None 父。所有操作核对精确 guard/live、同池 Ordinary，Text 借用比较及每个跳过/成功返回前检查组合取消，任何后续失败 poison 整笔事务。点接口不提供完整授权删除；未来完整删除须获得全成员关系依据并删除全部依赖。当前业务没有授权 remove/clear，本模块不改变 active 的原业务语义、供应权限、幂等或被禁止的草案路径。Batch 采用 §12.26 的独立记录方案；本节不能据此签发完整 supply/world_rules/World 恢复或激活资格。
 
 
-### 12.26 供应批次的固定列与三个动态集合
+## 12.26 供应批次的固定列与三个动态集合
 
 <a id="iws-world-rule-supply-batches-v1"></a>
 
@@ -654,7 +654,7 @@ demands 与 allocation 的原 String 成员键分别使用 ((批次键, 原集�
 
 创世借用原固定列及三个动态集合，逐成员、逐原列写入；同一冻结 owner 先产生一次可选父，组合调用共享有限额度并在任一失败时废弃整个前缀。标量 expected 只声明固定投影而不替换集合，更新要求已存在记录；空创建在精确 guard/live 之后、任何写入之前拒绝原来源中任一非空动态集合，空来源才一次贡献完整固定记录与三项元标记，随后可同事务添加原成员。三个成员集合使用独立精确 expected；所有变更检查 Ordinary 与同池，组合取消在比较、NoOp、跳过和最终返回前检查，真实 put 后后续失败或取消 poison 整笔事务。不提供无完整成员关系证明的整批次或集合删除；不改变原供应授权、分配算法、禁用草案或业务权限，本节不签发完整 world_rules/World 恢复资格。
 
-#### 供应授权与批次的创建资格和隔离闭包
+### 供应授权与批次的创建资格和隔离闭包
 
 <a id="iws-supply-record-closure-v1"></a>
 
@@ -668,7 +668,7 @@ demands 与 allocation 的原 String 成员键分别使用 ((批次键, 原集�
 
 本家族的有界 mark/transfer 通过同一 root-only 资格遍历记录实际读取的 state/value 原件，包含六棵顶层树、规则父依赖及 Authorization/Batch 全部内部页；返回与原 RootSet 绑定的本家族资格和同池保留的可达页集合。私有页观察器只计费、核对原件 hash/准入和去重，不授予 owner 资格。其他 owner 仍须贡献各自完整闭包并取并集，不能把此集合当完整 World live set。transfer 的 sink 输出在全部资格检查、最终取消以及调用方 buffered sink finish 成功前保持暂态；缺页、错 hash、页数额度、预算、取消或真实 put 失败均不返回完成集合或资格。
 
-### 12.27 组织案件与托管财产的完整 owner 记录
+## 12.27 组织案件与托管财产的完整 owner 记录
 
 <a id="iws-world-rule-organization-owner-v1"></a>
 
@@ -686,7 +686,7 @@ stage_receipts 保留原 Vec 的零基 U64 ordinal：((Case键, stage_receipts),
 
 创世从同一冻结 WorldState 借用四类记录及全部动态成员，逐记录、逐原字段、逐 ordinal 写入；owner 先产生一次可选父，组合调用共享有限记录、键、payload/record、I/O、内存及取消额度，任一失败废弃整个前缀。空创建一律先验证 guard/live，再在任何写入前拒绝 Case 的任一非空 members/grants/requests/stage_receipts，或 Grant 的非空 scopes；不得借标量投影丢成员。合法空创建可同事务补齐原成员；普通标量投影允许来源带集合但不比较或替换集合与 Vec 长度。Case/Grant 没有完整动态关系证明时不提供整体删除；闭合 Estate/Recovery 删除必须认证全部固定依赖和精确 expected。所有 overlay 贡献检查 Ordinary 与同池；比较、NoOp、跳过、真实 put 后和最终成功前检查组合取消，后续任一失败 poison 整笔事务。点证明不认证未查询关系、不授予完整 owner/world_rules/World 恢复或激活资格，也不改变组织治理、委托、托管财产、恢复请求和被禁止草案的业务权限。
 
-#### 组织记录的创建资格与子树闭包
+### 组织记录的创建资格与子树闭包
 
 <a id="iws-organization-record-closure-v1"></a>
 
@@ -707,7 +707,7 @@ QualifiedOrganizationParent 私有构造只认证确切父 roots 中这两个家
 持久化、传输和 GC 同时遍历外值页和 RecordRootRef 指向的内部 StateRoot，不能把引用值当无出边固定字节。冷 Raw/Zstd 恢复、Ordinary/Recovery 准入、同池、guard/live、真实 put 后取消与失败不可 seal 共同构成验收。旧 orphan 公开负例与合法空创建后同事务补成员的正例必须同时保留。
 
 
-### 12.31 Organization 引用闭包的标记与传输
+## 12.31 Organization 引用闭包的标记与传输
 
 <a id="iws-organization-pages-v1"></a>
 
@@ -716,7 +716,7 @@ Organization Case/Estate 的 RootRef 是实际子 StateRoot 出边，不能只�
 传输只向调用者暂存目的地输出原始物理页的 bytes/hash，不授予 World authority。输出拷贝先在同一进程 Ordinary 预算取得准入；若目的地采用缓冲 writer，调用者还必须成功 finish 后才能采用返回的 family 资格或标记集合。错误、取消、配额不足和 sink 失败保留已写暂存前缀但不得宣称完成。此集合只承接 Organization 与为其证明读取的顶层/父依赖；全局 GC/复制必须合并其余 owner、历史、读者 lease、未决和回滚保护，不以本入口替代全 World live set 或独立故障域持久证明。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-90d4c44a-8042-4f63-94fb-3389d8474e2c、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
 
-### 12.34 联盟、战争、危机和经济合同的专业 owner 闭包
+## 12.34 联盟、战争、危机和经济合同的专业 owner 闭包
 
 <a id="iws-diplomacy-contract-records-v1"></a>
 
@@ -735,7 +735,7 @@ GEN 借用全部原值并流写；空创建要求精确完整家族资格、guar
 `change_qualified_diplomacy_scalar_v1` 是这四个 owner 的普通单列更新入口：调用者显式选取封闭字段枚举及其 typed expected/after，仅校验该列的原值；Option 只额外校验并原子编辑同列旗标，不读无关标量、长 Text 或 Vec。`change_qualified_diplomacy_scalars_v1` 是显式完整 expected 投影核对，成本为 O(S)，不能用于证明普通单列更新的固定 Δ。单列更新须以未变 32 MiB charter、仅改 formed_at、receiver payload 上限165的公开冷根证据证明未扫描无关内容。
 <a id="iws-event-fact-provenance"></a>
 
-### 12.42 原事件引用的历史出现与原件认证
+## 12.42 原事件引用的历史出现与原件认证
 
 Agent mailbox 沿用原32字节 WorldEvent 原件ID，不在通用字段或新索引中重造事件身份。完整引用资格须证明该ID是同一已接受head历史内的Event fact，并核对实际原件；只解析引用或接收调用者返回Ok的回调不能授予资格。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
@@ -755,7 +755,7 @@ canonical 流式消费者保留既有编码器及其键排序语义作为独立 
 
 <a id="iws-event-history-inheritance"></a>
 
-### 12.47 已接受历史扩展下的原件出现继承
+## 12.47 已接受历史扩展下的原件出现继承
 
 Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709。普通后继不得重新扫描所有既有 mailbox 原件。继承必须先绑定两个真实正式接受 head 的直接父子关系，以及已完整认证的后继 core：精确 parent record、相同世界、相邻 position、before/after roots、原 parent CommitBody、HistoryPrefix.previous 与计数均一致。仅凭两个高度或新根摘要不能构造扩展资格。
 
@@ -768,7 +768,7 @@ Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4
 
 <a id="iws-candidate-event-semantics"></a>
 
-### 12.49 候选事件原件与接受后的精确提升
+## 12.49 候选事件原件与接受后的精确提升
 
 Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709。候选 owner 的完整性检查发生在正式接受之前；不能要求它先取得已接受原件出现证明，形成循环资格。候选出现证明必须由真实签名候选、其已核对的精确 record ID/core，以及本次已流验的 Fact 原件观察构造，保持 Event 种类、ordinal、原 ID 和实际长度；prepared 内容或另一份同 body 的签名记录不能替代该候选。
 
@@ -777,7 +777,7 @@ Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4
 Domain 语义证明同时保留实际 mint 的内存类别。Ordinary 的首次验证、继承、候选提升及 mailbox 消费不得直接使用 Recovery 类别的语义证明或已接受原件证明。候选原件 carrier 由原唯一 Formal 构造入口固定在 Ordinary 工作区中计费；Domain 候选语义自身的类别仍独立保留并在提升时校验。恢复后的资源转换须显式进行：先取得精确原 head/roots/出现位置与原 bytes 身份不变的 Ordinary 原件证明，再为新的固定 Domain 元数据支付 Ordinary 额度；转换不读原件、不重新编码事件、不重绑定 head，也不增加业务权限。新证明不得借用旧 Recovery 证明本身而阻止其释放，原不可变事件及新 Ordinary 原件证明的借用仍持续有效。
 
 <a id="iws-agent-event-original-stream-v1"></a>
-### 12.48 Agent body/move 原事件的借用流式生产
+## 12.48 Agent body/move 原事件的借用流式生产
 
 `contribute_iws_agent_event` 必须直接复用唯一 canonical CBOR 流式 ABI，对不可变借用的原 `WorldEvent` 先计算 flat BLAKE3 与确切长度，再向实际 original sink 流写；两次编码消耗同一份调用者配置的连续 work，不重置 visits/bytes/depth/map/key 限额。原件长字符串不进入完整 encoded Vec、全文件桥或按输入八倍预留的 workspace。Hasher 与固定 scratch 先取得同池 Ordinary admission，canonical key/model 的独立暂存仍由 ABI 分次预收费。原始字节/ID 与既有 encoder 相同，不新增 WorldEvent wire 或接受权限。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 
@@ -788,7 +788,7 @@ ObjectStore push 路径复用现有 ValueStreamWriter、有限 BufferedPageWrite
 私有完成标记仅证明本次完整 canonical 消费及 sink 合同报告成功，不是任意自定义 Write/Sink 的外部耐久凭据。故意写入 io::sink 后自报成功仍可产生 provisional fact，但不能通过真实原件回读与 verify_fact_originals 门；不得据此 mint CheckedFactOriginals、Domain witness 或接受资格。具体生产 ObjectStore bridge 才实际完成发布与获胜原件全 hash 回读，后继 material/Fact 校验仍不可跳过。
 
 
-### ModuleState 专用存储与 step 原件接线
+## ModuleState 专用存储与 step 原件接线
 
 ModuleState 使用既有 `module-state-key.v1` 专用键及原始不透明字节值；GEN 借用原 map，点读取只访问目标键和值闭包，空字节与缺失分开。普通点读必须同池且使用 Ordinary 额度；Recovery 读取上下文不能借 Ordinary 事务绕过配额。`ModuleStateUpdated` 使用同一 step 事务的时钟、事件 allocator、Value IO 与连续 canonical work，复用通用事件流式生产器并要求实际 sink 完成，再记录原件 fact；错误及末次取消使既有成功前缀不可 seal。
 
@@ -805,7 +805,7 @@ Agent 子树结构资格记录真实 mint class，普通 scalar/optional/row/cre
 
 <a id="iws-module-fee-selected-owner"></a>
 
-### 模块费用的选定 owner 接缝
+## 模块费用的选定 owner 接缝
 
 模块费用预检与贡献从同一 Ordinary ExecutionTxn 的认证字段读取工件 owner、Agent 身份、Data/Electricity 余额、全局 treasury 与活动时间；资格必须绑定精确父根、同池 Ordinary class，Recovery 结构资格须先显式重新准入。选定工件 owner 使用既有文本 map 的元数据、语义 key 与 UTF-8 校验，只证明当前选定项，不产生全 map 或全 World 资格。所有 free、拒绝和收费返回均须完成 guard/live、I/O 与取消检查；私有 prepared 费用绑定读取后的 guard、owner、payer、资源映射和金额，不能用新的调用者 guard 替换。
 
@@ -814,7 +814,7 @@ Agent 子树结构资格记录真实 mint class，普通 scalar/optional/row/cre
 
 <a id="iws-cold-material-content-checks"></a>
 
-### 冷启动内容检查的局部输出
+## 冷启动内容检查的局部输出
 
 原 native descriptor/chunk 与 IWS execution manifest/catalog 继续使用既有唯一格式，不新建原件身份或执行账本。冷内容检查从真实 CheckedCommitCore 的原角色引用出发：native 逐原 chunk 验 flat hash、长度与全部 component 的原拼接 digest；execution manifest 逐项绑定 scope、format、native/executable、WASM/rules catalogs、原协议 policy、parent roots/operation/input 与 continuation，并按有限对象/字节/树页额度流读 catalog 中全部原件。metadata/workspace 在解析前准入，来源同池 Ordinary，输出持续持有固定 Ordinary 费用；失败、取消、错误原件或预算不足不返回局部内容结果。
 
@@ -825,7 +825,7 @@ Scheduler 冷一致性检查只对原 Scheduler root 做两次有限遍历，验
 
 <a id="iws-cognition-history-view-v2-derived-closure"></a>
 
-### HistoryView v2 派生闭包
+## HistoryView v2 派生闭包
 
 v1 原件保留原 magic、字节布局和物理 ID。v2 使用独立 `oasis7.cognition.history-view.v2\0`，不能以 v1 decoder 接受其新增尾部。v2 magic 后嵌入完整固定宽度 v1 canonical payload（含其原 magic，复用原唯一编解码；roots、enabled、revision、previous_view、三 head 和四 index），随后依次追加 Journal、Economy、Provision 的三个 ValueRoot descriptor ID，以及 lifecycle 的标准 RecordRootRef。引用缺失以独立 presence bit 及固定零 padding 表达；enabled 要求 Journal cache 与 lifecycle 存在，Economy/Provision cache 与对应 index 同组存在。disabled 全部引用缺失。
 
@@ -848,7 +848,7 @@ Lifecycle v2 的原文 tuple 键复用现有 semantic-key writer 的 `Pair(a, Pa
 
 <a id="iws-marketplace-owner-records-v2"></a>
 
-### 12.44 模块视觉实体与工件市场记录
+## 12.44 模块视觉实体与工件市场记录
 
 `module_visual_entities`、`module_artifact_listings` 与 `module_artifact_bids` 沿唯一 WorldState/Map/Business 登记；每个字段要求一个 Metadata，空 Map 有效。外层成员语义键保留源 BTreeMap 的完整 String key，不由嵌套值中的 entity/order ID 推导或替换。每个成员的值是固定165字节的 RecordRootRefV1（field-member.v1 tag 10），其 schema 区分视觉实体、上架与出价记录，其 owner key 等于该原 String 语义键的摘要，子 StateRoot 使用 Business namespace。出价记录使用新的 `bids-record.v2` schema；旧的 `bids-record.v1` 不得被新 reader 当成具有 membership closure 的记录。这里不定义旧原型 tag 10–12 的兼容导入。生产者逐字段借用源值，不 clone World、不序列化完整聚合值，也不授予显示、上架、出价、购买或安装权限。Trace refs: O7-REQ-c33f4bee-41db-4558-9c49-80c4e0c016a1、O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709、O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c。
 

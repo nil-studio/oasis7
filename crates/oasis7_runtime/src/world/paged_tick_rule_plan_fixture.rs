@@ -44,12 +44,12 @@ use oasis7_wasm_orchestrator::{
 use serde_json::json;
 use std::{collections::BTreeMap, fs::File, sync::Arc};
 
-pub(super) const MAX_OWNED: usize = 1 << 20;
+pub(in crate::world) const MAX_OWNED: usize = 1 << 20;
 const SIGNER_NODE: &str = "rule-plan-signer";
 const METERING_HASH: RuleHashV1 = [0x44; 32];
 const GENESIS_ACTIVATION: RuleHashV1 = [0x11; 32];
 
-pub(super) fn with_installed_worker(test: impl FnOnce(&MemoryBudget, &File)) {
+pub(in crate::world) fn with_installed_worker(test: impl FnOnce(&MemoryBudget, &File)) {
     let (file, len) = binary();
     let total = len + (700 << 20);
     let memory = MemoryBudget::new(total, 0).unwrap();
@@ -61,7 +61,10 @@ pub(super) fn with_installed_worker(test: impl FnOnce(&MemoryBudget, &File)) {
     assert_eq!(memory.used(), 0);
 }
 
-pub(super) fn raw_worker<'a>(file: &'a File, stop: &'a AtomicBool) -> RawCommandWorker<'a> {
+pub(in crate::world) fn raw_worker<'a>(
+    file: &'a File,
+    stop: &'a AtomicBool,
+) -> RawCommandWorker<'a> {
     RawCommandWorker {
         executable: WorkerExecutableV1::SealedFd(file),
         limits: WorkerLimitsV1 {
@@ -91,7 +94,7 @@ fn desc(id: &str) -> RuleDescriptorRefV1 {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum RuleGuestKind {
+pub(in crate::world) enum RuleGuestKind {
     AddDelta(u8),
     Trap,
 }
@@ -350,13 +353,13 @@ fn paid_artifact_identity_hash(identity: &ModuleArtifactIdentity) -> Hash32 {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum SubscriberMode {
+pub(in crate::world) enum SubscriberMode {
     None,
     EmitAudit,
     Trap,
 }
 
-pub(super) struct TwoGroupGovernedWorld {
+pub(in crate::world) struct TwoGroupGovernedWorld {
     pub(super) genesis_world: Box<World>,
     wasm_before: Box<World>,
     wasm_after: Box<World>,
@@ -371,7 +374,7 @@ pub(super) struct TwoGroupGovernedWorld {
 }
 
 impl TwoGroupGovernedWorld {
-    pub(super) fn build(g1_kind: RuleGuestKind, subscriber: SubscriberMode) -> Self {
+    pub(in crate::world) fn build(g1_kind: RuleGuestKind, subscriber: SubscriberMode) -> Self {
         let key = SigningKey::from_bytes(&[0x5a; 32]);
         let mut genesis = Box::new(World::new());
         genesis.chain_resource_manifest.world_id = "world".into();
@@ -671,7 +674,7 @@ impl TwoGroupGovernedWorld {
         }
     }
 
-    pub(super) fn mint_binding(
+    pub(in crate::world) fn mint_binding(
         &self,
         memory: &MemoryBudget,
         target_height: u64,
@@ -1123,7 +1126,7 @@ pub(super) fn default_prologue_budget() -> RulePlanPrologueBudget {
     }
 }
 
-pub(super) fn bootstrap_paged_owner(
+pub(in crate::world) fn bootstrap_paged_owner(
     world: World,
     memory: &MemoryBudget,
 ) -> (PagedActionWorld<Pages>, Pages) {

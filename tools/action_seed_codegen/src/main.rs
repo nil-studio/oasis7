@@ -7,6 +7,7 @@ use std::{
 };
 use syn::{Fields, GenericArgument, Item, PathArguments, Type};
 mod action_json_profile;
+mod action_labels_gen;
 mod action_serialize_gen;
 mod bindings;
 mod bounded_debug;
@@ -681,6 +682,7 @@ fn produce_all(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
         rule_json::produce(root, check)?;
         legacy_correlation_seed::produce(root, check)?;
         action_serialize_gen::produce(root, check)?;
+        action_labels_gen::produce(root, check)?;
     }
     Ok(())
 }
@@ -854,11 +856,10 @@ fn extract_model_file_uncached(rel: &Path, source: &str) -> Result<ExtractedMode
         || rel == Path::new("crates/oasis7_world_state/src/events/domain_event/serialization.rs")
     {
         Some("DomainEvent")
-    } else if rel
-        .file_name()
-        .and_then(|p| p.to_str())
-        .is_some_and(|p| p.starts_with("action_serialize") && !p.contains("test"))
-    {
+    } else if rel.file_name().and_then(|p| p.to_str()).is_some_and(|p| {
+        p == "action_serialize.rs"
+            || (p.starts_with("generated_action_serialize") && !p.contains("test"))
+    }) {
         Some("Action")
     } else {
         None
@@ -867,7 +868,18 @@ fn extract_model_file_uncached(rel: &Path, source: &str) -> Result<ExtractedMode
     for item in f.items {
         let mut entries = Vec::new();
         let semantic_item = item.clone();
-        if let Some(semantic_family) = semantic_family {
+        let is_cfg_test = match &item {
+            Item::Fn(i) => &i.attrs,
+            Item::Impl(i) => &i.attrs,
+            Item::Struct(i) => &i.attrs,
+            Item::Enum(i) => &i.attrs,
+            _ => &[][..],
+        }
+        .iter()
+        .any(|a| a.path().is_ident("cfg") && a.to_token_stream().to_string() == "# [cfg (test)]");
+        if let Some(semantic_family) = semantic_family
+            && !is_cfg_test
+        {
             let key = match &item {
                 Item::Fn(f) if semantic_family == "DomainEventBehavior" && f.sig.ident == "fmt" => {
                     None

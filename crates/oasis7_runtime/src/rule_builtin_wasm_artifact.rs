@@ -10,7 +10,7 @@
 //! must not depend on `oasis7_distfs` in non-test `[dependencies]`), Runtime
 //! executes local SHA-256 [`oasis7_cas::LocalCasStore`], non-symlink atomic
 //! `module_hash_index.txt`, and Ed25519 release signature verification directly
-//! over `oasis7_cas` and `ed25519_dalek`, matching `oasis7_distfs::builtin_rule_release`
+//! over `oasis7_cas` and `ed25519_dalek`, matching `oasis7_wasm_materializer::builtin_rule_release`
 //! byte-for-byte.
 
 use std::collections::BTreeMap;
@@ -623,7 +623,7 @@ pub fn register_rule_factory_wear_v0_1_0_inactive(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oasis7_distfs::builtin_rule_release::{
+    use oasis7_wasm_materializer::builtin_rule_release::{
         VersionedBuiltinRuleRelease, hydrate_versioned_rule_release_to_distfs,
         verify_versioned_rule_release_in_distfs,
     };
@@ -669,7 +669,7 @@ mod tests {
                 .starts_with("modsig:ed25519:v1:")
         );
 
-        // Cross-crate interoperability: hydrate via `oasis7_distfs::builtin_rule_release`
+        // Cross-crate interoperability: hydrate via `oasis7_wasm_materializer::builtin_rule_release`
         // and verify/register via `oasis7_runtime`!
         let distfs_dir = unique_temp_distfs("prod_policy");
         let distfs_release = VersionedBuiltinRuleRelease {

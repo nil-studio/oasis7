@@ -365,7 +365,10 @@ oasis7_execute_lane() {
     if [[ $? -ne 0 || -n "$out" ]]; then bin="$OASIS7_CI_BIN"; fi
   fi
   if [[ -z "$bin" ]]; then
-    for cand in /opt/oasis7-ci/{1.4.0,1.3.0}/bin/oasis7-ci "$ddir"/../tools/oasis7-ci/target/{release,debug}/oasis7-ci; do
+    local ci_ver
+    ci_ver=$(sed -n 's/^ci_version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"$/\1/p' "$ddir/../ci/policy.toml" 2>/dev/null | head -n 1 || true)
+    [[ -n "$ci_ver" ]] || ci_ver="1.5.0"
+    for cand in "/opt/oasis7-ci/${ci_ver}/bin/oasis7-ci" "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/oasis7-ci-${ci_ver}-${UID:-0}/release/oasis7-ci" "$ddir"/../tools/oasis7-ci/target/{release,debug}/oasis7-ci; do
       [[ -x "$cand" ]] && { bin="$cand"; break; }
     done
   fi
@@ -2674,12 +2677,14 @@ run_rust_baseline() {
         "${ci_python:-python3}" -I "$driver_dir/governance/ci_architecture/supplement_policy.py" >"$supplement_tmp"
         check_args+=(--architecture-supplement "$supplement_tmp")
       fi
+      ci_ver=$(sed -n 's/^ci_version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"$/\1/p' "$repo_root/ci/policy.toml" 2>/dev/null | head -n 1 || true)
+      [[ -n "$ci_ver" ]] || ci_ver="1.5.0"
       if [[ -n "${OASIS7_CI_BIN:-}" && -x "$OASIS7_CI_BIN" ]]; then
         run "$OASIS7_CI_BIN" check-graph "${check_args[@]}" "${architecture_args[@]}"
-      elif [[ -x "/opt/oasis7-ci/1.3.0/bin/oasis7-ci" ]]; then
-        run /opt/oasis7-ci/1.3.0/bin/oasis7-ci check-graph "${check_args[@]}" "${architecture_args[@]}"
-      elif [[ -x "/opt/oasis7-ci/1.2.0/bin/oasis7-ci" ]]; then
-        run /opt/oasis7-ci/1.2.0/bin/oasis7-ci check-graph "${check_args[@]}" "${architecture_args[@]}"
+      elif [[ -x "/opt/oasis7-ci/${ci_ver}/bin/oasis7-ci" ]]; then
+        run "/opt/oasis7-ci/${ci_ver}/bin/oasis7-ci" check-graph "${check_args[@]}" "${architecture_args[@]}"
+      elif [[ -x "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/oasis7-ci-${ci_ver}-${UID:-0}/release/oasis7-ci" ]]; then
+        run "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/oasis7-ci-${ci_ver}-${UID:-0}/release/oasis7-ci" check-graph "${check_args[@]}" "${architecture_args[@]}"
       elif command -v oasis7-ci >/dev/null 2>&1; then
         run oasis7-ci check-graph "${check_args[@]}" "${architecture_args[@]}"
       else

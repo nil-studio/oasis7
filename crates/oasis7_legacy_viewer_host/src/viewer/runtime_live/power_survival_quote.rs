@@ -1,9 +1,9 @@
 use super::super::control_plane::{
     ensure_agent_player_access_runtime, map_auth_verify_error_code, normalize_optional_public_key,
 };
+use super::super::power_sale_quote::RuntimePowerFacts;
 use super::super::session_policy::map_session_policy_error_code;
 use super::super::*;
-use crate::simulator::WorldKernel;
 use crate::viewer::auth::verify_power_survival_quote_auth_proof;
 use crate::viewer::protocol::{
     GameplayActionError, PowerSurvivalQuotePreflight, PowerSurvivalQuoteRequest,
@@ -64,17 +64,23 @@ impl ViewerRuntimeLiveServer {
             action_id: Some("quote_power_survival".to_string()),
             target_agent_id: err.agent_id,
         })?;
-        let model = super::super::mapping::runtime_state_to_simulator_model(
+        let facts = RuntimePowerFacts::new(
             self.world.state(),
             &self.llm_sidecar,
             self.seed_model.as_ref(),
+            &self.snapshot_config,
+            buyer_agent_id,
+            match request.recovery_action {
+                PowerSurvivalRecoveryAction::BuyPower => Some(request.seller_agent_id.as_str()),
+                PowerSurvivalRecoveryAction::HarvestRadiation => None,
+            },
         );
         let buyer = ResourceOwner::Agent {
             agent_id: buyer_agent_id.to_string(),
         };
-        let kernel = WorldKernel::with_model(self.snapshot_config.clone(), model);
+        let view = facts.view();
         let quote = match request.recovery_action {
-            PowerSurvivalRecoveryAction::BuyPower => kernel.quote_power_survival(
+            PowerSurvivalRecoveryAction::BuyPower => view.quote_power_survival(
                 &buyer,
                 &ResourceOwner::Agent {
                     agent_id: request.seller_agent_id.clone(),
@@ -83,7 +89,7 @@ impl ViewerRuntimeLiveServer {
                 request.requested_price_per_pu,
             ),
             PowerSurvivalRecoveryAction::HarvestRadiation => {
-                kernel.quote_harvest_radiation_survival(&buyer, request.amount)
+                view.quote_harvest_radiation_survival(&buyer, request.amount)
             }
         }
         .map_err(|reason| GameplayActionError {

@@ -38,7 +38,7 @@
 
 provider profile 的产品基础状态依次为 `证据不足 -> 评估中 -> 受限试点 -> 已准入范围`；`受限试点` 或 `已准入范围` 可因风险、失效或证据变化转入 `已暂停` 或 `已撤销`。只有 `受限试点` 与 `已准入范围` 可以在其已记录的 tier、场景、权限和有效范围内被玩家选择；其余状态不能形成新的权威意图来源。状态名称只表达玩家可见的准入结果，不定义 profile 字段、评估阈值或专业状态机。
 
-`已暂停` 是可逆的风险隔离：它停止该 profile 提交新的意图；尚未产生 committed 世界效果的请求必须按当时有效的范围和前置条件重新评估，只能明确地继续、被拒绝、过期、取消，或经有权主体重新确认后以新请求继续。重试、去重、receipt 查询和是否继续的判定，均由 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md) 的 request identity、anti-replay 与 canonical journal/receipt 合同决定；本文不定义其实现。历史 receipt 只是既有 committed 结果的证据，不是新意图或重新执行的输入。任何重新确认后的新请求仍按正常权威路径进入，不能获得额外 slot 或制造重复世界效果。`已撤销` 不得通过重连、切换 profile、复制请求或历史 receipt 自动恢复或重放。暂停或撤销不会追溯抹去已 committed 的世界结果、责任或 receipt。
+`已暂停` 是可逆的风险隔离：它停止该 profile 提交新的意图；尚未产生 committed 世界效果的请求必须按当时有效的范围和前置条件重新评估，只能明确地继续、被拒绝、过期、取消，或经有权主体重新确认后以新请求继续。重试、去重、receipt 查询和是否继续的判定，均由 [`doc/world-runtime/prd.md`][r1] 的 request identity、anti-replay 与 canonical journal/receipt 合同决定；本文不定义其实现。历史 receipt 只是既有 committed 结果的证据，不是新意图或重新执行的输入。任何重新确认后的新请求仍按正常权威路径进入，不能获得额外 slot 或制造重复世界效果。`已撤销` 不得通过重连、切换 profile、复制请求或历史 receipt 自动恢复或重放。暂停或撤销不会追溯抹去已 committed 的世界结果、责任或 receipt。
 
 恢复必须依据新的、适用范围明确的证据结论进入 `受限试点` 或 `已准入范围`；不得自动还原暂停前更宽的范围或权限。每次状态转换应向受影响玩家说明原因、有效范围、当前待决请求的真实结果和可用下一步；不得把本地排队、Agent 记忆或界面提示表达为权威成功。
 
@@ -149,7 +149,7 @@ Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；承接[REQ-AGENT-LEARN
 ### 5.1 验收追踪
 
 <a id="pl-acceptance-trace-defaults"></a>
-> **表注：** 下表各标准均共同由 `producer_system_designer / agent_engineer / qa_engineer` 参与，依托 [`world-simulator PRD`](../../world-simulator/prd.md)（`PRD-WORLD_SIMULATOR-016`）与 [`testing PRD`](../../testing/prd.md)（`PRD-TESTING-003`）；除 `PL-5` 外均另含 `runtime_engineer` 与 [`world-runtime PRD`](../../world-runtime/prd.md)（`PRD-WORLD_RUNTIME-001`）。
+> **表注：** 下表各标准均共同由 `producer_system_designer / agent_engineer / qa_engineer` 参与，依托 [`world-simulator PRD`](../../world-simulator/prd.md)（`PRD-WORLD_SIMULATOR-016`）与 [`testing PRD`][r2]（`PRD-TESTING-003`）；除 `PL-5` 外均另含 `runtime_engineer` 与 [`world-runtime PRD`][r1]（`PRD-WORLD_RUNTIME-001`）。
 
 | 成功标准 | 附加专业 owner | 专业域 PRD-ID 组合 | 附加权威文档 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- | --- |
@@ -162,7 +162,7 @@ Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；承接[REQ-AGENT-LEARN
 ### 5.2 叶级 owner、authority、evidence 与 test tier 追踪
 
 <a id="pl-leaf-trace-defaults"></a>
-> **表注：** 下表不定义 profile 字段、评测阈值、训练算法、action slot 实现或当前 provider 支持；各行均共同关联 `PRD-WORLD_SIMULATOR-016` / `PRD-WORLD_RUNTIME-001/031/033` / `PRD-TESTING-003` 及 [`world-runtime PRD`](../../world-runtime/prd.md)、[`testing PRD`](../../testing/prd.md)，测试层级均为 `test_tier_full`。
+> **表注：** 下表不定义 profile 字段、评测阈值、训练算法、action slot 实现或当前 provider 支持；各行均共同关联 `PRD-WORLD_SIMULATOR-016` / `PRD-WORLD_RUNTIME-001/031/033` / `PRD-TESTING-003` 及 [`world-runtime PRD`][r1]、[`testing PRD`][r2]，测试层级均为 `test_tier_full`。
 
 | REQ / AC 关系 | 专业 owner 与真实边界 | 专业权威（可导航） | 验证证据（应提供，不预示当前结果） | 测试层级 |
 | --- | --- | --- | --- | --- |
@@ -175,3 +175,6 @@ Trace refs: O7-REQ-dc313559-e262-478c-8a8d-ee2f9817e5e7；承接[REQ-AGENT-LEARN
 - 不为 provider、付费服务、训练、模块或情报授予额外世界权力、治理权或行动频率。
 - 不把当前 Local Provider parity、社交事实或产业专业合同扩写为本专题能力已实现。
 - 不声明任何当前 preview、发布、provider 可用性或 readiness。
+
+[r1]: ../../world-runtime/prd.md
+[r2]: ../../testing/prd.md

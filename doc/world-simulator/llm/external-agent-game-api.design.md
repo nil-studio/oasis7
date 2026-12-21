@@ -8,7 +8,7 @@
 
 本文的新组件、路由、记录和测试场景均为后续实施输入。`accepted` 只表示所属权威已受理，世界效果必须读取既有权威回执；文档合入不代表这些接口已经上线。
 
-### 已实施切片：本机签名读取与持久任务控制 bootstrap
+## 已实施切片：本机签名读取与持久任务控制 bootstrap
 
 `oasis7_local_server --profile=viewer --game-api-read` 在现有 `--web-bind` 端口启用普通 HTTP GET，同时保留 WebSocket；默认关闭，只允许 loopback IP 绑定。需要既有 `OASIS7_WORLD_SERVICE_*` 配置及 `agent:<id>` scope，后端仅允许 HTTPS 或 loopback IP。Viewer 与可选 Game API 在启动时只读取一次服务配置及正式信任文件，各自独立推进验证状态。缺少服务时，即使允许离线诊断也会在初始化宿主前拒绝 `--game-api-read`。入口不读取世界目录，不使用 Viewer 的读私钥替调用者签名。底层 `RemoteWorldServiceReader::read_actor_view` 将设备签名原样转发，核对服务签名、请求关联、scope、commit 与 projection 一致性。服务断连、拒绝或不可信回复不返回本地缓存。
 
@@ -23,7 +23,7 @@
 
 这是设备签名 bootstrap 实施中间阶段；未实现 opaque token/配对、proof prepare、上下文/行动/持久 Game operation、完整任务协作、普通 Viewer/browser 授权、worker 或首局验收。正式 token 接入仍须在入口验证会话后保留此主体证明和世界授权链路。共享 `oasis7_agent_api::game` 已定义 action request、decimal u64 和操作状态 registry，但 DTO 不授予权限。对应测试为 `game_wire`、`viewer::game_read_api` 和 `world_service::client`；测试通过不表示上述未实施能力已交付。
 
-### 持久任务控制前置
+## 持久任务控制前置
 
 Game Task 创建复用既有签名 World Service submit/lookup 与 Runtime 共识执行链路；Game HTTP bootstrap 继续只开放 GET，`writes_available=false` 不表示底层 World Service 没有任务控制提交能力。创建使用 `game_task_create` 签名 domain（`WorldServicePayloadV1::GameTaskCreate` / JSON kind `game_task_create`），绑定完整世界身份、branch/reorg、Agent、owner binding/generation 和稳定 client operation ID。当前 owner 校验在提交和实际执行时分别完成，queued 请求不能沿用失效 owner 或旧世界 fence。
 
@@ -34,9 +34,9 @@ Game Task 创建复用既有签名 World Service submit/lookup 与 Runtime 共�
 `GET /v1/game/worlds/{world}/agents/{agent}/task-control` 通过原设备读签名返回当前 owner 或当前绑定且真实 delegation 有效的 executor 的控制记录及 committed `world_binding`，没有可见任务时返回 `404 task_control_unavailable`。普通 delegate 的 Agent 观察权限不授予任务读取权限。控制记录初始 `suspended`，目标 revision 为零、executor epoch 为零且没有执行方；发布目标后附带 public-only `active_goal_reference`（版本、不透明承诺、准备/发布操作标识和激活 committed height）。读取 bootstrap schema revision 4 还描述可选 executor binding；旧初始记录仍省略这些字段。任务初始 `suspended`；此记录不是完整 TaskSnapshot 或可行动 context，也不把已有 owner chat goal 当作任务目标。
 
 <a id="owner-goal-prepare-publish-current-read"></a>
-### 已实施切片：owner 目标准备、发布与当前正文回读
+## 已实施切片：owner 目标准备、发布与当前正文回读
 
-这段流使用原生 World Service，不提前开放 Game HTTP 写路由或 token 会话。默认关闭的私有准备与回读端点、operator 密钥配置、单记录幂等和不可枚举的 salted commitment 见[协作合同](../../world-runtime/runtime/player-runtime-collaboration.design.md#6-接口与数据合同)。`oasis7_world_service::private_goal_read` 导出路径、请求/响应及 owner 客户端验证方法。
+这段流使用原生 World Service，不提前开放 Game HTTP 写路由或 token 会话。默认关闭的私有准备与回读端点、operator 密钥配置、单记录幂等和不可枚举的 salted commitment 见[协作合同][r1]。`oasis7_world_service::private_goal_read` 导出路径、请求/响应及 owner 客户端验证方法。
 
 1. owner 保留原 `SignedGoalPrepareV1`，POST `/v1/world/private-goal/prepare`；服务验证当前 owner/world/history/task，再保存完整密文 proof。同操作重试返回原 `PreparedGoalReceiptV1`，同操作异内容为 409，不重新生成目标引用。该 HTTP 入口要求 operator 同时配置独立私有目录和 mode-0600 的精确 32 字节密钥文件，实际监听 IP 仅限 loopback。
 2. 客户端调用 `verify_prepare_response(original, response, configured_service_key)`，再 `publication(original, receipt, publish_operation_id)`；检查原意图、重算私有盐承诺后，使用 `game_goal_publish/v1` 签署 public-only `GameGoalPublishV1`。正文、正文摘要、私有 proof/签名和盐均不进入公开 payload。
@@ -48,7 +48,7 @@ Game Task 创建复用既有签名 World Service submit/lookup 与 Runtime 共�
 私有服务在读取前及交付前重验当前控制和分支；owner 失效为 403，操作或版本竞态为 409，恢复问题为 503。query、Origin、Authorization 与转发 header 均拒绝，响应禁止缓存。私有存储需独立备份密钥、验证记录与密文；不声明跨节点私有恢复。该切片交付 owner 目标控制与回读，仍不提供完整 TaskSnapshot、executor/Context、采纳确认或目标驱动的实际决策，也不表示首局/真实 Runtime 实玩已经通过。
 
 <a id="当前实施候选原生任务执行链"></a>
-### 已实施切片：原生任务执行链
+## 已实施切片：原生任务执行链
 
 原生 executor 控制、完整私有 Context 捕获、task-fenced 行动及原结果恢复的交付过程见 [历史实施与验收记录](https://github.com/nil-studio/oasis7/pull/4628#issuecomment-6162407180)；实际模型候选、失败和清理边界见[原生执行证据](../../testing/evidence/external-task-native-execution-2026-10-12/README.md)。本节维护支持范围，不代表部署或完整产品验收。
 
@@ -74,11 +74,11 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 
 当前目标激活、当前完整 fence 下原 Context 与动作恢复所依赖的真实历史 snapshot/journal/head proof，由 canonical 世界状态派生专用 CAS pin scope；普通提交、catchup、checkpoint install 和全量维护保留这些依赖，目标替换或完整任务 fence 退休后释放对应材料，Context 消费或过期本身不触发释放。派生 cache 不构成任务权威，丢失后的重建受前述 hot／已知 scope 发现边界约束，损坏时阻止 GC。已经被旧版本清理且不可恢复的历史依赖返回 `recovery_required`，不能用当前 CommitRef 冒充历史激活证明。
 
-`CognitionIntentV1.task_fence` 将行动绑定当前任务、目标版本和 executor epoch；实际裁决沿用既有能力、预算、MVCC 和 turn 生命周期。一 Agent 同时只有一个活动 turn。新目标、替换或 Stop 退役旧 pending context 并释放匹配 Reserved lease；首次 Bind 也退役旧 Hosted Provider pending work。已管理 Agent 的旧 unfenced cognition/旧 Provider prefix 不得恢复执行。精确已提交请求可找回原回执；它仍需真实当前读授权，不因此授予新行动。当前基线实现中，完整任务目标读取仍耦合 `context-prepare → TaskProviderPrefix → context-read`，且过期空 Context 需由外部 CLI 按“先查询原 prefix/action/outcome，确认 prefix 已提交、无竞争写原件、当前任务 Active 且完整 fence 一致、当前已验签 tick 严格超过原 `valid_until_tick`，再提交固定公共 `context_expired` outcome 并等待 committed”显式收口（不得解密过期正文或沿用过期 grant，已有 action/outcome、未知、pending 或 Stop 按原件恢复/停止规则处理，不生成竞争写）。后续同版收敛目标（尚未合入代码，见 [#api-context](#api-context) 与 [共享客户端恢复边界](agent-game-client-boundary.design.md#des-agc-004)）将“受权执行器免写锁只读读取完整目标/观察”与“延迟申请 16-tick 写 Context”解耦，并把跨进程空过期 Context 的有界 `context_expired` 收口统一收归 `oasis7_game_client` 生命周期编排，不再要求外部模型或 Skill 手工编排上述多步锁回收。
+`CognitionIntentV1.task_fence` 将行动绑定当前任务、目标版本和 executor epoch；实际裁决沿用既有能力、预算、MVCC 和 turn 生命周期。一 Agent 同时只有一个活动 turn。新目标、替换或 Stop 退役旧 pending context 并释放匹配 Reserved lease；首次 Bind 也退役旧 Hosted Provider pending work。已管理 Agent 的旧 unfenced cognition/旧 Provider prefix 不得恢复执行。精确已提交请求可找回原回执；它仍需真实当前读授权，不因此授予新行动。当前基线实现中，完整任务目标读取仍耦合 `context-prepare → TaskProviderPrefix → context-read`，且过期空 Context 需由外部 CLI 按“先查询原 prefix/action/outcome，确认 prefix 已提交、无竞争写原件、当前任务 Active 且完整 fence 一致、当前已验签 tick 严格超过原 `valid_until_tick`，再提交固定公共 `context_expired` outcome 并等待 committed”显式收口（不得解密过期正文或沿用过期 grant，已有 action/outcome、未知、pending 或 Stop 按原件恢复/停止规则处理，不生成竞争写）。后续同版收敛目标（尚未合入代码，见 [#api-context](#api-context) 与 [共享客户端恢复边界][r2]）将“受权执行器免写锁只读读取完整目标/观察”与“延迟申请 16-tick 写 Context”解耦，并把跨进程空过期 Context 的有界 `context_expired` 收口统一收归 `oasis7_game_client` 生命周期编排，不再要求外部模型或 Skill 手工编排上述多步锁回收。
 
 普通 `oasis7_game_client` 使用 operator 提供的严格设备配置、mode-0600 原始签名文件与独立加密 operation cache。它在网络发送前保存原 prepare nonce/签名与公共 prefix/action/outcome，请求结果未知时只 lookup 或重投原请求；改变同一 Context 的 action 不覆盖原签名。正式游戏 Skill 为 [oasis7-play](../../../skills/oasis7-play/SKILL.md)，CLI 提供 `native.move_agent` 三个 i64 厘米坐标、原生转运、内置建厂/排产及固定 provider outcomes。完整 catalog 的任意 action CLI、配对/token、问答/审批/报告、完整协作 TaskSnapshot、Hosted 旧执行器目标接入，以及 Codex/OpenClaw 两 Runtime 完整自主首局仍在后续范围。Game HTTP bootstrap 仍 `writes_available=false`；原生私有路径不冒充 `/v1/game` 写路由。
 
-### 共享原生客户端与 JSON 观察 profile
+## 共享原生客户端与 JSON 观察 profile
 
 `oasis7_game_client` 包同时提供共享 Rust 客户端和同名 CLI；构建入口为 `cargo build -p oasis7_game_client --bin oasis7_game_client`，设备配置、原操作缓存和命令参数保持兼容。公共 Action/报价与纯 cognition 合同由 `oasis7_agent_api` 唯一定义；World Service wire/纯验证由 `oasis7_client_api` 唯一定义；主应用仅保留兼容导出和权威执行。SDK 不依赖主应用、World/Viewer 或模型 SDK。API、存储和使用边界见 [SDK](../../../crates/oasis7_game_client/README.md)。Trace refs: O7-REQ-21f1c7b1-8be0-438e-8f92-d4d1b34be0e6；O7-REQ-70188c23-ddbf-49ca-8a70-3fa05c152ba5。
 
@@ -90,7 +90,7 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 
 <a id="当前实施候选原生物流执行"></a>
 
-### 已实施切片：原生物流执行
+## 已实施切片：原生物流执行
 
 普通客户端增加 `industry` 授权观察与 `native.transfer_material`：只接收账本、材料、正 i64 数量、非负 i64 公里距离、标准/紧急优先级及有序线路参数；requester 固定为设备配置 Agent，不接收原始 Action、授权、报价或配方计划。转运和移动共用同一个 Context 的原签名缓存；同 Context 改变动作种类或任一业务字段必须冲突，未知原结果只能核对或重投原请求。
 
@@ -99,7 +99,7 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 `industry` 复用已经授权的公共物料账本、线路、工厂和 transit 投影，每个集合最多显示 128 项，并报告总量与截断、真实读取版本和 tick。它不提供签名转运报价，不能把读取库存等同于预留容量或物料。canonical cognition 可能只创建在途转运；实际成功必须按原行动回执与后续目标账本到账核对。[历史实施与验收记录](https://github.com/nil-studio/oasis7/pull/4634#issuecomment-6162407791) 与[物流证据](../../testing/evidence/native-task-logistics-2026-10-12/README.md)分别承载交付过程和实际试玩候选。配对、完整 Game HTTP 写路由、完整首局及客户端自动 stale-context abort 刷新缺口继续保留；部署暂停。
 
 <a id="当前实施候选原生权威配方报价与排产"></a>
-### 已实施切片：原生权威配方报价与排产
+## 已实施切片：原生权威配方报价与排产
 
 普通客户端的 `quote-schedule` / `schedule` 只接收当前 Context、工厂、规范 built-in recipe ID 和正 u32 批次。共享目录提供十一种内置配方的完整计划；native grant-backed `ScheduleRecipe` admission 按 ID 与批次重算并比较完整计划，预算使用规范电费。trusted 无 native grant 与模块生成的自定义计划保留既有路径，历史回执不按当前目录重算。
 
@@ -108,11 +108,11 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 首次 `schedule` 使用已验证报价的 action 和同 pin 公共 context 保存签名原行动，再提交 cognition。已有 Action cache 时先核对工厂/配方/批次并查询原请求，Unknown 不重新报价或替换请求。`industry` 增加有界 pending recipe jobs 观察；`RecipeStarted` 仅证明排产，真实首产物须核对关联的 `RecipeCompleted` 和输出账本变化。[历史实施与验收记录](https://github.com/nil-studio/oasis7/pull/4650#issuecomment-6162408442)；[首轮证据](../../testing/evidence/native-task-production-2026-10-13/README.md)与[有界复测](../../testing/evidence/native-task-production-2026-10-13/bounded-retry/README.md)保留各自候选、预算失败和原结果。这不证明完整 starter chain、稳定生产、交付、两 Runtime parity 或部署；部署暂停。
 
 <a id="当前实施候选建厂到首批生产"></a>
-### 已实施切片：建厂到首批生产
+## 已实施切片：建厂到首批生产
 
 本批从已有 claimed Agent、建设材料和显式世界授权开始，补齐没有工厂到建厂、转运投料、首批内置配方产物的连续链路。普通客户端增加 `quote-build` / `build`，只接收 Context、site、factory 与规范 kind ID；builder 固定为配置 Agent。共享目录提供 Smelter/Assembler 的完整内置建设规格。native grant-backed `BuildFactory` 按可信建设电力 profile 的 kind 重算完整规格，预算使用当前建设电力义务，不以工厂运行耗电或 WASM 最低门槛替代。trusted 无 native grant 和历史回放保留既有语义。
 
-签名 POST `/v1/world/private-task/factory-quote` 绑定主体、原 Context 证明、当前 fence 和预期 base，在 canonical pin 的私有 clone 上复用真实建设准入，返回规范 action、材料账本、耗时、site/location revision、电力义务及拒绝原因；交付前再核对 pin 与授权。报价不预留材料或扣预算。对已验证当前 executor/Context 的对象选择缺少匹配授权，可返回绑定原请求和当前切点的签名只读拒绝；它不授予 action、不终结 Context，也不能由通用403推断。分类、同 batch 工具截断与有界重新决策消费[共享客户端失败合同](agent-game-client-boundary.design.md#des-agc-004)，未知内部错误和真实撤权仍停止。首次提交先保存原签名；已有缓存先核对完整业务选择并恢复原结果，Unknown 不替换请求。
+签名 POST `/v1/world/private-task/factory-quote` 绑定主体、原 Context 证明、当前 fence 和预期 base，在 canonical pin 的私有 clone 上复用真实建设准入，返回规范 action、材料账本、耗时、site/location revision、电力义务及拒绝原因；交付前再核对 pin 与授权。报价不预留材料或扣预算。对已验证当前 executor/Context 的对象选择缺少匹配授权，可返回绑定原请求和当前切点的签名只读拒绝；它不授予 action、不终结 Context，也不能由通用403推断。分类、同 batch 工具截断与有界重新决策消费[共享客户端失败合同][r2]，未知内部错误和真实撤权仍停止。首次提交先保存原签名；已有缓存先核对完整业务选择并恢复原结果，Unknown 不替换请求。
 
 `industry` 增加有界 pending build、建设场地、Agent 位置和建设电力授权观察。新增投影只交付该 Agent 的建设和位置范围，场地不泄露其他主体 owner/allowlist。既有公共 anchor 与工厂电力观察边界沿用原合同。建设开始须关联唯一完成事件，再核对投料到账和真实首产物；[历史实施与验收记录](https://github.com/nil-studio/oasis7/pull/4662#issuecomment-6162409087)；[首轮证据](../../testing/evidence/native-task-starter-chain-2026-10-13/README.md)与[最后有界复测](../../testing/evidence/native-task-starter-chain-2026-10-13/bounded-retry/README.md)分别保存 inconclusive 和 targeted 结果，不以合入源冒充实际试玩源。身份注册、配对/token、多工厂完整 starter chain、稳定生产与两 Runtime 完整首局仍未由该切片证明；部署暂停。
 
@@ -130,7 +130,7 @@ Agent owner 负责协议与能力投影；Runtime owner 负责最终裁决、授
 
 | 上游条款 | 具体 obligation 与适用条件 | 本设计条款 | 外部 owner / dependency | 排除与未覆盖范围 |
 | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；[REQ-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001) | 新采用 Hosted 便利入口停止后，以同身份、原世界权限完成实际正常读写、领域结果与重入恢复。 | [独立入口接续](#api-independent-entry-continuation) | 原身份/世界 authority、agent / viewer / runtime；支持侧服务范围与退出政策 | 不把 GET bootstrap、另一个 issuer、DevLocal、fixture 或故障停止视为正常链；不扩大旧消费者能力。 |
+| Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；[REQ-ENTRY-FREE-001][r3] | 新采用 Hosted 便利入口停止后，以同身份、原世界权限完成实际正常读写、领域结果与重入恢复。 | [独立入口接续](#api-independent-entry-continuation) | 原身份/世界 authority、agent / viewer / runtime；支持侧服务范围与退出政策 | 不把 GET bootstrap、另一个 issuer、DevLocal、fixture 或故障停止视为正常链；不扩大旧消费者能力。 |
 | Trace refs: O7-REQ-d30925fe-d798-4056-9641-062255931a61；[AC-EXT-002](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-002) | 合法绑定、身份隔离与费用路由不能授予游戏权力 | [api-auth](#api-auth) | agent_engineer / runtime_engineer | 不单独证明真实模型、客户端或公开发行就绪 |
 | Trace refs: O7-REQ-aad7b341-83b1-4402-8ebc-8540db36ccfb；[AC-EXT-003](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-003) | 首局能力目录、参数和实际执行一致 | [api-context](#api-context) | agent_engineer / runtime_engineer | 不单独证明真实模型、客户端或公开发行就绪 |
 | Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7；[AC-EXT-005](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-005) | 成功、拒绝、未知结果可恢复且不重复世界效果 | [api-actions](#api-actions) | agent_engineer / runtime_engineer | 不单独证明真实模型、客户端或公开发行就绪 |
@@ -149,8 +149,8 @@ Agent owner 负责协议与能力投影；Runtime owner 负责最终裁决、授
 | Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[AC-EXT-013](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-013) | 错误类别、限流和并发共用当前额度，未知请求不换键 | [api-retry-safety](#api-retry-safety) | API ingress、身份、Runtime 与控制队列 | HTTPS/普通 CI 不证明业务授权或公开部署 |
 | Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405；[AC-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-002) | 已知无效果 pending、未知及各 canonical 处置分别投影，恢复不重签原请求 | [通用 intent 结果](#api-intent-results) | Runtime 原件/decision 与 P2P proof；当前读取权限 | 仅目标扩展；不改已实施 World Service、Game bootstrap 或当前五态 registry |
 | Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6；[AC-DWE-003](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003) | 原成员与 predecessor/winner 的真实状态可读，受限关系不泄露、不推断取消 | [通用 intent 结果](#api-intent-results) | Runtime domain lineage 与原子 winner；Viewer/Agent 消费 | 不为未支持 domain 提供通用撤回，不由 client operation ID 推导互斥 |
-| Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；[REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001) | 正式 pure_api 组合明确唯一 mode、阶段、实际入口能力与独立证据 | [api-primary-entry-applicability](#api-primary-entry-applicability) | Game API / SDK / CLI 消费者；Viewer、runtime、QA 保留各自 authority | 组件、命令或另一模式通过不代签完整可玩；不新增 primary mode |
-| Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002) | 前置、身份、provider、模式与后端失败按实际入口给出受阻分类和安全下一步 | [api-primary-entry-applicability](#api-primary-entry-applicability) | 原身份/会话、operation、控制与恢复合同的消费者 | 不新增通用 replay、operator 权限或跨实例 Prompt 持久恢复 |
+| Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；[REQ-ENTRY-MODE-001][r4] | 正式 pure_api 组合明确唯一 mode、阶段、实际入口能力与独立证据 | [api-primary-entry-applicability](#api-primary-entry-applicability) | Game API / SDK / CLI 消费者；Viewer、runtime、QA 保留各自 authority | 组件、命令或另一模式通过不代签完整可玩；不新增 primary mode |
+| Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[REQ-ENTRY-MODE-002][r5] | 前置、身份、provider、模式与后端失败按实际入口给出受阻分类和安全下一步 | [api-primary-entry-applicability](#api-primary-entry-applicability) | 原身份/会话、operation、控制与恢复合同的消费者 | 不新增通用 replay、operator 权限或跨实例 Prompt 持久恢复 |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -217,7 +217,7 @@ Trace refs: O7-REQ-7283b901-ea06-49e3-956d-2bad46b6c89d, O7-REQ-8120dffe-17cc-45
 | 取得并理解首产物 | [原结果与反馈](#api-result-feedback)保留提交与业务结果区别；按[工业五阶段](../../game/gameplay/gameplay-industrial-starter-completion-contract.prd.md#3-五阶段结算表)核对匹配 production receipt 与 owner-bound 产物 | scheduled/cognition committed 不等于 production_settled；首产物只能记 produced/undelivered，不能推进稳定窗口、交付或奖励 |
 | 真实 blocker 与新目标 | 资源/生产前置漂移产生当前 blocker；Runtime 在合法选项中查询、补条件、等待或重规划；新目标按[目标发布到决策](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-goal)实际进入新 context | 未授权补料/增费或 owner 决定不能由 executor 自动补齐；旧 pending 原件仍核对，目标接受不取消旧效果 |
 | 离开观察并回访 | 按[四层存续](external-agent-runtime-adapter.design.md#adapter-liveness)保持独立执行条件；回访读当前快照及离开期间原结果，在当前权限下呈现目标、成果、blocker、成本 | 观察端重连不自动重启 worker、续权或重放行动；缺历史、失权和实际无执行分别说明 |
-| 断连与进程恢复 | 两种故障分别恢复原世界/Agent/task、原请求和反馈；按[adapter 反馈接续](external-agent-runtime-adapter.design.md#adapter-result-feedback)与既有私有上下文规则核对，再决定下一轮 | 不能证明原运行或原结果时保持阻塞；无需恢复同一私有会话 ID，但不得丢失原世界历史或重复调用来猜结果 |
+| 断连与进程恢复 | 两种故障分别恢复原世界/Agent/task、原请求和反馈；按[adapter 反馈接续][r6]与既有私有上下文规则核对，再决定下一轮 | 不能证明原运行或原结果时保持阻塞；无需恢复同一私有会话 ID，但不得丢失原世界历史或重复调用来猜结果 |
 
 `capabilities` 与 `queries` 的目录项必须区分只读、提案和业务完成条件，发布同一 schema revision、权限及不可用原因。`GameRequest`、CLI/MCP 包装只翻译参数和结构化结果；不能为补缺项直接写 World、调用 operator 入口、提升 signer、预造资源或静默改用旧 Provider。目录被过滤不等于世界不存在该能力；提交仍重新验证当前条件。动态 catalog、query 与真实 route 任一不一致时，该组合保持未就绪，不能靠固定动作数量验收。
 
@@ -255,12 +255,12 @@ CLI 操作时，先用同一个 `--addr` 和签名密钥执行 `register-session
 
 **失败后的消费顺序。** 前置、模型/provider 初始化、schema/协商能力或 backend 缺失时，输出当前模式/阶段、主要 blocker 与该入口真实支持的配置修复、重新验证、等待、选择已支持入口或安全返回；没有可执行恢复就明确受阻。模型/provider 失败只阻断实际依赖它的组合；普通 HTTP 客户端无模型的协议闭环及已有合法读/动作能力分别保留，不要求启动内置模型或旧 Provider。缺正式玩法所需 LLM 的 observer/debug 路径也不自动替换成可玩。切换入口不改变原操作身份或消除未知：先在当前合法读权下核原件，再按其原政策继续。已派发但未确认、原件缺失/损坏、历史不可用或读权限失效时保留最后已验证关联，停止依赖该未知结果的新副作用；不得补签原件、把查询失败显示为业务拒绝或用轮询次数宣布失败。允许的只读核对与修复不恢复旧写权，失权后不继续展示缓存私有正文。
 
-接收使用[逐入口验证方法](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-primary-entry-validation)；缺可执行消费者或故障注入的格记录 blocked/not_run。普通 CI、同候选原协议核对和真实 Runtime/玩家经历分别取证，原首次注册、阶段与发行前置保持不变。
+接收使用[逐入口验证方法][r7]；缺可执行消费者或故障注入的格记录 blocked/not_run。普通 CI、同候选原协议核对和真实 Runtime/玩家经历分别取证，原首次注册、阶段与发行前置保持不变。
 
 <a id="api-independent-entry-continuation"></a>
 #### 4.4.1 同身份独立入口的正常读写与原请求接续
 
-Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；承接 [REQ-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001) / [AC-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#ac-entry-free-001)。本节接收 [Hosted 便利入口 profile](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-profile-policy)的正常独立通路；核对基线为 2026-11-05、`4912e079baca375637fdd4eff36be58edec32c42`。新增的是原入口、身份、动作与恢复的组合义务，既有未实施项和发布结论不变。
+Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；承接 [REQ-ENTRY-FREE-001][r3] / [AC-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#ac-entry-free-001)。本节接收 [Hosted 便利入口 profile](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-profile-policy)的正常独立通路；核对基线为 2026-11-05、`4912e079baca375637fdd4eff36be58edec32c42`。新增的是原入口、身份、动作与恢复的组合义务，既有未实施项和发布结论不变。
 
 **固定基础接点。** [身份主责](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#hosted-independent-continuation)保留同 namespace 的 IdentityStore/issuer、同 RP/来源基本 Viewer，以及原身份 HTTPS gateway。原生候选沿现有固定 `/entry/discovery`、`/participant/authorize|submit|lookup|owner-view|starter-eligibility`、`/entry-owner/control` 和 `/entry-executor/control` 接续；网关继续只连接已配置且校验服务公钥/world 的 literal-loopback WorldService。停止附加部署/入口便利不停止这些基础职责；T1/T2 不改账号、world、信任根、原结果或权限。客户端不从便利通知接受任意 endpoint，也不直接暴露私有 WorldService 监听。
 
@@ -276,7 +276,7 @@ Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；承接 [REQ-ENTRY-FREE
 
 本 profile 采用[用户侧原件保管](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#hosted-independent-request-recovery)：浏览器同 origin/tab capsule 与玩家设备上原 SDK 客户端持有的受保护 operation cache 各沿原域使用，不新增跨客户端凭证包；远程托管 executor 独占原件且缺该既有恢复路径的组合不在本次接收范围，原历史义务保留。native 原结果按原 payload/correlation lookup；撤销或暂停 executor 后，已合法取得原件的当前 canonical owner 可用 `LookupExecutor`，仍核历史 signer/binding 和当前完整 task fence，不重新启用 executor 或自动解密其私有 outbox。原件不可得、scope/权限不符或历史缺失分别记录恢复缺口，不能补签原件或重新入场猜结果；只有原领域明文允许的 exact replay 才能重送。
 
-所需 Runtime/模型 profile 继续按 §4.3 单独采用，Provider 故障不能自动切换 mode 或授权定义。`/v1/game` GET bootstrap 的 `writes_available=false`、旧 CLI 的 actor/协商/持久恢复缺项、原生/机器入口默认关闭、正式网络 policy 与 P1 条件全部保留；底层原生能力不升级这些消费者。原身份 authority、固定 gateway 或 WorldService 真正不可达时按原新鲜度和恢复边界受阻，这类样本不完成本节正常义务。接收方法为 [AI01–AI07](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-independent-entry-validation)，连用身份侧 HI01–HI05；没有真实消费者的格保持未实施/未执行。
+所需 Runtime/模型 profile 继续按 §4.3 单独采用，Provider 故障不能自动切换 mode 或授权定义。`/v1/game` GET bootstrap 的 `writes_available=false`、旧 CLI 的 actor/协商/持久恢复缺项、原生/机器入口默认关闭、正式网络 policy 与 P1 条件全部保留；底层原生能力不升级这些消费者。原身份 authority、固定 gateway 或 WorldService 真正不可达时按原新鲜度和恢复边界受阻，这类样本不完成本节正常义务。接收方法为 [AI01–AI07][r8]，连用身份侧 HI01–HI05；没有真实消费者的格保持未实施/未执行。
 
 ## 5. 关键运行流程
 
@@ -288,7 +288,7 @@ Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；O7-REQ-d30925fe-d798-4
 
 身份 HTTPS 服务在既有 Origin/CSRF/session 校验后提供固定 `/entry/discovery`、`/participant/authorize|submit|lookup|owner-view|starter-eligibility`、`/entry-owner/control`、`/entry-executor/control`。只转发配置固定的 literal-loopback world service，核对固定服务公钥与 typed 请求/响应签名；私有 goal/context 正文不经过公开世界历史。公开正文上限 64 KiB，executor 响应上限 4 MiB；上游错误只保留列举的只读 drift，不把错误包装成签名成功。账号持久配额及脱敏审计在请求前执行，资源配额在 canonical actor 校验后执行。阻塞读取后、敏感投递前和回包后重新校验 session，独立进程撤销不得被缓存覆盖。
 
-世界准入依赖 journaled participant policy，未配置时拒绝新注册。客户端接入协议与 policy 的管理授权来源分离：官方与外部客户端均走相同身份、角色、owner/executor、任务和回执规则；客户端不建立治理历史。正式网络由已批准 proposal manifest 明确承诺 policy 与 issuer-signed migration manifest 的摘要；DevLocal 由显式本地 operator 上下文验证独立用途签名并记录独立来源历史，不伪造治理证明。迁移完整性依赖授权 issuer 清单和相应管理来源的授权，不由链状态推断外部账号库。Host 在恢复/重放之前固定安全上下文，拒绝在正式网络或 hardened 配置下使用本地管理历史。稳定唯一性为 service/environment/account/world/genesis；instance epoch、branch 和 reorg 是新鲜度边界，不能产生第二个 Agent。已授权历史 epoch 的原请求可用当前准入继续或查询；关闭新注册保留旧身份认证和原结果。具体绑定、原子事件及迁移见[首次角色主责](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)。
+世界准入依赖 journaled participant policy，未配置时拒绝新注册。客户端接入协议与 policy 的管理授权来源分离：官方与外部客户端均走相同身份、角色、owner/executor、任务和回执规则；客户端不建立治理历史。正式网络由已批准 proposal manifest 明确承诺 policy 与 issuer-signed migration manifest 的摘要；DevLocal 由显式本地 operator 上下文验证独立用途签名并记录独立来源历史，不伪造治理证明。迁移完整性依赖授权 issuer 清单和相应管理来源的授权，不由链状态推断外部账号库。Host 在恢复/重放之前固定安全上下文，拒绝在正式网络或 hardened 配置下使用本地管理历史。稳定唯一性为 service/environment/account/world/genesis；instance epoch、branch 和 reorg 是新鲜度边界，不能产生第二个 Agent。已授权历史 epoch 的原请求可用当前准入继续或查询；关闭新注册保留旧身份认证和原结果。具体绑定、原子事件及迁移见[首次角色主责][r9]。
 
 owner gateway 仅接受明确的 task、goal、delegation、executor bind/stop/revoke 和独立 starter claim。普通 executor 只可读取合法资源、准备上下文、提交当前完整 task fence 的认知/scheduler 原生请求。历史 lookup 使用当前 session/delegation/完整 fence 作为外层读授权，仍按原正文与原 correlation 查询；换钥后的当前 delegate 可携带严格验签的旧 executor 原件对账，不能借旧 fence 新写入。停止或撤销后，显式 owner `LookupExecutor` 以当前 canonical owner 与完整 task fence 只读查询原结果，允许 task 为 Suspended，不要求重新启用 executor；原 signer 必须匹配历史 executor binding/generation，且稳定 owner/资源身份一致。不共享或自动解密旧 executor 私有 outbox，也不开放旧 Context。owner key 不能作为 delegate；同 Runtime 可复用同一稳定账号登录身份；账号级撤销按其全局范围生效，委托撤销仍按资源裁决。不同资源的 executor 密钥、任务状态、目标、预算和私有上下文不共用。
 
@@ -337,7 +337,7 @@ Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；承接 [REQ-EXT-018](.
 | 可信发现 | 由受信 HTTPS 发行入口发现 API major/schema、身份服务与世界信任绑定（`service_id`、`environment_id`、`instance_epoch`、`world`、`world_service_public_key`）、可用注册方式、准入规则及入口能力 | 公共 discovery 不需要已有 Agent；自有零干预模式在首次初始化空本地目录时按受信 HTTPS discovery 不可变钉死（TOFU pin，亦支持显式 pin 覆盖），后续运行若发现世界/服务公钥静默变化立即 fail-closed，不接受未受信重定向或泄露凭据；capability 未启用则明确 unavailable。 |
 | 注册/登录 | 复用身份服务的 register/login challenge、finish、原 operation 查询；机器 profile 扩展[原生凭据合同](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#native)，使用本地受保护密钥与 purpose 限定的 PoP | 挑战绑定身份服务、环境/audience、用途、账号上下文（适用时）、公钥、原 operation、nonce 与有效期，原子消费。原生 register 使用独立机器注册挑战，不把 import_only login/bind 当注册。开放注册世界遵循服务端自动化反滥用、注册开关与持久配额，不强加额外逐账号人工确认停点。 |
 | 世界准入 | 认证后的主体请求目标世界准入，返回有期限和范围的 admission 引用或明确拒绝 | 账号登录成功不占用或证明世界资格；world/chain/genesis、branch/身份版本与准入依据分别验证。不满足自动化准入策略、配额或容量时直接返回权威拒绝原因，不创建可控半成品。 |
-| 自身 Agent | 沿[逐账号注册/绑定](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)查询/恢复原绑定，合法新主体才执行正常首次注册/绑定 | 同主体/世界并发唯一性、原注册 operation 与 canonical 归属在现有可恢复提交边界确认；不重建世界，不使用全局 starter ID，也不将初始绑定替换为额外经济 ClaimAgent。 |
+| 自身 Agent | 沿[逐账号注册/绑定][r9]查询/恢复原绑定，合法新主体才执行正常首次注册/绑定 | 同主体/世界并发唯一性、原注册 operation 与 canonical 归属在现有可恢复提交边界确认；不重建世界，不使用全局 starter ID，也不将初始绑定替换为额外经济 ClaimAgent。 |
 | owner 与 starter | 回读当前 identity generation、owner 来源和必要 starter eligibility/receipt；资源帮助与经济 claim 仍走各自主责 | 绑定或 hosted session ACK 不是 canonical owner。当前 owner 依赖的 journaled identity/claim 及 starter 来源必须成立；[窄 eligibility 读权](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-chat-005)不授予私有 goal/grant 权。未知事实保持 unavailable/blocked，正余额不跳过独立 owner 前提。 |
 | task / goal / executor | 有权主体创建或恢复同一 task、发布（并在自有主体后续游玩中按需更新）自身目标，以独立 owner 控制凭据登记真实 delegation 并绑定独立 executor；逐项回读 committed receipt | 自动创建 task 是 UX 编排，不是无 task 执行。即便在自有主体零干预模式下，本地仍保持 `Identity / Owner / Executor` 三把不同用途密钥分离：owner key 不直接充当 delegate，日常回合行动走 executor 凭据，自身目标演进显式经自有本地 owner 控制存储提交；人类委托资源则严格禁止 executor 触碰人类 owner 存储。 |
 | 游玩与恢复 | 使用既有 context/catalog/action/operation/receipt 和恢复合同 | 首项世界成果由玩法回执确认；未知结果按原 operation 回查，不能靠重新入场、换身份或预置任务规避。 |
@@ -363,16 +363,16 @@ native authority 从同一 committed World 的完整 task/goal/executor fence、
 
 **公开入口的发布边界。** 不能直接对外暴露现有 private-goal/private-task loopback 监听、operator 私钥或管理 API。公开 bootstrap 与后续 goal/context/action 需要已评审的 TLS、可信服务身份、session/PoP、CSRF/Origin（适用客户端）、最小权限、持久限流/配额、资源上限和撤销重验；私有正文仍通过受保护内容通道交付，不进入 public discovery 或世界公开日志。人类 WebAuthn/导入凭据原有校验不因机器 profile 被放宽；注册协议扩展及凭据保护按身份主责单独实施与验收。未满足时仅公布未启用能力并安全阻塞。
 
-验证分层见 [api-cold-entry](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-cold-entry)：普通客户端验证状态/幂等/负例，真实 Runtime 验证完整冷入场；prepared-world 只能证明后半段执行，不能替代本节。
+验证分层见 [api-cold-entry][r10]：普通客户端验证状态/幂等/负例，真实 Runtime 验证完整冷入场；prepared-world 只能证明后半段执行，不能替代本节。
 
 <a id="api-context"></a>
 ### 5.2 一次可执行的决策上下文
 
-1. **免写锁受权任务观察（不占用活动写 turn）**：执行器完成现有 World Service 委托的签名注册及回读后，可通过签名只读请求读取任务 snapshot，取得当前 executor fence、完整激活目标正文及其 revision/digest、同切点受权观察、能力与读取切点（`CommitRef` / `logical_tick`）；正文必须通过[协作快照合同](../../world-runtime/runtime/player-runtime-collaboration.design.md#6-接口与数据合同)验证。只读读取不提交 `TaskProviderPrefix`、不分配或占用该 Agent 唯一的活动 cognition turn，允许外部 Runtime 在不持有短写租期的状态下完成多轮推理与只读查询。
+1. **免写锁受权任务观察（不占用活动写 turn）**：执行器完成现有 World Service 委托的签名注册及回读后，可通过签名只读请求读取任务 snapshot，取得当前 executor fence、完整激活目标正文及其 revision/digest、同切点受权观察、能力与读取切点（`CommitRef` / `logical_tick`）；正文必须通过[协作快照合同][r1]验证。只读读取不提交 `TaskProviderPrefix`、不分配或占用该 Agent 唯一的活动 cognition turn，允许外部 Runtime 在不持有短写租期的状态下完成多轮推理与只读查询。
 2. **尽可能晚地申请写 Context（Late Acquisition）与基线核验**：进入实际报价或副作用动作提交前，客户端携带稳定 `client_operation_id` 与模型决策所依据的观察切点/预期 fence 申请写上下文（目标 HTTP `POST .../agents/{agent}/contexts` 或原生私有 prepare + `TaskProviderPrefix`），记录同一已提交 WorldBinding、目标/授权版本及最多 16-tick 有效期（保持既有 TTL/tick/deadline 不放宽），返回不可猜测 `context_id`。若观察基线到写准备切点之间发生目标版本、executor fence、授权定义/余量或影响该业务意图的关键前置漂移，返回结构化 **`replan_required`**，由执行方重读最新状态并重新决策，客户端不得擅自篡改业务参数。
 3. 能力目录从 Runtime capability registry、`oasis7_agent_api::world_quote` 权威内置工厂/配方定义及当前主体授权投影。每项包含稳定 action_ref、参数 schema、是否有副作用、前置与不可用原因，区分工具支持、世界规则与当前对象授权；过滤目录不能取代提交时再校验。
 4. 客户端可查询更多合法信息；副作用提案携带 context_id 和稳定 client_operation_id。服务端回读上下文，填充而非相信客户端提供的 authority/capability/MVCC 字段，转换为既有 AgentDecisionEnvelope。
-5. 一个 Agent 至多一个活动 cognition turn；不同 Agent 可并行。新写 context 不得在旧未知提交未核对时自动开启第二个副作用请求。跨进程已提交 `prefix` 但无任何已创建或 `unknown/pending` `action` 原件且严格超过 `valid_until_tick` 的空过期 turn，由共享客户端按 [DES-AGC-004](agent-game-client-boundary.design.md#des-agc-004) 有界自动收口（确认 `context_expired` committed 后再申请新写 context），不要求外部模型 Prompt 手工编排锁清理；存在未决写原件仍严格阻断。只读 query、有界只读 `wait` 和原结果查询不因等待模型而阻塞。
+5. 一个 Agent 至多一个活动 cognition turn；不同 Agent 可并行。新写 context 不得在旧未知提交未核对时自动开启第二个副作用请求。跨进程已提交 `prefix` 但无任何已创建或 `unknown/pending` `action` 原件且严格超过 `valid_until_tick` 的空过期 turn，由共享客户端按 [DES-AGC-004][r2] 有界自动收口（确认 `context_expired` committed 后再申请新写 context），不要求外部模型 Prompt 手工编排锁清理；存在未决写原件仍严格阻断。只读 query、有界只读 `wait` 和原结果查询不因等待模型而阻塞。
 
 context 创建也必须携带 client_operation_id；超时重试返回原 context 或明确已过期，不能隐式再分配第二个 turn。除认证配对/兑换使用专用一次性 nonce 外，所有变更类 POST/PUT 都适用稳定操作身份和同键异内容拒绝。
 
@@ -398,7 +398,7 @@ Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7, O7-REQ-cb69c2a7-f13a-42
 
 1. `GET operations/{id}` 与 `by-client-id` 先执行当前读取授权，再从原 ingress/request、Runtime disposition、receipt/finality 和业务结果生成 §6.3 的 `OperationView`。原 task/goal/executor 身份固定在提交关联中，不能从当前选中 Agent、最新目标或查询者替换。只有 cognition 原件才附其真实 `AuthorizedFeedbackRecord`；记录沿用现有 `FeedbackEnvelopeV1 / original_envelope_digest / receipt_lineage`，完整受信响应验证后才消费，不把脱敏投影重新计算为原 envelope digest。
 2. 目标 `OperationView` 的 `feedback` 投影包含 `availability=available|pending|history_unavailable|not_applicable`、原 `task_fence`、原 context/request 关联及可用时的上述记录。available 要求原操作、Agent/session/turn/request/digest、action/receipt lineage 与世界 binding 一致；非 cognition 原件才可 not_applicable。操作 committed 而反馈尚未持久可读时保持 committed + feedback pending，不降为失败，也不伪造 envelope；缺保留材料用 history_unavailable，不将其表示为没有发生。
-3. 玩家结果读取与后续认知消费各自成立。Web/native/pure_api 可以展示已确认的原结果及明确业务阶段；adapter 只有在原反馈验真、顺序与当前 audience 合法后，才能按[结果输入接续](external-agent-runtime-adapter.design.md#adapter-result-feedback)交给真实 Runtime。反馈 outbox 已 ACK 只表示其接收合同成立，不能表示模型已经理解、玩家已经看见或后续行动成功。
+3. 玩家结果读取与后续认知消费各自成立。Web/native/pure_api 可以展示已确认的原结果及明确业务阶段；adapter 只有在原反馈验真、顺序与当前 audience 合法后，才能按[结果输入接续][r6]交给真实 Runtime。反馈 outbox 已 ACK 只表示其接收合同成立，不能表示模型已经理解、玩家已经看见或后续行动成功。
 4. `pending` 只表达权威仍待决；`recovery_required` 是原结果未能确认的 API 恢复状态，不是第五种 canonical Feedback status。Runtime 真实 recovery feedback 仍按原合同为 pending；API 没有该记录时只返回恢复状态，不制造反馈 ID/sequence。终态反馈遵循原 committed/rejected/failed 及 reason，晚到的持久 committed 不能被后来的投影错误覆盖。
 5. 预算耗尽、Stop、executor 撤销/到期阻止新受限 action/context 和模型启动，**不以执行资格作为唯一历史读取资格**。当前仍获 `receipt:read` 的主体可以只读核对原件；旧 executor 同时失去读取权时返回不泄露对象存在性的拒绝，保留本地原件定位但不得显示缓存私有正文或继续轮询。合法 owner 使用既有受保护 owner 原结果读取；该路径独立验证当前 canonical owner、原 signer/历史 binding 和资源身份，不重新启用 executor、不共享或自动解密其私有 outbox。若没有可合法交接的原件，说明读取阻塞，不能声称保证读到所有历史。
 6. 普通只读限流与新执行预算分开计量；原结果回查不调用模型、不花新的行动额度，也没有无限免费读取承诺。部署为授权原结果 lookup/控制读取保留独立有界队列与配额，优先于新 action 准入；过载返回 429/503 与 `retry_after_ms`，只重试原查询，不生成新 operation。Stop 请求使用其独立控制权限，不能被耗尽的模型/行动预算阻止。
@@ -531,7 +531,7 @@ RelatedIntentViewV1 = {availability: available|not_readable|history_unavailable,
 4. 读取只给原成员、至多一个直接 predecessor 与一个 winner；不递归展开整个 lineage，沿各自获权 operation 查询有界续读。换身份/分支、读取撤销或旧异步返回时按原 scope/fence 隔离，旧缓存不继续显示私有关系。失去执行权与失去历史读权分别判定。
 5. Viewer、pure_api 与 Agent adapter 保留各成员的独立状态与真实下一步。只有原 cognition authority 实际产生了 `AuthorizedFeedbackRecord`，才按 §5.4 交付下一认知输入；SR2 decision/关系投影本身不伪造 feedback、驱动模型重启或赋予新行动权。领域支持撤回/替代时，仍经其原明确动作、当前鉴权和新请求，普通重复 submit 只查原件。
 
-完整世界/持久/顺序判据由 [GWSC PL01–09](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-pending-lineage-combination) 接收；具体消费者按 [api-intent-results](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-intent-results) 验证。设计映射不证明端点、持久接收、真实 Runtime 或 Web/native 已接通。
+完整世界/持久/顺序判据由 [GWSC PL01–09](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-pending-lineage-combination) 接收；具体消费者按 [api-intent-results][r11] 验证。设计映射不证明端点、持久接收、真实 Runtime 或 Web/native 已接通。
 
 <a id="api-question-delivery"></a>
 ### 6.4 私有问答写入、阶段报告与回查
@@ -618,27 +618,27 @@ HTTP 普通请求客户端 deadline 初值 10 秒；事件 long-poll 服务端�
 
 | 上游条款 | 本设计条款 | 独立 obligation 与适用条件 | 准确验证方法与场景 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；[REQ-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001) | [独立入口接续](#api-independent-entry-continuation) | 便利停止后同一主体/世界的真实成长写入、领域回执、重入和原请求恢复，权限与基础故障不混判。 | [AI01–AI07](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-independent-entry-validation)，按该方法联用身份判据并对所声明 viewer/pure_api 组合分别执行。 | 同候选实际入口、基础依赖、原身份/请求、业务效果及历史差量；方法待执行。 | 不证明当前部署已开启、完整普通 HTTP 写路由、任意跨站迁移、真实模型/玩家或所有服务退出已通过。 |
+| Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；[REQ-ENTRY-FREE-001][r3] | [独立入口接续](#api-independent-entry-continuation) | 便利停止后同一主体/世界的真实成长写入、领域回执、重入和原请求恢复，权限与基础故障不混判。 | [AI01–AI07][r8]，按该方法联用身份判据并对所声明 viewer/pure_api 组合分别执行。 | 同候选实际入口、基础依赖、原身份/请求、业务效果及历史差量；方法待执行。 | 不证明当前部署已开启、完整普通 HTTP 写路由、任意跨站迁移、真实模型/玩家或所有服务退出已通过。 |
 | Trace refs: O7-REQ-d30925fe-d798-4056-9641-062255931a61；[AC-EXT-002](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-002) | [api-auth](#api-auth) | 合法绑定、身份隔离与费用路由不能授予游戏权力 | [api-auth](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-auth)；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
 | Trace refs: O7-REQ-aad7b341-83b1-4402-8ebc-8540db36ccfb；[AC-EXT-003](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-003) | [api-context](#api-context) | 首局能力目录、参数和实际执行一致 | [api-catalog](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-catalog)；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
-| Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7；[AC-EXT-005](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-005) | [api-actions](#api-actions) | 成功、拒绝、未知结果可恢复且不重复世界效果 | [api-idempotency](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-idempotency)；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
-| Trace refs: O7-REQ-7283b901-ea06-49e3-956d-2bad46b6c89d；[AC-EXT-010](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-010) | [api-composition](#api-composition) | 两个真实 Runtime 分别完成首局与组合恢复 | [api-first-session](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-first-session)；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
-| Trace refs: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b；[AC-EXT-012](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-012) | [api-wire](#api-wire) | 普通客户端不依赖旧 Bridge 完成完整协议闭环 | [api-wire](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-wire)；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
-| Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[AC-EXT-013](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-013) | [api-auth](#api-auth) | 鉴权、越权、限流与授权撤销在服务端生效 | [api-safety](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-safety)；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
+| Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7；[AC-EXT-005](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-005) | [api-actions](#api-actions) | 成功、拒绝、未知结果可恢复且不重复世界效果 | [api-idempotency][r12]；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
+| Trace refs: O7-REQ-7283b901-ea06-49e3-956d-2bad46b6c89d；[AC-EXT-010](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-010) | [api-composition](#api-composition) | 两个真实 Runtime 分别完成首局与组合恢复 | [api-first-session][r13]；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
+| Trace refs: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b；[AC-EXT-012](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-012) | [api-wire](#api-wire) | 普通客户端不依赖旧 Bridge 完成完整协议闭环 | [api-wire][r14]；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
+| Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[AC-EXT-013](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-013) | [api-auth](#api-auth) | 鉴权、越权、限流与授权撤销在服务端生效 | [api-safety][r15]；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
 | Trace refs: O7-REQ-68ffc843-8679-4ad9-8cef-10a239a29c73；[AC-EXT-014](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-014) | [api-cutover](#api-cutover) | 关闭旧 Provider Bridge 后新主路径仍可运行 | [api-cutover](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-cutover)；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
-| Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018) | [api-autonomous-entry](#api-autonomous-entry) | 身份/准入/角色/owner/task/executor 各阶段独立确认，未知结果无重复效果 | [api-cold-entry](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-cold-entry)；普通客户端与真实 Runtime 分层执行 | 原阶段 operation/receipt、初始预置清单、零人工干预核验（`setup_assisted=false`）及异常恢复停点 | 文档合同与 prepared-world 不证明公开上线或冷入场通过 |
+| Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018) | [api-autonomous-entry](#api-autonomous-entry) | 身份/准入/角色/owner/task/executor 各阶段独立确认，未知结果无重复效果 | [api-cold-entry][r10]；普通客户端与真实 Runtime 分层执行 | 原阶段 operation/receipt、初始预置清单、零人工干预核验（`setup_assisted=false`）及异常恢复停点 | 文档合同与 prepared-world 不证明公开上线或冷入场通过 |
 | Trace refs: O7-REQ-2f463269-c3c0-4da1-95f8-90011c35799a；[AC-COLLAB-004](../../product/agents-world-simulation/player-runtime-collaboration.prd.md#ac-collab-004) | [api-question-delivery](#api-question-delivery) | 双向写入角色、先接收再回答/处理、原键回查和具体错误可实施 | [collab-question-delivery](../../testing/manual/external-agent-runtime-contract-validation.manual.md#collab-question-delivery) 的合同/错误/故障窗口用例 | 请求分支、原私有结果、线程版本和拒绝无额外效果 | 不代签已上线端点、真实客户端或世界最终性 |
 | Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7；[AC-EXT-005](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-005) | [api-result-feedback](#api-result-feedback) | 原 disposition/feedback/原归属与玩家及下一认知输入分离，缺口不造成功 | [adapter-result-feedback](../../testing/manual/external-agent-runtime-contract-validation.manual.md#adapter-result-feedback)；RF01–RF08：受权原件、序列、完整性及晚到/缺失；真实 Runtime 另验 | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | 不证明实际 Runtime 接收或模型理解 |
 | Trace refs: O7-REQ-cb69c2a7-f13a-42ea-a929-214fa7ff9d43；[AC-EXT-009](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-009) | [api-result-feedback](#api-result-feedback) | 停止新执行后按当前独立读权核原结果，读取有界且不泄露历史 | [adapter-budget](../../testing/manual/external-agent-runtime-contract-validation.manual.md#adapter-budget)；BG04–BG06：预算/执行失权、读权分支、控制限流和原件恢复 | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | 不授予失权 executor 或缺原件 owner 隐式读取能力 |
-| Trace refs: O7-REQ-7283b901-ea06-49e3-956d-2bad46b6c89d；[AC-EXT-010](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-010) | [api-first-session-composition](#api-first-session-composition) | 同一世界/Agent/task 的两 Runtime 首局、blocker、新目标、回访与双类恢复 | [api-first-session](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-first-session)；FS01–FS07：同候选真实 Codex/OpenClaw 各自及所声明入口 | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | production_only 不代签稳定生产、交付或发行 |
-| Trace refs: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b；[AC-EXT-012](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-012) | [api-first-session-composition](#api-first-session-composition) | 普通 HTTP 的动态目录、参数、真实消费者与完整可恢复首局能力闭环 | [api-wire](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-wire)；普通 HTTP 无模型/旧 Bridge；并按 api-catalog 对照每个所需动作 | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | 普通客户端不代签真实 Runtime 或图形体验 |
-| Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[AC-EXT-013](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-013) | [api-context](#api-context) | 单 Agent 活动 turn、context 幂等与新目标/授权漂移时重新决策 | [api-safety](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-safety)；多连接同 Agent、原 context 超时/漂移与当前授权竞争 | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | 只读并发不授予第二副作用 turn |
-| Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[AC-EXT-013](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-013) | [api-actions](#api-actions) | 稳定原键、durable ingress/outbox、同键冲突与唯一世界效果 | [api-idempotency](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-idempotency)；原进程持久故障/重复/未知与恢复，核前后资源和 receipt | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | 不同键语义重复仍依玩法约束 |
-| Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[AC-EXT-013](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-013) | [api-retry-safety](#api-retry-safety) | 错误类别、限流和并发共用当前额度，未知请求不换键 | [api-safety](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-safety)；本地及 HTTPS 远程分别执行错误/并发/权限/配额负例 | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | HTTPS/普通 CI 不证明业务授权或公开部署 |
-| Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405；[AC-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-002) | [通用 intent 结果](#api-intent-results) | 持久 pending/未知与各真实处置、协议未支持分别可判 | [api-intent-results](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-intent-results) IR01–03/06；同候选真实原件和 proof，required 适配/负例，full 逐入口 | 原 intent/decision/查询身份、响应及实际前后效果 | 目标未实施；fixture 不代签持久接收或真实 finality |
-| Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6；[AC-DWE-003](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003) | [通用 intent 结果](#api-intent-results) | 原成员、前驱/胜者及无权/缺历史分支独立成立 | [api-intent-results](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-intent-results) IR02–06；接 GWSC PL04–09，双主体、双序和重启 | 来源关联、授权投影、零隐式取消/新增 effect、各消费者原关系 | API 显示不证明 Runtime 原子仲裁或模型理解 |
-| Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；[REQ-ENTRY-MODE-001](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001) | [api-primary-entry-applicability](#api-primary-entry-applicability) | 声明组合的唯一 mode、阶段、能力/消费者及独立证据可核对 | [逐入口验证](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-primary-entry-validation)：固定候选逐项对照实际路由、协商和原请求；加入 SDK/Hello/另一模式代签及缺能力反例 | 入口/适配、能力与证据对应；实际输出和当前受限范围 | 目录或静态源码不代签完整 pure_api、真实模型/玩家或发行 |
-| Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002) | [api-primary-entry-applicability](#api-primary-entry-applicability) | 前置与身份失败、原结果未知按各协议保留分类和真实下一步 | [逐入口验证](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-primary-entry-validation)：原件/响应错配、丢回复、断连/重启、失权/能力缺失、不可查询与跨入口恢复；核 query-only 零业务 submit | 原关联、状态与允许动作；拒绝/未知时的提交次数和读权边界 | 不赋予通用 replay、operator 权限或未实现的 Prompt 持久恢复 |
+| Trace refs: O7-REQ-7283b901-ea06-49e3-956d-2bad46b6c89d；[AC-EXT-010](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-010) | [api-first-session-composition](#api-first-session-composition) | 同一世界/Agent/task 的两 Runtime 首局、blocker、新目标、回访与双类恢复 | [api-first-session][r13]；FS01–FS07：同候选真实 Codex/OpenClaw 各自及所声明入口 | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | production_only 不代签稳定生产、交付或发行 |
+| Trace refs: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b；[AC-EXT-012](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-012) | [api-first-session-composition](#api-first-session-composition) | 普通 HTTP 的动态目录、参数、真实消费者与完整可恢复首局能力闭环 | [api-wire][r14]；普通 HTTP 无模型/旧 Bridge；并按 api-catalog 对照每个所需动作 | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | 普通客户端不代签真实 Runtime 或图形体验 |
+| Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[AC-EXT-013](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-013) | [api-context](#api-context) | 单 Agent 活动 turn、context 幂等与新目标/授权漂移时重新决策 | [api-safety][r15]；多连接同 Agent、原 context 超时/漂移与当前授权竞争 | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | 只读并发不授予第二副作用 turn |
+| Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[AC-EXT-013](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-013) | [api-actions](#api-actions) | 稳定原键、durable ingress/outbox、同键冲突与唯一世界效果 | [api-idempotency][r12]；原进程持久故障/重复/未知与恢复，核前后资源和 receipt | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | 不同键语义重复仍依玩法约束 |
+| Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[AC-EXT-013](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-013) | [api-retry-safety](#api-retry-safety) | 错误类别、限流和并发共用当前额度，未知请求不换键 | [api-safety][r15]；本地及 HTTPS 远程分别执行错误/并发/权限/配额负例 | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | HTTPS/普通 CI 不证明业务授权或公开部署 |
+| Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405；[AC-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-002) | [通用 intent 结果](#api-intent-results) | 持久 pending/未知与各真实处置、协议未支持分别可判 | [api-intent-results][r11] IR01–03/06；同候选真实原件和 proof，required 适配/负例，full 逐入口 | 原 intent/decision/查询身份、响应及实际前后效果 | 目标未实施；fixture 不代签持久接收或真实 finality |
+| Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6；[AC-DWE-003](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-003) | [通用 intent 结果](#api-intent-results) | 原成员、前驱/胜者及无权/缺历史分支独立成立 | [api-intent-results][r11] IR02–06；接 GWSC PL04–09，双主体、双序和重启 | 来源关联、授权投影、零隐式取消/新增 effect、各消费者原关系 | API 显示不证明 Runtime 原子仲裁或模型理解 |
+| Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；[REQ-ENTRY-MODE-001][r4] | [api-primary-entry-applicability](#api-primary-entry-applicability) | 声明组合的唯一 mode、阶段、能力/消费者及独立证据可核对 | [逐入口验证][r7]：固定候选逐项对照实际路由、协商和原请求；加入 SDK/Hello/另一模式代签及缺能力反例 | 入口/适配、能力与证据对应；实际输出和当前受限范围 | 目录或静态源码不代签完整 pure_api、真实模型/玩家或发行 |
+| Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[REQ-ENTRY-MODE-002][r5] | [api-primary-entry-applicability](#api-primary-entry-applicability) | 前置与身份失败、原结果未知按各协议保留分类和真实下一步 | [逐入口验证][r7]：原件/响应错配、丢回复、断连/重启、失权/能力缺失、不可查询与跨入口恢复；核 query-only 零业务 submit | 原关联、状态与允许动作；拒绝/未知时的提交次数和读权边界 | 不赋予通用 replay、operator 权限或未实现的 Prompt 持久恢复 |
 
 ## 12. 决策、长期风险与未决问题
 
@@ -647,3 +647,19 @@ ADR-GAPI-1：复用既有服务进程和世界权威，增加主动游戏协议�
 ADR-GAPI-2：以 at-least-once 投递和持久幂等实现同一 operation 的唯一世界效果；不承诺网络 exactly-once。权威不可达时牺牲新写可用性，不能靠本地缓存放行。
 
 剩余解除项：identity owner 必须证明当前 hosted 认证可签发最小执行凭据；Runtime owner 必须把新 context/operation 扩展接入实际持久 admission 而非仅内存 sidecar。没有这两项，部署保持 read-only/blocked。API major、上限与观测指标变更时由 agent/runtime/QA 复核相应 schema 和回归，不扩大本次产品范围。
+
+[r1]: ../../world-runtime/runtime/player-runtime-collaboration.design.md#6-接口与数据合同
+[r2]: agent-game-client-boundary.design.md#des-agc-004
+[r3]: ../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001
+[r4]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001
+[r5]: ../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002
+[r6]: external-agent-runtime-adapter.design.md#adapter-result-feedback
+[r7]: ../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-primary-entry-validation
+[r8]: ../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-independent-entry-validation
+[r9]: ../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001
+[r10]: ../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-cold-entry
+[r11]: ../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-intent-results
+[r12]: ../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-idempotency
+[r13]: ../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-first-session
+[r14]: ../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-wire
+[r15]: ../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-safety

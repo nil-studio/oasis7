@@ -233,7 +233,7 @@ impl VerifiedActiveRulePlan {
         self.inner.reserved_bytes()
     }
 
-    #[allow(dead_code)] // dark: #9173
+    #[allow(dead_code)] // dark: #9175
     pub(in crate::world) fn uses_budget(
         &self,
         memory: &oasis7_proto::memory_budget::MemoryBudget,
@@ -241,32 +241,32 @@ impl VerifiedActiveRulePlan {
         self.inner.uses_budget(memory)
     }
 
-    #[allow(dead_code)] // dark: #9173
+    #[allow(dead_code)] // dark: #9175
     pub(in crate::world) fn wire_bounds(&self) -> RuleWireBoundsV1 {
         self.inner.wire_bounds
     }
 
-    #[allow(dead_code)] // dark: #9173
+    #[allow(dead_code)] // dark: #9175
     pub(in crate::world) fn host_limits(&self) -> &RulePlanLimitsV1 {
         &self.inner.host_limits
     }
 
-    #[allow(dead_code)] // dark: #9173
+    #[allow(dead_code)] // dark: #9175
     pub(in crate::world) fn host_usage(&self) -> LogicalUsage {
         self.inner.host_usage
     }
 
-    #[allow(dead_code)] // dark: #9173
+    #[allow(dead_code)] // dark: #9175
     pub(in crate::world) fn max_columns(&self) -> usize {
         self.inner.max_columns
     }
 
-    #[allow(dead_code)] // dark: #9173
+    #[allow(dead_code)] // dark: #9175
     pub(in crate::world) fn node_limits(&self) -> GovernedNodeLimits {
         self.inner.node_limits
     }
 
-    #[allow(dead_code)] // dark: #9173
+    #[allow(dead_code)] // dark: #9175
     pub(in crate::world) fn verified_groups(&self) -> &[VerifiedGroupProjection] {
         &self.inner.verified_groups
     }

@@ -21,22 +21,22 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） |
 | --- | --- | --- |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [R-QUOTE-01](viewer-quote-forms-uiux.design.md#r-quote-01) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [R-QUOTE-01](viewer-quote-forms-uiux.design.md#r-quote-01) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 售电数量/预计收益/剩余电量/下步负担及建议，不等于售电效果 | [R-QUOTE-02](viewer-quote-forms-uiux.design.md#r-quote-02) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [R-QUOTE-03](viewer-quote-forms-uiux.design.md#r-quote-03) |
-| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [R-QUOTE-03](viewer-quote-forms-uiux.design.md#r-quote-03) |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [R-QUOTE-04](viewer-quote-forms-uiux.design.md#r-quote-04) |
-| [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [R-QUOTE-04](viewer-quote-forms-uiux.design.md#r-quote-04) |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | from/to ledger/material/amount/distance/priority/ordered route IDs/auto reroute；quote 不提交转运 | [R-QUOTE-05](viewer-quote-forms-uiux.design.md#r-quote-05) |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | chunk x/y/z；replenishment_enabled/count/time uncertainty；不承诺未来必有资源 | [R-QUOTE-06](viewer-quote-forms-uiux.design.md#r-quote-06) |
-| [REQ-WR-CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [R-QUOTE-07](viewer-quote-forms-uiux.design.md#r-quote-07) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [R-QUOTE-07](viewer-quote-forms-uiux.design.md#r-quote-07) |
-| [REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | proposal/option/weight；预览不是投票，提交未开放 | [R-QUOTE-08](viewer-quote-forms-uiux.design.md#r-quote-08) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | proposal/option/weight；预览不是投票，提交未开放 | [R-QUOTE-08](viewer-quote-forms-uiux.design.md#r-quote-08) |
-| [REQ-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001)；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [R-QUOTE-09](viewer-quote-forms-uiux.design.md#r-quote-09) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [R-QUOTE-09](viewer-quote-forms-uiux.design.md#r-quote-09) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 产品/验证目标、输入条件与结果预估分离，不将请求成功当解锁 | [R-QUOTE-10](viewer-quote-forms-uiux.design.md#r-quote-10) |
+| [REQ-FIRST-INDUSTRIAL-003][r1]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [R-QUOTE-01][r2] |
+| [REQ-FIRST-INDUSTRIAL-005][r3]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [R-QUOTE-01][r2] |
+| [REQ-FIRST-INDUSTRIAL-005][r3]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 售电数量/预计收益/剩余电量/下步负担及建议，不等于售电效果 | [R-QUOTE-02][r4] |
+| [REQ-FIRST-INDUSTRIAL-005][r3]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [R-QUOTE-03][r5] |
+| [REQ-WR-MW-002][r6]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [R-QUOTE-03][r5] |
+| [REQ-FIRST-INDUSTRIAL-003][r1]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [R-QUOTE-04][r7] |
+| [REQ-FIRST-INDUSTRIAL-004][r8]；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [R-QUOTE-04][r7] |
+| [REQ-FIRST-INDUSTRIAL-003][r1]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | from/to ledger/material/amount/distance/priority/ordered route IDs/auto reroute；quote 不提交转运 | [R-QUOTE-05][r9] |
+| [REQ-FIRST-INDUSTRIAL-003][r1]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | chunk x/y/z；replenishment_enabled/count/time uncertainty；不承诺未来必有资源 | [R-QUOTE-06][r10] |
+| [REQ-WR-CC-001][r11]；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [R-QUOTE-07][r12] |
+| [REQ-AGENT-SURFACE-002][r13]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [R-QUOTE-07][r12] |
+| [REQ-WR-GCB-001][r14]；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | proposal/option/weight；预览不是投票，提交未开放 | [R-QUOTE-08][r15] |
+| [REQ-AGENT-SURFACE-002][r13]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | proposal/option/weight；预览不是投票，提交未开放 | [R-QUOTE-08][r15] |
+| [REQ-WR-ES-001][r16]；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [R-QUOTE-09][r17] |
+| [REQ-FIRST-INDUSTRIAL-005][r3]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [R-QUOTE-09][r17] |
+| [REQ-FIRST-INDUSTRIAL-005][r3]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | 产品/验证目标、输入条件与结果预估分离，不将请求成功当解锁 | [R-QUOTE-10][r18] |
 
 ## 3. 当前状态、目标状态与差距
 
@@ -237,22 +237,22 @@ loading、empty、unavailable、permission denied、pending、unknown与明确�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID |
 | --- | --- | --- | --- |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-01](viewer-quote-forms-uiux.design.md#r-quote-01) | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [refine_quote_preflight_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/refine_quote_preflight_card.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-01](viewer-quote-forms-uiux.design.md#r-quote-01) | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [refine_quote_preflight_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/refine_quote_preflight_card.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-02](viewer-quote-forms-uiux.design.md#r-quote-02) | 售电数量/预计收益/剩余电量/下步负担及建议，不等于售电效果 | [power_sale_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/power_sale_quote_card.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-03](viewer-quote-forms-uiux.design.md#r-quote-03) | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [power_survival_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/power_survival_quote_card.test.jsx) |
-| [REQ-WR-MW-002](../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002)；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [R-QUOTE-03](viewer-quote-forms-uiux.design.md#r-quote-03) | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [power_survival_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/power_survival_quote_card.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-04](viewer-quote-forms-uiux.design.md#r-quote-04) | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [schedule_recipe_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_card.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-004](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004)；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | [R-QUOTE-04](viewer-quote-forms-uiux.design.md#r-quote-04) | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [schedule_recipe_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_card.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-05](viewer-quote-forms-uiux.design.md#r-quote-05) | from/to ledger/material/amount/distance/priority/ordered route IDs/auto reroute；quote 不提交转运 | [transfer_material_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/transfer_material_quote_card.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-003](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003)；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-06](viewer-quote-forms-uiux.design.md#r-quote-06) | chunk x/y/z；replenishment_enabled/count/time uncertainty；不承诺未来必有资源 | [fragment_refill_preview_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/fragment_refill_preview_card.test.jsx) |
-| [REQ-WR-CC-001](../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001)；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [R-QUOTE-07](viewer-quote-forms-uiux.design.md#r-quote-07) | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [war_declaration_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/war_declaration_quote_card.test.jsx) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-QUOTE-07](viewer-quote-forms-uiux.design.md#r-quote-07) | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [war_declaration_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/war_declaration_quote_card.test.jsx) |
-| [REQ-WR-GCB-001](../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001)；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | [R-QUOTE-08](viewer-quote-forms-uiux.design.md#r-quote-08) | proposal/option/weight；预览不是投票，提交未开放 | [governance_vote_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/governance_vote_quote_card.test.jsx) |
-| [REQ-AGENT-SURFACE-002](../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002)；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-QUOTE-08](viewer-quote-forms-uiux.design.md#r-quote-08) | proposal/option/weight；预览不是投票，提交未开放 | [governance_vote_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/governance_vote_quote_card.test.jsx) |
-| [REQ-WR-ES-001](../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001)；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | [R-QUOTE-09](viewer-quote-forms-uiux.design.md#r-quote-09) | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [market_quote_decision_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/market_quote_decision_card.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-09](viewer-quote-forms-uiux.design.md#r-quote-09) | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [market_quote_decision_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/market_quote_decision_card.test.jsx) |
-| [REQ-FIRST-INDUSTRIAL-005](../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005)；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-10](viewer-quote-forms-uiux.design.md#r-quote-10) | 产品/验证目标、输入条件与结果预估分离，不将请求成功当解锁 | [product_validation_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/product_validation_quote_card.test.jsx) |
+| [REQ-FIRST-INDUSTRIAL-003][r1]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-01][r2] | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [refine_quote_preflight_card.test.jsx][r19] |
+| [REQ-FIRST-INDUSTRIAL-005][r3]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-01][r2] | compoundMassG 输入；只读 quote/分类/缺口/关联与下一决策，非精炼提交 | [refine_quote_preflight_card.test.jsx][r19] |
+| [REQ-FIRST-INDUSTRIAL-005][r3]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-02][r4] | 售电数量/预计收益/剩余电量/下步负担及建议，不等于售电效果 | [power_sale_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/power_sale_quote_card.test.jsx) |
+| [REQ-FIRST-INDUSTRIAL-005][r3]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-03][r5] | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [power_survival_quote_card.test.jsx][r20] |
+| [REQ-WR-MW-002][r6]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [R-QUOTE-03][r5] | 当前电量、恢复选项与成本的已公布报价；不足/停机不伪装正常 | [power_survival_quote_card.test.jsx][r20] |
+| [REQ-FIRST-INDUSTRIAL-003][r1]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-04][r7] | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [schedule_recipe_quote_card.test.jsx][r21] |
+| [REQ-FIRST-INDUSTRIAL-004][r8]；Trace refs: O7-REQ-81c0bc21-36ef-400d-9398-31859b9a08b2 | [R-QUOTE-04][r7] | factory/recipe/batches；输入缺口/电量/前置步骤/风险只读 | [schedule_recipe_quote_card.test.jsx][r21] |
+| [REQ-FIRST-INDUSTRIAL-003][r1]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-05][r9] | from/to ledger/material/amount/distance/priority/ordered route IDs/auto reroute；quote 不提交转运 | [transfer_material_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/transfer_material_quote_card.test.jsx) |
+| [REQ-FIRST-INDUSTRIAL-003][r1]；Trace refs: O7-REQ-d4944a59-ccf3-4f96-95ac-45c0ca50cf51 | [R-QUOTE-06][r10] | chunk x/y/z；replenishment_enabled/count/time uncertainty；不承诺未来必有资源 | [fragment_refill_preview_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/fragment_refill_preview_card.test.jsx) |
+| [REQ-WR-CC-001][r11]；Trace refs: O7-REQ-2e68a48f-4a44-4135-9268-e17c6f32d0b3 | [R-QUOTE-07][r12] | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [war_declaration_quote_card.test.jsx][r22] |
+| [REQ-AGENT-SURFACE-002][r13]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-QUOTE-07][r12] | aggressor/defender/intensity；freshness 与成本预览，宣战按钮固定禁用 | [war_declaration_quote_card.test.jsx][r22] |
+| [REQ-WR-GCB-001][r14]；Trace refs: O7-REQ-f282f0ef-655c-4e41-a1b6-fa37482d663b | [R-QUOTE-08][r15] | proposal/option/weight；预览不是投票，提交未开放 | [governance_vote_quote_card.test.jsx][r23] |
+| [REQ-AGENT-SURFACE-002][r13]；Trace refs: O7-REQ-d7081137-94a9-4524-b08a-fc3fbfcb9f64 | [R-QUOTE-08][r15] | proposal/option/weight；预览不是投票，提交未开放 | [governance_vote_quote_card.test.jsx][r23] |
+| [REQ-WR-ES-001][r16]；Trace refs: O7-REQ-918d9050-5f73-40ad-b9d4-aba87233bdd1 | [R-QUOTE-09][r17] | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [market_quote_decision_card.test.jsx][r24] |
+| [REQ-FIRST-INDUSTRIAL-005][r3]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-09][r17] | material/amount；当前市场报价及建议只读，不表示成交或紧急保供授权 | [market_quote_decision_card.test.jsx][r24] |
+| [REQ-FIRST-INDUSTRIAL-005][r3]；Trace refs: O7-REQ-9a0630f6-b261-420b-85a1-1dd426cf3b48 | [R-QUOTE-10][r18] | 产品/验证目标、输入条件与结果预估分离，不将请求成功当解锁 | [product_validation_quote_card.test.jsx](../../../crates/oasis7_viewer/software_safe_src/product_validation_quote_card.test.jsx) |
 
 ## 12. 决策、长期风险与未决问题
 
@@ -260,3 +260,28 @@ loading、empty、unavailable、permission denied、pending、unknown与明确�
 - 本主题的具体frame及字段/动作/状态关系见随稿覆盖目录；未画状态明确保留text_spec_only，不能从概览推导。
 - 动态DTO、未知action集合、部署能力、原生桌面及真实世界结果链仍待各专业owner在获准环境验证。
 - 需求设计关系只覆盖表中适用范围，不自动将产品状态升为已覆盖；未核实的专业协议或目标CRUD保持明确缺口。
+
+[r1]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-003
+[r2]: viewer-quote-forms-uiux.design.md#r-quote-01
+[r3]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-005
+[r4]: viewer-quote-forms-uiux.design.md#r-quote-02
+[r5]: viewer-quote-forms-uiux.design.md#r-quote-03
+[r6]: ../../product/world-rules-core-gameplay/mature-world-progression.prd.md#req-wr-mw-002
+[r7]: viewer-quote-forms-uiux.design.md#r-quote-04
+[r8]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-004
+[r9]: viewer-quote-forms-uiux.design.md#r-quote-05
+[r10]: viewer-quote-forms-uiux.design.md#r-quote-06
+[r11]: ../../product/world-rules-core-gameplay/chartered-conflict-soft-seasons-and-recovery.prd.md#req-wr-cc-001
+[r12]: viewer-quote-forms-uiux.design.md#r-quote-07
+[r13]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-002
+[r14]: ../../product/world-rules-core-gameplay/governed-common-decisions-and-constitutional-boundaries.prd.md#req-wr-gcb-001
+[r15]: viewer-quote-forms-uiux.design.md#r-quote-08
+[r16]: ../../product/world-rules-core-gameplay/market-normal-state-and-emergency-supply.prd.md#req-wr-es-001
+[r17]: viewer-quote-forms-uiux.design.md#r-quote-09
+[r18]: viewer-quote-forms-uiux.design.md#r-quote-10
+[r19]: ../../../crates/oasis7_viewer/software_safe_src/refine_quote_preflight_card.test.jsx
+[r20]: ../../../crates/oasis7_viewer/software_safe_src/power_survival_quote_card.test.jsx
+[r21]: ../../../crates/oasis7_viewer/software_safe_src/schedule_recipe_quote_card.test.jsx
+[r22]: ../../../crates/oasis7_viewer/software_safe_src/war_declaration_quote_card.test.jsx
+[r23]: ../../../crates/oasis7_viewer/software_safe_src/governance_vote_quote_card.test.jsx
+[r24]: ../../../crates/oasis7_viewer/software_safe_src/market_quote_decision_card.test.jsx

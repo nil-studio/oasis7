@@ -1,4 +1,4 @@
-use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageCompression};
+use oasis7_distfs_incremental::incremental_page_store::{IncrementalPageStore, PageCompression};
 use oasis7_formal_protocol::{
     incremental_state::{StateNamespaceV1, StateRootV1},
     incremental_value::ValueReadContext,

@@ -13,7 +13,8 @@ pub use oasis7_cas::{
     StorageChallengeReceipt, StorageChallengeRequest, storage_challenge_receipt_to_proof_semantics,
     summarize_node_storage_challenge_stats, verify_storage_challenge_receipt,
 };
-pub mod builtin_rule_release;
+#[cfg(not(target_arch = "wasm32"))]
+pub use oasis7_wasm_materializer::builtin_rule_release;
 pub mod controlled_authority;
 pub use oasis7_distfs_incremental::incremental_page_store;
 mod replication;

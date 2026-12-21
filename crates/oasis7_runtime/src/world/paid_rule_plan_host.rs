@@ -20,8 +20,8 @@ pub(in crate::world) use super::plan_evidence::{
     compute_rule_execution_id,
 };
 use super::{
-    COUNTER_BYTES, COUNTER_WORK, LaterBounds, PaidControlBacking, PaidRuleBudgetError,
-    PaidRuleBudgetScope,
+    LaterBounds, PaidControlBacking, PaidRuleBudgetError, PaidRuleBudgetScope,
+    parallel_plan_host::{finalize_plan_host_evidence, reserve_plan_host_budget},
     runtime_adapter::{
         PaidRuleAdapterError, PaidRuleFailureKind, PaidSerialRuleRunner, RetainedRuleRows,
     },
@@ -75,10 +75,12 @@ pub(in crate::world) struct PreparedNodeMetadata {
     pub effective_limits: RuleBatchLimitsV1,
     pub module_limits: ModuleLimits,
     pub wasm: Arc<[u8]>,
+    _fee: MemoryReservation,
 }
 
 pub(in crate::world) struct PreparedGroupMetadata {
     pub nodes: Vec<PreparedNodeMetadata>,
+    _fee: MemoryReservation,
 }
 
 struct CtxStreamAllocator<'a, 'ctx, C> {
@@ -173,19 +175,28 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
 
     let node_limits = plan.node_limits();
     let metering_hash = plan.metering_schedule_hash();
+    let _shared_tpl_fee = ctx
+        .memory_budget()
+        .reserve(512, MemoryClass::Ordinary)
+        .map_err(ControlPageError::from)?;
     let world_config_hex = rule_hash_hex_v1(&expected_manifest);
     let dummy_trace = "0".repeat(64);
     let emit_payload: serde_json::Value = serde_json::json!([1, dummy_trace, []]);
 
-    let mut groups_out = Vec::new();
-    groups_out
-        .try_reserve_exact(raw_plan.groups.len())
-        .map_err(|_| bad(PortError::Limit))?;
-    let mut total_bytes = raw_plan
+    let groups_bytes = raw_plan
         .groups
         .len()
         .checked_mul(size_of::<PreparedGroupMetadata>())
         .ok_or_else(|| bad(PortError::Limit))?;
+    let outer_fee = ctx
+        .memory_budget()
+        .reserve(groups_bytes, MemoryClass::Ordinary)
+        .map_err(ControlPageError::from)?;
+    let mut groups_out = Vec::new();
+    groups_out
+        .try_reserve_exact(raw_plan.groups.len())
+        .map_err(|_| bad(PortError::Limit))?;
+    let mut total_bytes = groups_bytes;
 
     for (group, proj_group) in raw_plan.groups.iter().zip(verified_groups) {
         if group.nodes.len() != proj_group.nodes.len()
@@ -193,18 +204,21 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
         {
             return Err(bad(PortError::InvalidData));
         }
+        let nodes_bytes = group
+            .nodes
+            .len()
+            .checked_mul(size_of::<PreparedNodeMetadata>())
+            .ok_or_else(|| bad(PortError::Limit))?;
+        let group_fee = ctx
+            .memory_budget()
+            .reserve(nodes_bytes, MemoryClass::Ordinary)
+            .map_err(ControlPageError::from)?;
         let mut nodes_out = Vec::new();
         nodes_out
             .try_reserve_exact(group.nodes.len())
             .map_err(|_| bad(PortError::Limit))?;
         total_bytes = total_bytes
-            .checked_add(
-                group
-                    .nodes
-                    .len()
-                    .checked_mul(size_of::<PreparedNodeMetadata>())
-                    .ok_or_else(|| bad(PortError::Limit))?,
-            )
+            .checked_add(nodes_bytes)
             .ok_or_else(|| bad(PortError::Limit))?;
 
         for (node, proj_node) in group.nodes.iter().zip(&proj_group.nodes) {
@@ -230,10 +244,25 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
                 .len()
                 .checked_mul(size_of::<ColumnWidth>())
                 .ok_or_else(|| bad(PortError::Limit))?;
-            total_bytes = total_bytes
-                .checked_add(wasm_len)
-                .and_then(|n| n.checked_add(cols_len))
+            let node_bytes = wasm_len
+                .checked_add(cols_len)
                 .ok_or_else(|| bad(PortError::Limit))?;
+            total_bytes = total_bytes
+                .checked_add(node_bytes)
+                .ok_or_else(|| bad(PortError::Limit))?;
+            let tpl_bytes = 1024usize
+                .saturating_add(node.interface_version.len())
+                .saturating_add(node.module_id.len().saturating_mul(2))
+                .saturating_add(node.system_id.len().saturating_mul(2))
+                .saturating_add(node.module_version.len());
+            let node_fee = ctx
+                .memory_budget()
+                .reserve(node_bytes, MemoryClass::Ordinary)
+                .map_err(ControlPageError::from)?;
+            let _tpl_fee = ctx
+                .memory_budget()
+                .reserve(tpl_bytes, MemoryClass::Ordinary)
+                .map_err(ControlPageError::from)?;
 
             let mut input_columns = Vec::new();
             input_columns
@@ -284,7 +313,11 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
                 .min(proj_node.output_per_call)
                 .min(resolved.manifest.limits.max_output_bytes);
             let eff_batches = node.batch_limits.batches.min(proj_node.max_batches);
-            let eff_gas = resolved.manifest.limits.max_gas.min(proj_node.fuel_per_call);
+            let eff_gas = resolved
+                .manifest
+                .limits
+                .max_gas
+                .min(proj_node.fuel_per_call);
             let eff_rate = resolved
                 .manifest
                 .limits
@@ -402,17 +435,17 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
                 effective_limits,
                 module_limits,
                 wasm,
+                _fee: node_fee,
             });
         }
-        groups_out.push(PreparedGroupMetadata { nodes: nodes_out });
+        groups_out.push(PreparedGroupMetadata {
+            nodes: nodes_out,
+            _fee: group_fee,
+        });
     }
 
     ctx.charge_work(1 + (total_bytes as u64).div_ceil(64), total_bytes as u64)?;
-    let fee = ctx
-        .memory_budget()
-        .reserve(total_bytes, MemoryClass::Ordinary)
-        .map_err(ControlPageError::from)?;
-    Ok((groups_out, fee))
+    Ok((groups_out, outer_fee))
 }
 
 /// Callback environment linking a domain-independent source/sink + private
@@ -454,16 +487,16 @@ pub(in crate::world) trait RulePlanFrameCallbacks {
     ) -> Result<usize, PaidRuleAdapterError>;
 }
 
-struct SharedGroupState<F> {
-    callbacks: F,
-    in_callback: bool,
-    active_group_index: Option<usize>,
-    last_frozen_rows: usize,
-    sidecar_error: Option<PaidRuleAdapterError>,
+pub(super) struct SharedGroupState<F> {
+    pub(super) callbacks: F,
+    pub(super) in_callback: bool,
+    pub(super) active_group_index: Option<usize>,
+    pub(super) last_frozen_rows: usize,
+    pub(super) sidecar_error: Option<PaidRuleAdapterError>,
 }
 
-struct HostSourceAdapter<'s, F> {
-    shared: &'s RefCell<SharedGroupState<F>>,
+pub(super) struct HostSourceAdapter<'s, F> {
+    pub(super) shared: &'s RefCell<SharedGroupState<F>>,
 }
 
 impl<F: RulePlanFrameCallbacks> SourcePort for HostSourceAdapter<'_, F> {
@@ -492,8 +525,8 @@ impl<F: RulePlanFrameCallbacks> SourcePort for HostSourceAdapter<'_, F> {
     }
 }
 
-struct HostSinkAdapter<'s, F> {
-    shared: &'s RefCell<SharedGroupState<F>>,
+pub(super) struct HostSinkAdapter<'s, F> {
+    pub(super) shared: &'s RefCell<SharedGroupState<F>>,
 }
 
 impl<F: RulePlanFrameCallbacks> SinkPort for HostSinkAdapter<'_, F> {
@@ -517,36 +550,69 @@ impl<F: RulePlanFrameCallbacks> SinkPort for HostSinkAdapter<'_, F> {
     }
 }
 
-struct PendingGroupEvidence {
+pub(super) struct PendingGroupEvidence {
     group_id: String,
     candidate_read_point: RuleHashV1,
     orig_start: usize,
     max_original_events: u64,
 }
 
-struct PaidSerialPlanHost<'plan, 'shared, 'worker, F> {
-    plan: &'plan VerifiedActiveRulePlan,
-    precomputed: &'plan [PreparedGroupMetadata],
-    initial_binding: ExecutionBinding,
-    world_config_hash: RuleHashV1,
-    time: u64,
-    initial_journal_height: u64,
-    stop: &'shared AtomicBool,
-    shared: &'shared RefCell<SharedGroupState<F>>,
-    source_adapter: HostSourceAdapter<'shared, F>,
-    sink_adapter: HostSinkAdapter<'shared, F>,
-    runner: PaidSerialRuleRunner<'worker>,
-    current_nodes: Vec<WireNode<'plan>>,
-    current_specs: Vec<ColumnSpec<'plan>>,
-    current_sites: Vec<SerialCallSite<'plan>>,
-    current_terminals: Vec<TerminalSpec<'plan>>,
-    pending_group: Option<PendingGroupEvidence>,
-    completed_groups: Vec<VerifiedGroupExecutionEvidence>,
+pub(super) struct PaidPlanHostCore<'plan, 'shared, F, RRunner> {
+    pub(super) plan: &'plan VerifiedActiveRulePlan,
+    pub(super) precomputed: &'plan [PreparedGroupMetadata],
+    pub(super) initial_binding: ExecutionBinding,
+    pub(super) world_config_hash: RuleHashV1,
+    pub(super) time: u64,
+    pub(super) initial_journal_height: u64,
+    pub(super) stop: &'shared AtomicBool,
+    pub(super) shared: &'shared RefCell<SharedGroupState<F>>,
+    pub(super) source_adapter: HostSourceAdapter<'shared, F>,
+    pub(super) sink_adapter: HostSinkAdapter<'shared, F>,
+    pub(super) runner: RRunner,
+    pub(super) current_nodes: Vec<WireNode<'plan>>,
+    pub(super) current_specs: Vec<ColumnSpec<'plan>>,
+    pub(super) current_sites: Vec<SerialCallSite<'plan>>,
+    pub(super) current_terminals: Vec<TerminalSpec<'plan>>,
+    pub(super) pending_group: Option<PendingGroupEvidence>,
+    pub(super) completed_groups: Vec<VerifiedGroupExecutionEvidence>,
 }
 
-impl<'plan, 'shared, 'worker, F: RulePlanFrameCallbacks>
-    PaidSerialPlanHost<'plan, 'shared, 'worker, F>
+impl<'plan, 'shared, F: RulePlanFrameCallbacks, RRunner>
+    PaidPlanHostCore<'plan, 'shared, F, RRunner>
 {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new(
+        plan: &'plan VerifiedActiveRulePlan,
+        precomputed: &'plan [PreparedGroupMetadata],
+        initial_binding: ExecutionBinding,
+        time: u64,
+        initial_journal_height: u64,
+        stop: &'shared AtomicBool,
+        shared: &'shared RefCell<SharedGroupState<F>>,
+        runner: RRunner,
+        completed_groups: Vec<VerifiedGroupExecutionEvidence>,
+    ) -> Self {
+        Self {
+            plan,
+            precomputed,
+            initial_binding,
+            world_config_hash: plan.governing_manifest_hash(),
+            time,
+            initial_journal_height,
+            stop,
+            shared,
+            source_adapter: HostSourceAdapter { shared },
+            sink_adapter: HostSinkAdapter { shared },
+            runner,
+            current_nodes: Vec::new(),
+            current_specs: Vec::new(),
+            current_sites: Vec::new(),
+            current_terminals: Vec::new(),
+            pending_group: None,
+            completed_groups,
+        }
+    }
+
     fn latch_sidecar(&self, err: PaidRuleAdapterError) -> PortError {
         let port = match err.kind {
             PaidRuleFailureKind::Logical(p) => p,
@@ -562,7 +628,7 @@ impl<'plan, 'shared, 'worker, F: RulePlanFrameCallbacks>
         port
     }
 
-    fn flush_pending_group(
+    pub(super) fn flush_pending_group(
         &mut self,
         cancellation: &mut dyn CancellationPort,
     ) -> Result<(), PortError> {
@@ -624,23 +690,22 @@ impl<'plan, 'shared, 'worker, F: RulePlanFrameCallbacks>
         });
         Ok(())
     }
-}
 
-impl<'id, 's, 'b, B, F> SerialPlanHost<TerminalBudget<'id, 's, 'b, B>, RetainedRuleRows>
-    for PaidSerialPlanHost<'_, '_, '_, F>
-where
-    B: PaidControlBacking,
-    F: RulePlanFrameCallbacks,
-{
-    fn enter<'a>(
-        &'a mut self,
+    #[allow(clippy::type_complexity)]
+    pub(super) fn prepare_group_entry(
+        &mut self,
         index: usize,
-        group: &'a RuleGroupV1,
+        group: &RuleGroupV1,
         cancellation: &mut dyn CancellationPort,
     ) -> Result<
         (
-            SerialGroupInputs<'a>,
-            SerialStage<'a, TerminalBudget<'id, 's, 'b, B>, RetainedRuleRows>,
+            GroupPreparationLimits,
+            usize,
+            usize,
+            usize,
+            u64,
+            ExecutionBinding,
+            TerminalGroupLimits,
         ),
         PortError,
     > {
@@ -835,20 +900,62 @@ where
             max_original_events: proj_group.original_events,
         });
 
-        let inputs = SerialGroupInputs {
-            nodes: &self.current_nodes,
-            specs: &self.current_specs,
-            preparation: GroupPreparationLimits {
-                max_rows,
-                columns: proj_group.source_ranges.len(),
-                live_bytes: proj_group.live_bytes,
-                planning_work: proj_group.other_work.max(1),
-                max_batches: min_batches,
-            },
+        let prep = GroupPreparationLimits {
+            max_rows,
+            columns: proj_group.source_ranges.len(),
+            live_bytes: proj_group.live_bytes,
+            planning_work: proj_group.other_work.max(1),
+            max_batches: min_batches,
+        };
+        let term_limits = TerminalGroupLimits {
+            max_rows,
+            max_terminals: plan_group.sinks.len(),
+            max_columns: total_sink_cols,
+            live_bytes: proj_group.live_bytes,
+        };
+        Ok((
+            prep,
             max_nodes,
             max_columns,
             max_positions,
-            arena_bytes: proj_group.live_bytes,
+            proj_group.live_bytes,
+            binding,
+            term_limits,
+        ))
+    }
+}
+
+type PaidSerialPlanHost<'plan, 'shared, 'worker, F> =
+    PaidPlanHostCore<'plan, 'shared, F, PaidSerialRuleRunner<'worker>>;
+
+impl<'id, 's, 'b, B, F> SerialPlanHost<TerminalBudget<'id, 's, 'b, B>, RetainedRuleRows>
+    for PaidSerialPlanHost<'_, '_, '_, F>
+where
+    B: PaidControlBacking,
+    F: RulePlanFrameCallbacks,
+{
+    fn enter<'a>(
+        &'a mut self,
+        index: usize,
+        group: &'a RuleGroupV1,
+        cancellation: &mut dyn CancellationPort,
+    ) -> Result<
+        (
+            SerialGroupInputs<'a>,
+            SerialStage<'a, TerminalBudget<'id, 's, 'b, B>, RetainedRuleRows>,
+        ),
+        PortError,
+    > {
+        let (preparation, max_nodes, max_columns, max_positions, arena_bytes, binding, limits) =
+            self.prepare_group_entry(index, group, cancellation)?;
+        let inputs = SerialGroupInputs {
+            nodes: &self.current_nodes,
+            specs: &self.current_specs,
+            preparation,
+            max_nodes,
+            max_columns,
+            max_positions,
+            arena_bytes,
         };
         let stage = SerialStage {
             binding,
@@ -856,21 +963,16 @@ where
             source: &mut self.source_adapter,
             runner: &mut self.runner,
             terminals: &self.current_terminals,
-            limits: TerminalGroupLimits {
-                max_rows,
-                max_terminals: plan_group.sinks.len(),
-                max_columns: total_sink_cols,
-                live_bytes: proj_group.live_bytes,
-            },
+            limits,
             sink: &mut self.sink_adapter,
         };
         Ok((inputs, stage))
     }
 }
 
-struct AtomicCancel<'a> {
-    stop: &'a AtomicBool,
-    worker_stop: &'a AtomicBool,
+pub(super) struct AtomicCancel<'a> {
+    pub(super) stop: &'a AtomicBool,
+    pub(super) worker_stop: &'a AtomicBool,
 }
 
 impl CancellationPort for AtomicCancel<'_> {
@@ -917,106 +1019,8 @@ where
     if stop.load(Ordering::Acquire) || worker.cancelled.load(Ordering::Acquire) {
         return Err(PaidRuleBudgetError::Logical(PortError::Cancelled).into());
     }
-
-    let bad = |p: PortError| PaidRuleAdapterError::from(PaidRuleBudgetError::Logical(p));
-
-    // Compute host scratch vector peak + evidence vector bytes + logical work/event
-    // upper bounds BEFORE locking `floor` so 100% of `floor` survives intact.
-    let mut max_host_scratch = 0usize;
-    let mut work_upper = 0u64;
-    let mut orig_events_upper = 0u64;
-    for ((g, proj_g), pre_g) in plan
-        .plan()
-        .groups
-        .iter()
-        .zip(plan.verified_groups())
-        .zip(precomputed)
-    {
-        let cols = proj_g
-            .source_ranges
-            .len()
-            .checked_add(
-                proj_g
-                    .nodes
-                    .iter()
-                    .try_fold(0usize, |acc, n| acc.checked_add(n.outputs.len()))
-                    .ok_or_else(|| bad(PortError::Limit))?,
-            )
-            .ok_or_else(|| bad(PortError::Limit))?;
-        let group_scratch = g
-            .nodes
-            .len()
-            .checked_mul(size_of::<WireNode<'_>>() + size_of::<SerialCallSite<'_>>())
-            .and_then(|n| n.checked_add(cols.checked_mul(size_of::<ColumnSpec<'_>>())?))
-            .and_then(|n| n.checked_add(g.sinks.len().checked_mul(size_of::<TerminalSpec<'_>>())?))
-            .and_then(|n| n.checked_add(g.group_id.len()))
-            .ok_or_else(|| bad(PortError::Limit))?;
-        max_host_scratch = max_host_scratch.max(group_scratch);
-
-        let mut group_work = proj_g.other_work;
-        for (proj_n, pre_n) in proj_g.nodes.iter().zip(&pre_g.nodes) {
-            let node_work = pre_n
-                .effective_limits
-                .batches
-                .checked_mul(proj_n.work_per_call)
-                .ok_or_else(|| bad(PortError::Limit))?;
-            group_work = group_work
-                .checked_add(node_work)
-                .ok_or_else(|| bad(PortError::Limit))?;
-        }
-        work_upper = work_upper
-            .checked_add(group_work)
-            .ok_or_else(|| bad(PortError::Limit))?;
-        orig_events_upper = orig_events_upper
-            .checked_add(proj_g.original_events)
-            .ok_or_else(|| bad(PortError::Limit))?;
-    }
-
-    let evidence_bytes = plan
-        .plan()
-        .groups
-        .iter()
-        .try_fold(0usize, |acc, g| {
-            acc.checked_add(size_of::<VerifiedGroupExecutionEvidence>())
-                .and_then(|n| n.checked_add(g.group_id.len()))
-        })
-        .and_then(|n| n.checked_add(size_of::<VerifiedRulePlanExecutionEvidence>()))
-        .ok_or_else(|| bad(PortError::Limit))?;
-    let phase_bytes = size_of::<LaterBounds>()
-        .checked_add(4 * COUNTER_BYTES)
-        .and_then(|n| n.checked_add(max_host_scratch))
-        .ok_or_else(|| bad(PortError::Limit))?;
-    backing.charge_work(
-        9 * COUNTER_WORK + 1 + ((phase_bytes + evidence_bytes) as u64).div_ceil(64),
-        (phase_bytes + evidence_bytes) as u64,
-    )?;
-    let _phase_scratch = backing.reserve_ordinary(phase_bytes)?;
-    let evidence_fee = backing.reserve_ordinary(evidence_bytes)?;
-
-    let mut ledger = LogicalBudgetArithmetic::new(logical_limit);
-    for upper in [
-        later_bounds.fifo,
-        later_bounds.due,
-        later_bounds.commit_preparation,
-    ] {
-        backing.charge_work(COUNTER_WORK, COUNTER_BYTES as u64)?;
-        ledger
-            .reserve(upper)
-            .map_err(|e| PaidRuleAdapterError::from(PaidRuleBudgetError::Logical(e)))?;
-    }
-    let tail_outstanding = ledger.outstanding();
-
-    let plan_work_events_upper = LogicalUsage {
-        work: work_upper,
-        original_events: orig_events_upper,
-        ..LogicalUsage::default()
-    };
-    backing.charge_work(COUNTER_WORK, COUNTER_BYTES as u64)?;
-    ledger
-        .reserve(plan_work_events_upper)
-        .map_err(|e| PaidRuleAdapterError::from(PaidRuleBudgetError::Logical(e)))?;
-
-    let held_ordinary = backing.lock_ordinary_floor()?;
+    let prepared =
+        reserve_plan_host_budget(backing, plan, precomputed, logical_limit, later_bounds)?;
     let runner = PaidSerialRuleRunner::new(worker, cbor_work)?;
     let initial_binding = ExecutionBinding {
         execution: execution_id,
@@ -1030,31 +1034,18 @@ where
         last_frozen_rows: 0,
         sidecar_error: None,
     });
-
-    let mut completed_groups = Vec::new();
-    completed_groups
-        .try_reserve_exact(plan.plan().groups.len())
-        .map_err(|_| bad(PortError::Limit))?;
-    let mut scope = PaidRuleBudgetScope::new_with_ledger(backing, ledger)?;
-    let mut host = PaidSerialPlanHost {
+    let mut scope = PaidRuleBudgetScope::new_with_ledger(backing, prepared.ledger)?;
+    let mut host = PaidPlanHostCore::new(
         plan,
         precomputed,
         initial_binding,
-        world_config_hash: plan.governing_manifest_hash(),
         time,
         initial_journal_height,
         stop,
-        shared: &shared,
-        source_adapter: HostSourceAdapter { shared: &shared },
-        sink_adapter: HostSinkAdapter { shared: &shared },
+        &shared,
         runner,
-        current_nodes: Vec::new(),
-        current_specs: Vec::new(),
-        current_sites: Vec::new(),
-        current_terminals: Vec::new(),
-        pending_group: None,
-        completed_groups,
-    };
+        prepared.completed_groups,
+    );
 
     let worker_cancelled = worker.cancelled;
     let stage_res = scope.with_terminal_budget(stop, |term_budget| {
@@ -1079,84 +1070,30 @@ where
         }
         return Err(host.runner.promote_budget_error(budget_err));
     }
-
     if stop.load(Ordering::Acquire) || worker_cancelled.load(Ordering::Acquire) {
         host.runner.poison();
         return Err(PaidRuleBudgetError::Logical(PortError::Cancelled).into());
     }
 
-    let mut post_rules_ledger = scope.into_ledger();
+    let post_rules_ledger = scope.into_ledger();
     if host.completed_groups.len() != plan.plan().groups.len() || host.pending_group.is_some() {
         host.runner.poison();
         return Err(PaidRuleBudgetError::Logical(PortError::Refused).into());
     }
 
     let call_receipts = host.runner.into_receipts();
-    let mut actual_work = 0u64;
-    let mut actual_orig_events = 0u64;
-    for ((g_ev, proj_g), raw_g) in host
-        .completed_groups
-        .iter()
-        .zip(plan.verified_groups())
-        .zip(&plan.plan().groups)
-    {
-        actual_work = actual_work
-            .checked_add(proj_g.other_work)
-            .ok_or_else(|| bad(PortError::Limit))?;
-        let emitted = g_ev
-            .original_events_end
-            .checked_sub(g_ev.original_events_start)
-            .ok_or_else(|| bad(PortError::InvalidData))? as u64;
-        if emitted > proj_g.original_events {
-            return Err(bad(PortError::Limit));
-        }
-        actual_orig_events = actual_orig_events
-            .checked_add(emitted)
-            .ok_or_else(|| bad(PortError::Limit))?;
-        for r in &call_receipts {
-            if r.group_id == raw_g.group_id
-                && let Some(pos) = raw_g.nodes.iter().position(|n| n.node_id == r.node_id)
-                && let Some(proj_n) = proj_g.nodes.get(pos)
-            {
-                actual_work = actual_work
-                    .checked_add(proj_n.work_per_call)
-                    .ok_or_else(|| bad(PortError::Limit))?;
-            }
-        }
-    }
-    backing.charge_work(COUNTER_WORK, 0)?;
-    post_rules_ledger
-        .settle(
-            plan_work_events_upper,
-            LogicalUsage {
-                work: actual_work,
-                original_events: actual_orig_events,
-                ..LogicalUsage::default()
-            },
-        )
-        .map_err(|e| PaidRuleAdapterError::from(PaidRuleBudgetError::Logical(e)))?;
-
-    if post_rules_ledger.outstanding() != tail_outstanding {
-        return Err(PaidRuleBudgetError::Logical(PortError::Refused).into());
-    }
-    backing.verify_floor_intact()?;
-
-    let used = post_rules_ledger.used();
-    let reserved_live_peak = post_rules_ledger.reserved_live_peak();
-    let evidence = VerifiedRulePlanExecutionEvidence {
-        execution_version: plan.execution_version(),
-        activation_id: plan.activation_id(),
-        governing_manifest_hash: plan.governing_manifest_hash(),
-        metering_schedule_hash: plan.metering_schedule_hash(),
-        plan_hash: plan.plan_hash(),
+    let (evidence, settled_ledger) = finalize_plan_host_evidence(
+        backing,
+        plan,
         execution_id,
         time,
         initial_journal_height,
-        groups: host.completed_groups,
+        post_rules_ledger,
+        prepared.tail_outstanding,
+        prepared.plan_work_events_upper,
+        host.completed_groups,
         call_receipts,
-        used,
-        reserved_live_peak,
-        _evidence_fee: evidence_fee,
-    };
-    Ok((evidence, post_rules_ledger, held_ordinary))
+        prepared.evidence_fee,
+    )?;
+    Ok((evidence, settled_ledger, prepared.held_ordinary))
 }

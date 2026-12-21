@@ -4,7 +4,7 @@
 
 ## 1. 问题、目标与非目标
 
-承接[组织连续性产品 PRD](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md)：组织解散、不活跃保护、受限维护和恢复不能造成越权处分、双重授权、重复资产效果或历史删除。本文冻结首版逻辑 schema、命令、作用域、事务与恢复合同，具体语言类型与 transport 编码由实现适配；玩法参数消费 [organization-continuity-policy-v1](../../game/gameplay/gameplay-organization-continuity-policy.prd.md#oc-policy-time)，不在 runtime 复制一套数值或创造治理权限。
+承接[组织连续性产品 PRD](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md)：组织解散、不活跃保护、受限维护和恢复不能造成越权处分、双重授权、重复资产效果或历史删除。本文冻结首版逻辑 schema、命令、作用域、事务与恢复合同，具体语言类型与 transport 编码由实现适配；玩法参数消费 [organization-continuity-policy-v1][r1]，不在 runtime 复制一套数值或创造治理权限。
 
 本次设计基线：`nil-studio/oasis7` 提交 `e4bfdb8d2f03a3ccdc4a61a622881c19dbd272c6`。新政策、schema 与接口为本 PR 提出的实现输入，不是已上线合同或先前批准记录。产品保留的 2026-10-17 静态实现证据仍只覆盖其固定版本与窄范围；本次未运行组织业务、Rust 或跨节点测试。
 
@@ -14,19 +14,19 @@
 
 | 上游 requirement / AC | 具体 obligation | 本设计条款 | 外部 owner / dependency | 排除范围 |
 | --- | --- | --- | --- | --- |
-| [REQ-WR-OC-001](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-001) Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | 冻结、合同、托管、债权责任、业务处置、剩余分配顺序及独立权利保护 | [DES-WR-OC-001](#des-wr-oc-001) | game 拥有经济/合同政策；各资产 authority 拥有实际转移 | 不定义外部清算价格、自动拍卖或额外资产权属 |
+| [REQ-WR-OC-001][r2] Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | 冻结、合同、托管、债权责任、业务处置、剩余分配顺序及独立权利保护 | [DES-WR-OC-001](#des-wr-oc-001) | game 拥有经济/合同政策；各资产 authority 拥有实际转移 | 不定义外部清算价格、自动拍卖或额外资产权属 |
 | [AC-WR-OC-001](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-001) Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | 冻结、合同、托管、债权责任、业务处置、剩余分配顺序及独立权利保护 | [DES-WR-OC-001](#des-wr-oc-001) | game 拥有经济/合同政策；各资产 authority 拥有实际转移 | 不定义外部清算价格、自动拍卖或额外资产权属 |
-| [REQ-WR-OC-001](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-001) Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | 跨请求/case 的来源守恒、单次处分及恢复后权利/责任读面 | [DES-WR-OC-004](#des-wr-oc-004) | runtime journal/资产 owner/Viewer；消费本节清单与义务来源 | 不以记录存在证明实际外部结算 |
-| [REQ-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-002) Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | 通知、保护、受限持续与请求层分离；恢复不越级 | [DES-WR-OC-002](#des-wr-oc-002) | game 提供本 PR 的 v1 政策；P2P 提供权威授权与可用性事实 | 不把离线或消息未读认作放弃 |
-| [REQ-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-002) Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | 通知、保护、受限持续与请求层分离；恢复不越级 | [DES-WR-OC-004](#des-wr-oc-004) | game 提供本 PR 的 v1 政策；P2P 提供权威授权与可用性事实 | 不把离线或消息未读认作放弃 |
+| [REQ-WR-OC-001][r2] Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | 跨请求/case 的来源守恒、单次处分及恢复后权利/责任读面 | [DES-WR-OC-004](#des-wr-oc-004) | runtime journal/资产 owner/Viewer；消费本节清单与义务来源 | 不以记录存在证明实际外部结算 |
+| [REQ-WR-OC-002][r3] Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | 通知、保护、受限持续与请求层分离；恢复不越级 | [DES-WR-OC-002](#des-wr-oc-002) | game 提供本 PR 的 v1 政策；P2P 提供权威授权与可用性事实 | 不把离线或消息未读认作放弃 |
+| [REQ-WR-OC-002][r3] Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | 通知、保护、受限持续与请求层分离；恢复不越级 | [DES-WR-OC-004](#des-wr-oc-004) | game 提供本 PR 的 v1 政策；P2P 提供权威授权与可用性事实 | 不把离线或消息未读认作放弃 |
 | [AC-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-002) Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | 通知、保护、受限持续与请求层分离；恢复不越级 | [DES-WR-OC-002](#des-wr-oc-002) | game 提供本 PR 的 v1 政策；P2P 提供权威授权与可用性事实 | 不把离线或消息未读认作放弃 |
 | [AC-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-002) Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | 通知、保护、受限持续与请求层分离；恢复不越级 | [DES-WR-OC-004](#des-wr-oc-004) | game 提供本 PR 的 v1 政策；P2P 提供权威授权与可用性事实 | 不把离线或消息未读认作放弃 |
-| [REQ-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-003) Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | 重叠范围唯一授权、原子交接、不迁移旧请求 | [DES-WR-OC-003](#des-wr-oc-003) | runtime 拥有执行和 journal；P2P 拥有授权证明；Viewer 只读投影 | 不授予永久所有权或运营旁路 |
-| [REQ-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-003) Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | 重叠范围唯一授权、原子交接、不迁移旧请求 | [DES-WR-OC-004](#des-wr-oc-004) | runtime 拥有执行和 journal；P2P 拥有授权证明；Viewer 只读投影 | 不授予永久所有权或运营旁路 |
+| [REQ-WR-OC-003][r4] Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | 重叠范围唯一授权、原子交接、不迁移旧请求 | [DES-WR-OC-003](#des-wr-oc-003) | runtime 拥有执行和 journal；P2P 拥有授权证明；Viewer 只读投影 | 不授予永久所有权或运营旁路 |
+| [REQ-WR-OC-003][r4] Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | 重叠范围唯一授权、原子交接、不迁移旧请求 | [DES-WR-OC-004](#des-wr-oc-004) | runtime 拥有执行和 journal；P2P 拥有授权证明；Viewer 只读投影 | 不授予永久所有权或运营旁路 |
 | [AC-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-003) Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | 重叠范围唯一授权、原子交接、不迁移旧请求 | [DES-WR-OC-003](#des-wr-oc-003) | runtime 拥有执行和 journal；P2P 拥有授权证明；Viewer 只读投影 | 不授予永久所有权或运营旁路 |
 | [AC-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-003) Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | 重叠范围唯一授权、原子交接、不迁移旧请求 | [DES-WR-OC-004](#des-wr-oc-004) | runtime 拥有执行和 journal；P2P 拥有授权证明；Viewer 只读投影 | 不授予永久所有权或运营旁路 |
 
-消费[确定性执行](../design.md#runtime-deterministic-design)、[待决恢复](../design.md#runtime-pending-design)、[恢复边界](../design.md#runtime-recovery-design)和[存储治理](runtime-storage-footprint-governance.prd.md)。它们分别约束执行、查询/非重放、恢复及 retention，不替代本专题资格与处置规则。
+消费[确定性执行][r5]、[待决恢复](../design.md#runtime-pending-design)、[恢复边界](../design.md#runtime-recovery-design)和[存储治理][r6]。它们分别约束执行、查询/非重放、恢复及 retention，不替代本专题资格与处置规则。
 
 ## 3. 当前状态、目标状态与差距
 
@@ -40,7 +40,7 @@
 
 game 产生版本化 charter、有效活动、通知/保护期限、资格和处置政策；治理/P2P 提供有权主体批准、撤销与裁决的权威事实。runtime 在当前世界顺序中重验这些事实，拥有阶段、授权范围、未决义务、请求与 effect journal。资产、合同、托管子系统拥有其资源与最终结算事实，不能被组织状态直接覆盖。
 
-执行复用现有 [staged transition 合同](../prd.md#runtime-deterministic-acceptance)、[publication / 恢复设计](../design.md#runtime-deterministic-design)与[普通 generation 持久结果](../design.md#runtime-generation-persistence-design)，在其 typed prepared delta 中增加组织业务投影；不重做 `TransitionBuffer`、第二套提交日志或联盟 WASM 迁移。当前基线定位：[AllianceState](../../../crates/oasis7_world_state/src/gameplay_state.rs)、[联盟动作](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_gameplay.rs)、[联盟 prepared publication](../../../crates/oasis7_world_state/src/world/alliance_war_publication.rs)、[canonical publication](../../../crates/oasis7_runtime/src/world/event_processing/publication.rs)。这些源码只证明可复用基础，不证明本专题业务已接通。
+执行复用现有 [staged transition 合同](../prd.md#runtime-deterministic-acceptance)、[publication / 恢复设计][r5]与[普通 generation 持久结果](../design.md#runtime-generation-persistence-design)，在其 typed prepared delta 中增加组织业务投影；不重做 `TransitionBuffer`、第二套提交日志或联盟 WASM 迁移。当前基线定位：[AllianceState](../../../crates/oasis7_world_state/src/gameplay_state.rs)、[联盟动作](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_gameplay.rs)、[联盟 prepared publication](../../../crates/oasis7_world_state/src/world/alliance_war_publication.rs)、[canonical publication](../../../crates/oasis7_runtime/src/world/event_processing/publication.rs)。这些源码只证明可复用基础，不证明本专题业务已接通。
 
 本文的类型和命令是组织权利保护的逻辑合同，不指示直接扩展被冻结的 native Alliance 经营语义、核心 action enum 或 `WorldState` 顶层制度字段。实现按现有[Kernel/制度边界](../prd.md#kernelgoverned-physics-与-institution-module-边界)分类并选择合法的授权/权利记录承载，保持同一 canonical publication 与恢复验证；本次不选择或启动 SC32 制度 pilot，也不把 Alliance 迁入 WASM 作为本保护合同的前提。
 
@@ -51,7 +51,7 @@ game 产生版本化 charter、有效活动、通知/保护期限、资格和处
 <a id="des-wr-oc-001"></a>
 ### DES-WR-OC-001：处置顺序与分步原子提交
 
-Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a；声明：[REQ-WR-OC-001](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-001)；精确政策：[estate 白名单与清偿顺序](../../game/gameplay/gameplay-organization-continuity-policy.prd.md#oc-policy-estate)。
+Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a；声明：[REQ-WR-OC-001][r2]；精确政策：[estate 白名单与清偿顺序](../../game/gameplay/gameplay-organization-continuity-policy.prd.md#oc-policy-estate)。
 
 1. 按组织身份、处置 case 身份、政策版本、触发事实与范围登记解散/重组 intent；验证治理授权、相关资产 owner、未决义务与保护底线。缺失、冲突或未知时阻断，不能视为无义务。
 2. 确认风险冻结，只限制声明范围内的新风险与越权处分；合法合同履行、保护和查询路径仍按各自合同运行。未提交冻结不能宣称已保护。
@@ -68,7 +68,7 @@ Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a；声明：[REQ-WR-OC-00
 <a id="des-wr-oc-002"></a>
 ### DES-WR-OC-002：不活跃基础阶段与恢复请求
 
-Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3；声明：[REQ-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-002)；政策：[活动/时间](../../game/gameplay/gameplay-organization-continuity-policy.prd.md#oc-policy-time)、[reclaim/申诉](../../game/gameplay/gameplay-organization-continuity-policy.prd.md#oc-policy-remedies)。
+Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3；声明：[REQ-WR-OC-002][r3]；政策：[活动/时间][r1]、[reclaim/申诉](../../game/gameplay/gameplay-organization-continuity-policy.prd.md#oc-policy-remedies)。
 
 基础阶段是正常经营、可读通知、保护、受限持续、已解决；estate / 可撤销 delegation 是受限持续的容器类型，reclaim/申诉是独立请求层。
 
@@ -107,7 +107,7 @@ Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3；声明：[REQ-WR-OC-00
 <a id="des-wr-oc-003"></a>
 ### DES-WR-OC-003：范围唯一与原子授权交接
 
-Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268；声明：[REQ-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-003)；资格与顺位：[接替政策](../../game/gameplay/gameplay-organization-continuity-policy.prd.md#oc-policy-succession)。
+Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268；声明：[REQ-WR-OC-003][r4]；资格与顺位：[接替政策](../../game/gameplay/gameplay-organization-continuity-policy.prd.md#oc-policy-succession)。
 
 授权范围由可比较的权威对象/权利/动作集合表示，不能用客户端自由文本判断重叠；范围解析或集合完整性未知时阻断。每个组织、对象及受限动作的重叠范围最多一个可执行授权；不重叠范围可继续原授权。
 
@@ -124,7 +124,7 @@ Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268；声明：[REQ-WR-OC-00
 <a id="des-wr-oc-004"></a>
 ### DES-WR-OC-004：幂等、恢复与结果投影
 
-Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a、O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3、O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268；声明：[REQ-WR-OC-001](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-001)、[REQ-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-002)、[REQ-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-003)。
+Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a、O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3、O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268；声明：[REQ-WR-OC-001][r2]、[REQ-WR-OC-002][r3]、[REQ-WR-OC-003][r4]。
 
 请求身份在组织/case 与请求者上下文内唯一，内容摘要固定；同身份同内容查询/返回原结果，内容不同拒绝。跨请求 ID 的重复处分还由权威义务/资产来源身份、effect kind、已履行量及活跃占用约束；不能通过换 ID 或授权再次处分同一份价值。真正的新义务必须具有新权威来源，不能仅靠客户端声称。
 
@@ -220,7 +220,7 @@ Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a、O7-REQ-6e6d890d-c94d-4
 
 快照纳入 case、policy hash、C 及暂停状态、manifest、grant/scope 唯一索引、全部未决 remedy/stay、admission gate/计数/权利人 root 与程序窗口调整、来源占用/累计履行、请求去重、outbox/ack 与 receipt 关联，并由同一 canonical generation/root 覆盖。恢复先验证所有引用与互斥/守恒关系，再发布可读/可写状态；缺 policy、资产 lineage、原 effect 或授权证据时整体候选不发布，相关业务保持 blocked。恢复须按同一记录核对 gate 派生结果，缺失或来源陈旧不能当作 `open`；重连、重启和自动/手动入口消费同一 gate。
 
-已解决或授权到期不触发记录删除。活跃世界保留最小不可复用的 case/资产来源/已处分量/effect key/receipt 摘要及必要关联；去重 tombstone 不设按时间删除的 TTL，不能在原资产仍可被再次请求时失去唯一性。完整证据 payload 与已不再参与恢复的历史细节可按既有[存储治理](runtime-storage-footprint-governance.prd.md)分层，但必须保留可验证来源及申诉所需证据，不把容量压力转换成隐式免债或重新处分许可。
+已解决或授权到期不触发记录删除。活跃世界保留最小不可复用的 case/资产来源/已处分量/effect key/receipt 摘要及必要关联；去重 tombstone 不设按时间删除的 TTL，不能在原资产仍可被再次请求时失去唯一性。完整证据 payload 与已不再参与恢复的历史细节可按既有[存储治理][r6]分层，但必须保留可验证来源及申诉所需证据，不把容量压力转换成隐式免债或重新处分许可。
 
 ## 8. 部署、安全与运行约束
 
@@ -232,10 +232,10 @@ Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a、O7-REQ-6e6d890d-c94d-4
 
 | 场景 / 环境与刺激 | 响应及指标 | 验证入口 | 当前范围 |
 | --- | --- | --- | --- |
-| 固定候选 runtime，乱序/重复/换 ID/重连 | 相同权威输入效果一致；重复资产效果为零 | [OC-VERIFY-001](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-001) / [003](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-003) | 计划，未执行 |
-| 授权交接、撤销与恢复并发，提交故障 | 重叠可执行授权最多一个；失败零部分写 | [OC-VERIFY-003](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-003) | 计划，未执行 |
-| checkpoint 恢复、响应丢失、依赖缺失 | committed 可查；未知无新处分；状态/资产/receipt 一致 | [OC-VERIFY-004](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-004) | 计划，未执行 |
-| 最大允许集合及超限、证据超时 | 不截断后执行、不污染无关范围 | [OC-VERIFY-004](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-004) | 使用下述 v1 资源边界，尚未验证吞吐/延迟 |
+| 固定候选 runtime，乱序/重复/换 ID/重连 | 相同权威输入效果一致；重复资产效果为零 | [OC-VERIFY-001][r7] / [003][r8] | 计划，未执行 |
+| 授权交接、撤销与恢复并发，提交故障 | 重叠可执行授权最多一个；失败零部分写 | [OC-VERIFY-003][r8] | 计划，未执行 |
+| checkpoint 恢复、响应丢失、依赖缺失 | committed 可查；未知无新处分；状态/资产/receipt 一致 | [OC-VERIFY-004][r9] | 计划，未执行 |
+| 最大允许集合及超限、证据超时 | 不截断后执行、不污染无关范围 | [OC-VERIFY-004][r9] | 使用下述 v1 资源边界，尚未验证吞吐/延迟 |
 
 v1 工程 admission 上限：单命令编码后 64 KiB、32 个证据引用、单次 mutation 最多 256 个规范化 scope atoms；单 case 的完整资产清单最多 65,536 项，以固定 root 分页；单主体同 case 最多 8 个活跃新请求、单 case 最多 256 个活跃新请求；读页最多 128 项（注：此 64 KiB 与 32 个引用为本领域/旧通道工程约束，**不是** Stage S1 公共签名意图 `IntentEnvelope` 准入上限——公共入口硬限 `≤ 4,096 B` 且最多 `8` 个 `BlobRef`，见 [正交协议设计](../design.md#des-runtime-orthogonal-wire-v2)；超 `4 KiB` 材料须走带外 `oasis7_cas` 引用，超 `8` 个引用或未映射结构当前标为未接通 Stage S1 公共入口，不得擅自截断附件或拆分破坏原子性）。同 ID 查询/重试先查去重再查新请求配额。大 estate 可按互不重叠且无共享义务的批次推进，单次不能超限；不可分事务超过上限则明确不支持该操作，保持权利/资产原状，不切小事务制造假原子性。这些是首版安全容量选择，不是性能数据；QA 在临界值与 `limit+1` 验证零部分写，扩容须版本化并测量资源后调整。
 
@@ -264,17 +264,17 @@ v1 工程 admission 上限：单命令编码后 64 KiB、32 个证据引用、�
 
 | 上游要求与验收 | 本设计条款 | 独立 obligation | 验证方法 / candidate / layer | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| [REQ-WR-OC-001](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-001) Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | [DES-WR-OC-001](#des-wr-oc-001) | 处置顺序、独立权利与历史 | [OC-VERIFY-001](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-001)；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | fixture 前后账本、失败差分、receipt | 外部合同实现、经济平衡 |
-| [AC-WR-OC-001](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-001) Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | [DES-WR-OC-001](#des-wr-oc-001) | 处置顺序、独立权利与历史 | [OC-VERIFY-001](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-001)；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | fixture 前后账本、失败差分、receipt | 外部合同实现、经济平衡 |
-| [REQ-WR-OC-001](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-001) Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | [DES-WR-OC-004](#des-wr-oc-004) | 跨请求/恢复的来源守恒、去重及处置读面 | [组织连续性验收手册](../../testing/manual/organization-continuity-system-acceptance.manual.md)：OC-VERIFY-001 分批守恒与 OC-VERIFY-004 恢复矩阵；固定候选/政策，required + full；未执行 | 原来源/余额/占用/处置差分、重复效果计数和同一 receipt | 外部实际结算和长期样本未验证 |
-| [REQ-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-002) Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | [DES-WR-OC-002](#des-wr-oc-002) | 阶段/请求层与恢复不越级 | [OC-VERIFY-002](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-002)；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 场景断言、恢复对账、真实表面证据 | 通知渠道有效性及上线范围 |
-| [REQ-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-002) Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | [004](#des-wr-oc-004) | 阶段/请求层与恢复不越级 | [OC-VERIFY-004](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-004)；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 场景断言、恢复对账、真实表面证据 | 通知渠道有效性及上线范围 |
-| [AC-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-002) Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | [DES-WR-OC-002](#des-wr-oc-002) | 阶段/请求层与恢复不越级 | [OC-VERIFY-002](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-002)；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 场景断言、恢复对账、真实表面证据 | 通知渠道有效性及上线范围 |
-| [AC-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-002) Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | [004](#des-wr-oc-004) | 阶段/请求层与恢复不越级 | [OC-VERIFY-004](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-004)；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 场景断言、恢复对账、真实表面证据 | 通知渠道有效性及上线范围 |
-| [REQ-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-003) Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | [DES-WR-OC-003](#des-wr-oc-003) | 唯一授权、原子交接和非重放 | [OC-VERIFY-003](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-003)；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 顺序矩阵、故障注入、账本/receipt | 尚未实现专用执行与测试 |
-| [REQ-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-003) Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | [004](#des-wr-oc-004) | 唯一授权、原子交接和非重放 | [OC-VERIFY-004](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-004)；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 顺序矩阵、故障注入、账本/receipt | 尚未实现专用执行与测试 |
-| [AC-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-003) Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | [DES-WR-OC-003](#des-wr-oc-003) | 唯一授权、原子交接和非重放 | [OC-VERIFY-003](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-003)；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 顺序矩阵、故障注入、账本/receipt | 尚未实现专用执行与测试 |
-| [AC-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-003) Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | [004](#des-wr-oc-004) | 唯一授权、原子交接和非重放 | [OC-VERIFY-004](../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-004)；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 顺序矩阵、故障注入、账本/receipt | 尚未实现专用执行与测试 |
+| [REQ-WR-OC-001][r2] Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | [DES-WR-OC-001](#des-wr-oc-001) | 处置顺序、独立权利与历史 | [OC-VERIFY-001][r7]；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | fixture 前后账本、失败差分、receipt | 外部合同实现、经济平衡 |
+| [AC-WR-OC-001](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-001) Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | [DES-WR-OC-001](#des-wr-oc-001) | 处置顺序、独立权利与历史 | [OC-VERIFY-001][r7]；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | fixture 前后账本、失败差分、receipt | 外部合同实现、经济平衡 |
+| [REQ-WR-OC-001][r2] Trace refs: O7-REQ-366c9e94-4bd6-41f8-93dd-8d87f163f21a | [DES-WR-OC-004](#des-wr-oc-004) | 跨请求/恢复的来源守恒、去重及处置读面 | [组织连续性验收手册](../../testing/manual/organization-continuity-system-acceptance.manual.md)：OC-VERIFY-001 分批守恒与 OC-VERIFY-004 恢复矩阵；固定候选/政策，required + full；未执行 | 原来源/余额/占用/处置差分、重复效果计数和同一 receipt | 外部实际结算和长期样本未验证 |
+| [REQ-WR-OC-002][r3] Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | [DES-WR-OC-002](#des-wr-oc-002) | 阶段/请求层与恢复不越级 | [OC-VERIFY-002][r10]；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 场景断言、恢复对账、真实表面证据 | 通知渠道有效性及上线范围 |
+| [REQ-WR-OC-002][r3] Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | [004](#des-wr-oc-004) | 阶段/请求层与恢复不越级 | [OC-VERIFY-004][r9]；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 场景断言、恢复对账、真实表面证据 | 通知渠道有效性及上线范围 |
+| [AC-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-002) Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | [DES-WR-OC-002](#des-wr-oc-002) | 阶段/请求层与恢复不越级 | [OC-VERIFY-002][r10]；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 场景断言、恢复对账、真实表面证据 | 通知渠道有效性及上线范围 |
+| [AC-WR-OC-002](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-002) Trace refs: O7-REQ-6e6d890d-c94d-4b43-9947-bfccf2f066e3 | [004](#des-wr-oc-004) | 阶段/请求层与恢复不越级 | [OC-VERIFY-004][r9]；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 场景断言、恢复对账、真实表面证据 | 通知渠道有效性及上线范围 |
+| [REQ-WR-OC-003][r4] Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | [DES-WR-OC-003](#des-wr-oc-003) | 唯一授权、原子交接和非重放 | [OC-VERIFY-003][r8]；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 顺序矩阵、故障注入、账本/receipt | 尚未实现专用执行与测试 |
+| [REQ-WR-OC-003][r4] Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | [004](#des-wr-oc-004) | 唯一授权、原子交接和非重放 | [OC-VERIFY-004][r9]；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 顺序矩阵、故障注入、账本/receipt | 尚未实现专用执行与测试 |
+| [AC-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-003) Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | [DES-WR-OC-003](#des-wr-oc-003) | 唯一授权、原子交接和非重放 | [OC-VERIFY-003][r8]；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 顺序矩阵、故障注入、账本/receipt | 尚未实现专用执行与测试 |
+| [AC-WR-OC-003](../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#ac-wr-oc-003) Trace refs: O7-REQ-b59a4fa5-9b5f-4119-abf6-7c0f2b4f4268 | [004](#des-wr-oc-004) | 唯一授权、原子交接和非重放 | [OC-VERIFY-004][r9]；固定候选，required 状态/读面，full 持久化/跨节点；未执行。 | 顺序矩阵、故障注入、账本/receipt | 尚未实现专用执行与测试 |
 
 ## 12. 决策、长期风险与未决问题
 
@@ -289,3 +289,14 @@ v1 工程 admission 上限：单命令编码后 64 KiB、32 个证据引用、�
 | 完整敏感证据分层，最小责任和去重摘要持续保留 | runtime / QA；节省 payload 不得重新开放已处分来源或使申诉无证可查 | 沿现有存储治理验证压缩/恢复，未证明可删除的依赖继续保留 |
 
 本文不改变当前权限、共识或持久化实现。未来改变这些边界时，按[开发流程规范](../../engineering/workflow/source-of-truth.md)安排对应能力的独立评审；逻辑设计和计划不能代替该评审、实际验证或发行判断。
+
+[r1]: ../../game/gameplay/gameplay-organization-continuity-policy.prd.md#oc-policy-time
+[r2]: ../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-001
+[r3]: ../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-002
+[r4]: ../../product/world-rules-core-gameplay/organization-continuity-dissolution-and-dormancy-protection.prd.md#req-wr-oc-003
+[r5]: ../design.md#runtime-deterministic-design
+[r6]: runtime-storage-footprint-governance.prd.md
+[r7]: ../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-001
+[r8]: ../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-003
+[r9]: ../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-004
+[r10]: ../../testing/manual/organization-continuity-system-acceptance.manual.md#oc-verify-002

@@ -1,4 +1,4 @@
-// Dark #8337. No production selection until joint admission review.
+// dark: #8285 — no production selection until joint admission review.
 #[allow(dead_code)]
 #[path = "driver_borrowed_catalog.rs"]
 pub(super) mod borrowed_catalog;

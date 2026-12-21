@@ -158,7 +158,7 @@ Trace ID: O7-REQ-32d009e3-a57c-4994-8876-4cbc7517b2a3
 
 - 系统设计状态：已覆盖
 - 实现状态：未实现
-- 系统设计依据：[满足/变化后处置](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-disposition)与[正常盈余例](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-preview)覆盖全 writer 下一 sink gate、admission fence、五类旧工作、合法 surplus 的原账本/容量及当前安全路径；停止不抹除既有 sink 或伪造免费处置。
+- 系统设计依据：[满足/变化后处置](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-disposition)与[正常盈余例][r16]覆盖全 writer 下一 sink gate、admission fence、五类旧工作、合法 surplus 的原账本/容量及当前安全路径；停止不抹除既有 sink 或伪造免费处置。
 - 系统设计验证方法：[DG-M04](../../testing/manual/industrial-demand-goal-acceptance.manual.md#dg-m04)：AC004 独立核所有实际写入口的旧计划停止和五 bucket 保留；AC005 独立核 G2 产 3 / G4 产 6 的 surplus、容量漂移以及无销售/销毁/奖励。
 - 实现与验证依据：goal matched 驱动的旧 schedule/retry 截止和 surplus 独立处置尚未实现：[recipe-producer](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/world/economy.rs#L373-L433)、[m5-directive-consumer](https://github.com/nil-studio/oasis7/blob/e90829da59bb8a064820d4e4ce3688018a351fb8/crates/oasis7/src/runtime/world/gameplay_loop.rs#L28-L73) 及[共同 `B-e908` 链（authority-root/recipe-write）](#sc31-shared-review-baselines)。
 - 剩余范围：全 writer gate、旧工作索引/处置、surplus 正式读面及适用验收仍须交付；未支持的返工/改道/终端动作不由本设计新增。
@@ -398,7 +398,7 @@ Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2；声明：[REQ-SC31-009
 ### 7.2 本次目标设计选择与后续条件
 
 - 目标设计采用：[普通工业输入交付支持矩阵][r9]明确 full/reduced、partial matching、surplus hold、stop/defer 与一次显式 parent-linked supplemental；PR 采纳后作为该 profile 的实现输入。此前已采用的 native_regional_supply_use_v1 仍只有原不可拆分 2 iron 供应，不从普通 profile 继承新增动作。决策 owner 为 gameplay_designer、producer_system_designer 与原专业 owner；其他未声明 profile 的支持范围由其原 authority 独立确定。
-- 目标设计采用：普通 profile 的合法整数 batch、主/副产物及 recipe power 来自[原 recipe authority](../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-preview)；费用/维护/物流/有限容量来自原正式来源，目标窗口来自受权用途与接受记录，漂移采用 fresh requote/原子拒绝且不新建 pending 队列。本次没有另定价格、产率、损耗、terminal admission、奖励或未来服务窗口数值。新领域政策尚未声明时保持对应能力不支持；现行 profile 的原 authority 缺失则 unknown/blocked。
+- 目标设计采用：普通 profile 的合法整数 batch、主/副产物及 recipe power 来自[原 recipe authority][r16]；费用/维护/物流/有限容量来自原正式来源，目标窗口来自受权用途与接受记录，漂移采用 fresh requote/原子拒绝且不新建 pending 队列。本次没有另定价格、产率、损耗、terminal admission、奖励或未来服务窗口数值。新领域政策尚未声明时保持对应能力不支持；现行 profile 的原 authority 缺失则 unknown/blocked。
 - 目标设计采用：[正式消费者与恢复合同][r13]确定同源 World Service 读取、Viewer E10、pure API 和正式 Agent Skill 的状态/动作/current audience。编码、已发布 capability、各 writer/入口接线和[DG-M08 同候选验证][r10]是实施交付；本次专业设计存在不代表当前三入口可调用。
 
 [#3650](https://github.com/nil-studio/oasis7/issues/3650)及其配对设计工作只作为原产品文档提炼的历史来源，不作为上述专业选择已获批准或实现完成的证据。本批次新选择由本 PR 的目标设计评审/采纳承载；原 REQ/AC 和全部适用 required/full 保持不变。未来新增 profile、matching 边界、制度效果或经济政策时，须由原 authority 在该能力进入实现输入前另行决定，不能以本次普通输入交付覆盖其范围。
@@ -444,3 +444,5 @@ Trace refs: O7-REQ-7737ac31-a377-46ec-b912-9aadc0ac7fd2；声明：[REQ-SC31-009
 [r13]: ../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-consumers
 [r14]: ../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-authority
 [r15]: ../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-recovery
+
+[r16]: ../../world-runtime/runtime/industrial-demand-goal-execution.design.md#demand-preview
