@@ -749,6 +749,28 @@ jobs:
                           encoding='utf-8',
                       )
 
+              if (not is_full_prof and ci_hotfix_str != 'true'
+                      and rust_sel.get('scope') == 'full'
+                      and rust_sel.get('ordinary_main_fast_cache_writer_version') != 1
+                      and rust_sel.get('ordinary_artifact_delivery_version') in (1, 2)
+                      and isinstance(rust_sel.get('ordinary_execution_contract'), dict)
+                      and rust_sel['ordinary_execution_contract'].get('build_container_eligible') is True):
+                  req_fx = rust_sel['ordinary_execution_contract'].get('required_host_docker_wasm_fixtures')
+                  if (isinstance(req_fx, list) and req_fx
+                          and rust_sel['ordinary_execution_contract'].get('deferred_host_docker_wasm_fixtures') != req_fx):
+                      rust_sel['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'] = list(req_fx)
+                      if isinstance(res.get('normalized'), dict):
+                          res['normalized']['deferred_host_docker_wasm_fixtures'] = list(req_fx)
+                      compact_sel = json.dumps(rust_sel, ensure_ascii=True, separators=(',', ':'))
+                      rust_sel_path.write_text(compact_sel + '\n', encoding='utf-8')
+                      rust_out_path.write_text(
+                          '\n'.join(
+                              ('plan=' + compact_sel) if ln.startswith('plan=') else ln
+                              for ln in rust_out_path.read_text(encoding='utf-8').splitlines()
+                          ) + '\n',
+                          encoding='utf-8',
+                      )
+
               rust_contract_ver = (rust_sel.get('ordinary_execution_contract') or {}).get('version')
               expected_rust_ver = 3 if 'ordinary_default_production_binary' in rust_sel else (2 if 'ordinary_production_binary' in rust_sel else 1)
               if rust_contract_ver is not None and rust_contract_ver != expected_rust_ver:
