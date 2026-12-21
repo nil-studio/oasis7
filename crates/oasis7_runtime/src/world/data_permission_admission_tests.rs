@@ -1,6 +1,7 @@
 use super::*;
 use crate::world::World;
-use oasis7_world_state::{Action, DomainEvent, GeoPos, RejectReason, WorldEventBody};
+use oasis7_agent_api::world_action::GeoPos;
+use oasis7_world_state::{Action, DomainEvent, RejectReason, WorldEventBody};
 use std::collections::BTreeSet;
 use std::convert::Infallible;
 
