@@ -358,7 +358,8 @@ fn durable_publication_rejects_corrupt_state_and_sequence_overflow() {
         DurablePeerRecordPublisher::open(&directory.0, &keypair, &template)
             .expect("initialize publisher");
     }
-    std::fs::write(directory.0.join(super::super::STATE_FILE_NAME), b"not cbor").expect("corrupt state");
+    std::fs::write(directory.0.join(super::super::STATE_FILE_NAME), b"not cbor")
+        .expect("corrupt state");
     assert_protocol_err(
         DurablePeerRecordPublisher::open(&directory.0, &keypair, &template),
         "publication state decode failed",
@@ -376,7 +377,8 @@ fn durable_publication_rejects_corrupt_state_and_sequence_overflow() {
     }
     let state_path = overflow_directory.0.join(super::super::STATE_FILE_NAME);
     let bytes = std::fs::read(&state_path).expect("read state");
-    let mut state: super::super::PublisherStateV2 = serde_cbor::from_slice(&bytes).expect("decode state");
+    let mut state: super::super::PublisherStateV2 =
+        serde_cbor::from_slice(&bytes).expect("decode state");
     let pending = state.pending.as_mut().expect("pending signed record");
     let materialized: PeerRecord =
         serde_cbor::from_slice(&pending.materialized_record_cbor).expect("decode record");

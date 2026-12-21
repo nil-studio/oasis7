@@ -6,8 +6,8 @@ use oasis7_proto::distributed_dht::{
 };
 use serde::Serialize;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "durable_peer_record_publisher/tombstone_tests.rs"]
 mod tombstone_tests;

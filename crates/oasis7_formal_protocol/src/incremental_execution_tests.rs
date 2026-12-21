@@ -75,11 +75,21 @@ fn world_event_counter_claim_is_unique_per_fresh_transaction() {
         ExecutionTransaction::begin(empty_parent(), [1; 32], &pages, &memory, limits()).unwrap();
     let guard = tx.guard();
     tx.claim_world_event_counter().unwrap();
-    assert!(tx.claim_world_event_counter().is_err());
+    assert!(matches!(
+        tx.claim_world_event_counter(),
+        Err(ExecutionError::Invalid(
+            "WorldEvent counter already claimed"
+        ))
+    ));
     assert_eq!(tx.ordered_fact_count(), 0);
     tx.validate_guard(&guard, &tx.parent_fence()).unwrap();
     tx.append_fact(fact(ExecutionFactKindV1::Event, 1)).unwrap();
-    assert!(tx.claim_world_event_counter().is_err());
+    assert!(matches!(
+        tx.claim_world_event_counter(),
+        Err(ExecutionError::Invalid(
+            "WorldEvent counter requires fresh transaction"
+        ))
+    ));
     let other =
         ExecutionTransaction::begin(empty_parent(), [1; 32], &pages, &memory, limits()).unwrap();
     other.claim_world_event_counter().unwrap();
@@ -88,7 +98,12 @@ fn world_event_counter_claim_is_unique_per_fresh_transaction() {
     nonfresh
         .append_fact(fact(ExecutionFactKindV1::Input, 2))
         .unwrap();
-    assert!(nonfresh.claim_world_event_counter().is_err());
+    assert!(matches!(
+        nonfresh.claim_world_event_counter(),
+        Err(ExecutionError::Invalid(
+            "WorldEvent counter requires fresh transaction"
+        ))
+    ));
 }
 
 #[test]
@@ -129,7 +144,7 @@ fn pending_write_inspection_is_net_delta_bounded_and_never_reads_parent() {
         Err(ExecutionError::ResourceLimited(_))
     ));
     let cancelled = Cell::new(false);
-    assert!(
+    assert!(matches!(
         txn.visit_pending_writes::<ExecutionError>(
             ns,
             &mut 3,
@@ -144,9 +159,9 @@ fn pending_write_inspection_is_net_delta_bounded_and_never_reads_parent() {
                 cancelled.set(true);
                 Ok(())
             }
-        )
-        .is_err()
-    );
+        ),
+        Err(ExecutionError::Invalid("cancelled"))
+    ));
     let _: Result<(), ExecutionError> =
         txn.contribute(|_| Err(ExecutionError::Invalid("owner failed")));
     assert!(matches!(
@@ -291,7 +306,10 @@ fn guards_bind_revision_parent_roots_and_authority_without_serializing_state() {
     let other_guard = other.guard();
     let failed: Result<(), ExecutionError> =
         other.contribute(|_| Err(ExecutionError::Invalid("identity test failure")));
-    assert!(failed.is_err());
+    assert!(matches!(
+        failed,
+        Err(ExecutionError::Invalid("identity test failure"))
+    ));
     assert!(matches!(
         other.validate_transaction_identity(&other_guard),
         Err(ExecutionError::Aborted)
@@ -357,7 +375,13 @@ fn altered_read_control_write_and_after_roots_do_not_verify() {
             6 => bad.authority.epoch += 1,
             _ => bad.operation[0] ^= 1,
         }
-        assert!(verifier.verify(&bad).is_err(), "mutation={mutation}");
+        assert!(
+            matches!(
+                verifier.verify(&bad),
+                Err(ExecutionError::Invalid(_) | ExecutionError::ParentConflict)
+            ),
+            "mutation={mutation}"
+        );
     }
 }
 
@@ -569,15 +593,22 @@ fn codec_rejects_bad_counts_tags_trailing_bytes_and_missing_root_namespaces() {
                 bad[tag] = 4;
             }
         }
-        assert!(
-            TransitionRecordV1::from_canonical_bytes(&bad, &memory, MemoryClass::Ordinary).is_err()
-        );
+        assert!(matches!(
+            TransitionRecordV1::from_canonical_bytes(&bad, &memory, MemoryClass::Ordinary),
+            Err(ExecutionError::Invalid(_) | ExecutionError::Tree(_))
+        ));
     }
     let mut bad = parent.roots.clone();
     bad.state.swap(0, 1);
-    assert!(bad.validate().is_err());
+    assert!(matches!(
+        bad.validate(),
+        Err(ExecutionError::Invalid("root namespace order"))
+    ));
     let root_bytes = parent.roots.canonical_bytes().unwrap();
-    assert!(RootSetV1::from_canonical_bytes(&root_bytes[..root_bytes.len() - 1]).is_err());
+    assert!(matches!(
+        RootSetV1::from_canonical_bytes(&root_bytes[..root_bytes.len() - 1]),
+        Err(ExecutionError::Invalid(_))
+    ));
 }
 
 #[test]
@@ -702,7 +733,7 @@ fn resource_failure_cannot_seal_a_partial_transaction() {
     ));
     let guard = txn.guard();
     assert!(
-        txn.seal(&guard, &live, 0).is_err(),
+        matches!(txn.seal(&guard, &live, 0), Err(ExecutionError::Aborted)),
         "must not publish debit without required receipt after a quota failure"
     );
 }
@@ -814,10 +845,16 @@ fn caught_reader_panic_cannot_reenable_partial_seal() {
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         txn.read(StateNamespaceV1::Business, b"balance")
     }));
-    assert!(panic.is_err());
+    assert_eq!(
+        panic
+            .err()
+            .expect("reader must panic")
+            .downcast_ref::<&str>(),
+        Some(&"injected reader panic")
+    );
     let guard = txn.guard();
     assert!(
-        txn.seal(&guard, &live, 0).is_err(),
+        matches!(txn.seal(&guard, &live, 0), Err(ExecutionError::Aborted)),
         "caught panic must leave transaction aborted"
     );
 }
@@ -1040,19 +1077,19 @@ fn pending_write_inspection_scopes_namespace_and_preserves_guard_on_callback_err
     assert_eq!(seen, vec![b"a".to_vec(), b"b".to_vec()]);
     assert_eq!(allowance, 0);
     let mut allowance = 1;
-    assert!(
+    assert!(matches!(
         txn.visit_pending_writes::<ExecutionError>(
             StateNamespaceV1::Scheduler,
             &mut allowance,
             || Err(ExecutionError::Invalid("cancelled before visit")),
             |_, _, _| panic!("cancelled visit"),
-        )
-        .is_err()
-    );
+        ),
+        Err(ExecutionError::Invalid("cancelled before visit"))
+    ));
     assert_eq!(allowance, 1);
     let cancelled = Cell::new(false);
     let mut allowance = 1;
-    assert!(
+    assert!(matches!(
         txn.visit_pending_writes::<ExecutionError>(
             StateNamespaceV1::Scheduler,
             &mut allowance,
@@ -1065,9 +1102,9 @@ fn pending_write_inspection_scopes_namespace_and_preserves_guard_on_callback_err
                 cancelled.set(true);
                 Ok(())
             },
-        )
-        .is_err()
-    );
+        ),
+        Err(ExecutionError::Invalid("last callback cancelled"))
+    ));
     assert_eq!(allowance, 0);
     txn.validate_guard(&guard, &live).unwrap();
 }

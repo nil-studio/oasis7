@@ -1,7 +1,8 @@
 use super::*;
 
 #[test]
-fn checkpoint_receipt_recovers_finalization_failure_without_reinstalling_generic_connected_closure() {
+fn checkpoint_receipt_recovers_finalization_failure_without_reinstalling_generic_connected_closure()
+{
     let _nonce_lock = lock_checkpoint_probe_nonce();
     let _probe_nonce = CheckpointProbeNonceGuard::install();
     let world_id = "world-checkpoint-generic-connected-candidate";
@@ -58,12 +59,13 @@ fn checkpoint_receipt_recovers_finalization_failure_without_reinstalling_generic
         )
         .expect("build checkpoint message")
         .expect("checkpoint message");
-    let checkpoint_descriptor = super::super::replication_state_reconcile::parse_replication_commit_payload(
-        checkpoint_message.payload.as_slice(),
-    )
-    .expect("decode checkpoint payload")
-    .execution_checkpoint
-    .expect("checkpoint descriptor");
+    let checkpoint_descriptor =
+        super::super::replication_state_reconcile::parse_replication_commit_payload(
+            checkpoint_message.payload.as_slice(),
+        )
+        .expect("decode checkpoint payload")
+        .execution_checkpoint
+        .expect("checkpoint descriptor");
     let network: Arc<
         dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
     > = Arc::new(FirstReadyHeadCheckpointNetwork {
@@ -79,7 +81,10 @@ fn checkpoint_receipt_recovers_finalization_failure_without_reinstalling_generic
     .expect("register checkpoint fetch handlers");
     // The generic connected route succeeds even before a DHT provider record is visible.
     let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network))
-        .with_dht(Arc::new(TestReplicaMaintenanceDht::new("unused-provider", "node-b")))
+        .with_dht(Arc::new(TestReplicaMaintenanceDht::new(
+            "unused-provider",
+            "node-b",
+        )))
         .with_local_provider_id("node-b");
     let endpoint_b =
         ReplicationNetworkEndpoint::new(&handle_b, world_id, false, &config_b.network_policy)
@@ -109,7 +114,9 @@ fn checkpoint_receipt_recovers_finalization_failure_without_reinstalling_generic
         )
         .expect_err("initial receipt finalization must fail after checkpoint installation");
     assert!(
-        first_sync.to_string().contains("publish checkpoint verification receipt"),
+        first_sync
+            .to_string()
+            .contains("publish checkpoint verification receipt"),
         "expected receipt publication failure, got: {first_sync}"
     );
     assert_eq!(
@@ -133,7 +140,9 @@ fn checkpoint_receipt_recovers_finalization_failure_without_reinstalling_generic
         "an installed checkpoint must not be installed again while provenance receipt finalization is pending"
     );
     let receipt: serde_json::Value = serde_json::from_slice(
-        fs::read(&receipt_path).expect("read checkpoint verification receipt").as_slice(),
+        fs::read(&receipt_path)
+            .expect("read checkpoint verification receipt")
+            .as_slice(),
     )
     .expect("decode checkpoint verification receipt");
     assert!(
@@ -146,12 +155,17 @@ fn checkpoint_receipt_recovers_finalization_failure_without_reinstalling_generic
                     && observation["signed_request"].as_bool() == Some(true)
                     && observation["connected_candidate_ids"]
                         .as_array()
-                        .is_some_and(|candidates| candidates.iter().any(|id| id.as_str() == Some("node-a")))
+                        .is_some_and(|candidates| {
+                            candidates.iter().any(|id| id.as_str() == Some("node-a"))
+                        })
             }),
         "generic fetches must retain the actual connected candidate, not only a DHT provider hint: {receipt}"
     );
     assert_eq!(
-        receipt["objects"].as_array().expect("receipt objects").len(),
+        receipt["objects"]
+            .as_array()
+            .expect("receipt objects")
+            .len(),
         checkpoint_descriptor.blobs.len() + 1,
         "receipt must bind the manifest and every checkpoint blob"
     );
@@ -160,7 +174,11 @@ fn checkpoint_receipt_recovers_finalization_failure_without_reinstalling_generic
             .as_array()
             .expect("receipt observations")
             .iter()
-            .zip(receipt["objects"].as_array().expect("receipt closure objects"))
+            .zip(
+                receipt["objects"]
+                    .as_array()
+                    .expect("receipt closure objects")
+            )
             .all(|(observation, object)| {
                 observation["response_found"].as_bool() == Some(true)
                     && observation["content_hash"] == object["expected_content_hash"]
@@ -437,10 +455,12 @@ fn peer_head_checkpoint_before_height_one_with_stale_dht(
     let checkpoint_fetch_available = Arc::new(AtomicBool::new(initial_checkpoint_fetch_available));
     let checkpoint_fetch_not_found = Arc::new(AtomicBool::new(initial_checkpoint_fetch_not_found));
     let peer_head = Arc::new(Mutex::new(match initial_peer_head {
-        InitialPeerHead::Unavailable | InitialPeerHead::UnavailableWithObservedHigh => super::super::replication::FetchHeadResponse {
-            found: false,
-            head: None,
-        },
+        InitialPeerHead::Unavailable | InitialPeerHead::UnavailableWithObservedHigh => {
+            super::super::replication::FetchHeadResponse {
+                found: false,
+                head: None,
+            }
+        }
         InitialPeerHead::HighCheckpoint => super::super::replication::FetchHeadResponse {
             found: true,
             head: Some(super::super::replication::ReplicationHeadSummary {
@@ -542,9 +562,7 @@ fn peer_head_checkpoint_before_height_one_with_stale_dht(
         )
         .expect("peer-head checkpoint bootstrap must precede first height-one execution");
 
-    if initial_peer_head != InitialPeerHead::HighCheckpoint
-        || !initial_checkpoint_fetch_available
-    {
+    if initial_peer_head != InitialPeerHead::HighCheckpoint || !initial_checkpoint_fetch_available {
         assert!(
             execution_hook.incremental_commits.is_empty(),
             "fresh observer must defer height one while peer-head preflight is temporarily unavailable: {:?}",
@@ -554,8 +572,9 @@ fn peer_head_checkpoint_before_height_one_with_stale_dht(
         assert_eq!(engine_b.replication_persisted_height, 0);
 
         if initial_peer_head != InitialPeerHead::HighCheckpoint {
-            *peer_head.lock().expect("publish delayed peer checkpoint head") =
-                high_peer_head;
+            *peer_head
+                .lock()
+                .expect("publish delayed peer checkpoint head") = high_peer_head;
         }
         if !initial_checkpoint_fetch_not_found {
             checkpoint_fetch_available.store(true, Ordering::SeqCst);

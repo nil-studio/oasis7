@@ -1,6 +1,6 @@
 use std::fs;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
 use oasis7_proto::distributed::WorldHeadAnnounce;
@@ -149,8 +149,7 @@ fn authenticated_remote_checkpoint_rejects_same_size_corrupt_local_member_before
     let replication_b =
         ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
             .expect("runtime b");
-    fs::create_dir_all(dir_b.join("store").join("blobs"))
-        .expect("create local CAS blob directory");
+    fs::create_dir_all(dir_b.join("store").join("blobs")).expect("create local CAS blob directory");
     fs::write(
         dir_b
             .join("store")
@@ -289,7 +288,10 @@ fn fresh_observer_discovers_checkpoint_after_first_ready_replication_head() {
     let mut execution_hook = CheckpointInstallingExecutionHook {
         installed: Vec::new(),
     };
-    assert_eq!(engine_b.committed_height, 0, "fresh observer starts at height zero");
+    assert_eq!(
+        engine_b.committed_height, 0,
+        "fresh observer starts at height zero"
+    );
     assert_eq!(engine_b.replication_persisted_height, 0);
     endpoint_b
         .publish_replication(&checkpoint_message)
@@ -461,7 +463,9 @@ fn checkpoint_receipt_keeps_connected_provider_provenance_without_reinstall_loop
         .join("checkpoint-verification")
         .join(format!("{checkpoint_height}.json"));
     let receipt: serde_json::Value = serde_json::from_slice(
-        fs::read(&receipt_path).expect("read checkpoint verification receipt").as_slice(),
+        fs::read(&receipt_path)
+            .expect("read checkpoint verification receipt")
+            .as_slice(),
     )
     .expect("decode checkpoint verification receipt");
     assert_eq!(execution_hook.installed, vec![checkpoint_height]);
@@ -474,9 +478,9 @@ fn checkpoint_receipt_keeps_connected_provider_provenance_without_reinstall_loop
                 observation["connected_candidate_ids"]
                     .as_array()
                     .is_some_and(|candidates| {
-                        candidates.iter().any(|candidate| {
-                            candidate.as_str() == Some("node-a-provider")
-                        })
+                        candidates
+                            .iter()
+                            .any(|candidate| candidate.as_str() == Some("node-a-provider"))
                     })
             }),
         "every signed network fetch must retain its connected provider candidate: {receipt}"
@@ -486,7 +490,11 @@ fn checkpoint_receipt_keeps_connected_provider_provenance_without_reinstall_loop
             .as_array()
             .expect("receipt observations")
             .iter()
-            .zip(receipt["objects"].as_array().expect("receipt closure objects"))
+            .zip(
+                receipt["objects"]
+                    .as_array()
+                    .expect("receipt closure objects")
+            )
             .all(|(observation, object)| {
                 observation["source"].as_str() == Some("network_fetch")
                     && observation["signed_request"].as_bool() == Some(true)
