@@ -84,6 +84,9 @@ mod economic_contract_admission;
 mod economic_contract_settlement;
 mod economy;
 mod economy_product_validation;
+// dark: #10377
+#[allow(dead_code)]
+mod industrial_product_decision;
 mod factory_build_admission;
 mod factory_service_admission;
 mod gameplay_alliance_admission;
