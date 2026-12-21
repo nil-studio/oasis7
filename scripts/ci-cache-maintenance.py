@@ -291,6 +291,8 @@ RETIRED_NAMESPACES = {
         'oasis7-ecs-native-image-6406c2f689df0eff8b4d20332c6275156ff8d29fd496c37e8b37ba8feb557b39',
     'oasis7-package-native-linux-x64-packaging-image-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1':
         'oasis7-package-native-linux-x64-packaging-image-6406c2f689df0eff8b4d20332c6275156ff8d29fd496c37e8b37ba8feb557b39',
+    'ci-rust-full-regression-cb950a06f21d6fa6f04c1084b7507706e54e991e9dddde13c1e683597c3ae374-native-v1':
+        'ci-rust-full-regression-ff94536c694c8e5ceb0105ded899ffe6633b1af0816981225e44bc344fecc296-native-v1',
 }
 IMAGE_DIGEST_NAMESPACE_SUFFIX = re.compile(r'-[0-9a-f]{64}(?:-native-v1)?\Z', re.ASCII)
 RETIRED_IMAGE_NAMESPACES = frozenset(
