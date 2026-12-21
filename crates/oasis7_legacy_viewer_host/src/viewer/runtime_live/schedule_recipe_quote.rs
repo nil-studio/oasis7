@@ -39,13 +39,47 @@ pub(in crate::viewer::runtime_live) struct ScheduleRecipeLiquidityQuoteView {
     pub effective_concurrent_job_slots: u16,
     pub batch_presets: Vec<ScheduleRecipeBatchPresetView>,
 }
-use crate::simulator::WorldKernel;
 use crate::viewer::{
     GameplayActionError, ScheduleRecipeQuotePreflight, ScheduleRecipeQuoteRequest,
     VerifiedPlayerAuth, verify_schedule_recipe_quote_auth_proof,
 };
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_simulator::ResourceOwner;
+#[cfg(test)]
+#[path = "production_quote_tests.rs"]
+mod production_quote_tests;
+
+fn runtime_schedule_quote(
+    state: &crate::runtime::WorldState,
+    config: &WorldConfig,
+    agent_id: &str,
+    factory_id: &str,
+    recipe_id: &str,
+    batches: i64,
+) -> Result<oasis7_simulator::ScheduleQuote, SimulatorRejectReason> {
+    // Mapping replaces seed factories by their embedded IDs in map iteration
+    // order. The last matching row wins even for a noncanonical map key.
+    // Its location follows the builder, so seed position cannot split the two.
+    let factory = state
+        .factories
+        .values()
+        .rev()
+        .find(|factory| factory.factory_id == factory_id)
+        .map(|factory| {
+            (
+                factory.builder_agent_id.as_str(),
+                factory.spec.factory_id.as_str(),
+            )
+        });
+    let power = super::power_projection::runtime_agent_power(state, agent_id);
+    let agent = state
+        .agents
+        .get(agent_id)
+        .map(|cell| (&cell.state.resources, &power));
+    config
+        .clone()
+        .sanitized()
+        .quote_builder_recipe(agent_id, agent, factory_id, factory, recipe_id, batches)
+}
 
 impl ViewerRuntimeLiveServer {
     /// Computes the canonical ScheduleRecipe quote for the authenticated player's bound Agent.
@@ -128,27 +162,20 @@ impl ViewerRuntimeLiveServer {
             });
         }
 
-        let model = mapping::runtime_state_to_simulator_model(
+        let quote = runtime_schedule_quote(
             self.world.state(),
-            &self.llm_sidecar,
-            self.seed_model.as_ref(),
-        );
-        let quote = WorldKernel::with_model(self.snapshot_config.clone(), model)
-            .query_schedule_recipe(
-                &ResourceOwner::Agent {
-                    agent_id: agent_id.to_string(),
-                },
-                request.factory_id.as_str(),
-                request.recipe_id.as_str(),
-                request.batches,
-                oasis7_simulator::ScheduleResourceScope::HostLedgers,
-            )
-            .map_err(|reason| GameplayActionError {
-                code: "schedule_recipe_quote_rejected".to_string(),
-                message: format!("quote_schedule_recipe rejected: {reason:?}"),
-                action_id: Some("quote_schedule_recipe".to_string()),
-                target_agent_id: Some(agent_id.to_string()),
-            })?;
+            &self.snapshot_config,
+            agent_id,
+            &request.factory_id,
+            &request.recipe_id,
+            request.batches,
+        )
+        .map_err(|reason| GameplayActionError {
+            code: "schedule_recipe_quote_rejected".to_string(),
+            message: format!("quote_schedule_recipe rejected: {reason:?}"),
+            action_id: Some("quote_schedule_recipe".to_string()),
+            target_agent_id: Some(agent_id.to_string()),
+        })?;
         let batches_u32 = u32::try_from(request.batches).map_err(|_| GameplayActionError {
             code: "schedule_recipe_quote_rejected".to_string(),
             message: "quote_schedule_recipe batches exceed supported range".to_string(),
