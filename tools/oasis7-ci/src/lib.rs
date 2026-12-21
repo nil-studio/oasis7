@@ -12,6 +12,7 @@ pub mod cache_maintenance;
 pub mod cache_maintenance_recovery;
 pub mod cache_maintenance_summary;
 pub mod cargo_target_fs;
+pub mod cargo_target_stage;
 pub mod compile_dedup;
 pub mod compile_metrics_gate;
 pub mod execute_lane;
@@ -382,7 +383,7 @@ fn cmd_r1_audit(args: &[String]) -> i32 {
         Err(err) => {
             if json_out {
                 println!(
-                    "{{\n  \"passed\": false,\n  \"error\": \"{}\"\n}}",
+                    "{{\n  \"valid\": false,\n  \"passed\": false,\n  \"error\": \"{}\"\n}}",
                     json_escape(&err)
                 );
             } else {
@@ -411,7 +412,7 @@ Usage:
   oasis7-ci verify-gate (--plan <json>|--plan-file <path>) (--needs <json>|--needs-file <path>) --config <scope.json> --gate-policy <gate_policy.json> [--full ...] [--json]
   oasis7-ci full-result <definition-digest|produce|verify-receipt|periodic-decision|periodic-health|main-fast-rotation> [options]
   oasis7-ci workspace-cache <identity|writer-policy|trusted-writer|dependency-reserve|production-decision|observe-save|bounded-select|plan-maintenance> [options]
-  oasis7-ci cache-archive <validate-manifest|validate-zstd-frame|pack|unpack|upload-bound> [options]
+  oasis7-ci cache-archive <validate-manifest|validate-zstd-frame|pack|unpack|upload-bound|target-record|target-stage|target-restore|scan-bin-deps|parse-build-stream> [options]
   oasis7-ci execute-lane <formal-plan|shards|required-args> [options]
   oasis7-ci test-bundle <merge|delivery-layout|pack-delivery|unpack-delivery|filter-entries|run-shard> [options]
   oasis7-ci compile-metrics-gate --comparison <path> [options]"

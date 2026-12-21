@@ -5,9 +5,11 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use crate::cargo_target_fs::{next_staging_nonce, now_epoch_ns};
 use crate::policy::{
     EXPLICIT_FULL_GATE_JOB, REQUIRED_PR_GATE_JOB, StageLaneSpec, StaticTopologyProjection,
     is_lower_hex_n, is_valid_version_token, load_policy_from_path, validate_cron_expr,
@@ -160,8 +162,7 @@ pub fn render_workflows_to_dir(
             .map_err(|e| format!("cannot create output dir '{}': {e}", out_dir.display()))?;
     }
 
-    write_regular_file(&out_dir.join("rust.yml"), &compiled.rust_yml)?;
-    write_regular_file(&out_dir.join("rust-full.yml"), &compiled.rust_full_yml)?;
+    write_workflows_atomically(out_dir, &compiled.rust_yml, &compiled.rust_full_yml)?;
     Ok(compiled)
 }
 
@@ -897,16 +898,98 @@ fn read_regular_file(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("cannot read workflow '{}': {e}", path.display()))
 }
 
-fn write_regular_file(path: &Path, content: &str) -> Result<(), String> {
-    if let Ok(meta) = fs::symlink_metadata(path)
-        && meta.file_type().is_symlink()
-    {
+fn check_non_symlink_workflow_dst(path: &Path) -> Result<(), String> {
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() {
+            return Err(format!(
+                "refusing to overwrite symlink workflow '{}'",
+                path.display()
+            ));
+        }
+        if !meta.file_type().is_file() {
+            return Err(format!(
+                "workflow destination '{}' is not a regular file",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn stage_temp_workflow(out_dir: &Path, name: &str, content: &str) -> Result<PathBuf, String> {
+    let pid = std::process::id();
+    for _ in 0..16 {
+        let tmp = out_dir.join(format!(
+            ".{name}.tmp.{pid}.{}.{}",
+            now_epoch_ns(),
+            next_staging_nonce()
+        ));
+        match OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(mut f) => {
+                if let Err(e) = f.write_all(content.as_bytes()).and_then(|()| f.flush()) {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(format!("cannot write workflow '{}': {e}", tmp.display()));
+                }
+                return Ok(tmp);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(format!(
+                    "cannot create staged workflow '{}': {e}",
+                    tmp.display()
+                ));
+            }
+        }
+    }
+    Err(format!(
+        "exhausted retries creating staged workflow for '{name}'"
+    ))
+}
+
+fn write_workflows_atomically(
+    out_dir: &Path,
+    rust_yml: &str,
+    rust_full_yml: &str,
+) -> Result<(), String> {
+    let rust_dst = out_dir.join("rust.yml");
+    let full_dst = out_dir.join("rust-full.yml");
+    check_non_symlink_workflow_dst(&rust_dst)?;
+    check_non_symlink_workflow_dst(&full_dst)?;
+
+    let prev_rust = rust_dst.exists().then(|| fs::read(&rust_dst).ok()).flatten();
+    let tmp_rust = stage_temp_workflow(out_dir, "rust.yml", rust_yml)?;
+    let tmp_full = match stage_temp_workflow(out_dir, "rust-full.yml", rust_full_yml) {
+        Ok(p) => p,
+        Err(err) => {
+            let _ = fs::remove_file(&tmp_rust);
+            return Err(err);
+        }
+    };
+
+    if let Err(e) = fs::rename(&tmp_rust, &rust_dst) {
+        let _ = fs::remove_file(&tmp_rust);
+        let _ = fs::remove_file(&tmp_full);
         return Err(format!(
-            "refusing to overwrite symlink workflow '{}'",
-            path.display()
+            "cannot finalize workflow '{}': {e}",
+            rust_dst.display()
         ));
     }
-    fs::write(path, content).map_err(|e| format!("cannot write workflow '{}': {e}", path.display()))
+    if let Err(e) = fs::rename(&tmp_full, &full_dst) {
+        let _ = fs::remove_file(&tmp_full);
+        match prev_rust {
+            Some(bytes) => {
+                let _ = fs::write(&rust_dst, bytes);
+            }
+            None => {
+                let _ = fs::remove_file(&rust_dst);
+            }
+        }
+        return Err(format!(
+            "cannot finalize workflow '{}': {e}",
+            full_dst.display()
+        ));
+    }
+    Ok(())
 }
 
 fn format_drift_diagnostic(path: &Path, expected: &str, actual: &str) -> String {
