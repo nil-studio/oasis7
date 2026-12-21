@@ -1029,7 +1029,8 @@ class PlannerTests(unittest.TestCase):
             self.run_plan()
 
     def test_ci_required_scope_selects_its_python_and_actions_consumers(self):
-        for path in ('scripts/ci-required-scope.json', 'scripts/ci-h2-0.4.15-originals.json',
+        for path in ('scripts/ci-required-scope.json', 'scripts/ci-ordinary-harness-costs.json',
+                     'scripts/ci-h2-0.4.15-originals.json',
                      'scripts/ci-rustls-0.23.46-originals.json'):
             with self.subTest(path=path):
                 self.base = self.git('rev-parse', 'HEAD')
