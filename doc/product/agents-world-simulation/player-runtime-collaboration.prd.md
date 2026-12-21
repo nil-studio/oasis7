@@ -162,7 +162,7 @@ Trace ID: O7-REQ-edd52061-73c0-433c-9531-30d86b1db459
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-goal)覆盖目标版本、采纳自报与真实 context/decision 证据分离。
 - 实现状态：部分实现
-- 实现与验证依据：[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L505)核实完整激活目标进入 context 及固定 goal revision 的真实模型决策（[共同 PR #4628 与历史记录见 `B-ef28`](#collab-shared-review-baselines)）。
+- 实现与验证依据：[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L505)核实完整激活目标进入 context 及固定 goal revision 的真实模型决策（[共同 PR #4628 与历史记录见 `B-ef28`][r1]）。
 - 基线：`B-ef28`（[共同基线][r1]）。
 - 剩余范围：实现并验证 received/adoption 报告和多窗口/迟到确认的完整 UI。
 
@@ -188,7 +188,7 @@ Trace ID: O7-REQ-b100c55e-5c35-46dc-aaf6-e66c02b323d8
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-content)覆盖报告来源/更新时间/证据与真实完成判定。
 - 实现状态：部分实现
-- 实现与验证依据：[执行诊断投影](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L166-L170)虽明确 `goal_completion_verified=false`，但属第一方 run 诊断，未绑定 TaskReport 的 `reported_at`/`received_at`、`next_actor` 与证据；结合[共同存储/读面链 `B-e27f`](#collab-shared-review-baselines)，新存储抽取未增加任务报告生产或双方恢复读取。 当前 `main`（`453132a1`）已在客户端读面落地权威世界成果与任务原始记录的受验投影子链：[`oasis7_game_client/verified_task_view.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/verified_task_view.rs)（`VerifiedTaskWorldView` 与 `AuthorizedFeedbackRecord` 权威结果核验投影）、[`oasis7_game_client/task_original_view.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/task_original_view.rs) 及 [`oasis7_game_client/task_lifecycle.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/task_lifecycle.rs)（`GoalExecutionSnapshotV1` 与权威提交/回执对账，确保未验证汇报不冒充权威完成）；双外部 Runtime `TaskReport` 持久写入与跨端读取仍属剩余范围。
+- 实现与验证依据：[执行诊断投影](https://github.com/nil-studio/oasis7/blob/e27f4d990bc4d481097c003ff75afc582fd8f65d/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L166-L170)虽明确 `goal_completion_verified=false`，但属第一方 run 诊断，未绑定 TaskReport 的 `reported_at`/`received_at`、`next_actor` 与证据；结合[共同存储/读面链 `B-e27f`][r1]，新存储抽取未增加任务报告生产或双方恢复读取。 当前 `main`（`453132a1`）已在客户端读面落地权威世界成果与任务原始记录的受验投影子链：[`oasis7_game_client/verified_task_view.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/verified_task_view.rs)（`VerifiedTaskWorldView` 与 `AuthorizedFeedbackRecord` 权威结果核验投影）、[`oasis7_game_client/task_original_view.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/task_original_view.rs) 及 [`oasis7_game_client/task_lifecycle.rs`](https://github.com/nil-studio/oasis7/blob/453132a1fe460a76aab3ebf2133ba15e7c50b240/crates/oasis7_game_client/src/task_lifecycle.rs)（`GoalExecutionSnapshotV1` 与权威提交/回执对账，确保未验证汇报不冒充权威完成）；双外部 Runtime `TaskReport` 持久写入与跨端读取仍属剩余范围。
 - 基线：`B-e27f`（[共同基线][r1]）；2026-12-20 主干 `453132a1` 拆包后源码复核。
 - 剩余范围：两 Runtime 各自 TaskReport 写入/持久身份、目标 revision/来源/时间/证据核验、Web 与桌面同任务读取及过时报告处理尚未闭包；不以第一方诊断的诚实完成标记代签本条报告义务。
 
@@ -269,7 +269,7 @@ Trace ID: O7-REQ-6044cb04-5fbb-4c68-81a6-fc57cfdd608a
 - 系统设计状态：已覆盖
 - 系统设计依据：[专业承接条款](../../world-runtime/runtime/player-runtime-collaboration.design.md#collab-recovery)覆盖原操作恢复、快照分页与增量切点、旧授权不复活。
 - 实现状态：部分实现
-- 实现与验证依据：[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L322)核实原 prepare 及原签名行动安全恢复（[共同 PR #4628 与历史记录见 `B-ef28`](#collab-shared-review-baselines)）。
+- 实现与验证依据：[固定实现源码](https://github.com/nil-studio/oasis7/blob/ef28aa8461e45fe277ca2ec28b485a1c9a0ac0ad/crates/oasis7/src/bin/oasis7_game_client/client.rs#L322)核实原 prepare 及原签名行动安全恢复（[共同 PR #4628 与历史记录见 `B-ef28`][r1]）。
 - 基线：`B-ef28`（[共同基线][r1]）。
 - 剩余范围：实现并验证未完问答（含已答待处理）/待决审批的快照分页、补送与重复批准保护。
 

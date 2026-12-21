@@ -134,7 +134,9 @@ Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6；新增或实质修改�
 
 - 世界规则与玩法系统 → [`doc/game/prd.md`](../game/prd.md)
 - 权威世界基础设施 → [`doc/p2p/prd.md`](../p2p/prd.md)、[`doc/world-runtime/prd.md`](../world-runtime/prd.md)、[`doc/testing/prd.md`](../testing/prd.md)
-- 智能体、世界模拟与交互 → [`doc/world-simulator/prd.md`](../world-simulator/prd.md)
-- 玩家接入与发行 → [根 `README.md`](../../README.md)、[`doc/world-simulator/prd.md`](../world-simulator/prd.md)
+- 智能体、世界模拟与交互 → [`doc/world-simulator/prd.md`][d1]
+- 玩家接入与发行 → [根 `README.md`](../../README.md)、[`doc/world-simulator/prd.md`][d1]
 
 专业规则、实现合同、专业 PRD-ID 和测试机制由对应专业模块的 PRD 承载；技术 How 与工程实现由 design 承载；测试/运维由对应专业文档承载；任务说明可以直接使用 PR；实际版本、状态与过程证据由 Git、PR、实际 CI 与评审记录承载，Issue/Project 按需使用。
+
+[d1]: ../world-simulator/prd.md
