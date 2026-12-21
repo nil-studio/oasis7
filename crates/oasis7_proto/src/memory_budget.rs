@@ -133,7 +133,6 @@ impl MemoryBudget {
 }
 
 /// The pool must outlive the scope. This cannot own, split or hand off bytes.
-#[must_use]
 #[derive(Debug)]
 pub struct BorrowedZeroFloor<'a>(&'a AtomicUsize);
 
