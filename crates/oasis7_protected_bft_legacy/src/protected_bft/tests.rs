@@ -574,9 +574,9 @@ fn uncertain_connection_release_poisons_service_before_another_acquire() {
         }
         thread::sleep(Duration::from_millis(2));
     }
-    assert!(
-        provider.acquire(&fixture.binding).is_err(),
-        "a release with unknown durability must poison the service"
+    assert_protected_bft_signer_err(
+        provider.acquire(&fixture.binding),
+        "a release with unknown durability must poison the service",
     );
     let ledger = fixture.backend.0.lock().expect("test backend lock");
     assert_eq!(ledger.lease_generation, 1);
@@ -615,10 +615,7 @@ fn remote_tcp_clock_is_fresh_without_journal_revision_and_new_lease_fences_old_c
     assert_eq!(after_clock.state.state_digest, initial.state.state_digest);
 
     let mut new_lease = provider.acquire(&fixture.binding).expect("second lease");
-    assert!(
-        old_lease.checkpoint().is_err(),
-        "older lease must be fenced"
-    );
+    assert_protected_bft_signer_err(old_lease.checkpoint(), "older lease must be fenced");
     drop(old_lease);
     let current = new_lease.checkpoint().expect("new lease checkpoint");
     assert_eq!(current.state, initial.state);
@@ -636,15 +633,13 @@ fn lost_proposal_reply_reopens_exact_committed_signature_and_rejects_conflict() 
     for origin in [0, 50_000] {
         let mut caller_started_height = genesis.state.candidate();
         caller_started_height.journal.height_started_at_ms = Some(origin);
-        assert!(
-            lease
-                .advance(
-                    genesis.state.revision,
-                    &genesis.state.state_digest,
-                    caller_started_height,
-                )
-                .is_err(),
-            "generic advance must not let a caller choose timer origin {origin}"
+        assert_protected_bft_signer_err(
+            lease.advance(
+                genesis.state.revision,
+                &genesis.state.state_digest,
+                caller_started_height,
+            ),
+            &format!("generic advance must not let a caller choose timer origin {origin}"),
         );
     }
     assert_eq!(
@@ -698,10 +693,7 @@ fn lost_proposal_reply_reopens_exact_committed_signature_and_rejects_conflict() 
 
     fixture.server.drop_next_reply();
     let lost_reply = lease.sign_reserved_proposal(reserved.state.revision, &intent);
-    assert!(
-        lost_reply.is_err(),
-        "test transport drops the signed response"
-    );
+    assert_protected_bft_signer_err(lost_reply, "test transport drops the signed response");
     drop(lease);
 
     let mut reopened_lease = provider
@@ -742,11 +734,9 @@ fn lost_proposal_reply_reopens_exact_committed_signature_and_rejects_conflict() 
     let mut conflicting = intent;
     conflicting.header.block_id = "ff".repeat(32);
     conflicting.block.action_root = "ee".repeat(32);
-    assert!(
-        reopened_lease
-            .sign_reserved_proposal(after_reopen.state.revision, &conflicting)
-            .is_err(),
-        "a second value cannot reuse the completed proposal slot"
+    assert_protected_bft_signer_err(
+        reopened_lease.sign_reserved_proposal(after_reopen.state.revision, &conflicting),
+        "a second value cannot reuse the completed proposal slot",
     );
     let ledger = fixture.backend.0.lock().expect("test backend lock");
     assert_eq!(ledger.state.journal.events().len(), 1);
@@ -774,11 +764,11 @@ fn provider_rejects_untrusted_timer_origins_and_timeout_events_atomically() {
                 started_at + 1
             };
         }
-        assert!(
-            lease
-                .advance(before.revision, &before.state_digest, candidate,)
-                .is_err(),
-            "timeout at {event_time} must be rejected before deadline or beyond protected time"
+        assert_protected_bft_signer_err(
+            lease.advance(before.revision, &before.state_digest, candidate),
+            &format!(
+                "timeout at {event_time} must be rejected before deadline or beyond protected time"
+            ),
         );
         assert_eq!(
             lease
@@ -826,11 +816,9 @@ fn provider_clock_rollback_blocks_reserved_signing() {
         let mut ledger = fixture.backend.0.lock().expect("test backend lock");
         ledger.now_ms = ledger.protected_time_floor_ms - 2;
     }
-    assert!(
-        lease
-            .sign_reserved_proposal(reserved.state.revision, &intent)
-            .is_err(),
-        "provider clock rollback must stop a new signature"
+    assert_protected_bft_signer_err(
+        lease.sign_reserved_proposal(reserved.state.revision, &intent),
+        "provider clock rollback must stop a new signature",
     );
     let after = lease.checkpoint().expect("state after rollback refusal");
     assert_eq!(after.state, reserved.state);
@@ -844,26 +832,29 @@ fn provider_rejects_unprovisioned_binding_bad_keys_and_wrong_provider_trust() {
 
     let mut unknown_binding = fixture.binding.clone();
     unknown_binding.scope.world_id = "not-provisioned".into();
-    assert!(fixture.provider().acquire(&unknown_binding).is_err());
+    assert_protected_bft_signer_err(
+        fixture.provider().acquire(&unknown_binding),
+        "fixture.provider().acquire(&unknown_binding)",
+    );
     let wrong_backend = MemoryBackend::provision(&unknown_binding).expect("other binding");
-    assert!(
+    assert_protected_bft_signer_err(
         BftSignerServiceV1::open(
             fixture.binding.clone(),
             Box::new(SoftwareBftSigningKeyV1::new(fixture.provider_key.clone())),
             Box::new(SoftwareBftSigningKeyV1::new(fixture.validator_key.clone())),
             Box::new(wrong_backend),
-        )
-        .is_err()
+        ),
+        "BftSignerServiceV1::open( fixture.binding.clone(), Box::new(SoftwareBftS",
     );
 
-    assert!(
+    assert_protected_bft_signer_err(
         BftSignerServiceV1::open(
             fixture.binding.clone(),
             Box::new(SoftwareBftSigningKeyV1::new(fixture.provider_key.clone())),
             Box::new(SoftwareBftSigningKeyV1::new(fixture.requester_key.clone())),
             Box::new(fixture.backend.clone()),
-        )
-        .is_err()
+        ),
+        "BftSignerServiceV1::open( fixture.binding.clone(), Box::new(SoftwareBftS",
     );
 
     let wrong_trust = BftSignerTrustV1 {
@@ -871,16 +862,15 @@ fn provider_rejects_unprovisioned_binding_bad_keys_and_wrong_provider_trust() {
         provider_public_key: hex::encode(fixture.requester_key.verifying_key().to_bytes()),
         binding_digest: fixture.binding.digest().expect("binding digest"),
     };
-    assert!(
+    assert_protected_bft_signer_err(
         RemoteBftSignerProviderV1::new(
             fixture.server.address,
             Duration::from_secs(2),
             fixture.binding.clone(),
             fixture.requester_key.clone(),
             wrong_trust,
-        )
-        .is_err(),
-        "provider trust must not reuse validator or requester identity"
+        ),
+        "provider trust must not reuse validator or requester identity",
     );
 }
 
@@ -960,11 +950,9 @@ fn provider_vote_slot_retry_is_exact_and_conflicts_are_rejected() {
     conflict.value = BftVoteValueV1::Block {
         block_id: "aa".repeat(32),
     };
-    assert!(
-        lease
-            .sign_reserved_vote(completed.state.revision, &conflict)
-            .is_err(),
-        "another value cannot reuse the completed vote slot"
+    assert_protected_bft_signer_err(
+        lease.sign_reserved_vote(completed.state.revision, &conflict),
+        "another value cannot reuse the completed vote slot",
     );
     assert_eq!(
         lease.checkpoint().expect("final vote state").state,
@@ -1097,15 +1085,20 @@ fn provider_refuses_new_signature_for_a_committed_old_height() {
         .expect("commit QC and advance protected height");
     assert_eq!(checkpoint.state.journal.height, 2);
 
-    assert!(
-        lease
-            .sign_reserved_proposal(checkpoint.state.revision, &old_height_intent)
-            .is_err(),
-        "an old-height intent cannot obtain a new signature after commit"
+    assert_protected_bft_signer_err(
+        lease.sign_reserved_proposal(checkpoint.state.revision, &old_height_intent),
+        "an old-height intent cannot obtain a new signature after commit",
     );
     assert_eq!(
         lease.checkpoint().expect("height-two checkpoint").state,
         checkpoint.state,
         "rejected stale signing must leave protected state unchanged"
     );
+}
+
+fn assert_protected_bft_signer_err<T>(result: Result<T, BftSignerError>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected BftSignerError ({context}), got Ok");
+    };
+    assert!(!err.0.is_empty(), "{context}: empty BftSignerError message");
 }
