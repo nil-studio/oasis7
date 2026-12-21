@@ -1,7 +1,7 @@
 use super::*;
 use crate::runtime::{AgentIntentV2, WorldEventBody as RuntimeWorldEventBody, WorldState};
+use crate::simulator::{ChunkRuntimeConfig, PlayerGameplaySnapshot};
 use crate::world_service::verified_view::VerifiedWorldView;
-use oasis7_simulator::{ChunkRuntimeConfig, PlayerGameplaySnapshot};
 
 pub(super) struct SnapshotAudience<'a> {
     pub player: Option<&'a str>,

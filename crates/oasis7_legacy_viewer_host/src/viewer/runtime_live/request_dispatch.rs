@@ -289,7 +289,9 @@ impl ViewerRuntimeLiveServer {
                             prepared.view.logical_tick(),
                         )
                     }))
-                } else if wants_recovery {
+                } else if wants_recovery
+                    && (snapshot.is_some() || self.can_acknowledge_scope(session))
+                {
                     self.initial_snapshot_recovery(snapshot.as_ref())
                 } else {
                     Ok(None)

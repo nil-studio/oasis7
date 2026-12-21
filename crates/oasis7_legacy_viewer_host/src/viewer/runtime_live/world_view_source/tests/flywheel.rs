@@ -125,6 +125,9 @@ fn delayed_owner_projection_survives_interleaved_frames_and_both_codecs() {
 fn asserted_reconnect_cannot_inherit_scoped_service_intent_or_recovery() {
     let mut server = projection_server(true);
     let mut owner = register(&mut server);
+    assert!(server.can_acknowledge_scope(&mut owner));
+    let audience = server.snapshot_audience(&mut owner);
+    assert!(server.prepare_session_snapshot(audience).is_some());
     let before = server.compat_snapshot_for_session(&mut owner);
     assert!(
         server
@@ -143,6 +146,9 @@ fn asserted_reconnect_cannot_inherit_scoped_service_intent_or_recovery() {
     assert_eq!(owner.current_player_id.as_deref(), Some("owner"));
     assert!(owner.snapshot_owner.is_none());
     for mut session in [owner, RuntimeLiveSession::new()] {
+        assert!(!server.can_acknowledge_scope(&mut session));
+        let audience = server.snapshot_audience(&mut session);
+        assert!(server.prepare_session_snapshot(audience).is_none());
         let after = server.compat_snapshot_for_session(&mut session);
         assert!(
             server

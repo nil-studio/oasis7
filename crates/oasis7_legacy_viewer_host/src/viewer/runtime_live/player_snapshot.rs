@@ -36,6 +36,16 @@ impl ViewerRuntimeLiveServer {
             return None;
         }
         let presentation = self.project_player_gameplay(state, Some(view), audience);
+        // An asserted player id is not proof of a private audience. Do not
+        // acknowledge its cursor after reconnect before ownership is restored.
+        if let Some(agent) = view.version().visibility_scope.strip_prefix("agent:")
+            && presentation
+                .owner
+                .as_ref()
+                .is_none_or(|(_, id)| id != agent)
+        {
+            return None;
+        }
         Some(PreparedPlayerSnapshot {
             view,
             gameplay: presentation.gameplay,

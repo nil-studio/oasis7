@@ -589,7 +589,7 @@ fn commit_only_update_retains_installed_agent_and_advances_player_recovery() {
 fn owner_ack_requires_a_visible_event_in_the_active_publication() {
     let mut server = completed_service_intent("agent:a", "a", "view-world", 7);
     server.advance_owner_acknowledged_seq("owner", "a");
-    assert!(server.owner_acknowledged_event_seq.is_empty());
+    assert_eq!(server.published_owner_ack("owner", "a"), None);
     let view = public_history::edited_view(&server, |reply| {
         reply.continuation.sequence = 8;
         reply.view.events = vec![crate::runtime::WorldEvent {
@@ -608,17 +608,40 @@ fn owner_ack_requires_a_visible_event_in_the_active_publication() {
     server.install_test_recovery_view(view);
     server.advance_owner_acknowledged_seq("other", "a");
     server.advance_owner_acknowledged_seq("owner", "other");
-    assert!(server.owner_acknowledged_event_seq.is_empty());
+    assert_eq!(server.published_owner_ack("owner", "a"), None);
     server.advance_owner_acknowledged_seq("owner", "a");
-    let position = (
-        "view-world".to_owned(),
-        7,
-        "owner".to_owned(),
-        "a".to_owned(),
+    assert_eq!(server.published_owner_ack("owner", "a"), Some(3));
+    assert_eq!(server.published_owner_ack("other", "a"), None);
+    assert_eq!(server.published_owner_ack("owner", "other"), None);
+    assert!(server.owner_acknowledged_event_seq.is_empty());
+    server
+        .config
+        .world_service
+        .as_mut()
+        .unwrap()
+        .read_private_key_hex = hex::encode([8; 32]);
+    let rotated = public_history::edited_view(&server, |_| {});
+    let update = super::super::super::chain_link::PreparedChainLinkedRuntimeUpdate::service_read(
+        None,
+        None,
+        rotated,
+        vec![],
+        vec![],
     );
-    assert_eq!(server.owner_acknowledged_event_seq.get(&position), Some(&3));
-    server.owner_acknowledged_event_seq.clear();
+    server
+        .apply_chain_linked_runtime_update(update, &mut RuntimeLiveSession::new())
+        .unwrap();
+    assert!(server.published_verified_service_view().is_some());
+    assert_eq!(server.published_owner_ack("owner", "a"), None);
+    server.advance_owner_acknowledged_seq("owner", "a");
+    assert_eq!(server.published_owner_ack("owner", "a"), Some(3));
+    let next = public_history::edited_view(&server, |reply| {
+        reply.continuation.era += 1;
+    });
+    server.install_test_recovery_view(next);
+    assert_eq!(server.published_owner_ack("owner", "a"), None);
     server.last_chain_committed_height += 1;
     server.advance_owner_acknowledged_seq("owner", "a");
-    assert!(server.owner_acknowledged_event_seq.is_empty());
+    server.last_chain_committed_height -= 1;
+    assert_eq!(server.published_owner_ack("owner", "a"), None);
 }
