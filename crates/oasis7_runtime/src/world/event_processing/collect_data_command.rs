@@ -22,6 +22,7 @@ pub(super) struct CollectDataRequest<'a> {
 /// Fields are private so a value can only be constructed through
 /// [`ValidatedCollectDataCommand::validate`] or
 /// [`ValidatedCollectDataCommand::validate_with`].
+#[cfg_attr(test, derive(Debug))]
 pub(super) struct ValidatedCollectDataCommand<'a> {
     collector_agent_id: &'a str,
     electricity_cost: i64,
@@ -261,6 +262,7 @@ impl<S: std::fmt::Display> std::fmt::Display for CollectDataAuthRejection<'_, S>
 /// Constructible only after passing signature verification, unique starter OC
 /// `(player_id, public_key) -> collector_agent_id` binding, and strictly
 /// monotonic nonce verification in that exact order.
+#[cfg_attr(test, derive(Debug))]
 pub(super) struct VerifiedCollectDataAuth<'a> {
     player_id: &'a str,
     public_key: &'a str,

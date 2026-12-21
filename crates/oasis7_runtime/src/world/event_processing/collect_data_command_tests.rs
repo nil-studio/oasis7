@@ -567,7 +567,6 @@ fn validate_with_preserves_two_phase_short_circuit_and_budget_error_propagation(
         },
     )
     .unwrap()
-    .ok()
     .expect("valid command");
     assert_eq!(validated.collector_agent_id(), "collector");
     assert_eq!(validated.electricity_cost(), 5);
@@ -590,8 +589,8 @@ fn validate_with_preserves_two_phase_short_circuit_and_budget_error_propagation(
                 data_amount: 1,
             },
         )
-        .err(),
-        Some("budget_or_cancel_on_exists")
+        .unwrap_err(),
+        "budget_or_cancel_on_exists"
     );
     assert_eq!(exists_err.balance_calls, 0);
 
@@ -609,8 +608,8 @@ fn validate_with_preserves_two_phase_short_circuit_and_budget_error_propagation(
                 data_amount: 1,
             },
         )
-        .err(),
-        Some("budget_or_cancel_on_balance")
+        .unwrap_err(),
+        "budget_or_cancel_on_balance"
     );
 }
 
@@ -635,8 +634,7 @@ fn verify_with_preserves_auth_order_messages_and_budget_error_propagation() {
     };
     let rej = VerifiedCollectDataAuth::verify_with(&mut bad_sig, &request)
         .unwrap()
-        .err()
-        .expect("signature rejection");
+        .unwrap_err();
     assert_eq!(
         rej.to_string(),
         "authenticated collect_data signature invalid: bad sig"
@@ -653,8 +651,7 @@ fn verify_with_preserves_auth_order_messages_and_budget_error_propagation() {
         };
         let rej = VerifiedCollectDataAuth::verify_with(&mut bad_binding, &request)
             .unwrap()
-            .err()
-            .expect("binding rejection");
+            .unwrap_err();
         assert_eq!(
             rej.to_string(),
             format!(
@@ -683,8 +680,7 @@ fn verify_with_preserves_auth_order_messages_and_budget_error_propagation() {
         };
         let rej = VerifiedCollectDataAuth::verify_with(&mut replay, &req)
             .unwrap()
-            .err()
-            .expect("nonce replay");
+            .unwrap_err();
         assert_eq!(
             rej.to_string(),
             format!(
@@ -709,7 +705,6 @@ fn verify_with_preserves_auth_order_messages_and_budget_error_propagation() {
     };
     let witness = VerifiedCollectDataAuth::verify_with(&mut ok_auth, &ok_req)
         .unwrap()
-        .ok()
         .expect("verified witness");
     assert_eq!(witness.player_id(), "player-auth");
     assert_eq!(witness.public_key(), "pk-1");
