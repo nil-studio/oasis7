@@ -17,6 +17,9 @@
 #[path = "paged_tick_rule_plan_bench_guests.rs"]
 mod guests;
 
+#[path = "paged_tick_rule_plan_bench_host.rs"]
+pub(in crate::world) mod host;
+
 #[path = "paged_tick_rule_plan_bench_support.rs"]
 mod support;
 
@@ -471,9 +474,12 @@ fn finish_full_paged_tick<C: FnMut() -> bool>(
     phase: TickBeforeFifo<'_, '_, '_, '_, BenchPages, BenchPages, C>,
     worker: &mut RawCommandWorker<'_>,
 ) -> (String, u64) {
+    let fifo_time = host::span(|t| &mut t.fifo_ns);
     let fifo = phase
         .drain_native_fifo(worker, BENCH_MAX_OWNED)
         .unwrap_or_else(|_| panic!("bench drain_native_fifo failed"));
+    drop(fifo_time);
+    let settle = host::span(|t| &mut t.settle_ns);
     let done = fifo
         .settle_economy(worker, BENCH_MAX_OWNED, |_| Ok(()))
         .unwrap_or_else(|_| panic!("bench settle_economy failed"))
@@ -485,6 +491,8 @@ fn finish_full_paged_tick<C: FnMut() -> bool>(
         .unwrap_or_else(|_| panic!("bench settle_organization failed"))
         .settle_epochs(worker, BENCH_MAX_OWNED)
         .unwrap_or_else(|_| panic!("bench settle_epochs failed"));
+    drop(settle);
+    let _output = host::span(|t| &mut t.output_ns);
     let mut frame = done.frame;
     let root = (*frame.prefix_state_root(BENCH_MAX_OWNED).unwrap()).clone();
     let remaining_front = frame
@@ -833,6 +841,7 @@ fn measure_power_scenario(
         total_wall_ns,
         pending_fifo_backlog_before: pending_before,
         pending_fifo_backlog_after: last_backlog_after,
+        host_ticks: Vec::new(),
         worker_ticks: worker_trace.ticks,
         worker_calls: delta.completed_calls,
         worker_spawns: delta.spawns_succeeded,
@@ -893,8 +902,10 @@ fn measure_factory_wear_scenario(
     let mut samples_ns = Vec::with_capacity(steady_ticks as usize);
     let mut rss_checkpoints_1000_kib = Vec::new();
     let mut last_backlog_after = cold_backlog_after;
+    let mut host_ticks = Vec::with_capacity(steady_ticks as usize);
     let wall_start = Instant::now();
     for tick_idx in 1..=steady_ticks {
+        let capture = host::Capture::begin();
         let t0 = Instant::now();
         let (root, backlog_after) = execute_one_factory_wear_full_tick(
             &owner,
@@ -906,6 +917,7 @@ fn measure_factory_wear_scenario(
         );
         let dt = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
         samples_ns.push(dt.max(1));
+        host_ticks.push(capture.finish());
         worker_trace.record(obs_guard.delta());
         assert_eq!(root, cold_root);
         assert_eq!(memory.used(), mem_baseline);
@@ -947,6 +959,7 @@ fn measure_factory_wear_scenario(
         total_wall_ns,
         pending_fifo_backlog_before: pending_before,
         pending_fifo_backlog_after: last_backlog_after,
+        host_ticks,
         worker_ticks: worker_trace.ticks,
         worker_calls: delta.completed_calls,
         worker_spawns: delta.spawns_succeeded,

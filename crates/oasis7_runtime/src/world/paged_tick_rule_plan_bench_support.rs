@@ -518,6 +518,8 @@ impl WorkerTrace {
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub(super) struct BenchScenarioJson {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) host_ticks: Vec<super::host::HostTick>,
     pub(super) worker_ticks: Vec<WorkerTick>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) wear_progress: Option<WearProgress>,

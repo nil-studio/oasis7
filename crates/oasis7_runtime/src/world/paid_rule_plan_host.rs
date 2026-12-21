@@ -27,6 +27,8 @@ use super::{
     },
     terminal::TerminalBudget,
 };
+#[cfg(any(test, feature = "test-support"))]
+use crate::world::paged_actions::commands::authorization::tick::rule_plan_bench::host;
 use crate::world::{
     World,
     capability_authorization_command_stage::RawCommandWorker,
@@ -222,6 +224,8 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
             .ok_or_else(|| bad(PortError::Limit))?;
 
         for (node, proj_node) in group.nodes.iter().zip(&proj_group.nodes) {
+            #[cfg(any(test, feature = "test-support"))]
+            let resolve = host::span(|t| &mut t.resolve_ns);
             let resolved = base_world
                 .verify_live_rule_node_candidate(
                     module_view,
@@ -238,6 +242,8 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
                     _ => bad(PortError::Refused),
                 })?;
 
+            #[cfg(any(test, feature = "test-support"))]
+            drop(resolve);
             let wasm_len = resolved.artifact_bytes.len();
             let cols_len = node
                 .inputs
@@ -420,6 +426,8 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
                 let measured = {
                     let mut stream =
                         CanonicalCborStreamContextV1::new(&allocator, restricted_work, || false);
+                    #[cfg(any(test, feature = "test-support"))]
+                    let _envelope = host::span(|t| &mut t.envelope_ns);
                     measure_wire_envelope(&tpl_input, &tpl_request, &tpl_output, &mut stream)
                 };
                 if let Some(ctrl_err) = allocator.first.borrow_mut().take() {
