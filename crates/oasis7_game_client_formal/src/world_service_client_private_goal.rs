@@ -12,7 +12,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
     fn private_connection(&self) -> Result<reqwest::blocking::Client, WorldServiceClientError> {
         self.reader.transport.private_connection()
     }
-    pub(super) fn private_scope(
+    pub fn private_scope(
         &self,
         world: &WorldIdentity,
         agent: &str,
@@ -33,7 +33,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
     ) -> Result<SignedServiceResponse<R>, WorldServiceClientError> {
         self.private_call_bounded(path, request, 64 * 1024)
     }
-    pub(super) fn private_call_bounded<Q: Serialize, R: Serialize + DeserializeOwned>(
+    pub fn private_call_bounded<Q: Serialize, R: Serialize + DeserializeOwned>(
         &self,
         path: &str,
         request: &Q,

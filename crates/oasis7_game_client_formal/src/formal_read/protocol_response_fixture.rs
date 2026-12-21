@@ -1,6 +1,6 @@
 //! Shared test-only response builder, compiled with the owning verifier types.
 use super::*;
-pub(crate) fn response(
+pub fn response(
     world: &fixtures::protocol_world::ProtocolWorld,
     anchor: &VerifiedFormalReadAnchorV1,
     history: FormalReadHistoryV1,

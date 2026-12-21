@@ -1,7 +1,7 @@
 //! Terminal assertions remain ordinary signed-service evidence, never formal proof.
 use super::*;
 
-pub(super) fn validate_prefix_result<H: ClientWorldProfile>(
+pub fn validate_prefix_result<H: ClientWorldProfile>(
     response: &IntentResponse<Value>,
     original: &Payload<H>,
 ) -> Result<(), WorldServiceClientError> {
@@ -125,7 +125,7 @@ fn validate_watermark(
 }
 
 impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
-    pub(super) fn lookup_ordinary_at(
+    pub fn lookup_ordinary_at(
         &self,
         path: &str,
         request: LookupIntentRequest,

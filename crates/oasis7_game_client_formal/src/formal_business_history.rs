@@ -28,7 +28,7 @@ impl<P: crate::formal_read::FormalReadProjection> FormalHistoricalBusinessPublic
     }
 }
 
-pub(super) fn verify_historical_result<H: ClientWorldProfile>(
+pub fn verify_historical_result<H: ClientWorldProfile>(
     verifier: &FormalReadVerifier<H::Projection>,
     current: &VerifiedFormalProjectionV1<H::Projection>,
     page: &FormalBusinessOutcomePageV1<H::Projection>,
@@ -108,7 +108,7 @@ pub(super) fn verify_historical_result<H: ClientWorldProfile>(
 
 // The current leaf has already been decoded and checked against the complete request.
 // Full equality includes the retained CBOR, so the original proof needs no second decode.
-pub(super) fn require_same_retained_outcome(
+pub fn require_same_retained_outcome(
     current: &FormalBusinessOutcomeLeafV1,
     original: &FormalBusinessOutcomeLeafV1,
 ) -> Result<(), String> {

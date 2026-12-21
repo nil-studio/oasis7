@@ -7,6 +7,7 @@ autotests = false
 
 [dependencies]
 oasis7_client_storage = { path = "../oasis7_client_storage" }
+oasis7_game_client_formal = { path = "../oasis7_game_client_formal" }
 oasis7_formal_bft = { path = "../oasis7_formal_bft" }
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_client_api = { path = "../oasis7_client_api" }

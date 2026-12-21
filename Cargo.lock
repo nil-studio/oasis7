@@ -6196,6 +6196,7 @@ dependencies = [
  "oasis7_custody_core",
  "oasis7_formal_bft",
  "oasis7_formal_protocol",
+ "oasis7_game_client_formal",
  "oasis7_observability",
  "oasis7_proto",
  "oasis7_wasm_abi",
@@ -6209,6 +6210,36 @@ dependencies = [
  "sha2 0.10.9",
  "tracing",
  "tungstenite",
+ "url",
+ "zeroize",
+]
+
+[[package]]
+name = "oasis7_game_client_formal"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "blake3",
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "hex",
+ "libc",
+ "oasis7_agent_api",
+ "oasis7_bft_protocol",
+ "oasis7_client_api",
+ "oasis7_formal_bft",
+ "oasis7_formal_protocol",
+ "oasis7_proto",
+ "oasis7_wasm_abi",
+ "rcgen",
+ "reqwest 0.13.5",
+ "rustls 0.23.46 (registry+https://github.com/rust-lang/crates.io-index)",
+ "serde",
+ "serde_cbor_2",
+ "serde_ignored",
+ "serde_json",
+ "sha2 0.10.9",
+ "tracing",
  "url",
  "zeroize",
 ]

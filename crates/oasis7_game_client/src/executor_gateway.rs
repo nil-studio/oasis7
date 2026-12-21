@@ -280,6 +280,7 @@ impl ExecutorGatewayContext {
     }
     /// Only the two typed read domains used by native task discovery. No
     /// arbitrary model-supplied signing or owner-control domain is exposed.
+    #[cfg(test)]
     pub(crate) fn sign_read<Q: Serialize>(
         &self,
         path: &str,
@@ -587,23 +588,6 @@ impl ExecutorGatewayContext {
         }
         Ok(bytes)
     }
-    pub(crate) fn call<Q: Serialize, R: Serialize + DeserializeOwned>(
-        &self,
-        path: &str,
-        request: &Q,
-        maximum: usize,
-    ) -> Result<SignedServiceResponse<R>, Error> {
-        let bound = maximum.min(self.max_response_bytes);
-        let bytes = self.response_bytes(path, request, bound)?;
-        ws::executor_codec::verify_world_reply(
-            path,
-            request,
-            &bytes,
-            bound,
-            &self.trusted_service_key,
-        )
-        .map_err(assurance)
-    }
 }
 
 fn map_identity_gateway_error(error: IdentityHttpError) -> Error {
@@ -677,4 +661,63 @@ fn independent_directory(directory: &Path, identity: &Path) -> Result<(), Error>
         ));
     }
     Ok(())
+}
+
+#[cfg(unix)]
+impl oasis7_game_client_formal::TransportExecutorGateway for ExecutorGatewayContext {
+    fn validate_config(
+        &self,
+        config: &WorldServiceClientConfig,
+    ) -> Result<(), crate::WorldServiceClientError> {
+        ExecutorGatewayContext::validate_config(self, config)
+    }
+
+    fn authority_identity(&self) -> String {
+        ExecutorGatewayContext::authority_identity(self)
+    }
+
+    fn trusted_service_key(&self) -> &str {
+        &self.trusted_service_key
+    }
+
+    fn clamp_response_bound(&self, maximum: usize) -> usize {
+        maximum.min(self.max_response_bytes)
+    }
+
+    fn sign_read_operation(
+        &self,
+        path: &str,
+        value: &serde_json::Value,
+    ) -> Result<(String, String), crate::WorldServiceClientError> {
+        match path {
+            VIEW_JSON_PATH => {
+                let r: ReadWorldViewRequest = decode(value)?;
+                self.read_scope(&r)?;
+                let signed =
+                    ws::sign_read_request(path, &r, &self.private_key()).map_err(assurance)?;
+                Ok((signed.subject_public_key, signed.signature_hex))
+            }
+            DESCRIBE_PATH => {
+                let r: DescribeWorldRequest = decode(value)?;
+                if r.expected_world != self.world()
+                    || r.trust_config_ref != self.trusted_service_key
+                {
+                    return Err(assurance("executor describe trust mismatch"));
+                }
+                let signed =
+                    ws::sign_read_request(path, &r, &self.private_key()).map_err(assurance)?;
+                Ok((signed.subject_public_key, signed.signature_hex))
+            }
+            _ => Err(assurance("executor gateway cannot sign this operation")),
+        }
+    }
+
+    fn response_bytes_value(
+        &self,
+        path: &str,
+        request_value: &serde_json::Value,
+        maximum: usize,
+    ) -> Result<zeroize::Zeroizing<Vec<u8>>, crate::WorldServiceClientError> {
+        self.response_bytes(path, request_value, maximum)
+    }
 }

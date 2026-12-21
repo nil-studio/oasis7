@@ -39,7 +39,7 @@ Gameplay 唯一拥有来源选择、用途、时效与可读政策。Runtime/sou
 | 返还与前置 | [estate replay](../../../crates/oasis7_world_state/src/world_rules/organization/organization_estate_replay.rs) 有两种 ReturnCustody 分支，且只把完整 held-in-trust 项记入原 contributor 的 Agent 材料账 | `AdvanceDisposition` 在 `ExistingContracts` 返回 `organization_contract_inventory_adapter_unavailable`，直接返还的正式阶段链未贯通；不能靠改 fixture 的阶段宣称生产者已就绪 |
 | 原请求及原子发布 | [WorldRuleReceiptV1 / PreparedWorldRule](../../../crates/oasis7_world_state/src/world_rules.rs) 保存 actor、原 command、提交 tick、result_id，安装组织状态和材料变更 | 本地 prepared/installed 与该环境的持久/正式提交等级仍分别证明；咨询不凭 receipt 字符串认定 finality |
 | 旧读取 | [for_reader](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_types.rs) 先完整 clone 再按 Agent ID/名单过滤；外层 requests 仅给原 actor | 不具备本 profile 的历史主体鉴权、有界查询或覆盖证明；contributor 通常不是返还 actor，旧过滤后看不到命令不能解释成未返还 |
-| 正式来源及客户端 | [VerifiedWorldView](../../../crates/oasis7_game_client/src/verified_world_view.rs) 区分 service assertion 与独立核验的正式读证明；[projection](../../../crates/oasis7_world_service/src/projection.rs) 有既有受众格式化入口 | 复用证明等级与鉴权边界；新 profile 的受限源读取、版本化投影、缓存校正及三入口组合尚未交付 |
+| 正式来源及客户端 | [VerifiedWorldView](../../../crates/oasis7_game_client_formal/src/verified_world_view.rs) 区分 service assertion 与独立核验的正式读证明；[projection](../../../crates/oasis7_world_service/src/projection.rs) 有既有受众格式化入口 | 复用证明等级与鉴权边界；新 profile 的受限源读取、版本化投影、缓存校正及三入口组合尚未交付 |
 
 直接/接替两路各自声明真实 source readiness。某路缺前置时保留该路未知或未启用，不以另一条成功代签，也不把这项义务删除。测试定义和合成 World 值可验证局部分支，不能作为真实原件登记进新 profile。
 

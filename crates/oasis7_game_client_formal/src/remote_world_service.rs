@@ -12,7 +12,7 @@ pub use formal::FormalReadTrustConfigV1;
 /// Process-local identity of an explicitly configured reader. It is neither
 /// serializable nor a world/commit proof, and cannot be constructed from wire data.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReadAuthorityId(pub(crate) String);
+pub struct ReadAuthorityId(pub String);
 impl ReadAuthorityId {
     /// Stable local cache partition only. This digest cannot bind or authenticate
     /// a view and must never be treated as a serialized authority credential.
@@ -90,7 +90,7 @@ impl WorldServiceClientConfig {
     pub fn read_authority(&self) -> Result<ReadAuthorityId, String> {
         self.read_authority_identity().map(ReadAuthorityId)
     }
-    pub(crate) fn read_authority_identity(&self) -> Result<String, String> {
+    pub fn read_authority_identity(&self) -> Result<String, String> {
         authority::request_digest(
             "local-read-authority",
             &(
@@ -147,11 +147,11 @@ impl WorldServiceClientConfig {
 
 #[derive(Clone)]
 pub struct RemoteWorldServiceReader<P: FormalReadProjection> {
-    pub(super) formal_read: Option<std::sync::Arc<std::sync::Mutex<FormalReadVerifier<P>>>>,
-    pub(super) formal_trust_identity: Option<String>,
-    pub(super) evidence_policy: ReadEvidencePolicy,
-    pub(super) config: WorldServiceClientConfig,
-    pub(super) transport: crate::WorldServiceTransport,
+    pub formal_read: Option<std::sync::Arc<std::sync::Mutex<FormalReadVerifier<P>>>>,
+    pub formal_trust_identity: Option<String>,
+    pub evidence_policy: ReadEvidencePolicy,
+    pub config: WorldServiceClientConfig,
+    pub transport: crate::WorldServiceTransport,
 }
 impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
     pub fn with_full_sync_exchange(
@@ -244,10 +244,7 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
         self.transport = self.transport.with_query_state(state);
         self
     }
-    pub(super) fn check_evidence_scope(
-        &self,
-        scope: Option<&str>,
-    ) -> Result<(), WorldServiceClientError> {
+    pub fn check_evidence_scope(&self, scope: Option<&str>) -> Result<(), WorldServiceClientError> {
         if self.evidence_policy.accepts(scope) {
             Ok(())
         } else {
@@ -361,7 +358,7 @@ impl<P: FormalReadProjection> RemoteWorldServiceReader<P> {
         self.finish_view(response, &signed.request, &signed.subject_public_key)
     }
 
-    pub(super) fn call_formal_changes<Q: Serialize>(
+    pub fn call_formal_changes<Q: Serialize>(
         &self,
         request: &Q,
     ) -> Result<FormalBusinessChangesPageV1<P>, WorldServiceClientError> {

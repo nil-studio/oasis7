@@ -20,7 +20,7 @@ pub struct VerifiedFormalChangesCursorV1 {
 impl VerifiedFormalChangesCursorV1 {
     /// Mint a cursor from an ordinary view which already holds qualified proof
     /// and exact configured read-authority lineage.
-    pub(crate) fn from_world_view<P: crate::formal_read::FormalReadProjection>(
+    pub fn from_world_view<P: crate::formal_read::FormalReadProjection>(
         view: &crate::verified_world_view::VerifiedWorldView<P>,
         reader_public_key: &str,
         read_authority_digest: &str,
@@ -73,7 +73,7 @@ impl VerifiedFormalChangesCursorV1 {
         })
     }
 
-    pub(crate) fn anchor(&self) -> &FormalReadAnchorRefV1 {
+    pub fn anchor(&self) -> &FormalReadAnchorRefV1 {
         &self.anchor
     }
     pub fn from_verified_view<P: crate::formal_read::FormalReadProjection>(

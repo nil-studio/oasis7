@@ -11,7 +11,7 @@ pub fn formal_read_http_client(
     direct_read_builder(timeout).build()
 }
 
-pub(crate) fn direct_read_builder(timeout: Duration) -> reqwest::blocking::ClientBuilder {
+pub fn direct_read_builder(timeout: Duration) -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -25,7 +25,7 @@ pub(crate) fn direct_read_builder(timeout: Duration) -> reqwest::blocking::Clien
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+pub mod tests {
     use super::*;
     use std::{
         io::{Read, Write},
@@ -101,7 +101,7 @@ pub(crate) mod tests {
         );
     }
 
-    pub(crate) fn with_environment_proxy(
+    pub fn with_environment_proxy(
         test_name: &str,
         status_line: &str,
         exercise: impl FnOnce(String),

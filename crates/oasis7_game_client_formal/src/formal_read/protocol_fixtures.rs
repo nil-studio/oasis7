@@ -20,19 +20,19 @@ fn blake3_hex(bytes: &[u8]) -> String {
 #[path = "protocol_world.rs"]
 pub(super) mod protocol_world;
 use std::collections::BTreeMap;
-pub(crate) fn h(n: u8) -> String {
+pub fn h(n: u8) -> String {
     hex::encode([n; 32])
 }
-pub(crate) fn key(n: u8) -> SigningKey {
+pub fn key(n: u8) -> SigningKey {
     SigningKey::from_bytes(&[n; 32])
 }
-pub(crate) fn public(n: u8) -> String {
+pub fn public(n: u8) -> String {
     hex::encode(key(n).verifying_key().to_bytes())
 }
-pub(crate) fn sign(bytes: Vec<u8>, n: u8) -> String {
+pub fn sign(bytes: Vec<u8>, n: u8) -> String {
     hex::encode(key(n).sign(&bytes).to_bytes())
 }
-pub(crate) fn roots() -> BTreeMap<ArtifactRole, String> {
+pub fn roots() -> BTreeMap<ArtifactRole, String> {
     [
         ArtifactRole::Input,
         ArtifactRole::Result,
@@ -68,7 +68,7 @@ fn endpoint(role: EndpointRole, n: u8, world: &FormalWorldIdentityV1) -> Endpoin
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn qualified_proof(
+pub fn qualified_proof(
     record: CanonicalRecordV1,
     frozen: Option<FormalFrozenCertificateV1>,
     authority: &VerifiedAuthorityV1,
@@ -122,7 +122,7 @@ pub(crate) fn qualified_proof(
         decision,
     }
 }
-pub(crate) fn protocol_initial_fixture() -> (
+pub fn protocol_initial_fixture() -> (
     World,
     InitialActivationTrustV1,
     VerifiedFormalReadAnchorV1,
@@ -130,7 +130,7 @@ pub(crate) fn protocol_initial_fixture() -> (
 ) {
     protocol_initial_fixture_with_execution_policy(h(50))
 }
-pub(crate) fn protocol_initial_fixture_with_execution_policy(
+pub fn protocol_initial_fixture_with_execution_policy(
     execution_policy_digest: String,
 ) -> (
     World,
@@ -241,12 +241,12 @@ pub(crate) fn protocol_initial_fixture_with_execution_policy(
     let anchor = VerifiedFormalReadAnchorV1::from_initial(&certificate, &trust, &proof).unwrap();
     (world, trust, anchor, proof)
 }
-pub(crate) fn projection(world: &World) -> WorldServiceProjection {
+pub fn projection(world: &World) -> WorldServiceProjection {
     world.projection.clone()
 }
 /// Successor read cuts signed by the protocol fixture authorities. This
 /// synthetic fixture does not execute a backend or certify endpoint custody.
-pub(crate) fn protocol_successor_fixture(
+pub fn protocol_successor_fixture(
     parent: &VerifiedFormalReadAnchorV1,
     mut world: World,
 ) -> (
@@ -343,7 +343,7 @@ pub(crate) fn protocol_successor_fixture(
         .unwrap();
     (world, anchor, proof)
 }
-pub(crate) fn commit_ref(
+pub fn commit_ref(
     anchor: &VerifiedFormalReadAnchorV1,
     projection: &WorldServiceProjection,
 ) -> oasis7_client_api::world_service::CommitRef {

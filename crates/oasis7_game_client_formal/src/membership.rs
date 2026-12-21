@@ -37,7 +37,7 @@ impl AuthenticatedMembershipObservation {
     }
     /// Formal observations come exclusively from a privately verified public
     /// projection. A signed membership endpoint alone cannot create this value.
-    pub(crate) fn from_formal_view<P: crate::formal_read::FormalReadProjection>(
+    pub fn from_formal_view<P: crate::formal_read::FormalReadProjection>(
         view: &VerifiedWorldView<P>,
         request: &ReadMembershipRequest,
     ) -> Result<Self, String> {
@@ -87,7 +87,7 @@ impl AuthenticatedMembershipObservation {
         Ok(Self { response })
     }
     /// Only the signed transport can construct this service assertion.
-    pub(crate) fn from_signed_transport(
+    pub fn from_signed_transport(
         response: ReadMembershipResponse,
         request: &ReadMembershipRequest,
         policy: ReadEvidencePolicy,
