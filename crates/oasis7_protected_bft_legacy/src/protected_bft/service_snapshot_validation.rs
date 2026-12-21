@@ -1,4 +1,4 @@
-use oasis7_consensus::tendermint_v1::{
+use oasis7_consensus_tendermint::tendermint_v1::{
     BftHeightProposerScheduleV1, verify_bft_signing_journal_transition_v1,
 };
 

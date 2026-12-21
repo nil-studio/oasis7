@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use ed25519_dalek::{Signer, SigningKey};
 use oasis7_bft_protocol::{BftBlockV1, BftScopeV1, BftVotePhaseV1, BftVoteValueV1};
-use oasis7_consensus::tendermint_v1::{
+use oasis7_consensus_tendermint::tendermint_v1::{
     BftConsensusActionV1, BftConsensusMachineV1, BftHeightProposerScheduleV1,
     BftSigningJournalEventV1, BftSigningJournalV1, BftTimeoutsV1, BftValidatorV1,
     verify_commit_certificate_token_v1,
@@ -719,7 +719,7 @@ fn lost_proposal_reply_reopens_exact_committed_signature_and_rejects_conflict() 
             .is_none()
     );
     let event_signature = match &after_reopen.state.journal.events()[0] {
-        oasis7_consensus::tendermint_v1::BftSigningJournalEventV1::Proposal {
+        oasis7_consensus_tendermint::tendermint_v1::BftSigningJournalEventV1::Proposal {
             proposal,
             local: true,
             ..

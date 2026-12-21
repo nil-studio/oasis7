@@ -60,6 +60,101 @@ impl BenchPages {
             .unwrap_or_else(|e| e.into_inner())
             .clear();
     }
+
+    /// Promote sealed `StateNodeWriteV1` pages plus any provisional value pages
+    /// written during the committed transaction into the durable `nodes` map.
+    pub(super) fn promote_sealed_nodes(
+        &self,
+        new_nodes: &[oasis7_formal_protocol::incremental_state::StateNodeWriteV1],
+    ) {
+        let mut durable = self.nodes.lock().unwrap_or_else(|e| e.into_inner());
+        let mut eph = self.ephemeral.lock().unwrap_or_else(|e| e.into_inner());
+        for (id, bytes) in std::mem::take(&mut *eph) {
+            durable.insert(id, bytes);
+        }
+        for page in new_nodes {
+            let id = *blake3::hash(&page.bytes).as_bytes();
+            if let std::collections::btree_map::Entry::Vacant(slot) = durable.entry(id) {
+                let fee = self
+                    .memory
+                    .reserve(page.bytes.len(), MemoryClass::Ordinary)
+                    .expect("bench page promotion memory budget");
+                slot.insert(Arc::new(fee.retain(page.bytes.clone())));
+            }
+        }
+    }
+
+    /// Exact mark-and-sweep GC retaining only Merkle state and value pages
+    /// reachable from `roots.state` (`#8604` checkpoint GC semantics).
+    pub(super) fn gc_to_roots(&self, roots: &RootSetV1) {
+        use oasis7_formal_protocol::{
+            incremental_state::{StateNodeWriteV1, StatePageLinksV1},
+            incremental_value::{ValuePageLinksV1, verified_value_links},
+        };
+        let mut durable = self.nodes.lock().unwrap_or_else(|e| e.into_inner());
+        self.ephemeral
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        let mut reachable = std::collections::BTreeSet::<[u8; 32]>::new();
+        let mut state_stack = Vec::<[u8; 32]>::new();
+        let mut value_stack = Vec::<[u8; 32]>::new();
+
+        for sroot in &roots.state {
+            if sroot.leaf_count > 0 {
+                let id = *blake3::Hash::from_hex(&sroot.node_root)
+                    .expect("valid state root hex")
+                    .as_bytes();
+                state_stack.push(id);
+            }
+        }
+
+        while let Some(id) = state_stack.pop() {
+            if !reachable.insert(id) {
+                continue;
+            }
+            let Some(bytes) = durable.get(&id) else {
+                continue;
+            };
+            let node = StateNodeWriteV1 {
+                digest: hex::encode(id),
+                bytes: bytes.as_ref().to_vec(),
+            };
+            match node.verified_links().expect("valid state page links") {
+                StatePageLinksV1::Branch { children, .. } => {
+                    for child_hex in children.into_iter().flatten() {
+                        let cid = *blake3::Hash::from_hex(&child_hex)
+                            .expect("valid child hex")
+                            .as_bytes();
+                        state_stack.push(cid);
+                    }
+                }
+                StatePageLinksV1::Value(entry) => {
+                    value_stack.push(entry.value);
+                }
+            }
+        }
+
+        while let Some(vid) = value_stack.pop() {
+            if !reachable.insert(vid) {
+                continue;
+            }
+            let Some(bytes) = durable.get(&vid) else {
+                continue;
+            };
+            match verified_value_links(&vid, bytes).expect("valid value page links") {
+                ValuePageLinksV1::Root(r) => value_stack.push(r.id),
+                ValuePageLinksV1::Index(children) => {
+                    for c in children {
+                        value_stack.push(c.id);
+                    }
+                }
+                ValuePageLinksV1::Data { .. } => {}
+            }
+        }
+
+        durable.retain(|id, _| reachable.contains(id));
+    }
 }
 
 pub(super) struct BenchNode(Arc<ReservedValue<Vec<u8>>>);
@@ -364,6 +459,7 @@ pub(super) struct BenchRssSampleJson {
 }
 
 pub(super) const STATE_PROGRESSION_FIXED_SNAPSHOT_SHADOW_TICK: &str = "fixed_snapshot_shadow_tick";
+pub(super) const STATE_PROGRESSION_ADVANCING_COMMITTED_STATE: &str = "advancing_committed_state";
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub(super) struct BenchScenarioJson {

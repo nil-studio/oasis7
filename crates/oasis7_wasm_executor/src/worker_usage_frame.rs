@@ -1,4 +1,4 @@
-//! Dark: #9169. The versioned measurement prefix belongs to the trusted
+//! The versioned measurement prefix belongs to the trusted
 //! worker protocol, never to guest bytes. Transport and native-verifier
 //! integration must validate it before exposing the raw result.
 use super::WasmExecutionUsageV1;

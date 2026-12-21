@@ -663,6 +663,7 @@ impl ViewerRuntimeLiveServer {
         if self.config.uses_world_service() {
             player_gameplay.available_actions.retain(|a| {
                 !super::player_gameplay::is_capability_backpressure_action_id(&a.action_id)
+                    && !super::player_gameplay::is_spatial_beacon_action_id(&a.action_id)
             });
         }
         if snapshot_player_id.is_some() && snapshot_bound_agent_id.is_none() {

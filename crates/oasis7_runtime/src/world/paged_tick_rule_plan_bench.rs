@@ -26,6 +26,9 @@ mod fixture;
 #[path = "paged_tick_rule_plan_bench_factory_wear.rs"]
 mod factory_wear_bench;
 
+#[path = "paged_tick_rule_plan_bench_advancing.rs"]
+mod advancing;
+
 #[path = "paged_tick_rule_plan_bench_tests.rs"]
 mod bench_checks;
 
@@ -1125,10 +1128,10 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
     } else {
         cfg.row_scales.iter().copied().max().unwrap_or(1)
     };
-    let steady_native = measure_factory_wear_scenario(
+    let adv_power_native = advancing::measure_advancing_power_scenario(
         sealed_worker,
         format!(
-            "steady_{}t_f8_factory_wear_r{steady_rows}_native_v0",
+            "advancing_{}t_diamond_r{steady_rows}_native_v0",
             cfg.long_steady_ticks
         ),
         false,
@@ -1137,10 +1140,10 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
         cfg.long_steady_ticks,
         &mut artifact_digests,
     );
-    let steady_wasm = measure_factory_wear_scenario(
+    let adv_power_wasm = advancing::measure_advancing_power_scenario(
         sealed_worker,
         format!(
-            "steady_{}t_f8_factory_wear_r{steady_rows}_wasm_1mod",
+            "advancing_{}t_diamond_r{steady_rows}_wasm_synonymous_1mod",
             cfg.long_steady_ticks
         ),
         true,
@@ -1149,9 +1152,35 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
         cfg.long_steady_ticks,
         &mut artifact_digests,
     );
-    assert_eq!(steady_native.state_root_after, steady_wasm.state_root_after);
-    scenarios.push(steady_native);
-    scenarios.push(steady_wasm);
+    assert_eq!(
+        adv_power_native.state_root_after,
+        adv_power_wasm.state_root_after
+    );
+    scenarios.push(adv_power_native);
+    scenarios.push(adv_power_wasm);
+
+    let fw_adv_ticks = cfg.long_steady_ticks.min(256);
+    let adv_fw_native = advancing::measure_advancing_factory_wear_scenario(
+        sealed_worker,
+        format!("advancing_{fw_adv_ticks}t_f8_factory_wear_r{steady_rows}_native_v0"),
+        false,
+        steady_rows,
+        cfg.batch_rows,
+        fw_adv_ticks,
+        &mut artifact_digests,
+    );
+    let adv_fw_wasm = advancing::measure_advancing_factory_wear_scenario(
+        sealed_worker,
+        format!("advancing_{fw_adv_ticks}t_f8_factory_wear_r{steady_rows}_wasm_1mod"),
+        true,
+        steady_rows,
+        cfg.batch_rows,
+        fw_adv_ticks,
+        &mut artifact_digests,
+    );
+    assert_eq!(adv_fw_native.state_root_after, adv_fw_wasm.state_root_after);
+    scenarios.push(adv_fw_native);
+    scenarios.push(adv_fw_wasm);
 
     write_bench_report_json(
         RULE_PLAN_BENCH_SCHEMA_V1,

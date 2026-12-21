@@ -1,7 +1,7 @@
 use super::*;
 
 use super::super::state::BftSignerCheckpointV2;
-use oasis7_consensus::tendermint_v2::{
+use oasis7_consensus_tendermint::tendermint_v2::{
     BftValidatorSetV2, BftVoteIntentV2, verify_bft_signing_journal_transition_v2,
 };
 

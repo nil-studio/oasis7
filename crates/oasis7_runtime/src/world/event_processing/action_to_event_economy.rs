@@ -105,54 +105,15 @@ impl World {
                 collector_agent_id,
                 electricity_cost,
                 data_amount,
-            } => {
-                if !self.state.agents.contains_key(collector_agent_id) {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::AgentNotFound {
-                            agent_id: collector_agent_id.clone(),
-                        },
-                    }));
-                }
-                if *electricity_cost <= 0 {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::InvalidAmount {
-                            amount: *electricity_cost,
-                        },
-                    }));
-                }
-                if *data_amount <= 0 {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::InvalidAmount {
-                            amount: *data_amount,
-                        },
-                    }));
-                }
-                let available = self
-                    .state
-                    .agents
-                    .get(collector_agent_id)
-                    .map(|cell| cell.state.resources.get(ResourceKind::Electricity))
-                    .unwrap_or(0);
-                if available < *electricity_cost {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::InsufficientResource {
-                            agent_id: collector_agent_id.clone(),
-                            kind: ResourceKind::Electricity,
-                            requested: *electricity_cost,
-                            available,
-                        },
-                    }));
-                }
-                Ok(WorldEventBody::Domain(DomainEvent::DataCollected {
-                    collector_agent_id: collector_agent_id.clone(),
+            } => Ok(collect_data_command::collect_data_to_event(
+                self,
+                action_id,
+                collect_data_command::CollectDataRequest {
+                    collector_agent_id,
                     electricity_cost: *electricity_cost,
                     data_amount: *data_amount,
-                }))
-            }
+                },
+            )),
             Action::CollectDataAuthenticated {
                 collector_agent_id,
                 electricity_cost,
@@ -161,17 +122,21 @@ impl World {
                 public_key,
                 nonce,
                 signature,
-            } => action_to_event_economy_support::authenticated_collect_data_to_event(
+            } => Ok(collect_data_command::authenticated_collect_data_to_event(
                 self,
                 action_id,
-                collector_agent_id,
-                *electricity_cost,
-                *data_amount,
-                player_id,
-                public_key,
-                *nonce,
-                signature,
-            ),
+                collect_data_command::CollectDataAuthRequest {
+                    business: collect_data_command::CollectDataRequest {
+                        collector_agent_id,
+                        electricity_cost: *electricity_cost,
+                        data_amount: *data_amount,
+                    },
+                    player_id,
+                    public_key,
+                    nonce: *nonce,
+                    signature,
+                },
+            )),
             Action::GrantDataAccess {
                 owner_agent_id,
                 grantee_agent_id,

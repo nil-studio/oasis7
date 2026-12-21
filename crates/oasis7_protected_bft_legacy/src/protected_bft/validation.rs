@@ -2,7 +2,7 @@ use oasis7_bft_protocol::{
     BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1,
     BFT_MAX_SIGNED_MATERIAL_BYTES_V1,
 };
-use oasis7_consensus::tendermint_v1::{
+use oasis7_consensus_tendermint::tendermint_v1::{
     BFT_MAX_SIGNING_JOURNAL_BYTES_V1, BftHeightProposerScheduleV1, BftSigningJournalV1,
     BftValidatorSetV1, replay_bft_signing_journal_v1, verify_bft_signing_journal_transition_v1,
     verify_commit_certificate_token_v1,

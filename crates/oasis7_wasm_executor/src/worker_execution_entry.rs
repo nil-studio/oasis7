@@ -123,7 +123,7 @@ impl WasmExecutor {
         usage: Option<&mut Option<WasmExecutionUsageV1>>,
         consume: impl FnOnce(&[u8]) -> Result<T, ModuleCallFailure>,
     ) -> Result<T, ModuleCallFailure> {
-        // Dark: #9169. Capture from this exact Store, not the guest output.
+        // Capture from this exact Store, not the guest output.
         let measured = if usage.is_some() {
             let fuel_limit = self.requested_fuel(request);
             let remaining = store.get_fuel().map_err(|err| {

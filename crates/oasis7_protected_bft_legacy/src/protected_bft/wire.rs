@@ -67,11 +67,11 @@ pub(crate) enum BftSignerCommandV1 {
     },
     SignProposal {
         expected_revision: u64,
-        intent: Box<oasis7_consensus::tendermint_v1::BftProposalIntentV1>,
+        intent: Box<oasis7_consensus_tendermint::tendermint_v1::BftProposalIntentV1>,
     },
     SignVote {
         expected_revision: u64,
-        intent: Box<oasis7_consensus::tendermint_v1::BftVoteIntentV1>,
+        intent: Box<oasis7_consensus_tendermint::tendermint_v1::BftVoteIntentV1>,
     },
 }
 

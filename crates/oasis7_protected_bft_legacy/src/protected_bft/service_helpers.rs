@@ -3,7 +3,7 @@ use std::io::Read;
 #[cfg(test)]
 use ed25519_dalek::SigningKey;
 use oasis7_bft_protocol::{BftProposalV1, BftVoteV1};
-use oasis7_consensus::tendermint_v1::{
+use oasis7_consensus_tendermint::tendermint_v1::{
     BftProposalIntentV1, BftSigningJournalEventV1, BftVoteIntentV1,
 };
 use serde::Serialize;
@@ -154,7 +154,7 @@ pub(super) fn sign_body<T: Serialize>(
 }
 
 pub(super) fn find_signed_proposal(
-    journal: &oasis7_consensus::tendermint_v1::BftSigningJournalV1,
+    journal: &oasis7_consensus_tendermint::tendermint_v1::BftSigningJournalV1,
     intent: &BftProposalIntentV1,
 ) -> Result<Option<BftProposalV1>, BftSignerError> {
     for event in journal.events() {
@@ -188,7 +188,7 @@ pub(super) fn find_signed_proposal(
 }
 
 pub(super) fn find_signed_vote(
-    journal: &oasis7_consensus::tendermint_v1::BftSigningJournalV1,
+    journal: &oasis7_consensus_tendermint::tendermint_v1::BftSigningJournalV1,
     intent: &BftVoteIntentV1,
 ) -> Result<Option<BftVoteV1>, BftSignerError> {
     for event in journal.events() {
