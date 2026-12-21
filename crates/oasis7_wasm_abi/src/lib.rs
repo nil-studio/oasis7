@@ -236,6 +236,42 @@ pub struct ModuleAbiContract {
     pub declarations: ModuleSchemaDeclarations,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ModuleSchemaDeclarations {
+    #[serde(default)]
+    pub commands: Vec<ModuleCommandDeclaration>,
+}
+
+impl ModuleSchemaDeclarations {
+    pub fn is_empty(&self) -> bool {
+        self.commands.is_empty()
+    }
+}
+
+/// Agent-facing projection of a command declared by an active module.
+///
+/// This is a declaration DTO rather than a capability grant: consumers may
+/// use it for schema discovery, but it does not authorize invocation.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ModuleCommandCatalogEntry {
+    pub module_id: String,
+    pub module_version: String,
+    pub namespace: String,
+    pub name: String,
+    pub schema_version: u32,
+    pub schema_hash: String,
+    pub max_payload_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModuleCommandDeclaration {
+    pub namespace: String,
+    pub name: String,
+    pub schema_version: u32,
+    pub schema_hash: String,
+    pub max_payload_bytes: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ModuleChangeSet {
     #[serde(default)]
