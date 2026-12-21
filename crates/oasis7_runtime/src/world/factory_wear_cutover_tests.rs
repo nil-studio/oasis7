@@ -320,7 +320,7 @@ fn governed_cutover_executes_world_and_paged_tick_and_rolls_back_to_v0_while_fai
         // 5. Governed H=3 rollback to "v0" executes without invoking WASM factory-wear guest:
         let mut rollback_world = fx.world_at(3).clone();
         rollback_world
-            .set_active_rule_binding(fx.mint_binding_at(memory, 2, 3))
+            .set_active_rule_binding(fx.mint_binding_at(memory, 3, 3))
             .unwrap();
         let mut rb_sb = CountingSandbox::new();
         rollback_world.step_with_modules(&mut rb_sb).unwrap();
