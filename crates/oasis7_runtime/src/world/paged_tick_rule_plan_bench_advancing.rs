@@ -737,7 +737,7 @@ pub(super) fn measure_advancing_factory_wear_scenario(
         } else {
             None
         };
-        let capture = host::Capture::begin();
+        let capture = host::Capture::for_benchmark();
         let start = Instant::now();
         if let Some((id, _)) = &expected {
             submit_and_install_one_action(
@@ -768,7 +768,9 @@ pub(super) fn measure_advancing_factory_wear_scenario(
         let ns =
             |from: Instant, to: Instant| u64::try_from(to.duration_since(from).as_nanos()).unwrap();
         samples_ns.push(ns(t0, tick_end));
-        host_ticks.push(capture.finish());
+        if let Some(capture) = capture {
+            capture.finish_into(&mut host_ticks, &root);
+        }
         worker_trace.record(obs_guard.delta());
         last_root = root;
         last_backlog_after = backlog_after;
