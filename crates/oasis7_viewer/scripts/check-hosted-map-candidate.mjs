@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+// Offline check for #10344. No cookies, requests, secrets or raw results.
+// node scripts/check-hosted-map-candidate.mjs candidate|rollback < capture.json
+// Input: { expected, runtime, capabilities, discovery }. Copy the trusted
+// Viewer JSON and public, anonymous /capabilities (omit csrf_token) and
+// /entry/discovery responses from one release. Provision expected separately:
+// { origin, world, identity, namespace, viewerWsEndpoint, servicePublicKey,
+//   participantIssuerPublicKey, generation }. See the adjacent test for a sample.
+// A passing metadata check does NOT grant admission or prove live gameplay.
+import { pathToFileURL } from "node:url";
+import { parseViewerRuntimeConfig } from "../software_safe_src/viewer_runtime_config_policy.js";
+
+const prefix = "/api/public/hosted-account/v2/local-identity/";
+const key = s => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
+const same = (a, b, fields) => fields.every(k => typeof a?.[k] === "string" && a[k] && a[k] === b?.[k]);
+const worldFields = ["world_id", "genesis_digest"];
+const identityFields = ["service_id", "environment_id", "instance_epoch"];
+const ok = result => result?.api_version === 2 && result.ok === true;
+const code = (stage, failures) => ({
+  stage, metadata_match: !failures.length, failures, first_owner_verified: false, live_admission_verified: false,
+});
+
+export function checkCandidate(stage, capture) {
+  if (stage !== "candidate" && stage !== "rollback") return code("invalid", ["stage"]);
+  const checks = [];
+  const require = (id, condition) => { if (!condition) checks.push(id); };
+  try {
+    const { expected: pins, capabilities: caps, discovery: info, runtime } = capture;
+    const origin = new URL(pins.origin);
+    require("origin", origin.protocol === "https:" && origin.origin === pins.origin);
+    const parsed = parseViewerRuntimeConfig({
+      querySelectorAll: () => [{ type: "application/json", textContent: JSON.stringify(runtime) }],
+    });
+    const game = parsed.browserGameClient;
+    require("hosted_viewer", parsed.deploymentMode === "hosted_public_join" && game
+      && parsed.viewerWsEndpoint === pins.viewerWsEndpoint && parsed.viewerWsEndpoint.startsWith("wss:"));
+    // The no-model lane is the mandatory cold-entry test for this candidate.
+    require("manual_only", game?.byokEnabled === false);
+    require("world", same(game?.world, pins.world, worldFields) && same(info?.world, pins.world, worldFields));
+    require("identity", same(game?.identity, pins.identity, identityFields) && same(info?.identity, pins.identity, identityFields));
+    require("service", key(pins.servicePublicKey) && game?.servicePublicKey === pins.servicePublicKey
+      && info?.world_service_public_key === pins.servicePublicKey);
+
+    const local = caps?.local_identity;
+    require("anonymous_v2", ok(caps) && local?.available === true && local.session_cookie_present === false
+      && local.algorithm === "Ed25519" && local.protocol_version === 1
+      && local.options_path === prefix + "options" && local.complete_path === prefix + "complete");
+    require("binding_and_recovery", caps?.passkey?.available === true && local?.first_bind_available === true
+      && local?.enrollment_recovery === true && key(pins.namespace) && local?.namespace === pins.namespace
+      && Array.isArray(local?.origins) && local.origins.includes(pins.origin));
+    require("public_input_only", !Object.hasOwn(caps, "csrf_token"));
+    const open = stage === "candidate";
+    require("enrollment", typeof caps.registration_enabled === "boolean"
+      && (!open || caps.registration_enabled) && local?.enrollment_enabled === open);
+
+    const policy = info?.participant_policy?.policy;
+    const phases = info?.phase_capabilities;
+    require("discovery", ok(info) && info.schema_revision === 1 && phases?.participant_recovery === true);
+    require("issuer", key(pins.participantIssuerPublicKey) && pins.servicePublicKey !== pins.participantIssuerPublicKey
+      && game?.participantIssuerPublicKey === pins.participantIssuerPublicKey
+      && policy?.issuer_public_key === pins.participantIssuerPublicKey);
+    require("governed_world", info?.participant_policy?.authority_source === "governed"
+      && same(info.participant_policy, pins.world, worldFields));
+    require("registry", policy?.registry_complete === true && same(policy, pins.world, worldFields)
+      && same(policy?.identity_namespace, pins.identity, identityFields)
+      && Number.isSafeInteger(pins.generation) && pins.generation > 0 && policy?.generation === pins.generation);
+    require("existing_player_controls", phases?.owner_control === true && phases?.executor_control === true);
+    if (open) {
+      require("first_participant", phases?.participant_registration === true
+        && info?.participant_policy?.available === true && policy?.enabled === true);
+    }
+    return code(stage, checks);
+  } catch {
+    return code(stage, ["invalid_metadata"]);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  let report = code("invalid", ["input"]);
+  try {
+    if (process.argv.length !== 3) throw new Error();
+    const chunks = [];
+    let bytes = 0;
+    for await (const chunk of process.stdin) {
+      bytes += chunk.length;
+      if (bytes > 256 * 1024) throw new Error();
+      chunks.push(chunk);
+    }
+    report = checkCandidate(process.argv[2], JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(Buffer.concat(chunks))));
+  } catch { /* Never log request data or parser errors. */ }
+  console.log(JSON.stringify(report));
+  process.exitCode = report.metadata_match ? 0 : 1;
+}
