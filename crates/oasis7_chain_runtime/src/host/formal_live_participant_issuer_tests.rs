@@ -201,6 +201,17 @@ fn even_a_correctly_signed_false_vacancy_cannot_obtain_the_second_receipt() {
 
 #[test]
 fn registration_lookup_requires_both_the_binding_and_the_formal_business_proof() {
+    // Direct dispatch bypasses the HTTP worker. Exercise the full proof
+    // path with that worker's real stack budget, including the unbound case.
+    std::thread::Builder::new()
+        .stack_size(FORMAL_HTTP_THREAD_STACK_BYTES)
+        .spawn(check_registration_lookup_proof)
+        .expect("spawn formal registration lookup worker")
+        .join()
+        .expect("formal registration lookup worker panicked");
+}
+
+fn check_registration_lookup_proof() {
     use oasis7_client_api::world_service::participant_discovery::formal_issuer::{
         REGISTRATION_LOOKUP_PATH, RegistrationLookupV1,
     };
