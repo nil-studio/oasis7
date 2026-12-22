@@ -34,6 +34,8 @@ TASK_TEMPLATE_PREFIX = re.compile(
 )
 EXAMPLE = re.compile(r'示例|模板|样例|代码样本|\b(?:examples?|templates?|samples?)\b', re.I)
 LINK = re.compile(r'\[[^\]]*\]\(\s*(<?[^\s)>]+>?)')
+CODE_ENDPOINT_PREFIXES = ('crates/', 'tools/', 'scripts/')
+BARE_REPO_CODE_RE = re.compile(r'(?<![A-Za-z0-9_./:-])(?:crates|tools|scripts)/[A-Za-z0-9_./-]+')
 EXCLUDED = {'.git', 'node_modules', 'target', '.venv', 'venv', 'third_party', '__pycache__'}
 CHECK_EXCLUDED_DIRS = EXCLUDED | {'vendor', 'archive', 'evidence'}
 RESERVED_EXAMPLE_ID = 'O7-REQ-7b97fe34-2be1-4b6c-9e8a-54fb03b52c16'
@@ -239,6 +241,43 @@ def snapshot_freshness(snapshot, max_age=24):
         return dict(fetched_at=fetched, age_seconds=None, status='unknown', max_age_hours=max_age)
 
 
+def _walk_safe_repo_path(target_path, root):
+    """Lexically resolve target_path under root via lstat(), refusing symlinks or escapes."""
+    try:
+        parts = target_path.relative_to(root).parts
+    except ValueError:
+        return None, None, 'outside_scope'
+    cursor = root
+    mode = None
+    for position, part in enumerate(parts):
+        if part == '.':
+            continue
+        if part == '..':
+            if cursor == root:
+                return None, None, 'outside_scope'
+            cursor = cursor.parent
+            try:
+                mode = cursor.lstat().st_mode
+            except FileNotFoundError:
+                return None, None, 'path_not_found_in_working_tree'
+            continue
+        cursor = cursor / part
+        try:
+            mode = cursor.lstat().st_mode
+        except FileNotFoundError:
+            return None, None, 'path_not_found_in_working_tree'
+        if stat.S_ISLNK(mode):
+            return None, None, 'unverifiable_symlink_not_followed'
+        if position < len(parts) - 1 and not stat.S_ISDIR(mode):
+            return None, None, 'unverifiable_local_path'
+    if mode is None:
+        try:
+            mode = cursor.lstat().st_mode
+        except FileNotFoundError:
+            return None, None, 'path_not_found_in_working_tree'
+    return cursor.relative_to(root).as_posix(), mode, None
+
+
 def check_link(link, record, root, documents):
     """Check one locator in isolation, never following a local symlink.
 
@@ -256,32 +295,10 @@ def check_link(link, record, root, documents):
     try:
         target = ((root / record['source']['path']).parent / unquote(parsed.path)
                   if parsed.path else root / record['source']['path'])
-        try:
-            parts = target.relative_to(root).parts
-        except ValueError:
-            check['status'] = 'outside_scope'
+        rel, _mode, err = _walk_safe_repo_path(target, root)
+        if err is not None:
+            check['status'] = err
             return check
-        cursor = root
-        for position, part in enumerate(parts):
-            if part == '..':
-                if cursor == root:
-                    check['status'] = 'outside_scope'
-                    return check
-                cursor = cursor.parent
-                continue
-            cursor = cursor / part
-            try:
-                mode = cursor.lstat().st_mode
-            except FileNotFoundError:
-                check['status'] = 'path_not_found_in_working_tree'
-                return check
-            if stat.S_ISLNK(mode):
-                check['status'] = 'unverifiable_symlink_not_followed'
-                return check
-            if position < len(parts) - 1 and not stat.S_ISDIR(mode):
-                check['status'] = 'unverifiable_local_path'
-                return check
-        rel = cursor.relative_to(root).as_posix()
         check['target'] = rel
         if rel not in documents:
             check['status'] = 'unverified_outside_document_scope'
@@ -296,6 +313,298 @@ def check_link(link, record, root, documents):
     return check
 
 
+def is_active_design_doc_path(rel_path):
+    if tracked_markdown_excluded(rel_path):
+        return False
+    if rel_path.startswith(('doc/product/', 'doc/fiction/')):
+        return False
+    parts = Path(rel_path).parts
+    if any(part.lower() in ('templates', 'examples', 'fixtures') for part in parts[:-1]):
+        return False
+    if rel_path.endswith('.design.md'):
+        return True
+    return rel_path.startswith('doc/') and parts[-1] == 'design.md'
+
+
+def _build_declaration_anchor_lookup(doc_contents, records):
+    """Map (doc_path, anchor_lower) -> set of declared O7-REQ-* IDs, inheriting onto child AC headings."""
+    valid_declared = {r['id'] for r in records if r['role'] == 'declaration' and r['id'] != RESERVED_EXAMPLE_ID}
+    anchor_map = {}
+    doc_single_decl = {}
+    decls_by_doc = {}
+    for rec in records:
+        if rec['role'] != 'declaration' or rec['id'] not in valid_declared:
+            continue
+        dpath = rec['source'].get('path', '')
+        if not dpath:
+            continue
+        decls_by_doc.setdefault(dpath, set()).add(rec['id'])
+        if rec.get('anchor'):
+            anchor_map.setdefault((dpath, rec['anchor'].lower()), set()).add(rec['id'])
+    for dpath, tids in decls_by_doc.items():
+        if len(tids) == 1:
+            doc_single_decl[dpath] = set(tids)
+
+    # Propagate declared Trace IDs within a section hierarchy to child headings (e.g. #### AC-*)
+    # that do not declare a different Trace ID.
+    for dpath, text in doc_contents.items():
+        if dpath not in decls_by_doc:
+            continue
+        lines = clean_markdown(text)
+        headings = []  # list of [level, set_of_anchors, set_of_trace_ids]
+        counts = {}
+        pending_anchors = []
+        for line in lines:
+            explicit_ids = [a.lower() for a in re.findall(r'<a\s+(?:name|id)=["\']([^"\']+)["\'][^>]*>', line, re.I)]
+            if explicit_ids:
+                pending_anchors.extend(explicit_ids)
+                if headings:
+                    headings[-1][1].update(explicit_ids)
+            heading = re.match(r'^ {0,3}(#{1,6})\s+(.+?)\s*#*$', line)
+            if heading:
+                level, title = len(heading[1]), heading[2]
+                while headings and headings[-1][0] >= level:
+                    headings.pop()
+                base = slug(title)
+                n = counts.get(base, 0)
+                counts[base] = n + 1
+                auto = (base + ('-' + str(n) if n else '')).lower()
+                sec_anchors = set(pending_anchors) | {auto}
+                pending_anchors = []
+                direct = set()
+                for anc in sec_anchors:
+                    direct.update(anchor_map.get((dpath, anc), ()))
+                inherited = set(direct)
+                if not inherited and headings:
+                    inherited = set(headings[-1][2])
+                headings.append([level, sec_anchors, inherited])
+                if inherited:
+                    for anc in sec_anchors:
+                        anchor_map.setdefault((dpath, anc), set()).update(inherited)
+            else:
+                # If a formal Trace ID declaration appears inside the current heading block, attach it.
+                if headings and ('Trace' in line):
+                    for tid in ID_RE.findall(line):
+                        if tid in decls_by_doc[dpath]:
+                            headings[-1][2] = {tid}
+                            for anc in headings[-1][1]:
+                                anchor_map[(dpath, anc)] = {tid}
+    return valid_declared, anchor_map, doc_single_decl
+
+
+def _extract_line_links(line, definitions):
+    links = [m[1].strip('<>') for m in LINK.finditer(line)]
+    for match in re.finditer(r'\[[^\]]+\]\[([^\]]+)\]', line):
+        label = match[1]
+        if label in definitions:
+            links.append(definitions[label].strip('<>'))
+    return list(dict.fromkeys(links))
+
+
+def _resolve_code_link_or_path(raw, doc_path, root, is_repo_relative=False):
+    try:
+        parsed = urlsplit(raw)
+    except (ValueError, TypeError):
+        return None
+    if parsed.scheme or parsed.netloc or not parsed.path:
+        return None
+    raw_path = unquote(parsed.path).rstrip('/')
+    if not raw_path:
+        return None
+    target = (root / raw_path) if is_repo_relative else ((root / doc_path).parent / raw_path)
+    rel, mode, err = _walk_safe_repo_path(target, root)
+    if err is not None or rel is None or mode is None:
+        return None
+    if rel.lower().endswith('.md'):
+        return None
+    if not (rel.startswith(CODE_ENDPOINT_PREFIXES) or rel in ('crates', 'tools', 'scripts')):
+        return None
+    if stat.S_ISREG(mode):
+        return rel, 'file'
+    if stat.S_ISDIR(mode):
+        return rel, 'directory'
+    return None
+
+
+def _resolve_upstream_decl_ids(link, doc_path, root, documents, anchor_map, doc_single_decl):
+    try:
+        parsed = urlsplit(link)
+    except (ValueError, TypeError):
+        return set()
+    if parsed.scheme or parsed.netloc:
+        return set()
+    frag = unquote(parsed.fragment).lower() if parsed.fragment else ''
+    if not parsed.path:
+        return set(anchor_map.get((doc_path, frag), ())) if frag else set()
+    target = (root / doc_path).parent / unquote(parsed.path)
+    rel, _mode, err = _walk_safe_repo_path(target, root)
+    if err is not None or rel not in documents:
+        return set()
+    if frag and (rel, frag) in anchor_map:
+        return set(anchor_map[(rel, frag)])
+    return set(doc_single_decl.get(rel, ()))
+
+
+def build_derived_code_endpoints(doc_contents, records, documents, root):
+    """Derive zero-invasion L2 (.design.md) -> L3 (crates/tools/scripts) reverse mappings."""
+    valid_declared, anchor_map, doc_single_decl = _build_declaration_anchor_lookup(doc_contents, records)
+    best_by_key = {}  # (code_path, trace_id, design_path) -> endpoint_dict
+
+    for doc_path in sorted(doc_contents):
+        if not is_active_design_doc_path(doc_path):
+            continue
+        lines = clean_markdown(doc_contents[doc_path])
+        definitions = dict(re.findall(r'^\s*\[([^\]]+)\]:\s*(\S+)', '\n'.join(lines), re.M))
+
+        headings = []
+        counts = {}
+        current_anchor = None
+        pending_anchor = None
+        section_anchors_by_primary = {}
+        current_sec_anchors = set()
+        line_meta = []  # (line_no, line, primary_anchor, sec_anchors, excluded)
+
+        for i, line in enumerate(lines):
+            explicit_ids = re.findall(r'<a\s+(?:name|id)=["\']([^"\']+)["\'][^>]*>', line, re.I)
+            if explicit_ids:
+                pending_anchor = explicit_ids[0]
+                current_anchor = explicit_ids[0]
+                current_sec_anchors.update(a.lower() for a in explicit_ids)
+            heading = re.match(r'^ {0,3}(#{1,6})\s+(.+?)\s*#*$', line)
+            if heading:
+                level, title = len(heading[1]), heading[2]
+                while headings and headings[-1][0] >= level:
+                    headings.pop()
+                headings.append((level, title))
+                base = slug(title)
+                n = counts.get(base, 0)
+                counts[base] = n + 1
+                auto = base + ('-' + str(n) if n else '')
+                current_anchor = pending_anchor or auto
+                current_sec_anchors = ({pending_anchor.lower()} if pending_anchor else set()) | {auto.lower()}
+                section_anchors_by_primary[current_anchor] = set(current_sec_anchors)
+                pending_anchor = None
+            elif current_anchor and explicit_ids:
+                section_anchors_by_primary.setdefault(current_anchor, set()).update(current_sec_anchors)
+
+            excluded = any(
+                EXAMPLE.search(title) and (
+                    level > 1 or re.fullmatch(r'(?:examples?|templates?|samples?|示例|模板|样例)(?:\s*[:：].*)?', title, re.I)
+                )
+                for level, title in headings
+            )
+            line_meta.append((i + 1, line, current_anchor, set(current_sec_anchors), excluded))
+
+        section_ids = {}
+        local_anchor_ids = {}
+        doc_all_ids = set()
+        line_direct_ids = {}
+        line_links_map = {}
+
+        for line_no, line, primary_anchor, sec_anchors, excluded in line_meta:
+            if excluded or not line.strip() or line.lstrip().startswith('>'):
+                continue
+            links = _extract_line_links(line, definitions)
+            line_links_map[line_no] = links
+            ids_here = {tid for tid in ID_RE.findall(line) if tid in valid_declared}
+            for lnk in links:
+                ids_here.update(_resolve_upstream_decl_ids(lnk, doc_path, root, documents, anchor_map, doc_single_decl))
+            if ids_here:
+                line_direct_ids[line_no] = set(ids_here)
+                doc_all_ids.update(ids_here)
+                if primary_anchor:
+                    section_ids.setdefault(primary_anchor, set()).update(ids_here)
+                for anc in sec_anchors:
+                    local_anchor_ids.setdefault(anc, set()).update(ids_here)
+                # Propagate demand-allocation row IDs to local `#fragment` targets on the same row.
+                for lnk in links:
+                    try:
+                        p = urlsplit(lnk)
+                    except (ValueError, TypeError):
+                        continue
+                    if not p.scheme and not p.netloc and p.fragment:
+                        same_doc = not p.path
+                        if not same_doc:
+                            t_rel, _, t_err = _walk_safe_repo_path((root / doc_path).parent / unquote(p.path), root)
+                            same_doc = (t_err is None and t_rel == doc_path)
+                        if same_doc:
+                            local_anchor_ids.setdefault(unquote(p.fragment).lower(), set()).update(ids_here)
+
+        for line_no, line, primary_anchor, sec_anchors, excluded in line_meta:
+            if excluded or not line.strip() or line.lstrip().startswith('>'):
+                continue
+            links = line_links_map.get(line_no, ())
+            code_targets = []
+            for lnk in links:
+                resolved = _resolve_code_link_or_path(lnk, doc_path, root, is_repo_relative=False)
+                if resolved is not None and resolved not in code_targets:
+                    code_targets.append(resolved)
+            for m_bare in BARE_REPO_CODE_RE.finditer(line):
+                candidate = m_bare.group(0).rstrip(".,;:`')]>")
+                resolved = _resolve_code_link_or_path(candidate, doc_path, root, is_repo_relative=True)
+                if resolved is not None and resolved not in code_targets:
+                    code_targets.append(resolved)
+            if not code_targets:
+                continue
+
+            row_ids = set(line_direct_ids.get(line_no, ()))
+            for lnk in links:
+                try:
+                    p = urlsplit(lnk)
+                except (ValueError, TypeError):
+                    continue
+                if not p.scheme and not p.netloc and p.fragment:
+                    same_doc = not p.path
+                    if not same_doc:
+                        t_rel, _, t_err = _walk_safe_repo_path((root / doc_path).parent / unquote(p.path), root)
+                        same_doc = (t_err is None and t_rel == doc_path)
+                    if same_doc:
+                        row_ids.update(local_anchor_ids.get(unquote(p.fragment).lower(), ()))
+
+            sec_ids = set(section_ids.get(primary_anchor, ()))
+            for anc in sec_anchors:
+                sec_ids.update(local_anchor_ids.get(anc, ()))
+
+            bound_ids = set()
+            scope = None
+            if row_ids:
+                bound_ids = row_ids
+                scope = 'row_or_section'
+            elif 1 <= len(sec_ids) <= 5:
+                bound_ids = sec_ids
+                scope = 'row_or_section'
+            elif 1 <= len(doc_all_ids) <= 2:
+                bound_ids = doc_all_ids
+                scope = 'row_or_section'
+            elif len(doc_all_ids) > 2:
+                bound_ids = doc_all_ids
+                scope = 'doc_level'
+
+            if not bound_ids or scope is None:
+                continue
+
+            for code_path, target_kind in code_targets:
+                for tid in sorted(bound_ids):
+                    key = (code_path, tid, doc_path)
+                    entry = dict(
+                        code_path=code_path,
+                        target_kind=target_kind,
+                        trace_id=tid,
+                        binding_scope=scope,
+                        design_path=doc_path,
+                        design_anchor=primary_anchor,
+                        line=line_no,
+                    )
+                    prev = best_by_key.get(key)
+                    if prev is None or (prev['binding_scope'] == 'doc_level' and scope == 'row_or_section'):
+                        best_by_key[key] = entry
+
+    return sorted(
+        best_by_key.values(),
+        key=lambda e: (e['code_path'], e['trace_id'], e['design_path'], e['line']),
+    )
+
+
 def build_index(root, github=None, repository=None, revision=None):
     root = Path(root).resolve()
     if not root.is_dir():
@@ -306,7 +615,7 @@ def build_index(root, github=None, repository=None, revision=None):
                  dirty=bool(git_value(root, 'status', '--porcelain')) if commit else None,
                  scope='UTF-8 *.md files under root; excluded directories: ' + ', '.join(sorted(EXCLUDED)),
                  complete=True, errors=[], files=0, fetched_at=utc_now())
-    records, diagnostics, documents = [], [], {}
+    records, diagnostics, documents, doc_contents = [], [], {}, {}
     def walk_error(exc):
         local['complete'] = False
         local['errors'].append(dict(reason=type(exc).__name__, path=str(exc.filename)))
@@ -331,6 +640,7 @@ def build_index(root, github=None, repository=None, revision=None):
                           version_kind='working_tree', sha256=hashlib.sha256(content.encode()).hexdigest())
             parsed = parse_markdown(content, source)
             documents[relative] = parsed['anchors']
+            doc_contents[relative] = content
             records.extend(parsed['records'])
             diagnostics.extend(parsed['diagnostics'])
             local['files'] += 1
@@ -383,25 +693,75 @@ def build_index(root, github=None, repository=None, revision=None):
         elif not declarations:
             diagnostics.append(dict(code='unresolved_reference', id=trace_id, certainty='needs_review',
                                     message='No declaration observed in scanned sources; not a global missing claim.', locations=[r['locator'] for r in matches]))
+    code_endpoints = build_derived_code_endpoints(doc_contents, records, documents, root)
     return dict(schema_version=SCHEMA_VERSION, generated_at=utc_now(), records=records,
+                code_endpoints=code_endpoints,
                 diagnostics=diagnostics, sources=[local, gh_source], documents=documents,
                 interpretation='Shared IDs show association only, never acceptance, publication or completion. Context includes applicability and lifecycle text; no semantic successor inference.')
 
 
-def query_index(index, trace_id=None, document=None, task=None):
-    if sum(value is not None for value in (trace_id, document, task)) != 1:
-        raise ValueError('choose exactly one of trace_id, document or task')
+def _matches_code_query(endpoint_path, norm_query):
+    if endpoint_path == norm_query or endpoint_path.startswith(norm_query + '/'):
+        return True
+    if norm_query.startswith(endpoint_path + '/'):
+        return True
+    if '/' not in norm_query:
+        for prefix in ('crates/', 'tools/'):
+            cand = prefix + norm_query
+            if endpoint_path == cand or endpoint_path.startswith(cand + '/'):
+                return True
+    return False
+
+
+def query_index(index, trace_id=None, document=None, task=None, code=None, include_doc_scoped=False):
+    if sum(value is not None for value in (trace_id, document, task, code)) != 1:
+        raise ValueError('choose exactly one of trace_id, document, task or code')
     if trace_id is not None and not FULL_ID.fullmatch(trace_id):
         raise ValueError('expected a complete lowercase O7-REQ-UUID-v4')
-    if trace_id:
+    code_summary = None
+    if code is not None:
+        norm_code = code.strip().replace('\\', '/').lstrip('./').rstrip('/')
+        if not norm_code:
+            raise ValueError('expected a non-empty root-relative code path or crate prefix')
+        matched_ep = [ep for ep in index.get('code_endpoints', []) if _matches_code_query(ep['code_path'], norm_code)]
+        high_ep = [ep for ep in matched_ep if ep['binding_scope'] == 'row_or_section']
+        doc_ep = [ep for ep in matched_ep if ep['binding_scope'] == 'doc_level']
+        active_ep = (high_ep + doc_ep) if include_doc_scoped else high_ep
+        ids = sorted({ep['trace_id'] for ep in active_ep})
+        design_pairs = {(ep['design_path'], ep['trace_id']) for ep in active_ep}
+        selected = [
+            r for r in index['records']
+            if (r['source'].get('path'), r['id']) in design_pairs
+            or (r['role'] == 'declaration' and r['id'] in ids)
+        ]
+        records = [r for r in index['records'] if r['id'] in ids]
+        code_summary = dict(
+            query_path=norm_code,
+            include_doc_scoped=bool(include_doc_scoped),
+            row_or_section_count=len(high_ep),
+            doc_level_count=len(doc_ep),
+            matched=active_ep,
+        )
+        found = bool(active_ep)
+    elif trace_id:
         selected = [r for r in index['records'] if r['id'] == trace_id]
+        ids = sorted({r['id'] for r in selected})
+        records = selected
+        id_ep = [ep for ep in index.get('code_endpoints', []) if ep['trace_id'] == trace_id]
+        code_summary = dict(
+            row_or_section=[ep for ep in id_ep if ep['binding_scope'] == 'row_or_section'],
+            doc_level=[ep for ep in id_ep if ep['binding_scope'] == 'doc_level'],
+        )
+        found = bool(selected)
     else:
         selected = [r for r in index['records'] if (document is not None and r['source'].get('path') == document)
                     or (task is not None and r['source'].get('url') == task)]
-    ids = sorted({r['id'] for r in selected})
-    # Reverse query returns the whole associated chain plus exact originating hits.
-    records = selected if trace_id else [r for r in index['records'] if r['id'] in ids]
-    result = {k: v for k, v in index.items() if k not in ('records', 'documents')}
+        ids = sorted({r['id'] for r in selected})
+        # Reverse query returns the whole associated chain plus exact originating hits.
+        records = [r for r in index['records'] if r['id'] in ids]
+        found = bool(selected)
+
+    result = {k: v for k, v in index.items() if k not in ('records', 'documents', 'code_endpoints')}
     groups = dict(declarations=[], design_references=[], tasks=[], other_document_references=[])
     for record in records:
         if record['role'] == 'declaration':
@@ -414,9 +774,11 @@ def query_index(index, trace_id=None, document=None, task=None):
             key = 'other_document_references'
         groups[key].append(record)
     result.update(records=records, groups=groups, grouping_basis='Explicit declaration/ref role; design filename suffix; Issue/PR source kind. No inferred product applicability.', ids=ids, matched_records=selected,
-                  query=dict(trace_id=trace_id, document=document, task=task),
-                  outcome='found' if selected else 'not_found_in_observed_sources',
+                  query=dict(trace_id=trace_id, document=document, task=task, code=code, include_doc_scoped=bool(include_doc_scoped) if code is not None else False),
+                  outcome='found' if found else 'not_found_in_observed_sources',
                   coverage='partial' if any(not s.get('complete') for s in index['sources']) else 'complete_only_in_declared_snapshot_scopes')
+    if code_summary is not None:
+        result['code_endpoints'] = code_summary
     return result
 
 
@@ -775,6 +1137,30 @@ def render_text(result):
             lines.append(record['context'])
             for check in record.get('link_checks', []):
                 lines.append('  Link: ' + check['link'] + ' [' + check['status'] + ']')
+    code_ep = result.get('code_endpoints')
+    if isinstance(code_ep, dict):
+        if 'matched' in code_ep:
+            lines.append(
+                f"\ncode_endpoints ({len(code_ep['matched'])}; "
+                f"row_or_section={code_ep['row_or_section_count']}, doc_level={code_ep['doc_level_count']})"
+            )
+            for ep in code_ep['matched']:
+                anchor_sfx = ('#' + ep['design_anchor']) if ep.get('design_anchor') else ''
+                lines.append(
+                    f"{ep['code_path']} -> {ep['trace_id']} [{ep['binding_scope']}] "
+                    f"via {ep['design_path']}{anchor_sfx}:{ep['line']}"
+                )
+        elif 'row_or_section' in code_ep:
+            high_list = code_ep['row_or_section']
+            doc_list = code_ep.get('doc_level', [])
+            lines.append(
+                f"\ncode_endpoints (row_or_section={len(high_list)}, doc_level={len(doc_list)})"
+            )
+            for ep in high_list:
+                anchor_sfx = ('#' + ep['design_anchor']) if ep.get('design_anchor') else ''
+                lines.append(
+                    f"  {ep['code_path']} [{ep['binding_scope']}] via {ep['design_path']}{anchor_sfx}:{ep['line']}"
+                )
     for item in result['diagnostics']:
         lines.append('Diagnostic: ' + json.dumps(item, ensure_ascii=False, sort_keys=True))
     return '\n'.join(lines)
@@ -796,10 +1182,12 @@ def main(argv=None):
     sub = parser.add_subparsers(dest='command', required=True)
     query = sub.add_parser('query', help='exact complete ID query')
     query.add_argument('id')
-    reverse = sub.add_parser('reverse', help='document or task to associated IDs and source chains')
+    reverse = sub.add_parser('reverse', help='document, task, or code path to associated IDs and source chains')
     selector = reverse.add_mutually_exclusive_group(required=True)
     selector.add_argument('--document', help='exact root-relative Markdown path')
     selector.add_argument('--task', help='exact GitHub task URL')
+    selector.add_argument('--code', help='root-relative code/test path or crate/directory prefix derived from Layer-2 design links')
+    reverse.add_argument('--include-doc-scoped', action='store_true', help='include doc_level soft code bindings when using reverse --code')
     sub.add_parser('rebuild', help='rebuild the derived index to stdout; never edits sources')
     check = sub.add_parser('check', help='offline deterministic Trace ID check over tracked Git Markdown files')
     check.add_argument('--head', help='Git commit ref/OID to inspect (default: HEAD)')
@@ -807,6 +1195,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == 'check' and (args.github or args.github_snapshot or args.cache or args.refresh or args.known_url):
         parser.error('check is strictly offline and does not accept GitHub/cache options')
+    if args.command == 'reverse' and args.include_doc_scoped and not args.code:
+        parser.error('--include-doc-scoped is only valid with reverse --code')
     if args.refresh and not args.github:
         parser.error('--refresh requires --github')
     if args.known_url and not args.github:
@@ -856,8 +1246,14 @@ def main(argv=None):
             if github.get('refresh_error'):
                 index['sources'][1]['complete'] = False
                 index['sources'][1]['status'] = 'partial_previous_snapshot'
-        result = index if args.command == 'rebuild' else query_index(index, trace_id=args.id if args.command == 'query' else None,
-                    document=args.document if args.command == 'reverse' else None, task=args.task if args.command == 'reverse' else None)
+        result = index if args.command == 'rebuild' else query_index(
+            index,
+            trace_id=args.id if args.command == 'query' else None,
+            document=args.document if args.command == 'reverse' else None,
+            task=args.task if args.command == 'reverse' else None,
+            code=args.code if args.command == 'reverse' else None,
+            include_doc_scoped=args.include_doc_scoped if args.command == 'reverse' else False,
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) if args.format == 'json' else render_text(result))
         return 0
     except (OSError, ValueError, TypeError, KeyError) as exc:
