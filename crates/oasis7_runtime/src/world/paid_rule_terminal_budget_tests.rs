@@ -224,7 +224,7 @@ fn terminal_budget_latches_rejections_and_lost_tickets() {
             }
             Ok(())
         });
-        assert_terminal_budget_err(&result, &format!("{case}"));
+        assert_terminal_budget_err(&result, case);
         if case == "physical" {
             assert!(matches!(result, Err(PaidRuleBudgetError::Control(_))));
         }
