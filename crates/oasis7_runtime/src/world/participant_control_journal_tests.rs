@@ -21,6 +21,12 @@ fn reconstruct_each_control_cut_from_a_fresh_parent_and_recover_the_exact_result
     for count in 1..=proofs.len() {
         let staged = DetachedControlJournal::stage(&world, &proofs[..count]).unwrap();
         let restored = restore(&world, &staged);
+        let bytes = staged.snapshot_cbor().unwrap();
+        assert_eq!(
+            crate::blake3_hex(&bytes),
+            staged.after_state_root().unwrap()
+        );
+        assert_eq!(bytes, restored.snapshot_cbor().unwrap());
         assert_eq!(staged.positions(), restored.positions());
         assert_eq!(staged.positions().len(), count);
         assert_eq!(
