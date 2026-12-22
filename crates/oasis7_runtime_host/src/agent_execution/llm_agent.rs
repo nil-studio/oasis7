@@ -25,6 +25,7 @@ use oasis7_simulator::{Observation, RejectReason, WorldEventKind};
 
 mod behavior_budget;
 mod behavior_context;
+mod behavior_feedback;
 mod behavior_guardrails;
 mod behavior_loop;
 mod behavior_prompt;
