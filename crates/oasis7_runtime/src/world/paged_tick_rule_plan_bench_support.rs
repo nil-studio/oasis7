@@ -481,6 +481,9 @@ pub(super) struct WearProgress {
 // timed work, outside the latency interval but inside the throughput window.
 #[derive(Debug, Clone, serde::Serialize)]
 pub(super) struct WorkerTick {
+    #[cfg(feature = "worker-bench")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    serial_stages: Vec<oasis7_wasm_executor::worker_bench::SerialStages>,
     calls: u64,
     spawns: u64,
     request_bytes: u64,
@@ -506,6 +509,8 @@ impl WorkerTrace {
         let d = snapshot.saturating_delta_since(&self.previous);
         self.previous = snapshot;
         self.ticks.push(WorkerTick {
+            #[cfg(feature = "worker-bench")]
+            serial_stages: oasis7_wasm_executor::worker_bench::take(),
             calls: d.completed_calls,
             spawns: d.spawns_succeeded,
             request_bytes: d.request_wire_bytes,

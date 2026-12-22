@@ -121,6 +121,32 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertIn('if: always()', steps)
 
 
+    def test_serial_worker_profile_requires_nested_times_and_complete_coverage(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[profile-rule-plan-worker]')", job)
+        self.assertIn('if [[ "$NATIVE_TAIL" == true || "$COMPARE_REQUESTED" == true ]]', job)
+        self.assertEqual(job.count('"${probe[@]}"'), 2)
+        self.assertEqual(job.count('--setenv=OASIS7_BENCH_CHILD_TRACE=1'), 2)
+        step = job.split('Check serial worker intervals')[1]
+        code = textwrap.dedent(step.split("python3 - <<'PY'")[1].split('          PY')[0])
+        compile(code, "worker-profile", "exec")
+        scope = {}
+        exec(code.split('worker = Path(')[0], scope)
+        check = scope["check_tick"]
+        child = dict(read_ns=1, decode_ns=1, engine_ns=1, vm_ns=6, compile_ns=4,
+                     instantiate_ns=1, entry_ns=1, output_ns=1, request_ns=1, spawn_ns=2,
+                     exit_wait_ns=8, verify_ns=1)
+        tick = dict(calls=1, prepare_ns=3, wait_and_verify_ns=9, serial_stages=[child])
+        check(tick, True)
+        check(dict(tick, serial_stages=[]), False)
+        with self.assertRaises(SystemExit):
+            check(tick, False)
+        for bad in (dict(tick, calls=2), dict(tick, wait_and_verify_ns=10),
+                    dict(tick, serial_stages=[dict(child, compile_ns=5)]),
+                    dict(tick, serial_stages=[dict(child, read_ns=2)])):
+            with self.assertRaises(SystemExit):
+                check(bad, True)
+
     def test_rule_plan_control_requires_extra_opt_in_and_uses_the_same_worker(self):
         raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()
         job = workflow_jobs(raw)['rule-plan-short']

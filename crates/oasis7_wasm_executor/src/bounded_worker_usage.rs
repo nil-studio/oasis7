@@ -328,6 +328,8 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
 }
 
 pub(super) fn child_unbound_usage(bytes: &[u8], output_max: u64) -> Result<(), &'static str> {
+    #[cfg(feature = "worker-bench")]
+    crate::worker_bench::mark(crate::worker_bench::READ);
     let request: ModuleCallRequest =
         serde_cbor::from_slice(bytes).map_err(|_| "usage request decode")?;
     if request.module_id.len() > 256
@@ -338,6 +340,8 @@ pub(super) fn child_unbound_usage(bytes: &[u8], output_max: u64) -> Result<(), &
     {
         return Err("usage request limits");
     }
+    #[cfg(feature = "worker-bench")]
+    crate::worker_bench::mark(crate::worker_bench::DECODE);
     let executor = crate::WasmExecutor::new_for_bounded_worker_v1(crate::WasmExecutorConfig {
         max_fuel: request.limits.max_gas,
         max_mem_bytes: request.limits.max_mem_bytes,
@@ -348,6 +352,8 @@ pub(super) fn child_unbound_usage(bytes: &[u8], output_max: u64) -> Result<(), &
         ..crate::WasmExecutorConfig::default()
     })
     .map_err(|_| "usage worker engine init")?;
+    #[cfg(feature = "worker-bench")]
+    crate::worker_bench::mark(crate::worker_bench::ENGINE);
     child_measured_call(&executor, &request, bytes, output_max, || Ok(()))
 }
 
@@ -381,6 +387,8 @@ pub(super) fn child_measured_call(
         Ok(())
     });
     after()?;
+    #[cfg(feature = "worker-bench")]
+    crate::worker_bench::mark(crate::worker_bench::VM);
     match result {
         Ok(((), usage)) => {
             let hash = Sha256::digest(request_bytes).into();
@@ -391,7 +399,10 @@ pub(super) fn child_measured_call(
                 .write_all(&length.to_be_bytes())
                 .map_err(|_| "usage output length")?;
             write_usage_body_v1(&mut writer, hash, &output, usage).map_err(|_| "usage output")?;
-            writer.flush().map_err(|_| "usage output flush")
+            writer.flush().map_err(|_| "usage output flush")?;
+            #[cfg(feature = "worker-bench")]
+            crate::worker_bench::finish();
+            Ok(())
         }
         Err(WorkerExecutionErrorV1::Host(_)) => Err("usage worker host failure"),
         Err(WorkerExecutionErrorV1::Vm(error)) => {
