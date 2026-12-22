@@ -832,5 +832,23 @@ class ReverseCodeEndpointTests(Base):
         payload = json.loads(out)
         self.assertEqual(payload['ids'], [id_child_req])
 
+
+    def test_leading_link_and_parenthetical_trace_refs_cells_are_formal_while_midline_trace_id_warns(self):
+        doc_text = (
+            '# Design Table\n'
+            '| Upstream | Scope |\n'
+            '| --- | --- |\n'
+            f'| [REQ-1](req.md#r1)；Trace refs: {ID} | cell with leading link |\n'
+            f'| [REQ-2](req.md#r2)（Trace refs: {ID}）；[REQ-3](req.md#r3)（Trace refs: {THIRD}） | multi-ref cell |\n'
+            '`Trace refs:` establish formal relationships in prose without false warnings.\n'
+            f'Mid-sentence declaration attempt；Trace ID: {THIRD}\n'
+        )
+        parsed = self.parse(doc_text)
+        self.assertEqual(self.ids(parsed, 'declaration'), [])
+        self.assertEqual(set(self.ids(parsed, 'reference')), {ID, THIRD})
+        amb = [d for d in parsed['diagnostics'] if d['code'] == 'ambiguous_field']
+        self.assertEqual(len(amb), 1)
+        self.assertEqual(amb[0]['line'], 7)
+
 if __name__ == '__main__':
     unittest.main()
