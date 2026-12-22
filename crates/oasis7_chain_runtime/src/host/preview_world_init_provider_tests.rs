@@ -35,6 +35,19 @@ fn provider_profile_requires_explicit_complete_bounded_inputs() {
     );
     values.insert("--provider-allowance", "8");
     assert_eq!(provider::parse(&values).unwrap(), Some(input.clone()));
+    let o = root.options();
+    files::write_new(&input.wasm, b"\0asm\x01\0\0\0").unwrap();
+    files::write_new(&input.metadata, b"{}").unwrap();
+    let base = "--world-id w --node-id n --status-bind 127.0.0.1:5121 --ordinary-starter ordinary-industrial-starter-v1";
+    let mut cli: Vec<&str> = base.split(' ').collect();
+    cli.extend(["--root", o.root.to_str().unwrap()]);
+    cli.extend(["--key-dir", o.key_dir.to_str().unwrap()]);
+    cli.extend(["--genesis-nonce", &o.genesis_nonce]);
+    for (k, v) in &values {
+        cli.extend([*k, *v]);
+    }
+    let parsed = super::parse(cli.into_iter()).unwrap();
+    assert!(parsed.ordinary_starter && parsed.provider == Some(input.clone()));
     for invalid in ["0", "129", "18446744073709551616"] {
         values.insert("--provider-allowance", invalid);
         assert!(provider::parse(&values).is_err());
@@ -266,4 +279,58 @@ fn authenticated_agent_http_read(options: &Options, receipt: &Receipt) {
             .unwrap()
             .contains("capability_invocation_context")
     );
+}
+
+#[test]
+#[cfg(feature = "test_tier_full")]
+fn provider_and_ordinary_starter_combined_preview_funds_ecosystem_pool_and_verifies_rerun() {
+    use oasis7_agent_api::world_action::{Action, GeoPos};
+    use oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL as ECO;
+    let root = Directory::new();
+    let (mut o, mut inp) = (root.options(), input(&root));
+    inp.wasm = std::env::var_os("OASIS7_PREVIEW_TEST_PROVIDER_WASM")
+        .unwrap()
+        .into();
+    inp.metadata = std::env::var_os("OASIS7_PREVIEW_TEST_PROVIDER_METADATA")
+        .unwrap()
+        .into();
+    o.provider = Some(inp.clone());
+    o.ordinary_starter = true;
+
+    let r = initialize(&o).unwrap();
+    assert!(r.provider.is_some());
+    assert_eq!(
+        r.ordinary_starter.as_ref().unwrap().slots.len(),
+        ordinary_starter::SLOT_COUNT
+    );
+    assert_eq!(
+        verify_existing_origin(&o.root, &o.world_id, &o.node_id, &r.service_public_key).unwrap(),
+        r.world
+    );
+    assert_eq!(initialize(&o).unwrap().world, r.world);
+
+    let (rec, st) = (o.root.join("records"), o.root.join("store"));
+    let mut pinned = bridge::world_service_read::pin(&rec, &st, &r.world, None).unwrap();
+    let w = &mut pinned.world;
+    let (slots, claim_amt) = (ordinary_starter::SLOT_COUNT as u64, STARTER_OC_CLAIM_AMOUNT);
+    assert_eq!(w.main_token_liquid_balance(&inp.agent_id), claim_amt);
+    assert_eq!(w.main_token_treasury_balance(ECO), slots * claim_amt);
+    let offered = &w.ordinary_starter_status(None).offers["ordinary-industrial-starter-v1"];
+    assert_eq!(offered.available_slots.len(), ordinary_starter::SLOT_COUNT);
+    assert_eq!(offered.offer.input_batches, ordinary_starter::INPUT_BATCHES);
+
+    w.submit_action(Action::RegisterAgent {
+        agent_id: "joiner-1".into(),
+        pos: GeoPos::new(0, 0, 0),
+    });
+    w.step().unwrap();
+    let vk = ed25519_dalek::SigningKey::from_bytes(&[77_u8; 32]).verifying_key();
+    w.submit_action(Action::ClaimStarterOc {
+        agent_id: "joiner-1".into(),
+        player_id: "owner-1".into(),
+        public_key: Some(hex::encode(vk.to_bytes())),
+    });
+    w.step().unwrap();
+    assert_eq!(w.main_token_liquid_balance("joiner-1"), claim_amt);
+    assert_eq!(w.main_token_treasury_balance(ECO), (slots - 1) * claim_amt);
 }

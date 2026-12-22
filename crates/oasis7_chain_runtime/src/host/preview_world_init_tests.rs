@@ -83,8 +83,11 @@ fn ordinary_starter_preview_publishes_finite_bound_pool_and_never_replenishes() 
         serde_json::to_value(&status).unwrap()
     );
     assert!(status.owner_binding.is_none());
+    let sc = ordinary_starter::SLOT_COUNT;
     let offered = &status.offers["ordinary-industrial-starter-v1"];
-    assert_eq!(offered.available_slots.len(), 8, "{status:?}");
+    assert_eq!(offered.available_slots.len(), sc, "{status:?}");
+    assert_eq!(offered.offer.input_batches, ordinary_starter::INPUT_BATCHES);
+    assert_eq!(offered.offer.recipe_electricity, 40);
     assert_eq!(
         Some(&offered.offer.world_binding),
         status.world_binding.as_ref()
@@ -93,8 +96,13 @@ fn ordinary_starter_preview_publishes_finite_bound_pool_and_never_replenishes() 
     assert_eq!(offered.supplier_electricity, pool.supplier_electricity);
     assert_eq!(
         pool.supplier_electricity,
-        8 * (10 + offered.offer.recipe_electricity)
+        (sc as i64) * (10 + offered.offer.recipe_electricity)
     );
+    let eco = oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL;
+    let eco_bal = pinned.world.main_token_treasury_balance(eco);
+    assert_eq!(eco_bal, (sc as u64) * STARTER_OC_CLAIM_AMOUNT);
+    let reg = pinned.world.state().spatial_beacon_registry().unwrap();
+    assert_eq!(reg.site_environments.len(), sc);
     assert!(!status.eligible);
     assert!(status.claim.is_none());
     assert!(

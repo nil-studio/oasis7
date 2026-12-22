@@ -8,6 +8,10 @@ const WORLD: &str = "world-genesis-binding";
 const SUPPLIER: &str = "public-supplier";
 
 fn fixture(count: usize) -> (WorldState, OrdinaryStarterOfferV1) {
+    fixture_with_batches(count, 2)
+}
+
+fn fixture_with_batches(count: usize, b: u32) -> (WorldState, OrdinaryStarterOfferV1) {
     let mut state = WorldState::default();
     for actor in [SUPPLIER, "alice", "bob"] {
         state.agents.insert(
@@ -78,7 +82,7 @@ fn fixture(count: usize) -> (WorldState, OrdinaryStarterOfferV1) {
             factory_id: factory,
         });
     }
-    let (materials, power, _) = state.ordinary_starter_package().unwrap();
+    let (materials, power, _) = state.ordinary_starter_package_for_batches(b).unwrap();
     state.material_ledgers.insert(
         MaterialLedgerId::agent(SUPPLIER),
         materials
@@ -95,7 +99,7 @@ fn fixture(count: usize) -> (WorldState, OrdinaryStarterOfferV1) {
         .set(ResourceKind::Electricity, (power + 10) * count as i64)
         .unwrap();
     let offer = state
-        .ordinary_starter_offer("starter-v1", SUPPLIER, WORLD, &slots, 0)
+        .ordinary_starter_offer_with_batches("starter-v1", SUPPLIER, WORLD, &slots, b, 0)
         .unwrap();
     (state, offer)
 }
@@ -466,7 +470,15 @@ fn completion_fixture() -> (WorldState, DomainEvent) {
 }
 
 fn completion_fixture_for_batches(batches: u32) -> (WorldState, DomainEvent) {
-    let (mut state, offer) = fixture(2);
+    completion_fixture_with_offer_batches(2, 2, batches)
+}
+
+fn completion_fixture_with_offer_batches(
+    count: usize,
+    offer_batches: u32,
+    batches: u32,
+) -> (WorldState, DomainEvent) {
+    let (mut state, offer) = fixture_with_batches(count, offer_batches);
     publish(&mut state, &offer);
     apply(
         &mut state,
@@ -742,5 +754,41 @@ fn retained_claim_projects_first_production_without_a_new_rule_receipt() {
     assert_eq!(
         projected["world_rules"],
         serde_json::to_value(rules).unwrap()
+    );
+}
+
+#[test]
+fn ordinary_starter_five_batch_survival_package_and_32_slot_completion_math() {
+    let (_, leg) = fixture(32);
+    assert_eq!([leg.input_batches as usize, leg.slots.len()], [2, 32]);
+    assert_eq!(leg.recipe_electricity, 16);
+    let (st, o) = fixture_with_batches(32, 5);
+    for bad in [0, ORDINARY_STARTER_MAX_INPUT_BATCHES + 1] {
+        assert!(st.ordinary_starter_package_for_batches(bad).is_err());
+    }
+    assert_eq!([o.input_batches as i64, o.recipe_electricity], [5, 40]);
+    assert_eq!(o.slots["slot-0"].construction_electricity, 10);
+    let m = &o.materials;
+    assert_eq!(
+        [m["iron_ore"], m["carbon_fuel"], m["lubricant"]],
+        [20, 5, 30]
+    );
+
+    let (mut d, ev) = completion_fixture_with_offer_batches(32, 5, 5);
+    let bob_pwr = d.agents["bob"]
+        .state
+        .resources
+        .get(ResourceKind::Electricity);
+    assert_eq!(bob_pwr, 50);
+    d.apply_domain_event(&ev, d.time).unwrap();
+    d.route_domain_event(&ev);
+    let key = ordinary_starter_owner_key(WORLD, "owner-alice").unwrap();
+    let claims = &d.world_rules.as_ref().unwrap().ordinary_starter.claims;
+    let first = claims[&key].first_production.as_ref().unwrap();
+    assert_eq!(first.accepted_batches, 5);
+    assert_eq!(first.produce, [MaterialStack::new("iron_ingot", 15)]);
+    assert_eq!(
+        d.material_ledgers[&MaterialLedgerId::agent("alice")]["iron_ingot"],
+        15
     );
 }
