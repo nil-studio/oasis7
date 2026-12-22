@@ -4,7 +4,8 @@ use crate::viewer::world_view::index::Rect;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(in crate::viewer::world_view) fn query_objects(
+#[doc(hidden)]
+pub fn query_objects(
     prepared: &Prepared,
     detail_level: &str,
     bounds: Option<Rect>,

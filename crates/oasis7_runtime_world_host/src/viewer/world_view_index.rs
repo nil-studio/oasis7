@@ -1,6 +1,7 @@
 //! A rebuildable, cut-local bounding-volume index over authorized objects only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Rect(pub i64, pub i64, pub i64, pub i64);
+#[doc(hidden)]
+pub struct Rect(pub i64, pub i64, pub i64, pub i64);
 impl Rect {
     fn overlaps(self, b: Self) -> bool {
         self.0 <= b.1 && self.1 >= b.0 && self.2 <= b.3 && self.3 >= b.2
@@ -72,7 +73,8 @@ impl Node {
     }
 }
 #[derive(Debug, Default)]
-pub(super) struct SpatialIndex(Option<Node>);
+#[doc(hidden)]
+pub struct SpatialIndex(Option<Node>);
 impl SpatialIndex {
     pub(super) fn new(objects: Vec<(usize, Rect)>) -> Self {
         Self((!objects.is_empty()).then(|| Node::build(objects)))

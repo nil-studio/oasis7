@@ -5864,7 +5864,7 @@ dependencies = [
  "oasis7_legacy_viewer_host",
  "oasis7_proto",
  "oasis7_runtime",
- "oasis7_runtime_host",
+ "oasis7_runtime_world_host",
  "oasis7_simulator",
  "oasis7_viewer_codec",
  "oasis7_world_service",
@@ -6506,7 +6506,7 @@ dependencies = [
  "oasis7_client_api",
  "oasis7_hosted_access",
  "oasis7_runtime",
- "oasis7_runtime_host",
+ "oasis7_runtime_world_host",
  "oasis7_simulator",
  "oasis7_wasm_abi",
  "oasis7_world_service",
@@ -6689,6 +6689,7 @@ dependencies = [
  "oasis7_model_provider",
  "oasis7_proto",
  "oasis7_runtime",
+ "oasis7_runtime_world_host",
  "oasis7_simulator",
  "oasis7_wasm_abi",
  "oasis7_world_service",
@@ -6700,6 +6701,25 @@ dependencies = [
  "toml 1.1.6+spec-1.1.0",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "oasis7_runtime_world_host"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "oasis7_agent_api",
+ "oasis7_client_api",
+ "oasis7_formal_protocol",
+ "oasis7_proto",
+ "oasis7_runtime",
+ "oasis7_simulator",
+ "oasis7_wasm_abi",
+ "oasis7_world_service",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
 ]
 
 [[package]]

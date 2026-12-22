@@ -9,6 +9,8 @@
 //! proof of a durable world readback.
 
 mod cognition;
+mod memory_correction;
+pub use memory_correction::MemoryCorrectionV1;
 pub mod conflict_logistics;
 pub mod dilemma_projection;
 pub mod game;
