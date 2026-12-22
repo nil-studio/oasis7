@@ -2,12 +2,12 @@ use super::super::protocol::{CollectDataCommand, GameplayActionAck, GameplayActi
 use super::chain_link::PreparedChainLinkedRuntimeUpdate;
 use super::*;
 use crate::world_service::client::{
-    RemoteWorldServiceClient, WorldServiceClientConfig, WorldServicePort,
+    RemoteWorldServiceClient, WorldServiceClientConfig, WorldServiceClientError, WorldServicePort,
 };
 use crate::world_service::verified_view::VerifiedWorldView;
 use oasis7_client_api::world_service::{
     CommitRef, ContractError, EventCursor, ReadWorldChangesRequest, ReadWorldViewRequest,
-    WORLD_SERVICE_CONTRACT_VERSION,
+    RequestCorrelation, SubmitIntentRequest, SubmitObservation, WORLD_SERVICE_CONTRACT_VERSION,
 };
 
 #[cfg(test)]
@@ -273,11 +273,33 @@ impl WorldServiceGameplaySubmission {
 }
 
 pub(super) struct PreparedWorldServiceSubmission {
-    pub(super) correlation: oasis7_client_api::world_service::RequestCorrelation,
-    pub(super) outcome:
-        Result<oasis7_client_api::world_service::SubmitObservation<serde_json::Value>, String>,
+    pub(super) correlation: RequestCorrelation,
+    pub(super) outcome: Result<SubmitObservation<serde_json::Value>, String>,
     pub(super) admission_error: Option<GameplayActionError>,
     pub(super) feedback_origin: Option<super::gameplay_feedback_scope::GameplayFeedbackOrigin>,
+}
+
+fn submit_original(
+    client: &RemoteWorldServiceClient,
+    correlation: &RequestCorrelation,
+    payload: crate::world_service::WorldServicePayloadV1,
+) -> Result<SubmitObservation<serde_json::Value>, String> {
+    let gameplay = matches!(
+        payload,
+        crate::world_service::WorldServicePayloadV1::GameplayJson(_)
+    );
+    match client.submit(SubmitIntentRequest {
+        contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+        correlation: correlation.clone(),
+        deadline_unix_ms: None,
+        signed_payload: payload,
+    }) {
+        // A malformed or mismatched service assertion cannot establish rejection.
+        Err(WorldServiceClientError::Assurance(_)) if gameplay => {
+            Ok(SubmitObservation::OutcomeUnknown(correlation.clone()))
+        }
+        result => result.map_err(|error| error.to_string()),
+    }
 }
 
 impl ViewerRuntimeLiveServer {
@@ -387,14 +409,7 @@ impl ViewerRuntimeLiveServer {
         let client = RemoteWorldServiceClient::new(config)
             .map_err(|e| ViewerRuntimeLiveServerError::Init(e.to_string()))?
             .with_query_state(query_state);
-        let outcome = client
-            .submit(oasis7_client_api::world_service::SubmitIntentRequest {
-                contract_version: WORLD_SERVICE_CONTRACT_VERSION,
-                correlation: correlation.clone(),
-                deadline_unix_ms: None,
-                signed_payload: payload,
-            })
-            .map_err(|e| e.to_string());
+        let outcome = submit_original(&client, &correlation, payload);
         Ok(Some(PreparedWorldServiceSubmission {
             correlation,
             outcome,
@@ -406,9 +421,7 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         original: &T,
     ) -> Result<WorldServiceGameplaySubmission, GameplayActionError> {
-        use oasis7_client_api::world_service::{
-            IntentOutcome, SubmitIntentRequest, SubmitObservation,
-        };
+        use oasis7_client_api::world_service::IntentOutcome;
         let error = |code: &str, message: String| GameplayActionError {
             code: code.into(),
             message,
@@ -447,19 +460,11 @@ impl ViewerRuntimeLiveServer {
             if let Some(error) = prepared.admission_error {
                 return Err(error);
             }
-            prepared
-                .outcome
-                .map_err(|e| error("world_service_unavailable", e))?
+            prepared.outcome
         } else {
-            client
-                .submit(SubmitIntentRequest {
-                    contract_version: WORLD_SERVICE_CONTRACT_VERSION,
-                    correlation: correlation.clone(),
-                    deadline_unix_ms: None,
-                    signed_payload: payload.clone(),
-                })
-                .map_err(|e| error("world_service_unavailable", e.to_string()))?
-        };
+            submit_original(&client, &correlation, payload.clone())
+        }
+        .map_err(|e| error("world_service_unavailable", e))?;
         // Both paths use the authenticated Submit client. Check the original
         // binding once more after a prepared reply crosses the Viewer lock.
         let observed = match outcome {

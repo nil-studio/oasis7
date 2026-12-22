@@ -165,11 +165,15 @@ fn gameplay_ack_requires_the_service_clock_on_the_exact_signed_request() {
         &public,
         &private,
     );
-    for mode in ["signed", "missing", "tampered"] {
+    for mode in ["signed", "missing", "tampered", "mismatched"] {
         let service = spawn_runtime_live_mock_http_server_until_drop(move |input| {
             assert_eq!(input.path, SUBMIT_PATH);
             let original: SubmitIntentRequest<WorldServicePayloadV1> =
                 serde_json::from_slice(&input.body).unwrap();
+            let mut correlation = original.correlation.clone();
+            if mode == "mismatched" {
+                correlation.key.request_id_or_nonce.push('9');
+            }
             let mut response = authority::sign_service_response(
                 SUBMIT_PATH,
                 authority::request_digest(SUBMIT_PATH, &original).unwrap(),
@@ -179,7 +183,7 @@ fn gameplay_ack_requires_the_service_clock_on_the_exact_signed_request() {
                     formal_profile: None,
                     execution_evidence_scope: None,
                     contract_version: 1,
-                    correlation: original.correlation,
+                    correlation,
                     outcome: IntentOutcome::<serde_json::Value>::Received {
                         durability: AdmissionDurability::Volatile,
                     },
