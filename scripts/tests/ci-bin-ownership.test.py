@@ -258,9 +258,13 @@ class Ownership(unittest.TestCase):
     def test_native_client_is_free_of_viewer_servers(self):
         for package in ('oasis7_game_client', 'oasis7_viewer_runtime'):
             root = ROOT / 'crates' / package
-            for name in ('viewer_web_bridge.rs', 'game_read_api.rs'):
-                self.assertFalse((root / 'src' / name).exists())
             self.assertNotIn('tungstenite', (root / 'Cargo.toml').read_text())
+        for name in ('viewer_web_bridge.rs', 'game_read_api.rs'):
+            self.assertTrue((ROOT / 'crates/oasis7_legacy_viewer_host/src' / name).is_file())
+            client = (ROOT / 'crates/oasis7_game_client/src' / name).read_text()
+            for server in ('TcpListener', 'tungstenite', 'serve_if_game_request', 'accept('):
+                self.assertNotIn(server, client)
+            self.assertFalse((ROOT / 'crates/oasis7_viewer_runtime/src' / name).exists())
         chain = manifest('oasis7_chain_runtime')
         self.assertNotIn('legacy-viewer-host', chain['features']['default'])
         self.assertIn('dep:oasis7_legacy_viewer_host', chain['features']['legacy-viewer-host'])
@@ -873,8 +877,6 @@ class Ownership(unittest.TestCase):
         self.assertEqual(deps['serde_json'], '1')
 
     def test_core_is_library_and_original_executable_names_survive_once(self):
-        for name in ('viewer_web_bridge.rs', 'game_read_api.rs'):
-            self.assertTrue((ROOT / 'crates/oasis7_legacy_viewer_host/src' / name).is_file())
         if (ROOT / 'crates/oasis7/Cargo.toml').is_file():
             core = manifest('oasis7')
             self.assertIs(core['package']['autobins'], False)
@@ -1304,10 +1306,6 @@ class ExecutableOwnership(unittest.TestCase):
             (directory / 'src/lib.rs').write_text('')
             for name in names:
                 (directory / 'src/bin' / (name + '.rs')).write_text('fn main() {}')
-        for name in ('viewer_web_bridge.rs', 'game_read_api.rs'):
-            path = root / 'crates/oasis7_legacy_viewer_host/src' / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text('')
         return root
 
     def fixed(self, root):

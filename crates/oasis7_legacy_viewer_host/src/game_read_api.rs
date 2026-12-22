@@ -8,9 +8,8 @@ use oasis7_agent_api::game::{
 use oasis7_client_api::world_service as authority;
 use oasis7_client_api::world_service::ReadWorldViewRequest;
 use oasis7_client_api::world_service::{SignedReadRequest, VIEW_PATH};
-use oasis7_game_client::{WorldServiceClientError, remote_world_service::RemoteWorldServiceReader};
-pub type GameReadClient =
-    RemoteWorldServiceReader<oasis7_game_client::read_projection::WorldReadProjectionV1>;
+use oasis7_game_client::WorldServiceClientError;
+use oasis7_game_client::game_read_api::GameReadClient;
 use serde::de::IntoDeserializer;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicUsize, Ordering};

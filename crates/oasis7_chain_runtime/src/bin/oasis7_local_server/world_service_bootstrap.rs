@@ -1,10 +1,8 @@
 //! Native service preflight shared by the hosted and diagnostic Viewer.
-use oasis7_game_client::read_projection::WorldReadProjectionV1;
+pub use oasis7_game_client::game_read_api::GameReadClient as GameReader;
 use oasis7_game_client::remote_world_service::{
-    RemoteWorldServiceReader, WorldServiceAgentSignerConfig, WorldServiceClientConfig,
+    WorldServiceAgentSignerConfig, WorldServiceClientConfig,
 };
-
-pub type GameReader = RemoteWorldServiceReader<WorldReadProjectionV1>;
 
 pub struct Service {
     pub config: WorldServiceClientConfig,

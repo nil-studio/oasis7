@@ -3,7 +3,7 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
 
-use crate::game_read_api::GameReadClient;
+use oasis7_game_client::game_read_api::GameReadClient;
 use tracing::Level;
 use tungstenite::error::ProtocolError;
 use tungstenite::handshake::HandshakeError;
@@ -14,20 +14,7 @@ use tungstenite::{Error as WsError, accept};
 
 use oasis7_observability::emit_stderr_or_event;
 
-#[derive(Debug, Clone)]
-pub struct ViewerWebBridgeConfig {
-    pub bind_addr: String,
-    pub upstream_addr: String,
-}
-
-impl ViewerWebBridgeConfig {
-    pub fn new(bind_addr: impl Into<String>, upstream_addr: impl Into<String>) -> Self {
-        Self {
-            bind_addr: bind_addr.into(),
-            upstream_addr: upstream_addr.into(),
-        }
-    }
-}
+pub use oasis7_game_client::viewer_web_bridge::ViewerWebBridgeConfig;
 
 #[derive(Debug)]
 pub enum ViewerWebBridgeError {
@@ -63,43 +50,7 @@ impl ViewerWebBridge {
     }
 
     pub fn with_game_read_api(mut self, client: GameReadClient) -> Result<Self, String> {
-        let bind: std::net::SocketAddr = self
-            .config
-            .bind_addr
-            .parse()
-            .map_err(|_| "Game API bootstrap requires a loopback IP bind")?;
-        if !bind.ip().is_loopback() {
-            return Err("Game API bootstrap requires a loopback IP bind".into());
-        }
-        let endpoint = url::Url::parse(&client.config().endpoint)
-            .map_err(|_| "invalid World Service endpoint")?;
-        if endpoint.scheme() != "https"
-            && !endpoint.host_str().is_some_and(|host| {
-                host.trim_matches(['[', ']'])
-                    .parse::<std::net::IpAddr>()
-                    .is_ok_and(|ip| ip.is_loopback())
-            })
-        {
-            return Err("Game API World Service requires HTTPS or a loopback IP endpoint".into());
-        }
-        let safe_id = |id: &str| {
-            !id.is_empty()
-                && id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-_.~".contains(&b))
-        };
-        if !safe_id(&client.config().expected_world.world_id)
-            || !client
-                .config()
-                .scope_id
-                .strip_prefix("agent:")
-                .is_some_and(safe_id)
-        {
-            return Err(
-                "Game API bootstrap requires URI-safe world/Agent identifiers and an agent scope"
-                    .into(),
-            );
-        }
+        self.config.validate_game_reader(&client)?;
         self.game_read_client = Some(client);
         self.game_read_enabled = true;
         Ok(self)
