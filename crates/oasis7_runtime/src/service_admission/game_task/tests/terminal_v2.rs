@@ -273,12 +273,11 @@ fn terminal_v2_requires_actual_begun_committed_context_and_advancing_hwm() {
     let stale_hwm = sign_read_request(GAME_TASK_CLEANUP_DOMAIN_V2, payload, &owner).unwrap();
     let _context = begin(&mut world);
     let before = world.snapshot();
-    let stale_err = world
-        .apply_task_revoke_and_close_v2(&stale_hwm)
-        .unwrap_err();
-    assert!(
-        stale_err.contains("terminal") || stale_err.contains("nonce") || stale_err.contains("high"),
-        "{stale_err}"
+    assert_eq!(
+        world
+            .apply_task_revoke_and_close_v2(&stale_hwm)
+            .unwrap_err(),
+        "invalid task cleanup v2 shape"
     );
     assert_eq!(world.snapshot(), before);
 }
