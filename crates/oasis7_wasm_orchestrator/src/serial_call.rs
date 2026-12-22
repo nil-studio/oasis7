@@ -283,6 +283,24 @@ impl<'a> SerialCallSite<'a> {
         A: CanonicalCborAllocator,
         C: FnMut() -> bool,
     {
+        self.prepare_with_sizing_span(batch, inputs, context, cancellation, || ())
+    }
+
+    /// Use a caller-owned diagnostic guard around the full request sizing pass.
+    /// The observer receives no request data and cannot supply a length.
+    /// The ordinary path uses a zero-sized guard with no clock or shared state.
+    pub fn prepare_with_sizing_span<A, C, S>(
+        &self,
+        batch: BatchRange,
+        inputs: &[&[u64]],
+        context: &mut CanonicalCborStreamContextV1<'_, A, C>,
+        cancellation: &mut dyn CancellationPort,
+        begin_sizing: impl FnOnce() -> S,
+    ) -> Result<PreparedSerialCall<'a>, PortError>
+    where
+        A: CanonicalCborAllocator,
+        C: FnMut() -> bool,
+    {
         cancellation.check()?;
         let rows = self.validate(batch, inputs)?;
         let input = self.input(batch, inputs, rows, cancellation)?;
@@ -300,9 +318,11 @@ impl<'a> SerialCallSite<'a> {
             limits: input.ctx.limits,
             wasm_bytes: self.wasm.clone(),
         };
+        let sizing = begin_sizing();
         let request_bytes = stream_canonical_cbor_v1(&request, context, &mut io::sink())
             .map_err(stream_error)?
             .encoded_bytes;
+        drop(sizing);
         if request_bytes > self.effective.request_bytes {
             return Err(PortError::Limit);
         }
