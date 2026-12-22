@@ -3106,6 +3106,93 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Retire only after capability boundary or dependency isolation is migrated and verified."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_client_cli",
+          "crates/oasis7_client_cli/Cargo.toml",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "dev",
+          "cfg(unix)",
+          "oasis7_legacy_viewer_host",
+          "test_tier_required"
+        ],
+        "state": "pending",
+        "reason": "Scope oasis7_legacy_viewer_host test_tier_required dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10487,
+        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_client_cli",
+          "crates/oasis7_client_cli/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "dev",
+          "cfg(unix)",
+          "oasis7_world_service",
+          "wasmtime"
+        ],
+        "state": "pending",
+        "reason": "Scope oasis7_world_service wasmtime dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10487,
+        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_client_cli",
+          "crates/oasis7_client_cli/Cargo.toml",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "dev",
+          "cfg(unix)",
+          "oasis7_legacy_viewer_host"
+        ],
+        "state": "pending",
+        "reason": "Scope oasis7_legacy_viewer_host default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10487,
+        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_client_cli",
+          "crates/oasis7_client_cli/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(unix)",
+          "oasis7_runtime"
+        ],
+        "state": "pending",
+        "reason": "Scope oasis7_runtime default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10487,
+        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_client_cli",
+          "crates/oasis7_client_cli/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "dev",
+          "cfg(unix)",
+          "oasis7_world_service"
+        ],
+        "state": "pending",
+        "reason": "Scope oasis7_world_service default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10487,
+        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
       }
     ]
   },
@@ -3414,7 +3501,7 @@
     },
     {
       "key": "world-state",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_state",
@@ -3562,7 +3649,7 @@
     },
     {
       "key": "world-projection",
-      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
       "roots": [
         {
           "name": "oasis7_world_projection",
@@ -3675,7 +3762,7 @@
     },
     {
       "key": "runtime",
-      "upstream": "doc/world-runtime/design.md#实现边界与共享值所有权",
+      "upstream": "doc/world-runtime/design.md#\u5b9e\u73b0\u8fb9\u754c\u4e0e\u5171\u4eab\u503c\u6240\u6709\u6743",
       "roots": [
         {
           "name": "oasis7_runtime",
@@ -3824,7 +3911,7 @@
     },
     {
       "key": "launcher-backend",
-      "upstream": "doc/world-runtime/design.md#1-设计定位",
+      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
       "roots": [
         {
           "name": "oasis7_launcher_backend",
@@ -3895,7 +3982,7 @@
     },
     {
       "key": "protocol-tools",
-      "upstream": "doc/world-runtime/design.md#1-设计定位",
+      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
       "roots": [
         {
           "name": "oasis7_protocol_tools",
@@ -3972,7 +4059,7 @@
           "default_features": false,
           "features": [],
           "purpose": "signed Runtime interoperability",
-          "upstream": "doc/world-runtime/design.md#1-设计定位",
+          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -3995,7 +4082,7 @@
           "default_features": false,
           "features": [],
           "purpose": "native consensus payload signature interoperability",
-          "upstream": "doc/world-runtime/design.md#1-设计定位",
+          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
           "kind": "dev",
           "target": "host",
           "profiles": [
