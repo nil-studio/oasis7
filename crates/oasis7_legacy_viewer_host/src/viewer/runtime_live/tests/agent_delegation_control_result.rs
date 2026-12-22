@@ -40,6 +40,9 @@ fn sign(
 #[test]
 fn delegation_runtime_outcomes_and_viewer_responses_share_signed_vectors() {
     let _lock = lock_test_llm_env();
+    let (mut server, agent, public, private) = owner_server(141);
+    let base_world = server.world.clone();
+    let base_nonces = server.llm_sidecar.player_auth_last_nonce.clone();
     // Independent expected codes/dispositions keep two consumers from simply
     // agreeing on the same incorrect domain decision.
     for case in [
@@ -57,7 +60,8 @@ fn delegation_runtime_outcomes_and_viewer_responses_share_signed_vectors() {
         "exact-revoke",
     ] {
         for old_nonce in [false, true] {
-            let (mut server, agent, public, private) = owner_server(141);
+            server.world = base_world.clone();
+            server.llm_sidecar.player_auth_last_nonce = base_nonces.clone();
             let mut command = install_command(&server, &agent);
             if matches!(case, "revoked-install" | "exact-revoke") {
                 let revoke = sign(

@@ -43,7 +43,7 @@ fn exact_success_reused_only_inside_outer_synchronous_scope() {
         verify_owner_signature_strict(DOMAIN, &value, &public(&key), &sig).unwrap();
         Err(())
     });
-    assert!(result.is_err());
+    assert_private_goal_memo_err(result, "result");
     assert_eq!(count(), 0);
     let panicked = std::panic::catch_unwind(|| {
         with_owner_signature_verification_batch(|| {
@@ -51,7 +51,7 @@ fn exact_success_reused_only_inside_outer_synchronous_scope() {
             panic!("test unwind");
         })
     });
-    assert!(panicked.is_err());
+    assert_private_goal_memo_err(panicked, "panicked");
     assert_eq!(count(), 0);
     with_owner_signature_verification_batch(|| assert_eq!(count(), 0));
 }
@@ -65,30 +65,36 @@ fn full_message_domain_key_signature_and_strict_failures_are_not_conflated() {
         verify_owner_signature_strict(DOMAIN, &value, &public(&key), &sig).unwrap();
         let changed = serde_json::json!({"private":"b"});
         for _ in 0..2 {
-            assert!(verify_owner_signature_strict(DOMAIN, &changed, &public(&key), &sig).is_err());
-            assert!(
-                verify_owner_signature_strict("different-domain", &value, &public(&key), &sig)
-                    .is_err()
+            assert_private_goal_memo_err(
+                verify_owner_signature_strict(DOMAIN, &changed, &public(&key), &sig),
+                "verify_owner_signature_strict(DOMAIN, &changed, &public(&key), &sig)",
             );
-            assert!(verify_owner_signature_strict(DOMAIN, &value, &public(&other), &sig).is_err());
+            assert_private_goal_memo_err(
+                verify_owner_signature_strict("different-domain", &value, &public(&key), &sig),
+                "verify_owner_signature_strict(\"different-domain\", &value, &public(&key),",
+            );
+            assert_private_goal_memo_err(
+                verify_owner_signature_strict(DOMAIN, &value, &public(&other), &sig),
+                "verify_owner_signature_strict(DOMAIN, &value, &public(&other), &sig)",
+            );
             let mut changed_signature = hex::decode(&sig).unwrap();
             changed_signature[0] ^= 1;
-            assert!(
+            assert_private_goal_memo_err(
                 verify_owner_signature_strict(
                     DOMAIN,
                     &value,
                     &public(&key),
-                    &hex::encode(changed_signature)
-                )
-                .is_err()
+                    &hex::encode(changed_signature),
+                ),
+                "verify_owner_signature_strict( DOMAIN, &value, &public(&key), &hex::enco",
             );
-            assert!(
-                verify_owner_signature_strict(DOMAIN, &value, &"00".repeat(32), &"00".repeat(64))
-                    .is_err()
+            assert_private_goal_memo_err(
+                verify_owner_signature_strict(DOMAIN, &value, &"00".repeat(32), &"00".repeat(64)),
+                "verify_owner_signature_strict(DOMAIN, &value, &\"00\".repeat(32), &\"00\".re",
             );
-            assert!(
-                verify_owner_signature_strict(DOMAIN, &value, &public(&key), &"00".repeat(64))
-                    .is_err()
+            assert_private_goal_memo_err(
+                verify_owner_signature_strict(DOMAIN, &value, &public(&key), &"00".repeat(64)),
+                "verify_owner_signature_strict(DOMAIN, &value, &public(&key), &\"00\".repea",
             );
         }
         assert_eq!(count(), 1);
@@ -118,14 +124,14 @@ fn tuple_and_byte_capacity_fall_back_to_actual_strict_verification() {
         }
         assert!(!cached(&key, DOMAIN, &v, &sig));
         assert_eq!(count(), MAX_TUPLES);
-        assert!(
+        assert_private_goal_memo_err(
             verify_owner_signature_strict(
                 DOMAIN,
                 &serde_json::json!({"i":MAX_TUPLES+1}),
                 &public(&key),
-                &sig
-            )
-            .is_err()
+                &sig,
+            ),
+            "verify_owner_signature_strict( DOMAIN, &serde_json::json!({\"i\":MAX_TUPLE",
         );
     });
     with_owner_signature_verification_batch(|| {
@@ -153,7 +159,10 @@ fn metrics_separate_memo_success_from_real_crypto_attempts() {
         }
         let changed = serde_json::json!({"private":"changed"});
         for _ in 0..2 {
-            assert!(verify_owner_signature_strict(DOMAIN, &changed, &public(&key), &sig).is_err());
+            assert_private_goal_memo_err(
+                verify_owner_signature_strict(DOMAIN, &changed, &public(&key), &sig),
+                "verify_owner_signature_strict(DOMAIN, &changed, &public(&key), &sig)",
+            );
         }
     });
     let s = take_summary();
@@ -171,4 +180,17 @@ fn metrics_separate_memo_success_from_real_crypto_attempts() {
     verify_owner_signature_strict(DOMAIN, &v, &public(&key), &sig).unwrap();
     let s = take_summary();
     assert_eq!((s.strict_attempts, s.memo_hits), (1, 0));
+}
+
+fn assert_private_goal_memo_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected private goal signature memo rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

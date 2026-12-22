@@ -98,7 +98,10 @@ fn the_first_grant_needs_both_signers_and_replays_only_the_same_request() {
     let binding = observed(s, t, PATH, json!({}), json!({"status":"unknown"})).unwrap();
     assert_eq!(binding["reservation_generation"], "1");
     assert_eq!(binding["can_create_owner"], false);
-    assert!(vacant(s, t, AUTHORIZE, completion(3, 8, "1")).is_err());
+    assert_participant_reservation_err(
+        vacant(s, t, AUTHORIZE, completion(3, 8, "1")),
+        "vacant(s, t, AUTHORIZE, completion(3, 8, \"1\"))",
+    );
     for action in ["reserve", "reserve", "resume"] {
         let result = vacant(s, t, RESERVE, proof(action, 3, "1", "")).unwrap();
         assert_eq!(result["status"], "reserved");
@@ -109,10 +112,19 @@ fn the_first_grant_needs_both_signers_and_replays_only_the_same_request() {
     assert!(binding.get("reservation_generation").is_none());
     assert_eq!(binding["state"]["client_operation_id"], "ab".repeat(32));
     for action in ["reserve", "resume", "cancel"] {
-        assert!(vacant(s, t, RESERVE, proof(action, 4, "1", "")).is_err());
+        assert_participant_reservation_err(
+            vacant(s, t, RESERVE, proof(action, 4, "1", "")),
+            "vacant(s, t, RESERVE, proof(action, 4, \"1\", \"\"))",
+        );
     }
-    assert!(vacant(s, t, AUTHORIZE, completion(4, 8, "1")).is_err());
-    assert!(vacant(s, t, AUTHORIZE, json!(owner(8, &"ab".repeat(32)))).is_err());
+    assert_participant_reservation_err(
+        vacant(s, t, AUTHORIZE, completion(4, 8, "1")),
+        "vacant(s, t, AUTHORIZE, completion(4, 8, \"1\"))",
+    );
+    assert_participant_reservation_err(
+        vacant(s, t, AUTHORIZE, json!(owner(8, &"ab".repeat(32)))),
+        "vacant(s, t, AUTHORIZE, json!(owner(8, &\"ab\".repeat(32))))",
+    );
     for _ in 0..2 {
         let result = vacant(s, t, AUTHORIZE, completion(3, 8, "1")).unwrap();
         assert_eq!(result["phase"], "participant_authorized");
@@ -121,8 +133,14 @@ fn the_first_grant_needs_both_signers_and_replays_only_the_same_request() {
             owner(8, "op").subject_public_key
         );
     }
-    assert!(vacant(s, t, AUTHORIZE, completion(3, 7, "1")).is_err());
-    assert!(vacant(s, t, RESERVE, proof("cancel", 3, "1", "")).is_err());
+    assert_participant_reservation_err(
+        vacant(s, t, AUTHORIZE, completion(3, 7, "1")),
+        "vacant(s, t, AUTHORIZE, completion(3, 7, \"1\"))",
+    );
+    assert_participant_reservation_err(
+        vacant(s, t, RESERVE, proof("cancel", 3, "1", "")),
+        "vacant(s, t, RESERVE, proof(\"cancel\", 3, \"1\", \"\"))",
+    );
 }
 
 #[test]
@@ -134,9 +152,15 @@ fn cancelling_requires_the_original_applicant_and_does_not_reopen_old_proofs() {
     let result = vacant(s, t, RESERVE, proof("cancel", 3, "1", "")).unwrap();
     assert_eq!(result["generation"], "2");
     assert_eq!(result["can_create_owner"], false);
-    assert!(vacant(s, t, RESERVE, proof("reserve", 3, "1", "")).is_err());
+    assert_participant_reservation_err(
+        vacant(s, t, RESERVE, proof("reserve", 3, "1", "")),
+        "vacant(s, t, RESERVE, proof(\"reserve\", 3, \"1\", \"\"))",
+    );
     vacant(s, t, RESERVE, proof("reserve", 4, "2", "")).unwrap();
-    assert!(vacant(s, t, AUTHORIZE, completion(3, 8, "1")).is_err());
+    assert_participant_reservation_err(
+        vacant(s, t, AUTHORIZE, completion(3, 8, "1")),
+        "vacant(s, t, AUTHORIZE, completion(3, 8, \"1\"))",
+    );
     vacant(s, t, AUTHORIZE, completion(4, 8, "2")).unwrap();
 }
 
@@ -147,10 +171,19 @@ fn a_closed_registry_still_allows_only_the_bound_owner_without_a_reservation() {
     let state = json!({"status":"bound","agent_id":"agent-1",
         "owner_key_digest":participant_owner_key_digest(&owner(8,"op").subject_public_key).unwrap(),
         "owner_generation":"1","control_generation":"0"});
-    assert!(observed(s, t, AUTHORIZE, json!(owner(7, "op")), state.clone()).is_err());
+    assert_participant_reservation_err(
+        observed(s, t, AUTHORIZE, json!(owner(7, "op")), state.clone()),
+        "observed(s, t, AUTHORIZE, json!(owner(7, \"op\")), state.clone())",
+    );
     observed(s, t, AUTHORIZE, json!(owner(8, "op")), state.clone()).unwrap();
-    assert!(observed(s, t, RESERVE, proof("reserve", 3, "1", ""), state).is_err());
-    assert!(vacant(s, t, RESERVE, proof("reserve", 3, "1", "")).is_err());
+    assert_participant_reservation_err(
+        observed(s, t, RESERVE, proof("reserve", 3, "1", ""), state),
+        "observed(s, t, RESERVE, proof(\"reserve\", 3, \"1\", \"\"), state)",
+    );
+    assert_participant_reservation_err(
+        vacant(s, t, RESERVE, proof("reserve", 3, "1", "")),
+        "vacant(s, t, RESERVE, proof(\"reserve\", 3, \"1\", \"\"))",
+    );
 }
 
 #[test]
@@ -192,7 +225,10 @@ fn no_exclusive_source_or_policy_pin_means_no_offer_or_first_grant() {
     let (s, t) = (&mut f.service, f.token.as_str());
     let binding = observed(s, t, PATH, json!({}), json!({"status":"unknown"})).unwrap();
     assert!(binding.get("reservation_generation").is_none());
-    assert!(vacant(s, t, RESERVE, proof("reserve", 3, "1", "")).is_err());
+    assert_participant_reservation_err(
+        vacant(s, t, RESERVE, proof("reserve", 3, "1", "")),
+        "vacant(s, t, RESERVE, proof(\"reserve\", 3, \"1\", \"\"))",
+    );
     start(s);
     let server = configure(s, |_| {});
     s.participant_entry.as_mut().unwrap().first_owner_generation = Some(9);
@@ -201,9 +237,15 @@ fn no_exclusive_source_or_policy_pin_means_no_offer_or_first_grant() {
     );
     server.join().unwrap();
     let server = configure(s, |_| {});
-    assert!(authorize(s, t, &owner(8, "op")).is_err());
+    assert_participant_reservation_err(
+        authorize(s, t, &owner(8, "op")),
+        "authorize(s, t, &owner(8, \"op\"))",
+    );
     server.join().unwrap();
-    assert!(post(s, t, RESERVE, proof("reserve", 3, "1", "")).is_err());
+    assert_participant_reservation_err(
+        post(s, t, RESERVE, proof("reserve", 3, "1", "")),
+        "post(s, t, RESERVE, proof(\"reserve\", 3, \"1\", \"\"))",
+    );
 }
 
 #[test]
@@ -234,24 +276,33 @@ fn exclusive_mode_requires_one_dedicated_key_and_two_matching_pins() {
         Some(9)
     );
     for generation in ["", "0", "09", "+9", " 9", "18446744073709551616"] {
-        assert!(exclusive(91, Some(pin(91)), generation).is_err());
+        assert_participant_reservation_err(
+            exclusive(91, Some(pin(91)), generation),
+            "exclusive(91, Some(pin(91)), generation)",
+        );
     }
-    assert!(exclusive(91, None, "9").is_err());
-    assert!(exclusive(91, Some(pin(92)), "9").is_err());
-    assert!(exclusive(90, Some(pin(90)), "9").is_err());
-    assert!(
-        ParticipantEntry::with_issuer(trust(), None, Some(secret(91)), Some(pin(91)), None)
-            .is_err()
+    assert_participant_reservation_err(exclusive(91, None, "9"), "exclusive(91, None, \"9\")");
+    assert_participant_reservation_err(
+        exclusive(91, Some(pin(92)), "9"),
+        "exclusive(91, Some(pin(92)), \"9\")",
     );
-    assert!(
+    assert_participant_reservation_err(
+        exclusive(90, Some(pin(90)), "9"),
+        "exclusive(90, Some(pin(90)), \"9\")",
+    );
+    assert_participant_reservation_err(
+        ParticipantEntry::with_issuer(trust(), None, Some(secret(91)), Some(pin(91)), None),
+        "ParticipantEntry::with_issuer(trust(), None, Some(secret(91)), Some(pin(",
+    );
+    assert_participant_reservation_err(
         ParticipantEntry::with_issuer(
             trust(),
             Some(secret(92)),
             Some(secret(91)),
             Some(pin(91)),
-            Some("9".into())
-        )
-        .is_err()
+            Some("9".into()),
+        ),
+        "ParticipantEntry::with_issuer( trust(), Some(secret(92)), Some(secret(91",
     );
 }
 
@@ -289,7 +340,10 @@ fn stale_or_untrusted_slot_replies_do_not_reserve_or_sign() {
                 field != "closed",
             );
             s.participant_entry.as_mut().unwrap().first_owner_generation = Some(9);
-            assert!(post(s, t, path, body.clone()).is_err(), "{field}");
+            assert_participant_reservation_err(
+                post(s, t, path, body.clone()),
+                &format!("case {field}"),
+            );
             server.join().unwrap();
         }
         if path == RESERVE {
@@ -299,4 +353,17 @@ fn stale_or_untrusted_slot_replies_do_not_reserve_or_sign() {
         }
     }
     vacant(s, t, RESERVE, proof("cancel", 3, "2", "")).unwrap();
+}
+
+fn assert_participant_reservation_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected participant reservation rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

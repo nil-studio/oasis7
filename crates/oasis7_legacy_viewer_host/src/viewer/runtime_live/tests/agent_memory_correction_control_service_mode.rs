@@ -146,14 +146,20 @@ fn signed_runtime_agency_controls_fail_closed_in_service_mode_and_preserve_offli
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let _provider = OfflineProviderFixture::start();
+    let (mut server, agent_id, public_key, private_key) = owner_server_with_config(
+        117,
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    );
+    let base_world = server.world.clone();
+    let base_nonces = server.llm_sidecar.player_auth_last_nonce.clone();
     // A service view remains a projection after it has been authenticated.
     for has_verified_view in [false, true] {
         for operation_index in 0..4 {
-            let (mut server, agent_id, public_key, private_key) = owner_server_with_config(
-                117,
-                ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                    .with_decision_mode(ViewerLiveDecisionMode::Llm),
-            );
+            server.world = base_world.clone();
+            server.llm_sidecar.player_auth_last_nonce = base_nonces.clone();
+            server.config.world_service = None;
+            server.verified_world_view = None;
             let command = runtime_commands(&server, &agent_id).remove(operation_index);
             server.config.world_service = Some(super::super::mock_http::test_world_service_config(
                 "http://127.0.0.1:1",

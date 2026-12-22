@@ -39,20 +39,33 @@ fn node_bigint_vector_preserves_numeric_cbor_and_the_existing_signature() {
     ] {
         let mut changed = serde_json::to_value(&signed).unwrap();
         changed["request"]["nonce"] = nonce;
-        assert!(
-            decode_control::<AuthorityRequest>(&serde_json::to_vec(&changed).unwrap()).is_err()
+        assert_orthogonal_control_err(
+            decode_control::<AuthorityRequest>(&serde_json::to_vec(&changed).unwrap()),
+            "decode_control::<AuthorityRequest>(&serde_json::to_vec(&changed).unwrap(",
         );
     }
     let text = String::from_utf8(raw).unwrap();
     let duplicate = text.replacen("\"nonce\":", "\"nonce\":\"1\",\"nonce\":", 1);
-    assert!(decode_control::<AuthorityRequest>(duplicate.as_bytes()).is_err());
+    assert_orthogonal_control_err(
+        decode_control::<AuthorityRequest>(duplicate.as_bytes()),
+        "decode_control::<AuthorityRequest>(duplicate.as_bytes())",
+    );
     let mut changed = serde_json::to_value(&signed).unwrap();
     changed["extra"] = true.into();
-    assert!(decode_control::<AuthorityRequest>(&serde_json::to_vec(&changed).unwrap()).is_err());
+    assert_orthogonal_control_err(
+        decode_control::<AuthorityRequest>(&serde_json::to_vec(&changed).unwrap()),
+        "decode_control::<AuthorityRequest>(&serde_json::to_vec(&changed).unwrap(",
+    );
     changed.as_object_mut().unwrap().remove("extra");
     changed["request"]["extra"] = true.into();
-    assert!(decode_control::<AuthorityRequest>(&serde_json::to_vec(&changed).unwrap()).is_err());
-    assert!(decode_control::<AuthorityRequest>(&vec![b' '; 4097]).is_err());
+    assert_orthogonal_control_err(
+        decode_control::<AuthorityRequest>(&serde_json::to_vec(&changed).unwrap()),
+        "decode_control::<AuthorityRequest>(&serde_json::to_vec(&changed).unwrap(",
+    );
+    assert_orthogonal_control_err(
+        decode_control::<AuthorityRequest>(&vec![b' '; 4097]),
+        "decode_control::<AuthorityRequest>(&vec![b' '; 4097])",
+    );
 }
 
 #[test]
@@ -126,7 +139,10 @@ fn signed_owner_view_preserves_negative_and_large_resource_balances() {
     let mut replaced = cert.clone();
     replaced.expires_at_tick += 1;
     replaced.sign(&master).unwrap();
-    assert!(verify_session_view(&raw, &replaced, &encoded, &world, &key).is_err());
+    assert_orthogonal_control_err(
+        verify_session_view(&raw, &replaced, &encoded, &world, &key),
+        "verify_session_view(&raw, &replaced, &encoded, &world, &key)",
+    );
     // A service signature alone cannot authorize another master or a different session.
     for change in [
         |p: &mut SessionView| p.request.actor_pubkey[0] ^= 1,
@@ -147,27 +163,40 @@ fn signed_owner_view_preserves_negative_and_large_resource_balances() {
             &hex::encode([7; 32]),
         )
         .unwrap();
-        assert!(
+        assert_orthogonal_control_err(
             verify_session_view(
                 &original,
                 &cert,
                 &serde_json::to_vec(&response).unwrap(),
                 &world,
-                &key
-            )
-            .is_err()
+                &key,
+            ),
+            "verify_session_view( &original, &cert, &serde_json::to_vec(&response).un",
         );
     }
     let mut altered = signed;
     altered.payload.electricity.0 = 3;
-    assert!(
+    assert_orthogonal_control_err(
         verify_session_view(
             &raw,
             &cert,
             &serde_json::to_vec(&altered).unwrap(),
             &world,
-            &key
-        )
-        .is_err()
+            &key,
+        ),
+        "verify_session_view( &raw, &cert, &serde_json::to_vec(&altered).unwrap()",
+    );
+}
+
+fn assert_orthogonal_control_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected orthogonal control rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
     );
 }

@@ -4,20 +4,17 @@ use super::*;
 fn runtime_gameplay_actions_enable_assembler_recipes_at_runtime_power_boundaries() {
     let _guard = lock_test_llm_env();
     struct PowerBoundaryCase<'a> {
-        seed: u8,
         action_id: &'a str,
         materials: &'a [(&'a str, i64)],
         exact_power: i64,
     }
     let cases = [
         PowerBoundaryCase {
-            seed: 52,
             action_id: crate::viewer::ACTION_SCHEDULE_ASSEMBLER_MOTOR_MK1,
             materials: &[("gear", 4), ("copper_wire", 6), ("hardware_part", 1)],
             exact_power: 14,
         },
         PowerBoundaryCase {
-            seed: 53,
             action_id: crate::viewer::ACTION_SCHEDULE_ASSEMBLER_LOGISTICS_DRONE,
             materials: &[
                 ("motor_mk1", 2),
@@ -29,30 +26,33 @@ fn runtime_gameplay_actions_enable_assembler_recipes_at_runtime_power_boundaries
         },
     ];
 
+    let (mut server, agent_id, public_key, private_key) =
+        setup_runtime_industrial_gameplay_session(52);
+    build_first_smelter_via_gameplay_action(
+        &mut server,
+        agent_id.as_str(),
+        public_key.as_str(),
+        private_key.as_str(),
+        52,
+    );
+    settle_one_smelter_iron_ingot_job(
+        &mut server,
+        agent_id.as_str(),
+        public_key.as_str(),
+        private_key.as_str(),
+        53,
+    );
+    build_first_assembler_via_gameplay_action(
+        &mut server,
+        agent_id.as_str(),
+        public_key.as_str(),
+        private_key.as_str(),
+        62,
+    );
+    let base_world = server.world.clone();
+
     for case in cases {
-        let (mut server, agent_id, public_key, private_key) =
-            setup_runtime_industrial_gameplay_session(case.seed);
-        build_first_smelter_via_gameplay_action(
-            &mut server,
-            agent_id.as_str(),
-            public_key.as_str(),
-            private_key.as_str(),
-            u64::from(case.seed),
-        );
-        settle_one_smelter_iron_ingot_job(
-            &mut server,
-            agent_id.as_str(),
-            public_key.as_str(),
-            private_key.as_str(),
-            u64::from(case.seed) + 1,
-        );
-        build_first_assembler_via_gameplay_action(
-            &mut server,
-            agent_id.as_str(),
-            public_key.as_str(),
-            private_key.as_str(),
-            u64::from(case.seed) + 10,
-        );
+        server.world = base_world.clone();
         seed_assembler_site_materials(&mut server, case.materials);
 
         server
