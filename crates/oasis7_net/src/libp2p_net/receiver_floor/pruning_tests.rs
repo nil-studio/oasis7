@@ -296,7 +296,7 @@ fn pruned_peer_cannot_resurrect_stale_records_tombstone_or_v1() {
     // Clock evaluation at trusted_now rejects it as expired!
     let clock = super::super::peer_record_time::DiscoveryClock::default();
     let clock_check = clock.check_at(&signed_live.record, trusted_now, std::time::Instant::now());
-    assert_receiver_floor_pruning_err(clock_check, "clock_check");
+    assert_receiver_floor_pruning_err(&clock_check, "clock_check");
     assert!(format!("{clock_check:?}").contains("record expired"));
 
     // Replay of old tombstone at base_time:
@@ -315,7 +315,7 @@ fn pruned_peer_cannot_resurrect_stale_records_tombstone_or_v1() {
     )
     .unwrap();
     let tombstone_clock = clock.check_at(&tombstone.record, trusted_now, std::time::Instant::now());
-    assert_receiver_floor_pruning_err(tombstone_clock, "tombstone_clock");
+    assert_receiver_floor_pruning_err(&tombstone_clock, "tombstone_clock");
     assert!(format!("{tombstone_clock:?}").contains("record expired"));
 
     // Replay of old V1 record at base_time:
@@ -324,7 +324,7 @@ fn pruned_peer_cannot_resurrect_stale_records_tombstone_or_v1() {
     v1_rec.ttl_ms = 60_000;
     let v1 = super::super::peer_record::sign_peer_record(&v1_rec, &key).unwrap();
     let v1_clock = clock.check_at(&v1.record, trusted_now, std::time::Instant::now());
-    assert_receiver_floor_pruning_err(v1_clock, "v1_clock");
+    assert_receiver_floor_pruning_err(&v1_clock, "v1_clock");
     assert!(format!("{v1_clock:?}").contains("record expired"));
 }
 
@@ -447,11 +447,11 @@ fn pruning_respects_superseded_records_maximum_expiry_even_with_lower_timestamp_
     // Replaying sequence 1 MUST be rejected by preflight and admission because it expired
     // before the receiver pruning watermark.
     assert_receiver_floor_pruning_err(
-        receiver.preflight_record(&signed1),
+        &receiver.preflight_record(&signed1),
         "receiver.preflight_record(&signed1)",
     );
     assert_receiver_floor_pruning_err(
-        receiver.admit_serialized(&signed1),
+        &receiver.admit_serialized(&signed1),
         "receiver.admit_serialized(&signed1)",
     );
 }
@@ -497,7 +497,7 @@ fn pruning_watermark_persists_across_restart_and_rejects_resurrection_under_skew
 
     // Trusted time moving backward relative to the persisted watermark MUST be rejected
     assert_receiver_floor_pruning_err(
-        reopened.prune_floors(4_000_000, &BTreeSet::new()),
+        &reopened.prune_floors(4_000_000, &BTreeSet::new()),
         "reopened.prune_floors(4_000_000, &BTreeSet::new())",
     );
 
@@ -516,11 +516,11 @@ fn pruning_watermark_persists_across_restart_and_rejects_resurrection_under_skew
     )
     .unwrap();
     assert_receiver_floor_pruning_err(
-        reopened.preflight_record(&old_signed),
+        &reopened.preflight_record(&old_signed),
         "reopened.preflight_record(&old_signed)",
     );
     assert_receiver_floor_pruning_err(
-        reopened.admit_serialized(&old_signed),
+        &reopened.admit_serialized(&old_signed),
         "reopened.admit_serialized(&old_signed)",
     );
 
@@ -1048,7 +1048,7 @@ fn legacy_missing_admission_bound_must_retain_floor_after_reopen() {
 
 #[allow(dead_code)]
 fn assert_receiver_floor_pruning_err<T, E: std::fmt::Debug>(
-    result: std::result::Result<T, E>,
+    result: &std::result::Result<T, E>,
     context: &str,
 ) {
     let Err(err) = result else {
