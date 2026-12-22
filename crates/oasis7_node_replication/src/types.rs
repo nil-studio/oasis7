@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -6,23 +6,30 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use oasis7_distfs_feedback::FeedbackStoreConfig;
+#[cfg(test)]
 use oasis7_proto::distributed_dht::{PeerDeploymentMode, PeerNodeRole, PeerReachabilityClass};
+#[cfg(test)]
 use oasis7_proto::distributed_net::{NetworkLane, NetworkLaneOperation};
 
 use crate::pos_validation::validate_pos_config;
-use crate::types_consensus::{
-    NodeConsensusMisbehaviorEvidenceSnapshot, NodeConsensusSlashingIntentSnapshot,
-    NodeConsensusSlashingReceiptSnapshot, NodeValidatorStakeProofSnapshot,
-};
-use crate::{
-    NodeConsensusAction, NodeConsensusProgressObserverError, NodeError, NodeReplicationConfig,
-};
+use crate::{NodeError, NodeReplicationConfig};
 
 mod main_token_controller_binding;
+mod network_policy;
 mod node_config_flags;
+mod snapshots;
 
 pub use main_token_controller_binding::{
     NodeMainTokenControllerBindingConfig, NodeMainTokenControllerSignerPolicy,
+};
+pub use network_policy::{
+    NodeAutoNatStatus, NodeHolePunchViability, NodeNetworkPolicy, NodePublicPortReachability,
+    NodeReachabilityAutoDetection, NodeUserMode, NodeUserModeRecommendation,
+};
+pub use snapshots::{
+    NodeCommittedActionBatch, NodeConsensusSnapshot, NodeFinalityLatencySnapshot,
+    NodePeerCommittedHead, NodePendingConsensusActionsSnapshot, NodePendingProposalSnapshot,
+    NodeReplicationGapSyncRouteSnapshot, NodeSnapshot,
 };
 
 const DEFAULT_MAX_PENDING_CONSENSUS_ACTIONS: usize = 4096;
@@ -45,403 +52,6 @@ pub enum NodeRole {
     Sequencer,
     Storage,
     Observer,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NodeNetworkPolicy {
-    pub deployment_mode: PeerDeploymentMode,
-    pub node_role_claim: PeerNodeRole,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NodeUserMode {
-    AutoJoin,
-    PrivateSafe,
-    PublicEntry,
-}
-
-impl NodeUserMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::AutoJoin => "auto_join",
-            Self::PrivateSafe => "private_safe",
-            Self::PublicEntry => "public_entry",
-        }
-    }
-}
-
-impl fmt::Display for NodeUserMode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl FromStr for NodeUserMode {
-    type Err = String;
-
-    fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "auto_join" => Ok(Self::AutoJoin),
-            "private_safe" => Ok(Self::PrivateSafe),
-            "public_entry" => Ok(Self::PublicEntry),
-            _ => Err(
-                "p2p user mode must be one of: auto_join, private_safe, public_entry".to_string(),
-            ),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NodeHolePunchViability {
-    Unknown,
-    Viable,
-    Blocked,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NodeAutoNatStatus {
-    Unknown,
-    Public,
-    Private,
-}
-
-impl NodeAutoNatStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Unknown => "unknown",
-            Self::Public => "public",
-            Self::Private => "private",
-        }
-    }
-}
-
-impl fmt::Display for NodeAutoNatStatus {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl FromStr for NodeAutoNatStatus {
-    type Err = String;
-
-    fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "unknown" => Ok(Self::Unknown),
-            "public" => Ok(Self::Public),
-            "private" => Ok(Self::Private),
-            _ => Err("autonat status must be one of: unknown, public, private".to_string()),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NodePublicPortReachability {
-    Unknown,
-    Reachable,
-    Unreachable,
-}
-
-impl NodePublicPortReachability {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Unknown => "unknown",
-            Self::Reachable => "reachable",
-            Self::Unreachable => "unreachable",
-        }
-    }
-}
-
-impl fmt::Display for NodePublicPortReachability {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl FromStr for NodePublicPortReachability {
-    type Err = String;
-
-    fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "unknown" => Ok(Self::Unknown),
-            "reachable" => Ok(Self::Reachable),
-            "unreachable" => Ok(Self::Unreachable),
-            _ => Err(
-                "public port reachability must be one of: unknown, reachable, unreachable"
-                    .to_string(),
-            ),
-        }
-    }
-}
-
-impl NodeHolePunchViability {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Unknown => "unknown",
-            Self::Viable => "viable",
-            Self::Blocked => "blocked",
-        }
-    }
-}
-
-impl fmt::Display for NodeHolePunchViability {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl FromStr for NodeHolePunchViability {
-    type Err = String;
-
-    fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "unknown" => Ok(Self::Unknown),
-            "viable" => Ok(Self::Viable),
-            "blocked" => Ok(Self::Blocked),
-            _ => Err("hole punch viability must be one of: unknown, viable, blocked".to_string()),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NodeReachabilityAutoDetection {
-    pub observed_reachability: Option<PeerReachabilityClass>,
-    pub hole_punch_viability: NodeHolePunchViability,
-    pub autonat_status: NodeAutoNatStatus,
-    pub public_port_reachability: NodePublicPortReachability,
-    pub relay_available: bool,
-    pub probe_stable: bool,
-}
-
-impl Default for NodeReachabilityAutoDetection {
-    fn default() -> Self {
-        Self {
-            observed_reachability: None,
-            hole_punch_viability: NodeHolePunchViability::Unknown,
-            autonat_status: NodeAutoNatStatus::Unknown,
-            public_port_reachability: NodePublicPortReachability::Unknown,
-            relay_available: false,
-            probe_stable: false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NodeUserModeRecommendation {
-    pub requested_user_mode: NodeUserMode,
-    pub recommended_user_mode: NodeUserMode,
-    pub effective_user_mode: NodeUserMode,
-    pub effective_policy: NodeNetworkPolicy,
-    pub requires_explicit_public_entry_confirmation: bool,
-    pub rationale: Vec<String>,
-}
-
-impl NodeNetworkPolicy {
-    pub fn for_runtime_role(role: NodeRole) -> Self {
-        let node_role_claim = match role {
-            NodeRole::Sequencer => PeerNodeRole::ValidatorCore,
-            NodeRole::Storage => PeerNodeRole::FullStorage,
-            NodeRole::Observer => PeerNodeRole::ObserverLight,
-        };
-        Self {
-            deployment_mode: PeerDeploymentMode::Private,
-            node_role_claim,
-        }
-    }
-
-    pub fn validate_for_runtime_role(&self, runtime_role: NodeRole) -> Result<(), NodeError> {
-        self.node_role_claim
-            .validate_deployment_mode(self.deployment_mode)
-            .map_err(|reason| NodeError::InvalidConfig { reason })?;
-        match runtime_role {
-            NodeRole::Sequencer => {
-                if self.node_role_claim != PeerNodeRole::ValidatorCore {
-                    return Err(NodeError::InvalidConfig {
-                        reason: format!(
-                            "node role {} requires network node_role_claim=validator_core, got {}",
-                            runtime_role, self.node_role_claim
-                        ),
-                    });
-                }
-            }
-            NodeRole::Storage => {
-                if !matches!(
-                    self.node_role_claim,
-                    PeerNodeRole::FullStorage | PeerNodeRole::ValidatorCore
-                ) {
-                    return Err(NodeError::InvalidConfig {
-                        reason: format!(
-                            "node role {} requires network node_role_claim=full_storage or validator_core, got {}",
-                            runtime_role, self.node_role_claim
-                        ),
-                    });
-                }
-            }
-            NodeRole::Observer => {
-                if matches!(
-                    self.node_role_claim,
-                    PeerNodeRole::ValidatorCore | PeerNodeRole::FullStorage
-                ) {
-                    return Err(NodeError::InvalidConfig {
-                        reason: format!(
-                            "node role {} cannot use network node_role_claim={}",
-                            runtime_role, self.node_role_claim
-                        ),
-                    });
-                }
-            }
-        }
-        Ok(())
-    }
-
-    pub fn advertised_reachability_class(&self) -> PeerReachabilityClass {
-        self.deployment_mode.initial_reachability_class()
-    }
-
-    pub fn minimum_independent_ingress_paths(&self) -> usize {
-        if matches!(self.deployment_mode, PeerDeploymentMode::ValidatorHidden) {
-            2
-        } else {
-            0
-        }
-    }
-
-    pub fn public_direct_surface_allowed(&self) -> bool {
-        !matches!(
-            self.deployment_mode,
-            PeerDeploymentMode::Private
-                | PeerDeploymentMode::RelayOnly
-                | PeerDeploymentMode::ValidatorHidden
-        )
-    }
-
-    pub fn allows_lane_operation(
-        &self,
-        lane: NetworkLane,
-        operation: NetworkLaneOperation,
-    ) -> bool {
-        lane.allows_role(self.node_role_claim, operation)
-    }
-
-    pub fn recommend_for_user_mode(
-        runtime_role: NodeRole,
-        requested_user_mode: NodeUserMode,
-        detection: NodeReachabilityAutoDetection,
-        accept_public_entry: bool,
-    ) -> Result<NodeUserModeRecommendation, NodeError> {
-        let recommended_user_mode = recommend_user_mode(runtime_role, detection);
-        let requires_explicit_public_entry_confirmation = requested_user_mode
-            == NodeUserMode::AutoJoin
-            && recommended_user_mode == NodeUserMode::PublicEntry
-            && !accept_public_entry;
-        let effective_user_mode = match requested_user_mode {
-            NodeUserMode::AutoJoin => {
-                if requires_explicit_public_entry_confirmation {
-                    NodeUserMode::PrivateSafe
-                } else {
-                    recommended_user_mode
-                }
-            }
-            explicit => explicit,
-        };
-
-        let effective_policy = policy_for_user_mode(runtime_role, effective_user_mode);
-        effective_policy.validate_for_runtime_role(runtime_role)?;
-
-        let mut rationale = Vec::new();
-        if let Some(reachability) = detection.observed_reachability {
-            rationale.push(format!(
-                "observed_reachability={}",
-                peer_reachability_as_str(reachability)
-            ));
-        } else {
-            rationale.push("observed_reachability=unknown".to_string());
-        }
-        rationale.push(format!(
-            "hole_punch_viability={}",
-            detection.hole_punch_viability
-        ));
-        rationale.push(format!("autonat_status={}", detection.autonat_status));
-        rationale.push(format!(
-            "public_port_reachability={}",
-            detection.public_port_reachability
-        ));
-        rationale.push(format!("relay_available={}", detection.relay_available));
-        rationale.push(format!("probe_stable={}", detection.probe_stable));
-        if requires_explicit_public_entry_confirmation {
-            rationale.push("public_entry_confirmation=pending".to_string());
-        }
-
-        Ok(NodeUserModeRecommendation {
-            requested_user_mode,
-            recommended_user_mode,
-            effective_user_mode,
-            effective_policy,
-            requires_explicit_public_entry_confirmation,
-            rationale,
-        })
-    }
-}
-
-fn recommend_user_mode(
-    _runtime_role: NodeRole,
-    detection: NodeReachabilityAutoDetection,
-) -> NodeUserMode {
-    if !detection.probe_stable {
-        return NodeUserMode::PrivateSafe;
-    }
-
-    if matches!(
-        detection.public_port_reachability,
-        NodePublicPortReachability::Reachable
-    ) || matches!(detection.autonat_status, NodeAutoNatStatus::Public)
-    {
-        return NodeUserMode::PublicEntry;
-    }
-
-    if matches!(
-        detection.observed_reachability,
-        Some(PeerReachabilityClass::Public | PeerReachabilityClass::Hybrid)
-    ) {
-        return NodeUserMode::PublicEntry;
-    }
-
-    if matches!(
-        detection.hole_punch_viability,
-        NodeHolePunchViability::Viable
-    ) {
-        return NodeUserMode::AutoJoin;
-    }
-
-    NodeUserMode::PrivateSafe
-}
-
-fn policy_for_user_mode(runtime_role: NodeRole, user_mode: NodeUserMode) -> NodeNetworkPolicy {
-    let node_role_claim = match runtime_role {
-        NodeRole::Sequencer => PeerNodeRole::ValidatorCore,
-        NodeRole::Storage => PeerNodeRole::FullStorage,
-        NodeRole::Observer => PeerNodeRole::ObserverLight,
-    };
-    let deployment_mode = match user_mode {
-        NodeUserMode::AutoJoin | NodeUserMode::PrivateSafe => PeerDeploymentMode::Private,
-        NodeUserMode::PublicEntry => match runtime_role {
-            NodeRole::Sequencer => PeerDeploymentMode::Hybrid,
-            NodeRole::Storage | NodeRole::Observer => PeerDeploymentMode::Public,
-        },
-    };
-    NodeNetworkPolicy {
-        deployment_mode,
-        node_role_claim,
-    }
-}
-
-fn peer_reachability_as_str(reachability: PeerReachabilityClass) -> &'static str {
-    match reachability {
-        PeerReachabilityClass::Public => "public",
-        PeerReachabilityClass::Hybrid => "hybrid",
-        PeerReachabilityClass::Private => "private",
-        PeerReachabilityClass::RelayOnly => "relay_only",
-        PeerReachabilityClass::ValidatorHidden => "validator_hidden",
-    }
 }
 
 impl NodeRole {
@@ -639,6 +249,28 @@ impl Default for NodeReplicaMaintenanceConfig {
     }
 }
 
+impl NodeReplicaMaintenanceConfig {
+    pub fn validate(&self) -> Result<(), NodeError> {
+        if self.max_content_hash_samples_per_round == 0 {
+            return Err(NodeError::InvalidConfig {
+                reason: "replica_maintenance.max_content_hash_samples_per_round must be positive"
+                    .to_string(),
+            });
+        }
+        if self.target_replicas_per_blob == 0 {
+            return Err(NodeError::InvalidConfig {
+                reason: "replica_maintenance.target_replicas_per_blob must be positive".to_string(),
+            });
+        }
+        if self.poll_interval_ms <= 0 {
+            return Err(NodeError::InvalidConfig {
+                reason: "replica_maintenance.poll_interval_ms must be positive".to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NodeGossipConfig {
     pub bind_addr: SocketAddr,
@@ -670,16 +302,26 @@ impl NodeFeedbackP2pConfig {
         self
     }
 
-    pub fn with_max_incoming_announces_per_tick(
-        mut self,
-        max_incoming_announces_per_tick: usize,
-    ) -> Result<Self, NodeError> {
-        if max_incoming_announces_per_tick == 0 {
+    pub fn validate(&self) -> Result<(), NodeError> {
+        if self.max_incoming_announces_per_tick == 0 {
             return Err(NodeError::InvalidConfig {
                 reason: "feedback_p2p.max_incoming_announces_per_tick must be positive".to_string(),
             });
         }
+        if self.max_outgoing_announces_per_tick == 0 {
+            return Err(NodeError::InvalidConfig {
+                reason: "feedback_p2p.max_outgoing_announces_per_tick must be positive".to_string(),
+            });
+        }
+        Ok(())
+    }
+
+    pub fn with_max_incoming_announces_per_tick(
+        mut self,
+        max_incoming_announces_per_tick: usize,
+    ) -> Result<Self, NodeError> {
         self.max_incoming_announces_per_tick = max_incoming_announces_per_tick;
+        self.validate()?;
         Ok(self)
     }
 
@@ -687,14 +329,27 @@ impl NodeFeedbackP2pConfig {
         mut self,
         max_outgoing_announces_per_tick: usize,
     ) -> Result<Self, NodeError> {
-        if max_outgoing_announces_per_tick == 0 {
-            return Err(NodeError::InvalidConfig {
-                reason: "feedback_p2p.max_outgoing_announces_per_tick must be positive".to_string(),
-            });
-        }
         self.max_outgoing_announces_per_tick = max_outgoing_announces_per_tick;
+        self.validate()?;
         Ok(self)
     }
+}
+
+fn require_positive_usize(value: usize, field: &'static str) -> Result<usize, NodeError> {
+    if value == 0 {
+        return Err(NodeError::InvalidConfig {
+            reason: format!("{field} must be positive"),
+        });
+    }
+    Ok(value)
+}
+
+fn dedup_gossip_peers(peers: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    peers
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 impl NodeConfig {
@@ -703,14 +358,14 @@ impl NodeConfig {
         world_id: impl Into<String>,
         role: NodeRole,
     ) -> Result<Self, NodeError> {
-        let node_id = node_id.into();
-        let world_id = world_id.into();
-        if node_id.trim().is_empty() {
+        let node_id = node_id.into().trim().to_string();
+        let world_id = world_id.into().trim().to_string();
+        if node_id.is_empty() {
             return Err(NodeError::InvalidConfig {
                 reason: "node_id cannot be empty".to_string(),
             });
         }
-        if world_id.trim().is_empty() {
+        if world_id.is_empty() {
             return Err(NodeError::InvalidConfig {
                 reason: "world_id cannot be empty".to_string(),
             });
@@ -752,13 +407,13 @@ impl NodeConfig {
     }
 
     pub fn with_player_id(mut self, player_id: impl Into<String>) -> Result<Self, NodeError> {
-        let player_id = player_id.into();
-        if player_id.trim().is_empty() {
+        let player_id = player_id.into().trim().to_string();
+        if player_id.is_empty() {
             return Err(NodeError::InvalidConfig {
                 reason: "player_id cannot be empty".to_string(),
             });
         }
-        self.player_id = player_id.trim().to_string();
+        self.player_id = player_id;
         Ok(self)
     }
 
@@ -795,12 +450,10 @@ impl NodeConfig {
         mut self,
         max_pending_consensus_actions: usize,
     ) -> Result<Self, NodeError> {
-        if max_pending_consensus_actions == 0 {
-            return Err(NodeError::InvalidConfig {
-                reason: "max_pending_consensus_actions must be positive".to_string(),
-            });
-        }
-        self.max_pending_consensus_actions = max_pending_consensus_actions;
+        self.max_pending_consensus_actions = require_positive_usize(
+            max_pending_consensus_actions,
+            "max_pending_consensus_actions",
+        )?;
         Ok(self)
     }
 
@@ -808,12 +461,10 @@ impl NodeConfig {
         mut self,
         max_consensus_action_payload_bytes: usize,
     ) -> Result<Self, NodeError> {
-        if max_consensus_action_payload_bytes == 0 {
-            return Err(NodeError::InvalidConfig {
-                reason: "max_consensus_action_payload_bytes must be positive".to_string(),
-            });
-        }
-        self.max_consensus_action_payload_bytes = max_consensus_action_payload_bytes;
+        self.max_consensus_action_payload_bytes = require_positive_usize(
+            max_consensus_action_payload_bytes,
+            "max_consensus_action_payload_bytes",
+        )?;
         Ok(self)
     }
 
@@ -821,12 +472,10 @@ impl NodeConfig {
         mut self,
         max_engine_pending_consensus_actions: usize,
     ) -> Result<Self, NodeError> {
-        if max_engine_pending_consensus_actions == 0 {
-            return Err(NodeError::InvalidConfig {
-                reason: "max_engine_pending_consensus_actions must be positive".to_string(),
-            });
-        }
-        self.max_engine_pending_consensus_actions = max_engine_pending_consensus_actions;
+        self.max_engine_pending_consensus_actions = require_positive_usize(
+            max_engine_pending_consensus_actions,
+            "max_engine_pending_consensus_actions",
+        )?;
         Ok(self)
     }
 
@@ -834,12 +483,8 @@ impl NodeConfig {
         mut self,
         max_committed_action_batches: usize,
     ) -> Result<Self, NodeError> {
-        if max_committed_action_batches == 0 {
-            return Err(NodeError::InvalidConfig {
-                reason: "max_committed_action_batches must be positive".to_string(),
-            });
-        }
-        self.max_committed_action_batches = max_committed_action_batches;
+        self.max_committed_action_batches =
+            require_positive_usize(max_committed_action_batches, "max_committed_action_batches")?;
         Ok(self)
     }
 
@@ -847,12 +492,8 @@ impl NodeConfig {
         mut self,
         max_dynamic_gossip_peers: usize,
     ) -> Result<Self, NodeError> {
-        if max_dynamic_gossip_peers == 0 {
-            return Err(NodeError::InvalidConfig {
-                reason: "max_dynamic_gossip_peers must be positive".to_string(),
-            });
-        }
-        self.max_dynamic_gossip_peers = max_dynamic_gossip_peers;
+        self.max_dynamic_gossip_peers =
+            require_positive_usize(max_dynamic_gossip_peers, "max_dynamic_gossip_peers")?;
         self.refresh_gossip_limits();
         Ok(self)
     }
@@ -872,7 +513,7 @@ impl NodeConfig {
     }
 
     pub fn with_gossip(
-        mut self,
+        self,
         bind_addr: SocketAddr,
         peers: Vec<SocketAddr>,
     ) -> Result<Self, NodeError> {
@@ -881,27 +522,13 @@ impl NodeConfig {
                 reason: "gossip peers cannot be empty".to_string(),
             });
         }
-        let mut dedup = BTreeMap::new();
-        for peer in peers {
-            dedup.insert(peer, ());
-        }
-        self.gossip = Some(NodeGossipConfig {
-            bind_addr,
-            peers: dedup.keys().copied().collect(),
-            max_dynamic_peers: self.max_dynamic_gossip_peers,
-            dynamic_peer_ttl_ms: self.dynamic_gossip_peer_ttl_ms,
-        });
-        Ok(self)
+        Ok(self.with_gossip_optional(bind_addr, peers))
     }
 
     pub fn with_gossip_optional(mut self, bind_addr: SocketAddr, peers: Vec<SocketAddr>) -> Self {
-        let mut dedup = BTreeMap::new();
-        for peer in peers {
-            dedup.insert(peer, ());
-        }
         self.gossip = Some(NodeGossipConfig {
             bind_addr,
-            peers: dedup.keys().copied().collect(),
+            peers: dedup_gossip_peers(peers),
             max_dynamic_peers: self.max_dynamic_gossip_peers,
             dynamic_peer_ttl_ms: self.dynamic_gossip_peer_ttl_ms,
         });
@@ -934,16 +561,7 @@ impl NodeConfig {
         mut self,
         feedback_p2p: NodeFeedbackP2pConfig,
     ) -> Result<Self, NodeError> {
-        if feedback_p2p.max_incoming_announces_per_tick == 0 {
-            return Err(NodeError::InvalidConfig {
-                reason: "feedback_p2p.max_incoming_announces_per_tick must be positive".to_string(),
-            });
-        }
-        if feedback_p2p.max_outgoing_announces_per_tick == 0 {
-            return Err(NodeError::InvalidConfig {
-                reason: "feedback_p2p.max_outgoing_announces_per_tick must be positive".to_string(),
-            });
-        }
+        feedback_p2p.validate()?;
         self.feedback_p2p = Some(feedback_p2p);
         Ok(self)
     }
@@ -952,22 +570,7 @@ impl NodeConfig {
         mut self,
         replica_maintenance: NodeReplicaMaintenanceConfig,
     ) -> Result<Self, NodeError> {
-        if replica_maintenance.max_content_hash_samples_per_round == 0 {
-            return Err(NodeError::InvalidConfig {
-                reason: "replica_maintenance.max_content_hash_samples_per_round must be positive"
-                    .to_string(),
-            });
-        }
-        if replica_maintenance.target_replicas_per_blob == 0 {
-            return Err(NodeError::InvalidConfig {
-                reason: "replica_maintenance.target_replicas_per_blob must be positive".to_string(),
-            });
-        }
-        if replica_maintenance.poll_interval_ms <= 0 {
-            return Err(NodeError::InvalidConfig {
-                reason: "replica_maintenance.poll_interval_ms must be positive".to_string(),
-            });
-        }
+        replica_maintenance.validate()?;
         self.replica_maintenance = Some(replica_maintenance);
         Ok(self)
     }
@@ -978,214 +581,6 @@ impl NodeConfig {
             gossip.dynamic_peer_ttl_ms = self.dynamic_gossip_peer_ttl_ms;
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NodeCommittedActionBatch {
-    pub height: u64,
-    pub slot: u64,
-    pub epoch: u64,
-    pub block_hash: String,
-    pub action_root: String,
-    pub committed_at_unix_ms: i64,
-    pub actions: Vec<NodeConsensusAction>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NodePendingProposalSnapshot {
-    pub height: u64,
-    pub slot: u64,
-    pub epoch: u64,
-    pub proposer_id: String,
-    pub opened_at_ms: i64,
-    pub action_count: usize,
-    pub action_payload_bytes: usize,
-    pub attestation_count: usize,
-    pub approved_stake: u64,
-    pub rejected_stake: u64,
-    pub required_stake: u64,
-    pub total_stake: u64,
-    pub approval_progress_bps: u16,
-    pub rejection_progress_bps: u16,
-    pub remaining_approval_stake: u64,
-    pub status: PosConsensusStatus,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct NodePendingConsensusActionsSnapshot {
-    pub queued_action_count: usize,
-    pub queued_payload_bytes: usize,
-    pub reserved_requeue_action_count: usize,
-    pub reserved_requeue_payload_bytes: usize,
-    pub available_capacity: usize,
-    pub max_capacity: usize,
-    pub submit_buffer_action_count: usize,
-    pub submit_buffer_payload_bytes: usize,
-    pub submit_buffer_max_capacity: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct NodeFinalityLatencySnapshot {
-    pub sample_count: usize,
-    pub avg_latency_ms: Option<i64>,
-    pub max_latency_ms: Option<i64>,
-    pub p50_latency_ms: Option<i64>,
-    pub p95_latency_ms: Option<i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
-pub struct NodeReplicationGapSyncRouteSnapshot {
-    pub elapsed_ms: u64,
-    pub route_attempt_count: u64,
-    pub synced_route_count: u64,
-    pub not_found_route_count: u64,
-    pub error_route_count: u64,
-    pub generic_route_count: u64,
-    pub provider_route_count: u64,
-    pub generic_retry_route_count: u64,
-    pub budget_exhausted_count: u64,
-    pub last_slow_route_reason: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NodeConsensusSnapshot {
-    pub mode: NodeConsensusMode,
-    pub slot: u64,
-    pub epoch: u64,
-    pub ticks_per_slot: u64,
-    pub tick_phase: u64,
-    pub proposal_tick_phase: u64,
-    pub last_observed_slot: u64,
-    pub missed_slot_count: u64,
-    pub last_observed_tick: u64,
-    pub missed_tick_count: u64,
-    pub adaptive_tick_scheduler_enabled: bool,
-    pub latest_height: u64,
-    pub committed_height: u64,
-    pub last_committed_at_ms: Option<i64>,
-    pub network_committed_height: u64,
-    pub replication_persisted_height: u64,
-    pub replication_gap_sync_blocked_height: Option<u64>,
-    pub replication_gap_sync_blocked_reason: Option<String>,
-    pub replication_gap_sync_repair_attempt_height: Option<u64>,
-    pub replication_gap_sync_repair_attempt_summary: Option<String>,
-    pub replication_gap_sync_repair_attempt_route_snapshot:
-        Option<NodeReplicationGapSyncRouteSnapshot>,
-    pub storage_challenge_network_degraded_height: Option<u64>,
-    pub storage_challenge_network_degraded_reason: Option<String>,
-    pub storage_challenge_network_last_probe_at_ms: Option<i64>,
-    pub storage_challenge_network_next_probe_after_ms: Option<i64>,
-    pub known_peer_heads: usize,
-    pub peer_heads: Vec<NodePeerCommittedHead>,
-    pub inbound_rejected_proposal_future_slot: u64,
-    pub inbound_rejected_proposal_stale_slot: u64,
-    pub inbound_rejected_attestation_future_slot: u64,
-    pub inbound_rejected_attestation_stale_slot: u64,
-    pub inbound_rejected_attestation_epoch_mismatch: u64,
-    pub last_inbound_timing_reject_reason: Option<String>,
-    pub pending_proposal: Option<NodePendingProposalSnapshot>,
-    pub pending_consensus_actions: NodePendingConsensusActionsSnapshot,
-    pub recent_finality_latency: NodeFinalityLatencySnapshot,
-    pub last_status: Option<PosConsensusStatus>,
-    pub last_block_hash: Option<String>,
-    pub last_execution_height: u64,
-    pub last_execution_block_hash: Option<String>,
-    pub last_execution_state_root: Option<String>,
-    pub validator_stakes: BTreeMap<String, u64>,
-    pub required_stake: u64,
-    pub total_stake: u64,
-    pub validator_set_hash: String,
-    pub validator_stake_root: String,
-    pub validator_stake_proofs: Vec<NodeValidatorStakeProofSnapshot>,
-    pub misbehavior_evidence: Vec<NodeConsensusMisbehaviorEvidenceSnapshot>,
-    pub slashing_intents: Vec<NodeConsensusSlashingIntentSnapshot>,
-    pub slashing_receipts: Vec<NodeConsensusSlashingReceiptSnapshot>,
-    pub quarantined_validators: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct NodePeerCommittedHead {
-    pub node_id: String,
-    pub validator_id: Option<String>,
-    pub height: u64,
-    pub block_hash: String,
-    pub committed_at_ms: i64,
-    pub observed_at_ms: i64,
-    pub execution_block_hash: Option<String>,
-    pub execution_state_root: Option<String>,
-}
-
-impl Default for NodeConsensusSnapshot {
-    fn default() -> Self {
-        Self {
-            mode: NodeConsensusMode::Pos,
-            slot: 0,
-            epoch: 0,
-            ticks_per_slot: 1,
-            tick_phase: 0,
-            proposal_tick_phase: 0,
-            last_observed_slot: 0,
-            missed_slot_count: 0,
-            last_observed_tick: 0,
-            missed_tick_count: 0,
-            adaptive_tick_scheduler_enabled: false,
-            latest_height: 0,
-            committed_height: 0,
-            last_committed_at_ms: None,
-            network_committed_height: 0,
-            replication_persisted_height: 0,
-            replication_gap_sync_blocked_height: None,
-            replication_gap_sync_blocked_reason: None,
-            replication_gap_sync_repair_attempt_height: None,
-            replication_gap_sync_repair_attempt_summary: None,
-            replication_gap_sync_repair_attempt_route_snapshot: None,
-            storage_challenge_network_degraded_height: None,
-            storage_challenge_network_degraded_reason: None,
-            storage_challenge_network_last_probe_at_ms: None,
-            storage_challenge_network_next_probe_after_ms: None,
-            known_peer_heads: 0,
-            peer_heads: Vec::new(),
-            inbound_rejected_proposal_future_slot: 0,
-            inbound_rejected_proposal_stale_slot: 0,
-            inbound_rejected_attestation_future_slot: 0,
-            inbound_rejected_attestation_stale_slot: 0,
-            inbound_rejected_attestation_epoch_mismatch: 0,
-            last_inbound_timing_reject_reason: None,
-            pending_proposal: None,
-            pending_consensus_actions: NodePendingConsensusActionsSnapshot::default(),
-            recent_finality_latency: NodeFinalityLatencySnapshot::default(),
-            last_status: None,
-            last_block_hash: None,
-            last_execution_height: 0,
-            last_execution_block_hash: None,
-            last_execution_state_root: None,
-            validator_stakes: BTreeMap::new(),
-            required_stake: 0,
-            total_stake: 0,
-            validator_set_hash: String::new(),
-            validator_stake_root: String::new(),
-            validator_stake_proofs: Vec::new(),
-            misbehavior_evidence: Vec::new(),
-            slashing_intents: Vec::new(),
-            slashing_receipts: Vec::new(),
-            quarantined_validators: Vec::new(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NodeSnapshot {
-    pub node_id: String,
-    pub player_id: String,
-    pub world_id: String,
-    pub role: NodeRole,
-    pub replication_enabled: bool,
-    pub running: bool,
-    pub tick_count: u64,
-    pub last_tick_unix_ms: Option<i64>,
-    pub consensus: NodeConsensusSnapshot,
-    pub consensus_progress_observer_error: Option<NodeConsensusProgressObserverError>,
-    pub last_error: Option<String>,
 }
 
 #[cfg(test)]
