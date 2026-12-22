@@ -4,7 +4,7 @@ import { createBrowserGameDatabase } from "./browser_game_identity.js";
 import { deliveryPhases, operationObservation, terminalDisposition } from "./browser_operation_lifecycle.js";
 const fail = (code, diagnostic) => { throw new BrowserParticipantError(code, diagnostic); };
 const hex = (bytes) => Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
-const VIEW = "/v1/world/view-json", SUBMIT = "/v1/world/submit", LOOKUP = "/v1/world/lookup", GOAL = "/v1/world/private-goal/prepare";
+const SUBMIT = "/v1/world/submit", LOOKUP = "/v1/world/lookup", GOAL = "/v1/world/private-goal/prepare";
 
 // Explicit account entry is separate from credentials and executor activation.
 export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner, indexedDB, storage,
@@ -47,10 +47,10 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
  }
  async function access() {
   active(); const proofs = await participant.getParticipantProofs(); active();
-  const agentId = decoded(field(proofs.ownerControl.rawJson, ["view", "canonical_agent_owner", "agent_id"]));
-  const readRaw = JSON.stringify({ contract_version: 1, observation_nonce: hex(cryptoImpl.getRandomValues(new Uint8Array(32))), world: config.world, scope_id: `agent:${agentId}`, min_commit: null, fixed_commit: null, deadline_unix_ms: null });
-  const read = await signed(VIEW, readRaw);
-  return { raw: `{"owner":${JSON.stringify(proofs.owner)},"admission":${JSON.stringify(proofs.admission)},"read":${read},"response_profile":"owner_control_v1"}`, controlRaw: proofs.ownerControl.rawJson };
+  // Only the verified read and admission may accompany this observation.
+  // A formal task/goal submission requires its own formal original lookup.
+  if (proofs.access.read.request.formal_anchor) fail("game_protocol_unavailable", { stage: "owner_control" });
+  return { raw: JSON.stringify(proofs.access), controlRaw: proofs.ownerControl.rawJson };
  }
  const ownerCall = (kind, requestRaw, mutation = false, beforeDispatch) => atBrowserGameStage(kind === "prepare_goal" ? "owner_goal_prepare" : "owner_control", () => callOwner(kind, requestRaw, mutation, beforeDispatch));
  async function callOwner(kind, requestRaw, mutation = false, beforeDispatch) {
@@ -182,7 +182,9 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
   for (const slot of ["taskRaw", "publishRaw"]) if (local[slot] && !settled(slot, local) && isUnsent(local, slot)) return { agentId: binding.agentId, ...unsentStatus(local, slot) };
   try { await reconcile(); }
   catch (error) { if (["owner_operation_pending", "owner_response_unknown"].includes(error.code)) return { state: "pending", code: error.code, diagnostic: error.diagnostic, agentId: binding.agentId, operation: pendingOperation(await load()) }; throw error; }
-  const refreshed = await participant.getParticipantProofs(); active(); const controlRaw = refreshed.ownerControl.rawJson;
+  const refreshed = await participant.getParticipantProofs(); active();
+  if (refreshed.access.read.request.formal_anchor) fail("game_protocol_unavailable", { stage: "owner_control" });
+  const controlRaw = refreshed.ownerControl.rawJson;
   const taskRaw = field(controlRaw, ["view", "game_task_control"]), task = decoded(taskRaw);
   const base = { agentId: binding.agentId, ownerControl: refreshed.ownerControl };
   if (!task) return { ...base, state: "needs_task" };
