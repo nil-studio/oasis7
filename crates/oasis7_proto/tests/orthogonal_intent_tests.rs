@@ -47,13 +47,22 @@ fn delegation_scope_epoch_and_signature_are_authoritative() {
         assert_eq!(expected.is_ok(), valid);
         assert_eq!(borrowed.verify(tick, epoch, scope, spend), expected);
     }
-    assert!(SessionDelegationCert::decode_borrowed(&encoded[..encoded.len() - 1]).is_err());
+    assert_orthogonal_intent_err(
+        SessionDelegationCert::decode_borrowed(&encoded[..encoded.len() - 1]),
+        "SessionDelegationCert::decode_borrowed(&encoded[..encoded.len() - 1])",
+    );
     let mut trailing = encoded.clone();
     trailing.push(0);
-    assert!(SessionDelegationCert::decode_borrowed(&trailing).is_err());
+    assert_orthogonal_intent_err(
+        SessionDelegationCert::decode_borrowed(&trailing),
+        "SessionDelegationCert::decode_borrowed(&trailing)",
+    );
     let mut invalid = encoded.clone();
     invalid[0] ^= 1;
-    assert!(SessionDelegationCert::decode_borrowed(&invalid).is_err());
+    assert_orthogonal_intent_err(
+        SessionDelegationCert::decode_borrowed(&invalid),
+        "SessionDelegationCert::decode_borrowed(&invalid)",
+    );
     for offset in [SESSION_CERT_DOMAIN.len(), encoded.len() - 1] {
         let mut modified = encoded.clone();
         modified[offset] ^= 1;
@@ -104,17 +113,15 @@ fn intent_roundtrip_rejects_trailing_bytes_and_large_payload() {
     intent
         .verify_session_signature_with_key(key.verifying_key().to_bytes())
         .unwrap();
-    assert!(
-        intent
-            .verify_session_signature_with_key(master.verifying_key().to_bytes())
-            .is_err()
+    assert_orthogonal_intent_err(
+        intent.verify_session_signature_with_key(master.verifying_key().to_bytes()),
+        "intent .verify_session_signature_with_key(master.verifying_key().to_byte",
     );
     let target = intent.action.target_agent_id.clone();
     intent.action.target_agent_id.push('x');
-    assert!(
-        intent
-            .verify_authorized(&cert, 1, 1, SCOPE_GAMEPLAY, 1)
-            .is_err()
+    assert_orthogonal_intent_err(
+        intent.verify_authorized(&cert, 1, 1, SCOPE_GAMEPLAY, 1),
+        "intent .verify_authorized(&cert, 1, 1, SCOPE_GAMEPLAY, 1)",
     );
     intent.action.target_agent_id = target;
     let bytes = intent.encode().unwrap();
@@ -129,11 +136,17 @@ fn intent_roundtrip_rejects_trailing_bytes_and_large_payload() {
         assert_eq!(IntentEnvelope::decode(&hostile), Err(WireError::Invalid));
     }
     for length in 0..bytes.len() {
-        assert!(IntentEnvelope::decode(&bytes[..length]).is_err());
+        assert_orthogonal_intent_err(
+            IntentEnvelope::decode(&bytes[..length]),
+            "IntentEnvelope::decode(&bytes[..length])",
+        );
     }
     let mut extra = bytes;
     extra.push(0);
-    assert!(IntentEnvelope::decode(&extra).is_err());
+    assert_orthogonal_intent_err(
+        IntentEnvelope::decode(&extra),
+        "IntentEnvelope::decode(&extra)",
+    );
     intent.action.action_id = "x".repeat(4096);
     assert_eq!(intent.encode(), Err(WireError::Oversized));
     assert_eq!(
@@ -179,10 +192,27 @@ fn revocation_binds_world_actor_epoch_and_nonce() {
     revoke.verify_signature().unwrap();
     assert_eq!(SessionRevocation::decode(&encoded).unwrap(), revoke);
     for len in 0..128 {
-        assert!(SessionRevocation::decode(&revoke.encode()[..len]).is_err());
+        assert_orthogonal_intent_err(
+            SessionRevocation::decode(&revoke.encode()[..len]),
+            "SessionRevocation::decode(&revoke.encode()[..len])",
+        );
     }
     revoke.revoked_epoch += 1;
-    assert!(revoke.verify_signature().is_err());
+    assert_orthogonal_intent_err(revoke.verify_signature(), "revoke.verify_signature()");
     revoke.revocation_nonce = 0;
-    assert!(revoke.verify_signature().is_err());
+    assert_orthogonal_intent_err(revoke.verify_signature(), "revoke.verify_signature()");
+}
+
+#[allow(dead_code)]
+fn assert_orthogonal_intent_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected orthogonal intent validation rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

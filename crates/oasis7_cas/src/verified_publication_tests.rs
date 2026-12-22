@@ -179,7 +179,7 @@ fn initial_write_failures_leave_an_owner_marker_and_never_recreate_a_world() {
                 }
                 lease_store::save(path, entries)
             });
-        assert!(result.is_err());
+        assert_verified_publication_err(result, "result");
         let owner = lease_store::path(f.store.root(), WORLD).with_extension("owner");
         assert!(owner.is_file());
         assert!(matches!(f.create(), Err(Error::RecoveryRequired)));
@@ -194,7 +194,7 @@ fn invalid_upload_is_retryable_but_unknown_publication_and_manifest_io_poison() 
         f.publish(&scope, 0);
         let mut writer = f.writer();
         let permit = scope.begin_publication(0).unwrap();
-        assert!(writer.finish().is_err());
+        assert_verified_publication_err(writer.finish(), "writer.finish()");
         drop(permit);
         drop(writer);
         assert!(
@@ -218,13 +218,13 @@ fn invalid_upload_is_retryable_but_unknown_publication_and_manifest_io_poison() 
                 std::fs::create_dir(&scope.core.lease_path).unwrap();
             } else {
                 drop(permit);
-                assert!(scope.expire(1000).is_err());
+                assert_verified_publication_err(scope.expire(1000), "scope.expire(1000)");
                 f.alive();
                 continue;
             }
-            assert!(permit.commit(receipt).is_err());
+            assert_verified_publication_err(permit.commit(receipt), "permit.commit(receipt)");
         }
-        assert!(scope.expire(1000).is_err());
+        assert_verified_publication_err(scope.expire(1000), "scope.expire(1000)");
         f.alive();
     }
 }
@@ -299,8 +299,8 @@ fn wrong_receipt_and_explicit_unknown_commit_cannot_release_pins() {
         .unwrap();
     drop(foreign_publication);
     drop(foreign_phase);
-    assert!(permit.commit(receipt).is_err());
-    assert!(scope.expire(1000).is_err());
+    assert_verified_publication_err(permit.commit(receipt), "permit.commit(receipt)");
+    assert_verified_publication_err(scope.expire(1000), "scope.expire(1000)");
     f.alive();
     drop(scope);
     drop(foreign);
@@ -310,7 +310,7 @@ fn wrong_receipt_and_explicit_unknown_commit_cannot_release_pins() {
     let lease = scope.lease_assets(&f.refs(), 0).unwrap();
     lease.require_recovery();
     drop(lease);
-    assert!(scope.expire(1000).is_err());
+    assert_verified_publication_err(scope.expire(1000), "scope.expire(1000)");
     f.alive();
 }
 #[test]
@@ -321,15 +321,30 @@ fn waiting_reader_rechecks_health_after_storage_failure() {
     let (release, resume) = std::sync::mpsc::channel();
     let other = scope.clone();
     let task = std::thread::spawn(move || {
-        other
-            .lock_observed(|| {
+        assert_verified_publication_err(
+            other.lock_observed(|| {
                 ready.send(()).unwrap();
                 resume.recv().unwrap();
-            })
-            .is_err()
+            }),
+            "waiting reader lock_observed",
+        );
     });
     waiting.recv().unwrap();
     scope.require_recovery();
     release.send(()).unwrap();
-    assert!(task.join().unwrap());
+    task.join().unwrap();
+}
+
+#[allow(dead_code)]
+fn assert_verified_publication_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected CAS verified publication rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

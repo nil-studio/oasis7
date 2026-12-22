@@ -41,7 +41,7 @@ fn linked_recovery_lends_the_native_scope_and_exact_predecessors_after_fence_adm
     let memory = MemoryBudget::new(1024, 512).unwrap();
     let mut short = work();
     short.bytes = WalFence::Local(&f.lock).binding_check_work().1 - 1;
-    assert!(
+    assert_anchored_wal_recovery_err(
         AnchoredWriter::recover_genesis_paid_linked(
             &f.path(),
             f.scope,
@@ -50,8 +50,8 @@ fn linked_recovery_lends_the_native_scope_and_exact_predecessors_after_fence_adm
             &mut short,
             WalFence::Local(&f.lock),
             |_, _, _| panic!("short fence work cannot visit the original"),
-        )
-        .is_err()
+        ),
+        "AnchoredWriter::recover_genesis_paid_linked( &f.path(), f.scope, initial",
     );
     let mut seen = Vec::new();
     let (writer, final_ledger) = AnchoredWriter::recover_genesis_paid_linked(
@@ -149,13 +149,15 @@ fn complete_extra_frames_and_short_tail_are_adopted_only_after_all_validation() 
         file.write_all(&frame(4).encode().unwrap()[..tail]).unwrap();
         file.sync_all().unwrap();
         let original = fs::read(&path).unwrap();
-        assert!(
-            f.recover(&mut work(), |value| if value.tick == 3 {
-                Err(invalid())
-            } else {
-                ledger(value)
-            })
-            .is_err()
+        assert_anchored_wal_recovery_err(
+            f.recover(&mut work(), |value| {
+                if value.tick == 3 {
+                    Err(invalid())
+                } else {
+                    ledger(value)
+                }
+            }),
+            "f.recover(&mut work(), |value| if value.tick == 3 { Err(invalid()) } els",
         );
         assert_eq!(fs::read(&path).unwrap(), original);
         let mut seen = Vec::new();
@@ -204,7 +206,10 @@ fn acknowledged_body_loss_bad_header_and_continuous_work_never_repair() {
             _ => budget.metadata_ops = 1,
         }
         fs::write(&path, &bytes).unwrap();
-        assert!(f.recover(&mut budget, ledger).is_err(), "damage {damage}");
+        assert_anchored_wal_recovery_err(
+            f.recover(&mut budget, ledger),
+            &format!("damage {damage}"),
+        );
         assert_eq!(fs::read(&path).unwrap(), bytes);
         if damage == 3 {
             assert_eq!(budget.frames, 0);
@@ -262,7 +267,7 @@ fn unpublished_rotation_prefix_is_validated_before_namespace_cleanup() {
             assert!(!path.exists());
             assert!(!tmp.exists());
         } else {
-            assert!(result.is_err());
+            assert_anchored_wal_recovery_err(result, "result");
             assert_eq!(fs::read(&path).unwrap(), bytes);
             assert_eq!(fs::read(&tmp).unwrap(), inventory);
         }
@@ -312,7 +317,10 @@ fn whole_segment_inventory_loss_and_cross_segment_work_fail_closed() {
         if damage == 4 {
             budget.frames = 7;
         }
-        assert!(f.recover(&mut budget, ledger).is_err());
+        assert_anchored_wal_recovery_err(
+            f.recover(&mut budget, ledger),
+            "f.recover(&mut budget, ledger)",
+        );
         for (name, bytes) in names.iter().zip(original) {
             assert_eq!(fs::read(f.path().join(name)).unwrap(), bytes);
         }
@@ -339,7 +347,7 @@ fn recovery_flush_failure_never_returns_a_writer_even_for_an_intact_guard() {
             file.write_all(&frame(2).encode().unwrap()).unwrap();
         }
         let mut calls = 0;
-        assert!(
+        assert_anchored_wal_recovery_err(
             AnchoredWriter::recover_with_sync(
                 &f.path(),
                 f.scope,
@@ -350,9 +358,9 @@ fn recovery_flush_failure_never_returns_a_writer_even_for_an_intact_guard() {
                 |_| {
                     calls += 1;
                     Err(io::Error::other("uncertain recovery flush"))
-                }
-            )
-            .is_err()
+                },
+            ),
+            "AnchoredWriter::recover_with_sync( &f.path(), f.scope, [1; 32], &mut wor",
         );
         assert_eq!(calls, 1);
         assert_eq!(
@@ -490,7 +498,7 @@ fn paid_anchored_recovery_precharges_originals_and_the_whole_zero_suffix() {
             WalFence::Local(&f.lock),
             |_| panic!("unfunded original must not reach replay"),
         );
-        assert!(result.is_err());
+        assert_anchored_wal_recovery_err(result, "result");
         assert_eq!(short_memory.used(), ordinary);
         assert_eq!(fs::read(&segment).unwrap(), padded);
 
@@ -498,7 +506,7 @@ fn paid_anchored_recovery_precharges_originals_and_the_whole_zero_suffix() {
         let _occupied = memory.reserve(ordinary, MemoryClass::Ordinary).unwrap();
         let mut short_work = work();
         short_work.bytes = INVENTORY_LEN as u64 + padded.len() as u64 - 1;
-        assert!(
+        assert_anchored_wal_recovery_err(
             AnchoredWriter::recover_genesis_paid(
                 &f.path(),
                 f.scope,
@@ -507,8 +515,8 @@ fn paid_anchored_recovery_precharges_originals_and_the_whole_zero_suffix() {
                 &mut short_work,
                 WalFence::Local(&f.lock),
                 ledger,
-            )
-            .is_err()
+            ),
+            "AnchoredWriter::recover_genesis_paid( &f.path(), f.scope, [1; 32], &memo",
         );
         assert_eq!(fs::read(&segment).unwrap(), padded);
         let mut seen = 0;
@@ -580,4 +588,18 @@ fn paid_anchored_recovery_never_repairs_acknowledged_zeros_or_a_complete_bad_fra
         assert_eq!(fs::read(&segment).unwrap(), original);
         assert_eq!(memory.used(), 0);
     }
+}
+
+#[allow(dead_code)]
+fn assert_anchored_wal_recovery_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected anchored WAL recovery rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

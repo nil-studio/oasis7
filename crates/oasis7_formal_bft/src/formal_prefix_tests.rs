@@ -129,13 +129,13 @@ fn certified_prefix_rejects_missing_reordered_duplicate_and_detached_parent_clai
     let (cap, proof) = prefix(3);
     let mut gap = proof.clone();
     gap.entries.remove(1);
-    assert!(gap.verify(&cap).is_err());
+    assert_formal_bft_prefix_err(gap.verify(&cap), "gap.verify(&cap)");
     let mut reordered = proof.clone();
     reordered.entries.swap(0, 1);
-    assert!(reordered.verify(&cap).is_err());
+    assert_formal_bft_prefix_err(reordered.verify(&cap), "reordered.verify(&cap)");
     let mut duplicate = proof.clone();
     duplicate.entries[1] = proof.entries[0].clone();
-    assert!(duplicate.verify(&cap).is_err());
+    assert_formal_bft_prefix_err(duplicate.verify(&cap), "duplicate.verify(&cap)");
 
     let first = FormalBftCertifiedPrefixV1 {
         schema_version: 1,
@@ -161,7 +161,7 @@ fn certified_prefix_rejects_missing_reordered_duplicate_and_detached_parent_clai
         schema_version: 1,
         entries: vec![proof.entries[0].clone(), bad],
     };
-    assert!(detached.verify(&cap).is_err());
+    assert_formal_bft_prefix_err(detached.verify(&cap), "detached.verify(&cap)");
 }
 
 #[test]
@@ -169,16 +169,20 @@ fn certified_prefix_requires_canonical_versioned_bounded_evidence() {
     let (cap, mut proof) = prefix(BFT_FORMAL_PREFIX_MAX_HEIGHTS_V1);
     assert_eq!(proof.verify(&cap).unwrap().heights(), 64);
     let bytes = proof.canonical_bytes().unwrap();
-    assert!(
-        FormalBftCertifiedPrefixV1::decode_canonical(&[bytes.as_slice(), &[0]].concat()).is_err()
+    assert_formal_bft_prefix_err(
+        FormalBftCertifiedPrefixV1::decode_canonical(&[bytes.as_slice(), &[0]].concat()),
+        "FormalBftCertifiedPrefixV1::decode_canonical(&[bytes.as_slice(), &[0]].c",
     );
     proof.entries.push(proof.entries.last().unwrap().clone());
-    assert!(proof.canonical_bytes().is_err());
+    assert_formal_bft_prefix_err(proof.canonical_bytes(), "proof.canonical_bytes()");
     proof.entries.clear();
-    assert!(proof.verify(&cap).is_err());
+    assert_formal_bft_prefix_err(proof.verify(&cap), "proof.verify(&cap)");
     let (_, mut wrong_version) = prefix(1);
     wrong_version.schema_version = 2;
-    assert!(wrong_version.canonical_bytes().is_err());
+    assert_formal_bft_prefix_err(
+        wrong_version.canonical_bytes(),
+        "wrong_version.canonical_bytes()",
+    );
 }
 
 #[test]
@@ -289,8 +293,22 @@ fn certified_prefix_keeps_old_signers_through_h_plus_one_and_activates_at_h_plus
         prior.next_height_schedule(),
         &replacement,
     );
+    assert_formal_bft_prefix_err(
+        early.verify(&cap),
+        "the replacement key cannot sign the old set's h+1",
+    );
+}
+
+#[allow(dead_code)]
+fn assert_formal_bft_prefix_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal BFT prefix rejection ({context}), got Ok");
+    };
     assert!(
-        early.verify(&cap).is_err(),
-        "the replacement key cannot sign the old set's h+1"
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
     );
 }
