@@ -18,7 +18,8 @@ fn error(e: BoundedCborDataErrorV1) -> FormalError {
         BoundedCborDataErrorV1::Invalid(n) | BoundedCborDataErrorV1::Limit(n) => invalid(n),
     }
 }
-pub(crate) enum NativeCodecRefusal {
+#[doc(hidden)]
+pub enum NativeCodecRefusal {
     Shared(cbor::PaidCborRefusalV1),
     Local {
         note: String,
@@ -26,14 +27,15 @@ pub(crate) enum NativeCodecRefusal {
     },
 }
 impl NativeCodecRefusal {
-    pub(crate) fn message(&self) -> &str {
+    pub fn message(&self) -> &str {
         match self {
             Self::Shared(v) => v.message(),
             Self::Local { note, .. } => note,
         }
     }
 }
-pub(crate) enum NativeBoundedError {
+#[doc(hidden)]
+pub enum NativeBoundedError {
     Resource(FormalError),
     Codec(NativeCodecRefusal),
 }
@@ -120,7 +122,8 @@ impl NativeValidationOps for Paid<'_, '_> {
         }
     }
 }
-pub(crate) fn decode_native_environment_bounded(
+#[doc(hidden)]
+pub fn decode_native_environment_bounded(
     raw: &[u8],
     ctx: &mut FormalBoundedContextV1<'_>,
 ) -> Result<PaidCborDataV1<NativeExecutionEnvironmentV1>, NativeBoundedError> {

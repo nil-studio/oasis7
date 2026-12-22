@@ -1,19 +1,25 @@
 use super::*;
 
-pub(crate) struct Writer<'a> {
+pub struct Writer<'a> {
     work: Option<&'a dyn Fn(u64, u64) -> Result<(), ExecutionError>>,
     error: Option<ExecutionError>,
     bytes: Vec<u8>,
 }
+impl Default for Writer<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<'a> Writer<'a> {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             bytes: Vec::new(),
             work: None,
             error: None,
         }
     }
-    pub(crate) fn with_work(work: &'a dyn Fn(u64, u64) -> Result<(), ExecutionError>) -> Self {
+    pub fn with_work(work: &'a dyn Fn(u64, u64) -> Result<(), ExecutionError>) -> Self {
         Self {
             bytes: Vec::new(),
             work: Some(work),
@@ -32,47 +38,47 @@ impl<'a> Writer<'a> {
         }
         true
     }
-    pub(crate) fn check(&mut self) -> Result<(), ExecutionError> {
+    pub fn check(&mut self) -> Result<(), ExecutionError> {
         match self.error.take() {
             Some(error) => Err(error),
             None => Ok(()),
         }
     }
-    pub(crate) fn u8(&mut self, value: u8) {
+    pub fn u8(&mut self, value: u8) {
         if !self.pay(1) {
             return;
         }
         self.bytes.push(value);
     }
-    pub(crate) fn u16(&mut self, value: u16) {
+    pub fn u16(&mut self, value: u16) {
         if !self.pay(2) {
             return;
         }
         self.bytes.extend_from_slice(&value.to_be_bytes());
     }
-    pub(crate) fn u64(&mut self, value: u64) {
+    pub fn u64(&mut self, value: u64) {
         if !self.pay(8) {
             return;
         }
         self.bytes.extend_from_slice(&value.to_be_bytes());
     }
-    pub(crate) fn hash(&mut self, value: &[u8; 32]) {
+    pub fn hash(&mut self, value: &[u8; 32]) {
         if !self.pay(32) {
             return;
         }
         self.bytes.extend_from_slice(value);
     }
-    pub(crate) fn string(&mut self, value: &str) {
+    pub fn string(&mut self, value: &str) {
         self.u16(value.len() as u16);
         if self.pay(value.len()) {
             self.bytes.extend_from_slice(value.as_bytes());
         }
     }
-    pub(crate) fn scope(&mut self, scope: &WorldScopeV1) {
+    pub fn scope(&mut self, scope: &WorldScopeV1) {
         self.string(&scope.world_id);
         self.hash(&scope.genesis_config);
     }
-    pub(crate) fn optional(&mut self, value: &Option<[u8; 32]>) {
+    pub fn optional(&mut self, value: &Option<[u8; 32]>) {
         match value {
             None => self.u8(0),
             Some(value) => {
@@ -81,7 +87,7 @@ impl<'a> Writer<'a> {
             }
         }
     }
-    pub(crate) fn checkpoint(&mut self, value: &Option<CheckpointPointerV1>) {
+    pub fn checkpoint(&mut self, value: &Option<CheckpointPointerV1>) {
         match value {
             None => self.u8(0),
             Some(value) => {
@@ -91,13 +97,13 @@ impl<'a> Writer<'a> {
             }
         }
     }
-    pub(crate) fn nested(&mut self, bytes: &[u8]) {
+    pub fn nested(&mut self, bytes: &[u8]) {
         self.u16(bytes.len() as u16);
         if self.pay(bytes.len()) {
             self.bytes.extend_from_slice(bytes);
         }
     }
-    pub(crate) fn finish(mut self, magic: &[u8], max: usize) -> Result<Vec<u8>, ExecutionError> {
+    pub fn finish(mut self, magic: &[u8], max: usize) -> Result<Vec<u8>, ExecutionError> {
         self.check()?;
         let length = magic.len() + 4 + self.bytes.len();
         if length > max {
@@ -112,7 +118,7 @@ impl<'a> Writer<'a> {
         result.extend(self.bytes);
         Ok(result)
     }
-    pub(crate) fn query(&mut self, query: CatalogQueryV1) {
+    pub fn query(&mut self, query: CatalogQueryV1) {
         match query {
             CatalogQueryV1::Height(height) => {
                 self.u8(1);
@@ -126,12 +132,12 @@ impl<'a> Writer<'a> {
     }
 }
 
-pub(crate) struct Reader<'a> {
+pub struct Reader<'a> {
     bytes: &'a [u8],
     next: usize,
 }
 impl<'a> Reader<'a> {
-    pub(crate) fn new(bytes: &'a [u8], magic: &[u8], max: usize) -> Result<Self, ExecutionError> {
+    pub fn new(bytes: &'a [u8], magic: &[u8], max: usize) -> Result<Self, ExecutionError> {
         if bytes.len() > max || !bytes.starts_with(magic) {
             return Err(ExecutionError::Invalid("history domain/byte bound"));
         }
@@ -151,7 +157,7 @@ impl<'a> Reader<'a> {
             next: magic.len() + 4,
         })
     }
-    pub(crate) fn take(&mut self, length: usize) -> Result<&'a [u8], ExecutionError> {
+    pub fn take(&mut self, length: usize) -> Result<&'a [u8], ExecutionError> {
         let end = self
             .next
             .checked_add(length)
@@ -163,21 +169,21 @@ impl<'a> Reader<'a> {
         self.next = end;
         Ok(bytes)
     }
-    pub(crate) fn array<const N: usize>(&mut self) -> Result<[u8; N], ExecutionError> {
+    pub fn array<const N: usize>(&mut self) -> Result<[u8; N], ExecutionError> {
         self.take(N)?
             .try_into()
             .map_err(|_| ExecutionError::Invalid("history array width"))
     }
-    pub(crate) fn u8(&mut self) -> Result<u8, ExecutionError> {
+    pub fn u8(&mut self) -> Result<u8, ExecutionError> {
         Ok(self.array::<1>()?[0])
     }
-    pub(crate) fn u16(&mut self) -> Result<u16, ExecutionError> {
+    pub fn u16(&mut self) -> Result<u16, ExecutionError> {
         Ok(u16::from_be_bytes(self.array()?))
     }
-    pub(crate) fn u64(&mut self) -> Result<u64, ExecutionError> {
+    pub fn u64(&mut self) -> Result<u64, ExecutionError> {
         Ok(u64::from_be_bytes(self.array()?))
     }
-    pub(crate) fn string(&mut self) -> Result<String, ExecutionError> {
+    pub fn string(&mut self) -> Result<String, ExecutionError> {
         let length = usize::from(self.u16()?);
         if length == 0 || length > 256 {
             return Err(ExecutionError::Invalid("history string bound"));
@@ -186,20 +192,20 @@ impl<'a> Reader<'a> {
             .map_err(|_| ExecutionError::Invalid("history UTF-8"))?
             .to_owned())
     }
-    pub(crate) fn scope(&mut self) -> Result<WorldScopeV1, ExecutionError> {
+    pub fn scope(&mut self) -> Result<WorldScopeV1, ExecutionError> {
         Ok(WorldScopeV1 {
             world_id: self.string()?,
             genesis_config: self.array()?,
         })
     }
-    pub(crate) fn optional(&mut self) -> Result<Option<[u8; 32]>, ExecutionError> {
+    pub fn optional(&mut self) -> Result<Option<[u8; 32]>, ExecutionError> {
         match self.u8()? {
             0 => Ok(None),
             1 => Ok(Some(self.array()?)),
             _ => Err(ExecutionError::Invalid("history optional tag")),
         }
     }
-    pub(crate) fn checkpoint(&mut self) -> Result<Option<CheckpointPointerV1>, ExecutionError> {
+    pub fn checkpoint(&mut self) -> Result<Option<CheckpointPointerV1>, ExecutionError> {
         match self.u8()? {
             0 => Ok(None),
             1 => Ok(Some(CheckpointPointerV1 {
@@ -209,20 +215,20 @@ impl<'a> Reader<'a> {
             _ => Err(ExecutionError::Invalid("checkpoint pointer tag")),
         }
     }
-    pub(crate) fn nested(&mut self) -> Result<&'a [u8], ExecutionError> {
+    pub fn nested(&mut self) -> Result<&'a [u8], ExecutionError> {
         let length = usize::from(self.u16()?);
         if length > HISTORY_MAX_HEADER_BYTES {
             return Err(ExecutionError::Invalid("nested history bound"));
         }
         self.take(length)
     }
-    pub(crate) fn finish(self) -> Result<(), ExecutionError> {
+    pub fn finish(self) -> Result<(), ExecutionError> {
         if self.next != self.bytes.len() {
             return Err(ExecutionError::Invalid("history trailing bytes"));
         }
         Ok(())
     }
-    pub(crate) fn query(&mut self) -> Result<CatalogQueryV1, ExecutionError> {
+    pub fn query(&mut self) -> Result<CatalogQueryV1, ExecutionError> {
         match self.u8()? {
             1 => Ok(CatalogQueryV1::Height(self.u64()?)),
             2 => Ok(CatalogQueryV1::Commit(self.array()?)),
@@ -231,10 +237,10 @@ impl<'a> Reader<'a> {
     }
 }
 
-pub(crate) fn digest(bytes: &[u8]) -> [u8; 32] {
+pub fn digest(bytes: &[u8]) -> [u8; 32] {
     *blake3::hash(bytes).as_bytes()
 }
-pub(crate) fn parse_hash(value: &str) -> Result<[u8; 32], ExecutionError> {
+pub fn parse_hash(value: &str) -> Result<[u8; 32], ExecutionError> {
     if value.len() != 64
         || !value
             .bytes()

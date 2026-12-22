@@ -981,6 +981,7 @@
     "oasis7_browser_game_client",
     "oasis7_cas",
     "oasis7_formal_bft",
+    "oasis7_formal_execution",
     "oasis7_formal_incremental",
     "oasis7_formal_protocol",
     "oasis7_consensus",
@@ -2757,6 +2758,9 @@
     "oasis7_formal_bft": {
       "ordinary_package": true
     },
+    "oasis7_formal_execution": {
+      "ordinary_package": true
+    },
     "oasis7_formal_incremental": {
       "ordinary_package": true
     },
@@ -3310,6 +3314,10 @@
       "oasis7_required",
       "formal_process"
     ],
+    "oasis7_formal_execution": [
+      "oasis7_required",
+      "formal_process"
+    ],
     "oasis7_formal_incremental": [
       "oasis7_required",
       "formal_process"
@@ -3342,6 +3350,8 @@
       "crates/oasis7_world_state/src/**",
       "crates/oasis7_world_state/build.rs",
       "crates/oasis7_world_state/Cargo.toml",
+      "crates/oasis7_formal_execution/src/**",
+      "crates/oasis7_formal_execution/Cargo.toml",
       "crates/oasis7_formal_incremental/src/**",
       "crates/oasis7_formal_incremental/Cargo.toml",
       "crates/oasis7_formal_protocol/src/**",

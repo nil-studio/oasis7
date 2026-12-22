@@ -305,6 +305,5 @@ pub use verification::*;
 
 #[path = "native_environment_bounded.rs"]
 mod bounded;
-pub(crate) use bounded::{
-    NativeBoundedError, NativeCodecRefusal, decode_native_environment_bounded,
-};
+#[doc(hidden)]
+pub use bounded::{NativeBoundedError, NativeCodecRefusal, decode_native_environment_bounded};

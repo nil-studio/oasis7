@@ -263,6 +263,15 @@
         "elapsed_ms": 4000
       },
       {
+        "package": "oasis7_formal_execution",
+        "target_kind": "lib",
+        "target_name": "oasis7_formal_execution",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 1500
+      },
+      {
         "package": "oasis7_formal_incremental",
         "target_kind": "lib",
         "target_name": "oasis7_formal_incremental",

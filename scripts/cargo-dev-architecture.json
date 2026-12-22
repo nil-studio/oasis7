@@ -4939,6 +4939,9 @@
           "name": "oasis7_formal_bft"
         },
         {
+          "name": "oasis7_formal_execution"
+        },
+        {
           "name": "oasis7_formal_incremental"
         },
         {
@@ -6474,6 +6477,11 @@
       "key": "formal-fixture-native-consumer-isolation",
       "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#formal-fixture-production-isolation",
       "roots": [
+        {
+          "name": "oasis7_formal_execution",
+          "source": null,
+          "version": "0.1.0"
+        },
         {
           "name": "oasis7_formal_protocol",
           "source": null,

@@ -4,16 +4,16 @@ pub use oasis7_formal_incremental::incremental_value;
 
 pub use oasis7_formal_incremental::snapshot_delta;
 
-pub mod native_environment;
+pub use oasis7_formal_execution::native_environment;
 
-pub mod incremental_execution;
+pub use oasis7_formal_execution::incremental_execution;
 pub use oasis7_formal_incremental::incremental_record_root;
 pub use oasis7_formal_incremental::incremental_state;
 pub(crate) use oasis7_formal_incremental::merkle;
 
-pub mod incremental_artifacts;
-pub mod incremental_history;
-pub mod incremental_runtime_history_manifest;
+pub use oasis7_formal_execution::incremental_artifacts;
+pub use oasis7_formal_execution::incremental_history;
+pub use oasis7_formal_execution::incremental_runtime_history_manifest;
 pub mod incremental_schedule;
 
 pub mod incremental_material;

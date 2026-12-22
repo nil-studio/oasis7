@@ -1,9 +1,13 @@
 //! Formal-profile wire contracts and independent verification; no endpoint actor.
 pub mod activation;
-pub mod bounded_cbor_data;
-pub mod bounded_context;
+pub use oasis7_formal_execution::controlled_authority::formal::bounded_cbor_data;
+pub use oasis7_formal_execution::controlled_authority::formal::bounded_context;
 
-pub mod crypto;
+pub mod crypto {
+    pub use oasis7_formal_execution::controlled_authority::formal::crypto::{
+        bytes, hash, hash_hex, invalid, public_key, verify, verify_with_preimage,
+    };
+}
 pub mod frozen;
 pub mod proof;
 pub mod record;
@@ -20,8 +24,8 @@ pub use recovery::*;
 pub use recovery_original::*;
 pub use types::*;
 pub mod business_history;
-pub mod business_index;
 pub use business_history::*;
+pub use oasis7_formal_execution::controlled_authority::formal::business_index;
 pub mod recovery_bootstrap;
 pub use recovery_bootstrap::*;
 pub mod durable_set_activation;
@@ -44,8 +48,8 @@ pub mod incremental;
 pub mod incremental_frozen_material;
 pub use incremental_frozen_material::*;
 
-pub mod bounded_wire;
-pub mod context_wire;
+pub use oasis7_formal_execution::controlled_authority::formal::bounded_wire;
+pub use oasis7_formal_execution::controlled_authority::formal::context_wire;
 
 pub mod normal_frozen_bounded;
 pub use normal_frozen_bounded::{normal_frozen_hash_bounded, verify_formal_reservation_bounded};

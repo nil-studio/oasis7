@@ -380,6 +380,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_formal_execution"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "hex",
+ "oasis7_formal_incremental",
+ "oasis7_proto",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+]
+
+[[package]]
 name = "oasis7_formal_incremental"
 version = "0.1.0"
 dependencies = [
@@ -397,6 +411,7 @@ dependencies = [
  "blake3",
  "ed25519-dalek",
  "hex",
+ "oasis7_formal_execution",
  "oasis7_formal_incremental",
  "oasis7_proto",
  "serde",
