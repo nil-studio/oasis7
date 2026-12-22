@@ -643,6 +643,40 @@ class RustCacheIdempotencyTests(unittest.TestCase):
                 self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST', reader)
                 self.assertIn('CARGO_TERM_COLOR: never', reader)
 
+    def test_rust_cache_warmup_covers_all_wasm32_architecture_roots_and_windows_client_libraries(self):
+        cache_jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text(encoding='utf-8'))
+        # 1. Every wasm32-unknown-unknown root in cargo-dev-architecture.json must be warmed in ci-rust-build.
+        arch_cfg = json.loads((ROOT / 'scripts/cargo-dev-architecture.json').read_text(encoding='utf-8'))
+        expected_wasm32 = {
+            root['name']
+            for rule in arch_cfg.get('rules', [])
+            if any(p.get('target') == 'wasm32-unknown-unknown' for p in rule.get('profiles', []))
+            for root in rule.get('roots', [])
+            if isinstance(root, dict) and isinstance(root.get('name'), str)
+        }
+        self.assertTrue(expected_wasm32, 'expected non-empty wasm32-unknown-unknown architecture roots')
+        native_writer = cache_jobs['rust-image-native-cache']
+        warmed_wasm32 = set()
+        for line in native_writer.splitlines():
+            if '--target wasm32-unknown-unknown' in line:
+                warmed_wasm32.update(re.findall(r'(?:-p|--package)\s+([a-z0-9_]+)', line))
+        self.assertEqual(
+            sorted(expected_wasm32 - warmed_wasm32), [],
+            'rust-cache.yml rust-image-native-cache is missing wasm32-unknown-unknown warmup for architecture roots',
+        )
+        # 2. Every package qualified by windows-client-libraries must be warmed in windows-qualification-cache.
+        rust_jobs = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text(encoding='utf-8'))
+        win_client_job = rust_jobs['windows-client-libraries']
+        loop_match = re.search(r'for package in ([^;]+); do', win_client_job)
+        self.assertIsNotNone(loop_match, 'expected package loop in windows-client-libraries')
+        expected_win_client = set(loop_match.group(1).split())
+        win_writer = cache_jobs['windows-qualification-cache']
+        warmed_win = set(re.findall(r'(?:-p|--package)\s+([a-z0-9_]+)', win_writer))
+        self.assertEqual(
+            sorted(expected_win_client - warmed_win), [],
+            'rust-cache.yml windows-qualification-cache is missing warmup for Windows client library packages',
+        )
+
 
 if __name__ == '__main__':
     unittest.main()
