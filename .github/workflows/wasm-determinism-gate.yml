@@ -283,6 +283,8 @@ jobs:
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       CARGO_BUILD_JOBS: 4
+      NATIVE_TAIL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[native-tail-10431]') }}
+      NATIVE_CONTROL: 6a5821fc3dfac9e037892301b695306f831ffebb
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -290,10 +292,24 @@ jobs:
           persist-credentials: false
       - name: Record candidate and build locked Release binaries
         shell: bash
+        env:
+          COMPARE_REQUESTED: ${{ contains(github.event.pull_request.body, '[compare-rule-plan-base]') }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           mkdir -p output/rule-plan
+          if [[ "$NATIVE_TAIL" == true ]]; then
+            if [[ "$COMPARE_REQUESTED" != true ]]; then
+              echo "::error::Native tail requires [run-rule-plan-short] [compare-rule-plan-base] [native-tail-10431] together"
+              exit 1
+            fi
+            # Refuse to compare a different budget change under the same experiment name.
+            sha256sum -c - <<'SHA'
+          19466424d38455db846d5a45438302ad1f1df4a0087529dc4cba9b621bea4ed7  crates/oasis7_proto/src/memory_budget.rs
+          f2aa6abc0b12a902b4a1177fb55dcac486639e8d700b7a0a44ccf620f76cb865  crates/oasis7_world_state/src/control_page_protected.rs
+          98bad59d3e497701b8971d159c26184228a69fcaab5c36edb3a0a4c31d107bf1  crates/oasis7_runtime/src/world/paid_rule_plan_evidence.rs
+          SHA
+          fi
           {
             git rev-parse HEAD
             sha256sum Cargo.lock
@@ -311,7 +327,7 @@ jobs:
         if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-base]')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ env.NATIVE_TAIL == 'true' && env.NATIVE_CONTROL || github.event.pull_request.base.sha }}
           path: rule-plan-base
           persist-credentials: false
           sparse-checkout-cone-mode: false
@@ -324,7 +340,7 @@ jobs:
         if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-base]')
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ env.NATIVE_TAIL == 'true' && env.NATIVE_CONTROL || github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           test "$(git -C rule-plan-base rev-parse HEAD)" = "$BASE_SHA"
@@ -356,6 +372,7 @@ jobs:
           set -euo pipefail
           cpus=$(python3 -c 'import os; print(",".join(map(str,sorted(os.sched_getaffinity(0))[:4])))')
           test "$(nproc)" -ge 4
+          args=(--steady-ticks 16 --long-steady-ticks 64)
           measure() {
             local name=$1 binary=$2 output=$3 log=$4
             shift 4
@@ -367,10 +384,33 @@ jobs:
               --property="AllowedCPUs=$cpus" --property=MemoryAccounting=yes --property=MemoryMax=4G \
               --property=RuntimeMaxSec=3500 --setenv="OASIS7_WORKER_CGROUP_PEAK_PATH=$group/memory.peak" \
               --setenv="OASIS7_WASM_WORKER_TEST_BIN=$PWD/target/release/oasis7-wasm-worker" \
-              "$@" "$binary" --steady-ticks 16 --long-steady-ticks 64 --out "$output" 2>&1 | tee "$log"
+              "$@" "$binary" "${args[@]}" --out "$output" 2>&1 | tee "$log"
           }
           out=output/rule-plan
           candidate="$PWD/target/release/examples/rule_plan_full_tick_bench"
+          if [[ "$NATIVE_TAIL" == true ]]; then
+            test "$COMPARE" == true
+            base="$RUNNER_TEMP/rule-plan-control/target/release/examples/rule_plan_full_tick_bench"
+            for trace in off on; do
+              flags=()
+              if [[ $trace == off ]]; then flags=(--setenv=OASIS7_BENCH_NO_HOST_TRACE=1); fi
+              for block in {0..5}; do
+                args=(--native-tail-order "$block" --steady-ticks 96)
+                sequence=ABBA
+                if (( block % 2 )); then sequence=BAAB; fi
+                for pos in {0..3}; do
+                  arm=${sequence:pos:1}
+                  name="$trace-$block-$pos-$arm"
+                  binary="$candidate"
+                  if [[ $arm == A ]]; then binary="$base"; fi
+                  measure "$name" "$binary" "$out/$name.json" "$out/$name.txt" "${flags[@]}"
+                done
+              done
+            done
+            sha256sum -c "$out/binaries.sha256"
+            sha256sum -c "$out/control.sha256"
+            exit 0
+          fi
           measure candidate "$candidate" "$out/measurements.json" "$out/benchmark.txt"
           if [[ "$COMPARE" == true ]]; then
             base="$RUNNER_TEMP/rule-plan-control/target/release/examples/rule_plan_full_tick_bench"
@@ -383,7 +423,87 @@ jobs:
             done
             sha256sum -c "$out/control.sha256"
           fi
+      - name: Report NativeV0 tail (no migration approval)
+        if: env.NATIVE_TAIL == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd output/rule-plan
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          def require(ok, context):
+              if not ok:
+                  raise ValueError(f"invalid native tail evidence {context}")
+
+          def rank(values, p):
+              return sorted(values)[(len(values)*p+99)//100-1]
+
+          def series(values):
+              require(len(values) == 96 and all(type(t) is int and t > 0 for t in values), path)
+              return values
+
+          worker = Path("binaries.sha256").read_text().split()[0]
+          roots, digests = {}, None
+          lines = ["### NativeV0 fixed snapshots (diagnostic only)", "",
+                   "A = pre-#10431 control, B = candidate. 1,152 steady ticks per arm and scale.",
+                   "Nearest ranks in ms. Only trace-off wall p95 uses the 5% regression line.", "",
+                   "| Trace | Rows | Wall p50 | Wall p95 | Change | Wall p99 | Thread CPU p95 | Slower blocks |",
+                   "|---|---:|---:|---:|---:|---:|---:|---:|"]
+          orders = [(255,256,257), (257,256,255), (256,257,255), (255,257,256), (257,255,256), (256,255,257)]
+          for trace in ("off", "on"):
+              samples = {n: {"A": [], "B": []} for n in orders[0]}
+              for block, order in enumerate(orders):
+                  for pos, arm in enumerate("BAAB" if block % 2 else "ABBA"):
+                      path = Path(f"{trace}-{block}-{pos}-{arm}.json")
+                      data = json.loads(path.read_text())
+                      require(data["schema"] == "oasis7.rule_plan.native_tail.v1" and data["worker_sha256"] == worker, path)
+                      if digests is None:
+                          digests = data["artifact_digests"]
+                      require(digests and digests == data["artifact_digests"], path)
+                      for rows, result in zip(order, data["results"], strict=True):
+                          s = result["scenario"]
+                          require(s["scenario_id"] == f"f8_factory_wear_r{rows}_native_v0" and s["mode"] == "native_v0"
+                                  and s["state_progression"] == "fixed_snapshot_shadow_tick"
+                                  and (s["row_count"], s["batch_rows"], s["steady_state_ticks"]) == (rows, 256, 96), path)
+                          require(s["pending_fifo_backlog_before"] == 1 and s["pending_fifo_backlog_after"] == 0
+                                  and s["worker_calls"] == s["worker_spawns"] == 0
+                                  and s["rss"]["exact_tree_peak"] and s["rss"]["cgroup_memory_peak_bytes"] > 0, path)
+                          root = roots.setdefault(rows, s["state_root_after"])
+                          require(root and root == s["state_root_after"], path)
+                          wall, cpu = series(s["samples_ns"]), series(result["thread_cpu_ns"])
+                          pre = result["before_fifo_ns"]
+                          if trace == "on":
+                              series(pre)
+                              for tick, before, elapsed in zip(s["host_ticks"], pre, wall, strict=True):
+                                  stages = [tick[f] for f in ("fifo_ns", "settle_ns", "output_ns")]
+                                  require(tick["prefix_root"] == root and all(type(t) is int and t > 0 for t in stages)
+                                          and sum(stages)+before <= elapsed, path)
+                          else:
+                              require("host_ticks" not in s and pre == [], path)
+                          samples[rows][arm].append((wall, cpu))
+              for rows, arms in samples.items():
+                  def pooled(field, p):
+                      return [rank([x for run in arms[arm] for x in run[field]], p) for arm in "AB"]
+                  def pair(field, p):
+                      return " → ".join(f"{t/1e6:.3f}" for t in pooled(field, p))
+                  def blocks(arm):
+                      ticks = arms[arm]
+                      return [rank(ticks[i][0]+ticks[i+1][0], 95) for i in range(0, 12, 2)]
+                  slower = sum(y > x for x, y in zip(blocks("A"), blocks("B"), strict=True))
+                  a, b = pooled(0, 95)
+                  lines.append(f"| {trace} | {rows} | {pair(0,50)} | {pair(0,95)} | {b/a-1:+.2%} | "
+                               f"{pair(0,99)} | {pair(1,95)} | {slower}/6 |")
+                  if trace == "off" and b*100 > a*105:
+                      print(f"::warning::NativeV0 {rows} rows wall p95 regression >5%")
+          report = "\n".join(lines) + "\n"
+          Path("native-tail.md").write_text(report, encoding="utf-8")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(report)
+          PY
       - name: Summarize and check short-run coverage (no migration approval)
+        if: env.NATIVE_TAIL != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -426,7 +546,7 @@ jobs:
           echo '### RulePlan short diagnostic only (16/64 ticks)' >> "$GITHUB_STEP_SUMMARY"
           cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Compare complete serial samples and receipt digests
-        if: steps.control.outputs.built == 'true'
+        if: steps.control.outputs.built == 'true' && env.NATIVE_TAIL != 'true'
         shell: bash
         run: |
           set -euo pipefail

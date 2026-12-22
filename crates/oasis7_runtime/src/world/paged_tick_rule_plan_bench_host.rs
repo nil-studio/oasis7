@@ -15,6 +15,9 @@ pub(in crate::world) struct HostTick {
     pub(in crate::world) prepare_call_ns: u64,
     pub(in crate::world) decode_ns: u64,
     pub(in crate::world) stage_ns: u64,
+    // Only the separate native diagnostic exports this interval.
+    #[serde(skip)]
+    pub(super) native_before_fifo_ns: u64,
     pub(in crate::world) fifo_ns: u64,
     pub(in crate::world) settle_ns: u64,
     pub(in crate::world) output_ns: u64,

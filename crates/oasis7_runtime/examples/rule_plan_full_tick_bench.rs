@@ -95,6 +95,17 @@ mod linux {
             .unwrap_or_else(|| "rustc (unknown)".to_string())
     }
 
+    fn thread_ns() -> u64 {
+        let mut ts = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: ts is a writable timespec for the duration of the call.
+        let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+        assert_eq!(rc, 0, "thread CPU clock unavailable");
+        ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
+    }
+
     pub(super) fn run() {
         if std::env::args()
             .nth(1)
@@ -108,10 +119,19 @@ mod linux {
 
         let mut args = std::env::args().skip(1);
         let mut out_path: Option<PathBuf> = None;
+        let mut native_order = None;
         let mut cfg = RulePlanBenchRunConfig::default();
 
         while let Some(arg) = args.next() {
             match arg.as_str() {
+                "--native-tail-order" => {
+                    native_order = Some(
+                        args.next()
+                            .expect("missing order")
+                            .parse::<usize>()
+                            .expect("integer order"),
+                    );
+                }
                 "--out" => {
                     out_path = Some(PathBuf::from(
                         args.next().expect("--out requires a file path"),
@@ -163,6 +183,11 @@ mod linux {
         let worker_sha = sha256_file(&sealed);
         let rustc_ver = detect_rustc_version();
 
+        if let Some(order) = native_order {
+            cfg.run_native_tail(&sealed, &worker_sha, &out, order, thread_ns)
+                .expect("native tail diagnostic");
+            return;
+        }
         run_full_tick_rule_plan_benchmark_to_json(&sealed, &worker_sha, &rustc_ver, &out, cfg)
             .expect("run_full_tick_rule_plan_benchmark_to_json");
     }

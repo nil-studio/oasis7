@@ -605,6 +605,7 @@ pub(super) fn measure_matrix(
         let mut measure = |wasm, suffix| {
             super::measure_factory_wear_scenario(
                 active,
+                None,
                 worker,
                 format!("{name}_{suffix}"),
                 wasm,
@@ -637,5 +638,99 @@ pub(super) fn measure_matrix(
                 format!("factory_wear_r256_active_{pct}pct"),
             );
         }
+    }
+}
+
+pub(super) fn measure_advancing_pair(
+    sealed_worker: &std::fs::File,
+    cfg: super::RulePlanBenchRunConfig,
+    steady_rows: usize,
+    digests: &mut BTreeMap<String, String>,
+    scenarios: &mut Vec<super::BenchScenarioJson>,
+) {
+    let fw_adv_ticks = cfg.long_steady_ticks;
+    let mut measure_wear = |wasm, suffix: &str| {
+        super::advancing::measure_advancing_factory_wear_scenario(
+            sealed_worker,
+            format!("advancing_{fw_adv_ticks}t_f8_factory_wear_r{steady_rows}_{suffix}"),
+            wasm,
+            steady_rows,
+            cfg.batch_rows,
+            fw_adv_ticks,
+            digests,
+        )
+    };
+    let adv_fw_native = measure_wear(false, "native_v0");
+    let adv_fw_wasm = measure_wear(true, "wasm_1mod");
+    assert_eq!(adv_fw_native.state_root_after, adv_fw_wasm.state_root_after);
+    for run in [&adv_fw_native, &adv_fw_wasm] {
+        assert_eq!(run.samples_ns.len() as u64, cfg.long_steady_ticks);
+    }
+    scenarios.push(adv_fw_native);
+    scenarios.push(adv_fw_wasm);
+}
+
+pub(super) struct ThreadTimer {
+    pub(super) now: fn() -> u64,
+    pub(super) samples: Vec<u64>,
+}
+
+impl super::RulePlanBenchRunConfig {
+    /// Fixed-snapshot NativeV0 only. This cannot supply full-matrix or migration evidence.
+    pub fn run_native_tail(
+        self,
+        worker: &std::fs::File,
+        worker_sha: &str,
+        path: &std::path::Path,
+        order: usize,
+        now: fn() -> u64,
+    ) -> Result<(), String> {
+        const ORDERS: [[usize; 3]; 6] = [
+            [255, 256, 257],
+            [257, 256, 255],
+            [256, 257, 255],
+            [255, 257, 256],
+            [257, 255, 256],
+            [256, 255, 257],
+        ];
+        if self.batch_rows != 256 || self.steady_ticks_matrix == 0 {
+            return Err("native tail needs 256-row batches and positive ticks".into());
+        }
+        let mut digests = BTreeMap::new();
+        let mut results = Vec::new();
+        for &rows in ORDERS.get(order).ok_or("invalid native tail order")? {
+            let mut timer = ThreadTimer {
+                now,
+                samples: Vec::with_capacity(self.steady_ticks_matrix as usize),
+            };
+            let scenario = super::measure_factory_wear_scenario(
+                None,
+                Some(&mut timer),
+                worker,
+                format!("f8_factory_wear_r{rows}_native_v0"),
+                false,
+                rows,
+                self.batch_rows,
+                self.steady_ticks_matrix,
+                &mut digests,
+            );
+            let before: Vec<_> = scenario
+                .host_ticks
+                .iter()
+                .map(|h| h.native_before_fifo_ns)
+                .collect();
+            results.push(json!({
+                "scenario": scenario,
+                "thread_cpu_ns": timer.samples,
+                "before_fifo_ns": before,
+            }));
+        }
+        let report = json!({
+            "schema": "oasis7.rule_plan.native_tail.v1",
+            "worker_sha256": worker_sha,
+            "artifact_digests": digests,
+            "results": results,
+        });
+        fs::write(path, report.to_string()).map_err(|e| e.to_string())
     }
 }
