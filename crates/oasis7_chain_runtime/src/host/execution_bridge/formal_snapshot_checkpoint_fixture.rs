@@ -38,7 +38,7 @@ pub(super) fn frozen_at_snapshot_depth(
     freeze_material_inner(
         authority,
         parent,
-        continuation,
+        FrozenInput::Execution(continuation),
         world,
         &policy,
         None,
