@@ -110,20 +110,29 @@ fn swallowed_backend_resource_or_cancel_error_still_prevents_sealing() {
             None
         };
         match mode {
-            0 => assert!(backend.charge_work_at_depth(u64::MAX, 0, 1).is_err()),
-            1 => assert!(backend.reserve_owned(2).is_err()),
+            0 => assert_command_control_err(
+                &backend.charge_work_at_depth(u64::MAX, 0, 1),
+                "backend.charge_work_at_depth(u64::MAX, 0, 1)",
+            ),
+            1 => assert_command_control_err(&backend.reserve_owned(2), "backend.reserve_owned(2)"),
             _ => {
                 cancelled.set(true);
-                assert!(backend.contains_identity("absent").is_err());
+                assert_command_control_err(
+                    &backend.contains_identity("absent"),
+                    "backend.contains_identity(\"absent\")",
+                );
             }
         }
         assert!(backend.take_failure().is_some());
         // Taking the original cause may not reset either failure latch.
-        assert!(backend.finish(1, 0).is_err());
+        assert_command_control_err(&backend.finish(1, 0), "backend.finish(1, 0)");
         drop(hold);
         assert!(ctx.is_poisoned());
         let guard = tx.guard();
-        assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+        assert_command_control_err(
+            &tx.seal_with_binding(&guard, &fence, tick),
+            "tx.seal_with_binding(&guard, &fence, tick)",
+        );
         assert_eq!(cold.state().world.snapshot(), original);
         drop(guard);
         drop(ctx);
@@ -204,24 +213,30 @@ fn indexed_command_cannot_escape_failure_latches_through_hot_only_paths() {
                 .unwrap();
         let stage = TrustedCommandStage::new_indexed(&cold.state().world, &backend).unwrap();
         if getter {
-            assert!(
-                catch_unwind(AssertUnwindSafe(|| {
+            assert_command_control_err(
+                &catch_unwind(AssertUnwindSafe(|| {
                     let _ = stage.pending_effects();
-                }))
-                .is_err()
+                })),
+                "catch_unwind(AssertUnwindSafe(|| { let _ = stage.pending_effects(); }))",
             );
             drop(stage);
         } else {
-            assert!(stage.prepare("0".repeat(64)).is_err());
+            assert_command_control_err(
+                &stage.prepare("0".repeat(64)),
+                "stage.prepare(\"0\".repeat(64))",
+            );
         }
         assert!(
             backend.take_failure().is_some(),
             "wrong mode must retain a real cause"
         );
-        assert!(backend.finish(1, 0).is_err());
+        assert_command_control_err(&backend.finish(1, 0), "backend.finish(1, 0)");
         assert!(ctx.is_poisoned());
         let guard = tx.guard();
-        assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+        assert_command_control_err(
+            &tx.seal_with_binding(&guard, &fence, tick),
+            "tx.seal_with_binding(&guard, &fence, tick)",
+        );
         assert_eq!(cold.state().world.snapshot(), original);
     }
     drop(cold);
@@ -233,3 +248,17 @@ fn indexed_command_cannot_escape_failure_latches_through_hot_only_paths() {
 mod captured;
 #[path = "recorded_command_control_tests.rs"]
 mod recorded;
+
+#[allow(dead_code)]
+fn assert_command_control_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected command control rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
+}

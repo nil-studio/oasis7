@@ -260,9 +260,9 @@ fn actual_fault_case() {
     assert_eq!(schedule.height(), 6);
     assert_eq!(schedule.active_set().validators().len(), 4);
     let before = checkpoint.state.clone();
-    assert!(
-        lease.start_height_timer(before.revision).is_err(),
-        "missing membership ACK must not start the new key timer"
+    assert_bft_v3_membership_fault_err(
+        &lease.start_height_timer(before.revision),
+        "missing membership ACK must not start the new key timer",
     );
     let vote = BftVoteIntentV3 {
         height: 6,
@@ -272,7 +272,10 @@ fn actual_fault_case() {
         validator_id: validator_id(3),
         schedule_policy_hash: schedule.policy_hash().into(),
     };
-    assert!(lease.sign_vote(before.revision, &vote).is_err());
+    assert_bft_v3_membership_fault_err(
+        &lease.sign_vote(before.revision, &vote),
+        "lease.sign_vote(before.revision, &vote)",
+    );
     assert_eq!(lease.checkpoint().unwrap().state, before);
     let request_id = "native-membership-original-request".to_string();
     let original_revision = checkpoint.state.revision;
@@ -341,28 +344,25 @@ fn actual_fault_case() {
     );
     let mut wrong = evidence.clone();
     wrong.wal_install_digest = "a".repeat(64);
-    assert!(
-        direct_lease
-            .complete_transition_install(intent.clone(), wrong)
-            .is_err()
+    assert_bft_v3_membership_fault_err(
+        &direct_lease.complete_transition_install(intent.clone(), wrong),
+        "direct_lease .complete_transition_install(intent.clone(), wrong)",
     );
     let mut wrong = evidence.clone();
     wrong.driver_install_digest = "b".repeat(64);
-    assert!(
-        direct_lease
-            .complete_transition_install(intent.clone(), wrong)
-            .is_err()
+    assert_bft_v3_membership_fault_err(
+        &direct_lease.complete_transition_install(intent.clone(), wrong),
+        "direct_lease .complete_transition_install(intent.clone(), wrong)",
     );
-    assert!(
-        direct_lease
-            .prepare_transition_install(
-                original_revision,
-                &original_digest,
-                request_id.clone(),
-                3,
-                binding.operator_instance_id.clone()
-            )
-            .is_err()
+    assert_bft_v3_membership_fault_err(
+        &direct_lease.prepare_transition_install(
+            original_revision,
+            &original_digest,
+            request_id.clone(),
+            3,
+            binding.operator_instance_id.clone(),
+        ),
+        "direct_lease .prepare_transition_install( original_revision, &original_d",
     );
     assert_eq!(direct_lease.checkpoint().unwrap().state, pending_original);
     drop(direct_lease);
@@ -388,11 +388,9 @@ fn actual_fault_case() {
     // Wrong requests are tested on the authenticated direct session below;
     // the loss proxy intentionally drops the first completion response only.
     assert_ne!(bad.wal_install_digest, evidence.wal_install_digest);
-    assert!(
-        lease
-            .complete_transition_install(intent.clone(), evidence.clone())
-            .is_err(),
-        "real ACK committed but original reply was lost"
+    assert_bft_v3_membership_fault_err(
+        &lease.complete_transition_install(intent.clone(), evidence.clone()),
+        "real ACK committed but original reply was lost",
     );
     relay.join().unwrap();
     drop(lease);
@@ -410,28 +408,25 @@ fn actual_fault_case() {
     let (address, server) = tcp(service(&binding, &snapshot));
     let provider = remote_at(&binding, address);
     let mut lease = provider.acquire(&binding).unwrap();
-    assert!(
-        lease
-            .complete_transition_install(intent.clone(), bad)
-            .is_err()
+    assert_bft_v3_membership_fault_err(
+        &lease.complete_transition_install(intent.clone(), bad),
+        "lease .complete_transition_install(intent.clone(), bad)",
     );
     let mut bad = evidence.clone();
     bad.driver_install_digest = "b".repeat(64);
-    assert!(
-        lease
-            .complete_transition_install(intent.clone(), bad)
-            .is_err()
+    assert_bft_v3_membership_fault_err(
+        &lease.complete_transition_install(intent.clone(), bad),
+        "lease .complete_transition_install(intent.clone(), bad)",
     );
-    assert!(
-        lease
-            .prepare_transition_install(
-                original_revision,
-                &original_digest,
-                request_id.clone(),
-                3,
-                binding.operator_instance_id.clone()
-            )
-            .is_err()
+    assert_bft_v3_membership_fault_err(
+        &lease.prepare_transition_install(
+            original_revision,
+            &original_digest,
+            request_id.clone(),
+            3,
+            binding.operator_instance_id.clone(),
+        ),
+        "lease .prepare_transition_install( original_revision, &original_digest, ",
     );
     let retried = lease
         .complete_transition_install(intent.clone(), evidence)
@@ -463,4 +458,18 @@ fn actual_fault_case() {
     );
     drop(lease);
     server.join().unwrap().unwrap();
+}
+
+#[allow(dead_code)]
+fn assert_bft_v3_membership_fault_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected driver BFT v3 node membership fault rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

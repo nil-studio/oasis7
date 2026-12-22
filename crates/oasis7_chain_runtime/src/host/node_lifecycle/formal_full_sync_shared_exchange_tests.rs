@@ -81,7 +81,10 @@ fn exercise_shared_operation(failover: bool) {
         serde_json::to_value(cut_from_anchor(&original_anchor).unwrap()).unwrap()
     );
     let wrong = PreparedTransport::prepare_builtin_trust(&["http://127.0.0.1:1".into()]).unwrap();
-    assert!(session.prepare_operation_request(&policy, &wrong).is_err());
+    assert_full_sync_shared_exchange_err(
+        &session.prepare_operation_request(&policy, &wrong),
+        "session.prepare_operation_request(&policy, &wrong)",
+    );
     let identity = Identity {
         operation_id: local_io::random_id().unwrap(),
         request_digest: local_io::digest(&original_request).unwrap(),
@@ -100,10 +103,9 @@ fn exercise_shared_operation(failover: bool) {
     let shared = Arc::new(prepared.admit(ledger, attempt).unwrap());
     let mut wrong_request = original_request.clone();
     wrong_request["initial_minimum_record"] = serde_json::Value::Null;
-    assert!(
-        session
-            .bind_shared_exchange(shared.clone(), &wrong_request)
-            .is_err()
+    assert_full_sync_shared_exchange_err(
+        &session.bind_shared_exchange(shared.clone(), &wrong_request),
+        "session .bind_shared_exchange(shared.clone(), &wrong_request)",
     );
     assert_eq!(shared.snapshot().exchanges_started, 0);
     session
@@ -111,7 +113,10 @@ fn exercise_shared_operation(failover: bool) {
         .unwrap();
     // Signed formal view uses game_client's actual verification path.
     if failover {
-        assert!(session.read_current_view().is_err());
+        assert_full_sync_shared_exchange_err(
+            &session.read_current_view(),
+            "session.read_current_view()",
+        );
     } else {
         session.read_current_view().unwrap();
         let before_clone = shared.snapshot().exchanges_started;
@@ -151,7 +156,7 @@ fn exercise_shared_operation(failover: bool) {
     assert!(after_sync.active_request.is_none());
     assert!(after_sync.reservation.is_none());
     assert!(after_sync.active_attempt_nonce.is_none());
-    assert!(session.sync_latest().is_err());
+    assert_full_sync_shared_exchange_err(&session.sync_latest(), "session.sync_latest()");
     assert!(!session.status().ready);
     assert!(!session.status().state_root_verified);
     assert!(session.status().loaded_cut.is_none());
@@ -181,15 +186,21 @@ fn prepared_transport_rejects_invalid_origins_before_attempt_admission() {
         "http://127.0.0.1?query=1",
         "http://127.0.0.1:0",
     ] {
-        assert!(PreparedTransport::prepare(&[endpoint.to_owned()], None).is_err());
+        assert_full_sync_shared_exchange_err(
+            &PreparedTransport::prepare(&[endpoint.to_owned()], None),
+            "PreparedTransport::prepare(&[endpoint.to_owned()], None)",
+        );
     }
-    assert!(PreparedTransport::prepare(&[], None).is_err());
-    assert!(
-        PreparedTransport::prepare(
+    assert_full_sync_shared_exchange_err(
+        &PreparedTransport::prepare(&[], None),
+        "PreparedTransport::prepare(&[], None)",
+    );
+    assert_full_sync_shared_exchange_err(
+        &PreparedTransport::prepare(
             &["http://127.0.0.1".into(), "http://127.0.0.1:80/".into()],
-            None
-        )
-        .is_err()
+            None,
+        ),
+        "PreparedTransport::prepare( &[\"http://127.0.0.1\".into(), \"http://127.0.0",
     );
     assert!(PreparedTransport::prepare(&["http://127.0.0.1:1".into()], None).is_ok());
 }
@@ -220,7 +231,10 @@ fn prepared_transport_cannot_reactivate_a_finished_attempt() {
     let attempt = ledger.begin_attempt().unwrap();
     ledger.finish_attempt(&attempt).unwrap();
     let terminated = ledger.snapshot().clone();
-    assert!(prepared.admit(ledger, attempt).is_err());
+    assert_full_sync_shared_exchange_err(
+        &prepared.admit(ledger, attempt),
+        "prepared.admit(ledger, attempt)",
+    );
     let reopened = Ledger::open(&path, &identity, &policy, 0).unwrap();
     assert_eq!(reopened.snapshot(), &terminated);
 }
@@ -365,7 +379,7 @@ fn exercise_real_owned_worker(selected: Option<bool>) {
     let owner = Arc::new(process::lock(&data).unwrap());
     let owner_digest = owner.binding_digest().unwrap();
     let mut worker = InitialBudgetedSession::prepare(&node, &instance, Arc::clone(&owner)).unwrap();
-    assert!(process::lock(&data).is_err());
+    assert_full_sync_shared_exchange_err(&process::lock(&data), "process::lock(&data)");
     let advance_provider = || {
         let newer = successor.as_ref().unwrap();
         history.push(newer.clone());
@@ -502,4 +516,18 @@ fn exercise_real_owned_worker(selected: Option<bool>) {
     assert_eq!(std::fs::read(&ledger_path).unwrap(), before);
     server.stop().unwrap();
     runtime.lock().unwrap().stop().unwrap();
+}
+
+#[allow(dead_code)]
+fn assert_full_sync_shared_exchange_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal full-sync shared exchange rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

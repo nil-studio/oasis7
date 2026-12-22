@@ -236,7 +236,7 @@ fn recovery_rebuilds_exact_counts_and_rejects_orphan_partial_wrong_and_missing_f
             assert_eq!(output.modules, 1);
             assert!(output.uses_budget(&memory));
         } else {
-            assert!(result.is_err(), "case {case}");
+            assert_incremental_instance_recovery_err(&result, &format!("case {case}"));
         }
         assert_eq!(memory.used(), before);
     }
@@ -266,8 +266,8 @@ fn recovery_budget_shortage_and_foreign_scratch_never_return_partial_content() {
             7 => scratch.write_bytes = 0,
             _ => unreachable!(),
         }
-        assert!(
-            ModuleInstanceRecoveryContext {
+        assert_incremental_instance_recovery_err(
+            &ModuleInstanceRecoveryContext {
                 root: &parent.roots.state[0],
                 state: &state,
                 values: &values,
@@ -279,9 +279,8 @@ fn recovery_budget_shortage_and_foreign_scratch_never_return_partial_content() {
                 scratch_io: &mut scratch,
                 max_scalar_bytes: 4096,
             }
-            .verify(|| false)
-            .is_err(),
-            "dimension {dimension}"
+            .verify(|| false),
+            &format!("dimension {dimension}"),
         );
     }
     let foreign = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
@@ -297,17 +296,17 @@ fn recovery_budget_shortage_and_foreign_scratch_never_return_partial_content() {
         pages: RefCell::new(BTreeMap::new()),
         fail_write: false,
     };
-    assert!(
-        verify(
+    assert_incremental_instance_recovery_err(
+        &verify(
             &parent.roots.state[0],
             &state,
             &values,
             &memory,
             MemoryClass::Ordinary,
             &scratch,
-            || false
-        )
-        .is_err()
+            || false,
+        ),
+        "verify( &parent.roots.state[0], &state, &values, &memory, MemoryClass::O",
     );
 }
 
@@ -328,17 +327,17 @@ fn late_cancellation_and_scratch_unwind_release_workspace_without_partial_conten
         fail_write: false,
     };
     let before = memory.used();
-    assert!(
-        verify(
+    assert_incremental_instance_recovery_err(
+        &verify(
             &parent.roots.state[0],
             &state,
             &values,
             &memory,
             MemoryClass::Ordinary,
             &scratch,
-            || !scratch.pages.borrow().is_empty()
-        )
-        .is_err()
+            || !scratch.pages.borrow().is_empty(),
+        ),
+        "verify( &parent.roots.state[0], &state, &values, &memory, MemoryClass::O",
     );
     assert!(!scratch.pages.borrow().is_empty());
     assert_eq!(memory.used(), before);
@@ -364,8 +363,8 @@ fn late_cancellation_and_scratch_unwind_release_workspace_without_partial_conten
     let mut value = genesis_io();
     let mut allowance = scratch_io();
     let before_writes = allowance.writes;
-    assert!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    assert_incremental_instance_recovery_err(
+        &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             ModuleInstanceRecoveryContext {
                 root: &parent.roots.state[0],
                 state: &state,
@@ -379,8 +378,8 @@ fn late_cancellation_and_scratch_unwind_release_workspace_without_partial_conten
                 max_scalar_bytes: 4096,
             }
             .verify(|| false)
-        }))
-        .is_err()
+        })),
+        "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { ModuleInstanc",
     );
     assert!(allowance.writes < before_writes);
     assert_eq!(memory.used(), before);
@@ -509,7 +508,10 @@ fn qualified_instance_point_and_changed_receiver_match_full_raw_oracle() {
                     let mut bad = Vec::new();
                     S::Bool(true).write_to(F::Active, &mut bad).unwrap();
                     *bad.last_mut().unwrap() = 2;
-                    assert!(S::from_canonical_bytes(&bad, F::Active).is_err());
+                    assert_incremental_instance_recovery_err(
+                        &S::from_canonical_bytes(&bad, F::Active),
+                        "S::from_canonical_bytes(&bad, F::Active)",
+                    );
                     let id = write_field_bytes(
                         &bad,
                         &mut BodyMutationContext {
@@ -604,9 +606,9 @@ fn qualified_instance_point_and_changed_receiver_match_full_raw_oracle() {
                 matches!(result, Err(BodyMutationError::Invalid(_))),
                 "case {case}"
             );
-            assert!(
-                ctx.qualify_family(&sealed.record.after, || false).is_err(),
-                "raw case {case}"
+            assert_incremental_instance_recovery_err(
+                &ctx.qualify_family(&sealed.record.after, || false),
+                &format!("raw case {case}"),
             );
         }
     }
@@ -671,16 +673,16 @@ fn recovery_instance_family_requires_explicit_ordinary_readmission_and_poison() 
     ));
     let mut wrong = parent.roots.clone();
     wrong.height += 1;
-    assert!(
-        crate::readmit_module_instance_family_ordinary_v1(&proof, &wrong, &memory, || false)
-            .is_err()
+    assert_incremental_instance_recovery_err(
+        &crate::readmit_module_instance_family_ordinary_v1(&proof, &wrong, &memory, || false),
+        "crate::readmit_module_instance_family_ordinary_v1(&proof, &wrong, &memor",
     );
     let foreign = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
-    assert!(
-        crate::readmit_module_instance_family_ordinary_v1(&proof, &parent.roots, &foreign, || {
+    assert_incremental_instance_recovery_err(
+        &crate::readmit_module_instance_family_ordinary_v1(&proof, &parent.roots, &foreign, || {
             false
-        })
-        .is_err()
+        }),
+        "crate::readmit_module_instance_family_ordinary_v1(&proof, &parent.roots,",
     );
     let used = memory.used();
     let polls = Cell::new(0);
@@ -695,9 +697,11 @@ fn recovery_instance_family_requires_explicit_ordinary_readmission_and_poison() 
     let hold = memory
         .reserve((28 << 20) - memory.used(), MemoryClass::Ordinary)
         .unwrap();
-    assert!(
-        crate::readmit_module_instance_family_ordinary_v1(&proof, &parent.roots, &memory, || false)
-            .is_err()
+    assert_incremental_instance_recovery_err(
+        &crate::readmit_module_instance_family_ordinary_v1(&proof, &parent.roots, &memory, || {
+            false
+        }),
+        "crate::readmit_module_instance_family_ordinary_v1(&proof, &parent.roots,",
     );
     drop(hold);
     let admitted =
@@ -983,4 +987,18 @@ fn instance_create_move_delete_each_advance_qualified_parent_and_raw_counts() {
         parent.commit = operation;
         proof = next;
     }
+}
+
+#[allow(dead_code)]
+fn assert_incremental_instance_recovery_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected incremental module instance recovery rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

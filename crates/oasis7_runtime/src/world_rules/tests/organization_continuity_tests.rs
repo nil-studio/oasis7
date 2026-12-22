@@ -195,7 +195,10 @@ fn legacy_alliances_are_not_auto_enabled_and_unknown_charters_fail_closed() {
         expected_manifest_root: "empty".into(),
         trigger_activity_receipt: None,
     });
-    assert!(PreparedWorldRule::prepare(&state, &event("owner", "open", command), 50_000).is_err());
+    assert_organization_continuity_err(
+        &PreparedWorldRule::prepare(&state, &event("owner", "open", command), 50_000),
+        "PreparedWorldRule::prepare(&state, &event(\"owner\", \"open\", command), 50_",
+    );
 
     let enable = outer(ContinuityCommand::Enable {
         organization_id: "org".into(),
@@ -208,13 +211,13 @@ fn legacy_alliances_are_not_auto_enabled_and_unknown_charters_fail_closed() {
         residual_share_bps: BTreeMap::new(),
     });
     approve(&mut state, "owner", "enable-org", &enable);
-    assert!(
-        PreparedWorldRule::prepare(
+    assert_organization_continuity_err(
+        &PreparedWorldRule::prepare(
             &state,
             &event_with_binding("owner", "enable", enable, WORLD_BINDING),
-            1
-        )
-        .is_err()
+            1,
+        ),
+        "PreparedWorldRule::prepare( &state, &event_with_binding(\"owner\", \"enable",
     );
     assert!(
         state
@@ -252,18 +255,18 @@ fn enable_requires_the_exact_typed_charter_founder_and_passed_governance() {
 fn material_estate_deposit_requires_registration_and_extends_the_committed_manifest() {
     let mut state = configured_organization_fixture();
     let deposit = outer_legacy_deposit();
-    assert!(
-        PreparedWorldRule::prepare(
+    assert_organization_continuity_err(
+        &PreparedWorldRule::prepare(
             &state,
             &event_with_binding(
                 "owner",
                 "deposit-before-enable",
                 deposit.clone(),
-                WORLD_BINDING
+                WORLD_BINDING,
             ),
-            9
-        )
-        .is_err()
+            9,
+        ),
+        "PreparedWorldRule::prepare( &state, &event_with_binding( \"owner\", \"depos",
     );
 
     let enable = outer(enable_command(&state));
@@ -555,13 +558,13 @@ fn availability_uses_world_bound_threshold_signatures_and_pauses_clock() {
         remedy_available: true,
         certificate: wrong_world,
     });
-    assert!(
-        PreparedWorldRule::prepare(
+    assert_organization_continuity_err(
+        &PreparedWorldRule::prepare(
             &state,
             &event_with_binding("owner", "wrong-world", wrong, world_binding),
-            21
-        )
-        .is_err()
+            21,
+        ),
+        "PreparedWorldRule::prepare( &state, &event_with_binding(\"owner\", \"wrong-",
     );
 }
 
@@ -619,8 +622,8 @@ fn unknown_availability_is_finalized_before_late_certificates_can_backfill_it() 
             through_world_tick: 12
         } if organization_id == "org"
     ));
-    assert!(
-        PreparedWorldRule::prepare(
+    assert_organization_continuity_err(
+        &PreparedWorldRule::prepare(
             &state,
             &event_with_binding(
                 "owner",
@@ -629,8 +632,8 @@ fn unknown_availability_is_finalized_before_late_certificates_can_backfill_it() 
                 WORLD_BINDING,
             ),
             12,
-        )
-        .is_err()
+        ),
+        "PreparedWorldRule::prepare( &state, &event_with_binding( \"owner\", \"clien",
     );
     apply(
         &mut state,
@@ -673,13 +676,13 @@ fn unknown_availability_is_finalized_before_late_certificates_can_backfill_it() 
         remedy_available: true,
         certificate: late_certificate,
     });
-    assert!(
-        PreparedWorldRule::prepare(
+    assert_organization_continuity_err(
+        &PreparedWorldRule::prepare(
             &state,
             &event_with_binding("owner", "late-availability", late, WORLD_BINDING),
             13,
-        )
-        .is_err()
+        ),
+        "PreparedWorldRule::prepare( &state, &event_with_binding(\"owner\", \"late-a",
     );
 
     let current_interval = ContinuityCommand::RecordAvailability {
@@ -799,14 +802,14 @@ fn shared_authority_verifier_rejects_duplicate_keys_and_invalid_stakes() {
             ("finality-b".into(), keys["finality-a"].clone()),
         ]),
     );
-    assert!(
-        crate::world_rules::verify_world_rule_authority(
+    assert_organization_continuity_err(
+        &crate::world_rules::verify_world_rule_authority(
             &state,
             "fixed-manifest",
             9,
             &duplicate_key_certificate,
-        )
-        .is_err()
+        ),
+        "crate::world_rules::verify_world_rule_authority( &state, \"fixed-manifest",
     );
 
     let mut state = organization_fixture();
@@ -818,18 +821,18 @@ fn shared_authority_verifier_rejects_duplicate_keys_and_invalid_stakes() {
         .unwrap()
         .validator_stakes
         .remove("finality-b");
-    assert!(
-        crate::world_rules::verify_world_rule_authority(&state, "fixed-manifest", 9, &certificate,)
-            .is_err()
+    assert_organization_continuity_err(
+        &crate::world_rules::verify_world_rule_authority(&state, "fixed-manifest", 9, &certificate),
+        "crate::world_rules::verify_world_rule_authority(&state, \"fixed-manifest\"",
     );
 
     let mut state = organization_fixture();
     let keys = install_finality_registry(&mut state);
     let mut certificate = signed_certificate("fixed-manifest", &keys);
     certificate.threshold_bps = 0;
-    assert!(
-        crate::world_rules::verify_world_rule_authority(&state, "fixed-manifest", 9, &certificate,)
-            .is_err()
+    assert_organization_continuity_err(
+        &crate::world_rules::verify_world_rule_authority(&state, "fixed-manifest", 9, &certificate),
+        "crate::world_rules::verify_world_rule_authority(&state, \"fixed-manifest\"",
     );
 }
 
@@ -838,3 +841,17 @@ mod transfer_tests;
 
 #[path = "organization_continuity_activity_tests.rs"]
 mod activity_tests;
+
+#[allow(dead_code)]
+fn assert_organization_continuity_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected organization continuity rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
+}
