@@ -267,14 +267,14 @@ Provider observation 使用同一 snapshot 派生，禁止单独查本地缓存�
 
 Trace refs: O7-REQ-9a16e402-a0e7-45eb-8122-4741155843c2；唯一工程声明与范围见下方对应 PRD 身份。
 
-[既有生成事实身份](unified-world-seed-fragment-runtime.prd.md#uws-simulator-facts)只接收当前 Simulator 子范围。[init.rs](../../../crates/oasis7_simulator/src/init.rs)、[chunking.rs](../../../crates/oasis7_simulator/src/chunking.rs)、[from_simulator_state](../../../crates/oasis7_simulator/src/chain_resource.rs)及 [host snapshot](../../../crates/oasis7_runtime_host/src/simulator_archive/kernel_host.rs)分别定位初始化、chunk 派生、预算投影与归档。旧 `chain_resource_schema.rs` 现为 shared DTO re-export，不再作为 `from_simulator_model` 的实现位置。fragment/chunk total/remaining 沿[chunked 原专业需求](chunked-fragment-generation.prd.md)，不从 snapshot 字段重新发明账本。当前 [from_runtime_state](../../../crates/oasis7_runtime/src/chain_resource.rs) 的 `runtime_agent_chunk_v1` 仍从 world/chain/config hash 派生 seed，构造 runtime-starter refs 与预算；共用 DTO 不证明统一来源，也不能因本设计选定目标就宣称这条路径已替换。
+[既有生成事实身份](unified-world-seed-fragment-runtime.prd.md#uws-simulator-facts)只接收当前 Simulator 子范围。[init.rs](../../../crates/oasis7_simulator/src/init.rs)、[chunking.rs](../../../crates/oasis7_simulator/src/chunking.rs)、[from_simulator_state](../../../crates/oasis7_simulator/src/chain_resource.rs)及 [host snapshot](../../../crates/oasis7_runtime_world_host/src/simulator_archive/kernel_host.rs)分别定位初始化、chunk 派生、预算投影与归档。旧 `chain_resource_schema.rs` 现为 shared DTO re-export，不再作为 `from_simulator_model` 的实现位置。fragment/chunk total/remaining 沿[chunked 原专业需求](chunked-fragment-generation.prd.md)，不从 snapshot 字段重新发明账本。当前 [from_runtime_state](../../../crates/oasis7_runtime/src/chain_resource.rs) 的 `runtime_agent_chunk_v1` 仍从 world/chain/config hash 派生 seed，构造 runtime-starter refs 与预算；共用 DTO 不证明统一来源，也不能因本设计选定目标就宣称这条路径已替换。
 
 产品消费者仍适用 R1/R2/R5/R6 及 AC1/AC4/AC5/AC7；工程投影来源不是端到端验收。CG6/CG10 与 CG7 的原冲突现由[分层恢复裁决](chunked-fragment-generation.design.md#chunk-replay-conflict-register)明确：初始 `ChunkGenerated` 按固定上下文重建校验，后续补种/消费按已成 entries/delta 应用。§4.3 的 remaining 连续性依然适用，不能用初始生成校验代签余额恢复。
 
 <a id="local-spawn-adoption-design"></a>
 ### 10.2 本地 formal-release 默认初始化
 
-[已有 #547](https://github.com/nil-studio/oasis7/pull/547)接收本地 Simulator seed/fragment spawn，chain-authoritative resource 保留后续范围。[gameplay_actions.rs](../../../crates/oasis7_runtime_host/src/gameplay_actions.rs)的默认 seed、bootstrap `(0,0,0)` 与 build_world_model 接线，以及[support.rs](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/support.rs)的本地 starter Agent，属于已采用子范围。frag 优先与上方 standoff 的唯一身份沿[原出生要求](unified-world-seed-fragment-runtime.prd.md#uws-local-spawn-adoption)，不重复声明。
+[已有 #547](https://github.com/nil-studio/oasis7/pull/547)接收本地 Simulator seed/fragment spawn，chain-authoritative resource 保留后续范围。[gameplay_actions.rs](../../../crates/oasis7_runtime_world_host/src/gameplay_actions.rs)的默认 seed、bootstrap `(0,0,0)` 与 build_world_model 接线，以及[support.rs](../../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/support.rs)的本地 starter Agent，属于已采用子范围。frag 优先与上方 standoff 的唯一身份沿[原出生要求](unified-world-seed-fragment-runtime.prd.md#uws-local-spawn-adoption)，不重复声明。
 
 support 仍有固定 material/electricity/Data 与 factory bootstrap；grant 不变为自然资源。当前取模型 Agent 坐标不证明正式 claim 的 location_id、nearby resource、commit provenance 与 fail-closed 已绑定。坐标零不等于“世界中心”的产品定义，不能把本地常量升级成所有正式 profile 的 starter 默认选择。
 

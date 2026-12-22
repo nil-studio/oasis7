@@ -37,7 +37,7 @@ impl SourceAuthority {
         }
     }
     /// Compatibility for the existing local-only projection entrypoint.
-    pub(super) fn local_runtime() -> Self {
+    pub fn local_runtime() -> Self {
         Self {
             kind: SourceKind::LocalRuntime,
             binding: None,
@@ -74,17 +74,17 @@ impl SourceAuthority {
         self.spatial_events = event_projection::project(events, world, epoch);
         self
     }
-    pub(super) fn events(&self) -> &[Value] {
+    pub fn events(&self) -> &[Value] {
         &self.spatial_events
     }
     pub fn with_retirement_candidates(mut self, candidates: BTreeSet<String>) -> Self {
         self.retirement_candidates = candidates;
         self
     }
-    pub(super) fn retirement_candidates(&self) -> &BTreeSet<String> {
+    pub fn retirement_candidates(&self) -> &BTreeSet<String> {
         &self.retirement_candidates
     }
-    pub(super) fn is_local(&self) -> bool {
+    pub fn is_local(&self) -> bool {
         self.kind == SourceKind::LocalRuntime
     }
     pub fn with_local_terrain(mut self, model: &oasis7_simulator::WorldModel) -> Self {
@@ -131,7 +131,7 @@ impl SourceAuthority {
             .to_string()
     }
     /// Internal reuse identity; the display proof digest never goes on the wire.
-    pub(super) fn cut_key(&self) -> String {
+    pub fn cut_key(&self) -> String {
         blake3::hash(
             json!([
                 self.source_ref(),
@@ -207,7 +207,7 @@ fn decimal_integers(value: Value) -> Value {
     }
 }
 
-pub(super) fn terrain_render_record(location: &oasis7_simulator::Location) -> Value {
+pub fn terrain_render_record(location: &oasis7_simulator::Location) -> Value {
     let blocks = location.fragment_profile.as_ref().map(|profile| {
         profile
             .blocks

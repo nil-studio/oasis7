@@ -247,7 +247,7 @@ pub struct PlayerGameplayAgencyReadModel {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub referenced_memory_context: Option<serde_json::Value>,
     #[serde(default)]
-    pub memory_corrections: Vec<oasis7_agent_harness::MemoryCorrectionV1>,
+    pub memory_corrections: Vec<oasis7_agent_api::MemoryCorrectionV1>,
 }
 
 /// The durable, player-authored intent currently handed to an in-world Agent.
@@ -829,13 +829,13 @@ pub use oasis7_simulator::PersistError;
 // Helper functions
 // ============================================================================
 
-pub(crate) fn write_json_to_path<T: Serialize>(value: &T, path: &Path) -> Result<(), PersistError> {
+pub fn write_json_to_path<T: Serialize>(value: &T, path: &Path) -> Result<(), PersistError> {
     let data = serde_json::to_vec_pretty(value)?;
     fs::write(path, data)?;
     Ok(())
 }
 
-pub(crate) fn read_json_from_path<T: DeserializeOwned>(path: &Path) -> Result<T, PersistError> {
+pub fn read_json_from_path<T: DeserializeOwned>(path: &Path) -> Result<T, PersistError> {
     let data = fs::read(path)?;
     Ok(serde_json::from_slice(&data)?)
 }

@@ -1,9 +1,15 @@
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
-use super::*;
 use crate::simulator_archive::kernel_host::WorldKernel;
+use crate::simulator_archive::persist::WorldSnapshot;
+use crate::viewer::world_view::{
+    build_session, build_session_bound, build_with_authority,
+    projection::{self, prepare},
+};
+use crate::viewer::world_view_authority::SourceAuthority;
 use oasis7_simulator::{
     Agent, Factory, GeoPos, Location, ModuleVisualAnchor, ModuleVisualEntity, ResourceOwner,
 };
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 fn fixture() -> WorldSnapshot {
     let mut snapshot = WorldKernel::new().snapshot();

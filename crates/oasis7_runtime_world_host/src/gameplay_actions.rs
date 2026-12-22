@@ -34,7 +34,7 @@ const RECIPE_ASSEMBLER_SENSOR_PACK: &str = "recipe.assembler.sensor_pack";
 const RECIPE_ASSEMBLER_MODULE_RACK: &str = "recipe.assembler.module_rack";
 const RECIPE_ASSEMBLER_FACTORY_CORE: &str = "recipe.assembler.factory_core";
 
-pub(crate) const FORMAL_RELEASE_DEFAULT_WORLD_SEED: u64 = 0x0A51_5700_0000_0001;
+pub const FORMAL_RELEASE_DEFAULT_WORLD_SEED: u64 = 0x0A51_5700_0000_0001;
 const FORMAL_RELEASE_DEFAULT_BOOTSTRAP_CHUNK: ChunkCoord = ChunkCoord { x: 0, y: 0, z: 0 };
 
 fn base_schedule_recipe_batches_for_action_id(
@@ -417,7 +417,7 @@ pub fn formal_release_default_seed_model() -> Result<(WorldConfig, WorldModel), 
     Ok((config, model))
 }
 
-pub(crate) fn formal_release_default_first_agent_spawn_pos() -> Result<GeoPos, String> {
+pub fn formal_release_default_first_agent_spawn_pos() -> Result<GeoPos, String> {
     let (_, model) = formal_release_default_seed_model()?;
     model
         .agents

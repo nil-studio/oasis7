@@ -177,6 +177,7 @@
   "targeted_policy_required_packages": {
     "runtime_host_packages": [
       "oasis7_runtime_host",
+      "oasis7_runtime_world_host",
       "oasis7"
     ],
     "anchor_packages": [
@@ -966,6 +967,7 @@
     "oasis7_simulator",
     "oasis7_runtime",
     "oasis7_runtime_host",
+    "oasis7_runtime_world_host",
     "oasis7_world_state",
     "oasis7_world_state_control",
     "oasis7_world_incremental",
@@ -2921,6 +2923,9 @@
     "oasis7_runtime_host": {
       "ordinary_package": true
     },
+    "oasis7_runtime_world_host": {
+      "ordinary_package": true
+    },
     "oasis7_secure_envelope": {
       "ordinary_package": false,
       "support_profile": {
@@ -3156,6 +3161,9 @@
       "oasis7_required"
     ],
     "oasis7_runtime_host": [
+      "oasis7_required"
+    ],
+    "oasis7_runtime_world_host": [
       "oasis7_required"
     ],
     "oasis7_world_service": [

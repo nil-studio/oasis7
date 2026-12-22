@@ -3013,7 +3013,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_runtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve default-features = false on oasis7_runtime when extracting L3 oasis7_runtime_world_host (#10558).",
         "owner_role": "repository_health_engineer",
         "issue": 10558,
@@ -3030,7 +3030,7 @@
           "cfg(not(target_arch = \"wasm32\"))",
           "oasis7_world_service"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve default-features = false on oasis7_world_service when extracting L3 oasis7_runtime_world_host (#10558).",
         "owner_role": "repository_health_engineer",
         "issue": 10558,
@@ -3280,6 +3280,9 @@
           "name": "oasis7_runtime_host"
         },
         {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
           "name": "oasis7"
         },
         {
@@ -3373,6 +3376,9 @@
       "forbidden": [
         {
           "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
         },
         {
           "name": "oasis7"
@@ -3483,6 +3489,9 @@
       "forbidden": [
         {
           "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
         },
         {
           "name": "oasis7"
@@ -3602,6 +3611,9 @@
         },
         {
           "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
         },
         {
           "name": "oasis7"
@@ -3740,6 +3752,9 @@
           "name": "oasis7_runtime_host"
         },
         {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
           "name": "oasis7"
         },
         {
@@ -3848,6 +3863,9 @@
       "forbidden": [
         {
           "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
         },
         {
           "name": "oasis7"
@@ -4073,6 +4091,9 @@
           "name": "oasis7_runtime_host"
         },
         {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
           "name": "oasis7_runtime"
         },
         {
@@ -4196,6 +4217,9 @@
           "name": "oasis7_runtime_host"
         },
         {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
           "name": "oasis7"
         }
       ],
@@ -4271,6 +4295,9 @@
       "forbidden": [
         {
           "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
         },
         {
           "name": "oasis7"
@@ -4408,6 +4435,9 @@
           "name": "oasis7_runtime_host"
         },
         {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
           "name": "oasis7"
         },
         {
@@ -4532,6 +4562,9 @@
         },
         {
           "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
         },
         {
           "name": "libp2p"
@@ -4792,6 +4825,9 @@
           "name": "oasis7_runtime_host"
         },
         {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
           "name": "libp2p"
         },
         {
@@ -5048,6 +5084,9 @@
         },
         {
           "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
         },
         {
           "name": "libp2p"
@@ -5381,6 +5420,18 @@
       "forbidden": [
         {
           "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_agent_harness"
+        },
+        {
+          "name": "oasis7_model_provider"
+        },
+        {
+          "name": "async-openai"
         }
       ],
       "kinds": [
@@ -5560,6 +5611,9 @@
         },
         {
           "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
         },
         {
           "name": "oasis7_simulator"
@@ -5790,6 +5844,9 @@
         },
         {
           "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
         },
         {
           "name": "oasis7_simulator"
@@ -6484,6 +6541,9 @@
           "name": "oasis7_runtime_host"
         },
         {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
           "name": "oasis7_world_service"
         },
         {
@@ -7071,6 +7131,9 @@
           "name": "oasis7_runtime_host"
         },
         {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
           "name": "oasis7"
         },
         {
@@ -7124,6 +7187,95 @@
         "default",
         "lightweight",
         "unit-tests"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "runtime-world-host-llm-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
+      "roots": [
+        {
+          "name": "oasis7_runtime_world_host",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_agent_harness"
+        },
+        {
+          "name": "oasis7_model_provider"
+        },
+        {
+          "name": "async-openai"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_replication"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_ops_tools"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "default_test",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "World Host assembly, archive, viewer projections, and gameplay adapters remain free of Agent Harness, Model Provider, HTTP clients, and P2P/DistFS (#10558)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "default_test"
       ],
       "test_kinds": [
         "normal",

@@ -9,7 +9,8 @@ mod delta;
 #[path = "world_view_delta_tests.rs"]
 mod delta_tests;
 #[path = "world_view_index.rs"]
-mod index;
+#[doc(hidden)]
+pub mod index;
 #[path = "world_view_projection.rs"]
 pub mod projection;
 use index::Rect;
@@ -98,7 +99,8 @@ pub fn build(
 ) -> Value {
     build_with_authority(snapshot, world, epoch, audience, query, false)
 }
-pub(super) fn build_with_authority(
+#[doc(hidden)]
+pub fn build_with_authority(
     snapshot: &WorldSnapshot,
     world: &str,
     epoch: u64,
@@ -303,8 +305,8 @@ pub struct SessionProjection {
     delta: Option<delta::Baseline>,
     source_confirmed: bool,
 }
-#[cfg(test)]
-pub(super) fn build_session(
+#[doc(hidden)]
+pub fn build_session(
     cache: &mut Option<SessionProjection>,
     snapshot: impl FnOnce() -> WorldSnapshot,
     world: &str,
@@ -320,8 +322,8 @@ pub(super) fn build_session(
     };
     build_session_bound(cache, snapshot, world, epoch, audience, query, authority)
 }
-#[cfg(test)]
-pub(super) fn build_session_bound(
+#[doc(hidden)]
+pub fn build_session_bound(
     cache: &mut Option<SessionProjection>,
     snapshot: impl FnOnce() -> WorldSnapshot,
     world: &str,
@@ -655,7 +657,3 @@ mod tests {
         );
     }
 }
-
-#[cfg(test)]
-#[path = "world_view_spatial_tests.rs"]
-mod spatial_tests;

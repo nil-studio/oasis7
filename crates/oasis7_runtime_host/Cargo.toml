@@ -6,6 +6,7 @@ license = "MIT"
 
 [dependencies]
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
+oasis7_runtime_world_host = { path = "../oasis7_runtime_world_host" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 oasis7_agent_harness = { path = "../oasis7_agent_harness" }
 oasis7_client_api = { path = "../oasis7_client_api" }

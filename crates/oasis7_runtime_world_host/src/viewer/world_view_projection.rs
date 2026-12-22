@@ -9,27 +9,29 @@ use std::collections::{BTreeMap, BTreeSet};
 mod aggregation;
 #[path = "world_view_spatial_records.rs"]
 mod records;
-pub(super) use aggregation::query_objects;
+#[doc(hidden)]
+pub use aggregation::query_objects;
 pub use records::{PublishedAgent, PublishedFactory, PublishedSpatialRecords, SpatialRecords};
 
 #[derive(Clone)]
-pub(super) struct Object {
+#[doc(hidden)]
+pub struct Object {
     pub key: String,
     pub value: Value,
     pub relation: bool,
     pub bounds: Option<Rect>,
 }
 pub struct Prepared {
-    pub(super) scope: String,
-    pub(super) cut: String,
-    pub(super) objects: Vec<Object>,
-    pub(super) index: SpatialIndex,
-    pub(super) identities: BTreeMap<(String, String), usize>,
-    pub(super) source_binding: Option<Value>,
-    pub(super) epoch: String,
-    pub(super) observed_at_tick: String,
-    pub(super) space: oasis7_simulator::SpaceConfig,
-    pub(super) deleted_factories: BTreeSet<String>,
+    pub scope: String,
+    pub cut: String,
+    pub objects: Vec<Object>,
+    pub index: SpatialIndex,
+    pub identities: BTreeMap<(String, String), usize>,
+    pub source_binding: Option<Value>,
+    pub epoch: String,
+    pub observed_at_tick: String,
+    pub space: oasis7_simulator::SpaceConfig,
+    pub deleted_factories: BTreeSet<String>,
 }
 fn decimal(value: Value) -> Value {
     match value {

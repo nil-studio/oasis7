@@ -615,7 +615,7 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 [r57]: ../../../crates/oasis7_runtime/src/tests/agent_delegation/signed_owner.rs
 [r58]: #des-wr-ia-007
 [r59]: #des-wr-ia-011
-[r60]: ../../../crates/oasis7_runtime_host/src/simulator_archive/persist.rs
+[r60]: ../../../crates/oasis7_runtime_world_host/src/simulator_archive/persist.rs
 [r61]: ../../../crates/oasis7_client_cli/src/bin/oasis7_pure_api_client.rs
 [r62]: ../../../crates/oasis7_runtime/src/world/owner_control_admission.rs
 [r63]: ../../../crates/oasis7_runtime/src/world/agent_intent_terminal.rs
