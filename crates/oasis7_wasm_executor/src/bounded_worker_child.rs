@@ -134,6 +134,10 @@ fn linux_main<V: NativeEnvironmentVerifierV1>(verifier: &mut V) -> Result<(), &'
     {
         return Err("regex protocol caps");
     }
+    #[cfg(feature = "wasmtime")]
+    if mode.as_deref() == Some("usage-v1") {
+        crate::worker_bench::begin();
+    }
     let mut bytes = Vec::new();
     io::stdin()
         .take(request_max.checked_add(1).ok_or("request limit overflow")?)

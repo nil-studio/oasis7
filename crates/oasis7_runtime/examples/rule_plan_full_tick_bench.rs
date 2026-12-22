@@ -107,6 +107,7 @@ mod linux {
     }
 
     pub(super) fn run() {
+        oasis7_wasm_executor::worker_bench::configure_benchmark_thread();
         if std::env::args()
             .nth(1)
             .is_some_and(|a| a.starts_with("--oasis7-") && a.contains("worker"))
