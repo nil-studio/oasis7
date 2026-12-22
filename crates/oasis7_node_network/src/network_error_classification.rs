@@ -3,7 +3,7 @@ use oasis7_proto::world_error::WorldError;
 
 use crate::NodeError;
 
-pub(crate) fn replication_network_error_kind_label(code: DistributedErrorCode) -> &'static str {
+pub fn replication_network_error_kind_label(code: DistributedErrorCode) -> &'static str {
     match code {
         DistributedErrorCode::ErrNotFound => "not_found",
         DistributedErrorCode::ErrUnsupported => "unsupported",
@@ -21,17 +21,17 @@ pub(crate) fn replication_network_error_kind_label(code: DistributedErrorCode) -
 
 use oasis7_proto::network_failure::{FailureCause, NetworkFailure};
 
-pub(crate) fn replication_network_failure(err: &NodeError) -> NetworkFailure {
+pub fn replication_network_failure(err: &NodeError) -> NetworkFailure {
     if let NodeError::ReplicationNetwork { failure, .. } = err {
         return (**failure).clone().conservative();
     }
     crate::network_error_legacy::interpret_node_diagnostic(err).conservative()
 }
 
-pub(crate) fn replication_network_error_is_availability_gap(err: &NodeError) -> bool {
+pub fn replication_network_error_is_availability_gap(err: &NodeError) -> bool {
     replication_network_failure(err).is_connection_gap()
 }
-pub(crate) fn replication_network_error_is_route_unavailable(err: &NodeError) -> bool {
+pub fn replication_network_error_is_route_unavailable(err: &NodeError) -> bool {
     matches!(
         replication_network_failure(err).cause,
         FailureCause::MissingHandler
@@ -39,43 +39,31 @@ pub(crate) fn replication_network_error_is_route_unavailable(err: &NodeError) ->
             | FailureCause::ProtocolUnavailable
     )
 }
-pub(crate) fn replication_network_error_mentions_protocol(err: &NodeError, protocol: &str) -> bool {
+pub fn replication_network_error_mentions_protocol(err: &NodeError, protocol: &str) -> bool {
     replication_network_failure(err).matches_protocol(protocol)
 }
-pub(crate) fn replication_network_error_is_not_found(err: &NodeError) -> bool {
+pub fn replication_network_error_is_not_found(err: &NodeError) -> bool {
     replication_network_failure(err).cause == FailureCause::NotFound
 }
-pub(crate) fn replication_network_error_is_unsupported_protocol(
-    err: &NodeError,
-    protocol: &str,
-) -> bool {
+pub fn replication_network_error_is_unsupported_protocol(err: &NodeError, protocol: &str) -> bool {
     let facts = replication_network_failure(err);
     matches!(
         facts.cause,
         FailureCause::MissingHandler | FailureCause::ProtocolUnavailable
     ) && facts.matches_protocol(protocol)
 }
-pub(crate) fn replication_network_error_is_protocol_unavailable(
-    err: &NodeError,
-    protocol: &str,
-) -> bool {
+pub fn replication_network_error_is_protocol_unavailable(err: &NodeError, protocol: &str) -> bool {
     replication_network_error_is_unsupported_protocol(err, protocol)
 }
-pub(crate) fn replication_network_error_is_timeout_protocol(
-    err: &NodeError,
-    protocol: &str,
-) -> bool {
+pub fn replication_network_error_is_timeout_protocol(err: &NodeError, protocol: &str) -> bool {
     let facts = replication_network_failure(err);
     facts.cause == FailureCause::Timeout && facts.matches_protocol(protocol)
 }
-pub(crate) fn replication_network_error_is_rate_limited_protocol(
-    err: &NodeError,
-    protocol: &str,
-) -> bool {
+pub fn replication_network_error_is_rate_limited_protocol(err: &NodeError, protocol: &str) -> bool {
     let facts = replication_network_failure(err);
     facts.cause == FailureCause::RateLimited && facts.matches_protocol(protocol)
 }
-pub(crate) fn replication_network_error_should_keep_timeout_over_provider_gap(
+pub fn replication_network_error_should_keep_timeout_over_provider_gap(
     current: Option<&NodeError>,
     candidate: &NodeError,
     protocol: &str,
@@ -86,27 +74,27 @@ pub(crate) fn replication_network_error_should_keep_timeout_over_provider_gap(
 }
 
 #[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
-pub(crate) fn network_world_error_is_retryable_connection_gap(err: &WorldError) -> bool {
+pub fn network_world_error_is_retryable_connection_gap(err: &WorldError) -> bool {
     oasis7_net::world_error_is_retryable_connection_gap(err)
 }
 
 #[cfg(not(all(feature = "libp2p", not(target_arch = "wasm32"))))]
-pub(crate) fn network_world_error_is_retryable_connection_gap(_err: &WorldError) -> bool {
+pub fn network_world_error_is_retryable_connection_gap(_err: &WorldError) -> bool {
     false
 }
 
 #[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
-pub(crate) fn network_world_error_is_publish_failure(err: &WorldError) -> bool {
+pub fn network_world_error_is_publish_failure(err: &WorldError) -> bool {
     oasis7_net::world_error_is_publish_failure(err)
 }
 
 #[cfg(not(all(feature = "libp2p", not(target_arch = "wasm32"))))]
-pub(crate) fn network_world_error_is_publish_failure(_err: &WorldError) -> bool {
+pub fn network_world_error_is_publish_failure(_err: &WorldError) -> bool {
     false
 }
 
 /// Persist facts inside the existing diagnostic string field, without changing snapshots.
-pub(crate) fn persisted_network_reason(context: String, err: &NodeError) -> String {
+pub fn persisted_network_reason(context: String, err: &NodeError) -> String {
     let facts = replication_network_failure(err);
     format!(
         "{context} [network-failure-v1={}]",

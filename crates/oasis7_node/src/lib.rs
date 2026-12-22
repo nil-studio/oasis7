@@ -13,29 +13,24 @@ use oasis7_consensus::node_pos::{
     insert_attestation as core_insert_attestation,
 };
 use oasis7_distfs_feedback::{FeedbackAnnounce, FeedbackAnnounceBridge, FeedbackStore};
-#[cfg(not(target_arch = "wasm32"))]
-use oasis7_net::{
-    ReplicaMaintenancePolicy, ReplicaMaintenancePollingPolicy, ReplicaMaintenancePollingState,
-    ReplicaTransferExecutor, ReplicaTransferTask, run_replica_maintenance_poll,
-};
 use oasis7_proto::distributed::DistributedErrorCode;
 use oasis7_proto::distributed_dht as proto_dht;
 use oasis7_proto::world_error::WorldError as ProtoWorldError;
 
 mod consensus_progress_observer;
+pub use oasis7_node_network::feedback_runtime;
+#[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
+pub use oasis7_node_network::libp2p_replication_network;
+#[cfg(all(feature = "libp2p", target_arch = "wasm32"))]
+pub use oasis7_node_network::libp2p_replication_network_wasm;
+pub use oasis7_node_network::network_bridge;
+pub use oasis7_node_network::network_bridge_gap_sync_budget;
+pub use oasis7_node_network::network_bridge_gap_sync_observability;
+pub use oasis7_node_network::network_error_classification;
 pub use oasis7_node_replication::consensus_support;
 pub use oasis7_node_replication::error;
 pub use oasis7_node_replication::execution_hook;
-mod feedback_runtime;
 pub use oasis7_node_replication::gossip_udp;
-#[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
-mod libp2p_replication_network;
-#[cfg(all(feature = "libp2p", target_arch = "wasm32"))]
-mod libp2p_replication_network_wasm;
-mod network_bridge;
-mod network_bridge_gap_sync_budget;
-mod network_bridge_gap_sync_observability;
-mod network_error_classification;
 mod node_bft_exports;
 #[cfg(test)]
 mod node_bft_integration_tests;
@@ -43,11 +38,11 @@ mod node_bft_runtime;
 mod node_bft_v2_runtime;
 #[cfg(all(test, unix))]
 mod node_bft_v2_test_provider;
-pub use oasis7_node_replication::node_bft_v2_transport;
-mod node_bft_v3_peer_transport;
 #[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
 pub use node_bft_v3_peer_transport::NodeBftLibp2pPeerTransportV3;
 pub use node_bft_v3_peer_transport::{NodeBftPeerTransportV3, NodeBftReceivedPublicV3};
+pub use oasis7_node_network::node_bft_v3_peer_transport;
+pub use oasis7_node_replication::node_bft_v2_transport;
 mod node_bft_v3_observation_validation;
 mod node_bft_v3_runtime;
 pub use oasis7_node_replication::node_bft_wal;
@@ -85,9 +80,9 @@ mod node_runtime_state;
 mod pos_engine_gossip;
 mod pos_schedule;
 mod pos_state_store;
+pub use oasis7_node_network::replica_maintenance_support;
 pub use oasis7_node_replication::pos_validation;
 pub use oasis7_node_replication::provider_publication_queue;
-mod replica_maintenance_support;
 pub use oasis7_node_replication::replication;
 pub use oasis7_node_replication::replication_checkpoint_lineage;
 pub use oasis7_node_replication::replication_fetch_handler_support;
@@ -114,18 +109,13 @@ pub use gossip_udp::{
     GossipTrafficDirectionMetricsSnapshot, GossipTrafficLaneMetricsSnapshot,
     GossipTrafficMetricsSnapshot,
 };
+#[cfg(feature = "libp2p")]
+pub use libp2p_network_exports::*;
+pub use network_bridge::NodeReplicationNetworkHandle;
 pub use node_bft_exports::*;
 pub use node_bft_v3_observation_validation::{
     BftNodeObservedCutV1, BftNodeObservedIdentityPinsV1, validate_bft_node_observation_v1,
 };
-pub use oasis7_node_replication::types;
-pub use oasis7_node_replication::types_action_budgets;
-pub use oasis7_node_replication::types_consensus;
-#[cfg(feature = "libp2p")]
-mod libp2p_network_exports;
-#[cfg(feature = "libp2p")]
-pub use libp2p_network_exports::*;
-pub use network_bridge::NodeReplicationNetworkHandle;
 use node_runtime_batch_retention::{action_payload_bytes, push_committed_action_batch};
 #[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
 pub use oasis7_net::{
@@ -133,6 +123,11 @@ pub use oasis7_net::{
     LiveAutoNatStatus, LiveHolePunchState, LivePublicPortReachability, LiveTransportKind,
     LiveTransportTransition, LiveTransportTransitionCounters,
 };
+#[cfg(feature = "libp2p")]
+pub use oasis7_node_network::libp2p_network_exports;
+pub use oasis7_node_replication::types;
+pub use oasis7_node_replication::types_action_budgets;
+pub use oasis7_node_replication::types_consensus;
 pub use replication::NodeReplicationConfig;
 pub use types::{
     NodeAutoNatStatus, NodeCommittedActionBatch, NodeConfig, NodeConsensusMode,
@@ -1152,4 +1147,4 @@ include!("tests_modules.rs");
 #[cfg(all(test, unix))]
 mod node_bft_protected_test_provider;
 
-mod network_error_legacy;
+pub use oasis7_node_network::network_error_legacy;

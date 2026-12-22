@@ -49,59 +49,51 @@ fn a_device_signature_is_not_a_task_or_an_independent_quota_debit() {
         Some("participant production task unavailable")
     );
     let mut trial = ControlSimulation::new(&world, &intent.account_key).unwrap();
-    assert!(
-        trial
-            .apply(&signed(DEVICE_PRODUCTION, &cmd.control, B))
-            .is_err()
+    assert_participant_production_err(
+        &trial.apply(&signed(DEVICE_PRODUCTION, &cmd.control, B)),
+        "trial .apply(&signed(DEVICE_PRODUCTION, &cmd.control, B))",
     );
     for seed in [OWNER, ISSUER, C] {
-        assert!(
-            trial
-                .project_fixture_start(&sign(&cmd, seed), unreachable_start)
-                .is_err()
+        assert_participant_production_err(
+            &trial.project_fixture_start(&sign(&cmd, seed), unreachable_start),
+            "trial .project_fixture_start(&sign(&cmd, seed), unreachable_start)",
         );
     }
     let wrong_domain =
         sign_read_request(DEVICE_ACCEPT, cmd.clone(), &hex::encode([B; 32])).unwrap();
-    assert!(
-        trial
-            .project_fixture_start(&wrong_domain, unreachable_start)
-            .is_err()
+    assert_participant_production_err(
+        &trial.project_fixture_start(&wrong_domain, unreachable_start),
+        "trial .project_fixture_start(&wrong_domain, unreachable_start)",
     );
     let mut edited = proof.clone();
     edited.request.factory_id.push('x');
-    assert!(
-        trial
-            .project_fixture_start(&edited, unreachable_start)
-            .is_err()
+    assert_participant_production_err(
+        &trial.project_fixture_start(&edited, unreachable_start),
+        "trial .project_fixture_start(&edited, unreachable_start)",
     );
     let mut edited = proof.clone();
     edited.request.recipe_id.push('x');
-    assert!(
-        trial
-            .project_fixture_start(&edited, unreachable_start)
-            .is_err()
+    assert_participant_production_err(
+        &trial.project_fixture_start(&edited, unreachable_start),
+        "trial .project_fixture_start(&edited, unreachable_start)",
     );
     let mut edited = proof.clone();
     edited.request.task_fence_digest[0] ^= 1;
-    assert!(
-        trial
-            .project_fixture_start(&edited, unreachable_start)
-            .is_err()
+    assert_participant_production_err(
+        &trial.project_fixture_start(&edited, unreachable_start),
+        "trial .project_fixture_start(&edited, unreachable_start)",
     );
     let mut edited = proof;
     edited.request.quote_digest[0] ^= 1;
-    assert!(
-        trial
-            .project_fixture_start(&edited, unreachable_start)
-            .is_err()
+    assert_participant_production_err(
+        &trial.project_fixture_start(&edited, unreachable_start),
+        "trial .project_fixture_start(&edited, unreachable_start)",
     );
     let mut oversized = cmd;
     oversized.factory_id = "X".repeat(5000);
-    assert!(
-        trial
-            .project_fixture_start(&sign(&oversized, B), unreachable_start)
-            .is_err()
+    assert_participant_production_err(
+        &trial.project_fixture_start(&sign(&oversized, B), unreachable_start),
+        "trial .project_fixture_start(&sign(&oversized, B), unreachable_start)",
     );
     assert_eq!(world.snapshot(), before);
     assert_eq!(world.journal(), &journal);
@@ -125,7 +117,10 @@ fn production_projection_pairs_only_exact_starts_and_ignores_duplicate_delivery(
         Ok((task, quote, 1)),
         Ok((task, quote, 3)),
     ] {
-        assert!(trial.project_fixture_start(&proof, || result).is_err());
+        assert_participant_production_err(
+            &trial.project_fixture_start(&proof, || result),
+            "trial.project_fixture_start(&proof, || result)",
+        );
         assert_eq!(
             trial.projected_production_spend(&agent, 1, &public(B), "authorize", "smelt", 3),
             Ok(3)
@@ -195,16 +190,14 @@ fn another_handover_retains_production_usage_and_revocation_never_reopens_writes
         }))
     );
     cmd.control.operation_id = "start-2".into();
-    assert!(
-        trial
-            .project_fixture_start(&sign(&cmd, B), unreachable_start)
-            .is_err()
+    assert_participant_production_err(
+        &trial.project_fixture_start(&sign(&cmd, B), unreachable_start),
+        "trial .project_fixture_start(&sign(&cmd, B), unreachable_start)",
     );
     cmd.control.expected_generation = 2;
-    assert!(
-        trial
-            .project_fixture_start(&sign(&cmd, B), unreachable_start)
-            .is_err()
+    assert_participant_production_err(
+        &trial.project_fixture_start(&sign(&cmd, B), unreachable_start),
+        "trial .project_fixture_start(&sign(&cmd, B), unreachable_start)",
     );
     let ControlChangeV1::Consume { device: target, .. } = &mut cmd.control.change else {
         unreachable!()
@@ -237,10 +230,9 @@ fn another_handover_retains_production_usage_and_revocation_never_reopens_writes
     trial.apply(&revoke(&intent, 2)).unwrap();
     cmd.control.operation_id = "start-3".into();
     cmd.control.expected_generation = 3;
-    assert!(
-        trial
-            .project_fixture_start(&sign(&cmd, C), unreachable_start)
-            .is_err()
+    assert_participant_production_err(
+        &trial.project_fixture_start(&sign(&cmd, C), unreachable_start),
+        "trial .project_fixture_start(&sign(&cmd, C), unreachable_start)",
     );
     // A historical match never creates a second start or a new authority.
     assert_eq!(
@@ -272,10 +264,9 @@ fn fresh_signatures_cannot_change_the_pinned_scope_or_extend_proof_validity() {
     ] {
         let mut changed = cmd.clone();
         edit(&mut changed);
-        assert!(
-            trial
-                .project_fixture_start(&sign(&changed, B), unreachable_start)
-                .is_err()
+        assert_participant_production_err(
+            &trial.project_fixture_start(&sign(&changed, B), unreachable_start),
+            "trial .project_fixture_start(&sign(&changed, B), unreachable_start)",
         );
     }
     world.state.time = 6;
@@ -300,15 +291,13 @@ fn read_only_quote_requires_fresh_confirmation_even_on_the_same_parent() {
         sign_read_request(DEVICE_PRODUCTION_QUOTE, cmd.clone(), &hex::encode([B; 32])).unwrap();
     assert_eq!(trial.fixture_quote(&read, task, quote), Ok(quote));
     assert_eq!(trial.fixture_quote(&read, task, quote), Ok(quote));
-    assert!(
-        trial
-            .project_fixture_start(&read, unreachable_start)
-            .is_err()
+    assert_participant_production_err(
+        &trial.project_fixture_start(&read, unreachable_start),
+        "trial .project_fixture_start(&read, unreachable_start)",
     );
-    assert!(
-        trial
-            .project_fixture_start(&sign(&cmd, B), unreachable_start)
-            .is_err()
+    assert_participant_production_err(
+        &trial.project_fixture_start(&sign(&cmd, B), unreachable_start),
+        "trial .project_fixture_start(&sign(&cmd, B), unreachable_start)",
     );
     assert_eq!(
         trial.projected_production_spend(&agent, 1, &public(B), "authorize", "smelt", 3),
@@ -317,13 +306,15 @@ fn read_only_quote_requires_fresh_confirmation_even_on_the_same_parent() {
     cmd.quote_digest = quote;
     let mut edited = read.clone();
     edited.request = cmd.clone();
-    assert!(
-        trial
-            .project_fixture_start(&edited, unreachable_start)
-            .is_err()
+    assert_participant_production_err(
+        &trial.project_fixture_start(&edited, unreachable_start),
+        "trial .project_fixture_start(&edited, unreachable_start)",
     );
     let confirm = sign(&cmd, B);
-    assert!(trial.fixture_quote(&confirm, task, quote).is_err());
+    assert_participant_production_err(
+        &trial.fixture_quote(&confirm, task, quote),
+        "trial.fixture_quote(&confirm, task, quote)",
+    );
     assert_eq!(
         trial.project_fixture_start(&confirm, || Ok((task, quote, 2))),
         Ok((
@@ -334,5 +325,24 @@ fn read_only_quote_requires_fresh_confirmation_even_on_the_same_parent() {
             true
         ))
     );
-    assert!(trial.fixture_quote(&read, task, quote).is_err());
+    assert_participant_production_err(
+        &trial.fixture_quote(&read, task, quote),
+        "trial.fixture_quote(&read, task, quote)",
+    );
+}
+
+fn assert_participant_production_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -1,10 +1,10 @@
 use super::*;
 
-pub(super) fn network_err(err: WorldError) -> NodeError {
+pub fn network_err(err: WorldError) -> NodeError {
     network_err_with_request_protocol(None, err)
 }
 
-pub(super) fn network_err_for_protocol(protocol: &str, err: WorldError) -> NodeError {
+pub fn network_err_for_protocol(protocol: &str, err: WorldError) -> NodeError {
     network_err_with_request_protocol(Some(protocol), err)
 }
 
@@ -58,7 +58,7 @@ fn render_network_error(protocol: Option<&str>, err: WorldError) -> NodeError {
     }
 }
 
-pub(super) fn world_head_lookup_can_fallback(err: &NodeError) -> bool {
+pub fn world_head_lookup_can_fallback(err: &NodeError) -> bool {
     replication_network_error_is_availability_gap(err)
         || replication_network_error_is_route_unavailable(err)
         || replication_network_error_is_not_found(err)
@@ -77,7 +77,7 @@ fn replication_network_error_is_libp2p_outbound_timeout(err: &NodeError) -> bool
     replication_network_error_is_timeout_protocol(err, REPLICATION_GET_HEAD_PROTOCOL)
 }
 
-pub(super) fn validate_world_head_world_id(
+pub fn validate_world_head_world_id(
     world_id: &str,
     head: &WorldHeadAnnounce,
 ) -> Result<(), NodeError> {
@@ -106,7 +106,7 @@ fn replication_network_error_detail(err: &WorldError) -> &str {
     }
 }
 
-pub(super) fn network_publish_err(err: WorldError) -> NodeError {
+pub fn network_publish_err(err: WorldError) -> NodeError {
     let mut facts = err.network_failure(None);
     facts.origin = oasis7_proto::network_failure::FailureOrigin::Publish;
     network_err(err.with_network_failure(facts.conservative()))

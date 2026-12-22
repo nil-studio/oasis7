@@ -18,7 +18,7 @@ pub(super) struct CachedFetchCommitSuccess {
     pub(super) valid_until: Instant,
 }
 
-pub(crate) struct GapSyncFetchCommitResponse {
+pub struct GapSyncFetchCommitResponse {
     pub response: FetchCommitResponse,
     pub repair_summary: String,
     pub route_snapshot: NodeReplicationGapSyncRouteSnapshot,

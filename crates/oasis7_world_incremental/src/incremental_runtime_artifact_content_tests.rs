@@ -45,8 +45,8 @@ impl OriginalObjectStreamReader for Source<'_> {
         };
         output.write_all(bytes).map_err(|_| "output rejected")?;
         if self.mode == 2 {
-            assert!(output.write_all(&[7]).is_err()); // deliberately swallowed
-            assert!(output.flush().is_err());
+            assert_artifact_content_err(&output.write_all(&[7]), "output.write_all(&[7])"); // deliberately swallowed
+            assert_artifact_content_err(&output.flush(), "output.flush()");
         }
         self.finished.set(true);
         Ok(self.bytes.len() as u64 + u64::from(self.mode == 3))
@@ -75,10 +75,16 @@ fn raw_original_literal_wire_and_stream_hash_are_distinct_from_business_key() {
         original
     );
     for n in 0..literal.len() {
-        assert!(runtime_artifact_original_from_v1(&literal[..n]).is_err());
+        assert_artifact_content_err(
+            &runtime_artifact_original_from_v1(&literal[..n]),
+            "runtime_artifact_original_from_v1(&literal[..n])",
+        );
     }
     literal.push(0);
-    assert!(runtime_artifact_original_from_v1(&literal).is_err());
+    assert_artifact_content_err(
+        &runtime_artifact_original_from_v1(&literal),
+        "runtime_artifact_original_from_v1(&literal)",
+    );
     let memory = MemoryBudget::new(8 << 20, 4 << 20).unwrap();
     let done = Cell::new(false);
     let mut source = Source {
@@ -170,31 +176,31 @@ fn truncated_swallowed_overflow_wrong_length_hash_source_and_final_cancel_do_not
         id: *blake3::hash(b"x").as_bytes(),
         byte_len: 1,
     };
-    assert!(
-        verify_runtime_artifact_original_v1(
+    assert_artifact_content_err(
+        &verify_runtime_artifact_original_v1(
             original,
             &mut source,
             &memory,
             MemoryClass::Recovery,
             &mut work(),
-            &mut || false
-        )
-        .is_err()
+            &mut || false,
+        ),
+        "verify_runtime_artifact_original_v1( original, &mut source, &memory, ...",
     );
     assert_eq!(source.calls, 0);
     source.memory = &memory;
     let mut empty = work();
     empty.objects_remaining = 0;
-    assert!(
-        verify_runtime_artifact_original_v1(
+    assert_artifact_content_err(
+        &verify_runtime_artifact_original_v1(
             original,
             &mut source,
             &memory,
             MemoryClass::Recovery,
             &mut empty,
-            &mut || false
-        )
-        .is_err()
+            &mut || false,
+        ),
+        "verify_runtime_artifact_original_v1( original, &mut source, &memory, ...",
     );
     assert_eq!(source.calls, 0);
 }
@@ -287,4 +293,20 @@ fn borrowed_genesis_preserves_independent_string_keys_and_byte_reference_kind() 
         (metadata, set_members, byte_members, persisted, records),
         (2, 2, 2, 2, 0)
     );
+}
+
+fn assert_artifact_content_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

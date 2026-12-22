@@ -86,8 +86,14 @@ fn raw_command_sink_protocol_violations_poison_the_actual_frame() {
                                     return Err(vm_failure());
                                 }
                                 4 => {
-                                    assert!(output.consume_output(&wire).is_err());
-                                    assert!(output.consume_output(&wire).is_err());
+                                    assert_paged_command_raw_err(
+                                        &output.consume_output(&wire),
+                                        "output.consume_output(&wire)",
+                                    );
+                                    assert_paged_command_raw_err(
+                                        &output.consume_output(&wire),
+                                        "output.consume_output(&wire)",
+                                    );
                                 }
                                 5 => {
                                     output.consume_output(&wire).unwrap();
@@ -116,7 +122,7 @@ fn raw_command_sink_protocol_violations_poison_the_actual_frame() {
             })
         }));
         if mode == 5 {
-            assert!(result.is_err());
+            assert_paged_command_raw_err(&result, "result");
         } else {
             let error = result.unwrap().err().expect("protocol failure accepted");
             match mode {
@@ -143,7 +149,10 @@ fn raw_command_sink_protocol_violations_poison_the_actual_frame() {
         }
         assert!(ctx.is_poisoned());
         let guard = tx.guard();
-        assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+        assert_paged_command_raw_err(
+            &tx.seal_with_binding(&guard, &fence, tick),
+            "tx.seal_with_binding(&guard, &fence, tick)",
+        );
         drop(guard);
         drop(sink);
         drop(ctx);
@@ -292,7 +301,10 @@ fn raw_command_wire_limits_preserve_the_original_vm_error_priority() {
         assert!(format!("{error:?}").contains(reason));
         assert!(ctx.is_poisoned());
         let guard = tx.guard();
-        assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+        assert_paged_command_raw_err(
+            &tx.seal_with_binding(&guard, &fence, tick),
+            "tx.seal_with_binding(&guard, &fence, tick)",
+        );
         drop(guard);
         drop(error);
         drop(sink);
@@ -455,7 +467,10 @@ fn raw_command_public_entry_distinguishes_host_and_same_pool_resource_failure() 
         }
         assert!(ctx.is_poisoned());
         let guard = tx.guard();
-        assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+        assert_paged_command_raw_err(
+            &tx.seal_with_binding(&guard, &fence, tick),
+            "tx.seal_with_binding(&guard, &fence, tick)",
+        );
         assert_eq!(std::ptr::from_ref(&*owner.state().world), address);
         assert_eq!(owner.state().world.snapshot(), original);
         assert_eq!(owner.roots(), &original_roots);
@@ -470,5 +485,21 @@ fn raw_command_public_entry_distinguishes_host_and_same_pool_resource_failure() 
         }
         drop(error);
         assert_eq!(memory.used(), 0);
+    }
+}
+
+fn assert_paged_command_raw_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }
