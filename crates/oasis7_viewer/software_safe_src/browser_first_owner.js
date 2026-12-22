@@ -89,7 +89,7 @@ export function createBrowserFirstOwner(options = {}) {
     const bytes = new TextEncoder().encode(JSON.stringify(["oasis7.first-owner.v1", action, ...fields,
       row.operation, row.generation, signer.publicKeyHex, action === "complete" ? row.owner : ""]));
     return { action, operation_id: row.operation, generation: row.generation, applicant_public_key: signer.publicKeyHex,
-      signature_hex: hex(await signer.sign(bytes)) };
+      signature_hex: hex(await signer.sign(Uint8Array.from(bytes))) };
   }
   async function transition(row, action) {
     const result = await call("/participant/reservation", await proof(row, action), "participant_reservation");

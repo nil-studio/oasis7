@@ -12,7 +12,7 @@ const json = JSON.stringify;
 const scope = { identity_namespace: identity, world, account_id: accountId };
 const ownerKey = "canonical-owner:" + json([world.world_id, world.genesis_digest, accountId]);
 const codec = {
-  signingBytes: (domain, request) => encoder.encode(domain + request),
+  signingBytes: (domain, request) => Uint8Array.from(encoder.encode(domain + request)),
   build: (kind, input) => {
     if (kind === "participant_agent_id") return json("agent");
     if (kind === "field") {
