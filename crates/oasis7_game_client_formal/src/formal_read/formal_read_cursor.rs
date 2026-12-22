@@ -2,16 +2,25 @@
 //! are always replay-verified from the currently configured external root.
 use super::*;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CursorUnavailability {
+    EvidenceBudgetExhausted,
+    RepeatedObservationNonce,
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct CursorJournal<P: FormalReadProjection> {
     origin: String,
     frames: Vec<FormalReadCursorFrameV1<P>>,
     bytes: usize,
-    unavailable: bool,
+    unavailable: Option<CursorUnavailability>,
 }
 impl<P: FormalReadProjection> CursorJournal<P> {
     pub(super) fn invalidate(&mut self) {
-        self.unavailable = true;
+        self.invalidate_with(CursorUnavailability::EvidenceBudgetExhausted);
+    }
+    fn invalidate_with(&mut self, reason: CursorUnavailability) {
+        self.unavailable = Some(reason);
         self.frames.clear();
         self.bytes = 0;
     }
@@ -23,7 +32,7 @@ impl<P: FormalReadProjection> CursorJournal<P> {
                 .map_err(|error| error.to_string())?,
             frames: Vec::new(),
             bytes: 0,
-            unavailable: false,
+            unavailable: None,
         })
     }
     pub(super) fn record(
@@ -31,7 +40,10 @@ impl<P: FormalReadProjection> CursorJournal<P> {
         request: &ReadWorldViewRequest,
         response: &ReadWorldViewResponse<P>,
     ) -> Result<(), String> {
-        if self.unavailable || request.scope_id != "public" || request.fixed_commit.is_some() {
+        if self.unavailable.is_some()
+            || request.scope_id != "public"
+            || request.fixed_commit.is_some()
+        {
             return Ok(());
         }
         if self
@@ -39,7 +51,7 @@ impl<P: FormalReadProjection> CursorJournal<P> {
             .iter()
             .any(|frame| frame.request.observation_nonce == request.observation_nonce)
         {
-            self.invalidate();
+            self.invalidate_with(CursorUnavailability::RepeatedObservationNonce);
             return Ok(());
         }
         if self
@@ -70,7 +82,7 @@ impl<P: FormalReadProjection> CursorJournal<P> {
             .checked_add(bytes)
             .ok_or("formal cursor byte overflow")?;
         if self.frames.len() == MAX_FORMAL_CURSOR_FRAMES || next_bytes > MAX_FORMAL_CURSOR_BYTES {
-            self.unavailable = true;
+            self.unavailable = Some(CursorUnavailability::EvidenceBudgetExhausted);
             // Retain the last complete bounded journal for diagnostics. It does
             // not authenticate the new active cut, so export must fail closed.
             return Ok(()); // Live verification continues; portable export fails closed.
@@ -137,11 +149,22 @@ impl<P: FormalReadProjection> FormalReadVerifier<P> {
             && self.proved_commits.is_empty()
             && self.qualified_commits.is_empty()
             && self.cursor.frames.is_empty()
-            && !self.cursor.unavailable)
+            && self.cursor.unavailable.is_none())
     }
     pub fn export_cursor(&self) -> Result<FormalReadCursorBundleV1<P>, String> {
-        if self.cursor.unavailable {
-            return Err("HistoryUnavailable: formal cursor evidence budget exhausted; configure an independently pinned later root".into());
+        match self.cursor.unavailable {
+            Some(CursorUnavailability::EvidenceBudgetExhausted) => {
+                return Err(
+                    "HistoryUnavailable: formal cursor evidence budget exhausted; configure an independently pinned later root"
+                        .into(),
+                );
+            }
+            Some(CursorUnavailability::RepeatedObservationNonce) => {
+                return Err(
+                    "HistoryUnavailable: formal cursor repeats an observation frame nonce".into(),
+                );
+            }
+            None => {}
         }
         if self.cursor.origin
             != self
@@ -276,11 +299,44 @@ mod budget_tests {
         request.observation_nonce = Some("ee".repeat(32));
         reply.version.projection_revision = "another-cut".into();
         byte_journal.record(&request, &reply).unwrap();
-        assert!(byte_journal.unavailable);
+        assert_eq!(
+            byte_journal.unavailable,
+            Some(CursorUnavailability::EvidenceBudgetExhausted)
+        );
         assert_eq!(
             serde_json::to_value(&byte_journal.frames).unwrap(),
             serde_json::to_value(&old).unwrap()
         );
         assert_eq!(byte_journal.bytes, MAX_FORMAL_CURSOR_BYTES);
+    }
+
+    #[test]
+    fn cursor_nonce_reuse_reports_repeated_nonce_instead_of_budget_exhaustion() {
+        let (world, trust, anchor, _) = super::super::tests::fixtures::protocol_initial_fixture();
+        let (mut request, mut reply) = super::super::tests::response(
+            &world,
+            &anchor,
+            FormalReadHistoryV1 {
+                schema_version: 1,
+                steps: vec![],
+            },
+        );
+        let mut verifier = FormalReadVerifier::new(&trust, anchor).unwrap();
+        request.observation_nonce = Some("07".repeat(32));
+        reply.version.projection_revision = "cut-a".into();
+        verifier.cursor.record(&request, &reply).unwrap();
+        reply.version.projection_revision = "cut-b".into();
+        verifier.cursor.record(&request, &reply).unwrap();
+        let err = verifier.export_cursor().unwrap_err();
+        assert!(
+            err.contains("formal cursor repeats an observation frame nonce"),
+            "unexpected cursor export error: {err}"
+        );
+        assert!(
+            !err.contains("budget exhausted"),
+            "nonce collision must not masquerade as evidence budget exhaustion: {err}"
+        );
+        assert!(verifier.cursor.frames.is_empty());
+        assert_eq!(verifier.cursor.bytes, 0);
     }
 }
