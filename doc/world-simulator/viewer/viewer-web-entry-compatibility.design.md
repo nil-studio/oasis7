@@ -5,6 +5,9 @@
 
 审计轮次: 3
 
+
+Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a；上位关联要求：[REQ-ENTRY-MODE-001 唯一正式 Web 入口与兼容 alias 边界](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)、[REQ-AGENT-STAGE-004 网页客户端稳定探索入口](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)。
+
 <a id="1-设计定位"></a>
 ## 1. 设计目标与边界
 `viewer` 是唯一正式 Web Viewer / UI 入口；`software_safe` 只保留为兼容 alias。设计目标不再是“主入口 + 第二 Viewer 分流”，而是围绕单一静态入口维护稳定浏览器玩法与观测闭环。

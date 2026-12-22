@@ -3,6 +3,9 @@
 - 对应需求文档: `doc/testing/governance/token-genesis-allocation-audit-checklist.prd.md`
 - 可变任务状态与历史: PR、实际 CI 与评审记录（Issue 按需）
 
+
+Trace refs: O7-REQ-585609e7-ee93-4315-b9c7-fe58857164b4, O7-REQ-6ca62d73-1934-4a80-bb18-1c21e35e2a15；上位关联要求：[REQ-WR-ECONOMIC-GENESIS-ALLOCATION 创世分配桶核算](../../product/world-rules-core-gameplay/node-economy-contract-reception.prd.md#req-wr-economic-genesis-allocation)、[REQ-WR-ECONOMIC-GENESIS-FREEZE 冻结与 mint-ready 审计边界](../../product/world-rules-core-gameplay/node-economy-contract-reception.prd.md#req-wr-economic-genesis-freeze)。
+
 ## 1. 设计定位
 提供一份 `qa_engineer` 侧的创世配置门禁设计，让 Token mint 前至少经过一轮结构化 QA 审计，而不是只靠 producer/runtime 自审。
 

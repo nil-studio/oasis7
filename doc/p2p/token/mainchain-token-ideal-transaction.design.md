@@ -3,6 +3,9 @@
 - 对应需求文档: `doc/p2p/token/mainchain-token-ideal-transaction.prd.md`
 - 对应GitHub Issue/Project task truth: GitHub Issue / GitHub Project
 
+
+Trace refs: O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6, O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2；上位关联要求：[REQ-DWE-003 签名交易幂等与重放边界](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-003)、[REQ-WR-GR-011 链上交易与世界资格隔离](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-011)。
+
 ## Design authority
 
 This stable design absorbs the dated 2026-06-08 ideal-transaction design. Its purpose is a single signed metadata envelope shared by runtime, node-local re-verification, explorer, launcher and transfer-auth surfaces. It does not change consensus, custody, wallet, or fee-economics mechanisms.

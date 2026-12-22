@@ -4,6 +4,9 @@
 - 对应GitHub Issue/Project task truth: GitHub Issue / GitHub Project
 
 审计轮次: 1
+
+Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39, O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46, O7-REQ-e20ed8c7-6f8d-400a-a883-57b2e772acff, O7-REQ-f9218cff-4a0e-4a40-8a2f-133d9c824385；上位关联要求：[REQ-DCS-001 权威历史与网络分层](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-001)、[REQ-DCS-004 受控激活推进边界](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-004)、[REQ-ENTRY-CLAIM-001 公开声明证据窗口](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-001)、[REQ-ENTRY-CLAIM-003 四层口径分离](../../product/player-entry-distribution/release-communications-and-public-claims.prd.md#req-entry-claim-003)。
+
 ## 设计目标
 - 明确本地、测试、正式三套目标网络的分层模型；历史 `shared_devnet` 只保留 legacy/rehearsal evidence 语义，不再兼任 testnet。
 - 提供一个 repo-owned、机器可读的 `network_tier_manifest` skeleton，后续 runtime / liveops / QA 都可以围绕同一字段集接线。

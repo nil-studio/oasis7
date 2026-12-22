@@ -5,6 +5,9 @@
 
 审计轮次: 1
 
+
+Trace refs: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae, O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；上位关联要求：[REQ-ENTRY-PERFORMANCE-002 Web 构建单一产物真源与同版本资源一致](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-performance-002)、[REQ-ENTRY-MODE-001 主入口与兼容别名构建一致性](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)。
+
 ## 2. 上游约束与相关角色
 
 ### 2.1 需求承接与分配表

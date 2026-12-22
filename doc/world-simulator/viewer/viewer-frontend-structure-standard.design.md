@@ -5,6 +5,9 @@
 
 审计轮次: 1
 
+
+Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a, O7-REQ-d7eec6c8-06c7-4707-8f50-81b19e910c78；上位关联要求：[REQ-AGENT-STAGE-004 Web Viewer 前端承载与探索结构](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)、[AC-14C 前端组件分层与确定性浏览器回归](../../testing/prd.md#browser-functional-regression)。
+
 ## 1. 目标与边界
 
 让已有分层、facade、测试和生成资产义务可独立评审；只整理工程合同，不改变 UI、协议、WASM ABI、Hosted auth 或发布准入。

@@ -5,6 +5,9 @@
 - 审读基线：`4e94163a3dff9ba69f6959b406ca3fcedf8aa097`（2026-10-15）；本次核对文档、源码与断言定义，未执行 Rust、真实玩家入口或节点恢复。
 - 专业职责：`runtime_engineer` 维护 Simulator 初始化/场景合同；消费者接线与 QA 证据分别审读，本文不分配新的产品主责。
 
+
+Trace refs: O7-REQ-9a16e402-a0e7-45eb-8122-4741155843c2, O7-REQ-f8497929-34dc-4193-a435-7dbe60bf0e4c；上位关联要求：[Simulator 生成事实与确定性种子输入](unified-world-seed-fragment-runtime.prd.md#uws-simulator-facts)、[统一世界种子跨入口确定性派生](../../product/agents-world-simulation/prd.md#canonical-seed-consumer)。
+
 <a id="1-设计定位"></a>
 ## 1. 问题、目标与设计定位
 本分册定义场景种子化地点生成：地点数量、命名和布局由 seed 驱动，保持稳定可复现。

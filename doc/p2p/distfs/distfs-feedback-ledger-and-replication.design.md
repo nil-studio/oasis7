@@ -4,6 +4,9 @@
 - Owner role：runtime_engineer；canonical repository：nil-studio/oasis7
 - 固定源码审读基线：f97f2253cdcb163bf984e3c90d59d792fe1c9b19（2026-10-15）。current 指静态实现/合同，planned 指未执行场景，历史完成不等于本候选通过。
 
+
+Trace refs: O7-REQ-bafbce55-b1f3-414c-98e8-2cb5e70e6d1e, O7-REQ-0ca67e20-ffdf-4741-aa8f-b7d827a8f11c；上位关联要求：[REQ-ENTRY-PREVIEW-FEEDBACK-001 反馈提交真值](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-preview-feedback-001)、[REQ-LWS-002 内容哈希与签名身份保持](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-002)。
+
 ## 1. 问题、目标与非目标
 
 公开反馈须保留作者可验证的 append-only 记录，以轻量 announce 发现新记录，再按 hash 取得 blob。设计将本地账本、复制提示、内容校验与 NodeRuntime 失败观测分开，避免把提交返回、publish 或重复幂等误作全节点交付。

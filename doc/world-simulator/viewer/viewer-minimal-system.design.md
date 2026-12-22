@@ -3,6 +3,9 @@
 - 对应需求文档: `doc/world-simulator/viewer/viewer-minimal-system.prd.md`
 - 历史 demo 实施与验证记录：GitHub task issue evidence。
 
+
+Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a, O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264；上位关联要求：[REQ-AGENT-STAGE-004 离线 Demo 快照探索闭环](../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-004)、[REQ-ENTRY-MODE-001 离线回放与正式入口模式边界](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-001)。
+
 ## 1. 设计定位
 定义最小化 Viewer Demo 数据生成方案：通过确定性 CLI 生成 `snapshot.json` + `journal.json`，让新用户低摩擦完成“生成数据 -> 启动 server -> 打开 UI”的闭环。
 

@@ -5,7 +5,7 @@
 - 主责：`repository_health_engineer`；产品与各专业域维护者负责本域要求的语义准确性
 - 上游：[engineering 主 PRD](../prd.md#PRD-ENGINEERING-037)
 - 配对规范与设计：[跨层要求与验证映射](cross-layer-requirements-traceability.design.md)、[交付治理、代码卫生与三层度量系统设计](../workflow/delivery-governance-and-hygiene.design.md)
-- 审读基线：`nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`
+- 审读基线：`nil-studio/oasis7@1d4ec695883a7d96207d470981c3196302350c27`
 
 ## 1. 定位、目标与非目标
 
@@ -46,7 +46,7 @@ Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6；本条款作为[跨层
 - 关联追踪规范：[跨层要求与验证映射](cross-layer-requirements-traceability.design.md#global-requirement-trace)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/requirement-trace.py`](../../../scripts/requirement-trace.py)、[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)、[`scripts/tests/requirement-trace.test.py`](../../../scripts/tests/requirement-trace.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`（含 PR `#10235` 阻断门禁、PR `#10252` 变体对齐及 PR `#10456` 零侵入 `reverse --code` 派生反查）；环境：Hosted Linux CI（`baseline` 文档治理门禁与 `pr-boundary-gate`）及本地 56 项 `requirement-trace.test.py` 契约单测；验收范围：全仓 380 项 `O7-REQ-*` 唯一声明确定性校验、变体引用解析、业务切片 PR 缺失/伪造 ID 阻断及 `reverse --document|--code` 反查（见 `AC-GOV-TRACE-001`）
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@1d4ec695883a7d96207d470981c3196302350c27`（含 PR `#10235` 阻断门禁、PR `#10252` 变体对齐及 PR `#10456` 零侵入 `reverse --code` 派生反查）；环境：Hosted Linux CI（`baseline` 文档治理门禁与 `pr-boundary-gate`）及本地 57 项 `requirement-trace.test.py` 契约单测；验收范围：全仓 380 项 `O7-REQ-*` 唯一声明确定性校验、变体引用解析、业务切片 PR 缺失/伪造 ID 阻断及 `reverse --document|--code` 反查（见 `AC-GOV-TRACE-001`）
 - 剩余范围：无（新增跨层需求按常规开发流程声明唯一 `Trace ID`）
 
 <a id="ac-gov-trace-001"></a>
