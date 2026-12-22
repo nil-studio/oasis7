@@ -118,11 +118,17 @@ fn shadow_refuses_live_source_nested_output_and_existing_output() {
     assert!(!fixture.target.exists());
     drop(lease);
     let nested = fixture.source.join("shadow");
-    assert!(build_formal_storage_shadow(&fixture.source, &nested).is_err());
+    assert_storage_shadow_err(
+        &build_formal_storage_shadow(&fixture.source, &nested),
+        "build_formal_storage_shadow(&fixture.source, &nested)",
+    );
     assert!(!nested.exists());
     fs::create_dir(&fixture.target).unwrap();
     fs::write(fixture.target.join("sentinel"), b"keep").unwrap();
-    assert!(build_formal_storage_shadow(&fixture.source, &fixture.target).is_err());
+    assert_storage_shadow_err(
+        &build_formal_storage_shadow(&fixture.source, &fixture.target),
+        "build_formal_storage_shadow(&fixture.source, &fixture.target)",
+    );
     assert_eq!(fs::read(fixture.target.join("sentinel")).unwrap(), b"keep");
 }
 #[test]
@@ -130,7 +136,10 @@ fn shadow_budget_and_corruption_leave_source_and_marked_partial_output() {
     let fixture = Fixture::new();
     let bytes = b"original immutable bytes";
     let id = fixture.raw(bytes);
-    assert!(build_with_limit(&fixture.source, &fixture.target, 1).is_err());
+    assert_storage_shadow_err(
+        &build_with_limit(&fixture.source, &fixture.target, 1),
+        "build_with_limit(&fixture.source, &fixture.target, 1)",
+    );
     assert_eq!(
         fs::read(fixture.source.join("formal-objects-v1").join(&id)).unwrap(),
         bytes
@@ -142,7 +151,10 @@ fn shadow_budget_and_corruption_leave_source_and_marked_partial_output() {
         b"corruption",
     )
     .unwrap();
-    assert!(build_formal_storage_shadow(&fixture.source, &second).is_err());
+    assert_storage_shadow_err(
+        &build_formal_storage_shadow(&fixture.source, &second),
+        "build_formal_storage_shadow(&fixture.source, &second)",
+    );
     assert_eq!(
         fs::read(fixture.source.join("formal-objects-v1").join(&id)).unwrap(),
         b"corruption"
@@ -157,7 +169,10 @@ fn shadow_rejects_unknown_or_pending_material_without_removing_it() {
         .join("formal-objects-v1/.business-pack-staging-v1");
     fs::create_dir(&staging).unwrap();
     fs::write(staging.join("pending"), b"unique pending bytes").unwrap();
-    assert!(build_formal_storage_shadow(&fixture.source, &fixture.target).is_err());
+    assert_storage_shadow_err(
+        &build_formal_storage_shadow(&fixture.source, &fixture.target),
+        "build_formal_storage_shadow(&fixture.source, &fixture.target)",
+    );
     assert!(!fixture.target.exists());
     assert_eq!(
         fs::read(staging.join("pending")).unwrap(),
@@ -165,7 +180,10 @@ fn shadow_rejects_unknown_or_pending_material_without_removing_it() {
     );
     fs::remove_file(staging.join("pending")).unwrap();
     fs::write(fixture.source.join("formal-objects-v1/unknown"), b"keep").unwrap();
-    assert!(build_formal_storage_shadow(&fixture.source, &fixture.target).is_err());
+    assert_storage_shadow_err(
+        &build_formal_storage_shadow(&fixture.source, &fixture.target),
+        "build_formal_storage_shadow(&fixture.source, &fixture.target)",
+    );
     assert!(!fixture.target.exists());
 }
 
@@ -275,7 +293,10 @@ fn shadow_resumes_bounded_steps_and_rejects_source_changes() {
             .complete
     );
     let extra = changed.raw(b"new object after captured immutable source cut");
-    assert!(advance_formal_storage_shadow(&changed.source, &changed.target, &options).is_err());
+    assert_storage_shadow_err(
+        &advance_formal_storage_shadow(&changed.source, &changed.target, &options),
+        "advance_formal_storage_shadow(&changed.source, &changed.target, &opti...",
+    );
     assert!(
         changed
             .source
@@ -283,4 +304,20 @@ fn shadow_resumes_bounded_steps_and_rejects_source_changes() {
             .join(extra)
             .exists()
     );
+}
+
+fn assert_storage_shadow_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

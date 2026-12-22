@@ -148,7 +148,10 @@ fn legacy_gap_rejects_non_unique_sequence_and_unfinished_old_amendment() {
                 .unwrap();
         }
         drop(runtime);
-        assert!(ReplicationRuntime::new(&config, "node-a").is_err());
+        assert_commit_recovery_err(
+            &ReplicationRuntime::new(&config, "node-a"),
+            "ReplicationRuntime::new(&config, \"node-a\")",
+        );
         assert!(!config.commit_message_path(2).exists());
         fs::remove_dir_all(dir).unwrap();
     }
@@ -176,7 +179,10 @@ fn legacy_gap_rejects_foreign_world_payload_and_wrong_signer() {
                 .unwrap();
         }
         drop(runtime);
-        assert!(ReplicationRuntime::new(&restart_config, "node-a").is_err());
+        assert_commit_recovery_err(
+            &ReplicationRuntime::new(&restart_config, "node-a"),
+            "ReplicationRuntime::new(&restart_config, \"node-a\")",
+        );
         assert!(!config.commit_message_path(2).exists());
         fs::remove_dir_all(dir).unwrap();
     }
@@ -205,7 +211,10 @@ fn pending_original_rejects_tampering_and_conflicting_signed_height() {
             fs::write(outbox, serde_json::to_vec(&value).unwrap()).unwrap();
         }
         drop(runtime);
-        assert!(ReplicationRuntime::new(&config, "node-a").is_err());
+        assert_commit_recovery_err(
+            &ReplicationRuntime::new(&config, "node-a"),
+            "ReplicationRuntime::new(&config, \"node-a\")",
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 }
@@ -279,7 +288,10 @@ fn pending_original_checks_cas_even_when_signed_message_and_writer_state_exist()
                 .unwrap();
         }
         drop(runtime);
-        assert!(ReplicationRuntime::new(&config, "node-a").is_err());
+        assert_commit_recovery_err(
+            &ReplicationRuntime::new(&config, "node-a"),
+            "ReplicationRuntime::new(&config, \"node-a\")",
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 }
@@ -350,7 +362,10 @@ fn pending_original_never_overwrites_conflicting_cas_before_guard_publication() 
         .unwrap();
     let before = fs::read(config.guard_state_path()).unwrap();
     drop(runtime);
-    assert!(ReplicationRuntime::new(&config, "node-a").is_err());
+    assert_commit_recovery_err(
+        &ReplicationRuntime::new(&config, "node-a"),
+        "ReplicationRuntime::new(&config, \"node-a\")",
+    );
     assert_eq!(before, fs::read(config.guard_state_path()).unwrap());
     let store = LocalCasStore::new(config.store_root());
     assert_eq!(
@@ -385,4 +400,20 @@ fn legacy_gap_rejects_foreign_writer_history_even_with_identical_cas_payload() {
     assert!(matches!(error,NodeError::Replication { reason } if reason.contains("foreign writer")));
     assert!(!config.commit_message_path(2).exists());
     fs::remove_dir_all(dir).unwrap();
+}
+
+fn assert_commit_recovery_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
