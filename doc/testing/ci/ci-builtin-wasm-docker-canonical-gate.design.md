@@ -3,6 +3,9 @@
 - 对应需求文档: `doc/testing/ci/ci-builtin-wasm-docker-canonical-gate.prd.md`
 - 可变任务状态与历史: PR、实际 CI 与评审记录（Issue 按需）
 
+
+Trace refs: O7-REQ-5179ea10-dd90-49d4-90f3-495180610205, O7-REQ-f25099a9-5f30-466e-939a-48ac57cbead2；上位关联要求：[REQ-CI-ART-001 CI 测试与 WASM 产物校验契约](ci-control-plane-and-artifacts.prd.md#req-ci-art-001)、[REQ-INFRA-RELEASE-REPRODUCIBILITY 可复现构建校验](../../product/world-infrastructure/prd.md#req-infra-release-reproducibility)。
+
 ## 1. 设计定位
 本设计统一 CI 与测试门禁的流水线分层、门禁策略、产物校验与失败保护。
 

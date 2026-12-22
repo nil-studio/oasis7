@@ -5,6 +5,9 @@
 - 审读基线：`4e94163a3dff9ba69f6959b406ca3fcedf8aa097`（2026-10-15）；本次核对文档、源码与断言定义，未执行 Rust、真实玩家入口或节点恢复。
 - 专业职责：`runtime_engineer` 维护 Simulator 初始化/场景合同；消费者接线与 QA 证据分别审读，本文不分配新的产品主责。
 
+
+Trace refs: O7-REQ-9a16e402-a0e7-45eb-8122-4741155843c2, O7-REQ-112440b1-da55-4443-b513-58dbf9056511；上位关联要求：[Simulator 初始化装配与生成事实](unified-world-seed-fragment-runtime.prd.md#uws-simulator-facts)、[初始化地点、设施与资源同一来源](../../product/world-rules-core-gameplay/prd.md#generated-resource-source)。
+
 <a id="1-设计定位"></a>
 ## 1. 问题、目标与设计定位
 本分册统一场景、默认实体、设施与启动状态在世界初始化阶段的装配顺序。

@@ -3,6 +3,9 @@
 - 对应需求文档: `doc/p2p/token/mainchain-token-allocation-mechanism.prd.md`
 - 对应GitHub Issue/Project task truth: GitHub Issue / GitHub Project
 
+
+Trace refs: O7-REQ-585609e7-ee93-4315-b9c7-fe58857164b4, O7-REQ-1bd30efb-22b7-403e-94f6-fe0a2efde4a2；上位关联要求：[REQ-WR-ECONOMIC-GENESIS-ALLOCATION 创世与桶分配核算](../../product/world-rules-core-gameplay/node-economy-contract-reception.prd.md#req-wr-economic-genesis-allocation)、[REQ-WR-ECONOMIC-POINTS-ALLOCATION 确定性发行分配](../../product/world-rules-core-gameplay/node-economy-contract-reception.prd.md#req-wr-economic-points-allocation)。
+
 ## 1. 设计定位
 定义 oasis7 主链 Token 分配与发行机制主设计，统一总量、分配对象、发行节奏与治理约束。
 

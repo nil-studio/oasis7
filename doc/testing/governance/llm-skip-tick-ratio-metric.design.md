@@ -5,6 +5,9 @@
 
 <a id="1-设计定位"></a>
 
+
+Trace refs: O7-REQ-b78cfbf1-0c79-4cc0-ae2c-8e97470b2774, O7-REQ-86ed9522-e22d-4706-9b1e-3e1452a9fb3c；上位关联要求：[REQ-PERF-RT-001 Runtime 与 LLM 性能观测探针](../performance/performance-telemetry-and-budgets.prd.md#req-perf-rt-001)、[REQ-AGENT-LEARNING-001 provider 固定节奏观测](../../product/agents-world-simulation/provider-learning-intelligence-and-cadence.prd.md#req-agent-learning-001)。
+
 ## 1. 设计定位与目标
 
 本指标用于观察 LLM 调用节省，不新增 fail gate、阈值或阻断策略，不改变 LLM 决策与既有 release gate。数据由 demo trace 采集并持久化到 report，再进入 stress 的单场景与聚合输出。

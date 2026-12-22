@@ -6,6 +6,9 @@
 - 固定源码审读基线：`e01e29064517f4bf375767a19a09802335828249`，2026-10-12。
 - 本文规定目标设计；本次文档变更不修改运行行为。[#4450 的文档承接关闭决定](https://github.com/nil-studio/oasis7/issues/4450#issuecomment-6126251006) 已停止该 Issue 跟踪；它仅为历史来源。H1–H4 目标合同仍有效，实际实现、测试及交付事实由承接工作的 PR 与真实验证记录维护，不能从关闭推断实现或验收完成。
 
+
+Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405, O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6；上位关联要求：[REQ-DWE-002 finality 缺失待决边界](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-002)、[REQ-DWE-003 同一请求身份单次效果](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-003)。
+
 ## 1. 问题、目标与非目标
 
 同一 Node 的 HTTP producer、异步 worker、transfer tracker 与 Explorer 索引必须对同一请求身份和提交观察达成一致。

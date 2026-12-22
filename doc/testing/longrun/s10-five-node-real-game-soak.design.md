@@ -3,6 +3,9 @@
 - 对应需求文档: `doc/testing/longrun/s10-five-node-real-game-soak.prd.md`
 - 可变任务状态与历史: PR、实际 CI 与评审记录（Issue 按需）
 
+
+Trace refs: O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39, O7-REQ-6b906d19-8858-4b62-9526-5952cfc9ad8b；上位关联要求：[REQ-DCS-001 多节点权威历史与在线长跑](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-001)、[REQ-ENTRY-CANDIDATE-001 同版本跨域候选门禁证据](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-candidate-001)。
+
 ## 1. 设计定位
 定义 S10 五节点真实游戏数据在线长跑套件，统一五节点编排、真实游戏数据流、结算/资产指标、存储/共识健康采样与发布门禁证据。
 S10 本身不引入 chaos 编排；恢复、故障注入和 state-sync/commit claim boundary 由 S9 长跑与 GWSC 方案关联覆盖。

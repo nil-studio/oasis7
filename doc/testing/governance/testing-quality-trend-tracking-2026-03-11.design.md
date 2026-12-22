@@ -1,5 +1,7 @@
 # oasis7: 测试质量趋势跟踪（2026-03-11）设计
 
+- 生命周期：`superseded`
+- 后继归口：[工程遥测与可复核诊断设计](../ci/ci-tiered-execution.design.md#engineering-telemetry-design)
 - 对应需求文档: `doc/testing/governance/testing-quality-trend-tracking-2026-03-11.prd.md`
 - 可变任务状态与历史: PR、实际 CI 与评审记录（Issue 按需）
 

@@ -3,6 +3,9 @@
 - 对应需求文档: `doc/testing/longrun/p2p-longrun-soak-and-chaos.prd.md`
 - 可变任务状态与历史: PR、实际 CI 与评审记录（Issue 按需）
 
+
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4, O7-REQ-54617172-fa9b-4efe-a058-b327ce348407；上位关联要求：[REQ-DCS-002 状态可用性与长跑恢复链](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002)、[REQ-WR-ECONOMIC-POINTS-RECOVERY 结算恢复时间线对账](../../product/world-rules-core-gameplay/node-economy-contract-reception.prd.md#req-wr-economic-points-recovery)。
+
 ## 设计定位
 
 以 `scripts/p2p-longrun-soak.sh` 为 S9 编排入口，将 runtime 启停、拓扑、

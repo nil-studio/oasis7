@@ -7,6 +7,9 @@
 - last_reviewed_at：2026-10-11
 - 上游：[配对产品需求](private-context.prd.md)、[工程域 PRD](../prd.md#PRD-ENGINEERING-035)
 
+
+Trace refs: O7-REQ-b189f0a2-0425-4985-9a5d-86179428b586, O7-REQ-fd3b34c6-4fb4-4614-8d7b-744a86d29c3a；上位关联要求：[按任务读取工程知识与机器特定资料边界](../prd.md#task-scoped-engineering-context)、[REQ-CC-015 本机工具辅助资料与执行](../command-center/command-center.prd.md#REQ-CC-015)。
+
 ## 目标与范围
 
 为公开源码之外的私有开发资料提供显式目录、严格格式、条件更新、可追溯事实检查、离线历史与加密快照恢复。下表承接六项现有需求；本设计限定文件与工具合同，不定义游戏世界持久化、秘密托管或新的授权流程。后续 GUI、MCP、服务与语义索引不因本文存在而视为已交付，仍按各自实际变更验收。

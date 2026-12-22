@@ -6,6 +6,9 @@
 
 - 后端专业设计：[链 HTTP 提交与 Explorer P0 后端合同](../../p2p/blockchain/chain-http-submit-explorer-contract.design.md)。Node 身份、批次处置、状态合并、锁序和索引保留由该专题承接。
 
+
+Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1, O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405；上位关联要求：[REQ-ENTRY-LAUNCH-001 启动器控制面只读观察边界](../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001)、[REQ-DWE-002 已确认事实与观察超时区分](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-002)。
+
 ## 表现结构
 
 1. **只读代理承载层**：`oasis7_web_launcher` 控制面代理已有 `/api/chain/explorer/*` 只读请求。

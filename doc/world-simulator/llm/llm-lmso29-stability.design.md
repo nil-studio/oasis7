@@ -3,6 +3,9 @@
 - 对应需求文档: `doc/world-simulator/llm/llm-lmso29-stability.prd.md`
 - 专题入口与权威边界: `doc/world-simulator/llm/README.md`
 
+
+Trace refs: O7-REQ-b78cfbf1-0c79-4cc0-ae2c-8e97470b2774, O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d；上位关联要求：[REQ-PERF-RT-001 LLM 延迟预算与采样边界](../../testing/performance/performance-telemetry-and-budgets.prd.md#req-perf-rt-001)、[REQ-BYOK-005 模型可达性与稳定性边界](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005)。
+
 <a id="1-设计定位"></a>
 ## 1. 设计定位与目标
 定义 LMSO29 可用性与稳定性收敛设计，聚焦模型可达性、错误恢复与质量波动控制。

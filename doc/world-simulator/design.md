@@ -6,6 +6,9 @@
 - 当前任务状态与历史变更：GitHub task issue evidence 与 Git history
 - 对应文件级索引: `doc/world-simulator/prd.index.md`
 
+
+Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607, O7-REQ-3cf9f857-8083-4527-9648-95e9425a8448；上位关联要求：[REQ-DWE-001 WorldKernel 确定性模拟](../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)、[SC-AGENT-001 模拟器场景与指标窗口基础](../product/agents-world-simulation/prd.md#sc-agent-001)。
+
 ## 实现 crate 与宿主接线
 
 `oasis7_simulator` 拥有确定性 WorldKernel/WorldModel、动作与原生事件、scenario、query、快照与回放。它只依赖已有 API/ABI 合同和序列化/hash 库，独立 native/WASM 使用同一套内核实现；AgentBehavior、Runner、Provider/model 执行、源码编译 IO 与旧归档组合仍由 `oasis7` 宿主适配。纯内核的默认 compiler 不接触宿主环境，native 宿主明确注入原 compiler。内核规则与恢复测试随实现迁入新 crate；完整旧归档及宿主 compiler 集成测试留宿主。

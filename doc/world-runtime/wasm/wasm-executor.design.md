@@ -4,6 +4,9 @@
 - 对应需求文档：`doc/world-runtime/wasm/wasm-executor.prd.md`；稳定证据入口：[`evidence.md`](evidence.md)。
 - 内容审读基线：`nil-studio/oasis7@9c41d57b4436f71f0cf9b481043d882cfdc551ed`（2026-09-26 作者审读，独立 review pending）。现行执行器契约保留；SR2 目标合同不修改现行 `wasm-1`、费率或缓存，也不宣称 target fixture 已运行。
 
+
+Trace refs: O7-REQ-ee563883-fe1d-4192-b58b-53251d32920b, O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607, O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6, O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；上位关联要求：[REQ-DCS-005 语义校验与 fail-closed](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-005)、[REQ-DWE-001 确定性 WASM 宿主执行](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)、[REQ-DWE-003 单次效果与发布边界](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-003)、[REQ-DWE-004 区块治理版本一致性](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。
+
 ## 1. 问题、目标与非目标
 
 本设计统一 WASM 执行器的执行入口、宿主交互、资源限制与错误回传；任务拆解、当前阶段和发布候选状态由 GitHub task issue / Project 承接，可复用的实现和回归入口见 [`evidence.md`](evidence.md)。在 SR2 目标态下，单独的 sandbox result、prepared publication 和 local receipt 不足以证明 finalized world effect：目标合同把 validation、bounded execution、deterministic usage、prepare 和 canonical publication 交给具体 receiver；不更改经济费率、不扩展新的字节码格式、不从 compiled-cache 或可编译推断 release。

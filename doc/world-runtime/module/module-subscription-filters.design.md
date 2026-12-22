@@ -4,6 +4,9 @@
 - 对应需求文档: `doc/world-runtime/module/module-subscription-filters.prd.md`
 - 当前任务状态与历史变更：GitHub task issue evidence 与 Git history。
 
+
+Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607；上位关联要求：[REQ-DWE-001 同输入确定性事件过滤与提交](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)。
+
 ## 1. 设计定位
 
 ### 问题与目标

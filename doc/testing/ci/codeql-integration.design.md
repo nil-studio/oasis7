@@ -13,6 +13,9 @@
 
 > 核心原则：以 package 识别影响，以稳定分析单元保留上下文，以原生并发槽位约束资源；不以“每个 crate 一个 job”或“只扫描 diff 文件”换取表面提速。
 
+
+Trace refs: O7-REQ-3bd60c13-370b-46e4-808f-dd152592d309；上位关联要求：[REQ-CI-SLIM-001 工作流观察性分级与信噪比治理](ci-slimming-and-retirement.prd.md#req-ci-slim-001)。
+
 ## 1. 决策摘要
 
 实现支持 Rust、Python、JavaScript/TypeScript、GitHub Actions 四类分析，按下述 unit/profile 批次逐项验收和启用。默认分支每六小时更新已启用的非 Rust 默认查询基线，Rust default 使用独立每日时段；每日运行已启用的扩展批次。初始以四个稳定的语言级单元部署，不预设每个 Rust crate 都有独立扫描价值。

@@ -1,5 +1,7 @@
 # oasis7 Runtime：Observer 同步源策略化设计
 
+- 生命周期：`retired`
+- 归档说明：dormant 历史设计归档；现行发现与可达性主设计见 [覆盖网络架构设计](../network/mainnet-private-reachability-architecture.design.md)
 - 对应需求文档: `doc/p2p/observer/observer-sync-source-mode.prd.md`
 - 对应GitHub Issue/Project task truth: GitHub Issue / GitHub Project
 

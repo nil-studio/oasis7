@@ -1,5 +1,7 @@
 # oasis7 Runtime：Observer 同步源运行态统计设计
 
+- 生命周期：`retired`
+- 归档说明：dormant 历史设计归档；`observer.rs` 与 `observer_metrics.rs` 已从当前源码树移除，重新启用须另立新设计验收
 - 对应需求文档: `doc/p2p/observer/observer-sync-mode-runtime-metrics.prd.md`
 - 对应GitHub Issue/Project task truth: GitHub Issue / GitHub Project
 

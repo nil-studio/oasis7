@@ -3,6 +3,9 @@
 - 对应需求文档: `doc/world-simulator/viewer/viewer-web-semantic-test-api.prd.md`
 - 历史 API 实施与验证记录：GitHub task issue evidence。
 
+
+Trace refs: O7-REQ-d7eec6c8-06c7-4707-8f50-81b19e910c78, O7-REQ-5c2fa480-57b8-4c7b-90ff-cfe74d69cdf8；上位关联要求：[AC-14C Web Viewer 确定性浏览器自动化接口边界](../../testing/prd.md#browser-functional-regression)、[REQ-PERF-WEB-001 浏览器探针与语义观测契约](../../testing/performance/performance-telemetry-and-budgets.prd.md#req-perf-web-001)。
+
 ## 1. 设计定位
 定义 Web Viewer 面向自动化的语义测试 API、观测字段与步进控制边界。
 

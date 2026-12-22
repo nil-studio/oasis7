@@ -6,7 +6,7 @@
 - 上游：[engineering 主 PRD](../prd.md#PRD-ENGINEERING-037)
 - 配对系统设计：[交付治理、代码卫生与三层度量系统设计](delivery-governance-and-hygiene.design.md)
 - 关联流程权威：[开发流程规范](source-of-truth.md)、[暗发布切片、契约锁边界与熔断规范](pr-slicing-and-circuit-breaker.md)、[Issue 五类与交接](issue-and-handoff.md)、[项目拆解与并行开发](parallel-decomposition.md)
-- 审读基线：`nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`
+- 审读基线：`nil-studio/oasis7@1d4ec695883a7d96207d470981c3196302350c27`
 
 ## 1. 定位、目标与非目标
 
@@ -48,7 +48,7 @@ Trace ID: O7-REQ-e7396138-4d49-4c25-81de-5c5f90b55b3a
 - 系统设计依据：[PR 切片、环跨度与控制面锁门禁设计](delivery-governance-and-hygiene.design.md#pr-boundary-and-ring-gate)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)、[`scripts/governance/pr-boundary-limits.sh`](../../../scripts/governance/pr-boundary-limits.sh)、[`.github/workflows/pr-boundary-gate.yml`](../../../.github/workflows/pr-boundary-gate.yml)、[`scripts/tests/check-governance-hygiene-gate.test.py`](../../../scripts/tests/check-governance-hygiene-gate.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`；环境：Hosted Linux CI（`pr-boundary-gate.yml` `Slice, Scope-Lock & Architecture Ring Gate`）与本地隔离工作树门禁回归；验收范围：全仓 75 个 workspace crate `L0–L3` 环映射闭合、`Allowed-Crates`/行数阈值/五级控制面只读锁/`TRACE_REFS_GATE` 阻断、`Merge-Hold` 硬暂停优先及 0 文件契约 Draft 短路（见 `AC-GOV-SLICE-001`）
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@1d4ec695883a7d96207d470981c3196302350c27`；环境：Hosted Linux CI（`pr-boundary-gate.yml` `Slice, Scope-Lock & Architecture Ring Gate`）与本地隔离工作树门禁回归；验收范围：全仓 75 个 workspace crate `L0–L3` 环映射闭合、`Allowed-Crates`/行数阈值/五级控制面只读锁/`TRACE_REFS_GATE` 阻断、`Merge-Hold` 硬暂停优先及 0 文件契约 Draft 短路（见 `AC-GOV-SLICE-001`）
 - 剩余范围：无（新增拆包按常规维护触发同 PR 登记环号映射）
 
 <a id="ac-gov-slice-001"></a>
@@ -71,7 +71,7 @@ Trace ID: O7-REQ-2e3c8193-af1e-4844-aaac-1f1f884d97c2
 - 系统设计依据：[代码卫生扫描与关单策略分层设计](delivery-governance-and-hygiene.design.md#rust-hygiene-and-closed-issue-policy)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/check-rust-hygiene.py`](../../../scripts/check-rust-hygiene.py)、[`scripts/check-governance-hygiene-impact.py`](../../../scripts/check-governance-hygiene-impact.py)、[`scripts/tests/check-governance-hygiene.test.py`](../../../scripts/tests/check-governance-hygiene.test.py)、[`scripts/tests/check-governance-hygiene-push-range.test.py`](../../../scripts/tests/check-governance-hygiene-push-range.test.py)、[`scripts/tests/check-governance-hygiene-impact.test.py`](../../../scripts/tests/check-governance-hygiene-impact.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`（含 PR `#10266` 分层关单策略、PR `#10267`/`#10286`/`#10289`/`#10290` 全仓存量关单标记清零及 PR `#10471` 纯代码删档反向 Markdown 链接阻断）；环境：Hosted Linux CI（`baseline` / `rust_baseline`）与本地契约单测套件；验收范围：零孤儿 `src/*.rs`、零无单号死码、`pull_request` `error` 与 `push` `warn` 分层策略及纯代码删除活跃文档链接目标拦截（见 `AC-GOV-HYGIENE-001`）
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@1d4ec695883a7d96207d470981c3196302350c27`（含 PR `#10266` 分层关单策略、PR `#10267`/`#10286`/`#10289`/`#10290` 全仓存量关单标记清零及 PR `#10471` 纯代码删档反向 Markdown 链接阻断）；环境：Hosted Linux CI（`baseline` / `rust_baseline`）与本地契约单测套件；验收范围：零孤儿 `src/*.rs`、零无单号死码、`pull_request` `error` 与 `push` `warn` 分层策略及纯代码删除活跃文档链接目标拦截（见 `AC-GOV-HYGIENE-001`）
 - 剩余范围：无（周期性关单后的存量过渡标记按常规巡检清退）
 
 <a id="ac-gov-hygiene-001"></a>
@@ -93,7 +93,7 @@ Trace ID: O7-REQ-f19458c6-3341-4270-821c-1d23eb7da44a
 - 系统设计依据：[工作树禁入产物与空白字符卫生设计](delivery-governance-and-hygiene.design.md#worktree-and-whitespace-hygiene)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/check-governance-hygiene.py`](../../../scripts/check-governance-hygiene.py)、[`scripts/check-windows-paths.sh`](../../../scripts/check-windows-paths.sh)、[`scripts/tests/check-governance-hygiene-gate.test.py`](../../../scripts/tests/check-governance-hygiene-gate.test.py)、[`scripts/tests/check-governance-hygiene-whitespace.test.py`](../../../scripts/tests/check-governance-hygiene-whitespace.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`（含 PR `#10471` 单行折叠本地 `reverse --code` 提示）；环境：Hosted Linux CI `baseline` 门禁与本地隔离 Git 树契约单测；验收范围：禁入过程目录/会话文件阻断、尾随空白与冲突标记检测、Windows 路径兼容检查及本地单行折叠契约提示（见 `AC-GOV-HYGIENE-002`）
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@1d4ec695883a7d96207d470981c3196302350c27`（含 PR `#10471` 单行折叠本地 `reverse --code` 提示）；环境：Hosted Linux CI `baseline` 门禁与本地隔离 Git 树契约单测；验收范围：禁入过程目录/会话文件阻断、尾随空白与冲突标记检测、Windows 路径兼容检查及本地单行折叠契约提示（见 `AC-GOV-HYGIENE-002`）
 - 剩余范围：无（新增工具临时输出目录按常规维护纳入 `.gitignore`）
 
 <a id="ac-gov-hygiene-002"></a>
@@ -121,7 +121,7 @@ Trace ID: O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac
 - 系统设计依据：[跨层追踪与三层度量引擎设计](delivery-governance-and-hygiene.design.md#trace-gate-and-three-tier-report)
 - 实现状态：已实现待验证
 - 实现与验证依据：[`scripts/check-governance-hygiene-three-tier-report.py`](../../../scripts/check-governance-hygiene-three-tier-report.py)、[`scripts/requirement-trace.py`](../../../scripts/requirement-trace.py)、[`scripts/tests/check-governance-hygiene-three-tier-report.test.py`](../../../scripts/tests/check-governance-hygiene-three-tier-report.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`（PR `#10345` 固化三层报表入仓，PR `#10456` 落地零侵入 `reverse --code` 派生覆盖率、全仓状态卡 `--signoff-candidates` 三档分层与离线 `git log` `verified_stale_cards` 陈旧度巡检）
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@1d4ec695883a7d96207d470981c3196302350c27`（PR `#10345` 固化三层报表入仓，PR `#10456` 落地零侵入 `reverse --code` 派生覆盖率、全仓状态卡 `--signoff-candidates` 三档分层与离线 `git log` `verified_stale_cards` 陈旧度巡检）
 - 剩余范围：当前 `--strict` 模式下的二层孤儿 ID 硬阻断检查（`orphan_product_trace_ids`）仅针对 `doc/product/`；将工程平台域 `O7-REQ-*` 的二层设计孤儿检查同等纳入 `--strict` 硬门禁属于后续增量扩展范围
 
 <a id="ac-gov-trace-002"></a>

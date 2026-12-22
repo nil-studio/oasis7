@@ -6,6 +6,9 @@
 - 上游：[testing PRD](../prd.md#1-executive-summary)、[外部 Runtime 产品](../../product/agents-world-simulation/external-agent-runtime-play.prd.md)、[协作产品](../../product/agents-world-simulation/player-runtime-collaboration.prd.md)。
 - 入口：[testing/governance](README.md)；唯一操作入口：[自测手册][r1]；配套格式：[试玩任务模板][r2]、[报告模板][r3]。
 
+
+Trace refs: O7-REQ-a5bbf6e4-3e71-4d48-9eba-68c50867c95c, O7-REQ-7283b901-ea06-49e3-956d-2bad46b6c89d, O7-REQ-8dad5caa-d064-4ac8-8c98-40a702b13685, O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a, O7-REQ-cb69c2a7-f13a-42ea-a929-214fa7ff9d43；上位关联要求：[AC-EXT-011 官方 Skill 独立上手](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-011)、[AC-EXT-010 真实外部 Runtime 游戏任务](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-010)、[AC-COLLAB-007 持续协作执行与停止边界](../../product/agents-world-simulation/player-runtime-collaboration.prd.md#ac-collab-007)、[AC-EXT-015 跨入口观察一致性](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-015)、[AC-EXT-009 隔离与预算边界](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-009)。
+
 ## 1. 问题、目标与非目标
 
 开发 Coding Agent 不能只读源码和跑固定请求就宣称“Agent 可以玩”。目标是：游戏 Skill/API 及受支持 Runtime 可用后，开发主 Agent 派出独立试玩 subagent。试玩者读取同一份玩家 Skill，启动或连接隔离候选，实际自主游玩并记录失败与体验反馈；主 Agent 再复现、修复、增加普通回归，并针对新候选复测。
