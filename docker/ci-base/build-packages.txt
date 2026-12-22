@@ -10,6 +10,7 @@ libxinerama-dev
 libxkbcommon-dev
 libxrandr-dev
 lsof
+pigz
 pkg-config
 procps
 time
