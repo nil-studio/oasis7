@@ -133,7 +133,10 @@ fn owner_industry_profile_requires_every_extension_and_exact_request_binding() {
     response.validate(&original).unwrap();
     let value = serde_json::to_value(&response).unwrap();
     assert_eq!(value["view"]["native_delegation_authorizations"], json!([]));
-    assert!(serde_json::from_value::<LegacyControlResponse>(value.clone()).is_err());
+    assert_participant_owner_compat_err(
+        serde_json::from_value::<LegacyControlResponse>(value.clone()),
+        "serde_json::from_value::<LegacyControlResponse>(value.clone())",
+    );
     for field in [
         "native_delegation_source_id",
         "native_delegation_authorizations",
@@ -149,29 +152,38 @@ fn owner_industry_profile_requires_every_extension_and_exact_request_binding() {
             let mut missing: ParticipantOwnerControlResponseV1 =
                 serde_json::from_value(missing).unwrap();
             refresh(&mut missing);
-            assert!(
-                missing.validate(&original).is_err(),
-                "{field} must be authenticated and complete"
+            assert_participant_owner_compat_err(
+                missing.validate(&original),
+                &format!("{field} must be authenticated and complete"),
             );
         }
     }
     let mut empty_source = response.clone();
     empty_source.view.native_delegation_source_id = Some(" ".into());
     refresh(&mut empty_source);
-    assert!(empty_source.validate(&original).is_err());
+    assert_participant_owner_compat_err(
+        empty_source.validate(&original),
+        "empty_source.validate(&original)",
+    );
     let mut legacy_request = original.clone();
     legacy_request.response_profile = Some(ParticipantOwnerViewProfileV1::OwnerControlV1);
-    assert!(response.validate(&legacy_request).is_err());
-    assert!(control().validate(&original).is_err());
+    assert_participant_owner_compat_err(
+        response.validate(&legacy_request),
+        "response.validate(&legacy_request)",
+    );
+    assert_participant_owner_compat_err(
+        control().validate(&original),
+        "control().validate(&original)",
+    );
     legacy_request.response_profile = Some(ParticipantOwnerViewProfileV1::OwnerSetupV1);
-    assert!(
+    assert_participant_owner_compat_err(
         OwnerSetupObservationV1 {
             api_version: 1,
             control: response.clone(),
-            signer_delegation: None
+            signer_delegation: None,
         }
-        .validate(&legacy_request)
-        .is_err()
+        .validate(&legacy_request),
+        "OwnerSetupObservationV1 { api_version: 1, control: response.clone(), sig",
     );
     let secret = "09".repeat(32);
     let public = crate::world_service::sign_read_request("fixture", (), &secret)
@@ -186,17 +198,32 @@ fn owner_industry_profile_requires_every_extension_and_exact_request_binding() {
     )
     .unwrap();
     verify_service_response(PARTICIPANT_OWNER_VIEW_PATH, &digest, &signed, &public).unwrap();
-    assert!(
+    assert_participant_owner_compat_err(
         verify_service_response(
             PARTICIPANT_OWNER_VIEW_PATH,
             &request_digest(PARTICIPANT_OWNER_VIEW_PATH, &legacy_request).unwrap(),
             &signed,
-            &public
-        )
-        .is_err()
+            &public,
+        ),
+        "verify_service_response( PARTICIPANT_OWNER_VIEW_PATH, &request_digest(PA",
     );
     signed.payload.view.native_delegation_authorizations = None;
+    assert_participant_owner_compat_err(
+        verify_service_response(PARTICIPANT_OWNER_VIEW_PATH, &digest, &signed, &public),
+        "verify_service_response(PARTICIPANT_OWNER_VIEW_PATH, &digest, &signed, &",
+    );
+}
+
+#[allow(dead_code)]
+fn assert_participant_owner_compat_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected participant owner profile compatibility rejection ({context}), got Ok");
+    };
     assert!(
-        verify_service_response(PARTICIPANT_OWNER_VIEW_PATH, &digest, &signed, &public).is_err()
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
     );
 }

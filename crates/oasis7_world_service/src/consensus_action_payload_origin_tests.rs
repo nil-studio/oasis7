@@ -33,19 +33,23 @@ fn committed_recipe_origin_envelope_legacy_bytes_and_malformed_fail_closed() {
         serde_cbor::Value::Text("gameplay_submission_origin".into()),
         serde_cbor::Value::Null,
     );
-    assert!(
-        decode_consensus_action_payload_envelope(&serde_cbor::to_vec(&null_map).unwrap()).is_err()
+    assert_consensus_payload_origin_err(
+        decode_consensus_action_payload_envelope(&serde_cbor::to_vec(&null_map).unwrap()),
+        "decode_consensus_action_payload_envelope(&serde_cbor::to_vec(&null_map).",
     );
     let malformed = serde_cbor::to_vec(&map).unwrap();
-    assert!(decode_consensus_action_payload_envelope(&malformed).is_err());
+    assert_consensus_payload_origin_err(
+        decode_consensus_action_payload_envelope(&malformed),
+        "decode_consensus_action_payload_envelope(&malformed)",
+    );
     // A hybrid valid legacy action cannot hide a recognized malformed origin.
     let serde_cbor::Value::Map(mut legacy_map) = serde_cbor::from_slice(&old).unwrap() else {
         panic!("legacy map")
     };
     legacy_map.extend(map);
-    assert!(
-        decode_consensus_action_payload_envelope(&serde_cbor::to_vec(&legacy_map).unwrap())
-            .is_err()
+    assert_consensus_payload_origin_err(
+        decode_consensus_action_payload_envelope(&serde_cbor::to_vec(&legacy_map).unwrap()),
+        "decode_consensus_action_payload_envelope(&serde_cbor::to_vec(&legacy_map",
     );
 }
 
@@ -66,15 +70,18 @@ fn committed_recipe_origin_rejects_non_recipe_and_unknown_metadata() {
         factory_id: "factory.test".into(),
         recipe_id: "recipe.test".into(),
     });
-    assert!(
+    assert_consensus_payload_origin_err(
         decode_consensus_action_payload_envelope(
-            &encode_consensus_action_payload(&envelope).unwrap()
-        )
-        .is_err()
+            &encode_consensus_action_payload(&envelope).unwrap(),
+        ),
+        "decode_consensus_action_payload_envelope( &encode_consensus_action_paylo",
     );
     let mut raw = serde_json::to_value(&envelope).unwrap();
     raw["gameplay_submission_origin"]["unknown_field"] = serde_json::json!(1);
-    assert!(serde_json::from_value::<ConsensusActionPayloadEnvelope>(raw).is_err());
+    assert_consensus_payload_origin_err(
+        serde_json::from_value::<ConsensusActionPayloadEnvelope>(raw),
+        "serde_json::from_value::<ConsensusActionPayloadEnvelope>(raw)",
+    );
 }
 
 #[test]
@@ -120,19 +127,19 @@ fn committed_recipe_origin_version_two_is_explicit_and_legacy_one_bytes_unchange
             .contains("unsupported")
     );
     envelope.version = 1;
-    assert!(
+    assert_consensus_payload_origin_err(
         decode_consensus_action_payload_envelope(
-            &encode_consensus_action_payload(&envelope).unwrap()
-        )
-        .is_err()
+            &encode_consensus_action_payload(&envelope).unwrap(),
+        ),
+        "decode_consensus_action_payload_envelope( &encode_consensus_action_paylo",
     );
     envelope.version = 2;
     envelope.gameplay_submission_origin = None;
-    assert!(
+    assert_consensus_payload_origin_err(
         decode_consensus_action_payload_envelope(
-            &encode_consensus_action_payload(&envelope).unwrap()
-        )
-        .is_err()
+            &encode_consensus_action_payload(&envelope).unwrap(),
+        ),
+        "decode_consensus_action_payload_envelope( &encode_consensus_action_paylo",
     );
     #[derive(Serialize)]
     struct LegacyEnvelope<'a> {
@@ -517,4 +524,18 @@ fn paid_plant_rejects_other_actions_and_foreign_raw_owners() {
     }
     drop(raw);
     assert_eq!(memory.used(), 0);
+}
+
+#[allow(dead_code)]
+fn assert_consensus_payload_origin_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected consensus action payload origin rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

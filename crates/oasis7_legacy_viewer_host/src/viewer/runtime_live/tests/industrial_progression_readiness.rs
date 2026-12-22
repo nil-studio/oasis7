@@ -578,11 +578,13 @@ fn runtime_gameplay_allows_recipe_when_current_site_authority_revision_changes()
 #[test]
 fn runtime_gameplay_keeps_recipe_schedule_enabled_when_site_is_deactivated_or_revoked() {
     let _guard = lock_test_llm_env();
-    for (seed, deactivate_only, label) in [
-        (75, true, "recipe schedule after site deactivation"),
-        (76, false, "recipe schedule after site access revocation"),
+    let (mut server, _agent_id) = ready_smelter_for_schedule_site_parity(75);
+    let base_world = server.world.clone();
+    for (deactivate_only, label) in [
+        (true, "recipe schedule after site deactivation"),
+        (false, "recipe schedule after site access revocation"),
     ] {
-        let (mut server, _agent_id) = ready_smelter_for_schedule_site_parity(seed);
+        server.world = base_world.clone();
         let mut site_authority = server
             .world
             .state()

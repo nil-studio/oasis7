@@ -75,16 +75,28 @@ fn all_formal_queries_round_trip_and_bind_the_entire_signed_public_read() {
         let mut parsed: FormalParticipantRequestV1 = serde_json::from_slice(&wire).unwrap();
         assert_eq!(parsed, request);
         parsed.verify(&world(), &pin()).unwrap();
-        assert!(parsed.verify(&world(), &"08".repeat(32)).is_err());
+        assert_formal_participant_err(
+            parsed.verify(&world(), &"08".repeat(32)),
+            "parsed.verify(&world(), &\"08\".repeat(32))",
+        );
         let mut other = world();
         other.genesis_digest = "another".into();
-        assert!(parsed.verify(&other, &pin()).is_err());
+        assert_formal_participant_err(
+            parsed.verify(&other, &pin()),
+            "parsed.verify(&other, &pin())",
+        );
         // Same reader, nonce and world, but another validly signed anchor.
         parsed.read = read(12);
-        assert!(parsed.verify(&world(), &pin()).is_err());
+        assert_formal_participant_err(
+            parsed.verify(&world(), &pin()),
+            "parsed.verify(&world(), &pin())",
+        );
         let mut extra = serde_json::to_value(&request).unwrap();
         extra["fallback"] = serde_json::json!(true);
-        assert!(serde_json::from_value::<FormalParticipantRequestV1>(extra).is_err());
+        assert_formal_participant_err(
+            serde_json::from_value::<FormalParticipantRequestV1>(extra),
+            "serde_json::from_value::<FormalParticipantRequestV1>(extra)",
+        );
     }
 }
 
@@ -95,21 +107,27 @@ fn formal_binding_is_not_an_ordinary_or_slot_signature() {
         panic!()
     };
     for domain in [PARTICIPANT_SLOT_PATH, PARTICIPANT_BINDING_PATH] {
-        assert!(
+        assert_formal_participant_err(
             verify_owner_signature_strict(
                 domain,
                 &original.request,
                 &original.subject_public_key,
-                &original.signature_hex
-            )
-            .is_err()
+                &original.signature_hex,
+            ),
+            "verify_owner_signature_strict( domain, &original.request, &original.subj",
         );
         let ordinary = sign_read_request(domain, original.request.clone(), &issuer()).unwrap();
         request.query = FormalParticipantQueryV1::Binding(ordinary);
-        assert!(request.verify(&world(), &pin()).is_err());
+        assert_formal_participant_err(
+            request.verify(&world(), &pin()),
+            "request.verify(&world(), &pin())",
+        );
     }
     request.query = FormalParticipantQueryV1::Slot(original);
-    assert!(request.verify(&world(), &pin()).is_err());
+    assert_formal_participant_err(
+        request.verify(&world(), &pin()),
+        "request.verify(&world(), &pin())",
+    );
 }
 
 #[test]
@@ -117,26 +135,44 @@ fn refuses_cross_reader_unanchored_or_ineligible_observations() {
     let make = |r| FormalParticipantRequestV1::slot(r, query(), &issuer());
     let mut r = read(2).request;
     r.formal_anchor = None;
-    assert!(make(sign_read_request(VIEW_PATH, r, &issuer()).unwrap()).is_err());
+    assert_formal_participant_err(
+        make(sign_read_request(VIEW_PATH, r, &issuer()).unwrap()),
+        "make(sign_read_request(VIEW_PATH, r, &issuer()).unwrap())",
+    );
     let mut r = read(2).request;
     r.scope_id = "agent:private".into();
-    assert!(make(sign_read_request(VIEW_PATH, r, &issuer()).unwrap()).is_err());
+    assert_formal_participant_err(
+        make(sign_read_request(VIEW_PATH, r, &issuer()).unwrap()),
+        "make(sign_read_request(VIEW_PATH, r, &issuer()).unwrap())",
+    );
     let mut r = read(2).request;
     r.observation_nonce = None;
-    assert!(make(sign_read_request(VIEW_PATH, r, &issuer()).unwrap()).is_err());
+    assert_formal_participant_err(
+        make(sign_read_request(VIEW_PATH, r, &issuer()).unwrap()),
+        "make(sign_read_request(VIEW_PATH, r, &issuer()).unwrap())",
+    );
     let mut r = read(2);
     r.signature_hex = "00".repeat(64);
-    assert!(make(r).is_err());
-    assert!(FormalParticipantRequestV1::slot(read(2), query(), &"05".repeat(32)).is_err());
+    assert_formal_participant_err(make(r), "make(r)");
+    assert_formal_participant_err(
+        FormalParticipantRequestV1::slot(read(2), query(), &"05".repeat(32)),
+        "FormalParticipantRequestV1::slot(read(2), query(), &\"05\".repeat(32))",
+    );
     let mut q = query();
     q.valid_until_tick.0 += 1;
-    assert!(FormalParticipantRequestV1::binding(read(2), q, &issuer()).is_err());
+    assert_formal_participant_err(
+        FormalParticipantRequestV1::binding(read(2), q, &issuer()),
+        "FormalParticipantRequestV1::binding(read(2), q, &issuer())",
+    );
     let mut request = make(read(2)).unwrap();
     let FormalParticipantQueryV1::Slot(ref mut signed) = request.query else {
         panic!()
     };
     signed.request.account_id = "another".into();
-    assert!(request.verify(&world(), &pin()).is_err());
+    assert_formal_participant_err(
+        request.verify(&world(), &pin()),
+        "request.verify(&world(), &pin())",
+    );
 }
 
 fn view(request: &FormalParticipantRequestV1) -> ReadWorldViewResponse<()> {
@@ -214,20 +250,35 @@ fn signed_request_and_response_must_select_the_same_branch_and_kind() {
     // rejected by the independent World verifier.
     reply.validate_observation(&request).unwrap();
     let binding = FormalParticipantRequestV1::binding(read(11), query(), &issuer()).unwrap();
-    assert!(reply.validate_observation(&binding).is_err());
+    assert_formal_participant_err(
+        reply.validate_observation(&binding),
+        "reply.validate_observation(&binding)",
+    );
     let mut stale = reply.clone();
     stale.view.logical_tick += 1;
-    assert!(stale.validate_observation(&request).is_err());
+    assert_formal_participant_err(
+        stale.validate_observation(&request),
+        "stale.validate_observation(&request)",
+    );
     let mut stale = reply.clone();
     stale.view.version.commit.binding.reorg_generation += 1;
     stale.view.continuation.commit = stale.view.version.commit.clone();
-    assert!(stale.validate_observation(&request).is_err());
+    assert_formal_participant_err(
+        stale.validate_observation(&request),
+        "stale.validate_observation(&request)",
+    );
     let mut stale = reply.clone();
     stale.view.formal_proof = None;
-    assert!(stale.validate_observation(&request).is_err());
+    assert_formal_participant_err(
+        stale.validate_observation(&request),
+        "stale.validate_observation(&request)",
+    );
     let mut stale = reply;
     stale.view.formal_proof.as_mut().unwrap().anchor.position += 1;
-    assert!(stale.validate_observation(&request).is_err());
+    assert_formal_participant_err(
+        stale.validate_observation(&request),
+        "stale.validate_observation(&request)",
+    );
 }
 
 #[test]
@@ -243,6 +294,23 @@ fn rejects_fixed_or_minimum_reads_even_with_an_authentic_signature() {
         }
         r.validate_formal_shape().unwrap();
         let signed = sign_read_request(VIEW_PATH, r, &issuer()).unwrap();
-        assert!(FormalParticipantRequestV1::binding(signed, query(), &issuer()).is_err());
+        assert_formal_participant_err(
+            FormalParticipantRequestV1::binding(signed, query(), &issuer()),
+            "FormalParticipantRequestV1::binding(signed, query(), &issuer())",
+        );
     }
+}
+
+#[allow(dead_code)]
+fn assert_formal_participant_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal participant rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

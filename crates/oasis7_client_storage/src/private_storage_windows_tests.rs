@@ -88,7 +88,10 @@ fn acl(path: &Path, sddl: &str) {
 fn windows_operator_key_uses_existing_secret_namespace_and_rejects_acl_or_aliases() {
     use crate::private_key_file::read_private_key_file;
     let root = Root::new();
-    assert!(read_private_key_file(&root.0.join("key")).is_err());
+    assert_private_storage_windows_err(
+        read_private_key_file(&root.0.join("key")),
+        "read_private_key_file(&root.0.join(\"key\"))",
+    );
     assert!(!root.0.exists());
     let directory = open_root(&root.0).unwrap();
     assert!(publish_immutable(&directory, "key", &[7; 32]).unwrap());
@@ -103,22 +106,34 @@ fn windows_operator_key_uses_existing_secret_namespace_and_rejects_acl_or_aliase
             format!("(D;;SD;;;WD)(A;;FA;;;{sid})"),
         ] {
             acl(target, &format!("D:P{grants}"));
-            assert!(read_private_key_file(&path).is_err());
+            assert_private_storage_windows_err(
+                read_private_key_file(&path),
+                "read_private_key_file(&path)",
+            );
             acl(target, &format!("D:P(A;;FA;;;{sid})"));
             assert_eq!(fs::read(&path).unwrap(), [7; 32]);
             assert_eq!(&*read_private_key_file(&path).unwrap(), &[7; 32]);
         }
     }
     for name in ["key:ads", "CON", "key.", "key "] {
-        assert!(read_private_key_file(&root.0.join(name)).is_err());
+        assert_private_storage_windows_err(
+            read_private_key_file(&root.0.join(name)),
+            "read_private_key_file(&root.0.join(name))",
+        );
     }
     let alias = root.0.join("alias");
     symlink(&path, &alias).unwrap();
-    assert!(read_private_key_file(&alias).is_err());
+    assert_private_storage_windows_err(
+        read_private_key_file(&alias),
+        "read_private_key_file(&alias)",
+    );
     fs::remove_file(&alias).unwrap();
     let directory_alias = root.0.with_extension("alias");
     std::os::windows::fs::symlink_dir(&root.0, &directory_alias).unwrap();
-    assert!(read_private_key_file(&directory_alias.join("key")).is_err());
+    assert_private_storage_windows_err(
+        read_private_key_file(&directory_alias.join("key")),
+        "read_private_key_file(&directory_alias.join(\"key\"))",
+    );
     fs::remove_dir(directory_alias).unwrap();
     assert_eq!(fs::read_dir(&root.0).unwrap().count(), 1);
 }
@@ -154,7 +169,10 @@ pub(crate) fn secret_policy() {
                     || facts.current_owner_allow_mask & FILE_GENERIC_WRITE != FILE_GENERIC_WRITE
             );
             drop(directory);
-            assert!(OperationStore::open_existing(&root.0, [1; 32]).is_err());
+            assert_private_storage_windows_err(
+                OperationStore::open_existing(&root.0, [1; 32]),
+                "OperationStore::open_existing(&root.0, [1; 32])",
+            );
             acl(target, &format!("D:P(A;;FA;;;{sid})"));
             assert_eq!(fs::read(&marker).unwrap(), original);
             drop(OperationStore::open_existing(&root.0, [1; 32]).unwrap());
@@ -167,11 +185,17 @@ pub(crate) fn secret_policy() {
         0
     );
     drop(directory);
-    assert!(OperationStore::open_existing(&root.0, [1; 32]).is_err());
+    assert_private_storage_windows_err(
+        OperationStore::open_existing(&root.0, [1; 32]),
+        "OperationStore::open_existing(&root.0, [1; 32])",
+    );
     acl(&root.0, &format!("D:P(A;;FA;;;{sid})"));
     assert_eq!(fs::read(&marker).unwrap(), original);
     acl(&marker, &format!("D:P(D;;SD;;;WD)(A;;FA;;;{sid})"));
-    assert!(OperationStore::open_existing(&root.0, [1; 32]).is_err());
+    assert_private_storage_windows_err(
+        OperationStore::open_existing(&root.0, [1; 32]),
+        "OperationStore::open_existing(&root.0, [1; 32])",
+    );
     acl(&marker, &format!("D:P(A;;FA;;;{sid})"));
     assert_eq!(fs::read(marker).unwrap(), original);
     let directory = open_root(&root.0).unwrap();
@@ -227,7 +251,7 @@ pub(crate) fn secret_policy() {
     );
     let before = fs::read(&record).unwrap();
     acl(&record, &format!("D:P(A;;FA;;;{sid})(A;;FR;;;WD)"));
-    assert!(
+    assert_private_storage_windows_err(
         replace_bounded_record(
             &directory,
             &[1; 32],
@@ -235,9 +259,9 @@ pub(crate) fn secret_policy() {
             b"SECRET01",
             b"aad",
             b"new",
-            1024
-        )
-        .is_err()
+            1024,
+        ),
+        "replace_bounded_record( &directory, &[1; 32], \"record\", b\"SECRET01\", b\"a",
     );
     assert_eq!(fs::read(&record).unwrap(), before);
     acl(&record, &format!("D:P(A;;FA;;;{sid})"));
@@ -246,18 +270,30 @@ pub(crate) fn secret_policy() {
 
 pub(crate) fn namespace() {
     let root = Root::new();
-    assert!(OperationStore::open_existing(&root.0, [1; 32]).is_err());
+    assert_private_storage_windows_err(
+        OperationStore::open_existing(&root.0, [1; 32]),
+        "OperationStore::open_existing(&root.0, [1; 32])",
+    );
     assert!(!root.0.exists());
     drop(OperationStore::open(&root.0, [1; 32]).unwrap());
     let marker = root.0.join(super::super::KEY_MARKER);
     let original = fs::read(&marker).unwrap();
-    assert!(OperationStore::open_existing(&root.0, [2; 32]).is_err());
+    assert_private_storage_windows_err(
+        OperationStore::open_existing(&root.0, [2; 32]),
+        "OperationStore::open_existing(&root.0, [2; 32])",
+    );
     let linked = root.0.join("linked");
     fs::hard_link(&marker, &linked).unwrap();
-    assert!(OperationStore::open_existing(&root.0, [1; 32]).is_err());
+    assert_private_storage_windows_err(
+        OperationStore::open_existing(&root.0, [1; 32]),
+        "OperationStore::open_existing(&root.0, [1; 32])",
+    );
     fs::remove_file(linked).unwrap();
     for name in ["stream:ads", "CON", "escape.", "escape "] {
-        assert!(OperationStore::open(&root.0.join(name), [1; 32]).is_err());
+        assert_private_storage_windows_err(
+            OperationStore::open(&root.0.join(name), [1; 32]),
+            "OperationStore::open(&root.0.join(name), [1; 32])",
+        );
     }
     assert_eq!(fs::read_dir(&root.0).unwrap().count(), 1);
     let alias = Root::new();
@@ -272,12 +308,18 @@ pub(crate) fn namespace() {
             .unwrap(),
     ]);
     assert_eq!(children.results(), [0]);
-    assert!(OperationStore::open_existing(&alias.0, [1; 32]).is_err());
+    assert_private_storage_windows_err(
+        OperationStore::open_existing(&alias.0, [1; 32]),
+        "OperationStore::open_existing(&alias.0, [1; 32])",
+    );
     fs::remove_dir(&alias.0).unwrap();
     assert_eq!(fs::read(&marker).unwrap(), original);
     fs::remove_file(marker).unwrap();
     fs::write(root.0.join("orphan"), b"must not adopt").unwrap();
-    assert!(OperationStore::open(&root.0, [1; 32]).is_err());
+    assert_private_storage_windows_err(
+        OperationStore::open(&root.0, [1; 32]),
+        "OperationStore::open(&root.0, [1; 32])",
+    );
     assert_eq!(fs::read(root.0.join("orphan")).unwrap(), b"must not adopt");
 }
 
@@ -303,4 +345,18 @@ impl RecordBlocker {
     pub(crate) fn original(&self) -> Vec<u8> {
         fs::read(&self.path).unwrap()
     }
+}
+
+#[allow(dead_code)]
+fn assert_private_storage_windows_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected private storage Windows ACL rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }
