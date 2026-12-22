@@ -710,5 +710,127 @@ class TrackedCheckTests(Base):
         self.assertEqual(broken, [])
 
 
+
+
+class ReverseCodeEndpointTests(Base):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def put(self, rel, text):
+        file = self.root / rel
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding='utf-8')
+        return file
+
+    def invoke(self, *args, fmt='json'):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = self.m.main(['--root', str(self.root), '--format', fmt, *args])
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_zero_invasion_derived_reverse_code_and_doc_scoped_filtering(self):
+        id_a = ID
+        id_b = THIRD
+        id_c = 'O7-REQ-11111111-2222-4333-8444-555555555555'
+        self.put(
+            'doc/product/demo/feature.prd.md',
+            f'<a id="req-a"></a>\n### REQ-A\nTrace ID: {id_a}\n'
+            f'<a id="ac-a"></a>\n#### AC-A\nAcceptance text.\n'
+            f'<a id="req-b"></a>\n### REQ-B\nTrace ID: {id_b}\n'
+            f'<a id="req-c"></a>\n### REQ-C\nTrace ID: {id_c}\n',
+        )
+        self.put('crates/oasis7_demo/src/lib.rs', 'pub fn demo() {}\n')
+        self.put('crates/oasis7_demo/tests/contract.rs', '#[test]\nfn contract() {}\n')
+        self.put('scripts/unscoped_helper.py', 'print("ok")\n')
+
+        with tempfile.TemporaryDirectory() as outside:
+            secret_rs = Path(outside) / 'secret.rs'
+            secret_rs.write_text('pub fn secret() {}\n', encoding='utf-8')
+            (self.root / 'crates/oasis7_demo/src/escaped.rs').symlink_to(secret_rs)
+
+            self.put(
+                'doc/runtime/demo.design.md',
+                '# Demo Design\n'
+                f'Trace refs: {id_a}, {id_b}, {id_c}\n\n'
+                '## 2.1 需求承接表\n'
+                '| 上游需求 | 本设计锚点 |\n'
+                '| --- | --- |\n'
+                '| [AC-A](../product/demo/feature.prd.md#ac-a) | [Contract Engine](#contract-engine) |\n\n'
+                '## 2.2 验证映射表\n'
+                '| 设计条款 | 验证路径 |\n'
+                '| --- | --- |\n'
+                '| [Contract Engine](#contract-engine) | `crates/oasis7_demo/tests/contract.rs` |\n'
+                f'| Direct row {id_b} | [lib](../../crates/oasis7_demo/src/lib.rs) [sym](../../crates/oasis7_demo/src/escaped.rs) |\n\n'
+                '## 9. 附录脚本\n'
+                'See [helper](../../scripts/unscoped_helper.py).\n',
+            )
+
+            rc_q, out_q, err_q = self.invoke('query', id_a)
+            self.assertEqual(rc_q, 0, err_q)
+            q_payload = json.loads(out_q)
+            self.assertEqual(
+                [e['code_path'] for e in q_payload['code_endpoints']['row_or_section']],
+                ['crates/oasis7_demo/tests/contract.rs'],
+            )
+
+            # Crate short-name reverse lookup finds both high-confidence endpoints and refuses symlink.
+            rc_crate, out_crate, err_crate = self.invoke('reverse', '--code', 'oasis7_demo')
+            self.assertEqual(rc_crate, 0, err_crate)
+            crate_payload = json.loads(out_crate)
+            self.assertEqual(crate_payload['outcome'], 'found')
+            self.assertEqual(set(crate_payload['ids']), {id_a, id_b})
+            self.assertNotIn('escaped.rs', out_crate)
+
+            # Multi-ID doc-level fallback is hidden by default and exposed with --include-doc-scoped.
+            rc_soft, out_soft, _ = self.invoke('reverse', '--code', 'scripts/unscoped_helper.py')
+            self.assertEqual(rc_soft, 0)
+            soft_default = json.loads(out_soft)
+            self.assertEqual(soft_default['outcome'], 'not_found_in_observed_sources')
+            self.assertEqual(soft_default['code_endpoints']['row_or_section_count'], 0)
+            self.assertEqual(soft_default['code_endpoints']['doc_level_count'], 3)
+
+            rc_inc, out_inc, _ = self.invoke(
+                'reverse', '--code', 'scripts/unscoped_helper.py', '--include-doc-scoped'
+            )
+            self.assertEqual(rc_inc, 0)
+            soft_inc = json.loads(out_inc)
+            self.assertEqual(soft_inc['outcome'], 'found')
+            self.assertEqual(set(soft_inc['ids']), {id_a, id_b, id_c})
+
+            # Text rendering includes code_endpoints section.
+            rc_txt, out_txt, _ = self.invoke('reverse', '--code', 'crates/oasis7_demo/src/lib.rs', fmt='text')
+            self.assertEqual(rc_txt, 0)
+            self.assertIn('code_endpoints (1;', out_txt)
+            self.assertIn(id_b, out_txt)
+
+            # --include-doc-scoped is invalid with --document.
+            with self.assertRaises(SystemExit):
+                self.invoke('reverse', '--document', 'doc/runtime/demo.design.md', '--include-doc-scoped')
+
+    def test_same_doc_trace_refs_do_not_overwrite_declaration_anchor_ownership(self):
+        id_parent = ID
+        id_child_req = THIRD
+        self.put(
+            'doc/product/demo/shared.prd.md',
+            f'<a id="sc-parent"></a>\n### SC-20\nTrace ID: {id_parent}\n\n'
+            f'<a id="sc-child"></a>\n### SC-21\nTrace ID: {id_child_req}\n'
+            f'Trace refs: {id_parent}\n'
+            f'<a id="ac-child"></a>\n#### AC-21\nChild acceptance.\n',
+        )
+        self.put('crates/oasis7_demo/tests/sc21.rs', '#[test]\nfn sc21() {}\n')
+        self.put(
+            'doc/runtime/sc21.design.md',
+            '# SC21 Design\n'
+            '| Upstream | Validation |\n'
+            '| --- | --- |\n'
+            '| [AC-21](../product/demo/shared.prd.md#ac-child) | [sc21](../../crates/oasis7_demo/tests/sc21.rs) |\n',
+        )
+        rc, out, err = self.invoke('reverse', '--code', 'crates/oasis7_demo/tests/sc21.rs')
+        self.assertEqual(rc, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload['ids'], [id_child_req])
+
 if __name__ == '__main__':
     unittest.main()

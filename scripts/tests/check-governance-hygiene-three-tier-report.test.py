@@ -426,5 +426,129 @@ class ThreeTierGovernanceReportTests(unittest.TestCase):
         self.assertGreaterEqual(report["layer1_product"]["impl_status_cards_total"], 290)
 
 
+
+    def test_signoff_candidates_tiers_and_offline_git_log_staleness(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            _write_minimal_boundary_script(root)
+
+            (root / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/oasis7_node"]\n',
+                encoding="utf-8",
+            )
+            cdir = root / "crates/oasis7_node/src"
+            cdir.mkdir(parents=True)
+            (root / "crates/oasis7_node/Cargo.toml").write_text(
+                '[package]\nname = "oasis7_node"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            (cdir / "lib.rs").write_text("pub fn verified_entry() {}\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "baseline code"], cwd=root, check=True)
+            base_sha = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=root, text=True
+            ).strip()
+
+            id_p1 = ID_PROD_1
+            id_p2 = ID_PROD_2
+            id_eng = ID_PROF_1
+            id_ver = "O7-REQ-44444444-5555-4666-8777-888888888888"
+
+            prod_dir = root / "doc/product/demo"
+            prod_dir.mkdir(parents=True)
+            (prod_dir / "stage.prd.md").write_text(
+                "# Product Topic\n\n"
+                "### REQ-P1：客观浏览器回归项\n"
+                f"Trace ID: {id_p1}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：已实现待验证\n"
+                "- 剩余范围：固定基线受控 CLI 与无障碍回归核对\n\n"
+                "### REQ-P2：舞台理解项\n"
+                f"Trace ID: {id_p2}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：已实现待验证\n"
+                "- 剩余范围：陌生访客理解观察与双主体正式独立试玩\n",
+                encoding="utf-8",
+            )
+
+            eng_dir = root / "doc/engineering/workflow"
+            eng_dir.mkdir(parents=True)
+            (eng_dir / "gov.prd.md").write_text(
+                "# Engineering Governance PRD\n\n"
+                "### REQ-ENG-001：确定性工程门禁\n"
+                f"Trace ID: {id_eng}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：已实现待验证\n"
+                f"- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@{base_sha[:12]}`\n\n"
+                "### REQ-ENG-002：已签收节点契约\n"
+                f"Trace ID: {id_ver}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：已验证\n"
+                "- 实现与验证依据：[`crates/oasis7_node/src/lib.rs`](../../../crates/oasis7_node/src/lib.rs)\n"
+                f"- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@{base_sha}`；环境 Linux CI；验收 全通过\n",
+                encoding="utf-8",
+            )
+            (eng_dir / "gov.design.md").write_text(
+                "# Engineering Design\n"
+                f"Trace refs: {id_p1}, {id_p2}, {id_eng}, {id_ver}\n\n"
+                "| 条款 | Trace refs | 验证 |\n"
+                "| --- | --- | --- |\n"
+                f"| Node | {id_ver} | [lib](../../../crates/oasis7_node/src/lib.rs) |\n"
+                "| Filter | | `cargo test -p oasis7_node nonexistent_symbol_xyz` |\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "add docs at baseline"], cwd=root, check=True)
+
+            rep_fresh = three_tier.build_three_tier_report(root)
+            self.assertTrue(rep_fresh["ok"], rep_fresh["blocking_findings"])
+            vs = rep_fresh["verification_and_signoff"]
+            self.assertEqual(
+                vs["signoff_candidates_by_tier"],
+                {"Tier-E": 1, "Tier-P1": 1, "Tier-P2": 1},
+            )
+            by_tier = {c["tier"]: c for c in vs["signoff_candidates"]}
+            self.assertFalse(by_tier["Tier-E"]["requires_human_or_l4b_evidence"])
+            self.assertFalse(by_tier["Tier-P1"]["requires_human_or_l4b_evidence"])
+            self.assertTrue(by_tier["Tier-P2"]["requires_human_or_l4b_evidence"])
+            self.assertEqual(vs["verified_cards_total"], 1)
+            self.assertEqual(vs["verified_stale_cards_count"], 0)
+            self.assertEqual(
+                rep_fresh["layer2_design_and_trace"]["l2_to_l3_mapped_trace_ids_count"], 1
+            )
+            self.assertEqual(
+                rep_fresh["layer2_design_and_trace"]["advisory_stale_doc_cargo_test_commands_count"],
+                1,
+            )
+
+            # Evolve mapped code after baseline_sha: report flags verified_stale_cards non-blockingly.
+            (cdir / "lib.rs").write_text("pub fn verified_entry() { let _x = 1; }\n", encoding="utf-8")
+            subprocess.run(["git", "add", "crates/oasis7_node/src/lib.rs"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "evolve node code"], cwd=root, check=True)
+
+            out_txt = io.StringIO()
+            with redirect_stdout(out_txt):
+                rc = three_tier.main(
+                    ["--repo-root", str(root), "--signoff-candidates", "--strict"]
+                )
+            self.assertEqual(rc, 0)
+            rendered = out_txt.getvalue()
+            self.assertIn("[Tier-P2] [human/L4B evidence required]", rendered)
+            self.assertIn("[STALE:mapped_code_changed_since_baseline]", rendered)
+
+            # Deleting the verified implementation file after baseline must still flag staleness.
+            subprocess.run(["git", "rm", "-q", "crates/oasis7_node/src/lib.rs"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "delete verified impl"], cwd=root, check=True)
+            rep_del = three_tier.build_three_tier_report(root)
+            vs_del = rep_del["verification_and_signoff"]
+            self.assertEqual(vs_del["verified_stale_cards_count"], 1)
+            self.assertEqual(
+                vs_del["verified_stale_cards"][0]["staleness_reason"],
+                "mapped_code_changed_since_baseline",
+            )
+            self.assertEqual(vs_del["verified_stale_cards"][0]["commits_since_baseline"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()
