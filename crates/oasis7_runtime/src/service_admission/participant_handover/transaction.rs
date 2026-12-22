@@ -13,6 +13,9 @@ use oasis7_world_state::service_admission::participant_control::{
 #[path = "journal.rs"]
 pub mod journal;
 
+#[path = "settlement.rs"]
+pub mod settlement;
+
 pub struct Candidate {
     previews: Vec<Preview>,
     event_bytes: Option<Vec<u8>>,

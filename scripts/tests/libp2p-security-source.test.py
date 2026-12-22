@@ -13,7 +13,10 @@ URL = "https://github.com/libp2p/rust-libp2p"
 
 class NetworkSourceContract(unittest.TestCase):
     def test_shared_facade_and_lock_sources(self):
-        for crate in ("oasis7_net", "oasis7_node"):
+        node_manifest = tomllib.loads((ROOT / "crates/oasis7_node/Cargo.toml").read_text())
+        self.assertNotIn("libp2p", node_manifest["dependencies"])
+        self.assertIn("oasis7_node_network/libp2p", node_manifest["features"]["libp2p"])
+        for crate in ("oasis7_net", "oasis7_node_network"):
             manifest = tomllib.loads((ROOT / "crates" / crate / "Cargo.toml").read_text())
             dep = manifest["dependencies"].get("libp2p") or manifest["target"]['cfg(not(target_arch = "wasm32"))']["dependencies"]["libp2p"]
             self.assertEqual((dep["git"], dep["rev"]), (URL, REVISION))

@@ -5,6 +5,9 @@ use crate::{CapabilityAuthorizationEvent, DomainEvent, MaterialLedgerId, WorldEv
 #[path = "participant_production_fixture.rs"]
 mod fixture;
 
+#[path = "participant_production_settlement_tests.rs"]
+mod settlement_tests;
+
 fn verify(world: &World, publication: &ProductionPublication) -> Result<(), crate::WorldError> {
     world.verify_participant_production_events(
         &publication.authorization,
@@ -94,7 +97,10 @@ fn first_start_debits_once_and_replays_both_effects_on_the_exact_parent() {
         .unwrap();
     assert_eq!(outcome, same);
     assert!(empty.is_none());
-    assert!(replay(&mut world, &publication).is_err());
+    assert_participant_commit_err(
+        &replay(&mut world, &publication),
+        "replay(&mut world, &publication)",
+    );
     assert_eq!(after, world.snapshot());
     assert_eq!(&journal, world.journal());
     verify(&parent, &publication).unwrap();
@@ -131,20 +137,18 @@ fn no_one_sided_install_on_failure_capacity_or_quote_change() {
     let limit = world.runtime_memory_limits.max_journal_events;
     world.runtime_memory_limits.max_journal_events = journal.len() + 1;
     let limited = world.snapshot();
-    assert!(
-        ControlPublisher::for_test(&mut world)
-            .commit_production(&proof)
-            .is_err()
+    assert_participant_commit_err(
+        &ControlPublisher::for_test(&mut world).commit_production(&proof),
+        "ControlPublisher::for_test(&mut world) .commit_production(&proof)",
     );
     assert_eq!(world.snapshot(), limited);
     assert_eq!(world.journal(), &journal);
     world.runtime_memory_limits.max_journal_events = limit;
     let mut changed = proof.request.clone();
     changed.quote_digest[0] ^= 1;
-    assert!(
-        ControlPublisher::for_test(&mut world)
-            .commit_production(&sign(&changed, B))
-            .is_err()
+    assert_participant_commit_err(
+        &ControlPublisher::for_test(&mut world).commit_production(&sign(&changed, B)),
+        "ControlPublisher::for_test(&mut world) .commit_production(&sign(&chan...",
     );
     assert_eq!(world.snapshot(), before);
     assert_eq!(world.journal(), &journal);
@@ -170,10 +174,13 @@ fn replay_rejects_altered_evidence_order_and_single_event_control_decoding() {
         .unwrap();
     let mut swapped = publication.clone();
     std::mem::swap(&mut swapped.authorization, &mut swapped.recipe);
-    assert!(replay(&mut parent, &swapped).is_err());
+    assert_participant_commit_err(
+        &replay(&mut parent, &swapped),
+        "replay(&mut parent, &swapped)",
+    );
     let mut wrong = publication.clone();
     wrong.recipe.caused_by = None;
-    assert!(replay(&mut parent, &wrong).is_err());
+    assert_participant_commit_err(&replay(&mut parent, &wrong), "replay(&mut parent, &wrong)");
     let mut wrong = publication.clone();
     let WorldEventBody::Domain(DomainEvent::RecipeStarted {
         accepted_batches, ..
@@ -182,13 +189,13 @@ fn replay_rejects_altered_evidence_order_and_single_event_control_decoding() {
         unreachable!()
     };
     *accepted_batches += 1;
-    assert!(replay(&mut parent, &wrong).is_err());
+    assert_participant_commit_err(&replay(&mut parent, &wrong), "replay(&mut parent, &wrong)");
     let mut wrong = publication.clone();
     wrong.position.next_state.clear();
-    assert!(replay(&mut parent, &wrong).is_err());
+    assert_participant_commit_err(&replay(&mut parent, &wrong), "replay(&mut parent, &wrong)");
     let mut wrong = publication.clone();
     wrong.position.parent_journal.clear();
-    assert!(replay(&mut parent, &wrong).is_err());
+    assert_participant_commit_err(&replay(&mut parent, &wrong), "replay(&mut parent, &wrong)");
     let mut wrong = publication.clone();
     let WorldEventBody::CapabilityAuthorization(
         CapabilityAuthorizationEvent::ParticipantControlCommittedV1 {
@@ -199,7 +206,7 @@ fn replay_rejects_altered_evidence_order_and_single_event_control_decoding() {
         unreachable!()
     };
     transaction_bytes[0] ^= 1;
-    assert!(replay(&mut parent, &wrong).is_err());
+    assert_participant_commit_err(&replay(&mut parent, &wrong), "replay(&mut parent, &wrong)");
     let WorldEventBody::CapabilityAuthorization(
         CapabilityAuthorizationEvent::ParticipantControlCommittedV1 {
             transaction_bytes, ..
@@ -208,12 +215,27 @@ fn replay_rejects_altered_evidence_order_and_single_event_control_decoding() {
     else {
         unreachable!()
     };
-    assert!(serde_cbor::from_slice::<oasis7_world_state::service_admission::participant_control::transaction::ControlTransactionV1>(transaction_bytes).is_err());
-    assert!(
-        parent
-            .append_event(publication.authorization.body.clone(), None)
-            .is_err()
+    assert_participant_commit_err(&serde_cbor::from_slice::<oasis7_world_state::service_admission::participant_control::transaction::ControlTransactionV1>(transaction_bytes), "serde_cbor::from_slice::<oasis7_world_state::service_admission::parti...");
+    assert_participant_commit_err(
+        &parent.append_event(publication.authorization.body.clone(), None),
+        "parent .append_event(publication.authorization.body.clone(), None)",
     );
     assert_eq!(parent.snapshot(), before);
     assert_eq!(parent.journal(), &journal);
+}
+
+fn assert_participant_commit_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

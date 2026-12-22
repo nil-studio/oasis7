@@ -435,17 +435,17 @@ fn framing_limits_wrong_fields_and_key_hash_fail_before_payload_output() {
         if mode == 7 {
             bounds.semantic_bytes = 1;
         }
-        assert!(
-            read(
+        assert_field_member_err(
+            &read(
                 &record,
                 &pages,
                 &memory,
                 bounds,
                 &mut key,
                 &mut payload,
-                || false
-            )
-            .is_err()
+                || false,
+            ),
+            "read( &record, &pages, &memory, bounds, &mut key, &mut payload, || fa...",
         );
         assert!(payload.is_empty());
     }
@@ -476,8 +476,8 @@ fn source_limits_cancel_io_and_sink_failures_never_return_a_root() {
         } else {
             WorldFieldRecordKindV1::Entry
         };
-        assert!(
-            write_member_record_v1(
+        assert_field_member_err(
+            &write_member_record_v1(
                 descriptor(kind),
                 kind,
                 "é",
@@ -488,10 +488,10 @@ fn source_limits_cancel_io_and_sink_failures_never_return_a_root() {
                     io: &mut io,
                     key_work: &mut key_work,
                     limits: bounds,
-                    cancelled: || mode == 5
-                }
-            )
-            .is_err()
+                    cancelled: || mode == 5,
+                },
+            ),
+            "write_member_record_v1( descriptor(kind), kind, \"é\", MemberPayloadR...",
         );
     }
 }
@@ -515,29 +515,29 @@ fn provisional_outputs_and_final_cancellation_do_not_return_completion() {
             Ok(())
         }
     }
-    assert!(
-        read(
+    assert_field_member_err(
+        &read(
             &record,
             &pages,
             &memory,
             limits(),
             &mut Stop,
             &mut Vec::new(),
-            || false
-        )
-        .is_err()
+            || false,
+        ),
+        "read( &record, &pages, &memory, limits(), &mut Stop, &mut Vec::new(),...",
     );
-    assert!(
-        read(
+    assert_field_member_err(
+        &read(
             &record,
             &pages,
             &memory,
             limits(),
             &mut Vec::new(),
             &mut Stop,
-            || false
-        )
-        .is_err()
+            || false,
+        ),
+        "read( &record, &pages, &memory, limits(), &mut Vec::new(), &mut Stop,...",
     );
     let cancelled = Cell::new(false);
     struct Cancel<'a>(&'a Cell<bool>);
@@ -670,17 +670,17 @@ fn raw_reads_forward_class_and_fail_on_exhausted_io_without_output() {
             },
             io: &mut io,
         };
-        assert!(
-            read_member_record_v1(
+        assert_field_member_err(
+            &read_member_record_v1(
                 &record.value_root,
                 &record.field_key,
                 &mut context,
                 limits(),
                 &mut key,
                 &mut payload,
-                || false
-            )
-            .is_err()
+                || false,
+            ),
+            "read_member_record_v1( &record.value_root, &record.field_key, &mut co...",
         );
         assert!(key.is_empty() && payload.is_empty());
     }
@@ -770,7 +770,10 @@ fn raw_authenticated_key_bytes_are_not_typed_semantic_validation() {
     )
     .unwrap();
     assert_eq!(payload, [1]);
-    assert!(crate::incremental_semantic_key::read_semantic_key_v1(&key).is_err());
+    assert_field_member_err(
+        &crate::incremental_semantic_key::read_semantic_key_v1(&key),
+        "crate::incremental_semantic_key::read_semantic_key_v1(&key)",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -1082,7 +1085,7 @@ fn world_u64_genesis_stops_on_record_limit_or_sink_rejection() {
                 Ok(())
             },
         );
-        assert!(result.is_err());
+        assert_field_member_err(&result, "result");
         assert_eq!(accepted, if reject { 2 } else { 3 });
     }
 }
@@ -1092,3 +1095,19 @@ mod delivery_cursor;
 
 #[path = "incremental_field_member_fixed_tests.rs"]
 mod fixed_profiles;
+
+fn assert_field_member_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}
