@@ -47,33 +47,33 @@ RUST_KEY = re.compile(r'v0-rust-(?P<family>[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*)-'
                       r'(?P<platform>Linux|Windows_NT|Darwin)-(?P<arch>x64|arm64)-'
                       r'(?P<environment>[0-9a-f]{8})-[0-9a-f]{8}\Z', re.ASCII)
 LEGACY_DEPENDENCY_NAMESPACES = frozenset(('ci-shared-native-trusted-v4', 'oasis7-ecs-native-linux-ecs-v2'))
-RUST_IMAGE_DEPENDENCY_NAMESPACE = 'ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1'
+RUST_IMAGE_DEPENDENCY_NAMESPACE = 'ci-rust-build-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e'
 DEPENDENCY_PLATFORMS = {
-    'ci-ordinary-image-41840a98040170a1c38da249c6e0673d06d56fdc37a04c7c07bf11fe452be542':
+    'ci-ordinary-image-43b1947a9f5f2aade48713c17cacfa94a974a4ae2beb9109717c7e2aa975aa93':
         frozenset({('Linux', 'x64')}),
-    'ci-rust-full-regression-3f6f8d4cdbf89ab1826de7b089d5cbe1c18a3e1b559612c48db5b20d032b7575-native-v1':
+    'ci-rust-full-regression-ff97610913643acc35ef33fa36ad75d615df2536abbb45609b80e86558b4610f-native-v1':
         frozenset({('Linux', 'x64')}),
     RUST_IMAGE_DEPENDENCY_NAMESPACE: frozenset({('Linux', 'x64')}),
     **{name: frozenset({('Linux', 'x64')}) for name in (
-        'ci-rust-build-components-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
-        'ci-rust-wasm-build-fefdc6b65eb225295eefbc3ae96188bc3c35c1fddc5c1a08c13d999d65bcf460',
-        'ci-rust-package-runtime-17b37dd25cc07deceb403f315b0fc3752421e51e8b5ba4787d9b7885b4ed6589')},
+        'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
+        'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
+        'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352')},
     **{name: frozenset({('Linux', 'x64')}) for name in LEGACY_DEPENDENCY_NAMESPACES},
-    'oasis7-ecs-native-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1':
+    'oasis7-ecs-native-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e':
         frozenset({('Linux', 'x64')}),
-    'hosted-login-linux-x86-64-ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1':
+    'hosted-login-linux-x86-64-ci-rust-build-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e':
         frozenset({('Linux', 'x64')}),
     'ci-formal-debug-deps-trusted-v1': frozenset({('Linux', 'x64')}),
     'ci-formal-endpoint-deps-trusted-v1': frozenset({('Linux', 'x64')}),
-    'ci-formal-debug-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1':
+    'ci-formal-debug-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e':
         frozenset({('Linux', 'x64')}),
-    'ci-formal-endpoint-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1':
+    'ci-formal-endpoint-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e':
         frozenset({('Linux', 'x64')}),
     'release-packages-web-wasm-trusted-v3': frozenset({('Linux', 'x64')}),
-    'ci-rust-release-web-cff632540869b58e080b09d22b13218498034fda019fd5327e9da7fe2e0e8ce0':
+    'ci-rust-release-web-fb2595eb37b9236e7387ba4da6f17cef942f8ab85b722f92e7843380e318d5e2':
         frozenset({('Linux', 'x64')}),
     'oasis7-package-native-Linux-native-packaging-trusted-v2': frozenset({('Linux', 'x64')}),
-    'oasis7-package-native-linux-x64-packaging-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1':
+    'oasis7-package-native-linux-x64-packaging-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e':
         frozenset({('Linux', 'x64')}),
     'ci-rust-windows-qualification-v1': frozenset({('Windows_NT', 'x64')}),
     'release-packages-package-native-Windows-native-trusted-v2': frozenset({('Windows_NT', 'x64')}),
@@ -90,13 +90,13 @@ RETIRED_NAMESPACES = {
     'oasis7-ecs-native-linux-packaging-v1': 'oasis7-ecs-native-linux-ecs-v2',
     'oasis7-ecs-native-linux-ecs-v1': 'oasis7-ecs-native-linux-ecs-v2',
     'ci-ordinary-image-f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c':
-        'ci-ordinary-image-41840a98040170a1c38da249c6e0673d06d56fdc37a04c7c07bf11fe452be542',
+        'ci-ordinary-image-43b1947a9f5f2aade48713c17cacfa94a974a4ae2beb9109717c7e2aa975aa93',
     'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8':
-        'ci-ordinary-image-41840a98040170a1c38da249c6e0673d06d56fdc37a04c7c07bf11fe452be542',
+        'ci-ordinary-image-43b1947a9f5f2aade48713c17cacfa94a974a4ae2beb9109717c7e2aa975aa93',
     'ci-ordinary-image-33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd':
-        'ci-ordinary-image-41840a98040170a1c38da249c6e0673d06d56fdc37a04c7c07bf11fe452be542',
+        'ci-ordinary-image-43b1947a9f5f2aade48713c17cacfa94a974a4ae2beb9109717c7e2aa975aa93',
     'ci-ordinary-image-d0654390e7ca8f91c131590ea831b9ea4f2984df43862c2ba7346c8aa3c92e92':
-        'ci-ordinary-image-41840a98040170a1c38da249c6e0673d06d56fdc37a04c7c07bf11fe452be542',
+        'ci-ordinary-image-43b1947a9f5f2aade48713c17cacfa94a974a4ae2beb9109717c7e2aa975aa93',
     'ci-rust-build-0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3':
         RUST_IMAGE_DEPENDENCY_NAMESPACE,
     'ci-rust-build-822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2':
@@ -112,211 +112,235 @@ RETIRED_NAMESPACES = {
     'ci-rust-build-27bf5d464536fc0a23f591a67ed078a25a44ed419b730bffe3bde8c9acb453be':
         RUST_IMAGE_DEPENDENCY_NAMESPACE,
     'ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f':
-        'ci-rust-build-components-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
-        'ci-rust-build-components-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-rust-build-components-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
-        'ci-rust-build-components-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-rust-build-components-27bf5d464536fc0a23f591a67ed078a25a44ed419b730bffe3bde8c9acb453be':
-        'ci-rust-build-components-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6':
-        'ci-rust-wasm-build-fefdc6b65eb225295eefbc3ae96188bc3c35c1fddc5c1a08c13d999d65bcf460',
+        'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
     'ci-rust-wasm-build-5e3dc8fb747a34365bee2111549e2f81c00dbc78e418d98c2bef8d5c8821d35c':
-        'ci-rust-wasm-build-fefdc6b65eb225295eefbc3ae96188bc3c35c1fddc5c1a08c13d999d65bcf460',
+        'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
     'ci-rust-wasm-build-a6e7dfa8d470523269307e814d3d7e23d7c7f70e8a36c996edbedfad7323780b':
-        'ci-rust-wasm-build-fefdc6b65eb225295eefbc3ae96188bc3c35c1fddc5c1a08c13d999d65bcf460',
+        'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
     'ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf':
-        'ci-rust-package-runtime-17b37dd25cc07deceb403f315b0fc3752421e51e8b5ba4787d9b7885b4ed6589',
+        'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
     'ci-rust-package-runtime-9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b':
-        'ci-rust-package-runtime-17b37dd25cc07deceb403f315b0fc3752421e51e8b5ba4787d9b7885b4ed6589',
+        'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
     'ci-rust-package-runtime-b11500c84ee7dbbe0334361784b7fe56a28b3002d738b4347bfaf4a7153b183f':
-        'ci-rust-package-runtime-17b37dd25cc07deceb403f315b0fc3752421e51e8b5ba4787d9b7885b4ed6589',
+        'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
     'ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5':
-        'ci-rust-release-web-cff632540869b58e080b09d22b13218498034fda019fd5327e9da7fe2e0e8ce0',
+        'ci-rust-release-web-fb2595eb37b9236e7387ba4da6f17cef942f8ab85b722f92e7843380e318d5e2',
     'ci-rust-release-web-c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef':
-        'ci-rust-release-web-cff632540869b58e080b09d22b13218498034fda019fd5327e9da7fe2e0e8ce0',
+        'ci-rust-release-web-fb2595eb37b9236e7387ba4da6f17cef942f8ab85b722f92e7843380e318d5e2',
     'ci-rust-release-web-3b9962679f4ac2f5a22ae7e22e17985fe8fa220127be5172560869f9e4d23c02':
-        'ci-rust-release-web-cff632540869b58e080b09d22b13218498034fda019fd5327e9da7fe2e0e8ce0',
+        'ci-rust-release-web-fb2595eb37b9236e7387ba4da6f17cef942f8ab85b722f92e7843380e318d5e2',
     'oasis7-ecs-native-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
-        'oasis7-ecs-native-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-ecs-native-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-ecs-native-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
-        'oasis7-ecs-native-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-ecs-native-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-ecs-native-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
-        'oasis7-ecs-native-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-ecs-native-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-ecs-native-image-27bf5d464536fc0a23f591a67ed078a25a44ed419b730bffe3bde8c9acb453be':
-        'oasis7-ecs-native-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-ecs-native-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'hosted-login-linux-x86-64-ci-rust-build-068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb':
-        'hosted-login-linux-x86-64-ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'hosted-login-linux-x86-64-ci-rust-build-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'hosted-login-linux-x86-64-ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
-        'hosted-login-linux-x86-64-ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'hosted-login-linux-x86-64-ci-rust-build-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'hosted-login-linux-x86-64-ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
-        'hosted-login-linux-x86-64-ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'hosted-login-linux-x86-64-ci-rust-build-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'hosted-login-linux-x86-64-ci-rust-build-27bf5d464536fc0a23f591a67ed078a25a44ed419b730bffe3bde8c9acb453be':
-        'hosted-login-linux-x86-64-ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'hosted-login-linux-x86-64-ci-rust-build-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-debug-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
-        'ci-formal-debug-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-debug-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-debug-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
-        'ci-formal-debug-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-debug-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-debug-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
-        'ci-formal-debug-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-debug-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-debug-deps-image-27bf5d464536fc0a23f591a67ed078a25a44ed419b730bffe3bde8c9acb453be':
-        'ci-formal-debug-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-debug-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-endpoint-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
-        'ci-formal-endpoint-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-endpoint-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
-        'ci-formal-endpoint-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-endpoint-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-endpoint-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
-        'ci-formal-endpoint-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-endpoint-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-endpoint-deps-image-27bf5d464536fc0a23f591a67ed078a25a44ed419b730bffe3bde8c9acb453be':
-        'ci-formal-endpoint-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-endpoint-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-package-native-linux-x64-packaging-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
-        'oasis7-package-native-linux-x64-packaging-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-package-native-linux-x64-packaging-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-package-native-linux-x64-packaging-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
-        'oasis7-package-native-linux-x64-packaging-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-package-native-linux-x64-packaging-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-package-native-linux-x64-packaging-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
-        'oasis7-package-native-linux-x64-packaging-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-package-native-linux-x64-packaging-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-package-native-linux-x64-packaging-image-27bf5d464536fc0a23f591a67ed078a25a44ed419b730bffe3bde8c9acb453be':
-        'oasis7-package-native-linux-x64-packaging-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-package-native-linux-x64-packaging-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-ordinary-image-676a45c38095a2c94d3cb359544974943b0ca4bf5249c7937e758cbccb7dc0d0':
-        'ci-ordinary-image-41840a98040170a1c38da249c6e0673d06d56fdc37a04c7c07bf11fe452be542',
+        'ci-ordinary-image-43b1947a9f5f2aade48713c17cacfa94a974a4ae2beb9109717c7e2aa975aa93',
     'ci-rust-build-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad':
         RUST_IMAGE_DEPENDENCY_NAMESPACE,
     'ci-rust-build-components-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad':
-        'ci-rust-build-components-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-rust-wasm-build-f82ed31030868c2df156d9a6b678e178bf5fd55e2ba4a103402695132413731d':
-        'ci-rust-wasm-build-fefdc6b65eb225295eefbc3ae96188bc3c35c1fddc5c1a08c13d999d65bcf460',
+        'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
     'ci-rust-package-runtime-0ef40b72abb6374efbb3817fe9f4bf6b9a1603c87de17e7b614623f9fabdde19':
-        'ci-rust-package-runtime-17b37dd25cc07deceb403f315b0fc3752421e51e8b5ba4787d9b7885b4ed6589',
+        'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
     'ci-rust-release-web-38fa5cf05b07dce99dd5ccba8cc93f14e2e0f1ed0f24cf2ee885c7dca0aa40e2':
-        'ci-rust-release-web-cff632540869b58e080b09d22b13218498034fda019fd5327e9da7fe2e0e8ce0',
+        'ci-rust-release-web-fb2595eb37b9236e7387ba4da6f17cef942f8ab85b722f92e7843380e318d5e2',
     'oasis7-ecs-native-image-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad':
-        'oasis7-ecs-native-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-ecs-native-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'hosted-login-linux-x86-64-ci-rust-build-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad':
-        'hosted-login-linux-x86-64-ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'hosted-login-linux-x86-64-ci-rust-build-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-debug-deps-image-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad':
-        'ci-formal-debug-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-debug-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-endpoint-deps-image-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad':
-        'ci-formal-endpoint-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-endpoint-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-package-native-linux-x64-packaging-image-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad':
-        'oasis7-package-native-linux-x64-packaging-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-package-native-linux-x64-packaging-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-ordinary-image-76a98251fa3f46201acdbc569b640a310ec2a0602377383a59a2c71d3e0488bc':
-        'ci-ordinary-image-41840a98040170a1c38da249c6e0673d06d56fdc37a04c7c07bf11fe452be542',
+        'ci-ordinary-image-43b1947a9f5f2aade48713c17cacfa94a974a4ae2beb9109717c7e2aa975aa93',
     'ci-rust-build-7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde':
         RUST_IMAGE_DEPENDENCY_NAMESPACE,
     'ci-rust-build-components-7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde':
-        'ci-rust-build-components-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-rust-wasm-build-1736ef5c44873cb7162f306acc99f85925a90938b603541137ef63200366249f':
-        'ci-rust-wasm-build-fefdc6b65eb225295eefbc3ae96188bc3c35c1fddc5c1a08c13d999d65bcf460',
+        'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
     'ci-rust-package-runtime-ea4818a73ce27a815172ccb52e65653850cdf40ea06fc2318d4ce41f5618f947':
-        'ci-rust-package-runtime-17b37dd25cc07deceb403f315b0fc3752421e51e8b5ba4787d9b7885b4ed6589',
+        'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
     'ci-rust-release-web-d8fc7b966e931de83594030ffcb77f65cdaab3ec1d70f3445c44540878c97e7b':
-        'ci-rust-release-web-cff632540869b58e080b09d22b13218498034fda019fd5327e9da7fe2e0e8ce0',
+        'ci-rust-release-web-fb2595eb37b9236e7387ba4da6f17cef942f8ab85b722f92e7843380e318d5e2',
     'oasis7-ecs-native-image-7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde':
-        'oasis7-ecs-native-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-ecs-native-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'hosted-login-linux-x86-64-ci-rust-build-7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde':
-        'hosted-login-linux-x86-64-ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'hosted-login-linux-x86-64-ci-rust-build-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-debug-deps-image-7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde':
-        'ci-formal-debug-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-debug-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-endpoint-deps-image-7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde':
-        'ci-formal-endpoint-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-endpoint-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-package-native-linux-x64-packaging-image-7d468db93822b78a210ce23caada9d42e408175484506c1bef71f50bee7e9dde':
-        'oasis7-package-native-linux-x64-packaging-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-package-native-linux-x64-packaging-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-debug-deps-image-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb':
-        'ci-formal-debug-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-debug-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-endpoint-deps-image-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb':
-        'ci-formal-endpoint-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-endpoint-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-ordinary-image-098efa0b715c5ff6dcd6ca3f445bba5803954c04b92176264fd833f733383188':
-        'ci-ordinary-image-41840a98040170a1c38da249c6e0673d06d56fdc37a04c7c07bf11fe452be542',
+        'ci-ordinary-image-43b1947a9f5f2aade48713c17cacfa94a974a4ae2beb9109717c7e2aa975aa93',
     'ci-rust-build-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb':
         RUST_IMAGE_DEPENDENCY_NAMESPACE,
     'ci-rust-build-components-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb':
-        'ci-rust-build-components-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-rust-package-runtime-24235ad808a0785f0fc881efd0ec241bb461bc23ee2f6c4de87f0fbf6e144e04':
-        'ci-rust-package-runtime-17b37dd25cc07deceb403f315b0fc3752421e51e8b5ba4787d9b7885b4ed6589',
+        'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
     'ci-rust-release-web-c1bf7a7e97dfc77004f957dc0ca3b89f06508bee4985fc276b69feec3fe1a78b':
-        'ci-rust-release-web-cff632540869b58e080b09d22b13218498034fda019fd5327e9da7fe2e0e8ce0',
+        'ci-rust-release-web-fb2595eb37b9236e7387ba4da6f17cef942f8ab85b722f92e7843380e318d5e2',
     'ci-rust-wasm-build-2eb093d12f816412378099d49263ebf2160f1dadc969601d241486583deb8bac':
-        'ci-rust-wasm-build-fefdc6b65eb225295eefbc3ae96188bc3c35c1fddc5c1a08c13d999d65bcf460',
+        'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
     'hosted-login-linux-x86-64-ci-rust-build-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb':
-        'hosted-login-linux-x86-64-ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'hosted-login-linux-x86-64-ci-rust-build-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-ecs-native-image-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb':
-        'oasis7-ecs-native-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-ecs-native-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-package-native-linux-x64-packaging-image-845e441a43e89c546e622975a1fb39bec186d48d11bd50b89c753168d23250eb':
-        'oasis7-package-native-linux-x64-packaging-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-package-native-linux-x64-packaging-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-rust-full-regression-d61c0b8676834eb65bb83faaa8783703587d22e17c9706abdae682de6982b757-native-v1':
-        'ci-rust-full-regression-3f6f8d4cdbf89ab1826de7b089d5cbe1c18a3e1b559612c48db5b20d032b7575-native-v1',
+        'ci-rust-full-regression-ff97610913643acc35ef33fa36ad75d615df2536abbb45609b80e86558b4610f-native-v1',
     'ci-rust-full-regression-208280010b30a8700cf439cd75240c82baded41ea03ea64b7775e1fed77f6762-native-v1':
-        'ci-rust-full-regression-3f6f8d4cdbf89ab1826de7b089d5cbe1c18a3e1b559612c48db5b20d032b7575-native-v1',
+        'ci-rust-full-regression-ff97610913643acc35ef33fa36ad75d615df2536abbb45609b80e86558b4610f-native-v1',
     'ci-formal-debug-deps-image-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
-        'ci-formal-debug-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-debug-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-endpoint-deps-image-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
-        'ci-formal-endpoint-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-endpoint-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-ordinary-image-ec707b5b4b78e77e3e04e199aba71887330910776da56b642f498e85be5d25e3':
-        'ci-ordinary-image-41840a98040170a1c38da249c6e0673d06d56fdc37a04c7c07bf11fe452be542',
+        'ci-ordinary-image-43b1947a9f5f2aade48713c17cacfa94a974a4ae2beb9109717c7e2aa975aa93',
     'ci-rust-build-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
         RUST_IMAGE_DEPENDENCY_NAMESPACE,
     'ci-rust-build-components-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
-        'ci-rust-build-components-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-rust-package-runtime-6189a66e4726a72874f542c8096df518e9c84421e1a4288c3103bf55a94752ea':
-        'ci-rust-package-runtime-17b37dd25cc07deceb403f315b0fc3752421e51e8b5ba4787d9b7885b4ed6589',
+        'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
     'ci-rust-release-web-a353a9ff408443b74e75d899b9f7ecd4b4ff478ddf6ef29b9d2d7b388f666d1f':
-        'ci-rust-release-web-cff632540869b58e080b09d22b13218498034fda019fd5327e9da7fe2e0e8ce0',
+        'ci-rust-release-web-fb2595eb37b9236e7387ba4da6f17cef942f8ab85b722f92e7843380e318d5e2',
     'ci-rust-wasm-build-32088e5f8fb0f1f3619c17276f992ca51dd23dc2b6e9fe3b6fd816122d499bcb':
-        'ci-rust-wasm-build-fefdc6b65eb225295eefbc3ae96188bc3c35c1fddc5c1a08c13d999d65bcf460',
+        'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
     'hosted-login-linux-x86-64-ci-rust-build-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
-        'hosted-login-linux-x86-64-ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'hosted-login-linux-x86-64-ci-rust-build-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-ecs-native-image-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
-        'oasis7-ecs-native-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-ecs-native-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-package-native-linux-x64-packaging-image-d9d7a3209b98e2c30d57a34b25c9df524717c3eb8d6b22fd9715611995940c0c':
-        'oasis7-package-native-linux-x64-packaging-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-package-native-linux-x64-packaging-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-debug-deps-image-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1':
-        'ci-formal-debug-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-debug-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-endpoint-deps-image-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1':
-        'ci-formal-endpoint-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-endpoint-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-ordinary-image-394c5e13de54519b9e525c85a1317d834452a4a712b2173a407516364c3a5832':
-        'ci-ordinary-image-41840a98040170a1c38da249c6e0673d06d56fdc37a04c7c07bf11fe452be542',
+        'ci-ordinary-image-43b1947a9f5f2aade48713c17cacfa94a974a4ae2beb9109717c7e2aa975aa93',
     'ci-rust-build-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1':
         RUST_IMAGE_DEPENDENCY_NAMESPACE,
     'ci-rust-build-components-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1':
-        'ci-rust-build-components-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-rust-package-runtime-6177008e082daed6a13eee474fbe229c4051e626cc36fceb5235db58b9522829':
-        'ci-rust-package-runtime-17b37dd25cc07deceb403f315b0fc3752421e51e8b5ba4787d9b7885b4ed6589',
+        'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
     'ci-rust-release-web-b3048bd6023e45e3cd686178574fabf5c064e50f079f5bd5a8d2d49131ce2e1d':
-        'ci-rust-release-web-cff632540869b58e080b09d22b13218498034fda019fd5327e9da7fe2e0e8ce0',
+        'ci-rust-release-web-fb2595eb37b9236e7387ba4da6f17cef942f8ab85b722f92e7843380e318d5e2',
     'ci-rust-wasm-build-fce7e8448bd37e49e86331c8965c77f66b0d0b41a0bd4ac698d98f8c43bbbd84':
-        'ci-rust-wasm-build-fefdc6b65eb225295eefbc3ae96188bc3c35c1fddc5c1a08c13d999d65bcf460',
+        'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
     'hosted-login-linux-x86-64-ci-rust-build-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1':
-        'hosted-login-linux-x86-64-ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'hosted-login-linux-x86-64-ci-rust-build-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-ecs-native-image-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1':
-        'oasis7-ecs-native-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-ecs-native-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-package-native-linux-x64-packaging-image-ea3230f21b80423264efc189265f2e1c020aa5606f952463410c489dad858fe1':
-        'oasis7-package-native-linux-x64-packaging-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-package-native-linux-x64-packaging-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-rust-full-regression-cb950a06f21d6fa6f04c1084b7507706e54e991e9dddde13c1e683597c3ae374-native-v1':
-        'ci-rust-full-regression-3f6f8d4cdbf89ab1826de7b089d5cbe1c18a3e1b559612c48db5b20d032b7575-native-v1',
+        'ci-rust-full-regression-ff97610913643acc35ef33fa36ad75d615df2536abbb45609b80e86558b4610f-native-v1',
     'ci-ordinary-image-3ce82bb5ced58ad8034d2e68f6a5e18dead5379a10c925b514feb2bef76944c7':
-        'ci-ordinary-image-41840a98040170a1c38da249c6e0673d06d56fdc37a04c7c07bf11fe452be542',
+        'ci-ordinary-image-43b1947a9f5f2aade48713c17cacfa94a974a4ae2beb9109717c7e2aa975aa93',
     'ci-rust-build-6406c2f689df0eff8b4d20332c6275156ff8d29fd496c37e8b37ba8feb557b39':
         RUST_IMAGE_DEPENDENCY_NAMESPACE,
     'ci-rust-build-components-6406c2f689df0eff8b4d20332c6275156ff8d29fd496c37e8b37ba8feb557b39':
-        'ci-rust-build-components-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-rust-wasm-build-eab066ffac2c4efb02a50a0b041cb9c1ab8cecf1398d522d6a6cc7ce13fb7d25':
-        'ci-rust-wasm-build-fefdc6b65eb225295eefbc3ae96188bc3c35c1fddc5c1a08c13d999d65bcf460',
+        'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
     'ci-rust-package-runtime-b82c6a5e3a8776f05793a0814b991497a51583e43aaa32d8652f3888cae283c6':
-        'ci-rust-package-runtime-17b37dd25cc07deceb403f315b0fc3752421e51e8b5ba4787d9b7885b4ed6589',
+        'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
     'ci-rust-release-web-0178f5c625ca3e1a816c0f13f402c5f23aa93ee675a113d61e6e742b7b9d57b7':
-        'ci-rust-release-web-cff632540869b58e080b09d22b13218498034fda019fd5327e9da7fe2e0e8ce0',
+        'ci-rust-release-web-fb2595eb37b9236e7387ba4da6f17cef942f8ab85b722f92e7843380e318d5e2',
     'oasis7-ecs-native-image-6406c2f689df0eff8b4d20332c6275156ff8d29fd496c37e8b37ba8feb557b39':
-        'oasis7-ecs-native-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-ecs-native-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'hosted-login-linux-x86-64-ci-rust-build-6406c2f689df0eff8b4d20332c6275156ff8d29fd496c37e8b37ba8feb557b39':
-        'hosted-login-linux-x86-64-ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'hosted-login-linux-x86-64-ci-rust-build-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-debug-deps-image-6406c2f689df0eff8b4d20332c6275156ff8d29fd496c37e8b37ba8feb557b39':
-        'ci-formal-debug-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-debug-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-formal-endpoint-deps-image-6406c2f689df0eff8b4d20332c6275156ff8d29fd496c37e8b37ba8feb557b39':
-        'ci-formal-endpoint-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'ci-formal-endpoint-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'oasis7-package-native-linux-x64-packaging-image-6406c2f689df0eff8b4d20332c6275156ff8d29fd496c37e8b37ba8feb557b39':
-        'oasis7-package-native-linux-x64-packaging-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1',
+        'oasis7-package-native-linux-x64-packaging-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
     'ci-rust-full-regression-ff94536c694c8e5ceb0105ded899ffe6633b1af0816981225e44bc344fecc296-native-v1':
-        'ci-rust-full-regression-3f6f8d4cdbf89ab1826de7b089d5cbe1c18a3e1b559612c48db5b20d032b7575-native-v1',
+        'ci-rust-full-regression-ff97610913643acc35ef33fa36ad75d615df2536abbb45609b80e86558b4610f-native-v1',
+    'ci-ordinary-image-41840a98040170a1c38da249c6e0673d06d56fdc37a04c7c07bf11fe452be542':
+        'ci-ordinary-image-43b1947a9f5f2aade48713c17cacfa94a974a4ae2beb9109717c7e2aa975aa93',
+    'ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1':
+        RUST_IMAGE_DEPENDENCY_NAMESPACE,
+    'ci-rust-build-components-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1':
+        'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
+    'ci-rust-wasm-build-fefdc6b65eb225295eefbc3ae96188bc3c35c1fddc5c1a08c13d999d65bcf460':
+        'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
+    'ci-rust-package-runtime-17b37dd25cc07deceb403f315b0fc3752421e51e8b5ba4787d9b7885b4ed6589':
+        'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
+    'ci-rust-release-web-cff632540869b58e080b09d22b13218498034fda019fd5327e9da7fe2e0e8ce0':
+        'ci-rust-release-web-fb2595eb37b9236e7387ba4da6f17cef942f8ab85b722f92e7843380e318d5e2',
+    'oasis7-ecs-native-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1':
+        'oasis7-ecs-native-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
+    'hosted-login-linux-x86-64-ci-rust-build-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1':
+        'hosted-login-linux-x86-64-ci-rust-build-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
+    'ci-formal-debug-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1':
+        'ci-formal-debug-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
+    'ci-formal-endpoint-deps-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1':
+        'ci-formal-endpoint-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
+    'oasis7-package-native-linux-x64-packaging-image-ed5d58aacfa2dfb0276a637c5942e71b6d6e4e08c9137eb3d13c8f5de785b4f1':
+        'oasis7-package-native-linux-x64-packaging-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
+    'ci-rust-full-regression-3f6f8d4cdbf89ab1826de7b089d5cbe1c18a3e1b559612c48db5b20d032b7575-native-v1':
+        'ci-rust-full-regression-ff97610913643acc35ef33fa36ad75d615df2536abbb45609b80e86558b4610f-native-v1',
 }
 IMAGE_DIGEST_NAMESPACE_SUFFIX = re.compile(r'-[0-9a-f]{64}(?:-native-v1)?\Z', re.ASCII)
 RETIRED_IMAGE_NAMESPACES = frozenset(

@@ -13,10 +13,11 @@ use std::time::{Duration, Instant};
 
 use crate::cache_archive::cargo_target_cache::{
     CACHE_SCHEMA, DEFAULT_TARGET_CACHE_MAX_BYTES, DirMeta, RecordedFile, copy_cache_tree,
-    create_sibling_temp_dir, elapsed_json, file_sha256_hex, is_hex16, is_hex64,
-    move_path_preserve, now_epoch_ns, parallel_map_try, path_to_posix, set_dir_mtime_ns,
+    create_sibling_temp_dir, elapsed_json, is_hex16, is_hex64,
+    move_path_preserve, now_epoch_ns, path_to_posix, set_dir_mtime_ns,
     set_mtime_ns, snapshot_inputs, validate_cache_location, validate_cache_path, walk_tree,
 };
+use crate::cargo_target_fs::batch_sha256_regular_files;
 use crate::json_lite::{JsonValue, parse_json_strict};
 
 fn parse_recorded_files(
@@ -662,14 +663,13 @@ where
         }
     }
 
-    let hash_jobs = if to_hash.len() >= 4 { None } else { Some(1) };
-    parallel_map_try(&to_hash, hash_jobs, |(name, src_p, expected_sha)| {
-        let sha = file_sha256_hex(src_p)?;
-        if sha != *expected_sha {
+    let hash_paths: Vec<PathBuf> = to_hash.iter().map(|(_, p, _)| p.clone()).collect();
+    let hashed = batch_sha256_regular_files(&hash_paths)?;
+    for ((name, _, expected_sha), (actual_sha, _)) in to_hash.iter().zip(hashed.iter()) {
+        if actual_sha != *expected_sha {
             return Err(format!("cache payload checksum, size or mode mismatch: {name}"));
         }
-        Ok(())
-    })?;
+    }
 
     for (name, meta) in &directories {
         let src_d = validate_cache_path(&cache_target, name)?;

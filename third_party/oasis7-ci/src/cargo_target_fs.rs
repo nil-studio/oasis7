@@ -4,8 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io::Read;
+use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -343,6 +345,139 @@ pub fn file_sha256_hex(path: &Path) -> Result<String, String> {
         }
     }
     Ok(digest_to_hex(&hasher.finalize()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileStatSnapshot {
+    pub dev: u64,
+    pub ino: u64,
+    pub bytes: u64,
+    pub mtime_sec: i64,
+    pub mtime_nsec: i64,
+}
+
+#[must_use]
+pub fn file_stat_snapshot(meta: &fs::Metadata) -> FileStatSnapshot {
+    FileStatSnapshot {
+        dev: meta.dev(),
+        ino: meta.ino(),
+        bytes: meta.len(),
+        mtime_sec: meta.mtime(),
+        mtime_nsec: meta.mtime_nsec(),
+    }
+}
+
+fn sha256sum_batch_unix(
+    batch: &[(PathBuf, FileStatSnapshot)],
+) -> Option<Vec<(String, FileStatSnapshot)>> {
+    let mut cmd = Command::new("sha256sum");
+    cmd.arg("-z").arg("--");
+    for (p, _) in batch {
+        cmd.arg(p);
+    }
+    let out = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() || !out.stdout.ends_with(&[0]) {
+        return None;
+    }
+    let records: Vec<&[u8]> = out.stdout[..out.stdout.len() - 1].split(|&b| b == 0).collect();
+    if records.len() != batch.len() {
+        return None;
+    }
+    let mut results = Vec::with_capacity(batch.len());
+    for ((path, pre_stat), rec) in batch.iter().zip(records.iter()) {
+        if rec.len() < 66 {
+            return None;
+        }
+        let hex = std::str::from_utf8(&rec[..64]).ok()?;
+        if !hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return None;
+        }
+        if &rec[64..66] != b"  " && &rec[64..66] != b" *" {
+            return None;
+        }
+        if &rec[66..] != path.as_os_str().as_bytes() {
+            return None;
+        }
+        let post_meta = fs::symlink_metadata(path).ok()?;
+        if post_meta.file_type().is_symlink() || !post_meta.is_file() {
+            return None;
+        }
+        let post_stat = file_stat_snapshot(&post_meta);
+        if post_stat != *pre_stat {
+            return None;
+        }
+        results.push((hex.to_owned(), post_stat));
+    }
+    Some(results)
+}
+
+/// Compute SHA-256 digests and TOCTOU stat snapshots for regular non-symlink files
+/// in parallel using batched `sha256sum -z --` (fast across all file sizes even under
+/// `-O0` `oasis7-ci` builds), falling back cleanly to `file_sha256_hex` when unavailable.
+pub fn batch_sha256_regular_files(
+    paths: &[PathBuf],
+) -> Result<Vec<(String, FileStatSnapshot)>, String> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    const MAX_BATCH_FILES: usize = 64;
+    const MAX_BATCH_BYTES: u64 = 32 * 1024 * 1024;
+
+    let mut batches: Vec<Vec<(PathBuf, FileStatSnapshot)>> = Vec::new();
+    let mut current: Vec<(PathBuf, FileStatSnapshot)> = Vec::new();
+    let mut current_bytes: u64 = 0;
+
+    for path in paths {
+        let meta = fs::symlink_metadata(path)
+            .map_err(|e| format!("cannot stat '{}': {e}", path.display()))?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(format!("expected regular non-symlink file '{}'", path.display()));
+        }
+        let snap = file_stat_snapshot(&meta);
+        if !current.is_empty()
+            && (current.len() >= MAX_BATCH_FILES
+                || current_bytes.saturating_add(snap.bytes) > MAX_BATCH_BYTES)
+        {
+            batches.push(std::mem::take(&mut current));
+            current_bytes = 0;
+        }
+        current_bytes = current_bytes.saturating_add(snap.bytes);
+        current.push((path.clone(), snap));
+    }
+    if !current.is_empty() {
+        batches.push(current);
+    }
+
+    let jobs = if batches.len() >= 2 { None } else { Some(1) };
+    let nested = parallel_map_try(&batches, jobs, |batch| {
+        if let Some(fast) = sha256sum_batch_unix(batch) {
+            return Ok(fast);
+        }
+        let mut out = Vec::with_capacity(batch.len());
+        for (path, pre_stat) in batch {
+            let digest = file_sha256_hex(path)?;
+            let post_meta = fs::symlink_metadata(path)
+                .map_err(|e| format!("cannot stat '{}': {e}", path.display()))?;
+            if post_meta.file_type().is_symlink() || !post_meta.is_file() {
+                return Err(format!("expected regular non-symlink file '{}'", path.display()));
+            }
+            let post_stat = file_stat_snapshot(&post_meta);
+            if post_stat != *pre_stat {
+                return Err(format!("file '{}' changed while hashing", path.display()));
+            }
+            out.push((digest, post_stat));
+        }
+        Ok(out)
+    })?;
+    Ok(nested.into_iter().flatten().collect())
 }
 
 pub type WalkTreeMaps = (BTreeMap<String, FileMeta>, BTreeMap<String, FileMeta>);
@@ -692,5 +827,42 @@ pub fn move_path_preserve(src: &Path, dst: &Path) -> Result<(), String> {
         fs::remove_dir_all(src).map_err(|e| format!("cannot remove original dir '{}': {e}", src.display()))
     } else {
         fs::remove_file(src).map_err(|e| format!("cannot remove original file '{}': {e}", src.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn batch_sha256_matches_single_file_and_rejects_symlinks() {
+        let base = std::env::temp_dir().join(format!(
+            "oasis7-batch-sha256-{}-{}",
+            std::process::id(),
+            next_staging_nonce()
+        ));
+        fs::create_dir_all(&base).unwrap();
+
+        assert!(batch_sha256_regular_files(&[]).unwrap().is_empty());
+
+        let mut paths = Vec::new();
+        for idx in 0..70usize {
+            let p = base.join(format!("file {idx:03}.bin"));
+            fs::write(&p, format!("payload-{idx}-{}", "x".repeat(idx * 17))).unwrap();
+            paths.push(p);
+        }
+        let batch = batch_sha256_regular_files(&paths).unwrap();
+        assert_eq!(batch.len(), paths.len());
+        for (p, (digest, snap)) in paths.iter().zip(batch.iter()) {
+            assert_eq!(digest, &file_sha256_hex(p).unwrap());
+            assert_eq!(snap.bytes, fs::metadata(p).unwrap().len());
+        }
+
+        let link = base.join("escape.link");
+        symlink(&paths[0], &link).unwrap();
+        assert!(batch_sha256_regular_files(&[link]).is_err());
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
