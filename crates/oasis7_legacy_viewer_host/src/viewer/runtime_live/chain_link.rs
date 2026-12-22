@@ -494,7 +494,7 @@ impl ViewerRuntimeLiveServer {
         for (runtime_event, mapped_event) in runtime_events.iter().zip(mapped_events.iter()) {
             if matches!(runtime_event.body, RuntimeWorldEventBody::Domain(_)) {
                 self.llm_sidecar
-                    .notify_action_result_if_needed(runtime_event, mapped_event.clone());
+                    .notify_action_result_if_needed(runtime_event);
             }
             if matches!(
                 &runtime_event.body,
