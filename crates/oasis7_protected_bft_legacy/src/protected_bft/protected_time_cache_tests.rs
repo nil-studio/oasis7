@@ -347,9 +347,9 @@ fn same_revision_digest_with_changed_journal_poisons_the_cached_session() {
         assert_eq!(ledger.state.state_digest, original.state_digest);
     }
 
-    assert!(
-        lease.checkpoint().is_err(),
-        "the service must not trust the backend digest as a cache key"
+    assert_protected_time_cache_err(
+        &lease.checkpoint(),
+        "the service must not trust the backend digest as a cache key",
     );
     let persisted = fixture.backend.0.lock().expect("persisted test ledger");
     assert_eq!(
@@ -357,9 +357,9 @@ fn same_revision_digest_with_changed_journal_poisons_the_cached_session() {
         "the backend's canonical state is unchanged"
     );
     drop(persisted);
-    assert!(
-        lease.protected_time_ms().is_err(),
-        "an unexplained same-revision history change must poison later session work"
+    assert_protected_time_cache_err(
+        &lease.protected_time_ms(),
+        "an unexplained same-revision history change must poison later session work",
     );
 }
 
@@ -398,9 +398,9 @@ fn reacquire_rejects_a_valid_but_previously_observed_state_rollback() {
     drop(ledger);
 
     let acquire_result = fixture.provider().acquire(&fixture.binding);
-    assert!(
-        acquire_result.is_err(),
-        "a fully valid older state must not replace the state already observed by this service"
+    assert_protected_time_cache_err(
+        &acquire_result,
+        "a fully valid older state must not replace the state already observed by this service",
     );
     let ledger = fixture.backend.0.lock().expect("test ledger");
     assert_eq!(
@@ -412,9 +412,9 @@ fn reacquire_rejects_a_valid_but_previously_observed_state_rollback() {
     assert!(ledger.lease_token_digest.is_empty());
     drop(ledger);
 
-    assert!(
-        fixture.provider().acquire(&fixture.binding).is_err(),
-        "the unexplained backend rollback must poison the service instead of allowing a later acquire"
+    assert_protected_time_cache_err(
+        &fixture.provider().acquire(&fixture.binding),
+        "the unexplained backend rollback must poison the service instead of allowing a later acquire",
     );
 }
 
@@ -486,9 +486,9 @@ fn reacquire_cannot_erase_a_previously_reserved_proposal_intent() {
         ledger.state = forged;
     }
 
-    assert!(
-        fixture.provider().acquire(&fixture.binding).is_err(),
-        "the provider must require the exact cached reservation to remain pending until its matching signed event"
+    assert_protected_time_cache_err(
+        &fixture.provider().acquire(&fixture.binding),
+        "the provider must require the exact cached reservation to remain pending until its matching signed event",
     );
 }
 
@@ -547,20 +547,42 @@ fn reacquire_rejects_a_valid_qc_not_consumed_from_the_observed_pending_slot() {
         ledger.state = forged;
     }
 
-    assert!(
-        fixture.provider().acquire(&fixture.binding).is_err(),
-        "a QC cannot advance cached history unless it consumes the exact previously observed pending QC"
+    assert_protected_time_cache_err(
+        &fixture.provider().acquire(&fixture.binding),
+        "a QC cannot advance cached history unless it consumes the exact previously observed pending QC",
     );
 }
 
 #[test]
 fn wire_decoder_rejects_noncanonical_and_oversized_container_declarations() {
-    assert!(super::super::wire::decode_bounded::<u8>(&[0x18, 0x01]).is_err());
-    assert!(super::super::wire::decode_bounded::<Vec<()>>(&[0x99, 0x10, 0x01]).is_err());
+    assert_protected_time_cache_err(
+        &super::super::wire::decode_bounded::<u8>(&[0x18, 0x01]),
+        "super::super::wire::decode_bounded::<u8>(&[0x18, 0x01])",
+    );
+    assert_protected_time_cache_err(
+        &super::super::wire::decode_bounded::<Vec<()>>(&[0x99, 0x10, 0x01]),
+        "super::super::wire::decode_bounded::<Vec<()>>(&[0x99, 0x10, 0x01])",
+    );
     let legitimate_large_array = vec![(); 5_000];
     let encoded = super::super::wire::encode_bounded(&legitimate_large_array)
         .expect("large but bounded container encodes");
     let decoded: Vec<()> = super::super::wire::decode_bounded(&encoded)
         .expect("valid protocol-sized arrays are not rejected by arbitrary item cap");
     assert_eq!(decoded, legitimate_large_array);
+}
+
+fn assert_protected_time_cache_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
