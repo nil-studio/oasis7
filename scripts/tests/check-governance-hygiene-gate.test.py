@@ -464,5 +464,62 @@ class GovernanceHygieneIncrementalGateTests(unittest.TestCase):
                 self.assertFalse(matches_original_h2_lock_ignore(root))
 
 
+    def test_local_mode_emits_collapsed_reverse_code_hint_and_blocks_deleted_markdown_linked_code(self) -> None:
+        import contextlib
+        import io
+
+        trace_id = "O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/demo"]\n', encoding="utf-8")
+            (root / "crates/demo/src").mkdir(parents=True)
+            (root / "crates/demo/Cargo.toml").write_text('[package]\nname = "demo"\n', encoding="utf-8")
+            (root / "crates/demo/src/lib.rs").write_text("pub mod contract;\n", encoding="utf-8")
+            (root / "crates/demo/src/contract.rs").write_text("pub fn check() {}\n", encoding="utf-8")
+            (root / "doc/demo").mkdir(parents=True)
+            (root / "doc/demo/demo.prd.md").write_text(f"# PRD\n\n- Trace ID: {trace_id}\n", encoding="utf-8")
+            (root / "doc/demo/demo.design.md").write_text(
+                f"# Design\n\n- Trace refs: {trace_id} -> [contract](../../crates/demo/src/contract.rs)\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=root, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            # Modify mapped file -> CI mode (OASIS7_LOCAL_CHECK=0) stays silent; local mode emits 1 note line
+            (root / "crates/demo/src/contract.rs").write_text("pub fn check() -> bool { true }\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "modify"], cwd=root, check=True)
+            mod_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            out_ci = io.StringIO()
+            with patch.dict(os.environ, {"OASIS7_LOCAL_CHECK": "0"}, clear=False), contextlib.redirect_stdout(out_ci):
+                rc_ci = gov_hygiene.main(["--repo-root", str(root), "--base", base_sha, "--head", mod_sha])
+            self.assertEqual(rc_ci, 0)
+            self.assertNotIn("reverse --code", out_ci.getvalue())
+
+            out_local = io.StringIO()
+            with patch.dict(os.environ, {"OASIS7_LOCAL_CHECK": "1"}, clear=False), contextlib.redirect_stdout(out_local):
+                rc_local = gov_hygiene.main(["--repo-root", str(root), "--base", base_sha, "--head", mod_sha])
+            self.assertEqual(rc_local, 0)
+            self.assertIn("check-governance-hygiene: note: 1 touched code/test file(s) map to 1 Layer-2 O7-REQ-* contract(s)", out_local.getvalue())
+
+            # Pure-code delete of Markdown-linked contract.rs -> blocked with exit 1!
+            (root / "crates/demo/src/lib.rs").write_text("pub fn ok() {}\n", encoding="utf-8")
+            (root / "crates/demo/src/contract.rs").unlink()
+            subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "delete-linked"], cwd=root, check=True)
+            del_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            err_del = io.StringIO()
+            with patch.dict(os.environ, {"OASIS7_LOCAL_CHECK": "0"}, clear=False), contextlib.redirect_stderr(err_del):
+                rc_del = gov_hygiene.main(["--repo-root", str(root), "--base", base_sha, "--head", del_sha])
+            self.assertEqual(rc_del, 1)
+            self.assertIn("DOC_DELETED_REPO_PATH_REFERENCED", err_del.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

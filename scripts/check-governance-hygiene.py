@@ -971,6 +971,19 @@ def main(argv: list[str] | None = None) -> int:
             print(format_finding_line(item), file=sys.stderr)
         if not args.advisory:
             return 1
+    if local_mode and not findings:
+        try:
+            impact_mod = _load_impact_module(Path(__file__).resolve().parent)
+            hint = impact_mod.summarize_local_contract_touch_hint(
+                Path(args.repo_root),
+                args.base,
+                args.head,
+                include_local_worktree=True,
+            )
+            if hint:
+                print(hint)
+        except Exception:  # noqa: BLE001
+            pass
     print(
         f"check-governance-hygiene: OK (0 findings in {result['elapsed_seconds']:.3f}s)"
     )

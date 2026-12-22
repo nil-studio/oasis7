@@ -101,6 +101,57 @@ class RustHygieneTests(unittest.TestCase):
             rc_partial = rust_hygiene.main(["--repo-root", str(root), "--base", fork_sha])
             self.assertEqual(rc_partial, 2)
 
+    def test_rust_hygiene_blocks_pure_code_deletion_of_markdown_linked_file(self) -> None:
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/demo"]\n', encoding="utf-8")
+            src = root / "crates/demo/src"
+            src.mkdir(parents=True)
+            (root / "crates/demo/Cargo.toml").write_text('[package]\nname = "demo"\n', encoding="utf-8")
+            (src / "lib.rs").write_text("pub mod contract;\n", encoding="utf-8")
+            (src / "contract.rs").write_text("pub fn verify() {}\n", encoding="utf-8")
+            (root / "doc/demo").mkdir(parents=True)
+            (root / "doc/demo/design.md").write_text(
+                "# Design\nSee [contract](../../crates/demo/src/contract.rs) and [ref][c-ref].\n\n"
+                "[c-ref]: ../../crates/demo/src/contract.rs\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=root, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            # Pure-code PR deletes crates/demo/src/contract.rs without updating doc/demo/design.md
+            (src / "lib.rs").write_text("pub fn live() {}\n", encoding="utf-8")
+            (src / "contract.rs").unlink()
+            subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "delete-contract"], cwd=root, check=True)
+            del_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf), contextlib.redirect_stdout(io.StringIO()):
+                rc = rust_hygiene.main(["--repo-root", str(root), "--base", base_sha, "--head", del_sha])
+            self.assertEqual(rc, 1)
+            self.assertIn("deleted repository path(s) still referenced in active documentation", err_buf.getvalue())
+            self.assertIn("doc/demo/design.md:2 | DOC_DELETED_REPO_PATH_REFERENCED", err_buf.getvalue())
+
+            # Updating the active doc clears the failure
+            (root / "doc/demo/design.md").write_text(
+                "# Design\nSee [lib](../../crates/demo/src/lib.rs) (已退役 [contract](../../crates/demo/src/contract.rs)).\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "update-doc"], cwd=root, check=True)
+            fixed_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                rc_fixed = rust_hygiene.main(["--repo-root", str(root), "--base", base_sha, "--head", fixed_sha])
+            self.assertEqual(rc_fixed, 0)
+
 
 class ScopePathsTests(unittest.TestCase):
     def postgres_fixture(self, root):
