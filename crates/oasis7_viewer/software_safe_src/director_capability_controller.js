@@ -222,4 +222,3 @@ export function createDirectorCapabilityController({ adapter, now = Date.now, on
     },
   };
 }
-
