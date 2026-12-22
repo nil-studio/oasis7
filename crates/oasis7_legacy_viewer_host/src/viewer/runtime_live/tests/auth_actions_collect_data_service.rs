@@ -120,6 +120,21 @@ fn install_collect_data_verified_projection(
 #[test]
 fn runtime_collect_data_service_preflight_uses_one_verified_claim_and_balance_projection() {
     let _guard = lock_test_llm_env();
+    let mut server = ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    )
+    .unwrap();
+    let collector = server.world.state().agents.keys().next().unwrap().clone();
+    let (public, private) = test_signer(239);
+    server
+        .world
+        .set_agent_resource_balance(
+            &collector,
+            oasis7_agent_api::world_action::ResourceKind::Electricity,
+            2,
+        )
+        .unwrap();
     for (claims, binding, expected_error) in [
         (0, "current", Some("collect_data_owner_claim_missing")),
         (1, "current", None),
@@ -127,13 +142,12 @@ fn runtime_collect_data_service_preflight_uses_one_verified_claim_and_balance_pr
         (1, "stale", Some("collect_data_binding_mismatch")),
         (1, "missing", Some("player_agent_binding_required")),
     ] {
-        let mut server = ViewerRuntimeLiveServer::new(
-            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                .with_decision_mode(ViewerLiveDecisionMode::Llm),
-        )
-        .unwrap();
-        let collector = server.world.state().agents.keys().next().unwrap().clone();
-        let (public, private) = test_signer(239);
+        server.session_policy = Default::default();
+        server.llm_sidecar.clear_player_binding("projection-owner");
+        server
+            .llm_sidecar
+            .player_auth_last_nonce
+            .remove("projection-owner");
         register_runtime_session(
             &mut server,
             "projection-owner",
@@ -142,14 +156,6 @@ fn runtime_collect_data_service_preflight_uses_one_verified_claim_and_balance_pr
             &public,
             &private,
         );
-        server
-            .world
-            .set_agent_resource_balance(
-                &collector,
-                oasis7_agent_api::world_action::ResourceKind::Electricity,
-                2,
-            )
-            .unwrap();
         install_collect_data_verified_projection(
             &mut server,
             "projection-owner",
@@ -314,14 +320,23 @@ fn runtime_collect_data_service_preflight_requires_verified_view_without_local_f
 fn runtime_collect_data_service_submit_keeps_own_pending_result_and_canonical_ack_target() {
     use oasis7_client_api::world_service::{IntentOutcome, IntentResponse, SubmitObservation};
     let _guard = lock_test_llm_env();
+    let mut server = ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    )
+    .unwrap();
+    let collector = server.world.state().agents.keys().next().unwrap().clone();
+    let (public, private) = test_signer(239);
     for initial_projection in [true, false] {
-        let mut server = ViewerRuntimeLiveServer::new(
-            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                .with_decision_mode(ViewerLiveDecisionMode::Llm),
-        )
-        .unwrap();
-        let collector = server.world.state().agents.keys().next().unwrap().clone();
-        let (public, private) = test_signer(239);
+        server.session_policy = Default::default();
+        server.llm_sidecar.clear_player_binding("projection-owner");
+        server
+            .llm_sidecar
+            .player_auth_last_nonce
+            .remove("projection-owner");
+        server.scoped_gameplay_feedback.clear();
+        server.prepared_world_service_submission = None;
+        server.latest_player_gameplay_feedback = None;
         register_runtime_session(
             &mut server,
             "projection-owner",

@@ -166,12 +166,7 @@ impl RuntimeLlmSidecar {
         self.persist_provider_lineage_best_effort();
     }
 
-    pub(in crate::viewer::runtime_live) fn notify_action_result(
-        &mut self,
-        action_id: u64,
-        _event: WorldEvent,
-        rejected: bool,
-    ) {
+    fn notify_action_result(&mut self, action_id: u64, rejected: bool) {
         let Some(mut pending) = self.pending_actions.remove(&action_id) else {
             return;
         };
@@ -997,7 +992,6 @@ impl RuntimeLlmSidecar {
     pub(in crate::viewer::runtime_live) fn notify_action_result_if_needed(
         &mut self,
         runtime_event: &RuntimeWorldEvent,
-        mapped_event: WorldEvent,
     ) {
         let Some(caused_by) = runtime_event.caused_by.as_ref() else {
             return;
@@ -1009,7 +1003,7 @@ impl RuntimeLlmSidecar {
             runtime_event.body,
             RuntimeWorldEventBody::Domain(RuntimeDomainEvent::ActionRejected { .. })
         );
-        self.notify_action_result(*action_id, mapped_event, rejected);
+        self.notify_action_result(*action_id, rejected);
     }
 }
 

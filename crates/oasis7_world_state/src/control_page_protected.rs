@@ -1,7 +1,7 @@
 //! Protect a caller-specified minimum for later work on this same context.
 //! The host owns the policy and the eventual consumer of the reservation.
 use super::{ControlPageContext, ControlPageError, Result, ValueTreeError};
-use oasis7_proto::memory_budget::OrdinaryReservation;
+use oasis7_proto::memory_budget::{MemoryBudget, OrdinaryReservation};
 use std::cell::RefCell;
 
 /// Aggregate lower bounds, never credit. IO and control operations are
@@ -53,7 +53,7 @@ impl ControlBudgetFloor {
         )
     }
 
-    fn admit<C>(&self, ctx: &ControlPageContext<'_, C>) -> Result<OrdinaryReservation> {
+    fn check_floor<C>(&self, ctx: &ControlPageContext<'_, C>) -> Result<()> {
         self.check_work(ctx, 0, 0)?;
         enough(ctx.io.nodes_remaining, 0, self.nodes, "protected IO nodes")?;
         enough(
@@ -68,8 +68,7 @@ impl ControlBudgetFloor {
             self.write_bytes,
             "protected IO writes",
         )?;
-        enough(ctx.operations, 0, self.operations, "protected operations")?;
-        Ok(ctx.memory.reserve_ordinary(self.ordinary_bytes)?)
+        enough(ctx.operations, 0, self.operations, "protected operations")
     }
 }
 
@@ -83,8 +82,38 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         floor: ControlBudgetFloor,
         run: impl FnOnce(&RestrictedControlWork<'_, 'io, C>) -> std::result::Result<T, E>,
     ) -> std::result::Result<(T, OrdinaryReservation), E> {
+        self.run_protected(
+            floor,
+            |memory, bytes| Ok(memory.reserve_ordinary(bytes)?),
+            run,
+        )
+    }
+
+    /// Like with_protected_budget, but the floor is never handed to the caller.
+    /// Keep the guard through the final cancellation check in contribute.
+    pub fn with_protected_work<T, E: From<ControlPageError>>(
+        &mut self,
+        floor: ControlBudgetFloor,
+        run: impl FnOnce(&RestrictedControlWork<'_, 'io, C>) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        if floor.ordinary_bytes != 0 {
+            return self
+                .with_protected_budget(floor, run)
+                .map(|(value, _)| value);
+        }
+        self.run_protected(floor, |memory, _| Ok(memory.borrow_ordinary_zero()?), run)
+            .map(|(value, _)| value)
+    }
+
+    fn run_protected<T, E: From<ControlPageError>, G>(
+        &mut self,
+        floor: ControlBudgetFloor,
+        admit: impl FnOnce(&'io MemoryBudget, usize) -> Result<G>,
+        run: impl FnOnce(&RestrictedControlWork<'_, 'io, C>) -> std::result::Result<T, E>,
+    ) -> std::result::Result<(T, G), E> {
         self.contribute(|ctx| {
-            let held = floor.admit(ctx)?;
+            floor.check_floor(ctx)?;
+            let held = admit(ctx.memory, floor.ordinary_bytes)?;
             let view = RestrictedControlWork {
                 context: RefCell::new(ctx),
                 floor,

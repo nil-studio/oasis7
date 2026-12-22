@@ -53,40 +53,39 @@ fn candidate_read_proof_binds_exact_context_and_new_grant_generation() {
         let mut wrong = serde_json::to_value(&body).unwrap();
         wrong[field] = serde_json::Value::String(h(99));
         let wrong: BftCandidateReadBodyV3 = serde_json::from_value(wrong).unwrap();
-        assert!(
-            proof
-                .verify_for(&wrong, &body.validator_public_key_hex)
-                .is_err()
+        assert_candidate_read_v3_err(
+            proof.verify_for(&wrong, &body.validator_public_key_hex),
+            "proof .verify_for(&wrong, &body.validator_public_key_hex)",
         );
     }
     let mut replacement = body.clone();
     replacement.candidate_grant_generation += 1;
-    assert!(
-        proof
-            .verify_for(&replacement, &body.validator_public_key_hex)
-            .is_err()
+    assert_candidate_read_v3_err(
+        proof.verify_for(&replacement, &body.validator_public_key_hex),
+        "proof .verify_for(&replacement, &body.validator_public_key_hex)",
     );
     let mut forged = proof.clone();
     forged.body = replacement.clone();
-    assert!(
-        forged
-            .verify_for(&replacement, &body.validator_public_key_hex)
-            .is_err()
+    assert_candidate_read_v3_err(
+        forged.verify_for(&replacement, &body.validator_public_key_hex),
+        "forged .verify_for(&replacement, &body.validator_public_key_hex)",
     );
     let mut crossed = proof;
     crossed.signature_hex = hex::encode(
         key.sign(&domain_framed("oasis7.bft.vote.v3.sign", &body).unwrap())
             .to_bytes(),
     );
-    assert!(
-        crossed
-            .verify_for(&body, &body.validator_public_key_hex)
-            .is_err()
+    assert_candidate_read_v3_err(
+        crossed.verify_for(&body, &body.validator_public_key_hex),
+        "crossed .verify_for(&body, &body.validator_public_key_hex)",
     );
 }
 #[test]
 fn candidate_read_manifest_cannot_authorize_package_or_out_of_range_chunk() {
-    assert!(body().operation.chunk_range(0).is_err());
+    assert_candidate_read_v3_err(
+        body().operation.chunk_range(0),
+        "body().operation.chunk_range(0)",
+    );
     let op = BftCandidateReadOperationV3::Package {
         package_digest: h(1),
         total_bytes: 16_385,
@@ -95,7 +94,7 @@ fn candidate_read_manifest_cannot_authorize_package_or_out_of_range_chunk() {
     };
     assert_eq!(op.chunk_range(0).unwrap(), (0, 16_384));
     assert_eq!(op.chunk_range(1).unwrap(), (16_384, 1));
-    assert!(op.chunk_range(2).is_err());
+    assert_candidate_read_v3_err(op.chunk_range(2), "op.chunk_range(2)");
     for (bytes, size, count) in [
         (0, 1, 0),
         (1, 0, 1),
@@ -104,15 +103,15 @@ fn candidate_read_manifest_cannot_authorize_package_or_out_of_range_chunk() {
         (u64::MAX, 1, 1),
         (BFT_CANDIDATE_READ_MAX_PACKAGE_BYTES_V3 + 1, 16_384, 1),
     ] {
-        assert!(
+        assert_candidate_read_v3_err(
             BftCandidateReadOperationV3::Package {
                 package_digest: h(1),
                 total_bytes: bytes,
                 chunk_size: size,
-                total_chunks: count
+                total_chunks: count,
             }
-            .validate()
-            .is_err()
+            .validate(),
+            "BftCandidateReadOperationV3::Package { package_digest: h(1), total_bytes",
         );
     }
 }
@@ -120,21 +119,40 @@ fn candidate_read_manifest_cannot_authorize_package_or_out_of_range_chunk() {
 fn candidate_read_structure_never_accepts_private_inputs_or_unbounded_strings() {
     let mut value = serde_json::to_value(body()).unwrap();
     value["actions_cbor"] = serde_json::json!([1, 2, 3]);
-    assert!(serde_json::from_value::<BftCandidateReadBodyV3>(value).is_err());
+    assert_candidate_read_v3_err(
+        serde_json::from_value::<BftCandidateReadBodyV3>(value),
+        "serde_json::from_value::<BftCandidateReadBodyV3>(value)",
+    );
     let mut value = serde_json::to_value(body()).unwrap();
     value["activation_digest"] = serde_json::Value::String("a".repeat(129));
-    assert!(serde_json::from_value::<BftCandidateReadBodyV3>(value).is_err());
+    assert_candidate_read_v3_err(
+        serde_json::from_value::<BftCandidateReadBodyV3>(value),
+        "serde_json::from_value::<BftCandidateReadBodyV3>(value)",
+    );
     let mut value = body();
     value.parent_height = u64::MAX;
     value.candidate_height = 0;
-    assert!(value.validate().is_err());
+    assert_candidate_read_v3_err(value.validate(), "value.validate()");
     let mut value = body();
     value.candidate_grant_generation = 0;
-    assert!(value.validate().is_err());
+    assert_candidate_read_v3_err(value.validate(), "value.validate()");
     let mut value = body();
     value.requester_peer_id = "self-reported-peer".into();
-    assert!(value.validate().is_err());
+    assert_candidate_read_v3_err(value.validate(), "value.validate()");
     let mut value = body();
     value.requester_peer_id = "a".repeat(128);
-    assert!(value.validate().is_err());
+    assert_candidate_read_v3_err(value.validate(), "value.validate()");
+}
+
+fn assert_candidate_read_v3_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected candidate read v3 rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

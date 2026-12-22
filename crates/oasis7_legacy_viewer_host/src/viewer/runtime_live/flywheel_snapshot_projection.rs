@@ -18,19 +18,56 @@ fn err(id: String, code: &str, msg: impl Into<String>) -> AgencyControlResponse 
 }
 
 impl ViewerRuntimeLiveServer {
+    // A service cursor can advance across events the player cannot see.
+    // Only an event from this owner's published window can advance their ACK.
+    fn visible_owner_event(&self, pid: &str, aid: &str) -> Option<u64> {
+        let view = self.published_verified_service_view()?;
+        let key = self.session_policy.active_session_public_key(pid)?;
+        self.session_policy
+            .validate_known_session_key(pid, key)
+            .ok()?;
+        if view.version().visibility_scope.strip_prefix("agent:") != Some(aid)
+            || self.published_canonical_session_agent(pid, key).as_deref() != Some(aid)
+        {
+            return None;
+        }
+        let event = view.projection().events.iter().rev().find(|event| {
+            matches!(&event.body, crate::runtime::WorldEventBody::Domain(domain)
+                if domain.agent_id() == Some(aid))
+        })?;
+        Some(event.id)
+    }
+
     pub(super) fn advance_owner_acknowledged_seq(&mut self, pid: &str, aid: &str) {
         let (pid, aid) = (pid.trim(), aid.trim());
-        if !pid.is_empty() && !aid.is_empty() {
-            let seq = super::latest_runtime_event_seq(&self.world);
-            let k = (
-                self.config.world_id.clone(),
-                self.reorg_epoch,
-                pid.into(),
-                aid.into(),
-            );
-            let cur = self.owner_acknowledged_event_seq.entry(k).or_insert(0);
-            *cur = (*cur).max(seq);
+        if pid.is_empty() || aid.is_empty() {
+            return;
         }
+        if self.chain_link_enabled() {
+            if let Some(seq) = self.visible_owner_event(pid, aid)
+                && let Some(publication) = self.published_recovery_projection.as_mut()
+            {
+                publication.visible_owner_ack = Some(seq);
+            }
+            return;
+        }
+        let seq = super::latest_runtime_event_seq(&self.world);
+        let k = (
+            self.config.world_id.clone(),
+            self.reorg_epoch,
+            pid.into(),
+            aid.into(),
+        );
+        let cur = self.owner_acknowledged_event_seq.entry(k).or_insert(0);
+        *cur = (*cur).max(seq);
+    }
+
+    pub(super) fn published_owner_ack(&self, pid: &str, aid: &str) -> Option<u64> {
+        let acknowledged = self
+            .published_recovery_projection
+            .as_ref()?
+            .visible_owner_ack?;
+        (self.visible_owner_event(pid, aid)? == acknowledged).then_some(acknowledged)
     }
 
     pub(super) fn handle_standing_policy_control_request(
@@ -138,23 +175,30 @@ impl ViewerRuntimeLiveServer {
             | SpEv::StandingPolicyRevoked { event_seq, .. } => acc.max(*event_seq),
             _ => acc,
         });
-        let mem_ack = player_id
-            .zip(agent_id)
-            .and_then(|(p, a)| {
-                self.owner_acknowledged_event_seq
-                    .get(&(
-                        self.config.world_id.clone(),
-                        self.reorg_epoch,
-                        p.into(),
-                        a.into(),
-                    ))
-                    .copied()
-            })
-            .unwrap_or(0);
-        let ack_seq = mem_ack.max(durable_ack).min(
-            super::latest_runtime_event_seq(&self.world)
-                .max(f.latest_retained_event_seq.unwrap_or(0)),
-        );
+        let ack_seq = if self.chain_link_enabled() {
+            player_id
+                .zip(agent_id)
+                .and_then(|(p, a)| self.published_owner_ack(p, a))
+                .unwrap_or(0)
+        } else {
+            let mem_ack = player_id
+                .zip(agent_id)
+                .and_then(|(p, a)| {
+                    self.owner_acknowledged_event_seq
+                        .get(&(
+                            self.config.world_id.clone(),
+                            self.reorg_epoch,
+                            p.into(),
+                            a.into(),
+                        ))
+                        .copied()
+                })
+                .unwrap_or(0);
+            mem_ack.max(durable_ack).min(
+                super::latest_runtime_event_seq(&self.world)
+                    .max(f.latest_retained_event_seq.unwrap_or(0)),
+            )
+        };
         let dilemma_inbox = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
             state: runtime_state,
             retained_domain_events: &f.retained_domain_events,

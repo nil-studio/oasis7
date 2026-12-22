@@ -345,11 +345,14 @@ fn wire3_target_case() {
         old_target.target_digest().unwrap(),
         h.target.target_digest().unwrap()
     );
-    assert!(verify_formal_bft_handoff_v1(&h.anchor, old_target).is_err());
+    assert_bft_v3_header_cert_err(
+        verify_formal_bft_handoff_v1(&h.anchor, old_target),
+        "verify_formal_bft_handoff_v1(&h.anchor, old_target)",
+    );
 
     let mut wrong_wire = h.target.clone();
     wrong_wire.wire_version = 2;
-    assert!(wrong_wire.validate().is_err());
+    assert_bft_v3_header_cert_err(wrong_wire.validate(), "wrong_wire.validate()");
 }
 
 #[test]
@@ -430,7 +433,10 @@ fn v3_qc_rejects_insufficient_duplicate_wrong_policy_and_wrong_proposer_key() {
     for vote in &wrong_policy.certificate.precommits {
         vote.verify_signature().unwrap();
     }
-    assert!(verify_formal_bft_header_certificate_v3(&schedule, &wrong_policy).is_err());
+    assert_bft_v3_header_cert_err(
+        verify_formal_bft_header_certificate_v3(&schedule, &wrong_policy),
+        "verify_formal_bft_header_certificate_v3(&schedule, &wrong_policy)",
+    );
 
     let wrong_key = signed_entry(
         &schedule,
@@ -467,7 +473,10 @@ fn v3_qc_binds_activation_parent_header_round_phase_and_signature_domain() {
     let mut wrong_activation = base_commitment.clone();
     wrong_activation.activation_digest = hash("another-activation");
     let wrong_activation = signed_entry(&schedule, wrong_activation, 0, None, &[0, 1, 2], None);
-    assert!(verify_formal_bft_header_certificate_v3(&schedule, &wrong_activation).is_err());
+    assert_bft_v3_header_cert_err(
+        verify_formal_bft_header_certificate_v3(&schedule, &wrong_activation),
+        "verify_formal_bft_header_certificate_v3(&schedule, &wrong_activation)",
+    );
 
     let valid_round = signed_entry(
         &schedule,
@@ -493,13 +502,13 @@ fn v3_qc_binds_activation_parent_header_round_phase_and_signature_domain() {
         &key_for_id(&voter_id),
     );
     evidence.prevotes[0].verify_signature().unwrap();
-    assert!(
+    assert_bft_v3_header_cert_err(
         FormalBftCertifiedHeaderV3::new(
             wrong_round,
             valid_round.header.clone(),
             base_commitment.clone(),
-        )
-        .is_err()
+        ),
+        "FormalBftCertifiedHeaderV3::new( wrong_round, valid_round.header.clone()",
     );
 
     let mut wrong_phase = valid_round.certificate.clone();
@@ -515,13 +524,13 @@ fn v3_qc_binds_activation_parent_header_round_phase_and_signature_domain() {
         &key_for_id(&voter_id),
     );
     evidence.prevotes[0].verify_signature().unwrap();
-    assert!(
+    assert_bft_v3_header_cert_err(
         FormalBftCertifiedHeaderV3::new(
             wrong_phase,
             valid_round.header.clone(),
             base_commitment.clone(),
-        )
-        .is_err()
+        ),
+        "FormalBftCertifiedHeaderV3::new( wrong_phase, valid_round.header.clone()",
     );
 
     let wrong_header_id_certificate = valid_round.certificate.clone();
@@ -531,25 +540,25 @@ fn v3_qc_binds_activation_parent_header_round_phase_and_signature_domain() {
         .unwrap();
     let mut wrong_header = valid_round.header.clone();
     wrong_header.actions_cbor_digest = hash("another-private-payload");
-    assert!(
+    assert_bft_v3_header_cert_err(
         FormalBftCertifiedHeaderV3::new(
             wrong_header_id_certificate,
             wrong_header,
             base_commitment.clone(),
-        )
-        .is_err()
+        ),
+        "FormalBftCertifiedHeaderV3::new( wrong_header_id_certificate, wrong_head",
     );
 
     let wrong_commitment_hash_certificate = valid_round.certificate.clone();
     let mut wrong_commitment_hash_header = valid_round.header.clone();
     wrong_commitment_hash_header.execution_commitment_hash = hash("another-execution-preimage");
-    assert!(
+    assert_bft_v3_header_cert_err(
         FormalBftCertifiedHeaderV3::new(
             wrong_commitment_hash_certificate,
             wrong_commitment_hash_header,
             base_commitment.clone(),
-        )
-        .is_err()
+        ),
+        "FormalBftCertifiedHeaderV3::new( wrong_commitment_hash_certificate, wron",
     );
 
     let mut legacy_proposal = valid_round.clone();
@@ -568,7 +577,10 @@ fn v3_qc_binds_activation_parent_header_round_phase_and_signature_domain() {
     .unwrap();
     old_proposal.verify_signature().unwrap();
     legacy_proposal.certificate.proposal.signature_hex = old_proposal.signature_hex;
-    assert!(verify_formal_bft_header_certificate_v3(&schedule, &legacy_proposal).is_err());
+    assert_bft_v3_header_cert_err(
+        verify_formal_bft_header_certificate_v3(&schedule, &legacy_proposal),
+        "verify_formal_bft_header_certificate_v3(&schedule, &legacy_proposal)",
+    );
 
     let mut legacy_vote = valid_round.clone();
     let vote = &legacy_vote.certificate.precommits[0];
@@ -591,7 +603,10 @@ fn v3_qc_binds_activation_parent_header_round_phase_and_signature_domain() {
     .unwrap();
     old_vote.verify_signature().unwrap();
     legacy_vote.certificate.precommits[0].signature_hex = old_vote.signature_hex;
-    assert!(verify_formal_bft_header_certificate_v3(&schedule, &legacy_vote).is_err());
+    assert_bft_v3_header_cert_err(
+        verify_formal_bft_header_certificate_v3(&schedule, &legacy_vote),
+        "verify_formal_bft_header_certificate_v3(&schedule, &legacy_vote)",
+    );
 }
 
 fn initial_schedule(handoff: &VerifiedBftHandoffTargetV2) -> BftHeaderHeightScheduleV3 {
@@ -769,3 +784,16 @@ fn hash(label: &str) -> String {
 #[cfg(all(test, unix, not(target_arch = "wasm32")))]
 #[allow(unused_imports)] // The same execution module also has an independent test mount.
 pub(crate) use node_execution_tests::wire3_shipping_node_process_output_failure;
+
+fn assert_bft_v3_header_cert_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected BFT v3 header certificate rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
+}

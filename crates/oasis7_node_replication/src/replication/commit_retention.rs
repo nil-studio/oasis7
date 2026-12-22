@@ -4,7 +4,7 @@ use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use oasis7_distfs::{FileStore as _, LocalCasStore, blake3_hex};
+use oasis7_cas::{FileStore as _, LocalCasStore, blake3_hex};
 use oasis7_proto::storage_cold_index::{
     STORAGE_COLD_INDEX_KEY_KIND_HEIGHT, STORAGE_COLD_INDEX_MANIFEST_FILE,
     STORAGE_COLD_INDEX_SEGMENTS_DIR, STORAGE_COLD_INDEX_VALUE_KIND_COMMIT_PACK_REF,

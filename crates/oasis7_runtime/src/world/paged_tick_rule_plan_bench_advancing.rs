@@ -8,6 +8,7 @@
 //! advances `simulation_tick` and `RootSetV1::height`, and runs mark-and-sweep
 //! page GC at `#8604` checkpoints (`1,000` ticks).
 
+use super::host;
 use super::{
     BENCH_MAX_OWNED, BenchPages, BenchRssSampleJson, BenchScenarioJson, FactoryDepreciationRoute,
     GovernedFactoryWearBenchWorld, GovernedPowerBenchWorld, IndexedCommandControl,
@@ -154,9 +155,12 @@ where
             IndexedCommandControl::new(&mut tx, p, &mut sink, &mut ctx, 16_384, BENCH_MAX_OWNED)
                 .unwrap();
         let phase = build_phase(&*owner, &control, &mut worker, &stop);
+        let fifo_time = host::span(|t| &mut t.fifo_ns);
         let fifo = phase
             .drain_native_fifo(&mut worker, BENCH_MAX_OWNED)
             .unwrap_or_else(|_| panic!("advancing bench drain_native_fifo failed"));
+        drop(fifo_time);
+        let settle = host::span(|t| &mut t.settle_ns);
         let done = fifo
             .settle_economy(&mut worker, BENCH_MAX_OWNED, |_| Ok(()))
             .unwrap_or_else(|_| panic!("advancing bench settle_economy failed"))
@@ -169,6 +173,8 @@ where
             .settle_epochs(&mut worker, BENCH_MAX_OWNED)
             .unwrap_or_else(|_| panic!("advancing bench settle_epochs failed"));
 
+        drop(settle);
+        let _output = host::span(|t| &mut t.output_ns);
         let mut frame = done.frame;
         let consensus = done.consensus;
         let prefix_root = (*frame.prefix_state_root(BENCH_MAX_OWNED).unwrap()).clone();
@@ -269,6 +275,7 @@ where
         )
     };
 
+    let _commit = host::span(|t| &mut t.commit_ns);
     let mut seal_q = bench_quota();
     let mut seal_ctx = ControlPageContext::new(
         memory,
@@ -618,6 +625,7 @@ pub(super) fn measure_advancing_power_scenario(
         total_wall_ns,
         pending_fifo_backlog_before: pending_before,
         pending_fifo_backlog_after: last_backlog_after,
+        host_ticks: Vec::new(),
         worker_ticks: worker_trace.ticks,
         worker_calls: delta.completed_calls,
         worker_spawns: delta.spawns_succeeded,
@@ -710,6 +718,7 @@ pub(super) fn measure_advancing_factory_wear_scenario(
         gc_ns: Vec::with_capacity(steady_ticks as usize),
         end_to_end_ns: Vec::with_capacity(steady_ticks as usize),
     };
+    let mut host_ticks = Vec::with_capacity(steady_ticks as usize);
     let wall_start = Instant::now();
     let active_wear_factories = factory_count.min(8);
     for tick_idx in 1..=steady_ticks {
@@ -728,6 +737,7 @@ pub(super) fn measure_advancing_factory_wear_scenario(
         } else {
             None
         };
+        let capture = host::Capture::for_benchmark();
         let start = Instant::now();
         if let Some((id, _)) = &expected {
             submit_and_install_one_action(
@@ -758,6 +768,9 @@ pub(super) fn measure_advancing_factory_wear_scenario(
         let ns =
             |from: Instant, to: Instant| u64::try_from(to.duration_since(from).as_nanos()).unwrap();
         samples_ns.push(ns(t0, tick_end));
+        if let Some(capture) = capture {
+            capture.finish_into(&mut host_ticks, &root);
+        }
         worker_trace.record(obs_guard.delta());
         last_root = root;
         last_backlog_after = backlog_after;
@@ -821,6 +834,7 @@ pub(super) fn measure_advancing_factory_wear_scenario(
         total_wall_ns,
         pending_fifo_backlog_before: pending_before,
         pending_fifo_backlog_after: last_backlog_after,
+        host_ticks,
         worker_ticks: worker_trace.ticks,
         worker_calls: delta.completed_calls,
         worker_spawns: delta.spawns_succeeded,

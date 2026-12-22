@@ -3,9 +3,10 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex};
 
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
-use oasis7_distfs::{
+use oasis7_cas::LocalCasStore;
+use oasis7_distfs_feedback::{
     FeedbackAppendRequest, FeedbackCreateRequest, FeedbackMutationReceipt, FeedbackStore,
-    FeedbackTombstoneRequest, LocalCasStore, build_feedback_announce_from_receipt,
+    FeedbackTombstoneRequest, build_feedback_announce_from_receipt,
 };
 use oasis7_proto::distributed_dht as proto_dht;
 use oasis7_proto::world_error::WorldError as ProtoWorldError;

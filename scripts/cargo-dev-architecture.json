@@ -3118,6 +3118,11 @@
           "name": "oasis7_game_client",
           "source": null,
           "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_game_client_formal",
+          "source": null,
+          "version": "0.1.0"
         }
       ],
       "forbidden": [
@@ -3189,6 +3194,113 @@
       ],
       "allows": [
         "Game Client -> Client Storage; real World integration belongs to Service"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "unit-tests"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "game-client-formal-pure",
+      "upstream": "doc/world-simulator/llm/agent-game-client-boundary.design.md#des-agc-001",
+      "roots": [
+        {
+          "name": "oasis7_game_client_formal",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_world_projection"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
+          "name": "oasis7_simulator"
+        },
+        {
+          "name": "oasis7_viewer"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_client_storage"
+        },
+        {
+          "name": "oasis7_custody_core"
+        },
+        {
+          "name": "oasis7_secure_envelope"
+        },
+        {
+          "name": "oasis7_observability"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "unit-tests",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "Formal Game Client -> pure L0 formal/BFT/API contracts only; no storage, custody, or runtime edges"
       ],
       "exceptions": [],
       "required_profiles": [
@@ -3345,6 +3457,9 @@
           "name": "oasis7_game_client"
         },
         {
+          "name": "oasis7_game_client_formal"
+        },
+        {
           "name": "oasis7_client_dev_test_tools"
         },
         {
@@ -3485,6 +3600,24 @@
         },
         {
           "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_client_storage"
+        },
+        {
+          "name": "oasis7_custody_core"
+        },
+        {
+          "name": "oasis7_private_fs"
+        },
+        {
+          "name": "oasis7_secure_envelope"
+        },
+        {
+          "name": "oasis7_observability"
         }
       ],
       "kinds": [
@@ -3526,7 +3659,7 @@
         }
       ],
       "allows": [
-        "Projection -> Game Client verification core and legal HTTP closure"
+        "Projection -> Formal Game Client verification core and legal HTTP closure without storage/custody edges"
       ],
       "exceptions": [],
       "required_profiles": [
@@ -3571,6 +3704,9 @@
         },
         {
           "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_game_client_formal"
         },
         {
           "name": "oasis7_client_dev_test_tools"
@@ -4290,6 +4426,9 @@
           "name": "oasis7_game_client"
         },
         {
+          "name": "oasis7_game_client_formal"
+        },
+        {
           "name": "oasis7_hosted_access"
         },
         {
@@ -4537,6 +4676,9 @@
         },
         {
           "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_game_client_formal"
         },
         {
           "name": "oasis7_hosted_access"
@@ -4797,10 +4939,16 @@
           "name": "oasis7_formal_bft"
         },
         {
+          "name": "oasis7_formal_execution"
+        },
+        {
           "name": "oasis7_formal_incremental"
         },
         {
           "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_game_client_formal"
         },
         {
           "name": "oasis7_hosted_access"
@@ -6130,6 +6278,9 @@
           "name": "oasis7_game_client"
         },
         {
+          "name": "oasis7_game_client_formal"
+        },
+        {
           "name": "oasis7_client_dev_test_tools"
         },
         {
@@ -6327,6 +6478,11 @@
       "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#formal-fixture-production-isolation",
       "roots": [
         {
+          "name": "oasis7_formal_execution",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
           "name": "oasis7_formal_protocol",
           "source": null,
           "version": "0.1.0"
@@ -6520,6 +6676,94 @@
         "lightweight",
         "wasm-default",
         "wasm-lightweight"
+      ]
+    },
+    {
+      "key": "node-distfs-umbrella-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#compile-topology-governance",
+      "roots": [
+        {
+          "name": "oasis7_node",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_node_replication",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
+          "name": "oasis7_distfs_replicated"
+        },
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_private_fs"
+        },
+        {
+          "name": "oasis7_wasm_build"
+        },
+        {
+          "name": "oasis7_wasm_materializer"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "default_test",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "P2P Node and Node Replication depend on L0 CAS and L1 DistFS Feedback without pulling oasis7_distfs or World Incremental/State (#10413)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "default_test"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
       ]
     }
   ],

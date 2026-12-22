@@ -191,34 +191,51 @@ where
             ctx.charge_work(3, size_of::<crate::ActionEnvelope>() as u64)?;
             Ok(())
         })?;
-        let (owner, grantee, grant) = match &selected.action {
+        let request = match &selected.action {
             Action::GrantDataAccess {
                 owner_agent_id,
                 grantee_agent_id,
-            } => (owner_agent_id.as_str(), grantee_agent_id.as_str(), true),
+            } => crate::world::data_permission_admission::DataPermissionRequest {
+                owner_agent_id: owner_agent_id.as_str(),
+                grantee_agent_id: grantee_agent_id.as_str(),
+                op: crate::world::data_permission_admission::DataPermissionOp::Grant,
+            },
             Action::RevokeDataAccess {
                 owner_agent_id,
                 grantee_agent_id,
-            } => (owner_agent_id.as_str(), grantee_agent_id.as_str(), false),
+            } => crate::world::data_permission_admission::DataPermissionRequest {
+                owner_agent_id: owner_agent_id.as_str(),
+                grantee_agent_id: grantee_agent_id.as_str(),
+                op: crate::world::data_permission_admission::DataPermissionOp::Revoke,
+            },
             _ => return Ok(None),
         };
         let id = front.original.id;
         let (body, writes) = self.contribute(|ctx| {
-            for actor in [owner, grantee] {
-                if !self.agents.build_actor_exists(actor, ctx)? {
-                    let reason = RejectReasonParts::AgentNotFound { agent_id: actor };
+            let mut read = PagedDataPermissionRead {
+                agents: &self.agents,
+                ctx,
+            };
+            let admitted = match crate::world::data_permission_admission::decide(&mut read, request)?
+            {
+                Ok(admitted) => admitted,
+                Err(crate::world::data_permission_admission::DataPermissionDenied::AgentNotFound(
+                    agent_id,
+                )) => {
+                    let reason = RejectReasonParts::AgentNotFound { agent_id };
                     return Ok((rejection(id, reason, maximum, ctx)?, None));
                 }
-            }
-            ctx.charge_work(1, (owner.len() + grantee.len()) as u64)?;
-            if owner == grantee {
-                let reason = if grant {
-                    "data access grant requires distinct owner and grantee"
-                } else {
-                    "data access revoke requires distinct owner and grantee"
-                };
-                return Ok((denied(id, reason, maximum, ctx)?, None));
-            }
+                Err(
+                    crate::world::data_permission_admission::DataPermissionDenied::DistinctActorsRequired(
+                        note,
+                    ),
+                ) => {
+                    return Ok((denied(id, note, maximum, ctx)?, None));
+                }
+            };
+            let owner = admitted.owner_agent_id;
+            let grantee = admitted.grantee_agent_id;
+            let grant = admitted.op.is_grant();
             let permission = self
                 .data_permissions
                 .prepare(owner, grantee, grant, maximum, ctx)?;
@@ -334,6 +351,26 @@ impl PermissionRows<'_> {
         }
         pay_projection(&state.data_access_permissions, &fields, ctx)?;
         Ok(Some(memory.retain(fields)))
+    }
+}
+
+struct PagedDataPermissionRead<'s, 'frame, 'ctx, 'c, C> {
+    agents: &'s super::agents::AgentRows<'frame>,
+    ctx: &'ctx mut ControlPageContext<'c, C>,
+}
+
+impl<C: FnMut() -> bool> crate::world::data_permission_admission::DataPermissionRead
+    for PagedDataPermissionRead<'_, '_, '_, '_, C>
+{
+    type Error = PagedActionError;
+
+    fn actor_exists(&mut self, actor: &str) -> Result<bool> {
+        self.agents.build_actor_exists(actor, self.ctx)
+    }
+
+    fn charge_distinct_check(&mut self, bytes: usize) -> Result<()> {
+        self.ctx.charge_work(1, bytes as u64)?;
+        Ok(())
     }
 }
 

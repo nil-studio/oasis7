@@ -26,7 +26,10 @@ fn writes() -> Vec<BusinessIndexNodeWriteV1> {
 #[test]
 fn pack_logical_hash_range_raw_compatibility_and_partial_link_retry() {
     let (dir, writes) = fixture();
-    assert!(persist_inner(&dir, &writes, Some(1)).is_err());
+    assert_pack_formal_err(
+        persist_inner(&dir, &writes, Some(1)),
+        "persist_inner(&dir, &writes, Some(1))",
+    );
     assert_eq!(fs::read_dir(dir.join(STAGING)).unwrap().count(), 0);
     assert!(dir.join(&writes[0].digest).exists());
     assert!(!dir.join(&writes[1].digest).exists());
@@ -69,17 +72,29 @@ fn pack_referenced_corruption_truncation_and_overflow_fail_closed() {
     let mut corrupt = original.clone();
     corrupt[HEADER] ^= 1;
     fs::write(&path, &corrupt).unwrap();
-    assert!(read_object(&path, &writes[0].digest).is_err());
+    assert_pack_formal_err(
+        read_object(&path, &writes[0].digest),
+        "read_object(&path, &writes[0].digest)",
+    );
     let mut overflow = original.clone();
     overflow[MAGIC.len() + 8..MAGIC.len() + 16].copy_from_slice(&u64::MAX.to_be_bytes());
     fs::write(&path, &overflow).unwrap();
-    assert!(read_object(&path, &writes[0].digest).is_err());
+    assert_pack_formal_err(
+        read_object(&path, &writes[0].digest),
+        "read_object(&path, &writes[0].digest)",
+    );
     fs::write(&path, &original[..HEADER - 1]).unwrap();
-    assert!(read_object(&path, &writes[0].digest).is_err());
+    assert_pack_formal_err(
+        read_object(&path, &writes[0].digest),
+        "read_object(&path, &writes[0].digest)",
+    );
     fs::write(&path, &original).unwrap();
     let absent = blake3::hash(b"absent object").to_hex().to_string();
     fs::hard_link(&path, dir.join(&absent)).unwrap();
-    assert!(read_object(&dir.join(&absent), &absent).is_err());
+    assert_pack_formal_err(
+        read_object(&dir.join(&absent), &absent),
+        "read_object(&dir.join(&absent), &absent)",
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::{PermissionsExt, symlink};
@@ -89,7 +104,10 @@ fn pack_referenced_corruption_truncation_and_overflow_fail_closed() {
         );
         let link = dir.join("symlink");
         symlink(&path, &link).unwrap();
-        assert!(read_object(&link, &writes[0].digest).is_err());
+        assert_pack_formal_err(
+            read_object(&link, &writes[0].digest),
+            "read_object(&link, &writes[0].digest)",
+        );
     }
     fs::remove_dir_all(dir).unwrap();
 }
@@ -112,7 +130,7 @@ fn abandoned_staging_restart_cleanup_retains_logical_digest_links() {
         );
     }
     fs::write(staging.join("operator-file"), b"preserve").unwrap();
-    assert!(cleanup_staging_locked(&dir).is_err());
+    assert_pack_formal_err(cleanup_staging_locked(&dir), "cleanup_staging_locked(&dir)");
     assert!(staging.join("operator-file").exists());
     fs::remove_dir_all(dir).unwrap();
 }
@@ -184,7 +202,10 @@ fn pack_durable_boundary_sigkill_reopen_cleanup() {
         drop(lock);
     }
     let lock = acquire();
-    assert!(persist_inner(&dir, &writes, Some(0)).is_err());
+    assert_pack_formal_err(
+        persist_inner(&dir, &writes, Some(0)),
+        "persist_inner(&dir, &writes, Some(0))",
+    );
     assert_eq!(fs::read_dir(dir.join(STAGING)).unwrap().count(), 0);
     persist(&dir, &writes).unwrap();
     assert!(
@@ -230,7 +251,10 @@ fn registered_readback_syncs_pack_once_but_checks_every_logical_object() {
     let len = file.metadata().unwrap().len();
     file.seek(SeekFrom::Start(len - 1)).unwrap();
     file.write_all(&[0xff]).unwrap();
-    assert!(read_object_durable_once(&path, &second.digest, &markers).is_err());
+    assert_pack_formal_err(
+        read_object_durable_once(&path, &second.digest, &markers),
+        "read_object_durable_once(&path, &second.digest, &markers)",
+    );
     fs::remove_file(&path).unwrap();
     assert!(
         read_object_durable_once(&path, &second.digest, &markers)
@@ -238,7 +262,10 @@ fn registered_readback_syncs_pack_once_but_checks_every_logical_object() {
             .is_none()
     );
     std::os::unix::fs::symlink(dir.join(&first.digest), &path).unwrap();
-    assert!(read_object_durable_once(&path, &second.digest, &markers).is_err());
+    assert_pack_formal_err(
+        read_object_durable_once(&path, &second.digest, &markers),
+        "read_object_durable_once(&path, &second.digest, &markers)",
+    );
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -260,7 +287,10 @@ fn registered_readback_rejects_other_uid_writable_cas_even_with_valid_hash() {
         bytes
     );
     fs::set_permissions(&path, fs::Permissions::from_mode(0o664)).unwrap();
-    assert!(read_object_durable_once(&path, &id, &markers).is_err());
+    assert_pack_formal_err(
+        read_object_durable_once(&path, &id, &markers),
+        "read_object_durable_once(&path, &id, &markers)",
+    );
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -291,4 +321,20 @@ fn retry_registers_durable_objects_after_interrupted_retention_publication() {
     assert_eq!(ids, vec![first.digest.clone()]);
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(other).unwrap();
+}
+
+fn assert_pack_formal_err<T>(result: Result<T, FormalError>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected business pack FormalError ({context}), got Ok");
+    };
+    match err {
+        FormalError::Invalid(msg)
+        | FormalError::Conflict(msg)
+        | FormalError::Rollback(msg)
+        | FormalError::HistoryUnavailable(msg)
+        | FormalError::Io(msg) => {
+            assert!(!msg.is_empty(), "{context}: empty FormalError message");
+        }
+        FormalError::FencingUnproven | FormalError::IssuerUnproven => {}
+    }
 }

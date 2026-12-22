@@ -48,7 +48,7 @@ for scenario_id in ids:
 PY
 ```
 
-将输出逐项与[场景目录](asteroid-scenario-content-delivery.design.md#scenario-content-catalog)比较，再读 [scenario.rs](../../../crates/oasis7_simulator/src/scenario.rs)、[init.rs](../../../crates/oasis7_simulator/src/init.rs) 和 [types.rs](../../../crates/oasis7_simulator/src/types.rs)补齐未显式字段。判据是四个 ID/源对应，seed/offset/chunks/spacing、origin、普通地点、Agent 和库存说明一致，设施/视觉实体没有被想当然补入。SHA-256 只标识这一文件，不证明程序编译包含它或任何世界已消费它。
+将输出逐项与[场景目录](asteroid-scenario-content-delivery.design.md#scenario-content-catalog)比较，再读 [scenario.rs](../../../crates/oasis7_simulator/src/scenario.rs)、[init.rs][r1] 和 [types.rs][r2]补齐未显式字段。判据是四个 ID/源对应，seed/offset/chunks/spacing、origin、普通地点、Agent 和库存说明一致，设施/视觉实体没有被想当然补入。SHA-256 只标识这一文件，不证明程序编译包含它或任何世界已消费它。
 
 `region-*` 应按普通地点解释，不能补成阵营/资源授权；detail 的零 Agent 只用于对应 Simulator 初态。发现文档与源不符先核原 authority：目录错修目录，规则或实现冲突交原 owner；不通过修改源数据去迎合目录。
 
@@ -59,13 +59,13 @@ PY
 
 | 检查对象 | 静态输入与操作 | 实际生成/验收时追加的材料与判据 |
 | --- | --- | --- |
-| 世界尺寸与生成默认值 | 读 [world_geometry.rs](../../../crates/oasis7_domain_types/src/world_geometry.rs)与[WorldConfig 默认值](../../../crates/oasis7_simulator/src/world_model_config.rs)，确认实际调用者使用何配置 | 保存完整有效 config 及程序版本；索引 chunks 与已生成 chunks 分别计数。 |
+| 世界尺寸与生成默认值 | 读 [world_geometry.rs](../../../crates/oasis7_domain_types/src/world_geometry.rs)与[WorldConfig 默认值][r3]，确认实际调用者使用何配置 | 保存完整有效 config 及程序版本；索引 chunks 与已生成 chunks 分别计数。 |
 | seed 与普通地点 | 读 `WorldScenarioSpec::into_init_config`；确认 override 在生成地点前完成，普通地点使用同一有效 seed | 比较 region ID、位置及普通 profile；显式 `WorldInitConfig.locations` 按原合同保留坐标，不误称重新按 seed 生成。 |
 | fragment 输入 | 读 seed/offset、spacing override 与 bootstrap sanitization | 记录有效 fragment 根、完整配置及实际调用顺序；不能以 spec `config` 代替未显式默认值。 |
 | 实际生成范围 | 追 `build_world_model` 的 seed positions → bootstrap → Agent positions | 逐项列出实际生成 chunk 及来源，核每个显式 bootstrap 被处理；bootstrap 列表不能当总数量。 |
 | 内容保留 | 读初始 `model.locations/agents/power_plants` | 按四场景逐项核 origin、region/Agent、资源初值、fragment/profile/budget；detail 核四个指定 chunks、无 origin、Agent=0。 |
 
-可复用 [init.rs 测试源](../../../crates/oasis7_simulator/src/tests/init.rs)中的 `scenario_templates_build_models`、`scenarios_are_stable`、`scenario_asteroid_fragment_min_spacing_overrides_world_config` 和四个场景专用测试：
+可复用 [init.rs 测试源][r4]中的 `scenario_templates_build_models`、`scenarios_are_stable`、`scenario_asteroid_fragment_min_spacing_overrides_world_config` 和四个场景专用测试：
 
 - `asteroid_fragment_bootstrap_seeds_fragments_and_resources`
 - `asteroid_fragment_twin_region_bootstrap_seeds_fragments_and_regions`
@@ -77,27 +77,27 @@ PY
 <a id="asc-material"></a>
 ## 4. ASC-MATERIAL：具体材质与组成
 
-1. 读 [types.rs](../../../crates/oasis7_simulator/src/types.rs) 的 `MaterialKind/LocationProfile` 与 [fragment_physics.rs](../../../crates/oasis7_simulator/src/fragment_physics.rs) 的 `material_compounds`；逐行核对设计五类组成方向，精确数值以源为准。
-2. 读 [world_model_config.rs](../../../crates/oasis7_simulator/src/world_model_config.rs) 的默认分布与权重；核四 JSON 没有选择另一个 distribution profile。若实际调用方改变 WorldConfig，以其有效配置为准，不能继续引用默认 uniform 代表该候选。
+1. 读 [types.rs][r2] 的 `MaterialKind/LocationProfile` 与 [fragment_physics.rs](../../../crates/oasis7_simulator/src/fragment_physics.rs) 的 `material_compounds`；逐行核对设计五类组成方向，精确数值以源为准。
+2. 读 [world_model_config.rs][r3] 的默认分布与权重；核四 JSON 没有选择另一个 distribution profile。若实际调用方改变 WorldConfig，以其有效配置为准，不能继续引用默认 uniform 代表该候选。
 3. 实际候选检查时，选真实 frag，保存其 ID、位置、`LocationProfile` 和 `fragment_profile`；从生成调用追合成与截断后的 profile。普通 region 只有默认 `LocationProfile` 时，不补造 block/compound 内容。
 
-通过判据为解释与所选实际 profile 同源，不把采样权重当实测比例，不用材质名推出安全路线、工业材料或配方收益。现有 `chunk_generated_fragments_include_fragment_profile` 位于 [init 测试源](../../../crates/oasis7_simulator/src/tests/init.rs)，只覆盖该 fixture 的 profile/预算相关断言；其他材质分布、物理边界、视觉品质按实际变化另选原测试或专业验收，不由该名称代签。
+通过判据为解释与所选实际 profile 同源，不把采样权重当实测比例，不用材质名推出安全路线、工业材料或配方收益。现有 `chunk_generated_fragments_include_fragment_profile` 位于 [init 测试源][r4]，只覆盖该 fixture 的 profile/预算相关断言；其他材质分布、物理边界、视觉品质按实际变化另选原测试或专业验收，不由该名称代签。
 
 <a id="asc-quantity"></a>
 ## 5. ASC-QUANTITY：资源作用域与数量
 
 在所选真实初始模型或 snapshot 中定位一个 frag 及其所属 chunk，分别读取 `fragment_budget.total_by_element_g`、`remaining_by_element_g`、所属 `chunk_resource_budgets` 的同名字段、地点和 Agent 的 `ResourceStock`。记录这些值对应的对象、作用域和 snapshot；沿[原预算合同](chunked-fragment-generation.prd.md#chunk-budget-contract)核对，而不是重新生成后拿初始 total 代替当前 remaining。
 
-纯静态审读追 [generate_chunk_fragments](../../../crates/oasis7_simulator/src/init.rs)的 profile 截断→budget→fragment 写入→chunk 累计，确认设计没有把普通 region 当资源预算。实际资源变更验证可按原 `consume_fragment_resource_keeps_fragment_and_chunk_conservation` 测试源及 [UWS 资源预算方法](../../../testing-manual.md#uws-v-resource-budget)选择范围；两者定义存在不表示本轮执行。
+纯静态审读追 [generate_chunk_fragments][r1]的 profile 截断→budget→fragment 写入→chunk 累计，确认设计没有把普通 region 当资源预算。实际资源变更验证可按原 `consume_fragment_resource_keeps_fragment_and_chunk_conservation` 测试源及 [UWS 资源预算方法](../../../testing-manual.md#uws-v-resource-budget)选择范围；两者定义存在不表示本轮执行。
 
 通过判据是当前来源/数量可追到正确对象，其他库存没有替代当前预算。边界中心归属疑点仍沿原专业设计处理；缺预算、错 chunk、已消耗后用重生成初值、或把 Metal 直接记成工业 `iron_ore` 均不能判同源通过。自然资源到工业输入的实际交付继续使用[工业初态手册](../../game/gameplay/industrial-native-content-delivery.manual.md#ic-initial-state)。
 
 <a id="asc-spawn"></a>
 ## 6. ASC-SPAWN：出生候选、坐标与失败
 
-读 [init.rs](../../../crates/oasis7_simulator/src/init.rs) 与 [frag_spawn.rs](../../../crates/oasis7_simulator/src/frag_spawn.rs)，核所选场景的 Agent 数、有效 seed、候选集合排序、选中 `location_id`、frag 半径和最终坐标。实际验证同时保存地点中心和 Agent 坐标，不能只记录“在某 frag”。detail 的零 Agent 是有效内容，不给它补一个出生点再称原样通过。
+读 [init.rs][r1] 与 [frag_spawn.rs](../../../crates/oasis7_simulator/src/frag_spawn.rs)，核所选场景的 Agent 数、有效 seed、候选集合排序、选中 `location_id`、frag 半径和最终坐标。实际验证同时保存地点中心和 Agent 坐标，不能只记录“在某 frag”。detail 的零 Agent 是有效内容，不给它补一个出生点再称原样通过。
 
-[init_agent_frag_spawn.rs](../../../crates/oasis7_simulator/src/tests/init_agent_frag_spawn.rs) 的 `agents_prefer_fragment_spawn_locations_when_fragments_exist` 仅检查 frag 前缀；`fragment_spawn_positions_stand_off_above_surface` 检查 x/y 相同、z 更高、间距 `2000..5100 cm` 和空间内。这些不能证明精确 5000cm、20m/中心两个 fallback 全分支、一般碰撞避让或全部 seed 确定性。`init_is_deterministic_with_seed` 和 `init_requires_spawn_location` 在 [init 测试源](../../../crates/oasis7_simulator/src/tests/init.rs)，各自只覆盖原 fixture 的模型重复构建与无候选错误。
+[init_agent_frag_spawn.rs](../../../crates/oasis7_simulator/src/tests/init_agent_frag_spawn.rs) 的 `agents_prefer_fragment_spawn_locations_when_fragments_exist` 仅检查 frag 前缀；`fragment_spawn_positions_stand_off_above_surface` 检查 x/y 相同、z 更高、间距 `2000..5100 cm` 和空间内。这些不能证明精确 5000cm、20m/中心两个 fallback 全分支、一般碰撞避让或全部 seed 确定性。`init_is_deterministic_with_seed` 和 `init_requires_spawn_location` 在 [init 测试源][r4]，各自只覆盖原 fixture 的模型重复构建与无候选错误。
 
 需要扩展站位行为声明时按原[出生验证映射](agent-frag-initial-spawn-position.design.md#fsp-verification)准备匹配输入和独立观察，不把 planned 分支说成现有测试。初始化失败则保留具体错误并修正输入/实现；不能忽略错误交付部分模型。Viewer 是否保留偏移及玩家能否辨认分别交原 Viewer/QA 验证。
 
@@ -191,3 +191,8 @@ CLI 测试源为 [oasis7_init_demo.rs](../../../crates/oasis7_simulator/tests/oa
 按[设计的复杂度类别](asteroid-scenario-content-delivery.design.md#production-scope-and-cost)选择与实际变化相符的样本，记录选用原因、目标入口/品质、实际数量和未覆盖差异。使用原制作 PR 或已有记录，分别填写首次工具准备、内容编辑、重建/导入、审读、目标环境验证及返工的人时；等待依赖另记日历时间，避免重复计费。
 
 已有样本足以覆盖同类型重复制作时可以复用，说明适用的源/工具/消费者与品质范围。只有一次精调、静态目录输出或生成成功时，不给出批量产能结论；跨算法、正式世界、UI 或玩法变化需另核复杂度。估算标明依据与区间，缺实际样本保留未评估，不把四个 JSON 数量换算成人力、工期或全游戏完成度。
+
+[r1]: ../../../crates/oasis7_simulator/src/init.rs
+[r2]: ../../../crates/oasis7_simulator/src/types.rs
+[r3]: ../../../crates/oasis7_simulator/src/world_model_config.rs
+[r4]: ../../../crates/oasis7_simulator/src/tests/init.rs

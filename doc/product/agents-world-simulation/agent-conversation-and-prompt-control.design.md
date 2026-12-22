@@ -9,9 +9,9 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：2026-09-13
-- 专业域权威：[`world-simulator` 专业 PRD](../../world-simulator/prd.md)、[`Viewer 手册`](../../world-simulator/viewer/viewer-manual.manual.md)
+- 专业域权威：[`world-simulator` 专业 PRD][r1]、[`Viewer 手册`][r2]
 
-本文定义跨 surface 的产品交互设计，不冻结特定前端组件布局或实现字段。当前可用入口、鉴权、协议和操作步骤以 [`Viewer 手册`](../../world-simulator/viewer/viewer-manual.manual.md) 与 [`world-simulator` 专业 PRD](../../world-simulator/prd.md) 为准。
+本文定义跨 surface 的产品交互设计，不冻结特定前端组件布局或实现字段。当前可用入口、鉴权、协议和操作步骤以 [`Viewer 手册`][r2] 与 [`world-simulator` 专业 PRD][r1] 为准。
 
 ## 1. 设计原则
 
@@ -134,3 +134,6 @@ This design delegates product requirements and acceptance semantics to its paire
 |  | [AC-6](agent-conversation-and-prompt-control.prd.md#ac-6) |
 |  | [AC-7](agent-conversation-and-prompt-control.prd.md#ac-7) |
 |  | [AC-8](agent-conversation-and-prompt-control.prd.md#ac-8) |
+
+[r1]: ../../world-simulator/prd.md
+[r2]: ../../world-simulator/viewer/viewer-manual.manual.md

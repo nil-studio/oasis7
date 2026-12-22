@@ -7,7 +7,7 @@
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - Last reviewed：`2026-12-17`
-- 专业域权威：[`doc/world-runtime/prd.md`](../../world-runtime/prd.md)、[`doc/p2p/prd.md`](../../p2p/prd.md)、[`doc/testing/prd.md`](../../testing/prd.md)、Agent 与入口/Viewer 的 [`doc/world-simulator/prd.md`](../../world-simulator/prd.md)；入口动作的具体跨表面契约见 [`客户端启动器跨表面受控动作契约`](../../world-simulator/launcher/game-client-launcher-cross-surface-action-parity.prd.md)
+- 专业域权威：[`doc/world-runtime/prd.md`][r1]、[`doc/p2p/prd.md`][r2]、[`doc/testing/prd.md`][r3]、Agent 与入口/Viewer 的 [`doc/world-simulator/prd.md`][r6]；入口动作的具体跨表面契约见 [`客户端启动器跨表面受控动作契约`][r8]
 
 本文定义基础设施内部的确定性世界执行层。该层按适用运行阶段位于受控单权威持久提交层（Stage S1）或分布式共识底层（Stage S2 / M5）之上，接收已签名意图、在版本化规则边界内确定性执行/重执行、提交已最终化结果，并向游戏、Agent 与玩家入口提供稳定协议；不定义这些消费者的规则、行为或界面。
 
@@ -205,7 +205,7 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；唯一要求声明：[
 | 未决问题 / 影响 | 决策 role 与所需信息 | 解决触发与临时边界 |
 | --- | --- | --- |
 | DWE-001 的同输入/父状态/版本重执行和原子拒绝、DWE-002/003 的待决持久化、恢复重审及互斥胜者由哪些真实设计条款承担？ | runtime、P2P、消费者 owner 与 QA；需要技术接受条款、状态/原子边界及竞态、独立 intent、消费者场景 | 专业设计与验证场景获批准后回链；此前工业状态锚点或单节点成功不构成通用承接及组合证据 |
-| DWE-004 的组合设计已有直接承接，实际激活、恢复和消费者证据何时完整？ | runtime、适用 WASM/模块 owner、P2P、消费者 owner 与 QA；按 [Runtime 组合](../../world-runtime/design.md#runtime-version-design)及 [GWSC 方法][dwe-ref-1]完成真实接线与同候选 full 运行 | 当前为实现/验证剩余；缺证或冲突阻断受影响执行/恢复，未知先查原决定，不回溯选版、不静默翻译；设计可定位不替代实际原件 |
+| DWE-004 的组合设计已有直接承接，实际激活、恢复和消费者证据何时完整？ | runtime、适用 WASM/模块 owner、P2P、消费者 owner 与 QA；按 [Runtime 组合][r9]及 [GWSC 方法][dwe-ref-1]完成真实接线与同候选 full 运行 | 当前为实现/验证剩余；缺证或冲突阻断受影响执行/恢复，未知先查原决定，不回溯选版、不静默翻译；设计可定位不替代实际原件 |
 | DWE-001 的 required 局部检查与 SC-4 的 full 组合证据如何区分？ | runtime/P2P 与 QA；需要全部活动验证者及 replay 的适用范围和证据身份 | 验证设计明确范围后确认；局部检查不能代签组合条件，DWE-004/DE-4 仍按 full 验收 |
 
 问题的历史接收来源为[已关闭的文档迁移协调任务 #3935](https://github.com/nil-studio/oasis7/issues/3935)，不恢复其当前义务。任务、依赖和解决进度由 Git、PR 与实际 CI 记录维护，本表不维护第二台账。下面的“验证证据”导航描述不表示测试已接入或已执行，准确专业设计及验证回链尚须复核。
@@ -215,14 +215,14 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；唯一要求声明：[
 [`Agent 消费`](../../world-simulator/llm/continuous-agent-harness.prd.md#harness-infrastructure-consumer-matrix)、[`Agent join`](../../world-simulator/llm/continuous-agent-harness.design.md#harness-infrastructure-evidence-join)、[`Viewer 读回`](../../world-simulator/viewer/viewer-control-plane-split-live-playback.prd.md#viewer-infrastructure-readback-contract)、[`Viewer 捕获`](../../world-simulator/viewer/viewer-manual.manual.md#viewer-infrastructure-capture-receiver)、[`Viewer join`](../../world-simulator/viewer/viewer-control-plane-split-live-playback.design.md#viewer-infrastructure-evidence-join)接收跨读面结果；[equal-version MIG-01](../../testing/prd.md#qa-infrastructure-equal-version-negative)仅是已合并 H3 设计下 shape-valid `1→1` 的 planned/unexecuted semantic negative，预期拒绝、保持旧状态及零部分效果。它不代替四组 DWE、DE 或根 SC 的完整回链。
 
 <a id="dwe-trace-defaults"></a>
-> **表注（共同专业权威与 QA 证据约束）：** 下表四行均共同依托 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix)、[`doc/p2p/prd.md`][r2]、[`doc/testing/prd.md`][r3]、Agent 与入口/Viewer 的 [`doc/world-simulator/prd.md`][r6] 及 [`客户端启动器跨表面受控动作契约`](../../world-simulator/launcher/game-client-launcher-cross-surface-action-parity.prd.md)（其中 `REQ-DWE-001`～`003` 另共同联合 [`GWSC 负向矩阵`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-qa-negative-matrix) 与 [`GWSC 运行场景`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-runtime-scenarios)）；`验证证据` 列各 QA 场景族均指向 [`QA 场景`](../../testing/prd.md#qa-infrastructure-scene-families)，并统一由 [`QA 方法`](../../testing/design.md#qa-infrastructure-evidence-method) 与 [`环境与 verdict`](../../testing/prd.md#qa-infrastructure-tier-boundaries) 固定同候选 oracle/artifact/环境及未证明边界（原正文验收条件全部保留，链接不是执行证明）。
+> **表注（共同专业权威与 QA 证据约束）：** 下表四行均共同依托 [`doc/world-runtime/prd.md`](../../world-runtime/prd.md#industrial-execution-status-and-authority-matrix)、[`doc/p2p/prd.md`][r2]、[`doc/testing/prd.md`][r3]、Agent 与入口/Viewer 的 [`doc/world-simulator/prd.md`][r6] 及 [`客户端启动器跨表面受控动作契约`][r8]（其中 `REQ-DWE-001`～`003` 另共同联合 [`GWSC 负向矩阵`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-qa-negative-matrix) 与 [`GWSC 运行场景`](../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-runtime-scenarios)）；`验证证据` 列各 QA 场景族均指向 [`QA 场景`](../../testing/prd.md#qa-infrastructure-scene-families)，并统一由 [`QA 方法`](../../testing/design.md#qa-infrastructure-evidence-method) 与 [`环境与 verdict`](../../testing/prd.md#qa-infrastructure-tier-boundaries) 固定同候选 oracle/artifact/环境及未证明边界（原正文验收条件全部保留，链接不是执行证明）。
 
 | REQ / AC | 专业 owner | 专业权威 | 验证证据 | 测试层级 |
 | --- | --- | --- | --- | --- |
 | [REQ-DWE-001](#req-dwe-001) / [AC-DWE-001](#ac-dwe-001) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-deterministic-design)、[实例命令设计与目标验证][r7]（联合表注共同权威与 `GWSC` 双场景） | `V-EXECUTION`，独立承接 DE-1（同表注 QA 约束） | `test_tier_required` |
 | [REQ-DWE-002](#req-dwe-002) / [AC-DWE-002](#ac-dwe-002) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-pending-design)（联合表注共同权威与 `GWSC` 双场景） | `V-EXECUTION / V-CONSUMER`，独立承接 DE-2 无效果待决（同表注 QA 约束） | `test_tier_required` |
 | [REQ-DWE-003](#req-dwe-003) / [AC-DWE-003](#ac-dwe-003) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-lineage-design)（联合表注共同权威与 `GWSC` 双场景） | `V-EXECUTION / V-CONSUMER`，独立承接 DE-2 互斥 lineage（同表注 QA 约束） | `test_tier_required` |
-| [REQ-DWE-004](#req-dwe-004) / [AC-DWE-004](#ac-dwe-004) | `producer_system_designer` | [`runtime 设计`](../../world-runtime/design.md#runtime-version-design)、[GWSC 激活组合方法][dwe-ref-1]（联合表注共同权威） | `V-EXECUTION / V-CONSUMER`，独立承接 DE-4 与 DE-3 历史连续性（同表注 QA 约束） | `test_tier_full` |
+| [REQ-DWE-004](#req-dwe-004) / [AC-DWE-004](#ac-dwe-004) | `producer_system_designer` | [`runtime 设计`][r9]、[GWSC 激活组合方法][dwe-ref-1]（联合表注共同权威） | `V-EXECUTION / V-CONSUMER`，独立承接 DE-4 与 DE-3 历史连续性（同表注 QA 约束） | `test_tier_full` |
 
 [dwe-ref-1]: ../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-activation-combination
 [dwe-ref-2]: ../../testing/longrun/game-world-state-sync-commit-closure-2026-06-26.design.md#sr2-pending-lineage-combination
@@ -236,3 +236,5 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；唯一要求声明：[
 [r6]: ../../world-simulator/prd.md
 [d1]: #dwe-review-env
 [r7]: ../../world-runtime/design.md#module-instance-command-design
+[r8]: ../../world-simulator/launcher/game-client-launcher-cross-surface-action-parity.prd.md
+[r9]: ../../world-runtime/design.md#runtime-version-design

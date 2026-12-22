@@ -442,7 +442,7 @@ fn test_execution_checkpoint_bundle(
         execution_state_root: execution_state_root.to_string(),
         manifest_json: br#"{"test":"manifest"}"#.to_vec(),
         blobs: vec![NodeExecutionCheckpointBlob {
-            content_hash: oasis7_distfs::blake3_hex(snapshot_bytes.as_slice()),
+            content_hash: oasis7_cas::blake3_hex(snapshot_bytes.as_slice()),
             bytes: snapshot_bytes,
         }],
     }
@@ -533,7 +533,7 @@ fn provider_rate_limit_checkpoint_fixture(
         execution_block_hash.as_str(),
         execution_state_root.as_str(),
     );
-    let manifest_hash = oasis7_distfs::blake3_hex(checkpoint_bundle.manifest_json.as_slice());
+    let manifest_hash = oasis7_cas::blake3_hex(checkpoint_bundle.manifest_json.as_slice());
     let message = replication_a
         .build_local_commit_message_with_checkpoint(
             "node-a",
@@ -1024,11 +1024,11 @@ fn observer_gap_sync_continues_checkpoint_candidates_after_protocol_or_dht_head_
         let mut blobs = network_impl.blobs.lock().expect("lock blobs");
         blobs.insert(message.record.content_hash.clone(), message.payload.clone());
         blobs.insert(
-            oasis7_distfs::blake3_hex(message.payload.as_slice()),
+            oasis7_cas::blake3_hex(message.payload.as_slice()),
             message.payload.clone(),
         );
         blobs.insert(
-            oasis7_distfs::blake3_hex(checkpoint_bundle.manifest_json.as_slice()),
+            oasis7_cas::blake3_hex(checkpoint_bundle.manifest_json.as_slice()),
             checkpoint_bundle.manifest_json.clone(),
         );
         for blob in &checkpoint_bundle.blobs {

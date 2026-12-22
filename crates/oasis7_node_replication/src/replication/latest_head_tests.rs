@@ -75,14 +75,14 @@ fn startup_reconciles_stale_latest_head_index_before_fetch_head() {
     std::fs::create_dir_all(&index_dir).expect("create latest-head index directory");
     let index_path = index_dir.join(format!(
         "{}.json",
-        oasis7_distfs::blake3_hex(world_id.as_bytes())
+        oasis7_cas::blake3_hex(world_id.as_bytes())
     ));
     let stale_index = serde_json::json!({
         "schema": 1,
         "world_id": world_id,
         "height": 1,
         "record_content_hash": first.record.content_hash,
-        "message_hash": oasis7_distfs::blake3_hex(&first_bytes),
+        "message_hash": oasis7_cas::blake3_hex(&first_bytes),
     });
     std::fs::write(
         &index_path,
@@ -136,7 +136,7 @@ fn persist_commit_message_rejects_same_height_hot_or_cold_binding_without_index(
 
         let index_path = dir.join("replication_commit_heads").join(format!(
             "{}.json",
-            oasis7_distfs::blake3_hex(world_id.as_bytes())
+            oasis7_cas::blake3_hex(world_id.as_bytes())
         ));
         std::fs::remove_file(&index_path).expect("remove latest-head index");
         let replacement = signed_remote_message(143, world_id.as_str(), "node-b", 1);
@@ -175,14 +175,14 @@ fn startup_reconstructs_missing_world_index_in_shared_replication_root() {
     std::fs::create_dir_all(&index_dir).expect("create latest-head index directory");
     let index_path = index_dir.join(format!(
         "{}.json",
-        oasis7_distfs::blake3_hex(world_a.as_bytes())
+        oasis7_cas::blake3_hex(world_a.as_bytes())
     ));
     let index = serde_json::json!({
         "schema": 1,
         "world_id": world_a,
         "height": 1,
         "record_content_hash": first_a.record.content_hash,
-        "message_hash": oasis7_distfs::blake3_hex(&first_a_bytes),
+        "message_hash": oasis7_cas::blake3_hex(&first_a_bytes),
     });
     std::fs::write(
         &index_path,
@@ -198,7 +198,7 @@ fn startup_reconstructs_missing_world_index_in_shared_replication_root() {
     let _runtime = ReplicationRuntime::new(&config, "node-a").expect("startup runtime");
     let world_b_index_path = index_dir.join(format!(
         "{}.json",
-        oasis7_distfs::blake3_hex(world_b.as_bytes())
+        oasis7_cas::blake3_hex(world_b.as_bytes())
     ));
     assert!(
         world_b_index_path.exists(),
@@ -262,7 +262,7 @@ fn startup_reconstructs_missing_lower_world_index_when_other_world_covers_latest
     let index_dir = dir.join("replication_commit_heads");
     let world_b_index_path = index_dir.join(format!(
         "{}.json",
-        oasis7_distfs::blake3_hex(world_b.as_bytes())
+        oasis7_cas::blake3_hex(world_b.as_bytes())
     ));
     std::fs::remove_file(&world_b_index_path).expect("remove lower-world index");
 

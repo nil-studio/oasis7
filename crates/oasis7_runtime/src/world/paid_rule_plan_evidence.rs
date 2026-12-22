@@ -249,9 +249,8 @@ where
         let floor = self.work_floor();
         self.control
             .with_io(|_, _, _, ctx| {
-                ctx.with_protected_budget(floor, |r| r.charge_work(visits, bytes))
+                ctx.with_protected_work(floor, |r| r.charge_work(visits, bytes))
             })
-            .map(|((), _)| ())
             .inspect_err(|_| {
                 self.poisoned = true;
             })
@@ -267,9 +266,8 @@ where
         let floor = self.work_floor();
         self.control
             .with_io(|_, _, _, ctx| {
-                ctx.with_protected_budget(floor, |r| r.charge_work_at_depth(visits, bytes, depth))
+                ctx.with_protected_work(floor, |r| r.charge_work_at_depth(visits, bytes, depth))
             })
-            .map(|((), _)| ())
             .inspect_err(|_| {
                 self.poisoned = true;
             })
@@ -279,8 +277,8 @@ where
         self.ensure_healthy()?;
         let floor = self.work_floor();
         self.control
-            .with_io(|_, _, _, ctx| ctx.with_protected_budget(floor, |r| r.reserve_ordinary(bytes)))
-            .map(|(res, _)| res.downgrade())
+            .with_io(|_, _, _, ctx| ctx.with_protected_work(floor, |r| r.reserve_ordinary(bytes)))
+            .map(OrdinaryReservation::downgrade)
             .inspect_err(|_| {
                 self.poisoned = true;
             })

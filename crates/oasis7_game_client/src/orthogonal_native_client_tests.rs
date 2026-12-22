@@ -202,6 +202,7 @@ impl Fixture {
                     (
                         ControlKind::Resume,
                         ControlResult::Resume(ResumeResult {
+                            closed_epoch: None,
                             actor_pubkey: self.cert.actor_id,
                             session_epoch: r.requested_session_epoch,
                             last_committed_seq: if current_new {

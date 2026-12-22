@@ -44,6 +44,19 @@ pub(crate) enum BlobRoute {
 }
 
 impl BlobRoute {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn is_control(self) -> bool {
+        matches!(
+            self,
+            Self::Resume
+                | Self::Intent
+                | Self::Register
+                | Self::Revoke
+                | Self::Authority
+                | Self::View
+        )
+    }
+
     pub(super) fn from_token(token: &[u8]) -> Self {
         if token == PRESIGN_PATH.as_bytes() {
             return Self::Presign;

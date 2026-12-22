@@ -27,6 +27,8 @@ use super::{
     factory_depreciation::{FactoryDepreciationRoute, TickBeforeFifo},
     rule_frame::TickRulePrefix,
 };
+#[cfg(any(test, feature = "test-support"))]
+use crate::world::paged_actions::commands::authorization::tick::rule_plan_bench::host;
 use crate::{
     DomainEvent,
     world::{
@@ -274,6 +276,8 @@ where
         if group.nodes.len() != proj.nodes.len() {
             return Err(bad(PortError::InvalidData));
         }
+        #[cfg(any(test, feature = "test-support"))]
+        let recheck = host::span(|t| &mut t.recheck_ns);
         // Re-verify every node in `group` against the live `ModuleReadView` prior
         // to freezing `source`, including when the group freezes zero rows.
         self.frame
@@ -301,6 +305,8 @@ where
                 _ => bad(PortError::Refused),
             })?;
 
+        #[cfg(any(test, feature = "test-support"))]
+        drop(recheck);
         self.frame
             .compute_rule_candidate_read_point(self.domain, self.maximum)
             .map_err(|e| match e {
@@ -316,6 +322,8 @@ where
         max_rows: usize,
         max_columns: usize,
     ) -> Result<FrozenRows, PortError> {
+        #[cfg(any(test, feature = "test-support"))]
+        let _freeze = host::span(|t| &mut t.freeze_ns);
         self.domain
             .freeze_group(self.frame, binding, source, max_rows, max_columns)
     }
@@ -326,6 +334,8 @@ where
         sink: &RuleDescriptorRefV1,
         rows: &FrozenRows,
     ) -> Result<(), PortError> {
+        #[cfg(any(test, feature = "test-support"))]
+        let _stage = host::span(|t| &mut t.stage_ns);
         self.domain
             .stage_terminal(self.frame, binding, sink, rows, self.maximum)
     }
@@ -450,6 +460,8 @@ where
     where
         D: RuntimeRuleDomainPort<R, W, C>,
     {
+        #[cfg(any(test, feature = "test-support"))]
+        let _point = host::span(|t| &mut t.read_point_ns);
         let prefix_root = self.prefix_state_root(maximum)?;
         let private_events = self
             .commands
@@ -737,6 +749,8 @@ where
             }
         };
 
+        #[cfg(any(test, feature = "test-support"))]
+        host::evidence(|| evidence.evidence_digest());
         let phase = frame.finish_before_fifo(true)?;
         Ok(TickRulePrologueOutcome {
             phase,

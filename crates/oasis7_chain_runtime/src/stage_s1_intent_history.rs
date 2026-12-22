@@ -329,6 +329,9 @@ pub(super) fn authority_key<'wire, C: FnMut() -> bool>(
 #[path = "stage_s1_intent_authority_history_tests.rs"]
 mod authority_history_tests;
 
+#[path = "stage_s1_resume_closure.rs"]
+mod resume_closure;
+
 impl IntentParent<'_> {
     pub(super) fn resume_view<C: FnMut() -> bool>(
         &self,
@@ -339,14 +342,23 @@ impl IntentParent<'_> {
         let tip = self.append.tip();
         ctx.charge_work(1, (2 * (16 + 32 + 32) + "oasis7.dedup.key.v1".len()) as u64)
             .map_err(|e| super::PreflightError::Control(e).into_host())?;
+        let key = super::actor_key_digest(tip.world(), actor);
         let slot = self
             .watermarks
-            .lookup_metered(
-                &super::actor_key_digest(tip.world(), actor),
-                epoch,
-                &mut |visits, bytes| ctx.charge_work(visits, bytes).map_err(io::Error::other),
-            )
+            .lookup_metered(&key, epoch, &mut |visits, bytes| {
+                ctx.charge_work(visits, bytes).map_err(io::Error::other)
+            })
             .map_err(HostAdmissionError::Persistence)?;
+        ctx.charge_work(2, 128)
+            .map_err(|e| super::PreflightError::Control(e).into_host())?;
+        if slot.is_some_and(|slot| {
+            slot.session_epoch != epoch || slot.last_seq == 0 || slot.actor_key_digest != key
+        }) {
+            return Err(super::PreflightError::Control(ControlPageError::Invalid(
+                "resume writer binding",
+            ))
+            .into_host());
+        }
         Ok(oasis7_runtime::stage_s1::host_contract::ResumeView {
             current_tick: tip.tick(),
             slot,
@@ -380,15 +392,8 @@ impl IntentParent<'_> {
             ctx.qualify_owned_control_allocations()?;
             let tip = self.append.tip();
             let world = tip.world();
-            ctx.charge_work(3, 256)?;
-            if !self.watermarks.uses_paid_budget(&memory)
-                || tip.tick() != view.current_tick
-                || view.slot.is_some_and(|slot| {
-                    slot.session_epoch != epoch
-                        || slot.last_seq == 0
-                        || slot.actor_key_digest != super::actor_key_digest(world, actor)
-                })
-            {
+            ctx.charge_work(1, 128)?;
+            if !self.watermarks.uses_paid_budget(&memory) || tip.tick() != view.current_tick {
                 return Err(ControlPageError::Invalid("resume writer binding").into());
             }
             let last = view.slot.map(|slot| slot.last_seq);
@@ -406,6 +411,7 @@ impl IntentParent<'_> {
                 return Err(ControlPageError::Invalid("resume record capacity").into());
             }
             let mut previous = 0;
+            let mut closure = resume_closure::ClosureScan::default();
             self.append
                 .scan_committed_linked(&memory, anchor_work, fence, |frame, parent_ledger| {
                     let decoded = ctx
@@ -419,12 +425,17 @@ impl IntentParent<'_> {
                             limits,
                         )
                         .map_err(data_error)?;
+                    ctx.check_stage_s1_original_authority_events(&decoded, world)
+                        .map_err(data_error)?;
                     let record = decoded.metadata();
                     for operation in record.operations {
                         ctx.charge_work(2, 1 + 32 + 4 + 8)
                             .map_err(io::Error::other)?;
-                        if (operation.kind, operation.actor, operation.epoch)
-                            != (StageS1OriginalKind::Intent, actor, epoch)
+                        if operation.actor != actor {
+                            continue;
+                        }
+                        closure.observe(operation, epoch, world, frame.tick, ctx)?;
+                        if operation.kind != StageS1OriginalKind::Intent || operation.epoch != epoch
                         {
                             continue;
                         }
@@ -465,6 +476,7 @@ impl IntentParent<'_> {
             Ok((
                 view.current_tick,
                 fee.retain(ResumeResult {
+                    closed_epoch: closure.proof,
                     actor_pubkey: actor,
                     session_epoch: epoch,
                     last_committed_seq: last.map(Into::into),

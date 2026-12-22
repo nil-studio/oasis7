@@ -1,8 +1,8 @@
 use std::sync::Mutex;
 
-use oasis7_distfs::{
-    FeedbackAnnounce, FeedbackAnnounceBridge, FeedbackStore, blake3_hex,
-    ingest_feedback_announce_with_fetcher,
+use oasis7_cas::blake3_hex;
+use oasis7_distfs_feedback::{
+    FeedbackAnnounce, FeedbackAnnounceBridge, FeedbackStore, ingest_feedback_announce_with_fetcher,
 };
 use oasis7_proto::world_error::WorldError as ProtoWorldError;
 

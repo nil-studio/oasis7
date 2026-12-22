@@ -18,8 +18,11 @@ fn deployment_parts_preserve_exact_bytes_and_clear_obsolete_representation() {
         assert_eq!(bindings[INLINE].is_some(), raw.len() <= PART_BYTES);
         assert_eq!(bindings[MANIFEST].is_some(), raw.len() > PART_BYTES);
     }
-    assert!(encode("").is_err());
-    assert!(encode(&"x".repeat(MAX_BYTES + 1)).is_err());
+    assert_policy_bindings_err(encode(""), "encode(\"\")");
+    assert_policy_bindings_err(
+        encode(&"x".repeat(MAX_BYTES + 1)),
+        "encode(&\"x\".repeat(MAX_BYTES + 1))",
+    );
 }
 
 #[test]
@@ -28,15 +31,15 @@ fn incomplete_conflicting_or_mixed_parts_never_fall_back() {
     let valid = encode(&raw).unwrap();
     let mut missing = valid.clone();
     missing.remove(&part_name(2));
-    assert!(read(&missing).is_err());
+    assert_policy_bindings_err(read(&missing), "read(&missing)");
     for replacement in [String::new(), "b".repeat(1904), "a".repeat(PART_BYTES + 1)] {
         let mut changed = valid.clone();
         changed.insert(part_name(2), Some(replacement));
-        assert!(read(&changed).is_err());
+        assert_policy_bindings_err(read(&changed), "read(&changed)");
     }
     let mut mixed = valid.clone();
     mixed.insert(INLINE.into(), Some("previous policy".into()));
-    assert!(read(&mixed).is_err());
+    assert_policy_bindings_err(read(&mixed), "read(&mixed)");
     let mut reordered = valid.clone();
     let first = reordered[&part_name(1)].clone();
     reordered.insert(part_name(1), reordered[&part_name(2)].clone());
@@ -47,7 +50,7 @@ fn incomplete_conflicting_or_mixed_parts_never_fall_back() {
     let mut reordered = unequal.clone();
     reordered.insert(part_name(1), unequal[&part_name(2)].clone());
     reordered.insert(part_name(2), unequal[&part_name(1)].clone());
-    assert!(read(&reordered).is_err());
+    assert_policy_bindings_err(read(&reordered), "read(&reordered)");
 }
 
 #[test]
@@ -65,7 +68,7 @@ fn malformed_manifest_and_aggregate_bounds_reject_before_policy_use() {
         manifest[field] = value;
         let mut changed = valid.clone();
         changed.insert(MANIFEST.into(), Some(manifest.to_string()));
-        assert!(read(&changed).is_err());
+        assert_policy_bindings_err(read(&changed), "read(&changed)");
     }
     let mut duplicate = valid.clone();
     duplicate.insert(
@@ -77,9 +80,9 @@ fn malformed_manifest_and_aggregate_bounds_reject_before_policy_use() {
                 .replacen('{', "{\"version\":1,", 1),
         ),
     );
-    assert!(read(&duplicate).is_err());
+    assert_policy_bindings_err(read(&duplicate), "read(&duplicate)");
     duplicate.insert(MANIFEST.into(), Some(" ".repeat(257)));
-    assert!(read(&duplicate).is_err());
+    assert_policy_bindings_err(read(&duplicate), "read(&duplicate)");
     let mut oversized = encode(&"x".repeat(MAX_BYTES)).unwrap();
     let manifest = Manifest {
         version: 1,
@@ -93,9 +96,12 @@ fn malformed_manifest_and_aggregate_bounds_reject_before_policy_use() {
         Some(serde_json::to_string(&manifest).unwrap()),
     );
     oversized.insert(part_name(16), Some("x".repeat(PART_BYTES)));
-    assert!(read(&oversized).is_err());
-    assert!(load(|_| None).is_err());
-    assert!(load(|name| (name == INLINE).then(|| "x".repeat(5121))).is_err());
+    assert_policy_bindings_err(read(&oversized), "read(&oversized)");
+    assert_policy_bindings_err(load(|_| None), "load(|_| None)");
+    assert_policy_bindings_err(
+        load(|name| (name == INLINE).then(|| "x".repeat(5121))),
+        "load(|name| (name == INLINE).then(|| \"x\".repeat(5121)))",
+    );
 }
 
 #[test]
@@ -142,4 +148,11 @@ fn policy_fingerprint_is_identical_across_inline_and_chunk_transport() {
         blake3::hash(read(&inline).unwrap().as_bytes()),
         blake3::hash(read(&split).unwrap().as_bytes())
     );
+}
+
+fn assert_policy_bindings_err<T>(result: Result<T, &'static str>, context: &str) {
+    let Err(reason) = result else {
+        panic!("expected policy bindings rejection ({context}), got Ok");
+    };
+    assert!(!reason.is_empty(), "{context}: empty policy bindings error");
 }

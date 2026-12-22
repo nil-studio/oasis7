@@ -264,5 +264,145 @@ class Contracts(unittest.TestCase):
         changed = dict(self.pr,headRefOid="b"*40)
         self.assertEqual(self.simulate(1200,[success],[self.pr,changed,changed]),(2,0))
 
+    def run_wait_sequence(self, prs, snapshots=None, deadline=1200):
+        from unittest.mock import Mock
+        from types import SimpleNamespace
+        clock = [0]
+        client = Mock()
+        client.extra = set()
+        seq = list(prs)
+        client.read_pr.side_effect = lambda: seq.pop(0) if len(seq) > 1 else seq[0]
+        client.required.return_value = (set(), "fixture")
+        if snapshots is None:
+            client.snapshot.return_value = dict(code=None, status="pending", pending=[ci.GATE])
+        else:
+            sseq = list(snapshots)
+            client.snapshot.side_effect = lambda *_: sseq.pop(0) if len(sseq) > 1 else sseq[0]
+        args = SimpleNamespace(head_sha="a"*40, interval=30, registration_grace=90)
+        with patch.object(ci.time, "monotonic", lambda: clock[0]), \
+                patch.object(ci.time, "sleep", lambda sec: clock.__setitem__(0, clock[0] + sec)):
+            result = ci.wait(client, args, deadline)
+        return result, clock[0], client
+
+    def test_pr_state_and_conflict_events(self):
+        merged = dict(self.pr, state="MERGED")
+        res, elapsed, client = self.run_wait_sequence([merged, merged])
+        self.assertEqual((res["code"], res["status"], elapsed), (3, "merged", 0))
+        client.snapshot.assert_not_called()
+
+        closed = dict(self.pr, state="CLOSED")
+        res, elapsed, _ = self.run_wait_sequence([closed, closed])
+        self.assertEqual((res["code"], res["status"], elapsed), (3, "closed", 0))
+
+        unknown = dict(self.pr, state="OPEN", mergeable="UNKNOWN")
+        conflicting = dict(self.pr, state="OPEN", mergeable="CONFLICTING")
+        res, elapsed, _ = self.run_wait_sequence([unknown, conflicting, conflicting])
+        self.assertEqual((res["code"], res["status"], elapsed), (3, "merge_conflict", 30))
+
+        # Unconfirmed transient conflict must not false-exit; superseded HEAD on confirm returns 2.
+        clean = dict(self.pr, state="OPEN", mergeable="MERGEABLE")
+        passed = dict(code=0, status="passed", runs={})
+        res, _, _ = self.run_wait_sequence([unknown, conflicting, clean, clean, clean, clean], [
+            dict(code=None, status="pending", pending=[ci.GATE]), passed, passed
+        ])
+        self.assertEqual((res["code"], res["status"]), (0, "passed"))
+
+        superseded = dict(conflicting, headRefOid="b"*40)
+        res, _, _ = self.run_wait_sequence([conflicting, superseded])
+        self.assertEqual((res["code"], res["status"]), (2, "superseded"))
+
+    def test_merge_hold_delta(self):
+        preheld = dict(self.pr, labels=[dict(name="hold")], body="Merge-Hold: active")
+        passed = dict(code=0, status="passed", runs={})
+        res, _, _ = self.run_wait_sequence([preheld], [passed])
+        self.assertEqual((res["code"], res["status"]), (0, "passed"))
+
+        added_hold = dict(self.pr, labels=[dict(name="do-not-merge")], body="- Merge-Hold: active\n")
+        res, elapsed, _ = self.run_wait_sequence([self.pr, added_hold, added_hold])
+        self.assertEqual((res["code"], res["status"], elapsed), (3, "merge_hold", 30))
+        self.assertEqual(res["holds"], ["body:Merge-Hold: active", "label:do-not-merge"])
+
+    def test_actionable_feedback_and_noise_filtering(self):
+        preexisting = dict(
+            self.pr,
+            comments=[dict(id="c0", author=dict(login="alice"), body="Existing note before wait")],
+            reviews=[dict(id="r0", author=dict(login="bob"), state="CHANGES_REQUESTED", body="Old review")],
+        )
+        noisy = dict(
+            preexisting,
+            comments=preexisting["comments"] + [
+                dict(id="c1", author=dict(login="eng-cc"), body="@codex review"),
+                dict(id="c2", author=dict(login="chatgpt-codex-connector"),
+                     body='<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {"code_review":{"has_unresolved_findings":false}} -->'),
+                dict(id="c3", author=dict(login="chatgpt-codex-connector"),
+                     body="<!-- codex-review-receipt:v1 -->\n\nCodex Review: Didn't find any major issues."),
+                dict(id="c4", author=dict(login="spam"), isMinimized=True, body="minimized"),
+            ],
+            reviews=preexisting["reviews"] + [
+                dict(id="r1", author=dict(login="approver"), state="APPROVED", body="LGTM"),
+            ],
+        )
+        passed = dict(code=0, status="passed", runs={})
+        res, elapsed, _ = self.run_wait_sequence(
+            [preexisting, noisy, noisy, noisy],
+            [dict(code=None, status="pending", pending=[ci.GATE]), passed, passed],
+        )
+        self.assertEqual((res["code"], res["status"], elapsed), (0, "passed", 30))
+
+        # Human comment with ANSI escape characters wakes up and strips escape sequences.
+        commented = dict(
+            preexisting,
+            comments=preexisting["comments"] + [
+                dict(id="c5", author=dict(login="reviewer"), url="https://github.com/pr#c5",
+                     body="\x1b[31mPlease fix edge case\x1b[0m\n<details>hidden</details>")
+            ],
+        )
+        res, elapsed, _ = self.run_wait_sequence([preexisting, commented, commented])
+        self.assertEqual((res["code"], res["status"], elapsed), (3, "feedback", 30))
+        self.assertEqual(res["feedback"]["excerpt"], "Please fix edge case")
+        self.assertNotIn("\x1b", res["feedback"]["excerpt"])
+
+        # Empty-body COMMENTED review (inline diff thread) and CHANGES_REQUESTED review wake up.
+        inline_rev = dict(
+            self.pr,
+            reviews=[dict(id="r2", author=dict(login="reviewer"), state="COMMENTED", body="")],
+        )
+        res, _, _ = self.run_wait_sequence([self.pr, inline_rev, inline_rev])
+        self.assertEqual((res["code"], res["status"]), (3, "feedback"))
+        self.assertEqual(res["feedback"]["excerpt"], "inline review comment")
+
+        req_changes = dict(
+            self.pr,
+            reviews=[dict(id="r3", author=dict(login="sec"), state="CHANGES_REQUESTED", body="Fix auth boundary")],
+        )
+        res, _, _ = self.run_wait_sequence([self.pr, req_changes, req_changes])
+        self.assertEqual((res["code"], res["status"]), (3, "changes_requested"))
+        self.assertEqual(res["feedback"]["excerpt"], "Fix auth boundary")
+
+        # Codex summary card flipping has_unresolved_findings from false -> true wakes up.
+        codex_pending = dict(
+            self.pr,
+            comments=[dict(id="cs", author=dict(login="chatgpt-codex-connector"),
+                           body='<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {"code_review":{"has_unresolved_findings":false}} -->')],
+        )
+        codex_flagged = dict(
+            self.pr,
+            comments=[dict(id="cs", author=dict(login="chatgpt-codex-connector"),
+                           body='<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {"code_review":{"has_unresolved_findings":true}} -->')],
+        )
+        res, _, _ = self.run_wait_sequence([codex_pending, codex_flagged, codex_flagged])
+        self.assertEqual((res["code"], res["status"]), (3, "feedback"))
+
+        # Render budget <= 2048 bytes holds even with huge Unicode feedback fields.
+        huge = dict(
+            code=3, status="feedback", pr=99, head_sha="a"*40,
+            feedback=dict(kind="comment", id="IC_" + "x"*500, author="u"*500,
+                          url="https://github.com/" + "a"*1500, excerpt="评"*1500),
+            holds=["label:hold", "body:Merge-Hold: active"],
+        )
+        for as_json in (True, False):
+            rendered = ci.render(huge, as_json)
+            self.assertLessEqual(len(rendered.encode()) + 1, 2048)
+
 if __name__ == "__main__":
     unittest.main()

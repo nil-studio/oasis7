@@ -434,35 +434,19 @@ fn observer_gap_sync_continues_peer_world_head_probe_after_peer_without_head() {
     let world_id = "world-gap-sync-peer-head-retry";
     let dir_a = temp_dir("gap-sync-peer-head-retry-a");
     let dir_b = temp_dir("gap-sync-peer-head-retry-b");
-    let (_, public_key_a) = deterministic_keypair_hex(218);
-    let (_, public_key_b) = deterministic_keypair_hex(219);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 218)],
+    let PairedReplicationConfigs {
+        replication_config_a,
+        config_a,
+        config_b,
+        ..
+    } = paired_replication_node_configs(
+        world_id,
+        (&dir_a, 218),
+        (&dir_b, 219),
+        NodeRole::Observer,
+        false,
+        &[("node-a", 100, 218)],
     );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 218)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 219)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
 
     let mut replication_a =
         ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
@@ -607,35 +591,19 @@ fn peer_world_head_fallback_retains_high_network_height_after_partial_sync_or_wa
     ] {
         let dir_a = temp_dir(&format!("{label}-a"));
         let dir_b = temp_dir(&format!("{label}-b"));
-        let (_, public_key_a) = deterministic_keypair_hex(seed_a);
-        let (_, public_key_b) = deterministic_keypair_hex(seed_b);
-        let pos_config = signed_pos_config_with_signer_seeds(
-            vec![PosValidator {
-                validator_id: "node-a".to_string(),
-                stake: 100,
-            }],
-            &[("node-a", seed_a)],
+        let PairedReplicationConfigs {
+            replication_config_a,
+            config_a,
+            config_b,
+            ..
+        } = paired_replication_node_configs(
+            world_id,
+            (&dir_a, seed_a),
+            (&dir_b, seed_b),
+            NodeRole::Observer,
+            false,
+            &[("node-a", 100, seed_a)],
         );
-        let replication_config_a = signed_replication_config(dir_a.clone(), seed_a)
-            .with_remote_writer_allowlist(vec![public_key_b.clone()])
-            .expect("allowlist a")
-            .with_fetch_requester_allowlist(vec![public_key_b])
-            .expect("fetch allowlist a");
-        let replication_config_b = signed_replication_config(dir_b.clone(), seed_b)
-            .with_remote_writer_allowlist(vec![public_key_a.clone()])
-            .expect("allowlist b")
-            .with_fetch_requester_allowlist(vec![public_key_a])
-            .expect("fetch allowlist b");
-        let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-            .expect("config a")
-            .with_pos_config(pos_config.clone())
-            .expect("pos config a")
-            .with_replication(replication_config_a.clone());
-        let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-            .expect("config b")
-            .with_pos_config(pos_config)
-            .expect("pos config b")
-            .with_replication(replication_config_b);
 
         let mut replication_a =
             ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")

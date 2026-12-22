@@ -28,8 +28,6 @@ mod hosted_access;
 mod hosted_account_routes;
 #[path = "oasis7_game_launcher/hosted_identity/mod.rs"]
 mod hosted_identity;
-#[path = "oasis7_game_launcher/hosted_model_client/mod.rs"]
-mod hosted_model_client;
 #[path = "oasis7_game_launcher/hosted_player_session.rs"]
 mod hosted_player_session;
 #[path = "oasis7_game_launcher/hosted_strong_auth.rs"]
@@ -242,7 +240,16 @@ fn main() {
     }
 }
 
+fn reject_retired_model_config(setting: Option<&std::ffi::OsStr>) -> Result<(), String> {
+    if setting.is_some() {
+        return Err("OASIS7_AGENT_CLIENT_CONFIG was retired. Drain the previous Launcher before removing the setting.".into());
+    }
+    Ok(())
+}
+
 fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), String> {
+    // Reject even an empty setting before starting a world or opening a listener.
+    reject_retired_model_config(env::var_os("OASIS7_AGENT_CLIENT_CONFIG").as_deref())?;
     install_signal_handler()?;
     TERMINATION_REQUESTED.store(false, Ordering::SeqCst);
     info!(

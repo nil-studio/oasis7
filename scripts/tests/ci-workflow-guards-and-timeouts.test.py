@@ -103,6 +103,111 @@ def effective_job_condition(condition, values, ancestor_results, *, cancelled=Fa
                      {'contains': lambda collection, item: item in collection}))
 
 
+class RulePlanShortTests(unittest.TestCase):
+    def test_short_probe_is_opt_in_and_keeps_measurement_isolated(self):
+        raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()
+        job = workflow_jobs(raw)['rule-plan-short']
+        guard, steps = job.split('    steps:', 1)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.rule_plan_short", guard)
+        self.assertIn("github.event.action == 'ready_for_review'", guard)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", guard)
+        self.assertIn("contains(github.event.pull_request.body, '[run-rule-plan-short]')", guard)
+        self.assertIn("persist-credentials: false", steps)
+        self.assertIn("github.event.pull_request.head.sha || github.sha", steps)
+        self.assertIn("--steady-ticks 16 --long-steady-ticks 64", steps)
+        self.assertLess(steps.rindex('cargo build'), steps.index('sudo systemd-run'))
+        self.assertLess(steps.index('sudo systemd-run'), steps.index('summarize-rule-plan-bench'))
+        self.assertIn('OASIS7_WORKER_CGROUP_PEAK_PATH=', steps)
+        self.assertIn('if: always()', steps)
+
+
+    def test_rule_plan_control_requires_extra_opt_in_and_uses_the_same_worker(self):
+        raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()
+        job = workflow_jobs(raw)['rule-plan-short']
+        opt_in = "github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-base]')"
+        self.assertEqual(job.count(opt_in), 2)
+        self.assertIn("      - crates/oasis7_runtime/src/world/paid_rule_plan_evidence.rs", raw)
+        self.assertIn("git checkout-index --all", job)
+        self.assertIn('test "$(git -C rule-plan-base rev-parse HEAD)" = "$BASE_SHA"', job)
+        self.assertIn('if [[ "$COMPARE" == true ]]', job)
+        self.assertIn('base1 candidate1 candidate2 base2', job)
+        self.assertIn('--setenv=OASIS7_BENCH_NO_HOST_TRACE=1', job)
+        self.assertEqual(job.count('OASIS7_WASM_WORKER_TEST_BIN='), 1)
+        self.assertIn('assert len(a["evidence_digest"]) == 32', job)
+        self.assertIn('assert "host_ticks" not in s', job)
+
+
+    def test_matched_report_uses_raw_probe_off_ticks_and_wall_time(self):
+        raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()
+        step = workflow_jobs(raw)['rule-plan-short'].split('Compare complete serial samples')[1]
+        code = textwrap.dedent(step.split("python3 - <<'PY'\n")[1].split('\n          PY')[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / 'step.md'
+
+            def run():
+                return subprocess.run([sys.executable, '-c', code], cwd=root, capture_output=True,
+                                      env={**os.environ, 'GITHUB_STEP_SUMMARY': str(summary)}, text=True)
+
+            for name in ('base', 'measurements', 'base1', 'base2', 'candidate1', 'candidate2'):
+                cases = []
+                candidate = name.startswith('candidate')
+                for rows in (None, 0, 1, 255, 256, 257, 512, 4096):
+                    for mode in ('native_v0', 'wasm_1mod'):
+                        advancing = rows is None
+                        prefix = 'advancing_64t_' if advancing else ''
+                        count = 64 if advancing else 16
+                        size = 256 if advancing else rows
+                        s = dict(scenario_id=f'{prefix}f8_factory_wear_r{size}_{mode}',
+                                 workload_shape='factory_wear_v1_f8_candidate',
+                                 row_count=size, batch_rows=256, steady_state_ticks=count,
+                                 samples_ns=[105_000_000 if candidate else 100_000_000] * count,
+                                 cold_start_ns=110 if candidate else 100, total_wall_ns=count * 200_000_000,
+                                 rss=dict(exact_tree_peak=True, cgroup_memory_peak_bytes=1000),
+                                 worker_ticks=[dict(calls=0, spawns=0, request_bytes=0, response_bytes=0)] * count,
+                                 state_root_after=[0]*32, fuel_used_total=0, request_wire_bytes=0,
+                                 response_wire_bytes=0, worker_calls=0, worker_spawns=0, pending_fifo_backlog_after=0)
+                        if name in ('base', 'measurements'):
+                            s['host_ticks'] = [dict(prefix_root=[1], evidence_digest=[1]*32)] * count
+                        if advancing:
+                            values = [95_000_000 if candidate else 100_000_000] * count
+                            if name == 'candidate2' and mode == 'wasm_1mod':
+                                values[-3:] = [180_000_000] * 3
+                                s['total_wall_ns'] *= 2
+                            s['wear_progress'] = dict(requested_ticks=count, first_tick=0, last_tick=count,
+                                                      first_height=0, last_height=count*2, active_rows=[8]*count,
+                                                      route=mode, end_to_end_ns=values)
+                        if name == 'candidate1' and rows == 257 and mode == 'native_v0':
+                            # Rank 31 of 32 sees the second-largest sample, not the mean of two maxima.
+                            s['samples_ns'][-2:] = [106_000_000, 180_000_000]
+                            s['cold_start_ns'] = 111
+                        cases.append(s)
+                cases.extend(dict(scenario_id=str(i), workload_shape='other') for i in range(66-len(cases)))
+                path = root / f'{name}.json'
+                path.write_text(json.dumps(dict(environment={}, scenarios=cases)))
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = (root / 'paired.md').read_text()
+            self.assertEqual(summary.read_text(), report)
+            self.assertIn('advancing 256 wasm_1mod | 128 | 100.000 → 95.000 | -5.00%', report)
+            self.assertIn('100.000 → 180.000 | 5.000 → 3.333', report)
+            self.assertIn('fixed 257 native_v0 | 32 | 100.000 → 106.000', report)
+            self.assertIn('fixed 257 native_v0 p95 regression', report)
+            self.assertIn('fixed 257 native_v0 cold start regression', report)
+            self.assertIn('wasm_1mod p99 regression', report)
+            self.assertIn('wasm_1mod throughput fell', report)
+            self.assertEqual(result.stdout.count('::warning::'), 4)
+            # One reversed pair still needs a warning even when the pooled p95 meets the target.
+            cases[1]['wear_progress']['end_to_end_ns'][-4] = 180_000_000
+            path.write_text(json.dumps(dict(environment={}, scenarios=cases)))
+            changed = run()
+            self.assertEqual(changed.returncode, 0, changed.stderr)
+            self.assertIn('both pairs faster', changed.stdout)
+            cases[0]['wear_progress']['end_to_end_ns'].pop()
+            path.write_text(json.dumps(dict(environment={}, scenarios=cases)))
+            self.assertNotEqual(run().returncode, 0)
+
+
 class StablePrJobTimeoutContractTests(unittest.TestCase):
     PACKAGING_WORKFLOWS = frozenset({
         '.github/workflows/_reusable-package-web-dist.yml',
@@ -204,6 +309,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             '.github/workflows/wasm-determinism-gate.yml': {
                 'plan-wasm-determinism-scope': 5,
                 'collect-wasm-summaries': 22,
+                'rule-plan-short': 120,
             },
             '.github/workflows/daily-github-release.yml': {
                 'create-release': 5,
@@ -1470,7 +1576,7 @@ class WindowsWalContract(unittest.TestCase):
                     self.assertFalse((root / 'output').exists())
 
 class WindowsClientQualification(unittest.TestCase):
-    packages = ('oasis7_client_storage', 'oasis7_game_client', 'oasis7_client_cli')
+    packages = ('oasis7_client_storage', 'oasis7_game_client_formal', 'oasis7_game_client', 'oasis7_client_cli')
 
     def setUp(self):
         self.raw = (ROOT / '.github/workflows/rust.yml').read_text()
@@ -1501,7 +1607,7 @@ class WindowsClientQualification(unittest.TestCase):
                                 (plan([]), False), (plan(['other']), False),
                                 (plan(['oasis7_viewer']), False),
                                 (plan([self.packages[0]]), True), (plan([self.packages[1]]), True),
-                                (plan([self.packages[2]]), True),
+                                (plan([self.packages[2]]), True), (plan([self.packages[3]]), True),
                                 (plan(['oasis7_private_fs']), True),
                                 (plan(['oasis7_domain_types']), True),
                                 (plan(['oasis7_proto']), True),
@@ -1514,6 +1620,7 @@ class WindowsClientQualification(unittest.TestCase):
         # Direct Windows client dependency closure always selects regardless of changed-files.txt
         for direct_pkg, direct_path in (
             ('oasis7_client_storage', 'crates/oasis7_client_storage/src/lib.rs'),
+            ('oasis7_game_client_formal', 'crates/oasis7_game_client_formal/src/lib.rs'),
             ('oasis7_game_client', 'crates/oasis7_game_client/src/lib.rs'),
             ('oasis7_client_cli', 'crates/oasis7_client_cli/tests/orthogonal_native_sender.rs'),
             ('oasis7_private_fs', 'crates/oasis7_private_fs/src/lib.rs'),
@@ -1521,6 +1628,7 @@ class WindowsClientQualification(unittest.TestCase):
             ('oasis7_proto', 'crates/oasis7_proto/src/lib.rs'),
             ('oasis7_client_api', 'crates/oasis7_client_api/src/lib.rs'),
             ('oasis7_formal_bft', 'crates/oasis7_formal_bft/src/lib.rs'),
+            ('oasis7_formal_execution', 'crates/oasis7_formal_execution/src/lib.rs'),
             ('oasis7_formal_incremental', 'crates/oasis7_formal_incremental/src/lib.rs'),
             ('oasis7_formal_protocol', 'crates/oasis7_formal_protocol/src/lib.rs'),
         ):
@@ -1784,7 +1892,7 @@ class WindowsClientQualification(unittest.TestCase):
                     'tested-sha': 'a' * 40, 'cases': json.dumps(cases)}},
                 'unrelated-failure': {'result': 'failure'}}
         for damage in (None, 'route', 'missing', 'sha', 'missing-package', 'extra-package',
-                       'zero', 'short-cli', 'short-game', 'bool', 'digest', 'failure', 'skip', 'cancel'):
+                       'zero', 'short-cli', 'short-formal', 'short-game', 'bool', 'digest', 'failure', 'skip', 'cancel'):
             needs = json.loads(json.dumps(good))
             report = json.loads(needs['windows-client-libraries']['outputs']['cases'])
             if damage == 'route':
@@ -1802,9 +1910,11 @@ class WindowsClientQualification(unittest.TestCase):
                 report[self.packages[0]]['sha256' if damage == 'digest' else 'count'] = {
                     'zero': 0, 'bool': True, 'digest': 'unknown'}[damage]
             elif damage == 'short-cli':
-                report[self.packages[2]]['count'] = 3
+                report['oasis7_client_cli']['count'] = 3
+            elif damage == 'short-formal':
+                report['oasis7_game_client_formal']['count'] = 58
             elif damage == 'short-game':
-                report[self.packages[1]]['count'] = 178
+                report['oasis7_game_client']['count'] = 119
             elif damage in ('failure', 'skip', 'cancel'):
                 needs['windows-client-libraries']['result'] = {
                     'failure': 'failure', 'skip': 'skipped', 'cancel': 'cancelled'}[damage]
@@ -1882,30 +1992,36 @@ class WindowsClientQualification(unittest.TestCase):
         deadline += poll
         build = 'device_client::client_build::tests::corrupt_original_cache_blocks_build_and_quote_before_any_network_read'
         deadline.append(build)
+        formal = [
+            'transport_error_tests::private_send_errors_preserve_timeout_classification_and_keep_peer_close_non_timeout',
+            'verified_world_view::tests::absent_scope_preserves_original_view_cbor_signing_bytes',
+        ]
         cli_source = (ROOT / 'crates/oasis7_client_cli/tests/orthogonal_native_sender.rs').read_text()
         cli = re.findall(r'#\[test\]\s+fn (\w+)\(', cli_source)
         self.assertEqual(len(cli), 4)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             output = root / 'output'
-            for damage in (None, 'empty', 'missing-core', 'missing-deadline', 'missing-native', 'missing-sdk',
+            for damage in (None, 'empty', 'missing-core', 'missing-formal', 'missing-deadline', 'missing-native', 'missing-sdk',
                            'missing-poll', 'missing-build', 'missing-cli', 'duplicate', 'unexecuted',
                            'unexecuted-extra', 'no-result', 'ignored', 'filtered', 'wrong-count'):
-                for package, original in zip(self.packages, (core, deadline, cli)):
+                for package, original in zip(self.packages, (core, formal, deadline, cli)):
                     names = list(original)
-                    if damage == 'missing-native' and package == self.packages[0]:
+                    if damage == 'missing-native' and package == 'oasis7_client_storage':
                         names.remove(native[0])
-                    if damage == 'missing-sdk' and package == self.packages[1]:
+                    if damage == 'missing-formal' and package == 'oasis7_game_client_formal':
+                        names.remove(formal[0])
+                    if damage == 'missing-sdk' and package == 'oasis7_game_client':
                         names.remove(sdk[0])
-                    if damage == 'missing-poll' and package == self.packages[1]:
+                    if damage == 'missing-poll' and package == 'oasis7_game_client':
                         names.remove(poll[0])
-                    if damage == 'missing-cli' and package == self.packages[2]:
+                    if damage == 'missing-cli' and package == 'oasis7_client_cli':
                         names.remove(cli[0])
-                    if damage == 'missing-build' and package == self.packages[1]:
+                    if damage == 'missing-build' and package == 'oasis7_game_client':
                         names.remove(build)
-                    if damage == 'missing-core' and package == self.packages[0]:
+                    if damage == 'missing-core' and package == 'oasis7_client_storage':
                         names.remove(required_core)
-                    if damage == 'missing-deadline' and package == self.packages[1]:
+                    if damage == 'missing-deadline' and package == 'oasis7_game_client':
                         names.remove(required_deadline)
                     if damage == 'empty':
                         names = []
@@ -1931,7 +2047,7 @@ class WindowsClientQualification(unittest.TestCase):
                         self.assertEqual(report, {package: {
                             'count': len(names),
                             'sha256': hashlib.sha256('\n'.join(sorted(names)).encode()).hexdigest(),
-                        } for package, names in zip(self.packages, (core, deadline, cli))})
+                        } for package, names in zip(self.packages, (core, formal, deadline, cli))})
                         output.unlink()
                     else:
                         self.assertFalse(output.exists())

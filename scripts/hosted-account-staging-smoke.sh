@@ -43,7 +43,6 @@ Options:
   --local-server-bin <path>       Reuse an existing oasis7_local_server binary
   --world-fixture-bin <path>     Local only, prebuilt test_tier_full chain runtime
                                  libtest executable (required for local --skip-build)
-  --check-model-management       Verify the retired hosted model path without any provider key
   --skip-build                   Do not build launcher before smoke
   -h, --help                     Show this help
 
@@ -114,7 +113,6 @@ launcher_bin=""
 local_server_bin=""
 skip_build=0
 release_web_fixture_bin=""
-check_model_management=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -181,10 +179,6 @@ while [[ $# -gt 0 ]]; do
     --world-fixture-bin)
       release_web_fixture_bin="${2:-}"
       shift 2
-      ;;
-    --check-model-management)
-      check_model_management=1
-      shift
       ;;
     --skip-build)
       skip_build=1
@@ -303,48 +297,6 @@ if [[ "$mode" == local ]]; then
   OASIS7_HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY="$(random_key)"
   OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY="$(random_key)"
 fi
-if [[ "$check_model_management" == 1 ]]; then
-  OASIS7_AGENT_CLIENT_CONFIG="$(cd "$run_dir" && pwd -P)/model-management.toml"
-  export OASIS7_AGENT_CLIENT_CONFIG
-  python3 - "$OASIS7_AGENT_CLIENT_CONFIG" <<'PY_CONFIG'
-import json
-import os
-import sys
-from pathlib import Path
-
-origin = os.environ["OASIS7_HOSTED_WEBAUTHN_ORIGINS"].split(",")[0].strip()
-Path(sys.argv[1]).write_text(f"""enabled = true
-public_origin = {json.dumps(origin, ensure_ascii=False)}
-display_name = "Hosted smoke"
-location = "Loopback"
-memory_only_controls_confirmed = true
-
-[limits]
-max_calls = 1
-max_tokens = 1000
-max_input_tokens = 512
-max_output_tokens = 256
-max_concurrent = 1
-lease_ms = 120000
-absolute_ms = 120000
-renew_interval_ms = 30000
-
-[[presets]]
-id = "management-smoke"
-provider = "deepseek"
-protocol = "chat_completions"
-model = "deepseek-chat"
-routes = []
-revision = 1
-
-[presets.limits]
-max_input_bytes = 8192
-max_response_bytes = 2097152
-max_output_tokens = 256
-timeout_ms = 30000
-""", encoding="utf-8")
-PY_CONFIG
-fi
 if [[ "$store_backend" != inherit ]]; then
   export OASIS7_HOSTED_ACCOUNT_STORE_BACKEND="$store_backend"
 fi
@@ -459,7 +411,7 @@ stop_launcher() {
 
 login_round() {
   SMOKE_MAILBOX="$login_handle" SMOKE_OTP_COMMAND="$otp_fetch_command" \
-    python3 - "$viewer_port" "$otp_timeout_secs" "$1" "$run_dir" "$check_model_management" "$check_browser_continue" <<'PY'
+    python3 - "$viewer_port" "$otp_timeout_secs" "$1" "$run_dir" "$check_browser_continue" <<'PY'
 import http.client
 import json
 import os
@@ -469,7 +421,7 @@ import sys
 import time
 from http.cookies import SimpleCookie
 
-port, timeout, attempt, directory, check_management, check_continue = sys.argv[1:]
+port, timeout, attempt, directory, check_continue = sys.argv[1:]
 origin = os.environ["OASIS7_HOSTED_WEBAUTHN_ORIGINS"].split(",")[0].strip()
 cookies = SimpleCookie()
 csrf = None
@@ -594,36 +546,24 @@ retired_session = "__Host-oasis7_sid=" + cookies["__Host-oasis7_sid"].value
 if attempt == "second" and (previous_account != identity or previous_cookie == retired_session):
     raise SystemExit("restart must preserve the account and issue a distinct session")
 verify_continue()
-model_base = "/v1/agent-client"
-if check_management == "1":
-    capability = exchange(f"{model_base}/capabilities")
-    if (capability.get("ok") is not True or capability.get("enabled") is not True
-            or capability.get("authenticated") is not True
-            or capability.get("legacy_execution_policy") != "management_only"
-            or capability.get("executor_available") is not False):
-        raise SystemExit(f"{attempt}: hosted model management capability missing")
-    before = exchange(f"{model_base}/model-connections")
-    denied = exchange(f"{model_base}/model-connections",
-                      {"preset_id": "management-smoke", "consent": True}, status=409)
-    if (denied.get("ok") is not False
-            or denied.get("error_code") != "legacy_execution_disabled"):
-        raise SystemExit(f"{attempt}: hosted model creation did not fail closed")
-    after = exchange(f"{model_base}/model-connections")
-    if before.get("ok") is not True or before.get("connections") != [] or before != after:
-        raise SystemExit(f"{attempt}: rejected creation changed the connection list")
+# Verify the new binary only. This cannot attest that another process drained.
+def verify_model_retirement(cookie=None):
+    cap = exchange("/v1/agent-client/capabilities", cookie_header=cookie)
+    if (cap.get("ok") is not True or cap.get("enabled") is not False
+            or cap.get("authenticated") is not False or cap.get("executor_available") is not False
+            or cap.get("reason") != "deployment_unavailable" or "legacy_execution_policy" in cap):
+        raise SystemExit(f"{attempt}: hosted model capability still present or ambiguous")
+    for payload in (None, {}):
+        denied = exchange("/v1/agent-client/model-connections", payload, status=404, cookie_header=cookie)
+        if denied != {"ok": False, "error_code": "not_found"}:
+            raise SystemExit(f"{attempt}: unexpected hosted model management response")
 
+verify_model_retirement()
 request("/logout", {})
 if cookies.get("__Host-oasis7_sid") and cookies["__Host-oasis7_sid"].value:
     raise SystemExit("logout did not clear the session")
 verify_revoked(retired_session)
-if check_management == "1":
-    unavailable = exchange(f"{model_base}/capabilities", cookie_header=retired_session)
-    if (unavailable.get("enabled") is not False or unavailable.get("authenticated") is not False
-            or unavailable.get("reason") != "authentication_required"):
-        raise SystemExit(f"{attempt}: logged-out session still has model management capability")
-    denied = exchange(f"{model_base}/model-connections", status=401, cookie_header=retired_session)
-    if denied.get("error_code") != "session_expired":
-        raise SystemExit(f"{attempt}: logged-out session still has model management access")
+verify_model_retirement(retired_session)
 if attempt == "first":
     # This stream goes only to the second verification process via an anonymous pipe.
     print(json.dumps([identity, retired_session]))
@@ -643,9 +583,5 @@ login_round second
 exec 3<&-
 release_web_check_startup
 stop_launcher
-if [[ "$check_model_management" == 1 ]]; then
-  echo '{"api_version":2,"ok":true,"same_account":true,"logout":true,"revoked_after_restart":true,"hosted_model_management":true}'
-else
-  echo '{"api_version":2,"ok":true,"same_account":true,"logout":true,"revoked_after_restart":true}'
-fi > "$run_dir/hosted-account-smoke-summary.json"
+echo '{"api_version":2,"ok":true,"same_account":true,"logout":true,"revoked_after_restart":true,"hosted_model_routes_retired":true}' > "$run_dir/hosted-account-smoke-summary.json"
 echo "Identity v2 email continuity passed. Report in $run_dir"

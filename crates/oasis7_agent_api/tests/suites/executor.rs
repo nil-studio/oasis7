@@ -27,11 +27,17 @@ fn executor_control_preserves_legacy_none_and_rejects_noncanonical_or_overflow_f
     for invalid in [json!(2), json!("02"), json!("-1")] {
         let mut value = encoded.clone();
         value["fence"]["task_revision"] = invalid;
-        assert!(serde_json::from_value::<GameExecutorControlV1>(value).is_err());
+        assert_executor_contract_err(
+            serde_json::from_value::<GameExecutorControlV1>(value),
+            "serde_json::from_value::<GameExecutorControlV1>(value)",
+        );
     }
     let mut unknown = encoded;
     unknown["private_body"] = json!("secret");
-    assert!(serde_json::from_value::<GameExecutorControlV1>(unknown).is_err());
+    assert_executor_contract_err(
+        serde_json::from_value::<GameExecutorControlV1>(unknown),
+        "serde_json::from_value::<GameExecutorControlV1>(unknown)",
+    );
     for epoch in [false, true] {
         let mut overflow = request.clone();
         if epoch {
@@ -39,7 +45,7 @@ fn executor_control_preserves_legacy_none_and_rejects_noncanonical_or_overflow_f
         } else {
             overflow.fence.task_revision = DecimalU64(u64::MAX);
         }
-        assert!(overflow.validate().is_err());
+        assert_executor_contract_err(overflow.validate(), "overflow.validate()");
     }
     let mut bind = request;
     let GameExecutorOperationV1::Bind {
@@ -50,7 +56,7 @@ fn executor_control_preserves_legacy_none_and_rejects_noncanonical_or_overflow_f
         unreachable!()
     };
     *delegation_generation = DecimalU64(0);
-    assert!(bind.validate().is_err());
+    assert_executor_contract_err(bind.validate(), "bind.validate()");
 }
 #[test]
 fn public_task_context_has_only_commitments_and_complete_active_fence() {
@@ -92,12 +98,21 @@ fn public_task_context_has_only_commitments_and_complete_active_fence() {
     native.schema_revision = 2;
     native.validate().unwrap();
     native.schema_revision = 1;
-    assert!(native.validate().is_err());
+    assert_executor_contract_err(native.validate(), "native.validate()");
 
     context.validate_capture_deadline(34).unwrap();
-    assert!(context.validate_capture_deadline(33).is_err());
-    assert!(context.validate_capture_deadline(51).is_err());
-    assert!(context.validate_capture_deadline(u64::MAX).is_err());
+    assert_executor_contract_err(
+        context.validate_capture_deadline(33),
+        "context.validate_capture_deadline(33)",
+    );
+    assert_executor_contract_err(
+        context.validate_capture_deadline(51),
+        "context.validate_capture_deadline(51)",
+    );
+    assert_executor_contract_err(
+        context.validate_capture_deadline(u64::MAX),
+        "context.validate_capture_deadline(u64::MAX)",
+    );
 
     let value = serde_json::to_value(&context).unwrap();
     for field in [
@@ -109,15 +124,28 @@ fn public_task_context_has_only_commitments_and_complete_active_fence() {
     ] {
         let mut invalid = value.clone();
         invalid[field] = json!("private");
-        assert!(serde_json::from_value::<TaskContextIdentityV1>(invalid).is_err());
+        assert_executor_contract_err(
+            serde_json::from_value::<TaskContextIdentityV1>(invalid),
+            "serde_json::from_value::<TaskContextIdentityV1>(invalid)",
+        );
     }
     let mut stale = context.clone();
     stale.fence.executor_epoch = DecimalU64(2);
-    assert!(stale.validate().is_err());
+    assert_executor_contract_err(stale.validate(), "stale.validate()");
     let mut unclosable = context.clone();
     unclosable.transport_attempt = u64::from(u16::MAX) + 1;
-    assert!(unclosable.validate().is_err());
+    assert_executor_contract_err(unclosable.validate(), "unclosable.validate()");
     let mut raw = context;
     raw.context_commitment = "22".repeat(32);
-    assert!(raw.validate().is_err());
+    assert_executor_contract_err(raw.validate(), "raw.validate()");
+}
+
+fn assert_executor_contract_err<T, E: std::fmt::Display>(result: Result<T, E>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected executor contract rejection ({context}), got Ok");
+    };
+    assert!(
+        !err.to_string().is_empty(),
+        "{context}: empty error message"
+    );
 }

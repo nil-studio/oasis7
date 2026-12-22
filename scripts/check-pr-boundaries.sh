@@ -1000,7 +1000,7 @@ load_workspace_tool_members() {
 crate_to_ring_static() {
   case "$1" in
     oasis7_private_fs|oasis7_local_wal|oasis7_proto|oasis7_transport_storage|oasis7_bft_protocol|oasis7_protected_bft|oasis7_protected_bft_legacy|oasis7_node|oasis7_node_replication|oasis7_net|oasis7_consensus|oasis7_distfs|\
-    oasis7_domain_types|oasis7_formal_bft|oasis7_formal_incremental|oasis7_formal_protocol|oasis7_formal_fixture_source|oasis7_formal_fixture_support|oasis7_cas|oasis7_distfs_feedback|oasis7_distfs_incremental|oasis7_distfs_replicated|oasis7_consensus_membership|oasis7_consensus_tendermint|oasis7_context|\
+    oasis7_domain_types|oasis7_formal_bft|oasis7_formal_execution|oasis7_formal_incremental|oasis7_formal_protocol|oasis7_formal_fixture_source|oasis7_formal_fixture_support|oasis7_cas|oasis7_distfs_feedback|oasis7_distfs_incremental|oasis7_distfs_replicated|oasis7_consensus_membership|oasis7_consensus_tendermint|oasis7_context|\
     oasis7_custody_core|oasis7_local_signer|oasis7_secure_envelope|\
     oasis7_signer_protocol|oasis7_observability)
       echo 0
@@ -1015,7 +1015,7 @@ crate_to_ring_static() {
     oasis7_hosted_access|oasis7_provider_local_bridge)
       echo 2
       ;;
-    oasis7_agent_*|oasis7_model_provider|oasis7_client_*|oasis7_game_client|\
+    oasis7_agent_*|oasis7_model_provider|oasis7_client_*|oasis7_game_client|oasis7_game_client_formal|\
     oasis7_browser_game_client|oasis7_launcher_*|oasis7_ops_tools|\
     oasis7_protocol_tools|oasis7_provider_tools|oasis7_viewer*|pixel_world_bridge|\
     action_seed_codegen)

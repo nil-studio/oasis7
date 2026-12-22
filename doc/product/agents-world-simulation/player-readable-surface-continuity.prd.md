@@ -4,7 +4,7 @@
 
 - 所属产品模块：智能体、世界模拟与交互
 - 上位产品 PRD：[`prd.md`](prd.md)
-- 配对产品设计：[`doc/product/agents-world-simulation/player-readable-surface-continuity.design.md`](player-readable-surface-continuity.design.md)
+- 配对产品设计：[`doc/product/agents-world-simulation/player-readable-surface-continuity.design.md`][r5]
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
 - 专业域权威：[`Viewer 手册`](../../world-simulator/viewer/viewer-manual.manual.md)、[`world-simulator PRD`](../../world-simulator/prd.md)、[`Web 语义测试 API`](../../world-simulator/viewer/viewer-web-semantic-test-api.prd.md)
@@ -17,7 +17,7 @@
 ## 设计适用性与生命周期闭合
 
 - 设计判定：`paired-design`。
-- 配对关系：[player-readable-surface-continuity.design.md](player-readable-surface-continuity.design.md) 承接本 PRD 的玩家经历、信息层级、状态反馈与恢复解释；产品真值仍由本 PRD 拥有。
+- 配对关系：[player-readable-surface-continuity.design.md][r5] 承接本 PRD 的玩家经历、信息层级、状态反馈与恢复解释；产品真值仍由本 PRD 拥有。
 - 设计适用性理由：跨 surface 的阅读锚点、连接状态、fallback 与行动反馈由同名 design 承接。
 
 ## 1. 目标与产品承诺
@@ -318,3 +318,4 @@ Trace refs: O7-REQ-f914fafa-e682-4216-aef2-23354792cf34；承接[REQ-AGENT-SURFA
 [d1]: #surface-shared-review-baselines
 [r3]: ../../world-simulator/viewer/viewer-manual.manual.md#target-qa-evidence-checklist
 [r4]: ../../world-simulator/viewer/viewer-audio-content-delivery.manual.md#audio-validation-cases
+[r5]: player-readable-surface-continuity.design.md

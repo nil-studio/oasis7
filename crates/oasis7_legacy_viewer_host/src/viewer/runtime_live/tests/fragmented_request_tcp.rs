@@ -119,17 +119,20 @@ fn fragmented_pause_survives_an_observed_read_timeout_and_preserves_next_frame()
 #[test]
 fn shared_stream_requires_lf_before_dispatch_even_at_eof() {
     use std::io::Read;
-    for terminated in [false, true] {
-        let server = ViewerRuntimeLiveServer::new(
+    let shared = Arc::new(Mutex::new(
+        ViewerRuntimeLiveServer::new(
             ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
                 .with_auto_play_on_connect(false),
         )
-        .unwrap();
+        .unwrap(),
+    ));
+    for terminated in [false, true] {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
+        let worker_server = Arc::clone(&shared);
         let worker = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
-            ViewerRuntimeLiveServer::test_serve_shared_stream(Arc::new(Mutex::new(server)), stream)
+            ViewerRuntimeLiveServer::test_serve_shared_stream(worker_server, stream)
         });
         let mut client = std::net::TcpStream::connect(address).unwrap();
         client

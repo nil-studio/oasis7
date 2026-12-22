@@ -782,7 +782,7 @@ mod group;
 
 #[cfg(target_os = "linux")]
 #[path = "stage_s1_paid_resume_http.rs"]
-mod resume_http;
+pub(super) mod resume_http;
 
 #[path = "stage_s1_session_host.rs"]
 mod session_host;

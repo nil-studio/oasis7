@@ -444,86 +444,87 @@ pub fn compute_world_finality_governance_set_hash(
     .map_err(|err| format!("encode world finality governance signer set: {err}"))
 }
 
-fn validate_validator_set(validators: &[WorldFinalityValidatorV1]) -> Result<(), String> {
-    if validators.is_empty() {
-        return Err("validators must not be empty".to_string());
+type WeightedSignerFields<'a> = (&'a str, &'a str, u64, u64, Option<u64>);
+
+fn validate_weighted_signer_entries<'a, T: 'a>(
+    entries: &'a [T],
+    (collection, noun, id_field, key_field): (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+    ),
+    project: fn(&'a T) -> WeightedSignerFields<'a>,
+) -> Result<(), String> {
+    if entries.is_empty() {
+        return Err(format!("{collection} must not be empty"));
     }
-    let mut ids = BTreeSet::new();
-    let mut signer_keys = BTreeSet::new();
-    for (index, validator) in validators.iter().enumerate() {
-        require_non_empty(
-            format!("validators[{index}].validator_id").as_str(),
-            &validator.validator_id,
-        )?;
-        if !ids.insert(validator.validator_id.as_str()) {
-            return Err(format!(
-                "validators[{index}].validator_id duplicates an earlier validator"
-            ));
+    let (mut ids, mut signer_keys) = (BTreeSet::new(), BTreeSet::new());
+    for (index, item) in entries.iter().enumerate() {
+        let (id, key, stake, activation, exit) = project(item);
+        let prefix = format!("{collection}[{index}]");
+        require_non_empty(&format!("{prefix}.{id_field}"), id)?;
+        if !ids.insert(id) {
+            return Err(format!("{prefix}.{id_field} duplicates an earlier {noun}"));
         }
-        require_non_empty(
-            format!("validators[{index}].finality_signer_public_key").as_str(),
-            &validator.finality_signer_public_key,
-        )?;
-        if !signer_keys.insert(validator.finality_signer_public_key.as_str()) {
-            return Err(format!(
-                "validators[{index}].finality_signer_public_key duplicates an earlier validator"
-            ));
+        require_non_empty(&format!("{prefix}.{key_field}"), key)?;
+        if !signer_keys.insert(key) {
+            return Err(format!("{prefix}.{key_field} duplicates an earlier {noun}"));
         }
-        if validator.stake_weight == 0 {
-            return Err(format!("validators[{index}].stake_weight must be positive"));
+        if stake == 0 {
+            return Err(format!("{prefix}.stake_weight must be positive"));
         }
-        if let Some(exit_height) = validator.exit_height
-            && exit_height <= validator.activation_height
-        {
+        if exit.is_some_and(|h| h <= activation) {
             return Err(format!(
-                "validators[{index}].exit_height must be greater than activation_height"
+                "{prefix}.exit_height must be greater than activation_height"
             ));
         }
     }
     Ok(())
 }
 
+fn validate_validator_set(validators: &[WorldFinalityValidatorV1]) -> Result<(), String> {
+    validate_weighted_signer_entries(
+        validators,
+        (
+            "validators",
+            "validator",
+            "validator_id",
+            "finality_signer_public_key",
+        ),
+        |v| {
+            (
+                &v.validator_id,
+                &v.finality_signer_public_key,
+                v.stake_weight,
+                v.activation_height,
+                v.exit_height,
+            )
+        },
+    )
+}
+
 fn validate_governance_signer_set(
-    governance_signers: &[WorldFinalityGovernanceSignerV1],
+    signers: &[WorldFinalityGovernanceSignerV1],
 ) -> Result<(), String> {
-    if governance_signers.is_empty() {
-        return Err("governance_signers must not be empty".to_string());
-    }
-    let mut ids = BTreeSet::new();
-    let mut signer_keys = BTreeSet::new();
-    for (index, signer) in governance_signers.iter().enumerate() {
-        require_non_empty(
-            format!("governance_signers[{index}].signer_id").as_str(),
-            &signer.signer_id,
-        )?;
-        if !ids.insert(signer.signer_id.as_str()) {
-            return Err(format!(
-                "governance_signers[{index}].signer_id duplicates an earlier signer"
-            ));
-        }
-        require_non_empty(
-            format!("governance_signers[{index}].governance_public_key").as_str(),
-            &signer.governance_public_key,
-        )?;
-        if !signer_keys.insert(signer.governance_public_key.as_str()) {
-            return Err(format!(
-                "governance_signers[{index}].governance_public_key duplicates an earlier signer"
-            ));
-        }
-        if signer.stake_weight == 0 {
-            return Err(format!(
-                "governance_signers[{index}].stake_weight must be positive"
-            ));
-        }
-        if let Some(exit_height) = signer.exit_height
-            && exit_height <= signer.activation_height
-        {
-            return Err(format!(
-                "governance_signers[{index}].exit_height must be greater than activation_height"
-            ));
-        }
-    }
-    Ok(())
+    validate_weighted_signer_entries(
+        signers,
+        (
+            "governance_signers",
+            "signer",
+            "signer_id",
+            "governance_public_key",
+        ),
+        |s| {
+            (
+                &s.signer_id,
+                &s.governance_public_key,
+                s.stake_weight,
+                s.activation_height,
+                s.exit_height,
+            )
+        },
+    )
 }
 
 fn active_total_stake(
@@ -638,11 +639,10 @@ fn validate_single_validator_set_transition(
             "validator_set_transitions[{index}].from_validator_set_hash must match active set"
         ));
     }
-    if !(5_001..=10_000).contains(&transition.to_quorum_threshold_bps) {
-        return Err(format!(
-            "validator_set_transitions[{index}].to_quorum_threshold_bps must be in 5001..=10000"
-        ));
-    }
+    require_supermajority_bps(
+        transition.to_quorum_threshold_bps,
+        &format!("validator_set_transitions[{index}].to_quorum_threshold_bps"),
+    )?;
     if transition.to_validator_set_activation_height != transition.transition_height + 1 {
         return Err(format!(
             "validator_set_transitions[{index}].to_validator_set_activation_height must be transition_height + 1"
@@ -720,11 +720,12 @@ fn validate_transition_governance_certificate(
             "validator_set_transitions[{transition_index}].governance_certificate.governance_set_activation_height must be <= transition_height"
         ));
     }
-    if !(5_001..=10_000).contains(&certificate.governance_threshold_bps) {
-        return Err(format!(
-            "validator_set_transitions[{transition_index}].governance_certificate.governance_threshold_bps must be in 5001..=10000"
-        ));
-    }
+    require_supermajority_bps(
+        certificate.governance_threshold_bps,
+        &format!(
+            "validator_set_transitions[{transition_index}].governance_certificate.governance_threshold_bps"
+        ),
+    )?;
     let computed_hash = compute_world_finality_governance_set_hash(
         certificate.governance_set_id.as_str(),
         certificate.governance_set_activation_height,
@@ -785,12 +786,7 @@ fn validate_transition_governance_certificate(
                 "validator_set_transitions[{transition_index}].governance_certificate.governance_approvals[{index}] signer not active"
             ));
         }
-        if approval.signature_scheme != "ed25519" {
-            return Err(format!(
-                "unsupported transition governance approval signature_scheme: {}",
-                approval.signature_scheme
-            ));
-        }
+        require_ed25519_scheme(&approval.signature_scheme, "transition governance approval")?;
         let payload = world_finality_validator_set_transition_governance_signing_payload(
             approval.signer_id.as_str(),
             world_id,
@@ -890,12 +886,7 @@ fn validate_transition_approvals(
                 "validator_set_transitions[{transition_index}].approvals[{index}] validator was not a consensus approver"
             ));
         }
-        if approval.signature_scheme != "ed25519" {
-            return Err(format!(
-                "unsupported transition approval signature_scheme: {}",
-                approval.signature_scheme
-            ));
-        }
+        require_ed25519_scheme(&approval.signature_scheme, "transition approval")?;
         let payload = world_finality_validator_set_transition_signing_payload(
             approval.validator_id.as_str(),
             approval.from_validator_set_hash.as_str(),
@@ -1012,12 +1003,7 @@ fn validate_commitment(
                 commitment.height, vote.validator_id
             ));
         }
-        if vote.signature_scheme != "ed25519" {
-            return Err(format!(
-                "unsupported finality vote signature_scheme: {}",
-                vote.signature_scheme
-            ));
-        }
+        require_ed25519_scheme(&vote.signature_scheme, "finality vote")?;
         require_non_empty(
             format!("finality vote[{index}].signature_evidence_hash").as_str(),
             &vote.signature_evidence_hash,
@@ -1131,6 +1117,20 @@ fn validate_misbehavior_evidence(
                 "misbehavior_evidence[{index}].conflicting_block_hash must differ from committed head"
             ));
         }
+    }
+    Ok(())
+}
+
+fn require_supermajority_bps(bps: u64, label: &str) -> Result<(), String> {
+    if !(5_001..=10_000).contains(&bps) {
+        return Err(format!("{label} must be in 5001..=10000"));
+    }
+    Ok(())
+}
+
+fn require_ed25519_scheme(scheme: &str, context: &str) -> Result<(), String> {
+    if scheme != "ed25519" {
+        return Err(format!("unsupported {context} signature_scheme: {scheme}"));
     }
     Ok(())
 }

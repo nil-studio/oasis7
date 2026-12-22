@@ -39,13 +39,13 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2。
 
 | 目录项与独立世界正例 | OC 侧刺激及必须保持的边界 | 世界侧结果及反向检查 |
 | --- | --- | --- |
-| GRI-C01 资源/库存：按 [CF-12](agent-mediated-contract-formation-acceptance.manual.md#cf-12-family-handoff)从合法来源完成原 direct 资源或物料动作，逐账本复算数量。 | 裸 O 不生成 Electricity/Data、物料、库存或 custody；余额不足/无权的资源动作不能用 O receipt 补齐。 | 原数量、所有权和 custody 按 W 改变，不因资源单位被标为“有价值”自动增发/兑回 OC；显式支付另按 OI-04。 |
+| GRI-C01 资源/库存：按 [CF-12][r1]从合法来源完成原 direct 资源或物料动作，逐账本复算数量。 | 裸 O 不生成 Electricity/Data、物料、库存或 custody；余额不足/无权的资源动作不能用 O receipt 补齐。 | 原数量、所有权和 custody 按 W 改变，不因资源单位被标为“有价值”自动增发/兑回 OC；显式支付另按 OI-04。 |
 | GRI-C02 服务信用/履行事实：按 [CSF-01](continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-01-domain-results)分别取得真实交付、维护或工作单位。 | O、quota 或付款 ACK 不冒充单位完成、验收或服务信用；有价格不等于已履行。 | 保存原单位、用途、接受和责任。当前没有同名独立 credit ledger/API 时不造该资产；原履行、声誉和服务 quota 不改名互换，缺准确 producer 保持未知。合法服务价款按原结算单列。 |
-| GRI-C03 合同：按 [CF-12](agent-mediated-contract-formation-acceptance.manual.md#cf-12-family-handoff)形成原允许的个人/组织/多方合同。 | 一张 OC receipt、单方付款或余额充足不能补必需方同版接受、代表任期、mandate 或实际业务来源。 | 合同/责任存在不自动转成 OC 或可兑付资产；条款明示的 MainToken 付款按 OI-04 的原家族单独验证。 |
+| GRI-C03 合同：按 [CF-12][r1]形成原允许的个人/组织/多方合同。 | 一张 OC receipt、单方付款或余额充足不能补必需方同版接受、代表任期、mandate 或实际业务来源。 | 合同/责任存在不自动转成 OC 或可兑付资产；条款明示的 MainToken 付款按 OI-04 的原家族单独验证。 |
 | GRI-C04 市场/情境信誉：按 [REP-11](contextual-reputation-acceptance.manual.md#rep11-consumers)取原认可来源和实际消费者。 | 裸 O、余额排序、两次独立转账或咨询读取不产生新信誉/资格；真实交易只有符合原 source/purpose 采用条件才提供相应事实。 | 原咨询、credential、市场事实和历史 score 不铸造 OC，不隐含折扣或付款；旧版本与新用途分别按原政策计算。 |
 | GRI-C05 工业作者/R&D：按 [RD-02](rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd02-provenance)、[RD-04](rd-charter-attribution-and-share-transfer-acceptance.manual.md#rd04-transfer)核真实贡献及显式整槽转移。 | OC 付款、artifact owner 或组织名字不替代贡献、使用权、原 charter 或收益转让同意。 | 原贡献、slot/bps/E、paid 和历史个人主体保持原义；份额或作者身份不能自动包装成可转账 OC，原合法收益与程序费另账。 |
 | GRI-C06 提案/试点/准入及普通 product/factory：按 [IC-M04](industrial-creation-simulation-and-admission.manual.md#ic-m04)及 [GEL-PF01](governed-extension-lifecycle.manual.md#gel-pf-publication)走真实四阶段和当前类型入口。 | 加 OC、旧票数或技术 Apply 不能补 simulation、pilot、admission、当前 grant、scope 和期限；每个实际效果入口重验。 | 合法发布/准入只产生原声明能力；不增发 OC，不把配方产物或工厂授权变成链上资产。原生产与费用继续对账。 |
-| GRI-C07 许可/版税：按 [IL-02](industrial-license-and-royalty-settlement.manual.md#il02-use)、[IL-03](industrial-license-and-royalty-settlement.manual.md#il03-settlement)核真实使用和个人应付。 | 购买/持有 OC 不代许可、admission、成功完整 batch、N/E/slot 或当前收款权；不按 O 数量创造 fee unit。 | 只支付原资源/单位及原个人 payable；公开、到期、收益或许可身份不自动兑换 OC，也不使既有责任消失。 |
+| GRI-C07 许可/版税：按 [IL-02][r2]、[IL-03](industrial-license-and-royalty-settlement.manual.md#il03-settlement)核真实使用和个人应付。 | 购买/持有 OC 不代许可、admission、成功完整 batch、N/E/slot 或当前收款权；不按 O 数量创造 fee unit。 | 只支付原资源/单位及原个人 payable；公开、到期、收益或许可身份不自动兑换 OC，也不使既有责任消失。 |
 | GRI-C08 Agent claim/制造：按 [MFG-V02](agent-industrial-manufacturing-system-acceptance.manual.md#mfg-v02)、[MFG-V04](agent-industrial-manufacturing-system-acceptance.manual.md#mfg-v04)取得合法扩张与一次交付。 | OC 充足仍不能绕过材料/电力、claim cap、产能、prospective 集合或当前控制来源；restricted starter 只按原 slot-1 合同适用。 | 原 quote/order/claim/Agent/控制与实际费用按原规则同时核对；新 Agent、quota 或控制权不重发 starter、不铸造 OC、不授自动自治。 |
 | GRI-C09 charter/地方资格：按 [地方双资格](../../world-runtime/runtime/regional-charter-authority-and-recovery.design.md#charter-dual-qualification)取得完整当前来源。 | O 或高余额不补持续本地贡献、scope、受限 lock/委托/控制人条件；仅在原规则声明的地方事项中合取。 | 资格/charter 形成不增发或任意转移 OC，不取消无关账户的独立转账；原明示 bond/lock 变化单列。 |
 | GRI-C10 普通治理：按 [GAME-019 AC02](../../game/gameplay/gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md#ac-game-019-02)、[AC04](../../game/gameplay/gameplay-ordinary-governance-subject-and-oc-rights-contract.prd.md#ac-game-019-04)核主体、事项 lock/委托/控制人与冻结 snapshot。 | 外部转让不复制当前资格、双投或追溯改写有效窗口的原票；只有原事项合同允许的重评可改变当前资格。 | 原合法 lock/解除可改变其明确持有类别；资格、投票或 passed 字样本身不增发 OC、不授未声明转账。原货币治理动作须另有自己的合法 effect。 |
@@ -76,7 +76,7 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2。
 | 原合法 W 成功后，独立 O 因余额不足、错签名或重复 nonce 拒绝 | W 的原权利、责任、结果及合法成本保持；O 无转账效果，不撤销或重做 W。 |
 | 独立 O、W 均成功，次序分别为 O→W、W→O | 只出现各原合同允许的一次效果；W 若明示依赖 O 的已确认资金，只有满足该真实前置的顺序可通过，不借入账前资金或等待状态补成功。 |
 | 独立操作的一侧提交结果未知，另一侧已有可确认结果 | 保留已确认一侧；未知侧按 OI-06 查原件，不能推为失败、未提交或新操作。是否阻塞后续依赖按原业务，不新增跨侧自动补偿。 |
-| 原 `immediate_exchange_v2` 等合法同根家族 | 沿 [CF-12](agent-mediated-contract-formation-acceptance.manual.md#cf-12-family-handoff)提供同世界 liquid MainToken、原 token auth/nonce、完整必需方接受和所有腿/费用。全部成功才同次形成原结果；不得拆成两次独立转账后声称原子交换。 |
+| 原 `immediate_exchange_v2` 等合法同根家族 | 沿 [CF-12][r1]提供同世界 liquid MainToken、原 token auth/nonce、完整必需方接受和所有腿/费用。全部成功才同次形成原结果；不得拆成两次独立转账后声称原子交换。 |
 | 同根家族最后一项来源、nonce、权限、容量、费用 payer 或 domain write 失败 | 按 [CF-04](agent-mediated-contract-formation-acceptance.manual.md#cf-04-atomic)和 [CF-15](agent-mediated-contract-formation-acceptance.manual.md#cf-15-recovery-audience)，确定未提交时所有原业务写集保持前态；提交未知保候选并按 G1 恢复，不能拿“单侧历史保留”豁免该族的原子性。 |
 
 同根正例与受限来源反例必须成对：自由 liquid 可用于原合法腿；同量 restricted starter、未解锁 vesting、quota、外部桥到账或世界 credential 不能冒充该腿。原有合法主币付款可能使世界业务同时取得资源或履行合同，那是显式条款与原 authority 的结果，不能误判为禁止的自动兑换。
@@ -87,7 +87,7 @@ Trace refs: O7-REQ-d27a209c-a703-4443-92d9-acadb9820ed2。
 依据：[费用与外部服务边界](../../world-runtime/runtime/oc-transfer-and-world-rights-isolation.design.md#oc-isolation-fees-bridge)。
 
 1. **Phase 1 quote。** 复用[签名 metadata 与校验](../../p2p/token/mainchain-token-ideal-transaction.design.md#itx-signed-metadata)、[实际展示边界](../../p2p/token/mainchain-token-ideal-transaction.design.md#itx-surface)。有效 `max_fee/fee_asset_id` 随签名/显示保留，但不从字段存在推定真实 debit、payer/sponsor 或 priority。缺/错必需字段按原解析器拒绝；[Phase 2 原 gate](../../p2p/token/mainchain-token-ideal-transaction.design.md#itx-phase2-gate)未采用时不编造收费正例，也不放宽其他业务的真实费用。
-2. **原领域费用。** C03/C06/C07/C08/C12/C14 分别从原 policy、真实输入/输出及 payer 算本金、费用、hold、结算/退回；使用旧报价、错资产、受限来源、聚合不足和接收溢出反例。收费 attempt、确定未提交、已提交但回复丢失各按原合同核账，不能统一写“失败零费”，也不能为查询原结果重新调用收费业务。复用 [IL-02](industrial-license-and-royalty-settlement.manual.md#il02-use)、[IL-07](industrial-license-and-royalty-settlement.manual.md#il07-recovery)和 [CSF-05](continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-05-budgets)的独立费用闭包。
+2. **原领域费用。** C03/C06/C07/C08/C12/C14 分别从原 policy、真实输入/输出及 payer 算本金、费用、hold、结算/退回；使用旧报价、错资产、受限来源、聚合不足和接收溢出反例。收费 attempt、确定未提交、已提交但回复丢失各按原合同核账，不能统一写“失败零费”，也不能为查询原结果重新调用收费业务。复用 [IL-02][r2]、[IL-07](industrial-license-and-royalty-settlement.manual.md#il07-recovery)和 [CSF-05](continuing-service-fulfillment-and-remedies-acceptance.manual.md#csf-05-budgets)的独立费用闭包。
 3. **无独立 credit 资产。** 分别输入原服务履行事实、情境声誉投影、运行 quota 和未识别的 `credit` 标签；只采用原 producer 的准确单位/用途。标签、付款额、聊天声明或未识别 schema 不被转换成可转账/可兑回资产；缺 producer 不由测试补造 ledger。
 4. **独立服务正常与异常。** 用获准的 Provider/BYOK 连接验证真实成功或明确失败，按原请求及实际 authority 核对结果；世界权利、库存与治理资格不因模型服务变化而自动改变。无实际服务前置时 blocked，不能用 fixture 代签。
 5. **历史原件与兑换拒绝。** 旧 OC 兑换服务额度路径已退役；如有历史订单，核对原 order/receipt 及原责任，不重发充值、不删除重建、不把未知写为成功。服务额度及凭据不能与 OC 兑换或产生世界资格；各自结果单独判定。
@@ -142,3 +142,6 @@ OC 正常样例重发后仍为 A=30、B=10、nonce=3；同 nonce 改 amount 也�
 ## 结果记录
 
 后续实际实现/验收 PR 记录候选、入口、合法前态来源、GRI-C01～14 覆盖、独立预期和实际差分、O/W 原件与结果层、费用版本、故障点、当前权限和未运行/阻塞理由。通过只覆盖实际完成的场景与环境；原消费者未实现、测试定义未执行、正式资料或真实费用缺失均不改写为通过。发现隔离错误时修原 writer/consumer 与必要设计，保留另一侧已确认历史和原失败证据，不用清账、换身份、重签或新建资产掩盖。
+
+[r1]: agent-mediated-contract-formation-acceptance.manual.md#cf-12-family-handoff
+[r2]: industrial-license-and-royalty-settlement.manual.md#il02-use

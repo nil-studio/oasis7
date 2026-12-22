@@ -346,12 +346,15 @@ fn historical_lookup_preserves_original_fence_but_cannot_switch_stable_resource_
             "owner_generation" => other.owner_generation.0 += 1,
             _ => other.owner_public_key = key(96),
         };
-        assert!(
-            check_payload(&original, &actor, &other, true).is_err(),
-            "historical lookup crossed {field}"
+        assert_executor_control_err(
+            check_payload(&original, &actor, &other, true),
+            &format!("historical lookup crossed {field}"),
         );
     }
-    assert!(check_payload(&original, &key(96), &current, true).is_err());
+    assert_executor_control_err(
+        check_payload(&original, &key(96), &current, true),
+        "check_payload(&original, &key(96), &current, true)",
+    );
     let correlation =
         oasis7_client_api::world_service_correlation::derive_correlation(world(), &original)
             .unwrap();
@@ -541,13 +544,22 @@ fn rotated_current_executor_can_query_verified_old_original_but_cannot_submit_it
     binding.executor_public_key = key(96);
     binding.delegation_generation.0 += 1;
     assert!(check_payload(&original, &key(96), &current, true).is_ok());
-    assert!(check_payload(&original, &key(96), &current, false).is_err());
-    assert!(check_payload(&original, &key(92), &current, true).is_err());
+    assert_executor_control_err(
+        check_payload(&original, &key(96), &current, false),
+        "check_payload(&original, &key(96), &current, false)",
+    );
+    assert_executor_control_err(
+        check_payload(&original, &key(92), &current, true),
+        "check_payload(&original, &key(92), &current, true)",
+    );
     let mut bad = original.clone();
     if let WorldServicePayloadV1::Scheduler(s) = &mut bad {
         s.request.delegation_generation += 1;
     }
-    assert!(check_payload(&bad, &key(96), &current, true).is_err());
+    assert_executor_control_err(
+        check_payload(&bad, &key(96), &current, true),
+        "check_payload(&bad, &key(96), &current, true)",
+    );
 }
 
 #[test]
@@ -558,11 +570,20 @@ fn stopped_current_owner_can_query_original_without_reenabling_executor() {
     stopped.executor_binding = None;
     stopped.executor_epoch.0 += 1;
     assert!(check_payload(&original, &stopped.owner_public_key, &stopped, true).is_ok());
-    assert!(check_payload(&original, &stopped.owner_public_key, &stopped, false).is_err());
-    assert!(check_payload(&original, &key(92), &stopped, true).is_err());
+    assert_executor_control_err(
+        check_payload(&original, &stopped.owner_public_key, &stopped, false),
+        "check_payload(&original, &stopped.owner_public_key, &stopped, false)",
+    );
+    assert_executor_control_err(
+        check_payload(&original, &key(92), &stopped, true),
+        "check_payload(&original, &key(92), &stopped, true)",
+    );
     let mut wrong = stopped.clone();
     wrong.owner_generation.0 += 1;
-    assert!(check_payload(&original, &wrong.owner_public_key, &wrong, true).is_err());
+    assert_executor_control_err(
+        check_payload(&original, &wrong.owner_public_key, &wrong, true),
+        "check_payload(&original, &wrong.owner_public_key, &wrong, true)",
+    );
 }
 
 #[path = "entry_executor_live_context_tests.rs"]
@@ -570,3 +591,16 @@ mod live_context_tests;
 
 #[path = "entry_executor_projection_tests.rs"]
 mod projection_tests;
+
+fn assert_executor_control_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected entry executor control rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
+}

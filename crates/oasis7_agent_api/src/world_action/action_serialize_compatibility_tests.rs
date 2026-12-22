@@ -421,7 +421,10 @@ fn independent_industry_and_starter_command_wire() {
                 let mut rejected = value.clone();
                 rejected["data"]["command"]["data"]["command"]["facts"]["source_ledger"] =
                     Value::String(invalid.to_owned());
-                assert!(serde_json::from_value::<Action>(rejected).is_err());
+                assert_action_serde_err(
+                    serde_json::from_value::<Action>(rejected),
+                    "serde_json::from_value::<Action>(rejected)",
+                );
             }
         }
         assert_eq!(serde_json::to_string(&action).unwrap(), json);
@@ -617,8 +620,14 @@ fn legacy_action_defaults_and_custom_serde_edges() {
         serde_json::from_str::<Action>(&move_wire("1.0")).unwrap(),
         integer
     );
-    assert!(serde_json::from_str::<Action>(&move_wire("1.5")).is_err());
-    assert!(serde_json::from_str::<Action>(&move_wire("1e30")).is_err());
+    assert_action_serde_err(
+        serde_json::from_str::<Action>(&move_wire("1.5")),
+        "serde_json::from_str::<Action>(&move_wire(\"1.5\"))",
+    );
+    assert_action_serde_err(
+        serde_json::from_str::<Action>(&move_wire("1e30")),
+        "serde_json::from_str::<Action>(&move_wire(\"1e30\"))",
+    );
 
     let manifest: Value = serde_json::from_slice(MODULE_RESOURCE_ECONOMY_V2).unwrap();
     let first = manifest["samples"][0]["wire_json"].as_str().unwrap();
@@ -644,7 +653,10 @@ fn legacy_action_defaults_and_custom_serde_edges() {
         r#""signatures":{}"#,
         r#""signatures":{"node":"one","node":"two"}"#,
     );
-    assert!(serde_json::from_str::<Action>(&duplicate).is_err());
+    assert_action_serde_err(
+        serde_json::from_str::<Action>(&duplicate),
+        "serde_json::from_str::<Action>(&duplicate)",
+    );
     let signatures = (0..33)
         .map(|i| format!(r#""node-{i}":"signature""#))
         .collect::<Vec<_>>()
@@ -653,7 +665,10 @@ fn legacy_action_defaults_and_custom_serde_edges() {
         r#""signatures":{}"#,
         &format!(r#""signatures":{{{signatures}}}"#),
     );
-    assert!(serde_json::from_str::<Action>(&excessive).is_err());
+    assert_action_serde_err(
+        serde_json::from_str::<Action>(&excessive),
+        "serde_json::from_str::<Action>(&excessive)",
+    );
 }
 
 #[test]
@@ -688,11 +703,20 @@ fn legacy_action_cbor_acceptance_is_not_strict_storage_canonicality() {
     let mut duplicate = ordinary.to_vec();
     duplicate[0] = 0xa3;
     duplicate.extend_from_slice(b"\x64type\x69MoveAgent");
-    assert!(serde_cbor::from_slice::<Action>(&duplicate).is_err());
-    assert!(serde_cbor::from_slice::<Action>(&ordinary[..ordinary.len() - 1]).is_err());
+    assert_action_serde_err(
+        serde_cbor::from_slice::<Action>(&duplicate),
+        "serde_cbor::from_slice::<Action>(&duplicate)",
+    );
+    assert_action_serde_err(
+        serde_cbor::from_slice::<Action>(&ordinary[..ordinary.len() - 1]),
+        "serde_cbor::from_slice::<Action>(&ordinary[..ordinary.len() - 1])",
+    );
     let mut trailing = ordinary.to_vec();
     trailing.push(0);
-    assert!(serde_cbor::from_slice::<Action>(&trailing).is_err());
+    assert_action_serde_err(
+        serde_cbor::from_slice::<Action>(&trailing),
+        "serde_cbor::from_slice::<Action>(&trailing)",
+    );
 }
 
 #[test]
@@ -783,4 +807,17 @@ fn generated_action_serialize_matches_all_92_variants_and_traces() {
             sample["trace"]
         );
     }
+}
+
+fn assert_action_serde_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected action wire compatibility rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

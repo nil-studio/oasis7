@@ -197,6 +197,7 @@ fn read_result(
         ControlResult::Intent(records.into_iter().next().unwrap())
     } else {
         ControlResult::Resume(ResumeResult {
+            closed_epoch: None,
             actor_pubkey: actor,
             session_epoch: epoch,
             last_committed_seq: records

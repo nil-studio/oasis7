@@ -6134,6 +6134,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_formal_execution"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "hex",
+ "oasis7_formal_fixture_source",
+ "oasis7_formal_incremental",
+ "oasis7_proto",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+]
+
+[[package]]
 name = "oasis7_formal_fixture_source"
 version = "0.1.0"
 
@@ -6169,6 +6184,7 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "oasis7_cas",
+ "oasis7_formal_execution",
  "oasis7_formal_fixture_source",
  "oasis7_formal_incremental",
  "oasis7_proto",
@@ -6190,12 +6206,10 @@ dependencies = [
  "hex",
  "libc",
  "oasis7_agent_api",
- "oasis7_bft_protocol",
  "oasis7_client_api",
  "oasis7_client_storage",
  "oasis7_custody_core",
- "oasis7_formal_bft",
- "oasis7_formal_protocol",
+ "oasis7_game_client_formal",
  "oasis7_observability",
  "oasis7_proto",
  "oasis7_wasm_abi",
@@ -6209,6 +6223,36 @@ dependencies = [
  "sha2 0.10.9",
  "tracing",
  "tungstenite",
+ "url",
+ "zeroize",
+]
+
+[[package]]
+name = "oasis7_game_client_formal"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "blake3",
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "hex",
+ "libc",
+ "oasis7_agent_api",
+ "oasis7_bft_protocol",
+ "oasis7_client_api",
+ "oasis7_formal_bft",
+ "oasis7_formal_protocol",
+ "oasis7_proto",
+ "oasis7_wasm_abi",
+ "rcgen",
+ "reqwest 0.13.5",
+ "rustls 0.23.46 (registry+https://github.com/rust-lang/crates.io-index)",
+ "serde",
+ "serde_cbor_2",
+ "serde_ignored",
+ "serde_json",
+ "sha2 0.10.9",
+ "tracing",
  "url",
  "zeroize",
 ]
@@ -6387,9 +6431,11 @@ dependencies = [
  "libp2p",
  "oasis7_agent_api",
  "oasis7_bft_protocol",
+ "oasis7_cas",
  "oasis7_client_api",
  "oasis7_consensus",
- "oasis7_distfs",
+ "oasis7_distfs_feedback",
+ "oasis7_formal_protocol",
  "oasis7_net",
  "oasis7_node_replication",
  "oasis7_protected_bft",
@@ -6411,9 +6457,10 @@ dependencies = [
  "hex",
  "oasis7_agent_api",
  "oasis7_bft_protocol",
+ "oasis7_cas",
  "oasis7_client_api",
  "oasis7_consensus",
- "oasis7_distfs",
+ "oasis7_distfs_feedback",
  "oasis7_protected_bft",
  "oasis7_proto",
  "oasis7_wasm_abi",
@@ -6822,7 +6869,7 @@ version = "0.1.0"
 dependencies = [
  "oasis7_agent_api",
  "oasis7_client_api",
- "oasis7_game_client",
+ "oasis7_game_client_formal",
  "oasis7_proto",
  "oasis7_world_state",
  "serde",

@@ -652,4 +652,6 @@ pub mod archive_manifest;
 pub mod bao_stream;
 pub mod cold_wal_bundle;
 
+pub mod replication;
+pub use replication::*;
 pub mod verified_retention;

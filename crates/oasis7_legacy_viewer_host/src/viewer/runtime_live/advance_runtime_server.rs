@@ -169,7 +169,7 @@ impl ViewerRuntimeLiveServer {
                 );
                 if matches!(runtime_event.body, RuntimeWorldEventBody::Domain(_)) {
                     self.llm_sidecar
-                        .notify_action_result_if_needed(runtime_event, event.clone());
+                        .notify_action_result_if_needed(runtime_event);
                 }
                 self.llm_sidecar.notify_recipe_completion_with_binding(
                     runtime_event,

@@ -62,7 +62,7 @@
 <a id="agent-disposition-obligations"></a>
 ## AD03：库存、债务、来源与旧义务连续性
 
-设计依据：[经济与库存连续性](../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-economic-inventory-continuity)、[所有 writer](../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-all-writers)。
+设计依据：[经济与库存连续性](../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-economic-inventory-continuity)、[所有 writer][r1]。
 
 - 分别准备 liquid、restricted support、vesting/held-in-trust、原押金、已预留原材料、cargo/ModuleItem、已交付与在途工作；按其真实 owner、purpose、单位和原 obligation 列账。合法转让只改变完整条款及原政策允许的归属，不能把受限余额洗成可转 liquid、免费扩容、清空 cargo、复制模块或重新领取首次支持。
 - 未结债务、赔付、费用和历史 D 不由 A 的新 owner 标签强加 O2，也不因 O1 退出消失。原领域允许显式继受时复用 CF13 的完整必需接受、旧新范围与责任保留；缺一资金权利人、旧单位未知、合法保全或不可分旧工作时拒绝受影响处分，不能先转后让后台补同意。
@@ -72,7 +72,7 @@
 <a id="agent-disposition-owner"></a>
 ## AD04：生效 owner、控制代际与待决行动
 
-设计依据：[有效 owner 与 generation](../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-effective-owner-generation)、[控制及历史 consumer](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#agent-disposition-control-history-consumer)。
+设计依据：[有效 owner 与 generation](../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-effective-owner-generation)、[控制及历史 consumer][r2]。
 
 预先固定原控制切点 C1、O1/source/generation、Task/goal/executor fence，以及一个已提交世界结果 P1 和一个只有 accepted/submitted、尚无领域效果的 P2。中间 Begin 切点 B1 只提交 canonical durable disposition-plan admission guard；owner/identity generation、task_revision、executor_epoch、context 与 Prompt V 均不变，不提前标成 O2或伪造 task Suspended。分别驱动所有真实 writer，在 effect-time 验证本件 guard 阻止本 scope 新风险，原获权窄 drain 与原请求查询继续。合法 FinalizeTransfer 在 C2 生效后，才按原字段核新经济 owner、身份/控制来源、task/executor fence 及 Prompt 中性版本；不要求不同领域 generation 数字相等，也不能只改可见 owner 字符串便认为接收完整。Abort 只去本件 guard，不自动重发 pending、dispatch 或调用 Resume；仍有效 context 可显式依原规则继续，另已失效者重新取得，不复活其他撤权/到期或改写历史。
 
@@ -89,7 +89,7 @@
 <a id="agent-disposition-history"></a>
 ## AD05：不可变配置、责任历史与三端当前读取
 
-设计依据：[当前读模型](../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-read-model)、[控制及历史 consumer](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#agent-disposition-control-history-consumer)。
+设计依据：[当前读模型](../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-read-model)、[控制及历史 consumer][r2]。
 
 用 AD04 的 C1/P1 与 C2，保留旧配置的准确 version/provenance、原创建来源和适用建议、owner 确认/override、组织指令/受益、执行载体及结果关联。转让 C2 按原消费合同追加中性 Prompt 版本 V+1，三个私有 override 均为 None，cause 归原处置，不冒充 O2 已选择新策略；旧 V、decision 和责任不变。O2 再合法提交 C3 新目标/角色策略/Prompt/work context，后续版本从 C3 起生效，不重置为 fresh0 或覆盖旧 snapshot。分别使原 V 无法核验、版本溢出，或 O2 rollback 指向无读/重用权的旧私有 V：拒绝相应写入，不能靠当前 owner 身份取得旧正文。
 
@@ -140,7 +140,7 @@
 <a id="agent-disposition-bounds"></a>
 ## AD08：完整来源、编码、费用与所有消费者预算
 
-设计依据：[有界闭包](../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-bounds)、[所有 writer](../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-all-writers)。
+设计依据：[有界闭包](../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-bounds)、[所有 writer][r1]。
 
 列齐同次处分必需主体/签名、资产/义务/控制条目和实际 producer/adapters，而非只测成功主调用。正常边界、超一项、缺一个 source、重复/冲突原件及超完整字节上限分别核对；来源和费用图不全时拒绝本范围新写，不能截断接受集合、跳过旧义务、用未知作零或分多次发布来冒充一次原子结果。
 
@@ -182,3 +182,6 @@ Begin的单调用正例使用已存在的canonical产权/组织附件/mandate/pr
 对查询/预览、等待原结果、Stop/退出、原领域 drain 与正式 terminal 分别记录真实调用和成本来源；有限退出机会沿原合同保留，不能因正常请求排满而无限阻塞，也不能将无限扫描/无限重试伪装成一个便宜 API。证据只保存有界脱敏引用、计量、差分和结论，不公布可重放签名、私有正文、密钥或完整模型上下文。
 
 原协议资源上限另验：每稳定认证主体普通在途4加独立控制/原件1槽、每60秒单调服务窗普通128/原件16、未关闭proposal16、每Agent至多1生效未终结计划；分别在边界与超1时检查准确拒绝/合并、有限重试及退出槽可达。轮换key或换客户端不复制主体额度；原服务更严时取严。重复已有决定不重新跑guest或收业务费，已确认未提交的候选费用不落账；这不授权无限免费计算。真实manifest的有限memory/fuel、并发和新读缓冲按实际来源验证，不用静态算例宣称性能通过。
+
+[r1]: ../../world-runtime/runtime/agent-economic-transfer-and-disposition.design.md#ad-all-writers
+[r2]: ../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#agent-disposition-control-history-consumer

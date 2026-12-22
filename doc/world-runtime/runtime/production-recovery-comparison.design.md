@@ -93,7 +93,7 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182。
 
 **来源闭包。** 至少读取原 goal/task/activation、当前 owner/read audience、原 blocker 与当前 factory、exact recipe/spec/profile、所有实际 consume/output/build ledgers、builder 电力、被选站点/位置/anchor/建设电力、原 delegation grant/source/period/remaining、相关 pending/retired/industrial 占用与输出容量、维护 sink、产品/模块解析版本、原规则及相应完成条件。recipe 的 material-market 解释还读取所需 kind 的 world/local 余额、transport class 和 gameplay tax；它不代表实际购料或 charge。与候选无关的对象不能为了“可能有用”扩张读取。
 
-必须有被选范围的同切点完整集合或不存在证明：例如没有活跃 job、没有第二个同 scope grant、未 retired、没有关联旧义务。空结果来自受众过滤、索引落后或枚举被截断时均为 unknown。exact cut 必须由原 source adapter 支持；seed clone、按 tick 拼不同世界、journal 重编号、先全量过滤再称有界都不成立。正式环境复用[原读证明等级](../../../crates/oasis7_game_client/src/verified_world_view.rs)；尚无最小投影/覆盖证明时 `source_unavailable`，不能降级成本地 World 冒充正式来源。
+必须有被选范围的同切点完整集合或不存在证明：例如没有活跃 job、没有第二个同 scope grant、未 retired、没有关联旧义务。空结果来自受众过滤、索引落后或枚举被截断时均为 unknown。exact cut 必须由原 source adapter 支持；seed clone、按 tick 拼不同世界、journal 重编号、先全量过滤再称有界都不成立。正式环境复用[原读证明等级](../../../crates/oasis7_game_client_formal/src/verified_world_view.rs)；尚无最小投影/覆盖证明时 `source_unavailable`，不能降级成本地 World 冒充正式来源。
 
 **具体有界读取接口。** `RecoveryReadSetV1` 返回 `cut/schema/native_rule_version`、逐记录 `key/revision/value/proof_ref` 和逐查询 `range/predicate/count/coverage_generation/complete`；所有内容受当前 reader scope 约束。最小 key/range 与输出如下，不能用“已加载 World”跳过计量。
 

@@ -97,6 +97,15 @@ impl MemoryBudget {
         bytes: usize,
         class: MemoryClass,
     ) -> Result<MemoryReservation, MemoryLimitExceeded> {
+        self.admit(bytes, class)?;
+        Ok(MemoryReservation {
+            pool: self.0.clone(),
+            bytes,
+            retained: None,
+        })
+    }
+
+    fn admit(&self, bytes: usize, class: MemoryClass) -> Result<(), MemoryLimitExceeded> {
         let limit = match class {
             MemoryClass::Ordinary => self.0.limit - self.0.recovery_reserve,
             MemoryClass::Recovery => self.0.limit,
@@ -111,11 +120,25 @@ impl MemoryBudget {
                 used,
                 admission_limit: limit,
             })?;
-        Ok(MemoryReservation {
-            pool: self.0.clone(),
-            bytes,
-            retained: None,
-        })
+        Ok(())
+    }
+
+    /// Admit an ordinary zero-byte floor for a borrowed scope. Recovery can
+    /// already have taken the pool over the ordinary limit. Keep both atomic
+    /// operations, without creating an owned or transferable reservation.
+    pub fn borrow_ordinary_zero(&self) -> Result<BorrowedZeroFloor<'_>, MemoryLimitExceeded> {
+        self.admit(0, MemoryClass::Ordinary)?;
+        Ok(BorrowedZeroFloor(&self.0.used))
+    }
+}
+
+/// The pool must outlive the scope. This cannot own, split or hand off bytes.
+#[derive(Debug)]
+pub struct BorrowedZeroFloor<'a>(&'a AtomicUsize);
+
+impl Drop for BorrowedZeroFloor<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(0, Ordering::AcqRel);
     }
 }
 

@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/oasis7_game_client",
+    "crates/oasis7_game_client_formal",
     "crates/oasis7_browser_game_client",
     "crates/oasis7_client_api",
     "crates/oasis7_agent_api",
@@ -52,6 +53,7 @@ members = [
     "crates/oasis7_formal_fixture_source",
     "crates/oasis7_formal_fixture_support",
     "crates/oasis7_formal_bft",
+    "crates/oasis7_formal_execution",
     "crates/oasis7_formal_incremental",
     "crates/oasis7_formal_protocol",
     "crates/oasis7_net",

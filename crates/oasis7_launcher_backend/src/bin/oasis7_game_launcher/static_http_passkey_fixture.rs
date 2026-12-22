@@ -67,7 +67,6 @@ fn hosted_passkey_virtual_authenticator_fixture() {
         live_bind,
         viewer_runtime_config_json,
         identity: Arc::new(Mutex::new(Some(IdentityService::new(config).unwrap()))),
-        model_client: None,
     };
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../oasis7_viewer/software_safe_src");
     for name in [

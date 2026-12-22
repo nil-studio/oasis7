@@ -166,15 +166,18 @@ fn binds_every_outer_context_field_and_rejects_signature_cycle() {
     change!(valid_from_position, 1);
     change!(valid_through_position, 4);
     for outer in changes {
-        assert!(b.validate_authorization(&outer).is_err());
-        assert!(outer.signing_bytes(&a).is_err());
+        assert_rotation_contract_err(
+            b.validate_authorization(&outer),
+            "b.validate_authorization(&outer)",
+        );
+        assert_rotation_contract_err(outer.signing_bytes(&a), "outer.signing_bytes(&a)");
     }
     let mut cyclic = b;
     cyclic
         .authorization
         .signatures
         .insert("a".repeat(64), "b".repeat(128));
-    assert!(cyclic.validate().is_err());
+    assert_rotation_contract_err(cyclic.validate(), "cyclic.validate()");
 }
 #[test]
 fn rejects_bad_boundaries_keys_proof_roles_and_noncanonical_wire() {
@@ -191,27 +194,29 @@ fn rejects_bad_boundaries_keys_proof_roles_and_noncanonical_wire() {
             6 => bad.decision_height += 1,
             _ => bad.rotation_id = "x".repeat(257),
         }
-        assert!(bad.validate().is_err());
+        assert_rotation_contract_err(bad.validate(), "bad.validate()");
     }
     let mut initial = b.clone();
     initial.expected_generation = 0;
     assert_eq!(initial.next_generation().unwrap(), 1);
     let old = proof(FinalityKeyRotationRoleV1::OldKeyAuthorization);
-    assert!(
-        old.validate_for(&b, FinalityKeyRotationRoleV1::NewKeyPossession)
-            .is_err()
+    assert_rotation_contract_err(
+        old.validate_for(&b, FinalityKeyRotationRoleV1::NewKeyPossession),
+        "old.validate_for(&b, FinalityKeyRotationRoleV1::NewKeyPossession)",
     );
     let mut upper = old;
     upper.signature_hex = "A".repeat(128);
-    assert!(
-        upper
-            .validate_for(&b, FinalityKeyRotationRoleV1::OldKeyAuthorization)
-            .is_err()
+    assert_rotation_contract_err(
+        upper.validate_for(&b, FinalityKeyRotationRoleV1::OldKeyAuthorization),
+        "upper .validate_for(&b, FinalityKeyRotationRoleV1::OldKeyAuthorization)",
     );
     let bytes = serde_cbor::to_vec(&b).unwrap();
     let mut trailing = bytes.clone();
     trailing.push(0);
-    assert!(FinalityKeyRotationBodyV1::decode_canonical(&trailing).is_err());
+    assert_rotation_contract_err(
+        FinalityKeyRotationBodyV1::decode_canonical(&trailing),
+        "FinalityKeyRotationBodyV1::decode_canonical(&trailing)",
+    );
     let mut noncanonical = bytes; // schema_version=1, represented with an unnecessary extra byte
     let key = b"schema_version";
     let offset = noncanonical
@@ -221,13 +226,16 @@ fn rejects_bad_boundaries_keys_proof_roles_and_noncanonical_wire() {
         + key.len();
     assert_eq!(noncanonical[offset], 1);
     noncanonical.insert(offset, 0x18);
-    assert!(FinalityKeyRotationBodyV1::decode_canonical(&noncanonical).is_err());
-    assert!(
+    assert_rotation_contract_err(
+        FinalityKeyRotationBodyV1::decode_canonical(&noncanonical),
+        "FinalityKeyRotationBodyV1::decode_canonical(&noncanonical)",
+    );
+    assert_rotation_contract_err(
         FinalityKeyRotationBodyV1::decode_canonical(&vec![
             0;
             FINALITY_KEY_ROTATION_MAX_BYTES_V1 + 1
-        ])
-        .is_err()
+        ]),
+        "FinalityKeyRotationBodyV1::decode_canonical(&vec![ 0; FINALITY_KEY_ROTAT",
     );
     let raw = serde_json::to_string(&b).unwrap();
     let duplicated = raw.replacen(
@@ -235,7 +243,10 @@ fn rejects_bad_boundaries_keys_proof_roles_and_noncanonical_wire() {
         "\"rotation_id\":\"r\",\"rotation_id\":\"other\"",
         1,
     );
-    assert!(serde_json::from_str::<FinalityKeyRotationBodyV1>(&duplicated).is_err());
+    assert_rotation_contract_err(
+        serde_json::from_str::<FinalityKeyRotationBodyV1>(&duplicated),
+        "serde_json::from_str::<FinalityKeyRotationBodyV1>(&duplicated)",
+    );
 }
 
 #[test]
@@ -304,5 +315,18 @@ fn borrowed_outer_context_keeps_signed_body_rejection_before_context_comparison(
         .authorization
         .signatures
         .insert("c".repeat(64), "d".repeat(128));
-    assert!(value.validate_authorization(&outer).is_err());
+    assert_rotation_contract_err(
+        value.validate_authorization(&outer),
+        "value.validate_authorization(&outer)",
+    );
+}
+
+fn assert_rotation_contract_err<T, E: std::fmt::Display>(result: Result<T, E>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected finality key rotation rejection ({context}), got Ok");
+    };
+    assert!(
+        !err.to_string().is_empty(),
+        "{context}: empty error message"
+    );
 }

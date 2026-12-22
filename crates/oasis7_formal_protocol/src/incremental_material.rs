@@ -1,5 +1,7 @@
 //! Read-back verification of one IWS commit's structural core. This is not
 //! complete execution/value/artifact closure, durability or head qualification.
+#[cfg(test)]
+use crate::incremental_history::{CatalogRootV1, PreparedHistoryV1};
 use crate::{
     controlled_authority::{
         formal::{
@@ -12,7 +14,11 @@ use crate::{
         EXECUTION_MAX_RECORD_BYTES, ExecutionError, ExecutionFactKindV1, ExecutionParent,
         RootSetV1, TransitionRecordV1, TransitionVerifier,
     },
-    incremental_history::*,
+    incremental_history::{
+        CATALOG_MAX_NODE_BYTES, CatalogDeltaV1, CatalogQueryV1, CheckpointDescriptorV1,
+        CommitBodyV1, FactSetV1, GenesisConfigV1, HISTORY_MAX_HEADER_BYTES, HeaderPreparation,
+        HistoryPrefixV1, HistorySegmentV1,
+    },
     incremental_state::{MerkleNodeReader, STATE_MAX_PAGE_BYTES},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};

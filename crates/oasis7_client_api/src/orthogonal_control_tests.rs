@@ -66,9 +66,22 @@ fn signed_owner_view_preserves_negative_and_large_resource_balances() {
         world_id: "world".into(),
         genesis_digest: "genesis".into(),
     };
+    let master = SigningKey::from_bytes(&[5; 32]);
+    let mut cert = SessionDelegationCert {
+        world_id: oasis7_proto::orthogonal_intent::world_wire_id("world", "genesis"),
+        actor_id: master.verifying_key().to_bytes(),
+        session_pubkey: SigningKey::from_bytes(&[8; 32]).verifying_key().to_bytes(),
+        session_epoch: 1,
+        issued_at_tick: 1,
+        expires_at_tick: 4,
+        allowed_scope_mask: SCOPE_PROJECTION_READ,
+        max_quota_spend: 6,
+        master_signature: [0; 64],
+    };
+    cert.sign(&master).unwrap();
     let request = SessionViewRequest {
-        world_wire_id: oasis7_proto::orthogonal_intent::world_wire_id("world", "genesis"),
-        actor_pubkey: [5; 32],
+        world_wire_id: cert.world_id,
+        actor_pubkey: cert.actor_id,
         session_epoch: 1,
         nonce: 1.into(),
         agent_id: "agent".into(),
@@ -83,6 +96,16 @@ fn signed_owner_view_preserves_negative_and_large_resource_balances() {
         commit_tick: 3.into(),
         simulation_tick: 2.into(),
         root_digest: [6; 32],
+        authority: SessionAuthority {
+            active: true,
+            active_session_epoch: cert.session_epoch,
+            session_pubkey: cert.session_pubkey,
+            certificate_digest: *blake3::hash(&cert.encode()).as_bytes(),
+            allowed_scope_mask: cert.allowed_scope_mask.into(),
+            cumulative_quota_spend: 3.into(),
+            max_quota_spend: cert.max_quota_spend.into(),
+        },
+        last_committed_seq: Some(u64::MAX.into()),
         electricity: ResourceDecimalI64V1(-3),
         data: ResourceDecimalI64V1(i64::MAX),
     };
@@ -96,12 +119,55 @@ fn signed_owner_view_preserves_negative_and_large_resource_balances() {
     .unwrap();
     let encoded = serde_json::to_vec(&signed).unwrap();
     assert_eq!(
-        verify_session_view(&raw, &encoded, &world, &key).unwrap(),
+        verify_session_view(&raw, &cert, &encoded, &world, &key).unwrap(),
         payload
     );
+    // A second valid delegation for this same signer and epoch is not interchangeable.
+    let mut replaced = cert.clone();
+    replaced.expires_at_tick += 1;
+    replaced.sign(&master).unwrap();
+    assert!(verify_session_view(&raw, &replaced, &encoded, &world, &key).is_err());
+    // A service signature alone cannot authorize another master or a different session.
+    for change in [
+        |p: &mut SessionView| p.request.actor_pubkey[0] ^= 1,
+        |p: &mut SessionView| p.authority.active_session_epoch += 1,
+        |p: &mut SessionView| p.authority.allowed_scope_mask = 0.into(),
+        |p: &mut SessionView| p.last_committed_seq = Some(0.into()),
+    ] {
+        let mut wrong = payload.clone();
+        change(&mut wrong);
+        let original = serde_json::to_vec(
+            &sign_read_request(VIEW_PATH, wrong.request.clone(), &hex::encode([8; 32])).unwrap(),
+        )
+        .unwrap();
+        let response = sign_service_response(
+            VIEW_PATH,
+            request_digest(VIEW_PATH, &original.as_slice()).unwrap(),
+            wrong,
+            &hex::encode([7; 32]),
+        )
+        .unwrap();
+        assert!(
+            verify_session_view(
+                &original,
+                &cert,
+                &serde_json::to_vec(&response).unwrap(),
+                &world,
+                &key
+            )
+            .is_err()
+        );
+    }
     let mut altered = signed;
     altered.payload.electricity.0 = 3;
     assert!(
-        verify_session_view(&raw, &serde_json::to_vec(&altered).unwrap(), &world, &key).is_err()
+        verify_session_view(
+            &raw,
+            &cert,
+            &serde_json::to_vec(&altered).unwrap(),
+            &world,
+            &key
+        )
+        .is_err()
     );
 }

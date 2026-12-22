@@ -151,11 +151,17 @@ fn malformed_tags_framing_names_and_kind_combinations_fail_closed() {
     .unwrap();
     let bytes = original.as_bytes();
     for end in 0..bytes.len() {
-        assert!(WorldFieldKeyV1::from_bytes(&bytes[..end]).is_err());
+        assert_world_field_key_err(
+            WorldFieldKeyV1::from_bytes(&bytes[..end]),
+            "WorldFieldKeyV1::from_bytes(&bytes[..end])",
+        );
     }
     let mut trailing = bytes.to_vec();
     trailing.push(0);
-    assert!(WorldFieldKeyV1::from_bytes(&trailing).is_err());
+    assert_world_field_key_err(
+        WorldFieldKeyV1::from_bytes(&trailing),
+        "WorldFieldKeyV1::from_bytes(&trailing)",
+    );
     for (offset, value) in [
         (0, 0),
         (DOMAIN.len(), 4),
@@ -169,9 +175,9 @@ fn malformed_tags_framing_names_and_kind_combinations_fail_closed() {
     ] {
         let mut corrupt = bytes.to_vec();
         corrupt[offset] = value;
-        assert!(
-            WorldFieldKeyV1::from_bytes(&corrupt).is_err(),
-            "offset {offset}"
+        assert_world_field_key_err(
+            WorldFieldKeyV1::from_bytes(&corrupt),
+            &format!("offset {offset}"),
         );
     }
     for name in [
@@ -183,13 +189,13 @@ fn malformed_tags_framing_names_and_kind_combinations_fail_closed() {
         "é",
         "_field",
     ] {
-        assert!(
+        assert_world_field_key_err(
             WorldFieldKeyV1::new(
                 field(name, FieldShape::Map),
                 WorldFieldRecordKindV1::Entry,
-                Some([0; 32])
-            )
-            .is_err()
+                Some([0; 32]),
+            ),
+            "WorldFieldKeyV1::new( field(name, FieldShape::Map), WorldFieldRecordKind",
         );
     }
     for shape in [
@@ -197,13 +203,13 @@ fn malformed_tags_framing_names_and_kind_combinations_fail_closed() {
         FieldShape::Process,
         FieldShape::Children,
     ] {
-        assert!(
+        assert_world_field_key_err(
             WorldFieldKeyV1::new(
                 field("field", shape),
                 WorldFieldRecordKindV1::Metadata,
-                None
-            )
-            .is_err()
+                None,
+            ),
+            "WorldFieldKeyV1::new( field(\"field\", shape), WorldFieldRecordKindV1::Met",
         );
     }
     for destination in [
@@ -217,7 +223,10 @@ fn malformed_tags_framing_names_and_kind_combinations_fail_closed() {
             destination,
             ..field("field", FieldShape::Map)
         };
-        assert!(WorldFieldKeyV1::new(descriptor, WorldFieldRecordKindV1::Metadata, None).is_err());
+        assert_world_field_key_err(
+            WorldFieldKeyV1::new(descriptor, WorldFieldRecordKindV1::Metadata, None),
+            "WorldFieldKeyV1::new(descriptor, WorldFieldRecordKindV1::Metadata, None)",
+        );
     }
     for shape in [
         FieldShape::Value,
@@ -226,38 +235,38 @@ fn malformed_tags_framing_names_and_kind_combinations_fail_closed() {
         FieldShape::Ordered,
         FieldShape::ByteMap,
     ] {
-        assert!(
+        assert_world_field_key_err(
             WorldFieldKeyV1::new(
                 field("field", shape),
                 WorldFieldRecordKindV1::Group,
-                Some([1; 32])
-            )
-            .is_err()
+                Some([1; 32]),
+            ),
+            "WorldFieldKeyV1::new( field(\"field\", shape), WorldFieldRecordKindV1::Gro",
         );
     }
-    assert!(
+    assert_world_field_key_err(
         WorldFieldKeyV1::new(
             field("field", FieldShape::Map),
             WorldFieldRecordKindV1::Bytes,
-            Some([1; 32])
-        )
-        .is_err()
+            Some([1; 32]),
+        ),
+        "WorldFieldKeyV1::new( field(\"field\", FieldShape::Map), WorldFieldRecordK",
     );
-    assert!(
+    assert_world_field_key_err(
         WorldFieldKeyV1::new(
             field("field", FieldShape::Map),
             WorldFieldRecordKindV1::Metadata,
-            Some([0; 32])
-        )
-        .is_err()
+            Some([0; 32]),
+        ),
+        "WorldFieldKeyV1::new( field(\"field\", FieldShape::Map), WorldFieldRecordK",
     );
-    assert!(
+    assert_world_field_key_err(
         WorldFieldKeyV1::new(
             field("field", FieldShape::Map),
             WorldFieldRecordKindV1::Entry,
-            None
-        )
-        .is_err()
+            None,
+        ),
+        "WorldFieldKeyV1::new( field(\"field\", FieldShape::Map), WorldFieldRecordK",
     );
     let mut metadata = WorldFieldKeyV1::new(
         field("field", FieldShape::Map),
@@ -268,11 +277,17 @@ fn malformed_tags_framing_names_and_kind_combinations_fail_closed() {
     .as_bytes()
     .to_vec();
     *metadata.last_mut().unwrap() = 1;
-    assert!(WorldFieldKeyV1::from_bytes(&metadata).is_err());
+    assert_world_field_key_err(
+        WorldFieldKeyV1::from_bytes(&metadata),
+        "WorldFieldKeyV1::from_bytes(&metadata)",
+    );
     // Producer validation is not a substitute for validation of untrusted wire.
     let mut invalid_group = bytes.to_vec();
     invalid_group[DOMAIN.len() + 3] = 2;
-    assert!(WorldFieldKeyV1::from_bytes(&invalid_group).is_err());
+    assert_world_field_key_err(
+        WorldFieldKeyV1::from_bytes(&invalid_group),
+        "WorldFieldKeyV1::from_bytes(&invalid_group)",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -320,15 +335,25 @@ fn all_record_kinds_have_distinct_keys_and_the_name_limit_is_explicit() {
         "a"
     );
     assert_eq!(TOO_LONG.len(), WORLD_FIELD_NAME_MAX_BYTES + 1);
-    assert!(
+    assert_world_field_key_err(
         WorldFieldKeyV1::new(
             field(TOO_LONG, FieldShape::Value),
             WorldFieldRecordKindV1::Metadata,
-            None
-        )
-        .is_err()
+            None,
+        ),
+        "WorldFieldKeyV1::new( field(TOO_LONG, FieldShape::Value), WorldFieldReco",
     );
     let mut invalid_utf8 = entry.as_bytes().to_vec();
     invalid_utf8[DOMAIN.len() + 7] = 255;
-    assert!(WorldFieldKeyV1::from_bytes(&invalid_utf8).is_err());
+    assert_world_field_key_err(
+        WorldFieldKeyV1::from_bytes(&invalid_utf8),
+        "WorldFieldKeyV1::from_bytes(&invalid_utf8)",
+    );
+}
+
+fn assert_world_field_key_err<T>(result: Result<T, &'static str>, context: &str) {
+    let Err(reason) = result else {
+        panic!("expected world field key rejection ({context}), got Ok");
+    };
+    assert!(!reason.is_empty(), "{context}: empty rejection reason");
 }

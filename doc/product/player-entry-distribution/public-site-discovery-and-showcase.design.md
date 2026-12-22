@@ -4,7 +4,7 @@
 
 - 所属产品模块：玩家接入与发行
 - 上位产品 PRD：[`prd.md`](prd.md)
-- 配对产品 PRD：[`public-site-discovery-and-showcase.prd.md`](public-site-discovery-and-showcase.prd.md)
+- 配对产品 PRD：[`public-site-discovery-and-showcase.prd.md`][r1]
 - 生命周期：active
 - 状态边界：目标体验，不是上线声明
 - Owner role：`game_visual_interaction_designer`
@@ -19,7 +19,7 @@
 
 | 产品需求 | 产品体验与视觉设计（设计师首读） | 系统实现设计（开发首读） |
 | --- | --- | --- |
-| [目标、范围与验收](public-site-discovery-and-showcase.prd.md) | [文案、布局、素材、分镜与交付物](public-site-discovery-and-showcase.design.md) | [结构、状态、资源与验证](../../site/github-pages/public-site-discovery-and-showcase.design.md) |
+| [目标、范围与验收][r1] | [文案、布局、素材、分镜与交付物](public-site-discovery-and-showcase.design.md) | [结构、状态、资源与验证](../../site/github-pages/public-site-discovery-and-showcase.design.md) |
 
 设计师从产品体验与视觉设计开始，再按需核对产品要求；开发者从系统实现设计开始，并回查上游体验。文件位置不改变上述职责，文档存在不表示实现或验收完成。
 
@@ -255,3 +255,5 @@
 保留一个资源压力问题，但以玩家位置而非审计术语作标题；保留必要警示但减少重复段落；保留世界观吸引力但不混用运行证据。相较一屏功能卡片，牺牲全量功能曝光换取清楚的主路径。
 
 未决项是可公开案例、最终截图与多屏视觉细化，而不是页面需要多少个宏观系统。由视觉/QA/发行 owner 在实施时核对来源、范围和图注。静态主视觉与正文并行设计，轻量动效在静态构图成立后增加；空间视差按实测决定，视频不构成前置依赖。未取得素材时使用明确说明性方案或真实空状态，不扩大游戏承诺；技术与实现排期保留在 PR 中。
+
+[r1]: public-site-discovery-and-showcase.prd.md

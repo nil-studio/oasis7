@@ -13,7 +13,11 @@ NOOP = GATE + "-label-noop"
 BOUNDARY = "Slice, Scope-Lock & Architecture Ring Gate"
 RUST = ".github/workflows/rust.yml"
 EDGE = ".github/workflows/pr-boundary-gate.yml"
-FIELDS = "number,url,state,isDraft,headRefOid,headRefName,baseRefName,headRepository,headRepositoryOwner"
+FIELDS = (
+    "number,url,state,isDraft,mergeable,reviewDecision,body,labels,"
+    "comments,reviews,headRefOid,headRefName,baseRefName,"
+    "headRepository,headRepositoryOwner"
+)
 FAILED = {"failure", "timed_out", "startup_failure"}
 EXCLUDED = {"main-fast-admission", "cache-maintenance", "ordinary-cache-retry"}
 PR_JOBS = set("""
@@ -26,6 +30,12 @@ windows-client-libraries required-gate
 """.split())
 DISPLAY = {"Windows Runtime and CAS qualification": "windows-local-wal",
            "Windows client library qualification": "windows-client-libraries"}
+ESCAPE_RE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))|[\x00-\x1f\x7f]")
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+HOLD_LABELS = {"do-not-merge", "hold", "implementation:paused"}
+HOLD_BODY_RE = re.compile(r"(?im)^\s*(?:[-*]\s*)?Merge-Hold\s*:\s*active\b")
+TRIGGER_RE = re.compile(r"(?i)^(?:@codex\s+review|/gemini\s+review)\b[\s.!]*$")
+CODEX_UNRESOLVED_RE = re.compile(r'"has_unresolved_findings"\s*:\s*true\b')
 
 
 class QueryError(Exception):
@@ -46,6 +56,86 @@ def priority(job):
     name = job["name"]
     rank = order.index(name) if name in order else 5 if name == GATE else 4
     return rank, job.get("completed_at") or "", job["id"]
+
+
+def active_holds(pr):
+    holds = set()
+    for item in pr.get("labels") or ():
+        name = (item.get("name") if isinstance(item, dict) else str(item or "")).strip().lower()
+        if name in HOLD_LABELS:
+            holds.add(f"label:{name}")
+    if HOLD_BODY_RE.search(pr.get("body") or ""):
+        holds.add("body:Merge-Hold: active")
+    return holds
+
+
+def summarize_body(raw, fallback):
+    cleaned = HTML_COMMENT_RE.sub(" ", raw or "")
+    cleaned = cleaned.split("<details>", 1)[0]
+    text = " ".join(ESCAPE_RE.sub(" ", line).strip() for line in cleaned.splitlines()).strip()
+    text = re.sub(r"\s+", " ", text)
+    return (text[:200] if text else fallback)
+
+
+def actionable_feedback(pr):
+    items = []
+    for comment in pr.get("comments") or ():
+        if not isinstance(comment, dict) or comment.get("isMinimized"):
+            continue
+        raw = (comment.get("body") or "").strip()
+        if not raw or TRIGGER_RE.match(raw):
+            continue
+        cid = comment.get("id") or ""
+        author = ((comment.get("author") or {}).get("login") or "unknown")
+        if "<!-- codex-pull-request-review-summary -->" in raw:
+            if not CODEX_UNRESOLVED_RE.search(raw):
+                continue
+            key = ("comment", cid, "codex_unresolved")
+            excerpt = "automated review reported unresolved findings"
+        elif "<!-- codex-review-receipt:v1 -->" in raw and "Didn't find any major issues" in raw:
+            continue
+        else:
+            key = ("comment", cid, raw)
+            excerpt = summarize_body(raw, "new PR comment")
+        entry = dict(kind="comment", id=cid, author=author, excerpt=excerpt)
+        if comment.get("url"):
+            entry["url"] = comment["url"]
+        items.append((key, entry))
+    for review in pr.get("reviews") or ():
+        if not isinstance(review, dict):
+            continue
+        state = (review.get("state") or "").upper()
+        if state not in ("CHANGES_REQUESTED", "COMMENTED"):
+            continue
+        raw = (review.get("body") or "").strip()
+        rid = review.get("id") or ""
+        author = ((review.get("author") or {}).get("login") or "unknown")
+        fallback = "changes requested" if state == "CHANGES_REQUESTED" else "inline review comment"
+        entry = dict(kind="review", review_state=state, id=rid, author=author,
+                     excerpt=summarize_body(raw, fallback))
+        items.append((("review", rid, state, raw), entry))
+    return items
+
+
+def pr_event(pr, head, baseline_holds, baseline_feedback):
+    state = (pr.get("state") or "OPEN").upper()
+    if state == "MERGED":
+        return dict(code=3, status="merged", head_sha=head)
+    if state != "OPEN":
+        return dict(code=3, status="closed", head_sha=head, pr_state=state)
+    if (pr.get("mergeable") or "").upper() == "CONFLICTING":
+        return dict(code=3, status="merge_conflict", head_sha=head)
+    new_holds = sorted(active_holds(pr) - baseline_holds)
+    if new_holds:
+        return dict(code=3, status="merge_hold", head_sha=head, holds=new_holds)
+    new_feedback = [info for key, info in actionable_feedback(pr) if key not in baseline_feedback]
+    if new_feedback:
+        changes = [item for item in new_feedback if item.get("review_state") == "CHANGES_REQUESTED"]
+        chosen = changes[-1] if changes else new_feedback[-1]
+        status = "changes_requested" if changes else "feedback"
+        return dict(code=3, status=status, head_sha=head, feedback=chosen,
+                    feedback_count=len(new_feedback))
+    return None
 
 
 def candidates(pr, runs, paths):
@@ -266,9 +356,8 @@ class Github:
 
 def excerpt(log):
     lines = []
-    escape_re = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))|[\x00-\x1f\x7f]")
     for line in log.splitlines():
-        clean = escape_re.sub("", line)
+        clean = ESCAPE_RE.sub("", line)
         clean = re.sub(r"^\d{4}-\d\d-\d\dT\S+ ", "", clean)
         if clean and not clean.endswith(" ... ok") and not re.search(r"\btest result: ok\.", clean):
             lines.append(clean)
@@ -297,6 +386,8 @@ def excerpt(log):
 
 def render(result, as_json):
     data = dict(result)
+    if isinstance(data.get("feedback"), dict):
+        data["feedback"] = dict(data["feedback"])
 
     def encode():
         if as_json:
@@ -307,12 +398,18 @@ def render(result, as_json):
         data["truncated"] = True
         if len(data.get("runs", {})) > 2:
             data["runs"] = {k:v for k,v in data["runs"].items() if k in (RUST, EDGE)}
-        for key in ("others", "unclassified", "pending", "blocked"):
+        for key in ("others", "unclassified", "pending", "blocked", "holds"):
             if key in data:
                 data[key] = data[key][:1]
         for key in ("job", "step", "error"):
             if key in data:
                 data[key] = data[key][:120]
+        if isinstance(data.get("feedback"), dict):
+            fb = data["feedback"]
+            fb.pop("url", None)
+            for key in ("author", "id", "excerpt"):
+                if isinstance(fb.get(key), str):
+                    fb[key] = fb[key][:80]
         if "log_excerpt" in data:
             value = data["log_excerpt"]
             lo, hi = 0, min(2047, len(value))
@@ -324,7 +421,7 @@ def render(result, as_json):
                 else:
                     hi = mid-1
             data["log_excerpt"] = value[:lo]
-        for key in ("others", "unclassified", "pending", "blocked", "step", "log_excerpt"):
+        for key in ("others", "unclassified", "pending", "blocked", "holds", "feedback", "step", "log_excerpt"):
             if len(encode().encode()) > 2047:
                 data.pop(key, None)
     if len(encode().encode()) > 2047:
@@ -340,12 +437,28 @@ def wait(client, args, deadline):
     last = {}
     pr = None
     discovered = None
+    baseline_holds = None
+    baseline_feedback = None
     while time.monotonic() < deadline:
         try:
             pr = client.read_pr()
             head = head or pr["headRefOid"]
             if head != pr["headRefOid"]:
                 return dict(code=2, status="superseded", head_sha=head, current=pr["headRefOid"])
+            if baseline_holds is None:
+                baseline_holds = active_holds(pr)
+                baseline_feedback = {key for key, _ in actionable_feedback(pr)}
+            event = pr_event(pr, head, baseline_holds, baseline_feedback)
+            if event is not None:
+                current = client.read_pr()
+                if current["headRefOid"] != head:
+                    return dict(code=2, status="superseded", head_sha=head, current=current["headRefOid"])
+                confirmed_event = pr_event(current, head, baseline_holds, baseline_feedback)
+                if confirmed_event is None or confirmed_event["status"] != event["status"]:
+                    continue
+                if time.monotonic() >= deadline:
+                    break
+                return confirmed_event
             required, source = client.required(pr["baseRefName"])
             discovered = required
             last = client.snapshot(pr, required)
@@ -354,6 +467,11 @@ def wait(client, args, deadline):
                 if last["code"] == 1:
                     client.diagnose(last)
                 current = client.read_pr()
+                if current["headRefOid"] != head:
+                    return dict(code=2, status="superseded", head_sha=head, current=current["headRefOid"])
+                concurrent_event = pr_event(current, head, baseline_holds, baseline_feedback)
+                if concurrent_event is not None:
+                    return concurrent_event
                 if current != pr:
                     continue
                 confirmed = client.snapshot(current, required)
@@ -401,7 +519,7 @@ def positive(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
-        epilog="Exit 0 passed, 1 failed, 2 superseded, 3 interrupted/draft, 4 query error, 124 timeout.")
+        epilog="Exit 0 passed, 1 failed, 2 superseded, 3 blocked/interrupted/feedback, 4 query error, 124 timeout.")
     parser.add_argument("--pr", type=positive, required=True)
     parser.add_argument("--repo", help="owner/repo (default: current repository)")
     parser.add_argument("--head-sha", help="expected source HEAD")

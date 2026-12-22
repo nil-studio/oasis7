@@ -3,11 +3,11 @@
     "version": 1,
     "fallback_ms": 60000,
     "evidence": {
-      "run_id": 49530275271,
+      "run_id": 50821056886,
       "run_attempt": 1,
-      "source_sha": "7d9231a1a5917deacf4a7fba12c025f2b038548e",
-      "tested_sha": "70b5fce9efd923213236ffb3d31030d9bfb79dff",
-      "policy_sha": "6e87925b64dd126aa943f44429891cd9d67fd16a"
+      "source_sha": "ab98839b72a61ca7db60336c35ba4376815fc66a",
+      "tested_sha": "ab98839b72a61ca7db60336c35ba4376815fc66a",
+      "policy_sha": "388498b8ac39820c5aae6a3ea917e4c21388e335"
     },
     "harnesses": [
       {
@@ -242,7 +242,7 @@
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 6000
+        "elapsed_ms": 53662
       },
       {
         "package": "oasis7_executable_image",
@@ -261,6 +261,15 @@
         "mode": "batch",
         "selector": "",
         "elapsed_ms": 4000
+      },
+      {
+        "package": "oasis7_formal_execution",
+        "target_kind": "lib",
+        "target_name": "oasis7_formal_execution",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 1500
       },
       {
         "package": "oasis7_formal_incremental",
@@ -315,6 +324,15 @@
         "mode": "batch",
         "selector": "",
         "elapsed_ms": 42
+      },
+      {
+        "package": "oasis7_game_client_formal",
+        "target_kind": "lib",
+        "target_name": "oasis7_game_client_formal",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 8000
       },
       {
         "package": "oasis7_hosted_access",
@@ -636,36 +654,9 @@
         "target_kind": "lib",
         "target_name": "oasis7_runtime",
         "variant": "required-full",
-        "mode": "filter",
-        "selector": "tests::economy_bootstrap::",
-        "elapsed_ms": 90000
-      },
-      {
-        "package": "oasis7_runtime",
-        "target_kind": "lib",
-        "target_name": "oasis7_runtime",
-        "variant": "required-full",
         "mode": "exact",
         "selector": "tests::economy_bootstrap::install_m4_economy_bootstrap_modules_injects_layered_profiles",
         "elapsed_ms": 720000
-      },
-      {
-        "package": "oasis7_runtime",
-        "target_kind": "lib",
-        "target_name": "oasis7_runtime",
-        "variant": "required-full",
-        "mode": "filter",
-        "selector": "tests::gameplay_bootstrap::",
-        "elapsed_ms": 140000
-      },
-      {
-        "package": "oasis7_runtime",
-        "target_kind": "lib",
-        "target_name": "oasis7_runtime",
-        "variant": "required-full",
-        "mode": "filter",
-        "selector": "tests::power_bootstrap::",
-        "elapsed_ms": 180000
       },
       {
         "package": "oasis7_runtime",
@@ -750,6 +741,33 @@
       },
       {
         "package": "oasis7_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime",
+        "variant": "required-full",
+        "mode": "filter",
+        "selector": "tests::economy_bootstrap::",
+        "elapsed_ms": 90000
+      },
+      {
+        "package": "oasis7_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime",
+        "variant": "required-full",
+        "mode": "filter",
+        "selector": "tests::gameplay_bootstrap::",
+        "elapsed_ms": 140000
+      },
+      {
+        "package": "oasis7_runtime",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime",
+        "variant": "required-full",
+        "mode": "filter",
+        "selector": "tests::power_bootstrap::",
+        "elapsed_ms": 180000
+      },
+      {
+        "package": "oasis7_runtime",
         "target_kind": "test",
         "target_name": "incremental_agent_governance_suite",
         "variant": "required-full",
@@ -782,7 +800,7 @@
         "variant": "required-risk-0",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 100000
+        "elapsed_ms": 110000
       },
       {
         "package": "oasis7_runtime",
@@ -926,7 +944,7 @@
         "variant": "required",
         "mode": "batch",
         "selector": "",
-        "elapsed_ms": 160000
+        "elapsed_ms": 220000
       },
       {
         "package": "oasis7_world_incremental",
@@ -974,15 +992,6 @@
         "elapsed_ms": 15814
       },
       {
-        "package": "oasis7_world_service_orthogonal_blob",
-        "target_kind": "lib",
-        "target_name": "oasis7_world_service_orthogonal_blob",
-        "variant": "required",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 8000
-      },
-      {
         "package": "oasis7_world_service",
         "target_kind": "test",
         "target_name": "runtime_seed_seam_contract",
@@ -992,6 +1001,15 @@
         "elapsed_ms": 100
       },
       {
+        "package": "oasis7_world_service_orthogonal_blob",
+        "target_kind": "lib",
+        "target_name": "oasis7_world_service_orthogonal_blob",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 8000
+      },
+      {
         "package": "oasis7_world_state",
         "target_kind": "lib",
         "target_name": "oasis7_world_state",
@@ -999,15 +1017,6 @@
         "mode": "batch",
         "selector": "",
         "elapsed_ms": 232869
-      },
-      {
-        "package": "oasis7_world_state",
-        "target_kind": "lib",
-        "target_name": "oasis7_world_state",
-        "variant": "required",
-        "mode": "filter",
-        "selector": "control_page_cbor::queue::effects_order::",
-        "elapsed_ms": 12000
       },
       {
         "package": "oasis7_world_state",
@@ -1026,6 +1035,15 @@
         "mode": "exact",
         "selector": "control_page_cbor::queue::effects_order::tests::isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_parent",
         "elapsed_ms": 45000
+      },
+      {
+        "package": "oasis7_world_state",
+        "target_kind": "lib",
+        "target_name": "oasis7_world_state",
+        "variant": "required",
+        "mode": "filter",
+        "selector": "control_page_cbor::queue::effects_order::",
+        "elapsed_ms": 12000
       },
       {
         "package": "oasis7_world_state",

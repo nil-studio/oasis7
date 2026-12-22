@@ -79,15 +79,16 @@ mod cognition_lifecycle_event;
 mod cognition_orchestration;
 mod cognition_persistence;
 mod cognition_persistence_validation;
-// dark: #10374
-#[allow(dead_code)]
 mod data_permission_admission;
 mod economic_contract_admission;
 mod economic_contract_settlement;
+mod industrial_recipe_decision;
 mod economy;
 mod economy_product_validation;
+mod industrial_product_decision;
 mod factory_build_admission;
 mod factory_service_admission;
+mod industrial_factory_decision;
 mod gameplay_alliance_admission;
 mod gameplay_crisis_admission;
 mod gameplay_meta_admission;

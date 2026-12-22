@@ -8,35 +8,19 @@ fn checkpoint_receipt_recovers_finalization_failure_without_reinstalling_generic
     let world_id = "world-checkpoint-generic-connected-candidate";
     let dir_a = temp_dir("checkpoint-generic-connected-candidate-a");
     let dir_b = temp_dir("checkpoint-generic-connected-candidate-b");
-    let (_, public_key_a) = deterministic_keypair_hex(188);
-    let (_, public_key_b) = deterministic_keypair_hex(189);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 188)],
+    let PairedReplicationConfigs {
+        replication_config_a,
+        config_a,
+        config_b,
+        ..
+    } = paired_replication_node_configs(
+        world_id,
+        (&dir_a, 188),
+        (&dir_b, 189),
+        NodeRole::Observer,
+        false,
+        &[("node-a", 100, 188)],
     );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 188)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 189)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
     let checkpoint_height = 4;
     let execution_block_hash = format!("exec-block-{checkpoint_height}");
     let execution_state_root = format!("exec-state-{checkpoint_height}");
@@ -197,36 +181,19 @@ fn fresh_observer_bootstraps_checkpoint_at_boundary_before_height_one_peer_misma
     let world_id = "world-gap-sync-bootstrap-before-height-one";
     let dir_a = temp_dir("gap-sync-bootstrap-before-height-one-a");
     let dir_b = temp_dir("gap-sync-bootstrap-before-height-one-b");
-    let (_, public_key_a) = deterministic_keypair_hex(184);
-    let (_, public_key_b) = deterministic_keypair_hex(185);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 184)],
+    let PairedReplicationConfigs {
+        replication_config_a,
+        config_a,
+        config_b,
+        ..
+    } = paired_replication_node_configs(
+        world_id,
+        (&dir_a, 184),
+        (&dir_b, 185),
+        NodeRole::Observer,
+        true,
+        &[("node-a", 100, 184)],
     );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 184)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 185)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_require_execution_on_commit(true)
-        .with_replication(replication_config_b.clone());
     let checkpoint_height = 64;
     let mut replication_a =
         ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")
@@ -375,35 +342,19 @@ fn peer_head_checkpoint_before_height_one_with_stale_dht(
     let world_id = "world-peer-head-checkpoint-before-height-one";
     let dir_a = temp_dir("peer-head-checkpoint-before-height-one-a");
     let dir_b = temp_dir("peer-head-checkpoint-before-height-one-b");
-    let (_, public_key_a) = deterministic_keypair_hex(186);
-    let (_, public_key_b) = deterministic_keypair_hex(187);
-    let pos_config = signed_pos_config_with_signer_seeds(
-        vec![PosValidator {
-            validator_id: "node-a".to_string(),
-            stake: 100,
-        }],
-        &[("node-a", 186)],
+    let PairedReplicationConfigs {
+        replication_config_a,
+        config_a,
+        config_b,
+        ..
+    } = paired_replication_node_configs(
+        world_id,
+        (&dir_a, 186),
+        (&dir_b, 187),
+        NodeRole::Observer,
+        false,
+        &[("node-a", 100, 186)],
     );
-    let replication_config_a = signed_replication_config(dir_a.clone(), 186)
-        .with_remote_writer_allowlist(vec![public_key_b.clone()])
-        .expect("allowlist a")
-        .with_fetch_requester_allowlist(vec![public_key_b])
-        .expect("fetch allowlist a");
-    let replication_config_b = signed_replication_config(dir_b.clone(), 187)
-        .with_remote_writer_allowlist(vec![public_key_a.clone()])
-        .expect("allowlist b")
-        .with_fetch_requester_allowlist(vec![public_key_a])
-        .expect("fetch allowlist b");
-    let config_a = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
-        .expect("config a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_replication(replication_config_a.clone());
-    let config_b = NodeConfig::new("node-b", world_id, NodeRole::Observer)
-        .expect("config b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_replication(replication_config_b.clone());
     let checkpoint_height = 64;
     let mut replication_a =
         ReplicationRuntime::new(config_a.replication.as_ref().expect("repl a"), "node-a")

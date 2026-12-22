@@ -626,7 +626,7 @@ collector 提供实际目录关系及可用性，adapter 统一字段，summary 
 ### 16.3 Generation 故障边界矩阵
 
 以下 GEN 场景是待实现/执行的验证计划。本次文档修改未运行行为测试；现有局部基线来自
-[persistence 测试](../../../crates/oasis7_runtime/src/tests/persistence.rs)、
+[persistence 测试](../../../crates/oasis7_runtime/src/tests/persistence.rs)、[sidecar 代际测试](../../../crates/oasis7_runtime/src/tests/persistence_sidecar_generations.rs)、
 [cognition economy 测试](../../../crates/oasis7_runtime/src/tests/cognition_economy.rs) 与
 [authoritative recovery 局部测试](../../../crates/oasis7_runtime/src/world/authoritative_recovery_generation.rs)。
 后者已有 `recovery_generation_post_commit_failure_recovers_new_metadata`、

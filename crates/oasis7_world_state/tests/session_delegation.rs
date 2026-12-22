@@ -22,21 +22,36 @@ fn cert(epoch: u32) -> SessionDelegationCert {
 #[test]
 fn authority_rows_enforce_scope_epoch_and_cumulative_quota() {
     let mut registry = SessionDelegationRegistry::default();
-    assert!(registry.register(WORLD, &cert(1).encode(), 1).is_err());
+    assert_delegation_err(
+        registry.register(WORLD, &cert(1).encode(), 1),
+        "registry.register(WORLD, &cert(1).encode(), 1)",
+    );
     let first = cert(0);
     let mut unknown = first.clone();
     unknown.allowed_scope_mask = 1 << 63;
     unknown.sign(&SigningKey::from_bytes(&[7; 32])).unwrap();
-    assert!(registry.register(WORLD, &unknown.encode(), 1).is_err());
+    assert_delegation_err(
+        registry.register(WORLD, &unknown.encode(), 1),
+        "registry.register(WORLD, &unknown.encode(), 1)",
+    );
     assert!(registry.is_empty());
     registry.register(WORLD, &first.encode(), 1).unwrap();
     let mut replacement = first.clone();
     replacement.max_quota_spend = 4;
     replacement.sign(&SigningKey::from_bytes(&[7; 32])).unwrap();
-    assert!(registry.register(WORLD, &replacement.encode(), 2).is_err());
+    assert_delegation_err(
+        registry.register(WORLD, &replacement.encode(), 2),
+        "registry.register(WORLD, &replacement.encode(), 2)",
+    );
     registry.spend(first.actor_id, 0, 0, 3).unwrap();
-    assert!(registry.spend(first.actor_id, 0, 3, 4).is_err());
-    assert!(registry.spend(first.actor_id, 0, 0, 1).is_err());
+    assert_delegation_err(
+        registry.spend(first.actor_id, 0, 3, 4),
+        "registry.spend(first.actor_id, 0, 3, 4)",
+    );
+    assert_delegation_err(
+        registry.spend(first.actor_id, 0, 0, 1),
+        "registry.spend(first.actor_id, 0, 0, 1)",
+    );
     assert_eq!(
         registry.row(first.actor_id).unwrap().cumulative_quota_spend,
         3
@@ -87,15 +102,21 @@ fn signed_revoke_retry_preserves_original_result_after_later_rotation_and_restor
     let mut conflicting = revoke.clone();
     conflicting.revoked_epoch = 1;
     conflicting.sign(&SigningKey::from_bytes(&[7; 32])).unwrap();
-    assert!(restored.revoke(WORLD, &conflicting.encode()).is_err());
+    assert_delegation_err(
+        restored.revoke(WORLD, &conflicting.encode()),
+        "restored.revoke(WORLD, &conflicting.encode())",
+    );
     let mut forged = serde_json::to_value(&restored).unwrap();
     forged["rows"][hex::encode(first.actor_id)]["revocation_history"]["1"]["result_epoch"] =
         serde_json::json!(99);
     let forged: SessionDelegationRegistry = serde_json::from_value(forged).unwrap();
-    assert!(forged.validate(WORLD).is_err());
+    assert_delegation_err(forged.validate(WORLD), "forged.validate(WORLD)");
     let mut tampered = revoke.encode();
     *tampered.last_mut().unwrap() ^= 1;
-    assert!(restored.revoke(WORLD, &tampered).is_err());
+    assert_delegation_err(
+        restored.revoke(WORLD, &tampered),
+        "restored.revoke(WORLD, &tampered)",
+    );
     assert_eq!(restored.row(first.actor_id).unwrap().active_epoch, 2);
 }
 
@@ -115,10 +136,9 @@ fn inactive_rows_require_the_current_certificate_signed_revocation() {
     let first = cert(0);
     let mut registry = SessionDelegationRegistry::default();
     registry.register(WORLD, &first.encode(), 1).unwrap();
-    assert!(
-        forged_inactive(&registry, first.actor_id, 1)
-            .validate(WORLD)
-            .is_err()
+    assert_delegation_err(
+        forged_inactive(&registry, first.actor_id, 1).validate(WORLD),
+        "forged_inactive(&registry, first.actor_id, 1) .validate(WORLD)",
     );
     let mut revoke = SessionRevocation {
         world_id: WORLD,
@@ -133,10 +153,9 @@ fn inactive_rows_require_the_current_certificate_signed_revocation() {
     registry.register(WORLD, &cert(1).encode(), 2).unwrap();
     registry.register(WORLD, &cert(2).encode(), 3).unwrap();
     registry.validate(WORLD).unwrap();
-    assert!(
-        forged_inactive(&registry, first.actor_id, 3)
-            .validate(WORLD)
-            .is_err()
+    assert_delegation_err(
+        forged_inactive(&registry, first.actor_id, 3).validate(WORLD),
+        "forged_inactive(&registry, first.actor_id, 3) .validate(WORLD)",
     );
 }
 
@@ -219,6 +238,13 @@ fn legacy_last_only_revoke_is_preserved_before_a_later_nonce_overwrites_it() {
             }
         }
         let invalid: SessionDelegationRegistry = serde_json::from_value(forged).unwrap();
-        assert!(invalid.validate(WORLD).is_err());
+        assert_delegation_err(invalid.validate(WORLD), "invalid.validate(WORLD)");
     }
+}
+
+fn assert_delegation_err<T>(result: Result<T, String>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected session delegation rejection ({context}), got Ok");
+    };
+    assert!(!err.is_empty(), "{context}: empty delegation error");
 }

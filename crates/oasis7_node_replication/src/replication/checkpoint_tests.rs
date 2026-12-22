@@ -37,7 +37,7 @@ fn checkpoint_bundle(
         execution_state_root: execution_state_root.to_string(),
         manifest_json: br#"{"checkpoint":1}"#.to_vec(),
         blobs: vec![NodeExecutionCheckpointBlob {
-            content_hash: oasis7_distfs::blake3_hex(snapshot_bytes),
+            content_hash: oasis7_cas::blake3_hex(snapshot_bytes),
             bytes: snapshot_bytes.to_vec(),
         }],
     }

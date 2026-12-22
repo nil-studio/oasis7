@@ -13,6 +13,8 @@ use std::{
     },
     time::{Duration, Instant},
 };
+#[path = "participant_binding.rs"]
+mod account_binding;
 #[cfg(unix)]
 #[path = "participant_ordinary_starter.rs"]
 mod ordinary_starter;
@@ -259,6 +261,7 @@ fn participant_real_http_execution_two_accounts_lost_response_closed_policy_rest
         let key_b = hex::encode([73; 32]);
         let a = client(&endpoint, &identity, &signer, &key_a);
         let b = client(&endpoint, &identity, &signer, &key_b);
+        account_binding::before_registration(&endpoint, &root, &identity, &signer);
         let first = request(
             &identity,
             payload(&root, &identity, "account-a", "register-a", &key_a),
@@ -444,6 +447,10 @@ fn participant_real_http_execution_two_accounts_lost_response_closed_policy_rest
             receipt_a
         );
         assert_eq!(pin(&root, &identity).world.state().agents.len(), 3);
+        // Stabilize the tick window after restart. The HTTP reader serves
+        // from the committed checkpoint independently of the runtime worker.
+        node.lock().unwrap().stop().unwrap();
+        account_binding::exercise(&endpoint, &root, &identity, &signer, &receipt_a);
         stop.store(true, Ordering::SeqCst);
         server.join().unwrap();
     });

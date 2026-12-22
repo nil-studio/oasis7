@@ -1,10 +1,11 @@
 use super::receiver_floor::PeerRecordReceiver;
-use super::resource_budget::{
-    dial_hit_handshake_deadline, has_handshake_deadline_error, listener_hit_handshake_deadline,
-    setup_resource_budgets,
-};
+use super::resource_budget::setup_resource_budgets;
 use super::*;
 
+#[path = "construction/connection_events.rs"]
+mod connection_events;
+#[path = "construction/kademlia_events.rs"]
+mod kademlia_events;
 #[path = "construction/peer_record_setup.rs"]
 mod peer_record_setup;
 
@@ -227,6 +228,52 @@ impl Libp2pNetwork {
                 };
                 let peer_record_republisher = LocalPeerRecordRepublisher::from_context(&command_ctx);
                 let mut record_expiry_tick = runtime_support::discovery_expiry_tick();
+                macro_rules! connection_event_ctx {
+                    () => {
+                        connection_events::ConnectionEventContext {
+                                            swarm: &mut swarm,
+                                            peer_manager_policy: &config_clone.peer_manager_policy,
+                                            peer_record_template: peer_record_template.as_ref(),
+                                            local_peer_id,
+                                            max_error_messages,
+                                            discovery_query_cooldown_ms,
+                                            discovered_peer_records: &discovered_peer_records,
+                                            discovery_observations: &discovery_observations,
+                                            known_transport_paths: &known_transport_paths,
+                                            event_connected_peers: &event_connected_peers,
+                                            event_traffic_metrics: &event_traffic_metrics,
+                                            event_errors: &event_errors,
+                                            event_peer_healths: &event_peer_healths,
+                                            event_peer_block_artifacts: &event_peer_block_artifacts,
+                                            event_reachability: &event_reachability,
+                                            peers: &mut peers,
+                                            pending_dht: &mut pending_dht,
+                                            pending_peer_record_requests: &mut pending_peer_record_requests,
+                                            pending_discovery_peer_records: &mut pending_discovery_peer_records,
+                                            pending_connected_peer_records: &mut pending_connected_peer_records,
+                                            pending_cached_discovery_peers: &mut pending_cached_discovery_peers,
+                                            connected_peer_record_cooldowns: &mut connected_peer_record_cooldowns,
+                                            cached_peer_record_cooldowns: &mut cached_peer_record_cooldowns,
+                                            cached_discovery_peer_cooldowns: &mut cached_discovery_peer_cooldowns,
+                                            active_transport_paths: &mut active_transport_paths,
+                                            last_dialed_transport_paths: &mut last_dialed_transport_paths,
+                                            failed_transport_path_labels: &mut failed_transport_path_labels,
+                                            established_transport_paths_by_connection: &mut established_transport_paths_by_connection,
+                                            established_connections_by_peer: &mut established_connections_by_peer,
+                                            peer_healths_by_id: &mut peer_healths_by_id,
+                                            quarantined_active_peers: &mut quarantined_active_peers,
+                                            admitted_active_peers: &mut admitted_active_peers,
+                                            pending_quarantine_disconnects: &mut pending_quarantine_disconnects,
+                                            pending_rendezvous_registers: &mut pending_rendezvous_registers,
+                                            pending_rendezvous_discovers: &mut pending_rendezvous_discovers,
+                                            registered_rendezvous_nodes: &mut registered_rendezvous_nodes,
+                                            rendezvous_cookies: &mut rendezvous_cookies,
+                                            peer_discovery_query_last_started_at_ms: &mut peer_discovery_query_last_started_at_ms,
+                                            lifecycle_event_errors_at_ms: &mut lifecycle_event_errors_at_ms,
+                                            lifecycle_event_errors_last_prune_at_ms: &mut lifecycle_event_errors_last_prune_at_ms,
+                                        }
+                    };
+                }
                 macro_rules! republish_local_peer_record {
                     () => {
                         peer_record_republisher.republish(
@@ -234,22 +281,6 @@ impl Libp2pNetwork {
                             &mut pending_dht,
                             &mut provider_keys,
                             &mut peer_record_last_published_at_ms,
-                        );
-                    };
-                }
-                macro_rules! queue_dht_peer_record_fallback {
-                    ($target:expr, $triggers:expr) => {
-                        super::rendezvous_trigger::queue_cached_record_fallback(
-                            &mut swarm,
-                            &mut pending_dht,
-                            &mut pending_peer_record_requests,
-                            &mut pending_cached_peer_records,
-                            &mut cached_peer_record_cooldowns,
-                            &event_traffic_metrics,
-                            peers.as_slice(),
-                            $target,
-                            local_peer_id,
-                            $triggers,
                         );
                     };
                 }
@@ -464,194 +495,43 @@ impl Libp2pNetwork {
                                     }
                                 }
                                 SwarmEvent::Behaviour(BehaviourEvent::Kademlia(event)) => {
-                                    match event {
-                                        kad::Event::OutboundQueryProgressed { id, result, step, .. } => {
-                                            let admission_budget = swarm.behaviour().peer_record_admission_budget();
-                                            let action = if let Some(pending) = pending_dht.get_mut(&id) {
-                                                super::kad_queries::handle_dht_progress_with_receiver_and_admission(
-                                                    pending,
-                                                    result,
-                                                    step.last,
-                                                    discovered_peer_records.clock(),
-                                                    &event_peer_record_receiver,
-                                                    &admission_budget,
-                                                )
-                                            } else {
-                                                DhtProgressAction::None
-                                            };
-                                            if step.last {
-                                                swarm.behaviour_mut().discovery_budget.finish_dht(id);
-                                                pending_dht.remove(&id);
-                                            }
-                                            match action {
-                                                DhtProgressAction::None => {}
-                                                DhtProgressAction::DiscoverPeers(found) => {
-                                                    for peer_id in found {
-                                                        maybe_queue_discovery_peer_record(
-                                                            &mut swarm,
-                                                            &mut pending_dht,
-                                                            &mut pending_discovery_peer_records,
-                                                            &discovered_peer_records,
-                                                            peer_id,
-                                                            local_peer_id,
-                                                            peer_record_world_id(
-                                                                peer_record_template.as_ref(),
-                                                            ),
-                                                        );
-                                                        maybe_request_cached_peer_record(
-                                                            &mut swarm,
-                                                            &mut pending_peer_record_requests,
-                                                            &mut pending_cached_peer_records,
-                                                            &mut cached_peer_record_cooldowns,
-                                                            &event_traffic_metrics,
-                                                            peers.as_slice(),
-                                                            peer_id,
-                                                            local_peer_id,
-                                                        );
-                                                    }
-                                                }
-                                                DhtProgressAction::DiscoveryError(err) => {
-                                                    push_bounded_clone(
-                                                        &event_errors,
-                                                        format!("libp2p discovery query failed: {err:?}"),
-                                                        max_error_messages,
-                                                        "lock errors",
-                                                    );
-                                                }
-                                                        DhtProgressAction::DiscoverPeerRecord { peer_id, upstream, result, rendezvous_triggers } => {
-                                                    pending_discovery_peer_records.remove(&peer_id);
-                                                    let rendezvous_triggers = super::rendezvous_trigger::context_for_dht_result(
-                                                        rendezvous_triggers,
-                                                        upstream,
-                                                        matches!(result.as_ref(), Ok(None)),
-                                                    );
-                                                    match *result {
-                                                        Ok(Some(admitted)) => {
-                                                            if !peer_record_matches_target(admitted.record(), peer_id) {
-                                                                if let Some(triggers) = &rendezvous_triggers {
-                                                                    triggers.clear();
-                                                                }
-                                                                push_bounded_clone(
-                                                                    &event_errors,
-                                                                    format!("libp2p discovered peer record target mismatch requested={peer_id} actual={}", admitted.record().record.peer_id),
-                                                                    max_error_messages,
-                                                                    "lock errors",
-                                                                );
-                                                                queue_dht_peer_record_fallback!(peer_id, None);
-                                                            } else if let Err(err) = super::peer_record_candidate::install_dht_discovered_peer_record(
-                                                                &mut swarm,
-                                                                &mut discovered_peer_records,
-                                                                &mut discovery_observations,
-                                                                &mut known_transport_paths,
-                                                                &mut last_dialed_transport_paths,
-                                                                &active_transport_paths,
-                                                                &mut failed_transport_path_labels,
-                                                                peer_record_template.as_ref(),
-                                                                &config_clone.peer_manager_policy,
-                                                                &static_bootstrap_peer_ids,
-                                                                admitted,
-                                                                upstream,
-                                                                rendezvous_triggers.as_ref(),
-                                                                &event_errors,
-                                                                max_error_messages,
-                                                            ) {
-                                                                if let Some(refreshed) = super::connection_lifecycle::refresh_peer_manager_views_after_record_error(
-                                                                    &err,
-                                                                    &mut swarm,
-                                                                    &discovered_peer_records,
-                                                                    &discovery_observations,
-                                                                    &active_transport_paths,
-                                                                    &admitted_active_peers,
-                                                                    &config_clone.peer_manager_policy,
-                                                                    &event_peer_healths,
-                                                                    &event_peer_block_artifacts,
-                                                                    &mut pending_quarantine_disconnects,
-                                                                    &event_errors,
-                                                                    max_error_messages,
-                                                                    &event_reachability,
-                                                                ) {
-                                                                    (
-                                                                        peer_healths_by_id,
-                                                                        quarantined_active_peers,
-                                                                        admitted_active_peers,
-                                                                    ) = refreshed;
-                                                                }
-                                                                let err = err.into_world_error();
-                                                                push_bounded_clone(
-                                                                    &event_errors,
-                                                                    format!("libp2p discovered peer record rejected peer={peer_id}: {err:?}"),
-                                                                    max_error_messages,
-                                                                    "lock errors",
-                                                                );
-                                                                queue_dht_peer_record_fallback!(peer_id, None);
-                                                            } else {
-                                                                (
-                                                                    peer_healths_by_id,
-                                                                    quarantined_active_peers,
-                                                                    admitted_active_peers,
-                                                                ) = refresh_peer_manager_views(
-                                                                    &mut swarm,
-                                                                    &discovered_peer_records,
-                                                            &discovery_observations,
-                                                                    &active_transport_paths,
-                                                                    &admitted_active_peers,
-                                                                    &config_clone.peer_manager_policy,
-                                                                    &event_peer_healths,
-                                                                    &event_peer_block_artifacts,
-                                                                    &mut pending_quarantine_disconnects,
-                                                                    &event_errors,
-                                                                    max_error_messages,
-                                                                    &event_reachability,
-                                                                );
-                                                            }
-                                                        }
-                                                        Ok(None) => {
-                                                            queue_dht_peer_record_fallback!(
-                                                                peer_id,
-                                                                rendezvous_triggers.as_ref()
-                                                            );
-                                                        }
-                                                        Err(err) => {
-                                                            if let Some(triggers) = &rendezvous_triggers {
-                                                                triggers.clear();
-                                                            }
-                                                            push_bounded_clone(
-                                                                &event_errors,
-                                                                format!("libp2p discovered peer record load failed peer={peer_id}: {err:?}"),
-                                                                max_error_messages,
-                                                                "lock errors",
-                                                            );
-                                                            queue_dht_peer_record_fallback!(peer_id, None);
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        kad::Event::RoutingUpdated { peer, addresses, .. } => {
-                                            handle_routing_updated(
-                                                &mut swarm,
-                                                &mut pending_dht,
-                                                &mut pending_discovery_peer_records,
-                                                &discovered_peer_records,
-                                                peer,
-                                                format!("{addresses:?}"),
-                                                local_peer_id,
-                                                peer_record_template.as_ref(),
-                                                peers.as_slice(),
-                                                &mut pending_peer_record_requests,
-                                                &mut pending_connected_peer_records,
-                                                &mut connected_peer_record_cooldowns,
-                                                &event_traffic_metrics,
-                                                &event_errors,
-                                                &mut lifecycle_event_errors_at_ms,
-                                                &mut lifecycle_event_errors_last_prune_at_ms,
-                                                max_error_messages,
-                                                now_ms(),
-                                                LIFECYCLE_EVENT_ERROR_COOLDOWN_MS,
-                                            );
-                                        }
-                                        _ => {}
-                                    }
+                                    kademlia_events::handle_kademlia_event(
+                                        event,
+                                        kademlia_events::KademliaEventContext {
+                                            swarm: &mut swarm,
+                                            peer_manager_policy: &config_clone.peer_manager_policy,
+                                            peer_record_template: peer_record_template.as_ref(),
+                                            local_peer_id,
+                                            max_error_messages,
+                                            static_bootstrap_peer_ids: &static_bootstrap_peer_ids,
+                                            peers: peers.as_slice(),
+                                            active_transport_paths: &active_transport_paths,
+                                            event_peer_record_receiver: &event_peer_record_receiver,
+                                            event_traffic_metrics: &event_traffic_metrics,
+                                            event_errors: &event_errors,
+                                            event_peer_healths: &event_peer_healths,
+                                            event_peer_block_artifacts: &event_peer_block_artifacts,
+                                            event_reachability: &event_reachability,
+                                            pending_dht: &mut pending_dht,
+                                            pending_peer_record_requests: &mut pending_peer_record_requests,
+                                            pending_discovery_peer_records: &mut pending_discovery_peer_records,
+                                            pending_connected_peer_records: &mut pending_connected_peer_records,
+                                            pending_cached_peer_records: &mut pending_cached_peer_records,
+                                            connected_peer_record_cooldowns: &mut connected_peer_record_cooldowns,
+                                            cached_peer_record_cooldowns: &mut cached_peer_record_cooldowns,
+                                            discovered_peer_records: &mut discovered_peer_records,
+                                            discovery_observations: &mut discovery_observations,
+                                            known_transport_paths: &mut known_transport_paths,
+                                            last_dialed_transport_paths: &mut last_dialed_transport_paths,
+                                            failed_transport_path_labels: &mut failed_transport_path_labels,
+                                            peer_healths_by_id: &mut peer_healths_by_id,
+                                            quarantined_active_peers: &mut quarantined_active_peers,
+                                            admitted_active_peers: &mut admitted_active_peers,
+                                            pending_quarantine_disconnects: &mut pending_quarantine_disconnects,
+                                            lifecycle_event_errors_at_ms: &mut lifecycle_event_errors_at_ms,
+                                            lifecycle_event_errors_last_prune_at_ms: &mut lifecycle_event_errors_last_prune_at_ms,
+                                        },
+                                    );
                                 }
                                 SwarmEvent::Behaviour(BehaviourEvent::Autonat(event)) => {
                                     handle_autonat_event(&event_reachability, &event);
@@ -824,158 +704,17 @@ impl Libp2pNetwork {
                                     peer_id,
                                     connection_id,
                                     endpoint,
-                                    concurrent_dial_errors, ..
+                                    concurrent_dial_errors,
+                                    ..
                                 } => {
-                                    if concurrent_dial_errors.as_deref().is_some_and(has_handshake_deadline_error) {
-                                        swarm.behaviour().note_handshake_deadline();
-                                    }
-                                    if !peers.contains(&peer_id) {
-                                        peers.push(peer_id);
-                                    }
-                                    event_connected_peers
-                                        .lock()
-                                        .expect("lock connected peers")
-                                        .insert(peer_id);
-                                    let (connection_direction, connection_addr) = match &endpoint {
-                                        libp2p::core::connection::ConnectedPoint::Dialer { address, .. } => ("outbound", address),
-                                        libp2p::core::connection::ConnectedPoint::Listener { send_back_addr, .. } => ("inbound", send_back_addr),
-                                    };
-                                    push_bounded_string_with_keyed_cooldown(
-                                        &event_errors,
-                                        &mut lifecycle_event_errors_at_ms,
-                                        &mut lifecycle_event_errors_last_prune_at_ms,
-                                        format!("connection-established:{peer_id}"),
-                                        format!(
-                                            "libp2p connection established peer={peer_id} direction={connection_direction} addr={connection_addr}"
-                                        ),
-                                        max_error_messages,
-                                        "lock errors",
-                                        now_ms(),
-                                        LIFECYCLE_EVENT_ERROR_COOLDOWN_MS,
-                                    );
-                                    let (refreshed_active_path, _dialed_addr) =
-                                        record_established_connection(
-                                            &known_transport_paths,
-                                            &mut active_transport_paths,
-                                            &mut last_dialed_transport_paths,
-                                            &mut failed_transport_path_labels,
-                                            &mut established_transport_paths_by_connection,
-                                            &mut established_connections_by_peer,
+                                    connection_events::handle_connection_established(
+                                        connection_events::ConnectionEstablishedParams {
                                             peer_id,
                                             connection_id,
-                                            &endpoint,
-                                        );
-                                    log_active_transport_path(
-                                        &event_errors,
-                                        &mut lifecycle_event_errors_at_ms,
-                                        &mut lifecycle_event_errors_last_prune_at_ms,
-                                        peer_id,
-                                        refreshed_active_path.as_ref(),
-                                        max_error_messages,
-                                        now_ms(),
-                                        LIFECYCLE_EVENT_ERROR_COOLDOWN_MS,
-                                    );
-                                    prune_redundant_peer_connections(
-                                        &mut swarm,
-                                        &established_transport_paths_by_connection,
-                                        &established_connections_by_peer,
-                                        peer_id,
-                                        &event_errors,
-                                        &mut lifecycle_event_errors_at_ms,
-                                        &mut lifecycle_event_errors_last_prune_at_ms,
-                                        max_error_messages,
-                                        now_ms(),
-                                        LIFECYCLE_EVENT_ERROR_COOLDOWN_MS,
-                                    );
-                                    maybe_queue_discovery_peer_record(
-                                        &mut swarm,
-                                        &mut pending_dht,
-                                        &mut pending_discovery_peer_records,
-                                        &discovered_peer_records,
-                                        peer_id,
-                                        local_peer_id,
-                                        peer_record_world_id(peer_record_template.as_ref()),
-                                    );
-                                    maybe_request_connected_peer_record(
-                                        &mut swarm,
-                                        &mut pending_peer_record_requests,
-                                        &mut pending_connected_peer_records,
-                                        &mut connected_peer_record_cooldowns,
-                                        &event_traffic_metrics,
-                                        peer_id,
-                                        local_peer_id,
-                                        peer_record_template.is_some(),
-                                    );
-                                    maybe_request_cached_discovery_peers(
-                                        &mut swarm,
-                                        &mut pending_peer_record_requests,
-                                        &mut pending_cached_discovery_peers,
-                                        &mut cached_discovery_peer_cooldowns,
-                                        &event_traffic_metrics,
-                                        peer_id,
-                                        local_peer_id,
-                                    );
-                                    if let Some(template) = peer_record_template.as_ref() {
-                                        if let Err(err) = maybe_register_rendezvous_namespace(
-                                            &mut swarm,
-                                            &mut pending_rendezvous_registers,
-                                            &registered_rendezvous_nodes,
-                                            peer_id,
-                                            local_peer_id,
-                                            template,
-                                        ) {
-                                            push_bounded_clone(
-                                                &event_errors,
-                                                format!(
-                                                    "libp2p rendezvous register failed peer={peer_id}: {err:?}"
-                                                ),
-                                                max_error_messages,
-                                                "lock errors",
-                                            );
-                                        }
-                                        if let Err(err) = maybe_discover_rendezvous_namespace(
-                                            &mut swarm,
-                                            &mut pending_rendezvous_discovers,
-                                            &rendezvous_cookies,
-                                            peer_id,
-                                            local_peer_id,
-                                            template,
-                                        ) {
-                                            push_bounded_clone(
-                                                &event_errors,
-                                                format!(
-                                                    "libp2p rendezvous discover failed peer={peer_id}: {err:?}"
-                                                ),
-                                                max_error_messages,
-                                                "lock errors",
-                                            );
-                                        }
-                                        start_peer_discovery_query(
-                                            &mut swarm,
-                                            &mut pending_dht,
-                                            template,
-                                            &mut peer_discovery_query_last_started_at_ms,
-                                            now_ms(),
-                                            discovery_query_cooldown_ms,
-                                        );
-                                    }
-                                    (
-                                        peer_healths_by_id,
-                                        quarantined_active_peers,
-                                        admitted_active_peers,
-                                    ) = refresh_peer_manager_views(
-                                        &mut swarm,
-                                        &discovered_peer_records,
-                                                            &discovery_observations,
-                                        &active_transport_paths,
-                                        &admitted_active_peers,
-                                        &config_clone.peer_manager_policy,
-                                        &event_peer_healths,
-                                        &event_peer_block_artifacts,
-                                        &mut pending_quarantine_disconnects,
-                                        &event_errors,
-                                        max_error_messages,
-                                        &event_reachability,
+                                            endpoint,
+                                            concurrent_dial_errors,
+                                        },
+                                        connection_event_ctx!(),
                                     );
                                 }
                                 SwarmEvent::ConnectionClosed {
@@ -984,174 +723,41 @@ impl Libp2pNetwork {
                                     num_established,
                                     ..
                                 } => {
-                                    if num_established > 0 {
-                                        let refreshed_active_path =
-                                            refresh_active_path_after_connection_close(
-                                                &mut active_transport_paths,
-                                                &mut established_transport_paths_by_connection,
-                                                &mut established_connections_by_peer,
-                                                peer_id,
-                                                connection_id,
-                                            );
-                                        push_bounded_string_with_keyed_cooldown(
-                                            &event_errors,
-                                            &mut lifecycle_event_errors_at_ms,
-                                            &mut lifecycle_event_errors_last_prune_at_ms,
-                                            format!("connection-closed-partial:{peer_id}"),
-                                            format!(
-                                                "libp2p connection closed peer={peer_id} num_established={num_established} active_path={}",
-                                                refreshed_active_path
-                                                    .as_ref()
-                                                    .map(|path| path.addr.to_string())
-                                                    .unwrap_or_else(|| "none".to_string())
-                                            ),
-                                            max_error_messages,
-                                            "lock errors",
-                                            now_ms(),
-                                            LIFECYCLE_EVENT_ERROR_COOLDOWN_MS,
-                                        );
-                                    } else {
-                                        let disconnected_path =
-                                            active_transport_paths.get(&peer_id).cloned();
-                                        established_transport_paths_by_connection
-                                            .remove(&connection_id);
-                                        established_connections_by_peer.remove(&peer_id);
-                                        let quarantined = clear_disconnected_peer_state(
-                                            &mut peers,
-                                            &mut admitted_active_peers,
-                                            &mut quarantined_active_peers,
-                                            &mut pending_quarantine_disconnects,
-                                            &mut active_transport_paths,
-                                            &mut last_dialed_transport_paths,
-                                            &mut connected_peer_record_cooldowns,
-                                            &mut cached_peer_record_cooldowns,
-                                            &mut cached_discovery_peer_cooldowns,
-                                            &mut pending_rendezvous_registers,
-                                            &mut pending_rendezvous_discovers,
-                                            &mut registered_rendezvous_nodes,
-                                            &mut rendezvous_cookies,
-                                            &event_connected_peers,
-                                            peer_id,
-                                        );
-                                        super::rendezvous_operations::forget_rendezvous_registration(
-                                            &mut swarm,
-                                            peer_id,
-                                        );
-                                        if quarantined {
-                                            push_bounded_clone(
-                                                &event_errors,
-                                                format!(
-                                                    "libp2p peer manager quarantine suppresses failover peer={peer_id}"
-                                                ),
-                                                max_error_messages,
-                                                "lock errors",
-                                            );
-                                        } else {
-                                            failover_after_disconnect(
-                                                &mut swarm,
-                                                &known_transport_paths,
-                                                &mut active_transport_paths,
-                                                &mut last_dialed_transport_paths,
-                                                &mut failed_transport_path_labels,
-                                                &event_errors,
-                                                max_error_messages,
-                                                peer_id,
-                                                disconnected_path,
-                                            );
-                                        }
-                                        push_bounded_string_with_keyed_cooldown(
-                                            &event_errors,
-                                            &mut lifecycle_event_errors_at_ms,
-                                            &mut lifecycle_event_errors_last_prune_at_ms,
-                                            format!("connection-closed-final:{peer_id}"),
-                                            format!("libp2p connection closed peer={peer_id}"),
-                                            max_error_messages,
-                                            "lock errors",
-                                            now_ms(),
-                                            LIFECYCLE_EVENT_ERROR_COOLDOWN_MS,
-                                        );
-                                    }
-                                    (
-                                        peer_healths_by_id,
-                                        quarantined_active_peers,
-                                        admitted_active_peers,
-                                    ) = refresh_peer_manager_views(
-                                        &mut swarm,
-                                        &discovered_peer_records,
-                                                            &discovery_observations,
-                                        &active_transport_paths,
-                                        &admitted_active_peers,
-                                        &config_clone.peer_manager_policy,
-                                        &event_peer_healths,
-                                        &event_peer_block_artifacts,
-                                        &mut pending_quarantine_disconnects,
-                                        &event_errors,
-                                        max_error_messages,
-                                        &event_reachability,
+                                    connection_events::handle_connection_closed(
+                                        peer_id,
+                                        connection_id,
+                                        num_established,
+                                        connection_event_ctx!(),
                                     );
                                 }
-                                SwarmEvent::OutgoingConnectionError { peer_id, connection_id, error } => {
-                                    if dial_hit_handshake_deadline(&error) {
-                                        swarm.behaviour().note_handshake_deadline();
-                                    }
-                                    if let Some(peer_id) = peer_id {
-                                        if quarantined_active_peers.contains(&peer_id)
-                                            || pending_quarantine_disconnects.contains(&peer_id)
-                                        {
-                                            last_dialed_transport_paths.remove(&peer_id);
-                                            push_bounded_clone(
-                                                &event_errors,
-                                                format!(
-                                                    "libp2p peer manager quarantine suppresses retry peer={peer_id}"
-                                                ),
-                                                max_error_messages,
-                                                "lock errors",
-                                            );
-                                        } else if let Some(last_path) = transport_paths::take_retryable_transport_path(
-                                            &mut last_dialed_transport_paths, peer_id, connection_id, &error,
-                                        ) {
-                                            match retry_transport_path_after_error(
-                                                &mut swarm,
-                                                &known_transport_paths,
-                                                &mut last_dialed_transport_paths,
-                                                &mut failed_transport_path_labels,
-                                                last_path,
-                                            ) {
-                                                Ok(Some((last_path, next_path))) => {
-                                                    push_bounded_clone(
-                                                        &event_errors,
-                                                        format!(
-                                                            "libp2p transport retry peer={peer_id} from={} to={}",
-                                                            last_path.addr,
-                                                            next_path.addr,
-                                                        ),
-                                                        max_error_messages,
-                                                        "lock errors",
-                                                    );
-                                                }
-                                                Err(retry_err) => {
-                                                    push_bounded_clone(
-                                                        &event_errors,
-                                                        format!(
-                                                            "libp2p transport retry dial failed peer={peer_id}: {retry_err:?}"
-                                                        ),
-                                                        max_error_messages,
-                                                        "lock errors",
-                                                    );
-                                                }
-                                                Ok(None) => {}
-                                            }
-                                        }
-                                    }
-                                    runtime_support::log_connection_error(&event_errors, max_error_messages,
-                                        format!("libp2p outgoing connection error peer={peer_id:?}: {error:?}"));
+                                SwarmEvent::OutgoingConnectionError {
+                                    peer_id,
+                                    connection_id,
+                                    error,
+                                } => {
+                                    connection_events::handle_outgoing_connection_error(
+                                        peer_id,
+                                        connection_id,
+                                        error,
+                                        connection_events::OutgoingErrorContext {
+                                            swarm: &mut swarm,
+                                            known_transport_paths: &known_transport_paths,
+                                            last_dialed_transport_paths: &mut last_dialed_transport_paths,
+                                            failed_transport_path_labels: &mut failed_transport_path_labels,
+                                            quarantined_active_peers: &quarantined_active_peers,
+                                            pending_quarantine_disconnects: &pending_quarantine_disconnects,
+                                            event_errors: &event_errors,
+                                            max_error_messages,
+                                        },
+                                    );
                                 }
                                 SwarmEvent::IncomingConnectionError { error, .. } => {
-                                    if listener_hit_handshake_deadline(&error) {
-                                        swarm.behaviour().note_handshake_deadline();
-                                    }
-                                    runtime_support::log_connection_error(&event_errors, max_error_messages,
-                                        format!("libp2p incoming connection error: {error:?}"));
+                                    connection_events::handle_incoming_connection_error(
+                                        &mut swarm,
+                                        &event_errors,
+                                        max_error_messages,
+                                        error,
+                                    );
                                 }
                                 _ => {}
                             }

@@ -5,15 +5,14 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use oasis7_cas::{LocalCasStore, blake3_hex};
 pub use oasis7_consensus::node_consensus_action::NodeConsensusAction;
 use oasis7_consensus::node_consensus_signature::NodeConsensusMessageSigner;
 use oasis7_consensus::node_pos::{
     NodePosDecision, NodePosPendingProposal, build_next_proposal as core_build_next_proposal,
     insert_attestation as core_insert_attestation,
 };
-use oasis7_distfs::{
-    FeedbackAnnounce, FeedbackAnnounceBridge, FeedbackStore, LocalCasStore, blake3_hex,
-};
+use oasis7_distfs_feedback::{FeedbackAnnounce, FeedbackAnnounceBridge, FeedbackStore};
 #[cfg(not(target_arch = "wasm32"))]
 use oasis7_net::{
     ReplicaMaintenancePolicy, ReplicaMaintenancePollingPolicy, ReplicaMaintenancePollingState,

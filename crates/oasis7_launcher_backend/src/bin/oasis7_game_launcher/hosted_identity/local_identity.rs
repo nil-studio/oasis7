@@ -415,7 +415,13 @@ impl IdentityService {
                     if !(config.registration_enabled && ctx.enrollment_enabled) {
                         return Err(reject("registration_closed"));
                     }
-                    enroll(tx, &pending, account_id, &key, now)?
+                    let registered = enroll(tx, &pending, account_id, &key, now)?;
+                    if let Some(entry) = &self.participant_entry {
+                        super::participant_entry::registration_journal::start(
+                            tx, entry, config, account_id,
+                        )?;
+                    }
+                    registered
                 }
                 Intent::Resume => resume(tx, &pending, account_id, &key, now)?,
                 Intent::FirstBind => return Err(reject("unsupported_intent")),

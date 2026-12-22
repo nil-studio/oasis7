@@ -32,9 +32,13 @@ struct PolicyOriginalRequest {
     observation_nonce: String,
 }
 
+#[path = "participant_binding_read.rs"]
+mod binding_read;
 #[cfg(test)]
 #[path = "participant_read_diagnostics_tests.rs"]
 mod read_diagnostics_tests;
+#[path = "participant_reservation.rs"]
+mod reservation;
 #[cfg(test)]
 #[path = "participant_entry_tests.rs"]
 mod tests;
@@ -42,6 +46,7 @@ pub(super) struct ParticipantEntry {
     pub(super) trust: EntryTrust,
     pub(super) owner_control_enabled: bool,
     pub(super) executor_control_enabled: bool,
+    pub(super) first_owner_generation: Option<u64>,
     issuer_key: Zeroizing<String>,
     issuer_public_key: String,
     http: reqwest::blocking::Client,
@@ -57,11 +62,18 @@ impl ParticipantEntry {
             .map_err(|_| "participant entry trust required")?;
         let trust: EntryTrust = oasis7_agent_api::game::parse_request(config.as_bytes())
             .map_err(|_| "participant entry trust malformed")?;
-        let key = Zeroizing::new(
-            std::env::var("OASIS7_HOSTED_PARTICIPANT_ISSUER_PRIVATE_KEY")
-                .map_err(|_| "participant issuer key required")?,
-        );
-        let mut entry = Self::new(trust, key)?;
+        let optional = |name: &str| match std::env::var(name) {
+            Ok(value) => Ok(Some(value)),
+            Err(std::env::VarError::NotPresent) => Ok(None),
+            Err(_) => Err("invalid participant issuer configuration"),
+        };
+        let mut entry = Self::with_issuer(
+            trust,
+            optional("OASIS7_HOSTED_PARTICIPANT_ISSUER_PRIVATE_KEY")?.map(Zeroizing::new),
+            optional("OASIS7_HOSTED_PARTICIPANT_FIRST_OWNER_PRIVATE_KEY")?.map(Zeroizing::new),
+            optional("OASIS7_HOSTED_PARTICIPANT_FIRST_OWNER_PUBLIC_KEY")?,
+            optional("OASIS7_HOSTED_PARTICIPANT_FIRST_OWNER_GENERATION")?,
+        )?;
         entry.owner_control_enabled =
             match std::env::var("OASIS7_HOSTED_OWNER_CONTROL_ENABLED").as_deref() {
                 Err(std::env::VarError::NotPresent) | Ok("0") => false,
@@ -108,6 +120,7 @@ impl ParticipantEntry {
             trust,
             owner_control_enabled: false,
             executor_control_enabled: false,
+            first_owner_generation: None,
             issuer_key,
             issuer_public_key: signed.subject_public_key,
             http,
@@ -265,6 +278,8 @@ impl ParticipantEntry {
             if matches!(
                 path,
                 PARTICIPANT_OWNER_VIEW_PATH
+                    | PARTICIPANT_BINDING_PATH
+                    | PARTICIPANT_SLOT_PATH
                     | TASK_CONTEXT_READ_PATH
                     | TASK_CONTEXT_LIVE_READ_PATH
                     | CONTEXT_READ_ATTESTED_PATH_V2
@@ -426,11 +441,8 @@ impl ParticipantEntry {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-struct OriginalBinding {
-    business_digest: String,
-    owner_public_key: String,
-}
+#[path = "participant_registration_journal.rs"]
+pub(super) mod registration_journal;
 
 impl IdentityService {
     pub(super) fn entry_discovery(&mut self, source: &str, now: u64) -> Result<Value, StoreError> {
@@ -490,6 +502,8 @@ impl IdentityService {
         }
         if ![
             "/participant/policy-original",
+            "/participant/binding",
+            "/participant/reservation",
             "/participant/authorize",
             "/participant/submit",
             "/participant/lookup",
@@ -519,6 +533,15 @@ impl IdentityService {
                 .participant_entry
                 .as_ref()
                 .ok_or_else(|| reject("participant_unavailable"))?;
+            if path == "/participant/reservation" {
+                return self.participant_reservation(sid, &account.account_id, payload);
+            }
+            if path == "/participant/binding" {
+                if payload != &json!({}) {
+                    return Err(reject("invalid_request"));
+                }
+                return self.participant_binding(sid, &account.account_id);
+            }
             if path == "/participant/policy-original" {
                 let request: PolicyOriginalRequest = parse_request(
                     &serde_json::to_vec(payload).map_err(|_| reject("invalid_request"))?,
@@ -620,9 +643,7 @@ impl IdentityService {
                 })?;
                 return entry.forward(LOOKUP_PATH, &request);
             }
-            let owner: SignedReadRequest<GameParticipantRegisterV1> =
-                parse_request(&serde_json::to_vec(payload).map_err(|_| reject("invalid_request"))?)
-                    .map_err(|_| reject("invalid_request"))?;
+            let (owner, applicant) = reservation::parse_authorization(payload)?;
             let r = &owner.request;
             r.validate().map_err(|_| reject("invalid_request"))?;
             let namespace = GameIdentityNamespaceV1 {
@@ -647,6 +668,9 @@ impl IdentityService {
                 &owner.signature_hex,
             )
             .map_err(|_| reject("authentication_failed"))?;
+            let proof = applicant
+                .map(|a| a.complete(entry, &namespace, r))
+                .transpose()?;
             let business_digest =
                 oasis7_client_api::world_service_correlation::participant_business_digest(r)
                     .map_err(|_| reject("invalid_request"))?;
@@ -704,27 +728,34 @@ impl IdentityService {
                         .ok_or_else(|| reject("participant_unavailable"))?,
                 ),
             };
-            let binding_key = format!(
-                "participant-operation:{}",
-                request_digest(
-                    "participant-identity-operation",
-                    &(
-                        &r.identity_namespace.service_id,
-                        &r.identity_namespace.environment_id,
-                        &r.account_id,
-                        &r.world_id,
-                        &r.genesis_digest,
-                        &r.client_operation_id
-                    )
-                )
-                .map_err(|_| reject("invalid_request"))?
-            );
             let token = session_key(
                 &self.config.session_key,
                 sid.ok_or_else(|| reject("session_expired"))?,
             );
-            let checked_at = super::now_ms();
+            let confirmed_owner = if entry.first_owner_generation.is_some() {
+                let slot = entry.observe_slot(
+                    &view,
+                    &admission.identity_namespace,
+                    &r.account_id,
+                    &mut self.store,
+                    &token,
+                )?;
+                match slot {
+                    ParticipantSlotStateV1::Vacant if proof.is_some() => false,
+                    ParticipantSlotStateV1::Bound {
+                        owner_key_digest, ..
+                    } if participant_owner_key_digest(&r.owner_public_key)
+                        .is_ok_and(|digest| digest == owner_key_digest) =>
+                    {
+                        true
+                    }
+                    _ => return Err(reject("participant_context_mismatch")),
+                }
+            } else {
+                false
+            };
             self.store.transaction(|tx| {
+                let checked_at = super::now_ms();
                 let current = valid_session(
                     tx,
                     &token,
@@ -734,24 +765,14 @@ impl IdentityService {
                 if current.0.account_id != r.account_id {
                     return Err(reject("authentication_failed"));
                 }
-                if let Some(old) = tx.get::<OriginalBinding>(&binding_key)? {
-                    if old.value.business_digest != business_digest
-                        || old.value.owner_public_key != r.owner_public_key
-                    {
-                        return Err(reject("idempotency_conflict"));
-                    }
-                } else {
-                    tx.create(
-                        &binding_key,
-                        "participant_original",
-                        Some(&r.account_id),
-                        None,
-                        &OriginalBinding {
-                            business_digest: business_digest.clone(),
-                            owner_public_key: r.owner_public_key.clone(),
-                        },
-                    )?;
-                }
+                registration_journal::authorize(
+                    tx,
+                    entry,
+                    r,
+                    &business_digest,
+                    proof.as_ref(),
+                    confirmed_owner,
+                )?;
                 consume_quota(
                     tx,
                     "participant-grant",

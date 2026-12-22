@@ -506,7 +506,7 @@ fn digest(domain: &str, bytes: &[u8]) -> String {
     let mut framed = domain.as_bytes().to_vec();
     framed.push(0);
     framed.extend_from_slice(bytes);
-    oasis7_distfs::blake3_hex(&framed)
+    oasis7_cas::blake3_hex(&framed)
 }
 
 fn hash_byte(byte: u8) -> String {

@@ -80,7 +80,6 @@ pub(super) struct StaticHttpRuntimeConfig {
     pub(super) live_bind: String,
     viewer_runtime_config_json: String,
     pub(super) identity: Arc<Mutex<Option<super::hosted_identity::IdentityService>>>,
-    pub(super) model_client: Option<super::hosted_model_client::HostedModelClient>,
 }
 
 impl StaticHttpRuntimeConfig {
@@ -99,13 +98,10 @@ impl StaticHttpRuntimeConfig {
         } else {
             None
         };
-        let identity = Arc::new(Mutex::new(identity));
-        let model_client = super::hosted_model_client::HostedModelClient::from_env(&identity)?;
         Ok(Self {
             live_bind: live_bind.to_string(),
             viewer_runtime_config_json: viewer_runtime_config_json(deployment_mode, web_bind)?,
-            identity,
-            model_client,
+            identity: Arc::new(Mutex::new(identity)),
         })
     }
 }
@@ -144,15 +140,21 @@ pub(super) fn handle_http_connection(
 
     let head_only = method.eq_ignore_ascii_case("HEAD");
     let path_only = target.split('?').next().unwrap_or(target);
-    if path_only == super::hosted_model_client::PREFIX || path_only.starts_with("/v1/agent-client/")
-    {
-        let reply = super::hosted_model_client::handle_request(
-            runtime_config,
-            method,
-            target,
-            request,
-            request_body,
-        );
+    if path_only == "/v1/agent-client" || path_only.starts_with("/v1/agent-client/") {
+        // Older browsers need an explicit negative capability to distinguish this
+        // binary from an unreachable legacy executor. Never parse credential input.
+        let reply = if method == "GET" && target == "/v1/agent-client/capabilities" {
+            super::hosted_identity::IdentityReply::ok(serde_json::json!({
+                "ok":true, "enabled":false, "authenticated":false, "executor_available":false,
+                "reason":"deployment_unavailable", "presets":[]
+            }))
+        } else {
+            super::hosted_identity::IdentityReply {
+                status: 404,
+                body: serde_json::json!({"ok":false,"error_code":"not_found"}),
+                cookies: vec![],
+            }
+        };
         write_identity_response(&mut stream, &reply)?;
         return Ok(());
     }
@@ -204,9 +206,6 @@ pub(super) fn handle_http_connection(
                     .map_err(|_| "session issuer lock poisoned")?,
             );
             drop(identity);
-            if let Some(client) = &runtime_config.model_client {
-                let _ = client.manager.sweep();
-            }
             write_identity_response(&mut stream, &reply)?;
             return Ok(());
         }
@@ -1004,8 +1003,4 @@ pub(super) fn resolve_viewer_auth_bootstrap_for_embedded_server(
         )
         .ok()
     }
-}
-
-pub(super) fn parse_model_json(body: &[u8]) -> Result<serde_json::Value, String> {
-    identity_security::parse_identity_json(body)
 }

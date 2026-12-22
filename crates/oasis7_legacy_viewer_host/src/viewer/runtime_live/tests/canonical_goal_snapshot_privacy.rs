@@ -691,10 +691,11 @@ fn verified_fixture_assertion_with_reader(
     .unwrap()
 }
 
-fn capability_consumer_fixture(
+fn configure_capability_consumer_server(
+    server: &mut ViewerRuntimeLiveServer,
     owner_reader: bool,
     legacy: bool,
-) -> (PathBuf, ViewerRuntimeLiveServer, String, serde_json::Value) {
+) -> (PathBuf, String, serde_json::Value) {
     use oasis7_client_api::world_service::*;
     let (dir, mut world, owner, _) = observer_fixture();
     let reader_private = hex::encode([if owner_reader { 91 } else { 7 }; 32]);
@@ -814,17 +815,27 @@ fn capability_consumer_fixture(
         .unwrap()
         .accept_view_response(signed_response, signed)
         .unwrap();
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .unwrap();
     server.config.world_id = "privacy-world".into();
     server.world = world;
     server.config.world_service = Some(config);
     server.verified_world_view = Some(verified);
+    server.session_policy = Default::default();
     server
         .session_policy
         .register_session("owner", &owner)
         .unwrap();
+    (dir, owner, expected)
+}
+
+fn capability_consumer_fixture(
+    owner_reader: bool,
+    legacy: bool,
+) -> (PathBuf, ViewerRuntimeLiveServer, String, serde_json::Value) {
+    let mut server =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .unwrap();
+    let (dir, owner, expected) =
+        configure_capability_consumer_server(&mut server, owner_reader, legacy);
     (dir, server, owner, expected)
 }
 
@@ -854,9 +865,13 @@ fn canonical_capability_keeps_authenticated_binding_without_chat_authority() {
 
 #[test]
 fn canonical_capability_rejects_stale_foreign_rotated_and_legacy_sources() {
+    let mut server =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .unwrap();
     for invalid in ["scope", "tick", "owner", "rotation", "revoked", "legacy"] {
         for chat in [false, true] {
-            let (dir, mut server, key, _) = capability_consumer_fixture(chat, invalid == "legacy");
+            let (dir, key, _) =
+                configure_capability_consumer_server(&mut server, chat, invalid == "legacy");
             match invalid {
                 "scope" => server.config.world_service.as_mut().unwrap().scope_id = "public".into(),
                 "tick" => {

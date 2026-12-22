@@ -474,13 +474,13 @@ fn hosted_orphan_failed_checkpoint_write_never_authorizes_undurable_submit() {
         AgentServiceIoOperation, AgentServiceIoResponse,
     };
     use oasis7_client_api::world_service::*;
+    let mut server = ViewerRuntimeLiveServer::new(
+        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
+            .with_decision_mode(ViewerLiveDecisionMode::Llm),
+    )
+    .unwrap();
     for stage in ["failure", "settle"] {
         let (sidecar, world, _context, _lease, path) = orphan_service_fixture();
-        let mut server = ViewerRuntimeLiveServer::new(
-            ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-                .with_decision_mode(ViewerLiveDecisionMode::Llm),
-        )
-        .unwrap();
         server.world = world;
         *server.llm_sidecar = sidecar;
         let id = server

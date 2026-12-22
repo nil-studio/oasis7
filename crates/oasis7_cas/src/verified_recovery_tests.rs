@@ -61,14 +61,20 @@ fn actual_publisher_format_recovers_without_normalizing_cached_payload() {
     ));
     drop(lease);
     scope.reconcile(cp(1), [live(&f)], 2000).unwrap();
-    assert!(scope.reconcile(cp(0), [], 2000).is_err());
+    assert!(matches!(
+        scope.reconcile(cp(0), [], 2000),
+        Err(Error::Invalid)
+    ));
     let fork = RetentionCheckpoint {
         root_digest: [8; 32],
         ..cp(1)
     };
-    assert!(scope.reconcile(fork, [], 2000).is_err());
+    assert!(matches!(
+        scope.reconcile(fork, [], 2000),
+        Err(Error::Invalid)
+    ));
     drop(scope);
-    assert!(recover(&f, [], 2000, cp(0)).is_err());
+    assert_retention_recovery_err(recover(&f, [], 2000, cp(0)), "recover(&f, [], 2000, cp(0))");
     let scope = recover(&f, [live(&f)], 2000, cp(1)).unwrap();
     scope.reconcile(cp(2), [], 2000).unwrap();
     f.store.prune_orphan_blobs().unwrap();
@@ -149,12 +155,12 @@ fn bounded_manifest_corruption_duplicate_records_and_shared_inode_are_rejected()
             }
         }
         std::fs::write(&path, &bytes).unwrap();
-        assert!(recover(&f, [], 0, cp(0)).is_err());
+        assert_retention_recovery_err(recover(&f, [], 0, cp(0)), "recover(&f, [], 0, cp(0))");
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
     }
     std::fs::write(&path, &original).unwrap();
     std::fs::hard_link(&path, f.store.root().join("shared")).unwrap();
-    assert!(recover(&f, [], 0, cp(0)).is_err());
+    assert_retention_recovery_err(recover(&f, [], 0, cp(0)), "recover(&f, [], 0, cp(0))");
 }
 fn checksum(bytes: &mut [u8]) {
     let mut hash = blake3::Hasher::new();
@@ -173,7 +179,10 @@ fn missing_published_pin_is_not_healed_and_lost_scope_needs_staging_metadata() {
         .pin_scope_shard_path(&scope, &hex::encode(live(&f).cid))
         .unwrap();
     std::fs::remove_file(&pin).unwrap();
-    assert!(recover(&f, [live(&f)], 0, cp(0)).is_err());
+    assert_retention_recovery_err(
+        recover(&f, [live(&f)], 0, cp(0)),
+        "recover(&f, [live(&f)], 0, cp(0))",
+    );
     assert!(!pin.exists());
     std::fs::remove_file(&path).unwrap();
     std::fs::remove_file(path.with_extension("owner")).unwrap();
@@ -192,8 +201,14 @@ fn retirement_sync_failures_poison_and_restart_does_not_trust_stale_permanent_ro
     let mut scope = recover(&f, [live(&f)], 0, cp(0)).unwrap();
     Arc::get_mut(&mut scope.core).unwrap().lease_path = f.store.root().join("blocked");
     std::fs::create_dir(&scope.core.lease_path).unwrap();
-    assert!(scope.reconcile(cp(1), [], 1000).is_err());
-    assert!(scope.contains(&live(&f).cid, 8, 0).is_err());
+    assert_retention_recovery_err(
+        scope.reconcile(cp(1), [], 1000),
+        "scope.reconcile(cp(1), [], 1000)",
+    );
+    assert_retention_recovery_err(
+        scope.contains(&live(&f).cid, 8, 0),
+        "scope.contains(&live(&f).cid, 8, 0)",
+    );
     f.alive();
     drop(scope);
     let scope = recover(&f, [], 1000, cp(0)).unwrap();
@@ -221,11 +236,10 @@ fn raw_and_legacy_recovery_keep_the_same_gc_and_retirement_contract() {
             bytes.extend_from_slice(hash.as_bytes());
             bytes.extend_from_slice(&encoder.finish().unwrap());
             std::fs::write(&path, bytes).unwrap();
-            assert!(
-                f.store
-                    .has_verified_blob_with_len(&cid, data.len() as u32)
-                    .is_err()
-            );
+            let Err(zstd_err) = f.store.has_verified_blob_with_len(&cid, data.len() as u32) else {
+                panic!("corrupt zstd blob must fail verified read");
+            };
+            assert!(!format!("{zstd_err:?}").is_empty());
         } else {
             // Raw storage is deliberately not a trusted publisher receipt.
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -293,14 +307,20 @@ fn pin_directory_alias_and_bad_cold_object_preserve_the_original_evidence() {
     let original = f.store.root().join("original-pins");
     std::fs::rename(&root, &original).unwrap();
     std::os::unix::fs::symlink(&original, &root).unwrap();
-    assert!(recover(&f, [live(&f)], 0, cp(0)).is_err());
+    assert_retention_recovery_err(
+        recover(&f, [live(&f)], 0, cp(0)),
+        "recover(&f, [live(&f)], 0, cp(0))",
+    );
     assert_eq!(std::fs::read_dir(&original).unwrap().count(), 1);
     let f = fixture();
     drop(f.create().unwrap()); // Empty metadata, not a fabricated cached payload receipt.
     let path = f.store.blob_path(&hex::encode(live(&f).cid)).unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, b"wrong bytes").unwrap();
-    assert!(recover(&f, [live(&f)], 0, cp(0)).is_err());
+    assert_retention_recovery_err(
+        recover(&f, [live(&f)], 0, cp(0)),
+        "recover(&f, [live(&f)], 0, cp(0))",
+    );
     assert_eq!(std::fs::read(path).unwrap(), b"wrong bytes");
 }
 
@@ -337,7 +357,7 @@ fn lost_manifest_never_retires_acknowledged_unconsumed_upload() {
     let f = fixture();
     published(&f);
     std::fs::remove_file(lease_store::path(f.store.root(), WORLD)).unwrap();
-    assert!(recover(&f, [], 1, cp(0)).is_err());
+    assert_retention_recovery_err(recover(&f, [], 1, cp(0)), "recover(&f, [], 1, cp(0))");
     f.store.prune_orphan_blobs().unwrap();
     f.alive();
 }
@@ -459,7 +479,7 @@ fn damaged_scope_binding_stops_live_authority_and_preserves_staging() {
         assert_eq!(std::fs::read(&scope.core.lease_path).unwrap(), before);
         f.alive();
         drop(scope);
-        assert!(recover(&f, [], 0, cp(0)).is_err());
+        assert_retention_recovery_err(recover(&f, [], 0, cp(0)), "recover(&f, [], 0, cp(0))");
     }
 }
 
@@ -585,5 +605,19 @@ fn references_iterator_cannot_bypass_owner_confirmation_or_retire_pins() {
         assert!(matches!(result, Err(Error::RecoveryRequired)));
         assert_eq!(std::fs::read(&path).unwrap(), before);
         f.alive();
+    }
+}
+
+fn assert_retention_recovery_err<T>(result: std::result::Result<T, Error>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected RetentionError ({context}), got Ok");
+    };
+    match err {
+        Error::Storage(msg) => assert!(!msg.is_empty(), "{context}: empty storage error"),
+        Error::Invalid
+        | Error::Backpressure
+        | Error::MissingBlob
+        | Error::MaintenanceRequired
+        | Error::RecoveryRequired => {}
     }
 }
