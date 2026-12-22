@@ -96,8 +96,9 @@ impl IdentityService {
             &self.config.session_key,
             sid.ok_or_else(|| reject("session_expired"))?,
         );
-        let view = entry.policy()?;
-        let request = entry.binding_request(&view, &namespace, account)?;
+        let policy = entry.read_policy(&mut self.store)?;
+        let view = &policy.value;
+        let request = entry.binding_request(view, &namespace, account)?;
         let exclusive = entry.first_owner_generation == Some(request.policy_generation.0)
             && view["policy"]["enabled"] == true;
         // The session could expire or be revoked during either upstream call.
@@ -108,7 +109,11 @@ impl IdentityService {
             }
             Ok(())
         })?;
-        let observation = entry.read_binding(request)?;
+        let observation = if entry.formal_verifier.is_some() {
+            policy.binding(entry, request)?
+        } else {
+            entry.read_binding(request)?
+        };
         self.store.transaction(|tx| {
             if valid_session(tx, &token, epoch, now_ms())?.0.account_id != account {
                 return Err(reject("session_expired"));
@@ -142,6 +147,7 @@ impl IdentityService {
             {
                 reply["reservation_generation"] = json!(generation.to_string());
             }
+            policy.commit(tx)?;
             Ok(reply)
         })
     }

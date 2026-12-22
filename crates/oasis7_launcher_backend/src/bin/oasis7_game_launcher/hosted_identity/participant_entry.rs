@@ -34,6 +34,8 @@ struct PolicyOriginalRequest {
 
 #[path = "participant_binding_read.rs"]
 mod binding_read;
+#[path = "participant_formal_issuer.rs"]
+mod qualification;
 #[cfg(test)]
 #[path = "participant_read_diagnostics_tests.rs"]
 mod read_diagnostics_tests;
@@ -47,6 +49,7 @@ pub(super) struct ParticipantEntry {
     pub(super) owner_control_enabled: bool,
     pub(super) executor_control_enabled: bool,
     pub(super) first_owner_generation: Option<u64>,
+    formal_verifier: Option<qualification::Verifier>,
     issuer_key: Zeroizing<String>,
     issuer_public_key: String,
     http: reqwest::blocking::Client,
@@ -74,6 +77,9 @@ impl ParticipantEntry {
             optional("OASIS7_HOSTED_PARTICIPANT_FIRST_OWNER_PUBLIC_KEY")?,
             optional("OASIS7_HOSTED_PARTICIPANT_FIRST_OWNER_GENERATION")?,
         )?;
+        if let Some(config) = optional("OASIS7_HOSTED_PARTICIPANT_FORMAL_VERIFIER")? {
+            entry.configure_verifier(&config)?;
+        }
         entry.owner_control_enabled =
             match std::env::var("OASIS7_HOSTED_OWNER_CONTROL_ENABLED").as_deref() {
                 Err(std::env::VarError::NotPresent) | Ok("0") => false,
@@ -89,20 +95,7 @@ impl ParticipantEntry {
         Ok(Some(entry))
     }
     pub(super) fn new(trust: EntryTrust, issuer_key: Zeroizing<String>) -> Result<Self, String> {
-        let url = url::Url::parse(&trust.endpoint).map_err(|_| "invalid participant service")?;
-        if url.scheme() != "http"
-            || url.origin().ascii_serialization() != trust.endpoint
-            || !url.host_str().is_some_and(|h| {
-                h.parse::<std::net::IpAddr>()
-                    .is_ok_and(|ip| ip.is_loopback())
-            })
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-        {
-            return Err("participant upstream must be an exact loopback origin".into());
-        }
+        Self::validate_origin(&trust.endpoint)?;
         trust.world.validate().map_err(|e| e.to_string())?;
         super::native_key::public_key(&json!({"public_key":trust.service_public_key}))
             .map_err(|_| "invalid participant service key")?;
@@ -121,10 +114,28 @@ impl ParticipantEntry {
             owner_control_enabled: false,
             executor_control_enabled: false,
             first_owner_generation: None,
+            formal_verifier: None,
             issuer_key,
             issuer_public_key: signed.subject_public_key,
             http,
         })
+    }
+    fn validate_origin(endpoint: &str) -> Result<(), String> {
+        let url = url::Url::parse(endpoint).map_err(|_| "invalid participant service")?;
+        if url.scheme() != "http"
+            || url.origin().ascii_serialization() != endpoint
+            || !url.host_str().is_some_and(|h| {
+                h.parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| ip.is_loopback())
+            })
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err("participant upstream must be an exact loopback origin".into());
+        }
+        Ok(())
     }
     fn policy(&self) -> Result<Value, StoreError> {
         let mut nonce = [0u8; 32];
@@ -141,6 +152,10 @@ impl ParticipantEntry {
         ),
         StoreError,
     > {
+        // A legacy policy original cannot represent a qualified formal observation.
+        if self.formal_verifier.is_some() {
+            return Err(reject("participant_unavailable"));
+        }
         if observation_nonce.len() != 64
             || !observation_nonce
                 .bytes()
@@ -450,7 +465,13 @@ impl IdentityService {
         self.store
             .transaction(|tx| consume_quota(tx, "entry-discovery", &subject, now, 60_000, 60))?;
         let entry = self.participant_entry.as_ref();
-        let policy = entry.map(ParticipantEntry::policy).transpose()?;
+        let policy = entry
+            .map(|e| {
+                let policy = e.read_policy(&mut self.store)?;
+                self.store.transaction(|tx| policy.commit(tx))?;
+                Ok::<_, StoreError>(policy.value)
+            })
+            .transpose()?;
         let view = policy.as_ref().unwrap_or(&Value::Null);
         let ready = entry.is_some_and(|e| {
             let p = &view["policy"];
@@ -674,7 +695,8 @@ impl IdentityService {
             let business_digest =
                 oasis7_client_api::world_service_correlation::participant_business_digest(r)
                     .map_err(|_| reject("invalid_request"))?;
-            let view = entry.policy()?;
+            let policy = entry.read_policy(&mut self.store)?;
+            let view = &policy.value;
             let p = &view["policy"];
             let number = |v: &Value| {
                 v.as_u64()
@@ -734,7 +756,7 @@ impl IdentityService {
             );
             let confirmed_owner = if entry.first_owner_generation.is_some() {
                 let slot = entry.observe_slot(
-                    &view,
+                    &policy,
                     &admission.identity_namespace,
                     &r.account_id,
                     &mut self.store,
@@ -781,8 +803,9 @@ impl IdentityService {
                     60_000,
                     30,
                 )?;
-                Ok(())
+                policy.commit(tx)
             })?;
+            policy.check_time()?;
             let signed = sign_read_request(
                 GAME_PARTICIPANT_ADMISSION_DOMAIN,
                 admission,

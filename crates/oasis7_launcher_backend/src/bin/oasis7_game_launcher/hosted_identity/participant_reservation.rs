@@ -41,12 +41,13 @@ impl ParticipantEntry {
 
     pub(super) fn observe_slot(
         &self,
-        view: &Value,
+        policy: &qualification::PolicyRead,
         namespace: &GameIdentityNamespaceV1,
         account: &str,
         store: &mut IdentityStore,
         token: &str,
     ) -> Result<ParticipantSlotStateV1, StoreError> {
+        let view = &policy.value;
         let request = self.binding_request(view, namespace, account)?;
         if self.first_owner_generation != Some(request.policy_generation.0) {
             return Err(unavailable());
@@ -61,6 +62,9 @@ impl ParticipantEntry {
             }
             Ok(())
         })?;
+        if self.formal_verifier.is_some() {
+            return policy.slot(self, request);
+        }
         let path = PARTICIPANT_SLOT_PATH;
         let signed =
             sign_read_request(path, request, &self.issuer_key).map_err(|_| unavailable())?;
@@ -225,13 +229,8 @@ impl IdentityService {
             &self.config.session_key,
             sid.ok_or_else(|| reject("session_expired"))?,
         );
-        let slot = entry.observe_slot(
-            &entry.policy()?,
-            &namespace,
-            account,
-            &mut self.store,
-            &token,
-        )?;
+        let policy = entry.read_policy(&mut self.store)?;
+        let slot = entry.observe_slot(&policy, &namespace, account, &mut self.store, &token)?;
         if !matches!(slot, ParticipantSlotStateV1::Vacant) {
             return Err(reject("participant_context_mismatch"));
         }
@@ -239,7 +238,10 @@ impl IdentityService {
             if valid_session(tx, &token, epoch, now_ms())?.0.account_id != account {
                 return Err(reject("session_expired"));
             }
-            registration_journal::transition(tx, entry, &namespace, account, &proof, step)
+            let generation =
+                registration_journal::transition(tx, entry, &namespace, account, &proof, step)?;
+            policy.commit(tx)?;
+            Ok(generation)
         })?;
         Ok(json!({
             "api_version":2,"ok":true,"phase":"participant_reservation",

@@ -57,6 +57,8 @@ use payload_authority::validate_payload;
 
 #[path = "formal_live_participant.rs"]
 mod participant;
+#[path = "formal_live_participant_issuer.rs"]
+mod issuer;
 #[path = "formal_live_business_service.rs"]
 mod business_service;
 #[path = "formal_live_changes_service.rs"]
@@ -494,6 +496,9 @@ impl FormalLiveService {
             ("POST", CHAIN_STATUS_PATH) => http::handle_status_observation(self, body),
             ("POST", VIEW_PATH) => self.handle_view(body),
             ("POST", participant::FORMAL_PARTICIPANT_PATH) => self.handle_participant(body),
+            ("POST", issuer::PIN_PATH | issuer::SEAL_PATH | issuer::QUALIFY_PATH) => {
+                self.handle_participant_issuer(path, body)
+            }
             ("POST", SUBMIT_PATH) => self.handle_submit(body),
             ("POST", LOOKUP_PATH) => self.handle_lookup(body),
             ("POST", CHANGES_PATH) => self.handle_changes(body),
