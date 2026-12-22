@@ -13,7 +13,7 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parent.parent
-PROFILES = ('native', 'node', 'net', 'launcher', 'tooling', 'support')
+PROFILES = ('native', 'node', 'net', 'launcher', 'tooling', 'support', 'viewer')
 
 
 def build_variants(root, profile):
@@ -106,6 +106,20 @@ def build_variants(root, profile):
         cargo('private-fs-test', 'test', ['-p', 'oasis7_private_fs', '--lib'])
         cargo('proto-test', 'test', ['-p', 'oasis7_proto', '--lib'])
         cargo('wasm-build-test', 'test', ['-p', 'oasis7_wasm_build', '--lib'])
+    elif profile == 'viewer':
+        # Warm the exact software-safe WASM release build invoked by
+        # crates/oasis7_viewer/scripts/finalize-software-safe-build.mjs so
+        # viewer-js-required and viewer-performance-report hit warm release
+        # dependencies instead of cold-compiling bevy/wgpu/naga on every PR.
+        cargo('viewer-wasm-release', 'build', [
+            '--config', 'profile.release.lto="off"',
+            '--config', 'profile.release.package.oasis7_browser_game_client.opt-level="s"',
+            '--config', 'profile.release.package.pixel_world_bridge.opt-level="s"',
+            '-p', 'oasis7_browser_game_client',
+            '-p', 'pixel_world_bridge',
+            '--target', 'wasm32-unknown-unknown',
+            '--release',
+        ])
     else:
         # Tooling's real repository work resolves the standalone lockfiles.
         # Its temporary Rust fixtures are local and do not share root targets.

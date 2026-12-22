@@ -213,6 +213,7 @@ class PublishedBaseImageParityTests(unittest.TestCase):
         "rust-image-components": "rust-build",
         "rust-image-net": "rust-wasm-build",
         "rust-image-support": "rust-package-runtime",
+        "rust-image-viewer": "rust-viewer",
         "formal-debug-image": "rust-build",
         "formal-endpoint-image": "rust-build",
         "ecs-image": "rust-build",

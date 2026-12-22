@@ -312,6 +312,12 @@ jobs:
             namespace: ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352
             options: ''
             mold-dir: ''
+          - profile: viewer
+            family: rust-image-viewer
+            image: ghcr.io/nil-studio/oasis7/ci-rust-viewer@sha256:0fd5eb8ae5d030fa81e95778f93d67b429990748718ba8dadc4bb2da16e6de7a
+            namespace: ci-rust-viewer-0fd5eb8ae5d030fa81e95778f93d67b429990748718ba8dadc4bb2da16e6de7a
+            options: --user 1001:1001 --init
+            mold-dir: oasis7-viewer-mold
     runs-on: ubuntu-24.04
     timeout-minutes: 26
     container:
@@ -375,7 +381,7 @@ jobs:
         with:
           shared-key: ${{ matrix.namespace }}
           add-rust-environment-hash-key: true
-          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
+          env-vars: ${{ matrix.profile == 'viewer' && 'CARGO CC CFLAGS CXX CMAKE RUST' || 'CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM' }}
           cache-provider: github
           save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha }}
           cache-on-failure: false
