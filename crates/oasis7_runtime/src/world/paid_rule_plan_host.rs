@@ -147,6 +147,8 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
     cbor_work: CanonicalCborWorkV1,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<(Vec<PreparedGroupMetadata>, MemoryReservation), PaidRuleAdapterError> {
+    #[cfg(any(test, feature = "test-support"))]
+    let _plan = host::span(|t| &mut t.plan_ns);
     let bad = |port: PortError| PaidRuleAdapterError::from(PaidRuleBudgetError::Logical(port));
 
     if !plan.uses_budget(ctx.memory_budget()) {
@@ -666,6 +668,8 @@ impl<'plan, 'shared, F: RulePlanFrameCallbacks, RRunner>
                 return Err(PortError::Limit);
             }
             guard.in_callback = true;
+            #[cfg(any(test, feature = "test-support"))]
+            let _route = host::span(|t| &mut t.route_ns);
             let routed = guard
                 .callbacks
                 .route_group_original_events(pending.orig_start, orig_end);

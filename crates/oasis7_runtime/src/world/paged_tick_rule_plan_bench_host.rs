@@ -1,12 +1,23 @@
-//! Thread-local steady-tick observations for the serial factory-wear benchmark.
-//! Enabled only under the benchmark's test/test-support cfg. Stage intervals
-//! are disjoint. Callback samples are nested in batch preparation and must
-//! never be added to it. No counters feed into the budget or the receipts.
+//! Steady-tick observations on the benchmark thread. Plan contains resolve
+//! and envelope. Schedule contains runner, blocking wait, merge, callbacks
+//! and routing. Runner includes prepare_call, which includes request sizing.
+//! Child execution can overlap these host spans. Never add child intervals.
+//! No counter feeds into budgets, execution decisions or receipts.
 
 use std::{cell::RefCell, marker::PhantomData, rc::Rc, time::Instant};
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub(in crate::world) struct HostTick {
+    pub(in crate::world) plan_ns: u64,
+    pub(in crate::world) schedule_ns: u64,
+    pub(in crate::world) runner_ns: u64,
+    pub(in crate::world) block_ns: u64,
+    pub(in crate::world) backoff_ns: u64,
+    pub(in crate::world) merge_ns: u64,
+    pub(in crate::world) route_ns: u64,
+    #[cfg(feature = "test-support")]
+    request_sizing_ns: u64,
+    evidence_ns: u64,
     pub(in crate::world) resolve_ns: u64,
     pub(in crate::world) envelope_ns: u64,
     pub(in crate::world) recheck_ns: u64,
@@ -50,6 +61,10 @@ impl Capture {
             .then(Self::begin)
     }
 
+    pub(super) fn for_graph() -> Option<Self> {
+        std::env::var_os("OASIS7_BENCH_CATALOG_ARM").and_then(|_| Self::for_benchmark())
+    }
+
     pub(super) fn finish_into(self, ticks: &mut Vec<HostTick>, root: &str) {
         let mut tick = self.finish();
         root.clone_into(&mut tick.prefix_root);
@@ -58,19 +73,28 @@ impl Capture {
 
     pub(super) fn begin() -> Self {
         ACTIVE.with_borrow_mut(|slot| {
-            assert!(slot.is_none(), "overlapping serial benchmark ticks");
+            assert!(slot.is_none(), "overlapping benchmark ticks");
+            #[cfg(feature = "test-support")]
+            assert!(oasis7_wasm_orchestrator::replace_request_sizing_ns(Some(0)).is_none());
             *slot = Some(HostTick::default());
         });
         Self(PhantomData)
     }
 
     pub(super) fn finish(self) -> HostTick {
+        #[cfg(feature = "test-support")]
+        ACTIVE.with_borrow_mut(|slot| {
+            slot.as_mut().expect("active tick").request_sizing_ns =
+                oasis7_wasm_orchestrator::replace_request_sizing_ns(None).expect("active sizing");
+        });
         ACTIVE.take().expect("active benchmark tick")
     }
 }
 
 impl Drop for Capture {
     fn drop(&mut self) {
+        #[cfg(feature = "test-support")]
+        let _ = oasis7_wasm_orchestrator::replace_request_sizing_ns(None);
         ACTIVE.take();
     }
 }
@@ -113,6 +137,7 @@ pub(in crate::world) fn batch(artifact: usize, input: usize, canonical: u64) {
 }
 
 pub(in crate::world) fn evidence(digest: impl FnOnce() -> [u8; 32]) {
+    let _digest = span(|t| &mut t.evidence_ns);
     ACTIVE.with_borrow_mut(|slot| {
         if let Some(tick) = slot {
             assert!(tick.evidence_digest.replace(digest()).is_none());
@@ -147,6 +172,20 @@ pub(in crate::world) fn sample_work() -> Option<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn request_sizing_is_cleared_on_abort_and_finish() {
+        use oasis7_wasm_orchestrator::replace_request_sizing_ns as swap;
+        let aborted = Capture::begin();
+        assert_eq!(swap(Some(41)), Some(0));
+        drop(aborted);
+        assert_eq!(swap(None), None);
+        let tick = Capture::begin();
+        assert_eq!(swap(Some(13)), Some(0));
+        assert_eq!(tick.finish().request_sizing_ns, 13);
+        assert_eq!(swap(None), None);
+    }
 
     #[test]
     fn evidence_is_lazy_and_matches_the_captured_tick() {

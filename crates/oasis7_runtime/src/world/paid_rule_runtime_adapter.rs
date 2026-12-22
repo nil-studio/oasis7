@@ -681,6 +681,8 @@ impl<'id, 's, 'b, B: PaidControlBacking>
             let _ = budget.with_call(|_| Err(err.into()));
             return Err(err);
         }
+        #[cfg(any(test, feature = "test-support"))]
+        let _runner = host::span(|t| &mut t.runner_ns);
         let mut produced = None;
         let outcome = budget.with_call(|scope| {
             self.admit_instance_call(

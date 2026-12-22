@@ -2,9 +2,8 @@
 //!
 //! Times the full paged tick from the RulePlan or NativeV0 prologue through event
 //! routing, FIFO drain, all settlement stages and prefix_state_root.
-//! Compares native, single-module, serial and parallel WASM on power diamonds,
-//! four-node chains and the 182,572-byte F8 factory_wear_v1 guest. Covers 0, 1,
-//! 255, 256, 257, 512 and 4096 rows with 256-row batches and fanout 0/1/2.
+//! Compares native, single-module, serial and parallel execution across batch
+//! boundaries, fanout, diamond, chain and factory-wear workloads.
 //! Separates cold starts, fixed shadow ticks and advancing commits. Long runs
 //! check parent/worker RSS and node reclamation every 1,000 ticks over 10,000 ticks.
 //! Active-Path-Impact: None.
@@ -132,6 +131,7 @@ where
         proj: &crate::world::governed_rule_plan_binding::VerifiedGroupProjection,
     ) -> Result<RuleHashV1, PaidRuleAdapterError> {
         let bad = |p: PortError| PaidRuleAdapterError::from(PaidRuleBudgetError::Logical(p));
+        let recheck = host::span(|t| &mut t.recheck_ns);
         let metering_hash = self.plan.metering_schedule_hash();
         let max_artifact = self.plan.node_limits().artifact_bytes;
         let base = self.frame.base;
@@ -163,6 +163,7 @@ where
                 PagedActionError::Page(c) => PaidRuleAdapterError::from(c),
                 _ => bad(PortError::Refused),
             })?;
+        drop(recheck);
         self.frame
             .compute_rule_candidate_read_point(self.domain, self.maximum)
             .map_err(|e| match e {
@@ -178,6 +179,7 @@ where
         max_rows: usize,
         max_columns: usize,
     ) -> Result<FrozenRows, PortError> {
+        let _freeze = host::span(|t| &mut t.freeze_ns);
         self.domain
             .freeze_group(self.frame, binding, source, max_rows, max_columns)
     }
@@ -188,6 +190,7 @@ where
         sink: &RuleDescriptorRefV1,
         rows: &FrozenRows,
     ) -> Result<(), PortError> {
+        let _stage = host::span(|t| &mut t.stage_ns);
         self.domain
             .stage_terminal(self.frame, binding, sink, rows, self.maximum)
     }
@@ -247,6 +250,14 @@ where
     }
 }
 
+type ParallelPhase<'frame, 'io, 'parent, 'ctx, C> = Result<
+    (
+        TickBeforeFifo<'frame, 'io, 'parent, 'ctx, BenchPages, BenchPages, C>,
+        usize,
+    ),
+    RulePlanPrologueFailure,
+>;
+
 #[allow(clippy::too_many_arguments)]
 fn begin_parallel_governed_plan_before_fifo<'frame, 'io, 'parent, 'ctx, C, D>(
     owner: &'frame PagedActionWorld<BenchPages>,
@@ -258,13 +269,7 @@ fn begin_parallel_governed_plan_before_fifo<'frame, 'io, 'parent, 'ctx, C, D>(
     stop: &AtomicBool,
     max_in_flight: usize,
     maximum: usize,
-) -> Result<
-    (
-        TickBeforeFifo<'frame, 'io, 'parent, 'ctx, BenchPages, BenchPages, C>,
-        usize,
-    ),
-    RulePlanPrologueFailure,
->
+) -> ParallelPhase<'frame, 'io, 'parent, 'ctx, C>
 where
     C: FnMut() -> bool,
     D: RuntimeRuleDomainPort<BenchPages, BenchPages, C>,
@@ -301,13 +306,7 @@ fn prepare_parallel_governed_plan_before_fifo<'frame, 'io, 'parent, 'ctx, C, D>(
     stop: &AtomicBool,
     max_in_flight: usize,
     maximum: usize,
-) -> Result<
-    (
-        TickBeforeFifo<'frame, 'io, 'parent, 'ctx, BenchPages, BenchPages, C>,
-        usize,
-    ),
-    RulePlanPrologueFailure,
->
+) -> ParallelPhase<'frame, 'io, 'parent, 'ctx, C>
 where
     C: FnMut() -> bool,
     D: RuntimeRuleDomainPort<BenchPages, BenchPages, C>,
@@ -379,6 +378,7 @@ where
         }
     };
 
+    let schedule = host::span(|t| &mut t.schedule_ns);
     let initial_read_point = frame.compute_rule_candidate_read_point(domain, maximum)?;
     let routing_worker = clone_worker(worker);
     let exec_worker = clone_worker(worker);
@@ -408,8 +408,10 @@ where
         max_in_flight,
         &mut callbacks,
     );
+    drop(schedule);
     match res {
         Ok(out) => {
+            host::evidence(|| out.evidence.evidence_digest());
             drop(out.held_ordinary);
             let phase = frame.finish_before_fifo(true)?;
             Ok((phase, out.peak_in_flight))
@@ -790,8 +792,10 @@ fn measure_power_scenario(
     let mut samples_ns = Vec::with_capacity(steady_ticks as usize);
     let mut rss_checkpoints_1000_kib = Vec::new();
     let mut last_backlog_after = cold_backlog_after;
+    let mut host_ticks = Vec::with_capacity(steady_ticks as usize);
     let wall_start = Instant::now();
     for tick_idx in 1..=steady_ticks {
+        let capture = host::Capture::for_graph();
         let t0 = Instant::now();
         let (root, backlog_after, _) = execute_one_power_full_tick(
             &owner,
@@ -805,6 +809,9 @@ fn measure_power_scenario(
         );
         let dt = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
         samples_ns.push(dt.max(1));
+        if let Some(capture) = capture {
+            capture.finish_into(&mut host_ticks, &root);
+        }
         worker_trace.record(obs_guard.delta());
         assert_eq!(root, cold_root);
         assert_eq!(memory.used(), mem_baseline);
@@ -842,7 +849,7 @@ fn measure_power_scenario(
         total_wall_ns,
         pending_fifo_backlog_before: pending_before,
         pending_fifo_backlog_after: last_backlog_after,
-        host_ticks: Vec::new(),
+        host_ticks,
         worker_ticks: worker_trace.ticks,
         worker_calls: delta.completed_calls,
         worker_spawns: delta.spawns_succeeded,

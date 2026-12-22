@@ -552,6 +552,7 @@ pub(super) fn measure_advancing_power_scenario(
     let mut worker_trace = super::support::WorkerTrace::new(steady_ticks);
     let mut samples_ns = Vec::with_capacity(steady_ticks as usize);
     let mut rss_checkpoints_1000_kib = Vec::new();
+    let mut host_ticks = Vec::with_capacity(steady_ticks as usize);
     let wall_start = Instant::now();
     for tick_idx in 1..=steady_ticks {
         let mover_idx = (tick_idx - 1) % MOVER_POOL;
@@ -571,6 +572,7 @@ pub(super) fn measure_advancing_power_scenario(
                 },
             },
         );
+        let capture = host::Capture::for_graph();
         let t0 = Instant::now();
         let (root, backlog_after) = run_one_advancing_power_tick(
             &mut owner,
@@ -583,6 +585,9 @@ pub(super) fn measure_advancing_power_scenario(
         );
         let dt = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
         samples_ns.push(dt.max(1));
+        if let Some(capture) = capture {
+            capture.finish_into(&mut host_ticks, &root);
+        }
         worker_trace.record(obs_guard.delta());
         last_root = root;
         last_backlog_after = backlog_after;
@@ -625,7 +630,7 @@ pub(super) fn measure_advancing_power_scenario(
         total_wall_ns,
         pending_fifo_backlog_before: pending_before,
         pending_fifo_backlog_after: last_backlog_after,
-        host_ticks: Vec::new(),
+        host_ticks,
         worker_ticks: worker_trace.ticks,
         worker_calls: delta.completed_calls,
         worker_spawns: delta.spawns_succeeded,

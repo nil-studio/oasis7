@@ -705,6 +705,8 @@ where
             }
         };
 
+        #[cfg(any(test, feature = "test-support"))]
+        let schedule = host::span(|t| &mut t.schedule_ns);
         let initial_read_point = frame.compute_rule_candidate_read_point(domain, maximum)?;
         let routing_worker = clone_raw_worker(worker);
         let mut backing = IndexedControlFloorBacking::new(control, &budget.floor);
@@ -749,6 +751,8 @@ where
             }
         };
 
+        #[cfg(any(test, feature = "test-support"))]
+        drop(schedule);
         #[cfg(any(test, feature = "test-support"))]
         host::evidence(|| evidence.evidence_digest());
         let phase = frame.finish_before_fifo(true)?;

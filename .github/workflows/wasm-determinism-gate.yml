@@ -946,6 +946,80 @@ jobs:
               return dict(n=n, p95_ns=values[(95*n-1)//100], p99_ns=values[(99*n-1)//100],
                           ticks_per_second=n*1e9/wall)
 
+          def partition(h, w, elapsed, parallel, fanout):
+              # Disjoint intervals on the driving thread only. Never add overlapping
+              # child lifetimes, callback samples, or subscriber workers a second time.
+              require(all(type(x) is int and x >= 0 for k,x in h.items() if k.endswith("_ns")), "duration")
+              out = {f:h[f+"_ns"] for f in (
+                  "resolve","envelope","read_point","recheck","freeze","stage","route",
+                  "request_sizing","backoff","merge","decode","fifo","settle","output","commit","evidence")}
+              out["plan_other"] = h["plan_ns"] - out["resolve"] - out["envelope"]
+              out["input_and_checks"] = h["prepare_call_ns"] - out["request_sizing"]
+              out["poll"] = h["block_ns"] - out["backoff"]
+              # With fanout, the worker totals also contain subscriber callbacks
+              # already included in route, so leave those totals inside their callers.
+              out["launch"] = 0 if fanout else w["prepare_ns"]
+              out["serial_wait"] = 0 if fanout or parallel else w["wait_and_verify_ns"]
+              out["runner_other"] = (h["runner_ns"] - h["prepare_call_ns"] - out["decode"]
+                                     - out["launch"] - out["serial_wait"])
+              out["schedule_other"] = h["schedule_ns"] - sum(h[f+"_ns"] for f in (
+                  "runner","block","merge","read_point","recheck","freeze","stage","route"))
+              out["outside"] = elapsed - sum(out.values())
+              require(min(out.values()) >= 0 and sum(out.values()) == elapsed, ("nested timing",out))
+              return out
+
+          def host_report(runs):
+              report = {}
+              for key, ref in runs["base"].items():
+                  result = {}
+                  for name, prefix in (("base","base"),("measurements","candidate")):
+                      row = runs[name][key]
+                      parallel = row["mode"] == "wasm_parallel_4mod"
+                      fanout = row["subscriber_fanout"]
+                      plain = [runs[prefix+i][key] for i in "12"]
+                      require(all("host_ticks" not in r for r in plain), key)
+                      require(len(row["host_ticks"]) == row["steady_state_ticks"], key)
+                      parts = []
+                      for h, b, w, dt in zip(row["host_ticks"],ref["host_ticks"],row["worker_ticks"],
+                                              row["samples_ns"],strict=True):
+                          for f in ("prefix_root","evidence_digest","batches","artifact_bytes","input_bytes",
+                                    "canonical_request_bytes","preparation_work_calls","preparation_reserves"):
+                              require(h[f] == b[f], (key,f))
+                          require(h["prefix_root"] and h["batches"] + fanout == w["calls"], key)
+                          if row["node_count"]:
+                              require(len(h["evidence_digest"]) == 32 and h["plan_ns"] and h["schedule_ns"], key)
+                          if h["batches"]:
+                              require(h["canonical_request_bytes"] > h["artifact_bytes"] > 0, key)
+                              require(0 < h["request_sizing_ns"] <= h["prepare_call_ns"] <= h["runner_ns"], key)
+                              if parallel:
+                                  require(h["block_ns"] and h["merge_ns"], key)
+                          else:
+                              require(h["prepare_call_ns"] == h["request_sizing_ns"] == 0, key)
+                          if not parallel:
+                              require(h["block_ns"] == h["merge_ns"] == h["backoff_ns"] == 0, key)
+                          parts.append(partition(h,w,dt,parallel,fanout))
+                      traced = statistics.mean(row["samples_ns"])
+                      control = statistics.mean(t for r in plain for t in r["samples_ns"])
+                      result[prefix] = dict(mean_ns={k:statistics.mean(p[k] for p in parts) for k in parts[0]},
+                                            traced_ns=traced, plain_ns=control, trace_delta=traced/control-1,
+                                        worker_totals_folded=bool(fanout))
+                  report[key] = result
+              Path("host.json").write_text(json.dumps(report, indent=2))
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
+                  print("### Host intervals per tick (traced means, ms)", file=output)
+                  print("Sizing includes input and WASM. With fanout, worker time stays in the runner and route.", file=output)
+                  print("Trace deltas include run order and host noise. Child lifetimes overlap.", file=output)
+                  print("| Case | Plain | Traced | Envelope | Request sizing | Backoff | Outside |", file=output)
+                  print("|---|---:|---:|---:|---:|---:|---:|", file=output)
+                  for k,r in report.items():
+                      s = runs["base"][k]
+                      if s["node_count"] != 4 or s["subscriber_fanout"] or s["row_count"] not in (256,257):
+                          continue
+                      a = r["candidate"]
+                      values = [a["plain_ns"],a["traced_ns"]]
+                      values.extend(a["mean_ns"][f] for f in ("envelope","request_sizing","backoff","outside"))
+                      print(f"| {k} | " + " | ".join(f"{x/1e6:.3f}" for x in values) + " |", file=output)
+
           def compare_graph(env, ref):
               runs = {}
               work = {}
@@ -959,6 +1033,7 @@ jobs:
                       calls = sum(w["calls"] for w in work[name].values())
                       require(0 < sum(w["parallel"] for w in work[name].values()) < calls, name)
               result = {}
+              host_report(runs)
               focus = []
               for k, s in ref.items():
                   def arm(prefix, pairs):

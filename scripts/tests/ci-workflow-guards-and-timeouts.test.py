@@ -122,6 +122,12 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertIn('OASIS7_WORKER_CGROUP_PEAK_PATH=', steps)
         self.assertIn('if: always()', steps)
 
+    def load_probe(self, job, step='Verify build-pinned AOT coverage', marker='env, ref = cases'):
+        code = textwrap.dedent(job.split(step)[1].split("python3 - <<'PY'")[1].split('          PY')[0])
+        compile(code, step, "exec")
+        scope = {}
+        exec(code.split(marker)[0], scope)
+        return scope
 
     def test_serial_worker_profile_requires_nested_times_and_complete_coverage(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
@@ -132,12 +138,7 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertIn('sha256sum "$worker" target/release/', job)
         self.assertIn('OASIS7_WASM_WORKER_TEST_BIN=$PWD/$BENCH_WORKER', job)
         self.assertEqual(job.count('--setenv=OASIS7_BENCH_CHILD_TRACE=1'), 3)
-        step = job.split('Check serial worker intervals')[1]
-        code = textwrap.dedent(step.split("python3 - <<'PY'")[1].split('          PY')[0])
-        compile(code, "worker-profile", "exec")
-        scope = {}
-        exec(code.split('worker = Path(')[0], scope)
-        check = scope["check_tick"]
+        check = self.load_probe(job, 'Check serial worker intervals', 'worker = Path(')["check_tick"]
         child = dict(read_ns=1, decode_ns=1, engine_ns=1, vm_ns=6, compile_ns=4,
                      instantiate_ns=1, entry_ns=1, output_ns=1, request_ns=1, spawn_ns=2,
                      exit_wait_ns=8, verify_ns=1)
@@ -160,12 +161,7 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertLess(job.index('build pin mismatch'), job.index('sudo systemd-run'))
         self.assertNotIn('--setenv=OASIS7_BENCH_BUILD_', job)
         self.assertIn('if [[ "${name#floor-}" == candidate* ]]; then opts+=("$warm")', job)
-        step = job.split('Verify build-pinned AOT coverage')[1]
-        code = textwrap.dedent(step.split("python3 - <<'PY'")[1].split('          PY')[0])
-        compile(code, "worker-aot", "exec")
-        scope = {}
-        exec(code.split('env, ref = cases')[0], scope)
-        check = scope["check_calls"]
+        check = self.load_probe(job)["check_calls"]
         def tick(load, compile_time):
             return dict(calls=1, spawns=1, serial_stages=[dict(
                 compile_ns=compile_time, load_ns=load, engine_ns=5, vm_ns=6, instantiate_ns=1, entry_ns=1)])
@@ -183,11 +179,16 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertLess(job.index('--prepare-catalog'), job.index('OASIS7_BENCH_CATALOG_PINS='))
         self.assertNotIn('--setenv=OASIS7_BENCH_CATALOG_PINS', job)
         self.assertIn('--verify-catalog', job)
-        step = job.split('Verify build-pinned AOT coverage')[1]
-        code = textwrap.dedent(step.split("python3 - <<'PY'")[1].split('          PY')[0])
-        scope = {}
-        exec(code.split('env, ref = cases')[0], scope)
+        scope = self.load_probe(job)
         check = scope['check_graph']
+        from collections import Counter
+        host = Counter(runner_ns=10, prepare_call_ns=6, request_sizing_ns=4, block_ns=7, backoff_ns=5, schedule_ns=18)
+        worker = dict(prepare_ns=3, wait_and_verify_ns=50)
+        parts = scope["partition"](host, worker, 20, True, 0)
+        self.assertEqual((parts["poll"], parts["outside"], parts["runner_other"]), (2, 2, 1))
+        for bad in (dict(request_sizing_ns=7), dict(backoff_ns=8), dict(schedule_ns=16), dict(plan_ns=3)):
+            with self.assertRaises(ValueError):
+                scope["partition"](Counter({**host, **bad}), worker, 20, True, 0)
         stage = dict(load_ns=1, compile_ns=0, engine_ns=2, vm_ns=2, instantiate_ns=1, entry_ns=1)
         t = dict(calls=5, spawns=5, request_bytes=5, response_bytes=2, parallel_stages=[stage]*4)
         row = dict(scenario_id='case', mode='wasm_parallel_4mod', steady_state_ticks=1,
@@ -274,7 +275,6 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertIn('assert len(a["evidence_digest"]) == 32', job)
         self.assertIn('assert "host_ticks" not in s', job)
 
-
     def test_matched_report_uses_raw_probe_off_ticks_and_wall_time(self):
         raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()
         step = workflow_jobs(raw)['rule-plan-short'].split('Compare complete serial samples')[1]
@@ -358,7 +358,6 @@ class RulePlanShortTests(unittest.TestCase):
             cases[0]['wear_progress']['end_to_end_ns'].pop()
             path.write_text(json.dumps(dict(environment={}, scenarios=cases)))
             self.assertNotEqual(run().returncode, 0)
-
 
     def test_native_tail_is_opt_in_balanced_and_rejects_incomplete_samples(self):
         raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()

@@ -107,6 +107,20 @@ impl io::Write for InputWriter {
     }
 }
 
+// Only benchmark captures enable timing. Neither the allocator nor the
+// cancellation interface changes. The request includes both input and WASM.
+#[cfg(feature = "test-support")]
+thread_local! {
+    static LENGTH_NS: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Swap the current benchmark thread's cumulative request sizing timer.
+/// None disables clock reads. The runtime brackets this with its tick guard.
+#[cfg(feature = "test-support")]
+pub fn replace_request_sizing_ns(next: Option<u64>) -> Option<u64> {
+    LENGTH_NS.replace(next)
+}
+
 impl<'a> SerialCallSite<'a> {
     /// Structural checks shared with group entry, before source freezing.
     /// The host separately verifies the installed bytes and their authority.
@@ -300,9 +314,17 @@ impl<'a> SerialCallSite<'a> {
             limits: input.ctx.limits,
             wasm_bytes: self.wasm.clone(),
         };
+        #[cfg(feature = "test-support")]
+        let start = LENGTH_NS
+            .get()
+            .map(|total| (total, std::time::Instant::now()));
         let request_bytes = stream_canonical_cbor_v1(&request, context, &mut io::sink())
             .map_err(stream_error)?
             .encoded_bytes;
+        #[cfg(feature = "test-support")]
+        if let Some((total, start)) = start {
+            LENGTH_NS.set(Some(total + start.elapsed().as_nanos() as u64));
+        }
         if request_bytes > self.effective.request_bytes {
             return Err(PortError::Limit);
         }

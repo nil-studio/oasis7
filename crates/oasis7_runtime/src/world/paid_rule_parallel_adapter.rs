@@ -10,6 +10,8 @@ use super::{
     },
     terminal::TerminalBudget,
 };
+#[cfg(any(test, feature = "test-support"))]
+use crate::world::paged_actions::commands::authorization::tick::rule_plan_bench::host;
 use crate::world::{
     capability_authorization_command_stage::RawCommandWorker,
     paged_actions::rule_call_budget::{Admission, RawOutput, Sink, Source},
@@ -1027,6 +1029,8 @@ impl<'id, 's, 'b, B: PaidControlBacking>
         has_unsettled_earlier: bool,
         cancellation: &mut dyn CancellationPort,
     ) -> Result<ParallelAdmit<Self::Ticket>, PortError> {
+        #[cfg(any(test, feature = "test-support"))]
+        let _runner = host::span(|t| &mut t.runner_ns);
         if self.poisoned {
             let _ = budget.with_call(|_| Err(PortError::Refused.into()));
             return Err(PortError::Refused);
@@ -1075,6 +1079,8 @@ impl<'id, 's, 'b, B: PaidControlBacking>
         budget: &mut TerminalBudget<'id, 's, 'b, B>,
         cancellation: &mut dyn CancellationPort,
     ) -> Result<(usize, Self::Completion), PortError> {
+        #[cfg(any(test, feature = "test-support"))]
+        let _block = host::span(|t| &mut t.block_ns);
         let stop_ref = budget.stop_flag();
         loop {
             let mut ready = None;
@@ -1087,6 +1093,8 @@ impl<'id, 's, 'b, B: PaidControlBacking>
                     if let Some(done) = ready {
                         return Ok(done);
                     }
+                    #[cfg(any(test, feature = "test-support"))]
+                    let _backoff = host::span(|t| &mut t.backoff_ns);
                     std::thread::sleep(Duration::from_micros(250));
                 }
                 Err(port_err) => {
@@ -1106,6 +1114,8 @@ impl<'id, 's, 'b, B: PaidControlBacking>
         cancellation: &mut dyn CancellationPort,
     ) -> Result<RetainedRuleRows, PortError> {
         let stop_ref = budget.stop_flag();
+        #[cfg(any(test, feature = "test-support"))]
+        let _merge = host::span(|t| &mut t.merge_ns);
         let mut completion_opt = Some(completion);
         let mut out_rows = None;
 
