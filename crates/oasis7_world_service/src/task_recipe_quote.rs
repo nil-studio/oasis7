@@ -115,31 +115,37 @@ mod tests {
                 read_commit,
                 captured_base_binding: expected_base_binding,
                 provider_authority: None,
-                native_authority: Some(crate::private_task_context::NativeTaskAuthorityV1 {
-                    schema_revision: 1,
-                    authority_mode: TaskContextAuthorityModeV1::NativeExecutorV1,
-                    fence,
-                    signer_delegation: crate::AgentSignerDelegationChangeV1 {
-                        world_id: "world".into(),
-                        branch_id: "main".into(),
-                        agent_id: "agent".into(),
-                        owner_binding: "owner".into(),
-                        agent_identity_generation: 1,
-                        generation: 1,
-                        delegate_public_key: delegate_pub,
-                        revoked: false,
-                        nonce: 1,
+                native_authority: Some(
+                    oasis7_client_api::world_service::task_context::NativeTaskAuthorityV1 {
+                        schema_revision: 1,
+                        authority_mode: TaskContextAuthorityModeV1::NativeExecutorV1,
+                        fence,
+                        signer_delegation:
+                            oasis7_client_api::world_service_wire::AgentSignerDelegationChangeV1 {
+                                world_id: "world".into(),
+                                branch_id: "main".into(),
+                                agent_id: "agent".into(),
+                                owner_binding: "owner".into(),
+                                agent_identity_generation: 1,
+                                generation: 1,
+                                delegate_public_key: delegate_pub,
+                                revoked: false,
+                                nonce: 1,
+                            },
+                        capability_authorization_root: cap_root.clone(),
+                        capability_snapshot_hash: h_v1("oasis7.runtime.manifest.v1", &cap_root)
+                            .to_string(),
+                        authority_context_hash: h_v1(
+                            "oasis7.runtime.authority-context.v1",
+                            &cap_root,
+                        )
+                        .to_string(),
+                        native_authorization_root: native_root,
+                        native_delegation_authorizations: vec![],
+                        logical_tick: 0,
+                        valid_until_tick: crate::private_task_context::TASK_CONTEXT_LEASE_TICKS,
                     },
-                    capability_authorization_root: cap_root.clone(),
-                    capability_snapshot_hash: h_v1("oasis7.runtime.manifest.v1", &cap_root)
-                        .to_string(),
-                    authority_context_hash: h_v1("oasis7.runtime.authority-context.v1", &cap_root)
-                        .to_string(),
-                    native_authorization_root: native_root,
-                    native_delegation_authorizations: vec![],
-                    logical_tick: 0,
-                    valid_until_tick: crate::private_task_context::TASK_CONTEXT_LEASE_TICKS,
-                }),
+                ),
                 actor_observation: serde_json::json!({"tick": 0}),
             },
             reason: RecipeQuoteDenialV1::RecipeNotAuthorized,

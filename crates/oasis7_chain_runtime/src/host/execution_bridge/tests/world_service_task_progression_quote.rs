@@ -3,7 +3,6 @@
 use super::super::logistics_playtest::{
     bootstrap_claimed_task_agent_world, persist_local_task_driver,
 };
-use super::super::world_rule_identity;
 use super::*;
 use oasis7_agent_api::world_quote::{
     FACTORY_KIND_MINER_MK1, FACTORY_KIND_RADIATION_POWER_MK1, RECIPE_MINER_EXTRACT_IRON_ORE,
@@ -258,7 +257,11 @@ fn progression_fixture() -> Fixture {
                 )
                 .unwrap();
         },
-        |world| world_rule_identity::install_provider_fixture(world, false),
+        |world| {
+            world
+                .install_test_provider_capability_fixture_without_cognition_balance("agent-a")
+                .unwrap();
+        },
     );
     world
         .set_location_anchor(oasis7_runtime::LocationAnchorV1 {
