@@ -65,6 +65,17 @@ fn resolve_static_asset_path_returns_none_for_missing_static_asset() {
     let resolved = resolve_static_asset_path(temp_dir.as_path(), "/assets/missing.js")
         .expect("resolve should succeed");
     assert!(resolved.is_none());
+    for api_path in [
+        "/api/public/director/capability",
+        "/api/public/player-session/issue",
+    ] {
+        let resolved = resolve_static_asset_path(temp_dir.as_path(), api_path)
+            .expect("resolve should succeed");
+        assert!(
+            resolved.is_none(),
+            "API path {api_path} must not fall back to SPA index.html"
+        );
+    }
     let _ = fs::remove_dir_all(temp_dir);
 }
 

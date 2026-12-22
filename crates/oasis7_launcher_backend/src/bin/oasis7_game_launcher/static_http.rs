@@ -694,11 +694,15 @@ pub(super) fn resolve_static_asset_path(
         return Ok(Some(direct_path));
     }
 
+    let is_api_namespace = relative
+        .components()
+        .next()
+        .is_some_and(|part| matches!(part.as_os_str().to_str(), Some("api" | "v1")));
     let has_extension = Path::new(path_only)
         .file_name()
         .and_then(|name| Path::new(name).extension())
         .is_some();
-    if !has_extension {
+    if !has_extension && !is_api_namespace {
         let spa_index = root_dir.join("index.html");
         if spa_index.is_file() {
             return Ok(Some(spa_index));
