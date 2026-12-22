@@ -12,7 +12,7 @@ use crate::replication::{
 };
 use crate::{NodeError, NodeFeedbackP2pConfig};
 
-pub(crate) fn maybe_publish_runtime_feedback_announces(
+pub fn maybe_publish_runtime_feedback_announces(
     config: Option<&NodeFeedbackP2pConfig>,
     pending_feedback_announces: &Mutex<Vec<FeedbackAnnounce>>,
     bridge: Option<&FeedbackAnnounceBridge>,
@@ -69,7 +69,7 @@ pub(crate) fn maybe_publish_runtime_feedback_announces(
     })
 }
 
-pub(crate) fn maybe_ingest_runtime_feedback_announces(
+pub fn maybe_ingest_runtime_feedback_announces(
     config: Option<&NodeFeedbackP2pConfig>,
     store: Option<&FeedbackStore>,
     bridge: Option<&FeedbackAnnounceBridge>,

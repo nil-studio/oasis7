@@ -1,7 +1,7 @@
 use super::*;
 use crate::gossip_udp::GossipCheckpointLineageVoteMessage;
 
-pub(crate) struct ConsensusNetworkEndpoint {
+pub struct ConsensusNetworkEndpoint {
     network: Arc<dyn DistributedNetwork<WorldError> + Send + Sync>,
     network_policy: NodeNetworkPolicy,
     proposal_topic: String,
@@ -15,7 +15,7 @@ pub(crate) struct ConsensusNetworkEndpoint {
 }
 
 impl ConsensusNetworkEndpoint {
-    pub(crate) fn new(
+    pub fn new(
         handle: &NodeReplicationNetworkHandle,
         world_id: &str,
         subscribe: bool,
@@ -53,22 +53,16 @@ impl ConsensusNetworkEndpoint {
             lineage_subscription: subscribe_topic(lineage_topic.as_str())?,
         })
     }
-    pub(crate) fn publish_proposal(
-        &self,
-        message: &GossipProposalMessage,
-    ) -> Result<(), NodeError> {
+    pub fn publish_proposal(&self, message: &GossipProposalMessage) -> Result<(), NodeError> {
         self.publish_json(self.proposal_topic.as_str(), message)
     }
-    pub(crate) fn publish_attestation(
-        &self,
-        message: &GossipAttestationMessage,
-    ) -> Result<(), NodeError> {
+    pub fn publish_attestation(&self, message: &GossipAttestationMessage) -> Result<(), NodeError> {
         self.publish_json(self.attestation_topic.as_str(), message)
     }
-    pub(crate) fn publish_commit(&self, message: &GossipCommitMessage) -> Result<(), NodeError> {
+    pub fn publish_commit(&self, message: &GossipCommitMessage) -> Result<(), NodeError> {
         self.publish_json(self.commit_topic.as_str(), message)
     }
-    pub(crate) fn publish_checkpoint_lineage_vote(
+    pub fn publish_checkpoint_lineage_vote(
         &self,
         message: &GossipCheckpointLineageVoteMessage,
     ) -> Result<(), NodeError> {
@@ -77,7 +71,7 @@ impl ConsensusNetworkEndpoint {
             &GossipMessage::CheckpointLineageVote(message.clone()),
         )
     }
-    pub(crate) fn drain_messages(&self) -> Result<Vec<GossipMessage>, NodeError> {
+    pub fn drain_messages(&self) -> Result<Vec<GossipMessage>, NodeError> {
         let mut out = Vec::new();
         Self::drain_subscription(self.proposal_subscription.as_ref(), &mut out);
         Self::drain_subscription(self.attestation_subscription.as_ref(), &mut out);
@@ -85,7 +79,7 @@ impl ConsensusNetworkEndpoint {
         Self::drain_subscription(self.lineage_subscription.as_ref(), &mut out);
         Ok(out)
     }
-    pub(crate) fn allows_publish(&self) -> bool {
+    pub fn allows_publish(&self) -> bool {
         self.network_policy
             .allows_lane_operation(NetworkLane::ConsensusGossip, NetworkLaneOperation::Publish)
     }

@@ -1,11 +1,25 @@
-use super::*;
+#[cfg(not(target_arch = "wasm32"))]
+use oasis7_cas::blake3_hex;
+#[cfg(not(target_arch = "wasm32"))]
+use oasis7_net::{
+    ReplicaMaintenancePolicy, ReplicaMaintenancePollingPolicy, ReplicaMaintenancePollingState,
+    ReplicaTransferExecutor, ReplicaTransferTask, run_replica_maintenance_poll,
+};
+use oasis7_proto::distributed_dht as proto_dht;
+use oasis7_proto::world_error::WorldError as ProtoWorldError;
+
+use crate::network_bridge::ReplicationNetworkEndpoint;
+use crate::replication::ReplicationRuntime;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::replication::{FetchBlobRequest, FetchBlobResponse, REPLICATION_FETCH_BLOB_PROTOCOL};
+use crate::{NodeError, NodeReplicaMaintenanceConfig};
 
 #[cfg(not(target_arch = "wasm32"))]
 #[expect(
     clippy::too_many_arguments,
     reason = "Stable operator maintenance poll seam keeps node, network, and sampling controls explicit"
 )]
-pub(super) fn maybe_run_runtime_replica_maintenance_poll(
+pub fn maybe_run_runtime_replica_maintenance_poll(
     config: Option<NodeReplicaMaintenanceConfig>,
     node_id: &str,
     world_id: &str,
@@ -73,7 +87,7 @@ pub(super) fn maybe_run_runtime_replica_maintenance_poll(
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(super) fn maybe_run_runtime_replica_maintenance_poll(
+pub fn maybe_run_runtime_replica_maintenance_poll(
     _config: Option<NodeReplicaMaintenanceConfig>,
     _node_id: &str,
     _world_id: &str,
