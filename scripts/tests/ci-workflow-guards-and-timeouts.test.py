@@ -2228,6 +2228,82 @@ class WindowsClientQualification(unittest.TestCase):
                 self.assertIn('timing-diagnostic',
                               (root / 'oasis7_game_client-stderr.txt').read_text())
 
+    def test_real_workspace_reverse_closure_server_edits_do_not_short_circuit_windows_pr_fast(self):
+        """Guard against future dev-dependency edges silently re-enabling false Windows wakeups on server PRs."""
+        code = self.code("python3 - <<'PY_WINDOWS_CLIENT_SELECT'\n", '          PY_WINDOWS_CLIENT_SELECT')
+        tree = ast.parse(code)
+        sets = {
+            node.targets[0].id: set(ast.literal_eval(node.value))
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id in ('direct_client_packages', 'closure_extra_packages', 'reverse_dev_dep_client_packages')
+        }
+        self.assertTrue(sets['reverse_dev_dep_client_packages'].issubset(sets['direct_client_packages']))
+
+        metadata = json.loads(subprocess.check_output(
+            ['cargo', 'metadata', '--offline', '--locked', '--no-deps', '--format-version', '1'],
+            cwd=ROOT, text=True,
+        ))
+        ws_ids = set(metadata['workspace_members'])
+        members = {pkg['name']: pkg for pkg in metadata['packages'] if pkg['id'] in ws_ids}
+        by_dir = {Path(pkg['manifest_path']).resolve().parent: pkg['name'] for pkg in members.values()}
+
+        normal_rev = {name: set() for name in members}
+        dev_rev = {name: set() for name in members}
+        for pkg_name, pkg in members.items():
+            for dep in pkg['dependencies']:
+                dep_path = dep.get('path')
+                if dep_path is None:
+                    continue
+                target_pkg = by_dir.get(Path(dep_path).resolve())
+                if target_pkg is None:
+                    continue
+                if dep.get('kind') == 'dev':
+                    dev_rev[target_pkg].add(pkg_name)
+                else:
+                    normal_rev[target_pkg].add(pkg_name)
+
+        def real_reverse_closure(seed):
+            normal_closure = {seed}
+            queue = [seed]
+            while queue:
+                cur = queue.pop()
+                for parent in normal_rev[cur]:
+                    if parent not in normal_closure:
+                        normal_closure.add(parent)
+                        queue.append(parent)
+            total = set(normal_closure)
+            for node in list(normal_closure):
+                total |= dev_rev[node]
+            return sorted(total)
+
+        for server_crate, server_file in (
+            ('oasis7_runtime', 'crates/oasis7_runtime/src/world/economy.rs'),
+            ('oasis7_legacy_viewer_host', 'crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/chain_link.rs'),
+            ('oasis7_world_service', 'crates/oasis7_world_service/src/membership.rs'),
+            ('oasis7_cas', 'crates/oasis7_cas/src/store.rs'),
+        ):
+            rev_pkgs = real_reverse_closure(server_crate)
+            plan_payload = dict(
+                scope='targeted',
+                execution_profile='pr-fast',
+                architecture=dict(version=1, mode='targeted', packages=rev_pkgs),
+                windows_qualification=dict(version=1, mode='targeted', packages=rev_pkgs),
+            )
+            with self.subTest(server_crate=server_crate, rev_count=len(rev_pkgs)):
+                self.assertFalse(
+                    self.select(plan_payload, changed_files=[server_file]),
+                    f'Pure server edit in {server_crate} falsely triggered Windows client qualification via reverse closure: {rev_pkgs}',
+                )
+                # Direct edit to any reverse_dev_dep_client_packages crate must still trigger.
+                for client_pkg in sorted(sets['reverse_dev_dep_client_packages']):
+                    self.assertTrue(
+                        self.select(plan_payload, changed_files=[server_file, f'crates/{client_pkg}/src/lib.rs']),
+                        f'Direct edit to {client_pkg} alongside {server_crate} must still trigger Windows client qualification',
+                    )
+
 
 if __name__ == '__main__':
     unittest.main()

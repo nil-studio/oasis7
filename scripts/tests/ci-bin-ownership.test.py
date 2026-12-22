@@ -1609,6 +1609,35 @@ class WorkflowAndImageCacheCargoFeatureContractTests(unittest.TestCase):
                 'rust-cache.yml:254',
             )
 
+    def test_windows_qualified_client_crates_isolate_heavy_server_dev_dependencies_to_unix(self):
+        """Prevent 2x-billed Windows client qualification from compiling heavy server crates via unconditional dev-deps."""
+        heavy_server_crates = {
+            'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_world_service',
+            'oasis7_legacy_viewer_host', 'oasis7_simulator', 'oasis7_chain_runtime',
+            'oasis7_distfs', 'oasis7_node', 'oasis7_consensus',
+        }
+        windows_client_crates = (
+            'oasis7_client_storage', 'oasis7_game_client_formal',
+            'oasis7_game_client', 'oasis7_client_cli',
+        )
+        for crate in windows_client_crates:
+            data = tomllib.loads((ROOT / 'crates' / crate / 'Cargo.toml').read_text(encoding='utf-8'))
+            tables = [('unconditional', data)]
+            for target_expr, target_tbl in data.get('target', {}).items():
+                if 'windows' in target_expr and 'not(windows)' not in target_expr:
+                    tables.append((f'target.{target_expr}', target_tbl))
+            for scope_label, tbl in tables:
+                for kind in ('dependencies', 'dev-dependencies', 'build-dependencies'):
+                    resolved = {
+                        dep.get('package', name) if isinstance(dep, dict) else name
+                        for name, dep in tbl.get(kind, {}).items()
+                    }
+                    forbidden = sorted(resolved & heavy_server_crates)
+                    self.assertEqual(
+                        forbidden, [],
+                        f'{crate} ({scope_label} {kind}) must not pull heavy server crates into Windows builds: {forbidden}',
+                    )
+
 
 if __name__ == '__main__':
     unittest.main()
