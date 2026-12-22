@@ -1,11 +1,11 @@
-use std::fs;
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+pub(super) use std::fs;
+pub(super) use std::path::PathBuf;
+pub(super) use std::sync::Arc;
+pub(super) use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::distributed_net::{DistributedNetwork, InMemoryNetwork};
+pub(super) use crate::distributed_net::{DistributedNetwork, InMemoryNetwork};
 
-use crate::{
+pub(super) use crate::{
     FileMembershipRevocationDeadLetterReplayPolicyAuditStore,
     FileMembershipRevocationDeadLetterReplayRollbackAlertStateStore,
     FileMembershipRevocationDeadLetterReplayRollbackGovernanceAuditStore,
@@ -40,12 +40,12 @@ use crate::{
     MembershipSyncClient,
 };
 
-fn sample_client() -> MembershipSyncClient {
+pub(super) fn sample_client() -> MembershipSyncClient {
     let network: Arc<dyn DistributedNetwork + Send + Sync> = Arc::new(InMemoryNetwork::new());
     MembershipSyncClient::new(network)
 }
 
-fn temp_membership_dir(prefix: &str) -> PathBuf {
+pub(super) fn temp_membership_dir(prefix: &str) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("time")
@@ -53,7 +53,7 @@ fn temp_membership_dir(prefix: &str) -> PathBuf {
     std::env::temp_dir().join(format!("oasis7-consensus-{prefix}-{nanos}"))
 }
 
-fn sample_dead_letter(
+pub(super) fn sample_dead_letter(
     world_id: &str,
     node_id: &str,
     detected_at_ms: i64,
@@ -84,7 +84,7 @@ fn sample_dead_letter(
     }
 }
 
-fn unhealthy_metrics() -> MembershipRevocationAlertDeliveryMetrics {
+pub(super) fn unhealthy_metrics() -> MembershipRevocationAlertDeliveryMetrics {
     MembershipRevocationAlertDeliveryMetrics {
         attempted: 10,
         succeeded: 2,
@@ -97,7 +97,7 @@ fn unhealthy_metrics() -> MembershipRevocationAlertDeliveryMetrics {
     }
 }
 
-fn unstable_policy_state(
+pub(super) fn unstable_policy_state(
     last_rollback_at_ms: Option<i64>,
 ) -> MembershipRevocationDeadLetterReplayPolicyState {
     MembershipRevocationDeadLetterReplayPolicyState {

@@ -1,4 +1,5 @@
 use super::peer_discovery_observations::{DiscoveryIngress, DiscoveryObservations};
+use super::*;
 use crate::libp2p_net::durable_peer_record_publisher::LocalPeerRecordPublisher;
 use crate::libp2p_net::peer_record_cache::PeerRecordCache;
 use std::collections::{HashMap, HashSet};

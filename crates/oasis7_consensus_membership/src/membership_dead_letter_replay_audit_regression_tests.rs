@@ -1,3 +1,5 @@
+use super::core_tests::*;
+
 #[test]
 fn rollback_governance_recovery_drill_reports_recent_audits_and_emergency_history() {
     let client = sample_client();

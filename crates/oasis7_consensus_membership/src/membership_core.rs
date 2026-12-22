@@ -1,25 +1,25 @@
-use super::distributed::{
+pub(super) use crate::distributed::{
     topic_membership, topic_membership_reconcile, topic_membership_revocation,
 };
-use super::distributed_consensus::{
+pub(super) use crate::distributed_consensus::{
     ConsensusMembershipChange, ConsensusMembershipChangeRequest, ConsensusMembershipChangeResult,
     QuorumConsensus,
 };
-use super::distributed_dht::{DistributedDht, MembershipDirectorySnapshot};
-use super::distributed_net::{DistributedNetwork, NetworkSubscription};
-use super::error::WorldError;
-use super::membership_logic;
-use super::signature::ED25519_SIGNATURE_V1_PREFIX;
-use super::tiered_file_log;
-pub(super) use super::util::to_canonical_cbor;
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use hmac::{Hmac, KeyInit, Mac};
-use oasis7_cas::LocalCasStore;
-use serde::{Deserialize, Serialize};
-use sha2::Sha256;
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+pub(super) use crate::distributed_dht::{DistributedDht, MembershipDirectorySnapshot};
+pub(super) use crate::distributed_net::{DistributedNetwork, NetworkSubscription};
+pub(super) use crate::error::WorldError;
+pub(super) use crate::membership_logic;
+pub(super) use crate::signature::ED25519_SIGNATURE_V1_PREFIX;
+pub(super) use crate::tiered_file_log;
+pub(crate) use crate::util::to_canonical_cbor;
+pub(super) use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+pub(super) use hmac::{Hmac, KeyInit, Mac};
+pub(super) use oasis7_cas::LocalCasStore;
+pub(super) use serde::{Deserialize, Serialize};
+pub(super) use sha2::Sha256;
+pub(super) use std::collections::{BTreeMap, BTreeSet};
+pub(super) use std::path::{Path, PathBuf};
+pub(super) use std::sync::{Arc, Mutex};
 
 type HmacSha256 = Hmac<Sha256>;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,15 +200,15 @@ impl MembershipDirectorySigner {
                 signing_key,
                 public_key_hex,
             } => {
-                let (signature_public_key_hex, signature_hex) =
-                    parse_ed25519_signature(signature_hex).map_err(|_| {
-                        WorldError::DistributedValidationFailed {
-                            reason: format!(
+                let (signature_public_key_hex, signature_hex) = parse_ed25519_signature(
+                    signature_hex,
+                )
+                .map_err(|_| WorldError::DistributedValidationFailed {
+                    reason: format!(
                         "membership snapshot signature is not valid ed25519:v1 for requester {}",
                         snapshot.requester_id
                     ),
-                        }
-                    })?;
+                })?;
                 if signature_public_key_hex != public_key_hex {
                     return Err(WorldError::DistributedValidationFailed {
                         reason: format!(
@@ -303,15 +303,15 @@ impl MembershipDirectorySigner {
                 signing_key,
                 public_key_hex,
             } => {
-                let (signature_public_key_hex, signature_hex) =
-                    parse_ed25519_signature(signature_hex).map_err(|_| {
-                        WorldError::DistributedValidationFailed {
-                            reason: format!(
+                let (signature_public_key_hex, signature_hex) = parse_ed25519_signature(
+                    signature_hex,
+                )
+                .map_err(|_| WorldError::DistributedValidationFailed {
+                    reason: format!(
                         "membership revocation signature is not valid ed25519:v1 for requester {}",
                         announce.requester_id
                     ),
-                        }
-                    })?;
+                })?;
                 if signature_public_key_hex != public_key_hex {
                     return Err(WorldError::DistributedValidationFailed {
                         reason: format!(
