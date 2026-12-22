@@ -581,10 +581,12 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
             .unwrap()
             .snapshot_hash = blake3_hex(&changed);
         let err = verify_history(&altered, &history).unwrap_err();
-        assert!(
-            err == "external cached resource snapshot context mismatch" || err.contains("mismatch"),
-            "{err}"
-        );
+        let expected_err = if mutation < 3 {
+            "unrecognized resource annotation transition"
+        } else {
+            "external cached resource snapshot context mismatch"
+        };
+        assert_eq!(err, expected_err, "mutation {mutation}: {err}");
     }
     fs::write(&cached_path, &cached_original).unwrap();
     verify_history(&published_config, &history).unwrap();
