@@ -4,6 +4,7 @@
 //! Even a successful audit cannot authorize a live command.
 use super::{ControlJournalPosition, ControlProofV1, ControlPublisher, Preview, World};
 use crate::{CapabilityAuthorizationEvent, Journal, WorldEvent, WorldEventBody};
+use oasis7_world_state::service_admission::participant_control::ControlOutcomeV1;
 use oasis7_world_state::service_admission::participant_control::transaction::{
     ControlTransactionV1, MAX_OPERATIONS, MAX_TRANSACTION_BYTES,
 };
@@ -13,6 +14,9 @@ use oasis7_world_state::service_admission::participant_control::transaction::{
 pub struct DetachedControlJournal {
     copy: World,
     positions: Vec<ControlJournalPosition>,
+    // Bound to this segment only. A receipt already present on the parent
+    // must never be attributed to a new formal position.
+    operations: Vec<(String, String)>,
 }
 
 impl DetachedControlJournal {
@@ -34,12 +38,28 @@ impl DetachedControlJournal {
         journal: &Journal,
         after_state_root: &str,
     ) -> Result<Self, String> {
-        let prefix = &parent.journal().events;
+        let count = journal
+            .events
+            .len()
+            .saturating_sub(parent.journal().events.len());
+        Self::start(parent, count)?.recover_next(journal, after_state_root)
+    }
+
+    /// The next independently qualified cut must strictly extend the same
+    /// unpruned journal, still within the original per-run operation limit.
+    /// Consuming the projection prevents continuation from a partial failure.
+    pub fn recover_next(
+        mut self,
+        journal: &Journal,
+        after_state_root: &str,
+    ) -> Result<Self, String> {
         let suffix = journal
             .events
-            .strip_prefix(prefix.as_slice())
+            .strip_prefix(self.journal().events.as_slice())
             .ok_or("control journal changed the previous event prefix")?;
-        let mut run = Self::start(parent, suffix.len())?;
+        if suffix.is_empty() || suffix.len() > MAX_OPERATIONS - self.positions.len() {
+            return Err("control journal continuation outside bound".into());
+        }
         for event in suffix {
             let WorldEventBody::CapabilityAuthorization(
                 CapabilityAuthorizationEvent::ParticipantControlCommittedV1 {
@@ -63,12 +83,12 @@ impl DetachedControlJournal {
             }
             // Re-derive era, cursor, both authorization roots, and the full
             // transaction from the previous verified state and signed intent.
-            run.append(&operation.proof, Some(event))?;
+            self.append(&operation.proof, Some(event))?;
         }
-        if run.journal() != journal || run.after_state_root()? != after_state_root {
+        if self.journal() != journal || self.after_state_root()? != after_state_root {
             return Err("control journal differs from the committed state".into());
         }
-        Ok(run)
+        Ok(self)
     }
 
     fn start(parent: &World, count: usize) -> Result<Self, String> {
@@ -78,6 +98,7 @@ impl DetachedControlJournal {
         Ok(Self {
             copy: parent.clone(),
             positions: Vec::with_capacity(count),
+            operations: Vec::with_capacity(count),
         })
     }
 
@@ -96,6 +117,8 @@ impl DetachedControlJournal {
             return Err("control journal event differs from signed execution".into());
         }
         self.positions.push(change.position);
+        self.operations
+            .push((key.clone(), proof.signer.request.operation_id.clone()));
         Ok(())
     }
 
@@ -114,14 +137,28 @@ impl DetachedControlJournal {
         Ok(crate::blake3_hex(&bytes))
     }
 
+    /// Return the segment-local offset only for a verified original in this
+    /// exact suffix. Reading the old outcome never reauthorizes its holder.
+    pub fn original_in_segment(
+        &self,
+        proof: &ControlProofV1,
+    ) -> Result<(usize, ControlOutcomeV1), String> {
+        let outcome = self.original(proof)?;
+        let intent = &proof.signer.request;
+        let index = self
+            .operations
+            .iter()
+            .position(|(account, operation)| {
+                account == &intent.account_key && operation == &intent.operation_id
+            })
+            .ok_or("control command absent from recovered segment")?;
+        Ok((index, outcome))
+    }
+
     /// Verify a caller's signed original without retaining any hypothetical
     /// new change. A proof for a new operation cannot be answered as success.
     /// Independent read authorization is required before disclosure.
-    pub fn original(
-        &self,
-        proof: &ControlProofV1,
-    ) -> Result<oasis7_world_state::service_admission::participant_control::ControlOutcomeV1, String>
-    {
+    pub fn original(&self, proof: &ControlProofV1) -> Result<ControlOutcomeV1, String> {
         let key = &proof.signer.request.account_key;
         let prepared = super::prepare(&self.copy, key, std::slice::from_ref(proof))?;
         match prepared.previews() {
