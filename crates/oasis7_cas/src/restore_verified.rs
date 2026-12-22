@@ -27,7 +27,10 @@ impl LocalCasStore {
         }
         match self.get_verified(content_hash) {
             Ok(_) => return Ok(None),
-            Err(WorldError::BlobHashMismatch { .. }) => {}
+            Err(
+                WorldError::BlobHashMismatch { .. }
+                | WorldError::DistributedValidationFailed { .. },
+            ) => {}
             Err(error) => return Err(error),
         }
         // Preserve exact disk bytes (possibly compressed), without moving the

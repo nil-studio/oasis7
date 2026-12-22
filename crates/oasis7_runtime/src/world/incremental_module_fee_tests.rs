@@ -560,10 +560,11 @@ fn prefix<M: MerkleNodeReader, E: FnMut() -> Option<ValueTreeError>, C: FnMut() 
 }
 #[test]
 fn free_and_denied_outcomes_preserve_original_world_semantics() {
+    let base_state = world().state().clone();
     for mode in 0..4 {
         let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
         let _fixture = memory.reserve(16 << 20, MemoryClass::Ordinary).unwrap();
-        let mut state = world().state().clone();
+        let mut state = base_state.clone();
         match mode {
             0 => {
                 state.module_artifact_owners.clear();
@@ -845,12 +846,15 @@ impl ValueNodeWriter for FailWriter {
 }
 #[test]
 fn actual_source_and_put_io_after_successful_prefix_remain_storage_failures() {
+    let base_world = world();
+    let base_manifest = manifest();
+    let base_output = output();
     for source_fault in [false, true] {
         let memory = MemoryBudget::new(128 << 20, 8 << 20).unwrap();
         let _fixture = memory.reserve(16 << 20, MemoryClass::Ordinary).unwrap();
-        let world = world();
-        let manifest = manifest();
-        let output = output();
+        let world = base_world.clone();
+        let manifest = base_manifest.clone();
+        let output = base_output.clone();
         let (parent, pages, values) = seed(&world, &memory);
         let agents = qualify(&parent, &pages, &values, &memory);
         let live = parent.fence().unwrap();
@@ -981,8 +985,9 @@ fn shared_fee_core_keeps_literal_boundaries_and_original_saturating_ceil() {
 }
 #[test]
 fn same_kind_sequential_fees_zero_missing_and_second_debit_failure_match_world() {
+    let base_world = world();
     for mode in 0..4 {
-        let mut world = world();
+        let mut world = base_world.clone();
         let mut charge = crate::ModuleRuntimeChargeEvent {
             module_id: "fee-module".into(),
             trace_id: "fee-trace".into(),

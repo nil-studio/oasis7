@@ -9,11 +9,12 @@ path = "src/lib.rs"
 
 [features]
 default = ["libp2p"]
-libp2p = ["dep:libp2p", "oasis7_net/libp2p"]
+libp2p = ["oasis7_net/libp2p", "oasis7_node_network/libp2p"]
 test-hooks = []
 
 [dependencies]
 oasis7_agent_api = { version = "0.1.0", path = "../oasis7_agent_api" }
+oasis7_node_network = { version = "0.1.0", path = "../oasis7_node_network", default-features = false }
 oasis7_node_replication = { version = "0.1.0", path = "../oasis7_node_replication" }
 oasis7_net = { version = "0.1.0", path = "../oasis7_net", default-features = false }
 oasis7_consensus = { version = "0.1.0", path = "../oasis7_consensus" }
@@ -29,9 +30,6 @@ blake3 = "1"
 ed25519-dalek = "3"
 hex = "0.4"
 getrandom = "0.4"
-# Actual original-input protected byte billing uses the libp2p Codec in production.
-futures = "0.3"
-libp2p = { git = "https://github.com/libp2p/rust-libp2p", rev = "2cb3c04346fdcb0ecf6717728664602378edac13", optional = true, default-features = false, features = ["cbor", "gossipsub", "macros", "noise", "request-response", "tcp", "tokio", "yamux"] }
 serde = { version = "1", features = ["derive"] }
 serde_cbor = { package = "serde_cbor_2", version = "0.13", features = ["unsealed_read_write"] }
 serde_json = "1"

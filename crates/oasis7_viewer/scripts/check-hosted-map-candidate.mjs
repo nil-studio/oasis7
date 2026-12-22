@@ -72,8 +72,13 @@ export function checkCandidate(stage, capture) {
     // Existing formal registrations still need their original receipt and
     // a current owner observation when new enrollment is rolled back.
     require("formal_reads", phases?.formal_participant_lookup === true && phases?.formal_owner_view === true);
+    // A lost task or goal reply must remain recoverable after rollback.
+    require("formal_owner_lookup", phases?.formal_owner_lookup === true);
     require("existing_player_controls", phases?.owner_control === true && phases?.executor_control === true);
     if (open) {
+      // A new task alone does not establish the rest of the first session.
+      require("formal_task_create", phases?.formal_task_create === true);
+      require("complete_cold_entry", phases?.complete_cold_entry === true);
       require("first_participant", phases?.participant_registration === true
         && info?.participant_policy?.available === true && policy?.enabled === true);
     }

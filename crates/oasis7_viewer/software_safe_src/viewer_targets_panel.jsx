@@ -33,6 +33,39 @@ export function TargetsPanel(props) {
     document.getElementById("entity-search")?.focus();
   };
   const [activeCategory, setActiveCategory] = createSignal("all");
+  const resolveLocationLabel = (locationId) => {
+    const id = String(locationId || "").trim();
+    if (!id) {
+      return "-";
+    }
+    const loc = core.state.snapshot?.model?.locations?.[id];
+    return loc?.name || loc?.label || id;
+  };
+  const myBoundAgentId = () => {
+    props.observeViewerStateRevision();
+    const id = String(core.state.auth?.boundAgentId || "").trim();
+    if (!id || !core.state.snapshot?.model?.agents?.[id] || !core.isAgentVisibleToCurrentSession(id)) {
+      return null;
+    }
+    return id;
+  };
+  const isMyAgentSelected = () => {
+    const boundId = myBoundAgentId();
+    return Boolean(boundId && isSelectedTarget("agent", boundId));
+  };
+  const selectMyBoundAgent = () => {
+    const boundId = myBoundAgentId();
+    if (!boundId) {
+      return;
+    }
+    if (activeCategory() === "location") {
+      setActiveCategory("all");
+    }
+    if (hasActiveFilter() && !lists().agents.some((agent) => agent.id === boundId)) {
+      core.setSelectedSearch("");
+    }
+    core.applySelection({ kind: "agent", id: boundId });
+  };
   const selectedLabel = () => {
     props.observeViewerStateRevision();
     if (!core.state.selectedKind || !core.state.selectedId) {
@@ -120,11 +153,18 @@ export function TargetsPanel(props) {
         )}
       </Show>
       <div class="field">
-        <label for="entity-search">{tr(locale(), "筛选目标", "Filter targets")}</label>
+        <div class="search-label-row">
+          <label for="entity-search">{tr(locale(), "筛选目标", "Filter targets")}</label>
+          <span class="search-shortcut-hint" aria-hidden="true">
+            <kbd class="search-shortcut-kbd">/</kbd>
+            <span>{tr(locale(), "快速定位", "Quick filter")}</span>
+          </span>
+        </div>
         <div class="search-input-row">
           <input
             id="entity-search"
             type="search"
+            aria-keyshortcuts="/"
             placeholder={tr(locale(), "搜索行动体或地点", "Search agents or locations")}
             value={filterKey()}
             onInput={(event) => core.setSelectedSearch(event.currentTarget.value)}
@@ -181,6 +221,19 @@ export function TargetsPanel(props) {
         >
           {`${tr(locale(), "地点", "Locations")} (${lists().locations.length})`}
         </button>
+        <Show when={myBoundAgentId()}>
+          <button
+            type="button"
+            class={isMyAgentSelected() ? "targets-my-agent-btn targets-my-agent-btn--active" : "targets-my-agent-btn"}
+            data-testid="viewer-targets-select-my-agent"
+            aria-pressed={isMyAgentSelected() ? "true" : "false"}
+            onClick={selectMyBoundAgent}
+          >
+            {isMyAgentSelected()
+              ? tr(locale(), "已锁定我的 Agent", "My Agent Locked")
+              : tr(locale(), "定位我的 Agent", "Select My Agent")}
+          </button>
+        </Show>
       </div>
       <Show when={activeCategory() !== "location"}>
       <div>
@@ -232,12 +285,12 @@ export function TargetsPanel(props) {
                     <div class="list-item__meta"><span class="entity-id">{agent().id}</span></div>
                     <div class="badge-row">
                       <Badge class={status().badgeClass}>{status().badge}</Badge>
-                      <Show when={status().binding.playerId}>
-                        <Badge>{`boundPlayer=${status().binding.playerId}`}</Badge>
+                      <Show when={status().binding.playerId && status().kind === "other_bound"}>
+                        <Badge>{`${tr(locale(), "归属账号", "Owner")}: ${status().binding.playerId}`}</Badge>
                       </Show>
                     </div>
                     <div class="list-item__meta">
-                      {`${tr(locale(), "地点", "location")}=${agent().location_id} · ${tr(locale(), "资源", "resources")}=${props.renderResourceSummary(agent().resources)}`}
+                      {`${tr(locale(), "地点", "Location")}: ${resolveLocationLabel(agent().location_id)} · ${tr(locale(), "资源", "Resources")}: ${props.renderResourceSummary(agent().resources)}`}
                     </div>
                     <AgentActivitySurface activity={agent().activity} locale={locale()} />
                     <div class="list-item__meta">{status().detail}</div>
@@ -292,10 +345,11 @@ export function TargetsPanel(props) {
                       <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
                     </Show>
                   </div>
+                  <div class="list-item__meta"><span class="entity-id">{location().id}</span></div>
                   <div class="list-item__meta">
-                    {`id=${location().id} · ${tr(locale(), "半径", "radius")}=${
+                    {`${tr(locale(), "半径", "Radius")}: ${
                       core.formatPhysicalDistanceCm(location().profile?.radius_cm, locale()) || "-"
-                    } · ${tr(locale(), "资源", "resources")}=${props.renderResourceSummary(location().resources)}`}
+                    } · ${tr(locale(), "资源", "Resources")}: ${props.renderResourceSummary(location().resources)}`}
                   </div>
                 </button>
               )}

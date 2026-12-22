@@ -131,7 +131,7 @@ Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；对应 [REQ-RUST-004](
 - 系统设计状态：已覆盖
 - 系统设计依据：[模块内部与错误保真](rust-engineering-contracts.design.md#module-error-boundary)、[源级检查接线](rust-engineering-contracts.design.md#source-rule-enforcement)
 - 实现状态：已验证
-- 实现与验证依据：[`crates/oasis7_node/src/network_error_classification.rs`](../../../crates/oasis7_node/src/network_error_classification.rs)、[`crates/oasis7_node/src/network_bridge_typed_failure_tests.rs`](../../../crates/oasis7_node/src/network_bridge_typed_failure_tests.rs)、[`tools/oasis7-ci/src/arch_check.rs`](../../../tools/oasis7-ci/src/arch_check.rs)
+- 实现与验证依据：[`crates/oasis7_node_network/src/network_error_classification.rs`](../../../crates/oasis7_node_network/src/network_error_classification.rs)、[`crates/oasis7_node/src/network_bridge_typed_failure_tests.rs`](../../../crates/oasis7_node/src/network_bridge_typed_failure_tests.rs)、[`tools/oasis7-ci/src/arch_check.rs`](../../../tools/oasis7-ci/src/arch_check.rs)
 - 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`；环境：Hosted Linux CI（`rust_baseline` `source_rules` 源级门禁与 `oasis7_node` 契约测试）及本地 `oasis7-ci` `arch_check_contracts` 单测；验收范围：Node 网络错误结构化事实分类到 fallback 消费者保真、旧文本兼容适配边界隔离、定向文本决策反例检出及 `source_rules` 门禁接线闭环（见 `AC-RUST-004`）
 - 剩余范围：无（后续新增模块内部错误决策边界按同一 `source_rules` 机制增量登记，不将有意保留的兼容文本适配列为清理目标）
 

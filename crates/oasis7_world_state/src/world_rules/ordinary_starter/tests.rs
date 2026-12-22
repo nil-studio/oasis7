@@ -209,7 +209,10 @@ fn ordinary_starter_canonical_package_includes_both_full_maintenance_obligations
         .get_mut(&MaterialLedgerId::agent(SUPPLIER))
         .unwrap()
         .insert("lubricant".into(), 23);
-    assert!(validate_offer(&insufficient, &offer, 0).is_err());
+    assert_ordinary_starter_err(
+        &validate_offer(&insufficient, &offer, 0),
+        "validate_offer(&insufficient, &offer, 0)",
+    );
     let mut overflow = state;
     overflow
         .product_profiles
@@ -217,7 +220,10 @@ fn ordinary_starter_canonical_package_includes_both_full_maintenance_obligations
         .unwrap()
         .maintenance_sink[0]
         .amount = i64::MAX;
-    assert!(overflow.ordinary_starter_package().is_err());
+    assert_ordinary_starter_err(
+        &overflow.ordinary_starter_package(),
+        "overflow.ordinary_starter_package()",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -455,7 +461,7 @@ fn ordinary_starter_rejects_stale_or_insufficient_claim_without_partial_effects(
             _ => unreachable!(),
         }
         let before = state.clone();
-        assert!(state.apply_domain_event(&request, 1).is_err(), "{case}");
+        assert_ordinary_starter_err(&state.apply_domain_event(&request, 1), case);
         assert_eq!(state, before, "{case}");
     }
     let mut wrong = request;
@@ -630,7 +636,10 @@ fn ordinary_starter_failed_or_mismatched_completion_never_sets_milestone() {
         .unwrap()
         .insert("iron_ingot".into(), i64::MAX);
     let before = state.clone();
-    assert!(state.apply_domain_event(&completed, state.time).is_err());
+    assert_ordinary_starter_err(
+        &state.apply_domain_event(&completed, state.time),
+        "state.apply_domain_event(&completed, state.time)",
+    );
     assert_eq!(state, before);
     if let DomainEvent::RecipeCompleted {
         requester_agent_id, ..
@@ -638,7 +647,10 @@ fn ordinary_starter_failed_or_mismatched_completion_never_sets_milestone() {
     {
         *requester_agent_id = "bob".into();
     }
-    assert!(state.apply_domain_event(&completed, state.time).is_err());
+    assert_ordinary_starter_err(
+        &state.apply_domain_event(&completed, state.time),
+        "state.apply_domain_event(&completed, state.time)",
+    );
     assert_eq!(state, before);
 }
 
@@ -764,7 +776,10 @@ fn ordinary_starter_five_batch_survival_package_and_32_slot_completion_math() {
     assert_eq!(leg.recipe_electricity, 16);
     let (st, o) = fixture_with_batches(32, 5);
     for bad in [0, ORDINARY_STARTER_MAX_INPUT_BATCHES + 1] {
-        assert!(st.ordinary_starter_package_for_batches(bad).is_err());
+        assert_ordinary_starter_err(
+            &st.ordinary_starter_package_for_batches(bad),
+            "st.ordinary_starter_package_for_batches(bad)",
+        );
     }
     assert_eq!([o.input_batches as i64, o.recipe_electricity], [5, 40]);
     assert_eq!(o.slots["slot-0"].construction_electricity, 10);
@@ -791,4 +806,20 @@ fn ordinary_starter_five_batch_survival_package_and_32_slot_completion_math() {
         d.material_ledgers[&MaterialLedgerId::agent("alice")]["iron_ingot"],
         15
     );
+}
+
+fn assert_ordinary_starter_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

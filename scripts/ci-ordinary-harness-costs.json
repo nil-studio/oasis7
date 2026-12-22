@@ -398,6 +398,15 @@
         "elapsed_ms": 76020
       },
       {
+        "package": "oasis7_node_network",
+        "target_kind": "lib",
+        "target_name": "oasis7_node_network",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 6000
+      },
+      {
         "package": "oasis7_node_replication",
         "target_kind": "lib",
         "target_name": "oasis7_node_replication",

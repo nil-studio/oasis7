@@ -83,17 +83,17 @@ fn builtin_factory_quote_matches_real_build_and_debits_once() {
 fn builtin_factory_quote_denies_missing_revoked_ambiguous_grants() {
     let base_world = build_fixture();
     let mut world = base_world.clone();
-    assert!(quote(&world).is_err());
+    assert_delegation_factory_err(&quote(&world), "quote(&world)");
     let mut g = allowance();
     g.revoked = true;
     world.install_agent_delegation_grant(g).unwrap();
-    assert!(quote(&world).is_err());
+    assert_delegation_factory_err(&quote(&world), "quote(&world)");
     let mut world = base_world;
     world.install_agent_delegation_grant(allowance()).unwrap();
     let mut g = allowance();
     g.grant_id = "second".into();
     world.install_agent_delegation_grant(g).unwrap();
-    assert!(quote(&world).is_err());
+    assert_delegation_factory_err(&quote(&world), "quote(&world)");
 }
 #[test]
 fn builtin_factory_quote_denies_each_mutated_spec_field() {
@@ -131,11 +131,9 @@ fn builtin_factory_quote_denies_each_mutated_spec_field() {
             site_id: "site".into(),
             spec: serde_json::from_value(value).unwrap(),
         };
-        assert!(
-            world
-                .bind_agent_causal_decision("forged", AGENT_ID, &action, Default::default())
-                .is_err(),
-            "{field}"
+        assert_delegation_factory_err(
+            &world.bind_agent_causal_decision("forged", AGENT_ID, &action, Default::default()),
+            field,
         );
     }
 }
@@ -202,7 +200,7 @@ fn builtin_factory_quote_reports_real_domain_denials_without_mutation() {
         let before = serde_json::to_value(world.snapshot()).unwrap();
         let result = quote(&world);
         if matches!(failure, "power" | "kind") {
-            assert!(result.is_err());
+            assert_delegation_factory_err(&result, "result");
         } else {
             assert!(result.unwrap().rejection.is_some(), "{failure}");
         }
@@ -244,10 +242,9 @@ fn builtin_factory_quote_rejects_tampered_admission_facts() {
             "profile" => p.construction_power_obligation.profile_key = "other".into(),
             _ => unreachable!(),
         }
-        assert!(
-            q.validate_selection(AGENT_ID, "site", KIND, FACTORY)
-                .is_err(),
-            "{field}"
+        assert_delegation_factory_err(
+            &q.validate_selection(AGENT_ID, "site", KIND, FACTORY),
+            field,
         );
     }
 }
@@ -303,4 +300,20 @@ fn builtin_factory_quote_ignores_revoked_history_and_uses_replacement() {
     assert!(rows[0].grant.revoked);
     assert_eq!(rows[0].spent_units, 0);
     assert_eq!(rows[1].spent_units, 7);
+}
+
+fn assert_delegation_factory_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

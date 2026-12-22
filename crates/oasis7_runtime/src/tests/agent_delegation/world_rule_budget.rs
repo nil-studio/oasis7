@@ -145,8 +145,9 @@ fn manufacturing_action(world: &World) -> Action {
 
 #[test]
 fn world_rule_manufacturing_delegation_charges_reserved_electricity_once() {
+    let base_world = World::new_with_state(industrial_fixture());
     for limit in [47, 48] {
-        let mut world = World::new_with_state(industrial_fixture());
+        let mut world = base_world.clone();
         let mut allowance = grant();
         allowance.object_id = "assembly".into();
         allowance.action_kinds = vec!["WorldRule".into()];
@@ -217,8 +218,9 @@ fn world_rule_manufacturing_delegation_charges_reserved_electricity_once() {
 
 #[test]
 fn manufacturing_quote_survives_next_tick_depreciation_but_not_unhealthy_factory() {
+    let base_state = industrial_fixture();
     for unhealthy in [false, true] {
-        let mut state = industrial_fixture();
+        let mut state = base_state.clone();
         assert!(state.factories["assembly"].spec.maintenance_per_tick > 0);
         if unhealthy {
             state.factories.get_mut("assembly").unwrap().durability_ppm = 1;
@@ -327,8 +329,9 @@ fn prepare_for_actor(
 
 #[test]
 fn emergency_authorization_native_budget_tracks_exact_validated_donation_once() {
+    let base_fixture = crate::world_rules::emergency_authorize_fixture();
     for limit in [8, 9] {
-        let (mut world, action) = crate::world_rules::emergency_authorize_fixture();
+        let (mut world, action) = base_fixture.clone();
         let actor = action.actor_id().unwrap().to_owned();
         let owner = world.current_agent_owner(&actor).unwrap();
         let Action::WorldRule { command, .. } = &action else {

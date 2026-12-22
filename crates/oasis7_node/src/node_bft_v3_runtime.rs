@@ -10,10 +10,8 @@ pub use actions::NodeBftPaidProposalV3;
 pub(crate) use actions::assert_retained_window_selection;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use actions::prefix_layout_by;
-#[path = "node_bft_v3_completions.rs"]
-mod completions;
-#[path = "node_bft_v3_private_exchange.rs"]
-pub(crate) mod private_exchange;
+use oasis7_node_network::node_bft_v3_completions as completions;
+pub(crate) use oasis7_node_network::node_bft_v3_private_exchange as private_exchange;
 pub(super) fn validate_single_action(action: &crate::NodeConsensusAction) -> Result<(), NodeError> {
     actions::validate_single_action(action)
 }
@@ -23,8 +21,7 @@ mod membership;
 mod rotation;
 #[path = "node_bft_v3_startup.rs"]
 mod startup;
-#[path = "node_bft_v3_successor_rotation.rs"]
-pub(crate) mod successor_rotation;
+pub(crate) use oasis7_node_network::node_bft_v3_successor_rotation as successor_rotation;
 #[path = "node_bft_v3_worker.rs"]
 mod worker;
 pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
@@ -216,5 +213,20 @@ impl NodeRuntime {
         startup::lock_hook(hook)?
             .validate_bft_v3_action_payload(payload)
             .map_err(error)
+    }
+}
+
+impl NodeRuntime {
+    pub fn try_with_shared_execution_hook(
+        mut self,
+        hook: private_exchange::NodeBftSharedExecutionHookV3,
+    ) -> Result<Self, NodeError> {
+        if self.running.load(Ordering::SeqCst) || self.worker.is_some() {
+            return Err(NodeError::AlreadyRunning {
+                node_id: self.config.node_id.clone(),
+            });
+        }
+        self.execution_hook = Some(hook);
+        Ok(self)
     }
 }
