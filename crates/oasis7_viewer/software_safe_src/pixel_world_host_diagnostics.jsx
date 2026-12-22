@@ -4,6 +4,62 @@ import { arrayField } from "./pixel_world_visual_clarity.jsx";
 
 function tr(locale, zh, en) { return core.isLocaleZh(locale) ? zh : en; }
 
+export function describePixelWorldStageFallback({
+  locale,
+  rendererStatus,
+  rendererFatal,
+  rendererNeedsReload,
+  rendererReloadLabel,
+  resourceStage,
+}) {
+  const stageCopyMap = {
+    descriptor: tr(locale, "正在查找世界画面资源…", "Finding world graphics…"),
+    download: tr(locale, "正在下载世界画面资源…", "Downloading world graphics…"),
+    verify: tr(locale, "正在核对画面资源完整性…", "Verifying world graphics…"),
+    compile: tr(locale, "正在准备世界画面…", "Preparing world graphics…"),
+    prepare: tr(locale, "正在准备世界画面…", "Preparing world graphics…"),
+    ready: tr(locale, "正在连接世界画面…", "Attaching world graphics…"),
+  };
+  if (rendererStatus !== "unavailable") {
+    return {
+      tone: "loading",
+      badge: tr(locale, "世界画面初始化", "Initializing World Stage"),
+      resourceCopy: stageCopyMap[resourceStage] || tr(locale, "正在准备世界画面…", "Preparing world graphics…"),
+      derivingCopy: tr(locale, "Rust bridge 正在生成世界显示状态。", "Rust bridge is deriving the world display state."),
+    };
+  }
+  if (rendererFatal?.code === "pixel_world_scope_changed") {
+    return {
+      tone: "syncing",
+      badge: tr(locale, "范围同步中", "Syncing Scope"),
+      title: tr(locale, "正在重新确认可见范围；旧内容已清除。", "Reconfirming visible scope; previous content cleared."),
+      detail: tr(locale, "等待最新获准快照完成后自动恢复画面。", "World stage resumes automatically once the authorized snapshot arrives."),
+      retryLabel: tr(locale, "重试 Renderer", "Retry Renderer"),
+    };
+  }
+  if (rendererNeedsReload) {
+    return {
+      tone: "context-lost",
+      badge: tr(locale, "图形需重载", "Reload Needed"),
+      title: tr(locale, "图形上下文已丢失，需要重新加载页面恢复图形。", "The graphics context was lost. Reload the page to restore graphics."),
+      detail: null,
+      retryLabel: rendererReloadLabel,
+    };
+  }
+  return {
+    tone: "degraded",
+    badge: tr(locale, "文字指挥模式", "Command Mode"),
+    title: tr(locale, "此浏览器中的图形不可用", "Graphics unavailable in this browser"),
+    detail: tr(
+      locale,
+      "世界画布已自动切换为轻量模式；「目标」与「指令」面板仍可正常查看快照与指挥行动体。",
+      "World canvas switched to lightweight mode; Targets and Command panels remain fully usable.",
+    ),
+    targetsLabel: tr(locale, "选择目标 →", "Open Targets →"),
+    retryLabel: tr(locale, "重试 Renderer", "Retry Renderer"),
+  };
+}
+
 export function PixelWorldHostDiagnostics(props) {
   const locale = () => props.locale();
   const renderState = () => props.renderState();

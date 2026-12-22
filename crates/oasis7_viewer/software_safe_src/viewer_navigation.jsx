@@ -14,6 +14,12 @@ function normalizeViewerRouteHash(hash) {
   return "#viewer-stage-panel";
 }
 
+function viewerRouteKeyFromHash(hash) {
+  if (hash === "#viewer-targets-panel") return "targets";
+  if (hash === "#viewer-details-panel") return "command";
+  return "stage";
+}
+
 const [activeViewerRouteHash, setActiveViewerRouteHash] = createSignal(
   typeof window !== "undefined" ? normalizeViewerRouteHash(window.location.hash) : "#viewer-stage-panel",
 );
@@ -22,7 +28,11 @@ function syncActiveViewerRouteHash(nextHash) {
   const sourceHash = nextHash !== undefined
     ? nextHash
     : (typeof window !== "undefined" ? window.location.hash : "");
-  setActiveViewerRouteHash(normalizeViewerRouteHash(sourceHash));
+  const normalized = normalizeViewerRouteHash(sourceHash);
+  setActiveViewerRouteHash(normalized);
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.dataset.viewerActiveRoute = viewerRouteKeyFromHash(normalized);
+  }
 }
 
 function focusViewerTarget(href) {
@@ -102,6 +112,9 @@ function installViewerRouteController() {
     window.removeEventListener("keydown", handleKeyDown);
     window.removeEventListener("hashchange", handleRouteSync);
     window.removeEventListener("popstate", handleRouteSync);
+    if (typeof document !== "undefined" && document.documentElement) {
+      delete document.documentElement.dataset.viewerActiveRoute;
+    }
   };
 }
 

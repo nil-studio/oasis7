@@ -467,6 +467,10 @@
     max-width: calc(100vw - 20px);
   }
 
+  .pixel-world-render-unavailable__detail {
+    display: none;
+  }
+
   [data-viewer-overlay="world-hud"] .pixel-world-render-diagnostics[data-renderer-state="unavailable"] {
     top: calc(132px + min(20dvh, 128px) + 120px);
     left: 10px;

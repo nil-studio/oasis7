@@ -128,17 +128,128 @@ body {
   left: 16px;
   right: 96px;
   width: auto;
-  max-width: min(520px, calc(100vw - 112px));
+  max-width: min(460px, calc(100vw - 112px));
   min-height: 0;
-  padding: 8px 10px;
-  border: 1px solid rgba(229, 143, 118, 0.34);
-  border-radius: 8px;
-  background: rgba(24, 11, 9, 0.78);
+  padding: 12px 14px;
+  border: 1px solid rgba(148, 178, 168, 0.24);
+  border-radius: 10px;
+  background: rgba(14, 21, 19, 0.86);
+  backdrop-filter: blur(10px);
   color: var(--text);
-  line-height: 1.35;
+  text-align: left;
+  line-height: 1.4;
   white-space: normal;
   overflow-wrap: anywhere;
   pointer-events: auto;
+  transition: opacity 0.18s ease, border-color 0.18s ease;
+}
+
+[data-viewer-overlay="renderer-unavailable"][data-renderer-tone="loading"] {
+  border-color: rgba(130, 184, 206, 0.28);
+  background: rgba(12, 20, 24, 0.86);
+}
+
+[data-viewer-overlay="renderer-unavailable"][data-renderer-tone="syncing"],
+[data-viewer-overlay="renderer-unavailable"][data-renderer-tone="degraded"] {
+  border-color: rgba(214, 173, 96, 0.28);
+  background: rgba(15, 22, 20, 0.88);
+}
+
+[data-viewer-overlay="renderer-unavailable"][data-renderer-tone="context-lost"] {
+  border-color: rgba(229, 143, 118, 0.38);
+  background: rgba(24, 12, 10, 0.88);
+}
+
+.pixel-world-render-unavailable__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.pixel-world-render-unavailable__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #cfe6dc;
+  background: rgba(96, 148, 132, 0.18);
+  border: 1px solid rgba(132, 188, 170, 0.28);
+}
+
+.pixel-world-render-unavailable__badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.pixel-world-render-unavailable__badge--loading {
+  color: #9ed7f0;
+  background: rgba(74, 146, 182, 0.18);
+  border-color: rgba(118, 188, 222, 0.32);
+}
+
+.pixel-world-render-unavailable__badge--syncing,
+.pixel-world-render-unavailable__badge--degraded {
+  color: #efd08e;
+  background: rgba(214, 168, 79, 0.16);
+  border-color: rgba(226, 182, 96, 0.34);
+}
+
+.pixel-world-render-unavailable__badge--context-lost {
+  color: #f6b39d;
+  background: rgba(214, 104, 82, 0.2);
+  border-color: rgba(235, 138, 114, 0.38);
+}
+
+.pixel-world-render-unavailable__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pixel-world-render-unavailable__detail {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.pixel-world-render-unavailable__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.pixel-world-render-unavailable__action-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  color: #f8e3b4;
+  background: rgba(216, 166, 72, 0.2);
+  border: 1px solid rgba(232, 186, 98, 0.48);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.pixel-world-render-unavailable__action-link:hover,
+.pixel-world-render-unavailable__action-link:focus-visible {
+  background: rgba(216, 166, 72, 0.3);
+  border-color: rgba(242, 202, 122, 0.72);
 }
 
 /* Retained receipts belong to the recovery card's content, not the world HUD.
@@ -151,7 +262,19 @@ body {
 }
 
 [data-viewer-overlay="renderer-unavailable"] .pixel-world-render-unavailable__retry {
-  margin-top: 8px;
+  margin-top: 0;
+  min-height: 44px;
+  padding: 6px 12px;
+  font-size: 12px;
+  border-color: rgba(168, 186, 178, 0.28);
+  background: rgba(24, 34, 30, 0.72);
+  color: var(--muted);
+}
+
+[data-viewer-overlay="renderer-unavailable"] .pixel-world-render-unavailable__retry:hover,
+[data-viewer-overlay="renderer-unavailable"] .pixel-world-render-unavailable__retry:focus-visible {
+  color: var(--text);
+  border-color: rgba(214, 173, 96, 0.48);
 }
 
 [data-viewer-overlay="world-hud"] .pixel-world-host__summary,
@@ -169,13 +292,38 @@ body {
 
 [data-viewer-overlay="world-hud"] .pixel-world-render-diagnostics[data-renderer-state="unavailable"] {
   display: block;
-  top: 112px;
+  top: 232px;
   left: 16px;
   right: 96px;
   width: auto;
-  max-width: min(520px, calc(100vw - 112px));
+  max-width: min(460px, calc(100vw - 112px));
   max-height: min(32vh, 300px);
   overflow: auto;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 178, 168, 0.18);
+  background: rgba(12, 18, 16, 0.74);
+  transition: opacity 0.18s ease;
+}
+
+@media (min-width: 641px) {
+  html[data-viewer-active-route="targets"] [data-viewer-overlay="renderer-unavailable"],
+  html[data-viewer-active-route="command"] [data-viewer-overlay="renderer-unavailable"],
+  html[data-viewer-active-route="targets"] [data-viewer-overlay="world-hud"] .pixel-world-render-diagnostics[data-renderer-state="unavailable"],
+  html[data-viewer-active-route="command"] [data-viewer-overlay="world-hud"] .pixel-world-render-diagnostics[data-renderer-state="unavailable"] {
+    opacity: 0.36;
+  }
+
+  html[data-viewer-active-route="targets"] [data-viewer-overlay="renderer-unavailable"]:hover,
+  html[data-viewer-active-route="command"] [data-viewer-overlay="renderer-unavailable"]:hover,
+  html[data-viewer-active-route="targets"] [data-viewer-overlay="renderer-unavailable"]:focus-within,
+  html[data-viewer-active-route="command"] [data-viewer-overlay="renderer-unavailable"]:focus-within,
+  html[data-viewer-active-route="targets"] [data-viewer-overlay="world-hud"] .pixel-world-render-diagnostics[data-renderer-state="unavailable"]:hover,
+  html[data-viewer-active-route="command"] [data-viewer-overlay="world-hud"] .pixel-world-render-diagnostics[data-renderer-state="unavailable"]:hover,
+  html[data-viewer-active-route="targets"] [data-viewer-overlay="world-hud"] .pixel-world-render-diagnostics[data-renderer-state="unavailable"][open],
+  html[data-viewer-active-route="command"] [data-viewer-overlay="world-hud"] .pixel-world-render-diagnostics[data-renderer-state="unavailable"][open] {
+    opacity: 0.96;
+  }
 }
 
 [data-viewer-overlay="world-hud"] > .diagnostic:not(.pixel-world-focus-drawer) {
