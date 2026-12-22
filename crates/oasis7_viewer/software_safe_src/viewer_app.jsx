@@ -104,7 +104,7 @@ import { render as mount } from "solid-js/web";
 import * as core from "./legacy_core.js";
 import { FirstChatUnlockPreview } from "./first_chat_unlock_preview.jsx";
 import { PixelWorldHost } from "./pixel_world_host.jsx"; import { WorldFeedSurface } from "./world_feed_integration.jsx";
-import { MobileJumpRail, SecondaryViewerNavigation, focusViewerAnchor, installViewerRouteController } from "./viewer_navigation.jsx";
+import { MobileJumpRail, SecondaryViewerNavigation, closeWorldSummaryOverlay, focusViewerAnchor, installViewerRouteController } from "./viewer_navigation.jsx";
 import { DirectorEntryCard, DirectorSurface } from "./director_surface.jsx"; import { createViewerDirectorSession } from "./director_viewer_integration.js";
 import { MicroDepotFacilitiesPanel } from "./micro_depot_facilities_panel.jsx";
 import { FactoryCapabilityBackpressureCard } from "./factory_capability_backpressure_card.jsx";
@@ -336,6 +336,12 @@ function WorldSummaryPanel(props = {}) {
 
   return (
     <div data-viewer-overlay="world-summary">
+      <div class="world-summary-overlay__toolbar">
+        <span class="world-summary-overlay__eyebrow">{tr(locale(), "玩法明细与运行诊断", "Gameplay & Diagnostics")}</span>
+        <button type="button" class="panel__route-close world-summary-overlay__close" data-testid="world-summary-overlay-close" onClick={closeWorldSummaryOverlay}>
+          {tr(locale(), "返回世界", "Back to World")}
+        </button>
+      </div>
       <Show when={!starterOcGateOpen() && starterOcAction(gameplaySummary())}>
         <CalloutCard
           title={tr(locale(), "领取第一笔 OC", "Claim Your First OC")}
