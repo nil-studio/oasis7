@@ -14,6 +14,8 @@ pub use worker_execution_entry::{WasmExecutionUsageV1, worker_usage_frame};
 mod metrics;
 #[cfg(feature = "wasmtime")]
 mod preparation;
+#[cfg(feature = "wasmtime")]
+pub mod prepared_worker;
 
 pub use metrics::{
     CompileCachePathKind, SharedWasmExecutorMetrics, WasmExecutorMetricsSnapshot,
