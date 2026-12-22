@@ -1089,9 +1089,7 @@ fn require_session_lease<'a>(
 }
 
 fn lease_digest(token: &str) -> Result<String, BftSignerErrorV3> {
-    if !is_lower_hex_32(token) {
-        return Err(invalid("BFT V3 lease token is noncanonical"));
-    }
+    super::crypto::validate_lease_token(token)?;
     digest_hex(BFT_SIGNER_LEASE_DOMAIN_V3, &token)
 }
 
@@ -1113,12 +1111,7 @@ fn rejected_reply(runtime: &BftSignerServiceRuntimeV3, message: String) -> Reply
     }
 }
 
-fn is_lower_hex_32(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
+use super::crypto::is_lower_hex_32;
 
 fn bounded_message(message: String) -> String {
     const MAX_ERROR_BYTES: usize = 512;
@@ -1134,19 +1127,8 @@ fn bounded_message(message: String) -> String {
 }
 
 fn random_nonce() -> Result<String, BftSignerErrorV3> {
-    #[cfg(unix)]
-    {
-        use std::io::Read;
-        let mut bytes = [0u8; 32];
-        std::fs::File::open("/dev/urandom")
-            .and_then(|mut file| file.read_exact(&mut bytes))
-            .map_err(|error| invalid(format!("BFT V3 CSPRNG unavailable: {error}")))?;
-        Ok(hex::encode(bytes))
-    }
-    #[cfg(not(unix))]
-    {
-        Err(invalid(
-            "BFT V3 provider currently requires a Unix CSPRNG implementation",
-        ))
-    }
+    super::crypto::random_nonce_hex(
+        "BFT V3 CSPRNG unavailable",
+        "BFT V3 provider currently requires a Unix CSPRNG implementation",
+    )
 }

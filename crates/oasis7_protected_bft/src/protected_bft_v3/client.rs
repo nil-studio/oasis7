@@ -244,26 +244,17 @@ impl RemoteBftSignerProviderV3 {
         reply: &SignedBftSignerReplyV3,
         expected_generation: u64,
     ) -> Result<BftSignerCheckpointV3, BftSignerErrorV3> {
-        let checkpoint = reply
-            .body
-            .checkpoint
-            .as_ref()
-            .ok_or_else(|| invalid("BFT V3 provider omitted its signed checkpoint"))?;
-        let request_digest = super::wire::request_digest(request)?;
-        let verified = checkpoint.validate(
+        verify_reply_checkpoint(
             &self.binding,
-            &request.body.challenge,
-            &request_digest,
-            expected_generation,
             &self.trust.provider_public_key,
-        )?;
-        if checkpoint.state.revision != reply.body.state_revision
-            || checkpoint.state.state_digest != reply.body.state_digest
-            || verified.state != checkpoint.state
-        {
-            return Err(invalid("BFT V3 reply and checkpoint state differ"));
-        }
-        Ok(checkpoint.as_ref().clone())
+            request,
+            reply,
+            expected_generation,
+            (
+                "BFT V3 provider omitted its signed checkpoint",
+                "BFT V3 reply and checkpoint state differ",
+            ),
+        )
     }
 
     fn checked_result(
@@ -328,7 +319,7 @@ impl BftSignerProviderV3 for RemoteBftSignerProviderV3 {
                         .lease_token
                         .as_ref()
                         .ok_or_else(|| invalid("BFT V3 acquire omitted lease token"))?;
-                    validate_token(token)?;
+                    super::crypto::validate_lease_token(token)?;
                     let checkpoint = self.checkpoint_from_reply(&request, &reply, expected_next)?;
                     return Ok(Box::new(RemoteBftSignerLeaseV3 {
                         stream,
@@ -415,9 +406,39 @@ impl RemoteBftSignerLeaseV3 {
         if !expected(&reply.body.result) {
             return Err(invalid("BFT V3 signer response has the wrong result kind"));
         }
+        self.commit_verified_checkpoint(request, reply)
+    }
+
+    fn commit_verified_checkpoint(
+        &mut self,
+        request: &SignedBftSignerRequestV3,
+        reply: &SignedBftSignerReplyV3,
+    ) -> Result<BftSignerCheckpointV3, BftSignerErrorV3> {
         let checkpoint = self.verified_checkpoint(request, reply, self.credential.generation)?;
-        self.checkpoint = checkpoint;
-        Ok(self.checkpoint.clone())
+        self.checkpoint = checkpoint.clone();
+        Ok(checkpoint)
+    }
+
+    fn execute_checkpoint_command(
+        &mut self,
+        command: BftSignerCommandV3,
+        expected: fn(&BftSignerReplyKindV3) -> bool,
+    ) -> Result<BftSignerCheckpointV3, BftSignerErrorV3> {
+        let (request, reply) = self.command(command)?;
+        self.result_checkpoint(&request, &reply, expected)
+    }
+
+    fn execute_typed_command<T>(
+        &mut self,
+        command: BftSignerCommandV3,
+        wrong_kind_msg: &'static str,
+        extract: impl FnOnce(&BftSignerReplyKindV3) -> Option<T>,
+    ) -> Result<(T, BftSignerCheckpointV3), BftSignerErrorV3> {
+        let (request, reply) = self.command(command)?;
+        let result = RemoteBftSignerProviderV3::checked_result(&reply)?;
+        let extracted = extract(result).ok_or_else(|| invalid(wrong_kind_msg))?;
+        let checkpoint = self.commit_verified_checkpoint(&request, &reply)?;
+        Ok((extracted, checkpoint))
     }
 
     fn verified_checkpoint(
@@ -426,28 +447,17 @@ impl RemoteBftSignerLeaseV3 {
         reply: &SignedBftSignerReplyV3,
         expected_generation: u64,
     ) -> Result<BftSignerCheckpointV3, BftSignerErrorV3> {
-        let checkpoint = reply
-            .body
-            .checkpoint
-            .as_ref()
-            .ok_or_else(|| invalid("BFT V3 signer response omitted checkpoint"))?;
-        let digest = super::wire::request_digest(request)?;
-        let verified = checkpoint.validate(
+        verify_reply_checkpoint(
             &self.binding,
-            &request.body.challenge,
-            &digest,
-            expected_generation,
             &self.trust.provider_public_key,
-        )?;
-        if checkpoint.state.revision != reply.body.state_revision
-            || checkpoint.state.state_digest != reply.body.state_digest
-            || verified.state != checkpoint.state
-        {
-            return Err(invalid(
+            request,
+            reply,
+            expected_generation,
+            (
+                "BFT V3 signer response omitted checkpoint",
                 "BFT V3 leased reply checkpoint differs from response",
-            ));
-        }
-        Ok(checkpoint.as_ref().clone())
+            ),
+        )
     }
 }
 
@@ -466,22 +476,20 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
         BftSignerErrorV3,
     > {
         body.validate().map_err(invalid)?;
-        let (request, reply) = self.command(BftSignerCommandV3::SignFinalityRotationProof {
-            expected_revision,
-            expected_state_digest: expected_state_digest.into(),
-            body: Box::new(body.clone()),
-            role,
-        })?;
-        let checkpoint = self.result_checkpoint(&request, &reply, |result| {
-            matches!(
-                result,
-                BftSignerReplyKindV3::FinalityRotationProofSigned { .. }
-            )
-        })?;
-        let BftSignerReplyKindV3::FinalityRotationProofSigned { proof } = &reply.body.result else {
-            return Err(invalid("BFT V3 finality proof result kind differs"));
-        };
-        super::rotation::verify_proof(body, proof, role)?;
+        let (proof, checkpoint) = self.execute_typed_command(
+            BftSignerCommandV3::SignFinalityRotationProof {
+                expected_revision,
+                expected_state_digest: expected_state_digest.into(),
+                body: Box::new(body.clone()),
+                role,
+            },
+            "BFT V3 signer response has the wrong result kind",
+            |result| match result {
+                BftSignerReplyKindV3::FinalityRotationProofSigned { proof } => Some(proof.clone()),
+                _ => None,
+            },
+        )?;
+        super::rotation::verify_proof(body, &proof, role)?;
         if checkpoint
             .state
             .finality_rotation_proofs
@@ -489,7 +497,7 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
             .is_none_or(|archive| {
                 !archive.records.iter().any(|record| {
                     record.body == *body
-                        && record.proof == **proof
+                        && record.proof == *proof
                         && record.public_key_hex == super::rotation::selected_key(body, role)
                 })
             })
@@ -513,25 +521,22 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
         BftSignerErrorV3,
     > {
         body.validate().map_err(invalid)?;
-        let (request, reply) =
-            self.command(BftSignerCommandV3::SignBootstrapFinalityRotationProof {
+        let (proof, checkpoint) = self.execute_typed_command(
+            BftSignerCommandV3::SignBootstrapFinalityRotationProof {
                 expected_revision,
                 expected_state_digest: expected_state_digest.into(),
                 body: Box::new(body.clone()),
                 role,
-            })?;
-        let checkpoint = self.result_checkpoint(&request, &reply, |result| {
-            matches!(
-                result,
-                BftSignerReplyKindV3::BootstrapFinalityRotationProofSigned { .. }
-            )
-        })?;
-        let BftSignerReplyKindV3::BootstrapFinalityRotationProofSigned { proof } =
-            &reply.body.result
-        else {
-            return Err(invalid("BFT V3 finality proof result kind differs"));
-        };
-        super::bootstrap_rotation::verify_proof(body, proof, role)?;
+            },
+            "BFT V3 signer response has the wrong result kind",
+            |result| match result {
+                BftSignerReplyKindV3::BootstrapFinalityRotationProofSigned { proof } => {
+                    Some(proof.clone())
+                }
+                _ => None,
+            },
+        )?;
+        super::bootstrap_rotation::verify_proof(body, &proof, role)?;
         if checkpoint
             .state
             .bootstrap_finality_rotation_proofs
@@ -539,7 +544,7 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
             .is_none_or(|archive| {
                 !archive.records.iter().any(|record| {
                     record.body == *body
-                        && record.proof == **proof
+                        && record.proof == *proof
                         && record.public_key_hex
                             == super::bootstrap_rotation::selected_key(body, role)
                 })
@@ -555,17 +560,16 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
         expected_revision: u64,
         expected_state_digest: &str,
     ) -> Result<BftSignerCheckpointV3, BftSignerErrorV3> {
-        let (request, reply) = self.command(BftSignerCommandV3::EnableMembership {
-            expected_revision,
-            expected_state_digest: expected_state_digest.into(),
-        })?;
-        let checkpoint = self.result_checkpoint(&request, &reply, |r| {
-            matches!(r, BftSignerReplyKindV3::MembershipEnabled)
-        })?;
+        let checkpoint = self.execute_checkpoint_command(
+            BftSignerCommandV3::EnableMembership {
+                expected_revision,
+                expected_state_digest: expected_state_digest.into(),
+            },
+            |r| matches!(r, BftSignerReplyKindV3::MembershipEnabled),
+        )?;
         if checkpoint.state.membership_install.is_none() {
             return Err(invalid("V3 enable response omitted extension"));
         }
-        self.checkpoint = checkpoint.clone();
         Ok(checkpoint)
     }
     fn prepare_transition_install(
@@ -654,16 +658,17 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
             &self.trust.provider_public_key,
             &self.requester_key,
         )?;
-        let (request, reply) = self.command(BftSignerCommandV3::CompleteTransitionInstall {
-            intent: Box::new(intent.clone()),
-            acknowledgement: Box::new(acknowledgement.clone()),
-        })?;
-        let checkpoint = self.result_checkpoint(&request, &reply, |r| {
-            matches!(r, BftSignerReplyKindV3::InstallPreparedCompleted { .. })
-        })?;
-        let BftSignerReplyKindV3::InstallPreparedCompleted { receipt } = &reply.body.result else {
-            return Err(invalid("V3 completion wrong result"));
-        };
+        let (receipt, checkpoint) = self.execute_typed_command(
+            BftSignerCommandV3::CompleteTransitionInstall {
+                intent: Box::new(intent.clone()),
+                acknowledgement: Box::new(acknowledgement.clone()),
+            },
+            "BFT V3 signer response has the wrong result kind",
+            |r| match r {
+                BftSignerReplyKindV3::InstallPreparedCompleted { receipt } => Some(receipt.clone()),
+                _ => None,
+            },
+        )?;
         receipt.verify_for(&self.binding, &self.trust.provider_public_key)?;
         let b = &receipt.body;
         if b.intent_digest != intent.digest()?
@@ -699,21 +704,20 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
         body: &oasis7_bft_protocol::v3::BftCandidateReadBodyV3,
     ) -> Result<oasis7_bft_protocol::v3::BftCandidateReadProofV3, BftSignerErrorV3> {
         body.validate().map_err(invalid)?;
-        let (request, reply) = self.command(BftSignerCommandV3::SignCandidateRead {
-            body: Box::new(body.clone()),
-        })?;
-        let BftSignerReplyKindV3::CandidateReadSigned { proof } =
-            RemoteBftSignerProviderV3::checked_result(&reply)?
-        else {
-            return Err(invalid("candidate read signature reply has wrong kind"));
-        };
-        self.result_checkpoint(&request, &reply, |kind| {
-            matches!(kind, BftSignerReplyKindV3::CandidateReadSigned { .. })
-        })?;
+        let (proof, _) = self.execute_typed_command(
+            BftSignerCommandV3::SignCandidateRead {
+                body: Box::new(body.clone()),
+            },
+            "candidate read signature reply has wrong kind",
+            |kind| match kind {
+                BftSignerReplyKindV3::CandidateReadSigned { proof } => Some(proof.as_ref().clone()),
+                _ => None,
+            },
+        )?;
         proof
             .verify_for(body, &body.validator_public_key_hex)
             .map_err(invalid)?;
-        Ok(proof.as_ref().clone())
+        Ok(proof)
     }
 
     fn provision_private_retention(
@@ -895,8 +899,7 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
     }
 
     fn checkpoint(&mut self) -> Result<BftSignerCheckpointV3, BftSignerErrorV3> {
-        let (request, reply) = self.command(BftSignerCommandV3::Checkpoint)?;
-        self.result_checkpoint(&request, &reply, |kind| {
+        self.execute_checkpoint_command(BftSignerCommandV3::Checkpoint, |kind| {
             matches!(kind, BftSignerReplyKindV3::Checkpoint)
         })
     }
@@ -923,11 +926,10 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
         &mut self,
         expected_revision: u64,
     ) -> Result<BftSignerCheckpointV3, BftSignerErrorV3> {
-        let (request, reply) =
-            self.command(BftSignerCommandV3::StartHeightTimer { expected_revision })?;
-        self.result_checkpoint(&request, &reply, |kind| {
-            matches!(kind, BftSignerReplyKindV3::HeightTimerStarted)
-        })
+        self.execute_checkpoint_command(
+            BftSignerCommandV3::StartHeightTimer { expected_revision },
+            |kind| matches!(kind, BftSignerReplyKindV3::HeightTimerStarted),
+        )
     }
 
     fn advance(
@@ -936,14 +938,14 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
         expected_state_digest: &str,
         candidate: BftSignerCandidateV3,
     ) -> Result<BftSignerCheckpointV3, BftSignerErrorV3> {
-        let (request, reply) = self.command(BftSignerCommandV3::Advance {
-            expected_revision,
-            expected_state_digest: expected_state_digest.to_string(),
-            candidate: Box::new(candidate),
-        })?;
-        self.result_checkpoint(&request, &reply, |kind| {
-            matches!(kind, BftSignerReplyKindV3::Advanced)
-        })
+        self.execute_checkpoint_command(
+            BftSignerCommandV3::Advance {
+                expected_revision,
+                expected_state_digest: expected_state_digest.to_string(),
+                candidate: Box::new(candidate),
+            },
+            |kind| matches!(kind, BftSignerReplyKindV3::Advanced),
+        )
     }
 
     fn sign_proposal(
@@ -951,18 +953,19 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
         expected_revision: u64,
         intent: &BftProposalIntentV3,
     ) -> Result<(BftPublicProposalV3, BftSignerCheckpointV3), BftSignerErrorV3> {
-        let (request, reply) = self.command(BftSignerCommandV3::SignProposal {
-            expected_revision,
-            intent: Box::new(intent.clone()),
-        })?;
-        RemoteBftSignerProviderV3::checked_result(&reply)?;
-        let BftSignerReplyKindV3::ProposalSigned { proposal } = &reply.body.result else {
-            return Err(invalid("BFT V3 proposal response has the wrong kind"));
-        };
-        let checkpoint = self.result_checkpoint(&request, &reply, |kind| {
-            matches!(kind, BftSignerReplyKindV3::ProposalSigned { .. })
-        })?;
-        Ok((proposal.as_ref().clone(), checkpoint))
+        self.execute_typed_command(
+            BftSignerCommandV3::SignProposal {
+                expected_revision,
+                intent: Box::new(intent.clone()),
+            },
+            "BFT V3 proposal response has the wrong kind",
+            |kind| match kind {
+                BftSignerReplyKindV3::ProposalSigned { proposal } => {
+                    Some(proposal.as_ref().clone())
+                }
+                _ => None,
+            },
+        )
     }
 
     fn sign_vote(
@@ -970,18 +973,17 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
         expected_revision: u64,
         intent: &BftVoteIntentV3,
     ) -> Result<(BftVoteV3, BftSignerCheckpointV3), BftSignerErrorV3> {
-        let (request, reply) = self.command(BftSignerCommandV3::SignVote {
-            expected_revision,
-            intent: Box::new(intent.clone()),
-        })?;
-        RemoteBftSignerProviderV3::checked_result(&reply)?;
-        let BftSignerReplyKindV3::VoteSigned { vote } = &reply.body.result else {
-            return Err(invalid("BFT V3 vote response has the wrong kind"));
-        };
-        let checkpoint = self.result_checkpoint(&request, &reply, |kind| {
-            matches!(kind, BftSignerReplyKindV3::VoteSigned { .. })
-        })?;
-        Ok((vote.as_ref().clone(), checkpoint))
+        self.execute_typed_command(
+            BftSignerCommandV3::SignVote {
+                expected_revision,
+                intent: Box::new(intent.clone()),
+            },
+            "BFT V3 vote response has the wrong kind",
+            |kind| match kind {
+                BftSignerReplyKindV3::VoteSigned { vote } => Some(vote.as_ref().clone()),
+                _ => None,
+            },
+        )
     }
 
     fn confirm_applied(
@@ -992,65 +994,70 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
         header_id: &str,
         driver_install_digest: &str,
     ) -> Result<BftSignerCheckpointV3, BftSignerErrorV3> {
-        let (request, reply) = self.command(BftSignerCommandV3::ConfirmApplied {
-            expected_revision,
-            expected_state_digest: expected_state_digest.into(),
-            height,
-            header_id: header_id.into(),
-            driver_install_digest: driver_install_digest.into(),
-        })?;
-        if !matches!(
-            RemoteBftSignerProviderV3::checked_result(&reply)?,
-            BftSignerReplyKindV3::AppliedConfirmed
-        ) {
-            return Err(invalid("BFT V3 applied confirmation reply has wrong shape"));
-        }
-        self.result_checkpoint(&request, &reply, |result| {
-            matches!(result, BftSignerReplyKindV3::AppliedConfirmed)
-        })
+        let ((), checkpoint) = self.execute_typed_command(
+            BftSignerCommandV3::ConfirmApplied {
+                expected_revision,
+                expected_state_digest: expected_state_digest.into(),
+                height,
+                header_id: header_id.into(),
+                driver_install_digest: driver_install_digest.into(),
+            },
+            "BFT V3 applied confirmation reply has wrong shape",
+            |kind| matches!(kind, BftSignerReplyKindV3::AppliedConfirmed).then_some(()),
+        )?;
+        Ok(checkpoint)
     }
+
     fn append_committed_certificate(
         &mut self,
         expected_revision: u64,
         expected_state_digest: &str,
         certificate: FormalBftCertifiedHeaderV3,
     ) -> Result<BftSignerCheckpointV3, BftSignerErrorV3> {
-        let (request, reply) = self.command(BftSignerCommandV3::AppendCommittedCertificate {
-            expected_revision,
-            expected_state_digest: expected_state_digest.to_string(),
-            certificate: Box::new(certificate),
-        })?;
-        self.result_checkpoint(&request, &reply, |kind| {
-            matches!(kind, BftSignerReplyKindV3::CertificateAppended)
-        })
+        self.execute_checkpoint_command(
+            BftSignerCommandV3::AppendCommittedCertificate {
+                expected_revision,
+                expected_state_digest: expected_state_digest.to_string(),
+                certificate: Box::new(certificate),
+            },
+            |kind| matches!(kind, BftSignerReplyKindV3::CertificateAppended),
+        )
     }
+}
+
+fn verify_reply_checkpoint(
+    binding: &BftSignerBindingV3,
+    provider_public_key: &str,
+    request: &SignedBftSignerRequestV3,
+    reply: &SignedBftSignerReplyV3,
+    expected_generation: u64,
+    (missing_msg, mismatch_msg): (&'static str, &'static str),
+) -> Result<BftSignerCheckpointV3, BftSignerErrorV3> {
+    let checkpoint = reply
+        .body
+        .checkpoint
+        .as_ref()
+        .ok_or_else(|| invalid(missing_msg))?;
+    let request_digest = super::wire::request_digest(request)?;
+    let verified = checkpoint.validate(
+        binding,
+        &request.body.challenge,
+        &request_digest,
+        expected_generation,
+        provider_public_key,
+    )?;
+    if checkpoint.state.revision != reply.body.state_revision
+        || checkpoint.state.state_digest != reply.body.state_digest
+        || verified.state != checkpoint.state
+    {
+        return Err(invalid(mismatch_msg));
+    }
+    Ok(checkpoint.as_ref().clone())
 }
 
 fn random_nonce() -> Result<String, BftSignerErrorV3> {
-    #[cfg(unix)]
-    {
-        use std::io::Read;
-        let mut bytes = [0u8; 32];
-        std::fs::File::open("/dev/urandom")
-            .and_then(|mut file| file.read_exact(&mut bytes))
-            .map_err(|error| invalid(format!("BFT V3 client CSPRNG unavailable: {error}")))?;
-        Ok(hex::encode(bytes))
-    }
-    #[cfg(not(unix))]
-    {
-        Err(invalid(
-            "BFT V3 remote client currently requires a Unix CSPRNG",
-        ))
-    }
-}
-
-fn validate_token(token: &str) -> Result<(), BftSignerErrorV3> {
-    if token.len() != 64
-        || token
-            .bytes()
-            .any(|byte| !byte.is_ascii_digit() && !(b'a'..=b'f').contains(&byte))
-    {
-        return Err(invalid("BFT V3 lease token is noncanonical"));
-    }
-    Ok(())
+    super::crypto::random_nonce_hex(
+        "BFT V3 client CSPRNG unavailable",
+        "BFT V3 remote client currently requires a Unix CSPRNG",
+    )
 }

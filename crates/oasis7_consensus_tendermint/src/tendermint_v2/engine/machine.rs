@@ -12,6 +12,13 @@ use super::super::{
     BftValidatorSetV2, VerifiedBftCommitCertificateV2, verify_commit_certificate_v2,
 };
 use super::VoteTally;
+use crate::tendermint_common::{
+    FutureRoundWindow, QuorumVoteErrorLabels, RoundWindowCaches, distinct_quorum_values,
+    ensure_cached_proposal_capacity, ensure_cached_vote_capacity, expected_proposer_in_window,
+    has_unique_quorum_power, is_safe_to_prevote, prune_round_window_state,
+    record_future_round_voter, step_deadline_ms, validate_local_precommit_lock,
+    validate_local_prevote_safety, validate_round_advance_target, verify_distinct_quorum_votes,
+};
 use crate::tendermint_v1::BftTimeoutsV1;
 
 mod proposal;
@@ -117,11 +124,12 @@ impl BftConsensusMachineV2 {
         let timeouts = timeouts.validate()?;
         let mut proposer_priority = proposer_priority;
         let proposer = proposer_priority.next_proposer(&set)?;
-        let timeout = i64::try_from(timeout_for_step(timeouts, BftStepV2::Propose, 0)?)
-            .map_err(|_| "BFT propose timeout exceeds signed clock range".to_string())?;
-        let step_deadline_ms = now_ms
-            .checked_add(timeout)
-            .ok_or_else(|| "BFT propose deadline overflow".to_string())?;
+        let step_deadline_ms = step_deadline_ms(
+            now_ms,
+            timeout_for_step(timeouts, BftStepV2::Propose, 0)?,
+            "BFT propose timeout exceeds signed clock range",
+            "BFT propose deadline overflow",
+        )?;
         Ok(Self {
             schedule,
             set,
@@ -325,26 +333,22 @@ impl BftConsensusMachineV2 {
     fn validate_local_vote_rule(&self, vote: &BftVoteV2) -> Result<(), String> {
         match (&vote.phase, &vote.value) {
             (BftVotePhaseV2::Prevote, BftVoteValueV2::Block { block_id }) => {
-                let proposal = self
-                    .proposal_by_id(vote.round, block_id)
-                    .ok_or_else(|| "local BFT prevote has no validated proposal".to_string())?;
-                let safe = self.locked_value.is_none()
-                    || self.locked_value.as_deref() == Some(block_id.as_str())
-                    || proposal
-                        .header
-                        .valid_round
-                        .zip(self.locked_round)
-                        .is_some_and(|(valid_round, locked_round)| valid_round >= locked_round);
-                if !safe {
-                    return Err("local BFT prevote violates the lock/valid-round rule".into());
-                }
+                validate_local_prevote_safety(
+                    self.proposal_by_id(vote.round, block_id)
+                        .map(|proposal| proposal.header.valid_round),
+                    self.locked_value.as_deref(),
+                    self.locked_round,
+                    block_id,
+                )?;
             }
-            (BftVotePhaseV2::Precommit, BftVoteValueV2::Block { block_id })
-                if self.locked_value.as_deref() != Some(block_id.as_str())
-                    || self.locked_round != Some(vote.round)
-                    || self.proposal_by_id(vote.round, block_id).is_none() =>
-            {
-                return Err("local BFT precommit lacks the current-round lock".into());
+            (BftVotePhaseV2::Precommit, BftVoteValueV2::Block { block_id }) => {
+                validate_local_precommit_lock(
+                    self.proposal_by_id(vote.round, block_id).is_some(),
+                    self.locked_value.as_deref(),
+                    self.locked_round,
+                    block_id,
+                    vote.round,
+                )?;
             }
             _ => {}
         }
@@ -367,17 +371,7 @@ impl BftConsensusMachineV2 {
     ) -> Result<Vec<BftConsensusActionV2>, String> {
         self.validate_vote_position(&vote)?;
         let slot = (vote.round, vote.phase);
-        let cached = self.cached_vote_count()?;
-        let growth = self
-            .votes
-            .get(&slot)
-            .map_or(1, |tally| tally.growth_for(&vote));
-        if cached
-            .checked_add(growth)
-            .is_none_or(|count| count > BFT_MAX_CACHED_VOTES_V2)
-        {
-            return Err("BFT cached vote capacity exceeded".into());
-        }
+        ensure_cached_vote_capacity(&self.votes, &slot, &vote, BFT_MAX_CACHED_VOTES_V2)?;
         let mut output = Vec::new();
         if vote.round > self.round && allow_future_advance {
             output.extend(self.observe_future_round_message(
@@ -386,29 +380,16 @@ impl BftConsensusMachineV2 {
                 now_ms,
             )?);
         }
-        let tally = self.votes.entry(slot).or_insert_with(VoteTally::new);
-        let inserted = tally.insert(vote.clone())?;
-        if !inserted {
+        if !self
+            .votes
+            .entry(slot)
+            .or_insert_with(VoteTally::new)
+            .insert(vote.clone())?
+        {
             return Ok(output);
         }
         output.extend(self.on_tally_changed(vote.round, vote.phase, now_ms)?);
         Ok(output)
-    }
-
-    fn cached_vote_count(&self) -> Result<usize, String> {
-        self.votes.values().try_fold(0usize, |total, tally| {
-            total
-                .checked_add(tally.message_count())
-                .ok_or_else(|| "BFT cached vote count overflow".to_string())
-        })
-    }
-
-    fn cached_proposal_bytes(&self) -> Result<usize, String> {
-        self.proposals.values().try_fold(0usize, |total, proposal| {
-            total
-                .checked_add(proposal.block.actions_cbor.len())
-                .ok_or_else(|| "BFT cached proposal byte count overflow".to_string())
-        })
     }
 
     fn observe_future_round_message(
@@ -417,27 +398,18 @@ impl BftConsensusMachineV2 {
         validator_id: &str,
         now_ms: i64,
     ) -> Result<Vec<BftConsensusActionV2>, String> {
-        if round <= self.round {
-            return Ok(Vec::new());
-        }
-        if round > BFT_MAX_ROUNDS_PER_HEIGHT_V2 {
-            return Err(
-                "BFT per-height round capacity exceeded; stop and preserve signer state".into(),
-            );
-        }
-        if round.saturating_sub(self.round) > BFT_MAX_TRACKED_ROUNDS_V2 {
-            return Err("BFT future message round exceeds bounded window".into());
-        }
-        let voters = self.future_round_voters.entry(round).or_default();
-        voters.insert(validator_id.to_string());
-        let power =
-            voters.iter().try_fold(0u64, |sum, id| {
-                sum.checked_add(self.set.voting_power(id).ok_or_else(|| {
-                    "BFT future-round set contains an unknown validator".to_string()
-                })?)
-                .ok_or_else(|| "BFT future-round voting power overflow".to_string())
-            })?;
-        if power >= self.set.future_round_voting_power() {
+        if record_future_round_voter(
+            &mut self.future_round_voters,
+            &self.set,
+            self.round,
+            round,
+            validator_id,
+            FutureRoundWindow {
+                max_rounds_per_height: BFT_MAX_ROUNDS_PER_HEIGHT_V2,
+                max_tracked_rounds: BFT_MAX_TRACKED_ROUNDS_V2,
+                future_round_quorum: self.set.future_round_voting_power(),
+            },
+        )? {
             self.advance_to_round(round, now_ms)
         } else {
             Ok(Vec::new())
@@ -445,25 +417,15 @@ impl BftConsensusMachineV2 {
     }
 
     fn expected_proposer_for_round(&self, round: u64) -> Result<String, String> {
-        if round > BFT_MAX_ROUNDS_PER_HEIGHT_V2 {
-            return Err("BFT per-height round capacity exceeded".into());
-        }
-        if let Some(proposer) = self.round_proposers.get(&round) {
-            return Ok(proposer.clone());
-        }
-        if round < self.round || round.saturating_sub(self.round) > BFT_MAX_TRACKED_ROUNDS_V2 {
-            return Err("BFT proposer round is outside the retained window".into());
-        }
         let mut priority = self.proposer_priority.clone();
-        let mut selected = None;
-        let mut next = self.round;
-        while next < round {
-            next = next
-                .checked_add(1)
-                .ok_or_else(|| "BFT proposer round overflow".to_string())?;
-            selected = Some(priority.next_proposer(&self.set)?.validator_id);
-        }
-        selected.ok_or_else(|| "BFT proposer round has no selected proposer".into())
+        expected_proposer_in_window(
+            &self.round_proposers,
+            self.round,
+            round,
+            BFT_MAX_TRACKED_ROUNDS_V2,
+            BFT_MAX_ROUNDS_PER_HEIGHT_V2,
+            || Ok(priority.next_proposer(&self.set)?.validator_id),
+        )
     }
 
     pub fn receive_proposal(
@@ -535,13 +497,12 @@ impl BftConsensusMachineV2 {
             debug_assert_eq!(previous.header, proposal.header);
             return Ok(output);
         }
-        if self
-            .cached_proposal_bytes()?
-            .checked_add(proposal.block.actions_cbor.len())
-            .is_none_or(|bytes| bytes > BFT_MAX_CACHED_PROPOSAL_BYTES_V2)
-        {
-            return Err("BFT cached proposal byte capacity exceeded".into());
-        }
+        ensure_cached_proposal_capacity(
+            &self.proposals,
+            proposal.block.actions_cbor.len(),
+            BFT_MAX_CACHED_PROPOSAL_BYTES_V2,
+            |cached| cached.block.actions_cbor.len(),
+        )?;
         if self.accepted_proposal_headers.len() >= BFT_MAX_ACCEPTED_PROPOSAL_HEADERS_V2 {
             return Err("BFT accepted proposal header capacity exceeded".into());
         }
@@ -571,11 +532,12 @@ impl BftConsensusMachineV2 {
                 .insert(proposal_round, proposal_header);
             return Ok(output);
         }
-        let can_vote_for_value = self.locked_value.is_none()
-            || self.locked_value.as_deref() == Some(proposal_id.as_str())
-            || valid_round
-                .zip(self.locked_round)
-                .is_some_and(|(valid_round, locked_round)| locked_round <= valid_round);
+        let can_vote_for_value = is_safe_to_prevote(
+            self.locked_value.as_deref(),
+            self.locked_round,
+            proposal_id.as_str(),
+            valid_round,
+        );
         let value = if can_vote_for_value {
             BftVoteValueV2::Block {
                 block_id: proposal_id,
@@ -635,35 +597,32 @@ impl BftConsensusMachineV2 {
             return Err("BFT valid-round proposal has wrong deterministic proposer".into());
         }
         self.set.validate_proposal_header(&evidence.proposal)?;
-        let mut tally = VoteTally::new();
-        let mut seen_signers = BTreeSet::new();
-        for vote in evidence.prevotes.iter() {
-            if vote.height != proposal.header.height
-                || vote.round != valid_round
-                || vote.phase != BftVotePhaseV2::Prevote
-                || vote.schedule_policy_hash != self.schedule.policy_hash()
-                || vote.value
-                    != (BftVoteValueV2::Block {
-                        block_id: proposal.header.block_id.clone(),
-                    })
-            {
-                return Err("BFT valid-round evidence contains a mismatched prevote".into());
-            }
-            self.set.validate_vote(vote)?;
-            if !seen_signers.insert(vote.validator_id.as_str()) {
-                return Err("BFT valid-round evidence repeats a validator".into());
-            }
-            tally.insert(vote.clone())?;
-        }
-        let power = tally.power_for(
+        let target_value = BftVoteValueV2::Block {
+            block_id: proposal.header.block_id.clone(),
+        };
+        verify_distinct_quorum_votes::<_, _, _, BFT_MAX_EQUIVOCATIONS_V2>(
+            &evidence.prevotes,
             &self.set,
-            &BftVoteValueV2::Block {
-                block_id: proposal.header.block_id.clone(),
+            &target_value,
+            self.set.quorum_voting_power(),
+            QuorumVoteErrorLabels {
+                mismatch: "BFT valid-round evidence contains a mismatched prevote",
+                duplicate_signer: "BFT valid-round evidence repeats a validator",
+                insufficient_quorum: "BFT valid-round evidence lacks quorum prevotes",
+            },
+            |vote| {
+                if vote.height != proposal.header.height
+                    || vote.round != valid_round
+                    || vote.phase != BftVotePhaseV2::Prevote
+                    || vote.schedule_policy_hash != self.schedule.policy_hash()
+                    || vote.value != target_value
+                {
+                    return Ok(false);
+                }
+                self.set.validate_vote(vote)?;
+                Ok(true)
             },
         )?;
-        if power < self.set.quorum_voting_power() {
-            return Err("BFT valid-round evidence lacks quorum prevotes".into());
-        }
         Ok(())
     }
 
@@ -691,14 +650,8 @@ impl BftConsensusMachineV2 {
         let mut output = Vec::new();
         self.arm_quorum_timeout_if_ready(round, phase, now_ms)?;
         if phase == BftVotePhaseV2::Prevote {
-            let mut values = BTreeSet::new();
-            for vote in tally.votes() {
-                values.insert(vote.value.clone());
-            }
-            for value in values {
-                if tally.power_for(&self.set, &value)? < self.set.quorum_voting_power() {
-                    continue;
-                }
+            for value in distinct_quorum_values(&tally, &self.set, self.set.quorum_voting_power())?
+            {
                 match &value {
                     BftVoteValueV2::Nil => {
                         if round == self.round && self.step == BftStepV2::Prevote {
@@ -771,13 +724,9 @@ impl BftConsensusMachineV2 {
                 }
             }
         } else if phase == BftVotePhaseV2::Precommit {
-            let mut values = BTreeSet::new();
-            for vote in tally.votes() {
-                values.insert(vote.value.clone());
-            }
-            for value in values {
+            for value in distinct_quorum_values(&tally, &self.set, self.set.quorum_voting_power())?
+            {
                 if let BftVoteValueV2::Block { block_id } = &value
-                    && tally.power_for(&self.set, &value)? >= self.set.quorum_voting_power()
                     && let Some(proposal) = self.proposal_by_id(round, block_id)
                 {
                     if self.commit_emitted.contains(&(round, block_id.clone())) {
@@ -825,11 +774,12 @@ impl BftConsensusMachineV2 {
     }
 
     fn deadline_for_step(&self, step: BftStepV2, now_ms: i64) -> Result<i64, String> {
-        let timeout = i64::try_from(timeout_for_step(self.timeouts, step, self.round)?)
-            .map_err(|_| "BFT phase timeout exceeds signed clock range".to_string())?;
-        now_ms
-            .checked_add(timeout)
-            .ok_or_else(|| "BFT phase deadline overflow".to_string())
+        step_deadline_ms(
+            now_ms,
+            timeout_for_step(self.timeouts, step, self.round)?,
+            "BFT phase timeout exceeds signed clock range",
+            "BFT phase deadline overflow",
+        )
     }
 
     fn arm_quorum_timeout_if_ready(
@@ -850,10 +800,11 @@ impl BftConsensusMachineV2 {
         if self.step != step || armed {
             return Ok(());
         }
-        let Some(tally) = self.votes.get(&(round, phase)) else {
-            return Ok(());
-        };
-        if tally.unique_power(&self.set)? < self.set.quorum_voting_power() {
+        if !has_unique_quorum_power(
+            self.votes.get(&(round, phase)),
+            &self.set,
+            self.set.quorum_voting_power(),
+        )? {
             return Ok(());
         }
         match phase {
@@ -982,13 +933,12 @@ impl BftConsensusMachineV2 {
         self.proposal_equivocations.clear();
         self.proposer_priority = next_schedule.starting_priority().clone();
         self.timeouts = timeouts;
-        let timeout = i64::try_from(timeout_for_step(timeouts, BftStepV2::Propose, 0)?)
-            .map_err(|_| "BFT propose timeout exceeds signed clock range".to_string())?;
-        self.step_deadline_ms = Some(
-            now_ms
-                .checked_add(timeout)
-                .ok_or_else(|| "BFT propose deadline overflow".to_string())?,
-        );
+        self.step_deadline_ms = Some(step_deadline_ms(
+            now_ms,
+            timeout_for_step(timeouts, BftStepV2::Propose, 0)?,
+            "BFT propose timeout exceeds signed clock range",
+            "BFT propose deadline overflow",
+        )?);
         let proposer = self.proposer_priority.next_proposer(&self.set)?;
         self.round_proposers.insert(0, proposer.validator_id);
         Ok(())
@@ -999,17 +949,13 @@ impl BftConsensusMachineV2 {
         target_round: u64,
         now_ms: i64,
     ) -> Result<Vec<BftConsensusActionV2>, String> {
-        if target_round <= self.round {
+        if !validate_round_advance_target(
+            self.round,
+            target_round,
+            BFT_MAX_TRACKED_ROUNDS_V2,
+            BFT_MAX_ROUNDS_PER_HEIGHT_V2,
+        )? {
             return Ok(Vec::new());
-        }
-        let distance = target_round - self.round;
-        if distance > BFT_MAX_TRACKED_ROUNDS_V2 {
-            return Err("BFT target round exceeds bounded window".into());
-        }
-        if target_round > BFT_MAX_ROUNDS_PER_HEIGHT_V2 {
-            return Err(
-                "BFT per-height round capacity exceeded; stop and preserve signer state".into(),
-            );
         }
         while self.round < target_round {
             self.round = self
@@ -1020,15 +966,17 @@ impl BftConsensusMachineV2 {
             self.round_proposers
                 .insert(self.round, proposer.validator_id);
         }
-        let minimum_round = target_round.saturating_sub(BFT_MAX_TRACKED_ROUNDS_V2);
-        self.proposals.retain(|round, _| *round >= minimum_round);
-        self.votes.retain(|(round, _), _| *round >= minimum_round);
-        self.local_votes
-            .retain(|(round, _), _| *round >= minimum_round);
-        self.commit_emitted
-            .retain(|(round, _)| *round >= minimum_round);
-        self.future_round_voters
-            .retain(|round, _| *round >= target_round);
+        prune_round_window_state(
+            target_round,
+            BFT_MAX_TRACKED_ROUNDS_V2,
+            RoundWindowCaches {
+                proposals: &mut self.proposals,
+                votes: &mut self.votes,
+                local_votes: &mut self.local_votes,
+                commit_emitted: &mut self.commit_emitted,
+                future_round_voters: &mut self.future_round_voters,
+            },
+        );
         self.prevote_quorum_timeout_armed = false;
         self.precommit_quorum_timeout_armed = false;
         self.set_step(BftStepV2::Propose, now_ms)?;
