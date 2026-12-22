@@ -32,6 +32,33 @@ use std::{
     time::Duration,
 };
 
+#[derive(Default)]
+pub(super) struct SpawnedWorkerTrace {
+    pids: Vec<u32>,
+    tempdirs: Vec<std::path::PathBuf>,
+}
+
+impl SpawnedWorkerTrace {
+    pub(super) fn record<C>(&mut self, child: &SpawnedMeteredWorkerV1<C>) {
+        if let Some(pid) = child.pid() {
+            self.pids.push(pid);
+        }
+        if let Some(dir) = child.temp_dir() {
+            self.tempdirs.push(dir.to_path_buf());
+        }
+    }
+}
+
+impl PaidParallelRuleRunner<'_> {
+    pub(in crate::world) fn spawned_pids(&self) -> &[u32] {
+        &self.spawned_trace.pids
+    }
+
+    pub(in crate::world) fn spawned_tempdirs(&self) -> &[std::path::PathBuf] {
+        &self.spawned_trace.tempdirs
+    }
+}
+
 fn zero_later() -> LaterBounds {
     LaterBounds {
         fifo: LogicalUsage::default(),

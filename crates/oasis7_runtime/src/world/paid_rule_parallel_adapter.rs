@@ -204,9 +204,7 @@ pub(in crate::world) struct PaidParallelRuleRunner<'a> {
     peak_in_flight: usize,
     wait_for_earlier_count: usize,
     #[cfg(test)]
-    spawned_pids: Vec<u32>,
-    #[cfg(test)]
-    spawned_tempdirs: Vec<std::path::PathBuf>,
+    spawned_trace: tests::SpawnedWorkerTrace,
     poisoned: bool,
 }
 
@@ -249,9 +247,7 @@ impl<'a> PaidParallelRuleRunner<'a> {
             peak_in_flight: 0,
             wait_for_earlier_count: 0,
             #[cfg(test)]
-            spawned_pids: Vec::new(),
-            #[cfg(test)]
-            spawned_tempdirs: Vec::new(),
+            spawned_trace: Default::default(),
             poisoned: false,
         })
     }
@@ -271,16 +267,6 @@ impl<'a> PaidParallelRuleRunner<'a> {
 
     pub(in crate::world) fn wait_for_earlier_count(&self) -> usize {
         self.wait_for_earlier_count
-    }
-
-    #[cfg(test)]
-    pub(in crate::world) fn spawned_pids(&self) -> &[u32] {
-        &self.spawned_pids
-    }
-
-    #[cfg(test)]
-    pub(in crate::world) fn spawned_tempdirs(&self) -> &[std::path::PathBuf] {
-        &self.spawned_tempdirs
     }
 
     fn poison_preserve_inflight(&mut self) {
@@ -646,7 +632,7 @@ impl<'a> PaidParallelRuleRunner<'a> {
             let limits = self.worker_limits_copy();
             let worker_stop = self.worker.cancelled;
 
-            let (state, spawned_pid) = {
+            let state = {
                 let admission = Admission {
                     ctx: RefCell::new(scope.backing_mut()),
                     first: RefCell::new(None),
@@ -664,6 +650,8 @@ impl<'a> PaidParallelRuleRunner<'a> {
                 let ctrl_err = admission.first.borrow_mut().take();
                 match start {
                     SpawnedMeteredWorkerStartV1::Spawned(mut child) => {
+                        #[cfg(test)]
+                        self.spawned_trace.record(&child);
                         if let Some(err) = ctrl_err {
                             child.abort_v1();
                             self.record_first_audit(CapturedFailureAudit {
@@ -673,12 +661,7 @@ impl<'a> PaidParallelRuleRunner<'a> {
                             });
                             return Err(err.into());
                         }
-                        let pid = child.pid();
-                        #[cfg(test)]
-                        if let Some(dir) = child.temp_dir() {
-                            self.spawned_tempdirs.push(dir.to_path_buf());
-                        }
-                        (InFlightWorkerState::Running(child), pid)
+                        InFlightWorkerState::Running(child)
                     }
                     SpawnedMeteredWorkerStartV1::Failed(failure) => {
                         if let Some(err) = ctrl_err {
@@ -689,15 +672,10 @@ impl<'a> PaidParallelRuleRunner<'a> {
                             });
                             return Err(err.into());
                         }
-                        (InFlightWorkerState::ImmediateFailure(failure), None)
+                        InFlightWorkerState::ImmediateFailure(failure)
                     }
                 }
             };
-
-            #[cfg(test)]
-            if let Some(pid) = spawned_pid {
-                self.spawned_pids.push(pid);
-            }
             #[cfg(not(test))]
             let _ = spawned_pid;
 
