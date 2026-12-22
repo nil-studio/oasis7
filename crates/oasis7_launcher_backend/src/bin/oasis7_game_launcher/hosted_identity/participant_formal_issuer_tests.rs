@@ -360,3 +360,320 @@ fn removing_verifier_cannot_restore_legacy_policy_original_even_during_a_read() 
     );
     assert!(matches!(listener.accept(), Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
 }
+
+#[test]
+fn only_matching_qualified_registration_results_are_released() {
+    use oasis7_client_api::world_service::{
+        FormalReadProfileV1, IntentOutcome, IntentResponse, LookupIntentRequest,
+        ReadWorldViewRequest, VIEW_PATH, WorldServiceErrorKind,
+    };
+    const LOOKUP: &str = "/participant/lookup";
+    for mismatch in [false, true] {
+        let mut f = IdentityService::model_executor_test_fixture();
+        let (s, t) = (&mut f.service, f.token.as_str());
+        let task = serve(s, Case::Bound, None);
+        let subject = owner(8, "op");
+        let issued = post(s, t, AUTHORIZE, json!(subject)).unwrap();
+        task.join().unwrap();
+        let pin = publication(2);
+        assert_eq!(issued["participant_formal_anchor"], json!(pin.anchor));
+        let primary = TcpListener::bind("127.0.0.1:0").unwrap();
+        let verifier = TcpListener::bind("127.0.0.1:0").unwrap();
+        primary.set_nonblocking(true).unwrap();
+        verifier.set_nonblocking(true).unwrap();
+        let mut e = entry(format!("http://{}", primary.local_addr().unwrap()));
+        e.first_owner_generation = Some(9);
+        e.configure_verifier(&verifier_config(
+            &format!("http://{}", verifier.local_addr().unwrap()),
+            92,
+        ))
+        .unwrap();
+        let world = e.trust.world.clone();
+        s.participant_entry = Some(e);
+        let original = WorldServicePayloadV1::GameParticipantRegister {
+            owner: subject,
+            admission: serde_json::from_value(issued["admission"].clone()).unwrap(),
+        };
+        let correlation = oasis7_client_api::world_service_correlation::derive_correlation(
+            world.clone(),
+            &original,
+        )
+        .unwrap();
+        let read = sign_read_request(
+            VIEW_PATH,
+            ReadWorldViewRequest {
+                observation_nonce: Some("12".repeat(32)),
+                formal_anchor: Some(pin.anchor.clone()),
+                contract_version: 1,
+                world,
+                scope_id: "agent:agent-1".into(),
+                min_commit: None,
+                fixed_commit: None,
+                deadline_unix_ms: None,
+            },
+            &hex::encode([8; 32]),
+        )
+        .unwrap();
+        let q = RegistrationLookupV1 {
+            schema_version: 1,
+            publication: pin,
+            read,
+            lookup: AuthenticatedLookup {
+                request: LookupIntentRequest {
+                    contract_version: 1,
+                    key: correlation.key.clone(),
+                },
+                original,
+            },
+        };
+        let mut stale = q.clone();
+        stale.publication.authority_context = "77".repeat(32);
+        assert!(
+            matches!(post(s,t,LOOKUP,json!(stale)), Err(StoreError::Rejected(code)) if code=="participant_unavailable")
+        );
+        let mut changed = q.clone();
+        changed.read.request.scope_id = "agent:other".into();
+        assert!(
+            matches!(post(s,t,LOOKUP,json!(changed)), Err(StoreError::Rejected(code)) if code=="invalid_request")
+        );
+        assert!(
+            matches!(post(s,t,LOOKUP,json!(q.lookup)), Err(StoreError::Rejected(code)) if code=="invalid_request")
+        );
+        let task = thread::spawn(move || {
+            for (socket, key) in [(&primary, 90), (&verifier, 92)] {
+                exchange(socket, REGISTRATION_LOOKUP_PATH, |wire| {
+                    let request: RegistrationLookupV1 = serde_json::from_value(wire).unwrap();
+                    let reason = if key == 92 && mismatch {
+                        WorldServiceErrorKind::Conflict
+                    } else {
+                        WorldServiceErrorKind::Unauthorized
+                    };
+                    let result = IntentResponse::<Value> {
+                        contract_version: 1,
+                        correlation: correlation.clone(),
+                        terminal_recovery_authority: None,
+                        formal_profile: Some(FormalReadProfileV1::controlled()),
+                        execution_evidence_scope: None,
+                        outcome: IntentOutcome::Rejected {
+                            reason,
+                            rejection_code: None,
+                        },
+                    };
+                    signed(REGISTRATION_LOOKUP_PATH, &request, result, key)
+                });
+            }
+        });
+        let result = post(s, t, LOOKUP, json!(q));
+        task.join().unwrap();
+        if mismatch {
+            assert!(
+                matches!(result, Err(StoreError::Rejected(code)) if code=="participant_unavailable")
+            );
+        } else {
+            assert_eq!(
+                result.unwrap()["world_response"]["payload"]["outcome"]["status"],
+                "rejected"
+            );
+        }
+    }
+}
+
+#[test]
+fn owner_read_requires_the_exact_committed_publication_and_configured_verifier() {
+    let mut f = IdentityService::model_executor_test_fixture();
+    let (s, t) = (&mut f.service, f.token.as_str());
+    let task = serve(s, Case::Bound, None);
+    let result = post(s, t, AUTHORIZE, json!(owner(8, "op"))).unwrap();
+    task.join().unwrap();
+    let anchor = publication(2).anchor;
+    assert_eq!(result["participant_formal_anchor"], json!(anchor));
+    let configured = s.participant_entry.as_ref().unwrap();
+    let mut wrong_record = anchor.clone();
+    wrong_record.record_id = "fc".repeat(32);
+    let mut wrong_authority = anchor.clone();
+    wrong_authority.active_authority_id = "af".repeat(32);
+    for stale in [
+        publication(1).anchor,
+        publication(3).anchor,
+        wrong_record,
+        wrong_authority,
+    ] {
+        assert!(
+            s.store
+                .transaction(|tx| configured.current_owner_anchor(tx, &stale))
+                .is_err()
+        );
+    }
+    s.store
+        .transaction(|tx| configured.current_owner_anchor(tx, &anchor))
+        .unwrap();
+    let legacy = entry("http://127.0.0.1:9".into());
+    assert!(
+        s.store
+            .transaction(|tx| legacy.current_owner_anchor(tx, &anchor))
+            .is_err()
+    );
+    assert!(
+        s.store
+            .transaction(|tx| legacy.require_legacy_policy(tx))
+            .is_err()
+    );
+}
+
+#[test]
+fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release() {
+    use oasis7_client_api::world_service::{ReadWorldViewRequest, VIEW_JSON_PATH};
+    const OWNER: &str = "/participant/owner-view";
+    for case in [
+        Case::Bound,
+        Case::Drift,
+        Case::WrongVerifier,
+        Case::Revoke,
+        Case::Concurrent,
+    ] {
+        let mut f = IdentityService::model_executor_test_fixture();
+        let (s, t) = (&mut f.service, f.token.as_str());
+        let subject = owner(8, "op");
+        let task = serve(s, Case::Bound, None);
+        let issued = post(s, t, AUTHORIZE, json!(subject)).unwrap();
+        task.join().unwrap();
+        let primary = TcpListener::bind("127.0.0.1:0").unwrap();
+        let verifier = TcpListener::bind("127.0.0.1:0").unwrap();
+        primary.set_nonblocking(true).unwrap();
+        verifier.set_nonblocking(true).unwrap();
+        let mut e = entry(format!("http://{}", primary.local_addr().unwrap()));
+        e.first_owner_generation = Some(9);
+        e.configure_verifier(&verifier_config(
+            &format!("http://{}", verifier.local_addr().unwrap()),
+            92,
+        ))
+        .unwrap();
+        let world = e.trust.world.clone();
+        s.participant_entry = Some(e);
+        let read = sign_read_request(
+            VIEW_JSON_PATH,
+            ReadWorldViewRequest {
+                observation_nonce: Some("12".repeat(32)),
+                formal_anchor: Some(
+                    serde_json::from_value(issued["participant_formal_anchor"].clone()).unwrap(),
+                ),
+                contract_version: 1,
+                world: world.clone(),
+                scope_id: "agent:agent-1".into(),
+                min_commit: None,
+                fixed_commit: None,
+                deadline_unix_ms: None,
+            },
+            &hex::encode([8; 32]),
+        )
+        .unwrap();
+        let request = ParticipantOwnerViewRequestV1 {
+            owner: subject,
+            admission: serde_json::from_value(issued["admission"].clone()).unwrap(),
+            read,
+            response_profile: Some(ParticipantOwnerViewProfileV1::OwnerControlV1),
+        };
+        let cfg = &s.config;
+        let (path, ns, rp) = (
+            cfg.sqlite_path.clone(),
+            cfg.namespace.clone(),
+            cfg.rp.clone(),
+        );
+        let expected = request.clone();
+        let task = thread::spawn(move || {
+            for (socket, key) in [(&primary, 90), (&verifier, 92)] {
+                exchange(socket, PARTICIPANT_OWNER_VIEW_PATH, |wire| {
+                    let q: ParticipantOwnerViewRequestV1 = serde_json::from_value(wire).unwrap();
+                    assert_eq!(q, expected);
+                    verify_read_request(VIEW_JSON_PATH, &q.read).unwrap();
+                    let anchor = publication(2).anchor;
+                    let view: ParticipantOwnerControlViewV1 = serde_json::from_value(json!({
+                        "canonical_agent_owner":{"agent_id":"agent-1","player_id":"a",
+                            "public_key":q.owner.subject_public_key,"world_id":"world","reorg_epoch":3,
+                            "canonical_authority":{"branch_id":"main","agent_identity_generation":1},
+                            "current_intent_id":null},"game_task_control":null
+                    })).unwrap();
+                    let mut response: ParticipantOwnerControlResponseV1 = serde_json::from_value(json!({
+                        "schema_revision":1,"world":world,"logical_tick":20,"view":view,
+                        "version":{"visibility_scope":q.read.request.scope_id,
+                            "projection_revision":request_digest("projection",&view).unwrap(),
+                            "commit":{"world":world,"position":anchor.position,"execution_block_hash":anchor.record_id,
+                                "state_root_ref":"root","binding":{"provider_world_id":"world","branch_id":"main",
+                                "finality_ref":"final","reorg_generation":3,"governing_manifest_ref":"manifest",
+                                "authority_generation":1,"permission_generation":1}}}
+                    })).unwrap();
+                    if key == 92 && case == Case::Drift {
+                        response.logical_tick += 1;
+                    }
+                    response.validate_formal(&q, &anchor).unwrap();
+                    // Change durable state after both requests were accepted,
+                    // while the identity service is waiting on its second reply.
+                    if key == 92 && matches!(case, Case::Revoke | Case::Concurrent) {
+                        let mut db = IdentityStore::open(&path, ns.clone(), rp.clone()).unwrap();
+                        db.transaction(|tx| {
+                            if case == Case::Concurrent {
+                                let slot = format!(
+                                    "participant-formal:{}",
+                                    request_digest("oasis7.participant-formal-world.v1", &world)
+                                        .unwrap()
+                                );
+                                let prior = tx.get::<PublicationV1>(&slot)?.unwrap();
+                                tx.replace(
+                                    &slot,
+                                    prior.row_version,
+                                    "participant_formal_publication",
+                                    None,
+                                    None,
+                                    &publication(3),
+                                )
+                            } else {
+                                let mut a = tx.get::<AccountRecord>("account:a")?.unwrap();
+                                a.value.security_epoch += 1;
+                                tx.replace(
+                                    "account:a",
+                                    a.row_version,
+                                    "account",
+                                    Some("a"),
+                                    None,
+                                    &a.value,
+                                )
+                            }
+                        })
+                        .unwrap();
+                    }
+                    let signer = if key == 92 && case == Case::WrongVerifier {
+                        90
+                    } else {
+                        key
+                    };
+                    signed(PARTICIPANT_OWNER_VIEW_PATH, &q, response, signer)
+                });
+            }
+        });
+        let result = post(s, t, OWNER, json!(request));
+        task.join().unwrap();
+        match case {
+            Case::Bound => {
+                let primary: SignedServiceResponse<ParticipantOwnerControlResponseV1> =
+                    serde_json::from_value(result.unwrap()["world_response"].clone()).unwrap();
+                verify_reply(
+                    PARTICIPANT_OWNER_VIEW_PATH,
+                    &request,
+                    &primary,
+                    &owner(90, "primary").subject_public_key,
+                )
+                .unwrap();
+                primary
+                    .payload
+                    .validate_formal(&request, &publication(2).anchor)
+                    .unwrap();
+            }
+            Case::Revoke => {
+                assert!(matches!(result,Err(StoreError::Rejected(code)) if code=="session_expired"))
+            }
+            _ => assert!(
+                matches!(result,Err(StoreError::Rejected(code)) if code=="participant_unavailable")
+            ),
+        }
+    }
+}

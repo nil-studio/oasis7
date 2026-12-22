@@ -105,3 +105,99 @@ fn replay_authenticates_envelope_and_signed_bytes_even_when_receipt_matches() {
             .is_err()
     );
 }
+
+#[test]
+fn separate_qualified_cuts_keep_signed_original_and_offset_across_revocation() {
+    let (world, intent) = registered();
+    let proofs = [
+        signed(OWNER_GRANT, &intent, OWNER),
+        approved(&takeover(&intent, B, "hand-B", 0), B),
+        revoke(&intent, 1),
+    ];
+    let grant = DetachedControlJournal::stage(&world, &proofs[..1]).unwrap();
+    let hand = DetachedControlJournal::stage(&world, &proofs[..2]).unwrap();
+    let end = DetachedControlJournal::stage(&world, &proofs).unwrap();
+    let resume = || restore(&world, &grant);
+    let revoked = resume()
+        .recover_next(hand.journal(), &hand.after_state_root().unwrap())
+        .unwrap()
+        .recover_next(end.journal(), &end.after_state_root().unwrap())
+        .unwrap();
+    assert_eq!(revoked.positions(), end.positions());
+    for (i, proof) in proofs.iter().enumerate() {
+        assert_eq!(
+            revoked.original_in_segment(proof),
+            Ok((i, expected(i as u64)))
+        );
+    }
+    let mut forged = proofs[1].clone();
+    forged.fresh_issuer_signature = None;
+    assert!(revoked.original_in_segment(&forged).is_err());
+    let other = approved(&takeover(&intent, C, "hand-B", 0), C);
+    assert!(revoked.original_in_segment(&other).is_err());
+    assert!(
+        resume()
+            .recover_next(grant.journal(), &grant.after_state_root().unwrap())
+            .is_err()
+    );
+    assert!(
+        resume()
+            .recover_next(hand.journal(), &end.after_state_root().unwrap())
+            .is_err()
+    );
+    let mut changed = hand.journal().clone();
+    let first = world.journal().events.len();
+    changed.events[first].id += 1;
+    assert!(
+        resume()
+            .recover_next(&changed, &hand.after_state_root().unwrap())
+            .is_err()
+    );
+}
+
+#[test]
+fn retry_from_before_the_requested_range_cannot_be_attributed_to_the_next_cut() {
+    let (mut world, intent) = registered();
+    let grant = signed(OWNER_GRANT, &intent, OWNER);
+    let hand = approved(&takeover(&intent, B, "hand-B", 0), B);
+    crate::service_admission::participant_handover::transaction::ControlPublisher::for_test(
+        &mut world,
+    )
+    .commit(&intent.account_key, &grant)
+    .unwrap();
+    let staged = DetachedControlJournal::stage(&world, std::slice::from_ref(&hand)).unwrap();
+    let restored = restore(&world, &staged);
+    assert_eq!(restored.original(&grant), Ok(expected(0)));
+    assert_eq!(
+        restored.original_in_segment(&grant).unwrap_err(),
+        "control command absent from recovered segment"
+    );
+    assert_eq!(restored.original_in_segment(&hand), Ok((0, expected(1))));
+}
+
+#[test]
+fn the_operation_limit_applies_across_publications_and_not_per_file() {
+    let (world, mut grant) = registered();
+    let commands = (0..MAX_OPERATIONS)
+        .map(|i| {
+            grant.operation_id = format!("allow-{i}");
+            signed(OWNER_GRANT, &grant, OWNER)
+        })
+        .collect::<Vec<_>>();
+    let first = DetachedControlJournal::stage(&world, &commands[..1]).unwrap();
+    let all = DetachedControlJournal::stage(&world, &commands).unwrap();
+    let restored = restore(&world, &first)
+        .recover_next(all.journal(), &all.after_state_root().unwrap())
+        .unwrap();
+    assert_eq!(restored.positions().len(), MAX_OPERATIONS);
+    assert_eq!(
+        restored.original_in_segment(commands.last().unwrap()),
+        Ok((MAX_OPERATIONS - 1, expected(0)))
+    );
+    let mut extra = all.journal().clone();
+    extra.events.push(extra.events.last().unwrap().clone());
+    let Err(error) = restored.recover_next(&extra, &all.after_state_root().unwrap()) else {
+        panic!("the seventeenth operation was accepted")
+    };
+    assert_eq!(error, "control journal continuation outside bound");
+}

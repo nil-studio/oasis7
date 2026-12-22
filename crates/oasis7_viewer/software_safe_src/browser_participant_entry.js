@@ -10,6 +10,7 @@ const json = JSON.stringify;
 const clone = (value) => JSON.parse(json(value));
 const hex = (bytes) => Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
 const DOMAIN = "game_participant_register_v1";
+const FORMAL_LOOKUP = "/v1/world/formal-participant-lookup";
 const OWNER_VIEW = "/v1/world/participant-owner-view";
 const VIEW = "/v1/world/view-json";
 const routes = new Set(["/participant/binding", "/participant/reservation", "/participant/authorize", "/participant/submit", "/participant/lookup",
@@ -110,8 +111,15 @@ export async function discoverBrowserParticipant(transport, config) {
     || discovery.identity?.service_id !== namespace.service_id || discovery.identity?.environment_id !== namespace.environment_id
     || discovery.identity?.instance_epoch !== namespace.instance_epoch
     || discovery.participant_policy?.policy?.issuer_public_key !== config.participantIssuerPublicKey
-    || discovery.phase_capabilities?.participant_recovery !== true) fail("participant_discovery_mismatch");
+    || discovery.phase_capabilities?.participant_recovery !== true
+    || (discovery.phase_capabilities.formal_participant_lookup === true) !== (discovery.phase_capabilities.formal_owner_view === true)) fail("participant_discovery_mismatch");
   return discovery;
+}
+
+const hash32 = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+export function isParticipantFormalAnchor(anchor) {
+  return Number.isSafeInteger(anchor?.position) && anchor.position > 0
+    && hash32(anchor.record_id) && hash32(anchor.active_authority_id);
 }
 
 export function createBrowserParticipantEntry({ config, codec, ownerSigner, accountId, agentId, firstOwner, recoveryOnly = false,
@@ -178,7 +186,7 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     catch (error) { if (error instanceof BrowserParticipantError) throw error; fail("participant_storage_failed"); }
   }
   const discover = () => discoverBrowserParticipant(transport, config);
-  async function authorize(owner) {
+  async function authorize(owner, discovery) {
     active();
     const body = firstOwner ? await firstOwner.authorization(owner) : owner;
     const raw = await transport.gatewayCall("/participant/authorize", body, { beforeSend: active });
@@ -186,12 +194,24 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     if (reply.phase !== "participant_authorized") fail("participant_authorization_failed");
     const admissionRaw = field(raw, ["admission"]);
     validate("participant_admission", { owner, namespace, issuerPublicKey: config.participantIssuerPublicKey }, admissionRaw);
-    return { admission: decoded(admissionRaw), registrationEnabled: reply.new_registration_enabled === true };
+    const formal = discovery.phase_capabilities.formal_participant_lookup === true;
+    const anchor = reply.participant_formal_anchor;
+    if (formal ? !isParticipantFormalAnchor(anchor) : anchor != null) fail("participant_discovery_mismatch");
+    return { admission: decoded(admissionRaw), anchor, registrationEnabled: reply.new_registration_enabled === true };
+  }
+  function formalReadRequired(row) {
+    return row.formalRegistration || row.registrationFormalLookup || row.ownerRead?.read?.request?.formal_anchor;
   }
   async function proofs(record, authorized) {
+    if (!canonicalAgentId || (recoveryOnly && agentId && canonicalAgentId !== agentId)) fail("participant_binding_required");
     const readRequest = { contract_version: 1, observation_nonce: hex(cryptoImpl.getRandomValues(new Uint8Array(32))),
       world: clone(config.world), scope_id: `agent:${canonicalAgentId}`, min_commit: null,
       fixed_commit: null, deadline_unix_ms: null };
+    const anchor = authorized.anchor;
+    if (!anchor && formalReadRequired(record)) {
+      fail("participant_discovery_mismatch");
+    }
+    if (anchor) readRequest.formal_anchor = clone(anchor);
     active(); let read;
     try { read = { request: readRequest, subject_public_key: ownerSigner.publicKeyHex,
       signature_hex: hex(await ownerSigner.sign(codec.signingBytes(VIEW, json(readRequest)))) }; }
@@ -200,18 +220,29 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     // Persist local proof material before the read. This is not a registration
     // submission or a settlement receipt; it grants no new participant binding.
     await update((current) => {
+      active();
       if (!current || json(current.owner) !== json(record.owner)) fail("participant_original_conflict");
+      if (!anchor && formalReadRequired(current)) fail("participant_discovery_mismatch");
+      const previous = current.ownerRead?.read?.request?.formal_anchor;
+      if (previous && (!isParticipantFormalAnchor(previous) || previous.position > anchor.position
+        || (previous.position === anchor.position && (previous.record_id !== anchor.record_id
+          || previous.active_authority_id !== anchor.active_authority_id)))) fail("participant_original_conflict");
+      delete current.ownerControlRaw;
       current.admission = clone(authorized.admission); current.ownerRead = clone(access); return current;
     });
-    const reply = await transport.gatewayCall("/participant/owner-view", access);
+    const reply = await transport.gatewayCall("/participant/owner-view", access, { beforeSend: active });
     let raw;
     try { raw = codec.verifyGatewayResponse(OWNER_VIEW, json(access), reply, config.servicePublicKey); }
     catch { fail("participant_binding_required"); }
-    validate("owner_control", access, raw);
+    if (anchor) validate("formal_owner_control", { access, anchor }, raw);
+    else validate("owner_control", access, raw);
+    active();
     if (decoded(field(raw, ["view", "canonical_agent_owner", "agent_id"])) !== canonicalAgentId
       || decoded(field(raw, ["view", "canonical_agent_owner", "public_key"])) !== ownerSigner.publicKeyHex) fail("participant_binding_required");
     await update((current) => {
+      active();
       if (!current || json(current.owner) !== json(record.owner)) fail("participant_original_conflict");
+      if (json(current.ownerRead) !== json(access)) fail("participant_original_conflict");
       current.ownerControlRaw = raw; current.agentId = canonicalAgentId; return current;
     });
     return { owner: clone(record.owner), admission: authorized.admission, ownerControl: { rawJson: raw } };
@@ -253,60 +284,110 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     const lookupRaw = `{"request":{"contract_version":1,"key":${keyRaw}},"original":${payloadRaw}}`;
     return { originalRaw, correlationRaw, lookupRaw };
   }
+  async function formalRequest(lookupRaw) {
+    const binding = JSON.parse(await transport.gatewayCall("/participant/binding", {}));
+    active();
+    const { state, participant_formal_publication: publication } = binding;
+    if (binding.phase !== "participant_binding" || binding.account_id !== accountId
+      || binding.world?.world_id !== config.world.world_id || binding.world?.genesis_digest !== config.world.genesis_digest
+      || binding.identity_namespace?.service_id !== namespace.service_id || binding.identity_namespace?.environment_id !== namespace.environment_id
+      || binding.identity_namespace?.instance_epoch !== namespace.instance_epoch) fail("participant_response_unknown");
+    if (["pending", "unknown"].includes(state?.status)) fail("participant_registration_pending", { stage: "participant_lookup" });
+    const anchor = publication?.anchor;
+    if (state?.status !== "bound" || typeof state.agent_id !== "string" || !state.agent_id || state.agent_id.length > 256
+      || !isParticipantFormalAnchor(anchor) || !hash32(publication.checkpoint_digest)
+      || !hash32(publication.authority_context)) fail("participant_proof_invalid");
+    const request = { contract_version: 1, world: clone(config.world), scope_id: `agent:${state.agent_id}`,
+      observation_nonce: hex(cryptoImpl.getRandomValues(new Uint8Array(32))), formal_anchor: anchor,
+      min_commit: null, fixed_commit: null, deadline_unix_ms: null };
+    let signature;
+    try { signature = hex(await ownerSigner.sign(codec.signingBytes("/v1/world/view", json(request)))); }
+    catch { fail("participant_signing_failed"); }
+    active();
+    const read = { request, subject_public_key: ownerSigner.publicKeyHex, signature_hex: signature };
+    return `{"schema_version":1,"publication":${json(publication)},"lookup":${lookupRaw},"read":${json(read)}}`;
+  }
+  function checkedLookup({ lookupRaw, correlationRaw }, response, formalRaw) {
+    if (!formalRaw) return verified("/v1/world/lookup", lookupRaw, response, "lookup", correlationRaw);
+    if (field(formalRaw, ["lookup"]) !== field(lookupRaw, [])) fail("participant_original_conflict");
+    const raw = verified(FORMAL_LOOKUP, formalRaw, response, "lookup", correlationRaw);
+    const result = decoded(raw);
+    if (result.formal_profile?.name !== "controlled_single_authority" || result.formal_profile.version !== 1
+      || !["committed", "rejected"].includes(result.outcome?.status)) fail("participant_proof_invalid");
+    return raw;
+  }
   function terminalStatus(record) {
     if (!record.registrationTerminalReply) return "unknown";
-    const { lookupRaw, correlationRaw } = registrationMaterial(record);
-    const raw = verified("/v1/world/lookup", lookupRaw, record.registrationTerminalReply, "lookup", correlationRaw);
+    const raw = checkedLookup(registrationMaterial(record), record.registrationTerminalReply, record.registrationFormalLookup);
     const status = decoded(field(raw, ["outcome", "status"]));
     if (!terminalDisposition(status)) fail("participant_storage_corrupt");
     return status;
   }
-  async function registrationLookup(record) {
-    const { originalRaw, correlationRaw, lookupRaw } = registrationMaterial(record);
-    const response = await transport.gatewayCall("/participant/lookup", null, { rawBody: lookupRaw });
-    const candidate = verified("/v1/world/lookup", lookupRaw, response, "lookup", correlationRaw);
-    // Select and reverify against the CURRENT locked record, not the snapshot
-    // captured before a potentially slow request or another tab's commit.
+  async function registrationLookup(record, discovery) {
+    const material = registrationMaterial(record);
+    const { originalRaw, correlationRaw, lookupRaw } = material;
+    const formal = discovery.phase_capabilities.formal_participant_lookup === true;
+    if (!formal && (record.formalRegistration || record.registrationFormalLookup)) fail("participant_discovery_mismatch");
+    const formalRaw = formal ? await formalRequest(lookupRaw) : undefined;
+    const response = await transport.gatewayCall("/participant/lookup", null, { rawBody: formalRaw ?? lookupRaw, beforeSend: active });
+    const candidate = checkedLookup(material, response, formalRaw);
+    // Keep the first verified terminal result. A formal query may promote
+    // a legacy receipt only for the exact same original and business result.
+    // A late ordinary tab cannot overwrite a completed promotion.
     const winner = await update((current) => {
+      active();
       if (!current || current.registrationRaw !== originalRaw) fail("participant_original_conflict");
-      const raw = current.registrationTerminalReply
-        ? verified("/v1/world/lookup", lookupRaw, current.registrationTerminalReply, "lookup", correlationRaw) : candidate;
+      if (!formal && (current.formalRegistration || current.registrationFormalLookup)) fail("participant_discovery_mismatch");
+      let raw = candidate;
+      let save = !current.registrationTerminalReply;
+      if (!save) {
+        const old = checkedLookup(material, current.registrationTerminalReply, current.registrationFormalLookup);
+        const status = decoded(field(old, ["outcome", "status"]));
+        if (!terminalDisposition(status)) fail("participant_storage_corrupt");
+        if (formal && !current.registrationFormalLookup) {
+          if (status !== decoded(field(candidate, ["outcome", "status"]))
+            || (status === "committed" && field(old, ["outcome", "receipt"]) !== field(candidate, ["outcome", "receipt"]))) {
+            fail("participant_original_conflict");
+          }
+          save = true;
+        } else raw = old;
+      }
       const state = decoded(field(raw, ["outcome", "status"]));
-      if (current.registrationTerminalReply && !terminalDisposition(state)) fail("participant_storage_corrupt");
-      if (!current.registrationTerminalReply && terminalDisposition(state)) current.registrationTerminalReply = response;
+      if (state === "committed") {
+        validate("participant_receipt", current.owner.request, raw);
+        const receipt = decoded(field(raw, ["outcome", "receipt"]));
+        if (receipt.owner_public_key !== ownerSigner.publicKeyHex || receipt.account_id !== accountId) fail("participant_owner_mismatch");
+        current.receiptRaw = raw;
+        current.agentId = receipt.agent_id;
+      }
+      if (save && terminalDisposition(state)) {
+        current.registrationTerminalReply = response;
+        if (formal) current.registrationFormalLookup = formalRaw;
+      }
       current.registrationObservation = { logicalOperation: current.owner.request.client_operation_id, originalKind: "participant_registration",
         correlation: decoded(correlationRaw), ...operationObservation({ phase: current.registrationPhase, status: state, verified: true }) };
       return current;
     });
-    const raw = winner.registrationTerminalReply
-      ? verified("/v1/world/lookup", lookupRaw, winner.registrationTerminalReply, "lookup", correlationRaw) : candidate;
-    const state = decoded(field(raw, ["outcome", "status"]));
+    const state = winner.registrationTerminalReply ? terminalStatus(winner) : decoded(field(candidate, ["outcome", "status"]));
     if (state !== "committed") {
       if (["rejected", "expired"].includes(state)) fail(state === "expired" ? "participant_registration_expired" : "participant_registration_rejected");
       fail("participant_registration_pending", { outcome: state, stage: "participant_lookup" });
     }
-    validate("participant_receipt", record.owner.request, raw);
-    const receipt = decoded(field(raw, ["outcome", "receipt"]));
-    if (receipt.owner_public_key !== ownerSigner.publicKeyHex || receipt.account_id !== accountId) fail("participant_owner_mismatch");
-    canonicalAgentId = receipt.agent_id;
-    await update((current) => {
-      if (current.registrationRaw !== originalRaw) fail("participant_original_conflict");
-      current.receiptRaw = raw; current.agentId = canonicalAgentId; return current;
-    });
-    return receipt;
+    canonicalAgentId = winner.agentId;
+    return decoded(field(winner.receiptRaw, ["outcome", "receipt"]));
   }
   async function inspect() {
-    active(); await discover(); active(); const record = await ensureOwner();
+    active(); const discovery = await discover(); active(); const record = await ensureOwner();
     if (record.agentId) canonicalAgentId = record.agentId;
     if (record.registrationRaw) {
       if (isUnsent(record) && recoveryOnly) fail("participant_original_conflict");
       if (isUnsent(record)) return { state: "unsent", code: "participant_original_not_sent", continuation: "participant",
         operation: { ...operationObservation({ phase: record.registrationPhase }), originalKind: "participant_registration" } };
-      try { await registrationLookup(record); }
+      try { await registrationLookup(record, discovery); }
       catch (error) { if (error.code === "participant_registration_pending") return { state: "pending", code: error.code, diagnostic: error.diagnostic, operation: (await load())?.registrationObservation }; throw error; }
     }
     try {
-      const result = await proofs(record, await authorize(record.owner));
+      const result = await proofs(record, await authorize(record.owner, discovery));
       return { state: "bound", agentId: canonicalAgentId, ...result };
     } catch (error) {
       if (recoveryOnly) throw error;
@@ -316,30 +397,32 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
   }
   async function registerParticipant(consent, { continueOriginal = false } = {}) {
     if (consent !== true) fail("participant_consent_required");
-    active(); await discover();
+    active(); const discovery = await discover();
     // A continuation never synthesizes a replacement owner/original after deletion.
     let record = continueOriginal ? await load() : await ensureOwner(); active();
     if (continueOriginal && !record?.registrationRaw) fail("participant_original_missing");
     if (recoveryOnly && (!record?.registrationRaw || isUnsent(record))) fail("participant_original_conflict");
     let created = false;
     if (!record.registrationRaw) {
-      const authorized = await authorize(record.owner);
+      const authorized = await authorize(record.owner, discovery);
       const payload = { kind: "game_participant_register", payload: { owner: record.owner, admission: authorized.admission } };
       const correlationRaw = build("correlation", { world: config.world, payload });
       const raw = `{"contract_version":1,"correlation":${correlationRaw},"deadline_unix_ms":null,"signed_payload":${json(payload)}}`;
       record = await update((current) => {
         if (current.registrationRaw) return current;
+        if (discovery.phase_capabilities.formal_participant_lookup === true) current.formalRegistration = true;
         created = true; current.schema = 2; current.registrationRaw = raw; current.sent = false;
         current.registrationSendState = "not_sent";
         current.registrationPhase = "prepared_unsent"; return current;
       });
     }
     registrationMaterial(record);
+    if (record.formalRegistration && discovery.phase_capabilities.formal_participant_lookup !== true) fail("participant_discovery_mismatch");
     const terminal = terminalStatus(record);
     const advice = operationObservation({ phase: record.registrationPhase, status: terminal, verified: terminalDisposition(terminal),
       intent: created || continueOriginal ? "continue_authorized_entry" : "query_only", writeAllowed: isUnsent(record) });
     if (advice.nextAction === "continue_original") {
-      if (!created) await authorize(record.owner);
+      if (!created) await authorize(record.owner, discovery);
       try {
         const originalRaw = record.registrationRaw;
         const response = await transport.gatewayCall("/participant/submit", null, { rawBody: originalRaw,
@@ -358,8 +441,8 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     active(); record = await load();
     if (!record?.registrationRaw) fail("participant_original_missing");
     if (isUnsent(record)) fail("participant_original_not_sent");
-    await registrationLookup(record); active();
-    return proofs(await load(), await authorize(record.owner));
+    await registrationLookup(record, discovery); active();
+    return proofs(await load(), await authorize(record.owner, discovery));
   }
   return {
     discover, inspect,
@@ -370,16 +453,16 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
       // The existing-only Game Client consumer cannot create a participant.
       // Account entry explicitly opts into canonical registration and consent.
       if (!existingOnly) return registerParticipant(consent);
-      await discover();
+      const discovery = await discover();
       const record = await ensureOwner();
-      const authorized = await authorize(record.owner);
+      const authorized = await authorize(record.owner, discovery);
       return proofs(record, authorized);
     },
     async getParticipantProofs() {
-      await discover(); const record = await load();
+      const discovery = await discover(); const record = await load();
       if (record?.agentId) canonicalAgentId = record.agentId;
       if (!record?.owner) fail("participant_prepare_required");
-      return proofs(record, await authorize(record.owner));
+      return proofs(record, await authorize(record.owner, discovery));
     },
   };
 }

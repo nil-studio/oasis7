@@ -189,6 +189,20 @@ fn validate(kind: &str, request: &str, payload: &str) -> Result<String, &'static
         "factory_quote" => parse::<ws::task_factory_quote::TaskFactoryQuoteV1>(payload)?
             .validate_against(&parse(request)?)
             .map_err(|_| "contract_mismatch")?,
+        "formal_owner_control" => {
+            // The expected publication comes from the authenticated admission,
+            // independently of the signed node response.
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Expected {
+                access: ws::participant_discovery::ParticipantOwnerViewRequestV1,
+                anchor: ws::FormalReadAnchorRefV1,
+            }
+            let expected: Expected = parse(request)?;
+            parse::<ws::participant_discovery::ParticipantOwnerControlResponseV1>(payload)?
+                .validate_formal(&expected.access, &expected.anchor)
+                .map_err(|_| "contract_mismatch")?;
+        }
         "owner_control" => {
             parse::<ws::participant_discovery::ParticipantOwnerControlResponseV1>(payload)?
                 .validate(&parse(request)?)

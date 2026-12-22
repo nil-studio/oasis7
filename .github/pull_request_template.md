@@ -2,6 +2,7 @@
 
 ## Boundary Metadata (Machine-Checked)
 
+<!-- PR Title (non-bot PRs): `<type>(<scope>): [Slice: <Slice-Type>] <english summary>` or `[Slice: <Slice-Type>] <english summary>`, matching Slice-Type below. -->
 - Slice-Type: <!-- Dark | Adapter | Cutover | Bugfix | Docs | Chore | CI-Release -->
 - Allowed-Crates: <!-- comma-separated crates locked at Draft creation, or 'none' for docs/scripts -->
 - Active-Path-Impact: <!-- None (Unwired / Additive Only) OR exact entrypoints/routes changed -->
@@ -31,6 +32,6 @@
 
 ## Requirement trace (when applicable)
 
-<!-- Dark | Adapter | Cutover 必须在上方 Trace-Refs 填写已在 doc/ 正式声明的产品或专业要求 O7-REQ-<uuid>（不支持 N/A 豁免），并在此补充对应要求声明、适用设计锚点与本次承接边界；Docs | Chore | Bugfix | CI-Release 不涉及跨层要求时可删除本节。详见[追踪规范](https://github.com/nil-studio/oasis7/blob/main/doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md)。 -->
+<!-- Dark | Adapter | Cutover 必须在上方 Trace-Refs 填写已在 doc/ 正式声明的产品或专业要求 O7-REQ-<uuid>（不支持 N/A 豁免），并在此补充对应要求声明、适用设计锚点与本次承接边界；Docs | Chore | Bugfix | CI-Release 不涉及跨层要求时可删除本节。详见[追踪规范](https://github.com/nil-studio/oasis7/blob/main/doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md)；Epic 或末棒业务切片关单收口时按[开发流程规范 §5](https://github.com/nil-studio/oasis7/blob/main/doc/engineering/workflow/source-of-truth.md#5-交付状态与清理)跟进收尾 `[Slice: Docs]` 状态卡对账。 -->
 - Trace refs, requirement declaration and applicable design links:
 - Scope covered by this PR, validation and remaining work:

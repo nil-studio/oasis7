@@ -5,9 +5,9 @@ use crate::util::JsonHashWorkErrorV1;
 use oasis7_formal_protocol::incremental_value::ValueTreeError;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 
-pub(super) type Result<T> = std::result::Result<T, Failure>;
+pub type Result<T> = std::result::Result<T, Failure>;
 
-pub(super) enum Failure {
+pub enum Failure {
     Rule(WorldError),
     Control(ControlPageError),
 }
@@ -33,17 +33,17 @@ impl From<JsonHashWorkErrorV1<ControlPageError>> for Failure {
     }
 }
 
-pub(super) fn allocation_limit() -> ControlPageError {
+pub fn allocation_limit() -> ControlPageError {
     ValueTreeError::ResourceLimited("organization availability allocation").into()
 }
 
-pub(super) struct Meter<'a> {
-    pub(super) work: &'a mut dyn FnMut(u64, u64) -> std::result::Result<(), ControlPageError>,
-    pub(super) memory: Option<&'a MemoryBudget>,
+pub struct Meter<'a> {
+    pub work: &'a mut dyn FnMut(u64, u64) -> std::result::Result<(), ControlPageError>,
+    pub memory: Option<&'a MemoryBudget>,
 }
 
 impl Meter<'_> {
-    pub(super) fn charge(
+    pub fn charge(
         &mut self,
         visits: usize,
         bytes: usize,
@@ -51,7 +51,7 @@ impl Meter<'_> {
         (self.work)(visits as u64, bytes as u64)
     }
 
-    pub(super) fn lookup(
+    pub fn lookup(
         &mut self,
         entries: usize,
         bytes: usize,
@@ -60,12 +60,12 @@ impl Meter<'_> {
         self.charge(visits, visits.saturating_mul(bytes))
     }
 
-    pub(super) fn scan(&mut self, count: usize) -> std::result::Result<(), ControlPageError> {
+    pub fn scan(&mut self, count: usize) -> std::result::Result<(), ControlPageError> {
         let height = (usize::BITS - count.max(1).leading_zeros()) as usize;
         self.charge(count.saturating_mul(2).saturating_add(2 * height + 1), 0)
     }
 
-    pub(super) fn reserve(
+    pub fn reserve(
         &self,
         bytes: usize,
     ) -> std::result::Result<Option<MemoryReservation>, ControlPageError> {
@@ -75,7 +75,7 @@ impl Meter<'_> {
             .map_err(Into::into)
     }
 
-    pub(super) fn hash_json<T: serde::Serialize + ?Sized>(
+    pub fn hash_json<T: serde::Serialize + ?Sized>(
         &mut self,
         value: &T,
     ) -> Result<(String, Option<MemoryReservation>)> {

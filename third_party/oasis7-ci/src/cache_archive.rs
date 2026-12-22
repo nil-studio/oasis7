@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, FileTimes, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{BufWriter, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -17,8 +17,8 @@ use crate::cache_archive_tar::{
     read_checked_ustar_header, read_exact_or_truncated, validate_zstd_single_frame,
     verify_tar_record_termination, write_tar_padding, write_tar_record_termination,
 };
+use crate::cargo_target_fs::{batch_sha256_regular_files, file_stat_snapshot};
 use crate::json_lite::{JsonValue, parse_json_strict};
-use crate::sha256::{Sha256, digest_to_hex};
 use crate::workspace_cache::to_python_sorted_json;
 use crate::workspace_cache_units::validate_cache_rel_path;
 
@@ -442,7 +442,38 @@ pub fn pack_workspace_archive(
             .map_err(|e| format!("failed to spawn archive compressor: {e}"))?;
 
         let stream_res = (|| -> Result<(), String> {
-            let mut stdin = child.stdin.take().ok_or("compressor stdin unavailable")?;
+            let mut non_alias_sources: Vec<(usize, PathBuf, u64, Option<&str>)> = Vec::new();
+            for (index, (name, expected)) in parsed.files.iter().enumerate() {
+                if aliases.contains_key(name) {
+                    continue;
+                }
+                let src_p = safe_target_child(&target_root, name)?;
+                non_alias_sources.push((index, src_p, expected.bytes, expected.sha256.as_deref()));
+            }
+            let pre_stats = if compact {
+                let paths: Vec<PathBuf> = non_alias_sources.iter().map(|(_, p, _, _)| p.clone()).collect();
+                let hashed = batch_sha256_regular_files(&paths).map_err(|_| {
+                    "compact archive source checksum or size changed while packing".to_string()
+                })?;
+                let mut stats = Vec::with_capacity(hashed.len());
+                for ((_, _, exp_bytes, exp_sha), (actual_sha, snap)) in
+                    non_alias_sources.iter().zip(hashed.into_iter())
+                {
+                    if snap.bytes != *exp_bytes || Some(actual_sha.as_str()) != *exp_sha {
+                        return Err(
+                            "compact archive source checksum or size changed while packing"
+                                .to_string(),
+                        );
+                    }
+                    stats.push(snap);
+                }
+                Some(stats)
+            } else {
+                None
+            };
+
+            let raw_stdin = child.stdin.take().ok_or("compressor stdin unavailable")?;
+            let mut stdin = BufWriter::with_capacity(256 * 1024, raw_stdin);
             let mut consumed: u64 = 0;
             let mf_hdr = build_ustar_reg_header("manifest.json", metadata.len() as u64, 0o600)?;
             stdin
@@ -452,23 +483,29 @@ pub fn pack_workspace_archive(
             consumed += (TAR_BLOCKSIZE + metadata.len()) as u64;
             consumed += write_tar_padding(&mut stdin, metadata.len() as u64)?;
 
-            for (index, (name, expected)) in parsed.files.iter().enumerate() {
-                if aliases.contains_key(name) {
-                    continue;
-                }
-                let src_p = safe_target_child(&target_root, name)?;
-                let mut src_f = File::open(&src_p)
+            let mut buf = vec![0u8; 256 * 1024];
+            for (pos, (index, src_p, exp_bytes, _)) in non_alias_sources.iter().enumerate() {
+                let mut src_f = File::open(src_p)
                     .map_err(|e| format!("cannot open staged file '{}': {e}", src_p.display()))?;
+                if let Some(ref stats) = pre_stats {
+                    let cur = src_f
+                        .metadata()
+                        .map_err(|e| format!("cannot stat staged file '{}': {e}", src_p.display()))?;
+                    if file_stat_snapshot(&cur) != stats[pos] {
+                        return Err(
+                            "compact archive source checksum or size changed while packing"
+                                .to_string(),
+                        );
+                    }
+                }
                 let member_name = format!("files/{index:06}");
-                let hdr = build_ustar_reg_header(&member_name, expected.bytes, 0o600)?;
+                let hdr = build_ustar_reg_header(&member_name, *exp_bytes, 0o600)?;
                 stdin
                     .write_all(&hdr)
                     .map_err(|e| format!("failed writing member header: {e}"))?;
                 consumed += TAR_BLOCKSIZE as u64;
 
-                let mut remaining = expected.bytes;
-                let mut hasher = compact.then(Sha256::new);
-                let mut buf = vec![0u8; 64 * 1024];
+                let mut remaining = *exp_bytes;
                 while remaining > 0 {
                     let want =
                         usize::try_from(remaining.min(buf.len() as u64)).unwrap_or(buf.len());
@@ -480,9 +517,6 @@ pub fn pack_workspace_archive(
                             "compact archive source checksum or size changed while packing"
                                 .to_string(),
                         );
-                    }
-                    if let Some(ref mut h) = hasher {
-                        h.update(&buf[..n]);
                     }
                     stdin
                         .write_all(&buf[..n])
@@ -499,15 +533,19 @@ pub fn pack_workspace_archive(
                         "compact archive source checksum or size changed while packing".to_string(),
                     );
                 }
-                if let Some(h) = hasher
-                    && Some(digest_to_hex(&h.finalize()).as_str()) != expected.sha256.as_deref()
-                {
-                    return Err(
-                        "compact archive source checksum or size changed while packing".to_string(),
-                    );
+                if let Some(ref stats) = pre_stats {
+                    let post = src_f
+                        .metadata()
+                        .map_err(|e| format!("cannot stat staged file '{}': {e}", src_p.display()))?;
+                    if file_stat_snapshot(&post) != stats[pos] {
+                        return Err(
+                            "compact archive source checksum or size changed while packing"
+                                .to_string(),
+                        );
+                    }
                 }
-                consumed += expected.bytes;
-                consumed += write_tar_padding(&mut stdin, expected.bytes)?;
+                consumed += *exp_bytes;
+                consumed += write_tar_padding(&mut stdin, *exp_bytes)?;
             }
             write_tar_record_termination(&mut stdin, consumed)?;
             stdin
@@ -646,7 +684,8 @@ pub fn unpack_workspace_archive(
         let target_root = destination.join("target");
         let empty_aliases = BTreeMap::new();
         let aliases = parsed.aliases.as_ref().unwrap_or(&empty_aliases);
-        let mut buf = vec![0u8; 64 * 1024];
+        let mut buf = vec![0u8; 256 * 1024];
+        let mut to_verify: Vec<(PathBuf, Option<String>, u32)> = Vec::new();
 
         for (index, (name, expected)) in parsed.files.iter().enumerate() {
             let out_p = safe_target_child(&target_root, name)?;
@@ -666,45 +705,58 @@ pub fn unpack_workspace_archive(
                     "workspace archive member differs from the bounded manifest size".to_string(),
                 );
             }
-            let mut hasher = compact.then(Sha256::new);
             {
-                let mut out_f = OpenOptions::new()
+                let out_f = OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .open(&out_p)
                     .map_err(|e| {
                         format!("cannot create extracted file '{}': {e}", out_p.display())
                     })?;
+                let mut writer = BufWriter::with_capacity(256 * 1024, out_f);
                 let mut remaining = hdr_size;
                 while remaining > 0 {
                     let chunk =
                         usize::try_from(remaining.min(buf.len() as u64)).unwrap_or(buf.len());
                     read_exact_or_truncated(&mut stdout, &mut buf[..chunk])?;
-                    out_f
+                    writer
                         .write_all(&buf[..chunk])
                         .map_err(|e| format!("write error: {e}"))?;
-                    if let Some(ref mut h) = hasher {
-                        h.update(&buf[..chunk]);
-                    }
                     remaining -= chunk as u64;
                 }
-                if let Some(h) = hasher
-                    && Some(digest_to_hex(&h.finalize()).as_str()) != expected.sha256.as_deref()
-                {
-                    return Err("compact archive payload checksum mismatch".to_string());
-                }
+                let out_f = writer
+                    .into_inner()
+                    .map_err(|e| format!("write flush error: {}", e.error()))?;
                 set_handle_mtime(
                     &out_p,
                     &out_f,
                     if compact { expected.mtime_ns } else { None },
                 )?;
             }
-            apply_mode(&out_p, expected.mode)?;
+            if compact {
+                to_verify.push((out_p, expected.sha256.clone(), expected.mode));
+            } else {
+                apply_mode(&out_p, expected.mode)?;
+            }
             let pad = read_checked_tar_padding(&mut stdout, hdr_size)?;
             consumed += (TAR_BLOCKSIZE as u64) + hdr_size + pad;
         }
 
         verify_tar_record_termination(&mut stdout, consumed)?;
+
+        if compact && !to_verify.is_empty() {
+            let paths: Vec<PathBuf> = to_verify.iter().map(|(p, _, _)| p.clone()).collect();
+            let hashed = batch_sha256_regular_files(&paths)
+                .map_err(|_| "compact archive payload checksum mismatch".to_string())?;
+            for ((out_p, expected_sha, expected_mode), (actual_sha, _)) in
+                to_verify.iter().zip(hashed.iter())
+            {
+                if Some(actual_sha.as_str()) != expected_sha.as_deref() {
+                    return Err("compact archive payload checksum mismatch".to_string());
+                }
+                apply_mode(out_p, *expected_mode)?;
+            }
+        }
 
         let mut dir_names: Vec<(&String, &EntryMeta)> = parsed.directories.iter().collect();
         dir_names.sort_by_key(|(n, _)| n.split('/').count());

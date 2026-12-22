@@ -19,13 +19,68 @@ function normalizeRuntimeModuleError(error) {
   return new Error(String(error || "unknown pixel world runtime import failure"));
 }
 
-export function probePixelWorldWebgl2Surface(canvas) {
-  try {
-    if (canvas?.getContext?.("webgl2", { antialias: false })) return null;
-    return { code: "pixel_world_webgl2_unavailable", message: "canvas.getContext() returned null; webgl2 not available or canvas already in use" };
-  } catch (error) {
-    return { code: "pixel_world_webgl2_unavailable", message: `canvas.getContext() threw exception: ${error instanceof Error ? error.message : String(error || "unknown WebGL2 error")}` };
+function requestedPixelWorldBackendOverride(
+  locationRef = typeof window === "undefined" ? null : window.location,
+) {
+  if (!locationRef) {
+    return null;
   }
+  const value = String(
+    new URLSearchParams(locationRef.search || "").get("pixel_world_backend") || "",
+  ).trim().toLowerCase();
+  return value === "canvas2d" ? "canvas2d" : null;
+}
+
+function isCanvas2dContextAvailable(context2d) {
+  return Boolean(
+    context2d
+    && typeof context2d.fillRect === "function"
+    && typeof context2d.clearRect === "function",
+  );
+}
+
+export function probePixelWorldCanvasSurface(
+  canvas,
+  locationRef = typeof window === "undefined" ? null : window.location,
+) {
+  let webgl2Error = null;
+  if (requestedPixelWorldBackendOverride(locationRef) !== "canvas2d") {
+    try {
+      if (canvas?.getContext?.("webgl2", { antialias: false })) {
+        return { backend: "webgl2", fatal: null };
+      }
+    } catch (error) {
+      webgl2Error = error;
+    }
+  }
+  try {
+    const context2d = canvas?.getContext?.("2d");
+    if (isCanvas2dContextAvailable(context2d)) {
+      return { backend: "canvas2d", fatal: null };
+    }
+  } catch (error) {
+    webgl2Error = webgl2Error || error;
+  }
+  if (webgl2Error) {
+    return {
+      backend: null,
+      fatal: {
+        code: "pixel_world_webgl2_unavailable",
+        message: `canvas.getContext() threw exception: ${webgl2Error instanceof Error ? webgl2Error.message : String(webgl2Error || "unknown WebGL2 error")}`,
+      },
+    };
+  }
+  return {
+    backend: null,
+    fatal: {
+      code: "pixel_world_webgl2_unavailable",
+      message: "canvas.getContext() returned null; webgl2 not available or canvas already in use",
+    },
+  };
+}
+
+export function probePixelWorldWebgl2Surface(canvas, locationRef) {
+  return probePixelWorldCanvasSurface(canvas, locationRef).fatal;
 }
 
 async function tryLoadWasmBridgeModule(loadRuntimeModule = defaultLoadRuntimeModule) {

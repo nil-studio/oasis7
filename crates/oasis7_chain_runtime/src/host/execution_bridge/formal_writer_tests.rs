@@ -19,7 +19,7 @@ struct Memory {
     closure_verifications: usize,
 }
 #[derive(Clone)]
-struct Endpoint(Arc<Mutex<Memory>>);
+pub(super) struct Endpoint(Arc<Mutex<Memory>>);
 fn invalid<T>() -> Result<T, FormalError> {
     Err(FormalError::Invalid("writer-only fixture".into()))
 }
@@ -308,7 +308,7 @@ impl FormalDurabilityEndpoint for Endpoint {
         Ok(m.parent.head())
     }
 }
-fn endpoint(
+pub(super) fn endpoint(
     anchor: &VerifiedFormalReadAnchorV1,
     role: EndpointRole,
     lose_decide: bool,

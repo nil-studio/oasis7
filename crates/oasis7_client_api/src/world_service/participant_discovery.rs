@@ -96,6 +96,52 @@ pub struct ParticipantOwnerControlResponseV1 {
 }
 impl ParticipantOwnerControlResponseV1 {
     pub fn validate(&self, request: &ParticipantOwnerViewRequestV1) -> Result<(), String> {
+        if request.read.request.formal_anchor.is_some() {
+            return Err("ordinary owner observation cannot use a formal anchor".into());
+        }
+        self.validate_control(request)
+    }
+
+    /// Validate the bounded observation against an independently pinned current
+    /// publication. The caller must also authenticate the service signature over
+    /// the complete original request and response. This is not a history proof.
+    pub fn validate_formal(
+        &self,
+        request: &ParticipantOwnerViewRequestV1,
+        expected: &super::FormalReadAnchorRefV1,
+    ) -> Result<(), String> {
+        let read = &request.read.request;
+        read.validate_formal_shape().map_err(|e| e.to_string())?;
+        let commit = &self.version.commit;
+        let owner = &request.owner.request;
+        let grant = &request.admission.request;
+        if request.response_profile != Some(ParticipantOwnerViewProfileV1::OwnerControlV1)
+            || read.formal_anchor.as_ref() != Some(expected)
+            || read.min_commit.is_some()
+            || commit.position != expected.position
+            || commit.execution_block_hash != expected.record_id
+            || commit.binding.provider_world_id != self.world.world_id
+            || owner.world_id != self.world.world_id
+            || owner.genesis_digest != self.world.genesis_digest
+            || owner.owner_public_key != request.read.subject_public_key
+            || grant.world_id != owner.world_id
+            || grant.genesis_digest != owner.genesis_digest
+            || grant.owner_public_key != owner.owner_public_key
+            || grant.account_id != owner.account_id
+            || !grant
+                .identity_namespace
+                .same_authority(&owner.identity_namespace)
+            || grant.branch_id != commit.binding.branch_id
+            || grant.reorg_epoch.0 != commit.binding.reorg_generation
+            || grant.valid_from_tick.0 > self.logical_tick
+            || grant.valid_until_tick.0 < self.logical_tick
+        {
+            return Err("formal participant owner publication mismatch".into());
+        }
+        self.validate_control(request)
+    }
+
+    fn validate_control(&self, request: &ParticipantOwnerViewRequestV1) -> Result<(), String> {
         use super::authority::request_digest;
         match request.response_profile {
             Some(ParticipantOwnerViewProfileV1::OwnerControlV1)
@@ -118,7 +164,6 @@ impl ParticipantOwnerControlResponseV1 {
             || self.version.visibility_scope != request.read.request.scope_id
             || self.version.visibility_scope != format!("agent:{}", owner.agent_id)
             || request.read.request.fixed_commit.is_some()
-            || request.read.request.formal_anchor.is_some()
             || request.read.request.observation_nonce.is_none()
             || self.version.projection_revision != request_digest("projection", &self.view)?
             || owner.world_id != self.world.world_id

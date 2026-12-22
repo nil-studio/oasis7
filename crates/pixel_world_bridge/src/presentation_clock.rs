@@ -1,5 +1,5 @@
 //! Presentation-only animation clock and motion preference controls.
-use super::{BRIDGE_SHARED, PixelWorldBridge, status_value};
+use super::{BRIDGE_SHARED, PixelWorldBridge, canvas2d_backend, status_value};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -13,6 +13,7 @@ impl PixelWorldBridge {
                 shared.animation_version = shared.animation_version.wrapping_add(1);
             }
         });
+        canvas2d_backend::step_if_active();
     }
 
     #[wasm_bindgen]
@@ -22,6 +23,7 @@ impl PixelWorldBridge {
                 let mut shared = shared.borrow_mut();
                 shared.animation_version = shared.animation_version.wrapping_add(1);
             });
+            canvas2d_backend::step_if_active();
             status_value("ready")
         } else {
             status_value("detached")

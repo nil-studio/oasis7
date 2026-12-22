@@ -22,7 +22,7 @@ function capture() {
       options_path: api + "/local-identity/options", complete_path: api + "/local-identity/complete",
     } },
     discovery: { api_version: 2, ok: true, schema_revision: 1, identity, world, world_service_public_key: servicePublicKey,
-      phase_capabilities: { participant_registration: true, participant_recovery: true, owner_control: true, executor_control: true },
+      phase_capabilities: { formal_participant_lookup: true, formal_owner_view: true, participant_registration: true, participant_recovery: true, owner_control: true, executor_control: true },
       participant_policy: { ...world, authority_source: "governed", available: true, policy: { ...world, registry_complete: true, enabled: true,
         identity_namespace: identity, generation: 2, issuer_public_key: participantIssuerPublicKey } } },
   }));
@@ -46,6 +46,17 @@ test("rollback closes local enrollment while retaining login and control", () =>
   c.discovery.phase_capabilities.participant_recovery = false;
   assert.equal(checkCandidate("rollback", c).metadata_match, false);
 });
+
+for (const name of ["formal_participant_lookup", "formal_owner_view"]) {
+  test("missing " + name + " blocks both candidate and rollback", () => {
+    const c = capture();
+    delete c.discovery.phase_capabilities[name];
+    assert.deepEqual(checkCandidate("candidate", c).failures, ["formal_reads"]);
+    c.capabilities.local_identity.enrollment_enabled = false;
+    c.discovery.phase_capabilities[name] = false;
+    assert.deepEqual(checkCandidate("rollback", c).failures, ["formal_reads"]);
+  });
+}
 
 for (const [label, alter] of [
   ["governed_world", c => { c.discovery.participant_policy.authority_source = "dev_local_operator"; }],

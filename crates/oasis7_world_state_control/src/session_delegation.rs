@@ -226,7 +226,7 @@ pub use paid::{
     SessionHistoryInstallAllocations, SessionProofInstallAllocation, SessionQuotaSpend,
     SessionRegistryInstallAllocations,
 };
-pub(crate) use paid::{SessionRegistryCommitment, prepare_registry_commitment};
+pub use paid::{SessionRegistryCommitment, prepare_registry_commitment};
 
 #[derive(Clone, Copy)]
 struct SessionFields<'a> {

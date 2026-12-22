@@ -190,9 +190,9 @@ fn recovery_proves_bijection_with_exact_allowances_and_retains_output_charge() {
             8 => short.index.buckets_remaining -= 1,
             _ => short.index.instances_remaining -= 1,
         }
-        assert!(
-            verify(&parent, &pages, &values, &memory, &mut short, || false).is_err(),
-            "dimension {dimension}"
+        assert_scheduler_consistency_err(
+            &verify(&parent, &pages, &values, &memory, &mut short, || false),
+            &format!("dimension {dimension}"),
         );
         assert_eq!(memory.used(), baseline);
     }
@@ -254,17 +254,16 @@ fn recovery_rejects_missing_descriptor_scalar_mismatch_extra_and_duplicate_pairs
                 );
             }
         }
-        assert!(
-            verify(
+        assert_scheduler_consistency_err(
+            &verify(
                 &parent,
                 &pages,
                 &values,
                 &memory,
                 &mut Quotas::new(),
-                || false
-            )
-            .is_err(),
-            "mode {mode}"
+                || false,
+            ),
+            &format!("mode {mode}"),
         );
     }
 }
@@ -274,16 +273,16 @@ fn empty_genesis_requires_an_explicit_empty_index_and_late_cancel_never_returns_
     let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
     let (world, mut parent, mut pages) = fixture(&memory);
     let mut values = Values::default();
-    assert!(
-        verify(
+    assert_scheduler_consistency_err(
+        &verify(
             &parent,
             &pages,
             &values,
             &memory,
             &mut Quotas::new(),
-            || false
-        )
-        .is_err()
+            || false,
+        ),
+        "verify( &parent, &pages, &values, &memory, &mut Quotas::new(), || fal...",
     );
     seed_schedules(&world, &mut parent, &mut pages, &mut values, &memory);
     let content = verify(
@@ -298,7 +297,10 @@ fn empty_genesis_requires_an_explicit_empty_index_and_late_cancel_never_returns_
     assert_eq!(content.scalar_entries, 0);
     drop(content);
     let mut quotas = Quotas::new();
-    assert!(verify(&parent, &pages, &values, &memory, &mut quotas, || true).is_err());
+    assert_scheduler_consistency_err(
+        &verify(&parent, &pages, &values, &memory, &mut quotas, || true),
+        "verify(&parent, &pages, &values, &memory, &mut quotas, || true)",
+    );
     assert_eq!(quotas.state.nodes_remaining, 50_000);
     let mut calls = 0;
     let mut all = Quotas::new();
@@ -353,16 +355,11 @@ fn recovery_source_unwind_keeps_work_spent_and_releases_workspace() {
         source: &values,
         calls: Cell::new(0),
     };
-    assert!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| verify(
-            &parent,
-            &pages,
-            &panicking,
-            &memory,
-            &mut quotas,
-            || false
-        )))
-        .is_err()
+    assert_scheduler_consistency_err(
+        &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            verify(&parent, &pages, &panicking, &memory, &mut quotas, || false)
+        })),
+        "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| verify( &par...",
     );
     assert!(quotas.state.nodes_remaining < 50_000);
     assert_eq!(quotas.index.nodes_remaining, 49_999);
@@ -485,13 +482,29 @@ fn index_failures_and_partial_storage_poison_all_prior_transaction_work() {
             world.contribute_iws_module_wake("m#1", Some(1), &mut txn, &source, &mut context)
         }));
         if failure == 5 {
-            assert!(result.is_err());
+            assert_scheduler_consistency_err(&result, "result");
         } else {
-            assert!(result.unwrap().is_err(), "failure {failure}");
+            assert_scheduler_consistency_err(&result.unwrap(), &format!("failure {failure}"));
         }
         let guard = txn.guard();
-        assert!(txn.seal(&guard, &live, 0).is_err());
+        assert_scheduler_consistency_err(&txn.seal(&guard, &live, 0), "txn.seal(&guard, &live, 0)");
         assert_eq!(world.module_tick_schedule["m#1"], 0);
         assert_eq!(world.module_tick_schedule["m#2"], u64::MAX);
+    }
+}
+
+fn assert_scheduler_consistency_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

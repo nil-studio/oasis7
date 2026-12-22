@@ -95,7 +95,7 @@ pub(crate) fn validate_admission_with_registry(
             .current_agent_identity_with_revocation_state(registry, &old.agent_id)
             .ok_or("participant identity unavailable")?;
         let current_owner = world
-            .current_agent_owner_with_revocation_state(registry, &old.agent_id)
+            .current_participant_owner(registry, old)
             .ok_or("participant canonical owner unavailable")?;
         if old.owner_public_key != r.owner_public_key
             || identity.owner_binding != old.owner_binding

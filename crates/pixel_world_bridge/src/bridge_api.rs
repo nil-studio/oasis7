@@ -17,6 +17,10 @@ impl PixelWorldBridge {
             Ok(state) => state,
             Err(error) => return emit_fatal_payload(&error.as_string().unwrap_or_default()),
         };
+        let detected_backend = match canvas2d_backend::detect_canvas_backend(&canvas) {
+            Ok(mode) => mode,
+            Err(message) => return emit_fatal_payload(&message),
+        };
         let canvas_id = if canvas.id().is_empty() {
             let generated = "pixel-world-embedded-runtime-canvas".to_string();
             canvas.set_id(&generated);
@@ -28,13 +32,16 @@ impl PixelWorldBridge {
 
         let mount_result = BRIDGE_SHARED.with(|shared| {
             let mut shared = shared.borrow_mut();
-            if let Some(existing_selector) = &shared.canvas_selector
+            let active_backend = shared.backend_mode.unwrap_or(detected_backend);
+            if active_backend == canvas2d_backend::BackendMode::WebGl2
+                && let Some(existing_selector) = &shared.canvas_selector
                 && existing_selector != &canvas_selector
             {
                 return Err(format!(
                     "bevy runtime already bound to {existing_selector}, cannot rebind to {canvas_selector}"
                 ));
             }
+            shared.backend_mode = Some(active_backend);
             shared.canvas_selector = Some(canvas_selector.clone());
             shared.render_state = Some(parsed_state);
             shared.render_version += 1;
@@ -45,23 +52,35 @@ impl PixelWorldBridge {
             if should_boot {
                 shared.booted = true;
             }
-            Ok(should_boot)
+            Ok((should_boot, active_backend))
         });
 
-        let should_boot = match mount_result {
-            Ok(should_boot) => should_boot,
+        let (should_boot, active_backend) = match mount_result {
+            Ok(result) => result,
             Err(message) => return emit_fatal_payload(&message),
         };
 
         self.mounted = true;
 
-        if should_boot {
+        if active_backend == canvas2d_backend::BackendMode::WebGl2 && should_boot {
             boot_bevy_app(canvas_selector);
         }
 
-        let _ = emit_event_value(&json!({ "type": "canvas_ready" }));
+        let _ = emit_event_value(&json!({
+            "type": "canvas_ready",
+            "backend": active_backend.as_str(),
+        }));
         let _ = emit_camera_state(&CameraState::default());
-        status_value("ready")
+
+        if active_backend == canvas2d_backend::BackendMode::Canvas2d {
+            canvas2d_backend::boot_or_step();
+        }
+
+        js_value_from_serializable(&json!({
+            "status": "ready",
+            "backend": active_backend.as_str(),
+        }))
+        .unwrap_or_else(|_| status_value("ready"))
     }
 
     #[wasm_bindgen]
@@ -78,6 +97,7 @@ impl PixelWorldBridge {
             shared.render_state = Some(parsed_state);
             shared.render_version += 1;
         });
+        canvas2d_backend::step_if_active();
         status_value("ready")
     }
 
@@ -150,6 +170,7 @@ impl PixelWorldBridge {
             shared.hotspot_test_targets.clear();
             shared.location_test_targets.clear();
         });
+        canvas2d_backend::step_if_active();
         status_value("detached")
     }
 }

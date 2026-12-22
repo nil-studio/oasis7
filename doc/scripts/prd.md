@@ -188,7 +188,7 @@ PR 协同辅助工具（`scripts/pr-review-threads.py` 与 `scripts/governance/w
 - 系统设计依据：[PR 评审线程工具与单次静默 CI 等待器](design.md#pr-review-and-silent-ci-wait)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/pr-review-threads.py`](../../scripts/pr-review-threads.py)、[`scripts/governance/wait-pr-ci.py`](../../scripts/governance/wait-pr-ci.py)、[`scripts/tests/pr-review-threads.test.py`](../../scripts/tests/pr-review-threads.test.py)、[`scripts/governance/tests/wait-pr-ci.test.py`](../../scripts/governance/tests/wait-pr-ci.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@1d4ec695883a7d96207d470981c3196302350c27`；环境：Hosted Linux CI `baseline` / `workflow-governance` 单测与真实 GitHub PR 协同流水线；验收范围：评审线程只读完整分页查询与显式写后回读校验、`wait-pr-ci.py` 绑定指定 source HEAD 的静默等待、防标签空跑代签及 2048 字节结构化终态摘要预算（承接 `AC-18C/18D/18E`）
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（含 PR `#10513` 防止已跳过标签空跑工作流遮蔽 `required-gate` 回归复核）；环境：Hosted Linux CI `baseline` / `workflow-governance` 单测（`wait-pr-ci.test.py` 24 项用例与 `pr-review-threads.test.py`）及真实 GitHub PR 协同流水线；验收范围：评审线程只读完整分页查询与显式写后回读校验、`wait-pr-ci.py` 绑定指定 source HEAD 的静默等待、防标签空跑代签及 2048 字节结构化终态摘要预算（承接 `AC-18C/18D/18E`）
 - 剩余范围：无
 
 ### 资源清理接口

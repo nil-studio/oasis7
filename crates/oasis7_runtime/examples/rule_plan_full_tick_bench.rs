@@ -106,6 +106,22 @@ mod linux {
         ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
     }
 
+    fn thread_usage() -> [u64; 5] {
+        let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+        // SAFETY: getrusage writes a complete rusage on success. No read on failure.
+        let rc = unsafe { libc::getrusage(libc::RUSAGE_THREAD, usage.as_mut_ptr()) };
+        assert_eq!(rc, 0, "thread resource usage unavailable");
+        // SAFETY: the call above succeeded.
+        let usage = unsafe { usage.assume_init() };
+        [
+            thread_ns(),
+            usage.ru_nvcsw.try_into().expect("voluntary switches"),
+            usage.ru_nivcsw.try_into().expect("involuntary switches"),
+            usage.ru_minflt.try_into().expect("minor faults"),
+            usage.ru_majflt.try_into().expect("major faults"),
+        ]
+    }
+
     pub(super) fn run() {
         oasis7_wasm_executor::worker_bench::configure_benchmark_thread();
         if std::env::args()
@@ -121,11 +137,14 @@ mod linux {
         let mut args = std::env::args().skip(1);
         let mut out_path: Option<PathBuf> = None;
         let mut native_order = None;
+        let mut floor_tail = false;
         let mut cfg = RulePlanBenchRunConfig::default();
 
         while let Some(arg) = args.next() {
             match arg.as_str() {
-                "--native-tail-order" => {
+                "--native-tail-order" | "--native-floor-order" => {
+                    assert!(native_order.is_none(), "select a single native tail order");
+                    floor_tail = arg == "--native-floor-order";
                     native_order = Some(
                         args.next()
                             .expect("missing order")
@@ -185,8 +204,12 @@ mod linux {
         let rustc_ver = detect_rustc_version();
 
         if let Some(order) = native_order {
-            cfg.run_native_tail(&sealed, &worker_sha, &out, order, thread_ns)
-                .expect("native tail diagnostic");
+            if floor_tail {
+                cfg.run_native_floor_tail(&sealed, &worker_sha, &out, order, thread_usage)
+            } else {
+                cfg.run_native_tail(&sealed, &worker_sha, &out, order, thread_ns)
+            }
+            .expect("native tail diagnostic");
             return;
         }
         run_full_tick_rule_plan_benchmark_to_json(&sealed, &worker_sha, &rustc_ver, &out, cfg)

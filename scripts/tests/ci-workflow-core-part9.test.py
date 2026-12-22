@@ -258,7 +258,7 @@ def validate_private_image_build_routes(job, package_runtime, fixture_service=Fa
 
 def validate_package_runtime_leaf(leaf, build):
     assert ('FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:'
-            '3f6f8d4cdbf89ab1826de7b089d5cbe1c18a3e1b559612c48db5b20d032b7575 AS runtime-base\n') in leaf
+            'ff97610913643acc35ef33fa36ad75d615df2536abbb45609b80e86558b4610f AS runtime-base\n') in leaf
     assert 'FROM runtime-base AS rust-package-runtime\n' in leaf
     assert 'apt-get install -y --no-install-recommends netcat-openbsd' in leaf
     assert 'RUN --network=none python3 /opt/package-runtime-build/prepare.py install-python' in leaf
@@ -274,7 +274,7 @@ def validate_package_runtime_leaf(leaf, build):
 
 def validate_fixture_service_leaf(leaf, build):
     assert leaf.startswith('FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:'
-                           '3f6f8d4cdbf89ab1826de7b089d5cbe1c18a3e1b559612c48db5b20d032b7575\n')
+                           'ff97610913643acc35ef33fa36ad75d615df2536abbb45609b80e86558b4610f\n')
     for required in (
             'COPY docker/ci-base/workspace-support-fixture/service.py /opt/oasis7-support-fixture/service.py',
             'COPY crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py /opt/oasis7-support-fixture/fixture.py',
@@ -346,7 +346,7 @@ def validate_prebaked_oasis7_ci_base(dockerfile, build):
 
 class WorkflowCorePart9(unittest.TestCase):
     def assert_full_container_handoff(self, writer, candidate, producer):
-        pin = '3f6f8d4cdbf89ab1826de7b089d5cbe1c18a3e1b559612c48db5b20d032b7575'
+        pin = 'ff97610913643acc35ef33fa36ad75d615df2536abbb45609b80e86558b4610f'
         self.assertIn(f'ci-rust-full-regression@sha256:{pin}', writer)
         self.assertIn('    timeout-minutes: 210', writer)
         self.assertIn("--user 1001:1001 --init", writer)
@@ -794,7 +794,7 @@ class WorkflowCorePart9(unittest.TestCase):
         oss_leaf = ROOT / 'docker/ci-base/ecs-oss/Dockerfile'
         if oss_leaf.is_file():
             leaf = oss_leaf.read_text()
-            self.assertIn('FROM ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:01569aca627fa87abd908dd2c9a186d15f6eb5adc0aeea09aab3ec48626a6e7a AS api-base\n', leaf)
+            self.assertIn('FROM ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:c9fe8c11b6c71fb412eb649eb81b3f0a8c8668b2e21244a799ac21f3f4f10b7b AS api-base\n', leaf)
             self.assertIn('FROM api-base AS ecs-oss-publisher\n', leaf)
             self.assertIn('RUN --network=none python3 /opt/oss-build/prepare.py install /tmp/oss-distributions\n', leaf)
             self.assertIn('COPY --from=sdk-builder /opt/oasis7-oss /opt/oasis7-oss\n', leaf)
@@ -810,7 +810,7 @@ class WorkflowCorePart9(unittest.TestCase):
             package_build = (ROOT / 'docker/ci-base/package-runtime/build.sh').read_text()
             validate_package_runtime_leaf(leaf, package_build)
             for invalid_leaf, invalid_build in (
-                    (leaf.replace('3f6f8d4cdbf89ab1826de7b089d5cbe1c18a3e1b559612c48db5b20d032b7575', '0' * 64), package_build),
+                    (leaf.replace('ff97610913643acc35ef33fa36ad75d615df2536abbb45609b80e86558b4610f', '0' * 64), package_build),
                     (leaf.replace('RUN --network=none python3', 'RUN python3'), package_build),
                     (leaf.replace('--locked --offline', '--locked'), package_build),
                     (leaf, package_build.replace('--user 1001:1001', '--user 0:0')),
@@ -827,7 +827,7 @@ class WorkflowCorePart9(unittest.TestCase):
             service_build = (ROOT / 'docker/ci-base/workspace-support-fixture/build.sh').read_text()
             validate_fixture_service_leaf(leaf, service_build)
             for invalid_leaf, invalid_build in (
-                    (leaf.replace('3f6f8d4cdbf89ab1826de7b089d5cbe1c18a3e1b559612c48db5b20d032b7575', '0' * 64), service_build),
+                    (leaf.replace('ff97610913643acc35ef33fa36ad75d615df2536abbb45609b80e86558b4610f', '0' * 64), service_build),
                     (leaf.replace('USER 0:1001', 'USER 0:0'), service_build),
                     (leaf, service_build.replace('--network none', '--network bridge')),
                     (leaf, service_build.replace('--cap-drop ALL', '--privileged')),

@@ -513,6 +513,29 @@ describe("pixel world host", () => {
     }));
   }, HEAVY_UI_TEST_TIMEOUT_MS);
 
+  it("mounts the Rust WASM runtime via Canvas2D fallback when WebGL2 is unavailable but 2D canvas is supported", async () => {
+    useTestRustRenderState();
+    const mock2d = { fillRect: vi.fn(), clearRect: vi.fn() };
+    testHarness.canvasContextSpy.mockImplementation((kind) => (kind === "2d" ? mock2d : null));
+
+    try {
+      const { core } = await renderPixelWorldHost();
+
+      await waitFor(() => {
+        expect(document.querySelector("[data-renderer-ready='true']")).not.toBeNull();
+      });
+
+      expect(runtimeMock.mountCalls).toBe(1);
+      expect(document.querySelector("#pixel-world-embedded-runtime-canvas")).not.toBeNull();
+      expect(core.state.pixelWorldRuntimeStatus).toBe("ready");
+      expect(core.state.pixelWorldFatal).toBeNull();
+      const cinematicButton = screen.getByRole("button", { name: /^Cinematic View$/i });
+      expect(cinematicButton).not.toBeDisabled();
+    } finally {
+      testHarness.canvasContextSpy.mockReturnValue({});
+    }
+  }, HEAVY_UI_TEST_TIMEOUT_MS);
+
   it("fails closed before bridge mount when the canvas cannot create a WebGL2 surface", async () => {
     useTestRustRenderState();
     testHarness.canvasContextSpy.mockReturnValue(null);

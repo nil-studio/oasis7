@@ -457,7 +457,7 @@ class Contracts(unittest.TestCase):
         if '    container:' in header:
             expected += ("      packages: read\n"
                 "    container:\n"
-                "      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:de16fd836b1b47fa039e60c84db2853537f0d6328921e8282447d2f5018831b5\n"
+                "      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:4c433b3d815e5c1b05f2cc2b2eb49394f883035b18d4b236e1ae6b8cf5e91c00\n"
                 "      credentials:\n        username: ${{ github.actor }}\n        password: ${{ github.token }}\n"
                 "      options: --user 1001:1001 --init\n")
             preflight = ('      - name: Verify the preinstalled admission shell\n'
@@ -684,7 +684,7 @@ class Contracts(unittest.TestCase):
         storage = acceptance.artifacts.build_variants('storage')
         self.assertEqual(storage[:-1], formal)
         self.assertEqual(storage[-1][0], 'storage-libs')
-        for package in ('oasis7_cas', 'oasis7_formal_protocol', 'oasis7_runtime', 'oasis7_world_service', 'oasis7_world_state', 'oasis7_world_incremental', 'oasis7_world_projection'):
+        for package in ('oasis7_cas', 'oasis7_formal_protocol', 'oasis7_runtime', 'oasis7_world_service', 'oasis7_world_state', 'oasis7_world_state_control', 'oasis7_world_incremental', 'oasis7_world_projection'):
             self.assertIn(package, storage[-1][1])
 
     def test_units_are_nonempty_actual_tests_and_exclude_ignored(self):

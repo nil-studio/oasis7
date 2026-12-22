@@ -227,3 +227,52 @@ fn assert_participant_owner_compat_err<T, E: std::fmt::Debug>(
         "{context}: empty error debug"
     );
 }
+
+#[test]
+fn formal_owner_control_requires_a_separately_pinned_exact_current_anchor() {
+    let mut request = request();
+    request.response_profile = Some(ParticipantOwnerViewProfileV1::OwnerControlV1);
+    let mut response = control();
+    let expected = crate::world_service::FormalReadAnchorRefV1 {
+        position: 1,
+        record_id: "01".repeat(32),
+        active_authority_id: "02".repeat(32),
+    };
+    response
+        .version
+        .commit
+        .execution_block_hash
+        .clone_from(&expected.record_id);
+    response.validate(&request).unwrap();
+    assert!(response.validate_formal(&request, &expected).is_err());
+    request.read.request.formal_anchor = Some(expected.clone());
+    assert!(response.validate(&request).is_err());
+    response.validate_formal(&request, &expected).unwrap();
+    for field in 0..12 {
+        let mut q = request.clone();
+        let mut r = response.clone();
+        match field {
+            0 => {
+                q.read
+                    .request
+                    .formal_anchor
+                    .as_mut()
+                    .unwrap()
+                    .active_authority_id = "03".repeat(32)
+            }
+            1 => q.read.request.min_commit = Some(r.version.commit.clone()),
+            2 => q.read.request.fixed_commit = Some(r.version.commit.clone()),
+            3 => q.read.request.observation_nonce = None,
+            4 => q.admission.request.account_id = "other".into(),
+            5 => q.admission.request.branch_id = "other".into(),
+            6 => r.version.commit.position += 1,
+            7 => r.version.commit.execution_block_hash = "04".repeat(32),
+            8 => r.logical_tick = q.admission.request.valid_until_tick.0 + 1,
+            9 => r.view.canonical_agent_owner.public_key = "05".repeat(32),
+            10 => q.response_profile = Some(ParticipantOwnerViewProfileV1::OwnerSetupV1),
+            _ => r.view.canonical_agent_owner.agent_id = "other".into(),
+        }
+        refresh(&mut r);
+        assert!(r.validate_formal(&q, &expected).is_err(), "field {field}");
+    }
+}

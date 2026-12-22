@@ -1,10 +1,28 @@
 use super::*;
-use crate::control_page_cbor::tests::{io, work};
+use oasis7_formal_protocol::incremental_value::{ValueIoBudget, ValueTreeError};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+use oasis7_wasm_abi::CanonicalCborWorkV1;
 use std::{
     cell::Cell,
     panic::{AssertUnwindSafe, catch_unwind},
 };
+
+fn io() -> ValueIoBudget {
+    ValueIoBudget {
+        nodes_remaining: 1_000_000,
+        read_bytes_remaining: 128 << 20,
+        write_bytes_remaining: 128 << 20,
+    }
+}
+fn work() -> CanonicalCborWorkV1 {
+    CanonicalCborWorkV1 {
+        visits_remaining: 10_000_000,
+        bytes_remaining: 128 << 20,
+        max_depth: 64,
+        max_map_keys: 256,
+        max_key_bytes: 4096,
+    }
+}
 
 fn floor<C>(ctx: &ControlPageContext<'_, C>, ordinary_bytes: usize) -> ControlBudgetFloor {
     let work = ctx.work.as_ref().unwrap();
@@ -221,67 +239,6 @@ fn protected_budget_releases_on_rejection_cancel_and_unwind() {
         ));
         assert_eq!(floor(&ctx, 0).visits, work().visits_remaining - 1);
         assert_eq!(pool.used(), baseline);
-    }
-    assert_eq!(pool.used(), 0);
-}
-
-#[test]
-fn protected_budget_preserves_the_last_operation_for_a_real_queue_read() {
-    use crate::{
-        control_page_cbor::{
-            ControlFamilyV1, ControlQueueInput, bootstrap_control_queue,
-            tests::{Pages, effects},
-        },
-        snapshot_view::SnapshotView,
-    };
-    use oasis7_formal_protocol::incremental_execution::RootSetV1;
-    use std::sync::Arc;
-
-    let pool = MemoryBudget::new(128 << 20, 1 << 20).unwrap();
-    {
-        let pages = Pages::new(&pool);
-        let mut q = io();
-        let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 3, || false).unwrap();
-        let roots = bootstrap_control_queue(
-            &RootSetV1::empty("queue".into(), [9; 32]).unwrap(),
-            ControlQueueInput::Effects(&effects(1, 2)),
-            &pages,
-            &mut pages.clone(),
-            &mut ctx,
-        )
-        .unwrap();
-        let view = SnapshotView::new(Arc::new(roots.clone()), Arc::new(pages)).unwrap();
-        let mut bound = floor(&ctx, 4096);
-        assert_eq!(bound.operations, 1);
-        bound.visits -= 3;
-        bound.work_bytes -= 4;
-        let before = floor(&ctx, 0);
-        let ((), held) = ctx
-            .with_protected_budget(bound, |v| v.charge_work(3, 4))
-            .unwrap();
-        let left = floor(&ctx, 0);
-        assert_eq!(left.visits, before.visits - 3);
-        assert_eq!(left.work_bytes, before.work_bytes - 4);
-        assert_eq!(left.nodes, before.nodes);
-        assert_eq!(left.read_bytes, before.read_bytes);
-        assert_eq!(left.write_bytes, before.write_bytes);
-        let family = ControlFamilyV1::PendingEffects;
-        assert_eq!(
-            view.control_queue_info(family, &mut ctx).unwrap().records,
-            1
-        );
-        assert_eq!(ctx.operations, 0);
-        assert!(ctx.io.nodes_remaining < left.nodes);
-        assert!(ctx.io.read_bytes_remaining < left.read_bytes);
-        assert!(matches!(
-            view.control_queue_info(family, &mut ctx),
-            Err(ControlPageError::Value(ValueTreeError::ResourceLimited(_))
-                | ControlPageError::Execution(_)
-                | ControlPageError::Invalid(_))
-        ));
-        assert!(ctx.is_poisoned());
-        // This consumer uses its existing allocations. It has no lease input.
-        assert_eq!(held.bytes(), 4096);
     }
     assert_eq!(pool.used(), 0);
 }

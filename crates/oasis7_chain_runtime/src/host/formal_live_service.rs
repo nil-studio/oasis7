@@ -55,6 +55,8 @@ mod tests;
 mod payload_authority;
 use payload_authority::validate_payload;
 
+#[path = "formal_live_participant_owner.rs"]
+mod participant_owner;
 #[path = "formal_live_participant.rs"]
 mod participant;
 #[path = "formal_live_participant_issuer.rs"]
@@ -494,6 +496,7 @@ impl FormalLiveService {
             ("GET", SERVICE_READINESS_PATH) => self.handle_health(),
             ("GET", CHAIN_STATUS_PATH) => self.handle_status(),
             ("POST", CHAIN_STATUS_PATH) => http::handle_status_observation(self, body),
+            ("POST", participant_owner::PARTICIPANT_OWNER_VIEW_PATH) => self.handle_participant_owner(body),
             ("POST", VIEW_PATH) => self.handle_view(body),
             ("POST", participant::FORMAL_PARTICIPANT_PATH) => self.handle_participant(body),
             ("POST", issuer::PIN_PATH | issuer::SEAL_PATH | issuer::QUALIFY_PATH) => {
@@ -501,6 +504,7 @@ impl FormalLiveService {
             }
             ("POST", SUBMIT_PATH) => self.handle_submit(body),
             ("POST", LOOKUP_PATH) => self.handle_lookup(body),
+            ("POST", business_service::REGISTRATION_LOOKUP_PATH) => self.handle_registration_lookup(body),
             ("POST", CHANGES_PATH) => self.handle_changes(body),
             (
                 "POST",

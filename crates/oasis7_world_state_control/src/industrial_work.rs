@@ -1,6 +1,10 @@
 //! Canonical industrial escrow helpers. Callers prepare on a private state clone;
 //! authorization, finality evidence and aggregate ledger debit share its commit.
-use super::invalid;
+fn invalid(reason: impl Into<String>) -> WorldError {
+    WorldError::ResourceBalanceInvalid {
+        reason: reason.into(),
+    }
+}
 use crate::WorldError;
 use oasis7_agent_api::world_action::*;
 use serde::Serialize;

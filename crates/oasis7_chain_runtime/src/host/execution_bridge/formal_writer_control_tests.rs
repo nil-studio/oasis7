@@ -128,12 +128,23 @@ fn fixture(
     parent: &VerifiedFormalReadAnchorV1,
     proofs: &[ControlProofV1],
 ) -> (Published, VerifiedFormalCommitV1) {
+    fixture_after(original, parent, proofs, 0)
+}
+
+// Build all signed operations from the untouched origin. Only the new
+// events belong to this record, while its Journal contains the full prefix.
+fn fixture_after(
+    original: &World,
+    parent: &VerifiedFormalReadAnchorV1,
+    proofs: &[ControlProofV1],
+    prefix: usize,
+) -> (Published, VerifiedFormalCommitV1) {
     let run = DetachedControlJournal::stage(original, proofs).unwrap();
     let (_, _, template) = fixtures::actual_world_successor_fixture(parent, original.clone());
     let frozen = template.decision.frozen;
     let mut record = template.decision.record;
     let journal = run.journal();
-    let events = &journal.events[original.journal().events.len()..];
+    let events = &journal.events[original.journal().events.len() + prefix..];
     record.event_root = blake3_hex(&to_cbor(events).unwrap());
     record.after_state_root = run.after_state_root().unwrap();
     record
@@ -226,7 +237,14 @@ fn private_recovery_replays_only_the_independently_pinned_successor() {
         );
         drop(stored);
         // Discard both the prepared World and its return value before lookup.
-        let restored = recover(&root, &world, &origin, &head).unwrap();
+        let recovered = recover(&root, &world, &origin, &head).unwrap();
+        for (i, proof) in proofs[..count].iter().enumerate() {
+            let receipt = recovered.receipt(proof, &digest).unwrap();
+            assert_eq!(receipt.commit, head.head());
+            assert_eq!(receipt.outcome.generation, i as u64);
+            assert_eq!(receipt.position, recovered.run.positions()[i]);
+        }
+        let restored = recovered.run;
         assert_eq!(restored.positions().len(), count);
         assert_eq!(restored.original(&proofs[0]).unwrap().generation, 0);
         if count == 1 {
@@ -321,4 +339,156 @@ fn assert_formal_writer_control_err<T, E: std::fmt::Debug>(
         !format!("{err:?}").is_empty(),
         "{context}: empty error debug"
     );
+}
+
+#[test]
+fn separate_publications_recover_the_exact_command_position_only_after_durable_readback() {
+    let (world, origin, commands) = registered();
+    let root = directory();
+    let (grant, first) = fixture(&world, &origin, &commands[..1]);
+    let granted = origin
+        .after_verified_commit(origin.authority().clone(), first.clone())
+        .unwrap();
+    let (handover, last) = fixture_after(&world, &granted, &commands, 1);
+    let open = || recover(&root, &world, &origin, &last);
+    let first_digest = publish(&root, &grant, &first).unwrap();
+    assert_formal_writer_control_err(&open(), "qualified tail absent on disk");
+    let early = recover(&root, &world, &origin, &first).unwrap();
+    assert_formal_writer_control_err(
+        &early.receipt(&commands[1], &first_digest),
+        "handover not yet published",
+    );
+    drop(early);
+    let last_digest = publish(&root, &handover, &last).unwrap();
+    drop(handover);
+    let run = open().unwrap();
+    let a = run.receipt(&commands[0], &last_digest).unwrap();
+    let b = run.receipt(&commands[1], &last_digest).unwrap();
+    assert_eq!(a.commit, first.head());
+    assert_eq!(b.commit, last.head());
+    assert_eq!(a.position.next_root, b.position.previous_root);
+    assert_eq!(a.outcome.generation, 0);
+    assert_eq!(b.outcome.generation, 1);
+    assert_formal_writer_control_err(
+        &run.receipt(&commands[1], &first_digest),
+        "stale proof digest",
+    );
+    let mut unsigned = commands[1].clone();
+    unsigned.fresh_issuer_signature = None;
+    assert_formal_writer_control_err(&run.receipt(&unsigned, &last_digest), "missing issuer");
+    drop(run);
+    let retry = open().unwrap().receipt(&commands[1], &last_digest).unwrap();
+    assert_eq!(retry.position, b.position);
+    assert_eq!(retry.outcome, b.outcome);
+    assert_eq!(retry.commit, b.commit);
+
+    // A valid but different first publication cannot replace the predecessor
+    // even though both operations carry correct signatures.
+    let (both, fork) = fixture(&world, &origin, &commands);
+    publish(&root, &both, &fork).unwrap();
+    assert_formal_writer_control_err(&open(), "valid competing prefix");
+    publish(&root, &grant, &first).unwrap();
+    let path = root
+        .join("published")
+        .join(format!("{:020}.cbor", first.record().position));
+    let mut damaged = grant;
+    damaged.proof.primary_complete.signature_hex = "00".repeat(64);
+    durable_transaction::write_private_file_durable(&path, &to_cbor(&damaged).unwrap()).unwrap();
+    assert_formal_writer_control_err(&open(), "invalid intermediate proof");
+    std::fs::remove_file(&path).unwrap();
+    assert_formal_writer_control_err(&open(), "missing intermediate publication");
+    assert!(
+        world
+            .capability_revocation_state()
+            .participant_controls
+            .is_empty()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn locked_writer_rehearses_real_signed_commands_without_publishing_or_issuing_receipts() {
+    use super::super::tests::endpoint;
+    use oasis7_distfs::controlled_authority::replicated_protocol::EndpointRole;
+    let (world, origin, commands) = registered();
+    let root = directory();
+    let open = || {
+        FormalWriter::open(
+            root.clone(),
+            fixtures::key(4),
+            ReleaseSecurityPolicy::default(),
+            world.clone(),
+            origin.clone(),
+            endpoint(&origin, EndpointRole::Primary, false),
+            endpoint(&origin, EndpointRole::Replica, false),
+        )
+    };
+    let mut writer = open().unwrap();
+    assert_formal_writer_control_err(&open(), "concurrent writer");
+    let (stored, head) = fixture(&world, &origin, &commands);
+    let preview = writer.preview_control_commands(&commands).unwrap();
+    assert_eq!(preview.parent, origin.head().head());
+    assert_eq!(
+        preview.journal_root,
+        head.record().artifact_roots[&ArtifactRole::Journal]
+    );
+    assert_eq!(preview.after_state_root, head.record().after_state_root);
+    assert_eq!(preview.event_root, head.record().event_root);
+    assert_eq!(writer.world().snapshot(), world.snapshot());
+    assert_eq!(writer.world().journal(), world.journal());
+    assert!(
+        std::fs::read_dir(root.join("published"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+    assert_formal_writer_control_err(
+        &writer.participant_control_receipt(&world, &origin, &commands[0]),
+        "preview cannot release committed grant",
+    );
+    let mut changed = commands.clone();
+    changed[1].fresh_issuer_signature = None;
+    assert_formal_writer_control_err(
+        &writer.preview_control_commands(&changed),
+        "unauthenticated handover",
+    );
+    // Busy-state fixture only. This synthetic request can never be resumed.
+    writer.pending = Some(Pending {
+        schema_version: 1,
+        original: stored
+            .candidate
+            .frozen
+            .as_ref()
+            .unwrap()
+            .reservation
+            .clone(),
+        material: stored.candidate.material.clone(),
+        candidate: None,
+        frozen_certificate: None,
+    });
+    assert_formal_writer_control_err(
+        &writer.preview_control_commands(&commands),
+        "pending original",
+    );
+    writer.pending = None;
+    writer.poisoned = true;
+    assert_formal_writer_control_err(
+        &writer.preview_control_commands(&commands),
+        "uncertain writer",
+    );
+    assert_formal_writer_control_err(
+        &writer.participant_control_receipt(&world, &origin, &commands[1]),
+        "uncertain receipt",
+    );
+    drop(writer);
+    let mut reopened = open().unwrap();
+    assert_eq!(
+        reopened
+            .preview_control_commands(&commands)
+            .unwrap()
+            .event_root,
+        preview.event_root
+    );
+    drop(reopened);
+    std::fs::remove_dir_all(root).unwrap();
 }

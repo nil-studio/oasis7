@@ -26,25 +26,23 @@ fn typed_rotation_queue_bounds_include_inflight_and_stop_cleans_replies() {
     let inflight = queue.inner.lock().unwrap().jobs.pop_front().unwrap();
     assert_eq!(inflight.body, RotationBody::Admitted(body()));
     let (tx, _) = mpsc::channel();
-    assert!(
-        queue
-            .enqueue(body(), deadline, Arc::new(AtomicBool::new(false)), tx)
-            .is_err()
+    assert_rotation_err(
+        &queue.enqueue(body(), deadline, Arc::new(AtomicBool::new(false)), tx),
+        "queue .enqueue(body(), deadline, Arc::new(AtomicBool::new(false)), tx)",
     );
     queue.close();
     assert!(!inflight.live());
     assert_eq!(queue.outstanding.load(Ordering::Acquire), 1);
     drop(inflight);
     for rx in replies {
-        assert!(rx.recv().unwrap().is_err());
+        assert_rotation_err(&rx.recv().unwrap(), "rx.recv().unwrap()");
     }
     assert_eq!(queue.outstanding.load(Ordering::Acquire), 0);
     queue.open().unwrap();
     let (tx, _) = mpsc::channel();
-    assert!(
-        queue
-            .enqueue(body(), Instant::now(), Arc::new(AtomicBool::new(false)), tx)
-            .is_err()
+    assert_rotation_err(
+        &queue.enqueue(body(), Instant::now(), Arc::new(AtomicBool::new(false)), tx),
+        "queue .enqueue(body(), Instant::now(), Arc::new(AtomicBool::new(false...",
     );
     queue.close();
 }
@@ -88,7 +86,7 @@ fn conflicting_original_rotation_is_rejected_before_provider_without_stopping_qu
             .unwrap();
         let mut rejected = queue.inner.lock().unwrap().jobs.pop_front().unwrap();
         assert!(rejected.reject_conflicting_archive(Some(&archive), None));
-        assert!(rx.recv().unwrap().is_err());
+        assert_rotation_err(&rx.recv().unwrap(), "rx.recv().unwrap()");
         drop(rejected);
         // The same production rejection seam keeps admission open and the
         // exact original request eligible. No provider call is made here.
@@ -148,23 +146,25 @@ fn mixed_source_requests_share_capacity_and_inflight_stop_cancellation() {
         replies.push(rx);
     }
     let (tx, _) = mpsc::channel();
-    assert!(
-        queue
-            .enqueue_job(
-                RotationBody::Bootstrap(bootstrap_body()),
-                deadline,
-                Arc::new(AtomicBool::new(false)),
-                RotationReply::Bootstrap(tx)
-            )
-            .is_err()
+    assert_rotation_err(
+        &queue.enqueue_job(
+            RotationBody::Bootstrap(bootstrap_body()),
+            deadline,
+            Arc::new(AtomicBool::new(false)),
+            RotationReply::Bootstrap(tx),
+        ),
+        "queue .enqueue_job( RotationBody::Bootstrap(bootstrap_body()), deadli...",
     );
     queue.close();
     assert!(!inflight.live());
     assert_eq!(queue.outstanding.load(Ordering::Acquire), 1);
     drop(inflight);
-    assert!(bootstrap_rx.recv().unwrap().is_err());
+    assert_rotation_err(
+        &bootstrap_rx.recv().unwrap(),
+        "bootstrap_rx.recv().unwrap()",
+    );
     for rx in replies {
-        assert!(rx.recv().unwrap().is_err());
+        assert_rotation_err(&rx.recv().unwrap(), "rx.recv().unwrap()");
     }
     assert_eq!(queue.outstanding.load(Ordering::Acquire), 0);
 }
@@ -200,7 +200,7 @@ fn bootstrap_rotation_id_conflicts_with_admitted_archive_before_signing() {
         .unwrap();
     let mut job = queue.inner.lock().unwrap().jobs.pop_front().unwrap();
     assert!(job.reject_conflicting_archive(Some(&archive), None));
-    assert!(rx.recv().unwrap().is_err());
+    assert_rotation_err(&rx.recv().unwrap(), "rx.recv().unwrap()");
     assert!(job.live());
     drop(job);
     queue.close();
@@ -234,7 +234,7 @@ fn bootstrap_archive_preserves_original_source_and_rejects_cross_source_id() {
         .unwrap();
     let mut admitted = queue.inner.lock().unwrap().jobs.pop_front().unwrap();
     assert!(admitted.reject_conflicting_archive(None, Some(&archive)));
-    assert!(rx.recv().unwrap().is_err());
+    assert_rotation_err(&rx.recv().unwrap(), "rx.recv().unwrap()");
     drop(admitted);
     for changed in [false, true] {
         let mut b = original.clone();
@@ -256,10 +256,23 @@ fn bootstrap_archive_preserves_original_source_and_rejects_cross_source_id() {
             changed
         );
         if changed {
-            assert!(rx.recv().unwrap().is_err());
+            assert_rotation_err(&rx.recv().unwrap(), "rx.recv().unwrap()");
         }
         assert!(job.live());
         drop(job);
     }
     queue.close();
+}
+
+fn assert_rotation_err<T, E: std::fmt::Debug>(result: &std::result::Result<T, E>, context: &str) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

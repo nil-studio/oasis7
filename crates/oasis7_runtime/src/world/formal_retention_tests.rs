@@ -51,7 +51,8 @@ fn persist_retention_delta(nodes: &SharedMemoryNodes, plan: &FormalWorldRetentio
 
 fn attach_test_parent(world: &mut World, nodes: Arc<dyn BusinessIndexNodeReader + Send + Sync>) {
     let snapshot_cbor = serde_cbor::to_vec(&world.snapshot()).unwrap();
-    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&snapshot_cbor);
+    let parent =
+        crate::world::formal_parent_test_support::verified_parent_for_snapshot(&snapshot_cbor);
     world.attach_verified_formal_history(parent, nodes).unwrap();
 }
 
@@ -115,7 +116,10 @@ fn formal_history_initialization_rejects_existing_archive_obligations() {
         .state
         .agent_intent_ledger
         .insert("intent".into(), intent("intent", "completed", None));
-    assert!(world.initialize_empty_formal_history().is_err());
+    assert_formal_retention_err(
+        &world.initialize_empty_formal_history(),
+        "world.initialize_empty_formal_history()",
+    );
     assert!(world.state.retained_history_root.is_none());
 }
 
@@ -155,8 +159,14 @@ fn staged_empty_history_proves_absence_but_cannot_plan_or_restore_qualified_line
             .contains("not a qualified")
     );
     let mut restored = World::from_snapshot(world.snapshot(), world.journal().clone()).unwrap();
-    assert!(restored.read_retained_world_service_result(&key).is_err());
-    assert!(restored.inherit_formal_history_reader(&world).is_err());
+    assert_formal_retention_err(
+        &restored.read_retained_world_service_result(&key),
+        "restored.read_retained_world_service_result(&key)",
+    );
+    assert_formal_retention_err(
+        &restored.inherit_formal_history_reader(&world),
+        "restored.inherit_formal_history_reader(&world)",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -180,7 +190,8 @@ fn retained_reads_fail_closed_without_cas_and_inherit_only_matching_view() {
     ));
 
     let snapshot_cbor = serde_cbor::to_vec(&source.snapshot()).unwrap();
-    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&snapshot_cbor);
+    let parent =
+        crate::world::formal_parent_test_support::verified_parent_for_snapshot(&snapshot_cbor);
     source
         .attach_verified_formal_history(parent, Arc::new(EmptyNodes))
         .unwrap();
@@ -198,10 +209,9 @@ fn retained_reads_fail_closed_without_cas_and_inherit_only_matching_view() {
     );
 
     let mut mismatched_target = World::new();
-    assert!(
-        mismatched_target
-            .inherit_formal_history_reader(&source)
-            .is_err()
+    assert_formal_retention_err(
+        &mismatched_target.inherit_formal_history_reader(&source),
+        "mismatched_target .inherit_formal_history_reader(&source)",
     );
 }
 
@@ -233,16 +243,16 @@ fn immutable_archive_keys_cannot_be_rewritten_with_different_data() {
         first,
     )
     .unwrap();
-    assert!(
-        stage_immutable_leaf(
+    assert_formal_retention_err(
+        &stage_immutable_leaf(
             &parent,
             &EmptyNodes,
             &mut staged,
             "agent-intent",
             "intent-1",
             changed,
-        )
-        .is_err()
+        ),
+        "stage_immutable_leaf( &parent, &EmptyNodes, &mut staged, \"agent-inte...",
     );
 }
 
@@ -323,16 +333,14 @@ fn only_unreferenced_terminal_intents_are_candidates() {
         "open-effect".into(),
         intent("open-effect", "completed", Some("effect")),
     );
-    world
-        .pending_effects
-        .push_back(crate::EffectIntent {
-            birth_era: None,
-            intent_id: "effect".into(),
-            kind: "test".into(),
-            params: serde_json::Value::Null,
-            cap_ref: "cap".into(),
-            origin: crate::EffectOrigin::System,
-        });
+    world.pending_effects.push_back(crate::EffectIntent {
+        birth_era: None,
+        intent_id: "effect".into(),
+        kind: "test".into(),
+        params: serde_json::Value::Null,
+        cap_ref: "cap".into(),
+        origin: crate::EffectOrigin::System,
+    });
 
     let candidates = agent_intent_candidates(&world).unwrap();
     assert_eq!(
@@ -469,7 +477,8 @@ fn retention_pruning_refreshes_authorization_root_and_restores_snapshot() {
 
     let snapshot_before = world.snapshot();
     let snapshot_bytes = serde_cbor::to_vec(&snapshot_before).unwrap();
-    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&snapshot_bytes);
+    let parent =
+        crate::world::formal_parent_test_support::verified_parent_for_snapshot(&snapshot_bytes);
     world
         .attach_verified_formal_history(parent, Arc::new(EmptyNodes))
         .unwrap();
@@ -526,15 +535,15 @@ fn capability_nonce_candidates_require_receipt_and_effect_closure() {
     .unwrap();
     let mut aliased_receipt = receipt.clone();
     aliased_receipt.authorization_nonce_key_hash = Some("b".repeat(64));
-    assert!(
-        RetainedCapabilityNonceV1 {
+    assert_formal_retention_err(
+        &RetainedCapabilityNonceV1 {
             nonce_key: nonce_key.clone(),
             record: record.clone(),
             receipt: aliased_receipt,
             invocation_contexts: retained_invocation_context(),
         }
-        .validate()
-        .is_err()
+        .validate(),
+        "RetainedCapabilityNonceV1 { nonce_key: nonce_key.clone(), record: rec...",
     );
     let mut world = World::new();
     assert!(capability_nonce_is_closed(
@@ -702,7 +711,10 @@ fn journal_archive_is_exact_repeatable_and_fails_closed_on_missing_or_corrupt_ca
 
     let mut restored_corrupt = World::from_snapshot(snapshot, hot_journal).unwrap();
     attach_test_parent(&mut restored_corrupt, Arc::new(CorruptNodes));
-    assert!(restored_corrupt.read_retained_journal_event(0, 1).is_err());
+    assert_formal_retention_err(
+        &restored_corrupt.read_retained_journal_event(0, 1),
+        "restored_corrupt.read_retained_journal_event(0, 1)",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -723,7 +735,10 @@ fn formal_journal_cursor_derives_rollover_era_and_rejects_saturation() {
     world.journal.events = [1, 2].into_iter().map(synthetic_journal_event).collect();
     world.next_event_id = 3;
     world.next_event_id_era = u64::MAX;
-    assert!(world.formal_journal_event_cursors().is_err());
+    assert_formal_retention_err(
+        &world.formal_journal_event_cursors(),
+        "world.formal_journal_event_cursors()",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -778,3 +793,19 @@ mod successor_tick_tests;
 
 #[path = "formal_retention_overlay_prefetch_tests.rs"]
 mod overlay_prefetch_tests;
+
+fn assert_formal_retention_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

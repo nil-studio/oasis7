@@ -54,27 +54,45 @@ fn rollback_sign_request_roundtrips_and_preserves_payload_bytes() {
 #[test]
 fn request_frame_rejects_unknown_and_duplicate_fields() {
     let unknown = br#"{"schema_version":"oasis7.local_signer_ipc.v1","command":"doctor","installation_id":"install-01","extra":true}"#;
-    assert!(read_request_frame(&mut Cursor::new(frame_json(unknown))).is_err());
+    assert_signer_frame_err(
+        &read_request_frame(&mut Cursor::new(frame_json(unknown))),
+        "read_request_frame(&mut Cursor::new(frame_json(unknown)))",
+    );
 
     let duplicate = br#"{"schema_version":"oasis7.local_signer_ipc.v1","schema_version":"oasis7.local_signer_ipc.v1","command":"doctor","installation_id":"install-01"}"#;
-    assert!(read_request_frame(&mut Cursor::new(frame_json(duplicate))).is_err());
+    assert_signer_frame_err(
+        &read_request_frame(&mut Cursor::new(frame_json(duplicate))),
+        "read_request_frame(&mut Cursor::new(frame_json(duplicate)))",
+    );
 }
 
 #[test]
 fn request_frame_rejects_truncated_trailing_and_oversized_input() {
     let mut truncated_header = Cursor::new([0_u8, 0, 0]);
-    assert!(read_request_frame(&mut truncated_header).is_err());
+    assert_signer_frame_err(
+        &read_request_frame(&mut truncated_header),
+        "read_request_frame(&mut truncated_header)",
+    );
 
     let mut truncated_body = Cursor::new([0_u8, 0, 0, 4, b'{', b'}']);
-    assert!(read_request_frame(&mut truncated_body).is_err());
+    assert_signer_frame_err(
+        &read_request_frame(&mut truncated_body),
+        "read_request_frame(&mut truncated_body)",
+    );
 
     let doctor = br#"{"schema_version":"oasis7.local_signer_ipc.v1","command":"doctor","installation_id":"install-01"}"#;
     let mut with_trailing = frame_json(doctor);
     with_trailing.push(0);
-    assert!(read_request_frame(&mut Cursor::new(with_trailing)).is_err());
+    assert_signer_frame_err(
+        &read_request_frame(&mut Cursor::new(with_trailing)),
+        "read_request_frame(&mut Cursor::new(with_trailing))",
+    );
 
     let oversized = (u32::try_from(MAX_FRAME_BYTES + 1).expect("frame cap fits u32")).to_be_bytes();
-    assert!(read_request_frame(&mut Cursor::new(oversized)).is_err());
+    assert_signer_frame_err(
+        &read_request_frame(&mut Cursor::new(oversized)),
+        "read_request_frame(&mut Cursor::new(oversized))",
+    );
 }
 
 #[test]
@@ -83,9 +101,31 @@ fn request_frame_enforces_metadata_limit_separately_from_payload_limit() {
         "{{\"schema_version\":\"oasis7.local_signer_ipc.v1\",\"command\":\"doctor\",\"installation_id\":\"{}\"}}",
         "x".repeat(MAX_METADATA_BYTES)
     );
-    assert!(read_request_frame(&mut Cursor::new(frame_json(huge_metadata.as_bytes()))).is_err());
+    assert_signer_frame_err(
+        &read_request_frame(&mut Cursor::new(frame_json(huge_metadata.as_bytes()))),
+        "read_request_frame(&mut Cursor::new(frame_json(huge_metadata.as_bytes...",
+    );
 
     let too_large_payload = vec![b'x'; 16 * 1024 * 1024 + 1];
     let request = rollback_request(&too_large_payload);
-    assert!(encode_request_frame(&request).is_err());
+    assert_signer_frame_err(
+        &encode_request_frame(&request),
+        "encode_request_frame(&request)",
+    );
+}
+
+fn assert_signer_frame_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
