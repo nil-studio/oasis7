@@ -421,6 +421,8 @@ class ThreeTierGovernanceReportTests(unittest.TestCase):
         self.assertTrue(report["ok"], report["blocking_findings"])
         self.assertEqual(report["layer2_design_and_trace"]["deterministic_trace_errors_count"], 0)
         self.assertEqual(report["layer2_design_and_trace"]["orphan_product_trace_ids"], [])
+        self.assertEqual(report["layer2_design_and_trace"]["orphan_professional_trace_ids"], [])
+        self.assertEqual(report["layer2_design_and_trace"]["professional_to_layer2_coverage_pct"], 100.0)
         self.assertEqual(report["layer3_execution_and_code"]["unmapped_crates"], [])
         self.assertEqual(report["layer3_execution_and_code"]["rust_hygiene_violations_count"], 0)
         self.assertGreaterEqual(report["layer1_product"]["impl_status_cards_total"], 290)
@@ -915,6 +917,82 @@ class ThreeTierGovernanceReportTests(unittest.TestCase):
             self.assertEqual(unlogged["card_title"], "REQ-LEAF-001")
             self.assertEqual(unlogged["path"], "doc/product/demo/leaf.prd.md")
             self.assertEqual([p["number"] for p in unlogged["unlogged_prs"]], [301])
+
+
+    def test_strict_blocks_orphan_professional_trace_ids_until_referenced_in_layer2_design(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            _write_minimal_boundary_script(root)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = []\n', encoding="utf-8")
+
+            id_prof_orphan = ID_PROF_1
+            id_std_self = "O7-REQ-55555555-6666-4777-8888-999999999999"
+
+            eng_dir = root / "doc/engineering/tooling"
+            eng_dir.mkdir(parents=True)
+            (eng_dir / "tool.prd.md").write_text(
+                "# Tooling PRD\n\n"
+                "### REQ-TOOL-001\n"
+                f"Trace ID: {id_prof_orphan}\n\n"
+                "#### AC-TOOL-001\n"
+                f"Trace refs: {id_prof_orphan}\n",
+                encoding="utf-8",
+            )
+            (eng_dir / "tool.design.md").write_text(
+                f"# Tooling Design\n<!-- {id_prof_orphan} in HTML comment must not satisfy coverage -->\n",
+                encoding="utf-8",
+            )
+            gov_dir = root / "doc/engineering/doc-governance"
+            gov_dir.mkdir(parents=True)
+            (gov_dir / "product-documentation-standard.design.md").write_text(
+                f"# Doc Standard Design\nTrace ID: {id_std_self}\n",
+                encoding="utf-8",
+            )
+            devlog_dir = root / "doc/devlog"
+            devlog_dir.mkdir(parents=True)
+            (devlog_dir / "2026-12-22.md").write_text(
+                f"# Devlog\nTrace refs: {id_prof_orphan}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "orphan prof prd"], cwd=root, check=True)
+
+            out_fail = io.StringIO()
+            with redirect_stdout(out_fail):
+                rc_fail = three_tier.main(["--repo-root", str(root), "--format", "json", "--strict"])
+            self.assertEqual(rc_fail, 1)
+            rep_fail = json.loads(out_fail.getvalue())
+            self.assertFalse(rep_fail["ok"])
+            self.assertEqual(
+                rep_fail["layer2_design_and_trace"]["orphan_professional_trace_ids"],
+                [id_prof_orphan.lower()],
+            )
+            self.assertEqual(
+                rep_fail["layer2_design_and_trace"]["professional_to_layer2_covered_count"],
+                1,
+            )
+            self.assertIn(
+                "orphan_professional_trace_ids (1)",
+                rep_fail["blocking_findings"],
+            )
+
+            # Once formally referenced in a Layer-2 .design.md, --strict passes cleanly.
+            (eng_dir / "tool.design.md").write_text(
+                f"# Tooling Design\nTrace refs: {id_prof_orphan}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "doc/engineering/tooling/tool.design.md"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "link prof design"], cwd=root, check=True)
+
+            out_ok = io.StringIO()
+            with redirect_stdout(out_ok):
+                rc_ok = three_tier.main(["--repo-root", str(root), "--format", "json", "--strict"])
+            self.assertEqual(rc_ok, 0)
+            rep_ok = json.loads(out_ok.getvalue())
+            self.assertTrue(rep_ok["ok"], rep_ok["blocking_findings"])
+            self.assertEqual(rep_ok["layer2_design_and_trace"]["orphan_professional_trace_ids"], [])
+            self.assertEqual(rep_ok["layer2_design_and_trace"]["professional_to_layer2_coverage_pct"], 100.0)
 
 
 if __name__ == "__main__":

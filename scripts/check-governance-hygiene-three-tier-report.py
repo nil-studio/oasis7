@@ -239,6 +239,12 @@ def is_professional_design_rel(rel_posix: str) -> bool:
     return len(parts) == 3 and parts[0] == "doc" and parts[2] == "design.md"
 
 
+def is_layer2_design_or_standard_rel(rel_posix: str) -> bool:
+    if is_professional_design_rel(rel_posix):
+        return True
+    return rel_posix in DESIGN_STANDARD_EXCLUSIONS and rel_posix.endswith(".design.md")
+
+
 def scan_product_layer(repo_root: Path, tracked_paths: set[str] | None) -> dict[str, Any]:
     product_dir = repo_root / "doc/product"
     product_docs: list[str] = []
@@ -1683,9 +1689,22 @@ def build_three_tier_report(
         for r in references
         if not ((r.get("source") or {}).get("path") or "").startswith("doc/product/")
     }
+    formal_layer2_design_refs_by_id: dict[str, set[str]] = {}
+    for r in references:
+        ref_path = (r.get("source") or {}).get("path") or ""
+        if is_layer2_design_or_standard_rel(ref_path):
+            formal_layer2_design_refs_by_id.setdefault(r["id"].lower(), set()).add(ref_path)
+
     covered_product = product_declared & layer2_mentioned
     orphan_product = sorted(product_declared - layer2_mentioned)
     formal_covered_product = product_declared & formal_non_product_refs
+    covered_professional = {
+        tid
+        for tid in professional_declared
+        if is_layer2_design_or_standard_rel(declared_by_id.get(tid, ""))
+        or bool(formal_layer2_design_refs_by_id.get(tid, set()) - {declared_by_id.get(tid, "")})
+    }
+    orphan_professional = sorted(professional_declared - covered_professional)
 
     layer1 = scan_product_layer(root, tracked_paths)
     layer1["declared_product_trace_ids"] = len(product_declared)
@@ -1776,6 +1795,11 @@ def build_three_tier_report(
         if product_declared
         else 100.0
     )
+    prof_coverage_pct = (
+        round(100.0 * len(covered_professional) / len(professional_declared), 2)
+        if professional_declared
+        else 100.0
+    )
     l2_l3_high_pct = (
         round(100.0 * len(mapped_high_ids) / len(declared_all), 2)
         if declared_all
@@ -1800,6 +1824,9 @@ def build_three_tier_report(
         "product_to_layer2_coverage_pct": coverage_pct,
         "formal_field_covered_product_count": len(formal_covered_product),
         "orphan_product_trace_ids": orphan_product,
+        "professional_to_layer2_covered_count": len(covered_professional),
+        "professional_to_layer2_coverage_pct": prof_coverage_pct,
+        "orphan_professional_trace_ids": orphan_professional,
         "l2_to_l3_mapped_trace_ids_count": len(mapped_high_ids),
         "l2_to_l3_mapped_coverage_pct": l2_l3_high_pct,
         "l2_to_l3_any_scope_trace_ids_count": len(mapped_any_ids),
@@ -1831,6 +1858,10 @@ def build_three_tier_report(
         blocking_findings.append(f"deterministic_trace_errors ({len(det_errors)})")
     if orphan_product:
         blocking_findings.append(f"orphan_product_trace_ids ({len(orphan_product)})")
+    if orphan_professional:
+        blocking_findings.append(
+            f"orphan_professional_trace_ids ({len(orphan_professional)})"
+        )
     if ring_stats["manifest_errors"]:
         blocking_findings.append(f"workspace_manifest_errors ({len(ring_stats['manifest_errors'])})")
     if ring_stats["unmapped_crates"]:
@@ -1908,6 +1939,7 @@ def render_text_report(
         f"  Formal Trace Records     : {l2['formal_trace_records']} (declarations={l2['declaration_records']}, references={l2['reference_records']})",
         f"  Unique Declared IDs      : {l2['total_unique_declared_ids']} (product={l1['declared_product_trace_ids']}, professional={l2['professional_declared_ids']})",
         f"  Product -> Layer2 Cover  : {l2['product_to_layer2_covered_count']}/{l1['declared_product_trace_ids']} ({l2['product_to_layer2_coverage_pct']}%, orphans={len(l2['orphan_product_trace_ids'])}, formal-field={l2['formal_field_covered_product_count']})",
+        f"  Prof -> Layer2 Cover     : {l2['professional_to_layer2_covered_count']}/{l2['professional_declared_ids']} ({l2['professional_to_layer2_coverage_pct']}%, orphans={len(l2['orphan_professional_trace_ids'])})",
         f"  Layer2 -> Layer3 Mapped  : {l2['l2_to_l3_mapped_trace_ids_count']}/{l2['total_unique_declared_ids']} ({l2['l2_to_l3_mapped_coverage_pct']}%, incl-doc-scoped={l2['l2_to_l3_any_scope_trace_ids_count']}, code-paths={l2['l2_to_l3_unique_code_paths_count']})",
         f"  Doc Cargo-Test Advisory  : {l2['advisory_stale_doc_cargo_test_commands_count']} unmatched filter(s)",
         f"  Deterministic Errors     : {l2['deterministic_trace_errors_count']}",
