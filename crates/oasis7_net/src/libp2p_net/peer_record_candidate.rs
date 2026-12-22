@@ -46,46 +46,6 @@ impl From<WorldError> for PeerRecordInstallError {
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "Candidate installation must consume the authenticated ingress permit at the shared mutation boundary"
-)]
-#[cfg(test)]
-pub(super) fn install_admitted_peer_record(
-    swarm: &mut Swarm<Behaviour>,
-    discovered_peer_records: &mut PeerRecordCache,
-    discovery_observations: &mut DiscoveryObservations,
-    known_transport_paths: &mut HashMap<PeerId, Vec<TransportPath>>,
-    last_dialed_transport_paths: &mut HashMap<PeerId, super::transport_paths::DialedTransportPath>,
-    active_transport_paths: &HashMap<PeerId, TransportPath>,
-    failed_transport_path_labels: &mut HashSet<String>,
-    template: Option<&PeerRecord>,
-    peer_manager_policy: &PeerManagerPolicy,
-    static_bootstrap_peer_ids: &HashSet<PeerId>,
-    admitted: AdmittedPeerRecord,
-    actual_source: Option<PeerId>,
-    work_unit: PeerRecordAdmissionWorkUnit,
-    ingress: super::peer_discovery_observations::DiscoveryIngress,
-) -> Result<(), PeerRecordInstallError> {
-    install_admitted_peer_record_with_rendezvous_triggers(
-        swarm,
-        discovered_peer_records,
-        discovery_observations,
-        known_transport_paths,
-        last_dialed_transport_paths,
-        active_transport_paths,
-        failed_transport_path_labels,
-        template,
-        peer_manager_policy,
-        static_bootstrap_peer_ids,
-        admitted,
-        actual_source,
-        work_unit,
-        ingress,
-        None,
-    )
-}
-
-#[expect(
-    clippy::too_many_arguments,
     reason = "Candidate installation preserves the shared admission mutation boundary"
 )]
 pub(super) fn install_admitted_peer_record_with_rendezvous_triggers(

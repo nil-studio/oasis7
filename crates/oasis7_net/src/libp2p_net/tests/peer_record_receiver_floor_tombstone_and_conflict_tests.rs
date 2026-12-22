@@ -53,10 +53,9 @@ fn dht_store_put_persists_tombstone_and_allows_a_higher_live_recovery() {
             })
             .expect("DHT store accepts the next signed floor record");
     }
-    let superseded_err = receiver
-        .lease_guard(&live)
-        .err()
-        .expect("tombstone floor supersedes sequence-1 live lease");
+    let Err(superseded_err) = receiver.lease_guard(&live) else {
+        panic!("tombstone floor supersedes sequence-1 live lease");
+    };
     assert!(
         format!("{superseded_err:?}")
             .contains("peer record does not match the current receiver floor"),

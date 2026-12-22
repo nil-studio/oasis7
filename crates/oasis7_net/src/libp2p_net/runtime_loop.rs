@@ -1,10 +1,8 @@
 use super::durable_peer_record_publisher::LocalPeerRecordPublisher;
-use super::peer_discovery_observations::DiscoveryObservations;
 use super::peer_record_cache::PeerRecordCache;
 use oasis7_proto::network_failure::{FailureCause, FailureOrigin, NetworkFailure};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use libp2p::gossipsub::{IdentTopic, TopicHash};
 use libp2p::kad::{self, Quorum, RecordKey};
@@ -13,26 +11,31 @@ use libp2p::swarm::Swarm;
 use libp2p::{Multiaddr, PeerId};
 use oasis7_proto::distributed_net::NetworkRequestContext;
 
-use super::peer_manager::{
-    peer_health_is_record_exchange_pending, peer_health_issue_is_record_exchange_pending,
-    recompute_peer_manager_healths,
-};
-use super::peer_manager_active_set::{
-    ActivePeerCandidate, ActivePeerSetStats, candidate_transport_admission_status,
-    candidate_would_degrade_admitted_peers,
-};
 use super::traffic_metrics::{record_gossip_outbound, record_request_outbound};
 use super::{
     Behaviour, DEFAULT_SUBSCRIPTION_INBOX_MAX_MESSAGES, Keypair, Libp2pReachabilitySnapshot,
-    MembershipDirectorySnapshot, NetworkMessage, NetworkRequest, PeerManagerBlockArtifact,
-    PeerManagerHealthStatus, PeerManagerPeerHealth, PeerManagerPolicy, PeerRecord, PendingDhtQuery,
-    PendingPeerRecordRequest, ProviderRecord, SignedPeerRecord, TransportPath, WorldError,
-    WorldHeadAnnounce, classify_network_protocol, classify_network_topic,
-    maybe_discover_rendezvous_namespace, maybe_register_rendezvous_namespace,
-    maybe_request_cached_discovery_peers, now_ms, publish_configured_peer_record,
-    publish_discovery_provider, push_bounded_clone, put_record_query, should_republish,
-    start_peer_discovery_query,
+    MembershipDirectorySnapshot, NetworkMessage, NetworkRequest, PeerManagerPeerHealth, PeerRecord,
+    PendingDhtQuery, PendingPeerRecordRequest, ProviderRecord, SignedPeerRecord, WorldError,
+    WorldHeadAnnounce, classify_network_topic, maybe_discover_rendezvous_namespace,
+    maybe_register_rendezvous_namespace, maybe_request_cached_discovery_peers, now_ms,
+    publish_configured_peer_record, publish_discovery_provider, push_bounded_clone,
+    put_record_query, should_republish, start_peer_discovery_query,
 };
+
+#[path = "runtime_loop_peer_health.rs"]
+mod peer_health;
+
+pub(super) use peer_health::{
+    active_transport_request_peers, enforce_peer_manager_quarantine,
+    filter_request_peers_by_health, filter_request_peers_by_lane, peer_requires_active_quarantine,
+    refresh_peer_manager_healths, should_backfill_peer_discovery,
+};
+#[cfg(test)]
+pub(super) use peer_health::{
+    admitted_active_transport_paths, collect_quarantined_active_peers,
+    dial_target_is_already_connected,
+};
+use peer_health::{current_request_peers, request_peer_is_connected_or_active};
 
 pub(super) type CommandResponseSender<T> = std::sync::mpsc::Sender<Result<T, WorldError>>;
 pub(super) type Handler =
@@ -161,418 +164,6 @@ pub(super) struct CommandStateRefs<'a> {
     pub rendezvous_cookies: &'a HashMap<PeerId, libp2p::rendezvous::Cookie>,
     pub peer_record_last_published_at_ms: &'a mut Option<i64>,
     pub peer_discovery_query_last_started_at_ms: &'a mut Option<i64>,
-}
-
-pub(super) fn should_backfill_peer_discovery(
-    peers: &[PeerId],
-    discovered_peer_records: &PeerRecordCache,
-    local_peer_id: PeerId,
-) -> bool {
-    if peers.is_empty() {
-        return true;
-    }
-    let has_remote_discovered_peer = discovered_peer_records
-        .keys()
-        .any(|peer_id| *peer_id != local_peer_id);
-    let missing_connected_peer_record = peers
-        .iter()
-        .copied()
-        .any(|peer_id| peer_id != local_peer_id && !discovered_peer_records.contains_key(&peer_id));
-    !has_remote_discovered_peer || missing_connected_peer_record
-}
-
-#[cfg(test)]
-pub(super) fn dial_target_is_already_connected(peers: &[PeerId], addr: &Multiaddr) -> bool {
-    super::swarm_behaviour::split_peer_id(addr.clone())
-        .0
-        .map(|peer_id| peers.contains(&peer_id))
-        .unwrap_or(false)
-}
-
-fn current_request_peers(
-    peers: &[PeerId],
-    swarm: &Swarm<Behaviour>,
-    peer_healths: &HashMap<PeerId, PeerManagerPeerHealth>,
-) -> Vec<PeerId> {
-    let mut current = peers.to_vec();
-    current.extend(swarm.connected_peers().copied());
-    let current = super::api::dedup_sorted_peers(current);
-    if !current.is_empty() {
-        return current;
-    }
-    active_transport_request_peers(peer_healths)
-}
-
-pub(super) fn active_transport_request_peers(
-    peer_healths: &HashMap<PeerId, PeerManagerPeerHealth>,
-) -> Vec<PeerId> {
-    let peers = peer_healths
-        .iter()
-        .filter(|(_, health)| health.active_path_kind.is_some())
-        .map(|(peer_id, _)| *peer_id)
-        .collect::<Vec<_>>();
-    filter_request_peers_by_health(super::api::dedup_sorted_peers(peers), peer_healths)
-}
-
-fn request_peer_is_connected_or_active(
-    peer: PeerId,
-    peers: &[PeerId],
-    swarm: &Swarm<Behaviour>,
-    peer_healths: &HashMap<PeerId, PeerManagerPeerHealth>,
-) -> bool {
-    peers.contains(&peer)
-        || swarm.is_connected(&peer)
-        || active_transport_request_peers(peer_healths).contains(&peer)
-}
-
-pub(super) fn filter_request_peers_by_lane(
-    peers: Vec<PeerId>,
-    protocol: &str,
-    discovered_peer_records: &PeerRecordCache,
-) -> Vec<PeerId> {
-    let Some(lane) = classify_network_protocol(protocol) else {
-        return peers;
-    };
-    let mut capable_record_peers = Vec::new();
-    let mut unknown_record_peers = Vec::new();
-    for peer_id in peers.iter().copied() {
-        match discovered_peer_records.session_record(&peer_id) {
-            Some(record) if record.record.supports_lane(lane) => capable_record_peers.push(peer_id),
-            Some(_) => {}
-            None => unknown_record_peers.push(peer_id),
-        }
-    }
-    if !capable_record_peers.is_empty() {
-        capable_record_peers
-    } else if !unknown_record_peers.is_empty() {
-        unknown_record_peers
-    } else {
-        Vec::new()
-    }
-}
-
-pub(super) fn filter_request_peers_by_health(
-    peers: Vec<PeerId>,
-    peer_healths: &HashMap<PeerId, PeerManagerPeerHealth>,
-) -> Vec<PeerId> {
-    let mut ranked: Vec<(usize, PeerId)> = peers
-        .iter()
-        .copied()
-        .enumerate()
-        .map(|(idx, peer_id)| {
-            let rank: usize = match peer_healths.get(&peer_id).map(|health| health.status) {
-                Some(PeerManagerHealthStatus::Active) => 0,
-                Some(PeerManagerHealthStatus::Candidate) | None => 1,
-                Some(PeerManagerHealthStatus::Suspect) => 2,
-                Some(PeerManagerHealthStatus::Blocked) => 3,
-            };
-            (idx, (rank, peer_id))
-        })
-        .map(|(idx, (rank, peer_id))| (rank.saturating_mul(10_000).saturating_add(idx), peer_id))
-        .collect();
-    ranked.sort_by_key(|(rank, _)| *rank);
-    ranked
-        .iter()
-        .filter(|(_, peer_id)| {
-            !peer_healths
-                .get(peer_id)
-                .is_some_and(peer_health_is_hard_request_blocked)
-        })
-        .map(|(_, peer_id)| *peer_id)
-        .collect()
-}
-
-fn peer_health_is_hard_request_blocked(health: &PeerManagerPeerHealth) -> bool {
-    matches!(health.status, PeerManagerHealthStatus::Blocked)
-        && (health.issues.is_empty()
-            || !health
-                .issues
-                .iter()
-                .all(peer_health_issue_is_record_exchange_pending))
-}
-
-pub(super) fn peer_requires_active_quarantine(
-    peer_id: PeerId,
-    peer_healths: &HashMap<PeerId, PeerManagerPeerHealth>,
-) -> bool {
-    let Some(health) = peer_healths.get(&peer_id) else {
-        return false;
-    };
-    match health.status {
-        PeerManagerHealthStatus::Suspect => !peer_health_is_record_exchange_pending(health),
-        PeerManagerHealthStatus::Blocked => !health
-            .issues
-            .iter()
-            .all(peer_health_issue_is_record_exchange_pending),
-        PeerManagerHealthStatus::Active | PeerManagerHealthStatus::Candidate => false,
-    }
-}
-
-#[cfg(test)]
-pub(super) fn collect_quarantined_active_peers(
-    active_transport_paths: &HashMap<PeerId, TransportPath>,
-    peer_healths: &HashMap<PeerId, PeerManagerPeerHealth>,
-) -> Vec<PeerId> {
-    active_transport_paths
-        .keys()
-        .copied()
-        .filter(|peer_id| peer_requires_active_quarantine(*peer_id, peer_healths))
-        .collect()
-}
-
-#[cfg(test)]
-pub(super) fn admitted_active_transport_paths(
-    active_transport_paths: &HashMap<PeerId, TransportPath>,
-    peer_healths: &HashMap<PeerId, PeerManagerPeerHealth>,
-) -> HashMap<PeerId, TransportPath> {
-    active_transport_paths
-        .iter()
-        .filter(|(peer_id, _)| {
-            matches!(
-                peer_healths.get(*peer_id).map(|health| health.status),
-                Some(PeerManagerHealthStatus::Active)
-            )
-        })
-        .map(|(peer_id, path)| (*peer_id, path.clone()))
-        .collect()
-}
-
-fn active_transport_paths_for_peers(
-    active_transport_paths: &HashMap<PeerId, TransportPath>,
-    peer_ids: &HashSet<PeerId>,
-) -> HashMap<PeerId, TransportPath> {
-    active_transport_paths
-        .iter()
-        .filter(|(peer_id, _)| peer_ids.contains(peer_id))
-        .map(|(peer_id, path)| (*peer_id, path.clone()))
-        .collect()
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Peer-manager refresh keeps mutable state references explicit to preserve quarantine ordering"
-)]
-pub(super) fn refresh_peer_manager_healths(
-    discovered_peer_records: &PeerRecordCache,
-    discovery_observations: &DiscoveryObservations,
-    active_transport_paths: &HashMap<PeerId, TransportPath>,
-    previously_admitted_active_peers: &HashSet<PeerId>,
-    peer_manager_policy: &PeerManagerPolicy,
-    event_peer_healths: &Arc<Mutex<HashMap<String, PeerManagerPeerHealth>>>,
-    event_block_artifacts: &Arc<Mutex<HashMap<String, PeerManagerBlockArtifact>>>,
-    event_errors: &Arc<Mutex<Vec<String>>>,
-    max_error_messages: usize,
-) -> (
-    HashMap<PeerId, PeerManagerPeerHealth>,
-    HashSet<PeerId>,
-    HashSet<PeerId>,
-) {
-    let raw_healths = recompute_peer_manager_healths(
-        discovered_peer_records,
-        discovery_observations,
-        active_transport_paths,
-        peer_manager_policy,
-    );
-    let mut quarantined_active_peers = HashSet::new();
-    let mut admitted_active_peers: HashSet<PeerId> = previously_admitted_active_peers
-        .iter()
-        .copied()
-        .filter(|peer_id| active_transport_paths.contains_key(peer_id))
-        .collect();
-    let admitted_baseline_paths =
-        active_transport_paths_for_peers(active_transport_paths, &admitted_active_peers);
-    let admitted_baseline_healths = recompute_peer_manager_healths(
-        discovered_peer_records,
-        discovery_observations,
-        &admitted_baseline_paths,
-        peer_manager_policy,
-    );
-    for peer_id in admitted_active_peers.clone() {
-        if peer_requires_active_quarantine(peer_id, &admitted_baseline_healths) {
-            admitted_active_peers.remove(&peer_id);
-            quarantined_active_peers.insert(peer_id);
-        }
-    }
-    let mut admitted_paths =
-        active_transport_paths_for_peers(active_transport_paths, &admitted_active_peers);
-    let mut admitted_active_set_stats = ActivePeerSetStats::new(
-        discovered_peer_records,
-        discovery_observations,
-        &admitted_paths,
-    );
-    let mut pending_active_peers: Vec<PeerId> = active_transport_paths
-        .keys()
-        .copied()
-        .filter(|peer_id| !admitted_active_peers.contains(peer_id))
-        .collect();
-    pending_active_peers.sort_unstable();
-    for peer_id in pending_active_peers {
-        if quarantined_active_peers.contains(&peer_id) {
-            continue;
-        }
-        let Some(path) = active_transport_paths.get(&peer_id) else {
-            continue;
-        };
-        let record = discovered_peer_records.get(&peer_id);
-        // A connected identity without a record still consumes transport and
-        // unknown-domain budgets; missing metadata is not an admission exemption.
-        let candidate = match record {
-            Some(record) => {
-                ActivePeerCandidate::from_record_and_path(record, discovery_observations, path)
-            }
-            None => ActivePeerCandidate::from_unverified_path(path),
-        };
-        let candidate_status = candidate_transport_admission_status(
-            &candidate,
-            &admitted_active_set_stats,
-            peer_manager_policy,
-        );
-        let peer_is_active = matches!(candidate_status, PeerManagerHealthStatus::Active);
-        let degrades_admitted_peer = candidate_would_degrade_admitted_peers(
-            &candidate,
-            &admitted_active_set_stats,
-            peer_manager_policy,
-        );
-        if peer_is_active && !degrades_admitted_peer {
-            admitted_paths.insert(peer_id, path.clone());
-            admitted_active_peers.insert(peer_id);
-            if let Some(record) = record {
-                admitted_active_set_stats.add_admitted_peer(record, discovery_observations, path);
-            } else {
-                admitted_active_set_stats.add_unverified_peer(path);
-            }
-        } else if matches!(
-            candidate_status,
-            PeerManagerHealthStatus::Suspect | PeerManagerHealthStatus::Blocked
-        ) {
-            quarantined_active_peers.insert(peer_id);
-        }
-    }
-    let mut healths = if admitted_paths.len() == active_transport_paths.len() {
-        raw_healths.clone()
-    } else {
-        recompute_peer_manager_healths(
-            discovered_peer_records,
-            discovery_observations,
-            &admitted_paths,
-            peer_manager_policy,
-        )
-    };
-    for peer_id in active_transport_paths.keys().copied() {
-        if admitted_paths.contains_key(&peer_id) {
-            continue;
-        }
-        if let Some(raw_health) = raw_healths.get(&peer_id) {
-            healths.insert(peer_id, raw_health.clone());
-        }
-    }
-    {
-        let mut guard = event_peer_healths.lock().expect("lock peer healths");
-        let previous = guard.clone();
-        let latest: HashMap<String, PeerManagerPeerHealth> = healths
-            .values()
-            .cloned()
-            .map(|health| (health.peer_id.clone(), health))
-            .collect();
-        for (peer_id, health) in &latest {
-            let old = previous.get(peer_id);
-            let transitioned_to_suspect = matches!(
-                old.map(|entry| entry.status),
-                None | Some(PeerManagerHealthStatus::Active | PeerManagerHealthStatus::Candidate)
-            ) && matches!(
-                health.status,
-                PeerManagerHealthStatus::Suspect | PeerManagerHealthStatus::Blocked
-            );
-            if transitioned_to_suspect {
-                push_bounded_clone(
-                    event_errors,
-                    format!(
-                        "libp2p peer manager suspect peer={} issues={:?}",
-                        peer_id, health.issues
-                    ),
-                    max_error_messages,
-                    "lock errors",
-                );
-            }
-        }
-        *guard = latest;
-    }
-    {
-        let now_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_millis() as i64)
-            .unwrap_or(0);
-        let mut guard = event_block_artifacts
-            .lock()
-            .expect("lock peer block artifacts");
-        for health in healths.values() {
-            let existing = guard.get_mut(&health.peer_id);
-            match (existing, health.status) {
-                (Some(artifact), PeerManagerHealthStatus::Blocked) => {
-                    artifact.status = health.status;
-                    artifact.issues = health.issues.clone();
-                    artifact.active_path_kind = health.active_path_kind.clone();
-                    artifact.source_operator = health.source_operator.clone();
-                    artifact.source_asn = health.source_asn.clone();
-                    artifact.last_blocked_at_ms = now_ms;
-                    artifact.last_cleared_at_ms = None;
-                }
-                (Some(artifact), _) => {
-                    artifact.status = health.status;
-                    artifact.issues = health.issues.clone();
-                    artifact.active_path_kind = health.active_path_kind.clone();
-                    artifact.source_operator = health.source_operator.clone();
-                    artifact.source_asn = health.source_asn.clone();
-                    if artifact.last_cleared_at_ms.is_none() {
-                        artifact.last_cleared_at_ms = Some(now_ms);
-                    }
-                }
-                (None, PeerManagerHealthStatus::Blocked) => {
-                    guard.insert(
-                        health.peer_id.clone(),
-                        PeerManagerBlockArtifact {
-                            peer_id: health.peer_id.clone(),
-                            status: health.status,
-                            issues: health.issues.clone(),
-                            active_path_kind: health.active_path_kind.clone(),
-                            source_operator: health.source_operator.clone(),
-                            source_asn: health.source_asn.clone(),
-                            first_blocked_at_ms: now_ms,
-                            last_blocked_at_ms: now_ms,
-                            last_cleared_at_ms: None,
-                        },
-                    );
-                }
-                (None, _) => {}
-            }
-        }
-    }
-    (healths, quarantined_active_peers, admitted_active_peers)
-}
-
-pub(super) fn enforce_peer_manager_quarantine(
-    swarm: &mut Swarm<Behaviour>,
-    quarantined_active_peers: &HashSet<PeerId>,
-    pending_quarantine_disconnects: &mut HashSet<PeerId>,
-    event_errors: &Arc<Mutex<Vec<String>>>,
-    max_error_messages: usize,
-) {
-    pending_quarantine_disconnects.retain(|peer_id| quarantined_active_peers.contains(peer_id));
-    for peer_id in quarantined_active_peers.iter().copied() {
-        if !pending_quarantine_disconnects.insert(peer_id) {
-            continue;
-        }
-        if swarm.disconnect_peer_id(peer_id).is_ok() {
-            push_bounded_clone(
-                event_errors,
-                format!("libp2p peer manager quarantine disconnect peer={peer_id}"),
-                max_error_messages,
-                "lock errors",
-            );
-        } else {
-            pending_quarantine_disconnects.remove(&peer_id);
-        }
-    }
 }
 
 pub(super) fn handle_command(
