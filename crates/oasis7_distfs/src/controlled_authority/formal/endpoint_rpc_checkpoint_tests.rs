@@ -830,10 +830,11 @@ fn paid_oracle_verifies_original_reply_identity_evidence_and_both_signatures() {
             }),
         )
         .unwrap_err();
-        assert_endpoint_rpc_checkpoint_err(
-            observed && guard.evidence(),
-            "observed && guard.evidence()",
+        assert!(
+            observed,
+            "expected checkpoint observation before guard rejection"
         );
+        assert_endpoint_rpc_checkpoint_err(guard.evidence(), "guard.evidence()");
         assert_eq!(error, invalid("bounded archive read cancelled"));
         assert_eq!(memory.used(), 0);
         assert!(!work.is_child_active());
