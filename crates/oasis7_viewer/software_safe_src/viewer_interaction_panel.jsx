@@ -28,6 +28,23 @@ function normalizedId(value) {
   return String(value || "").trim();
 }
 
+function localizedAuthSourceLabel(source, locale) {
+  const key = String(source || "").trim();
+  if (key === "local_test_api_ephemeral" || key === "local_dev_bootstrap") {
+    return tr(locale, "本地测试会话", "Local Test Session");
+  }
+  if (key === "hosted_account_cookie") {
+    return tr(locale, "托管账号会话", "Hosted Account");
+  }
+  if (key === "visual_fixture_projection") {
+    return tr(locale, "视觉演示会话", "Visual Fixture Session");
+  }
+  if (key === "guest_only") {
+    return tr(locale, "访客只读会话", "Guest Session");
+  }
+  return tr(locale, "已认证会话", "Authenticated Session");
+}
+
 export function handleAgentChatComposerKeyDown(event, { enabled, onSubmit }) {
   if (
     event.key !== "Enter"
@@ -256,7 +273,9 @@ export function InteractionPanel(props) {
               <div class="badge-row command-surface__target-row" data-command-continuity="target">
                 <Badge class="badge badge--accent">{tr(locale(), "当前核查目标", "Current Inspect Target")}</Badge>
                 <Badge>{selectedTargetLabel()}</Badge>
-                <Badge>{`location=${selectedTarget()?.id}`}</Badge>
+                <Show when={selectedTarget()?.id && selectedTargetLabel() !== selectedTarget()?.id}>
+                  <Badge class="command-surface__target-secondary">{selectedTarget()?.id}</Badge>
+                </Show>
               </div>
               <AgentContextLite model={selectedAgentContextModel()} locale={locale()} fixtureMetadata={selectedAgentContextFixtureMetadata()} />
             </div>
@@ -288,7 +307,9 @@ export function InteractionPanel(props) {
       <div class="badge-row command-surface__target-row" data-command-continuity="target">
         <Badge class="badge badge--accent command-surface__target-secondary">{tr(locale(), "当前交互目标", "Current Target")}</Badge>
         <Badge>{selectedAgentLabel()}</Badge>
-        <Badge class="command-surface__target-secondary">{`agent=${agentId()}`}</Badge>
+        <Show when={selectedAgentLabel() !== agentId()}>
+          <Badge class="command-surface__target-secondary">{agentId()}</Badge>
+        </Show>
         <Badge class={`${selectedAgentStatus().badgeClass} command-surface__target-secondary`}>{selectedAgentStatus().badge}</Badge>
         <Badge class={`${chatControlsEnabled() ? "badge badge--good" : "badge badge--warn"} command-surface__target-secondary`}>
           {chatControlsEnabled() ? tr(locale(), "聊天可用", "Chat Ready") : tr(locale(), "聊天受限", "Chat Limited")}
@@ -308,16 +329,18 @@ export function InteractionPanel(props) {
           </EmptyState>
         }
       >
-        <div class="badge-row command-surface__auth-boundary">
-          <Badge class="badge badge--good">{authSurface().currentTier}</Badge>
-          <Badge>{`player=${core.state.auth.playerId}`}</Badge>
-          <Badge>{`source=${authSurface().source}`}</Badge>
+        <div class="badge-row command-surface__auth-boundary" data-testid="command-auth-ready-badges">
+          <Badge class="badge badge--good">{tr(locale(), "玩家会话已就绪", "Player Session Ready")}</Badge>
+          <Badge>{localizedAuthSourceLabel(authSurface().source, locale())}</Badge>
         </div>
         <EmptyState class="command-surface__auth-boundary">{playerSessionReadyCopy()}</EmptyState>
       </Show>
       <details class="diagnostic command-surface__capability-details">
         <summary>{tr(locale(), "能力诊断", "Capability Diagnostics")}</summary>
         <div class="badge-row command-surface__capability-row command-surface__diagnostic-strip">
+        <Badge class="badge badge--diagnostic">{`tier=${authSurface().currentTier}`}</Badge>
+        <Badge class="badge badge--diagnostic">{`player=${core.state.auth.playerId || "-"}`}</Badge>
+        <Badge class="badge badge--diagnostic">{`source=${authSurface().source || "-"}`}</Badge>
         <Badge class="badge badge--diagnostic">{`boundPlayer=${binding()?.playerId || "-"}`}</Badge>
         <Badge class="badge badge--diagnostic">{`boundKey=${binding()?.publicKey ? `${binding().publicKey.slice(0, 10)}…` : "-"}`}</Badge>
         <Badge class={promptControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
