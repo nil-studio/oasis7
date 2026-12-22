@@ -19,6 +19,8 @@ use oasis7_world_state::service_admission::participant_control::{
 };
 use std::borrow::Cow;
 
+pub mod transaction;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Preview {
     Proposed(ControlOutcomeV1),
