@@ -100,9 +100,9 @@ fn formal_full_sync_grant_renewal_rejects_missing_or_nonterminal_original_receip
         } else {
             local_io::write(&receipt, &fixture.pointer).unwrap();
         }
-        assert!(
-            require_completed_start(&fixture.data, Some(&fixture.terminal)).is_err(),
-            "current stopped alone cannot replace original receipt"
+        assert_grant_reconcile_err(
+            &require_completed_start(&fixture.data, Some(&fixture.terminal)),
+            "current stopped alone cannot replace original receipt",
         );
     }
 }
@@ -136,7 +136,10 @@ fn formal_full_sync_grant_renewal_rejects_foreign_instance_or_tampered_action_bi
             x
         },
     ] {
-        assert!(require_completed_start(&fixture.data, Some(&altered)).is_err());
+        assert_grant_reconcile_err(
+            &require_completed_start(&fixture.data, Some(&altered)),
+            "require_completed_start(&fixture.data, Some(&altered))",
+        );
     }
     let mut canonical = fixture.pointer.clone();
     canonical.target = fixture.terminal.clone();
@@ -146,20 +149,32 @@ fn formal_full_sync_grant_renewal_rejects_foreign_instance_or_tampered_action_bi
         &canonical,
     )
     .unwrap();
-    assert!(require_completed_start(&fixture.data, Some(&fixture.terminal)).is_err());
+    assert_grant_reconcile_err(
+        &require_completed_start(&fixture.data, Some(&fixture.terminal)),
+        "require_completed_start(&fixture.data, Some(&fixture.terminal))",
+    );
     // Even equal pointer/receipt forgery cannot bypass ordinary indexed-query
     // payload/generation validation.
     local_io::write(&fixture.data.join("start-action.json"), &canonical).unwrap();
-    assert!(require_completed_start(&fixture.data, Some(&fixture.terminal)).is_err());
+    assert_grant_reconcile_err(
+        &require_completed_start(&fixture.data, Some(&fixture.terminal)),
+        "require_completed_start(&fixture.data, Some(&fixture.terminal))",
+    );
 }
 
 #[test]
 fn formal_full_sync_grant_renewal_missing_pointer_is_not_initial_admission() {
     let fixture = GrantLifecycleFixture::new();
     std::fs::remove_file(fixture.data.join("start-action.json")).unwrap();
-    assert!(require_completed_start(&fixture.data, Some(&fixture.terminal)).is_err());
+    assert_grant_reconcile_err(
+        &require_completed_start(&fixture.data, Some(&fixture.terminal)),
+        "require_completed_start(&fixture.data, Some(&fixture.terminal))",
+    );
     std::fs::remove_file(fixture.data.join("instance.json")).unwrap();
-    assert!(require_completed_start(&fixture.data, None).is_err());
+    assert_grant_reconcile_err(
+        &require_completed_start(&fixture.data, None),
+        "require_completed_start(&fixture.data, None)",
+    );
     let virgin = fixture.data.join("virgin");
     std::fs::create_dir(&virgin).unwrap();
     require_completed_start(&virgin, None).unwrap();
@@ -175,8 +190,30 @@ fn formal_full_sync_grant_renewal_virgin_rejects_symlink_metadata() {
     let empty = root.0.join("empty");
     local_io::private_dir(&empty).unwrap();
     symlink(&empty, data.join("actions")).unwrap();
-    assert!(require_completed_start(&data, None).is_err());
+    assert_grant_reconcile_err(
+        &require_completed_start(&data, None),
+        "require_completed_start(&data, None)",
+    );
     std::fs::remove_file(data.join("actions")).unwrap();
     symlink(data.join("missing-instance"), data.join("instance.json")).unwrap();
-    assert!(require_completed_start(&data, None).is_err());
+    assert_grant_reconcile_err(
+        &require_completed_start(&data, None),
+        "require_completed_start(&data, None)",
+    );
+}
+
+fn assert_grant_reconcile_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

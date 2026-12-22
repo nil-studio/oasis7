@@ -58,23 +58,22 @@ fn owner_control_never_admits_cross_resource_task_or_wrong_generation() {
             "branch" => bad.request.branch_id = "other".into(),
             _ => bad.request.owner_generation = DecimalU64(1),
         };
-        assert!(
-            validate_payload(
+        assert_entry_owner_control_err(
+            &validate_payload(
                 &WorldServicePayloadV1::GameTaskCreate(bad),
                 &owner,
-                &world()
-            )
-            .is_err(),
-            "{field}"
+                &world(),
+            ),
+            &format!("{field}"),
         );
     }
-    assert!(
-        validate_payload(
+    assert_entry_owner_control_err(
+        &validate_payload(
             &WorldServicePayloadV1::GameplayJson(vec![1]),
             &owner,
-            &world()
-        )
-        .is_err()
+            &world(),
+        ),
+        "validate_payload( &WorldServicePayloadV1::GameplayJson(vec![1]), &own...",
     );
 }
 #[test]
@@ -112,41 +111,41 @@ fn owner_key_cannot_be_installed_as_delegated_executor() {
 #[test]
 fn absent_or_disabled_owner_gateway_and_invalid_session_fail_closed() {
     let mut f = IdentityService::model_executor_test_fixture();
-    assert!(
-        f.service
+    assert_entry_owner_control_err(
+        &f.service
             .entry_owner_route(
                 "POST",
                 "/entry-owner/control",
                 Some(&f.token),
                 &serde_json::json!({}),
-                super::super::now_ms()
+                super::super::now_ms(),
             )
-            .unwrap()
-            .is_err()
+            .unwrap(),
+        "f.service .entry_owner_route( \"POST\", \"/entry-owner/control\", Som...",
     );
-    assert!(
-        f.service
+    assert_entry_owner_control_err(
+        &f.service
             .entry_owner_route(
                 "POST",
                 "/entry-owner/control",
                 None,
                 &serde_json::json!({}),
-                super::super::now_ms()
+                super::super::now_ms(),
             )
-            .unwrap()
-            .is_err()
+            .unwrap(),
+        "f.service .entry_owner_route( \"POST\", \"/entry-owner/control\", Non...",
     );
-    assert!(
-        f.service
+    assert_entry_owner_control_err(
+        &f.service
             .entry_owner_route(
                 "GET",
                 "/entry-owner/control",
                 Some(&f.token),
                 &serde_json::json!({}),
-                super::super::now_ms()
+                super::super::now_ms(),
             )
-            .unwrap()
-            .is_err()
+            .unwrap(),
+        "f.service .entry_owner_route( \"GET\", \"/entry-owner/control\", Some...",
     );
 }
 #[test]
@@ -579,14 +578,29 @@ fn owner_gateway_accepts_native_action_grants_only_for_current_owner_scope() {
             "branch" => invalid.request.fence.branch_id = "other".into(),
             _ => invalid.request.fence.owner_generation.0 += 1,
         }
-        assert!(
-            validate_payload(
+        assert_entry_owner_control_err(
+            &validate_payload(
                 &WorldServicePayloadV1::GameNativeDelegation(invalid),
                 &owner,
-                &world()
-            )
-            .is_err(),
-            "{field}"
+                &world(),
+            ),
+            &format!("{field}"),
         );
+    }
+}
+
+fn assert_entry_owner_control_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }
