@@ -1,5 +1,5 @@
 //! Real World and private publication I/O with test authority keys. The
-//! synthetic successor commits only the journal under test. It cannot be
+//! synthetic successor commits the exact input and journal. It cannot be
 //! submitted as an executable package and does not enable participant writes.
 use super::*;
 use crate::formal_live_survivor_participant_policy::install_for_identity;
@@ -8,11 +8,13 @@ use oasis7_agent_api::game::{
     GameIdentityNamespaceV1, GameParticipantAdmissionV1, GameParticipantRegisterV1,
 };
 use oasis7_client_api::world_service::WorldIdentity;
+use oasis7_node::NodeConsensusAction;
 use oasis7_runtime::{
     formal_read_fixtures as fixtures,
     service_admission::{participant, participant_policy::policy_digest},
 };
 use oasis7_world_service::authority::sign_read_request;
+use oasis7_world_service::correlation::participant_control;
 use oasis7_world_state::service_admission::participant_control::{
     ApprovalV1, ControlChangeV1, ProductionGrantV1, binding_digest,
     proof::{
@@ -92,7 +94,7 @@ fn registered() -> (World, VerifiedFormalReadAnchorV1, [ControlProofV1; 2]) {
         .policy
         .as_ref()
         .unwrap();
-    let authorize = ControlIntentV1 {
+    let mut authorize = ControlIntentV1 {
         account_key,
         policy_digest: policy_digest(policy).unwrap(),
         binding_digest: binding_digest(&receipt).unwrap(),
@@ -110,10 +112,23 @@ fn registered() -> (World, VerifiedFormalReadAnchorV1, [ControlProofV1; 2]) {
             valid_until: tick + 40,
         }),
     };
+    // The Node orders a batch by its key-derived IDs. Pick two stable
+    // operation IDs in that order; never sort a batch in the adapter.
+    let mut second = "device-b".to_string();
+    let id = |name: &str| {
+        let mut grant = authorize.clone();
+        grant.operation_id = name.into();
+        participant_control::encode(origin.head(), &signed(grant, OWNER_GRANT, 72))
+            .unwrap()
+            .0
+    };
+    if id(&authorize.operation_id) > id(&second) {
+        std::mem::swap(&mut authorize.operation_id, &mut second);
+    }
     let accept = ControlIntentV1 {
-        operation_id: "device-b".into(),
+        operation_id: second,
         change: ControlChangeV1::Handover {
-            grant_id: "authorize".into(),
+            grant_id: authorize.operation_id.clone(),
             device: device_fingerprint(&fixtures::key(73).verifying_key().to_bytes()),
         },
         ..authorize.clone()
@@ -121,6 +136,19 @@ fn registered() -> (World, VerifiedFormalReadAnchorV1, [ControlProofV1; 2]) {
     let mut b = signed(accept.clone(), DEVICE_ACCEPT, 73);
     b.fresh_issuer_signature = Some(signed(accept, FRESH_ADMISSION, 71).signer.signature_hex);
     (world, origin, [signed(authorize, OWNER_GRANT, 72), b])
+}
+
+fn actions_for(
+    parent: &VerifiedFormalReadAnchorV1,
+    commands: &[ControlProofV1],
+) -> Vec<NodeConsensusAction> {
+    commands
+        .iter()
+        .map(|command| {
+            let (id, bytes) = participant_control::encode(parent.head(), command).unwrap();
+            NodeConsensusAction::from_payload(id, "service-relay", bytes).unwrap()
+        })
+        .collect()
 }
 
 fn fixture(
@@ -141,7 +169,7 @@ fn fixture_after(
 ) -> (Published, VerifiedFormalCommitV1) {
     let run = DetachedControlJournal::stage(original, proofs).unwrap();
     let (_, _, template) = fixtures::actual_world_successor_fixture(parent, original.clone());
-    let frozen = template.decision.frozen;
+    let mut frozen = template.decision.frozen.unwrap();
     let mut record = template.decision.record;
     let journal = run.journal();
     let events = &journal.events[original.journal().events.len() + prefix..];
@@ -151,6 +179,23 @@ fn fixture_after(
         .artifact_roots
         .insert(ArtifactRole::Snapshot, record.after_state_root.clone());
     let mut objects = BTreeMap::new();
+    let actions = actions_for(parent, &proofs[prefix..]);
+    let input = formal_package::insert(&mut objects, to_cbor(&actions).unwrap(), vec![]);
+    record.action_root = oasis7_node::compute_consensus_action_root(&actions).unwrap();
+    record
+        .artifact_roots
+        .insert(ArtifactRole::Input, input.clone());
+    record.payload_digest = input.clone();
+    frozen.reservation.body.payload_digest = input;
+    frozen.reservation.signature_hex =
+        fixtures::sign(frozen_signing_bytes(&frozen.reservation.body).unwrap(), 4);
+    let reservation = frozen.reservation.body.reservation_id().unwrap();
+    record.frozen_reservation_id = Some(reservation.clone());
+    for (receipt, seed) in [(&mut frozen.primary, 5), (&mut frozen.replica, 6)] {
+        receipt.body.reservation_id = reservation.clone();
+        receipt.signature_hex =
+            fixtures::sign(frozen_receipt_signing_bytes(&receipt.body).unwrap(), seed);
+    }
     let reference = formal_package::insert(
         &mut objects,
         oasis7_world_state::codec::journal_cbor(journal).unwrap(),
@@ -161,7 +206,7 @@ fn fixture_after(
         .insert(ArtifactRole::Journal, reference);
     let proof = fixtures::qualified_proof(
         record.clone(),
-        frozen,
+        Some(frozen),
         parent.authority(),
         Some(parent.head()),
         None,
@@ -426,7 +471,10 @@ fn locked_writer_rehearses_real_signed_commands_without_publishing_or_issuing_re
     let mut writer = open().unwrap();
     assert_formal_writer_control_err(&open(), "concurrent writer");
     let (stored, head) = fixture(&world, &origin, &commands);
-    let preview = writer.preview_control_commands(&commands).unwrap();
+    let actions = actions_for(&origin, &commands);
+    let preview = writer.preview_control_commands(&actions).unwrap();
+    assert_eq!(preview.payload_digest, head.record().payload_digest);
+    assert_eq!(preview.action_root, head.record().action_root);
     assert_eq!(preview.parent, origin.head().head());
     assert_eq!(
         preview.journal_root,
@@ -449,7 +497,7 @@ fn locked_writer_rehearses_real_signed_commands_without_publishing_or_issuing_re
     let mut changed = commands.clone();
     changed[1].fresh_issuer_signature = None;
     assert_formal_writer_control_err(
-        &writer.preview_control_commands(&changed),
+        &writer.preview_control_commands(&actions_for(&origin, &changed)),
         "unauthenticated handover",
     );
     // Busy-state fixture only. This synthetic request can never be resumed.
@@ -467,13 +515,13 @@ fn locked_writer_rehearses_real_signed_commands_without_publishing_or_issuing_re
         frozen_certificate: None,
     });
     assert_formal_writer_control_err(
-        &writer.preview_control_commands(&commands),
+        &writer.preview_control_commands(&actions),
         "pending original",
     );
     writer.pending = None;
     writer.poisoned = true;
     assert_formal_writer_control_err(
-        &writer.preview_control_commands(&commands),
+        &writer.preview_control_commands(&actions),
         "uncertain writer",
     );
     assert_formal_writer_control_err(
@@ -484,11 +532,139 @@ fn locked_writer_rehearses_real_signed_commands_without_publishing_or_issuing_re
     let mut reopened = open().unwrap();
     assert_eq!(
         reopened
-            .preview_control_commands(&commands)
+            .preview_control_commands(&actions)
             .unwrap()
             .event_root,
         preview.event_root
     );
+    // Install only the verified cut and digest to isolate the receipt
+    // path. Even this fixture cannot use a pending or missing publication.
+    reopened.anchor = origin
+        .after_verified_commit(origin.authority().clone(), head.clone())
+        .unwrap();
+    reopened.qualified_digest = Some(proof_digest(&stored.proof).unwrap());
+    let finish =
+        |p: &ControlPreview| reopened.finish_control_command(&world, &origin, p, &commands[1]);
+    assert_formal_writer_control_err(&finish(&preview), "unpublished cut");
+    publish(&root, &stored, &head).unwrap();
+    let receipt = finish(&preview).unwrap();
+    assert_eq!(receipt.commit, head.head());
+    assert_eq!(receipt.outcome.generation, 1);
+    assert_eq!(finish(&preview).unwrap().position, receipt.position);
+    let mut wrong = preview;
+    wrong.action_root = fixtures::h(2);
+    assert_formal_writer_control_err(&finish(&wrong), "different consensus root");
+    wrong.action_root = head.record().action_root.clone();
+    wrong.parent.record_id = fixtures::h(3);
+    assert_formal_writer_control_err(&finish(&wrong), "different parent");
     drop(reopened);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn control_inputs_bind_the_relay_order_parent_and_original_service_request() {
+    let (world, origin, commands) = registered();
+    let (stored, successor) = fixture(&world, &origin, &commands);
+    let actions = actions_for(&origin, &commands);
+    let parent = origin.head();
+    let batch = input::verify(parent, &actions).unwrap();
+    assert_eq!(batch.commands, commands);
+    assert_eq!(batch.action_root, successor.record().action_root);
+    assert_eq!(batch.payload_digest, successor.record().payload_digest);
+    let reject = |actions: &[NodeConsensusAction], reason: &str| {
+        assert_formal_writer_control_err(&input::verify(parent, actions), reason);
+    };
+    reject(&[], "empty input");
+    reject(
+        &vec![actions[0].clone(); MAX_OPERATIONS + 1],
+        "too many commands",
+    );
+    reject(
+        &[actions[1].clone(), actions[0].clone()],
+        "reordered commands",
+    );
+    reject(
+        &[actions[0].clone(), actions[0].clone()],
+        "duplicate operation",
+    );
+    let mut corrupt = actions.clone();
+    corrupt[0].payload_hash = fixtures::h(12);
+    reject(&corrupt, "invalid hash");
+    let mut corrupt = actions.clone();
+    corrupt[0].action_id ^= 1;
+    reject(&corrupt, "wrong action key");
+    let mut corrupt = actions.clone();
+    corrupt[0].submitter_player_id = " relay".into();
+    reject(&corrupt, "noncanonical submitter");
+    let other = origin
+        .after_verified_commit(origin.authority().clone(), successor.clone())
+        .unwrap();
+    let changed = actions_for(&other, &commands);
+    assert_eq!(changed[0].action_id, actions[0].action_id);
+    assert_ne!(changed[0].payload_hash, actions[0].payload_hash);
+    reject(&changed, "different parent");
+    let run = DetachedControlJournal::stage(&world, &commands).unwrap();
+    let suffix = &run.journal().events[world.journal().events.len()..];
+    let check =
+        |candidate, record, events| input::check_publication(parent, candidate, record, events);
+    let candidate = &stored.candidate;
+    let record = successor.record();
+    check(candidate, record, suffix).unwrap();
+    let mut reversed = suffix.to_vec();
+    reversed.reverse();
+    assert_formal_writer_control_err(&check(candidate, record, &reversed), "wrong journal order");
+    assert_formal_writer_control_err(&check(candidate, record, &suffix[..1]), "omitted action");
+    let mut altered = record.clone();
+    altered.action_root = fixtures::h(2);
+    assert_formal_writer_control_err(&check(candidate, &altered, suffix), "wrong action root");
+    let mut missing = candidate.clone();
+    missing.material.roots.remove(&ArtifactRole::Input);
+    assert_formal_writer_control_err(&check(&missing, record, suffix), "unbound consensus input");
+    let mut corrupted = candidate.clone();
+    let object = corrupted
+        .material
+        .objects
+        .iter_mut()
+        .find(|item| item.content_hash == record.payload_digest)
+        .unwrap();
+    object.bytes[0] ^= 1;
+    assert_formal_writer_control_err(
+        &check(&corrupted, record, suffix),
+        "corrupt consensus input",
+    );
+}
+
+#[test]
+fn control_frames_reject_noncanonical_metadata_and_unsigned_overrides() {
+    use oasis7_world_service::consensus_action_payload::*;
+    let (_, origin, commands) = registered();
+    let parent = origin.head();
+    let (id, encoded) = participant_control::encode(parent, &commands[0]).unwrap();
+    let mut envelope = decode_consensus_action_payload_envelope(&encoded).unwrap();
+    let check = |bytes: &[u8]| {
+        assert_formal_writer_control_err(
+            &participant_control::decode(parent, id, bytes),
+            "unexpected frame",
+        );
+    };
+    check(&[]);
+    check(&vec![0; 16 * 1024 + 1]);
+    envelope.version = 2;
+    check(&encode_consensus_action_payload(&envelope).unwrap());
+    envelope.version = 1;
+    for (key, value) in [
+        ("deadline_unix_ms", serde_json::json!(99)),
+        ("unknown", serde_json::json!(true)),
+        ("correlation", serde_json::Value::Null),
+    ] {
+        let mut changed = envelope.clone();
+        let ConsensusActionPayloadBody::RuntimeAction {
+            action: oasis7_runtime::Action::WorldServiceIntent { request },
+        } = &mut changed.body
+        else {
+            panic!("expected service command")
+        };
+        request[key] = value;
+        check(&encode_consensus_action_payload(&changed).unwrap());
+    }
 }
