@@ -66,6 +66,7 @@ function DiagnosticDetails(props) {
         <Show when={props.note}>
           <div class="feedback-detail">{props.note}</div>
         </Show>
+        {props.children}
         <Show when={isOpen()}>
           <JsonBlock value={resolvedValue()} />
         </Show>

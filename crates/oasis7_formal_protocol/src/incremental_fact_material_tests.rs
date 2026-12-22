@@ -80,11 +80,9 @@ impl OriginalObjectStreamReader for Stream<'_> {
             return Ok(bytes.len() as u64);
         }
         if self.mode == 7 {
-            assert!(
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    output.write_all(bytes)
-                }))
-                .is_err()
+            assert_fact_material_err(
+                &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| output.write_all(bytes))),
+                "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { output.wri...",
             );
             // A source may suppress both the unwind and a subsequent error.
             // Neither permits the verifier to issue a successful summary.
@@ -122,9 +120,9 @@ fn caught_cancellation_unwind_cannot_restore_a_fact_stream() {
         }
         false
     });
-    assert!(
-        result.is_err(),
-        "interrupted fact stream accepted: {result:?}"
+    assert_fact_material_err(
+        &result,
+        format!("interrupted fact stream accepted: {result:?}"),
     );
     assert!(matches!(
         result,
@@ -164,9 +162,9 @@ fn caught_observer_unwind_cannot_restore_original_stream_identity() {
             }
         },
     );
-    assert!(
-        result.is_err(),
-        "interrupted observed stream accepted: {result:?}"
+    assert_fact_material_err(
+        &result,
+        format!("interrupted observed stream accepted: {result:?}"),
     );
     assert!(matches!(
         result,
@@ -234,7 +232,7 @@ fn missing_substituted_late_failure_and_lying_length_fail_closed() {
         let mut quota = allowance(1 << 20);
         let before = s.memory.used();
         let result = verify_fact_originals(&core, &mut stream, &s.memory, &mut quota, || false);
-        assert!(result.is_err());
+        assert_fact_material_err(&result, "result");
         assert_eq!(quota.original_bytes_remaining, 0);
         assert_eq!(quota.facts_remaining, 7);
         assert_eq!(s.memory.used(), before);
@@ -281,11 +279,11 @@ fn unwind_spends_admission_and_zero_fact_budget_does_not_read() {
     };
     let mut quota = allowance(1 << 20);
     let before = s.memory.used();
-    assert!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    assert_fact_material_err(
+        &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             verify_fact_originals(&core, &mut stream, &s.memory, &mut quota, || false)
-        }))
-        .is_err()
+        })),
+        "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { verify_fac...",
     );
     assert_eq!(quota.original_bytes_remaining, 0);
     assert_eq!(s.memory.used(), before);
@@ -424,4 +422,20 @@ fn recovery_source_is_rejected_before_stream_or_allowance_consumption() {
         (quota.facts_remaining, quota.original_bytes_remaining),
         (8, 1000)
     );
+}
+
+fn assert_fact_material_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

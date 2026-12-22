@@ -29,7 +29,7 @@ use crate::network_bridge_gap_sync_observability::{
     GapSyncFetchCommitRouteKind, GapSyncFetchCommitRouteObserver, fetch_commit_success_cache_key,
     split_provider_route_timeout_ms, summarize_gap_sync_fetch_commit_routes,
 };
-pub(crate) use crate::network_error_classification::{
+pub use crate::network_error_classification::{
     network_world_error_is_publish_failure, network_world_error_is_retryable_connection_gap,
     replication_network_error_is_availability_gap, replication_network_error_is_not_found,
     replication_network_error_is_protocol_unavailable,
@@ -48,16 +48,16 @@ use crate::{
     NodeReplicationGapSyncRouteSnapshot,
 };
 
-pub(crate) const DEFAULT_REPLICATION_TOPIC_PREFIX: &str = "aw";
-pub(crate) const DEFAULT_CONSENSUS_PROPOSAL_TOPIC_SUFFIX: &str = "consensus.proposal";
-pub(crate) const DEFAULT_CONSENSUS_ATTESTATION_TOPIC_SUFFIX: &str = "consensus.attestation";
-pub(crate) const DEFAULT_CONSENSUS_COMMIT_TOPIC_SUFFIX: &str = "consensus.commit";
-pub(crate) const DEFAULT_CONSENSUS_LINEAGE_TOPIC_SUFFIX: &str = "consensus.checkpoint_lineage";
+pub const DEFAULT_REPLICATION_TOPIC_PREFIX: &str = "aw";
+pub const DEFAULT_CONSENSUS_PROPOSAL_TOPIC_SUFFIX: &str = "consensus.proposal";
+pub const DEFAULT_CONSENSUS_ATTESTATION_TOPIC_SUFFIX: &str = "consensus.attestation";
+pub const DEFAULT_CONSENSUS_COMMIT_TOPIC_SUFFIX: &str = "consensus.commit";
+pub const DEFAULT_CONSENSUS_LINEAGE_TOPIC_SUFFIX: &str = "consensus.checkpoint_lineage";
 const FETCH_COMMIT_SUCCESS_CACHE_AFTER_MS: u64 = 5_000;
 const FETCH_COMMIT_SUCCESS_CACHE_MAX_ENTRIES: usize = 64;
-pub(crate) const REPLICATION_NETWORK_AVAILABILITY_GAP_PREFIX: &str =
+pub const REPLICATION_NETWORK_AVAILABILITY_GAP_PREFIX: &str =
     "replication network availability gap: ";
-pub(crate) const REPLICATION_NETWORK_ROUTE_UNAVAILABLE_PREFIX: &str =
+pub const REPLICATION_NETWORK_ROUTE_UNAVAILABLE_PREFIX: &str =
     "replication network route unavailable: ";
 const FETCH_COMMIT_GENERIC_ROUTE_ATTEMPTS: usize = 4;
 const GAP_SYNC_FETCH_COMMIT_MAX_PROVIDER_ROUTES_PER_POLL: usize = 8;
@@ -67,37 +67,37 @@ const GAP_SYNC_FETCH_HEAD_RETRY_BUDGET_MS: u64 = 3_000;
 const GAP_SYNC_FETCH_HEAD_MAX_PROVIDER_ROUTES_PER_POLL: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum GapSyncFetchCommitRetryPolicy {
+pub enum GapSyncFetchCommitRetryPolicy {
     FullGapSync,
     SingleProbe,
 }
 
-pub(crate) fn default_replication_topic(world_id: &str) -> String {
+pub fn default_replication_topic(world_id: &str) -> String {
     format!("{DEFAULT_REPLICATION_TOPIC_PREFIX}.{world_id}.replication")
 }
 
-pub(crate) fn default_consensus_proposal_topic(world_id: &str) -> String {
+pub fn default_consensus_proposal_topic(world_id: &str) -> String {
     format!(
         "{DEFAULT_REPLICATION_TOPIC_PREFIX}.{world_id}.{}",
         DEFAULT_CONSENSUS_PROPOSAL_TOPIC_SUFFIX
     )
 }
 
-pub(crate) fn default_consensus_attestation_topic(world_id: &str) -> String {
+pub fn default_consensus_attestation_topic(world_id: &str) -> String {
     format!(
         "{DEFAULT_REPLICATION_TOPIC_PREFIX}.{world_id}.{}",
         DEFAULT_CONSENSUS_ATTESTATION_TOPIC_SUFFIX
     )
 }
 
-pub(crate) fn default_consensus_commit_topic(world_id: &str) -> String {
+pub fn default_consensus_commit_topic(world_id: &str) -> String {
     format!(
         "{DEFAULT_REPLICATION_TOPIC_PREFIX}.{world_id}.{}",
         DEFAULT_CONSENSUS_COMMIT_TOPIC_SUFFIX
     )
 }
 
-pub(crate) fn default_consensus_lineage_topic(world_id: &str) -> String {
+pub fn default_consensus_lineage_topic(world_id: &str) -> String {
     format!(
         "{DEFAULT_REPLICATION_TOPIC_PREFIX}.{world_id}.{}",
         DEFAULT_CONSENSUS_LINEAGE_TOPIC_SUFFIX
@@ -105,7 +105,7 @@ pub(crate) fn default_consensus_lineage_topic(world_id: &str) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TrafficLaneRegistry {
+pub struct TrafficLaneRegistry {
     pub replication_topic: String,
     pub consensus_proposal_topic: String,
     pub consensus_attestation_topic: String,
@@ -198,7 +198,7 @@ impl NodeReplicationNetworkHandle {
         Arc::clone(&self.network)
     }
 
-    pub(crate) fn publish_local_content_provider(
+    pub fn publish_local_content_provider(
         &self,
         network_policy: &NodeNetworkPolicy,
         world_id: &str,
@@ -219,7 +219,7 @@ impl NodeReplicationNetworkHandle {
             .map_err(network_err)
     }
 
-    pub(crate) fn publish_commit_and_checkpoint_descriptor_providers_from_root(
+    pub fn publish_commit_and_checkpoint_descriptor_providers_from_root(
         &self,
         network_policy: &NodeNetworkPolicy,
         root_dir: &Path,
@@ -319,7 +319,7 @@ impl NodeReplicationNetworkHandle {
     }
 
     #[cfg(test)]
-    pub(crate) fn publish_local_content_provider_best_effort_result(
+    pub fn publish_local_content_provider_best_effort_result(
         &self,
         network_policy: &NodeNetworkPolicy,
         world_id: &str,
@@ -346,7 +346,7 @@ impl NodeReplicationNetworkHandle {
             .unwrap_or_else(|| default_replication_topic(world_id))
     }
 
-    pub(crate) fn uses_default_topic(&self, world_id: &str) -> bool {
+    pub fn uses_default_topic(&self, world_id: &str) -> bool {
         self.resolved_topic(world_id) == default_replication_topic(world_id)
     }
 
@@ -355,7 +355,7 @@ impl NodeReplicationNetworkHandle {
     }
 }
 
-pub(crate) struct ReplicationNetworkEndpoint {
+pub struct ReplicationNetworkEndpoint {
     network: Arc<dyn DistributedNetwork<WorldError> + Send + Sync>,
     dht: Option<Arc<dyn proto_dht::DistributedDht<WorldError> + Send + Sync>>,
     local_provider_id: Option<String>,
@@ -370,7 +370,7 @@ pub(crate) struct ReplicationNetworkEndpoint {
 }
 
 impl ReplicationNetworkEndpoint {
-    pub(crate) fn new(
+    pub fn new(
         handle: &NodeReplicationNetworkHandle,
         world_id: &str,
         subscribe: bool,
@@ -409,15 +409,12 @@ impl ReplicationNetworkEndpoint {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_fetch_commit_success_cache_after_for_testing(&mut self, duration: Duration) {
+    #[doc(hidden)]
+    pub fn set_fetch_commit_success_cache_after_for_testing(&mut self, duration: Duration) {
         self.fetch_commit_success_cache_after = duration;
     }
 
-    pub(crate) fn publish_replication(
-        &self,
-        message: &GossipReplicationMessage,
-    ) -> Result<(), NodeError> {
+    pub fn publish_replication(&self, message: &GossipReplicationMessage) -> Result<(), NodeError> {
         validate_lane_access(
             &self.network_policy,
             NetworkLane::Sync,
@@ -432,7 +429,7 @@ impl ReplicationNetworkEndpoint {
             .map_err(network_publish_err)
     }
 
-    pub(crate) fn drain_replications(&self) -> Result<Vec<GossipReplicationMessage>, NodeError> {
+    pub fn drain_replications(&self) -> Result<Vec<GossipReplicationMessage>, NodeError> {
         let Some(subscription) = &self.subscription else {
             return Ok(Vec::new());
         };
@@ -446,7 +443,7 @@ impl ReplicationNetworkEndpoint {
         Ok(messages)
     }
 
-    pub(crate) fn lookup_world_head(
+    pub fn lookup_world_head(
         &self,
         world_id: &str,
     ) -> Result<Option<WorldHeadAnnounce>, NodeError> {
@@ -471,11 +468,7 @@ impl ReplicationNetworkEndpoint {
         self.request_world_head_from_peers(world_id, best_head)
     }
 
-    pub(crate) fn request_json<Req, Resp>(
-        &self,
-        protocol: &str,
-        request: &Req,
-    ) -> Result<Resp, NodeError>
+    pub fn request_json<Req, Resp>(&self, protocol: &str, request: &Req) -> Result<Resp, NodeError>
     where
         Req: Serialize,
         Resp: DeserializeOwned,
@@ -507,7 +500,7 @@ impl ReplicationNetworkEndpoint {
         })
     }
 
-    pub(crate) fn request_fetch_commit_for_gap_sync(
+    pub fn request_fetch_commit_for_gap_sync(
         &self,
         request: &FetchCommitRequest,
     ) -> Result<GapSyncFetchCommitResponse, NodeError> {
@@ -518,7 +511,7 @@ impl ReplicationNetworkEndpoint {
         )
     }
 
-    pub(crate) fn request_fetch_commit_for_gap_sync_single_probe(
+    pub fn request_fetch_commit_for_gap_sync_single_probe(
         &self,
         request: &FetchCommitRequest,
     ) -> Result<GapSyncFetchCommitResponse, NodeError> {
@@ -529,7 +522,7 @@ impl ReplicationNetworkEndpoint {
         )
     }
 
-    pub(crate) fn request_fetch_commit_for_high_checkpoint_probe(
+    pub fn request_fetch_commit_for_high_checkpoint_probe(
         &self,
         request: &FetchCommitRequest,
     ) -> Result<GapSyncFetchCommitResponse, NodeError> {
@@ -540,7 +533,7 @@ impl ReplicationNetworkEndpoint {
         )
     }
 
-    pub(crate) fn take_last_gap_sync_fetch_commit_failure_route_snapshot(
+    pub fn take_last_gap_sync_fetch_commit_failure_route_snapshot(
         &self,
     ) -> Option<NodeReplicationGapSyncRouteSnapshot> {
         self.last_gap_sync_fetch_commit_failure_route_snapshot
@@ -561,8 +554,8 @@ impl ReplicationNetworkEndpoint {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn seed_gap_sync_fetch_commit_failure_route_snapshot_for_test(
+    #[doc(hidden)]
+    pub fn seed_gap_sync_fetch_commit_failure_route_snapshot_for_test(
         &self,
         snapshot: NodeReplicationGapSyncRouteSnapshot,
     ) {
@@ -780,7 +773,7 @@ impl ReplicationNetworkEndpoint {
         Err(last_err.expect("gap-sync fetch-commit last_err should exist"))
     }
 
-    pub(crate) fn request_json_budget<Req, Resp>(
+    pub fn request_json_budget<Req, Resp>(
         &self,
         protocol: &str,
         request: &Req,
@@ -824,7 +817,7 @@ impl ReplicationNetworkEndpoint {
         })
     }
 
-    pub(crate) fn remember_validated_fetch_commit_success(
+    pub fn remember_validated_fetch_commit_success(
         &self,
         request: &FetchCommitRequest,
         message: &GossipReplicationMessage,
@@ -855,7 +848,7 @@ impl ReplicationNetworkEndpoint {
         );
     }
 
-    pub(crate) fn request_json_with_providers<Req, Resp>(
+    pub fn request_json_with_providers<Req, Resp>(
         &self,
         protocol: &str,
         request: &Req,
@@ -892,7 +885,7 @@ impl ReplicationNetworkEndpoint {
         })
     }
 
-    pub(crate) fn request_json_with_providers_budget<Req, Resp>(
+    pub fn request_json_with_providers_budget<Req, Resp>(
         &self,
         protocol: &str,
         request: &Req,
@@ -937,11 +930,11 @@ impl ReplicationNetworkEndpoint {
         })
     }
 
-    pub(crate) fn connected_peer_ids(&self) -> Vec<String> {
+    pub fn connected_peer_ids(&self) -> Vec<String> {
         self.network.connected_peer_ids()
     }
 
-    pub(crate) fn lookup_provider_ids_for_content_hash(
+    pub fn lookup_provider_ids_for_content_hash(
         &self,
         world_id: &str,
         content_hash: &str,
@@ -975,11 +968,7 @@ impl ReplicationNetworkEndpoint {
         Ok(Some(provider_ids))
     }
 
-    pub(crate) fn publish_local_content_provider_best_effort(
-        &self,
-        world_id: &str,
-        content_hash: &str,
-    ) {
+    pub fn publish_local_content_provider_best_effort(&self, world_id: &str, content_hash: &str) {
         let Some(dht) = self.dht.as_ref() else {
             return;
         };
@@ -1045,14 +1034,12 @@ mod tests;
 
 #[path = "network_bridge_consensus.rs"]
 mod network_bridge_consensus;
-pub(crate) use network_bridge_consensus::ConsensusNetworkEndpoint;
+pub use network_bridge_consensus::ConsensusNetworkEndpoint;
 
 #[path = "network_bridge_error.rs"]
 mod error_mapping;
-use error_mapping::{
+#[doc(hidden)]
+pub use error_mapping::{
     network_err, network_err_for_protocol, network_publish_err, validate_world_head_world_id,
     world_head_lookup_can_fallback,
 };
-#[cfg(test)]
-#[path = "network_bridge_typed_failure_tests.rs"]
-mod typed_failure_contract_tests;

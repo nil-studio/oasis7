@@ -59,7 +59,7 @@ impl Server {
             verified_history: Mutex::new(None),
         }
     }
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[doc(hidden)]
     pub fn restrict_nonce_budget_for_testing(&self, limit: usize) -> Result<(), String> {
         if !(1..=NONCES_PER_PEER).contains(&limit) {
             return Err("invalid narrowed nonce limit".into());
@@ -72,7 +72,7 @@ impl Server {
         cache.metadata_cap = cache.peer_nonces.len() * limit * NONCE_METADATA_BYTES;
         Ok(())
     }
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[doc(hidden)]
     pub fn nonce_count_for_testing(&self, peer: &str) -> Result<usize, String> {
         self.cache
             .lock()

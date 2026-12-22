@@ -101,8 +101,9 @@ fn capability_authority_install_rejects_verified_finality_metadata_mismatch() {
         ("governance epoch", "finality-9", BRANCH_ID, "block-hash-4"),
         ("rotated key", "finality-9", BRANCH_ID, "block-hash-4"),
     ];
+    let base_world = World::new();
     for (index, (label, receipt_id, branch_id, block_hash)) in cases.into_iter().enumerate() {
-        let mut world = World::new();
+        let mut world = base_world.clone();
         let error = install_test_capability_authority_with_metadata(
             &mut world,
             BTreeSet::new(),
@@ -688,8 +689,9 @@ fn trusted_executor_rejects_future_issued_grant_before_sandbox() {
 
 #[test]
 fn trusted_executor_rejects_catalog_entry_without_grant_eligibility() {
+    let base_world = fixture_world();
     for eligible_grant_ids in [json!([]), json!(["grant-not-issued-to-this-command"])] {
-        let mut world = fixture_world();
+        let mut world = base_world.clone();
         let grant = signed_grant(grant_json(json!({})));
         let (catalog, response) = prepared_invocation(
             &world,
@@ -773,8 +775,9 @@ fn trusted_executor_rejects_agent_subject_without_live_owner_generation() {
         (SUBJECT_ID, "stale-owner", 1_u64),
         (SUBJECT_ID, "owner-7", 99_u64),
     ];
+    let base_world = fixture_world();
     for (agent_id, owner_binding, generation) in cases {
-        let mut world = fixture_world();
+        let mut world = base_world.clone();
         let subject = json!({
             "kind": "agent",
             "agent_id": agent_id,
@@ -973,8 +976,9 @@ fn trusted_executor_rejects_command_selector_target_mismatch_before_sandbox() {
             }),
         ),
     ];
+    let base_world = fixture_world();
     for (label, payload) in cases {
-        let mut world = fixture_world();
+        let mut world = base_world.clone();
         let grant = signed_grant(grant_json(json!({
             "issued_at_tick": 0,
             "scope": {
@@ -1078,8 +1082,9 @@ fn trusted_executor_preserves_module_and_system_subject_provenance() {
             },
         ),
     ];
+    let base_world = fixture_world();
     for (subject, expected_caller) in cases {
-        let mut world = fixture_world();
+        let mut world = base_world.clone();
         let grant = signed_grant(grant_json(json!({
             "issued_at_tick": 0,
             "subject": subject,

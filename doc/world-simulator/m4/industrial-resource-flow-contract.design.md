@@ -32,7 +32,9 @@
 | [REQ-FIRST-INDUSTRIAL-002][r6] Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | 目标系统合同为同站点共址账本提供零距离原子 `direct_handoff`（豁免全局在途槽与距离损耗）并收敛下游差额预置，同时将 `m4_factory_miner_mk1` 与 `PowerPlant` 输出严格归入 `owner Electricity`。 | [共址直交与发电自持环](#m4-colocated-direct-handoff-and-power-loop) | M4/Runtime 账本转移与设施激活结算；Simulator/Viewer 同义报价。 | 已实现待同候选 L4/L5 组合验收（#9835 `3801f568`、#9837 `ecfcf94e` 已合入 `main`）；不跨 `Agent battery` 或 `M1 storage` 串账，不改变 `production_only` 首产物完成判定。 |
 | [REQ-WR-PE-001][r9] Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 目标系统合同定义 `MountedCapabilitySlot` 显式挂载/退役状态机与工厂 `output_ledger` 有界容器背压及清运/炉渣回填双转移守恒。 | [产物挂载与输出背压](#m4-item-capability-and-output-backpressure) | M4/Runtime `WorldState` 槽位与容量校验；WASM/native 排产准入。 | 已实现待同候选 L4/L5 组合验收（#9839 `68fc13ec` 已合入 `main`）；库存持有无被动修正，禁止静默销毁副产物。 |
 | [REQ-FIRST-BRANCH-001][r10] Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1 | 目标系统合同在 `RecipeExecutionPlan` 与 `builtin_recipe_quote` 同源冻结 `effective_duration_ticks = div_ceil(b, K)` 及 `durability_ppm` 确定性电耗/槽位台阶。 | [批次工期与耐久台阶](#m4-batch-duration-and-durability-thresholds) | M4 配方计划与 `MaintainFactory` 状态转换；Runtime quote/submit 共用校验。 | 已实现待同候选 L4/L5 组合验收（#9836 `bfca99aa` 已合入 `main`）；历史已启动 job 按原冻结计划回放，不重算旧事件。 |
-| [REQ-WR-MW-002][r11] Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 目标系统合同定义碎片材质辐射折旧/产率表、绑定 `ChunkCoord`/`EdgeId` 与 `lead_ticks` 的 `CrisisInstanceV2`，以及站点 `EscrowBeaconSlot` 单次原子撮合与撤单释放。 | [空间危机预警与托管信标](#m4-spatial-hazard-and-escrow-beacon) | Simulator 场景物理参数；Runtime 危机生命周期与托管子账本 CAS。 | 目标系统设计（未实现）；不构成通用双边订单簿或强制参战暴露。 |
+| [REQ-WR-MW-002][r11] Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 目标系统合同定义碎片材质辐射折旧/产率表、绑定 `ChunkCoord`/`EdgeId` 与 `lead_ticks` 的 `CrisisInstanceV2`，以及站点 `EscrowBeaconSlot` 单次原子撮合与撤单释放。 | [空间危机预警与托管信标](#m4-spatial-hazard-and-escrow-beacon) | Simulator 场景物理参数；Runtime 危机生命周期与托管子账本 CAS。 | 代码已合入 `main`（#9840），待同候选 L4/L5 组合验收；不构成通用双边订单簿或强制参战暴露。 |
+| [REQ-WR-MW-002][r11] Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 目标系统合同定义世界种子确定性派生的深层隐藏矿袋/残骸槽位、只读报价防剧透掩码与挂载 `SensorPack` / 累计采矿阈值单次 CAS 揭晓结算。 | [深层地质迷雾与信标救援回响](#m4-deterministic-subsurface-discovery-and-beacon-echo) | Simulator 种子地质生成；M4/Runtime 防剧透报价与单事务揭晓入账。 | 目标系统设计（未实现）；报价阶段零隐藏档位泄漏，回放幂等零双领。 |
+| [REQ-WR-GR-001][r16] Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | 目标系统合同在 `SiteBeaconFulfilled` 与 `micro_depot` 服务结算时派生只读 `AsyncReliefEchoV1` 救援语境摘要（关联活跃/预警危机与累计独立服务次数，裁剪对手方私有账本）。 | [深层地质迷雾与信标救援回响](#m4-deterministic-subsurface-discovery-and-beacon-echo) | Runtime 托管信标/微仓结算与 `oasis7_world_projection` 受众裁剪。 | 目标系统设计（未实现）；不暴露 taker 私有余额、未公开目标或后续路线。 |
 
 ## 3. 关键接口 / 入口
 
@@ -214,7 +216,7 @@ Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1；接收 gameplay [`§7.
    - **回放与迁移兼容**：新公式仅绑定激活对应规则版本后的新 `RecipeStarted`；快照恢复与历史事件回放直接读取已持久化 `RecipeExecutionPlan` 的原工期与原扣电额，不追溯重算在途或历史已完成任务。
 
 <a id="m4-spatial-hazard-and-escrow-beacon"></a>
-### 6.11 碎片材质磨损/产率映射、空间预警危机与托管挂单信标系统合同（目标，未实现）
+### 6.11 碎片材质磨损/产率映射、空间预警危机与托管挂单信标系统合同（代码已合入，待 L4/L5 组合验收）
 
 Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8；承接 [REQ-WR-MW-002][r11]、[REQ-WR-GR-001](../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001)，接收 gameplay [`§7.9.4`](../../game/gameplay/gameplay-top-level-design.design.md#spatial-hazard-forecast-and-async-beacon)。
 
@@ -227,6 +229,19 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-d34e2dec-9ad4-44
    - 每个站点或 `micro_depot` 维护有界挂单表（如每站点 `<= 4` 个活跃槽位）`EscrowBeaconSlot { beacon_id, site_id, maker_owner_id, side: SellMaterial | BuyMaterial, material_kind, remaining_qty, unit_price_electricity_or_oc, locked_escrow_balance, expires_at_tick, revision }`。
    - `PostSiteBeacon` 在同一事务内从 maker 在该站点的可用库存（卖单）或授权结算账本（买单）原子划转对应数量至 `locked_escrow_balance`（托管期间不可被排产、转移或冲突暴露重复支出）。
    - `FulfillSiteBeacon` 要求 taker Agent 当前物理共址于 `site_id`、挂单未过期、`expected_revision == slot.revision` 且 `fill_qty <= remaining_qty`；单事务完成托管货物与对价的双向守恒交割、递增 `revision`（耗尽则标记 `Closed`）并生成双主体可检索的 `SiteBeaconFulfilled` receipt。`CancelSiteBeacon` 或到期清理仅将未成交 `locked_escrow_balance` 原路退回 maker 原站点账本；相同 `request_identity` 重放只返回原回执，零双花或双倍成交。
+
+<a id="m4-deterministic-subsurface-discovery-and-beacon-echo"></a>
+### 6.12 确定性深层地质迷雾揭晓（防报价剧透 Oracle）与信标异步救援回响系统合同（目标，未实现）
+
+Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8; O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3；承接 [REQ-WR-MW-002][r11]、[REQ-WR-GR-001][r16] 与 [REQ-WR-PE-001][r9]，接收 gameplay [`§7.10`](../../game/gameplay/gameplay-top-level-design.design.md#lossy-channel-entertainment-flywheel)。
+
+1. **种子确定性深层地质槽位与防报价剧透（Anti-Oracle）准入**：
+   - 每个锚定小行星碎片的站点在世界初始化时由 `(world_seed, site_id, fragment_material, rule_manifest_version)` 纯函数确定性初始化隐藏记录 `SubsurfaceDiscoverySlot { revealed: bool, reveal_threshold_batches: u32, bonus_kind: MaterialKind, bonus_qty: u64 }`（不依赖墙钟或节点本地随机数，100% 跨节点回放一致）。
+   - **只读报价与快照掩码红线**：在 `revealed == false` 期间，`builtin_recipe_quote`、公开快照与未揭晓观察读面必须物理屏蔽 `bonus_kind / bonus_qty / reveal_threshold_batches`，仅输出基准保底产率及布尔标记 `unrevealed_subsurface_layer: true`（克隆 World 预演报价固定在掩码视图上求值），彻底杜绝外部调用者通过零成本反复试探 quote 提前筛矿。
+   - **单事务 CAS 揭晓与守恒入账**：仅当主体在该站点执行带有效已挂载 `SensorPack` 的权威深层勘探动作，或该站点 `m4_factory_miner_mk1` 累计已结算批次达到 `reveal_threshold_batches` 且 `revealed == false` 时，在同一提交事务内原子置 `revealed = true`、校验目标输出容器容量（若主输出容器余量不足则转入显式 `FactoryOutputBufferHeld`，严禁静默吞没奖励）、向对应站点输出账本写入 `bonus_qty` 并发布携带 `discovery_origin` 的 `SubsurfacePocketRevealed` receipt；重连、重试或事件重放绝不二次发放。
+2. **托管信标与 `micro_depot` 异步救援回响（`AsyncReliefEchoV1`）受众裁剪派生**：
+   - 当 `FulfillSiteBeacon` 或 `micro_depot` 补给服务完成单事务结算时，系统结合当前 `site_id` 关联的 `CrisisInstanceV2` 状态（是否处于预警窗口或生效冲击期）确定性生成只读摘要 `AsyncReliefEchoV1 { site_id, beacon_or_depot_id, material_or_service_kind, settled_qty, crisis_relief_context: Option<CrisisKind>, cumulative_distinct_relief_count: u64, settled_at_tick: u64 }`。
+   - **隐私与反情报泄漏边界**：向设施 owner 及公开站点徽标投影 `AsyncReliefEchoV1` 时，仅披露脱敏角色类别（如“过境勘探行动体”）与累计救援服务计数，严禁包含 taker 的精确账户余额、私有任务目标、剩余电池续航或后续物流路径。
 
 ## 11. 验证设计与可追溯性
 
@@ -245,7 +260,9 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-d34e2dec-9ad4-44
 | [REQ-FIRST-INDUSTRIAL-002][r6] Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | [共址直交与发电自持环](#m4-colocated-direct-handoff-and-power-loop) | 共址零距离 `DirectColocated` 不占全局在途槽且单事务守恒，差额 starter 账本强制首产铁咬合下游，采矿/发电仅入账 `owner Electricity`。 | 待实现后扩展 [材料报价与转移 fixtures][r14] 与 [Simulator 内核回归][r12]，覆盖共址/异址、满在途槽豁免、三能源域隔离及重放幂等。 | 实施切片 PR 的 `MaterialTransferred` receipt、三账本前后快照及电力域隔离断言记录。 | 代码与 CI 确定性回归已合入 `main`（#9835 `3801f568`、#9837 `ecfcf94e`）；不改写既有 `production_only` 历史回放夹具，L4/L5 实玩另验。 |
 | [REQ-WR-PE-001][r9] Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [产物挂载与输出背压](#m4-item-capability-and-output-backpressure) | 未挂载库存零被动增益，`CommissionCapability` 原子扣件并激活有界修正，`OutputContainerFull` 在首个 sink 前阻断且清运/炉渣回填严格守恒。 | 待实现后扩展 [工业模块校验回归][r15]，核对四类挂载件槽位上限、寿命耗尽退役、副产满容拒绝与双路径出清守恒。 | 实施切片 PR 的槽位状态变更、quote/submit 满容拒绝输出与回填抵扣 receipt。 | 代码与双入口回归已合入 `main`（#9839 `68fc13ec`）；单类挂载件回归不代签全部扩展模块与真人体验。 |
 | [REQ-FIRST-BRANCH-001][r10] Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1 | [批次工期与耐久台阶](#m4-batch-duration-and-durability-thresholds) | 三档批量 `div_ceil(b, K)` 工期与 `500_000 / 200_000 / 0 ppm` 耐久电耗/槽位台阶在 quote、submit 与 replay 中精确一致。 | 待实现后扩展 [材料报价 fixtures][r14] 与 `MaintainFactory` 生命周期回归，覆盖边界阈值 `500_000`/`499_999`、`200_000`/`199_999`、`0` 及旧快照在途任务恢复。 | 实施切片 PR 的三档报价 DTO、冻结 `RecipeExecutionPlan` 与耐久恢复前后对账。 | 代码与双入口报价回归已合入 `main`（#9836 `bfca99aa`）；算术与状态机正确不代签平衡调优或真人留存完成。 |
-| [REQ-WR-MW-002][r11] Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [空间危机预警与托管信标](#m4-spatial-hazard-and-escrow-beacon) | 五材质折旧/产率确定性映射、`CrisisInstanceV2` 预警窗口零提前扣损，以及 `EscrowBeaconSlot` 并发成交/撤单/到期单次守恒。 | 待实现后扩展 [Simulator 内核回归][r12] 与 Runtime 托管 CAS 并发测试，覆盖非共址拒绝、`revision` 竞态、到期释放与重放去重。 | 实施切片 PR 的危机生命周期事件、信标托管子账本流水与双主体 receipt。 | 当前目标系统设计未实现；不代签跨区异步 escrow 或多轮谈判合同。 |
+| [REQ-WR-MW-002][r11] Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [空间危机预警与托管信标](#m4-spatial-hazard-and-escrow-beacon) | 五材质折旧/产率确定性映射、`CrisisInstanceV2` 预警窗口零提前扣损，以及 `EscrowBeaconSlot` 并发成交/撤单/到期单次守恒。 | 待实现后扩展 [Simulator 内核回归][r12] 与 Runtime 托管 CAS 并发测试，覆盖非共址拒绝、`revision` 竞态、到期释放与重放去重。 | 实施切片 PR 的危机生命周期事件、信标托管子账本流水与双主体 receipt。 | 代码与确定性回归已合入 `main`（#9840）；不代签跨区异步 escrow、多轮谈判合同或 L4/L5 实玩。 |
+| [REQ-WR-MW-002][r11] Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [深层地质迷雾与信标救援回响](#m4-deterministic-subsurface-discovery-and-beacon-echo) | 未揭晓前 quote/snapshot 零隐藏矿袋档位泄漏，揭晓事务 `revealed: false -> true` 单次守恒且满容安全转入 `BufferHeld`，跨节点回放哈希一致。 | 待实现后扩展 [Simulator 内核回归][r12] 与 [材料报价 fixtures][r14]，覆盖未揭晓 quote 掩码、满容揭晓保底、重复触发幂等与 snapshot restore/replay。 | 实施切片 PR 的 quote 掩码快照、`SubsurfacePocketRevealed` 事件与账本守恒断言。 | 当前目标系统设计未实现；不代签动态无限矿脉再生或真人开奖愉悦度。 |
+| [REQ-WR-GR-001][r16] Trace refs: O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8 | [深层地质迷雾与信标救援回响](#m4-deterministic-subsurface-discovery-and-beacon-echo) | 信标与微仓成交派生的 `AsyncReliefEchoV1` 准确关联同期 `CrisisInstanceV2` 语境与单调计数，且零 taker 私有账本/路线字段外泄。 | 待实现后扩展 [材料报价 fixtures][r14] 同域信标结算与 `oasis7_world_projection` 受众过滤单测，核对危机期/平静期成交及跨受众脱敏断言。 | 实施切片 PR 的双受众投影对比快照与隐私黑名单字段零命中记录。 | 当前目标系统设计未实现；不改变既有信标定价、税费或双边合同规则。 |
 
 [r1]: industrial-resource-flow-contract.prd.md#industrial-quote-ledger-semantics
 [r2]: industrial-resource-flow-contract.design.md#industrial-quote-calculation-design
@@ -262,3 +279,4 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-d34e2dec-9ad4-44
 [r13]: ../../../testing-manual.md
 [r14]: ../../../crates/oasis7_runtime/src/tests/market_quote_decision_preview.rs
 [r15]: ../../../crates/oasis7_runtime/src/tests/economy_module_validation_tests.rs
+[r16]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001

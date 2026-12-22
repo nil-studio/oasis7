@@ -1,8 +1,12 @@
 //! Delivery after successful startup, retaining completion eligibility on failure.
-use super::error;
+fn error(reason: impl Into<String>) -> NodeError {
+    NodeError::Consensus {
+        reason: reason.into(),
+    }
+}
 use crate::{NodeCommittedActionBatch, NodeConsensusAction, NodeError};
 use std::sync::{Condvar, Mutex, atomic::AtomicUsize};
-pub(super) fn publish(
+pub fn publish(
     cache: &Mutex<Vec<NodeCommittedActionBatch>>,
     pending: &Mutex<Vec<NodeConsensusAction>>,
     pending_bytes: &AtomicUsize,

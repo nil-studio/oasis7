@@ -196,14 +196,14 @@ impl LocalCasStore {
             }
             Err(err) => return Err(err.into()),
         };
-        let mut prefix = [0u8; COMPRESSED_BLOB_HEADER_LEN];
-        let prefix_len = file.read(&mut prefix)?;
-        if prefix_len == COMPRESSED_BLOB_HEADER_LEN && prefix.starts_with(COMPRESSED_BLOB_MAGIC) {
-            if &prefix[16..COMPRESSED_BLOB_HEADER_LEN] != content_hash.as_bytes() {
-                return Err(WorldError::BlobHashInvalid {
-                    content_hash: content_hash.to_string(),
-                });
-            }
+        let mut prefix = Vec::with_capacity(COMPRESSED_BLOB_HEADER_LEN);
+        std::io::Read::by_ref(&mut file)
+            .take(COMPRESSED_BLOB_HEADER_LEN as u64)
+            .read_to_end(&mut prefix)?;
+        if prefix.len() == COMPRESSED_BLOB_HEADER_LEN
+            && prefix.starts_with(COMPRESSED_BLOB_MAGIC)
+            && &prefix[16..COMPRESSED_BLOB_HEADER_LEN] == content_hash.as_bytes()
+        {
             let raw_len = u64::from_le_bytes(prefix[8..16].try_into().unwrap_or([0; 8]));
             if raw_len <= COMPRESSED_RANGE_CACHE_ENTRY_MAX_BYTES {
                 return compressed_range_cache::read_cached_range(
@@ -295,27 +295,47 @@ impl LocalCasStore {
         Ok(output.written < bytes.len())
     }
 
-    pub(super) fn decode_blob_from_disk(&self, content_hash: &str, disk_bytes: Vec<u8>) -> Vec<u8> {
+    pub(super) fn decode_blob_from_disk(
+        &self,
+        content_hash: &str,
+        disk_bytes: Vec<u8>,
+    ) -> Result<Vec<u8>, WorldError> {
         if disk_bytes.len() < COMPRESSED_BLOB_HEADER_LEN
             || !disk_bytes.starts_with(COMPRESSED_BLOB_MAGIC)
+            || &disk_bytes[16..COMPRESSED_BLOB_HEADER_LEN] != content_hash.as_bytes()
         {
-            return disk_bytes;
+            return Ok(disk_bytes);
         }
 
-        let Some(raw_len_bytes) = disk_bytes.get(8..16) else {
-            return disk_bytes;
-        };
-        let expected_raw_len = u64::from_le_bytes(raw_len_bytes.try_into().unwrap_or([0; 8]));
-        let Some(encoded_hash_bytes) = disk_bytes.get(16..COMPRESSED_BLOB_HEADER_LEN) else {
-            return disk_bytes;
-        };
-        if encoded_hash_bytes != content_hash.as_bytes() {
-            return disk_bytes;
+        let expected_raw_len = u64::from_le_bytes(disk_bytes[8..16].try_into().unwrap_or([0; 8]));
+        let probe_limit = expected_raw_len.checked_add(1).ok_or_else(|| {
+            WorldError::DistributedValidationFailed {
+                reason: "compressed blob raw_len overflow".to_string(),
+            }
+        })?;
+        let alloc_hint = usize::try_from(expected_raw_len)
+            .unwrap_or(256 * 1024)
+            .min(256 * 1024);
+        let decoder = zstd::stream::read::Decoder::new(&disk_bytes[COMPRESSED_BLOB_HEADER_LEN..])
+            .map_err(|err| WorldError::DistributedValidationFailed {
+            reason: format!("compressed blob decoder init failed: {err}"),
+        })?;
+        let mut decoded = Vec::with_capacity(alloc_hint);
+        decoder
+            .take(probe_limit)
+            .read_to_end(&mut decoded)
+            .map_err(|err| WorldError::DistributedValidationFailed {
+                reason: format!("compressed blob decode failed: {err}"),
+            })?;
+        if decoded.len() as u64 != expected_raw_len {
+            return Err(WorldError::DistributedValidationFailed {
+                reason: format!(
+                    "compressed blob decoded length mismatch: expected={expected_raw_len}, actual={}",
+                    decoded.len()
+                ),
+            });
         }
-        match zstd_decode_all(&disk_bytes[COMPRESSED_BLOB_HEADER_LEN..]) {
-            Ok(decoded) if decoded.len() as u64 == expected_raw_len => decoded,
-            _ => disk_bytes,
-        }
+        Ok(decoded)
     }
 
     pub(super) fn blob_path(&self, content_hash: &str) -> Result<PathBuf, WorldError> {
