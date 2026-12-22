@@ -78,8 +78,11 @@ function isWorldSummaryOverlayOpen() {
     return false;
   }
   const gameplay = document.getElementById("viewer-gameplay-details");
+  if (gameplay instanceof HTMLDetailsElement) {
+    return gameplay.open;
+  }
   const diagnostics = document.getElementById("viewer-diagnostics-panel");
-  return Boolean(gameplay?.open || diagnostics?.open);
+  return Boolean(diagnostics?.open);
 }
 
 function closeWorldSummaryOverlay() {
@@ -210,18 +213,25 @@ function SecondaryViewerNavigation(props) {
     setDiagnosticsOpen(Boolean(target?.open || isWorldSummaryOverlayOpen()));
   };
   onMount(() => {
-    syncOpenState();
-    const targets = [
-      document.getElementById("viewer-diagnostics-panel"),
-      document.getElementById("viewer-gameplay-details"),
-    ].filter(Boolean);
-    for (const element of targets) {
-      element.addEventListener("toggle", syncOpenState);
-    }
-    onCleanup(() => {
-      for (const element of targets) {
-        element.removeEventListener("toggle", syncOpenState);
+    const diagnostics = document.getElementById("viewer-diagnostics-panel");
+    const gameplay = document.getElementById("viewer-gameplay-details");
+    const handleGameplayToggle = () => {
+      if (
+        gameplay instanceof HTMLDetailsElement
+        && !gameplay.open
+        && diagnostics instanceof HTMLDetailsElement
+        && diagnostics.open
+      ) {
+        diagnostics.open = false;
       }
+      syncOpenState();
+    };
+    syncOpenState();
+    diagnostics?.addEventListener("toggle", syncOpenState);
+    gameplay?.addEventListener("toggle", handleGameplayToggle);
+    onCleanup(() => {
+      diagnostics?.removeEventListener("toggle", syncOpenState);
+      gameplay?.removeEventListener("toggle", handleGameplayToggle);
     });
   });
   return (
