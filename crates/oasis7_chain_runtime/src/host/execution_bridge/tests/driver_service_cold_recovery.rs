@@ -109,7 +109,8 @@ impl Fixture {
                     oasis7_node::NodeConsensusAction::from_payload(
                         132,
                         "cold-node",
-                        oasis7_world_service::correlation::encode_consensus_intent(&request).unwrap(),
+                        oasis7_world_service::correlation::encode_consensus_intent(&request)
+                            .unwrap(),
                     )
                     .unwrap(),
                 );
@@ -286,7 +287,7 @@ fn service_cold_bootstrap_does_not_overwrite_foreign_future_or_missing_material(
         }
         let invalid = serde_json::to_vec(&state).unwrap();
         fs::write(&state_path, &invalid).unwrap();
-        assert!(fixture.restart().is_err());
+        assert_cold_recovery_err(&fixture.restart(), "fixture.restart()");
         fixture.state_unchanged(&invalid);
         fs::write(&state_path, &fixture.prefix_state).unwrap();
     }
@@ -304,18 +305,18 @@ fn service_cold_bootstrap_does_not_overwrite_foreign_future_or_missing_material(
         serde_json::to_vec(&wrong_world).unwrap(),
     ] {
         fs::write(&higher, &invalid).unwrap();
-        assert!(
-            fixture.restart().is_err(),
-            "a higher invalid numeric record cannot be skipped"
+        assert_cold_recovery_err(
+            &fixture.restart(),
+            "a higher invalid numeric record cannot be skipped",
         );
         fixture.state_unchanged(&fixture.prefix_state);
         assert!(fs::read(&higher).unwrap() == invalid);
         fs::remove_file(&higher).unwrap();
     }
     fs::create_dir(&higher).unwrap();
-    assert!(
-        fixture.restart().is_err(),
-        "a numeric directory cannot be skipped as a head"
+    assert_cold_recovery_err(
+        &fixture.restart(),
+        "a numeric directory cannot be skipped as a head",
     );
     fixture.state_unchanged(&fixture.prefix_state);
     assert!(higher.is_dir());
@@ -325,9 +326,9 @@ fn service_cold_bootstrap_does_not_overwrite_foreign_future_or_missing_material(
         let external = fixture.root.join("external-record.json");
         fs::write(&external, &fixture.latest_record).unwrap();
         std::os::unix::fs::symlink(&external, &higher).unwrap();
-        assert!(
-            fixture.restart().is_err(),
-            "a numeric symlink cannot be skipped or followed"
+        assert_cold_recovery_err(
+            &fixture.restart(),
+            "a numeric symlink cannot be skipped or followed",
         );
         fixture.state_unchanged(&fixture.prefix_state);
         assert!(fs::read(&external).unwrap() == fixture.latest_record);
@@ -344,9 +345,9 @@ fn service_cold_bootstrap_does_not_overwrite_foreign_future_or_missing_material(
         }
         let invalid = serde_json::to_vec(&pointer).unwrap();
         fs::write(&latest_pointer, &invalid).unwrap();
-        assert!(
-            fixture.restart().is_err(),
-            "missing-higher or conflicting pointer must not authorize recovery"
+        assert_cold_recovery_err(
+            &fixture.restart(),
+            "missing-higher or conflicting pointer must not authorize recovery",
         );
         fixture.state_unchanged(&fixture.prefix_state);
         assert!(fs::read(&latest_pointer).unwrap() == invalid);
@@ -354,22 +355,22 @@ fn service_cold_bootstrap_does_not_overwrite_foreign_future_or_missing_material(
     }
     let mut conflicting_baseline = fixture.baseline.clone();
     conflicting_baseline.execution_block_hash = "foreign-canonical-cut".into();
-    assert!(
-        NodeRuntimeExecutionDriver::new_with_local_bootstrap(
+    assert_cold_recovery_err(
+        &NodeRuntimeExecutionDriver::new_with_local_bootstrap(
             fixture.root.join("state.json"),
             fixture.root.join("world"),
             fixture.root.join("records"),
             fixture.root.join("store"),
             &StorageProfileConfig::default(),
             conflicting_baseline,
-        )
-        .is_err()
+        ),
+        "NodeRuntimeExecutionDriver::new_with_local_bootstrap( fixture.root.jo...",
     );
     fixture.state_unchanged(&fixture.prefix_state);
     let identity = fixture.root.join("world/world-service-identity.json");
     let identity_bytes = fs::read(&identity).unwrap();
     fs::remove_file(&identity).unwrap();
-    assert!(fixture.restart().is_err());
+    assert_cold_recovery_err(&fixture.restart(), "fixture.restart()");
     fixture.state_unchanged(&fixture.prefix_state);
     fs::write(&identity, identity_bytes).unwrap();
     let blob = fixture
@@ -378,7 +379,23 @@ fn service_cold_bootstrap_does_not_overwrite_foreign_future_or_missing_material(
         .join(format!("{}.blob", fixture.baseline.execution_state_root));
     let bytes = fs::read(&blob).unwrap();
     fs::remove_file(&blob).unwrap();
-    assert!(fixture.restart().is_err());
+    assert_cold_recovery_err(&fixture.restart(), "fixture.restart()");
     fixture.state_unchanged(&fixture.prefix_state);
     fs::write(blob, bytes).unwrap();
+}
+
+fn assert_cold_recovery_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

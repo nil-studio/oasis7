@@ -32,7 +32,7 @@ fn canonical_original_matches_abi_for_nested_json_and_rejects_noncanonical_wire(
     assert_eq!(proof.bytes(), bytes.len() as u64);
     assert_eq!(proof.class(), MemoryClass::Recovery);
     for length in 0..bytes.len() {
-        assert!(validate(&bytes[..length]).is_err());
+        assert_cognition_cbor_err(&validate(&bytes[..length]), "validate(&bytes[..length])");
     }
     for malformed in [
         vec![0xa1, 0x61, b'a', 0x18, 0],                // nonminimal integer
@@ -50,7 +50,7 @@ fn canonical_original_matches_abi_for_nested_json_and_rejects_noncanonical_wire(
         vec![0xa0, 0],                                  // trailing original bytes
         vec![0x80],                                     // root record must be an object
     ] {
-        assert!(validate(&malformed).is_err(), "{malformed:x?}");
+        assert_cognition_cbor_err(&validate(&malformed), format!("{malformed:x?}"));
     }
 }
 struct Interrupted(usize);
@@ -83,33 +83,33 @@ fn source_work_hash_length_memory_and_final_cancellation_are_independent_gates()
     ));
     assert_eq!(input.0, 3);
     for (expected, length) in [([0; 32], 1), (id, 2)] {
-        assert!(
-            validate_cognition_history_canonical_cbor_v1(
+        assert_cognition_cbor_err(
+            &validate_cognition_history_canonical_cbor_v1(
                 expected,
                 length,
                 &mut Cursor::new(bytes),
                 &memory,
                 MemoryClass::Recovery,
                 &mut work(),
-                || false
-            )
-            .is_err()
+                || false,
+            ),
+            "validate_cognition_history_canonical_cbor_v1( expected, length, &mut ...",
         );
     }
     let mut no_reads = Interrupted(0);
     let mut allowance = work();
     allowance.bytes_remaining = 0;
-    assert!(
-        validate_cognition_history_canonical_cbor_v1(
+    assert_cognition_cbor_err(
+        &validate_cognition_history_canonical_cbor_v1(
             id,
             1,
             &mut no_reads,
             &memory,
             MemoryClass::Recovery,
             &mut allowance,
-            || false
-        )
-        .is_err()
+            || false,
+        ),
+        "validate_cognition_history_canonical_cbor_v1( id, 1, &mut no_reads, &...",
     );
     assert_eq!(no_reads.0, 0);
     let done = std::cell::Cell::new(false);
@@ -277,7 +277,10 @@ fn response_uses_only_original_artifact_and_does_not_upgrade_missing_material() 
         CognitionOriginalIdentityStatusV1::MissingIdentity
     );
     record["response_digest"] = "blake3:BAD".into();
-    assert!(semantic(CognitionHistoryFieldV1::Responses, &record).is_err());
+    assert_cognition_cbor_err(
+        &semantic(CognitionHistoryFieldV1::Responses, &record),
+        "semantic(CognitionHistoryFieldV1::Responses, &record)",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -326,17 +329,17 @@ fn trailing_probe_charges_consumed_byte_and_preserves_exact_eof_budget() {
     let mut allowance = work();
     let before = allowance.bytes_remaining;
     let mut input = Cursor::new([0xa0, 0]);
-    assert!(
-        validate_cognition_history_canonical_cbor_v1(
+    assert_cognition_cbor_err(
+        &validate_cognition_history_canonical_cbor_v1(
             id,
             1,
             &mut input,
             &memory,
             MemoryClass::Recovery,
             &mut allowance,
-            || false
-        )
-        .is_err()
+            || false,
+        ),
+        "validate_cognition_history_canonical_cbor_v1( id, 1, &mut input, &mem...",
     );
     assert_eq!(input.position(), 2);
     assert_eq!(before - allowance.bytes_remaining, 2);
@@ -405,7 +408,10 @@ fn large_response_artifact_digest_streams_with_ordinary_capacity_exhausted() {
     let held = memory
         .reserve((4 << 20) - fixture.bytes(), MemoryClass::Ordinary)
         .unwrap();
-    assert!(memory.reserve(1, MemoryClass::Ordinary).is_err());
+    assert_cognition_cbor_err(
+        &memory.reserve(1, MemoryClass::Ordinary),
+        "memory.reserve(1, MemoryClass::Ordinary)",
+    );
     let length = LENGTH + prefix.len() as u64;
     let mut input = Cursor::new(prefix).chain(io::repeat(b'x').take(LENGTH));
     let proof = verify_cognition_history_original_semantics_v1(
@@ -435,4 +441,20 @@ fn large_response_artifact_digest_streams_with_ordinary_capacity_exhausted() {
     drop(held);
     drop(fixture);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_cognition_cbor_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
