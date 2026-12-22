@@ -131,10 +131,15 @@ impl DetachedControlJournal {
         &self.positions
     }
 
+    /// Canonical Snapshot bytes for the Host's private artifact store.
+    /// Includes authorization state. Never expose these bytes in a receipt
+    /// or use them alone as evidence of finality or permission to resume.
+    pub fn snapshot_cbor(&self) -> Result<Vec<u8>, String> {
+        oasis7_world_state::codec::snapshot_cbor(&self.copy.snapshot()).map_err(|e| e.to_string())
+    }
+
     pub fn after_state_root(&self) -> Result<String, String> {
-        let bytes = oasis7_world_state::codec::snapshot_cbor(&self.copy.snapshot())
-            .map_err(|e| e.to_string())?;
-        Ok(crate::blake3_hex(&bytes))
+        Ok(crate::blake3_hex(&self.snapshot_cbor()?))
     }
 
     /// Return the segment-local offset only for a verified original in this
