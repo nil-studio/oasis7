@@ -283,6 +283,7 @@ jobs:
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       CARGO_BUILD_JOBS: 4
+      HOST_FLOOR: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-host]') }}
       AOT_WORKER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-aot]') }}
       PROFILE_WORKER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[profile-rule-plan-worker]') }}
       NATIVE_TAIL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[native-tail-10431]') }}
@@ -301,6 +302,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           mkdir -p output/rule-plan
           worker=target/release/oasis7-wasm-worker
+          if [[ "$HOST_FLOOR" == true && "$AOT_WORKER" != true ]]; then
+            echo "::error::Host floor comparison also requires [compare-rule-plan-aot]"
+            exit 1
+          fi
           if [[ "$AOT_WORKER" == true && "$PROFILE_WORKER" == true ]]; then
             echo "::error::Select either AOT comparison or worker profiling"
             exit 1
@@ -406,6 +411,40 @@ jobs:
             -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench)
           sha256sum "$control/target/release/examples/rule_plan_full_tick_bench" > output/rule-plan/control.sha256
           echo "built=true" >> "$GITHUB_OUTPUT"
+      - name: Build the disposable read-only floor probe
+        if: env.HOST_FLOOR == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # No production checkout edits, shared targets or deployable artifacts.
+          probe="$RUNNER_TEMP/rule-plan-floor"
+          mkdir "$probe"
+          git checkout-index --all --prefix="$probe/"
+          src=crates/oasis7_proto/src/memory_budget.rs
+          python3 - "$probe/$src" <<'PY'
+          from pathlib import Path
+          import hashlib
+          import sys
+
+          path = Path(sys.argv[1])
+          src = path.read_bytes()
+          if hashlib.sha256(src).hexdigest() != "19466424d38455db846d5a45438302ad1f1df4a0087529dc4cba9b621bea4ed7":
+              raise SystemExit("unexpected zero-floor source")
+          # Only the borrowed floor. Owned zero, ordinary, and recovery stay untouched.
+          src = src.replace(b"        self.admit(0, MemoryClass::Ordinary)?;", b"""        let admission_limit = self.0.limit - self.0.recovery_reserve;
+                  let used = self.used();
+                  if used > admission_limit {
+                      return Err(MemoryLimitExceeded { requested: 0, used, admission_limit });
+                  }""")
+          src = src.replace(b"self.0.fetch_sub(0, Ordering::AcqRel);", b"let _ = self.0;")
+          if hashlib.sha256(src).hexdigest() != "ef20135e7e96b6032b7da587f3b05c63515d3a73e72821e2e84bb703f7ac17b5":
+              raise SystemExit("unexpected zero-floor probe")
+          path.write_bytes(src)
+          PY
+          sha256sum "$src" "$probe/$src" > output/rule-plan/floor-sources.sha256
+          (cd "$probe" && cargo build --locked --release --target-dir "$probe/target" \
+            -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench)
+          sha256sum "$probe/target/release/examples/rule_plan_full_tick_bench" > output/rule-plan/floor.sha256
       - name: Measure only the benchmark process tree in a fresh four-CPU cgroup
         shell: bash
         timeout-minutes: 60
@@ -458,11 +497,25 @@ jobs:
             warm=--setenv=OASIS7_BENCH_WEAR_AOT=1
             trace=--setenv=OASIS7_BENCH_CHILD_TRACE=1
             measure base "$candidate" "$out/base.json" "$out/base.txt" "$trace"
-            for name in base1 candidate1 candidate2 base2; do
+            sequence=(base1 candidate1 candidate2 base2)
+            if [[ "$HOST_FLOOR" == true ]]; then
+              floor="$RUNNER_TEMP/rule-plan-floor/target/release/examples/rule_plan_full_tick_bench"
+              measure floor-base "$floor" "$out/floor-base.json" "$out/floor-base.txt" "$trace"
+              # Cross both host builds with both worker modes. Reverse the second block.
+              sequence=(base1 floor-base1 candidate1 floor-candidate1 floor-candidate2 candidate2 floor-base2 base2)
+            fi
+            for name in "${sequence[@]}"; do
               opts=(--setenv=OASIS7_BENCH_NO_HOST_TRACE=1)
-              if [[ "$name" == candidate* ]]; then opts+=("$warm"); fi
-              measure "$name" "$candidate" "$out/$name.json" "$out/$name.txt" "${opts[@]}"
+              binary="$candidate"
+              if [[ "$name" == floor-* ]]; then binary="$floor"; fi
+              if [[ "${name#floor-}" == candidate* ]]; then opts+=("$warm"); fi
+              measure "$name" "$binary" "$out/$name.json" "$out/$name.txt" "${opts[@]}"
             done
+            if [[ "$HOST_FLOOR" == true ]]; then
+              measure floor-aot "$floor" "$out/floor-aot.json" "$out/floor-aot.txt" "$warm" "$trace"
+              sha256sum -c "$out/floor.sha256"
+              sha256sum -c "$out/floor-sources.sha256"
+            fi
             measure candidate "$candidate" "$out/measurements.json" "$out/benchmark.txt" "$warm" "$trace"
             sha256sum -c "$out/binaries.sha256"
             exit 0
@@ -632,7 +685,11 @@ jobs:
           runs = {}
           env, ref = load("measurements")
           key = "advancing_64t_f8_factory_wear_r256_wasm_1mod"
-          for name in ("base", "base1", "candidate1", "candidate2", "base2"):
+          names = ["base", "base1", "candidate1", "candidate2", "base2"]
+          floor = os.environ.get("HOST_FLOOR") == "true"
+          if floor:
+              names.extend(["floor-base", "floor-aot", "floor-base1", "floor-base2", "floor-candidate1", "floor-candidate2"])
+          for name in names:
               actual, cases = load(name)
               runs[name] = cases
               assert actual == env and cases.keys() == ref.keys()
@@ -651,7 +708,8 @@ jobs:
                   for a, b in zip(s["worker_ticks"], other["worker_ticks"], strict=True):
                       for f in ("calls", "spawns", "request_bytes", "response_bytes"):
                           assert a[f] == b[f], (name, k, f)
-                  if name == "base":
+                  if name in ("base", "floor-base", "floor-aot"):
+                      assert len(s["host_ticks"]) == s["steady_state_ticks"]
                       for a, b in zip(s["host_ticks"], other["host_ticks"], strict=True):
                           assert a["prefix_root"] and a["prefix_root"] == b["prefix_root"]
                           if k.endswith("_wasm_1mod"):
@@ -739,6 +797,12 @@ jobs:
               return "\n".join(lines) + "\n"
 
           report = paired_report(runs)
+          if floor:
+              report = "## Original host, JIT → AOT\n\n" + report
+              for arm, label in (("base", "JIT"), ("candidate", "AOT")):
+                  subset = {prefix + i: runs[src + arm + i]
+                            for prefix, src in (("base", ""), ("candidate", "floor-")) for i in ("1", "2")}
+                  report += f"\n## {label}, original → read-only zero floor\n\n" + paired_report(subset)
           Path("paired.md").write_text(report, encoding="utf-8")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write(report)
@@ -779,16 +843,19 @@ jobs:
 
           env, ref = cases("base")
           lines = ["### Single-use worker, factory wear only", "",
-                   "The same executable and full request are used in both arms.",
+                   "The same worker executable and full request are used in every arm.",
                    "AOT load includes engine init, reading, verification and deserialization.",
                    "Times below are means per advancing tick. The paired report uses untraced samples.", "",
                    "| Run | Traced calls (all wear) | Compile ms | AOT load ms | Whole ms |",
                    "|---|---|---|---|---|"]
-          for name in ("base","base1","candidate1","candidate2","base2","measurements"):
+          names = ["base","base1","candidate1","candidate2","base2","measurements"]
+          if os.environ.get("HOST_FLOOR") == "true":
+              names.extend(["floor-base", "floor-aot", "floor-base1", "floor-base2", "floor-candidate1", "floor-candidate2"])
+          for name in names:
               other, rows = cases(name)
               require(other == env and ref.keys() == rows.keys(), name)
-              trace = name in ("base", "measurements")
-              aot = name == "measurements"
+              trace = name in ("base", "measurements", "floor-base", "floor-aot")
+              aot = name in ("measurements", "floor-aot")
               count = 0
               serial = 0
               for key, s in rows.items():
@@ -895,6 +962,7 @@ jobs:
                       require("host_ticks" not in s, k)
                   else:
                       require(len(s["host_ticks"]) == n, k)
+                      assert len(s["host_ticks"]) == s["steady_state_ticks"]
                       for a, b in zip(s["host_ticks"], r["host_ticks"], strict=True):
                           require(a["prefix_root"] and counters(a) == counters(b), (name, k))
                           if k.endswith("_wasm_1mod"):
