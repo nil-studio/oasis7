@@ -1,19 +1,21 @@
 //! Fresh participant → public finite claim → real native industrial actions.
 //! No per-participant bootstrap inventory, provider fixture, or test grant.
 use super::*;
-use oasis7_world_service::{
-    private_goal_prepare::sign_goal_prepare, private_goal_read::publication,
-    private_goal_store::PrivateGoalStore, private_task_context::*, task_factory_quote::*,
-    task_recipe_quote::*,
-};
 use oasis7_agent_api::world_action::{
     MaterialLedgerId, ORDINARY_STARTER_FACTORY_KIND, ORDINARY_STARTER_PROFILE_ID,
     ORDINARY_STARTER_RECIPE_ID, OrdinaryStarterCommandV1, OrdinaryStarterStatusV1, ResourceKind,
     WorldRuleCommandV1,
 };
 use oasis7_client_api::world_service::participant_discovery::*;
+use oasis7_world_service::{
+    private_goal_prepare::sign_goal_prepare, private_goal_read::publication,
+    private_goal_store::PrivateGoalStore, private_task_context::*, task_factory_quote::*,
+    task_recipe_quote::*,
+};
 use serde_json::Value;
 use std::cell::RefCell;
+#[path = "participant_ordinary_starter_flywheel.rs"]
+mod flywheel;
 #[path = "participant_ordinary_starter_handoff.rs"]
 mod handoff;
 #[path = "participant_ordinary_starter_recovery.rs"]
@@ -441,11 +443,12 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
     let offer = driver
         .execution_world
         .state()
-        .ordinary_starter_offer(
+        .ordinary_starter_offer_with_batches(
             ORDINARY_STARTER_PROFILE_ID,
             &pool.supplier_agent_id,
             &binding,
             &pool.slots,
+            oasis7_world_service::ordinary_starter::INPUT_BATCHES,
             driver.execution_world.state().time,
         )
         .unwrap();
@@ -560,7 +563,10 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
         let offer_status = read.view.ordinary_starter.unwrap();
         assert!(offer_status.eligible);
         let offer = offer_status.offers.values().next().unwrap();
-        assert_eq!(offer.available_slots.len(), 8);
+        assert_eq!(
+            offer.available_slots.len(),
+            oasis7_world_service::ordinary_starter::SLOT_COUNT
+        );
         let selected = offer.offer.slots[&offer.available_slots[0]].clone();
         let fence = configure_task(
             &owner_client,
@@ -613,6 +619,7 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
             .claim
             .unwrap();
         assert_eq!(claimed.slot_id, selected.slot_id);
+        assert_eq!(claimed.electricity, 50);
         assert_eq!(
             after_claim
                 .world
@@ -635,7 +642,7 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
                 .unwrap()
                 .available_slots
                 .len(),
-            7
+            oasis7_world_service::ordinary_starter::SLOT_COUNT - 1
         );
         let read = owner_read(&endpoint, &root, &identity, &signer, &participant, &owner);
         assert_eq!(read.view.ordinary_starter.unwrap().claim.unwrap(), claimed);
@@ -869,6 +876,7 @@ fn run_ordinary_first_session(handoff_ready: Option<&Path>) {
                 .unwrap(),
             before
         );
+        flywheel::run(&execution, &participant.agent_id, &selected, &mut originals);
         drop(guard);
         server.join().unwrap();
         (

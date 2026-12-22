@@ -1,12 +1,25 @@
 //! Explicit fresh-world finite public inventory; no participant receives assets here.
-use oasis7_agent_api::world_action::{
-    Action, GeoPos, MaterialLedgerId, ORDINARY_STARTER_FACTORY_KIND, ORDINARY_STARTER_PROFILE_ID,
-    OrdinaryStarterSlotInputV1, ResourceKind,
+use oasis7_agent_api::spatial_beacon::{
+    FRAGMENT_MATERIAL_TABLE_MANIFEST_VERSION as MANIFEST_VER,
+    FragmentMaterialKind::{self, Carbon, Metal, Silicate},
+    SiteFragmentEnvironmentBindingV1,
 };
-use oasis7_agent_api::world_quote::builtin_factory_spec;
+use oasis7_agent_api::world_action::{
+    Action, GeoPos, MaterialLedgerId, ORDINARY_STARTER_FACTORY_KIND as SMELTER_KIND,
+    ORDINARY_STARTER_PROFILE_ID, OrdinaryStarterSlotInputV1, ResourceKind,
+};
+use oasis7_agent_api::world_geometry::ChunkCoord;
+use oasis7_agent_api::world_quote::{
+    FACTORY_KIND_MINER_MK1 as MINER_KIND, FACTORY_KIND_RADIATION_POWER_MK1 as RAD_KIND,
+    FACTORY_KIND_THERMAL_POWER_MK1 as THERMAL_KIND, MATERIAL_FRAGMENT_CARBON_VEIN as CV,
+    MATERIAL_FRAGMENT_COPPER_VEIN as UV, MATERIAL_FRAGMENT_IRON_VEIN as IV,
+    builtin_or_progression_factory_spec,
+    progression_factory_construction_electricity_cost as pwr_cost,
+};
 use oasis7_runtime::{
     FactoryConstructionPowerMode, FactoryConstructionPowerProfileV1, FactoryProfileV1,
-    FactorySiteAuthorityV1, LocationAnchorV1, World,
+    FactorySiteAuthorityV1, LocationAnchorV1, STARTER_ASSEMBLER_FACTORY_ID as ASSEMBLER_KIND,
+    World, default_progression_mining_recipe_profiles, default_progression_vein_material_profiles,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -16,8 +29,23 @@ mod legacy_claim_tests;
 
 pub const SUPPLIER_ID: &str = "ordinary-starter-supplier-v1";
 pub const LOCATION_ID: &str = "ordinary-starter-yard-v1";
-pub const SLOT_COUNT: usize = 8;
+pub const SLOT_COUNT: usize = 32;
+pub const INPUT_BATCHES: u32 = 5;
 const CONSTRUCTION_POWER: i64 = 10;
+
+pub fn parcel_facility_id(role: &str, index: usize) -> String {
+    format!("ordinary-starter-{role}-{index}")
+}
+
+pub fn parcel_biome(index: usize) -> (FragmentMaterialKind, ChunkCoord, [(&'static str, i64); 3]) {
+    let x = i32::try_from(index).unwrap_or(i32::MAX);
+    let c = |y| ChunkCoord { x, y, z: 0 };
+    match index % 3 {
+        1 => (Metal, c(1), [(IV, 240), (CV, 80), (UV, 20)]),
+        2 => (Carbon, c(3), [(CV, 240), (IV, 120), (UV, 40)]),
+        _ => (Silicate, c(5), [(UV, 200), (IV, 100), (CV, 80)]),
+    }
+}
 
 /// The initializer commits to this implementation through its owning crate,
 /// without reading another package's source tree directly.
@@ -64,6 +92,28 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
             effective_at: world.state().time,
         })
         .map_err(|error| format!("starter public location: {error:?}"))?;
+    for p in default_progression_vein_material_profiles() {
+        if !world.state().material_profiles.contains_key(&p.kind) {
+            world
+                .upsert_material_profile(p)
+                .map_err(|e| format!("{e:?}"))?;
+        }
+    }
+    for p in default_progression_mining_recipe_profiles() {
+        if !world.state().recipe_profiles.contains_key(&p.recipe_id) {
+            world
+                .upsert_recipe_profile(p)
+                .map_err(|e| format!("{e:?}"))?;
+        }
+    }
+    let cost = |k| pwr_cost(k).ok_or("starter progression construction power unavailable");
+    let facilities = [
+        ("smelter", SMELTER_KIND, CONSTRUCTION_POWER),
+        ("rad-power", RAD_KIND, cost(RAD_KIND)?),
+        ("miner", MINER_KIND, cost(MINER_KIND)?),
+        ("thermal-power", THERMAL_KIND, cost(THERMAL_KIND)?),
+        ("assembler", ASSEMBLER_KIND, CONSTRUCTION_POWER),
+    ];
     let mut slots = Vec::with_capacity(SLOT_COUNT);
     for index in 1..=SLOT_COUNT {
         let input = OrdinaryStarterSlotInputV1 {
@@ -83,32 +133,53 @@ pub fn initialize(world: &mut World) -> Result<OrdinaryStarterPoolV1, String> {
                 registered_at: world.state().time,
             })
             .map_err(|error| format!("starter public site: {error:?}"))?;
-        let spec = builtin_factory_spec(ORDINARY_STARTER_FACTORY_KIND, &input.factory_id)
-            .ok_or("starter canonical factory unavailable")?;
+        let (material, chunk_coord, veins) = parcel_biome(index);
         world
-            .upsert_factory_profile(FactoryProfileV1 {
-                factory_id: input.factory_id.clone(),
-                tier: spec.tier,
-                recipe_slots: spec.recipe_slots,
-                tags: spec.tags,
+            .bind_site_fragment_environment(SiteFragmentEnvironmentBindingV1 {
+                site_id: input.site_id.clone(),
+                location_id: LOCATION_ID.into(),
+                fragment_id: Some(format!("ordinary-starter-fragment-{index}")),
+                material,
+                chunk_coord,
+                is_micro_depot: false,
+                manifest_version: MANIFEST_VER,
             })
-            .map_err(|error| format!("starter factory profile: {error:?}"))?;
-        world
-            .set_factory_construction_power_profile(FactoryConstructionPowerProfileV1 {
-                factory_id: input.factory_id.clone(),
-                factory_kind: ORDINARY_STARTER_FACTORY_KIND.into(),
-                source_module_id: None,
-                electricity_amount: CONSTRUCTION_POWER,
-                mode: FactoryConstructionPowerMode::StartOnlySink,
-                authority_revision: 1,
-                active: true,
-            })
-            .map_err(|error| format!("starter construction power: {error:?}"))?;
+            .map_err(|e| format!("starter site fragment environment: {e:?}"))?;
+        let site_l = MaterialLedgerId::site(&input.site_id);
+        for (vk, amt) in veins {
+            world
+                .set_ledger_material_balance(site_l.clone(), vk, amt)
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        for (role, kind, electricity_amount) in facilities {
+            let factory_id = parcel_facility_id(role, index);
+            let spec = builtin_or_progression_factory_spec(kind, &factory_id)
+                .ok_or("starter canonical factory unavailable")?;
+            world
+                .upsert_factory_profile(FactoryProfileV1 {
+                    factory_id: factory_id.clone(),
+                    tier: spec.tier,
+                    recipe_slots: spec.recipe_slots,
+                    tags: spec.tags,
+                })
+                .map_err(|error| format!("starter factory profile: {error:?}"))?;
+            world
+                .set_factory_construction_power_profile(FactoryConstructionPowerProfileV1 {
+                    factory_id,
+                    factory_kind: kind.into(),
+                    source_module_id: None,
+                    electricity_amount,
+                    mode: FactoryConstructionPowerMode::StartOnlySink,
+                    authority_revision: 1,
+                    active: true,
+                })
+                .map_err(|error| format!("starter construction power: {error:?}"))?;
+        }
         slots.push(input);
     }
     let (materials, recipe_electricity, _) = world
         .state()
-        .ordinary_starter_package()
+        .ordinary_starter_package_for_batches(INPUT_BATCHES)
         .map_err(|error| format!("starter complete recipe inputs: {error:?}"))?;
     let count = i64::try_from(SLOT_COUNT).map_err(|_| "starter slot count overflow")?;
     let mut supplier_materials = BTreeMap::new();
@@ -158,11 +229,12 @@ pub fn publish(world: &mut World, pool: &OrdinaryStarterPoolV1) -> Result<(), St
         .ok_or("ordinary starter requires a bound world genesis")?;
     let offer = world
         .state()
-        .ordinary_starter_offer(
+        .ordinary_starter_offer_with_batches(
             ORDINARY_STARTER_PROFILE_ID,
             SUPPLIER_ID,
             &binding,
             &pool.slots,
+            INPUT_BATCHES,
             world.state().time,
         )
         .map_err(|error| format!("starter offer preparation: {error:?}"))?;

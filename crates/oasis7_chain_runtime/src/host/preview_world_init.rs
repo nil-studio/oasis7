@@ -4,12 +4,12 @@ use super::execution_bridge as bridge;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 use super::execution_bridge_real_tests::real_execution_bridge as bridge;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
-use oasis7_runtime_host::bootstrap::bootstrap_formal_release_runtime_world as viewer_bootstrap_formal_release_runtime_world;
-use oasis7_world_service::ordinary_starter::{self, OrdinaryStarterPoolV1};
-use oasis7_world_service::WorldIdentity;
 use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
 use oasis7_proto::storage_profile::StorageProfileConfig;
 use oasis7_runtime::{ChainResourceDerivationContext, ReleaseSecurityPolicy, blake3_hex};
+use oasis7_runtime_host::bootstrap::bootstrap_formal_release_runtime_world as viewer_bootstrap_formal_release_runtime_world;
+use oasis7_world_service::WorldIdentity;
+use oasis7_world_service::ordinary_starter::{self, OrdinaryStarterPoolV1};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -35,8 +35,11 @@ const LEGACY_RECEIPT_SCHEMA: &str = "v1:world_id,node_id,genesis_nonce,genesis_d
 const PROVIDER_RECEIPT_SCHEMA: &str = "v1:preview-receipt-with-explicit-devlocal-provider-profile";
 const ORDINARY_STARTER_RECEIPT_SCHEMA: &str =
     "v1:preview-receipt-with-finite-public-ordinary-starter";
+const PROVIDER_AND_ORDINARY_STARTER_RECEIPT_SCHEMA: &str =
+    "v1:preview-receipt-with-explicit-devlocal-provider-profile-and-finite-public-ordinary-starter";
 const RECEIPT_SCHEMA: &str = "v1:world_id,node_id,genesis_nonce,genesis_digest,service_public_key,reader_public_key,status_bind,initial_height,commit,artifact_hashes,initial_publication_proof_hash,relative_paths,source_hash,claim,node_scoped_signature";
 const SIGNATURE_DOMAIN: &[u8] = b"oasis7.devlocal.preview-init-receipt/v1\0";
+const STARTER_OC_CLAIM_AMOUNT: u64 = 100_000_000;
 fn source_hash() -> String {
     blake3_hex(
         &[
@@ -92,14 +95,15 @@ struct Receipt {
     node_scoped_signature: String,
 }
 fn receipt_schema_matches(receipt: &Receipt) -> bool {
-    if receipt.ordinary_starter.is_some() {
-        receipt.provider.is_none()
-            && receipt.receipt_schema_hash == blake3_hex(ORDINARY_STARTER_RECEIPT_SCHEMA.as_bytes())
+    let h = |s: &str| receipt.receipt_schema_hash == blake3_hex(s.as_bytes());
+    if receipt.ordinary_starter.is_some() && receipt.provider.is_some() {
+        h(PROVIDER_AND_ORDINARY_STARTER_RECEIPT_SCHEMA)
+    } else if receipt.ordinary_starter.is_some() {
+        h(ORDINARY_STARTER_RECEIPT_SCHEMA)
     } else if receipt.provider.is_some() {
-        receipt.receipt_schema_hash == blake3_hex(PROVIDER_RECEIPT_SCHEMA.as_bytes())
+        h(PROVIDER_RECEIPT_SCHEMA)
     } else {
-        receipt.receipt_schema_hash == blake3_hex(RECEIPT_SCHEMA.as_bytes())
-            || receipt.receipt_schema_hash == blake3_hex(LEGACY_RECEIPT_SCHEMA.as_bytes())
+        h(RECEIPT_SCHEMA) || h(LEGACY_RECEIPT_SCHEMA)
     }
 }
 fn receipt_payload(receipt: &Receipt) -> Result<Vec<u8>, String> {
@@ -180,12 +184,6 @@ fn parse<'a>(args: impl Iterator<Item = &'a str>) -> Result<Options, String> {
             .parse()
             .map_err(|_| "invalid preview status bind")?,
     };
-    if options.ordinary_starter && options.provider.is_some() {
-        return Err(
-            "ordinary starter and preassigned provider profiles are separate initializations"
-                .into(),
-        );
-    }
     for id in [&options.world_id, &options.node_id] {
         if id.is_empty()
             || id.len() > 128
@@ -214,7 +212,7 @@ fn parse<'a>(args: impl Iterator<Item = &'a str>) -> Result<Options, String> {
     Ok(options)
 }
 fn help() -> &'static str {
-    "Usage: oasis7_chain_runtime initialize-preview-world --root <fresh-absolute-private-root> --world-id <exact-id> --node-id <exact-id> --key-dir <existing-0700-node-config> --genesis-nonce <64-lowercase-hex> --status-bind <loopback-ip:port>\nUses only genuine Runtime and NodeRuntime local commits; no formal activation/finality. Default profile is public-read only; explicit --profile devlocal-provider-v1 requires --provider-wasm, --provider-metadata, --provider-agent-id, --provider-owner-binding, --provider-finality-block-hash and --provider-allowance (1..128). Optional --ordinary-starter ordinary-industrial-starter-v1 publishes eight finite public factory slots with canonical materials and power; participant admission must still be configured through its existing authority path. It cannot be combined with the preassigned provider profile. Existing complete matching roots are verified read-only; partial or conflicting roots are rejected."
+    "Usage: oasis7_chain_runtime initialize-preview-world --root <fresh-absolute-private-root> --world-id <exact-id> --node-id <exact-id> --key-dir <existing-0700-node-config> --genesis-nonce <64-lowercase-hex> --status-bind <loopback-ip:port>\nUses only genuine Runtime and NodeRuntime local commits; no formal activation/finality. Default profile is public-read only; explicit --profile devlocal-provider-v1 requires --provider-wasm, --provider-metadata, --provider-agent-id, --provider-owner-binding, --provider-finality-block-hash and --provider-allowance (1..128). Optional --ordinary-starter ordinary-industrial-starter-v1 publishes 32 finite multi-biome public homestead slots with canonical 5-batch survival materials, power, and finite ecosystem starter OC backing; participant admission must still be configured through its existing authority path, and it may be combined with --profile devlocal-provider-v1. Existing complete matching roots are verified read-only; partial or conflicting roots are rejected."
 }
 fn canonical(value: Value) -> Value {
     match value {
@@ -388,6 +386,24 @@ fn initialize(options: &Options) -> Result<Receipt, String> {
     }
     let (mut world, config) = viewer_bootstrap_formal_release_runtime_world()?;
     let starter_pool = if options.ordinary_starter {
+        let claim_slots =
+            u64::try_from(ordinary_starter::SLOT_COUNT + usize::from(options.provider.is_some()))
+                .map_err(|_| "starter ecosystem pool slot count overflow")?;
+        let ecosystem_pool_budget = claim_slots
+            .checked_mul(STARTER_OC_CLAIM_AMOUNT)
+            .ok_or("starter ecosystem pool total overflow")?;
+        world.set_main_token_supply(oasis7_runtime::MainTokenSupplyState {
+            total_supply: ecosystem_pool_budget,
+            circulating_supply: 0,
+            total_issued: ecosystem_pool_budget,
+            total_burned: 0,
+        });
+        world
+            .set_main_token_treasury_balance(
+                oasis7_runtime::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
+                ecosystem_pool_budget,
+            )
+            .map_err(|error| format!("preview ecosystem pool funding: {error:?}"))?;
         Some(ordinary_starter::initialize(&mut world)?)
     } else {
         None
@@ -446,10 +462,15 @@ fn initialize(options: &Options) -> Result<Receipt, String> {
             hash,
             "devlocal-preview-initialization-v1",
         );
+        let restore_policy = if prepared_provider.is_some() {
+            ReleaseSecurityPolicy::default()
+        } else {
+            ReleaseSecurityPolicy::production_hardened()
+        };
         world = oasis7_runtime_host::world::from_snapshot_with_release_security_policy(
             snapshot,
             world.journal().clone(),
-            ReleaseSecurityPolicy::production_hardened(),
+            restore_policy,
         )
         .map_err(|error| format!("ordinary starter bound genesis restore: {error:?}"))?;
         ordinary_starter::publish(&mut world, pool)?;
@@ -585,7 +606,9 @@ fn initialize(options: &Options) -> Result<Receipt, String> {
         consumer_public_config_hash: blake3_hex(&public_config),
         initializer_source_hash: source_hash(),
         receipt_schema_hash: blake3_hex(
-            if options.ordinary_starter {
+            if options.ordinary_starter && options.provider.is_some() {
+                PROVIDER_AND_ORDINARY_STARTER_RECEIPT_SCHEMA
+            } else if options.ordinary_starter {
                 ORDINARY_STARTER_RECEIPT_SCHEMA
             } else if options.provider.is_some() {
                 PROVIDER_RECEIPT_SCHEMA
@@ -696,6 +719,14 @@ fn verify_at(
                 .map(serde_json::to_value)
                 .transpose()
                 .map_err(|_| "provider commitment encoding failed")?
+                .as_ref()
+        || value.get("ordinary_starter")
+            != receipt
+                .ordinary_starter
+                .as_ref()
+                .map(serde_json::to_value)
+                .transpose()
+                .map_err(|_| "ordinary starter commitment encoding failed")?
                 .as_ref()
     {
         return Err("preview genesis digest or scope mismatch".into());

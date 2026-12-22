@@ -7,6 +7,9 @@ use std::collections::BTreeSet;
 #[cfg(test)]
 mod tests;
 
+pub const ORDINARY_STARTER_DEFAULT_INPUT_BATCHES: u32 = 2;
+pub const ORDINARY_STARTER_MAX_INPUT_BATCHES: u32 = 16;
+
 pub fn ordinary_starter_owner_key(world: &str, owner: &str) -> Result<String, WorldError> {
     crate::util::hash_json(&("ordinary-starter-owner-v1", world, owner))
 }
@@ -15,7 +18,14 @@ pub fn ordinary_starter_offer_digest(offer: &OrdinaryStarterOfferV1) -> Result<S
     crate::util::hash_json(&("ordinary-starter-offer-v1", offer))
 }
 
-fn package(state: &WorldState) -> Result<(BTreeMap<String, i64>, i64, String), WorldError> {
+fn package_for_batches(
+    state: &WorldState,
+    input_batches: u32,
+) -> Result<(BTreeMap<String, i64>, i64, String), WorldError> {
+    if !(1..=ORDINARY_STARTER_MAX_INPUT_BATCHES).contains(&input_batches) {
+        return Err(invalid("ordinary_starter_input_batches_invalid"));
+    }
+    let batches = i64::from(input_batches);
     let spec = builtin_factory_spec(ORDINARY_STARTER_FACTORY_KIND, ORDINARY_STARTER_FACTORY_KIND)
         .ok_or_else(|| invalid("ordinary_starter_factory_unavailable"))?;
     let plan = builtin_recipe_plan(ORDINARY_STARTER_RECIPE_ID, 1)
@@ -31,7 +41,7 @@ fn package(state: &WorldState) -> Result<(BTreeMap<String, i64>, i64, String), W
         .build_cost
         .iter()
         .map(|stack| (stack, 1))
-        .chain(consume.iter().map(|stack| (stack, 2)))
+        .chain(consume.iter().map(|stack| (stack, batches)))
     {
         if stack.amount <= 0 || stack.kind.is_empty() {
             return Err(invalid("ordinary_starter_material_invalid"));
@@ -47,7 +57,7 @@ fn package(state: &WorldState) -> Result<(BTreeMap<String, i64>, i64, String), W
     }
     let electricity = plan
         .power_required
-        .checked_mul(2)
+        .checked_mul(batches)
         .filter(|amount| *amount > 0)
         .ok_or_else(|| invalid("ordinary_starter_power_invalid"))?;
     let product_profiles = plan
@@ -100,24 +110,44 @@ impl WorldState {
     pub fn ordinary_starter_package(
         &self,
     ) -> Result<(BTreeMap<String, i64>, i64, String), WorldError> {
-        package(self)
+        package_for_batches(self, ORDINARY_STARTER_DEFAULT_INPUT_BATCHES)
+    }
+    pub fn ordinary_starter_package_for_batches(
+        &self,
+        input_batches: u32,
+    ) -> Result<(BTreeMap<String, i64>, i64, String), WorldError> {
+        package_for_batches(self, input_batches)
     }
     /// Trusted initialization constructs an offer from already registered, finite authorities.
     /// This never funds the supplier or creates a site, profile, participant, or factory.
     pub fn ordinary_starter_offer(
         &self,
+        id: &str,
+        sup: &str,
+        wb: &str,
+        slots: &[OrdinaryStarterSlotInputV1],
+        now: WorldTime,
+    ) -> Result<OrdinaryStarterOfferV1, WorldError> {
+        let b = ORDINARY_STARTER_DEFAULT_INPUT_BATCHES;
+        self.ordinary_starter_offer_with_batches(id, sup, wb, slots, b, now)
+    }
+    pub fn ordinary_starter_offer_with_batches(
+        &self,
         offer_id: &str,
         supplier: &str,
         world_binding: &str,
         slots: &[OrdinaryStarterSlotInputV1],
+        input_batches: u32,
         now: WorldTime,
     ) -> Result<OrdinaryStarterOfferV1, WorldError> {
         validate_id(offer_id)?;
         validate_id(supplier)?;
-        if world_binding.is_empty() || slots.is_empty() || slots.len() > 32 {
+        let valid_b = (1..=ORDINARY_STARTER_MAX_INPUT_BATCHES).contains(&input_batches);
+        if world_binding.is_empty() || slots.is_empty() || slots.len() > 32 || !valid_b {
             return Err(invalid("ordinary_starter_configuration_invalid"));
         }
-        let (materials, recipe_electricity, dependency_digest) = package(self)?;
+        let (materials, recipe_electricity, dependency_digest) =
+            package_for_batches(self, input_batches)?;
         let mut entries = BTreeMap::new();
         for input in slots {
             validate_id(&input.slot_id)?;
@@ -160,7 +190,7 @@ impl WorldState {
             profile_revision: ORDINARY_STARTER_PROFILE_REVISION,
             factory_kind: ORDINARY_STARTER_FACTORY_KIND.into(),
             recipe_id: ORDINARY_STARTER_RECIPE_ID.into(),
-            input_batches: 2,
+            input_batches,
             materials,
             recipe_electricity,
             dependency_digest,
@@ -246,7 +276,7 @@ fn validate_offer(
         || offer.profile_revision != ORDINARY_STARTER_PROFILE_REVISION
         || offer.factory_kind != ORDINARY_STARTER_FACTORY_KIND
         || offer.recipe_id != ORDINARY_STARTER_RECIPE_ID
-        || offer.input_batches != 2
+        || !(1..=ORDINARY_STARTER_MAX_INPUT_BATCHES).contains(&offer.input_batches)
         || offer.published_at > now
         || state.is_manufactured_agent(&offer.supplier_agent_id)
         || state
@@ -256,7 +286,7 @@ fn validate_offer(
     {
         return Err(invalid("ordinary_starter_offer_invalid"));
     }
-    let (materials, electricity, digest) = package(state)?;
+    let (materials, electricity, digest) = package_for_batches(state, offer.input_batches)?;
     if offer.materials != materials
         || offer.recipe_electricity != electricity
         || offer.dependency_digest != digest
@@ -431,7 +461,8 @@ impl PreparedWorldRule {
                 {
                     return Err(invalid("ordinary_starter_slot_claimed"));
                 }
-                let (materials, electricity, dependency_digest) = package(state)?;
+                let (materials, electricity, dependency_digest) =
+                    package_for_batches(state, offer.input_batches)?;
                 if offer.materials != materials
                     || offer.recipe_electricity != electricity
                     || offer.dependency_digest != dependency_digest
@@ -583,7 +614,7 @@ pub fn ordinary_starter_public_offers(
             let mut blocker = (world_binding != Some(offer.world_binding.as_str()))
                 .then(|| "ordinary_starter_world_binding_mismatch".to_string());
             if blocker.is_none() {
-                blocker = package(state)
+                blocker = package_for_batches(state, offer.input_batches)
                     .ok()
                     .filter(|(materials, power, digest)| {
                         materials == &offer.materials
@@ -655,6 +686,7 @@ pub fn ordinary_starter_completion(
         || claim.profile_revision != ORDINARY_STARTER_PROFILE_REVISION
         || claim.offer_revision != offer.revision
         || claim.world_binding != offer.world_binding
+        || !(1..=ORDINARY_STARTER_MAX_INPUT_BATCHES).contains(&offer.input_batches)
         || factory.builder_agent_id != claim.agent_id
         || factory.site_id != claim.site_id
         || factory.factory_id != slot.factory_id
@@ -675,11 +707,12 @@ pub fn ordinary_starter_completion(
         *value = value.checked_sub(stack.amount)?;
     }
     expected.retain(|_, amount| *amount != 0);
+    let offer_batches = i64::from(offer.input_batches);
     for amount in expected.values_mut() {
-        if *amount < 0 || *amount % 2 != 0 {
+        if *amount < 0 || *amount % offer_batches != 0 {
             return None;
         }
-        *amount = (*amount / 2).checked_mul(i64::from(pending.accepted_batches))?;
+        *amount = (*amount / offer_batches).checked_mul(i64::from(pending.accepted_batches))?;
     }
     let mut consumed = BTreeMap::<String, i64>::new();
     for stack in &pending.consume {
