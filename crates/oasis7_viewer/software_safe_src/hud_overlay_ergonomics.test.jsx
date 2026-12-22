@@ -115,5 +115,8 @@ describe("HUD & overlay ergonomics", () => {
     expect(css).toMatch(
       /\.world-summary-overlay__toolbar\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;/i,
     );
+    expect(css).toMatch(
+      /html\[data-viewer-active-route=["']targets["']\]\s+\.secondary-viewer-nav,[\s\S]*?visibility:\s*hidden;/i,
+    );
   });
 });

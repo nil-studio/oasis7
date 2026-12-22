@@ -659,8 +659,21 @@ body {
   overflow-x: hidden;
 }
 
+#viewer-targets-panel,
 #viewer-details-panel {
-  --command-route-chrome-height: 140px;
+  --panel-bg: #0f1613;
+}
+
+#viewer-targets-panel > .panel__header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--panel-bg, #0f1613);
+  box-shadow: 0 1px 0 rgba(152, 177, 150, 0.14);
+}
+
+#viewer-details-panel {
+  --command-route-chrome-height: 148px;
 }
 
 #viewer-details-panel > .command-route-chrome {
@@ -788,4 +801,152 @@ body {
     min-height: 36px;
     padding-block: 6px;
   }
+}
+
+@media (min-width: 641px) {
+  html[data-viewer-active-route="targets"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__selection,
+  html[data-viewer-active-route="command"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__selection,
+  html[data-viewer-active-route="targets"] [data-viewer-overlay="cinematic-entry"],
+  html[data-viewer-active-route="command"] [data-viewer-overlay="cinematic-entry"],
+  html[data-viewer-active-route="targets"] [data-viewer-overlay="feed"],
+  html[data-viewer-active-route="command"] [data-viewer-overlay="feed"],
+  html[data-viewer-active-route="targets"] .secondary-viewer-nav,
+  html[data-viewer-active-route="command"] .secondary-viewer-nav {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.15s ease, visibility 0.15s ease;
+  }
+}
+
+.targets-category-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.targets-category-tab {
+  appearance: none;
+  flex: 1 1 auto;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(152, 177, 150, 0.24);
+  background: rgba(152, 177, 150, 0.06);
+  color: var(--muted-strong);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.targets-category-tab:hover,
+.targets-category-tab:focus-visible {
+  border-color: rgba(152, 177, 150, 0.48);
+  color: var(--text);
+}
+
+.targets-category-tab--active {
+  border-color: rgba(244, 193, 93, 0.56);
+  background: rgba(244, 193, 93, 0.16);
+  color: #fff8e7;
+}
+
+.chat-quick-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.chat-quick-prompt-chip {
+  appearance: none;
+  min-height: 26px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(141, 199, 170, 0.34);
+  background: rgba(141, 199, 170, 0.1);
+  color: #d8efe3;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.chat-quick-prompt-chip:hover,
+.chat-quick-prompt-chip:focus-visible {
+  border-color: rgba(244, 193, 93, 0.56);
+  background: rgba(244, 193, 93, 0.16);
+  color: #fff8e7;
+}
+
+.chat-clear-draft-btn {
+  appearance: none;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(152, 177, 150, 0.28);
+  background: rgba(152, 177, 150, 0.08);
+  color: var(--muted-strong);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chat-clear-draft-btn:hover,
+.chat-clear-draft-btn:focus-visible {
+  border-color: rgba(229, 143, 118, 0.52);
+  color: #ffd8d0;
+}
+
+@media (min-width: 641px) {
+  .panel--world-feed:not([open]) {
+    max-width: min(268px, calc(100vw - 32px));
+  }
+}
+
+.world-feed__summary-line {
+  flex-wrap: wrap;
+}
+
+.world-feed__summary-line .panel__title {
+  white-space: nowrap;
+}
+
+.world-feed__summary-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.world-feed__count-badge {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-color: rgba(99, 179, 255, 0.36);
+  background: rgba(99, 179, 255, 0.14);
+  color: #dbeafe;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.world-feed__collapse-btn {
+  appearance: none;
+  margin-left: auto;
+  min-height: 24px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(152, 177, 150, 0.32);
+  background: rgba(152, 177, 150, 0.1);
+  color: var(--muted-strong);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.world-feed__collapse-btn:hover,
+.world-feed__collapse-btn:focus-visible {
+  border-color: rgba(208, 168, 91, 0.56);
+  color: var(--text);
 }

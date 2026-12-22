@@ -80,23 +80,36 @@ function reasonCopy(locale, tr, feed) {
   return null;
 }
 
-function eventKindLabel(event, locale, tr) {
-  const normalized = String(event?.kind || "world_update")
+function normalizeEventKindKey(rawKind) {
+  return String(rawKind || "")
     .trim()
-    .replace(/[^a-zA-Z0-9]+/g, " ")
-    .replace(/\s+/g, " ");
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toLowerCase();
+}
+
+function eventKindLabel(event, locale, tr) {
+  const snakeKey = normalizeEventKindKey(event?.kind || "world_update");
   const known = {
     snapshot_created: ["世界快照", "World snapshot"],
     resource_change: ["资源变化", "Resource change"],
+    resource_transfer: ["资源转移", "Resource transfer"],
+    build_queue: ["建造队列", "Build queue"],
     agent_spoke: ["Agent 动态", "Agent activity"],
     crisis_spawned: ["危机发生", "Crisis started"],
     crisis_resolved: ["危机解决", "Crisis resolved"],
     crisis_timed_out: ["危机超时", "Crisis timed out"],
     major_world_event: ["重大世界事件", "Major world event"],
-  }[String(event?.kind || "").toLowerCase()];
+    module_visual_entity_upserted: ["模块标记已发布", "Module marker published"],
+    module_visual_entity_removed: ["模块标记已移除", "Module marker removed"],
+  }[snakeKey];
   if (known) return tr(locale, known[0], known[1]);
-  if (!normalized) return tr(locale, "世界更新", "World update");
-  return normalized.replace(/\b\w/g, (character) => character.toUpperCase());
+  if (!snakeKey) return tr(locale, "世界更新", "World update");
+  return snakeKey
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
 function majorEventStatusCopy(event, locale, tr) {
@@ -136,7 +149,18 @@ function WorldFeedPanel(props) {
         <div class="panel__eyebrow">{tr(locale(), "环境上下文", "Ambient Context")}</div>
         <div class="world-feed__summary-line">
           <div class="panel__title">{tr(locale(), "World Feed", "World Feed")}</div>
-          <span class={statusBadgeClass(status())} data-world-feed-summary-status={status()}>{summaryStatusLabel()}</span>
+          <div class="world-feed__summary-badges">
+            <Show when={presentationEvents().length > 0}>
+              <span class="badge world-feed__count-badge" data-testid="world-feed-event-count">
+                {tr(
+                  locale(),
+                  `${presentationEvents().length} 条动态`,
+                  `${presentationEvents().length} ${presentationEvents().length === 1 ? "event" : "events"}`,
+                )}
+              </span>
+            </Show>
+            <span class={statusBadgeClass(status())} data-world-feed-summary-status={status()}>{summaryStatusLabel()}</span>
+          </div>
         </div>
         <div class="panel__meta-copy">
           {tr(locale(), "只读的运行时环境投影；不会替代 Action Receipt，也不会证明玩家动作成功。", "Read-only runtime context; it never replaces Action Receipt or proves a player action succeeded.")}
@@ -167,6 +191,20 @@ function WorldFeedPanel(props) {
           <Show when={feed().reorgEpoch != null}>
             <span class="badge">{`epoch=${feed().reorgEpoch}`}</span>
           </Show>
+          <button
+            type="button"
+            class="world-feed__collapse-btn"
+            data-testid="world-feed-collapse"
+            onClick={(event) => {
+              const details = event.currentTarget.closest("details");
+              if (details) {
+                details.open = false;
+                details.querySelector("summary")?.focus();
+              }
+            }}
+          >
+            {tr(locale(), "收起", "Collapse")}
+          </button>
         </div>
         <Show when={reasonCopy(locale(), tr, feed())}>
           <div class="feedback-detail world-feed__notice">{reasonCopy(locale(), tr, feed())}</div>

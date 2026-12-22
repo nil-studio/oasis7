@@ -118,6 +118,8 @@ function installViewerRouteController() {
   const handleRouteSync = () => syncActiveViewerRouteHash();
   const handleKeyDown = (event) => {
     const summaryOpen = isWorldSummaryOverlayOpen();
+    const worldFeed = typeof document !== "undefined" ? document.getElementById("viewer-world-feed") : null;
+    const feedOpen = worldFeed instanceof HTMLDetailsElement && worldFeed.open;
     const closableHash = [
       "#viewer-targets-panel",
       "#viewer-details-panel",
@@ -130,7 +132,7 @@ function installViewerRouteController() {
       || event.isComposing
       || event.keyCode === 229
       || document.body.classList.contains("pixel-world-focus-active")
-      || (!closableHash && !summaryOpen)
+      || (!closableHash && !summaryOpen && !feedOpen)
     ) {
       return;
     }
@@ -141,6 +143,11 @@ function installViewerRouteController() {
       || window.location.hash === "#viewer-gameplay-details"
     ) {
       closeWorldSummaryOverlay();
+      return;
+    }
+    if (!closableHash && feedOpen) {
+      worldFeed.open = false;
+      worldFeed.querySelector("summary")?.focus();
       return;
     }
     focusViewerTarget("#viewer-stage-panel");

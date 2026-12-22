@@ -265,6 +265,17 @@ describe("mobile jump rail", () => {
     expect(more).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("collapses an expanded World Feed disclosure on Escape while on the World stage", () => {
+    const worldFeed = document.querySelector("#viewer-world-feed");
+    expect(worldFeed).toBeTruthy();
+    window.location.hash = "#viewer-stage-panel";
+    worldFeed.open = true;
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(worldFeed.open).toBe(false);
+    expect(document.activeElement).toBe(worldFeed.querySelector("summary"));
+  });
+
   it("defines a stage-first single-column shell and on-demand drawer CSS without horizontal overflow", async () => {
     const css = await readExpandedCss("viewer_terminal_shell.css");
 
