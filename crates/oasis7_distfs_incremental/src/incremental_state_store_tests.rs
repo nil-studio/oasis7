@@ -394,7 +394,10 @@ fn page_carriers_remain_charged_and_typed_storage_errors_poison_transactions() {
             MemoryClass::Ordinary,
         )
         .unwrap();
-    assert!(txn.read(StateNamespaceV1::Business, b"alice").is_err());
+    assert_incremental_state_store_err(
+        &txn.read(StateNamespaceV1::Business, b"alice"),
+        "txn.read(StateNamespaceV1::Business, b\"alice\")",
+    );
     assert!(matches!(
         source.take_read_error(),
         Some(PageStoreError::Memory(_))
@@ -412,7 +415,10 @@ fn page_carriers_remain_charged_and_typed_storage_errors_poison_transactions() {
         .unwrap();
     let mut txn =
         ExecutionTransaction::begin(parent.clone(), [9; 32], &limited, &memory, limits()).unwrap();
-    assert!(txn.read(StateNamespaceV1::Business, b"alice").is_err());
+    assert_incremental_state_store_err(
+        &txn.read(StateNamespaceV1::Business, b"alice"),
+        "txn.read(StateNamespaceV1::Business, b\"alice\")",
+    );
     assert!(matches!(
         limited.take_read_error(),
         Some(PageStoreError::ResourceLimited(_))
@@ -421,7 +427,10 @@ fn page_carriers_remain_charged_and_typed_storage_errors_poison_transactions() {
     source.cancelled.store(true, Ordering::Release);
     let mut txn =
         ExecutionTransaction::begin(parent.clone(), [9; 32], &source, &memory, limits()).unwrap();
-    assert!(txn.read(StateNamespaceV1::Business, b"alice").is_err());
+    assert_incremental_state_store_err(
+        &txn.read(StateNamespaceV1::Business, b"alice"),
+        "txn.read(StateNamespaceV1::Business, b\"alice\")",
+    );
     assert!(matches!(
         source.take_read_error(),
         Some(PageStoreError::Cancelled)
@@ -436,7 +445,10 @@ fn page_carriers_remain_charged_and_typed_storage_errors_poison_transactions() {
     fs::remove_file(&recipe).unwrap();
     let mut txn =
         ExecutionTransaction::begin(parent.clone(), [9; 32], &source, &memory, limits()).unwrap();
-    assert!(txn.read(StateNamespaceV1::Business, b"alice").is_err());
+    assert_incremental_state_store_err(
+        &txn.read(StateNamespaceV1::Business, b"alice"),
+        "txn.read(StateNamespaceV1::Business, b\"alice\")",
+    );
     assert!(matches!(
         source.take_read_error(),
         Some(PageStoreError::Missing(_))
@@ -457,10 +469,9 @@ fn recovery_session_can_install_original_pages_while_ordinary_admission_is_full(
     let ordinary = memory
         .reserve((8 << 20) - memory.used(), MemoryClass::Ordinary)
         .unwrap();
-    assert!(
-        store
-            .state_session(physical_io(), MemoryClass::Ordinary)
-            .is_err()
+    assert_incremental_state_store_err(
+        &store.state_session(physical_io(), MemoryClass::Ordinary),
+        "store .state_session(physical_io(), MemoryClass::Ordinary)",
     );
     recovery.persist_transition_pages(&prepared).unwrap();
     let root = &prepared.record.after.state[0].node_root;
@@ -587,7 +598,10 @@ fn caller_owned_state_session_uses_real_transaction_pages_and_never_debits_pre_c
         session.persist_transition_pages(&prepared),
         Err(PageStoreError::Cancelled)
     ));
-    assert!(session.read_node(root, STATE_MAX_PAGE_BYTES).is_err());
+    assert_incremental_state_store_err(
+        &session.read_node(root, STATE_MAX_PAGE_BYTES),
+        "session.read_node(root, STATE_MAX_PAGE_BYTES)",
+    );
     assert!(matches!(
         session.take_read_error(),
         Some(PageStoreError::Cancelled)
@@ -613,7 +627,10 @@ fn caller_owned_state_session_uses_real_transaction_pages_and_never_debits_pre_c
         session.persist_transition_pages(&prepared),
         Err(PageStoreError::Cancelled)
     ));
-    assert!(session.read_node(root, STATE_MAX_PAGE_BYTES).is_err());
+    assert_incremental_state_store_err(
+        &session.read_node(root, STATE_MAX_PAGE_BYTES),
+        "session.read_node(root, STATE_MAX_PAGE_BYTES)",
+    );
     assert!(matches!(
         session.take_read_error(),
         Some(PageStoreError::Cancelled)
@@ -661,4 +678,18 @@ fn exercise_caller_cancel_at_real_state_recipe_fsync(compressions: &[PageCompres
                 .is_some()
         );
     }
+}
+
+#[allow(dead_code)]
+fn assert_incremental_state_store_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected incremental state store rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

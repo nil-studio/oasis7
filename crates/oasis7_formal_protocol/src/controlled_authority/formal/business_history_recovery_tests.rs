@@ -107,59 +107,68 @@ fn committed_historical_recovery_requires_exact_independent_permission_and_prede
             .qualify_with_verified_recovery_contexts(&anchor, &[(&recovery, &predecessor)])
             .unwrap();
         assert_eq!(replay_cut.proof(), cut.proof());
-        assert!(
-            delegated
-                .qualify_with_verified_recovery_contexts(&anchor, &[(&recovery, &committed)])
-                .is_err()
+        assert_business_history_recovery_err(
+            &delegated.qualify_with_verified_recovery_contexts(&anchor, &[(&recovery, &committed)]),
+            "delegated .qualify_with_verified_recovery_contexts(&anchor, &[(&recovery",
         );
         assert_eq!(cut.commit().head(), committed.head());
         assert!(VerifiedFormalReadAnchorV1::from_committed_historical_cut(&anchor, &cut).is_ok());
-        assert!(
-            delegated
-                .qualify_with_verified_recovery(&anchor, &recovery, &committed)
-                .is_err()
+        assert_business_history_recovery_err(
+            &delegated.qualify_with_verified_recovery(&anchor, &recovery, &committed),
+            "delegated .qualify_with_verified_recovery(&anchor, &recovery, &committed",
         );
-        assert!(
-            delegated
-                .qualify_with_verified_recovery(&origin, &recovery, &predecessor)
-                .is_err()
+        assert_business_history_recovery_err(
+            &delegated.qualify_with_verified_recovery(&origin, &recovery, &predecessor),
+            "delegated .qualify_with_verified_recovery(&origin, &recovery, &predecess",
         );
-        assert!(
-            VerifiedCommittedHistoricalCutV1::verify(
+        assert_business_history_recovery_err(
+            &VerifiedCommittedHistoricalCutV1::verify(
                 &anchor,
                 &descriptor,
                 &inclusion,
-                committed.record().position
-            )
-            .is_err()
+                committed.record().position,
+            ),
+            "VerifiedCommittedHistoricalCutV1::verify( &anchor, &descriptor, &inclusi",
         );
         let mut bad_proof = completed.clone();
         bad_proof.primary_complete.signature_hex = h(200);
-        assert!(
-            verify_formal_qualified(&bad_proof, &original, Some(&predecessor), Some(&recovery))
-                .is_err()
+        assert_business_history_recovery_err(
+            &verify_formal_qualified(&bad_proof, &original, Some(&predecessor), Some(&recovery)),
+            "verify_formal_qualified(&bad_proof, &original, Some(&predecessor), Some(",
         );
-        assert!(
-            delegated
-                .qualify_with_verified_recovery_lineage(&anchor, &[])
-                .is_err()
+        assert_business_history_recovery_err(
+            &delegated.qualify_with_verified_recovery_lineage(&anchor, &[]),
+            "delegated .qualify_with_verified_recovery_lineage(&anchor, &[])",
         );
         let wrong_permission = verified_recovery(&alternate_recovery_fixture(), &initial().1);
-        assert!(
-            delegated
-                .qualify_with_verified_recovery(&anchor, &wrong_permission, &predecessor)
-                .is_err()
+        assert_business_history_recovery_err(
+            &delegated.qualify_with_verified_recovery(&anchor, &wrong_permission, &predecessor),
+            "delegated .qualify_with_verified_recovery(&anchor, &wrong_permission, &p",
         );
         let mut corrupt = inclusion.clone();
         corrupt.leaf.canonical_value.push(0);
-        assert!(
-            VerifiedHistoricalCutInclusionV2::verify(
+        assert_business_history_recovery_err(
+            &VerifiedHistoricalCutInclusionV2::verify(
                 &anchor,
                 &descriptor,
                 &corrupt,
-                committed.record().position
-            )
-            .is_err()
+                committed.record().position,
+            ),
+            "VerifiedHistoricalCutInclusionV2::verify( &anchor, &descriptor, &corrupt",
         );
     }
+}
+
+#[allow(dead_code)]
+fn assert_business_history_recovery_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal business history recovery rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

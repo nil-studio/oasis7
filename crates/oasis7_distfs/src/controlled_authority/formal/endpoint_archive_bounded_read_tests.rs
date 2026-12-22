@@ -114,10 +114,9 @@ fn actual_file_trait_reads_raw_pack_physical_and_generation_paid_owners() {
         assert_eq!(memory.used(), owner.reserved_bytes());
         drop(owner);
         assert_eq!(memory.used(), 0);
-        assert!(
-            source
-                .read_object_bounded(&id, bytes.len() - 1, &memory, &work(), &mut || false)
-                .is_err()
+        assert_endpoint_archive_bounded_read_err(
+            &source.read_object_bounded(&id, bytes.len() - 1, &memory, &work(), &mut || false),
+            "source .read_object_bounded(&id, bytes.len() - 1, &memory, &work(), &mut",
         );
         assert_eq!(memory.used(), 0);
     }
@@ -143,20 +142,18 @@ fn actual_local_archive_fallback_uses_continuing_work_and_stops_on_corruption() 
     assert!(spent > 0);
     w.consume_read_bytes(w.remaining_read_bytes() - (spent - 1), &mut || false)
         .unwrap();
-    assert!(
-        source
-            .read_object_bounded(&id, bytes.len(), &memory, &w, &mut || false)
-            .is_err()
+    assert_endpoint_archive_bounded_read_err(
+        &source.read_object_bounded(&id, bytes.len(), &memory, &w, &mut || false),
+        "source .read_object_bounded(&id, bytes.len(), &memory, &w, &mut || false",
     );
     assert_eq!(w.remaining_read_bytes(), 0);
     assert_eq!(memory.used(), 0);
     // The first source now contains corrupt bytes under the requested identity.
     // Its error must not be hidden by the valid fallback's duplicate original.
     fs::write(first.dir().join(&id), b"bad").unwrap();
-    assert!(
-        source
-            .read_object_bounded(&id, bytes.len(), &memory, &work(), &mut || false)
-            .is_err()
+    assert_endpoint_archive_bounded_read_err(
+        &source.read_object_bounded(&id, bytes.len(), &memory, &work(), &mut || false),
+        "source .read_object_bounded(&id, bytes.len(), &memory, &work(), &mut || ",
     );
     let unsupported: Arc<dyn FormalArchiveSourceV1> = Arc::new(OldOnly(AtomicUsize::new(0)));
     let empty = Fixture::new(false);
@@ -218,10 +215,9 @@ fn external_forwarded_genuine_owner_is_rechecked_for_pool_cap_and_hash() {
             id.clone()
         };
         let max = if mode == 1 { 1 } else { 100 };
-        assert!(
-            source
-                .read_object_bounded(&requested, max, &memory, &work(), &mut || false)
-                .is_err()
+        assert_endpoint_archive_bounded_read_err(
+            &source.read_object_bounded(&requested, max, &memory, &work(), &mut || false),
+            "source .read_object_bounded(&requested, max, &memory, &work(), &mut || f",
         );
         assert_eq!(memory.used(), 0);
     }
@@ -246,13 +242,12 @@ fn cancellation_steps_io_and_memory_errors_never_return_an_owner() {
                 .unwrap();
         }
         let mut observations = 0;
-        assert!(
-            source
-                .read_object_bounded(&id, 100, &memory, &w, &mut || {
-                    observations += 1;
-                    mode == 3 && observations >= 5
-                })
-                .is_err()
+        assert_endpoint_archive_bounded_read_err(
+            &source.read_object_bounded(&id, 100, &memory, &w, &mut || {
+                observations += 1;
+                mode == 3 && observations >= 5
+            }),
+            "source .read_object_bounded(&id, 100, &memory, &w, &mut || { observation",
         );
         assert_eq!(memory.used(), 0);
     }
@@ -404,7 +399,10 @@ fn reconciliation_keeps_first_child_error_and_never_issues_success_after_depleti
     );
     let meter = FormalArchiveReadWorkV1::new(10, 10).unwrap();
     meter.charge(9, 9, &mut || false).unwrap();
-    assert!(meter.reconcile((10, 10), (8, 8), Ok(())).is_err());
+    assert_endpoint_archive_bounded_read_err(
+        &meter.reconcile((10, 10), (8, 8), Ok(())),
+        "meter.reconcile((10, 10), (8, 8), Ok(()))",
+    );
     assert_eq!(
         (meter.remaining_steps(), meter.remaining_read_bytes()),
         (0, 0)
@@ -429,16 +427,15 @@ fn local_file_child_panic_exhausts_meter_before_caught_retry() {
             false
         })
     }));
-    assert!(caught.is_err());
+    assert_endpoint_archive_bounded_read_err(&caught, "caught");
     assert_eq!(child_polls, 3);
     assert_eq!(memory.used(), 0);
     assert!(!meter.is_child_active());
     assert_eq!(meter.remaining_steps(), 0, "unwound child must fence retry");
     assert_eq!(meter.remaining_read_bytes(), 0);
-    assert!(
-        source
-            .read_object_bounded(&id, 100, &memory, &meter, &mut || false)
-            .is_err()
+    assert_endpoint_archive_bounded_read_err(
+        &source.read_object_bounded(&id, 100, &memory, &meter, &mut || false),
+        "source .read_object_bounded(&id, 100, &memory, &meter, &mut || false)",
     );
 }
 #[test]
@@ -480,4 +477,18 @@ fn common_context_and_real_file_owner_use_one_continuing_meter() {
     assert_eq!(meter.remaining_read_bytes(), control.remaining_read_bytes());
     drop(owner);
     assert_eq!(memory.used(), 0);
+}
+
+#[allow(dead_code)]
+fn assert_endpoint_archive_bounded_read_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected endpoint archive bounded read rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

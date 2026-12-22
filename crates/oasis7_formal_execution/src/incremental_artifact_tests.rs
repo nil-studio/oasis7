@@ -130,10 +130,9 @@ fn catalog_matches_independent_tree_and_idempotent_incremental_append() {
         .unwrap();
     let mut forged = (*all).clone();
     forged.new_nodes.pop();
-    assert!(
-        forged
-            .verify(empty.digest().unwrap(), &source, &source.memory, 4 << 20)
-            .is_err()
+    assert_incremental_artifact_err(
+        &forged.verify(empty.digest().unwrap(), &source, &source.memory, 4 << 20),
+        "forged .verify(empty.digest().unwrap(), &source, &source.memory, 4 << 20",
     );
     for node in &all.new_nodes {
         node.verified_links().unwrap();
@@ -181,23 +180,33 @@ fn kind_length_order_count_missing_and_pool_are_checked() {
         if mode == 2 {
             wrong[0].original.byte_len += 1;
         }
-        assert!(
-            delta
-                .after
-                .append(&wrong, &source, &source.memory, 4 << 20)
-                .is_err()
+        assert_incremental_artifact_err(
+            &delta.after.append(&wrong, &source, &source.memory, 4 << 20),
+            "delta .after .append(&wrong, &source, &source.memory, 4 << 20)",
         );
     }
     let mut invalid_empty = root.clone();
     invalid_empty.count = 1;
-    assert!(invalid_empty.canonical_bytes().is_err());
+    assert_incremental_artifact_err(
+        &invalid_empty.canonical_bytes(),
+        "invalid_empty.canonical_bytes()",
+    );
     let mut invalid_nonempty = delta.after.clone();
     invalid_nonempty.count = 0;
-    assert!(invalid_nonempty.canonical_bytes().is_err());
+    assert_incremental_artifact_err(
+        &invalid_nonempty.canonical_bytes(),
+        "invalid_nonempty.canonical_bytes()",
+    );
     source.nodes.remove(&delta.after.node_root);
-    assert!(delta.after.get(&entries[0].original.id, &source).is_err());
+    assert_incremental_artifact_err(
+        &delta.after.get(&entries[0].original.id, &source),
+        "delta.after.get(&entries[0].original.id, &source)",
+    );
     let foreign = MemoryBudget::new(4 << 20, 0).unwrap();
-    assert!(root.append(&entries, &source, &foreign, 4 << 20).is_err());
+    assert_incremental_artifact_err(
+        &root.append(&entries, &source, &foreign, 4 << 20),
+        "root.append(&entries, &source, &foreign, 4 << 20)",
+    );
 }
 #[test]
 fn descriptor_and_manifest_have_exact_profile_bytes_and_reject_unknown_forms() {
@@ -260,7 +269,10 @@ fn descriptor_and_manifest_have_exact_profile_bytes_and_reject_unknown_forms() {
         if mode == 3 {
             *bad.last_mut().unwrap() = 2;
         }
-        assert!(IwsExecutionManifestV1::from_canonical_bytes(&bad).is_err());
+        assert_incremental_artifact_err(
+            &IwsExecutionManifestV1::from_canonical_bytes(&bad),
+            "IwsExecutionManifestV1::from_canonical_bytes(&bad)",
+        );
     }
     let mut execute = manifest;
     execute.mode = ExecutionManifestModeV1::Execution {
@@ -698,4 +710,18 @@ fn metered_catalog_visit_keeps_authenticated_order_and_first_failure() {
     ));
     assert_eq!(paid, calls);
     assert_eq!(source.memory.used(), before);
+}
+
+#[allow(dead_code)]
+fn assert_incremental_artifact_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected incremental artifact rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

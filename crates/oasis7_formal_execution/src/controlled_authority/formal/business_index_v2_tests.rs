@@ -50,7 +50,10 @@ fn v2_removes_intermediate_paths_and_preserves_root_and_proofs() {
     // Pretending a compact delta is v1 must never rewrite historical v1 bytes.
     let mut wrong_version = compact.clone();
     wrong_version.schema_version = BUSINESS_INDEX_SCHEMA_V1;
-    assert!(wrong_version.verify(&compact.base_root, &nodes).is_err());
+    assert_business_index_v2_err(
+        &wrong_version.verify(&compact.base_root, &nodes),
+        "wrong_version.verify(&compact.base_root, &nodes)",
+    );
     old.verify(&old.base_root, &nodes).unwrap();
 }
 
@@ -96,7 +99,10 @@ fn v2_verifier_rejects_missing_extra_reordered_corrupt_and_wrong_parent_writes()
     let delta = BusinessIndexDeltaV1::build_v2(base, changes, &nodes).unwrap();
     let mut missing = delta.clone();
     missing.node_writes.pop();
-    assert!(missing.verify(&delta.base_root, &nodes).is_err());
+    assert_business_index_v2_err(
+        &missing.verify(&delta.base_root, &nodes),
+        "missing.verify(&delta.base_root, &nodes)",
+    );
     let mut extra = delta.clone();
     let old_only = old
         .node_writes
@@ -110,20 +116,38 @@ fn v2_verifier_rejects_missing_extra_reordered_corrupt_and_wrong_parent_writes()
         .unwrap();
     extra.node_writes.push(old_only.clone());
     extra.node_writes.sort_by(|a, b| a.digest.cmp(&b.digest));
-    assert!(extra.verify(&delta.base_root, &nodes).is_err());
+    assert_business_index_v2_err(
+        &extra.verify(&delta.base_root, &nodes),
+        "extra.verify(&delta.base_root, &nodes)",
+    );
     let mut duplicate = delta.clone();
     duplicate.node_writes.push(duplicate.node_writes[0].clone());
-    assert!(duplicate.verify(&delta.base_root, &nodes).is_err());
+    assert_business_index_v2_err(
+        &duplicate.verify(&delta.base_root, &nodes),
+        "duplicate.verify(&delta.base_root, &nodes)",
+    );
     let mut reordered = delta.clone();
     reordered.node_writes.swap(0, 1);
-    assert!(reordered.verify(&delta.base_root, &nodes).is_err());
+    assert_business_index_v2_err(
+        &reordered.verify(&delta.base_root, &nodes),
+        "reordered.verify(&delta.base_root, &nodes)",
+    );
     let mut corrupt = delta.clone();
     corrupt.node_writes[0].bytes.push(0);
-    assert!(corrupt.verify(&delta.base_root, &nodes).is_err());
-    assert!(delta.verify(&digest(99), &nodes).is_err());
+    assert_business_index_v2_err(
+        &corrupt.verify(&delta.base_root, &nodes),
+        "corrupt.verify(&delta.base_root, &nodes)",
+    );
+    assert_business_index_v2_err(
+        &delta.verify(&digest(99), &nodes),
+        "delta.verify(&digest(99), &nodes)",
+    );
     let mut unknown = delta.clone();
     unknown.schema_version = 3;
-    assert!(unknown.verify(&delta.base_root, &nodes).is_err());
+    assert_business_index_v2_err(
+        &unknown.verify(&delta.base_root, &nodes),
+        "unknown.verify(&delta.base_root, &nodes)",
+    );
     let bytes = serde_cbor::to_vec(&delta).unwrap();
     let decoded: BusinessIndexDeltaV1 = serde_cbor::from_slice(&bytes).unwrap();
     assert_eq!(decoded, delta);
@@ -219,5 +243,19 @@ fn v2_bounds_input_before_tree_materialization() {
         )
         .unwrap_err()
         .contains("input byte bound")
+    );
+}
+
+#[allow(dead_code)]
+fn assert_business_index_v2_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal business index v2 rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
     );
 }
