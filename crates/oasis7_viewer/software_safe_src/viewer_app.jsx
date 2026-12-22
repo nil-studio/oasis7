@@ -104,7 +104,7 @@ import { render as mount } from "solid-js/web";
 import * as core from "./legacy_core.js";
 import { FirstChatUnlockPreview } from "./first_chat_unlock_preview.jsx";
 import { PixelWorldHost } from "./pixel_world_host.jsx"; import { WorldFeedSurface } from "./world_feed_integration.jsx";
-import { MobileJumpRail, SecondaryViewerNavigation, closeWorldSummaryOverlay, focusViewerAnchor, installViewerRouteController } from "./viewer_navigation.jsx";
+import { MobileJumpRail, SecondaryViewerNavigation, closeWorldSummaryOverlay, focusViewerAnchor, installViewerRouteController, jumpToWorldSummarySection } from "./viewer_navigation.jsx";
 import { DirectorEntryCard, DirectorSurface } from "./director_surface.jsx"; import { createViewerDirectorSession } from "./director_viewer_integration.js";
 import { MicroDepotFacilitiesPanel } from "./micro_depot_facilities_panel.jsx";
 import { FactoryCapabilityBackpressureCard } from "./factory_capability_backpressure_card.jsx";
@@ -329,6 +329,8 @@ function WorldSummaryPanel(props = {}) {
         && isHostedPublicJoinDeploymentMode(state.hostedAccess?.deployment_mode)
       )
       || showRebindNotice();
+  const [summarySection, setSummarySection] = createSignal("diagnostics");
+  const selectSummarySection = (key) => { setSummarySection(key); jumpToWorldSummarySection(key); };
   const diagnosticsSummaryBadges = () => [
     `auth=${state.auth.available ? state.auth.registrationStatus || "ready" : "missing"}`,
     `events=${state.recentEvents.length}`,
@@ -338,6 +340,10 @@ function WorldSummaryPanel(props = {}) {
     <div data-viewer-overlay="world-summary">
       <div class="world-summary-overlay__toolbar">
         <span class="world-summary-overlay__eyebrow">{tr(locale(), "玩法明细与运行诊断", "Gameplay & Diagnostics")}</span>
+        <div class="world-summary-overlay__jumps" role="group" aria-label={tr(locale(), "分区快速定位", "Section quick jump")}>
+          <button type="button" class={summarySection() === "gameplay" ? "world-summary-overlay__jump world-summary-overlay__jump--active" : "world-summary-overlay__jump"} data-testid="world-summary-jump-gameplay" onClick={() => selectSummarySection("gameplay")}>{tr(locale(), "玩法明细", "Gameplay")}</button>
+          <button type="button" class={summarySection() === "diagnostics" ? "world-summary-overlay__jump world-summary-overlay__jump--active" : "world-summary-overlay__jump"} data-testid="world-summary-jump-diagnostics" onClick={() => selectSummarySection("diagnostics")}>{tr(locale(), "运行诊断", "Diagnostics")}</button>
+        </div>
         <button type="button" class="panel__route-close world-summary-overlay__close" data-testid="world-summary-overlay-close" onClick={closeWorldSummaryOverlay}>
           {tr(locale(), "返回世界", "Back to World")}
         </button>
@@ -381,6 +387,11 @@ function WorldSummaryPanel(props = {}) {
                   {gameplayProgressLabel(gameplay().progressPercent, locale())}
                 </Badge>
               </div>
+              <Show when={Number.isFinite(Number(gameplay().progressPercent))}>
+                <div class="gameplay-progress-meter gameplay-progress-meter--summary" role="progressbar" aria-label={tr(locale(), "阶段进度", "Stage progress")} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.max(0, Math.min(100, Math.round(Number(gameplay().progressPercent))))}>
+                  <div class="gameplay-progress-meter__fill" style={{ width: `${Math.max(0, Math.min(100, Math.round(Number(gameplay().progressPercent))))}%` }} />
+                </div>
+              </Show>
               <RecipeSubstitutionPanel model={gameplay().recipeSubstitution} locale={locale()} />
               <FactoryProductionFailureDispositionCard
                 disposition={gameplay().factoryProductionFailureDisposition}

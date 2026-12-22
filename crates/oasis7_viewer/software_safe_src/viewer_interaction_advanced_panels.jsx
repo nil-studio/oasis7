@@ -1,10 +1,24 @@
-import { Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { isHostedPublicJoinDeploymentMode } from "./software_safe_constants.js";
 
 function tr(locale, zh, en) {
   return core.isLocaleZh(locale) ? zh : en;
+}
+
+function localizeAssetPolicyToken(rawValue, locale) {
+  const value = String(rawValue || "").trim();
+  if (!value || value === "-") {
+    return tr(locale, "未配置", "unset");
+  }
+  const normalized = value.toLowerCase();
+  if (normalized === "preview_only") return tr(locale, "仅预览", "preview only");
+  if (normalized === "disabled" || normalized === "unavailable") return tr(locale, "未开放", "unavailable");
+  if (normalized === "enabled" || normalized === "available") return tr(locale, "已开放", "available");
+  if (normalized === "strong_auth" || normalized === "backend_approval") return tr(locale, "强认证审批", "strong auth");
+  if (normalized === "player_session") return tr(locale, "玩家会话", "player session");
+  return value;
 }
 
 export function InteractionAdvancedPanels(props) {
@@ -28,23 +42,56 @@ export function InteractionAdvancedPanels(props) {
     mainTokenTransferPolicy,
     assetLaneDetail,
   } = props;
+
+  const [draftDirty, setDraftDirty] = createSignal(Boolean(core.state.promptDraft.dirty));
+  const [draftRevision, setDraftRevision] = createSignal(0);
+
+  createEffect(() => {
+    promptVersionState().currentVersion;
+    core.state.selectedId;
+    const isCoreDirty = Boolean(core.state.promptDraft.dirty);
+    setDraftDirty(isCoreDirty);
+    if (!isCoreDirty) {
+      setDraftRevision((rev) => rev + 1);
+    }
+  });
+
+  const markPromptDraftDirty = () => {
+    core.state.promptDraft.dirty = true;
+    if (!draftDirty()) {
+      setDraftDirty(true);
+    }
+  };
+
+  const resetPromptDraft = () => {
+    const previousChatDirty = core.state.chatDraft.dirty;
+    core.syncAgentInteractionDrafts(true);
+    core.state.chatDraft.dirty = previousChatDirty;
+    setDraftDirty(false);
+    setDraftRevision((rev) => rev + 1);
+    core.requestRender();
+  };
+
   return (
     <>
       <details class="diagnostic command-surface__advanced-details">
         <summary>{tr(locale(), "高级提示词设置", "Advanced Prompt Settings")}</summary>
         <PanelSection class="command-surface__advanced-panel" title={tr(locale(), "高级控制", "Advanced Controls")}>
         <div class="badge-row">
-          <Badge>{`activePrompt=v${promptVersionState().currentVersion}`}</Badge>
-          <Badge>{`nextRollback=v${promptVersionState().nextRollbackTargetVersion}`}</Badge>
+          <Badge>{tr(locale(), `生效版本 v${promptVersionState().currentVersion}`, `Active v${promptVersionState().currentVersion}`)}</Badge>
+          <Badge>{tr(locale(), `回滚目标 v${promptVersionState().nextRollbackTargetVersion}`, `Rollback target v${promptVersionState().nextRollbackTargetVersion}`)}</Badge>
           <Show when={promptVersionState().restoredFromVersion != null}>
-            <Badge>{`restoredFrom=v${promptVersionState().restoredFromVersion}`}</Badge>
+            <Badge>{tr(locale(), `恢复自 v${promptVersionState().restoredFromVersion}`, `Restored from v${promptVersionState().restoredFromVersion}`)}</Badge>
           </Show>
           <Badge class={promptOverridesVisible() ? "badge badge--good" : "badge"}>
             {promptOverridesVisible()
-              ? tr(locale(), "状态=已展开", "state=expanded")
-              : tr(locale(), "状态=默认收起", "state=hidden_by_default")}
+              ? tr(locale(), "已展开", "state=expanded")
+              : tr(locale(), "默认收起", "state=hidden_by_default")}
           </Badge>
           <Badge>{tr(locale(), "本地设置持久化", "locally persisted")}</Badge>
+          <Show when={draftDirty()}>
+            <Badge class="badge badge--warn">{tr(locale(), "草稿未应用", "Unsaved draft")}</Badge>
+          </Show>
         </div>
         <EmptyState>{promptSettingsSummary()}</EmptyState>
         <div class="toolbar">
@@ -63,6 +110,22 @@ export function InteractionAdvancedPanels(props) {
           <div class="feedback-detail">{promptVersionState().detail}</div>
           <Show when={!promptControlsEnabled()}>
             <div class="feedback-detail" data-prompt-readiness="blocked" role="status" aria-live="polite">{promptControlDisabledReason()}</div>
+          </Show>
+          <Show when={draftDirty()}>
+            <div class="command-surface__prompt-dirty-bar" data-testid="prompt-dirty-banner" role="status" aria-live="polite">
+              <Badge class="badge badge--warn">{tr(locale(), "未应用草稿修改", "Unsaved Draft Edits")}</Badge>
+              <span class="command-surface__prompt-dirty-copy">
+                {tr(locale(), "本地编辑尚未提交到世界运行时；可先预览效果或一键恢复当前生效配置。", "Local edits have not been applied to the world runtime yet; preview first or restore the active profile.")}
+              </span>
+              <button
+                type="button"
+                class="secondary command-surface__prompt-reset"
+                data-testid="prompt-reset-draft"
+                onClick={resetPromptDraft}
+              >
+                {tr(locale(), "重置草稿", "Reset Draft")}
+              </button>
+            </div>
           </Show>
           <Show
             when={
@@ -89,10 +152,10 @@ export function InteractionAdvancedPanels(props) {
                 id="prompt-system"
                 rows="4"
                 disabled={!promptControlsEnabled()}
-                value={core.state.promptDraft.systemPrompt}
+                value={(draftRevision(), core.state.promptDraft.systemPrompt)}
               onInput={(event) => {
                 core.state.promptDraft.systemPrompt = String(event.currentTarget.value || "");
-                core.state.promptDraft.dirty = true;
+                markPromptDraftDirty();
               }}
             />
           </div>
@@ -102,10 +165,10 @@ export function InteractionAdvancedPanels(props) {
                 id="prompt-short"
                 rows="3"
                 disabled={!promptControlsEnabled()}
-                value={core.state.promptDraft.shortTermGoal}
+                value={(draftRevision(), core.state.promptDraft.shortTermGoal)}
               onInput={(event) => {
                 core.state.promptDraft.shortTermGoal = String(event.currentTarget.value || "");
-                core.state.promptDraft.dirty = true;
+                markPromptDraftDirty();
               }}
             />
           </div>
@@ -115,10 +178,10 @@ export function InteractionAdvancedPanels(props) {
                 id="prompt-long"
                 rows="3"
                 disabled={!promptControlsEnabled()}
-                value={core.state.promptDraft.longTermGoal}
+                value={(draftRevision(), core.state.promptDraft.longTermGoal)}
               onInput={(event) => {
                 core.state.promptDraft.longTermGoal = String(event.currentTarget.value || "");
-                core.state.promptDraft.dirty = true;
+                markPromptDraftDirty();
               }}
             />
           </div>
@@ -147,7 +210,7 @@ export function InteractionAdvancedPanels(props) {
                   min="0"
                   step="1"
                   disabled={!promptControlsEnabled()}
-                value={Number(core.state.promptDraft.rollbackTargetVersion || 0)}
+                value={(draftRevision(), Number(core.state.promptDraft.rollbackTargetVersion || 0))}
                 onInput={(event) => {
                   const nextValue = Number(event.currentTarget.value || 0);
                   core.state.promptDraft.rollbackTargetVersion = Math.max(0, Math.floor(nextValue || 0));
@@ -191,15 +254,27 @@ export function InteractionAdvancedPanels(props) {
         <PanelSection class="command-surface__asset-panel" title={tr(locale(), "后置能力", "Deferred Surface")}>
         <div class="badge-row">
           <Badge class={mainTokenTransferCapability().enabled ? "badge badge--good" : "badge badge--warn"}>
-            {`main_token_transfer=${assetLaneStatusText()}`}
+            {tr(locale(), `主代币转账: ${assetLaneStatusText()}`, `Main token transfer: ${assetLaneStatusText()}`)}
           </Badge>
-          <Badge>{`required_auth=${mainTokenTransferPolicy()?.required_auth || "-"}`}</Badge>
-          <Badge>{`availability=${mainTokenTransferPolicy()?.availability || "-"}`}</Badge>
+          <Badge>
+            {tr(
+              locale(),
+              `认证要求: ${localizeAssetPolicyToken(mainTokenTransferPolicy()?.required_auth, locale())}`,
+              `Auth: ${localizeAssetPolicyToken(mainTokenTransferPolicy()?.required_auth, locale())}`,
+            )}
+          </Badge>
+          <Badge>
+            {tr(
+              locale(),
+              `开放状态: ${localizeAssetPolicyToken(mainTokenTransferPolicy()?.availability, locale())}`,
+              `Availability: ${localizeAssetPolicyToken(mainTokenTransferPolicy()?.availability, locale())}`,
+            )}
+          </Badge>
         </div>
         <EmptyState>{assetLaneDetail()}</EmptyState>
         <EmptyState>
           {mainTokenTransferPolicy()?.reason
-            || tr(locale(), "当前通道没有 main_token_transfer 的托管动作策略。", "No hosted action policy is available for main_token_transfer on this lane.")}
+            || tr(locale(), "当前通道暂未配置主代币转账托管策略。", "No hosted action policy is available for main_token_transfer on this lane.")}
         </EmptyState>
         <div class="toolbar">
           <button disabled>{tr(locale(), "主代币转账（这里暂未开放）", "Main Token Transfer (Not Exposed Here Yet)")}</button>

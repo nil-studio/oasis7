@@ -1159,7 +1159,7 @@ export {
   select,
   selectedAgentBindingInfo,
   selectedAgentExecutionDebugContext,
-  selectedAgentId,
+  selectedAgentId, syncAgentInteractionDrafts,
   sendAgencyControl, sendAgentChat,
   sendControl,
   sendGameplayAction,

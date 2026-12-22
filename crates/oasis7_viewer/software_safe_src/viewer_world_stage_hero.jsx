@@ -1,6 +1,6 @@
-import { For, Show } from "solid-js";
+import { Show } from "solid-js";
 import * as core from "./legacy_core.js";
-import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
+import { Badge } from "./viewer_ui_primitives.jsx";
 import {
   gameplayActionBlockedReasonId,
   gameplayActionButtonBusyAttrs,
@@ -12,10 +12,7 @@ import {
   gameplayActionTestId,
   gameplayStageLabel,
   gameplayStageToneClass,
-  gameplayStatusBadgeClass,
 } from "./viewer_gameplay_action_helpers.js";
-import { visibleGameplayActionsForPanels } from "./viewer_starter_oc_controller.js";
-import { pixelWorldBlockerPresentation, pixelWorldConnectionPresentation } from "./pixel_world_presentation.js";
 import { focusViewerAnchor } from "./viewer_navigation.jsx";
 import { LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE } from "./software_safe_constants.js";
 
@@ -25,6 +22,14 @@ function uiLocale() {
 
 function tr(locale, zh, en) {
   return core.isLocaleZh(locale) ? zh : en;
+}
+
+function clampProgressPercent(raw) {
+  const numeric = Number(raw);
+  if (!Number.isFinite(numeric)) {
+    return null;
+  }
+  return Math.max(0, Math.min(100, Math.round(numeric)));
 }
 
 export function WorldStageHero(props) {
@@ -43,22 +48,48 @@ export function WorldStageHero(props) {
   const gameplaySummary = () => core.buildGameplaySummary(locale());
   const authSurface = () => core.buildAuthSurfaceModel();
   const presentationScale = () => core.buildWorldScaleSurface(locale()).presentationScale;
-  const selectedLabel = () =>
-    core.state.selectedKind && core.state.selectedId
-      ? `${core.state.selectedKind}:${core.state.selectedId}`
-      : null;
+  const selectedDescriptor = () => {
+    const kind = core.state.selectedKind;
+    const id = core.state.selectedId;
+    if (!kind || !id) {
+      return null;
+    }
+    const rawId = `${kind}:${id}`;
+    const name = String(core.state.selectedObject?.name || "").trim();
+    const kindCopy = kind === "agent"
+      ? tr(locale(), "行动体", "Agent")
+      : kind === "location"
+        ? tr(locale(), "地点", "Location")
+        : tr(locale(), "对象", "Entity");
+    return {
+      rawId,
+      kindCopy,
+      displayName: name && name !== id ? name : null,
+    };
+  };
   const identityKindLabel = () => {
     const source = String(authSurface().source || core.state.auth.source || "").trim();
     if (!core.state.auth.available) {
       return tr(locale(), "访客 / 未登录", "Guest / Not Signed In");
     }
-    if (source === "hosted_browser_storage" || source === "hosted_player_session_issue") {
+    if (
+      source === "hosted_browser_storage"
+      || source === "hosted_player_session_issue"
+      || source === "hosted_account_cookie"
+    ) {
       return tr(locale(), "邮箱登录身份", "Hosted Account Identity");
     }
     if (source === "local_test_api_ephemeral" || source === LEGACY_VIEWER_AUTH_BOOTSTRAP_SOURCE) {
       return tr(locale(), "本地测试身份", "Local Test Identity");
     }
-    return authSurface().currentTier || tr(locale(), "玩家身份", "Player Identity");
+    if (source === "visual_fixture_projection") {
+      return tr(locale(), "视觉夹具会话", "Visual Fixture Session");
+    }
+    const tier = String(authSurface().currentTier || "").trim();
+    if (tier === "player_session") {
+      return tr(locale(), "玩家会话身份", "Player Session Identity");
+    }
+    return tier || tr(locale(), "玩家身份", "Player Identity");
   };
   const publicKeyShort = () =>
     core.state.auth.publicKey
@@ -86,6 +117,7 @@ export function WorldStageHero(props) {
     }
     const loginNote = String(source) === "hosted_browser_storage"
       || String(source) === "hosted_player_session_issue"
+      || String(source) === "hosted_account_cookie"
       ? tr(locale(), "已通过托管账号会话", "hosted account session")
       : tr(locale(), "不是邮箱登录账号", "not an email login account");
     return `source=${source} · ${loginNote}`;
@@ -95,6 +127,7 @@ export function WorldStageHero(props) {
       ? tr(locale(), "指挥面板会围绕这个对象展开。", "The command surface now follows this target.")
       : tr(locale(), "先从 Targets 锁定一个行动体或地点，再进入指挥面板。", "Lock onto an agent or location in Targets before entering the command surface.");
   const stageLabel = () => gameplayStageLabel(gameplaySummary()?.stageStatus, locale());
+  const progressPercent = () => clampProgressPercent(gameplaySummary()?.progressPercent);
   const nextStepCopy = () =>
     gameplaySummary()?.narrativeNextStep
     || tr(locale(), "先读世界状态，再决定是否推进、恢复或对目标发消息。", "Read the world first, then decide whether to advance, resume, or message the target.");
@@ -145,11 +178,21 @@ export function WorldStageHero(props) {
         </div>
         <ViewerEntryMenu />
       </div>
-      <Show when={selectedLabel()}>
+      <Show when={selectedDescriptor()}>
         {(selected) => (
           <div class="badge-row stage-hero__selection">
             <Badge class="badge badge--accent">{tr(locale(), "当前选择", "Current Selection")}</Badge>
-            <Badge>{selected()}</Badge>
+            <Show when={selected().displayName}>
+              {(name) => <Badge class="badge badge--good">{`${name()} · ${selected().kindCopy}`}</Badge>}
+            </Show>
+            <Badge>{selected().rawId}</Badge>
+            <a
+              class="stage-hero__selection-action"
+              href="#viewer-details-panel"
+              onClick={focusViewerAnchor}
+            >
+              {tr(locale(), "去指挥 →", "Command →")}
+            </a>
           </div>
         )}
       </Show>
@@ -160,6 +203,20 @@ export function WorldStageHero(props) {
             {stageLabel()}
           </div>
           <div class="hero-focus-card__detail">{gameplayProgressLabel(gameplaySummary()?.progressPercent, locale())}</div>
+          <Show when={progressPercent() !== null}>
+            {(pct) => (
+              <div
+                class="gameplay-progress-meter"
+                role="progressbar"
+                aria-label={tr(locale(), "阶段进度", "Stage progress")}
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow={pct()}
+              >
+                <div class="gameplay-progress-meter__fill" style={{ width: `${pct()}%` }} />
+              </div>
+            )}
+          </Show>
         </div>
         <div class="hero-focus-card">
           <div class="hero-focus-card__label">{tr(locale(), "已接受意图", "Accepted Intent")}</div>
