@@ -38,7 +38,7 @@ fn reset_server_and_subject(
         server.config.prompt_result_receipt_max_bytes,
     )
     .unwrap();
-    server.llm_sidecar = Box::new(RuntimeLlmSidecar::new(server.config.decision_mode));
+    *server.llm_sidecar = RuntimeLlmSidecar::new(server.config.decision_mode);
     server.scoped_gameplay_feedback.clear();
     server.pending_gameplay_feedback.clear();
     server.active_gameplay_feedback_origin = None;
