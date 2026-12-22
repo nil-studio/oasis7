@@ -237,9 +237,56 @@ fn raw_replace_preserves_unrelated_protocol_numbers() {
 
 #[test]
 fn formal_owner_lookup_verifies_the_entire_request_and_only_qualified_terminal_results() {
+    use oasis7_client_api::world_service::participant_discovery::formal_issuer::OWNER_LOOKUP_PATH;
+    let (q, correlation) = signed_task_lookup();
+    let domain = OWNER_LOOKUP_PATH;
+    let key = ws::sign_read_request("service", (), &"09".repeat(32))
+        .unwrap()
+        .subject_public_key;
+    let mut result = ws::IntentResponse::<Value> {
+        contract_version: 1,
+        formal_profile: Some(ws::FormalReadProfileV1::controlled()),
+        execution_evidence_scope: None,
+        terminal_recovery_authority: None,
+        correlation,
+        outcome: ws::IntentOutcome::Rejected {
+            reason: ws::WorldServiceErrorKind::Unauthorized,
+            rejection_code: None,
+        },
+    };
+    let sign = |reply: &ws::IntentResponse<Value>| {
+        encode(
+            &ws::sign_service_response(
+                domain,
+                ws::request_digest(domain, &q).unwrap(),
+                reply,
+                &"09".repeat(32),
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let wire = encode(&q).unwrap();
+    let response = sign(&result);
+    assert!(verify(domain, &wire, &response, &key).is_ok());
+    let mut changed = q.clone();
+    changed.publication.checkpoint_digest = "bb".repeat(32);
+    assert!(verify(domain, &encode(&changed).unwrap(), &response, &key).is_err());
+    assert!(verify(ws::LOOKUP_PATH, &wire, &response, &key).is_err());
+    result.formal_profile = None;
+    assert!(verify(domain, &wire, &sign(&result), &key).is_err());
+    result.formal_profile = Some(ws::FormalReadProfileV1::controlled());
+    result.outcome = ws::IntentOutcome::Unknown;
+    assert!(verify(domain, &wire, &sign(&result), &key).is_err());
+}
+
+fn signed_task_lookup() -> (
+    ws::participant_discovery::formal_issuer::OwnerLookupV1,
+    ws::RequestCorrelation,
+) {
     use oasis7_agent_api::game::{DecimalU64, GAME_TASK_CREATE_DOMAIN, GameTaskCreateV1};
     use oasis7_client_api::world_service::participant_discovery::formal_issuer::{
-        OWNER_LOOKUP_PATH, OwnerLookupV1, PublicationV1,
+        OwnerLookupV1, PublicationV1,
     };
     use oasis7_client_api::world_service_wire::{AuthenticatedLookup, WorldServicePayloadV1};
     let secret = "07".repeat(32);
@@ -300,43 +347,5 @@ fn formal_owner_lookup_verifies_the_entire_request_and_only_qualified_terminal_r
             original,
         },
     };
-    let domain = OWNER_LOOKUP_PATH;
-    let key = ws::sign_read_request("service", (), &"09".repeat(32))
-        .unwrap()
-        .subject_public_key;
-    let mut result = ws::IntentResponse::<Value> {
-        contract_version: 1,
-        formal_profile: Some(ws::FormalReadProfileV1::controlled()),
-        execution_evidence_scope: None,
-        terminal_recovery_authority: None,
-        correlation,
-        outcome: ws::IntentOutcome::Rejected {
-            reason: ws::WorldServiceErrorKind::Unauthorized,
-            rejection_code: None,
-        },
-    };
-    let sign = |reply: &ws::IntentResponse<Value>| {
-        encode(
-            &ws::sign_service_response(
-                domain,
-                ws::request_digest(domain, &q).unwrap(),
-                reply,
-                &"09".repeat(32),
-            )
-            .unwrap(),
-        )
-        .unwrap()
-    };
-    let wire = encode(&q).unwrap();
-    let response = sign(&result);
-    assert!(verify(domain, &wire, &response, &key).is_ok());
-    let mut changed = q.clone();
-    changed.publication.checkpoint_digest = "bb".repeat(32);
-    assert!(verify(domain, &encode(&changed).unwrap(), &response, &key).is_err());
-    assert!(verify(ws::LOOKUP_PATH, &wire, &response, &key).is_err());
-    result.formal_profile = None;
-    assert!(verify(domain, &wire, &sign(&result), &key).is_err());
-    result.formal_profile = Some(ws::FormalReadProfileV1::controlled());
-    result.outcome = ws::IntentOutcome::Unknown;
-    assert!(verify(domain, &wire, &sign(&result), &key).is_err());
+    (q, correlation)
 }
