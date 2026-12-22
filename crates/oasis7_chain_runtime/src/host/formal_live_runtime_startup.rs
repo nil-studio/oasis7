@@ -451,4 +451,3 @@ fn existing_node_signer(validated: &ValidatedFormalLiveConfigV1) -> Result<Signi
     }
     Ok(signer)
 }
-
