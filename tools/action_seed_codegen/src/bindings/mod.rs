@@ -30,8 +30,9 @@ mod semantics;
 mod source_macro_adapters;
 mod verify;
 
-pub(super) const OWNERS: [&str; 7] = [
+pub(super) const OWNERS: [&str; 8] = [
     "oasis7_world_state",
+    "oasis7_world_state_control",
     "oasis7_agent_api",
     "oasis7_wasm_abi",
     "oasis7_domain_types",

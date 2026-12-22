@@ -519,6 +519,3 @@ fn raw_cbor_message_keeps_declaration_order_and_paid_failure_boundaries() {
     }
     assert_eq!(memory.used(), 0);
 }
-
-#[path = "control_page_canonical_tests.rs"]
-mod canonical_tests;

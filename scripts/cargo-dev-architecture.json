@@ -3139,6 +3139,9 @@
           "name": "oasis7_world_state"
         },
         {
+          "name": "oasis7_world_state_control"
+        },
+        {
           "name": "oasis7_world_incremental"
         },
         {
@@ -3229,6 +3232,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_control"
         },
         {
           "name": "oasis7_world_incremental"
@@ -3336,6 +3342,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_control"
         },
         {
           "name": "oasis7_world_incremental"
@@ -4123,6 +4132,9 @@
           "name": "oasis7_world_state"
         },
         {
+          "name": "oasis7_world_state_control"
+        },
+        {
           "name": "oasis7_world_incremental"
         },
         {
@@ -4256,6 +4268,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_control"
         },
         {
           "name": "oasis7_world_incremental"
@@ -4519,6 +4534,9 @@
           "name": "oasis7_world_state"
         },
         {
+          "name": "oasis7_world_state_control"
+        },
+        {
           "name": "oasis7_world_incremental"
         },
         {
@@ -4772,6 +4790,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_control"
         },
         {
           "name": "oasis7_world_incremental"
@@ -5045,6 +5066,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_control"
         },
         {
           "name": "oasis7_world_incremental"
@@ -5394,6 +5418,9 @@
           "name": "oasis7_world_state"
         },
         {
+          "name": "oasis7_world_state_control"
+        },
+        {
           "name": "oasis7_world_incremental"
         },
         {
@@ -5619,6 +5646,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_control"
         },
         {
           "name": "oasis7_world_incremental"
@@ -5964,6 +5994,9 @@
           "name": "oasis7_world_state"
         },
         {
+          "name": "oasis7_world_state_control"
+        },
+        {
           "name": "oasis7_world_incremental"
         },
         {
@@ -6059,6 +6092,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_state_control"
         },
         {
           "name": "oasis7_world_incremental"
@@ -6606,6 +6642,11 @@
           "name": "oasis7_node_replication",
           "source": null,
           "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_world_state_control",
+          "source": null,
+          "version": "0.1.0"
         }
       ],
       "forbidden": [
@@ -6753,6 +6794,9 @@
           "name": "oasis7_world_state"
         },
         {
+          "name": "oasis7_world_state_control"
+        },
+        {
           "name": "oasis7_private_fs"
         },
         {
@@ -6802,6 +6846,134 @@
         "default",
         "lightweight",
         "default_test"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "world-state-control",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
+      "roots": [
+        {
+          "name": "oasis7_world_state_control",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "unit-tests",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_client_api"
+        },
+        {
+          "name": "oasis7_world_incremental"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_replicated"
+        },
+        {
+          "name": "oasis7_distfs_incremental"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_game_client_formal"
+        },
+        {
+          "name": "oasis7_client_dev_test_tools"
+        },
+        {
+          "name": "oasis7_simulator"
+        },
+        {
+          "name": "oasis7_viewer"
+        },
+        {
+          "name": "oasis7_viewer_runtime"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7_wasm_executor"
+        },
+        {
+          "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_protected_bft_legacy"
+        },
+        {
+          "name": "wasmtime"
+        }
+      ],
+      "allows": [
+        "Pure L0 API/Proto/WASM ABI/Formal Protocol control, delegation, cognition, standing, and work contracts (dev -> oasis7_cas for checkpoint tests); zero WorldState or Client API edges"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "unit-tests"
       ],
       "test_kinds": [
         "normal",

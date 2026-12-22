@@ -128,11 +128,11 @@ fn read<C: FnMut() -> bool>(
     ctx.run(|ctx| {
         ctx.operation()?;
         action_reader::qualify_allocations()?;
-        let cancelled = &ctx.cancelled;
+        let cancelled = &ctx.0.cancelled;
         decode_root(
             raw,
-            ctx.memory,
-            ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?,
+            ctx.0.memory,
+            ctx.0.work.as_mut().ok_or(ControlPageError::Poisoned)?,
             &mut || (cancelled.borrow_mut())(),
             build,
         )
