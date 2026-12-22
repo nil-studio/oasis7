@@ -4504,6 +4504,17 @@ def _resolve_host_docker_targets(effective_plan, manifest=None) -> list[dict]:
                     and 'test_tier_full' in (b.get('features') or ()) and (pkg, kinds[0], tname) not in seen):
                 seen.add((pkg, kinds[0], tname))
                 items.append({'package': pkg, 'target_kind': kinds[0], 'target_name': tname})
+    elif isinstance(manifest, dict) and _PRIMARY_RUNTIME_PACKAGE and ORDINARY_EXCLUSIVE_RUNTIME_CASES:
+        seen = {(r['package'], r['target_kind'], r['target_name']) for r in items}
+        for b in (manifest.get('binaries') or {}).values():
+            if not isinstance(b, dict) or not b.get('ordinary') or b.get('variant') == 'required':
+                continue
+            pkg, kinds, tname = b.get('package'), b.get('target_kind') or (), b.get('target')
+            active = set(b.get('tests') or ()) - set(b.get('ignored_tests') or ())
+            if (pkg == _PRIMARY_RUNTIME_PACKAGE and kinds == ['lib'] and isinstance(tname, str) and tname
+                    and (active & ORDINARY_EXCLUSIVE_RUNTIME_CASES) and (pkg, 'lib', tname) not in seen):
+                seen.add((pkg, 'lib', tname))
+                items.append({'package': pkg, 'target_kind': 'lib', 'target_name': tname})
     return items
 
 

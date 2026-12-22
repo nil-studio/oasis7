@@ -570,6 +570,90 @@ class CasePartitionArtifactDelivery(_ArtifactDeliveryFixture, unittest.TestCase)
             self.unpack(owner, payload=earlier)
 
 
+    def test_universal_v2_explicit_full_supplement_runtime_with_exclusive_cases_packs_cleanly(self):
+        excl = sorted(artifacts.ORDINARY_EXCLUSIVE_RUNTIME_CASES)
+        self.assertGreaterEqual(len(excl), 2)
+        raw_costs = json.loads((HERE / 'ci-ordinary-harness-costs.json').read_text())['ordinary_harness_costs']
+        self.plan.update(
+            execution_profile='periodic-full',
+            scope='explicit-full',
+            groups=['baseline', 'rust_baseline', 'oasis7_required'],
+            ordinary_artifact_partition_version=2,
+            ordinary_artifact_delivery_version=2,
+            ordinary_controls_in_rust_baseline_version=1,
+            ordinary_universal_sharding_version=1,
+            ordinary_clippy_group='rust_baseline',
+            ordinary_wasm_group='rust_baseline',
+            ordinary_harness_costs=raw_costs,
+            ordinary_partitions=['native-0', 'native-1', 'native-2', 'native-3'],
+            full_fast_test_inventory_version=1,
+            ordinary_full_fast_targets=[
+                dict(
+                    package='oasis7_chain_runtime',
+                    target_kind='lib',
+                    target_name='oasis7_chain_runtime',
+                    default_features=False,
+                    features=['node-libp2p', 'test_tier_required', 'wasmtime'],
+                    cases=[*excl, 'extra_full_fast_case'],
+                ),
+            ],
+        )
+        rt_cases = [*excl, *(f'rt_case_{i}' for i in range(6))]
+        self.manifest['execution_plan'] = self.plan
+        self.manifest['binaries'].pop('supplement', None)
+        self.manifest['binaries']['runtime-tests']['tests'] = rt_cases
+        self.manifest['binaries']['required-full-fast-0-runtime-tests'] = dict(
+            package='oasis7_chain_runtime',
+            target='oasis7_chain_runtime',
+            target_kind=['lib'],
+            variant='required-full-fast-0',
+            default_features=False,
+            requested_features=['node-libp2p', 'test_tier_required', 'wasmtime'],
+            features=['node-libp2p', 'test_tier_required', 'wasmtime'],
+            ordinary=True,
+            test=True,
+            tests=[*excl, 'extra_full_fast_case'],
+            ignored_tests=[],
+            path='bin/required-full-fast-0-runtime-tests',
+            cwd='.',
+            libraries=[],
+            original_executable=str(self.root / 'target/debug/required-full-fast-0-runtime-tests'),
+        )
+        for logical in ('runtime-tests', 'required-full-fast-0-runtime-tests'):
+            entry = self.manifest['binaries'][logical]
+            text = ('#!' + sys.executable + '\nimport sys\n'
+                    'names = ' + repr(entry['tests']) + '\n'
+                    'if "--ignored" not in sys.argv:\n'
+                    '    for name in names: print(name + ": test")\n')
+            self.file(entry['path'], text.encode(), executable=True)
+            entry['sha256'] = artifacts.digest(self.bundle / entry['path'])
+        self.manifest['included_binaries'] = sorted(
+            artifacts.dependency_closure(self.manifest, artifacts.formal_configuration(), 'ordinary')
+        )
+        self.manifest['selection'] = {'suite': 'ordinary'}
+        self.write_parent()
+        with patch.object(artifacts, 'ordinary_full_fast_targets', return_value=self.plan['ordinary_full_fast_targets']):
+            layout, _ = artifacts.ordinary_delivery_layout(self.manifest, self.plan)
+            self.assertIn('runtime-tests', layout['common'])
+            self.assertNotIn('required-full-fast-0-runtime-tests', layout['common'])
+            owners_with_supp = [
+                owner for owner in artifacts.native_ordinary_partitions(self.plan)
+                if 'required-full-fast-0-runtime-tests' in layout[owner]
+            ]
+            self.assertEqual(len(owners_with_supp), 1)
+            report = artifacts.pack_ordinary_delivery(self.bundle, self.archives, self.plan)
+            self.assertEqual(report['schema_version'], 1)
+            unpacked = self.root / 'unpacked-supp'
+            artifacts.unpack_ordinary_delivery(
+                self.archives / 'common.tar.gz',
+                self.archives / (owners_with_supp[0] + '.tar.gz'),
+                unpacked,
+                self.plan,
+                owners_with_supp[0],
+            )
+            self.assertTrue((unpacked / 'bin/required-full-fast-0-runtime-tests').is_file())
+
+
 class RestoreCargoExecutablesTests(unittest.TestCase):
     def test_local_server_restore_prefers_companion_and_accepts_batched_viewer(self):
         required = 'required-executable-oasis7_chain_runtime-bin-oasis7_local_server'
