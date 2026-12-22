@@ -35,7 +35,7 @@
 
 | 子系统 | 当前状态（基线 `8bcf4e56`） | 目标状态 | 剩余差距与维护边界 |
 | --- | --- | --- | --- |
-| 工作流资产与过渡脚手架清退 | 活跃 `.github/workflows/*.yml` 已收敛为 20 个文件（15 个独立工作流 + 5 个 `_reusable-*.yml`）；`pr-fast-preview.yml`、`ecs-build-metrics.yml`、`codeql-rust-model-diagnostic.yml` 已删除，`codeql.yml` 已移出 PR 同步路径，`#10297`/`#10298` 已清退 7,755 行过渡影子代码 | 持续保持零 0 运行死流、零无阻断权高频陪跑、过渡开关 TTL 不超过双版本窗口 | `oasis7-ci` `1.6.0` 正式切流后，按 Step 4 继续移除残余 `v1` 分区兼容垫片 |
+| 工作流资产与过渡脚手架清退 | 活跃 `.github/workflows/*.yml` 已收敛为 21 个文件（16 个独立工作流 + 5 个 `_reusable-*.yml`，含 `#10513` 新增的标签幂等清理工作流 `rust-label-noop-cleanup.yml`）；`pr-fast-preview.yml`、`ecs-build-metrics.yml`、`codeql-rust-model-diagnostic.yml` 已删除，`codeql.yml` 已移出 PR 同步路径，`#10297`/`#10298` 已清退 7,755 行过渡影子代码 | 持续保持零 0 运行死流、零无阻断权高频陪跑、过渡开关 TTL 不超过双版本窗口 | `ci/policy.toml` 已推进至 `ci_version = "1.6.0"`（`#10525`），后续按 Step 4 继续移除残余 `v1` 分区兼容垫片 |
 | `periodic-full` 同源保鲜与熔断 | `scripts/ci-full-result.py` 与 `tools/oasis7-ci/src/full_result_decision.rs` 均已实现 `SAME_SHA_FRESHNESS_SECONDS = 86400` 及三类跳过/熔断判定，并接入 `rust-full.yml` | 静止期零无效重复重跑、故障期不刷爆账单且绝不掩盖主线红灯或伪造发版资格 | 下游 `ecs-packages.yml`、`release-packages.yml`、`testnet-packages.yml` 升级时持续通过契约单测守护 `verify` 只读回执链路 |
 
 ## 4. 边界、组件结构与设计条款

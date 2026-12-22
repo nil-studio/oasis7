@@ -46,7 +46,7 @@
 
 | 组件 / 门禁 | 当前状态（基线 `87190820`） | 目标状态 | 剩余差距与演进边界 |
 | --- | --- | --- | --- |
-| `scripts/check-pr-boundaries.sh` | 已开启 `CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"` 与 `TRACE_REFS_GATE_DEFAULT_MODE="blocking"`，全仓 75 个 workspace crate 全部映射至 `L0–L3` 切片环 | 持续覆盖新增拆包，支撑玩家产品域与工程平台域跨层切片精确归属 | 每次物理新增 workspace crate 时须同 PR 登记环号映射（未映射包由三层报表 `--strict` 与边界门禁双重兜底检出） |
+| `scripts/check-pr-boundaries.sh` | 已开启 `CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"` 与 `TRACE_REFS_GATE_DEFAULT_MODE="blocking"`，全仓 76 个 workspace crate（含 `#10482` `oasis7_distfs_formal_storage`）全部映射至 `L0–L3` 切片环 | 持续覆盖新增拆包，支撑玩家产品域与工程平台域跨层切片精确归属 | 每次物理新增 workspace crate 时须同 PR 登记环号映射（未映射包由三层报表 `--strict` 与边界门禁双重兜底检出） |
 | `scripts/check-rust-hygiene.py` & `check-governance-hygiene-impact.py` | 已支持 `--closed-issue-policy`（`error` / `warn`）分层策略与纯代码 PR 删除活跃文档（反引号、相对链接、引用链接）目标文件的双向阻断（`#10471`），全仓源码卫生违规数为 `0` | PR 严守零关单新增/残留与零悬空删档，主干 `push` 宽区间回扫零误锁 `range_base` | `cargo test` 符号重命名或合并瘦身保持由 `check-doc-cargo-test-commands.py` 走三层报表 `advisory` 观测，不在 `Chore` 切片施加硬阻断 |
 | `scripts/requirement-trace.py` & `check-governance-hygiene-three-tier-report.py` | 已支持零源码侵入 `reverse --code`（高置信度 `L2 -> L3` 覆盖 `233/380 = 61.32%`）、全仓状态卡 `--signoff-candidates` 三档分层与离线 `git log` `verified_stale_cards` 巡检（`#10456`） | 作为三层开发体系的单一权威健康探针，驱动成熟卡片有序签收并周期性识别基线后代码漂移 | `--strict` 模式下的二层孤儿 ID 硬阻断目前仅覆盖 `doc/product/`；工程平台域二层孤儿硬门禁作为后续增量扩展保留 |
 

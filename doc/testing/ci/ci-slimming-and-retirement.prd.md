@@ -48,8 +48,8 @@ Trace ID: O7-REQ-3bd60c13-370b-46e4-808f-dd152592d309
 - 系统设计依据：[五档裁剪分类、元测试解耦与跨版本退场状态机](ci-slimming-and-retirement.design.md#slimming-classification-and-retirement-engine)
 - 实现状态：已实现待验证
 - 实现与验证依据：[`scripts/tests/ci-workflow.test.py`](../../../scripts/tests/ci-workflow.test.py)、[`scripts/tests/ci-workflow-guards-and-timeouts.test.py`](../../../scripts/tests/ci-workflow-guards-and-timeouts.test.py)、[`doc/testing/ci/ci-slimming-and-retirement-governance.md`](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8bcf4e564ff50af52959faebc8ca31b8aff420d3`（已完成 `codeql.yml` PR 陪跑降频外迁、`#8043` 僵尸/预览工作流物理删除及 `#10297`/`#10298` 累计 `-7,755` 行过渡影子治理脚手架清退；当前 `.github/workflows/*.yml` 共 20 个文件：15 个独立工作流与 5 个 `_reusable-*.yml`）
-- 剩余范围：随 `oasis7-ci` `1.6.0` 终态切流（`#10250`）继续清退残余 `v1` 兼容分支与过渡配置字典
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8bcf4e564ff50af52959faebc8ca31b8aff420d3`（已完成 `codeql.yml` PR 陪跑降频外迁、`#8043` 僵尸/预览工作流物理删除及 `#10297`/`#10298` 累计 `-7,755` 行过渡影子治理脚手架清退；当前 `.github/workflows/*.yml` 共 21 个文件：16 个独立工作流（含 `#10513` `rust-label-noop-cleanup.yml`）与 5 个 `_reusable-*.yml`）
+- 剩余范围：`ci/policy.toml` 已升至 `ci_version = "1.6.0"`（`#10525`），继续按 `#10250` 终态切流清退残余 `v1` 兼容分支与过渡配置字典
 
 <a id="ac-ci-slim-001"></a>
 #### AC-CI-SLIM-001：无自锁退场、全树路径闭合与 Draft 转换完整性验收
