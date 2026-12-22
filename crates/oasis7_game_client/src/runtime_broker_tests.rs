@@ -742,6 +742,9 @@ fn broker_allows_bounded_wait_and_rejects_admin_entry_commands() {
     for forbidden in [
         "self-entry",
         "self-goal",
+        "starter-status",
+        "self-grant",
+        "starter-claim",
         "--self-dir",
         "cold-entry",
         "entry-owner",
@@ -752,6 +755,41 @@ fn broker_allows_bounded_wait_and_rejects_admin_entry_commands() {
             allowed(&args(&[forbidden])),
             Err("broker permits native executor game commands only".into()),
             "broker must reject {forbidden}"
+        );
+    }
+    for forbidden_with_args in [
+        args(&["starter-status", "--self-dir", "/tmp/self"]),
+        args(&[
+            "self-grant",
+            "--self-dir",
+            "/tmp/self",
+            "--operation",
+            "op-1",
+            "--object",
+            "factory.1",
+            "--action",
+            "BuildFactory",
+            "--limit",
+            "100",
+        ]),
+        args(&[
+            "starter-claim",
+            "--self-dir",
+            "/tmp/self",
+            "--context",
+            "ctx-1",
+            "--offer",
+            "offer-1",
+            "--slot",
+            "slot-1",
+            "--request-id",
+            "req-1",
+        ]),
+    ] {
+        assert_eq!(
+            allowed(&forbidden_with_args),
+            Err("broker permits native executor game commands only".into()),
+            "broker must reject self-owned command with args: {forbidden_with_args:?}"
         );
     }
 }
