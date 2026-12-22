@@ -5,6 +5,9 @@ use crate::{CapabilityAuthorizationEvent, DomainEvent, MaterialLedgerId, WorldEv
 #[path = "participant_production_fixture.rs"]
 mod fixture;
 
+#[path = "participant_production_settlement_tests.rs"]
+mod settlement_tests;
+
 fn verify(world: &World, publication: &ProductionPublication) -> Result<(), crate::WorldError> {
     world.verify_participant_production_events(
         &publication.authorization,
