@@ -327,14 +327,40 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertIn('test "$COMPARE" == true', job)
         self.assertIn('sequence=ABBA', job)
         self.assertIn('sequence=BAAB', job)
+        self.assertIn("contains(github.event.pull_request.body, '[native-floor-tail]')", job)
+        self.assertIn("if: env.NATIVE_TAIL != 'true' && env.FLOOR_TAIL != 'true'", job)
+        self.assertIn("if: env.HOST_FLOOR == 'true' || env.FLOOR_TAIL == 'true'", job)
+        self.assertIn('Use [native-floor-tail] only with [run-rule-plan-short]', job)
+        start = job.index('          if [[ "$NATIVE_TAIL" == true || "$FLOOR_TAIL" == true ]]')
+        script = job[start:job.index('            exit 0', start)] + '          fi'
+        mock = """
+            set -eu
+            candidate=original
+            out=unused
+            RUNNER_TEMP=/tmp
+            measure() { echo "$1" "$2" "${args[@]}" "${@:5}"; }
+            sha256sum() { :; }
+        """
+        runs = subprocess.run(['bash', '-c', mock+script], text=True, check=True, capture_output=True,
+                              env={**os.environ, 'NATIVE_TAIL':'false', 'FLOOR_TAIL':'true'})
+        lines = runs.stdout.splitlines()
+        self.assertEqual(len(lines), 48)
+        for index, line in enumerate(lines):
+            name, binary, option, block, flag, ticks, *extra = line.split()
+            trace = 'off' if index < 24 else 'on'
+            arm = ('BAAB' if index // 4 % 2 else 'ABBA')[index % 4]
+            self.assertEqual(name, f'{trace}-{index//4%6}-{index%4}-{arm}')
+            self.assertEqual(binary == 'original', arm == 'A')
+            self.assertEqual((option, block, flag, ticks), ('--native-floor-order', str(index//4%6), '--steady-ticks', '96'))
+            self.assertEqual(bool(extra), trace == 'off')
         step = job.split('Report NativeV0 tail')[1]
         code = textwrap.dedent(step.split("python3 - <<'PY'\n")[1].split('\n          PY')[0])
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             summary = root / 'step.md'
-            def run():
+            def run(floor='false'):
                 return subprocess.run([sys.executable, '-c', code], cwd=root, capture_output=True,
-                                      env={**os.environ, 'GITHUB_STEP_SUMMARY': str(summary)}, text=True)
+                                      env={**os.environ, 'FLOOR_TAIL':floor, 'GITHUB_STEP_SUMMARY': str(summary)}, text=True)
 
             (root / 'binaries.sha256').write_text('worker  bench')
             for trace in ('off', 'on'):
@@ -372,6 +398,25 @@ class RulePlanShortTests(unittest.TestCase):
             results[0]['scenario']['state_root_after'] = 'wrong'
             path.write_text(json.dumps(data))
             self.assertNotEqual(run().returncode, 0)
+            for path in root.glob('*.json'):
+                data = json.loads(path.read_text())
+                data['schema'] = 'oasis7.rule_plan.native_floor_tail.v1'
+                for result in data['results']:
+                    result['thread_events'] = [[0,1,2,0]]*96
+                    scenario = result['scenario']
+                    rows = 4096 if scenario['row_count'] == 255 else scenario['row_count']
+                    scenario.update(row_count=rows, state_root_after=str(rows),
+                                    scenario_id=f'f8_factory_wear_r{rows}_native_v0')
+                    for tick in scenario.get('host_ticks', []):
+                        tick['prefix_root'] = str(rows)
+                path.write_text(json.dumps(data))
+            self.assertEqual(run('true').returncode, 0)
+            self.assertIn('4096', (root/'native-tail.md').read_text())
+            for bad in ([[0]*4]*95, [[0]*3]*96, [[0,0,-1,0]]*96):
+                data['results'][0]['thread_events'] = bad
+                path.write_text(json.dumps(data))
+                self.assertNotEqual(run('true').returncode, 0)
+
 
 
 class StablePrJobTimeoutContractTests(unittest.TestCase):
