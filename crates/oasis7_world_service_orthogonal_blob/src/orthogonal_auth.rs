@@ -204,15 +204,7 @@ impl<'a> WorldAuthority<'a> {
             next_revocation_nonce: view
                 .map_or(Some(1), |v| v.next_revocation_nonce)
                 .map(Into::into),
-            authority: view.map(|v| SessionAuthority {
-                active: v.active,
-                active_session_epoch: v.active_session_epoch,
-                session_pubkey: v.session_pubkey,
-                certificate_digest: v.certificate_digest,
-                allowed_scope_mask: v.allowed_scope_mask.into(),
-                cumulative_quota_spend: v.cumulative_quota_spend.into(),
-                max_quota_spend: v.max_quota_spend.into(),
-            }),
+            authority: view.map(SessionAuthority::from),
         };
         let expected = ExpectedResponse::new(
             ControlKind::Authority,

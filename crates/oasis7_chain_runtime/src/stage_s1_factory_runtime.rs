@@ -33,6 +33,10 @@ pub(crate) struct FactoryPages {
 #[path = "stage_s1_factory_frozen_handoff.rs"]
 pub(crate) mod frozen_handoff;
 
+#[cfg(target_os = "linux")]
+#[path = "stage_s1_local_gateway.rs"]
+pub(crate) mod local_gateway;
+
 pub(crate) struct FactoryHost<'lock> {
     pub(crate) fence: WalFence<'lock>,
     pub(crate) owner: StageS1IntentOwner,

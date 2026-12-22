@@ -285,6 +285,15 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool) {
             actual.snapshot == expected.snapshot,
             "terminal snapshot changed after replay"
         );
+        tls_crash::gateway::verify_reopened(
+            dir,
+            &mut host,
+            &profile,
+            &certificate,
+            expected.root,
+            &mut work,
+            &mut ctx,
+        );
         return;
     }
     let inspect = |host: &FactoryHost<'_>, ctx: &mut ControlPageContext<'_, _>| {
@@ -531,15 +540,15 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
     let live: Vec<WriterCut> =
         serde_cbor::from_slice(&fs::read(dir.join("live-requests")).unwrap()).unwrap();
     // One observation after each completed request in exercise_paged.
-    // Seven historical requests, six at the expired intent, nine at
+    // Eight historical requests, six at the expired intent, nine at
     // registration and six at revocation. Only the first request of
     // each new group appends, despite an unchanged simulation clock.
-    assert_eq!(live.len(), 28);
+    assert_eq!(live.len(), 29);
     for (group, cut) in [
-        (&live[..7], &prefix[2]),
-        (&live[7..13], &live[7]),
-        (&live[13..22], &live[13]),
-        (&live[22..], &end),
+        (&live[..8], &prefix[2]),
+        (&live[8..14], &live[8]),
+        (&live[14..23], &live[14]),
+        (&live[23..], &end),
     ] {
         for observed in group {
             assert_eq!(observed, cut, "retry, refusal or read changed the writer");
@@ -614,10 +623,10 @@ fn verify_tls_authority_wal<C: FnMut() -> bool>(
                         assert!(metadata.operations.iter().map(|op| &op.original).eq(&originals[1..]));
                     }
                     3 => {
-                        assert_eq!(observed, live[7]);
+                        assert_eq!(observed, live[8]);
                         assert_eq!(metadata.operations[0].original, expired_original);
                     }
-                    4 => assert_eq!(observed, live[13]),
+                    4 => assert_eq!(observed, live[14]),
                     5 => assert_eq!(observed, end),
                     _ => panic!("unexpected physical frame"),
                 }

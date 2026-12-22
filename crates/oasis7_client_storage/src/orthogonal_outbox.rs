@@ -299,6 +299,13 @@ impl OutboxState {
             if record.epoch != resume.session_epoch {
                 continue;
             }
+            // A closed epoch must name the exact certificate used to issue
+            // this packet. Closure alone says nothing about its outcome.
+            if proof.closed_epoch().is_some_and(|closed| {
+                closed.registration_digest != *blake3::hash(record.certificate()).as_bytes()
+            }) {
+                return Err(OutboxError::Conflict);
+            }
             if proof.proves(record.seq, &record.original).is_some() {
                 *keep = false;
                 removed += 1;

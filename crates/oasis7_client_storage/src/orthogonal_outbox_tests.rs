@@ -124,6 +124,7 @@ fn resume(epoch: u32, last: u64, originals: &[Vec<u8>]) -> VerifiedResume {
     verified(
         ControlKind::Resume,
         ControlResult::Resume(ResumeResult {
+            closed_epoch: None,
             actor_pubkey: part().actor,
             session_epoch: epoch,
             last_committed_seq: (last != 0).then(|| last.into()),
@@ -142,6 +143,7 @@ fn bare_resume_at(epoch: u32, committed: u64, tick: u64) -> VerifiedResume {
     verified(
         ControlKind::Resume,
         ControlResult::Resume(ResumeResult {
+            closed_epoch: None,
             actor_pubkey: part().actor,
             session_epoch: epoch,
             last_committed_seq: Some(committed.into()),
@@ -234,6 +236,7 @@ fn a_newer_response_cannot_roll_back_the_session_commit_watermark() {
     let backwards = verified(
         ControlKind::Resume,
         ControlResult::Resume(ResumeResult {
+            closed_epoch: None,
             actor_pubkey: part().actor,
             session_epoch: 0,
             last_committed_seq: Some(39.into()),
@@ -367,6 +370,7 @@ fn full_partition_is_checked_before_accepting_any_watermark_or_deleting_raws() {
             &expected,
             100,
             ControlResult::Resume(ResumeResult {
+                closed_epoch: None,
                 actor_pubkey: other.actor,
                 session_epoch: 0,
                 last_committed_seq: Some(100.into()),
@@ -567,4 +571,50 @@ fn duplicate_success_advances_tick_but_conflict_does_not() {
         &["Invalid", "Conflict", "Backpressure", "RecoveryRequired"],
     );
     assert_eq!(state.pending().len(), 1);
+}
+
+#[test]
+fn epoch_close_must_bind_the_durable_certificate_and_still_needs_a_receipt() {
+    let mut state = OutboxState::initialize(part(), &resume(0, 39, &[])).unwrap();
+    let old = raw(0, 40, 0);
+    let registered = cert(0);
+    state.enqueue(&authority(0), &registered, &old).unwrap();
+    state.reconcile(&resume(1, 0, &[])).unwrap();
+    let close = |registration_digest| {
+        verified(
+            ControlKind::Resume,
+            ControlResult::Resume(ResumeResult {
+                actor_pubkey: part().actor,
+                session_epoch: 0,
+                last_committed_seq: Some(40.into()),
+                records: Vec::new(),
+                closed_epoch: Some(ClosedEpoch {
+                    registration_digest,
+                    original_digest: *blake3::hash(&cert(1)).as_bytes(),
+                    cause: EpochClosure::Rotated,
+                    receipt: AuthorityOperation {
+                        actor_pubkey: part().actor,
+                        session_epoch: 1,
+                        commit_tick: 99.into(),
+                        receipt_hash: [5; 32],
+                        repeated: false,
+                    },
+                }),
+            }),
+            100,
+        )
+        .into_resume(part().actor, 0)
+        .unwrap()
+    };
+    let before = state.encode().unwrap();
+    assert_eq!(state.reconcile(&close([0; 32])), Err(OutboxError::Conflict));
+    assert_eq!(*state.encode().unwrap(), *before);
+    assert_eq!(
+        state
+            .reconcile(&close(*blake3::hash(&registered).as_bytes()))
+            .unwrap(),
+        0
+    );
+    assert_eq!(state.pending()[0].original(), old);
+    assert_eq!(state.reconcile(&resume(0, 40, &[old])).unwrap(), 1);
 }

@@ -100,6 +100,7 @@ fn main() {
             }),
         },
         ControlKind::Resume => ControlResult::Resume(ResumeResult {
+            closed_epoch: None,
             actor_pubkey: actor,
             session_epoch: 0,
             last_committed_seq: Some(

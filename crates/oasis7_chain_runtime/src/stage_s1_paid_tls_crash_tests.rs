@@ -95,8 +95,8 @@ pub(super) fn serve_paged<'host, C: FnMut() -> bool>(
         Traffic {
             first,
             stop_at: 1,
-            requests: if first { 1 } else { 28 },
-            stable: 7,
+            requests: if first { 1 } else { 29 },
+            stable: 8,
         },
         work,
         limits,
@@ -207,6 +207,10 @@ impl Client {
         wait_for(child, path);
         let (address, leaf, world): (SocketAddr, Vec<u8>, WorldIdentity) =
             serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        Self::new(address, leaf, world)
+    }
+
+    fn new(address: SocketAddr, leaf: Vec<u8>, world: WorldIdentity) -> Self {
         assert!(address.ip().is_loopback());
         let mut roots = RootCertStore::empty();
         roots.add(leaf.into()).unwrap();
@@ -439,6 +443,17 @@ pub(super) fn exercise_paged(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
         2,
         Some(&withheld),
     );
+    let (original_view, request_view) = resource_get(&cert, BUILDER, [90; 32]);
+    let recovered = oasis7_client_api::orthogonal_control::verify_session_view(
+        &original_view,
+        &cert,
+        &replacement.response(&request_view),
+        &replacement.world,
+        &hex::encode(SigningKey::from_bytes(&[68; 32]).verifying_key().to_bytes()),
+    )
+    .unwrap();
+    assert_eq!(recovered.commit_tick.get(), 2);
+    assert_eq!(recovered.last_committed_seq.unwrap().get(), 4);
     assert_eq!(
         wal_bytes(&wal),
         before,
@@ -548,6 +563,7 @@ pub(super) fn exercise_paged(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
             let key = hex::encode(SigningKey::from_bytes(&[68; 32]).verifying_key().to_bytes());
             let view = oasis7_client_api::orthogonal_control::verify_session_view(
                 &query,
+                &successor,
                 &delivered,
                 &replacement.world,
                 &key,
@@ -556,10 +572,21 @@ pub(super) fn exercise_paged(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
             assert_eq!(view.commit_tick.get(), 4);
             assert_eq!(view.request.actor_pubkey, cert.actor_id);
             assert_eq!(view.request.agent_id, BUILDER);
+            assert_eq!(view.authority.session_pubkey, successor.session_pubkey);
+            assert_eq!(view.authority.active_session_epoch, successor.session_epoch);
+            assert_eq!(
+                view.authority.certificate_digest,
+                *blake3::hash(&successor.encode()).as_bytes()
+            );
+            assert_eq!(
+                view.last_committed_seq, None,
+                "new session inherited progress"
+            );
             let (other, wrong_agent) = resource_get(&successor, "not-the-builder", [91; 32]);
             assert!(
                 oasis7_client_api::orthogonal_control::verify_session_view(
                     &other,
+                    &successor,
                     &delivered,
                     &replacement.world,
                     &key
@@ -932,3 +959,6 @@ fn check_native_view(
     independent.request.nonce = view.request.nonce;
     assert_eq!(view, independent);
 }
+
+#[path = "stage_s1_local_gateway_tests.rs"]
+pub(super) mod gateway;

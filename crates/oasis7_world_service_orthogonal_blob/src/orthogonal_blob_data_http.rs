@@ -356,44 +356,19 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         self.cleanup()?;
         let (head, mut authorities) = output.head(admission.slot(), &self.get.origins, cors)?;
         #[cfg(target_os = "linux")]
-        if matches!(
-            head.route,
-            read::BlobRoute::Resume
-                | read::BlobRoute::Intent
-                | read::BlobRoute::Register
-                | read::BlobRoute::Revoke
-                | read::BlobRoute::Authority
-                | read::BlobRoute::View
-        ) {
-            let handler = _handler.ok_or(404_u16)?;
-            let body = if head.route == read::BlobRoute::Intent {
-                self.prepare_intent(output, head, authorities, cors, handler)?
-            } else if matches!(
-                head.route,
-                read::BlobRoute::Register | read::BlobRoute::Revoke
-            ) {
-                self.prepare_session_write(output, head, cors, handler)?
-            } else if matches!(
-                head.route,
-                read::BlobRoute::Authority | read::BlobRoute::View
-            ) {
-                self.prepare_session_read(output, head, authorities, cors, handler)?
-            } else {
-                if head.method != read::BlobMethod::Get {
-                    return Err(405);
-                }
-                if cors.has_origin()
-                    || head.fields.has_upload_token()
-                    || !head.fields.content_length_is_zero_or_missing()
-                {
-                    return Err(400);
-                }
-                output.check_end()?;
-                self.get
-                    .prepare_resume_fields(authorities, |resume, body| {
-                        handler.resume(resume, body)
-                    })?
-            };
+        if head.route.is_control() {
+            let deadline = *output.deadline_mut();
+            let body = self.prepare_control(
+                head,
+                authorities,
+                cors.origin(),
+                _handler.ok_or(404_u16)?,
+                deadline,
+                |dest| {
+                    output.read_exact(dest).map_err(|_| 408_u16)?;
+                    output.check_end()
+                },
+            )?;
             output.remaining().map_err(|_| 408_u16)?;
             *started = true;
             return read::write_control(output, &body).map_err(|_| 408_u16);

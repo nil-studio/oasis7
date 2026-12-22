@@ -572,6 +572,17 @@ fn run_child(dir: &Path, mode: &str) {
             .unwrap();
         assert_eq!(height, 4);
         assert_eq!(retained.last_committed_seq.unwrap().get(), 1);
+        let close = retained.closed_epoch.as_ref().unwrap();
+        assert_eq!(
+            close.registration_digest,
+            *blake3::hash(&registration).as_bytes()
+        );
+        assert_eq!(close.original_digest, *blake3::hash(&revoked).as_bytes());
+        assert_eq!(close.receipt, receipts[1]);
+        assert_eq!(
+            close.cause,
+            oasis7_client_api::orthogonal_response::EpochClosure::Revoked { nonce: 1.into() }
+        );
         let [record] = retained.records.as_slice() else {
             panic!("one paid intent before rekey")
         };
@@ -589,6 +600,7 @@ fn run_child(dir: &Path, mode: &str) {
         let (_, empty) = host
             .resume_records(&query, &active, &mut anchor_work, limits, &mut ctx)
             .unwrap();
+        assert!(empty.closed_epoch.is_none());
         assert_eq!(empty.last_committed_seq, None);
         assert!(empty.records.is_empty());
         drop(empty);

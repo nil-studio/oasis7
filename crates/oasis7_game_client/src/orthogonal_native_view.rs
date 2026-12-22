@@ -111,15 +111,11 @@ impl<'a> NativeViewQuery<'a> {
         self.remaining()?;
         let view = verify_session_view(
             &self.original,
+            &self.certificate,
             bytes,
             &self.config.world,
             &self.config.service_public_key,
         )?;
-        if !(self.certificate.issued_at_tick..=self.certificate.expires_at_tick)
-            .contains(&view.commit_tick.get())
-        {
-            return Err("view outside certificate lifetime".into());
-        }
         self.remaining()?;
         Ok(view)
     }
