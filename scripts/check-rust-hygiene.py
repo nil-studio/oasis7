@@ -785,6 +785,7 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
     token = env.get("GITHUB_TOKEN") or env.get("GH_TOKEN")
     orphans = check_orphan_rust_files(repo_root)
     violations: list[str] = []
+    deleted_doc_violations: list[str] = []
     if args.base and args.head:
         try:
             closed_policy = resolve_closed_issue_policy(args.closed_issue_policy, event_name)
@@ -797,7 +798,26 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
                 github_token=token,
                 closed_issue_policy=closed_policy,
             )
-        except RustHygieneError as exc:
+            impact_script = Path(__file__).resolve().parent / "check-governance-hygiene-impact.py"
+            if impact_script.is_file():
+                import importlib.util
+
+                imp_spec = importlib.util.spec_from_file_location(
+                    "oasis7_rh_impact", impact_script
+                )
+                if imp_spec is not None and imp_spec.loader is not None:
+                    imp_mod = importlib.util.module_from_spec(imp_spec)
+                    imp_spec.loader.exec_module(imp_mod)
+                    del_findings = imp_mod.check_deleted_doc_references(
+                        repo_root,
+                        args.base,
+                        args.head,
+                        include_local_worktree=(env.get("OASIS7_LOCAL_CHECK") == "1"),
+                    )
+                    deleted_doc_violations.extend(
+                        imp_mod.format_finding_line(f) for f in del_findings
+                    )
+        except (RustHygieneError, ValueError, OSError) as exc:
             print(f"check-rust-hygiene: ERROR: {exc}", file=sys.stderr)
             return 2
 
@@ -833,7 +853,11 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
         print("check-rust-hygiene: FAIL: allow(dead_code) addition(s) failed `#<issue>` hygiene check:", file=sys.stderr)
         for item in violations:
             print(f"  - {item}", file=sys.stderr)
-    if orphans or violations:
+    if deleted_doc_violations:
+        print("check-rust-hygiene: FAIL: deleted repository path(s) still referenced in active documentation:", file=sys.stderr)
+        for item in deleted_doc_violations:
+            print(f"  - {item}", file=sys.stderr)
+    if orphans or violations or deleted_doc_violations:
         return 1
 
     print("check-rust-hygiene: OK (0 orphaned src/*.rs files)")

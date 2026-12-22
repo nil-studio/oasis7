@@ -369,5 +369,103 @@ class SemanticImpactAndDocPathsTests(unittest.TestCase):
             self.assertEqual(impact.check_diff_added_doc_paths(root, base_sha, head_sha), [])
 
 
+    def test_deleted_markdown_relative_and_reference_links_blocked_while_historical_and_code_samples_skipped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/oasis7_demo"]\n', encoding="utf-8")
+            (root / "crates/oasis7_demo/src").mkdir(parents=True)
+            (root / "crates/oasis7_demo/tests").mkdir(parents=True)
+            (root / "crates/oasis7_demo/Cargo.toml").write_text('[package]\nname = "oasis7_demo"\n', encoding="utf-8")
+            (root / "crates/oasis7_demo/src/lib.rs").write_text("pub fn keep() {}\n", encoding="utf-8")
+            (root / "crates/oasis7_demo/src/contract.rs").write_text("pub struct Contract;\n", encoding="utf-8")
+            (root / "crates/oasis7_demo/src/legacy.rs").write_text("pub struct Legacy;\n", encoding="utf-8")
+            (root / "crates/oasis7_demo/tests/smoke.rs").write_text("#[test] fn ok() {}\n", encoding="utf-8")
+            (root / "doc/runtime").mkdir(parents=True)
+            (root / "doc/runtime/design.md").write_text(
+                "# Runtime Design\n\n"
+                "- Relative link with backtick label & anchor: [`contract.rs`](../../crates/oasis7_demo/src/contract.rs#L1 \"contract\")\n"
+                "- Reference link: see [smoke test][smoke-ref] for verification.\n"
+                "- Historical link ignored: 已退役 [legacy](../../crates/oasis7_demo/src/legacy.rs)\n"
+                "- Inline code sample ignored: `[sample](../../crates/oasis7_demo/src/contract.rs)`\n"
+                "```markdown\n"
+                "[fenced](../../crates/oasis7_demo/src/contract.rs)\n"
+                "```\n\n"
+                "[smoke-ref]: ../../crates/oasis7_demo/tests/smoke.rs \"smoke\"\n",
+                encoding="utf-8",
+            )
+            base_sha = _commit_all(root, "base")
+
+            # Pure-code deletion without touching doc/runtime/design.md
+            (root / "crates/oasis7_demo/src/contract.rs").unlink()
+            (root / "crates/oasis7_demo/src/legacy.rs").unlink()
+            (root / "crates/oasis7_demo/tests/smoke.rs").unlink()
+            head_sha = _commit_all(root, "pure-code delete")
+
+            expected = [
+                ("doc/runtime/design.md", 3, "DOC_DELETED_REPO_PATH_REFERENCED", "crates/oasis7_demo/src/contract.rs"),
+                ("doc/runtime/design.md", 4, "DOC_DELETED_REPO_PATH_REFERENCED", "crates/oasis7_demo/tests/smoke.rs"),
+            ]
+            for local in (False, True):
+                direct = impact.check_deleted_doc_references(root, base_sha, head_sha, include_local_worktree=local)
+                self.assertEqual([(f["path"], f["line"], f["rule_id"], f["target"]) for f in direct], expected)
+                via_diff = impact.check_diff_added_doc_paths(
+                    root, base_sha, head_sha, include_local_worktree=local, check_deleted_references=True,
+                )
+                self.assertEqual([(f["path"], f["line"], f["rule_id"], f["target"]) for f in via_diff], expected)
+
+            sem = impact.analyze_semantic_impact(root, base_sha, head_sha)
+            self.assertEqual(
+                sem["deterministic_findings"]["active_docs_referencing_deleted_paths"],
+                [
+                    {
+                        "certainty": "deterministic",
+                        "deleted_paths": [
+                            "crates/oasis7_demo/src/contract.rs",
+                            "crates/oasis7_demo/tests/smoke.rs",
+                        ],
+                        "document": "doc/runtime/design.md",
+                    }
+                ],
+            )
+
+    def test_summarize_local_contract_touch_hint_returns_single_collapsed_line(self) -> None:
+        trace_id = "O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/oasis7_demo"]\n', encoding="utf-8")
+            (root / "crates/oasis7_demo/src").mkdir(parents=True)
+            (root / "crates/oasis7_demo/Cargo.toml").write_text('[package]\nname = "oasis7_demo"\n', encoding="utf-8")
+            (root / "crates/oasis7_demo/src/lib.rs").write_text("pub fn v1() {}\n", encoding="utf-8")
+            (root / "crates/oasis7_demo/src/unmapped.rs").write_text("pub fn helper() {}\n", encoding="utf-8")
+            (root / "doc/demo").mkdir(parents=True)
+            (root / "doc/demo/demo.prd.md").write_text(
+                f"# Demo PRD\n\n## REQ-1\n- Trace ID: {trace_id}\n",
+                encoding="utf-8",
+            )
+            (root / "doc/demo/demo.design.md").write_text(
+                f"# Demo Design\n\n## Mapping\n- Trace refs: {trace_id} -> [`lib.rs`](../../crates/oasis7_demo/src/lib.rs)\n",
+                encoding="utf-8",
+            )
+            base_sha = _commit_all(root, "base")
+
+            # Touching unmapped file produces None
+            (root / "crates/oasis7_demo/src/unmapped.rs").write_text("pub fn helper() -> usize { 1 }\n", encoding="utf-8")
+            unmapped_sha = _commit_all(root, "unmapped edit")
+            self.assertIsNone(
+                impact.summarize_local_contract_touch_hint(root, base_sha, unmapped_sha, include_local_worktree=False)
+            )
+
+            # Touching mapped file produces exactly 1 collapsed non-blocking hint line
+            (root / "crates/oasis7_demo/src/lib.rs").write_text("pub fn v2() {}\n", encoding="utf-8")
+            mapped_sha = _commit_all(root, "mapped edit")
+            hint = impact.summarize_local_contract_touch_hint(root, base_sha, mapped_sha, include_local_worktree=False)
+            assert hint is not None
+            self.assertEqual(len(hint.splitlines()), 1)
+            self.assertIn("1 touched code/test file(s) map to 1 Layer-2 O7-REQ-* contract(s)", hint)
+            self.assertIn("reverse --code crates/oasis7_demo/src/lib.rs", hint)
+
+
 if __name__ == "__main__":
     unittest.main()

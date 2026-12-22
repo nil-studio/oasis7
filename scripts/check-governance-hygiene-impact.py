@@ -42,7 +42,9 @@ INLINE_CODE_RE = re.compile(
 )
 HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
 FENCED_BLOCK_RE = re.compile(r"(?m)^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[ \t]*$", re.DOTALL)
-MD_LINK_RE = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?\s*\)")
+MD_LINK_RE = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+[^)]*)?\)")
+REF_LINK_DEF_RE = re.compile(r"^\s*\[([^\]]+)\]:\s*<?(\S+?)>?(?:\s+[\"'(].*)?$")
+REF_LINK_USE_RE = re.compile(r"\[([^\]]+)\]\[([^\]]*)\]")
 
 EXPLICIT_PATH_TOKEN_RE = re.compile(
     r"^(?:\./)?(?P<path>"
@@ -266,8 +268,14 @@ def _scan_line_for_doc_findings(
     findings: list[dict[str, object]],
     deleted_paths: set[str] | None,
     allow_filesystem_fallback: bool = True,
+    ref_link_defs: dict[str, str] | None = None,
 ) -> None:
     owner_root = _resolve_local_owner_root(rel_doc)
+    inline_code_ranges = (
+        []
+        if in_fence
+        else [(match.start(), match.end()) for match in INLINE_CODE_RE.finditer(line)]
+    )
     spans = [(line, 0, len(line))] if in_fence else [
         (match.group("code").strip(), match.start(), match.end())
         for match in INLINE_CODE_RE.finditer(line)
@@ -360,6 +368,38 @@ def _scan_line_for_doc_findings(
                         }
                     )
 
+    if deleted_paths is not None and not in_fence:
+        link_candidates: list[tuple[str, int, int]] = []
+        for m_lnk in MD_LINK_RE.finditer(line):
+            link_candidates.append((m_lnk.group(1), m_lnk.start(), m_lnk.end()))
+        if ref_link_defs:
+            for m_ref in REF_LINK_USE_RE.finditer(line):
+                lbl = (m_ref.group(2) or m_ref.group(1)).strip().casefold()
+                if lbl in ref_link_defs:
+                    link_candidates.append((ref_link_defs[lbl], m_ref.start(), m_ref.end()))
+        for raw_target, l_start, l_end in link_candidates:
+            if any(c_start <= l_start and l_end <= c_end for c_start, c_end in inline_code_ranges):
+                continue
+            if _is_historical_or_planned_context(line, l_start, l_end):
+                continue
+            resolved = _resolve_doc_link(rel_doc, raw_target)
+            if not resolved:
+                continue
+            resolved_clean = resolved.rstrip("/")
+            if resolved_clean in deleted_paths:
+                key = (rel_doc, lineno, "DOC_DELETED_REPO_PATH_REFERENCED", resolved_clean)
+                if key not in seen:
+                    seen.add(key)
+                    findings.append(
+                        {
+                            "path": rel_doc,
+                            "line": lineno,
+                            "rule_id": "DOC_DELETED_REPO_PATH_REFERENCED",
+                            "target": resolved_clean,
+                            "fix": f"Replace or remove stale repository link to deleted path `{resolved_clean}` in active doc.",
+                        }
+                    )
+
 
 def check_explicit_doc_paths(
     repo_root: Path,
@@ -401,6 +441,22 @@ def check_explicit_doc_paths(
             raw_text = doc_file.read_text(encoding="utf-8")
 
         cleaned = strip_html_comments_preserving_lines(raw_text)
+        ref_link_defs: dict[str, str] = {}
+        if deleted_paths is not None:
+            fence_probe: str | None = None
+            for probe_line in cleaned.splitlines():
+                fm = re.match(r"^ {0,3}(`{3,}|~{3,})", probe_line)
+                if fm:
+                    mk = fm.group(1)
+                    if fence_probe is None:
+                        fence_probe = mk
+                    elif mk[0] == fence_probe[0] and len(mk) >= len(fence_probe) and not probe_line[fm.end():].strip():
+                        fence_probe = None
+                    continue
+                if fence_probe is None:
+                    m_def = REF_LINK_DEF_RE.match(probe_line)
+                    if m_def:
+                        ref_link_defs[m_def.group(1).strip().casefold()] = m_def.group(2).strip()
         in_fence: str | None = None
 
         for lineno, line in enumerate(cleaned.splitlines(), 1):
@@ -429,6 +485,7 @@ def check_explicit_doc_paths(
                 findings,
                 deleted_paths,
                 allow_filesystem_fallback=allow_fs_fallback,
+                ref_link_defs=ref_link_defs,
             )
     return findings
 
@@ -544,39 +601,13 @@ def check_diff_added_doc_paths(
 
     deleted_findings: list[dict[str, object]] = []
     if check_deleted_references:
-        end_refs = [] if include_local_worktree else [head_oid]
-        removed = _git(
-            repo_root, "diff", "--no-renames", "--diff-filter=D", "--name-only", "-z",
-            merge_base, *end_refs, "--",
+        deleted_findings = check_deleted_doc_references(
+            repo_root,
+            base_oid,
+            head_oid,
+            include_local_worktree=include_local_worktree,
+            tracked_paths=effective_paths,
         )
-        deleted_paths = {
-            path for path in removed.split("\0")
-            if path and (EXPLICIT_PATH_TOKEN_RE.fullmatch(path) or "/scripts/" in path)
-        }
-        if deleted_paths:
-            # Git reports file deletions, so infer directories that also disappeared.
-            deleted_paths.update(_build_tracked_dirs(deleted_paths))
-            deleted_paths.difference_update(effective_paths)
-            deleted_paths.difference_update(_build_tracked_dirs(effective_paths))
-            if deleted_paths:
-                if include_local_worktree:
-                    active_docs = _list_active_docs(repo_root, effective_paths)
-                else:
-                    entries = _git(repo_root, "ls-tree", "-r", "-z", head_oid)
-                    active_docs = [
-                        path for entry in entries.split("\0") if entry
-                        for metadata, path in [entry.split("\t", 1)]
-                        if metadata.startswith(("100644 blob ", "100755 blob "))
-                        and is_active_doc_path(path)
-                    ]
-                deleted_findings = check_explicit_doc_paths(
-                    repo_root,
-                    active_docs,
-                    tracked_paths=effective_paths,
-                    workspace_packages={},
-                    doc_text_reader=reader,
-                    deleted_paths=deleted_paths,
-                )
 
     if not added_lines:
         return deleted_findings
@@ -592,6 +623,131 @@ def check_diff_added_doc_paths(
     return deleted_findings + [
         f for f in added_findings if (f["path"], f["line"], f["target"]) not in deleted_locations
     ]
+
+
+
+
+def check_deleted_doc_references(
+    repo_root: Path,
+    base_oid: str,
+    head_oid: str,
+    *,
+    include_local_worktree: bool = False,
+    tracked_paths: set[str] | None = None,
+) -> list[dict[str, object]]:
+    """Fast reverse check: fail if base..head deletes a repo file still referenced in active docs."""
+    repo_root = repo_root.resolve()
+    _git(repo_root, "rev-parse", "--verify", f"{base_oid}^{{commit}}")
+    _git(repo_root, "rev-parse", "--verify", f"{head_oid}^{{commit}}")
+    merge_base = _git(repo_root, "merge-base", base_oid, head_oid).strip()
+    end_refs = [] if include_local_worktree else [head_oid]
+    removed = _git(
+        repo_root, "diff", "--no-renames", "--diff-filter=D", "--name-only", "-z",
+        merge_base, *end_refs, "--",
+    )
+    deleted_paths = {
+        path for path in removed.split("\0")
+        if path and (EXPLICIT_PATH_TOKEN_RE.fullmatch(path) or "/scripts/" in path)
+    }
+    if not deleted_paths:
+        return []
+    if include_local_worktree:
+        effective_paths = tracked_paths if tracked_paths is not None else _collect_live_worktree_paths(repo_root)
+        reader = None
+    else:
+        effective_paths = tracked_paths if tracked_paths is not None else _collect_tree_paths_at_commit(repo_root, head_oid)
+
+        def _read_head_blob(rel_doc: str) -> str | None:
+            res = subprocess.run(
+                ["git", "-C", str(repo_root), "show", f"{head_oid}:{rel_doc}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            return res.stdout if res.returncode == 0 else None
+
+        reader = _read_head_blob
+
+    deleted_paths.update(_build_tracked_dirs(deleted_paths))
+    deleted_paths.difference_update(effective_paths)
+    deleted_paths.difference_update(_build_tracked_dirs(effective_paths))
+    if not deleted_paths:
+        return []
+    if include_local_worktree:
+        active_docs = _list_active_docs(repo_root, effective_paths)
+    else:
+        entries = _git(repo_root, "ls-tree", "-r", "-z", head_oid)
+        active_docs = [
+            path for entry in entries.split("\0") if entry
+            for metadata, path in [entry.split("\t", 1)]
+            if metadata.startswith(("100644 blob ", "100755 blob "))
+            and is_active_doc_path(path)
+        ]
+    return check_explicit_doc_paths(
+        repo_root,
+        active_docs,
+        tracked_paths=effective_paths,
+        workspace_packages={},
+        doc_text_reader=reader,
+        deleted_paths=deleted_paths,
+    )
+
+
+def summarize_local_contract_touch_hint(
+    repo_root: Path,
+    base_oid: str,
+    head_oid: str,
+    *,
+    include_local_worktree: bool = True,
+) -> str | None:
+    """Return at most 1 collapsed non-blocking line when changed code/test files map to Layer-2 contracts."""
+    import importlib.util
+
+    repo_root = repo_root.resolve()
+    rt_script = Path(__file__).resolve().parent / "requirement-trace.py"
+    if not rt_script.is_file():
+        return None
+    merge_base = _git(repo_root, "merge-base", base_oid, head_oid).strip()
+    end_refs = [] if include_local_worktree else [head_oid]
+    changed_raw = _git(
+        repo_root, "diff", "--no-renames", "--diff-filter=ACMRD", "--name-only", "-z",
+        merge_base, *end_refs, "--",
+    )
+    candidates = set(changed_raw.split("\0"))
+    if include_local_worktree:
+        untracked = _git(repo_root, "ls-files", "--others", "--exclude-standard", "-z")
+        candidates.update(untracked.split("\0"))
+    changed_code = sorted(
+        p for p in candidates
+        if p and p.startswith(("crates/", "tools/", "scripts/")) and not p.lower().endswith(".md")
+    )
+    if not changed_code:
+        return None
+    spec = importlib.util.spec_from_file_location("oasis7_rt_hint", rt_script)
+    if spec is None or spec.loader is None:
+        return None
+    rt = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rt)
+    idx = rt.build_index(str(repo_root))
+    changed_set = set(changed_code)
+    matched_files: set[str] = set()
+    matched_ids: set[str] = set()
+    for ep in idx.get("code_endpoints", ()):
+        if ep.get("binding_scope") != "row_or_section":
+            continue
+        cpath = ep.get("code_path", "")
+        for ch in changed_set:
+            if ch == cpath or ch.startswith(cpath + "/"):
+                matched_files.add(ch)
+                matched_ids.add(ep["trace_id"])
+    if not matched_files or not matched_ids:
+        return None
+    sample = sorted(matched_files)[0]
+    return (
+        f"check-governance-hygiene: note: {len(matched_files)} touched code/test file(s) map to "
+        f"{len(matched_ids)} Layer-2 O7-REQ-* contract(s); run "
+        f"`python3 scripts/requirement-trace.py reverse --code {sample}` to inspect"
+    )
 
 
 def format_finding_line(finding: dict[str, object]) -> str:
@@ -734,9 +890,21 @@ def analyze_semantic_impact(repo_root: Path, base_ref: str, head_ref: str) -> di
             continue
         text = strip_html_comments_preserving_lines(doc_file.read_text(encoding="utf-8"))
 
-        # 1) Active docs still referencing paths deleted in base..head
+        # 1) Active docs still referencing paths deleted in base..head (explicit paths or relative/reference Markdown links)
         if deleted_paths:
-            matched_deleted = sorted(dp for dp in deleted_paths if dp in text)
+            det_doc_del = check_explicit_doc_paths(
+                repo_root,
+                [doc_path],
+                tracked_paths=tracked_paths,
+                workspace_packages={},
+                deleted_paths=deleted_paths,
+            )
+            no_fences_for_del = FENCED_BLOCK_RE.sub("", text)
+            linked_del: set[str] = {str(f["target"]) for f in det_doc_del}
+            for dp in deleted_paths:
+                if dp.endswith(".md") and dp in no_fences_for_del:
+                    linked_del.add(dp)
+            matched_deleted = sorted(linked_del)
             if matched_deleted:
                 deleted_path_consumers.append(
                     {"document": doc_path, "deleted_paths": matched_deleted, "certainty": "deterministic"}
