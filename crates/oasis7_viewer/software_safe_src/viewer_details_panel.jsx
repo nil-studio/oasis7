@@ -5,6 +5,7 @@ import { BrowserCanonicalEntry } from "./browser_canonical_entry.jsx";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { viewerRuntimeConfig } from "./viewer_runtime_config_module.js";
 import { pixelWorldReadableModuleLabel, pixelWorldSelectedEntityLabel } from "./pixel_world_identity.js";
+import { focusViewerPanel } from "./viewer_navigation.jsx";
 
 function uiLocale() {
   return core.state.uiLocale;
@@ -88,9 +89,21 @@ export function DetailsPanel(props) {
     !!core.state.snapshot || !!core.state.metrics || !!core.state.hostedAccess;
   return (
     <div class="stack">
-      <div class="badge-row">
-        <Badge class="badge badge--accent">{tr(locale(), "当前命令目标", "Current Command Target")}</Badge>
-        <Badge>{selectedLabel()}</Badge>
+      <div class="badge-row target-lock-bar">
+        <div class="target-lock-bar__identity">
+          <Badge class="badge badge--accent">{tr(locale(), "当前命令目标", "Current Command Target")}</Badge>
+          <Badge>{selectedLabel()}</Badge>
+        </div>
+        <button
+          type="button"
+          class={hasVisibleSelectedObject() ? "route-handoff-btn" : "route-handoff-btn route-handoff-btn--primary"}
+          data-testid="viewer-command-switch-target"
+          onClick={() => focusViewerPanel("viewer-targets-panel")}
+        >
+          {hasVisibleSelectedObject()
+            ? tr(locale(), "切换目标", "Switch Target")
+            : tr(locale(), "选择目标 →", "Select Target →")}
+        </button>
       </div>
       <Show when={viewerRuntimeConfig().orthogonalContinue}>
         <BrowserOrthogonalContinue locale={locale} />

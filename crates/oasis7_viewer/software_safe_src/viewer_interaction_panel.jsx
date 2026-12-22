@@ -28,6 +28,20 @@ function normalizedId(value) {
   return String(value || "").trim();
 }
 
+export function handleAgentChatComposerKeyDown(event, { enabled, onSubmit }) {
+  if (
+    event.key !== "Enter"
+    || (!event.ctrlKey && !event.metaKey)
+    || event.isComposing
+    || event.keyCode === 229
+    || !enabled
+  ) {
+    return;
+  }
+  event.preventDefault();
+  onSubmit();
+}
+
 export function InteractionPanel(props) {
   const {
     observeViewerStateRevision,
@@ -87,7 +101,6 @@ export function InteractionPanel(props) {
     const selected = core.state.snapshot?.model?.agents?.[agentId()];
     return selected?.name || selected?.label || agentId();
   };
-  const selectedAgentActivity = () => core.state.snapshot?.model?.agents?.[agentId()]?.activity;
   const selectedAgentIntent = () => core.state.snapshot?.player_gameplay?.primary_intent;
   const selectedAgentIntentConnectionStatus = () => {
     const status = core.state.connectionStatus;
@@ -316,26 +329,34 @@ export function InteractionPanel(props) {
         <div class="field">
           <AgentChatOwnerControls core={core} agentId={agentId()} locale={locale()} />
           <label for="agent-chat-message">{tr(locale(), "消息", "Message")}</label>
-              <textarea
-                id="agent-chat-message"
-                rows="4"
-                placeholder={tr(locale(), "给当前选中的行动体发一条消息", "Send a message to the selected agent")}
-                disabled={!chatControlsEnabled()}
-                value={core.state.chatDraft.message}
-                onInput={(event) => {
+          <textarea
+            id="agent-chat-message"
+            rows="4"
+            placeholder={tr(locale(), "给当前选中的行动体发一条消息", "Send a message to the selected agent")}
+            disabled={!chatControlsEnabled()}
+            aria-keyshortcuts="Control+Enter Meta+Enter"
+            value={core.state.chatDraft.message}
+            onInput={(event) => {
               core.state.chatDraft.message = String(event.currentTarget.value || "");
               core.state.chatDraft.dirty = true;
             }}
+            onKeyDown={(event) => handleAgentChatComposerKeyDown(event, {
+              enabled: chatControlsEnabled(),
+              onSubmit: () => core.sendAgentChat(agentId(), core.state.chatDraft.message),
+            })}
           />
         </div>
-        <div class="toolbar">
-            <button
-              data-chat-send="1"
-              disabled={!chatControlsEnabled()}
-              onClick={() => core.sendAgentChat(agentId(), core.state.chatDraft.message)}
-            >
+        <div class="toolbar chat-submit-toolbar">
+          <button
+            data-chat-send="1"
+            disabled={!chatControlsEnabled()}
+            onClick={() => core.sendAgentChat(agentId(), core.state.chatDraft.message)}
+          >
             {tr(locale(), "发送聊天", "Send Chat")}
           </button>
+          <span class="chat-shortcut-hint" data-chat-shortcut-hint="true">
+            {tr(locale(), "Ctrl / ⌘ + Enter 快速发送", "Ctrl / ⌘ + Enter to send")}
+          </span>
         </div>
         <Show when={chatFeedback()} fallback={<EmptyState>{tr(locale(), "还没有聊天反馈。", "No chat feedback yet.")}</EmptyState>}>
           {(feedback) => <FeedbackCard feedback={feedback()} display={chatFeedbackDisplay()} recoveryAction={() => void core.refreshPromptControlBinding()} recoveryLabel={tr(locale(), "刷新权限与 Agent 绑定", "Refresh authority and Agent binding")} />}
