@@ -11,6 +11,9 @@ use oasis7_world_state::service_admission::participant_control::{
     binding_digest, proof::*,
 };
 
+#[path = "participant_control_transaction_tests.rs"]
+mod transaction_tests;
+
 const ISSUER: u8 = 71;
 const OWNER: u8 = 72;
 const B: u8 = 73;

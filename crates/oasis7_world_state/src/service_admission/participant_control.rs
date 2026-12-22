@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 pub mod proof;
 #[cfg(test)]
 mod tests;
+pub mod transaction;
 
 /// Only fingerprints of public device keys and accepted proof references
 /// belong here. The authenticated account and issuer are pinned by the row.
