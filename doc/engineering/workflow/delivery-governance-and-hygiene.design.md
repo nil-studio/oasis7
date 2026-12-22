@@ -4,23 +4,24 @@
 - 主责：`repository_health_engineer`；包发布与部署安全契约与发布维护者协同审读
 - 配对需求文档：[交付治理、代码卫生与三层度量需求](delivery-governance-and-hygiene.prd.md)（`PRD-ENGINEERING-037`）、[跨层要求追踪产品需求](../doc-governance/cross-layer-requirements-traceability.prd.md)（`PRD-ENGINEERING-038`）
 - 上游流程规范：[开发流程规范](source-of-truth.md)、[暗发布切片、契约锁边界与熔断规范](pr-slicing-and-circuit-breaker.md)、[Issue 五类与交接](issue-and-handoff.md)、[项目拆解与并行开发](parallel-decomposition.md)、[包源与归档安全](package-source-security.md)
-- 审读基线：`nil-studio/oasis7@68cd29b5d344f3b1c3b8b61f61bebce7a672c80f`
+- 审读基线：`nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`
 
 ## 1. 问题、目标与非目标
 
 ### 1.1 问题与设计目标
 
-仓库的通用研发工作流规范（`doc/engineering/workflow/*.md`）与跨层追踪规范定义了切片交付、暗发布过渡代码管理、Issue 五类状态机、并行开发隔离、工作区回收与跨层 `O7-REQ-*` 追溯规则。若缺少统一的系统设计层将这些规则显式映射到门禁状态机、事件分层策略与度量聚合器，极易出现两类工程故障：
-1. **门禁时序自锁**：例如 PR 阶段与 `main` push 宽区间回扫共用同一严格工单状态检查时，“先合入 PR、随后立即关闭 Issue”的标准收尾动作会导致后续主干 `push` 回扫历史区间失败并锁死 `range_base`；
-2. **治理规则与验证孤岛化**：散落在 `workflow/` 各分册的工程 `O7-REQ-*` 缺少统一的第二层承接与测试验证映射表，且缺乏一键量化三层对齐度的标准探针。
+仓库的通用研发工作流规范（`doc/engineering/workflow/*.md`）与跨层追踪规范定义了切片交付、暗发布过渡代码管理、Issue 五类状态机、并行开发隔离、工作区回收与跨层 `O7-REQ-*` 追溯规则。若缺少统一的系统设计层将这些规则显式映射到门禁状态机、事件分层策略与低摩擦度量聚合器，极易出现三类工程故障：
+1. **门禁时序自锁与热点冲突**：例如 PR 阶段与 `main` push 宽区间回扫共用同一严格工单状态检查会锁死 `range_base`；同理，若在 PR 阶段强行阻断触碰 `已验证` 卡片代码的业务切片并要求同步刷新主干基线 SHA，会因 Squash Merge 最终提交 SHA 在合并前尚不存在而陷入自引用死锁，并引发并行 PR 在同一 PRD 文件上的高频冲突；
+2. **代码与文档双写税 vs. 纯代码删档盲区**：若强制在 `.rs/.py/.sh` 源码中手写 `// Trace refs:` 注释，会在拆包重构与测试瘦身中产生沉重双写税；反之，若纯代码 PR（仅触发 `rust_baseline`、跳过 `baseline` 文档检查）物理删除了仍被 `.design.md` 相对 Markdown 链接或引用链接指向的文件，则会造成二层设计契约静默悬空；
+3. **验证签收标准一刀切**：将纯确定性工程工具链卡片与依赖陌生访客试玩/L4B 实机多节点观察的玩家产品卡片混用同一签收口径，要么导致全仓 `已验证` 长期停留在 `0` 张，要么诱发用单元/脚本测试越权代签主观体验的失真风险。
 
-本设计建立从 **前置切片门禁 → 代码与工作树卫生分层扫描 → 跨层追溯与三层全景度量 → 工作流与发布安全契约验证** 的完整技术架构。
+本设计建立从 **前置切片门禁 → 代码/删档反查与工作树卫生分层扫描 → 零源码侵入 `L2 -> L3` 派生反查、分轨签收与离线 `git log` 陈旧度度量 → 工作流与发布安全契约验证** 的完整技术架构。
 
 ### 1.2 非目标
 
-- 不引入有状态的中心化外部治理后端；所有门禁均基于确定性 Git 树快照、受控环境变量与可选的只读 GitHub API 快照运行。
-- 不改变 `required-gate` 与 `Slice, Scope-Lock & Architecture Ring Gate` 的外部 GitHub 分支保护检查名称。
-- 不放宽 `policy_sha` 控制面只读锁或 `third_party/` 只读红线。
+- 不引入有状态的中心化外部治理后端；所有门禁与陈旧度巡检均基于确定性本地 Git 树历史、受控环境变量与可选的只读 GitHub API 快照运行。
+- 不向 `.rs` / `.py` / `.sh` 源码或测试文件强制注入 `Trace refs` 注释，不在 `check-pr-boundaries.sh` 容器门禁中新增 Markdown AST 解析依赖，也不在 `Chore` 切片中硬阻断测试函数符号重命名或合并。
+- 不改变 `required-gate` 与 `Slice, Scope-Lock & Architecture Ring Gate` 的外部 GitHub 分支保护检查名称，不放宽 `policy_sha` 控制面只读锁或 `third_party/` 只读红线。
 
 ## 2. 上游约束与需求承接
 
@@ -29,10 +30,10 @@
 | 上游条款（`path#fragment`） | 本设计条款（`#anchor`） | 具体 obligation 与适用条件 | 验证方法与证据 | 未覆盖范围与产品适用性 |
 | --- | --- | --- | --- | --- |
 | Trace refs: `O7-REQ-e7396138-4d49-4c25-81de-5c5f90b55b3a`；[REQ-GOV-SLICE-001](delivery-governance-and-hygiene.prd.md#req-gov-slice-001) | [PR 切片、环跨度与控制面锁门禁](#pr-boundary-and-ring-gate) | 剥离 PR 正文 HTML 注释后解析 `Slice-Type`、`Allowed-Crates`、`Merge-Hold` 与 `Trace-Refs`，强制行数上限、最多 6 包、`L0–L3` 环跨度不超过 2 及控制面只读锁，支持 0 文件契约 Draft 短路 | 切片与门禁回归单测：[`scripts/tests/check-governance-hygiene-gate.test.py`](../../../scripts/tests/check-governance-hygiene-gate.test.py)、[`testing-manual.md`](../../../testing-manual.md#pr-slice-verification-mapping) | 产品适用性：N/A；reason=研发交付切片爆炸半径与元数据门禁设计；scope=`scripts/check-pr-boundaries.sh`、`scripts/governance/pr-boundary-limits.sh` 与 `pr-boundary-gate.yml` |
-| Trace refs: `O7-REQ-2e3c8193-af1e-4844-aaac-1f1f884d97c2`；[REQ-GOV-HYGIENE-001](delivery-governance-and-hygiene.prd.md#req-gov-hygiene-001) | [代码卫生扫描与关单策略分层](#rust-hygiene-and-closed-issue-policy) | 检测未挂载 `src/*.rs` 孤儿文件，审计 `// dark: #<issue>` 与非测试 `#[allow(dead_code)]` 的开放工单绑定，并按 `error`（PR）/ `warn`（`main` push 回扫）分层处置已关闭 Issue | 门禁与 push 区间分层单测：[`scripts/tests/check-governance-hygiene-gate.test.py`](../../../scripts/tests/check-governance-hygiene-gate.test.py)、[`scripts/tests/check-governance-hygiene-push-range.test.py`](../../../scripts/tests/check-governance-hygiene-push-range.test.py) | 产品适用性：N/A；reason=Rust 源码卫生与暗发布过渡标记生命周期治理；scope=`scripts/check-rust-hygiene.py` 及 CI `baseline` 接线 |
-| Trace refs: `O7-REQ-f19458c6-3341-4270-821c-1d23eb7da44a`；[REQ-GOV-HYGIENE-002](delivery-governance-and-hygiene.prd.md#req-gov-hygiene-002) | [工作树禁入产物与空白字符卫生](#worktree-and-whitespace-hygiene) | 阻断 `.pm/`、`.codex/` 临时状态、`session.meta`、未受控 `*.log` 入仓并校验受管文件空白字符洁净度 | 工作树与空白字符契约单测：[`scripts/tests/check-governance-hygiene-whitespace.test.py`](../../../scripts/tests/check-governance-hygiene-whitespace.test.py) | 产品适用性：N/A；reason=Git 工作树清洁度与格式确定性治理；scope=`scripts/check-governance-hygiene.py` |
-| Trace refs: `O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6`；[REQ-GOV-TRACE-001](../doc-governance/cross-layer-requirements-traceability.prd.md#req-gov-trace-001) | [跨层追踪与三层度量引擎](#trace-gate-and-three-tier-report) | 确定性扫描受管 Git 树中的 `Trace ID:` 唯一声明与 `Trace refs:` / `Trace-Refs:` 引用，联动 `check-pr-boundaries.sh` 阻断无合法已声明 `O7-REQ-*` 的业务切片 PR | 追踪解析与门禁回归测试：[`scripts/tests/requirement-trace.test.py`](../../../scripts/tests/requirement-trace.test.py)、[`scripts/tests/system-design-traceability-check.test.py`](../../../scripts/tests/system-design-traceability-check.test.py) | 产品适用性：N/A；reason=跨层需求标识解析、唯一性校验与 PR 关联门禁；scope=`scripts/requirement-trace.py` 与 `scripts/check-pr-boundaries.sh` |
-| Trace refs: `O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac`；[REQ-GOV-TRACE-002](delivery-governance-and-hygiene.prd.md#req-gov-trace-002) | [跨层追踪与三层度量引擎](#trace-gate-and-three-tier-report) | 聚合 `doc/product/` L1 双状态卡与 L2 设计覆盖/孤儿 ID、全仓（产品+工程域）确定性 `O7-REQ-*` 声明统计，以及 L3 架构环映射、代码标记、Issue 标签与业务 PR 可见正文 `Trace-Refs`，输出 `text` 或 `json` 报表并提供 `--strict` 校验 | 三层全景报表契约单测：[`scripts/tests/check-governance-hygiene-three-tier-report.test.py`](../../../scripts/tests/check-governance-hygiene-three-tier-report.test.py) | 产品适用性：N/A；reason=三层开发体系端到端可观测性与一致性审计工具；scope=`scripts/check-governance-hygiene-three-tier-report.py` |
+| Trace refs: `O7-REQ-2e3c8193-af1e-4844-aaac-1f1f884d97c2`；[REQ-GOV-HYGIENE-001](delivery-governance-and-hygiene.prd.md#req-gov-hygiene-001) | [代码卫生扫描、删档反查与关单策略分层](#rust-hygiene-and-closed-issue-policy) | 检测未挂载 `src/*.rs` 孤儿文件，审计 `// dark: #<issue>` 与非测试 `#[allow(dead_code)]` 的开放工单绑定，在 `check-rust-hygiene.py` 与 `check-governance-hygiene-impact.py` 中阻断物理删除活跃文档（反引号、相对链接、引用链接）仍引用的仓库文件，并按 `error`（PR）/ `warn`（`main` push 回扫）分层处置已关闭 Issue | 门禁、删档反查与 push 区间分层单测：[`scripts/tests/check-governance-hygiene.test.py`](../../../scripts/tests/check-governance-hygiene.test.py)、[`scripts/tests/check-governance-hygiene-push-range.test.py`](../../../scripts/tests/check-governance-hygiene-push-range.test.py)、[`scripts/tests/check-governance-hygiene-impact.test.py`](../../../scripts/tests/check-governance-hygiene-impact.test.py) | 产品适用性：N/A；reason=Rust 源码卫生、删档反向链接保护与暗发布过渡标记生命周期治理；scope=`scripts/check-rust-hygiene.py`、`scripts/check-governance-hygiene-impact.py` 及 CI `baseline`/`rust_baseline` 接线 |
+| Trace refs: `O7-REQ-f19458c6-3341-4270-821c-1d23eb7da44a`；[REQ-GOV-HYGIENE-002](delivery-governance-and-hygiene.prd.md#req-gov-hygiene-002) | [工作树禁入产物与空白字符卫生](#worktree-and-whitespace-hygiene) | 阻断 `.pm/`、`.codex/` 临时状态、`session.meta`、未受控 `*.log` 入仓，校验受管文件空白字符洁净度，并在本地预检零违规触碰映射代码时输出单行折叠 `reverse --code` 提示 | 工作树、空白字符与本地提示契约单测：[`scripts/tests/check-governance-hygiene-gate.test.py`](../../../scripts/tests/check-governance-hygiene-gate.test.py)、[`scripts/tests/check-governance-hygiene-whitespace.test.py`](../../../scripts/tests/check-governance-hygiene-whitespace.test.py) | 产品适用性：N/A；reason=Git 工作树清洁度、格式确定性与本地契约发现提示；scope=`scripts/check-governance-hygiene.py` |
+| Trace refs: `O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6`；[REQ-GOV-TRACE-001](../doc-governance/cross-layer-requirements-traceability.prd.md#req-gov-trace-001) | [跨层追踪与三层度量引擎](#trace-gate-and-three-tier-report) | 确定性扫描受管 Git 树中的 `Trace ID:` 唯一声明与 `Trace refs:` / `Trace-Refs:` 引用，从二层 `.design.md` 链接零侵入派生 `code_endpoints` 并支持 `reverse --code <path-or-crate>`，联动 `check-pr-boundaries.sh` 阻断无合法已声明 `O7-REQ-*` 的业务切片 PR | 追踪解析、代码反查与门禁回归测试：[`scripts/tests/requirement-trace.test.py`](../../../scripts/tests/requirement-trace.test.py)、[`scripts/tests/system-design-traceability-check.test.py`](../../../scripts/tests/system-design-traceability-check.test.py) | 产品适用性：N/A；reason=跨层需求标识解析、零源码侵入代码反查与 PR 关联门禁；scope=`scripts/requirement-trace.py` 与 `scripts/check-pr-boundaries.sh` |
+| Trace refs: `O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac`；[REQ-GOV-TRACE-002](delivery-governance-and-hygiene.prd.md#req-gov-trace-002) | [跨层追踪与三层度量引擎](#trace-gate-and-three-tier-report) | 聚合 `doc/product/` L1 双状态卡、L2 设计覆盖/孤儿 ID、`L2 -> L3` 派生代码映射覆盖率、全仓状态卡 `Tier-E / Tier-P1 / Tier-P2` 待签收队列、基于 `git log <baseline_sha>..HEAD` 的离线 `verified_stale_cards` 陈旧度列表，以及 L3 架构环映射、代码标记、Issue 标签与业务 PR 可见正文 `Trace-Refs`，输出 `text|json` 报表并提供 `--strict` 校验 | 三层全景报表与签收/陈旧度契约单测：[`scripts/tests/check-governance-hygiene-three-tier-report.test.py`](../../../scripts/tests/check-governance-hygiene-three-tier-report.test.py) | 产品适用性：N/A；reason=三层开发体系端到端可观测性、分轨签收与离线陈旧度审计工具；scope=`scripts/check-governance-hygiene-three-tier-report.py` |
 | Trace refs: `O7-REQ-45815c91-fc25-43b0-b91b-e0ec221b6a20`；[语言与写作要求](source-of-truth.md#language-and-writing) | [工作流生命周期、清理与发布安全承接](#workflow-lifecycle-and-security-contracts) | 统一规范正文单一事实源、PR 可见描述结构以及英文标题与提交信息格式校验 | 文档提示与治理检查单测：[`scripts/tests/doc-content-warnings.test.py`](../../../scripts/tests/doc-content-warnings.test.py)、[`scripts/tests/doc-governance-check.test.sh`](../../../scripts/tests/doc-governance-check.test.sh) | 产品适用性：N/A；reason=工程文档与 PR 记录表达规范；scope=全仓文档及 PR 元数据校验 |
 | Trace refs: `O7-REQ-5e1d88ca-5a3b-41dd-ac2b-e8d4985fb412`；[最小完整改动](source-of-truth.md#minimal-complete-change) | [工作流生命周期、清理与发布安全承接](#workflow-lifecycle-and-security-contracts) | 约束变更沿真实调用链与受影响范围收敛，通过影响面分析与按路径选测避免无关搭车修改 | 影响面与可达性单测：[`scripts/tests/check-governance-hygiene-impact.test.py`](../../../scripts/tests/check-governance-hygiene-impact.test.py)、[`scripts/tests/check-governance-hygiene-reachability.test.py`](../../../scripts/tests/check-governance-hygiene-reachability.test.py) | 产品适用性：N/A；reason=开发改动范围控制与影响面评估方法；scope=工程开发与评审流程 |
 | Trace refs: `O7-REQ-a805d965-b040-44ba-9af1-68ca3c96b2d8`；[含子模块工作区的有条件清理](source-of-truth.md#submodule-worktree-cleanup) | [工作流生命周期、清理与发布安全承接](#workflow-lifecycle-and-security-contracts) | 在核验分支合入、递归子模块无未提交/未推送数据及 30 秒进程占用 census 收敛后，安全反初始化并清理已交付 worktree | 资源清理执行器契约单测：[`scripts/tests/resource-cleanup-executor.test.py`](../../../scripts/tests/resource-cleanup-executor.test.py) | 产品适用性：N/A；reason=本地开发工作树与子模块安全回收机制；scope=`scripts/resource-cleanup-executor.py` |
@@ -43,11 +44,11 @@
 
 ## 3. 当前状态、目标状态与差距
 
-| 组件 / 门禁 | 当前状态（基线 `68cd29b5`） | 目标状态 | 剩余差距与演进边界 |
+| 组件 / 门禁 | 当前状态（基线 `87190820`） | 目标状态 | 剩余差距与演进边界 |
 | --- | --- | --- | --- |
-| `scripts/check-pr-boundaries.sh` | 已默认开启 `CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"` 与 `TRACE_REFS_GATE_DEFAULT_MODE="blocking"`，全仓 71+ crate 均已映射至 `L0–L3` 切片环 | 持续覆盖新增拆包，并在工程平台 `O7-REQ-*` 就位后支撑所有跨层切片精确归属 | 每次物理新增 workspace crate 时须同 PR 登记环号映射（未映射包由三层报表 `--strict` 与边界门禁双重兜底检出） |
-| `scripts/check-rust-hygiene.py` | 已支持 `--closed-issue-policy`（`error` / `warn` / `ignore`） 分层策略，当前 `main` 全仓 460+ 处 `// dark:` 与 220+ 处 `allow(dead_code)` 违规数为 `0` | PR 严守零关单新增/残留，主干 `push` 宽区间回扫零误锁 `range_base` | GitHub API 瞬态不可达时本地无 token 运行仅做纯离线语法与孤儿文件扫描，在线工单状态核验由带认证的 CI 或显式 `--check-github-issues` 执行 |
-| `scripts/check-governance-hygiene-three-tier-report.py` | 已合入 `main`（`#10345`），支持 `text|json` 输出、离线 JSON 快照注入、`--strict` 校验及 `baseline` 自动单测发现 | 作为三层开发体系的单一权威健康探针，同时度量玩家产品模块与工程平台模块 | 当前状态卡扫描与二层孤儿覆盖检查仅针对 `doc/product/`（工程域仅统计声明总数与确定性唯一性错误）；对工程平台 PRD 状态卡及二层覆盖率的同等 `--strict` 校验属于后续待实现扩展 |
+| `scripts/check-pr-boundaries.sh` | 已开启 `CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"` 与 `TRACE_REFS_GATE_DEFAULT_MODE="blocking"`，全仓 75 个 workspace crate 全部映射至 `L0–L3` 切片环 | 持续覆盖新增拆包，支撑玩家产品域与工程平台域跨层切片精确归属 | 每次物理新增 workspace crate 时须同 PR 登记环号映射（未映射包由三层报表 `--strict` 与边界门禁双重兜底检出） |
+| `scripts/check-rust-hygiene.py` & `check-governance-hygiene-impact.py` | 已支持 `--closed-issue-policy`（`error` / `warn`）分层策略与纯代码 PR 删除活跃文档（反引号、相对链接、引用链接）目标文件的双向阻断（`#10471`），全仓源码卫生违规数为 `0` | PR 严守零关单新增/残留与零悬空删档，主干 `push` 宽区间回扫零误锁 `range_base` | `cargo test` 符号重命名或合并瘦身保持由 `check-doc-cargo-test-commands.py` 走三层报表 `advisory` 观测，不在 `Chore` 切片施加硬阻断 |
+| `scripts/requirement-trace.py` & `check-governance-hygiene-three-tier-report.py` | 已支持零源码侵入 `reverse --code`（高置信度 `L2 -> L3` 覆盖 `233/380 = 61.32%`）、全仓状态卡 `--signoff-candidates` 三档分层与离线 `git log` `verified_stale_cards` 巡检（`#10456`） | 作为三层开发体系的单一权威健康探针，驱动成熟卡片有序签收并周期性识别基线后代码漂移 | `--strict` 模式下的二层孤儿 ID 硬阻断目前仅覆盖 `doc/product/`；工程平台域二层孤儿硬门禁作为后续增量扩展保留 |
 
 ## 4. 边界、组件结构与设计条款
 
@@ -63,39 +64,46 @@
    - 非 `[Slice: CI-Release]` 且无 `pr-boundary-override` 的常规切片禁止修改五类受保护 CI 控制面文件（如 `third_party/oasis7-ci/`、`ci/policy.toml`、工作流模板与门禁核心配置）。
 
 <a id="rust-hygiene-and-closed-issue-policy"></a>
-### 4.2 代码卫生扫描与关单策略分层
+### 4.2 代码卫生扫描、删档反查与关单策略分层
 
-`scripts/check-rust-hygiene.py` 维护三项核心扫描：
+`scripts/check-rust-hygiene.py` 与 `scripts/check-governance-hygiene-impact.py` 协同维护四项核心扫描：
 
 1. **孤儿模块检测**：解析每个 crate 的 `lib.rs` / `main.rs` 及嵌套 `mod` / `#[path = "..."]` 声明树，检出磁盘上存在但未被任何编译入口挂载的 `src/**/*.rs` 死文件。
 2. **过渡标记语法审计**：
    - `// dark: #<issue>` 必须关联正整数工单号；
    - 非测试路径中的 `#[allow(dead_code)]` / `#![allow(dead_code)]` 必须在同行或紧邻前置注释中携带 `#<issue>` 或 `// keep(dead_code): <非空结构性理由>`。
-3. **事件感知的 `--closed-issue-policy` 状态机**：
+3. **纯代码删档反向链接阻断（`check_deleted_doc_references`）**：
+   - 当 `base..head` 物理删除 `crates/*`、`tools/*`、`scripts/*` 或 `.github/workflows/*.yml` 文件时，`check-governance-hygiene-impact.py` 遍历活跃文档（自动跳过 `archive/`、`evidence/`、`doc/devlog/`、HTML 注释、围栏代码块、行内代码包裹的链接语法示例以及带有 `已退役`/`已移除`/`retired` 前后缀的历史说明），同时检查显式反引号路径、相对 Markdown 链接 `[label](../../../crates/...)`（含 `#Lxx` 锚点与可选 title）以及引用式链接 `[label][ref]`；
+   - `check-rust-hygiene.py` 在 `--base` 与 `--head` 模式下直接调用 `check_deleted_doc_references`，堵住“纯 Rust 代码 PR 仅运行 `rust_baseline`、未触发 `baseline` 文档门禁从而静默删掉二层设计锚定文件”的触发死角。
+4. **事件感知的 `--closed-issue-policy` 状态机**：
    - `error`（默认及 `pull_request` 门禁）：查询到绑定 Issue 状态为 `CLOSED` 时计入阻断错误列表，退出码为 `1`，强制当前 PR 退役已上线过渡标记或改挂开放的下游承接单；
-   - `warn`（`main` 分支 `push` 增量区间回扫）：当 `base..head` 包含历史已合入提交且对应 Issue 在合入后被正常关闭时，输出 `[WARN] closed issue #<id>` 而不使主干 push 门禁失败，避免锁死增量回扫锚点 `range_base`；无单号裸 `allow(dead_code)` 与孤儿文件在 `warn` 模式下仍保持硬阻断。
+   - `warn`（`main` 分支 `push` 增量区间回扫）：当 `base..head` 包含历史已合入提交且对应 Issue 在合入后被正常关闭时，输出 `[WARN] closed issue #<id>` 而不使主干 push 门禁失败，避免锁死增量回扫锚点 `range_base`；无单号裸 `allow(dead_code)`、孤儿文件与悬空删档在任何模式下仍保持硬阻断。
 
 <a id="worktree-and-whitespace-hygiene"></a>
 ### 4.3 工作树禁入产物与空白字符卫生
 
-`scripts/check-governance-hygiene.py` 在 `baseline` 阶段扫描受管树：
+`scripts/check-governance-hygiene.py` 在 `baseline` 与本地预检阶段扫描受管树：
 - 拒绝已退役的本地旧任务台账与 `.pm/` 新增运行态文件、未授权的本地代理会话缓存、运行期 `session.meta` 与裸日志文件；
-- 校验受管源码与文档无尾随空白、无未解决 Git 冲突标记、无非法 BOM 或混合换行退化。
+- 校验受管源码与文档无尾随空白、无未解决 Git 冲突标记、无非法 BOM 或混合换行退化；
+- 当 `OASIS7_LOCAL_CHECK=1` 且零阻断违规时，调用 `summarize_local_contract_touch_hint` 对变更中命中二层 `row_or_section` 派生代码端点的文件输出最多 1 行折叠提示（给出 `python3 scripts/requirement-trace.py reverse --code <sample_path>` 反查入口），CI 默认模式不输出该提示以保持日志精简。
 
 <a id="trace-gate-and-three-tier-report"></a>
-### 4.4 跨层追踪与三层度量引擎
+### 4.4 跨层追踪、零侵入代码反查与三层度量引擎
 
-1. **唯一声明与引用图构建（`scripts/requirement-trace.py`）**：
-   - 仅从 `git ls-tree`（及 `--worktree` 下已受管路径的工作区内容）读取 Markdown，严格匹配 RFC-4122 v4 格式 `O7-REQ-[0-9a-f]{8}-...`；
-   - 忽略示例章节标题下的演示文本，将 `Trace ID:` 记为 `declaration`，将 `Trace refs:` / `Trace-Refs:` 及普通上下文提及记为 `reference`。
-2. **三层全景聚合（`scripts/check-governance-hygiene-three-tier-report.py`）**：
-   - **Layer 1 & Layer 2**：复用 `doc-core-content-check`、`system-design-traceability-check` 与 `requirement-trace` 解析结果，对 `doc/product/` 统计双状态卡分布（要求非根组合锁定的滞后 `未核实` 卡数为 `0`）与二层设计承接覆盖率（要求孤儿产品 ID 数为 `0`），并汇总全仓产品域与专业/工程域 `O7-REQ-*` 唯一声明计数及确定性语法/重复声明错误（注：工程域 PRD 自身的状态卡与二层覆盖检查尚未接入本聚合器的 `--strict` 判定，作为后续增量能力保留）；
-   - **Layer 3**：对照 `Cargo.toml` workspace 成员与 `check-pr-boundaries.sh` 环映射表校验未映射 crate 数为 `0`，调用 `check-rust-hygiene` 统计合规 `// dark:` / `allow(dead_code)` 与违规数，并在提供 GitHub 数据源时校验开放 Issue 标签与业务 PR **可见正文（剥离 HTML 注释后）** 的 `Trace-Refs` 合规率。
+1. **唯一声明、引用图与零侵入 `code_endpoints` 派生（`scripts/requirement-trace.py`）**：
+   - 仅从 `git ls-tree`（及 `--worktree` 下基于 `lstat()` 防符号链接逃逸的工作区受管文件）读取 Markdown，严格匹配 RFC-4122 v4 格式 `O7-REQ-[0-9a-f]{8}-...`；
+   - 从 `doc/` 活跃设计文档的承接表格行与章节（`row_or_section` 高置信度作用域，支持同文档 `#local-anchor` 转发及上游 PRD 父需求向 `#ac-*` 子锚点继承唯一声明 `Trace ID`）以及仅含单个 `O7-REQ-*` 的文档级上下文（`doc_level` 软作用域），自动提取指向 `crates/`、`tools/`、`scripts/` 的真实仓库代码与测试路径，提供 `reverse --code <path-or-crate> [--include-doc-scoped]` 与 `query <O7-REQ-*>` `code_endpoints`，无需在业务源码中维护任何 `Trace refs` 注释。
+2. **三层全景聚合、分轨签收与离线陈旧度巡检（`scripts/check-governance-hygiene-three-tier-report.py`）**：
+   - **Layer 1 & Layer 2**：统计 `doc/product/` 双状态卡分布、二层设计承接覆盖率（要求孤儿产品 ID 数为 `0`）、全仓 `O7-REQ-*` 唯一声明计数（`380` 项）、高置信度 `L2 -> L3` 派生映射覆盖率（`l2_to_l3_mapped_trace_ids_count`）以及 `check-doc-cargo-test-commands` 非阻断过滤词失效提示数；
+   - **Layer 3**：对照 `Cargo.toml` workspace 成员与 `check-pr-boundaries.sh` 环映射表校验未映射 crate 数为 `0`，调用 `check-rust-hygiene` 统计合规 `// dark:` / `allow(dead_code)` 与违规数，并在提供 GitHub 数据源时校验开放 Issue 标签与业务 PR **可见正文（剥离 HTML 注释后）** 的 `Trace-Refs` 合规率；
+   - **双轨三档签收队列（`--signoff-candidates`）与离线 `git log` 陈旧度巡检（`verified_stale_cards`）**：
+     - 扫描全仓活跃 PRD 状态卡：将 `已实现待验证` 卡片按路径与剩余范围关键词确定性归入 `Tier-E`（工程平台轨，依托 CI 与契约测试四要素签收）、`Tier-P1`（确定性/S6 浏览器产品叶卡轨，须零未核实残余范围方可按固定 SHA 签收）与 `Tier-P2`（含陌生访客/真人试玩/L4B 多节点/经济观察的产品叶卡轨，强制标注 `requires_human_or_l4b_evidence=true` 防自动化代签）；
+     - 对所有 `实现状态：已验证` 卡片提取 `核对日期与基线` 中的历史提交 SHA，结合卡片自身与 `code_endpoints` 的映射路径（对基线之后已被删除或重命名的历史路径同样通过 `git ls-tree <baseline_oid>` 还原纳入），离线执行 `git log --oneline <baseline_oid>..HEAD -- <mapped_paths>`：若提交数大于 `0` 或基线缺失/不可解析，记入非阻断的 `verified_stale_cards`，供阶段性 `[Slice: Docs]` 巡检核对刷新。
 
 <a id="workflow-lifecycle-and-security-contracts"></a>
 ### 4.5 工作流生命周期、清理与发布安全承接
 
-- **沟通表达与影响面收敛**：`doc-governance-check.sh` 与 `check-pr-boundaries.sh` 分别承接文档链接/术语检查与 PR 英文标题、可见正文必填段核验；本地 `check-local.py --profile quick|affected` 提供变更影响面与 `workflow_advisory` 30 文件合批提示。
+- **沟通表达与影响面收敛**：`doc-governance-check.sh` 与 `check-pr-boundaries.sh` 分别承接文档链接/术语/状态卡四要素检查与 PR 英文标题、可见正文必填段核验；本地 `check-local.py --profile quick|affected` 提供变更影响面、单行折叠契约反查提示与 `workflow_advisory` 30 文件合批提示。
 - **工单五类流转与安全回收**：GitHub Issue 模板与三层报表共同守护唯一 `type:*` 标签与 `implementation:*` 互斥不变量；任务合入后的含子模块 worktree 回收由 `scripts/resource-cleanup-executor.py` 在 30 秒进程占用 census 与递归干净核验通过后原子执行。
 - **包源与预览自动部署隔离**：`scripts/package-source-plan.py`、`scripts/safe_git_archive.py` 与 ECS preview 发布/更新工具链严格区分可信 `main` 唯一写者与只读候选/主机消费者，所有归档解包与频道切换均执行固定预算、SHA256 与真实世界推进健康验收。
 
@@ -104,18 +112,20 @@
 | 接口入口 | 输入参数与环境 | 成功与阻断退出码契约 | 机器可读输出 |
 | --- | --- | --- | --- |
 | `scripts/check-pr-boundaries.sh` | `--base`、`--head`、`PR_TITLE`、`PR_BODY`、`PR_LABELS`、`--trace-refs-gate-mode` | `0` 合规或契约 Draft 短路；`1` 边界/环跨度/控制面锁/`Merge-Hold`/`Trace-Refs` 违规；`2` 参数错误 | 终端结构化 `[OK]` / `[WARN]` / `[ERROR]` 诊断行 |
-| `scripts/check-rust-hygiene.py` | `--audit-dark-markers`、`--audit-allow-dead-code`、`--check-github-issues`、`--closed-issue-policy`（`error` / `warn` / `ignore`） | `0` 零违规（或 `warn` 模式下仅含已关单告警）；`1` 存在孤儿文件、无单号死码或 `error` 模式下的关单残留 | 按文件:行号排序的确定性违规与告警摘要 |
-| `scripts/requirement-trace.py` | `check --head <oid> [--worktree]`、`query <id>`、`reverse --document <path>`、`--format`（`text` / `json`） | `0` 确定性声明无误；非 `0` 存在非法/重复/示例 ID 误用 | JSON 记录列表与问题分类诊断 |
-| `scripts/check-governance-hygiene-three-tier-report.py` | `--format`（`text` / `json`）、`--github OWNER/REPO`、`--github-issues-json`、`--github-prs-json`、`--strict` | 默认只读报告返回 `0`；`--strict` 下任一核心检查 `passed=false` 返回 `1`；参数冲突返回 `2` | 含顶层 `schema_version`、`generated_at`、`head`、`ok`、`blocking_findings` 及 `layer1_product`、`layer2_design_and_trace`、`layer3_execution_and_code` 的版本化 JSON |
+| `scripts/check-rust-hygiene.py` | `--base`、`--head`、`--audit-dark-markers`、`--audit-allow-dead-code`、`--check-github-issues`、`--closed-issue-policy`（`error` / `warn` / `ignore`） | `0` 零违规（或 `warn` 模式下仅含已关单告警）；`1` 存在孤儿文件、无单号死码、纯代码删除活跃文档链接目标或 `error` 模式下的关单残留 | 按文件:行号排序的确定性违规与告警摘要 |
+| `scripts/requirement-trace.py` | `check [--head <oid> \| --worktree]`、`query <id>`、`reverse --document <path>`、`reverse --code <path-or-crate> [--include-doc-scoped]`、`--format`（`text` / `json`） | `0` 确定性声明无误；非 `0` 存在非法/重复/示例 ID 误用 | 含 `code_endpoints`（`row_or_section` / `doc_level`）的 JSON 记录列表与诊断 |
+| `scripts/check-governance-hygiene-three-tier-report.py` | `--format`（`text` / `json`）、`--signoff-candidates`、`--github OWNER/REPO`、`--github-issues-json`、`--github-prs-json`、`--strict` | 默认只读报告返回 `0`；`--strict` 下任一核心检查 `passed=false` 返回 `1`（`verified_stale_cards` 保持非阻断提示）；参数冲突返回 `2` | 含 `layer1_product`、`layer2_design_and_trace`、`layer3_execution_and_code`、`verification_and_signoff` 的版本化 JSON |
 
 ## 6. 验证设计与防自锁边界
 
-- **自动单测发现**：`scripts/tests/check-governance-hygiene.test.py` 在 CI `baseline` 组中自动发现并串行执行全部 `check-governance-hygiene-*.test.py` 子套件（含 `gate`、`push-range`、`impact`、`reachability`、`whitespace`、`three-tier-report`），所有用例均在隔离临时目录或离线 JSON 夹具上运行，零外网依赖、总耗时秒级。
-- **防元治理自锁**：治理脚本仅校验结构不变量（合法 UUID、开放工单绑定、架构环全映射、零孤儿文件），绝不硬编码冻结业务模块行数快照或特定 PR 编号清单。
+- **自动单测发现**：`scripts/tests/check-governance-hygiene.test.py` 在 CI `baseline` 组中自动发现并串行执行全部 `check-governance-hygiene-*.test.py` 子套件（含 `gate`、`push-range`、`impact`、`reachability`、`whitespace`、`three-tier-report`），配合 `requirement-trace.test.py` 均在隔离临时目录或离线 JSON 夹具上运行，零外网依赖、总耗时秒级。
+- **防元治理自锁**：治理脚本仅校验结构不变量（合法 UUID、开放工单绑定、架构环全映射、零孤儿文件、活跃文档链接目标真实存在），绝不硬编码冻结业务模块行数快照、测试函数名称清单或要求合并前预知 Squash Merge SHA。
 
 ## 7. 设计决策与长期风险
 
 | 决策 | 选定方案与依据 | 风险与缓释措施 |
 | --- | --- | --- |
-| 按事件拆分关单标记阻断级别 | PR 用 `error` 拦截新增/触达债务，`main` push 用 `warn` 容忍先合入后关单的时间差 | 主干关单后遗留的存量标记不会阻断 push，需配合定期 `check-rust-hygiene --check-github-issues` 巡检或三层报表 `--check-github-hygiene-issues` 按环分批收口 |
+| 按事件拆分关单标记阻断级别 | PR 用 `error` 拦截新增/触达债务，`main` push 用 `warn` 容忍先合入后关单的时间差 | 主干关单后遗留的存量标记不会阻断 push，配合定期 `check-rust-hygiene --check-github-issues` 巡检按环分批收口 |
 | PR `Trace-Refs` 仅采信剥离 HTML 注释后的可见正文 | PR 模板自带注释示例行，若不剥离注释会导致未填写真实需求的业务 PR 误通过或触发示例 ID 报错 | 作者若把真实 `Trace-Refs` 误写在 `<!-- -->` 内会被阻断，错误提示明确指引填写至可见键值行 |
+| 从二层 `.design.md` 链接零侵入派生 `L2 -> L3` 索引而非强制源码 `Trace refs` 注释 | 避免在高频拆包与测试瘦身中维护数千处 `.rs/.py/.sh` 注释双写税，同时在 `check-rust-hygiene.py` 补齐纯代码删档反向链接校验守护锚点有效性 | 对仅在二层做 crate 级目录链接的条款定位粒度为包级；随着模块设计细化至具体源码/测试文件链接，反查精度自动提升 |
+| 采用离线 `git log <baseline_sha>..HEAD` 陈旧度巡检而非 PR 时强制重置 `已验证` 状态 | 彻底规避 Squash Merge 新 SHA 无法在 PR 内自引用的死锁及多人并发修改热点 PRD 的合并冲突 | 基线后代码演进不会在业务 PR 当场降级卡片，由三层报表 `verified_stale_cards` 持续显式暴露并在阶段性 `[Slice: Docs]` 巡检中批量复核刷新 |

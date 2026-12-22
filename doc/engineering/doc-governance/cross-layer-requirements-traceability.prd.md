@@ -5,7 +5,7 @@
 - 主责：`repository_health_engineer`；产品与各专业域维护者负责本域要求的语义准确性
 - 上游：[engineering 主 PRD](../prd.md#PRD-ENGINEERING-037)
 - 配对规范与设计：[跨层要求与验证映射](cross-layer-requirements-traceability.design.md)、[交付治理、代码卫生与三层度量系统设计](../workflow/delivery-governance-and-hygiene.design.md)
-- 审读基线：`nil-studio/oasis7@68cd29b5d344f3b1c3b8b61f61bebce7a672c80f`
+- 审读基线：`nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`
 
 ## 1. 定位、目标与非目标
 
@@ -36,17 +36,17 @@
 
 Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6；本条款作为[跨层要求与验证映射唯一声明](cross-layer-requirements-traceability.design.md#global-requirement-trace)的第一层工程产品需求视图与状态卡载体（为保持既有全仓引用与测试锚点稳定，全局 ID 唯一声明保留在配对规范 `#global-requirement-trace` 处，本文不重复声明）。
 
-1. **唯一声明与多次引用分离**：每项可独立追踪的稳定要求仅在其主责语义原文处以 `Trace ID: O7-REQ-<uuid-v4>` 声明一次；下游系统设计、验收子条款、代码注释、Issue 与 PR 统一通过标准引用标签（如 `Trace refs` 或兼容连字符形式 `Trace-Refs`）关联同一 ID。
+1. **唯一声明与多次引用分离**：每项可独立追踪的稳定要求仅在其主责语义原文处以 `Trace ID: O7-REQ-<uuid-v4>` 声明一次；下游系统设计、验收子条款、Issue 与 PR 统一通过标准引用标签（如 `Trace refs` 或兼容连字符形式 `Trace-Refs`）关联同一 ID；代码与测试文件优先通过二层系统设计链接零侵入派生反查（`reverse --code`），不要求在源码中重复手写追溯注释。
 2. **离线确定性树扫描校验**：文档门禁必须对受管 Git 树执行确定性扫描（不读取未跟踪临时文件），硬阻断非法 UUIDv4 格式（`invalid_id`）、同一行多 ID 歧义声明（`ambiguous_declaration`）、跨文件或同文件重复声明（`duplicate_declaration`）以及保留示例 ID 误用（`example_id_used`）。
 3. **业务切片 PR 强关联校验**：`Dark`、`Adapter`、`Cutover` 三类业务切片 PR 必须在可见正文中声明至少一个已在 `doc/` 正式声明的 `O7-REQ-*`，禁止使用 `N/A` 或 HTML 注释内占位文本绕过。
-4. **有界查询与反查能力**：仓库须提供本地只读查询与按需 GitHub Issue/PR 聚合反查 CLI，明确标注分页、权限或网络未覆盖边界。
+4. **有界查询与代码派生反查能力**：仓库须提供本地只读查询、二层设计链接派生的 `reverse --code <path-or-crate>` 代码反查与按需 GitHub Issue/PR 聚合反查 CLI，明确标注分页、权限或网络未覆盖边界。
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[跨层追踪与三层度量引擎设计](../workflow/delivery-governance-and-hygiene.design.md#trace-gate-and-three-tier-report)；规范细则见 [跨层要求与验证映射](cross-layer-requirements-traceability.design.md#global-requirement-trace)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`scripts/requirement-trace.py`](../../../scripts/requirement-trace.py)、[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)、[`scripts/tests/requirement-trace.test.py`](../../../scripts/tests/requirement-trace.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@68cd29b5d344f3b1c3b8b61f61bebce7a672c80f`（PR `#10235` 启用 `TRACE_REFS_GATE_DEFAULT_MODE="blocking"`，PR `#10252` 对齐 `Trace-Refs:` 变体与 GitHub 引用角色）
-- 剩余范围：五大工程平台模块新增 `O7-REQ-*` 在后续日常工程/架构/CI PR 中的持续挂接覆盖率观察
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`（含 PR `#10235` 阻断门禁、PR `#10252` 变体对齐及 PR `#10456` 零侵入 `reverse --code` 派生反查）；环境：Hosted Linux CI（`baseline` 文档治理门禁与 `pr-boundary-gate`）及本地 56 项 `requirement-trace.test.py` 契约单测；验收范围：全仓 380 项 `O7-REQ-*` 唯一声明确定性校验、变体引用解析、业务切片 PR 缺失/伪造 ID 阻断及 `reverse --document|--code` 反查（见 `AC-GOV-TRACE-001`）
+- 剩余范围：无（新增跨层需求按常规开发流程声明唯一 `Trace ID`）
 
 <a id="ac-gov-trace-001"></a>
 #### AC-GOV-TRACE-001：声明唯一性、变体解析与业务 PR 阻断验收
