@@ -17,8 +17,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tracing::{Level, error, info};
 #[path = "oasis7_game_launcher/cli.rs"]
 mod cli;
-#[path = "oasis7_game_launcher/director_capability.rs"]
-mod director_capability;
 #[cfg(feature = "hosted-custody")]
 use oasis7_hosted_access as hosted_access;
 #[cfg(not(feature = "hosted-custody"))]

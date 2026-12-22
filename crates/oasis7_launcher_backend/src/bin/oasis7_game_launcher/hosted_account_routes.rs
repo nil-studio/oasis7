@@ -1,6 +1,5 @@
 use super::hosted_player_session::{
-    HOSTED_PLAYER_SESSION_ISSUE_ROUTE, HOSTED_PLAYER_SESSION_REFRESH_ROUTE,
-    HOSTED_PLAYER_SESSION_RELEASE_ROUTE,
+    HOSTED_PLAYER_SESSION_REFRESH_ROUTE, HOSTED_PLAYER_SESSION_RELEASE_ROUTE,
 };
 use std::net::IpAddr;
 
@@ -10,9 +9,7 @@ pub(super) fn is_account_route(path: &str) -> bool {
     path.starts_with("/api/public/hosted-account/")
         || matches!(
             path,
-            HOSTED_PLAYER_SESSION_REFRESH_ROUTE
-                | HOSTED_PLAYER_SESSION_ISSUE_ROUTE
-                | HOSTED_PLAYER_SESSION_RELEASE_ROUTE
+            HOSTED_PLAYER_SESSION_REFRESH_ROUTE | HOSTED_PLAYER_SESSION_RELEASE_ROUTE
         )
 }
 

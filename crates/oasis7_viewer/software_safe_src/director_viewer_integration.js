@@ -11,10 +11,10 @@ function restoreStageRoute() {
   document.getElementById("viewer-stage-panel")?.focus();
 }
 
-export function createViewerDirectorSession({ core, onChange, fetchImpl } = {}) {
+export function createViewerDirectorSession({ core, onChange, fetchImpl, endpoint = null } = {}) {
   let previousState = null;
   const controller = createDirectorCapabilityController({
-    adapter: createDirectorCapabilityApiAdapter({ fetchImpl }),
+    adapter: createDirectorCapabilityApiAdapter({ fetchImpl, endpoint }),
     onChange: (nextState) => {
       const wasDirector = previousState?.mode === "director";
       previousState = nextState;

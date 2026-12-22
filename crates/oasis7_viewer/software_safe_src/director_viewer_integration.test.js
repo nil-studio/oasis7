@@ -55,6 +55,7 @@ describe("viewer Director route recovery", () => {
     const core = createCore();
     const session = createViewerDirectorSession({
       core,
+      endpoint: "/test/director/capability",
       fetchImpl: vi.fn(async () => ({ ok: true, json: async () => VALID_GRANT })),
     });
 
@@ -76,6 +77,7 @@ describe("viewer Director route recovery", () => {
     const core = createCore();
     const session = createViewerDirectorSession({
       core,
+      endpoint: "/test/director/capability",
       fetchImpl: vi.fn(async () => ({ ok: true, json: async () => VALID_GRANT })),
     });
 
@@ -88,5 +90,14 @@ describe("viewer Director route recovery", () => {
     expect(session.controller.getState()).toMatchObject({ mode: "player", status: "expired" });
     expect(window.location.hash).toBe("#viewer-stage-panel");
     expect(document.activeElement).toBe(document.querySelector("#viewer-stage-panel"));
+  });
+
+  it("fails closed locally without issuing HTTP requests when no Director issuer endpoint is configured", async () => {
+    installRouteTargets();
+    const fetchImpl = vi.fn();
+    const session = createViewerDirectorSession({ core: createCore(), fetchImpl });
+    const result = await session.request();
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ mode: "player", status: "unavailable", reason: "unavailable" });
   });
 });

@@ -122,9 +122,9 @@ env -u NO_COLOR ./scripts/run-viewer-web.sh --address 127.0.0.1 --port 4173
   操作或编写说明。HUD 由单一 `Next Move` 主动作区和 `Objective / Player Leverage`
   从属上下文组成；桌面并列，窄屏主动作在上、上下文在下。密集三栏仅可能在显式、
   能力门控的 Director 工具视图出现。
-- Director 的 `#viewer-director-entry` / `#viewer-director-exit`、Viewer 状态机与
-  `/api/public/director/capability` fail-closed endpoint 已实现。当前 endpoint 在没有
-  可信 issuer 绑定 live `session_epoch` 时返回 `director_capability_unavailable`，
+- Director 的 `#viewer-director-entry` / `#viewer-director-exit` 与 Viewer 状态机已实现；
+  Launcher 早期恒不可用的 `/api/public/director/capability` 占位死路由已下线（返回标准 `404`），
+  Viewer 在未配置可信 `session_epoch` 签发端点时本地直接 fail-closed 返回 `director_capability_unavailable`（零死路由请求），
   因此生产环境成功进入仍是 `capability_blocked`；queued/accepted 也不等于完成。
 
 ### Expanded Player visual contract (target handoff; not current release evidence)

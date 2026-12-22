@@ -49,8 +49,8 @@
   呈现，`#viewer-world-feed` 是稳定实现 anchor，`receipt_ref` 无明确 runtime 身份时为 `null`。
 - 目标契约暂不声称存在 `OASIS7_VIEWER_EXPERIENCE_MODE`、`ViewerExperienceMode`
   或 `RightPanel*` 运行时资源；需要这些字段时另开 runtime/viewer slice。
-- Director 的 capability verifier、fail-closed endpoint 和 Player↔Director state machine
-  已实现；launcher 无可信 issuer 时返回 `director_capability_unavailable`，所以这是
+- Director 的 capability verifier、本地 fail-closed adapter 和 Player↔Director state machine
+  已实现（Launcher 恒不可用的 `/api/public/director/capability` 占位死路由已下线，未配置可信 issuer 端点时本地直接返回 `director_capability_unavailable`），所以这是
   已实现安全边界而非已放行的 operator 能力。目标实现仍须由 Viewer/QA 以真实桌面、移动、
   键盘和空/不可用状态验证。
 
