@@ -507,3 +507,68 @@ fn stage_s1_authority_history_refuses_a_new_epoch_on_the_original_loan() {
     assert_eq!(owner.writer.last_tick(), 0);
     assert!(!owner.writer.is_poisoned());
 }
+
+#[test]
+fn resume_distinguishes_direct_rotation_from_incomplete_or_forged_history() {
+    for case in ["rotate", "missing", "forged", "duplicate", "expired"] {
+        let mut host = Fixture::new(GENESIS);
+        let opening = registration(host.wire, 13);
+        if case != "missing" {
+            host.append(SessionAuthorityOriginal::Register(&opening));
+        }
+        let mut next = SessionDelegationCert::decode(&registration(host.wire, 14)).unwrap();
+        next.session_epoch = 1;
+        if case != "expired" {
+            next.expires_at_tick = 4;
+        }
+        next.sign(&SigningKey::from_bytes(&[31; 32])).unwrap();
+        let mut bytes = next.encode();
+        if case == "forged" {
+            *bytes.last_mut().unwrap() ^= 1;
+        }
+        let (receipt, _, _) = host.append(SessionAuthorityOriginal::Register(&bytes));
+        if case == "duplicate" {
+            host.append(SessionAuthorityOriginal::Register(&bytes));
+        }
+        let mut io = quota();
+        let mut ctx = context(&host.memory, &mut io, no_stop);
+        let result = host
+            .owner
+            .qualify_intent_parent(WalFence::Local(&host.lock), &mut ctx)
+            .unwrap()
+            .read_resume_records(
+                next.actor_id,
+                0,
+                WalFence::Local(&host.lock),
+                &mut AnchorRecoveryWork {
+                    metadata_ops: 256,
+                    bytes: 8 << 20,
+                    frames: 4,
+                },
+                LIMITS,
+                &mut ctx,
+            );
+        match case {
+            "rotate" => {
+                let (_, result) = result.unwrap();
+                let proof = result.closed_epoch.as_ref().unwrap();
+                assert_eq!(
+                    proof.cause,
+                    oasis7_client_api::orthogonal_response::EpochClosure::Rotated
+                );
+                assert_eq!(
+                    proof.registration_digest,
+                    *blake3::hash(&opening).as_bytes()
+                );
+                assert_eq!(proof.original_digest, *blake3::hash(&bytes).as_bytes());
+                assert_eq!(proof.receipt, receipt);
+                assert!(result.records.is_empty());
+            }
+            "missing" => assert!(result.unwrap().1.closed_epoch.is_none()),
+            _ => assert!(
+                matches!(result, Err(HostAdmissionError::Persistence(ref e)) if e.kind()==io::ErrorKind::InvalidData),
+                "{case}"
+            ),
+        }
+    }
+}

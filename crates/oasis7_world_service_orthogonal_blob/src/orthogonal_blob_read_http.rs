@@ -33,8 +33,8 @@ pub use authority_read_http::NativeResumeReply;
 pub(crate) use authority_read_http::write_control;
 impl CorsHeaders<'_> {
     #[cfg(target_os = "linux")]
-    pub(crate) fn has_origin(&self) -> bool {
-        self.0.is_some()
+    pub(crate) fn origin(&self) -> Option<&str> {
+        self.0
     }
 }
 #[path = "orthogonal_blob_compact_fields.rs"]

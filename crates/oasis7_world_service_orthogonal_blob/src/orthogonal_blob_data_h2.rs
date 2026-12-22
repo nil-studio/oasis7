@@ -20,11 +20,22 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
     /// All failures consume the connection. After publication a failed reply
     /// must be reconciled through a new presign, never by reusing the ticket.
     // dark: #8602
+    #[cfg(test)]
     pub(crate) fn serve_h2_data(
         &self,
         traffic: SlotTraffic<'_, '_>,
         syntax: &PaidHeaderSyntax,
         authority: &str,
+    ) -> Result<()> {
+        self.serve_h2_with_controls(traffic, syntax, authority, None)
+    }
+
+    pub(super) fn serve_h2_with_controls(
+        &self,
+        traffic: SlotTraffic<'_, '_>,
+        syntax: &PaidHeaderSyntax,
+        authority: &str,
+        handler: Option<ControlHandler<'_>>,
     ) -> Result<()> {
         self.cleanup()?;
         let (headers, staged) = traffic
@@ -32,6 +43,45 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             .and_then(|opening| opening.first_request_head(syntax, authority, &self.get.origins))
             .map_err(transport)?;
         let (_, head, payloads) = staged.request?;
+        if head.route.is_control() {
+            let Some(handler) = handler else {
+                return headers.reject_control(404).map_err(transport);
+            };
+            // Retain the actual carrier across the one-shot receive callback.
+            // A framing error consumes it, so no reply may follow a reset.
+            let deadline = headers.opening.traffic.deadline();
+            let mut pending = Some(headers);
+            let mut completed = None;
+            let result = self.prepare_control(
+                head,
+                payloads,
+                staged.origin,
+                handler,
+                deadline,
+                |mut dest| {
+                    let headers = pending.take().ok_or(503_u16)?;
+                    let received = headers
+                        .receive_body(syntax, dest.len() as u64, |chunk| dest.write_all(chunk))
+                        .map_err(transport)?;
+                    if !dest.is_empty() {
+                        return Err(400);
+                    }
+                    completed = Some(received);
+                    Ok(())
+                },
+            );
+            return match (result, completed, pending) {
+                (Ok(body), Some(reply), None) => reply.finish_control(&body).map_err(transport),
+                (Err(status), Some(reply), None) => {
+                    reply.headers.reject_control(status).map_err(transport)
+                }
+                (Err(status), None, Some(headers)) => {
+                    headers.reject_control(status).map_err(transport)
+                }
+                (Err(status), None, None) => Err(status),
+                _ => Err(503),
+            };
+        }
         if head.method == read::BlobMethod::Options {
             let route = head.route;
             match route {

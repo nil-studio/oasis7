@@ -158,11 +158,12 @@ impl<C: CurrentWorld> AdmittedDataSocket<'_, '_, '_, C> {
                 }
                 None => owner.service.serve_h1_data(traffic, owner.authority),
             },
-            NegotiatedHttp::H2 => {
-                owner
-                    .service
-                    .serve_h2_data(traffic, &owner.syntax, owner.authority)
-            }
+            NegotiatedHttp::H2 => owner.service.serve_h2_with_controls(
+                traffic,
+                &owner.syntax,
+                owner.authority,
+                resume,
+            ),
             NegotiatedHttp::Other => Err(400),
         }
     }

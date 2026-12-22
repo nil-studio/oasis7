@@ -113,6 +113,7 @@ fn fixture() -> serde_json::Value {
             ControlKind::Resume,
             tick,
             ControlResult::Resume(ResumeResult {
+                closed_epoch: None,
                 actor_pubkey: part.actor(),
                 session_epoch: 0,
                 last_committed_seq: watermark.map(Into::into),

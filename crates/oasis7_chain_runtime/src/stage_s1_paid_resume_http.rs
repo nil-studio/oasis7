@@ -1,5 +1,5 @@
-//! Opt-in shared TLS data listener. H1 adds session controls, intent and resume to authorized CAS reads and
-//! uploads. H2 serves CAS only. No default bind or background World copy.
+//! Opt-in shared TLS listener. Session controls and authorized CAS operations
+//! borrow one writer and admission pool. No default bind or World copy.
 use super::*;
 use ed25519_dalek::SigningKey;
 use oasis7_cas::{
@@ -118,8 +118,17 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         service: &'a SigningKey,
         timeout: Duration,
     ) -> Result<Self, String> {
+        Self::new_with_origins(owner, service, Vec::new(), timeout)
+    }
+
+    pub(in super::super) fn new_with_origins(
+        owner: &'a ResumeOwner<'host, 'lock>,
+        service: &'a SigningKey,
+        origins: Vec<String>,
+        timeout: Duration,
+    ) -> Result<Self, String> {
         let public = hex::encode(service.verifying_key().to_bytes());
-        let reader = BlobDataHttp::new(&owner.1, owner, service, public, Vec::new(), timeout)?;
+        let reader = BlobDataHttp::new(&owner.1, owner, service, public, origins, timeout)?;
         Ok(Self {
             reader,
             owner,
@@ -308,6 +317,14 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             let (clock, resources) = loan
                 .owner_resources(&request.agent_id, ctx)
                 .map_err(write_status)?;
+            // The transport has authenticated this master and the retained loan
+            // has checked its Agent binding. Read only this session's paid slot.
+            let progress = parent
+                .resume_view(loan.actor(), session.active_session_epoch, ctx)
+                .map_err(write_status)?;
+            if progress.current_tick != loan.tip().tick() {
+                return Err(503);
+            }
             let balance = |kind| {
                 oasis7_client_api::world_service::resource_basis::ResourceDecimalI64V1(
                     resources.get(kind),
@@ -319,6 +336,8 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
                 commit_tick: loan.tip().tick().into(),
                 simulation_tick: clock.into(),
                 root_digest: loan.parent_root_digest(),
+                authority: session.into(),
+                last_committed_seq: progress.slot.map(|slot| slot.last_seq.into()),
                 electricity: balance(ResourceKind::Electricity),
                 data: balance(ResourceKind::Data),
             };
@@ -411,6 +430,14 @@ impl GameplayListener<'_, '_, '_, '_> {
                 _ => 503,
             })?
             .ok_or(429_u16)?;
+        // A blocking accept can outlive the named lock or WAL endpoint.
+        // Requalify before handing a socket to either ALPN path, including CAS.
+        {
+            let mut owner = self.http.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
+            if let SessionHost::Paged(host, _) = &mut *owner {
+                host.qualify_local_gateway(ctx).map_err(write_status)?;
+            }
+        }
         socket
             .serve_with_controls(|control, body| self.http.submit(control, body, work, limits, ctx))
     }

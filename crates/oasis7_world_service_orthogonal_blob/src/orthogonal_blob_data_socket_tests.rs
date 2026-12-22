@@ -17,15 +17,19 @@ fn send(mut client: ClientConnection, mut socket: TcpStream, request: &[u8]) -> 
     while client.wants_write() {
         assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
     }
+    // Drain each flight before a large signed control reply fills the
+    // client's bounded TLS plaintext queue.
+    let mut reply = Vec::new();
     loop {
         assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
-        if client.process_new_packets().unwrap().peer_has_closed() {
-            break;
+        let state = client.process_new_packets().unwrap();
+        let start = reply.len();
+        reply.resize(start + state.plaintext_bytes_to_read(), 0);
+        client.reader().read_exact(&mut reply[start..]).unwrap();
+        if state.peer_has_closed() {
+            return reply;
         }
     }
-    let mut reply = Vec::new();
-    client.reader().read_to_end(&mut reply).unwrap();
-    reply
 }
 
 #[test]
@@ -775,3 +779,6 @@ fn tls_session_writes_lend_only_exact_originals_without_extra_credentials() {
         }
     }
 }
+
+#[path = "orthogonal_blob_h2_control_tests.rs"]
+mod control;
