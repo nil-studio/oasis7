@@ -49,6 +49,15 @@ pub(super) struct ChainLinkedRuntimeDispatch {
     pub(super) player_snapshot_at: Option<usize>,
 }
 
+// A read can race with a local mutation even when it repeats the published
+// cursor. A drifted installation carries its root only for this synchronous
+// refresh, never across another mutable access to the execution world.
+enum ServiceRefresh {
+    Unchanged,
+    Drift(String),
+    Other,
+}
+
 // The installation is still required by legacy execution consumers. Its
 // compatibility counters may veto a wire snapshot, never supply its cursor.
 struct RecoveryCandidate {
@@ -246,23 +255,23 @@ impl ViewerRuntimeLiveServer {
 
     /// Recheck against the actual installed batch, since a worker's baseline
     /// may have been displaced while the service read was in flight.
-    pub(super) fn can_reuse_service_refresh(
+    fn inspect_service_refresh(
         &self,
         prepared: &PreparedChainLinkedRuntimeUpdate,
-    ) -> Result<bool, ViewerRuntimeLiveServerError> {
+    ) -> Result<ServiceRefresh, ViewerRuntimeLiveServerError> {
         if !prepared.repeated_read
             || self.hosted_local_mock_test_lane_active
             || !self.pending_world_service_gameplay.is_empty()
             || !prepared.intent_results.is_empty()
             || !prepared.service_events.is_empty()
         {
-            return Ok(false);
+            return Ok(ServiceRefresh::Other);
         }
         let (Some(current), Some(published)) = (
             &self.verified_world_view,
             &self.published_recovery_projection,
         ) else {
-            return Ok(false);
+            return Ok(ServiceRefresh::Other);
         };
         let next = &prepared.verified_view;
         if !published.working_is_batch_view
@@ -276,10 +285,25 @@ impl ViewerRuntimeLiveServer {
             || next.projection().state.time != next.logical_tick()
             || !PublishedRecoveryProjection::same_publication_inputs(current, next)
         {
-            return Ok(false);
+            return Ok(ServiceRefresh::Other);
         }
-        Ok(compute_runtime_snapshot_hash(&self.world.snapshot())?
-            == published.installed_snapshot_hash)
+        let root = compute_runtime_snapshot_hash(&self.world.snapshot())?;
+        Ok(if root == published.installed_snapshot_hash {
+            ServiceRefresh::Unchanged
+        } else {
+            ServiceRefresh::Drift(root)
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn can_reuse_service_refresh(
+        &self,
+        prepared: &PreparedChainLinkedRuntimeUpdate,
+    ) -> Result<bool, ViewerRuntimeLiveServerError> {
+        Ok(matches!(
+            self.inspect_service_refresh(prepared)?,
+            ServiceRefresh::Unchanged
+        ))
     }
 
     pub(super) fn apply_chain_linked_runtime_update(
@@ -308,14 +332,17 @@ impl ViewerRuntimeLiveServer {
                 return Ok(ChainLinkedRuntimeDispatch::default());
             }
         }
-        if self.can_reuse_service_refresh(&prepared)? {
-            self.llm_sidecar
-                .clear_stale_local_test_bindings_for_world(&self.world);
-            self.verified_world_view = Some(prepared.verified_view);
-            return Ok(ChainLinkedRuntimeDispatch::default());
-        }
-        let height = prepared.verified_view.version().commit.position;
         let state = &prepared.verified_view.projection().state;
+        let checked_root = match self.inspect_service_refresh(&prepared)? {
+            ServiceRefresh::Unchanged => {
+                self.llm_sidecar.clear_stale_local_test_bindings(state);
+                self.verified_world_view = Some(prepared.verified_view);
+                return Ok(ChainLinkedRuntimeDispatch::default());
+            }
+            ServiceRefresh::Drift(root) => Some(root),
+            ServiceRefresh::Other => None,
+        };
+        let height = prepared.verified_view.version().commit.position;
         if self.hosted_local_mock_test_lane_active && state.agents.is_empty() {
             return Err(ViewerRuntimeLiveServerError::Init(
                 "Hosted local-mock authoritative chain world requires a Runtime-seeded Agent"
@@ -390,30 +417,30 @@ impl ViewerRuntimeLiveServer {
         // world. Never accept same-cursor equivocation as a repair.
         let playable =
             !state.agents.is_empty() || !state.resources.is_empty() || !state.factories.is_empty();
-        if height == self.last_chain_committed_height {
-            if let Some(published) = &self.published_recovery_projection {
-                let exact = published.matches(&prepared.verified_view);
-                let repair_empty =
-                    prepared.repeated_read && published.working_is_batch_view && exact;
-                if !playable && !repair_empty {
-                    return Ok(ChainLinkedRuntimeDispatch::default());
-                }
-                if exact
-                    && compute_runtime_snapshot_hash(&self.world.snapshot())?
-                        == published.installed_snapshot_hash
-                {
-                    self.llm_sidecar
-                        .clear_stale_local_test_bindings_for_world(&self.world);
-                    self.replace_working_service_view(prepared.verified_view);
-                    return Ok(ChainLinkedRuntimeDispatch::default());
-                }
-            } else if !playable {
+        let previous_root = if height == self.last_chain_committed_height {
+            let published = self.published_recovery_projection.as_ref();
+            let exact = published.filter(|p| p.matches(&prepared.verified_view));
+            let repair_empty =
+                prepared.repeated_read && exact.is_some_and(|p| p.working_is_batch_view);
+            if !playable && !repair_empty {
                 return Ok(ChainLinkedRuntimeDispatch::default());
             }
-        }
-        if height == 0 && !playable {
-            return Ok(ChainLinkedRuntimeDispatch::default());
-        }
+            let root = match checked_root {
+                Some(root) => root,
+                None => compute_runtime_snapshot_hash(&self.world.snapshot())?,
+            };
+            if exact.is_some_and(|p| p.installed_snapshot_hash == root) {
+                self.llm_sidecar.clear_stale_local_test_bindings(state);
+                self.replace_working_service_view(prepared.verified_view);
+                return Ok(ChainLinkedRuntimeDispatch::default());
+            }
+            if height == 0 && !playable {
+                return Ok(ChainLinkedRuntimeDispatch::default());
+            }
+            Some(root)
+        } else {
+            None
+        };
         // A new commit can advance without changing state or logical time.
         // Retain the execution adapter only if its entire snapshot is intact.
         // The new publication still gets its own cursor and authoritative batch.
@@ -437,16 +464,17 @@ impl ViewerRuntimeLiveServer {
         } else {
             let world = oasis7_runtime_host::world::new_with_state(state.clone());
             let candidate = RecoveryCandidate::capture(&world)?;
-            if height == self.last_chain_committed_height
-                && candidate.state_root == compute_runtime_snapshot_hash(&self.world.snapshot())?
-            {
+            if previous_root.as_ref() == Some(&candidate.state_root) {
                 return Ok(ChainLinkedRuntimeDispatch::default());
             }
             self.world = world;
             candidate
         };
-        self.llm_sidecar
-            .clear_stale_local_test_bindings_for_world(&self.world);
+        self.llm_sidecar.clear_stale_local_test_bindings(state);
+        // Event delivery and batch identity must come from the same verified
+        // read. A rehydrated execution archive cannot supply a service binding.
+        let commit_tick = prepared.verified_view.logical_tick();
+        let binding = prepared.verified_view.projection().runtime_binding.clone();
         let state_root = self.install_recovery_candidate(prepared.verified_view, candidate);
         let runtime_events = prepared.service_events;
         self.last_chain_committed_height = height;
@@ -471,11 +499,14 @@ impl ViewerRuntimeLiveServer {
             self.llm_sidecar.notify_recipe_completion_with_binding(
                 runtime_event,
                 mapped_event.clone(),
-                self.world.current_cognition_runtime_binding().ok(),
+                binding.clone(),
             );
         }
-        let pending_batch =
-            self.register_authoritative_batch_with_root(mapped_events.as_slice(), state_root)?;
+        let pending_batch = self.register_authoritative_batch_with_root(
+            mapped_events.as_slice(),
+            state_root,
+            commit_tick,
+        )?;
         if let Some(published) = &mut self.published_recovery_projection {
             published.working_is_batch_view = true;
         }

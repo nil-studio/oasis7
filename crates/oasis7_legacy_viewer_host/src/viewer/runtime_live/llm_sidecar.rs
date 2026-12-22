@@ -871,18 +871,16 @@ impl RuntimeLlmSidecar {
             public_key,
         })
     }
-    pub(in crate::viewer::runtime_live) fn clear_stale_local_test_bindings_for_world(
+    pub(in crate::viewer::runtime_live) fn clear_stale_local_test_bindings(
         &mut self,
-        world: &RuntimeWorld,
+        published: &crate::runtime::WorldState,
     ) -> usize {
-        let world_agent_ids: BTreeSet<&str> =
-            world.state().agents.keys().map(String::as_str).collect();
         let stale_agent_ids: Vec<String> = self
             .agent_player_bindings
             .iter()
             .filter(|(agent_id, player_id)| {
                 player_id.starts_with(LOCAL_TEST_PLAYER_ID_PREFIX)
-                    && !world_agent_ids.contains(agent_id.as_str())
+                    && !published.agents.contains_key(agent_id.as_str())
             })
             .map(|(agent_id, _)| agent_id.clone())
             .collect();

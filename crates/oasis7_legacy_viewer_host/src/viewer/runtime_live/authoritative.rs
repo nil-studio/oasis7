@@ -141,15 +141,15 @@ impl ViewerRuntimeLiveServer {
         events: &[WorldEvent],
     ) -> Result<AuthoritativeBatchFinality, ViewerRuntimeLiveServerError> {
         let state_root = compute_runtime_snapshot_hash(&self.world.snapshot())?;
-        self.register_authoritative_batch_with_root(events, state_root)
+        self.register_authoritative_batch_with_root(events, state_root, self.world.state().time)
     }
 
     pub(super) fn register_authoritative_batch_with_root(
         &mut self,
         events: &[WorldEvent],
         state_root: String,
+        commit_tick: u64,
     ) -> Result<AuthoritativeBatchFinality, ViewerRuntimeLiveServerError> {
-        let commit_tick = self.world.state().time;
         let batch_id = format!(
             "{}-batch-{:020}",
             self.config.world_id, self.next_authoritative_batch_id
@@ -628,12 +628,14 @@ impl ViewerRuntimeLiveServer {
 pub(super) fn compute_runtime_snapshot_hash(
     snapshot: &RuntimeSnapshot,
 ) -> Result<String, ViewerRuntimeLiveServerError> {
-    let bytes = serde_json::to_vec(snapshot).map_err(|err| {
+    // Preserve the exact compact JSON commitment without a second archive-sized buffer.
+    let mut hasher = blake3::Hasher::new();
+    serde_json::to_writer(&mut hasher, snapshot).map_err(|err| {
         ViewerRuntimeLiveServerError::Serde(format!(
             "serialize runtime snapshot hash payload failed: {err}"
         ))
     })?;
-    Ok(blake3_hex(bytes.as_slice()))
+    Ok(hasher.finalize().to_hex().to_string())
 }
 
 fn compute_batch_data_root(events: &[WorldEvent]) -> Result<String, ViewerRuntimeLiveServerError> {

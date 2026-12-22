@@ -71,9 +71,13 @@ impl ViewerRuntimeLiveServer {
                 // No new event, cursor or intent disposition. Preserve the usual
                 // stale binding cleanup without cloning and hydrating a world.
                 let server = &mut *server;
-                server
-                    .llm_sidecar
-                    .clear_stale_local_test_bindings_for_world(&server.world);
+                // The compatibility archive may have drifted on a negotiated
+                // player connection. Only the published roster can remove bindings.
+                if let Some(published) = &server.published_recovery_projection {
+                    server
+                        .llm_sidecar
+                        .clear_stale_local_test_bindings(&published.view.projection().state);
+                }
                 return Ok(false);
             }
             if let (Some(config), Some(view)) =

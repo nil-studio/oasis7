@@ -316,13 +316,17 @@ fn same_height_repair_restores_snapshot_bytes_cursor_and_candidate_root() {
     let view = server.published_verified_service_view().unwrap().clone();
     let prepared =
         PreparedChainLinkedRuntimeUpdate::service_read(None, None, view, Vec::new(), Vec::new());
-    let expected_root = compute_runtime_snapshot_hash(
-        &oasis7_runtime_host::world::new_with_state(
-            prepared.verified_view.projection().state.clone(),
-        )
-        .snapshot(),
+    // Keep the former buffered commitment as an independent oracle for
+    // compatibility frames and persisted rollback receipts.
+    let snapshot = oasis7_runtime_host::world::new_with_state(
+        prepared.verified_view.projection().state.clone(),
     )
-    .unwrap();
+    .snapshot();
+    let expected_root = crate::runtime::blake3_hex(&serde_json::to_vec(&snapshot).unwrap());
+    assert_eq!(
+        compute_runtime_snapshot_hash(&snapshot).unwrap(),
+        expected_root
+    );
 
     // The local world has changed since the read. Compatibility output must
     // describe the current embedded snapshot without acknowledging it.
@@ -644,4 +648,72 @@ fn owner_ack_requires_a_visible_event_in_the_active_publication() {
     server.advance_owner_acknowledged_seq("owner", "a");
     server.last_chain_committed_height -= 1;
     assert_eq!(server.published_owner_ack("owner", "a"), None);
+}
+
+#[test]
+fn service_recipe_delivery_uses_the_binding_from_its_published_batch() {
+    use super::super::super::chain_link::PreparedChainLinkedRuntimeUpdate;
+    let mut server = fixture();
+    let mut source = server.world.clone();
+    source
+        .bind_cognition_runtime("view-world", "branch", 0, None, "pending", 0)
+        .unwrap();
+    let binding = source.current_cognition_runtime_binding().unwrap();
+    let view = public_history::edited_view(&server, |reply| {
+        let execution = &mut reply.version.commit.binding;
+        execution.governing_manifest_ref = binding.runtime_manifest_hash.to_string();
+        execution.finality_ref = oasis7_client_api::world_service::request_digest(
+            "finality",
+            &(
+                binding.finality_epoch,
+                &binding.finality_status,
+                &binding.finality_block_hash,
+            ),
+        )
+        .unwrap();
+        reply.continuation.commit = reply.version.commit.clone();
+        reply.view.runtime_binding = Some(binding.clone());
+        reply.view.events = vec![crate::runtime::WorldEvent {
+            id: 1,
+            time: reply.logical_tick,
+            caused_by: None,
+            body: crate::runtime::WorldEventBody::Domain(
+                crate::runtime::DomainEvent::RecipeCompleted {
+                    committed_recipe_origin: None,
+                    job_id: 7,
+                    requester_agent_id: "a".into(),
+                    factory_id: "factory-smelter".into(),
+                    recipe_id: "recipe.iron-ingot".into(),
+                    accepted_batches: 1,
+                    produce: vec![],
+                    byproducts: vec![],
+                    output_ledger: crate::runtime::MaterialLedgerId::world(),
+                    bottleneck_tags: vec![],
+                    logistics_route_ids: vec![],
+                    logistics_path_ids: vec![],
+                },
+            ),
+        }];
+    });
+    // Install the signed reply as the first publication. Its execution
+    // binding is outside WorldState and cannot be rehydrated from the mirror.
+    server.published_recovery_projection = None;
+    server.verified_world_view = None;
+    server.last_chain_committed_height = 0;
+    let prepared = PreparedChainLinkedRuntimeUpdate::service_read(
+        None,
+        None,
+        view.clone(),
+        view.projection().events.clone(),
+        Vec::new(),
+    );
+    let dispatch = server
+        .apply_chain_linked_runtime_update(prepared, &mut RuntimeLiveSession::new())
+        .unwrap();
+    assert!(dispatch.advanced);
+    assert_eq!(server.llm_sidecar.provider_test_binding(), Some(binding));
+    assert_eq!(
+        server.authoritative_batches.back().unwrap().commit_tick,
+        view.logical_tick()
+    );
 }
