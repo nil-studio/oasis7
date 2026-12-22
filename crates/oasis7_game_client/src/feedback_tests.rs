@@ -79,18 +79,22 @@ fn persisted_acceptance_retains_original_ack_across_restart_and_identity_conflic
             .unwrap_err()
             .contains("read authority")
     );
-    assert!(
-        first
-            .recover_caller_persisted_feedback_ack("foreign-service-feedback")
-            .is_err()
+    assert_game_client_feedback_err(
+        first.recover_caller_persisted_feedback_ack("foreign-service-feedback"),
+        "first .recover_caller_persisted_feedback_ack(\"foreign-service-feedback\")",
     );
-    assert!(first.recover_caller_persisted_feedback_ack("f1").is_err());
-    assert!(
-        first
-            .record_caller_persisted_feedback_acceptance(&accepted_view("f1", 1), 0, "invalid", 0)
-            .is_err()
+    assert_game_client_feedback_err(
+        first.recover_caller_persisted_feedback_ack("f1"),
+        "first.recover_caller_persisted_feedback_ack(\"f1\")",
     );
-    assert!(first.recover_caller_persisted_feedback_ack("f1").is_err());
+    assert_game_client_feedback_err(
+        first.record_caller_persisted_feedback_acceptance(&accepted_view("f1", 1), 0, "invalid", 0),
+        "first .record_caller_persisted_feedback_acceptance(&accepted_view(\"f1\", ",
+    );
+    assert_game_client_feedback_err(
+        first.recover_caller_persisted_feedback_ack("f1"),
+        "first.recover_caller_persisted_feedback_ack(\"f1\")",
+    );
     let original = first
         .record_caller_persisted_feedback_acceptance(&accepted_view("f1", 1), 0, &digest, 0)
         .unwrap();
@@ -108,15 +112,23 @@ fn persisted_acceptance_retains_original_ack_across_restart_and_identity_conflic
             .unwrap(),
         original
     );
-    assert!(
-        restored
-            .record_caller_persisted_feedback_acceptance(&accepted_view("f2", 1), 0, &digest, 0)
-            .is_err()
+    assert_game_client_feedback_err(
+        restored.record_caller_persisted_feedback_acceptance(
+            &accepted_view("f2", 1),
+            0,
+            &digest,
+            0,
+        ),
+        "restored .record_caller_persisted_feedback_acceptance(&accepted_view(\"f2",
     );
-    assert!(
-        restored
-            .record_caller_persisted_feedback_acceptance(&accepted_view("f1", 2), 0, &digest, 0)
-            .is_err()
+    assert_game_client_feedback_err(
+        restored.record_caller_persisted_feedback_acceptance(
+            &accepted_view("f1", 2),
+            0,
+            &digest,
+            0,
+        ),
+        "restored .record_caller_persisted_feedback_acceptance(&accepted_view(\"f1",
     );
     assert_eq!(
         restored
@@ -161,10 +173,9 @@ fn persisted_acceptance_retains_original_ack_across_restart_and_identity_conflic
         later.projection().feedback_history[0].feedback.feedback_seq,
         3
     );
-    assert!(
-        restored
-            .recover_caller_persisted_feedback_ack("f3")
-            .is_err()
+    assert_game_client_feedback_err(
+        restored.recover_caller_persisted_feedback_ack("f3"),
+        "restored .recover_caller_persisted_feedback_ack(\"f3\")",
     );
     let seq = restored
         .feedback_index("local-feedback-sequence", ("session", 1_u64))
@@ -178,10 +189,9 @@ fn persisted_acceptance_retains_original_ack_across_restart_and_identity_conflic
     let path = root.join(name);
     let bytes = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
-    assert!(
-        restored
-            .recover_caller_persisted_feedback_ack("f1")
-            .is_err()
+    assert_game_client_feedback_err(
+        restored.recover_caller_persisted_feedback_ack("f1"),
+        "restored .recover_caller_persisted_feedback_ack(\"f1\")",
     );
     assert!(
         restored
@@ -190,10 +200,9 @@ fn persisted_acceptance_retains_original_ack_across_restart_and_identity_conflic
             .contains("sequence acceptance")
     );
     std::fs::write(&path, b"corrupt").unwrap();
-    assert!(
-        restored
-            .recover_caller_persisted_feedback_ack("f1")
-            .is_err()
+    assert_game_client_feedback_err(
+        restored.recover_caller_persisted_feedback_ack("f1"),
+        "restored .recover_caller_persisted_feedback_ack(\"f1\")",
     );
     std::fs::remove_file(&path).unwrap();
     let directory = oasis7_client_storage::private_storage::open_root(&root).unwrap();
@@ -247,9 +256,22 @@ fn scoped_feedback_projection_rejects_invalid_metadata_and_identity_collisions()
             }
             _ => unreachable!(),
         }
-        assert!(
-            VerifiedTaskWorldView::new(response, &request).is_err(),
-            "{field}"
+        assert_game_client_feedback_err(
+            VerifiedTaskWorldView::new(response, &request),
+            &format!("case {field}"),
         );
     }
+}
+
+fn assert_game_client_feedback_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected game client feedback rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

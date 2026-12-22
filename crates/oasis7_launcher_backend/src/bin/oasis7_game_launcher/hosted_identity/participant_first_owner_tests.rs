@@ -95,20 +95,21 @@ fn only_new_enrollment_records_the_origin_and_rollback_or_policy_changes_cannot_
         start(tx, &entry, config, "a")?;
         Err(reject("rollback"))
     });
-    assert!(result.is_err());
-    assert!(change(store, &entry, &p, Step::Reserve).is_err());
-    assert!(
-        store
-            .transaction(|tx| issue(tx, &entry, &r, None, false))
-            .is_err()
+    assert_participant_first_owner_err(result, "result");
+    assert_participant_first_owner_err(
+        change(store, &entry, &p, Step::Reserve),
+        "change(store, &entry, &p, Step::Reserve)",
+    );
+    assert_participant_first_owner_err(
+        store.transaction(|tx| issue(tx, &entry, &r, None, false)),
+        "store .transaction(|tx| issue(tx, &entry, &r, None, false))",
     );
     store
         .transaction(|tx| start(tx, &entry, config, "a"))
         .unwrap();
-    assert!(
-        store
-            .transaction(|tx| start(tx, &entry, config, "a"))
-            .is_err()
+    assert_participant_first_owner_err(
+        store.transaction(|tx| start(tx, &entry, config, "a")),
+        "store .transaction(|tx| start(tx, &entry, config, \"a\"))",
     );
     assert_eq!(
         store
@@ -150,18 +151,15 @@ fn only_new_enrollment_records_the_origin_and_rollback_or_policy_changes_cannot_
             None,
             "{field}"
         );
-        assert!(
-            store
-                .transaction(|tx| transition(tx, &changed, &ns, account, &p, Step::Reserve))
-                .is_err(),
-            "{field}"
+        assert_participant_first_owner_err(
+            store.transaction(|tx| transition(tx, &changed, &ns, account, &p, Step::Reserve)),
+            &format!("case {field}"),
         );
     }
     entry.first_owner_generation = None;
-    assert!(
-        store
-            .transaction(|tx| issue(tx, &entry, &r, None, false))
-            .is_err()
+    assert_participant_first_owner_err(
+        store.transaction(|tx| issue(tx, &entry, &r, None, false)),
+        "store .transaction(|tx| issue(tx, &entry, &r, None, false))",
     );
     // An old, unprotected account still follows the existing disabled path.
     let mut other = r;
@@ -225,23 +223,27 @@ fn two_connections_can_only_reserve_once_and_the_original_applicant_controls_can
         ..winner.clone()
     };
     for step in [Step::Reserve, Step::Resume, Step::Cancel] {
-        assert!(change(store, &entry, &impostor, step).is_err());
+        assert_participant_first_owner_err(
+            change(store, &entry, &impostor, step),
+            "change(store, &entry, &impostor, step)",
+        );
     }
-    assert!(
-        store
-            .transaction(|tx| issue(tx, &entry, &registration(&winner), Some(&impostor), false))
-            .is_err()
+    assert_participant_first_owner_err(
+        store.transaction(|tx| issue(tx, &entry, &registration(&winner), Some(&impostor), false)),
+        "store .transaction(|tx| issue(tx, &entry, &registration(&winner), Some(&",
     );
     assert_eq!(change(store, &entry, &winner, Step::Cancel).unwrap(), 2);
     for step in [Step::Reserve, Step::Resume, Step::Cancel] {
-        assert!(change(store, &entry, &winner, step).is_err());
+        assert_participant_first_owner_err(
+            change(store, &entry, &winner, step),
+            "change(store, &entry, &winner, step)",
+        );
     }
-    assert!(
-        store
-            .transaction(|tx| issue(tx, &entry, &registration(&winner), Some(&winner), false))
-            .is_err()
+    assert_participant_first_owner_err(
+        store.transaction(|tx| issue(tx, &entry, &registration(&winner), Some(&winner), false)),
+        "store .transaction(|tx| issue(tx, &entry, &registration(&winner), Some(&",
     );
-    assert!(
+    assert_participant_first_owner_err(
         change(
             store,
             &entry,
@@ -249,9 +251,9 @@ fn two_connections_can_only_reserve_once_and_the_original_applicant_controls_can
                 generation: 2,
                 ..winner
             },
-            Step::Reserve
-        )
-        .is_err()
+            Step::Reserve,
+        ),
+        "change( store, &entry, &Proof { generation: 2, ..winner }, Step::Reserve",
     );
     assert_eq!(
         change(
@@ -279,10 +281,9 @@ fn issuance_and_original_commit_together_and_only_the_same_original_can_be_reiss
     store
         .transaction(|tx| start(tx, &entry, config, "a"))
         .unwrap();
-    assert!(
-        store
-            .transaction(|tx| issue(tx, &entry, &r, Some(&p), false))
-            .is_err()
+    assert_participant_first_owner_err(
+        store.transaction(|tx| issue(tx, &entry, &r, Some(&p), false)),
+        "store .transaction(|tx| issue(tx, &entry, &r, Some(&p), false))",
     );
     change(store, &entry, &p, Step::Reserve).unwrap();
     let result: Result<(), _> = store.transaction(|tx| {
@@ -303,34 +304,33 @@ fn issuance_and_original_commit_together_and_only_the_same_original_can_be_reiss
         .transaction(|tx| issue(tx, &entry, &r, Some(&p), false))
         .unwrap();
     for step in [Step::Resume, Step::Cancel, Step::Reserve] {
-        assert!(change(store, &entry, &p, step).is_err());
+        assert_participant_first_owner_err(
+            change(store, &entry, &p, step),
+            "change(store, &entry, &p, step)",
+        );
     }
     let mut altered = r.clone();
     altered.owner_public_key = hex::encode([21; 32]);
-    assert!(
-        store
-            .transaction(|tx| issue(tx, &entry, &altered, Some(&p), false))
-            .is_err()
+    assert_participant_first_owner_err(
+        store.transaction(|tx| issue(tx, &entry, &altered, Some(&p), false)),
+        "store .transaction(|tx| issue(tx, &entry, &altered, Some(&p), false))",
     );
     let another = registration(&proof(2));
-    assert!(
-        store
-            .transaction(|tx| issue(tx, &entry, &another, Some(&p), false))
-            .is_err()
+    assert_participant_first_owner_err(
+        store.transaction(|tx| issue(tx, &entry, &another, Some(&p), false)),
+        "store .transaction(|tx| issue(tx, &entry, &another, Some(&p), false))",
     );
-    assert!(
-        store
-            .transaction(|tx| issue(tx, &entry, &another, None, false))
-            .is_err()
+    assert_participant_first_owner_err(
+        store.transaction(|tx| issue(tx, &entry, &another, None, false)),
+        "store .transaction(|tx| issue(tx, &entry, &another, None, false))",
     );
     store
         .transaction(|tx| issue(tx, &entry, &another, None, true))
         .unwrap();
     entry.first_owner_generation = None;
-    assert!(
-        store
-            .transaction(|tx| issue(tx, &entry, &r, None, false))
-            .is_err()
+    assert_participant_first_owner_err(
+        store.transaction(|tx| issue(tx, &entry, &r, None, false)),
+        "store .transaction(|tx| issue(tx, &entry, &r, None, false))",
     );
 }
 
@@ -379,7 +379,10 @@ fn pre_index_and_ambiguous_originals_block_reservation_even_without_a_hint() {
                 Ok(())
             })
             .unwrap();
-        assert!(change(store, &entry, &proof(3), Step::Reserve).is_err());
+        assert_participant_first_owner_err(
+            change(store, &entry, &proof(3), Step::Reserve),
+            "change(store, &entry, &proof(3), Step::Reserve)",
+        );
         store
             .transaction(|tx| issue(tx, &entry, &r, None, true))
             .unwrap();
@@ -495,5 +498,21 @@ fn simultaneous_cancellation_and_completion_have_one_durable_outcome() {
             Ok(())
         })
         .unwrap();
-    assert!(change(&mut store, &entry, &p, Step::Reserve).is_err());
+    assert_participant_first_owner_err(
+        change(&mut store, &entry, &p, Step::Reserve),
+        "change(&mut store, &entry, &p, Step::Reserve)",
+    );
+}
+
+fn assert_participant_first_owner_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected participant first owner rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

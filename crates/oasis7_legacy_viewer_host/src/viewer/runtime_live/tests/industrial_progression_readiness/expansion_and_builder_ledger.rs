@@ -157,24 +157,24 @@ fn runtime_gameplay_action_unlocks_first_expansion_tradeoff_after_scale_out() {
 #[test]
 fn runtime_gameplay_actions_gate_assembler_build_on_complete_authoritative_builder_ledger() {
     let _guard = lock_test_llm_env();
-    for (seed, structural_frames, expect_enabled) in [(35, 8, true), (36, 0, false)] {
-        let (mut server, agent_id, public_key, private_key) =
-            setup_runtime_industrial_gameplay_session(seed);
-        build_first_smelter_via_gameplay_action(
-            &mut server,
-            agent_id.as_str(),
-            public_key.as_str(),
-            private_key.as_str(),
-            seed as u64,
-        );
-        settle_one_smelter_iron_ingot_job(
-            &mut server,
-            agent_id.as_str(),
-            public_key.as_str(),
-            private_key.as_str(),
-            (seed + 1) as u64,
-        );
-        let agent_ledger = crate::runtime::MaterialLedgerId::agent(agent_id.as_str());
+    let (mut server, agent_id, public_key, private_key) =
+        setup_runtime_industrial_gameplay_session(35);
+    build_first_smelter_via_gameplay_action(
+        &mut server,
+        agent_id.as_str(),
+        public_key.as_str(),
+        private_key.as_str(),
+        35,
+    );
+    settle_one_smelter_iron_ingot_job(
+        &mut server,
+        agent_id.as_str(),
+        public_key.as_str(),
+        private_key.as_str(),
+        36,
+    );
+    let agent_ledger = crate::runtime::MaterialLedgerId::agent(agent_id.as_str());
+    for (structural_frames, expect_enabled) in [(8, true), (0, false)] {
         for (material, amount) in [
             ("iron_ingot", 10),
             ("copper_wire", 8),
