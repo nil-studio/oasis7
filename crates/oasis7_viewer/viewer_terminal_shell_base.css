@@ -813,8 +813,9 @@ body {
   html[data-viewer-active-route="targets"] .secondary-viewer-nav,
   html[data-viewer-active-route="command"] .secondary-viewer-nav {
     opacity: 0;
+    visibility: hidden;
     pointer-events: none;
-    transition: opacity 0.15s ease;
+    transition: opacity 0.15s ease, visibility 0.15s ease;
   }
 }
 
