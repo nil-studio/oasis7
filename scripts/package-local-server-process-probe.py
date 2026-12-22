@@ -2,11 +2,12 @@
 """Local-server lifecycle probe for an already built Linux/macOS bundle.
 
 Use digests from independently verified candidate evidence. Supplying a
-Launcher digest additionally exercises its default provisioned local stack.
-This does not qualify the indexed gateway, or Stage S1 acceptance.
+Launcher and worker digest pair also exercises Linux local gateway enrollment
+and HTTPS restart. This does not qualify a signed gameplay transaction.
 """
 import argparse
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -15,10 +16,11 @@ from secrets import token_hex
 import selectors
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from time import monotonic, sleep
 
 
@@ -129,41 +131,13 @@ def shutdown(process):
     require(process.wait(timeout=STOP_TIMEOUT) == 0, 'stdin EOF did not stop local server cleanly')
 
 
-def launcher_environment(world, keys, placeholder_port):
-    with (world / 'private/viewer.env').open('rb') as private:
-        raw = private.read(8193)
-    require(len(raw) <= 8192, 'preview viewer environment too large')
-    expected = {
-        'OASIS7_WORLD_SERVICE_ENDPOINT',
-        'OASIS7_WORLD_SERVICE_PUBLIC_KEY',
-        'OASIS7_WORLD_SERVICE_WORLD_ID',
-        'OASIS7_WORLD_SERVICE_GENESIS_DIGEST',
-        'OASIS7_WORLD_SERVICE_SCOPE',
-        'OASIS7_WORLD_SERVICE_READ_PRIVATE_KEY',
-    }
-    env = {}
-    for line in raw.decode('utf-8').splitlines():
-        name, separator, value = line.partition('=')
-        require(separator and value and name in expected and name not in env,
-                'invalid preview viewer environment')
-        env[name] = value
-    require(env.keys() == expected, 'incomplete preview viewer environment')
-    env.update({
+def launcher_environment(world):
+    return {
         'PATH': os.defpath,
-        'OASIS7_WORLD_SERVICE_ENDPOINT': f'http://127.0.0.1:{placeholder_port}',
         'OASIS7_LOCAL_WORLD_DIR': str(world),
-        'OASIS7_LOCAL_NODE_CONFIG': str(keys / 'node-keypair.toml'),
+        'OASIS7_LOCAL_NODE_CONFIG': str(world / 'gateway.json'),
         'OASIS7_LOCAL_NODE_ID': WORLD,
-    })
-    return env
-
-
-def unused_loopback_ports(count):
-    with ExitStack() as stack:
-        listeners = [stack.enter_context(socket.socket()) for _ in range(count)]
-        for listener in listeners:
-            listener.bind(('127.0.0.1', 0))
-        return [listener.getsockname()[1] for listener in listeners]
+    }
 
 
 @contextmanager
@@ -186,21 +160,18 @@ def launcher_ready(process, output):
     while monotonic() < deadline:
         raw = os.pread(output.fileno(), LAUNCHER_OUTPUT_LIMIT + 1, 0)
         require(len(raw) <= LAUNCHER_OUTPUT_LIMIT, 'Launcher startup output too large')
-        value = re.search(rb'^- local world: http://127\.0\.0\.1:([1-9][0-9]{0,4})$', raw, re.M)
+        value = re.search(rb'^- URL: https://127\.0\.0\.1:([1-9][0-9]{0,4})/$', raw, re.M)
         server = re.search(rb'^- oasis7_local_server pid: ([1-9][0-9]*)$', raw, re.M)
-        bridge = re.search(rb'^- viewer bridge pid: ([1-9][0-9]*)$', raw, re.M)
-        if b'Launcher stack is ready.' in raw and value and server and bridge:
-            port, server_pid, bridge_pid = (int(item[1]) for item in (value, server, bridge))
-            require(port <= 65535 and server_pid != bridge_pid, 'invalid Launcher ready details')
-            for pid in (server_pid, bridge_pid):
-                parent = subprocess.run(
-                    ['ps', '-o', 'ppid=', '-p', str(pid)],
-                    capture_output=True, check=False, text=True, timeout=STOP_TIMEOUT,
-                )
-                require(parent.returncode == 0 and parent.stdout.strip() == str(process.pid),
-                        'Launcher did not own the reported child')
-            require_listening(process, port)
-            return port, (server_pid, bridge_pid)
+        if b'Launcher stack is ready.' in raw and value and server:
+            port, pid = int(value[1]), int(server[1])
+            require(port <= 65535, 'invalid Launcher ready details')
+            parent = subprocess.run(
+                ['ps', '-o', 'ppid=', '-p', str(pid)],
+                capture_output=True, check=False, text=True, timeout=STOP_TIMEOUT,
+            )
+            require(parent.returncode == 0 and parent.stdout.strip() == str(process.pid),
+                    'Launcher did not own the reported child')
+            return port, (pid,)
         require(process.poll() is None, 'Launcher exited before managed stack ready')
         sleep(0.025)
     raise ValueError('Launcher managed stack ready timeout')
@@ -253,75 +224,128 @@ def require_children_reaped(pids, adopted=False):
     require(not pending, 'Launcher left a managed child after exit')
 
 
-def verify_first_projection(live):
-    with socket.create_connection(('127.0.0.1', live), timeout=10) as conn, conn.makefile('rb') as reader:
-        def send(request):
-            conn.sendall(json.dumps(request).encode() + b'\n')
-        send(dict(type='hello_v2', client='Launcher local probe', version=2, capabilities=[]))
-        hello = read_json(reader.readline(65537))
-        require(hello.get('type') == 'hello_ack' and hello.get('world_id') == WORLD, 'unexpected Viewer world')
-        send(dict(type='subscribe', streams=['snapshot', 'events'], event_kinds=[]))
-        send(dict(type='request_snapshot'))
-        for _ in range(32):
-            message = read_json(reader.readline(8 * 1024 * 1024 + 1))
-            if message.get('type') == 'snapshot' and message.get('snapshot'):
-                require(isinstance(message['snapshot'], dict) and 'runtime_snapshot' in message['snapshot'],
-                        'Viewer omitted the runtime snapshot')
-                return
-        raise ValueError('missing Viewer snapshot')
+def gateway_request(world, port, path, payload=None):
+    context = ssl.create_default_context(cafile=str(world / 'local-ca.pem'))
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    context.set_alpn_protocols(['http/1.1'])
+    conn = http.client.HTTPSConnection('127.0.0.1', port, context=context, timeout=STOP_TIMEOUT)
+    try:
+        conn.connect()
+        require(conn.sock.selected_alpn_protocol() == 'http/1.1', 'missing gateway ALPN')
+        if payload is None:
+            conn.request('GET', path)
+        else:
+            conn.request('POST', path, body=payload,
+                         headers={'Origin': f'https://127.0.0.1:{port}', 'Content-Type': 'text/plain'})
+        response = conn.getresponse()
+        require(response.status == 200, f'gateway rejected {path} ({response.status})')
+        body = response.read(PUBLIC_CONFIG_LIMIT + 1)
+        require(len(body) <= PUBLIC_CONFIG_LIMIT, 'gateway response too large')
+        if payload is None:
+            expected = 'text/html' if path == '/' else 'application/json'
+            require(body and response.headers.get_content_type() == expected
+                    and response.headers.get('Content-Length') == str(len(body))
+                    and not response.headers.get('Content-Encoding'), 'invalid gateway asset')
+        return body
+    finally:
+        conn.close()
 
 
-def probe_launcher(launcher, root, world, keys):
-    placeholder, live, bridge, viewer, other_live, other_bridge, other_viewer = (
-        unused_loopback_ports(7)
-    )
-    env = launcher_environment(world, keys, placeholder)
-    command = [launcher, '--no-open-browser',
-               '--viewer-static-dir', launcher.parent.parent / 'web']
+def enroll(process, world, port):
+    private = world / 'enroll.url'
+    deadline = monotonic() + START_TIMEOUT
+    while not private.exists():
+        require(process.poll() is None and monotonic() < deadline, 'no private enrollment URL')
+        sleep(0.025)
+    require(not private.is_symlink() and private.stat().st_mode & 0o077 == 0, 'public enrollment URL')
+    with private.open('rb') as handle:
+        url = handle.read(256).strip()
+    prefix = f'https://127.0.0.1:{port}/#'.encode()
+    require(url.startswith(prefix) and re.fullmatch(rb'[a-f0-9]{64}', url[len(prefix):]),
+            'unexpected enrollment origin or token')
+    config = read_json(gateway_request(world, port, '/local-config.json'))
+    require(config.get('enroll') is True and config.get('worldId') == WORLD
+            and re.fullmatch(r'[a-f0-9]{64}', str(config.get('servicePublicKey'))),
+            'invalid public enrollment binding')
+    # Generate a fresh probe-only Ed25519 owner. No key or token enters argv.
+    key = subprocess.run(['openssl', 'genpkey', '-algorithm', 'ed25519'],
+                         capture_output=True, check=True, timeout=STOP_TIMEOUT)
+    public = subprocess.run(['openssl', 'pkey', '-pubout', '-outform', 'DER'],
+                            input=key.stdout, capture_output=True, check=True, timeout=STOP_TIMEOUT)
+    require(len(public.stdout) == 44 and public.stdout[:12].hex() == '302a300506032b6570032100',
+            'unexpected owner public key format')
+    owner = public.stdout[12:].hex()
+    gateway_request(world, port, '/local-owner', url[len(prefix):] + b':' + owner.encode())
+    return owner, config['servicePublicKey']
 
-    def start(live_port, bridge_port, viewer_port):
-        return launcher_process(
-            command + ['--live-bind', f'127.0.0.1:{live_port}', '--web-bind',
-                       f'127.0.0.1:{bridge_port}', '--viewer-host', '127.0.0.1',
-                       '--viewer-port', str(viewer_port)],
-            root, env,
-        )
 
-    with start(live, bridge, viewer) as (first, log):
-        port, pids = launcher_ready(first, log)
-        verify_first_projection(live)
-        require(port != placeholder, 'Launcher used the provisioned placeholder port')
-        with start(other_live, other_bridge, other_viewer) as (duplicate, _):
+def probe_launcher(launcher, root, worker):
+    with socket.socket() as listener:
+        listener.bind(('127.0.0.1', 0))
+        port = listener.getsockname()[1]
+    world = root / 'gateway'
+    web = launcher.parent.parent / 'web'
+    require(web.is_dir() and not web.is_symlink(), 'invalid gateway static directory')
+    setup(sys.executable, root, Path(__file__).resolve().with_name('package-provision-local-gateway.py'),
+          '--world-dir', world, '--world-id', WORLD, '--node-id', WORLD, '--worker', worker,
+          '--viewer-static-dir', web, '--bind', f'127.0.0.1:{port}')
+    env = launcher_environment(world)
+
+    def start():
+        return launcher_process([launcher, '--no-open-browser', '--viewer-static-dir', web,
+                                 '--viewer-host', '127.0.0.1', '--viewer-port', str(port)],
+                                root, env)
+
+    def verify(process, output):
+        actual_port, pids = launcher_ready(process, output)
+        require(port == actual_port, 'Launcher opened an unexpected endpoint')
+        gateway_request(world, port, '/')
+        current = read_json(gateway_request(world, port, '/local-config.json'))
+        current_world, _ = identity({'world': current.get('world'),
+                                     'service_public_key': current.get('servicePublicKey')})
+        require((current.get('ownerPublicKey'), current.get('servicePublicKey')) == pins
+                and 'enroll' not in current, 'gateway owner or service pin changed')
+        return current_world, pids
+
+    with start() as (first, log):
+        pins = enroll(first, world, port)
+        expected, pids = verify(first, log)
+        with start() as (duplicate, _):
             require(duplicate.wait(timeout=START_TIMEOUT) == 75,
                     'duplicate Launcher writer did not exit with 75')
-        require_listening(first, port)
+        gateway_request(world, port, '/local-config.json')
         first.terminate()
         require(first.wait(timeout=STOP_TIMEOUT) == 0, 'Launcher did not stop cleanly')
         require_children_reaped(pids)
 
     with adopted_child_reaper() as adopted:
-        with start(live, bridge, viewer) as (second, log):
-            _, pids = launcher_ready(second, log)
-            verify_first_projection(live)
+        with start() as (second, log):
+            current, pids = verify(second, log)
+            require(current == expected, 'gateway identity changed after restart')
             second.kill()
             require(second.wait(timeout=STOP_TIMEOUT) == -signal.SIGKILL,
                     'could not verify abrupt Launcher death')
             require_children_reaped(pids, adopted)
 
-    with start(live, bridge, viewer) as (reopened, log):
-        _, pids = launcher_ready(reopened, log)
-        verify_first_projection(live)
+    with start() as (reopened, log):
+        current, pids = verify(reopened, log)
+        require(current == expected, 'gateway identity changed after parent death')
         reopened.terminate()
         require(reopened.wait(timeout=STOP_TIMEOUT) == 0, 'reopened Launcher did not stop cleanly')
         require_children_reaped(pids)
 
 
-def probe(directory, server_digest, chain_digest, launcher_digest=None):
+def probe(directory, server_digest, chain_digest, launcher_digest=None, worker_digest=None):
     require(sys.platform in ('linux', 'darwin'), 'probe requires a native Linux/macOS bundle')
     directory = directory.resolve(strict=True) / 'bin'
     require(directory.is_dir() and not directory.is_symlink(), 'bundle bin directory is missing or linked')
     server = checked_member(directory, 'oasis7_local_server', server_digest)
     chain = checked_member(directory, 'oasis7_chain_runtime', chain_digest)
+    require((launcher_digest is None) == (worker_digest is None),
+            'provide both Launcher and worker SHA-256 digests')
+    require(launcher_digest is None or sys.platform == 'linux', 'managed gateway requires Linux')
+    worker = (checked_member(directory, 'oasis7-wasm-worker', worker_digest)
+              if worker_digest is not None else None)
     launcher = (checked_member(directory, 'oasis7_game_launcher', launcher_digest)
                 if launcher_digest is not None else None)
     with tempfile.TemporaryDirectory(prefix='oasis7-bundle-local-') as temporary:
@@ -337,7 +361,7 @@ def probe(directory, server_digest, chain_digest, launcher_digest=None):
             config = public.read(PUBLIC_CONFIG_LIMIT + 1)
         require(len(config) <= PUBLIC_CONFIG_LIMIT, 'preview public config too large')
         expected = identity(read_json(config))
-        command = [server, '--profile=local', '--world-dir', world, '--world-id', WORLD,
+        command = [server, '--profile=node', '--world-dir', world, '--world-id', WORLD,
                    '--node-id', WORLD, '--node-config', keys / 'node-keypair.toml']
         foreground = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         with child(command, root, **foreground) as first:
@@ -352,7 +376,7 @@ def probe(directory, server_digest, chain_digest, launcher_digest=None):
             require_ready(reopened, expected)
             shutdown(reopened)
         if launcher is not None:
-            probe_launcher(launcher, root, world, keys)
+            probe_launcher(launcher, root, worker)
     receipt = {
         'scope': 'bundle-local-server-lifecycle-only',
         'platform': sys.platform,
@@ -370,7 +394,8 @@ def probe(directory, server_digest, chain_digest, launcher_digest=None):
             'launcher_duplicate_writer_exit': 75,
             'launcher_children_reaped_after_signal_and_parent_death': True,
             'launcher_reopened_after_parent_death': True,
-            'launcher_verified_live_snapshots': 3,
+            'worker_sha256': worker_digest,
+            'launcher_verified_tls_gateway_bindings': 3,
         })
     return receipt
 
@@ -381,11 +406,12 @@ def main():
     parser.add_argument('--local-server-sha256', required=True)
     parser.add_argument('--chain-runtime-sha256', required=True)
     parser.add_argument('--launcher-sha256', help='also probe the default local Launcher path')
+    parser.add_argument('--worker-sha256', help='verified worker digest for the default Launcher')
     args = parser.parse_args()
     try:
         receipt = probe(args.bundle_dir, args.local_server_sha256, args.chain_runtime_sha256,
-                        args.launcher_sha256)
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                        args.launcher_sha256, args.worker_sha256)
+    except (OSError, ValueError, subprocess.SubprocessError, http.client.HTTPException) as exc:
         parser.exit(1, f'local server probe failed: {exc}\n')
     print(json.dumps(receipt, sort_keys=True))
 

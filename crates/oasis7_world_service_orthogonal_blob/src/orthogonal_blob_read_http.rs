@@ -72,6 +72,8 @@ mod h1_carrier;
 pub(crate) use h1_carrier::{H1Carrier, H1Slot};
 use header_framing::HeaderProgress;
 use origin_match::MAX_ORIGINS;
+#[cfg(target_os = "linux")]
+pub(crate) use request_line::BrowserPath;
 pub(crate) use request_line::{BlobMethod, BlobRoute};
 const HEADER_CHARGE: usize = 24 * 1024;
 /// Same-parent startup admission for configuration and eight complete header/wait slots.
@@ -86,6 +88,7 @@ pub(crate) fn storage(error: BlobError) -> u16 {
     }
 }
 pub(crate) struct Timed<'a> {
+    pub(crate) head_deadline: Option<Instant>,
     pub(crate) socket: &'a mut TcpStream,
     pub(crate) deadline: Instant,
 }
@@ -102,7 +105,10 @@ impl Timed<'_> {
     }
 
     pub(crate) fn remaining(&self) -> io::Result<Duration> {
-        let left = self.deadline.saturating_duration_since(Instant::now());
+        let limit = self
+            .head_deadline
+            .map_or(self.deadline, |head| head.min(self.deadline));
+        let left = limit.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
@@ -476,6 +482,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         let result = (|| {
             socket.set_nonblocking(false)?;
             let mut timed = Timed {
+                head_deadline: None,
                 socket,
                 deadline: Instant::now() + self.timeout,
             };

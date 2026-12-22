@@ -1,28 +1,9 @@
-//! Local WorldService owns persistence. The separate browser bridge is only a client.
+//! Managed local play uses a single child and HTTPS origin.
 use super::*;
-use managed_local_server::{ManagedLocalError, ManagedLocalPin, ManagedLocalServer};
-use oasis7_game_client::{
-    read_projection::WorldReadProjectionV1,
-    remote_world_service::{RemoteWorldServiceReader, WorldServiceClientConfig},
-};
-
+use std::process::Stdio;
 pub(super) const BUSY: &str = "local world is open in another writer";
 const ROOT: &str = "OASIS7_LOCAL_WORLD_DIR";
 const CONFIG: &str = "OASIS7_LOCAL_NODE_CONFIG";
-
-pub(super) enum Writer {
-    Local(ManagedLocalServer),
-    External,
-}
-
-impl Writer {
-    pub(super) fn child(&mut self) -> Option<&mut Child> {
-        match self {
-            Self::Local(server) => Some(server.child_mut()),
-            Self::External => None,
-        }
-    }
-}
 
 pub(super) fn launch_options(args: &[String]) -> Result<CliOptions, String> {
     let provisioned = match (env::var_os(ROOT), env::var_os(CONFIG)) {
@@ -66,6 +47,9 @@ fn route_options(
     }
     let mut options = parse_options(defaults.into_iter().chain(args.iter().map(String::as_str)))?;
     if provisioned {
+        if external_service {
+            return Err("managed local gateway conflicts with external World Service".into());
+        }
         check_options(&options)?;
         options.managed_local = true;
     } else {
@@ -101,17 +85,6 @@ fn compatible_local_options(options: &CliOptions) -> bool {
         && options.provider_lineage_store.is_empty()
 }
 
-pub(super) fn start(options: &CliOptions, trace: &str) -> Result<(Writer, Child), String> {
-    if options.managed_local {
-        return managed(options, trace);
-    }
-    let viewer = runtime_paths::resolve_local_server_binary()?;
-    Ok((
-        Writer::External,
-        spawn_viewer_profile(&viewer, options, trace)?,
-    ))
-}
-
 fn check_options(options: &CliOptions) -> Result<(), String> {
     if !compatible_local_options(options) {
         return Err("managed world requires a dedicated trusted local deployment without external chain, debug or provider bootstrap options".into());
@@ -141,100 +114,143 @@ fn required_path(name: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("set {name} to an absolute path for an initialized local world"))
 }
 
-#[derive(serde::Deserialize)]
-struct PublicPins {
-    world: oasis7_client_api::world_service::WorldIdentity,
-    service_public_key: String,
-}
-
-fn verify_pins(
-    pins: PublicPins,
-    config: &WorldServiceClientConfig,
-    options: &CliOptions,
-) -> Result<ManagedLocalPin, String> {
-    if config.expected_world != pins.world
-        || config.trusted_service_public_key != pins.service_public_key
-        || options
-            .chain_world_id
-            .as_ref()
-            .is_some_and(|id| id != &pins.world.world_id)
-    {
-        return Err("local world does not match configured service identity".into());
+fn event(line: &str) -> Result<bool, String> {
+    match line {
+        "READY" => Ok(false),
+        "ENROLL" => Ok(true),
+        _ => Err("invalid gateway startup response".into()),
     }
-    let mut bytes = [0; 32];
-    hex::decode_to_slice(&pins.service_public_key, &mut bytes)
-        .map_err(|_| "invalid service key encoding")?;
-    let key = ed25519_dalek::VerifyingKey::from_bytes(&bytes).map_err(|_| "invalid service key")?;
-    ManagedLocalPin::new(pins.world, key)
 }
 
-fn managed(options: &CliOptions, trace: &str) -> Result<(Writer, Child), String> {
+pub(super) fn managed(options: &CliOptions) -> Result<(), String> {
     check_options(options)?;
     let root = required_path(ROOT)?;
-    let node = required_path(CONFIG)?;
-    let mut config = WorldServiceClientConfig::from_env()?
-        .ok_or("load the initialized World's private/viewer.env before launching")?;
-    let file = std::fs::File::open(root.join("viewer.public.json"))
-        .map_err(|e| format!("open provisioned local viewer pins: {e}"))?;
-    if file.metadata().map_err(|e| e.to_string())?.len() > 65536 {
-        return Err("oversized local viewer pins".into());
-    }
-    let pins =
-        serde_json::from_reader(file.take(65537)).map_err(|_| "invalid local viewer pins")?;
-    let pin = verify_pins(pins, &config, options)?;
-    let binary = runtime_paths::resolve_local_server_binary()?;
-    let server = ManagedLocalServer::spawn(
-        &binary,
-        &root,
-        &pin,
+    let config = required_path(CONFIG)?;
+    let static_dir = resolve_viewer_static_dir(&options.viewer_static_dir)?;
+    let address = std::net::SocketAddr::new(
         options
-            .chain_node_id
-            .as_deref()
-            .ok_or("set OASIS7_LOCAL_NODE_ID or --chain-node-id to the provisioned node ID")?,
-        &node,
-        Duration::from_secs(60),
-    )
-    .map_err(|e| match e {
-        ManagedLocalError::WriterBusy => BUSY.to_owned(),
-        ManagedLocalError::Startup(reason) => format!("local world startup failed: {reason}"),
-    })?;
-    let agent_scope = config.scope_id.starts_with("agent:");
-    config.endpoint = server.origin.endpoint.clone();
-    // Authenticate the actual listener before opening the browser transport.
-    RemoteWorldServiceReader::<WorldReadProjectionV1>::new(config)
-        .and_then(|client| client.describe())
-        .map_err(|e| format!("authenticate local world: {e}"))?;
-    let mut bridge = viewer_live_command::managed_bridge_command(&binary, options);
-    if agent_scope {
-        bridge.arg("--game-api-read");
+            .viewer_host
+            .parse()
+            .map_err(|_| "invalid gateway IP")?,
+        options.viewer_port,
+    );
+    let mut command = Command::new(runtime_paths::resolve_local_server_binary()?);
+    command
+        .arg("--profile=local")
+        .arg("--world-dir")
+        .arg(&root)
+        .arg("--node-id")
+        .arg(
+            options
+                .chain_node_id
+                .as_deref()
+                .ok_or("missing local node")?,
+        )
+        .arg("--node-config")
+        .arg(config)
+        .arg("--bind")
+        .arg(address.to_string())
+        .arg("--viewer-static-dir")
+        .arg(static_dir)
+        .arg("--managed");
+    if let Some(world) = &options.chain_world_id {
+        command.arg("--world-id").arg(world);
     }
-    // Refuse already occupied ports before probing downstream readiness.
-    let live = TcpListener::bind(&options.live_bind)
-        .map_err(|e| format!("local live bind unavailable: {e}"))?;
-    let web = TcpListener::bind(&options.web_bind)
-        .map_err(|e| format!("local web bind unavailable: {e}"))?;
-    drop((live, web));
-    let child = bridge
-        .stdin(process::Stdio::piped())
-        .env(TRACE_SESSION_ID_ENV, trace)
-        .env_remove(ROOT)
-        .env_remove(CONFIG)
-        .env("OASIS7_WORLD_SERVICE_ENDPOINT", &server.origin.endpoint)
-        .env(
-            "OASIS7_WORLD_SERVICE_WORLD_ID",
-            &server.origin.world.world_id,
-        )
-        .env(
-            "OASIS7_WORLD_SERVICE_GENESIS_DIGEST",
-            &server.origin.world.genesis_digest,
-        )
-        .env(
-            "OASIS7_WORLD_SERVICE_PUBLIC_KEY",
-            hex::encode(server.origin.service_public_key),
-        )
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("start authenticated viewer bridge: {e}"))?;
-    Ok((Writer::Local(server), child))
+        .map_err(|e| format!("launch gateway: {e}"))?;
+    let result = supervise(&mut child, options, &format!("https://{address}/"), &root);
+    drop(child.stdin.take());
+    let until = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < until && matches!(child.try_wait(), Ok(None)) {
+        thread::sleep(Duration::from_millis(50));
+    }
+    terminate_child(&mut child);
+    result
+}
+
+fn supervise(
+    child: &mut Child,
+    options: &CliOptions,
+    url: &str,
+    root: &Path,
+) -> Result<(), String> {
+    let mut pipe = BufReader::new(child.stdout.take().ok_or("missing gateway startup pipe")?);
+    let (send, recv) = mpsc::sync_channel(2);
+    thread::Builder::new()
+        .name("gateway-startup".into())
+        .spawn(move || {
+            for _ in 0..2 {
+                let mut line = String::new();
+                if !matches!(pipe.by_ref().take(128).read_line(&mut line), Ok(1..=127))
+                    || !line.ends_with('\n')
+                {
+                    break;
+                }
+                if send.send(line).is_err() {
+                    break;
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    let mut enrolling = false;
+    let mut ready = false;
+    let mut deadline = Instant::now() + Duration::from_secs(90);
+    while !TERMINATION_REQUESTED.load(Ordering::SeqCst) {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            if status.code() == Some(75) {
+                return Err(BUSY.into());
+            }
+            return Err(format!("local gateway exited: {status}"));
+        }
+        if ready {
+            thread::sleep(Duration::from_millis(200));
+            continue;
+        }
+        if Instant::now() >= deadline {
+            return Err("gateway startup timed out".into());
+        }
+        let line = match recv.recv_timeout(Duration::from_millis(100)) {
+            Ok(line) => line,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(_) => {
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+        };
+        match event(line.trim_end_matches('\n'))? {
+            true if !enrolling => {
+                enrolling = true;
+                deadline = Instant::now() + Duration::from_secs(360);
+                // Keep the fragment out of argv and process logs.
+                let page = root.join("enroll.html");
+                if !options.open_browser
+                    || page.to_str().is_none_or(|path| open_browser(path).is_err())
+                {
+                    println!(
+                        "Open the private enrollment URL in {}",
+                        root.join("enroll.url").display()
+                    );
+                }
+            }
+            true => return Err("unexpected repeated enrollment".into()),
+            false => {
+                ready = true;
+                println!("Launcher stack is ready.");
+                println!("- URL: {url}");
+                println!("- oasis7_local_server pid: {}", child.id());
+                if options.open_browser
+                    && !enrolling
+                    && let Err(e) = open_browser(url)
+                {
+                    eprintln!("open gateway page: {e}");
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -313,17 +329,6 @@ mod tests {
     fn managed_client_has_no_writer_or_bootstrap_arguments() {
         let options = local();
         check_options(&options).unwrap();
-        let command =
-            viewer_live_command::managed_bridge_command(Path::new("oasis7_local_server"), &options);
-        let args: Vec<_> = command
-            .get_args()
-            .map(|arg| arg.to_str().unwrap())
-            .collect();
-        assert_eq!(args[0], "--profile=viewer-bridge");
-        assert!(args.contains(&"--web-bind") && args.contains(&"--bind"));
-        assert!(!args.iter().any(|arg| arg == &"--chain-status-bind"
-            || arg.contains("world-dir")
-            || arg.contains("node-config")));
         for invalid in [
             CliOptions {
                 disable_managed_local: true,
@@ -351,34 +356,11 @@ mod tests {
     }
 
     #[test]
-    fn provisioned_pins_must_match_independent_viewer_and_requested_world() {
-        use oasis7_client_api::world_service::WorldIdentity;
-        let key = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
-        let pins = || PublicPins {
-            world: WorldIdentity {
-                world_id: "local".into(),
-                genesis_digest: "genesis".into(),
-            },
-            service_public_key: hex::encode(key.verifying_key().to_bytes()),
-        };
-        let mut config = WorldServiceClientConfig {
-            expected_world: pins().world,
-            trusted_service_public_key: pins().service_public_key,
-            formal_read_trust: None,
-            endpoint: "http://127.0.0.1:1".into(),
-            scope_id: "public".into(),
-            read_private_key_hex: "03".repeat(32),
-            timeout: Duration::from_secs(1),
-            max_response_bytes: 4096,
-        };
-        verify_pins(pins(), &config, &local()).unwrap();
-        let mut other = local();
-        other.chain_world_id = Some("other".into());
-        assert!(verify_pins(pins(), &config, &other).is_err());
-        config.expected_world.genesis_digest.push('x');
-        assert!(verify_pins(pins(), &config, &local()).is_err());
-        config.expected_world = pins().world;
-        config.trusted_service_public_key = "00".repeat(32);
-        assert!(verify_pins(pins(), &config, &local()).is_err());
+    fn managed_rejects_other_authority_and_malformed_enrollment() {
+        assert!(route_options(&[], true, Some("local".into()), true).is_err());
+        assert!(event("READY http://elsewhere").is_err());
+        assert!(event("ENROLL bad").is_err());
+        assert!(!event("READY").unwrap());
+        assert!(event("ENROLL").unwrap());
     }
 }

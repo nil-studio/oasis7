@@ -1,7 +1,7 @@
 //! Reopen the real five-frame writer, including a registration and revocation.
 use super::*;
 use crate::stage_s1_intent_classification::factory_runtime::{
-    FactoryHost, local_gateway::LocalGateway,
+    FactoryHost, local_gateway::LocalGateway, local_runtime::assets,
 };
 use oasis7_runtime::stage_s1_batch::FactoryProfile;
 
@@ -31,17 +31,21 @@ pub(in super::super) fn verify_reopened<'worker, C: FnMut() -> bool>(
         vec![b"h2".to_vec(), b"http/1.1".to_vec()],
     )
     .unwrap();
+    let available = work.frames;
+    let (verified, _reservation) = assets::collect(host, work, profile().original, ctx).unwrap();
+    assert_eq!(available - work.frames, 5);
+    assert_eq!(verified.checkpoint.commit_tick, 5);
+    assert_eq!(verified.checkpoint.root_digest, root_digest);
+    // The one referenced blueprint expired before admission.
+    assert!(verified.references.is_empty());
+
     let config = || LocalGateway {
+        assets_browser: &[],
         world: &world,
         store: LocalCasStore::new(directory.join("cas")),
         assets: Recovery {
-            checkpoint: RetentionCheckpoint {
-                commit_tick: 5,
-                root_digest,
-            },
-            // This fixture has no live assets. The missing blueprint expired
-            // before admission and therefore acquired no durable reference.
-            references: std::iter::empty::<BlobDescriptor>(),
+            checkpoint: verified.checkpoint,
+            references: verified.references.iter().copied(),
         },
         listener: TcpListener::bind("127.0.0.1:0").unwrap(),
         tls: &tls,

@@ -12,6 +12,11 @@ mod local_server_error;
 #[cfg(not(target_arch = "wasm32"))]
 pub use local_server_error::LocalServerError;
 
+#[cfg(target_os = "linux")]
+pub use stage_s1_intent_classification::factory_runtime::local_runtime::{
+    GatewayError, LocalWorker, StageS1Local, run_stage_s1_local, stage_s1_local_identity,
+};
+
 #[cfg(not(target_arch = "wasm32"))]
 pub mod viewer_demo;
 #[cfg(not(target_arch = "wasm32"))]

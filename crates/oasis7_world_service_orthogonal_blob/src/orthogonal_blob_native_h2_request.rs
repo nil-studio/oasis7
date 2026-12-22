@@ -40,6 +40,8 @@ impl<'io, 'socket> H2Opening<'io, 'socket> {
             });
             Ok(())
         })?;
+        stream.opening.traffic.input.remaining()?;
+        stream.opening.traffic.input.head_deadline = None;
         let staged = fields.finish(expected_authority);
         // Exactly as in H1, retain field-level status for the route handler.
         // A failed head cannot expose even successfully decoded payloads.

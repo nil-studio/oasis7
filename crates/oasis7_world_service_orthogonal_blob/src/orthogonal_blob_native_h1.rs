@@ -64,6 +64,8 @@ impl H1Carrier for NativeH1<'_, '_, '_> {
             return Err(503);
         }
         let (head, payloads) = self.0.read_http_head(origins, true, cors)?;
+        self.0.input.remaining().map_err(|_| 408_u16)?;
+        self.0.input.head_deadline = None;
         if !head.fields.host_matches(self.1) {
             return Err(421);
         }

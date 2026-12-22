@@ -27,7 +27,7 @@ impl Drop for Running {
 fn local_command(root: &Path, key: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_oasis7_local_server"));
     command
-        .args(["--profile=local", "--world-dir"])
+        .args(["--profile=node", "--world-dir"])
         .arg(root)
         .args([
             "--world-id",

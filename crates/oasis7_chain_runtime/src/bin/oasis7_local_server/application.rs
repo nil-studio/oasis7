@@ -38,7 +38,6 @@ struct CliOptions {
     generated_world_dir: Option<PathBuf>,
     provider_lineage_store: Option<PathBuf>,
     provider_backed_bootstrap_authority_paths: Vec<PathBuf>,
-    launcher_bridge: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,24 +73,18 @@ impl Default for CliOptions {
             generated_world_dir: None,
             provider_lineage_store: None,
             provider_backed_bootstrap_authority_paths: Vec::new(),
-            launcher_bridge: false,
         }
     }
 }
 
-pub(crate) fn run_cli(raw_args: &[String], launcher_bridge: bool, command: &str) {
+pub(crate) fn run_cli(raw_args: &[String], command: &str) {
     init_tracing("oasis7_local_server");
     if raw_args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print_help(command);
         return;
     }
 
-    let parsed = if launcher_bridge {
-        launcher_client::parse(raw_args)
-    } else {
-        parse_options(raw_args.iter().map(String::as_str))
-    };
-    let options = match parsed {
+    let options = match parse_options(raw_args.iter().map(String::as_str)) {
         Ok(options) => options,
         Err(err) => {
             error!(error = %err, "failed to parse viewer live options");
@@ -154,20 +147,14 @@ fn run_viewer(options: CliOptions) -> Result<(), LocalServerError> {
             .run()
             .map_err(|err| format!("runtime viewer server exited with error: {err:?}"))
     };
-    if options.launcher_bridge {
-        let web = web.ok_or("launcher viewer bridge requires a web listener")?;
-        launcher_client::run_until_parent_closed(run, web, std::io::stdin())
-    } else {
-        if let Some(web) = web {
-            thread::spawn(move || {
-                if let Err(error) = web() {
-                    warn!(%error, "viewer web bridge exited with error");
-                }
-            });
-        }
-        run()
+    if let Some(web) = web {
+        thread::spawn(move || {
+            if let Err(error) = web() {
+                warn!(%error, "viewer web bridge exited with error");
+            }
+        });
     }
-    .map_err(Into::into)
+    run().map_err(Into::into)
 }
 
 fn viewer_start_error(error: ViewerRuntimeLiveServerError) -> LocalServerError {
@@ -218,7 +205,6 @@ fn initialize_viewer_server(
         config
     };
     let service = ServiceOptions {
-        launcher_bridge: options.launcher_bridge,
         allow_debug_scenario: options.allow_debug_scenario,
         generated_world: config.generated_world_dir.is_some(),
         seeded_debug: options.debug_scenario.is_some(),
@@ -291,9 +277,6 @@ fn load_provider_bootstrap_authorities(
     }
     Ok(config)
 }
-
-#[path = "launcher_client.rs"]
-mod launcher_client;
 
 fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, String> {
     let mut options = CliOptions::default();

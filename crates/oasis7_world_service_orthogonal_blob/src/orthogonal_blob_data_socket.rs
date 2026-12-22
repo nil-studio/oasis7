@@ -12,6 +12,7 @@ pub(crate) struct NativeDataSockets<'a, 'world, C> {
     profile: &'a RingTls13ServerProfile,
     authority: &'a str,
     syntax: PaidHeaderSyntax,
+    assets: crate::browser::Assets<'a>,
 }
 
 impl<'a, 'world, C: CurrentWorld> NativeDataSockets<'a, 'world, C> {
@@ -27,6 +28,7 @@ impl<'a, 'world, C: CurrentWorld> NativeDataSockets<'a, 'world, C> {
             service,
             profile,
             authority,
+            assets: &[],
             syntax: PaidHeaderSyntax::prepare(service.get.provider).map_err(read::storage)?,
         })
     }
@@ -73,6 +75,18 @@ impl<'a, 'world, C: CurrentWorld> NativeDataListener<'a, 'world, C> {
             listener,
             sockets: NativeDataSockets::prepare(service, profile, authority)?,
         })
+    }
+
+    /// Bind an immutable, exact path allow-list to this TLS authority. The
+    /// caller retains ownership of the installation bytes and their budget.
+    /// Empty disables browser serving. A non-empty bundle needs a root page.
+    pub fn with_browser(
+        mut self,
+        assets: &'a [(&'a str, &'a [u8])],
+    ) -> std::result::Result<Self, u16> {
+        crate::browser::validate(assets)?;
+        self.sockets.assets = assets;
+        Ok(self)
     }
 
     /// Preserves the listener's blocking mode. None means an accepted socket
@@ -139,32 +153,49 @@ impl<C: CurrentWorld> AdmittedDataSocket<'_, '_, '_, C> {
         }
         socket.set_nonblocking(false).map_err(|_| 503_u16)?;
         let mut input = Timed {
+            // The local writer dispatches synchronously. Speculative browser
+            // connections must not monopolize it for a full gameplay timeout.
+            // Only authenticated, complete heads may use the remaining time.
+            head_deadline: (!owner.assets.is_empty())
+                .then(|| Instant::now() + Duration::from_millis(750)),
             socket: &mut socket,
             deadline,
         };
-        let traffic = SlotHandshake::start(&mut input, &slot, owner.profile)
-            .and_then(SlotHandshake::finish)
-            .map_err(|error| match error {
-                SlotError::Storage => 503_u16,
-                _ if Instant::now() >= deadline => 408,
-                _ => 400,
-            })?;
-        match traffic.protocol() {
-            NegotiatedHttp::H1 => match resume {
-                Some(sign) => {
-                    owner
-                        .service
-                        .serve_h1_with_controls(traffic, owner.authority, Some(sign))
-                }
-                None => owner.service.serve_h1_data(traffic, owner.authority),
-            },
-            NegotiatedHttp::H2 => owner.service.serve_h2_with_controls(
-                traffic,
-                &owner.syntax,
-                owner.authority,
-                resume,
-            ),
-            NegotiatedHttp::Other => Err(400),
+        let opening_deadline = input.head_deadline.unwrap_or(deadline).min(deadline);
+        {
+            let traffic = SlotHandshake::start(&mut input, &slot, owner.profile)
+                .and_then(SlotHandshake::finish)
+                .map_err(|error| match error {
+                    SlotError::Storage => 503_u16,
+                    _ if Instant::now() >= opening_deadline => 408,
+                    _ => 400,
+                })?;
+            match traffic.protocol() {
+                NegotiatedHttp::H1 => owner.service.serve_h1_with_controls(
+                    traffic,
+                    owner.authority,
+                    resume,
+                    owner.assets,
+                ),
+                NegotiatedHttp::H2 => owner.service.serve_h2_with_controls(
+                    traffic,
+                    &owner.syntax,
+                    owner.authority,
+                    resume,
+                    owner.assets,
+                ),
+                NegotiatedHttp::Other => Err(400),
+            }?;
         }
+        // After close_notify and shutdown(Write), an unread SETTINGS ACK
+        // can make Linux reset a successful response before Chromium reads
+        // the final WASM records. Discard only trailing ciphertext, never
+        // dispatch it. Keep the admission until EOF or either bound.
+        if !owner.assets.is_empty() {
+            input.deadline = deadline.min(Instant::now() + Duration::from_millis(100));
+            let mut tail = input.take(64 * 1024);
+            while let Ok(1..) = tail.read(&mut [0; 256]) {}
+        }
+        Ok(())
     }
 }

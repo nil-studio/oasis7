@@ -211,3 +211,114 @@ fn h2_resume_authenticates_header_original_and_frames_prepaid_large_reply() {
         assert_eq!(f.budget.used(), baseline);
     }
 }
+
+#[test]
+fn browser_assets_use_native_slots_without_dispatching_the_writer() {
+    let f = Storage::with_extra(
+        Fixture::new(),
+        HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
+    );
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = BlobDataHttp::new(
+        &f.provider,
+        &f.current,
+        &signer,
+        hex::encode(signer.verifying_key().to_bytes()),
+        vec!["https://localhost".into(), "https://viewer.example".into()],
+        Duration::from_secs(10),
+    )
+    .unwrap();
+    let (profile, _) =
+        verified_ring_pair_with_server(b"h2", vec![b"h2".to_vec(), b"http/1.1".to_vec()]);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let script = [b'x'; 32769];
+    let assets: crate::browser::Assets<'_> = &[("/", b"page"), ("/client.js", &script)];
+    let endpoint = NativeDataListener::new(listener, &http, &profile, "localhost")
+        .unwrap()
+        .with_browser(assets)
+        .unwrap();
+    let baseline = f.budget.used();
+    // A speculative TCP connection must not consume the full 10s allowance.
+    let idle = TcpStream::connect(addr).unwrap();
+    let started = Instant::now();
+    assert!(endpoint.accept().unwrap().unwrap().serve().is_err());
+    assert!(started.elapsed() < Duration::from_secs(5));
+    drop(idle);
+    for (path, method, field_value, status, expected) in [
+        ("/", "GET", None, 200, b"page".as_slice()),
+        (
+            "/client.js",
+            "GET",
+            Some(("origin", "https://localhost")),
+            200,
+            &script,
+        ),
+        ("/other.js", "GET", None, 404, b""),
+        ("/", "POST", None, 405, b""),
+        (
+            "/",
+            "GET",
+            Some(("origin", "https://viewer.example")),
+            403,
+            b"",
+        ),
+        ("/", "GET", Some(("content-length", "1")), 400, b""),
+        (
+            "/",
+            "GET",
+            Some(("x-oasis7-session-certificate", "aa")),
+            400,
+            b"",
+        ),
+    ] {
+        for protocol in [b"h2".as_slice(), b"http/1.1"] {
+            let request = if protocol == b"h2" {
+                let mut block = vec![if method == "GET" { 0x82 } else { 0x83 }, 0x87];
+                field(&mut block, ":authority", "localhost");
+                field(&mut block, ":path", path);
+                if let Some((name, value)) = field_value {
+                    field(&mut block, name, value);
+                }
+                wire(&block, None)
+            } else {
+                let extra = field_value
+                    .map(|(name, value)| format!("{name}: {value}\r\n"))
+                    .unwrap_or_default();
+                format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\n{extra}\r\n").into_bytes()
+            };
+            let (mut client, mut socket) = handshake(addr, protocol);
+            let admitted = endpoint.accept().unwrap().unwrap();
+            let reply = std::thread::scope(|scope| {
+                let task = scope.spawn(move || {
+                    client.complete_io(&mut socket).unwrap();
+                    send(client, socket, &request)
+                });
+                admitted
+                    .serve_with_controls(|_, _| panic!("browser invoked writer"))
+                    .unwrap();
+                task.join().unwrap()
+            });
+            if protocol == b"h2" {
+                check_reply(&reply, status, expected);
+            } else {
+                assert!(reply.starts_with(format!("HTTP/1.1 {status} ").as_bytes()));
+                let start = reply.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+                assert_eq!(&reply[start..], expected);
+            }
+            if status == 200 {
+                for (name, value) in crate::browser::POLICY {
+                    for needle in [name, value] {
+                        assert!(
+                            reply.windows(needle.len()).any(|w| w == needle.as_bytes()),
+                            "{needle}"
+                        );
+                    }
+                }
+            }
+            assert_eq!(http.active_headers(), 0);
+            assert!(http.returned_header_peaks().iter().all(|&n| n <= 24 * 1024));
+            assert_eq!(f.budget.used(), baseline);
+        }
+    }
+}

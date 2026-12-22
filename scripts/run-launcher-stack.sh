@@ -470,6 +470,7 @@ esac
 WORLD_SERVICE_MODE=unconfigured
 if [[ -n "${OASIS7_LOCAL_WORLD_DIR:-}" || -n "${OASIS7_LOCAL_NODE_CONFIG:-}" ]]; then
   WORLD_SERVICE_MODE=managed
+  SKIP_LLM_PROVIDER_PREFLIGHT=1
 elif [[ -n "${OASIS7_WORLD_SERVICE_ENDPOINT:-}" ]]; then
   WORLD_SERVICE_MODE=external
 elif [[ "$ALLOW_DEBUG_SCENARIO" == 1 ]]; then
@@ -893,24 +894,19 @@ else
   SOURCE_MODE_PROBE_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_llm_provider_probe"
   SOURCE_MODE_LAUNCHER_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_game_launcher"
   SOURCE_MODE_LOCAL_SERVER_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_local_server"
-  SOURCE_BUILD_ARGS=(
-    build
-    -p oasis7_provider_tools
-    -p oasis7_launcher_backend
-    -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host
-    --bin
-    oasis7_llm_provider_probe
-    --bin
-    oasis7_game_launcher
-    --bin
-    oasis7_local_server
-  )
+  SOURCE_BUILD_ARGS=(build -p oasis7_launcher_backend -p oasis7_chain_runtime
+    --bin oasis7_game_launcher --bin oasis7_local_server)
+  if [[ "$WORLD_SERVICE_MODE" == managed ]]; then
+    SOURCE_BUILD_ARGS+=(-p oasis7_wasm_executor --features oasis7_wasm_executor/wasmtime --bin oasis7-wasm-worker)
+  else
+    SOURCE_BUILD_ARGS+=(-p oasis7_provider_tools --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_llm_provider_probe)
+  fi
   if [[ "${OASIS7_RUN_LAUNCHER_STACK_SKIP_SOURCE_BUILD:-0}" == "1" ]]; then
     echo "warning: skipping source-mode cargo build; using existing binaries from $SOURCE_MODE_TARGET_DIR" >&2
   else
     oasis7_cargo_dev "${SOURCE_BUILD_ARGS[@]}"
   fi
-  [[ -x "$SOURCE_MODE_PROBE_BIN" ]] || { echo "error: built probe binary missing: $SOURCE_MODE_PROBE_BIN" >&2; exit 1; }
+  [[ "$WORLD_SERVICE_MODE" == managed || -x "$SOURCE_MODE_PROBE_BIN" ]] || { echo "error: built probe binary missing: $SOURCE_MODE_PROBE_BIN" >&2; exit 1; }
   [[ -x "$SOURCE_MODE_LAUNCHER_BIN" ]] || { echo "error: built launcher binary missing: $SOURCE_MODE_LAUNCHER_BIN" >&2; exit 1; }
   [[ -x "$SOURCE_MODE_LOCAL_SERVER_BIN" ]] || { echo "error: built viewer live binary missing: $SOURCE_MODE_LOCAL_SERVER_BIN" >&2; exit 1; }
   if [[ "$SKIP_LLM_PROVIDER_PREFLIGHT" != "1" ]]; then
@@ -938,40 +934,66 @@ run-viewer-web.sh no longer runs as a standalone process in this stack.
 web viewer is served by oasis7_game_launcher built-in static server.
 INFO
 
+set_launcher_urls() {
+  if [[ "$WORLD_SERVICE_MODE" == managed ]]; then
+    LIVE_BIND_ADDR=""
+    WEB_BRIDGE_ADDR=""
+    GATEWAY_HOST="$VIEWER_HOST"
+    if [[ "$GATEWAY_HOST" == "::1" ]]; then GATEWAY_HOST="[::1]"; fi
+    GAME_URL="https://${GATEWAY_HOST}:${VIEWER_PORT}/"
+    VIEWER_URL_ZH="$GAME_URL"
+    VIEWER_URL_EN="$GAME_URL"
+    return
+  fi
+  URL_VIEWER_HOST="$VIEWER_HOST"
+  if [[ "$URL_VIEWER_HOST" == "0.0.0.0" ]]; then
+    URL_VIEWER_HOST="127.0.0.1"
+  fi
+  URL_WS_HOST="$WEB_BRIDGE_HOST"
+  if [[ "$URL_WS_HOST" == "0.0.0.0" ]]; then
+    URL_WS_HOST="127.0.0.1"
+  fi
+
+  GAME_URL="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=zh"
+  VIEWER_URL_ZH="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?render_mode=viewer&ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=zh"
+  VIEWER_URL_EN="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?render_mode=viewer&ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=en"
+}
+
+set_launcher_urls
 write_session_meta 0
 
-if ! wait_for_http_ready "http://${VIEWER_HOST}:${VIEWER_PORT}/" 180 "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
-  if ensure_launcher_alive "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
-    echo "error: viewer HTTP did not become ready in time" >&2
-  else
-    echo "error: launcher exited before viewer HTTP became ready" >&2
+if [[ "$WORLD_SERVICE_MODE" == managed ]]; then
+  echo "Managed HTTPS gateway: $GAME_URL" >"$WEB_LOG"
+  echo "First launch: open the private link in ${OASIS7_LOCAL_WORLD_DIR:?}/enroll.url when it appears." >&2
+  deadline=$((SECONDS+370))
+  until grep -Fxq -- "- URL: $GAME_URL" "$WORLD_LOG"; do
+    if (( SECONDS >= deadline )) || ! ensure_launcher_alive "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
+      tail_logs_on_error
+      exit 1
+    fi
+    sleep 0.2
+  done
+else
+  if ! wait_for_http_ready "http://${VIEWER_HOST}:${VIEWER_PORT}/" 180 "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
+    if ensure_launcher_alive "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
+      echo "error: viewer HTTP did not become ready in time" >&2
+    else
+      echo "error: launcher exited before viewer HTTP became ready" >&2
+    fi
+    tail_logs_on_error
+    exit 1
   fi
-  tail_logs_on_error
-  exit 1
-fi
 
-if ! wait_for_tcp_listener_ready "$WEB_BRIDGE_PORT" 60 "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
-  if ensure_launcher_alive "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
-    echo "error: web bridge port ${WEB_BRIDGE_PORT} did not become ready in time" >&2
-  else
-    echo "error: launcher exited before web bridge port ${WEB_BRIDGE_PORT} became ready" >&2
+  if ! wait_for_tcp_listener_ready "$WEB_BRIDGE_PORT" 60 "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
+    if ensure_launcher_alive "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
+      echo "error: web bridge port ${WEB_BRIDGE_PORT} did not become ready in time" >&2
+    else
+      echo "error: launcher exited before web bridge port ${WEB_BRIDGE_PORT} became ready" >&2
+    fi
+    tail_logs_on_error
+    exit 1
   fi
-  tail_logs_on_error
-  exit 1
 fi
-
-URL_VIEWER_HOST="$VIEWER_HOST"
-if [[ "$URL_VIEWER_HOST" == "0.0.0.0" ]]; then
-  URL_VIEWER_HOST="127.0.0.1"
-fi
-URL_WS_HOST="$WEB_BRIDGE_HOST"
-if [[ "$URL_WS_HOST" == "0.0.0.0" ]]; then
-  URL_WS_HOST="127.0.0.1"
-fi
-
-GAME_URL="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=zh"
-VIEWER_URL_ZH="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?render_mode=viewer&ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=zh"
-VIEWER_URL_EN="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?render_mode=viewer&ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=en"
 
 write_session_meta 1
 
@@ -1025,7 +1047,6 @@ agent-browser example:
   export AB_SESSION
   agent-browser --session "\$AB_SESSION" --headed open "\$GAME_URL"
   agent-browser --session "\$AB_SESSION" wait --load domcontentloaded
-  agent-browser --session "\$AB_SESSION" wait --fn "typeof window.__AW_TEST__ === 'object'"
   agent-browser --session "\$AB_SESSION" session info --json
   agent-browser --session "\$AB_SESSION" close
 

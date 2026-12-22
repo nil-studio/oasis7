@@ -264,7 +264,7 @@ class Ownership(unittest.TestCase):
         bootstrap = (viewer / 'world_service_bootstrap.rs').read_text()
         for host_type in ('oasis7_legacy_viewer_host', 'ViewerRuntimeLiveServer', 'CliOptions'):
             self.assertNotIn(host_type, bootstrap)
-        startup = (viewer / 'application.rs').read_text() + (viewer / 'launcher_client.rs').read_text() + bootstrap
+        startup = (viewer / 'application.rs').read_text() + bootstrap
         for config in ('WorldServiceClientConfig', 'WorldServiceAgentSignerConfig'):
             self.assertEqual(startup.count(config + '::from_env()'), 1)
             self.assertIn(config + '::from_env()', bootstrap)

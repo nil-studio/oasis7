@@ -1,4 +1,4 @@
-//! Native service preflight shared by the Viewer and Launcher bridge.
+//! Native service preflight shared by the hosted and diagnostic Viewer.
 use oasis7_game_client::read_projection::WorldReadProjectionV1;
 use oasis7_game_client::remote_world_service::{
     RemoteWorldServiceReader, WorldServiceAgentSignerConfig, WorldServiceClientConfig,
@@ -14,7 +14,6 @@ pub struct Service {
 
 #[derive(Default)]
 pub struct ServiceOptions {
-    pub launcher_bridge: bool,
     pub allow_debug_scenario: bool,
     pub generated_world: bool,
     pub seeded_debug: bool,
@@ -24,9 +23,6 @@ pub struct ServiceOptions {
 impl ServiceOptions {
     pub fn load(&self) -> Result<Option<Service>, String> {
         let service = WorldServiceClientConfig::from_env()?;
-        if self.launcher_bridge {
-            validate_endpoint(service.as_ref().map(|config| config.endpoint.as_str()))?;
-        }
         self.configure(service, WorldServiceAgentSignerConfig::from_env()?)
     }
 
@@ -84,24 +80,6 @@ pub(super) fn parse_socket_addr(raw: &str, label: &str) -> Result<std::net::Sock
         .map_err(|_| format!("{label} must be in <host:port> format"))
 }
 
-pub(super) fn loopback(value: &str, label: &str) -> Result<(), String> {
-    let address = parse_socket_addr(value, label)?;
-    if !address.ip().is_loopback() || address.port() == 0 {
-        return Err(format!("{label} requires a loopback IP and a nonzero port"));
-    }
-    Ok(())
-}
-
-fn validate_endpoint(endpoint: Option<&str>) -> Result<(), String> {
-    let endpoint =
-        endpoint.ok_or("viewer bridge requires authenticated World Service configuration")?;
-    let address = endpoint
-        .strip_prefix("http://")
-        .or_else(|| endpoint.strip_prefix("https://"))
-        .ok_or("viewer bridge requires a local HTTP or HTTPS origin")?;
-    loopback(address, "World Service origin")
-}
-
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
@@ -121,25 +99,6 @@ pub(super) mod tests {
             read_private_key_hex: hex::encode([7; 32]),
             timeout: Duration::from_secs(1),
             max_response_bytes: 4096,
-        }
-    }
-
-    #[test]
-    fn launcher_viewer_requires_exact_loopback_origin() {
-        assert!(validate_endpoint(Some("http://127.0.0.1:8012")).is_ok());
-        assert!(validate_endpoint(Some("https://[::1]:8012")).is_ok());
-        for endpoint in [
-            None,
-            Some("http://127.0.0.1:0"),
-            Some("http://127.0.0.1:8012/a"),
-            Some("http://127.0.0.1:8012@192.0.2.1"),
-            Some("http://192.0.2.1:8012"),
-            Some("http://localhost:8012"),
-        ] {
-            assert!(
-                validate_endpoint(endpoint).is_err(),
-                "accepted {endpoint:?}"
-            );
         }
     }
 

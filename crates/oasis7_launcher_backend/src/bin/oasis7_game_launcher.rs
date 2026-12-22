@@ -34,8 +34,6 @@ mod hosted_player_session;
 mod hosted_strong_auth;
 #[path = "oasis7_game_launcher/local_stack.rs"]
 mod local_stack;
-#[path = "oasis7_game_launcher/managed_local_server.rs"]
-mod managed_local_server;
 #[path = "oasis7_game_launcher/runtime_paths.rs"]
 mod runtime_paths;
 #[path = "oasis7_game_launcher/runtime_presence.rs"]
@@ -261,6 +259,9 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         managed_local = options.managed_local,
         "starting game launcher"
     );
+    if options.managed_local {
+        return local_stack::managed(options);
+    }
     if !options.with_llm {
         return Err(
             "oasis7 gameplay requires --with-llm; no-LLM launch is no longer a playable entry path"
@@ -289,7 +290,11 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
     }
 
     let viewer_static_dir = resolve_viewer_static_dir(options.viewer_static_dir.as_str())?;
-    let (mut writer, mut world_child) = local_stack::start(options, trace_session_id)?;
+    let mut world_child = spawn_viewer_profile(
+        &runtime_paths::resolve_local_server_binary()?,
+        options,
+        trace_session_id,
+    )?;
     let mut server = match start_static_http_server(
         viewer_deployment_mode_from_options(options),
         options.live_bind.as_str(),
@@ -306,20 +311,7 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         }
     };
 
-    let ready_result = wait_until_ready(options, &mut world_child, writer.child()).and_then(|()| {
-        if let local_stack::Writer::Local(server) = &mut writer {
-            let (host, port) = parse_host_port(&options.live_bind, "--live-bind")?;
-            wait_for_tcp_ready(
-                &host,
-                port,
-                Duration::from_secs(30),
-                &mut world_child,
-                Some(server.child_mut()),
-            )?;
-        }
-        Ok::<(), String>(())
-    });
-    if let Err(err) = ready_result {
+    if let Err(err) = wait_until_ready(options, &mut world_child) {
         stop_static_http_server(&mut server);
         terminate_child(&mut world_child);
         return Err(err);
@@ -330,19 +322,12 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         trace_session_id = %trace_session_id,
         game_url = %game_url,
         viewer_live_pid = world_child.id(),
-        local_server_pid = writer.child().map(|child| child.id()),
         viewer_static_dir = %viewer_static_dir.display(),
         "launcher stack is ready"
     );
     println!("Launcher stack is ready.");
     println!("- URL: {game_url}");
-    if let local_stack::Writer::Local(server) = &mut writer {
-        println!("- local world: {}", server.origin.endpoint);
-        println!("- oasis7_local_server pid: {}", server.child_mut().id());
-        println!("- viewer bridge pid: {}", world_child.id());
-    } else {
-        println!("- oasis7_local_server viewer pid: {}", world_child.id());
-    }
+    println!("- oasis7_local_server viewer pid: {}", world_child.id());
     println!("- web static root: {}", viewer_static_dir.display());
     println!("Press Ctrl+C to stop.");
 
@@ -363,7 +348,7 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
         );
     }
 
-    let monitor_result = monitor_launcher_stack(&mut world_child, writer.child(), &mut server);
+    let monitor_result = monitor_launcher_stack(&mut world_child, &mut server);
     stop_static_http_server(&mut server);
     terminate_child(&mut world_child);
     monitor_result
@@ -592,28 +577,23 @@ fn resolve_required_toml_string(
     Ok(value.to_string())
 }
 
-fn wait_until_ready(
-    options: &CliOptions,
-    world_child: &mut Child,
-    mut local_server_child: Option<&mut Child>,
-) -> Result<(), String> {
+fn wait_until_ready(options: &CliOptions, world_child: &mut Child) -> Result<(), String> {
     let (viewer_host, viewer_port) = normalize_http_target(
         options.viewer_host.as_str(),
         options.viewer_port,
         "viewer host/port",
     )?;
-    poll_startup_health(world_child, local_server_child.as_deref_mut())?;
+    poll_startup_health(world_child)?;
     wait_for_http_ready(
         viewer_host.as_str(),
         viewer_port,
         Duration::from_secs(30),
         world_child,
-        local_server_child.as_deref_mut(),
     )
     .map_err(|err| {
         format!("viewer HTTP did not become ready at {viewer_host}:{viewer_port}: {err}")
     })?;
-    poll_startup_health(world_child, local_server_child.as_deref_mut())?;
+    poll_startup_health(world_child)?;
 
     let (bridge_host, bridge_port) = parse_host_port(options.web_bind.as_str(), "--web-bind")?;
     wait_for_tcp_ready(
@@ -621,19 +601,17 @@ fn wait_until_ready(
         bridge_port,
         Duration::from_secs(60),
         world_child,
-        local_server_child.as_deref_mut(),
     )
     .map_err(|err| {
         format!("web bridge did not become ready at {bridge_host}:{bridge_port}: {err}")
     })?;
-    poll_startup_health(world_child, local_server_child)?;
+    poll_startup_health(world_child)?;
 
     Ok(())
 }
 
 fn monitor_launcher_stack(
     world_child: &mut Child,
-    mut local_server_child: Option<&mut Child>,
     server: &mut StaticHttpServer,
 ) -> Result<(), String> {
     loop {
@@ -646,16 +624,6 @@ fn monitor_launcher_stack(
         {
             return Err(format!("viewer child exited unexpectedly: {status}"));
         }
-        if let Some(local_server_child) = local_server_child.as_deref_mut()
-            && let Some(status) = local_server_child
-                .try_wait()
-                .map_err(|err| format!("failed to query managed local server status: {err}"))?
-        {
-            return Err(format!(
-                "managed local server exited unexpectedly: {status}"
-            ));
-        }
-
         match server.error_rx.try_recv() {
             Ok(err) => return Err(format!("static HTTP server failed: {err}")),
             Err(TryRecvError::Disconnected) => {
@@ -705,20 +673,19 @@ fn wait_for_tcp_ready(
     port: u16,
     timeout: Duration,
     world_child: &mut Child,
-    mut local_server_child: Option<&mut Child>,
 ) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
-        poll_startup_health(world_child, local_server_child.as_deref_mut())?;
+        poll_startup_health(world_child)?;
         match TcpStream::connect((host, port)) {
             Ok(_) => {
-                poll_startup_health(world_child, local_server_child.as_deref_mut())?;
+                poll_startup_health(world_child)?;
                 return Ok(());
             }
             Err(_) => thread::sleep(Duration::from_millis(200)),
         }
     }
-    poll_startup_health(world_child, local_server_child)?;
+    poll_startup_health(world_child)?;
     Err(format!("timeout after {}s", timeout.as_secs()))
 }
 
@@ -727,13 +694,12 @@ fn wait_for_http_ready(
     port: u16,
     timeout: Duration,
     world_child: &mut Child,
-    mut local_server_child: Option<&mut Child>,
 ) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
     let request = format!("GET / HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n");
 
     while Instant::now() < deadline {
-        poll_startup_health(world_child, local_server_child.as_deref_mut())?;
+        poll_startup_health(world_child)?;
         if let Ok(mut stream) = TcpStream::connect((host, port)) {
             let _ = stream.write_all(request.as_bytes());
             let mut buf = [0u8; 256];
@@ -742,7 +708,7 @@ fn wait_for_http_ready(
                 Ok(bytes) => {
                     let response = String::from_utf8_lossy(&buf[..bytes]);
                     if response.starts_with("HTTP/") {
-                        poll_startup_health(world_child, local_server_child.as_deref_mut())?;
+                        poll_startup_health(world_child)?;
                         return Ok(());
                     }
                 }
@@ -752,14 +718,11 @@ fn wait_for_http_ready(
         thread::sleep(Duration::from_millis(200));
     }
 
-    poll_startup_health(world_child, local_server_child)?;
+    poll_startup_health(world_child)?;
     Err(format!("timeout after {}s", timeout.as_secs()))
 }
 
-fn poll_startup_health(
-    world_child: &mut Child,
-    local_server_child: Option<&mut Child>,
-) -> Result<(), String> {
+fn poll_startup_health(world_child: &mut Child) -> Result<(), String> {
     if TERMINATION_REQUESTED.load(Ordering::SeqCst) {
         return Err("termination requested".to_string());
     }
@@ -768,15 +731,6 @@ fn poll_startup_health(
         .map_err(|err| format!("failed to query viewer child status during startup: {err}"))?
     {
         return Err(format!("viewer child exited during startup: {status}"));
-    }
-    if let Some(local_server_child) = local_server_child
-        && let Some(status) = local_server_child.try_wait().map_err(|err| {
-            format!("failed to query managed local server status during startup: {err}")
-        })?
-    {
-        return Err(format!(
-            "managed local server exited during startup: {status}"
-        ));
     }
     Ok(())
 }

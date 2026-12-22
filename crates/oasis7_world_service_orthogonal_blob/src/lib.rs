@@ -1,4 +1,6 @@
 //! Orthogonal CAS blob data-plane and Stage S1 session authority HTTP/H2/TLS1.3 transport.
+#[cfg(target_os = "linux")]
+mod browser;
 pub mod orthogonal_auth;
 
 #[cfg(test)]

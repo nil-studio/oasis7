@@ -138,7 +138,7 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
     const session = await ctx.signer(current.key);
     if (session.publicKeyHex !== ctx.metadata(current.certificate).sessionKey) fail("session key mismatch");
     before = await ctx.update(before, stored => ({ ...stored, lastTick: payload.current_tick }));
-    if (inspectOnly) return { current, session, payload };
+    if (inspectOnly) return { before, current, session, payload };
     let createNew = false;
     if (!before.outboxInitialized) {
       if (existingOnly) fail("existing outbox required");
@@ -242,6 +242,23 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
         return ctx.wait(() => executeBrowserIntent({ endpoint, timeoutMs: ctx.remaining(), partitionJson: partition,
           certificate: current.certificate, action, maxTickExpiry: expiry.toString(), firstOnly: true },
           master, session, ctx.lifecycle));
+      }, beforeSend);
+    },
+    view(agentId, beforeSend) {
+      if (typeof beforeSend !== "function") fail("account guard required");
+      return operation(async ctx => {
+        const { before, current, session } = await recoverWith(ctx, { existingOnly: true, inspectOnly: true });
+        const signer = new protocol.OrthogonalSigner(partition, current.certificate);
+        try {
+          const n = nonce();
+          const signed = await ctx.wait(() => session.sign(signer.view_signing_bytes(agentId, n)));
+          const request = signer.finish_view(agentId, n, signed);
+          const response = await ctx.wait(() => ctx.call("view", request, current.certificate));
+          const view = JSON.parse(signer.verify_view(request, response));
+          if (decimal(view.commit_tick) < decimal(before.lastTick)) fail("session tick regression");
+          await ctx.update(before, stored => ({ ...stored, lastTick: view.commit_tick }));
+          return view;
+        } finally { signer.free(); }
       }, beforeSend);
     },
     continueExisting(beforeSend) {

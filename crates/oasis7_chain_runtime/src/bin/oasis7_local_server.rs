@@ -1,4 +1,7 @@
-//! Local world service and Viewer profiles.
+//! The default local service owns one Stage S1 writer and HTTPS origin.
+#[cfg(target_os = "linux")]
+#[path = "oasis7_local_server/gateway.rs"]
+mod gateway;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "oasis7_local_server/world_service_bootstrap.rs"]
 pub mod world_service_bootstrap;
@@ -20,16 +23,10 @@ const VIEWER_BUILD: ViewerBuild =
 
 fn main() {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
+    let node = args.first().is_some_and(|arg| arg == "--profile=node");
     match args.first().map(String::as_str) {
         Some("--profile=viewer") => {
-            return run_viewer(&args[1..], false, "oasis7_local_server --profile=viewer");
-        }
-        Some("--profile=viewer-bridge") => {
-            return run_viewer(
-                &args[1..],
-                true,
-                "oasis7_local_server --profile=viewer-bridge",
-            );
+            return run_viewer(&args[1..], "oasis7_local_server --profile=viewer");
         }
         Some("--profile=local") => {
             args.remove(0);
@@ -41,22 +38,30 @@ fn main() {
         eprintln!("{error}");
         std::process::exit(64);
     }
-    run_local_world(args);
+    if node {
+        args.remove(0);
+        return run_local_world(args);
+    }
+    #[cfg(target_os = "linux")]
+    if let Err(error) = gateway::run(&args) {
+        eprintln!("local gateway failed: {error}");
+        std::process::exit(error.exit_code());
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        eprintln!("the managed Stage S1 gateway requires Linux");
+        std::process::exit(64);
+    }
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
-fn run_viewer(args: &[String], launcher_bridge: bool, command: &str) {
-    viewer::run_cli(args, launcher_bridge, command);
+fn run_viewer(args: &[String], command: &str) {
+    viewer::run_cli(args, command);
 }
 
 #[cfg(not(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host")))]
-fn run_viewer(_args: &[String], launcher_bridge: bool, _command: &str) {
-    let profile = if launcher_bridge {
-        "viewer bridge"
-    } else {
-        "viewer"
-    };
-    eprintln!("{profile} requires native legacy-viewer-host build support");
+fn run_viewer(_args: &[String], _command: &str) {
+    eprintln!("viewer requires native legacy-viewer-host build support");
     std::process::exit(64);
 }
 
@@ -73,7 +78,7 @@ fn run_local_world(args: Vec<String>) {
                 || args[12] != "--policy-file"))
     {
         eprintln!(
-            "usage: oasis7_local_server [--profile=local] --world-dir <directory> --world-id <id> --node-id <id> --node-config <private-config> [--operator-public-key <key> --origin-root <directory> --policy-file <signed-policy>]\n       oasis7_local_server --profile=viewer [viewer options]\n       oasis7_local_server --profile=viewer-bridge [viewer options]"
+            "usage: oasis7_local_server --profile=node --world-dir <directory> --world-id <id> --node-id <id> --node-config <private-config> [--operator-public-key <key> --origin-root <directory> --policy-file <signed-policy>]\n       oasis7_local_server --profile=viewer [viewer options]"
         );
         std::process::exit(64);
     }

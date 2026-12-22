@@ -240,7 +240,9 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool) {
         cancelled: &cancelled,
     };
     let frame_budget = match mode {
-        ChildMode::ReopenMixed => 8,
+        // Reopen, prove the retained assets from every original, then
+        // answer a historical authority request.
+        ChildMode::ReopenMixed => 8 + 5,
         _ if _tls => 32 + 18,
         _ => 32,
     };

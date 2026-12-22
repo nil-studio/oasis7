@@ -64,6 +64,7 @@ fn tcp_pair() -> (TcpStream, TcpStream) {
 
 fn timed(socket: &mut TcpStream) -> Timed<'_> {
     Timed {
+        head_deadline: None,
         socket,
         deadline: Instant::now() + Duration::from_secs(2),
     }

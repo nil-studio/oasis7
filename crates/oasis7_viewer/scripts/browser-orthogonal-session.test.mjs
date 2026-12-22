@@ -153,7 +153,12 @@ before(async () => {
         assert.equal(persisted.raw, raw, "HTTP must follow IDB commit"); assert.equal(persisted.extractable, false);
         originals.push(raw);
       }
-      const cert = kind === "resume" || kind === "intent" ? request.headers["x-oasis7-session-certificate"] : certificate;
+      if (kind === "view") {
+        assert.equal(request.method, "GET");
+        assert.equal(path, "/v1/world/view");
+        assert.equal(request.headers["x-oasis7-session-certificate"], certificate);
+      }
+      const cert = ["resume", "intent", "view"].includes(kind) ? request.headers["x-oasis7-session-certificate"] : certificate;
       let rows = kind === "intent" ? [raw] : [...records];
       if (mode === "bare" && kind === "resume") rows = [];
       let result = fixture({ kind, request: raw, certificate: cert, records: rows, nextEpoch, active, tick: mode === "expired" ? "1101" : "100",
@@ -168,7 +173,7 @@ before(async () => {
       if (kind === "delegate" || kind === "revoke") history.set(raw, result);
       if (mode === `lost-${kind}`) { request.socket.destroy(); return; }
       if (mode === "oversize" && kind === "delegate") { response.end("x".repeat(65537)); return; }
-      if (mode === "tamper" && kind === "delegate") result.payload.world.world_id = "another";
+      if (mode === "tamper" && ["delegate", "view"].includes(kind)) result.payload.world.world_id = "another";
       if (mode === "unknown" && kind === "delegate") result.extra = true;
       if (mode === "idle" && kind === "delegate") await new Promise(ok => setTimeout(ok, 1500));
       response.setHeader("content-type", "application/json"); response.end(JSON.stringify(result));
@@ -531,4 +536,119 @@ test("first delegation resolves a lost ACK without rotating, and only Continue r
   assert.deepEqual(submitted, [original, original]);
   await assert.rejects(first("intent"));
   assert.equal(submitted.length, 2);
+});
+
+test("signed view survives reload, rejects tampering and never posts pending actions", { timeout: 30000 }, async () => {
+  await page.evaluate(() => s.session.registerFirst(async () => {}));
+  mode = "intent-unavailable";
+  await assert.rejects(page.evaluate(() => s.session.executeFirst(s.action, async () => {})));
+  await boot(false);
+  mode = "normal";
+  const initial = requests.length;
+  const read = () => page.evaluate(() => s.session.view("agent", async () => {}));
+  const snapshot = await read();
+  assert.equal(snapshot.electricity, "-3");
+  assert.equal(snapshot.data, "9223372036854775807");
+  assert.equal(snapshot.last_committed_seq, null);
+  mode = "tamper";
+  await assert.rejects(read());
+  assert.deepEqual(requests.slice(initial), ["authority", "view", "authority", "view"]);
+  assert.equal(submitted.length, 1);
+  mode = "normal";
+  await page.evaluate(() => s.session.continueExisting(async () => {}));
+  assert.deepEqual(submitted, [submitted[0], submitted[0]]);
+});
+
+test("Launcher enrollment, interrupted first build, exact recovery and owner mismatch", { timeout: 45000 }, async () => {
+  const local = await context.newPage();
+  const site = origin.replace("http:", "https:") + "/";
+  const token = "fa".repeat(32);
+  const pins = { playerId: "local-player", agentId: "starter-agent-0", servicePublicKey: partition.service };
+  let owner, posts = 0;
+  const loaded = [];
+  const unexpected = [];
+  await local.route("**/*", async route => {
+    const request = route.request();
+    const path = request.url().slice(site.length);
+    if (request.url().startsWith(site) && !path.includes(token)) {
+      if (path === "") {
+        const body = owner ? await readFile(resolve(root, "crates/oasis7_viewer/software_safe_src/local_gateway.html"))
+          : '<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><main id="status"></main><script type="module" src="/enroll.js"></script>';
+        return route.fulfill({ contentType: "text/html", body });
+      }
+      if (path === "local-config.json") {
+        const body = JSON.stringify(owner ? { ...pins, world: partition.world, ownerPublicKey: owner }
+          : { ...pins, enroll: true, worldId: partition.world.world_id });
+        return route.fulfill({ contentType: "application/json", body, headers: { "content-length": String(Buffer.byteLength(body)) } });
+      }
+      if (path === "local-owner" && request.method() === "POST" && request.postData().startsWith(token + ":")) {
+        posts++;
+        owner = request.postData().slice(65);
+        return route.fulfill({ status: 200, body: "" });
+      }
+      if (["v1/sessions/authority", "v1/sessions/delegate", "v1/sessions/resume", "v1/intents", "v1/world/view"].includes(path)) {
+        const kind = path === "v1/intents" ? "intent" : path.split("/").at(-1);
+        const raw = request.method() === "GET" ? request.headers()["x-oasis7-signed-request"] : request.postDataBuffer().toString("hex");
+        const signed = fixture({ kind, request: raw, enrolledOwner: owner, certificate, nextEpoch, active,
+          records: kind === "intent" ? [raw] : [...records] });
+        if (kind === "delegate") {
+          originals.push(raw);
+          certificate = raw;
+          nextEpoch++;
+          active = true;
+        }
+        if (kind === "intent") {
+          submitted.push(raw);
+          if (submitted.length === 1) return route.fulfill({ status: 503, body: "" });
+          records.add(raw);
+        }
+        return route.fulfill({ json: signed });
+      }
+      if (/^[a-z_]+\.(css|js)$/.test(path)) {
+        if (owner) loaded.push(path);
+        return route.fulfill({ path: resolve(root, "crates/oasis7_viewer/software_safe_src", path) });
+      }
+      if (/^browser-game-client\/oasis7_browser_game_client(\.js|_bg\.wasm)$/.test(path)) {
+        return route.fulfill({ path: join(wasm, basename(path)) });
+      }
+    }
+    unexpected.push(request.url());
+    return route.abort();
+  });
+  try {
+    await local.goto(site + "#invalid");
+    await local.getByText("绑定未确认", { exact: false }).waitFor();
+    assert.equal(posts, 0);
+    assert.equal(local.url(), site);
+    await local.goto("about:blank");
+    await local.goto(site + "#" + token);
+    await local.getByText("请先授权建造。", { exact: true }).waitFor();
+    assert.equal(local.url(), site);
+    assert.match(owner, /^[0-9a-f]{64}$/);
+    assert.equal(posts, 1);
+    // Parallel imports can exhaust retries on the single-stream H2 gateway.
+    assert.deepEqual(loaded, [
+      "local_gateway.js", "local_gateway.css", "local_gateway_config.js", "browser_game_identity.js",
+      "browser_game_protocol.js", "orthogonal_browser_control.js", "orthogonal_browser_outbox.js",
+      "orthogonal_browser_client.js", "orthogonal_browser_session.js",
+    ]);
+    await local.locator("#delegate").click();
+    await local.getByText("已授权，可以建造冶炼炉。", { exact: true }).waitFor();
+    assert.equal(await local.locator("#electricity").textContent(), "-3");
+    await local.locator("#intent").click();
+    await local.getByText("未能核实结果", { exact: false }).waitFor();
+    assert.equal(submitted.length, 1);
+    await local.reload();
+    await local.getByText("已验证此世界的资源快照。", { exact: true }).waitFor();
+    assert.equal(submitted.length, 1);
+    await local.locator("#continue").click();
+    await local.getByText("已核对待确认操作并刷新资源。", { exact: true }).waitFor();
+    assert.deepEqual(submitted, [submitted[0], submitted[0]]);
+    assert.equal(originals.length, 1);
+    owner = "cd".repeat(32);
+    await local.reload();
+    await local.getByText("无法核实本地身份", { exact: false }).waitFor();
+    assert.equal(await local.locator("#delegate").isDisabled(), true);
+    assert.deepEqual(unexpected, []);
+  } finally { await local.close(); }
 });

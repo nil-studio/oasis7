@@ -249,6 +249,8 @@ case "$PLATFORM" in
     require_path "$BUNDLE_DIR/bin/oasis7_web_launcher" executable
     require_path "$BUNDLE_DIR/bin/oasis7_local_server" executable
     require_path "$BUNDLE_DIR/bin/oasis7_chain_runtime" executable
+    require_path "$BUNDLE_DIR/bin/oasis7-wasm-worker" executable
+    require_path "$BUNDLE_DIR/bin/provision-local-gateway.py" file
     ;;
   macos-x64|macos-arm64)
     require_path "$BUNDLE_DIR/run-client.sh" executable
