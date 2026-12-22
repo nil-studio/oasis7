@@ -94,7 +94,8 @@ fn stale_prepared_install_preserves_live_sidecars_and_local_telemetry() {
 
 #[test]
 fn stale_head_covers_each_durable_projection_group() {
-    assert_stale_after("journal", &mut World::new(), |world| {
+    let base_world = World::new();
+    assert_stale_after("journal", &mut base_world.clone(), |world| {
         world.journal.events.push(WorldEvent {
             id: 1,
             time: world.state.time,
@@ -106,25 +107,25 @@ fn stale_head_covers_each_durable_projection_group() {
             }),
         });
     });
-    assert_stale_after("authorization-root", &mut World::new(), |world| {
+    assert_stale_after("authorization-root", &mut base_world.clone(), |world| {
         world.capability_authorization_root.push_str("-drift");
     });
-    assert_stale_after("legacy-capability", &mut World::new(), |world| {
+    assert_stale_after("legacy-capability", &mut base_world.clone(), |world| {
         world.capabilities.insert(
             "legacy-drift".to_string(),
             CapabilityGrant::allow_all("legacy-drift"),
         );
     });
-    assert_stale_after("v2-grant", &mut World::new(), |world| {
+    assert_stale_after("v2-grant", &mut base_world.clone(), |world| {
         world
             .capability_grants_v2
             .insert("v2-drift".to_string(), serde_json::json!({"v": 1}));
     });
-    assert_stale_after("authority", &mut World::new(), |world| {
+    assert_stale_after("authority", &mut base_world.clone(), |world| {
         world.capability_revocation_state.epoch =
             world.capability_revocation_state.epoch.saturating_add(1);
     });
-    assert_stale_after("receipt-link", &mut World::new(), |world| {
+    assert_stale_after("receipt-link", &mut base_world.clone(), |world| {
         world.capability_effect_receipt_links.insert(
             "link-drift".to_string(),
             CapabilityEffectReceiptLink {
@@ -132,31 +133,31 @@ fn stale_head_covers_each_durable_projection_group() {
             },
         );
     });
-    assert_stale_after("policy", &mut World::new(), |world| {
+    assert_stale_after("policy", &mut base_world.clone(), |world| {
         world.scheduler_cursor = Some("policy-drift".to_string());
     });
-    assert_stale_after("artifacts", &mut World::new(), |world| {
+    assert_stale_after("artifacts", &mut base_world.clone(), |world| {
         world.module_artifacts.insert("artifact-drift".to_string());
     });
-    assert_stale_after("artifact-bytes", &mut World::new(), |world| {
+    assert_stale_after("artifact-bytes", &mut base_world.clone(), |world| {
         world.module_artifact_bytes.insert(
             "artifact-bytes-drift".to_string(),
             Arc::from(b"artifact-bytes-drift".as_slice()),
         );
     });
-    assert_stale_after("state", &mut World::new(), |world| {
+    assert_stale_after("state", &mut base_world.clone(), |world| {
         world.state.time = world.state.time.saturating_add(1);
     });
-    assert_stale_after("resources", &mut World::new(), |world| {
+    assert_stale_after("resources", &mut base_world.clone(), |world| {
         world.state.resources.insert(ResourceKind::Data, 1);
     });
-    assert_stale_after("allocator", &mut World::new(), |world| {
+    assert_stale_after("allocator", &mut base_world.clone(), |world| {
         world.next_event_id = world.next_event_id.saturating_add(1);
     });
-    assert_stale_after("config", &mut World::new(), |world| {
+    assert_stale_after("config", &mut base_world.clone(), |world| {
         world.module_limits_max.max_gas ^= 1;
     });
-    assert_stale_after("consensus", &mut World::new(), |world| {
+    assert_stale_after("consensus", &mut base_world.clone(), |world| {
         world
             .tick_consensus_authority_source
             .push_str("-consensus-drift");

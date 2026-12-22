@@ -1,9 +1,9 @@
 use super::*;
-use oasis7_agent_api::world_action::GeoPos;
 use crate::{
     Action, CausedBy, DomainEvent, MaterialLedgerId, ProtocolPowerReserve, RewardAssetConfig,
     WorldEventBody,
 };
+use oasis7_agent_api::world_action::GeoPos;
 use oasis7_agent_api::world_action::ResourceKind;
 
 fn register(world: &mut World, id: &str) {
@@ -188,6 +188,7 @@ fn assert_error(mut world: World, event: DomainEvent, expected: &str) {
 
 #[test]
 fn power_redeemed_validation_priority_precedes_compound_writes() {
+    let base_world = redeem_world();
     let valid = redeemed_event();
     let mut event = valid.clone();
     if let DomainEvent::PowerRedeemed {
@@ -199,11 +200,11 @@ fn power_redeemed_validation_priority_precedes_compound_writes() {
         *burned_credits = 0;
         *granted_power_units = 0;
     }
-    assert_error(redeem_world(), event, "burned_credits must be > 0");
-    let mut world = redeem_world();
+    assert_error(base_world.clone(), event, "burned_credits must be > 0");
+    let mut world = base_world.clone();
     world.state.node_redeem_nonces.insert("node-40b".into(), 1);
     assert_error(world, valid.clone(), "nonce replay detected");
-    let mut world = redeem_world();
+    let mut world = base_world.clone();
     world
         .state
         .node_asset_balances
@@ -211,7 +212,7 @@ fn power_redeemed_validation_priority_precedes_compound_writes() {
         .unwrap()
         .power_credit_balance = 1;
     assert_error(world, valid.clone(), "insufficient power credits");
-    let mut world = redeem_world();
+    let mut world = base_world.clone();
     world.state.protocol_power_reserve.available_power_units = 1;
     assert_error(world, valid.clone(), "insufficient protocol power reserve");
     let mut event = valid.clone();
@@ -221,14 +222,15 @@ fn power_redeemed_validation_priority_precedes_compound_writes() {
     {
         *reserve_remaining = 47;
     }
-    assert_error(redeem_world(), event, "reserve remaining mismatch");
-    let mut world = redeem_world();
+    assert_error(base_world.clone(), event, "reserve remaining mismatch");
+    let mut world = base_world;
     world.state.agents.remove("target-40b");
     assert_error(world, valid, "target-40b");
 }
 
 #[test]
 fn remaining_raw_redeem_validation_branches_are_non_mutating() {
+    let base_world = redeem_world();
     let valid = redeemed_event();
     let mut event = valid.clone();
     if let DomainEvent::PowerRedeemed {
@@ -240,28 +242,28 @@ fn remaining_raw_redeem_validation_branches_are_non_mutating() {
         *granted_power_units = 0;
         *nonce = 0;
     }
-    assert_error(redeem_world(), event, "granted_power_units must be > 0");
+    assert_error(base_world.clone(), event, "granted_power_units must be > 0");
 
-    let mut world = redeem_world();
+    let mut world = base_world.clone();
     world.state.reward_asset_config.min_redeem_power_unit = 0;
     assert_error(
         world,
         valid.clone(),
         "min_redeem_power_unit must be positive",
     );
-    let mut world = redeem_world();
+    let mut world = base_world.clone();
     world.state.reward_asset_config.min_redeem_power_unit = 3;
     assert_error(world, valid.clone(), "granted_power_units below minimum");
     let mut event = valid.clone();
     if let DomainEvent::PowerRedeemed { nonce, .. } = &mut event {
         *nonce = 0;
     }
-    assert_error(redeem_world(), event, "nonce must be > 0");
+    assert_error(base_world.clone(), event, "nonce must be > 0");
 
-    let mut world = redeem_world();
+    let mut world = base_world.clone();
     world.state.node_asset_balances.remove("node-40b");
     assert_error(world, valid.clone(), "node balance not found");
-    let mut world = redeem_world();
+    let mut world = base_world.clone();
     world
         .state
         .node_asset_balances
@@ -270,20 +272,20 @@ fn remaining_raw_redeem_validation_branches_are_non_mutating() {
         .total_burned_credits = u64::MAX;
     assert_error(world, valid.clone(), "total_burned_credits overflow");
 
-    let mut world = redeem_world();
+    let mut world = base_world.clone();
     world.state.reward_asset_config.max_redeem_power_per_epoch = 0;
     assert_error(
         world,
         valid.clone(),
         "max_redeem_power_per_epoch must be positive",
     );
-    let mut world = redeem_world();
+    let mut world = base_world.clone();
     world.state.protocol_power_reserve.redeemed_power_units = i64::MAX;
     assert_error(world, valid.clone(), "redeemed_power_units overflow");
-    let mut world = redeem_world();
+    let mut world = base_world.clone();
     world.state.protocol_power_reserve.redeemed_power_units = 9_999;
     assert_error(world, valid.clone(), "epoch redeem cap exceeded");
-    let mut world = redeem_world();
+    let mut world = base_world;
     world
         .state
         .agents
@@ -345,13 +347,14 @@ fn redeemed_alias_merges_one_agent_cell_and_routes_once() {
 
 #[test]
 fn rejected_missing_and_alias_actors_remain_permissive_and_target_only_routed() {
+    let empty_world = World::new();
     for (node_exists, target_exists, alias) in [
         (true, false, false),
         (false, true, false),
         (false, false, false),
         (true, true, true),
     ] {
-        let mut world = World::new();
+        let mut world = empty_world.clone();
         let node = if alias {
             "alias-rejected"
         } else {

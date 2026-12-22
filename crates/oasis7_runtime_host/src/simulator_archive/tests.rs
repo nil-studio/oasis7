@@ -250,12 +250,30 @@ fn direct_state_requires_explicit_chunk_and_ttl_in_all_readers() {
         let mut missing = current.clone();
         missing.as_object_mut().unwrap().remove(field).unwrap();
         let cbor = serde_cbor::to_vec(&missing).unwrap();
-        assert!(serde_json::from_value::<KernelState>(missing.clone()).is_err());
-        assert!(serde_json::from_value::<NativeKernel>(missing.clone()).is_err());
-        assert!(serde_json::from_value::<WorldKernel>(missing).is_err());
-        assert!(serde_cbor::from_slice::<KernelState>(&cbor).is_err());
-        assert!(serde_cbor::from_slice::<NativeKernel>(&cbor).is_err());
-        assert!(serde_cbor::from_slice::<WorldKernel>(&cbor).is_err());
+        assert_simulator_archive_err(
+            &serde_json::from_value::<KernelState>(missing.clone()),
+            "serde_json::from_value::<KernelState>(missing.clone())",
+        );
+        assert_simulator_archive_err(
+            &serde_json::from_value::<NativeKernel>(missing.clone()),
+            "serde_json::from_value::<NativeKernel>(missing.clone())",
+        );
+        assert_simulator_archive_err(
+            &serde_json::from_value::<WorldKernel>(missing),
+            "serde_json::from_value::<WorldKernel>(missing)",
+        );
+        assert_simulator_archive_err(
+            &serde_cbor::from_slice::<KernelState>(&cbor),
+            "serde_cbor::from_slice::<KernelState>(&cbor)",
+        );
+        assert_simulator_archive_err(
+            &serde_cbor::from_slice::<NativeKernel>(&cbor),
+            "serde_cbor::from_slice::<NativeKernel>(&cbor)",
+        );
+        assert_simulator_archive_err(
+            &serde_cbor::from_slice::<WorldKernel>(&cbor),
+            "serde_cbor::from_slice::<WorldKernel>(&cbor)",
+        );
     }
 }
 
@@ -552,5 +570,21 @@ fn invalid_journal_version_precedes_short_prefix_error_in_restore_and_replay() {
         assert!(
             matches!(result, Err(PersistError::UnsupportedVersion { kind, version: u32::MAX, .. }) if kind == "journal")
         );
+    }
+}
+
+fn assert_simulator_archive_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }
