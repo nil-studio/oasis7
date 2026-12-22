@@ -74,22 +74,22 @@ fn original_snapshot_token_rejects_equal_clones_and_changed_rebuilds() {
         token.bytes_for(frozen.material()).unwrap(),
         to_cbor(world.snapshot()).unwrap()
     );
-    assert!(
-        token
-            .check_binding(&frozen.clone(), anchor.authority(), anchor.head())
-            .is_err()
+    assert_frozen_snapshot_err(
+        token.check_binding(&frozen.clone(), anchor.authority(), anchor.head()),
+        "token .check_binding(&frozen.clone(), anchor.authority(), anchor.head())",
     );
-    assert!(
-        token
-            .check_binding(&frozen, &anchor.authority().clone(), anchor.head())
-            .is_err()
+    assert_frozen_snapshot_err(
+        token.check_binding(&frozen, &anchor.authority().clone(), anchor.head()),
+        "token .check_binding(&frozen, &anchor.authority().clone(), anchor.head()",
     );
-    assert!(
-        token
-            .check_binding(&frozen, anchor.authority(), &anchor.head().clone())
-            .is_err()
+    assert_frozen_snapshot_err(
+        token.check_binding(&frozen, anchor.authority(), &anchor.head().clone()),
+        "token .check_binding(&frozen, anchor.authority(), &anchor.head().clone()",
     );
-    assert!(token.bytes_for(&frozen.material().clone()).is_err());
+    assert_frozen_snapshot_err(
+        token.bytes_for(&frozen.material().clone()),
+        "token.bytes_for(&frozen.material().clone())",
+    );
     token
         .verify_exact_rebuild(&frozen.input().body, frozen.material())
         .unwrap();
@@ -123,10 +123,9 @@ fn original_snapshot_token_rejects_equal_clones_and_changed_rebuilds() {
     assert_eq!(ordinary, reused);
     let mut body = frozen.input().body.clone();
     body.request_digest = fixtures::h(93);
-    assert!(
-        token
-            .verify_exact_rebuild(&body, frozen.material())
-            .is_err()
+    assert_frozen_snapshot_err(
+        token.verify_exact_rebuild(&body, frozen.material()),
+        "token .verify_exact_rebuild(&body, frozen.material())",
     );
     let mut changed = frozen.material().clone();
     let journal = changed.roots[&ArtifactRole::Journal].clone();
@@ -137,25 +136,27 @@ fn original_snapshot_token_rejects_equal_clones_and_changed_rebuilds() {
         .unwrap()
         .bytes
         .push(0);
-    assert!(
-        token
-            .verify_exact_rebuild(&frozen.input().body, &changed)
-            .is_err()
+    assert_frozen_snapshot_err(
+        token.verify_exact_rebuild(&frozen.input().body, &changed),
+        "token .verify_exact_rebuild(&frozen.input().body, &changed)",
     );
     let mut missing = frozen.material().clone();
     let snapshot = missing.roots[&ArtifactRole::Snapshot].clone();
     missing
         .objects
         .retain(|object| object.content_hash != snapshot);
-    assert!(verify_frozen_material_retaining_snapshot(&frozen.input().body, &missing).is_err());
-    assert!(token.bytes_for(&missing).is_err());
+    assert_frozen_snapshot_err(
+        verify_frozen_material_retaining_snapshot(&frozen.input().body, &missing),
+        "verify_frozen_material_retaining_snapshot(&frozen.input().body, &missing",
+    );
+    assert_frozen_snapshot_err(token.bytes_for(&missing), "token.bytes_for(&missing)");
 
     // The original token cannot authorize rebuilding a different typed World.
     let mut changed_world = world.snapshot().clone();
     changed_world.cognition = serde_json::json!({"changed-original-snapshot": true});
     let changed_world =
         oasis7_runtime_host::world::from_snapshot(changed_world, world.journal().clone()).unwrap();
-    assert!(
+    assert_frozen_snapshot_err(
         freeze_material_inner(
             anchor.authority(),
             anchor.head(),
@@ -167,7 +168,20 @@ fn original_snapshot_token_rejects_equal_clones_and_changed_rebuilds() {
             None,
             None,
             Some(&token),
-        )
-        .is_err()
+        ),
+        "freeze_material_inner( anchor.authority(), anchor.head(), &original, &ch",
+    );
+}
+
+fn assert_frozen_snapshot_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal frozen snapshot rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
     );
 }

@@ -516,9 +516,9 @@ fn interrupted_initialization_case() {
     assert!(pin.is_file());
 
     let refused_reopen = open_formal_read(&h, &scratch, reader.clone(), false);
-    assert!(
-        refused_reopen.is_err(),
-        "ordinary reopen must not finalize initialization"
+    assert_bft_v2_formal_err(
+        refused_reopen,
+        "ordinary reopen must not finalize initialization",
     );
     assert!(
         !marker.exists(),
@@ -527,9 +527,9 @@ fn interrupted_initialization_case() {
 
     let recovered = open_formal_read(&h, &scratch, reader.clone(), true)
         .expect("resume exact pin after interrupted initialization");
-    assert!(
-        recovered.verified_cut(3).is_err(),
-        "initialization has no committed record"
+    assert_bft_v2_formal_err(
+        recovered.verified_cut(3),
+        "initialization has no committed record",
     );
     drop(recovered);
     assert_eq!(
@@ -540,10 +540,7 @@ fn interrupted_initialization_case() {
     std::fs::remove_file(&marker).expect("recreate missing-marker crash state");
     std::fs::remove_file(&pin).expect("remove exact pin to test fail-closed behavior");
     let missing_pin = open_formal_read(&h, &scratch, reader, true);
-    assert!(
-        missing_pin.is_err(),
-        "recovery must not invent a missing pin"
-    );
+    assert_bft_v2_formal_err(missing_pin, "recovery must not invent a missing pin");
     assert!(!pin.exists());
     assert!(!marker.exists());
 }
@@ -602,7 +599,7 @@ fn formal_bft_pin_before_record_case() {
             .commit_with_before_record_hook(candidate, &execution.store, || {
                 Err("simulated crash after CAS pin, before immutable record".into())
             });
-    assert!(failed.is_err());
+    assert_bft_v2_formal_err(failed, "failed");
     assert!(execution.ledger.record().is_none());
     let record_path = scratch
         .path()
@@ -633,7 +630,7 @@ fn formal_bft_pin_before_record_case() {
     drop(runtime);
 
     let reopened = open_formal_read(&h, &scratch, reader, false).unwrap();
-    assert!(reopened.verified_cut(3).is_err());
+    assert_bft_v2_formal_err(reopened.verified_cut(3), "reopened.verified_cut(3)");
     assert!(reopened.ledger.record().is_none());
 }
 
@@ -695,18 +692,16 @@ fn formal_bft_retained_h_attach_case() {
         .unwrap();
     assert_ne!(wrong_schedule, schedule);
     let mut wrong_root_world = parent_world.clone();
-    assert!(
-        wrong_root_world
-            .attach_formal_bft_handoff_parent_v1(&capability, &wrong_schedule)
-            .is_err(),
-        "a schedule with a different H semantic root cannot attach"
+    assert_bft_v2_formal_err(
+        wrong_root_world.attach_formal_bft_handoff_parent_v1(&capability, &wrong_schedule),
+        "a schedule with a different H semantic root cannot attach",
     );
 
     let mut world = parent_world;
     let original_snapshot = serde_cbor::to_vec(&world.snapshot()).unwrap();
-    assert!(
-        world.attach_bft_governance_parent_v2(&schedule).is_err(),
-        "the engineering attach path remains closed for qualified H"
+    assert_bft_v2_formal_err(
+        world.attach_bft_governance_parent_v2(&schedule),
+        "the engineering attach path remains closed for qualified H",
     );
     world
         .attach_formal_bft_handoff_parent_v1(&capability, &schedule)
@@ -718,15 +713,13 @@ fn formal_bft_retained_h_attach_case() {
 
     let retained = VerifiedFormalRetainedHistoryParentV1::verify(&h.anchor, &original_snapshot)
         .expect("reconstruct exact qualified H parent");
-    assert!(
-        world
-            .attach_verified_formal_history(retained, Arc::new(EmptyIndexReader))
-            .is_err(),
-        "the attached H reader cannot be replaced after formal BFT attach"
+    assert_bft_v2_formal_err(
+        world.attach_verified_formal_history(retained, Arc::new(EmptyIndexReader)),
+        "the attached H reader cannot be replaced after formal BFT attach",
     );
-    assert!(
-        world.inherit_formal_history_reader(&h.world).is_err(),
-        "the H reader cannot be swapped through inheritance either"
+    assert_bft_v2_formal_err(
+        world.inherit_formal_history_reader(&h.world),
+        "the H reader cannot be swapped through inheritance either",
     );
     assert_eq!(
         world
@@ -1014,10 +1007,26 @@ fn formal_result_limit_preserves_order_and_late_decode_errors() {
         assert!(std::rc::Rc::strong_count(&receipt) <= 1025);
         Ok(receipt.clone())
     });
-    assert!(collect_formal_results(overflow).is_err());
+    assert_bft_v2_formal_err(
+        collect_formal_results(overflow),
+        "collect_formal_results(overflow)",
+    );
     let malformed = (0..1025).map(Ok).chain([Err("bad receipt".into())]);
     assert_eq!(
         collect_formal_results(malformed).unwrap_err(),
         "bad receipt"
+    );
+}
+
+fn assert_bft_v2_formal_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal BFT v2 rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
     );
 }

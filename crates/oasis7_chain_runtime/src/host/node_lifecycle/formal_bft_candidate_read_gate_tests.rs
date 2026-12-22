@@ -34,12 +34,12 @@ fn candidate_gate_requires_a_separately_issued_purpose() {
         let source = Arc::new(SignedEvidenceSource::new(&f, f.lease_not_before));
         let gate = test_gate(&f, source, PROVIDER_INCARNATION);
         let calls = AtomicU64::new(0);
-        assert!(
+        assert_bft_candidate_read_gate_err(
             gate.authorize_candidate_with_response(&subject(&f), |_| {
                 calls.fetch_add(1, Ordering::SeqCst);
                 Ok(vec![7])
-            })
-            .is_err()
+            }),
+            "gate.authorize_candidate_with_response(&subject(&f), |_| { calls.fetch_a",
         );
         assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
@@ -56,12 +56,12 @@ fn candidate_gate_releases_only_with_current_lease_and_stops_after_revoke() {
     assert_eq!(before, vec![7, 8]);
     source.revoke_target(&f);
     let calls = AtomicU64::new(0);
-    assert!(
+    assert_bft_candidate_read_gate_err(
         gate.authorize_candidate_with_response(&who, |_| {
             calls.fetch_add(1, Ordering::SeqCst);
             Ok(vec![9])
-        })
-        .is_err()
+        }),
+        "gate.authorize_candidate_with_response(&who, |_| { calls.fetch_add(1, Or",
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
@@ -79,30 +79,29 @@ fn candidate_gate_checks_policy_generation_world_incarnation_and_clock() {
             3 => who.world.genesis_digest = issuer_hash(99),
             _ => who.node_public_key = public(99),
         }
-        assert!(
-            gate.authorize_candidate_with_response(&who, |_| Ok(vec![7]))
-                .is_err()
+        assert_bft_candidate_read_gate_err(
+            gate.authorize_candidate_with_response(&who, |_| Ok(vec![7])),
+            "gate.authorize_candidate_with_response(&who, |_| Ok(vec![7]))",
         );
     }
     let wrong_incarnation = test_gate(&f, source.clone(), PROVIDER_INCARNATION + 1);
-    assert!(
-        wrong_incarnation
-            .authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7]))
-            .is_err()
+    assert_bft_candidate_read_gate_err(
+        wrong_incarnation.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7])),
+        "wrong_incarnation .authorize_candidate_with_response(&subject(&f), |_| O",
     );
     assert!(
         gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7]))
             .is_ok()
     );
     source.set_time(f.lease_expires);
-    assert!(
-        gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7]))
-            .is_err()
+    assert_bft_candidate_read_gate_err(
+        gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7])),
+        "gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7]))",
     );
     source.set_time(f.lease_not_before.saturating_sub(1));
-    assert!(
-        gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7]))
-            .is_err()
+    assert_bft_candidate_read_gate_err(
+        gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7])),
+        "gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7]))",
     );
 }
 #[test]
@@ -111,21 +110,21 @@ fn candidate_gate_does_not_release_on_unavailable_or_trimmed_evidence() {
     let source = Arc::new(SignedEvidenceSource::new(&f, f.lease_not_before));
     let gate = test_gate(&f, source.clone(), PROVIDER_INCARNATION);
     source.set_unavailable(true);
-    assert!(
-        gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7]))
-            .is_err()
+    assert_bft_candidate_read_gate_err(
+        gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7])),
+        "gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7]))",
     );
     source.set_unavailable(false);
     source.return_bad_nonce(true);
-    assert!(
-        gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7]))
-            .is_err()
+    assert_bft_candidate_read_gate_err(
+        gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7])),
+        "gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7]))",
     );
     source.return_bad_nonce(false);
     source.remove_committed_lease();
-    assert!(
-        gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7]))
-            .is_err()
+    assert_bft_candidate_read_gate_err(
+        gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7])),
+        "gate.authorize_candidate_with_response(&subject(&f), |_| Ok(vec![7]))",
     );
 }
 
@@ -140,5 +139,18 @@ fn candidate_gate_rejects_response_construction_past_lease_expiry() {
         std::thread::sleep(Duration::from_millis(25));
         Ok(vec![7])
     });
-    assert!(result.is_err());
+    assert_bft_candidate_read_gate_err(result, "result");
+}
+
+fn assert_bft_candidate_read_gate_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected BFT candidate read gate rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

@@ -157,9 +157,9 @@ fn runtime_feedback_disposition_mapping_rejects_contradictions_and_bounds_projec
         request_digest: request_digest.to_string(),
         reject_reason: None,
     };
-    assert!(
-        world.allocate_runtime_feedback(contradictory).is_err(),
-        "rejected feedback cannot carry a committed action/receipt"
+    assert_runtime_feedback_err(
+        world.allocate_runtime_feedback(contradictory),
+        "rejected feedback cannot carry a committed action/receipt",
     );
 
     let unknown_reason = RuntimeFeedbackRequestV1 {
@@ -174,9 +174,9 @@ fn runtime_feedback_disposition_mapping_rejects_contradictions_and_bounds_projec
         request_digest: request_digest.to_string(),
         feedback_id: None,
     };
-    assert!(
-        world.allocate_runtime_feedback(unknown_reason).is_err(),
-        "rejected feedback requires a stable Runtime reason"
+    assert_runtime_feedback_err(
+        world.allocate_runtime_feedback(unknown_reason),
+        "rejected feedback requires a stable Runtime reason",
     );
 
     let projected = world
@@ -250,25 +250,23 @@ fn runtime_feedback_disposition_mapping_rejects_contradictions_and_bounds_projec
         committed_event_summary: None,
         world_delta_summary: None,
     };
-    assert!(
-        world
-            .allocate_runtime_feedback_with_projection(
-                RuntimeFeedbackRequestV1 {
-                    feedback_id: None,
-                    agent_subject: SUBJECT_ID.to_string(),
-                    agent_session_id: "feedback-disposition-session".to_string(),
-                    agent_turn_id: "feedback-disposition-turn-too-many".to_string(),
-                    decision_request_id: "feedback-disposition-request-too-many".to_string(),
-                    candidate_action_id: Some(4),
-                    runtime_receipt_id: Some("receipt-too-many".to_string()),
-                    status: "committed".to_string(),
-                    request_digest: request_digest.to_string(),
-                    reject_reason: None,
-                },
-                too_many_events,
-            )
-            .is_err(),
-        "feedback projection event count is bounded"
+    assert_runtime_feedback_err(
+        world.allocate_runtime_feedback_with_projection(
+            RuntimeFeedbackRequestV1 {
+                feedback_id: None,
+                agent_subject: SUBJECT_ID.to_string(),
+                agent_session_id: "feedback-disposition-session".to_string(),
+                agent_turn_id: "feedback-disposition-turn-too-many".to_string(),
+                decision_request_id: "feedback-disposition-request-too-many".to_string(),
+                candidate_action_id: Some(4),
+                runtime_receipt_id: Some("receipt-too-many".to_string()),
+                status: "committed".to_string(),
+                request_digest: request_digest.to_string(),
+                reject_reason: None,
+            },
+            too_many_events,
+        ),
+        "feedback projection event count is bounded",
     );
 
     let sensitive_event = RuntimeFeedbackProjectionV1 {
@@ -277,25 +275,23 @@ fn runtime_feedback_disposition_mapping_rejects_contradictions_and_bounds_projec
         committed_event_summary: None,
         world_delta_summary: None,
     };
-    assert!(
-        world
-            .allocate_runtime_feedback_with_projection(
-                RuntimeFeedbackRequestV1 {
-                    feedback_id: None,
-                    agent_subject: SUBJECT_ID.to_string(),
-                    agent_session_id: "feedback-disposition-session".to_string(),
-                    agent_turn_id: "feedback-disposition-turn-sensitive".to_string(),
-                    decision_request_id: "feedback-disposition-request-sensitive".to_string(),
-                    candidate_action_id: Some(5),
-                    runtime_receipt_id: Some("receipt-sensitive".to_string()),
-                    status: "committed".to_string(),
-                    request_digest: request_digest.to_string(),
-                    reject_reason: None,
-                },
-                sensitive_event,
-            )
-            .is_err(),
-        "sensitive feedback projection is rejected before transport"
+    assert_runtime_feedback_err(
+        world.allocate_runtime_feedback_with_projection(
+            RuntimeFeedbackRequestV1 {
+                feedback_id: None,
+                agent_subject: SUBJECT_ID.to_string(),
+                agent_session_id: "feedback-disposition-session".to_string(),
+                agent_turn_id: "feedback-disposition-turn-sensitive".to_string(),
+                decision_request_id: "feedback-disposition-request-sensitive".to_string(),
+                candidate_action_id: Some(5),
+                runtime_receipt_id: Some("receipt-sensitive".to_string()),
+                status: "committed".to_string(),
+                request_digest: request_digest.to_string(),
+                reject_reason: None,
+            },
+            sensitive_event,
+        ),
+        "sensitive feedback projection is rejected before transport",
     );
 }
 
@@ -307,15 +303,13 @@ fn runtime_feedback_outbox_rejects_identity_collision_and_tampered_restore() {
         .expect("queue feedback");
     let mut conflicting = feedback(1, "feedback-collision");
     conflicting.agent_turn_id = "different-turn".to_string();
-    assert!(
-        world.enqueue_runtime_feedback(conflicting).is_err(),
-        "feedback identity collision must fail closed"
+    assert_runtime_feedback_err(
+        world.enqueue_runtime_feedback(conflicting),
+        "feedback identity collision must fail closed",
     );
-    assert!(
-        world
-            .enqueue_runtime_feedback(feedback(1, "other-feedback"))
-            .is_err(),
-        "feedback sequence collision must fail closed"
+    assert_runtime_feedback_err(
+        world.enqueue_runtime_feedback(feedback(1, "other-feedback")),
+        "feedback sequence collision must fail closed",
     );
 
     let mut snapshot = world.snapshot();
@@ -323,23 +317,23 @@ fn runtime_feedback_outbox_rejects_identity_collision_and_tampered_restore() {
         json!("blake3:tampered");
     let mut restored = World::from_snapshot(snapshot, world.journal().clone())
         .expect("snapshot structure should decode");
-    assert!(
-        restored.recover_cognition().is_err(),
-        "tampered feedback projection must fail closed"
+    assert_runtime_feedback_err(
+        restored.recover_cognition(),
+        "tampered feedback projection must fail closed",
     );
 
     let mut invalid_status = feedback(2, "invalid-status");
     invalid_status.status = "provider_owned".to_string();
-    assert!(
-        world.enqueue_runtime_feedback(invalid_status).is_err(),
-        "feedback status outside the typed Runtime contract must fail closed"
+    assert_runtime_feedback_err(
+        world.enqueue_runtime_feedback(invalid_status),
+        "feedback status outside the typed Runtime contract must fail closed",
     );
 
     let mut missing_receipt = feedback(2, "missing-receipt");
     missing_receipt.runtime_receipt_id = None;
-    assert!(
-        world.enqueue_runtime_feedback(missing_receipt).is_err(),
-        "committed feedback without a Runtime receipt must fail closed"
+    assert_runtime_feedback_err(
+        world.enqueue_runtime_feedback(missing_receipt),
+        "committed feedback without a Runtime receipt must fail closed",
     );
 }
 
@@ -424,17 +418,16 @@ fn capability_context_execution_failure_does_not_install_context() {
     let before_head = world.journal().len();
     let before_state_root = world.current_state_root_hash().expect("state root");
     let mut sandbox = FailingSandbox;
-    assert!(
-        world
-            .execute_trusted_module_command_with_context(
-                grant,
-                catalog,
-                response,
-                invocation.clone(),
-                &mut (),
-                &mut sandbox,
-            )
-            .is_err()
+    assert_runtime_feedback_err(
+        world.execute_trusted_module_command_with_context(
+            grant,
+            catalog,
+            response,
+            invocation.clone(),
+            &mut (),
+            &mut sandbox,
+        ),
+        "world .execute_trusted_module_command_with_context( grant, catalog, resp",
     );
     assert_eq!(*world.cognition(), before_cognition);
     assert_eq!(world.journal().len(), before_head);
@@ -463,4 +456,17 @@ impl oasis7_wasm_abi::ModuleSandbox for FailingSandbox {
             trace_id: "fixture-trace".to_string(),
         })
     }
+}
+
+fn assert_runtime_feedback_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected runtime feedback rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }
