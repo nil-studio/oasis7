@@ -208,6 +208,61 @@ class RulePlanShortTests(unittest.TestCase):
             self.assertNotEqual(run().returncode, 0)
 
 
+    def test_native_tail_is_opt_in_balanced_and_rejects_incomplete_samples(self):
+        raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()
+        job = workflow_jobs(raw)['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[native-tail-10431]')", job)
+        self.assertIn('6a5821fc3dfac9e037892301b695306f831ffebb', job)
+        self.assertIn('test "$COMPARE" == true', job)
+        self.assertIn('sequence=ABBA', job)
+        self.assertIn('sequence=BAAB', job)
+        step = job.split('Report NativeV0 tail')[1]
+        code = textwrap.dedent(step.split("python3 - <<'PY'\n")[1].split('\n          PY')[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / 'step.md'
+            def run():
+                return subprocess.run([sys.executable, '-c', code], cwd=root, capture_output=True,
+                                      env={**os.environ, 'GITHUB_STEP_SUMMARY': str(summary)}, text=True)
+
+            (root / 'binaries.sha256').write_text('worker  bench')
+            for trace in ('off', 'on'):
+                for block, order in enumerate(((255,256,257), (257,256,255), (256,257,255),
+                                               (255,257,256), (257,255,256), (256,255,257))):
+                    for pos, arm in enumerate('BAAB' if block % 2 else 'ABBA'):
+                        results = []
+                        for rows in order:
+                            dt = (106 if rows == 256 else 105) if arm == 'B' else 100
+                            s = dict(scenario_id=f'f8_factory_wear_r{rows}_native_v0',
+                                     state_progression='fixed_snapshot_shadow_tick', mode='native_v0',
+                                     row_count=rows, batch_rows=256, steady_state_ticks=96,
+                                     samples_ns=[dt*1000000]*96, state_root_after=str(rows),
+                                     worker_calls=0, worker_spawns=0, pending_fifo_backlog_before=1,
+                                     pending_fifo_backlog_after=0, rss=dict(exact_tree_peak=True,
+                                                                           cgroup_memory_peak_bytes=100))
+                            if trace == 'on':
+                                s['host_ticks'] = [dict(prefix_root=str(rows), fifo_ns=1, settle_ns=2, output_ns=3)]*96
+                            results.append(dict(scenario=s, thread_cpu_ns=[99000000]*96,
+                                                before_fifo_ns=[1]*96 if trace == 'on' else []))
+                        path = root / f'{trace}-{block}-{pos}-{arm}.json'
+                        data = dict(schema='oasis7.rule_plan.native_tail.v1', worker_sha256='worker',
+                                    artifact_digests={'wear':'abc'}, results=results)
+                        path.write_text(json.dumps(data))
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.count('::warning::'), 1)
+            self.assertIn('256', result.stdout)
+            self.assertIn('100.000 → 106.000', summary.read_text())
+            self.assertEqual((root / 'native-tail.md').read_text(), summary.read_text())
+            results[0]['thread_cpu_ns'].pop()
+            path.write_text(json.dumps(data))
+            self.assertNotEqual(run().returncode, 0)
+            results[0]['thread_cpu_ns'].append(1)
+            results[0]['scenario']['state_root_after'] = 'wrong'
+            path.write_text(json.dumps(data))
+            self.assertNotEqual(run().returncode, 0)
+
+
 class StablePrJobTimeoutContractTests(unittest.TestCase):
     PACKAGING_WORKFLOWS = frozenset({
         '.github/workflows/_reusable-package-web-dist.yml',

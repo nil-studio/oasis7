@@ -667,6 +667,11 @@ fn execute_one_factory_wear_full_tick(
     fx: &GovernedFactoryWearBenchWorld,
     wasm_enabled: bool,
 ) -> (String, u64) {
+    let pre = if wasm_enabled {
+        None
+    } else {
+        host::span(|t| &mut t.native_before_fifo_ns)
+    };
     let out = {
         let before = owner.roots().clone();
         let mut sink = p.clone();
@@ -716,6 +721,7 @@ fn execute_one_factory_wear_full_tick(
             )
             .unwrap_or_else(|_| panic!("bench native factory_wear begin_before_fifo failed"))
         };
+        drop(pre);
         finish_full_paged_tick(phase, &mut worker)
     };
     p.clear_ephemeral();
@@ -859,6 +865,7 @@ fn measure_power_scenario(
 #[allow(clippy::too_many_arguments)]
 fn measure_factory_wear_scenario(
     active: Option<usize>,
+    mut cpu: Option<&mut factory_wear_bench::ThreadTimer>,
     sealed_worker: &File,
     scenario_id: String,
     wasm_enabled: bool,
@@ -901,6 +908,7 @@ fn measure_factory_wear_scenario(
     let wall_start = Instant::now();
     for tick_idx in 1..=steady_ticks {
         let capture = host::Capture::for_benchmark();
+        let start_cpu = cpu.as_ref().map(|timer| (timer.now)());
         let t0 = Instant::now();
         let (root, backlog_after) = execute_one_factory_wear_full_tick(
             &owner,
@@ -911,6 +919,11 @@ fn measure_factory_wear_scenario(
             wasm_enabled,
         );
         let dt = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        if let (Some(timer), Some(start)) = (cpu.as_mut(), start_cpu) {
+            timer
+                .samples
+                .push((timer.now)().checked_sub(start).unwrap());
+        }
         samples_ns.push(dt.max(1));
         if let Some(capture) = capture {
             capture.finish_into(&mut host_ticks, &root);
@@ -1162,31 +1175,13 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
     scenarios.push(adv_power_native);
     scenarios.push(adv_power_wasm);
 
-    let fw_adv_ticks = cfg.long_steady_ticks;
-    let adv_fw_native = advancing::measure_advancing_factory_wear_scenario(
+    factory_wear_bench::measure_advancing_pair(
         sealed_worker,
-        format!("advancing_{fw_adv_ticks}t_f8_factory_wear_r{steady_rows}_native_v0"),
-        false,
+        cfg,
         steady_rows,
-        cfg.batch_rows,
-        fw_adv_ticks,
         &mut artifact_digests,
+        &mut scenarios,
     );
-    let adv_fw_wasm = advancing::measure_advancing_factory_wear_scenario(
-        sealed_worker,
-        format!("advancing_{fw_adv_ticks}t_f8_factory_wear_r{steady_rows}_wasm_1mod"),
-        true,
-        steady_rows,
-        cfg.batch_rows,
-        fw_adv_ticks,
-        &mut artifact_digests,
-    );
-    assert_eq!(adv_fw_native.state_root_after, adv_fw_wasm.state_root_after);
-    for run in [&adv_fw_native, &adv_fw_wasm] {
-        assert_eq!(run.samples_ns.len() as u64, cfg.long_steady_ticks);
-    }
-    scenarios.push(adv_fw_native);
-    scenarios.push(adv_fw_wasm);
 
     write_bench_report_json(
         RULE_PLAN_BENCH_SCHEMA_V1,
