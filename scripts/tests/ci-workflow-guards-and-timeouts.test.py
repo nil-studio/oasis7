@@ -1681,6 +1681,39 @@ class WindowsClientQualification(unittest.TestCase):
                                     changed_files=['crates/oasis7_runtime/src/domains/monetary/settlement.rs']))
         self.assertTrue(self.select(plan(['oasis7_world_service']), changed_files=['# unavailable']))
         self.assertTrue(self.select(plan(['oasis7_world_service']), changed_files=[]))
+        # Reverse dev-dep client crates (oasis7_client_cli, oasis7_formal_bft, oasis7_formal_protocol)
+        # pulled into packages alongside closure_extra_packages must not short-circuit pr-fast path filtering.
+        for pkgs, unrelated in (
+            (['oasis7_legacy_viewer_host', 'oasis7_client_cli'],
+             'crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/chain_link.rs'),
+            (['oasis7_runtime', 'oasis7_world_service', 'oasis7_client_cli'],
+             'crates/oasis7_runtime/src/world/economy.rs'),
+            (['oasis7_cas', 'oasis7_formal_bft', 'oasis7_formal_protocol', 'oasis7_client_cli'],
+             'crates/oasis7_cas/src/store.rs'),
+        ):
+            with self.subTest(reverse_dev_dep_skip=pkgs, unrelated=unrelated):
+                self.assertFalse(self.select(plan(pkgs), changed_files=[unrelated]))
+                self.assertTrue(self.select(plan(pkgs, profile='main-fast'), changed_files=[unrelated]))
+                self.assertTrue(self.select(plan(pkgs), changed_files=[]))
+                self.assertTrue(self.select(plan(pkgs), changed_files=['# unavailable']))
+                self.assertTrue(self.select(
+                    plan(pkgs, fast_plan_exceptions=[
+                        'production cfg changed; full package, architecture profile, and affected platform coverage retained']),
+                    changed_files=[unrelated],
+                ))
+        # Mixed edits touching both a closure extra crate and a reverse dev-dep client crate must still trigger.
+        for pkgs, relevant in (
+            (['oasis7_runtime', 'oasis7_client_cli'],
+             ['crates/oasis7_runtime/src/world/economy.rs', 'crates/oasis7_client_cli/src/bin/oasis7_pure_api_client/cli.rs']),
+            (['oasis7_cas', 'oasis7_formal_bft'],
+             ['crates/oasis7_cas/src/store.rs', 'crates/oasis7_formal_bft/src/lib.rs']),
+            (['oasis7_cas', 'oasis7_formal_protocol'],
+             ['crates/oasis7_cas/src/store.rs', 'crates/oasis7_formal_protocol/src/lib.rs']),
+            (['oasis7_runtime', 'oasis7_game_client', 'oasis7_client_cli'],
+             ['crates/oasis7_runtime/src/world/economy.rs']),
+        ):
+            with self.subTest(reverse_dev_dep_trigger=pkgs, relevant=relevant):
+                self.assertTrue(self.select(plan(pkgs), changed_files=relevant))
 
     def test_windows_client_package_inventory_covers_actual_workspace_cargo_closure(self):
         code = self.code("python3 - <<'PY_WINDOWS_CLIENT_SELECT'\n", '          PY_WINDOWS_CLIENT_SELECT')
@@ -2075,10 +2108,16 @@ class WindowsClientQualification(unittest.TestCase):
         self.assertEqual(native.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
         self.assertIn('cargo test "${args[@]}" -- --list', native)
         self.assertIn('cargo test "${args[@]}" -- --test-threads=1', native)
-        self.assertIn('cargo clippy "${strict[@]}" --no-deps -- -D warnings', native)
+        self.assertIn(
+            'cargo clippy -p oasis7_client_storage -p oasis7_game_client_formal -p oasis7_game_client --lib --tests --locked --no-deps -- -D warnings',
+            native,
+        )
+        self.assertIn(
+            'cargo clippy -p oasis7_client_cli --test orthogonal_native_sender --bin oasis7_pure_api_client --locked --no-deps -- -D warnings',
+            native,
+        )
         self.assertIn('args=(-p "$package" --lib --locked)', native)
         self.assertIn('args=(-p "$package" --test orthogonal_native_sender --locked)', native)
-        self.assertIn('strict=("${args[@]}" --bin oasis7_pure_api_client)', native)
         self.assertIn('cargo check -p oasis7_world_service --no-default-features --lib --locked', native)
         self.assertNotIn('stage_s1', native)
         self.assertIn('windows-client-libraries', jobs['required-gate'].split('    steps:', 1)[0])
