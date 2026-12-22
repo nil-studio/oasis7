@@ -822,11 +822,21 @@ describe("pixel world wasm runtime bridge", () => {
       navigation: { mode: "overview" },
     });
 
-    // Once WebGL2 emits the fitted camera on a later frame, non-exploration state is restored
+    // Intervening ordinary host updates (such as pauseFollow navigation=stop or snapshot tick) preserve the pending reset
+    const updatedTickScene = { ...populatedScene, world_tick: 13, navigation: { request_id: "9", mode: "stop" } };
+    bridge.update(updatedTickScene);
+    expect(instance.update).toHaveBeenCalledTimes(2);
+    expect(instance.update.mock.calls[1][0]).toMatchObject({
+      world_tick: 13,
+      exploration_mode: true,
+      navigation: { mode: "overview" },
+    });
+
+    // Once WebGL2 emits the fitted camera on a later frame, the latest non-exploration state is restored
     instance.onEvent?.({ type: "camera_state_changed", camera: { zoom: 1.0, pan_x_px: 0, pan_y_px: 0 } });
     await Promise.resolve();
-    expect(instance.update).toHaveBeenCalledTimes(2);
-    expect(instance.update.mock.calls[1][0]).toEqual(populatedScene);
+    expect(instance.update).toHaveBeenCalledTimes(3);
+    expect(instance.update.mock.calls[2][0]).toEqual(updatedTickScene);
 
     // Exploration-mode scenes must defer to spatial.overview() instead of manufacturing a legacy overview
     instance.update.mockClear();

@@ -286,6 +286,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
   let mountedCanvas = null;
   let lastRenderState = null;
   let pendingPostResetState = null;
+  let pendingResetRequestId = null;
   let lastCamera = { zoom: 1, pan_x_px: 0, pan_y_px: 0 };
   let resetSequence = 0;
 
@@ -342,8 +343,9 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
           pan_x_px: Number(event.camera.pan_x_px) || 0,
           pan_y_px: Number(event.camera.pan_y_px) || 0,
         };
-        if (pendingPostResetState) {
+        if (pendingResetRequestId && pendingPostResetState) {
           const restoreState = pendingPostResetState;
+          pendingResetRequestId = null;
           pendingPostResetState = null;
           queueMicrotask(() => {
             if (mountedCanvas && lastRenderState === restoreState) {
@@ -492,6 +494,8 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       suppressNextClick = false;
       canvas.style.cursor = "grabbing";
       canvas.setPointerCapture?.(event.pointerId);
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
       runtime.pointer_down(point.x, point.y, event.pointerId);
       syncRuntime();
     };
@@ -532,6 +536,8 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
 
     const onWheel = (event) => {
       event.preventDefault();
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
       runtime.wheel(event.deltaY);
       syncRuntime();
     };
@@ -576,6 +582,7 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       mountedMemoryLease = null;
       mountedCanvas = canvas;
       lastRenderState = renderState;
+      pendingResetRequestId = null;
       pendingPostResetState = null;
       lastCamera = { zoom: 1, pan_x_px: 0, pan_y_px: 0 };
       const result = runtime.mount(canvas, renderState);
@@ -597,6 +604,27 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
     },
     update(renderState) {
       lastRenderState = renderState;
+      const incomingMode = renderState?.navigation?.mode;
+      const overridesPendingReset = Boolean(
+        !renderState
+        || renderState.exploration_mode
+        || (incomingMode && incomingMode !== "stop")
+        || !hasAutoFitPoints(renderState),
+      );
+      if (pendingResetRequestId && !overridesPendingReset) {
+        pendingPostResetState = renderState;
+        const result = runtime.update({
+          ...renderState,
+          exploration_mode: true,
+          navigation: {
+            request_id: pendingResetRequestId,
+            mode: "overview",
+          },
+        });
+        syncRuntime();
+        return result;
+      }
+      pendingResetRequestId = null;
       pendingPostResetState = null;
       const result = runtime.update(renderState);
       syncRuntime();
@@ -611,16 +639,21 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       if (mountedMemoryLease === memoryLease) mountedMemoryLease = null;
       mountedCanvas = null;
       lastRenderState = null;
+      pendingResetRequestId = null;
       pendingPostResetState = null;
       return result;
     },
     zoomIn() {
       if (!mountedCanvas) return;
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
       runtime.wheel(-120);
       syncRuntime();
     },
     zoomOut() {
       if (!mountedCanvas) return;
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
       runtime.wheel(120);
       syncRuntime();
     },
@@ -628,18 +661,20 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       // Exploration-mode worlds must reset through the query-aware spatial.overview() controller.
       if (!mountedCanvas || !lastRenderState || lastRenderState.exploration_mode) return;
       if (hasAutoFitPoints(lastRenderState)) {
+        pendingResetRequestId = `viewer-camera-reset-${++resetSequence}`;
         pendingPostResetState = lastRenderState;
         runtime.update({
           ...lastRenderState,
           exploration_mode: true,
           navigation: {
-            request_id: `viewer-camera-reset-${++resetSequence}`,
+            request_id: pendingResetRequestId,
             mode: "overview",
           },
         });
         syncRuntime();
         return;
       }
+      pendingResetRequestId = null;
       pendingPostResetState = null;
       if (Math.abs(lastCamera.pan_x_px) > 0.5 || Math.abs(lastCamera.pan_y_px) > 0.5) {
         runtime.pointer_down(0, 0, -99);
