@@ -432,7 +432,7 @@ jobs:
           set -euo pipefail
           cd output/rule-plan
           python3 - <<'PY'
-          import json, math, statistics
+          import json, math, os, statistics
           from pathlib import Path
 
           def load(name):
@@ -441,10 +441,12 @@ jobs:
               assert len(cases) == len(data["scenarios"]) == 66
               return data["environment"], cases
 
+          runs = {}
           env, ref = load("measurements")
           key = "advancing_64t_f8_factory_wear_r256_wasm_1mod"
           for name in ("base", "base1", "candidate1", "candidate2", "base2"):
               actual, cases = load(name)
+              runs[name] = cases
               assert actual == env and cases.keys() == ref.keys()
               for k, s in cases.items():
                   if not s["workload_shape"].startswith("factory_wear_"):
@@ -474,6 +476,84 @@ jobs:
               times = sorted(progress["end_to_end_ns"])
               assert len(times) == 64 and progress["active_rows"] == [8]*64
               print(name, "e2e mean/p95 ms", statistics.mean(times)/1e6, times[math.ceil(.95*len(times))-1]/1e6)
+
+          # #10363 short-run diagnostics. Pool ticks, never percentiles or attempts.
+          def paired_report(runs):
+              from collections import namedtuple
+              Stats = namedtuple("Stats", "n p95 p99 wall cold pairs")
+              lines = ["### RulePlan matched control (diagnostic only, no migration approval)", "",
+                       "Probe off. Advancing includes submit and GC. Fixed measures Tick only.",
+                       "Nearest rank per side. Positive latency changes are slower. Cold is the mean of two starts.",
+                       "", "| Case | n | p95 ms (base → candidate) | Change | p99 ms | Wall ticks/s | Cold ms |",
+                       "|---|---:|---:|---:|---:|---:|---:|"]
+              warnings = []
+
+              def pair(left, right):
+                  return f"{left:.3f} → {right:.3f}"
+
+              def rank(values, percent):
+                  return sorted(values)[(len(values) * percent + 99) // 100 - 1]
+
+              def measure(names, case, rows, advancing):
+                  samples, pairs, wall, cold = [], [], 0, 0
+                  for name in names:
+                      s = runs[name][case]
+                      ticks = 64 if advancing else 16
+                      if s["workload_shape"] != "factory_wear_v1_f8_candidate" or "host_ticks" in s:
+                          raise ValueError(f"expected probe-off factory wear {name} {case}")
+                      if (s["row_count"], s["batch_rows"], s["steady_state_ticks"]) != (rows, 256, ticks):
+                          raise ValueError(f"wrong workload {name} {case}")
+                      if advancing:
+                          p = s["wear_progress"]
+                          values = p["end_to_end_ns"]
+                          if p["requested_ticks"] != ticks or p["active_rows"] != [8] * ticks:
+                              raise ValueError(f"wrong progress {name} {case}")
+                      else:
+                          values = s["samples_ns"]
+                      durations = [*values, s["total_wall_ns"], s["cold_start_ns"]]
+                      if len(values) != ticks or any(type(v) is not int or v <= 0 for v in durations):
+                          raise ValueError(f"invalid timing samples {name} {case}")
+                      if s["total_wall_ns"] < sum(values):
+                          raise ValueError(f"wall time shorter than samples {name} {case}")
+                      samples.extend(values)
+                      pairs.append(rank(values, 95))
+                      wall += s["total_wall_ns"]
+                      cold += s["cold_start_ns"]
+                  return Stats(len(samples), rank(samples, 95), rank(samples, 99), wall, cold, pairs)
+
+              fixed = [(False, n) for n in (0, 1, 255, 256, 257, 512, 4096)]
+              for advancing, rows in [(True, 256), *fixed]:
+                  for mode in ("native_v0", "wasm_1mod"):
+                      case = ("advancing_64t_" if advancing else "") + f"f8_factory_wear_r{rows}_{mode}"
+                      label = f"{'advancing' if advancing else 'fixed'} {rows} {mode}"
+                      base = measure(("base1", "base2"), case, rows, advancing)
+                      candidate = measure(("candidate1", "candidate2"), case, rows, advancing)
+                      lines.append(f"| {label} | {base.n} | {pair(base.p95/1e6, candidate.p95/1e6)} | "
+                                   f"{candidate.p95/base.p95-1:+.2%} | {pair(base.p99/1e6, candidate.p99/1e6)} | "
+                                   f"{pair(base.n*1e9/base.wall, candidate.n*1e9/candidate.wall)} | "
+                                   f"{pair(base.cold/2e6, candidate.cold/2e6)} |")
+                      if advancing and mode == "wasm_1mod":
+                          faster = all(b < a for a, b in zip(base.pairs, candidate.pairs, strict=True))
+                          if candidate.p95 * 100 > base.p95 * 95 or not faster:
+                              warnings.append(f"{label} p95 needs ≥5% pooled improvement and both pairs faster")
+                          if candidate.wall > base.wall:
+                              warnings.append(f"{label} throughput fell")
+                          if candidate.p99 * 100 > base.p99 * 105:
+                              warnings.append(f"{label} p99 regression >5%")
+                      elif rows in (256, 257, 4096) and candidate.p95 * 100 > base.p95 * 105:
+                          warnings.append(f"{label} p95 regression >5%")
+                      if candidate.cold * 100 > base.cold * 110:
+                          warnings.append(f"{label} cold start regression >10%, investigate")
+              lines.append("")
+              for warning in warnings:
+                  print(f"::warning::{warning}")
+                  lines.append(f"- **Review** {warning}")
+              return "\n".join(lines) + "\n"
+
+          report = paired_report(runs)
+          Path("paired.md").write_text(report, encoding="utf-8")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(report)
           PY
       - name: Preserve candidate diagnostics even on failure
         if: always()

@@ -137,6 +137,77 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertIn('assert "host_ticks" not in s', job)
 
 
+    def test_matched_report_uses_raw_probe_off_ticks_and_wall_time(self):
+        raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()
+        step = workflow_jobs(raw)['rule-plan-short'].split('Compare complete serial samples')[1]
+        code = textwrap.dedent(step.split("python3 - <<'PY'\n")[1].split('\n          PY')[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / 'step.md'
+
+            def run():
+                return subprocess.run([sys.executable, '-c', code], cwd=root, capture_output=True,
+                                      env={**os.environ, 'GITHUB_STEP_SUMMARY': str(summary)}, text=True)
+
+            for name in ('base', 'measurements', 'base1', 'base2', 'candidate1', 'candidate2'):
+                cases = []
+                candidate = name.startswith('candidate')
+                for rows in (None, 0, 1, 255, 256, 257, 512, 4096):
+                    for mode in ('native_v0', 'wasm_1mod'):
+                        advancing = rows is None
+                        prefix = 'advancing_64t_' if advancing else ''
+                        count = 64 if advancing else 16
+                        size = 256 if advancing else rows
+                        s = dict(scenario_id=f'{prefix}f8_factory_wear_r{size}_{mode}',
+                                 workload_shape='factory_wear_v1_f8_candidate',
+                                 row_count=size, batch_rows=256, steady_state_ticks=count,
+                                 samples_ns=[105_000_000 if candidate else 100_000_000] * count,
+                                 cold_start_ns=110 if candidate else 100, total_wall_ns=count * 200_000_000,
+                                 rss=dict(exact_tree_peak=True, cgroup_memory_peak_bytes=1000),
+                                 worker_ticks=[dict(calls=0, spawns=0, request_bytes=0, response_bytes=0)] * count,
+                                 state_root_after=[0]*32, fuel_used_total=0, request_wire_bytes=0,
+                                 response_wire_bytes=0, worker_calls=0, worker_spawns=0, pending_fifo_backlog_after=0)
+                        if name in ('base', 'measurements'):
+                            s['host_ticks'] = [dict(prefix_root=[1], evidence_digest=[1]*32)] * count
+                        if advancing:
+                            values = [95_000_000 if candidate else 100_000_000] * count
+                            if name == 'candidate2' and mode == 'wasm_1mod':
+                                values[-3:] = [180_000_000] * 3
+                                s['total_wall_ns'] *= 2
+                            s['wear_progress'] = dict(requested_ticks=count, first_tick=0, last_tick=count,
+                                                      first_height=0, last_height=count*2, active_rows=[8]*count,
+                                                      route=mode, end_to_end_ns=values)
+                        if name == 'candidate1' and rows == 257 and mode == 'native_v0':
+                            # Rank 31 of 32 sees the second-largest sample, not the mean of two maxima.
+                            s['samples_ns'][-2:] = [106_000_000, 180_000_000]
+                            s['cold_start_ns'] = 111
+                        cases.append(s)
+                cases.extend(dict(scenario_id=str(i), workload_shape='other') for i in range(66-len(cases)))
+                path = root / f'{name}.json'
+                path.write_text(json.dumps(dict(environment={}, scenarios=cases)))
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = (root / 'paired.md').read_text()
+            self.assertEqual(summary.read_text(), report)
+            self.assertIn('advancing 256 wasm_1mod | 128 | 100.000 → 95.000 | -5.00%', report)
+            self.assertIn('100.000 → 180.000 | 5.000 → 3.333', report)
+            self.assertIn('fixed 257 native_v0 | 32 | 100.000 → 106.000', report)
+            self.assertIn('fixed 257 native_v0 p95 regression', report)
+            self.assertIn('fixed 257 native_v0 cold start regression', report)
+            self.assertIn('wasm_1mod p99 regression', report)
+            self.assertIn('wasm_1mod throughput fell', report)
+            self.assertEqual(result.stdout.count('::warning::'), 4)
+            # One reversed pair still needs a warning even when the pooled p95 meets the target.
+            cases[1]['wear_progress']['end_to_end_ns'][-4] = 180_000_000
+            path.write_text(json.dumps(dict(environment={}, scenarios=cases)))
+            changed = run()
+            self.assertEqual(changed.returncode, 0, changed.stderr)
+            self.assertIn('both pairs faster', changed.stdout)
+            cases[0]['wear_progress']['end_to_end_ns'].pop()
+            path.write_text(json.dumps(dict(environment={}, scenarios=cases)))
+            self.assertNotEqual(run().returncode, 0)
+
+
 class StablePrJobTimeoutContractTests(unittest.TestCase):
     PACKAGING_WORKFLOWS = frozenset({
         '.github/workflows/_reusable-package-web-dist.yml',
