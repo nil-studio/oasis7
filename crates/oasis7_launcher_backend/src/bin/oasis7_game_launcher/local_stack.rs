@@ -227,7 +227,7 @@ fn supervise(
                 // Keep the fragment out of argv and process logs.
                 let page = root.join("enroll.html");
                 if !options.open_browser
-                    || !page.to_str().is_some_and(|path| open_browser(path).is_ok())
+                    || page.to_str().is_none_or(|path| open_browser(path).is_err())
                 {
                     println!(
                         "Open the private enrollment URL in {}",
