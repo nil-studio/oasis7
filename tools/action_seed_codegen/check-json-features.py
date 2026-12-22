@@ -28,7 +28,7 @@ CASES = (('normal', None, False), ('raw_value', 'raw', False),
          ('preserve_order', 'preserve', True), ('arbitrary_precision', 'arbitrary', True),
          ('unknown_rustc', None, True),
          ('raw_float_roundtrip', 'raw,float_roundtrip', False))
-FAST_CASES = (CASES[0], CASES[2], CASES[4])
+FAST_CASES = (CASES[0], CASES[2])
 REQUIRED_CASES = (CASES[0],)
 _CMD_SPEC = importlib.util.spec_from_file_location(
     'ci_local_check_command', ROOT / 'scripts/ci-local-check-command.py')

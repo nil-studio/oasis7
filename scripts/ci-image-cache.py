@@ -83,6 +83,13 @@ def build_variants(root, profile):
         cargo('wasm-executor-all-test', 'test', ['-p', 'oasis7_wasm_executor', '--features', 'wasmtime', '--all-targets'])
         if (root / 'tools/action_seed_codegen/Cargo.toml').is_file():
             native('action-seed-codegen', ['-p', 'action_seed_codegen', '--all-targets'])
+            if (root / 'tools/action_seed_codegen/tests/fixtures/json_features/Cargo.toml').is_file():
+                json_features = [
+                    '--manifest-path', './tools/action_seed_codegen/tests/fixtures/json_features/Cargo.toml',
+                    '--target-dir', './target',
+                ]
+                cargo('action-seed-json-features-normal', 'test', [*json_features, '--lib'])
+                cargo('action-seed-json-features-preserve', 'test', [*json_features, '--lib', '--features', 'preserve'])
         # Warm the heavy workspace-support-other (image) compile contexts that
         # otherwise cold-compile for 20+ minutes on every expanded PR.
         cargo('dev-test-worker-lib-test', 'test', ['-p', 'oasis7_dev_test_worker', '--lib'])

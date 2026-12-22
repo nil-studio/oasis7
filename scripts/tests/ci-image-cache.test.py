@@ -191,14 +191,18 @@ class CompileContexts(unittest.TestCase):
                          workspace_support_partition_version=1, workspace_support_partitions=['other'])
         baseline_commands = image_commands(baseline_plan)
         allowed_commands = image_commands(full_plan)
-        # dev_test_worker invokes Cargo inside its own verify.sh / build.sh scripts.
-        for dev_worker_cmd in (
+        # dev_test_worker and check-json-features.py invoke Cargo inside their own helper scripts.
+        for helper_cmd in (
             ['cargo', 'test', '-p', 'oasis7_dev_test_worker', '--lib'],
             ['cargo', 'test', '-p', 'oasis7_client_storage', '--example', 'dev_test_worker_material'],
             ['cargo', 'check', '-p', 'oasis7_dev_test_worker', '--target', 'wasm32-unknown-unknown', '--no-deps'],
             ['cargo', 'build', '-p', 'oasis7_dev_test_worker', '--release', '--target', 'wasm32-unknown-unknown'],
+            ['cargo', 'test', '--manifest-path', './tools/action_seed_codegen/tests/fixtures/json_features/Cargo.toml',
+             '--target-dir', './target', '--lib'],
+            ['cargo', 'test', '--manifest-path', './tools/action_seed_codegen/tests/fixtures/json_features/Cargo.toml',
+             '--target-dir', './target', '--lib', '--features', 'preserve'],
         ):
-            allowed_commands[normalized(dev_worker_cmd)] += 1
+            allowed_commands[normalized(helper_cmd)] += 1
 
         variants = cache.build_variants(ROOT, 'support')
         actual = Counter(normalized(command, env) for _, command, env in variants)

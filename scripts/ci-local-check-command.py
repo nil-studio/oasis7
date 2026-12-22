@@ -29,7 +29,7 @@ FULL_JSON_FEATURE_CASES = (
     'unknown_rustc', 'raw_float_roundtrip',
 )
 FAST_JSON_FEATURE_CASES = (
-    'normal', 'preserve_order', 'unknown_rustc',
+    'normal', 'preserve_order',
 )
 REQUIRED_JSON_FEATURE_CASES = ('normal',)
 JSON_FEATURES_LOCAL_MANIFESTS = frozenset(
