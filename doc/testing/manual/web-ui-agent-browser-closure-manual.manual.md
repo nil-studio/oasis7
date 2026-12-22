@@ -30,7 +30,7 @@
 
 ## 纯本地真实 LLM 游戏测试入口
 
-- 若需本地真实 provider-backed gameplay，先配置 World Service 身份与授权，并独立启动通用本地 `oasis7_provider_local_bridge`（默认 `127.0.0.1:5841`），再用 `scripts/run-producer-playtest.sh` 或 `scripts/worktree-harness.sh` 启动 Viewer。若使用预置 managed world，则提供该世界的 `OASIS7_LOCAL_WORLD_DIR`、`OASIS7_LOCAL_NODE_CONFIG`、`OASIS7_LOCAL_NODE_ID` 和原有私有 Viewer 配置，由 Launcher 管理 `oasis7_local_server --profile=local`。
+- 若需本地真实 provider-backed gameplay，先配置 World Service 身份与授权，并独立启动通用本地 `oasis7_provider_local_bridge`（默认 `127.0.0.1:5841`），再用 `scripts/run-producer-playtest.sh` 或 `scripts/worktree-harness.sh` 启动 Viewer。若使用预置 managed world，则提供该世界的 `OASIS7_LOCAL_WORLD_DIR`、`OASIS7_LOCAL_NODE_CONFIG`、`OASIS7_LOCAL_NODE_ID` 和原有私有 Viewer 配置，由 Launcher 管理 `oasis7_local_server --profile=local`（Linux 上为单源 Stage S1 HTTPS 网关，输出 `https://<host>:<port>/` 与首次启动私有登记链接 `${OASIS7_LOCAL_WORLD_DIR}/enroll.url`，旧 Viewer WebSocket bridge 已退役）。
 - 需要对已经启动的页面做 agent-browser 留证时，优先复用输出的 `GAME_URL`，再执行本手册的采样步骤。
 - 不要把单独的 `run-viewer-web.sh` 当作本地真实 provider-backed gameplay 启动方式；它不负责 provider bridge 或 launcher bootstrap。
 - 若目标是本地启动 test 环境并证明本机入口接入 formal `public_testnet` 大世界，先按对应网络接入 runbook 启动并复核，再用本手册做页面采样。
