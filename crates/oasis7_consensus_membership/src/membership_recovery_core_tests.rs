@@ -1,12 +1,12 @@
-use std::fs;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+pub(super) use std::fs;
+pub(super) use std::path::PathBuf;
+pub(super) use std::sync::{Arc, Mutex};
+pub(super) use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::distributed_net::{DistributedNetwork, InMemoryNetwork};
-use oasis7_cas::LocalCasStore;
+pub(super) use crate::distributed_net::{DistributedNetwork, InMemoryNetwork};
+pub(super) use oasis7_cas::LocalCasStore;
 
-use crate::{
+pub(super) use crate::{
     FileMembershipRevocationAlertDeadLetterStore, FileMembershipRevocationAlertRecoveryStore,
     FileMembershipRevocationCoordinatorStateStore,
     InMemoryMembershipRevocationAlertDeadLetterStore,
@@ -26,12 +26,12 @@ use crate::{
     StoreBackedMembershipRevocationScheduleCoordinator, error::WorldError,
 };
 
-fn sample_client() -> MembershipSyncClient {
+pub(super) fn sample_client() -> MembershipSyncClient {
     let network: Arc<dyn DistributedNetwork + Send + Sync> = Arc::new(InMemoryNetwork::new());
     MembershipSyncClient::new(network)
 }
 
-fn sample_keyring() -> MembershipDirectorySignerKeyring {
+pub(super) fn sample_keyring() -> MembershipDirectorySignerKeyring {
     let mut keyring = MembershipDirectorySignerKeyring::new();
     keyring
         .add_hmac_sha256_key("k1", "membership-secret-v1")
@@ -40,7 +40,7 @@ fn sample_keyring() -> MembershipDirectorySignerKeyring {
     keyring
 }
 
-fn temp_membership_dir(prefix: &str) -> PathBuf {
+pub(super) fn temp_membership_dir(prefix: &str) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("time")
@@ -48,7 +48,7 @@ fn temp_membership_dir(prefix: &str) -> PathBuf {
     std::env::temp_dir().join(format!("oasis7-consensus-{prefix}-{nanos}"))
 }
 
-fn sample_alert(
+pub(super) fn sample_alert(
     world_id: &str,
     node_id: &str,
     detected_at_ms: i64,
@@ -66,7 +66,7 @@ fn sample_alert(
     }
 }
 
-fn sample_pending_alert(
+pub(super) fn sample_pending_alert(
     world_id: &str,
     node_id: &str,
     detected_at_ms: i64,
@@ -80,7 +80,7 @@ fn sample_pending_alert(
     }
 }
 
-fn sample_dead_letter(
+pub(super) fn sample_dead_letter(
     world_id: &str,
     node_id: &str,
     detected_at_ms: i64,
@@ -96,20 +96,20 @@ fn sample_dead_letter(
 }
 
 #[derive(Default, Clone)]
-struct FailOnceAlertSink {
-    fail_once: Arc<Mutex<bool>>,
-    emitted: Arc<Mutex<Vec<MembershipRevocationAnomalyAlert>>>,
+pub(super) struct FailOnceAlertSink {
+    pub(super) fail_once: Arc<Mutex<bool>>,
+    pub(super) emitted: Arc<Mutex<Vec<MembershipRevocationAnomalyAlert>>>,
 }
 
 impl FailOnceAlertSink {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             fail_once: Arc::new(Mutex::new(true)),
             emitted: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
-    fn emitted(&self) -> Vec<MembershipRevocationAnomalyAlert> {
+    pub(super) fn emitted(&self) -> Vec<MembershipRevocationAnomalyAlert> {
         self.emitted.lock().expect("lock emitted").clone()
     }
 }
@@ -129,16 +129,16 @@ impl MembershipRevocationAlertSink for FailOnceAlertSink {
 }
 
 #[derive(Default, Clone)]
-struct AlwaysFailAlertSink {
-    emitted_attempts: Arc<Mutex<usize>>,
+pub(super) struct AlwaysFailAlertSink {
+    pub(super) emitted_attempts: Arc<Mutex<usize>>,
 }
 
 impl AlwaysFailAlertSink {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self::default()
     }
 
-    fn attempts(&self) -> usize {
+    pub(super) fn attempts(&self) -> usize {
         *self.emitted_attempts.lock().expect("lock attempts")
     }
 }
@@ -154,7 +154,7 @@ impl MembershipRevocationAlertSink for AlwaysFailAlertSink {
 }
 
 #[test]
-fn file_coordinator_state_store_round_trip() {
+pub(super) fn file_coordinator_state_store_round_trip() {
     let root = temp_membership_dir("revocation-coordinator-state-store");
     fs::create_dir_all(&root).expect("create temp dir");
 

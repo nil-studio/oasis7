@@ -1,3 +1,5 @@
+use super::core::*;
+
 impl MembershipSyncClient {
     #[allow(clippy::too_many_arguments)]
     pub fn run_revocation_dead_letter_replay_schedule_coordinated_with_state_store_and_persisted_guarded_policy_with_audit_and_alert(
@@ -10,9 +12,9 @@ impl MembershipSyncClient {
         fallback_policy: &MembershipRevocationDeadLetterReplayPolicy,
         replay_state_store: &(dyn MembershipRevocationDeadLetterReplayStateStore + Send + Sync),
         replay_policy_store: &(dyn MembershipRevocationDeadLetterReplayPolicyStore + Send + Sync),
-        replay_policy_audit_store: &(dyn MembershipRevocationDeadLetterReplayPolicyAuditStore
-              + Send
-              + Sync),
+        replay_policy_audit_store: &(
+             dyn MembershipRevocationDeadLetterReplayPolicyAuditStore + Send + Sync
+         ),
         recovery_store: &(dyn MembershipRevocationAlertRecoveryStore + Send + Sync),
         dead_letter_store: &(dyn MembershipRevocationAlertDeadLetterStore + Send + Sync),
         coordinator: &(dyn MembershipRevocationScheduleCoordinator + Send + Sync),
@@ -95,8 +97,10 @@ impl MembershipSyncClient {
         let dead_letters = dead_letter_store.list(&world_id, &node_id)?;
         let pending = recovery_store.load_pending(&world_id, &node_id)?;
         let metric_lines = dead_letter_store.list_delivery_metrics(&world_id, &node_id)?;
-        let metrics =
-            super::replay::aggregate_recent_delivery_metrics(&metric_lines, metrics_lookback);
+        let metrics = super::super::replay::aggregate_recent_delivery_metrics(
+            &metric_lines,
+            metrics_lookback,
+        );
         let audit_record = MembershipRevocationDeadLetterReplayPolicyAdoptionAuditRecord {
             world_id: world_id.clone(),
             node_id: node_id.clone(),
@@ -139,15 +143,15 @@ impl MembershipSyncClient {
         fallback_policy: &MembershipRevocationDeadLetterReplayPolicy,
         replay_state_store: &(dyn MembershipRevocationDeadLetterReplayStateStore + Send + Sync),
         replay_policy_store: &(dyn MembershipRevocationDeadLetterReplayPolicyStore + Send + Sync),
-        replay_policy_audit_store: &(dyn MembershipRevocationDeadLetterReplayPolicyAuditStore
-              + Send
-              + Sync),
-        rollback_alert_state_store: &(dyn MembershipRevocationDeadLetterReplayRollbackAlertStateStore
-              + Send
-              + Sync),
-        rollback_governance_state_store: &(dyn MembershipRevocationDeadLetterReplayRollbackGovernanceStateStore
-              + Send
-              + Sync),
+        replay_policy_audit_store: &(
+             dyn MembershipRevocationDeadLetterReplayPolicyAuditStore + Send + Sync
+         ),
+        rollback_alert_state_store: &(
+             dyn MembershipRevocationDeadLetterReplayRollbackAlertStateStore + Send + Sync
+         ),
+        rollback_governance_state_store: &(
+             dyn MembershipRevocationDeadLetterReplayRollbackGovernanceStateStore + Send + Sync
+         ),
         recovery_store: &(dyn MembershipRevocationAlertRecoveryStore + Send + Sync),
         dead_letter_store: &(dyn MembershipRevocationAlertDeadLetterStore + Send + Sync),
         coordinator: &(dyn MembershipRevocationScheduleCoordinator + Send + Sync),
@@ -242,18 +246,18 @@ impl MembershipSyncClient {
         fallback_policy: &MembershipRevocationDeadLetterReplayPolicy,
         replay_state_store: &(dyn MembershipRevocationDeadLetterReplayStateStore + Send + Sync),
         replay_policy_store: &(dyn MembershipRevocationDeadLetterReplayPolicyStore + Send + Sync),
-        replay_policy_audit_store: &(dyn MembershipRevocationDeadLetterReplayPolicyAuditStore
-              + Send
-              + Sync),
-        rollback_alert_state_store: &(dyn MembershipRevocationDeadLetterReplayRollbackAlertStateStore
-              + Send
-              + Sync),
-        rollback_governance_state_store: &(dyn MembershipRevocationDeadLetterReplayRollbackGovernanceStateStore
-              + Send
-              + Sync),
-        rollback_governance_audit_store: &(dyn MembershipRevocationDeadLetterReplayRollbackGovernanceAuditStore
-              + Send
-              + Sync),
+        replay_policy_audit_store: &(
+             dyn MembershipRevocationDeadLetterReplayPolicyAuditStore + Send + Sync
+         ),
+        rollback_alert_state_store: &(
+             dyn MembershipRevocationDeadLetterReplayRollbackAlertStateStore + Send + Sync
+         ),
+        rollback_governance_state_store: &(
+             dyn MembershipRevocationDeadLetterReplayRollbackGovernanceStateStore + Send + Sync
+         ),
+        rollback_governance_audit_store: &(
+             dyn MembershipRevocationDeadLetterReplayRollbackGovernanceAuditStore + Send + Sync
+         ),
         recovery_store: &(dyn MembershipRevocationAlertRecoveryStore + Send + Sync),
         dead_letter_store: &(dyn MembershipRevocationAlertDeadLetterStore + Send + Sync),
         coordinator: &(dyn MembershipRevocationScheduleCoordinator + Send + Sync),
@@ -332,15 +336,15 @@ impl MembershipSyncClient {
         node_id: &str,
         drill_at_ms: i64,
         recent_audit_limit: usize,
-        rollback_alert_state_store: &(dyn MembershipRevocationDeadLetterReplayRollbackAlertStateStore
-              + Send
-              + Sync),
-        rollback_governance_state_store: &(dyn MembershipRevocationDeadLetterReplayRollbackGovernanceStateStore
-              + Send
-              + Sync),
-        rollback_governance_audit_store: &(dyn MembershipRevocationDeadLetterReplayRollbackGovernanceAuditStore
-              + Send
-              + Sync),
+        rollback_alert_state_store: &(
+             dyn MembershipRevocationDeadLetterReplayRollbackAlertStateStore + Send + Sync
+         ),
+        rollback_governance_state_store: &(
+             dyn MembershipRevocationDeadLetterReplayRollbackGovernanceStateStore + Send + Sync
+         ),
+        rollback_governance_audit_store: &(
+             dyn MembershipRevocationDeadLetterReplayRollbackGovernanceAuditStore + Send + Sync
+         ),
     ) -> Result<MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillReport, WorldError>
     {
         if recent_audit_limit == 0 {
@@ -421,8 +425,7 @@ fn validate_dead_letter_replay_rollback_governance_policy(
         return Err(WorldError::DistributedValidationFailed {
             reason: format!(
                 "membership revocation dead-letter rollback governance thresholds are invalid: level_two={} < level_one={}",
-                policy.level_two_rollback_streak,
-                policy.level_one_rollback_streak
+                policy.level_two_rollback_streak, policy.level_one_rollback_streak
             ),
         });
     }
@@ -503,9 +506,9 @@ fn emit_dead_letter_replay_rollback_alert_if_needed(
     audit_record: &MembershipRevocationDeadLetterReplayPolicyAdoptionAuditRecord,
     policy: &MembershipRevocationDeadLetterReplayRollbackAlertPolicy,
     state: &mut MembershipRevocationDeadLetterReplayRollbackAlertState,
-    replay_policy_audit_store: &(dyn MembershipRevocationDeadLetterReplayPolicyAuditStore
-          + Send
-          + Sync),
+    replay_policy_audit_store: &(
+         dyn MembershipRevocationDeadLetterReplayPolicyAuditStore + Send + Sync
+     ),
     alert_sink: &(dyn MembershipRevocationAlertSink + Send + Sync),
 ) -> Result<bool, WorldError> {
     if !audit_record.rollback_triggered || audit_record.metrics.attempted < policy.min_attempted {

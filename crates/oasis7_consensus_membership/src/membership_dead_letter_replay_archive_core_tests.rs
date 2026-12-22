@@ -1,19 +1,19 @@
-use std::fs;
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+pub(super) use std::fs;
+pub(super) use std::path::PathBuf;
+pub(super) use std::sync::Arc;
+pub(super) use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::distributed_net::{DistributedNetwork, InMemoryNetwork};
+pub(super) use crate::distributed_net::{DistributedNetwork, InMemoryNetwork};
 
-use crate::error::WorldError;
-use crate::*;
+pub(super) use crate::error::WorldError;
+pub(super) use crate::*;
 
-fn sample_client() -> MembershipSyncClient {
+pub(super) fn sample_client() -> MembershipSyncClient {
     let network: Arc<dyn DistributedNetwork + Send + Sync> = Arc::new(InMemoryNetwork::new());
     MembershipSyncClient::new(network)
 }
 
-fn temp_membership_dir(prefix: &str) -> PathBuf {
+pub(super) fn temp_membership_dir(prefix: &str) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("time")
@@ -21,7 +21,7 @@ fn temp_membership_dir(prefix: &str) -> PathBuf {
     std::env::temp_dir().join(format!("oasis7-consensus-{prefix}-{nanos}"))
 }
 
-fn sample_governance_audit_record(
+pub(super) fn sample_governance_audit_record(
     world_id: &str,
     node_id: &str,
     audited_at_ms: i64,
@@ -44,12 +44,13 @@ fn sample_governance_audit_record(
 }
 
 #[derive(Debug, Clone, Default)]
-struct ReplaceFailingGovernanceAuditRetentionStore {
-    inner: InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore,
+pub(super) struct ReplaceFailingGovernanceAuditRetentionStore {
+    pub(super) inner:
+        InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore,
 }
 
 impl ReplaceFailingGovernanceAuditRetentionStore {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             inner:
                 InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore::new(),

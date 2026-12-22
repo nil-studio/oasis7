@@ -1,3 +1,5 @@
+use super::core_tests::*;
+
 #[test]
 fn governance_recovery_drill_alert_rejects_silence_age_overflow_without_mutation() {
     let client = sample_client();
