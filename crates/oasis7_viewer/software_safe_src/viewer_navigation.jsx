@@ -73,6 +73,31 @@ function closeViewerDetails(target) {
   }
 }
 
+function isWorldSummaryOverlayOpen() {
+  if (typeof document === "undefined") {
+    return false;
+  }
+  const gameplay = document.getElementById("viewer-gameplay-details");
+  const diagnostics = document.getElementById("viewer-diagnostics-panel");
+  return Boolean(gameplay?.open || diagnostics?.open);
+}
+
+function closeWorldSummaryOverlay() {
+  if (typeof document === "undefined") {
+    return false;
+  }
+  const diagnostics = document.getElementById("viewer-diagnostics-panel");
+  const gameplay = document.getElementById("viewer-gameplay-details");
+  if (diagnostics) {
+    closeViewerDetails(diagnostics);
+  }
+  if (gameplay) {
+    closeViewerDetails(gameplay);
+  }
+  focusViewerTarget("#viewer-stage-panel");
+  return true;
+}
+
 function focusViewerAnchor(event) {
   const href = event.currentTarget.getAttribute("href");
   if (!focusViewerTarget(href)) {
@@ -89,19 +114,31 @@ function installViewerRouteController() {
   syncActiveViewerRouteHash();
   const handleRouteSync = () => syncActiveViewerRouteHash();
   const handleKeyDown = (event) => {
+    const summaryOpen = isWorldSummaryOverlayOpen();
+    const closableHash = [
+      "#viewer-targets-panel",
+      "#viewer-details-panel",
+      "#viewer-diagnostics-panel",
+      "#viewer-gameplay-details",
+    ].includes(window.location.hash);
     if (
       event.defaultPrevented
       || event.key !== "Escape"
       || event.isComposing
       || event.keyCode === 229
       || document.body.classList.contains("pixel-world-focus-active")
-      || !["#viewer-targets-panel", "#viewer-details-panel", "#viewer-diagnostics-panel"].includes(window.location.hash)
+      || (!closableHash && !summaryOpen)
     ) {
       return;
     }
     event.preventDefault();
-    if (window.location.hash === "#viewer-diagnostics-panel") {
-      closeViewerDetails(document.getElementById("viewer-diagnostics-panel"));
+    if (
+      summaryOpen
+      || window.location.hash === "#viewer-diagnostics-panel"
+      || window.location.hash === "#viewer-gameplay-details"
+    ) {
+      closeWorldSummaryOverlay();
+      return;
     }
     focusViewerTarget("#viewer-stage-panel");
   };
@@ -162,16 +199,30 @@ function SecondaryViewerNavigation(props) {
   const locale = () => props.locale();
   const translate = (zh, en) => props.tr(locale(), zh, en);
   const [diagnosticsOpen, setDiagnosticsOpen] = createSignal(false);
-  const openDiagnostics = () => {
+  const syncOpenState = () => setDiagnosticsOpen(isWorldSummaryOverlayOpen());
+  const toggleDiagnostics = () => {
+    if (isWorldSummaryOverlayOpen()) {
+      closeWorldSummaryOverlay();
+      setDiagnosticsOpen(false);
+      return;
+    }
     const target = focusViewerTarget("#viewer-diagnostics-panel");
-    setDiagnosticsOpen(Boolean(target?.open));
+    setDiagnosticsOpen(Boolean(target?.open || isWorldSummaryOverlayOpen()));
   };
   onMount(() => {
-    const diagnostics = document.getElementById("viewer-diagnostics-panel");
-    if (!diagnostics) return;
-    const update = () => setDiagnosticsOpen(diagnostics.open);
-    diagnostics.addEventListener("toggle", update);
-    onCleanup(() => diagnostics.removeEventListener("toggle", update));
+    syncOpenState();
+    const targets = [
+      document.getElementById("viewer-diagnostics-panel"),
+      document.getElementById("viewer-gameplay-details"),
+    ].filter(Boolean);
+    for (const element of targets) {
+      element.addEventListener("toggle", syncOpenState);
+    }
+    onCleanup(() => {
+      for (const element of targets) {
+        element.removeEventListener("toggle", syncOpenState);
+      }
+    });
   });
   return (
     <nav class="secondary-viewer-nav" aria-label={translate("次级查看入口", "Secondary viewer navigation")}>
@@ -180,7 +231,7 @@ function SecondaryViewerNavigation(props) {
         class="secondary-viewer-nav__more"
         aria-controls="viewer-diagnostics-panel"
         aria-expanded={diagnosticsOpen()}
-        onClick={openDiagnostics}
+        onClick={toggleDiagnostics}
       >
         {translate("更多", "More")}
       </button>
@@ -188,4 +239,11 @@ function SecondaryViewerNavigation(props) {
   );
 }
 
-export { MobileJumpRail, SecondaryViewerNavigation, focusViewerAnchor, focusViewerPanel, installViewerRouteController };
+export {
+  MobileJumpRail,
+  SecondaryViewerNavigation,
+  closeWorldSummaryOverlay,
+  focusViewerAnchor,
+  focusViewerPanel,
+  installViewerRouteController,
+};
