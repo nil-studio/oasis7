@@ -215,9 +215,20 @@ fn supervise(
         let line = match recv.recv_timeout(Duration::from_millis(100)) {
             Ok(line) => line,
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(_) => {
-                thread::sleep(Duration::from_millis(50));
-                continue;
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                let grace_until = Instant::now() + Duration::from_millis(250);
+                loop {
+                    if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+                        if status.code() == Some(75) {
+                            return Err(BUSY.into());
+                        }
+                        return Err(format!("local gateway exited: {status}"));
+                    }
+                    if Instant::now() >= grace_until {
+                        return Err("gateway startup pipe closed before ready".into());
+                    }
+                    thread::sleep(Duration::from_millis(10));
+                }
             }
         };
         match event(line.trim_end_matches('\n'))? {
@@ -362,5 +373,49 @@ mod tests {
         assert!(event("ENROLL bad").is_err());
         assert!(!event("READY").unwrap());
         assert!(event("ENROLL").unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn supervise_fails_fast_when_startup_pipe_closes_or_emits_oversized_noise_before_ready() {
+        let mut options = local();
+        options.open_browser = false;
+        let root = std::env::temp_dir();
+
+        for script in [
+            "exec >&-; sleep 30",
+            "printf '%0140d\n' 0; sleep 30",
+            "printf 'ENROLL\n'; exec >&-; sleep 30",
+        ] {
+            let mut child = Command::new("sh")
+                .arg("-c")
+                .arg(script)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let started = Instant::now();
+            let err = supervise(&mut child, &options, "https://127.0.0.1:48420/", &root)
+                .expect_err("closed or invalid startup pipe must not wait for 90s/360s timeout");
+            terminate_child(&mut child);
+            assert_eq!(err, "gateway startup pipe closed before ready");
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "supervise took {:?} for script `{script}`",
+                started.elapsed()
+            );
+        }
+
+        let mut busy_child = Command::new("sh")
+            .arg("-c")
+            .arg("exit 75")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let busy_err = supervise(&mut busy_child, &options, "https://127.0.0.1:48420/", &root)
+            .expect_err("exit code 75 must report BUSY");
+        terminate_child(&mut busy_child);
+        assert_eq!(busy_err, BUSY);
     }
 }
