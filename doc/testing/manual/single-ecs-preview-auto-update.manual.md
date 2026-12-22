@@ -95,7 +95,7 @@ timer 默认每次结束后 60 秒再运行独立 oneshot；它不随 player 重
 | `ecs`（默认） | 四个核心程序、Web、Skills | 支持 |
 | `ecs-lite` | 四个核心程序，含通用 Viewer | 仅下载 |
 | `ecs-hosted` | 四个核心程序，Viewer 仅连接已鉴权 World Service | 仅下载 |
-| `full` | 标准包加 `oasis7_local_server`，保留原完整清单 | 支持 |
+| `full` | 与 `ecs` 相同（`oasis7_local_server` 已纳入默认四个核心程序），保留原完整清单别名 | 支持 |
 | `custom` | 按七个 `include_*` 复选框选择，至少一项 | 包含标准包全部内容时支持 |
 
 预设忽略复选框。自定义的初始勾选与标准包相同。比如只取 Web 时，选择 `custom`，只保留 `include_web`。仅含部分程序的归档用于单独分发文件，缺少核心程序时跳过服务冷启动验证。单独下载 Skills 可取得 Markdown 和版本清单，同时选择 Launcher 才会附带发布工具。构建摘要列出所选组件和体积，解压后可在包根目录运行 `sha256sum -c SHA256SUMS`，核对 `manifest.json` 中的 `package_profile`、`components` 和 `binaries`。
