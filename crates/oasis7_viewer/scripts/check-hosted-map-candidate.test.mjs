@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { checkCandidate } from "./check-hosted-map-candidate.mjs";
+import { checkCandidate, checkPair } from "./check-hosted-map-candidate.mjs";
 
 function capture() {
   const world = { world_id: "station", genesis_digest: "genesis" };
@@ -90,5 +90,67 @@ test("CLI refuses raw session data and oversized or malformed input without echo
     assert.equal(result.status, 1);
     assert.equal(JSON.parse(result.stdout).metadata_match, false);
     assert.doesNotMatch(result.stdout + result.stderr, /do-not-print/);
+  }
+});
+
+function pair() {
+  const { expected, ...candidate } = capture();
+  const rollback = structuredClone(candidate);
+  rollback.capabilities.local_identity.enrollment_enabled = false;
+  return { expected, candidate, rollback };
+}
+
+test("pair closes only new enrollment and never reports a live acceptance", () => {
+  const both = pair();
+  assert.deepEqual(checkPair(both), {
+    stage: "pair", metadata_match: true, failures: [], first_owner_verified: false, live_admission_verified: false,
+  });
+  assert.deepEqual(checkPair({ ...both, rollback: both.candidate }).failures, ["rollback.enrollment"]);
+  both.rollback.discovery.phase_capabilities.formal_owner_view = false;
+  both.candidate.discovery.phase_capabilities.formal_participant_lookup = false;
+  assert.deepEqual(checkPair(both).failures, ["candidate.formal_reads", "rollback.formal_reads"]);
+});
+
+for (const [label, alter] of [
+  ["world", (pins, r) => {
+    for (const world of [pins.world, r.runtime.browserGameClient.world, r.discovery.world,
+      r.discovery.participant_policy, r.discovery.participant_policy.policy]) world.genesis_digest = "replaced";
+  }],
+  ["identity", (pins, r) => {
+    for (const identity of [pins.identity, r.runtime.browserGameClient.identity, r.discovery.identity,
+      r.discovery.participant_policy.policy.identity_namespace]) identity.instance_epoch = "8";
+  }],
+  ["binding_and_recovery", (pins, r) => { r.capabilities.local_identity.namespace = pins.namespace = "e".repeat(64); }],
+  ["registry", (pins, r) => { r.discovery.participant_policy.policy.generation = ++pins.generation; }],
+  ["issuer", (pins, r) => {
+    r.discovery.participant_policy.policy.issuer_public_key =
+      r.runtime.browserGameClient.participantIssuerPublicKey = pins.participantIssuerPublicKey = "e".repeat(64);
+  }],
+  ["service", (pins, r) => {
+    r.discovery.world_service_public_key = r.runtime.browserGameClient.servicePublicKey = pins.servicePublicKey = "e".repeat(64);
+  }],
+]) {
+  test("pair detects a separately valid rollback with different " + label, () => {
+    const both = pair();
+    const expected = structuredClone(both.expected);
+    alter(expected, both.rollback);
+    assert.equal(checkCandidate("rollback", { ...both.rollback, expected }).metadata_match, true);
+    assert.ok(checkPair(both).failures.includes("rollback." + label));
+    both.rollback.expected = expected;
+    assert.deepEqual(checkPair(both).failures, ["rollback.capture"]);
+  });
+}
+
+test("pair CLI rejects incomplete or private captures without including their values in errors", () => {
+  const script = fileURLToPath(new URL("./check-hosted-map-candidate.mjs", import.meta.url));
+  const run = data => spawnSync(process.execPath, [script, "pair"], { input: JSON.stringify(data), encoding: "utf8" });
+  const both = pair();
+  assert.equal(run(both).status, 0);
+  both.rollback.capabilities.csrf_token = "never-echo";
+  for (const input of [null, { ...both, candidate: null }, { ...both, rollback: undefined }, both, "never-echo".repeat(55000)]) {
+    const result = run(input);
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stdout).metadata_match, false);
+    assert.doesNotMatch(result.stdout + result.stderr, /never-echo/);
   }
 });

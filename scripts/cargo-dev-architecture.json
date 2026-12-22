@@ -5,381 +5,6 @@
     "entries": [
       {
         "fact": [
-          "internal-dependency-feature",
-          "oasis7_wasm_rule_sdk",
-          "crates/oasis7_wasm_rule_sdk/Cargo.toml",
-          "oasis7_wasm_sdk",
-          "crates/oasis7_wasm_sdk/Cargo.toml",
-          "normal",
-          "<unconditional>",
-          "oasis7_wasm_sdk",
-          "wire"
-        ],
-        "state": "active",
-        "reason": "RulePlan V1 opt-in guest SDK (#9168/#9202): reuse the existing WASM wire types and codec without changing historical SDK source, default features, or artifact identities.",
-        "owner_role": "repository_health_engineer",
-        "issue": 9168,
-        "exit_condition": "Retire this exact dependency feature when an equivalent feature-free wire contract is accepted and historical WASM identity and interoperation are verified."
-      },
-      {
-        "fact": [
-          "feature",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_chain_runtime",
-          "crates/oasis7_chain_runtime/Cargo.toml",
-          "legacy-viewer-host",
-          "dep:oasis7_legacy_viewer_host"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_chain_runtime",
-          "crates/oasis7_chain_runtime/Cargo.toml",
-          "test_tier_full",
-          "oasis7_legacy_viewer_host/test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_chain_runtime",
-          "crates/oasis7_chain_runtime/Cargo.toml",
-          "test_tier_required",
-          "oasis7_legacy_viewer_host/test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_full",
-          "oasis7_runtime_host/test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_full",
-          "oasis7_simulator/test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_full",
-          "oasis7_world_service/test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_full",
-          "test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_required",
-          "oasis7_runtime_host/test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_required",
-          "oasis7_simulator/test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "test_tier_required",
-          "oasis7_runtime/test-support"
-        ],
-        "state": "active",
-        "reason": "Pre-admit explicit oasis7_runtime/test-support forwarding on oasis7_legacy_viewer_host/test_tier_required so oasis7_world_service/test_tier_required can retire oasis7_runtime/test_tier_required forwarding (#8457 O2d-3).",
-        "owner_role": "repository_health_engineer",
-        "issue": 8457,
-        "exit_condition": "Activate in #8621 when oasis7_world_service retires oasis7_runtime/test_tier_required forwarding."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
-          "oasis7_chain_runtime",
-          "crates/oasis7_chain_runtime/Cargo.toml",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_legacy_viewer_host",
-          "test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_runtime",
-          "crates/oasis7_runtime/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_runtime",
-          "test-support"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_runtime_host",
-          "crates/oasis7_runtime_host/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_runtime_host",
-          "test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_simulator",
-          "crates/oasis7_simulator/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_simulator",
-          "test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_runtime",
-          "crates/oasis7_runtime/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_runtime"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_runtime",
-          "crates/oasis7_runtime/Cargo.toml",
-          "normal",
-          "<unconditional>",
-          "oasis7_runtime"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_viewer_codec",
-          "crates/oasis7_viewer_codec/Cargo.toml",
-          "dev",
-          "<unconditional>",
-          "oasis7_viewer_codec"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_world_service",
-          "crates/oasis7_world_service/Cargo.toml",
-          "dev",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_world_service"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "oasis7_world_service",
-          "crates/oasis7_world_service/Cargo.toml",
-          "normal",
-          "<unconditional>",
-          "oasis7_world_service"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "internal-optional",
-          "oasis7_world_incremental",
-          "crates/oasis7_world_incremental/Cargo.toml",
-          "oasis7_formal_fixture_support",
-          "crates/oasis7_formal_fixture_support/Cargo.toml",
-          "normal",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_formal_fixture_support"
-        ],
-        "state": "active",
-        "reason": "Pre-admit native test-only fixture facade dependency for World Incremental (#8456 D2); preserve current forwarding until actual consumer migration.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8456,
-        "exit_condition": "Activate only with the actual World Incremental fixture cutover; retire original Formal test-support requests after equivalent coverage."
-      },
-      {
-        "fact": [
-          "internal-optional",
-          "oasis7_chain_runtime",
-          "crates/oasis7_chain_runtime/Cargo.toml",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "normal",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_legacy_viewer_host"
-        ],
-        "state": "active",
-        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
           "feature",
           "oasis7_agent_api",
           "crates/oasis7_agent_api/Cargo.toml",
@@ -576,19 +201,6 @@
       {
         "fact": [
           "feature",
-          "oasis7_protected_bft",
-          "crates/oasis7_protected_bft/Cargo.toml",
-          "protected-bft-luna-key"
-        ],
-        "state": "active",
-        "reason": "Protected BFT split (#8416/#8519): move existing protected-bft-luna-key feature from oasis7_distfs to oasis7_protected_bft without adding upper-layer forwarding.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8519,
-        "exit_condition": "Activate in #8519 PR 2/5 alongside removing oasis7_distfs protected-bft-luna-key."
-      },
-      {
-        "fact": [
-          "feature",
           "oasis7_domain_types",
           "crates/oasis7_domain_types/Cargo.toml",
           "schema"
@@ -667,6 +279,32 @@
       {
         "fact": [
           "feature",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "test_tier_full"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "feature",
           "oasis7_net",
           "crates/oasis7_net/Cargo.toml",
           "default"
@@ -732,6 +370,32 @@
       {
         "fact": [
           "feature",
+          "oasis7_node_network",
+          "crates/oasis7_node_network/Cargo.toml",
+          "default"
+        ],
+        "state": "pending",
+        "reason": "Preserve default = [\"libp2p\"] contract when extracting L2 oasis7_node_network from oasis7_node (#10557).",
+        "owner_role": "repository_health_engineer",
+        "issue": 10557,
+        "exit_condition": "Consume in #10557 when crates/oasis7_node_network is created."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_node_network",
+          "crates/oasis7_node_network/Cargo.toml",
+          "libp2p"
+        ],
+        "state": "pending",
+        "reason": "Preserve optional libp2p transport feature contract when extracting L2 oasis7_node_network from oasis7_node (#10557).",
+        "owner_role": "repository_health_engineer",
+        "issue": 10557,
+        "exit_condition": "Consume in #10557 when crates/oasis7_node_network is created."
+      },
+      {
+        "fact": [
+          "feature",
           "oasis7_ops_tools",
           "crates/oasis7_ops_tools/Cargo.toml",
           "default"
@@ -780,6 +444,19 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_protected_bft",
+          "crates/oasis7_protected_bft/Cargo.toml",
+          "protected-bft-luna-key"
+        ],
+        "state": "active",
+        "reason": "Protected BFT split (#8416/#8519): move existing protected-bft-luna-key feature from oasis7_distfs to oasis7_protected_bft without adding upper-layer forwarding.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8519,
+        "exit_condition": "Activate in #8519 PR 2/5 alongside removing oasis7_distfs protected-bft-luna-key."
       },
       {
         "fact": [
@@ -1005,6 +682,32 @@
       {
         "fact": [
           "feature",
+          "oasis7_world_incremental",
+          "crates/oasis7_world_incremental/Cargo.toml",
+          "test-support"
+        ],
+        "state": "active",
+        "reason": "Pre-admit test-support feature on oasis7_world_incremental for incremental_domain_event_proof::test_support extraction (#8559 / #8416).",
+        "owner_role": "repository_health_engineer",
+        "issue": 8559,
+        "exit_condition": "Activate in #8559 PR 2/2 when incremental_* modules move to oasis7_world_incremental."
+      },
+      {
+        "fact": [
+          "feature",
+          "oasis7_world_incremental",
+          "crates/oasis7_world_incremental/Cargo.toml",
+          "test_tier_full"
+        ],
+        "state": "active",
+        "reason": "Pre-admit test_tier_full feature on oasis7_world_incremental for full-tier incremental integration suites (#8559 / #8416).",
+        "owner_role": "repository_health_engineer",
+        "issue": 8559,
+        "exit_condition": "Activate in #8559 PR 2/2 when incremental integration test suites move to oasis7_world_incremental."
+      },
+      {
+        "fact": [
+          "feature",
           "oasis7_world_service",
           "crates/oasis7_world_service/Cargo.toml",
           "default"
@@ -1040,32 +743,6 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "feature",
-          "oasis7_world_incremental",
-          "crates/oasis7_world_incremental/Cargo.toml",
-          "test-support"
-        ],
-        "state": "active",
-        "reason": "Pre-admit test-support feature on oasis7_world_incremental for incremental_domain_event_proof::test_support extraction (#8559 / #8416).",
-        "owner_role": "repository_health_engineer",
-        "issue": 8559,
-        "exit_condition": "Activate in #8559 PR 2/2 when incremental_* modules move to oasis7_world_incremental."
-      },
-      {
-        "fact": [
-          "feature",
-          "oasis7_world_incremental",
-          "crates/oasis7_world_incremental/Cargo.toml",
-          "test_tier_full"
-        ],
-        "state": "active",
-        "reason": "Pre-admit test_tier_full feature on oasis7_world_incremental for full-tier incremental integration suites (#8559 / #8416).",
-        "owner_role": "repository_health_engineer",
-        "issue": 8559,
-        "exit_condition": "Activate in #8559 PR 2/2 when incremental integration test suites move to oasis7_world_incremental."
       },
       {
         "fact": [
@@ -1335,6 +1012,20 @@
           "feature-token",
           "oasis7_chain_runtime",
           "crates/oasis7_chain_runtime/Cargo.toml",
+          "legacy-viewer-host",
+          "dep:oasis7_legacy_viewer_host"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
           "node-libp2p",
           "dep:oasis7_executable_image"
         ],
@@ -1371,6 +1062,20 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "test_tier_full",
+          "oasis7_legacy_viewer_host/test_tier_full"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
       },
       {
         "fact": [
@@ -1440,6 +1145,20 @@
         "reason": "Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.",
         "owner_role": "repository_health_engineer",
         "issue": 8242,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "test_tier_required",
+          "oasis7_legacy_viewer_host/test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
         "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
       },
       {
@@ -1543,20 +1262,6 @@
       {
         "fact": [
           "feature-token",
-          "oasis7_protected_bft",
-          "crates/oasis7_protected_bft/Cargo.toml",
-          "protected-bft-luna-key",
-          "dep:cryptoki"
-        ],
-        "state": "active",
-        "reason": "Protected BFT split (#8416/#8519): move existing protected-bft-luna-key dep:cryptoki token from oasis7_distfs to oasis7_protected_bft.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8519,
-        "exit_condition": "Activate in #8519 PR 2/5 alongside removing oasis7_distfs protected-bft-luna-key token."
-      },
-      {
-        "fact": [
-          "feature-token",
           "oasis7_domain_types",
           "crates/oasis7_domain_types/Cargo.toml",
           "schema",
@@ -1651,6 +1356,104 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_runtime_host/test_tier_full"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_simulator/test_tier_full"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "test_tier_full",
+          "oasis7_world_service/test_tier_full"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "test_tier_full",
+          "test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_runtime/test-support"
+        ],
+        "state": "active",
+        "reason": "Pre-admit explicit oasis7_runtime/test-support forwarding on oasis7_legacy_viewer_host/test_tier_required so oasis7_world_service/test_tier_required can retire oasis7_runtime/test_tier_required forwarding (#8457 O2d-3).",
+        "owner_role": "repository_health_engineer",
+        "issue": 8457,
+        "exit_condition": "Activate in #8621 when oasis7_world_service retires oasis7_runtime/test_tier_required forwarding."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_runtime_host/test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "test_tier_required",
+          "oasis7_simulator/test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
       },
       {
         "fact": [
@@ -1795,6 +1598,62 @@
       {
         "fact": [
           "feature-token",
+          "oasis7_node",
+          "crates/oasis7_node/Cargo.toml",
+          "libp2p",
+          "oasis7_node_network/libp2p"
+        ],
+        "state": "pending",
+        "reason": "Forward oasis7_node_network/libp2p from oasis7_node/libp2p after extracting L2 oasis7_node_network (#10557).",
+        "owner_role": "repository_health_engineer",
+        "issue": 10557,
+        "exit_condition": "Consume in #10557 when oasis7_node switches to oasis7_node_network."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_node_network",
+          "crates/oasis7_node_network/Cargo.toml",
+          "default",
+          "libp2p"
+        ],
+        "state": "pending",
+        "reason": "Preserve default = [\"libp2p\"] token when extracting L2 oasis7_node_network from oasis7_node (#10557).",
+        "owner_role": "repository_health_engineer",
+        "issue": 10557,
+        "exit_condition": "Consume in #10557 when crates/oasis7_node_network is created."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_node_network",
+          "crates/oasis7_node_network/Cargo.toml",
+          "libp2p",
+          "dep:libp2p"
+        ],
+        "state": "pending",
+        "reason": "Move direct optional libp2p dependency into L2 oasis7_node_network (#10557).",
+        "owner_role": "repository_health_engineer",
+        "issue": 10557,
+        "exit_condition": "Consume in #10557 when crates/oasis7_node_network is created."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_node_network",
+          "crates/oasis7_node_network/Cargo.toml",
+          "libp2p",
+          "oasis7_net/libp2p"
+        ],
+        "state": "pending",
+        "reason": "Forward oasis7_net/libp2p from L2 oasis7_node_network (#10557).",
+        "owner_role": "repository_health_engineer",
+        "issue": 10557,
+        "exit_condition": "Consume in #10557 when crates/oasis7_node_network is created."
+      },
+      {
+        "fact": [
+          "feature-token",
           "oasis7_ops_tools",
           "crates/oasis7_ops_tools/Cargo.toml",
           "default",
@@ -1861,6 +1720,20 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
+      },
+      {
+        "fact": [
+          "feature-token",
+          "oasis7_protected_bft",
+          "crates/oasis7_protected_bft/Cargo.toml",
+          "protected-bft-luna-key",
+          "dep:cryptoki"
+        ],
+        "state": "active",
+        "reason": "Protected BFT split (#8416/#8519): move existing protected-bft-luna-key dep:cryptoki token from oasis7_distfs to oasis7_protected_bft.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8519,
+        "exit_condition": "Activate in #8519 PR 2/5 alongside removing oasis7_distfs protected-bft-luna-key token."
       },
       {
         "fact": [
@@ -2145,6 +2018,20 @@
       {
         "fact": [
           "feature-token",
+          "oasis7_world_incremental",
+          "crates/oasis7_world_incremental/Cargo.toml",
+          "test-support",
+          "dep:oasis7_formal_fixture_support"
+        ],
+        "state": "active",
+        "reason": "Pre-admit native test-only fixture facade dependency for World Incremental (#8456 D2); preserve current forwarding until actual consumer migration.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8456,
+        "exit_condition": "Activate only with the actual World Incremental fixture cutover; retire original Formal test-support requests after equivalent coverage."
+      },
+      {
+        "fact": [
+          "feature-token",
           "oasis7_world_service",
           "crates/oasis7_world_service/Cargo.toml",
           "default",
@@ -2183,20 +2070,6 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_world_incremental",
-          "crates/oasis7_world_incremental/Cargo.toml",
-          "test-support",
-          "dep:oasis7_formal_fixture_support"
-        ],
-        "state": "active",
-        "reason": "Pre-admit native test-only fixture facade dependency for World Incremental (#8456 D2); preserve current forwarding until actual consumer migration.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8456,
-        "exit_condition": "Activate only with the actual World Incremental fixture cutover; retire original Formal test-support requests after equivalent coverage."
       },
       {
         "fact": [
@@ -2242,6 +2115,24 @@
         "reason": "Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.",
         "owner_role": "repository_health_engineer",
         "issue": 8242,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_legacy_viewer_host",
+          "test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
         "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
       },
       {
@@ -2319,6 +2210,42 @@
       {
         "fact": [
           "internal-dependency-feature",
+          "oasis7_client_cli",
+          "crates/oasis7_client_cli/Cargo.toml",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "dev",
+          "cfg(unix)",
+          "oasis7_legacy_viewer_host",
+          "test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Scope oasis7_legacy_viewer_host test_tier_required dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10487,
+        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_client_cli",
+          "crates/oasis7_client_cli/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "dev",
+          "cfg(unix)",
+          "oasis7_world_service",
+          "wasmtime"
+        ],
+        "state": "active",
+        "reason": "Scope oasis7_world_service wasmtime dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10487,
+        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
           "oasis7_launcher_backend",
           "crates/oasis7_launcher_backend/Cargo.toml",
           "oasis7_hosted_access",
@@ -2332,6 +2259,60 @@
         "reason": "Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.",
         "owner_role": "repository_health_engineer",
         "issue": 8242,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime",
+          "test-support"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "oasis7_runtime_host",
+          "crates/oasis7_runtime_host/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime_host",
+          "test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "oasis7_simulator",
+          "crates/oasis7_simulator/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_simulator",
+          "test_tier_required"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing test_tier and test-support forwarding after moving viewer modules out of oasis7_chain_runtime.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
         "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
       },
       {
@@ -2405,6 +2386,24 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."
+      },
+      {
+        "fact": [
+          "internal-dependency-feature",
+          "oasis7_wasm_rule_sdk",
+          "crates/oasis7_wasm_rule_sdk/Cargo.toml",
+          "oasis7_wasm_sdk",
+          "crates/oasis7_wasm_sdk/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_wasm_sdk",
+          "wire"
+        ],
+        "state": "active",
+        "reason": "RulePlan V1 opt-in guest SDK (#9168/#9202): reuse the existing WASM wire types and codec without changing historical SDK source, default features, or artifact identities.",
+        "owner_role": "repository_health_engineer",
+        "issue": 9168,
+        "exit_condition": "Retire this exact dependency feature when an equivalent feature-free wire contract is accepted and historical WASM identity and interoperation are verified."
       },
       {
         "fact": [
@@ -2634,6 +2633,40 @@
           "internal-no-default",
           "oasis7_client_cli",
           "crates/oasis7_client_cli/Cargo.toml",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "dev",
+          "cfg(unix)",
+          "oasis7_legacy_viewer_host"
+        ],
+        "state": "active",
+        "reason": "Scope oasis7_legacy_viewer_host default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10487,
+        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_client_cli",
+          "crates/oasis7_client_cli/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(unix)",
+          "oasis7_runtime"
+        ],
+        "state": "active",
+        "reason": "Scope oasis7_runtime default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10487,
+        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_client_cli",
+          "crates/oasis7_client_cli/Cargo.toml",
           "oasis7_viewer_codec",
           "crates/oasis7_viewer_codec/Cargo.toml",
           "normal",
@@ -2645,6 +2678,23 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Retire only after before/after transitive features and production/test coverage are equivalent."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_client_cli",
+          "crates/oasis7_client_cli/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "dev",
+          "cfg(unix)",
+          "oasis7_world_service"
+        ],
+        "state": "active",
+        "reason": "Scope oasis7_world_service default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "owner_role": "repository_health_engineer",
+        "issue": 10487,
+        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
       },
       {
         "fact": [
@@ -2666,6 +2716,91 @@
       {
         "fact": [
           "internal-no-default",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_runtime"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "oasis7_viewer_codec",
+          "crates/oasis7_viewer_codec/Cargo.toml",
+          "dev",
+          "<unconditional>",
+          "oasis7_viewer_codec"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "dev",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_world_service"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_world_service"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
+      },
+      {
+        "fact": [
+          "internal-no-default",
           "oasis7_node",
           "crates/oasis7_node/Cargo.toml",
           "oasis7_net",
@@ -2679,6 +2814,40 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Retire only after before/after transitive features and production/test coverage are equivalent."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_node",
+          "crates/oasis7_node/Cargo.toml",
+          "oasis7_node_network",
+          "crates/oasis7_node_network/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_node_network"
+        ],
+        "state": "pending",
+        "reason": "Preserve default-features = false on oasis7_node -> oasis7_node_network so --no-default-features disables libp2p (#10557).",
+        "owner_role": "repository_health_engineer",
+        "issue": 10557,
+        "exit_condition": "Consume in #10557 when oasis7_node switches to oasis7_node_network."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_node_network",
+          "crates/oasis7_node_network/Cargo.toml",
+          "oasis7_net",
+          "crates/oasis7_net/Cargo.toml",
+          "normal",
+          "<unconditional>",
+          "oasis7_net"
+        ],
+        "state": "pending",
+        "reason": "Preserve default-features = false on oasis7_net in L2 oasis7_node_network (#10557).",
+        "owner_role": "repository_health_engineer",
+        "issue": 10557,
+        "exit_condition": "Consume in #10557 when crates/oasis7_node_network is created."
       },
       {
         "fact": [
@@ -2836,6 +3005,40 @@
       {
         "fact": [
           "internal-no-default",
+          "oasis7_runtime_world_host",
+          "crates/oasis7_runtime_world_host/Cargo.toml",
+          "oasis7_runtime",
+          "crates/oasis7_runtime/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_runtime"
+        ],
+        "state": "pending",
+        "reason": "Preserve default-features = false on oasis7_runtime when extracting L3 oasis7_runtime_world_host (#10558).",
+        "owner_role": "repository_health_engineer",
+        "issue": 10558,
+        "exit_condition": "Consume in #10558 when crates/oasis7_runtime_world_host is created."
+      },
+      {
+        "fact": [
+          "internal-no-default",
+          "oasis7_runtime_world_host",
+          "crates/oasis7_runtime_world_host/Cargo.toml",
+          "oasis7_world_service",
+          "crates/oasis7_world_service/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_world_service"
+        ],
+        "state": "pending",
+        "reason": "Preserve default-features = false on oasis7_world_service when extracting L3 oasis7_runtime_world_host (#10558).",
+        "owner_role": "repository_health_engineer",
+        "issue": 10558,
+        "exit_condition": "Consume in #10558 when crates/oasis7_runtime_world_host is created."
+      },
+      {
+        "fact": [
+          "internal-no-default",
           "oasis7_viewer_runtime",
           "crates/oasis7_viewer_runtime/Cargo.toml",
           "oasis7_viewer_codec",
@@ -2917,6 +3120,23 @@
         "owner_role": "repository_health_engineer",
         "issue": 8242,
         "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
+      },
+      {
+        "fact": [
+          "internal-optional",
+          "oasis7_chain_runtime",
+          "crates/oasis7_chain_runtime/Cargo.toml",
+          "oasis7_legacy_viewer_host",
+          "crates/oasis7_legacy_viewer_host/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_legacy_viewer_host"
+        ],
+        "state": "active",
+        "reason": "Legacy Viewer Host split (#8416/#8429): preserve existing backend, platform, and optional dependency isolation for oasis7_legacy_viewer_host.",
+        "owner_role": "repository_health_engineer",
+        "issue": 8429,
+        "exit_condition": "Reassess when legacy viewer host or consumer contract changes; retain necessary semantic isolation."
       },
       {
         "fact": [
@@ -3005,90 +3225,20 @@
       },
       {
         "fact": [
-          "internal-dependency-feature",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "dev",
-          "cfg(unix)",
-          "oasis7_legacy_viewer_host",
-          "test_tier_required"
+          "internal-optional",
+          "oasis7_world_incremental",
+          "crates/oasis7_world_incremental/Cargo.toml",
+          "oasis7_formal_fixture_support",
+          "crates/oasis7_formal_fixture_support/Cargo.toml",
+          "normal",
+          "cfg(not(target_arch = \"wasm32\"))",
+          "oasis7_formal_fixture_support"
         ],
         "state": "active",
-        "reason": "Scope oasis7_legacy_viewer_host test_tier_required dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
+        "reason": "Pre-admit native test-only fixture facade dependency for World Incremental (#8456 D2); preserve current forwarding until actual consumer migration.",
         "owner_role": "repository_health_engineer",
-        "issue": 10487,
-        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_world_service",
-          "crates/oasis7_world_service/Cargo.toml",
-          "dev",
-          "cfg(unix)",
-          "oasis7_world_service",
-          "wasmtime"
-        ],
-        "state": "active",
-        "reason": "Scope oasis7_world_service wasmtime dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
-        "owner_role": "repository_health_engineer",
-        "issue": 10487,
-        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "dev",
-          "cfg(unix)",
-          "oasis7_legacy_viewer_host"
-        ],
-        "state": "active",
-        "reason": "Scope oasis7_legacy_viewer_host default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
-        "owner_role": "repository_health_engineer",
-        "issue": 10487,
-        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_runtime",
-          "crates/oasis7_runtime/Cargo.toml",
-          "dev",
-          "cfg(unix)",
-          "oasis7_runtime"
-        ],
-        "state": "active",
-        "reason": "Scope oasis7_runtime default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
-        "owner_role": "repository_health_engineer",
-        "issue": 10487,
-        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_world_service",
-          "crates/oasis7_world_service/Cargo.toml",
-          "dev",
-          "cfg(unix)",
-          "oasis7_world_service"
-        ],
-        "state": "active",
-        "reason": "Scope oasis7_world_service default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
-        "owner_role": "repository_health_engineer",
-        "issue": 10487,
-        "exit_condition": "Consume in #10492 when oasis7_client_cli moves server-fixture dev-dependencies to [target.'cfg(unix)'.dev-dependencies]."
+        "issue": 8456,
+        "exit_condition": "Activate only with the actual World Incremental fixture cutover; retire original Formal test-support requests after equivalent coverage."
       }
     ]
   },
@@ -3406,7 +3556,7 @@
     },
     {
       "key": "world-state",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_state",
@@ -3557,7 +3707,7 @@
     },
     {
       "key": "world-projection",
-      "upstream": "doc/world-runtime/design.md#\u72b6\u6001\u4e0e\u670d\u52a1\u6295\u5f71\u7684\u7f16\u8bd1\u8fb9\u754c",
+      "upstream": "doc/world-runtime/design.md#状态与服务投影的编译边界",
       "roots": [
         {
           "name": "oasis7_world_projection",
@@ -3670,7 +3820,7 @@
     },
     {
       "key": "runtime",
-      "upstream": "doc/world-runtime/design.md#\u5b9e\u73b0\u8fb9\u754c\u4e0e\u5171\u4eab\u503c\u6240\u6709\u6743",
+      "upstream": "doc/world-runtime/design.md#实现边界与共享值所有权",
       "roots": [
         {
           "name": "oasis7_runtime",
@@ -3822,7 +3972,7 @@
     },
     {
       "key": "launcher-backend",
-      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+      "upstream": "doc/world-runtime/design.md#1-设计定位",
       "roots": [
         {
           "name": "oasis7_launcher_backend",
@@ -3893,7 +4043,7 @@
     },
     {
       "key": "protocol-tools",
-      "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+      "upstream": "doc/world-runtime/design.md#1-设计定位",
       "roots": [
         {
           "name": "oasis7_protocol_tools",
@@ -3970,7 +4120,7 @@
           "default_features": false,
           "features": [],
           "purpose": "signed Runtime interoperability",
-          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+          "upstream": "doc/world-runtime/design.md#1-设计定位",
           "kind": "dev",
           "target": "host",
           "profiles": [
@@ -3993,7 +4143,7 @@
           "default_features": false,
           "features": [],
           "purpose": "native consensus payload signature interoperability",
-          "upstream": "doc/world-runtime/design.md#1-\u8bbe\u8ba1\u5b9a\u4f4d",
+          "upstream": "doc/world-runtime/design.md#1-设计定位",
           "kind": "dev",
           "target": "host",
           "profiles": [
