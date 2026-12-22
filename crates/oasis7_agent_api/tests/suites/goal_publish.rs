@@ -30,7 +30,10 @@ fn goal_publish_metadata_has_no_private_body_and_strict_codec() {
     for field in ["content", "goal_digest", "signature_hex", "salt"] {
         let mut value = valid.clone();
         value[field] = json!("private");
-        assert!(parse_request::<GameGoalPublishV1>(&serde_json::to_vec(&value).unwrap()).is_err());
+        assert_goal_publish_err(
+            &parse_request::<GameGoalPublishV1>(&serde_json::to_vec(&value).unwrap()),
+            "parse_request::<GameGoalPublishV1>(&serde_json::to_vec(&value).unwrap())",
+        );
     }
     for field in [
         "goal_revision",
@@ -42,25 +45,28 @@ fn goal_publish_metadata_has_no_private_body_and_strict_codec() {
         for bad in [json!(1), json!("01"), json!("-1")] {
             let mut v = valid.clone();
             v[field] = bad;
-            assert!(parse_request::<GameGoalPublishV1>(&serde_json::to_vec(&v).unwrap()).is_err());
+            assert_goal_publish_err(
+                &parse_request::<GameGoalPublishV1>(&serde_json::to_vec(&v).unwrap()),
+                "parse_request::<GameGoalPublishV1>(&serde_json::to_vec(&v).unwrap())",
+            );
         }
     }
     let mut r = request();
     r.expected_latest_goal_revision = DecimalU64(u64::MAX);
     r.goal_revision = DecimalU64(u64::MAX);
-    assert!(r.validate().is_err());
+    assert_goal_publish_err(&r.validate(), "r.validate()");
     r = request();
     r.expected_task_revision = DecimalU64(u64::MAX);
-    assert!(r.validate().is_err());
+    assert_goal_publish_err(&r.validate(), "r.validate()");
     for field in ["goal_ref", "owner_public_key"] {
         for invalid in ["AA".repeat(32), "gg".repeat(32), "".into()] {
             let mut v = valid.clone();
             v[field] = json!(invalid);
-            assert!(
-                serde_json::from_value::<GameGoalPublishV1>(v)
+            assert_goal_publish_err(
+                &serde_json::from_value::<GameGoalPublishV1>(v)
                     .unwrap()
-                    .validate()
-                    .is_err()
+                    .validate(),
+                "serde_json::from_value::<GameGoalPublishV1>(v) .unwrap() .validate()",
             );
         }
     }
@@ -77,11 +83,11 @@ fn goal_publish_metadata_has_no_private_body_and_strict_codec() {
         for invalid in [" ".to_owned(), "x".repeat(257)] {
             let mut v = valid.clone();
             v[field] = json!(invalid);
-            assert!(
-                serde_json::from_value::<GameGoalPublishV1>(v)
+            assert_goal_publish_err(
+                &serde_json::from_value::<GameGoalPublishV1>(v)
                     .unwrap()
-                    .validate()
-                    .is_err()
+                    .validate(),
+                "serde_json::from_value::<GameGoalPublishV1>(v) .unwrap() .validate()",
             );
         }
     }
@@ -97,5 +103,19 @@ fn goal_reference_requires_actual_height_and_public_identifiers() {
     };
     reference.validate().unwrap();
     reference.activation_committed_height = DecimalU64(0);
-    assert!(reference.validate().is_err());
+    assert_goal_publish_err(&reference.validate(), "reference.validate()");
+}
+
+#[allow(dead_code)]
+fn assert_goal_publish_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected goal publish validation rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

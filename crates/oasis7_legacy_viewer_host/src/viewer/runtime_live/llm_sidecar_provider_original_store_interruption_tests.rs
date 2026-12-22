@@ -465,7 +465,7 @@ fn durable_dispatch_cancellation_survives_reopen_and_blocks_same_identity_send()
     assert_eq!(summary.response_status, None);
     assert_eq!(summary.response_context_object_id, None);
     assert!(pending.object_ids.contains(&request_id));
-    assert!(owner.close_ready().is_err());
+    assert_original_store_interruption_err(&owner.close_ready(), "owner.close_ready()");
     drop(owner);
 
     let recovery_memory =
@@ -497,7 +497,7 @@ fn durable_dispatch_cancellation_survives_reopen_and_blocks_same_identity_send()
     let recovered_request =
         read_original_object(&root, request_id, request_bytes.len(), recovery_memory);
     assert_eq!(recovered_request.as_slice(), request_bytes.as_slice());
-    assert!(recovered.close_ready().is_err());
+    assert_original_store_interruption_err(&recovered.close_ready(), "recovered.close_ready()");
     drop(recovered_request);
     drop(recovered);
 
@@ -531,7 +531,7 @@ fn durable_dispatch_cancellation_survives_reopen_and_blocks_same_identity_send()
             .kind(),
         std::io::ErrorKind::WouldBlock
     );
-    assert!(reopened.close_ready().is_err());
+    assert_original_store_interruption_err(&reopened.close_ready(), "reopened.close_ready()");
     drop(reopened);
     std::fs::remove_dir_all(root).expect("remove provider owner fixture");
 }
@@ -629,7 +629,7 @@ fn redirected_non_success_bodies_remain_pending_and_never_reach_second_endpoint(
                 .object_ids
                 .contains(blake3::hash(&response_body).as_bytes())
         );
-        assert!(owner.close_ready().is_err());
+        assert_original_store_interruption_err(&owner.close_ready(), "owner.close_ready()");
         drop(owner);
 
         let recovery_memory =
@@ -666,7 +666,7 @@ fn redirected_non_success_bodies_remain_pending_and_never_reach_second_endpoint(
         let stored_response =
             read_original_object(&root, response_id, response_body.len(), recovery_memory);
         assert_eq!(stored_response.as_slice(), response_body.as_slice());
-        assert!(recovered.close_ready().is_err());
+        assert_original_store_interruption_err(&recovered.close_ready(), "recovered.close_ready()");
         drop(stored_response);
         drop(recovered);
 
@@ -696,10 +696,24 @@ fn redirected_non_success_bodies_remain_pending_and_never_reach_second_endpoint(
                 .expect("root after refused retry"),
             retry_root
         );
-        assert!(reopened.close_ready().is_err());
+        assert_original_store_interruption_err(&reopened.close_ready(), "reopened.close_ready()");
         drop(reopened);
         assert_eq!(second_endpoint.finish(), 0);
         assert_eq!(first_endpoint.finish(), 1);
         std::fs::remove_dir_all(root).expect("remove redirect owner fixture");
     }
+}
+
+#[allow(dead_code)]
+fn assert_original_store_interruption_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected provider original store interruption rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

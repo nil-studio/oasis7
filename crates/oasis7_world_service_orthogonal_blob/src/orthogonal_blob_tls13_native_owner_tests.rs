@@ -30,7 +30,7 @@ fn one_prepaid_header_slot_funds_native_state_and_wire_through_application() {
                 drop(held);
             }
             let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
-            assert!(slot.buffer(capacity).is_err());
+            assert_tls13_native_owner_err(&slot.buffer(capacity), "slot.buffer(capacity)");
             while client.is_handshaking() {
                 assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
                 client.process_new_packets().unwrap();
@@ -44,12 +44,12 @@ fn one_prepaid_header_slot_funds_native_state_and_wire_through_application() {
             socket.shutdown(Shutdown::Write).unwrap();
             if complete {
                 let mut traffic = pending.finish().unwrap();
-                assert!(slot.buffer(capacity).is_err());
+                assert_tls13_native_owner_err(&slot.buffer(capacity), "slot.buffer(capacity)");
                 let mut preface = [0; FIRST.len()];
                 traffic.read_exact(&mut preface).unwrap();
                 assert_eq!(preface, FIRST);
             } else {
-                assert!(pending.finish().is_err());
+                assert_tls13_native_owner_err(&pending.finish(), "pending.finish()");
             }
             assert!(slot.buffer(capacity).is_ok());
         }
@@ -163,7 +163,10 @@ fn prepaid_input_keeps_record_suffix_and_requires_authenticated_eof() {
                     stream.read(&mut head).unwrap_err().kind(),
                     io::ErrorKind::BrokenPipe
                 );
-                assert!(stream.write_application(b"no").is_err());
+                assert_tls13_native_owner_err(
+                    &stream.write_application(b"no"),
+                    "stream.write_application(b\"no\")",
+                );
             }
             assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
         }
@@ -615,7 +618,7 @@ fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
                 assert_eq!(storage.store.get(&cid).unwrap(), b"z");
                 done.headers.opening.traffic.close().unwrap();
             } else {
-                assert!(staged.is_err());
+                assert_tls13_native_owner_err(&staged, "staged");
             }
             return;
         }
@@ -631,7 +634,7 @@ fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
             );
             assert_eq!(body, b"z");
             if matches!(case, BodyCase::Pseudo | BodyCase::Short | BodyCase::NoEnd) {
-                assert!(result.is_err());
+                assert_tls13_native_owner_err(&result, "result");
                 return;
             }
             let mut done = result.unwrap();
@@ -645,10 +648,9 @@ fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
             return;
         }
         if let Some((_, reason)) = fault {
-            assert!(
-                connection
-                    .receive_body(&syntax, 1, |_| panic!("reset body delivered"))
-                    .is_err()
+            assert_tls13_native_owner_err(
+                &connection.receive_body(&syntax, 1, |_| panic!("reset body delivered")),
+                "connection .receive_body(&syntax, 1, |_| panic!(\"reset body delivered\"))",
             );
             loop {
                 assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
@@ -818,4 +820,18 @@ fn h2_storage_reply_waits_for_both_windows_and_stops_on_reset() {
             assert_eq!(&reply[24..], expected);
         });
     }
+}
+
+#[allow(dead_code)]
+fn assert_tls13_native_owner_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected orthogonal blob TLS 1.3 native owner rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

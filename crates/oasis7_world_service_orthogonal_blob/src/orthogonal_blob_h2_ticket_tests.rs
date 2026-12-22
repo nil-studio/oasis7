@@ -248,7 +248,7 @@ fn check_upload(reset: bool, native: bool) {
         if case == "stored" {
             // The original admission is still in scope, including on reset.
             assert_eq!(http.active_headers(), 0);
-            assert!(slot.buffer(1).is_err());
+            assert_orthogonal_blob_h2_ticket_err(&slot.buffer(1), "slot.buffer(1)");
             assert_eq!(f.budget.used(), baseline);
             let replacement = http.admit_native().unwrap();
             drop(slot);
@@ -548,13 +548,19 @@ fn concurrent_uploads(ending: Ending) {
             assert_eq!(f.budget.used(), baseline + held.len() * 512 * 1024);
             assert!(!f.store.has(&cid).unwrap());
         }
-        assert!(f.budget.reserve_ordinary(1).is_err());
+        assert_orthogonal_blob_h2_ticket_err(
+            &f.budget.reserve_ordinary(1),
+            "f.budget.reserve_ordinary(1)",
+        );
         let (_client, _socket, denied) = connect(&get);
         assert_eq!(denied.join().unwrap(), Err(429));
         with_full_hpack(owner, || {
             assert_eq!(http.active_headers(), 8);
             assert_eq!(f.budget.used(), baseline + 8 * 1024 * 1024);
-            assert!(f.budget.reserve_ordinary(1).is_err());
+            assert_orthogonal_blob_h2_ticket_err(
+                &f.budget.reserve_ordinary(1),
+                "f.budget.reserve_ordinary(1)",
+            );
             assert!(matches!(http.admit_native(), Err(429)));
             if publish {
                 // No sender can release the final byte until all 16 clients are ready.
@@ -609,7 +615,10 @@ fn concurrent_uploads(ending: Ending) {
                     assert_eq!(task.join().unwrap(), Err(400));
                 } else {
                     drop((client, socket));
-                    assert!(task.join().unwrap().is_err());
+                    assert_orthogonal_blob_h2_ticket_err(
+                        &task.join().unwrap(),
+                        "task.join().unwrap()",
+                    );
                 }
                 assert_eq!(http.active_headers(), 8);
                 assert_eq!(f.budget.used(), baseline + held.len() * 512 * 1024);
@@ -675,8 +684,22 @@ fn with_full_hpack<C: crate::orthogonal_blob::CurrentWorld + Sync>(
         assert_eq!(owner.table_balance(), (0, 0));
         while let Some((client, socket, task)) = held.pop() {
             drop((client, socket));
-            assert!(task.join().unwrap().is_err());
+            assert_orthogonal_blob_h2_ticket_err(&task.join().unwrap(), "task.join().unwrap()");
             assert_eq!(owner.table_balance(), ((8 - held.len()) * TABLE, 0));
         }
     });
+}
+
+#[allow(dead_code)]
+fn assert_orthogonal_blob_h2_ticket_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected orthogonal blob H2 ticket rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

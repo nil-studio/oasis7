@@ -226,7 +226,10 @@ fn deferred_identity_config_or_full_phase_changes_release_no_job() {
             };
             *submit = true;
         }
-        assert!(server.finish_hosted_identity(ready).is_err());
+        assert_agent_service_identity_err(
+            &server.finish_hosted_identity(ready),
+            "server.finish_hosted_identity(ready)",
+        );
         assert!(server.llm_sidecar.hosted_service_inflight.is_none());
         server.abandon_hosted_identity(&reservation);
         assert!(server.llm_sidecar.hosted_identity_reservation.is_none());
@@ -262,7 +265,7 @@ fn deferred_identity_queue_failure_keeps_exact_original_and_lookup_recovery() {
         .unwrap();
     let (send, receive) = std::sync::mpsc::sync_channel(1);
     drop(receive);
-    assert!(send.try_send(job).is_err());
+    assert_agent_service_identity_err(&send.try_send(job), "send.try_send(job)");
     server.agent_service_io_worker_failed();
     assert!(server.llm_sidecar.hosted_service_inflight.is_none());
     assert!(server.llm_sidecar.hosted_identity_reservation.is_none());
@@ -282,7 +285,10 @@ fn deferred_identity_reservation_blocks_other_preparation_and_stale_finish() {
     let reservation = prepared.reservation();
     let ready = prepared.compute().unwrap();
     server.llm_sidecar.hosted_service_generation += 1;
-    assert!(server.finish_hosted_identity(ready).is_err());
+    assert_agent_service_identity_err(
+        &server.finish_hosted_identity(ready),
+        "server.finish_hosted_identity(ready)",
+    );
     assert!(server.llm_sidecar.hosted_service_inflight.is_none());
     server.abandon_hosted_identity(&reservation);
     assert!(matches!(
@@ -396,7 +402,7 @@ fn completion_identity_computation_releases_viewer_mutex() {
                     prepare_result_phase(&worker_shared, guard, &result).unwrap();
                 let applied = guard.apply_prepared_agent_result(result, prepared);
                 if mode == 4 {
-                    assert!(applied.is_err());
+                    assert_agent_service_identity_err(&applied, "applied");
                     assert!(guard.llm_sidecar.hosted_service_phase.is_none());
                 } else {
                     assert!(matches!(applied.unwrap(), crate::viewer::runtime_live::agent_service_io::AgentServiceProgress::Advanced));
@@ -479,7 +485,10 @@ fn prepared_completion_rejects_phase_generation_token_and_config_changes() {
         let pending = guard.llm_sidecar.provider_service_pending.clone();
         let phase = guard.llm_sidecar.hosted_service_phase.clone();
         let inflight = guard.llm_sidecar.hosted_service_inflight.clone();
-        assert!(guard.apply_prepared_agent_result(result, prepared).is_err());
+        assert_agent_service_identity_err(
+            &guard.apply_prepared_agent_result(result, prepared),
+            "guard.apply_prepared_agent_result(result, prepared)",
+        );
         assert!(guard.llm_sidecar.provider_service_pending == pending);
         assert!(guard.llm_sidecar.hosted_service_phase == phase);
         if matches!(changed, 1 | 2 | 6) {
@@ -536,7 +545,10 @@ fn prepared_completion_releases_consumed_marker_after_phase_change() {
     let (mut guard, prepared) = prepare_result_phase(&shared, guard, &result).unwrap();
     guard.llm_sidecar.hosted_service_phase = None;
     let pending = guard.llm_sidecar.provider_service_pending.clone();
-    assert!(guard.apply_prepared_agent_result(result, prepared).is_err());
+    assert_agent_service_identity_err(
+        &guard.apply_prepared_agent_result(result, prepared),
+        "guard.apply_prepared_agent_result(result, prepared)",
+    );
     assert!(guard.llm_sidecar.hosted_service_phase.is_none());
     assert!(guard.llm_sidecar.provider_service_pending == pending);
     assert!(
@@ -561,7 +573,10 @@ fn stale_completion_allows_original_lookup_recovery_without_resubmit() {
         panic!("reserved original");
     };
     guard.llm_sidecar.hosted_service_generation += 1;
-    assert!(guard.apply_prepared_agent_result(result, prepared).is_err());
+    assert_agent_service_identity_err(
+        &guard.apply_prepared_agent_result(result, prepared),
+        "guard.apply_prepared_agent_result(result, prepared)",
+    );
     let progress = guard.prepare_agent_service_io_deferred(false).unwrap();
     let AgentServiceProgress::NeedsIdentity(prepared) = progress else {
         panic!("original lookup must be prepared again");
@@ -581,4 +596,18 @@ fn stale_completion_allows_original_lookup_recovery_without_resubmit() {
         guard.llm_sidecar.hosted_service_phase,
         Some(HostedServicePhase::Act { submit: false, .. })
     ));
+}
+
+#[allow(dead_code)]
+fn assert_agent_service_identity_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected agent service identity rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

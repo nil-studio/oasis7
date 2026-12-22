@@ -39,7 +39,10 @@ pub(crate) fn secret_policy() {
     ] {
         for mode in invalid {
             fs::set_permissions(target, fs::Permissions::from_mode(mode)).unwrap();
-            assert!(OperationStore::open_existing(&root.0, [1; 32]).is_err());
+            assert_private_storage_unix_err(
+                &OperationStore::open_existing(&root.0, [1; 32]),
+                "OperationStore::open_existing(&root.0, [1; 32])",
+            );
             assert_eq!(
                 fs::metadata(target).unwrap().permissions().mode() & 0o777,
                 mode
@@ -52,24 +55,39 @@ pub(crate) fn secret_policy() {
 }
 pub(crate) fn namespace() {
     let root = Root::new();
-    assert!(OperationStore::open_existing(&root.0, [1; 32]).is_err());
+    assert_private_storage_unix_err(
+        &OperationStore::open_existing(&root.0, [1; 32]),
+        "OperationStore::open_existing(&root.0, [1; 32])",
+    );
     assert!(!root.0.exists());
     drop(OperationStore::open(&root.0, [1; 32]).unwrap());
     let marker = root.0.join(KEY_MARKER);
     let original = fs::read(&marker).unwrap();
-    assert!(OperationStore::open_existing(&root.0, [2; 32]).is_err());
+    assert_private_storage_unix_err(
+        &OperationStore::open_existing(&root.0, [2; 32]),
+        "OperationStore::open_existing(&root.0, [2; 32])",
+    );
     let linked = root.0.join("linked");
     fs::hard_link(&marker, &linked).unwrap();
-    assert!(OperationStore::open_existing(&root.0, [1; 32]).is_err());
+    assert_private_storage_unix_err(
+        &OperationStore::open_existing(&root.0, [1; 32]),
+        "OperationStore::open_existing(&root.0, [1; 32])",
+    );
     fs::remove_file(linked).unwrap();
     let alias = Root::new();
     std::os::unix::fs::symlink(&root.0, &alias.0).unwrap();
-    assert!(OperationStore::open_existing(&alias.0, [1; 32]).is_err());
+    assert_private_storage_unix_err(
+        &OperationStore::open_existing(&alias.0, [1; 32]),
+        "OperationStore::open_existing(&alias.0, [1; 32])",
+    );
     fs::remove_file(&alias.0).unwrap();
     assert_eq!(fs::read(&marker).unwrap(), original);
     fs::remove_file(marker).unwrap();
     fs::write(root.0.join("orphan"), b"must not adopt").unwrap();
-    assert!(OperationStore::open(&root.0, [1; 32]).is_err());
+    assert_private_storage_unix_err(
+        &OperationStore::open(&root.0, [1; 32]),
+        "OperationStore::open(&root.0, [1; 32])",
+    );
     assert_eq!(fs::read(root.0.join("orphan")).unwrap(), b"must not adopt");
 }
 
@@ -96,4 +114,18 @@ impl Drop for RecordBlocker {
         fs::remove_dir(&self.path).unwrap();
         fs::rename(&self.saved, &self.path).unwrap();
     }
+}
+
+#[allow(dead_code)]
+fn assert_private_storage_unix_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected private storage Unix permission rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }
