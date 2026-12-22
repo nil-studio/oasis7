@@ -789,7 +789,7 @@ impl ViewerRuntimeLiveServer {
                                             &mut output,
                                             chain_prime,
                                         );
-                                        server.prepared_world_service_submission = None;
+                                        server.finish_prepared_submission();
                                         server.prepared_owner_read = None;
                                         server.prepared_safe_alternative = None;
                                         server.prepared_gameplay_lookup = None;

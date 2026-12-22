@@ -393,6 +393,7 @@ fn runtime_collect_data_service_submit_keeps_own_pending_result_and_canonical_ac
         let feedback_origin = server.gameplay_request_feedback_origin(&request);
         server.prepared_world_service_submission = Some(
             crate::viewer::runtime_live::world_service_link::PreparedWorldServiceSubmission {
+                gameplay_original: None,
                 correlation: correlation.clone(),
                 admission_error: None,
                 feedback_origin,
@@ -493,6 +494,7 @@ fn runtime_collect_data_service_submit_keeps_own_pending_result_and_canonical_ac
             let feedback_origin = server.gameplay_request_feedback_origin(&request);
             server.prepared_world_service_submission = Some(
                 crate::viewer::runtime_live::world_service_link::PreparedWorldServiceSubmission {
+                    gameplay_original: None,
                     correlation: correlation.clone(),
                     admission_error: None,
                     feedback_origin,

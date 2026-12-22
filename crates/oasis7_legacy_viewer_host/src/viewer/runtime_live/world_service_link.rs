@@ -273,6 +273,7 @@ impl WorldServiceGameplaySubmission {
 }
 
 pub(super) struct PreparedWorldServiceSubmission {
+    pub(super) gameplay_original: Option<Vec<u8>>,
     pub(super) correlation: RequestCorrelation,
     pub(super) outcome: Result<SubmitObservation<serde_json::Value>, String>,
     pub(super) admission_error: Option<GameplayActionError>,
@@ -397,6 +398,7 @@ impl ViewerRuntimeLiveServer {
             Ok(origin) => origin,
             Err(message) => {
                 return Ok(Some(PreparedWorldServiceSubmission {
+                    gameplay_original: None,
                     correlation,
                     outcome: Err("Viewer admission rejected before service submission".into()),
                     admission_error: Some(GameplayActionError {
@@ -412,14 +414,47 @@ impl ViewerRuntimeLiveServer {
         let client = RemoteWorldServiceClient::new(config)
             .map_err(|e| ViewerRuntimeLiveServerError::Init(e.to_string()))?
             .with_query_state(query_state);
+        let gameplay_original = match &payload {
+            crate::world_service::WorldServicePayloadV1::GameplayJson(bytes) => Some(bytes.clone()),
+            _ => None,
+        };
         let outcome = submit_original(&client, &correlation, payload);
         Ok(Some(PreparedWorldServiceSubmission {
+            gameplay_original,
             correlation,
             outcome,
             admission_error: None,
             feedback_origin,
         }))
     }
+    // The session can be revoked while Submit is outside the Viewer mutex.
+    // If dispatch rejected the session before consuming its response, retain
+    // the admitted original for lookup without granting feedback to a new owner.
+    pub(super) fn finish_prepared_submission(&mut self) {
+        use oasis7_client_api::world_service::IntentOutcome;
+        let Some(prepared) = self.prepared_world_service_submission.take() else {
+            return;
+        };
+        let Some(bytes) = prepared.gameplay_original else {
+            return;
+        };
+        if prepared.admission_error.is_some()
+            || matches!(
+                &prepared.outcome,
+                Ok(SubmitObservation::Response(response))
+                    if response.validate(&prepared.correlation).is_ok()
+                        && matches!(response.outcome, IntentOutcome::Rejected { .. } | IntentOutcome::Expired)
+            )
+        {
+            return;
+        }
+        self.pending_gameplay_feedback_origin(&prepared.correlation, prepared.feedback_origin);
+        self.remember_pending_world_service_gameplay(
+            prepared.correlation,
+            crate::world_service::WorldServicePayloadV1::GameplayJson(bytes),
+        );
+    }
+
     pub(super) fn submit_world_service_gameplay<T: serde::Serialize>(
         &mut self,
         original: &T,
@@ -455,6 +490,8 @@ impl ViewerRuntimeLiveServer {
         self.active_gameplay_feedback_origin = origin.clone();
         let outcome = if let Some(prepared) = self.prepared_world_service_submission.take() {
             if prepared.correlation != correlation {
+                self.prepared_world_service_submission = Some(prepared);
+                self.finish_prepared_submission();
                 return Err(error(
                     "world_service_invalid_request",
                     "prepared submission identity differs".into(),

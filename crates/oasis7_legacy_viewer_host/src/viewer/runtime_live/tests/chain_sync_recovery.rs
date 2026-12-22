@@ -127,6 +127,12 @@ fn verified_service_commit_can_advance_without_advancing_clock_or_events() {
 
 #[test]
 fn world_service_submission_does_not_hold_shared_viewer_mutex_and_preserves_unknown_identity() {
+    for revoke_during_submit in [false, true] {
+        exercise_lost_submit(revoke_during_submit);
+    }
+}
+
+fn exercise_lost_submit(revoke_during_submit: bool) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let service_key = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
@@ -199,16 +205,38 @@ fn world_service_submission_does_not_hold_shared_viewer_mutex_and_preserves_unkn
         shared.try_lock().is_ok(),
         "network wait must not hold Viewer mutex"
     );
+    if revoke_during_submit {
+        shared
+            .lock()
+            .unwrap()
+            .session_policy
+            .revoke_session("player-service", None)
+            .unwrap();
+    }
     release_tx.send(()).unwrap();
     http.join().unwrap();
     let prepared = worker.join().unwrap();
     let expected = prepared.correlation.clone();
     let mut server = shared.lock().unwrap();
     server.prepared_world_service_submission = Some(prepared);
-    let error = server.submit_world_service_gameplay(&request).unwrap_err();
-    assert_eq!(error.code, "world_service_outcome_unknown");
+    if revoke_during_submit {
+        let error = server.handle_gameplay_action(request.clone()).unwrap_err();
+        assert_eq!(error.code, "session_revoked");
+        assert!(server.prepared_world_service_submission.is_some());
+    } else {
+        let error = server.submit_world_service_gameplay(&request).unwrap_err();
+        assert_eq!(error.code, "world_service_outcome_unknown");
+    }
+    server.finish_prepared_submission();
+    assert!(server.prepared_world_service_submission.is_none());
     assert_eq!(server.pending_world_service_gameplay.len(), 1);
     assert_eq!(server.pending_world_service_gameplay[0].0, expected);
+    let crate::world_service::WorldServicePayloadV1::GameplayJson(bytes) =
+        &server.pending_world_service_gameplay[0].1
+    else {
+        panic!("missing gameplay original")
+    };
+    assert_eq!(bytes, &serde_json::to_vec(&request).unwrap());
     assert_eq!(
         serde_json::to_value(server.world.state()).unwrap(),
         baseline
@@ -216,6 +244,7 @@ fn world_service_submission_does_not_hold_shared_viewer_mutex_and_preserves_unkn
     assert!(server.runtime_action_players.is_empty());
     server.prepared_world_service_submission = Some(
         super::super::super::world_service_link::PreparedWorldServiceSubmission {
+            gameplay_original: None,
             correlation: expected,
             outcome: Err("must not be consumed as another request".into()),
             admission_error: None,
