@@ -146,7 +146,10 @@ fn snapshot_source_and_metadata_fail_before_node_io_and_poison_context() {
         let mut ctx =
             ControlPageContext::new(&memory, &mut quota, work(), 100_000, cancel).unwrap();
         let baseline = memory.used();
-        assert!(SnapshotOrder::new(&roots, &source, &mut ctx).is_err());
+        assert_effects_snapshot_err(
+            &SnapshotOrder::new(&roots, &source, &mut ctx),
+            "SnapshotOrder::new(&roots, &source, &mut ctx)",
+        );
         assert!(ctx.is_poisoned());
         assert_eq!(source.reads.load(Ordering::SeqCst), 0);
         assert_eq!(memory.used(), baseline);
@@ -200,11 +203,11 @@ fn snapshot_output_error_and_panic_restore_depth_and_release_typed_link() {
         }));
         assert!(output.hit);
         if panic {
-            assert!(result.is_err());
+            assert_effects_snapshot_err(&result, "result");
         } else {
-            assert!(result.unwrap().is_err());
+            assert_effects_snapshot_err(&result.unwrap(), "result.unwrap()");
         }
-        assert!(snapshot.finish().is_err());
+        assert_effects_snapshot_err(&snapshot.finish(), "snapshot.finish()");
         assert!(ctx.is_poisoned());
         if panic {
             // The shared encoder deliberately consumes its work capability on
@@ -251,9 +254,9 @@ fn snapshot_creation_cancel_work_and_memory_failure_do_not_read_source() {
             SnapshotOrder::new(&roots, &source, &mut ctx).map(drop)
         }));
         if fault == 3 {
-            assert!(result.is_err());
+            assert_effects_snapshot_err(&result, "result");
         } else {
-            assert!(result.unwrap().is_err());
+            assert_effects_snapshot_err(&result.unwrap(), "result.unwrap()");
         }
         assert!(ctx.is_poisoned());
         assert_eq!(source.reads.load(Ordering::SeqCst), 0);
@@ -283,16 +286,16 @@ fn immutable_snapshot_rejects_missing_direct_anchors_and_invalid_descriptor() {
         let baseline = memory.used();
         let mut snapshot = SnapshotOrder::new(&roots, &source, &mut ctx).unwrap();
         let mut output = Vec::new();
-        assert!(
-            stream_cold_authorization_root(
+        assert_effects_snapshot_err(
+            &stream_cold_authorization_root(
                 &mut snapshot.order(OrderKind::Links),
                 &hot.view(),
                 1 << 20,
-                &mut output
-            )
-            .is_err()
+                &mut output,
+            ),
+            "stream_cold_authorization_root( &mut snapshot.order(OrderKind::Links)...",
         );
-        assert!(snapshot.finish().is_err());
+        assert_effects_snapshot_err(&snapshot.finish(), "snapshot.finish()");
         assert!(ctx.is_poisoned());
         assert_eq!(memory.used(), baseline);
         if fault == 2 {
@@ -343,4 +346,20 @@ fn snapshot_finish_rechecks_cancellation_after_transient_hash_phase_is_gone() {
     ));
     assert!(ctx.is_poisoned());
     assert_eq!(memory.used(), baseline);
+}
+
+fn assert_effects_snapshot_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

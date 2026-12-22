@@ -320,20 +320,20 @@ fn append_pop_and_identity_removal_share_one_prefix_and_failed_work_cannot_seal(
     let mut tx = ExecutionTransaction::begin(base, [9; 32], &p, &memory, limits()).unwrap();
     let mut quota = io();
     let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 2, || false).unwrap();
-    assert!(
-        edit_indexed_actions(
+    assert_indexed_actions_err(
+        &edit_indexed_actions(
             &mut tx,
             &p,
             &mut p.clone(),
             &mut ctx,
             IndexedActionEdit::Append(&v),
-            1 << 20
-        )
-        .is_err()
+            1 << 20,
+        ),
+        "edit_indexed_actions( &mut tx, &p, &mut p.clone(), &mut ctx, IndexedA...",
     );
     assert!(ctx.is_poisoned());
     let guard = tx.guard();
-    assert!(tx.seal(&guard, &fence, 1).is_err());
+    assert_indexed_actions_err(&tx.seal(&guard, &fence, 1), "tx.seal(&guard, &fence, 1)");
     assert!(read(&p, roots).is_empty());
 }
 #[test]
@@ -379,25 +379,28 @@ fn schema_missing_catalog_head_unknown_version_and_existing_scheduler_fail_close
             .find(|r| r.namespace == NS)
             .unwrap() = delta.delta().after.clone();
         let v = SnapshotView::new(Arc::new(bad_root), Arc::new(p.clone())).unwrap();
-        assert!(v.indexed_action_snapshot(&mut ctx, 1 << 20).is_err());
+        assert_indexed_actions_err(
+            &v.indexed_action_snapshot(&mut ctx, 1 << 20),
+            "v.indexed_action_snapshot(&mut ctx, 1 << 20)",
+        );
         assert!(ctx.is_poisoned());
     }
     let mut quota = io();
     let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 10000, || false).unwrap();
-    assert!(
-        bootstrap_indexed_actions(
+    assert_indexed_actions_err(
+        &bootstrap_indexed_actions(
             &roots,
             &VecDeque::new(),
             ActionOwnerMetadata {
                 next_id: 1,
                 era: 0,
-                evicted: 0
+                evicted: 0,
             },
             &p,
             &mut p.clone(),
-            &mut ctx
-        )
-        .is_err()
+            &mut ctx,
+        ),
+        "bootstrap_indexed_actions( &roots, &VecDeque::new(), ActionOwnerMetad...",
     );
     assert_eq!(read(&p, roots).len(), 1);
 }
@@ -414,30 +417,39 @@ fn zero_io_foreign_pool_cancel_and_panics_are_sticky_without_output_or_partial_r
     };
     let n = p.reads.load(Ordering::SeqCst);
     let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1000, || false).unwrap();
-    assert!(view.indexed_action_snapshot(&mut ctx, 1 << 20).is_err());
+    assert_indexed_actions_err(
+        &view.indexed_action_snapshot(&mut ctx, 1 << 20),
+        "view.indexed_action_snapshot(&mut ctx, 1 << 20)",
+    );
     assert_eq!(p.reads.load(Ordering::SeqCst), n);
     assert!(ctx.is_poisoned());
     drop(ctx);
     let foreign = MemoryBudget::new(128 << 20, 0).unwrap();
     let mut quota = io();
     let mut ctx = ControlPageContext::new(&foreign, &mut quota, work(), 1000, || false).unwrap();
-    assert!(view.indexed_action_snapshot(&mut ctx, 1 << 20).is_err());
+    assert_indexed_actions_err(
+        &view.indexed_action_snapshot(&mut ctx, 1 << 20),
+        "view.indexed_action_snapshot(&mut ctx, 1 << 20)",
+    );
     drop(ctx);
     assert_eq!(foreign.used(), 0);
     let mut quota = io();
     let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1000, || true).unwrap();
-    assert!(view.indexed_action_snapshot(&mut ctx, 1 << 20).is_err());
+    assert_indexed_actions_err(
+        &view.indexed_action_snapshot(&mut ctx, 1 << 20),
+        "view.indexed_action_snapshot(&mut ctx, 1 << 20)",
+    );
     assert!(ctx.is_poisoned());
     drop(ctx);
     let mut quota = io();
     let mut ctx =
         ControlPageContext::new(&memory, &mut quota, work(), 1000, || panic!("cancel panic"))
             .unwrap();
-    assert!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-            || view.indexed_action_snapshot(&mut ctx, 1 << 20)
-        ))
-        .is_err()
+    assert_indexed_actions_err(
+        &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            view.indexed_action_snapshot(&mut ctx, 1 << 20)
+        })),
+        "std::panic::catch_unwind(std::panic::AssertUnwindSafe( || view.indexe...",
     );
     assert!(ctx.is_poisoned());
 }
@@ -484,4 +496,20 @@ fn other_namespace_is_retained_while_empty_scheduler_bootstraps_atomically() {
     assert_eq!(result.simulation_tick, before.simulation_tick);
     assert_eq!(result.state_root(NS).leaf_count, 3);
     assert!(read(&p, (*result).clone()).is_empty());
+}
+
+fn assert_indexed_actions_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

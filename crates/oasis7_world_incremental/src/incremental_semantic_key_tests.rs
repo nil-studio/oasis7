@@ -68,14 +68,23 @@ fn independent_vector_preserves_unicode_extremes_and_typed_pair_boundaries() {
 fn malformed_wire_and_excessive_pair_depth_are_rejected() {
     let bytes = encoded(&(MaterialLedgerId::site("site"), 0u64));
     for length in 0..bytes.len() {
-        assert!(read_semantic_key_v1(&bytes[..length]).is_err());
+        assert_semantic_key_err(
+            &read_semantic_key_v1(&bytes[..length]),
+            "read_semantic_key_v1(&bytes[..length])",
+        );
     }
     let mut trailing = bytes.clone();
     trailing.push(0);
-    assert!(read_semantic_key_v1(&trailing).is_err());
+    assert_semantic_key_err(
+        &read_semantic_key_v1(&trailing),
+        "read_semantic_key_v1(&trailing)",
+    );
     let mut wrong = bytes.clone();
     wrong[0] ^= 1;
-    assert!(read_semantic_key_v1(&wrong).is_err());
+    assert_semantic_key_err(
+        &read_semantic_key_v1(&wrong),
+        "read_semantic_key_v1(&wrong)",
+    );
     for token in [
         vec![6],
         vec![3, 0],
@@ -87,7 +96,7 @@ fn malformed_wire_and_excessive_pair_depth_are_rejected() {
     ] {
         let mut wire = SEMANTIC_KEY_DOMAIN.to_vec();
         wire.extend_from_slice(&token);
-        assert!(read_semantic_key_v1(&wire).is_err());
+        assert_semantic_key_err(&read_semantic_key_v1(&wire), "read_semantic_key_v1(&wire)");
     }
     macro_rules! nest { ($value:expr;) => { $value }; ($value:expr; x $($rest:tt)*) => { ((), nest!($value; $($rest)*)) }; }
     let allowed = nest!(() ; x x x x x x x x x x x x x x x x);
@@ -95,14 +104,20 @@ fn malformed_wire_and_excessive_pair_depth_are_rejected() {
     assert!(read_semantic_key_v1(&wire).is_ok());
     let excessive = ((), allowed);
     let mut output = Vec::new();
-    assert!(write_semantic_key_v1(&excessive, &mut output).is_err());
-    assert!(read_semantic_key_v1(&output).is_err());
+    assert_semantic_key_err(
+        &write_semantic_key_v1(&excessive, &mut output),
+        "write_semantic_key_v1(&excessive, &mut output)",
+    );
+    assert_semantic_key_err(
+        &read_semantic_key_v1(&output),
+        "read_semantic_key_v1(&output)",
+    );
     let mut wire = SEMANTIC_KEY_DOMAIN.to_vec();
     for _ in 0..17 {
         wire.extend_from_slice(&[5, 0]);
     }
     wire.push(0);
-    assert!(read_semantic_key_v1(&wire).is_err());
+    assert_semantic_key_err(&read_semantic_key_v1(&wire), "read_semantic_key_v1(&wire)");
     let memory = MemoryBudget::new(8192, 4096).unwrap();
     let mut budget = SemanticKeyBudget {
         bytes_remaining: 1024,
@@ -150,3 +165,19 @@ fn exact_byte_work_and_memory_class_are_enforced_without_partial_success() {
 }
 #[path = "incremental_semantic_key_stream_tests.rs"]
 mod stream;
+
+fn assert_semantic_key_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

@@ -272,11 +272,15 @@ fn typed_bootstrap_restores_original_checkpoint_with_distinct_tick_and_height() 
     assert_eq!(verified.activation(), &token);
     let mut wrong_policy = ReleaseSecurityPolicy::default();
     wrong_policy.allow_local_finality_signing = !wrong_policy.allow_local_finality_signing;
-    assert!(verify_bootstrap_anchor(&token, &record, &wrong_policy).is_err());
+    assert_bootstrap_anchor_err(
+        &verify_bootstrap_anchor(&token, &record, &wrong_policy),
+        "verify_bootstrap_anchor(&token, &record, &wrong_policy)",
+    );
     let mut unrelated = record.clone();
     unrelated.after_state_root = "b".repeat(64);
-    assert!(
-        verify_bootstrap_anchor(&token, &unrelated, &ReleaseSecurityPolicy::default()).is_err()
+    assert_bootstrap_anchor_err(
+        &verify_bootstrap_anchor(&token, &unrelated, &ReleaseSecurityPolicy::default()),
+        "verify_bootstrap_anchor(&token, &unrelated, &ReleaseSecurityPolicy::d...",
     );
 }
 #[test]
@@ -296,14 +300,17 @@ fn valid_issuer_and_durability_cannot_bless_invalid_runtime_checkpoint() {
             _ => s.chain_resource_manifest.manifest_height = 42,
         }
         let (token, record) = seal(package(&s, &j, 41));
-        assert!(
-            verify_bootstrap_anchor(&token, &record, &ReleaseSecurityPolicy::default()).is_err(),
-            "case {case}"
+        assert_bootstrap_anchor_err(
+            &verify_bootstrap_anchor(&token, &record, &ReleaseSecurityPolicy::default()),
+            format!("case {case}"),
         );
     }
     let (s, j) = snapshot();
     let (token, record) = seal(package(&s, &j, 42));
-    assert!(verify_bootstrap_anchor(&token, &record, &ReleaseSecurityPolicy::default()).is_err());
+    assert_bootstrap_anchor_err(
+        &verify_bootstrap_anchor(&token, &record, &ReleaseSecurityPolicy::default()),
+        "verify_bootstrap_anchor(&token, &record, &ReleaseSecurityPolicy::defa...",
+    );
 }
 
 fn replace_role(package: &mut ClosedRecord, role: ArtifactRole, bytes: Vec<u8>) {
@@ -350,7 +357,10 @@ fn opaque_or_oversized_artifacts_and_unbound_objects_fail_closed() {
         let mut p = package(&s, &j, 41);
         replace_role(&mut p, ArtifactRole::Snapshot, malformed);
         let (t, p) = seal(p);
-        assert!(verify_bootstrap_anchor(&t, &p, &ReleaseSecurityPolicy::default()).is_err());
+        assert_bootstrap_anchor_err(
+            &verify_bootstrap_anchor(&t, &p, &ReleaseSecurityPolicy::default()),
+            "verify_bootstrap_anchor(&t, &p, &ReleaseSecurityPolicy::default())",
+        );
     }
     let mut p = package(&s, &j, 41);
     replace_role(
@@ -359,18 +369,27 @@ fn opaque_or_oversized_artifacts_and_unbound_objects_fail_closed() {
         to_cbor("opaque-placeholder").unwrap(),
     );
     let (t, p) = seal(p);
-    assert!(verify_bootstrap_anchor(&t, &p, &ReleaseSecurityPolicy::default()).is_err());
+    assert_bootstrap_anchor_err(
+        &verify_bootstrap_anchor(&t, &p, &ReleaseSecurityPolicy::default()),
+        "verify_bootstrap_anchor(&t, &p, &ReleaseSecurityPolicy::default())",
+    );
     let (t, mut p) = seal(package(&s, &j, 41));
     p.objects.push(object(vec![1, 2, 3], vec![]));
     p.objects
         .sort_by(|a, b| a.content_hash.cmp(&b.content_hash));
-    assert!(verify_bootstrap_anchor(&t, &p, &ReleaseSecurityPolicy::default()).is_err());
+    assert_bootstrap_anchor_err(
+        &verify_bootstrap_anchor(&t, &p, &ReleaseSecurityPolicy::default()),
+        "verify_bootstrap_anchor(&t, &p, &ReleaseSecurityPolicy::default())",
+    );
     let mut alias = p.clone();
     alias.roots.insert(
         ArtifactRole::Rules,
         alias.roots[&ArtifactRole::NonceIndex].clone(),
     );
-    assert!(verify_bootstrap_anchor(&t, &alias, &ReleaseSecurityPolicy::default()).is_err());
+    assert_bootstrap_anchor_err(
+        &verify_bootstrap_anchor(&t, &alias, &ReleaseSecurityPolicy::default()),
+        "verify_bootstrap_anchor(&t, &alias, &ReleaseSecurityPolicy::default())",
+    );
 }
 
 /// Original bytes are sealed before the subprocess sees any configuration/input.
@@ -426,4 +445,20 @@ fn cli_fixture_with_snapshot(snapshot: Snapshot, journal: Journal) -> (Vec<u8>, 
         serde_json::to_vec(&config).unwrap(),
         serde_json::to_vec(&evidence).unwrap(),
     )
+}
+
+fn assert_bootstrap_anchor_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

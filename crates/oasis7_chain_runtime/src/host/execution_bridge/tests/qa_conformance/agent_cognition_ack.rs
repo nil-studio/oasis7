@@ -86,7 +86,10 @@ pub(super) fn run() {
     oasis7_world_service::authority::verify_read_request("cognition", &roundtrip).unwrap();
     let mut forged_context = serde_json::to_value(signed.request.causal_proposal).unwrap();
     forged_context["override_actor"] = serde_json::json!("owner");
-    assert!(serde_json::from_value::<CognitionCausalProposalV1>(forged_context).is_err());
+    assert_cognition_ack_err(
+        &serde_json::from_value::<CognitionCausalProposalV1>(forged_context),
+        "serde_json::from_value::<CognitionCausalProposalV1>(forged_context)",
+    );
 
     let original_record = canonical
         .runtime_feedback_outbox()
@@ -146,10 +149,9 @@ pub(super) fn run() {
     );
     let wrong_signer =
         sign_read_request("feedback_ack", ack.clone(), &hex::encode([9u8; 32])).unwrap();
-    assert!(
-        runtime_ack
-            .apply_authenticated_feedback_ack(wrong_signer)
-            .is_err()
+    assert_cognition_ack_err(
+        &runtime_ack.apply_authenticated_feedback_ack(wrong_signer),
+        "runtime_ack .apply_authenticated_feedback_ack(wrong_signer)",
     );
     assert_eq!(runtime_ack.cognition(), &before);
     assert_eq!(
@@ -158,10 +160,9 @@ pub(super) fn run() {
     );
     let mut tampered_signature = signed_ack.clone();
     tampered_signature.request.feedback_seq += 1;
-    assert!(
-        runtime_ack
-            .apply_authenticated_feedback_ack(tampered_signature)
-            .is_err()
+    assert_cognition_ack_err(
+        &runtime_ack.apply_authenticated_feedback_ack(tampered_signature),
+        "runtime_ack .apply_authenticated_feedback_ack(tampered_signature)",
     );
     assert_eq!(runtime_ack.cognition(), &before);
     assert_eq!(
@@ -196,7 +197,10 @@ pub(super) fn run() {
     assert_eq!(runtime_ack.cognition(), &acked);
 
     let invalid_ack = fixture.request(WorldServicePayloadV1::FeedbackAck(sign_ack(wrong_digest)));
-    assert!(fixture.client.submit(invalid_ack).is_err());
+    assert_cognition_ack_err(
+        &fixture.client.submit(invalid_ack),
+        "fixture.client.submit(invalid_ack)",
+    );
     let ack_request = fixture.request(WorldServicePayloadV1::FeedbackAck(signed_ack));
     fixture.client.submit(ack_request.clone()).unwrap();
     commit_request(
@@ -255,18 +259,19 @@ pub(super) fn run() {
     )));
     let before_conflicting_ack =
         serde_json::to_value(fixture.driver.lock().unwrap().execution_world.snapshot()).unwrap();
-    assert!(fixture.client.submit(changed_request.clone()).is_err());
-    assert!(
-        fixture
-            .client
-            .lookup(
-                LookupIntentRequest {
-                    contract_version: 1,
-                    key: changed_request.correlation.key.clone()
-                },
-                changed_request.signed_payload
-            )
-            .is_err()
+    assert_cognition_ack_err(
+        &fixture.client.submit(changed_request.clone()),
+        "fixture.client.submit(changed_request.clone())",
+    );
+    assert_cognition_ack_err(
+        &fixture.client.lookup(
+            LookupIntentRequest {
+                contract_version: 1,
+                key: changed_request.correlation.key.clone(),
+            },
+            changed_request.signed_payload,
+        ),
+        "fixture .client .lookup( LookupIntentRequest { contract_version: 1, k...",
     );
     assert_eq!(
         serde_json::to_value(fixture.driver.lock().unwrap().execution_world.snapshot()).unwrap(),
@@ -315,21 +320,38 @@ pub(super) fn run() {
     );
     fixture.committed(&revocation);
     let after_revocation = fixture.driver.lock().unwrap().execution_world.snapshot();
-    assert!(fixture.client.submit(ack_request.clone()).is_err());
-    assert!(
-        fixture
-            .client
-            .lookup(
-                LookupIntentRequest {
-                    contract_version: 1,
-                    key: ack_request.correlation.key.clone()
-                },
-                ack_request.signed_payload
-            )
-            .is_err()
+    assert_cognition_ack_err(
+        &fixture.client.submit(ack_request.clone()),
+        "fixture.client.submit(ack_request.clone())",
+    );
+    assert_cognition_ack_err(
+        &fixture.client.lookup(
+            LookupIntentRequest {
+                contract_version: 1,
+                key: ack_request.correlation.key.clone(),
+            },
+            ack_request.signed_payload,
+        ),
+        "fixture .client .lookup( LookupIntentRequest { contract_version: 1, k...",
     );
     assert_eq!(
         serde_json::to_value(fixture.driver.lock().unwrap().execution_world.snapshot()).unwrap(),
         serde_json::to_value(after_revocation).unwrap()
     );
+}
+
+fn assert_cognition_ack_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

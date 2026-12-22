@@ -85,34 +85,41 @@ fn history_rejects_declared_overflow_duplicates_wrong_ids_and_non_rotation_actio
             .len(),
         1
     );
-    assert!(
-        serde_json::from_str::<History>(&format!(
+    assert_finality_rotation_err(
+        &serde_json::from_str::<History>(&format!(
             "{{\"rotation-one\":{json},\"rotation-one\":{json}}}"
-        ))
-        .is_err()
+        )),
+        "serde_json::from_str::<History>(&format!( \"{{\\\"rotation-one\\\":{j...",
     );
-    assert!(serde_json::from_str::<History>(&format!("{{\"different-id\":{json}}}")).is_err());
+    assert_finality_rotation_err(
+        &serde_json::from_str::<History>(&format!("{{\"different-id\":{json}}}")),
+        "serde_json::from_str::<History>(&format!(\"{{\\\"different-id\\\":{js...",
+    );
     let mut invalid = r.clone();
     *invalid.authorized_action.action = Action::QueryObservation {
         agent_id: "agent".into(),
     };
-    assert!(invalid.validate().is_err());
+    assert_finality_rotation_err(&invalid.validate(), "invalid.validate()");
     let mut invalid = r.clone();
     invalid.applied_at_tick += 1;
-    assert!(invalid.validate().is_err());
+    assert_finality_rotation_err(&invalid.validate(), "invalid.validate()");
     let invalid_json = serde_json::to_string(&invalid).unwrap();
-    assert!(
-        serde_json::from_str::<History>(&format!("{{\"rotation-one\":{invalid_json}}}")).is_err()
+    assert_finality_rotation_err(
+        &serde_json::from_str::<History>(&format!("{{\"rotation-one\":{invalid_json}}}")),
+        "serde_json::from_str::<History>(&format!(\"{{\\\"rotation-one\\\":{in...",
     );
     let mut snapshot = snapshot();
     snapshot
         .state
         .governance_finality_key_rotations
         .insert("rotation-one".into(), invalid);
-    assert!(crate::codec::snapshot_cbor(&snapshot).is_err());
+    assert_finality_rotation_err(
+        &crate::codec::snapshot_cbor(&snapshot),
+        "crate::codec::snapshot_cbor(&snapshot)",
+    );
     let mut invalid = r;
     invalid.authorized_action.authorization.nonce += 1;
-    assert!(invalid.validate().is_err());
+    assert_finality_rotation_err(&invalid.validate(), "invalid.validate()");
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -131,7 +138,10 @@ fn rotation_map_capacity_is_enforced_in_both_decode_and_persistence() {
         .state
         .governance_finality_key_rotations
         .insert("one-too-many".into(), record("one-too-many"));
-    assert!(crate::codec::snapshot_cbor(&snapshot).is_err());
+    assert_finality_rotation_err(
+        &crate::codec::snapshot_cbor(&snapshot),
+        "crate::codec::snapshot_cbor(&snapshot)",
+    );
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -265,11 +275,11 @@ fn formal_snapshot_and_delta_keep_nonempty_history_and_reject_lossy_legacy_decod
         serde_json::from_slice::<GovernanceEvent>(&encoded).unwrap(),
         event
     );
-    assert!(
-        serde_json::from_value::<GovernanceEvent>(
-            serde_json::json!({"ValidatorFinalityKeyRotated":{}})
-        )
-        .is_err()
+    assert_finality_rotation_err(
+        &serde_json::from_value::<GovernanceEvent>(
+            serde_json::json!({"ValidatorFinalityKeyRotated":{}}),
+        ),
+        "serde_json::from_value::<GovernanceEvent>( serde_json::json!({\"Valid...",
     );
 }
 
@@ -325,4 +335,20 @@ fn world_rotation_manual_codec_roundtrips_and_bounds_history() {
     overflow.extend_from_slice(&[0xb9, 0x01, 0x01]);
     let error = serde_cbor::from_slice::<crate::WorldState>(&overflow).unwrap_err();
     assert!(error.to_string().contains("declared count"), "{error}");
+}
+
+fn assert_finality_rotation_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
