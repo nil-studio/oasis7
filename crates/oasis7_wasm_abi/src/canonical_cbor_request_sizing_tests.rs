@@ -1,0 +1,173 @@
+use super::*;
+use crate::{ModuleCallRequest, ModuleLimits};
+use std::{cell::RefCell, rc::Rc};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Event {
+    Poll,
+    Work(u64, u64),
+    Reserve(usize),
+    Release(usize),
+}
+
+struct Meter {
+    events: Rc<RefCell<Vec<Event>>>,
+    fail: usize,
+    borrowed: bool,
+}
+struct Hold(Rc<RefCell<Vec<Event>>>, usize);
+impl Drop for Hold {
+    fn drop(&mut self) {
+        self.0.borrow_mut().push(Event::Release(self.1));
+    }
+}
+impl Meter {
+    fn hit(&self, event: Event) -> bool {
+        let mut events = self.events.borrow_mut();
+        events.push(event);
+        events.len() == self.fail
+    }
+}
+impl CanonicalCborAllocator for Meter {
+    type Charge = Hold;
+
+    fn use_static_struct_keys(&self) -> bool {
+        self.borrowed
+    }
+    fn charge_work(&self, visits: u64, bytes: u64) -> Result<(), Error> {
+        if self.hit(Event::Work(visits, bytes)) {
+            return Err(Error::ResourceLimited("work probe"));
+        }
+        Ok(())
+    }
+    fn reserve(&self, bytes: usize) -> Result<Hold, Error> {
+        if self.hit(Event::Reserve(bytes)) {
+            return Err(Error::ResourceLimited("memory probe"));
+        }
+        Ok(Hold(self.events.clone(), bytes))
+    }
+}
+
+fn request(bytes: &[u8]) -> ModuleCallRequest {
+    ModuleCallRequest {
+        module_id: "fixture".into(),
+        wasm_hash: "7".repeat(64),
+        trace_id: "9".repeat(64),
+        entrypoint: "call".into(),
+        input: vec![24, 23, 0],
+        limits: ModuleLimits::default(),
+        wasm_bytes: bytes.into(),
+    }
+}
+
+fn work(visits: u64, bytes: u64, depth: usize) -> CanonicalCborWorkV1 {
+    CanonicalCborWorkV1 {
+        visits_remaining: visits,
+        bytes_remaining: bytes,
+        max_depth: depth,
+        max_map_keys: 64,
+        max_key_bytes: 256,
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct Outcome {
+    result: Result<CanonicalCborStreamSummaryV1, String>,
+    visits: u64,
+    bytes: u64,
+    metrics: CanonicalCborStreamMetricsV1,
+    events: Vec<Event>,
+}
+
+fn compare(borrowed: bool, fail: usize, visits: u64, bytes: u64, depth: usize) -> Outcome {
+    let req = request(&[0, 23, 24, 255]);
+    let run = |fast| {
+        let meter = Meter {
+            events: Rc::default(),
+            fail,
+            borrowed,
+        };
+        let mut ctx = CanonicalCborStreamContextV1::new(&meter, work(visits, bytes, depth), || {
+            meter.hit(Event::Poll)
+        });
+        let result = if fast {
+            measure_module_call_request_v1(&req, &mut ctx)
+        } else {
+            stream_canonical_cbor_v1(&req, &mut ctx, &mut io::sink())
+        }
+        .map_err(|e| e.to_string());
+        assert_eq!(ctx.is_poisoned(), result.is_err());
+        if result.is_err() {
+            assert!(matches!(
+                measure_module_call_request_v1(&req, &mut ctx),
+                Err(Error::Poisoned)
+            ));
+        }
+        Outcome {
+            result,
+            visits: ctx.work.visits_remaining,
+            bytes: ctx.work.bytes_remaining,
+            metrics: ctx.metrics(),
+            events: meter.events.take(),
+        }
+    };
+    let reference = run(false);
+    assert!(
+        reference == run(true),
+        "mismatch at callback {fail}, limits {visits}/{bytes}/{depth}, borrowed={borrowed}"
+    );
+    reference
+}
+
+#[test]
+fn first_failure_and_full_order_match_at_every_callback() {
+    for borrowed in [false, true] {
+        let full = compare(borrowed, 0, 100_000, 100_000, 64);
+        assert!(full.result.is_ok());
+        for (i, event) in full.events.iter().enumerate() {
+            if !matches!(event, Event::Release(_)) {
+                assert!(
+                    compare(borrowed, i + 1, 100_000, 100_000, 64)
+                        .result
+                        .is_err()
+                );
+            }
+        }
+        let v = 100_000 - full.visits;
+        let b = 100_000 - full.bytes;
+        assert!(compare(borrowed, 0, v, b, 64).result.is_ok());
+        for (visits, bytes) in [(0, b), (v, 0), (v - 1, b), (v, b - 1), (v - 5, b - 3)] {
+            assert!(compare(borrowed, 0, visits, bytes, 64).result.is_err());
+        }
+        for depth in 0..=4 {
+            compare(borrowed, 0, v, b, depth);
+        }
+    }
+}
+
+#[test]
+fn array_headers_and_integer_widths_match_real_output() {
+    struct Unlimited;
+    impl CanonicalCborAllocator for Unlimited {
+        type Charge = ();
+        fn reserve(&self, _: usize) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+    for len in [0, 1, 23, 24, 255, 256, 65535, 65536] {
+        let req = request(&(0..len).map(|i| i as u8).collect::<Vec<_>>());
+        let context = || {
+            CanonicalCborStreamContextV1::new(&Unlimited, work(2_000_000, 2_000_000, 64), || false)
+        };
+        let (mut base, mut fast) = (context(), context());
+        let mut encoded = Vec::new();
+        let reference = stream_canonical_cbor_v1(&req, &mut base, &mut encoded).unwrap();
+        assert_eq!(reference.encoded_bytes, encoded.len() as u64);
+        assert_eq!(
+            measure_module_call_request_v1(&req, &mut fast).unwrap(),
+            reference
+        );
+        assert_eq!(base.work.bytes_remaining, fast.work.bytes_remaining);
+        assert_eq!(base.work.visits_remaining, fast.work.visits_remaining);
+    }
+}

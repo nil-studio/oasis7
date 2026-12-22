@@ -17,7 +17,7 @@ pub use canonical_cbor::encode_canonical_cbor;
 pub use canonical_cbor_stream::{
     CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
     CanonicalCborStreamMetricsV1, CanonicalCborStreamSummaryV1, CanonicalCborWorkV1,
-    compare_canonical_cbor_v1, stream_canonical_cbor_v1,
+    compare_canonical_cbor_v1, measure_module_call_request_v1, stream_canonical_cbor_v1,
 };
 pub use capability_v2::*;
 pub use command_envelope::*;

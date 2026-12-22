@@ -438,6 +438,8 @@ pub(in crate::world) fn prepare_verified_plan_groups<C: FnMut() -> bool>(
                 measured.map_err(bad)?
             };
 
+            #[cfg(any(test, feature = "test-support"))]
+            host::record_fixed(&group.group_id, &node.node_id, fixed.request);
             nodes_out.push(PreparedNodeMetadata {
                 input_columns,
                 output_values_bytes,

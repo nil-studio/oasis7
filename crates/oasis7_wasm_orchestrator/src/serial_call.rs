@@ -301,6 +301,23 @@ impl<'a> SerialCallSite<'a> {
         A: CanonicalCborAllocator,
         C: FnMut() -> bool,
     {
+        self.prepare_with_request_sizing(batch, inputs, context, cancellation, begin_sizing, false)
+    }
+
+    /// Benchmark both sizing implementations with the same request and limits.
+    pub fn prepare_with_request_sizing<A, C, S>(
+        &self,
+        batch: BatchRange,
+        inputs: &[&[u64]],
+        context: &mut CanonicalCborStreamContextV1<'_, A, C>,
+        cancellation: &mut dyn CancellationPort,
+        begin_sizing: impl FnOnce() -> S,
+        measure_artifact: bool,
+    ) -> Result<PreparedSerialCall<'a>, PortError>
+    where
+        A: CanonicalCborAllocator,
+        C: FnMut() -> bool,
+    {
         cancellation.check()?;
         let rows = self.validate(batch, inputs)?;
         let input = self.input(batch, inputs, rows, cancellation)?;
@@ -319,9 +336,13 @@ impl<'a> SerialCallSite<'a> {
             wasm_bytes: self.wasm.clone(),
         };
         let sizing = begin_sizing();
-        let request_bytes = stream_canonical_cbor_v1(&request, context, &mut io::sink())
-            .map_err(stream_error)?
-            .encoded_bytes;
+        let request_bytes = if measure_artifact {
+            oasis7_wasm_abi::measure_module_call_request_v1(&request, context)
+        } else {
+            stream_canonical_cbor_v1(&request, context, &mut io::sink())
+        }
+        .map_err(stream_error)?
+        .encoded_bytes;
         drop(sizing);
         if request_bytes > self.effective.request_bytes {
             return Err(PortError::Limit);

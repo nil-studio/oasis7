@@ -445,13 +445,25 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> SelectedMap<'_, '_, '_, A, C
         self.pending = true;
         Ok(())
     }
-    fn value<V: Serialize + ?Sized>(&mut self, value: &V) -> Result<(), Error> {
+    fn value<V: Serialize + ?Sized>(
+        &mut self,
+        key: Option<&'static str>,
+        value: &V,
+    ) -> Result<(), Error> {
         self.select.engine.step()?;
         if !self.pending {
             return Err(Error::Invalid("map replay missing key"));
         }
         if self.count == self.select.index {
-            self.select.engine.encode(value, self.select.out)?;
+            let engine = &mut *self.select.engine;
+            if engine.depth == 1
+                && key == Some("wasm_bytes")
+                && let Some(bytes) = engine.request_artifact.take()
+            {
+                engine.size_artifact(bytes, self.select.out)?;
+            } else {
+                engine.encode(value, self.select.out)?;
+            }
             self.found = true;
         }
         self.pending = false;
@@ -474,7 +486,7 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> SerializeMap for SelectedMap
         self.key(key)
     }
     fn serialize_value<V: Serialize + ?Sized>(&mut self, value: &V) -> Result<(), Error> {
-        self.value(value)
+        self.value(None, value)
     }
     fn end(self) -> Result<(), Error> {
         self.finish()
@@ -494,7 +506,7 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> SerializeStruct
             ExpectedKey::Encoded(_) => self.key(key)?,
             ExpectedKey::StaticText(expected) => self.static_key(key, expected)?,
         }
-        self.value(value)
+        self.value(Some(key), value)
     }
     fn end(self) -> Result<(), Error> {
         self.finish()
@@ -511,7 +523,7 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> SerializeStructVariant
         value: &V,
     ) -> Result<(), Error> {
         self.key(key)?;
-        self.value(value)
+        self.value(None, value)
     }
     fn end(self) -> Result<(), Error> {
         self.finish()
