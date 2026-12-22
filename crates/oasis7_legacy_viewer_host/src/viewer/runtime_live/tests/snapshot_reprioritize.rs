@@ -59,9 +59,8 @@ fn compat_snapshot_publishes_enabled_reprioritize_for_the_bound_player_agent() {
 #[test]
 fn compat_snapshot_explains_when_bound_player_reprioritize_is_unavailable() {
     let _guard = runtime_provider_env_lock().lock().expect("env lock");
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
+    let mut server = lock_shared_script_minimal_server();
+    server.llm_sidecar.clear_player_binding(SNAPSHOT_PLAYER_ID);
     let agent_id = server
         .world
         .state()
@@ -89,4 +88,5 @@ fn compat_snapshot_explains_when_bound_player_reprioritize_is_unavailable() {
             .is_some_and(|reason| !reason.is_empty()),
         "unsupported mode must give the player an actionable disabled reason"
     );
+    server.llm_sidecar.clear_player_binding(SNAPSHOT_PLAYER_ID);
 }

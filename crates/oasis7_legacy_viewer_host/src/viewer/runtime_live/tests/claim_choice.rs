@@ -60,24 +60,34 @@ fn claim_state(target_agent_id: &str, claim_owner_id: &str) -> AgentClaimState {
     }
 }
 
+static SHARED_CLAIM_CHOICE_FIXTURE: std::sync::LazyLock<(
+    std::sync::Mutex<ViewerRuntimeLiveServer>,
+    crate::runtime::WorldState,
+    String,
+)> = std::sync::LazyLock::new(|| {
+    let server =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .expect("runtime server");
+    let state = server.world.state().clone();
+    let primary_agent_id = state.agents.keys().next().cloned().expect("primary agent");
+    (std::sync::Mutex::new(server), state, primary_agent_id)
+});
+
 fn server_with_candidates(
     candidates: &[CandidateFixture<'_>],
     balance: u64,
     industry_stage: IndustryStage,
-) -> (ViewerRuntimeLiveServer, String) {
-    let mut server =
-        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
-            .expect("runtime server");
-    let primary_agent_id = server
-        .world
-        .state()
-        .agents
-        .keys()
-        .next()
-        .cloned()
-        .expect("primary agent");
-
-    let mut state = server.world.state().clone();
+) -> (
+    std::sync::MutexGuard<'static, ViewerRuntimeLiveServer>,
+    String,
+) {
+    let (server_lock, base_state, primary) = &*SHARED_CLAIM_CHOICE_FIXTURE;
+    let mut server = server_lock
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    server.llm_sidecar.clear_player_binding(SNAPSHOT_PLAYER_ID);
+    let primary_agent_id = primary.clone();
+    let mut state = base_state.clone();
     state.industry_progress.stage = industry_stage;
     for candidate in candidates {
         let mut agent = AgentState::new(

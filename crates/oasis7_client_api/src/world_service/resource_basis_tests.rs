@@ -25,41 +25,41 @@ fn resource_basis_decimal_wire_is_exact_and_closed() {
         "\"9223372036854775808\"",
         "\"-9223372036854775809\"",
     ] {
-        assert!(
-            serde_json::from_str::<ResourceDecimalI64V1>(bad).is_err(),
-            "{bad}"
+        assert_resource_basis_err(
+            serde_json::from_str::<ResourceDecimalI64V1>(bad),
+            &format!("case {bad}"),
         );
     }
     let good = r#"{"kind":"transfer","from":{"kind":"agent","agent_id":"a"},"to":{"kind":"world"},"material":"iron_ore","amount":"9007199254740993","distance_km":"0","priority":"standard","routing":{"kind":"direct"}}"#;
     let selection: ResourceBasisSelectionV1 = serde_json::from_str(good).unwrap();
     selection.validate().unwrap();
-    assert!(
+    assert_resource_basis_err(
         serde_json::from_str::<ResourceBasisSelectionV1>(&good.replace(
             "\"amount\":\"9007199254740993\"",
-            "\"amount\":9007199254740993"
-        ))
-        .is_err()
+            "\"amount\":9007199254740993",
+        )),
+        "serde_json::from_str::<ResourceBasisSelectionV1>(&good.replace( \"\\\"amoun",
     );
-    assert!(
+    assert_resource_basis_err(
         serde_json::from_str::<ResourceBasisSelectionV1>(&good.replace(
             "\"amount\":\"9007199254740993\"",
-            "\"amount\":\"1\",\"amount\":\"2\""
-        ))
-        .is_err()
+            "\"amount\":\"1\",\"amount\":\"2\"",
+        )),
+        "serde_json::from_str::<ResourceBasisSelectionV1>(&good.replace( \"\\\"amoun",
     );
-    assert!(
+    assert_resource_basis_err(
         serde_json::from_str::<ResourceBasisSelectionV1>(
-            &good.replace("\"material\":", "\"verified\":true,\"material\":")
-        )
-        .is_err()
+            &good.replace("\"material\":", "\"verified\":true,\"material\":"),
+        ),
+        "serde_json::from_str::<ResourceBasisSelectionV1>( &good.replace(\"\\\"mater",
     );
-    assert!(
+    assert_resource_basis_err(
         serde_json::from_str::<ResourceBasisSelectionV1>(
-            &good.replace("\"agent\",\"agent_id\":\"a\"", "\"world\"")
+            &good.replace("\"agent\",\"agent_id\":\"a\"", "\"world\""),
         )
         .unwrap()
-        .validate()
-        .is_err()
+        .validate(),
+        "serde_json::from_str::<ResourceBasisSelectionV1>( &good.replace(\"\\\"agent",
     );
 }
 #[test]
@@ -87,17 +87,17 @@ fn resource_basis_legacy_read_goal_bytes_have_no_v2_fields() {
 fn resource_basis_nullable_maps_are_required_and_reject_duplicate_keys() {
     let base = r#"{"payer_agent_id":"a","profile_key":"f","profile_revision":"1","electricity_amount":"1","mode":"start_only_sink","material_ledger":null,"electricity_before":null,"electricity_after":null,"material_balances_before":{"ore":"1"},"material_balances_after":null}"#;
     assert!(serde_json::from_str::<ResourceBuildPowerV1>(base).is_ok());
-    assert!(
+    assert_resource_basis_err(
         serde_json::from_str::<ResourceBuildPowerV1>(
-            &base.replace("\"ore\":\"1\"", "\"ore\":\"1\",\"ore\":\"2\"")
-        )
-        .is_err()
+            &base.replace("\"ore\":\"1\"", "\"ore\":\"1\",\"ore\":\"2\""),
+        ),
+        "serde_json::from_str::<ResourceBuildPowerV1>( &base.replace(\"\\\"ore\\\":\\\"1",
     );
-    assert!(
+    assert_resource_basis_err(
         serde_json::from_str::<ResourceBuildPowerV1>(
-            &base.replace(",\"material_balances_after\":null", "")
-        )
-        .is_err()
+            &base.replace(",\"material_balances_after\":null", ""),
+        ),
+        "serde_json::from_str::<ResourceBuildPowerV1>( &base.replace(\",\\\"material",
     );
 }
 #[test]
@@ -120,11 +120,30 @@ fn resource_basis_final_native_envelope_is_measured_exactly() {
         MAX_RESOURCE_ENVELOPE_BYTES
     );
     exact.payload.push('x');
-    assert!(encode_native_resource_envelope(exact).is_err());
+    assert_resource_basis_err(
+        encode_native_resource_envelope(exact),
+        "encode_native_resource_envelope(exact)",
+    );
     // Escapes are measured after the real serializer, not counted as input bytes.
     let escaped = SignedResourceResponseV1 {
         payload: "\"".repeat(MAX_RESOURCE_ENVELOPE_BYTES / 2),
         ..sample
     };
-    assert!(encode_native_resource_envelope(escaped).is_err());
+    assert_resource_basis_err(
+        encode_native_resource_envelope(escaped),
+        "encode_native_resource_envelope(escaped)",
+    );
+}
+
+fn assert_resource_basis_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected resource basis rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

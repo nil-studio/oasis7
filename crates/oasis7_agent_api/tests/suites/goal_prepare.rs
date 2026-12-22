@@ -48,8 +48,9 @@ fn private_prepare_complete_codec_strict_decimals_and_unknown_fields() {
         ] {
             let mut value = valid.clone();
             value[field] = invalid;
-            assert!(
-                parse_request::<GameGoalPrepareV1>(&serde_json::to_vec(&value).unwrap()).is_err()
+            assert_goal_prepare_err(
+                parse_request::<GameGoalPrepareV1>(&serde_json::to_vec(&value).unwrap()),
+                "parse_request::<GameGoalPrepareV1>(&serde_json::to_vec(&value).unwrap())",
             );
         }
     }
@@ -60,12 +61,18 @@ fn private_prepare_complete_codec_strict_decimals_and_unknown_fields() {
         } else {
             value["content"]["extra"] = json!(true)
         };
-        assert!(parse_request::<GameGoalPrepareV1>(&serde_json::to_vec(&value).unwrap()).is_err());
+        assert_goal_prepare_err(
+            parse_request::<GameGoalPrepareV1>(&serde_json::to_vec(&value).unwrap()),
+            "parse_request::<GameGoalPrepareV1>(&serde_json::to_vec(&value).unwrap())",
+        );
     }
     let duplicated = String::from_utf8(bytes)
         .unwrap()
         .replacen("{", "{\"api_rev\":1,", 1);
-    assert!(parse_request::<GameGoalPrepareV1>(duplicated.as_bytes()).is_err());
+    assert_goal_prepare_err(
+        parse_request::<GameGoalPrepareV1>(duplicated.as_bytes()),
+        "parse_request::<GameGoalPrepareV1>(duplicated.as_bytes())",
+    );
 }
 #[test]
 fn private_prepare_identity_revision_digest_nonce_and_content_bounds() {
@@ -83,7 +90,7 @@ fn private_prepare_identity_revision_digest_nonce_and_content_bounds() {
             let mut value = valid.clone();
             value[field] = json!(bad);
             let request: GameGoalPrepareV1 = serde_json::from_value(value).unwrap();
-            assert!(request.validate().is_err());
+            assert_goal_prepare_err(request.validate(), "request.validate()");
         }
     }
     for field in ["owner_public_key", "client_nonce"] {
@@ -96,7 +103,7 @@ fn private_prepare_identity_revision_digest_nonce_and_content_bounds() {
             let mut value = valid.clone();
             value[field] = json!(bad);
             let request: GameGoalPrepareV1 = serde_json::from_value(value).unwrap();
-            assert!(request.validate().is_err());
+            assert_goal_prepare_err(request.validate(), "request.validate()");
         }
     }
     for (field, value) in [
@@ -109,17 +116,17 @@ fn private_prepare_identity_revision_digest_nonce_and_content_bounds() {
         let mut bad = valid.clone();
         bad[field] = value;
         let request: GameGoalPrepareV1 = serde_json::from_value(bad).unwrap();
-        assert!(request.validate().is_err());
+        assert_goal_prepare_err(request.validate(), "request.validate()");
     }
     let mut request = proposal();
     request.content.goal_text = "x".repeat(MAX_GOAL_CONTENT_BYTES);
-    assert!(request.validate().is_err());
+    assert_goal_prepare_err(request.validate(), "request.validate()");
     request = proposal();
     request.content.soft_constraints.reverse();
-    assert!(request.validate().is_err());
+    assert_goal_prepare_err(request.validate(), "request.validate()");
     request = proposal();
     request.goal_digest = Digest32("blake3:".to_owned() + &"00".repeat(32));
-    assert!(request.validate().is_err());
+    assert_goal_prepare_err(request.validate(), "request.validate()");
     let mut request = proposal();
     request.client_operation_id = "x".repeat(256);
     request.validate().unwrap();
@@ -136,7 +143,7 @@ fn private_prepare_latest_revision_overflow_and_private_debug_guard() {
             .unwrap();
     request.validate().unwrap();
     request.expected_latest_goal_revision = DecimalU64(u64::MAX);
-    assert!(request.validate().is_err());
+    assert_goal_prepare_err(request.validate(), "request.validate()");
     // Ambiguous inference becomes a compile error if this private DTO gains Debug.
     trait AmbiguousIfDebug<A> {
         fn marker() {}
@@ -144,4 +151,17 @@ fn private_prepare_latest_revision_overflow_and_private_debug_guard() {
     impl<T: ?Sized> AmbiguousIfDebug<()> for T {}
     impl<T: ?Sized + std::fmt::Debug> AmbiguousIfDebug<u8> for T {}
     let _ = <GameGoalPrepareV1 as AmbiguousIfDebug<_>>::marker;
+}
+
+fn assert_goal_prepare_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected goal prepare rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }
