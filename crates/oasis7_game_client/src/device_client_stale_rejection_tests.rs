@@ -204,6 +204,7 @@ fn check(
 fn rejected() -> IntentOutcome<Value> {
     IntentOutcome::Rejected {
         reason: WorldServiceErrorKind::Conflict,
+        rejection_code: None,
     }
 }
 #[test]
@@ -284,6 +285,7 @@ fn nonterminal_and_noncanonical_outcomes_cannot_select_feedback() {
         IntentOutcome::HistoryUnavailable,
         IntentOutcome::Rejected {
             reason: WorldServiceErrorKind::Unauthorized,
+            rejection_code: None,
         },
     ] {
         assert!(!terminal_original_rejection(&outcome));

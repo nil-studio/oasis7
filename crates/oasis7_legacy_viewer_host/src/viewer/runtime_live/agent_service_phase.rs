@@ -603,7 +603,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                         });
                     }
                     IntentOutcome::Received { .. } | IntentOutcome::Pending => {}
-                    IntentOutcome::Rejected { reason } => {
+                    IntentOutcome::Rejected { reason, .. } => {
                         return Err(format!("canonical Agent rejected: {reason:?}"));
                     }
                     state => {
@@ -688,7 +688,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                         });
                     }
                     IntentOutcome::Received { .. } | IntentOutcome::Pending => {}
-                    IntentOutcome::Rejected { reason } => {
+                    IntentOutcome::Rejected { reason, .. } => {
                         return Err(format!("canonical settlement rejected: {reason:?}"));
                     }
                     state => {
@@ -791,7 +791,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                                 .into(),
                         );
                     }
-                    IntentOutcome::Rejected { reason } => {
+                    IntentOutcome::Rejected { reason, .. } => {
                         return Err(format!("canonical wake handoff rejected: {reason:?}"));
                     }
                 }

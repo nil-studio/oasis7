@@ -369,6 +369,7 @@ fn unsettled_action_fails_closed_and_preserves_index() {
         IntentOutcome::HistoryUnavailable,
         IntentOutcome::Rejected {
             reason: WorldServiceErrorKind::Unauthorized,
+            rejection_code: None,
         },
         IntentOutcome::Pending,
     ] {

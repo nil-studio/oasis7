@@ -1,16 +1,16 @@
 //! Explicit prepared-world live service for independent formal-Skill gameplay.
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::*;
+use oasis7_agent_api::game::{
+    DecimalU64, GAME_EXECUTOR_CONTROL_DOMAIN, GAME_GOAL_PUBLISH_DOMAIN, GameExecutorControlV1,
+    GameExecutorOperationV1, GameGoalPrepareV1, GameTaskFenceV1, GoalContentV1,
+    game_goal_version_digest,
+};
 use oasis7_world_service::{
     client::{RemoteWorldServiceClient, WorldServiceClientConfig, WorldServicePort},
     private_goal_prepare::sign_goal_prepare,
     private_goal_read::publication,
     private_goal_store::PrivateGoalStore,
-};
-use oasis7_agent_api::game::{
-    DecimalU64, GAME_EXECUTOR_CONTROL_DOMAIN, GAME_GOAL_PUBLISH_DOMAIN, GameExecutorControlV1,
-    GameExecutorOperationV1, GameGoalPrepareV1, GameTaskFenceV1, GoalContentV1,
-    game_goal_version_digest,
 };
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::{
@@ -143,9 +143,9 @@ fn settle_cleanup_original(
                 Err(oasis7_world_service::client::WorldServiceClientError::Transport(_)) => {
                     categories.submit_transport += 1
                 }
-                Err(oasis7_world_service::client::WorldServiceClientError::Cooldown {
-                    ..
-                }) => categories.cooldown += 1,
+                Err(oasis7_world_service::client::WorldServiceClientError::Cooldown { .. }) => {
+                    categories.cooldown += 1
+                }
                 Err(oasis7_world_service::client::WorldServiceClientError::Rejected {
                     status: 503,
                     ..
@@ -253,10 +253,9 @@ fn verified_terminal_stale_action(
         world.state().time <= identity.valid_until_tick.0,
         "terminal proof must not rely on context expiry"
     );
-    let control =
-        oasis7_world_service::game_task::current_control(world, &identity.fence.agent_id)
-            .unwrap()
-            .unwrap();
+    let control = oasis7_world_service::game_task::current_control(world, &identity.fence.agent_id)
+        .unwrap()
+        .unwrap();
     assert!(
         GameTaskFenceV1::from_control(&control) == identity.fence,
         "terminal proof must not rely on a changed fence"
@@ -274,7 +273,8 @@ fn verified_terminal_stale_action(
         matches!(
             replay.outcome,
             IntentOutcome::Rejected {
-                reason: oasis7_client_api::world_service::WorldServiceErrorKind::Conflict
+                reason: oasis7_client_api::world_service::WorldServiceErrorKind::Conflict,
+                ..
             }
         ),
         "exact original must retain its terminal conflict result"

@@ -243,6 +243,7 @@ fn trusted_first_gateway_send_posts_submit_before_any_recovery_lookup() {
                     correlation: expected.correlation.clone(),
                     outcome: IntentOutcome::Rejected {
                         reason: WorldServiceErrorKind::Conflict,
+                        rejection_code: None,
                     },
                 };
                 let signed = ws::sign_service_response(
@@ -275,7 +276,8 @@ fn trusted_first_gateway_send_posts_submit_before_any_recovery_lookup() {
     assert!(matches!(
         response.outcome,
         IntentOutcome::Rejected {
-            reason: WorldServiceErrorKind::Conflict
+            reason: WorldServiceErrorKind::Conflict,
+            ..
         }
     ));
     server.join().unwrap();

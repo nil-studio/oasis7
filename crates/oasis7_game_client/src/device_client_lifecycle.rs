@@ -81,7 +81,7 @@ fn disposition(
         IntentOutcome::Pending => OperationDisposition::Pending,
         IntentOutcome::Unknown => OperationDisposition::Unknown,
         IntentOutcome::HistoryUnavailable => OperationDisposition::HistoryUnavailable,
-        IntentOutcome::Rejected { reason } => OperationDisposition::Rejected {
+        IntentOutcome::Rejected { reason, .. } => OperationDisposition::Rejected {
             reason: reason.clone(),
         },
         IntentOutcome::Expired => OperationDisposition::Expired,

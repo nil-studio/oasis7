@@ -71,7 +71,7 @@ impl RuntimeLlmSidecar {
         response
             .validate(&pending.correlation)
             .map_err(|error| error.to_string())?;
-        let IntentOutcome::Rejected { reason } = &response.outcome else {
+        let IntentOutcome::Rejected { reason, .. } = &response.outcome else {
             return Err("Reserve retirement requires authenticated canonical Rejected".into());
         };
         let WorldServicePayloadV1::Scheduler(signed) = &pending.payload else {
@@ -861,7 +861,10 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                 self.llm_sidecar.persist_provider_lineage()?;
             }
             IntentOutcome::Received { .. } | IntentOutcome::Pending | IntentOutcome::Unknown => {}
-            IntentOutcome::Rejected { reason } => {
+            IntentOutcome::Rejected {
+                reason,
+                rejection_code,
+            } => {
                 if stage == "reserve" {
                     self.llm_sidecar.retire_rejected_reserve(&IntentResponse {
                         terminal_recovery_authority: None,
@@ -869,7 +872,10 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                         execution_evidence_scope: None,
                         contract_version: response.contract_version,
                         correlation: response.correlation,
-                        outcome: IntentOutcome::Rejected { reason },
+                        outcome: IntentOutcome::Rejected {
+                            reason,
+                            rejection_code,
+                        },
                     })?;
                 } else {
                     return Err(format!(

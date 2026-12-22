@@ -589,6 +589,7 @@ fn participant_nonsettled_progress_preserves_existing_pending_unknown_and_reject
         (
             IntentOutcome::Rejected {
                 reason: WorldServiceErrorKind::Conflict,
+                rejection_code: None,
             },
             "blocked",
             "inspect_original_rejection",

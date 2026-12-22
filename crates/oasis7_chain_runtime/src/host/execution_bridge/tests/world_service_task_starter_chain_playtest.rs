@@ -1,10 +1,10 @@
 //! Claimed-Agent construction and first production through the real native service.
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 use super::*;
+use oasis7_runtime::*;
 use oasis7_world_service::private_task_context::*;
 use oasis7_world_service::task_factory_quote::*;
 use oasis7_world_service::task_recipe_quote::*;
-use oasis7_runtime::*;
 #[cfg(feature = "test_tier_full")]
 #[path = "world_service_task_starter_chain_expiry_recovery.rs"]
 mod expiry_recovery;
@@ -269,7 +269,7 @@ fn private_task_starter_chain_build_feed_first_product_and_restart() {
                 let proof = sign_read_request(
                     TASK_CONTEXT_PREPARE_PATH,
                     TaskContextPrepareV1 {
-            authority_mode: None,
+                        authority_mode: None,
                         schema_revision: 1,
                         fence: GameTaskFenceV1::from_control(&control),
                         client_operation_id: format!("starter-chain-{stage}-{attempt}"),
@@ -740,8 +740,7 @@ fn read_context_until_expiry<F: Fn() -> u64>(
                 return ContextRead::Expired;
             }
             Err(oasis7_world_service::client::WorldServiceClientError::Rejected {
-                status,
-                ..
+                status, ..
             }) => panic!("starter task context read rejected while still live (HTTP {status})"),
             Err(
                 oasis7_world_service::client::WorldServiceClientError::Transport(_)
