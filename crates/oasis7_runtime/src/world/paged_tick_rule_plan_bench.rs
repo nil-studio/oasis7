@@ -1003,6 +1003,7 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
     out_path: &Path,
     cfg: RulePlanBenchRunConfig,
 ) -> Result<(), String> {
+    let _sizing = host::configure_sizing();
     if cfg.long_steady_ticks == 0 || cfg.steady_ticks_matrix == 0 || cfg.batch_rows == 0 {
         return Err("benchmark ticks and batch rows must be positive".into());
     }

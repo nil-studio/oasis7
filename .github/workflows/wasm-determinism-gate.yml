@@ -284,6 +284,7 @@ jobs:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       CARGO_BUILD_JOBS: 4
       HOST_FLOOR: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-host]') }}
+      SIZING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-request-sizing]') }}
       CATALOG: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-catalog]') }}
       AOT_WORKER: ${{ github.event_name == 'pull_request' && (contains(github.event.pull_request.body, '[compare-rule-plan-aot]') || contains(github.event.pull_request.body, '[compare-rule-plan-catalog]')) }}
       PROFILE_WORKER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[profile-rule-plan-worker]') }}
@@ -308,6 +309,10 @@ jobs:
           if [[ "$FLOOR_TAIL" == true && ( "$NATIVE_TAIL" == true || "$COMPARE_REQUESTED" == true ||
                 "$PROFILE_WORKER" == true || "$AOT_WORKER" == true || "$HOST_FLOOR" == true ) ]]; then
             echo "::error::Use [native-floor-tail] only with [run-rule-plan-short]"
+            exit 1
+          fi
+          if [[ "$SIZING" == true && "$CATALOG" != true ]]; then
+            echo "::error::Request sizing comparison requires [compare-rule-plan-catalog]"
             exit 1
           fi
           if [[ "$CATALOG" == true && ( "$SINGLE" == true || "$HOST_FLOOR" == true ) ]]; then
@@ -379,6 +384,9 @@ jobs:
             cargo test --locked --release -p oasis7_wasm_executor --features wasmtime --lib prepared_worker::tests
           fi
           echo "BENCH_WORKER=$worker" >> "$GITHUB_ENV"
+          if [[ "$SIZING" == true ]]; then
+            cargo test --locked --release -p oasis7_wasm_abi --lib request_sizing_tests
+          fi
           cargo build --locked --release -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench
           cargo build --locked --release -p wasm_module_observe
           if [[ "$CATALOG" == true ]]; then
@@ -497,6 +505,11 @@ jobs:
           measure() {
             local name=$1 binary=$2 output=$3 log=$4
             shift 4
+            local arm=stream
+            if [[ "$SIZING" == true ]]; then
+              if [[ "$name" == candidate* ]]; then arm=fast; fi
+              set -- "$@" "--setenv=OASIS7_BENCH_REQUEST_SIZING=$arm"
+            fi
             local unit="rule-plan-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$name.service"
             local group="/sys/fs/cgroup/system.slice/$unit"
             echo "AllowedCPUs=$cpus MemoryMax=4G unit=$unit" | tee -a output/rule-plan/environment.txt
@@ -506,6 +519,7 @@ jobs:
               --property=RuntimeMaxSec=3500 --setenv="OASIS7_WORKER_CGROUP_PEAK_PATH=$group/memory.peak" \
               --setenv="OASIS7_WASM_WORKER_TEST_BIN=$PWD/$BENCH_WORKER" \
               "$@" "$binary" "${args[@]}" --out "$output" 2>&1 | tee "$log"
+            if [[ "$SIZING" == true ]]; then grep -Fx "request-sizing=$arm" "$log"; fi
           }
           out=output/rule-plan
           candidate="$PWD/target/release/examples/rule_plan_full_tick_bench"
@@ -550,6 +564,7 @@ jobs:
             if [[ "${CATALOG:-false}" == true ]]; then
               cold=(--setenv=OASIS7_BENCH_CATALOG_ARM=jit)
               warm=--setenv=OASIS7_BENCH_CATALOG_ARM=aot
+              if [[ "${SIZING:-false}" == true ]]; then cold=("$warm"); fi
             fi
             trace=--setenv=OASIS7_BENCH_CHILD_TRACE=1
             measure base "$candidate" "$out/base.json" "$out/base.txt" "$trace" "${cold[@]}"
@@ -907,6 +922,8 @@ jobs:
               require(len(indexed) == len(data["scenarios"]) == 66, name)
               return data["environment"], indexed
 
+          sizing = os.environ.get("SIZING") == "true"
+
           def check_graph(row, baseline, trace, prepared):
               key = row["scenario_id"]
               n = row["steady_state_ticks"]
@@ -986,6 +1003,10 @@ jobs:
                                     "canonical_request_bytes","preparation_work_calls","preparation_reserves"):
                               require(h[f] == b[f], (key,f))
                           require(h["prefix_root"] and h["batches"] + fanout == w["calls"], key)
+                          if sizing:
+                              require(h["checked_batches"] == h["batches"], key)
+                              if not fanout:
+                                  require(h["canonical_request_bytes"] == w["request_bytes"], key)
                           if row["node_count"]:
                               require(len(h["evidence_digest"]) == 32 and h["plan_ns"] and h["schedule_ns"], key)
                           if h["batches"]:
@@ -1028,7 +1049,7 @@ jobs:
                   require(other == env and ref.keys() == rows.keys(), name)
                   runs[name] = rows
                   trace = name in ("base","measurements")
-                  work[name] = {k: check_graph(r,ref[k],trace,name == "measurements") for k,r in rows.items()}
+                  work[name] = {k: check_graph(r,ref[k],trace,sizing or name == "measurements") for k,r in rows.items()}
                   if trace:
                       calls = sum(w["calls"] for w in work[name].values())
                       require(0 < sum(w["parallel"] for w in work[name].values()) < calls, name)
@@ -1045,13 +1066,17 @@ jobs:
                   result[k] = dict(jit=jit, aot=aot, pair_p95=pairs, p95=delta, p99=tail,
                                    warning=(delta if s["mode"] == "native_v0" else tail) > 0.05,
                                    traced_jit=work["base"][k], traced_aot=work["measurements"][k])
+                  if sizing:
+                      for old, new in (("jit","stream"),("aot","fast"),("traced_jit","traced_stream"),("traced_aot","traced_fast")):
+                          result[k][new] = result[k].pop(old)
                   if s["node_count"] == 4 and s["row_count"] == 256 and not s["subscriber_fanout"]:
                       focus.append(k)
                       result[k]["screen_pass"] = delta <= -0.05 and max(pairs) < 0
               require(len(focus) == 4, "missing primary topology")
               Path("graph.json").write_text(json.dumps(result, indent=2))
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
-                  print("### Rule plan catalog, untraced ABBA (diagnostic only)", file=output)
+                  label = "Request sizing, stream vs fast with pinned AOT" if sizing else "Rule plan catalog"
+                  print(f"### {label}, untraced ABBA (diagnostic only)", file=output)
                   print("Nearest-rank tick execution samples. Wall throughput includes submission and GC for advancing runs. Parallel child work overlaps. See graph.json for all rows.", file=output)
                   for k in focus:
                       r = result[k]
@@ -1074,7 +1099,7 @@ jobs:
               other, rows = cases(name)
               require(other == env and ref.keys() == rows.keys(), name)
               trace = name in ("base", "measurements", "floor-base", "floor-aot")
-              aot = name in ("measurements", "floor-aot")
+              aot = sizing or name in ("measurements", "floor-aot")
               count = 0
               serial = 0
               for key, s in rows.items():

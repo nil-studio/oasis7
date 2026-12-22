@@ -249,14 +249,15 @@ class RulePlanShortTests(unittest.TestCase):
                 self.assertEqual(binary == 'original', not name.startswith('floor-'))
                 self.assertEqual('--setenv=OASIS7_BENCH_WEAR_AOT=1' in flags, 'candidate' in name)
 
-        result = subprocess.run(['bash', '-c', mock + block], text=True, capture_output=True,
-                                env={**os.environ, 'HOST_FLOOR': 'false', 'CATALOG': 'true'}, check=True)
-        lines = result.stdout.splitlines()
-        self.assertEqual([line.split()[0] for line in lines], ['base','base1','candidate1','candidate2','base2','candidate'])
-        for i, line in enumerate(lines):
-            arm = 'aot' if 'candidate' in line else 'jit'
-            self.assertEqual([a for a in line.split() if 'CATALOG_ARM=' in a], ['--setenv=OASIS7_BENCH_CATALOG_ARM='+arm])
-            self.assertEqual('CHILD_TRACE=1' in line, i in (0, 5))
+        for sizing in ('false', 'true'):
+            env = {**os.environ, 'HOST_FLOOR': 'false', 'CATALOG': 'true', 'SIZING': sizing}
+            result = subprocess.run(['bash', '-c', mock + block], text=True, capture_output=True, env=env, check=True)
+            lines = result.stdout.splitlines()
+            self.assertEqual([line.split()[0] for line in lines], ['base','base1','candidate1','candidate2','base2','candidate'])
+            for i, line in enumerate(lines):
+                arm = 'aot' if sizing == 'true' or 'candidate' in line else 'jit'
+                self.assertEqual([a for a in line.split() if 'CATALOG_ARM=' in a], ['--setenv=OASIS7_BENCH_CATALOG_ARM='+arm])
+                self.assertEqual('CHILD_TRACE=1' in line, i in (0, 5))
 
     def test_rule_plan_control_requires_extra_opt_in_and_uses_the_same_worker(self):
         raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()

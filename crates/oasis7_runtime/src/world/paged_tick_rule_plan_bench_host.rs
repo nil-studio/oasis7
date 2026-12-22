@@ -4,7 +4,13 @@
 //! Child execution can overlap these host spans. Never add child intervals.
 //! No counter feeds into budgets, execution decisions or receipts.
 
-use std::{cell::RefCell, marker::PhantomData, rc::Rc, time::Instant};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    marker::PhantomData,
+    rc::Rc,
+    time::Instant,
+};
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub(in crate::world) struct HostTick {
@@ -33,6 +39,9 @@ pub(in crate::world) struct HostTick {
     pub(in crate::world) output_ns: u64,
     pub(in crate::world) commit_ns: u64,
     batches: u64,
+    checked_batches: u64,
+    #[serde(skip)]
+    fixed: BTreeMap<String, BTreeMap<String, u64>>,
     artifact_bytes: u64,
     input_bytes: u64,
     canonical_request_bytes: u64,
@@ -45,7 +54,62 @@ pub(in crate::world) struct HostTick {
 }
 
 thread_local! {
+    static SIZING: Cell<Option<bool>> = const { Cell::new(None) };
     static ACTIVE: RefCell<Option<HostTick>> = const { RefCell::new(None) };
+}
+
+// Set once outside timing, including for the untraced ABBA passes.
+pub(super) struct SizingArm(PhantomData<Rc<()>>);
+
+pub(super) fn configure_sizing() -> SizingArm {
+    if let Some(arm) = std::env::var_os("OASIS7_BENCH_REQUEST_SIZING") {
+        assert!(arm == "fast" || arm == "stream");
+        assert!(SIZING.replace(Some(arm == "fast")).is_none());
+        eprintln!("request-sizing={}", arm.to_string_lossy());
+    }
+    SizingArm(PhantomData)
+}
+
+impl Drop for SizingArm {
+    fn drop(&mut self) {
+        SIZING.set(None);
+    }
+}
+
+pub(in crate::world) fn fast_sizing() -> bool {
+    SIZING.get() == Some(true)
+}
+
+// Shadow only. Never feed template lengths into the allocator or the request.
+pub(in crate::world) fn record_fixed(group: &str, node: &str, fixed: u64) {
+    if SIZING.get().is_some() {
+        ACTIVE.with_borrow_mut(|slot| {
+            if let Some(tick) = slot {
+                tick.fixed
+                    .entry(group.into())
+                    .or_default()
+                    .insert(node.into(), fixed);
+            }
+        });
+    }
+}
+
+pub(in crate::world) fn verify_sizing(group: &str, node: &str, input: &[u8], actual: u64) {
+    if SIZING.get().is_some() {
+        ACTIVE.with_borrow_mut(|slot| {
+            if let Some(tick) = slot {
+                // Fixed excludes the empty input array. The real input is an
+                // array of unsigned integers, not a CBOR byte string.
+                let head = oasis7_wasm_orchestrator::canonical_head_len(input.len() as u64);
+                let extra = input.iter().filter(|&&b| b >= 24).count() as u64;
+                assert_eq!(
+                    tick.fixed[group][node] + head + input.len() as u64 + extra,
+                    actual
+                );
+                tick.checked_batches += 1;
+            }
+        });
+    }
 }
 
 // Dropping a capture (including unwinding) clears this thread alone.
@@ -79,7 +143,9 @@ impl Capture {
     }
 
     pub(super) fn finish(self) -> HostTick {
-        ACTIVE.take().expect("active benchmark tick")
+        let mut tick = ACTIVE.take().expect("active benchmark tick");
+        tick.fixed.clear();
+        tick
     }
 }
 

@@ -150,6 +150,25 @@ pub fn stream_canonical_cbor_v1<
     context: &mut CanonicalCborStreamContextV1<'_, A, C>,
     output: &mut dyn Write,
 ) -> Result<CanonicalCborStreamSummaryV1, Error> {
+    stream_inner(value, context, output, None)
+}
+
+/// Measure a typed request with no external writer. Only the root request's
+/// immutable u8 array can skip serialization. A length or digest supplied by
+/// the caller cannot replace any work, memory or cancellation admission.
+pub fn measure_module_call_request_v1<A: CanonicalCborAllocator, C: FnMut() -> bool>(
+    request: &crate::ModuleCallRequest,
+    context: &mut CanonicalCborStreamContextV1<'_, A, C>,
+) -> Result<CanonicalCborStreamSummaryV1, Error> {
+    stream_inner(request, context, &mut io::sink(), Some(&request.wasm_bytes))
+}
+
+fn stream_inner<T: Serialize + ?Sized, A: CanonicalCborAllocator, C: FnMut() -> bool>(
+    value: &T,
+    context: &mut CanonicalCborStreamContextV1<'_, A, C>,
+    output: &mut dyn Write,
+    request_artifact: Option<&[u8]>,
+) -> Result<CanonicalCborStreamSummaryV1, Error> {
     if context.poisoned {
         return Err(Error::Poisoned);
     }
@@ -163,15 +182,22 @@ pub fn stream_canonical_cbor_v1<
         work: &mut context.work,
         cancelled: &mut context.cancelled,
         depth: 0,
+        request_artifact,
+        sized_bytes: 0,
         static_struct_keys: context.allocator.use_static_struct_keys(),
         metrics: &mut context.metrics,
     };
     engine.encode(value, &mut out)?;
+    if engine.request_artifact.is_some() {
+        return Err(Error::Invalid("request artifact was not measured"));
+    }
     engine.step()?;
+    let encoded_bytes = out
+        .bytes
+        .checked_add(engine.sized_bytes)
+        .ok_or_else(|| Error::Io(io::ErrorKind::InvalidData.into()))?;
     context.poisoned = false;
-    Ok(CanonicalCborStreamSummaryV1 {
-        encoded_bytes: out.bytes,
-    })
+    Ok(CanonicalCborStreamSummaryV1 { encoded_bytes })
 }
 /// Compare a known original CBOR slice without allocating encoded output.
 pub fn compare_canonical_cbor_v1<
@@ -244,6 +270,8 @@ struct Engine<'a, A: CanonicalCborAllocator, C: FnMut() -> bool> {
     work: &'a mut CanonicalCborWorkV1,
     cancelled: &'a mut C,
     depth: usize,
+    request_artifact: Option<&'a [u8]>,
+    sized_bytes: u64,
     static_struct_keys: bool,
     metrics: &'a mut CanonicalCborStreamMetricsV1,
 }
@@ -294,16 +322,53 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> Engine<'_, A, C> {
         self.head(out, 3, value.len() as u64)?;
         self.emit(out, value.as_bytes())
     }
+    fn frame(&mut self, depth: usize) -> Result<A::Charge, Error> {
+        self.step()?;
+        if depth >= self.work.max_depth {
+            return Err(Error::ResourceLimited("depth"));
+        }
+        self.allocator.reserve(512)
+    }
+
+    // Mirror the sequence count pass, then each selected primitive. The
+    // sink always accepts a complete write. Ciborium emits the initial byte
+    // and (for u8 >= 24) its argument in separate writes. Keep the frame
+    // alive across both. Only this payload has no key or other byte debits.
+    fn size_artifact(&mut self, bytes: &[u8], out: &mut dyn Write) -> Result<(), Error> {
+        let _array = self.frame(self.depth)?;
+        self.step()?;
+        for _ in bytes {
+            self.step()?;
+        }
+        self.step()?;
+        self.head(out, 4, bytes.len() as u64)?;
+        let before = self.work.bytes_remaining;
+        for &byte in bytes {
+            self.step()?;
+            let _element = self.frame(self.depth + 1)?;
+            self.debit_octet()?;
+            if byte >= 24 {
+                self.debit_octet()?;
+            }
+        }
+        self.sized_bytes = before - self.work.bytes_remaining;
+        self.step()
+    }
+
+    // Same checks as emit for a single successful one-byte sink write.
+    fn debit_octet(&mut self) -> Result<(), Error> {
+        self.step()?;
+        self.encoded_bytes(1)?;
+        self.step()?;
+        self.step()
+    }
+
     fn encode<T: Serialize + ?Sized>(
         &mut self,
         value: &T,
         out: &mut dyn Write,
     ) -> Result<(), Error> {
-        self.step()?;
-        if self.depth >= self.work.max_depth {
-            return Err(Error::ResourceLimited("depth"));
-        }
-        let _frame = self.allocator.reserve(512)?;
+        let _frame = self.frame(self.depth)?;
         self.depth += 1;
         let result = value.serialize(encode::Node {
             engine: self,
@@ -420,3 +485,7 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> Engine<'_, A, C> {
         result.map_err(|_| Error::Invalid("primitive encoding"))
     }
 }
+
+#[cfg(test)]
+#[path = "canonical_cbor_request_sizing_tests.rs"]
+mod request_sizing_tests;
