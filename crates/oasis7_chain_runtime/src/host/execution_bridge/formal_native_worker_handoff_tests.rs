@@ -57,7 +57,10 @@ fn native_worker_handoff_from_signed_frozen() {
             let mut wrong = NativeExecutionEnvironmentV1::decode(&bytes).unwrap();
             wrong.target.push('!');
             let wrong = wrong.encode().unwrap();
-            assert!(ActualNativeVerifierV1::default().before(&wrong).is_err());
+            assert_worker_handoff_err(
+                ActualNativeVerifierV1::default().before(&wrong),
+                "ActualNativeVerifierV1::default().before(&wrong)",
+            );
             let mut actual = ActualNativeVerifierV1::default();
             let guard = actual.before(&bytes).unwrap();
             actual.after(&bytes, &guard).unwrap();
@@ -127,7 +130,10 @@ fn freeze(
         let id = &material.roots[&role];
         let mut missing = material.clone();
         missing.objects.retain(|o| &o.content_hash != id);
-        assert!(verify_frozen_material(&body, &missing).is_err());
+        assert_worker_handoff_err(
+            verify_frozen_material(&body, &missing),
+            "verify_frozen_material(&body, &missing)",
+        );
         let mut altered = material.clone();
         altered
             .objects
@@ -135,7 +141,10 @@ fn freeze(
             .find(|o| &o.content_hash == id)
             .unwrap()
             .bytes[0] ^= 1;
-        assert!(verify_frozen_material(&body, &altered).is_err());
+        assert_worker_handoff_err(
+            verify_frozen_material(&body, &altered),
+            "verify_frozen_material(&body, &altered)",
+        );
     }
     let input = SignedFormalFrozenV1 {
         signature_hex: fixtures::sign(frozen_signing_bytes(&body).unwrap(), 4),
@@ -207,7 +216,12 @@ fn check(
             Ok::<_, ControlPageError>(())
         },
     );
-    assert_eq!(ctx.is_poisoned(), result.is_err());
+    if let Err(err) = &result {
+        assert!(ctx.is_poisoned());
+        assert!(!format!("{err:?}").is_empty());
+    } else {
+        assert!(!ctx.is_poisoned());
+    }
     drop(ctx);
     assert_eq!(memory.used(), 0);
     result
@@ -234,8 +248,14 @@ fn signed_handoff() {
         check(&legacy, &old, &old_anchor, limits, never, reject),
         Err(ControlPageError::Invalid("native Frozen version"))
     ));
-    assert!(check(&token, &frozen.clone(), &anchor, limits, never, reject).is_err());
-    assert!(check(&token, &frozen, &old_anchor, limits, never, reject).is_err());
+    assert_worker_handoff_err(
+        check(&token, &frozen.clone(), &anchor, limits, never, reject),
+        "check(&token, &frozen.clone(), &anchor, limits, never, reject)",
+    );
+    assert_worker_handoff_err(
+        check(&token, &frozen, &old_anchor, limits, never, reject),
+        "check(&token, &frozen, &old_anchor, limits, never, reject)",
+    );
     for small in [
         Limits {
             image: image - 1,
@@ -247,7 +267,10 @@ fn signed_handoff() {
         },
         Limits { bytes: 1, ..limits },
     ] {
-        assert!(check(&token, &frozen, &anchor, small, never, reject).is_err());
+        assert_worker_handoff_err(
+            check(&token, &frozen, &anchor, small, never, reject),
+            "check(&token, &frozen, &anchor, small, never, reject)",
+        );
     }
     // A genuine pair of signatures for a different environment cannot
     // convert a capture of today's process into the original descriptor.
@@ -307,7 +330,7 @@ fn signed_handoff() {
                 .unwrap();
             assert!(std::ptr::eq(descriptor, original.bytes.as_slice()));
             assert_eq!(file.metadata().unwrap().len(), image);
-            assert!(file.set_len(1).is_err());
+            assert_worker_handoff_err(file.set_len(1), "file.set_len(1)");
             // SAFETY: descriptor queries only borrow a live file.
             let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFD) };
             assert!(flags >= 0 && flags & libc::FD_CLOEXEC != 0);
@@ -319,7 +342,7 @@ fn signed_handoff() {
     assert_eq!(count(), start);
     assert!(polls.get() > before_consumer);
     let mut left = before_consumer;
-    assert!(
+    assert_worker_handoff_err(
         check(
             &token,
             &frozen,
@@ -329,9 +352,9 @@ fn signed_handoff() {
                 left -= 1;
                 left == 0
             },
-            reject
-        )
-        .is_err()
+            reject,
+        ),
+        "check( &token, &frozen, &anchor, limits, || { left -= 1; left == 0 }, re",
     );
     assert_eq!(left, 0);
     assert_eq!(count(), start);
@@ -805,7 +828,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
     prelude.client_seq = 4;
     prelude.sign(&session).unwrap();
     let expired_clock_bytes = prelude.encode().unwrap();
-    assert!(
+    assert_worker_handoff_err(
         host.commit_with_signed_frozen(
             handoff(),
             &mut || 105,
@@ -814,8 +837,8 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
             &assets,
             bounds(),
             &mut ctx,
-        )
-        .is_err()
+        ),
+        "host.commit_with_signed_frozen( handoff(), &mut || 105, &[], &[&expired_",
     );
     assert_eq!(host.runtime.roots().height, 2);
     assert_eq!(host.owner.checkpoint_binding().ledger, committed_ledger);
@@ -843,7 +866,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
             || false,
         )
         .unwrap();
-        assert!(
+        assert_worker_handoff_err(
             host.commit_with_signed_frozen(
                 handoff(),
                 &mut || 115,
@@ -852,8 +875,8 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
                 &assets,
                 bounds(),
                 &mut step4b_ctx,
-            )
-            .is_err()
+            ),
+            "host.commit_with_signed_frozen( handoff(), &mut || 115, &[], &[&expired_",
         );
     }
     assert_eq!(host.runtime.roots().height, 2);
@@ -943,4 +966,17 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
     expected_consumed.push(ref_b).unwrap();
     assert_eq!(frame2_consumed, Some(expected_consumed));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn assert_worker_handoff_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal native worker handoff rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

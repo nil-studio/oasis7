@@ -179,15 +179,15 @@ fn same_transaction_prefix_and_identical_bytes_do_not_revive_a_locator() {
         (second.page, second.slot, second.hash)
     );
     assert_ne!(first.sequence, second.sequence);
-    assert!(
+    assert_control_queue_err(
         edit_control_queue(
             &mut tx,
             &pages,
             &mut pages.clone(),
             &mut ctx,
-            ControlQueueEdit::Remove(&first)
-        )
-        .is_err()
+            ControlQueueEdit::Remove(&first),
+        ),
+        "edit_control_queue( &mut tx, &pages, &mut pages.clone(), &mut ctx, Contr",
     );
     assert!(ctx.is_poisoned());
     let guard = tx.guard();
@@ -273,15 +273,15 @@ fn retained_locators_survive_unrelated_commits_but_not_foreign_queue_births() {
         ControlQueueEdit::AppendEffect(&added),
     )
     .unwrap();
-    assert!(
+    assert_control_queue_err(
         edit_control_queue(
             &mut tx,
             &pages,
             &mut pages.clone(),
             &mut ctx,
-            ControlQueueEdit::Remove(&locs[0])
-        )
-        .is_err()
+            ControlQueueEdit::Remove(&locs[0]),
+        ),
+        "edit_control_queue( &mut tx, &pages, &mut pages.clone(), &mut ctx, Contr",
     );
     let guard = tx.guard();
     assert!(matches!(
@@ -374,15 +374,15 @@ fn prefix_failure_and_entry_cancel_or_panic_are_sticky_and_cannot_seal() {
             assert!(matches!(failed, Err(_) | Ok(Err(_))));
             assert!(ctx.is_poisoned());
             assert_eq!(pages.reads.load(Ordering::SeqCst), before);
-            assert!(
+            assert_control_queue_err(
                 edit_control_queue(
                     &mut tx,
                     &pages,
                     &mut pages.clone(),
                     &mut ctx,
-                    ControlQueueEdit::PopFront(ControlFamilyV1::PendingEffects)
-                )
-                .is_err()
+                    ControlQueueEdit::PopFront(ControlFamilyV1::PendingEffects),
+                ),
+                "edit_control_queue( &mut tx, &pages, &mut pages.clone(), &mut ctx, Contr",
             );
             let guard = tx.guard();
             assert!(matches!(
@@ -412,10 +412,16 @@ fn cursor_failed_by_wrong_snapshot_is_sticky_even_with_a_fresh_context() {
     let mut cursor = old
         .open_control_queue(ControlFamilyV1::PendingEffects, &mut ctx)
         .unwrap();
-    assert!(new.next_control_queue_page(&mut cursor, &mut ctx).is_err());
+    assert_control_queue_err(
+        new.next_control_queue_page(&mut cursor, &mut ctx),
+        "new.next_control_queue_page(&mut cursor, &mut ctx)",
+    );
     drop(ctx);
     let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100, || false).unwrap();
-    assert!(old.next_control_queue_page(&mut cursor, &mut ctx).is_err());
+    assert_control_queue_err(
+        old.next_control_queue_page(&mut cursor, &mut ctx),
+        "old.next_control_queue_page(&mut cursor, &mut ctx)",
+    );
     assert!(ctx.is_poisoned());
 }
 
@@ -526,14 +532,13 @@ fn rooted_metadata_damage_is_rejected_and_raw_damage_never_returns_completion() 
             let loaded = result.unwrap();
             let loc = loaded.locators().next().unwrap();
             let mut provisional = Vec::new();
-            assert!(
-                changed
-                    .stream_control_queue_record(&loaded, &loc, &mut ctx, &mut provisional)
-                    .is_err()
+            assert_control_queue_err(
+                changed.stream_control_queue_record(&loaded, &loc, &mut ctx, &mut provisional),
+                "changed .stream_control_queue_record(&loaded, &loc, &mut ctx, &mut provi",
             );
             assert!(!provisional.is_empty());
         } else {
-            assert!(result.is_err(), "damage {mode}");
+            assert_control_queue_err(result, &format!("damage {mode}"));
         }
         assert!(ctx.is_poisoned());
     }
@@ -558,28 +563,28 @@ fn provisional_sink_failures_never_escape_a_bootstrap_candidate_and_drop_release
         let mut quota = io();
         let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 100, || false).unwrap();
         let records = effects(33, 0);
-        assert!(
+        assert_control_queue_err(
             bootstrap_control_queue(
                 &empty,
                 ControlQueueInput::Effects(&records),
                 &pages,
                 &mut Broken,
-                &mut ctx
-            )
-            .is_err()
+                &mut ctx,
+            ),
+            "bootstrap_control_queue( &empty, ControlQueueInput::Effects(&records), &",
         );
         assert!(ctx.is_poisoned());
         assert_eq!(empty.digest().unwrap(), before);
         assert_eq!(pages.nodes.lock().unwrap().len(), 0);
-        assert!(
+        assert_control_queue_err(
             bootstrap_control_queue(
                 &empty,
                 ControlQueueInput::Effects(&records),
                 &pages,
                 &mut pages.clone(),
-                &mut ctx
-            )
-            .is_err()
+                &mut ctx,
+            ),
+            "bootstrap_control_queue( &empty, ControlQueueInput::Effects(&records), &",
         );
     }
     assert_eq!(memory.used(), 0);
@@ -630,9 +635,22 @@ fn persisted_locator_is_closed_bounded_data_and_consumed_by_the_real_stream() {
         };
         fields.insert(serde_cbor::Value::Text(name.into()), value);
         let changed = oasis7_wasm_abi::encode_canonical_cbor(&wire).unwrap();
-        assert!(
-            serde_cbor::from_slice::<ControlQueueLocator>(&changed).is_err(),
-            "{name}"
+        assert_control_queue_err(
+            serde_cbor::from_slice::<ControlQueueLocator>(&changed),
+            &format!("case {name}"),
         );
     }
+}
+
+fn assert_control_queue_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected control queue rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }
