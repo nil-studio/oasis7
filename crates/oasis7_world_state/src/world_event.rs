@@ -198,6 +198,12 @@ pub enum CapabilityAuthorizationEvent {
         authorization_receipt_id: String,
         effect_receipt_id: String,
     },
+    /// Original, private V1 authorization evidence for one participant at one
+    /// Host position. A serialized event confers no permission to install it.
+    ParticipantControlCommittedV1 {
+        account_key: String,
+        transaction_bytes: Vec<u8>,
+    },
 }
 
 /// The body/payload of a world event.

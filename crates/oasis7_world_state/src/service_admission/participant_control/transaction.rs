@@ -1,9 +1,7 @@
-//! Dark candidate payload for #10349. This is untrusted evidence, never a
-//! WorldEvent, a snapshot entry, a receipt for external use or a capability.
+//! Private signed evidence for #10349, never a receipt or a capability.
 //! Persist only new transitions. A retry cannot extend the ordered history.
-//! Before journal integration, pin the CBOR encoding and field order of the
-//! payload and persisted history with compatibility vectors. Future changes
-//! to either encoding require a distinct version.
+//! The V1 CBOR encoding and field order of both the payload and persisted
+//! history are frozen below. Future changes require a distinct version.
 use super::{ControlOutcomeV1, Fingerprint, ParticipantControlV1, proof::ControlProofV1};
 use serde::de::{Error, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -84,4 +82,88 @@ pub fn history_digest(row: Option<&ParticipantControlV1>) -> Result<Fingerprint,
 /// This digest identifies exact bytes. It is not evidence of publication.
 pub fn transaction_digest(bytes: &[u8]) -> Fingerprint {
     blake3::derive_key("oasis7.participant.control.transaction.v1", bytes)
+}
+
+/// These are serialization fixtures, not authenticated signatures. Pin the
+/// exact encoded bytes through their domain-separated digests so a reader and
+/// writer drifting together cannot silently invalidate the journal.
+#[test]
+fn participant_control_v1_preserves_transaction_and_history_encoding() {
+    use super::{
+        ApprovalV1, ControlChangeV1, ControlRequestV1, History, ProductionGrantV1, Record,
+        proof::ControlIntentV1,
+    };
+    use crate::service_admission::SignedReadRequest;
+
+    let intent = ControlIntentV1 {
+        account_key: "account".into(),
+        binding_digest: "binding".into(),
+        policy_digest: "policy".into(),
+        branch_id: "main".into(),
+        reorg_epoch: 2,
+        operation_id: "allow".into(),
+        expected_generation: 0,
+        valid_from_tick: 1,
+        valid_until_tick: 5,
+        change: ControlChangeV1::Grant(ProductionGrantV1 {
+            approval: ApprovalV1::AuthenticatedDevice,
+            task_id: "smelt".into(),
+            max_batches: 3,
+            valid_from: 2,
+            valid_until: 8,
+        }),
+    };
+    let outcome = ControlOutcomeV1 {
+        committed_tick: 2,
+        generation: 0,
+        cumulative_batches: 0,
+    };
+    let row = ParticipantControlV1::try_from(History {
+        binding_digest: intent.binding_digest.clone(),
+        policy_digest: intent.policy_digest.clone(),
+        records: vec![Record {
+            request: ControlRequestV1 {
+                operation_id: intent.operation_id.clone(),
+                expected_generation: 0,
+                evidence_digest: [3; 32],
+                change: intent.change.clone(),
+            },
+            outcome,
+        }],
+    })
+    .unwrap();
+    let previous_history = history_digest(None).unwrap();
+    let next_history = history_digest(Some(&row)).unwrap();
+    let payload = ControlTransactionV1 {
+        api_rev: 1,
+        host_tick: 2,
+        previous_history,
+        next_history,
+        transitions: vec![ControlTransitionV1 {
+            proof: ControlProofV1 {
+                signer: SignedReadRequest {
+                    request: intent,
+                    subject_public_key: "12".repeat(32),
+                    signature_hex: "34".repeat(64),
+                },
+                fresh_issuer_signature: None,
+            },
+            outcome,
+        }],
+    };
+    let bytes = serde_cbor::to_vec(&payload).unwrap();
+    assert!(serde_cbor::from_slice::<ControlTransactionV1>(&bytes).unwrap() == payload);
+    let hex = |digest| blake3::Hash::from_bytes(digest).to_hex().to_string();
+    assert_eq!(
+        [
+            hex(previous_history),
+            hex(next_history),
+            hex(transaction_digest(&bytes))
+        ],
+        [
+            "b02d80ad18db9b0b6d2cf622ee0a089ddcf785edfc803afee52d9d0a236b42cc",
+            "0fa82d558e3a6c5b622f809098587b56b905a856ac7bf60285eab2a345e6eae6",
+            "358601eca8affa32a29bbd5f43adc1efdf10bad9c52d3a59914f4dfb1cd9ca6f"
+        ]
+    );
 }

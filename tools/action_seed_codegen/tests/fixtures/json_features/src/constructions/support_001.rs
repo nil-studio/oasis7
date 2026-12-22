@@ -366,6 +366,10 @@ effect_receipt_links: <std::collections::BTreeMap<String, crate::capability_auth
             authorization_receipt_id: <String as Fixture>::fixture(),
             effect_receipt_id: <String as Fixture>::fixture(),
         });
+        f(Self::ParticipantControlCommittedV1 {
+            account_key: <String as Fixture>::fixture(),
+            transaction_bytes: <Vec<u8> as Fixture>::fixture(),
+        });
     }
 }
 

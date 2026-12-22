@@ -1,8 +1,8 @@
 //! dark: #10349. Deterministic proof validation on a single frozen World.
 //!
-//! This module cannot journal events or install a controller. It deliberately
-//! exposes neither a write handle nor an authorization token. The later event
-//! projector must run all checks again against its actual commit boundary.
+//! Simulation cannot install a controller. Publication verifies every proof
+//! again at the actual commit boundary. Its exclusive writer remains
+//! unavailable in production until all affected actions are fenced.
 use super::participant::{ParticipantEntryPolicyV1, namespace_was_authorized};
 use super::participant_policy::policy_digest;
 use crate::World;

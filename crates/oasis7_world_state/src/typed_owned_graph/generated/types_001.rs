@@ -121,6 +121,10 @@ intent_id:String,
 authorization_receipt_id:String,
 effect_receipt_id:String,
 },
+ParticipantControlCommittedV1{
+account_key:String,
+transaction_bytes:Vec<u8>,
+},
 });
 
 // Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorizationNonceRecord

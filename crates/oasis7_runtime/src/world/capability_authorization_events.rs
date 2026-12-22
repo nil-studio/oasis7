@@ -321,6 +321,11 @@ impl World {
         time: WorldTime,
     ) -> Result<bool, WorldError> {
         match event {
+            CapabilityAuthorizationEvent::ParticipantControlCommittedV1 { .. } => {
+                // Neither raw nor indexed replay supplies a verified journal
+                // position or proves all controller write fences are active.
+                return Err(deny("participant control requires anchored replay"));
+            }
             CapabilityAuthorizationEvent::SessionDelegationRegistered { .. }
             | CapabilityAuthorizationEvent::SessionDelegationRevoked { .. } => {
                 let mut registry = self.capability_revocation_state.clone();

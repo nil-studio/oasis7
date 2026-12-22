@@ -339,6 +339,10 @@ decode_enum!(crate::world_event::CapabilityAuthorizationEvent, roundtrip_capabil
         authorization_receipt_id: ("authorization_receipt_id", String, required),
         effect_receipt_id: ("effect_receipt_id", String, required),
     },
+    "ParticipantControlCommittedV1" => ParticipantControlCommittedV1 {
+        account_key: ("account_key", String, required),
+        transaction_bytes: ("transaction_bytes", Vec<u8>, required),
+    },
 });
 
 // Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorizationNonceRecord

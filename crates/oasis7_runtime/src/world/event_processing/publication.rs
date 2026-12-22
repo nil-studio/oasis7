@@ -340,6 +340,14 @@ impl World {
                 self.prepare_governance_registry_event(event)?,
             )),
             WorldEventBody::CapabilityAuthorization(
+                CapabilityAuthorizationEvent::ParticipantControlCommittedV1 { .. },
+            ) => {
+                // Never include signed journal bytes in a raw-append error.
+                return Err(super::super::capability_authorization::deny(
+                    "participant control requires verified publication",
+                ));
+            }
+            WorldEventBody::CapabilityAuthorization(
                 event @ (CapabilityAuthorizationEvent::SessionDelegationRegistered { .. }
                 | CapabilityAuthorizationEvent::SessionDelegationRevoked { .. }
                 | CapabilityAuthorizationEvent::DevLocalParticipantPolicyInstalled { .. } | CapabilityAuthorizationEvent::ParticipantPolicyInstalled { .. }
