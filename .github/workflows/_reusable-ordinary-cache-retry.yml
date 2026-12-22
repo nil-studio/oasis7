@@ -33,7 +33,7 @@ jobs:
     env:
       CACHE_KEY: ${{ inputs.key }}
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:3ce82bb5ced58ad8034d2e68f6a5e18dead5379a10c925b514feb2bef76944c7
+      image: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:41840a98040170a1c38da249c6e0673d06d56fdc37a04c7c07bf11fe452be542
       volumes:
         - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
       credentials:
