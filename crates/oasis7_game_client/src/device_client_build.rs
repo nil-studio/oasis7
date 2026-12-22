@@ -84,7 +84,7 @@ impl Client {
         if let TaskFactoryQuoteResponseV1::Quote(quote) = &quoted {
             quote
                 .quote
-                .validate_selection(&self.agent, site, kind, factory)
+                .validate_builtin_or_progression_selection(&self.agent, site, kind, factory)
                 .map_err(crate::WorldServiceClientError::Assurance)?;
         }
         Ok(quoted)
@@ -149,8 +149,9 @@ fn validate_cached_build_action(
     factory: &str,
     kind: &str,
 ) -> Result<(), String> {
-    let expected = oasis7_agent_api::world_quote::builtin_factory_spec(kind, factory)
-        .ok_or("factory kind requires an exact built-in ID")?;
+    let expected =
+        oasis7_agent_api::world_quote::builtin_or_progression_factory_spec(kind, factory)
+            .ok_or("factory kind requires an exact built-in or progression ID")?;
     match action {
         crate_action::Action::BuildFactory {
             builder_agent_id,
@@ -295,5 +296,32 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn cached_build_recovery_accepts_canonical_progression_factory_specs() {
+        for kind in oasis7_agent_api::world_quote::PROGRESSION_FACTORY_KIND_IDS {
+            let factory_id = format!("new-{kind}");
+            let action = crate_action::Action::BuildFactory {
+                builder_agent_id: "configured".into(),
+                site_id: "site-progression".into(),
+                spec: oasis7_agent_api::world_quote::builtin_or_progression_factory_spec(
+                    kind,
+                    &factory_id,
+                )
+                .expect("canonical progression factory spec"),
+            };
+            assert!(
+                validate_cached_build_action(
+                    &action,
+                    "configured",
+                    "site-progression",
+                    &factory_id,
+                    kind,
+                )
+                .is_ok(),
+                "expected progression factory kind {kind} to validate"
+            );
+        }
     }
 }

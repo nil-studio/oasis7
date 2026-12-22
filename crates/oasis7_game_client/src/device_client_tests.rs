@@ -245,8 +245,25 @@ mod native_capability_tests {
             json!(oasis7_agent_api::world_quote::BUILTIN_FACTORY_KIND_IDS)
         );
         assert_eq!(
+            result["progression_factory_kinds"],
+            json!(oasis7_agent_api::world_quote::PROGRESSION_FACTORY_KIND_IDS)
+        );
+        assert_eq!(
+            result["quotable_factory_kinds"],
+            json!(crate::native_tools::quotable_factory_kind_ids())
+        );
+        assert_eq!(result["factory_catalog"].as_array().unwrap().len(), 5);
+        assert_eq!(
             result["builtin_recipes"],
             json!(oasis7_agent_api::world_quote::BUILTIN_RECIPE_IDS)
+        );
+        assert_eq!(
+            result["progression_mining_recipes"],
+            json!(oasis7_agent_api::world_quote::PROGRESSION_MINING_RECIPE_IDS)
+        );
+        assert_eq!(
+            result["quotable_recipes"],
+            json!(crate::native_tools::quotable_recipe_ids())
         );
         assert_eq!(
             result["wait_bounds"],
@@ -260,5 +277,362 @@ mod native_capability_tests {
         );
         let tools = result["shared_tools"].as_array().unwrap();
         assert!(tools.iter().any(|t| t["id"] == "wait"));
+    }
+
+    #[test]
+    fn industry_projects_site_environments_with_chunk_coord_material_and_center_pos_cm() {
+        use oasis7_agent_api::spatial_beacon::{
+            FragmentMaterialKind, M4_SPATIAL_BEACON_STATE_KEY, SiteFragmentEnvironmentBindingV1,
+            SpatialBeaconRegistryV1,
+        };
+        use oasis7_agent_api::world_geometry::{
+            CHUNK_SIZE_X_CM, CHUNK_SIZE_Y_CM, CHUNK_SIZE_Z_CM, ChunkCoord,
+        };
+
+        let mut registry = SpatialBeaconRegistryV1::default();
+        registry.site_environments.insert(
+            "site-iron-a".into(),
+            SiteFragmentEnvironmentBindingV1 {
+                site_id: "site-iron-a".into(),
+                location_id: "loc-iron-a".into(),
+                fragment_id: Some("frag-1".into()),
+                material: FragmentMaterialKind::Metal,
+                chunk_coord: ChunkCoord { x: 2, y: 3, z: 0 },
+                is_micro_depot: false,
+                manifest_version: 1,
+            },
+        );
+        registry.site_environments.insert(
+            "site-depot".into(),
+            SiteFragmentEnvironmentBindingV1 {
+                site_id: "site-depot".into(),
+                location_id: "loc-depot".into(),
+                fragment_id: None,
+                material: FragmentMaterialKind::Carbon,
+                chunk_coord: ChunkCoord { x: 0, y: 1, z: 1 },
+                is_micro_depot: true,
+                manifest_version: 1,
+            },
+        );
+        let state = json!({
+            "module_states": {
+                M4_SPATIAL_BEACON_STATE_KEY: registry.encode_bytes(),
+            }
+        });
+        let projected = project_site_environments(&state);
+        assert_eq!(projected["count"], 2);
+        assert_eq!(projected["truncated"], false);
+        let iron = &projected["items"]["site-iron-a"];
+        assert_eq!(iron["site_id"], "site-iron-a");
+        assert_eq!(iron["material"], json!(FragmentMaterialKind::Metal));
+        assert_eq!(iron["is_micro_depot"], false);
+        assert_eq!(iron["chunk_coord"], json!({"x": 2, "y": 3, "z": 0}));
+        assert_eq!(
+            iron["pos_cm"],
+            json!({
+                "x_cm": 2 * CHUNK_SIZE_X_CM + CHUNK_SIZE_X_CM / 2,
+                "y_cm": 3 * CHUNK_SIZE_Y_CM + CHUNK_SIZE_Y_CM / 2,
+                "z_cm": 0,
+            })
+        );
+        let depot = &projected["items"]["site-depot"];
+        assert_eq!(depot["is_micro_depot"], true);
+        assert_eq!(
+            depot["pos_cm"],
+            json!({
+                "x_cm": CHUNK_SIZE_X_CM / 2,
+                "y_cm": CHUNK_SIZE_Y_CM + CHUNK_SIZE_Y_CM / 2,
+                "z_cm": CHUNK_SIZE_Z_CM,
+            })
+        );
+
+        let empty = project_site_environments(&json!({}));
+        assert_eq!(empty, json!({"items": {}, "count": 0, "truncated": false}));
+    }
+
+    #[test]
+    fn rejected_intent_response_serializes_rejection_code_cleanly() {
+        let response = IntentResponse::<Value> {
+            terminal_recovery_authority: None,
+            formal_profile: None,
+            execution_evidence_scope: None,
+            contract_version: 1,
+            correlation: RequestCorrelation {
+                key: RequestKey {
+                    world: WorldIdentity {
+                        world_id: "world".into(),
+                        genesis_digest: "genesis".into(),
+                    },
+                    operation_domain: "cognition".into(),
+                    verified_subject: "subject".into(),
+                    nonce_scope: "agent:agent-a".into(),
+                    request_id_or_nonce: "op-1".into(),
+                },
+                payload_digest: format!("blake3:{}", "00".repeat(32)),
+            },
+            outcome: IntentOutcome::Rejected {
+                reason: WorldServiceErrorKind::Conflict,
+                rejection_code: Some("insufficient_electricity".into()),
+            },
+        };
+        let encoded = serde_json::to_value(&response).unwrap();
+        assert_eq!(encoded["outcome"]["status"], "rejected");
+        assert_eq!(
+            encoded["outcome"]["rejection_code"],
+            "insufficient_electricity"
+        );
+    }
+
+    #[test]
+    fn recipe_quote_denied_response_roundtrips_and_validates_in_task_client() {
+        use oasis7_agent_api::game::{
+            DecimalU64, GameExecutorBindingV1, GameGoalReferenceV1, GameTaskFenceV1,
+            GameTaskStatusV1, TaskContextAuthorityModeV1, TaskContextIdentityV1,
+        };
+        use oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1;
+        use oasis7_client_api::world_service::task_recipe_quote::{
+            RecipeQuoteDenialV1, TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteDeniedV1,
+            TaskRecipeQuoteRequestV1, TaskRecipeQuoteResponseV1,
+        };
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let client_key = hex::encode([7u8; 32]);
+        let client_public = authority::sign_read_request("key", (), &client_key)
+            .unwrap()
+            .subject_public_key;
+        let service_key = hex::encode([9u8; 32]);
+        let world = WorldIdentity {
+            world_id: "world-a".into(),
+            genesis_digest: "genesis-a".into(),
+        };
+        let native_root = format!("blake3:{}", "77".repeat(32));
+        let cap_root = format!("blake3:{}", "88".repeat(32));
+        let fence = GameTaskFenceV1 {
+            world_id: "world-a".into(),
+            genesis_digest: "genesis-a".into(),
+            branch_id: "main".into(),
+            reorg_epoch: DecimalU64(0),
+            agent_id: "agent-a".into(),
+            owner_binding: "owner-a".into(),
+            owner_generation: DecimalU64(1),
+            owner_public_key: client_public.clone(),
+            task_id: "task-a".into(),
+            task_revision: DecimalU64(3),
+            task_status: GameTaskStatusV1::Active,
+            latest_goal_revision: DecimalU64(1),
+            active_goal_revision: DecimalU64(1),
+            active_goal_reference: Some(GameGoalReferenceV1 {
+                goal_revision: DecimalU64(1),
+                goal_ref: "ab".repeat(32),
+                prepare_operation_id: "prepare".into(),
+                publish_operation_id: "publish".into(),
+                activation_committed_height: DecimalU64(4),
+            }),
+            executor_epoch: DecimalU64(1),
+            executor_binding: Some(GameExecutorBindingV1 {
+                executor_id: "executor".into(),
+                executor_public_key: client_public.clone(),
+                delegation_generation: DecimalU64(1),
+                executor_epoch: DecimalU64(1),
+            }),
+        };
+        let mode = Some(TaskContextAuthorityModeV1::NativeExecutorV1);
+        let context = TaskContextIdentityV1 {
+            authority_mode: mode,
+            native_authorization_root: Some(native_root.clone()),
+            schema_revision: TaskContextAuthorityModeV1::schema_revision(mode),
+            fence: fence.clone(),
+            agent_session_id: "session".into(),
+            agent_turn_id: "turn".into(),
+            decision_request_id: "decision".into(),
+            retry_seq: 1,
+            transport_attempt: 1,
+            request_commitment: format!("blake3:{}", "11".repeat(32)),
+            context_commitment: format!("blake3:{}", "22".repeat(32)),
+            provider_invocation_commitment: format!("blake3:{}", "33".repeat(32)),
+            valid_until_tick: DecimalU64(4 + TASK_CONTEXT_LEASE_TICKS),
+        };
+        let base_binding = RuntimeCognitionBaseBindingV1 {
+            world_id: "world-a".into(),
+            branch_id: "main".into(),
+            finality_epoch: 0,
+            finality_block_hash: None,
+            finality_status: "pending".into(),
+            base_tick: 4,
+            base_world_hash: format!("blake3:{}", "55".repeat(32)),
+            reorg_epoch: 0,
+            runtime_manifest_hash: format!("blake3:{}", "66".repeat(32)),
+        };
+        let read_commit = CommitRef {
+            world: world.clone(),
+            binding: ExecutionBinding {
+                provider_world_id: "world-a".into(),
+                branch_id: "main".into(),
+                finality_ref: "finality-0".into(),
+                reorg_generation: 0,
+                governing_manifest_ref: format!("blake3:{}", "66".repeat(32)),
+                authority_generation: 1,
+                permission_generation: 1,
+            },
+            position: 7,
+            execution_block_hash: format!("blake3:{}", "aa".repeat(32)),
+            state_root_ref: format!("blake3:{}", "bb".repeat(32)),
+        };
+        let public_context = TaskPublicContextV1 {
+            read_commit: read_commit.clone(),
+            captured_base_binding: base_binding.clone(),
+            provider_authority: None,
+            native_authority: Some(NativeTaskAuthorityV1 {
+                schema_revision: 1,
+                authority_mode: TaskContextAuthorityModeV1::NativeExecutorV1,
+                fence,
+                signer_delegation: AgentSignerDelegationChangeV1 {
+                    world_id: "world-a".into(),
+                    branch_id: "main".into(),
+                    agent_id: "agent-a".into(),
+                    owner_binding: "owner-a".into(),
+                    agent_identity_generation: 1,
+                    generation: 1,
+                    delegate_public_key: client_public,
+                    revoked: false,
+                    nonce: 1,
+                },
+                capability_authorization_root: cap_root.clone(),
+                capability_snapshot_hash: oasis7_agent_api::h_v1(
+                    "oasis7.runtime.manifest.v1",
+                    &cap_root,
+                )
+                .to_string(),
+                authority_context_hash: oasis7_agent_api::h_v1(
+                    "oasis7.runtime.authority-context.v1",
+                    &cap_root,
+                )
+                .to_string(),
+                native_authorization_root: native_root,
+                native_delegation_authorizations: vec![],
+                logical_tick: 4,
+                valid_until_tick: 4 + TASK_CONTEXT_LEASE_TICKS,
+            }),
+            actor_observation: json!({"tick": 4}),
+        };
+        let context_proof = authority::sign_read_request(
+            TASK_CONTEXT_READ_PATH,
+            TaskContextGetV1 {
+                schema_revision: 1,
+                context: context.clone(),
+                prepare_operation_id: "prepare-context".into(),
+            },
+            &client_key,
+        )
+        .unwrap();
+        let request = authority::sign_read_request(
+            TASK_RECIPE_QUOTE_PATH,
+            TaskRecipeQuoteRequestV1 {
+                schema_revision: 1,
+                context_proof,
+                expected_base_binding: base_binding,
+                factory_id: "miner-1".into(),
+                recipe_id: "recipe.miner.extract_iron_ore".into(),
+                batches: 1,
+            },
+            &client_key,
+        )
+        .unwrap();
+
+        let denied = TaskRecipeQuoteDeniedV1 {
+            schema_revision: 1,
+            context,
+            read_commit,
+            current_public_context: public_context,
+            reason: RecipeQuoteDenialV1::RecipeNotAuthorized,
+            no_action_submitted: true,
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let expected_request = request.clone();
+        let denied_reply = denied.clone();
+        let server_key = service_key.clone();
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    let mut b = [0u8; 1];
+                    stream.read_exact(&mut b).unwrap();
+                    head.push(b[0]);
+                }
+                let head_str = String::from_utf8(head).unwrap();
+                let len: usize = head_str
+                    .lines()
+                    .find_map(|line| {
+                        let (k, v) = line.split_once(':')?;
+                        k.eq_ignore_ascii_case("content-length")
+                            .then(|| v.trim().parse().unwrap())
+                    })
+                    .unwrap();
+                let mut body = vec![0u8; len];
+                stream.read_exact(&mut body).unwrap();
+                let received: SignedReadRequest<TaskRecipeQuoteRequestV1> =
+                    serde_json::from_slice(&body).unwrap();
+                assert_eq!(
+                    received.subject_public_key,
+                    expected_request.subject_public_key
+                );
+                let digest = authority::request_digest(TASK_RECIPE_QUOTE_PATH, &received).unwrap();
+                let signed = authority::sign_service_response(
+                    TASK_RECIPE_QUOTE_PATH,
+                    digest,
+                    TaskRecipeQuoteResponseV1::Denied(Box::new(denied_reply.clone())),
+                    &server_key,
+                )
+                .unwrap();
+                let bytes = serde_json::to_vec(&signed).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    bytes.len()
+                )
+                .unwrap();
+                stream.write_all(&bytes).unwrap();
+            }
+        });
+
+        let trusted_service_public_key =
+            authority::sign_read_request("service-key", (), &service_key)
+                .unwrap()
+                .subject_public_key;
+        let remote = RemoteWorldServiceClient::new(WorldServiceClientConfig {
+            endpoint,
+            trusted_service_public_key,
+            expected_world: world,
+            scope_id: "agent:agent-a".into(),
+            read_private_key_hex: client_key,
+            timeout: Duration::from_secs(2),
+            max_response_bytes: MAX_PRIVATE_CONTEXT_BYTES,
+        })
+        .unwrap();
+
+        let outcome = remote.quote_task_recipe_response(&request).unwrap();
+        let TaskRecipeQuoteResponseV1::Denied(denial) = outcome else {
+            panic!("expected Denied recipe quote response");
+        };
+        assert_eq!(denial.reason, RecipeQuoteDenialV1::RecipeNotAuthorized);
+        assert!(denial.no_action_submitted);
+        let encoded = serde_json::to_value(&denial).unwrap();
+        assert_eq!(encoded["reason"], "recipe_not_authorized");
+        assert_eq!(encoded["no_action_submitted"], true);
+
+        let compat_err = remote.quote_task_recipe(&request).err().unwrap();
+        assert!(
+            compat_err
+                .to_string()
+                .contains("recipe selection denied; no action submitted")
+        );
+        server.join().unwrap();
     }
 }

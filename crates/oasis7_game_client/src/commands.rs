@@ -4,7 +4,7 @@ use crate::device_client::{Client, pending, print};
 use crate::operation_store::ClientStateKind;
 use serde_json::json;
 use std::{collections::BTreeMap, path::Path};
-const HELP: &str = "oasis7_game_client --config <device.json> <command> [options]\nCommands:\n  schedule-essential --context <context-id> --factory <factory-id> --recipe <recipe-id> --batches <positive-u32> --obligation <registered-id>\n  world-rule-key --request <stable-id>\n  world-rule --context <context-id> --request <stable-id> --command <typed-json>\n  describe\n  task\n  goal-snapshot\n  capabilities\n  industry\n  wait --ticks <1..16>\n  context --operation <stable-prepare-id> [--expected-goal-revision <u64>]\n  move --context <prepare-id> --to <x,y,z>\n  transfer --context <prepare-id> --from <ledger> --to <ledger> --material <kind> --amount <positive-i64> --distance-km <nonnegative-i64> --priority <standard|urgent> --routes <route-id,...|direct>\n  quote-build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <factory.smelter.mk1|factory.assembler.mk1>\n  build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <factory.smelter.mk1|factory.assembler.mk1>\n  quote-schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  outcome --context <prepare-id> --reason <executor_aborted|provider_failed|transport_exhausted|context_expired>\n  recover --context <prepare-id>\n  lookup --context <prepare-id> --kind <prefix|action|outcome>\nConfiguration: endpoint, world_id, genesis_digest, agent_id, service_public_key, signer_file, state_directory.\nThe signer is an operator-owned mode-0600 raw 32-byte file; state_directory is a private encrypted operation cache.\nAuthenticated executor: --executor-config <executor.json> <same-command> [same-options]. Public config contains identity, login_operation, executor_vault_directory, service_public_key, full fence, state_directory and optional authority_mode (native_executor_v1; omitted means legacy provider); private unlock only through trusted local stdin. No owner signing or Runtime launch.\nHTTP loopback requires all local listening processes to be trusted. Use authenticated TLS for untrusted multi-user hosts.";
+const HELP: &str = "oasis7_game_client --config <device.json> <command> [options]\nCommands:\n  schedule-essential --context <context-id> --factory <factory-id> --recipe <recipe-id> --batches <positive-u32> --obligation <registered-id>\n  world-rule-key --request <stable-id>\n  world-rule --context <context-id> --request <stable-id> --command <typed-json>\n  describe\n  task\n  goal-snapshot\n  capabilities\n  industry\n  wait --ticks <1..16>\n  context --operation <stable-prepare-id> [--expected-goal-revision <u64>]\n  move --context <prepare-id> --to <x,y,z>\n  transfer --context <prepare-id> --from <ledger> --to <ledger> --material <kind> --amount <positive-i64> --distance-km <nonnegative-i64> --priority <standard|urgent> --routes <route-id,...|direct>\n  quote-build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <canonical-factory-kind>\n  build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <canonical-factory-kind>\n  quote-schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  outcome --context <prepare-id> --reason <executor_aborted|provider_failed|transport_exhausted|context_expired>\n  recover --context <prepare-id>\n  lookup --context <prepare-id> --kind <prefix|action|outcome>\nConfiguration: endpoint, world_id, genesis_digest, agent_id, service_public_key, signer_file, state_directory.\nThe signer is an operator-owned mode-0600 raw 32-byte file; state_directory is a private encrypted operation cache.\nAuthenticated executor: --executor-config <executor.json> <same-command> [same-options]. Public config contains identity, login_operation, executor_vault_directory, service_public_key, full fence, state_directory and optional authority_mode (native_executor_v1; omitted means legacy provider); private unlock only through trusted local stdin. No owner signing or Runtime launch.\nHTTP loopback requires all local listening processes to be trusted. Use authenticated TLS for untrusted multi-user hosts.";
 
 pub fn run(args: Vec<String>) -> Result<(), String> {
     #[cfg(any(unix, windows))]
@@ -206,11 +206,14 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         "recover" => print(&client.recover_operation(required("--context")?)?),
         "capabilities" => print(&client.capabilities()?),
         "industry" => print(&client.industry()?),
-        "wait" => print(&client.wait_ticks(
-            wait_ticks.ok_or("missing --ticks")?,
-            None,
-            &crate::bounded_wait::BoundedWaitConfig::default(),
-        )?),
+        "wait" => {
+            let ticks = wait_ticks.ok_or("missing --ticks")?;
+            print(&client.wait_ticks(
+                ticks,
+                None,
+                &crate::bounded_wait::BoundedWaitConfig::for_ticks(ticks),
+            )?)
+        }
         "context" => {
             let operation = required("--operation")?;
             let expected_baseline = match options.get("--expected-goal-revision").copied() {
@@ -432,8 +435,8 @@ fn build_selection<'a>(
     let kind = required("--kind")?;
     bounded_id(site)?;
     bounded_id(factory)?;
-    if oasis7_agent_api::world_quote::builtin_factory_spec(kind, factory).is_none() {
-        return Err("factory kind requires an exact built-in ID".into());
+    if oasis7_agent_api::world_quote::builtin_or_progression_factory_spec(kind, factory).is_none() {
+        return Err("factory kind requires an exact built-in or progression ID".into());
     }
     Ok((site, factory, kind))
 }
@@ -454,8 +457,11 @@ fn schedule_selection<'a>(
     let batches = required("--batches")?
         .parse::<u32>()
         .map_err(|_| "invalid batches")?;
-    if oasis7_agent_api::world_quote::builtin_recipe_plan(recipe, batches).is_none() {
-        return Err("recipe requires an exact built-in ID and positive u32 batches".into());
+    if oasis7_agent_api::world_quote::builtin_or_progression_recipe_plan(recipe, batches).is_none()
+    {
+        return Err(
+            "recipe requires an exact built-in or progression ID and positive u32 batches".into(),
+        );
     }
     Ok((factory, recipe, batches))
 }
@@ -593,6 +599,17 @@ mod tests {
         }
         options.insert("--kind", "factory.assembler.mk1");
         assert!(super::build_selection(&options).is_ok());
+        for progression_kind in [
+            "factory.miner.mk1",
+            "factory.power.radiation.mk1",
+            "factory.power.thermal.mk1",
+        ] {
+            options.insert("--kind", progression_kind);
+            assert_eq!(
+                super::build_selection(&options).unwrap(),
+                ("ready-site", "new-factory", progression_kind)
+            );
+        }
         for (key, value) in [("--site", ""), ("--site", "bad site"), ("--factory", "a,b")] {
             let mut invalid = options.clone();
             invalid.insert(key, value);
@@ -644,6 +661,18 @@ mod tests {
         }
         options.insert("--batches", "4294967295");
         assert!(super::schedule_selection(&options).is_ok());
+        options.insert("--batches", "2");
+        for mining_recipe in [
+            "recipe.miner.extract_iron_ore",
+            "recipe.miner.extract_copper_ore",
+            "recipe.miner.extract_carbon_fuel",
+        ] {
+            options.insert("--recipe", mining_recipe);
+            assert_eq!(
+                super::schedule_selection(&options).unwrap(),
+                ("smelter", mining_recipe, 2)
+            );
+        }
         for recipe in [
             "recipe.iron_ingot",
             "recipe.custom",
