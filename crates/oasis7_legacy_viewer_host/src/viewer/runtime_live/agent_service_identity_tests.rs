@@ -316,6 +316,7 @@ fn reset_completion_fixture(
     AgentServiceIoResult {
         token: job.token,
         response: Ok(AgentServiceIoResponse::Intent(IntentResponse {
+            gameplay_submit_tick: None,
             terminal_recovery_authority: None,
             formal_profile: None,
             execution_evidence_scope: None,

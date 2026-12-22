@@ -279,6 +279,7 @@ fn main() {
                                 (ws::LOOKUP_PATH, lookup.original, correlation)
                             };
                             let result = ws::IntentResponse {
+                                gameplay_submit_tick: None,
                                 terminal_recovery_authority: None,
                                 contract_version: 1,
                                 formal_profile: None,

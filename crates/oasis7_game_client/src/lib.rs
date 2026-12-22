@@ -90,11 +90,6 @@ pub mod dev_test_local_adapter;
 #[cfg(any(unix, test))]
 mod fresh_submit_timing;
 
-#[cfg(not(target_arch = "wasm32"))]
-mod game_read_api;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod viewer_web_bridge;
-
 #[cfg(any(unix, windows))]
 pub mod orthogonal_native_client;
 

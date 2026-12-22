@@ -486,9 +486,10 @@ test("Continue retains an original across a running worker, failed lookup and mi
 });
 
 const first = operation => page.evaluate(async operation => {
-  const { submitFirstBrowserOperation } = await import("/src/browser_orthogonal_recovery.js");
+  const { submitFirstBrowserOperation, inspectBrowserResources } = await import("/src/browser_orthogonal_recovery.js");
   const scope = JSON.parse(s.config.partitionJson);
-  return submitFirstBrowserOperation(new AbortController().signal, {
+  const run = operation === "view" ? inspectBrowserResources : submitFirstBrowserOperation;
+  return run(new AbortController().signal, {
     config: { world: scope.world, servicePublicKey: scope.service },
     agentId: "builder", accountId: "player", ownerKey: s.master.publicKeyHex, verify: async () => "signed-player",
   }, operation);
@@ -532,6 +533,12 @@ test("first delegation resolves a lost ACK without rotating, and only Continue r
   await boot(false);
   await assert.rejects(first("intent"));
   assert.equal(submitted.length, 1);
+  const offset = requests.length;
+  const snapshot = await first("view");
+  assert.equal(snapshot.view.data, "9223372036854775807");
+  assert.equal(snapshot.continuation.retained, 1);
+  assert.deepEqual(requests.slice(offset), ["authority", "view"]);
+  assert.equal(submitted.length, 1);
   assert.equal(await continueSaved(), "reconciled");
   assert.deepEqual(submitted, [original, original]);
   await assert.rejects(first("intent"));
@@ -564,7 +571,8 @@ test("Launcher enrollment, interrupted first build, exact recovery and owner mis
   const site = origin.replace("http:", "https:") + "/";
   const token = "fa".repeat(32);
   const pins = { playerId: "local-player", agentId: "starter-agent-0", servicePublicKey: partition.service };
-  let owner, posts = 0;
+  let owner, posts = 0, interruptView = false;
+  const controls = [];
   const loaded = [];
   const unexpected = [];
   await local.route("**/*", async route => {
@@ -588,6 +596,11 @@ test("Launcher enrollment, interrupted first build, exact recovery and owner mis
       }
       if (["v1/sessions/authority", "v1/sessions/delegate", "v1/sessions/resume", "v1/intents", "v1/world/view"].includes(path)) {
         const kind = path === "v1/intents" ? "intent" : path.split("/").at(-1);
+        controls.push(kind);
+        if (kind === "view" && interruptView) {
+          interruptView = false;
+          return route.fulfill({ status: 503, body: "" });
+        }
         const raw = request.method() === "GET" ? request.headers()["x-oasis7-signed-request"] : request.postDataBuffer().toString("hex");
         const signed = fixture({ kind, request: raw, enrolledOwner: owner, certificate, nextEpoch, active,
           records: kind === "intent" ? [raw] : [...records] });
@@ -638,6 +651,12 @@ test("Launcher enrollment, interrupted first build, exact recovery and owner mis
     await local.locator("#intent").click();
     await local.getByText("未能核实结果", { exact: false }).waitFor();
     assert.equal(submitted.length, 1);
+    const offset = controls.length;
+    interruptView = true;
+    await local.evaluate(() => window.dispatchEvent(new Event("online")));
+    await local.getByText("本机还有 1 个原件", { exact: false }).waitFor();
+    assert.deepEqual(controls.slice(offset), ["authority", "view", "authority", "view"]);
+    assert.equal(submitted.length, 1);
     await local.reload();
     await local.getByText("已验证此世界的资源快照。", { exact: true }).waitFor();
     assert.equal(submitted.length, 1);
@@ -645,7 +664,13 @@ test("Launcher enrollment, interrupted first build, exact recovery and owner mis
     await local.getByText("已核对待确认操作并刷新资源。", { exact: true }).waitFor();
     assert.deepEqual(submitted, [submitted[0], submitted[0]]);
     assert.equal(originals.length, 1);
+    assert.equal(await local.locator("#pending").textContent(), "");
+    const beforeSwitch = controls.length;
     owner = "cd".repeat(32);
+    await local.evaluate(() => window.dispatchEvent(new Event("online")));
+    await local.getByText("世界或身份已变化", { exact: false }).waitFor();
+    assert.equal(await local.locator("#electricity").textContent(), "—");
+    assert.equal(controls.length, beforeSwitch);
     await local.reload();
     await local.getByText("无法核实本地身份", { exact: false }).waitFor();
     assert.equal(await local.locator("#delegate").isDisabled(), true);

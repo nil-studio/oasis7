@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { continueBrowserOutbox, submitFirstBrowserOperation } from "./browser_orthogonal_recovery.js";
+import { continueBrowserOutbox, inspectBrowserResources, submitFirstBrowserOperation } from "./browser_orthogonal_recovery.js";
 import { createBrowserControlOperation } from "./orthogonal_browser_control.js";
 import { openBrowserDelegatedSession } from "./orthogonal_browser_session.js";
 
@@ -156,3 +156,42 @@ it("allows only signed reads without a cross-tab lock", async () => {
   expect(calls).toContain("resume");
   expect(calls).not.toContain("intents");
 });
+
+it("reads only the approved Agent in the pinned partition and revalidates the owner before display", async () => {
+  const binding = firstBinding();
+  const snapshot = { view: { electricity: "-3" }, continuation: { retained: 1 } };
+  const inspectResources = vi.fn(async (agent, check) => {
+    expect(agent).toBe(binding.agentId);
+    const control = createBrowserControlOperation(location.origin, 5000, { beforeSend: check });
+    await control.call("authority", new Uint8Array([1]));
+    await control.call("view", new Uint8Array([2]), new Uint8Array([3]));
+    return snapshot;
+  });
+  openBrowserDelegatedSession.mockResolvedValue({ close, inspectResources });
+  await expect(inspectBrowserResources(controller.signal, binding)).resolves.toBe(snapshot);
+  expect(openBrowserDelegatedSession.mock.calls[0][2].createNew).toBe(false);
+  expect(binding.verify).toHaveBeenCalledTimes(2);
+  expect(calls.filter(stage => stage !== "session")).toEqual(["authority", "view"]);
+  const [url, settings] = fetch.mock.calls.find(([url]) => url.endsWith("/v1/world/view"));
+  expect(url).toBe(location.origin + "/v1/world/view");
+  expect(settings).toMatchObject({ credentials: "omit", redirect: "error", method: "GET" });
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it.each(["intent", "delegate", "revoke", "resume", "world", "switch", "owner", "cancel"])(
+  "fails closed on an unexpected resource operation or stale binding (%s)", async fault => {
+    const binding = firstBinding();
+    if (fault === "world") binding.config.world.world_id = "other-world";
+    if (fault === "owner") binding.verify.mockResolvedValueOnce("signed-player").mockResolvedValue("other-player");
+    const inspectResources = vi.fn(async (agent, check) => {
+      await check("authority");
+      await check(["owner", "switch", "cancel"].includes(fault) ? "view" : fault);
+      if (fault === "switch") account = () => ({ status: 401 });
+      if (fault === "cancel") controller.abort();
+      return { view: { electricity: "-3" } };
+    });
+    openBrowserDelegatedSession.mockResolvedValue({ close, inspectResources });
+    await expect(inspectBrowserResources(controller.signal, binding)).rejects.toThrow();
+    if (fault === "world") expect(inspectResources).not.toHaveBeenCalled();
+    expect(calls.filter(stage => stage !== "session")).toEqual([]);
+  });

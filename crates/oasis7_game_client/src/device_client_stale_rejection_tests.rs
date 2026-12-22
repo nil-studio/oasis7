@@ -127,6 +127,7 @@ fn check(
     change(&mut view.view);
     let terminal = terminal_original_rejection(&outcome);
     let payload = IntentResponse {
+        gameplay_submit_tick: None,
         terminal_recovery_authority: None,
         formal_profile: None,
         execution_evidence_scope: None,

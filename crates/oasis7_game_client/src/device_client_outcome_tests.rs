@@ -111,6 +111,7 @@ fn unresolved_or_rejected_original_prefix_cannot_create_retirement_outcome() {
             .cache_intent(ClientStateKind::Prefix, "ctx", payload)
             .unwrap();
         let response = IntentResponse::<Value> {
+            gameplay_submit_tick: None,
             terminal_recovery_authority: None,
             contract_version: 1,
             formal_profile: None,
@@ -254,6 +255,7 @@ fn competing_original_action_blocks_retirement_without_network_or_new_outcome() 
             .cache_intent(ClientStateKind::Action, "ctx", action_payload)
             .unwrap();
         let response = IntentResponse::<Value> {
+            gameplay_submit_tick: None,
             terminal_recovery_authority: None,
             contract_version: 1,
             formal_profile: None,

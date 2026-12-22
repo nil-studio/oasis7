@@ -250,3 +250,25 @@ signed authority and recovery proofs. It never initializes storage or generates
 a new intent. Missing storage, mismatched keys or proofs, and unconfigured
 orthogonal gateways produce errors. This explicit command uses no device or
 executor configuration.
+
+## Read an authorized resource snapshot
+
+Run `oasis7_game_client orthogonal-view --request view.json` on Unix or Windows.
+Use the same trusted origin and session certificate as Continue. This command
+uses only the session key. It sends one signed GET, verifies the service,
+request and Agent binding, and prints the verified snapshot. It cannot open
+the outbox or retransmit a pending action. A sequence watermark by itself
+does not prove the outcome of an action.
+
+```json
+{
+  "request": {
+    "endpoint": "https://world.example",
+    "world": { "world_id": "example", "genesis_digest": "<configured genesis digest>" },
+    "service_public_key": "<64 hexadecimal characters>",
+    "certificate_hex": "<active certificate with projection read scope>",
+    "agent_id": "agent-0"
+  },
+  "session_key_file": "/private/session.key"
+}
+```

@@ -21,6 +21,7 @@ fn fence_superseded_context_ready_clears_index_without_retire_expired() {
                 )
                 .unwrap();
                 let reply = IntentResponse::<Value> {
+                    gameplay_submit_tick: None,
                     terminal_recovery_authority: None,
                     formal_profile: None,
                     execution_evidence_scope: None,

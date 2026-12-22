@@ -139,3 +139,87 @@ fn signed_unregistered_mismatched_and_revoked_sessions_never_submit_to_service()
         }
     }
 }
+
+#[test]
+fn gameplay_ack_requires_the_service_clock_on_the_exact_signed_request() {
+    use super::super::mock_http::{
+        MockHttpResponse, spawn_runtime_live_mock_http_server_until_drop, test_world_service_config,
+    };
+    use crate::world_service::{SUBMIT_PATH, WorldServicePayloadV1, authority};
+    use oasis7_client_api::world_service::{
+        AdmissionDurability, IntentOutcome, IntentResponse, SubmitIntentRequest,
+    };
+
+    let _guard = lock_test_llm_env();
+    let (public, private) = test_signer(5);
+    let request = signed_gameplay_action_request(
+        crate::viewer::GameplayActionRequest {
+            action_id: crate::viewer::ACTION_CLAIM_FIRST_AGENT.into(),
+            target_agent_id: crate::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.into(),
+            actor_agent_id: None,
+            player_id: "player-service".into(),
+            public_key: None,
+            auth: None,
+        },
+        19,
+        &public,
+        &private,
+    );
+    for mode in ["signed", "missing", "tampered"] {
+        let service = spawn_runtime_live_mock_http_server_until_drop(move |input| {
+            assert_eq!(input.path, SUBMIT_PATH);
+            let original: SubmitIntentRequest<WorldServicePayloadV1> =
+                serde_json::from_slice(&input.body).unwrap();
+            let mut response = authority::sign_service_response(
+                SUBMIT_PATH,
+                authority::request_digest(SUBMIT_PATH, &original).unwrap(),
+                IntentResponse {
+                    gameplay_submit_tick: (mode != "missing").then_some(907),
+                    terminal_recovery_authority: None,
+                    formal_profile: None,
+                    execution_evidence_scope: None,
+                    contract_version: 1,
+                    correlation: original.correlation,
+                    outcome: IntentOutcome::<serde_json::Value>::Received {
+                        durability: AdmissionDurability::Volatile,
+                    },
+                },
+                &test_signer(9).1,
+            )
+            .unwrap();
+            if mode == "tampered" {
+                response.payload.gameplay_submit_tick = Some(908);
+            }
+            MockHttpResponse {
+                status_code: 200,
+                body: serde_json::to_string(&response).unwrap(),
+            }
+        });
+        let mut server = ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(
+            WorldScenario::Minimal,
+        ))
+        .unwrap();
+        server.config.world_service =
+            Some(test_world_service_config(service.base_url(), "test-world"));
+        server
+            .session_policy
+            .register_session("player-service", &public)
+            .unwrap();
+        let result = server.handle_gameplay_action(request.clone());
+        if mode == "signed" {
+            let ack = result.unwrap();
+            assert_eq!(ack.submission_status.as_deref(), Some("received"));
+            assert_eq!(ack.accepted_at_tick, 907);
+            assert_ne!(ack.accepted_at_tick, server.world.state().time);
+        } else {
+            assert_eq!(result.unwrap_err().code, "world_service_outcome_unknown");
+        }
+        assert_eq!(server.pending_world_service_gameplay.len(), 1);
+        let (_, original) = &server.pending_world_service_gameplay[0];
+        let WorldServicePayloadV1::GameplayJson(bytes) = original else {
+            panic!("pending gameplay payload required");
+        };
+        assert_eq!(bytes, &serde_json::to_vec(&request).unwrap());
+        assert!(server.runtime_action_players.is_empty());
+    }
+}

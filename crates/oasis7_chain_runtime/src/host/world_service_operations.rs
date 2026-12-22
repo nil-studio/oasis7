@@ -199,10 +199,21 @@ pub(super) fn submit(
     } else {
         existing
     };
+    // Sign the same pin used to validate this submit, even for a replay.
+    // The historical receipt and its consensus digest must remain unchanged.
+    let gameplay_submit_tick = (matches!(
+        request.signed_payload,
+        WorldServicePayloadV1::GameplayJson(_)
+    ) && matches!(
+        status,
+        IntentOutcome::Received { .. } | IntentOutcome::Committed { .. }
+    ))
+    .then_some(pinned.world.state().time);
     service.signed(
         SUBMIT_PATH,
         &request,
         IntentResponse {
+            gameplay_submit_tick,
             terminal_recovery_authority: None,
             formal_profile: None,
             execution_evidence_scope: service.guarded.map(|_| {
@@ -273,6 +284,7 @@ fn lookup_with_mode(
         },
         &request,
         IntentResponse {
+            gameplay_submit_tick: None,
             terminal_recovery_authority,
             formal_profile: None,
             execution_evidence_scope: service.guarded.map(|_| {

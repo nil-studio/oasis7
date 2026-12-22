@@ -267,6 +267,7 @@ pub(super) fn canonical_fixture(recover_after_timeout: bool, key_format: Option<
                         .unwrap();
                     committed = Some(
                         serde_json::to_value(IntentResponse {
+                            gameplay_submit_tick: None,
                             terminal_recovery_authority: None,
                             formal_profile: None,
                             execution_evidence_scope: None,
@@ -280,6 +281,7 @@ pub(super) fn canonical_fixture(recover_after_timeout: bool, key_format: Option<
                         .unwrap(),
                     );
                     serde_json::to_value(IntentResponse::<Value> {
+                        gameplay_submit_tick: None,
                         terminal_recovery_authority: None,
                         formal_profile: None,
                         execution_evidence_scope: None,

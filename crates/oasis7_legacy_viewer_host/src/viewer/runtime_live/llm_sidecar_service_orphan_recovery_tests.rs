@@ -187,6 +187,7 @@ fn hosted_orphan_unavailable_original_reports_blocker_without_authorizing_replay
                 .test_orphan_phase("agent-a", "dispatch", Some(id.clone()));
         phase.submit = false;
         let response = IntentResponse {
+            gameplay_submit_tick: None,
             terminal_recovery_authority: None,
             formal_profile: None,
             execution_evidence_scope: None,
@@ -386,6 +387,7 @@ fn hosted_orphan_unknown_terminal_replays_same_signed_original_and_rejection_fen
         .correlation
         .clone();
     let response = |outcome| IntentResponse {
+        gameplay_submit_tick: None,
         terminal_recovery_authority: None,
         formal_profile: None,
         execution_evidence_scope: None,
@@ -513,6 +515,7 @@ fn hosted_orphan_failed_checkpoint_write_never_authorizes_undurable_submit() {
                     .find(|p| p.payload == original)
                     .unwrap();
                 let response = IntentResponse {
+                    gameplay_submit_tick: None,
                     terminal_recovery_authority: None,
                     formal_profile: None,
                     execution_evidence_scope: None,

@@ -72,6 +72,7 @@ fn current_journal_terminal_modes_events_and_receipt_fail_closed() {
         outcome: IntentOutcome::HistoryUnavailable,
         formal_profile: None,
         execution_evidence_scope: None,
+        gameplay_submit_tick: None,
         terminal_recovery_authority: Some(Box::new(proof)),
     };
     response.validate(&correlation()).unwrap();

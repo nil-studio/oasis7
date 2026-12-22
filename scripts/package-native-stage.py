@@ -12,7 +12,9 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def manifest(directory, repository, profile, target, platform, ops):
+def manifest(directory, repository, profile, target, platform, ops, server_mode):
+    require(server_mode == 'combined' or (platform == 'linux-x64' and server_mode == 'managed'),
+            'invalid native server mode')
     suffix = '.exe' if platform == 'windows-x64' else ''
     for name in ('oasis7_viewer_live', 'oasis7_viewer_live.exe'):
         retired = directory / 'bin' / name
@@ -43,13 +45,13 @@ def manifest(directory, repository, profile, target, platform, ops):
         hashes[name] = dict(sha256=digest.hexdigest(), mode=path.stat().st_mode & 0o777)
     return dict(schema=1, source=subprocess.check_output(
         ['git', '-C', repository, 'rev-parse', 'HEAD'], text=True).strip(),
-        profile=profile, target=target, platform=platform, ops=ops, files=hashes)
+        profile=profile, target=target, platform=platform, server_mode=server_mode, ops=ops, files=hashes)
 
 
 def main():
-    mode, directory, repository, profile, target, platform, ops = sys.argv[1:]
+    mode, directory, repository, profile, target, platform, ops, server_mode = sys.argv[1:]
     directory = Path(directory).absolute()
-    expected = manifest(directory, repository, profile, target, platform, ops == '1')
+    expected = manifest(directory, repository, profile, target, platform, ops == '1', server_mode)
     receipt = directory / 'native-build.json'
     if mode == 'write':
         receipt.write_text(json.dumps(expected, sort_keys=True) + '\n')

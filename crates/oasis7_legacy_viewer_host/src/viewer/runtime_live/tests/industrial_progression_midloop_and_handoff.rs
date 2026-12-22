@@ -375,6 +375,7 @@ fn service_gameplay_rejection_does_not_initialize_local_model() {
                 SUBMIT_PATH,
                 authority::request_digest(SUBMIT_PATH, &original).unwrap(),
                 IntentResponse::<serde_json::Value> {
+                    gameplay_submit_tick: None,
                     terminal_recovery_authority: None,
                     formal_profile: None,
                     execution_evidence_scope: None,

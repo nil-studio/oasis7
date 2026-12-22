@@ -66,6 +66,8 @@ class ViewerRuntimeBoundaryTests(unittest.TestCase):
         root, middle = "oasis7_viewer_runtime", "viewer_adapter"
         for backend, kind, target, optional in [
             ("oasis7_chain_runtime", None, None, True),
+            ("oasis7_game_client", None, 'cfg(windows)', True),
+            ("tungstenite", None, None, False),
             ("oasis7_runtime_host", "build", "cfg(windows)", False),
             ("oasis7_legacy_viewer_host", None, "cfg(target_arch = \"wasm32\")", True),
         ]:

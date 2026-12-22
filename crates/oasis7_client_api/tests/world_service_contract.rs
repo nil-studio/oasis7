@@ -147,6 +147,7 @@ fn capabilities_default_unavailable_and_unknown_version_fails() {
 #[test]
 fn missing_terminal_material_and_unknown_status_fail_deserialization() {
     let response = IntentResponse {
+        gameplay_submit_tick: None,
         terminal_recovery_authority: None,
         formal_profile: None,
         execution_evidence_scope: None,
@@ -178,6 +179,7 @@ fn missing_terminal_material_and_unknown_status_fail_deserialization() {
 #[test]
 fn correlation_digest_conflict_and_wrong_world_are_rejected() {
     let mut response = IntentResponse {
+        gameplay_submit_tick: None,
         terminal_recovery_authority: None,
         formal_profile: None,
         execution_evidence_scope: None,
@@ -540,6 +542,7 @@ fn describe_and_lookup_full_wire_samples_are_pinned() {
         "verified_subject":"key-a","operation_domain":"gameplay","nonce_scope":"player-key","request_id_or_nonce":"12"});
     assert_wire(&lookup, json!({"contract_version":1,"key":key}));
     let response = IntentResponse {
+        gameplay_submit_tick: None,
         terminal_recovery_authority: None,
         formal_profile: None,
         execution_evidence_scope: None,
@@ -690,6 +693,7 @@ fn every_operation_rejects_unsupported_request_and_response_versions() {
         // Submit and Lookup share the same response contract.
         assert_eq!(
             IntentResponse {
+                gameplay_submit_tick: None,
                 terminal_recovery_authority: None,
                 formal_profile: None,
                 execution_evidence_scope: None,
@@ -810,6 +814,7 @@ fn terminal_authority_rejects_nested_unknown_fields_without_changing_legacy_read
             outcome: outcome.clone(),
         };
         let boxed = IntentResponse {
+            gameplay_submit_tick: None,
             terminal_recovery_authority: terminal.cloned().map(Box::new),
             formal_profile: None,
             execution_evidence_scope: None,
@@ -872,3 +877,49 @@ mod terminal_current_contract;
 
 #[path = "support/world_service_progression_quote_contract.rs"]
 mod progression_quote_contract;
+
+#[test]
+fn gameplay_submit_clock_is_signed_and_distinct_from_commit_height() {
+    let private = hex::encode([7; 32]);
+    let public = sign_read_request("probe", (), &private)
+        .unwrap()
+        .subject_public_key;
+    let digest = request_digest(SUBMIT_PATH, &correlation()).unwrap();
+    let mut response = IntentResponse {
+        gameplay_submit_tick: Some(0),
+        terminal_recovery_authority: None,
+        formal_profile: None,
+        execution_evidence_scope: None,
+        contract_version: 1,
+        correlation: correlation(),
+        outcome: IntentOutcome::Received::<Value> {
+            durability: AdmissionDurability::Volatile,
+        },
+    };
+    response.validate(&correlation()).unwrap();
+    let signed =
+        sign_service_response(SUBMIT_PATH, digest.clone(), response.clone(), &private).unwrap();
+    verify_service_response(SUBMIT_PATH, &digest, &signed, &public).unwrap();
+    for tick in [Some(1), None] {
+        let mut changed = signed.clone();
+        changed.payload.gameplay_submit_tick = tick;
+        assert!(verify_service_response(SUBMIT_PATH, &digest, &changed, &public).is_err());
+    }
+    response.outcome = IntentOutcome::Committed {
+        commit: Box::new(commit(7)),
+        receipt: json!({"action_id": 2}),
+    };
+    response.gameplay_submit_tick = Some(87);
+    response.validate(&correlation()).unwrap();
+    response.outcome = IntentOutcome::Expired;
+    assert_eq!(
+        response.validate(&correlation()),
+        Err(ContractError("unexpected gameplay submit tick"))
+    );
+    response.outcome = IntentOutcome::Pending;
+    response.correlation.key.operation_domain = "agent_chat".into();
+    assert_eq!(
+        response.validate(&response.correlation),
+        Err(ContractError("unexpected gameplay submit tick"))
+    );
+}

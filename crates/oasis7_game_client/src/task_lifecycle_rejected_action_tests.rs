@@ -16,6 +16,7 @@ fn committed_reply_with_commit(
     receipt: Value,
 ) -> IntentResponse<Value> {
     IntentResponse::<Value> {
+        gameplay_submit_tick: None,
         terminal_recovery_authority: None,
         formal_profile: None,
         execution_evidence_scope: None,
@@ -47,6 +48,7 @@ fn status_reply(
     outcome: IntentOutcome<Value>,
 ) -> IntentResponse<Value> {
     IntentResponse::<Value> {
+        gameplay_submit_tick: None,
         terminal_recovery_authority: None,
         formal_profile: None,
         execution_evidence_scope: None,

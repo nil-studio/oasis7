@@ -9,6 +9,7 @@ WEB_LAUNCHER_DIST=""
 OUT_DIR=""
 PROFILE="packaging"
 CANONICAL_ONLY=0
+WEB_MODE_ARGS=()
 
 usage() {
   cat <<'USAGE'
@@ -30,6 +31,7 @@ Options:
                          required: prebuilt launcher web dist directory
   --out-dir <path>       required: output root for prepared bundle directory
   --profile <name>       cargo profile: packaging|dev (default: packaging)
+  --with-viewer-host     include external service and diagnostic support on Linux
   --canonical-only       stage canonical Viewer files without legacy aliases
   -h, --help             show this help
 USAGE
@@ -60,6 +62,10 @@ while [[ $# -gt 0 ]]; do
     --profile)
       PROFILE="${2:-}"
       shift 2
+      ;;
+    --with-viewer-host)
+      WEB_MODE_ARGS+=(--with-viewer-host)
+      shift
       ;;
     --canonical-only)
       [[ "$CANONICAL_ONLY" == 0 ]] || { echo "error: duplicate --canonical-only" >&2; exit 2; }
@@ -128,7 +134,6 @@ OPS_ARCHIVE="${OUT_DIR}/oasis7-${PLATFORM}-ops-tools.tar.gz"
 rm -rf "${BUNDLE_DIR}" "${OPS_BUNDLE_DIR}" "${OPS_ARCHIVE}"
 mkdir -p "${OUT_DIR}"
 
-WEB_MODE_ARGS=()
 if [[ "$CANONICAL_ONLY" == 1 ]]; then WEB_MODE_ARGS+=(--canonical-only); fi
 "${ROOT_DIR}/scripts/build-game-launcher-bundle.sh" \
   --out-dir "${BUNDLE_DIR}" \

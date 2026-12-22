@@ -16,6 +16,12 @@ fn shipping_cli_requires_explicit_continue_request_and_refuses_new_outbox() {
     assert!(help.status.success());
     assert!(String::from_utf8_lossy(&help.stdout).contains("orthogonal-continue --request"));
 
+    assert!(String::from_utf8_lossy(&help.stdout).contains("orthogonal-view --request"));
+    let missing_view = command().arg("orthogonal-view").output().unwrap();
+    assert!(!missing_view.status.success());
+    assert!(missing_view.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&missing_view.stderr).contains("orthogonal-view --request"));
+
     let missing = command().arg("orthogonal-continue").output().unwrap();
     assert!(!missing.status.success());
     assert!(missing.stdout.is_empty());

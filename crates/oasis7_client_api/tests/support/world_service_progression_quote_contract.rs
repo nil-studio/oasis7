@@ -363,6 +363,7 @@ fn rejected_outcome_rejection_code_wire_compatibility_and_anti_oracle_allowlist(
         .subject_public_key;
     for &code in INTENT_REJECTION_CODE_ALLOWLIST {
         let with_code = IntentResponse::<Value> {
+            gameplay_submit_tick: None,
             terminal_recovery_authority: None,
             formal_profile: None,
             execution_evidence_scope: None,
@@ -390,6 +391,7 @@ fn rejected_outcome_rejection_code_wire_compatibility_and_anti_oracle_allowlist(
     }
 
     let oracle_leak = IntentResponse::<Value> {
+        gameplay_submit_tick: None,
         terminal_recovery_authority: None,
         formal_profile: None,
         execution_evidence_scope: None,

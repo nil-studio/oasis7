@@ -30,7 +30,7 @@ export async function localConfig(enroll = false) {
     || location.pathname !== "/" || location.search || location.hash || navigator.serviceWorker?.controller) fail();
   const response = await fetch("/local-config.json", {
     credentials: "omit", redirect: "error", cache: "no-store", mode: "same-origin", signal: AbortSignal.timeout(5000),
-  });
+  }).catch(() => { throw Object.assign(new Error("local gateway unreachable"), { code: "read_unavailable" }); });
   const size = Number(response.headers.get("content-length"));
   if (response.status !== 200 || !Number.isInteger(size) || size < 1 || size > 4096
     || response.headers.has("content-encoding")) fail();

@@ -34,6 +34,9 @@ oasis7_observability = { path = "../oasis7_observability" }
 oasis7_runtime_host = { path = "../oasis7_runtime_host" }
 libc = "0.2"
 tracing = "0.1"
+serde_ignored = "0.1"
+tungstenite = "0.30.0"
+url = "2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.4", features = ["wasm_js"] }
@@ -53,11 +56,9 @@ test_tier_full = [
 
 [dev-dependencies]
 oasis7_viewer_codec = { path = "../oasis7_viewer_codec", default-features = false }
-url = "2"
 toml = "1.1.6"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-tungstenite = "0.30.0"
 oasis7_runtime_host = { path = "../oasis7_runtime_host", features = ["test_tier_required"] }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
 oasis7_simulator = { path = "../oasis7_simulator", features = ["test_tier_required"] }

@@ -110,19 +110,22 @@ else
   ABS_BUNDLE_DIR="$BUNDLE_DIR"
 fi
 
+BUNDLE_SERVER_MODE="$(bundle_playtest_server_mode)"
+BUNDLE_SERVER_ARGS=()
+if [[ "$BUNDLE_SERVER_MODE" == combined ]]; then BUNDLE_SERVER_ARGS+=(--with-viewer-host); fi
 BUNDLE_REBUILD_REASON=""
 if [[ "$REBUILD" == "1" ]]; then
   BUNDLE_REBUILD_REASON="forced by --rebuild"
 elif [[ ! -x "$ABS_BUNDLE_DIR/run-game.sh" ]]; then
   BUNDLE_REBUILD_REASON="bundle missing run-game.sh"
-elif ! freshness_note=$(bundle_check_freshness "$ROOT_DIR" "$ABS_BUNDLE_DIR" "$PROFILE" native 2>&1); then
+elif ! freshness_note=$(bundle_check_freshness "$ROOT_DIR" "$ABS_BUNDLE_DIR" "$PROFILE" native "$BUNDLE_SERVER_MODE" 2>&1); then
   echo "info: stale producer bundle detected: $freshness_note"
   BUNDLE_REBUILD_REASON="workspace drift detected"
 fi
 
 if [[ -n "$BUNDLE_REBUILD_REASON" ]]; then
   echo "info: preparing producer playtest bundle at $ABS_BUNDLE_DIR (profile=$PROFILE, reason=$BUNDLE_REBUILD_REASON)"
-  ./scripts/build-game-launcher-bundle.sh --profile "$PROFILE" --out-dir "$ABS_BUNDLE_DIR"
+  ./scripts/build-game-launcher-bundle.sh "${BUNDLE_SERVER_ARGS[@]}" --profile "$PROFILE" --out-dir "$ABS_BUNDLE_DIR"
 else
   echo "info: reusing existing producer playtest bundle at $ABS_BUNDLE_DIR"
 fi

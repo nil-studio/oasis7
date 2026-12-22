@@ -86,7 +86,7 @@ BUNDLE_BINARY
 done
 target=x86_64-unknown-linux-gnu
 generated="$TMP_DIR/generated-bundle"
-python3 "$ROOT_DIR/scripts/package-native-stage.py" write "$native_stage" "$ROOT_DIR" packaging "$target" linux-x64 0
+python3 "$ROOT_DIR/scripts/package-native-stage.py" write "$native_stage" "$ROOT_DIR" packaging "$target" linux-x64 0 managed
 "$ROOT_DIR/scripts/build-game-launcher-bundle.sh" \
   --profile packaging --target-triple "$target" --out-dir "$generated" \
   --native-binaries "$native_stage" --canonical-only \

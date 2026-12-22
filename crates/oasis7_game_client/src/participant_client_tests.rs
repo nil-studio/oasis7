@@ -273,6 +273,7 @@ fn lost_commit_reply_restarts_with_same_business_original_and_fresh_admission() 
                     IntentOutcome::Unknown
                 };
                 let response = IntentResponse {
+                    gameplay_submit_tick: None,
                     terminal_recovery_authority: None,
                     contract_version: 1,
                     formal_profile: None,
@@ -462,6 +463,7 @@ pub(super) fn history_server(
                     LOOKUP_PATH,
                     ws::request_digest(LOOKUP_PATH, &lookup).unwrap(),
                     IntentResponse {
+                        gameplay_submit_tick: None,
                         terminal_recovery_authority: None,
                         contract_version: 1,
                         formal_profile: None,

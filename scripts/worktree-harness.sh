@@ -576,10 +576,13 @@ PY
 )"
 
     if [[ "$BOOT_MODE" == "bundle" ]]; then
+      BUNDLE_SERVER_MODE="$(bundle_playtest_server_mode)"
+      BUNDLE_SERVER_ARGS=()
+      if [[ "$BUNDLE_SERVER_MODE" == combined ]]; then BUNDLE_SERVER_ARGS+=(--with-viewer-host); fi
       wh_state_phase "$STATE_FILE" "building_bundle" "checking worktree-local bundle freshness" "$STARTUP_DEADLINE_MS"
-      if [[ ! -x "$BUNDLE_DIR/run-game.sh" ]] || ! bundle_check_freshness "$ROOT_DIR" "$BUNDLE_DIR" dev native >/dev/null 2>&1; then
+      if [[ ! -x "$BUNDLE_DIR/run-game.sh" ]] || ! bundle_check_freshness "$ROOT_DIR" "$BUNDLE_DIR" dev native "$BUNDLE_SERVER_MODE" >/dev/null 2>&1; then
         wh_state_progress "$STATE_FILE" "building fresh worktree-local launcher bundle" "0"
-        if wh_run_with_deadline "$STARTUP_DEADLINE_MS" ./scripts/build-game-launcher-bundle.sh --profile dev --out-dir "$BUNDLE_DIR" >>"$STARTUP_LOG" 2>&1; then
+        if wh_run_with_deadline "$STARTUP_DEADLINE_MS" ./scripts/build-game-launcher-bundle.sh "${BUNDLE_SERVER_ARGS[@]}" --profile dev --out-dir "$BUNDLE_DIR" >>"$STARTUP_LOG" 2>&1; then
           :
         else
           build_rc=$?

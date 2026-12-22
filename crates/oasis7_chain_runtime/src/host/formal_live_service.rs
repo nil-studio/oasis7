@@ -1031,6 +1031,11 @@ impl FormalLiveService {
             }
         }
         Ok(IntentResponse {
+            gameplay_submit_tick: matches!(
+                request.signed_payload,
+                WorldServicePayloadV1::GameplayJson(_)
+            )
+            .then_some(cut.world.state().time),
             terminal_recovery_authority: None,
             formal_profile: Some(FormalReadProfileV1::controlled()),
             execution_evidence_scope: None,

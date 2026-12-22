@@ -353,6 +353,7 @@ mod native_capability_tests {
     #[test]
     fn rejected_intent_response_serializes_rejection_code_cleanly() {
         let response = IntentResponse::<Value> {
+            gameplay_submit_tick: None,
             terminal_recovery_authority: None,
             formal_profile: None,
             execution_evidence_scope: None,

@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 
+# Select the native build variant for a playtest. A combined server also
+# supports the managed profile, but an external/diagnostic launch requires it.
+bundle_playtest_server_mode() {
+  if [[ "$(uname -s)" == Linux && ( -n "${OASIS7_LOCAL_WORLD_DIR:-}" || -n "${OASIS7_LOCAL_NODE_CONFIG:-}" ) ]]; then
+    printf '%s\n' managed
+  else
+    printf '%s\n' combined
+  fi
+}
+
 bundle_manifest_filename() {
   printf '%s\n' '.oasis7-bundle-manifest.json'
 }
@@ -96,6 +106,8 @@ base_scope = [
     "crates/pixel_world_bridge/src",
     "crates/oasis7_viewer/software_safe_src",
     "crates/oasis7_viewer/favicon.ico",
+    "scripts/build-game-launcher-bundle.sh",
+    "scripts/package-provision-local-gateway.py",
     "scripts/copy-viewer-web-dist.sh",
     "scripts/viewer-web-dist-contract.sh",
     "scripts/service-readback",
@@ -261,7 +273,7 @@ bundle_write_manifest() {
   local metadata_json manifest_path
   metadata_json=$(bundle_source_metadata_json "$repo_root")
   manifest_path=$(bundle_manifest_path "$bundle_dir")
-  python3 - "$metadata_json" "$bundle_dir" "$manifest_path" "$build_profile" "$target_triple" <<'PY'
+  python3 - "$metadata_json" "$bundle_dir" "$manifest_path" "$build_profile" "$target_triple" "${5:-}" <<'PY'
 from __future__ import annotations
 
 import hashlib
@@ -335,6 +347,8 @@ manifest = {
         "pixelWorldWebgl2BindgenWasmSha256": pixel_world_webgl2_bindgen_wasm_sha256,
     },
 }
+if sys.argv[6]:
+    manifest["serverMode"] = sys.argv[6]
 if build_profile:
     manifest["buildProfile"] = build_profile
 if target_triple:
@@ -355,7 +369,7 @@ bundle_check_freshness() {
     return 1
   fi
   current_json=$(bundle_source_metadata_json "$repo_root")
-  python3 - "$manifest_path" "$current_json" "$requested_profile" "$requested_target_triple" <<'PY'
+  python3 - "$manifest_path" "$current_json" "$requested_profile" "$requested_target_triple" "${5:-}" <<'PY'
 from __future__ import annotations
 
 import hashlib
@@ -390,6 +404,8 @@ if requested_target_triple and manifest.get("targetTriple") != requested_target_
         "bundle target drift "
         f"(bundle={manifest.get('targetTriple')}, requested={requested_target_triple})"
     )
+if sys.argv[5] and manifest.get("serverMode") != sys.argv[5]:
+    errors.append(f"bundle server mode drift (bundle={manifest.get('serverMode')}, requested={sys.argv[5]})")
 assets = manifest.get("assets") or {}
 for name, expected in {
     "browserGameClientJsPath": "web/browser-game-client/oasis7_browser_game_client.js",

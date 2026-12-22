@@ -735,6 +735,7 @@ fn self_goal_blocks_when_unsettled_operation_store_write_original_exists() {
                     panic!("expected lookup for OperationStore write original");
                 };
                 let intent_resp: IntentResponse<Value> = IntentResponse {
+                    gameplay_submit_tick: None,
                     terminal_recovery_authority: None,
                     formal_profile: None,
                     execution_evidence_scope: None,
@@ -884,6 +885,7 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
                             IntentOutcome::Unknown
                         };
                         let intent_resp: IntentResponse<Value> = IntentResponse {
+                            gameplay_submit_tick: None,
                             terminal_recovery_authority: None,
                             formal_profile: None,
                             execution_evidence_scope: None,
@@ -948,6 +950,7 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
                         )
                         .unwrap();
                         let intent_resp: IntentResponse<Value> = IntentResponse {
+                            gameplay_submit_tick: None,
                             terminal_recovery_authority: None,
                             formal_profile: None,
                             execution_evidence_scope: None,

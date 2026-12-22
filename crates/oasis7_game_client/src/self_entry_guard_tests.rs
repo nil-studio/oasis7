@@ -213,6 +213,7 @@ fn self_goal_blocks_when_committed_prefix_context_ready_has_no_settled_action_or
                     panic!("expected lookup for TaskProviderPrefix");
                 };
                 let intent_resp: IntentResponse<Value> = IntentResponse {
+                    gameplay_submit_tick: None,
                     terminal_recovery_authority: None,
                     formal_profile: None,
                     execution_evidence_scope: None,
@@ -805,6 +806,7 @@ fn verify_zero_unsettled_originals_allows_committed_prefix_settled_by_rejected_c
                     other => panic!("unexpected payload: {other:?}"),
                 };
                 let intent_resp: IntentResponse<Value> = IntentResponse {
+                    gameplay_submit_tick: None,
                     terminal_recovery_authority: None,
                     formal_profile: None,
                     execution_evidence_scope: None,

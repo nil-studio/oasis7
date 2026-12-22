@@ -369,6 +369,7 @@ fn current_journal_orphan_advances_without_manufacturing_a_historical_commit() {
         .apply_hosted_orphan_response(
             phase,
             AgentServiceIoResponse::Intent(IntentResponse {
+                gameplay_submit_tick: None,
                 terminal_recovery_authority: Some(Box::new(proof.clone())),
                 formal_profile: None,
                 execution_evidence_scope: None,

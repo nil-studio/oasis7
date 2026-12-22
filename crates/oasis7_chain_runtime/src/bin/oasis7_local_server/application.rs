@@ -5,11 +5,11 @@ use std::thread;
 use crate::world_service_bootstrap::{GameReader, Service, ServiceOptions, parse_socket_addr};
 use crate::{MajorWorldEventVisibilityPermission, resolve_trace_session_id};
 use oasis7_chain_runtime::LocalServerError;
-use oasis7_game_client::viewer_web_bridge::{ViewerWebBridge, ViewerWebBridgeConfig};
 use oasis7_legacy_viewer_host::viewer::{
     ViewerLiveDecisionMode, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
     ViewerRuntimeLiveServerError,
 };
+use oasis7_legacy_viewer_host::viewer_web_bridge::{ViewerWebBridge, ViewerWebBridgeConfig};
 use oasis7_observability::init_tracing;
 use oasis7_runtime::ProviderBackedBootstrapAuthorityV1;
 use oasis7_simulator::WorldScenario;

@@ -397,6 +397,7 @@ fn runtime_collect_data_service_submit_keeps_own_pending_result_and_canonical_ac
                 admission_error: None,
                 feedback_origin,
                 outcome: Ok(SubmitObservation::Response(Box::new(IntentResponse {
+                    gameplay_submit_tick: Some(731),
                     terminal_recovery_authority: None,
                     formal_profile: None,
                     execution_evidence_scope: None,
@@ -425,6 +426,9 @@ fn runtime_collect_data_service_submit_keeps_own_pending_result_and_canonical_ac
             }
         );
         assert_ne!(ack.target_agent_id, "stale-local-agent");
+        assert_ne!(server.world.state().time, 731);
+        assert_eq!(ack.accepted_at_tick, 731);
+        assert_eq!(ack.submission_status.as_deref(), Some("pending"));
         assert!(
             session.gameplay_feedback_owner.is_none(),
             "replayable submit alone cannot authorize historical reads"
@@ -493,6 +497,7 @@ fn runtime_collect_data_service_submit_keeps_own_pending_result_and_canonical_ac
                     admission_error: None,
                     feedback_origin,
                     outcome: Ok(SubmitObservation::Response(Box::new(IntentResponse {
+                        gameplay_submit_tick: Some(731),
                         terminal_recovery_authority: None,
                         formal_profile: None,
                         execution_evidence_scope: None,

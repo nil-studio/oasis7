@@ -10,6 +10,9 @@ mkdir -p "$TMP/repo/scripts" "$TMP/repo/crates/oasis7_proto/src" "$TMP/cache/deb
 cp "$ROOT/scripts/"{build-game-launcher-bundle.sh,bundle-freshness-lib.sh,validate-release-platform-entrypoints.sh,package-native-stage.py,package-provision-local-gateway.py} "$TMP/repo/scripts/"
 printf 'pub const VIEWER_PROTOCOL_VERSION: u32 = 1;\n' >"$TMP/repo/crates/oasis7_proto/src/viewer.rs"
 printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' >"$TMP/web/index.html"
+mkdir -p "$TMP/web/browser-game-client"
+printf 'client\n' > "$TMP/web/browser-game-client/oasis7_browser_game_client.js"
+printf 'wasm\n' > "$TMP/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
 printf 'export const viewer = true;\n' >"$TMP/web/viewer.js"
 printf 'import "./viewer.js";\n' >"$TMP/web/software_safe.js"
 printf '<!doctype html>\n' >"$TMP/launcher/index.html"
@@ -56,6 +59,23 @@ TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-ga
   --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
   --out-dir "$TMP/native" --native-only >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
 test -f "$TMP/native/native-build.json"
+if grep -Fq 'legacy-viewer-host' "$TMP/calls"; then
+  echo "Linux managed build enabled the Viewer host" >&2; exit 1
+fi
+TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/combined-calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+  --out-dir "$TMP/combined" --native-only --with-viewer-host >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
+grep -Fq -- '--features oasis7_chain_runtime/legacy-viewer-host' "$TMP/combined-calls"
+for mode in native combined; do
+  opposite=()
+  if [[ "$mode" == native ]]; then opposite+=(--with-viewer-host); fi
+  if TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+    --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+    --native-binaries "$TMP/$mode" --out-dir "$TMP/rejected-mode" --web-dist "$TMP/web" "${opposite[@]}" >"$TMP/log" 2>&1; then
+    echo "native build reused across incompatible server modes" >&2; exit 1
+  fi
+  grep -Fq 'native build identity or bytes mismatch' "$TMP/log"
+done
 test ! -f "$TMP/native/web/index.html"
 test ! -e "$TMP/native/bin/oasis7_viewer_live"
 cp "$TMP/calls" "$TMP/calls-before"
@@ -64,7 +84,26 @@ TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-ga
   --native-binaries "$TMP/native" --out-dir "$TMP/assembled" \
   --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
 cmp "$TMP/calls-before" "$TMP/calls"
+source "$TMP/repo/scripts/bundle-freshness-lib.sh"
+bundle_check_freshness "$TMP/repo" "$TMP/assembled" dev x86_64-unknown-linux-gnu managed
+if bundle_check_freshness "$TMP/repo" "$TMP/assembled" dev x86_64-unknown-linux-gnu combined >"$TMP/fresh.log"; then
+  echo 'managed bundle reused for external service' >&2; exit 1
+fi
+grep -Fq 'server mode drift' "$TMP/fresh.log"
+if [[ "$(uname -s)" == Linux ]]; then
+  [[ "$(OASIS7_LOCAL_WORLD_DIR=/tmp/world bundle_playtest_server_mode)" == managed ]]
+  [[ "$(OASIS7_LOCAL_WORLD_DIR= OASIS7_LOCAL_NODE_CONFIG= bundle_playtest_server_mode)" == combined ]]
+fi
 cmp "$TMP/native/bin/oasis7_local_server" "$TMP/assembled/bin/oasis7_local_server"
+cmp "$TMP/native/bin/provision-local-gateway.py" "$TMP/assembled/bin/provision-local-gateway.py"
+mv "$TMP/web/browser-game-client/oasis7_browser_game_client_bg.wasm" "$TMP/saved.wasm"
+if TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
+  --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
+  --native-binaries "$TMP/native" --out-dir "$TMP/missing-client" --web-dist "$TMP/web" >"$TMP/log" 2>&1; then
+  echo "managed bundle accepted absent browser protocol" >&2; exit 1
+fi
+grep -Fq 'managed gateway needs a regular browser client asset' "$TMP/log"
+mv "$TMP/saved.wasm" "$TMP/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
 test ! -e "$TMP/assembled/bin/oasis7_viewer_live"
 # Existing verified native stage can assemble a canonical-only Viewer without
 # rebuilding native binaries; a compat alias in prebuilt input must fail.

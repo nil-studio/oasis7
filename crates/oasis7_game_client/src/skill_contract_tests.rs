@@ -519,6 +519,7 @@ fn fixed_sequence_lock_free_observe_long_think_late_context_act_bounded_wait_and
                         other => panic!("unexpected submitted payload: {other:?}"),
                     }
                     let reply = IntentResponse::<Value> {
+                        gameplay_submit_tick: None,
                         terminal_recovery_authority: None,
                         formal_profile: None,
                         execution_evidence_scope: None,
@@ -576,6 +577,7 @@ fn fixed_sequence_lock_free_observe_long_think_late_context_act_bounded_wait_and
                         )
                         .unwrap();
                     let reply = IntentResponse::<Value> {
+                        gameplay_submit_tick: None,
                         terminal_recovery_authority: None,
                         formal_profile: None,
                         execution_evidence_scope: None,

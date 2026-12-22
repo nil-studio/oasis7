@@ -387,6 +387,11 @@ pub enum IntentOutcome<T> {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IntentResponse<T> {
+    /// Logical time of the authoritative snapshot used to admit this gameplay
+    /// Submit (including an exact replay). Not the original enqueue time, a
+    /// commit position, or evidence of execution. Lookup never supplies it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gameplay_submit_tick: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_recovery_authority: Option<Box<TerminalRecoveryAuthorityV1>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -404,6 +409,21 @@ impl<T> IntentResponse<T> {
         expected.validate()?;
         if &self.correlation != expected {
             return Err(ContractError("request correlation conflict"));
+        }
+        if self.gameplay_submit_tick.is_some()
+            && (self.terminal_recovery_authority.is_some()
+                || !matches!(
+                    self.correlation.key.operation_domain.as_str(),
+                    "gameplay" | "collect_data"
+                )
+                || !matches!(
+                    self.outcome,
+                    IntentOutcome::Received { .. }
+                        | IntentOutcome::Pending
+                        | IntentOutcome::Committed { .. }
+                ))
+        {
+            return Err(ContractError("unexpected gameplay submit tick"));
         }
         if let Some(proof) = &self.terminal_recovery_authority {
             if self.formal_profile.is_some()

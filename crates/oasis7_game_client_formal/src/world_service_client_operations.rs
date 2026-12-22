@@ -158,6 +158,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
                 let outcome = outcome.into_lookup_reply();
                 return Ok(IntentResponse {
                     formal_profile: Some(FormalReadProfileV1::controlled()),
+                    gameplay_submit_tick: None,
                     terminal_recovery_authority: None,
                     execution_evidence_scope: None,
                     contract_version: WORLD_SERVICE_CONTRACT_VERSION,
@@ -177,6 +178,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
         // callers can distinguish an unavailable lookup from that bounded
         // history continuation case.
         Ok(IntentResponse {
+            gameplay_submit_tick: None,
             terminal_recovery_authority: None,
             formal_profile: Some(FormalReadProfileV1::controlled()),
 

@@ -1,4 +1,4 @@
-use super::super::protocol::{CollectDataCommand, GameplayActionError};
+use super::super::protocol::{CollectDataCommand, GameplayActionAck, GameplayActionError};
 use super::chain_link::PreparedChainLinkedRuntimeUpdate;
 use super::*;
 use crate::world_service::client::{
@@ -231,6 +231,47 @@ fn trace_world_service_coherence_failure(
     );
 }
 
+#[derive(Debug)]
+pub(super) struct WorldServiceGameplaySubmission {
+    runtime_action_id: u64,
+    consensus_action_payload_hash: Option<String>,
+    status: &'static str,
+    accepted_at_tick: u64,
+}
+
+impl WorldServiceGameplaySubmission {
+    pub(super) fn into_ack(
+        self,
+        server: &mut ViewerRuntimeLiveServer,
+        player_id: String,
+        action_id: String,
+        target_agent_id: String,
+    ) -> GameplayActionAck {
+        if self.runtime_action_id != 0 {
+            server
+                .runtime_action_players
+                .insert(self.runtime_action_id, player_id.clone());
+        }
+        GameplayActionAck {
+            submission_status: Some(self.status.into()),
+            consensus_action_payload_hash: self.consensus_action_payload_hash,
+            action_id,
+            target_agent_id,
+            player_id,
+            runtime_action_id: self.runtime_action_id,
+            accepted_at_tick: self.accepted_at_tick,
+            message: Some(
+                if self.status == "committed" {
+                    "original request already committed; inspect the receipt for effects"
+                } else {
+                    "received by world service; await committed outcome"
+                }
+                .into(),
+            ),
+        }
+    }
+}
+
 pub(super) struct PreparedWorldServiceSubmission {
     pub(super) correlation: oasis7_client_api::world_service::RequestCorrelation,
     pub(super) outcome:
@@ -364,7 +405,7 @@ impl ViewerRuntimeLiveServer {
     pub(super) fn submit_world_service_gameplay<T: serde::Serialize>(
         &mut self,
         original: &T,
-    ) -> Result<(u64, Option<String>, &'static str), GameplayActionError> {
+    ) -> Result<WorldServiceGameplaySubmission, GameplayActionError> {
         use oasis7_client_api::world_service::{
             IntentOutcome, SubmitIntentRequest, SubmitObservation,
         };
@@ -419,77 +460,104 @@ impl ViewerRuntimeLiveServer {
                 })
                 .map_err(|e| error("world_service_unavailable", e.to_string()))?
         };
-        match outcome {
-            SubmitObservation::OutcomeUnknown(_) => {
+        // Both paths use the authenticated Submit client. Check the original
+        // binding once more after a prepared reply crosses the Viewer lock.
+        let observed = match outcome {
+            SubmitObservation::Response(response) if response.validate(&correlation).is_ok() => {
+                (response.outcome, response.gameplay_submit_tick)
+            }
+            _ => (IntentOutcome::Unknown, None),
+        };
+        match observed {
+            (IntentOutcome::Rejected { .. } | IntentOutcome::Expired, _) => Err(error(
+                "world_service_intent_rejected",
+                "world service rejected or expired the original request".into(),
+            )),
+            (IntentOutcome::Committed { receipt, .. }, Some(accepted_at_tick)) => {
+                let Some(action_id) = receipt
+                    .get("action_id")
+                    .and_then(serde_json::Value::as_u64)
+                    .filter(|id| *id != 0)
+                else {
+                    self.pending_gameplay_feedback_origin(&correlation, origin);
+                    self.remember_pending_world_service_gameplay(correlation, payload);
+                    return Err(error(
+                        "world_service_invalid_receipt",
+                        "receipt has no action reference".into(),
+                    ));
+                };
+                let payload_hash = receipt
+                    .get("consensus_action_payload_hash")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned);
+                if let Some(origin) = origin {
+                    self.set_request_gameplay_feedback(
+                        origin,
+                        Self::make_player_gameplay_feedback(
+                            "world_service_intent",
+                            "committed",
+                            "original signed request has an authenticated canonical disposition",
+                            None,
+                            None,
+                            None,
+                            Some(
+                                "inspect the committed view and receipt for actual effects".into(),
+                            ),
+                            0,
+                            0,
+                        ),
+                    );
+                }
+                Ok(WorldServiceGameplaySubmission {
+                    runtime_action_id: action_id,
+                    consensus_action_payload_hash: payload_hash,
+                    accepted_at_tick,
+                    status: "committed",
+                })
+            }
+            (
+                outcome @ (IntentOutcome::Received { .. } | IntentOutcome::Pending),
+                Some(accepted_at_tick),
+            ) => {
+                let status = if matches!(outcome, IntentOutcome::Received { .. }) {
+                    "received"
+                } else {
+                    "pending"
+                };
+                if let Some(origin) = origin.clone() {
+                    self.set_request_gameplay_feedback(
+                        origin,
+                        Self::make_player_gameplay_feedback(
+                            "world_service_intent",
+                            status,
+                            "intent received; no committed world effect yet",
+                            None,
+                            None,
+                            None,
+                            Some("wait for the original request outcome".into()),
+                            0,
+                            0,
+                        ),
+                    );
+                }
                 self.pending_gameplay_feedback_origin(&correlation, origin);
                 self.remember_pending_world_service_gameplay(correlation, payload);
-                Err(error("world_service_outcome_unknown",
-                    "submission outcome unknown; query the original signed request, do not replace its nonce".into()))
+                // Legacy ACK has a scalar action ID; zero denotes no
+                // committed action reference, never execution success.
+                Ok(WorldServiceGameplaySubmission {
+                    runtime_action_id: 0,
+                    consensus_action_payload_hash: None,
+                    accepted_at_tick,
+                    status,
+                })
             }
-            SubmitObservation::Response(response) => match response.outcome {
-                IntentOutcome::Committed { receipt, .. } => {
-                    let action_id = receipt
-                        .get("action_id")
-                        .and_then(serde_json::Value::as_u64)
-                        .ok_or_else(|| {
-                            error(
-                                "world_service_invalid_receipt",
-                                "receipt has no action reference".into(),
-                            )
-                        })?;
-                    let payload_hash = receipt
-                        .get("consensus_action_payload_hash")
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_owned);
-                    if let Some(origin) = origin {
-                        self.set_request_gameplay_feedback(origin, Self::make_player_gameplay_feedback(
-                            "world_service_intent", "committed",
-                            "original signed request has an authenticated canonical disposition",
-                            None, None, None,
-                            Some("inspect the committed view and receipt for actual effects".into()),
-                            0, 0,
-                        ));
-                    }
-                    Ok((action_id, payload_hash, "committed"))
-                }
-                outcome @ (IntentOutcome::Received { .. } | IntentOutcome::Pending) => {
-                    let status = if matches!(outcome, IntentOutcome::Received { .. }) {
-                        "received"
-                    } else {
-                        "pending"
-                    };
-                    if let Some(origin) = origin.clone() {
-                        self.set_request_gameplay_feedback(
-                            origin,
-                            Self::make_player_gameplay_feedback(
-                                "world_service_intent",
-                                status,
-                                "intent received; no committed world effect yet",
-                                None,
-                                None,
-                                None,
-                                Some("wait for the original request outcome".into()),
-                                0,
-                                0,
-                            ),
-                        );
-                    }
-                    self.pending_gameplay_feedback_origin(&correlation, origin);
-                    self.remember_pending_world_service_gameplay(correlation, payload);
-                    // Legacy ACK has a scalar action ID; zero denotes no
-                    // committed action reference, never execution success.
-                    Ok((0, None, status))
-                }
-                IntentOutcome::Unknown | IntentOutcome::HistoryUnavailable => {
-                    self.pending_gameplay_feedback_origin(&correlation, origin);
-                    self.remember_pending_world_service_gameplay(correlation, payload);
-                    Err(error("world_service_outcome_unknown", "original request outcome is unavailable; retain its signed correlation for reconciliation".into()))
-                }
-                IntentOutcome::Rejected { .. } | IntentOutcome::Expired => Err(error(
-                    "world_service_intent_rejected",
-                    "world service rejected or expired the original request".into(),
-                )),
-            },
+            // A missing signed tick cannot be filled with the Viewer clock.
+            // Keep the original for lookup even if the request already committed.
+            _ => {
+                self.pending_gameplay_feedback_origin(&correlation, origin);
+                self.remember_pending_world_service_gameplay(correlation, payload);
+                Err(error("world_service_outcome_unknown", "original request outcome is unavailable; retain its signed correlation for reconciliation".into()))
+            }
         }
     }
 }

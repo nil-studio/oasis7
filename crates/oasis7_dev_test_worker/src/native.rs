@@ -253,6 +253,7 @@ mod intent_tests {
             payload_digest: "digest".into(),
         };
         let payload = IntentResponse::<Value> {
+            gameplay_submit_tick: None,
             terminal_recovery_authority: None,
             formal_profile: None,
             execution_evidence_scope: None,

@@ -25,13 +25,17 @@ export function submitFirstBrowserOperation(signal, binding, operation) {
   return withBrowserOutbox(signal, binding, operation);
 }
 
+export function inspectBrowserResources(signal, binding) {
+  return withBrowserOutbox(signal, binding, "view");
+}
+
 // Only the Launcher-injected, pinned world is eligible. No query parameters,
 // local settings, endpoint discovery or fallback to the Viewer command socket.
 async function withBrowserOutbox(signal, binding, operation = "continue") {
   const pins = viewerRuntimeConfig().orthogonalContinue;
   if (!pins || !globalThis.isSecureContext) throw new Error("Continue unavailable");
-  const first = operation !== "continue";
-  if (first && (!binding?.agentId || !binding.accountId || !binding.ownerKey
+  const bound = operation !== "continue";
+  if (bound && (!binding?.agentId || !binding.accountId || !binding.ownerKey
     || pins.world.world_id !== binding.config?.world?.world_id
     || pins.world.genesis_digest !== binding.config.world.genesis_digest
     || pins.servicePublicKey !== binding.config.servicePublicKey)) reject("binding_changed");
@@ -51,7 +55,7 @@ async function withBrowserOutbox(signal, binding, operation = "continue") {
     return id;
   };
   const accountId = await budget.bounded(account);
-  if (first && accountId !== binding.accountId) reject("account_changed");
+  if (bound && accountId !== binding.accountId) reject("account_changed");
   const requireSameAccount = async () => {
     check();
     if (await account() !== accountId) throw Object.assign(new Error("account changed"), { code: "account_changed" });
@@ -66,12 +70,16 @@ async function withBrowserOutbox(signal, binding, operation = "continue") {
   let locked = false;
   const beforeSend = async kind => {
     await requireSameAccount();
+    if (operation === "view") {
+      if (kind !== "authority" && kind !== "view") reject("operation_invalid");
+      return;
+    }
     // Signed reads can still reconcile a receipt during a deployment drain.
     // Every original POST needs fresh exclusion evidence for this account.
     if (kind === "authority" || kind === "resume") return;
-    if (kind !== (first ? operation : "intent")) throw new Error("unexpected Continue operation");
+    if (kind !== (bound ? operation : "intent")) throw new Error("unexpected Continue operation");
     if (!locked) reject("locks_unavailable");
-    if (first) await verifyEntry();
+    if (bound) await verifyEntry();
     await assertNoLegacyRun({ signal });
     await requireSameAccount();
   };
@@ -83,24 +91,31 @@ async function withBrowserOutbox(signal, binding, operation = "continue") {
     const owner = await budget.bounded(() => createBrowserOwnerIdentity({ storage: database }).getExisting({
       worldId: pins.world.world_id, genesisDigest: pins.world.genesis_digest, accountId,
     }));
-    if (first && owner.publicKeyHex !== binding.ownerKey) reject("binding_changed");
+    if (bound && owner.publicKeyHex !== binding.ownerKey) reject("binding_changed");
     const actor = owner.publicKeyHex.match(/../g).map(byte => parseInt(byte, 16));
     const partitionJson = JSON.stringify({ world: pins.world, service: pins.servicePublicKey, actor });
     const run = async () => {
       check();
-      if (first) {
+      if (bound) {
         await budget.bounded(requireSameAccount);
         await budget.bounded(verifyEntry);
       }
       session = await budget.bounded(() => openBrowserDelegatedSession({
         endpoint, partitionJson, timeoutMs: budget.remaining(),
       }, owner, { createNew: operation === "delegate" }), late => late.close());
+      if (operation === "view") {
+        const snapshot = await budget.bounded(() => session.inspectResources(binding.agentId, beforeSend));
+        // Discard the signed response if ownership changed during the read.
+        await budget.bounded(verifyEntry);
+        await budget.bounded(requireSameAccount);
+        return snapshot;
+      }
       if (operation === "delegate") {
         await budget.bounded(() => session.registerFirst(beforeSend));
         await budget.bounded(requireSameAccount);
         return "registered";
       }
-      const status = await budget.bounded(() => first
+      const status = await budget.bounded(() => bound
         ? session.executeFirst({ action_id: "build_factory_smelter_mk1", target_agent_id: binding.agentId,
           actor_agent_id: null, player_id: playerId, public_key: null, auth: null }, beforeSend)
         : session.continueExisting(beforeSend));
@@ -109,12 +124,12 @@ async function withBrowserOutbox(signal, binding, operation = "continue") {
       return status.retained === 0 ? "reconciled" : "pending";
     };
     // Continue on a browser without Web Locks is limited to signed reads.
-    if (!first && !navigator.locks?.request) return await run();
+    if (!bound && !navigator.locks?.request) return await run();
     const lockKey = JSON.stringify([pins.world.world_id, pins.world.genesis_digest, pins.servicePublicKey, owner.publicKeyHex]);
     return await exclusive("oasis7:browser-outbox:" + lockKey, async () => {
       locked = true;
       try {
-        return await (first ? exclusive(browserAgentLockName(pins.world, accountId, binding.agentId), run) : run());
+        return await (bound ? exclusive(browserAgentLockName(pins.world, accountId, binding.agentId), run) : run());
       } finally { locked = false; }
     });
   } finally {

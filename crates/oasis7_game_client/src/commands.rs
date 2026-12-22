@@ -8,11 +8,10 @@ const HELP: &str = "oasis7_game_client --config <device.json> <command> [options
 
 pub fn run(args: Vec<String>) -> Result<(), String> {
     #[cfg(any(unix, windows))]
-    if args
-        .first()
-        .is_some_and(|argument| argument == "orthogonal-continue")
-    {
-        return crate::orthogonal_native_cli::run_continue(&args);
+    match args.first().map(String::as_str) {
+        Some("orthogonal-continue") => return crate::orthogonal_native_cli::run_continue(&args),
+        Some("orthogonal-view") => return crate::orthogonal_native_cli::run_view(&args),
+        _ => {}
     }
     #[cfg(unix)]
     if args
@@ -77,7 +76,10 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
     if args.is_empty() || args == ["--help"] {
         println!("{HELP}");
         #[cfg(any(unix, windows))]
-        println!("{}", crate::orthogonal_native_cli::CONTINUE_HELP);
+        {
+            println!("{}", crate::orthogonal_native_cli::CONTINUE_HELP);
+            println!("{}", crate::orthogonal_native_cli::VIEW_HELP);
+        }
         #[cfg(unix)]
         println!("{}", crate::identity_cli::HELP);
         #[cfg(unix)]

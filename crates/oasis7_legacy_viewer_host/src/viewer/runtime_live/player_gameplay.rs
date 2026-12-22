@@ -626,22 +626,13 @@ impl ViewerRuntimeLiveServer {
                     target_agent_id: Some(request.target_agent_id),
                 });
             }
-            let (runtime_action_id, consensus_action_payload_hash, submission_status) =
-                self.submit_world_service_gameplay(&request)?;
-            if runtime_action_id != 0 {
-                self.runtime_action_players
-                    .insert(runtime_action_id, verified.player_id.clone());
-            }
-            return Ok(GameplayActionAck {
-                submission_status: Some(submission_status.into()),
-                consensus_action_payload_hash,
-                action_id: request.action_id,
-                target_agent_id: request.target_agent_id,
-                player_id: verified.player_id,
-                runtime_action_id,
-                accepted_at_tick: self.world.state().time,
-                message: Some("received by world service; await committed outcome".into()),
-            });
+            let submission = self.submit_world_service_gameplay(&request)?;
+            return Ok(submission.into_ack(
+                self,
+                verified.player_id,
+                request.action_id,
+                request.target_agent_id,
+            ));
         }
         self.session_policy
             .validate_known_session_key(verified.player_id.as_str(), verified.public_key.as_str())

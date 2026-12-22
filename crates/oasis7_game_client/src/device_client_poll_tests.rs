@@ -76,6 +76,7 @@ fn read_request(stream: &mut TcpStream) -> (String, Vec<u8>) {
 }
 fn committed(original: &SubmitIntentRequest<WorldServicePayloadV1>) -> IntentResponse<Value> {
     IntentResponse {
+        gameplay_submit_tick: None,
         terminal_recovery_authority: None,
         contract_version: 1,
         formal_profile: None,
@@ -234,6 +235,7 @@ impl Probe {
                             (
                                 authority::request_digest(SUBMIT_PATH, &submitted).unwrap(),
                                 IntentResponse {
+                                    gameplay_submit_tick: None,
                                     terminal_recovery_authority: None,
                                     contract_version: 1,
                                     formal_profile: None,
@@ -997,6 +999,7 @@ fn submit_and_poll_until_honors_caller_deadline_beyond_8s() {
                 (
                     authority::request_digest(SUBMIT_PATH, &submitted).unwrap(),
                     IntentResponse {
+                        gameplay_submit_tick: None,
                         terminal_recovery_authority: None,
                         contract_version: 1,
                         formal_profile: None,
@@ -1015,6 +1018,7 @@ fn submit_and_poll_until_honors_caller_deadline_beyond_8s() {
                     // Advance past the old 8s cap, still within the 12s caller deadline.
                     server_clock.advance(Duration::from_secs(10));
                     IntentResponse {
+                        gameplay_submit_tick: None,
                         terminal_recovery_authority: None,
                         contract_version: 1,
                         formal_profile: None,

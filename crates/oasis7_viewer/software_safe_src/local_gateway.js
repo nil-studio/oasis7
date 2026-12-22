@@ -5,12 +5,21 @@ function message(text, error = false) {
   byId("status").toggleAttribute("data-error", error);
 }
 
-function draw(view) {
+function clearSnapshot() {
+  for (const id of ["electricity", "data", "simulation", "sequence"]) byId(id).textContent = "—";
+  byId("tick").textContent = "等待签名快照";
+  byId("pending").textContent = "";
+}
+
+function draw({ view, continuation }) {
   byId("electricity").textContent = view.electricity;
   byId("data").textContent = view.data;
   byId("simulation").textContent = view.simulation_tick;
   byId("sequence").textContent = view.last_committed_seq ?? "暂无";
   byId("tick").textContent = "签名快照 · 提交时刻 " + view.commit_tick;
+  byId("pending").textContent = continuation.oldEpochRequiresProof.length
+    ? "旧会话仍需签名证明，请保留本机数据。"
+    : continuation.retained ? "本机还有 " + continuation.retained + " 个原件待确认。请点击“恢复待确认操作”。" : "";
 }
 
 function sameBinding(initial, now) {
@@ -44,27 +53,37 @@ async function start() {
   const partitionJson = JSON.stringify({ world: config.world, service: config.servicePublicKey, actor });
   const lockKey = JSON.stringify([config.world.world_id, config.world.genesis_digest, config.servicePublicKey, master.publicKeyHex]);
   const lifetime = new AbortController();
-  window.addEventListener("pagehide", () => lifetime.abort(), { once: true });
+  const { signal } = lifetime;
+  const delays = [1000, 3000, 8000];
+  let retry, reconnect = false;
+  window.addEventListener("pagehide", () => { lifetime.abort(); clearTimeout(retry); }, { once: true });
   window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
   byId("world").textContent = config.world.world_id;
   byId("agent").textContent = config.agentId;
   let busy = false;
-  async function perform(operation) {
-    if (busy) return;
+  async function checkBinding() {
+    signal.throwIfAborted();
+    if (!sameBinding(config, await localConfig())
+      || (await localOwner(config)).publicKeyHex !== master.publicKeyHex) {
+      throw Object.assign(new Error("binding changed"), { code: "binding_changed" });
+    }
+    signal.throwIfAborted();
+  }
+  async function perform(operation, attempt = 0) {
+    if (busy || signal.aborted) return;
+    clearTimeout(retry);
     busy = true;
     for (const button of buttons) button.disabled = true;
     message("正在核对世界与签名…");
     try {
       await navigator.locks.request("oasis7:browser-outbox:" + lockKey, { mode: "exclusive", ifAvailable: true }, async lock => {
         if (!lock) throw Object.assign(new Error("busy"), { code: "agent_busy" });
-        const signal = lifetime.signal;
+        await checkBinding();
         const guard = async kind => {
           signal.throwIfAborted();
           if (["authority", "resume", "view"].includes(kind)) return;
-          if (kind !== (operation === "continue" ? "intent" : operation)
-            || !sameBinding(config, await localConfig())
-            || (await localOwner(config)).publicKeyHex !== master.publicKeyHex) throw new Error("binding changed");
-          signal.throwIfAborted();
+          if (kind !== (operation === "continue" ? "intent" : operation)) throw new Error("unexpected operation");
+          await checkBinding();
         };
         signal.throwIfAborted();
         const session = await openBrowserDelegatedSession({ endpoint, partitionJson, timeoutMs: 30000 }, master,
@@ -84,21 +103,30 @@ async function start() {
           } else if (operation === "continue") {
             result = await session.continueExisting(guard);
           }
-          if (result?.retained) {
-            message("还有 " + result.retained + " 个操作待确认，请稍后恢复。");
-            return;
-          }
+
           // Viewing never posts an intent, resumes a pending registration or
           // clears an original. Session progress alone cannot prove a receipt.
-          const view = await session.view(config.agentId, guard);
-          draw(view);
-          if (operation === "delegate") message("已授权，可以建造冶炼炉。");
+          const snapshot = await session.inspectResources(config.agentId, guard);
+          await checkBinding();
+          draw(snapshot);
+          if (result?.retained) message("还有 " + result.retained + " 个操作待确认，请稍后恢复。");
+          else if (operation === "delegate") message("已授权，可以建造冶炼炉。");
           else if (operation === "intent" || operation === "continue") message("已核对待确认操作并刷新资源。");
           else message("已验证此世界的资源快照。");
         } finally { signal.removeEventListener("abort", close); close(); }
       });
     } catch (error) {
+      if (signal.aborted) return;
+      clearSnapshot();
+      // Reconnect only with fresh, signed GETs. An interrupted write must
+      // never be turned into an implicit Continue or a new paid action.
+      if (operation === "view" && error?.code === "read_unavailable" && attempt < delays.length) {
+        message("网关连接中断，正在重新核对资源。不会自动提交操作。");
+        retry = setTimeout(() => perform("view", attempt + 1), delays[attempt]);
+        return;
+      }
       const known = {
+        binding_changed: "世界或身份已变化。请从启动器使用原浏览器配置重新进入。",
         session_missing: "请先授权建造。",
         delegate_pending: "上次授权尚未确认。再次点击授权可恢复原请求。",
         outbox_uninitialized: "授权尚未完成。请再次点击授权。",
@@ -108,10 +136,18 @@ async function start() {
       message(known[error?.code] ?? "未能核实结果。请检查启动器连接，再恢复待确认操作。", true);
     } finally {
       busy = false;
-      for (const button of buttons) button.disabled = false;
+      for (const button of buttons) button.disabled = signal.aborted;
+      if (reconnect) {
+        reconnect = false;
+        void perform("view");
+      }
     }
   }
-  for (const button of buttons) button.addEventListener("click", () => perform(button.id));
+  window.addEventListener("online", () => {
+    if (busy) reconnect = true;
+    else void perform("view");
+  }, { signal });
+  for (const button of buttons) button.addEventListener("click", () => perform(button.id), { signal });
   await perform("view");
 }
 

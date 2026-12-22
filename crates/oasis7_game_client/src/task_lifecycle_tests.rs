@@ -289,6 +289,7 @@ fn crash_after_action_committed_clears_index_without_retire_expired() {
         )
         .unwrap();
         let reply = IntentResponse::<Value> {
+            gameplay_submit_tick: None,
             terminal_recovery_authority: None,
             formal_profile: None,
             execution_evidence_scope: None,
@@ -401,6 +402,7 @@ fn unsettled_action_fails_closed_and_preserves_index() {
                             )
                             .unwrap();
                         let reply = IntentResponse::<Value> {
+                            gameplay_submit_tick: None,
                             terminal_recovery_authority: None,
                             formal_profile: None,
                             execution_evidence_scope: None,
@@ -485,6 +487,7 @@ fn empty_expired_context_ready_emits_retire_expired_and_clears_index() {
                 )
                 .unwrap();
                 let reply = IntentResponse::<Value> {
+                    gameplay_submit_tick: None,
                     terminal_recovery_authority: None,
                     formal_profile: None,
                     execution_evidence_scope: None,
@@ -541,6 +544,7 @@ fn empty_expired_context_ready_emits_retire_expired_and_clears_index() {
                 };
                 assert_eq!(reason, "context_expired");
                 let reply = IntentResponse::<Value> {
+                    gameplay_submit_tick: None,
                     terminal_recovery_authority: None,
                     formal_profile: None,
                     execution_evidence_scope: None,
