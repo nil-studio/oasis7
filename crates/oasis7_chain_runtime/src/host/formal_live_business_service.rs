@@ -5,7 +5,7 @@ use oasis7_world_service::wire::FormalAuthenticatedLookupV1;
 
 #[path = "formal_live_registration_lookup.rs"]
 mod registration;
-pub(super) use registration::REGISTRATION_LOOKUP_PATH;
+pub(super) use registration::{OWNER_LOOKUP_PATH, REGISTRATION_LOOKUP_PATH};
 
 impl FormalLiveService {
     pub(super) fn handle_formal_lookup(&self, request: FormalAuthenticatedLookupV1) -> HttpReply {

@@ -298,3 +298,142 @@ fn check_registration_lookup_proof() {
         stop_test_node(&service.runtime);
     }
 }
+
+#[test]
+fn owner_lookup_requires_current_scope_and_proof_of_the_exact_original() {
+    std::thread::Builder::new()
+        .stack_size(FORMAL_HTTP_THREAD_STACK_BYTES)
+        .spawn(check_owner_lookup)
+        .expect("spawn formal owner lookup worker")
+        .join()
+        .expect("formal owner lookup worker panicked");
+}
+
+fn check_owner_lookup() {
+    use oasis7_agent_api::game::{GAME_GOAL_PUBLISH_DOMAIN, GameGoalPublishV1};
+    use oasis7_client_api::world_service::participant_discovery::formal_issuer::{
+        OWNER_LOOKUP_PATH, OwnerLookupV1, REGISTRATION_LOOKUP_PATH,
+    };
+    use oasis7_client_api::world_service_wire::{
+        AuthenticatedLookup as Lookup, WorldServicePayloadV1 as Payload,
+    };
+    let (world, trust, anchor) = governed(true);
+    let id = identity(&anchor);
+    let key = fixtures::h(72);
+    let account = oasis7_world_service::participant::account_key(&original(&id)).unwrap();
+    let agent = world.capability_revocation_state().participants.bindings[&account]
+        .agent_id
+        .clone();
+    let owner = agent_chat::owner_view(&world, &agent).unwrap().unwrap();
+    let task = GameTaskCreateV1 {
+        api_rev: 1,
+        client_operation_id: "browser-task-1".into(),
+        world_id: id.world_id.clone(),
+        genesis_digest: id.genesis_digest.clone(),
+        branch_id: owner.canonical_authority.branch_id,
+        reorg_epoch: DecimalU64(owner.reorg_epoch),
+        agent_id: agent.clone(),
+        owner_binding: owner.player_id,
+        owner_generation: DecimalU64(owner.canonical_authority.agent_identity_generation),
+    };
+    let payload =
+        Payload::GameTaskCreate(sign_read_request(GAME_TASK_CREATE_DOMAIN, task, &key).unwrap());
+    let correlation =
+        oasis7_client_api::world_service_correlation::derive_correlation(id.clone(), &payload)
+            .unwrap();
+    let mut read = read_request(&anchor, &key, None).request;
+    read.scope_id = format!("agent:{agent}");
+    let query = OwnerLookupV1 {
+        schema_version: 1,
+        publication: PublicationV1 {
+            anchor: read.formal_anchor.clone().unwrap(),
+            checkpoint_digest: anchor.checkpoint().digest().unwrap(),
+            authority_context: anchor.authority().context_digest().unwrap(),
+        },
+        read: sign_read_request(VIEW_PATH, read, &key).unwrap(),
+        lookup: Lookup {
+            request: LookupIntentRequest {
+                contract_version: 1,
+                key: correlation.key.clone(),
+            },
+            original: payload,
+        },
+    };
+    assert_eq!(query.verify(&id).unwrap(), correlation);
+    let history = Arc::new(CurrentOnlyResolver::new(world.clone(), anchor.clone()));
+    let (service, _, _) = live_service(
+        world.clone(),
+        anchor.clone(),
+        trust,
+        history.clone(),
+        live_node(&id.world_id),
+        published(world, anchor),
+    );
+    // The resolver sees the exact authorized World but has no proof. Neither
+    // the role nor an existing task can substitute for the terminal receipt.
+    assert_eq!(post(&service, OWNER_LOOKUP_PATH, &query).status, 503);
+    assert_eq!(history.business_reads.load(Ordering::SeqCst), 1);
+    assert_eq!(post(&service, REGISTRATION_LOOKUP_PATH, &query).status, 503);
+    for variant in 0..8 {
+        let mut q = query.clone();
+        match variant {
+            0 => q.lookup.request.key.request_id_or_nonce.push('x'),
+            1 => q.publication.checkpoint_digest = fixtures::h(53),
+            2 => q.publication.authority_context = fixtures::h(54),
+            3 => q.publication.anchor.position += 1,
+            4 => q.read = sign_read_request(VIEW_PATH, q.read.request, &fixtures::h(74)).unwrap(),
+            5 => {
+                q.read.request.scope_id = "agent:other".into();
+                q.read = sign_read_request(VIEW_PATH, q.read.request, &key).unwrap();
+            }
+            6 => q.read.signature_hex = "00".repeat(64),
+            _ => {
+                let Payload::GameTaskCreate(s) = &mut q.lookup.original else {
+                    unreachable!()
+                };
+                s.request.owner_generation.0 += 1;
+                *s = sign_read_request(GAME_TASK_CREATE_DOMAIN, s.request.clone(), &key).unwrap();
+                // Same lookup key and valid signature, different generation.
+                assert!(q.verify(&id).is_ok());
+            }
+        }
+        assert_eq!(post(&service, OWNER_LOOKUP_PATH, &q).status, 503);
+        assert_eq!(history.business_reads.load(Ordering::SeqCst), 1);
+    }
+    let Payload::GameTaskCreate(task) = &query.lookup.original else {
+        unreachable!()
+    };
+    let task = &task.request;
+    let goal = GameGoalPublishV1 {
+        api_rev: 1,
+        world_id: task.world_id.clone(),
+        genesis_digest: task.genesis_digest.clone(),
+        task_id: "browser-task".into(),
+        agent_id: task.agent_id.clone(),
+        owner_public_key: owner.public_key,
+        owner_binding: task.owner_binding.clone(),
+        owner_generation: task.owner_generation,
+        branch_id: task.branch_id.clone(),
+        reorg_epoch: task.reorg_epoch,
+        expected_task_revision: DecimalU64(1),
+        expected_latest_goal_revision: DecimalU64(0),
+        goal_revision: DecimalU64(1),
+        client_operation_id: "browser-goal-1".into(),
+        prepare_operation_id: "browser-prepare-1".into(),
+        goal_ref: fixtures::h(45),
+    };
+    let mut q = query;
+    q.lookup.original =
+        Payload::GameGoalPublish(sign_read_request(GAME_GOAL_PUBLISH_DOMAIN, goal, &key).unwrap());
+    assert!(q.verify(&id).is_err());
+    q.lookup.request.key = oasis7_client_api::world_service_correlation::derive_correlation(
+        id.clone(),
+        &q.lookup.original,
+    )
+    .unwrap()
+    .key;
+    q.verify(&id).unwrap();
+    assert_eq!(post(&service, OWNER_LOOKUP_PATH, &q).status, 503);
+    assert_eq!(history.business_reads.load(Ordering::SeqCst), 2);
+    stop_test_node(&service.runtime);
+}
