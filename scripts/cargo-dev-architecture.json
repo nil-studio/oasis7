@@ -2319,42 +2319,6 @@
       {
         "fact": [
           "internal-dependency-feature",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "dev",
-          "<unconditional>",
-          "oasis7_legacy_viewer_host",
-          "test_tier_required"
-        ],
-        "state": "active",
-        "reason": "Enable test_tier_required on oasis7_legacy_viewer_host dev-dependency of oasis7_client_cli during #8429 PR 2/2 consumer cutover.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Consume in #8429 PR 2/2 when oasis7_client_cli switches its dev-dependency from oasis7_chain_runtime to oasis7_legacy_viewer_host."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_world_service",
-          "crates/oasis7_world_service/Cargo.toml",
-          "dev",
-          "<unconditional>",
-          "oasis7_world_service",
-          "wasmtime"
-        ],
-        "state": "active",
-        "reason": "Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "internal-dependency-feature",
           "oasis7_launcher_backend",
           "crates/oasis7_launcher_backend/Cargo.toml",
           "oasis7_hosted_access",
@@ -2653,23 +2617,6 @@
           "internal-no-default",
           "oasis7_client_cli",
           "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_legacy_viewer_host",
-          "crates/oasis7_legacy_viewer_host/Cargo.toml",
-          "dev",
-          "<unconditional>",
-          "oasis7_legacy_viewer_host"
-        ],
-        "state": "active",
-        "reason": "Keep default-features = false on oasis7_legacy_viewer_host dev-dependency of oasis7_client_cli during #8429 PR 2/2 consumer cutover.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Consume in #8429 PR 2/2 when oasis7_client_cli switches its dev-dependency from oasis7_chain_runtime to oasis7_legacy_viewer_host."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
           "oasis7_game_client",
           "crates/oasis7_game_client/Cargo.toml",
           "normal",
@@ -2687,45 +2634,11 @@
           "internal-no-default",
           "oasis7_client_cli",
           "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_runtime",
-          "crates/oasis7_runtime/Cargo.toml",
-          "dev",
-          "<unconditional>",
-          "oasis7_runtime"
-        ],
-        "state": "active",
-        "reason": "Existing internal dependency default-feature restriction; preserve exact target and dependency kind pending graph review.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Retire only after before/after transitive features and production/test coverage are equivalent."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
           "oasis7_viewer_codec",
           "crates/oasis7_viewer_codec/Cargo.toml",
           "normal",
           "<unconditional>",
           "oasis7_viewer_codec"
-        ],
-        "state": "active",
-        "reason": "Existing internal dependency default-feature restriction; preserve exact target and dependency kind pending graph review.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Retire only after before/after transitive features and production/test coverage are equivalent."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
-          "oasis7_world_service",
-          "crates/oasis7_world_service/Cargo.toml",
-          "dev",
-          "<unconditional>",
-          "oasis7_world_service"
         ],
         "state": "active",
         "reason": "Existing internal dependency default-feature restriction; preserve exact target and dependency kind pending graph review.",
@@ -3119,7 +3032,7 @@
           "oasis7_legacy_viewer_host",
           "test_tier_required"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Scope oasis7_legacy_viewer_host test_tier_required dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
         "owner_role": "repository_health_engineer",
         "issue": 10487,
@@ -3137,7 +3050,7 @@
           "oasis7_world_service",
           "wasmtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Scope oasis7_world_service wasmtime dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
         "owner_role": "repository_health_engineer",
         "issue": 10487,
@@ -3154,7 +3067,7 @@
           "cfg(unix)",
           "oasis7_legacy_viewer_host"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Scope oasis7_legacy_viewer_host default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
         "owner_role": "repository_health_engineer",
         "issue": 10487,
@@ -3171,7 +3084,7 @@
           "cfg(unix)",
           "oasis7_runtime"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Scope oasis7_runtime default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
         "owner_role": "repository_health_engineer",
         "issue": 10487,
@@ -3188,7 +3101,7 @@
           "cfg(unix)",
           "oasis7_world_service"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Scope oasis7_world_service default-features = false dev-dependency of oasis7_client_cli to cfg(unix) for #10487.",
         "owner_role": "repository_health_engineer",
         "issue": 10487,

@@ -416,7 +416,7 @@ fn correlated(
         && ack.auth_nonce == Some(nonce)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "canonical_chat_tests.rs"]
 mod tests;
 
