@@ -7,8 +7,8 @@ use std::{
 };
 
 const FLAG: &str = "OASIS7_BENCH_CHILD_TRACE";
-const MAGIC: &[u8; 8] = b"O7STAGE1";
-const LEN: usize = 8 + 8 * 8;
+const MAGIC: &[u8; 8] = b"O7STAGE2";
+const LEN: usize = 8 + 9 * 8;
 pub(crate) const READ: usize = 0;
 pub(crate) const DECODE: usize = 1;
 pub(crate) const ENGINE: usize = 2;
@@ -17,11 +17,12 @@ const OUTPUT: usize = 4;
 pub(crate) const COMPILE: usize = 5;
 pub(crate) const INSTANTIATE: usize = 6;
 pub(crate) const ENTRY: usize = 7;
+pub(crate) const LOAD: usize = 8;
 
 #[derive(Clone, Copy)]
 struct Clock {
     last: Instant,
-    ns: [u64; 8],
+    ns: [u64; 9],
 }
 
 thread_local! {
@@ -33,6 +34,7 @@ thread_local! {
 /// Called once on the main thread of the benchmark examples only. Ordinary
 /// hosts and the installed worker never read the benchmark environment.
 pub fn configure_benchmark_thread() {
+    crate::prepared_worker::benchmark::configure();
     ENABLED.set(std::env::var_os(FLAG).as_deref() == Some(std::ffi::OsStr::new("1")));
 }
 
@@ -44,7 +46,7 @@ pub(crate) fn begin() {
     if enabled() {
         CHILD.set(Some(Clock {
             last: Instant::now(),
-            ns: [0; 8],
+            ns: [0; 9],
         }));
     }
 }
@@ -94,6 +96,8 @@ pub struct SerialStages {
     compile_ns: u64,
     instantiate_ns: u64,
     entry_ns: u64,
+    // Includes engine creation and image verification. Nested in engine_ns.
+    load_ns: u64,
 }
 
 /// Drain just this benchmark thread's completed observations once per tick.
@@ -126,11 +130,11 @@ pub(crate) mod linux {
         Some(file)
     }
 
-    fn decode(frame: &[u8], budget: u64) -> Option<[u64; 8]> {
+    fn decode(frame: &[u8], budget: u64) -> Option<[u64; 9]> {
         if frame.len() != LEN || !frame.starts_with(MAGIC) {
             return None;
         }
-        let mut times = [0; 8];
+        let mut times = [0; 9];
         for (ns, part) in times.iter_mut().zip(frame[8..].chunks_exact(8)) {
             *ns = u64::from_le_bytes(part.try_into().ok()?);
         }
@@ -139,12 +143,13 @@ pub(crate) mod linux {
             .copied()
             .try_fold(0u64, u64::checked_add)?
             > budget
-            || times[COMPILE..]
+            || times[COMPILE..=ENTRY]
                 .iter()
                 .copied()
                 .try_fold(0u64, u64::checked_add)?
                 > times[VM]
-            || times[COMPILE] == 0
+            || (times[COMPILE] == 0) == (times[LOAD] == 0)
+            || times[LOAD] > times[ENGINE]
         {
             return None;
         }
@@ -174,6 +179,7 @@ pub(crate) mod linux {
             compile_ns,
             instantiate_ns,
             entry_ns,
+            load_ns,
         ] = decode(&frame, budget)?;
         let verify_ns = wait_ns.checked_sub(exit_wait_ns)?;
         PARENT.with_borrow_mut(|v| {
@@ -190,6 +196,7 @@ pub(crate) mod linux {
                 compile_ns,
                 instantiate_ns,
                 entry_ns,
+                load_ns,
             })
         });
         Some(())
@@ -207,6 +214,21 @@ pub(crate) mod linux {
         ENABLED.set(true);
         assert!(!std::thread::spawn(enabled).join().unwrap());
         ENABLED.set(false);
+    }
+
+    #[test]
+    fn load_replaces_compile_and_is_inside_engine() {
+        let mut frame = [0u8; LEN];
+        frame[..8].copy_from_slice(MAGIC);
+        frame[8 + 8 * ENGINE] = 4;
+        assert!(decode(&frame, 4).is_none());
+        frame[8 + 8 * LOAD] = 5;
+        assert!(decode(&frame, 4).is_none());
+        frame[8 + 8 * LOAD] = 4;
+        assert!(decode(&frame, 4).is_some());
+        frame[8 + 8 * VM] = 1;
+        frame[8 + 8 * COMPILE] = 1;
+        assert!(decode(&frame, 5).is_none());
     }
 
     #[test]

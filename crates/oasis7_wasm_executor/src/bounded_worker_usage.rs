@@ -340,16 +340,19 @@ pub(super) fn child_unbound_usage(bytes: &[u8], output_max: u64) -> Result<(), &
         return Err("usage request limits");
     }
     crate::worker_bench::mark(crate::worker_bench::DECODE);
-    let executor = crate::WasmExecutor::new_for_bounded_worker_v1(crate::WasmExecutorConfig {
-        max_fuel: request.limits.max_gas,
-        max_mem_bytes: request.limits.max_mem_bytes,
-        max_output_bytes: output_max,
-        max_call_ms: 60_000,
-        max_cache_entries: 1,
-        compiled_cache_dir: None,
-        ..crate::WasmExecutorConfig::default()
-    })
-    .map_err(|_| "usage worker engine init")?;
+    let executor = match crate::prepared_worker::benchmark::load(&request, output_max)? {
+        Some(prepared) => prepared,
+        None => crate::WasmExecutor::new_for_bounded_worker_v1(crate::WasmExecutorConfig {
+            max_fuel: request.limits.max_gas,
+            max_mem_bytes: request.limits.max_mem_bytes,
+            max_output_bytes: output_max,
+            max_call_ms: 60_000,
+            max_cache_entries: 1,
+            compiled_cache_dir: None,
+            ..crate::WasmExecutorConfig::default()
+        })
+        .map_err(|_| "usage worker engine init")?,
+    };
     crate::worker_bench::mark(crate::worker_bench::ENGINE);
     child_measured_call(&executor, &request, bytes, output_max, || Ok(()))
 }
