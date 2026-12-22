@@ -934,7 +934,10 @@ fn run_protected_runtime_fixture(
     };
     if admission.correlation != owner_request.correlation
         || admission.gameplay_submit_tick.is_some()
-            != matches!(owner_request.signed_payload, WorldServicePayloadV1::GameplayJson(_))
+            != matches!(
+                owner_request.signed_payload,
+                WorldServicePayloadV1::GameplayJson(_)
+            )
         || admission.formal_profile.as_ref()
             != Some(&oasis7_client_api::world_service::FormalReadProfileV1::controlled())
         || admission.execution_evidence_scope.is_some()
