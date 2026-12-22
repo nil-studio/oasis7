@@ -2513,56 +2513,70 @@ run_rust_baseline() {
   # Explicit preparation for the locked offline architecture inspector. A
   # restored cache is optional and cannot stand in for dependency availability.
   run_cargo fetch --locked
-  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then
-    (
-      unset GITHUB_TOKEN GH_TOKEN
-      cd "$repo_root"
-      stage=$(mktemp -d)
-      trap 'rm -rf -- "$stage"' EXIT
-      python3 -I ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"
-      export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"
-      cd "$stage"
-      env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring,tls12 --lib
-      env -u RUSTC_WRAPPER cargo build --locked --release --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
-      env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
-      env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --lib
-    )
-  fi
-  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/ring-0.17.14/Cargo.toml" ]]; then
-    (
-      unset GITHUB_TOKEN GH_TOKEN RING_PREGENERATE_ASM RUSTC_WRAPPER
-      cd "$repo_root"
-      stage=$(mktemp -d)
-      trap 'rm -rf -- "$stage"' EXIT
-      python3 -I ./scripts/ci-prepare-linux-gateway-ring-fixtures.py "$stage"
-      export CARGO_TARGET_DIR="$stage/target"
-      cd "$stage"
-      cargo fetch --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml
-      cargo test --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib --release
-      cargo build --locked --release --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib
-      if [[ -f ./dual-link/Cargo.toml ]]; then
-        cargo fetch --locked --manifest-path ./dual-link/Cargo.toml
-        cargo run --locked --offline --release --manifest-path ./dual-link/Cargo.toml
-        binary="$CARGO_TARGET_DIR/release/gateway-ring-dual-link-proof"
-        readelf -h "$binary"
-        nm --defined-only "$binary" > "$stage/ring-symbols"
-        grep -E '[[:space:]][tT][[:space:]]ring_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
-        grep -E '[[:space:]][tT][[:space:]]oasis7_ring_rsa_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
+  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux ]]; then
+    local vendored_quals="rustls ring h2"
+    if [[ -f "$driver_dir/ci-vendored-qualification-scope.py" ]]; then
+      if ! vendored_quals="$("${ci_python:-python3}" -I "$driver_dir/ci-vendored-qualification-scope.py" --plan-file "${required_plan:-}" --repo-root "$repo_root")"; then
+        vendored_quals="rustls ring h2"
       fi
-    )
-  fi
-  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/h2-0.4.15/Cargo.toml" ]]; then
-    (
-      unset GITHUB_TOKEN GH_TOKEN
-      cd "$repo_root"
-      stage=$(mktemp -d)
-      trap 'rm -rf -- "$stage"' EXIT
-      python3 -I ./scripts/ci-prepare-linux-gateway-h2-fixtures.py "$stage"
-      export CARGO_TARGET_DIR="$repo_root/target/h2-0.4.15-qualification"
-      cd "$stage"
-      env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/h2-0.4.15/Cargo.toml --no-default-features --lib
-      env -u RUSTC_WRAPPER cargo build --locked --release --manifest-path ./vendor/h2-0.4.15/Cargo.toml --no-default-features --lib
-    )
+    fi
+    if [[ " $vendored_quals " == *" rustls "* && -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then
+      (
+        unset GITHUB_TOKEN GH_TOKEN
+        cd "$repo_root"
+        stage=$(mktemp -d)
+        trap 'rm -rf -- "$stage"' EXIT
+        python3 -I ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"
+        export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"
+        cd "$stage"
+        env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring,tls12 --lib
+        env -u RUSTC_WRAPPER cargo build --locked --release --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
+        env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
+        env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --lib
+      )
+    elif [[ -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then
+      echo "+ rust_baseline: deferring untouched vendored qualification (rustls-0.23.46) to full CI"
+    fi
+    if [[ " $vendored_quals " == *" ring "* && -f "$repo_root/vendor/ring-0.17.14/Cargo.toml" ]]; then
+      (
+        unset GITHUB_TOKEN GH_TOKEN RING_PREGENERATE_ASM RUSTC_WRAPPER
+        cd "$repo_root"
+        stage=$(mktemp -d)
+        trap 'rm -rf -- "$stage"' EXIT
+        python3 -I ./scripts/ci-prepare-linux-gateway-ring-fixtures.py "$stage"
+        export CARGO_TARGET_DIR="$stage/target"
+        cd "$stage"
+        cargo fetch --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml
+        cargo test --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib --release
+        cargo build --locked --release --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib
+        if [[ -f ./dual-link/Cargo.toml ]]; then
+          cargo fetch --locked --manifest-path ./dual-link/Cargo.toml
+          cargo run --locked --offline --release --manifest-path ./dual-link/Cargo.toml
+          binary="$CARGO_TARGET_DIR/release/gateway-ring-dual-link-proof"
+          readelf -h "$binary"
+          nm --defined-only "$binary" > "$stage/ring-symbols"
+          grep -E '[[:space:]][tT][[:space:]]ring_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
+          grep -E '[[:space:]][tT][[:space:]]oasis7_ring_rsa_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
+        fi
+      )
+    elif [[ -f "$repo_root/vendor/ring-0.17.14/Cargo.toml" ]]; then
+      echo "+ rust_baseline: deferring untouched vendored qualification (ring-0.17.14) to full CI"
+    fi
+    if [[ " $vendored_quals " == *" h2 "* && -f "$repo_root/vendor/h2-0.4.15/Cargo.toml" ]]; then
+      (
+        unset GITHUB_TOKEN GH_TOKEN
+        cd "$repo_root"
+        stage=$(mktemp -d)
+        trap 'rm -rf -- "$stage"' EXIT
+        python3 -I ./scripts/ci-prepare-linux-gateway-h2-fixtures.py "$stage"
+        export CARGO_TARGET_DIR="$repo_root/target/h2-0.4.15-qualification"
+        cd "$stage"
+        env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/h2-0.4.15/Cargo.toml --no-default-features --lib
+        env -u RUSTC_WRAPPER cargo build --locked --release --manifest-path ./vendor/h2-0.4.15/Cargo.toml --no-default-features --lib
+      )
+    elif [[ -f "$repo_root/vendor/h2-0.4.15/Cargo.toml" ]]; then
+      echo "+ rust_baseline: deferring untouched vendored qualification (h2-0.4.15) to full CI"
+    fi
   fi
   if [[ "${rust_baseline_phase:-all}" == all ]]; then
     local architecture_args=()
