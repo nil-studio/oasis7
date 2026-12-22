@@ -13,6 +13,9 @@ use oasis7_client_api::world_service::{
 };
 use std::time::Instant;
 
+pub(super) const FORMAL_OWNER_SUBMIT: &str = "/v1/world/formal-owner-submit";
+type TaskSubmit = SubmitIntentRequest<WorldServicePayloadV1>;
+
 const KIND: &str = "participant_formal_publication";
 const READ_BUDGET: Duration = Duration::from_secs(5);
 fn unavailable() -> StoreError {
@@ -143,6 +146,16 @@ impl IdentityService {
         account: &str,
         request: &ParticipantOwnerViewRequestV1,
     ) -> Result<Value, StoreError> {
+        self.formal_owner_action(sid, account, request, None)
+    }
+
+    fn formal_owner_action(
+        &mut self,
+        sid: Option<&str>,
+        account: &str,
+        request: &ParticipantOwnerViewRequestV1,
+        create: Option<&TaskSubmit>,
+    ) -> Result<Value, StoreError> {
         let entry = self.participant_entry.as_ref().ok_or_else(unavailable)?;
         let verifier = entry.formal_verifier.as_ref().ok_or_else(unavailable)?;
         let read = &request.read.request;
@@ -203,11 +216,77 @@ impl IdentityService {
             return Err(unavailable());
         }
         self.store.transaction(current)?;
+        if let Some(q) = create {
+            let result = entry.submit_formal_task(request, q, &primary.payload)?;
+            self.store.transaction(current)?;
+            return Ok(result);
+        }
         Ok(json!({"api_version":2,"ok":true,"world_response":primary}))
     }
 }
 
 impl ParticipantEntry {
+    // Admit only a task on the exact empty owner slot qualified by both nodes.
+    // A volatile receipt is never terminal. Use formal_lookup for settlement.
+    fn submit_formal_task(
+        &self,
+        access: &ParticipantOwnerViewRequestV1,
+        submit: &TaskSubmit,
+        observed: &ParticipantOwnerControlResponseV1,
+    ) -> Result<Value, StoreError> {
+        use oasis7_client_api::world_service::{
+            AdmissionDurability, FormalReadProfileV1, IntentOutcome, IntentResponse,
+        };
+        #[derive(Serialize)]
+        struct Forward<'a> {
+            access: &'a ParticipantOwnerViewRequestV1,
+            submit: &'a TaskSubmit,
+        }
+        let WorldServicePayloadV1::GameTaskCreate(signed) = &submit.signed_payload else {
+            return Err(reject("owner_control_operation_not_allowed"));
+        };
+        let task = &signed.request;
+        let owner = &observed.view.canonical_agent_owner;
+        if observed.view.game_task_control.is_some()
+            || owner.agent_id != task.agent_id
+            || owner.player_id != task.owner_binding
+            || owner.public_key != signed.subject_public_key
+            || owner.world_id != task.world_id
+            || self.trust.world.genesis_digest != task.genesis_digest
+            || owner.reorg_epoch != task.reorg_epoch.0
+            || owner.canonical_authority.branch_id != task.branch_id
+            || owner.canonical_authority.agent_identity_generation != task.owner_generation.0
+        {
+            return Err(reject("owner_control_context_mismatch"));
+        }
+        let response = self.forward_bound(
+            FORMAL_OWNER_SUBMIT,
+            SUBMIT_PATH,
+            &Forward { access, submit },
+            submit,
+        )?;
+        let accepted: IntentResponse<Value> =
+            serde_json::from_value(response["world_response"]["payload"].clone())
+                .map_err(|_| StoreError::OutcomeUnknown)?;
+        accepted
+            .validate(&submit.correlation)
+            .map_err(|_| StoreError::OutcomeUnknown)?;
+        if accepted.formal_profile != Some(FormalReadProfileV1::controlled())
+            || accepted.gameplay_submit_tick.is_some()
+            || accepted.terminal_recovery_authority.is_some()
+            || accepted.execution_evidence_scope.is_some()
+            || !matches!(
+                accepted.outcome,
+                IntentOutcome::Received {
+                    durability: AdmissionDurability::Volatile
+                }
+            )
+        {
+            return Err(StoreError::OutcomeUnknown);
+        }
+        Ok(response)
+    }
+
     pub(super) fn configure_verifier(&mut self, config: &str) -> Result<(), String> {
         let verifier: Verifier =
             parse_request(config.as_bytes()).map_err(|_| "invalid formal verifier")?;
@@ -440,7 +519,7 @@ impl PolicyRead {
 }
 
 impl IdentityService {
-    pub(in super::super) fn formal_owner_lookup(
+    pub(in super::super) fn formal_owner_control(
         &mut self,
         sid: Option<&str>,
         account: &str,
@@ -461,7 +540,8 @@ impl IdentityService {
             deny_unknown_fields
         )]
         enum Operation {
-            FormalLookup(OwnerLookupV1),
+            FormalLookup(Box<OwnerLookupV1>),
+            FormalTaskCreate(Box<TaskSubmit>),
         }
         let envelope: Envelope = parse_request(bytes).map_err(|_| reject("invalid_request"))?;
         if serde_json::to_value(&envelope).map_err(|_| reject("invalid_request"))?
@@ -469,12 +549,32 @@ impl IdentityService {
         {
             return Err(reject("invalid_request"));
         }
-        let Envelope {
-            access,
-            operation: Operation::FormalLookup(q),
-        } = envelope;
+        let Envelope { access, operation } = envelope;
         let entry = self.participant_entry.as_ref().ok_or_else(unavailable)?;
         self.check_participant_subject(&access.owner.request, account, entry)?;
+        let q = match operation {
+            Operation::FormalLookup(q) => q,
+            Operation::FormalTaskCreate(submit) => {
+                submit.validate().map_err(|_| reject("invalid_request"))?;
+                let WorldServicePayloadV1::GameTaskCreate(signed) = &submit.signed_payload else {
+                    return Err(reject("owner_control_operation_not_allowed"));
+                };
+                let actual = oasis7_client_api::world_service_correlation::derive_correlation(
+                    entry.trust.world.clone(),
+                    &submit.signed_payload,
+                )
+                .map_err(|_| reject("invalid_request"))?;
+                if submit.deadline_unix_ms.is_some()
+                    || access.read.request.deadline_unix_ms.is_some()
+                    || actual != submit.correlation
+                    || signed.subject_public_key != access.owner.subject_public_key
+                    || access.read.request.scope_id != format!("agent:{}", signed.request.agent_id)
+                {
+                    return Err(reject("participant_context_mismatch"));
+                }
+                return self.formal_owner_action(sid, account, &access, Some(&submit));
+            }
+        };
         // VIEW_JSON_PATH proves role access. VIEW_PATH independently authorizes
         // history for that very same account, agent, nonce and publication.
         if q.read.request != access.read.request

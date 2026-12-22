@@ -206,3 +206,37 @@ it.each([false, true])("shows paid controls only when the deployment opts in (BY
   expect(onLogout).toHaveBeenCalledTimes(byokEnabled ? 1 : 0);
   expect(view.getByRole("button", { name: "Look up original operations" })).toBeEnabled();
 });
+
+it("offers only explicit formal task creation and keeps a visible task out of the executor flow", async () => {
+  const approved = { state: "formal_task_offer", formalTask: true, agentId: "map-agent" };
+  const owner = { inspect: async () => approved, createTask: vi.fn(async () => ({ ...approved, state: "formal_task_readonly", taskId: "map-task" })) };
+  const createSession = vi.fn();
+  const view = render(() => <BrowserByokSurface {...ownerProps} config={{ servicePublicKey: "key" }} accountId="account"
+    ownerSigner={{ publicKey: "owner", sign: vi.fn() }} locale="en" createOwnerEntry={() => owner} createSession={createSession} />);
+  const create = await view.findByRole("button", { name: "Create task for this Agent" });
+  expect(owner.createTask).not.toHaveBeenCalled();
+  expect(view.queryByLabelText("Task goal")).toBeNull();
+  fireEvent.click(create);
+  await waitFor(() => expect(view.container.textContent).toContain("Task=map-task"));
+  expect(owner.createTask).toHaveBeenCalledWith({ approved, consent: true });
+  expect(view.container.textContent).toContain("Goal publication and production are unavailable");
+  expect(view.queryByRole("button", { name: "Create task for this Agent" })).toBeNull();
+  expect(view.queryByLabelText("Task goal")).toBeNull();
+  expect(createSession).not.toHaveBeenCalled();
+});
+
+it("removes the send action after rollback and preserves read-only inspection", async () => {
+  const state = { formalTask: true, agentId: "map-agent" };
+  const owner = { inspect: vi.fn().mockResolvedValueOnce({ ...state, state: "unsent" })
+    .mockResolvedValue({ ...state, state: "formal_task_held" }), createTask: vi.fn() };
+  const view = render(() => <BrowserByokSurface {...ownerProps} config={{ servicePublicKey: "key" }} accountId="account"
+    ownerSigner={{ publicKey: "owner", sign: vi.fn() }} locale="en" createOwnerEntry={() => owner} />);
+  await view.findByRole("button", { name: "Send retained task" });
+  fireEvent.click(view.getByRole("button", { name: "Look up account entry originals" }));
+  await waitFor(() => expect(view.container.textContent).toContain("Your unsent task is saved on this device"));
+  expect(view.queryByRole("button", { name: "Send retained task" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Create task for this Agent" })).toBeNull();
+  expect(view.queryByLabelText("Task goal")).toBeNull();
+  expect(view.getByRole("button", { name: "Look up account entry originals" })).toBeEnabled();
+  expect(owner.createTask).not.toHaveBeenCalled();
+});

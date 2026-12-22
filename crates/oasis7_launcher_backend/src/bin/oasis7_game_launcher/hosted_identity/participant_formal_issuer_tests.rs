@@ -39,6 +39,10 @@ fn signed<Q: Serialize, T: Serialize>(path: &str, request: &Q, body: T, key: u8)
 enum Case {
     Lookup,
     LookupDrift,
+    Create,
+    CreateDrift,
+    CreateWrongReceipt,
+    CreateWrongOwner,
     Discovery,
     Vacant,
     Bound,
@@ -539,13 +543,21 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
         Case::Concurrent,
         Case::Lookup,
         Case::LookupDrift,
+        Case::Create,
+        Case::CreateDrift,
+        Case::CreateWrongReceipt,
+        Case::CreateWrongOwner,
     ] {
+        let create = matches!(
+            case,
+            Case::Create | Case::CreateDrift | Case::CreateWrongReceipt | Case::CreateWrongOwner
+        );
         let lookup = matches!(case, Case::Lookup | Case::LookupDrift);
         let mut f = IdentityService::model_executor_test_fixture();
         let (s, t) = (&mut f.service, f.token.as_str());
         let subject = owner(8, "op");
         let task = serve(s, Case::Bound, None);
-        s.participant_entry.as_mut().unwrap().owner_control_enabled = lookup;
+        s.participant_entry.as_mut().unwrap().owner_control_enabled = lookup || create;
         let issued = post(s, t, AUTHORIZE, json!(subject)).unwrap();
         if lookup {
             assert_eq!(issued["owner_lookup_publication"], json!(publication(2)));
@@ -563,7 +575,7 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
         ))
         .unwrap();
         let world = e.trust.world.clone();
-        e.owner_control_enabled = lookup;
+        e.owner_control_enabled = lookup || create;
         s.participant_entry = Some(e);
         let read = sign_read_request(
             VIEW_JSON_PATH,
@@ -617,7 +629,7 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
                                 "finality_ref":"final","reorg_generation":3,"governing_manifest_ref":"manifest",
                                 "authority_generation":1,"permission_generation":1}}}
                     })).unwrap();
-                    if key == 92 && case == Case::Drift {
+                    if key == 92 && matches!(case, Case::Drift | Case::CreateDrift) {
                         response.logical_tick += 1;
                     }
                     response.validate_formal(&q, &anchor).unwrap();
@@ -664,10 +676,42 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
                     signed(PARTICIPANT_OWNER_VIEW_PATH, &q, response, signer)
                 });
             }
+            if matches!(case, Case::Create | Case::CreateWrongReceipt) {
+                use oasis7_client_api::world_service::{
+                    AdmissionDurability, FormalReadProfileV1, IntentOutcome, IntentResponse,
+                };
+                exchange(&primary, "/v1/world/formal-owner-submit", |wire| {
+                    assert_eq!(wire["access"], json!(expected));
+                    let q: SubmitIntentRequest<WorldServicePayloadV1> =
+                        serde_json::from_value(wire["submit"].clone()).unwrap();
+                    assert_eq!(q, signed_task(&expected, "a"));
+                    let received = IntentResponse::<Value> {
+                        gameplay_submit_tick: None,
+                        terminal_recovery_authority: None,
+                        execution_evidence_scope: None,
+                        formal_profile: Some(FormalReadProfileV1::controlled()),
+                        contract_version: 1,
+                        correlation: q.correlation.clone(),
+                        outcome: IntentOutcome::Received {
+                            durability: if case == Case::Create {
+                                AdmissionDurability::Volatile
+                            } else {
+                                AdmissionDurability::Durable
+                            },
+                        },
+                    };
+                    signed(SUBMIT_PATH, &q, received, 90)
+                });
+            }
             if lookup {
                 serve_owner_lookup(&primary, &verifier, case == Case::LookupDrift);
             }
         });
+        if create {
+            check_task_create(s, t, &request, case);
+            task.join().unwrap();
+            continue;
+        }
         if lookup {
             check_owner_lookup(s, t, &request, case == Case::LookupDrift);
             task.join().unwrap();
@@ -739,6 +783,8 @@ fn formal_role_does_not_enable_ordinary_control_or_reopen_after_verifier_removal
     let phases = &discovery["phase_capabilities"];
     assert_eq!(phases["formal_owner_view"], true);
     assert_eq!(phases["formal_owner_lookup"], true);
+    assert_eq!(phases["formal_task_create"], true);
+    assert_eq!(phases["complete_cold_entry"], false);
     assert_eq!(phases["owner_control"], false);
     assert_eq!(phases["executor_control"], false);
     // If a different process has just committed the first publication, the
@@ -779,14 +825,10 @@ fn serve_owner_lookup(primary: &TcpListener, verifier: &TcpListener, drift: bool
     }
 }
 
-fn check_owner_lookup(
-    s: &mut IdentityService,
-    t: &str,
+fn signed_task(
     access: &ParticipantOwnerViewRequestV1,
-    drift: bool,
-) {
-    use oasis7_client_api::world_service::{LookupIntentRequest, VIEW_PATH};
-    use oasis7_client_api::world_service_wire::{AuthenticatedLookup, WorldServicePayloadV1};
+    binding: &str,
+) -> SubmitIntentRequest<WorldServicePayloadV1> {
     let key = hex::encode([8; 32]);
     let task = GameTaskCreateV1 {
         api_rev: 1,
@@ -796,7 +838,7 @@ fn check_owner_lookup(
         branch_id: "main".into(),
         reorg_epoch: DecimalU64(3),
         agent_id: "agent-1".into(),
-        owner_binding: "a".into(),
+        owner_binding: binding.into(),
         owner_generation: DecimalU64(1),
     };
     let original = WorldServicePayloadV1::GameTaskCreate(
@@ -807,6 +849,78 @@ fn check_owner_lookup(
         &original,
     )
     .unwrap();
+    SubmitIntentRequest {
+        contract_version: 1,
+        deadline_unix_ms: None,
+        correlation,
+        signed_payload: original,
+    }
+}
+
+fn check_task_create(
+    s: &mut IdentityService,
+    t: &str,
+    access: &ParticipantOwnerViewRequestV1,
+    case: Case,
+) {
+    let mut send = |q: &SubmitIntentRequest<WorldServicePayloadV1>| {
+        s.entry_owner_route(
+            "POST",
+            "/entry-owner/control",
+            Some(t),
+            &json!({"access":access,"operation":{"kind":"formal_task_create","request":q}}),
+            now_ms(),
+        )
+        .unwrap()
+    };
+    let q = signed_task(
+        access,
+        if case == Case::CreateWrongOwner {
+            "b"
+        } else {
+            "a"
+        },
+    );
+    let mut invalid = q.clone();
+    invalid.deadline_unix_ms = Some(1);
+    assert!(
+        matches!(send(&invalid), Err(StoreError::Rejected(code)) if code == "participant_context_mismatch")
+    );
+    invalid.deadline_unix_ms = None;
+    invalid.correlation.key.request_id_or_nonce = "different".into();
+    assert!(
+        matches!(send(&invalid), Err(StoreError::Rejected(code)) if code == "participant_context_mismatch")
+    );
+    let result = send(&q);
+    match case {
+        Case::Create => assert_eq!(
+            result.unwrap()["world_response"]["payload"]["outcome"]["status"],
+            "received"
+        ),
+        Case::CreateDrift => assert!(
+            matches!(result, Err(StoreError::Rejected(code)) if code == "participant_unavailable")
+        ),
+        Case::CreateWrongOwner => assert!(
+            matches!(result, Err(StoreError::Rejected(code)) if code == "owner_control_context_mismatch")
+        ),
+        _ => assert!(matches!(result, Err(StoreError::OutcomeUnknown))),
+    }
+}
+
+fn check_owner_lookup(
+    s: &mut IdentityService,
+    t: &str,
+    access: &ParticipantOwnerViewRequestV1,
+    drift: bool,
+) {
+    use oasis7_client_api::world_service::{LookupIntentRequest, VIEW_PATH};
+    use oasis7_client_api::world_service_wire::AuthenticatedLookup;
+    let key = hex::encode([8; 32]);
+    let SubmitIntentRequest {
+        correlation,
+        signed_payload: original,
+        ..
+    } = signed_task(access, "a");
     let mut q = OwnerLookupV1 {
         schema_version: 1,
         publication: publication(2),
