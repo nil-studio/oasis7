@@ -10,6 +10,9 @@ use oasis7_world_state::service_admission::participant_control::{
     },
 };
 
+#[path = "journal.rs"]
+pub mod journal;
+
 pub struct Candidate {
     previews: Vec<Preview>,
     event_bytes: Option<Vec<u8>>,
@@ -153,8 +156,8 @@ pub struct ControlPublication {
 }
 
 /// An exclusive writer for a World whose participant-control write fences
-/// and journal authority have been established. There is deliberately no
-/// production constructor until those checks cover all affected callers.
+/// and journal authority have been established. Journal verification uses
+/// this only on its own detached copy. Live construction remains disabled.
 /// No payload, restored state, feature flag or account login can construct it.
 pub struct ControlPublisher<'world> {
     world: &'world mut World,

@@ -18,6 +18,7 @@ pub(super) fn restore(
     };
     let journal: Journal =
         capture::decode_journal_role(&candidate.material, ArtifactRole::Journal)?;
+    control::check_live_restore(&snapshot, &journal)?;
     let world = oasis7_runtime_host::world::from_snapshot(snapshot, journal)
         .map_err(|e| format!("{e:?}"))?
         .with_release_security_policy(release.clone());
@@ -56,6 +57,7 @@ pub(super) fn restore_qualified(
     };
     let journal: Journal =
         capture::decode_journal_role(&candidate.material, ArtifactRole::Journal)?;
+    control::check_live_restore(&snapshot, &journal)?;
     if snapshot.state.retained_history_root.is_none() {
         if anchor.authority().definition().profile_version == 2 {
             return Err("profile2 native restore requires retained-history descriptor".into());
