@@ -129,6 +129,7 @@ fn lookup_reply(commit: CommitRef, outcome: FormalBusinessOutcomeV1) -> IntentOu
         },
         FormalBusinessOutcomeV1::Rejected { .. } => IntentOutcome::Rejected {
             reason: WorldServiceErrorKind::Conflict,
+            rejection_code: None,
         },
     }
 }
@@ -541,7 +542,8 @@ mod audience_tests {
                 }
             ),
             IntentOutcome::Rejected {
-                reason: WorldServiceErrorKind::Conflict
+                reason: WorldServiceErrorKind::Conflict,
+                ..
             }
         ));
         let hash = commit.execution_block_hash.as_ptr();

@@ -265,6 +265,7 @@ fn serve_lookup(
                 } else {
                     IntentOutcome::Rejected {
                         reason: WorldServiceErrorKind::Conflict,
+                        rejection_code: None,
                     }
                 },
             },

@@ -1055,7 +1055,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
                     wait.stage = "rejection_view".into();
                     wait.commit = None;
                 }
-                IntentOutcome::Rejected { reason } => {
+                IntentOutcome::Rejected { reason, .. } => {
                     return Err(format!("canonical Wait settlement rejected: {reason:?}"));
                 }
                 _ => return Err("canonical Wait unsupported outcome".into()),

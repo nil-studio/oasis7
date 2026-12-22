@@ -122,6 +122,7 @@ fn verified_pre_effect_reserve_rejection_retires_original_without_replacing_chec
         correlation: pending.correlation.clone(),
         outcome: IntentOutcome::Rejected {
             reason: WorldServiceErrorKind::Conflict,
+            rejection_code: None,
         },
     };
     // Deny mismatched authenticated results and any evidence of dispatched effects.

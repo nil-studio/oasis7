@@ -142,6 +142,17 @@ pub fn from_world(
             agent.intent = None;
         }
     }
+    let spatial_registry = source
+        .spatial_beacon_registry()
+        .map_err(|_| "spatial beacon registry unavailable")?;
+    if !spatial_registry.site_environments.is_empty() {
+        state.store_spatial_beacon_registry(
+            &oasis7_agent_api::spatial_beacon::SpatialBeaconRegistryV1 {
+                site_environments: spatial_registry.site_environments,
+                ..Default::default()
+            },
+        );
+    }
     // Generic journals may contain private cognition/prompt artifacts.
     // Authorized committed changes are delivered by the changes route.
     let world_rule_status = world.world_rule_status(authorized_agent);
@@ -250,6 +261,18 @@ pub(crate) fn legacy_projection_from_world(
         if authorized_agent != Some(id.as_str()) {
             agent.intent = None;
         }
+    }
+    let spatial_registry = world
+        .state()
+        .spatial_beacon_registry()
+        .map_err(|_| "spatial beacon registry unavailable")?;
+    if !spatial_registry.site_environments.is_empty() {
+        state.store_spatial_beacon_registry(
+            &oasis7_agent_api::spatial_beacon::SpatialBeaconRegistryV1 {
+                site_environments: spatial_registry.site_environments,
+                ..Default::default()
+            },
+        );
     }
     // Generic journals may contain private cognition/prompt artifacts.
     // Authorized committed changes are delivered by the changes route.

@@ -590,7 +590,7 @@ pub fn acquire_write_context_checked(
                 prior_reconciliation: Box::new(prior),
             })
         }
-        IntentOutcome::Rejected { reason } => Ok(WriteContextAcquisition::Rejected {
+        IntentOutcome::Rejected { reason, .. } => Ok(WriteContextAcquisition::Rejected {
             operation_id: operation_id.to_owned(),
             reason: reason.clone(),
             response: Box::new(response),

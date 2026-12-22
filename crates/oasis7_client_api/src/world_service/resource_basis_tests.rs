@@ -147,3 +147,55 @@ fn assert_resource_basis_err<T, E: std::fmt::Debug>(
         "{context}: empty error debug"
     );
 }
+
+#[test]
+fn resource_basis_selection_accepts_progression_factories_and_mining_recipes() {
+    for kind in [
+        "factory.smelter.mk1",
+        "factory.assembler.mk1",
+        "factory.miner.mk1",
+        "factory.power.radiation.mk1",
+        "factory.power.thermal.mk1",
+    ] {
+        ResourceBasisSelectionV1::Build {
+            site: "site-alpha".into(),
+            factory: format!("instance-{kind}"),
+            factory_kind: kind.into(),
+        }
+        .validate()
+        .unwrap_or_else(|e| panic!("{kind} must validate: {e}"));
+    }
+    assert!(
+        ResourceBasisSelectionV1::Build {
+            site: "site-alpha".into(),
+            factory: "unknown-factory".into(),
+            factory_kind: "factory.unknown.mk9".into(),
+        }
+        .validate()
+        .is_err()
+    );
+
+    for recipe in [
+        "recipe.smelter.iron_ingot",
+        "recipe.miner.extract_iron_ore",
+        "recipe.miner.extract_copper_ore",
+        "recipe.miner.extract_carbon_fuel",
+    ] {
+        ResourceBasisSelectionV1::Schedule {
+            factory: "miner-1".into(),
+            recipe: recipe.into(),
+            batches: 2,
+        }
+        .validate()
+        .unwrap_or_else(|e| panic!("{recipe} must validate: {e}"));
+    }
+    assert!(
+        ResourceBasisSelectionV1::Schedule {
+            factory: "miner-1".into(),
+            recipe: "recipe.miner.extract_unobtanium".into(),
+            batches: 1,
+        }
+        .validate()
+        .is_err()
+    );
+}

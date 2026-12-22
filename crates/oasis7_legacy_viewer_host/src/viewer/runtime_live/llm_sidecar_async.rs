@@ -316,7 +316,7 @@ impl RuntimeLlmSidecar {
             state @ (IntentOutcome::Received { .. } | IntentOutcome::Pending) => {
                 Err(format!("canonical scheduler remains unresolved: {state:?}"))
             }
-            IntentOutcome::Rejected { reason } => {
+            IntentOutcome::Rejected { reason, .. } => {
                 Err(format!("canonical scheduler rejected: {reason:?}"))
             }
             other => Err(format!(

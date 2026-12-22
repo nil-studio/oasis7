@@ -128,8 +128,11 @@ impl ResourceBasisSelectionV1 {
                 id(site)
                     && id(factory)
                     && id(factory_kind)
-                    && oasis7_agent_api::world_quote::builtin_factory_spec(factory_kind, factory)
-                        .is_some()
+                    && oasis7_agent_api::world_quote::builtin_or_progression_factory_spec(
+                        factory_kind,
+                        factory,
+                    )
+                    .is_some()
             }
             Self::Schedule {
                 factory,
@@ -139,8 +142,10 @@ impl ResourceBasisSelectionV1 {
                 id(factory)
                     && id(recipe)
                     && *batches > 0
-                    && oasis7_agent_api::world_quote::builtin_recipe_plan(recipe, *batches)
-                        .is_some()
+                    && oasis7_agent_api::world_quote::builtin_or_progression_recipe_plan(
+                        recipe, *batches,
+                    )
+                    .is_some()
             }
         };
         if valid { Ok(()) } else { Err(no()) }

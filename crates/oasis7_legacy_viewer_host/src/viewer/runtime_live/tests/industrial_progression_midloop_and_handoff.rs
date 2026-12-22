@@ -382,6 +382,7 @@ fn service_gameplay_rejection_does_not_initialize_local_model() {
                     correlation: original.correlation,
                     outcome: IntentOutcome::Rejected {
                         reason: WorldServiceErrorKind::Unauthorized,
+                        rejection_code: None,
                     },
                 },
                 &test_signer(9).1,

@@ -438,6 +438,7 @@ fn hosted_orphan_unknown_terminal_replays_same_signed_original_and_rejection_fen
     // changing the operation's identity to obtain another terminal attempt.
     let rejected = IntentOutcome::Rejected {
         reason: WorldServiceErrorKind::Unauthorized,
+        rejection_code: None,
     };
     assert_eq!(
         server

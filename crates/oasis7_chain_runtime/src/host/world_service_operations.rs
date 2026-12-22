@@ -80,9 +80,13 @@ fn outcome_with_historical(
     if result.request.correlation != *correlation {
         return Err("request key already has different signed payload".into());
     }
-    if result.rejected.is_some() {
+    if let Some(rejected) = result.rejected.as_deref() {
         return Ok(IntentOutcome::Rejected {
             reason: WorldServiceErrorKind::Conflict,
+            rejection_code: oasis7_client_api::world_service::classify_intent_rejection_code(Some(
+                rejected,
+            ))
+            .map(str::to_owned),
         });
     }
     // A compacted header does not retain the immutable execution material.

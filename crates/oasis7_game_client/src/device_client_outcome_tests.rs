@@ -103,6 +103,7 @@ fn unresolved_or_rejected_original_prefix_cannot_create_retirement_outcome() {
         IntentOutcome::Expired,
         IntentOutcome::Rejected {
             reason: WorldServiceErrorKind::Conflict,
+            rejection_code: None,
         },
     ] {
         let (mut client, root, payload) = fixture();

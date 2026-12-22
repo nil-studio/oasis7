@@ -282,13 +282,104 @@ pub enum AdmissionDurability {
     Durable,
 }
 
+/// Fixed, coarse anti-oracle rejection categories for settled rejected intents.
+/// Raw world diagnostic text or cross-owner existence details must never appear here.
+pub const INTENT_REJECTION_CODE_ALLOWLIST: &[&str] = &[
+    "stale_base",
+    "grant_required",
+    "asset_source_unauthorized",
+    "insufficient_material",
+    "insufficient_electricity",
+    "route_unavailable",
+    "capacity_exceeded",
+    "task_fenced",
+    "action_rejected",
+];
+
+pub fn is_valid_intent_rejection_code(code: &str) -> bool {
+    INTENT_REJECTION_CODE_ALLOWLIST.contains(&code)
+}
+
+/// Maps an authoritative canonical rejection diagnostic into one fixed, coarse
+/// anti-oracle code from [`INTENT_REJECTION_CODE_ALLOWLIST`].
+pub fn classify_intent_rejection_code(rejected: Option<&str>) -> Option<&'static str> {
+    let raw = rejected?;
+    let code = if raw.contains("stale_base")
+        || raw.contains("cognition_base_binding_stale")
+        || raw.contains("cognition_world_head_mismatch")
+    {
+        "stale_base"
+    } else if raw.contains("agent_delegation:grant_")
+        || raw.contains("agent_delegation:budget_exhausted")
+        || raw.contains("agent_delegation:decision_binding_required")
+        || raw.contains("agent_delegation:override_")
+        || raw.contains("native factory grant required")
+        || raw.contains("native recipe grant required")
+        || raw.contains("standing_policy")
+    {
+        "grant_required"
+    } else if raw.contains("agent_delegation:asset_source_unsupported")
+        || raw.contains("asset_source_unauthorized")
+        || raw.contains("site authority")
+        || raw.contains("ledger ownership")
+    {
+        "asset_source_unauthorized"
+    } else if raw.contains("InsufficientMaterial") || raw.contains("insufficient_material") {
+        "insufficient_material"
+    } else if ((raw.contains("InsufficientResource") || raw.contains("InsufficientResources"))
+        && raw.contains("Electricity"))
+        || raw.contains("insufficient_electricity")
+    {
+        "insufficient_electricity"
+    } else if raw.contains("MaterialTransferDistanceExceeded")
+        || raw.contains("AgentsNotCoLocated")
+        || raw.contains("route_unavailable")
+        || raw.contains("logistics_route")
+        || raw.contains("LogisticsRoute")
+        || raw.contains("route not available")
+        || raw.contains("route unavailable")
+        || raw.contains("no valid logistics route")
+    {
+        "route_unavailable"
+    } else if raw.contains("MaterialTransitCapacityExceeded")
+        || raw.contains("FactoryBusy")
+        || raw.contains("capacity_exceeded")
+    {
+        "capacity_exceeded"
+    } else if raw.contains("lease_not_found")
+        || raw.contains("lease_expired")
+        || raw.contains("task_fenced")
+        || raw.contains("executor_epoch")
+        || raw.contains("task_revision")
+        || raw.contains("goal_revision")
+        || raw.contains("context_expired")
+        || raw.contains("intent_replan_required")
+        || raw.contains("intent_missing")
+        || raw.contains("intent_authority_changed")
+    {
+        "task_fenced"
+    } else {
+        "action_rejected"
+    };
+    Some(code)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum IntentOutcome<T> {
-    Received { durability: AdmissionDurability },
+    Received {
+        durability: AdmissionDurability,
+    },
     Pending,
-    Committed { commit: Box<CommitRef>, receipt: T },
-    Rejected { reason: WorldServiceErrorKind },
+    Committed {
+        commit: Box<CommitRef>,
+        receipt: T,
+    },
+    Rejected {
+        reason: WorldServiceErrorKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rejection_code: Option<String>,
+    },
     Expired,
     Unknown,
     HistoryUnavailable,
@@ -339,6 +430,14 @@ impl<T> IntentResponse<T> {
             if commit.world != expected.key.world {
                 return Err(ContractError("receipt world mismatch"));
             }
+        }
+        if let IntentOutcome::Rejected {
+            rejection_code: Some(code),
+            ..
+        } = &self.outcome
+            && !is_valid_intent_rejection_code(code)
+        {
+            return Err(ContractError("unsupported intent rejection code"));
         }
         Ok(())
     }

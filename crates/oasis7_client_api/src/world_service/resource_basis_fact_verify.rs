@@ -168,7 +168,12 @@ impl ResourceBasisFactV1 {
             ) => {
                 let native: oasis7_agent_api::world_quote::NativeBuiltinFactoryQuote =
                     (**v).clone().try_into()?;
-                native.validate_selection(&self.agent_id, site, factory_kind, factory)?;
+                native.validate_builtin_or_progression_selection(
+                    &self.agent_id,
+                    site,
+                    factory_kind,
+                    factory,
+                )?;
                 if v.rejection.is_some()
                     || v.preview.is_none()
                     || v.quoted_at_tick != self.quoted_at_tick
@@ -221,7 +226,12 @@ impl ResourceBasisFactV1 {
             ) => {
                 let native: oasis7_agent_api::world_quote::NativeBuiltinRecipeQuote =
                     (**v).clone().try_into()?;
-                native.validate_selection(&self.agent_id, factory, recipe, *batches)?;
+                native.validate_builtin_or_progression_selection(
+                    &self.agent_id,
+                    factory,
+                    recipe,
+                    *batches,
+                )?;
                 if v.rejection.is_some()
                     || v.preview.is_none()
                     || v.quoted_at_tick != self.quoted_at_tick
@@ -231,8 +241,10 @@ impl ResourceBasisFactV1 {
                     return Err(no());
                 }
                 let p = v.preview.as_ref().ok_or_else(no)?;
-                let plan = oasis7_agent_api::world_quote::builtin_recipe_plan(recipe, *batches)
-                    .ok_or_else(no)?;
+                let plan = oasis7_agent_api::world_quote::builtin_or_progression_recipe_plan(
+                    recipe, *batches,
+                )
+                .ok_or_else(no)?;
                 if p.consume != stacks(&plan.consume)
                     || self.ledgers.len()
                         != if p.consume_ledger == p.output_ledger {

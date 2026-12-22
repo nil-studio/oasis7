@@ -6,7 +6,8 @@ fn terminal_original_rejection(outcome: &IntentOutcome<Value>) -> bool {
     matches!(
         outcome,
         IntentOutcome::Rejected {
-            reason: WorldServiceErrorKind::Conflict
+            reason: WorldServiceErrorKind::Conflict,
+            ..
         }
     )
 }

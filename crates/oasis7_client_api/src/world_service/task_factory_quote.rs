@@ -89,7 +89,7 @@ impl TaskFactoryQuoteV1 {
             return Err("task factory quote binding mismatch".into());
         }
         self.current_public_context.validate_for(&self.context)?;
-        self.quote.validate_selection(
+        self.quote.validate_builtin_or_progression_selection(
             &self.context.fence.agent_id,
             &request.site_id,
             &request.factory_kind,

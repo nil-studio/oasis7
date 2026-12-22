@@ -553,3 +553,89 @@ fn gameplay_query_reaches_real_game_client_industry_over_signed_json_read() {
         std::fs::remove_dir_all(directory).unwrap();
     }
 }
+
+#[test]
+fn projection_from_world_preserves_site_fragment_environments_and_strips_private_beacon_state() {
+    use oasis7_agent_api::{
+        spatial_beacon::{
+            FragmentMaterialKind, MountedSensorCapabilityRecordV1, SiteFragmentEnvironmentBindingV1,
+        },
+        world_geometry::ChunkCoord,
+    };
+
+    let base_world = populated_world();
+    let mut state = base_world.state().clone();
+    let homestead_env = SiteFragmentEnvironmentBindingV1 {
+        site_id: "homestead-site-alpha".into(),
+        location_id: "loc-homestead-alpha".into(),
+        fragment_id: Some("frag-alpha".into()),
+        material: FragmentMaterialKind::Metal,
+        chunk_coord: ChunkCoord { x: 3, y: -2, z: 1 },
+        is_micro_depot: false,
+        manifest_version: 1,
+    };
+    let depot_env = SiteFragmentEnvironmentBindingV1 {
+        site_id: "depot-site-beta".into(),
+        location_id: "loc-depot-beta".into(),
+        fragment_id: None,
+        material: FragmentMaterialKind::Carbon,
+        chunk_coord: ChunkCoord { x: 0, y: 4, z: 0 },
+        is_micro_depot: true,
+        manifest_version: 1,
+    };
+    state
+        .bind_site_fragment_environment(homestead_env.clone())
+        .unwrap();
+    state
+        .bind_site_fragment_environment(depot_env.clone())
+        .unwrap();
+
+    let mut registry = state.spatial_beacon_registry().unwrap();
+    registry.mounted_sensor_packs.insert(
+        "private-sensor-slot".into(),
+        MountedSensorCapabilityRecordV1 {
+            slot_id: "private-sensor-slot".into(),
+            owner_agent_id: "99".into(),
+            site_id: Some("homestead-site-alpha".into()),
+            active: true,
+            commissioned_at_tick: 5,
+        },
+    );
+    registry.oc_transfer_nonce_cursor = 77;
+    state.store_spatial_beacon_registry(&registry);
+
+    let mut world = World::new_with_state(state);
+    world
+        .bind_cognition_runtime("read-world", "main", 0, None, "pending", 0)
+        .unwrap();
+
+    for scope in [None, Some("7")] {
+        let projected = crate::projection::from_world(&world, scope).unwrap();
+        let legacy = crate::projection::legacy_projection_from_world(&world, scope).unwrap();
+        assert_eq!(
+            serde_json::to_vec(&projected).unwrap(),
+            serde_json::to_vec(&legacy).unwrap()
+        );
+        assert_codec(&projected);
+
+        let projected_registry = projected.state.spatial_beacon_registry().unwrap();
+        assert_eq!(projected_registry.site_environments.len(), 2);
+        assert_eq!(
+            projected_registry
+                .site_environments
+                .get("homestead-site-alpha"),
+            Some(&homestead_env)
+        );
+        assert_eq!(
+            projected_registry.site_environments.get("depot-site-beta"),
+            Some(&depot_env)
+        );
+        assert!(projected_registry.mounted_sensor_packs.is_empty());
+        assert!(projected_registry.beacons_by_id.is_empty());
+        assert!(projected_registry.spatial_crises_v2.is_empty());
+        assert!(projected_registry.post_receipts_by_request.is_empty());
+        assert!(projected_registry.fulfill_receipts_by_request.is_empty());
+        assert!(projected_registry.release_receipts_by_request.is_empty());
+        assert_eq!(projected_registry.oc_transfer_nonce_cursor, 0);
+    }
+}

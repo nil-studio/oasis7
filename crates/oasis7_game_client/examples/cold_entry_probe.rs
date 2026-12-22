@@ -202,7 +202,7 @@ fn classify_outcome<T>(outcome: &IntentOutcome<T>) -> ProbeOutcome {
         IntentOutcome::Unknown => ProbeOutcome::Recover("unknown"),
         IntentOutcome::Expired => ProbeOutcome::Terminal("expired"),
         IntentOutcome::HistoryUnavailable => ProbeOutcome::Terminal("history_unavailable"),
-        IntentOutcome::Rejected { reason } => ProbeOutcome::Terminal(match reason {
+        IntentOutcome::Rejected { reason, .. } => ProbeOutcome::Terminal(match reason {
             WorldServiceErrorKind::UnsupportedContract => "rejected:unsupported_contract",
             WorldServiceErrorKind::UnsupportedCapability => "rejected:unsupported_capability",
             WorldServiceErrorKind::Unauthorized => "rejected:unauthorized",
@@ -317,7 +317,8 @@ mod tests {
         );
         assert_eq!(
             classify_outcome(&IntentOutcome::<()>::Rejected {
-                reason: oasis7_client_api::world_service::WorldServiceErrorKind::Conflict
+                reason: oasis7_client_api::world_service::WorldServiceErrorKind::Conflict,
+                rejection_code: None,
             }),
             ProbeOutcome::Terminal("rejected:conflict")
         );

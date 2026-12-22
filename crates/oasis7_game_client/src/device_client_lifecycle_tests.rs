@@ -64,6 +64,7 @@ pub(super) fn status_response(
         "history_unavailable" => IntentOutcome::HistoryUnavailable,
         "rejected" => IntentOutcome::Rejected {
             reason: WorldServiceErrorKind::Conflict,
+            rejection_code: None,
         },
         "expired" => IntentOutcome::Expired,
         _ => panic!("unknown fixture status"),

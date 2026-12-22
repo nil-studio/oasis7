@@ -800,6 +800,7 @@ fn verify_zero_unsettled_originals_allows_committed_prefix_settled_by_rejected_c
                     },
                     WorldServicePayloadV1::Cognition(_) => IntentOutcome::Rejected {
                         reason: WorldServiceErrorKind::Conflict,
+                        rejection_code: None,
                     },
                     other => panic!("unexpected payload: {other:?}"),
                 };

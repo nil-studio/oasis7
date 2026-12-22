@@ -261,6 +261,7 @@ fn rejected_action_outcome_executor_aborted_terminates_and_clears_slot() {
                         correlation,
                         IntentOutcome::Rejected {
                             reason: WorldServiceErrorKind::Conflict,
+                            rejection_code: None,
                         },
                     ),
                     WorldServicePayloadV1::Scheduler(_) => committed_reply_with_commit(
@@ -409,6 +410,7 @@ fn rejected_action_fence_superseded_clears_slot_without_retire_expired() {
                     correlation,
                     IntentOutcome::Rejected {
                         reason: WorldServiceErrorKind::Conflict,
+                        rejection_code: None,
                     },
                 );
                 write_signed_json(stream, LOOKUP_PATH, &lookup, reply);
@@ -505,6 +507,7 @@ fn rejected_action_expired_lease_auto_retires_and_clears_slot() {
                         correlation,
                         IntentOutcome::Rejected {
                             reason: WorldServiceErrorKind::Conflict,
+                            rejection_code: None,
                         },
                     ),
                     WorldServicePayloadV1::Scheduler(_) => {
@@ -611,6 +614,7 @@ fn rejected_action_within_active_lease_requires_recovery_with_actionable_reason(
                     correlation,
                     IntentOutcome::Rejected {
                         reason: WorldServiceErrorKind::Conflict,
+                        rejection_code: None,
                     },
                 );
                 write_signed_json(stream, LOOKUP_PATH, &lookup, reply);

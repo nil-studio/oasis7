@@ -520,7 +520,7 @@ fn diagnose_original_queries(client: &Client) {
                     IntentOutcome::Pending => "pending".into(),
                     IntentOutcome::Unknown => "unknown".into(),
                     IntentOutcome::Committed { .. } => "committed".into(),
-                    IntentOutcome::Rejected { reason } => {
+                    IntentOutcome::Rejected { reason, .. } => {
                         format!("canonical_rejected_{reason:?}")
                     }
                     IntentOutcome::Expired => "expired".into(),

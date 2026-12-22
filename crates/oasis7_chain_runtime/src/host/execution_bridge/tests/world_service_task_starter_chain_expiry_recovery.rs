@@ -1,4 +1,6 @@
 use super::*;
+use oasis7_agent_api::game::GameTaskFenceV1;
+use oasis7_client_api::world_service::LookupIntentRequest;
 use oasis7_world_service::client::{
     RemoteWorldServiceClient, WorldServiceClientConfig, WorldServiceClientError,
 };
@@ -6,8 +8,6 @@ use oasis7_world_service::private_task_context::{
     TASK_CONTEXT_PREPARE_PATH, TASK_CONTEXT_READ_PATH, TaskContextGetV1, TaskContextPrepareV1,
 };
 use oasis7_world_service::{SchedulerIntentV1, SchedulerOperationV1};
-use oasis7_agent_api::game::GameTaskFenceV1;
-use oasis7_client_api::world_service::LookupIntentRequest;
 use std::fs;
 use std::time::{Duration, Instant};
 
@@ -91,7 +91,7 @@ fn starter_context_live_conflict_fails_closed_then_expiry_aborts_and_reprepares(
         let first_proof = sign_read_request(
             TASK_CONTEXT_PREPARE_PATH,
             TaskContextPrepareV1 {
-            authority_mode: None,
+                authority_mode: None,
                 schema_revision: 1,
                 fence: GameTaskFenceV1::from_control(&initial_control),
                 client_operation_id: "starter-expiry-live-conflict".into(),
@@ -177,8 +177,7 @@ fn starter_context_live_conflict_fails_closed_then_expiry_aborts_and_reprepares(
         // requires the exact base even while the original lease remains live.
         let mut legacy_prefix_intent = original_prefix_intent.clone();
         legacy_prefix_intent.task_prefix_binding_revision = 0;
-        let stale_signed =
-            sign_read_request("scheduler", legacy_prefix_intent, &delegate).unwrap();
+        let stale_signed = sign_read_request("scheduler", legacy_prefix_intent, &delegate).unwrap();
         let mut stale_world = comparison_world.clone();
         let stale_result = stale_world.apply_authenticated_scheduler(stale_signed);
         assert!(
@@ -315,7 +314,7 @@ fn prepare_prefixed_context<F: Fn() -> GameTaskFenceV1>(
         let proof = sign_read_request(
             TASK_CONTEXT_PREPARE_PATH,
             TaskContextPrepareV1 {
-            authority_mode: None,
+                authority_mode: None,
                 schema_revision: 1,
                 fence: current_fence(),
                 client_operation_id: format!("{operation_prefix}-{attempt}"),

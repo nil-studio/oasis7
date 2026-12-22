@@ -85,11 +85,71 @@ impl TaskRecipeQuoteV1 {
             return Err("task recipe quote binding mismatch".into());
         }
         self.current_public_context.validate_for(&self.context)?;
-        self.quote.validate_selection(
+        self.quote.validate_builtin_or_progression_selection(
             &self.context.fence.agent_id,
             &request.factory_id,
             &request.recipe_id,
             request.batches,
         )
+    }
+}
+
+/// Only this authenticated, read-only selection denial permits a fresh decision.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskRecipeQuoteDeniedV1 {
+    pub schema_revision: u32,
+    pub context: TaskContextIdentityV1,
+    pub read_commit: CommitRef,
+    pub current_public_context: TaskPublicContextV1,
+    pub reason: RecipeQuoteDenialV1,
+    pub no_action_submitted: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecipeQuoteDenialV1 {
+    RecipeNotAuthorized,
+}
+
+/// Untagged to retain the original successful quote wire format.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TaskRecipeQuoteResponseV1 {
+    Quote(Box<TaskRecipeQuoteV1>),
+    Denied(Box<TaskRecipeQuoteDeniedV1>),
+}
+
+impl TaskRecipeQuoteResponseV1 {
+    pub fn validate_against(
+        &self,
+        original: &SignedReadRequest<TaskRecipeQuoteRequestV1>,
+    ) -> Result<(), String> {
+        match self {
+            Self::Quote(quote) => quote.validate_against(original),
+            Self::Denied(denial) => denial.validate_against(original),
+        }
+    }
+}
+
+impl TaskRecipeQuoteDeniedV1 {
+    pub fn validate_against(
+        &self,
+        original: &SignedReadRequest<TaskRecipeQuoteRequestV1>,
+    ) -> Result<(), String> {
+        verify_recipe_quote_request(original)?;
+        if self.schema_revision != 1
+            || !self.no_action_submitted
+            || self.context != original.request.context_proof.request.context
+            || self.read_commit != self.current_public_context.read_commit
+            || !task_fenced_base_binding_compatible(
+                &original.request.expected_base_binding,
+                &self.current_public_context.captured_base_binding,
+                self.context.valid_until_tick.0,
+            )
+        {
+            return Err("task recipe quote denial binding mismatch".into());
+        }
+        self.current_public_context.validate_for(&self.context)
     }
 }

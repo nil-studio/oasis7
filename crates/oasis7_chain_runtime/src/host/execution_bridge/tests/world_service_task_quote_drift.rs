@@ -1043,3 +1043,6 @@ fn task_quote_rejects_drifted_lineage_regressed_tick_hash_mismatch_and_expiry() 
         std::fs::remove_dir_all(f.dir).unwrap();
     }
 }
+
+#[path = "world_service_task_progression_quote.rs"]
+mod progression_quote;

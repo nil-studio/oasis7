@@ -20,6 +20,7 @@ mod recovery_tests {
         for outcome in [
             IntentOutcome::<Value>::Rejected {
                 reason: WorldServiceErrorKind::Conflict,
+                rejection_code: None,
             },
             IntentOutcome::Expired,
         ] {
