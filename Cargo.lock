@@ -6033,6 +6033,7 @@ dependencies = [
  "libc",
  "oasis7_cas",
  "oasis7_distfs_feedback",
+ "oasis7_distfs_formal_storage",
  "oasis7_distfs_incremental",
  "oasis7_distfs_replicated",
  "oasis7_formal_fixture_support",
@@ -6048,7 +6049,6 @@ dependencies = [
  "serde_cbor_2",
  "serde_json",
  "sha2 0.11.0",
- "zstd",
 ]
 
 [[package]]
@@ -6063,6 +6063,25 @@ dependencies = [
  "serde",
  "serde_cbor_2",
  "serde_json",
+]
+
+[[package]]
+name = "oasis7_distfs_formal_storage"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "hex",
+ "libc",
+ "oasis7_distfs_replicated",
+ "oasis7_formal_fixture_support",
+ "oasis7_formal_protocol",
+ "oasis7_proto",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+ "sha2 0.11.0",
+ "zstd",
 ]
 
 [[package]]

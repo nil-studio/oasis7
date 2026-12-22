@@ -2,7 +2,7 @@
 //! Same-user concurrent mutation remains outside the endpoint lease contract.
 //! These checks reject an existing unsafe path; final files still use O_NOFOLLOW.
 use super::*;
-pub(crate) fn metadata(metadata: &fs::Metadata, directory: bool) -> Result<(), FormalError> {
+pub fn metadata(metadata: &fs::Metadata, directory: bool) -> Result<(), FormalError> {
     if (directory && !metadata.is_dir()) || (!directory && !metadata.is_file()) {
         return Err(invalid("physical registered path type"));
     }
@@ -20,7 +20,7 @@ pub(super) fn directory(path: &Path) -> Result<(), FormalError> {
 }
 /// Check every controlled inner directory through its storage root. We do not
 /// require ownership of system ancestors such as /tmp or /Users.
-pub(crate) fn parents(path: &Path) -> Result<(), FormalError> {
+pub fn parents(path: &Path) -> Result<(), FormalError> {
     let mut cursor = path
         .parent()
         .ok_or_else(|| invalid("physical path parent"))?;

@@ -227,6 +227,15 @@
         "elapsed_ms": 1500
       },
       {
+        "package": "oasis7_distfs_formal_storage",
+        "target_kind": "lib",
+        "target_name": "oasis7_distfs_formal_storage",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 8000
+      },
+      {
         "package": "oasis7_distfs_incremental",
         "target_kind": "lib",
         "target_name": "oasis7_distfs_incremental",

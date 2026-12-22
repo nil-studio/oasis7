@@ -15,10 +15,10 @@ struct ReadbackTrace {
 thread_local! {
     static READBACK_TRACE: std::cell::RefCell<Option<ReadbackTrace>> = const { std::cell::RefCell::new(None) };
 }
-pub(crate) fn begin_readback_trace(enabled: bool) {
+pub fn begin_readback_trace(enabled: bool) {
     READBACK_TRACE.with(|trace| *trace.borrow_mut() = enabled.then(ReadbackTrace::default));
 }
-pub(crate) fn finish_readback_trace() {
+pub fn finish_readback_trace() {
     READBACK_TRACE.with(|trace| {
         if let Some(trace) = trace.borrow_mut().take() {
             eprintln!("healthy-native-readback reads={} bytes={} open_us={} read_hash_us={} syncs={} sync_us={}",
@@ -26,7 +26,7 @@ pub(crate) fn finish_readback_trace() {
         }
     });
 }
-pub(crate) fn read_object_durable_once(
+pub fn read_object_durable_once(
     path: &Path,
     id: &str,
     sync_markers: &Path,

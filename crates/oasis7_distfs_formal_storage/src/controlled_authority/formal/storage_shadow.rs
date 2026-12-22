@@ -14,7 +14,8 @@ use std::path::Path;
 const MAX_OBJECTS: usize = 65_536;
 const MAX_LOGICAL_BYTES: u64 = 1024 * 1024 * 1024;
 const BATCH_BYTES: usize = 8 * 1024 * 1024;
-pub(super) const SHADOW_MARKER: &str = ".shadow-only";
+#[doc(hidden)]
+pub const SHADOW_MARKER: &str = ".shadow-only";
 
 /// Operation-scoped source lease. A fork inherits the same open file
 /// description, so close alone need not release its flock while a child lives.

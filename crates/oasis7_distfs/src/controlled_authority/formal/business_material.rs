@@ -454,44 +454,5 @@ pub(crate) fn verify_committed_business_material(
 #[path = "business_history_validation.rs"]
 mod history_validation;
 
-#[path = "business_retention.rs"]
-mod retention;
-
-fn verify_business_metadata_contract(
-    delta: &BusinessIndexDeltaV1,
-    reader: &impl BusinessIndexNodeReader,
-) -> Result<(), FormalError> {
-    use business_index::{BusinessIndexLeafKindV1, metadata_key_digest};
-    let key = metadata_key_digest();
-    let mut count = 0usize;
-    for leaf in &delta.updates {
-        if leaf.kind == BusinessIndexLeafKindV1::CommitMetadata {
-            count += 1;
-            if leaf.key_digest != key {
-                return Err(invalid("business result metadata fixed key"));
-            }
-        } else if leaf.key_digest == key {
-            return Err(invalid("business result immutable leaf uses metadata key"));
-        }
-    }
-    if count != 1 {
-        return Err(invalid(
-            "business result delta requires exactly one metadata update",
-        ));
-    }
-    if delta.base.leaf_count > 0
-        && delta
-            .base
-            .get(&key, reader)
-            .map_err(invalid)?
-            .is_none_or(|leaf| leaf.kind != BusinessIndexLeafKindV1::CommitMetadata)
-    {
-        return Err(invalid(
-            "business result predecessor metadata missing/wrong kind",
-        ));
-    }
-    Ok(())
-}
-#[cfg(test)]
-#[path = "business_metadata_tests.rs"]
-mod metadata_tests;
+use super::business_retention as retention;
+use super::business_retention::verify_business_metadata_contract;

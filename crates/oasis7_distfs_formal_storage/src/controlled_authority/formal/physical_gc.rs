@@ -35,7 +35,7 @@ fn names(root: &Path) -> Result<Vec<String>, FormalError> {
     names.sort();
     Ok(names)
 }
-pub(crate) fn collect(
+pub fn collect(
     root: &Path,
     roots: &BTreeSet<String>,
     checkpoint: &[u8],

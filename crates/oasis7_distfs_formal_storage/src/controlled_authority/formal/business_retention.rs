@@ -3,7 +3,7 @@
 #[path = "retained_history_material.rs"]
 mod tick_material;
 use super::business_index::{BusinessIndexDeltaV1, BusinessIndexNodeReader, BusinessIndexRootV1};
-use super::*;
+use super::{crypto::invalid, *};
 use crate::controlled_authority::replicated_protocol::ClosedRecord;
 use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,7 +55,7 @@ fn descriptor_from_bytes(bytes: &[u8]) -> Result<Option<RetainedRoot>, FormalErr
     }
     Ok(root)
 }
-pub(super) fn verify_retained_transition(
+pub fn verify_retained_transition(
     initial: bool,
     material: &ClosedRecord,
     before: Option<&ClosedRecord>,
@@ -86,7 +86,7 @@ pub(super) fn verify_retained_transition(
 
 /// Only the caller's exact, already verified candidate/Frozen byte pair may
 /// enter this request-local path. No reader or persistence cache is introduced.
-pub(super) fn verify_retained_transition_from_bytes(
+pub fn verify_retained_transition_from_bytes(
     initial: bool,
     after_bytes: &[u8],
     before_bytes: Option<&[u8]>,
@@ -169,3 +169,42 @@ fn verify_retained_roots(
 #[cfg(test)]
 #[path = "business_retention_tests.rs"]
 mod tests;
+
+pub fn verify_business_metadata_contract(
+    delta: &BusinessIndexDeltaV1,
+    reader: &impl BusinessIndexNodeReader,
+) -> Result<(), FormalError> {
+    use super::business_index::{BusinessIndexLeafKindV1, metadata_key_digest};
+    let key = metadata_key_digest();
+    let mut count = 0usize;
+    for leaf in &delta.updates {
+        if leaf.kind == BusinessIndexLeafKindV1::CommitMetadata {
+            count += 1;
+            if leaf.key_digest != key {
+                return Err(invalid("business result metadata fixed key"));
+            }
+        } else if leaf.key_digest == key {
+            return Err(invalid("business result immutable leaf uses metadata key"));
+        }
+    }
+    if count != 1 {
+        return Err(invalid(
+            "business result delta requires exactly one metadata update",
+        ));
+    }
+    if delta.base.leaf_count > 0
+        && delta
+            .base
+            .get(&key, reader)
+            .map_err(invalid)?
+            .is_none_or(|leaf| leaf.kind != BusinessIndexLeafKindV1::CommitMetadata)
+    {
+        return Err(invalid(
+            "business result predecessor metadata missing/wrong kind",
+        ));
+    }
+    Ok(())
+}
+#[cfg(test)]
+#[path = "business_metadata_tests.rs"]
+mod metadata_tests;

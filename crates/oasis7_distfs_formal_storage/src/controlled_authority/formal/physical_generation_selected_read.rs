@@ -3,7 +3,7 @@
 use super::*;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use std::cell::RefCell;
-pub(crate) struct GenerationSelectedReadWorkV1 {
+pub struct GenerationSelectedReadWorkV1 {
     pub remaining_steps: u64,
     pub remaining_read_bytes: u64,
 }
@@ -74,7 +74,7 @@ fn read_metadata(
 }
 /// Only the opened reader mechanism is shared. Callers retain their own path,
 /// permissions, size and final metadata policies; this grants no namespace right.
-pub(crate) fn read_opened_exact_bounded_v1<R: Read, C: FnMut() -> bool>(
+pub fn read_opened_exact_bounded_v1<R: Read, C: FnMut() -> bool>(
     file: &mut R,
     length: usize,
     memory: &MemoryBudget,
@@ -119,7 +119,7 @@ pub(crate) fn read_opened_exact_bounded_v1<R: Read, C: FnMut() -> bool>(
     }
     Ok(fee.retain(bytes))
 }
-pub(crate) fn with_selected_path_bounded_v1<T, C: FnMut() -> bool>(
+pub fn with_selected_path_bounded_v1<T, C: FnMut() -> bool>(
     path: &Path,
     id: &str,
     memory: &MemoryBudget,

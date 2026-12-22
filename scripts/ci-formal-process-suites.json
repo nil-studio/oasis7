@@ -187,7 +187,8 @@
   },
   "environment_formal_batches": {
     "runtime-tests": "runtime-protocol",
-    "distfs-tests": "storage-recovery"
+    "distfs-tests": "storage-recovery",
+    "distfs-formal-storage-tests": "storage-recovery"
   },
   "shell_tests": {
     "lifecycle-cli": [
@@ -220,7 +221,9 @@
       "formal_live_runtime::tests::protected_process_tests::full_node_storage_tests::cold_process::worker::formal_full_node_cold_writer_worker"
     ],
     "distfs-tests": [
-      "controlled_authority::formal::endpoint::tests::protected_tests::pack_partial_crash_tests::endpoint_pack_first_link_crash_child",
+      "controlled_authority::formal::endpoint::tests::protected_tests::pack_partial_crash_tests::endpoint_pack_first_link_crash_child"
+    ],
+    "distfs-formal-storage-tests": [
       "controlled_authority::formal::business_pack::tests::pack_sigkill_harness_child"
     ]
   },
@@ -274,6 +277,7 @@
       ],
       "storage-tests": [
         "distfs-tests",
+        "distfs-formal-storage-tests",
         "storage-libs"
       ]
     },

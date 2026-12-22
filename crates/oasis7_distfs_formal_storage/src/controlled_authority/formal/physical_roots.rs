@@ -38,7 +38,7 @@ fn head(root: &Path) -> Result<Head, FormalError> {
     Ok(head)
 }
 /// New-world initialization only; never reset an existing retention head.
-pub(crate) fn initialize(root: &Path) -> Result<(), FormalError> {
+pub fn initialize(root: &Path) -> Result<(), FormalError> {
     let dir = root.join(ROOTS);
     directory(&dir)?;
     match fs::symlink_metadata(dir.join(HEAD)) {
@@ -86,7 +86,7 @@ fn publish_head(root: &Path, state: &Head) -> Result<(), FormalError> {
 }
 /// Caller holds the endpoint/publisher lease; no nested physical pin. Aliases
 /// and representation dependencies are durable before this registration.
-pub(crate) fn retain(root: &Path, ids: &[String]) -> Result<(), FormalError> {
+pub fn retain(root: &Path, ids: &[String]) -> Result<(), FormalError> {
     if ids.is_empty() {
         return Ok(());
     }
@@ -160,16 +160,16 @@ pub(crate) fn retain(root: &Path, ids: &[String]) -> Result<(), FormalError> {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct PageCursor {
+pub struct PageCursor {
     pub count: u64,
     pub checksum: String,
 }
 impl PageCursor {
-    pub(crate) fn start() -> Self {
+    pub fn start() -> Self {
         start()
     }
 }
-pub(crate) fn start() -> PageCursor {
+pub fn start() -> PageCursor {
     PageCursor {
         count: 0,
         checksum: initial(),
@@ -200,7 +200,7 @@ fn check_cursor(root: &Path, cursor: &PageCursor, state: &Head) -> Result<(), Fo
 /// A cursor is the caller's previously verified continuation, not an authority
 /// grant. Persist it with the copied catalog transaction. Each next page checks
 /// its exact retained prefix and authenticates every newly returned record.
-pub(crate) fn page(
+pub fn page(
     root: &Path,
     cursor: &PageCursor,
     limit: usize,
@@ -235,7 +235,7 @@ pub(crate) fn page(
     }
     Ok((ids, next, complete))
 }
-pub(crate) fn count(root: &Path) -> Result<u64, FormalError> {
+pub fn count(root: &Path) -> Result<u64, FormalError> {
     let state = head(root)?;
     check_cursor(
         root,
@@ -249,7 +249,7 @@ pub(crate) fn count(root: &Path) -> Result<u64, FormalError> {
 }
 /// Stream and authenticate all published records, then independently read each
 /// retained logical alias. No history-count cap or transient all-ID set exists.
-pub(crate) fn verify(root: &Path) -> Result<(), FormalError> {
+pub fn verify(root: &Path) -> Result<(), FormalError> {
     let state = head(root)?;
     let mut observed = initial();
     let mut done = 0u64;

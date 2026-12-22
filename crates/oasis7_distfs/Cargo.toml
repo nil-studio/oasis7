@@ -13,6 +13,7 @@ oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_cas = { path = "../oasis7_cas" }
 oasis7_distfs_feedback = { path = "../oasis7_distfs_feedback" }
 oasis7_distfs_incremental = { path = "../oasis7_distfs_incremental" }
+oasis7_distfs_formal_storage = { path = "../oasis7_distfs_formal_storage" }
 oasis7_distfs_replicated = { path = "../oasis7_distfs_replicated" }
 oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
 oasis7_world_incremental = { path = "../oasis7_world_incremental" }
@@ -23,7 +24,6 @@ serde_cbor = { package = "serde_cbor_2", version = "0.13", features = ["unsealed
 blake3 = "1"
 sha2 = "0.11"
 hex = "0.4"
-zstd = { version = "0.14.3", default-features = false }
 ed25519-dalek = "3"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

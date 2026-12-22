@@ -55,7 +55,7 @@ pub(super) fn read_each_durable(
 
 /// Paths have already been resolved under the caller's live root pin. `None`
 /// means no physical selector; the caller must use the ordinary legacy reader.
-pub(crate) fn read_durable_batch(
+pub fn read_durable_batch(
     root: &Path,
     requests: &[(PathBuf, String, usize)],
 ) -> Result<Vec<Option<Vec<u8>>>, FormalError> {

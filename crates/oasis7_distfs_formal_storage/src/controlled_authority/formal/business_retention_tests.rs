@@ -1,5 +1,5 @@
 use super::*;
-use crate::controlled_authority::replicated_protocol::ArtifactObject;
+use crate::controlled_authority::replicated_protocol::{ArtifactObject, ArtifactRole};
 use std::collections::BTreeMap;
 struct Nodes(BTreeMap<String, Vec<u8>>);
 impl BusinessIndexNodeReader for Nodes {

@@ -16,8 +16,8 @@ pub use oasis7_cas::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_wasm_materializer::builtin_rule_release;
 pub mod controlled_authority;
+pub use oasis7_distfs_formal_storage::storage_inventory;
 pub use oasis7_distfs_incremental::incremental_page_store;
-pub mod storage_inventory;
 
 pub use oasis7_cas::replication::*;
 pub use oasis7_cas::{assemble_journal, assemble_snapshot, segment_journal, segment_snapshot};

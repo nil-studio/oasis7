@@ -3,7 +3,7 @@
 use super::*;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use std::cell::RefCell;
-pub(crate) struct LegacyReadWorkV1 {
+pub struct LegacyReadWorkV1 {
     pub remaining_steps: u64,
     pub remaining_read_bytes: u64,
 }
@@ -96,7 +96,7 @@ fn raw_hash(
     }
     Ok(hash.finalize())
 }
-pub(crate) fn read_legacy_unknown_length_durable_v1(
+pub fn read_legacy_unknown_length_durable_v1(
     path: &Path,
     id: &str,
     max: usize,
@@ -188,10 +188,10 @@ pub(crate) fn read_legacy_unknown_length_durable_v1(
         let mut state = shared.borrow_mut();
         let (work, stop) = &mut *state;
         work.step(*stop)?;
-        #[cfg(all(test, unix))]
+        #[cfg(unix)]
         let started = std::time::Instant::now();
         object.file.sync_all().map_err(io)?;
-        #[cfg(all(test, unix))]
+        #[cfg(unix)]
         sync_probe::record(&after, started.elapsed());
         work.step(*stop)?;
     }
@@ -201,16 +201,17 @@ pub(crate) fn read_legacy_unknown_length_durable_v1(
 #[path = "business_pack_bounded_read_tests.rs"]
 mod tests;
 
-#[cfg(all(test, unix))]
-pub(crate) mod sync_probe {
+#[cfg(unix)]
+#[doc(hidden)]
+pub mod sync_probe {
     use std::{cell::Cell, os::unix::fs::MetadataExt, time::Duration};
 
     #[derive(Clone, Copy, Default)]
-    pub(crate) struct Sample {
-        pub(crate) completed: u64,
-        pub(crate) adjacent_same_file: u64,
-        pub(crate) total: Duration,
-        pub(crate) longest: Duration,
+    pub struct Sample {
+        pub completed: u64,
+        pub adjacent_same_file: u64,
+        pub total: Duration,
+        pub longest: Duration,
         previous: Option<(u64, u64)>,
     }
 
@@ -218,11 +219,11 @@ pub(crate) mod sync_probe {
         static ACTIVE: Cell<Option<Sample>> = const { Cell::new(None) };
     }
 
-    pub(crate) fn begin() {
+    pub fn begin() {
         ACTIVE.set(Some(Sample::default()));
     }
 
-    pub(crate) fn finish() -> Option<Sample> {
+    pub fn finish() -> Option<Sample> {
         ACTIVE.take()
     }
 

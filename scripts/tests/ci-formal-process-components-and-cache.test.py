@@ -252,14 +252,15 @@ class FormalBuildComponents(unittest.TestCase):
                 '--features', 'test_tier_required'], required),
             ('endpoint', ['build', '-p', 'oasis7_distfs', '--bin', 'oasis7_durability_endpoint', '--release'], []),
             ('distfs-tests', ['test', '-p', 'oasis7_distfs', '--lib', '--no-run'], []),
+            ('distfs-formal-storage-tests', ['test', '-p', 'oasis7_distfs_formal_storage', '--lib', '--no-run'], []),
         ]
         self.assertEqual(artifacts.build_variants('formal'), original)
         debug = artifacts.build_variants('formal-debug')
         endpoint = artifacts.build_variants('formal-endpoint')
-        self.assertEqual(debug, [original[0], original[1], original[3]])
+        self.assertEqual(debug, [original[0], original[1], original[3], original[4]])
         self.assertEqual(endpoint, [original[2]])
         self.assertCountEqual(debug + endpoint, original)
-        self.assertEqual(len({name for name, _, _ in debug + endpoint}), 4)
+        self.assertEqual(len({name for name, _, _ in debug + endpoint}), 5)
 
     def test_formal_debug_profile_keeps_assertions_and_endpoint_release_contract(self):
         with patch.dict(os.environ, RUSTC_WRAPPER='must-not-wrap',
