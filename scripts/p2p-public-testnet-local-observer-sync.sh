@@ -102,18 +102,8 @@ required_value() {
 }
 
 replication_fetch_requesters_value() {
-  local path=$1 current legacy
-  current=$(optional_value "$path" REPLICATION_FETCH_REQUESTERS_CSV)
-  legacy=$(optional_value "$path" REPLICATION_REMOTE_WRITERS_CSV)
-  if raw_value "$path" REPLICATION_REMOTE_WRITERS_CSV >/dev/null 2>&1; then
-    if raw_value "$path" REPLICATION_FETCH_REQUESTERS_CSV >/dev/null 2>&1 && [[ "$current" != "$legacy" ]]; then
-      die "conflicting replication fetch requester names in $path"
-    fi
-    echo "deprecated REPLICATION_REMOTE_WRITERS_CSV in $path: use REPLICATION_FETCH_REQUESTERS_CSV (fetch permission only)" >&2
-    printf '%s' "${current:-$legacy}"
-  else
-    required_value "$path" REPLICATION_FETCH_REQUESTERS_CSV
-  fi
+  local path=$1
+  required_value "$path" REPLICATION_FETCH_REQUESTERS_CSV
 }
 
 optional_value() {

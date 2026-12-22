@@ -89,15 +89,6 @@ IFS="," read -r -a legacy_validator_signers <<< "${NODE_VALIDATOR_SIGNERS_CSV:-}
 IFS="," read -r -a peers <<< "${NODE_GOSSIP_PEERS_CSV:-}"
 IFS="," read -r -a replication_listens <<< "${REPLICATION_NETWORK_LISTEN_ADDRS_CSV:-}"
 IFS="," read -r -a replication_peers <<< "${REPLICATION_NETWORK_BOOTSTRAP_PEERS_CSV:-}"
-# Compatibility for existing deployed node.env files; this grants fetch access only.
-if [[ ${REPLICATION_REMOTE_WRITERS_CSV+x} ]]; then
-  if [[ ${REPLICATION_FETCH_REQUESTERS_CSV+x} && "$REPLICATION_FETCH_REQUESTERS_CSV" != "$REPLICATION_REMOTE_WRITERS_CSV" ]]; then
-    echo "conflicting REPLICATION_FETCH_REQUESTERS_CSV and deprecated REPLICATION_REMOTE_WRITERS_CSV" >&2
-    exit 1
-  fi
-  echo "deprecated REPLICATION_REMOTE_WRITERS_CSV: use REPLICATION_FETCH_REQUESTERS_CSV (fetch permission only)" >&2
-  REPLICATION_FETCH_REQUESTERS_CSV=${REPLICATION_FETCH_REQUESTERS_CSV:-$REPLICATION_REMOTE_WRITERS_CSV}
-fi
 IFS="," read -r -a replication_fetch_requesters <<< "${REPLICATION_FETCH_REQUESTERS_CSV:-}"
 
 if [[ -n "$network_tier_manifest_path" && "${ALLOW_NETWORK_TIER_REPLICATION_PEER_ENV_OVERRIDE:-0}" != "1" ]]; then

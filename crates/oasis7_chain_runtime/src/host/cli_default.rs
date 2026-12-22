@@ -7,7 +7,6 @@ impl Default for CliOptions {
             node_id: DEFAULT_NODE_ID.to_string(),
             world_id: DEFAULT_WORLD_ID.to_string(),
             status_bind: DEFAULT_STATUS_BIND.to_string(),
-            guarded_initial_config: None,
             formal_live_config: None,
             devlocal_participant_operator_public_key: None,
             devlocal_participant_policy_file: None,

@@ -40,11 +40,6 @@ pub(crate) fn render_help() -> String {
         if let Some(default) = spec.default {
             text.push_str(&format!(" (default: {})", default(&defaults)));
         }
-        if let Some(alias) = spec.alias {
-            text.push_str(&format!(
-                " (deprecated alias: {alias}; fetch permission only)"
-            ));
-        }
         text.push('\n');
     }
     text.push_str("  -h, --help    show help\n");

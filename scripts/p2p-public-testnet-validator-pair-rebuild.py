@@ -2125,7 +2125,8 @@ def _run_governed_runtime_verifier(
         result = subprocess.run(
             [
                 str(verifier),
-                "verify-rebuild-proof",
+                "inspect",
+                "rebuild-proof",
                 "--proof",
                 str(raw_proof_path),
                 "--trusted-signer-id",

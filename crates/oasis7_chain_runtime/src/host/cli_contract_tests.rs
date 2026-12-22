@@ -54,20 +54,10 @@ fn formal_live_profile_is_explicit_and_exclusive() {
         options.formal_live_config.as_deref(),
         Some(std::path::Path::new("node.json"))
     );
-    assert!(options.guarded_initial_config.is_none());
-
     assert!(
-        parse_options(
-            [
-                "--formal-live-config",
-                "node.json",
-                "--guarded-initial-config",
-                "engineering.json"
-            ]
-            .into_iter()
-        )
-        .unwrap_err()
-        .contains("repeated scalar or conflicting")
+        parse_options(["--guarded-initial-config", "engineering.json"].into_iter())
+            .unwrap_err()
+            .contains("unknown option: --guarded-initial-config")
     );
 
     assert!(
@@ -110,10 +100,15 @@ fn parse_options_rejects_rebinding_validator_identity() {
 }
 
 #[test]
-fn parse_options_legacy_requester_alias_keeps_fetch_only_permissions() {
+fn parse_options_fetch_requester_keeps_fetch_only_permissions_and_rejects_retired_alias() {
+    assert!(
+        parse_options(["--replication-remote-writer-public-key", "cccc"].into_iter())
+            .unwrap_err()
+            .contains("unknown option: --replication-remote-writer-public-key")
+    );
     let options = parse_options(
         [
-            "--replication-remote-writer-public-key",
+            "--replication-fetch-requester-public-key",
             "cccc",
             "--replication-fetch-requester-public-key",
             "dddd",
@@ -162,7 +157,7 @@ fn cli_help_catalog_exactly_covers_flat_assignment_dispatch() {
         "catalog canonical names are unique"
     );
     let help = crate::cli::cli_help::render_help();
-    let mut accepted = names;
+    let _ = names;
     for spec in OPTIONS {
         assert_eq!(
             spec.kind == OptionKind::Switch,
@@ -176,13 +171,6 @@ fn cli_help_catalog_exactly_covers_flat_assignment_dispatch() {
             "{} appears exactly once in generated help",
             spec.name
         );
-        if let Some(alias) = spec.alias {
-            assert!(accepted.insert(alias), "alias is unique");
-            assert_eq!(
-                crate::cli::cli_contract::option(alias).unwrap().name,
-                spec.name
-            );
-        }
         if let Some(group) = spec.conflict {
             assert!(OPTIONS.iter().any(|s| s.name == group));
         }
@@ -252,59 +240,4 @@ fn cli_help_defaults_and_hint_sources_come_from_runtime_defaults() {
         assert!(help.contains(&format!("  {} {}", spec.name, spec.usage)));
     }
     assert_eq!(offline_command("unknown-command"), None);
-}
-
-#[test]
-fn guarded_legacy_adapter_rejects_all_explicit_inapplicable_options() {
-    let legacy = parse_options(
-        [
-            "--guarded-initial-config",
-            "guarded.json",
-            "--reward-runtime-disable",
-        ]
-        .into_iter(),
-    )
-    .unwrap();
-    assert_eq!(
-        legacy.guarded_initial_config.as_deref(),
-        Some(std::path::Path::new("guarded.json"))
-    );
-    let defaults = crate::CliOptions::default();
-    let tick_default = defaults.node_tick_ms.to_string();
-    for (flag, value) in [
-        ("--node-id", defaults.node_id.as_str()),
-        ("--world-id", defaults.world_id.as_str()),
-        ("--status-bind", defaults.status_bind.as_str()),
-        ("--storage-profile", "dev_local"),
-        ("--node-tick-ms", tick_default.as_str()),
-        ("--node-gossip-peer", "127.0.0.1:1"),
-    ] {
-        assert!(
-            parse_options(
-                [
-                    "--guarded-initial-config",
-                    "guarded.json",
-                    "--reward-runtime-disable",
-                    flag,
-                    value
-                ]
-                .into_iter()
-            )
-            .unwrap_err()
-            .contains("inapplicable"),
-            "{flag}"
-        );
-    }
-    for flag in [
-        "--node-no-auto-attest-all",
-        "--node-auto-attest-all",
-        "--reward-runtime-enable",
-    ] {
-        assert!(
-            parse_options(["--guarded-initial-config", "guarded.json", flag].into_iter())
-                .unwrap_err()
-                .contains("inapplicable"),
-            "{flag}"
-        );
-    }
 }

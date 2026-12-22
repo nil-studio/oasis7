@@ -178,17 +178,6 @@ fn publication_transition_switches_enforce_mode_and_startup_action_boundaries() 
     .expect_err("formal live profile does not construct this development network");
     assert!(formal_error.contains("--withdraw-peer-record-publication cannot be combined"));
 
-    let guarded_error = parse_options(
-        [
-            "--guarded-initial-config",
-            "guarded.json",
-            "--resume-peer-record-publication",
-        ]
-        .into_iter(),
-    )
-    .expect_err("guarded profile does not construct this development network");
-    assert!(guarded_error.contains("--resume-peer-record-publication is inapplicable"));
-
     let publisher_init_error = parse_options(
         [
             "--p2p-peer-record-publication",

@@ -28,15 +28,6 @@ pub(super) fn dispatch<'a>(mut args: impl Iterator<Item = &'a str>) -> Option<Re
         CommandKind::Dev => Some(super::dev_cli::run(args)),
         CommandKind::ProvisionIdentity => Some(super::identity_provision::run(args)),
         CommandKind::IdentityReceipt => Some(run(args)),
-        CommandKind::RebuildProof => {
-            Some(super::inspect_cli::run_compatibility("rebuild-proof", args))
-        }
-        CommandKind::ControlledHistory => {
-            Some(super::inspect_cli::run_compatibility("history", args))
-        }
-        CommandKind::ControlledBootstrap => {
-            Some(super::inspect_cli::run_compatibility("bootstrap", args))
-        }
         CommandKind::ValidatorMembership => Some(super::membership_cli::run(args)),
         CommandKind::NodeLifecycle => Some(super::node_lifecycle::run(args)),
         CommandKind::Operation => Some(super::node_operations::run(args)),

@@ -29,7 +29,8 @@ fn fingerprint(dir: &Path) -> BTreeMap<PathBuf, String> {
 }
 fn invoke(root: &Path, config: &Path, proof: &Path, expected: bool, real: Option<&Path>) -> Output {
     let args = vec![
-        "verify-controlled-bootstrap".to_string(),
+        "inspect".to_string(),
+        "bootstrap".to_string(),
         "--trusted-config".into(),
         config.display().to_string(),
         "--evidence".into(),
