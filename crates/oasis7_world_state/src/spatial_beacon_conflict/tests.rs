@@ -241,8 +241,8 @@ fn crisis_instance_v2_enforces_lead_ticks_zero_forecast_loss_and_sensor_pack_vis
         power_attenuation_bps: 4_000,
         ambient_wear_multiplier_bps: 20_000,
     };
-    assert!(
-        CrisisInstanceV2::new_checked(
+    assert_beacon_conflict_state_err(
+        &CrisisInstanceV2::new_checked(
             "c-bad",
             "radiation_storm",
             3,
@@ -253,8 +253,8 @@ fn crisis_instance_v2_enforces_lead_ticks_zero_forecast_loss_and_sensor_pack_vis
             20,
             modifier,
             10,
-        )
-        .is_err()
+        ),
+        "CrisisInstanceV2::new_checked( \"c-bad\", \"radiation_storm\", 3, Spa...",
     );
     let crisis = CrisisInstanceV2::new_checked(
         "crisis-storm-1",
@@ -400,26 +400,25 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
         ledger_material_balance(&state, &maker_site_ledger, "hardware_part"),
         4
     );
-    assert!(
-        state
-            .apply_domain_event(
-                &DomainEvent::MaterialTransferred {
-                    transfer_id: Some(999),
-                    requester_agent_id: "maker".into(),
-                    from_ledger: maker_site_ledger.clone(),
-                    to_ledger: MaterialLedgerId::agent("maker"),
-                    kind: "hardware_part".into(),
-                    amount: 5,
-                    distance_km: 0,
-                    priority: MaterialTransitPriority::Standard,
-                    route_id: None,
-                },
-                5,
-            )
-            .is_err()
+    assert_beacon_conflict_state_err(
+        &state.apply_domain_event(
+            &DomainEvent::MaterialTransferred {
+                transfer_id: Some(999),
+                requester_agent_id: "maker".into(),
+                from_ledger: maker_site_ledger.clone(),
+                to_ledger: MaterialLedgerId::agent("maker"),
+                kind: "hardware_part".into(),
+                amount: 5,
+                distance_km: 0,
+                priority: MaterialTransitPriority::Standard,
+                route_id: None,
+            },
+            5,
+        ),
+        "state .apply_domain_event( &DomainEvent::MaterialTransferred { transf...",
     );
-    assert!(
-        try_fulfill(
+    assert_beacon_conflict_state_err(
+        &try_fulfill(
             &mut state,
             103,
             "req-fill-remote",
@@ -429,8 +428,8 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
             1,
             4,
             6,
-        )
-        .is_err()
+        ),
+        "try_fulfill( &mut state, 103, \"req-fill-remote\", \"remote-taker\", ...",
     );
     let fill1 = try_fulfill(
         &mut state,
@@ -463,23 +462,22 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
         .expect("exact fulfill replay returns cached receipt");
     assert_eq!(fill1_replay, fill1);
     assert!(replay_events.is_empty());
-    assert!(
-        state
-            .execute_fulfill_site_beacon(
-                104,
-                "req-fill-1",
-                "taker-1",
-                "site-micro-depot-1",
-                "beacon-1",
-                &maker_site_ledger,
-                1,
-                4,
-                6,
-            )
-            .is_err()
+    assert_beacon_conflict_state_err(
+        &state.execute_fulfill_site_beacon(
+            104,
+            "req-fill-1",
+            "taker-1",
+            "site-micro-depot-1",
+            "beacon-1",
+            &maker_site_ledger,
+            1,
+            4,
+            6,
+        ),
+        "state .execute_fulfill_site_beacon( 104, \"req-fill-1\", \"taker-1\",...",
     );
-    assert!(
-        try_fulfill(
+    assert_beacon_conflict_state_err(
+        &try_fulfill(
             &mut state,
             105,
             "req-fill-stale",
@@ -489,8 +487,8 @@ fn escrow_beacon_prevents_double_spend_enforces_colocation_cas_single_fill_and_r
             1,
             2,
             6,
-        )
-        .is_err()
+        ),
+        "try_fulfill( &mut state, 105, \"req-fill-stale\", \"taker-2\", \"site...",
     );
     assert_eq!(
         state
@@ -609,8 +607,8 @@ fn escrow_beacon_enforces_four_slot_cap_buy_side_oc_conservation_and_expiry_rele
         )
         .expect("post buy electricity beacon");
     }
-    assert!(
-        try_post(
+    assert_beacon_conflict_state_err(
+        &try_post(
             &mut state,
             210,
             "req-b-5",
@@ -624,8 +622,8 @@ fn escrow_beacon_enforces_four_slot_cap_buy_side_oc_conservation_and_expiry_rele
             5,
             15,
             2,
-        )
-        .is_err()
+        ),
+        "try_post( &mut state, 210, \"req-b-5\", \"maker\", \"b-e-5\", \"site-...",
     );
     let filled = try_fulfill(
         &mut state,
@@ -647,11 +645,11 @@ fn escrow_beacon_enforces_four_slot_cap_buy_side_oc_conservation_and_expiry_rele
         3
     );
     state.time = 10;
-    assert!(
-        try_fulfill(
-            &mut state, 212, "req-exp", "seller", "site-hub", "b-oc", 2, 2, 10
-        )
-        .is_err()
+    assert_beacon_conflict_state_err(
+        &try_fulfill(
+            &mut state, 212, "req-exp", "seller", "site-hub", "b-oc", 2, 2, 10,
+        ),
+        "try_fulfill( &mut state, 212, \"req-exp\", \"seller\", \"site-hub\", ...",
     );
     let (expired_receipts, _, _) = state
         .expire_due_site_beacons(300, 10)
@@ -698,7 +696,10 @@ fn escrow_beacon_enforces_four_slot_cap_buy_side_oc_conservation_and_expiry_rele
         .set(ResourceKind::Electricity, i64::MAX - 5)
         .unwrap();
     let before_rb = state.clone();
-    assert!(state.expire_due_site_beacons(320, 12).is_err());
+    assert_beacon_conflict_state_err(
+        &state.expire_due_site_beacons(320, 12),
+        "state.expire_due_site_beacons(320, 12)",
+    );
     assert_eq!(state, before_rb);
     state
         .agents
@@ -736,20 +737,19 @@ fn conflict_checkpoint_pool_enforces_war_defer_default_physical_sustainment_cont
         .into_iter()
         .map(str::to_string)
         .collect();
-    assert!(
-        state
-            .open_governed_conflict_instance(
-                "conflict-1",
-                "branch-main",
-                "alliance.red",
-                "alliance.blue",
-                4,
-                2,
-                participants.clone(),
-                &["cp-alpha".to_string()],
-                20,
-            )
-            .is_err()
+    assert_beacon_conflict_state_err(
+        &state.open_governed_conflict_instance(
+            "conflict-1",
+            "branch-main",
+            "alliance.red",
+            "alliance.blue",
+            4,
+            2,
+            participants.clone(),
+            &["cp-alpha".to_string()],
+            20,
+        ),
+        "state .open_governed_conflict_instance( \"conflict-1\", \"branch-main...",
     );
     state
         .set_versioned_conflict_settlement_profile(
@@ -991,4 +991,20 @@ fn conflict_checkpoint_pool_enforces_war_defer_default_physical_sustainment_cont
         quote_ext.tie_or_starvation_outcome,
         ConflictResolutionOutcomeV1::DefenderHoldsStatusQuo
     );
+}
+
+fn assert_beacon_conflict_state_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

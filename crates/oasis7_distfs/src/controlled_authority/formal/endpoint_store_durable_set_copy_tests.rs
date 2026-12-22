@@ -303,3 +303,21 @@ fn healthy_copy_business_batches_are_bounded_and_logically_verified() {
         "existing immutable corruption cannot be overwritten"
     );
 }
+
+#[test]
+fn read_entry_projection_rejects_oversized_file_with_bounded_take() {
+    let dir = std::env::temp_dir().join(format!(
+        "oasis7-entry-proj-bound-{}",
+        fencing::fresh_challenge().unwrap()
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("entry_projection.cbor");
+    fs::write(&path, vec![0x61; 512]).unwrap();
+    let err = read_entry_projection(&path).expect_err("oversized projection must fail closed");
+    assert!(
+        err.to_string()
+            .contains("healthy copy private entry projection bound"),
+        "unexpected error: {err}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -302,38 +302,36 @@ fn sensor_pack_module_rack_and_factory_core_enforce_explicit_mounting_and_coloca
     );
 
     // Cross-location or unauthorized mounting is rejected with zero debit.
-    assert!(
-        state
-            .execute_commission_capability(
-                201,
-                "req-cross-loc",
-                OWNER,
-                &remote_ledger,
-                &CapabilityHostTarget::Factory {
-                    factory_id: ASSEMBLER_ID.into(),
-                },
-                CapabilityItemKind::ModuleRack,
-                None,
-                21,
-            )
-            .is_err()
+    assert_capability_backpressure_err(
+        &state.execute_commission_capability(
+            201,
+            "req-cross-loc",
+            OWNER,
+            &remote_ledger,
+            &CapabilityHostTarget::Factory {
+                factory_id: ASSEMBLER_ID.into(),
+            },
+            CapabilityItemKind::ModuleRack,
+            None,
+            21,
+        ),
+        "state .execute_commission_capability( 201, \"req-cross-loc\", OWNER, ...",
     );
     assert_eq!(state.material_ledgers[&remote_ledger]["module_rack"], 2);
-    assert!(
-        state
-            .execute_commission_capability(
-                202,
-                "req-intruder",
-                INTRUDER,
-                &assembler_ledger,
-                &CapabilityHostTarget::Factory {
-                    factory_id: ASSEMBLER_ID.into(),
-                },
-                CapabilityItemKind::ModuleRack,
-                None,
-                21,
-            )
-            .is_err()
+    assert_capability_backpressure_err(
+        &state.execute_commission_capability(
+            202,
+            "req-intruder",
+            INTRUDER,
+            &assembler_ledger,
+            &CapabilityHostTarget::Factory {
+                factory_id: ASSEMBLER_ID.into(),
+            },
+            CapabilityItemKind::ModuleRack,
+            None,
+            21,
+        ),
+        "state .execute_commission_capability( 202, \"req-intruder\", INTRUDER...",
     );
 
     // Mount SensorPack onto OWNER agent -> extends TTL by +24 and unlocks forecast read.
@@ -384,38 +382,36 @@ fn sensor_pack_module_rack_and_factory_core_enforce_explicit_mounting_and_coloca
         state.effective_factory_concurrent_job_slots(ASSEMBLER_ID),
         2
     );
-    assert!(
-        state
-            .execute_commission_capability(
-                205,
-                "req-rack-2-overflow",
-                OWNER,
-                &assembler_ledger,
-                &CapabilityHostTarget::Factory {
-                    factory_id: ASSEMBLER_ID.into(),
-                },
-                CapabilityItemKind::ModuleRack,
-                None,
-                21,
-            )
-            .is_err()
+    assert_capability_backpressure_err(
+        &state.execute_commission_capability(
+            205,
+            "req-rack-2-overflow",
+            OWNER,
+            &assembler_ledger,
+            &CapabilityHostTarget::Factory {
+                factory_id: ASSEMBLER_ID.into(),
+            },
+            CapabilityItemKind::ModuleRack,
+            None,
+            21,
+        ),
+        "state .execute_commission_capability( 205, \"req-rack-2-overflow\", O...",
     );
     assert_eq!(state.material_ledgers[&assembler_ledger]["module_rack"], 1);
 
     // micro_depot deployment requires BOTH FactoryCore AND Data (never waiving Data or upkeep).
-    assert!(
-        state
-            .execute_deploy_micro_depot_with_factory_core(
-                206,
-                "req-depot-waived-data",
-                "depot-starter-1",
-                OWNER,
-                SITE_ASSEMBLER,
-                &assembler_ledger,
-                Some(0),
-                22,
-            )
-            .is_err()
+    assert_capability_backpressure_err(
+        &state.execute_deploy_micro_depot_with_factory_core(
+            206,
+            "req-depot-waived-data",
+            "depot-starter-1",
+            OWNER,
+            SITE_ASSEMBLER,
+            &assembler_ledger,
+            Some(0),
+            22,
+        ),
+        "state .execute_deploy_micro_depot_with_factory_core( 206, \"req-depot...",
     );
     let data_before = state.agents[OWNER].state.resources.get(ResourceKind::Data);
     let (depot_receipt, _, _) = state
@@ -760,16 +756,14 @@ fn revoked_factory_authority_denies_builder_and_backfill_retry_verifies_full_tar
         site_id: SITE_ASSEMBLER.into(),
         spec: sample_factory_spec("factory.expensive_smelter", "smelter", 12),
     };
-    assert!(
-        state
-            .execute_backfill_slag_subgrade(503, Some(502), OWNER, &mutated_spec_req, 32)
-            .is_err()
+    assert_capability_backpressure_err(
+        &state.execute_backfill_slag_subgrade(503, Some(502), OWNER, &mutated_spec_req, 32),
+        "state .execute_backfill_slag_subgrade(503, Some(502), OWNER, &mutated...",
     );
     // Reusing request_id with altered build_job_id must also be rejected.
-    assert!(
-        state
-            .execute_backfill_slag_subgrade(504, Some(999), OWNER, &orig_req, 32)
-            .is_err()
+    assert_capability_backpressure_err(
+        &state.execute_backfill_slag_subgrade(504, Some(999), OWNER, &orig_req, 32),
+        "state .execute_backfill_slag_subgrade(504, Some(999), OWNER, &orig_re...",
     );
 }
 
@@ -944,4 +938,20 @@ fn distinct_slot_limit_tracks_unlisted_settled_products_and_held_release_preserv
     let max_quote = state.quote_clear_byproduct_to_sink(OWNER, SMELTER_ID, "slag", i64::MAX);
     assert!(max_quote.electricity_cost > 0);
     assert!(!max_quote.can_execute);
+}
+
+fn assert_capability_backpressure_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

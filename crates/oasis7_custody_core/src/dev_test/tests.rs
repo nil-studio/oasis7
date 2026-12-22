@@ -58,7 +58,10 @@ fn fixed_native_operation_json_is_preserved_and_closed() {
         r#"{"request_id":"R","arguments":{"kind":"raw_sign"}}"#,
         r#"{"request_id":"R","arguments":{"kind":"context"},"url":"https://attacker.invalid"}"#,
     ] {
-        assert!(serde_json::from_str::<Call>(bad).is_err());
+        assert_custody_dev_test_err(
+            &serde_json::from_str::<Call>(bad),
+            "serde_json::from_str::<Call>(bad)",
+        );
     }
 }
 #[test]
@@ -219,33 +222,28 @@ fn sessions_require_current_caller_exact_policy_and_strict_expiry() {
             .authorize(&reference, "caller", &current, "lookup", 49)
             .is_ok()
     );
-    assert!(
-        sessions
-            .authorize(&reference, "caller", &current, "lookup", 50)
-            .is_err()
+    assert_custody_dev_test_err(
+        &sessions.authorize(&reference, "caller", &current, "lookup", 50),
+        "sessions .authorize(&reference, \"caller\", &current, \"lookup\", 50)",
     );
-    assert!(
-        sessions
-            .authorize(&reference, "other", &current, "lookup", 49)
-            .is_err()
+    assert_custody_dev_test_err(
+        &sessions.authorize(&reference, "other", &current, "lookup", 49),
+        "sessions .authorize(&reference, \"other\", &current, \"lookup\", 49)",
     );
-    assert!(
-        sessions
-            .authorize(&reference, "caller", &current, "move", 49)
-            .is_err()
+    assert_custody_dev_test_err(
+        &sessions.authorize(&reference, "caller", &current, "move", 49),
+        "sessions .authorize(&reference, \"caller\", &current, \"move\", 49)",
     );
     current.binding.authorization_version += 1;
-    assert!(
-        sessions
-            .authorize(&reference, "caller", &current, "lookup", 49)
-            .is_err()
+    assert_custody_dev_test_err(
+        &sessions.authorize(&reference, "caller", &current, "lookup", 49),
+        "sessions .authorize(&reference, \"caller\", &current, \"lookup\", 49)",
     );
     current.binding.authorization_version -= 1;
     sessions.close(&reference, "caller").unwrap();
-    assert!(
-        sessions
-            .authorize(&reference, "caller", &current, "lookup", 49)
-            .is_err()
+    assert_custody_dev_test_err(
+        &sessions.authorize(&reference, "caller", &current, "lookup", 49),
+        "sessions .authorize(&reference, \"caller\", &current, \"lookup\", 49)",
     );
 }
 #[test]
@@ -253,10 +251,28 @@ fn fresh_run_epoch_invalidates_old_session_without_resetting_ledger() {
     let mut sessions = Sessions::with_epoch("ab".repeat(32)).unwrap();
     let reference = sessions.open("caller", &grant(), 50, 1).unwrap();
     let fresh = Sessions::with_epoch("cd".repeat(32)).unwrap();
-    assert!(
-        fresh
-            .authorize(&reference, "caller", &grant(), "lookup", 2)
-            .is_err()
+    assert_custody_dev_test_err(
+        &fresh.authorize(&reference, "caller", &grant(), "lookup", 2),
+        "fresh .authorize(&reference, \"caller\", &grant(), \"lookup\", 2)",
     );
-    assert!(Sessions::with_epoch("predictable".into()).is_err());
+    assert_custody_dev_test_err(
+        &Sessions::with_epoch("predictable".into()),
+        "Sessions::with_epoch(\"predictable\".into())",
+    );
+}
+
+fn assert_custody_dev_test_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

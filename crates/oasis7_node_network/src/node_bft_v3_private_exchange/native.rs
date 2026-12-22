@@ -115,12 +115,12 @@ impl NodeBftLibp2pPrivateCandidateExchangeV3 {
 
     /// Narrows only resource admission for real-wire tests. It supplies no
     /// identity, permission, driver state or authenticated transport context.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[doc(hidden)]
     pub fn restrict_nonce_budget_for_testing(&self, limit: usize) -> Result<(), String> {
         self.server.restrict_nonce_budget_for_testing(limit)
     }
     /// Read-only admission evidence for real-wire tests; never alters quota.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[doc(hidden)]
     pub fn nonce_count_for_testing(&self, peer: &str) -> Result<usize, String> {
         self.server.nonce_count_for_testing(peer)
     }
@@ -284,7 +284,7 @@ impl NodeBftLibp2pPrivateCandidateExchangeV3 {
 
     /// Only narrows a fresh real operation. No existing nonce, worker, polling
     /// deadline or server-side original layout can be changed by this hook.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[doc(hidden)]
     pub fn start_fetch_with_timeout_for_testing(
         &self,
         request: NodeBftPrivateFetchRequestV3,

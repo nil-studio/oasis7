@@ -35,7 +35,9 @@
 | [REQ-ENTRY-PERFORMANCE-001 / AC][r2]；Trace refs: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251 | 世界刷新时可交互，过载可解释且不丢事实 | [显示投影与调度][r19] | Viewer Host / bridge / QA；Runtime 继续提供权威快照 | 不承诺任意世界规模或低端设备，不改变动作执行 |
 | [REQ-ENTRY-PERFORMANCE-002 / AC][r3]；Trace refs: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae | 有界等待，同版本复用，损坏/版本切换安全恢复 | [资源交付与恢复][r22] | Web build / loader / HTTP deployment / QA | 不解决账号、provider 或后端故障，不开放离线可玩 |
 | [REQ-FIRST-BRANCH-001][r1] Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1 | 在方案面板同源展示三档批次工期/流动性与耐久附加电耗，并在首局 HUD 默认折叠次级金融/配额指标与聚合四态流水线摘要 | [飞轮三档预览与首局认知折叠][r14] | M4/Runtime 权威报价与快照投影；Viewer 与 pure API 对齐 | 代码与双入口投影已合入（三档批次预览与耐久附加电耗随 #9836 `bfca99aa` 合入，首局认知折叠与四态摘要随 #9838 `8e07d083`/`6c44d05c` 合入），S6 图形与真人体验另验；不在前端私算工期或以折叠隐藏高后果风险 |
-| [REQ-WR-IA-002][r12] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | 在重连首屏渲染 `Dilemma Inbox` 两难抉择卡，并在 `256 KiB` `RenderInputV1` 预算内优先投影空间危机预警环与站点托管信标标记 | [飞轮三档预览与首局认知折叠][r14] | Runtime `DilemmaInboxView` / 空间危机与信标状态；Viewer Host / Bevy bridge | 部分实现（`Dilemma Inbox` 与 `StandingPolicyDilemmaSurface` 已随 #9838 `6c44d05c` 合入，空间危机预警环与站点托管信标舞台投影归 #9840 待实现）；不超出 `500` 标记/`100` 标签显示预算 |
+| [REQ-WR-IA-002][r12] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | 在重连首屏渲染 `Dilemma Inbox` 两难抉择卡，并在 `256 KiB` `RenderInputV1` 预算内优先投影空间危机预警环与站点托管信标标记 | [飞轮三档预览与首局认知折叠][r14] | Runtime `DilemmaInboxView` / 空间危机与信标状态；Viewer Host / Bevy bridge | 代码与舞台叠加层已随 #9838 (`6c44d05c`) 及 #9840 (`1a91e614`/`de8e6832`) 合入，真人 L4/L5 体验另验；不超出 `500` 标记/`100` 标签显示预算 |
+| [REQ-PROMPT-002][r23] Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | 在 Command/方针提交前渲染只读三行出征意图复诵与风险倾向胶囊切换，明确区分未提交校准草稿与权威已应用状态 | [有损指挥复诵与结果态战报印记][r25] | `PreFlightIntentEchoV1` 投影 / `viewer_interaction_panel` | 目标系统设计（未实现）；复诵切换不自动发送，不抢占中文 IME 组合输入焦点 |
+| [REQ-AGENT-STAGE-001][r24] Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | 在回执、回访首屏与舞台同源呈现三元组结果电报、捷报拆封头、行动体战功呼号落款及零连续动画开销的结果态定格地貌印记，消除前台裸机器动作串 | [有损指挥复诵与结果态战报印记][r25] | `OutcomeDispatchV1` / `HarvestUnpackHeaderV1` / `RenderInputV1` 定格印记 | 目标系统设计（未实现）；严守 `PriorOutcomeUnknown` 对账置顶与 `256 KiB / 500 标记 / 100 标签` 预算 |
 
 ## 3. 当前实现与目标边界
 - 当前 `main` 的 Player 是 fullscreen、world-first 单舞台：世界棋盘为首屏主体，
@@ -446,7 +448,7 @@ goal、action discovery、branch、lane 与 fallback 消费同一查询事实。
 针对同一候选，在现有 quote state/response、gameplay action 提交、Gameplay Details 与 Receipt 路径验证正常提交、对象/参数改变、报价在途失效、迟到旧响应、权限失效和未知结果恢复；不能只测 reducer 或静态按钮存在。图形验证按既有矩阵覆盖桌面和窄屏，特别检查中文 IME composition、Tab/Shift+Tab、Escape/返回焦点、长文本和文字放大后的主要成本/动作/关闭入口可达；成果播报不夺焦点。具体验证版本、运行命令与证据留在 Task/PR；本节不声明实际 GUI 或真人体验已通过。
 
 <a id="viewer-flywheel-folding-and-dilemma-projection"></a>
-### 8.5 三档批次预览、首局认知折叠、两难收件箱与空间信标投影（部分实现）
+### 8.5 三档批次预览、首局认知折叠、两难收件箱与空间信标投影（代码已合入，待 L4/L5 体验验收）
 
 Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1; O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63；接收 gameplay [`§7.9`](../../game/gameplay/gameplay-top-level-design.design.md#playability-flywheel-target-design)、[`DES-ADOPT-007/008`](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-007) 与系统设计 [`M4 §6.8–6.11`](../m4/industrial-resource-flow-contract.design.md#m4-colocated-direct-handoff-and-power-loop)、[`Runtime DES-WR-IA-013/014`](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-013)。
 
@@ -458,6 +460,19 @@ Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1; O7-REQ-ebb0248c-1dca-4d
 3. **回访 `Dilemma Inbox` 首屏焦点与有界舞台标记预算**：
    - 重连或打开会话存在非空 `dilemma_inbox`（`DES-WR-IA-014`）时，在 `Next Move` 上下文区优先呈现至多 `2` 张 `DilemmaCardV1`（不弹模态阻断层、不夺取正在进行的中文 IME 输入焦点）；当卡片原因为 `PriorOutcomeUnknown` 时，主 CTA 唯一绑定“核对原请求结果”，禁用会创建新请求身份的重复排产入口。
    - 空间危机预警区域（`CrisisInstanceV2` 的 `[forecast_tick, active_from_tick)` 倒计时高亮环）与站点 `EscrowBeaconSlot` 信标图标纳入 `pixel_world_render_input.js` 白名单，严格服从 §11 `RenderInputV1` 单向 `<= 256 KiB`、`<= 500` 标记与 `<= 100` 文字标签上限：裁剪优先级固定为 `当前选择/主目标/Dilemma阻塞 > 生效中与预警期空间危机 > 共址或邻近可读站点挂单信标 > 普通环境装饰`。
+
+<a id="viewer-lossy-command-echo-and-outcome-dispatch"></a>
+### 8.6 有损指挥出征复诵、三元组战报拆封与结果态定格地貌印记投影合同（目标，未实现）
+
+Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293; O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616; O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63；接收 gameplay [`§7.10`](../../game/gameplay/gameplay-top-level-design.design.md#lossy-channel-entertainment-flywheel)、[`DES-ADOPT-009/010`](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-009) 与系统设计 [`M4 §6.12`](../m4/industrial-resource-flow-contract.design.md#m4-deterministic-subsurface-discovery-and-beacon-echo)、[`Runtime DES-WR-IA-015/016`](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-015)。
+
+1. **Command 与方针面板的出征前三行意图复诵（`PreFlightIntentEchoV1`）**：
+   - 在高影响 Prompt/目标调整或 `StandingPolicyV1` 提交确认前，内联展示只读三行复诵摘要（折算后的首要目标、硬护栏代价上限、遇险倾向档位 `保守保底 / 平衡推进 / 激进冲刺`）；点击倾向胶囊仅刷新本地待提交参数与预览复诵，显著标识“待确认提交”草稿态，不影响进行中的中文 IME 输入，亦不冒充 `accepted/applied`。
+2. **三元组结果电报、捷报拆封优先与待开奖悬念栏**：
+   - `Action Receipt` 与 `StandingPolicyDilemmaSurface` 直接消费同源 `OutcomeDispatchV1` 与 `HarvestUnpackHeaderV1`：常规回访（无 `PriorOutcomeUnknown` 与失权阻断）先高亮呈现离线落袋净产出、反事实方针功劳徽标、深层地质开奖发现及 `AsyncReliefEchoV1` 信标救援致谢，再展开至多 `2` 张 `DilemmaCardV1`；若存在 `PriorOutcomeUnknown`，严格置顶唯一原请求核对 CTA。
+   - 在 `Targets` 锁定栏与结果电报落款处展示 `AgentServiceRecordView` 客观战功勋章与当前受权 owner 呼号；在 `Next Move` 静默等待/委托激活态底部展示至多 `1` 条 `NextDispatchCliffhangerView`（`70%–95%` 待开奖里程碑预告）；同时将前台 `Player Leverage` 等卡片残留的裸内部动作标识符（如 `Queue build_factory_smelter_mk1`）统一收敛为本地化可读行动摘要。
+3. **零连续动画依赖的结果态定格地貌印记（`SettledLandmarkStamp`）**：
+   - 适配上行仅回传离散结果快照的信道特征，Canvas2D 与 Bevy 像素舞台不引入逐帧插值生产动画或高耗时粒子常驻循环，而是在 `RenderInputV1` 既有设施/站点标记上复用紧凑位标志投影已结算定格状态印记（冶炼/发电已激活暖色炉口态、已结算 `BackfillSlagSubgrade` 金属路基贴图态、`durability_ppm < 200_000` 临界磨损警示徽标、已揭晓富矿站点印记）。该位标志严格封顶在既有 `<= 256 KiB`、`<= 500` 标记、`<= 100` 标签与相同显示 revision 零重算预算之内。
 
 ### 11.1 验证映射表
 
@@ -473,7 +488,9 @@ Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1; O7-REQ-ebb0248c-1dca-4d
 | [REQ-ENTRY-PERFORMANCE-001][r2]；Trace refs: O7-REQ-7e64b369-3c32-4671-a1af-205bc5a75251 | [显示投影与调度][r19] | 按[预算][r18]验收响应/事实一致性。 | 按[测试手册 S6][r7]执行 Host/DTO/Rust 具体解析的正负回归：代理不外泄、未知字段不遍历、同 revision 不转换、每项有效变化必刷新、输出上限、旧代次丢弃、逐条 receipt 不丢；真实浏览器场景各 3×60 秒，p95 按每次完整操作采样，报告样本数与最差一次，不能平均掩盖失败 | 实施 PR：source/build/scene、基线与优化后 trace、分段耗时/转换次数/输入输出大小/正确性及失败 | mock 不代签 WASM/实际 GPU；本设计交付不执行游戏自主试玩，不改变 Skill 或行动行为 |
 | [REQ-ENTRY-PERFORMANCE-002][r3]；Trace refs: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae | [资源交付与恢复][r22] | 按[预算][r18]验收公共资源加载/复用及失败恢复。 | 按[测试手册 S6][r7]执行 loader 故障回归与真实 HTTP：br/gzip/identity 的解码 hash 相同，响应头/encoded bytes 正确；冷启动 10 次/热启动 20 次均逐次满足预算；切版本/回滚/损坏/超时/离线/淘汰/并发 Retry/迟到 init 正确恢复，记录阶段时长和 body transfer | 实施 PR：相同发布的 manifest/hash/headers、network waterfall、缓存来源、阶段状态与实际退出码；实际部署验证以原 runbook 继续 | 本地服务器、curl 压缩、LCP 或 shell 出现单独不能证明 renderer ready；热性能不证明冷性能，资源就绪不证明可玩 |
 | [REQ-FIRST-BRANCH-001][r1] Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1 | [飞轮三档预览与首局认知折叠][r14] | 三档批量选择器提交参数与权威报价严格同源，首局折叠不隐藏高风险阻塞且四态聚合可展开核对七桶原件。 | 投影与组件回归见 [starter_cognitive_folding_tests.rs](../../../crates/oasis7_world_projection/src/starter_cognitive_folding_tests.rs) 与 [standing_policy_dilemma_surface.test.jsx][r15]；图形体验按 [测试手册 S6][r7] 桌面/窄屏实测核对三档切换、劣化附加电耗展示与高风险自动提升。 | 实施切片 PR 的 Viewer/pure API 对账快照、1440×1000 与 390×844 真实运行截图。 | 三档批次报价选择器（#9836 `bfca99aa`）与首局认知折叠/四态摘要（#9838 `8e07d083`/`6c44d05c`）已合入；UI 结构正确不代签真人留存。 |
-| [REQ-WR-IA-002][r12] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [飞轮三档预览与首局认知折叠][r14] | 回访 `DilemmaCardV1` 非打断呈现、`PriorOutcomeUnknown` 唯一暴露原请求对账，且空间危机预警/挂单信标不突破 `256 KiB / 500 标记 / 100 标签` 预算。 | `DilemmaCardV1` 回归见 [dilemma_inbox_tests.rs](../../../crates/oasis7_world_projection/src/dilemma_inbox_tests.rs) 与 [standing_policy_dilemma_surface.test.jsx][r15]；后续 #9840 按 [测试手册 S6][r7] 与 `RenderInputV1` 预算回归覆盖预警/信标优先级裁剪。 | 实施切片 PR 的 `RenderInputV1` 字节/标记计数报告、重连恢复序列与浏览器截图。 | 回访 `DilemmaCardV1` 双入口切流已合入（#9838 `6c44d05c`），空间危机预警环与挂单信标投影（#9840）待实现；预算达标不代签完整多区域玩法平衡。 |
+| [REQ-WR-IA-002][r12] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [飞轮三档预览与首局认知折叠][r14] | 回访 `DilemmaCardV1` 非打断呈现、`PriorOutcomeUnknown` 唯一暴露原请求对账，且空间危机预警/挂单信标不突破 `256 KiB / 500 标记 / 100 标签` 预算。 | `DilemmaCardV1` 回归见 [dilemma_inbox_tests.rs](../../../crates/oasis7_world_projection/src/dilemma_inbox_tests.rs) 与 [standing_policy_dilemma_surface.test.jsx][r15]；舞台预警/信标预算回归见 #9840 `pixel_world_bridge` 与 `RenderInputV1` 单测。 | 实施切片 PR 的 `RenderInputV1` 字节/标记计数报告、重连恢复序列与浏览器截图。 | 代码与舞台叠加层已合入（#9838 `6c44d05c`、#9840 `1a91e614`/`de8e6832`）；预算达标不代签完整多区域玩法平衡或真人留存。 |
+| [REQ-PROMPT-002][r23] Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | [有损指挥复诵与结果态战报印记][r25] | 出征前三行复诵与倾向胶囊切换保持本地未提交草稿语义、不干扰中文 IME 组合且在基准漂移时提示刷新重验。 | 待实现后扩展 `viewer_interaction_panel` 组件单测与 [测试手册 S6][r7] 桌面/窄屏实测，核对倾向切换、IME 输入保护及 `draft ≠ applied` 视觉分层。 | 实施切片 PR 的组件回归记录与 1440×1000 / 390×844 实机交互截图。 | 当前目标系统设计未实现；UI 分层正确不代签模型语义理解零偏差。 |
+| [REQ-AGENT-STAGE-001][r24] Trace refs: O7-REQ-24cbdd98-cf69-4f7b-8342-6216b1b91616 | [有损指挥复诵与结果态战报印记][r25] | 三元组结果电报、回访捷报拆封头（保留 `PriorOutcomeUnknown` 安全置顶）、战功呼号落款与定格地貌印记同源一致、无裸机器动作串泄漏且严守 `256 KiB` 载荷预算。 | 待实现后扩展 `oasis7_viewer` UI 单测、`RenderInputV1` 字节预算断言与 [测试手册 S6][r7] 盲测截图比对。 | 实施切片 PR 的双入口输出对账、`RenderInputV1` 大小报告与前后对比高清截图。 | 当前目标系统设计未实现；定格印记与战报可读不代签 L5 真人留存完成。 |
 
 本节定义实现与验收边界；具体候选、执行过的测试和未覆盖入口记录在对应 PR。代码或样例回归成功不能升级为真实自主试玩、图形交互或发行验收通过。
 
@@ -564,3 +581,6 @@ WorldView独立显示profile另沿[专项质量预算](external-agent-world-view
 [r20]: #branch-stage-projection
 [r21]: #fixture-rollback-window
 [r22]: #viewer-payload-delivery
+[r23]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002
+[r24]: ../../product/agents-world-simulation/player-readable-world-stage.prd.md#req-agent-stage-001
+[r25]: #viewer-lossy-command-echo-and-outcome-dispatch

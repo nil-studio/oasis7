@@ -36,7 +36,6 @@ The existing synchronous runner can remain as a compatibility adapter during mig
 Current source distinguishes that simulator compatibility lane from native runtime-live: `llm_sidecar_runner.rs:211–229` constructs `AsyncAgentRunner` for both Builtin and ProviderBacked; `async_agent_runner.rs:258–277,360–383,806–819` executes decisions on workers and polls without waiting while kernel action application stays synchronous and authoritative. Native ordinary Wait uses current-context Harness proposal validation, Runtime admission and projection/readback, then Runtime wake selection/resume and Harness reconciliation (`llm_sidecar_async.rs:490–529`, `llm_sidecar_cognition_wait.rs:419–592`, `llm_sidecar_cognition.rs:339–442,757`); WaitTicks retains a local timer. Source wiring and bounded mock fixtures do not prove complete durable scheduler/journal, remote restart/reconnect/rebind/reorg, browser service or full nonblocking acceptance. The logical-tick helper is narrower than a World commit; `run_one_turn` intentionally waits for tests/CLI. This note qualifies current lanes without changing the target records, algorithms or P0/P1 evidence gates below.
 
 ### 1.1 Canonical owner goal transport
-
 Chain-linked `AgentChatRequest` uses the registered WorldService payload rather than mutating a Viewer projection. The original player proof signs the complete existing world/reorg/scope/replacement envelope and the optional `canonical_authority` branch/Agent-identity-generation extension. Legacy absence is omitted from request and signing bytes. Canonical admission requires the currently journaled Agent identity owner binding and unique matching `starter_oc_claims.public_key`; Hosted registration, economic allowance and provider signer delegation do not install or replace this owner authority.
 
 The Node checks owner signature, world, branch, identity generation, monotonic owner chat nonce, bounded text and the exact active replacement intent through the existing intent kernel. Original signed correlation results resolve before mutable replacement/nonce freshness checks. Execution repeats admission against the current candidate, fences nonces across same-block staged results, journals intent replacement and publishes the result in the existing transaction. A stale or rejected candidate cannot replace the active goal. No cognition proposal gains goal/control authority or a larger execution budget.
@@ -53,7 +52,6 @@ The provider-local prompt is only a disposable projection of an owner-authentica
 
 <a id="expired-grant-terminal-recovery"></a>
 ### 已准入请求跨 grant 到期的终态对账
-
 Trace refs: O7-REQ-4a8be58c-bcda-4efe-b199-1cf9bd9b3330；承接既有 [PRD §4.2 recovery](agent-cognition-lifecycle.prd.md#42-recovery-rules)，不新增 command grant、预算或新派发权限。以下是待实现和定向验收的恢复合同，不是原世界已恢复的证据。
 
 command grant 到期必须阻止新的 Reserve/Prefix/model dispatch、模块命令和普通 fresh Agent context；已在到期前 canonical 准入的原请求仍须能够查询其原结果并收敛已有费用义务。恢复不得修改 grant 的 expiry/id/body、owner/identity generation、世界/manifest、原 request/base binding、nonce 或 allowance；unknown model outcome 仍是 unknown，不得改为已知 provider failure、假 response 或 Wait。
@@ -65,7 +63,6 @@ command grant 到期必须阻止新的 Reserve/Prefix/model dispatch、模块命
 3. **原请求 terminal recovery。** 不以 fresh context 为终态权限。复用原 signed ProviderPrefix 的 exact correlation Lookup、原 canonical lease、当前 Agent signer/delegation 与任务 fence，以及现有 signed `ProviderFailure`、`SettleLease` API。首次 View 缺 fresh context 时仅可准备无效果的原 Lookup；只有以下终态专用证明验证成功，才能继续 Failure/Settle。每次 canonical 执行仍重查当前 signer、撤销、generation 和 task fence。
 
 #### 原 Lookup 的窄终态证明
-
 在已有 `IntentResponse` 外层增加可选、显式 versioned 的 `terminal_recovery_authority`，与 immutable committed receipt 分离；无此证明的旧 live 路径保持原编码与完整旧校验。证明由 Runtime/服务从已完成原有完整验证的当前 pin，以及适用的原历史 pin 或当前 authenticated Journal 生成，不接受 Viewer 自报字段或未认证 sidecar。它只用于有 canonical 原 ProviderPrefix 与对应 lease 的终态对账，role 固定为 `terminal_only`，不携带 live command catalog，不授权新 dispatch、response replay 为 effect、续期、退款或额外费用。
 
 证明绑定原 world/genesis/branch/finality/manifest、agent/owner/identity generation、session/turn/request/digest/retry/transport、grant id、lease id 及原 lease 不可变 admission identity、原 Prefix correlation/full-result digest/commit、实际 admission tick、原 signed Prefix 的 writer public key/delegation generation、当前 signer/delegation 与 task fence，以及本次 read commit。一个 exact Lookup 至多一份证明，沿用现有 response 字节上限；重复候选、无法唯一对应或超界即失败。不能从 W3 的 `native_delegation_authorizations` 推出 scheduler signer 权限；后者必须由 Runtime 的 `agent_authority::validate_agent_signer` 及 canonical signer delegation 验证。
@@ -77,7 +74,6 @@ Runtime 按证据模式从原历史 pin，或从当前 pin 中未改变的原签
 外层服务签名覆盖证明的所有字段及 Lookup request digest。消费者验证 DTO version、固定 role、完整 identity、原 full-result/receipt/lease、实际 admission tick、当前 read commit 与本次恢复前一个已认证当前 View 的同 lineage 和最低 commit 水位（既有 Lookup key 不变，不能把该水位误写成已有 Lookup request 字段），并拒绝跨 actor/跨世界/篡改/缺 proof/过期 read commit；当前 proof 不授权重放一次新业务动作。无证明仅允许当前 live context 的完整旧验证，不能成为 expired fallback。新 DTO 使用严格已知字段解码；旧服务不提供证明时本恢复能力明确 unavailable，不尝试降级解释。
 
 #### 当前 authenticated Journal 的 terminal-only 证据
-
 旧 `HistoricalPin` 证明维持 schema 1 的 JSON 和签名字节：原 `prefix_commit` 必须存在且等于原 Committed outcome。新增 schema 2 仅用于 `CurrentAuthenticatedJournal`；该模式不提供或伪造旧 `prefix_commit`，保留原 committed height、原 full-result digest、唯一 Prefix event id/time、原 dispatched receipt，并绑定当前 `read_commit`。两模式互斥；未知 version、缺证据、两模式混用或字段不完整均拒绝。新可选字段在 schema 1 中省略；旧 reader 必须因新 version/字段或缺旧 commit 拒绝，不能默默当旧历史证明。
 
 普通 `/v1/world/lookup` 的历史语义不变：旧 retained closure 不可用仍返回 `HistoryUnavailable`。专用 `/v1/world/lookup-terminal` 复用 exact 原 AuthenticatedLookup request/correlation，但使用独立 response signature/query-digest domain；仅显式 DevLocal 且原 Prefix 的 terminal recovery 消费者可接受 schema 2。它不把当前 commit 作为旧 Committed receipt，也不授予 fresh context。通用 Lookup、Submit、formal lane 或其它原 operation 均不得接受此证据作为效果权限。专用旧服务/未知 endpoint 不可用即失败，不降级或重发原模型。
@@ -89,18 +85,15 @@ SDK 必须分别验证两种 evidence 的 shape、完整服务签名/query diges
 本切片只开放显式 DevLocal preview 的 ordinary signed-service assertion；不把该签名等同于 formal BFT applied authority。formal profile 的原 signed leaf/page、不可变 runtime/manifest hash 与 committed receipt 字节均不改；在 terminal proof 尚未接入该 profile 的既有承诺/验证层前必须拒绝这个新模式，不得把附加 JSON 当作 formal proof。API、service、SDK/客户端、Viewer 的版本与签名消费者须同步适配并验证；不存在仅 candidate 注册即可自授权的新 CI 入口。
 
 #### 消费者与定向验收
-
 本切片的 proof 仅覆盖原 canonical ProviderPrefix。若 Reserve 已成功而 Prefix 尚未成功即到期，必须保留原 lease 并明确缺少 dispatch 证明；不得伪造 Prefix，也不能按已派发失败收取一个单位。Reserve-only 的无模型调用证明及既有费用释放/终态处置需按原经济合同独立闭合，不在本 Prefix-only 能力内声称已恢复。新 capability grant 不得自动接管这个原 lease。
 
 实现须覆盖 Runtime bootstrap 精确历史 replay 与 live admission 分离、结构化 capability availability、Node 启动/Viewer restore、ordinary Agent projection、Lookup 的历史 pin 与当前授权 proof、API/SDK 严格解码与签名/read-commit 校验，以及 Hosted orphan 的 proof-before-Failure/Settle 和既有 publication ACK/cleanup。原 raw escrow/known failure 与 unknown orphan 分支继续分开；未持有模型原响应的重启不重发模型，已保存原响应也不得降为 unknown。
 
 定向回归使用真实 Reserved/Prefix 后推进至 grant 到期并重启：原 grant/body/owner/world/WASM/allowance 不变，paused、零模型 POST，原 unknown request 只有一次 canonical Failure/Settle、费用 1、无退款/补偿/充值，最终精确 lineage 清理且 publication 已确认。另独立证明新 Reserve/Prefix/model/command 仍被拒绝；fresh expiry 不生成 catalog。负例覆盖原 grant 在真实 admission tick 已过期、改 base_tick、错/重复历史事件、history unavailable、不同 actor/session/turn/request/digest/lease/grant、改 owner/generation/manifest/finality、revoked issuer/grant/delegate、过时 read commit、任务 fence失效、proof 缺失/篡改/未知字段/version、旧 reader/服务无 proof，以及精确 bootstrap replay 不重复 provision。只有同候选实际回归和原世界对账可声明恢复通过。
 
-
 ## 2. Logical records
 
 ### 2.1 需求承接与分配表
-
 These two relations qualify the affected current lanes only; the original logical records and lifecycle targets below remain authoritative. The two added product relations below are limited recovery dependencies via the existing professional PRD §4.2 receiver, not complete allocation or acceptance of this lifecycle design. Identity/hash, MVCC, all journal prefixes, scheduler/continuation, retention/GC, authority and rollout obligations remain independently applicable. The existing [collab-recovery authority](player-runtime-collaboration.design.md#collab-recovery) remains the principal product receiver; product coverage and implementation states are unchanged. Both product trace tables already designate [professional_acceptance: PRD §4.2 recovery](agent-cognition-lifecycle.prd.md#42-recovery-rules); the following rows reference their existing requirement IDs and corresponding ACs without declaring new IDs.
 
 | 上游条款 | 专业义务 | 本设计承接 | Owner / dependency | 排除与未证明范围 |
@@ -111,7 +104,6 @@ These two relations qualify the affected current lanes only; the original logica
 | Trace refs: O7-REQ-6044cb04-5fbb-4c68-81a6-fc57cfdd608a；[product_requirement: REQ-COLLAB-006](../../product/agents-world-simulation/player-runtime-collaboration.prd.md#req-collab-006) / AC-COLLAB-006 | Existing professional PRD §4.2 recovery receiver → design §5.1–5.3, with §7 integration and §9 verification: after ResponseRecorded, replay the recorded response without provider redispatch; reconcile unknown submission against the original marker/key/receipt, repair committed projections only, never repeat canonical world effects or revive old branch/authority. | [Journal/recovery](#5-journal-layout-and-recovery) | Runtime owns canonical commit/recovery; Agent owns provider/continuation policy; collaboration authority owns product recovery and QA owns acceptance. | Limited Runtime dependency only: excludes collaboration message/snapshot pagination, unanswered questions, pending approvals, cross-device redelivery and complete COLLAB-006 acceptance. Existing design-covered/partially-implemented product state is unchanged. |
 
 ### Hosted preparation and private checkpoint publication
-
 Trace refs: O7-REQ-4a8be58c-bcda-4efe-b199-1cf9bd9b3330；沿用上表恢复要求，不新增 authority。
 
 Viewer 的共享观察锁不承载 Hosted Agent 的签名、整份 lineage 编码或文件发布等待。
@@ -152,7 +144,6 @@ publication ACK 不授权一个新的 fresh 派发：Reserve/Prefix 的首次 Su
 preparation 已脱锁。启动 restore 和 unshared direct/bootstrap 保留同步路径；非 Hosted
 legacy/native shared 模式不在本次 publication-I/O 闭环的范围内，不能泛称全部 Viewer
 writer 脱锁。完整准备脱锁与大 lineage 的 capture 预算仍需后续独立证据。
-
 
 ### 2.1 Turn and request
 
@@ -360,12 +351,10 @@ predicate remains pending until expiry; expired or GC'd references terminate as
 scheduler consumes the old schedule before creating the next one, so a stale wake cannot self-replicate.
 
 ## 3. Canonical identity and hashing
-
 The Agent-owned DecisionRequest contract defines request_digest using a versioned canonical input encoding. Runtime verifies the declared binding and does not re-hash request fields under a competing schema. Runtime-owned records use the shared v1 registry: BLAKE3-256 over RFC 8949 deterministic CBOR `[domain, payload]`, rendered as `blake3:<64 lowercase hex>`. Arrays are sorted only when their schema declares order-insensitive semantics; maps use canonical key order; optional values have explicit presence tags; no floating wall-clock or provider trace value enters a world-effect digest. The v1 parent world hash is `H_v1("oasis7.runtime.world-state.v1", canonical({world_id, branch_id, finality_epoch, finality_block_hash, finality_status, logical_tick, state_root, reorg_epoch, runtime_manifest_hash}))`; production MVCC requires a versioned state_root and trusted typed branch/finality binding. The algorithm self-test is `BLAKE3-256(empty) = af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262`; P0.1 additionally requires one complete shared request/envelope golden fixture.
 
 <a id="devlocal-pending-bootstrap-authority"></a>
 ### DevLocal pending bootstrap 的权威来源
-
 Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；承接 [AC-EXT-013](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-013) 的当前原生准入校验。
 
 已由可信世界初始化入口持久化的 `runtime_binding` 是 DevLocal 的显式 bootstrap 绑定。尚无 capability authority record 且该绑定为 `pending`、无 finality hash 时，准入须逐字段匹配当前规范世界保存的 world、branch、finality epoch/status/hash 和 reorg epoch；缺失、损坏或不匹配均拒绝，不能从请求自行推导或补齐。该路径仍执行当前 TaskFence、能力、保留 reorg 历史及严格 MVCC 检查，不授予额外业务权限。已知 reorg 失效标记尚未通过显式新绑定消除时，仍保存的旧 binding 只作历史，必须拒绝新准入。相同旧 tuple 的幂等重绑也不能消费该标记；只有严格升代且匹配已授权 reorg epoch 的显式绑定才能完成重绑。
@@ -422,7 +411,6 @@ envelope_idempotency_key =
 The provider adapter receives provider_invocation_key unchanged. A session key may be useful for provider conversation routing, but it is not a cognition idempotency key and must not be used alone. Prompt text, memory summary, goal prose, token counts and latency can be stored as bounded artifacts referenced by digest; they cannot change the host action identity after the request is captured.
 
 #### 3.1.1 Session/Turn mapping seam
-
 Harness exclusively allocates and owns agent_session_id, agent_turn_id and decision_request_id.
 Runtime validates exact equality with agent subject, world binding and request_digest, then persists
 the correlation. Runtime allocates journal_seq, action_id, receipt_id and wake_id only.
@@ -461,7 +449,6 @@ pending until a bounded retry or terminal failure; `cognition_failed` is termina
 the active turn and cannot be reopened by a late response.
 
 ### 4.2 Validation order
-
 The runtime submit path is deterministic and must use this order:
 
 1. Decode and validate schema version, world_id, agent_id, branch_id, typed
@@ -506,7 +493,6 @@ unavailable or contradictory, the disposition is `recovery_pending`.
 ## 5. Journal layout and recovery
 
 ### 5.1 Event records
-
 Every CognitionJournal event has:
 
 ~~~text
@@ -666,7 +652,6 @@ only from `WorldCommitRecordV1`; if the record is ambiguous, enter recovery_pend
 structured fault. Do not issue an unrecorded provider call or re-run a world effect.
 
 #### 5.2.1 Hosted worker loss after dispatch
-
 Trace refs: O7-REQ-4a8be58c-bcda-4efe-b199-1cf9bd9b3330；本条细化同一恢复要求的本地执行器丢失边界，不宣称完整 AC-EXT-008 验收。
 
 上表 `RequestDispatched` 的重试许可要求原执行器的持久调用预算及可恢复 provider outcome 合同仍然可用。Hosted `AsyncAgentRunner` 进程丢失后，仅有 active marker、原 request、Reserved lease 和 canonical dispatch prefix，不能证明外部请求未计费，也不授权重调模型。恢复必须保留原 invocation、lease、retry_seq、transport_attempt、base binding 和当前 authority；单独的本地 marker 不得被清除以开启新请求。
@@ -682,7 +667,6 @@ Trace refs: O7-REQ-4a8be58c-bcda-4efe-b199-1cf9bd9b3330；本条细化同一恢�
 验收必须包含原 marker/lease/request 的恢复、原 key Lookup、各 checkpoint 崩溃重入、迟到 response、已知 Rejected、权限变化和缺失原 correlation。只显示 quarantine 不算正向恢复完成；合法 terminal 与 settlement 回读后必须证明正常 admission 可以继续。外部 provider 没有可恢复 outcome 时，其实际响应与费用仍明确未知，不能以本地终止代签其结果。
 
 ### 5.3 Commit and delivery guarantees
-
 The provider invocation, actor wake, queue delivery and receipt notification are at-least-once. The provider is expected to deduplicate the stable provider_invocation_key, but runtime cannot make an external service exactly-once. The runtime guarantees exactly-once for envelope_idempotency_key at the `WorldCommitRecordV1` finalize boundary. Journal sequence, world event, debit/effect and execution receipt are not replayed as a second business effect. Replay reads the response/receipt and never performs provider I/O.
 
 Checkpoint/GC may delete only a journal prefix before the checkpoint that has no active turn, pending
@@ -697,7 +681,6 @@ returns `legacy_no_cognition_proof`. Neither condition can execute. An artifact 
 when no checkpoint, replay manifest, commit record or continuation references it.
 
 ## 6. Scheduler and continuation protocol
-
 After a committed tick, the scheduler computes wake reasons using the sole total comparator in this
 section: `(deadline_due, next_wake_tick, effective_priority, starvation_deadline_tick, cursor_distance,
 canonical(agent_id), canonical(continuation_id), wake_seq)` with its declared directions. It appends the wake/turn record
@@ -819,15 +802,12 @@ missing outer field or implementation-specific null.
 ## 7. Integration boundaries：边界与结构
 
 ### Runtime
-
 Runtime validates and persists Harness-issued session/turn/request identity, and owns canonical runtime hashing, journal append, snapshot references, MVCC validation, action commit, receipt linking, replay and recovery. Runtime allocates journal_seq, action_id, receipt_id and wake_id; it does not replace Harness agent_session_id, agent_turn_id or decision_request_id with local IDs. Existing ActionEnvelope can be read through an explicit legacy adapter; a legacy action has no stale safety and must not be labeled as an AgentDecisionEnvelope until it is wrapped with a captured base identity and explicit compatibility disposition.
 
 ### Agent
-
 Agent owns prompting, context assembly, memory selection/write semantics, goal evaluation, model/provider choice, and strategy. Agent returns a response/envelope candidate and diagnostic artifacts. It cannot write world state or turn a diagnostic trace into a replay input. Agent-specific continuation semantics must map to the bounded scheduler continuation contract before they can survive restart.
 
 ### FeedbackEnvelope mapping
-
 Runtime dispositions map to a target FeedbackEnvelope as follows:
 
 | Runtime disposition | status | reject_reason | receipt / WorldReceiptLinked |
@@ -868,11 +848,9 @@ over a later `failed_persist` projection error; Feedback remains committed while
 recovered.
 
 ### AgentIntentV2
-
 The optional origin_intent_ref is checked against the existing durable ledger. Cognition lifecycle status is stored in CognitionJournal; AgentIntentV2 status remains the authority for its own player/authenticated intent. A failed cognition attempt does not invent or transition a player intent, and a player intent transition does not imply provider completion unless an explicit receipt link exists.
 
 ### Capability and policy
-
 Current capability generation is limited to explicit existing DecisionRequest capability
 catalog/context, ProviderBacked capability-context and AgentIntentV2 paths; it is not proof that
 every turn is automatically wired. The target scheduler captures a per-turn snapshot and injects
@@ -882,30 +860,24 @@ provider cannot widen a catalog, mint a grant, choose an unbound module instance
 capability snapshot.
 
 ### WASM and external effects
-
 WASM/module calls remain within the existing staged deterministic execution pipeline. An envelope may request a module command, but module ABI/schema/capability/output validation remains the WASM/runtime boundary. External effects are emitted only after canonical commit through the existing receipt/outbox contract; cognition replay never re-dispatches an external business effect.
 
 <a id="8-rollout-and-compatibility"></a>
 ## 8. Rollout and compatibility：决策与风险
 
 ### P0.1
-
 Identity/correlation only: propagate the Agent-owned opaque request_digest, define turn/request/origin references, provider_invocation_key, envelope_digest and envelope_idempotency_key, and persist enough metadata to correlate request, response, envelope, feedback and receipt. This phase cannot claim production async.
 
 ### P0.2
-
 Async AgentActor plus MVCC: move provider I/O out of World::step, return data through a non-blocking queue, and enforce base state, capability/authority bindings, valid_until and preconditions at submit. This phase cannot claim production async until P0.1 and P0.3 also pass.
 
 ### P0.3
-
 Minimum journal/recovery: persist the turn lifecycle, canonical response/action, feedback mapping, checkpoint head and recovery disposition. Crash/replay must not call provider after ResponseRecorded and must reproduce receipt/state roots. Production async is claimable only after P0.1–P0.3 evidence is complete.
 
 ### P1
-
 Make Runtime scheduler/actor status and continuation schedules durable while Harness owns continuation proposals; isolate mailboxes and feedback by agent/turn/request; add checkpoint references and crash injection coverage; converge Builtin and ProviderBacked on the same envelope and journal. Keep legacy synchronous runner only behind an explicit compatibility mode.
 
 ### P2
-
 Integrate Agent-owned memory/goal/prompt policies and bounded provider cost/latency metadata after their professional contracts are separately approved. These additions may enrich context/artifacts but cannot alter runtime identity, authority, stale rejection or replay rules.
 
 Legacy snapshot/journal readers must use an explicit versioned, read-only compatibility adapter.
@@ -958,7 +930,6 @@ they exist and emit immutable inputs, digests, journal/provider-call counts, dis
 and state roots, the corresponding capability remains target rather than proven.
 
 ### 11.1 验证映射表
-
 The method below is a persistent validation plan with source-inspection evidence for this documentary correction. Fixture references identify existing bounded tests, not executed results or substitutes for the original §9 deliverables.
 
 | 上游条款 | 本设计承接 | 接受边界 / environment | 验证方法与精确入口 | 证据目标与当前结果 | 未证明范围 |

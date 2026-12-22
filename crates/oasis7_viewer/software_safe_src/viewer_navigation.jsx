@@ -113,10 +113,40 @@ function focusViewerPanel(panelId) {
   return focusViewerTarget(`#${panelId}`);
 }
 
+function isEditableEventTarget(target) {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+    return true;
+  }
+  return target.isContentEditable || Boolean(target.closest("[contenteditable='true']"));
+}
+
 function installViewerRouteController() {
   syncActiveViewerRouteHash();
   const handleRouteSync = () => syncActiveViewerRouteHash();
   const handleKeyDown = (event) => {
+    if (
+      !event.defaultPrevented
+      && event.key === "/"
+      && !event.ctrlKey
+      && !event.metaKey
+      && !event.altKey
+      && !event.isComposing
+      && event.keyCode !== 229
+      && !document.body.classList.contains("pixel-world-focus-active")
+      && !isEditableEventTarget(event.target)
+    ) {
+      const searchInput = document.getElementById("entity-search");
+      if (searchInput && focusViewerTarget("#viewer-targets-panel")) {
+        event.preventDefault();
+        searchInput.focus();
+        searchInput.select?.();
+        return;
+      }
+    }
     const summaryOpen = isWorldSummaryOverlayOpen();
     const worldFeed = typeof document !== "undefined" ? document.getElementById("viewer-world-feed") : null;
     const feedOpen = worldFeed instanceof HTMLDetailsElement && worldFeed.open;

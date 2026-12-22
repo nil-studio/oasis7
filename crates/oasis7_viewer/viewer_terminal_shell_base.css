@@ -978,8 +978,6 @@ body {
     border-color: rgba(244, 193, 93, 0.44);
   }
 
-  html[data-viewer-active-route="targets"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__camera-controls,
-  html[data-viewer-active-route="command"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__camera-controls,
   body:has(#viewer-gameplay-details[open]) [data-viewer-overlay="world-hud"] .pixel-world-canvas__camera-controls,
   .pixel-world-host--focus:has(.pixel-world-focus-drawer[open]) .pixel-world-canvas__camera-controls {
     opacity: 0;
