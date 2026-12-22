@@ -2,11 +2,41 @@
 //! and dynamic catalog metadata derived from [`oasis7_agent_api::world_quote`].
 
 use oasis7_agent_api::world_quote::{
-    BUILTIN_FACTORY_KIND_IDS, BUILTIN_RECIPE_IDS, is_builtin_factory_kind, is_builtin_recipe_id,
+    BUILTIN_FACTORY_KIND_IDS, BUILTIN_RECIPE_IDS, PROGRESSION_FACTORY_KIND_IDS,
+    PROGRESSION_MINING_RECIPE_IDS, is_builtin_factory_kind, is_builtin_recipe_id,
+    is_progression_factory_kind_id, is_progression_mining_recipe_id,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+
+/// Returns `true` if `kind` is a canonical built-in or post-first-product progression factory kind.
+pub fn is_quotable_factory_kind(kind: &str) -> bool {
+    is_builtin_factory_kind(kind) || is_progression_factory_kind_id(kind)
+}
+
+/// Returns `true` if `recipe` is a canonical built-in or progression mining recipe ID.
+pub fn is_quotable_recipe_id(recipe: &str) -> bool {
+    is_builtin_recipe_id(recipe) || is_progression_mining_recipe_id(recipe)
+}
+
+/// Returns all 5 canonical quotable factory kinds (2 built-in + 3 progression).
+pub fn quotable_factory_kind_ids() -> Vec<&'static str> {
+    BUILTIN_FACTORY_KIND_IDS
+        .iter()
+        .chain(PROGRESSION_FACTORY_KIND_IDS.iter())
+        .copied()
+        .collect()
+}
+
+/// Returns all 14 canonical quotable recipe IDs (11 built-in + 3 progression mining).
+pub fn quotable_recipe_ids() -> Vec<&'static str> {
+    BUILTIN_RECIPE_IDS
+        .iter()
+        .chain(PROGRESSION_MINING_RECIPE_IDS.iter())
+        .copied()
+        .collect()
+}
 
 /// Maximum byte length for bounded string identifiers in gameplay tool arguments.
 pub const MAX_TOOL_ID_BYTES: usize = 256;
@@ -204,7 +234,7 @@ impl BuildToolArgs {
     pub fn validate(&self) -> Result<(), String> {
         if !is_valid_bounded_id(&self.site)
             || !is_valid_bounded_id(&self.factory)
-            || !is_builtin_factory_kind(&self.kind)
+            || !is_quotable_factory_kind(&self.kind)
         {
             return Err("invalid build selection".into());
         }
@@ -223,7 +253,7 @@ pub struct ScheduleToolArgs {
 impl ScheduleToolArgs {
     pub fn validate(&self) -> Result<(), String> {
         if !is_valid_bounded_id(&self.factory)
-            || !is_builtin_recipe_id(&self.recipe)
+            || !is_quotable_recipe_id(&self.recipe)
             || self.batches == 0
         {
             return Err("invalid recipe selection".into());
@@ -352,7 +382,7 @@ pub fn build_tool_parameter_schema(tool: SharedGameplayToolId) -> Value {
                     "factory": string,
                     "kind": {
                         "type": "string",
-                        "enum": BUILTIN_FACTORY_KIND_IDS
+                        "enum": quotable_factory_kind_ids()
                     }
                 },
                 "required": ["site", "factory", "kind"],
@@ -366,7 +396,7 @@ pub fn build_tool_parameter_schema(tool: SharedGameplayToolId) -> Value {
                     "factory": string,
                     "recipe": {
                         "type": "string",
-                        "enum": BUILTIN_RECIPE_IDS
+                        "enum": quotable_recipe_ids()
                     },
                     "batches": {
                         "type": "integer",
@@ -432,8 +462,7 @@ pub fn build_tool_parameter_schema(tool: SharedGameplayToolId) -> Value {
 }
 
 /// Builds dynamic catalog/capabilities metadata for `surface` directly from
-/// [`oasis7_agent_api::world_quote::BUILTIN_FACTORY_KIND_IDS`] and
-/// [`oasis7_agent_api::world_quote::BUILTIN_RECIPE_IDS`].
+/// [`oasis7_agent_api::world_quote`] built-in and progression catalogs.
 pub fn build_catalog_capabilities_metadata(surface: ToolSurface) -> Value {
     let tools: Vec<Value> = SharedGameplayToolId::for_surface(surface)
         .into_iter()
@@ -446,11 +475,35 @@ pub fn build_catalog_capabilities_metadata(surface: ToolSurface) -> Value {
             })
         })
         .collect();
+    let quotable_factories = quotable_factory_kind_ids();
+    let quotable_recipes = quotable_recipe_ids();
+    let factory_catalog: Vec<Value> = BUILTIN_FACTORY_KIND_IDS
+        .iter()
+        .map(|kind| {
+            json!({
+                "kind": kind,
+                "catalog": "builtin",
+                "unlock_prerequisite": null,
+            })
+        })
+        .chain(PROGRESSION_FACTORY_KIND_IDS.iter().map(|kind| {
+            json!({
+                "kind": kind,
+                "catalog": "progression",
+                "unlock_prerequisite": "first_settled_product",
+            })
+        }))
+        .collect();
     json!({
         "surface": surface,
         "tools": tools,
         "builtin_factory_kinds": BUILTIN_FACTORY_KIND_IDS,
+        "progression_factory_kinds": PROGRESSION_FACTORY_KIND_IDS,
+        "quotable_factory_kinds": quotable_factories,
+        "factory_catalog": factory_catalog,
         "builtin_recipes": BUILTIN_RECIPE_IDS,
+        "progression_mining_recipes": PROGRESSION_MINING_RECIPE_IDS,
+        "quotable_recipes": quotable_recipes,
         "wait_bounds": {
             "min_ticks": MIN_WAIT_TICKS,
             "max_ticks": MAX_WAIT_TICKS,
@@ -469,7 +522,7 @@ pub fn build_catalog_capabilities_metadata(surface: ToolSurface) -> Value {
                 "arguments": {
                     "site": "authorized ready site ID",
                     "factory": "factory ID matching a current BuildFactory grant.object_id",
-                    "kind": BUILTIN_FACTORY_KIND_IDS,
+                    "kind": quotable_factory_kind_ids(),
                 },
                 "signed_quote_required": true,
                 "admission_required": true,
@@ -478,7 +531,7 @@ pub fn build_catalog_capabilities_metadata(surface: ToolSurface) -> Value {
                 "action_ref": "native.schedule_recipe",
                 "arguments": {
                     "factory": "factory ID",
-                    "recipe": BUILTIN_RECIPE_IDS,
+                    "recipe": quotable_recipe_ids(),
                     "batches": "positive u32",
                 },
                 "signed_quote_required": true,
@@ -488,7 +541,7 @@ pub fn build_catalog_capabilities_metadata(surface: ToolSurface) -> Value {
                 "action_ref": "native.schedule_essential_recipe",
                 "arguments": {
                     "factory": "factory ID",
-                    "recipe": BUILTIN_RECIPE_IDS,
+                    "recipe": quotable_recipe_ids(),
                     "batches": "positive u32",
                     "obligation": "registered essential obligation ID",
                 },
@@ -521,7 +574,9 @@ pub fn build_catalog_capabilities_metadata(surface: ToolSurface) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oasis7_agent_api::world_quote::{builtin_factory_spec, builtin_recipe_plan};
+    use oasis7_agent_api::world_quote::{
+        builtin_or_progression_factory_spec, builtin_or_progression_recipe_plan,
+    };
 
     #[test]
     fn shared_tool_ids_roundtrip_and_exclude_cli_only_admin_tools() {
@@ -570,8 +625,25 @@ mod tests {
             .map(|v| v.as_str().expect("string kind"))
             .collect();
         assert_eq!(kinds.as_slice(), BUILTIN_FACTORY_KIND_IDS);
-        for kind in &kinds {
-            assert!(builtin_factory_spec(kind, "factory.verify").is_some());
+
+        let progression_kinds: Vec<&str> = metadata["progression_factory_kinds"]
+            .as_array()
+            .expect("progression factory kinds array")
+            .iter()
+            .map(|v| v.as_str().expect("string progression kind"))
+            .collect();
+        assert_eq!(progression_kinds.as_slice(), PROGRESSION_FACTORY_KIND_IDS);
+
+        let quotable_kinds: Vec<&str> = metadata["quotable_factory_kinds"]
+            .as_array()
+            .expect("quotable factory kinds array")
+            .iter()
+            .map(|v| v.as_str().expect("string quotable kind"))
+            .collect();
+        assert_eq!(quotable_kinds.len(), 5);
+        assert_eq!(quotable_kinds, quotable_factory_kind_ids());
+        for kind in &quotable_kinds {
+            assert!(builtin_or_progression_factory_spec(kind, "factory.verify").is_some());
         }
 
         let recipes: Vec<&str> = metadata["builtin_recipes"]
@@ -581,19 +653,39 @@ mod tests {
             .map(|v| v.as_str().expect("string recipe"))
             .collect();
         assert_eq!(recipes.as_slice(), BUILTIN_RECIPE_IDS);
-        for recipe in &recipes {
-            assert!(builtin_recipe_plan(recipe, 1).is_some());
+
+        let progression_recipes: Vec<&str> = metadata["progression_mining_recipes"]
+            .as_array()
+            .expect("progression mining recipes array")
+            .iter()
+            .map(|v| v.as_str().expect("string progression recipe"))
+            .collect();
+        assert_eq!(
+            progression_recipes.as_slice(),
+            PROGRESSION_MINING_RECIPE_IDS
+        );
+
+        let quotable_recipes: Vec<&str> = metadata["quotable_recipes"]
+            .as_array()
+            .expect("quotable recipes array")
+            .iter()
+            .map(|v| v.as_str().expect("string quotable recipe"))
+            .collect();
+        assert_eq!(quotable_recipes.len(), 14);
+        assert_eq!(quotable_recipes, quotable_recipe_ids());
+        for recipe in &quotable_recipes {
+            assert!(builtin_or_progression_recipe_plan(recipe, 1).is_some());
         }
 
         let build_schema = build_tool_parameter_schema(SharedGameplayToolId::Build);
         assert_eq!(
             build_schema["properties"]["kind"]["enum"],
-            json!(BUILTIN_FACTORY_KIND_IDS)
+            json!(quotable_factory_kind_ids())
         );
         let schedule_schema = build_tool_parameter_schema(SharedGameplayToolId::Schedule);
         assert_eq!(
             schedule_schema["properties"]["recipe"]["enum"],
-            json!(BUILTIN_RECIPE_IDS)
+            json!(quotable_recipe_ids())
         );
     }
 
@@ -604,13 +696,22 @@ mod tests {
         assert!(SharedGameplayToolCall::parse("wait", &json!({ "ticks": 0 })).is_err());
         assert!(SharedGameplayToolCall::parse("wait", &json!({ "ticks": 17 })).is_err());
 
-        for &kind in BUILTIN_FACTORY_KIND_IDS {
+        for kind in quotable_factory_kind_ids() {
             assert!(
                 SharedGameplayToolCall::parse(
                     "build",
                     &json!({ "site": "site.1", "factory": "factory.1", "kind": kind })
                 )
-                .is_ok()
+                .is_ok(),
+                "expected build tool to accept {kind}"
+            );
+            assert!(
+                SharedGameplayToolCall::parse(
+                    "quote_build",
+                    &json!({ "site": "site.1", "factory": "factory.1", "kind": kind })
+                )
+                .is_ok(),
+                "expected quote_build tool to accept {kind}"
             );
         }
         assert!(
@@ -621,13 +722,22 @@ mod tests {
             .is_err()
         );
 
-        for &recipe in BUILTIN_RECIPE_IDS {
+        for recipe in quotable_recipe_ids() {
             assert!(
                 SharedGameplayToolCall::parse(
                     "schedule",
                     &json!({ "factory": "factory.1", "recipe": recipe, "batches": 2 })
                 )
-                .is_ok()
+                .is_ok(),
+                "expected schedule tool to accept {recipe}"
+            );
+            assert!(
+                SharedGameplayToolCall::parse(
+                    "quote_schedule",
+                    &json!({ "factory": "factory.1", "recipe": recipe, "batches": 2 })
+                )
+                .is_ok(),
+                "expected quote_schedule tool to accept {recipe}"
             );
         }
         assert!(

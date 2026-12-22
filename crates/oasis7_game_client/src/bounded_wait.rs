@@ -17,6 +17,19 @@ pub const DEFAULT_WAIT_INITIAL_BACKOFF_MS: u64 = 100;
 pub const DEFAULT_WAIT_MAX_BACKOFF_MS: u64 = 1_600;
 /// Default wall-clock timeout for a bounded wait call.
 pub const DEFAULT_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Default initial backoff interval in milliseconds for tick-scaled CLI/tool waits.
+pub const DEFAULT_SCALED_WAIT_INITIAL_BACKOFF_MS: u64 = 1_000;
+/// Default maximum backoff interval in milliseconds for tick-scaled CLI/tool waits.
+pub const DEFAULT_SCALED_WAIT_MAX_BACKOFF_MS: u64 = 4_000;
+/// Default read budget for tick-scaled CLI/tool waits, covering the 120s max timeout
+/// under progressive `1s -> 2s -> 4s` backoff without exhausting reads prematurely.
+pub const DEFAULT_SCALED_WAIT_MAX_READS: u32 = 40;
+
+/// Scales the default bounded wait timeout linearly with requested `ticks`,
+/// clamped to `[30s, 120s]`.
+pub fn timeout_for_ticks(ticks: u32) -> Duration {
+    Duration::from_secs(u64::from(ticks).saturating_mul(20).clamp(30, 120))
+}
 
 /// Bounds governing a read-only wait operation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +56,20 @@ impl Default for BoundedWaitConfig {
 }
 
 impl BoundedWaitConfig {
+    /// Builds a bounded wait configuration whose timeout and read budget scale cleanly
+    /// for CLI/tool callers requesting `ticks` world ticks (e.g. `wait --ticks 4` at
+    /// ~15s/tick completes well before `timeout_for_ticks(4) == 80s` without hitting
+    /// `max_reads` prematurely).
+    pub fn for_ticks(ticks: u32) -> Self {
+        Self {
+            max_reads: DEFAULT_SCALED_WAIT_MAX_READS,
+            initial_backoff_ms: DEFAULT_SCALED_WAIT_INITIAL_BACKOFF_MS,
+            max_backoff_ms: DEFAULT_SCALED_WAIT_MAX_BACKOFF_MS,
+            timeout: timeout_for_ticks(ticks),
+            valid_until_tick: None,
+        }
+    }
+
     pub fn validate(&self) -> Result<(), BoundedWaitError> {
         if self.max_reads == 0 {
             return Err(BoundedWaitError::InvalidConfig(
@@ -734,5 +761,83 @@ mod tests {
 
         let total_reads = shared_reads.load(Ordering::Relaxed);
         assert_eq!(total_reads, (AGENTS as u32) * MAX_READS);
+    }
+
+    #[test]
+    fn timeout_for_ticks_scales_linearly_and_clamps_to_bounds() {
+        assert_eq!(timeout_for_ticks(0), Duration::from_secs(30));
+        assert_eq!(timeout_for_ticks(1), Duration::from_secs(30));
+        assert_eq!(timeout_for_ticks(2), Duration::from_secs(40));
+        assert_eq!(timeout_for_ticks(4), Duration::from_secs(80));
+        assert_eq!(timeout_for_ticks(6), Duration::from_secs(120));
+        assert_eq!(timeout_for_ticks(16), Duration::from_secs(120));
+        assert_eq!(
+            BoundedWaitConfig::default().timeout,
+            Duration::from_secs(30)
+        );
+    }
+
+    #[test]
+    fn for_ticks_wait_covers_four_ticks_at_15s_per_tick_without_premature_max_reads() {
+        let config = BoundedWaitConfig::for_ticks(4);
+        assert_eq!(config.timeout, Duration::from_secs(80));
+        assert!(config.validate().is_ok());
+
+        // Case 1: World advances 1 tick every 15s (~60s for 4 ticks) -> TargetReached.
+        struct SharedClock(Arc<AtomicU64>);
+        impl WaitClock for SharedClock {
+            fn now_elapsed(&self) -> Duration {
+                Duration::from_millis(self.0.load(Ordering::Relaxed))
+            }
+            fn sleep(&mut self, duration: Duration) {
+                self.0
+                    .fetch_add(duration.as_millis() as u64, Ordering::Relaxed);
+            }
+        }
+        let elapsed_ms = Arc::new(AtomicU64::new(0));
+        let mut clock = SharedClock(Arc::clone(&elapsed_ms));
+        let outcome = run_bounded_wait_with_clock(
+            4,
+            &config,
+            None,
+            &mut clock,
+            || {
+                let elapsed_secs = elapsed_ms.load(Ordering::Relaxed) / 1_000;
+                Ok(BoundedWaitSnapshot {
+                    logical_tick: 100 + (elapsed_secs / 15),
+                    fence: None,
+                    task_active: true,
+                })
+            },
+            || false,
+        )
+        .expect("4-tick wait at 15s/tick should succeed");
+        assert!(outcome.reached);
+        assert_eq!(outcome.stop_reason, BoundedWaitStopReason::TargetReached);
+        assert_eq!(outcome.start_tick, 100);
+        assert_eq!(outcome.target_tick, 104);
+        assert!(outcome.reads_used < config.max_reads);
+
+        // Case 2: World completely stalled -> hits TimeoutReached at 80s (not MaxReadsReached).
+        let mut stalled_clock = FakeClock::default();
+        let stalled = run_bounded_wait_with_clock(
+            4,
+            &config,
+            None,
+            &mut stalled_clock,
+            || {
+                Ok(BoundedWaitSnapshot {
+                    logical_tick: 100,
+                    fence: None,
+                    task_active: true,
+                })
+            },
+            || false,
+        )
+        .expect("stalled 4-tick wait should terminate cleanly");
+        assert!(!stalled.reached);
+        assert_eq!(stalled.stop_reason, BoundedWaitStopReason::TimeoutReached);
+        assert_eq!(stalled_clock.now_elapsed(), Duration::from_secs(80));
+        assert!(stalled.reads_used < config.max_reads);
     }
 }

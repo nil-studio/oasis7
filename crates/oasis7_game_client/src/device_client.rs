@@ -15,13 +15,22 @@ use oasis7_agent_api::game::{GameTaskFenceV1, TaskContextAuthorityModeV1};
 use oasis7_agent_api::world_action as crate_action;
 use oasis7_client_api::world_service::{
     task_context::*,
-    task_recipe_quote::{TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteRequestV1, TaskRecipeQuoteV1},
+    task_recipe_quote::{
+        TASK_RECIPE_QUOTE_PATH, TaskRecipeQuoteDeniedV1, TaskRecipeQuoteRequestV1,
+        TaskRecipeQuoteResponseV1, TaskRecipeQuoteV1,
+    },
     *,
 };
 use oasis7_client_api::world_service_correlation::derive_correlation;
 use oasis7_client_api::world_service_wire::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+pub enum RecipeQuoteOutcome {
+    Quote(Box<TaskRecipeQuoteV1>),
+    Denied(Box<TaskRecipeQuoteDeniedV1>),
+    Original(Value),
+}
 use std::{
     io::Read,
     path::{Path, PathBuf},
@@ -352,10 +361,39 @@ impl Client {
                 },
             );
         }
+        fields.insert("site_environments".into(), project_site_environments(state));
         Ok(
             json!({"api_revision":1,"read_version":view.version(),"logical_tick":view.logical_tick(),
             "gameplay_capability":view.raw_projection().get("world_rule_status").and_then(|v|v.get("gameplay_capability")),"world_rule_status":view.raw_projection().get("world_rule_status"),"industry":fields,"collection_limit":128,"scope":"authenticated public industry observation; no signed transfer quote is provided"}),
         )
+    }
+    pub fn quote_schedule_outcome(
+        &self,
+        operation: &str,
+        factory: &str,
+        recipe: &str,
+        batches: u32,
+    ) -> Result<RecipeQuoteOutcome, String> {
+        if let Some(original) = self.cached_intent(ClientStateKind::Action, operation)? {
+            validate_original_schedule(&original, &self.agent, factory, recipe, batches)?;
+            let response = self.lookup(&original)?;
+            return Ok(RecipeQuoteOutcome::Original(
+                json!({"original_operation":response,"quote":null,"next":"retain_original_action; capture a new context only after a settled result"}),
+            ));
+        }
+        if let Some(original) = self.cached_intent(ClientStateKind::Outcome, operation)? {
+            return Ok(RecipeQuoteOutcome::Original(
+                json!({"original_operation":self.lookup(&original)?,"quote":null,"next":"retain_original_outcome"}),
+            ));
+        }
+        let (_, quoted) = self.fresh_quote(operation, |captured| {
+            self.recipe_quote(operation, captured, factory, recipe, batches)
+        })?;
+        self.ensure_quote_has_no_write(operation)?;
+        Ok(match quoted {
+            TaskRecipeQuoteResponseV1::Quote(quote) => RecipeQuoteOutcome::Quote(quote),
+            TaskRecipeQuoteResponseV1::Denied(denial) => RecipeQuoteOutcome::Denied(denial),
+        })
     }
     pub fn quote_schedule(
         &self,
@@ -364,22 +402,12 @@ impl Client {
         recipe: &str,
         batches: u32,
     ) -> Result<Value, String> {
-        if let Some(original) = self.cached_intent(ClientStateKind::Action, operation)? {
-            validate_original_schedule(&original, &self.agent, factory, recipe, batches)?;
-            let response = self.lookup(&original)?;
-            return Ok(
-                json!({"original_operation":response,"quote":null,"next":"retain_original_action; capture a new context only after a settled result"}),
-            );
+        match self.quote_schedule_outcome(operation, factory, recipe, batches)? {
+            RecipeQuoteOutcome::Quote(quote) => serde_json::to_value(quote),
+            RecipeQuoteOutcome::Denied(denial) => serde_json::to_value(denial),
+            RecipeQuoteOutcome::Original(original) => return Ok(original),
         }
-        if let Some(original) = self.cached_intent(ClientStateKind::Outcome, operation)? {
-            return Ok(
-                json!({"original_operation":self.lookup(&original)?,"quote":null,"next":"retain_original_outcome"}),
-            );
-        }
-        let (_, quoted) = self.fresh_quote(operation, |captured| {
-            self.recipe_quote(operation, captured, factory, recipe, batches)
-        })?;
-        serde_json::to_value(quoted).map_err(|_| "recipe quote encoding failed".into())
+        .map_err(|_| "recipe quote encoding failed".into())
     }
     fn recipe_quote(
         &self,
@@ -388,7 +416,7 @@ impl Client {
         factory: &str,
         recipe: &str,
         batches: u32,
-    ) -> Result<TaskRecipeQuoteV1, crate::WorldServiceClientError> {
+    ) -> Result<TaskRecipeQuoteResponseV1, crate::WorldServiceClientError> {
         let proof = self
             .context_read_proof(operation)
             .map_err(crate::WorldServiceClientError::Configuration)?;
@@ -408,7 +436,7 @@ impl Client {
                 },
             )
             .map_err(crate::WorldServiceClientError::Configuration)?;
-        self.remote.quote_task_recipe(&request)
+        self.remote.quote_task_recipe_response(&request)
     }
     pub fn schedule(
         &self,
@@ -429,6 +457,11 @@ impl Client {
         let (mut captured, quoted) = self.fresh_quote(operation, |captured| {
             self.recipe_quote(operation, captured, factory, recipe, batches)
         })?;
+        let TaskRecipeQuoteResponseV1::Quote(quoted) = quoted else {
+            return Err(
+                "recipe selection denied; no action submitted; inspect quote-schedule".into(),
+            );
+        };
         if quoted.quote.rejection.is_some() {
             return Err(
                 "recipe quote rejected; no action submitted; inspect quote-schedule".into(),
@@ -768,6 +801,48 @@ impl Client {
         })
     }
 }
+fn project_site_environments(state: &Value) -> Value {
+    use oasis7_agent_api::spatial_beacon::{M4_SPATIAL_BEACON_STATE_KEY, SpatialBeaconRegistryV1};
+    use oasis7_agent_api::world_geometry::{CHUNK_SIZE_X_CM, CHUNK_SIZE_Y_CM, CHUNK_SIZE_Z_CM};
+
+    let Some(raw_bytes) = state
+        .get("module_states")
+        .and_then(|states| states.get(M4_SPATIAL_BEACON_STATE_KEY))
+        .and_then(|value| serde_json::from_value::<Vec<u8>>(value.clone()).ok())
+    else {
+        return json!({"items": {}, "count": 0, "truncated": false});
+    };
+    let Ok(registry) = SpatialBeaconRegistryV1::decode_bytes(&raw_bytes) else {
+        return json!({"items": {}, "count": 0, "truncated": false});
+    };
+    let count = registry.site_environments.len();
+    let mut items = serde_json::Map::new();
+    for (site_id, env) in registry.site_environments.into_iter().take(128) {
+        let pos_cm = json!({
+            "x_cm": i64::from(env.chunk_coord.x)
+                .saturating_mul(CHUNK_SIZE_X_CM)
+                .saturating_add(CHUNK_SIZE_X_CM / 2),
+            "y_cm": i64::from(env.chunk_coord.y)
+                .saturating_mul(CHUNK_SIZE_Y_CM)
+                .saturating_add(CHUNK_SIZE_Y_CM / 2),
+            "z_cm": i64::from(env.chunk_coord.z).saturating_mul(CHUNK_SIZE_Z_CM),
+        });
+        items.insert(
+            site_id,
+            json!({
+                "site_id": env.site_id,
+                "location_id": env.location_id,
+                "fragment_id": env.fragment_id,
+                "material": env.material,
+                "chunk_coord": env.chunk_coord,
+                "is_micro_depot": env.is_micro_depot,
+                "pos_cm": pos_cm,
+            }),
+        );
+    }
+    json!({"items": items, "count": count, "truncated": count > 128})
+}
+
 fn capability_response(
     version: &ProjectionVersion,
     logical_tick: u64,
@@ -802,7 +877,12 @@ fn capability_response(
         "proposal_forms":catalog["proposal_forms"],
         "shared_tools":catalog["tools"],
         "builtin_factory_kinds":catalog["builtin_factory_kinds"],
+        "progression_factory_kinds":catalog["progression_factory_kinds"],
+        "quotable_factory_kinds":catalog["quotable_factory_kinds"],
+        "factory_catalog":catalog["factory_catalog"],
         "builtin_recipes":catalog["builtin_recipes"],
+        "progression_mining_recipes":catalog["progression_mining_recipes"],
+        "quotable_recipes":catalog["quotable_recipes"],
         "wait_bounds":catalog["wait_bounds"],
         "module_capability_catalog":agent_context.as_ref().map(|context| &context.capability_catalog),
         "native_delegation_authorizations":grants,

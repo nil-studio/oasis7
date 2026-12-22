@@ -297,16 +297,17 @@ impl WorldServiceTaskClient {
 #[path = "task_client_tests.rs"]
 mod tests;
 impl WorldServiceTaskClient {
-    pub fn quote_task_recipe(
+    pub fn quote_task_recipe_response(
         &self,
         original: &SignedReadRequest<
             oasis7_client_api::world_service::task_recipe_quote::TaskRecipeQuoteRequestV1,
         >,
-    ) -> Result<oasis7_client_api::world_service::task_recipe_quote::TaskRecipeQuoteV1, Error> {
+    ) -> Result<oasis7_client_api::world_service::task_recipe_quote::TaskRecipeQuoteResponseV1, Error>
+    {
         use oasis7_client_api::world_service::task_recipe_quote::*;
         verify_recipe_quote_request(original).map_err(assurance)?;
         self.task_scope(&original.request.context_proof.request.context.fence)?;
-        let response: SignedServiceResponse<TaskRecipeQuoteV1> = self
+        let response: SignedServiceResponse<TaskRecipeQuoteResponseV1> = self
             .transport
             .private_signed_response(TASK_RECIPE_QUOTE_PATH, original, MAX_PRIVATE_CONTEXT_BYTES)?;
         verify_private_reply(
@@ -321,6 +322,22 @@ impl WorldServiceTaskClient {
             .validate_against(original)
             .map_err(assurance)?;
         Ok(response.payload)
+    }
+
+    /// Compatibility API remains fail-closed for callers without denial handling.
+    pub fn quote_task_recipe(
+        &self,
+        original: &SignedReadRequest<
+            oasis7_client_api::world_service::task_recipe_quote::TaskRecipeQuoteRequestV1,
+        >,
+    ) -> Result<oasis7_client_api::world_service::task_recipe_quote::TaskRecipeQuoteV1, Error> {
+        use oasis7_client_api::world_service::task_recipe_quote::TaskRecipeQuoteResponseV1;
+        match self.quote_task_recipe_response(original)? {
+            TaskRecipeQuoteResponseV1::Quote(quote) => Ok(*quote),
+            TaskRecipeQuoteResponseV1::Denied(_) => {
+                Err(assurance("recipe selection denied; no action submitted"))
+            }
+        }
     }
 }
 
