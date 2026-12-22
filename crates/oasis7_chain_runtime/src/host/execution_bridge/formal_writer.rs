@@ -340,23 +340,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             return Err("formal writer initial World differs from external anchor".into());
         }
         super::controlled_live::private_directory(&root)?;
-        use std::os::fd::AsRawFd;
-        use std::os::unix::fs::OpenOptionsExt;
-        let lock = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(root.join("writer.lock"))
-            .map_err(|e| e.to_string())?;
-        if !lock.metadata().map_err(|e| e.to_string())?.is_file() {
-            return Err("formal writer lock is not a regular file".into());
-        }
-        crate::controlled_live_config::require_private_owned(&root.join("writer.lock"), false)?;
-        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err("formal writer directory is occupied".into());
-        }
+        let lock = restoration::lock_writer(&root, true)?;
         let published = root.join("published");
         super::controlled_live::private_directory(&published)?;
         let mut qualified_digest = None;
@@ -717,33 +701,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             &publication.candidate.material,
         )
         .map_err(|e| e.to_string())?;
-        let result: super::formal_initial::InitialResultV1 =
-            super::formal_business_package::execution_result(
-                &publication.candidate.material,
-                self.anchor.authority().definition().profile_version == 2,
-            )
-            .map_err(|_| "formal initial Node bootstrap was not externally committed".to_owned())?;
-        let bootstrap = result.node_bootstrap;
-        if result.schema_version != 1
-            || result.domain != "oasis7.formal.initial_node_result.v1"
-            || result.world != self.anchor.head().record().world
-            || result.state_root != self.anchor.head().record().after_state_root
-            || result.logical_tick != self.world.state().time
-            || bootstrap.height != result.logical_tick
-            || bootstrap.execution_state_root != result.state_root
-            || bootstrap.consensus_block_hash.trim().is_empty()
-            || bootstrap.execution_block_hash.trim().is_empty()
-        {
-            return Err(
-                "formal initial Node bootstrap differs from authenticated World boundary".into(),
-            );
-        }
-        Ok(oasis7_node::NodeExecutionBootstrap {
-            height: bootstrap.height,
-            consensus_block_hash: bootstrap.consensus_block_hash,
-            execution_block_hash: bootstrap.execution_block_hash,
-            execution_state_root: bootstrap.execution_state_root,
-        })
+        restoration::initial_bootstrap(&publication.candidate.material, &self.world, &self.anchor)
     }
     fn persist(&mut self) -> Result<(), String> {
         let bytes = to_cbor(

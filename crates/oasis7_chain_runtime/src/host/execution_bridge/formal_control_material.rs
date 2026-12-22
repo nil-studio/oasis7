@@ -20,20 +20,7 @@ pub(in super::super) fn check(
         return Err("participant control preview differs from proposed Node input".into());
     }
 
-    let build = |before: &World| {
-        freeze_material_inner(
-            authority,
-            parent,
-            FrozenInput::Control(original),
-            before,
-            release,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
-    };
+    let build = |before: &World| build_original(authority, parent, original, before, release);
     let (body, material) = build(world)?;
     let restored = check_closure(&body, &material, parent, continuation, release, preview)?;
     // Rebuild with the same checked Node input and the decoded prestate,
@@ -102,4 +89,35 @@ fn check_closure(
     oasis7_runtime_host::world::from_snapshot(snapshot, journal)
         .map(|world| world.with_release_security_policy(release.clone()))
         .map_err(|error| format!("participant control Frozen predecessor restore: {error:?}"))
+}
+
+fn build_original(
+    authority: &VerifiedAuthorityV1,
+    parent: &VerifiedFormalCommitV1,
+    original: &ControlOriginal<'_>,
+    before: &World,
+    release: &ReleaseSecurityPolicy,
+) -> Result<(FormalFrozenBodyV1, ClosedRecord), String> {
+    freeze_material_inner(
+        authority,
+        parent,
+        FrozenInput::Control(original),
+        before,
+        release,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+}
+
+#[cfg(test)]
+pub(in super::super) fn fixture_material(
+    origin: &VerifiedFormalReadAnchorV1,
+    original: &ControlOriginal<'_>,
+    before: &World,
+    release: &ReleaseSecurityPolicy,
+) -> Result<(FormalFrozenBodyV1, ClosedRecord), String> {
+    build_original(origin.authority(), origin.head(), original, before, release)
 }
