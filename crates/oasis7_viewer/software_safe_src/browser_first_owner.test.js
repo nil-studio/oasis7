@@ -60,6 +60,7 @@ function fixture() {
         reservation_generation: gateway.status === "unknown" ? gateway.generation : undefined, ...gateway.binding });
       if (path === "/participant/submit") { gateway.original = options.body; throw Error("lost receipt"); }
       if (path === "/participant/lookup") return gateway.lookup ? reply(gateway.lookup(body)) : reply({}, 409);
+      if (path === "/participant/owner-view" && !gateway.ownerView) return reply({});
       if (path === "/participant/authorize" && !body.reservation) {
         if (gateway.status !== "bound") return reply({}, 409);
         gateway.recovered = body;
@@ -330,4 +331,42 @@ it("rechecks the displayed application under lock before allocating an Owner", a
   const { operation } = await entry.openObserved(true, next);
   expect(operation).toBe(gateway.operation);
   expect(operation).not.toBe(reserved.local.operation);
+});
+
+it("upgrades a legacy receipt atomically only for the same verified registration", async () => {
+  const { gateway, client, calls, storage } = fixture();
+  const witness = { ...codec, validate: (_kind, _request, raw) => raw, verifyGatewayResponse(domain, request, raw) {
+    const response = JSON.parse(raw);
+    if (response.path !== domain || json(response.bound) !== json(JSON.parse(request))) throw Error("verification");
+    return json(response.world_response);
+  } };
+  const open = async () => (await client({ codec: witness }).open(true)).participant;
+  await expect((await open()).registerParticipant(true)).rejects.toThrow();
+  gateway.status = "bound";
+  const key = JSON.parse(gateway.original).signed_payload.payload.owner.subject_public_key;
+  let agent = "agent";
+  gateway.lookup = bound => ({ bound, path: gateway.formal ? "/v1/world/formal-participant-lookup" : "/v1/world/lookup",
+    world_response: { formal_profile: gateway.formal ? { name: "controlled_single_authority", version: 1 } : undefined,
+      outcome: { status: "committed", receipt: { owner_public_key: key, account_id: accountId, agent_id: agent } } } });
+  const inspect = async () => (await open()).inspect().catch(error => error.code);
+  await inspect();
+  const record = () => [...storage.records.values()].find(row => row.registrationRaw);
+  const legacy = record().registrationTerminalReply;
+  expect(JSON.parse(legacy).path).toBe("/v1/world/lookup");
+  gateway.formal = true;
+  gateway.anchor = { position: 3, record_id: "0".repeat(64), active_authority_id: "1".repeat(64) };
+  gateway.binding = { participant_formal_publication: {
+    anchor: gateway.anchor, checkpoint_digest: "2".repeat(64), authority_context: "3".repeat(64) } };
+  agent = "other";
+  expect(await inspect()).toBe("participant_original_conflict");
+  expect(record().registrationTerminalReply).toBe(legacy);
+  expect(record().registrationFormalLookup).toBeUndefined();
+  agent = "agent";
+  await inspect();
+  const promoted = record().registrationTerminalReply;
+  expect(JSON.parse(promoted).path).toBe("/v1/world/formal-participant-lookup");
+  expect(JSON.parse(record().registrationFormalLookup).lookup.original).toEqual(JSON.parse(gateway.original).signed_payload);
+  await expect((await open()).continueOriginal(true)).rejects.toThrow("participant_binding_required");
+  expect(record().registrationTerminalReply).toBe(promoted);
+  expect(calls.filter(c => c.path === "/participant/submit")).toHaveLength(1);
 });

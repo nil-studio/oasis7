@@ -307,19 +307,36 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     const formalRaw = formal ? await formalRequest(lookupRaw) : undefined;
     const response = await transport.gatewayCall("/participant/lookup", null, { rawBody: formalRaw ?? lookupRaw, beforeSend: active });
     const candidate = checkedLookup(material, response, formalRaw);
-    const terminal = (row) => {
-      if (!!row.registrationFormalLookup !== formal) fail("participant_original_conflict");
-      return checkedLookup(material, row.registrationTerminalReply, row.registrationFormalLookup);
-    };
-    // Select and reverify against the CURRENT locked record, not the snapshot
-    // captured before a potentially slow request or another tab's commit.
+    // Keep the first verified terminal result. A formal query may promote
+    // a legacy receipt only for the exact same original and business result.
+    // A late ordinary tab cannot overwrite a completed promotion.
     const winner = await update((current) => {
+      active();
       if (!current || current.registrationRaw !== originalRaw) fail("participant_original_conflict");
-      const raw = current.registrationTerminalReply
-        ? terminal(current) : candidate;
+      if (!formal && (current.formalRegistration || current.registrationFormalLookup)) fail("participant_discovery_mismatch");
+      let raw = candidate;
+      let save = !current.registrationTerminalReply;
+      if (!save) {
+        const old = checkedLookup(material, current.registrationTerminalReply, current.registrationFormalLookup);
+        const status = decoded(field(old, ["outcome", "status"]));
+        if (!terminalDisposition(status)) fail("participant_storage_corrupt");
+        if (formal && !current.registrationFormalLookup) {
+          if (status !== decoded(field(candidate, ["outcome", "status"]))
+            || (status === "committed" && field(old, ["outcome", "receipt"]) !== field(candidate, ["outcome", "receipt"]))) {
+            fail("participant_original_conflict");
+          }
+          save = true;
+        } else raw = old;
+      }
       const state = decoded(field(raw, ["outcome", "status"]));
-      if (current.registrationTerminalReply && !terminalDisposition(state)) fail("participant_storage_corrupt");
-      if (!current.registrationTerminalReply && terminalDisposition(state)) {
+      if (state === "committed") {
+        validate("participant_receipt", current.owner.request, raw);
+        const receipt = decoded(field(raw, ["outcome", "receipt"]));
+        if (receipt.owner_public_key !== ownerSigner.publicKeyHex || receipt.account_id !== accountId) fail("participant_owner_mismatch");
+        current.receiptRaw = raw;
+        current.agentId = receipt.agent_id;
+      }
+      if (save && terminalDisposition(state)) {
         current.registrationTerminalReply = response;
         if (formal) current.registrationFormalLookup = formalRaw;
       }
@@ -327,22 +344,13 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
         correlation: decoded(correlationRaw), ...operationObservation({ phase: current.registrationPhase, status: state, verified: true }) };
       return current;
     });
-    const raw = winner.registrationTerminalReply
-      ? terminal(winner) : candidate;
-    const state = decoded(field(raw, ["outcome", "status"]));
+    const state = winner.registrationTerminalReply ? terminalStatus(winner) : decoded(field(candidate, ["outcome", "status"]));
     if (state !== "committed") {
       if (["rejected", "expired"].includes(state)) fail(state === "expired" ? "participant_registration_expired" : "participant_registration_rejected");
       fail("participant_registration_pending", { outcome: state, stage: "participant_lookup" });
     }
-    validate("participant_receipt", record.owner.request, raw);
-    const receipt = decoded(field(raw, ["outcome", "receipt"]));
-    if (receipt.owner_public_key !== ownerSigner.publicKeyHex || receipt.account_id !== accountId) fail("participant_owner_mismatch");
-    canonicalAgentId = receipt.agent_id;
-    await update((current) => {
-      if (current.registrationRaw !== originalRaw) fail("participant_original_conflict");
-      current.receiptRaw = raw; current.agentId = canonicalAgentId; return current;
-    });
-    return receipt;
+    canonicalAgentId = winner.agentId;
+    return decoded(field(winner.receiptRaw, ["outcome", "receipt"]));
   }
   async function inspect() {
     active(); const discovery = await discover(); active(); const record = await ensureOwner();
