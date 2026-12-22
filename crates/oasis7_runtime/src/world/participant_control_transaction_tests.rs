@@ -44,7 +44,10 @@ fn reject_edited(
     let bytes = serde_cbor::to_vec(&changed).unwrap();
     assert_ne!(bytes, original);
     // Even a matching outer digest cannot excuse an invalid transition.
-    assert!(verify_replay(world, key, &bytes, transaction_digest(&bytes)).is_err());
+    assert_participant_transaction_err(
+        verify_replay(world, key, &bytes, transaction_digest(&bytes)),
+        "verify_replay(world, key, &bytes, transaction_digest(&bytes))",
+    );
 }
 
 #[test]
@@ -92,7 +95,10 @@ fn frozen_batch_has_one_ordered_entry_per_change_and_no_retry_event() {
     assert_eq!(world.snapshot(), before);
     seed_prior(&mut world, key, &unique);
     // A real journal entry cannot re-apply an already recorded batch.
-    assert!(verify_replay(&world, key, &bytes, transaction_digest(&bytes)).is_err());
+    assert_participant_transaction_err(
+        verify_replay(&world, key, &bytes, transaction_digest(&bytes)),
+        "verify_replay(&world, key, &bytes, transaction_digest(&bytes))",
+    );
     world.state.time = 6;
     let retry = prepare(&world, key, &unique).unwrap();
     assert_eq!(
@@ -106,7 +112,10 @@ fn frozen_batch_has_one_ordered_entry_per_change_and_no_retry_event() {
     assert!(retry.event_bytes().is_none());
     let mut forged = handover;
     forged.fresh_issuer_signature = None;
-    assert!(prepare(&world, key, &[forged]).is_err());
+    assert_participant_transaction_err(
+        prepare(&world, key, &[forged]),
+        "prepare(&world, key, &[forged])",
+    );
 }
 
 #[test]
@@ -168,7 +177,10 @@ fn equal_generation_grants_still_commit_to_order_and_completeness() {
         candidate(&world, key, &[b, a]),
     ] {
         assert!(verify_replay(&world, key, &other, transaction_digest(&other)).is_ok());
-        assert!(verify_replay(&world, key, &other, digest).is_err());
+        assert_participant_transaction_err(
+            verify_replay(&world, key, &other, digest),
+            "verify_replay(&world, key, &other, digest)",
+        );
     }
 }
 
@@ -191,7 +203,10 @@ fn divergent_histories_of_equal_length_and_generation_are_not_interchangeable() 
     let right: ControlTransactionV1 = serde_cbor::from_slice(&other).unwrap();
     assert_ne!(left.previous_history, right.previous_history);
     assert_ne!(left.next_history, right.next_history);
-    assert!(verify_replay(&world, key, &bytes, digest).is_err());
+    assert_participant_transaction_err(
+        verify_replay(&world, key, &bytes, digest),
+        "verify_replay(&world, key, &bytes, digest)",
+    );
     assert!(verify_replay(&world, key, &other, transaction_digest(&other)).is_ok());
 }
 
@@ -227,10 +242,16 @@ fn receipts_signatures_and_headers_are_reconstructed_at_the_actual_tick() {
     reject_edited(&world, key, &bytes, |tx| {
         tx.transitions[0].proof.signer.request.branch_id = "other".into();
     });
-    assert!(verify_replay(&world, "another", &bytes, digest).is_err());
+    assert_participant_transaction_err(
+        verify_replay(&world, "another", &bytes, digest),
+        "verify_replay(&world, \"another\", &bytes, digest)",
+    );
     assert!(verify_replay(&world, key, &bytes, digest).is_ok());
     world.state.time = 1;
-    assert!(verify_replay(&world, key, &bytes, digest).is_err());
+    assert_participant_transaction_err(
+        verify_replay(&world, key, &bytes, digest),
+        "verify_replay(&world, key, &bytes, digest)",
+    );
     let later = candidate(&world, key, &batch);
     assert_ne!(later, bytes);
     world
@@ -240,7 +261,10 @@ fn receipts_signatures_and_headers_are_reconstructed_at_the_actual_tick() {
         .as_mut()
         .unwrap()
         .generation += 1;
-    assert!(verify_replay(&world, key, &later, transaction_digest(&later)).is_err());
+    assert_participant_transaction_err(
+        verify_replay(&world, key, &later, transaction_digest(&later)),
+        "verify_replay(&world, key, &later, transaction_digest(&later))",
+    );
 }
 
 #[test]
@@ -256,7 +280,10 @@ fn conflicting_takeover_or_prior_revocation_discards_the_entire_projection() {
         [authorize.clone(), revoke(&intent, 0), b.clone()],
         [authorize.clone(), c, revoke(&intent, 0)],
     ] {
-        assert!(prepare(&world, key, &invalid).is_err());
+        assert_participant_transaction_err(
+            prepare(&world, key, &invalid),
+            "prepare(&world, key, &invalid)",
+        );
         assert_eq!(world.snapshot(), before);
     }
     seed_prior(&mut world, key, &[authorize]);
@@ -264,8 +291,11 @@ fn conflicting_takeover_or_prior_revocation_discards_the_entire_projection() {
     seed_prior(&mut world, key, &[revoke(&intent, 0)]);
     // Revoking an unused grant does not advance generation, but still
     // invalidates a previously simulated takeover.
-    assert!(verify_replay(&world, key, &bytes, transaction_digest(&bytes)).is_err());
-    assert!(prepare(&world, key, &[b]).is_err());
+    assert_participant_transaction_err(
+        verify_replay(&world, key, &bytes, transaction_digest(&bytes)),
+        "verify_replay(&world, key, &bytes, transaction_digest(&bytes))",
+    );
+    assert_participant_transaction_err(prepare(&world, key, &[b]), "prepare(&world, key, &[b])");
 }
 
 #[test]
@@ -273,13 +303,22 @@ fn typed_and_encoded_limits_apply_before_replay_and_on_retries() {
     let (world, intent) = registered();
     let key = &intent.account_key;
     let grant = grant(&intent, "authorize");
-    assert!(prepare(&world, key, &[]).is_err());
-    assert!(prepare(&world, key, &vec![grant.clone(); MAX_OPERATIONS + 1]).is_err());
+    assert_participant_transaction_err(prepare(&world, key, &[]), "prepare(&world, key, &[])");
+    assert_participant_transaction_err(
+        prepare(&world, key, &vec![grant.clone(); MAX_OPERATIONS + 1]),
+        "prepare(&world, key, &vec![grant.clone(); MAX_OPERATIONS + 1])",
+    );
     let bytes = candidate(&world, key, &vec![grant.clone(); MAX_OPERATIONS]);
     let mut oversized = grant;
     oversized.signer.signature_hex = "ab".repeat(4096);
-    assert!(check_proof_size(&oversized).is_err());
-    assert!(prepare(&world, key, &[oversized]).is_err());
+    assert_participant_transaction_err(
+        check_proof_size(&oversized),
+        "check_proof_size(&oversized)",
+    );
+    assert_participant_transaction_err(
+        prepare(&world, key, &[oversized]),
+        "prepare(&world, key, &[oversized])",
+    );
     reject_edited(&world, key, &bytes, |tx| tx.transitions.clear());
     let mut tx: ControlTransactionV1 = serde_cbor::from_slice(&bytes).unwrap();
     let entry = serde_cbor::to_vec(&tx.transitions[0]).unwrap();
@@ -288,7 +327,10 @@ fn typed_and_encoded_limits_apply_before_replay_and_on_retries() {
     }
     let too_many = serde_cbor::to_vec(&tx).unwrap();
     assert!(too_many.len() < MAX_TRANSACTION_BYTES);
-    assert!(serde_cbor::from_slice::<ControlTransactionV1>(&too_many).is_err());
+    assert_participant_transaction_err(
+        serde_cbor::from_slice::<ControlTransactionV1>(&too_many),
+        "serde_cbor::from_slice::<ControlTransactionV1>(&too_many)",
+    );
     let mut trailing = bytes.clone();
     trailing.push(0);
     // An indefinite-length map decodes to identical evidence, but is not
@@ -306,7 +348,24 @@ fn typed_and_encoded_limits_apply_before_replay_and_on_retries() {
         trailing,
         bytes[..bytes.len() - 1].to_vec(),
     ] {
-        assert!(verify_replay(&world, key, &malformed, transaction_digest(&malformed)).is_err());
+        assert_participant_transaction_err(
+            verify_replay(&world, key, &malformed, transaction_digest(&malformed)),
+            "verify_replay(&world, key, &malformed, transaction_digest(&malformed))",
+        );
     }
     assert!(verify_replay(&world, key, &bytes, transaction_digest(&bytes)).is_ok());
+}
+
+#[allow(dead_code)]
+fn assert_participant_transaction_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected participant control transaction rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

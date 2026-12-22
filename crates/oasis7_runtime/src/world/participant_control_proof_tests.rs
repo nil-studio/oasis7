@@ -146,10 +146,7 @@ fn owner_domains_are_disjoint_and_cannot_mint_independent_spending() {
         signed(OWNER_REVOKE, &intent, OWNER),
         approved(&intent, OWNER),
     ] {
-        assert!(
-            trial.apply(&invalid).is_err(),
-            "unauthorized grant was accepted"
-        );
+        assert_participant_proof_err(trial.apply(&invalid), "unauthorized grant was accepted");
     }
     let valid = signed(OWNER_GRANT, &intent, OWNER);
     trial.apply(&valid).unwrap();
@@ -158,9 +155,9 @@ fn owner_domains_are_disjoint_and_cannot_mint_independent_spending() {
         signed(OWNER_GRANT, &withdrawal.signer.request, OWNER),
         signed(OWNER_REVOKE, &withdrawal.signer.request, ISSUER),
     ] {
-        assert!(
-            trial.apply(&invalid).is_err(),
-            "wrong signer or domain revoked a grant"
+        assert_participant_proof_err(
+            trial.apply(&invalid),
+            "wrong signer or domain revoked a grant",
         );
     }
     let take = takeover(&intent, B, "hand-B", 0);
@@ -214,9 +211,9 @@ fn both_new_device_and_issuer_must_sign_the_exact_same_handover() {
         forged,
         bad_device,
     ] {
-        assert!(
-            trial.apply(&invalid).is_err(),
-            "mismatched device evidence was accepted"
+        assert_participant_proof_err(
+            trial.apply(&invalid),
+            "mismatched device evidence was accepted",
         );
     }
     assert_eq!(
@@ -289,9 +286,9 @@ fn signed_control_is_bound_to_world_branch_policy_receipt_and_time() {
             ..intent.clone()
         },
     ] {
-        assert!(
-            trial.apply(&signed(OWNER_GRANT, &changed, OWNER)).is_err(),
-            "mismatched context was accepted"
+        assert_participant_proof_err(
+            trial.apply(&signed(OWNER_GRANT, &changed, OWNER)),
+            "mismatched context was accepted",
         );
     }
     assert_eq!(
@@ -304,9 +301,9 @@ fn signed_control_is_bound_to_world_branch_policy_receipt_and_time() {
 fn stale_agent_or_policy_cannot_be_replaced_by_the_signed_envelope() {
     let (mut world, intent) = registered();
     let key = &intent.account_key;
-    assert!(
-        ControlSimulation::new(&world, "unknown").is_err(),
-        "no such registration"
+    assert_participant_proof_err(
+        ControlSimulation::new(&world, "unknown"),
+        "no such registration",
     );
     let p = world
         .capability_revocation_state
@@ -331,9 +328,9 @@ fn stale_agent_or_policy_cannot_be_replaced_by_the_signed_envelope() {
         .get_mut(&agent)
         .unwrap()
         .generation += 1;
-    assert!(
-        ControlSimulation::new(&world, key).is_err(),
-        "agent identity no longer matches"
+    assert_participant_proof_err(
+        ControlSimulation::new(&world, key),
+        "agent identity no longer matches",
     );
 }
 
@@ -358,7 +355,7 @@ fn expired_proof_can_only_identify_the_verified_original_after_a_roundtrip() {
     assert_eq!(next.apply(&b), Ok(Preview::Replayed(expected(1))));
     let mut stale = b.clone();
     stale.fresh_issuer_signature = None;
-    assert!(next.apply(&stale).is_err(), "a replay still requires proof");
+    assert_participant_proof_err(next.apply(&stale), "a replay still requires proof");
     assert_eq!(
         next.apply(&approved(&takeover(&intent, C, "hand-C", 1), C))
             .unwrap_err(),
@@ -408,9 +405,9 @@ fn authorization_requires_a_known_namespace_and_complete_policy() {
         .as_mut()
         .unwrap();
     p.identity_namespace.instance_epoch.0 += 1;
-    assert!(
-        ControlSimulation::new(&world, &intent.account_key).is_err(),
-        "old epoch has no policy history"
+    assert_participant_proof_err(
+        ControlSimulation::new(&world, &intent.account_key),
+        "old epoch has no policy history",
     );
     let p = world
         .capability_revocation_state
@@ -420,9 +417,9 @@ fn authorization_requires_a_known_namespace_and_complete_policy() {
         .unwrap();
     p.identity_namespace.instance_epoch.0 -= 1;
     p.registry_complete = false;
-    assert!(
-        ControlSimulation::new(&world, &intent.account_key).is_err(),
-        "unknown earlier ownership"
+    assert_participant_proof_err(
+        ControlSimulation::new(&world, &intent.account_key),
+        "unknown earlier ownership",
     );
 }
 
@@ -443,9 +440,9 @@ fn pre_approval_requires_an_independent_device_and_fresh_short_proof_each_time()
     let c = takeover(&intent, C, "hand-C", 1);
     let mut swapped = approved(&c, C);
     swapped.fresh_issuer_signature = b.fresh_issuer_signature;
-    assert!(
-        trial.apply(&swapped).is_err(),
-        "first admission reused for a different device"
+    assert_participant_proof_err(
+        trial.apply(&swapped),
+        "first admission reused for a different device",
     );
     let long = ControlIntentV1 {
         valid_until_tick: 17,
@@ -460,4 +457,18 @@ fn pre_approval_requires_an_independent_device_and_fresh_short_proof_each_time()
     let decoded: ControlProofV1 = serde_cbor::from_slice(&bytes).unwrap();
     assert_eq!(trial.apply(&decoded), Ok(Preview::Proposed(expected(2))));
     assert_eq!(trial.apply(&proof), Ok(Preview::Replayed(expected(2))));
+}
+
+#[allow(dead_code)]
+fn assert_participant_proof_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected participant control proof rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

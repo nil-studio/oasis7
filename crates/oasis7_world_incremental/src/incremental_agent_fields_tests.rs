@@ -128,10 +128,16 @@ fn exact_scalar_and_key_vectors_preserve_types_and_borrow_text() {
         value.write_to(&mut bytes).unwrap();
         assert_eq!(bytes.len() as u64, value.encoded_len().unwrap());
         assert_eq!(V::from_canonical_bytes(&bytes, field).unwrap(), value);
-        assert!(V::from_canonical_bytes(&bytes[..bytes.len() - 1], field).is_err());
+        assert_incremental_agent_fields_err(
+            V::from_canonical_bytes(&bytes[..bytes.len() - 1], field),
+            "V::from_canonical_bytes(&bytes[..bytes.len() - 1], field)",
+        );
         let mut bad = bytes.clone();
         bad.push(0);
-        assert!(V::from_canonical_bytes(&bad, field).is_err());
+        assert_incremental_agent_fields_err(
+            V::from_canonical_bytes(&bad, field),
+            "V::from_canonical_bytes(&bad, field)",
+        );
     }
     let mut expected = b"oasis7.iws.agent-scalar.v1\0".to_vec();
     expected.push(5);
@@ -209,17 +215,32 @@ fn exhaustive_agent_subfields_preserve_resources_duplicates_intent_and_mailbox_o
 fn unknown_tags_bad_types_ordinals_and_identity_fail_without_partial_success() {
     use AgentFieldV1 as F;
     use AgentScalarRefV1 as V;
-    assert!(AgentFieldV1::from_tag(54).is_err());
-    assert!(AgentFieldKeyV1::new("a", F::Identity, 1).is_err());
-    assert!(AgentFieldKeyV1::new("a", F::ResourceAmount, 2).is_err());
+    assert_incremental_agent_fields_err(AgentFieldV1::from_tag(54), "AgentFieldV1::from_tag(54)");
+    assert_incremental_agent_fields_err(
+        AgentFieldKeyV1::new("a", F::Identity, 1),
+        "AgentFieldKeyV1::new(\"a\", F::Identity, 1)",
+    );
+    assert_incremental_agent_fields_err(
+        AgentFieldKeyV1::new("a", F::ResourceAmount, 2),
+        "AgentFieldKeyV1::new(\"a\", F::ResourceAmount, 2)",
+    );
     let mut bad = vec![];
     V::U8(9).write_to(&mut bad).unwrap();
-    assert!(V::from_canonical_bytes(&bad, F::SlotType).is_err());
-    assert!(V::from_canonical_bytes(&bad, F::PositionX).is_err());
+    assert_incremental_agent_fields_err(
+        V::from_canonical_bytes(&bad, F::SlotType),
+        "V::from_canonical_bytes(&bad, F::SlotType)",
+    );
+    assert_incremental_agent_fields_err(
+        V::from_canonical_bytes(&bad, F::PositionX),
+        "V::from_canonical_bytes(&bad, F::PositionX)",
+    );
     let mut cell = cell();
     cell.state.agent_id = "other".into();
     let mut sink = Capture::default();
-    assert!(visit_agent_cell("a", &cell, &mut sink).is_err());
+    assert_incremental_agent_fields_err(
+        visit_agent_cell("a", &cell, &mut sink),
+        "visit_agent_cell(\"a\", &cell, &mut sink)",
+    );
     assert!(sink.values.is_empty());
     let cell = super::tests::cell();
     let before = serde_json::to_vec(&cell).unwrap();
@@ -227,7 +248,24 @@ fn unknown_tags_bad_types_ordinals_and_identity_fail_without_partial_success() {
         fail: Some(F::IntentSummary),
         ..Capture::default()
     };
-    assert!(visit_agent_cell("a", &cell, &mut sink).is_err());
+    assert_incremental_agent_fields_err(
+        visit_agent_cell("a", &cell, &mut sink),
+        "visit_agent_cell(\"a\", &cell, &mut sink)",
+    );
     assert!(sink.mail.is_empty());
     assert_eq!(serde_json::to_vec(&cell).unwrap(), before);
+}
+
+#[allow(dead_code)]
+fn assert_incremental_agent_fields_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected incremental agent fields rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

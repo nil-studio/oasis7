@@ -114,7 +114,7 @@ fn devlocal_host_signed_policy_candidate_rolls_back_then_commits_and_restores() 
     let mut bad = control.clone();
     bad.startup.as_mut().unwrap().signature_hex = "00".repeat(64);
     driver.devlocal_participant = bad;
-    assert!(commit(&mut driver).is_err());
+    assert_participant_devlocal_host_err(commit(&mut driver), "commit(&mut driver)");
     assert_eq!(
         driver
             .execution_world
@@ -182,7 +182,10 @@ fn devlocal_host_signed_policy_candidate_rolls_back_then_commits_and_restores() 
             authority,
         )
     };
-    assert!(read_governance(&ReleaseSecurityPolicy::default(), None).is_err());
+    assert_participant_devlocal_host_err(
+        read_governance(&ReleaseSecurityPolicy::default(), None),
+        "read_governance(&ReleaseSecurityPolicy::default(), None)",
+    );
     let wrong_authority = oasis7_runtime::DevLocalParticipantAuthority::new(
         oasis7_proto::storage_profile::StorageProfile::DevLocal,
         &ReleaseSecurityPolicy::default(),
@@ -193,14 +196,20 @@ fn devlocal_host_signed_policy_candidate_rolls_back_then_commits_and_restores() 
         ),
     )
     .unwrap();
-    assert!(read_governance(&ReleaseSecurityPolicy::default(), Some(&wrong_authority)).is_err());
-    assert!(read_governance(&ReleaseSecurityPolicy::production_hardened(), None).is_err());
-    assert!(
+    assert_participant_devlocal_host_err(
+        read_governance(&ReleaseSecurityPolicy::default(), Some(&wrong_authority)),
+        "read_governance(&ReleaseSecurityPolicy::default(), Some(&wrong_authority",
+    );
+    assert_participant_devlocal_host_err(
+        read_governance(&ReleaseSecurityPolicy::production_hardened(), None),
+        "read_governance(&ReleaseSecurityPolicy::production_hardened(), None)",
+    );
+    assert_participant_devlocal_host_err(
         read_governance(
             &ReleaseSecurityPolicy::production_hardened(),
-            control.authority.as_ref()
-        )
-        .is_err()
+            control.authority.as_ref(),
+        ),
+        "read_governance( &ReleaseSecurityPolicy::production_hardened(), control.",
     );
     // Normal persisted snapshot and pre-policy snapshot plus signed journal tail
     // must pass the same governance read, without reconstructing trust from either.
@@ -223,14 +232,14 @@ fn devlocal_host_signed_policy_candidate_rolls_back_then_commits_and_restores() 
             control.authority.as_ref(),
         )
         .unwrap_or_else(|error| panic!("governance restore {label}: {error}"));
-        assert!(
+        assert_participant_devlocal_host_err(
             crate::governance_registry::apply_world_governance_registry_overrides_with_context(
                 node_config(),
                 &path,
                 &ReleaseSecurityPolicy::default(),
                 None,
-            )
-            .is_err()
+            ),
+            "crate::governance_registry::apply_world_governance_registry_overrides_wi",
         );
     }
     let formal_path = dir.join("governance-conflicting-formal-authority");
@@ -351,15 +360,14 @@ fn devlocal_host_signed_policy_candidate_rolls_back_then_commits_and_restores() 
         .expect(
             "a committed DevLocal policy must bootstrap with the explicit trusted host context",
         );
-    assert!(
+    assert_participant_devlocal_host_err(
         super::super::super::local_bootstrap::derive_service_execution_bootstrap(
             &world,
             &records,
             &store,
             &identity.world_id,
-        )
-        .is_err(),
-        "missing operator context must not restore an activated world"
+        ),
+        "missing operator context must not restore an activated world",
     );
     let wrong_authority = oasis7_runtime::DevLocalParticipantAuthority::new(
         oasis7_proto::storage_profile::StorageProfile::DevLocal,
@@ -374,16 +382,15 @@ fn devlocal_host_signed_policy_candidate_rolls_back_then_commits_and_restores() 
         Some(wrong_authority),
     )
     .unwrap();
-    assert!(
+    assert_participant_devlocal_host_err(
         super::super::super::local_bootstrap::derive_service_execution_bootstrap_with_context(
             &world,
             &records,
             &store,
             &identity.world_id,
             &wrong_context,
-        )
-        .is_err(),
-        "a different operator pin must fail closed"
+        ),
+        "a different operator pin must fail closed",
     );
     // Retention's historical reader must restore an activated cut with the host pin.
     let historical = super::super::super::checkpoint::task_evidence::pin_task_history(
@@ -399,16 +406,15 @@ fn devlocal_host_signed_policy_candidate_rolls_back_then_commits_and_restores() 
         &super::super::super::world_service_read::RestoreContext::default(),
         &wrong_context,
     ] {
-        assert!(
+        assert_participant_devlocal_host_err(
             super::super::super::checkpoint::task_evidence::pin_task_history(
                 &records,
                 &LocalCasStore::new(&store),
                 &identity,
                 pinned.record.height,
                 denied,
-            )
-            .is_err(),
-            "missing or wrong operator pin cannot read activated task history"
+            ),
+            "missing or wrong operator pin cannot read activated task history",
         );
     }
     let hardened = super::super::super::world_service_read::RestoreContext::new(
@@ -416,16 +422,15 @@ fn devlocal_host_signed_policy_candidate_rolls_back_then_commits_and_restores() 
         None,
     )
     .unwrap();
-    assert!(
+    assert_participant_devlocal_host_err(
         super::super::super::checkpoint::task_evidence::pin_task_history(
             &records,
             &LocalCasStore::new(&store),
             &identity,
             pinned.record.height,
             &hardened,
-        )
-        .is_err(),
-        "hardened release cannot reinterpret DevLocal task history"
+        ),
+        "hardened release cannot reinterpret DevLocal task history",
     );
 
     twice.apply_local_execution_bootstrap(&bootstrap).unwrap();
@@ -806,4 +811,18 @@ fn devlocal_host_live_goal_retention_revalidates_new_and_previous_cuts() {
     );
     drop(driver);
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[allow(dead_code)]
+fn assert_participant_devlocal_host_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected participant devlocal host rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }
