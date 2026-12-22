@@ -168,7 +168,7 @@ env -u RUSTC_WRAPPER cargo run -p oasis7_ops_tools --bin oasis7_generate_world_a
 | 出生/资源作用域 | 同上 package/`--lib`，按 §4–§6 的实际具名 filter | 对应 profile、守恒、站位/失败断言；未涵盖部分单列。 |
 | demo 加载 | `env -u RUSTC_WRAPPER cargo test -p oasis7_simulator --features test_tier_full --test oasis7_init_demo oasis7_init_demo_runs_asteroid_fragment` | 四个 asteroid summary tests；实际只核退出及标签/摘要字段，不核完整模型。 |
 | 外部 JSON demo 路径 | 同一 CLI 测试参数，将 filter 换为 `oasis7_init_demo_runs_from_scenario_file` | 当前 minimal 文件的成功读取；不代表完整非法/未知字段负例。 |
-| sidecar 实际映射 | `env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib --features test_tier_required generated_world_sidecar_initializes_runtime_live_snapshot_map` | §8 的单 fixture 映射及禁用 refill；不证明 provenance 或正式资源。 |
+| sidecar 实际映射 | `env -u RUSTC_WRAPPER cargo test -p oasis7_legacy_viewer_host --lib --features test_tier_required generated_world_sidecar_initializes_runtime_live_snapshot_map` | §8 的单 fixture 映射及禁用 refill；不证明 provenance 或正式资源。 |
 
 CLI 测试源为 [oasis7_init_demo.rs](../../../crates/oasis7_simulator/tests/oasis7_init_demo.rs)，四个 asteroid 与外部文件用例受 `test_tier_full` 控制；不能省略 features 后把零发现计为通过。生成与消费格式、回放、共用默认值变更还须按原专业影响选择相关验证；本文不扩大为每次目录修改的全库回归。
 
