@@ -23,8 +23,8 @@ import { resolvePixelWorldReadoutStatus } from "./pixel_world_readout.js";
 import { pixelWorldBlockerPresentation, pixelWorldConnectionPresentation, pixelWorldFeedFreshnessPresentation } from "./pixel_world_presentation.js";
 import { pixelWorldHotspotGlyphSize, pixelWorldHotspotStyle } from "./pixel_world_hotspot_projection.js";
 import { PixelWorldRendererTargets } from './pixel_world_renderer_targets.jsx';
-import { focusViewerPanel } from "./viewer_navigation.jsx";
-import { PixelWorldHostDiagnostics } from "./pixel_world_host_diagnostics.jsx";
+import { focusViewerAnchor, focusViewerPanel } from "./viewer_navigation.jsx";
+import { PixelWorldHostDiagnostics, describePixelWorldStageFallback } from "./pixel_world_host_diagnostics.jsx";
 import { createPixelWorldHostRuntimeController } from "./pixel_world_host_runtime.js";
 export { pixelWorldSelectedBlockerVisualFixture };
 function tr(locale, zh, en) { return core.isLocaleZh(locale) ? zh : en; }
@@ -988,6 +988,7 @@ export function PixelWorldHost(props) {
   });
   const { rendererNeedsReload, requestReadyMode } = runtimeController;
   const rendererReloadLabel = () => tr(locale(), "重新加载页面恢复图形", "Reload page to restore graphics");
+  const stageFallback = () => describePixelWorldStageFallback({ locale: locale(), rendererStatus: rendererStatus(), rendererFatal: rendererFatal(), rendererNeedsReload: rendererNeedsReload(), rendererReloadLabel: rendererReloadLabel(), resourceStage: resourceStage() });
   function simulateFatal() {
     adapter().simulateFatal("simulated embedded renderer fatal");
   }
@@ -1028,16 +1029,6 @@ export function PixelWorldHost(props) {
       data-visual-fixture={visualFixtureName || ""}
       data-focus-comparable={shouldShowFocusCinematic(renderState()) ? "false" : "true"}
     >
-      <Show when={rendererStatus() !== "ready" && rendererStatus() !== "unavailable"}>
-        <div role="status" aria-live="polite" data-world-resource-stage={resourceStage()}>
-          {{descriptor:tr(locale(),"正在查找世界画面资源…","Finding world graphics…"),
-            download:tr(locale(),"正在下载世界画面资源…","Downloading world graphics…"),
-            verify:tr(locale(),"正在核对画面资源完整性…","Verifying world graphics…"),
-            compile:tr(locale(),"正在准备世界画面…","Preparing world graphics…"),
-            prepare:tr(locale(),"正在准备世界画面…","Preparing world graphics…"),
-            ready:tr(locale(),"正在连接世界画面…","Attaching world graphics…")}[resourceStage()] || tr(locale(),"正在准备世界画面…","Preparing world graphics…")}
-        </div>
-      </Show>
       <Show when={!focusMode() || !maximized()}>
         <div class="pixel-world-host__summary">
           <div class="pixel-world-host__summary-copy">
@@ -1132,12 +1123,14 @@ export function PixelWorldHost(props) {
           class="empty pixel-world-render-unavailable"
           data-viewer-overlay="renderer-unavailable"
           data-renderer-state={rendererStatus()}
+          data-renderer-tone={stageFallback().tone}
         >
           <Show when={retainedSurface()}>{(surface) => <>
             <p>{surface().objective?.title}</p><p>{surface().objective?.detail}</p>
             <PixelWorldActionReceipt locale={locale} surface={surface} />
           </>}</Show>
-          {rendererStatus() === "unavailable" ? <><div>{rendererFatal()?.code === "pixel_world_scope_changed" ? tr(locale(), "正在重新确认可见范围；旧内容已清除。", "Reconfirming visible scope; previous content cleared.") : rendererNeedsReload() ? tr(locale(), "图形上下文已丢失，需要重新加载页面恢复图形。", "The graphics context was lost. Reload the page to restore graphics.") : tr(locale(), "此浏览器中的图形不可用", "Graphics unavailable in this browser")}</div><button type="button" class="pixel-world-render-unavailable__retry" onClick={requestReadyMode}>{rendererNeedsReload() ? rendererReloadLabel() : tr(locale(), "重试 Renderer", "Retry Renderer")}</button></> : tr(locale(), "Rust bridge 正在生成世界显示状态。", "Rust bridge is deriving the world display state.")}
+          <div class="pixel-world-render-unavailable__header"><span class={`pixel-world-render-unavailable__badge pixel-world-render-unavailable__badge--${stageFallback().tone}`}>{stageFallback().badge}</span></div>
+          {rendererStatus() === "unavailable" ? <><div class="pixel-world-render-unavailable__title">{stageFallback().title}</div><Show when={stageFallback().detail}><div class="pixel-world-render-unavailable__detail">{stageFallback().detail}</div></Show><div class="pixel-world-render-unavailable__actions"><Show when={stageFallback().tone === "degraded"}><a class="pixel-world-render-unavailable__action-link" data-testid="pixel-world-degraded-open-targets" href="#viewer-targets-panel" onClick={focusViewerAnchor}>{stageFallback().targetsLabel}</a></Show><button type="button" class="pixel-world-render-unavailable__retry" onClick={requestReadyMode}>{stageFallback().retryLabel}</button></div></> : <><div class="pixel-world-render-unavailable__title" role="status" aria-live="polite" data-world-resource-stage={resourceStage()}>{stageFallback().resourceCopy}</div><div class="pixel-world-render-unavailable__detail">{stageFallback().derivingCopy}</div></>}
         </div>
       </Show>
       <Show when={focusMode() && renderState()?.commercial_surface}>

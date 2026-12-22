@@ -563,7 +563,7 @@ function reportFatalError(message, source = "runtime") {
   if (state.lastError !== text) {
     state.errorCount += 1;
   }
-  state.connectionStatus = "error";
+  if (source !== "pixel_world_host") state.connectionStatus = "error";
   state.lastError = text;
   render();
 }
@@ -942,7 +942,7 @@ function buildTargetSyncProgress() {
     authSyncInFlight: sessionSyncing,
     pendingRequestedAgentId: state.auth.pendingRequestedAgentId || null,
     boundAgentId: state.auth.boundAgentId || null,
-    lastError: state.lastError || state.auth.error || null,
+    lastError: (String(state.lastError || "").startsWith("pixel_world_host:") ? null : state.lastError) || state.auth.error || null,
   };
 }
 
