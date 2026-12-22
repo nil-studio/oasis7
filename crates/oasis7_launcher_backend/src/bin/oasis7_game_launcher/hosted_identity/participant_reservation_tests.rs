@@ -367,3 +367,6 @@ fn assert_participant_reservation_err<T, E: std::fmt::Debug>(
         "{context}: empty error debug"
     );
 }
+
+#[path = "participant_formal_issuer_tests.rs"]
+mod formal_issuer_tests;

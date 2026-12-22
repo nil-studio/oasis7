@@ -1,0 +1,347 @@
+//! Opt-in formal observations for initial reservations, exact grants,
+//! discovery and same-owner recovery. The launcher is not a World verifier:
+//! it pins a separate loopback verifier that replays the formal history and
+//! checks the primary's full signed response against its private registry.
+use super::super::store::{IdentityStore, IdentityTransaction};
+use super::*;
+use formal_issuer::{
+    OriginalV1, PIN_PATH, PinRequestV1, PublicationV1, QUALIFY_PATH, QualificationV1, SEAL_PATH,
+    SealV1, read_nonce, verify_reply,
+};
+use oasis7_client_api::world_service::{
+    ReadWorldViewRequest, VIEW_PATH, WORLD_SERVICE_CONTRACT_VERSION,
+};
+use std::time::Instant;
+
+const KIND: &str = "participant_formal_publication";
+const READ_BUDGET: Duration = Duration::from_secs(5);
+fn unavailable() -> StoreError {
+    reject("participant_unavailable")
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Verifier {
+    endpoint: String,
+    service_public_key: String,
+    checkpoint_digest: String,
+}
+
+struct QualifiedRead {
+    started: Instant,
+    challenge: SignedReadRequest<PinRequestV1>,
+    publication: SignedServiceResponse<PublicationV1>,
+}
+
+pub(super) struct PolicyRead {
+    pub(super) value: Value,
+    key: String,
+    formal: Option<QualifiedRead>,
+}
+
+impl PolicyRead {
+    /// Serialize the cursor update with the existing session and account
+    /// checks. A concurrent change requires another verified read, even if
+    /// the earlier request returned a numerically higher candidate position.
+    pub(super) fn commit(&self, tx: &mut IdentityTransaction<'_>) -> Result<(), StoreError> {
+        let existing = tx.get::<PublicationV1>(&self.key)?;
+        let Some(read) = &self.formal else {
+            return if existing.is_none() {
+                Ok(())
+            } else {
+                Err(unavailable())
+            };
+        };
+        read.check_time()?;
+        let next = &read.publication.payload;
+        let old = existing.as_ref().map(|r| &r.value);
+        if old == Some(next) {
+            return Ok(());
+        }
+        if old != read.challenge.request.previous.as_ref() {
+            return Err(unavailable());
+        }
+        next.check_previous(old).map_err(|_| unavailable())?;
+        match existing {
+            None => tx.create(&self.key, KIND, None, None, next)?,
+            Some(row) => tx.replace(&self.key, row.row_version, KIND, None, None, next)?,
+        }
+        read.check_time()
+    }
+
+    pub(super) fn check_time(&self) -> Result<(), StoreError> {
+        if let Some(read) = &self.formal {
+            read.check_time()?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn binding(
+        &self,
+        entry: &ParticipantEntry,
+        q: ParticipantBindingRequestV1,
+    ) -> Result<ParticipantBindingStateV1, StoreError> {
+        let read = self.formal.as_ref().ok_or_else(unavailable)?;
+        let request =
+            FormalParticipantRequestV1::binding(read.signed_read(entry)?, q, &entry.issuer_key)
+                .map_err(|_| unavailable())?;
+        let result = read.observe(entry, &request)?;
+        let (
+            FormalParticipantQueryV1::Binding(original),
+            FormalParticipantObservationV1::Binding(v),
+        ) = (&request.query, result)
+        else {
+            return Err(unavailable());
+        };
+        v.validate(original).map_err(|_| unavailable())?;
+        Ok(v.state)
+    }
+
+    pub(super) fn slot(
+        &self,
+        entry: &ParticipantEntry,
+        q: ParticipantBindingRequestV1,
+    ) -> Result<ParticipantSlotStateV1, StoreError> {
+        let read = self.formal.as_ref().ok_or_else(unavailable)?;
+        let request =
+            FormalParticipantRequestV1::slot(read.signed_read(entry)?, q, &entry.issuer_key)
+                .map_err(|_| unavailable())?;
+        let result = read.observe(entry, &request)?;
+        let (FormalParticipantQueryV1::Slot(original), FormalParticipantObservationV1::Slot(v)) =
+            (&request.query, result)
+        else {
+            return Err(unavailable());
+        };
+        v.validate(original).map_err(|_| unavailable())?;
+        if v.state == ParticipantSlotStateV1::Vacant && self.value["policy"]["enabled"] != true {
+            return Err(unavailable());
+        }
+        Ok(v.state)
+    }
+}
+
+impl ParticipantEntry {
+    pub(super) fn configure_verifier(&mut self, config: &str) -> Result<(), String> {
+        let verifier: Verifier =
+            parse_request(config.as_bytes()).map_err(|_| "invalid formal verifier")?;
+        Self::validate_origin(&verifier.endpoint)?;
+        let key = &verifier.service_public_key;
+        super::super::native_key::public_key(&json!({"public_key":key}))
+            .map_err(|_| "invalid formal verifier key")?;
+        if self.first_owner_generation.is_none()
+            || verifier.endpoint == self.trust.endpoint
+            || key.eq_ignore_ascii_case(&self.issuer_public_key)
+            || key.eq_ignore_ascii_case(&self.trust.service_public_key)
+            || verifier.checkpoint_digest.len() != 64
+            || !verifier
+                .checkpoint_digest
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        {
+            return Err("formal verifier requires independent pins and an exclusive issuer".into());
+        }
+        self.formal_verifier = Some(verifier);
+        Ok(())
+    }
+
+    fn post_formal<Q: Serialize, T: Serialize + serde::de::DeserializeOwned>(
+        &self,
+        endpoint: &str,
+        service_key: &str,
+        path: &str,
+        request: &Q,
+    ) -> Result<SignedServiceResponse<T>, StoreError> {
+        let response = self
+            .http
+            .post(format!("{endpoint}{path}"))
+            .json(request)
+            .send()
+            .map_err(|_| unavailable())?;
+        if response.status().as_u16() != 200 {
+            return Err(unavailable());
+        }
+        let mut bytes = Vec::new();
+        response
+            .take(65_537)
+            .read_to_end(&mut bytes)
+            .map_err(|_| unavailable())?;
+        if bytes.len() > 65_536 {
+            return Err(unavailable());
+        }
+        let raw: Value = parse_request(&bytes).map_err(|_| unavailable())?;
+        let reply: SignedServiceResponse<T> =
+            serde_json::from_value(raw.clone()).map_err(|_| unavailable())?;
+        if serde_json::to_value(&reply).map_err(|_| unavailable())? != raw {
+            return Err(unavailable());
+        }
+        verify_reply(path, request, &reply, service_key).map_err(|_| unavailable())?;
+        Ok(reply)
+    }
+
+    fn publication_key(&self) -> Result<String, StoreError> {
+        // Key by World, not issuer or service keys. Rotating any of those pins
+        // cannot silently start another history, or re-enable legacy reads.
+        Ok(format!(
+            "participant-formal:{}",
+            request_digest("oasis7.participant-formal-world.v1", &self.trust.world,)
+                .map_err(|_| unavailable())?
+        ))
+    }
+
+    pub(super) fn require_legacy_policy(
+        &self,
+        tx: &mut IdentityTransaction<'_>,
+    ) -> Result<(), StoreError> {
+        if self.formal_verifier.is_some()
+            || tx.get::<PublicationV1>(&self.publication_key()?)?.is_some()
+        {
+            return Err(unavailable());
+        }
+        Ok(())
+    }
+
+    pub(super) fn read_policy(&self, store: &mut IdentityStore) -> Result<PolicyRead, StoreError> {
+        let key = self.publication_key()?;
+        let previous =
+            store.transaction(|tx| Ok(tx.get::<PublicationV1>(&key)?.map(|r| r.value)))?;
+        let Some(verifier) = &self.formal_verifier else {
+            if previous.is_some() {
+                return Err(unavailable());
+            }
+            return Ok(PolicyRead {
+                value: self.policy()?,
+                key,
+                formal: None,
+            });
+        };
+        let started = Instant::now();
+        let mut nonce = [0; 32];
+        getrandom::fill(&mut nonce).map_err(|_| unavailable())?;
+        let challenge = sign_read_request(
+            PIN_PATH,
+            PinRequestV1 {
+                world: self.trust.world.clone(),
+                primary: self.trust.service_public_key.clone(),
+                verifier: verifier.service_public_key.clone(),
+                origin_digest: verifier.checkpoint_digest.clone(),
+                previous,
+                nonce: hex::encode(nonce),
+            },
+            &self.issuer_key,
+        )
+        .map_err(|_| unavailable())?;
+        PinRequestV1::verify(&challenge, &self.trust.world, &verifier.checkpoint_digest)
+            .map_err(|_| unavailable())?;
+        let publication: SignedServiceResponse<PublicationV1> = self.post_formal(
+            &verifier.endpoint,
+            &verifier.service_public_key,
+            PIN_PATH,
+            &challenge,
+        )?;
+        publication
+            .payload
+            .check_previous(challenge.request.previous.as_ref())
+            .map_err(|_| unavailable())?;
+        let read = QualifiedRead {
+            started,
+            challenge,
+            publication,
+        };
+        let request = FormalParticipantRequestV1::policy(
+            read.signed_read(self)?,
+            ParticipantPolicyRequestV1 {
+                contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+                expected_world: self.trust.world.clone(),
+                trust_config_ref: self.trust.service_public_key.clone(),
+                observation_nonce: String::new(),
+            },
+            &self.issuer_key,
+        )
+        .map_err(|_| unavailable())?;
+        let FormalParticipantObservationV1::Policy(value) = read.observe(self, &request)? else {
+            return Err(unavailable());
+        };
+        if value["authority_source"] != "governed"
+            || value["policy"]["generation"].as_u64() != self.first_owner_generation
+            || self.first_owner_generation.is_none()
+            || value["policy"]["issuer_public_key"] != self.issuer_public_key
+            || value["policy"]["registry_complete"] != true
+            || value["policy"]["enabled"] != value["available"]
+            || !value["available"].is_boolean()
+        {
+            return Err(unavailable());
+        }
+        Ok(PolicyRead {
+            value,
+            key,
+            formal: Some(read),
+        })
+    }
+}
+
+impl QualifiedRead {
+    fn check_time(&self) -> Result<(), StoreError> {
+        if self.started.elapsed() >= READ_BUDGET {
+            Err(unavailable())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn signed_read(
+        &self,
+        entry: &ParticipantEntry,
+    ) -> Result<SignedReadRequest<ReadWorldViewRequest>, StoreError> {
+        sign_read_request(
+            VIEW_PATH,
+            ReadWorldViewRequest {
+                world: entry.trust.world.clone(),
+                formal_anchor: Some(self.publication.payload.anchor.clone()),
+                observation_nonce: Some(read_nonce(&self.publication).map_err(|_| unavailable())?),
+                contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+                scope_id: "public".into(),
+                min_commit: None,
+                fixed_commit: None,
+                deadline_unix_ms: None,
+            },
+            &entry.issuer_key,
+        )
+        .map_err(|_| unavailable())
+    }
+
+    fn observe(
+        &self,
+        entry: &ParticipantEntry,
+        request: &FormalParticipantRequestV1,
+    ) -> Result<FormalParticipantObservationV1, StoreError> {
+        self.check_time()?;
+        let verifier = entry.formal_verifier.as_ref().ok_or_else(unavailable)?;
+        let original = OriginalV1 {
+            challenge: self.challenge.clone(),
+            publication: self.publication.clone(),
+            request: request.clone(),
+        };
+        original
+            .verify(&entry.trust.world, &verifier.checkpoint_digest)
+            .map_err(|_| unavailable())?;
+        let seal: SignedServiceResponse<SealV1> = entry.post_formal(
+            &entry.trust.endpoint,
+            &entry.trust.service_public_key,
+            SEAL_PATH,
+            &original,
+        )?;
+        self.check_time()?;
+        let q = QualificationV1 { original, seal };
+        let checked: SignedServiceResponse<PublicationV1> = entry.post_formal(
+            &verifier.endpoint,
+            &verifier.service_public_key,
+            QUALIFY_PATH,
+            &q,
+        )?;
+        self.check_time()?;
+        if checked.payload != self.publication.payload {
+            return Err(unavailable());
+        }
+        Ok(q.seal.payload.observation)
+    }
+}

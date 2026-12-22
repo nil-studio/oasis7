@@ -344,3 +344,6 @@ fn a_pinned_world_reader_does_not_block_publication_or_restore_a_retired_cut() {
         expected
     );
 }
+
+#[path = "formal_live_participant_issuer_tests.rs"]
+mod qualification;

@@ -19,6 +19,8 @@ pub use formal_participant::{
     FORMAL_PARTICIPANT_PATH, FormalParticipantObservationV1, FormalParticipantQueryV1,
     FormalParticipantRequestV1, FormalParticipantResponseV1,
 };
+#[path = "formal_participant_issuer.rs"]
+pub mod formal_issuer;
 #[path = "participant_policy_original.rs"]
 mod policy_original;
 pub use policy_original::ParticipantPolicyOriginalV1;
