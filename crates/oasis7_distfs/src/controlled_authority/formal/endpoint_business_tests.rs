@@ -121,12 +121,9 @@ fn profile2_prepares_durable_business_nodes_and_rejects_wrong_base_or_missing_en
     let (input, material) = fixture.frozen(&parent, 91);
     let executable = coordinator.freeze(input, material).unwrap();
     let plain = fixture.candidate(&executable);
-    assert!(
-        coordinator
-            .endpoints_mut()
-            .0
-            .prepare(plain.clone())
-            .is_err()
+    assert_endpoint_business_err(
+        &coordinator.endpoints_mut().0.prepare(plain.clone()),
+        "coordinator .endpoints_mut() .0 .prepare(plain.clone())",
     );
     let (primary, _) = coordinator.endpoints_mut();
     let mut updates = vec![
@@ -169,7 +166,7 @@ fn profile2_prepares_durable_business_nodes_and_rejects_wrong_base_or_missing_en
         canonical_candidate_signing_bytes(&changed.candidate.record).unwrap(),
         4,
     );
-    assert!(primary.prepare(changed).is_err());
+    assert_endpoint_business_err(&primary.prepare(changed), "primary.prepare(changed)");
     let result = coordinator.submit(candidate).unwrap();
     verify_formal_qualified(&result, &fixture.authority, Some(&parent), None).unwrap();
     drop(coordinator);
@@ -198,22 +195,22 @@ fn profile2_prepares_durable_business_nodes_and_rejects_wrong_base_or_missing_en
         )
         .unwrap();
     }
-    assert!(
-        FileFormalEndpoint::open_inner(
+    assert_endpoint_business_err(
+        &FileFormalEndpoint::open_inner(
             &fixture.pdir,
             FormalEndpointAuthorizationV1 {
                 authority: fixture.authority.clone(),
                 original: fixture.authority.clone(),
                 recovery: None,
-                parent: None
+                parent: None,
             },
             EndpointRole::Primary,
             key(5),
             fixture.provider.clone(),
             true,
-            None
-        )
-        .is_err()
+            None,
+        ),
+        "FileFormalEndpoint::open_inner( &fixture.pdir, FormalEndpointAuthoriz...",
     );
 }
 
@@ -229,33 +226,24 @@ fn prepare_material_closure_token_rejects_corruption_and_other_borrows() {
 
     let cloned = candidate.clone();
     assert!(!token.matches_candidate(&cloned));
-    assert!(
-        crate::controlled_authority::formal::business_material::verify_formal_business_material_with_closure(
+    assert_endpoint_business_err(&crate::controlled_authority::formal::business_material::verify_formal_business_material_with_closure(
             &fixture.authority,
             &cloned,
             None,
             &Empty,
             &token,
-        )
-        .is_err()
-    );
+        ), "crate::controlled_authority::formal::business_material::verify_formal...");
 
     let mut corrupt = candidate.clone();
     corrupt.material.objects[0].bytes[0] ^= 1;
-    assert!(
-        crate::controlled_authority::formal::business_material::VerifiedCandidateMaterialClosureV1::verify(&corrupt,)
-            .is_err()
-    );
-    assert!(
-        crate::controlled_authority::formal::business_material::verify_formal_business_material_with_closure(
+    assert_endpoint_business_err(&crate::controlled_authority::formal::business_material::VerifiedCandidateMaterialClosureV1::verify(&corrupt,), "crate::controlled_authority::formal::business_material::VerifiedCandi...");
+    assert_endpoint_business_err(&crate::controlled_authority::formal::business_material::verify_formal_business_material_with_closure(
             &fixture.authority,
             &corrupt,
             None,
             &Empty,
             &token,
-        )
-        .is_err()
-    );
+        ), "crate::controlled_authority::formal::business_material::verify_formal...");
 }
 
 #[test]
@@ -288,13 +276,26 @@ fn prepare_material_closure_token_binds_exact_frozen_body_and_material() {
 
     let mut corrupt_frozen = candidate.clone();
     corrupt_frozen.frozen_material.as_mut().unwrap().objects[0].bytes[0] ^= 1;
-    assert!(
-        crate::controlled_authority::formal::business_material::VerifiedCandidateMaterialClosureV1::verify(
+    assert_endpoint_business_err(&crate::controlled_authority::formal::business_material::VerifiedCandidateMaterialClosureV1::verify(
             &corrupt_frozen,
-        )
-        .is_err()
-    );
+        ), "crate::controlled_authority::formal::business_material::VerifiedCandi...");
 }
 
 #[path = "endpoint_business_snapshot_reuse_tests.rs"]
 mod snapshot_reuse;
+
+fn assert_endpoint_business_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

@@ -66,7 +66,10 @@ fn v2_rejects_candidate_policy_and_every_management_operation() {
     let mut body = old.body().clone();
     // A one-role list must still fail, not just lists longer than two.
     body.allowed_roles = vec![CANDIDATE];
-    assert!(SignedFullSyncIssuerPolicyV2::sign(body, &key(1)).is_err());
+    assert_candidate_role_err(
+        &SignedFullSyncIssuerPolicyV2::sign(body, &key(1)),
+        "SignedFullSyncIssuerPolicyV2::sign(body, &key(1))",
+    );
     let state = current_v2_state(&old);
     for operation in [
         FullSyncIssuerOperationV2::Issue {
@@ -95,14 +98,17 @@ fn v2_rejects_candidate_policy_and_every_management_operation() {
             command_nonce: hash(151),
         };
         // Raw JSON/CBOR may name the enum, but cannot sign or verify V2 authority.
-        assert!(SignedFullSyncIssuerCommandV2::sign(body.clone(), &key(2)).is_err());
-        assert!(
-            SignedFullSyncIssuerCommandV2 {
+        assert_candidate_role_err(
+            &SignedFullSyncIssuerCommandV2::sign(body.clone(), &key(2)),
+            "SignedFullSyncIssuerCommandV2::sign(body.clone(), &key(2))",
+        );
+        assert_candidate_role_err(
+            &SignedFullSyncIssuerCommandV2 {
                 body,
-                signature_hex: "00".repeat(64)
+                signature_hex: "00".repeat(64),
             }
-            .verify(&old)
-            .is_err()
+            .verify(&old),
+            "SignedFullSyncIssuerCommandV2 { body, signature_hex: \"00\".repeat(64...",
         );
     }
     assert_eq!(
@@ -122,20 +128,19 @@ fn original_v3_policy_does_not_expand_and_migration_never_synthesizes_candidate_
     let (state, _) = migrated_state(&old, &v3, &v2, 160);
     assert!(state.target_state(&candidate()).is_none());
     let observation = v3_observation(&state, 163, 2_000, 2_100);
-    assert!(
-        state
-            .prepare_management(
-                command(
-                    &state,
-                    FullSyncIssuerOperationV3::Issue {
-                        not_before_unix_ms: 1_000,
-                        expires_unix_ms: 10_000
-                    },
-                    164
-                ),
-                &observation
-            )
-            .is_err()
+    assert_candidate_role_err(
+        &state.prepare_management(
+            command(
+                &state,
+                FullSyncIssuerOperationV3::Issue {
+                    not_before_unix_ms: 1_000,
+                    expires_unix_ms: 10_000,
+                },
+                164,
+            ),
+            &observation,
+        ),
+        "state .prepare_management( command( &state, FullSyncIssuerOperationV3...",
     );
     let mut request = provider_lease_request(
         &state,
@@ -150,8 +155,11 @@ fn original_v3_policy_does_not_expand_and_migration_never_synthesizes_candidate_
     .body;
     request.target = candidate();
     let request = SignedFullSyncProviderLeaseRequestV3::sign(request, &key(6)).unwrap();
-    assert!(request.verify(&v3).is_err());
-    assert!(state.prepare_lease(request, &observation, &key(8)).is_err());
+    assert_candidate_role_err(&request.verify(&v3), "request.verify(&v3)");
+    assert_candidate_role_err(
+        &state.prepare_lease(request, &observation, &key(8)),
+        "state.prepare_lease(request, &observation, &key(8))",
+    );
     // Even explicit root permission does not manufacture an issuance at migration.
     let enabled = candidate_policy(&old);
     let (enabled_state, _) = migrated_state(&old, &enabled, &v2, 170);
@@ -214,10 +222,9 @@ fn explicit_candidate_issue_replace_lease_revoke_are_isolated_and_fully_replayed
     );
     let fresh = provider_lease_request(&revoked, &candidate(), 196, 197, 198);
     let fresh_observation = v3_observation(&revoked, 199, 2_000, 2_100);
-    assert!(
-        revoked
-            .prepare_lease(fresh, &fresh_observation, &key(8))
-            .is_err()
+    assert_candidate_role_err(
+        &revoked.prepare_lease(fresh, &fresh_observation, &key(8)),
+        "revoked .prepare_lease(fresh, &fresh_observation, &key(8))",
     );
     let retry = revoked
         .prepare_lease(request, &observation, &key(8))
@@ -241,4 +248,20 @@ fn explicit_candidate_issue_replace_lease_revoke_are_isolated_and_fully_replayed
     assert_eq!(replayed.anchor(), revoked.anchor());
     assert_eq!(replayed.target_state(&candidate()).unwrap(), current);
     assert_eq!(replayed.leases(), revoked.leases());
+}
+
+fn assert_candidate_role_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -52,23 +52,28 @@ fn signed_checkpoint_proves_skip_ancestry_and_rejects_fork_and_rollback() {
     let mut fork = history[2].proposal.clone();
     fork.body.record.after_state_root = "d".repeat(64);
     fork = crypto::sign_proposal(fork.body, &key(1)).unwrap();
-    assert!(
-        endpoint
-            .verify_rpc_minimum(&HeadAnchor {
-                position: 3,
-                decision_hash: crypto::verify_proposal(&fork, &trust()).unwrap(),
-                qualified: false
-            })
-            .is_err()
+    assert_replicated_archive_err(
+        &endpoint.verify_rpc_minimum(&HeadAnchor {
+            position: 3,
+            decision_hash: crypto::verify_proposal(&fork, &trust()).unwrap(),
+            qualified: false,
+        }),
+        "endpoint .verify_rpc_minimum(&HeadAnchor { position: 3, decision_hash...",
     );
     std::fs::write(path.join("endpoint-hot-v2.json"), old).unwrap();
-    assert!(endpoint.lookup(&request("archive-0")).is_err());
+    assert_replicated_archive_err(
+        &endpoint.lookup(&request("archive-0")),
+        "endpoint.lookup(&request(\"archive-0\"))",
+    );
     assert!(matches!(
         endpoint.prepare(&proposal("new", &minimum)),
         Err(ProtocolError::Poisoned)
     ));
     drop(endpoint);
-    assert!(FileEndpoint::open(&path, trust(), EndpointRole::Primary, key(2), &minimum).is_err());
+    assert_replicated_archive_err(
+        &FileEndpoint::open(&path, trust(), EndpointRole::Primary, key(2), &minimum),
+        "FileEndpoint::open(&path, trust(), EndpointRole::Primary, key(2), &mi...",
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
@@ -100,7 +105,10 @@ fn archive_and_authenticated_absence_fail_closed_on_referenced_corruption() {
                         .unwrap();
                 std::fs::remove_file(object(&path, "entry", node["entry"].as_str().unwrap()))
                     .unwrap();
-                assert!(endpoint.lookup(&request("archive-0")).is_err());
+                assert_replicated_archive_err(
+                    &endpoint.lookup(&request("archive-0")),
+                    "endpoint.lookup(&request(\"archive-0\"))",
+                );
             }
             "index" => {
                 let index = object(
@@ -109,12 +117,21 @@ fn archive_and_authenticated_absence_fail_closed_on_referenced_corruption() {
                     checkpoint["body"]["index"].as_str().unwrap(),
                 );
                 std::fs::write(index, b"corrupt radix").unwrap();
-                assert!(endpoint.lookup(&request("never-recorded")).is_err());
+                assert_replicated_archive_err(
+                    &endpoint.lookup(&request("never-recorded")),
+                    "endpoint.lookup(&request(\"never-recorded\"))",
+                );
             }
             "skip" => {
                 std::fs::write(object(&path, "node", oldest), b"corrupt skip").unwrap();
-                assert!(endpoint.verify_rpc_minimum(&anchor(&history[0])).is_err());
-                assert!(endpoint.lookup(&request("archive-0")).is_err());
+                assert_replicated_archive_err(
+                    &endpoint.verify_rpc_minimum(&anchor(&history[0])),
+                    "endpoint.verify_rpc_minimum(&anchor(&history[0]))",
+                );
+                assert_replicated_archive_err(
+                    &endpoint.lookup(&request("archive-0")),
+                    "endpoint.lookup(&request(\"archive-0\"))",
+                );
             }
             _ => unreachable!(),
         }
@@ -215,4 +232,20 @@ fn legacy_stale_preparation_remains_pending_without_growing_hot_history() {
     ));
     drop(endpoint);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_replicated_archive_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

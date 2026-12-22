@@ -171,7 +171,10 @@ fn native_fresh_retention_activates_atomically_and_cold_retry_returns_original()
 
     let (provider, server) = native(&binding, &snapshot, None);
     let mut lease = provider.acquire(&binding).unwrap();
-    assert!(lease.provision_private_retention(&role, &marker).is_err());
+    assert_fresh_coverage_err(
+        &lease.provision_private_retention(&role, &marker),
+        "lease.provision_private_retention(&role, &marker)",
+    );
     let uncovered = lease.checkpoint().unwrap();
     assert_eq!(uncovered.state.revision, 0);
     verify_uncovered_checkpoint_legacy_encoding(&uncovered);
@@ -181,8 +184,11 @@ fn native_fresh_retention_activates_atomically_and_cold_retry_returns_original()
     let denied = service(&binding, &snapshot, &slot, &marker, &role, false).unwrap();
     let (provider, server) = native_service(&binding, denied);
     let mut lease = provider.acquire(&binding).unwrap();
-    assert!(lease.start_height_timer(0).is_err());
-    assert!(lease.provision_private_retention(&role, &marker).is_err());
+    assert_fresh_coverage_err(&lease.start_height_timer(0), "lease.start_height_timer(0)");
+    assert_fresh_coverage_err(
+        &lease.provision_private_retention(&role, &marker),
+        "lease.provision_private_retention(&role, &marker)",
+    );
     assert!(slot.lock().unwrap().original.is_none());
     drop(lease);
     server.join().unwrap();
@@ -230,7 +236,7 @@ fn native_fresh_retention_activates_atomically_and_cold_retry_returns_original()
         assert!(persisted.reserved_response_bytes > 0);
         persisted.reserved_response_bytes
     };
-    assert!(lease.start_height_timer(1).is_err());
+    assert_fresh_coverage_err(&lease.start_height_timer(1), "lease.start_height_timer(1)");
     drop(lease);
     server.join().unwrap();
 
@@ -280,7 +286,7 @@ fn native_fresh_retention_mismatched_atomic_readback_never_releases_receipt() {
         .provision_private_retention(&role, &marker)
         .unwrap_err();
     assert!(failure.to_string().contains("commit/readback uncertain"));
-    assert!(lease.checkpoint().is_err());
+    assert_fresh_coverage_err(&lease.checkpoint(), "lease.checkpoint()");
     drop(lease);
     server.join().unwrap();
 
@@ -321,7 +327,10 @@ fn native_fresh_retention_lost_commit_acknowledgement_recovers_only_after_fence(
     let mut lease = provider.acquire(&binding).unwrap();
     let floor = lease.protected_time_ms().unwrap();
     assert_eq!(floor, 101);
-    assert!(lease.provision_private_retention(&role, &marker).is_err());
+    assert_fresh_coverage_err(
+        &lease.provision_private_retention(&role, &marker),
+        "lease.provision_private_retention(&role, &marker)",
+    );
     drop(lease);
     server.join().unwrap();
 
@@ -332,7 +341,7 @@ fn native_fresh_retention_lost_commit_acknowledgement_recovers_only_after_fence(
 
     let reader = service(&binding, &snapshot, &slot, &marker, &role, false).unwrap();
     let (provider, server) = native_service(&binding, reader);
-    assert!(provider.acquire(&binding).is_err());
+    assert_fresh_coverage_err(&provider.acquire(&binding), "provider.acquire(&binding)");
     server.join().unwrap();
     assert_eq!(*snapshot.lock().unwrap(), fenced);
 
@@ -369,3 +378,19 @@ fn native_fresh_retention_lost_commit_acknowledgement_recovers_only_after_fence(
 
 #[path = "first_reservation_tests.rs"]
 mod first_reservation_tests;
+
+fn assert_fresh_coverage_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}
