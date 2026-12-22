@@ -74,23 +74,22 @@ pub(super) fn raw_worker_with_wall<'a>(
     }
 }
 
-pub(super) fn assert_all_pids_reaped_and_tempdirs_cleaned(pids: &[u32]) {
+pub(super) fn assert_all_pids_reaped_and_tempdirs_cleaned(
+    pids: &[u32],
+    tempdirs: &[std::path::PathBuf],
+) {
     for &pid in pids {
         assert!(
             !Path::new(&format!("/proc/{pid}")).exists(),
             "child worker pid {pid} was not reaped"
         );
     }
-    let prefix = format!("oasis7-spawned-worker-{}-", std::process::id());
-    if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
-        for entry in entries.flatten() {
-            if let Some(name) = entry.file_name().to_str() {
-                assert!(
-                    !name.starts_with(&prefix),
-                    "leaked spawned worker tempdir: {name}"
-                );
-            }
-        }
+    for dir in tempdirs {
+        assert!(
+            !dir.exists(),
+            "leaked spawned worker tempdir: {}",
+            dir.display()
+        );
     }
 }
 

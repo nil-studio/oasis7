@@ -121,6 +121,10 @@ impl<C> SpawnedMeteredWorkerV1<C> {
         self.process.as_ref().map(std::process::Child::id)
     }
 
+    pub fn temp_dir(&self) -> Option<&std::path::Path> {
+        self.directory.0.as_deref()
+    }
+
     pub fn is_finished(&self) -> bool {
         self.process.is_none()
     }
@@ -431,6 +435,10 @@ impl<C> SpawnedMeteredWorkerV1<C> {
 )))]
 impl<C> SpawnedMeteredWorkerV1<C> {
     pub fn pid(&self) -> Option<u32> {
+        None
+    }
+
+    pub fn temp_dir(&self) -> Option<&std::path::Path> {
         None
     }
 
