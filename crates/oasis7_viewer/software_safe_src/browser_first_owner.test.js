@@ -1,0 +1,274 @@
+import { describe, it, expect } from "vitest";
+import { webcrypto } from "node:crypto";
+import { createBrowserFirstOwner } from "./browser_first_owner.js";
+
+const endpoint = "/api/public/hosted-account/v2";
+const identity = { service_id: "issuer", environment_id: "sandbox", instance_epoch: "11" };
+const world = { world_id: "world", genesis_digest: "blake3:" + "a".repeat(64) };
+const config = { endpoint, identity, world, servicePublicKey: "b".repeat(64), participantIssuerPublicKey: "c".repeat(64) };
+const accountId = "account-1";
+const encoder = new TextEncoder();
+const json = JSON.stringify;
+const scope = { identity_namespace: identity, world, account_id: accountId };
+const ownerKey = "canonical-owner:" + json([world.world_id, world.genesis_digest, accountId]);
+const codec = {
+  signingBytes: (domain, request) => Uint8Array.from(encoder.encode(domain + request)),
+  build: (kind, input) => {
+    if (kind === "participant_agent_id") return json("agent");
+    if (kind === "field") {
+      const { json: raw, path } = JSON.parse(input);
+      return json(path.reduce((v, key) => v[key], JSON.parse(raw)));
+    }
+    const body = JSON.parse(input);
+    if (kind === "correlation") return json({ key: (body.payload ?? JSON.parse(body.payload_json)).payload.owner.request.client_operation_id });
+    throw Error(kind);
+  },
+  validate: () => true,
+  verifyGatewayResponse: () => { throw Error("fixture stops at world"); },
+};
+function local() {
+  const records = new Map();
+  const locks = { async request(name, options, work) {
+    const previous = this[name] ?? Promise.resolve();
+    const result = previous.then(work);
+    this[name] = result.catch(() => {});
+    return result;
+  } };
+  return { locks, storage: { records, get: async key => structuredClone(records.get(key)),
+    update: async (key, mutate) => {
+      const next = mutate(structuredClone(records.get(key)));
+      records.set(key, structuredClone(next));
+      return structuredClone(next);
+    } } };
+}
+function fixture() {
+  const calls = [];
+  const gateway = {
+    generation: "1", status: "unknown", calls, account: accountId, verified: [],
+    async fetchImpl(url, options) {
+      const path = url.slice(endpoint.length);
+      const reply = (data, status = 200) => new Response(json({ api_version: 2, ok: status === 200, ...data }), { status });
+      if (path === "/session") return reply({ account: { account_id: gateway.account }, authentication: { state: "authenticated" }, csrf_token: "a".repeat(64) });
+      if (path === "/entry/discovery") return reply({ schema_revision: 1, world, identity, world_service_public_key: config.servicePublicKey,
+        participant_policy: { policy: { issuer_public_key: config.participantIssuerPublicKey } }, phase_capabilities: { participant_recovery: true } });
+      if (options.headers["X-Oasis7-CSRF"] !== "a".repeat(64)) throw Error("csrf");
+      const body = JSON.parse(options.body);
+      calls.push({ path, body });
+      if (path === "/participant/binding") return reply({ ...scope, phase: "participant_binding", can_create_owner: false,
+        state: { status: gateway.status, client_operation_id: gateway.operation, agent_id: "agent", owner_generation: "1",
+          owner_key_digest: "blake3:" + "e".repeat(64), control_generation: "0" },
+        reservation_generation: gateway.status === "unknown" ? gateway.generation : undefined, ...gateway.binding });
+      if (path === "/participant/submit") { gateway.original = options.body; throw Error("lost receipt"); }
+      if (path === "/participant/lookup") return reply({}, 409);
+      if (path === "/participant/authorize" && !body.reservation) {
+        if (gateway.status !== "bound") return reply({}, 409);
+        gateway.recovered = body;
+        return reply({ phase: "participant_authorized", admission: {} });
+      }
+      const p = body.reservation ?? body;
+      const owner = body.owner?.request.owner_public_key ?? "";
+      const pub = await webcrypto.subtle.importKey("raw", Buffer.from(p.applicant_public_key, "hex"), "Ed25519", false, ["verify"]);
+      const message = json(["oasis7.first-owner.v1", p.action, identity.service_id, identity.environment_id, identity.instance_epoch,
+        accountId, world.world_id, world.genesis_digest, p.operation_id, p.generation, p.applicant_public_key, owner]);
+      if (!await webcrypto.subtle.verify("Ed25519", pub, Buffer.from(p.signature_hex, "hex"), encoder.encode(message))) return reply({}, 401);
+      gateway.verified.push(p.action);
+      if (p.generation !== gateway.generation || gateway.deny || (gateway.operation && (gateway.operation !== p.operation_id
+        || gateway.key !== p.applicant_public_key))) return reply({}, 409);
+      if (p.action === "reserve") {
+        gateway.operation = p.operation_id; gateway.key = p.applicant_public_key; gateway.status = "pending";
+      } else if (!gateway.operation) return reply({}, 409);
+      if (p.action === "cancel") {
+        gateway.status = "unknown"; gateway.operation = undefined;
+        gateway.generation = String(BigInt(gateway.generation) + 1n);
+      }
+      if (gateway.drop === p.action) { gateway.drop = ""; throw Error("lost"); }
+      if (p.action === "complete") return reply({ phase: "participant_authorized", admission: { owner } });
+      return reply({ ...scope, phase: "participant_reservation", operation_id: p.operation_id, generation: gateway.generation,
+        status: p.action === "cancel" ? "cancelled" : "reserved", can_create_owner: p.action !== "cancel", ...gateway.reservation });
+    },
+  };
+  const db = local();
+  const client = (extra = {}) => createBrowserFirstOwner({ config, accountId, codec, fetchImpl: gateway.fetchImpl,
+    cryptoImpl: webcrypto, ...db, ...extra });
+  return { gateway, client, ...db, calls };
+}
+
+describe("opt-in first Owner through the participant gateway", () => {
+  it("only generates an Owner after receipt and retries reserve loss on the same applicant", async () => {
+    const { gateway, client, storage } = fixture();
+    expect((await client().read()).state.status).toBe("unknown");
+    expect(storage.records.size).toBe(0);
+    await expect(client().open(false)).rejects.toThrow();
+    gateway.drop = "reserve";
+    await expect(client().open(true)).rejects.toThrow();
+    expect(storage.records.has(ownerKey)).toBe(false);
+    const attempt = [...storage.records.values()][0];
+    expect(attempt.applicant.privateKey.extractable).toBe(false);
+    expect(attempt.operation).toBe(gateway.operation);
+    const { ownerSigner } = await client().open(true);
+    expect(ownerSigner.publicKeyHex).toBe(storage.records.get(ownerKey).publicKeyHex);
+    expect(ownerSigner.publicKeyHex).not.toBe(gateway.key);
+    expect(gateway.verified).toEqual(["reserve", "resume"]);
+  });
+  it("serializes two tabs and refuses a second device with no original", async () => {
+    const { client, gateway } = fixture();
+    const [a, b] = await Promise.all([client().open(true), client().open(true)]);
+    expect(a.ownerSigner.publicKeyHex).toBe(b.ownerSigner.publicKeyHex);
+    const other = local();
+    await expect(client(other).open(true)).rejects.toThrow();
+    expect(other.storage.records.size).toBe(0);
+    expect(gateway.verified).toEqual(["reserve"]);
+  });
+  it("retains the original wrapped authorization after reply loss and submits only the Owner + admission", async () => {
+    const { client, gateway, calls } = fixture();
+    gateway.drop = "complete";
+    await expect((await client().open(true)).participant.registerParticipant(true)).rejects.toThrow();
+    expect(gateway.original).toBeUndefined();
+    await expect((await client().open(true)).participant.registerParticipant(true)).rejects.toThrow();
+    const [first, retry] = calls.filter(c => c.path === "/participant/authorize");
+    expect(first.body).toEqual(retry.body);
+    expect(first.body.owner.request.client_operation_id).toBe(gateway.operation);
+    expect(gateway.verified).toEqual(["reserve", "complete", "complete"]);
+    const payload = JSON.parse(gateway.original).signed_payload.payload;
+    expect(payload.owner).toEqual(first.body.owner);
+    expect(payload.reservation).toBeUndefined();
+    await expect((await client().open(true)).participant.continueOriginal(true)).rejects.toThrow();
+    expect(calls.filter(c => c.path === "/participant/submit")).toHaveLength(1);
+    expect(calls.some(c => c.path === "/participant/lookup")).toBe(true);
+  });
+  it("cancels only by explicit request and fences late packets after acknowledgement loss", async () => {
+    const { client, gateway, storage } = fixture();
+    const saved = await client().reserve(true);
+    expect(storage.records.has(ownerKey)).toBe(false);
+    await expect(client().cancel(false, saved.operation)).rejects.toThrow();
+    gateway.drop = "cancel";
+    await expect(client().cancel(true, saved.operation)).rejects.toThrow();
+    await expect(client().open(true)).rejects.toThrow();
+    const refreshed = await client().read();
+    expect(refreshed.local).toEqual({ operation: saved.operation, phase: "cancelling" });
+    expect(await client().cancel(true, refreshed.local.operation)).toEqual({ status: "cancelled" });
+    expect([...storage.records.values()][0].applicant).toBeUndefined();
+    const replacement = await client().reserve(true);
+    expect(replacement.operation).not.toBe(saved.operation);
+    await expect(client().cancel(true, saved.operation)).rejects.toThrow("participant_original_conflict");
+    await expect(client().resume(true, saved.operation)).rejects.toThrow("participant_original_conflict");
+    expect(gateway.verified).toEqual(["reserve", "cancel", "reserve"]);
+    await client().resume(true, replacement.operation);
+    await expect(client().cancel(true, replacement.operation)).rejects.toThrow();
+  });
+  it("lets a losing browser retry after the winner cancelled, never at the old generation", async () => {
+    const { gateway, client, storage } = fixture();
+    gateway.deny = true;
+    await expect(client().reserve(true)).rejects.toThrow();
+    const original = [...storage.records.values()][0];
+    gateway.deny = false;
+    gateway.status = "pending"; gateway.operation = "d".repeat(64);
+    await expect(client().open(true)).rejects.toThrow();
+    expect(gateway.verified).toHaveLength(1);
+    gateway.status = "unknown"; gateway.operation = undefined; gateway.generation = "3";
+    expect((await client().reserve(true)).operation).not.toBe(original.operation);
+    expect(gateway.key).not.toBe(original.applicant.publicKeyHex);
+    expect(storage.records.has(ownerKey)).toBe(false);
+  });
+  it("recovers a bound Owner only from existing storage and uses the plain original proof", async () => {
+    const { gateway, client, storage } = fixture();
+    const initial = await client().open(true);
+    gateway.status = "bound";
+    const restored = await client().open(true);
+    expect(restored.ownerSigner.publicKeyHex).toBe(initial.ownerSigner.publicKeyHex);
+    await expect(restored.participant.prepare()).rejects.toThrow();
+    expect(gateway.recovered.request.owner_public_key).toBe(initial.ownerSigner.publicKeyHex);
+    storage.records.delete(ownerKey);
+    await expect(client().open(true)).rejects.toThrow("identity_missing");
+    gateway.status = "pending";
+    await expect(client().open(true)).rejects.toThrow("identity_missing");
+    expect(storage.records.has(ownerKey)).toBe(false);
+    expect(gateway.verified).toEqual(["reserve"]);
+  });
+  it("does not infer permission from unknown, stale context, malformed counters, or a denied reservation", async () => {
+    for (const binding of [{ reservation_generation: undefined }, { reservation_generation: 1 },
+      { reservation_generation: "18446744073709551616" }, { reservation_generation: "01" }, { can_create_owner: true },
+      { identity_namespace: { ...identity, instance_epoch: "12" } }, { world: { ...world, genesis_digest: "other" } },
+      { account_id: "other" }, { state: { status: "pending", client_operation_id: "other" } }]) {
+      const { gateway, client, storage } = fixture();
+      gateway.binding = binding;
+      await expect(client().open(true)).rejects.toThrow();
+      expect(storage.records.size).toBe(0);
+    }
+    for (const reservation of [{ operation_id: "bad" }, { status: "cancelled" }, { generation: "2" },
+      { can_create_owner: false }, { account_id: "other" }, { world: {} }]) {
+      const { gateway, client, storage } = fixture();
+      gateway.reservation = reservation;
+      await expect(client().open(true)).rejects.toThrow();
+      expect(storage.records.has(ownerKey)).toBe(false);
+    }
+  });
+  it("does not create after a session switch or an invalidated reservation response", async () => {
+    const { gateway, client, storage } = fixture();
+    gateway.account = "other";
+    await expect(client().open(true)).rejects.toThrow("participant_account_changed");
+    expect(storage.records.size).toBe(0);
+    gateway.account = accountId;
+    await expect(client({ isCurrent: () => !gateway.operation }).open(true)).rejects.toThrow("participant_stopped");
+    expect(storage.records.has(ownerKey)).toBe(false);
+    const mutable = structuredClone(config);
+    const stale = client({ config: mutable });
+    mutable.identity.instance_epoch = "12";
+    await expect(stale.open(true)).rejects.toThrow("participant_account_changed");
+  });
+  it("requires committed local credentials before sending and never replaces a broken applicant", async () => {
+    const { client, gateway, storage } = fixture();
+    await expect(client({ storage: { ...storage, update: async () => { throw Error("abort"); } } }).reserve(true)).rejects.toThrow();
+    expect(gateway.verified).toHaveLength(0);
+    await client().reserve(true);
+    const attempt = [...storage.records.values()][0];
+    attempt.applicant.publicKeyHex = "0".repeat(64);
+    await expect(client().open(true)).rejects.toThrow();
+    expect(storage.records.has(ownerKey)).toBe(false);
+    expect(gateway.verified).toEqual(["reserve"]);
+  });
+  it("never recreates a missing original after dispatch, even with an intact Owner", async () => {
+    const { client, storage, calls } = fixture();
+    await expect((await client().open(true)).participant.registerParticipant(true)).rejects.toThrow();
+    storage.records.delete([...storage.records.keys()].find(k => k.startsWith("participant:")));
+    await expect((await client().open(true)).participant.registerParticipant(true)).rejects.toThrow("participant_original_missing");
+    expect(calls.filter(c => c.path === "/participant/submit")).toHaveLength(1);
+  });
+  it("never registers from a bound observation even if owner-view fails and the applicant is corrupt", async () => {
+    const { gateway, client, storage, calls } = fixture();
+    await client().open(true);
+    gateway.status = "bound";
+    storage.records.set([...storage.records.keys()].find(k => k.startsWith("first-owner:")), {});
+    const { participant } = await client().open(true);
+    await expect(participant.inspect()).rejects.toThrow();
+    await expect(participant.registerParticipant(true)).rejects.toThrow("participant_original_conflict");
+    expect(calls.some(c => c.path === "/participant/submit")).toBe(false);
+  });
+  it("checks both configured authorities before occupying the account", async () => {
+    const { client, storage, calls } = fixture();
+    for (const field of ["servicePublicKey", "participantIssuerPublicKey"]) {
+      await expect(client({ config: { ...config, [field]: "f".repeat(64) } }).open(true)).rejects.toThrow("participant_discovery_mismatch");
+    }
+    expect(storage.records.size).toBe(0);
+    expect(calls).toEqual([]);
+  });
+  it("rechecks original retention after a delayed tab acquires the participant lock", async () => {
+    const { client, storage, locks, calls } = fixture();
+    let release, notify;
+    const delayed = new Promise(resolve => { release = resolve; });
+    const reached = new Promise(resolve => { notify = resolve; });
+    const lag = { async request(name, options, work) {
+      if (name.startsWith("oasis7:participant:")) { notify(); await delayed; }
+      return locks.request(name, options, work);
+    } };
+    const first = await client({ locks: lag }).open(true);
+    const second = await client().open(true);
+    const stale = first.participant.registerParticipant(true).catch(error => error.code);
+    await reached;
+    await expect(second.participant.registerParticipant(true)).rejects.toThrow();
+    storage.records.delete([...storage.records.keys()].find(k => k.startsWith("participant:")));
+    release();
+    expect(await stale).toBe("participant_original_missing");
+    expect(calls.filter(c => c.path === "/participant/submit")).toHaveLength(1);
+  });
+});
