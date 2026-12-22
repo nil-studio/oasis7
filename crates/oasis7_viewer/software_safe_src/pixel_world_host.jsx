@@ -1,5 +1,4 @@
-import { handleAgentChatComposerKeyDown } from "./viewer_interaction_panel.jsx";
-import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
+import { PixelWorldFocusCommandSurface } from "./pixel_world_focus_command_surface.jsx";
 import { buildPixelWorldRenderInput } from "./pixel_world_host_input.js";
 export { buildPixelWorldRenderInput } from "./pixel_world_host_input.js";
 import { projectPixelWorldRenderInput } from "./pixel_world_render_input.js";
@@ -8,15 +7,14 @@ import { createPixelWorldHostSelection } from './pixel_world_host_selection.js';
 import { PixelWorldSpatialExplorer } from "./pixel_world_spatial_explorer.jsx";
 import { createPixelWorldScopeGuard } from "./pixel_world_scope.js";
 import { createPixelWorldHostAdapter } from "./pixel_world_host_adapter.js";
-import { createEffect, createMemo, createSignal, For, Index, Show, onCleanup, onMount, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, Index, Show, onCleanup, onMount, untrack } from "solid-js";
 import * as core from "./legacy_core.js";
-import { createPixelWorldRuntimeBridge, probePixelWorldWebgl2Surface } from "./pixel_world_runtime_loader.js";
-import { installPixelWorldHotspotPointerProbe } from "./pixel_world_hotspot_probe.js"; import { createPixelWorldFocusController } from "./pixel_world_focus_controller.js";
-import { applyPixelWorldRendererRoute, createPixelWorldRendererRouteSignals, resolvePixelWorldRendererRoute } from "./pixel_world_renderer_route.js";
+import { createPixelWorldFocusController } from "./pixel_world_focus_controller.js";
+import { createPixelWorldRendererRouteSignals, resolvePixelWorldRendererRoute } from "./pixel_world_renderer_route.js";
 import { installPixelWorldRenderDtoProbe, installPixelWorldVisualFixtureHook, pixelWorldTestApiEnabled } from "./pixel_world_visual_fixture.js";
 import { pixelWorldSelectedBlockerVisualFixture } from "./pixel_world_visual_fixture_data.js";
 import { pixelWorldReadableAgentLabel, pixelWorldReadableEntityText, pixelWorldSelectedEntityLabel } from "./pixel_world_identity.js";
-import { PixelWorldCanvasAgentHitTargets, PixelWorldCanvasLegend, PixelWorldHostVisualLayer, PixelWorldSparseSceneGuidance, arrayField, fieldValue, pixelWorldVisualState } from "./pixel_world_visual_clarity.jsx";
+import { PixelWorldCanvasAgentHitTargets, PixelWorldCanvasLegend, PixelWorldHostVisualLayer, PixelWorldSparseSceneGuidance, pixelWorldVisualState } from "./pixel_world_visual_clarity.jsx";
 import { applyPixelWorldMobileSelectionSafeArea, installPixelWorldMobileSelectionSafeArea } from "./pixel_world_mobile_safe_area.js";
 import { createHotspotFocusRestoration, PixelWorldHotspot, PixelWorldHotspotTooltip } from "./pixel_world_hotspot.jsx";
 import { resolvePixelWorldReadoutStatus } from "./pixel_world_readout.js";
@@ -108,6 +106,7 @@ export function PixelWorldCanvasRenderer(props) {
     return hoverDismissed() ? null : props.hoveredHotspot?.() || null;
   };
   const selectedEntityLabel = () => pixelWorldSelectedEntityLabel(visualState(), visualState().selection, core.isLocaleZh(props.locale()));
+  const zoomPercent = () => Math.max(1, Math.round((Number(props.cameraState?.()?.zoom) || 1) * 100));
   onMount(() => onCleanup(installPixelWorldMobileSelectionSafeArea(() => canvasRef?.closest(".pixel-world-canvas"))));
   createEffect(() => {
     props.cameraState?.();
@@ -223,6 +222,51 @@ export function PixelWorldCanvasRenderer(props) {
                 : tr(props.locale(), "当前无法确认该对象，请重新选择。", "This object could not be confirmed. Select again.")}
             </div>
           </Show>
+        </div>
+      </Show>
+      <Show when={props.rendererStatus?.() === "ready" && props.onZoomIn && props.onZoomOut && props.onResetCamera}>
+        <div
+          class="pixel-world-canvas__camera-controls"
+          data-testid="pixel-world-camera-controls"
+          data-camera-modified={props.cameraModified?.() ? "true" : "false"}
+          role="toolbar"
+          aria-label={tr(props.locale(), "画布视角控制", "Canvas camera controls")}
+        >
+          <button
+            type="button"
+            class="pixel-world-canvas__camera-btn"
+            data-testid="pixel-world-camera-zoom-out"
+            aria-label={tr(props.locale(), "缩小世界画面", "Zoom out world view")}
+            disabled={zoomPercent() <= 60}
+            onClick={props.onZoomOut}
+          >
+            −
+          </button>
+          <span
+            class="pixel-world-canvas__camera-readout"
+            data-testid="pixel-world-camera-zoom-readout"
+            aria-live="polite"
+          >
+            {`${zoomPercent()}%`}
+          </span>
+          <button
+            type="button"
+            class="pixel-world-canvas__camera-btn"
+            data-testid="pixel-world-camera-zoom-in"
+            aria-label={tr(props.locale(), "放大世界画面", "Zoom in world view")}
+            onClick={props.onZoomIn}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            class="pixel-world-canvas__camera-reset"
+            data-testid="pixel-world-camera-reset"
+            aria-label={tr(props.locale(), "重置世界视角", "Reset world view")}
+            onClick={props.onResetCamera}
+          >
+            {tr(props.locale(), "重置视角", "Reset")}
+          </button>
         </div>
       </Show>
     </div>
@@ -457,6 +501,9 @@ function PixelWorldCommercialHud(props) {
 }
 function PixelWorldFocusHud(props) {
   const surface = () => props.renderState().commercial_surface;
+  const closeMoreControls = (event) => {
+    event?.currentTarget?.closest?.("details")?.removeAttribute("open");
+  };
   return (
     <Show when={surface()}>
       <div class="pixel-world-focus-hud" data-focus-hud="true">
@@ -502,14 +549,36 @@ function PixelWorldFocusHud(props) {
           <strong>{surface().blocker.label || tr(props.locale(), "暂无阻塞", "No blocker")}</strong>
         </div>
         <div class="pixel-world-focus-controls" aria-label={tr(props.locale(), "电影视图控制", "Cinematic controls")}>
-          <button type="button" class="pixel-world-focus-control pixel-world-focus-control--primary" onClick={props.onOpenCommand}>
+          <button
+            type="button"
+            class="pixel-world-focus-control pixel-world-focus-control--primary"
+            aria-expanded={props.commandOpen?.() ? "true" : "false"}
+            onClick={props.onOpenCommand}
+          >
             {tr(props.locale(), "命令与目标", "Command & Target")}
           </button>
           <button id="viewer-focus-exit" type="button" class="pixel-world-focus-control pixel-world-focus-control--quiet" onClick={props.onExit}>{tr(props.locale(), "退出电影视图", "Exit Cinematic")}</button>
           <details class="pixel-world-focus-more-controls">
             <summary>{tr(props.locale(), "更多控制", "More controls")}</summary>
-            <button type="button" class="pixel-world-focus-control pixel-world-focus-control--secondary" onClick={props.onOpenDiagnostics}>{tr(props.locale(), "世界状态", "World Status")}</button>
-            <button type="button" class="pixel-world-focus-control pixel-world-focus-control--secondary" onClick={props.onToggleMaximized}>
+            <button
+              type="button"
+              class="pixel-world-focus-control pixel-world-focus-control--secondary"
+              aria-expanded={props.diagnosticsOpen?.() ? "true" : "false"}
+              onClick={(event) => {
+                closeMoreControls(event);
+                props.onOpenDiagnostics(event);
+              }}
+            >
+              {tr(props.locale(), "世界状态", "World Status")}
+            </button>
+            <button
+              type="button"
+              class="pixel-world-focus-control pixel-world-focus-control--secondary"
+              onClick={(event) => {
+                closeMoreControls(event);
+                props.onToggleMaximized(event);
+              }}
+            >
               {props.maximized()
                 ? tr(props.locale(), "还原布局", "Restore Layout")
                 : tr(props.locale(), "最大化", "Maximize")}
@@ -653,200 +722,6 @@ function PixelWorldFocusMinimapCard(props) {
     </Show>
   );
 }
-function chatEntryTitle(entry, locale) {
-  if (entry.source === "error") {
-    return `${entry.targetAgentId || entry.agentId || "agent"} ${tr(locale, "回复失败", "reply failed")}`;
-  }
-  if (entry.source === "player") {
-    return `${tr(locale, "玩家", "Player")} -> ${entry.targetAgentId || entry.agentId || "agent"}`;
-  }
-  return `${entry.agentId || "agent"} ${tr(locale, "已发言", "spoke")}`;
-}
-function chatEntryCardClass(entry) {
-  if (entry.source === "error") return "event-card event-card--chat-error";
-  if (entry.source === "player") return "event-card event-card--chat-player";
-  return "event-card event-card--chat-agent";
-}
-function chatEntryMeta(entry, locale) {
-  if (entry.source === "error") {
-    const code = entry.code ? ` · code=${entry.code}` : "";
-    return `${entry.speaker || "runtime"}${code} · tick=${Number(entry.tick || 0)}`;
-  }
-  const speaker = entry.speaker || entry.playerId || tr(locale, "未知发言者", "unknown speaker");
-  const location = entry.locationId || tr(locale, "未知地点", "unknown location");
-  return `${speaker} · ${location} · tick=${Number(entry.tick || 0)}`;
-}
-function PixelRawDiagnostics(props) {
-  const locale = () => props.locale();
-  const [open, setOpen] = createSignal(false);
-  const value = () => (typeof props.value === "function" ? props.value() : props.value);
-  return (
-    <details class="diagnostic" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{tr(locale(), "原始诊断", "Raw diagnostics")}</summary>
-      <Show when={open()}>
-        <pre class="json">{JSON.stringify(value(), null, 2)}</pre>
-      </Show>
-    </details>
-  );
-}
-function PixelWorldFocusCommandSurface(props) {
-  const locale = () => props.locale();
-  const agentId = () => {
-    const id = String(core.selectedAgentId() || "").trim();
-    return id && core.isAgentVisibleToCurrentSession(id) ? id : null;
-  };
-  const agentEntity = () => core.state.snapshot?.model?.agents?.[agentId()] || null;
-  const agentName = () => pixelWorldAgentIdentity(agentEntity(), agentId(), core.isLocaleZh(locale()));
-  const authSurface = () => core.buildAuthSurfaceModel();
-  const chatCapability = () => authSurface().capabilities.agent_chat;
-  const binding = () => core.selectedAgentBindingInfo();
-  const chatFeedback = () => core.snapshotSemanticFeedback(core.state.lastChatFeedback);
-  const chatFeedbackDisplay = () => core.describeSemanticFeedback(chatFeedback(), locale());
-  const chatControlsEnabled = () => chatCapability().enabled && !core.isAgentChatInFlight();
-  const gameplaySummary = () => core.buildGameplaySummary(locale());
-  const blockerLabel = () => {
-    const kind = gameplaySummary()?.blockerKind;
-    if (!kind) return tr(locale(), "无阻塞", "No blocker");
-    return pixelWorldBlockerPresentation(kind, locale()).label;
-  };
-  const receiptLabel = () =>
-    gameplaySummary()?.executionStateLabel
-      || gameplaySummary()?.recentFeedback?.stage
-      || tr(locale(), "等待回执", "Waiting");
-  const chatHistory = () =>
-    core.state.chatHistory
-      .filter((entry) => entry.agentId === agentId() || entry.targetAgentId === agentId())
-      .slice(0, 12);
-  return (
-    <div id="viewer-command-console" class="pixel-world-focus-command-surface stack">
-      <Show
-        when={agentId()}
-        fallback={<div class="empty">{tr(locale(), "先选中一个行动体，才能在电影视图里直接下指令。", "Select an agent to issue direct commands in Cinematic View.")}</div>}
-      >
-        <div class="badge-row">
-          <span class="badge badge--accent">{tr(locale(), "当前交互目标", "Current Target")}</span>
-          <span class="badge">{agentName()}</span>
-          <Show when={binding()?.playerId}>
-            <span class="badge">{`boundPlayer=${binding().playerId}`}</span>
-          </Show>
-          <span class={chatCapability().enabled ? "badge badge--good" : "badge badge--warn"}>
-            {chatCapability().enabled ? tr(locale(), "聊天可用", "Chat Ready") : tr(locale(), "聊天受限", "Chat Limited")}
-          </span>
-        </div>
-        <div class="pixel-world-focus-command-tray" data-chat-ready={chatControlsEnabled() ? "true" : "false"}>
-          <div class="pixel-world-focus-command-chip pixel-world-focus-command-chip--target">
-            <span>{tr(locale(), "目标", "Target")}</span>
-            <strong>{agentName()}</strong>
-            <em>{tr(locale(), "可交互行动体", "Interactive agent")}</em>
-          </div>
-          <div class="pixel-world-focus-command-chip pixel-world-focus-command-chip--blocker" data-blocker-present={blockerLabel() !== tr(locale(), "无阻塞", "No blocker") ? "true" : "false"}>
-            <span>{tr(locale(), "阻塞", "Blocker")}</span>
-            <strong>{blockerLabel()}</strong>
-          </div>
-          <div class="pixel-world-focus-command-chip pixel-world-focus-command-chip--receipt">
-            <span>{tr(locale(), "回执", "Receipt")}</span>
-            <strong>{receiptLabel()}</strong>
-          </div>
-          <button
-            type="button"
-            class="pixel-world-focus-command-chip pixel-world-focus-command-chip--primary"
-            data-chat-send="1"
-            disabled={!chatControlsEnabled()}
-            onClick={() => core.sendAgentChat(agentId(), core.state.chatDraft.message)}
-          >
-            {tr(locale(), "发送聊天", "Send Chat")}
-          </button>
-        </div>
-        <Show when={!chatCapability().enabled}>
-          <div class="empty">{chatCapability().reason}</div>
-        </Show>
-        <div class="panel panel--nested">
-          <div class="panel__header">
-            <div class="stack stack--compact">
-              <div class="panel__eyebrow">{tr(locale(), "指挥面板", "Command Surface")}</div>
-              <div class="panel__title">{tr(locale(), "行动体聊天", "Agent Chat")}</div>
-              <div class="panel__meta-copy">
-                {tr(
-                  locale(),
-                  "给当前目标发消息并读取反馈。",
-                  "Message the current target and read feedback.",
-                )}
-              </div>
-            </div>
-          </div>
-          <div class="panel__body stack">
-            <div class="field">
-              <SafeAlternativePanel core={core} />
-              <label for="agent-chat-message">{tr(locale(), "消息", "Message")}</label>
-              <textarea
-                id="agent-chat-message"
-                rows="2"
-                placeholder={tr(locale(), "给当前选中的行动体发一条消息", "Send a message to the selected agent")}
-                disabled={!chatControlsEnabled()}
-                value={core.state.chatDraft.message}
-                aria-keyshortcuts="Control+Enter Meta+Enter"
-                onInput={(event) => {
-                  core.state.chatDraft.message = String(event.currentTarget.value || "");
-                  core.state.chatDraft.dirty = true;
-                }}
-                onKeyDown={(event) => handleAgentChatComposerKeyDown(event, {
-                  enabled: chatControlsEnabled(),
-                  onSubmit: () => core.sendAgentChat(agentId(), core.state.chatDraft.message),
-                })}
-              />
-            </div>
-            <div class="toolbar">
-              <button
-                type="button"
-                data-chat-send="1"
-                disabled={!chatControlsEnabled()}
-                onClick={() => core.sendAgentChat(agentId(), core.state.chatDraft.message)}
-              >
-                {tr(locale(), "发送聊天", "Send Chat")}
-              </button>
-            </div>
-            <Show when={chatFeedback()} fallback={<div class="empty">{tr(locale(), "还没有聊天反馈。", "No chat feedback yet.")}</div>}>
-              {(feedback) => (
-                <div class="feedback-card">
-                  <div class="badge-row">
-                    <span class={chatFeedbackDisplay().badgeClass}>{chatFeedbackDisplay().label}</span>
-                    <Show when={chatFeedbackDisplay().code}>
-                      <span class="badge">{`code=${chatFeedbackDisplay().code}`}</span>
-                    </Show>
-                  </div>
-                  <div class="feedback-summary">{chatFeedbackDisplay().summary}</div>
-                  <Show when={chatFeedbackDisplay().detail}>
-                    <div class="feedback-detail">{chatFeedbackDisplay().detail}</div>
-                  </Show>
-                  <PixelRawDiagnostics locale={locale} value={feedback} />
-                </div>
-              )}
-            </Show>
-            <div>
-              <div class="panel__title panel__title--spaced">{tr(locale(), "消息流", "Message Flow")}</div>
-              <div class="event-list">
-                <Show when={chatHistory().length > 0} fallback={<div class="empty">{tr(locale(), "这个行动体还没有聊天历史。", "No chat history for this agent yet.")}</div>}>
-                  <For each={chatHistory()}>
-                    {(entry) => (
-                      <div class={chatEntryCardClass(entry)}>
-                        <div class="event-card__title">
-                          <span>{chatEntryTitle(entry, locale())}</span>
-                        </div>
-                        <div class="event-card__meta">{chatEntryMeta(entry, locale())}</div>
-                        <div class="feedback-summary">{entry.message || tr(locale(), "没有消息正文。", "No message body.")}</div>
-                        <PixelRawDiagnostics locale={locale} value={entry} />
-                      </div>
-                    )}
-                  </For>
-                </Show>
-              </div>
-            </div>
-          </div>
-        </div>
-      </Show>
-    </div>
-  );
-}
 export function PixelWorldHost(props) {
   const locale = () => props.locale ?? core.state.uiLocale;
   const visualFixtureName = installPixelWorldVisualFixtureHook();
@@ -891,6 +766,21 @@ export function PixelWorldHost(props) {
   const [rendererStatus, setRendererStatus, rendererFatal, setRendererFatal, runtimeSource, setRuntimeSource] = createPixelWorldRendererRouteSignals(rendererRoute, createSignal);
   const [hoverSelection, setHoverSelection] = createSignal(null);
   const [cameraState, setCameraState] = createSignal(null);
+  const [baselineCamera, setBaselineCamera] = createSignal(null);
+  let userAdjustedCamera = false;
+  const lockBaselineBeforeManualCamera = () => {
+    if (!baselineCamera()) {
+      setBaselineCamera(cameraState() || { zoom: 1, pan_x_px: 0, pan_y_px: 0 });
+    }
+    userAdjustedCamera = true;
+  };
+  const cameraModified = () => {
+    const current = cameraState();
+    if (!current) return false;
+    const base = baselineCamera() || { zoom: 1, pan_x_px: 0, pan_y_px: 0 };
+    return Math.abs((Number(current.zoom) || 1) - (Number(base.zoom) || 1)) > 0.01
+      || Math.hypot((Number(current.pan_x_px) || 0) - (Number(base.pan_x_px) || 0), (Number(current.pan_y_px) || 0) - (Number(base.pan_y_px) || 0)) > 1;
+  };
   const [renderDtoOpen, setRenderDtoOpen] = createSignal(false);
   const [focusMode, setFocusMode] = createSignal(pixelWorldFocusUiSessionState.focusMode);
   const [commandDrawerOpen, setCommandDrawerOpen] = createSignal(pixelWorldFocusUiSessionState.commandDrawerOpen);
@@ -950,6 +840,9 @@ export function PixelWorldHost(props) {
     },
     onFatal(fatal, nextCameraState) {
       if (nextCameraState) {
+        if (!baselineCamera() || !userAdjustedCamera) {
+          setBaselineCamera(nextCameraState);
+        }
         setCameraState(nextCameraState);
         spatial.cameraChanged(nextCameraState);
         core.updatePixelWorldRuntimeMeta({
@@ -965,6 +858,7 @@ export function PixelWorldHost(props) {
       runtimeController.bumpGeneration();
       adapter().unmount();
       setHoverSelection(null);
+      setBaselineCamera(null);
       setRendererFatal(fatal);
       setRendererStatus("unavailable");
       setRuntimeSource(fatal?.code === "pixel_world_webgl2_unavailable" ? "surface_unavailable" : runtimeSource());
@@ -994,6 +888,30 @@ export function PixelWorldHost(props) {
   const stageFallback = () => describePixelWorldStageFallback({ locale: locale(), rendererStatus: rendererStatus(), rendererFatal: rendererFatal(), rendererNeedsReload: rendererNeedsReload(), rendererReloadLabel: rendererReloadLabel(), resourceStage: resourceStage() });
   function simulateFatal() {
     adapter().simulateFatal("simulated embedded renderer fatal");
+  }
+  function handleZoomIn() {
+    lockBaselineBeforeManualCamera();
+    spatial.pauseFollow();
+    adapter().zoomIn();
+  }
+  function handleZoomOut() {
+    lockBaselineBeforeManualCamera();
+    spatial.pauseFollow();
+    adapter().zoomOut();
+  }
+  function handleResetCamera() {
+    userAdjustedCamera = false;
+    setBaselineCamera(null);
+    spatial.pauseFollow();
+    adapter().resetCamera();
+  }
+  function handleCanvasMount(canvas) {
+    if (canvas && !canvas.__oasis7ManualCameraFlagBound) {
+      canvas.__oasis7ManualCameraFlagBound = true;
+      canvas.addEventListener("wheel", lockBaselineBeforeManualCamera, { passive: true });
+      canvas.addEventListener("pointerdown", lockBaselineBeforeManualCamera, { passive: true });
+    }
+    runtimeController.onCanvasMount(canvas);
   }
   onMount(() => runtimeController.mountRuntimeLifecycle(onCleanup));
   if (props.onAdmissionSurface) {
@@ -1079,9 +997,11 @@ export function PixelWorldHost(props) {
         <PixelWorldFocusHud
           locale={locale}
           renderState={renderState}
+          commandOpen={commandDrawerOpen}
+          diagnosticsOpen={diagnosticsDrawerOpen}
           onExit={focusController.exitFocusMode}
-          onOpenCommand={focusController.openCommandDrawer}
-          onOpenDiagnostics={focusController.openDiagnosticsDrawer}
+          onOpenCommand={focusController.toggleCommandDrawer}
+          onOpenDiagnostics={focusController.toggleDiagnosticsDrawer}
           onToggleMaximized={toggleMaximized}
           maximized={maximized}
         />
@@ -1106,6 +1026,10 @@ export function PixelWorldHost(props) {
           rendererStatus={rendererStatus}
           rendererProjection={() => runtimeSource() === 'wasm_bindgen_runtime' && cameraState() !== null}
           cameraState={cameraState}
+          cameraModified={cameraModified}
+          onZoomIn={handleZoomIn}
+          onZoomOut={handleZoomOut}
+          onResetCamera={handleResetCamera}
           renderInput={renderInput}
           renderState={renderState}
           selection={selectedEntity}
@@ -1118,7 +1042,7 @@ export function PixelWorldHost(props) {
           hoveredHotspot={hoveredHotspot}
           onFatal={(message) => adapter().simulateFatal(message)}
           onInspectSelection={() => focusMode() ? focusController.openCommandDrawer() : focusViewerPanel("viewer-details-panel")}
-          onCanvasMount={runtimeController.onCanvasMount}
+          onCanvasMount={handleCanvasMount}
         />
       </Show>
       <Show when={!renderState()}>
@@ -1160,7 +1084,22 @@ export function PixelWorldHost(props) {
             }
           }}
         >
-          <summary>{tr(locale(), "命令与目标", "Command and Target")}</summary>
+          <summary class="pixel-world-focus-drawer__summary">
+            <span>{tr(locale(), "命令与目标", "Command and Target")}</span>
+            <button
+              type="button"
+              class="pixel-world-focus-drawer__close"
+              data-testid="focus-command-drawer-close"
+              aria-label={tr(locale(), "收起命令与目标抽屉", "Close command drawer")}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                focusController.closeCommandDrawer({ returnFocus: true });
+              }}
+            >
+              {tr(locale(), "收起", "Close")}
+            </button>
+          </summary>
           <div class="pixel-world-focus-drawer__body">
             <PixelWorldFocusCommandSurface locale={locale} />
           </div>

@@ -31,6 +31,21 @@ export function createPixelWorldFocusController({
     });
   }
 
+  function closeOpenMoreControls({ returnFocus = false } = {}) {
+    if (typeof document === "undefined") {
+      return false;
+    }
+    const openMore = document.querySelector(".pixel-world-focus-more-controls[open]");
+    if (!openMore) {
+      return false;
+    }
+    openMore.removeAttribute("open");
+    if (returnFocus) {
+      restoreFocus(openMore.querySelector("summary"));
+    }
+    return true;
+  }
+
   function enterFocusMode(event) {
     focusInvoker = rememberInvoker(event);
     setFocusMode(true);
@@ -41,6 +56,7 @@ export function createPixelWorldFocusController({
 
   function exitFocusMode() {
     const invoker = focusInvoker;
+    closeOpenMoreControls();
     setFocusMode(false);
     setCommandDrawerOpen(false);
     setDiagnosticsDrawerOpen(false);
@@ -74,12 +90,31 @@ export function createPixelWorldFocusController({
     setCommandDrawerOpen(false);
   }
 
+  function toggleCommandDrawer(event) {
+    if (commandDrawerOpen()) {
+      closeCommandDrawer({ returnFocus: true });
+      return;
+    }
+    openCommandDrawer(event);
+  }
+
+  function toggleDiagnosticsDrawer(event) {
+    if (diagnosticsDrawerOpen()) {
+      closeDiagnosticsDrawer({ returnFocus: true });
+      return;
+    }
+    openDiagnosticsDrawer(event);
+  }
+
   function handleKeyDown(event) {
     if (event.key !== "Escape" || !focusMode() || event.isComposing || event.keyCode === 229) {
       return;
     }
     event.preventDefault();
     event.stopPropagation();
+    if (closeOpenMoreControls({ returnFocus: true })) {
+      return;
+    }
     if (commandDrawerOpen()) {
       closeCommandDrawer({ returnFocus: true });
       return;
@@ -96,6 +131,8 @@ export function createPixelWorldFocusController({
     exitFocusMode,
     openCommandDrawer,
     openDiagnosticsDrawer,
+    toggleCommandDrawer,
+    toggleDiagnosticsDrawer,
     closeCommandDrawer,
     closeDiagnosticsDrawer,
     handleKeyDown,

@@ -7,7 +7,7 @@ import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
 export function AgentChatOwnerControls(props) {
   return <>
     <StandingPolicyDilemmaSurface core={props.core} agentId={props.agentId} locale={props.locale} />
-    <SafeAlternativePanel core={props.core} />
+    <SafeAlternativePanel core={props.core} locale={props.locale} />
     <CanonicalAgentGoal state={props.core.state} agentId={props.agentId} locale={props.locale} />
   </>;
 }
