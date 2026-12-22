@@ -46,7 +46,7 @@ Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6；本条款作为[跨层
 - 关联追踪规范：[跨层要求与验证映射](cross-layer-requirements-traceability.design.md#global-requirement-trace)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/requirement-trace.py`](../../../scripts/requirement-trace.py)、[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)、[`scripts/tests/requirement-trace.test.py`](../../../scripts/tests/requirement-trace.test.py)
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（含 PR `#10235` 阻断门禁、PR `#10252` 变体对齐、PR `#10456` 零侵入 `reverse --code` 派生反查及 PR `#10549` 三层报表二级陈旧度与近期业务 PR 对账扩展复核）；环境：Hosted Linux CI（`baseline` 文档治理门禁与 `pr-boundary-gate`）及本地 `requirement-trace.test.py` 与 `check-governance-hygiene-three-tier-report.test.py` 契约单测；验收范围：全仓 380 项 `O7-REQ-*` 唯一声明确定性校验、变体引用解析、业务切片 PR 缺失/伪造 ID 阻断及 `reverse --document|--code` 反查（见 `AC-GOV-TRACE-001`）
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@ed25570ee79df6717b38761a66eb19ec591dea3c`（含 PR `#10235` 阻断门禁、PR `#10252` 变体对齐、PR `#10456` 零侵入 `reverse --code` 派生反查、PR `#10549` 二级陈旧度及 PR `#10587` 工程/专业域二层孤儿 `--strict` 门禁复核）；环境：Hosted Linux CI（`baseline` 文档治理门禁与 `pr-boundary-gate`）及本地 `requirement-trace.test.py` 与 `check-governance-hygiene-three-tier-report.test.py` 契约单测；验收范围：全仓 380 项 `O7-REQ-*` 唯一声明确定性校验、变体引用解析、业务切片 PR 缺失/伪造 ID 阻断及 `reverse --document|--code` 反查（见 `AC-GOV-TRACE-001`）
 - 剩余范围：无（新增跨层需求按常规开发流程声明唯一 `Trace ID`）
 
 <a id="ac-gov-trace-001"></a>
