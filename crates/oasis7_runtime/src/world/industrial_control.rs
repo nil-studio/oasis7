@@ -75,25 +75,7 @@ impl World {
         let participant = rev.participants.bindings.values()
             .find(|receipt| receipt.agent_id == agent);
         if let Some(receipt) = participant {
-            let policy=rev.participants.policy.as_ref()?;
-            let identity=self.current_agent_identity_with_revocation_state(rev, agent)?;
-            if !self.state.agents.contains_key(agent) || self.state.is_manufactured_agent(agent)
-                || receipt.world_id != self.chain_resource_manifest.world_id
-                || self.chain_resource_manifest.genesis_ref.as_ref() != Some(&receipt.genesis_digest)
-                || !receipt.identity_namespace.same_authority(&policy.identity_namespace)
-                || !crate::service_admission::participant::namespace_was_authorized_in_state(rev,&receipt.identity_namespace)
-                || identity.owner_binding != receipt.owner_binding || identity.generation != receipt.owner_generation.0
-                || self.state.agent_claims.get(agent).is_some_and(|claim| claim.claim_owner_id != agent || claim.control_source.is_some()) {
-                return None;
-            }
-            if let Some(starter)=self.state.starter_oc_claims.get(agent)
-                && (starter.agent_id != agent || starter.player_id != receipt.owner_binding
-                    || starter.public_key.as_ref() != Some(&receipt.owner_public_key)) {
-                return None;
-            }
-            return Some(ResolvedAgentOwnerV1 {primary_agent_id:agent.into(),player_id:receipt.owner_binding.clone(),
-                public_key:Some(receipt.owner_public_key.clone()),source_id:format!("participant:{}",receipt.business_digest),
-                generation:identity.generation});
+            return self.current_participant_owner(rev, receipt);
         }
         let mut owner = self.state.resolved_agent_owner(agent)?;
         if !self.state.is_manufactured_agent(agent) {
@@ -108,6 +90,50 @@ impl World {
             owner.generation = identity.generation;
         }
         Some(owner)
+    }
+    /// The caller has already selected this receipt from the same registry.
+    /// Reuse the ordinary owner checks without a second linear search by Agent.
+    pub(crate) fn current_participant_owner(
+        &self,
+        rev: &crate::capability_authorization::CapabilityRevocationState,
+        receipt: &oasis7_agent_api::game::GameParticipantReceiptV1,
+    ) -> Option<ResolvedAgentOwnerV1> {
+        let agent = receipt.agent_id.as_str();
+        let policy = rev.participants.policy.as_ref()?;
+        let identity = self.current_agent_identity_with_revocation_state(rev, agent)?;
+        if !self.state.agents.contains_key(agent)
+            || self.state.is_manufactured_agent(agent)
+            || receipt.world_id != self.chain_resource_manifest.world_id
+            || self.chain_resource_manifest.genesis_ref.as_ref() != Some(&receipt.genesis_digest)
+            || !receipt
+                .identity_namespace
+                .same_authority(&policy.identity_namespace)
+            || !crate::service_admission::participant::namespace_was_authorized_in_state(
+                rev,
+                &receipt.identity_namespace,
+            )
+            || identity.owner_binding != receipt.owner_binding
+            || identity.generation != receipt.owner_generation.0
+            || self.state.agent_claims.get(agent).is_some_and(|claim| {
+                claim.claim_owner_id != agent || claim.control_source.is_some()
+            })
+        {
+            return None;
+        }
+        if let Some(starter) = self.state.starter_oc_claims.get(agent)
+            && (starter.agent_id != agent
+                || starter.player_id != receipt.owner_binding
+                || starter.public_key.as_ref() != Some(&receipt.owner_public_key))
+        {
+            return None;
+        }
+        Some(ResolvedAgentOwnerV1 {
+            primary_agent_id: agent.into(),
+            player_id: receipt.owner_binding.clone(),
+            public_key: Some(receipt.owner_public_key.clone()),
+            source_id: format!("participant:{}", receipt.business_digest),
+            generation: identity.generation,
+        })
     }
     pub fn current_agent_identity(&self, agent: &str) -> Option<CapabilityAgentIdentity> {
         self.current_agent_identity_with_revocation_state(&self.capability_revocation_state, agent)

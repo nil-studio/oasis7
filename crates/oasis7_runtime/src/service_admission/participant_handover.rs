@@ -100,6 +100,35 @@ impl<'a> ControlSimulation<'a> {
         })
     }
 
+    /// Compare a proposed manual batch against the pinned participant and
+    /// the latest device grant. The public key must come from the separately
+    /// verified command. Success is only a projection, never permission to
+    /// publish, debit quota, bypass a task fence or skip quote verification.
+    pub fn projected_production_spend(
+        &self,
+        agent: &str,
+        generation: u64,
+        device_public_key: &[u8; 32],
+        grant_id: &str,
+        task_id: &str,
+        batches: u64,
+    ) -> Result<u64, String> {
+        if agent != self.receipt.agent_id {
+            return Err("participant control Agent mismatch".into());
+        }
+        self.row
+            .as_ref()
+            .ok_or("participant control unavailable")?
+            .projected_production_spend(
+                generation,
+                device_fingerprint(device_public_key),
+                grant_id,
+                task_id,
+                batches,
+                self.tick,
+            )
+    }
+
     pub fn apply(&mut self, proof: &ControlProofV1) -> Result<Preview, String> {
         let intent = &proof.signer.request;
         if intent.account_key != self.account_key

@@ -17,6 +17,9 @@ mod transaction_tests;
 #[path = "participant_control_publication_tests.rs"]
 mod publication_tests;
 
+#[path = "participant_write_tests.rs"]
+mod write_tests;
+
 const ISSUER: u8 = 71;
 const OWNER: u8 = 72;
 const B: u8 = 73;

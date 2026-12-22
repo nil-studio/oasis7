@@ -16,6 +16,7 @@ pub mod safe_alternative;
 
 pub mod participant;
 pub mod participant_handover;
+pub mod participant_write;
 
 pub use oasis7_world_state::service_admission::participant_policy;
 

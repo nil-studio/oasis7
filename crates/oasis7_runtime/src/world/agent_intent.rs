@@ -488,6 +488,8 @@ impl World {
             }
         }
 
+        crate::service_admission::participant_write::check_unversioned_agent(self, agent_id)
+            .map_err(invalid_agent_intent)?;
         // An active prior intent is explicitly superseded before the new accepted intent is
         // appended. Terminal dispositions are already closed and can be replaced directly.
         if let Some(previous) = current {

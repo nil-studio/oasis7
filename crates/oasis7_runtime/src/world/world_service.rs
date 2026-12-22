@@ -148,6 +148,7 @@ impl World {
     ) -> Result<serde_json::Value, String> {
         agent_authority::validate_feedback_ack(self, &signed)?;
         let ack = signed.request;
+        crate::service_admission::participant_write::check_unversioned_agent(self, &ack.agent_id)?;
         let record = self
             .runtime_feedback_outbox()
             .map_err(|e| format!("{e:?}"))?
@@ -287,6 +288,9 @@ impl World {
             return Err("canonical cognition causal proposal missing for prior commit".into());
         }
         if !committed {
+            crate::service_admission::participant_write::check_unversioned_agent(
+                self, &intent.request.agent_id,
+            )?;
             let mut context = crate::AgentDecisionCausalContextV1::default();
             if let Some(public) = &intent.causal_proposal {
                 context.expected_consequence = public.expected_consequence.clone();

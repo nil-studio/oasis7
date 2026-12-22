@@ -71,6 +71,67 @@ pub fn consumed_collect_data_nonce(world: &World, bytes: &[u8]) -> Result<bool, 
         .is_some_and(|last| verified.nonce <= *last))
 }
 
+/// Match only *fresh* service writes to the participant they actually act
+/// for. The caller authenticates the original independently. Lookups must
+/// retain their own authorization and cannot use a successful read to write.
+/// The same check runs again after deduplication at canonical execution.
+pub fn check_fresh_participant_write(
+    world: &World,
+    payload: &crate::WorldServicePayloadV1,
+    authenticated_gameplay: impl FnOnce(&World, &[u8]) -> Result<Action, String>,
+) -> Result<(), String> {
+    use crate::WorldServicePayloadV1 as Payload;
+    use oasis7_agent_api::game::{GameExecutorOperationV1, GameNativeDelegationOperationV1};
+    use oasis7_runtime::service_admission::participant_write::{
+        check_unversioned_action, check_unversioned_agent,
+    };
+    if world
+        .capability_revocation_state()
+        .participant_controls
+        .is_empty()
+    {
+        return Ok(());
+    }
+    // These paths grant no control: registration checks its own permanent
+    // binding, and signed stops and revocations may only remove authority.
+    let agent = match payload {
+        Payload::GameParticipantRegister { .. } => return Ok(()),
+        Payload::GameStarterClaim(signed) => &signed.request.agent_id,
+        Payload::GameTaskCreate(signed) => &signed.request.agent_id,
+        Payload::GameGoalPublish(signed) => &signed.request.agent_id,
+        Payload::GameExecutorControl(signed) => match &signed.request.operation {
+            GameExecutorOperationV1::Stop => return Ok(()),
+            GameExecutorOperationV1::Bind { .. } => &signed.request.fence.agent_id,
+        },
+        Payload::GameNativeDelegation(signed) => match &signed.request.operation {
+            GameNativeDelegationOperationV1::Revoke { .. } => return Ok(()),
+            GameNativeDelegationOperationV1::Install { .. } => &signed.request.fence.agent_id,
+        },
+        Payload::AgentChat(chat) => &chat.agent_id,
+        Payload::Cognition(signed) => {
+            // Reject a stale actor even before checking its task/authority
+            // relationship to the signed decision's Agent.
+            check_unversioned_action(world, &signed.request.action)?;
+            &signed.request.request.agent_id
+        }
+        Payload::SafeAlternative(signed) => match &signed.request.operation {
+            oasis7_client_api::safe_alternative::SafeAlternativeOperationV1::Read { .. } => {
+                return Ok(());
+            }
+            _ => &signed.request.agent_id,
+        },
+        Payload::FeedbackAck(signed) => &signed.request.agent_id,
+        Payload::Delegation(signed) if signed.request.revoked => return Ok(()),
+        Payload::Delegation(signed) => &signed.request.agent_id,
+        Payload::Scheduler(signed) => &signed.request.agent_id,
+        Payload::GameplayJson(bytes) => {
+            let action = authenticated_gameplay(world, bytes)?;
+            return check_unversioned_action(world, &action).map_err(str::to_owned);
+        }
+    };
+    check_unversioned_agent(world, agent).map_err(str::to_owned)
+}
+
 pub fn authenticated_action(
     world: &World,
     bytes: &[u8],

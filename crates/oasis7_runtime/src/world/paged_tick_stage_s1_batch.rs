@@ -416,6 +416,18 @@ where
                     + identity.owner_binding.len()
                     + 192) as u64,
             )?;
+            // Check the Agent targeted by this session, not the master key,
+            // which may also be authorized for unrelated participants.
+            if !crate::service_admission::participant_write::unversioned_with_work(
+                self.base.capability_revocation_state(),
+                actor,
+                |n, b| ctx.charge_work(n, b),
+            )? {
+                return Err(denied(
+                    ctx,
+                    crate::service_admission::participant_write::STALE_CONTROL,
+                )?);
+            }
             let mut key = [0u8; 64];
             hex::encode_to_slice(envelope.actor_id, &mut key).expect("fixed owner key");
             if owner.player_id != identity.owner_binding

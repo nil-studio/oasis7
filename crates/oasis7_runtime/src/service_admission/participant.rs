@@ -198,7 +198,9 @@ pub fn validate_registry(world: &World) -> Result<(), String> {
             return Err("participant operation without matching binding".into());
         }
     }
-    // dark: #10349. A valid receipt history alone is never authority.
+    // The unique Agent check above permits direct lookup by the already
+    // authenticated account key, including for imported participants.
+    // A valid receipt history alone is never authority.
     // Reject populated checkpoints until all old writers check the fence.
     let controls = &world.capability_revocation_state().participant_controls;
     if !controls.is_empty() {
@@ -221,7 +223,7 @@ pub fn validate_registry(world: &World) -> Result<(), String> {
                 return Err("participant control identity mismatch".into());
             }
             let owner = world
-                .current_agent_owner(&binding.agent_id)
+                .current_participant_owner(world.capability_revocation_state(), binding)
                 .ok_or("participant control owner missing")?;
             if owner.player_id != binding.owner_binding
                 || owner.generation != binding.owner_generation.0

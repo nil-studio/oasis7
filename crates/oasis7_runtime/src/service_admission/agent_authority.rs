@@ -57,6 +57,9 @@ pub(crate) fn validate_delegation_with_revocation_state(world: &World, rev: &cra
             return Err("delegation generation or nonce did not advance".into());
         }
     }
+    if !change.revoked {
+        super::participant_write::check_in_state(rev, &change.agent_id)?;
+    }
     Ok(())
 }
 
