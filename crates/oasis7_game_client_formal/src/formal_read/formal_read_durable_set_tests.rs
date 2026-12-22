@@ -154,7 +154,7 @@ fn healthy_durable_set_read_replays_dual_activation_and_first_normal_from_fixed_
             step.clone(),
         ))])
         .unwrap();
-    assert!(reader.checkpoint().is_err());
+    assert_formal_read_durable_set_err(&reader.checkpoint(), "reader.checkpoint()");
     assert_eq!(reader.current.authority().definition().epoch, 2);
     assert_eq!(reader.current.head().head().position, 2);
     let first = normal_execution_proof_with_signers(
@@ -165,7 +165,10 @@ fn healthy_durable_set_read_replays_dual_activation_and_first_normal_from_fixed_
         &h(76),
         [4, 5, 12],
     );
-    assert!(verify_formal_qualified(&first, &old, Some(reader.current.head()), None).is_err());
+    assert_formal_read_durable_set_err(
+        &verify_formal_qualified(&first, &old, Some(reader.current.head()), None),
+        "verify_formal_qualified(&first, &old, Some(reader.current.head()), None)",
+    );
     reader
         .replay_history_steps(&[FormalReadStepV1::Commit(Box::new(first))])
         .unwrap();
@@ -188,14 +191,14 @@ fn healthy_durable_set_read_replays_dual_activation_and_first_normal_from_fixed_
         panic!("expected activation")
     };
     activation.new_installs[1].body.independent_closure_root = h(200);
-    assert!(
-        FormalReadVerifier::from_fixed_checkpoint_v2(
+    assert_formal_read_durable_set_err(
+        &FormalReadVerifier::from_fixed_checkpoint_v2(
             &trust,
             &corrupt,
             &corrupt.digest().unwrap(),
-            &origin_digest
-        )
-        .is_err()
+            &origin_digest,
+        ),
+        "FormalReadVerifier::from_fixed_checkpoint_v2( &trust, &corrupt, &corrupt",
     );
 }
 
@@ -203,13 +206,13 @@ fn healthy_durable_set_read_replays_dual_activation_and_first_normal_from_fixed_
 fn healthy_durable_set_read_rejects_missing_boundary_predecessor_or_dual_install() {
     let (_, trust, origin, proof, step) = fixture();
     let mut reader = FormalReadVerifier::new(&trust, origin.clone()).unwrap();
-    assert!(
-        reader
+    assert_formal_read_durable_set_err(
+        &reader
             .clone()
             .replay_history_steps(&[FormalReadStepV1::DurableSetActivation(Box::new(
-                step.clone()
-            ))])
-            .is_err()
+                step.clone(),
+            ))]),
+        "reader .clone() .replay_history_steps(&[FormalReadStepV1::DurableSetActi",
     );
     reader
         .replay_history_steps(&[FormalReadStepV1::Commit(Box::new(proof))])
@@ -217,11 +220,11 @@ fn healthy_durable_set_read_rejects_missing_boundary_predecessor_or_dual_install
     let before = reader.replay_cursor().unwrap();
     let mut corrupt = step.clone();
     corrupt.new_installs[1] = corrupt.new_installs[0].clone();
-    assert!(
-        reader
+    assert_formal_read_durable_set_err(
+        &reader
             .clone()
-            .replay_history_steps(&[FormalReadStepV1::DurableSetActivation(Box::new(corrupt))])
-            .is_err()
+            .replay_history_steps(&[FormalReadStepV1::DurableSetActivation(Box::new(corrupt))]),
+        "reader .clone() .replay_history_steps(&[FormalReadStepV1::DurableSetActi",
     );
     let mut divergent = step.clone();
     let body = &mut divergent.new_installs[1].body;
@@ -232,11 +235,11 @@ fn healthy_durable_set_read_rejects_missing_boundary_predecessor_or_dual_install
     );
     divergent.new_installs[1].provider_signature_hex =
         sign(durable_set_install_provider_signing_bytes(body).unwrap(), 3);
-    assert!(
-        reader
+    assert_formal_read_durable_set_err(
+        &reader
             .clone()
-            .replay_history_steps(&[FormalReadStepV1::DurableSetActivation(Box::new(divergent))])
-            .is_err()
+            .replay_history_steps(&[FormalReadStepV1::DurableSetActivation(Box::new(divergent))]),
+        "reader .clone() .replay_history_steps(&[FormalReadStepV1::DurableSetActi",
     );
     let mut missing = reader.clone();
     missing.history.remove(&origin.head().record().position);
@@ -318,4 +321,18 @@ fn healthy_durable_set_read_retains_original_result_after_epoch_change_without_o
         .unwrap();
     assert_eq!(restored.commit().record(), origin.head().record());
     assert_eq!(before, reader.replay_cursor().unwrap());
+}
+
+#[allow(dead_code)]
+fn assert_formal_read_durable_set_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal read durable set rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

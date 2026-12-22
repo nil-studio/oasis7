@@ -183,39 +183,39 @@ fn prompt_control_enhanced_auth_binds_epochs_and_operation_identity() {
 
     let mut tampered = request.clone();
     tampered.request_id = Some("request-b".to_string());
-    assert!(
-        verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &tampered, &proof)
-            .is_err()
+    assert_viewer_auth_err(
+        &verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &tampered, &proof),
+        "verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &",
     );
     tampered = request.clone();
     tampered.session_epoch = Some(5);
-    assert!(
-        verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &tampered, &proof)
-            .is_err()
+    assert_viewer_auth_err(
+        &verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &tampered, &proof),
+        "verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &",
     );
     tampered = request.clone();
     tampered.binding_epoch = Some(10);
-    assert!(
-        verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &tampered, &proof)
-            .is_err()
+    assert_viewer_auth_err(
+        &verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &tampered, &proof),
+        "verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &",
     );
     tampered = request.clone();
     tampered.expected_authority_epoch = Some("authority-b".to_string());
-    assert!(
-        verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &tampered, &proof)
-            .is_err()
+    assert_viewer_auth_err(
+        &verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &tampered, &proof),
+        "verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &",
     );
     tampered = request.clone();
     tampered.expected_version = Some(4);
-    assert!(
-        verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &tampered, &proof)
-            .is_err()
+    assert_viewer_auth_err(
+        &verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &tampered, &proof),
+        "verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &",
     );
     tampered = request.clone();
     tampered.updated_by = Some("player-b".to_string());
-    assert!(
-        verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &tampered, &proof)
-            .is_err()
+    assert_viewer_auth_err(
+        &verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &tampered, &proof),
+        "verify_prompt_control_apply_auth_proof(PromptControlAuthIntent::Apply, &",
     );
 
     let identity_a = normalize_prompt_control_operation_identity(
@@ -695,5 +695,19 @@ fn hosted_session_register_rejects_arbitrary_self_signed_hosted_player_claim() {
     assert!(
         error.contains("registration grant"),
         "unexpected error: {error}"
+    );
+}
+
+#[allow(dead_code)]
+fn assert_viewer_auth_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected viewer auth validation rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
     );
 }
