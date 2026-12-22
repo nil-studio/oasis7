@@ -166,7 +166,7 @@ pub(crate) fn process_input_event(runtime: &mut BevyRuntimeState, event: InputEv
     }
 }
 
-fn sync_external_state(mut runtime: ResMut<BevyRuntimeState>) {
+pub(crate) fn sync_external_state(mut runtime: ResMut<BevyRuntimeState>) {
     runtime.reactive_scheduling = true;
     let snapshot = shared_snapshot(runtime.render_version);
     let SharedSnapshot {

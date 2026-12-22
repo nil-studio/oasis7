@@ -382,6 +382,24 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       () => document.removeEventListener("visibilitychange", onVisibilityChange),
       () => mediaQuery?.removeEventListener?.("change", onMotionChange),
     ];
+    let lastResizeSignature = (() => {
+      const rect = canvas.getBoundingClientRect?.();
+      return `${rect?.width ?? 0}x${rect?.height ?? 0}@${globalThis.devicePixelRatio ?? 1}`;
+    })();
+    const onResize = () => {
+      const rect = canvas.getBoundingClientRect?.();
+      const nextSignature = `${rect?.width ?? 0}x${rect?.height ?? 0}@${globalThis.devicePixelRatio ?? 1}`;
+      if (nextSignature === lastResizeSignature) return;
+      lastResizeSignature = nextSignature;
+      syncRuntime();
+    };
+    globalThis.addEventListener?.("resize", onResize);
+    disposers.push(() => globalThis.removeEventListener?.("resize", onResize));
+    if (globalThis.ResizeObserver) {
+      const resizeObserver = new ResizeObserver(onResize);
+      resizeObserver.observe(canvas);
+      disposers.push(() => resizeObserver.disconnect());
+    }
     if (globalThis.IntersectionObserver) {
       visibilityObserver = new IntersectionObserver((entries) => {
         canvasVisible = entries.some((entry) => entry.isIntersecting);

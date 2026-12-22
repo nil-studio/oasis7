@@ -9,7 +9,7 @@ thread_local! {
     static ACTIVE_LAYOUT: std::cell::Cell<Option<PixelLayout>> = const { std::cell::Cell::new(None) };
 }
 
-fn desired_frame(css: DVec2, dpr: f64) -> Option<UVec2> {
+pub(crate) fn desired_frame(css: DVec2, dpr: f64) -> Option<UVec2> {
     if !css.is_finite() || css.min_element() <= 0. || !dpr.is_finite() || dpr <= 0. {
         return None;
     }
