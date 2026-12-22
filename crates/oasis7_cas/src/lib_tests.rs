@@ -1060,3 +1060,72 @@ fn cas_get_range_invalidates_cached_compressed_entry_when_blob_file_changes() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cas_get_fails_closed_and_bounds_expansion_on_corrupt_or_oversized_compressed_blob() {
+    let dir = temp_dir("cas-get-bounded-fail-closed");
+    let store = LocalCasStore::new(&dir);
+    let declared_raw = vec![b'q'; 32];
+    let hash = store.hash_hex(&declared_raw);
+    store.ensure_dirs().expect("ensure cas dirs");
+    let blob_path = store.blob_path(&hash).expect("blob path");
+
+    let oversized_stream =
+        zstd::stream::encode_all(vec![0u8; 2 * 1024 * 1024].as_slice(), 3).expect("encode bomb");
+    let mut forged = COMPRESSED_BLOB_MAGIC.to_vec();
+    forged.extend_from_slice(&(32u64).to_le_bytes());
+    forged.extend_from_slice(hash.as_bytes());
+    forged.extend_from_slice(&oversized_stream);
+    fs::write(&blob_path, &forged).expect("write forged bomb");
+
+    match store
+        .get(&hash)
+        .expect_err("oversized stream must fail closed")
+    {
+        WorldError::DistributedValidationFailed { reason } => {
+            assert!(
+                reason.contains("expected=32, actual=33"),
+                "unexpected mismatch reason: {reason}"
+            );
+        }
+        other => panic!("unexpected error variant: {other:?}"),
+    }
+
+    let mut corrupt = COMPRESSED_BLOB_MAGIC.to_vec();
+    corrupt.extend_from_slice(&(32u64).to_le_bytes());
+    corrupt.extend_from_slice(hash.as_bytes());
+    corrupt.extend_from_slice(b"not-valid-zstd-frame");
+    fs::write(&blob_path, &corrupt).expect("write corrupt compressed stream");
+    assert!(matches!(
+        store.get(&hash),
+        Err(WorldError::DistributedValidationFailed { .. })
+    ));
+    let quarantined = store
+        .restore_verified_blob(&hash, &declared_raw)
+        .expect("restore corrupt compressed blob")
+        .expect("quarantined path");
+    assert_eq!(fs::read(quarantined).expect("quarantined bytes"), corrupt);
+    assert_eq!(store.get_verified(&hash).expect("restored"), declared_raw);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cas_get_range_reads_long_raw_blob_starting_with_compressed_magic() {
+    let dir = temp_dir("cas-raw-magic-range");
+    let store = LocalCasStore::new(&dir);
+    let mut raw = COMPRESSED_BLOB_MAGIC.to_vec();
+    raw.extend_from_slice(&(0..120u8).collect::<Vec<u8>>());
+    assert!(raw.len() > COMPRESSED_BLOB_HEADER_LEN);
+    let hash = store.put_bytes(&raw).expect("put raw magic-prefixed blob");
+
+    assert_eq!(
+        store.get_range(&hash, 0, 24).expect("prefix range"),
+        (raw[..24].to_vec(), false)
+    );
+    assert_eq!(
+        store.get_range(&hash, 80, 64).expect("tail range"),
+        (raw[80..].to_vec(), true)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

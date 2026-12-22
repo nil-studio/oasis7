@@ -9,7 +9,6 @@ use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use zstd::stream::decode_all as zstd_decode_all;
 const BLOBS_DIR: &str = "blobs";
 const PINS_FILE: &str = "pins.json";
 const PIN_SCOPES_DIR: &str = "pin_scopes";
@@ -166,7 +165,7 @@ impl BlobStore for LocalCasStore {
             });
         }
         let disk_bytes = fs::read(path)?;
-        Ok(self.decode_blob_from_disk(content_hash, disk_bytes))
+        self.decode_blob_from_disk(content_hash, disk_bytes)
     }
 
     fn has(&self, content_hash: &str) -> Result<bool, WorldError> {
