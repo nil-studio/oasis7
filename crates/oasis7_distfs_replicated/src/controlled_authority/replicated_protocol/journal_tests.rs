@@ -77,7 +77,7 @@ fn archive_exceeds_previous_entry_and_byte_caps_and_preserves_old_identity() {
     let mut changed = proposal("archive-0", &minimum);
     changed.body.record.after_state_root = "d".repeat(64);
     changed = crypto::sign_proposal(changed.body, &key(1)).unwrap();
-    assert!(reopened.prepare(&changed).is_err());
+    assert_replicated_journal_err(&reopened.prepare(&changed), "reopened.prepare(&changed)");
     reopened
         .prepare(&proposal("after-archive", &minimum))
         .unwrap();
@@ -103,9 +103,9 @@ fn journal_rejects_corruption_and_committed_partial_frame_but_ignores_temp() {
     let mut changed: serde_json::Value = serde_json::from_slice(&original).unwrap();
     changed["digest"] = "0".repeat(64).into();
     std::fs::write(&frame, serde_json::to_vec(&changed).unwrap()).unwrap();
-    assert!(storage::read(&path).is_err());
+    assert_replicated_journal_err(&storage::read(&path), "storage::read(&path)");
     std::fs::write(&frame, &original[..original.len() / 2]).unwrap();
-    assert!(storage::read(&path).is_err());
+    assert_replicated_journal_err(&storage::read(&path), "storage::read(&path)");
     std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
@@ -175,7 +175,7 @@ fn sealed_checkpoint_corruption_and_permissions_are_checked() {
         );
     }
     std::fs::write(segment.join("checkpoint.json"), br#"[64,"corrupt"]"#).unwrap();
-    assert!(storage::read(&path).is_err());
+    assert_replicated_journal_err(&storage::read(&path), "storage::read(&path)");
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -245,27 +245,27 @@ fn interrupted_restore_resumes_only_matching_qualified_prefix() {
     assert_eq!(prefix.head().position, 2);
     drop(prefix);
     // A shorter/different archive cannot overwrite the durable prefix.
-    assert!(
-        FileEndpoint::restore(
+    assert_replicated_journal_err(
+        &FileEndpoint::restore(
             &path,
             trust(),
             EndpointRole::Primary,
             key(2),
             &genesis,
-            &evidence[..1]
-        )
-        .is_err()
+            &evidence[..1],
+        ),
+        "FileEndpoint::restore( &path, trust(), EndpointRole::Primary, key(2),...",
     );
-    assert!(
-        FileEndpoint::restore(
+    assert_replicated_journal_err(
+        &FileEndpoint::restore(
             &path,
             trust(),
             EndpointRole::Primary,
             key(2),
             &genesis,
-            &history(3, true)
-        )
-        .is_err()
+            &history(3, true),
+        ),
+        "FileEndpoint::restore( &path, trust(), EndpointRole::Primary, key(2),...",
     );
     let minimum = crypto::verify_evidence(
         &evidence[2],
@@ -301,4 +301,20 @@ fn interrupted_restore_resumes_only_matching_qualified_prefix() {
         .unwrap(),
     );
     std::fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_replicated_journal_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

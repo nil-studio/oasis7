@@ -160,41 +160,39 @@ fn normal_owner_rejects_foreign_core_pool_genesis_and_cancelled_context() {
     )
     .unwrap();
     let other = FormalBoundedWorkV1::new(1000, 1 << 20).unwrap();
-    assert!(
-        owner
-            .validate_context(&mut FormalBoundedContextV1::new(&memory, &other, &mut stop))
-            .is_err()
+    assert_proof_bounded_err(
+        &owner.validate_context(&mut FormalBoundedContextV1::new(&memory, &other, &mut stop)),
+        "owner .validate_context(&mut FormalBoundedContextV1::new(&memory, &ot...",
     );
     let foreign = MemoryBudget::new(1 << 20, 0).unwrap();
-    assert!(
-        owner
-            .validate_context(&mut FormalBoundedContextV1::new(&foreign, &work, &mut stop))
-            .is_err()
+    assert_proof_bounded_err(
+        &owner.validate_context(&mut FormalBoundedContextV1::new(&foreign, &work, &mut stop)),
+        "owner .validate_context(&mut FormalBoundedContextV1::new(&foreign, &w...",
     );
     drop(owner);
     assert_eq!(memory.used(), 0);
-    assert!(
-        verify_normal_qualified_bounded(
+    assert_proof_bounded_err(
+        &verify_normal_qualified_bounded(
             &s.proof,
             &s.authority,
             &s.commit,
-            &mut FormalBoundedContextV1::new(&memory, &work, &mut stop)
-        )
-        .is_err()
+            &mut FormalBoundedContextV1::new(&memory, &work, &mut stop),
+        ),
+        "verify_normal_qualified_bounded( &s.proof, &s.authority, &s.commit, &...",
     );
     let mut calls = 0;
     let mut cancel = || {
         calls += 1;
         true
     };
-    assert!(
-        verify_normal_qualified_bounded(
+    assert_proof_bounded_err(
+        &verify_normal_qualified_bounded(
             &p,
             &s.authority,
             &s.commit,
-            &mut FormalBoundedContextV1::new(&memory, &work, &mut cancel)
-        )
-        .is_err()
+            &mut FormalBoundedContextV1::new(&memory, &work, &mut cancel),
+        ),
+        "verify_normal_qualified_bounded( &p, &s.authority, &s.commit, &mut Fo...",
     );
     assert_eq!(calls, 1);
     assert_eq!(memory.used(), 0);
@@ -236,17 +234,31 @@ fn actual_candidate_context_retains_full_authority_and_rejects_foreign_context()
     assert_eq!(owner.value().branch(), FormalCompletionBranchV1::Normal);
     assert!(memory.used() > 0);
     let other = FormalBoundedWorkV1::new(100, 1 << 20).unwrap();
-    assert!(
-        owner
-            .validate_context(&mut FormalBoundedContextV1::new(&memory, &other, &mut stop))
-            .is_err()
+    assert_proof_bounded_err(
+        &owner.validate_context(&mut FormalBoundedContextV1::new(&memory, &other, &mut stop)),
+        "owner .validate_context(&mut FormalBoundedContextV1::new(&memory, &ot...",
     );
     let foreign = MemoryBudget::new(1 << 20, 0).unwrap();
-    assert!(
-        owner
-            .validate_context(&mut FormalBoundedContextV1::new(&foreign, &work, &mut stop))
-            .is_err()
+    assert_proof_bounded_err(
+        &owner.validate_context(&mut FormalBoundedContextV1::new(&foreign, &work, &mut stop)),
+        "owner .validate_context(&mut FormalBoundedContextV1::new(&foreign, &w...",
     );
     drop(owner);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_proof_bounded_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

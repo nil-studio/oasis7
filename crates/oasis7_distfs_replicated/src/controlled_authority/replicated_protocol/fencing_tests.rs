@@ -71,8 +71,14 @@ fn native_seal_rejects_new_append_clone_and_snapshot_rollback_without_formal_cla
     assert_eq!(receipt.body.highest_complete, head);
     assert_eq!(receipt.body.tail.kind, SealedTailKindV1::Empty);
     assert_eq!(p.seal_epoch("a".repeat(64), 5, &expected).unwrap(), receipt);
-    assert!(p.seal_epoch("b".repeat(64), 5, &expected).is_err());
-    assert!(p.prepare(&proposal("next", &head)).is_err());
+    assert_replicated_fencing_err(
+        &p.seal_epoch("b".repeat(64), 5, &expected),
+        "p.seal_epoch(\"b\".repeat(64), 5, &expected)",
+    );
+    assert_replicated_fencing_err(
+        &p.prepare(&proposal("next", &head)),
+        "p.prepare(&proposal(\"next\", &head))",
+    );
     assert_eq!(
         p.decide_primary(&evidence.proposal, &evidence.replica_prepare)
             .unwrap(),
@@ -94,32 +100,35 @@ fn native_seal_rejects_new_append_clone_and_snapshot_rollback_without_formal_cla
         FencingError::FencingUnproven
     );
     drop((p, r));
-    assert!(
-        FileEndpoint::open(
+    assert_replicated_fencing_err(
+        &FileEndpoint::open(
             root.join("p"),
             trust(),
             EndpointRole::Primary,
             key(2),
-            &head
-        )
-        .is_err()
+            &head,
+        ),
+        "FileEndpoint::open( root.join(\"p\"), trust(), EndpointRole::Primary,...",
     );
     std::fs::write(root.join("p/endpoint-hot-v2.json"), original).unwrap();
-    assert!(
-        FileEndpoint::open_with_fencing(
+    assert_replicated_fencing_err(
+        &FileEndpoint::open_with_fencing(
             root.join("p"),
             trust(),
             EndpointRole::Primary,
             key(2),
             &head,
             instance.clone(),
-            provider.clone()
-        )
-        .is_err()
+            provider.clone(),
+        ),
+        "FileEndpoint::open_with_fencing( root.join(\"p\"), trust(), EndpointR...",
     );
     let copied = root.join("copied");
     std::fs::create_dir(&copied).unwrap();
-    assert!(instance.verify_directory(&copied).is_err());
+    assert_replicated_fencing_err(
+        &instance.verify_directory(&copied),
+        "instance.verify_directory(&copied)",
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 struct FaultProvider {
@@ -198,7 +207,7 @@ fn provider_intent_windows_recover_exact_original_checkpoint_and_request() {
         } else {
             fault.store(mode, Ordering::SeqCst);
         }
-        assert!(endpoint.prepare(&proposed).is_err());
+        assert_replicated_fencing_err(&endpoint.prepare(&proposed), "endpoint.prepare(&proposed)");
         assert!(matches!(
             endpoint.prepare(&proposed),
             Err(ProtocolError::Poisoned)
@@ -219,8 +228,27 @@ fn provider_intent_windows_recover_exact_original_checkpoint_and_request() {
             EndpointStatus::Prepared(Box::new(proposed.clone()))
         );
         endpoint.prepare(&proposed).unwrap();
-        assert!(endpoint.prepare(&proposal("different", &genesis)).is_err());
+        assert_replicated_fencing_err(
+            &endpoint.prepare(&proposal("different", &genesis)),
+            "endpoint.prepare(&proposal(\"different\", &genesis))",
+        );
         drop(endpoint);
         std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+fn assert_replicated_fencing_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }
