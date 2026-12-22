@@ -26,7 +26,7 @@ impl PosNodeEngine {
     }
 
     /// Dark admission for synchronous, borrowed local commit inspection only.
-    /// #8341 tracks admission cutover/retirement. The fee covers the copied Action batch, not metadata or a retaining hook.
+    /// #8598 tracks Stage S1 admission cutover/retirement. The fee covers the copied Action batch, not metadata or a retaining hook.
     #[allow(dead_code)]
     fn inspect_paid_local_actions<T>(
         &self,
