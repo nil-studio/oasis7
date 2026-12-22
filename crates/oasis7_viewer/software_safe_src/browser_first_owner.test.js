@@ -50,7 +50,7 @@ function fixture() {
       const reply = (data, status = 200) => new Response(json({ api_version: 2, ok: status === 200, ...data }), { status });
       if (path === "/session") return reply({ account: { account_id: gateway.account }, authentication: { state: "authenticated" }, csrf_token: "a".repeat(64) });
       if (path === "/entry/discovery") return reply({ schema_revision: 1, world, identity, world_service_public_key: config.servicePublicKey,
-        participant_policy: { policy: { issuer_public_key: config.participantIssuerPublicKey } }, phase_capabilities: { participant_recovery: true } });
+        participant_policy: { policy: { issuer_public_key: config.participantIssuerPublicKey } }, phase_capabilities: { participant_recovery: true, formal_participant_lookup: gateway.formal } });
       if (options.headers["X-Oasis7-CSRF"] !== "a".repeat(64)) throw Error("csrf");
       const body = JSON.parse(options.body);
       calls.push({ path, body });
@@ -59,7 +59,8 @@ function fixture() {
           owner_key_digest: "blake3:" + "e".repeat(64), control_generation: "0" },
         reservation_generation: gateway.status === "unknown" ? gateway.generation : undefined, ...gateway.binding });
       if (path === "/participant/submit") { gateway.original = options.body; throw Error("lost receipt"); }
-      if (path === "/participant/lookup") return reply({}, 409);
+      if (path === "/participant/lookup") return gateway.lookup ? reply(gateway.lookup(body)) : reply({}, 409);
+      if (path === "/participant/owner-view" && !gateway.ownerView) return reply({});
       if (path === "/participant/authorize" && !body.reservation) {
         if (gateway.status !== "bound") return reply({}, 409);
         gateway.recovered = body;
@@ -94,6 +95,49 @@ function fixture() {
 }
 
 describe("opt-in first Owner through the participant gateway", () => {
+  it("looks up a lost formal receipt only after binding, without resending or changing the original", async () => {
+    const { gateway, client, calls, storage } = fixture();
+    gateway.formal = true;
+    gateway.binding = { participant_formal_publication: {
+      anchor: { position: 10, record_id: "a".repeat(64), active_authority_id: "b".repeat(64) },
+      checkpoint_digest: "c".repeat(64), authority_context: "d".repeat(64),
+    } };
+    const formalCodec = { ...codec, validate: (_kind, _request, raw) => raw, verifyGatewayResponse: (domain, request, raw) => {
+      if (domain !== "/v1/world/formal-participant-lookup" || json(JSON.parse(request)) !== json(JSON.parse(raw).bound)) throw Error("wrong domain or request");
+      return json(JSON.parse(raw).world_response);
+    } };
+    const open = async () => (await client({ codec: formalCodec }).open(true)).participant;
+    await expect((await open()).registerParticipant(true)).rejects.toThrow("participant_registration_pending");
+    expect(calls.filter(c => c.path === "/participant/lookup")).toHaveLength(0);
+    gateway.status = "bound";
+    const original = JSON.parse(gateway.original);
+    const key = original.signed_payload.payload.owner.subject_public_key;
+    gateway.lookup = bound => ({ bound, world_response: { formal_profile: { name: "controlled_single_authority", version: 1 },
+      outcome: { status: "committed", receipt: { owner_public_key: key, account_id: accountId, agent_id: "agent" } } } });
+    // This fixture stops after receipt verification, before the owner view.
+    await expect((await open()).continueOriginal(true)).rejects.toThrow();
+    const record = () => [...storage.records.values()].find(row => row.registrationRaw);
+    expect(record().agentId).toBe("agent");
+    const saved = record().registrationFormalLookup;
+    await expect((await open()).continueOriginal(true)).rejects.toThrow();
+    const reads = calls.filter(c => c.path === "/participant/lookup").map(c => c.body);
+    expect(reads).toHaveLength(2);
+    expect(reads[0].lookup.original).toEqual(original.signed_payload);
+    expect(reads[1].lookup).toEqual(reads[0].lookup);
+    expect(reads[0].read.request.scope_id).toBe("agent:agent");
+    expect(reads[0].read.request.formal_anchor).toEqual(gateway.binding.participant_formal_publication.anchor);
+    expect(reads[0].read.request.observation_nonce).not.toBe(reads[1].read.request.observation_nonce);
+    const pub = await webcrypto.subtle.importKey("raw", Buffer.from(key, "hex"), "Ed25519", false, ["verify"]);
+    expect(await webcrypto.subtle.verify("Ed25519", pub, Buffer.from(reads[0].read.signature_hex, "hex"),
+      codec.signingBytes("/v1/world/view", json(reads[0].read.request)))).toBe(true);
+    expect(record().registrationFormalLookup).toBe(saved);
+    gateway.binding.participant_formal_publication.anchor.position = 2 ** 53;
+    await expect((await open()).continueOriginal(true)).rejects.toThrow("participant_proof_invalid");
+    gateway.formal = false;
+    await expect((await open()).continueOriginal(true)).rejects.toThrow("participant_discovery_mismatch");
+    expect(calls.filter(c => c.path === "/participant/submit")).toHaveLength(1);
+    expect(calls.filter(c => c.path === "/participant/lookup")).toHaveLength(2);
+  });
   it("only generates an Owner after receipt and retries reserve loss on the same applicant", async () => {
     const { gateway, client, storage } = fixture();
     expect((await client().read()).state.status).toBe("unknown");
@@ -287,4 +331,42 @@ it("rechecks the displayed application under lock before allocating an Owner", a
   const { operation } = await entry.openObserved(true, next);
   expect(operation).toBe(gateway.operation);
   expect(operation).not.toBe(reserved.local.operation);
+});
+
+it("upgrades a legacy receipt atomically only for the same verified registration", async () => {
+  const { gateway, client, calls, storage } = fixture();
+  const witness = { ...codec, validate: (_kind, _request, raw) => raw, verifyGatewayResponse(domain, request, raw) {
+    const response = JSON.parse(raw);
+    if (response.path !== domain || json(response.bound) !== json(JSON.parse(request))) throw Error("verification");
+    return json(response.world_response);
+  } };
+  const open = async () => (await client({ codec: witness }).open(true)).participant;
+  await expect((await open()).registerParticipant(true)).rejects.toThrow();
+  gateway.status = "bound";
+  const key = JSON.parse(gateway.original).signed_payload.payload.owner.subject_public_key;
+  let agent = "agent";
+  gateway.lookup = bound => ({ bound, path: gateway.formal ? "/v1/world/formal-participant-lookup" : "/v1/world/lookup",
+    world_response: { formal_profile: gateway.formal ? { name: "controlled_single_authority", version: 1 } : undefined,
+      outcome: { status: "committed", receipt: { owner_public_key: key, account_id: accountId, agent_id: agent } } } });
+  const inspect = async () => (await open()).inspect().catch(error => error.code);
+  await inspect();
+  const record = () => [...storage.records.values()].find(row => row.registrationRaw);
+  const legacy = record().registrationTerminalReply;
+  expect(JSON.parse(legacy).path).toBe("/v1/world/lookup");
+  gateway.formal = true;
+  gateway.anchor = { position: 3, record_id: "0".repeat(64), active_authority_id: "1".repeat(64) };
+  gateway.binding = { participant_formal_publication: {
+    anchor: gateway.anchor, checkpoint_digest: "2".repeat(64), authority_context: "3".repeat(64) } };
+  agent = "other";
+  expect(await inspect()).toBe("participant_original_conflict");
+  expect(record().registrationTerminalReply).toBe(legacy);
+  expect(record().registrationFormalLookup).toBeUndefined();
+  agent = "agent";
+  await inspect();
+  const promoted = record().registrationTerminalReply;
+  expect(JSON.parse(promoted).path).toBe("/v1/world/formal-participant-lookup");
+  expect(JSON.parse(record().registrationFormalLookup).lookup.original).toEqual(JSON.parse(gateway.original).signed_payload);
+  await expect((await open()).continueOriginal(true)).rejects.toThrow("participant_binding_required");
+  expect(record().registrationTerminalReply).toBe(promoted);
+  expect(calls.filter(c => c.path === "/participant/submit")).toHaveLength(1);
 });
