@@ -157,7 +157,7 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertLess(job.index('--prepare-wear'), job.index('OASIS7_BENCH_BUILD_PIN="$pin"'))
         self.assertLess(job.index('build pin mismatch'), job.index('sudo systemd-run'))
         self.assertNotIn('--setenv=OASIS7_BENCH_BUILD_', job)
-        self.assertIn('if [[ "$name" == candidate* ]]; then opts+=("$warm")', job)
+        self.assertIn('if [[ "${name#floor-}" == candidate* ]]; then opts+=("$warm")', job)
         step = job.split('Verify build-pinned AOT coverage')[1]
         code = textwrap.dedent(step.split("python3 - <<'PY'")[1].split('          PY')[0])
         compile(code, "worker-aot", "exec")
@@ -174,6 +174,49 @@ class RulePlanShortTests(unittest.TestCase):
                 check(bad, True)
         with self.assertRaises(ValueError):
             check(tick(1, 0), False)
+
+    def test_zero_floor_only_changes_the_disposable_host_in_a_balanced_matrix(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[compare-rule-plan-host]')", job)
+        self.assertIn('if [[ "$HOST_FLOOR" == true && "$AOT_WORKER" != true ]]', job)
+        self.assertIn("if: env.HOST_FLOOR == 'true'", job)
+        self.assertIn('git checkout-index --all --prefix="$probe/"', job)
+        self.assertIn('if [[ "$name" == floor-* ]]; then binary="$floor"; fi', job)
+        self.assertIn('sha256sum -c "$out/floor-sources.sha256"', job)
+        self.assertIn('sha256sum -c "$out/floor.sha256"', job)
+        step = job.split('Build the disposable read-only floor probe')[1]
+        code = textwrap.dedent(step.split("""python3 - "$probe/$src" <<'PY'""")[1].split('          PY')[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / 'memory_budget.rs'
+            source = ROOT / 'crates/oasis7_proto/src/memory_budget.rs'
+            original = source.read_bytes() if source.is_file() else b'drift'
+            copy.write_bytes(original)
+            command = [sys.executable, '-c', code, str(copy)]
+            # A later unrelated budget edit must disable only this opt-in experiment.
+            if hashlib.sha256(original).hexdigest() in code:
+                self.assertEqual(subprocess.run(command, capture_output=True).returncode, 0)
+                self.assertIn(b'if used > admission_limit', copy.read_bytes())
+                self.assertNotIn(b'fetch_sub(0, Ordering::AcqRel)', copy.read_bytes())
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+        block = job[job.index('            warm='):].split('            sha256sum -c "$out/binaries.sha256"')[0]
+        mock = """
+            set -eu
+            candidate=original
+            RUNNER_TEMP=/tmp
+            out=unused
+            measure() { echo "$1" "$2" "${@:5}"; }
+            sha256sum() { :; }
+        """
+        for enabled in ('true', 'false'):
+            result = subprocess.run(['bash', '-c', mock + block], text=True, capture_output=True,
+                                    env={**os.environ, 'HOST_FLOOR': enabled}, check=True)
+            arms = ['base', 'floor-base', 'candidate', 'floor-candidate'] if enabled == 'true' else ['base', 'candidate']
+            order = [a+'1' for a in arms] + [a+'2' for a in reversed(arms)]
+            plain = [line.split() for line in result.stdout.splitlines() if 'NO_HOST_TRACE' in line]
+            self.assertEqual([row[0] for row in plain], order)
+            for name, binary, *flags in plain:
+                self.assertEqual(binary == 'original', not name.startswith('floor-'))
+                self.assertEqual('--setenv=OASIS7_BENCH_WEAR_AOT=1' in flags, 'candidate' in name)
 
     def test_rule_plan_control_requires_extra_opt_in_and_uses_the_same_worker(self):
         raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()
@@ -199,9 +242,9 @@ class RulePlanShortTests(unittest.TestCase):
             root = Path(tmp)
             summary = root / 'step.md'
 
-            def run():
+            def run(host='false'):
                 return subprocess.run([sys.executable, '-c', code], cwd=root, capture_output=True,
-                                      env={**os.environ, 'GITHUB_STEP_SUMMARY': str(summary)}, text=True)
+                                      env={**os.environ, 'HOST_FLOOR': host, 'GITHUB_STEP_SUMMARY': str(summary)}, text=True)
 
             for name in ('base', 'measurements', 'base1', 'base2', 'candidate1', 'candidate2'):
                 cases = []
@@ -251,6 +294,20 @@ class RulePlanShortTests(unittest.TestCase):
             self.assertIn('wasm_1mod p99 regression', report)
             self.assertIn('wasm_1mod throughput fell', report)
             self.assertEqual(result.stdout.count('::warning::'), 4)
+            self.assertNotEqual(run('true').returncode, 0)
+            for source in ('base', 'measurements', 'base1', 'base2', 'candidate1', 'candidate2'):
+                target = 'aot' if source == 'measurements' else source
+                (root / f'floor-{target}.json').write_bytes((root / f'{source}.json').read_bytes())
+            paired = run('true')
+            self.assertEqual(paired.returncode, 0, paired.stderr)
+            full = (root / 'paired.md').read_text()
+            self.assertEqual(full.count('original → read-only zero floor'), 2)
+            self.assertIn('advancing 256 wasm_1mod | 128 | 95.000 → 95.000', full)
+            drift = root / 'floor-aot.json'
+            data = json.loads(drift.read_text())
+            data['scenarios'][1]['host_ticks'][0]['evidence_digest'][0] = 0
+            drift.write_text(json.dumps(data))
+            self.assertNotEqual(run('true').returncode, 0)
             # One reversed pair still needs a warning even when the pooled p95 meets the target.
             cases[1]['wear_progress']['end_to_end_ns'][-4] = 180_000_000
             path.write_text(json.dumps(dict(environment={}, scenarios=cases)))
