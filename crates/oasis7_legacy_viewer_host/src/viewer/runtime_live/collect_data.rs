@@ -54,7 +54,7 @@ impl ViewerRuntimeLiveServer {
         &mut self,
         command: CollectDataCommand,
     ) -> Result<CollectDataResult, GameplayActionError> {
-        if self.config.world_service.is_some()
+        if self.config.uses_world_service()
             && let CollectDataCommand::Submit { request } = &command
         {
             let auth = request.auth.as_ref().ok_or_else(|| GameplayActionError {
@@ -79,12 +79,7 @@ impl ViewerRuntimeLiveServer {
                     action_id: Some("collect_data".into()),
                     target_agent_id: None,
                 })?;
-            let (runtime_action_id, consensus_action_payload_hash, submission_status) =
-                self.submit_world_service_gameplay(&command)?;
-            if runtime_action_id != 0 {
-                self.runtime_action_players
-                    .insert(runtime_action_id, verified.player_id.clone());
-            }
+            let submission = self.submit_world_service_gameplay(&command)?;
             let target_agent_id = self
                 .collect_data_quote_state()
                 .ok()
@@ -98,16 +93,12 @@ impl ViewerRuntimeLiveServer {
                 })
                 .unwrap_or_default()
                 .to_owned();
-            return Ok(CollectDataResult::Submit(GameplayActionAck {
-                submission_status: Some(submission_status.into()),
-                consensus_action_payload_hash,
-                action_id: "collect_data".into(),
+            return Ok(CollectDataResult::Submit(submission.into_ack(
+                self,
+                verified.player_id,
+                "collect_data".into(),
                 target_agent_id,
-                player_id: verified.player_id,
-                runtime_action_id,
-                accepted_at_tick: self.world.state().time,
-                message: Some("received by world service; await committed outcome".into()),
-            }));
+            )));
         }
         let (verified, collector_agent_id) = self.authorize_collect_data(&command)?;
         let request = match &command {
@@ -145,24 +136,6 @@ impl ViewerRuntimeLiveServer {
                         action_id: Some("collect_data".to_string()),
                         target_agent_id: Some(collector_agent_id),
                     });
-                }
-                if self.config.uses_world_service() {
-                    let (runtime_action_id, consensus_action_payload_hash, submission_status) =
-                        self.submit_world_service_gameplay(&command)?;
-                    if runtime_action_id != 0 {
-                        self.runtime_action_players
-                            .insert(runtime_action_id, verified.player_id.clone());
-                    }
-                    return Ok(CollectDataResult::Submit(GameplayActionAck {
-                        submission_status: Some(submission_status.into()),
-                        consensus_action_payload_hash,
-                        action_id: "collect_data".into(),
-                        target_agent_id: collector_agent_id,
-                        player_id: verified.player_id,
-                        runtime_action_id,
-                        accepted_at_tick: self.world.state().time,
-                        message: Some("received by world service; await committed outcome".into()),
-                    }));
                 }
                 let runtime_action_id = self.world.submit_action(RuntimeAction::CollectData {
                     collector_agent_id: collector_agent_id.clone(),

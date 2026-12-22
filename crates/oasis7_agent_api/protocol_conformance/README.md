@@ -7,8 +7,8 @@ Each real GET fixture must match exactly one operation by path, declare its actu
 status, and validate against that status schema, including errors. Contract-only
 mutations remove 400, change path/method, substitute an error schema, and introduce
 an ambiguous path while keeping handler inputs unchanged.
-The fixture authority is the Rust handler test in `oasis7_game_client`
-(`crates/oasis7_game_client/src/game_read_api_protocol_fixtures_tests.rs`); this
+The fixture authority is the Rust handler test in `oasis7_legacy_viewer_host`
+(`crates/oasis7_legacy_viewer_host/src/game_read_api_protocol_fixtures_tests.rs`); this
 independent TypeScript consumer does not generate fixtures from the schema, and
 fixture conformance does not certify live deployment or the full Game API. Its
 independent negative values test canonical and exact u64 bounds, known nested

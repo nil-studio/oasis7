@@ -119,6 +119,7 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
   }
   async function recoverWith(ctx, { existingOnly = false, inspectOnly = false } = {}) {
     let before = await ctx.read();
+    let continuation;
     if (existingOnly) {
       // Continue is narrower than SDK recovery. Never finish a pending
       // registration/revocation, initialize an Outbox, or synthesize an action.
@@ -126,9 +127,15 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
       if (!before.current) requireExisting("session_missing");
       if (!before.outboxInitialized) requireExisting("outbox_uninitialized");
       const existing = await ctx.wait(() => openBrowserOrthogonalOutbox(partition), p => p.close());
-      existing.close();
+      try {
+        if (inspectOnly) {
+          const epoch = String(ctx.metadata(before.current.certificate).epoch);
+          continuation = await ctx.wait(() => existing.continuationStatus(epoch));
+        }
+      } finally { existing.close(); }
     } else before = await finishPending(ctx, before);
     const payload = await ctx.authority(before);
+    if (continuation && decimal(payload.current_tick) < decimal(continuation.serverTick)) fail("outbox tick regression");
     if (!before.current) {
       before = await ctx.update(before, stored => ({ ...stored, lastTick: payload.current_tick }));
       return { before, payload, current: null };
@@ -138,7 +145,7 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
     const session = await ctx.signer(current.key);
     if (session.publicKeyHex !== ctx.metadata(current.certificate).sessionKey) fail("session key mismatch");
     before = await ctx.update(before, stored => ({ ...stored, lastTick: payload.current_tick }));
-    if (inspectOnly) return { before, current, session, payload };
+    if (inspectOnly) return { before, current, session, payload, continuation };
     let createNew = false;
     if (!before.outboxInitialized) {
       if (existingOnly) fail("existing outbox required");
@@ -225,6 +232,25 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
       return { registered: true, epoch: String(ctx.metadata(recovered.current.certificate).epoch), recovery: recovered.recovery };
     }, beforeSend);
   }
+  // Keep the local queue separate from the signed view. A session watermark
+  // cannot acknowledge individual originals. Only explicit Continue reconciles.
+  function inspectResources(agentId, beforeSend) {
+    if (typeof beforeSend !== "function") fail("account guard required");
+    return operation(async ctx => {
+      const { before, current, session, continuation } = await recoverWith(ctx, { existingOnly: true, inspectOnly: true });
+      const signer = new protocol.OrthogonalSigner(partition, current.certificate);
+      try {
+        const n = nonce();
+        const signed = await ctx.wait(() => session.sign(signer.view_signing_bytes(agentId, n)));
+        const request = signer.finish_view(agentId, n, signed);
+        const response = await ctx.wait(() => ctx.call("view", request, current.certificate));
+        const view = JSON.parse(signer.verify_view(request, response));
+        if (decimal(view.commit_tick) < decimal(before.lastTick)) fail("session tick regression");
+        await ctx.update(before, stored => ({ ...stored, lastTick: view.commit_tick }));
+        return { view, continuation };
+      } finally { signer.free(); }
+    }, beforeSend);
+  }
   return Object.freeze({
     register(options) { return register(options); },
     registerFirst(beforeSend) {
@@ -244,23 +270,8 @@ export async function openBrowserDelegatedSession(config, master, options = {}) 
           master, session, ctx.lifecycle));
       }, beforeSend);
     },
-    view(agentId, beforeSend) {
-      if (typeof beforeSend !== "function") fail("account guard required");
-      return operation(async ctx => {
-        const { before, current, session } = await recoverWith(ctx, { existingOnly: true, inspectOnly: true });
-        const signer = new protocol.OrthogonalSigner(partition, current.certificate);
-        try {
-          const n = nonce();
-          const signed = await ctx.wait(() => session.sign(signer.view_signing_bytes(agentId, n)));
-          const request = signer.finish_view(agentId, n, signed);
-          const response = await ctx.wait(() => ctx.call("view", request, current.certificate));
-          const view = JSON.parse(signer.verify_view(request, response));
-          if (decimal(view.commit_tick) < decimal(before.lastTick)) fail("session tick regression");
-          await ctx.update(before, stored => ({ ...stored, lastTick: view.commit_tick }));
-          return view;
-        } finally { signer.free(); }
-      }, beforeSend);
-    },
+    inspectResources,
+    async view(agentId, beforeSend) { return (await inspectResources(agentId, beforeSend)).view; },
     continueExisting(beforeSend) {
       if (typeof beforeSend !== "function") fail("account guard required");
       return operation(async ctx => (await recoverWith(ctx, { existingOnly: true })).recovery, beforeSend);

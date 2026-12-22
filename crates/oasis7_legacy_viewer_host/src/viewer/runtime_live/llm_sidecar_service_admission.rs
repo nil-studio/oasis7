@@ -867,6 +867,7 @@ impl crate::viewer::ViewerRuntimeLiveServer {
             } => {
                 if stage == "reserve" {
                     self.llm_sidecar.retire_rejected_reserve(&IntentResponse {
+                        gameplay_submit_tick: None,
                         terminal_recovery_authority: None,
                         formal_profile: None,
                         execution_evidence_scope: None,

@@ -63,6 +63,10 @@ pub mod viewer;
 #[path = "viewer/runtime_live/world_service_link/formal_read_fixtures.rs"]
 pub mod formal_read_fixtures;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod game_read_api;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod viewer_web_bridge;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod web_bridge_runtime_tests;
 

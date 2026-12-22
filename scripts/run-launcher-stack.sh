@@ -347,9 +347,13 @@ if [[ -n "$BUNDLE_DIR" ]]; then
     exit 1
   fi
   if [[ "$ALLOW_STALE_BUNDLE" != "1" ]]; then
-    if ! freshness_note=$(bundle_check_freshness "$ROOT_DIR" "$BUNDLE_DIR" "$BUNDLE_PROFILE" "$BUNDLE_TARGET_TRIPLE" 2>&1); then
+    REQUIRED_SERVER_MODE=""
+    if [[ -n "${OASIS7_WORLD_SERVICE_ENDPOINT:-}" || "$ALLOW_DEBUG_SCENARIO" == 1 ]]; then
+      REQUIRED_SERVER_MODE=combined
+    fi
+    if ! freshness_note=$(bundle_check_freshness "$ROOT_DIR" "$BUNDLE_DIR" "$BUNDLE_PROFILE" "$BUNDLE_TARGET_TRIPLE" "$REQUIRED_SERVER_MODE" 2>&1); then
       echo "error: $freshness_note" >&2
-      echo "hint: rebuild via ./scripts/build-game-launcher-bundle.sh --out-dir $BUNDLE_DIR or rerun producer entry with --rebuild; use --allow-stale-bundle only when intentionally validating an older artifact" >&2
+      echo "hint: rebuild via ./scripts/build-game-launcher-bundle.sh --out-dir $BUNDLE_DIR (add --with-viewer-host for external or diagnostic play) or rerun producer entry with --rebuild; use --allow-stale-bundle only when intentionally validating an older artifact" >&2
       exit 1
     fi
   fi

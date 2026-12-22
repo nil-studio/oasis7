@@ -76,6 +76,7 @@ jobs:
       resolvedRef: ${{ steps.source.outputs.resolvedRef }}
       sourcePlan: ${{ steps.source.outputs.sourcePlan }}
       probeCheckerSha256: ${{ steps.probe_policy.outputs.checkerSha256 }}
+      probeProvisionerSha256: ${{ steps.probe_policy.outputs.provisionerSha256 }}
       ref: ${{ steps.source.outputs.resolvedRef }}
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
@@ -114,6 +115,11 @@ jobs:
           selected="$(git show "$SOURCE_SHA:$checker" | sha256sum)"
           [[ "$trusted" == "$selected" ]] || { echo "error: historical package probe checker differs from workflow policy" >&2; exit 1; }
           printf 'checkerSha256=%s\n' "${trusted%% *}" >> "$GITHUB_OUTPUT"
+          provisioner=scripts/package-provision-local-gateway.py
+          trusted="$(git show "$GITHUB_WORKFLOW_SHA:$provisioner" | sha256sum)"
+          selected="$(git show "$SOURCE_SHA:$provisioner" | sha256sum)"
+          [[ "$trusted" == "$selected" ]] || { echo "error: gateway provisioner differs from workflow policy" >&2; exit 1; }
+          printf 'provisionerSha256=%s\n' "${trusted%% *}" >> "$GITHUB_OUTPUT"
       - id: plan
         env:
           INPUT_SCOPE: ${{ inputs.package_scope }}
@@ -408,6 +414,7 @@ jobs:
           SOURCE_SHA: ${{ needs.plan.outputs.checkoutSha }}
           PACKAGE_VERSION: ${{ steps.package_version.outputs.value }}
           CHECKER_SHA256: ${{ needs.plan.outputs.probeCheckerSha256 }}
+          PROVISIONER_SHA256: ${{ needs.plan.outputs.probeProvisionerSha256 }}
         run: |
           python3 -I - <<'PY'
           import hashlib
@@ -531,12 +538,17 @@ jobs:
               1, source, "packaging", "native", "linux-x64"
           ):
               raise SystemExit("native stage identity does not match the Linux installer source")
+          assembly = json_object(originals["assembly_manifest_sha256"])
+          if stage.get("server_mode") != "managed" or assembly.get("serverMode") != "managed":
+              raise SystemExit("Linux probe requires a managed server stage and bundle")
+          worker_sha = stage["files"]["bin/oasis7-wasm-worker"]["sha256"]
+          provisioner_sha = stage["files"]["bin/provision-local-gateway.py"]["sha256"]
           local_sha = stage["files"]["bin/oasis7_local_server"]["sha256"]
           chain_sha = stage["files"]["bin/oasis7_chain_runtime"]["sha256"]
           launcher_member = stage["files"].get("bin/oasis7_game_launcher")
           launcher_sha = launcher_member.get("sha256") if isinstance(launcher_member, dict) else None
           if not all(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha)
-                     for sha in (local_sha, chain_sha, launcher_sha)):
+                     for sha in (local_sha, chain_sha, launcher_sha, worker_sha, provisioner_sha)):
               raise SystemExit("invalid native stage member digest")
           payload = sha256(deb)
           with tempfile.TemporaryDirectory(prefix="testnet-deb-probe-", dir=os.environ["RUNNER_TEMP"]) as tmp:
@@ -558,6 +570,26 @@ jobs:
               commands = unpacked / "usr/bin"
               if any(p.is_symlink() or not p.is_dir() for p in (commands.parent, commands, bundle / "bin")):
                   raise SystemExit("invalid extracted Linux launcher command directory")
+              provisioner = snapshot(bundle / "bin/provision-local-gateway.py")
+              if hashlib.sha256(provisioner).hexdigest() != provisioner_sha or provisioner_sha != os.environ["PROVISIONER_SHA256"]:
+                  raise SystemExit("installed gateway provisioner differs from stage or workflow policy")
+              (root / "package-provision-local-gateway.py").write_bytes(provisioner)
+              client = bundle / "web/browser-game-client"
+              if any(p.is_symlink() or not p.is_dir() for p in (bundle / "web", client)):
+                  raise SystemExit("invalid extracted gateway client directory")
+              for filename, key in (("oasis7_browser_game_client.js", "browserGameClientJsSha256"),
+                                    ("oasis7_browser_game_client_bg.wasm", "browserGameClientWasmSha256")):
+                  if sha256(client / filename) != assembly["assets"][key]:
+                      raise SystemExit("installed gateway asset differs from assembly")
+              server = bundle / "bin/oasis7_local_server"
+              if sha256(server) != local_sha:
+                  raise SystemExit("SHA-256 mismatch: oasis7_local_server")
+              # A mode field alone cannot prove what Cargo actually enabled.
+              viewer = subprocess.run([server, "--profile=viewer", "--help"], cwd=root, env=env,
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL, timeout=10)
+              if viewer.returncode != 64:
+                  raise SystemExit("managed Linux installer did not reject the Viewer profile")
               launcher = bundle / "bin/oasis7_game_launcher"
               if sha256(launcher) != launcher_sha:
                   raise SystemExit("extracted game launcher SHA-256 does not match native stage")
@@ -578,9 +610,14 @@ jobs:
                   sys.executable, "-I", checker,
                   "--bundle-dir", bundle,
                   "--local-server-sha256", local_sha, "--chain-runtime-sha256", chain_sha,
+                  "--launcher-sha256", launcher_sha, "--worker-sha256", worker_sha,
               ], cwd=root, env=env))
           expected_proof = {
-              "scope": "bundle-local-server-lifecycle-only", "platform": "linux",
+              "scope": "bundle-local-server-and-default-launcher-lifecycle", "platform": "linux",
+              "game_launcher_sha256": launcher_sha, "worker_sha256": worker_sha,
+              "launcher_duplicate_writer_exit": 75, "launcher_verified_tls_gateway_bindings": 3,
+              "launcher_children_reaped_after_signal_and_parent_death": True,
+              "launcher_reopened_after_parent_death": True,
               "local_server_sha256": local_sha, "chain_runtime_sha256": chain_sha,
               "ready": True, "duplicate_writer_exit": 75, "clean_stdin_shutdowns": 2,
               "reopened_same_world_and_service": True,
@@ -597,6 +634,7 @@ jobs:
               "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
               "package_sha256": payload,
               **digests,
+              "provisioner_sha256": provisioner_sha, "viewer_profile_exit": viewer.returncode,
               "probe": proof,
           }
           if sha256(deb) != payload:

@@ -165,11 +165,11 @@ def launcher_ready(process, output):
         if b'Launcher stack is ready.' in raw and value and server:
             port, pid = int(value[1]), int(server[1])
             require(port <= 65535, 'invalid Launcher ready details')
-            parent = subprocess.run(
-                ['ps', '-o', 'ppid=', '-p', str(pid)],
-                capture_output=True, check=False, text=True, timeout=STOP_TIMEOUT,
-            )
-            require(parent.returncode == 0 and parent.stdout.strip() == str(process.pid),
+            # The managed gateway probe is Linux-only. The installer image
+            # provides procfs but may have no procps package.
+            status = Path(f'/proc/{pid}/status').read_bytes()
+            parent = re.search(rb'^PPid:[ \t]+([0-9]+)$', status, re.M)
+            require(parent is not None and int(parent[1]) == process.pid and process.poll() is None,
                     'Launcher did not own the reported child')
             return port, (pid,)
         require(process.poll() is None, 'Launcher exited before managed stack ready')
@@ -286,7 +286,7 @@ def probe_launcher(launcher, root, worker):
     world = root / 'gateway'
     web = launcher.parent.parent / 'web'
     require(web.is_dir() and not web.is_symlink(), 'invalid gateway static directory')
-    setup(sys.executable, root, Path(__file__).resolve().with_name('package-provision-local-gateway.py'),
+    setup(sys.executable, root, '-I', Path(__file__).resolve().with_name('package-provision-local-gateway.py'),
           '--world-dir', world, '--world-id', WORLD, '--node-id', WORLD, '--worker', worker,
           '--viewer-static-dir', web, '--bind', f'127.0.0.1:{port}')
     env = launcher_environment(world)

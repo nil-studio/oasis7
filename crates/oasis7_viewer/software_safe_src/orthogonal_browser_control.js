@@ -43,6 +43,9 @@ export function createBrowserControlOperation(origin, timeout, lifecycle = {}) {
     try {
       const response = await fetch(origin + path, { method: post ? "POST" : "GET", headers,
         body: post ? raw : undefined, signal: controller.signal, redirect: "error", credentials: "omit", cache: "no-store" });
+      if (!post && [502, 503, 504].includes(response.status)) {
+        throw Object.assign(new Error("read transport unavailable"), { code: "read_unavailable" });
+      }
       if (!response.ok || !response.body) throw new Error("HTTP rejected; originals retained");
       reader = response.body.getReader();
       const chunks = []; let size = 0;
@@ -58,6 +61,11 @@ export function createBrowserControlOperation(origin, timeout, lifecycle = {}) {
       const bytes = new Uint8Array(size); let offset = 0;
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
       return bytes;
+    } catch (error) {
+      if (!post && (error instanceof TypeError || controller.signal.aborted)) {
+        throw Object.assign(new Error("read transport interrupted"), { code: "read_unavailable" });
+      }
+      throw error;
     } finally { clearTimeout(timer); if (reader) { await reader.cancel().catch(() => {}); reader.releaseLock(); } }
   };
   return { bounded, call, deadline, check, remaining: () => {

@@ -1,5 +1,5 @@
 import { createSignal, onCleanup, Show } from "solid-js";
-import { submitFirstBrowserOperation } from "./browser_orthogonal_recovery.js";
+import { inspectBrowserResources, submitFirstBrowserOperation } from "./browser_orthogonal_recovery.js";
 import { FIRST_DELEGATION } from "./orthogonal_browser_session.js";
 
 export function BrowserFirstDelegation(props) {
@@ -7,20 +7,44 @@ export function BrowserFirstDelegation(props) {
   const [consent, setConsent] = createSignal(false);
   const [registered, setRegistered] = createSignal(false);
   const [status, setStatus] = createSignal("");
+  const [snapshot, setSnapshot] = createSignal(null);
+  const [reading, setReading] = createSignal(false);
+  const [readError, setReadError] = createSignal(false);
+  const binding = () => ({
+    config: props.config, accountId: props.accountId, agentId: approved.agentId, ownerKey: props.ownerKey,
+    verify: () => entry.verifyFirstDelegation(approved),
+  });
   let active;
   onCleanup(() => active?.abort());
-  const working = () => status() === "working";
+  const working = () => status() === "working" || reading();
+  async function inspect() {
+    if (active) return;
+    const controller = active = new AbortController();
+    setConsent(false);
+    setSnapshot(null);
+    setReading(true);
+    setReadError(false);
+    try {
+      const result = await inspectBrowserResources(controller.signal, binding());
+      if (!controller.signal.aborted) setSnapshot(result);
+    } catch {
+      if (!controller.signal.aborted) setReadError(true);
+    } finally {
+      controller.abort();
+      active = null;
+      setReading(false);
+    }
+  }
   async function submit() {
     if (active || !consent()) return;
     const controller = active = new AbortController();
     const operation = registered() ? "intent" : "delegate";
     setConsent(false);
     setStatus("working");
+    setSnapshot(null);
+    setReadError(false);
     try {
-      const result = await submitFirstBrowserOperation(controller.signal, {
-        config: props.config, accountId: props.accountId, agentId: approved.agentId, ownerKey: props.ownerKey,
-        verify: () => entry.verifyFirstDelegation(approved),
-      }, operation);
+      const result = await submitFirstBrowserOperation(controller.signal, binding(), operation);
       if (controller.signal.aborted) return;
       setRegistered(result === "registered");
       setStatus(result);
@@ -42,6 +66,18 @@ export function BrowserFirstDelegation(props) {
   return <section class="stack" aria-label={tr("首厂签名委托", "First factory delegation")}>
     <h3>{tr("使用本机委托建设首厂", "Build your first factory with a local delegation")}</h3>
     <p>{tr("当前世界和 Agent", "World and Agent")}: {props.config.world.world_id} · {approved.agentId}</p>
+    <button type="button" disabled={working()} onClick={inspect}>
+      {reading() ? tr("核对签名中…", "Verifying signatures…") : tr("读取签名资源快照", "Read signed resources")}
+    </button>
+    <Show when={readError()}><p role="status">{tr("无法核实资源。请检查当前账号、委托和网关连接。", "Could not verify resources. Check your account, delegation and gateway connection.")}</p></Show>
+    <Show keyed when={snapshot()}>{({ view, continuation }) =>
+      <div role="status">
+        <p>{tr("提交时刻", "Commit tick")} {view.commit_tick} · {tr("电力", "Electricity")} {view.electricity} · {tr("数据", "Data")} {view.data}</p>
+        <Show when={continuation.retained}>
+          <p>{tr("本机仍有待确认的签名原件。请使用“继续核对待发请求”。", "Signed originals are still pending on this device. Use Continue saved requests.")}</p>
+        </Show>
+      </div>}
+    </Show>
     <Show when={!finished()}>
       <label>
         <input type="checkbox" checked={consent()} disabled={working()} onChange={event => setConsent(event.currentTarget.checked)} />

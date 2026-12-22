@@ -3041,23 +3041,6 @@
           "internal-no-default",
           "oasis7_viewer_runtime",
           "crates/oasis7_viewer_runtime/Cargo.toml",
-          "oasis7_game_client",
-          "crates/oasis7_game_client/Cargo.toml",
-          "normal",
-          "cfg(not(target_arch = \"wasm32\"))",
-          "oasis7_game_client"
-        ],
-        "state": "active",
-        "reason": "Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "internal-no-default",
-          "oasis7_viewer_runtime",
-          "crates/oasis7_viewer_runtime/Cargo.toml",
           "oasis7_viewer_codec",
           "crates/oasis7_viewer_codec/Cargo.toml",
           "normal",
@@ -5837,6 +5820,12 @@
           "name": "oasis7"
         },
         {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "tungstenite"
+        },
+        {
           "name": "oasis7_chain_runtime"
         },
         {
@@ -5962,7 +5951,7 @@
         }
       ],
       "allows": [
-        "Viewer runtime calls native L1/L2/L4 owners on both host and wasm32 without oasis7 umbrella"
+        "Viewer runtime exposes protocol types without native gateway or WebSocket server dependencies"
       ],
       "exceptions": [],
       "required_profiles": [

@@ -91,7 +91,7 @@ pub mod dev_test_local_adapter;
 mod fresh_submit_timing;
 
 #[cfg(not(target_arch = "wasm32"))]
-mod game_read_api;
+pub mod game_read_api;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod viewer_web_bridge;
 

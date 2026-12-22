@@ -157,6 +157,11 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
         response
             .validate(&expected)
             .map_err(|e| WorldServiceClientError::Assurance(e.to_string()))?;
+        if response.gameplay_submit_tick.is_some() {
+            return Err(WorldServiceClientError::Assurance(
+                "lookup cannot report a submit tick".into(),
+            ));
+        }
         if !terminal
             && response
                 .terminal_recovery_authority
@@ -258,6 +263,7 @@ mod tests {
                 contract_version: 1,
                 formal_profile: None,
                 execution_evidence_scope: None,
+                gameplay_submit_tick: None,
                 terminal_recovery_authority: Some(Box::new(proof)),
                 correlation,
                 outcome: IntentOutcome::Committed {

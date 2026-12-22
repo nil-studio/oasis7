@@ -248,3 +248,47 @@ fn native_view_refuses_a_wrong_session_before_sending_and_a_wrong_service_after_
     assert!(read_native_session_view(&config, &SigningKey::from_bytes(&SESSION)).is_err());
     server.join().unwrap();
 }
+
+#[test]
+fn view_cli_uses_only_the_session_and_rejects_writes_before_transport() {
+    use oasis7_client_storage::private_storage::{open_root, publish_immutable};
+    let (listener, config, certificate) = view_fixture();
+    let mut suffix = [0; 16];
+    getrandom::fill(&mut suffix).unwrap();
+    let root = std::env::temp_dir().join(format!("view-{}", hex::encode(suffix)));
+    let _cleanup = crate::test_directory::DirectoryCleanup(root.clone());
+    let keys = open_root(&root).unwrap();
+    assert!(publish_immutable(&keys, "session.key", &SESSION).unwrap());
+    let mut request = json!({
+        "request": {
+            "endpoint": config.endpoint,
+            "world": config.world,
+            "service_public_key": config.service_public_key,
+            "certificate_hex": config.certificate_hex,
+            "agent_id": config.agent_id,
+            "timeout_ms": config.timeout_ms,
+        },
+        "session_key_file": root.join("session.key"),
+    });
+    let path = root.join("view.json");
+    let run = |value: &Value| {
+        std::fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
+        crate::commands::run(vec![
+            "orthogonal-view".into(),
+            "--request".into(),
+            path.to_str().unwrap().into(),
+        ])
+    };
+    for field in ["state_directory", "action", "create_new", "max_tick_expiry"] {
+        let mut bad = request.clone();
+        bad["request"][field] = Value::Null;
+        assert_eq!(run(&bad).unwrap_err(), "native request fields invalid");
+    }
+    request["master_key_file"] = json!(root.join("master.key"));
+    assert_eq!(run(&request).unwrap_err(), "native request fields invalid");
+    request.as_object_mut().unwrap().remove("master_key_file");
+    assert!(matches!(listener.accept(), Err(e) if e.kind() == ErrorKind::WouldBlock));
+    let server = serve_view(listener, &config, certificate, ViewReply::Signed);
+    run(&request).unwrap();
+    server.join().unwrap();
+}

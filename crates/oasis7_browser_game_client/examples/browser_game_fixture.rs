@@ -198,6 +198,29 @@ fn fixture_identity() -> (GoalExecutionSnapshotV1, u8) {
         .unwrap();
     (snapshot, owner_seed)
 }
+
+fn committed_reply(
+    domain: &str,
+    request: &Value,
+    kind: &str,
+    correlation: ws::RequestCorrelation,
+    snapshot: &GoalExecutionSnapshotV1,
+) -> Value {
+    let result = ws::IntentResponse {
+        gameplay_submit_tick: None,
+        terminal_recovery_authority: None,
+        contract_version: 1,
+        formal_profile: None,
+        execution_evidence_scope: None,
+        correlation,
+        outcome: ws::IntentOutcome::Committed {
+            commit: Box::new(snapshot.read_commit.clone()),
+            receipt: json!({"source":kind,"fixture":true}),
+        },
+    };
+    reply(domain, request, result)
+}
+
 fn main() {
     let (snapshot, owner_seed) = fixture_identity();
     let world = snapshot.read_commit.world.clone();
@@ -278,18 +301,7 @@ fn main() {
                                 assert_eq!(correlation.key, lookup.request.key);
                                 (ws::LOOKUP_PATH, lookup.original, correlation)
                             };
-                            let result = ws::IntentResponse {
-                                terminal_recovery_authority: None,
-                                contract_version: 1,
-                                formal_profile: None,
-                                execution_evidence_scope: None,
-                                correlation,
-                                outcome: ws::IntentOutcome::Committed {
-                                    commit: Box::new(snapshot.read_commit.clone()),
-                                    receipt: json!({"source":kind,"fixture":true}),
-                                },
-                            };
-                            reply(domain, request, result)
+                            committed_reply(domain, request, kind, correlation, &snapshot)
                         }
                         _ => panic!("unsupported fixture operation {kind}"),
                     }

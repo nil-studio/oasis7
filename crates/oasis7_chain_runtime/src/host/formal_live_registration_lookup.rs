@@ -222,6 +222,7 @@ impl FormalLiveService {
         let outcome = verified.into_lookup_reply();
         let reply = IntentResponse {
             contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+            gameplay_submit_tick: None,
             terminal_recovery_authority: None,
             formal_profile: Some(FormalReadProfileV1::controlled()),
             execution_evidence_scope: None,

@@ -457,6 +457,7 @@ fn only_matching_qualified_registration_results_are_released() {
                     let result = IntentResponse::<Value> {
                         contract_version: 1,
                         correlation: correlation.clone(),
+                        gameplay_submit_tick: None,
                         terminal_recovery_authority: None,
                         formal_profile: Some(FormalReadProfileV1::controlled()),
                         execution_evidence_scope: None,
@@ -760,6 +761,7 @@ fn serve_owner_lookup(primary: &TcpListener, verifier: &TcpListener, drift: bool
             let result = IntentResponse::<Value> {
                 contract_version: 1,
                 correlation,
+                gameplay_submit_tick: None,
                 terminal_recovery_authority: None,
                 formal_profile: Some(FormalReadProfileV1::controlled()),
                 execution_evidence_scope: None,

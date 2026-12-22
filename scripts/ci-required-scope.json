@@ -331,7 +331,7 @@
       "source": "crates/oasis7_game_client/src/dev_test_service_cli.rs",
       "entry": "run",
       "callers": {
-        "crates/oasis7_game_client/src/commands.rs": "512132980331eab2f9c63a44695c62a5f0d835a4bdb1b4e10ccef6d8e8152a57",
+        "crates/oasis7_game_client/src/commands.rs": "d10ddc56b3755d1fbe4dd3855c0510a86b089c1c000207e2e8202757adccbebc",
         "crates/oasis7_game_client/src/bin/oasis7_game_client.rs": "f0e672b7b81c4b6259ce3c6286ec2345558b9f7c3b5e1c87e4dd26cc2ed87587"
       },
       "tests": [
@@ -3415,6 +3415,7 @@
     ],
     "oasis7_agent_api": [
       "crates/oasis7_game_client/src/game_read_api*.rs",
+      "crates/oasis7_legacy_viewer_host/src/game_read_api*.rs",
       "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json",
       "fixtures/action_serde_v2/**"
     ],
@@ -4414,6 +4415,7 @@
     {
       "match": [
         "crates/oasis7_game_client/src/game_read_api*.rs",
+        "crates/oasis7_legacy_viewer_host/src/game_read_api*.rs",
         "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
       ],
       "groups": [

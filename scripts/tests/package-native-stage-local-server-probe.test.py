@@ -33,6 +33,8 @@ if Path(args[0]).name == 'oasis7_chain_runtime':
         (directory / 'viewer.public.json').write_text(json.dumps(config))
     sys.exit(0)
 
+if args[1:] == ['--profile=viewer', '--help']:
+    sys.exit(64)
 assert args[1] == '--profile=node'
 mode = os.environ.get('O7_PROBE_FIXTURE_MODE')
 directory = Path(value('--world-dir'))
@@ -63,8 +65,7 @@ finally:
 
 GAME_HELP = 'Usage: oasis7_game_launcher [options]\nfixture help\n'
 GAME_HELP_BYTES = GAME_HELP.encode()
-GAME_FIXTURE = (
-    '#!' + sys.executable + '\n'
+HELP_FIXTURE = (
     'import os, sys\n'
     'from pathlib import Path\n'
     'bundle = Path(sys.argv[0]).resolve().parents[1]\n'
@@ -204,6 +205,11 @@ while True:
 '''
 
 
+GAME_FIXTURE = ('#!' + sys.executable + '\nimport sys\nif "--help" in sys.argv:\n'
+                + textwrap.indent(HELP_FIXTURE, '    ')
+                + '    sys.exit(0)\n' + GATEWAY)
+
+
 def run_gateway_case(bundle, command, run):
     client = bundle / 'web/browser-game-client'
     client.mkdir(parents=True)
@@ -290,6 +296,8 @@ def workflow_probe():
     assert '[[ "$trusted" == "$selected" ]]' in admission
     step = yaml[positions[3]:positions[4]].split('\n      - name:', 1)[0]
     assert "if: inputs.probe_linux_deb && matrix.platform == 'linux-x64'" in step
+    assert "PROVISIONER_SHA256: ${{ needs.plan.outputs.probeProvisionerSha256 }}" in step
+    assert 'git show "$GITHUB_WORKFLOW_SHA:$provisioner" | sha256sum' in admission
     assert "CHECKER_SHA256: ${{ needs.plan.outputs.probeCheckerSha256 }}" in step
     for start, end in list(zip(positions[4:], positions[5:])) + [(positions[-1], len(yaml))]:
         assert 'linux-x64-local-server-probe.json' in yaml[start:end]
@@ -303,7 +311,13 @@ def run_deb_cases(temporary, step):
     native = temporary / 'output/native-stage/native-build.json'
     native.parent.mkdir()
     assembly = assets / 'linux-x64-bundle-manifest.json'
-    assembly.write_text('{"fixture":true}\n')
+    client_sha = hashlib.sha256(b'client').hexdigest()
+    assembly_text = json.dumps({'serverMode': 'managed', 'assets': {
+        'browserGameClientJsSha256': client_sha, 'browserGameClientWasmSha256': client_sha}})
+    provisioner = PROBE.with_name('package-provision-local-gateway.py').read_bytes()
+    provisioner_sha = hashlib.sha256(provisioner).hexdigest()
+    worker_sha = hashlib.sha256(b'worker').hexdigest()
+    assembly.write_text(assembly_text)
     deb = assets / 'oasis7-linux-x64.deb'
     source = 'a' * 40
     workflow_sha = 'b' * 40
@@ -327,7 +341,7 @@ def run_deb_cases(temporary, step):
 
     alias_scripts, bundle_scripts = emitted_launcher_scripts()
 
-    def build(embedded_info, alias_overrides=None, wrapper_overrides=None):
+    def build(embedded_info, alias_overrides=None, wrapper_overrides=None, *, combined=False):
         pkg = temporary / 'deb'
         control = pkg / 'DEBIAN/control'
         control.parent.mkdir(parents=True)
@@ -336,10 +350,19 @@ def run_deb_cases(temporary, step):
                            'Maintainer: Tests <tests@example.invalid>\nDescription: Synthetic test\n')
         bundle = pkg / 'opt/oasis7'
         digest = install_fixtures(bundle)
+        if combined:
+            (bundle / 'bin/oasis7_local_server').write_bytes(b'#!/bin/sh\nexit 0\n')
         launcher = bundle / 'bin/oasis7_game_launcher'
         launcher.write_text(GAME_FIXTURE)
         launcher.chmod(0o755)
-        (bundle / 'web').mkdir()
+        (bundle / 'bin/provision-local-gateway.py').write_bytes(provisioner)
+        worker = bundle / 'bin/oasis7-wasm-worker'
+        worker.write_bytes(b'worker')
+        worker.chmod(0o755)
+        client = bundle / 'web/browser-game-client'
+        client.mkdir(parents=True)
+        for filename in ('oasis7_browser_game_client.js', 'oasis7_browser_game_client_bg.wasm'):
+            (client / filename).write_bytes(b'client')
         for name, script in {**bundle_scripts, **(wrapper_overrides or {})}.items():
             wrapper = bundle / name
             wrapper.write_text(script)
@@ -365,6 +388,9 @@ def run_deb_cases(temporary, step):
     stage = {'schema': 1, 'source': source, 'profile': 'packaging', 'target': 'native',
              'platform': 'linux-x64', 'files': {f'bin/{p}': {'sha256': digest} for p in (
                  'oasis7_local_server', 'oasis7_chain_runtime')}}
+    stage['server_mode'] = 'managed'
+    stage['files']['bin/provision-local-gateway.py'] = {'sha256': provisioner_sha}
+    stage['files']['bin/oasis7-wasm-worker'] = {'sha256': worker_sha}
     launcher_sha = hashlib.sha256(GAME_FIXTURE.encode()).hexdigest()
     stage['files']['bin/oasis7_game_launcher'] = {'sha256': launcher_sha}
     receipt_path = assets / 'linux-x64-local-server-probe.json'
@@ -378,6 +404,7 @@ def run_deb_cases(temporary, step):
                               text=True, check=False, timeout=30, env={
                                   **os.environ, 'GITHUB_WORKSPACE': str(temporary),
                                   'RUNNER_TEMP': str(runner_tmp), 'SOURCE_SHA': source,
+                                  'PROVISIONER_SHA256': provisioner_sha,
                                   'CHECKER_SHA256': checker_digest, 'PACKAGE_VERSION': fields['package_version'],
                                   'GITHUB_WORKFLOW_SHA': workflow_sha, 'GITHUB_SHA': workflow_sha,
                                   'GITHUB_REPOSITORY': plan['repository'], 'GITHUB_RUN_NUMBER': '7',
@@ -402,12 +429,16 @@ def run_deb_cases(temporary, step):
     assert receipt['native_build_manifest_sha256'] == hashlib.sha256(native.read_bytes()).hexdigest()
     assert receipt['outer_source_plan_sha256'] == hashlib.sha256(source_plan.read_bytes()).hexdigest()
     assert receipt['buildinfo_sha256'] == hashlib.sha256(info.read_bytes()).hexdigest()
+    assert receipt['viewer_profile_exit'] == 64
+    assert receipt['provisioner_sha256'] == provisioner_sha
+    assert receipt['probe']['worker_sha256'] == worker_sha
+    assert receipt['probe']['launcher_verified_tls_gateway_bindings'] == 3
     assert receipt['probe']['duplicate_writer_exit'] == 75
     assert receipt['probe']['reopened_same_world_and_service'] is True
     assert receipt.keys() == {
         'schema', 'source', 'workflow_sha', 'run_id', 'run_attempt', 'package_sha256',
         'assembly_manifest_sha256', 'native_build_manifest_sha256', 'outer_source_plan_sha256',
-        'buildinfo_sha256', 'checker_sha256', 'probe',
+        'buildinfo_sha256', 'checker_sha256', 'provisioner_sha256', 'viewer_profile_exit', 'probe',
     }
     launcher_receipt = json.loads(launcher_receipt_path.read_text())
     assert launcher_receipt == {
@@ -422,6 +453,20 @@ def run_deb_cases(temporary, step):
     }
     receipt_path.unlink()
     launcher_receipt_path.unlink()
+    build(info_text, combined=True)
+    stage['files']['bin/oasis7_local_server']['sha256'] = hashlib.sha256(b'#!/bin/sh\nexit 0\n').hexdigest()
+    reject('managed Linux installer did not reject the Viewer profile')
+    stage['files']['bin/oasis7_local_server']['sha256'] = digest
+    build(info_text)
+    stage['server_mode'] = 'combined'
+    reject('Linux probe requires a managed server')
+    stage['server_mode'] = 'managed'
+    stage['files']['bin/provision-local-gateway.py']['sha256'] = '0' * 64
+    reject('installed gateway provisioner differs')
+    stage['files']['bin/provision-local-gateway.py']['sha256'] = provisioner_sha
+    stage['files']['bin/oasis7-wasm-worker']['sha256'] = '0' * 64
+    reject('SHA-256 mismatch: oasis7-wasm-worker')
+    stage['files']['bin/oasis7-wasm-worker']['sha256'] = worker_sha
     del stage['files']['bin/oasis7_game_launcher']
     reject('invalid native stage member digest')
     stage['files']['bin/oasis7_game_launcher'] = {'sha256': '0' * 64}
@@ -439,9 +484,9 @@ def run_deb_cases(temporary, step):
     stage['source'] = 'b' * 40
     reject('native stage identity')
     stage['source'] = source
-    assembly.write_text('{"fixture":false}\n')
+    assembly.write_text(assembly_text + "\n")
     reject('does not match official assembly')
-    assembly.write_text('{"fixture":true}\n')
+    assembly.write_text(assembly_text)
     stage['files']['bin/oasis7_local_server']['sha256'] = '0' * 64
     reject('SHA-256 mismatch: oasis7_local_server')
     stage['files']['bin/oasis7_local_server']['sha256'] = digest
@@ -463,7 +508,7 @@ def run_deb_cases(temporary, step):
     assert 'mismatched checker executed' not in rejected.stderr
     # Even an exit-zero checker supplied by the synthetic trusted policy must give typed evidence.
     valid = receipt['probe']
-    for bad in ({}, {**valid, 'ready': 1}, {**valid, 'scope': 'formal-s1'},
+    for bad in ({}, {**valid, 'launcher_verified_tls_gateway_bindings': True}, {**valid, 'ready': 1}, {**valid, 'scope': 'formal-s1'},
                 {**valid, 'chain_runtime_sha256': '0' * 64}):
         checker.write_text(f'print({json.dumps(bad)!r})\n')
         reject('invalid typed Linux installer probe receipt',

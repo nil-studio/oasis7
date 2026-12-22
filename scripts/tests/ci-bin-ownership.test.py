@@ -221,7 +221,7 @@ class Ownership(unittest.TestCase):
             ('oasis7_chain_runtime', 'host/execution_bridge/driver_observability.rs', 'emit_stderr_or_event'),
             ('oasis7_chain_runtime', 'bin/oasis7_local_server.rs', 'resolve_trace_session_id'),
             ('oasis7_chain_runtime', 'bin/oasis7_viewer_server.rs', 'init_tracing'),
-            ('oasis7_game_client', 'viewer_web_bridge.rs', 'emit_stderr_or_event'),
+            ('oasis7_legacy_viewer_host', 'viewer_web_bridge.rs', 'emit_stderr_or_event'),
         ):
             source = (ROOT / 'crates' / package / 'src' / relative).read_text()
             self.assertIn(f'oasis7_observability::{function}', source, relative)
@@ -255,17 +255,31 @@ class Ownership(unittest.TestCase):
             demo, 'oasis7_runtime_host::simulator_archive::kernel_host'))
         app = (native / 'bin/oasis7_local_server/application.rs').read_text()
         self.assertEqual({'ViewerWebBridge', 'ViewerWebBridgeConfig'},
-                         flat_rust_imports(app, 'oasis7_game_client::viewer_web_bridge'))
+                         flat_rust_imports(app, 'oasis7_legacy_viewer_host::viewer_web_bridge'))
+
+    def test_native_client_is_free_of_viewer_servers(self):
+        for package in ('oasis7_game_client', 'oasis7_viewer_runtime'):
+            root = ROOT / 'crates' / package
+            self.assertNotIn('tungstenite', (root / 'Cargo.toml').read_text())
+        for name in ('viewer_web_bridge.rs', 'game_read_api.rs'):
+            self.assertTrue((ROOT / 'crates/oasis7_legacy_viewer_host/src' / name).is_file())
+            client = (ROOT / 'crates/oasis7_game_client/src' / name).read_text()
+            for server in ('TcpListener', 'tungstenite', 'serve_if_game_request', 'accept('):
+                self.assertNotIn(server, client)
+            self.assertFalse((ROOT / 'crates/oasis7_viewer_runtime/src' / name).exists())
+        chain = manifest('oasis7_chain_runtime')
+        self.assertNotIn('legacy-viewer-host', chain['features']['default'])
+        self.assertIn('dep:oasis7_legacy_viewer_host', chain['features']['legacy-viewer-host'])
 
     def test_viewer_and_game_api_share_one_sdk_configuration_load(self):
         viewer = ROOT / 'crates/oasis7_chain_runtime/src/bin/oasis7_local_server'
         entry = viewer.with_suffix('.rs').read_text()
-        self.assertIn('#[cfg(not(target_arch = "wasm32"))]\n'
+        self.assertIn('#[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]\n'
                       '#[path = "oasis7_local_server/world_service_bootstrap.rs"]\n'
-                      'pub mod world_service_bootstrap;', entry)
+                      'mod world_service_bootstrap;', entry)
         bootstrap = (viewer / 'world_service_bootstrap.rs').read_text()
         for host_type in ('oasis7_legacy_viewer_host', 'ViewerRuntimeLiveServer', 'CliOptions'):
-            self.assertNotIn(host_type, bootstrap)
+            self.assertNotIn(host_type, bootstrap.split('#[cfg(test)]', 1)[0])
         startup = (viewer / 'application.rs').read_text() + bootstrap
         for config in ('WorldServiceClientConfig', 'WorldServiceAgentSignerConfig'):
             self.assertEqual(startup.count(config + '::from_env()'), 1)
@@ -868,8 +882,6 @@ class Ownership(unittest.TestCase):
         self.assertEqual(deps['serde_json'], '1')
 
     def test_core_is_library_and_original_executable_names_survive_once(self):
-        for name in ('viewer_web_bridge.rs', 'game_read_api.rs'):
-            self.assertTrue((ROOT / 'crates/oasis7_game_client/src' / name).is_file())
         if (ROOT / 'crates/oasis7/Cargo.toml').is_file():
             core = manifest('oasis7')
             self.assertIs(core['package']['autobins'], False)
@@ -1303,10 +1315,6 @@ class ExecutableOwnership(unittest.TestCase):
             (directory / 'src/lib.rs').write_text('')
             for name in names:
                 (directory / 'src/bin' / (name + '.rs')).write_text('fn main() {}')
-        for name in ('viewer_web_bridge.rs', 'game_read_api.rs'):
-            path = root / 'crates/oasis7_game_client/src' / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text('')
         return root
 
     def fixed(self, root):

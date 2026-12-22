@@ -1,10 +1,8 @@
 //! Native service preflight shared by the hosted and diagnostic Viewer.
-use oasis7_game_client::read_projection::WorldReadProjectionV1;
+pub use oasis7_game_client::game_read_api::GameReadClient as GameReader;
 use oasis7_game_client::remote_world_service::{
-    RemoteWorldServiceReader, WorldServiceAgentSignerConfig, WorldServiceClientConfig,
+    WorldServiceAgentSignerConfig, WorldServiceClientConfig,
 };
-
-pub type GameReader = RemoteWorldServiceReader<WorldReadProjectionV1>;
 
 pub struct Service {
     pub config: WorldServiceClientConfig,
@@ -104,7 +102,9 @@ pub(super) mod tests {
 
     #[test]
     fn optional_game_reader_uses_exact_viewer_settings_and_preserves_bridge_restrictions() {
-        use oasis7_game_client::viewer_web_bridge::{ViewerWebBridge, ViewerWebBridgeConfig};
+        use oasis7_legacy_viewer_host::viewer_web_bridge::{
+            ViewerWebBridge, ViewerWebBridgeConfig,
+        };
         let build = |config| {
             ServiceOptions {
                 game_api_read: true,

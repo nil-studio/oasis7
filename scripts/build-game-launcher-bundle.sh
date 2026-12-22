@@ -14,6 +14,7 @@ DRY_RUN=0
 NATIVE_ONLY=0
 NATIVE_BINARIES=""
 CANONICAL_WEB_ONLY=0
+SERVER_MODE=managed
 
 usage() {
   cat <<'USAGE'
@@ -44,6 +45,8 @@ Options:
                          use existing prebuilt launcher web dist instead of trunk build
   --dry-run              print commands only; do not execute
   --native-only          build/stage native binaries without Web assets
+  --with-viewer-host     include external World Service and offline diagnostic support
+                         (default on non-Linux targets, optional on Linux)
   --native-binaries <path> reuse verified native stage instead of compiling
   --canonical-only       explicitly assemble Viewer web assets without legacy aliases
   -h, --help             show this help
@@ -202,6 +205,10 @@ while [[ $# -gt 0 ]]; do
       DRY_RUN=1
       shift
       ;;
+    --with-viewer-host)
+      SERVER_MODE=combined
+      shift
+      ;;
     --native-only)
       NATIVE_ONLY=1
       shift
@@ -308,6 +315,11 @@ if [[ -n "$PLATFORM_OVERRIDE" ]]; then
   fi
 fi
 
+# Only Linux supports the managed Stage S1 gateway. Other targets still
+# need the Viewer host for their external service and diagnostic entries.
+if [[ "$BUNDLE_PLATFORM_ID" != linux-x64 ]]; then
+  SERVER_MODE=combined
+fi
 BUNDLE_BIN_DIR="$OUT_DIR/bin"
 BUNDLE_WEB_DIR="$OUT_DIR/web"
 if [[ -n "$OPS_OUT_DIR" ]]; then
@@ -328,12 +340,14 @@ fi
 BUNDLE_NATIVE_BUILD_ARGS=(
   -p oasis7_chain_runtime
   -p oasis7_launcher_backend
-  -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host
   --bin oasis7_game_launcher
   --bin oasis7_web_launcher
   --bin oasis7_local_server
   --bin oasis7_chain_runtime
 )
+if [[ "$SERVER_MODE" == combined ]]; then
+  BUNDLE_NATIVE_BUILD_ARGS+=(--features oasis7_chain_runtime/legacy-viewer-host)
+fi
 if [[ "$BUNDLE_PLATFORM_ID" == linux-x64 ]]; then
   BUNDLE_NATIVE_BUILD_ARGS+=(-p oasis7_wasm_executor --features oasis7_wasm_executor/wasmtime --bin oasis7-wasm-worker)
 fi
@@ -348,7 +362,7 @@ NATIVE_TARGET_DIR="$ROOT_DIR/target"
 if [[ -n "$NATIVE_BINARIES" ]]; then
   native_ops=0
   [[ -z "$OPS_OUT_DIR" ]] || native_ops=1
-  run python3 "$ROOT_DIR/scripts/package-native-stage.py" verify "$NATIVE_BINARIES" "$ROOT_DIR" "$PROFILE" "$TARGET_TRIPLE" "$BUNDLE_PLATFORM_ID" "$native_ops"
+  run python3 "$ROOT_DIR/scripts/package-native-stage.py" verify "$NATIVE_BINARIES" "$ROOT_DIR" "$PROFILE" "$TARGET_TRIPLE" "$BUNDLE_PLATFORM_ID" "$native_ops" "$SERVER_MODE"
 elif [[ "$PROFILE" == "dev" ]]; then
   source "$ROOT_DIR/scripts/cargo-dev-lib.sh"
   NATIVE_TARGET_DIR="$(oasis7_cargo_dev_target_dir "$ROOT_DIR")"
@@ -365,11 +379,13 @@ WORLD_REPAIR_REBUILD_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$WORLD_REPAIR
 GOVERNANCE_REGISTRY_IMPORT_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$GOVERNANCE_REGISTRY_IMPORT_BIN_NAME"
 GOVERNANCE_REGISTRY_AUDIT_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$GOVERNANCE_REGISTRY_AUDIT_BIN_NAME"
 SERVICE_READBACK_SRC="$ROOT_DIR/scripts/service-readback"
+PROVISIONER_SRC="$ROOT_DIR/scripts/package-provision-local-gateway.py"
 
 if [[ -n "$NATIVE_BINARIES" ]]; then
   LAUNCHER_SRC="$NATIVE_BINARIES/bin/$LAUNCHER_BIN_NAME"
   WEB_LAUNCHER_SRC="$NATIVE_BINARIES/bin/$WEB_LAUNCHER_BIN_NAME"
   LOCAL_SERVER_SRC="$NATIVE_BINARIES/bin/$LOCAL_SERVER_BIN_NAME"
+  PROVISIONER_SRC="$NATIVE_BINARIES/bin/provision-local-gateway.py"
   CHAIN_SRC="$NATIVE_BINARIES/bin/$CHAIN_BIN_NAME"
   WORLD_REPAIR_REBUILD_SRC="$NATIVE_BINARIES/ops/bin/$WORLD_REPAIR_REBUILD_BIN_NAME"
   GOVERNANCE_REGISTRY_IMPORT_SRC="$NATIVE_BINARIES/ops/bin/$GOVERNANCE_REGISTRY_IMPORT_BIN_NAME"
@@ -396,7 +412,7 @@ replace_file "$LOCAL_SERVER_SRC" "$BUNDLE_BIN_DIR/$LOCAL_SERVER_BIN_NAME"
 replace_file "$CHAIN_SRC" "$BUNDLE_BIN_DIR/$CHAIN_BIN_NAME"
 if [[ "$BUNDLE_PLATFORM_ID" == linux-x64 ]]; then
   replace_file "$(dirname "$LOCAL_SERVER_SRC")/oasis7-wasm-worker" "$BUNDLE_BIN_DIR/oasis7-wasm-worker"
-  replace_file "$ROOT_DIR/scripts/package-provision-local-gateway.py" "$BUNDLE_BIN_DIR/provision-local-gateway.py"
+  replace_file "$PROVISIONER_SRC" "$BUNDLE_BIN_DIR/provision-local-gateway.py"
 fi
 if [[ -n "$OPS_OUT_DIR" ]]; then
   replace_file "$WORLD_REPAIR_REBUILD_SRC" "$OPS_BIN_DIR/$WORLD_REPAIR_REBUILD_BIN_NAME"
@@ -408,7 +424,7 @@ fi
 if [[ "$NATIVE_ONLY" == 1 ]]; then
   native_ops=0
   [[ -z "$OPS_OUT_DIR" ]] || native_ops=1
-  run python3 "$ROOT_DIR/scripts/package-native-stage.py" write "$OUT_DIR" "$ROOT_DIR" "$PROFILE" "$TARGET_TRIPLE" "$BUNDLE_PLATFORM_ID" "$native_ops"
+  run python3 "$ROOT_DIR/scripts/package-native-stage.py" write "$OUT_DIR" "$ROOT_DIR" "$PROFILE" "$TARGET_TRIPLE" "$BUNDLE_PLATFORM_ID" "$native_ops" "$SERVER_MODE"
   exit 0
 fi
 
@@ -429,14 +445,23 @@ else
   run "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --dist-dir "$BUNDLE_WEB_DIR" "${copy_viewer_mode[@]}"
 fi
 
+if [[ "$BUNDLE_PLATFORM_ID" == linux-x64 && "$DRY_RUN" != 1 ]]; then
+  client_dir="$BUNDLE_WEB_DIR/browser-game-client"
+  for name in oasis7_browser_game_client.js oasis7_browser_game_client_bg.wasm; do
+    if [[ -L "$client_dir" || -L "$client_dir/$name" || ! -f "$client_dir/$name" || ! -s "$client_dir/$name" ]]; then
+      echo "error: managed gateway needs a regular browser client asset: $name" >&2
+      exit 1
+    fi
+  done
+fi
 if [[ "$CANONICAL_WEB_ONLY" == 1 && "$DRY_RUN" != 1 ]]; then
   validate_web_dist_source "$BUNDLE_WEB_DIR"
 fi
 
 if [[ "$DRY_RUN" == "1" ]]; then
-  echo "+ bundle_write_manifest $ROOT_DIR $OUT_DIR $PROFILE $TARGET_TRIPLE"
+  echo "+ bundle_write_manifest $ROOT_DIR $OUT_DIR $PROFILE $TARGET_TRIPLE $SERVER_MODE"
 else
-  bundle_write_manifest "$ROOT_DIR" "$OUT_DIR" "$PROFILE" "$TARGET_TRIPLE"
+  bundle_write_manifest "$ROOT_DIR" "$OUT_DIR" "$PROFILE" "$TARGET_TRIPLE" "$SERVER_MODE"
 fi
 
 # 3) Generate one-command CLI/headless wrappers and readme.
@@ -531,7 +556,9 @@ run bash -lc "cat > '$OUT_DIR/README.txt' <<'README'
 oasis7 Launcher Bundle
 
 Quick start:
-For an external world, load its authenticated World Service configuration.
+Server mode: $SERVER_MODE
+External World Service and offline diagnostics require a combined bundle.
+Build with --with-viewer-host and load authenticated service configuration for external play.
 For a new managed Linux world use a verified bundle, Python 3.11+ and OpenSSL 3.
   export OASIS7_LOCAL_WORLD_DIR=\$HOME/oasis7-local
   export OASIS7_LOCAL_NODE_CONFIG=\$OASIS7_LOCAL_WORLD_DIR/gateway.json

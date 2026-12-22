@@ -247,6 +247,7 @@ fn formal_owner_lookup_verifies_the_entire_request_and_only_qualified_terminal_r
         contract_version: 1,
         formal_profile: Some(ws::FormalReadProfileV1::controlled()),
         execution_evidence_scope: None,
+        gameplay_submit_tick: None,
         terminal_recovery_authority: None,
         correlation,
         outcome: ws::IntentOutcome::Rejected {

@@ -2,9 +2,9 @@
 #[cfg(target_os = "linux")]
 #[path = "oasis7_local_server/gateway.rs"]
 mod gateway;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
 #[path = "oasis7_local_server/world_service_bootstrap.rs"]
-pub mod world_service_bootstrap;
+mod world_service_bootstrap;
 
 #[cfg(not(target_arch = "wasm32"))]
 use oasis7_hosted_access::viewer_build::ViewerBuild;

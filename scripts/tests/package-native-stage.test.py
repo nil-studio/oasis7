@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as temporary:
         for name in names:
             (stage / sub / name).write_bytes(b'fixture binary')
             (stage / sub / name).chmod(0o755)
-    args = [str(stage), str(root), 'packaging', 'native', 'linux-x64', '1']
+    args = [str(stage), str(root), 'packaging', 'native', 'linux-x64', '1', 'managed']
     def invoke(mode, arguments=args, succeeds=True):
         result = subprocess.run(['python3', str(helper), mode, *arguments], capture_output=True)
         assert (result.returncode == 0) == succeeds, result.stderr.decode()
@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as temporary:
         invoke('write', succeeds=False)
         invoke('verify', succeeds=False)
         retired.unlink()
-    for index, replacement in [(2, 'dev'), (3, 'other-target'), (4, 'windows-x64'), (5, '0')]:
+    for index, replacement in [(2, 'dev'), (3, 'other-target'), (4, 'windows-x64'), (5, '0'), (6, 'combined')]:
         changed = args.copy()
         changed[index] = replacement
         invoke('verify', changed, False)

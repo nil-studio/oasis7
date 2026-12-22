@@ -106,6 +106,7 @@ pub(super) fn lookup(
         LOOKUP_PATH,
         &request.lookup,
         IntentResponse {
+            gameplay_submit_tick: None,
             terminal_recovery_authority: None,
             formal_profile: None,
             execution_evidence_scope: service.guarded.map(|_| {
