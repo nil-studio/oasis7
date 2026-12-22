@@ -2,7 +2,6 @@ use std::fs;
 use std::time::{Duration, Instant};
 
 use crate::execution_config::ExecutionDriverConfig;
-use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
 use oasis7_node::{
     EXECUTION_MISSING_PREDECESSOR_RECORD_SIGNATURE, NodeExecutionBootstrap,
     NodeExecutionCheckpointBlob, NodeExecutionCheckpointBundle,
@@ -14,6 +13,7 @@ use oasis7_runtime::{
     BlobStore, ChainResourceDerivationContext, LocalCasStore, RuntimeCommittedTickContext,
     World as RuntimeWorld, WorldError, blake3_hex,
 };
+use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
 use oasis7_wasm_abi::ModuleSandbox;
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 

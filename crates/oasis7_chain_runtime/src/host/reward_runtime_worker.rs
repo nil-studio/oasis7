@@ -301,12 +301,11 @@ fn reward_runtime_loop(
         let observed_at_unix_ms = super::now_unix_ms();
         let effective_storage_bytes =
             measure_directory_storage_bytes(config.storage_root.as_path());
-        let mut observation =
-            super::node_points_observation::node_points_observation_from_snapshot(
-                &snapshot,
-                effective_storage_bytes,
-                observed_at_unix_ms,
-            );
+        let mut observation = super::node_points_observation::node_points_observation_from_snapshot(
+            &snapshot,
+            effective_storage_bytes,
+            observed_at_unix_ms,
+        );
         if snapshot.role == NodeRole::Storage {
             match collect_distfs_challenge_report_with_config(
                 config.storage_root.as_path(),

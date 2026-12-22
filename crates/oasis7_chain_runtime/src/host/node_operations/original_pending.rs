@@ -60,7 +60,8 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
             &supplied.instance.request_digest,
             &supplied.instance.config_digest,
             Some(&supplied.instance.incarnation),
-        )?.ok_or("original pending exact owner is missing")?
+        )?
+        .ok_or("original pending exact owner is missing")?
     };
     if current.instance != supplied.instance {
         return Err("original pending CLI owner instance differs from exact recorded owner".into());

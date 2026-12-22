@@ -1,8 +1,5 @@
 use super::*;
 use ed25519_dalek::SigningKey;
-use oasis7_world_service::{
-    RequestCorrelation, RequestKey, SubmitIntentRequest, WorldIdentity, WorldServicePayloadV1,
-};
 use oasis7_node::{
     BftBlockV1, BftCommitCertificateV1, BftHeightProposerScheduleV1, BftProposalHeaderV1,
     BftProposalV1, BftScopeV1, BftValidatorSetV1, BftValidatorV1, BftVotePhaseV1, BftVoteV1,
@@ -17,6 +14,9 @@ use oasis7_simulator::{Action as SimulatorAction, ActionSubmitter};
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 use oasis7_world_service::consensus_action_payload::{
     ConsensusActionPayloadEnvelope, encode_consensus_action_payload,
+};
+use oasis7_world_service::{
+    RequestCorrelation, RequestKey, SubmitIntentRequest, WorldIdentity, WorldServicePayloadV1,
 };
 
 pub(super) fn keys() -> Vec<SigningKey> {

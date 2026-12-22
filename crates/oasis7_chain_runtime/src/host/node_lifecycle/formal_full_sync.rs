@@ -4,12 +4,6 @@
 //! Content-addressed blobs are atomic; proof history and the last verified World
 //! remain pinned until a fully restored successor is ready.
 
-use oasis7_world_service::{
-    authority,
-    client::{FormalReadTrustConfigV1, RemoteWorldServiceClient, WorldServicePort},
-    verified_view::VerifiedWorldView,
-    wire::SignedServiceResponse,
-};
 use oasis7_client_api::world_service::{
     ReadWorldViewRequest, WORLD_SERVICE_CONTRACT_VERSION, WorldIdentity,
 };
@@ -32,6 +26,12 @@ use oasis7_distfs::controlled_authority::{
 };
 use oasis7_runtime::{
     BlobStore, Journal, LocalCasStore, Snapshot, VerifiedFormalRetainedHistoryParentV1, World,
+};
+use oasis7_world_service::{
+    authority,
+    client::{FormalReadTrustConfigV1, RemoteWorldServiceClient, WorldServicePort},
+    verified_view::VerifiedWorldView,
+    wire::SignedServiceResponse,
 };
 use reqwest::blocking::Client as HttpClient;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -59,10 +59,10 @@ mod direct_http;
 mod dns;
 #[path = "formal_full_sync_failover.rs"]
 mod failover;
-#[path = "formal_full_sync_grant_reconcile.rs"]
-mod grant_reconcile;
 #[path = "formal_full_sync_grant_install.rs"]
 mod grant_install;
+#[path = "formal_full_sync_grant_reconcile.rs"]
+mod grant_reconcile;
 #[path = "formal_full_sync_grant_transition.rs"]
 mod grant_transition;
 #[path = "formal_full_sync_history.rs"]
@@ -157,7 +157,6 @@ pub(super) fn install_grant(
 ) -> Result<serde_json::Value, String> {
     grant_install::install_grant(data_dir, grant_path)
 }
-
 
 impl PartialEq for FormalFullSyncConfigV1 {
     fn eq(&self, other: &Self) -> bool {

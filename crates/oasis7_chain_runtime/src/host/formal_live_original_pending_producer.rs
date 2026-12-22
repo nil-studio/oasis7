@@ -5,12 +5,10 @@
 //! Frozen transition before invoking finish_node_freeze. Local file persistence
 //! is not a protected root, endpoint receipt, custody or recovery permission.
 use oasis7_distfs::controlled_authority::{
-    LocalRequestIdentity,
-    formal::endpoint::read_native_recovery_pending_from_managed_archive,
+    LocalRequestIdentity, formal::endpoint::read_native_recovery_pending_from_managed_archive,
 };
 use oasis7_formal_protocol::controlled_authority::formal::{
-    RECOVERY_PENDING_HANDOFF_ENCODED_LIMIT_V1, RecoveryPendingHandoffV1,
-    RecoveryPendingRequestV1,
+    RECOVERY_PENDING_HANDOFF_ENCODED_LIMIT_V1, RecoveryPendingHandoffV1, RecoveryPendingRequestV1,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -153,8 +151,7 @@ impl OriginalPendingProducerV1 {
             identity: identity.clone(),
             signed_request: original_signed_bytes.to_vec(),
         });
-        RecoveryPendingHandoffV1::from_requests(candidate)
-            .map_err(|error| error.to_string())?;
+        RecoveryPendingHandoffV1::from_requests(candidate).map_err(|error| error.to_string())?;
         Ok(())
     }
 
@@ -181,8 +178,7 @@ impl OriginalPendingProducerV1 {
         };
         let mut next = self.requests.clone();
         next.push(request);
-        RecoveryPendingHandoffV1::from_requests(next.clone())
-            .map_err(|err| err.to_string())?;
+        RecoveryPendingHandoffV1::from_requests(next.clone()).map_err(|err| err.to_string())?;
         self.requests = next;
         Ok(())
     }
@@ -230,13 +226,18 @@ impl OriginalPendingProducerV1 {
             *binding_counts.entry(action.as_slice()).or_default() += 1;
         }
         self.requests.retain(|original| {
-            !self.action_bindings.get(&original.identity).is_some_and(|node_bytes| {
-                binding_counts.get(node_bytes.as_slice()) == Some(&1)
-                    && exact_frozen_actions.contains(&node_bytes.as_slice())
-            })
+            !self
+                .action_bindings
+                .get(&original.identity)
+                .is_some_and(|node_bytes| {
+                    binding_counts.get(node_bytes.as_slice()) == Some(&1)
+                        && exact_frozen_actions.contains(&node_bytes.as_slice())
+                })
         });
         self.action_bindings.retain(|identity, _| {
-            self.requests.iter().any(|original| &original.identity == identity)
+            self.requests
+                .iter()
+                .any(|original| &original.identity == identity)
         });
         Ok(())
     }
@@ -342,10 +343,7 @@ pub(super) fn cold_read_exact_frozen(
     let frozen = read_owner_pin(owner_directory, FROZEN_PIN_FILE)?;
     prepared.validate(expected_owner)?;
     frozen.validate(expected_owner)?;
-    if prepared != frozen
-        || frozen.root != independent_root
-        || frozen.count != independent_count
-    {
+    if prepared != frozen || frozen.root != independent_root || frozen.count != independent_count {
         return Err("original pending frozen pin differs from independent witness".into());
     }
     let checked = read_native_recovery_pending_from_managed_archive(
@@ -376,7 +374,12 @@ fn reject_orphan_immutable_writes(directory: &Path) -> Result<(), String> {
         let Some(name) = name.to_str() else {
             continue;
         };
-        for leaf in [ORIGINAL_FILE, PREPARED_FILE, PREPARED_PIN_FILE, FROZEN_PIN_FILE] {
+        for leaf in [
+            ORIGINAL_FILE,
+            PREPARED_FILE,
+            PREPARED_PIN_FILE,
+            FROZEN_PIN_FILE,
+        ] {
             let prefix = format!(".{leaf}.");
             let Some(rest) = name.strip_prefix(&prefix) else {
                 continue;
@@ -411,10 +414,7 @@ fn validate_owned_directory(directory: &Path) -> Result<(), String> {
 fn read_exact_file(directory: &Path, leaf: &str, limit: u64) -> Result<Vec<u8>, String> {
     let path = directory.join(leaf);
     let meta = fs::symlink_metadata(&path).map_err(|err| err.to_string())?;
-    if !meta.file_type().is_file()
-        || meta.permissions().mode() & 0o077 != 0
-        || meta.len() > limit
-    {
+    if !meta.file_type().is_file() || meta.permissions().mode() & 0o077 != 0 || meta.len() > limit {
         return Err("original pending owned file invalid/oversized".into());
     }
     // A prior lstat is insufficient: an old owner could replace this path
@@ -527,8 +527,8 @@ mod tests {
     impl Scratch {
         fn new() -> Self {
             let n = NEXT_WRITE.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir()
-                .join(format!("o7-original-owner-{}-{n}", std::process::id()));
+            let path =
+                std::env::temp_dir().join(format!("o7-original-owner-{}-{n}", std::process::id()));
             fs::create_dir(&path).unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
             Self(path)
@@ -570,11 +570,17 @@ mod tests {
         producer
             .note_accepted_enqueue(identity("a"), vec![1, 2, 3])
             .unwrap();
-        assert!(producer
-            .note_accepted_enqueue(identity("a"), vec![8])
-            .is_err());
+        assert!(
+            producer
+                .note_accepted_enqueue(identity("a"), vec![8])
+                .is_err()
+        );
         let pin = producer.begin_freeze(&scratch.0).unwrap();
-        assert!(producer.note_accepted_enqueue(identity("c"), vec![5]).is_err());
+        assert!(
+            producer
+                .note_accepted_enqueue(identity("c"), vec![5])
+                .is_err()
+        );
         assert!(cold_read_exact_frozen(&scratch.0, &owner(), &pin.root, 2).is_err());
         let settled = producer.finish_node_freeze(&scratch.0).unwrap();
         assert_eq!(settled, pin);
@@ -616,9 +622,11 @@ mod tests {
         assert_eq!(producer.requests[0].signed_request, [3, 4]);
         let frozen = producer.begin_freeze(&scratch.0).unwrap();
         assert_eq!(frozen.count, 1);
-        assert!(producer
-            .note_successful_frozen_actions(&[&[12, 13]])
-            .is_err());
+        assert!(
+            producer
+                .note_successful_frozen_actions(&[&[12, 13]])
+                .is_err()
+        );
         check_ambiguous_actions_remain_in_original_frozen_cold_read();
     }
 
@@ -644,8 +652,7 @@ mod tests {
         let pin = producer.begin_freeze(&scratch.0).unwrap();
         assert_eq!(pin.count, 2);
         producer.finish_node_freeze(&scratch.0).unwrap();
-        let recovered =
-            cold_read_exact_frozen(&scratch.0, &owner(), &pin.root, pin.count).unwrap();
+        let recovered = cold_read_exact_frozen(&scratch.0, &owner(), &pin.root, pin.count).unwrap();
         assert_eq!(recovered.requests.len(), 2);
         assert_eq!(recovered.requests[0].identity.request_id, "collision-a");
         assert_eq!(recovered.requests[0].signed_request, [0, 255]);
@@ -666,7 +673,11 @@ mod tests {
         assert_eq!(producer.begin_freeze(&scratch.0).unwrap(), pin);
         assert!(!producer.is_frozen());
         assert!(producer.finish_node_freeze(&scratch.0).is_ok());
-        assert!(producer.note_accepted_enqueue(identity("new"), vec![1]).is_err());
+        assert!(
+            producer
+                .note_accepted_enqueue(identity("new"), vec![1])
+                .is_err()
+        );
         check_crashed_prepared_temporary_write_blocks_new_owner();
     }
 
@@ -686,7 +697,9 @@ mod tests {
         {
             let temp = scratch.0.join(format!(".{leaf}.999.{}.tmp", index));
             let mut write = File::create(&temp).unwrap();
-            write.write_all(b"unresolved original frozen bytes").unwrap();
+            write
+                .write_all(b"unresolved original frozen bytes")
+                .unwrap();
             write.sync_all().unwrap();
             File::open(&scratch.0).unwrap().sync_all().unwrap();
             assert!(OriginalPendingProducerV1::open(&scratch.0, owner()).is_err());
@@ -714,9 +727,11 @@ mod tests {
     fn oversized_original_rejected_before_freeze_and_not_retained() {
         let scratch = Scratch::new();
         let mut producer = OriginalPendingProducerV1::open(&scratch.0, owner()).unwrap();
-        assert!(producer
-            .note_accepted_enqueue(identity("oversized"), vec![7; 16 * 1024 * 1024])
-            .is_err());
+        assert!(
+            producer
+                .note_accepted_enqueue(identity("oversized"), vec![7; 16 * 1024 * 1024])
+                .is_err()
+        );
         let pin = producer.begin_freeze(&scratch.0).unwrap();
         assert_eq!(pin.count, 0);
     }

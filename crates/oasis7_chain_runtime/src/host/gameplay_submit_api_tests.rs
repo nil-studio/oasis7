@@ -5,15 +5,15 @@ use super::{
     parse_gameplay_submit_request, reset_gameplay_submit_state_for_tests,
 };
 use ed25519_dalek::SigningKey;
+use oasis7_legacy_viewer_host::viewer::{
+    CollectDataCommand, CollectDataRequest, GameplayActionRequest, sign_collect_data_auth_proof,
+    sign_gameplay_action_auth_proof,
+};
 use oasis7_node::{
     NodeConfig, NodeExecutionCommitContext, NodeExecutionCommitResult, NodeExecutionHook, NodeRole,
     NodeRuntime,
 };
 use oasis7_runtime::Action;
-use oasis7_legacy_viewer_host::viewer::{
-    CollectDataCommand, CollectDataRequest, GameplayActionRequest, sign_collect_data_auth_proof,
-    sign_gameplay_action_auth_proof,
-};
 use oasis7_world_service::consensus_action_payload::{
     ConsensusActionPayloadBody, decode_consensus_action_payload,
 };
@@ -264,7 +264,12 @@ fn wait_for_committed_action(calls: &Arc<Mutex<Vec<NodeExecutionCommitContext>>>
     panic!("timed out waiting for committed action, observed {committed_action_count}");
 }
 
-const _: () = { let _ = (parse_gameplay_submit_request, reset_gameplay_submit_state_for_tests); };
+const _: () = {
+    let _ = (
+        parse_gameplay_submit_request,
+        reset_gameplay_submit_state_for_tests,
+    );
+};
 
 #[cfg(feature = "test_tier_full")]
 #[test]

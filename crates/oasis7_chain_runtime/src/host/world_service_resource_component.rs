@@ -146,7 +146,8 @@ fn read_goal(
         .validate(fence, &q.subject_public_key, &r.expected_signer_delegation)
         .map_err(|_| failed(5))?;
     let (activation_commit, active_goal) =
-        current_goal_history(service, store, &pinned, &fence.agent_id).inspect_err(|_| failure(6))?;
+        current_goal_history(service, store, &pinned, &fence.agent_id)
+            .inspect_err(|_| failure(6))?;
     let current_goal = CurrentGoalResponse {
         schema_revision: 1,
         control,
@@ -154,8 +155,8 @@ fn read_goal(
         activation_commit,
         active_goal,
     };
-    let resource =
-        adapter::resolution(&pinned.world, &fence.agent_id, &r.selection).inspect_err(|_| failure(7))?;
+    let resource = adapter::resolution(&pinned.world, &fence.agent_id, &r.selection)
+        .inspect_err(|_| failure(7))?;
     let payload = wire::OwnerSetupFinalResourceObservationV2 {
         api_version: 2,
         owner,
@@ -165,7 +166,8 @@ fn read_goal(
     };
     before_delivery();
     same_pin(service, &pinned).inspect_err(|_| failure(8))?;
-    let response = sign(service, wire::RESOURCE_GOAL_PATH_V2, &q, payload).inspect_err(|_| failure(9))?;
+    let response =
+        sign(service, wire::RESOURCE_GOAL_PATH_V2, &q, payload).inspect_err(|_| failure(9))?;
     wire::verify_resource_goal_response(&q, &response, &service.signer.public_key_hex)
         .map_err(|_| {
             failure(10);

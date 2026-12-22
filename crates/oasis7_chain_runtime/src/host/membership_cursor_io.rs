@@ -1,6 +1,6 @@
 //! Untrusted public proof cache, never a source of external authority pins.
-use oasis7_world_projection::WorldServiceProjection;
 use oasis7_client_api::world_service::{FormalReadCursorBundleV1, MAX_FORMAL_CURSOR_BYTES};
+use oasis7_world_projection::WorldServiceProjection;
 #[cfg(unix)]
 use std::io::Write;
 use std::{

@@ -53,9 +53,11 @@ fn commit_legacy(
         let WorldServicePayloadV1::GameplayJson(bytes) = &original.signed_payload else {
             unreachable!()
         };
-        let action =
-            oasis7_runtime_host::gameplay_service::authenticated_action(&driver.execution_world, bytes)
-                .unwrap();
+        let action = oasis7_runtime_host::gameplay_service::authenticated_action(
+            &driver.execution_world,
+            bytes,
+        )
+        .unwrap();
         let bytes = encode_consensus_action_payload(
             &ConsensusActionPayloadEnvelope::from_runtime_action(action),
         )

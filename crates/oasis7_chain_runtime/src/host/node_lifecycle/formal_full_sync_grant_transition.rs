@@ -1,9 +1,9 @@
 //! Admission of a new signed grant only after the prior operation has an
 //! exact completed installation and durable terminal accounting. The old
 //! operation/request is never rewritten or repriced on lease renewal.
-use super::{FormalFullSyncConfigV1, now_unix_ms, validate_grant_for_node};
-use super::operation_snapshot::Snapshot;
 use super::super::model::IdentityBinding;
+use super::operation_snapshot::Snapshot;
+use super::{FormalFullSyncConfigV1, now_unix_ms, validate_grant_for_node};
 use serde_json::Value;
 
 /// A literal old request is always valid for its original ledger. A different
@@ -35,15 +35,12 @@ pub(super) fn permits(
     let mut old_identity: IdentityBinding =
         serde_json::from_value(original["node_identity"].clone())
             .map_err(|error| format!("original grant identity: {error}"))?;
-    let mut next_identity: IdentityBinding =
-        serde_json::from_value(current_identity.clone())
-            .map_err(|error| format!("renewed grant identity: {error}"))?;
-    let old_config: FormalFullSyncConfigV1 =
-        serde_json::from_value(original["config"].clone())
-            .map_err(|error| format!("original grant config: {error}"))?;
-    let next_config: FormalFullSyncConfigV1 =
-        serde_json::from_value(current_config.clone())
-            .map_err(|error| format!("renewed grant config: {error}"))?;
+    let mut next_identity: IdentityBinding = serde_json::from_value(current_identity.clone())
+        .map_err(|error| format!("renewed grant identity: {error}"))?;
+    let old_config: FormalFullSyncConfigV1 = serde_json::from_value(original["config"].clone())
+        .map_err(|error| format!("original grant config: {error}"))?;
+    let next_config: FormalFullSyncConfigV1 = serde_json::from_value(current_config.clone())
+        .map_err(|error| format!("renewed grant config: {error}"))?;
     let Some(old_grant) = old_config.grant.as_ref() else {
         return Ok(false);
     };

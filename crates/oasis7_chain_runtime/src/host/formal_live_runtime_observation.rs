@@ -1,10 +1,10 @@
 //! Read-only, independently authenticated endpoint diagnostics for the private owner.
 use super::FormalLiveRuntime;
+use oasis7_client_api::world_service::WorldIdentity;
 use oasis7_distfs::controlled_authority::{
     formal::{FormalHeadRefV1, transport::RemoteFormalEndpoint},
     replicated_protocol::EndpointRole,
 };
-use oasis7_client_api::world_service::WorldIdentity;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
@@ -69,7 +69,10 @@ impl FormalLiveRuntime {
                 PublishedCutObservation {
                     head: committed.head(),
                     finalizing_authority_id: committed.finalizing_authority_id().to_owned(),
-                    active_authority_id: cut.anchor.authority().authority_id()
+                    active_authority_id: cut
+                        .anchor
+                        .authority()
+                        .authority_id()
                         .map_err(|_| "published authority identity unavailable")?,
                 },
                 cut.anchor.authority().clone(),
@@ -109,8 +112,13 @@ impl FormalLiveRuntime {
             && replica.matches(&cut.head)
             && self.published.observe(|current| {
                 Ok(current.anchor.head().head() == cut.head
-                    && current.anchor.head().finalizing_authority_id() == cut.finalizing_authority_id
-                    && current.anchor.authority().authority_id().is_ok_and(|id| id == cut.active_authority_id))
+                    && current.anchor.head().finalizing_authority_id()
+                        == cut.finalizing_authority_id
+                    && current
+                        .anchor
+                        .authority()
+                        .authority_id()
+                        .is_ok_and(|id| id == cut.active_authority_id))
             })?;
         Ok(ProtectedPairObservation {
             api_version: "oasis7.formal-protected-pair-observation/v1".into(),

@@ -18,12 +18,12 @@ mod rejected_admit_gate;
 #[path = "http_fixture_wait_admit_gate.rs"]
 mod wait_admit_gate;
 
+#[path = "http_fixture_lock_order_tests.rs"]
+mod lock_order_tests;
 #[path = "http_fixture_rejected_resume_gate.rs"]
 mod rejected_resume_gate;
 #[path = "http_fixture_world_coherence_gate.rs"]
 mod world_coherence_gate;
-#[path = "http_fixture_lock_order_tests.rs"]
-mod lock_order_tests;
 
 const RESUME_VIEW_RENDEZVOUS_BUDGET: Duration = Duration::from_millis(1_200);
 const RESUME_VIEW_HOLD_BUDGET: Duration = Duration::from_secs(30);
@@ -174,7 +174,8 @@ pub(super) fn serve_listener<F>(
             }
             Ok((stream, _)) => {
                 failure::at(FailureStage::SerialDispatch);
-                let _failure_scope = failure::Scope::enter(failure::child(Worker::SerialConnection));
+                let _failure_scope =
+                    failure::Scope::enter(failure::child(Worker::SerialConnection));
                 handler(stream);
                 failure::at(FailureStage::ConnectionFinished);
                 gate.connection_worker_finished();

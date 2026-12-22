@@ -1,14 +1,16 @@
-use std::collections::BTreeMap;
-use std::env;
-use std::fs;
-use std::path::Path;
-use std::process;
-use std::time::Instant;
+pub(crate) use std::collections::BTreeMap;
+pub(crate) use std::env;
+pub(crate) use std::fs;
+pub(crate) use std::path::Path;
+pub(crate) use std::process;
+pub(crate) use std::time::Instant;
 
-use oasis7_agent_api::{ActionCatalogEntry, ProviderExecutionMode};
-use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
-use oasis7_runtime_host::simulator_archive::kernel_host::{WorldKernel, initialize_kernel};
-use oasis7_runtime_host::{
+pub(crate) use oasis7_agent_api::{ActionCatalogEntry, ProviderExecutionMode};
+pub(crate) use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
+pub(crate) use oasis7_runtime_host::simulator_archive::kernel_host::{
+    WorldKernel, initialize_kernel,
+};
+pub(crate) use oasis7_runtime_host::{
     agent::{ActionResult, AgentBehavior},
     agent_execution::{
         llm_agent::{LlmAgentBehavior, OpenAiChatCompletionClient},
@@ -17,39 +19,39 @@ use oasis7_runtime_host::{
     decision_provider::ProviderBackedAgentBehavior,
     provider_loopback_adapter::ProviderLoopbackAdapter,
 };
-use oasis7_simulator::{
-    Action as SimulatorAction, AgentDecision, AgentDecisionTrace, RejectReason, RuntimePerfSnapshot,
-    WorldConfig, WorldInitConfig, WorldScenario,
+pub(crate) use oasis7_simulator::{
+    Action as SimulatorAction, AgentDecision, AgentDecisionTrace, RejectReason,
+    RuntimePerfSnapshot, WorldConfig, WorldInitConfig, WorldScenario,
 };
-use serde::{Deserialize, Serialize};
+pub(crate) use serde::{Deserialize, Serialize};
 
 #[path = "llm_io.rs"]
-mod llm_io;
+pub(crate) mod llm_io;
 #[path = "runtime_bridge.rs"]
-mod runtime_bridge;
+pub(crate) mod runtime_bridge;
 
-use llm_io::print_llm_io_trace;
+pub(crate) use llm_io::print_llm_io_trace;
 #[cfg(test)]
-use llm_io::truncate_for_llm_io_log;
-use runtime_bridge::{
+pub(crate) use llm_io::truncate_for_llm_io_log;
+pub(crate) use runtime_bridge::{
     RuntimeGameplayBridge, RuntimeGameplayPreset, RuntimeGameplayPresetHandles,
     advance_kernel_time_with_noop_move, execute_action_in_kernel, execute_system_action_in_kernel,
     is_bridgeable_action,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct PromptSwitchSpec {
-    tick: u64,
+pub(crate) struct PromptSwitchSpec {
+    pub(crate) tick: u64,
     #[serde(default, alias = "system_prompt")]
-    llm_system_prompt: Option<String>,
+    pub(crate) llm_system_prompt: Option<String>,
     #[serde(default, alias = "short_term_goal")]
-    llm_short_term_goal: Option<String>,
+    pub(crate) llm_short_term_goal: Option<String>,
     #[serde(default, alias = "long_term_goal")]
-    llm_long_term_goal: Option<String>,
+    pub(crate) llm_long_term_goal: Option<String>,
 }
 
 impl PromptSwitchSpec {
-    fn has_override(&self) -> bool {
+    pub(crate) fn has_override(&self) -> bool {
         self.llm_system_prompt.is_some()
             || self.llm_short_term_goal.is_some()
             || self.llm_long_term_goal.is_some()
@@ -57,32 +59,32 @@ impl PromptSwitchSpec {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct CliOptions {
-    scenario: WorldScenario,
-    ticks: u64,
-    coverage_bootstrap_profile: CoverageBootstrapProfile,
-    runtime_gameplay_bridge: bool,
-    runtime_gameplay_preset: RuntimeGameplayPreset,
-    load_state_dir: Option<String>,
-    save_state_dir: Option<String>,
-    report_json: Option<String>,
-    print_llm_io: bool,
-    llm_io_max_chars: Option<usize>,
-    llm_system_prompt: Option<String>,
-    llm_short_term_goal: Option<String>,
-    llm_long_term_goal: Option<String>,
-    prompt_switch_tick: Option<u64>,
-    switch_llm_system_prompt: Option<String>,
-    switch_llm_short_term_goal: Option<String>,
-    switch_llm_long_term_goal: Option<String>,
-    prompt_switches_json: Option<String>,
-    prompt_switches: Vec<PromptSwitchSpec>,
-    decision_source: DecisionSource,
-    agent_provider_url: Option<String>,
-    agent_provider_auth_token: Option<String>,
-    agent_provider_connect_timeout_ms: u64,
-    agent_provider_decision_timeout_ms: u64,
-    agent_provider_profile: String,
+pub(crate) struct CliOptions {
+    pub(crate) scenario: WorldScenario,
+    pub(crate) ticks: u64,
+    pub(crate) coverage_bootstrap_profile: CoverageBootstrapProfile,
+    pub(crate) runtime_gameplay_bridge: bool,
+    pub(crate) runtime_gameplay_preset: RuntimeGameplayPreset,
+    pub(crate) load_state_dir: Option<String>,
+    pub(crate) save_state_dir: Option<String>,
+    pub(crate) report_json: Option<String>,
+    pub(crate) print_llm_io: bool,
+    pub(crate) llm_io_max_chars: Option<usize>,
+    pub(crate) llm_system_prompt: Option<String>,
+    pub(crate) llm_short_term_goal: Option<String>,
+    pub(crate) llm_long_term_goal: Option<String>,
+    pub(crate) prompt_switch_tick: Option<u64>,
+    pub(crate) switch_llm_system_prompt: Option<String>,
+    pub(crate) switch_llm_short_term_goal: Option<String>,
+    pub(crate) switch_llm_long_term_goal: Option<String>,
+    pub(crate) prompt_switches_json: Option<String>,
+    pub(crate) prompt_switches: Vec<PromptSwitchSpec>,
+    pub(crate) decision_source: DecisionSource,
+    pub(crate) agent_provider_url: Option<String>,
+    pub(crate) agent_provider_auth_token: Option<String>,
+    pub(crate) agent_provider_connect_timeout_ms: u64,
+    pub(crate) agent_provider_decision_timeout_ms: u64,
+    pub(crate) agent_provider_profile: String,
 }
 
 impl Default for CliOptions {
@@ -118,13 +120,13 @@ impl Default for CliOptions {
 }
 
 impl CliOptions {
-    fn has_initial_prompt_override(&self) -> bool {
+    pub(crate) fn has_initial_prompt_override(&self) -> bool {
         self.llm_system_prompt.is_some()
             || self.llm_short_term_goal.is_some()
             || self.llm_long_term_goal.is_some()
     }
 
-    fn has_switch_prompt_override(&self) -> bool {
+    pub(crate) fn has_switch_prompt_override(&self) -> bool {
         self.switch_llm_system_prompt.is_some()
             || self.switch_llm_short_term_goal.is_some()
             || self.switch_llm_long_term_goal.is_some()
@@ -132,7 +134,7 @@ impl CliOptions {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CoverageBootstrapProfile {
+pub(crate) enum CoverageBootstrapProfile {
     None,
     Industrial,
     Gameplay,
@@ -140,13 +142,13 @@ enum CoverageBootstrapProfile {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DecisionSource {
+pub(crate) enum DecisionSource {
     LlmResponses,
     ProviderLoopbackHttp,
 }
 
 impl DecisionSource {
-    fn parse(raw: &str) -> Option<Self> {
+    pub(crate) fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().replace('-', "_").as_str() {
             "" | "llm" | "llm_responses" | "responses" | "builtin" => Some(Self::LlmResponses),
             "provider_loopback_http" | "provider_local_bridge" | "provider_backed" => {
@@ -156,7 +158,7 @@ impl DecisionSource {
         }
     }
 
-    fn as_str(&self) -> &'static str {
+    pub(crate) fn as_str(&self) -> &'static str {
         match self {
             Self::LlmResponses => "llm_responses",
             Self::ProviderLoopbackHttp => "provider_loopback_http",
@@ -164,7 +166,7 @@ impl DecisionSource {
     }
 }
 
-enum DemoAgentBehavior {
+pub(crate) enum DemoAgentBehavior {
     Llm(LlmAgentBehavior<OpenAiChatCompletionClient>),
     ProviderBacked {
         behavior: ProviderBackedAgentBehavior<ProviderLoopbackAdapter>,
@@ -173,14 +175,14 @@ enum DemoAgentBehavior {
 }
 
 #[derive(Debug, Clone, Default)]
-struct ProviderPromptContext {
-    system_prompt: Option<String>,
-    short_term_goal: Option<String>,
-    long_term_goal: Option<String>,
+pub(crate) struct ProviderPromptContext {
+    pub(crate) system_prompt: Option<String>,
+    pub(crate) short_term_goal: Option<String>,
+    pub(crate) long_term_goal: Option<String>,
 }
 
 impl ProviderPromptContext {
-    fn from_options(options: &CliOptions) -> Self {
+    pub(crate) fn from_options(options: &CliOptions) -> Self {
         Self {
             system_prompt: options.llm_system_prompt.clone(),
             short_term_goal: options.llm_short_term_goal.clone(),
@@ -188,7 +190,7 @@ impl ProviderPromptContext {
         }
     }
 
-    fn apply_switch(&mut self, switch: &PromptSwitchSpec) {
+    pub(crate) fn apply_switch(&mut self, switch: &PromptSwitchSpec) {
         if switch.llm_system_prompt.is_some() {
             self.system_prompt = switch.llm_system_prompt.clone();
         }
@@ -200,7 +202,7 @@ impl ProviderPromptContext {
         }
     }
 
-    fn memory_summary(&self) -> Option<String> {
+    pub(crate) fn memory_summary(&self) -> Option<String> {
         provider_memory_summary_from_parts(
             self.system_prompt.as_deref(),
             self.short_term_goal.as_deref(),
@@ -210,7 +212,7 @@ impl ProviderPromptContext {
 }
 
 impl DemoAgentBehavior {
-    fn apply_prompt_switch(&mut self, switch: &PromptSwitchSpec) {
+    pub(crate) fn apply_prompt_switch(&mut self, switch: &PromptSwitchSpec) {
         match self {
             Self::Llm(behavior) => {
                 let current = behavior.prompt_overrides();
@@ -271,7 +273,7 @@ impl AgentBehavior for DemoAgentBehavior {
     }
 }
 
-fn provider_phase1_action_catalog() -> Vec<ActionCatalogEntry> {
+pub(crate) fn provider_phase1_action_catalog() -> Vec<ActionCatalogEntry> {
     vec![
         ActionCatalogEntry::new("wait", "yield current turn without acting"),
         ActionCatalogEntry::new("wait_ticks", "sleep for a bounded number of ticks"),
@@ -288,7 +290,7 @@ fn provider_phase1_action_catalog() -> Vec<ActionCatalogEntry> {
     ]
 }
 
-fn provider_memory_summary_from_parts(
+pub(crate) fn provider_memory_summary_from_parts(
     system_prompt: Option<&str>,
     short_term_goal: Option<&str>,
     long_term_goal: Option<&str>,
@@ -311,7 +313,7 @@ fn provider_memory_summary_from_parts(
 }
 
 impl CoverageBootstrapProfile {
-    fn parse(raw: &str) -> Option<Self> {
+    pub(crate) fn parse(raw: &str) -> Option<Self> {
         let normalized = raw.trim().to_ascii_lowercase().replace('-', "_");
         match normalized.as_str() {
             "" | "none" | "off" => Some(Self::None),
@@ -322,7 +324,7 @@ impl CoverageBootstrapProfile {
         }
     }
 
-    fn as_str(&self) -> &'static str {
+    pub(crate) fn as_str(&self) -> &'static str {
         match self {
             Self::None => "none",
             Self::Industrial => "industrial",
@@ -331,64 +333,64 @@ impl CoverageBootstrapProfile {
         }
     }
 
-    fn requires_runtime_bridge(&self) -> bool {
+    pub(crate) fn requires_runtime_bridge(&self) -> bool {
         matches!(self, Self::Gameplay | Self::Hybrid)
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
-struct DecisionCounts {
-    wait: u64,
-    wait_ticks: u64,
-    act: u64,
-    query: u64,
-    module_command: u64,
+pub(crate) struct DecisionCounts {
+    pub(crate) wait: u64,
+    pub(crate) wait_ticks: u64,
+    pub(crate) act: u64,
+    pub(crate) query: u64,
+    pub(crate) module_command: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
-struct TraceCounts {
-    traces: u64,
-    llm_skipped_ticks: u64,
-    llm_skipped_tick_ratio_ppm: u64,
-    llm_errors: u64,
-    parse_errors: u64,
-    repair_rounds_total: u64,
-    repair_rounds_max: u32,
-    llm_input_chars_total: u64,
-    llm_input_chars_avg: u64,
-    llm_input_chars_max: usize,
-    step_entries: u64,
-    prompt_section_entries: u64,
-    prompt_section_clipped: u64,
-    step_type_counts: BTreeMap<String, u64>,
+pub(crate) struct TraceCounts {
+    pub(crate) traces: u64,
+    pub(crate) llm_skipped_ticks: u64,
+    pub(crate) llm_skipped_tick_ratio_ppm: u64,
+    pub(crate) llm_errors: u64,
+    pub(crate) parse_errors: u64,
+    pub(crate) repair_rounds_total: u64,
+    pub(crate) repair_rounds_max: u32,
+    pub(crate) llm_input_chars_total: u64,
+    pub(crate) llm_input_chars_avg: u64,
+    pub(crate) llm_input_chars_max: usize,
+    pub(crate) step_entries: u64,
+    pub(crate) prompt_section_entries: u64,
+    pub(crate) prompt_section_clipped: u64,
+    pub(crate) step_type_counts: BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-struct DemoRunReport {
-    scenario: String,
-    ticks_requested: u64,
-    active_ticks: u64,
-    runtime_bridge_actions: u64,
-    runtime_bridge_action_success: u64,
-    runtime_bridge_action_failure: u64,
-    total_actions: u64,
-    total_decisions: u64,
-    action_success: u64,
-    action_failure: u64,
-    action_reject_reason_counts: BTreeMap<String, u64>,
-    action_kind_counts: BTreeMap<String, u64>,
-    action_kind_success_counts: BTreeMap<String, u64>,
-    action_kind_failure_counts: BTreeMap<String, u64>,
-    first_action_tick: BTreeMap<String, u64>,
-    decision_counts: DecisionCounts,
-    trace_counts: TraceCounts,
-    runtime_perf: RuntimePerfSnapshot,
-    world_time: u64,
-    journal_events: usize,
+pub(crate) struct DemoRunReport {
+    pub(crate) scenario: String,
+    pub(crate) ticks_requested: u64,
+    pub(crate) active_ticks: u64,
+    pub(crate) runtime_bridge_actions: u64,
+    pub(crate) runtime_bridge_action_success: u64,
+    pub(crate) runtime_bridge_action_failure: u64,
+    pub(crate) total_actions: u64,
+    pub(crate) total_decisions: u64,
+    pub(crate) action_success: u64,
+    pub(crate) action_failure: u64,
+    pub(crate) action_reject_reason_counts: BTreeMap<String, u64>,
+    pub(crate) action_kind_counts: BTreeMap<String, u64>,
+    pub(crate) action_kind_success_counts: BTreeMap<String, u64>,
+    pub(crate) action_kind_failure_counts: BTreeMap<String, u64>,
+    pub(crate) first_action_tick: BTreeMap<String, u64>,
+    pub(crate) decision_counts: DecisionCounts,
+    pub(crate) trace_counts: TraceCounts,
+    pub(crate) runtime_perf: RuntimePerfSnapshot,
+    pub(crate) world_time: u64,
+    pub(crate) journal_events: usize,
 }
 
 impl DemoRunReport {
-    fn new(scenario: String, ticks_requested: u64) -> Self {
+    pub(crate) fn new(scenario: String, ticks_requested: u64) -> Self {
         Self {
             scenario,
             ticks_requested,
@@ -413,7 +415,7 @@ impl DemoRunReport {
         }
     }
 
-    fn observe_decision(&mut self, decision: &AgentDecision) {
+    pub(crate) fn observe_decision(&mut self, decision: &AgentDecision) {
         match decision {
             AgentDecision::Wait => {
                 self.decision_counts.wait += 1;
@@ -433,7 +435,7 @@ impl DemoRunReport {
         }
     }
 
-    fn observe_trace(&mut self, trace: &AgentDecisionTrace) {
+    pub(crate) fn observe_trace(&mut self, trace: &AgentDecisionTrace) {
         self.trace_counts.traces += 1;
         if trace_skipped_llm_tick(trace) {
             self.trace_counts.llm_skipped_ticks += 1;
@@ -479,7 +481,7 @@ impl DemoRunReport {
         }
     }
 
-    fn observe_action_result(&mut self, tick: u64, action_result: &ActionResult) {
+    pub(crate) fn observe_action_result(&mut self, tick: u64, action_result: &ActionResult) {
         let action_kind = action_metric_key(&action_result.action);
         *self
             .action_kind_counts
@@ -508,7 +510,7 @@ impl DemoRunReport {
         }
     }
 
-    fn observe_runtime_bridge_result(&mut self, action_result: &ActionResult) {
+    pub(crate) fn observe_runtime_bridge_result(&mut self, action_result: &ActionResult) {
         self.runtime_bridge_actions += 1;
         if action_result.success {
             self.runtime_bridge_action_success += 1;
@@ -517,7 +519,7 @@ impl DemoRunReport {
         }
     }
 
-    fn finalize(&mut self) {
+    pub(crate) fn finalize(&mut self) {
         self.trace_counts.llm_input_chars_avg = self
             .trace_counts
             .llm_input_chars_total
@@ -532,7 +534,7 @@ impl DemoRunReport {
     }
 }
 
-fn trace_skipped_llm_tick(trace: &AgentDecisionTrace) -> bool {
+pub(crate) fn trace_skipped_llm_tick(trace: &AgentDecisionTrace) -> bool {
     trace.llm_input.is_none()
         || trace.llm_step_trace.iter().any(|step| {
             step.input_summary == "skip_llm_with_active_execute_until"
@@ -540,7 +542,7 @@ fn trace_skipped_llm_tick(trace: &AgentDecisionTrace) -> bool {
         })
 }
 
-fn reject_reason_metric_key(reason: &RejectReason) -> String {
+pub(crate) fn reject_reason_metric_key(reason: &RejectReason) -> String {
     serde_json::to_value(reason)
         .ok()
         .and_then(|value| {
@@ -552,7 +554,7 @@ fn reject_reason_metric_key(reason: &RejectReason) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-fn action_metric_key(action: &SimulatorAction) -> String {
+pub(crate) fn action_metric_key(action: &SimulatorAction) -> String {
     serde_json::to_value(action)
         .ok()
         .and_then(|value| {
@@ -564,7 +566,7 @@ fn action_metric_key(action: &SimulatorAction) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-fn normalize_reason_metric_key(raw: &str) -> String {
+pub(crate) fn normalize_reason_metric_key(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return "unknown".to_string();
@@ -593,7 +595,7 @@ fn normalize_reason_metric_key(raw: &str) -> String {
     normalized
 }
 
-fn merge_runtime_gameplay_preset_handles(
+pub(crate) fn merge_runtime_gameplay_preset_handles(
     target: &mut RuntimeGameplayPresetHandles,
     source: RuntimeGameplayPresetHandles,
 ) {
@@ -614,14 +616,14 @@ fn merge_runtime_gameplay_preset_handles(
     }
 }
 
-fn bootstrap_error_from_action_result(label: &str, result: &ActionResult) -> String {
+pub(crate) fn bootstrap_error_from_action_result(label: &str, result: &ActionResult) -> String {
     if let Some(reason) = result.reject_reason() {
         return format!("{label} rejected: {reason:?}");
     }
     format!("{label} failed without reject reason")
 }
 
-fn execute_required_kernel_bootstrap_action(
+pub(crate) fn execute_required_kernel_bootstrap_action(
     kernel: &mut WorldKernel,
     actor_agent_id: &str,
     action: SimulatorAction,
@@ -637,7 +639,7 @@ fn execute_required_kernel_bootstrap_action(
     }
 }
 
-fn grant_agent_resource_for_bootstrap(
+pub(crate) fn grant_agent_resource_for_bootstrap(
     kernel: &mut WorldKernel,
     owner: &oasis7_simulator::ResourceOwner,
     kind: oasis7_agent_api::world_action::ResourceKind,
@@ -659,7 +661,7 @@ fn grant_agent_resource_for_bootstrap(
     }
 }
 
-fn run_industrial_coverage_bootstrap(
+pub(crate) fn run_industrial_coverage_bootstrap(
     kernel: &mut WorldKernel,
     run_report: &mut DemoRunReport,
 ) -> Result<u64, String> {
@@ -795,7 +797,7 @@ fn run_industrial_coverage_bootstrap(
     Ok(action_count)
 }
 
-fn execute_required_runtime_bridge_bootstrap_action(
+pub(crate) fn execute_required_runtime_bridge_bootstrap_action(
     kernel: &mut WorldKernel,
     runtime_bridge: &mut RuntimeGameplayBridge,
     actor_agent_id: &str,
@@ -816,7 +818,7 @@ fn execute_required_runtime_bridge_bootstrap_action(
     Ok(1)
 }
 
-fn run_gameplay_coverage_bootstrap(
+pub(crate) fn run_gameplay_coverage_bootstrap(
     kernel: &mut WorldKernel,
     runtime_bridge: &mut RuntimeGameplayBridge,
     runtime_gameplay_preset_handles: &mut RuntimeGameplayPresetHandles,
@@ -915,7 +917,7 @@ fn run_gameplay_coverage_bootstrap(
     Ok(action_count)
 }
 
-fn run_coverage_bootstrap(
+pub(crate) fn run_coverage_bootstrap(
     profile: CoverageBootstrapProfile,
     kernel: &mut WorldKernel,
     runtime_gameplay_bridge: &mut Option<RuntimeGameplayBridge>,

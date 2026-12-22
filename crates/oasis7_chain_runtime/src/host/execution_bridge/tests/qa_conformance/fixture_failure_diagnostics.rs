@@ -268,7 +268,10 @@ pub(super) fn child(role: Worker) -> Option<Context> {
         active.borrow().as_ref().map(|parent| {
             let mut context = parent.clone();
             context.parent = parent.worker;
-            context.worker = parent.diagnostics.next_worker.fetch_add(1, Ordering::Relaxed);
+            context.worker = parent
+                .diagnostics
+                .next_worker
+                .fetch_add(1, Ordering::Relaxed);
             context.role = role;
             context.progress.site = site;
             context

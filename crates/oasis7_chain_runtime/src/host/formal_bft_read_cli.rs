@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use oasis7_world_service::client::FormalReadTrustConfigV1;
 use oasis7_client_api::world_service::{
     FormalBftReadTargetV2, MAX_FORMAL_BFT_CERTIFICATE_BYTES_V2,
 };
@@ -22,6 +21,7 @@ use oasis7_distfs::controlled_authority::{
 use oasis7_node::BftCommitCertificateV2;
 use oasis7_runtime::LocalCasStore;
 use oasis7_wasm_abi::encode_canonical_cbor;
+use oasis7_world_service::client::FormalReadTrustConfigV1;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 #[cfg(not(test))]

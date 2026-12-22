@@ -64,7 +64,10 @@ fn run_unix(args: Vec<String>) -> Result<(), String> {
         return Ok(());
     }
     let command = &tail[0];
-    if matches!(command.as_str(), "formal-original-freeze" | "formal-original-verify") {
+    if matches!(
+        command.as_str(),
+        "formal-original-freeze" | "formal-original-verify"
+    ) {
         return original_pending::run(tail);
     }
     if command == "agent" {
@@ -117,7 +120,9 @@ fn run_unix(args: Vec<String>) -> Result<(), String> {
             || tail[1] != "--request"
             || (tail.len() == 5 && tail[3] != "--owner-config")
         {
-            return Err("formal-status-observe requires --request FILE [--owner-config FILE]".into());
+            return Err(
+                "formal-status-observe requires --request FILE [--owner-config FILE]".into(),
+            );
         }
         use super::formal_live_status_observation::{observe, observe_with_owner, read_pins};
         let pins = if tail[2] == "-" {
@@ -141,7 +146,10 @@ fn run_unix(args: Vec<String>) -> Result<(), String> {
         }
         let observation =
             super::formal_live_runtime::observe_operation_owner(std::path::Path::new(&tail[2]))?;
-        println!("{}", serde_json::to_string(&observation).map_err(|_| "serialize protected observation")?);
+        println!(
+            "{}",
+            serde_json::to_string(&observation).map_err(|_| "serialize protected observation")?
+        );
         return Ok(());
     }
     if command == "formal-runtime-status" {

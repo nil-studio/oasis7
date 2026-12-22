@@ -10,11 +10,10 @@ use oasis7_client_api::world_service_full_sync::{
 use oasis7_distfs::controlled_authority::formal::InitialActivationTrustV1;
 pub(crate) use oasis7_distfs::controlled_authority::formal::full_sync_issuer::FullSyncIssuerReadEvidenceV3;
 use oasis7_distfs::controlled_authority::formal::full_sync_issuer::{
-    FullSyncIssuerAnchorV3, FullSyncIssuerTargetV2,
-    FullSyncProviderLeaseStateV3, FullSyncReadRoleV2, SignedFullSyncIssuerObservationV3,
-    SignedFullSyncIssuerPolicyV2, SignedFullSyncIssuerPolicyV3,
-    VerifiedFullSyncIssuerPolicyV2, VerifiedFullSyncIssuerPolicyV3, VerifiedFullSyncIssuerStateV3,
-    full_sync_activation_trust_digest_v3,
+    FullSyncIssuerAnchorV3, FullSyncIssuerTargetV2, FullSyncProviderLeaseStateV3,
+    FullSyncReadRoleV2, SignedFullSyncIssuerObservationV3, SignedFullSyncIssuerPolicyV2,
+    SignedFullSyncIssuerPolicyV3, VerifiedFullSyncIssuerPolicyV2, VerifiedFullSyncIssuerPolicyV3,
+    VerifiedFullSyncIssuerStateV3, full_sync_activation_trust_digest_v3,
 };
 use std::{
     sync::{Arc, Mutex},

@@ -2,12 +2,12 @@
 use super::*;
 use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer;
 use std::io::{BufRead, BufReader, Write};
+#[path = "application_stream_drain_tests.rs"]
+mod drain_tests;
 #[path = "application_stream_cleanup.rs"]
 mod stream_cleanup;
 #[path = "application_stream_read.rs"]
 mod stream_read;
-#[path = "application_stream_drain_tests.rs"]
-mod drain_tests;
 pub(super) use stream_cleanup::drain_until_eof;
 
 #[test]
@@ -49,8 +49,9 @@ pub(super) struct Session {
     created: Instant,
     connection: u16,
     accepted_probe: TcpStream,
-    worker:
-        thread::JoinHandle<Result<(), oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerError>>,
+    worker: thread::JoinHandle<
+        Result<(), oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerError>,
+    >,
 }
 impl Session {
     pub(super) fn start(shared: &Arc<Mutex<ViewerRuntimeLiveServer>>, small: bool) -> Self {

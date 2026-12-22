@@ -1,10 +1,10 @@
 //! Real provider Wait checkpoint, canonical selection, ResumeWake and Act closure.
 use super::*;
-use oasis7_world_service::client::WorldServiceAgentSignerConfig;
-use oasis7_simulator::WorldScenario;
 use oasis7_legacy_viewer_host::viewer::{
     ViewerLiveDecisionMode, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
 };
+use oasis7_simulator::WorldScenario;
+use oasis7_world_service::client::WorldServiceAgentSignerConfig;
 pub(super) fn required_child_marker(wake: bool) -> &'static str {
     if wake {
         "PRE2_APPLICATION_OS_DENIAL_AND_GENUINE_WAKE_PASSED"

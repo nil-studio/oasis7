@@ -1,10 +1,10 @@
 //! Existing full actual-artifact scenario; real commits, service HTTP and SDK.
 use super::*;
-use oasis7_world_service::*;
 use oasis7_node::{
     NodeConsensusAction, NodeExecutionCommitContext, NodeExecutionHook,
     compute_consensus_action_root,
 };
+use oasis7_world_service::*;
 use std::{
     io::Read,
     net::TcpListener,

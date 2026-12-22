@@ -12,13 +12,12 @@ use oasis7_world_service::{
     formal_read_service::{FormalCommittedReadService, FormalReadPublication},
     game_task,
     wire::{
-        AuthenticatedLookup, CHANGES_PATH, LOOKUP_PATH, SUBMIT_PATH, SignedReadRequest,
-        VIEW_PATH, WorldServicePayloadV1,
+        AuthenticatedLookup, CHANGES_PATH, LOOKUP_PATH, SUBMIT_PATH, SignedReadRequest, VIEW_PATH,
+        WorldServicePayloadV1,
     },
 };
 // Gameplay submission assembly still requires its L4 adapter; native Service owns
 // generic authentication, but cannot construct the Runtime action on its own.
-use oasis7_runtime_host::gameplay_service as gameplay;
 use oasis7_client_api::world_service::{
     AdmissionDurability, CommitRef, FormalReadAnchorRefV1, FormalReadProfileV1, IntentOutcome,
     IntentResponse, ReadWorldChangesRequest, ReadWorldViewRequest, ReadWorldViewResponse,
@@ -31,6 +30,7 @@ use oasis7_distfs::controlled_authority::{
 };
 use oasis7_node::NodeRuntime;
 use oasis7_runtime::World;
+use oasis7_runtime_host::gameplay_service as gameplay;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::VecDeque,
@@ -55,12 +55,6 @@ mod tests;
 mod payload_authority;
 use payload_authority::validate_payload;
 
-#[path = "formal_live_participant_owner.rs"]
-mod participant_owner;
-#[path = "formal_live_participant.rs"]
-mod participant;
-#[path = "formal_live_participant_issuer.rs"]
-mod issuer;
 #[path = "formal_live_business_service.rs"]
 mod business_service;
 #[path = "formal_live_changes_service.rs"]
@@ -69,6 +63,12 @@ mod changes_service;
 pub(crate) mod full_sync_read_gate;
 #[path = "formal_live_full_sync.rs"]
 mod full_sync_service;
+#[path = "formal_live_participant_issuer.rs"]
+mod issuer;
+#[path = "formal_live_participant.rs"]
+mod participant;
+#[path = "formal_live_participant_owner.rs"]
+mod participant_owner;
 const MAX_REQUEST_BODY: usize = 256 * 1024;
 const MAX_HTTP_HEADER: usize = 8 * 1024;
 const MAX_HTTP_REPLY: usize = 8 * 1024 * 1024;
@@ -149,7 +149,8 @@ impl PublishedReadState {
     ) -> Result<(), String> {
         // Validate the full immutable cut before making it visible. The lock
         // replaces World and anchor together, so a reader can never mix heads.
-        FormalReadPublication::new(anchor.clone(), world.clone()).map_err(|error| error.to_string())?;
+        FormalReadPublication::new(anchor.clone(), world.clone())
+            .map_err(|error| error.to_string())?;
         let mut current = self
             .current
             .lock()
@@ -204,7 +205,9 @@ pub(crate) trait FormalLiveHistoryResolver: Send + Sync {
         )>,
         FormalReadError,
     > {
-        Err(FormalReadError::HistoryUnavailable("HistoryUnavailable: authenticated business history is unavailable".into()))
+        Err(FormalReadError::HistoryUnavailable(
+            "HistoryUnavailable: authenticated business history is unavailable".into(),
+        ))
     }
     /// Resolve a lookup from the exact publication selected and verified by
     /// `read_view`. Production lookup uses this typed path; the DTO-based
@@ -222,14 +225,19 @@ pub(crate) trait FormalLiveHistoryResolver: Send + Sync {
         )>,
         FormalReadError,
     > {
-        Err(FormalReadError::HistoryUnavailable("HistoryUnavailable: authenticated business history is unavailable".into()))
+        Err(FormalReadError::HistoryUnavailable(
+            "HistoryUnavailable: authenticated business history is unavailable".into(),
+        ))
     }
     fn origin_publication(
         &self,
         anchor: &FormalReadAnchorRefV1,
     ) -> Result<FormalReadPublication, FormalReadError>;
 
-    fn fixed_publication(&self, commit: &CommitRef) -> Result<FormalReadPublication, FormalReadError>;
+    fn fixed_publication(
+        &self,
+        commit: &CommitRef,
+    ) -> Result<FormalReadPublication, FormalReadError>;
 
     /// Select the exact native publication no more than `max_steps` after the
     /// caller's current anchor, capped at the live head. Implementations must
@@ -255,7 +263,9 @@ pub(crate) trait FormalLiveHistoryResolver: Send + Sync {
         &self,
         _anchor: &VerifiedFormalReadAnchorV1,
     ) -> Result<ClosedRecord, FormalReadError> {
-        Err(FormalReadError::HistoryUnavailable("HistoryUnavailable: full-sync committed material is unavailable".into()))
+        Err(FormalReadError::HistoryUnavailable(
+            "HistoryUnavailable: full-sync committed material is unavailable".into(),
+        ))
     }
 
     /// Read one content-addressed retained-history object. The caller must
@@ -266,7 +276,9 @@ pub(crate) trait FormalLiveHistoryResolver: Send + Sync {
         _anchor: &VerifiedFormalReadAnchorV1,
         _digest: &str,
     ) -> Result<Option<Vec<u8>>, FormalReadError> {
-        Err(FormalReadError::HistoryUnavailable("HistoryUnavailable: full-sync retained CAS is unavailable".into()))
+        Err(FormalReadError::HistoryUnavailable(
+            "HistoryUnavailable: full-sync retained CAS is unavailable".into(),
+        ))
     }
 
     /// Warm the shared content-addressed cache from private local publications
@@ -384,7 +396,8 @@ pub(crate) struct FormalLiveService {
     full_sync_read_gate: Option<Arc<full_sync_read_gate::FullSyncV3ReadGate>>,
     // Opt-in exact original owner queue hook; default runtime stays unchanged.
     // The owner must join this with the SAME admission gate for Frozen.
-    original_pending: Option<Arc<Mutex<super::formal_live_original_pending_producer::OriginalPendingProducerV1>>>,
+    original_pending:
+        Option<Arc<Mutex<super::formal_live_original_pending_producer::OriginalPendingProducerV1>>>,
 }
 impl FormalLiveService {
     #[expect(
@@ -423,7 +436,9 @@ impl FormalLiveService {
     /// actual Frozen transition separately under the same admission gate.
     pub(crate) fn with_original_pending_producer(
         mut self,
-        producer: Arc<Mutex<super::formal_live_original_pending_producer::OriginalPendingProducerV1>>,
+        producer: Arc<
+            Mutex<super::formal_live_original_pending_producer::OriginalPendingProducerV1>,
+        >,
     ) -> Self {
         self.original_pending = Some(producer);
         self
@@ -496,7 +511,9 @@ impl FormalLiveService {
             ("GET", SERVICE_READINESS_PATH) => self.handle_health(),
             ("GET", CHAIN_STATUS_PATH) => self.handle_status(),
             ("POST", CHAIN_STATUS_PATH) => http::handle_status_observation(self, body),
-            ("POST", participant_owner::PARTICIPANT_OWNER_VIEW_PATH) => self.handle_participant_owner(body),
+            ("POST", participant_owner::PARTICIPANT_OWNER_VIEW_PATH) => {
+                self.handle_participant_owner(body)
+            }
             ("POST", VIEW_PATH) => self.handle_view(body),
             ("POST", participant::FORMAL_PARTICIPANT_PATH) => self.handle_participant(body),
             ("POST", issuer::PIN_PATH | issuer::SEAL_PATH | issuer::QUALIFY_PATH) => {
@@ -505,7 +522,9 @@ impl FormalLiveService {
             ("POST", SUBMIT_PATH) => self.handle_submit(body),
             ("POST", LOOKUP_PATH) => self.handle_lookup(body),
             ("POST", business_service::OWNER_LOOKUP_PATH) => self.handle_owner_lookup(body),
-            ("POST", business_service::REGISTRATION_LOOKUP_PATH) => self.handle_registration_lookup(body),
+            ("POST", business_service::REGISTRATION_LOOKUP_PATH) => {
+                self.handle_registration_lookup(body)
+            }
             ("POST", CHANGES_PATH) => self.handle_changes(body),
             (
                 "POST",
@@ -684,8 +703,10 @@ impl FormalLiveService {
     fn read_view(
         &self,
         signed: &SignedReadRequest<ReadWorldViewRequest>,
-    ) -> Result<ReadWorldViewResponse<oasis7_world_projection::WorldServiceProjection>, FormalReadError>
-    {
+    ) -> Result<
+        ReadWorldViewResponse<oasis7_world_projection::WorldServiceProjection>,
+        FormalReadError,
+    > {
         self.read_view_with_publication(signed)
             .map(|(response, _publication)| response)
     }
@@ -723,16 +744,21 @@ impl FormalLiveService {
         let degraded_read_only =
             !status.ready && self.state.ready.load(Ordering::Acquire) && status.state == "degraded";
         if !status.ready && !degraded_read_only {
-            return Err(FormalReadError::NotReady("formal runtime is not ready".into()));
+            return Err(FormalReadError::NotReady(
+                "formal runtime is not ready".into(),
+            ));
         }
         let request = &signed.request;
         request
             .validate_formal_shape()
             .map_err(|error| FormalReadError::RequestRejected(error.to_string()))?;
         if request.world != self.world {
-            return Err(FormalReadError::RequestRejected("formal read requires the configured world".into()));
+            return Err(FormalReadError::RequestRejected(
+                "formal read requires the configured world".into(),
+            ));
         }
-        authority::verify_read_request(VIEW_PATH, signed).map_err(FormalReadError::RequestRejected)?;
+        authority::verify_read_request(VIEW_PATH, signed)
+            .map_err(FormalReadError::RequestRejected)?;
         let current = self.published.current_for_read()?;
         if degraded_read_only {
             // A failed write path may keep serving the last independently
@@ -741,15 +767,19 @@ impl FormalLiveService {
             // CommitRef, and its normal proof verification below remains in
             // force. The fixed CommitRef is only a selector; it cannot create
             // or advance the opaque published anchor.
-            let fixed = request
-                .fixed_commit
-                .as_ref()
-                .ok_or_else(|| FormalReadError::RequestRejected("formal runtime is degraded; an exact committed read is required".into()))?;
+            let fixed = request.fixed_commit.as_ref().ok_or_else(|| {
+                FormalReadError::RequestRejected(
+                    "formal runtime is degraded; an exact committed read is required".into(),
+                )
+            })?;
             if fixed.world != self.world
                 || fixed.position != current.anchor.head().record().position
                 || fixed.execution_block_hash != current.anchor.head().head().record_id
             {
-                return Err(FormalReadError::RequestRejected("formal runtime is degraded; only its last qualified CommitRef is readable".into()));
+                return Err(FormalReadError::RequestRejected(
+                    "formal runtime is degraded; only its last qualified CommitRef is readable"
+                        .into(),
+                ));
             }
         }
         // Always authorize against the currently published World before
@@ -757,10 +787,9 @@ impl FormalLiveService {
         // permission state must never revive a revoked Agent reader.
         FormalReadPublication::new(current.anchor.clone(), current.world.clone())?
             .authorize_audience(&request.scope_id, &signed.subject_public_key)?;
-        let origin_ref = request
-            .formal_anchor
-            .as_ref()
-            .ok_or_else(|| FormalReadError::RequestRejected("formal read caller anchor missing".into()))?;
+        let origin_ref = request.formal_anchor.as_ref().ok_or_else(|| {
+            FormalReadError::RequestRejected("formal read caller anchor missing".into())
+        })?;
         #[cfg(test)]
         lookup_stage("authorization_and_current_publication");
         let origin = if *origin_ref == anchor_ref(&current.anchor)? {
@@ -785,7 +814,10 @@ impl FormalLiveService {
             if !same_anchor(&target_anchor, &current.anchor)? {
                 if target_anchor.head().record().position > current.anchor.head().record().position
                 {
-                    return Err(FormalReadError::HistoryUnavailable("HistoryUnavailable: fixed formal read is ahead of the live publisher".into()));
+                    return Err(FormalReadError::HistoryUnavailable(
+                        "HistoryUnavailable: fixed formal read is ahead of the live publisher"
+                            .into(),
+                    ));
                 }
                 let live_publication =
                     FormalReadPublication::new(current.anchor.clone(), current.world.clone())?;
@@ -795,10 +827,15 @@ impl FormalLiveService {
                     MAX_FORMAL_HISTORY_STEPS,
                 )?;
                 if target_to_live.schema_version != 1 {
-                    return Err(FormalReadError::Integrity("formal fixed-to-live history schema".into()));
+                    return Err(FormalReadError::Integrity(
+                        "formal fixed-to-live history schema".into(),
+                    ));
                 }
                 if target_to_live.steps.len() > MAX_FORMAL_HISTORY_STEPS {
-                    return Err(FormalReadError::HistoryUnavailable("HistoryUnavailable: fixed-to-live history exceeds the 128-step bound".into()));
+                    return Err(FormalReadError::HistoryUnavailable(
+                        "HistoryUnavailable: fixed-to-live history exceeds the 128-step bound"
+                            .into(),
+                    ));
                 }
                 let live_probe = ReadWorldViewRequest {
                     observation_nonce: Some("07".repeat(32)),
@@ -815,20 +852,23 @@ impl FormalLiveService {
                     VIEW_PATH,
                     live_probe,
                     &hex::encode(self.signer.to_bytes()),
-                ).map_err(FormalReadError::Internal)?;
+                )
+                .map_err(FormalReadError::Internal)?;
                 let live_service = FormalCommittedReadService::new(
                     self.trust.initial_trust.clone(),
                     live_publication,
                 )?;
                 let live_response = live_service.read(&live_probe, &target, &target_to_live)?;
                 let mut verifier =
-                    FormalReadVerifier::new(&self.trust.initial_trust, target_anchor.clone()).map_err(FormalReadError::Integrity)?;
+                    FormalReadVerifier::new(&self.trust.initial_trust, target_anchor.clone())
+                        .map_err(FormalReadError::Integrity)?;
                 oasis7_world_projection::formal_read::verify_view(
                     &mut verifier,
                     &live_response,
                     &live_probe.request,
                     &live_probe.subject_public_key,
-                ).map_err(FormalReadError::Integrity)?;
+                )
+                .map_err(FormalReadError::Integrity)?;
             }
             target
         } else {
@@ -841,7 +881,11 @@ impl FormalLiveService {
                 .record()
                 .position
                 .checked_sub(origin_anchor.head().record().position)
-                .ok_or_else(|| FormalReadError::HistoryUnavailable("HistoryUnavailable: caller anchor is ahead of live publication".into()))?;
+                .ok_or_else(|| {
+                    FormalReadError::HistoryUnavailable(
+                        "HistoryUnavailable: caller anchor is ahead of live publication".into(),
+                    )
+                })?;
             if distance > MAX_FORMAL_HISTORY_STEPS as u64 {
                 self.history.forward_publication(
                     &origin_anchor,
@@ -854,7 +898,9 @@ impl FormalLiveService {
         };
         let target_anchor = target.anchor().clone();
         if target_anchor.head().record().position > current.anchor.head().record().position {
-            return Err(FormalReadError::HistoryUnavailable("HistoryUnavailable: selected formal cut is ahead of live publisher".into()));
+            return Err(FormalReadError::HistoryUnavailable(
+                "HistoryUnavailable: selected formal cut is ahead of live publisher".into(),
+            ));
         }
         let history = if same_anchor(&origin_anchor, &target_anchor)? {
             FormalReadHistoryV1 {
@@ -866,10 +912,14 @@ impl FormalLiveService {
                 .history_page(&origin_anchor, &target_anchor, MAX_FORMAL_HISTORY_STEPS)?
         };
         if history.schema_version != 1 {
-            return Err(FormalReadError::Integrity("formal read history schema".into()));
+            return Err(FormalReadError::Integrity(
+                "formal read history schema".into(),
+            ));
         }
         if history.steps.len() > MAX_FORMAL_HISTORY_STEPS {
-            return Err(FormalReadError::HistoryUnavailable("HistoryUnavailable: formal read history page exceeds the 128-step bound".into()));
+            return Err(FormalReadError::HistoryUnavailable(
+                "HistoryUnavailable: formal read history page exceeds the 128-step bound".into(),
+            ));
         }
         #[cfg(test)]
         lookup_stage("target_selection_and_history_page");
@@ -985,7 +1035,13 @@ impl FormalLiveService {
             };
             tracker
                 .lock()
-                .map_err(|_| (503, "runtime_unavailable", "original pending tracker poisoned".into()))?
+                .map_err(|_| {
+                    (
+                        503,
+                        "runtime_unavailable",
+                        "original pending tracker poisoned".into(),
+                    )
+                })?
                 .preflight_accepted_enqueue(&identity, original_signed_request)
                 .map_err(|error| (503, "pending_unavailable", error))?;
             Some(identity)
@@ -1085,52 +1141,6 @@ impl FormalLiveService {
             digest,
             "formal_business_proof_unavailable",
             "lookup requires a qualified formal business-result proof",
-            &self.signer,
-        )
-    }
-
-    fn handle_changes(&self, body: &[u8]) -> HttpReply {
-        if let Ok(request) =
-            parse_strict::<oasis7_world_service::wire::FormalAuthenticatedChangesV1>(body)
-        {
-            return self.handle_formal_changes(request);
-        }
-        let request: SignedReadRequest<ReadWorldChangesRequest> = match parse_strict(body) {
-            Ok(request) => request,
-            Err(error) => {
-                return raw_error(CHANGES_PATH, body, "invalid_request", &error, &self.signer);
-            }
-        };
-        let digest = authority::request_digest(CHANGES_PATH, &request);
-        let validation = (|| {
-            authority::verify_read_request(CHANGES_PATH, &request)?;
-            request
-                .request
-                .validate()
-                .map_err(|error| error.to_string())?;
-            if request.request.cursor.commit.world != self.world
-                || request.request.cursor.scope_id != "public"
-            {
-                return Err("formal changes require the configured world and public scope".into());
-            }
-            Ok::<_, String>(())
-        })();
-        if let Err(error) = validation {
-            return signed_error_with_digest(
-                400,
-                CHANGES_PATH,
-                digest,
-                "invalid_changes_request",
-                &error,
-                &self.signer,
-            );
-        }
-        signed_error_with_digest(
-            503,
-            CHANGES_PATH,
-            digest,
-            "formal_business_proof_unavailable",
-            "changes require qualified formal business-result proofs",
             &self.signer,
         )
     }

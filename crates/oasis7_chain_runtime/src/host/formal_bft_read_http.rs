@@ -1,14 +1,14 @@
 //! Loopback transport for a durable, independently verified fixed BFT cut.
 //! No controlled-profile route or write operation is installed by this server.
 use ed25519_dalek::SigningKey;
-use oasis7_world_service::{
-    authority, formal_bft_read_service::FormalBftReadPublicationV2,
-    formal_read_error::FormalReadError,
-};
 use oasis7_client_api::world_service::{
     FORMAL_BFT_READ_PATH_V2, FormalBftReadRequestV2, SignedReadRequest,
 };
 use oasis7_runtime::World;
+use oasis7_world_service::{
+    authority, formal_bft_read_service::FormalBftReadPublicationV2,
+    formal_read_error::FormalReadError,
+};
 use serde::Serialize;
 use std::{
     net::{SocketAddr, TcpListener, TcpStream},

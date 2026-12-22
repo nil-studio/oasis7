@@ -1,7 +1,7 @@
 //! Actual TCP framing/budget evidence. These bodies test transport capacity;
 //! the separate shipping fixture supplies real BFT proof/World semantics.
-use super::MAX_FORMAL_BFT_READ_RESPONSE_BYTES_V3;
 use super::super::formal_bft_prefix_transport::{write_http_reply, write_http_reply_until};
+use super::MAX_FORMAL_BFT_READ_RESPONSE_BYTES_V3;
 use std::{
     io::Read,
     net::{TcpListener, TcpStream},

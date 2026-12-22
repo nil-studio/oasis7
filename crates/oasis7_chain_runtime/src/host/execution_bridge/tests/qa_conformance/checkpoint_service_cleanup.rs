@@ -94,7 +94,10 @@ pub(super) fn join(
     let response_finished = wait_for(&root.join(FINISHED), Duration::from_millis(100));
     cleanup.complete();
     assert!(joined.is_ok(), "service cleanup controller must join");
-    assert!(response_finished, "original dispatcher response must succeed");
+    assert!(
+        response_finished,
+        "original dispatcher response must succeed"
+    );
     if result.is_ok() {
         println!("PRE2_CHECKPOINT_SERVICE_RESPONSE_JOIN_PASSED");
     }

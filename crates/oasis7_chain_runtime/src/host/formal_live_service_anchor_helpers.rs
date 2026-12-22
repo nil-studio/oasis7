@@ -1,6 +1,8 @@
 use super::*;
 
-pub(super) fn anchor_ref(anchor: &VerifiedFormalReadAnchorV1) -> Result<FormalReadAnchorRefV1, FormalReadError> {
+pub(super) fn anchor_ref(
+    anchor: &VerifiedFormalReadAnchorV1,
+) -> Result<FormalReadAnchorRefV1, FormalReadError> {
     Ok(FormalReadAnchorRefV1 {
         position: anchor.head().record().position,
         record_id: anchor.head().head().record_id.clone(),
@@ -16,7 +18,9 @@ pub(super) fn validate_anchor_ref(
     anchor: &VerifiedFormalReadAnchorV1,
 ) -> Result<(), FormalReadError> {
     if &anchor_ref(anchor)? != expected {
-        return Err(FormalReadError::Integrity("formal read origin differs from exact caller anchor".into()));
+        return Err(FormalReadError::Integrity(
+            "formal read origin differs from exact caller anchor".into(),
+        ));
     }
     Ok(())
 }

@@ -1,9 +1,9 @@
+use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_runtime::{
     Action as RuntimeAction, CrisisStatus, DomainEvent as RuntimeDomainEvent,
     EconomicContractFulfillmentKind, RejectReason as RuntimeRejectReason, World as RuntimeWorld,
     WorldEventBody as RuntimeWorldEventBody,
 };
-use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_runtime_host::agent::ActionResult;
 use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
 use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;

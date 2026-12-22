@@ -38,9 +38,12 @@ fn append_recovery_read_step(
         oasis7_distfs::controlled_authority::formal::FencingBootstrapV1::Dual {
             primary,
             replica,
-        } => oasis7_world_service::formal_read::FormalReadFencingEvidenceV1::HealthyPair(
-            Box::new([*primary.clone(), *replica.clone()]),
-        ),
+        } => {
+            oasis7_world_service::formal_read::FormalReadFencingEvidenceV1::HealthyPair(Box::new([
+                *primary.clone(),
+                *replica.clone(),
+            ]))
+        }
         oasis7_distfs::controlled_authority::formal::FencingBootstrapV1::NecessaryEndpoint {
             seal,
         } => oasis7_world_service::formal_read::FormalReadFencingEvidenceV1::NecessaryEndpoint(

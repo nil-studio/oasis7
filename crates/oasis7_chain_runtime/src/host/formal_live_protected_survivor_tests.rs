@@ -18,10 +18,10 @@ use std::{
     sync::Arc,
 };
 
-#[path = "formal_live_survivor_next_request_tests.rs"]
-mod next_request_tests;
 #[path = "formal_live_survivor_participant_tests.rs"]
 pub(crate) mod governed_participant;
+#[path = "formal_live_survivor_next_request_tests.rs"]
+mod next_request_tests;
 
 pub(in super::super) struct SurvivorResources {
     pub governed_participant: bool,
@@ -65,12 +65,19 @@ fn protected_endpoint_children_replica_only_frozen_and_prepared_resume_without_o
     for phase in ["survivor_frozen", "survivor_prepared"] {
         // Exercise legacy denial, registration after recovery, and registration
         // as the frozen/prepared original independently, without short-circuiting.
-        for scenario in ["legacy", "registration_after_recovery", "registration_original"] {
+        for scenario in [
+            "legacy",
+            "registration_after_recovery",
+            "registration_original",
+        ] {
             let outcome = thread::Builder::new()
                 .stack_size(32 * 1024 * 1024)
                 .spawn(move || {
                     if scenario != "legacy" {
-                        governed_participant::run_recovery_scenario(phase, scenario == "registration_original")
+                        governed_participant::run_recovery_scenario(
+                            phase,
+                            scenario == "registration_original",
+                        )
                     } else {
                         run_protected_runtime_round_trip(true, Some(phase))
                     }
@@ -83,7 +90,10 @@ fn protected_endpoint_children_replica_only_frozen_and_prepared_resume_without_o
             }
         }
     }
-    assert!(failures.is_empty(), "survivor scenarios failed: {failures:?}");
+    assert!(
+        failures.is_empty(),
+        "survivor scenarios failed: {failures:?}"
+    );
 }
 #[allow(clippy::too_many_arguments)]
 pub(in super::super) fn run(
@@ -479,11 +489,7 @@ pub(in super::super) fn run(
             .history
             .fixed_publication(&reference)
             .map_err(|error| format!("survivor later original fixed publication: {error}"))?;
-        if Some(original_effect(
-            original.world(),
-            request,
-        )?) != exact_effect
-        {
+        if Some(original_effect(original.world(), request)?) != exact_effect {
             return Err("survivor duplicate changed original agent/owner/resources/result".into());
         }
         stop_owned_protected_runtime(
@@ -494,7 +500,13 @@ pub(in super::super) fn run(
     }
     if resources.governed_participant {
         return governed_participant::submit_after_recovery(
-            config, owner, world, request, original_ref.as_ref().ok_or("survivor original result missing")?,
+            config,
+            owner,
+            world,
+            request,
+            original_ref
+                .as_ref()
+                .ok_or("survivor original result missing")?,
         );
     }
     next_request_tests::submit_after_recovery(
@@ -616,8 +628,14 @@ fn permission_for_necessary_endpoint(
     )
 }
 
-fn original_effect(world: &oasis7_runtime::World, request: &SubmitIntentRequest<WorldServicePayloadV1>) -> Result<Vec<u8>, String> {
-    if matches!(&request.signed_payload, WorldServicePayloadV1::GameParticipantRegister { .. }) {
+fn original_effect(
+    world: &oasis7_runtime::World,
+    request: &SubmitIntentRequest<WorldServicePayloadV1>,
+) -> Result<Vec<u8>, String> {
+    if matches!(
+        &request.signed_payload,
+        WorldServicePayloadV1::GameParticipantRegister { .. }
+    ) {
         governed_participant::registered_effect(world, request)
     } else {
         first_agent_test_effect::first_agent_effect(world, request)

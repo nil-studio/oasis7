@@ -1,6 +1,7 @@
 //! Public projection observer. Local process/key ownership never supplies world
 //! trust, latest-head freshness, validator membership or full-state sync proof.
 use super::LocalInstance;
+use oasis7_client_api::world_service::{CommitRef, ReadWorldViewRequest, WorldIdentity};
 use oasis7_world_service::{
     client::{
         FormalReadTrustConfigV1, RemoteWorldServiceClient, WorldServiceClientConfig,
@@ -9,7 +10,6 @@ use oasis7_world_service::{
     projection::WorldServiceProjection,
     verified_view::VerifiedWorldView,
 };
-use oasis7_client_api::world_service::{CommitRef, ReadWorldViewRequest, WorldIdentity};
 use serde::{Deserialize, Serialize};
 use std::{
     path::Path,

@@ -1,10 +1,10 @@
 //! Real loopback HTTP handlers, NodeRuntime worker and execution bridge; private fixture only.
 use super::*;
+use oasis7_agent_api::game::*;
+use oasis7_runtime::service_admission::participant::*;
 use oasis7_world_service::client::{
     RemoteWorldServiceClient, WorldServiceClientConfig, WorldServicePort,
 };
-use oasis7_agent_api::game::*;
-use oasis7_runtime::service_admission::participant::*;
 use std::{
     net::TcpListener,
     sync::{
@@ -15,16 +15,16 @@ use std::{
 };
 #[path = "participant_binding.rs"]
 mod account_binding;
-#[cfg(unix)]
-#[path = "participant_ordinary_starter.rs"]
-mod ordinary_starter;
-#[cfg(unix)]
-#[path = "participant_native_delegation.rs"]
-mod native_delegation;
 #[path = "participant_http_fixture.rs"]
 mod custody_fixture;
 #[path = "participant_governance.rs"]
 mod governance;
+#[cfg(unix)]
+#[path = "participant_native_delegation.rs"]
+mod native_delegation;
+#[cfg(unix)]
+#[path = "participant_ordinary_starter.rs"]
+mod ordinary_starter;
 #[path = "participant_owner_view.rs"]
 mod owner_view;
 #[path = "participant_resource_view.rs"]

@@ -1,11 +1,11 @@
 //! Application-only provider exercise: no node directory or execution driver handle.
 use super::*;
 use oasis7_agent_api::MemoryWriteIntent;
-use oasis7_world_service::client::WorldServiceAgentSignerConfig;
-use oasis7_simulator::WorldScenario;
 use oasis7_legacy_viewer_host::viewer::{
     ViewerLiveDecisionMode, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
 };
+use oasis7_simulator::WorldScenario;
+use oasis7_world_service::client::WorldServiceAgentSignerConfig;
 
 pub(super) fn verify_provider_closure(public_client: &RemoteWorldServiceClient) {
     let mut connection = public_client.config().clone();

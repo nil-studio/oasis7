@@ -523,13 +523,8 @@ fn formal_full_sync_pins_the_first_verified_target_cut_across_providers() {
 #[test]
 fn formal_full_sync_rejects_over_budget_material_without_publishing_then_recovers() {
     let (world, trust, anchor, material, proof) = full_sync_fixture();
-    let (mut server, endpoint, service_key, runtime, _published, _history) = start_live_service(
-        world,
-        trust.clone(),
-        anchor.clone(),
-        material,
-        proof,
-    );
+    let (mut server, endpoint, service_key, runtime, _published, _history) =
+        start_live_service(world, trust.clone(), anchor.clone(), material, proof);
     let node_key = test_key(92);
     let node_private_key = hex::encode(node_key.to_bytes());
     let mut over_budget = config(
@@ -562,13 +557,7 @@ fn formal_full_sync_rejects_over_budget_material_without_publishing_then_recover
 
     // A later call with a valid bound replays the durable history and installs
     // the same cut; the rejected material never became a loaded-world root.
-    let mut recovered = config(
-        endpoint,
-        service_key,
-        vec![],
-        trust,
-        &node_key,
-    );
+    let mut recovered = config(endpoint, service_key, vec![], trust, &node_key);
     recovered.max_total_sync_bytes = 64 * 1024 * 1024;
     let mut session = FormalFullSyncSession::new(
         recovered,
@@ -683,14 +672,13 @@ fn formal_full_sync_shared_budget_accumulates_prior_charges_without_publishing()
         Err(error) => error,
     };
 
-    assert!(error.contains("exceeds configured protocol bound"), "{error}");
+    assert!(
+        error.contains("exceeds configured protocol bound"),
+        "{error}"
+    );
     assert_eq!(session.status().loaded_cut, None);
     assert!(
-        session
-            .cas
-            .list_effective_pins()
-            .unwrap()
-            .is_empty(),
+        session.cas.list_effective_pins().unwrap().is_empty(),
         "a rejected candidate must not publish a partial pin set"
     );
     drop(session);

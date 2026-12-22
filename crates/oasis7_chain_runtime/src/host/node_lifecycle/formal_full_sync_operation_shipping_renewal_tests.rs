@@ -43,24 +43,22 @@ pub(super) fn run() {
     // A freshly signed but non-advancing grant is not accepted as a renewal.
     let mut same_epoch = original.body.clone();
     same_epoch.expires_unix_ms += 1000;
-    let stale = FormalNodeReadGrantV1::sign(
-        same_epoch,
-        &hex::encode(test_key(9).to_bytes()),
-    )
-    .unwrap();
+    let stale =
+        FormalNodeReadGrantV1::sign(same_epoch, &hex::encode(test_key(9).to_bytes())).unwrap();
     assert_ne!(stale, original);
     let stale_path = fixture._root.0.join("same-epoch-issuer-grant.json");
     local_io::write(&stale_path, &stale).unwrap();
     let cli = fixture.cli.as_ref().unwrap();
-    assert!(cli
-        .command(&[
+    assert!(
+        cli.command(&[
             "full-sync-grant",
             "--data-dir",
             path(&fixture.node.identity.data_dir).unwrap(),
             "--grant",
             path(&stale_path).unwrap(),
         ])
-        .is_err());
+        .is_err()
+    );
     assert_eq!(fixture.snapshot(), previous);
     assert_eq!(
         model::NodeConfig::load(&fixture.node.identity.data_dir.join(model::CONFIG_FILE)).unwrap(),
@@ -81,7 +79,11 @@ pub(super) fn run() {
         ])
         .unwrap();
     assert_eq!(installed["changed"], true);
-    assert_eq!(fixture.snapshot(), previous, "renewal must not rewrite original paid ledger");
+    assert_eq!(
+        fixture.snapshot(),
+        previous,
+        "renewal must not rewrite original paid ledger"
+    );
     let adopted =
         model::NodeConfig::load(&fixture.node.identity.data_dir.join(model::CONFIG_FILE)).unwrap();
     assert_eq!(
@@ -106,14 +108,17 @@ pub(super) fn run() {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let status = fixture.cli.as_ref().unwrap().status().unwrap();
-        let completed = status["formal_full_state_sync"]["operation"]["terminal"]
-            ["completed_operations"]
-            .as_u64()
-            .unwrap_or(0);
+        let completed =
+            status["formal_full_state_sync"]["operation"]["terminal"]["completed_operations"]
+                .as_u64()
+                .unwrap_or(0);
         if completed > old_terminal.completed_operations {
             break;
         }
-        assert!(Instant::now() < deadline, "renewed signed grant did not allow next cycle: {status}");
+        assert!(
+            Instant::now() < deadline,
+            "renewed signed grant did not allow next cycle: {status}"
+        );
         thread::sleep(Duration::from_millis(50));
     }
     fixture.cli.as_mut().unwrap().stop().unwrap();
@@ -125,7 +130,6 @@ pub(super) fn run() {
     assert_ne!(after.identity.operation_id, previous.identity.operation_id);
     eprintln!(
         "formal_budgeted_cli case=signed_renewal_cold_next_cycle phase=passed previous_operations={} current_operations={}",
-        old_terminal.completed_operations,
-        terminal.completed_operations
+        old_terminal.completed_operations, terminal.completed_operations
     );
 }

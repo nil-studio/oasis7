@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::ClosedRuntimeAction;
+use oasis7_bft_protocol::v2::{BFT_MAX_ACTIONS_CBOR_BYTES_V2, BftValidatorTransitionRefV2};
 use oasis7_consensus::tendermint_v2::{
     BftHeightProposerScheduleV2, VerifiedBftCommitCertificateV2,
 };
@@ -16,14 +17,11 @@ use oasis7_node::{
     NodeBftExecutionContextV2, NodeBftExecutionHeadV2, NodeConsensusAction,
     NodeExecutionCommitContext,
 };
-use oasis7_bft_protocol::v2::{
-    BFT_MAX_ACTIONS_CBOR_BYTES_V2, BftValidatorTransitionRefV2,
-};
-use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
 use oasis7_runtime::{
     ChainResourceDerivationContext, LocalCasStore, RuntimeCommittedTickContext,
     World as RuntimeWorld, blake3_hex,
 };
+use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 use serde::Serialize;
 

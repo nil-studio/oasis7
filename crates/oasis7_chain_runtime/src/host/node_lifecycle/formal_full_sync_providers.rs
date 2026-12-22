@@ -64,8 +64,12 @@ impl FormalFullSyncConfigV1 {
             .validate()
             .map_err(|error| error.to_string())?;
         let anchor = self.formal_read_trust.verified_anchor()?;
-        if profile_version.is_some_and(|version| anchor.authority().definition().profile_version != version) {
-            return Err("full-sync authority profile differs from the configured operation version".into());
+        if profile_version
+            .is_some_and(|version| anchor.authority().definition().profile_version != version)
+        {
+            return Err(
+                "full-sync authority profile differs from the configured operation version".into(),
+            );
         }
         let trusted_world = &self.formal_read_trust.initial_trust.world;
         if trusted_world.world_id != self.world_id

@@ -22,7 +22,10 @@ fn receiver_files(directory: &Path) -> std::collections::BTreeMap<String, Vec<u8
         .map(|entry| {
             let entry = entry.unwrap();
             assert!(entry.file_type().unwrap().is_file());
-            (entry.file_name().into_string().unwrap(), fs::read(entry.path()).unwrap())
+            (
+                entry.file_name().into_string().unwrap(),
+                fs::read(entry.path()).unwrap(),
+            )
         })
         .collect()
 }
@@ -54,8 +57,10 @@ fn live_receiver_files_skips_only_in_flight_state_temp_file() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir()
-        .join(format!("live-receiver-files-{}-{nonce}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "live-receiver-files-{}-{nonce}",
+        std::process::id()
+    ));
     fs::create_dir(&dir).unwrap();
     fs::write(dir.join("peer-record-receiver-v2.lock"), b"").unwrap();
     fs::write(dir.join("peer-record-receiver-v2.ready"), b"ready").unwrap();
@@ -221,10 +226,9 @@ fn receiver_upgrade_process_child_entry() {
         }
         "hold" => {
             let options = options(&root);
-            let key = node_keypair_config::read_existing_legacy_keypair(Path::new(
-                &options.config_path,
-            ))
-            .unwrap();
+            let key =
+                node_keypair_config::read_existing_legacy_keypair(Path::new(&options.config_path))
+                    .unwrap();
             let paths = super::resolve_runtime_paths(&options);
             let network =
                 super::create_default_replication_network(&options, &key, &paths).unwrap();
@@ -252,8 +256,7 @@ fn receiver_upgrade_process_child_entry() {
 fn cold_consume(root: &Path) {
     let mut options = options(root);
     let key =
-        node_keypair_config::read_existing_legacy_keypair(Path::new(&options.config_path))
-            .unwrap();
+        node_keypair_config::read_existing_legacy_keypair(Path::new(&options.config_path)).unwrap();
     let paths = super::resolve_runtime_paths(&options);
     let error = super::create_default_replication_network(&options, &key, &paths)
         .err()
@@ -298,8 +301,8 @@ fn receiver_upgrade_rejects_live_process_then_cold_reopens_v2() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir()
-        .join(format!("receiver-process-{}-{nonce}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("receiver-process-{}-{nonce}", std::process::id()));
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
     let root = root.canonicalize().unwrap();
@@ -331,13 +334,21 @@ fn receiver_upgrade_rejects_live_process_then_cold_reopens_v2() {
     let original_cbor: serde_cbor::Value = serde_cbor::from_slice(&original).unwrap();
     let locked_state = fs::read(&state).unwrap();
     let locked_cbor: serde_cbor::Value = serde_cbor::from_slice(&locked_state).unwrap();
-    let serde_cbor::Value::Map(ref orig_map) = original_cbor else { panic!("orig map"); };
-    let serde_cbor::Value::Map(ref locked_map) = locked_cbor else { panic!("locked map"); };
+    let serde_cbor::Value::Map(ref orig_map) = original_cbor else {
+        panic!("orig map");
+    };
+    let serde_cbor::Value::Map(ref locked_map) = locked_cbor else {
+        panic!("locked map");
+    };
     for (k, v) in orig_map {
         if matches!(k, serde_cbor::Value::Text(s) if s == "pre_migration_v1_expiries") {
             continue;
         }
-        assert_eq!(Some(v), locked_map.get(k), "field must remain unchanged during hold");
+        assert_eq!(
+            Some(v),
+            locked_map.get(k),
+            "field must remain unchanged during hold"
+        );
     }
     spawn(&root, "reject-locked").wait();
     assert!(root.join("done-reject-locked").exists());
@@ -348,12 +359,18 @@ fn receiver_upgrade_rejects_live_process_then_cold_reopens_v2() {
     );
     let post_reject_state = fs::read(&state).unwrap();
     let post_reject_cbor: serde_cbor::Value = serde_cbor::from_slice(&post_reject_state).unwrap();
-    let serde_cbor::Value::Map(ref post_reject_map) = post_reject_cbor else { panic!("post reject map"); };
+    let serde_cbor::Value::Map(ref post_reject_map) = post_reject_cbor else {
+        panic!("post reject map");
+    };
     for (k, v) in locked_map {
         if matches!(k, serde_cbor::Value::Text(s) if s == "pre_migration_v1_expiries") {
             continue;
         }
-        assert_eq!(Some(v), post_reject_map.get(k), "rejected upgrade must not change ledger fields");
+        assert_eq!(
+            Some(v),
+            post_reject_map.get(k),
+            "rejected upgrade must not change ledger fields"
+        );
     }
     assert_eq!(original_config, fs::read(root.join("config.json")).unwrap());
     fs::write(root.join("release"), b"release").unwrap();
@@ -368,10 +385,19 @@ fn receiver_upgrade_rejects_live_process_then_cold_reopens_v2() {
     let serde_cbor::Value::Map(ref mut fields) = expected_ledger else {
         panic!("ledger map");
     };
-    fields.insert(serde_cbor::Value::Text("mode".into()), serde_cbor::value::to_value(oasis7_node::PeerRecordReceiverMode::V2Only).unwrap());
-    assert_eq!(expected_ledger, serde_cbor::from_slice::<serde_cbor::Value>(&upgraded).unwrap());
+    fields.insert(
+        serde_cbor::Value::Text("mode".into()),
+        serde_cbor::value::to_value(oasis7_node::PeerRecordReceiverMode::V2Only).unwrap(),
+    );
+    assert_eq!(
+        expected_ledger,
+        serde_cbor::from_slice::<serde_cbor::Value>(&upgraded).unwrap()
+    );
     let mut expected_files = stable_files;
-    expected_files.insert(state.file_name().unwrap().to_str().unwrap().into(), upgraded.clone());
+    expected_files.insert(
+        state.file_name().unwrap().to_str().unwrap().into(),
+        upgraded.clone(),
+    );
     assert_eq!(expected_files, receiver_files(receiver_directory));
     assert_eq!(original_config, fs::read(root.join("config.json")).unwrap());
     spawn(&root, "upgrade").wait();
@@ -382,7 +408,9 @@ fn receiver_upgrade_rejects_live_process_then_cold_reopens_v2() {
     assert_eq!(original_config, fs::read(root.join("config.json")).unwrap());
     assert_eq!(
         expected_files.keys().collect::<Vec<_>>(),
-        receiver_files(receiver_directory).keys().collect::<Vec<_>>()
+        receiver_files(receiver_directory)
+            .keys()
+            .collect::<Vec<_>>()
     );
     let consumed: oasis7_proto::distributed_dht::SignedPeerRecord =
         serde_cbor::from_slice(&fs::read(root.join("consumed.cbor")).unwrap()).unwrap();
@@ -429,7 +457,9 @@ fn signed_fixture(
         b"oasis7-peer-record-v1|".to_vec()
     };
     let value = match &publication {
-        Some(p) => serde_cbor::value::to_value((p.schema_version, p.sequence, p.state, &record)).unwrap(),
+        Some(p) => {
+            serde_cbor::value::to_value((p.schema_version, p.sequence, p.state, &record)).unwrap()
+        }
         None => serde_cbor::value::to_value(&record).unwrap(),
     };
     let mut canonical = Vec::new();
@@ -447,27 +477,45 @@ fn signed_fixture(
 
 fn put_accepted(network: &oasis7_node::Libp2pReplicationNetwork, record: &SignedPeerRecord) {
     if let Err(error) = network.put_peer_record(&record.record.world_id, record) {
-        assert!(format!("{error:?}").contains("kad put_record failed: the quorum failed; needed 1 peers"), "unexpected admission error: {error:?}");
+        assert!(
+            format!("{error:?}")
+                .contains("kad put_record failed: the quorum failed; needed 1 peers"),
+            "unexpected admission error: {error:?}"
+        );
     }
 }
 
 fn put_rejected(network: &oasis7_node::Libp2pReplicationNetwork, record: &SignedPeerRecord) {
-    let error = network.put_peer_record(&record.record.world_id, record).unwrap_err();
-    assert!(format!("{error:?}").contains("the value is too large to be stored"), "wrong rejection: {error:?}");
+    let error = network
+        .put_peer_record(&record.record.world_id, record)
+        .unwrap_err();
+    assert!(
+        format!("{error:?}").contains("the value is too large to be stored"),
+        "wrong rejection: {error:?}"
+    );
 }
 
 fn seed_nonempty(root: &Path) {
     let options = options(root);
-    let key = node_keypair_config::read_existing_legacy_keypair(Path::new(&options.config_path)).unwrap();
+    let key =
+        node_keypair_config::read_existing_legacy_keypair(Path::new(&options.config_path)).unwrap();
     let paths = super::resolve_runtime_paths(&options);
     let network = super::create_default_replication_network(&options, &key, &paths).unwrap();
     use PeerRecordPublicationStateV2::{Live, Tombstone};
     let legacy = signed_fixture(root, 11, None, Live, "retired");
     put_accepted(&network, &legacy);
-    assert_eq!(network.get_peer_record(&options.world_id, &legacy.record.peer_id).unwrap(), Some(legacy.clone()));
+    assert_eq!(
+        network
+            .get_peer_record(&options.world_id, &legacy.record.peer_id)
+            .unwrap(),
+        Some(legacy.clone())
+    );
     put_accepted(&network, &signed_fixture(root, 11, Some(7), Live, "live"));
     put_rejected(&network, &legacy);
-    put_accepted(&network, &signed_fixture(root, 12, Some(3), Tombstone, "withdrawn"));
+    put_accepted(
+        &network,
+        &signed_fixture(root, 12, Some(3), Tombstone, "withdrawn"),
+    );
     put_accepted(&network, &signed_fixture(root, 13, Some(4), Live, "first"));
     put_rejected(&network, &signed_fixture(root, 13, Some(4), Live, "fork"));
     let state = root.join("runtime/p2p/peer-record-receiver/peer-record-receiver-v2.state.cbor");
@@ -478,14 +526,26 @@ fn seed_nonempty(root: &Path) {
     let serde_cbor::Value::Map(floors) = &fields[&serde_cbor::Value::Text("floors".into())] else {
         panic!("floors map");
     };
-    assert_eq!(floors.len(), 3, "all three real signed fixtures must persist");
+    assert_eq!(
+        floors.len(),
+        3,
+        "all three real signed fixtures must persist"
+    );
     for (peer, sequence, isolated) in [(11, 7, false), (12, 3, false), (13, 4, true)] {
-        let id = signed_fixture(root, peer, Some(sequence), Live, "probe").record.peer_id;
+        let id = signed_fixture(root, peer, Some(sequence), Live, "probe")
+            .record
+            .peer_id;
         let serde_cbor::Value::Map(floor) = &floors[&serde_cbor::Value::Text(id)] else {
-        panic!("floor map");
-    };
-        assert_eq!(floor[&serde_cbor::Value::Text("sequence".into())], serde_cbor::Value::Integer(sequence.into()));
-        assert_eq!(floor[&serde_cbor::Value::Text("isolated".into())], serde_cbor::Value::Bool(isolated));
+            panic!("floor map");
+        };
+        assert_eq!(
+            floor[&serde_cbor::Value::Text("sequence".into())],
+            serde_cbor::Value::Integer(sequence.into())
+        );
+        assert_eq!(
+            floor[&serde_cbor::Value::Text("isolated".into())],
+            serde_cbor::Value::Bool(isolated)
+        );
     }
 }
 
@@ -503,15 +563,25 @@ fn assert_cold_matrix(root: &Path, network: &oasis7_node::Libp2pReplicationNetwo
     ] {
         put_rejected(network, &record);
     }
-    assert_eq!(before, fs::read(&state).unwrap(), "rejections must not change original floors");
+    assert_eq!(
+        before,
+        fs::read(&state).unwrap(),
+        "rejections must not change original floors"
+    );
     let higher = signed_fixture(root, 11, Some(8), Live, "higher");
     put_accepted(network, &higher);
-    assert_eq!(network.get_peer_record(&higher.record.world_id, &higher.record.peer_id).unwrap(), Some(higher));
+    assert_eq!(
+        network
+            .get_peer_record(&higher.record.world_id, &higher.record.peer_id)
+            .unwrap(),
+        Some(higher)
+    );
     assert_original_floors(root, &fs::read(&state).unwrap(), true);
 }
 
 fn assert_original_floors(root: &Path, current: &[u8], advanced: bool) {
-    let original: serde_cbor::Value = serde_cbor::from_slice(&fs::read(root.join("original.cbor")).unwrap()).unwrap();
+    let original: serde_cbor::Value =
+        serde_cbor::from_slice(&fs::read(root.join("original.cbor")).unwrap()).unwrap();
     let current: serde_cbor::Value = serde_cbor::from_slice(current).unwrap();
     let serde_cbor::Value::Map(original) = original else {
         panic!("original map");
@@ -530,15 +600,31 @@ fn assert_original_floors(root: &Path, current: &[u8], advanced: bool) {
     let serde_cbor::Value::Map(current) = &current[&field] else {
         panic!("current floors");
     };
-    let live = serde_cbor::Value::Text(signed_fixture(root, 11, Some(8), PeerRecordPublicationStateV2::Live, "probe").record.peer_id);
+    let live = serde_cbor::Value::Text(
+        signed_fixture(
+            root,
+            11,
+            Some(8),
+            PeerRecordPublicationStateV2::Live,
+            "probe",
+        )
+        .record
+        .peer_id,
+    );
     for (peer, floor) in original {
         if advanced && peer == &live {
             let serde_cbor::Value::Map(updated) = &current[peer] else {
-        panic!("updated floor");
-    };
-            assert_eq!(updated[&serde_cbor::Value::Text("sequence".into())], serde_cbor::Value::Integer(8));
+                panic!("updated floor");
+            };
+            assert_eq!(
+                updated[&serde_cbor::Value::Text("sequence".into())],
+                serde_cbor::Value::Integer(8)
+            );
         } else {
-            assert_eq!(*floor, current[peer], "cold process changed original signed floor");
+            assert_eq!(
+                *floor, current[peer],
+                "cold process changed original signed floor"
+            );
         }
     }
 }

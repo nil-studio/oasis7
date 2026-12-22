@@ -14,7 +14,8 @@ pub(super) fn submit_after_recovery(
     let public_key = hex::encode(key.verifying_key().to_bytes());
     let mut action = oasis7_legacy_viewer_host::viewer::GameplayActionRequest {
         action_id: oasis7_legacy_viewer_host::viewer::ACTION_CLAIM_STARTER_OC.into(),
-        target_agent_id: oasis7_legacy_viewer_host::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID.into(),
+        target_agent_id: oasis7_legacy_viewer_host::viewer::FIRST_AGENT_CLAIM_TARGET_AGENT_ID
+            .into(),
         actor_agent_id: None,
         player_id: "owner".into(),
         public_key: Some(public_key.clone()),
@@ -56,7 +57,8 @@ pub(super) fn submit_after_recovery(
     runtime.start()?;
     // The bootstrap receipt belongs to the original public reader. The next
     // action has an Agent-private result and must use its exact owner scope.
-    let original_client = RemoteWorldServiceClient::new(owner.clone()).map_err(|e| e.to_string())?;
+    let original_client =
+        RemoteWorldServiceClient::new(owner.clone()).map_err(|e| e.to_string())?;
     let mut next_owner = owner.clone();
     next_owner.scope_id = format!("agent:{}", action.target_agent_id);
     let client = RemoteWorldServiceClient::new(next_owner.clone()).map_err(|e| e.to_string())?;
@@ -90,7 +92,11 @@ pub(super) fn submit_after_recovery(
     }
     assert_identity_unavailable(&client, &request)?;
     let cut = runtime.published.current()?;
-    if cut.world.current_agent_identity(&action.target_agent_id).is_some() {
+    if cut
+        .world
+        .current_agent_identity(&action.target_agent_id)
+        .is_some()
+    {
         return Err("legacy RegisterAgent unexpectedly minted an identity".into());
     }
     // This is a verified observation cut, not a fabricated original CommitRef.
@@ -114,7 +120,10 @@ pub(super) fn submit_after_recovery(
     if claim.player_id != "owner"
         || claim.public_key.as_deref() != Some(public_key.as_str())
         || claim.amount != 100_000_000
-        || publication.world().main_token_liquid_balance(&action.target_agent_id) != claim.amount
+        || publication
+            .world()
+            .main_token_liquid_balance(&action.target_agent_id)
+            != claim.amount
         || publication.anchor().head().record().original_epoch != epoch
     {
         return Err("survivor next request changed owner, amount, or successor epoch".into());
@@ -131,10 +140,17 @@ pub(super) fn submit_after_recovery(
     let client = RemoteWorldServiceClient::new(next_owner).map_err(|e| e.to_string())?;
     assert_identity_unavailable(&client, &request)?;
     let reopened = runtime.published.current()?;
-    let result_key = correlation::key_digest(&request.correlation.key).map_err(|e| e.to_string())?;
+    let result_key =
+        correlation::key_digest(&request.correlation.key).map_err(|e| e.to_string())?;
     if retained_result_from_hot_or_cold(&reopened.world, &result_key)? != result
-        || reopened.world.current_agent_identity(&action.target_agent_id).is_some()
-        || reopened.world.main_token_liquid_balance(&action.target_agent_id) != claim.amount
+        || reopened
+            .world
+            .current_agent_identity(&action.target_agent_id)
+            .is_some()
+        || reopened
+            .world
+            .main_token_liquid_balance(&action.target_agent_id)
+            != claim.amount
         || lookup_original_commit(&original_client, original)? != *original_ref
         || runtime
             .published
@@ -154,8 +170,16 @@ pub(super) fn submit_after_recovery(
     )
 }
 
-fn assert_identity_unavailable(client: &RemoteWorldServiceClient, request: &SubmitIntentRequest<WorldServicePayloadV1>) -> Result<(), String> {
-    let error = client.lookup_formal_original(request.clone()).err().ok_or("legacy private result leaked without a durable identity")?;
-    if !error.to_string().contains("Agent identity unavailable") { return Err(format!("unexpected legacy private rejection: {error}")); }
+fn assert_identity_unavailable(
+    client: &RemoteWorldServiceClient,
+    request: &SubmitIntentRequest<WorldServicePayloadV1>,
+) -> Result<(), String> {
+    let error = client
+        .lookup_formal_original(request.clone())
+        .err()
+        .ok_or("legacy private result leaked without a durable identity")?;
+    if !error.to_string().contains("Agent identity unavailable") {
+        return Err(format!("unexpected legacy private rejection: {error}"));
+    }
     Ok(())
 }

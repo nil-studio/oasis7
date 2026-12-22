@@ -1,15 +1,15 @@
 use super::private_goal_tests::{consumer, http_with_diagnostic_hook, http_with_hook};
 use super::*;
-use oasis7_world_service::{
-    private_goal_prepare::sign_goal_prepare, private_goal_read::publication,
-    private_goal_store::PrivateGoalStore, private_task_context::*,
-};
 use oasis7_agent_api::game::{
     DecimalU64, GAME_EXECUTOR_CONTROL_DOMAIN, GAME_GOAL_PUBLISH_DOMAIN, GameExecutorControlV1,
     GameExecutorOperationV1, GameGoalPrepareV1, GameTaskFenceV1, GoalContentV1,
     game_goal_version_digest,
 };
 use oasis7_client_api::world_service::task_context::TASK_CONTEXT_READ_DELIVERY_DRIFT;
+use oasis7_world_service::{
+    private_goal_prepare::sign_goal_prepare, private_goal_read::publication,
+    private_goal_store::PrivateGoalStore, private_task_context::*,
+};
 use std::sync::{Arc, Mutex};
 
 struct ActiveContextReadFixture {

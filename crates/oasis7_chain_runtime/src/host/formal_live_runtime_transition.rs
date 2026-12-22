@@ -143,5 +143,4 @@ impl FormalLiveRuntime {
         self.durable_set_arm
             .query(operation_id, boundary_position, &cut.anchor)
     }
-
 }

@@ -131,7 +131,10 @@ fn run_lease_retry(outcome: RetryOutcome) {
             let before = server_witness.fetch(&request).unwrap();
             let read_only = index % 2 == 0
                 || (index == 3
-                    && matches!(outcome, RetryOutcome::Committed | RetryOutcome::Acknowledged));
+                    && matches!(
+                        outcome,
+                        RetryOutcome::Committed | RetryOutcome::Acknowledged
+                    ));
             assert_eq!(query.provider_lease_request.is_none(), read_only);
             if let Some(signed) = query.provider_lease_request {
                 signed.verify(&v3).unwrap();
@@ -252,7 +255,10 @@ fn run_lease_retry(outcome: RetryOutcome) {
     let signed = captured.lock().unwrap();
     assert_eq!(
         signed.len(),
-        if matches!(outcome, RetryOutcome::Committed | RetryOutcome::Acknowledged) {
+        if matches!(
+            outcome,
+            RetryOutcome::Committed | RetryOutcome::Acknowledged
+        ) {
             1
         } else {
             2

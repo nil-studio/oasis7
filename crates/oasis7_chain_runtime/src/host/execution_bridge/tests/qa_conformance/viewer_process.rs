@@ -1,6 +1,6 @@
 //! Exercises the shipped viewer main and newline protocol with no node filesystem access.
-use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot as NativeHostSnapshot;
 use super::*;
+use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot as NativeHostSnapshot;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Stdio};
 use std::{cell::Cell, rc::Rc};
@@ -191,7 +191,8 @@ impl Protocol {
         self.send(serde_json::json!({"type":"request_snapshot"}));
         let response: oasis7_legacy_viewer_host::viewer::ViewerResponse =
             serde_json::from_value(self.receive("snapshot")).expect("valid Viewer response");
-        let oasis7_legacy_viewer_host::viewer::ViewerResponse::Snapshot { snapshot } = response else {
+        let oasis7_legacy_viewer_host::viewer::ViewerResponse::Snapshot { snapshot } = response
+        else {
             panic!("expected the requested snapshot")
         };
         snapshot
@@ -482,7 +483,8 @@ fn verify_collect_data_feedback_isolation(process: &mut ViewerProcess, owner: &m
         else {
             panic!("expected reconnect acknowledgement")
         };
-        if ack.status == oasis7_legacy_viewer_host::viewer::AuthoritativeRecoveryStatus::CatchUpReady
+        if ack.status
+            == oasis7_legacy_viewer_host::viewer::AuthoritativeRecoveryStatus::CatchUpReady
             && ack.player_id.as_deref() == Some("owner-a")
         {
             assert!(ack.session_pubkey.is_none());

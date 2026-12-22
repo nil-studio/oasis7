@@ -9,10 +9,9 @@ use super::FormalFullSyncStatusV1;
 use super::operation_failure::{LocalBlocker, OperationFailure};
 use super::{
     FormalFullSyncConfigV1, FormalFullSyncConfigV2, FormalFullSyncCutV1, FormalFullSyncSession,
-    LocalCasStore, attempt::FullSyncTargetV1, cut_from_anchor, history_chain, nondecreasing_cut,
-    now_unix_ms, operation_ledger, operation_snapshot::read_snapshot, providers, shared_exchange,
-    grant_transition,
-    validate_grant_for_node,
+    LocalCasStore, attempt::FullSyncTargetV1, cut_from_anchor, grant_transition, history_chain,
+    nondecreasing_cut, now_unix_ms, operation_ledger, operation_snapshot::read_snapshot, providers,
+    shared_exchange, validate_grant_for_node,
 };
 use serde_json::Value;
 use std::{
@@ -348,8 +347,7 @@ impl<'a> OperationInputs<'a> {
             original,
             &self.node_identity,
             &serde_json::to_value(&self.read).map_err(|error| error.to_string())?,
-        )?
-            || original["native_owner_binding"].as_str() != Some(self.owner_binding.as_str())
+        )? || original["native_owner_binding"].as_str() != Some(self.owner_binding.as_str())
             || original["transport_binding"].as_str() != Some(self.transport.binding_digest())
             || original["transfer_policy"]
                 != serde_json::to_value(&self.configured.transfer_policy)

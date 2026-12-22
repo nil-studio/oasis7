@@ -7,14 +7,18 @@ use super::formal_live_runtime::{
 use super::formal_live_service::{
     CHAIN_STATUS_PATH, FormalLiveStatusV1, http::FormalLiveStatusChallengeV1,
 };
+use oasis7_client_api::world_service::WorldIdentity;
 use oasis7_world_service::{
     authority::{request_digest, verify_service_response},
     wire::SignedServiceResponse,
 };
-use oasis7_client_api::world_service::WorldIdentity;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{io::Read, path::Path, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{
+    io::Read,
+    path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -63,7 +67,10 @@ enum OwnerPair {
     CutMismatch,
 }
 
-pub(super) fn observe_with_owner(pins: &StatusPins, config: &Path) -> Result<StatusObservation, String> {
+pub(super) fn observe_with_owner(
+    pins: &StatusPins,
+    config: &Path,
+) -> Result<StatusObservation, String> {
     let Some(sample_started_at_unix_ms) = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -89,8 +96,11 @@ fn bind_owner_observation(
     pair: ProtectedPairObservation,
     sample_started_at_unix_ms: u64,
 ) -> OwnerPair {
-    if pair.world != status.world || pair.node_id != status.node_id
-        || !pair.service_public_key.eq_ignore_ascii_case(&pins.service_public_key)
+    if pair.world != status.world
+        || pair.node_id != status.node_id
+        || !pair
+            .service_public_key
+            .eq_ignore_ascii_case(&pins.service_public_key)
     {
         return OwnerPair::IdentityMismatch;
     }
@@ -122,7 +132,9 @@ pub(crate) fn observe_with_fixture_pair(
 pub(super) fn read_pins(input: impl Read) -> Result<StatusPins, String> {
     const MAX_PINS_BYTES: u64 = 16 * 1024;
     let mut bytes = Vec::new();
-    input.take(MAX_PINS_BYTES + 1).read_to_end(&mut bytes)
+    input
+        .take(MAX_PINS_BYTES + 1)
+        .read_to_end(&mut bytes)
         .map_err(|_| "formal status observation input read failed")?;
     if bytes.len() as u64 > MAX_PINS_BYTES {
         return Err("formal status observation input exceeds bound".into());
@@ -222,9 +234,8 @@ fn verify(
     // signed payload; do not export the raw signature or private diagnostics.
     let mut receipt = Sha256::new();
     receipt.update(b"oasis7:formal-live-status-observation-receipt:v1\0");
-    receipt.update(
-        hex::decode(&pins.service_public_key).map_err(|_| "invalid verified status key")?,
-    );
+    receipt
+        .update(hex::decode(&pins.service_public_key).map_err(|_| "invalid verified status key")?);
     receipt.update(
         hex::decode(&signed.signature_hex).map_err(|_| "invalid verified status signature")?,
     );
@@ -253,8 +264,8 @@ fn verify(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oasis7_world_service::authority::sign_service_response;
     use ed25519_dalek::SigningKey;
+    use oasis7_world_service::authority::sign_service_response;
 
     #[test]
     fn status_observer_stdin_pins_are_bounded() {
@@ -293,8 +304,12 @@ mod tests {
             last_error: None,
             effect_delivery: None,
         };
-        let challenge = FormalLiveStatusChallengeV1 { observation_nonce: "b".repeat(64) };
-        let other = FormalLiveStatusChallengeV1 { observation_nonce: "c".repeat(64) };
+        let challenge = FormalLiveStatusChallengeV1 {
+            observation_nonce: "b".repeat(64),
+        };
+        let other = FormalLiveStatusChallengeV1 {
+            observation_nonce: "c".repeat(64),
+        };
         let signing_key = hex::encode(signer.to_bytes());
 
         for digest in [
@@ -308,7 +323,8 @@ mod tests {
         }
 
         let digest = request_digest(CHAIN_STATUS_PATH, &challenge).unwrap();
-        let signed = sign_service_response(CHAIN_STATUS_PATH, digest, status, &signing_key).unwrap();
+        let signed =
+            sign_service_response(CHAIN_STATUS_PATH, digest, status, &signing_key).unwrap();
         let mut preimage = b"oasis7:formal-live-status-observation-receipt:v1\0".to_vec();
         preimage.extend_from_slice(&signer.verifying_key().to_bytes());
         preimage.extend_from_slice(&hex::decode(&signed.signature_hex).unwrap());
@@ -317,7 +333,10 @@ mod tests {
         invalid.signature_hex = "00".repeat(64);
         assert!(verify(&pins, &challenge, invalid).is_err());
         let verified = verify(&pins, &challenge, signed).unwrap();
-        assert_eq!(verified.authenticated_status_receipt_sha256, expected_receipt);
+        assert_eq!(
+            verified.authenticated_status_receipt_sha256,
+            expected_receipt
+        );
         assert_eq!(verified.authority_qualification, "unknown");
         let pair = |key: &str, position: u64| -> ProtectedPairObservation {
             serde_json::from_value(serde_json::json!({
@@ -334,7 +353,8 @@ mod tests {
                 "replica": { "status": "unavailable" },
                 "both_heads_match_unchanged_cut": false,
                 "current_writer_qualification": "unknown"
-            })).unwrap()
+            }))
+            .unwrap()
         };
         assert!(matches!(
             bind_owner_observation(&verified, &pins, pair(&"f".repeat(64), 7), 1),
@@ -346,7 +366,10 @@ mod tests {
         ));
         assert!(matches!(
             bind_owner_observation(&verified, &pins, pair(&pins.service_public_key, 7), 1),
-            OwnerPair::Observed { both_heads_match_unchanged_cut: false, .. }
+            OwnerPair::Observed {
+                both_heads_match_unchanged_cut: false,
+                ..
+            }
         ));
     }
 }

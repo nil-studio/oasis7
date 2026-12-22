@@ -127,7 +127,10 @@ fn summary_is_bounded_and_does_not_claim_progress_from_missing_evidence() {
         ..LookupObservations::default()
     };
     let error = WorldServiceClientError::Transport("signature=secret\ncorrelation=secret".into());
-    observations.record(Duration::from_secs(1), Some(LookupFailure::classify(&error)));
+    observations.record(
+        Duration::from_secs(1),
+        Some(LookupFailure::classify(&error)),
+    );
     assert_eq!(observations.attempts, u32::MAX);
     assert_eq!(observations.failures, [u32::MAX; 9]);
     assert_eq!(observations.lookup_total, Duration::MAX);

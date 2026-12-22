@@ -1,4 +1,3 @@
-use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot as SimulatorSnapshot;
 use oasis7_client_api::network_tier_manifest::LoadedNetworkTierManifest;
 use oasis7_node::NodeSnapshot;
 use oasis7_runtime::{
@@ -6,6 +5,7 @@ use oasis7_runtime::{
     ChainChunkResourceStatus, ChainResourceDelta, ChainResourceDeltaEntry, ChainResourceManifest,
 };
 use oasis7_runtime::{LocalCasStore, Snapshot as RuntimeSnapshot};
+use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot as SimulatorSnapshot;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -358,8 +358,10 @@ fn load_latest_execution_record_resource_snapshot(
     let snapshot_bytes = store
         .get_verified(snapshot_ref.as_str())
         .map_err(|err| format!("load execution snapshot CAS ref {snapshot_ref} failed: {err:?}"))?;
-    let snapshot: RuntimeSnapshot = oasis7_world_state::codec::snapshot_from_cbor(snapshot_bytes.as_slice())
-        .map_err(|err| format!("parse execution snapshot CAS ref {snapshot_ref} failed: {err}"))?;
+    let snapshot: RuntimeSnapshot = oasis7_world_state::codec::snapshot_from_cbor(
+        snapshot_bytes.as_slice(),
+    )
+    .map_err(|err| format!("parse execution snapshot CAS ref {snapshot_ref} failed: {err}"))?;
     if snapshot.chain_resource_manifest.generated_chunks.is_empty() {
         return Err("latest execution snapshot has empty resource manifest".to_string());
     }
@@ -462,10 +464,10 @@ fn delta_has_nonzero_resource_effect(delta: &ChainResourceDelta) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
     use oasis7_agent_api::world_action::GeoPos;
     use oasis7_node::{NodeConsensusSnapshot, NodeRole};
     use oasis7_runtime::{Action, BlobStore, ChainResourceDerivationContext, LocalCasStore};
+    use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};

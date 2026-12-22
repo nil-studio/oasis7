@@ -1,9 +1,9 @@
 use super::*;
 #[cfg(feature = "test_tier_full")]
+use oasis7_agent_api::world_action::ResourceKind;
+#[cfg(feature = "test_tier_full")]
 use oasis7_runtime::{EconomicContractStatus, GovernanceProposalStatus};
 use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
-#[cfg(feature = "test_tier_full")]
-use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_simulator::{Action, AgentDecision, AgentDecisionTrace, LlmStepTrace, WorldEventKind};
 
 #[cfg(feature = "test_tier_full")]
@@ -658,8 +658,8 @@ fn gameplay_coverage_bootstrap_records_required_action_kinds() {
 #[test]
 fn runtime_bridge_continues_governance_from_tracked_baseline_fixture() {
     let fixture_dir = tracked_baseline_fixture_dir();
-    let mut kernel = WorldKernel::load_from_dir(&fixture_dir)
-        .expect("load tracked baseline fixture");
+    let mut kernel =
+        WorldKernel::load_from_dir(&fixture_dir).expect("load tracked baseline fixture");
     let mut runtime_bridge =
         RuntimeGameplayBridge::from_kernel(&kernel).expect("bootstrap runtime gameplay bridge");
 
@@ -881,8 +881,7 @@ fn runtime_bridge_continues_governance_from_tracked_baseline_fixture() {
 #[test]
 fn runtime_bridge_civic_hotspot_preset_seeds_followup_handles() {
     let fixture_dir = tracked_baseline_fixture_dir();
-    let kernel = WorldKernel::load_from_dir(&fixture_dir)
-        .expect("load tracked baseline fixture");
+    let kernel = WorldKernel::load_from_dir(&fixture_dir).expect("load tracked baseline fixture");
     let mut runtime_bridge =
         RuntimeGameplayBridge::from_kernel(&kernel).expect("bootstrap runtime gameplay bridge");
 

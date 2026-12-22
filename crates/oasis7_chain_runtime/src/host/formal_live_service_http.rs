@@ -96,9 +96,9 @@ pub(super) fn handle_status_observation(service: &FormalLiveService, body: &[u8]
         .filter(|challenge| {
             let nonce = &challenge.observation_nonce;
             nonce.len() == 64
-                && nonce.bytes().all(|byte| {
-                    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
-                })
+                && nonce
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         });
     let Some(challenge) = challenge else {
         return signed_error_with_digest(
@@ -422,9 +422,21 @@ mod framing_tests {
             let (headers, body) = response.split_once("\r\n\r\n").unwrap();
             assert_eq!(body, "{}");
             assert!(headers.starts_with(&format!("HTTP/1.1 {status} ")));
-            assert!(headers.split("\r\n").any(|line| line == "Cache-Control: no-store"));
-            assert!(headers.split("\r\n").any(|line| line == "Content-Length: 2"));
-            assert!(headers.split("\r\n").any(|line| line == "Connection: close"));
+            assert!(
+                headers
+                    .split("\r\n")
+                    .any(|line| line == "Cache-Control: no-store")
+            );
+            assert!(
+                headers
+                    .split("\r\n")
+                    .any(|line| line == "Content-Length: 2")
+            );
+            assert!(
+                headers
+                    .split("\r\n")
+                    .any(|line| line == "Connection: close")
+            );
         }
     }
 
@@ -455,7 +467,8 @@ mod framing_tests {
     fn signed_formal_http_rejects_ambiguous_framing_before_dispatch() {
         for malformed in [
             b"GET /v1/chain/status HTTP/1.1\r\nTransfer-Encoding : chunked\r\n\r\n".as_slice(),
-            b"POST /v1/world/submit HTTP/1.1\r\nContent-Length: 2\r\nContent-Length : 9\r\n\r\n{}".as_slice(),
+            b"POST /v1/world/submit HTTP/1.1\r\nContent-Length: 2\r\nContent-Length : 9\r\n\r\n{}"
+                .as_slice(),
             b"GET /v1/chain/status HTTP/1.1\r\nX-Probe: bad\0value\r\n\r\n".as_slice(),
             b"GET /v1/chain/status HTTP/1.1\r\nX-Probe: bad\nvalue\r\n\r\n".as_slice(),
             b"GET /v1/chain/status HTTP/1.1\r\nX-Bad Name: value\r\n\r\n".as_slice(),
@@ -475,10 +488,9 @@ mod framing_tests {
         assert!(parse_http_headers(b"GET /v1/chain/status HTTP/1.1\r\nContent-Length: 0").is_ok());
         // Valid UTF-8 observations are preserved; only C0/DEL control bytes
         // and ambiguous field names are rejected.
-        assert!(parse_http_headers(
-            "GET /v1/chain/status HTTP/1.1\r\nX-Note: café".as_bytes()
-        )
-        .is_ok());
+        assert!(
+            parse_http_headers("GET /v1/chain/status HTTP/1.1\r\nX-Note: café".as_bytes()).is_ok()
+        );
     }
 
     #[test]
@@ -518,18 +530,17 @@ mod framing_tests {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
             client
-                .write_all(b"POST /v1/world/submit HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n")
+                .write_all(
+                    b"POST /v1/world/submit HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n",
+                )
                 .unwrap();
             client.write_all(header).unwrap();
             client.write_all(b"\r\n\r\n").unwrap();
             let (mut server, _) = listener.accept().unwrap();
             // With the former parser this blocks waiting for a body that the
             // client will not send, and ends as a read timeout instead.
-            let error = read_http_request(
-                &mut server,
-                Instant::now() + Duration::from_millis(250),
-            )
-            .unwrap_err();
+            let error = read_http_request(&mut server, Instant::now() + Duration::from_millis(250))
+                .unwrap_err();
             assert_eq!(error, "HTTP expect header is unsupported");
         }
         let (method, path, body) = receive(

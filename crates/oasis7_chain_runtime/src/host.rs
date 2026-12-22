@@ -1,298 +1,111 @@
+#[cfg(unix)]
+use crate::world_initialization;
+use crate::{
+    LocalServerError, cli, execution_bridge, governance_registry, identity_receipt,
+    local_provider_setup, node_keypair_config, publication_lifecycle, runtime_authority,
+    runtime_status_util, startup_execution, startup_reconcile, storage_metrics, world_writer_lock,
+};
+
 #[cfg(test)]
-use oasis7_legacy_viewer_host::formal_read_fixtures;
+pub(crate) use oasis7_legacy_viewer_host::formal_read_fixtures;
 
-use std::collections::BTreeMap;
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream, UdpSocket};
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+pub(crate) use std::collections::BTreeMap;
+pub(crate) use std::io::{Read, Write};
+pub(crate) use std::net::{TcpListener, TcpStream, UdpSocket};
+pub(crate) use std::path::{Path, PathBuf};
+pub(crate) use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+pub(crate) use std::sync::{Arc, Mutex};
+pub(crate) use std::thread;
+pub(crate) use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use oasis7_client_api::network_tier_manifest::LoadedNetworkTierManifest;
-use oasis7_node::{
-    Libp2pReplicationNetwork, NodeConfig, NodeConsensusSlashingReceiptSnapshot, NodeNetworkPolicy,
-    NodePosConfig, NodeReplicationConfig, NodeRole, NodeRuntime, PosConsensusStatus, PosValidator,
-};
-use oasis7_observability::emit_stderr_or_event;
-use oasis7_proto::storage_profile::{StorageProfile, StorageProfileConfig};
-use oasis7_runtime::{
-    NodeAssetBalance, NodeRewardMintRecord, ReleaseSecurityPolicy, RewardAssetConfig,
-};
-use runtime_status_util::now_unix_ms;
-use serde::Serialize;
-use tracing::{Level, error, info};
-#[path = "host/agent_claim_api.rs"]
-mod agent_claim_api;
-#[path = "host/balances_api.rs"]
-mod balances_api;
-#[path = "host/runtime_submission.rs"]
-mod runtime_submission;
-#[path = "host/signer_derivation.rs"]
-mod signer_derivation;
-use signer_derivation::{
+pub(crate) use crate::runtime_status_util::now_unix_ms;
+pub(crate) use crate::signer_derivation::{
     build_feedback_submit_signer, build_validator_signer_public_keys,
     derive_node_consensus_signer_keypair, derive_node_libp2p_identity_keypair_config,
 };
-#[path = "host/cli.rs"]
-mod cli;
-#[path = "host/controlled_bootstrap_cli.rs"]
-mod controlled_bootstrap_cli;
-#[path = "host/controlled_execution_policy.rs"]
-mod controlled_execution_policy;
-#[path = "host/controlled_history_cli.rs"]
-mod controlled_history_cli;
-#[path = "host/controlled_live_config.rs"]
-mod controlled_live_config;
-#[path = "host/controlled_live_runtime.rs"]
-mod controlled_live_runtime;
-#[path = "host/dev_cli.rs"]
-mod dev_cli;
-#[path = "host/development_runtime.rs"]
-mod development_runtime;
-#[path = "host/devlocal_participant_cli.rs"]
-mod devlocal_participant_cli;
-#[path = "host/distfs_probe_runtime.rs"]
-mod distfs_probe_runtime;
-use oasis7_executable_image as executable_image;
-#[cfg(not(test))]
-#[allow(dead_code)] // keep(dead_code): shared host module only invoked by chain runtime binary.
-#[path = "host/execution_bridge/mod.rs"]
-mod execution_bridge;
-#[path = "host/execution_role.rs"]
-mod execution_role;
-#[path = "host/explorer_p0_api.rs"]
-mod explorer_p0_api;
-#[path = "host/feedback_submit_api.rs"]
-mod feedback_submit_api;
-#[cfg(unix)]
-#[path = "host/formal_bft_fixed_read_http.rs"]
-mod formal_bft_fixed_read_http;
-#[cfg(unix)]
-#[path = "host/formal_bft_header_cli.rs"]
-mod formal_bft_header_cli;
-#[cfg(unix)]
-#[path = "host/formal_bft_header_http.rs"]
-mod formal_bft_header_http;
-
-#[cfg(unix)]
-#[path = "host/formal_bft_prefix_cli.rs"]
-mod formal_bft_prefix_cli;
-#[cfg(unix)]
-#[path = "host/formal_bft_prefix_http.rs"]
-mod formal_bft_prefix_http;
-#[cfg(unix)]
-#[path = "host/formal_bft_prefix_transport.rs"]
-mod formal_bft_prefix_transport;
-#[cfg(unix)]
-#[path = "host/formal_bft_read_cli.rs"]
-mod formal_bft_read_cli;
-#[cfg(unix)]
-#[path = "host/formal_bft_read_http.rs"]
-mod formal_bft_read_http;
-#[path = "host/formal_durable_set_cli.rs"]
-mod formal_durable_set_cli;
-#[path = "host/formal_effect_delivery_store.rs"]
-mod formal_effect_delivery_store;
-#[path = "host/formal_effect_outbox.rs"]
-mod formal_effect_outbox;
-#[path = "host/formal_effect_transport.rs"]
-mod formal_effect_transport;
-#[path = "host/formal_live_config.rs"]
-mod formal_live_config;
-#[cfg(all(test, unix))]
-#[path = "host/formal_live_crash_endpoint.rs"]
-mod formal_live_crash_endpoint;
-#[cfg(unix)]
-#[path = "host/formal_live_effect_delivery.rs"]
-mod formal_live_effect_delivery;
-#[cfg(unix)]
-#[path = "host/formal_live_history.rs"]
-mod formal_live_history;
-#[cfg(unix)]
-#[path = "host/formal_live_original_pending_producer.rs"]
-mod formal_live_original_pending_producer;
-#[cfg(unix)]
-#[path = "host/formal_live_reconcile.rs"]
-mod formal_live_reconcile;
-#[cfg(unix)]
-#[path = "host/formal_live_recovery_original_adapter.rs"]
-mod formal_live_recovery_original_adapter;
-#[cfg(test)]
-#[path = "host/formal_live_recovery_test_support.rs"]
-mod formal_live_recovery_test_support;
-#[cfg(unix)]
-#[path = "host/formal_live_runtime.rs"]
-mod formal_live_runtime;
-#[cfg(unix)]
-#[path = "host/formal_live_service.rs"]
-mod formal_live_service;
-#[cfg(unix)]
-#[path = "host/formal_live_status_observation.rs"]
-mod formal_live_status_observation;
-#[cfg(all(test, any(unix, feature = "test_tier_full")))]
-#[path = "host/formal_live_survivor_participant_policy.rs"]
-mod formal_live_survivor_participant_policy;
-#[cfg(all(test, unix))]
-pub(crate) use formal_bft_read_cli::{
-    run_until_shutdown as run_formal_bft_read_cli_until_shutdown, tests::install_handoff_for_test,
+pub(crate) use oasis7_client_api::network_tier_manifest::LoadedNetworkTierManifest;
+pub(crate) use oasis7_executable_image as executable_image;
+pub(crate) use oasis7_node::{
+    Libp2pReplicationNetwork, NodeConfig, NodeConsensusSlashingReceiptSnapshot, NodeNetworkPolicy,
+    NodePosConfig, NodeReplicationConfig, NodeRole, NodeRuntime, PosConsensusStatus, PosValidator,
 };
-#[path = "host/cognition_authority_diagnostic.rs"]
-mod cognition_authority_diagnostic;
-#[path = "host/gameplay_submit_api.rs"]
-mod gameplay_submit_api;
-#[path = "host/governance_registry.rs"]
-mod governance_registry;
-#[path = "host/identity_provision.rs"]
-mod identity_provision;
-#[path = "host/identity_receipt.rs"]
-mod identity_receipt;
+pub(crate) use oasis7_observability::emit_stderr_or_event;
+pub(crate) use oasis7_proto::storage_profile::{StorageProfile, StorageProfileConfig};
+pub(crate) use oasis7_runtime::{
+    NodeAssetBalance, NodeRewardMintRecord, ReleaseSecurityPolicy, RewardAssetConfig,
+};
+pub(crate) use serde::Serialize;
+pub(crate) use tracing::{Level, error, info};
+
+pub(crate) use crate::balances_api::build_chain_balances_payload;
 #[cfg(test)]
-#[path = "host/identity_receipt_tests.rs"]
-mod identity_receipt_tests;
-#[path = "host/inspect_cli.rs"]
-mod inspect_cli;
-#[path = "host/local_provider_setup.rs"]
-mod local_provider_setup;
-#[path = "host/main_token_submit_api.rs"]
-mod main_token_submit_api;
-#[path = "host/membership_cli.rs"]
-mod membership_cli;
-#[path = "host/module_release_attestation_submit_api.rs"]
-mod module_release_attestation_submit_api;
-#[path = "host/native_environment_capture.rs"]
-mod native_environment_capture;
-#[path = "host/node_keypair_config.rs"]
-mod node_keypair_config;
-#[path = "host/node_lifecycle.rs"]
-mod node_lifecycle;
-#[path = "host/node_operations.rs"]
-mod node_operations;
-#[path = "host/node_points_observation.rs"]
-mod node_points_observation;
-#[cfg(test)]
-#[path = "host/node_points_runtime_closure.rs"]
-mod node_points_runtime_closure;
-#[path = "host/p2p_status.rs"]
-mod p2p_status;
-#[path = "host/peer_record_cli.rs"]
-mod peer_record_cli;
-#[path = "host/preview_world_history.rs"]
-mod preview_world_history;
-#[path = "host/preview_world_init.rs"]
-mod preview_world_init;
-#[path = "host/publication_lifecycle.rs"]
-mod publication_lifecycle;
-#[path = "host/publication_proof.rs"]
-mod publication_proof;
-#[path = "host/rebuild_status.rs"]
-mod rebuild_status;
-#[cfg(test)]
-#[path = "host/rebuild_status_tests.rs"]
-mod rebuild_status_tests;
-#[path = "host/reward_runtime_settlement.rs"]
-mod reward_runtime_settlement;
-#[path = "host/reward_runtime_worker.rs"]
-mod reward_runtime_worker;
-#[path = "host/runtime_authority.rs"]
-mod runtime_authority;
-#[path = "host/runtime_file_io.rs"]
-mod runtime_file_io;
-#[path = "host/runtime_status_util.rs"]
-mod runtime_status_util;
-#[path = "host/startup_execution.rs"]
-mod startup_execution;
-#[path = "host/startup_reconcile.rs"]
-mod startup_reconcile;
-#[path = "host/status_admission.rs"]
-mod status_admission;
-#[path = "host/status_payload.rs"]
-mod status_payload;
-#[path = "host/status_server_support.rs"]
-mod status_server_support;
-#[path = "host/storage_metrics.rs"]
-mod storage_metrics;
-#[path = "host/traffic_profile.rs"]
-mod traffic_profile;
-#[path = "host/traffic_status.rs"]
-mod traffic_status;
-#[path = "host/transfer_submit_api.rs"]
-mod transfer_submit_api;
-#[path = "host/wasm_status.rs"]
-mod wasm_status;
-#[cfg(unix)]
-#[path = "host/world_initialization.rs"]
-mod world_initialization;
-#[path = "host/world_service_api.rs"]
-mod world_service_api;
-#[path = "host/world_writer_lock.rs"]
-mod world_writer_lock;
-#[cfg(test)]
-use self::cli::{DEFAULT_NODE_ID, DEFAULT_STATUS_BIND, DEFAULT_WORLD_ID, parse_validator_spec};
-use balances_api::build_chain_balances_payload;
-#[cfg(test)]
-use balances_api::build_chain_balances_payload_from_world;
-use cli::{
+pub(crate) use crate::balances_api::build_chain_balances_payload_from_world;
+pub(crate) use crate::cli::{
     CliOptions, DEFAULT_REPLICATION_NETWORK_LISTEN, DEFAULT_REWARD_RUNTIME_DISTFS_PROBE_STATE_FILE,
     DEFAULT_REWARD_RUNTIME_REPORT_DIR, DEFAULT_REWARD_RUNTIME_STATE_FILE,
     DEFAULT_REWARD_RUNTIME_STORAGE_METRICS_FILE, parse_host_port, parse_options, print_help,
 };
-use execution_bridge::NodeRuntimeExecutionDriver;
-use execution_role::{node_role_materializes_execution_state, node_role_requires_execution_commit};
-use feedback_submit_api::{
+#[cfg(test)]
+pub(crate) use crate::cli::{
+    DEFAULT_NODE_ID, DEFAULT_STATUS_BIND, DEFAULT_WORLD_ID, parse_validator_spec,
+};
+pub(crate) use crate::execution_bridge::NodeRuntimeExecutionDriver;
+pub(crate) use crate::execution_role::{
+    node_role_materializes_execution_state, node_role_requires_execution_commit,
+};
+pub(crate) use crate::feedback_submit_api::{
     ChainFeedbackSubmitResponse, FeedbackSubmitSigner, build_feedback_create_request,
     extract_http_json_body, parse_feedback_submit_request, write_feedback_submit_error,
 };
-use p2p_status::{
+#[cfg(all(test, unix))]
+pub(crate) use crate::formal_bft_read_cli::{
+    run_until_shutdown as run_formal_bft_read_cli_until_shutdown, tests::install_handoff_for_test,
+};
+pub(crate) use crate::p2p_status::{
     applied_runtime_user_mode_label, build_live_node_network_policy_recommendation,
     build_node_network_policy,
 };
-use reward_runtime_worker::{
-    RewardRuntimeWorkerConfig, SharedRewardRuntimeMetrics, init_shared_metrics, poll_worker_error,
-    snapshot_metrics, start_reward_runtime_worker, stop_reward_runtime_worker,
-};
-pub(crate) use runtime_file_io::write_bytes_atomic;
-#[cfg(test)]
-use status_payload::build_chain_status_payload;
-#[cfg(test)]
-use status_server_support::ChainPeerHealthStatus;
-use status_server_support::{
-    ChainBalancesResponse, ChainReplicationDebugStatus, poll_chain_status_server_error,
-    start_chain_status_server, stop_chain_status_server, write_json_response,
-};
-use traffic_profile::apply_traffic_profile_to_node_config;
-#[cfg(test)]
-use traffic_profile::feedback_p2p_config_for_role;
-#[path = "host/replication_network.rs"]
-mod replication_network;
-use replication_network::{
+pub(crate) use crate::replication_network::{
     attach_default_replication_network, initialize_default_peer_record_publication,
     initialize_default_peer_record_receiver, prune_default_peer_record_receiver,
 };
 #[cfg(test)]
-use replication_network::{
+pub(crate) use crate::replication_network::{
     build_default_peer_record, build_default_replication_network_config,
     create_default_replication_network,
 };
+pub(crate) use crate::reward_runtime_worker::{
+    RewardRuntimeWorkerConfig, SharedRewardRuntimeMetrics, init_shared_metrics, poll_worker_error,
+    snapshot_metrics, start_reward_runtime_worker, stop_reward_runtime_worker,
+};
+pub(crate) use crate::runtime_file_io::write_bytes_atomic;
 #[cfg(test)]
-use traffic_status::ChainTrafficStatus;
-use traffic_status::build_chain_traffic_status;
-use wasm_status::build_chain_wasm_status;
-
+pub(crate) use crate::status_payload::build_chain_status_payload;
 #[cfg(test)]
-#[path = "host/execution_bridge_test_stub.rs"]
-mod execution_bridge;
+pub(crate) use crate::status_server_support::ChainPeerHealthStatus;
+pub(crate) use crate::status_server_support::{
+    ChainBalancesResponse, ChainReplicationDebugStatus, poll_chain_status_server_error,
+    start_chain_status_server, stop_chain_status_server, write_json_response,
+};
+pub(crate) use crate::traffic_profile::apply_traffic_profile_to_node_config;
+#[cfg(test)]
+pub(crate) use crate::traffic_profile::feedback_p2p_config_for_role;
+#[cfg(test)]
+pub(crate) use crate::traffic_status::ChainTrafficStatus;
+pub(crate) use crate::traffic_status::build_chain_traffic_status;
+pub(crate) use crate::wasm_status::build_chain_wasm_status;
 
-const DEFAULT_RECENT_MINT_RECORD_LIMIT: usize = 20;
-const STORAGE_METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
-use crate::execution_config::{
+pub(crate) const DEFAULT_RECENT_MINT_RECORD_LIMIT: usize = 20;
+pub(crate) const STORAGE_METRICS_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
+pub(crate) use crate::execution_config::{
     EXECUTION_BRIDGE_RETENTION_DEGRADED_MARKER, release_security_policy_for_storage_profile,
 };
 
 // Both JSON parsers need one callback type independent of the request type.
 // serde_ignored carries it through every nested visitor and deserializer.
-fn mark_ignored_field(ignored: &mut bool) -> impl for<'a> FnMut(serde_ignored::Path<'a>) + '_ {
+pub(crate) fn mark_ignored_field(
+    ignored: &mut bool,
+) -> impl for<'a> FnMut(serde_ignored::Path<'a>) + '_ {
     move |_| *ignored = true
 }
 
@@ -312,7 +125,7 @@ pub struct RuntimePaths {
 
 /// Parsed native host configuration. Parse once, inspect paths, then run.
 #[derive(Debug, Clone)]
-pub struct RuntimeConfig(CliOptions);
+pub struct RuntimeConfig(pub(crate) CliOptions);
 
 impl RuntimeConfig {
     /// Parse the same options accepted by the binary, without process-global args.
@@ -332,13 +145,13 @@ pub fn run(config: RuntimeConfig) -> Result<(), String> {
 }
 
 #[derive(Debug)]
-struct StorageMetricsWorker {
+pub(crate) struct StorageMetricsWorker {
     stop_tx: Sender<()>,
     degraded_reason_tx: Sender<Option<String>>,
     join_handle: Option<thread::JoinHandle<()>>,
 }
 
-fn start_storage_metrics_worker(
+pub(crate) fn start_storage_metrics_worker(
     metrics: storage_metrics::SharedStorageMetrics,
     paths: RuntimePaths,
     profile: StorageProfile,
@@ -393,14 +206,14 @@ fn start_storage_metrics_worker(
     }
 }
 
-fn update_storage_metrics_degraded_reason(
+pub(crate) fn update_storage_metrics_degraded_reason(
     worker: &StorageMetricsWorker,
     degraded_reason: Option<String>,
 ) {
     let _ = worker.degraded_reason_tx.send(degraded_reason);
 }
 
-fn stop_storage_metrics_worker(worker: &mut StorageMetricsWorker) {
+pub(crate) fn stop_storage_metrics_worker(worker: &mut StorageMetricsWorker) {
     let _ = worker.stop_tx.send(());
     if let Some(join_handle) = worker.join_handle.take() {
         let _ = join_handle.join();
@@ -458,18 +271,17 @@ pub fn run_cli(raw_args: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-#[path = "host/local_server.rs"]
-mod local_server;
-pub use local_server::run_local_server;
-
-fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
+pub(crate) fn run_chain_runtime(options: CliOptions) -> Result<(), String> {
     // The standalone node keeps its original diagnostic and exit policy.
     run_chain_runtime_mode(options, false).map_err(|error| match error {
         LocalServerError::WorldWriterLock(message) | LocalServerError::Other(message) => message,
     })
 }
 
-fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), LocalServerError> {
+pub(crate) fn run_chain_runtime_mode(
+    options: CliOptions,
+    local: bool,
+) -> Result<(), LocalServerError> {
     if options.initialize_peer_record_publication {
         let mut initialization_options = options;
         apply_network_tier_manifest_defaults(&mut initialization_options);
@@ -923,14 +735,14 @@ fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), LocalS
 }
 
 #[derive(Debug)]
-struct StartupReconcileBindGuard {
+pub(crate) struct StartupReconcileBindGuard {
     status_listener: TcpListener,
     replication_tcp_listeners: Vec<TcpListener>,
     udp_sockets: Vec<UdpSocket>,
 }
 
 impl StartupReconcileBindGuard {
-    fn into_status_listener(self) -> TcpListener {
+    pub(crate) fn into_status_listener(self) -> TcpListener {
         let Self {
             status_listener,
             replication_tcp_listeners,
@@ -942,7 +754,7 @@ impl StartupReconcileBindGuard {
     }
 }
 
-fn reserve_startup_reconcile_bind_guard(
+pub(crate) fn reserve_startup_reconcile_bind_guard(
     options: &CliOptions,
 ) -> Result<StartupReconcileBindGuard, String> {
     let mut replication_tcp_listeners = Vec::new();
@@ -1020,7 +832,7 @@ pub(crate) fn resolve_runtime_paths(options: &CliOptions) -> RuntimePaths {
     }
 }
 
-fn stop_runtime(runtime: &Arc<Mutex<NodeRuntime>>) {
+pub(crate) fn stop_runtime(runtime: &Arc<Mutex<NodeRuntime>>) {
     let mut locked = match runtime.lock() {
         Ok(locked) => locked,
         Err(_) => {
@@ -1041,7 +853,7 @@ fn stop_runtime(runtime: &Arc<Mutex<NodeRuntime>>) {
     }
 }
 
-fn build_node_replication_config(
+pub(crate) fn build_node_replication_config(
     node_id: &str,
     replication_root: &Path,
     keypair: &node_keypair_config::NodeKeypairConfig,
@@ -1079,13 +891,13 @@ fn build_node_replication_config(
         .map_err(|err| format!("failed to build node replication config: {err:?}"))
 }
 
-fn build_replication_remote_writer_allowlist<'a>(
+pub(crate) fn build_replication_remote_writer_allowlist<'a>(
     validator_signer_public_keys: impl IntoIterator<Item = &'a String>,
 ) -> Vec<String> {
     normalize_replication_allowlist(validator_signer_public_keys.into_iter().cloned().collect())
 }
 
-fn build_replication_fetch_requester_allowlist<'a>(
+pub(crate) fn build_replication_fetch_requester_allowlist<'a>(
     validator_signer_public_keys: impl IntoIterator<Item = &'a String>,
     explicit_fetch_requester_public_keys: &[String],
 ) -> Vec<String> {
@@ -1094,13 +906,13 @@ fn build_replication_fetch_requester_allowlist<'a>(
     normalize_replication_allowlist(allowlist)
 }
 
-fn normalize_replication_allowlist(mut allowlist: Vec<String>) -> Vec<String> {
+pub(crate) fn normalize_replication_allowlist(mut allowlist: Vec<String>) -> Vec<String> {
     allowlist.sort();
     allowlist.dedup();
     allowlist
 }
 
-fn network_tier_allows_open_observer_fetch(
+pub(crate) fn network_tier_allows_open_observer_fetch(
     loaded_network_tier_manifest: Option<&LoadedNetworkTierManifest>,
 ) -> bool {
     let Some(loaded) = loaded_network_tier_manifest else {
@@ -1120,60 +932,4 @@ pub(crate) fn apply_network_tier_manifest_defaults(options: &mut CliOptions) {
 }
 
 #[cfg(test)]
-#[path = "host/execution_bridge_real_tests.rs"]
-mod execution_bridge_real_tests;
-
-#[cfg(test)]
-#[path = "host/oasis7_chain_runtime_network_tier_tests.rs"]
-mod network_tier_tests;
-#[cfg(test)]
-#[path = "host/oasis7_chain_runtime_observability_readiness_tests.rs"]
-mod observability_readiness_tests;
-#[cfg(test)]
-#[path = "host/oasis7_chain_runtime_observability_replication_tests.rs"]
-mod observability_replication_tests;
-#[cfg(test)]
-#[path = "host/oasis7_chain_runtime_observability_slashing_tests.rs"]
-mod observability_slashing_tests;
-#[cfg(test)]
-#[path = "host/oasis7_chain_runtime_observability_state_sync_tests.rs"]
-mod observability_state_sync_tests;
-#[cfg(test)]
-#[path = "host/oasis7_chain_runtime_observability_storage_challenge_tests.rs"]
-mod observability_storage_challenge_tests;
-#[cfg(test)]
-#[path = "host/oasis7_chain_runtime_observability_tests.rs"]
-mod observability_tests;
-#[cfg(test)]
-#[path = "host/oasis7_chain_runtime_observability_transport_tests.rs"]
-mod observability_transport_tests;
-#[cfg(test)]
-#[path = "host/peer_record_publication_tests.rs"]
-mod peer_record_publication_tests;
-#[cfg(test)]
-#[path = "host/peer_record_receiver_tests.rs"]
-mod peer_record_receiver_tests;
-#[cfg(test)]
-#[path = "host/peer_record_transition_tests.rs"]
-mod peer_record_transition_tests;
-#[cfg(all(test, unix))]
-#[path = "host/receiver_upgrade_process_tests.rs"]
-mod receiver_upgrade_process_tests;
-#[cfg(test)]
-#[path = "host/status_listener_handoff_tests.rs"]
-mod status_listener_handoff_tests;
-#[cfg(test)]
-#[path = "host/oasis7_chain_runtime_status_payload_chain_proof_tests.rs"]
-mod status_payload_chain_proof_tests;
-#[cfg(test)]
-#[path = "host/oasis7_chain_runtime_status_payload_observer_tests.rs"]
-mod status_payload_observer_tests;
-#[cfg(test)]
-#[path = "host/oasis7_chain_runtime_status_payload_tests.rs"]
-mod status_payload_tests;
-#[cfg(test)]
-#[path = "host/oasis7_chain_runtime_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-use crate::execution_config::EXECUTION_BRIDGE_RETENTION_IN_PROGRESS_MARKER;
+pub(crate) use crate::execution_config::EXECUTION_BRIDGE_RETENTION_IN_PROGRESS_MARKER;

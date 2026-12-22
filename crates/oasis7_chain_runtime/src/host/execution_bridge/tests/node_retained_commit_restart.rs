@@ -214,12 +214,17 @@ fn node_restart_preserves_signed_retained_commit_when_replication_frontier_lags(
         .with_local_execution_bootstrap(head);
     // Complete local proof repairs the exact missing mirror; an arbitrary
     // startup error is neither recovery nor evidence that the original survived.
-    restarted.start().expect("recover the exact retained signed mirror");
+    restarted
+        .start()
+        .expect("recover the exact retained signed mirror");
     restarted.stop().expect("stop recovered node");
     assert!(restarted.snapshot().last_error.is_none());
-    let restored_signed=fs::read(&mirror).expect("recovered signed mirror");
-    assert_eq!(restored_signed,original_signed,"recovery changed original signature/sequence/payload");
-    authenticate(&restored_signed,&signer.public_key_hex,&original_record);
+    let restored_signed = fs::read(&mirror).expect("recovered signed mirror");
+    assert_eq!(
+        restored_signed, original_signed,
+        "recovery changed original signature/sequence/payload"
+    );
+    authenticate(&restored_signed, &signer.public_key_hex, &original_record);
     let retained_unchanged = fs::read(&original_record_path).unwrap() == original_record;
     let signed_unchanged = fs::read(&mirror).unwrap() == original_signed;
     assert!(
@@ -232,7 +237,7 @@ fn node_restart_preserves_signed_retained_commit_when_replication_frontier_lags(
     );
     // A second ordinary restart must continue from the repaired history without
     // an operator copying a replacement file into the active frontier.
-    assert_eq!(fs::read(saved).unwrap(),restored_signed);
+    assert_eq!(fs::read(saved).unwrap(), restored_signed);
     let baseline = super::super::local_bootstrap::derive_service_execution_bootstrap(
         &root.join("world"),
         &root.join("records"),
@@ -249,13 +254,15 @@ fn node_restart_preserves_signed_retained_commit_when_replication_frontier_lags(
         baseline.clone(),
     )
     .unwrap();
-    let resume_height=baseline.height;
+    let resume_height = baseline.height;
     let mut resumed = NodeRuntime::new(config())
         .with_execution_hook(driver)
         .with_local_execution_bootstrap(baseline);
     resumed.start().unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while resumed.snapshot().consensus.committed_height <= resume_height && Instant::now() < deadline {
+    while resumed.snapshot().consensus.committed_height <= resume_height
+        && Instant::now() < deadline
+    {
         std::thread::sleep(Duration::from_millis(5));
     }
     resumed.stop().unwrap();

@@ -19,12 +19,12 @@ impl CleanupDeadline {
     fn with_budget(stage: &'static str, budget: Duration) -> Self {
         let deadline = Instant::now() + budget;
         let (completed, receiver) = mpsc::channel();
-        let worker = thread::spawn(move || match receiver
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        {
-            Ok(()) => {}
-            Err(RecvTimeoutError::Timeout) => terminate(stage, "deadline"),
-            Err(RecvTimeoutError::Disconnected) => terminate(stage, "incomplete"),
+        let worker = thread::spawn(move || {
+            match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(()) => {}
+                Err(RecvTimeoutError::Timeout) => terminate(stage, "deadline"),
+                Err(RecvTimeoutError::Disconnected) => terminate(stage, "incomplete"),
+            }
         });
         Self {
             stage,

@@ -133,7 +133,10 @@ fn open_checked_regular_with(path: &Path, after_preflight: impl FnOnce()) -> Res
     {
         use std::os::unix::fs::MetadataExt;
         if before.dev() != opened.dev() || before.ino() != opened.ino() {
-            return Err(format!("node metadata changed during open: {}", path.display()));
+            return Err(format!(
+                "node metadata changed during open: {}",
+                path.display()
+            ));
         }
     }
     Ok(file)
@@ -193,7 +196,11 @@ fn read_bounded_json_from_file<T: DeserializeOwned>(file: File, limit: u64) -> R
 pub(crate) fn write<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     write_bounded_json(path, value, MAX_JSON)
 }
-pub(super) fn write_bounded_json<T: Serialize>(path: &Path, value: &T, limit: u64) -> Result<(), String> {
+pub(super) fn write_bounded_json<T: Serialize>(
+    path: &Path,
+    value: &T,
+    limit: u64,
+) -> Result<(), String> {
     reject_symlinks(path)?;
     let bytes = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > limit {
@@ -316,7 +323,10 @@ mod regular_open_tests {
             assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
         })
         .expect_err("a FIFO substituted without a writer must not block");
-        assert!(err.contains("not a regular file"), "unexpected error: {err}");
+        assert!(
+            err.contains("not a regular file"),
+            "unexpected error: {err}"
+        );
 
         // A different regular inode is also forbidden after preflight.
         fs::remove_file(&original).unwrap();
@@ -365,7 +375,9 @@ mod regular_open_tests {
         })
         .expect_err("lock opening must refuse a substituted symlink");
         assert!(
-            error.contains("symbolic") || error.contains("symlink") || error.contains("Too many levels"),
+            error.contains("symbolic")
+                || error.contains("symlink")
+                || error.contains("Too many levels"),
             "unexpected error: {error}"
         );
 

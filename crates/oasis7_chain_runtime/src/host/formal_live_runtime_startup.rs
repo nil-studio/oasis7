@@ -22,7 +22,9 @@ impl FormalLiveRuntime {
         // inclusion, proof and typed material beneath the external pin.
         if let Some(initial) = &validated.approved_initial {
             business_reader.seed_verified_writes(
-                super::super::execution_bridge::formal_writer::initial_business_nodes(&initial.candidate)?,
+                super::super::execution_bridge::formal_writer::initial_business_nodes(
+                    &initial.candidate,
+                )?,
             )?;
         }
         let world = WorldIdentity {
@@ -284,7 +286,6 @@ impl FormalLiveRuntime {
             started: false,
         })
     }
-
 }
 
 /// Separate probes keep the restore clients' original external minimum intact.
@@ -355,7 +356,9 @@ fn writer_endpoint(endpoint: RemoteFormalEndpoint, _: EndpointRole) -> RemoteFor
 pub(super) fn acquire_runtime_identity(
     validated: &ValidatedFormalLiveConfigV1,
 ) -> Result<Arc<super::super::node_keypair_config::RuntimeIdentityLease>, String> {
-    use super::super::node_keypair_config::{RuntimeIdentityBindingV1, acquire_runtime_identity_lease};
+    use super::super::node_keypair_config::{
+        RuntimeIdentityBindingV1, acquire_runtime_identity_lease,
+    };
     if validated.anchor.authority().definition().profile_version != 2 {
         return Err("runtime identity lease requires controlled profile v2".into());
     }
@@ -365,7 +368,10 @@ pub(super) fn acquire_runtime_identity(
         &validated.config.node_keypair_directory,
         true,
     )?;
-    super::super::controlled_live_config::require_private_owned(&validated.config.writer_directory, true)?;
+    super::super::controlled_live_config::require_private_owned(
+        &validated.config.writer_directory,
+        true,
+    )?;
     super::super::controlled_live_config::require_private_owned(
         &validated
             .config
@@ -404,10 +410,11 @@ pub(super) fn acquire_runtime_identity(
         profile: "controlled-v2".into(),
     };
     let lease = acquire_runtime_identity_lease(&key_path, &binding)?;
-    let (current, _) = super::super::node_keypair_config::read_existing_node_keypair_in_secure_config_dir(
-        &validated.config.node_keypair_directory,
-    )
-    .map_err(|_| "formal node identity verification failed after lease acquisition")?;
+    let (current, _) =
+        super::super::node_keypair_config::read_existing_node_keypair_in_secure_config_dir(
+            &validated.config.node_keypair_directory,
+        )
+        .map_err(|_| "formal node identity verification failed after lease acquisition")?;
     if current.public_key_hex != validated.node_keypair.public_key_hex
         || current.private_key_hex != validated.node_keypair.private_key_hex
     {
@@ -416,7 +423,10 @@ pub(super) fn acquire_runtime_identity(
     Ok(Arc::new(lease))
 }
 
-pub(super) fn local_single_authority_node_config(node_id: &str, world_id: &str) -> Result<NodeConfig, String> {
+pub(super) fn local_single_authority_node_config(
+    node_id: &str,
+    world_id: &str,
+) -> Result<NodeConfig, String> {
     let mut config = NodeConfig::new(node_id, world_id, NodeRole::Sequencer)
         .map_err(|error| format!("formal local Node configuration: {error:?}"))?;
     config.network_policy = NodeNetworkPolicy::for_runtime_role(NodeRole::Sequencer);

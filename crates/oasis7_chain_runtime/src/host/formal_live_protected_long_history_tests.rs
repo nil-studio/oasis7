@@ -1,8 +1,8 @@
 //! Long-running actual Node/World/P/R administrative publications, beyond
 //! native-only C10. Wasmtime execution is covered by gameplay crash scenarios.
 use super::*;
-use oasis7_world_service::AgentSignerDelegationChangeV1;
 use oasis7_distfs::controlled_authority::formal::endpoint::FormalCandidateMaterialV1;
+use oasis7_world_service::AgentSignerDelegationChangeV1;
 
 #[test]
 #[ignore = "long-running actual protected endpoints; requires OASIS7_FORMAL_ENDPOINT_TEST_BIN"]

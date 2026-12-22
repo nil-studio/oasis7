@@ -6,7 +6,6 @@ use super::super::driver::{
 };
 use super::super::external_effect::load_execution_external_effect_materialization;
 use super::*;
-use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel as NativeHostKernel;
 use oasis7_node::{NodeExecutionCommitContext, NodeExecutionHook, compute_consensus_action_root};
 use oasis7_proto::storage_profile::StorageProfileConfig;
 use oasis7_runtime::{
@@ -15,6 +14,7 @@ use oasis7_runtime::{
     ModuleSubscriptionStage, ReleaseSecurityPolicy, WorldEventBody,
     production_hardened_main_token_config,
 };
+use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel as NativeHostKernel;
 use oasis7_simulator::{Action as SimulatorAction, ActionSubmitter};
 use oasis7_wasm_abi::ModuleCallFailure;
 use oasis7_wasm_executor::FixedSandbox;
@@ -200,9 +200,8 @@ fn rejected_expected_hash_does_not_persist_simulator_mirror() {
     let simulator_snapshot_path = simulator_world_dir.join("snapshot.json");
     let simulator_journal_path = simulator_world_dir.join("journal.json");
     if simulator_snapshot_path.exists() || simulator_journal_path.exists() {
-        let restored_simulator =
-            NativeHostKernel::load_from_dir(simulator_world_dir.as_path())
-                .expect("load simulator mirror after rejected commit");
+        let restored_simulator = NativeHostKernel::load_from_dir(simulator_world_dir.as_path())
+            .expect("load simulator mirror after rejected commit");
         assert_eq!(
             restored_simulator.journal().len(),
             0,

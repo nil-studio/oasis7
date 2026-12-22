@@ -155,7 +155,9 @@ pub(super) fn exercise(mut case: AvailabilityCase) -> Result<(), String> {
         AdmissionCase::QueuedBehindEmptyFrozen => (Point::BeforeResume, None),
         AdmissionCase::OriginalCandidateSaved => (
             Point::CandidateSaved,
-            Some(oasis7_world_service::correlation::encode_consensus_intent(&case.owner_request)?),
+            Some(oasis7_world_service::correlation::encode_consensus_intent(
+                &case.owner_request,
+            )?),
         ),
     };
     control.arm(point, None, exact_action, boundary_hold_deadline)?;
@@ -222,7 +224,9 @@ pub(super) fn exercise(mut case: AvailabilityCase) -> Result<(), String> {
         expected_world: case.world.clone(),
         expected_node_id: configured.config.node_id,
     };
-    let pair = case.runtime.observe_protected_pair(Duration::from_secs(2))?;
+    let pair = case
+        .runtime
+        .observe_protected_pair(Duration::from_secs(2))?;
     if !pair.both_heads_match_unchanged_cut
         || pair.verified_published_cut.head != baseline.anchor.head().head()
         || pair.verified_published_cut.finalizing_authority_id
@@ -280,7 +284,9 @@ pub(super) fn exercise(mut case: AvailabilityCase) -> Result<(), String> {
             "C06 lost-replica status did not report degraded pending at the old cut: {status:?}"
         ));
     }
-    let degraded_pair = case.runtime.observe_protected_pair(Duration::from_secs(2))?;
+    let degraded_pair = case
+        .runtime
+        .observe_protected_pair(Duration::from_secs(2))?;
     if degraded_pair.both_heads_match_unchanged_cut
         || !matches!(
             degraded_pair.replica,
@@ -288,7 +294,9 @@ pub(super) fn exercise(mut case: AvailabilityCase) -> Result<(), String> {
         )
         || degraded_pair.verified_published_cut.head != old_head
     {
-        return Err("C06 lost replica was credited with paired readback or lost the old cut".into());
+        return Err(
+            "C06 lost replica was credited with paired readback or lost the old cut".into(),
+        );
     }
     let report = observe_with_fixture_pair(&pins, degraded_pair)?;
     if report["host_state"] != "degraded"
@@ -296,7 +304,9 @@ pub(super) fn exercise(mut case: AvailabilityCase) -> Result<(), String> {
         || report["protected_pair"]["replica"]["status"] != "unavailable"
         || report["authority_qualification"] != "unknown"
     {
-        return Err("C06 signed degraded Host did not retain the protected loss observation".into());
+        return Err(
+            "C06 signed degraded Host did not retain the protected loss observation".into(),
+        );
     }
     eprintln!("C06 signed_host_pair=bound_old_cut_with_lost_replica");
     eprintln!("C06 protected_pair=replica_unavailable_old_cut_retained");
@@ -492,7 +502,9 @@ pub(super) fn exercise(mut case: AvailabilityCase) -> Result<(), String> {
         recovery_control.arm(
             Point::Published,
             Some(replay_position),
-            Some(oasis7_world_service::correlation::encode_consensus_intent(&case.owner_request)?),
+            Some(oasis7_world_service::correlation::encode_consensus_intent(
+                &case.owner_request,
+            )?),
             replay_deadline,
         )?;
         let replayed = recovery_control
@@ -574,7 +586,9 @@ pub(super) fn exercise(mut case: AvailabilityCase) -> Result<(), String> {
     duplicate_control.arm(
         Point::Published,
         Some(next_position),
-        Some(oasis7_world_service::correlation::encode_consensus_intent(&case.owner_request)?),
+        Some(oasis7_world_service::correlation::encode_consensus_intent(
+            &case.owner_request,
+        )?),
         duplicate_deadline,
     )?;
     let observed = duplicate_control.wait(duplicate_deadline).map_err(|error|format!(
@@ -598,7 +612,6 @@ pub(super) fn exercise(mut case: AvailabilityCase) -> Result<(), String> {
     stop_owned_protected_runtime(&mut reopened, Duration::from_secs(120), "C06_reopened")?;
     Ok(())
 }
-
 
 fn wait_for_degraded_status(
     config: &WorldServiceClientConfig,
