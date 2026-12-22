@@ -217,14 +217,14 @@ fn correctly_signed_wrong_context_or_role_cannot_mint_verified_genesis() {
         let memory = memory();
         let work = work();
         let mut stop = || false;
-        assert!(
-            verify_genesis_qualified_bounded(
+        assert_proof_genesis_bounded_err(
+            &verify_genesis_qualified_bounded(
                 &bad,
                 &candidate,
                 &context,
-                &mut FormalBoundedContextV1::new(&memory, &work, &mut stop)
-            )
-            .is_err()
+                &mut FormalBoundedContextV1::new(&memory, &work, &mut stop),
+            ),
+            "verify_genesis_qualified_bounded( &bad, &candidate, &context, &mut Fo...",
         );
         assert_eq!(memory.used(), 0);
     }
@@ -235,34 +235,34 @@ fn cancelled_zero_memory_and_foreign_core_never_release_a_bare_commit() {
     let memory = memory();
     let work = work();
     let mut stop = || true;
-    assert!(
-        verify_genesis_qualified_bounded(
+    assert_proof_genesis_bounded_err(
+        &verify_genesis_qualified_bounded(
             &proof,
             &candidate,
             &context,
-            &mut FormalBoundedContextV1::new(&memory, &work, &mut stop)
-        )
-        .is_err()
+            &mut FormalBoundedContextV1::new(&memory, &work, &mut stop),
+        ),
+        "verify_genesis_qualified_bounded( &proof, &candidate, &context, &mut ...",
     );
     assert_eq!(memory.used(), 0);
     let zero = MemoryBudget::new(0, 0).unwrap();
     let mut stop = || false;
-    assert!(
-        verify_genesis_qualified_bounded(
+    assert_proof_genesis_bounded_err(
+        &verify_genesis_qualified_bounded(
             &proof,
             &candidate,
             &context,
-            &mut FormalBoundedContextV1::new(&zero, &work, &mut stop)
-        )
-        .is_err()
+            &mut FormalBoundedContextV1::new(&zero, &work, &mut stop),
+        ),
+        "verify_genesis_qualified_bounded( &proof, &candidate, &context, &mut ...",
     );
     let mut ctx = FormalBoundedContextV1::new(&memory, &work, &mut stop);
     let paid = verify_genesis_qualified_bounded(&proof, &candidate, &context, &mut ctx).unwrap();
     let other = FormalBoundedWorkV1::new(10_000_000, 128 << 20).unwrap();
     let mut no = || false;
-    assert!(
-        paid.validate_context(&mut FormalBoundedContextV1::new(&memory, &other, &mut no))
-            .is_err()
+    assert_proof_genesis_bounded_err(
+        &paid.validate_context(&mut FormalBoundedContextV1::new(&memory, &other, &mut no)),
+        "paid.validate_context(&mut FormalBoundedContextV1::new(&memory, &othe...",
     );
     drop(paid);
     assert_eq!(memory.used(), 0);
@@ -286,7 +286,7 @@ fn partial_work_cancellation_and_exhaustion_release_all_temporary_reservations()
             &context,
             &mut FormalBoundedContextV1::new(&memory, &work, &mut stop),
         );
-        assert!(result.is_err(), "cancellation threshold {threshold}");
+        assert_proof_genesis_bounded_err(&result, format!("cancellation threshold {threshold}"));
         assert_eq!(memory.used(), 0, "cancellation threshold {threshold}");
     }
     for (steps, bytes) in [
@@ -298,15 +298,31 @@ fn partial_work_cancellation_and_exhaustion_release_all_temporary_reservations()
         let memory = memory();
         let work = FormalBoundedWorkV1::new(steps, bytes).unwrap();
         let mut stop = || false;
-        assert!(
-            verify_genesis_qualified_bounded(
+        assert_proof_genesis_bounded_err(
+            &verify_genesis_qualified_bounded(
                 &proof,
                 &candidate,
                 &context,
                 &mut FormalBoundedContextV1::new(&memory, &work, &mut stop),
-            )
-            .is_err()
+            ),
+            "verify_genesis_qualified_bounded( &proof, &candidate, &context, &mut ...",
         );
         assert_eq!(memory.used(), 0);
+    }
+}
+
+fn assert_proof_genesis_bounded_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

@@ -172,12 +172,9 @@ export function DetailsPanel(props) {
       </Show>
       <div>
         <div class="panel__title panel__title--spaced">{tr(locale(), "世界规模", "World Scale")}</div>
-        <div class="badge-row">
-          <Badge>{`agents=${snapshotCounts().agents}`}</Badge>
-          <Badge>{`locations=${snapshotCounts().locations}`}</Badge>
-          <Badge>{`promptProfiles=${snapshotCounts().promptProfiles}`}</Badge>
-          <Badge>{`debugContexts=${snapshotCounts().executionDebugContexts}`}</Badge>
-          <Badge>{tr(locale(), "snapshot.config.space", "snapshot.config.space")}</Badge>
+        <div class="badge-row" data-testid="viewer-world-scale-summary-badges">
+          <Badge>{tr(locale(), `行动体 ${snapshotCounts().agents}`, `Agents ${snapshotCounts().agents}`)}</Badge>
+          <Badge>{tr(locale(), `地点 ${snapshotCounts().locations}`, `Locations ${snapshotCounts().locations}`)}</Badge>
         </div>
         <div class="feedback-detail flow-top">{worldMetaSummary()}</div>
         <Show when={hasSnapshotDiagnostics()}>
@@ -190,7 +187,13 @@ export function DetailsPanel(props) {
               "Expand only when you need to inspect the raw snapshot shape or hosted access fields.",
             )}
             value={snapshotSummary}
-          />
+          >
+            <div class="badge-row command-surface__diagnostic-strip">
+              <Badge class="badge badge--diagnostic">{`promptProfiles=${snapshotCounts().promptProfiles}`}</Badge>
+              <Badge class="badge badge--diagnostic">{`debugContexts=${snapshotCounts().executionDebugContexts}`}</Badge>
+              <Badge class="badge badge--diagnostic">snapshot.config.space</Badge>
+            </div>
+          </DiagnosticDetails>
         </Show>
       </div>
       <Show when={core.state.lastError}>

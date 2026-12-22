@@ -1,6 +1,134 @@
 import { describe, expect, it, vi } from "vitest";
 import { config, fixture } from "./test_support/browser_owner_entry_fixture.js";
 describe("browser canonical owner entry", () => {
+ function formalMap() {
+  const f = fixture(), sent = [], changes = {};
+  f.existing();
+  const publication = { anchor: { position: 9, record_id: "ab".repeat(32), active_authority_id: "cd".repeat(32) },
+   checkpoint_digest: "bc".repeat(32), authority_context: "dd".repeat(32) };
+  const formal_profile = { name: "controlled_single_authority", version: 1 };
+  const reply = value => new Response(JSON.stringify({ api_version: 2, ok: true, ...value }));
+  let access;
+  const fetchImpl = async (url, options) => {
+   const body = options?.body ? JSON.parse(options.body) : null;
+   if (url.endsWith("/entry-owner/control")) {
+    sent.push({ body, access });
+    if (body.operation.kind === "formal_task_create") {
+     if (changes.lost) throw new Error("lost reply");
+     return reply({ world_response: { formal_profile, outcome: { status: "received", durability: "volatile" } } });
+    }
+    if (changes.rejected) return reply({ world_response: { formal_profile, outcome: { status: "rejected" } } });
+    if (!changes.terminal) return new Response(JSON.stringify({ ok: false, error: "participant_unavailable" }), { status: 503 });
+    return reply({ world_response: { formal_profile, outcome: { status: "committed", receipt: { original: "game_task_create" } } } });
+   }
+   const result = await (await f.fetchImpl(url, options)).json();
+   if (url.endsWith("/entry/discovery")) Object.assign(result.phase_capabilities,
+    { formal_owner_view: true, formal_participant_lookup: true, formal_owner_lookup: true, formal_task_create: !changes.closed });
+   if (url.endsWith("/participant/authorize")) Object.assign(result,
+    { participant_formal_anchor: publication.anchor, owner_lookup_publication: publication });
+   if (url.endsWith("/participant/owner-view")) {
+    access = body;
+    if (!changes.visible) result.world_response.view.game_task_control = null;
+    else result.world_response.view.game_task_control.created_operation_id = changes.createdBy ?? sent[0]?.body.operation.request.signed_payload.payload.request.client_operation_id;
+   }
+   return reply(result);
+  };
+  return { f, changes, sent, open: (options = {}) => f.create({ fetchImpl, ...options }),
+   row: () => [...f.records.values()].find(r => r.taskRaw) };
+ }
+ it.each([true, false])("submits only a confirmed formal task and reconciles the exact original across reloads (lost: %s)", async lost => {
+  const { changes, sent, open, row } = formalMap();
+  changes.lost = lost;
+  const entry = open();
+  const approved = await entry.inspect();
+  expect(approved).toMatchObject({ state: "formal_task_offer", agentId: "canonical-agent" });
+  await expect(entry.createTask({ approved })).rejects.toMatchObject({ code: "owner_consent_required" });
+  expect(await entry.prepare({ goal: "Do not publish", consent: true })).toMatchObject({ state: "formal_task_offer" });
+  expect(sent).toEqual([]);
+  expect(await entry.createTask({ approved, consent: true })).toMatchObject({ state: "pending", formalTask: true });
+  const original = row().taskRaw;
+  expect(sent[0].body.access).toEqual(sent[0].access);
+  expect(sent[0].body.operation.request).toEqual(JSON.parse(original));
+  expect(JSON.parse(original).signed_payload.kind).toBe("game_task_create");
+  expect(row().taskRawSendState).toBe("may_have_sent");
+  changes.closed = lost; // A rollback must retain read-only recovery of the lost reply.
+  changes.visible = true;
+  expect(await open().inspect()).toMatchObject({ state: "pending" });
+  changes.terminal = true;
+  changes.visible = false;
+  expect(await open().inspect()).toMatchObject({ state: "pending" });
+  changes.visible = true;
+  expect(await open().inspect()).toMatchObject({ state: "formal_task_readonly", taskId: "canonical-task" });
+  expect(await open().createTask({ approved, consent: true })).toMatchObject({ state: "formal_task_readonly" });
+  expect(sent.map(c => c.body.operation.kind)).toEqual(["formal_task_create", "formal_lookup", "formal_lookup", "formal_lookup"]);
+  for (const { body, access } of sent.slice(1)) {
+   expect(body.access).toEqual(access);
+   expect(body.operation.request.lookup.original).toEqual(JSON.parse(original).signed_payload);
+  }
+  expect(row().taskRaw).toBe(original);
+  expect(row().taskRawFormalLookup).toBeTruthy();
+  expect(row().goalPrepareRaw).toBeUndefined();
+  changes.createdBy = "another-task";
+  await expect(open().inspect()).rejects.toMatchObject({ code: "owner_original_conflict" });
+ });
+ it("retains a formal rejection without reopening task creation", async () => {
+  const { changes, open, sent } = formalMap();
+  const approved = await open().inspect();
+  changes.rejected = true;
+  expect(await open().createTask({ approved, consent: true })).toMatchObject({ state: "formal_task_rejected" });
+  expect(await open().inspect()).toMatchObject({ state: "formal_task_rejected" });
+  expect(sent.map(c => c.body.operation.kind)).toEqual(["formal_task_create", "formal_lookup"]);
+ });
+ it("does not replace the approved owner scope or downgrade to ordinary control", async () => {
+  const { f, changes, sent, open, row } = formalMap();
+  const approved = await open().inspect();
+  f.changeOwnerEpoch();
+  await expect(open().createTask({ approved, consent: true })).rejects.toMatchObject({ code: "owner_original_scope_changed" });
+  changes.closed = true;
+  await expect(open().createTask({ approved, consent: true })).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  expect(sent).toEqual([]);
+  expect(row()).toBeUndefined();
+ });
+ it("continues only the retained unsent formal task under fresh explicit approval", async () => {
+  const { f, changes, sent, open, row } = formalMap();
+  const storage = { ...f.storage, update: (key, mutate) => f.storage.update(key, record => {
+   const next = mutate(record);
+   if (next?.taskRawSendState === "may_have_sent") throw new Error("disk unavailable");
+   return next;
+  }) };
+  const approved = await open().inspect();
+  expect(await open({ storage }).createTask({ approved, consent: true })).toMatchObject({ state: "unsent", formalTask: true });
+  const original = row().taskRaw;
+  const retained = await open().inspect();
+  changes.closed = true;
+  const held = await open().inspect();
+  expect(held).toMatchObject({ state: "formal_task_held", formalTask: true });
+  expect(held.continuation).toBeUndefined();
+  expect(await open().createTask({ approved: retained, consent: true })).toEqual(held);
+  expect(await open().continueOriginal({ consent: true })).toEqual(held);
+  expect(row().taskRawSendState).toBe("not_sent");
+  expect(row().taskRaw).toBe(original);
+  expect(sent).toEqual([]);
+  changes.closed = false;
+  expect(await open().continueOriginal({ goal: "No", consent: true })).toMatchObject({ state: "unsent" });
+  expect(sent).toEqual([]);
+  expect(await open().createTask({ approved: retained, consent: true })).toMatchObject({ state: "pending" });
+  expect(sent.map(c => c.body.operation.kind)).toEqual(["formal_task_create", "formal_lookup"]);
+  expect(sent[0].body.operation.request).toEqual(JSON.parse(original));
+ });
+
+ it("keeps the saved task unsent if rollout closes between signing and dispatch", async () => {
+  const { changes, f, sent, open, row } = formalMap();
+  const approved = await open().inspect();
+  const storage = { ...f.storage, update: (key, mutate) => f.storage.update(key, record => {
+   const next = mutate(record);
+   if (next?.formalTask) changes.closed = true;
+   return next;
+  }) };
+  expect(await open({ storage }).createTask({ approved, consent: true })).toMatchObject({ state: "formal_task_held" });
+  expect(row().taskRawSendState).toBe("not_sent");
+  expect(sent).toEqual([]);
+ });
  async function retainedFormal(slot) {
   const f = fixture(), sent = [];
   const kind = slot === "taskRaw" ? "game_task_create" : "game_goal_publish";

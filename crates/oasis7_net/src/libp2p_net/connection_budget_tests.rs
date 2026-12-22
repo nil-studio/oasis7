@@ -56,16 +56,21 @@ fn opposite_pending_lanes_share_capacity_and_authentication_preserves_occupancy(
     let inbound = AttemptKey::Inbound(incoming);
     let outbound = AttemptKey::Outbound(outgoing, address.clone());
     let inbound_permit = budget.reserve(inbound.clone(), None).unwrap();
-    assert!(budget.reserve(AttemptKey::Inbound(other), None).is_err());
+    assert_connection_budget_err(
+        &budget.reserve(AttemptKey::Inbound(other), None),
+        "budget.reserve(AttemptKey::Inbound(other), None)",
+    );
     let outbound_permit = budget.reserve(outbound.clone(), Some(peer)).unwrap();
-    assert!(
-        budget
-            .reserve(AttemptKey::Outbound(other, address), None)
-            .is_err()
+    assert_connection_budget_err(
+        &budget.reserve(AttemptKey::Outbound(other, address), None),
+        "budget .reserve(AttemptKey::Outbound(other, address), None)",
     );
     assert_eq!(occupancy(&budget, peer), (2, [1, 1], 1));
 
-    assert!(budget.authorize_inbound(incoming, peer).is_err());
+    assert_connection_budget_err(
+        &budget.authorize_inbound(incoming, peer),
+        "budget.authorize_inbound(incoming, peer)",
+    );
     assert_eq!(occupancy(&budget, peer), (2, [1, 1], 1));
     drop(outbound_permit);
     assert_eq!(occupancy(&budget, peer), (1, [1, 0], 0));
@@ -73,7 +78,10 @@ fn opposite_pending_lanes_share_capacity_and_authentication_preserves_occupancy(
     assert_eq!(occupancy(&budget, peer), (1, [1, 0], 1));
     admission.establish().unwrap();
     assert_eq!(occupancy(&budget, peer), (1, [0, 0], 1));
-    assert!(budget.reserve(outbound.clone(), Some(peer)).is_err());
+    assert_connection_budget_err(
+        &budget.reserve(outbound.clone(), Some(peer)),
+        "budget.reserve(outbound.clone(), Some(peer))",
+    );
 
     let other_peer = Keypair::generate_ed25519().public().to_peer_id();
     let other_inbound = budget.reserve(AttemptKey::Inbound(other), None).unwrap();
@@ -85,7 +93,10 @@ fn opposite_pending_lanes_share_capacity_and_authentication_preserves_occupancy(
     let last_outbound = budget.reserve(outbound, None).unwrap();
     assert_eq!(occupancy(&budget, peer), (3, [0, 1], 1));
     // The pending and inbound caps still have room, but the overall cap is full.
-    assert!(budget.reserve(replacement.clone(), None).is_err());
+    assert_connection_budget_err(
+        &budget.reserve(replacement.clone(), None),
+        "budget.reserve(replacement.clone(), None)",
+    );
     drop(inbound_permit);
     let replacement = budget.reserve(replacement, None).unwrap();
     assert_eq!(occupancy(&budget, peer), (3, [1, 1], 0));
@@ -854,10 +865,9 @@ fn real_tracked_handshake_deadline_does_not_dial_the_alternate_path() {
                     }
                 };
                 let attempt = select(Box::pin(alternate.accept()), Box::pin(pump));
-                assert!(
-                    tokio::time::timeout(Duration::from_millis(150), attempt)
-                        .await
-                        .is_err()
+                assert_connection_budget_err(
+                    &tokio::time::timeout(Duration::from_millis(150), attempt).await,
+                    "tokio::time::timeout(Duration::from_millis(150), attempt) .await",
                 );
             })
             .await
@@ -990,9 +1000,9 @@ fn elapsed_caller_deadline_blocks_late_payload_after_real_refill() {
         Instant::now() < expiry,
         "caller deadline did not precede byte recovery"
     );
-    assert!(
-        received.try_recv().is_err(),
-        "request arrived while caller was expired"
+    assert_connection_budget_err(
+        &received.try_recv(),
+        "request arrived while caller was expired",
     );
     std::thread::sleep(
         expiry.saturating_duration_since(Instant::now()) + Duration::from_millis(10),
@@ -1021,7 +1031,7 @@ fn elapsed_caller_deadline_blocks_late_payload_after_real_refill() {
         received.recv_timeout(Duration::from_secs(1)).unwrap(),
         b"fresh"
     );
-    assert!(received.try_recv().is_err());
+    assert_connection_budget_err(&received.try_recv(), "received.try_recv()");
     assert_eq!(
         client
             .traffic_metrics_snapshot()
@@ -1069,5 +1079,21 @@ fn elapsed_caller_deadline_blocks_late_payload_after_real_refill() {
         received.recv_timeout(Duration::from_secs(1)).unwrap(),
         b"legacy live"
     );
-    assert!(received.try_recv().is_err());
+    assert_connection_budget_err(&received.try_recv(), "received.try_recv()");
+}
+
+fn assert_connection_budget_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

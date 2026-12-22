@@ -128,10 +128,9 @@ fn terminal_intent_is_immutable_and_transition_replay_is_idempotent() {
     let terminal = serde_json::to_vec(&state).unwrap();
     state.apply_domain_event(&event, 9).unwrap();
     assert_eq!(serde_json::to_vec(&state).unwrap(), terminal);
-    assert!(
-        state
-            .apply_domain_event(&intent_event("AgentIntentTransitioned", cancelled), 10)
-            .is_err()
+    assert_terminal_replay_err(
+        &state.apply_domain_event(&intent_event("AgentIntentTransitioned", cancelled), 10),
+        "state .apply_domain_event(&intent_event(\"AgentIntentTransitioned\", ...",
     );
     assert_eq!(serde_json::to_vec(&state).unwrap(), terminal);
 }
@@ -152,10 +151,9 @@ fn transition_rejects_mutating_immutable_payload_or_rewinding_event_sequence() {
     apply_accepted_lifecycle(&mut state, accepted);
     let before = serde_json::to_vec(&state).unwrap();
 
-    assert!(
-        state
-            .apply_domain_event(&intent_event("AgentIntentTransitioned", mutated), 8)
-            .is_err()
+    assert_terminal_replay_err(
+        &state.apply_domain_event(&intent_event("AgentIntentTransitioned", mutated), 8),
+        "state .apply_domain_event(&intent_event(\"AgentIntentTransitioned\", ...",
     );
     assert_eq!(serde_json::to_vec(&state).unwrap(), before);
 }
@@ -215,10 +213,9 @@ fn completion_requires_a_nonzero_committed_world_event_reference() {
         .agents
         .insert(AGENT_ID.to_string(), legacy_agent_cell());
     apply_accepted_lifecycle(&mut state, accepted);
-    assert!(
-        state
-            .apply_domain_event(&intent_event("AgentIntentTransitioned", completed), 8)
-            .is_err()
+    assert_terminal_replay_err(
+        &state.apply_domain_event(&intent_event("AgentIntentTransitioned", completed), 8),
+        "state .apply_domain_event(&intent_event(\"AgentIntentTransitioned\", ...",
     );
 }
 
@@ -243,10 +240,9 @@ fn accepted_intent_rejects_oversized_or_noncanonical_player_visible_summary() {
         state
             .agents
             .insert(AGENT_ID.to_string(), legacy_agent_cell());
-        assert!(
-            state
-                .apply_domain_event(&intent_event("AgentIntentAccepted", accepted), 7)
-                .is_err()
+        assert_terminal_replay_err(
+            &state.apply_domain_event(&intent_event("AgentIntentAccepted", accepted), 7),
+            "state .apply_domain_event(&intent_event(\"AgentIntentAccepted\", acce...",
         );
     }
 }
@@ -281,7 +277,7 @@ fn replay_rejects_an_intent_payload_that_does_not_match_its_world_event_envelope
     intent.event_seq = event_id.saturating_add(1);
 
     let result = World::from_snapshot(snapshot, tampered_journal);
-    assert!(result.is_err(), "tampered payload must fail replay");
+    assert_terminal_replay_err(&result, "tampered payload must fail replay");
 }
 
 #[test]
@@ -406,17 +402,15 @@ fn authority_context_rejects_partial_world_reorg_scope_tuple() {
             .agents
             .insert(AGENT_ID.to_string(), legacy_agent_cell());
         let mut world = World::new_with_state(state);
-        assert!(
-            world
-                .record_agent_chat_intent_with_authority(
-                    "player-partial-authority",
-                    AGENT_ID,
-                    1,
-                    "Start recipe",
-                    authority,
-                )
-                .is_err(),
-            "partial authority tuple must be rejected"
+        assert_terminal_replay_err(
+            &world.record_agent_chat_intent_with_authority(
+                "player-partial-authority",
+                AGENT_ID,
+                1,
+                "Start recipe",
+                authority,
+            ),
+            "partial authority tuple must be rejected",
         );
         assert!(world.journal().events.is_empty());
     }
@@ -569,4 +563,20 @@ fn canonical_world_replay_accepts_completion_only_after_matching_receipt_commit(
             .status,
         "completed"
     );
+}
+
+fn assert_terminal_replay_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

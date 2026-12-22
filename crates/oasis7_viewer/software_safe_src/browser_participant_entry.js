@@ -204,7 +204,9 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
         || publication.anchor.active_authority_id !== anchor.active_authority_id
         || !hash32(publication.checkpoint_digest) || !hash32(publication.authority_context)) fail("participant_discovery_mismatch");
     } else if (publication != null) fail("participant_discovery_mismatch");
-    return { admission: decoded(admissionRaw), anchor, publication, registrationEnabled: reply.new_registration_enabled === true };
+    const formalTaskCreate = discovery.phase_capabilities.formal_task_create === true;
+    if (formalTaskCreate && !publication) fail("participant_discovery_mismatch");
+    return { admission: decoded(admissionRaw), anchor, publication, formalTaskCreate, registrationEnabled: reply.new_registration_enabled === true };
   }
   function formalReadRequired(row) {
     return row.formalRegistration || row.registrationFormalLookup || row.ownerRead?.read?.request?.formal_anchor;
@@ -253,6 +255,7 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
       current.ownerControlRaw = raw; current.agentId = canonicalAgentId; return current;
     });
     return { owner: clone(record.owner), admission: authorized.admission, ownerControl: { rawJson: raw },
+      ...(authorized.anchor ? { formalTaskCreate: authorized.formalTaskCreate } : {}),
       ...(includeAccess ? { access, ownerLookupPublication: authorized.publication } : {}) };
   }
   async function ensureOwner() {

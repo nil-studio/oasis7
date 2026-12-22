@@ -178,7 +178,7 @@ fn read_entry_projection(path: &Path) -> Result<Option<FormalHeadRefV1>, FormalE
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW);
     }
-    let mut file = match options.open(path) {
+    let file = match options.open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(io(error)),
@@ -188,7 +188,7 @@ fn read_entry_projection(path: &Path) -> Result<Option<FormalHeadRefV1>, FormalE
         return Err(invalid("healthy copy private entry projection bound"));
     }
     let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut file, &mut bytes).map_err(io)?;
+    std::io::Read::read_to_end(&mut std::io::Read::take(file, 257), &mut bytes).map_err(io)?;
     if bytes.len() > 256 {
         return Err(invalid("healthy copy private entry projection bound"));
     }

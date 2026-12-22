@@ -450,6 +450,9 @@ impl ParticipantEntry {
                     None => return Err(reject("invalid_request")),
                 }
             }
+            SUBMIT_PATH if path == qualification::FORMAL_OWNER_SUBMIT => {
+                verified!(oasis7_client_api::world_service::IntentResponse<Value>)
+            }
             GOAL_PREPARE_PATH => verified!(PreparedGoalReceiptV1),
             GOAL_CURRENT_PATH => verified!(CurrentGoalResponse),
             TASK_CONTEXT_PREPARE_PATH => verified!(PreparedTaskContextV1),
@@ -504,6 +507,7 @@ impl IdentityService {
             "identity":{"service_id":self.config.namespace.identity_service_id,"environment_id":self.config.namespace.environment_id,"instance_epoch":self.config.rp.identity_instance_epoch.to_string()},
             "world":entry.map(|e|&e.trust.world),"world_service_public_key":entry.map(|e|&e.trust.service_public_key),
             "phase_capabilities":{"formal_participant_lookup":formal,"formal_owner_view":formal,
+                "formal_task_create":formal&&entry.is_some_and(|e|e.owner_control_enabled),
                 "formal_owner_lookup":formal&&entry.is_some_and(|e|e.owner_control_enabled),
                 "machine_registration":self.config.open_registration_machine_entry_parity(),
                 "participant_registration":ready&&view["available"]==true,"participant_recovery":ready,

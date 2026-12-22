@@ -56,12 +56,15 @@ impl IdentityService {
             if bytes.len() > 65536 {
                 return Err(reject("invalid_request"));
             }
-            if body["operation"]["kind"] == "formal_lookup" {
+            if matches!(
+                body["operation"]["kind"].as_str(),
+                Some("formal_lookup" | "formal_task_create")
+            ) {
                 self.store.transaction(|tx| {
                     consume_quota(tx, "entry-owner", &account.account_id, now, 60_000, 120)?;
                     audit(tx, &account, "entry_owner_request", now)
                 })?;
-                return self.formal_owner_lookup(sid, &account.account_id, &bytes);
+                return self.formal_owner_control(sid, &account.account_id, &bytes);
             }
             let request: EntryOwnerControlRequestV1 =
                 parse_request(&bytes).map_err(|_| reject("invalid_request"))?;
@@ -79,8 +82,7 @@ impl IdentityService {
                 entry,
             )?;
             self.store.transaction(|tx| {
-                // Formal owner writes stay closed until the same deployment
-                // supports verification of the original task and goal outcomes.
+                // Formal task creation has a separate, publication-bound route.
                 entry.require_ordinary_control(tx, &request.access.read.request)?;
                 consume_quota(tx, "entry-owner", &account.account_id, now, 60_000, 120)?;
                 audit(tx, &account, "entry_owner_request", now)
