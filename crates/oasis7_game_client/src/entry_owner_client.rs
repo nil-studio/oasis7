@@ -26,10 +26,10 @@ pub struct EntryOwnerProgress {
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
-struct OwnerIntentOriginal {
+pub(super) struct OwnerIntentOriginal {
     participant_operation: String,
     resource_scope: String,
-    payload: WorldServicePayloadV1,
+    pub(super) payload: WorldServicePayloadV1,
 }
 
 fn resource_scope(
@@ -261,7 +261,7 @@ impl ParticipantClient {
             receipt_ref,
         })
     }
-    fn reserve_owner_operation(
+    pub(super) fn reserve_owner_operation(
         &self,
         participant: &str,
         operation: &str,
@@ -462,10 +462,10 @@ impl ParticipantClient {
             receipt_ref,
         })
     }
-    fn owner_private(&self) -> zeroize::Zeroizing<String> {
+    pub(super) fn owner_private(&self) -> zeroize::Zeroizing<String> {
         zeroize::Zeroizing::new(hex::encode(self.key.to_bytes()))
     }
-    fn stored_intent(
+    pub(super) fn stored_intent(
         &self,
         participant: &str,
         operation: &str,
@@ -484,7 +484,7 @@ impl ParticipantClient {
         }
         Ok(stored)
     }
-    fn save_intent(
+    pub(super) fn save_intent(
         &self,
         participant: &str,
         operation: &str,
@@ -508,7 +508,7 @@ impl ParticipantClient {
         }
         Ok(saved)
     }
-    fn settle_owner_intent(
+    pub(super) fn settle_owner_intent(
         &self,
         participant: &str,
         login: &str,
@@ -1131,6 +1131,9 @@ fn validate_owner_receipt(
         }
         let _ = claim.claimed_at;
         return Ok(());
+    }
+    if let WorldServicePayloadV1::GameNativeDelegation(signed) = &request.signed_payload {
+        return super::entry_owner_delegation::validate_native_delegation_receipt(signed, receipt);
     }
     use oasis7_client_api::legacy_task_results::{
         create_control, executor_receipt, publish_receipt,

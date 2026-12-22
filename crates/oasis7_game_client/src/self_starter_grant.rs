@@ -1,0 +1,694 @@
+//! Self-owned (`--self-dir` only) starter status, bounded native delegation grant,
+//! and ordinary starter claim primitives. Strictly excluded from human-delegated
+//! `broker-call` and `NativeTaskTool` surfaces.
+
+use super::{
+    Client, ParticipantClient, ensure_valid_self_session_locked, open_locked_self_state, poll,
+};
+use crate::identity_client::{DEFAULT_SELF_GRANT_VALID_TICKS, validate_self_grant_params};
+use oasis7_agent_api::world_action::{
+    Action, OrdinaryStarterCommandV1, OrdinaryStarterStatusV1, WorldRuleCommandV1,
+};
+use oasis7_client_storage::machine_seal;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+pub(crate) const SELF_STARTER_GRANT_HELP: &str = "\
+oasis7_game_client --self-dir <0700-dir> starter-status\n\
+oasis7_game_client --self-dir <0700-dir> self-grant --operation <stable-id> --object <id> --action <WorldRule|BuildFactory|ScheduleRecipe|TransferMaterial> --limit <units> [--valid-ticks <N>]\n\
+oasis7_game_client --self-dir <0700-dir> starter-claim --context <prepare-id> --offer <offer-id> --slot <slot-id> --request-id <stable-id>";
+
+/// Explicit request parameters for `self-grant`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelfGrantRequest {
+    pub state_dir: PathBuf,
+    pub operation: String,
+    pub object: String,
+    pub action: String,
+    pub limit: u64,
+    pub valid_ticks: u64,
+}
+
+/// Explicit request parameters for `starter-claim`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelfStarterClaimRequest {
+    pub state_dir: PathBuf,
+    pub context: String,
+    pub offer: String,
+    pub slot: String,
+    pub request_id: String,
+}
+
+/// Validates an authenticated [`OrdinaryStarterStatusV1`] observation and builds
+/// the exact `Action::WorldRule { OrdinaryStarterCommandV1::Claim }` payload,
+/// mirroring `oasis7_browser_game_client::ordinary_starter::claim`.
+pub fn build_ordinary_starter_claim_action(
+    status: &OrdinaryStarterStatusV1,
+    agent_id: &str,
+    offer_id: &str,
+    slot_id: &str,
+    request_id: &str,
+) -> Result<Action, String> {
+    if !status.eligible
+        || status.blocker.is_some()
+        || status.claim.is_some()
+        || agent_id.trim().is_empty()
+        || agent_id.len() > 128
+        || request_id.trim().is_empty()
+        || request_id.len() > 128
+        || request_id.trim() != request_id
+        || status
+            .owner_generation
+            .is_none_or(|generation| generation == 0)
+        || status
+            .owner_binding
+            .as_ref()
+            .is_none_or(|owner| owner.trim().is_empty())
+    {
+        return Err("ordinary_starter_not_eligible".into());
+    }
+    let offered = status
+        .offers
+        .get(offer_id)
+        .ok_or("ordinary_starter_offer_missing")?;
+    if offered.blocker.is_some()
+        || !offered.available_slots.iter().any(|s| s == slot_id)
+        || !offered.offer.slots.contains_key(slot_id)
+        || status.world_binding.as_ref() != Some(&offered.offer.world_binding)
+    {
+        return Err("ordinary_starter_offer_unavailable".into());
+    }
+    Ok(Action::WorldRule {
+        actor_id: agent_id.to_owned(),
+        request_id: request_id.to_owned(),
+        command: WorldRuleCommandV1::OrdinaryStarter {
+            command: Box::new(OrdinaryStarterCommandV1::Claim {
+                offer_id: offer_id.to_owned(),
+                offer_revision: offered.offer.revision,
+                slot_id: slot_id.to_owned(),
+                offer_digest: offered.offer_digest.clone(),
+                owner_binding: status
+                    .owner_binding
+                    .clone()
+                    .ok_or("ordinary_starter_owner_missing")?,
+                owner_generation: status
+                    .owner_generation
+                    .ok_or("ordinary_starter_owner_missing")?,
+            }),
+        },
+    })
+}
+
+/// Enriches available ordinary starter slots with `site_environments` biome
+/// (`material`), `chunk_coord`, and derived `pos_cm` from `industry` when present.
+pub fn enrich_ordinary_starter_slots(
+    status: &OrdinaryStarterStatusV1,
+    site_environments: Option<&Value>,
+) -> Vec<Value> {
+    let env_items = site_environments
+        .and_then(|v| v.get("items"))
+        .and_then(Value::as_object);
+    let mut slots = Vec::new();
+    for (offer_id, offered) in &status.offers {
+        if offered.blocker.is_some() {
+            continue;
+        }
+        for slot_id in &offered.available_slots {
+            let Some(slot) = offered.offer.slots.get(slot_id) else {
+                continue;
+            };
+            let site_env = env_items.and_then(|items| items.get(&slot.site_id));
+            let biome_material = site_env.and_then(|e| e.get("material")).cloned();
+            let chunk_coord = site_env.and_then(|e| e.get("chunk_coord")).cloned();
+            let pos_cm = site_env.and_then(|e| e.get("pos_cm")).cloned();
+            slots.push(json!({
+                "offer_id": offer_id,
+                "offer_revision": offered.offer.revision,
+                "slot_id": slot.slot_id,
+                "site_id": slot.site_id,
+                "factory_id": slot.factory_id,
+                "factory_kind": offered.offer.factory_kind,
+                "recipe_id": offered.offer.recipe_id,
+                "location_id": slot.location_id,
+                "materials": offered.offer.materials,
+                "electricity": {
+                    "construction_electricity": slot.construction_electricity,
+                    "recipe_electricity": offered.offer.recipe_electricity,
+                    "total_electricity": slot
+                        .construction_electricity
+                        .saturating_add(offered.offer.recipe_electricity),
+                },
+                "material": biome_material,
+                "chunk_coord": chunk_coord,
+                "pos_cm": pos_cm,
+                "site_environment": site_env.cloned(),
+            }));
+        }
+    }
+    slots
+}
+
+/// Pure read-only status query combining canonical `starter_eligibility` (OC),
+/// owner view `ordinary_starter` status, and `site_environments` slot enrichment.
+pub fn self_starter_status(state_dir: &Path) -> Result<Value, String> {
+    self_starter_status_inner(state_dir, false)
+}
+
+fn self_starter_status_inner(state_dir: &Path, test_loopback: bool) -> Result<Value, String> {
+    let seal = machine_seal::load_existing(state_dir)?;
+    let (orchestration, _lock, mut state) =
+        open_locked_self_state(state_dir, &seal, test_loopback, false)?;
+    ensure_valid_self_session_locked(state_dir, &orchestration, &mut state, &seal, test_loopback)?;
+    let participant =
+        ParticipantClient::new(state.participant_config(test_loopback), seal.as_bytes())?;
+    let starter_oc = participant.starter_eligibility(
+        &state.participant_operation_id,
+        &state.active_login_operation_id,
+    )?;
+    let owner_industry = participant.current_owner_industry(
+        &state.participant_operation_id,
+        &state.active_login_operation_id,
+    )?;
+    let site_environments = Client::from_authenticated_config(
+        state.executor_device_config(test_loopback),
+        seal.as_bytes(),
+    )
+    .ok()
+    .and_then(|client| client.industry().ok())
+    .and_then(|ind| ind.get("site_environments").cloned());
+    let available_slots =
+        enrich_ordinary_starter_slots(&owner_industry.ordinary_starter, site_environments.as_ref());
+    Ok(json!({
+        "api_revision": 1,
+        "agent_id": owner_industry.owner.agent_id,
+        "logical_tick": owner_industry.logical_tick,
+        "starter_oc": {
+            "status": starter_oc["eligibility"]["status"],
+            "blocker": starter_oc["eligibility"]["blocker"],
+            "eligibility": starter_oc["eligibility"],
+            "commit": starter_oc["commit"],
+        },
+        "ordinary_starter": {
+            "world_binding": owner_industry.ordinary_starter.world_binding,
+            "eligible": owner_industry.ordinary_starter.eligible,
+            "blocker": owner_industry.ordinary_starter.blocker,
+            "owner_binding": owner_industry.ordinary_starter.owner_binding,
+            "owner_generation": owner_industry.ordinary_starter.owner_generation,
+            "claim": owner_industry.ordinary_starter.claim,
+            "available_slots": available_slots,
+            "offers": owner_industry.ordinary_starter.offers,
+        },
+    }))
+}
+
+/// Explicitly signs and submits a bounded native delegation grant using the
+/// agent's own local `Owner` vault. Idempotent by `request.operation`.
+pub fn self_grant(request: SelfGrantRequest) -> Result<Value, String> {
+    self_grant_inner(request, false)
+}
+
+fn self_grant_inner(request: SelfGrantRequest, test_loopback: bool) -> Result<Value, String> {
+    let (grant_id, period_id) = validate_self_grant_params(
+        &request.operation,
+        &request.object,
+        &request.action,
+        request.limit,
+        request.valid_ticks,
+    )?;
+    let seal = machine_seal::load_existing(&request.state_dir)?;
+    let (orchestration, _lock, mut state) =
+        open_locked_self_state(&request.state_dir, &seal, test_loopback, false)?;
+    ensure_valid_self_session_locked(
+        &request.state_dir,
+        &orchestration,
+        &mut state,
+        &seal,
+        test_loopback,
+    )?;
+    let participant =
+        ParticipantClient::new(state.participant_config(test_loopback), seal.as_bytes())?;
+    let progress = poll::poll_pending_self_goal(poll::SelfPollBudget::self_goal_default(), || {
+        participant.install_native_delegation(
+            &state.participant_operation_id,
+            &state.active_login_operation_id,
+            &request.operation,
+            &request.object,
+            &request.action,
+            request.limit,
+            request.valid_ticks,
+        )
+    })?;
+    Ok(json!({
+        "api_revision": 1,
+        "stage": progress.stage,
+        "operation_id": progress.operation_id,
+        "state": progress.state,
+        "next_action": progress.next_action,
+        "grant_id": grant_id,
+        "period_id": period_id,
+        "object_id": request.object,
+        "action_kind": request.action,
+        "limit_units": request.limit,
+        "valid_ticks": request.valid_ticks,
+        "resource_scope": progress.resource_scope,
+        "payload_digest": progress.payload_digest,
+        "canonical_commit": progress.canonical_commit,
+        "receipt_ref": progress.receipt_ref,
+    }))
+}
+
+/// Reads authenticated `ordinary_starter` status from owner view, validates
+/// eligibility and offer/slot binding, constructs `OrdinaryStarterCommandV1::Claim`,
+/// and submits it through the signed task-context `world_rule` commit path.
+pub fn self_starter_claim(request: SelfStarterClaimRequest) -> Result<Value, String> {
+    self_starter_claim_inner(request, false)
+}
+
+fn self_starter_claim_inner(
+    request: SelfStarterClaimRequest,
+    test_loopback: bool,
+) -> Result<Value, String> {
+    if request.context.trim().is_empty()
+        || request.context.len() > 256
+        || request.context.chars().any(char::is_control)
+    {
+        return Err("invalid --context identifier".into());
+    }
+    let seal = machine_seal::load_existing(&request.state_dir)?;
+    let (orchestration, _lock, mut state) =
+        open_locked_self_state(&request.state_dir, &seal, test_loopback, false)?;
+    ensure_valid_self_session_locked(
+        &request.state_dir,
+        &orchestration,
+        &mut state,
+        &seal,
+        test_loopback,
+    )?;
+    let participant =
+        ParticipantClient::new(state.participant_config(test_loopback), seal.as_bytes())?;
+    let owner_industry = participant.current_owner_industry(
+        &state.participant_operation_id,
+        &state.active_login_operation_id,
+    )?;
+    let action = build_ordinary_starter_claim_action(
+        &owner_industry.ordinary_starter,
+        &owner_industry.owner.agent_id,
+        &request.offer,
+        &request.slot,
+        &request.request_id,
+    )?;
+    let client = Client::from_authenticated_config(
+        state.executor_device_config(test_loopback),
+        seal.as_bytes(),
+    )?;
+    let response = client.submit_action(&request.context, action)?;
+    serde_json::to_value(response).map_err(|_| "starter-claim response encoding failed".into())
+}
+
+fn parse_option_pairs<'a>(
+    args: &'a [String],
+    allowed: &[&str],
+) -> Result<BTreeMap<&'a str, &'a str>, String> {
+    if !args.len().is_multiple_of(2) {
+        return Err("options require a value".into());
+    }
+    let mut opts = BTreeMap::new();
+    for pair in args.chunks_exact(2) {
+        let key = pair[0].as_str();
+        if !allowed.contains(&key) || opts.insert(key, pair[1].as_str()).is_some() {
+            return Err("unsupported or duplicate option".into());
+        }
+    }
+    Ok(opts)
+}
+
+/// Dispatches `starter-status | self-grant | starter-claim` when invoked with
+/// the command first (`<cmd> --self-dir <dir> ...`).
+pub(crate) fn run_self_starter_grant_command(args: &[String]) -> Result<(), String> {
+    let command = args
+        .first()
+        .map(String::as_str)
+        .ok_or(SELF_STARTER_GRANT_HELP)?;
+    let mut state_dir: Option<PathBuf> = None;
+    let mut rest = Vec::with_capacity(args.len());
+    rest.push(command.to_owned());
+    let tail = &args[1..];
+    if !tail.len().is_multiple_of(2) {
+        return Err("options require a value".into());
+    }
+    for pair in tail.chunks_exact(2) {
+        if pair[0] == "--self-dir" {
+            if state_dir.is_some() {
+                return Err("duplicate --self-dir option".into());
+            }
+            state_dir = Some(PathBuf::from(&pair[1]));
+        } else {
+            rest.push(pair[0].clone());
+            rest.push(pair[1].clone());
+        }
+    }
+    let dir = state_dir.ok_or("missing --self-dir")?;
+    run_self_starter_grant_command_with_dir(&dir, &rest)
+}
+
+/// Dispatches `starter-status | self-grant | starter-claim` when `--self-dir <dir>`
+/// has already been extracted (`--self-dir <dir> <cmd> ...`).
+pub(crate) fn run_self_starter_grant_command_with_dir(
+    state_dir: &Path,
+    args: &[String],
+) -> Result<(), String> {
+    let command = args
+        .first()
+        .map(String::as_str)
+        .ok_or(SELF_STARTER_GRANT_HELP)?;
+    match command {
+        "starter-status" => {
+            if args.len() != 1 {
+                return Err("starter-status does not accept extra options".into());
+            }
+            let result = self_starter_status(state_dir)?;
+            crate::device_client::print(&result)
+        }
+        "self-grant" => {
+            let opts = parse_option_pairs(
+                &args[1..],
+                &[
+                    "--operation",
+                    "--object",
+                    "--action",
+                    "--limit",
+                    "--valid-ticks",
+                ],
+            )?;
+            let required = |key: &str| {
+                opts.get(key)
+                    .copied()
+                    .ok_or_else(|| format!("missing {key}"))
+            };
+            let limit = required("--limit")?
+                .parse::<u64>()
+                .map_err(|_| "invalid --limit (expected positive u64)")?;
+            let valid_ticks = match opts.get("--valid-ticks").copied() {
+                Some(raw) => raw
+                    .parse::<u64>()
+                    .map_err(|_| "invalid --valid-ticks (expected positive u64)")?,
+                None => DEFAULT_SELF_GRANT_VALID_TICKS,
+            };
+            let request = SelfGrantRequest {
+                state_dir: state_dir.to_path_buf(),
+                operation: required("--operation")?.to_owned(),
+                object: required("--object")?.to_owned(),
+                action: required("--action")?.to_owned(),
+                limit,
+                valid_ticks,
+            };
+            let result = self_grant(request)?;
+            crate::device_client::print(&result)
+        }
+        "starter-claim" => {
+            let opts = parse_option_pairs(
+                &args[1..],
+                &["--context", "--offer", "--slot", "--request-id"],
+            )?;
+            let required = |key: &str| {
+                opts.get(key)
+                    .copied()
+                    .ok_or_else(|| format!("missing {key}"))
+            };
+            let request = SelfStarterClaimRequest {
+                state_dir: state_dir.to_path_buf(),
+                context: required("--context")?.to_owned(),
+                offer: required("--offer")?.to_owned(),
+                slot: required("--slot")?.to_owned(),
+                request_id: required("--request-id")?.to_owned(),
+            };
+            let result = self_starter_claim(request)?;
+            crate::device_client::print(&result)
+        }
+        _ => Err(SELF_STARTER_GRANT_HELP.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity_client::MAX_SELF_GRANT_VALID_TICKS;
+    use oasis7_agent_api::world_quote::builtin_factory_spec;
+
+    fn sample_starter_status() -> OrdinaryStarterStatusV1 {
+        let spec = builtin_factory_spec("factory.smelter.mk1", "factory.starter.1").unwrap();
+        serde_json::from_value(json!({
+            "world_binding": "bound-world",
+            "eligible": true,
+            "blocker": null,
+            "owner_binding": "owner-1",
+            "owner_generation": 7,
+            "claim": null,
+            "offers": {
+                "offer.1": {
+                    "offer": {
+                        "offer_id": "offer.1",
+                        "revision": 2,
+                        "world_binding": "bound-world",
+                        "supplier_agent_id": "supplier-1",
+                        "profile_id": "ordinary-industrial-starter-v1",
+                        "profile_revision": 1,
+                        "factory_kind": "factory.smelter.mk1",
+                        "recipe_id": "recipe.smelter.iron_ingot",
+                        "input_batches": 2,
+                        "materials": { "iron_ore": 8 },
+                        "recipe_electricity": 16,
+                        "dependency_digest": "recipe-digest",
+                        "published_at": 3,
+                        "slots": {
+                            "slot.1": {
+                                "slot_id": "slot.1",
+                                "site_id": "site.homestead.1",
+                                "factory_id": "factory.starter.1",
+                                "location_id": "yard.1",
+                                "location_anchor_revision": 1,
+                                "site_authority_revision": 1,
+                                "factory_profile": {
+                                    "factory_id": "factory.starter.1",
+                                    "tier": spec.tier,
+                                    "recipe_slots": spec.recipe_slots,
+                                    "tags": spec.tags
+                                },
+                                "construction_power_revision": 1,
+                                "construction_electricity": 10
+                            }
+                        }
+                    },
+                    "offer_digest": "observed-digest-1",
+                    "available_slots": ["slot.1"],
+                    "supplier_materials": { "iron_ore": 64 },
+                    "supplier_electricity": 208,
+                    "blocker": null
+                }
+            }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn starter_claim_builder_validates_eligibility_and_offer_slot_binding() {
+        let status = sample_starter_status();
+        let action = build_ordinary_starter_claim_action(
+            &status,
+            "agent-1",
+            "offer.1",
+            "slot.1",
+            "req-claim-1",
+        )
+        .expect("eligible starter offer/slot must build claim action");
+        match action {
+            Action::WorldRule {
+                actor_id,
+                request_id,
+                command: WorldRuleCommandV1::OrdinaryStarter { command },
+            } => {
+                assert_eq!(actor_id, "agent-1");
+                assert_eq!(request_id, "req-claim-1");
+                assert_eq!(
+                    *command,
+                    OrdinaryStarterCommandV1::Claim {
+                        offer_id: "offer.1".into(),
+                        offer_revision: 2,
+                        slot_id: "slot.1".into(),
+                        offer_digest: "observed-digest-1".into(),
+                        owner_binding: "owner-1".into(),
+                        owner_generation: 7,
+                    }
+                );
+            }
+            other => panic!("unexpected action: {other:?}"),
+        }
+
+        // Ineligible status rejected.
+        let mut ineligible = status.clone();
+        ineligible.eligible = false;
+        assert_eq!(
+            build_ordinary_starter_claim_action(
+                &ineligible,
+                "agent-1",
+                "offer.1",
+                "slot.1",
+                "req-claim-2",
+            )
+            .unwrap_err(),
+            "ordinary_starter_not_eligible"
+        );
+
+        // Top-level blocker rejected.
+        let mut blocked = status.clone();
+        blocked.blocker = Some("already_claimed".into());
+        assert_eq!(
+            build_ordinary_starter_claim_action(
+                &blocked,
+                "agent-1",
+                "offer.1",
+                "slot.1",
+                "req-claim-3",
+            )
+            .unwrap_err(),
+            "ordinary_starter_not_eligible"
+        );
+
+        // Missing offer rejected.
+        assert_eq!(
+            build_ordinary_starter_claim_action(
+                &status,
+                "agent-1",
+                "offer.missing",
+                "slot.1",
+                "req-claim-4",
+            )
+            .unwrap_err(),
+            "ordinary_starter_offer_missing"
+        );
+
+        // Stale / unavailable slot rejected.
+        let mut stale = status.clone();
+        stale
+            .offers
+            .get_mut("offer.1")
+            .unwrap()
+            .available_slots
+            .clear();
+        assert_eq!(
+            build_ordinary_starter_claim_action(
+                &stale,
+                "agent-1",
+                "offer.1",
+                "slot.1",
+                "req-claim-5",
+            )
+            .unwrap_err(),
+            "ordinary_starter_offer_unavailable"
+        );
+
+        // World binding mismatch rejected.
+        let mut wrong_world = status;
+        wrong_world.world_binding = Some("other-world".into());
+        assert_eq!(
+            build_ordinary_starter_claim_action(
+                &wrong_world,
+                "agent-1",
+                "offer.1",
+                "slot.1",
+                "req-claim-6",
+            )
+            .unwrap_err(),
+            "ordinary_starter_offer_unavailable"
+        );
+    }
+
+    #[test]
+    fn enrich_ordinary_starter_slots_attaches_site_environment_biome_and_coords() {
+        let status = sample_starter_status();
+        let site_envs = json!({
+            "items": {
+                "site.homestead.1": {
+                    "site_id": "site.homestead.1",
+                    "material": "iron_ore",
+                    "chunk_coord": { "x": 1, "y": -2, "z": 0 },
+                    "pos_cm": { "x_cm": 1500, "y_cm": -1500, "z_cm": 0 }
+                }
+            },
+            "count": 1,
+            "truncated": false
+        });
+        let enriched = enrich_ordinary_starter_slots(&status, Some(&site_envs));
+        assert_eq!(enriched.len(), 1);
+        assert_eq!(enriched[0]["offer_id"], "offer.1");
+        assert_eq!(enriched[0]["slot_id"], "slot.1");
+        assert_eq!(enriched[0]["site_id"], "site.homestead.1");
+        assert_eq!(enriched[0]["material"], "iron_ore");
+        assert_eq!(enriched[0]["chunk_coord"], json!({"x": 1, "y": -2, "z": 0}));
+        assert_eq!(
+            enriched[0]["pos_cm"],
+            json!({"x_cm": 1500, "y_cm": -1500, "z_cm": 0})
+        );
+        assert_eq!(enriched[0]["electricity"]["total_electricity"], 26);
+
+        // Missing site_environments still succeeds cleanly with null enrichment fields.
+        let unenriched = enrich_ordinary_starter_slots(&status, None);
+        assert_eq!(unenriched.len(), 1);
+        assert!(unenriched[0]["material"].is_null());
+        assert!(unenriched[0]["pos_cm"].is_null());
+    }
+
+    #[test]
+    fn self_grant_param_validation_enforces_allowlist_and_bounds() {
+        for action in [
+            "WorldRule",
+            "BuildFactory",
+            "ScheduleRecipe",
+            "TransferMaterial",
+        ] {
+            let (grant_id, period_id) =
+                validate_self_grant_params("op-grant-1", "factory.1", action, 250, 1000)
+                    .expect("allowlisted action must succeed");
+            assert_eq!(grant_id, "self-grant-op-grant-1");
+            assert_eq!(period_id, "self-period-op-grant-1");
+        }
+        assert!(
+            validate_self_grant_params("op-grant-1", "factory.1", "MoveAgent", 250, 1000).is_err()
+        );
+        assert!(
+            validate_self_grant_params("op-grant-1", "factory.1", "BuildFactory", 0, 1000).is_err()
+        );
+        assert!(
+            validate_self_grant_params("op-grant-1", "factory.1", "BuildFactory", 10, 0).is_err()
+        );
+        assert!(
+            validate_self_grant_params(
+                "op-grant-1",
+                "factory.1",
+                "BuildFactory",
+                10,
+                MAX_SELF_GRANT_VALID_TICKS + 1,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn commands_run_rejects_self_starter_and_grant_outside_self_dir() {
+        for mode in ["--config", "--executor-config"] {
+            for cmd in ["starter-status", "self-grant", "starter-claim"] {
+                let err = crate::commands::run(vec![
+                    mode.to_owned(),
+                    "/tmp/nonexistent.json".to_owned(),
+                    cmd.to_owned(),
+                ])
+                .unwrap_err();
+                assert!(
+                    err.contains("require --self-dir"),
+                    "expected --self-dir enforcement for {mode} {cmd}, got: {err}"
+                );
+            }
+        }
+    }
+}

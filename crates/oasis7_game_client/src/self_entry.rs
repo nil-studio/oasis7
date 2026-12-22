@@ -37,6 +37,16 @@ mod metadata;
 use metadata::{atomic_replace_private_json, read_private_json};
 #[path = "self_entry_poll.rs"]
 mod poll;
+#[path = "self_starter_grant.rs"]
+mod starter_grant;
+pub(crate) use starter_grant::{
+    SELF_STARTER_GRANT_HELP, run_self_starter_grant_command,
+    run_self_starter_grant_command_with_dir,
+};
+pub use starter_grant::{
+    SelfGrantRequest, SelfStarterClaimRequest, build_ordinary_starter_claim_action,
+    enrich_ordinary_starter_slots, self_grant, self_starter_claim, self_starter_status,
+};
 #[cfg(test)]
 #[path = "self_entry_tests.rs"]
 mod tests;
@@ -188,6 +198,8 @@ pub struct SelfEntryOutcome {
     pub stage: String,
     pub state: String,
     pub next_action: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocker: Option<String>,
     pub self_state: Option<SelfOwnedState>,
     pub raw_progress: Value,
 }
@@ -451,11 +463,18 @@ fn self_entry_inner(
         .unwrap_or("reconcile_original")
         .to_owned();
 
+    let blocker = progress["blocker"].as_str().map(str::to_owned).or_else(|| {
+        progress["eligibility"]["blocker"]
+            .as_str()
+            .map(str::to_owned)
+    });
+
     if stage != "complete" || state_str != "confirmed" {
         return Ok(SelfEntryOutcome {
             stage,
             state: state_str,
             next_action,
+            blocker,
             self_state: None,
             raw_progress: progress,
         });
@@ -509,6 +528,7 @@ fn self_entry_inner(
         stage,
         state: state_str,
         next_action: "ready_for_self_dir_gameplay".into(),
+        blocker: None,
         self_state: Some(self_state),
         raw_progress: progress,
     })

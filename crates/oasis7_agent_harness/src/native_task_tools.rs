@@ -110,20 +110,29 @@ impl NativeTaskTool {
             Self::QuoteBuild(v) | Self::Build(v)
                 if !id(&v.site)
                     || !id(&v.factory)
-                    || !oasis7_agent_api::world_quote::is_builtin_factory_kind(&v.kind) =>
+                    || !(oasis7_agent_api::world_quote::is_builtin_factory_kind(&v.kind)
+                        || oasis7_agent_api::world_quote::is_progression_factory_kind_id(
+                            &v.kind,
+                        )) =>
             {
                 Err("invalid build selection".into())
             }
             Self::QuoteSchedule(v) | Self::Schedule(v)
                 if !id(&v.factory)
-                    || !oasis7_agent_api::world_quote::is_builtin_recipe_id(&v.recipe)
+                    || !(oasis7_agent_api::world_quote::is_builtin_recipe_id(&v.recipe)
+                        || oasis7_agent_api::world_quote::is_progression_mining_recipe_id(
+                            &v.recipe,
+                        ))
                     || v.batches == 0 =>
             {
                 Err("invalid recipe selection".into())
             }
             Self::ScheduleEssential(v)
                 if !id(&v.factory)
-                    || !oasis7_agent_api::world_quote::is_builtin_recipe_id(&v.recipe)
+                    || !(oasis7_agent_api::world_quote::is_builtin_recipe_id(&v.recipe)
+                        || oasis7_agent_api::world_quote::is_progression_mining_recipe_id(
+                            &v.recipe,
+                        ))
                     || !id(&v.obligation)
                     || v.batches == 0 =>
             {
@@ -252,7 +261,7 @@ pub fn native_task_tools() -> Vec<ModelProviderTool> {
             "type": "object",
             "properties": {
                 "factory": string,
-                "recipe": {"type": "string", "enum": oasis7_agent_api::world_quote::BUILTIN_RECIPE_IDS},
+                "recipe": {"type": "string", "enum": oasis7_game_client::native_tools::quotable_recipe_ids()},
                 "batches": {"type": "integer", "minimum": 1, "maximum": u32::MAX},
                 "obligation": string
             },
@@ -320,4 +329,132 @@ pub(super) fn request(
             max_tool_calls: config.max_tool_calls_per_call,
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oasis7_game_client::native_tools::{
+        SharedGameplayToolId, build_tool_parameter_schema, quotable_factory_kind_ids,
+        quotable_recipe_ids,
+    };
+
+    #[test]
+    fn native_task_tool_validate_accepts_progression_facilities_and_mining_recipes() {
+        for kind in [
+            "factory.power.radiation.mk1",
+            "factory.miner.mk1",
+            "factory.power.thermal.mk1",
+        ] {
+            assert!(
+                NativeTaskTool::parse(
+                    "quote_build",
+                    &json!({"site": "site.1", "factory": "factory.prog.1", "kind": kind})
+                )
+                .is_ok(),
+                "quote_build must accept progression kind {kind}"
+            );
+            assert!(
+                NativeTaskTool::parse(
+                    "build",
+                    &json!({"site": "site.1", "factory": "factory.prog.1", "kind": kind})
+                )
+                .is_ok(),
+                "build must accept progression kind {kind}"
+            );
+        }
+        assert!(
+            NativeTaskTool::parse(
+                "quote_schedule",
+                &json!({
+                    "factory": "factory.miner.1",
+                    "recipe": "recipe.miner.extract_iron_ore",
+                    "batches": 2
+                })
+            )
+            .is_ok()
+        );
+        assert!(
+            NativeTaskTool::parse(
+                "schedule",
+                &json!({
+                    "factory": "factory.miner.1",
+                    "recipe": "recipe.miner.extract_iron_ore",
+                    "batches": 2
+                })
+            )
+            .is_ok()
+        );
+        assert!(
+            NativeTaskTool::parse(
+                "schedule_essential",
+                &json!({
+                    "factory": "factory.miner.1",
+                    "recipe": "recipe.miner.extract_iron_ore",
+                    "batches": 1,
+                    "obligation": "ob-1"
+                })
+            )
+            .is_ok()
+        );
+        assert!(
+            NativeTaskTool::parse(
+                "build",
+                &json!({"site": "site.1", "factory": "factory.1", "kind": "factory.unknown"})
+            )
+            .is_err()
+        );
+        assert!(
+            NativeTaskTool::parse(
+                "schedule",
+                &json!({"factory": "factory.1", "recipe": "recipe.unknown", "batches": 1})
+            )
+            .is_err()
+        );
+        for forbidden in ["starter_status", "self_grant", "starter_claim"] {
+            assert!(
+                NativeTaskTool::parse(forbidden, &json!({})).is_err(),
+                "NativeTaskTool must reject self-owned command {forbidden}"
+            );
+        }
+    }
+
+    #[test]
+    fn native_task_tools_schema_matches_game_client_build_tool_parameter_schema_1_to_1() {
+        let tools = native_task_tools();
+        let find = |name: &str| {
+            tools
+                .iter()
+                .find(|t| t.name == name)
+                .unwrap_or_else(|| panic!("missing tool {name}"))
+        };
+        assert_eq!(
+            find("quote_build").parameters,
+            build_tool_parameter_schema(SharedGameplayToolId::QuoteBuild)
+        );
+        assert_eq!(
+            find("build").parameters,
+            build_tool_parameter_schema(SharedGameplayToolId::Build)
+        );
+        assert_eq!(
+            find("build").parameters["properties"]["kind"]["enum"],
+            json!(quotable_factory_kind_ids())
+        );
+        assert_eq!(
+            find("quote_schedule").parameters,
+            build_tool_parameter_schema(SharedGameplayToolId::QuoteSchedule)
+        );
+        assert_eq!(
+            find("schedule").parameters,
+            build_tool_parameter_schema(SharedGameplayToolId::Schedule)
+        );
+        assert_eq!(
+            find("schedule").parameters["properties"]["recipe"]["enum"],
+            json!(quotable_recipe_ids())
+        );
+        assert_eq!(
+            find("schedule_essential").parameters["properties"]["recipe"]["enum"],
+            json!(quotable_recipe_ids())
+        );
+    }
 }

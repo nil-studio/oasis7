@@ -47,6 +47,13 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
     #[cfg(unix)]
     if args
         .first()
+        .is_some_and(|v| ["starter-status", "self-grant", "starter-claim"].contains(&v.as_str()))
+    {
+        return crate::self_entry::run_self_starter_grant_command(&args);
+    }
+    #[cfg(unix)]
+    if args
+        .first()
         .is_some_and(|v| ["broker-serve", "broker-profile", "broker-call"].contains(&v.as_str()))
     {
         return crate::runtime_broker_cli::run(&args);
@@ -80,6 +87,8 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         #[cfg(unix)]
         println!("{}", crate::self_entry::HELP);
         #[cfg(unix)]
+        println!("{}", crate::self_entry::SELF_STARTER_GRANT_HELP);
+        #[cfg(unix)]
         println!("{}", crate::runtime_broker_cli::HELP);
         return Ok(());
     }
@@ -89,6 +98,22 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         return Err(HELP.into());
     }
     let command = &args[2];
+    if ["starter-status", "self-grant", "starter-claim"].contains(&command.as_str()) {
+        if args[0] != "--self-dir" {
+            return Err("starter-status, self-grant, and starter-claim require --self-dir".into());
+        }
+        #[cfg(unix)]
+        {
+            return crate::self_entry::run_self_starter_grant_command_with_dir(
+                Path::new(&args[1]),
+                &args[2..],
+            );
+        }
+        #[cfg(not(unix))]
+        {
+            return Err("self-owned client unavailable on this platform".into());
+        }
+    }
     let allowed: &[&str] = match command.as_str() {
         "describe" | "task" | "goal-snapshot" | "capabilities" | "industry" => &[],
         "wait" => &["--ticks"],

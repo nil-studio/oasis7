@@ -14,8 +14,10 @@ pub(crate) use http::{DEFAULT_COOLDOWN_SECS, IdentityHttpError, discovery_status
 #[path = "participant_client.rs"]
 mod participant;
 pub use participant::{
-    EntryOwnerProgress, ParticipantClient, ParticipantClientConfig, ParticipantOwnerObservation,
-    ParticipantProgress,
+    DEFAULT_SELF_GRANT_VALID_TICKS, EntryOwnerProgress, MAX_SELF_GRANT_VALID_TICKS,
+    ParticipantClient, ParticipantClientConfig, ParticipantOwnerIndustryObservation,
+    ParticipantOwnerObservation, ParticipantProgress, SELF_GRANT_ALLOWED_ACTIONS,
+    validate_self_grant_params,
 };
 #[cfg(test)]
 #[path = "identity_client_tests.rs"]

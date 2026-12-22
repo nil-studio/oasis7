@@ -725,3 +725,26 @@ fn executor_export_requires_exact_native_bytes_on_restart() {
     .unwrap();
     assert_eq!(fresh, native);
 }
+
+#[test]
+fn starter_blocked_stop_preserves_canonical_blocker() {
+    let eligibility = json!({
+        "schema_revision": 1,
+        "agent_id": "agent-1",
+        "eligibility": {
+            "status": "blocked",
+            "blocker": "starter_oc_budget_exhausted"
+        }
+    });
+    let stop = execution::starter_blocked_stop("op-starter-1", &eligibility);
+    assert_eq!(stop["stage"], "starter");
+    assert_eq!(stop["operation_id"], "op-starter-1");
+    assert_eq!(stop["state"], "blocked");
+    assert_eq!(stop["next_action"], "inspect_canonical_starter_eligibility");
+    assert_eq!(stop["blocker"], "starter_oc_budget_exhausted");
+    assert_eq!(stop["eligibility"]["status"], "blocked");
+    assert_eq!(
+        stop["eligibility"]["blocker"],
+        "starter_oc_budget_exhausted"
+    );
+}

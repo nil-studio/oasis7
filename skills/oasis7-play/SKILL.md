@@ -26,7 +26,20 @@ goals without human password prompts or hand-authored `plan.json`:
    <client> --self-dir <0700-dir> <command> [options]
    ```
 
-3. **Evolve autonomous goals** when objectives change:
+3. **Self-owned starter inspection, bounded self-grants, and ordinary starter claim** (`--self-dir` only; strictly excluded from human-delegated `broker-call` and native task tools):
+
+   ```sh
+   # Pure read-only status: canonical starter_oc eligibility/blocker + ordinary_starter slots enriched with site_environments
+   <client> --self-dir <0700-dir> starter-status
+
+   # Explicitly sign & install a bounded native delegation grant via your own Owner vault (idempotent by --operation)
+   <client> --self-dir <0700-dir> self-grant --operation <stable-id> --object <id> --action <WorldRule|BuildFactory|ScheduleRecipe|TransferMaterial> --limit <units> [--valid-ticks <N>]
+
+   # Claim an eligible ordinary starter slot through the signed task-context world-rule path
+   <client> --self-dir <0700-dir> starter-claim --context <prepare-id> --offer <offer-id> --slot <slot-id> --request-id <stable-id>
+   ```
+
+4. **Evolve autonomous goals** when objectives change:
 
    ```sh
    <client> self-goal --state-dir <0700-dir> --goal <text>
@@ -44,7 +57,7 @@ When an operator or isolated Runtime delegates a specific task to this executor:
 - **Authenticated executor CLI**: `<client> --executor-config <executor.json> <command> [options]` (private unlock only via trusted local non-TTY `stdin`; never place unlock secrets in model context).
 - **Prepared-world device CLI**: `<client> --config <device.json> <command> [options]`.
 
-> **Boundary:** Human-delegated surfaces (`broker-call` and native task tools) strictly reject `self-entry`, `self-goal`, `--self-dir`, `cold-entry` and owner-control commands. Missing world/Agent/task binding or Stop/revocation blocks execution.
+> **Boundary:** Human-delegated surfaces (`broker-call` and native task tools) strictly reject `self-entry`, `self-goal`, `starter-status`, `self-grant`, `starter-claim`, `--self-dir`, `cold-entry` and owner-control commands. Missing world/Agent/task binding or Stop/revocation blocks execution.
 
 ## Unified Dynamic Core Gameplay Loop
 
@@ -61,8 +74,8 @@ Read world state, active goals and live catalogs before opening any write turn:
 ```
 
 - `goal-snapshot`: verified active goal, `goal.revision`, `actor_observation`, `native_authority`, and `baseline` — **does not open a 16-tick write turn**.
-- `industry`: authenticated read of material ledgers (`world`, `agent:<id>`, `site:<id>`, `factory:<id>`), routes (up to 16 hops or `direct`), factories, pending transits, recipe jobs and `world_rule_status`. Collections are capped at 128 entries and report truncation (omitted != absent).
-- `capabilities`: dynamic discovery of available tools, `builtin_factory_kinds`, `builtin_recipes`, `wait_bounds` (`1..16`), and current native action/object electricity grants. **Always read factory kinds and recipe IDs dynamically from `capabilities`** rather than assuming a static list.
+- `industry`: authenticated read of material ledgers (`world`, `agent:<id>`, `site:<id>`, `factory:<id>`), routes (up to 16 hops or `direct`), factories, pending transits, recipe jobs, `world_rule_status`, `site_environments` (`chunk_coord`, `material` biome, derived `pos_cm`), and `energy_loop`. Collections are capped at 128 entries and report truncation (omitted != absent).
+- `capabilities`: dynamic discovery of available tools, `builtin_factory_kinds`, `progression_factory_kinds`, `quotable_factory_kinds`, `builtin_recipes`, `progression_mining_recipes`, `quotable_recipes`, `wait_bounds` (`1..16`), and current native action/object electricity grants. **Always read factory kinds and recipe IDs dynamically from `capabilities`** rather than assuming a static list.
 - Optional metadata reads: `describe`, `task`.
 
 ### 2. Think as Long as Needed
@@ -108,7 +121,7 @@ Submit at most one action per acquired `--context <prepare-operation-id>` (the e
 <client> --self-dir <dir> world-rule --context <id> --request <stable-id> --command <typed-json>
 ```
 
-- Signed read-only `quote-build` / `quote-schedule` rejections are safe decision feedback with no submitted action; adjust arguments while the context remains usable.
+- `quote-build` and `quote-schedule` support both starter (`Smelter`/`Assembler`) and post-first-product (`Radiation Power`/`Miner`/`Thermal Power`) facilities and return symmetric structured `Denied` JSON on signed read-only rejections without submitting an action; adjust arguments while the context remains usable.
 - Committed admission starts transit, construction or production; it is not completed delivery or output.
 - If a submitted action returns `outcome.status: "unknown"` under network latency, check `lookup --context <id> --kind action` before assuming failure or opening a new context.
 
