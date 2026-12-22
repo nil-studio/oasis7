@@ -19,6 +19,8 @@ pub use oasis7_runtime::cognition_disposition::{
 pub mod formal_bft_header_read_service;
 pub mod formal_bft_prefix_read_service;
 pub mod formal_bft_read_service;
+pub mod formal_participant_projection;
+pub mod formal_participant_read;
 pub mod formal_projection;
 mod formal_projection_header;
 pub use oasis7_world_projection::formal_read;

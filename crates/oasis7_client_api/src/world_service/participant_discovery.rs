@@ -13,6 +13,12 @@ pub use binding::{
     ParticipantBindingResponseV1, ParticipantBindingStateV1, ParticipantSlotResponseV1,
     ParticipantSlotStateV1, participant_owner_key_digest,
 };
+#[path = "formal_participant.rs"]
+mod formal_participant;
+pub use formal_participant::{
+    FORMAL_PARTICIPANT_PATH, FormalParticipantObservationV1, FormalParticipantQueryV1,
+    FormalParticipantRequestV1, FormalParticipantResponseV1,
+};
 #[path = "participant_policy_original.rs"]
 mod policy_original;
 pub use policy_original::ParticipantPolicyOriginalV1;

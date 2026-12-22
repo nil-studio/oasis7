@@ -367,7 +367,7 @@ impl FormalCommittedReadService {
     }
 }
 
-fn committed_reference(
+pub(crate) fn committed_reference(
     anchor: &VerifiedFormalReadAnchorV1,
     view: &WorldServiceProjection,
 ) -> FormalReadResult<CommitRef> {

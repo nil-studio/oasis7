@@ -21,6 +21,8 @@ use std::{
 
 use crate::formal_read_fixtures as fixtures;
 
+#[path = "formal_live_participant_tests.rs"]
+mod participant_reads;
 #[path = "formal_live_service_test_fixture.rs"]
 mod fixture;
 use fixture::*;
@@ -180,10 +182,10 @@ fn exact_owner_recorder_captures_only_successful_real_node_enqueues() {
     let (world, owner) = world_with_owner();
     let node = live_node(&anchor.head().record().world.world_id);
     let published = Arc::new(PublishedReadState {
-        current: Mutex::new(Some(PublishedReadCut {
+        current: Mutex::new(Some(Arc::new(Mutex::new(PublishedReadCut {
             world: world.clone(),
             anchor: anchor.clone(),
-        })),
+        })))),
         ..PublishedReadState::default()
     });
     let resolver = Arc::new(CurrentOnlyResolver::new(base_world, anchor.clone()));
@@ -244,10 +246,10 @@ fn signed_submit_queues_real_node_action_without_mutating_world_and_lookup_fails
     // This service test isolates action admission. Production publication uses
     // the hook sink, which rejects this deliberately different World/root pair.
     let published = Arc::new(PublishedReadState {
-        current: Mutex::new(Some(PublishedReadCut {
+        current: Mutex::new(Some(Arc::new(Mutex::new(PublishedReadCut {
             world: world.clone(),
             anchor: anchor.clone(),
-        })),
+        })))),
         ..PublishedReadState::default()
     });
     let resolver = Arc::new(CurrentOnlyResolver::new(base_world.clone(), anchor.clone()));
@@ -686,10 +688,10 @@ fn poisoned_state_signed_http_recovery(admission_poisoned: bool) {
     // Match the existing admission-only fixture. This does not establish a
     // production World/anchor or claim a durable business commit.
     let published = Arc::new(PublishedReadState {
-        current: Mutex::new(Some(PublishedReadCut {
+        current: Mutex::new(Some(Arc::new(Mutex::new(PublishedReadCut {
             world: world.clone(),
             anchor: anchor.clone(),
-        })),
+        })))),
         ..PublishedReadState::default()
     });
     let resolver = Arc::new(CurrentOnlyResolver::new(base_world, anchor.clone()));
