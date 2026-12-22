@@ -159,7 +159,7 @@ describe("viewer primary rail active state and target-command workflow", () => {
     fireEvent.keyDown(searchInput, { key: "Escape" });
     expect(searchInput.value).toBe("");
     expect(window.location.hash).toBe("#viewer-targets-panel");
-    expect(within(targetsPanel).getByText("Agent 0")).toBeInTheDocument();
+    expect(within(targetsPanel).getByText("Agent 0", { selector: ".list-item__title" })).toBeInTheDocument();
 
     // Second plain Escape when filter is empty closes Targets back to World.
     fireEvent.keyDown(searchInput, { key: "Escape" });
@@ -189,5 +189,58 @@ describe("viewer primary rail active state and target-command workflow", () => {
     fireEvent.keyDown(textarea, { key: "Enter", metaKey: true });
     expect(sendSpy).toHaveBeenCalledTimes(2);
     sendSpy.mockRestore();
+  });
+
+  it("renders human-readable locked target names instead of raw kind:id and filters Targets by category tabs", () => {
+    const targetsPanel = document.getElementById("viewer-targets-panel");
+    const commandPanel = document.getElementById("viewer-details-panel");
+
+    core.applySelection({ kind: "agent", id: "agent-0" });
+    expect(targetsPanel.querySelector(".target-lock-bar")).toHaveTextContent("Agent 0");
+    expect(targetsPanel.querySelector(".target-lock-bar")).not.toHaveTextContent("agent:agent-0");
+    expect(commandPanel.querySelector(".target-lock-bar")).toHaveTextContent("Agent 0");
+    expect(commandPanel.querySelector(".target-lock-bar")).not.toHaveTextContent("agent:agent-0");
+
+    const allTab = within(targetsPanel).getByTestId("viewer-targets-tab-all");
+    const agentTab = within(targetsPanel).getByTestId("viewer-targets-tab-agent");
+    const locTab = within(targetsPanel).getByTestId("viewer-targets-tab-location");
+
+    expect(allTab).toHaveTextContent("All (3)");
+    expect(agentTab).toHaveTextContent("Agents (1)");
+    expect(locTab).toHaveTextContent("Locations (2)");
+    expect(allTab).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(locTab);
+    expect(locTab).toHaveAttribute("aria-pressed", "true");
+    expect(within(targetsPanel).queryByText("Agent 0", { selector: ".list-item__title" })).not.toBeInTheDocument();
+    expect(within(targetsPanel).getByText("Factory Anchor")).toBeInTheDocument();
+
+    fireEvent.click(agentTab);
+    expect(agentTab).toHaveAttribute("aria-pressed", "true");
+    expect(within(targetsPanel).getByText("Agent 0", { selector: ".list-item__title" })).toBeInTheDocument();
+    expect(within(targetsPanel).queryByText("Factory Anchor")).not.toBeInTheDocument();
+
+    fireEvent.click(allTab);
+    expect(within(targetsPanel).getByText("Factory Anchor")).toBeInTheDocument();
+  });
+
+  it("populates and clears Agent Chat drafts from tactical quick-prompt chips", () => {
+    core.applySelection({ kind: "agent", id: "agent-0" });
+    const commandPanel = document.getElementById("viewer-details-panel");
+    const textarea = within(commandPanel).getByLabelText("Message");
+
+    expect(within(commandPanel).queryByTestId("agent-chat-clear-draft")).not.toBeInTheDocument();
+    const firstChip = within(commandPanel).getByTestId("agent-chat-quick-prompt-0");
+    fireEvent.click(firstChip);
+
+    expect(textarea.value).toContain("Report your current progress");
+    expect(core.state.chatDraft.message).toBe(textarea.value);
+    const clearBtn = within(commandPanel).getByTestId("agent-chat-clear-draft");
+    expect(clearBtn).toBeInTheDocument();
+
+    fireEvent.click(clearBtn);
+    expect(textarea.value).toBe("");
+    expect(core.state.chatDraft.message).toBe("");
+    expect(within(commandPanel).queryByTestId("agent-chat-clear-draft")).not.toBeInTheDocument();
   });
 });

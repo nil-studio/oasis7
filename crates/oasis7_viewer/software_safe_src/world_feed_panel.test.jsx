@@ -383,4 +383,31 @@ describe("WorldFeedPanel", () => {
     expect(document.querySelector("[data-world-feed-major-event]")).toBeNull();
     expect(document.querySelector("[data-world-feed-major-event-toast]")).toBeNull();
   });
+
+  it("normalizes PascalCase event kinds, surfaces the live event count badge, and collapses via the body control", () => {
+    const zhTr = (_locale, zh) => zh;
+    render(() => (
+      <WorldFeedPanel
+        feed={() => ({
+          status: "ready",
+          events: [
+            { event_seq: 100, kind: "ModuleVisualEntityRemoved", summary: "Old relay removed", receipt_ref: null },
+            { event_seq: 101, kind: "ModuleVisualEntityUpserted", summary: "Relay marker published", receipt_ref: null },
+          ],
+        })}
+        locale={() => "zh-CN"}
+        tr={zhTr}
+      />
+    ));
+
+    const feedDetails = document.querySelector("#viewer-world-feed");
+    expect(screen.getByTestId("world-feed-event-count")).toHaveTextContent("2 条动态");
+    expect(feedDetails).toHaveTextContent("模块标记已发布");
+    expect(feedDetails).toHaveTextContent("模块标记已移除");
+    expect(feedDetails).not.toHaveTextContent("ModuleVisualEntityUpserted");
+
+    feedDetails.open = true;
+    fireEvent.click(screen.getByTestId("world-feed-collapse"));
+    expect(feedDetails.open).toBe(false);
+  });
 });

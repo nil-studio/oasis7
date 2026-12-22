@@ -1,10 +1,11 @@
-import { Show } from "solid-js";
+import { Show, createSignal } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { CalloutCard, EntityListPendingState } from "./viewer_ui_cards.jsx";
 import { TargetListWindow, createTargetListProjection } from "./target_list_window.jsx";
 import { AgentActivitySurface } from "./agent_activity_surface.jsx";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
+import { pixelWorldSelectedEntityLabel } from "./pixel_world_identity.js";
 import {
   gameplayActionButtonBusyAttrs,
   gameplayActionButtonClass,
@@ -31,6 +32,7 @@ export function TargetsPanel(props) {
     core.setSelectedSearch("");
     document.getElementById("entity-search")?.focus();
   };
+  const [activeCategory, setActiveCategory] = createSignal("all");
   const selectedLabel = () => {
     props.observeViewerStateRevision();
     if (!core.state.selectedKind || !core.state.selectedId) {
@@ -39,7 +41,11 @@ export function TargetsPanel(props) {
     if (core.state.selectedKind === "agent" && !core.isAgentVisibleToCurrentSession(core.state.selectedId)) {
       return null;
     }
-    return `${core.state.selectedKind}:${core.state.selectedId}`;
+    return pixelWorldSelectedEntityLabel(
+      core.entityCollections(),
+      { kind: core.state.selectedKind, id: core.state.selectedId },
+      core.isLocaleZh(locale()),
+    );
   };
   const isSelectedTarget = (kind, id) => {
     props.observeViewerStateRevision();
@@ -147,6 +153,36 @@ export function TargetsPanel(props) {
           </Show>
         </div>
       </div>
+      <div class="targets-category-tabs" data-testid="viewer-targets-category-tabs" role="group" aria-label={tr(locale(), "目标分类筛选", "Target category filter")}>
+        <button
+          type="button"
+          class={activeCategory() === "all" ? "targets-category-tab targets-category-tab--active" : "targets-category-tab"}
+          data-testid="viewer-targets-tab-all"
+          aria-pressed={activeCategory() === "all" ? "true" : "false"}
+          onClick={() => setActiveCategory("all")}
+        >
+          {`${tr(locale(), "全部", "All")} (${lists().agents.length + lists().locations.length})`}
+        </button>
+        <button
+          type="button"
+          class={activeCategory() === "agent" ? "targets-category-tab targets-category-tab--active" : "targets-category-tab"}
+          data-testid="viewer-targets-tab-agent"
+          aria-pressed={activeCategory() === "agent" ? "true" : "false"}
+          onClick={() => setActiveCategory("agent")}
+        >
+          {`${tr(locale(), "行动体", "Agents")} (${lists().agents.length})`}
+        </button>
+        <button
+          type="button"
+          class={activeCategory() === "location" ? "targets-category-tab targets-category-tab--active" : "targets-category-tab"}
+          data-testid="viewer-targets-tab-location"
+          aria-pressed={activeCategory() === "location" ? "true" : "false"}
+          onClick={() => setActiveCategory("location")}
+        >
+          {`${tr(locale(), "地点", "Locations")} (${lists().locations.length})`}
+        </button>
+      </div>
+      <Show when={activeCategory() !== "location"}>
       <div>
         <div class="panel__title panel__title--spaced">{tr(locale(), "行动体", "Agents")}</div>
         <div class="list">
@@ -212,6 +248,8 @@ export function TargetsPanel(props) {
           </Show>
         </div>
       </div>
+      </Show>
+      <Show when={activeCategory() !== "agent"}>
       <div>
         <div class="panel__title panel__title--spaced">{tr(locale(), "地点", "Locations")}</div>
         <div class="list">
@@ -265,6 +303,7 @@ export function TargetsPanel(props) {
           </Show>
         </div>
       </div>
+      </Show>
     </div>
   );
 }

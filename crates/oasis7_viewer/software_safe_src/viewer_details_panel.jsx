@@ -41,14 +41,11 @@ export function DetailsPanel(props) {
     if (!core.state.selectedKind || !core.state.selectedId || hiddenSelectedAgent()) {
       return tr(locale(), "未选择", "nothing selected");
     }
-    if (core.state.selectedKind === "module_visual") {
-      return pixelWorldSelectedEntityLabel(
-        core.entityCollections(),
-        { kind: core.state.selectedKind, id: core.state.selectedId },
-        core.isLocaleZh(locale()),
-      );
-    }
-    return `${core.state.selectedKind}:${core.state.selectedId}`;
+    return pixelWorldSelectedEntityLabel(
+      core.entityCollections(),
+      { kind: core.state.selectedKind, id: core.state.selectedId },
+      core.isLocaleZh(locale()),
+    );
   };
   const hiddenSelectedAgent = () =>
     core.state.selectedKind === "agent"

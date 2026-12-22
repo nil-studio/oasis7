@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { AgentChatOwnerControls } from "./agent_chat_owner_controls.jsx";
@@ -221,6 +221,31 @@ export function InteractionPanel(props) {
     return feedback?.kind === "prompt" && feedback?.stage === "blocked"
       && (feedback?.response?.value_visibility === "hidden" || !!String(feedback?.response?.next_step || "").trim());
   };
+  const [draftRevision, setDraftRevision] = createSignal(0);
+  const chatDraftMessage = () => {
+    revision();
+    draftRevision();
+    return String(core.state.chatDraft.message || "");
+  };
+  const updateChatDraft = (nextText) => {
+    core.state.chatDraft.message = String(nextText || "");
+    core.state.chatDraft.dirty = Boolean(core.state.chatDraft.message);
+    setDraftRevision((n) => n + 1);
+  };
+  const quickChatPrompts = () => [
+    {
+      label: tr(locale(), "汇报状态与阻塞", "Report status & blockers"),
+      text: tr(locale(), "请汇报当前执行进度、所在位置与活跃阻塞原因。", "Report your current progress, location, and active blockers."),
+    },
+    {
+      label: tr(locale(), "优先推进当前目标", "Prioritize current goal"),
+      text: tr(locale(), "请优先推进当前主目标，并在关键节点回传执行进展。", "Prioritize advancing the primary objective and report key milestones."),
+    },
+    {
+      label: tr(locale(), "核查资源与补给缺口", "Check supply gaps"),
+      text: tr(locale(), "请核查周边资源与微仓补给缺口，给出可执行补救步骤。", "Check local resources and supply bottlenecks and propose actionable next steps."),
+    },
+  ];
   return (
     <Show
       when={agentId()}
@@ -328,6 +353,25 @@ export function InteractionPanel(props) {
       >
         <div class="field">
           <AgentChatOwnerControls core={core} agentId={agentId()} locale={locale()} />
+          <Show when={chatControlsEnabled()}>
+            <div class="chat-quick-prompts" data-testid="agent-chat-quick-prompts" role="group" aria-label={tr(locale(), "快捷指令模板", "Quick command templates")}>
+              <For each={quickChatPrompts()}>
+                {(preset, index) => (
+                  <button
+                    type="button"
+                    class="chat-quick-prompt-chip"
+                    data-testid={`agent-chat-quick-prompt-${index()}`}
+                    onClick={() => {
+                      updateChatDraft(preset.text);
+                      document.getElementById("agent-chat-message")?.focus();
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
           <label for="agent-chat-message">{tr(locale(), "消息", "Message")}</label>
           <textarea
             id="agent-chat-message"
@@ -335,11 +379,8 @@ export function InteractionPanel(props) {
             placeholder={tr(locale(), "给当前选中的行动体发一条消息", "Send a message to the selected agent")}
             disabled={!chatControlsEnabled()}
             aria-keyshortcuts="Control+Enter Meta+Enter"
-            value={core.state.chatDraft.message}
-            onInput={(event) => {
-              core.state.chatDraft.message = String(event.currentTarget.value || "");
-              core.state.chatDraft.dirty = true;
-            }}
+            value={chatDraftMessage()}
+            onInput={(event) => updateChatDraft(event.currentTarget.value)}
             onKeyDown={(event) => handleAgentChatComposerKeyDown(event, {
               enabled: chatControlsEnabled(),
               onSubmit: () => core.sendAgentChat(agentId(), core.state.chatDraft.message),
@@ -354,6 +395,19 @@ export function InteractionPanel(props) {
           >
             {tr(locale(), "发送聊天", "Send Chat")}
           </button>
+          <Show when={chatControlsEnabled() && chatDraftMessage().trim().length > 0}>
+            <button
+              type="button"
+              class="chat-clear-draft-btn"
+              data-testid="agent-chat-clear-draft"
+              onClick={() => {
+                updateChatDraft("");
+                document.getElementById("agent-chat-message")?.focus();
+              }}
+            >
+              {tr(locale(), "清空草稿", "Clear draft")}
+            </button>
+          </Show>
           <span class="chat-shortcut-hint" data-chat-shortcut-hint="true">
             {tr(locale(), "Ctrl / ⌘ + Enter 快速发送", "Ctrl / ⌘ + Enter to send")}
           </span>
