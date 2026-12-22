@@ -12,7 +12,7 @@ const hex = (bytes) => Array.from(bytes, (value) => value.toString(16).padStart(
 const DOMAIN = "game_participant_register_v1";
 const OWNER_VIEW = "/v1/world/participant-owner-view";
 const VIEW = "/v1/world/view-json";
-const routes = new Set(["/participant/authorize", "/participant/submit", "/participant/lookup",
+const routes = new Set(["/participant/binding", "/participant/reservation", "/participant/authorize", "/participant/submit", "/participant/lookup",
   "/participant/owner-view", "/entry-owner/control", "/entry-executor/control"]);
 
 async function boundedText(response, maximum) {
@@ -32,7 +32,7 @@ async function boundedText(response, maximum) {
 export function createBrowserParticipantGateway({ config, accountId, fetchImpl = globalThis.fetch, signal } = {}) {
   if (config?.endpoint !== "/api/public/hosted-account/v2" || typeof accountId !== "string" || !accountId) fail("participant_configuration_invalid");
   async function request(path, options = {}, deadline = Date.now() + 30000, callSignal) {
-    const stage = ({ "/entry/discovery": "participant_discovery", "/session": "participant_session", "/participant/authorize": "participant_authorize", "/participant/owner-view": "participant_owner_view", "/participant/submit": "participant_submit", "/participant/lookup": "participant_lookup", "/entry-owner/control": "owner_control", "/entry-executor/control": "executor_control" })[path];
+    const stage = ({ "/entry/discovery": "participant_discovery", "/session": "participant_session", "/participant/binding": "participant_binding", "/participant/reservation": "participant_reservation", "/participant/authorize": "participant_authorize", "/participant/owner-view": "participant_owner_view", "/participant/submit": "participant_submit", "/participant/lookup": "participant_lookup", "/entry-owner/control": "owner_control", "/entry-executor/control": "executor_control" })[path];
     const signals = [signal, callSignal].filter(Boolean);
     if (signals.some((item) => item.aborted)) fail("participant_stopped");
     if (Date.now() >= deadline) fail("participant_request_timeout");
@@ -101,7 +101,20 @@ export function createBrowserParticipantGateway({ config, accountId, fetchImpl =
   };
 }
 
-export function createBrowserParticipantEntry({ config, codec, ownerSigner, accountId, agentId,
+export async function discoverBrowserParticipant(transport, config) {
+  const namespace = config.identity;
+  const discovery = JSON.parse(await transport.discover());
+  if (discovery.schema_revision !== 1 || discovery.world?.world_id !== config.world.world_id
+    || discovery.world?.genesis_digest !== config.world.genesis_digest
+    || discovery.world_service_public_key !== config.servicePublicKey
+    || discovery.identity?.service_id !== namespace.service_id || discovery.identity?.environment_id !== namespace.environment_id
+    || discovery.identity?.instance_epoch !== namespace.instance_epoch
+    || discovery.participant_policy?.policy?.issuer_public_key !== config.participantIssuerPublicKey
+    || discovery.phase_capabilities?.participant_recovery !== true) fail("participant_discovery_mismatch");
+  return discovery;
+}
+
+export function createBrowserParticipantEntry({ config, codec, ownerSigner, accountId, agentId, firstOwner, recoveryOnly = false,
   indexedDB, storage, locks = globalThis.navigator?.locks, fetchImpl = globalThis.fetch,
   cryptoImpl = globalThis.crypto, signal, isCurrent = () => true } = {}) {
   const namespace = config?.identity;
@@ -137,7 +150,7 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
           || (record.registrationPhase !== undefined && record.registrationPhase !== "prepared_unsent")))) fail("participant_storage_corrupt");
     }
     const r = record.owner.request;
-    if (r?.account_id !== accountId || r.owner_public_key !== ownerSigner.publicKeyHex
+    if ((firstOwner && r?.client_operation_id !== firstOwner.operation) || r?.account_id !== accountId || r.owner_public_key !== ownerSigner.publicKeyHex
       || r.world_id !== config.world.world_id || r.genesis_digest !== config.world.genesis_digest
       || r.identity_namespace?.service_id !== namespace.service_id || r.identity_namespace?.environment_id !== namespace.environment_id
       || r.identity_namespace?.instance_epoch !== namespace.instance_epoch
@@ -145,29 +158,30 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     if (record.registrationPhase !== undefined && !deliveryPhases.has(record.registrationPhase)) fail("participant_storage_corrupt");
     return record;
   }
-  async function update(mutate) {
+  async function update(mutate, creating = false) {
     if (typeof locks?.request !== "function") fail("participant_locks_unavailable");
-    try { return await locks.request(`oasis7:${key}`, { mode: "exclusive" }, () => database.update(key, (stored) => mutate(check(stored)))); }
+    try { return await locks.request(`oasis7:${key}`, { mode: "exclusive" }, async () => {
+      if (creating && firstOwner) {
+        // A tab can wait behind the first dispatch. Verify retention inside
+        // the same Web Lock, before opening a synchronous IDB transaction.
+        const original = await load();
+        if (original) return original;
+        await firstOwner.checkCreation();
+        active();
+      }
+      return database.update(key, (stored) => mutate(check(stored)));
+    }); }
     catch (error) { if (error instanceof BrowserParticipantError) throw error; fail("participant_storage_failed"); }
   }
   async function load() {
     try { return check(await database.get(key)); }
     catch (error) { if (error instanceof BrowserParticipantError) throw error; fail("participant_storage_failed"); }
   }
-  async function discover() {
-    const discovery = JSON.parse(await transport.discover());
-    if (discovery.schema_revision !== 1 || discovery.world?.world_id !== config.world.world_id
-      || discovery.world?.genesis_digest !== config.world.genesis_digest
-      || discovery.world_service_public_key !== config.servicePublicKey
-      || discovery.identity?.service_id !== namespace.service_id || discovery.identity?.environment_id !== namespace.environment_id
-      || discovery.identity?.instance_epoch !== namespace.instance_epoch
-      || discovery.participant_policy?.policy?.issuer_public_key !== config.participantIssuerPublicKey
-      || discovery.phase_capabilities?.participant_recovery !== true) fail("participant_discovery_mismatch");
-    return discovery;
-  }
+  const discover = () => discoverBrowserParticipant(transport, config);
   async function authorize(owner) {
     active();
-    const raw = await transport.gatewayCall("/participant/authorize", owner);
+    const body = firstOwner ? await firstOwner.authorization(owner) : owner;
+    const raw = await transport.gatewayCall("/participant/authorize", body, { beforeSend: active });
     const reply = JSON.parse(raw);
     if (reply.phase !== "participant_authorized") fail("participant_authorization_failed");
     const admissionRaw = field(raw, ["admission"]);
@@ -205,14 +219,14 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
   async function ensureOwner() {
       let record = await load();
       if (!record) {
-        const operation = `browser-participant-${hex(cryptoImpl.getRandomValues(new Uint8Array(16)))}`;
+        const operation = firstOwner?.operation ?? `browser-participant-${hex(cryptoImpl.getRandomValues(new Uint8Array(16)))}`;
         const request = { api_rev: 1, client_operation_id: operation, identity_namespace: clone(namespace), account_id: accountId,
           world_id: config.world.world_id, genesis_digest: config.world.genesis_digest, owner_public_key: ownerSigner.publicKeyHex, owner_key_version: "1" };
         let owner;
         try { owner = { request, subject_public_key: ownerSigner.publicKeyHex,
           signature_hex: hex(await ownerSigner.sign(codec.signingBytes(DOMAIN, json(request)))) }; }
         catch { fail("participant_signing_failed"); }
-        active(); record = await update((current) => current ?? { schema: 1, scopeKey, ownerPublicKey: ownerSigner.publicKeyHex, owner, sent: false });
+        active(); record = await update((current) => current ?? { schema: 1, scopeKey, ownerPublicKey: ownerSigner.publicKeyHex, owner, sent: false }, true);
       }
     if (!canonicalAgentId) {
       try { canonicalAgentId = decoded(codec.build("participant_agent_id", json(record.owner.request))); }
@@ -285,6 +299,7 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     active(); await discover(); active(); const record = await ensureOwner();
     if (record.agentId) canonicalAgentId = record.agentId;
     if (record.registrationRaw) {
+      if (isUnsent(record) && recoveryOnly) fail("participant_original_conflict");
       if (isUnsent(record)) return { state: "unsent", code: "participant_original_not_sent", continuation: "participant",
         operation: { ...operationObservation({ phase: record.registrationPhase }), originalKind: "participant_registration" } };
       try { await registrationLookup(record); }
@@ -294,6 +309,7 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
       const result = await proofs(record, await authorize(record.owner));
       return { state: "bound", agentId: canonicalAgentId, ...result };
     } catch (error) {
+      if (recoveryOnly) throw error;
       if (error.code === "participant_binding_required" || error.code === "participant_request_failed" || error.code === "participant_response_unknown" || error.code === "participant_network_failed") return { state: "needs_participant", code: error.code === "participant_binding_required" ? "participant_binding_unverified" : error.code, diagnostic: error.diagnostic };
       throw error;
     }
@@ -304,6 +320,7 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     // A continuation never synthesizes a replacement owner/original after deletion.
     let record = continueOriginal ? await load() : await ensureOwner(); active();
     if (continueOriginal && !record?.registrationRaw) fail("participant_original_missing");
+    if (recoveryOnly && (!record?.registrationRaw || isUnsent(record))) fail("participant_original_conflict");
     let created = false;
     if (!record.registrationRaw) {
       const authorized = await authorize(record.owner);
