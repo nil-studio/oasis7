@@ -37,6 +37,7 @@ fn signed<Q: Serialize, T: Serialize>(path: &str, request: &Q, body: T, key: u8)
 
 #[derive(Copy, Clone, PartialEq)]
 enum Case {
+    Discovery,
     Vacant,
     Bound,
     WrongVerifier,
@@ -191,6 +192,9 @@ fn serve(
                 };
                 signed(QUALIFY_PATH, &q, reply, key)
             });
+            if case == Case::Discovery {
+                return;
+            }
         }
     })
 }
@@ -676,4 +680,52 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
             ),
         }
     }
+}
+
+#[test]
+fn formal_role_does_not_enable_ordinary_control_or_reopen_after_verifier_removal() {
+    let mut f = IdentityService::model_executor_test_fixture();
+    let s = &mut f.service;
+    let ordinary = entry("http://127.0.0.1:9".into());
+    let mut read = oasis7_client_api::world_service::ReadWorldViewRequest {
+        observation_nonce: Some("12".repeat(32)),
+        formal_anchor: Some(publication(2).anchor),
+        contract_version: 1,
+        world: ordinary.trust.world.clone(),
+        scope_id: "agent:agent-1".into(),
+        min_commit: None,
+        fixed_commit: None,
+        deadline_unix_ms: None,
+    };
+    assert!(
+        s.store
+            .transaction(|tx| ordinary.require_ordinary_control(tx, &read))
+            .is_err()
+    );
+    read.formal_anchor = None;
+    s.store
+        .transaction(|tx| ordinary.require_ordinary_control(tx, &read))
+        .unwrap();
+    let task = serve(s, Case::Discovery, None);
+    let e = s.participant_entry.as_mut().unwrap();
+    e.owner_control_enabled = true;
+    e.executor_control_enabled = true;
+    assert!(
+        s.store
+            .transaction(|tx| e.require_ordinary_control(tx, &read))
+            .is_err()
+    );
+    let discovery = s.entry_discovery("test", now_ms()).unwrap();
+    task.join().unwrap();
+    let phases = &discovery["phase_capabilities"];
+    assert_eq!(phases["formal_owner_view"], true);
+    assert_eq!(phases["owner_control"], false);
+    assert_eq!(phases["executor_control"], false);
+    // If a different process has just committed the first publication, the
+    // old process must fail its second check before dispatching an action.
+    assert!(
+        s.store
+            .transaction(|tx| ordinary.require_ordinary_control(tx, &read))
+            .is_err()
+    );
 }
