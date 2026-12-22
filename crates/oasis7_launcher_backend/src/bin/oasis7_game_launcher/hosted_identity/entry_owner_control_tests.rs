@@ -64,7 +64,7 @@ fn owner_control_never_admits_cross_resource_task_or_wrong_generation() {
                 &owner,
                 &world(),
             ),
-            &format!("{field}"),
+            field,
         );
     }
     assert_entry_owner_control_err(
@@ -584,7 +584,7 @@ fn owner_gateway_accepts_native_action_grants_only_for_current_owner_scope() {
                 &owner,
                 &world(),
             ),
-            &format!("{field}"),
+            field,
         );
     }
 }
