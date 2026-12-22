@@ -396,7 +396,7 @@ replace_file "$LOCAL_SERVER_SRC" "$BUNDLE_BIN_DIR/$LOCAL_SERVER_BIN_NAME"
 replace_file "$CHAIN_SRC" "$BUNDLE_BIN_DIR/$CHAIN_BIN_NAME"
 if [[ "$BUNDLE_PLATFORM_ID" == linux-x64 ]]; then
   replace_file "$(dirname "$LOCAL_SERVER_SRC")/oasis7-wasm-worker" "$BUNDLE_BIN_DIR/oasis7-wasm-worker"
-  replace_file "$ROOT_DIR/scripts/provision-local-gateway.py" "$BUNDLE_BIN_DIR/provision-local-gateway.py"
+  replace_file "$ROOT_DIR/scripts/package-provision-local-gateway.py" "$BUNDLE_BIN_DIR/provision-local-gateway.py"
 fi
 if [[ -n "$OPS_OUT_DIR" ]]; then
   replace_file "$WORLD_REPAIR_REBUILD_SRC" "$OPS_BIN_DIR/$WORLD_REPAIR_REBUILD_BIN_NAME"

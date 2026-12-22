@@ -286,7 +286,7 @@ def probe_launcher(launcher, root, worker):
     world = root / 'gateway'
     web = launcher.parent.parent / 'web'
     require(web.is_dir() and not web.is_symlink(), 'invalid gateway static directory')
-    setup(sys.executable, root, Path(__file__).resolve().with_name('provision-local-gateway.py'),
+    setup(sys.executable, root, Path(__file__).resolve().with_name('package-provision-local-gateway.py'),
           '--world-dir', world, '--world-id', WORLD, '--node-id', WORLD, '--worker', worker,
           '--viewer-static-dir', web, '--bind', f'127.0.0.1:{port}')
     env = launcher_environment(world)
