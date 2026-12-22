@@ -892,6 +892,35 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
             # Raw estimated_slot_ms stays 15000 + 5000 + 0 = 20000 (not inflated by the 85000 scheduling floor).
             self.assertEqual(telemetry['estimated_slot_ms'], 20000)
 
+    def test_split_ordinary_candidate_variants_rebalances_runtime_risk_isolated_and_default_viewer(self):
+        rt_pkg = artifacts._ordinary_candidate_runtime_package()
+        variants = [
+            ('viewer', ['build', '-p', 'oasis7_chain_runtime', '--bin', 'oasis7_local_server', '--features', 'test_tier_required'], ['test_tier_required']),
+            ('default-production-viewer', ['build', '-p', 'oasis7_chain_runtime', '--bin', 'oasis7_local_server'], []),
+            ('required-isolated-oasis7_launcher_backend', ['test', '-p', 'oasis7_launcher_backend', '--tests', '--no-run'], []),
+            ('required-risk-0', ['test', '-p', rt_pkg, '--test', 'incremental_full_scales', '--features', 'test_tier_full', '--no-run'], ['test_tier_full']),
+            ('required-risk-1', ['test', '-p', 'oasis7_world_state', '--test', 'world_scale', '--no-run'], []),
+            ('required-executable-oasis7_wasm_executor-bin-oasis7-wasm-worker', ['build', '-p', 'oasis7_wasm_executor', '--bin', 'oasis7-wasm-worker'], []),
+        ]
+        rt = artifacts.split_ordinary_candidate_variants(variants, 'runtime', layout={})
+        ws = artifacts.split_ordinary_candidate_variants(variants, 'workspace', layout={})
+        rt_names = [v for v, _, _ in rt]
+        ws_names = [v for v, _, _ in ws]
+        # Disjoint and complete partition
+        self.assertEqual(set(rt_names) & set(ws_names), set())
+        self.assertEqual(set(rt_names) | set(ws_names), {v for v, _, _ in variants})
+        # Runtime shard receives rt_pkg --test, required-isolated-*, and default-production-viewer
+        self.assertEqual(rt_names, [
+            'default-production-viewer',
+            'required-isolated-oasis7_launcher_backend',
+            'required-risk-0',
+        ])
+        self.assertEqual(ws_names, [
+            'viewer',
+            'required-risk-1',
+            'required-executable-oasis7_wasm_executor-bin-oasis7-wasm-worker',
+        ])
+
 
 for _cls_name in ("FullFastBatchTests", "OrdinaryCandidateShardingAndSlowTailTests"):
     setattr(_base, _cls_name, globals()[_cls_name])
