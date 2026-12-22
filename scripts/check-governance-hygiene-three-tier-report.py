@@ -62,8 +62,18 @@ CARD_FIELD_LINE_RE = re.compile(
     r"^\s*(?:[-+*]\s+)?(系统设计状态|系统设计依据|实现状态|实现与验证依据|核对日期与基线|剩余范围|验收)\s*[:：]\s*(.+?)\s*$"
 )
 HUMAN_OR_L4B_EVIDENCE_RE = re.compile(
-    r"陌生访客|真人|独立试玩|正式试玩|双主体|\bL4B\b|理解观察",
+    r"陌生访客|非项目成员|访客观察|访客理解|访客问答|不用作者自测代签|不以作者自测代签"
+    r"|真人|独立试玩|正式试玩|双主体|\bL4B\b|理解观察"
+    r"|(?:先看[^。\n]{0,30}|阅读[^。\n]{0,30})?，?(?:再)?问[“\"「]",
     re.IGNORECASE,
+)
+TRACE_DECL_LINE_RE = re.compile(r"^\s*(?:[-+*]\s+)?Trace\s+ID\s*[:：]", re.IGNORECASE)
+AC_CODE_RE = re.compile(r"\b(AC-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)\b", re.IGNORECASE)
+REQ_TO_AC_HEAD_RE = re.compile(r"\bREQ-([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)\b", re.IGNORECASE)
+CRATE_RING_FN_RE = re.compile(r"^crate_to_ring_static\(\)\s*\{([\s\S]*?)^\}", re.MULTILINE)
+CRATE_RING_BODY_LINE_RE = re.compile(
+    r'^(?:case\s+"\$1"\s+in|esac|;;|echo\s+(?:[0-3]|-1)'
+    r'|(?:\*|[A-Za-z0-9_*.-]+(?:\s*\|\s*[A-Za-z0-9_*.-]+)*)\)(?:\s*echo\s+(?:[0-3]|-1)\s*;;)?)$'
 )
 BASELINE_PRIMARY_SHA_RE = re.compile(
     r"(?:oasis7@|commit\s+|基线[^0-9a-fA-F\n]{0,28})([0-9a-fA-F]{7,40})\b"
@@ -88,6 +98,20 @@ CODE_SCAN_SUFFIXES = frozenset(
 DESIGN_STATUS_ALLOWED = frozenset({"已覆盖", "部分覆盖", "未核实", "未设计", "不适用"})
 IMPL_STATUS_ALLOWED = frozenset({"已验证", "已实现待验证", "部分实现", "未实现", "未核实"})
 BUSINESS_SLICE_TYPES = frozenset({"dark", "adapter", "cutover"})
+CANONICAL_SLICE_TYPES = frozenset(
+    {"dark", "adapter", "cutover", "bugfix", "docs", "chore", "ci-release"}
+)
+DEPENDENCY_BOT_LOGINS = frozenset(
+    {"dependabot[bot]", "app/dependabot", "dependabot", "renovate[bot]", "app/renovate"}
+)
+LOW_SIGNAL_REGISTRY_MANIFEST_PATHS = frozenset(
+    {
+        "scripts/ci-required-scope.json",
+        "scripts/ci-formal-process-suites.json",
+        "scripts/ci-ordinary-harness-costs.json",
+        "scripts/cargo-dev-architecture.json",
+    }
+)
 DESIGN_STANDARD_EXCLUSIONS = frozenset(
     {
         "doc/engineering/doc-governance/doc-structure-standard.design.md",
@@ -392,20 +416,243 @@ def _count_commits_touching_paths_since(
     return len(commits), (commits[0] if commits else None)
 
 
+def _is_git_ancestor(repo_root: Path, ancestor_rev: str, descendant_rev: str) -> bool:
+    try:
+        proc = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo_root),
+                "merge-base",
+                "--is-ancestor",
+                ancestor_rev,
+                descendant_rev,
+            ],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0
+
+
+def _read_git_blob_text(repo_root: Path, rev: str, rel_path: str) -> str | None:
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo_root), "show", f"{rev}:{rel_path}"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _is_test_only_repo_path(rel_posix: str) -> bool:
+    norm = rel_posix.replace("\\", "/").strip("/")
+    if "/tests/" in f"/{norm}":
+        return True
+    return norm.endswith(
+        (
+            ".test.py",
+            "_test.py",
+            ".test.sh",
+            ".test.js",
+            ".test.cjs",
+            ".test.mjs",
+            ".test.ts",
+            ".test.tsx",
+        )
+    )
+
+
+def _is_valid_crate_ring_fn_body(fn_body: str) -> bool:
+    joined = re.sub(r"\\\r?\n\s*", "", fn_body)
+    for raw_line in joined.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not CRATE_RING_BODY_LINE_RE.match(stripped):
+            return False
+    return True
+
+
+def _is_pure_crate_ring_table_change(
+    repo_root: Path, baseline_oid: str, cache: dict[str, bool]
+) -> bool:
+    cached = cache.get(baseline_oid)
+    if cached is not None:
+        return cached
+    base_blob = _read_git_blob_text(repo_root, baseline_oid, "scripts/check-pr-boundaries.sh")
+    head_blob = _read_git_blob_text(repo_root, "HEAD", "scripts/check-pr-boundaries.sh")
+    if base_blob is None or head_blob is None:
+        cache[baseline_oid] = False
+        return False
+    if base_blob == head_blob:
+        cache[baseline_oid] = True
+        return True
+    base_matches = list(CRATE_RING_FN_RE.finditer(base_blob))
+    head_matches = list(CRATE_RING_FN_RE.finditer(head_blob))
+    if len(base_matches) != 1 or len(head_matches) != 1:
+        cache[baseline_oid] = False
+        return False
+    stripped_base = CRATE_RING_FN_RE.sub("__CRATE_TO_RING_STATIC__", base_blob)
+    stripped_head = CRATE_RING_FN_RE.sub("__CRATE_TO_RING_STATIC__", head_blob)
+    ok = (
+        stripped_base == stripped_head
+        and _is_valid_crate_ring_fn_body(base_matches[0].group(1))
+        and _is_valid_crate_ring_fn_body(head_matches[0].group(1))
+    )
+    cache[baseline_oid] = ok
+    return ok
+
+
+def _list_changed_paths_since_baseline(
+    repo_root: Path, baseline_oid: str, mapped_paths: list[str]
+) -> list[str]:
+    if not mapped_paths:
+        return []
+    try:
+        proc = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo_root),
+                "diff",
+                "--name-only",
+                "--no-renames",
+                "-z",
+                f"{baseline_oid}..HEAD",
+                "--",
+                *mapped_paths,
+            ],
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if proc.returncode != 0:
+        return []
+    return sorted(
+        {
+            raw.decode("utf-8", "surrogateescape")
+            for raw in proc.stdout.split(b"\0")
+            if raw
+        }
+    )
+
+
+def _classify_verified_card_staleness(
+    repo_root: Path,
+    baseline_oid: str,
+    mapped_paths: list[str],
+    ring_diff_cache: dict[str, bool],
+) -> tuple[str, list[str], list[str]]:
+    changed_paths = _list_changed_paths_since_baseline(repo_root, baseline_oid, mapped_paths)
+    if not changed_paths:
+        return "low_signal_registry_or_test_only", [], []
+    has_primary_non_low_target = any(
+        p not in LOW_SIGNAL_REGISTRY_MANIFEST_PATHS and not _is_test_only_repo_path(p)
+        for p in mapped_paths
+    )
+    high_paths: list[str] = []
+    for p in changed_paths:
+        if p == "scripts/check-pr-boundaries.sh" and _is_pure_crate_ring_table_change(
+            repo_root, baseline_oid, ring_diff_cache
+        ):
+            continue
+        if has_primary_non_low_target and (
+            p in LOW_SIGNAL_REGISTRY_MANIFEST_PATHS or _is_test_only_repo_path(p)
+        ):
+            continue
+        high_paths.append(p)
+    signal = "high_signal" if high_paths else "low_signal_registry_or_test_only"
+    return signal, changed_paths, high_paths
+
+
+def _extract_product_ac_context(vis_lines: list[tuple[int, str]]) -> dict[str, str]:
+    """Collect same-document `AC-*` section prose and `AC`-keyed refinement table rows."""
+    ac_chunks: dict[str, list[str]] = collections.defaultdict(list)
+    numeric_table_rows: dict[str, list[str]] = collections.defaultdict(list)
+    active_ac_code: str | None = None
+    active_ac_lvl = 0
+    table_state: str | None = None
+
+    for _, line in vis_lines:
+        stripped = line.lstrip()
+        if stripped.startswith("|"):
+            cells = [c.strip() for c in stripped.strip().strip("|").split("|")]
+            if not cells:
+                continue
+            is_sep = all(not c or re.fullmatch(r":?-{2,}:?", c) for c in cells)
+            if table_state is None:
+                table_state = (
+                    "ac"
+                    if (not is_sep and re.search(r"\bAC\b", cells[0], re.IGNORECASE))
+                    else "other"
+                )
+                continue
+            if is_sep or table_state != "ac":
+                continue
+            row_text = " ".join(c for c in cells if c)
+            explicit_codes = {m.upper() for m in AC_CODE_RE.findall(cells[0])}
+            if explicit_codes:
+                for code in explicit_codes:
+                    ac_chunks[code].append(row_text)
+            elif re.fullmatch(r"\d{2,4}", cells[0]):
+                numeric_table_rows[cells[0]].append(row_text)
+            continue
+
+        table_state = None
+        if stripped.startswith(">"):
+            continue
+        m_head = HEADING_LINE_RE.match(line)
+        if m_head:
+            lvl = len(m_head.group(1))
+            raw_title = re.sub(r"<[^>]+>", "", m_head.group(2)).strip()
+            if active_ac_code is not None and lvl <= active_ac_lvl:
+                active_ac_code = None
+                active_ac_lvl = 0
+            m_ac = AC_CODE_RE.search(raw_title)
+            if m_ac:
+                active_ac_code = m_ac.group(1).upper()
+                active_ac_lvl = lvl
+                ac_chunks[active_ac_code].append(raw_title)
+            continue
+        if active_ac_code is not None and stripped:
+            ac_chunks[active_ac_code].append(stripped)
+
+    known_ac_codes = set(ac_chunks.keys())
+    for num_suffix, row_texts in numeric_table_rows.items():
+        matched_codes = [c for c in known_ac_codes if c.endswith(f"-{num_suffix}")]
+        if len(matched_codes) == 1:
+            ac_chunks[matched_codes[0]].extend(row_texts)
+
+    return {code: "\n".join(parts) for code, parts in ac_chunks.items()}
+
+
 def scan_verification_and_signoff(
     repo_root: Path,
     tracked_paths: set[str] | None,
     rt_module: Any,
     declared_all: set[str],
+    declared_by_id: Mapping[str, str],
     active_code_endpoints: list[dict[str, Any]],
     has_git_head: bool,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]:
     """Scan all active `doc/` status cards for sign-off candidates and offline git-log staleness."""
     doc_dir = repo_root / "doc"
     impl_counts_all: collections.Counter[str] = collections.Counter()
     candidates: list[dict[str, Any]] = []
     verified_cards: list[dict[str, Any]] = []
     stale_cards: list[dict[str, Any]] = []
+    authoritative_cards_by_id: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    ring_diff_cache: dict[str, bool] = {}
 
     high_conf_paths_by_id: dict[str, set[str]] = collections.defaultdict(set)
     for ep in active_code_endpoints:
@@ -420,14 +667,17 @@ def scan_verification_and_signoff(
             continue
         text = md.read_text(encoding="utf-8", errors="replace")
         vis_lines = visible_markdown_lines(text)
+        total_lines = len(text.splitlines())
         definitions = dict(
             re.findall(r"^\s*\[([^\]]+)\]:\s*(\S+)", "\n".join(ln for _, ln in vis_lines), re.M)
         )
+        product_ac_ctx = _extract_product_ac_context(vis_lines) if rel.startswith("doc/product/") else {}
 
-        headings: list[tuple[int, str, str | None]] = []  # (level, clean_title, inherited_trace_id)
+        # (level, clean_title, inherited_trace_id, inherited_from_decl, heading_line)
+        headings: list[tuple[int, str, str | None, bool, int]] = []
         current_card: dict[str, Any] = {}
 
-        def flush_card() -> None:
+        def flush_card(end_line: int) -> None:
             nonlocal current_card
             if "impl_status" not in current_card:
                 current_card = {}
@@ -443,15 +693,51 @@ def scan_verification_and_signoff(
             evidence_raw = current_card.get("evidence_raw", "")
             baseline_raw = current_card.get("baseline_raw", "")
             remaining_raw = current_card.get("remaining_raw", "")
+            ac_raw = current_card.get("ac_raw", "")
+            prose_ctx = current_card.get("prose_context", "")
             impl_line = current_card["impl_line"]
+            start_line = current_card.get("start_line", impl_line)
             baseline_sha = _extract_card_baseline_sha(baseline_raw, evidence_raw)
+
+            if trace_id and declared_by_id.get(trace_id.lower()) == rel:
+                authoritative_cards_by_id[trace_id.lower()].append(
+                    {
+                        "card_title": card_title,
+                        "path": rel,
+                        "line": impl_line,
+                        "start_line": start_line,
+                        "end_line": max(start_line, end_line),
+                        "trace_id": trace_id,
+                        "design_status": design_status,
+                        "impl_status": status,
+                        "baseline_sha": baseline_sha,
+                        "card_text": "\n".join(
+                            part
+                            for part in (evidence_raw, baseline_raw, remaining_raw, ac_raw, prose_ctx)
+                            if part
+                        ),
+                    }
+                )
 
             if status == "已实现待验证":
                 if not rel.startswith("doc/product/"):
                     tier = "Tier-E"
                     needs_human = False
                 else:
-                    probe_text = f"{remaining_raw}\n{current_card.get('prose_context', '')}"
+                    linked_ac_codes = {
+                        m.upper()
+                        for m in AC_CODE_RE.findall(
+                            f"{card_title}\n{remaining_raw}\n{ac_raw}\n{prose_ctx}"
+                        )
+                    }
+                    for m_req in REQ_TO_AC_HEAD_RE.findall(card_title):
+                        cand_ac = f"AC-{m_req}".upper()
+                        if cand_ac in product_ac_ctx:
+                            linked_ac_codes.add(cand_ac)
+                    ac_extra = "\n".join(
+                        product_ac_ctx[c] for c in sorted(linked_ac_codes) if c in product_ac_ctx
+                    )
+                    probe_text = f"{remaining_raw}\n{ac_raw}\n{prose_ctx}\n{ac_extra}"
                     if HUMAN_OR_L4B_EVIDENCE_RE.search(probe_text):
                         tier = "Tier-P2"
                         needs_human = True
@@ -547,8 +833,11 @@ def scan_verification_and_signoff(
                             {
                                 **verified_entry,
                                 "staleness_reason": "missing_baseline_sha",
+                                "staleness_signal": "high_signal",
                                 "commits_since_baseline": None,
                                 "latest_commit": None,
+                                "changed_paths_since_baseline": [],
+                                "high_signal_changed_paths": [],
                             }
                         )
                     elif resolved_oid is None:
@@ -556,8 +845,11 @@ def scan_verification_and_signoff(
                             {
                                 **verified_entry,
                                 "staleness_reason": "unresolvable_baseline_sha",
+                                "staleness_signal": "high_signal",
                                 "commits_since_baseline": None,
                                 "latest_commit": None,
+                                "changed_paths_since_baseline": [],
+                                "high_signal_changed_paths": [],
                             }
                         )
                     elif mapped_paths:
@@ -565,12 +857,18 @@ def scan_verification_and_signoff(
                             repo_root, resolved_oid, mapped_paths
                         )
                         if n_commits > 0:
+                            signal, chg_paths, high_paths = _classify_verified_card_staleness(
+                                repo_root, resolved_oid, mapped_paths, ring_diff_cache
+                            )
                             stale_cards.append(
                                 {
                                     **verified_entry,
                                     "staleness_reason": "mapped_code_changed_since_baseline",
+                                    "staleness_signal": signal,
                                     "commits_since_baseline": n_commits,
                                     "latest_commit": latest,
+                                    "changed_paths_since_baseline": chg_paths,
+                                    "high_signal_changed_paths": high_paths,
                                 }
                             )
             current_card = {}
@@ -581,25 +879,31 @@ def scan_verification_and_signoff(
                 continue
             m_head = HEADING_LINE_RE.match(line)
             if m_head:
-                flush_card()
+                flush_card(max(1, line_no - 1))
                 lvl = len(m_head.group(1))
                 raw_title = re.sub(r"<[^>]+>", "", m_head.group(2)).strip()
                 while headings and headings[-1][0] >= lvl:
                     headings.pop()
                 inherited_tid = headings[-1][2] if headings else None
-                headings.append((lvl, raw_title, inherited_tid))
+                inherited_decl = headings[-1][3] if headings else False
+                headings.append((lvl, raw_title, inherited_tid, inherited_decl, line_no))
                 continue
 
-            # Detect Trace ID declaration inside current heading section.
+            # Detect Trace ID declaration inside current heading section (prefer explicit Trace ID: over Trace refs:).
             if "Trace" in line:
                 m_tid = TRACE_ID_RE.search(line)
                 if m_tid and m_tid.group(0).lower() in declared_all:
                     tid_low = "O7-REQ-" + m_tid.group(0)[7:].lower()
+                    is_decl_line = bool(TRACE_DECL_LINE_RE.match(line))
                     if headings:
-                        lvl, ttl, _ = headings[-1]
-                        headings[-1] = (lvl, ttl, tid_low)
+                        lvl, ttl, prev_tid, prev_decl, h_lno = headings[-1]
+                        if is_decl_line or not prev_decl or prev_tid is None:
+                            headings[-1] = (lvl, ttl, tid_low, is_decl_line or prev_decl, h_lno)
                     if "impl_status" not in current_card:
-                        current_card["trace_id"] = tid_low
+                        if is_decl_line or not current_card.get("trace_id_from_decl"):
+                            current_card["trace_id"] = tid_low
+                            if is_decl_line:
+                                current_card["trace_id_from_decl"] = True
 
             m_field = CARD_FIELD_LINE_RE.match(line)
             if m_field:
@@ -607,15 +911,17 @@ def scan_verification_and_signoff(
                 clean_tok = fval.strip("`").strip().rstrip("。；; ")
                 if fname == "系统设计状态":
                     if "impl_status" in current_card:
-                        flush_card()
+                        flush_card(max(1, line_no - 1))
                     current_card["design_status"] = clean_tok
+                    current_card.setdefault("start_line", headings[-1][4] if headings else line_no)
                     current_card.setdefault("title", headings[-1][1] if headings else Path(rel).stem)
                     current_card.setdefault("trace_id", headings[-1][2] if headings else None)
                 elif fname == "实现状态":
                     if "impl_status" in current_card:
-                        flush_card()
+                        flush_card(max(1, line_no - 1))
                     current_card["impl_status"] = clean_tok
                     current_card["impl_line"] = line_no
+                    current_card.setdefault("start_line", headings[-1][4] if headings else line_no)
                     current_card.setdefault("title", headings[-1][1] if headings else Path(rel).stem)
                     current_card.setdefault("trace_id", headings[-1][2] if headings else None)
                 elif fname == "实现与验证依据":
@@ -624,13 +930,15 @@ def scan_verification_and_signoff(
                     current_card["baseline_raw"] = fval
                 elif fname == "剩余范围":
                     current_card["remaining_raw"] = fval
+                elif fname == "验收":
+                    current_card["ac_raw"] = fval
             else:
                 if stripped and headings:
                     prev_ctx = current_card.get("prose_context", "")
-                    if len(prev_ctx) < 600:
+                    if len(prev_ctx) < 1000:
                         current_card["prose_context"] = (prev_ctx + " " + stripped).strip()
 
-        flush_card()
+        flush_card(max(1, total_lines))
 
     tier_counts = {
         "Tier-E": sum(1 for c in candidates if c["tier"] == "Tier-E"),
@@ -640,16 +948,25 @@ def scan_verification_and_signoff(
     tier_order = {"Tier-E": 0, "Tier-P1": 1, "Tier-P2": 2}
     candidates.sort(key=lambda c: (tier_order.get(c["tier"], 9), c["path"], c["line"]))
     stale_cards.sort(key=lambda c: (c["path"], c["line"]))
+    high_stale = [c for c in stale_cards if c.get("staleness_signal") == "high_signal"]
+    low_stale = [c for c in stale_cards if c.get("staleness_signal") != "high_signal"]
 
-    return {
-        "all_corpus_impl_status_counts": dict(sorted(impl_counts_all.items())),
-        "ready_for_signoff_total": len(candidates),
-        "signoff_candidates_by_tier": tier_counts,
-        "signoff_candidates": candidates,
-        "verified_cards_total": len(verified_cards),
-        "verified_stale_cards_count": len(stale_cards),
-        "verified_stale_cards": stale_cards,
-    }
+    return (
+        {
+            "all_corpus_impl_status_counts": dict(sorted(impl_counts_all.items())),
+            "ready_for_signoff_total": len(candidates),
+            "signoff_candidates_by_tier": tier_counts,
+            "signoff_candidates": candidates,
+            "verified_cards_total": len(verified_cards),
+            "verified_stale_cards_count": len(stale_cards),
+            "verified_high_signal_stale_cards_count": len(high_stale),
+            "verified_low_signal_drift_cards_count": len(low_stale),
+            "verified_stale_cards": stale_cards,
+            "verified_high_signal_stale_cards": high_stale,
+            "verified_low_signal_drift_cards": low_stale,
+        },
+        authoritative_cards_by_id,
+    )
 
 
 def parse_static_ring_rules(boundary_script: Path) -> list[tuple[int, list[str]]]:
@@ -882,6 +1199,28 @@ def fetch_live_github_items(
     return issues_only, prs_only
 
 
+def fetch_recent_merged_github_prs(
+    repo_slug: str, env: Mapping[str, str], *, per_page: int = 50
+) -> list[dict[str, Any]]:
+    if not REPO_SLUG_RE.match(repo_slug):
+        raise ValueError(f"invalid GitHub OWNER/REPO slug: {repo_slug!r}")
+    endpoint = f"repos/{repo_slug}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page={per_page}"
+    proc = subprocess.run(
+        ["gh", "api", endpoint],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=dict(env),
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(_gh_safe_error(proc, endpoint))
+    payload = json.loads(proc.stdout)
+    if not isinstance(payload, list):
+        raise RuntimeError(f"unexpected non-list JSON from gh api {endpoint}")
+    return [pr for pr in payload if isinstance(pr, dict) and pr.get("merged_at")]
+
+
 def _extract_label_names(item: dict[str, Any]) -> set[str]:
     names: set[str] = set()
     for entry in item.get("labels") or []:
@@ -892,13 +1231,220 @@ def _extract_label_names(item: dict[str, Any]) -> set[str]:
     return names
 
 
-def _extract_slice_type(title: str, visible_body: str) -> str:
+def _extract_body_slice_type(visible_body: str) -> str | None:
     for line in visible_body.splitlines():
         m = SLICE_BODY_RE.match(line)
         if m:
             return m.group(1)
+    return None
+
+
+def _extract_title_slice_type(title: str) -> str | None:
+    m_title = SLICE_TITLE_RE.search(title)
+    if not m_title:
+        return None
+    tok = m_title.group(1)
+    return tok if tok.lower() in CANONICAL_SLICE_TYPES else None
+
+
+def _extract_slice_type(title: str, visible_body: str) -> str:
+    body_slice = _extract_body_slice_type(visible_body)
+    if body_slice:
+        return body_slice
     m_title = SLICE_TITLE_RE.search(title)
     return m_title.group(1) if m_title else "Unknown"
+
+
+def _is_dependency_bot_pr(
+    pr: dict[str, Any], labels_lower: set[str], *, has_body_slice: bool
+) -> bool:
+    for field in ("user", "author"):
+        actor = pr.get(field)
+        if isinstance(actor, dict):
+            login = str(actor.get("login") or "").strip().lower()
+            if login in DEPENDENCY_BOT_LOGINS:
+                return True
+    head_obj = pr.get("head")
+    head_ref = (
+        (head_obj.get("ref") if isinstance(head_obj, dict) else None)
+        or pr.get("headRefName")
+        or ""
+    )
+    if str(head_ref).strip().lower().startswith(("dependabot/", "renovate/")):
+        return True
+    if "dependencies" in labels_lower and not has_body_slice:
+        return True
+    return False
+
+
+def _card_lines_modified_since_merge(
+    repo_root: Path,
+    merge_oid: str,
+    doc_rel: str,
+    start_line: int,
+    end_line: int,
+    diff_cache: dict[tuple[str, str], list[tuple[int, int]]],
+) -> bool:
+    cache_key = (merge_oid, doc_rel)
+    ranges = diff_cache.get(cache_key)
+    if ranges is None:
+        parent_oid = _resolve_git_commit_oid(repo_root, f"{merge_oid}^")
+        cmd = (
+            ["git", "-C", str(repo_root), "diff", "-U0", parent_oid, "--", doc_rel]
+            if parent_oid is not None
+            else ["git", "-C", str(repo_root), "show", "-U0", "--format=", merge_oid, "--", doc_rel]
+        )
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=10,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            proc = None
+        parsed_ranges: list[tuple[int, int]] = []
+        if proc is not None and proc.returncode == 0:
+            for ln in proc.stdout.splitlines():
+                if not ln.startswith("@@"):
+                    continue
+                m_hunk = re.search(r"\+(\d+)(?:,(\d+))?\s*@@", ln)
+                if not m_hunk:
+                    continue
+                h_start = int(m_hunk.group(1))
+                h_count = int(m_hunk.group(2)) if m_hunk.group(2) is not None else 1
+                h_end = h_start + max(0, h_count - 1)
+                parsed_ranges.append((h_start, max(h_start, h_end)))
+        diff_cache[cache_key] = parsed_ranges
+        ranges = parsed_ranges
+    return any(not (r_end < start_line or r_start > end_line) for r_start, r_end in ranges)
+
+
+def audit_recent_business_pr_card_sync(
+    repo_root: Path,
+    merged_prs: list[dict[str, Any]],
+    authoritative_cards_by_id: Mapping[str, list[dict[str, Any]]],
+    declared_all: set[str],
+    *,
+    mode: str,
+    has_git_head: bool,
+) -> dict[str, Any]:
+    audited_prs = 0
+    unlogged_by_card: dict[tuple[str, int], dict[str, Any]] = {}
+    diff_cache: dict[tuple[str, str], list[tuple[int, int]]] = {}
+
+    for pr in merged_prs:
+        if not isinstance(pr, dict):
+            continue
+        is_merged = bool(
+            pr.get("merged_at")
+            or pr.get("mergedAt")
+            or str(pr.get("state") or "").upper() == "MERGED"
+        )
+        if not is_merged:
+            continue
+        base_obj = pr.get("base")
+        base_ref = (
+            (base_obj.get("ref") if isinstance(base_obj, dict) else None)
+            or pr.get("baseRefName")
+            or "main"
+        )
+        if str(base_ref) != "main":
+            continue
+
+        num = int(pr.get("number", 0))
+        title = pr.get("title") or ""
+        visible_body = visible_markdown_text(pr.get("body") or "")
+        slice_type = _extract_slice_type(title, visible_body)
+        if slice_type.lower() not in BUSINESS_SLICE_TYPES:
+            continue
+
+        raw_merge_sha = pr.get("merge_commit_sha") or (
+            pr.get("mergeCommit", {}).get("oid")
+            if isinstance(pr.get("mergeCommit"), dict)
+            else None
+        )
+        merge_oid: str | None = None
+        if has_git_head and raw_merge_sha:
+            merge_oid = _resolve_git_commit_oid(repo_root, str(raw_merge_sha))
+            if merge_oid is None or not _is_git_ancestor(repo_root, merge_oid, "HEAD"):
+                continue
+
+        valid_ids = sorted(
+            {
+                m.lower()
+                for m in TRACE_ID_RE.findall(visible_body)
+                if m.lower() != RESERVED_EXAMPLE_ID and m.lower() in declared_all
+            }
+        )
+        if not valid_ids:
+            continue
+        audited_prs += 1
+
+        for tid_low in valid_ids:
+            for card in authoritative_cards_by_id.get(tid_low, ()):
+                card_txt = card.get("card_text", "")
+                cited_directly = bool(
+                    num > 0
+                    and (
+                        re.search(rf"(?<!\w)#{num}\b", card_txt)
+                        or f"/pull/{num}" in card_txt
+                    )
+                ) or bool(merge_oid and merge_oid[:7].lower() in card_txt.lower())
+                if cited_directly:
+                    continue
+
+                card_base_sha = card.get("baseline_sha")
+                if has_git_head and merge_oid and card_base_sha:
+                    card_base_oid = _resolve_git_commit_oid(repo_root, card_base_sha)
+                    if card_base_oid and _is_git_ancestor(repo_root, merge_oid, card_base_oid):
+                        continue
+
+                if has_git_head and merge_oid and _card_lines_modified_since_merge(
+                    repo_root,
+                    merge_oid,
+                    card["path"],
+                    card["start_line"],
+                    card["end_line"],
+                    diff_cache,
+                ):
+                    continue
+
+                key = (card["path"], card["line"])
+                entry = unlogged_by_card.get(key)
+                if entry is None:
+                    entry = {
+                        "card_title": card["card_title"],
+                        "path": card["path"],
+                        "line": card["line"],
+                        "trace_id": card["trace_id"],
+                        "impl_status": card["impl_status"],
+                        "baseline_sha": card_base_sha,
+                        "unlogged_prs": [],
+                    }
+                    unlogged_by_card[key] = entry
+                if not any(p["number"] == num for p in entry["unlogged_prs"]):
+                    entry["unlogged_prs"].append(
+                        {
+                            "number": num,
+                            "slice_type": slice_type,
+                            "merge_commit_sha": merge_oid or raw_merge_sha,
+                            "title": title,
+                        }
+                    )
+
+    unlogged_list = sorted(unlogged_by_card.values(), key=lambda c: (c["path"], c["line"]))
+    for item in unlogged_list:
+        item["unlogged_prs"].sort(key=lambda p: p["number"], reverse=True)
+
+    return {
+        "recent_business_card_sync_mode": mode,
+        "recent_merged_business_prs_audited": audited_prs,
+        "recent_business_unlogged_cards_count": len(unlogged_list),
+        "recent_business_unlogged_cards": unlogged_list,
+    }
 
 
 def audit_github_governance(
@@ -938,6 +1484,9 @@ def audit_github_governance(
     biz_override_count = 0
     non_biz_count = 0
     undeclared_pr_refs: list[dict[str, Any]] = []
+    exempt_dep_bot_count = 0
+    missing_title_slice: list[int] = []
+    title_body_slice_mismatch: list[dict[str, Any]] = []
 
     for pr in prs:
         if not isinstance(pr, dict):
@@ -948,7 +1497,23 @@ def audit_github_governance(
         labels_lower = {lbl.lower() for lbl in _extract_label_names(pr)}
         is_draft = bool(pr.get("isDraft") or pr.get("draft"))
         has_override = "pr-boundary-override" in labels_lower
+        body_slice = _extract_body_slice_type(visible_body)
+        title_slice = _extract_title_slice_type(title)
         slice_type = _extract_slice_type(title, visible_body)
+
+        if _is_dependency_bot_pr(pr, labels_lower, has_body_slice=(body_slice is not None)):
+            exempt_dep_bot_count += 1
+        else:
+            if title_slice is None:
+                missing_title_slice.append(num)
+            elif (
+                body_slice is not None
+                and body_slice.lower() in CANONICAL_SLICE_TYPES
+                and title_slice.lower() != body_slice.lower()
+            ):
+                title_body_slice_mismatch.append(
+                    {"number": num, "title_slice": title_slice, "body_slice": body_slice}
+                )
 
         # Match check-pr-boundaries.sh validate_pr_body_trace_refs(): only PR body carries formal Trace-Refs.
         all_body_tokens = sorted({m.lower() for m in ANY_TRACE_TOKEN_RE.findall(visible_body)})
@@ -1000,6 +1565,11 @@ def audit_github_governance(
         "open_prs_undeclared_trace_ids": sorted(
             undeclared_pr_refs, key=lambda x: (x["number"], x["id"])
         ),
+        "open_prs_exempt_dependency_bot": exempt_dep_bot_count,
+        "open_prs_missing_title_slice_tag": sorted(missing_title_slice),
+        "open_prs_title_body_slice_mismatch": sorted(
+            title_body_slice_mismatch, key=lambda x: x["number"]
+        ),
     }
 
 
@@ -1009,6 +1579,7 @@ def build_three_tier_report(
     github_repo: str | None = None,
     github_issues_json: Path | None = None,
     github_prs_json: Path | None = None,
+    github_merged_prs_json: Path | None = None,
     check_github_hygiene_issues: bool = False,
     environ: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
@@ -1111,11 +1682,12 @@ def build_three_tier_report(
     layer1 = scan_product_layer(root, tracked_paths)
     layer1["declared_product_trace_ids"] = len(product_declared)
 
-    verification_and_signoff = scan_verification_and_signoff(
+    verification_and_signoff, authoritative_cards_by_id = scan_verification_and_signoff(
         root,
         tracked_paths,
         rt,
         declared_all,
+        declared_by_id,
         active_code_endpoints,
         has_git_head=(head_oid is not None),
     )
@@ -1146,6 +1718,17 @@ def build_three_tier_report(
     if github_repo:
         live_issues, live_prs = fetch_live_github_items(github_repo, env)
         gh_gov = audit_github_governance(live_issues, live_prs, declared_all, mode="live_gh")
+        live_merged_prs = fetch_recent_merged_github_prs(github_repo, env)
+        verification_and_signoff.update(
+            audit_recent_business_pr_card_sync(
+                root,
+                live_merged_prs,
+                authoritative_cards_by_id,
+                declared_all,
+                mode="live_gh",
+                has_git_head=(head_oid is not None),
+            )
+        )
     elif github_issues_json is not None and github_prs_json is not None:
         snap_issues = json.loads(github_issues_json.read_text(encoding="utf-8"))
         snap_prs = json.loads(github_prs_json.read_text(encoding="utf-8"))
@@ -1154,6 +1737,31 @@ def build_three_tier_report(
         gh_gov = audit_github_governance(snap_issues, snap_prs, declared_all, mode="snapshot")
     else:
         gh_gov = {"mode": "offline_skipped"}
+
+    if not github_repo:
+        if github_merged_prs_json is not None:
+            snap_merged = json.loads(github_merged_prs_json.read_text(encoding="utf-8"))
+            if not isinstance(snap_merged, list):
+                raise ValueError("GitHub merged PR snapshot JSON file must contain a JSON list")
+            verification_and_signoff.update(
+                audit_recent_business_pr_card_sync(
+                    root,
+                    snap_merged,
+                    authoritative_cards_by_id,
+                    declared_all,
+                    mode="snapshot",
+                    has_git_head=(head_oid is not None),
+                )
+            )
+        else:
+            verification_and_signoff.update(
+                {
+                    "recent_business_card_sync_mode": "offline_skipped",
+                    "recent_merged_business_prs_audited": 0,
+                    "recent_business_unlogged_cards_count": 0,
+                    "recent_business_unlogged_cards": [],
+                }
+            )
 
     coverage_pct = (
         round(100.0 * len(covered_product) / len(product_declared), 2)
@@ -1284,7 +1892,7 @@ def render_text_report(
         f"  Declared Product IDs     : {l1['declared_product_trace_ids']}",
         f"  Design Status Cards      : {l1['design_status_cards_total']} ({d_summary}; non-root unverified={len(l1['design_other_unverified'])})",
         f"  Impl Status Cards        : {l1['impl_status_cards_total']} ({i_summary})",
-        f"  Sign-Off Queue (All Doc) : {vs['ready_for_signoff_total']} ready (Tier-E={tiers['Tier-E']}, Tier-P1={tiers['Tier-P1']}, Tier-P2={tiers['Tier-P2']}); verified={vs['verified_cards_total']} (stale={vs['verified_stale_cards_count']})",
+        f"  Sign-Off Queue (All Doc) : {vs['ready_for_signoff_total']} ready (Tier-E={tiers['Tier-E']}, Tier-P1={tiers['Tier-P1']}, Tier-P2={tiers['Tier-P2']}); verified={vs['verified_cards_total']} (stale={vs['verified_stale_cards_count']}: high-signal={vs['verified_high_signal_stale_cards_count']}, low-signal={vs['verified_low_signal_drift_cards_count']})",
         "",
         "[Layer 2] Professional System Designs & Cross-Layer Traceability",
         f"  Tracked Markdown Files   : {l2['tracked_markdown_files']}",
@@ -1317,6 +1925,8 @@ def render_text_report(
             f"draft-business={gh['open_business_prs_draft']}, "
             f"override-business={gh['open_business_prs_override']}, "
             f"non-business={gh['open_non_business_prs_total']}, "
+            f"missing-title-slice={len(gh['open_prs_missing_title_slice_tag'])}, "
+            f"exempt-dep-bot={gh['open_prs_exempt_dependency_bot']}, "
             f"undeclared-pr-trace={len(gh['open_prs_undeclared_trace_ids'])})"
         )
 
@@ -1336,9 +1946,18 @@ def render_text_report(
         if vs["verified_stale_cards"]:
             lines.append("  Verified Stale Cards     :")
             for st in vs["verified_stale_cards"]:
+                sig = st.get("staleness_signal", "high_signal")
                 lines.append(
-                    f"  - [STALE:{st['staleness_reason']}] {st['path']}:{st['line']} :: {st['card_title']} "
+                    f"  - [STALE:{st['staleness_reason']}][{sig}] {st['path']}:{st['line']} :: {st['card_title']} "
                     f"(baseline={st['baseline_sha']}, commits={st['commits_since_baseline']})"
+                )
+        if vs.get("recent_business_unlogged_cards"):
+            lines.append("  Unlogged Business PR Cards:")
+            for uc in vs["recent_business_unlogged_cards"]:
+                pr_tags = ", ".join(f"#{p['number']}[{p['slice_type']}]" for p in uc["unlogged_prs"])
+                lines.append(
+                    f"  - [UNLOGGED:{uc['impl_status']}] {uc['path']}:{uc['line']} :: {uc['card_title']} "
+                    f"(prs={pr_tags})"
                 )
     return "\n".join(lines)
 
@@ -1378,6 +1997,12 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
         help="Optional offline JSON file containing open GitHub pull requests list (requires --github-issues-json)",
     )
     parser.add_argument(
+        "--github-merged-prs-json",
+        type=Path,
+        default=None,
+        help="Optional offline JSON file containing recent merged GitHub pull requests for status-card sync audit",
+    )
+    parser.add_argument(
         "--check-github-hygiene-issues",
         action="store_true",
         help="Also live-verify Rust `// dark:` and `#[allow(dead_code)]` `#<issue>` states via --github",
@@ -1394,7 +2019,9 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
     )
     args = parser.parse_args(argv)
 
-    if args.github and (args.github_issues_json or args.github_prs_json):
+    if args.github and (
+        args.github_issues_json or args.github_prs_json or args.github_merged_prs_json
+    ):
         print(
             "three-tier-report: ERROR: --github cannot be combined with --github-issues-json/--github-prs-json",
             file=sys.stderr,
@@ -1425,6 +2052,7 @@ def main(argv: list[str] | None = None, *, environ: Mapping[str, str] | None = N
             github_repo=args.github,
             github_issues_json=args.github_issues_json,
             github_prs_json=args.github_prs_json,
+            github_merged_prs_json=args.github_merged_prs_json,
             check_github_hygiene_issues=args.check_github_hygiene_issues,
             environ=environ,
         )
