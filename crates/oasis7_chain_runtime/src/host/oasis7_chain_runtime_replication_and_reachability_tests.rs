@@ -8,7 +8,7 @@ fn default_runtime_paths_depend_on_node_id() {
         node_id: "node-z".to_string(),
         ..CliOptions::default()
     };
-    let paths = super::resolve_runtime_paths(&options);
+    let paths = super::super::resolve_runtime_paths(&options);
     assert!(
         paths
             .execution_world_dir
@@ -37,7 +37,7 @@ fn custom_runtime_root_overrides_default_runtime_paths() {
         runtime_root: Some("custom/runtime".into()),
         ..CliOptions::default()
     };
-    let paths = super::resolve_runtime_paths(&options);
+    let paths = super::super::resolve_runtime_paths(&options);
     assert_eq!(paths.runtime_root, Path::new("custom/runtime"));
     assert_eq!(
         paths.reward_runtime_report_dir,
@@ -57,7 +57,7 @@ fn custom_replication_root_overrides_default_runtime_path() {
         replication_root: Some("custom/replication".into()),
         ..CliOptions::default()
     };
-    let paths = super::resolve_runtime_paths(&options);
+    let paths = super::super::resolve_runtime_paths(&options);
     assert_eq!(paths.replication_root, Path::new("custom/replication"));
 }
 
@@ -70,7 +70,7 @@ fn default_replication_network_config_uses_loopback_ephemeral_listen() {
         public_key_hex: hex::encode(signing_key.verifying_key().to_bytes()),
     };
     let options = CliOptions::default();
-    let paths = super::resolve_runtime_paths(&options);
+    let paths = super::super::resolve_runtime_paths(&options);
     let config = build_default_replication_network_config(&options, &keypair, &paths)
         .expect("default replication network config should build");
     assert_eq!(config.listen_addrs.len(), 1);
@@ -122,7 +122,7 @@ fn default_replication_network_config_uses_explicit_topology_addrs() {
         .into_iter(),
     )
     .expect("parse should succeed");
-    let paths = super::resolve_runtime_paths(&options);
+    let paths = super::super::resolve_runtime_paths(&options);
     let config = build_default_replication_network_config(&options, &keypair, &paths)
         .expect("explicit replication network config should build");
 
@@ -167,7 +167,7 @@ fn triad_low_traffic_replication_network_config_slows_control_plane_churn() {
         .into_iter(),
     )
     .expect("parse should succeed");
-    let paths = super::resolve_runtime_paths(&options);
+    let paths = super::super::resolve_runtime_paths(&options);
     let config = build_default_replication_network_config(&options, &keypair, &paths)
         .expect("low-traffic replication network config should build");
 
@@ -195,7 +195,7 @@ fn replication_network_config_applies_ipv4_subnet_active_peer_limit() {
         .into_iter(),
     )
     .expect("parse should succeed");
-    let paths = super::resolve_runtime_paths(&options);
+    let paths = super::super::resolve_runtime_paths(&options);
     let config = build_default_replication_network_config(&options, &keypair, &paths)
         .expect("replication network config should build");
 
