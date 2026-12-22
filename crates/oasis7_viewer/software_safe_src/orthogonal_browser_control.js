@@ -28,7 +28,7 @@ export function createBrowserControlOperation(origin, timeout, lifecycle = {}) {
     check();
     if (!(raw instanceof Uint8Array) || raw.length > 4096) throw new Error("request bound");
     const post = ["intent", "delegate", "revoke"].includes(kind);
-    const path = `/v1/${kind === "intent" ? "intents" : `sessions/${kind}`}`;
+    const path = kind === "view" ? "/v1/world/view" : `/v1/${kind === "intent" ? "intents" : `sessions/${kind}`}`;
     const headers = new Headers();
     if (post) headers.set("content-type", "application/octet-stream");
     else headers.set("x-oasis7-signed-request", hex(raw));

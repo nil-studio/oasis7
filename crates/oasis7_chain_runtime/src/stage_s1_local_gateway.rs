@@ -1,4 +1,4 @@
-//! One scoped, opt-in Linux listener on the already opened local writer.
+//! One scoped Linux listener on the already opened local writer.
 //! No recovery fallback, new WAL, independent execution state or background task.
 use super::{
     super::paid_gameplay_host::resume_http::{ResumeHttp, ResumeOwner},
@@ -15,6 +15,14 @@ use oasis7_world_service::orthogonal_blob_data_http::NativeTlsProfile;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 use std::{io, net::TcpListener, time::Duration};
 
+/// A refused connection may be dropped. An unavailable writer or listener
+/// requires the supervisor to leave the ready state.
+#[derive(Debug, PartialEq, Eq)]
+pub enum GatewayError {
+    Connection(u16),
+    Unavailable,
+}
+
 /// Inputs from the installation and the trusted asset recovery owner. The
 /// checkpoint must cover *all* retained objects of this exact world. Neither
 /// a current tick nor the contents of the CAS directory establish that set.
@@ -23,6 +31,7 @@ pub(crate) struct LocalGateway<'a, I> {
     pub(crate) store: LocalCasStore,
     pub(crate) assets: Recovery<I>,
     pub(crate) listener: TcpListener,
+    pub(crate) assets_browser: &'a [(&'a str, &'a [u8])],
     pub(crate) tls: &'a NativeTlsProfile,
     pub(crate) authority: &'a str,
     pub(crate) signer: &'a SigningKey,
@@ -90,8 +99,8 @@ impl FactoryHost<'_> {
     }
 
     /// The host supervisor owns stop policy and blocking mode. Each call of
-    /// the scoped dispatch function accepts one connection; errors are local
-    /// transport statuses, never a request to retry a write automatically.
+    /// the scoped dispatch function accepts one connection; errors include
+    /// fatal writer faults. Never use an error as a request to retry a write automatically.
     /// Keep one paid work allowance, signer and upload ticket history for the
     /// whole scope. The callback cannot retain the listener or borrow a writer.
     pub(crate) fn with_local_gateway<'worker, C, I, T>(
@@ -100,7 +109,7 @@ impl FactoryHost<'_> {
         config: LocalGateway<'_, I>,
         work: &mut AnchorRecoveryWork,
         ctx: &mut ControlPageContext<'_, C>,
-        run: impl FnOnce(&mut dyn FnMut() -> Result<(), u16>) -> T,
+        run: impl FnOnce(&mut dyn FnMut() -> Result<(), GatewayError>) -> T,
     ) -> Result<T, HostAdmissionError>
     where
         C: FnMut() -> bool,
@@ -126,7 +135,12 @@ impl FactoryHost<'_> {
             ResumeHttp::new_with_origins(&owner, config.signer, vec![origin], config.timeout)
                 .map_err(|error| HostAdmissionError::Persistence(io::Error::other(error)))?;
         let endpoint = http
-            .listen_with_gameplay_and_cas(config.listener, config.tls, config.authority)
+            .listen_with_gameplay_and_cas(
+                config.listener,
+                config.tls,
+                config.authority,
+                config.assets_browser,
+            )
             .map_err(|status| {
                 HostAdmissionError::Persistence(io::Error::other(format!(
                     "local TLS listener admission ({status})"

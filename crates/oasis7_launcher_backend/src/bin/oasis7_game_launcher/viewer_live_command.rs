@@ -16,17 +16,6 @@ pub(super) fn build_viewer_profile_command(
     )
 }
 
-pub(super) fn managed_bridge_command(path: &Path, options: &CliOptions) -> Command {
-    let mut command = Command::new(path);
-    command.arg("--profile=viewer-bridge");
-    configure_viewer(
-        command,
-        options,
-        env::var_os(LLM_TIMEOUT_MS_ENV).is_some(),
-        Path::new(NODE_CONFIG_FILE_NAME).is_file(),
-    )
-}
-
 fn configure_viewer(
     mut command: Command,
     options: &CliOptions,

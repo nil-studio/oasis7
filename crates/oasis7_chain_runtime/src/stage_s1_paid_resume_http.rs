@@ -1,5 +1,6 @@
-//! Opt-in shared TLS listener. Session controls and authorized CAS operations
+//! Shared TLS listener. Session controls and authorized CAS operations
 //! borrow one writer and admission pool. No default bind or World copy.
+use super::super::factory_runtime::local_gateway::GatewayError;
 use super::*;
 use ed25519_dalek::SigningKey;
 use oasis7_cas::{
@@ -160,9 +161,11 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         listener: std::net::TcpListener,
         profile: &'s NativeTlsProfile,
         authority: &'s str,
+        assets_browser: &'s [(&'s str, &'s [u8])],
     ) -> Result<GameplayListener<'s, 'a, 'host, 'lock>, u16> {
         Ok(GameplayListener {
-            endpoint: NativeDataListener::new(listener, &self.reader, profile, authority)?,
+            endpoint: NativeDataListener::new(listener, &self.reader, profile, authority)?
+                .with_browser(assets_browser)?,
             http: self,
         })
     }
@@ -206,7 +209,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             original,
         )
         .map_err(|_| 503_u16)?;
-        // Session writes are enabled only for the opt-in indexed owner.
+        // Session writes are enabled only for the indexed owner.
         // No transport claim can replace the current writer's signature check.
         let result = match (&mut *host, request) {
             (SessionHost::Hot(h), NativeControl::Intent(intent)) => h
@@ -421,25 +424,34 @@ impl GameplayListener<'_, '_, '_, '_> {
         work: &mut AnchorRecoveryWork,
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<(), u16> {
+    ) -> Result<(), GatewayError> {
         let socket = self
             .endpoint
             .accept()
             .map_err(|error| match error.kind() {
-                io::ErrorKind::WouldBlock => 408_u16,
-                _ => 503,
+                io::ErrorKind::WouldBlock
+                | io::ErrorKind::Interrupted
+                | io::ErrorKind::ConnectionAborted => GatewayError::Connection(408),
+                _ => GatewayError::Unavailable,
             })?
-            .ok_or(429_u16)?;
+            .ok_or(GatewayError::Connection(429))?;
         // A blocking accept can outlive the named lock or WAL endpoint.
         // Requalify before handing a socket to either ALPN path, including CAS.
         {
-            let mut owner = self.http.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
+            let mut owner = self
+                .http
+                .owner
+                .0
+                .try_borrow_mut()
+                .map_err(|_| GatewayError::Unavailable)?;
             if let SessionHost::Paged(host, _) = &mut *owner {
-                host.qualify_local_gateway(ctx).map_err(write_status)?;
+                host.qualify_local_gateway(ctx)
+                    .map_err(|_| GatewayError::Unavailable)?;
             }
         }
         socket
             .serve_with_controls(|control, body| self.http.submit(control, body, work, limits, ctx))
+            .map_err(GatewayError::Connection)
     }
 }
 

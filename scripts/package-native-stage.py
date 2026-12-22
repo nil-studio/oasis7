@@ -20,6 +20,8 @@ def manifest(directory, repository, profile, target, platform, ops):
                 f'retired native stage entrypoint: {name}')
     names = ['oasis7_game_launcher', 'oasis7_web_launcher',
              'oasis7_local_server', 'oasis7_chain_runtime']
+    if platform == 'linux-x64':
+        names += ['oasis7-wasm-worker', 'provision-local-gateway.py']
     paths = ['bin/' + name + suffix for name in names]
     if ops:
         paths += ['ops/bin/' + name + suffix for name in

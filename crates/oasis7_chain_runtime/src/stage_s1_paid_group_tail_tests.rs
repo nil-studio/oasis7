@@ -493,7 +493,7 @@ fn tls_sequence<C: FnMut() -> bool>(
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let endpoint = http
-        .listen_with_gameplay_and_cas(listener, &profile, "localhost")
+        .listen_with_gameplay_and_cas(listener, &profile, "localhost", &[])
         .unwrap();
     requests
         .iter()

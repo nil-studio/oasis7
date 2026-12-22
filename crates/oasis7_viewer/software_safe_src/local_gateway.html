@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Oasis7 · 本地工坊</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/local_gateway.css">
+  <script type="module" src="/local_gateway.js"></script>
+</head>
+<body>
+  <header><strong>OASIS<span>7</span></strong> 本地工坊 <small id="world">正在连接…</small></header>
+  <main>
+    <section class="site" aria-labelledby="agent">
+      <svg viewBox="0 0 400 224" aria-hidden="true" fill="currentColor">
+        <circle cx="277" cy="86" r="60" fill="#f3af65"/>
+        <path fill="#78685f" d="M0 144 80 71l45 39 42-36 58 52 88-60 87 53v105H0Z"/>
+        <path fill="#474c50" d="M0 97 86 153l102-43 91 48 121-56v122H0Z"/>
+        <path fill="#26343a" d="M0 151 87 131l108 53 82-24 123-22v86H0Z"/>
+        <path fill="#13242b" d="M66 194v-80l45-23v23l45-23v23l45-23v103zM221 191l7-137h26l7 137zm66 0 5-105h20l6 105Z"/>
+        <path fill="#da7e48" d="M226 56h30v11h-30zm65 32h23v9h-23z"/>
+        <path stroke="#f8b775" stroke-width="9" stroke-dasharray="16 10" d="M80 133h107M80 154h107"/>
+        <path d="M0 174 90 192l96-26 97 14 117-17v61H0Z"/>
+      </svg>
+      <p>建造者</p><h1 id="agent">—</h1>
+    </section>
+    <section class="resources" aria-labelledby="observations">
+      <h2 id="observations">资源与进度</h2>
+      <dl>
+        <div><dt>电力</dt><dd id="electricity">—</dd></div>
+        <div><dt>数据</dt><dd id="data">—</dd></div>
+        <div><dt>模拟时刻</dt><dd id="simulation">—</dd></div>
+        <div><dt>最近提交序号</dt><dd id="sequence">—</dd></div>
+      </dl>
+      <p id="tick">等待签名快照</p>
+    </section>
+    <section class="actions" aria-labelledby="construction">
+      <h2 id="construction">建造初级冶炼炉</h2>
+      <p>首次建造消耗 22 份材料和 10 电力。授权有效期为 100 个提交时刻，支出上限为 32。</p>
+      <div class="controls">
+        <button id="delegate" disabled>授权建造</button>
+        <button id="intent" disabled>建造冶炼炉</button>
+        <button id="continue" disabled>恢复待确认操作</button>
+        <button id="view" disabled>刷新资源</button>
+      </div>
+      <output id="status" role="status">正在读取本地身份…</output>
+    </section>
+  </main>
+  <footer>签名密钥保存在此浏览器中。请使用同一浏览器配置进入世界，并保留站点数据。</footer>
+</body>
+</html>

@@ -25,7 +25,7 @@ fn main() {
     }
     let world: WorldIdentity =
         serde_json::from_value(shared["partition"]["world"].clone()).unwrap();
-    let actor: [u8; 32] = serde_json::from_value(shared["partition"]["actor"].clone()).unwrap();
+    let actor = fixture_actor(&input, &shared);
     let service = SigningKey::from_bytes(&[7; 32]);
     let request = hex::decode(input["request"].as_str().unwrap()).unwrap();
     assert!(request.len() <= 4096);
@@ -40,6 +40,10 @@ fn main() {
         .unwrap_or("100")
         .parse::<u64>()
         .unwrap();
+    if input["kind"] == "view" {
+        view(&request, cert.as_ref().unwrap(), world, tick, &service);
+        return;
+    }
     let kind = match input["kind"].as_str().unwrap() {
         "authority" => ControlKind::Authority,
         "delegate" => ControlKind::Register,
@@ -104,6 +108,14 @@ fn main() {
     let response =
         sign_response(&expected, tick, result, &hex::encode(service.to_bytes())).unwrap();
     println!("{}", serde_json::to_string(&response).unwrap());
+}
+
+fn fixture_actor(input: &Value, shared: &Value) -> [u8; 32] {
+    if let Some(owner) = input["enrolledOwner"].as_str() {
+        hex::decode(owner).unwrap().try_into().unwrap()
+    } else {
+        serde_json::from_value(shared["partition"]["actor"].clone()).unwrap()
+    }
 }
 
 fn authority_result(
@@ -182,6 +194,13 @@ fn read_result(
             let raw = hex::decode(value.as_str().unwrap()).unwrap();
             let intent = IntentEnvelope::decode(&raw).unwrap();
             intent.verify_signature(cert).unwrap();
+            if input["enrolledOwner"].is_string() {
+                assert_eq!(intent.action.action_id, "build_factory_smelter_mk1");
+                assert_eq!(intent.action.target_agent_id, "starter-agent-0");
+                assert_eq!(intent.action.player_id, "local-player");
+                assert_eq!(intent.actor_id, actor);
+                assert_eq!(intent.client_seq, 1);
+            }
             IntentReceipt {
                 actor_pubkey: actor,
                 session_epoch: intent.session_epoch,
@@ -226,4 +245,47 @@ fn corrupt_result(result: &mut ControlResult, damage: Option<&str>) {
         ) => v.certificate_digest[0] ^= 1,
         _ => (),
     }
+}
+
+fn view(
+    request: &[u8],
+    cert: &SessionDelegationCert,
+    world: WorldIdentity,
+    tick: u64,
+    service: &SigningKey,
+) {
+    use oasis7_client_api::{
+        orthogonal_control::{SessionView, SessionViewRequest},
+        world_service::{self as ws, resource_basis::ResourceDecimalI64V1},
+    };
+    let signed = decode_control::<SessionViewRequest>(request).unwrap();
+    ws::verify_read_request(ws::VIEW_PATH, &signed).unwrap();
+    assert_eq!(signed.subject_public_key, hex::encode(cert.session_pubkey));
+    let payload = SessionView {
+        request: signed.request,
+        world,
+        commit_tick: tick.into(),
+        simulation_tick: 4.into(),
+        root_digest: [1; 32],
+        authority: SessionAuthority {
+            active: true,
+            active_session_epoch: cert.session_epoch,
+            session_pubkey: cert.session_pubkey,
+            certificate_digest: *blake3::hash(&cert.encode()).as_bytes(),
+            allowed_scope_mask: cert.allowed_scope_mask.into(),
+            cumulative_quota_spend: 0.into(),
+            max_quota_spend: cert.max_quota_spend.into(),
+        },
+        last_committed_seq: None,
+        electricity: ResourceDecimalI64V1(-3),
+        data: ResourceDecimalI64V1(i64::MAX),
+    };
+    let response = ws::sign_service_response(
+        ws::VIEW_PATH,
+        ws::request_digest(ws::VIEW_PATH, &request).unwrap(),
+        payload,
+        &hex::encode(service.to_bytes()),
+    )
+    .unwrap();
+    println!("{}", serde_json::to_string(&response).unwrap());
 }

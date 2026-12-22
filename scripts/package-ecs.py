@@ -103,7 +103,7 @@ def cargo_command(selected, optimization="speed"):
 def check_viewer_mode(binary, hosted):
     # Inspect the built entrypoint. A Cargo [env] override must never relabel
     # a general Viewer as hosted, or a hosted bridge as a general Local Server.
-    for profile in ("viewer", "viewer-bridge"):
+    for profile in ("viewer",):
         command = [str(binary.resolve()), f"--profile={profile}", "--help"]
         help_text = subprocess.check_output(command, text=True, timeout=10, env={"PATH": os.defpath})
         if (f"Usage: oasis7_local_server --profile={profile} " not in help_text

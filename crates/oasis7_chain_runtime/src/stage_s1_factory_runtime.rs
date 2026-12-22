@@ -37,6 +37,10 @@ pub(crate) mod frozen_handoff;
 #[path = "stage_s1_local_gateway.rs"]
 pub(crate) mod local_gateway;
 
+#[cfg(target_os = "linux")]
+#[path = "stage_s1_local_runtime.rs"]
+pub(crate) mod local_runtime;
+
 pub(crate) struct FactoryHost<'lock> {
     pub(crate) fence: WalFence<'lock>,
     pub(crate) owner: StageS1IntentOwner,

@@ -7,13 +7,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/repo/scripts" "$TMP/repo/crates/oasis7_proto/src" "$TMP/cache/debug" "$TMP/web" "$TMP/launcher"
-cp "$ROOT/scripts/"{build-game-launcher-bundle.sh,bundle-freshness-lib.sh,validate-release-platform-entrypoints.sh,package-native-stage.py} "$TMP/repo/scripts/"
+cp "$ROOT/scripts/"{build-game-launcher-bundle.sh,bundle-freshness-lib.sh,validate-release-platform-entrypoints.sh,package-native-stage.py,provision-local-gateway.py} "$TMP/repo/scripts/"
 printf 'pub const VIEWER_PROTOCOL_VERSION: u32 = 1;\n' >"$TMP/repo/crates/oasis7_proto/src/viewer.rs"
 printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' >"$TMP/web/index.html"
 printf 'export const viewer = true;\n' >"$TMP/web/viewer.js"
 printf 'import "./viewer.js";\n' >"$TMP/web/software_safe.js"
 printf '<!doctype html>\n' >"$TMP/launcher/index.html"
-for binary in oasis7_game_launcher oasis7_web_launcher oasis7_local_server oasis7_chain_runtime oasis7_client_launcher; do
+for binary in oasis7_game_launcher oasis7_web_launcher oasis7_local_server oasis7-wasm-worker oasis7_chain_runtime oasis7_client_launcher; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/cache/debug/$binary"
   chmod +x "$TMP/cache/debug/$binary"
 done
@@ -39,6 +39,8 @@ TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-ga
   --out-dir "$TMP/output" --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
 test -x "$TMP/output/bin/oasis7_game_launcher"
 test -x "$TMP/output/bin/oasis7_local_server"
+test -x "$TMP/output/bin/oasis7-wasm-worker"
+cmp "$TMP/output/bin/provision-local-gateway.py" "$ROOT/scripts/provision-local-gateway.py"
 test ! -e "$TMP/output/bin/oasis7_viewer_live"
 test ! -L "$TMP/output/bin/oasis7_viewer_live.exe"
 test -f "$TMP/cache/x86_64-unknown-linux-gnu/debug/oasis7_viewer_live"

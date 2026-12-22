@@ -29,9 +29,34 @@ impl BlobMethod {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BrowserPath {
+    bytes: [u8; MAX_TOKEN_BYTES],
+    len: usize,
+}
+
+#[cfg(target_os = "linux")]
+impl BrowserPath {
+    pub(crate) fn parse(path: &[u8]) -> Option<Self> {
+        let mut bytes = [0; MAX_TOKEN_BYTES];
+        bytes.get_mut(..path.len())?.copy_from_slice(path);
+        crate::browser::media_type(path)?;
+        Some(Self {
+            bytes,
+            len: path.len(),
+        })
+    }
+    pub(crate) fn path(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BlobRoute {
     Read([u8; 32]),
+    #[cfg(target_os = "linux")]
+    Browser(BrowserPath),
     Presign,
     Upload,
     Resume,
@@ -81,6 +106,10 @@ impl BlobRoute {
         }
         if token == VIEW_PATH.as_bytes() {
             return Self::View;
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(path) = BrowserPath::parse(token) {
+            return Self::Browser(path);
         }
         match parse_cid(token) {
             Some(cid) => Self::Read(cid),

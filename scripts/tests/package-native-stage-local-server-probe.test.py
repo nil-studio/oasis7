@@ -33,6 +33,7 @@ if Path(args[0]).name == 'oasis7_chain_runtime':
         (directory / 'viewer.public.json').write_text(json.dumps(config))
     sys.exit(0)
 
+assert args[1] == '--profile=node'
 mode = os.environ.get('O7_PROBE_FIXTURE_MODE')
 directory = Path(value('--world-dir'))
 lock = directory / 'held'
@@ -116,6 +117,120 @@ def install_fixtures(bundle):
     return hashlib.sha256((bin_dir / 'oasis7_local_server').read_bytes()).hexdigest()
 
 
+GATEWAY = r'''
+import http.server
+import json
+import os
+from pathlib import Path
+import select
+import signal
+import ssl
+import subprocess
+import sys
+
+world = Path(os.environ["OASIS7_LOCAL_WORLD_DIR"])
+assert Path(os.environ["OASIS7_LOCAL_NODE_CONFIG"]) == world / "gateway.json"
+assert not any(k.startswith("OASIS7_WORLD_SERVICE_") for k in os.environ)
+config = json.loads((world / "gateway.json").read_text())
+port = int(config["bind"].split(":")[1])
+origin = "https://" + config["bind"]
+if sys.argv[1] != "serve":
+    assert "--no-open-browser" in sys.argv
+    assert sys.argv[sys.argv.index("--viewer-port")+1] == str(port)
+    assert "--live-bind" not in sys.argv and "--web-bind" not in sys.argv
+    with subprocess.Popen([sys.executable, __file__, "serve"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as child:
+        if child.stdout.readline() != b"READY\n":
+            sys.exit(child.wait())
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        print(f"Launcher stack is ready.\n- URL: {origin}/\n- oasis7_local_server pid: {child.pid}", flush=True)
+        signal.pause()
+    sys.exit(0)
+
+owner = world / "owner"
+token = "d" * 64
+service = "c" * 64
+
+class Gateway(http.server.BaseHTTPRequestHandler):
+    def reply(self, body, kind):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Type", kind)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path == "/":
+            return self.reply(b"fixture", "text/html")
+        assert self.path == "/local-config.json"
+        if owner.exists():
+            public = dict(world=dict(world_id=config["world_id"], genesis_digest="digest"),
+                          ownerPublicKey=owner.read_text(), servicePublicKey=service)
+        else:
+            public = dict(worldId=config["world_id"], enroll=True, servicePublicKey=service)
+        self.reply(json.dumps(public).encode(), "application/json")
+
+    def do_POST(self):
+        assert self.path == "/local-owner" and self.headers["Origin"] == origin
+        assert self.headers["Content-Type"] == "text/plain" and self.headers["Content-Length"] == "129"
+        provided, key = self.rfile.read(129).decode().split(":")
+        assert provided == token and not owner.exists() and len(bytes.fromhex(key)) == 32
+        owner.write_text(key)
+        self.reply(b"OK", "text/plain")
+        print("READY", flush=True)
+
+try:
+    listener = http.server.HTTPServer(("127.0.0.1", port), Gateway)
+except OSError:
+    sys.exit(75)
+for kind, name in (("x509", "tls"), ("pkey", "tls-key")):
+    subprocess.run(["openssl", kind, "-inform", "DER", "-in", world / (name + ".der"),
+                    "-out", world / (name + ".pem")], check=True)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.minimum_version = ssl.TLSVersion.TLSv1_3
+context.set_alpn_protocols(["http/1.1"])
+context.load_cert_chain(world / "tls.pem", world / "tls-key.pem")
+listener.socket = context.wrap_socket(listener.socket, server_side=True)
+if owner.exists():
+    print("READY", flush=True)
+else:
+    os.umask(0o077)
+    (world / "enroll.url").write_text(origin + "/#" + token)
+while True:
+    ready = select.select([listener, sys.stdin], [], [])[0]
+    if sys.stdin in ready:
+        break
+    listener.handle_request()
+'''
+
+
+def run_gateway_case(bundle, command, run):
+    client = bundle / 'web/browser-game-client'
+    client.mkdir(parents=True)
+    for name in ['oasis7_browser_game_client.js', 'oasis7_browser_game_client_bg.wasm']:
+        (client / name).write_bytes(b'fixture')
+    launcher = bundle / 'bin/oasis7_game_launcher'
+    launcher.write_text('#!' + sys.executable + '\n' + GATEWAY)
+    launcher.chmod(0o755)
+    worker = bundle / 'bin/oasis7-wasm-worker'
+    worker.write_bytes(b'worker')
+    worker.chmod(0o755)
+    launcher_digest = hashlib.sha256(launcher.read_bytes()).hexdigest()
+    worker_digest = hashlib.sha256(worker.read_bytes()).hexdigest()
+    args = [*command, '--launcher-sha256', launcher_digest, '--worker-sha256', worker_digest]
+    denied = run('ok', [*args[:-1], '0' * 64])
+    assert denied.returncode == 1 and 'SHA-256 mismatch: oasis7-wasm-worker' in denied.stderr, denied
+    passed = run('ok', args)
+    assert passed.returncode == 0, passed.stderr
+    receipt = json.loads(passed.stdout)
+    assert receipt['game_launcher_sha256'] == launcher_digest
+    assert receipt['worker_sha256'] == worker_digest
+    assert receipt['launcher_duplicate_writer_exit'] == 75
+    assert receipt['launcher_verified_tls_gateway_bindings'] == 3
+    assert receipt['launcher_children_reaped_after_signal_and_parent_death']
+    assert receipt['launcher_reopened_after_parent_death']
+
+
 def run_cases(bundle):
     digest = install_fixtures(bundle)
     bin_dir = bundle / 'bin'
@@ -142,6 +257,8 @@ def run_cases(bundle):
         assert result.returncode == 1 and not result.stdout and message in result.stderr, result
     result = run('ok', [*command[:-1], '0' * 64])
     assert result.returncode == 1 and 'SHA-256 mismatch: oasis7_chain_runtime' in result.stderr, result
+    if sys.platform == 'linux' and shutil.which('openssl'):
+        run_gateway_case(bundle, command, run)
     linked = bin_dir / 'oasis7_local_server'
     saved = linked.with_suffix('.saved')
     linked.rename(saved)
@@ -214,6 +331,7 @@ def run_deb_cases(temporary, step):
         pkg = temporary / 'deb'
         control = pkg / 'DEBIAN/control'
         control.parent.mkdir(parents=True)
+        control.parent.chmod(0o755)  # dpkg-deb also checks this under a private umask.
         control.write_text('Package: oasis7-test-fixture\nVersion: 0.0.1\nArchitecture: all\n'
                            'Maintainer: Tests <tests@example.invalid>\nDescription: Synthetic test\n')
         bundle = pkg / 'opt/oasis7'

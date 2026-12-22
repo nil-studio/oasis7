@@ -977,7 +977,6 @@ class PackageTests(unittest.TestCase):
                 ecs.check_viewer_mode(binary, hosted)
                 self.assertEqual([call.args[0] for call in invocation.call_args_list], [
                     [str(binary), "--profile=viewer", "--help"],
-                    [str(binary), "--profile=viewer-bridge", "--help"],
                 ])
                 with self.assertRaisesRegex(ValueError, "compiled Viewer mode"):
                     ecs.check_viewer_mode(binary, not hosted)

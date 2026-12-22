@@ -1,6 +1,8 @@
 //! Typed preimages for non-extractable `WebCrypto` keys; no storage or live authority.
 use oasis7_client_api::{
-    orthogonal_control::{AuthorityRequest, ResumeRequest},
+    orthogonal_control::{
+        AuthorityRequest, ResumeRequest, SessionViewRequest, verify_session_view,
+    },
     orthogonal_response::{
         ControlKind, ControlResult, DecimalU64, ExpectedResponse, verify_response,
     },
@@ -38,7 +40,16 @@ fn encode_control<T: serde::Serialize>(
     key: [u8; 32],
     signature: Option<[u8; 64]>,
 ) -> std::result::Result<(Vec<u8>, Vec<u8>), String> {
-    let preimage = ws::signing_bytes(kind.path(), &request)?;
+    encode_read(kind.path(), request, key, signature)
+}
+
+fn encode_read<T: serde::Serialize>(
+    path: &str,
+    request: T,
+    key: [u8; 32],
+    signature: Option<[u8; 64]>,
+) -> std::result::Result<(Vec<u8>, Vec<u8>), String> {
+    let preimage = ws::signing_bytes(path, &request)?;
     let Some(signature) = signature else {
         return Ok((preimage, Vec::new()));
     };
@@ -48,7 +59,7 @@ fn encode_control<T: serde::Serialize>(
         signature_hex: hex::encode(signature),
     };
     ws::private_goal::verify_owner_signature_strict(
-        kind.path(),
+        path,
         &signed.request,
         &signed.subject_public_key,
         &signed.signature_hex,
@@ -116,6 +127,31 @@ impl BrowserOrthogonalSigner {
     ) -> Result<Vec<u8>> {
         self.control(kind, nonce, epoch, Some(signature(signed)?))
             .map(|v| v.1)
+    }
+    /// # Errors
+    /// Returns a typed read preimage only for a valid delegated projection scope.
+    pub fn view_signing_bytes(&self, agent: &str, nonce: &str) -> Result<Vec<u8>> {
+        self.view(agent, nonce, None).map(|v| v.0)
+    }
+    /// # Errors
+    /// Requires the exact session signature over the Agent, nonce and partition.
+    pub fn finish_view(&self, agent: &str, nonce: &str, signed: &[u8]) -> Result<Vec<u8>> {
+        self.view(agent, nonce, Some(signature(signed)?))
+            .map(|v| v.1)
+    }
+    /// # Errors
+    /// Uses the Native verifier, binding the original, pinned signer and certificate.
+    /// A resource observation never acknowledges or retires a pending intent.
+    pub fn verify_view(&self, original: &[u8], response: &[u8]) -> Result<String> {
+        let view = verify_session_view(
+            original,
+            &self.certificate,
+            response,
+            self.partition.world(),
+            self.partition.service(),
+        )
+        .map_err(error)?;
+        serde_json::to_string(&view).map_err(error)
     }
     /// # Errors
     /// Builds a bounded unsigned canonical L0 frame with checked decimal sequence and expiry.
@@ -204,6 +240,38 @@ impl BrowserOrthogonalSigner {
             return Err(error("intent binding"));
         }
         Ok(intent)
+    }
+    fn view(
+        &self,
+        agent: &str,
+        nonce: &str,
+        signature: Option<[u8; 64]>,
+    ) -> Result<(Vec<u8>, Vec<u8>)> {
+        let cert = &self.certificate;
+        let nonce = number(nonce)?;
+        if nonce == 0 || agent.is_empty() || agent.len() > 256 {
+            return Err(error("view bounds"));
+        }
+        cert.verify(
+            cert.issued_at_tick,
+            cert.session_epoch,
+            oasis7_proto::orthogonal_intent::SCOPE_PROJECTION_READ,
+            0,
+        )
+        .map_err(error)?;
+        encode_read(
+            ws::VIEW_PATH,
+            SessionViewRequest {
+                world_wire_id: cert.world_id,
+                actor_pubkey: cert.actor_id,
+                session_epoch: cert.session_epoch,
+                nonce: nonce.into(),
+                agent_id: agent.into(),
+            },
+            cert.session_pubkey,
+            signature,
+        )
+        .map_err(error)
     }
     fn control(
         &self,
@@ -313,7 +381,7 @@ mod tests {
             session_epoch: 0,
             issued_at_tick: 0,
             expires_at_tick: 1000,
-            allowed_scope_mask: 1,
+            allowed_scope_mask: 5,
             max_quota_spend: 10000,
             master_signature: [0; 64],
         };
@@ -321,6 +389,21 @@ mod tests {
         let bridge =
             BrowserOrthogonalSigner::new(&serde_json::to_string(&part).unwrap(), &cert.encode())
                 .unwrap();
+        let view = bridge
+            .view_signing_bytes("agent", "18446744073709551615")
+            .unwrap();
+        let query = bridge
+            .finish_view(
+                "agent",
+                "18446744073709551615",
+                &session.sign(&view).to_bytes(),
+            )
+            .unwrap();
+        let signed =
+            oasis7_client_api::orthogonal_control::decode_control::<SessionViewRequest>(&query)
+                .unwrap();
+        ws::verify_read_request(ws::VIEW_PATH, &signed).unwrap();
+        assert_eq!(signed.request.nonce.get(), u64::MAX);
         let action = json!({"action_id":"move","target_agent_id":"agent","actor_agent_id":null,"player_id":"p","public_key":null,"auth":null});
         let unsigned = bridge
             .prepare_intent("18446744073709551615", "1000", &action.to_string())

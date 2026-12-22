@@ -284,6 +284,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         let result = (|| {
             socket.set_nonblocking(false)?;
             let mut output = Timed {
+                head_deadline: None,
                 socket,
                 deadline: Instant::now() + self.get.timeout,
             };
@@ -296,6 +297,8 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                     &mut cors,
                     read::H1Slot::Plain(slot),
                     None,
+                    #[cfg(target_os = "linux")]
+                    &[],
                 )
             }) && !started
             {
@@ -315,14 +318,13 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         result.and(closed)
     }
     #[cfg(target_os = "linux")]
-    // dark: #8602 native ALPN dispatch precedes the production listener.
-    #[allow(dead_code, reason = "dark: #8602")]
+    #[cfg(test)]
     pub(crate) fn serve_h1_data(
         &self,
         traffic: read::tls13_input::native_owner::SlotTraffic<'_, '_>,
         authority: &str,
     ) -> Result<()> {
-        self.serve_h1_with_controls(traffic, authority, None)
+        self.serve_h1_with_controls(traffic, authority, None, &[])
     }
 
     #[cfg(target_os = "linux")]
@@ -331,11 +333,13 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         traffic: read::tls13_input::native_owner::SlotTraffic<'_, '_>,
         authority: &str,
         resume: Option<ControlHandler<'_>>,
+        assets: crate::browser::Assets<'_>,
     ) -> Result<()> {
         let (mut output, slot) = traffic.into_h1(authority)?;
         let mut started = false;
         let mut cors = CorsHeaders::default();
-        if let Err(status) = self.serve(&mut output, &mut started, &mut cors, slot, resume) {
+        if let Err(status) = self.serve(&mut output, &mut started, &mut cors, slot, resume, assets)
+        {
             if started {
                 return Err(status);
             }
@@ -351,10 +355,18 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         cors: &mut CorsHeaders<'origin>,
         admission: read::H1Slot<'_>,
         _handler: Option<ControlHandler<'_>>,
+        #[cfg(target_os = "linux")] assets: crate::browser::Assets<'_>,
     ) -> Result<()> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
         self.cleanup()?;
         let (head, mut authorities) = output.head(admission.slot(), &self.get.origins, cors)?;
+        #[cfg(target_os = "linux")]
+        if let read::BlobRoute::Browser(path) = head.route {
+            let asset = crate::browser::get(assets, path.path(), &head, cors.origin())?;
+            output.check_end()?;
+            *started = true;
+            return asset.send_h1(output).map_err(|_| 408_u16);
+        }
         #[cfg(target_os = "linux")]
         if head.route.is_control() {
             let deadline = *output.deadline_mut();

@@ -334,6 +334,9 @@ BUNDLE_NATIVE_BUILD_ARGS=(
   --bin oasis7_local_server
   --bin oasis7_chain_runtime
 )
+if [[ "$BUNDLE_PLATFORM_ID" == linux-x64 ]]; then
+  BUNDLE_NATIVE_BUILD_ARGS+=(-p oasis7_wasm_executor --features oasis7_wasm_executor/wasmtime --bin oasis7-wasm-worker)
+fi
 if [[ -n "$OPS_OUT_DIR" ]]; then
   BUNDLE_NATIVE_BUILD_ARGS+=(-p oasis7_ops_tools --bin oasis7_world_repair_rebuild
     --bin oasis7_governance_registry_import --bin oasis7_governance_registry_audit)
@@ -391,6 +394,10 @@ replace_file "$WEB_LAUNCHER_SRC" "$BUNDLE_BIN_DIR/$WEB_LAUNCHER_BIN_NAME"
 run rm -f -- "$BUNDLE_BIN_DIR/oasis7_viewer_live" "$BUNDLE_BIN_DIR/oasis7_viewer_live.exe"
 replace_file "$LOCAL_SERVER_SRC" "$BUNDLE_BIN_DIR/$LOCAL_SERVER_BIN_NAME"
 replace_file "$CHAIN_SRC" "$BUNDLE_BIN_DIR/$CHAIN_BIN_NAME"
+if [[ "$BUNDLE_PLATFORM_ID" == linux-x64 ]]; then
+  replace_file "$(dirname "$LOCAL_SERVER_SRC")/oasis7-wasm-worker" "$BUNDLE_BIN_DIR/oasis7-wasm-worker"
+  replace_file "$ROOT_DIR/scripts/provision-local-gateway.py" "$BUNDLE_BIN_DIR/provision-local-gateway.py"
+fi
 if [[ -n "$OPS_OUT_DIR" ]]; then
   replace_file "$WORLD_REPAIR_REBUILD_SRC" "$OPS_BIN_DIR/$WORLD_REPAIR_REBUILD_BIN_NAME"
   replace_file "$GOVERNANCE_REGISTRY_IMPORT_SRC" "$OPS_BIN_DIR/$GOVERNANCE_REGISTRY_IMPORT_BIN_NAME"
@@ -525,8 +532,16 @@ oasis7 Launcher Bundle
 
 Quick start:
 For an external world, load its authenticated World Service configuration.
-For a managed local world, load its private/viewer.env and set
-OASIS7_LOCAL_WORLD_DIR, OASIS7_LOCAL_NODE_CONFIG and OASIS7_LOCAL_NODE_ID.
+For a new managed Linux world use a verified bundle, Python 3.11+ and OpenSSL 3.
+  export OASIS7_LOCAL_WORLD_DIR=\$HOME/oasis7-local
+  export OASIS7_LOCAL_NODE_CONFIG=\$OASIS7_LOCAL_WORLD_DIR/gateway.json
+  export OASIS7_LOCAL_NODE_ID=local
+  python3 bin/provision-local-gateway.py --world-dir \$OASIS7_LOCAL_WORLD_DIR --world-id local --node-id local --worker bin/oasis7-wasm-worker --viewer-static-dir web
+Review local-ca.pem and import it in a dedicated browser profile before first launch.
+Keep that profile and origin https://127.0.0.1:4173/ for later launches.
+Do not rerun provisioning for an existing world or set external World Service credentials.
+When browser opening is disabled, open the private link in enroll.url within five minutes.
+An incomplete installation must be inspected and preserved. Never overwrite a WAL to retry.
 1) CLI launcher: ./run-game.sh
 2) Web launcher (headless JSON control plane): ./run-web-launcher.sh --listen-bind 0.0.0.0:5410
 3) Direct chain runtime: ./run-chain-runtime.sh

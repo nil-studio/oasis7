@@ -82,6 +82,15 @@ fn read_report(mut socket: TcpStream, page: &str) -> Option<String> {
         write!(socket,"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",page.len()).unwrap();
         return None;
     }
+    if let Some(hex) = head
+        .strip_prefix("GET /result?")
+        .and_then(|s| s.split_once(' ').map(|pair| pair.0))
+    {
+        socket
+            .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        return Some(String::from_utf8(hex::decode(hex).unwrap()).unwrap());
+    }
     assert!(head.starts_with("POST /result HTTP/1.1\r\n"), "{head}");
     let length: usize = head
         .lines()
@@ -215,7 +224,7 @@ fn chromium_roundtrip(data: Vec<u8>, signer: SigningKey, key: String, binary: st
         Duration::from_secs(8),
     )
     .unwrap();
-    let (mut browser, mut chrome, profile, _) = browser_setup(binary, &gateway);
+    let (mut browser, mut chrome, profile) = browser_setup(binary, &gateway);
     let endpoint = NativeDataListener::new(gateway, &http, &profile, &authority).unwrap();
     let baseline = f.budget.used();
     let (signed, original) = carrier(&f, &data);
@@ -385,12 +394,7 @@ run().catch(String).then(body=>fetch("/result",{method:"POST",body:String(body)}
 fn browser_setup(
     binary: std::ffi::OsString,
     gateway: &TcpListener,
-) -> (
-    Browser,
-    Command,
-    RingTls13ServerProfile,
-    bounded_rustls::ServerConfig,
-) {
+) -> (Browser, Command, RingTls13ServerProfile) {
     let dir = std::env::temp_dir().join(format!(
         "oasis7-browser-{}-{}",
         std::process::id(),
@@ -451,14 +455,6 @@ fn browser_setup(
     let cert =
         bounded_rustls::pki_types::CertificateDer::from(fs::read(dir.join("cert.der")).unwrap());
     let private = PrivateKeyDer::try_from(private).unwrap();
-    let mut page =
-        bounded_rustls::ServerConfig::builder_with_provider(Arc::new(default_provider()))
-            .with_protocol_versions(&[&bounded_rustls::version::TLS13])
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(vec![cert.clone()], private.clone_key())
-            .unwrap();
-    page.alpn_protocols = vec![b"http/1.1".to_vec()];
     let profile = RingTls13ServerProfile::new(vec![cert], private, vec![b"h2".to_vec()]).unwrap();
     let mut chrome = Command::new("python3");
     chrome
@@ -476,69 +472,7 @@ fn browser_setup(
         ])
         .arg(format!("--user-data-dir={}", dir.join("profile").display()))
         .arg(format!("--ignore-certificate-errors-spki-list={pin}"));
-    (browser, chrome, profile, page)
-}
-
-// The fixture serves only the initial HTML over one disposable H1/TLS
-// connection. Every fetch on that exact HTTPS origin then goes straight
-// to the real H2-only gateway. No proxy can alter Origin, ALPN or length.
-fn bootstrap_page(
-    gateway: &TcpListener,
-    config: bounded_rustls::ServerConfig,
-    page: &str,
-    deadline: Instant,
-) {
-    let config = Arc::new(config);
-    // Chromium can drop a speculative navigation socket before sending
-    // HTTP. Only the first real page request consumes the bootstrap.
-    'navigation: loop {
-        let mut socket = loop {
-            assert!(Instant::now() < deadline, "waiting for browser navigation");
-            match gateway.accept() {
-                Ok((socket, _)) => break socket,
-                Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(2))
-                }
-                Err(err) => panic!("{err}"),
-            }
-        };
-        socket.set_nonblocking(false).unwrap();
-        socket
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        socket
-            .set_write_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        let mut server = bounded_rustls::ServerConnection::new(config.clone()).unwrap();
-        let mut tls = bounded_rustls::Stream::new(&mut server, &mut socket);
-        let mut header = Vec::new();
-        while !header.ends_with(b"\r\n\r\n") {
-            assert!(header.len() < 16384);
-            let mut byte = [0];
-            match tls.read_exact(&mut byte) {
-                Ok(()) => {}
-                Err(err)
-                    if header.is_empty()
-                        && matches!(
-                            err.kind(),
-                            io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
-                        ) =>
-                {
-                    continue 'navigation;
-                }
-                Err(err) => panic!("navigation failed: {err}"),
-            }
-            header.push(byte[0]);
-        }
-        assert!(header.starts_with(b"GET / HTTP/1.1\r\n"));
-        write!(tls, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",page.len()).unwrap();
-        tls.flush().unwrap();
-        server.send_close_notify();
-        while server.wants_write() {
-            assert_ne!(server.write_tls(&mut socket).unwrap(), 0);
-        }
-        return;
-    }
+    (browser, chrome, profile)
 }
 
 #[test]
@@ -600,11 +534,14 @@ fn signed_same_origin_h2_controls() {
             .join("../oasis7_viewer/software_safe_src/orthogonal_browser_control.js"),
     )
     .unwrap();
-    let page = r#"<!doctype html><link rel=icon href=data:,><script type=module>
-CLIENT
+    let page = br#"<!doctype html><link rel=icon href=data:,><link rel=stylesheet href="/ui.css"><script type=module src="/main.js"></script>"#;
+    let script = r#"import {createBrowserControlOperation} from "/control.js";
 const {reply,original,cert}=ARGS;
 async function run() {
  const op=createBrowserControlOperation(location.origin,12000);
+ const wasm=await fetch("/browser-game-client/probe.wasm");
+ if(wasm.headers.get("content-type")!=="application/wasm" || (await wasm.arrayBuffer()).byteLength!==262145) throw Error("wasm asset");
+ if(getComputedStyle(document.documentElement).getPropertyValue("--served")!=="yes") throw Error("css asset");
  const signed=await op.call("authority",new Uint8Array(original));
  try {
    await op.call("delegate",new Uint8Array(cert));
@@ -624,13 +561,25 @@ async function run() {
    timing[0].responseStatus!==200 || timing[1].responseStatus!==429) throw Error("unexpected control timing "+JSON.stringify(timing));
  return new TextDecoder().decode(signed);
 }
-run().catch(String).then(body=>fetch(reply,{method:"POST",mode:"no-cors",body}));
-</script>"#.replace("CLIENT",&client).replace("ARGS",&args.to_string());
-    let (mut browser, mut chrome, profile, bootstrap) = browser_setup(binary, &gateway);
+// Report through top-level navigation. Keep production connect-src intact.
+run().catch(String).then(body=>location.assign(reply+"?"+Array.from(new TextEncoder().encode(body),b=>b.toString(16).padStart(2,"0")).join("")));
+"#.replace("ARGS",&args.to_string());
+    let (mut browser, mut chrome, profile) = browser_setup(binary, &gateway);
+    let wasm = vec![0u8; 262145];
+    let assets: crate::browser::Assets<'_> = &[
+        ("/", page),
+        ("/main.js", script.as_bytes()),
+        ("/control.js", client.as_bytes()),
+        ("/ui.css", b":root{--served:yes}"),
+        ("/browser-game-client/probe.wasm", &wasm),
+    ];
+    let endpoint = NativeDataListener::new(gateway, &http, &profile, &authority)
+        .unwrap()
+        .with_browser(assets)
+        .unwrap();
     browser.1 = Some(chrome.arg(&origin).spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(20);
-    bootstrap_page(&gateway, bootstrap, &page, deadline);
-    let endpoint = NativeDataListener::new(gateway, &http, &profile, &authority).unwrap();
+
     let baseline = f.budget.used();
     let calls = std::sync::atomic::AtomicUsize::new(0);
     let handle = |control: NativeControl<'_>, body: &mut [u8]| {
@@ -661,39 +610,34 @@ run().catch(String).then(body=>fetch(reply,{method:"POST",mode:"no-cors",body}))
             _ => panic!("unexpected browser control"),
         }
     };
-    // A speculative browser connection may stay idle throughout the test.
-    // Service sockets independently, still subject to shared admission.
-    let report = std::thread::scope(|workers| {
-        loop {
-            assert!(
-                Instant::now() < deadline,
-                "Chromium timeout after {calls:?} controls"
-            );
-            if let Ok((socket, _)) = results.accept() {
-                let report = read_report(socket, "").unwrap();
-                drop(browser);
-                break report;
-            }
-            match endpoint.accept() {
-                Ok(Some(connection)) => {
-                    workers.spawn(move || {
-                        let mut dispatched = false;
-                        let outcome = connection.serve_with_controls(|req, body| {
-                            dispatched = true;
-                            handle(req, body)
-                        });
-                        if dispatched {
-                            outcome.unwrap();
-                        }
-                    });
-                }
-                Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(2))
-                }
-                _ => panic!("unexpected control admission failure"),
-            }
+    // Match the local writer: one sequential dispatch, including speculative sockets.
+    let report = loop {
+        assert!(
+            Instant::now() < deadline,
+            "Chromium timeout after {calls:?} controls"
+        );
+        if let Ok((socket, _)) = results.accept() {
+            let report = read_report(socket, "").unwrap();
+            drop(browser);
+            break report;
         }
-    });
+        match endpoint.accept() {
+            Ok(Some(connection)) => {
+                let mut dispatched = false;
+                let outcome = connection.serve_with_controls(|req, body| {
+                    dispatched = true;
+                    handle(req, body)
+                });
+                if dispatched {
+                    outcome.unwrap();
+                }
+            }
+            Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(2))
+            }
+            _ => panic!("unexpected control admission failure"),
+        }
+    };
     assert_eq!(calls.into_inner(), 2, "{report}");
     verify_response(&expected, report.as_bytes())
         .unwrap_or_else(|err| panic!("{err}: {report}"))

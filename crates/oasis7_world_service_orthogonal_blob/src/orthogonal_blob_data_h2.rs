@@ -27,7 +27,7 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
         syntax: &PaidHeaderSyntax,
         authority: &str,
     ) -> Result<()> {
-        self.serve_h2_with_controls(traffic, syntax, authority, None)
+        self.serve_h2_with_controls(traffic, syntax, authority, None, &[])
     }
 
     pub(super) fn serve_h2_with_controls(
@@ -36,6 +36,7 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
         syntax: &PaidHeaderSyntax,
         authority: &str,
         handler: Option<ControlHandler<'_>>,
+        assets: crate::browser::Assets<'_>,
     ) -> Result<()> {
         self.cleanup()?;
         let (headers, staged) = traffic
@@ -43,6 +44,16 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             .and_then(|opening| opening.first_request_head(syntax, authority, &self.get.origins))
             .map_err(transport)?;
         let (_, head, payloads) = staged.request?;
+        if let read::BlobRoute::Browser(path) = head.route {
+            let asset = match crate::browser::get(assets, path.path(), &head, staged.origin) {
+                Ok(asset) => asset,
+                Err(status) => return headers.reject_control(status).map_err(transport),
+            };
+            return headers
+                .receive_body(syntax, 0, |_| Err(io::ErrorKind::InvalidData.into()))
+                .and_then(|completed| completed.finish_browser(asset))
+                .map_err(transport);
+        }
         if head.route.is_control() {
             let Some(handler) = handler else {
                 return headers.reject_control(404).map_err(transport);
@@ -89,7 +100,8 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
                     read::get_request(head, payloads)?;
                 }
                 read::BlobRoute::Presign | read::BlobRoute::Upload => preflight(&head)?,
-                read::BlobRoute::Other
+                read::BlobRoute::Browser(_)
+                | read::BlobRoute::Other
                 | read::BlobRoute::Resume
                 | read::BlobRoute::Intent
                 | read::BlobRoute::Register

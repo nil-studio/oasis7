@@ -16,23 +16,56 @@ use std::{
 enum Response<'a> {
     Storage(Option<&'a str>),
     Control,
+    Browser(&'static str),
 }
 
-fn json_headers(out: &mut [u8], response: Response<'_>, length: usize) -> io::Result<usize> {
+// Literal fields without indexing. Every name and value is compiled in,
+// independent of the request path and the contents of the page.
+fn browser_headers(out: &mut [u8], mime: &str, length: usize) -> io::Result<usize> {
+    let mut block = io::Cursor::new(out);
+    block.write_all(b"\x88\x0f\x0d")?;
+    block.write_all(&[length.ilog10() as u8 + 1])?;
+    write!(block, "{length}")?;
+    for &(name, value) in std::iter::once(&("content-type", mime)).chain(crate::browser::POLICY) {
+        if name.len() >= 127 || value.len() >= 255 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        block.write_all(&[0, name.len() as u8])?;
+        block.write_all(name.as_bytes())?;
+        let len = value.len() as u8;
+        if len >= 127 {
+            block.write_all(&[127, len - 127])?;
+        } else {
+            block.write_all(&[len])?;
+        }
+        block.write_all(value.as_bytes())?;
+    }
+    Ok(block.position() as usize)
+}
+
+fn response_headers(out: &mut [u8], response: Response<'_>, length: usize) -> io::Result<usize> {
     let maximum = match response {
         Response::Storage(_) => MAX_DATA_REPLY,
         Response::Control => MAX_RESPONSE_BYTES,
+        Response::Browser(_) => crate::browser::MAX_BYTES,
     };
     if !(1..=maximum).contains(&length) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
+
+    let origin = match response {
+        Response::Storage(origin) => Some(origin),
+        Response::Control => None,
+        Response::Browser(mime) => return browser_headers(out, mime, length),
+    };
     let mut block = io::Cursor::new(out);
     block.write_all(b"\x88\x0f\x10\x10application/json\x0f\x0d")?;
     block.write_all(&[length.ilog10() as u8 + 1])?;
     write!(&mut block, "{length}")?;
-    match response {
-        Response::Storage(origin) => cors(&mut block, origin)?,
-        Response::Control => block.write_all(NO_STORE)?,
+    if let Some(origin) = origin {
+        cors(&mut block, origin)?;
+    } else {
+        block.write_all(NO_STORE)?;
     }
     Ok(block.position() as usize)
 }
@@ -75,7 +108,8 @@ fn preflight_headers(out: &mut [u8], origin: Option<&str>, route: BlobRoute) -> 
             "POST",
             "Content-Type, X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate, X-Oasis7-Upload-Token",
         ),
-        BlobRoute::Other
+        BlobRoute::Browser(_)
+        | BlobRoute::Other
         | BlobRoute::Resume
         | BlobRoute::Intent
         | BlobRoute::Register
@@ -213,12 +247,16 @@ impl CompletedBody<'_, '_> {
         self.finish_response(Response::Control, body)
     }
 
+    pub(crate) fn finish_browser(self, asset: crate::browser::Asset<'_>) -> io::Result<()> {
+        self.finish_response(Response::Browser(asset.mime), asset.body)
+    }
+
     fn finish_response(mut self, response: Response<'_>, mut body: &[u8]) -> io::Result<()> {
         let invalid = io::ErrorKind::InvalidData;
         let stream = NonZeroU32::new(self.headers.stream).ok_or(invalid)?;
         self = self.poll_reply(Until::BufferedDrained)?;
         let mut block = [0; 576];
-        let length = json_headers(&mut block, response, body.len())?;
+        let length = response_headers(&mut block, response, body.len())?;
         let header = encode_response_head(stream, length, false).map_err(|_| invalid)?;
         self.headers.opening.traffic = self
             .headers
@@ -266,7 +304,7 @@ fn bounded_json_headers_use_hpack_lengths_and_refuse_invalid_metadata() {
         (255, &[127, 128, 1]),
         (512, &[127, 129, 3]),
     ] {
-        let used = json_headers(
+        let used = response_headers(
             &mut buffer,
             Response::Storage(Some(&"a".repeat(n))),
             MAX_DATA_REPLY,
@@ -275,9 +313,9 @@ fn bounded_json_headers_use_hpack_lengths_and_refuse_invalid_metadata() {
         let start = used - 9 - n - bytes.len();
         assert_eq!(&buffer[start..start + bytes.len()], bytes);
     }
-    assert!(json_headers(&mut buffer, Response::Storage(None), MAX_DATA_REPLY + 1).is_err());
-    assert!(json_headers(&mut buffer, Response::Storage(Some("bad\r\n")), 1).is_err());
-    assert!(json_headers(&mut buffer, Response::Storage(Some(&"a".repeat(513))), 1).is_err());
+    assert!(response_headers(&mut buffer, Response::Storage(None), MAX_DATA_REPLY + 1).is_err());
+    assert!(response_headers(&mut buffer, Response::Storage(Some("bad\r\n")), 1).is_err());
+    assert!(response_headers(&mut buffer, Response::Storage(Some(&"a".repeat(513))), 1).is_err());
 }
 
 #[path = "orthogonal_blob_native_h2_download.rs"]

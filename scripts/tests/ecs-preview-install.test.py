@@ -152,7 +152,7 @@ class SignedVerifierTests(unittest.TestCase):
             child = process / "exe"
             child.write_bytes(executable.read_bytes())
             with patch.object(self.verifier, "descendants", return_value={1, 2, 3}):
-                for profile in (b"--profile=local", b"--profile=viewer-bridge"):
+                for profile in (b"--profile=local", b"--profile=node"):
                     (process / "cmdline").write_bytes(b"local-server\0" + profile + b"\0")
                     with self.assertRaisesRegex(ValueError, "Viewer profile child"):
                         self.verifier.verify_viewer_child(root, 1, proc)

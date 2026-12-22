@@ -1,0 +1,41 @@
+:root {
+  color-scheme: dark;
+  font: 16px/1.6 system-ui, sans-serif;
+  color: #e9f2ef;
+  background: #0c181e;
+}
+body { max-width: 62rem; margin: auto; padding: 0 clamp(1rem, 4vw, 3rem) 3rem; }
+header { display: flex; align-items: center; gap: 1rem; padding-block: 2rem; }
+strong { letter-spacing: .11em; font-size: 1.3rem; }
+strong span { color: #f8b775; }
+small { margin-left: auto; max-width: 45%; color: #9ec8c1; text-align: right; }
+main { display: grid; grid-template-columns: 2fr 3fr; gap: 1rem; }
+section { padding: clamp(1rem, 3vw, 2rem); background: #13242b; border: 1px solid #294047; border-radius: 1rem; min-width: 0; }
+.site { padding: 0; overflow: hidden; }
+svg { display: block; width: 100%; color: #13242b; background: #977365; }
+.site p { margin: .75rem 1.5rem 0; }
+h1, h2 { margin: 0; font-size: 1.25rem; line-height: 1.5; }
+h1, small, dd { overflow-wrap: anywhere; }
+h1 { margin: 0 1.5rem 1.5rem; }
+p, dt, footer { color: #abc0c6; font-size: .93rem; }
+dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+dl div { padding: .75rem; background: #0c181e; border-radius: .5rem; }
+dd { margin: 0; font: 1.4rem/1.4 ui-monospace, monospace; color: #8de0c3; }
+.actions { grid-column: 1 / -1; }
+.controls { display: flex; gap: .75rem; flex-wrap: wrap; }
+button {
+  cursor: pointer; padding: .65rem 1.15rem; font: inherit; font-weight: 600;
+  border-radius: .5rem; border: 1px solid #527580; background: transparent; color: inherit;
+}
+#delegate, #intent { border-color: transparent; background: #f8b775; color: #172026; }
+button:enabled:hover { border-color: #e9f2ef; filter: brightness(1.15); }
+button:focus-visible { outline: 3px solid #8de0c3; outline-offset: 2px; }
+button:disabled { cursor: default; opacity: .45; }
+output { display: block; margin-top: 1rem; color: #8de0c3; }
+output[data-error] { color: #ffb290; }
+footer { padding-top: 1.5rem; }
+@media (max-width: 42rem) {
+  main { grid-template-columns: 100%; }
+  svg { max-height: 10rem; object-fit: cover; }
+  button { flex: 1 1 11rem; }
+}
