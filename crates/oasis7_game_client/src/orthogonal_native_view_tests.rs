@@ -89,6 +89,9 @@ enum ViewReply {
     Tampered,
     OtherOriginal,
     Expired,
+    WrongCertificate,
+    OverQuota,
+    Inactive,
     Rejected,
     Oversized,
 }
@@ -148,6 +151,20 @@ fn serve_view(
             },
             simulation_tick: 27.into(),
             root_digest: [5; 32],
+            authority: oasis7_client_api::orthogonal_response::SessionAuthority {
+                active: !matches!(reply, ViewReply::Inactive),
+                active_session_epoch: certificate.session_epoch,
+                session_pubkey: certificate.session_pubkey,
+                certificate_digest: if matches!(reply, ViewReply::WrongCertificate) {
+                    [3; 32]
+                } else {
+                    *blake3::hash(&certificate.encode()).as_bytes()
+                },
+                allowed_scope_mask: certificate.allowed_scope_mask.into(),
+                cumulative_quota_spend: u64::from(matches!(reply, ViewReply::OverQuota)).into(),
+                max_quota_spend: certificate.max_quota_spend.into(),
+            },
+            last_committed_seq: None,
             electricity: ResourceDecimalI64V1(-3),
             data: ResourceDecimalI64V1(i64::MAX),
         };
@@ -199,6 +216,9 @@ fn native_view_accepts_only_the_exact_trusted_session_reply() {
         ViewReply::Tampered,
         ViewReply::OtherOriginal,
         ViewReply::Expired,
+        ViewReply::WrongCertificate,
+        ViewReply::OverQuota,
+        ViewReply::Inactive,
         ViewReply::Rejected,
         ViewReply::Oversized,
     ] {

@@ -132,13 +132,13 @@ World::step 不等待 HTTP 或模型。已提交的生产、转运和确定性 W
 
 | 客户端职责 | 输入/约束 | 输出、错误与唯一主责 |
 | --- | --- | --- |
-| 发现/授权观察 | 世界/Agent/主体/实际版本与 scope | 免写锁受权任务目标正文、实际授权目录（含 `world_quote` 权威内置工厂/配方 ID）与投影、截断/新鲜度；区分工具支持、世界规则与当前对象授权，目录不代替最终 admission |
-| 延迟写 Context 与生命周期 | 当前 owner/executor fence、稳定原 operation、预期观察基线 | 同切点、最多 16-tick 有效期、已验证服务关联；观察基线发生影响意图漂移时返回 `replan_required`；跨进程空过期旧 slot 由客户端有界自动收口，存在未决写原件严格阻断 |
-| 查询与报价 | 当前 Context、业务选择、预期 base | 由服务端重用真实准入生成规范计划；报价不预留、不扣费、不保证稍后通过 |
-| 提交行动/终结 | 稳定原请求及当前授权；同 Context/操作种类只保留原内容 | 受理/待决/权威终态的既有语义；同键异内容冲突，不生成替代操作 |
-| 有界等待与查原结果 | `1..=16` ticks 等待参数或原请求身份、当前读取资格 | `wait` 复用签名只读读取并受单调用预算、总超时、内部读取次数硬上限、递增退避与 Fence/Stop 控制中断双重约束，世界未推进时诚实返回起始/当前 `logical_tick` 与 `reached: false`；原结果查询断连或无权时保持未知，不返回旧缓存冒充当前授权 |
+| 发现/授权观察 | 世界/Agent/主体/实际版本与 scope | 免写锁受权任务目标正文、实际授权目录（统一涵盖 `world_quote` 首期内置与首产物后 `mining_power_progression` 采矿/发电目录，并显式标注各工厂/配方是否支持内置报价及解锁前置）、站点 `SiteFragmentEnvironment` 区块/派生 3D 坐标与矿脉信息、个人 `energy_loop` 自循环投影、截断/新鲜度；区分工具支持、世界规则与当前对象授权，目录不代替最终 admission |
+| 延迟写 Context 与生命周期 | 当前 owner/executor fence、稳定原 operation、预期观察基线 | 同切点、最多 16-tick 有效期、已验证服务关联；观察基线发生影响意图漂移时返回 `replan_required`；跨进程空过期及已终态 `Rejected` 旧 slot 由客户端按租期/fence 规则有界收口，存在未决写原件严格阻断 |
+| 查询与报价 | 当前 Context、业务选择、预期 base | 建厂报价与排产报价统一支持 `builtin_or_progression` 全目录，并对缺对象委托授权等前置未满足情形对称返回带签名结构化 `Denied`（`TaskFactoryQuoteResponseV1` / `TaskRecipeQuoteResponseV1`，`no_action_submitted: true`，不暴露他人私有对象存在性）；报价不预留、不扣费、不保证稍后通过 |
+| 提交行动/终结 | 稳定原请求及当前授权；同 Context/操作种类只保留原内容 | 受理/待决/权威终态的既有语义；`Rejected` 终态可在保持原 `WorldServiceErrorKind` 兼容前提下附带可选、固定粗粒度防 Oracle `rejection_code`（如缺委托、账本无权、缺料/缺电、路线不可用），同键异内容冲突，不生成替代操作 |
+| 有界等待与查原结果 | `1..=16` ticks 等待参数或原请求身份、当前读取资格 | `wait` 复用签名只读读取并按请求 tick 数线性有界缩放单次超时（如 `clamp(30s, 120s)`，适配公网 BFT 出块节奏），受内部读取次数硬上限、递增退避与 Fence/Stop 控制中断双重约束，世界未推进时诚实返回起始/当前 `logical_tick` 与 `reached: false`；原结果查询断连或无权时保持未知，不返回旧缓存冒充当前授权 |
 
-**共同业务工具语义同源与显式入口子集：** CLI、Broker 白名单与模型 `NativeTaskTool` 在 `oasis7_game_client` 共享共同业务能力（观察、行业、能力、建厂报价/建厂、排产报价/排产/紧急排产、移动、转运、世界规则、有界等待、放弃）的稳定工具 ID、参数类型、校验规则与结果语义；不强求所有入口命令集合机械 1:1 等价——CLI 额外提供面向外部 Agent 自有角色的**零干预自主入场与自设目标更新入口**（仅消费受信 HTTPS 入口 URL 与本地专属 `0700` 状态目录，自动生成本地 `0600` 机器封装密钥及分离的 `Identity/Owner/Executor` 金库，无需人工 `plan.json` 或交互 `stdin` 口令），并保留 `describe`、`lookup`、`recover`、人类本机受控 `cold-entry`、`world-rule-key` 等诊断与管理入口；面向人类委托资源的 `broker-call` 与模型工具仍严格排除一切 `self-entry`、`cold-entry` 及人类 owner 控制命令，按各自安全边界显式声明实际暴露子集。契约测试须同时核验共同能力零漂移、`capabilities` 声明与各入口实际可执行分支双向对应、显式差异清单及受托资源零提权负例。
+**共同业务工具语义同源与显式入口子集：** CLI、Broker 白名单与模型 `NativeTaskTool` 在 `oasis7_game_client` 共享共同业务能力（观察、行业、能力、建厂报价/建厂、排产报价/排产/紧急排产、移动、转运、世界规则、有界等待、放弃）的稳定工具 ID、参数类型、校验规则与结果语义；不强求所有入口命令集合机械 1:1 等价——CLI 额外提供面向外部 Agent 自有角色的**零干预自主入场、自设目标、开局资格/拓荒地块查询与自有 Owner 显式自签委托入口**（仅消费受信 HTTPS 入口 URL 与本地专属 `0700` 状态目录，自动生成本地 `0600` 机器封装密钥及分离的 `Identity/Owner/Executor` 金库，透传规范 `starter_oc` / `ordinary_starter` 阻塞原因与多生态位地块信息，并允许自有 `Owner` 为自身 `Executor` 按精确对象与额度上限签发标准委托及领取公开拓荒地块，不做隐藏授权的黑盒代玩宏），并保留 `describe`、`lookup`、`recover`、人类本机受控 `cold-entry`、`world-rule-key` 等诊断与管理入口；面向人类委托资源的 `broker-call` 与模型工具仍严格排除一切 `self-entry`、`self-grant`、`cold-entry` 及人类 owner 控制命令，按各自安全边界显式声明实际暴露子集。契约测试须同时核验共同能力零漂移、`capabilities` 声明与各入口实际可执行分支双向对应、显式差异清单及受托资源零提权负例。
 
 SDK 统一严格编码、签名、世界/主体/服务绑定验证、有限响应解析、错误分类和有界 transport retry。模型失败重试属于 Harness；游戏操作与单 Agent 跨进程生命周期恢复属于 SDK；Broker 仅负责受限参数转发与工具请求预算扣减，CLI 仅负责参数解析与格式化输出；资源准入与业务重试条件属于 Runtime。不得在 CLI、Broker、Harness 与服务端分别建立重复的结果或恢复状态机。
 

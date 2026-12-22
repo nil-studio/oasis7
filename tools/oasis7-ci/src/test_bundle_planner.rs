@@ -267,6 +267,12 @@ fn partition_v2(
 
     let sliced_counts: BTreeMap<String, usize> =
         buckets.iter().map(|(k, v)| (k.clone(), v.len())).collect();
+    let mut unsplit_binary_owner: BTreeMap<String, String> = BTreeMap::new();
+    for it in &pinned_items {
+        if !split_lanes.contains_key(&it.binary) {
+            unsplit_binary_owner.insert(it.binary.clone(), pinned_owner.clone());
+        }
+    }
     buckets.get_mut(&pinned_owner).unwrap().extend(pinned_items);
 
     for (w, it) in lpt_items {
@@ -276,6 +282,14 @@ fn partition_v2(
                 "ordinary execution item '{}' has no eligible environment lane",
                 it.binary
             ));
+        }
+        if !split_lanes.contains_key(&it.binary)
+            && let Some(existing_owner) = unsplit_binary_owner.get(&it.binary)
+            && elig.contains(existing_owner)
+        {
+            buckets.get_mut(existing_owner).unwrap().push(it);
+            *loads.get_mut(existing_owner).unwrap() += w;
+            continue;
         }
         let floor = elig.iter().map(|o| loads[o]).min().unwrap_or(0);
         let tied: Vec<&String> = if costs.is_some() {
@@ -300,6 +314,9 @@ fn partition_v2(
                 .unwrap()
                 .clone()
         };
+        if !split_lanes.contains_key(&it.binary) {
+            unsplit_binary_owner.insert(it.binary.clone(), target_owner.clone());
+        }
         buckets.get_mut(&target_owner).unwrap().push(it);
         *loads.get_mut(&target_owner).unwrap() += w;
     }
@@ -738,4 +755,104 @@ fn project_to_runnable_entries(
         });
     }
     Ok(entries)
+}
+
+#[cfg(test)]
+mod unsplit_colocation_tests {
+    use super::*;
+    use crate::json_lite::parse_json_strict;
+    use crate::test_bundle_delivery::compute_delivery_layout;
+    use crate::test_bundle_partition::ParsedBundle;
+
+    #[test]
+    fn universal_v2_colocates_unsplit_supplement_runtime_with_exclusive_cases() {
+        let plan_val = parse_json_strict(
+            r#"{
+              "ordinary_artifact_partition_version": 2,
+              "ordinary_artifact_delivery_version": 2,
+              "ordinary_universal_sharding_version": 1,
+              "ordinary_partitions": ["controls", "native-0", "native-1", "native-2", "native-3"]
+            }"#,
+        )
+        .unwrap();
+        let pol_val = parse_json_strict(
+            r#"{
+              "primary_runtime_target": {
+                "package": "core_engine",
+                "target": "core_engine",
+                "target_kind": "lib",
+                "variant": "required"
+              },
+              "splittable_packages": ["core_engine"],
+              "exclusive_cases": {
+                "core_engine": ["engine::tests::excl_a", "engine::tests::excl_b", "engine::tests::excl_c"]
+              }
+            }"#,
+        )
+        .unwrap();
+        let mf_val = parse_json_strict(
+            r#"{
+              "schema_version": 2,
+              "scope": "ordinary",
+              "selection": {"suite": "ordinary"},
+              "source_sha": "1111111111111111111111111111111111111111",
+              "tested_sha": "1111111111111111111111111111111111111111",
+              "producer_run_id": "99",
+              "producer_attempt": "1",
+              "included_binaries": ["core_engine_lib", "required-full-fast-0-core_engine_lib"],
+              "libraries": {},
+              "resources": {},
+              "binaries": {
+                "core_engine_lib": {
+                  "package": "core_engine",
+                  "target": "core_engine",
+                  "target_kind": ["lib"],
+                  "variant": "required",
+                  "ordinary": true,
+                  "test": true,
+                  "path": "bin/core_engine_lib",
+                  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                  "cwd": ".",
+                  "tests": [
+                    "engine::tests::c1", "engine::tests::c2", "engine::tests::c3", "engine::tests::c4",
+                    "engine::tests::excl_a", "engine::tests::excl_b", "engine::tests::excl_c"
+                  ],
+                  "ignored_tests": []
+                },
+                "required-full-fast-0-core_engine_lib": {
+                  "package": "core_engine",
+                  "target": "core_engine",
+                  "target_kind": ["lib"],
+                  "variant": "required-full-fast-0",
+                  "ordinary": true,
+                  "test": true,
+                  "path": "bin/required-full-fast-0-core_engine_lib",
+                  "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+                  "cwd": ".",
+                  "tests": [
+                    "engine::tests::excl_a", "engine::tests::excl_b", "engine::tests::excl_c",
+                    "engine::tests::supp_only"
+                  ],
+                  "ignored_tests": []
+                }
+              }
+            }"#,
+        )
+        .unwrap();
+
+        let plan_obj = plan_val.as_object().unwrap();
+        let policy = TestBundlePolicy::from_json(pol_val.as_object().unwrap()).unwrap();
+        let bundle = ParsedBundle::from_manifest(mf_val.as_object().unwrap().clone()).unwrap();
+        let layout = compute_delivery_layout(&bundle, Some(plan_obj), &policy, false).unwrap();
+        assert_eq!(layout.layout["common"], vec!["core_engine_lib".to_string()]);
+        let owners_with_supp = ["native-0", "native-1", "native-2", "native-3"]
+            .into_iter()
+            .filter(|lane| {
+                layout.layout[*lane]
+                    .iter()
+                    .any(|b| b == "required-full-fast-0-core_engine_lib")
+            })
+            .count();
+        assert_eq!(owners_with_supp, 1);
+    }
 }

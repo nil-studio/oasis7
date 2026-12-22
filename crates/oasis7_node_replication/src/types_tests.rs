@@ -252,3 +252,53 @@ fn autonat_public_without_reachability_hint_still_recommends_public_entry() {
         NodeUserMode::PublicEntry
     );
 }
+
+#[test]
+fn string_enum_codecs_trim_case_and_preserve_canonical_error_messages() {
+    assert_eq!(
+        "  PUBLIC_ENTRY ".parse::<NodeUserMode>().unwrap(),
+        NodeUserMode::PublicEntry
+    );
+    assert_eq!(NodeUserMode::AutoJoin.to_string(), "auto_join");
+    assert_eq!(
+        "invalid".parse::<NodeUserMode>().unwrap_err(),
+        "p2p user mode must be one of: auto_join, private_safe, public_entry"
+    );
+
+    assert_eq!(
+        " Viable ".parse::<NodeHolePunchViability>().unwrap(),
+        NodeHolePunchViability::Viable
+    );
+    assert_eq!(
+        " Public ".parse::<NodeAutoNatStatus>().unwrap(),
+        NodeAutoNatStatus::Public
+    );
+    assert_eq!(
+        " Unreachable "
+            .parse::<NodePublicPortReachability>()
+            .unwrap(),
+        NodePublicPortReachability::Unreachable
+    );
+    assert_eq!(
+        " Sequencer ".parse::<NodeRole>().unwrap(),
+        NodeRole::Sequencer
+    );
+}
+
+#[test]
+fn node_config_trims_ids_and_deduplicates_gossip_peers() {
+    let config = NodeConfig::new("  node-a  ", "  world-a  ", NodeRole::Storage)
+        .expect("trimmed node config");
+    assert_eq!(config.node_id, "node-a");
+    assert_eq!(config.player_id, "node-a");
+    assert_eq!(config.world_id, "world-a");
+    assert_eq!(config.pos_config.validators[0].validator_id, "node-a");
+
+    let bind: SocketAddr = "127.0.0.1:19000".parse().unwrap();
+    let p1: SocketAddr = "127.0.0.1:19001".parse().unwrap();
+    let p2: SocketAddr = "127.0.0.1:19002".parse().unwrap();
+    let config = config
+        .with_gossip(bind, vec![p2, p1, p2])
+        .expect("deduplicated gossip config");
+    assert_eq!(config.gossip.unwrap().peers, vec![p1, p2]);
+}

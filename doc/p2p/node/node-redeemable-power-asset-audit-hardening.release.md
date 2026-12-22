@@ -40,7 +40,7 @@
 - 资产闭环与签名/审计：
   - `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime reward_asset_ -- --nocapture`
 - reward runtime 参数与报表单测：
-  - `env -u RUSTC_WRAPPER cargo test -p oasis7_viewer_runtime --bin oasis7_viewer_live -- --nocapture`
+  - `env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib reward_runtime_worker -- --nocapture`
 - 编译检查：
   - `env -u RUSTC_WRAPPER cargo check -p oasis7_runtime`
 

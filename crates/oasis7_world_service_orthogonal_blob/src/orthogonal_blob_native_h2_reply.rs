@@ -1,9 +1,11 @@
 //! Terminal storage response for one fully received request.
 use super::super::super::h2_preface::Until;
-use super::{CompletedBody, ControlFrame, DataFrameHeader, SendWindow, stream_id};
+use super::{CompletedBody, ControlFrame, DataFrameHeader, FirstHeaders, SendWindow, stream_id};
 use crate::orthogonal_blob_read_http::BlobRoute;
 use bounded_h2::unbuffered::encode_response_head;
-use oasis7_client_api::orthogonal_blob_upload::MAX_DATA_REPLY;
+use oasis7_client_api::{
+    orthogonal_blob_upload::MAX_DATA_REPLY, orthogonal_response::MAX_RESPONSE_BYTES,
+};
 use std::{
     io::{self, Read, Write},
     num::NonZeroU32,
@@ -11,15 +13,27 @@ use std::{
 
 /// HPACK static status 200, then non-indexed literals using the static
 /// content-type (31), content-length (28), allow-origin (20) and vary (59).
-fn json_headers(out: &mut [u8], origin: Option<&str>, length: usize) -> io::Result<usize> {
-    if !(1..=MAX_DATA_REPLY).contains(&length) {
+enum Response<'a> {
+    Storage(Option<&'a str>),
+    Control,
+}
+
+fn json_headers(out: &mut [u8], response: Response<'_>, length: usize) -> io::Result<usize> {
+    let maximum = match response {
+        Response::Storage(_) => MAX_DATA_REPLY,
+        Response::Control => MAX_RESPONSE_BYTES,
+    };
+    if !(1..=maximum).contains(&length) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let mut block = io::Cursor::new(out);
     block.write_all(b"\x88\x0f\x10\x10application/json\x0f\x0d")?;
     block.write_all(&[length.ilog10() as u8 + 1])?;
     write!(&mut block, "{length}")?;
-    cors(&mut block, origin)?;
+    match response {
+        Response::Storage(origin) => cors(&mut block, origin)?,
+        Response::Control => block.write_all(NO_STORE)?,
+    }
     Ok(block.position() as usize)
 }
 
@@ -89,6 +103,43 @@ fn preflight_headers(out: &mut [u8], origin: Option<&str>, route: BlobRoute) -> 
     Ok(block.position() as usize)
 }
 
+// Non-indexed literal using static cache-control (24).
+const NO_STORE: &[u8] = b"\x0f\x09\x08no-store";
+
+impl FirstHeaders<'_, '_> {
+    /// Reject without buffering or draining untrusted request DATA. End the
+    /// only stream and retire the connection, even for early length errors.
+    pub(crate) fn reject_control(self, status: u16) -> io::Result<()> {
+        let status = if (400..600).contains(&status) {
+            status
+        } else {
+            503
+        };
+        let mut block = [0; 32];
+        let mut out = io::Cursor::new(&mut block[..]);
+        // Indexed name :status (8), three decimal bytes.
+        write!(out, "\x08\x03{status}")?;
+        out.write_all(NO_STORE)?;
+        if status == 429 {
+            // Indexed name retry-after (53).
+            out.write_all(b"\x0f\x26\x011")?;
+        }
+        let length = out.position() as usize;
+        let stream = NonZeroU32::new(self.stream).ok_or(io::ErrorKind::InvalidData)?;
+        let header =
+            encode_response_head(stream, length, true).map_err(|_| io::ErrorKind::InvalidData)?;
+        self.opening
+            .traffic
+            .write_application(&header)?
+            .write_application(&block[..length])?
+            .send_control(ControlFrame::GoAway {
+                last_stream_id: stream.get(),
+                reason: bounded_h2::Reason::NO_ERROR,
+            })?
+            .close()
+    }
+}
+
 impl CompletedBody<'_, '_> {
     fn poll_reply(mut self, until: Until) -> io::Result<Self> {
         loop {
@@ -154,12 +205,20 @@ impl CompletedBody<'_, '_> {
     /// The caller supplies the already signed bytes and matched origin.
     /// The single-stream carrier sends no further responses on this socket.
     // dark: #8602
-    pub(crate) fn finish_json(mut self, origin: Option<&str>, mut body: &[u8]) -> io::Result<()> {
+    pub(crate) fn finish_json(self, origin: Option<&str>, body: &[u8]) -> io::Result<()> {
+        self.finish_response(Response::Storage(origin), body)
+    }
+
+    pub(crate) fn finish_control(self, body: &[u8]) -> io::Result<()> {
+        self.finish_response(Response::Control, body)
+    }
+
+    fn finish_response(mut self, response: Response<'_>, mut body: &[u8]) -> io::Result<()> {
         let invalid = io::ErrorKind::InvalidData;
         let stream = NonZeroU32::new(self.headers.stream).ok_or(invalid)?;
         self = self.poll_reply(Until::BufferedDrained)?;
         let mut block = [0; 576];
-        let length = json_headers(&mut block, origin, body.len())?;
+        let length = json_headers(&mut block, response, body.len())?;
         let header = encode_response_head(stream, length, false).map_err(|_| invalid)?;
         self.headers.opening.traffic = self
             .headers
@@ -172,6 +231,7 @@ impl CompletedBody<'_, '_> {
             let opening = &mut self.headers.opening.connection;
             let len = body
                 .len()
+                .min(super::FRAME_LIMIT)
                 .min(opening.available().min(self.send.available()) as usize);
             let header = DataFrameHeader::encode_unpadded(stream, len, len == body.len())
                 .map_err(|_| invalid)?;
@@ -206,13 +266,18 @@ fn bounded_json_headers_use_hpack_lengths_and_refuse_invalid_metadata() {
         (255, &[127, 128, 1]),
         (512, &[127, 129, 3]),
     ] {
-        let used = json_headers(&mut buffer, Some(&"a".repeat(n)), MAX_DATA_REPLY).unwrap();
+        let used = json_headers(
+            &mut buffer,
+            Response::Storage(Some(&"a".repeat(n))),
+            MAX_DATA_REPLY,
+        )
+        .unwrap();
         let start = used - 9 - n - bytes.len();
         assert_eq!(&buffer[start..start + bytes.len()], bytes);
     }
-    assert!(json_headers(&mut buffer, None, MAX_DATA_REPLY + 1).is_err());
-    assert!(json_headers(&mut buffer, Some("bad\r\n"), 1).is_err());
-    assert!(json_headers(&mut buffer, Some(&"a".repeat(513)), 1).is_err());
+    assert!(json_headers(&mut buffer, Response::Storage(None), MAX_DATA_REPLY + 1).is_err());
+    assert!(json_headers(&mut buffer, Response::Storage(Some("bad\r\n")), 1).is_err());
+    assert!(json_headers(&mut buffer, Response::Storage(Some(&"a".repeat(513))), 1).is_err());
 }
 
 #[path = "orthogonal_blob_native_h2_download.rs"]

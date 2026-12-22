@@ -53,6 +53,7 @@ fn receipt(seq: u64) -> IntentReceipt {
 }
 fn resume(records: Vec<IntentReceipt>, last: u64) -> ControlResult {
     ControlResult::Resume(ResumeResult {
+        closed_epoch: None,
         actor_pubkey: ACTOR,
         session_epoch: 3,
         last_committed_seq: Some(last.into()),
@@ -279,6 +280,7 @@ fn resume_bounds_order_watermark_actor_epoch_and_ticks_fail_closed() {
     let empty = signed(
         &e,
         ControlResult::Resume(ResumeResult {
+            closed_epoch: None,
             actor_pubkey: ACTOR,
             session_epoch: 3,
             last_committed_seq: None,
@@ -457,5 +459,69 @@ fn initial_authority_counters_are_explicit_and_expiry_does_not_infer_next() {
     assert_eq!(
         checked(&e, &wire(&maximum)).payload().current_tick.get(),
         u64::MAX
+    );
+}
+
+#[test]
+fn signed_epoch_close_binds_the_successor_and_never_proves_a_missing_packet() {
+    let e = expected(ControlKind::Resume, b"old epoch");
+    let mut result = resume(vec![receipt(40)], 42);
+    let ControlResult::Resume(r) = &mut result else {
+        unreachable!()
+    };
+    r.closed_epoch = Some(ClosedEpoch {
+        registration_digest: [1; 32],
+        original_digest: [2; 32],
+        cause: EpochClosure::Revoked { nonce: 5.into() },
+        receipt: AuthorityOperation {
+            actor_pubkey: ACTOR,
+            session_epoch: 4,
+            commit_tick: 43.into(),
+            receipt_hash: [3; 32],
+            repeated: false,
+        },
+    });
+    let signed = signed(&e, result);
+    let verified = checked(&e, &wire(&signed)).into_resume(ACTOR, 3).unwrap();
+    assert_eq!(
+        verified.closed_epoch().unwrap().receipt.commit_tick.get(),
+        43
+    );
+    assert!(verified.proves(40, &intent(40)).is_some());
+    assert!(verified.proves(41, &intent(41)).is_none());
+    for case in 0..7 {
+        let mut changed = signed.clone();
+        let ControlResult::Resume(r) = &mut changed.payload.result else {
+            unreachable!()
+        };
+        let proof = r.closed_epoch.as_mut().unwrap();
+        match case {
+            0 => proof.receipt.actor_pubkey[0] ^= 1,
+            1 => proof.receipt.session_epoch = 3,
+            2 => proof.receipt.commit_tick = 39.into(),
+            3 => proof.receipt.commit_tick = 101.into(),
+            4 => proof.receipt.repeated = true,
+            5 => proof.cause = EpochClosure::Revoked { nonce: 0.into() },
+            _ => {
+                proof.original_digest[0] ^= 1;
+                assert!(verify_response(&e, &wire(&changed)).is_err());
+                continue;
+            }
+        }
+        assert_eq!(
+            verify_response(&e, &resign(&e, &changed)).err().as_deref(),
+            Some("invalid orthogonal control response")
+        );
+    }
+    let mut omitted = serde_json::to_value(&signed).unwrap();
+    omitted["payload"]["result"]["value"]
+        .as_object_mut()
+        .unwrap()
+        .remove("closed_epoch");
+    assert_eq!(
+        verify_response(&e, &serde_json::to_vec(&omitted).unwrap())
+            .err()
+            .as_deref(),
+        Some("control response JSON malformed")
     );
 }

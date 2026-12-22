@@ -12,7 +12,7 @@ type Result<T> = std::result::Result<T, String>;
 
 // A nullable field remains required on the wire. Serde's default Option
 // behavior would otherwise accept omitted fields as the signed explicit null.
-fn required_option<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+pub(crate) fn required_option<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<T>, D::Error> {
     Option::<T>::deserialize(deserializer)
@@ -79,6 +79,19 @@ pub struct SessionAuthority {
     pub cumulative_quota_spend: DecimalU64,
     pub max_quota_spend: DecimalU64,
 }
+impl From<oasis7_proto::orthogonal_intent::SessionAuthorityView> for SessionAuthority {
+    fn from(row: oasis7_proto::orthogonal_intent::SessionAuthorityView) -> Self {
+        Self {
+            active: row.active,
+            active_session_epoch: row.active_session_epoch,
+            session_pubkey: row.session_pubkey,
+            certificate_digest: row.certificate_digest,
+            allowed_scope_mask: row.allowed_scope_mask.into(),
+            cumulative_quota_spend: row.cumulative_quota_spend.into(),
+            max_quota_spend: row.max_quota_spend.into(),
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthorityOperation {
@@ -101,7 +114,26 @@ pub struct IntentReceipt {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ClosedEpoch {
+    /// Digest of the master-signed certificate that opened the requested epoch.
+    pub registration_digest: [u8; 32],
+    /// Digest of the durable revocation or direct successor registration.
+    pub original_digest: [u8; 32],
+    pub cause: EpochClosure,
+    pub receipt: AuthorityOperation,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum EpochClosure {
+    Revoked { nonce: DecimalU64 },
+    Rotated,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ResumeResult {
+    /// A signed lifecycle fact. This never substitutes for an intent receipt.
+    #[serde(deserialize_with = "required_option")]
+    pub closed_epoch: Option<ClosedEpoch>,
     pub actor_pubkey: [u8; 32],
     pub session_epoch: u32,
     #[serde(deserialize_with = "required_option")]
@@ -246,9 +278,24 @@ impl ControlResponse {
                 if r.records.len() > MAX_RESUME_RECORDS {
                     return invalid();
                 }
+                let receipt_limit = if let Some(proof) = &r.closed_epoch {
+                    let closed = &proof.receipt;
+                    if closed.actor_pubkey != r.actor_pubkey
+                        || Some(closed.session_epoch) != r.session_epoch.checked_add(1)
+                        || closed.repeated
+                        || closed.commit_tick.get() == 0
+                        || closed.commit_tick.get() > tick
+                        || matches!(&proof.cause, EpochClosure::Revoked { nonce } if nonce.get() == 0)
+                    {
+                        return invalid();
+                    }
+                    closed.commit_tick.get()
+                } else {
+                    tick
+                };
                 let mut previous = 0;
                 for receipt in &r.records {
-                    check_receipt(receipt, tick)?;
+                    check_receipt(receipt, receipt_limit)?;
                     if receipt.actor_pubkey != r.actor_pubkey
                         || receipt.session_epoch != r.session_epoch
                         || receipt.client_seq.get() <= previous
@@ -367,6 +414,14 @@ pub struct VerifiedResume {
 impl VerifiedResume {
     pub fn payload(&self) -> &ControlResponse {
         &self.payload
+    }
+    /// The service attests the close for this world, actor and requested epoch.
+    /// Absence means unknown. Reconciliation still requires `proves` per packet.
+    pub fn closed_epoch(&self) -> Option<&ClosedEpoch> {
+        match &self.payload.result {
+            ControlResult::Resume(result) => result.closed_epoch.as_ref(),
+            _ => None,
+        }
     }
     /// A watermark alone never proves any pending original was committed.
     /// Before applying proofs, the Outbox must match this payload's complete

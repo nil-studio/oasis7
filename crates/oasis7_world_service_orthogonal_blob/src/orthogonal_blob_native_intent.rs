@@ -66,28 +66,69 @@ const DELEGATION_BYTES: usize = 208;
 const REVOCATION_BYTES: usize = 128;
 
 impl<C: CurrentWorld> BlobDataHttp<'_, C> {
-    pub(super) fn prepare_session_read(
+    /// Both TLS carriers supply a verified Host, a configured Origin (if
+    /// present), and an exact-body reader that also validates end of request.
+    /// A CAS CORS grant never authorizes cross-origin controls.
+    pub(super) fn prepare_control(
         &self,
-        input: &mut impl read::H1Carrier,
         head: Head,
         fields: read::AuthorityPayloads<'_>,
-        cors: &CorsHeaders<'_>,
+        origin: Option<&str>,
         handler: ControlHandler<'_>,
+        deadline: Instant,
+        receive: impl FnOnce(&mut [u8]) -> Result<()>,
     ) -> Result<ReservedValue<Vec<u8>>> {
-        let ControlHandler::Both(handle) = handler else {
+        if let Some(origin) = origin
+            && !origin
+                .strip_prefix("https://")
+                .is_some_and(|host| head.fields.host_matches(host))
+        {
+            return Err(403);
+        }
+        match head.route {
+            read::BlobRoute::Intent => {
+                self.prepare_intent(head, fields, handler, deadline, receive)
+            }
+            read::BlobRoute::Register | read::BlobRoute::Revoke => {
+                self.prepare_session_write(head, handler, deadline, receive)
+            }
+            read::BlobRoute::Authority | read::BlobRoute::View | read::BlobRoute::Resume => {
+                self.prepare_session_read(head, fields, handler, deadline, receive)
+            }
+            _ => Err(404),
+        }
+    }
+
+    fn prepare_session_read(
+        &self,
+        head: Head,
+        fields: read::AuthorityPayloads<'_>,
+        handler: ControlHandler<'_>,
+        deadline: Instant,
+        receive: impl FnOnce(&mut [u8]) -> Result<()>,
+    ) -> Result<ReservedValue<Vec<u8>>> {
+        if head.route != read::BlobRoute::Resume && matches!(&handler, ControlHandler::Resume(_)) {
             return Err(404);
-        };
+        }
         if head.method != read::BlobMethod::Get {
             return Err(405);
         }
-        if cors.has_origin()
-            || head.fields.has_upload_token()
+        if head.fields.has_upload_token()
             || !head.fields.content_length_is_zero_or_missing()
             || (head.route == read::BlobRoute::Authority && head.fields.has_certificate)
         {
             return Err(400);
         }
-        input.check_end()?;
+        receive(&mut [])?;
+        if head.route == read::BlobRoute::Resume {
+            return self.get.prepare_resume_fields(fields, |resume, body| {
+                check_deadline(deadline)?;
+                handler.resume(resume, body)
+            });
+        }
+        let ControlHandler::Both(handle) = handler else {
+            return Err(404);
+        };
         let original = fields.signed_request.ok_or(400_u16)??;
         if original.is_empty() {
             return Err(400);
@@ -101,17 +142,17 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             NativeControl::View(&original, certificate)
         };
         self.get.control_reply(|body| {
-            input.remaining().map_err(|_| 408_u16)?;
+            check_deadline(deadline)?;
             handle(request, body)
         })
     }
 
-    pub(super) fn prepare_session_write(
+    fn prepare_session_write(
         &self,
-        input: &mut impl read::H1Carrier,
         head: Head,
-        cors: &CorsHeaders<'_>,
         handler: ControlHandler<'_>,
+        deadline: Instant,
+        receive: impl FnOnce(&mut [u8]) -> Result<()>,
     ) -> Result<ReservedValue<Vec<u8>>> {
         let ControlHandler::Both(handle) = handler else {
             return Err(404);
@@ -130,7 +171,6 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             REVOCATION_BYTES
         };
         if length != width as u64
-            || cors.has_origin()
             || head.fields.has_certificate
             || head.fields.has_signed_request
             || head.fields.has_upload_token()
@@ -145,8 +185,7 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
         }
         let mut backing = [0; DELEGATION_BYTES];
         let original = &mut backing[..width];
-        input.read_exact(original).map_err(|_| 408_u16)?;
-        input.check_end()?;
+        receive(original)?;
         // Decode only the wire shape here. The Host checks the original
         // master's signature and decides current authority.
         let scope = self.get.provider.intent_scope();
@@ -158,18 +197,18 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             NativeControl::Revoke(original, scope)
         };
         self.get.control_reply(|body| {
-            input.remaining().map_err(|_| 408_u16)?;
+            check_deadline(deadline)?;
             handle(request, body)
         })
     }
 
-    pub(super) fn prepare_intent(
+    fn prepare_intent(
         &self,
-        input: &mut impl read::H1Carrier,
         head: Head,
         fields: read::AuthorityPayloads<'_>,
-        cors: &CorsHeaders<'_>,
         handler: ControlHandler<'_>,
+        deadline: Instant,
+        receive: impl FnOnce(&mut [u8]) -> Result<()>,
     ) -> Result<ReservedValue<Vec<u8>>> {
         let ControlHandler::Both(handle) = handler else {
             return Err(404);
@@ -181,11 +220,7 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
         if length > MAX_INTENT_BYTES as u64 {
             return Err(413);
         }
-        if length == 0
-            || cors.has_origin()
-            || head.fields.has_signed_request
-            || head.fields.has_upload_token()
-        {
+        if length == 0 || head.fields.has_signed_request || head.fields.has_upload_token() {
             return Err(400);
         }
         if !head
@@ -210,8 +245,7 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             return Err(503);
         }
         original.resize(length as usize, 0);
-        input.read_exact(&mut original).map_err(|_| 408_u16)?;
-        input.check_end()?;
+        receive(&mut original)?;
         let intent = IntentEnvelope::decode(&original).map_err(|_| 400_u16)?;
         let session = self
             .get
@@ -227,7 +261,7 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             .map_err(read::storage)?;
         drop(intent);
         self.get.control_reply(|body| {
-            input.remaining().map_err(|_| 408_u16)?;
+            check_deadline(deadline)?;
             handle(
                 NativeControl::Intent(AuthorizedIntent {
                     original: &original,
@@ -237,5 +271,13 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
                 body,
             )
         })
+    }
+}
+
+fn check_deadline(deadline: Instant) -> Result<()> {
+    if Instant::now() >= deadline {
+        Err(408)
+    } else {
+        Ok(())
     }
 }

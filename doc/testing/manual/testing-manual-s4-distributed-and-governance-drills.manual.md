@@ -18,7 +18,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_net --lib
 当改动触及显式 `engineering_tendermint_v1` 路径时，在同一 source tree 串行执行：
 
 ```bash
-env -u RUSTC_WRAPPER cargo test -p oasis7_proto --lib distributed_bft
+env -u RUSTC_WRAPPER cargo test -p oasis7_bft_protocol --lib
 env -u RUSTC_WRAPPER cargo test -p oasis7_consensus_tendermint --lib tendermint_v1
 env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib node_bft
 env -u RUSTC_WRAPPER cargo test -p oasis7_node_replication --lib node_bft
@@ -33,7 +33,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib four_node_runtime_
 V2 修改须在同一 source tree 串行运行以下最小回归，并按实际影响完成相应 crate、required/full tier 与独立评审；过滤器零匹配不构成通过：
 
 ```bash
-env -u RUSTC_WRAPPER cargo test -p oasis7_proto --lib distributed_bft::v2 -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test -p oasis7_bft_protocol --lib v2 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_consensus_tendermint --lib tendermint_v2 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib governance_bft_parent -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib candidate_projection -- --test-threads=1
@@ -50,7 +50,7 @@ Node 的 loopback UDP/TCP 用例验证真实 worker、remote signer service 和�
 
 ### 公开 header V3 身份与私有载荷基础
 
-合同见 [des-p2p-bft-header-identity-v3](../../../doc/p2p/design.md#des-p2p-bft-header-identity-v3)。运行 `env -u RUSTC_WRAPPER cargo test --locked -p oasis7_proto --lib distributed_bft::v3 -- --test-threads=1` 和 `env -u RUSTC_WRAPPER cargo test --locked -p oasis7_consensus --lib formal_bft_payload_v3 -- --test-threads=1`。核对独立身份域、公开编码不携带原始输入、精确原始字节摘要、1 MiB 边界、canonical header、版本拒绝和动作数组声明超限前置拒绝。确定性 hash 不提供隐藏性；这些测试不能证明低熵输入不可推断。
+合同见 [des-p2p-bft-header-identity-v3](../../../doc/p2p/design.md#des-p2p-bft-header-identity-v3)。运行 `env -u RUSTC_WRAPPER cargo test --locked -p oasis7_bft_protocol --lib v3 -- --test-threads=1` 和 `env -u RUSTC_WRAPPER cargo test --locked -p oasis7_consensus --lib formal_bft_payload_v3 -- --test-threads=1`。核对独立身份域、公开编码不携带原始输入、精确原始字节摘要、1 MiB 边界、canonical header、版本拒绝和动作数组声明超限前置拒绝。确定性 hash 不提供隐藏性；这些测试不能证明低熵输入不可推断。
 
 实际 World 非空动作回归另由 `driver_bft_v2_formal_header_identity_tests` 验证：已有 V2 execution preimage 绑定新 header 后，动作摘要、action root 与执行承诺任一不符必须拒绝。新类型不签名、不生产 QC、不改变 Node 或旧 wire=2 handoff；不能据此解除现有读取发布限制或宣布正式 profile ready。
 
@@ -60,7 +60,7 @@ Node 的 loopback UDP/TCP 用例验证真实 worker、remote signer service 和�
 合同见 [des-p2p-bft-header-certificates-v3](../../../doc/p2p/design.md#des-p2p-bft-header-certificates-v3)。执行以下 canonical 命令，过滤器必须实际选中测试：
 
 ```bash
-env -u RUSTC_WRAPPER cargo test --locked -p oasis7_proto --lib distributed_bft::v3 -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test --locked -p oasis7_bft_protocol --lib v3 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_formal_bft --lib header_handoff -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib header_certificate_v3_tests -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_read -- --test-threads=1
@@ -106,7 +106,7 @@ Trace refs: `O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46`; `O7-REQ-0bb14512-622e
 
 ```bash
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_client_api --lib formal_bft_header -- --test-threads=1
-env -u RUSTC_WRAPPER cargo test --locked -p oasis7_game_client --lib formal_bft_read_v4 -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test --locked -p oasis7_game_client_formal --lib formal_bft_read_v4 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib wire3_formal_read_v4 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_read -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_bft_prefix_http -- --test-threads=1
@@ -142,7 +142,7 @@ For first use, run `bft-header node --config ABS --print-binding` without `--act
 
 三个外部 pin 必须取自绑定同一 world/H/policy 的原独立部署授权或受保护保留记录，不能从当前候选提取作为“独立”参数。C0 checkpoint pin 不等于 H checkpoint digest 或 initial activation digest。SDK 返回的 preparation 仅表示配置一致性；host 进一步复用原 Node preparation，恢复实际 H 闭包并对照原 binding/material/schedule。该命令和 `--print-binding` 一样可能初始化或恢复私有 Node ledger/namespace，即使后续 source 对照失败也不能声称零文件副作用。它不启动 provider、不提交更新、不签写或服务；输出固定 `current_ready=false`、`renewal_ready=false`。C0→H 完整 lineage、当前 status、可信 protected time 与安装恢复尚非本入口的验收结果。
 
-本切片检查：`env -u RUSTC_WRAPPER cargo test --locked -p oasis7_formal_bft --lib checkpoint_trust -- --test-threads=1`、`env -u RUSTC_WRAPPER cargo test --locked -p oasis7_game_client --lib checkpoint_trust -- --test-threads=1`，并运行本节真实 shipping Node CLI 用例 `wire3_formal_read_shipping_node_cli_commits_private_input_via_native_provider`。后者在启动 provider 前消费完整新配置，核对外部 policy/binding/C0 错配、改 source 后重算摘要、过期上界、版本、旧入口拒新配置、实际 schedule 错配和修正后重读；不能用这些配置准备断言代签当前用途或 #5525 的完成。
+本切片检查：`env -u RUSTC_WRAPPER cargo test --locked -p oasis7_formal_bft --lib checkpoint_trust -- --test-threads=1`、`env -u RUSTC_WRAPPER cargo test --locked -p oasis7_game_client_formal --lib checkpoint_trust -- --test-threads=1`，并运行本节真实 shipping Node CLI 用例 `wire3_formal_read_shipping_node_cli_commits_private_input_via_native_provider`。后者在启动 provider 前消费完整新配置，核对外部 policy/binding/C0 错配、改 source 后重算摘要、过期上界、版本、旧入口拒新配置、实际 schedule 错配和修正后重读；不能用这些配置准备断言代签当前用途或 #5525 的完成。
 
 | Node config fields | Contract |
 | --- | --- |
@@ -222,7 +222,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_world_service --lib formal_bft -- --te
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib formal_read::tests -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib formal_dependencies::tests -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib formal_storage::tests -- --test-threads=1
-env -u RUSTC_WRAPPER cargo test -p oasis7_game_client --lib bft_transport_tests -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test -p oasis7_game_client_formal --lib bft_transport_tests -- --test-threads=1
 ./scripts/ci-tests.sh required --group cargo_tooling_contracts --repo-root "$PWD"
 ```
 

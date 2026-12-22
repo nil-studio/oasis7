@@ -12,7 +12,7 @@ use std::io::{self, Read};
 pub(crate) mod data;
 
 const LIST_LIMIT: usize = 16 * 1024;
-const WIRE_LIMIT: usize = LIST_LIMIT * 2;
+const WIRE_LIMIT: usize = 16 * 1024;
 const FRAME_LIMIT: usize = 16 * 1024;
 type Header = [u8; FRAME_HEADER_BYTES];
 
@@ -245,6 +245,14 @@ pub(crate) mod tests {
         assert!(decode(header(0, 0), &[0, 0, 0, 0xf0, 0, 0, 0, 0, 1]).is_err());
         assert!(decode(header(0, 0), &[0, 0, 0, 9, 4, 0, 0, 0, 3]).is_err());
         assert!(decode(header(0, 0), &[0, 0, 8, 6, 0, 0, 0, 0, 0]).is_err());
+        // Empty CONTINUATIONs consume the wire budget without growing
+        // the decoded list. 1820 frame prefixes leave exactly four bytes.
+        for payload in [4u8, 5] {
+            let mut frames = [0u8, 0, 0, 9, 0, 0, 0, 0, 1].repeat(1818);
+            frames.extend_from_slice(&[0, 0, payload, 9, 4, 0, 0, 0, 1]);
+            frames.extend(std::iter::repeat_n(0x82, usize::from(payload)));
+            assert_eq!(decode(header(0, 0), &frames).is_ok(), payload == 4);
+        }
         // Indexed :method GET has a list charge of 32+7+3 per occurrence.
         let count = LIST_LIMIT / 42;
         let repeated = vec![0x82; count + 1];

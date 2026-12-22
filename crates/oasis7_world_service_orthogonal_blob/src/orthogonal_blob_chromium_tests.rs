@@ -1,5 +1,6 @@
 //! Linux qualification with an external Chromium, Python 3 and OpenSSL.
 //! OASIS7_H2_CHROMIUM=chromium ./scripts/cargo-dev.sh test -p oasis7_world_service_orthogonal_blob --lib signed_two_chunk_get -- --nocapture
+//! For same-origin authority and delegation add the signed_same_origin_h2_controls filter.
 //! The native client always runs. Set the variable to add browser qualification.
 use super::*;
 use crate::orthogonal_blob_data_http::BlobDataHttp;
@@ -214,69 +215,7 @@ fn chromium_roundtrip(data: Vec<u8>, signer: SigningKey, key: String, binary: st
         Duration::from_secs(8),
     )
     .unwrap();
-    let dir = std::env::temp_dir().join(format!(
-        "oasis7-browser-{}-{}",
-        std::process::id(),
-        gateway.local_addr().unwrap().port()
-    ));
-    use std::os::unix::fs::DirBuilderExt;
-    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
-    let mut browser = Browser(dir, None);
-    let dir = &browser.0;
-    openssl(
-        dir,
-        &[
-            "req",
-            "-x509",
-            "-newkey",
-            "ec",
-            "-pkeyopt",
-            "ec_paramgen_curve:P-256",
-            "-nodes",
-            "-keyout",
-            "key.pem",
-            "-subj",
-            "/CN=localhost",
-            "-addext",
-            "subjectAltName=DNS:localhost",
-            "-days",
-            "1",
-            "-outform",
-            "DER",
-            "-out",
-            "cert.der",
-        ],
-    );
-    let private = openssl(
-        dir,
-        &[
-            "pkcs8", "-topk8", "-nocrypt", "-in", "key.pem", "-outform", "DER",
-        ],
-    );
-    openssl(
-        dir,
-        &[
-            "pkey",
-            "-in",
-            "key.pem",
-            "-pubout",
-            "-outform",
-            "DER",
-            "-out",
-            "public.der",
-        ],
-    );
-    openssl(
-        dir,
-        &["dgst", "-sha256", "-binary", "-out", "pin", "public.der"],
-    );
-    let pin = String::from_utf8(openssl(dir, &["base64", "-A", "-in", "pin"])).unwrap();
-    let profile = RingTls13ServerProfile::new(
-        vec![fs::read(dir.join("cert.der")).unwrap().into()],
-        PrivateKeyDer::try_from(private).unwrap(),
-        vec![b"h2".to_vec()],
-    )
-    .unwrap();
+    let (mut browser, mut chrome, profile, _) = browser_setup(binary, &gateway);
     let endpoint = NativeDataListener::new(gateway, &http, &profile, &authority).unwrap();
     let baseline = f.budget.used();
     let (signed, original) = carrier(&f, &data);
@@ -339,22 +278,6 @@ async function run(){
 }
 run().catch(String).then(body=>fetch("/result",{method:"POST",body:String(body)}));
 </script>"#.replace("ARGS",&args.to_string());
-    let mut chrome = Command::new("python3");
-    chrome
-        .args(["-I", "-c", SUPERVISOR])
-        .arg(binary)
-        .stdin(Stdio::piped());
-    chrome
-        .args([
-            "--headless",
-            "--no-first-run",
-            "--disable-background-networking",
-            "--disable-gpu",
-            "--disable-quic",
-            "--host-resolver-rules=MAP localhost 127.0.0.1",
-        ])
-        .arg(format!("--user-data-dir={}", dir.join("profile").display()))
-        .arg(format!("--ignore-certificate-errors-spki-list={pin}"));
     browser.1 = Some(chrome.arg(&origin).spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut served = 0;
@@ -455,6 +378,327 @@ run().catch(String).then(body=>fetch("/result",{method:"POST",body:String(body)}
     .unwrap()
     .verify(&metadata)
     .unwrap();
+    assert_eq!(http.active_headers(), 0);
+    assert_eq!(f.budget.used(), baseline);
+}
+
+fn browser_setup(
+    binary: std::ffi::OsString,
+    gateway: &TcpListener,
+) -> (
+    Browser,
+    Command,
+    RingTls13ServerProfile,
+    bounded_rustls::ServerConfig,
+) {
+    let dir = std::env::temp_dir().join(format!(
+        "oasis7-browser-{}-{}",
+        std::process::id(),
+        gateway.local_addr().unwrap().port()
+    ));
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let browser = Browser(dir, None);
+    let dir = &browser.0;
+    openssl(
+        dir,
+        &[
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-nodes",
+            "-keyout",
+            "key.pem",
+            "-subj",
+            "/CN=localhost",
+            "-addext",
+            "subjectAltName=DNS:localhost",
+            "-days",
+            "1",
+            "-outform",
+            "DER",
+            "-out",
+            "cert.der",
+        ],
+    );
+    let private = openssl(
+        dir,
+        &[
+            "pkcs8", "-topk8", "-nocrypt", "-in", "key.pem", "-outform", "DER",
+        ],
+    );
+    openssl(
+        dir,
+        &[
+            "pkey",
+            "-in",
+            "key.pem",
+            "-pubout",
+            "-outform",
+            "DER",
+            "-out",
+            "public.der",
+        ],
+    );
+    openssl(
+        dir,
+        &["dgst", "-sha256", "-binary", "-out", "pin", "public.der"],
+    );
+    let pin = String::from_utf8(openssl(dir, &["base64", "-A", "-in", "pin"])).unwrap();
+    let cert =
+        bounded_rustls::pki_types::CertificateDer::from(fs::read(dir.join("cert.der")).unwrap());
+    let private = PrivateKeyDer::try_from(private).unwrap();
+    let mut page =
+        bounded_rustls::ServerConfig::builder_with_provider(Arc::new(default_provider()))
+            .with_protocol_versions(&[&bounded_rustls::version::TLS13])
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert.clone()], private.clone_key())
+            .unwrap();
+    page.alpn_protocols = vec![b"http/1.1".to_vec()];
+    let profile = RingTls13ServerProfile::new(vec![cert], private, vec![b"h2".to_vec()]).unwrap();
+    let mut chrome = Command::new("python3");
+    chrome
+        .args(["-I", "-c", SUPERVISOR])
+        .arg(binary)
+        .stdin(Stdio::piped());
+    chrome
+        .args([
+            "--headless",
+            "--no-first-run",
+            "--disable-background-networking",
+            "--disable-gpu",
+            "--disable-quic",
+            "--host-resolver-rules=MAP localhost 127.0.0.1",
+        ])
+        .arg(format!("--user-data-dir={}", dir.join("profile").display()))
+        .arg(format!("--ignore-certificate-errors-spki-list={pin}"));
+    (browser, chrome, profile, page)
+}
+
+// The fixture serves only the initial HTML over one disposable H1/TLS
+// connection. Every fetch on that exact HTTPS origin then goes straight
+// to the real H2-only gateway. No proxy can alter Origin, ALPN or length.
+fn bootstrap_page(
+    gateway: &TcpListener,
+    config: bounded_rustls::ServerConfig,
+    page: &str,
+    deadline: Instant,
+) {
+    let config = Arc::new(config);
+    // Chromium can drop a speculative navigation socket before sending
+    // HTTP. Only the first real page request consumes the bootstrap.
+    'navigation: loop {
+        let mut socket = loop {
+            assert!(Instant::now() < deadline, "waiting for browser navigation");
+            match gateway.accept() {
+                Ok((socket, _)) => break socket,
+                Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(2))
+                }
+                Err(err) => panic!("{err}"),
+            }
+        };
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        socket
+            .set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut server = bounded_rustls::ServerConnection::new(config.clone()).unwrap();
+        let mut tls = bounded_rustls::Stream::new(&mut server, &mut socket);
+        let mut header = Vec::new();
+        while !header.ends_with(b"\r\n\r\n") {
+            assert!(header.len() < 16384);
+            let mut byte = [0];
+            match tls.read_exact(&mut byte) {
+                Ok(()) => {}
+                Err(err)
+                    if header.is_empty()
+                        && matches!(
+                            err.kind(),
+                            io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
+                        ) =>
+                {
+                    continue 'navigation;
+                }
+                Err(err) => panic!("navigation failed: {err}"),
+            }
+            header.push(byte[0]);
+        }
+        assert!(header.starts_with(b"GET / HTTP/1.1\r\n"));
+        write!(tls, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",page.len()).unwrap();
+        tls.flush().unwrap();
+        server.send_close_notify();
+        while server.wants_write() {
+            assert_ne!(server.write_tls(&mut socket).unwrap(), 0);
+        }
+        return;
+    }
+}
+
+#[test]
+fn signed_same_origin_h2_controls() {
+    use crate::orthogonal_blob_data_http::NativeControl;
+    use oasis7_client_api::{
+        orthogonal_control::AuthorityRequest,
+        orthogonal_response::{ControlKind, ExpectedResponse, verify_response},
+    };
+
+    let Some(binary) = std::env::var_os("OASIS7_H2_CHROMIUM") else {
+        return;
+    };
+    let f = Storage::with_extra(
+        Fixture::new(),
+        HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
+    );
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let key = hex::encode(signer.verifying_key().to_bytes());
+    let results = TcpListener::bind("127.0.0.1:0").unwrap();
+    let gateway = TcpListener::bind("127.0.0.1:0").unwrap();
+    results.set_nonblocking(true).unwrap();
+    gateway.set_nonblocking(true).unwrap();
+    let authority = format!("localhost:{}", gateway.local_addr().unwrap().port());
+    let origin = format!("https://{authority}");
+    let http = BlobDataHttp::new(
+        &f.provider,
+        &f.current,
+        &signer,
+        key.clone(),
+        vec![origin.clone()],
+        Duration::from_secs(8),
+    )
+    .unwrap();
+    let cert = f.current.fixture.lock().unwrap().cert.clone();
+    let query = raw(
+        ControlKind::Authority.path(),
+        AuthorityRequest {
+            world_wire_id: cert.world_id,
+            actor_pubkey: cert.actor_id,
+            nonce: 1u64.into(),
+        },
+        7,
+    );
+    let expected = ExpectedResponse::new(
+        ControlKind::Authority,
+        f.provider.identity().clone(),
+        key.clone(),
+        &query,
+    )
+    .unwrap();
+    let args = serde_json::json!({
+        "reply":format!("http://{}/result", results.local_addr().unwrap()),
+        "original":query,
+        "cert":cert.encode().as_slice(),
+    });
+    let client = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../oasis7_viewer/software_safe_src/orthogonal_browser_control.js"),
+    )
+    .unwrap();
+    let page = r#"<!doctype html><link rel=icon href=data:,><script type=module>
+CLIENT
+const {reply,original,cert}=ARGS;
+async function run() {
+ const op=createBrowserControlOperation(location.origin,12000);
+ const signed=await op.call("authority",new Uint8Array(original));
+ try {
+   await op.call("delegate",new Uint8Array(cert));
+   throw Error("expected host backpressure");
+ } catch(e) {
+   if(!String(e).includes("HTTP rejected; originals retained")) throw e;
+ }
+ // Fetch rejects the 429 before its resource timing entry may be queued.
+ const timing=await op.bounded(()=>new Promise(resolve=>{
+   const observer=new PerformanceObserver(()=>{
+     const entries=performance.getEntriesByType("resource").filter(e=>e.name.startsWith(location.origin+"/v1/"));
+     if(entries.length>=2){ observer.disconnect(); resolve(entries); }
+   });
+   observer.observe({type:"resource",buffered:true});
+ }));
+ if(timing.length!==2 || timing.some(e=>e.nextHopProtocol!=="h2") ||
+   timing[0].responseStatus!==200 || timing[1].responseStatus!==429) throw Error("unexpected control timing "+JSON.stringify(timing));
+ return new TextDecoder().decode(signed);
+}
+run().catch(String).then(body=>fetch(reply,{method:"POST",mode:"no-cors",body}));
+</script>"#.replace("CLIENT",&client).replace("ARGS",&args.to_string());
+    let (mut browser, mut chrome, profile, bootstrap) = browser_setup(binary, &gateway);
+    browser.1 = Some(chrome.arg(&origin).spawn().unwrap());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    bootstrap_page(&gateway, bootstrap, &page, deadline);
+    let endpoint = NativeDataListener::new(gateway, &http, &profile, &authority).unwrap();
+    let baseline = f.budget.used();
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let handle = |control: NativeControl<'_>, body: &mut [u8]| {
+        let calls = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        match control {
+            NativeControl::Authority(request) => {
+                assert_eq!(calls, 1);
+                assert_eq!(request, query);
+                let response = f
+                    .current
+                    .with_current(|world| {
+                        Ok(world
+                            .authority_response(request, &key, &hex::encode([31; 32]))
+                            .unwrap())
+                    })
+                    .unwrap();
+                let mut cursor = io::Cursor::new(body);
+                serde_json::to_writer(&mut cursor, &response).unwrap();
+                Ok(cursor.position() as usize)
+            }
+            NativeControl::Register(original, scope) => {
+                // Admission only. Do not manufacture a durable receipt.
+                assert_eq!(calls, 2);
+                assert_eq!(original, cert.encode().as_slice());
+                assert!(std::ptr::eq(scope, f.provider.intent_scope()));
+                Err(429)
+            }
+            _ => panic!("unexpected browser control"),
+        }
+    };
+    // A speculative browser connection may stay idle throughout the test.
+    // Service sockets independently, still subject to shared admission.
+    let report = std::thread::scope(|workers| {
+        loop {
+            assert!(
+                Instant::now() < deadline,
+                "Chromium timeout after {calls:?} controls"
+            );
+            if let Ok((socket, _)) = results.accept() {
+                let report = read_report(socket, "").unwrap();
+                drop(browser);
+                break report;
+            }
+            match endpoint.accept() {
+                Ok(Some(connection)) => {
+                    workers.spawn(move || {
+                        let mut dispatched = false;
+                        let outcome = connection.serve_with_controls(|req, body| {
+                            dispatched = true;
+                            handle(req, body)
+                        });
+                        if dispatched {
+                            outcome.unwrap();
+                        }
+                    });
+                }
+                Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(2))
+                }
+                _ => panic!("unexpected control admission failure"),
+            }
+        }
+    });
+    assert_eq!(calls.into_inner(), 2, "{report}");
+    verify_response(&expected, report.as_bytes())
+        .unwrap_or_else(|err| panic!("{err}: {report}"))
+        .into_authority(cert.actor_id)
+        .unwrap();
     assert_eq!(http.active_headers(), 0);
     assert_eq!(f.budget.used(), baseline);
 }

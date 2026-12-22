@@ -37,7 +37,7 @@ impl<H: ClientWorldProfile> RemoteWorldServiceClient<H> {
             ));
         }
         let read = self.reader.prepare_formal_request(ReadWorldViewRequest {
-            observation_nonce: Some("07".repeat(32)),
+            observation_nonce: None,
             contract_version: WORLD_SERVICE_CONTRACT_VERSION,
             world: self.reader.config.expected_world.clone(),
             scope_id: self.reader.config.scope_id.clone(),

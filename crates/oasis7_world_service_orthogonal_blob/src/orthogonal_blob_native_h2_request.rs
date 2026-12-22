@@ -33,7 +33,8 @@ impl<'io, 'socket> H2Opening<'io, 'socket> {
             let route = fields.target.provisional_route();
             fields.observe(field, |event| {
                 if let Some((method, route)) = route {
-                    let data = matches!(route, BlobRoute::Upload | BlobRoute::Presign);
+                    let data = route.is_control()
+                        || matches!(route, BlobRoute::Upload | BlobRoute::Presign);
                     payloads.observe(method, &route, event, data, slot, &mut active);
                 }
             });
@@ -226,17 +227,10 @@ impl<'origin> H2HeadFields<'origin> {
         if !authority.eq_ignore_ascii_case(expected_authority.as_bytes()) {
             return Err(421);
         }
-        let data = match target.route {
-            BlobRoute::Read(_) => false,
-            BlobRoute::Presign | BlobRoute::Upload => true,
-            BlobRoute::Other
-            | BlobRoute::Resume
-            | BlobRoute::Intent
-            | BlobRoute::Register
-            | BlobRoute::Revoke
-            | BlobRoute::Authority
-            | BlobRoute::View => return Err(404),
-        };
+        if target.route == BlobRoute::Other {
+            return Err(404);
+        }
+        let data = !matches!(target.route, BlobRoute::Read(_));
         let head = Head {
             method: target.method,
             route: target.route,
