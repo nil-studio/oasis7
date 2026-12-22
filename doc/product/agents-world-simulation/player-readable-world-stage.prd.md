@@ -200,7 +200,8 @@ Trace ID: O7-REQ-2ede7851-f1c0-4851-8d6b-5da4afcdefcf
 - 系统设计状态：已覆盖
 - 系统设计依据：[空间查询与探索](../../world-simulator/viewer/external-agent-world-view.design.md#view-query)组合适配/partial/容量合同；Fragment LOD仅承接背景细节，不替代完整探索。
 - 实现状态：部分实现
-- 实现与验证依据：同 [`W-web-subset`](#stage-shared-baseline)。
+- 实现与验证依据：同 [`W-web-subset`](#stage-shared-baseline)；近期已增量合入 `#10468`（受管 Linux 游玩入口切流至 Stage S1 网关并退役旧 viewer bridge，见 [`crates/oasis7_chain_runtime/src/bin/oasis7_local_server/gateway.rs`](../../../crates/oasis7_chain_runtime/src/bin/oasis7_local_server/gateway.rs)）与 `#10517`（Viewer 路由激活态、目标指令移交与过滤清理修复，见 [`crates/oasis7_viewer/software_safe_src/viewer_navigation.jsx`](../../../crates/oasis7_viewer/software_safe_src/viewer_navigation.jsx)、[`crates/oasis7_viewer/software_safe_src/viewer_targets_panel.jsx`](../../../crates/oasis7_viewer/software_safe_src/viewer_targets_panel.jsx)）。
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（延续共同基线 `B-bb27`，增量同步 `#10468` 与 `#10517`）。
 - 剩余范围：授权空间投影、分页/聚合、可靠交互、密集质量与真实浏览器证据。
 - 验收：[AC-AGENT-STAGE-003](#ac-agent-stage-003)。
 

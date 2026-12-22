@@ -48,10 +48,10 @@ Trace ID: O7-REQ-05e70cca-b222-4b2b-b3cd-2573c3b7270d
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[编译遥测隔离采样与配对门禁设计](performance-telemetry-and-budgets.design.md#compile-telemetry-and-gate-contract)、[Compile Metrics V2 冷暖检查完整协议](compile-metrics-v2-warm-check.design.md#9-rollout-and-rollback)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`scripts/ci-compile-metrics.sh`](../../../scripts/ci-compile-metrics.sh)、[`scripts/ci-compile-metrics-gate.py`](../../../scripts/ci-compile-metrics-gate.py)、[`scripts/tests/ci-compile-metrics-contract.test.sh`](../../../scripts/tests/ci-compile-metrics-contract.test.sh)、[`tools/oasis7-ci/tests/maint_and_compile_gate.rs`](../../../tools/oasis7-ci/tests/maint_and_compile_gate.rs)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8842ad4c`（`ci-compile-metrics-gate.py` 已收敛为 `oasis7-ci compile-metrics-gate` 强类型校验器的薄包装，独立手动工作流已安全退役）
-- 剩余范围：按需设计受控单点源码突变的 `touch-*` 增量编译固定夹具，未建妥前严禁将 no-op warm 数据外推为增量编译结论
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（`ci-compile-metrics-gate.py` 已收敛为 `oasis7-ci compile-metrics-gate` 强类型校验器薄包装，独立手动工作流已退役）；环境：Hosted Linux CI（`workflow-governance` 与 `oasis7-ci` `maint_and_compile_gate`）及本地 `ci-compile-metrics-contract.test.sh` 契约回归；验收范围：运行私有外部 check target 冷/暖采样物理隔离、采样期脏改动 fail-closed、`metric_rows` 唯一有限非负数值校验及显式 warm 阈值配对身份校验闭环（见 `AC-PERF-COMP-001`）
+- 剩余范围：无（受控单点源码突变的 `touch-*` 增量编译夹具属独立后续专题，当前契约严禁将 no-op warm 数据外推为增量编译结论）
 
 <a id="ac-perf-comp-001"></a>
 #### AC-PERF-COMP-001：冷暖采样隔离与配对比较器 Fail-Closed 验收

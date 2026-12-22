@@ -96,7 +96,7 @@
 <a id="discovery-refinement-scope"></a>
 ### 本轮细化的范围与状态
 
-下表细化复用原六项要求及其 Trace ID；视觉质量另以新增 007 声明，不将视觉吸引力混入可访问性。原功能点下的“已实现待验证”保留原静态范围与 2026-10-15 固定实现依据；**不覆盖下表新细化或 007**。本轮设计已经定义，代码覆盖待核实，验收未执行；不得用旧实现、旧截图或既有生成稿宣告细化已实现。
+下表细化复用原六项要求及其 Trace ID；视觉质量另以新增 007 声明，不将视觉吸引力混入可访问性。原功能点下的状态卡（含 `003`、`005` 原静态范围已验证与 `001`、`002`、`004`、`006` 已实现待验证）保留原静态范围与固定实现依据；**不覆盖下表新细化或 007**。本轮设计已经定义，代码覆盖待核实，验收未执行；不得用旧实现、旧截图或既有生成稿宣告细化已实现。
 
 | 既有要求 | 新细化的产品结果 | 产品体验承接 | 系统设计承接 |
 | --- | --- | --- | --- |
@@ -136,7 +136,7 @@ Trace ID: O7-REQ-4b01d2d4-ec3a-4dbb-90f8-fca0c4b0a822
 - 系统设计依据：[DES-SITE-EVIDENCE](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-evidence)（含来源校验、失效与竞态隔离）。
 - 实现状态：已实现待验证
 - 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)。
-- 剩余范围：可公开真实运行材料的选择与来源核对；真实过程按固定来源版本展示受控 CLI 结果，不升级为 GUI、发行安装包或公共世界验收。
+- 剩余范围：`§5.1` 非项目成员访客完整阅读四步后的因果问答观察，以及可公开真实运行材料的选择与来源核对；真实过程按固定来源版本展示受控 CLI 结果，不升级为 GUI、发行安装包或公共世界验收。
 
 <a id="req-site-discovery-003"></a>
 ### REQ-SITE-DISCOVERY-003：值得回访且可纠正的内容
@@ -147,9 +147,10 @@ Trace ID: O7-REQ-2c62937a-f257-4112-a04e-4044662d1b04
 - 要求：访客必须能免注册阅读有日期、适用范围和稳定链接的内容；观测解释一件事，日志解释玩家问题、变化及限制。无内容时明确为空，不编造新闻、人数、日期、成功故事或更新频率。撤回内容保留安全的纠正入口，不继续推荐错误摘要；敏感内容不以历史保留为由继续公开。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-PUBLISHING](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-publishing)（含静态来源、排序、RSS 与撤回）。
-- 实现状态：已实现待验证
-- 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)。
-- 剩余范围：可公开世界运行记录；本候选提供真实空列表及首篇双语站点开发说明，不承诺更新频率或留存。
+- 实现状态：已验证
+- 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)、[`scripts/site-discovery-check.py`](../../../scripts/site-discovery-check.py)、[`scripts/tests/site-discovery-browser.test.cjs`](../../../scripts/tests/site-discovery-browser.test.cjs)。
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（静态内容与派生校验脚本在主干复跑零回归）；环境：本地站点校验套件（`site-discovery-check.py`、`site-discovery-check.test.py`、`site-link-check.sh`）、实施 [PR #4697](https://github.com/nil-studio/oasis7/pull/4697) 外部 Google Chrome 三视口 27 组页面与行为回归及 GitHub Actions `pages.yml` 部署绿灯（run `38922109715`）；验收范围：`DES-SITE-PUBLISHING` / `AC-SITE-DISCOVERY-003` 原静态范围（免注册双语观测记录与开发日志静态路由、真实空列表零假填充、排序/日期/RSS 一致性及同 URL/GUID 撤回安全纠正闭环，不含 `§4` 细化表新扩展）。
+- 剩余范围：无（本卡原静态范围已闭环；首期提供真实空列表与首篇双语站点开发说明，按非目标边界不承诺固定更新频率或留存，`§4` 新细化按节首声明另行核实）。
 
 <a id="req-site-discovery-004"></a>
 ### REQ-SITE-DISCOVERY-004：预览选择与安全分流
@@ -173,9 +174,10 @@ Trace ID: O7-REQ-ee159d08-7998-44e2-bac5-930b7fa8a0ae
 - 要求：小说必须明确为世界观创作，不作为当前玩法证据；首次入口优先简介、开始阅读和无剧透背景，版本清单/总纲置于次级入口。故事加载失败保留真实错误、原文与重试；不存在英文正文时明确中文内容，不伪造翻译或英文路由。不更改小说正文。
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-SITE-STORY](../../site/github-pages/public-site-discovery-and-showcase.design.md#des-site-story)（复用阅读器恢复合同）。
-- 实现状态：已实现待验证
-- 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)。
-- 剩余范围：更多正文内容与小说质量；中文 reader 不提供英文正文，不将具身叙事变成玩法承诺。
+- 实现状态：已验证
+- 实现与验证依据：[`B-cde5`](#site-cde5a650-baseline)、[`scripts/site-discovery-check.py`](../../../scripts/site-discovery-check.py)、[`scripts/tests/site-discovery-browser.test.cjs`](../../../scripts/tests/site-discovery-browser.test.cjs)。
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（站点导读与阅读器恢复入口在主干复跑零回归）；环境：本地站点校验套件（`site-discovery-check.py`、`site-link-check.sh`）、实施 [PR #4697](https://github.com/nil-studio/oasis7/pull/4697) 外部 Google Chrome 三视口小说页及 17 项行为回归（含空/错误重试、迟到请求缓存隔离与显式语言映射）及 GitHub Actions `pages.yml` 部署绿灯（run `38922109715`）；验收范围：`DES-SITE-STORY` / `AC-SITE-DISCOVERY-005` 原静态范围（CN/EN 首页小说导读世界观创作定位、英文入口明确中文正文且不伪造翻译路由、阅读器失败保留原文/重试与迟到响应隔离闭环，不含 `§4` 细化表新扩展）。
+- 剩余范围：无（本卡原静态范围已闭环；按非目标边界中文阅读器不提供英文小说正文翻译、不将具身叙事扩展为玩法承诺，`§4` 新细化按节首声明另行核实）。
 
 <a id="req-site-discovery-006"></a>
 ### REQ-SITE-DISCOVERY-006：一致且可恢复的阅读
