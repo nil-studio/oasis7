@@ -550,5 +550,372 @@ class ThreeTierGovernanceReportTests(unittest.TestCase):
             self.assertEqual(vs_del["verified_stale_cards"][0]["commits_since_baseline"], 2)
 
 
+    def test_two_level_staleness_denoises_registries_ring_table_and_shared_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            _write_minimal_boundary_script(root)
+
+            (root / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/oasis7_node"]\n',
+                encoding="utf-8",
+            )
+            cdir = root / "crates/oasis7_node/src"
+            cdir.mkdir(parents=True)
+            (root / "crates/oasis7_node/Cargo.toml").write_text(
+                '[package]\nname = "oasis7_node"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            (cdir / "lib.rs").write_text("pub fn node_ok() {}\n", encoding="utf-8")
+
+            scripts_dir = root / "scripts"
+            tests_dir = scripts_dir / "tests"
+            tests_dir.mkdir(parents=True, exist_ok=True)
+            (scripts_dir / "engine.py").write_text("def plan():\n    return 1\n", encoding="utf-8")
+            (scripts_dir / "ci-required-scope.json").write_text('{"crates": ["oasis7_node"]}\n', encoding="utf-8")
+            (tests_dir / "engine.test.py").write_text("assert True\n", encoding="utf-8")
+            (tests_dir / "sole_target.test.py").write_text("assert 1 == 1\n", encoding="utf-8")
+
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "baseline commit"], cwd=root, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            id_boundary = ID_PROD_1
+            id_engine = ID_PROD_2
+            id_test_only = ID_PROF_1
+
+            eng_dir = root / "doc/engineering/workflow"
+            eng_dir.mkdir(parents=True)
+            (eng_dir / "contracts.prd.md").write_text(
+                "# Contracts PRD\n\n"
+                "### REQ-BOUNDARY-001\n"
+                f"Trace ID: {id_boundary}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：已验证\n"
+                "- 实现与验证依据：[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)\n"
+                f"- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@{base_sha}`；环境 CI；验收 通过\n\n"
+                "### REQ-ENGINE-001\n"
+                f"Trace ID: {id_engine}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：已验证\n"
+                "- 实现与验证依据：[`scripts/engine.py`](../../../scripts/engine.py)、"
+                "[`scripts/ci-required-scope.json`](../../../scripts/ci-required-scope.json)、"
+                "[`scripts/tests/engine.test.py`](../../../scripts/tests/engine.test.py)\n"
+                f"- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@{base_sha}`；环境 CI；验收 通过\n\n"
+                "### REQ-TEST-SOLE-001\n"
+                f"Trace ID: {id_test_only}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：已验证\n"
+                "- 实现与验证依据：[`scripts/tests/sole_target.test.py`](../../../scripts/tests/sole_target.test.py)\n"
+                f"- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@{base_sha}`；环境 CI；验收 通过\n",
+                encoding="utf-8",
+            )
+            (eng_dir / "contracts.design.md").write_text(
+                f"# Design\nTrace refs: {id_boundary}, {id_engine}, {id_test_only}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "add verified cards"], cwd=root, check=True)
+
+            # 1) Pure ring-table crate registration + JSON registry + shared test edit + sole-test card edit
+            (scripts_dir / "check-pr-boundaries.sh").write_text(
+                "#!/usr/bin/env bash\n"
+                "crate_to_ring_static() {\n"
+                "  case \"$1\" in\n"
+                "    oasis7_node|\\\n"
+                "    oasis7_new_split|\\\n"
+                "    oasis7_proto)\n"
+                "      echo 0\n"
+                "      ;;\n"
+                "    oasis7_wasm_*) echo 1 ;;\n"
+                "    *)\n"
+                "      echo -1\n"
+                "      ;;\n"
+                "  esac\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (scripts_dir / "ci-required-scope.json").write_text(
+                '{"crates": ["oasis7_node", "oasis7_new_split"]}\n', encoding="utf-8"
+            )
+            (tests_dir / "engine.test.py").write_text("assert True\nassert 2 == 2\n", encoding="utf-8")
+            (tests_dir / "sole_target.test.py").write_text("assert 1 == 1\nassert 3 == 3\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "register split crate and tests"], cwd=root, check=True)
+
+            rep1 = three_tier.build_three_tier_report(root)
+            vs1 = rep1["verification_and_signoff"]
+            self.assertEqual(vs1["verified_stale_cards_count"], 3)
+            self.assertEqual(vs1["verified_low_signal_drift_cards_count"], 2)
+            self.assertEqual(vs1["verified_high_signal_stale_cards_count"], 1)
+            by_title1 = {c["card_title"]: c for c in vs1["verified_stale_cards"]}
+            self.assertEqual(
+                by_title1["REQ-BOUNDARY-001"]["staleness_signal"],
+                "low_signal_registry_or_test_only",
+            )
+            self.assertEqual(
+                by_title1["REQ-ENGINE-001"]["staleness_signal"],
+                "low_signal_registry_or_test_only",
+            )
+            # Sole test-mapped card must NOT hide changes to its only mapped artifact.
+            self.assertEqual(by_title1["REQ-TEST-SOLE-001"]["staleness_signal"], "high_signal")
+
+            # 2) Modifying logic outside crate_to_ring_static() or engine.py escalates to high_signal.
+            with (scripts_dir / "check-pr-boundaries.sh").open("a", encoding="utf-8") as fh:
+                fh.write("MAX_EXTRA_GATE=1\n")
+            (scripts_dir / "engine.py").write_text("def plan():\n    return 2\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "evolve gate and engine logic"], cwd=root, check=True)
+
+            rep2 = three_tier.build_three_tier_report(root)
+            vs2 = rep2["verification_and_signoff"]
+            self.assertEqual(vs2["verified_high_signal_stale_cards_count"], 3)
+            self.assertEqual(vs2["verified_low_signal_drift_cards_count"], 0)
+
+    def test_tier_p2_detects_linked_ac_refinement_visitor_interview_without_false_spillover(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            _write_minimal_boundary_script(root)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = []\n', encoding="utf-8")
+
+            prod_dir = root / "doc/product/site"
+            prod_dir.mkdir(parents=True)
+            (prod_dir / "showcase.prd.md").write_text(
+                "# Showcase PRD\n\n"
+                "| 非AC普通表 | 说明 |\n"
+                "| --- | --- |\n"
+                "| 003 | 即使普通表出现问“为什么”也不得污染 AC 映射 |\n\n"
+                "### REQ-SHOW-002：步骤因果展示\n"
+                f"Trace ID: {ID_PROD_1}\n"
+                "- 范围与验收：验收 [AC-SHOW-002][r1]。\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：已实现待验证\n"
+                "- 剩余范围：可公开真实运行材料的选择与来源核对\n\n"
+                "### REQ-SHOW-003：静态日志与订阅\n"
+                f"Trace ID: {ID_PROD_2}\n"
+                "- 范围与验收：验收 [AC-SHOW-003][r2]。\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：已实现待验证\n"
+                "- 剩余范围：可公开世界运行记录；不承诺更新频率\n\n"
+                "## 5. 验收\n\n"
+                "### AC-SHOW-002：展示不伪造事实\n"
+                "给定四类材料，类型标识一致。\n\n"
+                "### AC-SHOW-003：空内容与撤回一致\n"
+                "给定空列表与撤回记录，顺序与日期一致。\n\n"
+                "| 原 AC | 观察或反例 | 应得到的结果 |\n"
+                "| --- | --- | --- |\n"
+                "| 002 | 完整阅读四步后，问“哪里受阻、谁调整了什么？” | 用同一案例解释因果 |\n"
+                "| 003 | 从文章进入并检查 RSS 与撤回页面 | 不生成假推荐 |\n\n"
+                "[r1]: #ac-show-002\n"
+                "[r2]: #ac-show-003\n",
+                encoding="utf-8",
+            )
+            design_dir = root / "doc/site/pages"
+            design_dir.mkdir(parents=True)
+            (design_dir / "showcase.design.md").write_text(
+                f"# Showcase Design\nTrace refs: {ID_PROD_1}, {ID_PROD_2}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init showcase prd"], cwd=root, check=True)
+
+            rep = three_tier.build_three_tier_report(root)
+            cands = {c["trace_id"]: c for c in rep["verification_and_signoff"]["signoff_candidates"]}
+            self.assertEqual(cands[ID_PROD_1.upper()[:7] + ID_PROD_1[7:].lower()]["tier"], "Tier-P2")
+            self.assertTrue(
+                cands[ID_PROD_1.upper()[:7] + ID_PROD_1[7:].lower()]["requires_human_or_l4b_evidence"]
+            )
+            self.assertEqual(cands[ID_PROD_2.upper()[:7] + ID_PROD_2[7:].lower()]["tier"], "Tier-P1")
+            self.assertFalse(
+                cands[ID_PROD_2.upper()[:7] + ID_PROD_2[7:].lower()]["requires_human_or_l4b_evidence"]
+            )
+
+    def test_recent_merged_business_pr_unlogged_cards_and_title_slice_observability(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            _write_minimal_boundary_script(root)
+            (root / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/oasis7_node"]\n',
+                encoding="utf-8",
+            )
+            cdir = root / "crates/oasis7_node/src"
+            cdir.mkdir(parents=True)
+            (root / "crates/oasis7_node/Cargo.toml").write_text(
+                '[package]\nname = "oasis7_node"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            (cdir / "lib.rs").write_text("pub fn v0() {}\n", encoding="utf-8")
+
+            prod_dir = root / "doc/product/demo"
+            prod_dir.mkdir(parents=True)
+            # Root aggregator card references both IDs via Trace refs, while leaf PRD owns declarations.
+            (prod_dir / "prd.md").write_text(
+                "# Root PRD\n\n"
+                "#### 功能状态卡：SC-1\n"
+                f"Trace refs: {ID_PROD_1}; {ID_PROD_2}\n"
+                "- 系统设计状态：未核实\n"
+                "- 实现状态：部分实现\n",
+                encoding="utf-8",
+            )
+            (prod_dir / "leaf.prd.md").write_text(
+                "# Leaf PRD\n\n"
+                "### REQ-LEAF-001\n"
+                f"Trace ID: {ID_PROD_1}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：部分实现\n"
+                "- 实现与验证依据：早期实现 https://github.com/nil-studio/oasis7/pull/3010\n"
+                "- 核对日期与基线：2026-10-15\n"
+                "- 剩余范围：待跨平台闭环\n\n"
+                "### REQ-LEAF-002\n"
+                f"Trace ID: {ID_PROD_2}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：部分实现\n"
+                "- 实现与验证依据：早期实现\n"
+                "- 核对日期与基线：2026-10-15\n"
+                "- 剩余范围：待双驱动器闭环\n",
+                encoding="utf-8",
+            )
+            design_dir = root / "doc/world-runtime"
+            design_dir.mkdir(parents=True)
+            (design_dir / "leaf.design.md").write_text(
+                f"# Leaf Design\nTrace refs: {ID_PROD_1}, {ID_PROD_2}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "initial docs"], cwd=root, check=True)
+
+            # Merge business PR #301 (touching code for ID_PROD_1, card NOT updated)
+            (cdir / "lib.rs").write_text("pub fn v1() {}\n", encoding="utf-8")
+            subprocess.run(["git", "add", "crates/oasis7_node/src/lib.rs"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "feat: cutover v1 (#301)"], cwd=root, check=True)
+            sha_301 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            # Merge business PR #302 (touching code for ID_PROD_2), followed by closeout Docs commit updating REQ-LEAF-002
+            (cdir / "lib.rs").write_text("pub fn v2() {}\n", encoding="utf-8")
+            subprocess.run(["git", "add", "crates/oasis7_node/src/lib.rs"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "feat: adapter v2 (#302)"], cwd=root, check=True)
+            sha_302 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            (prod_dir / "leaf.prd.md").write_text(
+                "# Leaf PRD\n\n"
+                "### REQ-LEAF-001\n"
+                f"Trace ID: {ID_PROD_1}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：部分实现\n"
+                "- 实现与验证依据：早期实现 https://github.com/nil-studio/oasis7/pull/3010\n"
+                "- 核对日期与基线：2026-10-15\n"
+                "- 剩余范围：待跨平台闭环\n\n"
+                "### REQ-LEAF-002\n"
+                f"Trace ID: {ID_PROD_2}\n"
+                "- 系统设计状态：已覆盖\n"
+                "- 实现状态：部分实现\n"
+                "- 实现与验证依据：已增量接入 #302 子范围\n"
+                f"- 核对日期与基线：2026-12-22；基线 `nil-studio/oasis7@{sha_302[:12]}`\n"
+                "- 剩余范围：待双驱动器闭环\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "doc/product/demo/leaf.prd.md"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "docs: sync REQ-LEAF-002 after #302"], cwd=root, check=True)
+
+            issues_path = root / "issues.json"
+            open_prs_path = root / "open_prs.json"
+            merged_prs_path = root / "merged_prs.json"
+            issues_path.write_text("[]", encoding="utf-8")
+            open_prs_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "number": 401,
+                            "title": "feat(viewer): body-only adapter slice without title prefix",
+                            "isDraft": False,
+                            "user": {"login": "alice"},
+                            "labels": [],
+                            "body": f"- Slice-Type: Adapter\n- Trace-Refs: {ID_PROD_1}\n",
+                        },
+                        {
+                            "number": 402,
+                            "title": "chore(deps): bump serde from 1.0.200 to 1.0.201",
+                            "isDraft": False,
+                            "user": {"login": "dependabot[bot]"},
+                            "labels": [{"name": "dependencies"}],
+                            "body": "Bumps serde.",
+                        },
+                        {
+                            "number": 403,
+                            "title": "[Slice: Chore] Mismatched title vs body slice",
+                            "isDraft": False,
+                            "user": {"login": "bob"},
+                            "labels": [],
+                            "body": f"- Slice-Type: Cutover\n- Trace-Refs: {ID_PROD_2}\n",
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            merged_prs_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "number": 301,
+                            "title": "[Slice: Cutover] Land v1",
+                            "merged_at": "2026-12-22T01:00:00Z",
+                            "merge_commit_sha": sha_301,
+                            "base": {"ref": "main"},
+                            "body": f"- Slice-Type: Cutover\n- Trace-Refs: {ID_PROD_1}\n",
+                        },
+                        {
+                            "number": 302,
+                            "title": "[Slice: Adapter] Land v2",
+                            "merged_at": "2026-12-22T02:00:00Z",
+                            "merge_commit_sha": sha_302,
+                            "base": {"ref": "main"},
+                            "body": f"- Slice-Type: Adapter\n- Trace-Refs: {ID_PROD_2}\n",
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            out_buf = io.StringIO()
+            with redirect_stdout(out_buf):
+                rc = three_tier.main(
+                    [
+                        "--repo-root",
+                        str(root),
+                        "--format",
+                        "json",
+                        "--github-issues-json",
+                        str(issues_path),
+                        "--github-prs-json",
+                        str(open_prs_path),
+                        "--github-merged-prs-json",
+                        str(merged_prs_path),
+                        "--strict",
+                    ]
+                )
+            # Title missing/mismatch and unlogged cards are advisory observability (must not break --strict).
+            self.assertEqual(rc, 0)
+            rep = json.loads(out_buf.getvalue())
+            self.assertTrue(rep["ok"], rep["blocking_findings"])
+
+            gh = rep["layer3_execution_and_code"]["github_governance"]
+            self.assertEqual(gh["open_prs_exempt_dependency_bot"], 1)
+            self.assertEqual(gh["open_prs_missing_title_slice_tag"], [401])
+            self.assertEqual(
+                gh["open_prs_title_body_slice_mismatch"],
+                [{"number": 403, "title_slice": "Chore", "body_slice": "Cutover"}],
+            )
+
+            vs = rep["verification_and_signoff"]
+            self.assertEqual(vs["recent_merged_business_prs_audited"], 2)
+            self.assertEqual(vs["recent_business_unlogged_cards_count"], 1)
+            unlogged = vs["recent_business_unlogged_cards"][0]
+            self.assertEqual(unlogged["card_title"], "REQ-LEAF-001")
+            self.assertEqual(unlogged["path"], "doc/product/demo/leaf.prd.md")
+            self.assertEqual([p["number"] for p in unlogged["unlogged_prs"]], [301])
+
+
 if __name__ == "__main__":
     unittest.main()
