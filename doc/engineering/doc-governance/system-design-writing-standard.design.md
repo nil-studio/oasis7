@@ -212,7 +212,7 @@ Trace refs: O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c；实施顺序与变更�
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| <Trace refs: 完整 ID；真实上游路径#REQ/AC 或专业条款> | <本设计路径#DES 或 fragment> | <本次要证明的具体义务和前置条件> | <准确命令或观察、测试/手册路径与 ID、场景/层、版本/环境> | <Issue evidence、CI、artifact、receipt 或评审定位> | <未覆盖入口、失败路径、平台或阈值> |
+| `<Trace refs: 完整 ID；真实上游路径#REQ/AC 或专业条款>` | <本设计路径#DES 或 fragment> | <本次要证明的具体义务和前置条件> | <准确命令或观察、测试/手册路径与 ID、场景/层、版本/环境> | <Issue evidence、CI、artifact、receipt 或评审定位> | <未覆盖入口、失败路径、平台或阈值> |
 
 证据必须区分本地运行、fixture/fake-GitHub、hosted CI、真实集成和发布验证。结构检查通过只证明结构；不证明产品正确、专业语义、运行行为、独立审读或 release readiness。
 

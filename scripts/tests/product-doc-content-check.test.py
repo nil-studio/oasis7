@@ -1782,6 +1782,42 @@ def main() -> None:
     finally:
         shutil.rmtree(root)
 
+
+    root, _base, _head = make_repo()
+    try:
+        isolate_topic_full_corpus(root)
+        (root / "doc/product/world-rules-core-gameplay/prd.md").write_text(
+            ROOT_TEXT + "\n<a id=\"sc-1\"></a>\n### SC-1\nRoot success criterion.\n",
+            encoding="utf-8",
+        )
+        ledger = (
+            "# 世界规则与核心玩法 — 根成功标准状态\n\n"
+            "## 文档身份\n"
+            "- 所属产品模块：世界规则与玩法系统\n"
+            "- 上位产品 PRD：[`prd.md`](prd.md)\n"
+            "- 生命周期：`active`\n"
+            "- Owner role：`producer_system_designer`\n"
+            "- Last reviewed：2026-12-21\n"
+            "- 专业域权威：[`gameplay authority`](../../game/prd.md#authority)\n"
+            "- 结构裁剪：理由：按 #6507 承接根 SC 状态卡；范围：仅根独立范围状态卡；风险：需结合上位 SC 阅读；映射：[玩家体验与验收状态](#cards)\n\n"
+            "## 设计适用性与生命周期闭合\n"
+            "- 设计判定：`simple-topic-exemption`（`PRD-only-sufficient`）。\n"
+            "- 设计适用性理由：仅承载根 SC 状态摘要，玩家主路径选择、失败恢复、未决风险与验证证据均沿用上位 [SC-1](prd.md#sc-1)。\n\n"
+            "<a id=\"cards\"></a>\n"
+            "#### 功能状态卡：根独立范围示例\n"
+            "Trace ID: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6\n"
+            "- 系统设计状态：未设计\n"
+            "- 实现状态：未实现\n"
+        )
+        (root / "doc/product/world-rules-core-gameplay/root-sc-ledger.prd.md").write_text(ledger, encoding="utf-8")
+        result = invoke_full_corpus(root)
+        output = result.stdout + result.stderr
+        assert result.returncode == 0, output
+        for forbidden in ("active-topic-missing-requirement", "active-topic-missing-acceptance", "paired-trace-missing-table"):
+            assert forbidden not in output, output
+    finally:
+        shutil.rmtree(root)
+
     print("product-doc-content-check.test: OK")
 
 

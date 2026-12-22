@@ -6,7 +6,7 @@
 
 用户选择先完成代码和本机验证。本轮没有真实故障域、生产部署或公开开放的验收结论。
 
-Trace refs：沿用 [AC-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#ac-dcs-002) 与 [AC-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-002)，设计承接见 [原 candidate 恢复](../design.md#des-p2p-original-candidate-recovery-v1) 与 [受控 epoch 恢复](../design.md#des-p2p-controlled-epoch-takeover-v1)。本 PR 验证其本机基础设施部分；完整产品验收、新配方/模块行动连续性、正式自主试玩及真实部署矩阵仍按后续范围单独验收，不把 Trace ID 当任务身份或通过证明。
+Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4, O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405；沿用 [AC-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#ac-dcs-002) 与 [AC-DWE-002](../../product/world-infrastructure/deterministic-world-execution.prd.md#ac-dwe-002)，设计承接见 [原 candidate 恢复](../design.md#des-p2p-original-candidate-recovery-v1) 与 [受控 epoch 恢复](../design.md#des-p2p-controlled-epoch-takeover-v1)。本 PR 验证其本机基础设施部分；完整产品验收、新配方/模块行动连续性、正式自主试玩及真实部署矩阵仍按后续范围单独验收，不把 Trace ID 当任务身份或通过证明。
 
 ## 恢复优化与后续验证边界
 

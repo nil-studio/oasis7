@@ -526,12 +526,34 @@ def check_minimum_design_content(path: str, text: str, errors: list[str]) -> Non
             fail(errors, f"missing-{code}", path, "design minimum content marker")
 
 
+def is_root_sc_status_ledger(text: str) -> bool:
+    visible = "\n".join(line for _, line in visible_lines(text))
+    identity = document_identity_text(visible)
+    parent = metadata_value(identity, "上位产品 PRD") or ""
+    if "prd.md" not in parent or "simple-topic-exemption" not in visible:
+        return False
+    declarations = {
+        identifier
+        for _number, line in visible_lines(text)
+        if (identifier := declaration_identifier(line))
+    }
+    if any(identifier.startswith(("REQ-", "AC-")) for identifier in declarations):
+        return False
+    return (
+        bool(re.search(r"^ {0,3}#{2,6}\s+功能状态卡[:：]", visible, re.M))
+        and "Trace ID: O7-REQ-" in visible
+        and "prd.md#sc-" in visible
+    )
+
+
 def check_active_topic_cardinality(path: str, text: str, errors: list[str]) -> None:
     if not path.endswith(".prd.md") or path.endswith("/prd.md"):
         return
     identity = document_identity_text("\n".join(line for _, line in visible_lines(text)))
     lifecycle = metadata_value(identity, "生命周期")
     if not lifecycle or lifecycle.strip().strip("`").lower() != "active":
+        return
+    if is_root_sc_status_ledger(text):
         return
     declarations = {
         identifier
@@ -1331,6 +1353,8 @@ def check_active_topic_trace_tables(
                 )
 
     if not relation_table_seen:
+        if is_root_sc_status_ledger(text):
+            return
         fail(
             errors,
             "paired-trace-missing-table",

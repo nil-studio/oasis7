@@ -167,14 +167,41 @@ def parse_markdown(text, source):
                 r'\1 ',
                 candidate,
             )
-            candidate = re.sub(r'^`(Trace[- ](?:ID|[Rr]efs)\s*[:：])`\s*', r'\1 ', candidate)
-            candidate = re.sub(r'^`(Trace[- ](?:ID|[Rr]efs))`\s*([:：])\s*', r'\1\2 ', candidate)
+            candidate = re.sub(
+                r'^`(Trace[- ](?:ID|[Rr]efs)\s*[:：])`(\s*(?=`?O7-REQ-|\[O7-REQ-))',
+                r'\1\2',
+                candidate,
+            )
+            candidate = re.sub(
+                r'^`(Trace[- ](?:ID|[Rr]efs))`\s*([:：])(\s*(?=`?O7-REQ-|\[O7-REQ-))',
+                r'\1\2\3',
+                candidate,
+            )
+            non_code = re.sub(
+                r'`[^`]*`',
+                lambda m: ' ' * len(m[0]) if re.search(r'Trace[- ](?:ID|[Rr]efs)', m[0]) else m[0],
+                candidate,
+            )
+            inline_refs_re = re.compile(
+                r'(?:(?<=[\s;；,，。·:：（(\]])|^)(?:\*{1,2}|_{1,2})?Trace[- ][Rr]efs(?:\*{1,2}|_{1,2})?\s*[:：]\s*(?=`?O7-REQ-|\[O7-REQ-)'
+            )
             field = FIELD.match(candidate)
             if field:
                 norm_role = 'refs' if is_task else ('ID' if field[1] == 'ID' else 'refs')
                 fields.append((norm_role, candidate[field.end():], False))
-            elif FIELD.search(candidate) and not re.search(r'`[^`]*Trace[- ](?:ID|[Rr]efs)', candidate):
-                diagnostics.append(diagnostic('ambiguous_field', 'Field is not in a supported formal position; inspect original text.', source, i + 1))
+                for m_extra in inline_refs_re.finditer(non_code, field.end()):
+                    fields.append(('refs', candidate[m_extra.end():], False))
+                if re.search(r'(?:\*{1,2}|_{1,2})?Trace[- ]ID\s*[:：]', non_code[field.end():]):
+                    diagnostics.append(diagnostic('ambiguous_field', 'Field is not in a supported formal position; inspect original text.', source, i + 1))
+            else:
+                inline_matches = list(inline_refs_re.finditer(non_code))
+                if inline_matches:
+                    for m_ir in inline_matches:
+                        fields.append(('refs', candidate[m_ir.end():], False))
+                    if re.search(r'(?:\*{1,2}|_{1,2})?Trace[- ]ID\s*[:：]', non_code):
+                        diagnostics.append(diagnostic('ambiguous_field', 'Field is not in a supported formal position; inspect original text.', source, i + 1))
+                elif FIELD.search(non_code):
+                    diagnostics.append(diagnostic('ambiguous_field', 'Field is not in a supported formal position; inspect original text.', source, i + 1))
         for role, payload, _ in fields:
             # Stop at prose after a formal field; only comma/semicolon/space-separated
             # IDs or Markdown ID links are accepted. A later successor is not a declaration.
