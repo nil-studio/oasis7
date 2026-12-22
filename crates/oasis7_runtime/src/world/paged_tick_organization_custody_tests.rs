@@ -240,9 +240,11 @@ fn custody_can_install_its_estate_at_raw_zero_without_a_second_credit() {
         .prepare_with_material_sources(
             &event,
             source.state.time,
-            None,
-            &[],
-            Some(&edits),
+            OrganizationPrepareSources {
+                actors: None,
+                loans: &[],
+                material_edits: Some(&edits),
+            },
             MAX,
             &mut ctx,
         )

@@ -59,9 +59,11 @@ where
             let plan = self.organization.prepare_with_material_sources(
                 event,
                 now,
-                Some(&self.agents),
-                loans,
-                Some(edits),
+                OrganizationPrepareSources {
+                    actors: Some(&self.agents),
+                    loans,
+                    material_edits: Some(edits),
+                },
                 maximum,
                 ctx,
             )?;
