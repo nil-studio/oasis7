@@ -2,12 +2,14 @@
 //! keep their own proof domains. Nothing in this endpoint submits an intent.
 use super::{PinnedWorld, Service};
 use oasis7_agent_api::game::DecimalU64;
-pub(super) use oasis7_client_api::world_service::participant_discovery::PARTICIPANT_BINDING_PATH;
+pub(super) use oasis7_client_api::world_service::participant_discovery::{
+    PARTICIPANT_BINDING_PATH, PARTICIPANT_SLOT_PATH,
+};
 use oasis7_client_api::world_service::{
     SignedReadRequest,
     participant_discovery::{
         ParticipantBindingRequestV1, ParticipantBindingResponseV1, ParticipantBindingStateV1,
-        participant_owner_key_digest,
+        ParticipantSlotResponseV1, ParticipantSlotStateV1, participant_owner_key_digest,
     },
     private_goal::verify_owner_signature_strict,
     request_digest,
@@ -15,47 +17,91 @@ use oasis7_client_api::world_service::{
 use serde_json::Value;
 
 pub(super) fn observe(
+    path: &str,
     service: &Service<'_>,
     request: SignedReadRequest<ParticipantBindingRequestV1>,
 ) -> Result<Value, String> {
+    if !matches!(path, PARTICIPANT_BINDING_PATH | PARTICIPANT_SLOT_PATH) {
+        return Err("unsupported participant observation".into());
+    }
     let q = &request.request;
     q.validate()?;
     if q.expected_world != service.identity || q.trust_config_ref != service.signer.public_key_hex {
         return Err("participant binding trust mismatch".into());
     }
-    verify_owner_signature_strict(
-        PARTICIPANT_BINDING_PATH,
-        q,
-        &request.subject_public_key,
-        &request.signature_hex,
-    )?;
+    verify_owner_signature_strict(path, q, &request.subject_public_key, &request.signature_hex)?;
     // One pin for issuer, policy, branch, durable binding and current owner.
     // The key is authoritative only if it matches this pin's current issuer.
     let pinned = service.pin(None)?;
-    let state = resolve(&pinned, &request)?;
-    let view = ParticipantBindingResponseV1 {
-        schema_revision: 1,
-        request_digest: request_digest(PARTICIPANT_BINDING_PATH, &request)?,
-        observation_nonce: q.observation_nonce.clone(),
-        world: pinned.commit.world.clone(),
-        branch_id: pinned.commit.binding.branch_id.clone(),
-        reorg_epoch: DecimalU64(pinned.commit.binding.reorg_generation),
-        policy_generation: q.policy_generation,
-        logical_tick: DecimalU64(pinned.world.state().time),
-        state,
-    };
-    view.validate(&request)?;
-    service.signed(
-        PARTICIPANT_BINDING_PATH,
-        &request,
-        serde_json::to_value(view).map_err(|e| e.to_string())?,
-    )
+    let owner = resolve(&pinned, &request)?;
+    let tick = DecimalU64(pinned.world.state().time);
+    let view = if path == PARTICIPANT_SLOT_PATH {
+        let state = match owner {
+            Some(owner) => ParticipantSlotStateV1::Bound {
+                agent_id: owner.agent_id,
+                owner_key_digest: owner.owner_key_digest,
+                owner_generation: owner.owner_generation,
+                control_generation: DecimalU64(0),
+            },
+            None => {
+                require_open_slot(&pinned, q)?;
+                ParticipantSlotStateV1::Vacant
+            }
+        };
+        serde_json::to_value(ParticipantSlotResponseV1::from_pin(&request, tick, state)?)
+    } else {
+        let state = match owner {
+            Some(owner) => ParticipantBindingStateV1::Bound {
+                agent_id: owner.agent_id,
+                owner_key_digest: owner.owner_key_digest,
+                owner_generation: owner.owner_generation,
+                control_generation: DecimalU64(0),
+            },
+            None => ParticipantBindingStateV1::Unknown,
+        };
+        serde_json::to_value(ParticipantBindingResponseV1::from_pin(
+            &request, tick, state,
+        )?)
+    }
+    .map_err(|e| e.to_string())?;
+    service.signed(path, &request, view)
+}
+
+// Only after resolve checked the complete registry and found no committed
+// row. A vacant pin says nothing about submissions en route to this world.
+fn require_open_slot(pinned: &PinnedWorld, q: &ParticipantBindingRequestV1) -> Result<(), String> {
+    let world = &pinned.world;
+    let registry = &world.capability_revocation_state().participants;
+    let policy = registry
+        .policy
+        .as_ref()
+        .ok_or("participant policy unavailable")?;
+    let binding = world
+        .current_cognition_runtime_binding()
+        .map_err(|_| "participant runtime unavailable")?;
+    if !policy.enabled
+        || registry.bindings.len() as u64 >= policy.max_participants
+        || binding.world_id != q.expected_world.world_id
+        || binding.branch_id != q.branch_id
+        || binding.reorg_epoch != q.reorg_epoch.0
+        || world.chain_resource_manifest().genesis_ref.as_ref()
+            != Some(&q.expected_world.genesis_digest)
+    {
+        return Err("participant registration unavailable".into());
+    }
+    Ok(())
+}
+
+struct CurrentBinding {
+    agent_id: String,
+    owner_key_digest: String,
+    owner_generation: DecimalU64,
 }
 
 fn resolve(
     pinned: &PinnedWorld,
     request: &SignedReadRequest<ParticipantBindingRequestV1>,
-) -> Result<ParticipantBindingStateV1, String> {
+) -> Result<Option<CurrentBinding>, String> {
     let q = &request.request;
     let world = &pinned.world;
     let rev = world.capability_revocation_state();
@@ -107,7 +153,7 @@ fn resolve(
     let Some(receipt) = registry.bindings.get(&key) else {
         // An accepted submit can still be volatile or queued on a different
         // provider. A missing row is never evidence that a new Owner is safe.
-        return Ok(ParticipantBindingStateV1::Unknown);
+        return Ok(None);
     };
     if receipt.api_rev != 1
         || receipt.account_id != q.account_id
@@ -132,10 +178,9 @@ fn resolve(
     {
         return Err("participant binding current owner mismatch".into());
     }
-    Ok(ParticipantBindingStateV1::Bound {
+    Ok(Some(CurrentBinding {
         agent_id: receipt.agent_id.clone(),
         owner_key_digest: participant_owner_key_digest(&receipt.owner_public_key)?,
         owner_generation: receipt.owner_generation,
-        control_generation: DecimalU64(0),
-    })
+    }))
 }

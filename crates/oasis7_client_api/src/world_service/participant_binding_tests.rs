@@ -142,3 +142,82 @@ fn request_rejects_invalid_context_and_overlong_read_windows() {
         );
     }
 }
+
+#[test]
+fn vacancy_is_a_separate_issuer_and_service_signature_domain() {
+    let lookup = request();
+    let req = sign_read_request(
+        PARTICIPANT_SLOT_PATH,
+        lookup.request.clone(),
+        &hex::encode([2; 32]),
+    )
+    .unwrap();
+    let pin = &req.request.trust_config_ref;
+    let digest = request_digest(PARTICIPANT_SLOT_PATH, &req).unwrap();
+    let issue = |path: &str, value: Value| {
+        sign_service_response(path, digest.clone(), value, &hex::encode([1; 32])).unwrap()
+    };
+    let verify = |r: &SignedServiceResponse<Value>| ParticipantSlotResponseV1::verify(&req, r, pin);
+    let mut value = payload(&req);
+    value["request_digest"] = json!(digest);
+    assert!(
+        verify(&issue(PARTICIPANT_SLOT_PATH, value.clone())).is_err(),
+        "unknown"
+    );
+    value["state"] = json!({"status":"vacant"});
+    let vacant = issue(PARTICIPANT_SLOT_PATH, value.clone());
+    assert_eq!(
+        verify(&vacant).unwrap().state,
+        ParticipantSlotStateV1::Vacant
+    );
+    assert!(ParticipantBindingResponseV1::verify(&lookup, &vacant, pin).is_err());
+    assert!(verify(&issue(PARTICIPANT_BINDING_PATH, value.clone())).is_err());
+    // Even a correctly signed slot reply cannot repurpose the issuer's
+    // ordinary lookup signature as a first registration observation.
+    let crossed_digest = request_digest(PARTICIPANT_SLOT_PATH, &lookup).unwrap();
+    let mut crossed = value.clone();
+    crossed["request_digest"] = json!(crossed_digest);
+    let crossed = sign_service_response(
+        PARTICIPANT_SLOT_PATH,
+        crossed_digest,
+        crossed,
+        &hex::encode([1; 32]),
+    )
+    .unwrap();
+    assert!(ParticipantSlotResponseV1::verify(&lookup, &crossed, pin).is_err());
+    let mut ordinary = payload(&lookup);
+    ordinary["state"] = value["state"].clone();
+    assert!(ParticipantBindingResponseV1::verify(&lookup, &sign(&lookup, ordinary), pin).is_err());
+    assert!(
+        ParticipantSlotResponseV1::verify(&lookup, &sign(&lookup, payload(&lookup)), pin).is_err()
+    );
+    assert!(ParticipantSlotResponseV1::verify(&req, &vacant, &req.subject_public_key).is_err());
+    for (key, bad) in [
+        ("logical_tick", "59"),
+        ("observation_nonce", "ignored"),
+        ("branch_id", "other"),
+        ("policy_generation", "4"),
+        ("reorg_epoch", "3"),
+        ("account_id", "extra"),
+    ] {
+        let mut wrong = value.clone();
+        wrong[key] = json!(bad);
+        assert!(
+            verify(&issue(PARTICIPANT_SLOT_PATH, wrong)).is_err(),
+            "{key}"
+        );
+    }
+    value["state"]["agent_id"] = json!("extra");
+    assert!(verify(&issue(PARTICIPANT_SLOT_PATH, value.clone())).is_err());
+    value["state"] = json!({"status":"bound","agent_id":"participant-1",
+        "owner_key_digest":participant_owner_key_digest(&req.subject_public_key).unwrap(),
+        "owner_generation":"1","control_generation":"0"});
+    assert!(matches!(
+        verify(&issue(PARTICIPANT_SLOT_PATH, value.clone()))
+            .unwrap()
+            .state,
+        ParticipantSlotStateV1::Bound { .. }
+    ));
+    value["state"]["owner_generation"] = json!("0");
+    assert!(verify(&issue(PARTICIPANT_SLOT_PATH, value)).is_err());
+}

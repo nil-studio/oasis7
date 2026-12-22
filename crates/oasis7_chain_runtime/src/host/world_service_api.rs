@@ -371,6 +371,7 @@ fn maybe_handle_configured(
         MEMBERSHIP_PATH,
         participant_api::PARTICIPANT_POLICY_PATH,
         participant_binding::PARTICIPANT_BINDING_PATH,
+        participant_binding::PARTICIPANT_SLOT_PATH,
         participant_api::PARTICIPANT_OWNER_VIEW_PATH,
         participant_api::PARTICIPANT_STARTER_ELIGIBILITY_PATH,
         executor_api::EXECUTOR_LOOKUP_PATH,
@@ -407,8 +408,9 @@ fn maybe_handle_configured(
         };
         match path {
             DESCRIBE_PATH => operations::describe(&service, parse(body)?),
-            participant_binding::PARTICIPANT_BINDING_PATH => {
-                participant_binding::observe(&service, parse(body)?)
+            participant_binding::PARTICIPANT_BINDING_PATH
+            | participant_binding::PARTICIPANT_SLOT_PATH => {
+                participant_binding::observe(path, &service, parse(body)?)
             }
             participant_api::PARTICIPANT_POLICY_PATH => {
                 participant_api::policy(&service, parse(body)?)
