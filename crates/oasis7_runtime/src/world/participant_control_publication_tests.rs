@@ -53,18 +53,16 @@ fn journal_publishes_one_change_at_a_time_and_replays_at_the_exact_head() {
             .unwrap();
         assert_eq!(restored.snapshot(), world.snapshot());
         assert_eq!(restored.journal(), world.journal());
-        assert!(
-            restored
-                .verify_participant_control_event(&event, &change.position)
-                .is_err()
+        assert_participant_publication_err(
+            restored.verify_participant_control_event(&event, &change.position),
+            "restored .verify_participant_control_event(&event, &change.position)",
         );
         publications.push(change);
         if generation == 1 {
             // The loser still holds two valid signatures for the previous generation.
-            assert!(
-                ControlPublisher::for_test(&mut world)
-                    .commit(key, &c)
-                    .is_err()
+            assert_participant_publication_err(
+                ControlPublisher::for_test(&mut world).commit(key, &c),
+                "ControlPublisher::for_test(&mut world) .commit(key, &c)",
             );
             assert_eq!(world.snapshot(), restored.snapshot());
         }
@@ -84,10 +82,9 @@ fn journal_publishes_one_change_at_a_time_and_replays_at_the_exact_head() {
         matches!(World::from_snapshot(world.snapshot(), world.journal().clone()), Err(crate::WorldError::CapabilityAuthorizationDenied { reason }) if reason == "participant control enforcement not enabled")
     );
     let grant = &publications[0];
-    assert!(
-        ControlPublisher::for_test(&mut world)
-            .replay(&grant.event, &grant.position)
-            .is_err()
+    assert_participant_publication_err(
+        ControlPublisher::for_test(&mut world).replay(&grant.event, &grant.position),
+        "ControlPublisher::for_test(&mut world) .replay(&grant.event, &grant.posi",
     );
     assert_eq!(restored.snapshot(), world.snapshot());
 }
@@ -101,10 +98,9 @@ fn failed_install_does_not_reserve_operation_generation_or_journal_position() {
     let journal = world.journal().clone();
     let proposal = preview(&world, key, &grant);
     world.fail_next_append_after_publication_prepare_for_test();
-    assert!(
-        ControlPublisher::for_test(&mut world)
-            .commit(key, &grant)
-            .is_err()
+    assert_participant_publication_err(
+        ControlPublisher::for_test(&mut world).commit(key, &grant),
+        "ControlPublisher::for_test(&mut world) .commit(key, &grant)",
     );
     assert_eq!(world.snapshot(), before);
     assert_eq!(world.journal(), &journal);
@@ -131,49 +127,43 @@ fn same_generation_grants_cannot_be_substituted_or_published_as_one_operation() 
     let alternate = preview(&world, key, &second);
     let before = world.snapshot();
     let journal = world.journal().clone();
-    assert!(
-        world
-            .verify_participant_control_event(&alternate.event, &first.position)
-            .is_err()
+    assert_participant_publication_err(
+        world.verify_participant_control_event(&alternate.event, &first.position),
+        "world .verify_participant_control_event(&alternate.event, &first.positio",
     );
     let mut bad = first.position.clone();
     bad.era += 1;
-    assert!(
-        world
-            .verify_participant_control_event(&first.event, &bad)
-            .is_err()
+    assert_participant_publication_err(
+        world.verify_participant_control_event(&first.event, &bad),
+        "world .verify_participant_control_event(&first.event, &bad)",
     );
     let mut bad = first.position.clone();
     bad.previous_root.clear();
-    assert!(
-        world
-            .verify_participant_control_event(&first.event, &bad)
-            .is_err()
+    assert_participant_publication_err(
+        world.verify_participant_control_event(&first.event, &bad),
+        "world .verify_participant_control_event(&first.event, &bad)",
     );
     let mut bad = first.position.clone();
     bad.next_root.clear();
-    assert!(
-        world
-            .verify_participant_control_event(&first.event, &bad)
-            .is_err()
+    assert_participant_publication_err(
+        world.verify_participant_control_event(&first.event, &bad),
+        "world .verify_participant_control_event(&first.event, &bad)",
     );
     let mut bad = first.position.clone();
     let mut event = first.event.clone();
     event.id += 1;
     bad.event_id = event.id;
-    assert!(
-        world
-            .verify_participant_control_event(&event, &bad)
-            .is_err()
+    assert_participant_publication_err(
+        world.verify_participant_control_event(&event, &bad),
+        "world .verify_participant_control_event(&event, &bad)",
     );
     let mut bad = first.position.clone();
     event = first.event.clone();
     event.time += 1;
     bad.tick = event.time;
-    assert!(
-        world
-            .verify_participant_control_event(&event, &bad)
-            .is_err()
+    assert_participant_publication_err(
+        world.verify_participant_control_event(&event, &bad),
+        "world .verify_participant_control_event(&event, &bad)",
     );
 
     let candidate = prepare(&world, key, &[grant.clone(), second.clone()]).unwrap();
@@ -190,17 +180,19 @@ fn same_generation_grants_cannot_be_substituted_or_published_as_one_operation() 
     let mut position = first.position.clone();
     position.transaction_digest = transaction_digest(transaction_bytes);
     let mut writer = ControlPublisher::for_test(&mut world);
-    assert!(writer.replay(&multi, &position).is_err());
+    assert_participant_publication_err(
+        writer.replay(&multi, &position),
+        "writer.replay(&multi, &position)",
+    );
     assert_eq!(world.snapshot(), before);
     assert_eq!(world.journal(), &journal);
 
     ControlPublisher::for_test(&mut world)
         .commit(key, &grant)
         .unwrap();
-    assert!(
-        world
-            .verify_participant_control_event(&alternate.event, &alternate.position)
-            .is_err()
+    assert_participant_publication_err(
+        world.verify_participant_control_event(&alternate.event, &alternate.position),
+        "world .verify_participant_control_event(&alternate.event, &alternate.pos",
     );
     let (outcome, change) = ControlPublisher::for_test(&mut world)
         .commit(key, &second)
@@ -222,34 +214,29 @@ fn ordinary_capability_paths_reject_even_valid_control_evidence() {
     let WorldEventBody::CapabilityAuthorization(event) = &proposal.event.body else {
         unreachable!()
     };
-    assert!(
-        world
-            .append_event(proposal.event.body.clone(), None)
-            .is_err()
+    assert_participant_publication_err(
+        world.append_event(proposal.event.body.clone(), None),
+        "world .append_event(proposal.event.body.clone(), None)",
     );
-    assert!(
-        world
-            .apply_capability_authorization_mutation(event, 0)
-            .is_err()
+    assert_participant_publication_err(
+        world.apply_capability_authorization_mutation(event, 0),
+        "world .apply_capability_authorization_mutation(event, 0)",
     );
-    assert!(
-        world
-            .prepare_raw_capability_authorization_event(event)
-            .is_err()
+    assert_participant_publication_err(
+        world.prepare_raw_capability_authorization_event(event),
+        "world .prepare_raw_capability_authorization_event(event)",
     );
-    assert!(
-        world
-            .append_capability_authorization_event_batch(vec![event.clone()])
-            .is_err()
+    assert_participant_publication_err(
+        world.append_capability_authorization_event_batch(vec![event.clone()]),
+        "world .append_capability_authorization_event_batch(vec![event.clone()])",
     );
     let policy_event = CapabilityAuthorizationEvent::ParticipantPolicyInstalled {
         policy: policy(),
         proof: None,
     };
-    assert!(
-        world
-            .append_capability_authorization_event_batch(vec![policy_event, event.clone()])
-            .is_err()
+    assert_participant_publication_err(
+        world.append_capability_authorization_event_batch(vec![policy_event, event.clone()]),
+        "world .append_capability_authorization_event_batch(vec![policy_event, ev",
     );
     assert_eq!(world.snapshot(), before);
     assert_eq!(world.journal(), &journal);
@@ -287,8 +274,11 @@ fn revocation_and_handover_are_ordered_by_install_not_by_preview() {
         let before = fork.snapshot();
         let journal = fork.journal().clone();
         let mut writer = ControlPublisher::for_test(&mut fork);
-        assert!(writer.replay(&stale.event, &stale.position).is_err());
-        assert!(writer.commit(key, loser).is_err());
+        assert_participant_publication_err(
+            writer.replay(&stale.event, &stale.position),
+            "writer.replay(&stale.event, &stale.position)",
+        );
+        assert_participant_publication_err(writer.commit(key, loser), "writer.commit(key, loser)");
         let (original, retry) = writer.commit(key, winner).unwrap();
         assert_eq!(original, outcome);
         assert!(retry.is_none());
@@ -296,4 +286,18 @@ fn revocation_and_handover_are_ordered_by_install_not_by_preview() {
         assert_eq!(fork.journal(), &journal);
         fork.verify_capability_authorization_root().unwrap();
     }
+}
+
+#[allow(dead_code)]
+fn assert_participant_publication_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected participant control publication rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

@@ -36,9 +36,13 @@ fn detached_full_sync_worker_keeps_owner_until_exit_or_panic() {
         // Equivalent to stop removing the supervisor's reference. The worker
         // has not exited, so the next incarnation must still be rejected.
         drop(ownership);
-        assert!(lock(&fixture.0).is_err());
+        assert_full_sync_worker_ownership_err(lock(&fixture.0), "lock(&fixture.0)");
         release_tx.send(()).unwrap();
-        assert_eq!(worker.join().is_err(), panic_after_release);
+        if panic_after_release {
+            assert_full_sync_worker_ownership_err(worker.join(), "worker.join()");
+        } else {
+            worker.join().expect("worker joins cleanly without panic");
+        }
         let next_owner = lock(&fixture.0).unwrap();
         drop(next_owner);
     }
@@ -52,7 +56,7 @@ fn full_sync_worker_exit_does_not_unlock_live_supervisor() {
     worker.join().unwrap();
     // A worker failure/exit notification is not permission to steal the still
     // live supervisor's ownership while it persists terminal state.
-    assert!(lock(&fixture.0).is_err());
+    assert_full_sync_worker_ownership_err(lock(&fixture.0), "lock(&fixture.0)");
     drop(ownership);
     let next_owner = lock(&fixture.0).unwrap();
     drop(next_owner);
@@ -80,7 +84,7 @@ fn initialization_failure_stops_worker_before_releasing_last_owner() {
     // signals stop, but does not release the still-executing worker's fence.
     drop(stop_guard);
     drop(ownership);
-    assert!(lock(&fixture.0).is_err());
+    assert_full_sync_worker_ownership_err(lock(&fixture.0), "lock(&fixture.0)");
     release_tx.send(()).unwrap();
     worker.join().unwrap();
     let next_owner = lock(&fixture.0).unwrap();
@@ -93,17 +97,23 @@ fn full_sync_owner_rejects_wrong_directory_and_replaced_lock() {
     let second = Fixture::new();
     let ownership = lock(&first.0).unwrap();
     ownership.require_directory(&first.0).unwrap();
-    assert!(ownership.require_directory(&second.0).is_err());
+    assert_full_sync_worker_ownership_err(
+        ownership.require_directory(&second.0),
+        "ownership.require_directory(&second.0)",
+    );
     // A pathname alone is insufficient: it may now name another lock inode.
     fs::rename(first.0.join("process.lock"), first.0.join("old.lock")).unwrap();
     drop(io::private_file(&first.0.join("process.lock")).unwrap());
-    assert!(ownership.require_directory(&first.0).is_err());
+    assert_full_sync_worker_ownership_err(
+        ownership.require_directory(&first.0),
+        "ownership.require_directory(&first.0)",
+    );
     // The original lock is still held, not explicitly unlocked by validation.
-    assert!(
+    assert_full_sync_worker_ownership_err(
         io::private_file(&first.0.join("old.lock"))
             .unwrap()
-            .try_lock()
-            .is_err()
+            .try_lock(),
+        "io::private_file(&first.0.join(\"old.lock\")) .unwrap() .try_lock()",
     );
     drop(ownership);
     io::private_file(&first.0.join("old.lock"))
@@ -120,10 +130,30 @@ fn full_sync_owner_rejects_replaced_directory() {
     fs::rename(&fixture.0, &moved).unwrap();
     io::private_dir(&fixture.0).unwrap();
     drop(io::private_file(&fixture.0.join("process.lock")).unwrap());
-    assert!(ownership.require_directory(&fixture.0).is_err());
-    assert!(ownership.require_directory(&moved).is_err());
-    assert!(lock(&moved).is_err());
+    assert_full_sync_worker_ownership_err(
+        ownership.require_directory(&fixture.0),
+        "ownership.require_directory(&fixture.0)",
+    );
+    assert_full_sync_worker_ownership_err(
+        ownership.require_directory(&moved),
+        "ownership.require_directory(&moved)",
+    );
+    assert_full_sync_worker_ownership_err(lock(&moved), "lock(&moved)");
     drop(ownership);
     drop(lock(&moved).unwrap());
     fs::remove_dir_all(moved).unwrap();
+}
+
+#[allow(dead_code)]
+fn assert_full_sync_worker_ownership_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal full-sync worker ownership rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }
