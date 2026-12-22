@@ -41,7 +41,10 @@ fn snapshot_response_rejects_invalid_envelopes_and_numeric_values() {
         serde_json::json!({"type":"snapshot","snapshot":{}}),
         serde_json::json!({"type":"unknown"}),
     ] {
-        assert!(decode_viewer_response(&raw).is_err());
+        assert_viewer_decode_err(
+            &decode_viewer_response(&raw),
+            "decode_viewer_response(&raw)",
+        );
     }
     for value in [
         serde_json::json!("0"),
@@ -52,7 +55,10 @@ fn snapshot_response_rejects_invalid_envelopes_and_numeric_values() {
         let mut raw = governance_snapshot_response();
         raw["snapshot"]["runtime_snapshot"]["governance_finality_epoch_snapshots"]["0"]["epoch_id"] =
             value;
-        assert!(decode_viewer_response(&raw).is_err());
+        assert_viewer_decode_err(
+            &decode_viewer_response(&raw),
+            "decode_viewer_response(&raw)",
+        );
     }
     let mut raw = governance_snapshot_response();
     let epochs = raw["snapshot"]["runtime_snapshot"]["governance_finality_epoch_snapshots"]
@@ -60,7 +66,10 @@ fn snapshot_response_rejects_invalid_envelopes_and_numeric_values() {
         .expect("epoch map");
     let epoch = epochs.remove("0").expect("epoch");
     epochs.insert("invalid-u64".into(), epoch);
-    assert!(decode_viewer_response(&raw).is_err());
+    assert_viewer_decode_err(
+        &decode_viewer_response(&raw),
+        "decode_viewer_response(&raw)",
+    );
 }
 
 fn fixed_private_key_hex(seed: u8) -> String {
@@ -84,11 +93,11 @@ fn session_registration_signs_binding_without_force_or_secret_output() {
         .expect("valid binding");
     let mut changed = request.clone();
     changed.requested_agent_id = Some("other-agent".to_string());
-    assert!(
-        oasis7_client_api::viewer_auth::verify_session_register_auth_proof_signature(
-            &changed, proof
-        )
-        .is_err()
+    assert_viewer_decode_err(
+        &oasis7_client_api::viewer_auth::verify_session_register_auth_proof_signature(
+            &changed, proof,
+        ),
+        "oasis7_client_api::viewer_auth::verify_session_register_auth_proof_si...",
     );
     let serialized = serde_json::to_string(&request).expect("serialize");
     assert!(!serialized.contains(&private));
@@ -104,12 +113,12 @@ fn session_registration_hosted_identity_still_requires_grant() {
         None,
     )
     .expect("signed registration");
-    assert!(
-        oasis7_client_api::viewer_auth::verify_session_register_auth_proof_signature(
+    assert_viewer_decode_err(
+        &oasis7_client_api::viewer_auth::verify_session_register_auth_proof_signature(
             &request,
             request.auth.as_ref().expect("proof"),
-        )
-        .is_err()
+        ),
+        "oasis7_client_api::viewer_auth::verify_session_register_auth_proof_si...",
     );
 }
 
@@ -119,7 +128,7 @@ fn session_registration_cli_rejects_force_rebind() {
         args: vec!["register-session".to_string(), "--force-rebind".to_string()],
         pos: 0,
     };
-    assert!(parse_cli(&mut args).is_err());
+    assert_viewer_decode_err(&parse_cli(&mut args), "parse_cli(&mut args)");
 }
 
 #[test]
@@ -592,4 +601,20 @@ fn quote_declare_war_cli_signs_request_and_preserves_logistics_runway_response()
         out["response"]["quote"]["estimated_supply_runway_windows"],
         3
     );
+}
+
+fn assert_viewer_decode_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

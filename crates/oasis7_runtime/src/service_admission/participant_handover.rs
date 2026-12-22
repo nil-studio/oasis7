@@ -13,12 +13,13 @@ use oasis7_client_api::world_service::{
 use oasis7_world_state::service_admission::participant_control::{
     ControlChangeV1, ControlOutcomeV1, ControlRequestV1, ParticipantControlV1, binding_digest,
     proof::{
-        ControlProofV1, DEVICE_ACCEPT, FRESH_ADMISSION, OWNER_GRANT, OWNER_REVOKE,
+        ControlIntentV1, ControlProofV1, DEVICE_ACCEPT, FRESH_ADMISSION, OWNER_GRANT, OWNER_REVOKE,
         device_fingerprint,
     },
 };
 use std::borrow::Cow;
 
+pub mod production;
 pub mod transaction;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,8 +130,7 @@ impl<'a> ControlSimulation<'a> {
             )
     }
 
-    pub fn apply(&mut self, proof: &ControlProofV1) -> Result<Preview, String> {
-        let intent = &proof.signer.request;
+    fn check_scope(&self, intent: &ControlIntentV1) -> Result<(), String> {
         if intent.account_key != self.account_key
             || intent.binding_digest != self.binding_digest
             || intent.policy_digest != self.policy_digest
@@ -139,6 +139,25 @@ impl<'a> ControlSimulation<'a> {
         {
             return Err("participant control scope mismatch".into());
         }
+        Ok(())
+    }
+
+    fn check_window(&self, intent: &ControlIntentV1) -> Result<(), String> {
+        if intent.valid_from_tick > self.tick
+            || intent.valid_until_tick < self.tick
+            || intent
+                .valid_until_tick
+                .checked_sub(intent.valid_from_tick)
+                .is_none_or(|n| n > self.policy.max_grant_ticks)
+        {
+            return Err("participant control proof outside validity".into());
+        }
+        Ok(())
+    }
+
+    pub fn apply(&mut self, proof: &ControlProofV1) -> Result<Preview, String> {
+        let intent = &proof.signer.request;
+        self.check_scope(intent)?;
         authenticate(proof, self.receipt, self.policy)?;
         // Each action has exactly one signer role and an authenticated key
         // determined by the intent and pinned authority. Digest canonical
@@ -158,15 +177,7 @@ impl<'a> ControlSimulation<'a> {
         {
             return Ok(Preview::Replayed(original));
         }
-        if intent.valid_from_tick > self.tick
-            || intent.valid_until_tick < self.tick
-            || intent
-                .valid_until_tick
-                .checked_sub(intent.valid_from_tick)
-                .is_none_or(|n| n > self.policy.max_grant_ticks)
-        {
-            return Err("participant control proof outside validity".into());
-        }
+        self.check_window(intent)?;
         // Like validate_registration, policy.enabled gates new participants.
         // A confirmed existing binding still needs the current policy digest
         // and fresh issuer proof for each handover, even during closure.
