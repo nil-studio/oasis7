@@ -335,7 +335,7 @@ class WorkflowCorePart13(unittest.TestCase):
             self.assertNotIn('image-support', workflow.split('jobs:', 1)[0])
             self.assertIn('matrix:\n        include:\n', writer)
             self.assertEqual(re.findall(r'^          - profile: ([a-z]+)$', writer, re.M),
-                             ['native', 'net', 'support'])
+                             ['native', 'net', 'support', 'viewer'])
             return
         predicate = lambda job: ' '.join(job.split('    if: >-\n', 1)[1].split('\n    ', 1)[0].split())
         self.assertEqual(predicate(planner), predicate(writer))
