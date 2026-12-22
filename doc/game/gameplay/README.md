@@ -1,6 +1,6 @@
 # `game/gameplay` 热点子域入口
 
-更新时间: 2026-12-16
+更新时间: 2026-12-22
 
 ## 从这里开始
 - 想核对跨内容类型的制作范围、资产来源/权利、人员/外包与成本：读[内容制作与来源设计](content-production-and-rights.design.md)及[核对手册](content-production-and-rights.manual.md)。数量按源、内容单元和实际消费者区分；许可材料、产能与预算须分别取证。
@@ -10,7 +10,8 @@
 - 想核对内置 WASM 的具体内容、Profile 默认值与安装组合：读[内置 WASM 内容与交付](builtin-wasm-content-delivery.design.md)及[验证手册](builtin-wasm-content-delivery.manual.md)。源包、构建工件、安装 helper 与正式世界采用分别核验，不把模块名称或测试调用当作完整玩法。
 - 想制作世界前提、公共事件、个人结果与 Agent 消息的叙事内容：读[世界叙事内容与交付](world-narrative-content-delivery.design.md)及[验证手册](world-narrative-content-delivery.manual.md)。内容稿、运行事实与小说分别标识，原产品和玩法合同继续拥有题材及事实边界。
 - 想了解经营决策、目标委托和回访的体验与实现边界：先读[首局产品设计的范围与优先顺序](../../product/world-rules-core-gameplay/first-session-and-continuation.design.md#gameplay-experience-priorities)，再读[组合系统设计][r1]；真实合作与策略复用保持后续范围，不增加当前首产物或邀请测试门槛。
-- 想查看面向后续切片的可玩性飞轮闭环演进目标设计（首产真因果账本咬合与采矿发电自持环、终端产物挂载能力化与副产背压、批量工期阶梯与渐进耐久、空间预警危机与异步挂单信标、Agent 有界常驻方针卡与回访两难收件箱、冲突后勤补给反支配博弈）：分别读[总纲飞轮演进目标设计](gameplay-top-level-design.design.md#playability-flywheel-target-design)、[常驻方针卡与两难收件箱](gameplay-decision-delegation-return.design.md#des-adopt-007)及[冲突后勤补给博弈演进](gameplay-war-politics-mvp-baseline.design.md#des-war-politics-003)；上述均为未实现目标设计，不改变现行 `production_only` 首产物基线与 `War=Defer` 状态。
+- 想查看第一阶段可玩性飞轮闭环设计（首产真因果账本咬合与采矿发电自持环、终端产物挂载能力化与副产背压、批量工期阶梯与渐进耐久、空间预警危机与异步挂单信标、Agent 有界常驻方针卡与回访两难收件箱、冲突后勤补给反支配博弈）：分别读[总纲飞轮演进目标设计](gameplay-top-level-design.design.md#playability-flywheel-target-design)、[常驻方针卡与两难收件箱](gameplay-decision-delegation-return.design.md#des-adopt-007)及[冲突后勤补给博弈演进](gameplay-war-politics-mvp-baseline.design.md#des-war-politics-003)（代码切片已随 Epic #9834 合入，待同候选 L4/L5 真人体验取证）。
+- 想查看第二阶段“人机有损指挥信道与纯结果回传”心理学娱乐飞轮目标设计（提交前三行出征意图复诵与倾向拍板、含唯一边界转折与反事实方针功劳的三元组结果电报、回访捷报拆封优先与结果态定格地貌印记、防报价剧透的确定性地质迷雾开奖、行动体纯事实战功勋章及异步信标具名救援致谢）：分别读[有损信道心理学娱乐飞轮](gameplay-top-level-design.design.md#lossy-channel-entertainment-flywheel)及[意图复诵、三元组战报与战功回访设计](gameplay-decision-delegation-return.design.md#des-adopt-009)；上述均为未实现目标设计，严守确定性回放、零连续过程动画依赖与 `War=Defer` 边界。
 - 想确认间接控制为什么仍然应该让玩家感觉自己在控制：先读 `gameplay-indirect-control-agency-contract.prd.md`
 - 想确认成熟世界里小玩家/新玩家靠什么继续形成独立价值：先读 `../../product/world-rules-core-gameplay/mature-world-progression.prd.md`，再读 `gameplay-mature-world-progression-contract.prd.md` 的专业合同；其中[有限供应用途](gameplay-mature-world-progression-contract.prd.md#regional-supply-use-policy-v1)区分原库存供给、匹配交付、接收方实际使用和首次成长，保留独立继续选择。
 - 想确认区域 charter、tenure 与公共融资如何形成玩家可读、可恢复且不封锁独立路线的制度循环：先读 `../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md`，再读 `gameplay-regional-charter-tenure-funding-contract.prd.md`

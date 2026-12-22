@@ -8,7 +8,7 @@
 - 上位产品 PRD：[`doc/product/agents-world-simulation/prd.md`](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-09-13
+- Last reviewed：2026-12-22
 - 专业域权威：[`world-simulator` 专业 PRD][r1]、[`Viewer 手册`][r2]
 
 本文定义跨 surface 的产品交互设计，不冻结特定前端组件布局或实现字段。当前可用入口、鉴权、协议和操作步骤以 [`Viewer 手册`][r2] 与 [`world-simulator` 专业 PRD][r1] 为准。
@@ -61,6 +61,12 @@
 - 仅当专业 authority 返回实际应用结果时才能显示 applied。只有 acceptance 时，继续显示 pending/accepted 或等价状态。
 - applied 只表示当前 authority 已确认的本次应用范围；除非另有对应 authority 证据，入口不得把它外推为永久保存、跨会话持久化或跨入口同步，并应让玩家看见该范围边界。
 - 对于非 `control-lost` 的 rejected/blocked，必须以玩家可理解的摘要保留原因，并提供重新鉴权、刷新当前值、修正输入、选择受支持模式或稍后重试等真实下一步；`control-lost` 只能沿 3.3 的 authority-safe 路径处理。当前 canonical Web surface 将高级 Prompt 设置默认收起，并在展开后提供 preview/apply/rollback 与最近反馈；这不自动要求其他 surface 具有同等控件。
+
+<a id="pre-flight-intent-echo"></a>
+### 3.5 有损指挥下的提交前意图复诵与风险倾向校准（目标交互边界）
+
+- 当玩家通过自然语言目标或高影响 Prompt/方针指导受控 Agent 时，由于人机之间存在语义压缩与动作粒度折损，受支持的正式入口可在显式提交前提供只读**三行出征意图复诵**（`首要目标与有损折算`、`最大资源/权限代价边界`、`遇险默认倾向`）。
+- 复诵预览与倾向档位切换仅更新本地未提交候选或待确认参数，严格归属 `draft` 阶段，不得绕过 3.3 的控制权/过期重验，也不得在权威返回确认前被呈现为 `submitted/accepted` 或 `applied`（承接 [REQ-PROMPT-002](agent-conversation-and-prompt-control.prd.md#req-prompt-002)、[REQ-PROMPT-004](agent-conversation-and-prompt-control.prd.md#req-prompt-004) 与 [REQ-PROMPT-009](agent-conversation-and-prompt-control.prd.md#req-prompt-009)）。未支持复诵预览的入口继续按能力证据如实收窄。
 
 ## 4. 响应式与输入设计
 
