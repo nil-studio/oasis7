@@ -684,5 +684,142 @@ def main(argv=None):
         return 1
 
 
+VENDORED_QUALIFICATION_TARGETS = ('rustls', 'ring', 'h2')
+VENDORED_QUALIFICATION_SHA_RE = re.compile(r'[0-9a-f]{40}\Z')
+VENDORED_QUALIFICATION_SHARED_EXACT_PATHS = frozenset((
+    'Cargo.toml',
+    'Cargo.lock',
+    'rust-toolchain.toml',
+    '.cargo/config',
+    '.cargo/config.toml',
+    'scripts/ci-tests.sh',
+    'scripts/ci-local-check-command.py',
+    '.github/workflows/rust.yml',
+    '.github/workflows/rust-full.yml',
+    'ci/workflows/rust.yml.tmpl',
+    'ci/workflows/rust-full.yml.tmpl',
+))
+VENDORED_QUALIFICATION_TARGET_PREFIXES = {
+    'rustls': (
+        'vendor/rustls-0.23.46/',
+        'scripts/ci-prepare-linux-gateway-rustls-fixtures.py',
+        'scripts/ci-rustls-0.23.46-',
+    ),
+    'ring': (
+        'vendor/ring-0.17.14/',
+        'scripts/ci-prepare-linux-gateway-ring-fixtures.py',
+        'scripts/ci-ring-0.17.14-',
+        'scripts/fixtures/gateway-ring-namespace/',
+    ),
+    'h2': (
+        'vendor/h2-0.4.15/',
+        'scripts/ci-prepare-linux-gateway-h2-fixtures.py',
+        'scripts/ci-h2-0.4.15-',
+    ),
+}
+
+
+def select_vendored_qualification_targets(plan, changed_paths):
+    if not isinstance(plan, dict):
+        return VENDORED_QUALIFICATION_TARGETS
+    if plan.get('scope') != 'targeted' or plan.get('execution_profile') != 'pr-fast':
+        return VENDORED_QUALIFICATION_TARGETS
+    if plan.get('test_policy_changed') is not False:
+        return VENDORED_QUALIFICATION_TARGETS
+    if not changed_paths:
+        return VENDORED_QUALIFICATION_TARGETS
+
+    selected = []
+    for raw_path in changed_paths:
+        path = _normalize_repo_path(raw_path)
+        if path is None or path in VENDORED_QUALIFICATION_SHARED_EXACT_PATHS:
+            return VENDORED_QUALIFICATION_TARGETS
+        for target, prefixes in VENDORED_QUALIFICATION_TARGET_PREFIXES.items():
+            if target not in selected and any(
+                path == prefix.rstrip('/') or path.startswith(prefix)
+                for prefix in prefixes
+            ):
+                selected.append(target)
+    return tuple(t for t in VENDORED_QUALIFICATION_TARGETS if t in selected)
+
+
+def resolve_vendored_qualification_targets(plan_file, repo_root, env=None):
+    environ = os.environ if env is None else env
+    if environ.get('OASIS7_LOCAL_CHECK') == '1':
+        return VENDORED_QUALIFICATION_TARGETS
+    if environ.get('GITHUB_ACTIONS') != 'true' or environ.get('GITHUB_EVENT_NAME') != 'pull_request':
+        return VENDORED_QUALIFICATION_TARGETS
+    if not plan_file:
+        return VENDORED_QUALIFICATION_TARGETS
+    try:
+        plan = json.loads(Path(plan_file).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return VENDORED_QUALIFICATION_TARGETS
+    if (
+        not isinstance(plan, dict)
+        or plan.get('scope') != 'targeted'
+        or plan.get('execution_profile') != 'pr-fast'
+        or plan.get('test_policy_changed') is not False
+    ):
+        return VENDORED_QUALIFICATION_TARGETS
+
+    base_ref = (environ.get('OASIS7_PRODUCT_DOC_BASE') or '').strip().lower()
+    head_ref = (environ.get('OASIS7_PRODUCT_DOC_HEAD') or '').strip().lower()
+    if not (VENDORED_QUALIFICATION_SHA_RE.fullmatch(base_ref)
+            and VENDORED_QUALIFICATION_SHA_RE.fullmatch(head_ref)):
+        return VENDORED_QUALIFICATION_TARGETS
+
+    event_path = environ.get('GITHUB_EVENT_PATH', '')
+    if not event_path or not Path(event_path).is_file():
+        return VENDORED_QUALIFICATION_TARGETS
+    try:
+        event = json.loads(Path(event_path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return VENDORED_QUALIFICATION_TARGETS
+    if not isinstance(event, dict):
+        return VENDORED_QUALIFICATION_TARGETS
+    pr = event.get('pull_request')
+    if not isinstance(pr, dict) or not isinstance(pr.get('head'), dict) or not isinstance(pr.get('base'), dict):
+        return VENDORED_QUALIFICATION_TARGETS
+    pr_base = str(pr['base'].get('sha', '')).lower()
+    source_ref = str(pr['head'].get('sha', '')).lower()
+    if not (VENDORED_QUALIFICATION_SHA_RE.fullmatch(pr_base)
+            and VENDORED_QUALIFICATION_SHA_RE.fullmatch(source_ref)):
+        return VENDORED_QUALIFICATION_TARGETS
+
+    root = Path(repo_root)
+    git_out = lambda args: subprocess.check_output(['git', '-C', str(root), *args], stderr=subprocess.DEVNULL)
+    is_ancestor = lambda older, newer: subprocess.run(
+        ['git', '-C', str(root), 'merge-base', '--is-ancestor', older, newer],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ).returncode == 0
+    try:
+        actual_head = git_out(['rev-parse', '--verify', 'HEAD^{commit}']).decode('utf-8', errors='replace').strip().lower()
+        if actual_head != head_ref:
+            return VENDORED_QUALIFICATION_TARGETS
+        parents = git_out(['show', '-s', '--format=%P', head_ref]).decode('utf-8', errors='replace').lower().split()
+        if len(parents) != 2 or parents[1] != source_ref:
+            return VENDORED_QUALIFICATION_TARGETS
+        target_ref = parents[0]
+        if not (is_ancestor(base_ref, target_ref) and is_ancestor(pr_base, target_ref)):
+            return VENDORED_QUALIFICATION_TARGETS
+        bases = git_out(['merge-base', '--all', target_ref, source_ref]).decode('utf-8', errors='replace').lower().split()
+        if len(bases) != 1 or not VENDORED_QUALIFICATION_SHA_RE.fullmatch(bases[0]):
+            return VENDORED_QUALIFICATION_TARGETS
+        source_base = bases[0]
+        changed = set()
+        for query in (
+            ['diff', '--name-only', '--no-renames', '-z', source_base, source_ref, '--'],
+            ['diff', '--name-only', '--no-renames', '-z', target_ref, head_ref, '--'],
+        ):
+            for entry in git_out(query).split(b'\0'):
+                if entry:
+                    changed.add(entry.decode('utf-8', errors='surrogateescape'))
+    except (OSError, subprocess.SubprocessError):
+        return VENDORED_QUALIFICATION_TARGETS
+
+    return select_vendored_qualification_targets(plan, changed)
+
+
 if __name__ == '__main__':
     raise SystemExit(main())

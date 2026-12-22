@@ -1987,5 +1987,131 @@ class Oasis7CiNativeLocalPlannerTests(GitFixture):
         self.assertIn('predates v1.1.0', json.loads(v100_rust.stdout)['reason'])
 
 
+class VendoredQualificationScopeTests(unittest.TestCase):
+    PR_FAST_PLAN = {
+        'scope': 'targeted',
+        'execution_profile': 'pr-fast',
+        'test_policy_changed': False,
+    }
+
+    def test_unrelated_crate_edits_defer_all_three_on_pr_fast(self):
+        self.assertEqual(
+            command.select_vendored_qualification_targets(
+                self.PR_FAST_PLAN,
+                ['crates/oasis7_runtime/src/lib.rs', 'crates/oasis7_world_state/src/lib.rs'],
+            ),
+            (),
+        )
+
+    def test_targeted_vendor_and_fixture_paths_select_matching_target(self):
+        self.assertEqual(
+            command.select_vendored_qualification_targets(self.PR_FAST_PLAN, ['vendor/rustls-0.23.46/src/lib.rs']),
+            ('rustls',),
+        )
+        self.assertEqual(
+            command.select_vendored_qualification_targets(self.PR_FAST_PLAN, ['scripts/fixtures/gateway-ring-namespace/probe-main.rs.in']),
+            ('ring',),
+        )
+        self.assertEqual(
+            command.select_vendored_qualification_targets(self.PR_FAST_PLAN, ['scripts/ci-prepare-linux-gateway-h2-fixtures.py']),
+            ('h2',),
+        )
+        self.assertEqual(
+            command.select_vendored_qualification_targets(
+                self.PR_FAST_PLAN,
+                ['vendor/h2-0.4.15/Cargo.toml', 'vendor/rustls-0.23.46/Cargo.toml'],
+            ),
+            ('rustls', 'h2'),
+        )
+
+    def test_shared_paths_and_non_pr_fast_plans_fail_closed_to_all(self):
+        for shared in (
+            'Cargo.toml',
+            'Cargo.lock',
+            'rust-toolchain.toml',
+            '.cargo/config.toml',
+            'scripts/ci-tests.sh',
+            'scripts/ci-local-check-command.py',
+            '.github/workflows/rust.yml',
+        ):
+            with self.subTest(shared=shared):
+                self.assertEqual(
+                    command.select_vendored_qualification_targets(self.PR_FAST_PLAN, [shared]),
+                    command.VENDORED_QUALIFICATION_TARGETS,
+                )
+
+        for plan in (
+            {'scope': 'full', 'execution_profile': 'pr-fast', 'test_policy_changed': False},
+            {'scope': 'targeted', 'execution_profile': 'main-fast', 'test_policy_changed': False},
+            {'scope': 'targeted', 'execution_profile': 'pr-fast', 'test_policy_changed': True},
+            {'scope': 'targeted', 'execution_profile': 'pr-fast'},
+            None,
+        ):
+            with self.subTest(plan=plan):
+                self.assertEqual(
+                    command.select_vendored_qualification_targets(plan, ['crates/oasis7_runtime/src/lib.rs']),
+                    command.VENDORED_QUALIFICATION_TARGETS,
+                )
+
+        self.assertEqual(
+            command.select_vendored_qualification_targets(self.PR_FAST_PLAN, []),
+            command.VENDORED_QUALIFICATION_TARGETS,
+        )
+        self.assertEqual(
+            command.select_vendored_qualification_targets(self.PR_FAST_PLAN, ['../outside']),
+            command.VENDORED_QUALIFICATION_TARGETS,
+        )
+
+    def test_resolve_targets_verifies_real_pr_merge_commit_and_fails_closed_on_tampering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / 'repo'
+            repo.mkdir()
+            git = lambda *args: subprocess.check_output(['git', '-C', str(repo), *args], text=True).strip()
+            git('init', '-b', 'main')
+            git('config', 'user.email', 'test@example.com')
+            git('config', 'user.name', 'Test')
+            (repo / 'crates/oasis7_runtime/src').mkdir(parents=True)
+            (repo / 'crates/oasis7_runtime/src/lib.rs').write_text('pub fn a() {}\n')
+            git('add', '.')
+            git('commit', '-m', 'base')
+            base_sha = git('rev-parse', 'HEAD')
+
+            git('checkout', '-b', 'feature')
+            (repo / 'crates/oasis7_runtime/src/lib.rs').write_text('pub fn a() -> i32 { 1 }\n')
+            git('commit', '-am', 'feature edit')
+            pr_head = git('rev-parse', 'HEAD')
+
+            git('checkout', 'main')
+            git('merge', '--no-ff', 'feature', '-m', 'merge pr')
+            merge_sha = git('rev-parse', 'HEAD')
+
+            plan_path = Path(tmp) / 'selection.json'
+            plan_path.write_text(json.dumps(self.PR_FAST_PLAN))
+            event_path = Path(tmp) / 'event.json'
+            event_path.write_text(json.dumps({
+                'pull_request': {'base': {'sha': base_sha}, 'head': {'sha': pr_head}},
+            }))
+            env = {
+                'GITHUB_ACTIONS': 'true',
+                'GITHUB_EVENT_NAME': 'pull_request',
+                'GITHUB_EVENT_PATH': str(event_path),
+                'OASIS7_PRODUCT_DOC_BASE': base_sha,
+                'OASIS7_PRODUCT_DOC_HEAD': merge_sha,
+            }
+            self.assertEqual(command.resolve_vendored_qualification_targets(str(plan_path), repo, env), ())
+            self.assertEqual(
+                command.resolve_vendored_qualification_targets(str(plan_path), repo, env | {'OASIS7_LOCAL_CHECK': '1'}),
+                command.VENDORED_QUALIFICATION_TARGETS,
+            )
+            self.assertEqual(
+                command.resolve_vendored_qualification_targets(str(plan_path), repo, env | {'GITHUB_EVENT_NAME': 'push'}),
+                command.VENDORED_QUALIFICATION_TARGETS,
+            )
+            self.assertEqual(
+                command.resolve_vendored_qualification_targets(None, repo, env),
+                command.VENDORED_QUALIFICATION_TARGETS,
+            )
+
+
 if __name__ == '__main__':
     unittest.main()

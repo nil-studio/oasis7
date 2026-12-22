@@ -2515,8 +2515,15 @@ run_rust_baseline() {
   run_cargo fetch --locked
   if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux ]]; then
     local vendored_quals="rustls ring h2"
-    if [[ -f "$driver_dir/ci-vendored-qualification-scope.py" ]]; then
-      if ! vendored_quals="$("${ci_python:-python3}" -I "$driver_dir/ci-vendored-qualification-scope.py" --plan-file "${required_plan:-}" --repo-root "$repo_root")"; then
+    if [[ -f "$driver_dir/ci-local-check-command.py" ]]; then
+      if ! vendored_quals="$("${ci_python:-python3}" -I - "$driver_dir/ci-local-check-command.py" "${required_plan:-}" "$repo_root" <<'PY_VENDORED_QUAL'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('ci_local_check_command', sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+print(' '.join(mod.resolve_vendored_qualification_targets(sys.argv[2] or None, sys.argv[3])))
+PY_VENDORED_QUAL
+      )"; then
         vendored_quals="rustls ring h2"
       fi
     fi
