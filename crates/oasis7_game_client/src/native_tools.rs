@@ -382,7 +382,7 @@ pub fn build_tool_parameter_schema(tool: SharedGameplayToolId) -> Value {
                     "factory": string,
                     "kind": {
                         "type": "string",
-                        "enum": quotable_factory_kind_ids()
+                        "enum": BUILTIN_FACTORY_KIND_IDS
                     }
                 },
                 "required": ["site", "factory", "kind"],
@@ -396,7 +396,7 @@ pub fn build_tool_parameter_schema(tool: SharedGameplayToolId) -> Value {
                     "factory": string,
                     "recipe": {
                         "type": "string",
-                        "enum": quotable_recipe_ids()
+                        "enum": BUILTIN_RECIPE_IDS
                     },
                     "batches": {
                         "type": "integer",
@@ -680,12 +680,12 @@ mod tests {
         let build_schema = build_tool_parameter_schema(SharedGameplayToolId::Build);
         assert_eq!(
             build_schema["properties"]["kind"]["enum"],
-            json!(quotable_factory_kind_ids())
+            json!(BUILTIN_FACTORY_KIND_IDS)
         );
         let schedule_schema = build_tool_parameter_schema(SharedGameplayToolId::Schedule);
         assert_eq!(
             schedule_schema["properties"]["recipe"]["enum"],
-            json!(quotable_recipe_ids())
+            json!(BUILTIN_RECIPE_IDS)
         );
     }
 
