@@ -13,6 +13,10 @@ use oasis7_client_api::world_service::{
 };
 use oasis7_runtime::service_admission::participant::{account_key, validate_admission};
 
+#[path = "formal_live_owner_submit.rs"]
+mod submit;
+pub(super) use submit::OWNER_SUBMIT_PATH;
+
 impl FormalLiveService {
     pub(super) fn handle_participant_owner(&self, body: &[u8]) -> HttpReply {
         let path = PARTICIPANT_OWNER_VIEW_PATH;
@@ -42,6 +46,43 @@ impl FormalLiveService {
         &self,
         request: &ParticipantOwnerViewRequestV1,
     ) -> Result<HttpReply, String> {
+        let (pin, _, response) = self.participant_owner_observation(request)?;
+        let reply = signed_reply(
+            200,
+            PARTICIPANT_OWNER_VIEW_PATH,
+            request,
+            &response,
+            &self.signer,
+        );
+        // Do not publish a reply after the observed cut was replaced, even
+        // at an identical height. Reserve room for the identity wrapper.
+        if reply.body.len() > 60 * 1024
+            || request
+                .read
+                .request
+                .deadline_unix_ms
+                .is_some_and(|end| end <= now_unix_ms())
+            || !self.runtime_status().ready
+            || !Arc::ptr_eq(&pin, &self.published.pin().map_err(|e| e.to_string())?)
+        {
+            return Err("owner publication unavailable".into());
+        }
+        Ok(reply)
+    }
+
+    // Reads and first-task admission share the same validated audience, role
+    // and current task. The caller must check the pin at the point of use.
+    fn participant_owner_observation(
+        &self,
+        request: &ParticipantOwnerViewRequestV1,
+    ) -> Result<
+        (
+            PinnedReadCut,
+            FormalReadPublication,
+            ParticipantOwnerControlResponseV1,
+        ),
+        String,
+    > {
         let read = &request.read.request;
         let reader = &request.read.subject_public_key;
         let expired = || {
@@ -133,22 +174,6 @@ impl FormalLiveService {
             view,
         };
         response.validate_formal(request, &expected)?;
-        let reply = signed_reply(
-            200,
-            PARTICIPANT_OWNER_VIEW_PATH,
-            request,
-            &response,
-            &self.signer,
-        );
-        // Do not publish a reply after the observed cut was replaced, even
-        // at an identical height. Reserve room for the identity wrapper.
-        if reply.body.len() > 60 * 1024
-            || expired()
-            || !self.runtime_status().ready
-            || !Arc::ptr_eq(&pin, &self.published.pin().map_err(|e| e.to_string())?)
-        {
-            return Err("owner publication unavailable".into());
-        }
-        Ok(reply)
+        Ok((pin, publication, response))
     }
 }

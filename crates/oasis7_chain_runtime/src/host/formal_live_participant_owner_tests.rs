@@ -152,3 +152,137 @@ fn owner_observation_rejects_stale_issuer_scope_signer_and_anchor_without_disclo
     );
     stop_test_node(&service.runtime);
 }
+
+fn task_original(
+    cut: &FormalReadPublication,
+    access: &Access,
+) -> SubmitIntentRequest<WorldServicePayloadV1> {
+    let id = identity(cut.anchor());
+    let agent = access.read.request.scope_id.strip_prefix("agent:").unwrap();
+    let owner = agent_chat::owner_view(cut.world(), agent).unwrap().unwrap();
+    let task = GameTaskCreateV1 {
+        api_rev: 1,
+        client_operation_id: "browser-first-task".into(),
+        world_id: id.world_id.clone(),
+        genesis_digest: id.genesis_digest.clone(),
+        branch_id: owner.canonical_authority.branch_id,
+        reorg_epoch: DecimalU64(owner.reorg_epoch),
+        agent_id: agent.into(),
+        owner_binding: owner.player_id,
+        owner_generation: DecimalU64(owner.canonical_authority.agent_identity_generation),
+    };
+    let payload = WorldServicePayloadV1::GameTaskCreate(
+        sign_read_request(GAME_TASK_CREATE_DOMAIN, task, &fixtures::h(72)).unwrap(),
+    );
+    SubmitIntentRequest {
+        contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+        correlation: correlation::derive_correlation(id, &payload).unwrap(),
+        deadline_unix_ms: None,
+        signed_payload: payload,
+    }
+}
+
+#[test]
+fn formal_task_checks_current_admission_and_queues_only_the_signed_original() {
+    std::thread::Builder::new()
+        .stack_size(FORMAL_HTTP_THREAD_STACK_BYTES)
+        .spawn(check_formal_task)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+fn check_formal_task() {
+    let (world, trust, anchor) = governed(true);
+    let (service, cut) = setup(world, trust, anchor);
+    let grant = access(&cut);
+    let original = task_original(&cut, &grant);
+    let enqueue = |access: &Access, submit: &SubmitIntentRequest<WorldServicePayloadV1>| {
+        let bytes =
+            serde_json::to_vec(&serde_json::json!({"access":access,"submit":submit})).unwrap();
+        service.handle("POST", participant_owner::OWNER_SUBMIT_PATH, &bytes)
+    };
+    let queued = || {
+        service
+            .runtime
+            .lock()
+            .unwrap()
+            .snapshot()
+            .consensus
+            .pending_consensus_actions
+            .submit_buffer_action_count
+    };
+
+    for variant in 0..8 {
+        let mut a = grant.clone();
+        let mut q = original.clone();
+        match variant {
+            0 => a.read.signature_hex = "00".repeat(64),
+            1 => a.admission.signature_hex = "00".repeat(64),
+            2 => a.response_profile = None,
+            3 => q.deadline_unix_ms = Some(u64::MAX),
+            4 => q.correlation.key.request_id_or_nonce.push('x'),
+            5 => {
+                a.read.request.formal_anchor.as_mut().unwrap().position += 1;
+                a.read =
+                    sign_read_request(VIEW_JSON_PATH, a.read.request, &fixtures::h(72)).unwrap();
+            }
+            6 => {
+                q.signed_payload = WorldServicePayloadV1::GameParticipantRegister {
+                    owner: a.owner.clone(),
+                    admission: a.admission.clone(),
+                }
+            }
+            _ => {
+                let WorldServicePayloadV1::GameTaskCreate(task) = &mut q.signed_payload else {
+                    unreachable!()
+                };
+                task.request.agent_id = "other".into();
+                *task = sign_read_request(
+                    GAME_TASK_CREATE_DOMAIN,
+                    task.request.clone(),
+                    &fixtures::h(72),
+                )
+                .unwrap();
+                q.correlation =
+                    correlation::derive_correlation(service.world.clone(), &q.signed_payload)
+                        .unwrap();
+            }
+        }
+        assert_ne!(enqueue(&a, &q).status, 200);
+        assert_eq!(queued(), 0);
+    }
+
+    let (_, pin) = service.owner_task_cut(&grant, &original).unwrap();
+    service
+        .published
+        .publish(cut.world().clone(), cut.anchor().clone())
+        .unwrap();
+    assert!(service.published.guard_owner_enqueue(&pin).is_err());
+    assert_eq!(queued(), 0);
+
+    let reply = enqueue(&grant, &original);
+    assert_eq!(reply.status, 200);
+    let signed: SignedServiceResponse<IntentResponse<serde_json::Value>> =
+        serde_json::from_slice(&reply.body).unwrap();
+    verify_service_response(
+        SUBMIT_PATH,
+        &authority::request_digest(SUBMIT_PATH, &original).unwrap(),
+        &signed,
+        &fixtures::public(91),
+    )
+    .unwrap();
+    assert_eq!(signed.payload.correlation, original.correlation);
+    assert!(matches!(
+        signed.payload.outcome,
+        IntentOutcome::Received {
+            durability: AdmissionDurability::Volatile
+        }
+    ));
+    assert_eq!(queued(), 1);
+    assert_eq!(
+        service.published.current().unwrap().world.snapshot(),
+        cut.world().snapshot()
+    );
+    stop_test_node(&service.runtime);
+}
