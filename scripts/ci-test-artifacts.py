@@ -2842,8 +2842,15 @@ def split_ordinary_candidate_variants(variants, candidate_shard, *, layout=None)
             selected.append((variant, shard_args, features))
         else:
             pkgs = _variant_packages(args)
-            owns_rt_libtest = rt_pkg in pkgs and ('--lib' in args or '--tests' in args)
-            owner_shard = 'runtime' if owns_rt_libtest else 'workspace'
+            owns_rt_target = rt_pkg in pkgs and (
+                '--lib' in args or '--tests' in args or '--test' in args
+                or any(a.startswith('--test=') for a in args)
+            )
+            rebalanced_to_runtime = (
+                variant == 'default-production-viewer'
+                or variant.startswith('required-isolated-')
+            )
+            owner_shard = 'runtime' if (owns_rt_target or rebalanced_to_runtime) else 'workspace'
             if candidate_shard == owner_shard:
                 selected.append((variant, args, features))
     return selected
