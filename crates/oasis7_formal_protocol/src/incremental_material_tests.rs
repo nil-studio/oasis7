@@ -214,16 +214,16 @@ fn missing_or_substituted_actual_originals_and_new_pages_never_pass() {
             }
         }
         let candidate = candidate(&s, s.commit.record().clone());
-        assert!(
-            verify_commit_core(
+        assert_incremental_material_err(
+            &verify_commit_core(
                 &request(&s, &candidate),
                 &mut objects,
                 &pages,
                 &s.memory,
                 &mut budget(),
-                || false
-            )
-            .is_err()
+                || false,
+            ),
+            "verify_commit_core( &request(&s, &candidate), &mut objects, &pages, &...",
         );
     }
 }
@@ -328,16 +328,16 @@ fn allowances_cancel_pool_and_recovery_class_are_explicit() {
             objects.class = MemoryClass::Recovery;
         }
         let before = s.memory.used();
-        assert!(
-            verify_commit_core(
+        assert_incremental_material_err(
+            &verify_commit_core(
                 &request(&s, &candidate),
                 &mut objects,
                 &pages,
                 &s.memory,
                 &mut quota,
-                || mode == 3
-            )
-            .is_err()
+                || mode == 3,
+            ),
+            "verify_commit_core( &request(&s, &candidate), &mut objects, &pages, &...",
         );
         assert_eq!(s.memory.used(), before);
         if mode >= 3 {
@@ -387,7 +387,7 @@ fn exact_core_allowances_pass_and_one_less_cannot_finish() {
                 (0, 0, 0)
             );
         } else {
-            assert!(outcome.is_err());
+            assert_incremental_material_err(&outcome, "outcome");
         }
     }
 }
@@ -609,16 +609,16 @@ fn nonempty_transition_is_rebuilt_from_parent_and_target_state_pages_are_require
     assert_eq!(checked.roots(), &transition.record.after);
     drop(checked);
     pages.values.remove(&transition.new_nodes[0].digest);
-    assert!(
-        verify_commit_core(
+    assert_incremental_material_err(
+        &verify_commit_core(
             &request,
             &mut objects,
             &pages,
             &s.memory,
             &mut budget(),
-            || false
-        )
-        .is_err()
+            || false,
+        ),
+        "verify_commit_core( &request, &mut objects, &pages, &s.memory, &mut b...",
     );
 }
 
@@ -680,7 +680,7 @@ fn caught_source_unwind_does_not_refund_merkle_allowance() {
             || false,
         )
     }));
-    assert!(result.is_err());
+    assert_incremental_material_err(&result, "result");
     assert_eq!(quota.merkle_reads_remaining, 9999);
     assert_eq!(s.memory.used(), before);
 }
@@ -695,3 +695,19 @@ mod event_fact_tests;
 mod execution_artifact_material_tests;
 #[path = "incremental_native_material_tests.rs"]
 mod native_material_tests;
+
+fn assert_incremental_material_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

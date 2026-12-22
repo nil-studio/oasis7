@@ -51,11 +51,11 @@ fn actual_seal_binding_rejects_foreign_revision_transaction_pool_and_forged_afte
         Err(ExecutionError::StaleGuard)
     ));
     let another_pool = MemoryBudget::new(32 << 20, 2 << 20).unwrap();
-    assert!(
-        sealed
+    assert_seal_binding_err(
+        &sealed
             .binding()
-            .validate_source_guard(&final_guard, &another_pool)
-            .is_err()
+            .validate_source_guard(&final_guard, &another_pool),
+        "sealed .binding() .validate_source_guard(&final_guard, &another_pool)",
     );
     sealed
         .binding()
@@ -63,17 +63,17 @@ fn actual_seal_binding_rejects_foreign_revision_transaction_pool_and_forged_afte
         .unwrap();
     let mut forged = (**sealed.transition()).clone();
     forged.record.after.height += 1;
-    assert!(
-        sealed
+    assert_seal_binding_err(
+        &sealed
             .binding()
-            .validate_after_roots(&forged.record.after, &memory)
-            .is_err()
+            .validate_after_roots(&forged.record.after, &memory),
+        "sealed .binding() .validate_after_roots(&forged.record.after, &memory)",
     );
-    assert!(
-        sealed
+    assert_seal_binding_err(
+        &sealed
             .binding()
-            .validate_after_roots(&sealed.transition().record.after, &another_pool)
-            .is_err()
+            .validate_after_roots(&sealed.transition().record.after, &another_pool),
+        "sealed .binding() .validate_after_roots(&sealed.transition().record.a...",
     );
     let (_, binding) = sealed.into_parts();
     binding
@@ -270,7 +270,7 @@ fn independent_three_result_seal_binds_actual_after_roots_and_prechecks_capacity
             }))
         },
     );
-    assert!(result.is_err());
+    assert_seal_binding_err(&result, "result");
     assert!(!called.get());
 }
 #[test]
@@ -600,9 +600,28 @@ fn failed_seal_binding_releases_memory_without_exposing_witness() {
             }
             _ => {}
         }
-        assert!(tx.seal_with_binding(&guard, &live, 1).is_err());
+        assert_seal_binding_err(
+            &tx.seal_with_binding(&guard, &live, 1),
+            "tx.seal_with_binding(&guard, &live, 1)",
+        );
         drop(held);
         drop(guard);
         assert_eq!(memory.used(), 0, "failure mode {mode}");
+    }
+}
+
+fn assert_seal_binding_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }
