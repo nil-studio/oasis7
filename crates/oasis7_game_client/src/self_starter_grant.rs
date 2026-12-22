@@ -100,6 +100,57 @@ pub fn build_ordinary_starter_claim_action(
     })
 }
 
+fn extract_site_environments(value: &Value) -> Option<&Value> {
+    value
+        .get("industry")
+        .and_then(|v| v.get("site_environments"))
+        .or_else(|| value.get("site_environments"))
+        .or_else(|| value.get("items").map(|_| value))
+}
+
+/// Validates a cached `ClientStateKind::Action` original for `starter-claim`
+/// retry reconciliation. Fails closed if the cached original is not a matching
+/// `OrdinaryStarterCommandV1::Claim` for `(agent_id, offer_id, slot_id, request_id)`.
+pub fn match_cached_starter_claim_action(
+    cached: &oasis7_client_api::world_service::SubmitIntentRequest<
+        oasis7_client_api::world_service_wire::WorldServicePayloadV1,
+    >,
+    agent_id: &str,
+    offer_id: &str,
+    slot_id: &str,
+    request_id: &str,
+) -> Result<Action, String> {
+    let oasis7_client_api::world_service_wire::WorldServicePayloadV1::Cognition(signed) =
+        &cached.signed_payload
+    else {
+        return Err("context already has a non-action original; query its result".into());
+    };
+    match &signed.request.action {
+        Action::WorldRule {
+            actor_id,
+            request_id: cached_request_id,
+            command: WorldRuleCommandV1::OrdinaryStarter { command },
+        } => match command.as_ref() {
+            OrdinaryStarterCommandV1::Claim {
+                offer_id: cached_offer_id,
+                slot_id: cached_slot_id,
+                ..
+            } if actor_id == agent_id
+                && cached_offer_id == offer_id
+                && cached_slot_id == slot_id
+                && cached_request_id == request_id =>
+            {
+                Ok(signed.request.action.clone())
+            }
+            _ => Err(
+                "context already has a different original starter-claim action; query its result"
+                    .into(),
+            ),
+        },
+        _ => Err("context already has a different original action; query its result".into()),
+    }
+}
+
 /// Enriches available ordinary starter slots with `site_environments` biome
 /// (`material`), `chunk_coord`, and derived `pos_cm` from `industry` when present.
 pub fn enrich_ordinary_starter_slots(
@@ -107,6 +158,7 @@ pub fn enrich_ordinary_starter_slots(
     site_environments: Option<&Value>,
 ) -> Vec<Value> {
     let env_items = site_environments
+        .and_then(extract_site_environments)
         .and_then(|v| v.get("items"))
         .and_then(Value::as_object);
     let mut slots = Vec::new();
@@ -176,7 +228,12 @@ fn self_starter_status_inner(state_dir: &Path, test_loopback: bool) -> Result<Va
     )
     .ok()
     .and_then(|client| client.industry().ok())
-    .and_then(|ind| ind.get("site_environments").cloned());
+    .and_then(|ind| {
+        ind.get("industry")
+            .and_then(|v| v.get("site_environments"))
+            .or_else(|| ind.get("site_environments"))
+            .cloned()
+    });
     let available_slots =
         enrich_ordinary_starter_slots(&owner_industry.ordinary_starter, site_environments.as_ref());
     Ok(json!({
@@ -285,23 +342,36 @@ fn self_starter_claim_inner(
         &seal,
         test_loopback,
     )?;
-    let participant =
-        ParticipantClient::new(state.participant_config(test_loopback), seal.as_bytes())?;
-    let owner_industry = participant.current_owner_industry(
-        &state.participant_operation_id,
-        &state.active_login_operation_id,
-    )?;
-    let action = build_ordinary_starter_claim_action(
-        &owner_industry.ordinary_starter,
-        &owner_industry.owner.agent_id,
-        &request.offer,
-        &request.slot,
-        &request.request_id,
-    )?;
     let client = Client::from_authenticated_config(
         state.executor_device_config(test_loopback),
         seal.as_bytes(),
     )?;
+    let action = if let Some(cached) = client.cached_intent(
+        crate::operation_store::ClientStateKind::Action,
+        &request.context,
+    )? {
+        match_cached_starter_claim_action(
+            &cached,
+            &client.agent,
+            &request.offer,
+            &request.slot,
+            &request.request_id,
+        )?
+    } else {
+        let participant =
+            ParticipantClient::new(state.participant_config(test_loopback), seal.as_bytes())?;
+        let owner_industry = participant.current_owner_industry(
+            &state.participant_operation_id,
+            &state.active_login_operation_id,
+        )?;
+        build_ordinary_starter_claim_action(
+            &owner_industry.ordinary_starter,
+            &owner_industry.owner.agent_id,
+            &request.offer,
+            &request.slot,
+            &request.request_id,
+        )?
+    };
     let response = client.submit_action(&request.context, action)?;
     serde_json::to_value(response).map_err(|_| "starter-claim response encoding failed".into())
 }
@@ -607,19 +677,25 @@ mod tests {
     #[test]
     fn enrich_ordinary_starter_slots_attaches_site_environment_biome_and_coords() {
         let status = sample_starter_status();
-        let site_envs = json!({
-            "items": {
-                "site.homestead.1": {
-                    "site_id": "site.homestead.1",
-                    "material": "iron_ore",
-                    "chunk_coord": { "x": 1, "y": -2, "z": 0 },
-                    "pos_cm": { "x_cm": 1500, "y_cm": -1500, "z_cm": 0 }
+        // Exact nested shape returned by `Client::industry()`.
+        let nested_industry_response = json!({
+            "api_revision": 1,
+            "industry": {
+                "site_environments": {
+                    "items": {
+                        "site.homestead.1": {
+                            "site_id": "site.homestead.1",
+                            "material": "iron_ore",
+                            "chunk_coord": { "x": 1, "y": -2, "z": 0 },
+                            "pos_cm": { "x_cm": 1500, "y_cm": -1500, "z_cm": 0 }
+                        }
+                    },
+                    "count": 1,
+                    "truncated": false
                 }
-            },
-            "count": 1,
-            "truncated": false
+            }
         });
-        let enriched = enrich_ordinary_starter_slots(&status, Some(&site_envs));
+        let enriched = enrich_ordinary_starter_slots(&status, Some(&nested_industry_response));
         assert_eq!(enriched.len(), 1);
         assert_eq!(enriched[0]["offer_id"], "offer.1");
         assert_eq!(enriched[0]["slot_id"], "slot.1");
@@ -637,6 +713,167 @@ mod tests {
         assert_eq!(unenriched.len(), 1);
         assert!(unenriched[0]["material"].is_null());
         assert!(unenriched[0]["pos_cm"].is_null());
+    }
+
+    #[test]
+    fn cached_starter_claim_reconciliation_matches_original_and_rejects_mismatch() {
+        use oasis7_agent_api::world_cognition::{
+            RuntimeCognitionBaseBindingV1, RuntimeCognitionCommitRequestV1,
+            RuntimeCognitionResponseArtifactV1,
+        };
+        use oasis7_client_api::{
+            world_service::{self as ws, WorldIdentity},
+            world_service_correlation::derive_correlation,
+            world_service_wire::{CognitionIntentV1, WorldServicePayloadV1},
+        };
+
+        let status = sample_starter_status();
+        let original_action = build_ordinary_starter_claim_action(
+            &status,
+            "agent-1",
+            "offer.1",
+            "slot.1",
+            "req-claim-1",
+        )
+        .unwrap();
+
+        let make_cached = |action: Action| {
+            let world = WorldIdentity {
+                world_id: "w-1".into(),
+                genesis_digest: format!("blake3:{}", "a".repeat(64)),
+            };
+            let cog_req = RuntimeCognitionCommitRequestV1 {
+                agent_id: "agent-1".into(),
+                agent_session_id: "sess-1".into(),
+                agent_turn_id: "turn-1".into(),
+                decision_request_id: "dec-1".into(),
+                retry_seq: 1,
+                transport_attempt: 1,
+                request_digest: format!("blake3:{}", "1".repeat(64)),
+                observation_digest: format!("blake3:{}", "2".repeat(64)),
+                context_digest: format!("blake3:{}", "2".repeat(64)),
+                capability_snapshot_hash: format!("blake3:{}", "4".repeat(64)),
+                authority_context_hash: format!("blake3:{}", "5".repeat(64)),
+                captured_base_binding: RuntimeCognitionBaseBindingV1 {
+                    world_id: "w-1".into(),
+                    branch_id: "main".into(),
+                    finality_epoch: 0,
+                    finality_block_hash: None,
+                    finality_status: "pending".into(),
+                    base_tick: 1,
+                    base_world_hash: format!("blake3:{}", "6".repeat(64)),
+                    reorg_epoch: 0,
+                    runtime_manifest_hash: format!("blake3:{}", "7".repeat(64)),
+                },
+            };
+            let mut response_artifact = RuntimeCognitionResponseArtifactV1 {
+                schema_version: 1,
+                context_discriminator: RuntimeCognitionResponseArtifactV1::CONTEXT_DISCRIMINATOR
+                    .into(),
+                context_version: 1,
+                agent_session_id: cog_req.agent_session_id.clone(),
+                agent_turn_id: cog_req.agent_turn_id.clone(),
+                decision_request_id: cog_req.decision_request_id.clone(),
+                retry_seq: 1,
+                transport_attempt: 1,
+                request_digest: cog_req.request_digest.clone(),
+                response_digest: format!("blake3:{}", "8".repeat(64)),
+                artifact_digest: String::new(),
+            };
+            response_artifact.refresh_artifact_digest();
+            let signed_payload = WorldServicePayloadV1::Cognition(
+                ws::sign_read_request(
+                    "cognition",
+                    CognitionIntentV1 {
+                        request: cog_req,
+                        action,
+                        response_artifact,
+                        delegation_generation: 1,
+                        causal_proposal: None,
+                        task_fence: None,
+                    },
+                    &hex::encode([7u8; 32]),
+                )
+                .unwrap(),
+            );
+            ws::SubmitIntentRequest {
+                contract_version: 1,
+                correlation: derive_correlation(world, &signed_payload).unwrap(),
+                deadline_unix_ms: None,
+                signed_payload,
+            }
+        };
+
+        let cached = make_cached(original_action.clone());
+        // Retry with matching (agent, offer, slot, request_id) reconciles cleanly
+        // even when fresh owner status would now reject as already claimed.
+        let reconciled = match_cached_starter_claim_action(
+            &cached,
+            "agent-1",
+            "offer.1",
+            "slot.1",
+            "req-claim-1",
+        )
+        .expect("matching cached starter-claim must reconcile");
+        assert_eq!(reconciled, original_action);
+
+        // Mismatched offer, slot, request_id, or agent must fail closed.
+        assert!(
+            match_cached_starter_claim_action(
+                &cached,
+                "agent-1",
+                "offer.2",
+                "slot.1",
+                "req-claim-1",
+            )
+            .is_err()
+        );
+        assert!(
+            match_cached_starter_claim_action(
+                &cached,
+                "agent-1",
+                "offer.1",
+                "slot.2",
+                "req-claim-1",
+            )
+            .is_err()
+        );
+        assert!(
+            match_cached_starter_claim_action(
+                &cached,
+                "agent-1",
+                "offer.1",
+                "slot.1",
+                "req-claim-other",
+            )
+            .is_err()
+        );
+        assert!(
+            match_cached_starter_claim_action(
+                &cached,
+                "agent-other",
+                "offer.1",
+                "slot.1",
+                "req-claim-1",
+            )
+            .is_err()
+        );
+
+        // Non-starter cached action must fail closed.
+        let cached_move = make_cached(Action::MoveAgent {
+            agent_id: "agent-1".into(),
+            to: oasis7_agent_api::world_action::GeoPos::new(1, 2, 3),
+        });
+        assert!(
+            match_cached_starter_claim_action(
+                &cached_move,
+                "agent-1",
+                "offer.1",
+                "slot.1",
+                "req-claim-1",
+            )
+            .is_err()
+        );
     }
 
     #[test]
