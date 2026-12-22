@@ -12,6 +12,16 @@ use oasis7_node::{NodeLocalExecutionContinuation, compute_consensus_action_root}
 use oasis7_runtime::{Journal, ReleaseSecurityPolicy, Snapshot, World, blake3_hex};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(unix)]
+#[path = "formal_control_material.rs"]
+pub(super) mod control_material;
+
+enum FrozenInput<'a> {
+    Execution(&'a NodeLocalExecutionContinuation),
+    #[cfg(unix)]
+    Control(&'a super::formal_node_hook::ControlOriginal<'a>),
+}
+
 #[path = "formal_frozen_snapshot.rs"]
 mod frozen_snapshot;
 #[cfg(target_os = "linux")]
@@ -93,7 +103,7 @@ pub(super) fn freeze_material(
     freeze_material_inner(
         authority,
         parent,
-        continuation,
+        FrozenInput::Execution(continuation),
         world,
         release_policy,
         None,
@@ -114,7 +124,7 @@ pub(super) fn freeze_material_with_durable_set_transition(
     freeze_material_inner(
         authority,
         parent,
-        continuation,
+        FrozenInput::Execution(continuation),
         world,
         release_policy,
         None,
@@ -146,7 +156,7 @@ pub(super) fn freeze_material_from_parent(
     freeze_material_inner(
         authority,
         parent,
-        continuation,
+        FrozenInput::Execution(continuation),
         world,
         release_policy,
         Some(business_tree),
@@ -164,7 +174,7 @@ pub(super) fn freeze_material_from_parent(
 fn freeze_material_inner(
     authority: &VerifiedAuthorityV1,
     parent: &VerifiedFormalCommitV1,
-    continuation: &NodeLocalExecutionContinuation,
+    input: FrozenInput<'_>,
     world: &World,
     release_policy: &ReleaseSecurityPolicy,
     business_tree: Option<oasis7_world_service::formal_result::FormalBusinessResultTreeV1>,
@@ -184,6 +194,11 @@ fn freeze_material_inner(
     {
         return Err("formal frozen parent public proof mismatch".into());
     }
+    let continuation = match &input {
+        FrozenInput::Execution(original) => *original,
+        #[cfg(unix)]
+        FrozenInput::Control(original) => original.continuation(),
+    };
     let snapshot = world.snapshot();
     let snapshot_bytes = super::snapshot_to_cbor(&snapshot)?;
     let pre_state_root = blake3_hex(&snapshot_bytes);
@@ -222,8 +237,18 @@ fn freeze_material_inner(
     for action in &c.committed_actions {
         action.validate().map_err(|e| format!("{e:?}"))?;
     }
-    if super::driver_replicated_input::has_simulator_or_bootstrap(c)? {
-        return Err("formal execution does not support simulator/bootstrap mutation".into());
+    match input {
+        FrozenInput::Execution(_) => {
+            if super::driver_replicated_input::has_simulator_or_bootstrap(c)? {
+                return Err(
+                    "formal execution does not support simulator/bootstrap mutation".into(),
+                );
+            }
+        }
+        #[cfg(unix)]
+        FrozenInput::Control(_) => {
+            super::driver_replicated_input::check_control_actions(c, parent)?
+        }
     }
     validate_modules(&snapshot)?;
     let journal: Journal = world.journal().clone();
@@ -601,7 +626,7 @@ pub(super) fn restore_executable(
     let (mut expected, mut rebuilt) = freeze_material_inner(
         original_authority,
         parent,
-        &manifest.continuation,
+        FrozenInput::Execution(&manifest.continuation),
         &world,
         &manifest.release_security_policy,
         manifest.business_tree.clone(),

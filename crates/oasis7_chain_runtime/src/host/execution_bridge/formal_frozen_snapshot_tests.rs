@@ -36,7 +36,7 @@ fn original_snapshot_token_rejects_equal_clones_and_changed_rebuilds() {
     let (body, material) = freeze_material_inner(
         anchor.authority(),
         anchor.head(),
-        &original,
+        FrozenInput::Execution(&original),
         &world,
         &policy,
         None,
@@ -96,7 +96,7 @@ fn original_snapshot_token_rejects_equal_clones_and_changed_rebuilds() {
     let ordinary = freeze_material_inner(
         anchor.authority(),
         anchor.head(),
-        &original,
+        FrozenInput::Execution(&original),
         &world,
         &policy,
         None,
@@ -109,7 +109,7 @@ fn original_snapshot_token_rejects_equal_clones_and_changed_rebuilds() {
     let reused = freeze_material_inner(
         anchor.authority(),
         anchor.head(),
-        &original,
+        FrozenInput::Execution(&original),
         &world,
         &policy,
         None,
@@ -160,7 +160,7 @@ fn original_snapshot_token_rejects_equal_clones_and_changed_rebuilds() {
         freeze_material_inner(
             anchor.authority(),
             anchor.head(),
-            &original,
+            FrozenInput::Execution(&original),
             &changed_world,
             &policy,
             None,

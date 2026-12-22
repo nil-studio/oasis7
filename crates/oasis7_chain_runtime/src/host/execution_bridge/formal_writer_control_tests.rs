@@ -668,3 +668,6 @@ fn control_frames_reject_noncanonical_metadata_and_unsigned_overrides() {
         check(&encode_consensus_action_payload(&changed).unwrap());
     }
 }
+
+#[path = "formal_control_material_tests.rs"]
+mod material_tests;

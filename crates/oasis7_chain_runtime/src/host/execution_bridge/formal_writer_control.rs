@@ -185,7 +185,87 @@ pub(crate) struct ControlPreview {
     pub(crate) after_state_root: String,
 }
 
+/// No signed reservation, private material or receipt leaves the check.
+// dark: #10349. These commitments are not an execution capability.
+#[allow(dead_code)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ControlMaterialCheck {
+    pub(crate) parent: FormalHeadRefV1,
+    pub(crate) request_digest: String,
+    pub(crate) payload_digest: String,
+    pub(crate) runtime_manifest_digest: String,
+    pub(crate) frozen_material_digest: String,
+    pub(crate) action_root: String,
+    pub(crate) after_state_root: String,
+    pub(crate) journal_root: String,
+    pub(crate) event_root: String,
+}
+
 impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R> {
+    pub(in super::super) fn check_control_material(
+        &mut self,
+        original: &super::super::formal_node_hook::ControlOriginal<'_>,
+    ) -> Result<ControlMaterialCheck, String> {
+        let authority = self.anchor.authority();
+        let record = self.anchor.head().record();
+        if authority.definition().profile_version != 1
+            || authority.definition().world != record.world
+            || authority.authority_id().map_err(|e| e.to_string())? != record.original_authority_id
+            || record
+                .artifact_roots
+                .contains_key(&ArtifactRole::NativeExecutionEnvironment)
+            || self.business_reader.is_some()
+            || self.world.state().retained_history_root.is_some()
+            || !self
+                .world
+                .capability_revocation_state()
+                .participant_controls
+                .is_empty()
+            || self.world.journal().events.iter().any(has_control)
+        {
+            return Err("control material requires a plain profile 1 predecessor".into());
+        }
+        let preview =
+            self.preview_control_commands(&original.continuation().context.committed_actions)?;
+        let parent = self.anchor.head();
+        let (candidate, proof) = read_published_candidate_at(&self.root, parent.record().position)?
+            .ok_or("missing control parent publication")?;
+        if proof_digest(&proof)?
+            != self
+                .qualified_digest
+                .as_deref()
+                .ok_or("control parent not pinned")?
+            || &proof.decision.record != parent.record()
+            || &candidate.candidate.record != parent.record()
+            || candidate.candidate.writer_signature_hex != proof.decision.writer_signature_hex
+            || candidate.frozen != proof.decision.frozen
+            || candidate.branch != proof.decision.branch
+        {
+            return Err("control parent publication changed".into());
+        }
+        verify_record_material(parent.record(), &candidate.material).map_err(|e| e.to_string())?;
+        drop(candidate);
+        let body = formal_package::control_material::check(
+            self.anchor.authority(),
+            parent,
+            original,
+            &self.world,
+            &self.release,
+            &preview,
+        )?;
+        Ok(ControlMaterialCheck {
+            parent: body.parent,
+            request_digest: body.request_digest,
+            payload_digest: body.payload_digest,
+            runtime_manifest_digest: body.runtime_manifest_digest,
+            frozen_material_digest: body.frozen_material_digest,
+            action_root: preview.action_root,
+            after_state_root: preview.after_state_root,
+            journal_root: preview.journal_root,
+            event_root: preview.event_root,
+        })
+    }
+
     /// Rehearse grant, handover and revocation on this writer's own World.
     /// This never freezes a decision, reserves a position or creates a file.
     /// Actual publication still requires authenticated consensus input.
