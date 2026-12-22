@@ -186,6 +186,7 @@ export function createBrowserFirstOwner(options = {}) {
     }
     active();
     const participant = createBrowserParticipantEntry({ config, accountId, codec, storage, ownerSigner, firstOwner, locks,
+      agentId: binding.state.status === "bound" ? binding.state.agent_id : undefined,
       recoveryOnly: binding.state.status === "bound", signal, cryptoImpl, fetchImpl, isCurrent: () => { active(); return true; } });
     return { participant, ownerSigner, operation: firstOwner?.operation };
   }

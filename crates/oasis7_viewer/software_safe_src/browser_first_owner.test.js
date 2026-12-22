@@ -50,7 +50,7 @@ function fixture() {
       const reply = (data, status = 200) => new Response(json({ api_version: 2, ok: status === 200, ...data }), { status });
       if (path === "/session") return reply({ account: { account_id: gateway.account }, authentication: { state: "authenticated" }, csrf_token: "a".repeat(64) });
       if (path === "/entry/discovery") return reply({ schema_revision: 1, world, identity, world_service_public_key: config.servicePublicKey,
-        participant_policy: { policy: { issuer_public_key: config.participantIssuerPublicKey } }, phase_capabilities: { participant_recovery: true, formal_participant_lookup: gateway.formal } });
+        participant_policy: { policy: { issuer_public_key: config.participantIssuerPublicKey } }, phase_capabilities: { participant_recovery: true, formal_participant_lookup: gateway.formal, formal_owner_view: gateway.formal } });
       if (options.headers["X-Oasis7-CSRF"] !== "a".repeat(64)) throw Error("csrf");
       const body = JSON.parse(options.body);
       calls.push({ path, body });
@@ -61,10 +61,11 @@ function fixture() {
       if (path === "/participant/submit") { gateway.original = options.body; throw Error("lost receipt"); }
       if (path === "/participant/lookup") return gateway.lookup ? reply(gateway.lookup(body)) : reply({}, 409);
       if (path === "/participant/owner-view" && !gateway.ownerView) return reply({});
+      if (path === "/participant/owner-view" && gateway.ownerView) return reply(await gateway.ownerView(body));
       if (path === "/participant/authorize" && !body.reservation) {
         if (gateway.status !== "bound") return reply({}, 409);
         gateway.recovered = body;
-        return reply({ phase: "participant_authorized", admission: {} });
+        return reply({ phase: "participant_authorized", participant_formal_anchor: gateway.anchor, admission: {} });
       }
       const p = body.reservation ?? body;
       const owner = body.owner?.request.owner_public_key ?? "";
@@ -83,7 +84,7 @@ function fixture() {
         gateway.generation = String(BigInt(gateway.generation) + 1n);
       }
       if (gateway.drop === p.action) { gateway.drop = ""; throw Error("lost"); }
-      if (p.action === "complete") return reply({ phase: "participant_authorized", admission: { owner } });
+      if (p.action === "complete") return reply({ phase: "participant_authorized", participant_formal_anchor: gateway.anchor, admission: { owner } });
       return reply({ ...scope, phase: "participant_reservation", operation_id: p.operation_id, generation: gateway.generation,
         status: p.action === "cancel" ? "cancelled" : "reserved", can_create_owner: p.action !== "cancel", ...gateway.reservation });
     },
@@ -102,7 +103,15 @@ describe("opt-in first Owner through the participant gateway", () => {
       anchor: { position: 10, record_id: "a".repeat(64), active_authority_id: "b".repeat(64) },
       checkpoint_digest: "c".repeat(64), authority_context: "d".repeat(64),
     } };
-    const formalCodec = { ...codec, validate: (_kind, _request, raw) => raw, verifyGatewayResponse: (domain, request, raw) => {
+    gateway.anchor = structuredClone(gateway.binding.participant_formal_publication.anchor);
+    const checked = [];
+    const formalCodec = { ...codec, validate: (kind, request, raw) => {
+      if (kind === "formal_owner_control") checked.push(JSON.parse(request));
+      return raw;
+    }, verifyGatewayResponse: (domain, request, raw) => {
+      if (domain === "/v1/world/participant-owner-view" && json(JSON.parse(request)) === json(JSON.parse(raw).bound)) {
+        return json(JSON.parse(raw).world_response);
+      }
       if (domain !== "/v1/world/formal-participant-lookup" || json(JSON.parse(request)) !== json(JSON.parse(raw).bound)) throw Error("wrong domain or request");
       return json(JSON.parse(raw).world_response);
     } };
@@ -114,12 +123,24 @@ describe("opt-in first Owner through the participant gateway", () => {
     const key = original.signed_payload.payload.owner.subject_public_key;
     gateway.lookup = bound => ({ bound, world_response: { formal_profile: { name: "controlled_single_authority", version: 1 },
       outcome: { status: "committed", receipt: { owner_public_key: key, account_id: accountId, agent_id: "agent" } } } });
-    // This fixture stops after receipt verification, before the owner view.
-    await expect((await open()).continueOriginal(true)).rejects.toThrow();
+    // The admission is renewed on a later publication than the receipt.
+    gateway.anchor.position++;
+    gateway.ownerView = bound => ({ bound, world_response: { view: { canonical_agent_owner: { public_key: key, agent_id: "agent" } } } });
+    await (await open()).continueOriginal(true);
+    expect(checked).toHaveLength(1);
+    expect(checked[0].anchor).toEqual(gateway.anchor);
+    expect(checked[0].access.read.request.formal_anchor).toEqual(gateway.anchor);
     const record = () => [...storage.records.values()].find(row => row.registrationRaw);
     expect(record().agentId).toBe("agent");
     const saved = record().registrationFormalLookup;
+    const signed = record().ownerRead.read;
+    const signer = await webcrypto.subtle.importKey("raw", Buffer.from(key, "hex"), "Ed25519", false, ["verify"]);
+    expect(await webcrypto.subtle.verify("Ed25519", signer, Buffer.from(signed.signature_hex, "hex"),
+      codec.signingBytes("/v1/world/view-json", json(signed.request)))).toBe(true);
+    gateway.ownerView = () => ({});
+    expect(record().ownerControlRaw).toBeTruthy();
     await expect((await open()).continueOriginal(true)).rejects.toThrow();
+    expect(record().ownerControlRaw).toBeUndefined();
     const reads = calls.filter(c => c.path === "/participant/lookup").map(c => c.body);
     expect(reads).toHaveLength(2);
     expect(reads[0].lookup.original).toEqual(original.signed_payload);
@@ -131,12 +152,55 @@ describe("opt-in first Owner through the participant gateway", () => {
     expect(await webcrypto.subtle.verify("Ed25519", pub, Buffer.from(reads[0].read.signature_hex, "hex"),
       codec.signingBytes("/v1/world/view", json(reads[0].read.request)))).toBe(true);
     expect(record().registrationFormalLookup).toBe(saved);
+    for (const invalid of [null, { ...gateway.anchor, position: 2 ** 53 }, { ...gateway.anchor, record_id: "" }]) {
+      gateway.anchor = invalid;
+      await expect((await open()).getParticipantProofs()).rejects.toThrow("participant_discovery_mismatch");
+    }
+    expect(calls.filter(c => c.path === "/participant/owner-view")).toHaveLength(2);
     gateway.binding.participant_formal_publication.anchor.position = 2 ** 53;
     await expect((await open()).continueOriginal(true)).rejects.toThrow("participant_proof_invalid");
     gateway.formal = false;
     await expect((await open()).continueOriginal(true)).rejects.toThrow("participant_discovery_mismatch");
     expect(calls.filter(c => c.path === "/participant/submit")).toHaveLength(1);
     expect(calls.filter(c => c.path === "/participant/lookup")).toHaveLength(2);
+  });
+  it("keeps the newest owner proof when another tab finishes late, forks or downgrades", async () => {
+    const { gateway, client, storage, calls } = fixture();
+    gateway.formal = true;
+    const anchor = position => ({ position, record_id: "d".repeat(64), active_authority_id: "b".repeat(64) });
+    gateway.anchor = anchor(10);
+    const verified = { ...codec, validate: (_kind, _request, raw) => raw, verifyGatewayResponse: (_path, _request, raw) => json(JSON.parse(raw).world_response) };
+    const { participant } = await client({ codec: verified }).open(true);
+    const waiting = Promise.withResolvers();
+    const delayed = Promise.withResolvers();
+    gateway.ownerView = async q => {
+      if (q.read.request.formal_anchor.position === 10) {
+        waiting.resolve();
+        await delayed.promise;
+      }
+      return { world_response: { view: { canonical_agent_owner: { public_key: q.owner.subject_public_key, agent_id: "agent" } } } };
+    };
+    const pending = participant.prepare();
+    await waiting.promise;
+    gateway.status = "bound";
+    gateway.anchor = anchor(11);
+    const second = (await client({ codec: verified }).open(true)).participant;
+    await second.getParticipantProofs();
+    delayed.resolve();
+    await expect(pending).rejects.toThrow("participant_original_conflict");
+    const record = () => [...storage.records.values()].find(row => row.ownerRead);
+    const latest = structuredClone(record());
+    expect(latest.ownerRead.read.request.formal_anchor).toEqual(anchor(11));
+    expect(latest.ownerControlRaw).toBeTruthy();
+    for (const stale of [anchor(9), { ...anchor(11), record_id: "c".repeat(64) }, { ...anchor(11), active_authority_id: "a".repeat(64) }]) {
+      gateway.anchor = stale;
+      await expect(second.getParticipantProofs()).rejects.toThrow("participant_original_conflict");
+    }
+    gateway.formal = false;
+    gateway.anchor = null;
+    await expect(second.getParticipantProofs()).rejects.toThrow("participant_discovery_mismatch");
+    expect(calls.filter(c => c.path === "/participant/owner-view")).toHaveLength(2);
+    expect(record()).toEqual(latest);
   });
   it("only generates an Owner after receipt and retries reserve loss on the same applicant", async () => {
     const { gateway, client, storage } = fixture();

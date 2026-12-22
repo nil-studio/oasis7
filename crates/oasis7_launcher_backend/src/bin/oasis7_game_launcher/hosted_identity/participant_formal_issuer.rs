@@ -121,6 +121,93 @@ impl PolicyRead {
 }
 
 impl ParticipantEntry {
+    pub(super) fn current_owner_anchor(
+        &self,
+        tx: &IdentityTransaction<'_>,
+        expected: &oasis7_client_api::world_service::FormalReadAnchorRefV1,
+    ) -> Result<(), StoreError> {
+        let cursor = tx
+            .get::<PublicationV1>(&self.publication_key()?)?
+            .ok_or_else(unavailable)?;
+        if self.formal_verifier.is_none() || &cursor.value.anchor != expected {
+            return Err(unavailable());
+        }
+        cursor.value.validate().map_err(|_| unavailable())
+    }
+}
+
+impl IdentityService {
+    pub(super) fn formal_owner_view(
+        &mut self,
+        sid: Option<&str>,
+        account: &str,
+        request: &ParticipantOwnerViewRequestV1,
+    ) -> Result<Value, StoreError> {
+        let entry = self.participant_entry.as_ref().ok_or_else(unavailable)?;
+        let verifier = entry.formal_verifier.as_ref().ok_or_else(unavailable)?;
+        let read = &request.read.request;
+        read.validate_formal_shape()
+            .map_err(|_| reject("invalid_request"))?;
+        let anchor = read.formal_anchor.as_ref().ok_or_else(unavailable)?;
+        if request.response_profile != Some(ParticipantOwnerViewProfileV1::OwnerControlV1)
+            || read.world != entry.trust.world
+            || read.min_commit.is_some()
+            || read.fixed_commit.is_some()
+            || request.read.subject_public_key != request.owner.subject_public_key
+            || request.owner.request.account_id != account
+        {
+            return Err(reject("participant_context_mismatch"));
+        }
+        let token = session_key(
+            &self.config.session_key,
+            sid.ok_or_else(|| reject("session_expired"))?,
+        );
+        let epoch = self.config.rp.identity_instance_epoch;
+        let start = Instant::now();
+        let current = |tx: &mut IdentityTransaction<'_>| {
+            if valid_session(tx, &token, epoch, super::super::now_ms())?
+                .0
+                .account_id
+                != account
+            {
+                return Err(reject("session_expired"));
+            }
+            if start.elapsed() >= READ_BUDGET {
+                return Err(unavailable());
+            }
+            entry.current_owner_anchor(tx, anchor)
+        };
+        // Neither the request nor the primary can select another publication.
+        // Keep both network calls outside the session/cursor transactions.
+        self.store.transaction(current)?;
+        let path = PARTICIPANT_OWNER_VIEW_PATH;
+        let primary: SignedServiceResponse<ParticipantOwnerControlResponseV1> = entry.post_formal(
+            &entry.trust.endpoint,
+            &entry.trust.service_public_key,
+            path,
+            request,
+        )?;
+        primary
+            .payload
+            .validate_formal(request, anchor)
+            .map_err(|_| unavailable())?;
+        self.store.transaction(current)?;
+        let independent: SignedServiceResponse<ParticipantOwnerControlResponseV1> = entry
+            .post_formal(
+                &verifier.endpoint,
+                &verifier.service_public_key,
+                path,
+                request,
+            )?;
+        if primary.payload != independent.payload {
+            return Err(unavailable());
+        }
+        self.store.transaction(current)?;
+        Ok(json!({"api_version":2,"ok":true,"world_response":primary}))
+    }
+}
+
+impl ParticipantEntry {
     pub(super) fn configure_verifier(&mut self, config: &str) -> Result<(), String> {
         let verifier: Verifier =
             parse_request(config.as_bytes()).map_err(|_| "invalid formal verifier")?;

@@ -64,6 +64,9 @@ export function checkCandidate(stage, capture) {
     require("registry", policy?.registry_complete === true && same(policy, pins.world, worldFields)
       && same(policy?.identity_namespace, pins.identity, identityFields)
       && Number.isSafeInteger(pins.generation) && pins.generation > 0 && policy?.generation === pins.generation);
+    // Existing formal registrations still need their original receipt and
+    // a current owner observation when new enrollment is rolled back.
+    require("formal_reads", phases?.formal_participant_lookup === true && phases?.formal_owner_view === true);
     require("existing_player_controls", phases?.owner_control === true && phases?.executor_control === true);
     if (open) {
       require("first_participant", phases?.participant_registration === true
