@@ -1,8 +1,5 @@
 //! Private acquisition is a separately authorized data path, never public gossip.
-use crate::{
-    NodeBftExecutionContextV3, NodeBftPrivateCandidatePackageV3, NodeError, NodeExecutionHook,
-    NodeRuntime,
-};
+use crate::{NodeBftExecutionContextV3, NodeBftPrivateCandidatePackageV3, NodeExecutionHook};
 use oasis7_consensus::tendermint_v3::{
     BftHeaderHeightScheduleV3, BftHeaderValueV3, FormalBftCertifiedHeaderV3,
 };
@@ -78,27 +75,27 @@ impl NodeBftPeerExecutionStateV3 {
     }
     /// These handles only narrow an already authorized transport response.
     #[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
-    pub(super) fn serving_guard(&self) -> Arc<AtomicBool> {
+    pub fn serving_guard(&self) -> Arc<AtomicBool> {
         self.serving.clone()
     }
     #[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
-    pub(super) fn generation_guard(&self) -> Arc<AtomicU64> {
+    pub fn generation_guard(&self) -> Arc<AtomicU64> {
         self.generation.clone()
     }
     pub fn is_serving(&self) -> bool {
         self.serving.load(Ordering::Acquire)
     }
-    pub(super) fn stop_serving(&self) {
+    pub fn stop_serving(&self) {
         self.serving.store(false, Ordering::Release);
     }
-    pub(super) fn invalidate_parent(&self) -> Result<(), String> {
+    pub fn invalidate_parent(&self) -> Result<(), String> {
         self.stop_serving();
         self.generation
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
             .map(|_| ())
             .map_err(|_| "wire-3 peer generation exhausted".into())
     }
-    pub(super) fn publish(
+    pub fn publish(
         &self,
         schedule: BftHeaderHeightScheduleV3,
         committed_history: Vec<FormalBftCertifiedHeaderV3>,
@@ -115,20 +112,6 @@ impl NodeBftPeerExecutionStateV3 {
             }));
         self.serving.store(true, Ordering::Release);
         Ok(())
-    }
-}
-impl NodeRuntime {
-    pub fn try_with_shared_execution_hook(
-        mut self,
-        hook: NodeBftSharedExecutionHookV3,
-    ) -> Result<Self, NodeError> {
-        if self.running.load(Ordering::SeqCst) || self.worker.is_some() {
-            return Err(NodeError::AlreadyRunning {
-                node_id: self.config.node_id.clone(),
-            });
-        }
-        self.execution_hook = Some(hook);
-        Ok(self)
     }
 }
 

@@ -1,3 +1,5 @@
+use super::core_tests::*;
+
 #[test]
 fn store_backed_schedule_coordinator_blocks_until_expired_or_released() {
     let store: Arc<dyn MembershipRevocationCoordinatorStateStore + Send + Sync> =

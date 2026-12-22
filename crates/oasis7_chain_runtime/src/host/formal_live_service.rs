@@ -519,6 +519,7 @@ impl FormalLiveService {
             ("POST", issuer::PIN_PATH | issuer::SEAL_PATH | issuer::QUALIFY_PATH) => {
                 self.handle_participant_issuer(path, body)
             }
+            ("POST", participant_owner::OWNER_SUBMIT_PATH) => self.handle_owner_submit(body),
             ("POST", SUBMIT_PATH) => self.handle_submit(body),
             ("POST", LOOKUP_PATH) => self.handle_lookup(body),
             ("POST", business_service::OWNER_LOOKUP_PATH) => self.handle_owner_lookup(body),
@@ -941,7 +942,7 @@ impl FormalLiveService {
             }
         };
         let digest = authority::request_digest(SUBMIT_PATH, &request);
-        match self.submit(request, body) {
+        match self.submit(request, body, None) {
             Ok(response) => {
                 signed_reply_with_digest(200, SUBMIT_PATH, digest, &response, &self.signer)
             }
@@ -955,6 +956,7 @@ impl FormalLiveService {
         &self,
         request: SubmitIntentRequest<WorldServicePayloadV1>,
         original_signed_request: &[u8],
+        owner: Option<(PublishedReadCut, PinnedReadCut)>,
     ) -> Result<IntentResponse<serde_json::Value>, (u16, &'static str, String)> {
         let _admission = self.admission_gate.lock().map_err(|_| {
             (
@@ -975,10 +977,15 @@ impl FormalLiveService {
         {
             return Err((408, "expired", "submit deadline has expired".into()));
         }
-        let cut = self
-            .published
-            .current()
-            .map_err(|error| (503, "not_ready", error))?;
+        let (cut, expected) = if let Some((cut, pin)) = owner {
+            (cut, Some(pin))
+        } else {
+            let cut = self
+                .published
+                .current()
+                .map_err(|error| (503, "not_ready", error))?;
+            (cut, None)
+        };
         if request.correlation.key.world != self.world {
             return Err((
                 400,
@@ -1056,6 +1063,12 @@ impl FormalLiveService {
                 "Node runtime lock poisoned".into(),
             )
         })?;
+        // An equal-height replacement is also stale.
+        let guard = expected
+            .as_ref()
+            .map(|pin| self.published.guard_owner_enqueue(pin))
+            .transpose()
+            .map_err(|error| (503, "formal_participant_unavailable", error))?;
         runtime
             .submit_consensus_action_payload(action_id, action)
             .map_err(|error| {
@@ -1065,6 +1078,7 @@ impl FormalLiveService {
                     format!("Node action queue rejected submit: {error:?}"),
                 )
             })?;
+        drop(guard);
         if let Some(identity) = tracked_identity {
             let captured = self
                 .original_pending

@@ -35,6 +35,8 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
     || (phase === "not_sent" && (record[`${slot}Receipt`] || record[`${slot}TerminalReply`]
       || (record[`${slot}Phase`] !== undefined && record[`${slot}Phase`] !== "prepared_unsent"))))) fail("owner_storage_corrupt");
   }
+  if (record.formalTask !== undefined && (record.formalTask !== true || record.schema !== 2 || !record.taskRaw
+    || record.taskRawReceipt || (record.taskRawTerminalReply && !record.taskRawFormalLookup))) fail("owner_storage_corrupt");
   return record;
  }
  async function load() { try { return check(await database.get(key)); } catch (error) { if (error instanceof BrowserParticipantError) throw error; fail("owner_storage_failed"); } }
@@ -49,23 +51,27 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
   catch { fail("participant_signing_failed"); }
   active(); return `{"request":${requestRaw},"subject_public_key":${JSON.stringify(ownerSigner.publicKeyHex)},"signature_hex":${JSON.stringify(signature)}}`;
  }
- async function access(lookup) {
+ async function access(lookup, creating) {
   active(); const proofs = await participant.getParticipantProofs(); active();
-  // Only the verified read and admission may accompany this observation.
-  // A formal task/goal submission requires its own formal original lookup.
+  // Formal creation and ordinary submission must never fall back to each other.
   const read = proofs.access.read.request;
   if (read.formal_anchor) {
    const publication = proofs.ownerLookupPublication;
+   if (creating && publication && proofs.formalTaskCreate) {
+    if (field(proofs.ownerControl.rawJson, ["view", "game_task_control"]) !== "null") fail("owner_original_scope_changed");
+    return { raw: JSON.stringify(proofs.access), controlRaw: proofs.ownerControl.rawJson };
+   }
    if (!lookup || !publication) fail("game_protocol_unavailable", { stage: "owner_control" });
    const historyRead = await signed("/v1/world/view", JSON.stringify(read));
    const formal = `{"schema_version":1,"publication":${JSON.stringify(publication)},"lookup":${lookup},"read":${historyRead}}`;
    return { raw: JSON.stringify(proofs.access), formal };
   }
+  if (creating) fail("participant_discovery_mismatch");
   return { raw: JSON.stringify(proofs.access), controlRaw: proofs.ownerControl.rawJson };
  }
  const ownerCall = (kind, requestRaw, mutation = false, beforeDispatch) => atBrowserGameStage(kind === "prepare_goal" ? "owner_goal_prepare" : "owner_control", () => callOwner(kind, requestRaw, mutation, beforeDispatch));
  async function callOwner(kind, requestRaw, mutation = false, beforeDispatch) {
-  const accessView = await access(kind === "lookup" ? requestRaw : null); active();
+  const accessView = await access(kind === "lookup" ? requestRaw : null, kind === "formal_task_create"); active();
   const accessRaw = accessView.raw;
   if (accessView.formal) { kind = "formal_lookup"; requestRaw = accessView.formal; }
   const rawBody = `{"access":${accessRaw},"operation":{"kind":${JSON.stringify(kind)},"request":${requestRaw}}}`;
@@ -112,7 +118,7 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
   const winner = await update((current) => {
    active();
    if (current[slot] !== originalRaw) fail("owner_original_conflict");
-   if (!formal && current[proof]) fail("participant_discovery_mismatch");
+   if (!formal && (current[proof] || (slot === "taskRaw" && current.formalTask))) fail("participant_discovery_mismatch");
    let raw = candidate;
    let save = !current[terminal];
    if (!save) {
@@ -146,7 +152,7 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
    .map((name) => field(controlRaw, ["view", "canonical_agent_owner", name]));
   return JSON.stringify([owner, field(controlRaw, ["view", "game_task_control"])]);
  }
- async function originalIntent(slot, domain, kind, requestRaw, controlRaw) {
+ async function originalIntent(slot, domain, kind, requestRaw, controlRaw, formalTask = false) {
   let record = await load();
   if (record[slot]) return { raw: record[slot], fresh: false };
   const proof = await signed(domain, requestRaw), payload = `{"kind":${JSON.stringify(kind)},"payload":${proof}}`;
@@ -154,7 +160,7 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
   const raw = `{"contract_version":1,"correlation":${correlation},"deadline_unix_ms":null,"signed_payload":${payload}}`;
   let fresh = false;
   record = await update((current) => {
-   if (!current[slot]) { active(); current.schema = 2; current[slot] = raw; current[`${slot}SendState`] = "not_sent"; current[`${slot}Phase`] = "prepared_unsent"; current[`${slot}Scope`] = scopeStamp(slot, controlRaw); fresh = true; }
+   if (!current[slot]) { active(); current.schema = 2; current[slot] = raw; current[`${slot}SendState`] = "not_sent"; current[`${slot}Phase`] = "prepared_unsent"; current[`${slot}Scope`] = scopeStamp(slot, controlRaw); if (formalTask) current.formalTask = true; fresh = true; }
    return current;
   });
   if (record[slot] !== raw) fail("owner_original_conflict");
@@ -178,17 +184,19 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
  const isUnsent = (record, slot) => record.schema === 2 && record[`${slot}SendState`] === "not_sent"
   && record[`${slot}Phase`] === "prepared_unsent" && typeof record[`${slot}Scope`] === "string" && !record[`${slot}TerminalReply`];
  const unsentStatus = (record, slot) => ({ state: "unsent", code: "owner_original_not_sent", continuation: slot,
-  operation: pendingOperation(record),
+  operation: pendingOperation(record), ...(slot === "taskRaw" && record.formalTask ? { formalTask: true } : {}),
   ...(record.goalPrepareRaw ? { goal: decoded(field(record.goalPrepareRaw, ["request", "content", "goal_text"])) } : {}) });
  async function settleIntent(slot, original, send) {
   const record = await load();
   if (typeof original !== "string" || record[slot] !== original) fail("owner_original_conflict");
   lookupMaterial(original, slot);
   const terminal = terminalStatus(slot, record);
+  if (slot === "taskRaw" && record.formalTask && terminal === "rejected") fail("owner_operation_rejected");
   const advice = operationObservation({ phase: record[`${slot}Phase`], status: terminal, verified: terminalDisposition(terminal),
    intent: send ? "continue_authorized_entry" : "query_only", writeAllowed: isUnsent(record, slot) });
   if (advice.nextAction === "continue_original") {
-   try { verify(SUBMIT, original, await ownerCall("submit", original, true,
+   const kind = slot === "taskRaw" && record.formalTask ? "formal_task_create" : "submit";
+   try { verify(SUBMIT, original, await ownerCall(kind, original, true,
     (controlRaw) => claimDispatch(slot, original, controlRaw)), "intent", field(original, ["correlation"])); }
    catch (error) {
     if (error.code === "owner_original_scope_changed") throw error;
@@ -218,17 +226,77 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
   active(); const binding = await participant.inspect(); active();
   if (binding.state !== "bound") return binding;
   const local = await load();
-  for (const slot of ["taskRaw", "publishRaw"]) if (local[slot] && !settled(slot, local) && isUnsent(local, slot)) return { agentId: binding.agentId, ...unsentStatus(local, slot) };
+  for (const slot of ["taskRaw", "publishRaw"]) if (local[slot] && !settled(slot, local) && isUnsent(local, slot)) {
+   if (slot === "taskRaw" && local.formalTask && binding.formalTaskCreate !== true) {
+    return { state: "formal_task_held", formalTask: true, agentId: binding.agentId };
+   }
+   return { agentId: binding.agentId, ...unsentStatus(local, slot) };
+  }
   try { await reconcile(); }
-  catch (error) { if (["owner_operation_pending", "owner_response_unknown"].includes(error.code)) return { state: "pending", code: error.code, diagnostic: error.diagnostic, agentId: binding.agentId, operation: pendingOperation(await load()) }; throw error; }
+  catch (error) {
+   if (local.formalTask && error.code === "owner_operation_rejected") {
+    return { state: "formal_task_rejected", formalTask: true, agentId: binding.agentId, code: error.code };
+   }
+   if (!["owner_operation_pending", "owner_response_unknown"].includes(error.code) && !(local.formalTask && lookupUnavailable(error))) throw error;
+   return { state: "pending", code: error.code, diagnostic: error.diagnostic, agentId: binding.agentId,
+    operation: pendingOperation(await load()), ...(local.formalTask ? { formalTask: true } : {}) };
+  }
   const refreshed = await participant.getParticipantProofs(); active();
-  if (refreshed.access.read.request.formal_anchor) fail("game_protocol_unavailable", { stage: "owner_control" });
+  const formal = !!refreshed.access.read.request.formal_anchor;
+  if (local.formalTask && !formal) fail("participant_discovery_mismatch");
+  // Rollback may close new admissions while retaining qualified original lookup.
+  if (formal && !refreshed.formalTaskCreate && !(local.formalTask && refreshed.ownerLookupPublication)) {
+   fail("game_protocol_unavailable", { stage: "owner_control" });
+  }
   const controlRaw = refreshed.ownerControl.rawJson;
   const taskRaw = field(controlRaw, ["view", "game_task_control"]), task = decoded(taskRaw);
   const base = { agentId: binding.agentId, ownerControl: refreshed.ownerControl };
+  if (formal) {
+   if (task) {
+    if (local.formalTask && task.created_operation_id !== decoded(field(local.taskRaw, ["signed_payload", "payload", "request", "client_operation_id"]))) fail("owner_original_conflict");
+    return { ...base, formalTask: true, state: "formal_task_readonly", taskId: task.task_id };
+   }
+   // A committed original can precede the next owner projection. Never replace it.
+   if (local.formalTask || (await load()).taskRaw) return { ...base, formalTask: true, state: "pending", code: "owner_operation_pending" };
+   return { ...base, formalTask: true, state: "formal_task_offer" };
+  }
   if (!task) return { ...base, state: "needs_task" };
   const fence = decoded(build("fence", taskRaw));
   return { ...base, taskId: task.task_id, fence, state: task.active_goal_reference && task.active_goal_revision !== "0" ? "ready" : "needs_goal" };
+ }
+ const lookupUnavailable = error => (error.code === "participant_request_failed" && error.diagnostic?.category !== "permission")
+  || ["participant_response_unknown", "participant_network_failed", "participant_request_timeout", "owner_response_unknown", "owner_operation_pending"].includes(error.code);
+ async function createTask({ approved, consent } = {}) {
+  if (consent !== true || !approved?.formalTask || !["formal_task_offer", "unsent"].includes(approved.state)) fail("owner_consent_required");
+  if (!locks?.request) fail("participant_locks_unavailable");
+  return locks.request(`oasis7:prepare:${key}`, { mode: "exclusive" }, async () => {
+   active(); const status = await inspect();
+   if (!status.formalTask || status.agentId !== approved.agentId) fail("owner_original_scope_changed");
+   if (status.state !== approved.state) return status;
+   let raw;
+   if (status.state === "unsent") {
+    if (status.continuation !== "taskRaw" || status.operation.logicalOperation !== approved.operation?.logicalOperation) fail("owner_original_conflict");
+    raw = (await load()).taskRaw;
+   } else {
+    const control = status.ownerControl.rawJson;
+    if (scopeStamp("taskRaw", approved.ownerControl.rawJson) !== scopeStamp("taskRaw", control)) fail("owner_original_scope_changed");
+    const request = build("task_create", { owner_control_json: control, client_operation_id: freshId("task") });
+    const original = await originalIntent("taskRaw", "game_task_create", "game_task_create", request, control, true);
+    if (!original.fresh) fail("owner_original_conflict");
+    raw = original.raw;
+   }
+   try {
+    await settleIntent("taskRaw", raw, true);
+    return await inspect();
+   } catch (error) {
+    const record = await load();
+    // The capability may have closed after consent but before dispatch.
+    if (error.code === "owner_original_not_sent" && isUnsent(record, "taskRaw")) return inspect();
+    if (error.code === "owner_operation_rejected") return { state: "formal_task_rejected", formalTask: true, agentId: status.agentId, code: error.code };
+    if (!lookupUnavailable(error)) throw error;
+    return { formalTask: true, state: "pending", code: error.code, diagnostic: error.diagnostic, agentId: status.agentId, operation: pendingOperation(record) };
+   }
+  });
  }
  async function prepare({ goal, consent } = {}, continueUnsent = false) {
   if (consent !== true) fail("owner_consent_required");
@@ -236,7 +304,7 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
   if (!locks?.request) fail("participant_locks_unavailable");
   return locks.request(`oasis7:prepare:${key}`, { mode: "exclusive" }, async () => {
    active(); let status = await inspect();
-   if (status.state === "ready" || status.state === "pending" || (continueUnsent && status.state !== "unsent")) return status;
+   if (status.formalTask || status.state === "ready" || status.state === "pending" || (continueUnsent && status.state !== "unsent")) return status;
    if (status.state === "unsent") {
     if (!continueUnsent) return status;
     if (status.continuation === "participant") await participant.continueOriginal(true);
@@ -311,5 +379,5 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
     || owner("world_id") !== config.world.world_id || typeof playerId !== "string" || !playerId.trim()) fail("owner_mismatch");
   return playerId;
  }
- return { inspect, verifyFirstDelegation, prepare: (options) => prepare(options), continueOriginal: (options) => prepare(options, true), recover: inspect, dispose: () => { disposed = true; } };
+ return { inspect, createTask, verifyFirstDelegation, prepare: (options) => prepare(options), continueOriginal: (options) => prepare(options, true), recover: inspect, dispose: () => { disposed = true; } };
 }

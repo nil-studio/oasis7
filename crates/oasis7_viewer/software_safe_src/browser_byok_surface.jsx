@@ -20,7 +20,7 @@ export function BrowserByokSurface(props) {
   const config = () => read(props.config);
   const byokEnabled = () => config()?.byokEnabled === true;
   const goalBytes = () => new TextEncoder().encode(goal().trim()).byteLength;
-  const entryLabel = () => ({ needs_participant: tr("账号绑定待核对", "Account binding needs verification"), needs_task: tr("需要创建任务", "Task needs preparation"), needs_goal: tr("需要发布目标", "Goal needs publication"), ready: tr("账号任务已就绪", "Account task ready"), pending: browserGameDiagnostic(entryState()).category === "pending" ? tr("原件结果待确认", "Original result pending") : browserGameDiagnostic(entryState()).category === "history_unavailable" ? tr("原件历史暂不可核对", "Original history unavailable") : tr("原件结果尚未确认", "Original result unconfirmed"), unsent: tr("保留原件确定尚未发送", "Retained original has not been sent"), owner_mismatch: tr("玩家身份与原绑定不符", "Owner identity mismatch"), failed: tr("入口核对失败", "Entry inspection failed"), stopped: tr("入口准备已停止，请先只读核对原件", "Entry preparation stopped; inspect originals before continuing") })[entryState()?.state] || "—";
+  const entryLabel = () => ({ formal_task_held: tr("创建已暂停，未发送的任务已保留在本机", "Creation paused. Your unsent task is saved on this device."), formal_task_rejected: tr("任务创建已被拒绝", "Task creation rejected"), formal_task_offer: tr("可为当前 Agent 创建任务", "You can create a task for this Agent"), formal_task_readonly: tr("任务已存在，仅可查看", "Existing task, view only"), needs_participant: tr("账号绑定待核对", "Account binding needs verification"), needs_task: tr("需要创建任务", "Task needs preparation"), needs_goal: tr("需要发布目标", "Goal needs publication"), ready: tr("账号任务已就绪", "Account task ready"), pending: browserGameDiagnostic(entryState()).category === "pending" ? tr("原件结果待确认", "Original result pending") : browserGameDiagnostic(entryState()).category === "history_unavailable" ? tr("原件历史暂不可核对", "Original history unavailable") : tr("原件结果尚未确认", "Original result unconfirmed"), unsent: tr("保留原件确定尚未发送", "Retained original has not been sent"), owner_mismatch: tr("玩家身份与原绑定不符", "Owner identity mismatch"), failed: tr("入口核对失败", "Entry inspection failed"), stopped: tr("入口准备已停止，请先只读核对原件", "Entry preparation stopped; inspect originals before continuing") })[entryState()?.state] || "—";
   const reason = (code) => {
     if (["participant_registration_expired", "owner_operation_expired"].includes(code)) return tr("世界确认该原件已过期。保留原件并核对当前权限；不会自动替换或重发。", "The world confirmed that this original expired. Retain it and review current authority; it is not automatically replaced or resubmitted.");
     if (["participant_registration_rejected", "owner_operation_rejected"].includes(code)) return tr("世界拒绝了该登记或任务原件。请核对原账号玩家身份和任务权限；不会切换身份或替换原 Agent。", "The world rejected this registration or task original. Check the account's original owner identity and task authority; no identity or Agent is replaced.");
@@ -126,6 +126,14 @@ export function BrowserByokSurface(props) {
       setDriver(session); unsubscribe = session.subscribe(refresh); refresh();
     } catch { showFailure({ code: "game_configuration_invalid" }, "game_session"); }
   });
+  const createTask = async () => {
+    if (entryBusy() || !entry() || !entryState()?.formalTask) return;
+    const captured = entryKey, approved = entryState(); setEntryBusy(true); setError("");
+    try { acceptEntry(await entry().createTask({ approved, consent: true }), captured, "entry_prepare"); }
+    catch (failure) {
+      if (alive && captured === entryKey) { setEntryState({ state: "failed", formalTask: true }); showFailure(failure, "entry_prepare"); }
+    } finally { if (alive && captured === entryKey) setEntryBusy(false); }
+  };
   const prepareEntry = async (continuation = false) => {
     if (!entryConsent() || entryBusy() || !entry() || goalBytes() > 8192) return;
     const captured = entryKey, ownerEntry = entry(); setEntryBusy(true); setEntryConsent(false); setError("");
@@ -151,15 +159,23 @@ export function BrowserByokSurface(props) {
         <Show when={entryState()?.agentId}><p>{tr("实际绑定 Agent", "Canonical Agent")}: {entryState()?.agentId} · Task={entryState()?.taskId || "—"}</p></Show>
         <Show when={projectionPending()}><p role="status">{tr("世界已确认实际 Agent，Viewer 投影仍待同步；以下操作使用上方正式绑定。", "The world confirmed the canonical Agent; the Viewer projection is still syncing. Operations below use the confirmed binding above.")}</p></Show>
         <Show when={entry() && entryState()?.state !== "ready"}>
-          <label>{tr("任务目标", "Task goal")}<textarea aria-label={tr("任务目标", "Task goal")} value={goal()} maxlength="8192" disabled={entryBusy() || Boolean(entryState()?.state === "unsent" && entryState()?.goal)} onInput={(event) => { setGoal(event.currentTarget.value); setEntryConsent(false); }} /></label>
-          <p role="status">{tr("目标按 UTF-8 字节计量", "Goal size in UTF-8 bytes")}: {goalBytes()} / 8192</p>
-          <label><input type="checkbox" checked={entryConsent()} disabled={entryBusy() || ["owner_mismatch", "pending"].includes(entryState()?.state)} onChange={(event) => setEntryConsent(event.currentTarget.checked)} />{tr("确认使用当前本机玩家身份登记或核对本账号原绑定，仅为缺失任务或目标使用上述目标；已有任务目标保持原状，原绑定不符时停止，不替换 Agent。", "Confirm registration or verification of this account's binding with the current browser owner identity and use this goal only for a missing Task or goal. Preserve an existing task goal. Stop on an owner mismatch; never replace the Agent.")}</label>
-          <button type="button" disabled={entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192 || ["owner_mismatch", "pending", "unsent"].includes(entryState()?.state)} onClick={() => void prepareEntry()}>{tr("准备玩家、Agent 与任务", "Prepare player, Agent and Task")}</button>
-          <Show when={entryState()?.state === "unsent"}>
-            <p role="status">{tr("可靠本机记录证明此原件尚未进入发送边界。确认当前身份和目标后，可继续发送同一原件；只读核对不会发送。可能已发送的原件仍只能查询。", "A durable local record confirms this original has not reached the send boundary. Confirm the current identity and goal to continue with the same original. Read-only lookup never sends it; possibly sent originals remain lookup-only.")}</p>
-            <button type="button" disabled={entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192} onClick={() => void prepareEntry(true)}>{tr("继续发送保留的原件", "Continue sending the retained original")}</button>
+          <Show when={entryState()?.formalTask}>
+            <p>{tr("正式地图暂未开放目标发布与生产。", "Goal publication and production are unavailable on this map.")}</p>
+            <Show when={entryState()?.state === "formal_task_offer" || entryState()?.state === "unsent"}>
+              <button type="button" disabled={entryBusy()} onClick={() => void createTask()}>{entryState()?.state === "unsent" ? tr("继续发送原任务", "Send retained task") : tr("为当前 Agent 创建任务", "Create task for this Agent")}</button>
+            </Show>
           </Show>
-          <button type="button" disabled={entryBusy()} onClick={() => { const captured = entryKey; setEntryBusy(true); void entry().inspect().then((value) => acceptEntry(value, captured, "entry_lookup")).catch((failure) => { if (alive && captured === entryKey) showFailure(failure, "entry_lookup"); }).finally(() => { if (alive && captured === entryKey) setEntryBusy(false); }); }}>{tr("只读核对账号入口原件", "Look up account entry originals")}</button>
+          <Show when={entryState() && !entryState().formalTask}>
+            <label>{tr("任务目标", "Task goal")}<textarea aria-label={tr("任务目标", "Task goal")} value={goal()} maxlength="8192" disabled={entryBusy() || Boolean(entryState()?.state === "unsent" && entryState()?.goal)} onInput={(event) => { setGoal(event.currentTarget.value); setEntryConsent(false); }} /></label>
+            <p role="status">{tr("目标按 UTF-8 字节计量", "Goal size in UTF-8 bytes")}: {goalBytes()} / 8192</p>
+            <label><input type="checkbox" checked={entryConsent()} disabled={entryBusy() || ["failed", "owner_mismatch", "pending"].includes(entryState()?.state)} onChange={(event) => setEntryConsent(event.currentTarget.checked)} />{tr("确认使用当前本机玩家身份登记或核对本账号原绑定，仅为缺失任务或目标使用上述目标；已有任务目标保持原状，原绑定不符时停止，不替换 Agent。", "Confirm registration or verification of this account's binding with the current browser owner identity and use this goal only for a missing Task or goal. Preserve an existing task goal. Stop on an owner mismatch; never replace the Agent.")}</label>
+            <button type="button" disabled={entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192 || ["failed", "owner_mismatch", "pending", "unsent"].includes(entryState()?.state)} onClick={() => void prepareEntry()}>{tr("准备玩家、Agent 与任务", "Prepare player, Agent and Task")}</button>
+            <Show when={entryState()?.state === "unsent"}>
+              <p role="status">{tr("可靠本机记录证明此原件尚未进入发送边界。确认当前身份和目标后，可继续发送同一原件；只读核对不会发送。可能已发送的原件仍只能查询。", "A durable local record confirms this original has not reached the send boundary. Confirm the current identity and goal to continue with the same original. Read-only lookup never sends it; possibly sent originals remain lookup-only.")}</p>
+              <button type="button" disabled={entryBusy() || !entryConsent() || !goal().trim() || goalBytes() > 8192} onClick={() => void prepareEntry(true)}>{tr("继续发送保留的原件", "Continue sending the retained original")}</button>
+            </Show>
+          </Show>
+          <button type="button" disabled={entryBusy()} onClick={() => { const captured = entryKey; setEntryBusy(true); void entry().inspect().then((value) => acceptEntry(value, captured, "entry_lookup")).catch((failure) => { if (alive && captured === entryKey) { if (entryState()?.formalTask) setEntryState({ state: "failed", formalTask: true }); showFailure(failure, "entry_lookup"); } }).finally(() => { if (alive && captured === entryKey) setEntryBusy(false); }); }}>{tr("只读核对账号入口原件", "Look up account entry originals")}</button>
         </Show>
       </Show>
       <Show keyed when={props.firstSession && props.delegationPins && entryState()?.state === "ready" && entryState()}>

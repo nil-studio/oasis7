@@ -1,24 +1,24 @@
-use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+pub(super) use std::collections::BTreeMap;
+pub(super) use std::fs::{self, OpenOptions};
+pub(super) use std::io::{BufRead, BufReader, Write};
+pub(super) use std::path::{Path, PathBuf};
+pub(super) use std::sync::{Arc, Mutex};
 
-use serde::{Deserialize, Serialize};
+pub(super) use serde::{Deserialize, Serialize};
 
-use super::super::error::WorldError;
+pub(super) use crate::error::WorldError;
 
-use super::super::membership_reconciliation::{
-    MembershipRevocationAlertSeverity, MembershipRevocationAlertSink,
-    MembershipRevocationAnomalyAlert,
-};
-use super::{
-    normalized_schedule_key, MembershipRevocationAlertDeadLetterStore,
-    MembershipRevocationAlertDeliveryMetrics, MembershipRevocationAlertRecoveryStore,
-    MembershipRevocationDeadLetterReplayPolicy, MembershipRevocationDeadLetterReplayPolicyStore,
+pub(super) use super::super::{
+    MembershipRevocationAlertDeadLetterStore, MembershipRevocationAlertDeliveryMetrics,
+    MembershipRevocationAlertRecoveryStore, MembershipRevocationDeadLetterReplayPolicy,
+    MembershipRevocationDeadLetterReplayPolicyStore,
     MembershipRevocationDeadLetterReplayRollbackGuard,
     MembershipRevocationDeadLetterReplayStateStore, MembershipRevocationScheduleCoordinator,
-    MembershipSyncClient,
+    MembershipSyncClient, normalized_schedule_key,
+};
+pub(super) use crate::membership_reconciliation::{
+    MembershipRevocationAlertSeverity, MembershipRevocationAlertSink,
+    MembershipRevocationAnomalyAlert,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,7 +145,7 @@ pub struct MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillRe
     pub has_emergency_history: bool,
 }
 
-type MembershipRevocationDeadLetterReplayRollbackGovernanceRunResult = (
+pub(super) type MembershipRevocationDeadLetterReplayRollbackGovernanceRunResult = (
     usize,
     MembershipRevocationDeadLetterReplayPolicy,
     bool,

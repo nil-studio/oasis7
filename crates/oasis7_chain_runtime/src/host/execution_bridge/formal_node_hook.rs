@@ -637,32 +637,40 @@ impl<W: FormalNodeWriter> FormalNodeHook<W> {
         continuation: &NodeLocalExecutionContinuation,
         bootstrap: &NodeExecutionBootstrap,
     ) -> Result<(), String> {
-        if continuation.context.world_id != self.writer.world_id()
-            || continuation.context.node_id.trim().is_empty()
-            || continuation.context.proposer_id != continuation.context.node_id
-            || continuation.context.node_block_hash.trim().is_empty()
-            || continuation.schema_version != 1
-            || continuation.next_height != continuation.context.height
-            || continuation.context.height
-                != continuation
-                    .predecessor_committed_height
-                    .checked_add(1)
-                    .ok_or("formal Node continuation height overflow")?
-            || continuation.predecessor_committed_height != bootstrap.height
-            || continuation.predecessor_execution_height != bootstrap.height
-            || continuation.predecessor_node_block_hash.as_deref()
-                != Some(bootstrap.consensus_block_hash.as_str())
-            || continuation.predecessor_execution_block_hash.as_deref()
-                != Some(bootstrap.execution_block_hash.as_str())
-            || continuation.predecessor_execution_state_root.as_deref()
-                != Some(bootstrap.execution_state_root.as_str())
-        {
-            return Err(
-                "formal Node continuation differs from its verified predecessor boundary".into(),
-            );
-        }
-        Ok(())
+        validate_boundary(continuation, bootstrap, self.writer.world_id())
     }
+}
+
+fn validate_boundary(
+    continuation: &NodeLocalExecutionContinuation,
+    bootstrap: &NodeExecutionBootstrap,
+    world_id: &str,
+) -> Result<(), String> {
+    if continuation.context.world_id != world_id
+        || continuation.context.node_id.trim().is_empty()
+        || continuation.context.proposer_id != continuation.context.node_id
+        || continuation.context.node_block_hash.trim().is_empty()
+        || continuation.schema_version != 1
+        || continuation.next_height != continuation.context.height
+        || continuation.context.height
+            != continuation
+                .predecessor_committed_height
+                .checked_add(1)
+                .ok_or("formal Node continuation height overflow")?
+        || continuation.predecessor_committed_height != bootstrap.height
+        || continuation.predecessor_execution_height != bootstrap.height
+        || continuation.predecessor_node_block_hash.as_deref()
+            != Some(bootstrap.consensus_block_hash.as_str())
+        || continuation.predecessor_execution_block_hash.as_deref()
+            != Some(bootstrap.execution_block_hash.as_str())
+        || continuation.predecessor_execution_state_root.as_deref()
+            != Some(bootstrap.execution_state_root.as_str())
+    {
+        return Err(
+            "formal Node continuation differs from its verified predecessor boundary".into(),
+        );
+    }
+    Ok(())
 }
 
 /// Only this hook can bind a proposed continuation to the writer's actual
@@ -693,53 +701,92 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalNodeHook<Fo
         {
             return Err("control material requires an idle isolated Node writer".into());
         }
-        if original.predecessor_committed_height == 0 {
+        let bootstrap = if original.predecessor_committed_height == 0 {
             let genesis = self
                 .genesis_bootstrap()?
                 .ok_or("control material requires qualified genesis")?;
-            self.validate_continuation(original, genesis.boundary())?;
+            genesis.boundary().clone()
         } else {
-            self.validate_continuation(original, &self.bootstrap()?)?;
-        }
-        // Match PosNodeEngine::compute_block_hash's ordered v1 fields.
-        // Stake, epoch and proposal authority still belong to Node itself.
-        let context = &original.context;
-        if context.node_id.len() > 256
-            || context.action_root.len() != 64
-            || context.node_block_hash.len() != 64
-        {
-            return Err("control Node identity or commitment bounds".into());
-        }
-        let hash = blake3_hex(&to_cbor((
-            1_u8,
-            &context.world_id,
-            context.height,
-            context.slot,
-            context.epoch,
-            &context.proposer_id,
-            original
-                .predecessor_node_block_hash
-                .as_deref()
-                .ok_or("control Node predecessor missing")?,
-            &context.action_root,
-        ))?);
-        if context.node_block_hash != hash
-            || context.slot.checked_add(1) != Some(original.next_slot)
-        {
-            return Err("control Node proposal hash or slot mismatch".into());
-        }
-        if original.required_stake == 0
-            || original.approved_stake < original.required_stake
-            || original
-                .approved_stake
-                .checked_add(original.rejected_stake)
-                .is_none_or(|votes| votes > original.total_stake)
-        {
-            return Err("invalid control continuation stake counters".into());
-        }
-        self.writer
-            .check_control_material(&ControlOriginal(original))
+            self.bootstrap()?
+        };
+        let checked = checked_control(original, &bootstrap, self.writer.world_id())?;
+        self.writer.check_control_material(&checked)
     }
+}
+
+/// A historical lookup may reconstruct the expected commitment but cannot
+/// obtain a ControlOriginal to submit to a running writer.
+pub(super) fn restored_control_body(
+    origin: &VerifiedFormalReadAnchorV1,
+    bootstrap: &NodeExecutionBootstrap,
+    original: &NodeLocalExecutionContinuation,
+    before: &World,
+    release: &oasis7_runtime::ReleaseSecurityPolicy,
+    preview: &super::formal_writer::control::ControlPreview,
+) -> Result<oasis7_distfs::controlled_authority::formal::FormalFrozenBodyV1, String> {
+    let checked = checked_control(original, bootstrap, &origin.head().record().world.world_id)?;
+    super::formal_package::control_material::check(
+        origin.authority(),
+        origin.head(),
+        &checked,
+        before,
+        release,
+        preview,
+    )
+}
+
+#[cfg(test)]
+pub(super) fn fixture_control<'a>(
+    original: &'a NodeLocalExecutionContinuation,
+    bootstrap: &NodeExecutionBootstrap,
+    world_id: &str,
+) -> Result<ControlOriginal<'a>, String> {
+    checked_control(original, bootstrap, world_id)
+}
+
+/// Both a proposed original and a persisted one must match the independently
+/// authenticated Node boundary, including hashes omitted from the proposal.
+fn checked_control<'a>(
+    original: &'a NodeLocalExecutionContinuation,
+    bootstrap: &NodeExecutionBootstrap,
+    world_id: &str,
+) -> Result<ControlOriginal<'a>, String> {
+    validate_boundary(original, bootstrap, world_id)?;
+    // Match PosNodeEngine::compute_block_hash's ordered v1 fields.
+    // Stake, epoch and proposal authority still belong to Node itself.
+    let context = &original.context;
+    if context.node_id.len() > 256
+        || context.action_root.len() != 64
+        || context.node_block_hash.len() != 64
+    {
+        return Err("control Node identity or commitment bounds".into());
+    }
+    let hash = blake3_hex(&to_cbor((
+        1_u8,
+        &context.world_id,
+        context.height,
+        context.slot,
+        context.epoch,
+        &context.proposer_id,
+        original
+            .predecessor_node_block_hash
+            .as_deref()
+            .ok_or("control Node predecessor missing")?,
+        &context.action_root,
+    ))?);
+    if context.node_block_hash != hash || context.slot.checked_add(1) != Some(original.next_slot) {
+        return Err("control Node proposal hash or slot mismatch".into());
+    }
+    if original.required_stake == 0
+        || original.approved_stake < original.required_stake
+        || original
+            .approved_stake
+            .checked_add(original.rejected_stake)
+            .is_none_or(|votes| votes > original.total_stake)
+    {
+        return Err("invalid control continuation stake counters".into());
+    }
+    Ok(ControlOriginal(original))
 }
 
 fn nonempty(label: &str, value: &str) -> Result<(), String> {

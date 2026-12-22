@@ -15,6 +15,9 @@ use oasis7_world_state::service_admission::participant_control::{
     transaction::{MAX_OPERATIONS, check_proof_size},
 };
 
+#[path = "formal_control_restart.rs"]
+pub(crate) mod restart;
+
 #[path = "formal_writer_control_input.rs"]
 mod input;
 
@@ -390,37 +393,15 @@ fn recover(
     for position in (prior.position + 1)..=end {
         let (candidate, proof) = read_published_candidate_at(root, position)?
             .ok_or("participant control publication missing")?;
-        let verified = verify_formal_qualified(&proof, origin.authority(), Some(&parent), None)
-            .map_err(|e| e.to_string())?;
-        let record = verified.record();
-        if record.kind != FormalRecordKindV1::Execution
-            || record.position != position
-            || record.world != prior.world
-            || record.parent_record_id != parent.head().record_id
-            || record.before_state_root != parent.record().after_state_root
-            || record.handoff.is_some()
-            || record.durable_set_transition_digest.is_some()
-            || candidate.candidate.record != *record
-            || candidate.candidate.writer_signature_hex != proof.decision.writer_signature_hex
-            || candidate.frozen != proof.decision.frozen
-            || candidate.branch != proof.decision.branch
-        {
-            return Err("participant control publication not anchored".into());
-        }
-        let previous = run
-            .as_ref()
-            .map_or(before.journal(), DetachedControlJournal::journal);
-        let journal = checked_journal(&candidate, record, previous)?;
-        input::check_publication(
+        let (verified, next) = replay_publication(
+            origin.authority(),
             &parent,
+            before,
+            run,
+            position,
             &candidate,
-            record,
-            &journal.events[previous.events.len()..],
+            &proof,
         )?;
-        let next = match run {
-            None => DetachedControlJournal::recover(before, &journal, &record.after_state_root)?,
-            Some(run) => run.recover_next(&journal, &record.after_state_root)?,
-        };
         cuts.resize(next.positions().len(), verified.head());
         if position == end {
             if verified.head() != committed.head()
@@ -467,4 +448,47 @@ fn checked_journal(
         return Err("participant control journal event root mismatch".into());
     }
     Ok(journal)
+}
+
+fn replay_publication(
+    authority: &VerifiedAuthorityV1,
+    parent: &VerifiedFormalCommitV1,
+    before: &World,
+    run: Option<DetachedControlJournal>,
+    position: u64,
+    candidate: &FormalCandidateMaterialV1,
+    proof: &FormalQualifiedCommitProofV1,
+) -> Result<(VerifiedFormalCommitV1, DetachedControlJournal), String> {
+    let verified =
+        verify_formal_qualified(proof, authority, Some(parent), None).map_err(|e| e.to_string())?;
+    let record = verified.record();
+    if record.kind != FormalRecordKindV1::Execution
+        || record.position != position
+        || record.world != parent.record().world
+        || record.parent_record_id != parent.head().record_id
+        || record.before_state_root != parent.record().after_state_root
+        || record.handoff.is_some()
+        || record.durable_set_transition_digest.is_some()
+        || candidate.candidate.record != *record
+        || candidate.candidate.writer_signature_hex != proof.decision.writer_signature_hex
+        || candidate.frozen != proof.decision.frozen
+        || candidate.branch != proof.decision.branch
+    {
+        return Err("participant control publication not anchored".into());
+    }
+    let previous = run
+        .as_ref()
+        .map_or(before.journal(), DetachedControlJournal::journal);
+    let journal = checked_journal(candidate, record, previous)?;
+    input::check_publication(
+        parent,
+        candidate,
+        record,
+        &journal.events[previous.events.len()..],
+    )?;
+    let next = match run {
+        None => DetachedControlJournal::recover(before, &journal, &record.after_state_root)?,
+        Some(run) => run.recover_next(&journal, &record.after_state_root)?,
+    };
+    Ok((verified, next))
 }

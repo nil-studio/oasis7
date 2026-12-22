@@ -16,7 +16,10 @@ fn authenticated_inbound_releases_unknown_pool_but_retains_global_pending_permit
 
     let first_permit = budget.reserve(AttemptKey::Inbound(first), None).unwrap();
     assert_eq!(budget.snapshot().unwrap().pending_inbound_unknown, 1);
-    assert!(budget.reserve(AttemptKey::Inbound(second), None).is_err());
+    assert_budget_auth_err(
+        &budget.reserve(AttemptKey::Inbound(second), None),
+        "budget.reserve(AttemptKey::Inbound(second), None)",
+    );
     assert_eq!(
         budget.0.diagnostics.latest().0,
         Some(ResourceBudgetRejection::PendingInbound)
@@ -37,7 +40,10 @@ fn authenticated_inbound_releases_unknown_pool_but_retains_global_pending_permit
     assert_eq!(snapshot.total, 2);
     assert_eq!(snapshot.pending, 2);
     assert_eq!(snapshot.pending_inbound_unknown, 1);
-    assert!(budget.reserve(AttemptKey::Inbound(third), None).is_err());
+    assert_budget_auth_err(
+        &budget.reserve(AttemptKey::Inbound(third), None),
+        "budget.reserve(AttemptKey::Inbound(third), None)",
+    );
     assert_eq!(
         budget.0.diagnostics.latest().0,
         Some(ResourceBudgetRejection::PendingInbound)
@@ -74,14 +80,20 @@ fn denied_inbound_authentication_keeps_unknown_slot_until_transport_ends() {
 
     let incoming = dial_for(peer, address.clone()).connection_id();
     let refused = budget.reserve(AttemptKey::Inbound(incoming), None).unwrap();
-    assert!(budget.authorize_inbound(incoming, peer).is_err());
+    assert_budget_auth_err(
+        &budget.authorize_inbound(incoming, peer),
+        "budget.authorize_inbound(incoming, peer)",
+    );
     assert_eq!(
         budget.0.diagnostics.latest().0,
         Some(ResourceBudgetRejection::PerPeer)
     );
     assert_eq!(budget.snapshot().unwrap().pending_inbound_unknown, 1);
     let other = dial_for(peer, address).connection_id();
-    assert!(budget.reserve(AttemptKey::Inbound(other), None).is_err());
+    assert_budget_auth_err(
+        &budget.reserve(AttemptKey::Inbound(other), None),
+        "budget.reserve(AttemptKey::Inbound(other), None)",
+    );
     drop(refused);
     assert_eq!(budget.snapshot().unwrap().pending_inbound_unknown, 0);
     let recovered = budget.reserve(AttemptKey::Inbound(other), None).unwrap();
@@ -124,7 +136,7 @@ fn expired_authorized_connection_cannot_establish_and_releases_on_transport_drop
             .get_mut(&key)
             .unwrap()
             .deadline = Instant::now();
-        assert!(admission.establish().is_err());
+        assert_budget_auth_err(&admission.establish(), "admission.establish()");
         assert_eq!(
             budget.0.diagnostics.latest().0,
             Some(ResourceBudgetRejection::HandshakeDeadline)
@@ -162,5 +174,21 @@ fn expired_authorized_connection_cannot_establish_and_releases_on_transport_drop
         }
         drop(fresh_permit);
         assert_eq!(budget.snapshot().unwrap().total, 0);
+    }
+}
+
+fn assert_budget_auth_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

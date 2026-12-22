@@ -1,0 +1,100 @@
+//! Submit only the first signed task for the observed participant. The role
+//! proof is local admission context, never a second consensus payload.
+use super::*;
+
+pub(in super::super) const OWNER_SUBMIT_PATH: &str = "/v1/world/formal-owner-submit";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OwnerSubmit {
+    access: ParticipantOwnerViewRequestV1,
+    submit: SubmitIntentRequest<WorldServicePayloadV1>,
+}
+
+impl FormalLiveService {
+    pub(in super::super) fn handle_owner_submit(&self, body: &[u8]) -> HttpReply {
+        let Ok(q) = parse_strict::<OwnerSubmit>(body) else {
+            return raw_error(
+                OWNER_SUBMIT_PATH,
+                body,
+                "invalid_request",
+                "invalid owner submission",
+                &self.signer,
+            );
+        };
+        // Preserve the browser request that the ordinary Node and the
+        // qualified original-lookup verifier both expect, without the grant.
+        let Ok(original) = serde_json::to_vec(&q.submit) else {
+            return raw_error(
+                OWNER_SUBMIT_PATH,
+                body,
+                "invalid_request",
+                "invalid task",
+                &self.signer,
+            );
+        };
+        let digest = authority::request_digest(SUBMIT_PATH, &q.submit);
+        // Validate the full publication before taking the shared admission
+        // lock. submit rechecks its identity while inserting into the queue.
+        let result = self.owner_task_cut(&q.access, &q.submit).and_then(|owner| {
+            self.submit(q.submit, &original, Some(owner))
+                .map_err(|(_, _, message)| message)
+        });
+        match result {
+            Ok(received) => {
+                signed_reply_with_digest(200, SUBMIT_PATH, digest, &received, &self.signer)
+            }
+            // An unsuccessful forward may already be in the Node queue.
+            // Only the original lookup may report a terminal disposition.
+            Err(_) => signed_error_with_digest(
+                503,
+                SUBMIT_PATH,
+                digest,
+                "formal_task_unavailable",
+                "check the original task outcome",
+                &self.signer,
+            ),
+        }
+    }
+
+    pub(in super::super) fn owner_task_cut(
+        &self,
+        access: &ParticipantOwnerViewRequestV1,
+        submit: &SubmitIntentRequest<WorldServicePayloadV1>,
+    ) -> Result<(PublishedReadCut, PinnedReadCut), String> {
+        let WorldServicePayloadV1::GameTaskCreate(task) = &submit.signed_payload else {
+            return Err("only task creation is supported".into());
+        };
+        // The formal browser lookup reconstructs the exact no-deadline
+        // envelope. Never admit an original that it could not verify.
+        if task.subject_public_key != access.read.subject_public_key
+            || access.read.request.scope_id != format!("agent:{}", task.request.agent_id)
+            || access.read.request.deadline_unix_ms.is_some()
+            || submit.deadline_unix_ms.is_some()
+        {
+            return Err("unexpected owner submission context".into());
+        }
+        let (pin, publication, response) = self.participant_owner_observation(access)?;
+        if response.view.game_task_control.is_some() {
+            return Err("participant already has a task".into());
+        }
+        let (anchor, world) = publication.into_verified_cut();
+        Ok((PublishedReadCut { anchor, world }, pin))
+    }
+}
+
+impl PublishedReadState {
+    pub(in super::super) fn guard_owner_enqueue(
+        &self,
+        expected: &PinnedReadCut,
+    ) -> Result<std::sync::MutexGuard<'_, Option<PinnedReadCut>>, String> {
+        let current = self.current.lock().map_err(|_| "publication unavailable")?;
+        if current
+            .as_ref()
+            .is_none_or(|cut| !Arc::ptr_eq(cut, expected))
+        {
+            return Err("owner publication changed".into());
+        }
+        Ok(current)
+    }
+}

@@ -71,7 +71,9 @@
 | [REQ-FIRST-INDUSTRIAL-002][r3]；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | 目标演进将首产铁经显式共址 `direct_handoff` 咬合至下游建设/供料，并在首产后衔接采矿与发电正净值自持环；三类能源域继续隔离。 | [真因果账本与能源自持环][r21] | gameplay 定义演进闭环，M4/Runtime 拥有账本与模块准入，Viewer/API 同义呈现，QA 验证。 | 代码已合入 `main`（#9835 `3801f568`、#9837 `ecfcf94e`），待 Epic #9834 L4/L5 组合试玩；不改变当前 `production_only` 首产物里程碑或免费跨账本合账。 |
 | [REQ-WR-PE-001][r1]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 中高级产物须经显式挂载结算才能改变运力、探测新鲜度或设施槽位，副产物受有界输出容器背压与清运/路基回填双路径约束，消除纯囤积 `grind_only`。 | [产物能力化与副产背压][r15] | gameplay 定义挂载收益与背压取舍，M4/Runtime/WASM 拥有准入与容量守恒，QA 验证。 | 代码已合入 `main`（#9839 `68fc13ec`），待 Epic #9834 L4/L5 组合试玩；持有库存不产生被动增益，不开放免费销毁副产物。 |
 | [REQ-FIRST-BRANCH-001][r2]；Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1 | 工期与批量按阶梯解耦并在正式入口提供三档流动性/占槽取舍，设备耐久跨越确定性阈值时产生电耗或并发槽衰减，激活维修时机博弈。 | [批次节奏与渐进耐久][r19] | gameplay 定义节奏与阈值语义，Runtime/M4 拥有工期/折旧结算，Viewer/API 对齐预览。 | 代码已合入 `main`（#9836 `bfca99aa`），待 Epic #9834 L4/L5 组合试玩；不引入随机故障，不跳过提交时重验。 |
-| [REQ-WR-MW-002][r10]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 五类碎片材质耦合选址磨损与产率，危机绑定 `chunk`/边空间锚点与确定性提前预警窗口，保留独立止损路线并支持站点/`micro_depot` 托管式异步挂单信标。 | [空间预警危机与异步信标][r17] | gameplay 定义空间风险收益与挂单规则，Simulator/Runtime 拥有生成、危机投影与托管结算，Viewer 渲染舞台提示。 | 目标设计（未实现）；不强迫全天在线值守，不把信标挂单等同双边长期合同或强制入会。 |
+| [REQ-WR-MW-002][r10]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 五类碎片材质耦合选址磨损与产率，危机绑定 `chunk`/边空间锚点与确定性提前预警窗口，保留独立止损路线并支持站点/`micro_depot` 托管式异步挂单信标。 | [空间预警危机与异步信标][r17] | gameplay 定义空间风险收益与挂单规则，Simulator/Runtime 拥有生成、危机投影与托管结算，Viewer 渲染舞台提示。 | 代码已合入 `main`（#9840），待同候选 L4/L5 组合试玩；不强迫全天在线值守，不把信标挂单等同双边长期合同或强制入会。 |
+| [REQ-WR-PE-001][r1]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | 在人机下行指令有损压缩且上行仅回传离散结果性信息约束下，通过出征复诵、三元组转折/功劳战报、回访捷报拆封优先与结果态定格地貌印记建立主帅归因与留白脑补闭环。 | [有损信道心理学娱乐飞轮][r61] | gameplay 定义心理节奏与结果语义，Runtime/Projection 拥有确定性派生，Viewer/API 同源展示，QA 分层取证。 | 目标设计（未实现）；不依赖连续过程动画或 LLM 自由编造战报，不覆盖 `PriorOutcomeUnknown` 原请求对账优先级。 |
+| [REQ-WR-MW-002][r10]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | 世界种子确定性派生小行星深层隐藏富集矿袋/残骸槽位（报价阶段防剧透掩码），经 `SensorPack` 勘探或确定性周期阈值一次性揭晓，并在信标/微仓成交回执派生保护隐私的具名救援致谢回响。 | [有损信道心理学娱乐飞轮][r61] | gameplay 定义开奖期待与异步互惠语义，M4/Runtime 拥有防剧透准入与单次 CAS 结算，Viewer/API 投影。 | 目标设计（未实现）；禁止报价预演泄漏隐藏品位，重放零双领，代码回归不代签 L5 真人留存。 |
 
 ## 3. 关键接口 / 入口
 - gameplay 规则/模块入口
@@ -672,6 +674,15 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-d34e2dec-9ad4-44
 - **带空间锚点与提前预警窗口的区域危机（目标设计）**：将当前无空间锚点的 `P1-C` 危机扩展为绑定明确 `chunk_coord` 或 `logistics_edge_id` 的空间化事件，并在生效前提供确定性预警窗口（`lead_ticks`，已挂载 `sensor_pack` 或处于可读观测范围内的主体可见受影响区域、预计持续时长、具体规则修正如路线损耗倍率/发电衰减，以及推荐应对动作）。危机设计严守非强迫在线原则：玩家离线前配置的常驻安全库存护栏或 `micro_depot` 储备可自动承受冲击；危机过后受损区域产生的真实维修/燃料缺口，则为有准备的独立经营者打开高价值 `emergency-supply` 与本地服务机会，无需强制加入大组织。
 - **站点与 `micro_depot` 异步自动挂单信标（目标设计）**：在复杂的双边多轮合同（`agent-mediated-contract-formation`）之前，提供轻量级**托管式公开挂单槽（Site Vending / Bounty Beacon）**：设施 owner 将已结算的现货（如 `iron_ingot`、`hardware_part`）或明确收购预算锁入该站点托管子账本并声明固定单价与有效期限；路过的其他玩家受权 Agent 或低频世界 NPC 在本地满足价格与权限条件时，可原子完成单次交割并各自生成可审计 receipt。未成交挂单可随时撤回释放托管，重连/重放不复制成交，使早期世界在不要求双方同时在线谈判的前提下涌现真实的异步分工生态。
 
+<a id="lossy-channel-entertainment-flywheel"></a>
+### 7.10 人机有损信道与纯结果回传下的心理学娱乐飞轮（目标设计，未实现）
+
+Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3; O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-d34e2dec-9ad4-44a8-9ba7-7931956e39b8；承接 [REQ-WR-PE-001][r1]、[REQ-WR-MW-002][r10] 与 [REQ-WR-GR-001][r62]。本节针对 §7.9 代码合入后暴露的“合规账本正确但多巴胺预测误差 $\delta \le 0$、有损信道成功像 AI 代劳而失败像黑盒背锅”体验断层，在严守**确定性回放、零连续过程动画依赖、非强迫在线与 `War=Defer`** 前提下定义第二阶段目标设计（当前实现状态：`未实现`）。下游系统合同由[委托复诵与三元组战报](gameplay-decision-delegation-return.design.md#des-adopt-009)、[M4 深层地质迷雾与信标回响](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-deterministic-subsurface-discovery-and-beacon-echo)、[Runtime 意图复诵与结果电报投影](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-015)及[Viewer 捷报拆封与定格印记](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-lossy-command-echo-and-outcome-dispatch)分别承接：
+
+1. **非对称有损信道的双端心理补偿（出征复诵 + 三元组结果电报）**：正视“人→Agent 指令经语义/方针有损压缩、中间执行为自主黑盒、Agent→人仅回传离散结果性信息”的物理结构。发令端在提交高影响 Prompt 或 `StandingPolicy` 前提供只读**三行出征复诵**（`首要目标 / 最大代价边界 / 遇险默认倾向`），将语义折损显性化为玩家拍板调教的主帅把关乐趣；回传端将纯会计净值升级为**三元组结果电报**（净成果与解锁 + 唯一权威边界转折锚点 + 对比无护栏默认基线的反事实方针功劳差值），在零连续动画载荷下激活人类大脑的留白脑补（Gutter Closure）与主权归因感。
+2. **确定性地质认知迷雾与正向奖赏预测误差（$\delta > 0$）开奖电报**：确定性内核不等于事前全知剧透。小行星碎片由世界种子确定性派生初始未公开的深层富集矿袋或古旧模块残骸槽位；未揭晓前所有只读报价与快照仅暴露基准保底产率与“存在深层未知地质层”布尔标记（物理隔离隐藏档位，杜绝零成本重复 quote 探测刷矿）。当挂载有效 `SensorPack` 完成深层勘探或站点累计采矿达到确定性里程碑阈值时，在结算事务内一次性原子揭晓并发放守恒额外产出回执，制造合法可回放的开奖惊喜峰值。
+3. **峰终曲线反转、结果态定格地貌印记与异步救援社会回响**：按峰终定律重构 15 分钟离散收发报节奏——回访首屏在不掩盖 `PriorOutcomeUnknown` 原请求对账安全置顶的前提下，优先拆封离线已落袋产出、方针功劳与信标致谢捷报，再呈现至多 2 张两难请示卡；像素舞台无需 60 帧连续过程渲染，直接按最新已结算状态渲染**前后态定格地貌跃迁**（亮灯熔炉、已回填 `BackfillSlagSubgrade` 金属路基格、临界磨损电火花静态徽标）并清零前台残留裸英文机器标识；离场时自动提取一项完成度 `70%–90%` 的真实在途/窗口里程碑作为“下一封待开奖电报预告”；`EscrowBeaconSlot` 与 `micro_depot` 被其他主体消费结算后，向设施主派生包含当时空间危机语境与累计救援次数的具名致谢电报（不泄露对手方私有余额或后续路线），在和平期激活低摩擦利他声望闭环。
+
 ## 8. 未决问题、风险与仍未覆盖范围
 
 - 原 §2 四层和 §5 演进步骤继续适用。§7.8 已按原已采纳主题分配 PE001 的玩家因果→持续价值→下一选择、失败恢复与连续性设计消费，并在 §11.1 连接各原方法；§7.1–§7.6 的局部首产物/分支不再被当作这一组合的全部范围。各实际 candidate 的完整接线、可观测性、长期连续积累、发布/长稳运行和玩家证据仍须分别取证，不因设计接收而标为已完成。
@@ -679,6 +690,7 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-d34e2dec-9ad4-44
 - 危机参与方向按[自愿合作与独立止损][r12]统一：合作可以更有利，不以加入组织作为唯一继续入口。Trace refs: O7-REQ-3f259d96-508e-462d-a8c9-e1851e85e1ed。gameplay 负责选择与代价解释，Runtime/组织与结算 authority 负责真实可执行恢复、资产和既有义务，Viewer/API 展示同义结果，QA 对照独立/协作与退出负例；未实现路径保持缺口，不能凭本条宣称已可用。恢复方案不得免除已发生的成本、债务、对方权利、归属/托管或未知提交；死亡和组织连续性不因更换目标自动逆转。
 - 配对 PRD §9 的既有指标目标与危机频次保留数值，适用与证据边界以该节为准；不重平衡、不宣称达到。生产窗口 W、资源奖励/难度、mode、权限/schema、战争重启均不在此次决定范围。
 - §7.9 的四项可玩性飞轮演进条款按 P0–P2 分阶段推进：前三条（#9835 `3801f568`、#9836 `bfca99aa`、#9837 `ecfcf94e`、#9839 `68fc13ec`）已完成 M4/Runtime/Viewer/pure API 代码合入与 CI 回归，第四条空间预警、碎片折旧耦合与托管信标（#9840，含 #10275/#10302）亦已落库结项，整体玩家体验仍待同候选 L4/L5 验收；后续须按 P0/P1/P2 独立代码切片落位至 M4、Runtime、WASM 与 Viewer/API，并分别取得同候选回归与真人体验反证，不得凭本设计建档宣称当前版本已开放对应机制。
+- §7.10 的人机有损信道与心理学娱乐飞轮条款当前均为 `未实现` 目标设计：后续须按 P0（出征复诵、三元组战报、捷报拆封优先与结果态定格印记）→ P1（防报价剧透的确定性深层地质开奖与行动体纯事实战功档案）→ P2（离场待开奖悬念钩子与信标异步救援致谢）分独立代码切片落地，严禁由 LLM 自由文本润色伪造未发生的边界转折或反事实功劳，且任何代码回归均须服从 [REQ-WR-PE-002][r8] 分层边界，不得越级代签 L5 真人继续意愿。
 - runtime readiness、文档检查、fixture/单元回归或历史 pass/Go 不代签当前玩法、正式入口、live/provider、真人留存、release、rollback 或 longrun。原 §4 的核心体验与反馈清晰度约束不变；长期设计与验证债不能随本次结构诊断消失。
 
 ## 11. 验证计划与证据边界
@@ -738,7 +750,9 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-d34e2dec-9ad4-44
 | [REQ-FIRST-INDUSTRIAL-002][r3]；Trace refs: O7-REQ-b99516b0-4b36-4aa1-84e4-efc07837cd95 | [真因果账本与能源自持环][r21] | P0 核对 `site-smelter` 首产铁经共址 `direct_handoff` 成为下游建设/排产必需来源且三账本守恒；P1 核对采矿与发电接入后的净电力再生及三类能源域不串账。 | 待实现后执行：[IC-STARTER-GATE](industrial-native-content-delivery.manual.md#ic-starter-forward-gate) 与 [IC-CONTINUATION](industrial-native-content-delivery.manual.md#ic-first-capability-continuation)，同候选对照 Viewer 与 pure API。 | 实施切片 PR 的 quote/handoff/build/power receipt 账本轨迹与真人因果理解记录。 | 代码切片已合入（#9835 `3801f568`、#9837 `ecfcf94e`），待同候选 L4/L5 试玩；不改写既有 `production_only` 首产物基线历史样本。 |
 | [REQ-WR-PE-001][r1]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [产物能力化与副产背压][r15] | 核对仅持有库存无被动增益、显式挂载原子扣件并改变在途上限/观测新鲜度/设施前置，以及副产物满容触发 `buffer-held` 与清运/路基回填守恒。 | 待实现后执行：[测试手册分层模型][r5] 结合 L1–L3 确定性夹具与 S6 双入口读面核对正负样例及重放幂等。 | 实施切片 PR 的挂载/退役 receipt、容器满容拒绝/恢复记录及 `grind_only` 反例对照。 | 代码切片已合入（#9839 `68fc13ec`），待同候选 L4/L5 试玩；单类挂载正例不代签全部 11 配方与区域设施组合。 |
 | [REQ-FIRST-BRANCH-001][r2]；Trace refs: O7-REQ-4c622b94-22bd-4559-9595-6b134bdc00b1 | [批次节奏与渐进耐久][r19] | 同初态比较三档批量的工期 $D = \lceil b / K \rceil$、占槽、剩余电力与后继两步选择差异；核对耐久跨 `50% / 20% / 0` 台阶时的电耗/槽位变化与 `MaintainFactory` 修复恢复。 | 待实现后执行：[首局真人分项观察][r13] 联合同源 quote/step 确定性回归。 | 实施切片 PR 的三档 quote/settlement 对照、磨损台阶回归与玩家选择理由记录。 | 代码切片已合入（#9836 `bfca99aa`），待同候选 L4/L5 试玩；算术差异不自动代签真人乐趣或留存通过。 |
-| [REQ-WR-MW-002][r10]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [空间预警危机与异步信标][r17] | 核对五材质折旧/产率差异、`chunk`/边锚定危机的提前预警与离线独立止损可行性，以及站点异步挂单信标的托管锁定、单次成交 receipt 与撤单释放。 | 待实现后执行：[测试手册分层模型][r5] 覆盖独立经营者 vs 协作参与者的预警响应、离线结算与异步挂单竞态回归。 | 实施切片 PR 的空间危机投影、独立止损与灾后保供记录、信标托管对账输出。 | 当前目标设计未实现；不代签完整双边合同市场或强对抗战争平衡。 |
+| [REQ-WR-MW-002][r10]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [空间预警危机与异步信标][r17] | 核对五材质折旧/产率差异、`chunk`/边锚定危机的提前预警与离线独立止损可行性，以及站点异步挂单信标的托管锁定、单次成交 receipt 与撤单释放。 | 待实现后执行：[测试手册分层模型][r5] 覆盖独立经营者 vs 协作参与者的预警响应、离线结算与异步挂单竞态回归。 | 实施切片 PR 的空间危机投影、独立止损与灾后保供记录、信标托管对账输出。 | 代码切片已合入（#9840），待同候选 L4/L5 试玩；不代签完整双边合同市场或强对抗战争平衡。 |
+| [REQ-WR-PE-001][r1]；Trace refs: O7-REQ-d2b0b0b0-51b3-4dc6-a6a5-de4c1a3ac4f3 | [有损信道心理学娱乐飞轮][r61] | 核对发令前复诵不产生写副作用、三元组战报转折/功劳标签均精确回链权威提交事件、回访捷报拆封不掩盖 `PriorOutcomeUnknown`，以及定格地貌印记零裸机器码泄漏。 | 待实现后执行：[首局真人分项观察][r13] 联合双入口投影确定性回归与 S6 舞台盲测。 | 实施切片 PR 的复诵/战报 DTO 对账、舞台前后态定格截图及 L4A/L5 读报归因访谈记录。 | 当前目标设计未实现；结构与投影回归不代签 L5 真人情绪峰值或自发回访。 |
+| [REQ-WR-MW-002][r10]；Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182 | [有损信道心理学娱乐飞轮][r61] | 核对深层隐藏矿袋在只读 quote 下零信息泄漏、揭晓事务幂等单次发放且 replay 一致，以及信标/微仓救援致谢回响不泄露对手方私有账本与路线。 | 待实现后执行：[测试手册分层模型][r5] 覆盖 quote 防剧透负例、重放幂等、跨主体隐私裁剪及双会话回访观察。 | 实施切片 PR 的 quote 掩码断言、深层揭晓 receipt、救援回响裁剪快照与试玩记录。 | 当前目标设计未实现；确定性惊喜机制不代签长期数值平衡或市场留存。 |
 
 [r1]: ../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001
 [r2]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-branch-001
@@ -800,3 +814,5 @@ Trace refs: O7-REQ-5d55db85-0a00-4354-af2a-37c9f8d5b182; O7-REQ-d34e2dec-9ad4-44
 [r58]: #playability-path-rd
 [r59]: #branch-explanation
 [r60]: #rollback-window
+[r61]: #lossy-channel-entertainment-flywheel
+[r62]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-001

@@ -234,10 +234,11 @@ fn unwrap_compiled_cache_artifact(wrapped: &[u8]) -> Option<Vec<u8>> {
     let checksum_offset = len_offset + 8;
     let payload_offset = checksum_offset + 32;
     let payload_len = usize::try_from(payload_len).ok()?;
-    let payload = wrapped.get(payload_offset..payload_offset + payload_len)?;
-    if payload_offset + payload_len != wrapped.len() {
+    let payload_end = payload_offset.checked_add(payload_len)?;
+    if payload_end != wrapped.len() {
         return None;
     }
+    let payload = wrapped.get(payload_offset..payload_end)?;
     let expected_checksum = wrapped.get(checksum_offset..checksum_offset + 32)?;
     let actual_checksum = Sha256::digest(payload);
     if actual_checksum.as_slice() != expected_checksum {
@@ -310,5 +311,20 @@ impl CompiledModuleCache {
 
     pub(crate) fn insert(&mut self, wasm_hash: String, module: Arc<wasmtime::Module>) {
         self.modules.insert(wasm_hash, module);
+    }
+}
+
+#[cfg(test)]
+mod compiled_cache_bounds_tests {
+    use super::{COMPILED_CACHE_MAGIC, COMPILED_CACHE_VERSION, unwrap_compiled_cache_artifact};
+
+    #[test]
+    fn unwrap_compiled_cache_artifact_rejects_usize_max_payload_len_without_overflow() {
+        let mut header = Vec::with_capacity(52);
+        header.extend_from_slice(COMPILED_CACHE_MAGIC);
+        header.extend_from_slice(&COMPILED_CACHE_VERSION.to_le_bytes());
+        header.extend_from_slice(&(usize::MAX as u64).to_le_bytes());
+        header.extend_from_slice(&[0u8; 32]);
+        assert!(unwrap_compiled_cache_artifact(&header).is_none());
     }
 }

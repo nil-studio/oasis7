@@ -41,7 +41,7 @@
 - In scope
   - `crates/oasis7_wasm_executor/Cargo.toml`
     - `wasmtime` feature 执行链路配置。
-  - `crates/oasis7_node/src/libp2p_replication_network.rs`
+  - `crates/oasis7_node_network/src/libp2p_replication_network.rs`
     - gossipsub + request_response 双通道行为。
     - `request` 与 `register_handler` 的真实实现与错误映射。
   - [退役前的 Viewer 源码快照](https://github.com/nil-studio/oasis7/blob/8de6475fed1191477bca915498318fad945b1ce6/crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs)

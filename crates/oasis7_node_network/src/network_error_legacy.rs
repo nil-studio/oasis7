@@ -6,21 +6,21 @@ use crate::{
         REPLICATION_NETWORK_AVAILABILITY_GAP_PREFIX, REPLICATION_NETWORK_ROUTE_UNAVAILABLE_PREFIX,
     },
 };
-pub(crate) fn legacy_is_availability_gap(err: &NodeError) -> bool {
+pub fn legacy_is_availability_gap(err: &NodeError) -> bool {
     let NodeError::Replication { reason } = err else {
         return false;
     };
     reason.starts_with(REPLICATION_NETWORK_AVAILABILITY_GAP_PREFIX)
 }
 
-pub(crate) fn legacy_mentions_protocol(err: &NodeError, protocol: &str) -> bool {
+pub fn legacy_mentions_protocol(err: &NodeError, protocol: &str) -> bool {
     let NodeError::Replication { reason } = err else {
         return false;
     };
     mentions_exact_protocol(reason, protocol)
 }
 
-pub(crate) fn legacy_is_not_found(err: &NodeError) -> bool {
+pub fn legacy_is_not_found(err: &NodeError) -> bool {
     let NodeError::Replication { reason } = err else {
         return false;
     };
@@ -28,7 +28,7 @@ pub(crate) fn legacy_is_not_found(err: &NodeError) -> bool {
         || (reason.contains("NetworkRequestFailed") && reason.contains("ErrNotFound"))
 }
 
-pub(crate) fn legacy_is_unsupported_protocol(err: &NodeError, protocol: &str) -> bool {
+pub fn legacy_is_unsupported_protocol(err: &NodeError, protocol: &str) -> bool {
     let NodeError::Replication { reason } = err else {
         return false;
     };
@@ -42,7 +42,7 @@ pub(crate) fn legacy_is_unsupported_protocol(err: &NodeError, protocol: &str) ->
                 .is_some_and(|(message, _)| legacy_missing_handler_detail(message, protocol)))
 }
 
-pub(crate) fn legacy_is_protocol_unavailable(err: &NodeError, protocol: &str) -> bool {
+pub fn legacy_is_protocol_unavailable(err: &NodeError, protocol: &str) -> bool {
     let NodeError::Replication { reason } = err else {
         return false;
     };
@@ -52,7 +52,7 @@ pub(crate) fn legacy_is_protocol_unavailable(err: &NodeError, protocol: &str) ->
             && (reason.contains("handler missing") || mentions_exact_protocol(reason, protocol))
 }
 
-pub(crate) fn legacy_is_timeout_protocol(err: &NodeError, protocol: &str) -> bool {
+pub fn legacy_is_timeout_protocol(err: &NodeError, protocol: &str) -> bool {
     let NodeError::Replication { reason } = err else {
         return false;
     };
@@ -62,7 +62,7 @@ pub(crate) fn legacy_is_timeout_protocol(err: &NodeError, protocol: &str) -> boo
             || reason.contains("timed out"))
 }
 
-pub(crate) fn legacy_is_rate_limited_protocol(err: &NodeError, protocol: &str) -> bool {
+pub fn legacy_is_rate_limited_protocol(err: &NodeError, protocol: &str) -> bool {
     let NodeError::Replication { reason } = err else {
         return false;
     };
@@ -97,9 +97,7 @@ fn network_request_reason_has_protocol(reason: &str, protocol: &str) -> bool {
         .any(|field| field.strip_prefix("protocol=") == Some(protocol))
 }
 
-pub(crate) fn interpret_node_diagnostic(
-    err: &NodeError,
-) -> oasis7_proto::network_failure::NetworkFailure {
+pub fn interpret_node_diagnostic(err: &NodeError) -> oasis7_proto::network_failure::NetworkFailure {
     use oasis7_proto::network_failure::{
         FailureCause, FailureEvidence, FailureOrigin, NetworkFailure,
     };
@@ -206,7 +204,7 @@ pub(crate) fn interpret_node_diagnostic(
     facts.connection_gap = facts.cause == FailureCause::ConnectionGap;
     facts
 }
-pub(crate) fn provider_blob_route_blocked_reason(reason: &str) -> bool {
+pub fn provider_blob_route_blocked_reason(reason: &str) -> bool {
     let err = NodeError::Replication {
         reason: reason.to_owned(),
     };
@@ -251,7 +249,7 @@ fn mentions_exact_protocol(reason: &str, protocol: &str) -> bool {
 
 /// Old local domain errors carry a precise blob hash in their established diagnostic shape.
 /// Callers must not pass ReplicationNetwork diagnostics through this boundary.
-pub(crate) fn checkpoint_blob_missing_reason(reason: &str) -> Option<String> {
+pub fn checkpoint_blob_missing_reason(reason: &str) -> Option<String> {
     if reason.contains("execution checkpoint blob not found hash=") {
         return Some(reason.to_owned());
     }

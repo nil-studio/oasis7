@@ -1,3 +1,5 @@
+use super::core::*;
+
 impl MembershipSyncClient {
     pub fn new(network: Arc<dyn DistributedNetwork + Send + Sync>) -> Self {
         Self { network }
@@ -164,8 +166,7 @@ impl MembershipSyncClient {
             reason,
         )?;
         if let Some(key_id) = signature_key_id {
-            announce.signature_key_id =
-                Some(membership_logic::normalized_key_id(key_id)?);
+            announce.signature_key_id = Some(membership_logic::normalized_key_id(key_id)?);
         }
         let signature = signer.sign_revocation(&announce)?;
         announce.signature = Some(signature);

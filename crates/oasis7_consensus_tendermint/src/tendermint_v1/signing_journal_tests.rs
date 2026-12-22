@@ -195,15 +195,15 @@ fn only_exact_timer_and_reserved_signed_proposal_transitions_replay() {
     let started = start_height(&journal, &set, &schedule);
     let mut changed_timer = started.clone();
     changed_timer.height_started_at_ms = Some(101);
-    assert!(
-        verify_bft_signing_journal_transition_v1(
+    assert_signing_journal_err(
+        &verify_bft_signing_journal_transition_v1(
             &started,
             &changed_timer,
             &set,
             &schedule,
             TEST_TIMEOUTS,
-        )
-        .is_err()
+        ),
+        "verify_bft_signing_journal_transition_v1( &started, &changed_timer, &...",
     );
 
     let machine = BftConsensusMachineV1::new(
@@ -230,7 +230,10 @@ fn only_exact_timer_and_reserved_signed_proposal_transitions_replay() {
         .unwrap()
         .block
         .state_root = "99".repeat(32);
-    assert!(replay_bft_signing_journal_v1(&wrong, &set, &schedule, TEST_TIMEOUTS).is_err());
+    assert_signing_journal_err(
+        &replay_bft_signing_journal_v1(&wrong, &set, &schedule, TEST_TIMEOUTS),
+        "replay_bft_signing_journal_v1(&wrong, &set, &schedule, TEST_TIMEOUTS)",
+    );
 
     let signed = machine
         .sign_proposal_intent(&intent, &key)
@@ -245,21 +248,22 @@ fn only_exact_timer_and_reserved_signed_proposal_transitions_replay() {
 
     let mut duplicate_event = completed.clone();
     duplicate_event.events.push(completed.events[0].clone());
-    assert!(
-        replay_bft_signing_journal_v1(&duplicate_event, &set, &schedule, TEST_TIMEOUTS).is_err()
+    assert_signing_journal_err(
+        &replay_bft_signing_journal_v1(&duplicate_event, &set, &schedule, TEST_TIMEOUTS),
+        "replay_bft_signing_journal_v1(&duplicate_event, &set, &schedule, TEST...",
     );
 
     let mut deleted = completed.clone();
     deleted.events.clear();
-    assert!(
-        verify_bft_signing_journal_transition_v1(
+    assert_signing_journal_err(
+        &verify_bft_signing_journal_transition_v1(
             &completed,
             &deleted,
             &set,
             &schedule,
             TEST_TIMEOUTS,
-        )
-        .is_err()
+        ),
+        "verify_bft_signing_journal_transition_v1( &completed, &deleted, &set,...",
     );
 }
 
@@ -272,15 +276,15 @@ fn vote_intent_requires_a_replayed_timeout_effect_and_signed_completion() {
     timed_out
         .events
         .push(BftSigningJournalEventV1::Timeout { now_ms: 199 });
-    assert!(
-        verify_bft_signing_journal_transition_v1(
+    assert_signing_journal_err(
+        &verify_bft_signing_journal_transition_v1(
             &started,
             &timed_out,
             &set,
             &schedule,
             TEST_TIMEOUTS,
-        )
-        .is_err()
+        ),
+        "verify_bft_signing_journal_transition_v1( &started, &timed_out, &set,...",
     );
 
     timed_out.events[0] = BftSigningJournalEventV1::Timeout { now_ms: 200 };
@@ -388,15 +392,15 @@ fn verified_qc_is_the_only_transition_that_advances_the_height_schedule() {
 
     let mut forged = next;
     forged.parent_commit_ref = "99".repeat(32);
-    assert!(
-        verify_bft_signing_journal_transition_v1(
+    assert_signing_journal_err(
+        &verify_bft_signing_journal_transition_v1(
             &reserved,
             &forged,
             &set,
             &schedule,
             TEST_TIMEOUTS,
-        )
-        .is_err()
+        ),
+        "verify_bft_signing_journal_transition_v1( &reserved, &forged, &set, &...",
     );
 }
 
@@ -414,5 +418,24 @@ fn journal_digest_is_domain_separated_and_bounded_state_is_checked() {
     let mut changed = journal.clone();
     changed.local_validator_id = "v2".into();
     assert_ne!(first, changed.digest().expect("changed digest"));
-    assert!(replay_bft_signing_journal_v1(&changed, &set, &schedule, TEST_TIMEOUTS).is_err());
+    assert_signing_journal_err(
+        &replay_bft_signing_journal_v1(&changed, &set, &schedule, TEST_TIMEOUTS),
+        "replay_bft_signing_journal_v1(&changed, &set, &schedule, TEST_TIMEOUTS)",
+    );
+}
+
+fn assert_signing_journal_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

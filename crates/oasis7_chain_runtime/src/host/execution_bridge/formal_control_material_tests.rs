@@ -231,3 +231,6 @@ fn control_original_requires_node_predecessor_counters_and_authorized_operations
     drop(hook);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[path = "formal_control_restart_tests.rs"]
+mod restart_tests;

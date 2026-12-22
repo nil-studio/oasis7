@@ -88,6 +88,9 @@
 | [`普通成长不要求持续在线`][r44] Trace refs: O7-REQ-036e47a9-59dd-4ef7-a99b-a942544d723a | 首局与早期工业范围在有效 `CapabilityGrantV2` 与 `StandingPolicyV1` 硬护栏内支持无需持续在线盯屏的有界推进与确定性停机 | [DES-WR-IA-013][r71] | 同 [D-TGT][r10] | 仅覆盖当前工业 `StandingPolicyV1` 子范围；成熟世界区域/外交/治理长会话自愿性另验 |
 | [`REQ-WR-IA-002`][r6] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | 从已提交 receipt 与 `StandingPolicyEscalated` 事件同源构建 `DilemmaInboxView`，窗口断档显式降级且在 `unknown` 时唯一置顶原请求对账动作 | [DES-WR-IA-014][r74] | 同 [D-TGT][r10] | 同 [D-TGT][r10] |
 | [`高风险响应与授权恢复可读`][r47] Trace refs: O7-REQ-890efa7a-b296-4d48-8b11-7199ad4e200e | 授权风险与护栏触界在回访 `DilemmaInboxView` 按确定性优先级置顶可读原因与真实恢复动作 | [DES-WR-IA-014][r74] | 同 [D-TGT][r10] | 仅覆盖工业委托/授权风险与回访恢复读面；全阶段危机窗口预告与通知链另验 |
+| [`REQ-WR-IA-003`][r8] Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | 针对人机有损指挥与纯结果回传，在共享投影层提供零写副作用的 `PreFlightIntentEchoV1` 三行复诵，并从权威提交事件确定性派生含唯一边界转折与反事实方针功劳差值的 `OutcomeDispatchV1` | [DES-WR-IA-015][r75] | `oasis7_world_projection` / `prompt_control_enhanced` / Viewer 与 pure API | 目标系统设计（未实现）；严禁由 LLM 自由生成不可回放的伪因果转折或虚构功劳差值 |
+| [`REQ-WR-IA-002`][r6] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | 回访投影在严守 `PriorOutcomeUnknown` 最高安全置顶前提下前置 `HarvestUnpackHeaderV1` 捷报摘要，并派生 `70%..=95%` 待开奖 `NextDispatchCliffhangerView` | [DES-WR-IA-016][r76] | `oasis7_world_projection` / Viewer 与 pure API | 目标系统设计（未实现）；不得掩盖未知请求对账或按离线时长伪造进度 |
+| [`REQ-AGENT-AUTH-002`][r7] Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | 从权威已结算事件只读聚合 `AgentServiceRecordView` 纯事实战功勋章，支持受权 owner 自定义呼号落款并在切主后严格剥离前任私有呼号 | [DES-WR-IA-016][r76] | Runtime 事件历史 / `oasis7_world_projection` / Viewer 与 pure API | 目标系统设计（未实现）；零隐藏属性光环，严格遵守切主受众隐私边界 |
 
 角色边界：`producer_system_designer` 维护跨域取舍与产品授权/责任语义；`gameplay_designer` 维护 guarantee、资产经济和失败签名；`runtime_engineer` 维护 canonical 状态、校验、提交、receipt、回放和恢复；`agent_engineer` 维护解释、计划与记忆处理；`viewer_engineer` 维护玩家表面投影；`qa_engineer` 维护实际候选的验证与阻断判断。组织代表权和 Agent 授权的具体凭据/规则由其专业 owner 决定，不从 WASM module grant 推导。
 
@@ -429,6 +432,33 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
      - `verified_options: Vec<DilemmaOptionV1>`（`1..=3` 项）：每项必须经过当前 snapshot 的无副作用 `allowed` / 报价预检（如 `AdjustGuardrailOnce`、`SwitchToPowerOrMaintenancePrep`、`HoldAndKeepSettledOutput`）。当 `escalation_cause == PriorOutcomeUnknown(req_id)` 时，`verified_options` **唯一置顶** `ReconcileOriginalRequest(req_id)`，物理隐去任何会生成新 `request_identity` 的重排产选项，从投影源头杜绝回访误点双扣。
 2. **重放与隐私边界**：`DilemmaInboxView` 为纯确定性派生读模型，不在 snapshot 中冗余存储可变副本；跨会话或切 owner 后按当前受权 `caller_audience` 过滤，新 owner 不可通过 `DilemmaCardV1` 读取前任私有备注或未公开记忆摘要。
 
+<a id="des-wr-ia-015"></a>
+### 6.6 DES-WR-IA-015：`PreFlightIntentEchoV1` 出征复诵与 `OutcomeDispatchV1` 三元组结果电报确定性派生合同（目标，未实现）
+
+Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376; O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185; O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293；接收 gameplay [`DES-ADOPT-009`](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-009) 与产品设计 [`Agent Prompt §3.5`](../../product/agents-world-simulation/agent-conversation-and-prompt-control.design.md#pre-flight-intent-echo)。
+
+1. **只读出征复诵 DTO（`PreFlightIntentEchoV1`）**：
+   - 在 `StandingPolicyV1` 创建/更新预览或高影响 Prompt/目标提交前预览端点，基于当前 `(WorldSnapshot, caller_audience, candidate_intent_or_policy)` 纯只读派生 `PreFlightIntentEchoV1 { resolved_primary_goal, granularity_translation: Option<FineGrainActionTranslation>, guardrail_ceiling_summary, risk_posture: HaltOnRisk | Balanced | SprintToCap, stale_if_world_revision_past: u64 }`。
+   - **零写副作用与重验边界**：请求或切换 `risk_posture` 仅在内存中重算规范护栏参数（如 `electricity_floor` 与 `max_batch_per_job` 预设映射），不写入 journal、不锁定库存或 grant 额度；正式提交仍须在 Runtime 提交门禁处按最新 cut 重新执行完整 `DES-WR-IA-013` 校验。
+2. **三元组结果电报（`OutcomeDispatchV1`）与反事实方针功劳（`PolicyCreditDeltaV1`）**：
+   - 针对每条已持久化的领域结算或护栏停机回执，共享投影层（`oasis7_world_projection`）按纯确定性规则构造 `OutcomeDispatchV1 { receipt_id, net_outcome_summary, primary_causal_pivot: Option<CausalPivotTagV1>, policy_credit: Option<PolicyCreditDeltaV1> }`：
+     - `primary_causal_pivot` 按固定优先级从同一事务已记录的权威特征提取至多 `1` 枚转折枚举（`NearFloorCompletion { margin_electricity }` > `ColocatedZeroLossBypass` > `SubsurfacePocketRevealed` > `DegradedDurabilitySurchargeAbsorbed` > `GuardrailCleanBrake`），无命中则为 `None`；
+     - `policy_credit` 仅在本次提交绑定了非默认 `StandingPolicyV1` / 批量档位 / 已挂载能力件，且与同快照无护栏基础参数（`default_full_batch_no_floor`）存在可由纯算术证明的正向差值时输出（如 `SavedElectricityReserve(u64)`、`PreservedStableWindowProgress { window_w }`、`AvoidedTransitLossQty(u64)`）。严禁调用非确定性 LLM 在投影层生成虚构转折文本。
+
+<a id="des-wr-ia-016"></a>
+### 6.7 DES-WR-IA-016：回访捷报拆封头、行动体纯事实战功档案与离场待开奖悬念投影合同（目标，未实现）
+
+Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3; O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a；接收 gameplay [`DES-ADOPT-010`](../../game/gameplay/gameplay-decision-delegation-return.design.md#des-adopt-010)。
+
+1. **回访捷报拆封头（`HarvestUnpackHeaderV1`）与 `PriorOutcomeUnknown` 绝对安全置顶**：
+   - 在 `DES-WR-IA-014` 同一 `(WorldSnapshot, journal_window, last_acknowledged_seq, caller_audience)` 投影管线内聚合增量正向已结算成果（净入库材料、揭晓深层矿袋、汇总 `PolicyCreditDeltaV1` 及 `AsyncReliefEchoV1` 信标致谢计数）。
+   - **安全优先级不变量**：当 `dilemma_inbox` 顶项为 `PriorOutcomeUnknown` 或 `GrantOrControlRisk(ControlLost)` 时，`HarvestUnpackHeaderV1` 自动降为次级折叠摘要，保持原请求对账 CTA 为首屏唯一主焦点；其余常规场景（含 `GuardrailEscalated` 护栏正常触界刹停）均先置顶渲染 `HarvestUnpackHeaderV1`，再平铺 `DilemmaCardV1`。
+2. **行动体纯事实战功档案（`AgentServiceRecordView`）与切主隐私隔离**：
+   - 从受权可见的权威结算历史确定性聚合只读勋章列表 `badges: Vec<ServiceBadgeV1>`（`FirstIngotFounder`、`HighRadiationCompletions(u32)`、`LowBatteryClutchReturn(u32)`、`ZeroLossCourierStreak(u32)`），不写入额外业务结算规则亦不提供任何隐藏数值修正。
+   - 当前 owner 设置的 `custom_callsign` 绑定 `(agent_id, owner_generation)`：发生 `DES-WR-IA-011` 控制权转让、释放或回收后，`owner_generation` 递增，新 owner 与公共观察者仅可读公开世界事件派生的客观 `badges`，旧 generation 的私有 `custom_callsign` 在投影边界强制清零。
+3. **离场待开奖悬念锚点（`NextDispatchCliffhangerView`）**：
+   - 从玩家当前活跃意图、在途排产/运输 job、稳定产线候选窗口 `W` 及深层勘探累计批次中，按确定性比率选出至多 `1` 项满足 `7000 <= progress_bps <= 9500` 的真实在途里程碑输出 `{ milestone_kind, completed_units, target_units, trigger_event_kind }`；无满足区间项时输出 `None`，禁止合成虚假百分比或墙钟时间承诺。
+
 ## 7. 状态、事务与持久化
 - 状态身份：玩法分类保留对应 authoritative disposition、canonical intent/effect identity 与 producer/version；`accepted_intent_id`、feedback action ID、effect intent ID 和 domain receipt ID 之间需要显式、验证过的引用映射，禁止按字段名猜测等价。
 - 提交点：世界效果只在 runtime 与领域 authority 的正式提交点成立；同一提交边界内关联 effect、适用累计额度 usage delta、权威 disposition 和已有领域 settlement receipt。UI ack、Agent plan、grant lookup 与 queue admission 不是提交点。
@@ -523,6 +553,9 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 | [`普通成长不要求持续在线`][r44] Trace refs: O7-REQ-036e47a9-59dd-4ef7-a99b-a942544d723a | [DES-WR-IA-013][r71] | 有效 `CapabilityGrantV2` 与 `StandingPolicyV1` 硬护栏内支持离线有界推进并在触界时确定性停机 | [`standing_policy.rs`][r14] 结合 [自测手册 ST-04](../../testing/manual/agent-runtime-self-playtest.manual.md#st-04) 核对离场期间护栏内执行与触界停机 | 同 [E-SLC][r11] | 同 [U-TGT][r11] |
 | [`REQ-WR-IA-002`][r6] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [DES-WR-IA-014][r74] | Viewer 与 pure API 同源投影 `DilemmaInboxView`，journal 裁剪显式标缺口，`PriorOutcomeUnknown` 唯一暴露原请求核对选项 | [`dilemma_inbox_tests.rs`][r31] 与 [`standing_policy_dilemma_surface.test.jsx`][r50] 双入口投影回归 | 同 [E-SLC][r11] | 同 [U-TGT][r11] |
 | [`高风险响应与授权恢复可读`][r47] Trace refs: O7-REQ-890efa7a-b296-4d48-8b11-7199ad4e200e | [DES-WR-IA-014][r74] | 授权失效/额度风险与护栏停机在回访 `DilemmaCardV1` 可读且绑定受支持恢复选项 | [`dilemma_inbox_tests.rs`][r31] 与 [`starter_cognitive_folding_tests.rs`][r53] 验证 `GrantOrControlRisk` 优先级与高风险提升 | 同 [E-SLC][r11] | 同 [U-TGT][r11] |
+| [`REQ-WR-IA-003`][r8] Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [DES-WR-IA-015][r75] | `PreFlightIntentEchoV1` 零写副作用且过期 revision 明确标 stale；`OutcomeDispatchV1` 转折枚举与反事实功劳差值 100% 由同快照权威事件确定性派生 | 待实现后扩展 [`dilemma_inbox_tests.rs`][r31] 所在 `oasis7_world_projection` 战报投影单测与 [`standing_policy_dilemma_surface.test.jsx`][r50] 双入口对账回归，覆盖五类转折优先级与无差值 `None` 反例 | 实施切片 PR 的复诵/三元组战报 DTO 对账快照与回放一致性断言 | 当前目标系统设计未实现；确定性投影不代签真人归因理解通过 |
+| [`REQ-WR-IA-002`][r6] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [DES-WR-IA-016][r76] | `HarvestUnpackHeaderV1` 在常规护栏停机时前置拆封、在 `PriorOutcomeUnknown` 时严格退居次级；`NextDispatchCliffhangerView` 仅投影 `70%..=95%` 真实进度 | 待实现后扩展 [`dilemma_inbox_tests.rs`][r31] 覆盖未知请求置顶豁免、窗口裁剪缺口与悬念阈值边界（`69%` / `70%` / `95%` / `100%`） | 实施切片 PR 的回访首读排序与悬念边界快照 | 当前目标系统设计未实现；不代签真人自发回访率 |
+| [`REQ-AGENT-AUTH-002`][r7] Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [DES-WR-IA-016][r76] | `AgentServiceRecordView` 战功勋章重放一致且零规则数值副作用，控制权转让后保留公开勋章并强制清除旧 `owner_generation` 私有呼号 | 待实现后扩展 [`agent_claims.rs`][r18] 与 `oasis7_world_projection` 受众隔离回归，核对切主前后双受众读面 | 实施切片 PR 的服役勋章聚合与切主呼号剥离断言记录 | 当前目标系统设计未实现；不扩大跨 owner 私有历史可见性 |
 
 #### 11.1.1 已有实现的直接回归落点
 
@@ -548,6 +581,7 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 | ADR-GAME-IA-003 | parity 定义为语义 invariant 等价 | 强制 UI/API payload 相同 | 保留入口实现自由；任一入口无法证明四类 invariant 时失效 |
 | ADR-GAME-IA-004 | gameplay 分类映射 runtime disposition | 在本文新增 runtime enum | 尊重 runtime authority；现有 disposition 无法表达义务时另开实现 task |
 | ADR-GAME-IA-005 | `StandingPolicyV1` 硬护栏沉入 Runtime 提交门禁并与 `CapabilityGrantV2` 原子联检 | 由前端定时器或 sidecar prompt 软约束自行停机 | 杜绝模型幻觉或客户端断连绕过保留电力/额度底线；grant 模型升级时同步复核 |
+| ADR-GAME-IA-006 | `OutcomeDispatchV1` 转折锚点与反事实方针功劳由 `oasis7_world_projection` 从权威提交事实纯函数派生 | 由 LLM sidecar 事后自由润色生成叙事战报 | 保证 Viewer 与 pure API 跨入口真值同源、100% 回放确定性且零幻觉抢功/甩锅；新增领域事件时按枚举扩展 |
 
 长期风险与未决问题：
 
@@ -630,3 +664,5 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 [r72]: #des-wr-ia-001
 [r73]: #des-wr-ia-012
 [r74]: #des-wr-ia-014
+[r75]: #des-wr-ia-015
+[r76]: #des-wr-ia-016

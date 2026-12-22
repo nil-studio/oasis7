@@ -1,5 +1,4 @@
 # CI 分级执行
-
 Testnet 在同一个不可变 source plan 后并行启动 Web 构建与原生编译，各用独立 runner。原生编译仍只有一个互斥的可信/只读入口；安装包组装等待 Web 成功、且两个原生入口恰有一个成功另一个 skipped，失败、取消或未知状态不能进入组装。
 
 原生中间归档只从同一 run 下载，组装前核对 source SHA、platform、target、profile、ops 范围及每个固定二进制的 SHA-256/权限，缺失、symlink 或篡改拒绝；组装不再调用 Cargo。
@@ -17,7 +16,6 @@ Testnet 在同一个不可变 source plan 后并行启动 Web 构建与原生编
 **实施边界**：[快速反馈与周期回归设计](#ci-fast-pr-periodic-full-design)已在当前候选接线。以下接口描述同一变更内的选择器、driver、workflow 和发布消费者；生效范围仍由可信 BASE、部署的 workflow 与实际保护决定。hosted 完整覆盖、十分钟/P95 和四小时容量分别待实测，不能由本地 fixture 或文档状态代签。
 
 ## 测试范围
-
 普通 CI 是默认验证方式。成功规划后轻量 baseline 始终执行；选择器使用完整 Git name-status diff、base/head 两侧 Cargo 关系及必要目录映射选择 Rust、Web、场景、平台、打包和运维合同测试。
 
 PR 测试合并提交时，选择范围合并两组差异：实际 target/source 的唯一共同祖先到 source HEAD，以及实际 target 第一父提交到 tested merge。main 在事件 base 之后已存在的改动不重复计入；PR 自身变化和合并结果额外变化仍覆盖。
@@ -40,7 +38,6 @@ Rust 变化覆盖自身及需要验证的反向消费者，删除和重命名覆
 <a id="ci-precise-contract-selection"></a>
 
 ### 精确选测的结构化合同与按需核验（Target，尚未启用）
-
 承接[快速检查的准入与迁出规则](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)；现行 `workspace_member_cargo_manifest_scope_version=1/2/3`、平台资格、普通 full 及完整回归继续生效。本节是待验证、独立版本化启用的目标合同，不授予当前候选额外裁剪资格。按真实剩余需求及净收益优先实施以下三项，可独立交付，不以双树 Cargo Oracle 或 Rust 领域拆包为前置：
 
 1. **架构规则与 Feature 登记、平台义务分流。** 对全部实际比较树验证 `scripts/cargo-dev-architecture.json` 的规范化结构（拒绝重复/未知键，版本、规则及除 `feature_policy` 外其余字段完整不变），仅合法的精确退役或已由可信 BASE 批准 pending→active 消费可作为窄化候选；不得将新增授权、规则/版本变更、未知或混合高风险控制输入解释为等价。保留原受信 `--check-feature-policy`、完整 active inventory 对齐与必要架构/编译/治理义务；经证明未受影响的 profile 才不必因 registry 单独变化而 full。由受信计划分别物化架构矩阵、平台资格和 job 投影，平台真实根/目标/feature/运行输入及其他触发源独立决定 Windows、Viewer、support 等适用合同；不得仅改变 `architecture.mode` 绕过现有 Windows 保护。复用 job 按逻辑义务而非 job 名去重（例如 scenario-regression 承接 cargo_tooling_contracts）。
@@ -82,7 +79,6 @@ baseline 文档检查直接核对实际目录入口、Markdown 导航及受影�
 
 <a id="ci-generated-inputs-design"></a>
 ### 生成文件与纯文档选择
-
 嵌入输入扫描先区分 Rust 源码 token、注释及字符串字面量的边界，只把真实代码中的 `include_str!` / `include_bytes!` 调用计入输入分析。普通/byte/raw 字符串、字符字面量及注释中出现的宏文本不能被当作另一次调用；真实宏的字面量参数仍须读取和解析。该规则同样适用于生成测试源码的 fixture，不能通过忽略整个测试文件或 `cfg(test)` 区域规避真实测试消费者。无法可靠确定词法边界或真实动态表达式的输入时继续保守回退。
 
 可信 scope 配置可登记已审读的 `OUT_DIR` 生成文件，逐项绑定 Cargo package、实际 build producer 的仓库路径、producer Git blob 内容的 SHA-256 和固定输出文件名。选择器在每个参与分析的 Git revision 上独立验证 package、manifest 的 build 入口及 producer 摘要，只将完整匹配的 `include_str!` / `include_bytes!` 生成输出计为已解析；不执行候选构建脚本，也不按 `OUT_DIR` 名称统一豁免。
@@ -95,7 +91,6 @@ producer 内容或 build 入口变化、输出未登记、路径逃逸及其他�
 
 <a id="ci-unknown-inputs-design"></a>
 ### 未登记路径的失败链路
-
 Trace refs: O7-REQ-4e7f2e0d-9147-43d9-a593-00a8db9b21df；承接[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs)。
 
 选择器完成 Git/Cargo 与显式规则匹配后收集全部未登记路径，抛出独立的 `UnknownInputsError`，不被现有“输入不确定则全量”的捕获分支吞掉。唯一受控桥接仅限 `main-fast` 历史区间回溯（`range_base` 为 `policy_sha` 的严格祖先）：当差异路径在 `range_base` 中存在、在 `range_base..policy_sha` 第一父历史中由提交 `D` 删除且已由授权该删除的父基线 `D^1:scripts/ci-required-scope.json` 显式登记归属，同时在 `policy_sha`、`source_sha` 与 `tested_sha` 三棵树中均已完全删除（即主线先完成合规删除、随后在 `main-fast` 尚未产出新绿色基线前退役对应规则），选择器按 `D^1` 的历史规则补入对应验证组（若历史组名已不在当前 `groups` 中则回退 `scope=full`）；凡仍在 `policy_sha`、`source_sha` 或 `tested_sha` 任一树中存在的路径（含本轮 `policy_sha..source_sha` 新删路径、重命名新端及所有 PR/本地输入）继续严格抛出 `UnknownInputsError`。CLI 返回非零并以转义 JSON 路径列表报告补登记提示，不写成功 plan 或 GitHub 组输出；共享控制输入视为已登记的全量规则，不能因没有 Cargo owner 误判为未知。混合变更中的已知全量输入及 `--add-group` 均不能覆盖未登记路径失败。
@@ -104,11 +99,9 @@ Trace refs: O7-REQ-4e7f2e0d-9147-43d9-a593-00a8db9b21df；承接[未登记路径
 
 <a id="ci-generated-contract-jobs-design"></a>
 ## 可生成工作流的首个试点
-
 Trace refs: O7-REQ-7d1dab3c-451e-4915-bf76-5bd28c117371；承接[可生成工作流定义][r3]。设计已定义，生成器及接线尚未实现。产品适用性：N/A；reason=只集中现有 CI job 的结构定义；scope=下列两个 job 的源码生成、漂移检查及行为等价。
 
 ### 试点选择与事实归属
-
 当前 [Rust workflow](../../../.github/workflows/rust.yml) 的 `operational-contracts`、`packaging-contracts` 是相邻的两个原生 job，checkout、Python 3.12 准备、文档范围环境和 driver 调用相同，仅 job ID、选择输出及执行组不同。它们均依赖 `select`，没有独立 matrix、缓存写入或平台准备步骤，适合作为最小试点。`workflow-governance` 的可信合同步骤、`compile-metrics` 的 Rust 准备、其余平台及产物 job 继续手工维护。
 
 | 事实 | 唯一维护处 | 生成器的使用方式 |
@@ -122,7 +115,6 @@ Trace refs: O7-REQ-7d1dab3c-451e-4915-bf76-5bd28c117371；承接[可生成工作
 选择 Python 是因为现有 planner、合同运行器及 CI 维护环境已使用它；首轮无需增加 Rust 构建前置或 YAML 序列化依赖。公共函数输出有限的固定 YAML 模板，只替换已验证的两个组标识，保留 GitHub `${{ ... }}` 表达式和 shell 原文。该结构不是通用工作流 DSL，不接受任意 step、权限或命令插件。
 
 ### 受管区、接口与失败处理
-
 首次实施在两项现有 job 外加入唯一的 `  # BEGIN GENERATED contract-jobs-v1` / `  # END GENERATED contract-jobs-v1` 标记，并注明编辑入口。标记区位于 `jobs:` 内，正好包含两个完整 job；标记外的触发、并发、权限、select、其他 jobs 及最终 gates 仍为手写权威。首轮输出应与原两项 job 的正文逐字一致，允许的额外差异只有来源注释和边界标记。
 
 拟新增接口如下，当前不能当作已可用命令：
@@ -156,13 +148,11 @@ python3 scripts/ci-contract-jobs.py --write
 生成器自身还需覆盖两次生成字节一致、单独改 YAML 后检查只读失败、模板修改而未更新输出、标记损坏、重复 job、未知组、symlink/越界路径、只读文件及写入前并发变化；每个失败检查文件字节未变。测试 fixture 只证明本地生成与行为断言，迁移候选仍需实际 GitHub 必要检查，不能据此宣称 hosted 耗时或覆盖已达标。
 
 ### 交付、收益与回退
-
 首个实施 PR 只包含两 job 的公共定义、受管区、生成检查及必要合同登记/回归；planner、业务测试、缓存策略和观测管线保持原职责。评审比较一次公共 checkout/Python/环境变更所需的权威编辑位置、自动产生的 YAML diff、诊断是否指向正确来源，以及工作流语义是否等价。减少手工重复是首轮目标，不能用删除合同测试或放宽检查换取文件变少。
 
 如试点增加维护成本，按一个完整回退提交保留当前正确的两项展开 YAML，删除其生成标记、生成器接线及仅属于该生成器的测试；确认原 job、真实合同、required 名称、DAG 和权限仍在，重新执行适用验证。不能先移除生成器留下必然失败的检查，也不能回退已有选测修复。扩展到其他 job 前分别证明其结构相同且收益明确，不因首轮成功自动生成全仓 CI。
 
 ## 调度和结果
-
 select 先产生明确的非空逻辑组列表，按资源组并行执行。普通组使用原生 job，`operational_contracts` 与 `windows_rollout`、`fleet_health` 按真实消费输入各自独立命中而不再无条件连带触发；`fleet-health` 按工作流入口区分实际运行矩阵与旧 BASE 输入兼容（权威细则见[快速反馈与周期完整回归专题设计](ci-pr-fast-and-periodic-full-design.md#执行入口与计划)）：可信配置启用 `fleet_health_subcontracts_version=1` 且 `scope=targeted` 时按实际命中的子契约（`fleet_script`、`hosted_access`、`macos_signer`、`host_cleanup` 及并入的 `windows_rollout`）计算最小宿主集合 `fleet_health_oses` 与宿主 Rust 安装/测试步骤；普通 `rust.yml`（PR `pr-fast` 与 `main-fast`）经调度投影后从执行矩阵滤除 `macos-15`（不启动 `macos-15` fleet job，仅在 `ubuntu-24.04` / `windows-2022` 间运行，过滤为空时回退 `ubuntu-24.04` 保持 `required-gate` 契约，同时计划校验 `allowed_oses` 仍接受旧 BASE 的三平台数据），周期与手动候选 `rust-full.yml`（`periodic-full` / `candidate-full`）则在 `scope=full`、`explicit-full`、未细分规则或旧 BASE 回退下保留 Linux/Windows/macOS 三平台矩阵与 `--require-darwin` Darwin 核验（非全量定向运行仍按命中的 `fleet_health_oses` 执行，不暗示每次运行无条件启动全部平台）；可信配置启用 `contract_job_consolidation_version=1/2/3/4/5` 时，保留全部逻辑组与细粒度选择不变，由 `group_jobs` 将超短或完全同环境的组并入兼容宿主 job（v1 含 `codex_agent_config_validation`、`macos_package_contract` 归 `baseline`，`compile_metrics` 归 `doc-checker-contracts`；v2 进一步将同容器镜像 `consensus` 并入 `node`、同容器镜像 `pixel_world_bridge` 并入 `scenario-regression`、同前置环境的 `viewer_performance_report` 并入 `viewer-js-required`；v3 进一步将 `packaging_contracts` 并入保留 `ruby` 与 Rust 工具链的 `doc-checker-contracts`、将 `cargo_tooling_contracts` 并入已预热 `ci-rust-build` 与 `rust-cache` 的 `scenario-regression`，并将 `windows_rollout` 并入 `fleet-health` 的 `windows-2022` 节点，仅选中 `windows_rollout` 而未选 `fleet_health` 时矩阵只启动 `windows-2022`；v4 进一步将使用相同固定 `ci-rust-build` 镜像与 `--user 1001:1001` 的 `operational_contracts` 并入 `workflow-governance`，仅选中 `operational_contracts` 时跳过治理专用步骤；v5 进一步将 `doc_checker_contracts`、`compile_metrics`、`packaging_contracts` 并入 `baseline`，并将 `site_quality` 并入 `viewer-js-required`）按选中条件执行，原独立旧 job 在新能力生效后必须 skipped，旧 BASE 过渡期继续独立运行。当前生效配置已下线 `custody` 分区与 `custody_execution_version`（4 个 `custody-*` job 保持条件 `skipped`，`workspace_support_partitions` 统一收敛为 `['other']`）；当可信配置与固定 tested 源码启用 `workspace_support_direct_gate_version=1/2` 且所选 support profile 均无需 host 专用依赖时，直接运行容器侧 `workspace-support-other`（含 `oasis7_dev_test_worker`、`oasis7_custody_core` 等活跃支持包；当 `action_seed_codegen` 与至少一个其他非 host 镜像 profile 同批选中且候选 `ci-tests.sh` 支持拆片时拆为并行的 `image-action-seed` 与 `image-rest` 两分片，否则为单容器 `image`）并跳过 `workspace-support-legacy` 与独立 `workspace-support` 汇总 job，由 `required-gate` 零 checkout 直接验证 `workspace-support-other=success` 且 `workspace-support=skipped`。最终唯一 `required-gate` 使用可靠的 always 汇总，并显式依赖 select、所有组及直连 `workspace-support-other`。选中组对应宿主必须 success；未选中组可以 skipped 或 success；被归并退役的旧独立 job 或直连跳过的 `workspace-support` 出现非 skipped，或任何失败、取消、缺失、未知及意外 skipped 都必须阻断。fleet 矩阵不吞退出码，采用 fail-fast=false。
 
 原生Windows Runtime/CAS资格复用同一`windows-local-wal` job，基于可信architecture package集分别保守选择两库，未知/完整计划均执行，不能由新增候选plan字段自授豁免。Runtime/WAL 资格在独立轻量 crate `oasis7_local_wal`（`WAL_PACKAGE=oasis7_local_wal`，由 `oasis7_runtime::stage_s1` 原样重导出）上保原三父进程及完整 `stage_s1` 银行；CAS执行现有七个codec/512KiB与恢复预算用例、公开Scope平台合同和strict。当前非Unix Scope仍必须明确Invalid、不创建路径且预算归零，不能据codec资格声称Windows后端已支持。两库各自核exact tested SHA、非零逐case和唯一一致summary，required汇总独立重算选择并验证各库receipt；未选库不能用另一库case冒数。后端合入必须另用真实原生故障银行及增强门槛重新资格。
@@ -172,7 +162,6 @@ select 先产生明确的非空逻辑组列表，按资源组并行执行。普�
 完整 ordinary artifact v1 的并行消费者可读取 `package_capabilities.<package>.ordinary_v1_harness_costs`，按具体测试 harness 的已观测耗时先启长任务。每条 hint 声明目标名、正整数 `elapsed_ms`（不超过一小时）及实际 `run_id`/`job_id`，只适用于没有排除项的完整 required test batch；未知、部分批次与其他变体保持原稳定 case-count 回退，v2 原策略不变。hint 不决定选测、case、worker、CPU、超时、receipt 或合入；取消前的独立成功 receipt 和完整成功 harness 可作调度样本，新 critical path 仍须由实际 CI 终态证明，不能把时长重放作为成功。
 
 ## 专项条件
-
 缺测试先补普通 CI。只有普通 runner 难以提供的真实长期状态、专用硬件或受控环境才使用专项验证，说明具体不足、环境、版本、通过标准和实际结果。阻塞专项纳入同一 PR 最终汇总；调试 dispatch 不能替代 PR 检查。
 
 CI 结果对应实际 source HEAD。main 前进或分支显示 `BEHIND` 本身不使该结果失效；只有合并冲突或 main 的相关变化带来明确集成风险时，才按需更新分支并验证实际组合。source HEAD 变化后重新运行必要普通 CI，复审实际变化与受影响部分；具体合入规则遵循开发流程规范。产品层的签名、checkpoint 和状态一致性证明仍按专业合同验证。
@@ -183,11 +172,9 @@ CodeQL 技术扫描见 [CodeQL 设计](codeql-integration.design.md)，实际 re
 <a id="ci-pr-fast-selection-design"></a>
 <a id="ci-coverage-design"></a>
 ## PR 快速反馈与周期完整回归设计
-
 本节正文已按 #6507 拆分至同目录分册 [`ci-pr-fast-and-periodic-full-design.md`](ci-pr-fast-and-periodic-full-design.md)，不改变既有选测规则、Trace 归属与验收边界。
 
 ## 测试覆盖专题的共享设计
-
 本节承接 [coverage PRD](ci-test-coverage.prd.md#coverage-requirements)，不替代它的独立需求，
 也不新增 CI 配置。由本设计的选测、调度和结果链承载离线回放、wasmtime 及 full 深度回归。
 
@@ -205,7 +192,6 @@ CodeQL 技术扫描见 [CodeQL 设计](codeql-integration.design.md)，实际 re
 
 <a id="local-check-entry-design"></a>
 ### 显式本地检查的薄入口（目标合同）
-
 Trace refs: O7-REQ-83ee480f-007c-446d-a05d-827c51b403e3；承接 [LOCAL-AC-1–5][r4]。产品适用性：N/A；reason=开发检查工具合同；scope=本地范围、执行与报告，不改变 CI 准入或玩家行为。
 
 当前 `scripts/check-local.py` 已接固定 baseline、可信 planner 的 Git refs/不可变本地 tree 输入，以及具备只读和证据合同的 required 组；formal full 和未适配组在执行前 blocked。具体 Linux 能力、可信 base 版本与限制见[手册](../../../testing-manual.md#local-check-entry)。普通 commit 不调用新入口，`fix-precommit.sh` 的格式化与暂存不进入检查链。
@@ -251,7 +237,6 @@ affected 的最终 dirty 适配保守合并 base→HEAD、暂存、未暂存和�
 
 <a id="ci-case-tier-design"></a>
 ## Test case 分级专题的共享设计
-
 本节承接 [testcase-tiering PRD](ci-testcase-tiering.prd.md#case-tier-requirements)。该 PRD 继续
 拥有 `test_tier_required` / `test_tier_full` 的标签语义；命令级触发、影响选择和汇总由本设计及通用规范拥有。
 
@@ -297,7 +282,6 @@ affected 的最终 dirty 适配保守合并 base→HEAD、暂存、未暂存和�
 | Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；[共享产物中的缓存容量][r1] | 单份 raw 准备预算与远端压缩总量分离，可信写后按族回收 | [容量治理](#ci-cache-budget-design) | 正式 producer、缓存管理 helper 与 CI 维护者 | 产品 N/A；理由：已有共享产物要求的缓存资源约束；范围：可重建缓存，不改变必要测试、发布身份或持久世界。 |
 
 ## 3. 依赖准备的基线与目标
-
 2026-10-12 审读基线是 `fd5fa7c8ff1851a32cb3e71d488783ca59e05a5e`。本次采用 Release 复用现有安装器的最小改造；真实 hosted 构建、main 缓存写入、跨 tag 恢复及节省时间分别以实际运行记录确认。apt 在 PR #5477 的长挂证据后实施下述有界安装。
 
 | 对象 | 审读基线事实 | 本设计的变化与限制 |
@@ -309,7 +293,6 @@ affected 的最终 dirty 适配保守合并 base→HEAD、暂存、未暂存和�
 
 <a id="ci-install-trunk-design"></a>
 ## 4. Release / Testnet Trunk 安装流程
-
 消费者是 [Release `build-web-dist`](../../../.github/workflows/release-packages.yml) 和 [Testnet `build-web-dist`](../../../.github/workflows/testnet-packages.yml)，支持范围是现有 Linux x86_64 runner。源码身份继续由 `package-source-plan.py` 一次解析，job checkout 固定的计划提交并核对 HEAD；工具优化不改变原有源码、BUILDINFO、构建验证或发布时 tag 复核规则，完整边界见[包来源与缓存安全规则](../../engineering/workflow/package-source-security.md)。
 
 1. 在计划源码校验后确认 `scripts/install-ci-trunk.sh` 是非空普通文件且不是符号链接；缺失、为空或为符号链接时明确失败，不能用空安装器 hash 恢复缓存，也不从其他 ref 临时借用脚本。
@@ -321,7 +304,6 @@ affected 的最终 dirty 适配保守合并 base→HEAD、暂存、未暂存和�
 
 <a id="ci-install-cache-design"></a>
 ## 5. 缓存身份、作用域与恢复
-
 归档路径与普通 CI/main writer 保持一致：`${{ runner.temp }}/ci-tools/trunk-x86_64-unknown-linux-gnu.tar.gz`。key 复用现有表达式：
 
 ```yaml
@@ -414,7 +396,6 @@ Release、Mainnet 和 Testnet 的 Linux 原生发行包按 Rust 镜像摘要、l
 
 <a id="ci-cache-budget-design"></a>
 ### 5.1 Workspace 缓存容量、滚动保留与已迁移命名空间的退役
-
 Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；承接[共享产物要求][r1]中的[正式缓存容量与保留](ci-tiered-execution.prd.md#ci-formal-cache-budget)。
 
 各 workspace writer 共用完整库存、实时额度与已核验配置预算的容量准入，以及预压缩归档和外包装上传上界计算。原始 staging、单份上传、两代常驻和临时第三代写入分别约束，避免把两代目标同时用作第三代写入门槛：
@@ -535,7 +516,6 @@ Release 在可信 main manual dispatch 且计划 source 等于 event/workflow SH
 [容量治理回归](../../../scripts/tests/ci-cache-maintenance.test.py)覆盖保存未确认后的补偿、多页 API 完整性重读、同兼容组两代/压力下一代、Release 平台/架构分组、严格源码祖先退休、current 与稳定恢复锚点、族/ref/version 归属、活动访问保护、两次计划交集、身份变化、歧义和未知项保留、后页失败零删除、部分删除及幂等；[容量准入回归](../../../scripts/tests/ci-cache-policy.test.py)回放高压库存、workspace 和依赖上传先后以及 full 的轮换空间。[workflow 接线回归](../../../scripts/tests/ci-workflow.test.py)核对无新保存仍执行可信补偿维护、候选无删除权限、固定维护并发及必要 CI 结果不变。[发布缓存回归](../../../scripts/tests/package-workflow-cache-reuse-contract.test.sh)核对实际工具链/环境 hash 与 writer/reader 对应关系。真实 hosted 保存、删除后库存和冷热构建收益分别由实际运行记录证明。
 
 ### Rust 基线的架构检查
-
 required 和 explicit-full 流程中，`rust-architecture` 与 `rust-baseline` 使用相同选择、固定容器、只读缓存及 runner 路由，各有 32 分钟上限。架构作业按原可信计划执行常规完整或定向的依赖检查与 Cargo 检查。原基线仍执行格式、安全、卫生、Clippy、所选 WASM 检查和独立锁文件检查。显式本地及完整分层入口继续执行原组合。
 
 汇总先根据受校验的选择确认两作业状态，并核对回执的运行号、来源、实测提交、树、计划摘要和编译环境。失败、缺失或选中作业被跳过会阻止 required gate。失败项重跑可使用同一运行、较早尝试的成功结果，要求原选择和执行身份仍匹配。旧版可信结果验证器继续核对它认识的原依赖。
@@ -558,7 +538,6 @@ native 安装在同一 helper 内复用上述准备。浏览器系统依赖采�
 helper 以具备清理权限的独立进程管理受控子进程，超时和取消先终止、必要时强制终止并等待回收。父进程先退出、忽略终止信号或脱离原进程组都不能被当作清理完成；不得删除锁文件、终止无关进程或恢复不明的 dpkg 状态。清理无法完成时明确失败，交由临时 runner 销毁，不报告安装成功。
 
 ### 托管 runner 的条件 DNS 恢复
-
 可信 workflow 可通过 `--hosted-dns-recovery` 显式启用临时 hosted Ubuntu 的 DNS 恢复；sudo 仅保留托管身份标识及代理、解析覆写等否决变量的白名单，不保留 token 或其他无关环境。默认调用不改变解析路径。仅在 update 已报告暂时域名解析失败、固定官方域的系统解析也失败时，核对托管环境、默认 stub/NSS、无代理及无自定义或私有软件源，才允许尝试备用 resolver。NXDOMAIN、连接、TLS、签名、完整性和配置错误不能触发此恢复。
 
 备用 resolver 仅作用于 APT 子进程及其维护脚本后代的私有 mount namespace：worker 自己创建并验证 namespace 不同于进入前，完成私有挂载传播设置后才绑定临时 resolver 文件。正常 DHCP search/domain 不依赖具体后缀文本判断，也不复制到备用文件；备用文件固定为 `nameserver 1.1.1.1` 与 `search .`，其他 nameserver/options 和静态覆写仍拒绝。该边界是进程树解析配置隔离，不是四个域名的网络防火墙。不得写入宿主 resolver、systemd DNS、hosts 或软件源；临时文件必须可被 APT 降权后的读取方读取，源目录仍私有。必须在该 namespace 内用实际 NSS/getaddrinfo 证实固定官方域可解析，才可运行原 APT 命令。namespace 或探针不可用时保留失败，不提升 runner 权限、不跳过安装、不改变 TLS 或 APT 签名验证。
@@ -569,7 +548,6 @@ helper 以具备清理权限的独立进程管理受控子进程，超时和取�
 
 <a id="ci-install-measurement-design"></a>
 ## 7. 耗时与运行证据
-
 维护者从实际 Actions 日志分别记录缓存恢复、官方下载、摘要校验/提取/安装/版本校验及总准备耗时；writer 的保存成本另列。当前日志可提供 action/step 级时间，缺少子阶段时间时标明粒度，不把合并步骤的时间伪拆成精确阶段。
 
 需要更细比较时再在同一安装路径补计时。
@@ -587,11 +565,9 @@ helper 以具备清理权限的独立进程管理受控子进程，超时和取�
 
 <a id="engineering-telemetry-design"></a>
 ### 7.1 共享事件与诊断报告
-
 Trace refs: O7-REQ-7a766dd0-5264-4caf-9dfb-60643ca5faf6；承接[工程遥测要求](ci-tiered-execution.prd.md#engineering-telemetry)。owner 为 `repository_health_engineer`，计算与证据边界由 `qa_engineer` 独立审读。此节定义只读归一化与报告器。当前实现离线 v1 投影、v2 字段来源/身份合同与完整 job DAG 计算，以及显式 run/attempt 的有界只读采集、selection/构建 manifest 和既有 compile metrics 适配；真实来源仍缺数字 job 依赖及生产者/消费者绑定，不输出完整真实 DAG。本地真实 warm 原件及消费者接线仍待核验，不改变 required、缓存保存或发布资格的判定。
 
 #### 当前输入与首版接缝
-
 固定审读基线为 `d4cdabe4c9011ebc66b6376b1dce96f0d8b2cc39`。已有来源各自拥有原始事实，共享层保留原格式，只做版本化适配：
 
 | 来源 | 已有事实 | 适配时的限制 |
@@ -627,7 +603,6 @@ v2 输入的 `sources` 每项包含 `reference / kind / source_schema / payload`
 同一来源身份重复且内容相同可以去重，身份相同但值不同须报告冲突；不择取有利值。不同 attempt 与数值矩阵 job ID 独立存储，跨 attempt 复用产物按现有 producer/consumer 规则关联，不能把旧成功拼成新 attempt 的成功。报告只说明原系统的执行结论，不能签发验证资格。
 
 #### 运行时 job 绑定与异构输入
-
 前向 `oasis7-engineering-job/v1` 观察记录由 workflow 的专用非阻断步骤输出。记录 `github.job`、实际 matrix、直接 needs 的结果、workflow SHA、运行目标 source/tested/policy，另列观察时实际 checkout 与允许配置文件摘要。目标 tested 不等于实际 checkout；无 checkout 的汇总节点和未执行分支不补造源码输入。v2 离线合同保持不变，新的绑定报告独立使用 `oasis7-engineering-bindings/v1`，不能把异构输入强填成同一 config。
 
 运行时 `needs` 上下文包含上游 outputs（包括 selection 计划），与只含维度的 matrix 分别限额：JSON 解析前按 UTF-8 字节检查，needs 最多 1 MiB、matrix 最多 64 KiB。解析后仍限制 100 个依赖、32 个矩阵键，校验键名、结果枚举和矩阵值；超额或无效输入使观察失败，不截断、猜测或放宽 gate。观察记录只保留依赖的结果映射，不保留 outputs，source/tested/policy 仍取显式目标字段。此解析额度不保证超过 runner 环境变量传递限制的输入能够启动。
@@ -637,7 +612,6 @@ v2 输入的 `sources` 每项包含 `reference / kind / source_schema / payload`
 Formal 的生产与消费双方观察允许位置的 manifest 原字节 SHA-256；merge 的组件输入与输出、pack 的每分片 manifest、消费者实际读取的 manifest 分开列出。相同摘要仅证明相同 manifest 内容，只有原生产与消费各自的数值 job 观察齐全才建立内容边；它不代替 GitHub artifact ID、下载成功或验证成功。未记录这些事实时分别为 unknown，不按文件名/测试名猜关联。诊断失败不影响测试、gate、清理或发布，日志保留期沿原 Actions 设置，报告建议保留 7 天。 精确非阻断例外在 `ci-required-scope.json.engineering_job_observation` 声明步骤、workflow、超时及 emitter 内容摘要；既有 workflow 合同只豁免匹配的整个独立诊断步骤，任何 required 步骤仍不得吞失败。此策略变化走已有 full/all-groups 迁移路径，不新增 required check；固定基线安全断言与真实 Rust fixture 保留，部分历史完整基线断言交由完整候选 suite 接替，因此不能称为治理规则完全未变。emitter 与声明可一起修改，其摘要不是独立信任根，仍须独立审阅和完整 CI。
 
 #### 时间、成本与样本计算
-
 当前离线分析只对完整 GitHub context 的 job 层进行，step/phase/test 不重复累计资源。所有声明的必要 job 必须具备可核验身份/来源、完整终态、依赖、条件与时间，图无环且最终 gate 覆盖全部必要上游。条件为 false 且 skipped 的节点可保留为零执行节点，但不是 pass。失败或取消的完整终态可计算时间，原结论不变；缺终态则禁止完整指标。
 
 1. workflow 反馈墙钟为创建至该次最终 gate 终态；job 墙钟为 completed_at 减 started_at。只对已终止且时间完整的记录计算；当前离线版本对运行中或缺终态给 unavailable；将来若另报截至查询时刻的等待下界，须明确下界口径。
@@ -651,7 +625,6 @@ Formal 的生产与消费双方观察允许位置的 manifest 原字节 SHA-256�
 报告使用 `analysis.formula_version=oasis7-engineering-dag/v1`；`analysis.contexts[].metrics` 每个指标含 `status / value / unit / formula / input_ids`，可回查公式及输入。非空已知子集通过 `known_job_execution_seconds` 列出可证 job 的 input_ids 与 partial 状态；完全没有可证区间时为 status=unavailable、value=null，不冒充完整 DAG；完整图的 `job_timings` 保留未归因等待，图不完整时留空，具体缺口在含 job ID 的 `missing_reasons` 中说明。UTC 时间保留原精度，不从不同进程的单调时钟或开始时间加 elapsed 推导精确跨 job 端点。
 
 #### 采集、保留与故障隔离
-
 离线入口不使用 token 或网络，输入限额为 32 MiB。`collect-github` 使用已有只读权限，通过 `GH_TOKEN` 或 `GITHUB_TOKEN` 读取固定 GitHub API GET；没有 token 时仅尝试公开读取，不调用登录或创建凭据。本地模式不需要 GitHub token。外部服务导出留作可选适配器；新权限、付费服务或产品运行追踪需要各自主责设计。受信任的采集程序不执行候选 artifact 中的脚本，读取归档时拒绝路径越界，并按内容大小限额处理。
 
 每次采集的默认且最大额度为 120 秒、100 次 GET、32 MiB 响应正文及另一个 32 MiB 解码额度。CLI 可以调低这些额度；分页固定每页 100 条，按 total_count 和唯一数字 ID 核对，重复页、变动总数及短页缺项不能标完整。归档最多 256 个成员，投影最多 1000 条记录，每 job 最多 512 steps、每 manifest 最多 512 段构建计时，截断明确保留原因。请求、归档读取、投影和逐条归一化均检查单调时钟截止；HTTP 在自有子进程中执行，父进程超时或取消后终止并回收它，覆盖 DNS 与慢读。截止后的有界校验、序列化及原子落盘属于保存部分结果的收尾，可能超过截止，receipt 的 elapsed_seconds 是采集与归一化到构造 receipt 前的观测耗时，不含随后快照摘要及两文件序列化/写入，全程墙钟需从 CLI 外部另测；这不是硬实时 SLO。任一额度耗尽后保留 partial，不重试或启动额外构建。未知 schema、后页失败、重复页、时间逆序和身份冲突均使相应指标 unavailable，保留可复核的已知输入。
@@ -670,7 +643,6 @@ Formal 的生产与消费双方观察允许位置的 manifest 原字节 SHA-256�
 
 <a id="engineering-telemetry-validation"></a>
 #### 最小交付与验证
-
 当前交付包含兼容 v1 的单来源投影、v2 字段来源与身份核验、完整 DAG 算法及有界真实来源适配。真实 Formal 运行已通过导出回放核对，不能把回放耗时当作 live 网络采集成本；本地适配器有固定正反例，但已有真实 warm 测量原件未取得时仍保留验收缺口。随后再让既有 dot 回顾和指挥中心只读消费。共享生成配置、缓存实现和产品节点监控分别留在原主责，报告器不新增日程或自动优化动作。
 
 具体验收按[报告核验手册](../../../testing-manual.md#engineering-telemetry-validation)执行，包含并行计算、身份与重跑、缺失/取消、采集预算和原结论保留的正反例。每项预期具体到报告字段或失败分类，故意改变依赖/等待计算应使同一断言失败。
@@ -678,18 +650,15 @@ Formal 的生产与消费双方观察允许位置的 manifest 原字节 SHA-256�
 真实核验对照 API 原值、命令、manifest、JSONL 和文件摘要，确认选中链完整程度及每个派生值。采集与报告的墙钟/字节另列，未测开销不宣称可忽略。无收益时可移除新增诊断接线并保留原产物和检查；schema 不兼容升级保留版本适配，未知版本拒绝完整聚合。输出不足以证明缓存净收益、十分钟/P95 或真实合入卡点时，由原任务继续取证。
 
 ## 8. 兼容、启用与回退
-
 实现随普通 PR 合入生效，实际 Release 使用哪个 workflow revision 和 source commit 由原有计划合同确定。计划源必须包含受支持的共享安装器；早于该安装器的历史 tag 在新 workflow 下会明确失败。需要重发历史版本时，先审读相应源码和工具兼容性，不能用移动 tag、任意 ref 脚本或源码安装回退绕过这一边界。
 
 缓存内容无需迁移；旧 Release binary 缓存可以自然回收，首次使用新身份的冷成本单独记录。回退通过正常 PR 恢复已知工作流基线及配套合同测试，仍须独立评审和适用 CI；不在运行中自动选择另一种安装策略。apt 回退须同步 helper、workflow 接线、planner 合同与测试，不能只移除超时或错误传播。此改造不涉及玩家接口、世界状态或游戏 Runtime，无需 Agent 游戏实玩验证。
 
 <a id="ci-real-coverage-design"></a>
 ## 9. 执行清单、真实消费者与结果
-
 本节承接[真实覆盖合同](ci-tiered-execution.prd.md#ci-real-coverage)，是后续实现要求；不将清单设计、已有工具接线或历史绿色结果视为全部覆盖已交付。
 
 ### 9.1 required 到 full 的可校验包含关系
-
 对固定 source 和环境/平台/features/target/影响范围，生成适用 required 清单 R 与 full 清单 F，验证 R 是 F 的子集。清单来自同一检查注册表或实际执行入口的可核验导出，不能维护一份与执行代码无关的手写“已覆盖”清单。每项至少能核对检查身份、命令与参数、前置依赖、平台/feature 适用条件、退出结果；同名但运行不同 feature/target 的命令不能互相替代。
 
 full 可以按依赖图合并重复构建、并行独立测试，但不删除 Clippy 或独立 Viewer browser smoke 的实际调用。browser smoke 之前必须完成其所需依赖和真实构建，失败不执行使用陈旧产物的验证。单个命令失败沿原 suite/job/required-gate 传播；总测试数、成功构建或后续命令的零退出码不能覆盖它。可信 base 选择器与候选控制输入不缩小基线覆盖的规则保持不变。
@@ -697,7 +666,6 @@ full 可以按依赖图合并重复构建、并行独立测试，但不删除 Cl
 对不支持的环境明确标记不适用并指出实际受支持入口；缺工具、缺 target、未执行或无法判定列为阻塞/失败/未知，不能装成不适用或通过。回归故意删去 full 中一项 required、修改其 feature/target 和令各命令返回非零，确认包含关系和失败传播均生效。这些回归进入既有检查，不新增身份门禁或 PM 复验链。
 
 ### 9.2 WASM 与 wrapper 分层证明
-
 维护实际 native/WASM 消费者到 stable smoke、确定性构建入口、输入/产物及 hash 核验的映射。fake Docker 只检验 build wrapper 传参和错误传播；真实 builtin 容器构建与 hash 比较独立执行。`build-wasm-module.test.sh` 由 `ci-tests.sh required --group packaging_contracts` 执行；本地 provider bridge 回归由 `operational_contracts` 执行。两条链路都须保留实际调用与失败传播，不能仅凭测试文件存在宣称 CI 覆盖。缺必要 target 或把所有 lane 改为 `BUILD_STD=0` 不能压掉真实消费者；明确已退役且无消费者的旧 lane 不重新激活。
 
 本地 `cargo-dev.sh` 只设置开发 profile 与可用的 sccache，不设置或覆盖 target-dir。Cargo 参数及 `--` 后的应用参数原样透传，包括含空格路径；显式参数、环境与配置的优先级由 Cargo 决定。默认产物位于各 worktree 的 `target/`。入口不维护外部缓存、租约或退出记账，直接传递 Cargo 的退出码。
@@ -705,14 +673,12 @@ full 可以按依赖图合并重复构建、并行独立测试，但不删除 Cl
 原生 Windows 保留 Git Bash 的工具链发现与执行验证；本地入口不再要求符号链接权限或实现额外的缓存锁。并发构建使用 Cargo 自身的锁；不得清理使用中的 target 或其他 worktree 的资料。
 
 ### 9.3 CodeQL 结果是独立证据链
-
 沿用 [CodeQL 专项设计](codeql-integration.design.md) 的语言、查询、预算与启用决定。每个适用语言/查询组合分别核对执行终态、上传/analysis 绑定及 finding 处置，使用准确 source、ref、run、attempt、job、category 和 App。API 分页在总预算内完整读取；后页失败、重复游标或预算耗尽不发布完整结论。缓存结果与不匹配运行不能补齐缺失证据。
 
 修复结果发现/绑定不意味着 CodeQL observe 已启用；扫描超时也不直接授权延长预算、删除查询或新增 required gate。专项执行、依赖兼容复核和 RustSec 到期处置独立推进，不让一个广泛 umbrella 的等待阻止有明确期限的安全维护。
 
 <a id="ci-advisory-baseline-design"></a>
 ## 10. RustSec 语义解析与例外生命周期
-
 本节承接[RustSec 基线要求](ci-tiered-execution.prd.md#ci-advisory-baseline)。当前策略由 `deny.toml` 拥有：`advisories.ignore` 为空或仅含批准的 `RUSTSEC-2026-0543` 与非空理由，以及对原三个停止维护包的无版本限制禁止项。该维护风险例外在 cargo-deny 0.19.9 中覆盖全部直接/传递 chrono 使用，不表示按依赖路径豁免或自动到期；人工复查条件沿用主责要求。
 
 [配置检查器](../../../scripts/check-rustsec-ignore-baseline.sh) 使用标准 TOML 解析器读取完整配置，要求 ignore 是空数组或唯一批准的 ID/reason 对象，不接受重复、其他 ID、空理由或未知字段，并核对每个禁止包都有无条件 `bans.deny` 条目。版本限制、wrapper 豁免、缺失条目和错误类型均拒绝。解析失败沿既有治理入口传播；合法 TOML 中超出批准集合的 ignore 仍拒绝。注释中的 advisory 不算启用项，字符串和表名的合法写法不影响语义判断。
@@ -745,14 +711,12 @@ full 可以按依赖图合并重复构建、并行独立测试，但不删除 Cl
 | [共享产物中的缓存容量][r1] | [容量治理](#ci-cache-budget-design) | 已确认 current 或稳定兼容锚点回收、轮换空间、族/ref/version 与压缩预算、分页及并发/访问保护、失败不影响必要 CI | [容量治理回归](../../../scripts/tests/ci-cache-maintenance.test.py) | 当前 PR 的回归输出、准确 source、hosted 保存/回收和库存记录 | 本地 fixture 不证明实际释放空间或缓存收益 |
 
 ## 12. 决策与残余风险
-
 历史 [Issue #1808](https://github.com/nil-studio/oasis7/issues/1808) 中的旧 PM 工具问题随 [#4354](https://github.com/nil-studio/oasis7/pull/4354) 退出当前实现；本设计保留可适用于现行 CI 的依赖准备与缓存问题，不恢复旧任务或验收状态机。选择共享预编译安装器，是因为现有实现已集中拥有来源、摘要和版本检查，可以直接去掉 Release 的重复源码安装路径。
 
 `repository_health_engineer` 维护安装器、缓存接线及 apt 有界安装；`qa_engineer` 协作核对真实运行证据。主要残余风险是外部下载服务可用性、main seed 尚未产生、缓存被回收以及旧 tag 缺少安装器；这些情况分别按既有失败语义或正确冷路径处理。版本、平台、来源策略或 cache action 更新时重新审读受影响合同；没有实际 hosted 数据时保留未知项，不从文档状态推导发布成功。
 
 <a id="ci-formal-process-design"></a>
 ## 真实进程验收的边界与结构
-
 Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7
 
 承接[共享产物要求][r1]。可信 BASE 启用完整层策略后，以下正式 producer/矩阵只由 `periodic-full/candidate-full` 选择，普通快速层在 `select` 成功且未选中时直接在 job 层跳过 `formal-process` 汇总；旧 BASE 继续原选择。`ci-test-artifacts.py` 从 Cargo JSON 的 executable 字段收集可执行文件，并区分 formal、ordinary 与兼容本地入口的 all 构建范围。正式最小 producer 仅构建 required-feature 的 oasis7 library / chain-runtime binary harness、production runtime、release endpoint 及 default-feature distfs library harness；普通 producer（`oasis7-test-build-candidate` / `oasis7-test-build-trusted`）按可信计划选择包级或独立 target 库存，完整 profile 保留原全包、Viewer、default-feature snapshot 并追加快速 feature 组合。两个构建范围独立依赖 select，正式矩阵不等待普通 producer 完成。
@@ -872,7 +836,6 @@ live 日志背压不得阻塞监督期限、结果落盘或自有后代清理。
 
 <a id="ci-cross-checkout-precompiled-tests-proposal"></a>
 ### 提案：预编译测试跨 checkout 目录的子进程与资源定位
-
 Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；承接[共享产物要求][r1]。产品适用性：N/A（纯 CI 预编译测试包解包与子进程定位工程提案，不涉及玩家侧能力）。状态：**提案**（仅基于现有 `manifest.json` 与 `delivery-receipt` 界定跨目录定位契约；本节合入不修改 loader、workflow、缓存或 `required-gate`，不计作跨目录运行实测通过）。
 
 产物语义身份与执行端物理挂载位置必须显式分离：**产物身份**（跨目录恒定校验）由 `tested_sha`、`source_sha`、可信 `execution_plan`、`producer_run_id`、`config_sha256`、`formal_authority_sha256`、平台与工具链/镜像（`target_triple`、`rust_toolchain`、`rustc_version`、`runner_image` 及启用容器时的固定 `image` 摘要）、`schema_version=2` 逻辑目标配置（`variant`/`package`/`kind`/`name`、`profile`/`opt_level`/`debug_assertions`/`overflow_checks`/`features`）、父清单与分包 `delivery-receipt` 原字节 SHA-256、全部选中 `binaries` 与 `libraries` 文件 SHA-256、实跑 `--list`/`--ignored --list` 核对的 `tests`/`ignored_tests` 库存，以及启用附属 WASM 夹具时的 `checkout_tree_sha256` 与 receipt 共同构成；**执行端位置**（仅描述当次宿主目录，不属于产物身份）仅包含生产者 `manifest.checkout`、编译期嵌入的 `binaries[*].original_executable`（生产者 `target/` 路径）、消费者解包 `bundle` 根路径、运行时 `LD_LIBRARY_PATH` 前缀及消费者源码目录 `ROOT_B`。现行 ordinary 与 Formal 对不同 `checkout` 的拒绝（`validate_artifact_manifest` 核对 `manifest.checkout == str(ROOT)`）**仍是默认行为**；旧包及未显式启用跨目录模式的运行继续执行原 `checkout` 相等校验与 `restore_cargo_executables`。
@@ -888,7 +851,6 @@ Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；承接[共享产物要
 **后续单例试点正例、拒绝条件与评审取舍**：（1）**正例验收**：同一提交在目录 `/work/build-a` 构建打包后，将已校验测试包带入同源码目录 `/work/run-b` 解包，令 `/work/build-a` 不可访问并在 `/work/run-b` 环境移除或以失败哨兵屏蔽 `cargo`/`rustc`、禁止回写 `/work/build-a` 或补写 `/work/run-b/target`；显式启用跨目录模式运行 `formal_world_initialization_cli_native_platform_and_original_activation`，观察 `runtime` 与主备 `endpoint` 真实子进程完成 RPC 交互与 SIGKILL 恢复，且与同路径基线逐项比对实际 `--list`（含 `--ignored`）、原用例断言结果、子进程无泄漏清理及退出码 `0` 完全一致（仅列出文件或 `--list` 不算通过）；（2）**拒绝条件与非试点隔离**：凡必需逻辑名缺失、二进制/动态库摘要或父清单 `delivery-receipt` 不符、归档/解析路径逃出 `bundle` 包根、目录 B 源码树或 runner/容器镜像身份不符，均立即 fail-closed 拒绝，严禁回退宿主 `PATH`、旧 `target/`、补编或静默跳过，未传显式试点标志的所有消费者与现有门禁保持原同 `checkout` 校验不变；（3）**维护者取舍记录**：对已通过 `OASIS7_*_BIN` 消费逻辑名的 Formal/Runtime 子进程测试，跨目录 opt-in 改动窄且便于本地异路径复现 CI bundle 与容器工作目录演进，建议由 `repository_health_engineer` 与 `oasis7_chain_runtime` 测试维护者评审通过后另立独立实现 Issue 仅针对该单例试点；对大面依赖编译期 `CARGO_BIN_EXE_*` 的普通集成测试，在无 runner 挂载路径迁移刚需前暂不值得全仓改造，维持默认同 checkout 约束。
 
 ### Ordinary workspace library cache
-
 Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；沿用[容量要求](ci-tiered-execution.prd.md#ci-formal-cache-budget)。
 
 普通构建使用 `ordinary-workspace-v1`，先恢复共享依赖 target，再按上述内容、完整路径集合和纳秒 mtime 校验叠加本地单位。旧完整范围保留原有 ordinary 逻辑变体；新快速计划按 package、Viewer 消费者和 snapshot owner 选择真实变体，并保留对应测试 artifact 语义。缓存只选择非测试 library（包括 proc-macro）及完整 custom-build 编译/执行单位，不把 test harness 或普通 binary 放进这份缓存。缓存记录的默认选集仍是完整单位，Formal 与 ECS 不受 library 过滤影响。每个 variant 分别记录本地与第三方 compiler-artifact 的总数、fresh 和 rebuilt；这些是单位观测数，不是唯一 crate 数。
@@ -910,7 +872,6 @@ raw 大小不能代替压缩结果。ordinary 最多执行三次本地完整单�
 普通和 Formal 使用共同 workspace 入口及与 ECS 相同的归档、容量策略。准备成本、archive 恢复校验、实际 Cargo fresh/rebuilt 与远端保存确认分开记录。候选可以做只读容量预检和 stat-only 测量，不获得写入或删除权限。首次可信保存、兼容 reader 的实际复用及第三代回收仍须真实 hosted 运行证明；本地 fixture 仅验证机制。
 
 ### ECS workspace artifact cache
-
 Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7; [cache capacity requirement](ci-tiered-execution.prd.md#ci-formal-cache-budget). Product applicability: N/A; this is build-cache capacity policy, not a player-facing requirement.
 
 The fixed Linux native `ecs` profile uses a separate `ecs-workspace-v2` family. Reuse the complete Cargo unit/fingerprint and source content/mtime checks in `ci-test-artifacts.py`, without its Formal package list. Identity covers toolchain, target, profile, features, flags, Cargo configuration and manifest/lock/helper inputs. Immutable source keys have a separate compatible restore prefix.
@@ -936,13 +897,11 @@ The complete all-ref/all-family inventory plus this upload bound must fit the ef
 Misses, corruption and unavailable cache services fall back to the original full build. Candidate native jobs run `stage --preview` to measure the same archive and capacity policy while always emitting `save=false`; the actual upload remains restricted to the trusted main writer. Record the requested/matched key, cache-hit, validated restoration, Cargo unit Fresh/rebuilt, restore/save duration, bytes and final package identity independently. After the save action, `observe-save` confirms a unique, positive-size exact main entry through a new complete inventory; a successful action alone is not a confirmed save. Upload diagnostics after this observation. Successful trusted main producer and compatible consumer samples remain required remote evidence, obtained only after actual runs. Candidate workflows retain read-only cache access throughout validation.
 
 ### Controlled graceful-stop deadline regression
-
 The runtime-protocol suite registers one real-owner controlled regression for admission and Node-worker budget consumption. With a short test-only timeout, a held admission gate must return retained Pending before release without creating a late worker; a later retry keeps the same owner and exactly one worker until real completion. Join-only Pending, unstarted/already-stopped stop(0), poison and cleanup failure remain distinct. This regression does not increase any existing caller or production stop timeout. Artificial blocking proves this mechanism rather than any historical CI root cause; measured return overruns include OS scheduling. No diagnostic workflow, observer or production timeout is enabled by this registration.
 
 Controlled crash-publication shutdown must distinguish a zero-budget Pending before worker creation from a Pending while a worker owns the Node. It advances that same owner with a positive interval bounded by the existing scenario/10-second observation deadline before asserting worker ownership; zero-budget Pending alone never authorizes release or successful completion. No retry creates a replacement worker or renews the scenario budget.
 
 ## Worker 生产编译的精确平台组合
-
 Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；沿用快速准入、完整 feature/平台覆盖和可信基线要求，不新增游戏权限。（注：`oasis7_custody_worker` 的 CI 执行与 `run_worker_wasm_compile_profiles()` 已随 custody CI 下线停用，本节保留其历史编译组合契约说明。）
 
 生产模块名含 `test_session` 不等于 Rust 测试，但其新增 cfg 必须证明实际可编译。可信 planner 与可信 CI driver 共用封闭 Worker wasm 编译组合：四个角色分别单独编译，另分别编译 Owner+approval-harness、Identity+native-runtime-harness。每条均为 `wasm32-unknown-unknown`、`--no-default-features`、`--locked` 的独立命令；不合并互斥角色。六项已有主线平台 driver 先例，可信 driver 在未下线前执行原 `verify.sh --platform` 并直接执行同一精确编译命令库存，使新候选不能仅凭声明一个 feature 或脚本名取得证明。
@@ -952,7 +911,6 @@ Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；沿用快速准入、�
 第七项作为新引入的封闭条件合同预登记，不能称为既有主线编译证据：仅当 Worker manifest 声明空、默认关闭的 `execution-signer-harness=[]` 时，可信 driver 才追加 Executor+execution-signer-harness 的成功编译，并分别验证 Identity、Owner、RecoveryFence+该 feature 的失败编译及精确 guard 消息。feature 缺失时不执行这四项，也不声称已编译。每个 tuple 都以实际 manifest 的本地 feature 传递闭包，同时核对父路径和局部 cfg；不注入 default，不跨 tuple 合并。非空声明、default 闭包开启，或六个原组合通过角色或 harness 别名隐式开启该 feature 均直接拒绝；无法建模的 optional/weak/implicit 依赖传播不能推定为已编译。失败编译仅证明精确字面 `compile_error!` guard，不能证明其后的任意生产函数、模块或测试可执行；真实成功组合仍逐实际 parent/cfg 核对。此前所有新增 ignored 用例的 runner 缺口保持独立阻断。
 
 ### ordinary 宿主 Docker 分片时间预算
-
 Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；可信 `host_docker_partitions` 与 `oasis7-required` 全分片分离执行水位：当 `native-0..3` 满足 `test_policy_changed != false`、`ordinary_deferred_wasm_fixtures != '[]'` 或多宿主分片回退（`contains(ordinary_host_docker_partitions, 'native-1')`）触发 `test_tier_full` 冷 WASM 回退时（1f6 正式 run47227430968 中 Runtime cold fallback 686 秒、叠加原 IWS 704757ms 约 29 分 21 秒），继续保持每 harness `2400` 秒（`40m`）内限 `< 47m` host 执行 Step `< 50m` Job（与 `inline`、`all`、`component-libs` 同档）；当常规预构建分片满足 `test_policy_changed == false`、`ordinary_deferred_wasm_fixtures == '[]'` 且无 `native-1` 宿主扩散时（`#8502` 四分片 LPT 重平衡与 `#8521` 夹具瘦身后标准 `ubuntu-24.04` 实测 `native-0..3` 墙钟 `4.6m–6.5m`、近 60 次 `native-0` 峰值 `7.95m`），`ci-test-artifacts.py` 将 `native-0..3`（及 `controls`、`integrations-1`）每 harness 内限收紧至 `600` 秒（`10m`），宿主 `native-0` 采用 `15m` 执行 Step 与 `20m` Job（`10m < 15m < 20m` 且高于静态 `11m` APT Step），容器预构建 `native-1..3`（及 `controls`、`integrations-1`）收紧至 `16m` Job（消除原 `40m > 25m` 内外层倒挂），`runtime` 与 `integrations-0` 每 harness 内限收紧至 `1500` 秒（`25m`）并配 `30m` Job。host/nonhost 条件仍保持互斥且覆盖一次相同正式命令，失败不吞没。
 
 标准 GitHub `ubuntu-24.04` 上的定向 `pr-fast` 计划，只有版本 1 普通 inline 执行、`all` 分片、可信选测清单包含 `oasis7_runtime` 包的 `oasis7_runtime` library 目标且进入普通非 Docker Step 时，Job 上限为 `70m`。#8987 的 [同一测试提交三次运行](https://github.com/nil-studio/oasis7/actions/runs/48309521408)中，两次标准宿主 Job 在原 `50m` 上限下约 `55m` 后被平台取消，另一次的日志记录普通工作区缓存未命中及冷构建中的宿主终止。普通执行 Step 继承 Job 上限，每个 harness 仍受 `2400s` 限制。70 分钟是按已观察到的取消时间预留约 27% 的恢复窗口，冷构建完整耗时仍待正式运行确认。付费宿主、预构建分片、host-Docker、main 和两种 full 运行保持原上限、选测和缓存权限。
@@ -962,12 +920,10 @@ Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；可信 `host_docker_pa
 `full-regression` 与 `candidate-full-regression` 在标准 Ubuntu runner 上执行完整原生包测试时，对实际包含 `oasis7_runtime` 且使用 `--tests --features test_tier_full,wasmtime,viewer_live_integration` 的原 Cargo 调用显式加 `--jobs 1`，并在 `main-token-regression.sh full` 入口以 `CARGO_BUILD_JOBS=1` 限制 `oasis7_runtime (lib test)` 的并发代码生成；同样运行在标准 Ubuntu 容器上的受信普通产物生产者 `oasis7-test-build-trusted`（`refs/heads/main`、`ImageOS=ubuntu24`、固定 `ORDINARY_BUILD_IMAGE` 与标准 checkout）在构建包含 `oasis7_runtime` 的多包 `required` libtest 变体时先并行预热非 Runtime 包图（保持无 `RUSTC_WRAPPER` 指纹一致），再以 `CARGO_BUILD_JOBS=1`（`serial_trusted_cache_writer`）单独收口 Runtime libtest 编译峰值。基线 [job 148517658978](https://github.com/nil-studio/oasis7/actions/jobs/148517658978) 及周期全量 [run 48690983213 / job 149675427578](https://github.com/nil-studio/oasis7/actions/runs/48690983213/job/149675427578)、[job 149667174248](https://github.com/nil-studio/oasis7/actions/runs/48690983213/job/149667174248) 均在 Runtime libtest 与并行原生编译任务重叠时收到 SIGKILL。限流只限制 Cargo 编译并发，原包、feature、target、测试线程、缓存写入谓词和失败条件保持原样；候选产物构建继续使用既有 `exclusive_runtime_libtest` 编译器门禁，托管 Full 的 Wasmtime 分片在包列表包含 `oasis7_runtime` 且参数为 `--lib --bins --features test_tier_required,wasmtime` 时也使用 `--jobs 1`，限制多个大型测试目标并发编译。普通 inline 仍按原路径执行。以正式同型宿主运行核对编译完成和真实用例结果。
 
 ### Preview provider 测试附属产物
-
 Trace refs: O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7；沿用共享产物合同。本能力不登记新的 ignored 测试，也不改变可信 BASE 的选择权限。ordinary expanded／full producer 在实际 native 库存包含启用 `test_tier_full` 的 `oasis7_chain_runtime` 测试消费者时准备材料（候选延迟夹具模式下由并行宿主作业 `oasis7-wasm-fixtures-candidate` 准备并在 `unpack-ordinary` 与容器内编译的只读 checker 合并校验）；不为仅含其他包的隔离编排夹具启动模块构建。准备仍使用官方 `scripts/build-wasm-module.sh --candidate-build`，按同 checkout 构建 `module.runtime.local-test-provider`；原 WASM、官方 metadata 与 native bundle 的 tested/source SHA、两个文件及官方 build receipt、同 candidate 只读 checker 的 hash 一并绑定。checker 复用既有 `sync_builtin_wasm_identity --verify-provider-artifact` 入口，使用官方 SourceRule2 完整闭包、builder recipe／execution 和 receipt 验证 API；不修改 producer recipe，不同步身份或生成发布材料。允许现 API 的 locked Cargo metadata 解析，不启动编译或模块执行。pack／load 验证完整材料、当前 source-input v2 和身份后，才向实际测试进程显式注入 `OASIS7_PREVIEW_TEST_PROVIDER_WASM` 与 `OASIS7_PREVIEW_TEST_PROVIDER_METADATA`。缺失、损坏、跨 source 或路径越界均失败，不回退 placeholder、其他 checkout 或本机缓存材料。`ci-tests.sh full-extended` 使用同一官方准备及验证入口；不新增 secret 或外部写权限。纯 Python 合同不代签真实 WASM 构建或 consumer 执行；后续实际 full-tier consumer 必须在材料缺失时失败而非 skip。
 
 <a id="ci-browser-deps-cache-design"></a>
 ## 浏览器版本与下载缓存
-
 Trace refs: O7-REQ-d6c7a0eb-77f3-48b8-943e-9312fd0218ea；落实[浏览器依赖准备要求](ci-tiered-execution.prd.md#ci-install-cache-evidence)。
 
 Viewer JS、安全 smoke 和性能采集共用 agent-browser 0.43.0 与 Chrome for Testing 158.0.8127.36 Linux x64；后者固定到已验证的官方归档 URL、字节长度及 SHA-256，安装时不查询浮动 Stable。解包到本轮私有目录，验证实际版本后通过 `AGENT_BROWSER_EXECUTABLE_PATH` 绑定消费路径，避免系统 Chrome 或旧目录改变受测对象。npm 工具使用独立 lockfile 与 Node 24。CI 以 `npm ci --ignore-scripts` 安装工具，再直接校验和使用锁定的 Linux x64 glibc 原生包，不运行 agent-browser 的 npm 启动脚本或安装回退；本地 Viewer 工具合同不变。Deck 保持 Playwright 1.62.1 的 Chromium headless-shell，仍由其固定 revision 安装器准备 headless-shell 及配套 ffmpeg，不替换为 Viewer 的完整 Chrome。

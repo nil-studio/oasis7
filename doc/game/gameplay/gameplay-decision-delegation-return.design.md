@@ -47,6 +47,9 @@
 | [普通成长不要求持续在线][r8] Trace refs: O7-REQ-036e47a9-59dd-4ef7-a99b-a942544d723a | 首局与早期工业范围通过短命令配置有界常驻方针卡与有效离线授权维持普通生产推进，无需持续在线逐步点击 | [DES-ADOPT-007][r29] | Runtime `StandingPolicyV1` / Agent 执行器 / Viewer 与 pure API | 仅覆盖当前工业 `StandingPolicyV1` 子范围；成熟世界区域/外交/治理长会话自愿性由对应专题另验 |
 | [REQ-WR-IA-002][r7] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | 回访首屏聚焦基于权威 receipt/阻塞根因的 1–2 张关键两难抉择卡，并在首局窗口对五类底层资产与七类内部桶做不隐藏风险的渐进认知折叠 | [DES-ADOPT-008][r30] | gameplay / Runtime 因果与阻塞投影 / Viewer 与 pure API | 代码与双入口切流已随 #9838 合入，真人 L4/L5 回访体验另验；渐进折叠不得隐藏当前损失、锁定、权限变化或不可逆后果 |
 | [高风险响应与授权恢复可读][r9] Trace refs: O7-REQ-890efa7a-b296-4d48-8b11-7199ad4e200e | 离线期间触发的授权风险或护栏边界在回访 `Dilemma Inbox` 与首局认知折叠中自动提升为可读根因与真实恢复路径 | [DES-ADOPT-008][r30] | gameplay / Runtime `DilemmaInboxView` / Viewer 与 pure API | 仅覆盖工业委托/授权风险与回访恢复读面；全阶段危机预告窗口与完整通知链另由对应专题承接 |
+| [REQ-WR-IA-003][r16] Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | 面向人机有损指挥与纯结果回传约束，在提交前输出只读三行出征意图复诵与倾向切换，在结算后输出含唯一边界转折与反事实方针功劳差值的三元组结果电报 | [DES-ADOPT-009][r31] | Agent/Prompt 预览、Runtime/Projection 权威回执派生、Viewer 与 pure API | 目标设计（未实现）；严禁由模型自由编造未发生的转折或功劳，复诵预览零写副作用 |
+| [REQ-FIRST-INDUSTRIAL-008][r2] Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | 回访首读在 `PriorOutcomeUnknown` 安全置顶规则之下优先拆封离线已结算捷报，并在离场/委托激活态提取完成度 `70%–90%` 的真实里程碑作为下一封待开奖电报悬念 | [DES-ADOPT-010][r32] | gameplay / `oasis7_world_projection` / Viewer 与 pure API | 目标设计（未实现）；禁止掩盖待对账未知请求或按墙钟伪造离线进度 |
+| [REQ-AGENT-AUTH-002][r33] Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | 从权威结算历史只读聚合行动体纯事实战功勋章与服役档案，支持当前受权 owner 设置呼号落款且在控制权转让后严格隔离前任私有呼号/备注 | [DES-ADOPT-010][r32] | Runtime 事件归因 / `oasis7_world_projection` / Viewer 与 pure API | 目标设计（未实现）；不引入虚假情感对话或属性数值加成 |
 
 ### 2.2 相邻 authority 与覆盖范围
 
@@ -211,6 +214,29 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
    - **资源渐进显露**：首局至首产物阶段首读仅前景化直接参与物理生产决策的 **`材料（矿石/铁锭/建材）` 与 `Electricity`**；`restricted slot-1 claim support`、`liquid starter OC`、`CapabilityGrantV2 execution budget` 与 `Data` 默认折叠在次级账户/授权详情中，仅当玩家主动查看，或当前候选动作实际消耗该项（如安装 `micro_depot` 消耗 `Data`）、即将触发额度不足/控制权回收风险时，才按 `PRD-GAME-012` 仲裁规则立即提升至首读主阻塞区；
    - **流水线状态四态聚合**：将 M4 七个内部生命周期桶在首读层严格聚合为玩家直觉可读的四类行动标签（`排队待开工`、`生产/运输执行中`、`已产出待调拨或结算`、`受阻需决策`），完整 bucket 身份、lineage 与 receipt 引用保留在一键可展开的证据层，严禁以折叠为名隐藏不可逆扣费、锁定窗口或权限丢失。
 
+<a id="des-adopt-009"></a>
+### DES-ADOPT-009：有损指挥出征前三行意图复诵与三元组结果战报（目标设计，未实现）
+
+Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376; O7-REQ-e3193bfb-799b-4a55-bb9d-c7fa59e90185; O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293；承接 [REQ-WR-IA-003][r16]、[REQ-WR-IA-001](../../product/world-rules-core-gameplay/indirect-control-agency-and-continuation.prd.md#req-wr-ia-001) 与 [REQ-PROMPT-002][r34]，配合总纲 [`§7.10`](gameplay-top-level-design.design.md#lossy-channel-entertainment-flywheel)。
+
+1. **出征前三行意图复诵（Pre-Flight Intent Echo）与倾向一键校准**：
+   - 针对高影响自然语言目标、Prompt 调整或 `StandingPolicyV1` 提交前预览，正式入口在显式确认前展示无副作用的三行结构化复诵：① **首要目标与有损折算说明**（若请求包含未开放细粒度物理动作，直接内联 `fine_grain_action_translation` 映射到的最近可执行间接目标）；② **最大代价与硬护栏边界**（关联 `CapabilityGrantV2` 剩余额度、最低保留 `Electricity` 与允许最大损耗率）；③ **遇险默认倾向档位**（`保守保底 HaltOnRisk` / `平衡推进 Balanced` / `激进冲刺 SprintToCap`）。
+   - 玩家可在复诵卡片上一键切换倾向档位（自动同步更新待提交的规范护栏参数，但仍停留在本地未提交态，不绕过提交时 fresh 权限与报价重验），把“下行信息损失”从黑盒误解转化为“主帅出征前审阅纠偏”的把关乐趣。
+2. **三元组结果战报（Outcome Dispatch）与反事实方针功劳差值**：
+   - 在上行仅回传离散结果性信息的前提下，每笔已结算工业/勘探/委托批次除保留原会计账本引用外，固定派生三元组玩家可读战报：① **净成果与能力解锁摘要**；② **唯一关键边界转折锚点（Single Causal Pivot）**——从该运行周期内真实命中的权威规则边界确定性选取最高优先级事件（如“命中零距离 `DirectColocated` 免除在途占用”“在距 `electricity_floor` 仅余 `4` 单位处卡点完单”“触发轻度磨损 `+25%` 附加电耗仍保住交付”），供玩家脑补执行过程；③ **反事实方针功劳标签（Policy Credit Delta）**——仅当玩家显式配置的护栏、批量档位或挂载件相比同快照无护栏/基础默认参数产生了可证明的确定性净收益（如避免了一次 `W` 稳定窗口归零、节省了特定路径损耗或保住了备用电）时展示精确差值，严禁无依据夸大或调用 LLM 编造不可回放的修辞故事。
+
+<a id="des-adopt-010"></a>
+### DES-ADOPT-010：回访捷报拆封优先、离场待开奖悬念锚点与行动体纯事实战功档案（目标设计，未实现）
+
+Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3; O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a；承接 [REQ-FIRST-INDUSTRIAL-008][r2]、[REQ-WR-IA-002][r7] 与 [REQ-AGENT-AUTH-002][r33]。
+
+1. **回访“捷报拆封优先（Harvest-First Unpacking）”与安全豁免序**：
+   - 玩家重连或跨会话返回时，若自上次确认游标（`last_acknowledged_seq`）以来存在已结算正量产出、深层勘探发现或信标/微仓他人消费收入，且当前**不存在** `PriorOutcomeUnknown` 待对账请求，首读区先呈现“离线捷报拆封摘要”（汇总落袋资产、方针功劳差值与异步救援致谢），再衔接 `DES-ADOPT-008` 的至多 `2` 张两难请示卡（并将触护栏停机统一表述为“护栏已按指令为你保住底线资源，等待下一拍板”）。若存在 `PriorOutcomeUnknown` 或控制权丢失风险，仍严格置顶原请求对账与安全告警，绝不以丰收动画掩盖未决事务风险。
+2. **离场蔡加尼克待开奖悬念锚点（Zeigarnik Dispatch Cliffhanger）**：
+   - 在自然停点、`safe_wait` 测控静默窗口或 `StandingPolicyV1` 激活态底部，从权威状态只读挑选至多 `1` 项当前完成度处于 `70%..=95%` 区间的真实可归因目标（如稳定产线候选窗口 `W-1 / W`、挂载 `SensorPack` 的深层地质扫描倒计时、距下一设施解锁仅差最后 `1` 批在途材料），展示为“下一封待拆封电报预告”及确定性触发条件，禁止伪造未启动进度或墙钟倒计时承诺。
+3. **行动体纯事实战功档案与老兵呼号落款**：
+   - 从权威已提交领域事件只读聚合每个 Agent 的客观服役履历勋章（如“首炉铁缔造者”“高辐射金属碎片完单 `N` 次”“剩余电量 `<= 5%` 极限返航”），零属性数值加成、零虚假人格闲聊。当前合法 owner 可为受控 Agent 设定自定义呼号作为结果电报落款；当发生 [REQ-AGENT-AUTH-002][r33] 控制权转让/回收时，公开世界结算勋章随历史 provenance 保留，前任 owner 的私有自定义呼号与备注立即按受众边界隔离清除。
+
 ## 6. 接口与数据合同
 
 以下为原读模型需保留的逻辑关系，不是新增 DTO 或已存在字段声明。缺少事实时由原生产者明确缺口，消费端不猜测。
@@ -284,6 +310,9 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 | [普通成长不要求持续在线][r8] Trace refs: O7-REQ-036e47a9-59dd-4ef7-a99b-a942544d723a | [DES-ADOPT-007][r29] | 短命令配置常驻方针后无需持续在线即可在有效授权内完成有界工业推进，触界安全停机留待回访 | [`standing_policy.rs`][r20] 结合[真人接续观察][r10] 核对离场期间有界推进与回流决策 | 离场前后快照、已结算产出回执与回访首动作记录 | 仅覆盖当前工业 `StandingPolicyV1` 范围；不代签成熟世界区域/外交/治理长会话自愿性 |
 | [REQ-WR-IA-002][r7] Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63 | [DES-ADOPT-008][r30] | 回访两难收件箱准确关联离开期间已结算成果与暂停根因，首局资源/状态渐进折叠降低术语噪音且在高后果风险出现时自动提升至首读 | 投影与组件回归见 [`dilemma_inbox_tests.rs`][r22]、[`starter_cognitive_folding_tests.rs`][r19] 与 [`standing_policy_dilemma_surface.test.jsx`](../../../crates/oasis7_viewer/software_safe_src/standing_policy_dilemma_surface.test.jsx)；体验依[真人接续观察][r10] 与 [测试手册][r11] S6 核对 | PR 的 Viewer/pure API 两难卡输出、首屏信息仲裁截图与真人理解记录 | 代码与双入口切流已合入（#9838）；界面折叠通过不代签自发回访率提升 |
 | [高风险响应与授权恢复可读][r9] Trace refs: O7-REQ-890efa7a-b296-4d48-8b11-7199ad4e200e | [DES-ADOPT-008][r30] | 授权到期/撤权/额度不足或护栏触界在回访读面中自动提升为可读根因与受支持恢复动作 | [`dilemma_inbox_tests.rs`][r22] 与 [`starter_cognitive_folding_tests.rs`][r19] 结合 [测试手册][r11] S6 双入口对账 | 两入口 `GrantOrControlRisk` / `attention_elevation` 输出与恢复动作对账 | 仅覆盖工业委托/授权恢复读面；全阶段高风险危机预告窗口与完整通知链另验 |
+| [REQ-WR-IA-003][r16] Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376 | [DES-ADOPT-009][r31] | 发令前三行复诵准确反映有损折算与护栏倾向且零写副作用；三元组结果战报的唯一转折锚点与反事实方针功劳均严格对应同快照权威提交事实 | 待实现后执行：扩展 `oasis7_world_projection` 战报派生回归与 [自测手册 ST-03/ST-04][r4]，对比盲发与复诵校准、有护栏与默认基线的双入口输出 | 实施切片 PR 的 `PreFlightIntentEchoV1` / `OutcomeDispatchV1` 对账快照与 L4A/L5 归因访谈记录 | 当前目标设计未实现；确定性战报字段正确不代签真人脑补沉浸度通过 |
+| [REQ-FIRST-INDUSTRIAL-008][r2] Trace refs: O7-REQ-757636b1-c9e9-4e7a-97d1-460de105daf3 | [DES-ADOPT-010][r32] | 回访在无 `PriorOutcomeUnknown` 时优先呈现离线捷报拆封摘要，在有未知原请求时严格置顶对账动作；离场 `70%..=95%` 待开奖悬念钩子仅引用真实已提交进度 | 待实现后执行：扩展 [`dilemma_inbox_tests.rs`][r22] 优先级排序测试并结合[真人接续观察][r10] 核对双会话回访首动作与悬念复述 | 实施切片 PR 的回访首读排序断言、悬念预告快照与双会话试玩记录 | 当前目标设计未实现；预约测试续玩不代签无催促自发回访率 |
+| [REQ-AGENT-AUTH-002][r33] Trace refs: O7-REQ-be254f99-9b66-47b1-ad7f-4a356d296b2a | [DES-ADOPT-010][r32] | 行动体战功勋章 100% 由权威结算事件确定性聚合且无隐藏数值光环，控制权转让后保留公开历史勋章并彻底剥离前任私有自定义呼号 | 待实现后执行：扩展 [`dilemma_inbox_tests.rs`][r22] 同 crate 服役档案单测与[自测手册][r4] 转让隐私回归，覆盖同事件重放与切 owner 读面过滤 | 实施切片 PR 的战功聚合断言、切主前后双受众快照对比 | 当前目标设计未实现；标签可读不代签玩家长期情感依恋成立 |
 
 [吸引力自动化入口](../../../scripts/verify-gameplay-attraction-automation.sh)继续区分结构、真实运行与真人证据。跨入口两行分别归 REQ-FIRST-INDUSTRIAL-007，成果动机归 REQ-FIRST-INDUSTRIAL-008；同一 AC-FIRST-INDUSTRIAL-004 的局部通过不能掩盖另一项。单目标对照不补签完整因果，运行正确不补签理解或留存。
 
@@ -317,6 +346,7 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 | 解释可信度与隐私 | 事实优先、可见性过滤、因果不足不补全；模型润色不参与执行 | Viewer/Runtime/QA；来源或摘要逻辑改变 |
 | 方法可能不成立 | 以玩家目标、胜任、自主与后继期待提出假设；按独立反证修订，不以方法名或小样本证明乐趣/留存 | producer/gameplay/QA；受影响机制或试玩反证出现 |
 | 常驻方针卡与回访两难收件箱落地边界 | `DES-ADOPT-007/008` 底层 `StandingPolicyV1` 提交边界硬护栏、`DilemmaInboxView` 与首局认知折叠已随 `#9838`（`#9885`/`#9920`/`#10043`/`#10094`）合入；前端不持本地自动执行定时器，真人回访与跨领域扩展另验 | gameplay/Agent/Runtime/Viewer；扩展新授权域或启动 L4/L5 复测时复核 |
+| 有损信道意图复诵、三元组战报与战功回访边界 | `DES-ADOPT-009/010` 为未实现目标设计；转折锚点、反事实功劳与战功勋章必须 100% 由确定性权威状态派生，严禁引入非确定性模型修辞或以捷报拆封掩盖 `PriorOutcomeUnknown` | gameplay/Agent/Runtime/Viewer/QA；启动 Phase 2 各实施切片前复核 |
 
 [r1]: ../../product/world-rules-core-gameplay/playability-evidence-and-claim-boundaries.prd.md#req-wr-pe-001
 [r2]: ../../product/world-rules-core-gameplay/first-session-and-continuation.prd.md#req-first-industrial-008
@@ -348,3 +378,7 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 [r28]: #des-adopt-002
 [r29]: #des-adopt-007
 [r30]: #des-adopt-008
+[r31]: #des-adopt-009
+[r32]: #des-adopt-010
+[r33]: ../../product/agents-world-simulation/agent-authority-ownership-and-accountability.prd.md#req-agent-auth-002
+[r34]: ../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md#req-prompt-002
