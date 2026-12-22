@@ -22,7 +22,8 @@ function capture() {
       options_path: api + "/local-identity/options", complete_path: api + "/local-identity/complete",
     } },
     discovery: { api_version: 2, ok: true, schema_revision: 1, identity, world, world_service_public_key: servicePublicKey,
-      phase_capabilities: { formal_participant_lookup: true, formal_owner_view: true, participant_registration: true, participant_recovery: true, owner_control: true, executor_control: true },
+      phase_capabilities: { formal_participant_lookup: true, formal_owner_view: true, formal_owner_lookup: true,
+        formal_task_create: true, complete_cold_entry: true, participant_registration: true, participant_recovery: true, owner_control: true, executor_control: true },
       participant_policy: { ...world, authority_source: "governed", available: true, policy: { ...world, registry_complete: true, enabled: true,
         identity_namespace: identity, generation: 2, issuer_public_key: participantIssuerPublicKey } } },
   }));
@@ -99,6 +100,42 @@ function pair() {
   rollback.capabilities.local_identity.enrollment_enabled = false;
   return { expected, candidate, rollback };
 }
+
+test("both deployments must recover the original even when new tasks are disabled on rollback", () => {
+  const both = pair();
+  const rollback = both.rollback.discovery.phase_capabilities;
+  rollback.formal_task_create = false;
+  rollback.complete_cold_entry = false;
+  assert.deepEqual(checkPair(both).failures, []);
+  delete rollback.formal_owner_lookup;
+  both.candidate.discovery.phase_capabilities.formal_owner_lookup = "true";
+  assert.deepEqual(checkPair(both).failures, ["candidate.formal_owner_lookup", "rollback.formal_owner_lookup"]);
+});
+
+for (const name of ["formal_task_create", "complete_cold_entry"]) {
+  test("candidate requires explicit " + name + " even when all reads and controls are available", () => {
+    const both = pair();
+    const phases = both.candidate.discovery.phase_capabilities;
+    delete phases[name];
+    assert.deepEqual(checkPair(both).failures, ["candidate." + name]);
+    for (const invalid of [false, 1, "true"]) {
+      phases[name] = invalid;
+      assert.deepEqual(checkPair(both).failures, ["candidate." + name]);
+    }
+  });
+}
+
+test("formal task capability alone cannot release the map", () => {
+  const both = pair();
+  for (const capture of [both.candidate, both.rollback]) {
+    Object.assign(capture.discovery.phase_capabilities, {
+      owner_control: false, executor_control: false, complete_cold_entry: false,
+    });
+  }
+  assert.deepEqual(checkPair(both).failures, [
+    "candidate.existing_player_controls", "candidate.complete_cold_entry", "rollback.existing_player_controls",
+  ]);
+});
 
 test("pair closes only new enrollment and never reports a live acceptance", () => {
   const both = pair();
