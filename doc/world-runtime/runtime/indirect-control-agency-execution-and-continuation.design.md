@@ -619,9 +619,9 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 [r61]: ../../../crates/oasis7_client_cli/src/bin/oasis7_pure_api_client.rs
 [r62]: ../../../crates/oasis7_runtime/src/world/owner_control_admission.rs
 [r63]: ../../../crates/oasis7_runtime/src/world/agent_intent_terminal.rs
-[r64]: ../../../crates/oasis7_world_state/src/standing_policy_tests.rs
+[r64]: ../../../crates/oasis7_world_state_control/src/standing_policy_tests.rs
 [r65]: #owner-delegation-result-replay-contract
-[r66]: ../../../crates/oasis7_world_state/src/cognition_recovery.rs
+[r66]: ../../../crates/oasis7_world_state_control/src/cognition_recovery.rs
 [r67]: ../../../crates/oasis7_runtime/src/world/agent_intent.rs
 [r68]: ../../../crates/oasis7_world_state/src/agent_cell.rs
 [r69]: #agent-authority-adopted-profiles

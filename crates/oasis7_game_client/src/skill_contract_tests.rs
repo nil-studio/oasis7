@@ -202,6 +202,9 @@ fn skill_documented_cli_commands_align_with_client_surface() {
     for cmd in [
         "self-entry",
         "self-goal",
+        "starter-status",
+        "self-grant",
+        "starter-claim",
         "--self-dir",
         "broker-call",
         "describe",
@@ -230,7 +233,14 @@ fn skill_documented_cli_commands_align_with_client_surface() {
     assert_eq!(metadata["builtin_recipes"], json!(BUILTIN_RECIPE_IDS));
 
     // Human-delegated tool surfaces must reject self-owned entry commands.
-    for admin in ["self-entry", "self-goal", "--self-dir"] {
+    for admin in [
+        "self-entry",
+        "self-goal",
+        "starter-status",
+        "self-grant",
+        "starter-claim",
+        "--self-dir",
+    ] {
         assert!(
             is_cli_only_admin_tool(admin),
             "`{admin}` must remain blocked on human-delegated tool surfaces"

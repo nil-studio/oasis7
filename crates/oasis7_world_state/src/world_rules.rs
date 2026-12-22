@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod authority;
-mod availability_work;
+use oasis7_world_state_control::availability_work;
 pub mod ordinary_starter;
 pub use authority::verify_world_rule_authority;
 pub use ordinary_starter::*;
@@ -14,7 +14,12 @@ pub use ordinary_starter::*;
 pub mod industrial;
 pub mod industrial_claim_read;
 mod industrial_completion;
-pub mod industrial_work;
+pub mod industrial_work {
+    pub use oasis7_world_state_control::industrial_work::{
+        accept_root, apply_disposition, apply_parent_binding, consume_bound_slot, consume_lots,
+        for_reader, import_lot, industrial_ref, record_receipt, validate_lot,
+    };
+}
 pub mod industrial_work_admission;
 pub mod industrial_work_start;
 mod industrial_work_terminate;

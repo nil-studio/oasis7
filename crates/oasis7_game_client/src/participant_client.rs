@@ -8,7 +8,13 @@ use oasis7_client_api::{
 use oasis7_client_storage::identity_store::OwnerControlStore;
 #[path = "entry_owner_client.rs"]
 mod entry_owner_client;
+#[path = "entry_owner_delegation.rs"]
+mod entry_owner_delegation;
 pub use entry_owner_client::EntryOwnerProgress;
+pub use entry_owner_delegation::{
+    DEFAULT_SELF_GRANT_VALID_TICKS, MAX_SELF_GRANT_VALID_TICKS, SELF_GRANT_ALLOWED_ACTIONS,
+    validate_self_grant_params,
+};
 #[cfg(test)]
 #[path = "participant_client_tests.rs"]
 mod tests;
@@ -38,6 +44,18 @@ pub struct ParticipantOwnerObservation {
     pub version: ProjectionVersion,
     pub logical_tick: u64,
     pub task: Option<GameTaskControlV1>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ParticipantOwnerIndustryObservation {
+    pub receipt: GameParticipantReceiptV1,
+    pub owner: oasis7_proto::viewer::CanonicalAgentOwnerFenceV1,
+    pub version: ProjectionVersion,
+    pub logical_tick: u64,
+    pub task: Option<GameTaskControlV1>,
+    pub native_delegation_source_id: String,
+    pub native_delegation_authorizations:
+        Vec<oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1>,
+    pub ordinary_starter: oasis7_agent_api::world_action::OrdinaryStarterStatusV1,
 }
 pub struct ParticipantClient {
     identity: IdentityClient,
@@ -431,14 +449,20 @@ impl ParticipantClient {
         }
         Ok(reply["world_response"].clone())
     }
-    pub fn current_owner(
+    fn owner_view_with_profile(
         &self,
         operation: &str,
         login: &str,
-    ) -> Result<ParticipantOwnerObservation, String> {
+        profile: ws::participant_discovery::ParticipantOwnerViewProfileV1,
+    ) -> Result<
+        (
+            GameParticipantReceiptV1,
+            ws::participant_discovery::ParticipantOwnerControlResponseV1,
+        ),
+        String,
+    > {
         let (mut request, receipt) = self.access(operation, login)?;
-        request.response_profile =
-            Some(ws::participant_discovery::ParticipantOwnerViewProfileV1::OwnerControlV1);
+        request.response_profile = Some(profile);
         let reply = self.authorized_call(
             login,
             "/participant/owner-view",
@@ -458,7 +482,7 @@ impl ParticipantClient {
             &self.config.trusted_world_service_key,
         )?;
         response.payload.validate(&request)?;
-        let fence = response.payload.view.canonical_agent_owner;
+        let fence = &response.payload.view.canonical_agent_owner;
         let binding = &response.payload.version.commit.binding;
         if fence.agent_id != receipt.agent_id
             || fence.public_key != receipt.owner_public_key
@@ -470,25 +494,75 @@ impl ParticipantClient {
         {
             return Err("canonical owner observation differs from binding".into());
         }
-        let task = response.payload.view.game_task_control;
-        if task.as_ref().is_some_and(|t| {
-            t.agent_id != fence.agent_id
-                || t.owner_public_key != fence.public_key
-                || t.owner_binding != receipt.owner_binding
-                || t.world_id != receipt.world_id
-                || t.genesis_digest != receipt.genesis_digest
-                || t.owner_generation.0 != receipt.owner_generation.0
-                || t.branch_id != binding.branch_id
-                || t.reorg_epoch.0 != binding.reorg_generation
-        }) {
+        if response
+            .payload
+            .view
+            .game_task_control
+            .as_ref()
+            .is_some_and(|t| {
+                t.agent_id != fence.agent_id
+                    || t.owner_public_key != fence.public_key
+                    || t.owner_binding != receipt.owner_binding
+                    || t.world_id != receipt.world_id
+                    || t.genesis_digest != receipt.genesis_digest
+                    || t.owner_generation.0 != receipt.owner_generation.0
+                    || t.branch_id != binding.branch_id
+                    || t.reorg_epoch.0 != binding.reorg_generation
+            })
+        {
             return Err("task control differs from owner observation".into());
         }
+        Ok((receipt, response.payload))
+    }
+    pub fn current_owner(
+        &self,
+        operation: &str,
+        login: &str,
+    ) -> Result<ParticipantOwnerObservation, String> {
+        let (receipt, payload) = self.owner_view_with_profile(
+            operation,
+            login,
+            ws::participant_discovery::ParticipantOwnerViewProfileV1::OwnerControlV1,
+        )?;
         Ok(ParticipantOwnerObservation {
             receipt,
-            owner: fence,
-            version: response.payload.version,
-            logical_tick: response.payload.logical_tick,
-            task,
+            owner: payload.view.canonical_agent_owner,
+            version: payload.version,
+            logical_tick: payload.logical_tick,
+            task: payload.view.game_task_control,
+        })
+    }
+    pub fn current_owner_industry(
+        &self,
+        operation: &str,
+        login: &str,
+    ) -> Result<ParticipantOwnerIndustryObservation, String> {
+        let (receipt, payload) = self.owner_view_with_profile(
+            operation,
+            login,
+            ws::participant_discovery::ParticipantOwnerViewProfileV1::OwnerIndustryV1,
+        )?;
+        let native_delegation_source_id = payload
+            .view
+            .native_delegation_source_id
+            .ok_or("owner industry view missing native_delegation_source_id")?;
+        let native_delegation_authorizations = payload
+            .view
+            .native_delegation_authorizations
+            .ok_or("owner industry view missing native_delegation_authorizations")?;
+        let ordinary_starter = payload
+            .view
+            .ordinary_starter
+            .ok_or("owner industry view missing ordinary_starter")?;
+        Ok(ParticipantOwnerIndustryObservation {
+            receipt,
+            owner: payload.view.canonical_agent_owner,
+            version: payload.version,
+            logical_tick: payload.logical_tick,
+            task: payload.view.game_task_control,
+            native_delegation_source_id,
+            native_delegation_authorizations,
+            ordinary_starter,
         })
     }
     pub fn starter_eligibility(&self, operation: &str, login: &str) -> Result<Value, String> {

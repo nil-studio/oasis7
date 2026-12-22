@@ -221,7 +221,7 @@ fn resolve(
     // The canonical owner resolver checks the current Agent identity, claim
     // sources and the receipt's historical issuer namespace on the same world.
     let owner = world
-        .current_agent_owner(&receipt.agent_id)
+        .current_registered_participant_owner(&key)
         .ok_or("participant binding owner unavailable")?;
     if owner.player_id != receipt.owner_binding
         || owner.generation != receipt.owner_generation.0

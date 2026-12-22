@@ -36,11 +36,6 @@ impl Input<'_> {
         .ok_or(ControlPageError::Invalid("source record"))
     }
 }
-impl From<io::Error> for ControlPageError {
-    fn from(e: io::Error) -> Self {
-        Self::Value(ValueTreeError::Io(e))
-    }
-}
 pub(super) fn finished(
     result: Result<()>,
     finish: std::result::Result<ValueRootV1, ValueTreeError>,
@@ -66,14 +61,20 @@ pub(super) fn small<T: Serialize, W: ValueNodeWriter, C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<[u8; 32]> {
     let mut count = Hashing::new(None);
-    let len = canonical(ctx.memory, &mut ctx.work, &ctx.cancelled, value, &mut count)?;
-    let mut writer = ValueStreamWriter::new(sink, ctx.memory, &mut *ctx.io, len, || {
-        (ctx.cancelled.borrow_mut())()
+    let len = canonical(
+        ctx.0.memory,
+        &mut ctx.0.work,
+        &ctx.0.cancelled,
+        value,
+        &mut count,
+    )?;
+    let mut writer = ValueStreamWriter::new(sink, ctx.0.memory, &mut *ctx.0.io, len, || {
+        (ctx.0.cancelled.borrow_mut())()
     })?;
     let written = canonical(
-        ctx.memory,
-        &mut ctx.work,
-        &ctx.cancelled,
+        ctx.0.memory,
+        &mut ctx.0.work,
+        &ctx.0.cancelled,
         value,
         &mut writer,
     )
@@ -98,9 +99,9 @@ fn page<W: ValueNodeWriter, C: FnMut() -> bool>(
     for slot in 0..count {
         let mut hash = Hashing::new(None);
         canonical(
-            ctx.memory,
-            &mut ctx.work,
-            &ctx.cancelled,
+            ctx.0.memory,
+            &mut ctx.0.work,
+            &ctx.0.cancelled,
             &input.record(start + slot)?,
             &mut hash,
         )?;
@@ -126,9 +127,9 @@ fn page<W: ValueNodeWriter, C: FnMut() -> bool>(
     };
     let mut counter = Hashing::new(None);
     let meta_len = canonical(
-        ctx.memory,
-        &mut ctx.work,
-        &ctx.cancelled,
+        ctx.0.memory,
+        &mut ctx.0.work,
+        &ctx.0.cancelled,
         &meta,
         &mut counter,
     )?;
@@ -143,16 +144,16 @@ fn page<W: ValueNodeWriter, C: FnMut() -> bool>(
         .and_then(|n| n.checked_add(body_header.len() as u64))
         .and_then(|n| n.checked_add(payload))
         .ok_or(ControlPageError::Invalid("frame overflow"))?;
-    let mut writer = ValueStreamWriter::new(sink, ctx.memory, &mut *ctx.io, total, || {
-        (ctx.cancelled.borrow_mut())()
+    let mut writer = ValueStreamWriter::new(sink, ctx.0.memory, &mut *ctx.0.io, total, || {
+        (ctx.0.cancelled.borrow_mut())()
     })?;
     let writing = (|| {
         writer.write_all(&[0x83])?;
         writer.write_all(&meta_header)?;
         canonical(
-            ctx.memory,
-            &mut ctx.work,
-            &ctx.cancelled,
+            ctx.0.memory,
+            &mut ctx.0.work,
+            &ctx.0.cancelled,
             &meta,
             &mut writer,
         )?;
@@ -160,9 +161,9 @@ fn page<W: ValueNodeWriter, C: FnMut() -> bool>(
         for (slot, row) in meta.rows.iter().enumerate() {
             let mut hash = Hashing::new(Some(&mut writer));
             canonical(
-                ctx.memory,
-                &mut ctx.work,
-                &ctx.cancelled,
+                ctx.0.memory,
+                &mut ctx.0.work,
+                &ctx.0.cancelled,
                 &input.record(start + slot)?,
                 &mut hash,
             )?;
@@ -186,12 +187,12 @@ pub(super) fn state_read<M: MerkleNodeReader, C: FnMut() -> bool>(
     const BYTES: u64 =
         NODES * oasis7_formal_protocol::incremental_state::STATE_MAX_PAGE_BYTES as u64;
     ctx.check()?;
-    ctx.io.nodes_remaining = ctx
+    ctx.0.io.nodes_remaining = ctx
         .io
         .nodes_remaining
         .checked_sub(NODES)
         .ok_or(ValueTreeError::ResourceLimited("control state nodes"))?;
-    ctx.io.read_bytes_remaining = ctx
+    ctx.0.io.read_bytes_remaining = ctx
         .io
         .read_bytes_remaining
         .checked_sub(BYTES)
@@ -210,10 +211,10 @@ fn capture<M: MerkleNodeReader, R: ValueNodeReader, W: ValueNodeWriter, C: FnMut
     // The contribution owns even the context's entry/final cancellation checks.
     txn.contribute(|txn| {
         ctx.run(|ctx| {
-            if !txn.uses_budget(ctx.memory) {
+            if !txn.uses_budget(ctx.0.memory) {
                 return Err(ControlPageError::Invalid("capture pool"));
             }
-            let _phase = ctx.memory.reserve(PHASE_BYTES, MemoryClass::Ordinary)?;
+            let _phase = ctx.0.memory.reserve(PHASE_BYTES, MemoryClass::Ordinary)?;
             ctx.operation()?;
             let family = input.family();
             let namespace = family.namespace();

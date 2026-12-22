@@ -3,7 +3,7 @@ use super::*;
 #[path = "session_delegation_commitment.rs"]
 mod commitment;
 use crate::control_page_cbor::{ControlPageContext, ControlPageError};
-pub(crate) use commitment::{SessionRegistryCommitment, prepare_registry_commitment};
+pub use commitment::{SessionRegistryCommitment, prepare_registry_commitment};
 #[path = "session_delegation_install.rs"]
 mod install;
 pub use install::{

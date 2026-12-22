@@ -487,10 +487,12 @@ impl IdentityService {
                 )
                 .is_ok_and(|epoch| epoch.0 == self.config.rp.identity_instance_epoch)
         });
+        let formal = ready && entry.is_some_and(|e| e.formal_verifier.is_some());
         Ok(json!({"api_version":2,"ok":true,"schema_revision":1,
             "identity":{"service_id":self.config.namespace.identity_service_id,"environment_id":self.config.namespace.environment_id,"instance_epoch":self.config.rp.identity_instance_epoch.to_string()},
             "world":entry.map(|e|&e.trust.world),"world_service_public_key":entry.map(|e|&e.trust.service_public_key),
-            "phase_capabilities":{"machine_registration":self.config.open_registration_machine_entry_parity(),
+            "phase_capabilities":{"formal_participant_lookup":formal,"formal_owner_view":formal,
+                "machine_registration":self.config.open_registration_machine_entry_parity(),
                 "participant_registration":ready&&view["available"]==true,"participant_recovery":ready,
                 "owner_control":ready&&entry.is_some_and(|e|e.owner_control_enabled),
                 "executor_control":ready&&entry.is_some_and(|e|e.executor_control_enabled),"complete_cold_entry":false},
@@ -614,7 +616,30 @@ impl IdentityService {
                         &request,
                     );
                 }
-                return entry.forward_owner_view(&request);
+                if entry.formal_verifier.is_some() {
+                    return self.formal_owner_view(sid, &account.account_id, &request);
+                }
+                // A removed verifier cannot downgrade an existing formal World.
+                self.store
+                    .transaction(|tx| entry.require_legacy_policy(tx))?;
+                let reply = entry.forward_owner_view(&request)?;
+                self.store.transaction(|tx| {
+                    entry.require_legacy_policy(tx)?;
+                    let token = session_key(
+                        &self.config.session_key,
+                        sid.ok_or_else(|| reject("session_expired"))?,
+                    );
+                    let epoch = self.config.rp.identity_instance_epoch;
+                    if valid_session(tx, &token, epoch, super::now_ms())?
+                        .0
+                        .account_id
+                        != account.account_id
+                    {
+                        return Err(reject("session_expired"));
+                    }
+                    Ok(())
+                })?;
+                return Ok(reply);
             }
             if path != "/participant/authorize" {
                 let bytes = serde_json::to_vec(payload).map_err(|_| reject("invalid_request"))?;
@@ -642,6 +667,11 @@ impl IdentityService {
                     })?;
                     return entry.forward(SUBMIT_PATH, &request);
                 }
+                if entry.formal_verifier.is_some() {
+                    return self.formal_registration_lookup(sid, &account.account_id, payload);
+                }
+                self.store
+                    .transaction(|tx| entry.require_legacy_policy(tx))?;
                 let request: AuthenticatedLookup =
                     parse_request(&bytes).map_err(|_| reject("invalid_request"))?;
                 let WorldServicePayloadV1::GameParticipantRegister { owner, .. } =
@@ -666,7 +696,10 @@ impl IdentityService {
                     )
                     .map(|_| ())
                 })?;
-                return entry.forward(LOOKUP_PATH, &request);
+                let reply = entry.forward(LOOKUP_PATH, &request)?;
+                self.store
+                    .transaction(|tx| entry.require_legacy_policy(tx))?;
+                return Ok(reply);
             }
             let (owner, applicant) = reservation::parse_authorization(payload)?;
             let r = &owner.request;
@@ -817,7 +850,7 @@ impl IdentityService {
             )
             .map_err(|_| reject("participant_unavailable"))?;
             Ok(
-                json!({"api_version":2,"ok":true,"phase":"participant_authorized","state":"pending","new_registration_enabled":p["enabled"],"admission":signed,"next_action":"query_original_participant_request"}),
+                json!({"api_version":2,"ok":true,"phase":"participant_authorized","state":"pending","new_registration_enabled":p["enabled"],"admission":signed,"participant_formal_anchor":policy.publication().map(|p|&p.anchor),"next_action":"query_original_participant_request"}),
             )
         })();
         Some(result.and_then(|reply| {

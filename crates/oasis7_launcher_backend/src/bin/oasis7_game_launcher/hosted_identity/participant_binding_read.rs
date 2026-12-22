@@ -138,6 +138,9 @@ impl IdentityService {
                 "account_id":account,"identity_namespace":namespace,"world":world,
                 "state":state,"can_create_owner":false,"next_action":next
             });
+            if let Some(publication) = policy.publication() {
+                reply["participant_formal_publication"] = json!(publication);
+            }
             // A generation is only a challenge. The browser must obtain a
             // reservation before it may create an Owner.
             if exclusive

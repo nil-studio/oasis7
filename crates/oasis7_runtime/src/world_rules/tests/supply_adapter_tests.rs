@@ -172,7 +172,10 @@ pub fn registered_fixture() -> WorldState {
         if let DomainEvent::WorldRuleCommitted { world_binding, .. } = &mut wrong {
             *world_binding = Some("wrong-world".into());
         }
-        assert!(PreparedWorldRule::prepare(&state, &wrong, 10).is_err());
+        assert_supply_adapter_err(
+            &PreparedWorldRule::prepare(&state, &wrong, 10),
+            "PreparedWorldRule::prepare(&state, &wrong, 10)",
+        );
         apply(
             &mut state,
             &bound_event(actor, &format!("source-{actor}"), source),
@@ -186,13 +189,13 @@ pub fn registered_fixture() -> WorldState {
             registration,
         });
         approve(&mut state, actor, &format!("consume-{actor}"), &consume);
-        assert!(
-            PreparedWorldRule::prepare(
+        assert_supply_adapter_err(
+            &PreparedWorldRule::prepare(
                 &state,
                 &event(actor, &format!("consume-{actor}"), consume.clone()),
-                609
-            )
-            .is_err()
+                609,
+            ),
+            "PreparedWorldRule::prepare( &state, &event(actor, &format!(\"consume-...",
         );
         apply(
             &mut state,
@@ -209,9 +212,9 @@ fn authority_minimum_service_producer_canonical_observation_and_local_restricted
         let c = command(C::Observe {
             region_id: "region".into(),
         });
-        assert!(
-            PreparedWorldRule::prepare(&state, &event("owner", "client-observe", c.clone()), tick)
-                .is_err()
+        assert_supply_adapter_err(
+            &PreparedWorldRule::prepare(&state, &event("owner", "client-observe", c.clone()), tick),
+            "PreparedWorldRule::prepare(&state, &event(\"owner\", \"client-observe...",
         );
         let mut observation = event("owner", &format!("observation-{tick}"), c);
         if let DomainEvent::WorldRuleCommitted { action_id, .. } = &mut observation {
@@ -263,9 +266,9 @@ fn authority_minimum_service_producer_canonical_observation_and_local_restricted
     });
     approve(&mut state, "owner", "forged-proof", &counterfeit);
     let unchanged = state.clone();
-    assert!(
-        PreparedWorldRule::prepare(&state, &event("owner", "forged-proof", counterfeit), 840)
-            .is_err()
+    assert_supply_adapter_err(
+        &PreparedWorldRule::prepare(&state, &event("owner", "forged-proof", counterfeit), 840),
+        "PreparedWorldRule::prepare(&state, &event(\"owner\", \"forged-proof\"...",
     );
     assert_eq!(state, unchanged);
     let c = command(C::PublishEvidence {
@@ -344,7 +347,10 @@ fn authority_minimum_service_producer_canonical_observation_and_local_restricted
         .get_mut("primary")
         .unwrap()
         .location_id = "south".into();
-    assert!(PreparedWorldRule::prepare(&drifted, &delivery, 900).is_err());
+    assert_supply_adapter_err(
+        &PreparedWorldRule::prepare(&drifted, &delivery, 900),
+        "PreparedWorldRule::prepare(&drifted, &delivery, 900)",
+    );
     apply(&mut state, &delivery, 900);
     apply(&mut state, &delivery, 901);
     assert_eq!(
@@ -511,10 +517,9 @@ fn authority_minimum_service_producer_canonical_observation_and_local_restricted
         .unwrap();
     let mut moved_raw = supply_test_world(state.clone(), "another-world");
     let before_moved_raw = moved_raw.snapshot();
-    assert!(
-        moved_raw
-            .append_event_for_test(crate::WorldEventBody::Domain(start.clone()), None)
-            .is_err()
+    assert_supply_adapter_err(
+        &moved_raw.append_event_for_test(crate::WorldEventBody::Domain(start.clone()), None),
+        "moved_raw .append_event_for_test(crate::WorldEventBody::Domain(start....",
     );
     assert_eq!(moved_raw.snapshot(), before_moved_raw);
     let projected = {
@@ -530,7 +535,10 @@ fn authority_minimum_service_producer_canonical_observation_and_local_restricted
     direct.route_domain_event(&start);
     assert_eq!(projected, serde_json::to_value(&direct).unwrap());
     let before_duplicate = direct.clone();
-    assert!(direct.apply_domain_event(&start, 960).is_err());
+    assert_supply_adapter_err(
+        &direct.apply_domain_event(&start, 960),
+        "direct.apply_domain_event(&start, 960)",
+    );
     assert_eq!(direct, before_duplicate);
     let job = world
         .state()
@@ -574,10 +582,9 @@ fn authority_minimum_service_producer_canonical_observation_and_local_restricted
             })
             .unwrap();
     let before_moved_completion = moved_wip.snapshot();
-    assert!(
-        moved_wip
-            .append_event_for_test(crate::WorldEventBody::Domain(completion), None)
-            .is_err()
+    assert_supply_adapter_err(
+        &moved_wip.append_event_for_test(crate::WorldEventBody::Domain(completion), None),
+        "moved_wip .append_event_for_test(crate::WorldEventBody::Domain(comple...",
     );
     assert_eq!(moved_wip.snapshot(), before_moved_completion);
     assert_eq!(
@@ -848,5 +855,21 @@ pub fn starter_minimum(world: &mut World, actor: &str) -> Action {
                 certificate: certificate(&world.state, &keys, hash, now),
             },
         },
+    }
+}
+
+fn assert_supply_adapter_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

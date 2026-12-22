@@ -34,6 +34,46 @@ fn handed_over() -> (World, ControlIntentV1, String) {
 }
 
 #[test]
+fn account_lookup_uses_the_bound_agent_and_rechecks_current_authority() {
+    let (mut world, intent) = registered();
+    let key = &intent.account_key;
+    let receipt = world.capability_revocation_state().participants.bindings[key].clone();
+    let agent = &receipt.agent_id;
+    let owner = world.current_registered_participant_owner(key).unwrap();
+    let canonical = world.current_agent_owner(agent).unwrap();
+    assert_eq!(owner.player_id, canonical.player_id);
+    assert_eq!(owner.public_key, canonical.public_key);
+    assert_eq!(owner.generation, canonical.generation);
+    assert_eq!(owner.primary_agent_id, *agent);
+    assert!(world.current_registered_participant_owner(agent).is_none());
+
+    // An imported binding cannot rely on the normal Agent ID convention.
+    // Change only the registry selector for this lookup-level test.
+    let registry = &mut world.capability_revocation_state.participants;
+    let mut imported = registry.bindings.remove(key).unwrap();
+    imported.imported = true;
+    registry.bindings.insert("migrated".into(), imported);
+    assert!(world.current_registered_participant_owner(key).is_none());
+    let migrated = world
+        .current_registered_participant_owner("migrated")
+        .unwrap();
+    assert_eq!(migrated.primary_agent_id, *agent);
+    assert_eq!(migrated.public_key, owner.public_key);
+
+    world
+        .capability_revocation_state
+        .agent_identities
+        .get_mut(agent)
+        .unwrap()
+        .generation += 1;
+    assert!(
+        world
+            .current_registered_participant_owner("migrated")
+            .is_none()
+    );
+}
+
+#[test]
 fn revocation_does_not_restore_old_writes_or_turn_a_retry_into_a_lease() {
     let (mut world, intent, agent) = handed_over();
     assert_eq!(check_unversioned_agent(&world, &agent), Err(STALE_CONTROL));

@@ -111,7 +111,7 @@ Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6；跨层要求按[追踪
 
 ## 4. PR 与合入
 
-PR 标题和完整 commit message 使用英文（由 `scripts/check-pr-boundaries.sh` 校验，自动豁免 `Co-authored-by:` / `Signed-off-by:` 等署名 trailer）。
+PR 标题和完整 commit message 使用英文（由 `scripts/check-pr-boundaries.sh` 校验，自动豁免 `Co-authored-by:` / `Signed-off-by:` 等署名 trailer）；非自动依赖更新机器人（如 Dependabot / Renovate）创建的 PR 标题统一携带与正文 `Slice-Type` 一致的 `[Slice: <Slice-Type>]` 标签（如 `<type>(<scope>): [Slice: <Slice-Type>] <summary>` 或 `[Slice: <Slice-Type>] <summary>`），保持 `git log --oneline` 与三层审计口径一致。
 
 <a id="pr-description"></a>
 ### 4.1 PR 描述
@@ -139,7 +139,7 @@ CI 等待强制统一单次调用[静默等待器](../../scripts/design.md)（`p
 
 ## 5. 交付、状态与清理
 
-按约定交付终点报告：分析/方案/可评审 PR 注明代码是否已合入；代码交付须确认真实 merge 状态与合入提交；含部署/迁移/真实环境验收或多 PR 整体目标的请求须全量完成后方宣称完成。协调多交付项的父 Issue 须待全部义务满足后关闭。
+按约定交付终点报告：分析/方案/可评审 PR 注明代码是否已合入；代码交付须确认真实 merge 状态与合入提交；含部署/迁移/真实环境验收或多 PR 整体目标的请求须全量完成后方宣称完成。协调多交付项的父 Issue 须待全部义务满足后关闭；承载已声明 `O7-REQ-*` 的 Epic 或末棒业务切片关单收口时，若代码切片未同步回写关联 `.prd.md` 状态卡，须按[三层度量与签收对账](delivery-governance-and-hygiene.prd.md#req-gov-trace-002)核对未回写叶卡与待签收候选，以独立收尾 `[Slice: Docs]` PR 刷新已交付子范围、拆包后路径与核对基线 SHA（满足终验条件时推进状态枚举）。
 
 任务验收且 PR 实际合入后，删除本任务本地验收输出（临时日志、截图、fixture、运行目录、回执）及分支备份（无论位于工作树内外，不得迁移/压缩代替删除）。一次性工作区确认根 `target/` 全部可重建后可显式传 `--allow-cargo-target` 清理；固定开发 worktree 的本地 `target/` 可跨串行任务复用并按需回收；禁递归删全局 Cargo/`sccache` 缓存。清理前核准仓库、路径、分支、预期提交与占用，不删 `main`、不强删绕过检查。
 

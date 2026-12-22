@@ -67,6 +67,26 @@ fn finish(store: &OwnerControlStore, operation: &str) -> Result<(), String> {
 fn stopped(stage: &str, operation: &str, state: &str, next: &str) -> Value {
     json!({"stage":stage,"operation_id":operation,"state":state,"next_action":next})
 }
+pub(super) fn starter_blocked_stop(operation: &str, eligibility: &Value) -> Value {
+    let mut stop = stopped(
+        STAGES[3],
+        operation,
+        "blocked",
+        "inspect_canonical_starter_eligibility",
+    );
+    if let Some(obj) = stop.as_object_mut() {
+        if let Some(blocker) = eligibility["eligibility"]["blocker"].as_str() {
+            obj.insert("blocker".into(), Value::String(blocker.to_owned()));
+        } else if !eligibility["eligibility"]["blocker"].is_null() {
+            obj.insert(
+                "blocker".into(),
+                eligibility["eligibility"]["blocker"].clone(),
+            );
+        }
+        obj.insert("eligibility".into(), eligibility["eligibility"].clone());
+    }
+    stop
+}
 fn ensure_current_task(
     plan: &ColdEntryPlan,
     task: &GameTaskControlV1,
@@ -234,12 +254,7 @@ pub(crate) fn execute_with_starter_override(
                         }
                     }
                     _ => {
-                        return Ok(stopped(
-                            STAGES[3],
-                            &ops[3],
-                            "blocked",
-                            "inspect_canonical_starter_eligibility",
-                        ));
+                        return Ok(starter_blocked_stop(&ops[3], &eligibility));
                     }
                 }
             }

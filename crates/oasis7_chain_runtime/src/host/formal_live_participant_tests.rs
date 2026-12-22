@@ -27,8 +27,8 @@ fn namespace(generation: u64) -> GameIdentityNamespaceV1 {
     }
 }
 
-fn register(world: &mut World, id: &WorldIdentity) {
-    let request = GameParticipantRegisterV1 {
+fn original(id: &WorldIdentity) -> GameParticipantRegisterV1 {
+    GameParticipantRegisterV1 {
         api_rev: 1,
         client_operation_id: "register-existing".into(),
         identity_namespace: namespace(1),
@@ -37,7 +37,11 @@ fn register(world: &mut World, id: &WorldIdentity) {
         genesis_digest: id.genesis_digest.clone(),
         owner_public_key: fixtures::public(72),
         owner_key_version: DecimalU64(1),
-    };
+    }
+}
+
+fn register(world: &mut World, id: &WorldIdentity) {
+    let request = original(id);
     let tick = world.state().time;
     let grant = GameParticipantAdmissionV1 {
         api_rev: 1,
@@ -347,3 +351,6 @@ fn a_pinned_world_reader_does_not_block_publication_or_restore_a_retired_cut() {
 
 #[path = "formal_live_participant_issuer_tests.rs"]
 mod qualification;
+
+#[path = "formal_live_participant_owner_tests.rs"]
+mod owner_reads;

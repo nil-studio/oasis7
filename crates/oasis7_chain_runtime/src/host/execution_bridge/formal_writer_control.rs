@@ -4,7 +4,15 @@
 use super::*;
 use oasis7_runtime::{
     CapabilityAuthorizationEvent, WorldEvent, WorldEventBody,
-    service_admission::participant_handover::transaction::journal::DetachedControlJournal,
+    service_admission::participant_handover::transaction::{
+        ControlJournalPosition, journal::DetachedControlJournal,
+    },
+};
+
+use oasis7_world_state::service_admission::participant_control::{
+    ControlOutcomeV1,
+    proof::ControlProofV1,
+    transaction::{MAX_OPERATIONS, check_proof_size},
 };
 
 #[cfg(test)]
@@ -131,29 +139,113 @@ pub(super) fn terminal(
     })
 }
 
-/// Rebuild the private control-only suffix from the exact qualified file.
-/// The caller supplies a trusted World and *both* independently verified
-/// cuts. No filesystem scan, local digest or submitted proof sets authority.
-/// This currently handles one contiguous, unpruned segment at a frozen tick.
-/// It never produces a live writer or transfers the reconstructed World.
-// dark: #10349. Expose offline reconciliation before enabling live recovery.
+/// A private audit result, not a credential. Never send the journal or
+/// authorization roots to a caller on the strength of this lookup alone.
+// dark: #10349. Control commands still need the production write fences.
 #[allow(dead_code)]
-pub(crate) fn recover(
-    root: &Path,
-    before: &World,
-    origin: &VerifiedFormalReadAnchorV1,
-    committed: &VerifiedFormalCommitV1,
-) -> Result<DetachedControlJournal, String> {
-    let parent = origin.head();
-    let record = committed.record();
-    let prior = parent.record();
-    if record.kind != FormalRecordKindV1::Execution
-        || record.world != prior.world
-        || record.parent_record_id != parent.head().record_id
-        || prior.position.checked_add(1) != Some(record.position)
-        || record.before_state_root != prior.after_state_root
+pub(crate) struct ControlReceipt {
+    pub(crate) commit: FormalHeadRefV1,
+    pub(crate) position: ControlJournalPosition,
+    pub(crate) outcome: ControlOutcomeV1,
+}
+
+struct RecoveredControls {
+    run: DetachedControlJournal,
+    cuts: Vec<FormalHeadRefV1>,
+    terminal_digest: String,
+}
+
+impl RecoveredControls {
+    fn receipt(&self, command: &ControlProofV1, expected: &str) -> Result<ControlReceipt, String> {
+        if self.terminal_digest != expected {
+            return Err("participant terminal proof changed".into());
+        }
+        let (index, outcome) = self.run.original_in_segment(command)?;
+        Ok(ControlReceipt {
+            commit: self.cuts[index].clone(),
+            position: self.run.positions()[index].clone(),
+            outcome,
+        })
+    }
+}
+
+/// Only commitments retained from a private execution. No proof material,
+/// live World, signing capability, controller or tentative outcome escapes.
+// dark: #10349. Bind these commitments to the formal action adapter next.
+#[allow(dead_code)]
+pub(crate) struct ControlPreview {
+    pub(crate) parent: FormalHeadRefV1,
+    pub(crate) journal_root: String,
+    pub(crate) event_root: String,
+    pub(crate) after_state_root: String,
+}
+
+impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R> {
+    /// Rehearse grant, handover and revocation on this writer's own World.
+    /// This never freezes a decision, reserves a position or creates a file.
+    /// Actual publication still requires authenticated consensus input.
+    // dark: #10349. The current live executor refuses all control writes.
+    #[allow(dead_code)]
+    pub(crate) fn preview_control_commands(
+        &mut self,
+        commands: &[ControlProofV1],
+    ) -> Result<ControlPreview, String> {
+        if self.poisoned || self.pending.is_some() || self.recovery.is_some() {
+            return Err("formal writer unavailable for new control command".into());
+        }
+        if !(1..=MAX_OPERATIONS).contains(&commands.len()) {
+            return Err("participant control command count outside bound".into());
+        }
+        for command in commands {
+            check_proof_size(command)?;
+        }
+        check_parent(&self.world, self.anchor.head().record())?;
+        let run = DetachedControlJournal::stage(&self.world, commands)?;
+        let suffix = run
+            .journal()
+            .events
+            .strip_prefix(self.world.journal().events.as_slice())
+            .ok_or("participant control preview lost predecessor")?;
+        if suffix.len() != commands.len() {
+            return Err("participant control preview event count".into());
+        }
+        Ok(ControlPreview {
+            parent: self.anchor.head().head(),
+            journal_root: blake3_hex(&super::super::journal_to_cbor(run.journal())?),
+            event_root: blake3_hex(&to_cbor(suffix)?),
+            after_state_root: run.after_state_root()?,
+        })
+    }
+
+    /// Only the locked writer chooses the directory, terminal cut, and exact
+    /// proof identity. No saved candidate, missing publication or uncertain
+    /// resume can release a receipt. A caller must still authorize disclosure.
+    // dark: #10349. Internal reconciliation before enabling a public route.
+    #[allow(dead_code)]
+    pub(crate) fn participant_control_receipt(
+        &self,
+        before: &World,
+        origin: &VerifiedFormalReadAnchorV1,
+        command: &ControlProofV1,
+    ) -> Result<ControlReceipt, String> {
+        if self.poisoned {
+            return Err("OutcomeUnknown: reopen before participant control lookup".into());
+        }
+        check_proof_size(command)?;
+        let digest = self
+            .qualified_digest
+            .as_deref()
+            .ok_or("participant publication unavailable")?;
+        let verified = recover(&self.root, before, origin, self.anchor.head())?;
+        verified.receipt(command, digest)
+    }
+}
+
+fn check_parent(before: &World, prior: &CanonicalRecordV1) -> Result<(), String> {
+    if prior.handoff.is_some()
+        || prior.durable_set_transition_digest.is_some()
         || blake3_hex(&super::super::snapshot_to_cbor(&before.snapshot())?)
-            != record.before_state_root
+            != prior.after_state_root
         || prior.artifact_roots.get(&ArtifactRole::Journal)
             != Some(&blake3_hex(&super::super::journal_to_cbor(
                 before.journal(),
@@ -161,21 +253,82 @@ pub(crate) fn recover(
     {
         return Err("participant control recovery predecessor mismatch".into());
     }
-    let (candidate, proof) = read_published_candidate_at(root, record.position)?
-        .ok_or("participant control publication missing")?;
-    let verified = verify_formal_qualified(&proof, origin.authority(), Some(parent), None)
-        .map_err(|e| e.to_string())?;
-    if verified.head() != committed.head()
-        || verified.finalizing_authority_id() != committed.finalizing_authority_id()
-        || candidate.candidate.record != *record
-        || candidate.candidate.writer_signature_hex != proof.decision.writer_signature_hex
-        || candidate.frozen != proof.decision.frozen
-        || candidate.branch != proof.decision.branch
-    {
-        return Err("participant control publication not anchored".into());
+    Ok(())
+}
+
+/// Follow contiguous qualified publications, never a local head or file
+/// listing. Intermediate checkpoints come only from verified predecessor
+/// links. No prefix result escapes if the independently pinned end differs.
+fn recover(
+    root: &Path,
+    before: &World,
+    origin: &VerifiedFormalReadAnchorV1,
+    committed: &VerifiedFormalCommitV1,
+) -> Result<RecoveredControls, String> {
+    let prior = origin.head().record();
+    let end = committed.record().position;
+    let count = end
+        .checked_sub(prior.position)
+        .ok_or("participant control cut reversed")?;
+    if !(1..=MAX_OPERATIONS as u64).contains(&count) || committed.record().world != prior.world {
+        return Err("participant control cut outside bound".into());
     }
-    // Authenticate the journal object against the independently qualified
-    // root before decoding. No other cached object enters detached execution.
+    check_parent(before, prior)?;
+    let mut parent = origin.head().clone();
+    let mut run: Option<DetachedControlJournal> = None;
+    let mut cuts = Vec::new();
+    for position in (prior.position + 1)..=end {
+        let (candidate, proof) = read_published_candidate_at(root, position)?
+            .ok_or("participant control publication missing")?;
+        let verified = verify_formal_qualified(&proof, origin.authority(), Some(&parent), None)
+            .map_err(|e| e.to_string())?;
+        let record = verified.record();
+        if record.kind != FormalRecordKindV1::Execution
+            || record.position != position
+            || record.world != prior.world
+            || record.parent_record_id != parent.head().record_id
+            || record.before_state_root != parent.record().after_state_root
+            || record.handoff.is_some()
+            || record.durable_set_transition_digest.is_some()
+            || candidate.candidate.record != *record
+            || candidate.candidate.writer_signature_hex != proof.decision.writer_signature_hex
+            || candidate.frozen != proof.decision.frozen
+            || candidate.branch != proof.decision.branch
+        {
+            return Err("participant control publication not anchored".into());
+        }
+        let previous = run
+            .as_ref()
+            .map_or(before.journal(), DetachedControlJournal::journal);
+        let journal = checked_journal(&candidate, record, previous)?;
+        let next = match run {
+            None => DetachedControlJournal::recover(before, &journal, &record.after_state_root)?,
+            Some(run) => run.recover_next(&journal, &record.after_state_root)?,
+        };
+        cuts.resize(next.positions().len(), verified.head());
+        if position == end {
+            if verified.head() != committed.head()
+                || verified.finalizing_authority_id() != committed.finalizing_authority_id()
+            {
+                return Err("participant terminal cut differs from qualified head".into());
+            }
+            return Ok(RecoveredControls {
+                run: next,
+                cuts,
+                terminal_digest: proof_digest(&proof)?,
+            });
+        }
+        parent = verified;
+        run = Some(next);
+    }
+    Err("participant control history empty".into())
+}
+
+fn checked_journal(
+    candidate: &FormalCandidateMaterialV1,
+    record: &CanonicalRecordV1,
+    previous: &Journal,
+) -> Result<Journal, String> {
     let reference = record
         .artifact_roots
         .get(&ArtifactRole::Journal)
@@ -189,12 +342,13 @@ pub(crate) fn recover(
     let journal = oasis7_world_state::codec::journal_from_cbor(bytes).map_err(|e| e.to_string())?;
     let suffix = journal
         .events
-        .strip_prefix(before.journal().events.as_slice())
+        .strip_prefix(previous.events.as_slice())
         .ok_or("participant control journal prefix missing")?;
-    if blake3_hex(&to_cbor(suffix)?) != record.event_root
+    if !(1..=MAX_OPERATIONS).contains(&suffix.len())
+        || blake3_hex(&to_cbor(suffix)?) != record.event_root
         || super::super::journal_to_cbor(&journal)? != bytes
     {
         return Err("participant control journal event root mismatch".into());
     }
-    DetachedControlJournal::recover(before, &journal, &record.after_state_root)
+    Ok(journal)
 }

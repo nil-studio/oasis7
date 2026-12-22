@@ -21,9 +21,9 @@ pub(super) fn fresh<'a, C: FnMut() -> bool>(
 ) -> Result<Part<'a>> {
     let mut count = Hashing::new(None);
     canonical(
-        ctx.memory,
-        &mut ctx.work,
-        &ctx.cancelled,
+        ctx.0.memory,
+        &mut ctx.0.work,
+        &ctx.0.cancelled,
         &record,
         &mut count,
     )?;
@@ -101,7 +101,7 @@ pub(super) fn store<R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>(
                         .ok_or_else(|| bad("queue read bound"))?,
                 )
                 .ok_or_else(|| bad("queue read bytes overflow"))?;
-            let work = ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?;
+            let work = ctx.0.work.as_mut().ok_or(ControlPageError::Poisoned)?;
             work.bytes_remaining = work
                 .bytes_remaining
                 .checked_sub(p.len)
@@ -112,17 +112,17 @@ pub(super) fn store<R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>(
                 .ok_or(ValueTreeError::ResourceLimited("queue raw work visits"))?;
         }
     }
-    ctx.io.nodes_remaining = ctx
+    ctx.0.io.nodes_remaining = ctx
         .io
         .nodes_remaining
         .checked_sub(nodes)
         .ok_or(ValueTreeError::ResourceLimited("queue copy nodes"))?;
-    ctx.io.read_bytes_remaining = ctx
+    ctx.0.io.read_bytes_remaining = ctx
         .io
         .read_bytes_remaining
         .checked_sub(bytes)
         .ok_or(ValueTreeError::ResourceLimited("queue copy bytes"))?;
-    ctx.io.write_bytes_remaining = ctx
+    ctx.0.io.write_bytes_remaining = ctx
         .io
         .write_bytes_remaining
         .checked_sub(output)
@@ -133,7 +133,13 @@ pub(super) fn store<R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>(
         write_bytes_remaining: output,
     };
     let mut count = Hashing::new(None);
-    let len = canonical(ctx.memory, &mut ctx.work, &ctx.cancelled, &m, &mut count)?;
+    let len = canonical(
+        ctx.0.memory,
+        &mut ctx.0.work,
+        &ctx.0.cancelled,
+        &m,
+        &mut count,
+    )?;
     if len > META_MAX as u64 {
         return Err(bad("queue metadata writer bound"));
     }
@@ -145,10 +151,10 @@ pub(super) fn store<R: ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>(
         .and_then(|n| n.checked_add(body.len() as u64))
         .and_then(|n| n.checked_add(m.payload_len))
         .ok_or_else(|| bad("queue page length overflow"))?;
-    let memory = ctx.memory;
-    let cancelled = &ctx.cancelled;
-    let work = &mut ctx.work;
-    let mut output = ValueStreamWriter::new(sink, memory, &mut *ctx.io, total, || {
+    let memory = ctx.0.memory;
+    let cancelled = &ctx.0.cancelled;
+    let work = &mut ctx.0.work;
+    let mut output = ValueStreamWriter::new(sink, memory, &mut *ctx.0.io, total, || {
         (cancelled.borrow_mut())()
     })?;
     let result = (|| -> Result<()> {

@@ -81,11 +81,11 @@ fn typed_map_decode_bounds_its_work_and_keeps_the_full_canonical_check() {
     let decoded = ctx
         .run(|ctx| {
             qualify_allocations()?;
-            let cancelled = &ctx.cancelled;
+            let cancelled = &ctx.0.cancelled;
             decode_budgeted_cbor_root(
                 &bytes,
-                ctx.memory,
-                ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?,
+                ctx.0.memory,
+                ctx.0.work.as_mut().ok_or(ControlPageError::Poisoned)?,
                 &mut || (cancelled.borrow_mut())(),
                 4 << 20,
                 build,

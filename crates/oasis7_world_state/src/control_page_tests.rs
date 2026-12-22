@@ -636,3 +636,65 @@ fn cancellation_at_final_success_boundary_still_aborts_the_supplied_transaction(
 
 #[path = "control_page_recovery_and_canonical_tests.rs"]
 mod recovery_and_canonical_tests;
+
+#[test]
+fn protected_budget_preserves_the_last_operation_for_a_real_queue_read() {
+    let pool = MemoryBudget::new(128 << 20, 1 << 20).unwrap();
+    {
+        let pages = Pages::new(&pool);
+        let mut q = io();
+        let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 3, || false).unwrap();
+        let roots = bootstrap_control_queue(
+            &RootSetV1::empty("queue".into(), [9; 32]).unwrap(),
+            ControlQueueInput::Effects(&effects(1, 2)),
+            &pages,
+            &mut pages.clone(),
+            &mut ctx,
+        )
+        .unwrap();
+        let view = SnapshotView::new(Arc::new(roots.clone()), Arc::new(pages)).unwrap();
+        let w = ctx.work.as_ref().unwrap();
+        let mut bound = ControlBudgetFloor {
+            visits: w.visits_remaining - 3,
+            work_bytes: w.bytes_remaining - 4,
+            ordinary_bytes: 4096,
+            nodes: ctx.io.nodes_remaining,
+            read_bytes: ctx.io.read_bytes_remaining,
+            write_bytes: ctx.io.write_bytes_remaining,
+            operations: ctx.operations,
+        };
+        assert_eq!(bound.operations, 1);
+        let before_visits = w.visits_remaining;
+        let before_bytes = w.bytes_remaining;
+        let before_nodes = ctx.io.nodes_remaining;
+        let before_read = ctx.io.read_bytes_remaining;
+        let before_write = ctx.io.write_bytes_remaining;
+        let ((), held) = ctx
+            .with_protected_budget(bound, |v| v.charge_work(3, 4))
+            .unwrap();
+        let after_w = ctx.work.as_ref().unwrap();
+        assert_eq!(after_w.visits_remaining, before_visits - 3);
+        assert_eq!(after_w.bytes_remaining, before_bytes - 4);
+        assert_eq!(ctx.io.nodes_remaining, before_nodes);
+        assert_eq!(ctx.io.read_bytes_remaining, before_read);
+        assert_eq!(ctx.io.write_bytes_remaining, before_write);
+        let family = ControlFamilyV1::PendingEffects;
+        assert_eq!(
+            view.control_queue_info(family, &mut ctx).unwrap().records,
+            1
+        );
+        assert_eq!(ctx.operations, 0);
+        assert!(ctx.io.nodes_remaining < before_nodes);
+        assert!(ctx.io.read_bytes_remaining < before_read);
+        assert!(matches!(
+            view.control_queue_info(family, &mut ctx),
+            Err(ControlPageError::Value(ValueTreeError::ResourceLimited(_))
+                | ControlPageError::Execution(_)
+                | ControlPageError::Invalid(_))
+        ));
+        assert!(ctx.is_poisoned());
+        assert_eq!(held.bytes(), 4096);
+        let _ = &mut bound;
+    }
+    assert_eq!(pool.used(), 0);
+}

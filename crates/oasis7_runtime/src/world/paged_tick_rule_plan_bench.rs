@@ -908,7 +908,7 @@ fn measure_factory_wear_scenario(
     let wall_start = Instant::now();
     for tick_idx in 1..=steady_ticks {
         let capture = host::Capture::for_benchmark();
-        let start_cpu = cpu.as_ref().map(|timer| (timer.now)());
+        let start_cpu = cpu.as_ref().map(|timer| timer.start());
         let t0 = Instant::now();
         let (root, backlog_after) = execute_one_factory_wear_full_tick(
             &owner,
@@ -920,9 +920,7 @@ fn measure_factory_wear_scenario(
         );
         let dt = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
         if let (Some(timer), Some(start)) = (cpu.as_mut(), start_cpu) {
-            timer
-                .samples
-                .push((timer.now)().checked_sub(start).unwrap());
+            timer.finish(start);
         }
         samples_ns.push(dt.max(1));
         if let Some(capture) = capture {

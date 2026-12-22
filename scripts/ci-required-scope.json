@@ -215,6 +215,7 @@
       "oasis7_formal_protocol",
       "oasis7_runtime",
       "oasis7_world_state",
+      "oasis7_world_state_control",
       "oasis7_world_incremental",
       "oasis7_world_projection",
       "oasis7_world_service",
@@ -329,7 +330,7 @@
       "source": "crates/oasis7_game_client/src/dev_test_service_cli.rs",
       "entry": "run",
       "callers": {
-        "crates/oasis7_game_client/src/commands.rs": "d0d88f740aab860086b957b04bae0d9f7e2afc11bc83da9e7a4d4c54fef72bb4",
+        "crates/oasis7_game_client/src/commands.rs": "512132980331eab2f9c63a44695c62a5f0d835a4bdb1b4e10ccef6d8e8152a57",
         "crates/oasis7_game_client/src/bin/oasis7_game_client.rs": "f0e672b7b81c4b6259ce3c6286ec2345558b9f7c3b5e1c87e4dd26cc2ed87587"
       },
       "tests": [
@@ -576,8 +577,7 @@
       "features": [],
       "cases": [
         "codec::tests::json_path_wrappers_preserve_atomic_replacement_file_bytes_and_errors",
-        "codec::tests::concrete_hashes_and_non_atomic_writer_preserve_existing_semantics",
-        "cognition_receipt_binding::tests::receipt_binding_rejects_every_parent_authority_axis_change"
+        "codec::tests::concrete_hashes_and_non_atomic_writer_preserve_existing_semantics"
       ]
     },
     "simulator-lib": {
@@ -656,6 +656,16 @@
         "executable_image::replacement_tests::expectations::platform_report_rejects_empty_output",
         "executable_image::replacement_tests::expectations::platform_report_accepts_the_platform_result",
         "executable_image::replacement_tests::expectations::report_matches_whole_lines_without_accepting_a_digest_prefix"
+      ]
+    },
+    "world-state-control-lib": {
+      "package": "oasis7_world_state_control",
+      "target_kind": "lib",
+      "target_name": "oasis7_world_state_control",
+      "default_features": false,
+      "features": [],
+      "cases": [
+        "cognition_receipt_binding::tests::receipt_binding_rejects_every_parent_authority_axis_change"
       ]
     }
   },
@@ -852,13 +862,16 @@
     },
     {
       "match": [
-        "crates/oasis7_world_state/src/**"
+        "crates/oasis7_world_state/src/**",
+        "crates/oasis7_world_state_control/src/**"
       ],
       "exclude": [
-        "crates/oasis7_world_state/src/bin/**"
+        "crates/oasis7_world_state/src/bin/**",
+        "crates/oasis7_world_state_control/src/bin/**"
       ],
       "targets": [
         "world-state-lib",
+        "world-state-control-lib",
         "runtime-lib",
         "world-reducers"
       ],
@@ -954,6 +967,7 @@
     "oasis7_runtime",
     "oasis7_runtime_host",
     "oasis7_world_state",
+    "oasis7_world_state_control",
     "oasis7_world_incremental",
     "oasis7_world_projection",
     "oasis7_world_service",
@@ -1128,7 +1142,8 @@
         "crates/oasis7_runtime/src/world/authoritative_recovery_generation*.rs",
         "crates/oasis7_runtime/src/world/observer_load*.rs",
         "crates/oasis7_runtime/src/world/snapshot.rs",
-        "crates/oasis7_world_state/src/snapshot*.rs"
+        "crates/oasis7_world_state/src/snapshot*.rs",
+        "crates/oasis7_world_state_control/src/snapshot*.rs"
       ],
       "suites": [
         "runtime-protocol",
@@ -1152,7 +1167,7 @@
         "crates/oasis7_runtime/src/world/formal_tick_consensus*.rs",
         "crates/oasis7_runtime/src/world/formal_execution_tick*.rs",
         "crates/oasis7_runtime/src/world/tick_consensus*.rs",
-        "crates/oasis7_world_state/src/consensus.rs"
+        "crates/oasis7_world_state_control/src/consensus.rs"
       ],
       "suites": [
         "runtime-protocol",
@@ -2577,6 +2592,11 @@
       "package": "oasis7_world_state",
       "script": "crates/oasis7_world_state/build.rs",
       "sha256": "7d74333dcbb4c6df0dee5958d90879f3fbc76f80b747706a493860b974f79d9c"
+    },
+    {
+      "package": "oasis7_world_state_control",
+      "script": "crates/oasis7_world_state_control/build.rs",
+      "sha256": "7d74333dcbb4c6df0dee5958d90879f3fbc76f80b747706a493860b974f79d9c"
     }
   ],
   "package_capabilities_version": 1,
@@ -3053,6 +3073,9 @@
         "universal_v2_anchor": false
       }
     },
+    "oasis7_world_state_control": {
+      "ordinary_package": true
+    },
     "pixel_world_bridge": {
       "ordinary_package": false,
       "support_profile": {
@@ -3118,6 +3141,9 @@
       "oasis7_required"
     ],
     "oasis7_world_state": [
+      "oasis7_required"
+    ],
+    "oasis7_world_state_control": [
       "oasis7_required"
     ],
     "oasis7_world_incremental": [
@@ -3359,6 +3385,9 @@
       "crates/oasis7_world_state/src/**",
       "crates/oasis7_world_state/build.rs",
       "crates/oasis7_world_state/Cargo.toml",
+      "crates/oasis7_world_state_control/src/**",
+      "crates/oasis7_world_state_control/build.rs",
+      "crates/oasis7_world_state_control/Cargo.toml",
       "crates/oasis7_formal_execution/src/**",
       "crates/oasis7_formal_execution/Cargo.toml",
       "crates/oasis7_formal_incremental/src/**",

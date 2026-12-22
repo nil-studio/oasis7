@@ -52,6 +52,9 @@ pub const MAX_WAIT_TICKS: u32 = 16;
 pub const CLI_ONLY_ADMIN_TOOLS: &[&str] = &[
     "self-entry",
     "self-goal",
+    "starter-status",
+    "self-grant",
+    "starter-claim",
     "--self-dir",
     "cold-entry",
     "entry-owner",
@@ -382,7 +385,7 @@ pub fn build_tool_parameter_schema(tool: SharedGameplayToolId) -> Value {
                     "factory": string,
                     "kind": {
                         "type": "string",
-                        "enum": BUILTIN_FACTORY_KIND_IDS
+                        "enum": quotable_factory_kind_ids()
                     }
                 },
                 "required": ["site", "factory", "kind"],
@@ -396,7 +399,7 @@ pub fn build_tool_parameter_schema(tool: SharedGameplayToolId) -> Value {
                     "factory": string,
                     "recipe": {
                         "type": "string",
-                        "enum": BUILTIN_RECIPE_IDS
+                        "enum": quotable_recipe_ids()
                     },
                     "batches": {
                         "type": "integer",
@@ -680,12 +683,12 @@ mod tests {
         let build_schema = build_tool_parameter_schema(SharedGameplayToolId::Build);
         assert_eq!(
             build_schema["properties"]["kind"]["enum"],
-            json!(BUILTIN_FACTORY_KIND_IDS)
+            json!(quotable_factory_kind_ids())
         );
         let schedule_schema = build_tool_parameter_schema(SharedGameplayToolId::Schedule);
         assert_eq!(
             schedule_schema["properties"]["recipe"]["enum"],
-            json!(BUILTIN_RECIPE_IDS)
+            json!(quotable_recipe_ids())
         );
     }
 

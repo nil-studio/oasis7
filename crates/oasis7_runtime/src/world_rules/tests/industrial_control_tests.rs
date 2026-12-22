@@ -158,12 +158,14 @@ fn current_identity_and_native_source_change_after_root_generation_advance() {
         restored_world.current_agent_identity(&target),
         world.current_agent_identity(&target)
     );
-    assert!(
-        world
-            .install_capability_agent_identity(&target, "player", 100)
-            .is_err()
+    assert_industrial_control_err(
+        &world.install_capability_agent_identity(&target, "player", 100),
+        "world .install_capability_agent_identity(&target, \"player\", 100)",
     );
-    assert!(world.install_test_native_delegation_grant(grant).is_err());
+    assert_industrial_control_err(
+        &world.install_test_native_delegation_grant(grant),
+        "world.install_test_native_delegation_grant(grant)",
+    );
     let restored: WorldState =
         serde_json::from_slice(&serde_json::to_vec(world.state()).unwrap()).unwrap();
     assert_eq!(
@@ -184,7 +186,10 @@ fn raw_starter_support_cannot_replace_claim_backed_control() {
         source_treasury_bucket_id: None,
     };
     let before = state.clone();
-    assert!(state.apply_domain_event(&e, 25).is_err());
+    assert_industrial_control_err(
+        &state.apply_domain_event(&e, 25),
+        "state.apply_domain_event(&e, 25)",
+    );
     assert_eq!(state, before);
 }
 #[cfg(feature = "test_tier_full")]
@@ -247,7 +252,10 @@ fn historical_registered_namespace_is_not_reinterpreted_as_manufactured_control(
         agent_id: "industrial:forged".into(),
         pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
     };
-    assert!(state.apply_domain_event(&current, 2).is_err());
+    assert_industrial_control_err(
+        &state.apply_domain_event(&current, 2),
+        "state.apply_domain_event(&current, 2)",
+    );
     assert_eq!(before, serde_json::to_value(&state).unwrap());
 }
 #[cfg(feature = "test_tier_full")]
@@ -372,11 +380,11 @@ fn identical_same_tick_successor_acquisitions_use_persistent_sequence_and_never_
         .agent_claim_acquisition_sequences
         .insert(target.clone(), u64::MAX);
     let original = overflow.clone();
-    assert!(
-        crate::world::agent_claim_economic_publication::PreparedAgentClaimEconomic::prepare(
-            &overflow, &acquire, now
-        )
-        .is_err()
+    assert_industrial_control_err(
+        &crate::world::agent_claim_economic_publication::PreparedAgentClaimEconomic::prepare(
+            &overflow, &acquire, now,
+        ),
+        "crate::world::agent_claim_economic_publication::PreparedAgentClaimEco...",
     );
     assert_eq!(overflow, original);
     world
@@ -392,7 +400,10 @@ fn identical_same_tick_successor_acquisitions_use_persistent_sequence_and_never_
     assert_ne!(first.acquired_event_digest, second.acquired_event_digest);
     assert_eq!(world.state().agent_claim_acquisition_sequences[&target], 3);
     assert!(world.current_agent_identity(&target).unwrap().generation > old_identity.generation);
-    assert!(world.install_test_native_delegation_grant(grant).is_err());
+    assert_industrial_control_err(
+        &world.install_test_native_delegation_grant(grant),
+        "world.install_test_native_delegation_grant(grant)",
+    );
     let restored: WorldState =
         serde_json::from_slice(&serde_json::to_vec(world.state()).unwrap()).unwrap();
     assert_eq!(
@@ -472,10 +483,9 @@ fn manufactured_identity_counter_overflow_rejects_root_rotation_atomically() {
         u64::MAX
     );
     let before = world.snapshot();
-    assert!(
-        world
-            .install_capability_agent_identity("owner", "player", 2)
-            .is_err()
+    assert_industrial_control_err(
+        &world.install_capability_agent_identity("owner", "player", 2),
+        "world .install_capability_agent_identity(\"owner\", \"player\", 2)",
     );
     assert_eq!(world.snapshot(), before);
     // Terminal status may release the claim, but another acquisition cannot
@@ -511,10 +521,9 @@ fn manufactured_identity_counter_overflow_rejects_root_rotation_atomically() {
         })
         .unwrap();
     let before_raw = world.snapshot();
-    assert!(
-        world
-            .append_event_for_test(crate::WorldEventBody::Domain(raw), None)
-            .is_err()
+    assert_industrial_control_err(
+        &world.append_event_for_test(crate::WorldEventBody::Domain(raw), None),
+        "world .append_event_for_test(crate::WorldEventBody::Domain(raw), None)",
     );
     assert_eq!(world.snapshot(), before_raw);
 }
@@ -678,4 +687,20 @@ fn manufactured_checkpoints_compose_multiple_root_rotations_in_one_prepared_batc
         replayed.current_agent_identity(&target),
         world.current_agent_identity(&target)
     );
+}
+
+fn assert_industrial_control_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

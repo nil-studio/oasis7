@@ -63,11 +63,11 @@ fn retention_segments_amortize_metadata_and_detect_old_missing_alias() {
     assert_eq!(next.count, 1026);
     let mut forged = cursor.clone();
     forged.checksum = "0".repeat(64);
-    assert!(page(&temp.0, &forged, 1).is_err());
+    assert_physical_roots_err(&page(&temp.0, &forged, 1), "page(&temp.0, &forged, 1)");
     fs::remove_file(temp.0.join(&ids[0])).unwrap();
-    assert!(
-        verify(&temp.0).is_err(),
-        "old aliases remain protected after segment rollover"
+    assert_physical_roots_err(
+        &verify(&temp.0),
+        "old aliases remain protected after segment rollover",
     );
 }
 #[test]
@@ -95,9 +95,9 @@ fn retention_reconciles_only_unpublished_suffix_and_blocks_prefix_loss() {
         .unwrap()
         .set_len(63)
         .unwrap();
-    assert!(verify(&temp.0).is_err());
+    assert_physical_roots_err(&verify(&temp.0), "verify(&temp.0)");
     let c = object(&temp.0, 3);
-    assert!(retain(&temp.0, &[c]).is_err());
+    assert_physical_roots_err(&retain(&temp.0, &[c]), "retain(&temp.0, &[c])");
 }
 #[test]
 fn retention_unknown_metadata_and_checksum_corruption_fail_closed() {
@@ -105,7 +105,7 @@ fn retention_unknown_metadata_and_checksum_corruption_fail_closed() {
     let a = object(&temp.0, 9);
     retain(&temp.0, &[a]).unwrap();
     create(&temp.0.join(ROOTS).join("unknown"), b"?").unwrap();
-    assert!(verify(&temp.0).is_err());
+    assert_physical_roots_err(&verify(&temp.0), "verify(&temp.0)");
     fs::remove_file(temp.0.join(ROOTS).join("unknown")).unwrap();
     let path = segment(&temp.0, 0);
     let mut bytes = read(&path, SEGMENT_BYTES).unwrap();
@@ -116,7 +116,7 @@ fn retention_unknown_metadata_and_checksum_corruption_fail_closed() {
         .unwrap()
         .write_all(&bytes)
         .unwrap();
-    assert!(verify(&temp.0).is_err());
+    assert_physical_roots_err(&verify(&temp.0), "verify(&temp.0)");
 }
 
 #[test]
@@ -133,8 +133,24 @@ fn retention_initialization_recovers_only_unselected_temp_head() {
     let id = object(&temp.0, 5);
     retain(&temp.0, &[id]).unwrap();
     fs::remove_file(temp.0.join(ROOTS).join(HEAD)).unwrap();
-    assert!(
-        initialize(&temp.0).is_err(),
-        "a lost head cannot erase registered history"
+    assert_physical_roots_err(
+        &initialize(&temp.0),
+        "a lost head cannot erase registered history",
     );
+}
+
+fn assert_physical_roots_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

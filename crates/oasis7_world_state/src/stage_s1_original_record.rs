@@ -621,9 +621,9 @@ fn compare_inner<C: FnMut() -> bool>(
 
     // The actual wire depth has already been charged by DecodeFrame, including
     // event nodes. This comparison counts Serde frames, not wire depth.
-    let caller = ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?;
-    let allocator = Allocator(ctx.memory);
-    let mut cancelled = || (ctx.cancelled.borrow_mut())();
+    let caller = ctx.0.work.as_mut().ok_or(ControlPageError::Poisoned)?;
+    let allocator = Allocator(ctx.0.memory);
+    let mut cancelled = || (ctx.0.cancelled.borrow_mut())();
     let mut compare = CanonicalCborStreamContextV1::new(
         &allocator,
         CanonicalCborWorkV1 {
@@ -703,9 +703,9 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             action_reader::qualify_allocations()?;
             let data = decode_budgeted_cbor_root(
                 payload,
-                ctx.memory,
-                ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?,
-                &mut || (ctx.cancelled.borrow_mut())(),
+                ctx.0.memory,
+                ctx.0.work.as_mut().ok_or(ControlPageError::Poisoned)?,
+                &mut || (ctx.0.cancelled.borrow_mut())(),
                 limits.metadata_bytes,
                 build,
             )

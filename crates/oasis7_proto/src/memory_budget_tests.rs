@@ -10,7 +10,7 @@ fn merge_preserves_admission_and_cross_pool_errors_preserve_both_charges() {
     first.merge(&mut second).unwrap();
     assert_eq!((first.bytes(), second.bytes(), budget.used()), (70, 0, 70));
     let mut foreign = other_pool.reserve(20, MemoryClass::Ordinary).unwrap();
-    assert!(first.merge(&mut foreign).is_err());
+    assert_memory_budget_err(&first.merge(&mut foreign), "first.merge(&mut foreign)");
     assert_eq!(
         (
             first.bytes(),
@@ -28,13 +28,22 @@ fn merge_preserves_admission_and_cross_pool_errors_preserve_both_charges() {
 
 #[test]
 fn recovery_is_reserved_within_shared_total_and_overflow_is_rejected() {
-    assert!(MemoryBudget::new(10, 11).is_err());
+    assert_memory_budget_err(&MemoryBudget::new(10, 11), "MemoryBudget::new(10, 11)");
     let budget = MemoryBudget::new(100, 20).unwrap();
     let ordinary = budget.reserve(80, MemoryClass::Ordinary).unwrap();
-    assert!(budget.reserve(1, MemoryClass::Ordinary).is_err());
+    assert_memory_budget_err(
+        &budget.reserve(1, MemoryClass::Ordinary),
+        "budget.reserve(1, MemoryClass::Ordinary)",
+    );
     let recovery = budget.reserve(20, MemoryClass::Recovery).unwrap();
-    assert!(budget.reserve(1, MemoryClass::Recovery).is_err());
-    assert!(budget.reserve(usize::MAX, MemoryClass::Recovery).is_err());
+    assert_memory_budget_err(
+        &budget.reserve(1, MemoryClass::Recovery),
+        "budget.reserve(1, MemoryClass::Recovery)",
+    );
+    assert_memory_budget_err(
+        &budget.reserve(usize::MAX, MemoryClass::Recovery),
+        "budget.reserve(usize::MAX, MemoryClass::Recovery)",
+    );
     assert_eq!(budget.used(), 100);
     drop(ordinary);
     assert_eq!(budget.used(), 20);
@@ -47,7 +56,7 @@ fn eviction_does_not_release_reader_owned_charge_and_split_transfers_accounting(
     let budget = MemoryBudget::new(100, 0).unwrap();
     let mut charge = budget.reserve(100, MemoryClass::Ordinary).unwrap();
     let output_charge = charge.split(60).unwrap();
-    assert!(charge.split(41).is_err());
+    assert_memory_budget_err(&charge.split(41), "charge.split(41)");
     assert_eq!(charge.bytes(), 40);
     assert_eq!(budget.used(), 100);
     let cached = Arc::new(output_charge.retain(vec![0u8; 60]));
@@ -57,7 +66,10 @@ fn eviction_does_not_release_reader_owned_charge_and_split_transfers_accounting(
     assert_eq!(budget.used(), 60);
     assert_eq!(reader.len(), 60);
     assert_eq!(reader.reserved_bytes(), 60);
-    assert!(budget.reserve(41, MemoryClass::Ordinary).is_err());
+    assert_memory_budget_err(
+        &budget.reserve(41, MemoryClass::Ordinary),
+        "budget.reserve(41, MemoryClass::Ordinary)",
+    );
     drop(reader);
     assert_eq!(budget.used(), 0);
 }
@@ -135,7 +147,7 @@ fn retained_merge_preserves_both_zero_sources_and_rejects_distinct_escrows() {
         .with_retained_owner(owner.clone())
         .unwrap();
     let before = (bare.bytes(), foreign.bytes(), budget.used());
-    assert!(bare.merge(&mut foreign).is_err());
+    assert_memory_budget_err(&bare.merge(&mut foreign), "bare.merge(&mut foreign)");
     assert_eq!((bare.bytes(), foreign.bytes(), budget.used()), before);
     drop(bare);
     drop(a);
@@ -228,4 +240,20 @@ fn borrowed_zero_floor_checks_recovery_without_owning_the_pool() {
     assert_eq!(Arc::strong_count(&pool.0), refs);
     drop(ordinary);
     assert_eq!(pool.used(), 0);
+}
+
+fn assert_memory_budget_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

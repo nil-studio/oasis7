@@ -5,7 +5,7 @@ use serde::ser::SerializeMap;
 use std::cmp::Ordering;
 
 #[derive(Serialize)]
-pub(crate) struct SessionRegistryCommitment<'a> {
+pub struct SessionRegistryCommitment<'a> {
     rows: RegistryRows<'a>,
     #[serde(skip)]
     _fee: MemoryReservation,
@@ -57,7 +57,7 @@ impl HistoryView<'_> {
     }
 }
 
-pub(crate) fn prepare_registry_commitment<'a, C: FnMut() -> bool>(
+pub fn prepare_registry_commitment<'a, C: FnMut() -> bool>(
     retained: &'a SessionDelegationRegistry,
     prefix: &SessionAuthorityPrefix<'a, 'a>,
     maximum: usize,
