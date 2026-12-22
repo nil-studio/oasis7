@@ -219,7 +219,8 @@
       "oasis7_world_projection",
       "oasis7_world_service",
       "oasis7_world_service_orthogonal_blob"
-    ]
+    ],
+    "distfs_formal_storage_lib_package": "oasis7_distfs_formal_storage"
   },
   "ordinary_required_companions": {
     "oasis7_chain_runtime": {
@@ -971,6 +972,7 @@
     "oasis7_viewer_runtime",
     "oasis7_viewer_codec",
     "oasis7_distfs_feedback",
+    "oasis7_distfs_formal_storage",
     "oasis7_distfs_incremental",
     "oasis7_distfs_replicated",
     "oasis7_observability",
@@ -2716,6 +2718,9 @@
     "oasis7_distfs_feedback": {
       "ordinary_package": true
     },
+    "oasis7_distfs_formal_storage": {
+      "ordinary_package": true
+    },
     "oasis7_distfs_incremental": {
       "ordinary_package": true
     },
@@ -3100,6 +3105,10 @@
     ],
     "oasis7_distfs_incremental": [
       "oasis7_required"
+    ],
+    "oasis7_distfs_formal_storage": [
+      "oasis7_required",
+      "formal_process"
     ],
     "oasis7_distfs_replicated": [
       "oasis7_required",

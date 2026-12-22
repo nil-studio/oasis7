@@ -17,15 +17,16 @@ const HEADER: usize = MAGIC.len() + 4 + 4 + 8 + 8;
 const INDEX_ENTRY: u64 = 44;
 pub(super) const MAX_PACK: u64 = 80 * 1024 * 1024;
 const MAX_LOGICAL: u64 = 64 * 1024 * 1024;
-pub(crate) const MAX_PACK_NODE: u64 = 4 * 1024 * 1024 + 128;
+pub const MAX_PACK_NODE: u64 = 4 * 1024 * 1024 + 128;
 const MAX_ENTRIES: usize = BUSINESS_INDEX_MAX_UPDATES * (BUSINESS_INDEX_DEPTH + 1);
 #[path = "business_pack_bounded_read.rs"]
 mod bounded_read;
-#[cfg(all(test, unix))]
-pub(super) use bounded_read::sync_probe;
+#[cfg(unix)]
+#[doc(hidden)]
+pub use bounded_read::sync_probe;
 #[path = "business_pack_legacy_batch.rs"]
 mod legacy_batch;
-pub(crate) use bounded_read::{LegacyReadWorkV1, read_legacy_unknown_length_durable_v1};
+pub use bounded_read::{LegacyReadWorkV1, read_legacy_unknown_length_durable_v1};
 
 #[cfg(test)]
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -249,7 +250,7 @@ fn read_open_object(object: &mut ObjectFile, id: &str) -> Result<Vec<u8>, Formal
     }
     Ok(bytes)
 }
-pub(crate) fn read_object(path: &Path, id: &str) -> Result<Option<Vec<u8>>, FormalError> {
+pub fn read_object(path: &Path, id: &str) -> Result<Option<Vec<u8>>, FormalError> {
     let _pin = super::physical::pin(
         path.parent().ok_or_else(|| invalid("logical CAS parent"))?,
         false,
@@ -269,7 +270,7 @@ pub(super) fn read_object_unpinned(path: &Path, id: &str) -> Result<Option<Vec<u
     };
     read_open_object(&mut object, id).map(Some)
 }
-pub(crate) fn read_object_durable(path: &Path, id: &str) -> Result<Option<Vec<u8>>, FormalError> {
+pub fn read_object_durable(path: &Path, id: &str) -> Result<Option<Vec<u8>>, FormalError> {
     let _pin = super::physical::pin(
         path.parent().ok_or_else(|| invalid("logical CAS parent"))?,
         false,
@@ -288,10 +289,10 @@ pub(crate) fn read_object_durable(path: &Path, id: &str) -> Result<Option<Vec<u8
 }
 #[path = "business_pack_readback.rs"]
 mod readback;
-pub(crate) use readback::{begin_readback_trace, finish_readback_trace, read_object_durable_once};
+pub use readback::{begin_readback_trace, finish_readback_trace, read_object_durable_once};
 /// Metadata-only logical length for a bounded owner inventory page. The caller
 /// still reads and hashes the complete original bytes before returning a record.
-pub(crate) fn logical_length(path: &Path, id: &str) -> Result<Option<u64>, FormalError> {
+pub fn logical_length(path: &Path, id: &str) -> Result<Option<u64>, FormalError> {
     let _pin = super::physical::pin(
         path.parent().ok_or_else(|| invalid("logical CAS parent"))?,
         false,
@@ -302,7 +303,7 @@ pub(crate) fn logical_length(path: &Path, id: &str) -> Result<Option<u64>, Forma
     }
     Ok(open(&selected, id)?.map(|object| object.len))
 }
-pub(crate) fn read_range(
+pub fn read_range(
     path: &Path,
     id: &str,
     offset: u64,
@@ -343,7 +344,7 @@ const STAGING: &str = ".business-pack-staging-v1";
 const STAGE_PREFIX: &str = "pack-";
 /// Called only after the owning endpoint's exclusive filesystem lock is held.
 /// Only staging names are inspected; digest hard links are never removed.
-pub(crate) fn cleanup_staging_locked(directory: &Path) -> Result<(), FormalError> {
+pub fn cleanup_staging_locked(directory: &Path) -> Result<(), FormalError> {
     let staging = staging_directory(directory)?;
     for entry in fs::read_dir(&staging).map_err(io)? {
         let entry = entry.map_err(io)?;
@@ -401,10 +402,7 @@ impl Drop for StagingGuard {
 }
 /// All bytes are durable before names are durable; the caller publishes its
 /// Prepared checkpoint only after this succeeds. Partial links remain orphans.
-pub(crate) fn persist(
-    directory: &Path,
-    writes: &[BusinessIndexNodeWriteV1],
-) -> Result<(), FormalError> {
+pub fn persist(directory: &Path, writes: &[BusinessIndexNodeWriteV1]) -> Result<(), FormalError> {
     persist_inner(directory, writes, None)
 }
 // The physical selector was absent inside the caller's pinned batch. Inspect
@@ -579,7 +577,7 @@ fn persist_inner(
     file.sync_all().map_err(io)?;
     // Only the Rust test binary contains this hook; production has no env or
     // transport path that can select a crash point.
-    #[cfg(all(test, unix))]
+    #[cfg(unix)]
     if interrupt_after_links == Some(usize::MAX) {
         wait_for_test_sigkill();
     }
@@ -590,7 +588,7 @@ fn persist_inner(
             ));
         }
         fs::hard_link(&path, directory.join(&write.digest)).map_err(io)?;
-        #[cfg(all(test, unix))]
+        #[cfg(unix)]
         if interrupt_after_links == Some(usize::MAX - 1) && linked == 0 {
             wait_for_test_sigkill();
         }
@@ -611,7 +609,7 @@ fn persist_inner(
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 fn wait_for_test_sigkill() -> ! {
     if unsafe { libc::kill(libc::getpid(), libc::SIGKILL) } != 0 {
         std::process::abort();
@@ -626,8 +624,9 @@ fn wait_for_test_sigkill() -> ! {
 #[path = "business_pack_tests.rs"]
 mod tests;
 
-#[cfg(all(test, unix))]
-pub(crate) fn persist_kill_after_first_link_for_test(
+#[cfg(unix)]
+#[doc(hidden)]
+pub fn persist_kill_after_first_link_for_test(
     directory: &Path,
     writes: &[BusinessIndexNodeWriteV1],
 ) -> Result<(), FormalError> {

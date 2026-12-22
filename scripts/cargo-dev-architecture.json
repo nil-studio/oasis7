@@ -3433,6 +3433,9 @@
           "name": "oasis7_distfs_feedback"
         },
         {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
           "name": "oasis7_distfs_replicated"
         },
         {
@@ -3728,6 +3731,9 @@
         },
         {
           "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
         },
         {
           "name": "oasis7_distfs_replicated"
@@ -4414,6 +4420,9 @@
           "name": "oasis7_distfs_feedback"
         },
         {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
           "name": "oasis7_distfs_replicated"
         },
         {
@@ -4664,6 +4673,9 @@
         },
         {
           "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
         },
         {
           "name": "oasis7_distfs_replicated"
@@ -4922,6 +4934,9 @@
         },
         {
           "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
         },
         {
           "name": "oasis7_distfs_replicated"
@@ -5403,6 +5418,9 @@
           "name": "oasis7_distfs_feedback"
         },
         {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
           "name": "oasis7_distfs_replicated"
         },
         {
@@ -5625,6 +5643,9 @@
         },
         {
           "name": "oasis7_distfs_feedback"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
         },
         {
           "name": "oasis7_distfs_replicated"
@@ -5931,6 +5952,9 @@
           "name": "oasis7_distfs_feedback"
         },
         {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
           "name": "oasis7_distfs_replicated"
         },
         {
@@ -6025,6 +6049,9 @@
           "name": "oasis7_distfs_feedback"
         },
         {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
           "name": "oasis7_distfs_replicated"
         },
         {
@@ -6102,6 +6129,11 @@
         },
         {
           "name": "oasis7_distfs_feedback",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage",
           "source": null,
           "version": "0.1.0"
         },
@@ -6418,6 +6450,9 @@
           "name": "oasis7_distfs_feedback"
         },
         {
+          "name": "oasis7_distfs_formal_storage"
+        },
+        {
           "name": "oasis7_distfs_replicated"
         },
         {
@@ -6514,6 +6549,11 @@
         },
         {
           "name": "oasis7_distfs_feedback",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage",
           "source": null,
           "version": "0.1.0"
         },
@@ -6699,6 +6739,9 @@
         },
         {
           "name": "oasis7_distfs_incremental"
+        },
+        {
+          "name": "oasis7_distfs_formal_storage"
         },
         {
           "name": "oasis7_distfs_replicated"

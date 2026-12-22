@@ -34,7 +34,7 @@ mod metadata_preflight;
 const MAX_OBJECTS: usize = 65536;
 #[path = "physical_batch.rs"]
 mod batch;
-pub(crate) use batch::read_durable_batch;
+pub use batch::read_durable_batch;
 struct Span {
     id: String,
     start: u64,
@@ -122,7 +122,7 @@ fn create(path: &Path, bytes: &[u8]) -> Result<(), FormalError> {
     file.write_all(bytes).map_err(io)?;
     file.sync_all().map_err(io)
 }
-pub(super) fn enabled(directory: &Path) -> Result<bool, FormalError> {
+pub fn enabled(directory: &Path) -> Result<bool, FormalError> {
     let path = directory.join(ENABLED);
     match fs::symlink_metadata(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -135,10 +135,10 @@ pub(super) fn enabled(directory: &Path) -> Result<bool, FormalError> {
         }
     }
 }
-pub(super) fn initialize(directory: &Path) -> Result<(), FormalError> {
+pub fn initialize(directory: &Path) -> Result<(), FormalError> {
     initialize_inner(directory, false)
 }
-pub(super) fn initialize_generation(directory: &Path) -> Result<(), FormalError> {
+pub(crate) fn initialize_generation(directory: &Path) -> Result<(), FormalError> {
     initialize_inner(directory, true)
 }
 fn initialize_inner(directory: &Path, generation: bool) -> Result<(), FormalError> {
@@ -194,7 +194,7 @@ fn validate_initialized(root: &Path) -> Result<(), FormalError> {
 /// Releases the open-file-description flock before closing so a concurrent
 /// `fork` (e.g., `Command::new` before `execve`) cannot keep a dropped lease busy.
 #[derive(Debug)]
-pub(crate) struct LeaseGuard(File);
+pub struct LeaseGuard(File);
 impl Drop for LeaseGuard {
     fn drop(&mut self) {
         let _ = File::unlock(&self.0);
@@ -204,7 +204,7 @@ impl Drop for LeaseGuard {
 /// Kernel leases use open file descriptions, not PID/mtime/TTL. A crashed
 /// process loses its lease; a surviving reader retains it across writer death.
 /// The durable fixed lock inode must never be renamed or replaced.
-pub(super) fn pin(root: &Path, exclusive: bool) -> Result<Option<LeaseGuard>, FormalError> {
+pub fn pin(root: &Path, exclusive: bool) -> Result<Option<LeaseGuard>, FormalError> {
     let path = root.join(GUARD);
     paths::parents(&path)?;
     match fs::symlink_metadata(&path) {
@@ -252,12 +252,12 @@ pub(super) fn pin(root: &Path, exclusive: bool) -> Result<Option<LeaseGuard>, Fo
 /// Lock ordering is always retirement fence (shared), then publication mutex.
 /// Readers take only the first. Immutable append is safe while they retain it;
 /// generation selection and reclamation still require exclusive retirement.
-pub(crate) struct PublicationGuard {
+pub struct PublicationGuard {
     root: PathBuf,
     _publication: Option<LeaseGuard>,
     _retirement: Option<LeaseGuard>,
 }
-pub(crate) fn publication_guard(root: &Path) -> Result<PublicationGuard, FormalError> {
+pub fn publication_guard(root: &Path) -> Result<PublicationGuard, FormalError> {
     let retirement = pin(root, false)?;
     let publication = if enabled(root)? {
         let path = root.join(PUBLICATION_GUARD);
@@ -396,7 +396,7 @@ fn range(
     }
     Ok((object.length, result))
 }
-pub(super) fn read_range(
+pub fn read_range(
     path: &Path,
     id: &str,
     offset: u64,
@@ -407,14 +407,10 @@ pub(super) fn read_range(
     };
     range(&root, &recipe, id, offset, limit).map(Some)
 }
-pub(super) fn read_object(
-    path: &Path,
-    id: &str,
-    durable: bool,
-) -> Result<Option<Vec<u8>>, FormalError> {
+pub fn read_object(path: &Path, id: &str, durable: bool) -> Result<Option<Vec<u8>>, FormalError> {
     read_object_inner(path, id, durable, None)
 }
-pub(super) fn read_object_durable_once(
+pub fn read_object_durable_once(
     path: &Path,
     id: &str,
     markers: &Path,
@@ -441,11 +437,11 @@ fn read_object_inner(
 }
 /// Return false if raw/legacy packing is smaller, including all new frame and
 /// recipe bytes. Exact existing frames are shared only within this store root.
-pub(super) fn persist(root: &Path, objects: &[(String, Vec<u8>)]) -> Result<bool, FormalError> {
+pub fn persist(root: &Path, objects: &[(String, Vec<u8>)]) -> Result<bool, FormalError> {
     let writer = publication_guard(root)?;
     persist_guarded(root, objects, &writer)
 }
-pub(crate) fn persist_guarded(
+pub fn persist_guarded(
     root: &Path,
     objects: &[(String, Vec<u8>)],
     writer: &PublicationGuard,
@@ -581,10 +577,10 @@ mod gc;
 #[path = "physical_tests.rs"]
 mod tests;
 pub use gc::FormalPhysicalReclaimReport;
-pub(super) use gc::collect as collect_verified;
+pub use gc::collect as collect_verified;
 
 #[path = "physical_roots.rs"]
-pub(super) mod roots;
+pub mod roots;
 
 #[path = "physical_publication.rs"]
 mod publication;
@@ -599,19 +595,19 @@ use recipe::{decode_recipe, encode_recipe};
 #[path = "physical_generation.rs"]
 mod generation;
 pub use generation::FormalGenerationProgress;
-pub(crate) use generation::{
+pub use generation::{
     GenerationBudget, GenerationSession, advance_with_budget, advance_with_session,
 };
-pub(crate) use generation::{
+pub use generation::{
     GenerationSelectedReadWorkV1, read_opened_exact_bounded_v1, with_selected_path_bounded_v1,
 };
-pub(super) use generation::{ids as logical_ids, selected_path, visit_ids as visit_logical_ids};
+pub use generation::{ids as logical_ids, selected_path, visit_ids as visit_logical_ids};
 
 #[path = "physical_span.rs"]
 mod span;
 
 #[path = "physical_paths.rs"]
-pub(super) mod paths;
+pub mod paths;
 use paths::sync;
 
 #[path = "physical_staging.rs"]

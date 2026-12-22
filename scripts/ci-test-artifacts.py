@@ -362,7 +362,7 @@ _DEFAULT_STRUCTURAL_ARTIFACT_POLICY = {
     'storage_components': {
         'storage-required': ('formal-required',),
         'storage-executables': ('runtime', 'endpoint'),
-        'storage-tests': ('distfs-tests', 'storage-libs'),
+        'storage-tests': ('distfs-tests', 'distfs-formal-storage-tests', 'storage-libs'),
     },
     'harness_timeouts_seconds': {
         'ordinary_fast_native': 600,
@@ -1978,6 +1978,7 @@ def build_variants(scope, plan=None, ordinary_partition=None):
     runtime_spec = build_contracts.get('runtime_binary', {})
     endpoint_spec = build_contracts.get('endpoint_binary', {})
     distfs_lib_pkg = build_contracts.get('distfs_lib_package')
+    distfs_formal_storage_lib_pkg = build_contracts.get('distfs_formal_storage_lib_package')
     formal_req_pkg = build_contracts.get('formal_required_package')
     storage_lib_pkgs = build_contracts.get('storage_lib_packages', ())
     viewer_snapshot_pkg = snapshot_owners.get('viewer-snapshot-tests')
@@ -2020,10 +2021,13 @@ def build_variants(scope, plan=None, ordinary_partition=None):
         features = ['test_tier_required', 'ci_formal_required_features']
         if scope == 'storage-required':
             features.append(f'{formal_req_pkg}/ci_storage_acceptance')
-        roots = ['-p', 'oasis7'] if 'oasis7' in workspace_package_manifests() else []
+        manifests = workspace_package_manifests()
+        roots = ['-p', 'oasis7'] if 'oasis7' in manifests else []
         core = ('formal-required', ['test', *roots, '-p', formal_req_pkg,
                 '--lib', '--bins', '--features', ','.join(features), '--no-run'], features)
         result = [core, *(v for v in variants if v[0] in ('runtime', 'endpoint', 'distfs-tests'))]
+        if distfs_formal_storage_lib_pkg and distfs_formal_storage_lib_pkg in manifests:
+            result.append(('distfs-formal-storage-tests', ['test', '-p', distfs_formal_storage_lib_pkg, '--lib', '--no-run'], []))
         if scope in FORMAL_COMPONENTS:
             return [variant for variant in result if (variant[0] == 'endpoint') == (scope == 'formal-endpoint')]
         if scope == 'storage' or scope in STORAGE_COMPONENTS:

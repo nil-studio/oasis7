@@ -682,7 +682,7 @@ class BuildAndBundles(unittest.TestCase):
     def test_formal_builder_does_not_wait_for_ordinary_targets(self):
         formal = artifacts.build_variants('formal')
         ordinary = artifacts.build_variants('ordinary')
-        self.assertEqual({v[0] for v in formal}, {'formal-required', 'runtime', 'endpoint', 'distfs-tests'})
+        self.assertEqual({v[0] for v in formal}, {'formal-required', 'runtime', 'endpoint', 'distfs-tests', 'distfs-formal-storage-tests'})
         expected_ordinary = {'viewer', 'required', 'viewer-snapshot-tests'}
         if sys.platform == 'linux' and hasattr(artifacts, 'RUNTIME_WORKER_VARIANT'):
             expected_ordinary.add(artifacts.RUNTIME_WORKER_VARIANT)
@@ -707,7 +707,7 @@ class BuildAndBundles(unittest.TestCase):
         self.assertCountEqual(required_packages, [
             'oasis7_simulator', 'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_world_state', 'oasis7_world_incremental', 'oasis7_world_projection', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob', 'scenario_test_runner', 'oasis7_chain_runtime', 'oasis7_legacy_viewer_host', 'oasis7_executable_image', 'oasis7_client_cli', 'oasis7_client_dev_test_tools', 'oasis7_protocol_tools', 'oasis7_launcher_backend',
             'oasis7_ops_tools', 'oasis7_provider_local_bridge',
-            'oasis7_provider_tools', 'oasis7_viewer_runtime', 'oasis7_viewer_codec', 'oasis7_distfs_feedback', 'oasis7_distfs_incremental', 'oasis7_distfs_replicated', 'oasis7_observability',
+            'oasis7_provider_tools', 'oasis7_viewer_runtime', 'oasis7_viewer_codec', 'oasis7_distfs_feedback', 'oasis7_distfs_formal_storage', 'oasis7_distfs_incremental', 'oasis7_distfs_replicated', 'oasis7_observability',
             'oasis7_hosted_access',
             'oasis7_wasm_materializer', 'oasis7_game_client_formal', 'oasis7_game_client', 'oasis7_browser_game_client', 'oasis7_cas', 'oasis7_formal_bft', 'oasis7_formal_execution', 'oasis7_formal_incremental', 'oasis7_formal_protocol',
             'oasis7_consensus', 'oasis7_consensus_membership', 'oasis7_consensus_tendermint', 'oasis7_protected_bft_legacy', 'oasis7_node', 'oasis7_node_replication', 'oasis7_custody_core',

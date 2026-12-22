@@ -1,4 +1,6 @@
-use super::business_index::{BusinessIndexLeafKindV1, BusinessIndexLeafV1, metadata_key_digest};
+use super::super::business_index::{
+    BusinessIndexLeafKindV1, BusinessIndexLeafV1, metadata_key_digest,
+};
 use super::*;
 struct Empty;
 impl BusinessIndexNodeReader for Empty {

@@ -15,7 +15,7 @@ mod selected_read;
 mod transaction;
 use catalog::Catalogs;
 use retirement::retire;
-pub(crate) use selected_read::{
+pub use selected_read::{
     GenerationSelectedReadWorkV1, read_opened_exact_bounded_v1, with_selected_path_bounded_v1,
 };
 const GENERATIONS: &str = ".generations-v1";
@@ -101,7 +101,7 @@ fn manifest_with_reader<B: AsRef<[u8]>>(
     catalog::validate(&value.catalogs)?;
     Ok(value)
 }
-pub(crate) fn selected_path(path: &Path, id: &str) -> Result<PathBuf, FormalError> {
+pub fn selected_path(path: &Path, id: &str) -> Result<PathBuf, FormalError> {
     hash_hex(id)?;
     let root = path
         .parent()
@@ -188,7 +188,7 @@ fn visit_aliases(
 }
 /// Streams selected catalogs and overlay aliases. Duplicates across these
 /// immutable representations are intentional; consumers de-duplicate on disk.
-pub(crate) fn visit_ids(
+pub fn visit_ids(
     root: &Path,
     mut visitor: impl FnMut(String) -> Result<(), FormalError>,
 ) -> Result<(), FormalError> {
@@ -201,7 +201,7 @@ pub(crate) fn visit_ids(
 }
 /// Compatibility with the original bounded shadow operation; generation build
 /// and the streaming shadow never use this all-ID collection.
-pub(crate) fn ids(root: &Path) -> Result<BTreeSet<String>, FormalError> {
+pub fn ids(root: &Path) -> Result<BTreeSet<String>, FormalError> {
     let mut ids = BTreeSet::new();
     visit_ids(root, |id| {
         ids.insert(id);
@@ -276,20 +276,20 @@ fn progress(root: &Path, state: &Build) -> Result<FormalGenerationProgress, Form
 }
 #[path = "physical_generation_budget.rs"]
 mod page_budget;
-pub(crate) use page_budget::GenerationBudget;
+pub use page_budget::GenerationBudget;
 /// Each call authenticates <=1024 registry records and copies <=1024 objects /
 /// 8 MiB (one larger bounded object). No fixed total-world object or byte cap.
 #[derive(Default)]
-pub(crate) struct GenerationSession {
+pub struct GenerationSession {
     recovered: Option<(String, PathBuf, u64, u64)>,
     overlay: overlay::Session,
 }
 impl GenerationSession {
-    pub(crate) fn reset(&mut self) {
+    pub fn reset(&mut self) {
         self.recovered = None;
         self.overlay = overlay::Session::default();
     }
-    pub(crate) fn prepare(&mut self, directory: &Path, nonce: &str) -> Result<(), FormalError> {
+    pub fn prepare(&mut self, directory: &Path, nonce: &str) -> Result<(), FormalError> {
         self.prepare_inner(directory, nonce, false)
     }
     fn prepare_generation(&mut self, directory: &Path, nonce: &str) -> Result<(), FormalError> {
@@ -325,16 +325,16 @@ impl GenerationSession {
     }
 }
 #[cfg(test)]
-pub(crate) fn advance(root: &Path) -> Result<FormalGenerationProgress, FormalError> {
+pub fn advance(root: &Path) -> Result<FormalGenerationProgress, FormalError> {
     advance_with_session(root, &mut GenerationSession::default())
 }
-pub(crate) fn advance_with_session(
+pub fn advance_with_session(
     root: &Path,
     session: &mut GenerationSession,
 ) -> Result<FormalGenerationProgress, FormalError> {
     advance_with_budget(root, session, GenerationBudget::explicit())
 }
-pub(crate) fn advance_with_budget(
+pub fn advance_with_budget(
     root: &Path,
     session: &mut GenerationSession,
     budget: GenerationBudget,

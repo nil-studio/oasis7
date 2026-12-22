@@ -28,7 +28,7 @@ NETWORK_SUFFIXES = (
     'protected_endpoint_children_effect_lost_reply_sigkill_resolves_original_once',
     'formal_endpoint_child_process_dual_qualification_sigkill_reopen_original',
 )
-LIBRARIES = ('distfs-tests', 'storage-lib-oasis7_cas',
+LIBRARIES = ('distfs-tests', 'distfs-formal-storage-tests', 'storage-lib-oasis7_cas',
              'storage-lib-oasis7_formal_protocol', 'storage-lib-oasis7_runtime',
              'storage-lib-oasis7_world_service', 'storage-lib-oasis7_world_state',
              'storage-lib-oasis7_world_incremental', 'storage-lib-oasis7_world_projection')
@@ -56,11 +56,17 @@ def select(manifest, group, scale=10):
     binaries = manifest['binaries']
     if group == 'disk':
         suffix = 'physical_real_filesystem_enospc_preserves_published_bytes_and_retry'
-        binary = binaries['distfs-tests']
-        names = [name for name in binary['ignored_tests'] if name.endswith('::' + suffix)]
-        if len(names) != 1 or names[0] not in binary['tests']:
+        matches = [
+            (bin_name, name)
+            for bin_name in ('distfs-formal-storage-tests', 'distfs-tests')
+            if bin_name in binaries
+            for name in binaries[bin_name]['ignored_tests']
+            if name.endswith('::' + suffix) and name in binaries[bin_name]['tests']
+        ]
+        if len(matches) != 1:
             raise ValueError('real ENOSPC test inventory changed')
-        return [dict(binary='distfs-tests', name=names[0], ignored=True)]
+        bin_name, test_name = matches[0]
+        return [dict(binary=bin_name, name=test_name, ignored=True)]
     if group in artifacts.SHARDS:
         return artifacts.selected_entries(manifest, json.loads(artifacts.CONFIG.read_text()), shard=group)
     if group == 'network':
