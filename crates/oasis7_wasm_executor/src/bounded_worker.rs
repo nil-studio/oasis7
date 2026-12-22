@@ -754,6 +754,10 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         .stderr(Stdio::null())
         .env_clear();
     #[cfg(feature = "wasmtime")]
+    if mode == Some("usage-v1") {
+        crate::prepared_worker::benchmark::configure_child(&mut command, r);
+    }
+    #[cfg(feature = "wasmtime")]
     let detail = if request_start.is_some() {
         crate::worker_bench::linux::attach(&mut command, &directory.0, open)
     } else {

@@ -14,6 +14,10 @@ const KEY_BYTES: usize = 32;
 const MAX_WASM_BYTES: usize = 4 << 20;
 const MAX_IMAGE_BYTES: usize = 32 << 20;
 
+#[cfg(target_os = "linux")]
+#[path = "prepared_worker_bench.rs"]
+pub mod benchmark;
+
 /// An explicit miss or refusal. The caller chooses whether to prepare afresh;
 /// none of these errors authorize a different module or unbounded execution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,8 +32,9 @@ pub enum PreparationError {
     Load,
 }
 
-/// Only this module constructs the image. Never derive Deserialize for this
-/// type or accept a native image from a request, disk cache or replay log.
+/// Only this module constructs the image. The dedicated benchmark uses
+/// an independent build pin over its own offline compiler output. Never
+/// accept a native image from a request, disk cache or replay log.
 pub struct PreparedWorkerModuleV1 {
     image: Box<[u8]>,
     digest: [u8; 32],
@@ -152,7 +157,8 @@ impl PreparedWorkerModuleV1 {
             return Err(PreparationError::Incompatible);
         }
         checkpoint(&mut cancelled)?;
-        // SAFETY: the only producer is Module::serialize above. The owned
+        // SAFETY: the only producer is Module::serialize above, including
+        // the benchmark build's pinned copy of that output. The owned
         // allocation is private, immutable and borrowed throughout this call.
         // The digest detects corruption; it does not confer provenance.
         // Wasmtime also performs its own engine compatibility check.

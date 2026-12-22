@@ -129,7 +129,7 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertIn('--features wasmtime --bin oasis7-wasm-worker', job)
         self.assertIn('sha256sum "$worker" target/release/', job)
         self.assertIn('OASIS7_WASM_WORKER_TEST_BIN=$PWD/$BENCH_WORKER', job)
-        self.assertEqual(job.count('--setenv=OASIS7_BENCH_CHILD_TRACE=1'), 2)
+        self.assertEqual(job.count('--setenv=OASIS7_BENCH_CHILD_TRACE=1'), 3)
         step = job.split('Check serial worker intervals')[1]
         code = textwrap.dedent(step.split("python3 - <<'PY'")[1].split('          PY')[0])
         compile(code, "worker-profile", "exec")
@@ -149,6 +149,31 @@ class RulePlanShortTests(unittest.TestCase):
                     dict(tick, serial_stages=[dict(child, read_ns=2)])):
             with self.assertRaises(SystemExit):
                 check(bad, True)
+
+    def test_aot_requires_a_build_pin_and_exactly_one_path_per_call(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[compare-rule-plan-aot]')", job)
+        self.assertIn('if [[ "$AOT_WORKER" == true && "$PROFILE_WORKER" == true ]]', job)
+        self.assertLess(job.index('--prepare-wear'), job.index('OASIS7_BENCH_BUILD_PIN="$pin"'))
+        self.assertLess(job.index('build pin mismatch'), job.index('sudo systemd-run'))
+        self.assertNotIn('--setenv=OASIS7_BENCH_BUILD_', job)
+        self.assertIn('if [[ "$name" == candidate* ]]; then opts+=("$warm")', job)
+        step = job.split('Verify build-pinned AOT coverage')[1]
+        code = textwrap.dedent(step.split("python3 - <<'PY'")[1].split('          PY')[0])
+        compile(code, "worker-aot", "exec")
+        scope = {}
+        exec(code.split('env, ref = cases')[0], scope)
+        check = scope["check_calls"]
+        def tick(load, compile_time):
+            return dict(calls=1, spawns=1, serial_stages=[dict(
+                compile_ns=compile_time, load_ns=load, engine_ns=5, vm_ns=6, instantiate_ns=1, entry_ns=1)])
+        self.assertEqual(check(tick(0, 4), False), 1)
+        self.assertEqual(check(tick(5, 0), True), 1)
+        for bad in (tick(6, 0), tick(1, 1), tick(0, 0), tick(0, 1), dict(tick(1, 0), spawns=0)):
+            with self.assertRaises(ValueError):
+                check(bad, True)
+        with self.assertRaises(ValueError):
+            check(tick(1, 0), False)
 
     def test_rule_plan_control_requires_extra_opt_in_and_uses_the_same_worker(self):
         raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()

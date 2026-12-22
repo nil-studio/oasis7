@@ -283,6 +283,7 @@ jobs:
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       CARGO_BUILD_JOBS: 4
+      AOT_WORKER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-aot]') }}
       PROFILE_WORKER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[profile-rule-plan-worker]') }}
       NATIVE_TAIL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[native-tail-10431]') }}
       NATIVE_CONTROL: 6a5821fc3dfac9e037892301b695306f831ffebb
@@ -300,7 +301,11 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           mkdir -p output/rule-plan
           worker=target/release/oasis7-wasm-worker
-          if [[ "$PROFILE_WORKER" == true ]]; then
+          if [[ "$AOT_WORKER" == true && "$PROFILE_WORKER" == true ]]; then
+            echo "::error::Select either AOT comparison or worker profiling"
+            exit 1
+          fi
+          if [[ "$PROFILE_WORKER" == true || "$AOT_WORKER" == true ]]; then
             if [[ "$NATIVE_TAIL" == true || "$COMPARE_REQUESTED" == true ]]; then
               echo "::error::Worker profile requires a single candidate"
               exit 1
@@ -327,10 +332,34 @@ jobs:
             rustc -vV
             cargo -V
           } | tee output/rule-plan/environment.txt
-          if [[ "$PROFILE_WORKER" == true ]]; then
+          if [[ "$PROFILE_WORKER" == true || "$AOT_WORKER" == true ]]; then
             cargo build --locked --release -p oasis7_wasm_executor --features wasmtime --example rule_plan_profile_worker
           else
             cargo build --locked --release -p oasis7_wasm_executor --features wasmtime --bin oasis7-wasm-worker
+          fi
+          if [[ "$AOT_WORKER" == true ]]; then
+            # Only this trusted producer supplies the pin. Neither the runtime
+            # environment nor the artifact file supplies the expected digest.
+            wasm=crates/oasis7_runtime/src/world/fixtures/rule_factory_wear_v0_1_0/rule_factory_wear_v0_1_0.bin
+            image="$(mktemp -d "$RUNNER_TEMP/wear.XXXXXXXX")/module"
+            limited=(timeout 30s prlimit --as=536870912 --core=0 --)
+            "${limited[@]}" "$worker" --prepare-wear "$wasm" "$image" > output/rule-plan/preparation.txt
+            read -r pin size prepare_ns < output/rule-plan/preparation.txt
+            [[ $pin =~ ^[a-f0-9]{64}$ && $size =~ ^[1-9][0-9]*$ && $prepare_ns =~ ^[1-9][0-9]*$ ]]
+            echo "$pin  $image" | sha256sum -c -
+            OASIS7_BENCH_BUILD_PIN="$pin" OASIS7_BENCH_BUILD_IMAGE="$image" \
+              cargo build --locked --release -p oasis7_wasm_executor --features wasmtime --example rule_plan_profile_worker
+            "${limited[@]}" "$worker" --verify-wear "$wasm"
+            mv "$image" "$image.saved"
+            printf 'wrong image' > "$image"
+            if "${limited[@]}" "$worker" --verify-wear "$wasm" 2>output/rule-plan/rejected.txt; then
+              echo "::error::Accepted a substituted image"
+              exit 1
+            fi
+            grep -Fq 'build pin mismatch' output/rule-plan/rejected.txt
+            mv -f "$image.saved" "$image"
+            "${limited[@]}" "$worker" --verify-wear "$wasm"
+            cargo test --locked --release -p oasis7_wasm_executor --features wasmtime --lib prepared_worker::tests
           fi
           echo "BENCH_WORKER=$worker" >> "$GITHUB_ENV"
           cargo build --locked --release -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench
@@ -423,6 +452,19 @@ jobs:
             done
             sha256sum -c "$out/binaries.sha256"
             sha256sum -c "$out/control.sha256"
+            exit 0
+          fi
+          if [[ "$AOT_WORKER" == true ]]; then
+            warm=--setenv=OASIS7_BENCH_WEAR_AOT=1
+            trace=--setenv=OASIS7_BENCH_CHILD_TRACE=1
+            measure base "$candidate" "$out/base.json" "$out/base.txt" "$trace"
+            for name in base1 candidate1 candidate2 base2; do
+              opts=(--setenv=OASIS7_BENCH_NO_HOST_TRACE=1)
+              if [[ "$name" == candidate* ]]; then opts+=("$warm"); fi
+              measure "$name" "$candidate" "$out/$name.json" "$out/$name.txt" "${opts[@]}"
+            done
+            measure candidate "$candidate" "$out/measurements.json" "$out/benchmark.txt" "$warm" "$trace"
+            sha256sum -c "$out/binaries.sha256"
             exit 0
           fi
           if [[ "$PROFILE_WORKER" == true ]]; then
@@ -572,7 +614,7 @@ jobs:
           echo '### RulePlan short diagnostic only (16/64 ticks)' >> "$GITHUB_STEP_SUMMARY"
           cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Compare complete serial samples and receipt digests
-        if: steps.control.outputs.built == 'true' && env.NATIVE_TAIL != 'true'
+        if: (steps.control.outputs.built == 'true' && env.NATIVE_TAIL != 'true') || env.AOT_WORKER == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -700,6 +742,86 @@ jobs:
           Path("paired.md").write_text(report, encoding="utf-8")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write(report)
+          PY
+      - name: Verify build-pinned AOT coverage
+        if: env.AOT_WORKER == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd output/rule-plan
+          python3 - <<'PY'
+          import json, os, statistics
+          from pathlib import Path
+
+          def check_calls(tick, aot):
+              stages = tick.get("serial_stages", [])
+              if len(stages) != tick["calls"] or tick["calls"] != tick["spawns"]:
+                  raise ValueError("missing worker interval")
+              for s in stages:
+                  if any(type(v) is not int or v < 0 for v in s.values()):
+                      raise ValueError("invalid duration")
+                  if (s["load_ns"] > 0) != aot or (s["compile_ns"] == 0) != aot:
+                      raise ValueError("unexpected AOT hit or compile")
+                  if (s["load_ns"] > s["engine_ns"] or
+                          s["compile_ns"] + s["instantiate_ns"] + s["entry_ns"] > s["vm_ns"]):
+                      raise ValueError("invalid nested interval")
+              return len(stages)
+
+          def require(ok, what):
+              if not ok:
+                  raise ValueError(what)
+
+          def cases(name):
+              data = json.loads(Path(name + ".json").read_text())
+              indexed = {s["scenario_id"]:s for s in data["scenarios"]}
+              require(len(indexed) == len(data["scenarios"]) == 66, name)
+              return data["environment"], indexed
+
+          env, ref = cases("base")
+          lines = ["### Single-use worker, factory wear only", "",
+                   "The same executable and full request are used in both arms.",
+                   "AOT load includes engine init, reading, verification and deserialization.",
+                   "Times below are means per advancing tick. The paired report uses untraced samples.", "",
+                   "| Run | Traced calls (all wear) | Compile ms | AOT load ms | Whole ms |",
+                   "|---|---|---|---|---|"]
+          for name in ("base","base1","candidate1","candidate2","base2","measurements"):
+              other, rows = cases(name)
+              require(other == env and ref.keys() == rows.keys(), name)
+              trace = name in ("base", "measurements")
+              aot = name == "measurements"
+              count = 0
+              serial = 0
+              for key, s in rows.items():
+                  for field in ("state_root_after","fuel_used_total","worker_calls","worker_spawns",
+                                "request_wire_bytes","response_wire_bytes","steady_state_ticks",
+                                "pending_fifo_backlog_before","pending_fifo_backlog_after","mode","row_count"):
+                      require(s[field] == ref[key][field], (name,key,field))
+                  require(s["rss"]["exact_tree_peak"] and s["rss"]["cgroup_memory_peak_bytes"] > 0, key)
+                  if not s["workload_shape"].startswith("factory_wear_"):
+                      continue
+                  serial += 1
+                  require(s["parallel_worker_spawns"] == 0 and s["pending_fifo_backlog_after"] == 0, key)
+                  require(len(s["worker_ticks"]) == s["steady_state_ticks"], key)
+                  require(s["worker_calls"] == sum(t["calls"] for t in s["worker_ticks"]), key)
+                  for tick in s["worker_ticks"]:
+                      if trace:
+                          count += check_calls(tick, aot)
+                      else:
+                          require(not tick.get("serial_stages"), key)
+              require(serial == 24, name)
+              if trace:
+                  require(count > 0, "no wear calls")
+                  s = rows["advancing_64t_f8_factory_wear_r256_wasm_1mod"]
+                  stages = [t["serial_stages"][0] for t in s["worker_ticks"] if t["calls"] == 1]
+                  require(len(stages) == 64, "advancing calls")
+                  avg = [statistics.mean(t[f] for t in stages)/1e6 for f in ("compile_ns","load_ns")]
+                  end = statistics.mean(s["wear_progress"]["end_to_end_ns"])/1e6
+                  lines.append(f"| {name} | {count} | {avg[0]:.3f} | {avg[1]:.3f} | {end:.3f} |")
+          report = "\n".join(lines) + "\n"
+          Path("aot.md").write_text(report)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
+              output.write(report)
+          print(report)
           PY
       - name: Check serial worker intervals and whole-round controls
         if: env.PROFILE_WORKER == 'true'
