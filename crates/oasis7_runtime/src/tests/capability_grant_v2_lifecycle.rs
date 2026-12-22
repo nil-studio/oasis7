@@ -312,8 +312,9 @@ fn rt_cap_009_rejects_invalid_supersession_transitions() {
             true,
         ),
     ];
+    let base_world = fixture_world();
     for (label, superseded_by, register_source) in cases {
-        let mut world = fixture_world();
+        let mut world = base_world.clone();
         if register_source {
             world
                 .register_capability_grant_v2(superseded.clone())
@@ -339,8 +340,9 @@ fn rt_cap_009_rejects_invalid_supersession_transitions() {
 
 #[test]
 fn rt_cap_009_requires_monotonic_same_issuer_key_rotation() {
+    let base_world = fixture_world();
     for (label, key_epoch) in [("same epoch", 3), ("regressed epoch", 2)] {
-        let mut world = fixture_world();
+        let mut world = base_world.clone();
         let (record, proof) = authority_transition(&world, |record| {
             record.key_id = "governance-key-2".to_string();
             record.issuer_key_epoch = key_epoch;
@@ -593,8 +595,9 @@ fn rt_cap_013_rejects_child_subject_audience_issuer_and_depth_mismatches() {
         ),
         ("depth mismatch", json!({"delegation_depth": 2})),
     ];
+    let base_world = fixture_world();
     for (index, (label, mismatch)) in cases.into_iter().enumerate() {
-        let mut world = fixture_world();
+        let mut world = base_world.clone();
         let parent = signed_grant(grant_json(json!({
             "grant_nonce": format!("lifecycle-parent-mismatch-{index}"),
             "delegation_depth": 2,
@@ -811,8 +814,9 @@ fn rt_cap_014_rejects_targetless_and_unknown_non_world_audiences() {
             }),
         ),
     ];
+    let base_world = fixture_world();
     for (index, (label, target)) in cases.into_iter().enumerate() {
-        let mut world = fixture_world();
+        let mut world = base_world.clone();
         let grant = signed_grant(grant_json(json!({
             "grant_nonce": format!("lifecycle-audience-negative-{index}"),
             "audience": target
@@ -844,8 +848,9 @@ fn rt_cap_014_rejects_stale_branch_and_finality_audiences() {
         ("abandoned branch", json!({"branch_id": "branch-abandoned"})),
         ("stale finality epoch", json!({"finality_epoch": 3})),
     ];
+    let base_world = fixture_world();
     for (index, (label, audience_fields)) in cases.into_iter().enumerate() {
-        let mut world = fixture_world();
+        let mut world = base_world.clone();
         let grant = signed_grant(grant_json(json!({
             "grant_nonce": format!("lifecycle-stale-audience-{index}"),
             "audience": audience_fields

@@ -389,9 +389,10 @@ fn an_already_claimed_world_event_counter_rejects_the_entire_effect_frame() {
 fn raw_effects_prewrite_is_rejected_but_registered_reads_and_other_data_are_allowed() {
     use oasis7_formal_protocol::incremental_state::StateNamespaceV1 as Ns;
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let base_world = world();
     for raw_owned in [true, false] {
         let p = pages(&memory);
-        let mut cold = owner(world(), &p);
+        let mut cold = owner(base_world.clone(), &p);
         let original = cold.state().world.snapshot();
         let roots = Arc::clone(&cold.state().roots);
         let base = parent(cold.roots().clone());
@@ -527,9 +528,10 @@ fn a_large_missing_capability_is_rejected_before_error_clone_and_world_install()
 fn actions_reject_owned_prewrite_without_rejecting_unrelated_scheduler_data() {
     use oasis7_formal_protocol::incremental_state::StateNamespaceV1 as Ns;
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let base_world = world();
     for raw_owned in [true, false] {
         let p = pages(&memory);
-        let mut cold = bootstrap(world(), &p);
+        let mut cold = bootstrap(base_world.clone(), &p);
         let original = cold.state().world.snapshot();
         let roots = Arc::clone(&cold.state().roots);
         let base = parent(cold.roots().clone());
@@ -587,10 +589,11 @@ fn actions_reject_owned_prewrite_without_rejecting_unrelated_scheduler_data() {
 fn combined_snapshot_rejects_a_different_root_or_pool_without_leaking_output_fees() {
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let other_memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let base_world = world();
     for foreign_pool in [false, true] {
         let p = pages(&memory);
         let other = pages(if foreign_pool { &other_memory } else { &memory });
-        let seed = world();
+        let seed = base_world.clone();
         let left = owner(seed.clone(), &p);
         let mut different = seed;
         if !foreign_pool {
@@ -647,9 +650,10 @@ fn combined_snapshot_rejects_a_different_root_or_pool_without_leaking_output_fee
 fn cross_enabled_control_domain_prewrite(effects_entry: bool) {
     use oasis7_formal_protocol::incremental_state::StateNamespaceV1 as Ns;
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let base_world = world();
     for raw_owned in [false, true] {
         let p = pages(&memory);
-        let seed = world();
+        let seed = base_world.clone();
         let mut cold = owner(seed.clone(), &p);
         let mut other = seed;
         if effects_entry {
