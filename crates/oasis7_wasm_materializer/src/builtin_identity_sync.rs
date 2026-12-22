@@ -117,115 +117,68 @@ pub fn usage() -> &'static str {
   [--check]"
 }
 
+fn next_flag_value(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<String, String> {
+    args.next()
+        .ok_or_else(|| format!("missing value for {flag}"))
+}
+
+fn next_flag_path(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<PathBuf, String> {
+    next_flag_value(args, flag).map(PathBuf::from)
+}
+
+fn require_flag<T>(value: Option<T>, flag: &str) -> Result<T, String> {
+    value.ok_or_else(|| format!("{flag} is required"))
+}
+
 fn parse_args(raw_args: &[String]) -> Result<Options, String> {
-    let mut module_ids_path: Option<PathBuf> = None;
-    let mut module_manifest_map_path: Option<PathBuf> = None;
-    let mut hash_manifest_path: Option<PathBuf> = None;
-    let mut identity_manifest_path: Option<PathBuf> = None;
-    let mut metadata_dir: Option<PathBuf> = None;
-    let mut workspace_root: Option<PathBuf> = None;
-    let mut profile: Option<String> = None;
-    let mut canonical_platforms_csv: Option<String> = None;
+    let mut module_ids_path = None;
+    let mut module_manifest_map_path = None;
+    let mut hash_manifest_path = None;
+    let mut identity_manifest_path = None;
+    let mut metadata_dir = None;
+    let mut workspace_root = None;
+    let mut profile = None;
+    let mut canonical_platforms_csv = None;
     let mut check_only = false;
 
     let mut args = raw_args.iter().cloned();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--module-ids-path" => {
-                let Some(value) = args.next() else {
-                    return Err("missing value for --module-ids-path".to_string());
-                };
-                module_ids_path = Some(PathBuf::from(value));
+            flag @ "--module-ids-path" => module_ids_path = Some(next_flag_path(&mut args, flag)?),
+            flag @ "--module-manifest-map-path" => {
+                module_manifest_map_path = Some(next_flag_path(&mut args, flag)?);
             }
-            "--module-manifest-map-path" => {
-                let Some(value) = args.next() else {
-                    return Err("missing value for --module-manifest-map-path".to_string());
-                };
-                module_manifest_map_path = Some(PathBuf::from(value));
+            flag @ "--hash-manifest-path" => {
+                hash_manifest_path = Some(next_flag_path(&mut args, flag)?);
             }
-            "--hash-manifest-path" => {
-                let Some(value) = args.next() else {
-                    return Err("missing value for --hash-manifest-path".to_string());
-                };
-                hash_manifest_path = Some(PathBuf::from(value));
+            flag @ "--identity-manifest-path" => {
+                identity_manifest_path = Some(next_flag_path(&mut args, flag)?);
             }
-            "--identity-manifest-path" => {
-                let Some(value) = args.next() else {
-                    return Err("missing value for --identity-manifest-path".to_string());
-                };
-                identity_manifest_path = Some(PathBuf::from(value));
+            flag @ "--metadata-dir" => metadata_dir = Some(next_flag_path(&mut args, flag)?),
+            flag @ "--workspace-root" => workspace_root = Some(next_flag_path(&mut args, flag)?),
+            flag @ "--profile" => profile = Some(next_flag_value(&mut args, flag)?),
+            flag @ "--canonical-platforms" => {
+                canonical_platforms_csv = Some(next_flag_value(&mut args, flag)?);
             }
-            "--metadata-dir" => {
-                let Some(value) = args.next() else {
-                    return Err("missing value for --metadata-dir".to_string());
-                };
-                metadata_dir = Some(PathBuf::from(value));
-            }
-            "--workspace-root" => {
-                let Some(value) = args.next() else {
-                    return Err("missing value for --workspace-root".to_string());
-                };
-                workspace_root = Some(PathBuf::from(value));
-            }
-            "--profile" => {
-                let Some(value) = args.next() else {
-                    return Err("missing value for --profile".to_string());
-                };
-                profile = Some(value);
-            }
-            "--canonical-platforms" => {
-                let Some(value) = args.next() else {
-                    return Err("missing value for --canonical-platforms".to_string());
-                };
-                canonical_platforms_csv = Some(value);
-            }
-            "--check" => {
-                check_only = true;
-            }
-            "-h" | "--help" => {
-                return Err(usage().to_string());
-            }
-            other => {
-                return Err(format!("unknown argument: {other}"));
-            }
+            "--check" => check_only = true,
+            "-h" | "--help" => return Err(usage().to_string()),
+            other => return Err(format!("unknown argument: {other}")),
         }
     }
 
-    let Some(module_ids_path) = module_ids_path else {
-        return Err("--module-ids-path is required".to_string());
-    };
-    let Some(module_manifest_map_path) = module_manifest_map_path else {
-        return Err("--module-manifest-map-path is required".to_string());
-    };
-    let Some(hash_manifest_path) = hash_manifest_path else {
-        return Err("--hash-manifest-path is required".to_string());
-    };
-    let Some(identity_manifest_path) = identity_manifest_path else {
-        return Err("--identity-manifest-path is required".to_string());
-    };
-    let Some(metadata_dir) = metadata_dir else {
-        return Err("--metadata-dir is required".to_string());
-    };
-    let Some(workspace_root) = workspace_root else {
-        return Err("--workspace-root is required".to_string());
-    };
-    let Some(profile) = profile else {
-        return Err("--profile is required".to_string());
-    };
-    let Some(canonical_platforms_csv) = canonical_platforms_csv else {
-        return Err("--canonical-platforms is required".to_string());
-    };
-
     Ok(Options {
         candidate: false,
-        module_ids_path,
-        module_manifest_map_path,
-        hash_manifest_path,
-        identity_manifest_path,
-        metadata_dir,
-        workspace_root,
-        profile,
-        canonical_platforms_csv,
+        module_ids_path: require_flag(module_ids_path, "--module-ids-path")?,
+        module_manifest_map_path: require_flag(
+            module_manifest_map_path,
+            "--module-manifest-map-path",
+        )?,
+        hash_manifest_path: require_flag(hash_manifest_path, "--hash-manifest-path")?,
+        identity_manifest_path: require_flag(identity_manifest_path, "--identity-manifest-path")?,
+        metadata_dir: require_flag(metadata_dir, "--metadata-dir")?,
+        workspace_root: require_flag(workspace_root, "--workspace-root")?,
+        profile: require_flag(profile, "--profile")?,
+        canonical_platforms_csv: require_flag(canonical_platforms_csv, "--canonical-platforms")?,
         check_only,
     })
 }
@@ -302,7 +255,7 @@ fn parse_hash_value(token: &str) -> &str {
     token.split_once('=').map(|(_, hash)| hash).unwrap_or(token)
 }
 
-fn is_sha256_hex(value: &str) -> bool {
+fn is_lowercase_sha256_hex(value: &str) -> bool {
     value.len() == 64
         && value
             .chars()
@@ -486,7 +439,7 @@ fn expected_manifest(options: &Options) -> Result<IdentityManifest, String> {
 
         for token in &hash_tokens {
             let hash_value = parse_hash_value(token);
-            if !is_sha256_hex(hash_value) {
+            if !is_lowercase_sha256_hex(hash_value) {
                 return Err(format!(
                     "invalid hash token module_id={} token={}",
                     module_id, token
