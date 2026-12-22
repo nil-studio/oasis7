@@ -838,3 +838,114 @@ fn supplement_rejects_malformed_or_duplicate_labels_and_honors_anchor_warning_le
     }));
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn no_default_feature_deduplicates_only_when_default_key_is_absent() {
+    let bin = env!("CARGO_BIN_EXE_oasis7-ci");
+    let run_fixture = |label: &str, cargo_features_block: &str| {
+        let tmp = std::env::temp_dir().join(format!(
+            "oasis7-ci-arch-no-default-dedup-{label}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let root_toml = "[workspace]\nmembers = [\"pkgs/alpha\"]\nresolver = \"2\"\n";
+        fs::write(tmp.join("Cargo.toml"), root_toml).unwrap();
+        fs::create_dir_all(tmp.join("pkgs/alpha/src")).unwrap();
+        fs::write(
+            tmp.join("pkgs/alpha/Cargo.toml"),
+            format!(
+                r#"[package]
+name = "alpha"
+version = "0.1.0"
+edition = "2021"
+{cargo_features_block}
+"#
+            ),
+        )
+        .unwrap();
+        fs::write(tmp.join("pkgs/alpha/src/lib.rs"), "pub fn v() -> u32 { 1 }\n").unwrap();
+        fs::create_dir_all(tmp.join("docs")).unwrap();
+        fs::write(tmp.join("docs/arch.md"), "<a id=\"alpha\"></a>\n# alpha\n").unwrap();
+        fs::write(
+            tmp.join("rules.json"),
+            r#"{
+  "revision": 1,
+  "rules": [
+    {
+      "key": "alpha-boundary",
+      "upstream": "docs/arch.md#alpha",
+      "roots": [{"name": "alpha"}],
+      "allows": [],
+      "forbidden": [{"name": "never_present"}],
+      "kinds": ["normal", "build"],
+      "declaration_kinds": ["normal", "build"],
+      "exceptions": [],
+      "required_profiles": ["default", "lightweight"],
+      "profiles": [
+        {"id": "default", "target": "host", "default_features": true, "features": [], "mode": "production"},
+        {"id": "lightweight", "target": "host", "default_features": false, "features": [], "mode": "production"}
+      ]
+    }
+  ]
+}"#,
+        )
+        .unwrap();
+        assert!(Command::new("cargo")
+            .args(["generate-lockfile"])
+            .current_dir(&tmp)
+            .status()
+            .unwrap()
+            .success());
+        for args in [
+            vec!["init", "-b", "main"],
+            vec!["config", "user.email", "t@example.com"],
+            vec!["config", "user.name", "T"],
+            vec!["add", "."],
+            vec!["commit", "-m", "init"],
+        ] {
+            assert!(Command::new("git")
+                .args(args)
+                .current_dir(&tmp)
+                .status()
+                .unwrap()
+                .success());
+        }
+        let out = Command::new(bin)
+            .args([
+                "check-graph",
+                "--repo-root",
+                tmp.to_str().unwrap(),
+                "--architecture-rules",
+                tmp.join("rules.json").to_str().unwrap(),
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "check-graph failed: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        let doc = parse_json_strict(&String::from_utf8_lossy(&out.stdout)).unwrap();
+        let timings = doc
+            .as_object()
+            .and_then(|o| o.get("timings"))
+            .and_then(|v| v.as_object())
+            .unwrap()
+            .clone();
+        let _ = fs::remove_dir_all(&tmp);
+        (
+            timings.get("build_profiles").and_then(|v| v.as_int()).unwrap(),
+            timings
+                .get("deduplicated_build_profiles")
+                .and_then(|v| v.as_int())
+                .unwrap(),
+        )
+    };
+
+    // Absent `default` feature key => deduplicates lightweight against default.
+    assert_eq!(run_fixture("absent", ""), (1, 1));
+    // Explicit `default = []` key => must NOT deduplicate (preserves cfg(feature = "default")).
+    assert_eq!(run_fixture("explicit", "[features]\ndefault = []\n"), (2, 0));
+}
