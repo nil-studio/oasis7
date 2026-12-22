@@ -383,9 +383,9 @@ mod tests {
         let root = std::env::temp_dir();
 
         for script in [
-            "exec >&-; sleep 30",
-            "printf '%0140d\n' 0; sleep 30",
-            "printf 'ENROLL\n'; exec >&-; sleep 30",
+            "exec >&-; read _ || true",
+            "printf '%0140d\n' 0; read _ || true",
+            "printf 'ENROLL\n'; exec >&-; read _ || true",
         ] {
             let mut child = Command::new("sh")
                 .arg("-c")
@@ -397,6 +397,7 @@ mod tests {
             let started = Instant::now();
             let err = supervise(&mut child, &options, "https://127.0.0.1:48420/", &root)
                 .expect_err("closed or invalid startup pipe must not wait for 90s/360s timeout");
+            drop(child.stdin.take());
             terminate_child(&mut child);
             assert_eq!(err, "gateway startup pipe closed before ready");
             assert!(
