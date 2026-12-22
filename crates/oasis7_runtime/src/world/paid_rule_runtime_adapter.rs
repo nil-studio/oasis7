@@ -540,7 +540,16 @@ impl<'a> PaidSerialRuleRunner<'a> {
             };
             #[cfg(any(test, feature = "test-support"))]
             let _prepare = host::span(|t| &mut t.prepare_call_ns);
-            site.prepare(batch, inputs, &mut stream, &mut paid_cancel)
+            #[cfg(any(test, feature = "test-support"))]
+            {
+                site.prepare_with_sizing_span(batch, inputs, &mut stream, &mut paid_cancel, || {
+                    host::span(|t| &mut t.request_sizing_ns)
+                })
+            }
+            #[cfg(not(any(test, feature = "test-support")))]
+            {
+                site.prepare(batch, inputs, &mut stream, &mut paid_cancel)
+            }
         };
         #[cfg(any(test, feature = "test-support"))]
         if let Ok(call) = &prepared {

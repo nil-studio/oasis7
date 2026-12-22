@@ -99,7 +99,7 @@ test_tier_full = ["test_tier_required"]
 
 # Nondefault test-artifact capability for private cross-crate persistence fault seams.
 # Cargo feature unification and --all-features enable it; do not ship those test artifacts.
-test-support = ["oasis7_wasm_orchestrator/test-support"]
+test-support = []
 
 [dev-dependencies]
 oasis7_world_incremental = { path = "../oasis7_world_incremental", features = ["test-support"] }

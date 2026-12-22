@@ -15,8 +15,7 @@ pub(in crate::world) struct HostTick {
     pub(in crate::world) backoff_ns: u64,
     pub(in crate::world) merge_ns: u64,
     pub(in crate::world) route_ns: u64,
-    #[cfg(feature = "test-support")]
-    request_sizing_ns: u64,
+    pub(in crate::world) request_sizing_ns: u64,
     evidence_ns: u64,
     pub(in crate::world) resolve_ns: u64,
     pub(in crate::world) envelope_ns: u64,
@@ -74,27 +73,18 @@ impl Capture {
     pub(super) fn begin() -> Self {
         ACTIVE.with_borrow_mut(|slot| {
             assert!(slot.is_none(), "overlapping benchmark ticks");
-            #[cfg(feature = "test-support")]
-            assert!(oasis7_wasm_orchestrator::replace_request_sizing_ns(Some(0)).is_none());
             *slot = Some(HostTick::default());
         });
         Self(PhantomData)
     }
 
     pub(super) fn finish(self) -> HostTick {
-        #[cfg(feature = "test-support")]
-        ACTIVE.with_borrow_mut(|slot| {
-            slot.as_mut().expect("active tick").request_sizing_ns =
-                oasis7_wasm_orchestrator::replace_request_sizing_ns(None).expect("active sizing");
-        });
         ACTIVE.take().expect("active benchmark tick")
     }
 }
 
 impl Drop for Capture {
     fn drop(&mut self) {
-        #[cfg(feature = "test-support")]
-        let _ = oasis7_wasm_orchestrator::replace_request_sizing_ns(None);
         ACTIVE.take();
     }
 }
@@ -172,20 +162,6 @@ pub(in crate::world) fn sample_work() -> Option<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[cfg(feature = "test-support")]
-    #[test]
-    fn request_sizing_is_cleared_on_abort_and_finish() {
-        use oasis7_wasm_orchestrator::replace_request_sizing_ns as swap;
-        let aborted = Capture::begin();
-        assert_eq!(swap(Some(41)), Some(0));
-        drop(aborted);
-        assert_eq!(swap(None), None);
-        let tick = Capture::begin();
-        assert_eq!(swap(Some(13)), Some(0));
-        assert_eq!(tick.finish().request_sizing_ns, 13);
-        assert_eq!(swap(None), None);
-    }
 
     #[test]
     fn evidence_is_lazy_and_matches_the_captured_tick() {
