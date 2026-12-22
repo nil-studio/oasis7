@@ -129,14 +129,14 @@ fn published_attempt_reclamation_retries_independent_readback_and_partial_unlink
         &serde_cbor::to_vec(&damaged).unwrap(),
     )
     .unwrap();
-    assert!(
-        super::super::super::formal_attempt_lifecycle::reclaim(
+    assert_writer_attempt_err(
+        &super::super::super::formal_attempt_lifecycle::reclaim(
             &attempt,
             &exact.candidate,
             &publication_digest,
-            &[inventory.clone(), inventory.clone()]
-        )
-        .is_err()
+            &[inventory.clone(), inventory.clone()],
+        ),
+        "super::super::super::formal_attempt_lifecycle::reclaim( &attempt, &ex...",
     );
     assert!(
         attempt_store.is_effectively_pinned(&unrelated).unwrap(),
@@ -161,14 +161,14 @@ fn published_attempt_reclamation_retries_independent_readback_and_partial_unlink
         .join(format!("{}.blob", outputs[0]));
     let original_source = std::fs::read(&source).unwrap();
     std::fs::write(&source, b"corrupt original output").unwrap();
-    assert!(
-        super::super::super::formal_attempt_lifecycle::reclaim(
+    assert_writer_attempt_err(
+        &super::super::super::formal_attempt_lifecycle::reclaim(
             &attempt,
             &exact.candidate,
             &publication_digest,
-            &[inventory.clone(), inventory.clone()]
-        )
-        .is_err()
+            &[inventory.clone(), inventory.clone()],
+        ),
+        "super::super::super::formal_attempt_lifecycle::reclaim( &attempt, &ex...",
     );
     let source_pin: serde_json::Value = serde_json::from_slice(
         &std::fs::read(
@@ -216,15 +216,24 @@ fn published_attempt_reclamation_retries_independent_readback_and_partial_unlink
         (block.clone(), proof.decision.record.position)
     );
     save_target(proof.decision.record.position, &block, &"00".repeat(32));
-    assert!(retirement_test_target(&root, &target).is_err());
+    assert_writer_attempt_err(
+        &retirement_test_target(&root, &target),
+        "retirement_test_target(&root, &target)",
+    );
     save_target(
         proof.decision.record.position,
         "other-original-block",
         &digest,
     );
-    assert!(retirement_test_target(&root, &target).is_err());
+    assert_writer_attempt_err(
+        &retirement_test_target(&root, &target),
+        "retirement_test_target(&root, &target)",
+    );
     save_target(proof.decision.record.position + 1, &block, &digest);
-    assert!(retirement_test_target(&root, &target).is_err());
+    assert_writer_attempt_err(
+        &retirement_test_target(&root, &target),
+        "retirement_test_target(&root, &target)",
+    );
     drop(writer);
     // Model interruption after an unlink: the durable exact delete list permits
     // retry, and independently stored material must be read again on reopening.
@@ -240,27 +249,28 @@ fn published_attempt_reclamation_retries_independent_readback_and_partial_unlink
     assert_eq!(summary().phase, "ReleasePending");
     let hidden_publication = root.join("hidden-publication.cbor");
     std::fs::rename(&publication_path, &hidden_publication).unwrap();
-    assert!(reopened.advance_storage_maintenance_result().is_err());
+    assert_writer_attempt_err(
+        &reopened.advance_storage_maintenance_result(),
+        "reopened.advance_storage_maintenance_result()",
+    );
     assert_eq!(summary().phase, "ReleasePending");
     std::fs::rename(&hidden_publication, &publication_path).unwrap();
-    assert!(
-        super::super::super::formal_attempt_lifecycle::release_pending(
+    assert_writer_attempt_err(
+        &super::super::super::formal_attempt_lifecycle::release_pending(
             &attempt,
             &exact.candidate,
             &"00".repeat(32),
-        )
-        .is_err(),
-        "a changed publication cannot authorize release"
+        ),
+        "a changed publication cannot authorize release",
     );
-    assert!(
-        super::super::super::formal_attempt_lifecycle::mark(
+    assert_writer_attempt_err(
+        &super::super::super::formal_attempt_lifecycle::mark(
             &attempt,
             &digest,
             super::super::super::formal_attempt_lifecycle::Phase::RecoveryPinned,
             "release unavailable",
-        )
-        .is_err(),
-        "release debt cannot fall back to verification"
+        ),
+        "release debt cannot fall back to verification",
     );
     let verified_p = primary.0.lock().unwrap().closure_verifications;
     let verified_r = replica.0.lock().unwrap().closure_verifications;
@@ -494,4 +504,20 @@ fn stopped_maintenance_scans_release_debt_after_inherited_live_job_finishes() {
     assert_eq!(phase(&debt), "Reclaimed");
     drop(writer);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_writer_attempt_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

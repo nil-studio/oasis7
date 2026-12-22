@@ -48,7 +48,7 @@ Trace ID: O7-REQ-e7396138-4d49-4c25-81de-5c5f90b55b3a
 - 系统设计依据：[PR 切片、环跨度与控制面锁门禁设计](delivery-governance-and-hygiene.design.md#pr-boundary-and-ring-gate)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)、[`scripts/governance/pr-boundary-limits.sh`](../../../scripts/governance/pr-boundary-limits.sh)、[`.github/workflows/pr-boundary-gate.yml`](../../../.github/workflows/pr-boundary-gate.yml)、[`scripts/tests/check-governance-hygiene-gate.test.py`](../../../scripts/tests/check-governance-hygiene-gate.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@1d4ec695883a7d96207d470981c3196302350c27`；环境：Hosted Linux CI（`pr-boundary-gate.yml` `Slice, Scope-Lock & Architecture Ring Gate`）与本地隔离工作树门禁回归；验收范围：全仓 75 个 workspace crate `L0–L3` 环映射闭合、`Allowed-Crates`/行数阈值/五级控制面只读锁/`TRACE_REFS_GATE` 阻断、`Merge-Hold` 硬暂停优先及 0 文件契约 Draft 短路（见 `AC-GOV-SLICE-001`）
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`；环境：Hosted Linux CI（`pr-boundary-gate.yml` `Slice, Scope-Lock & Architecture Ring Gate`）与本地隔离工作树门禁回归；验收范围：全仓 77 个 workspace crate `L0–L3` 环映射闭合、`Allowed-Crates`/行数阈值/五级控制面只读锁/`TRACE_REFS_GATE` 阻断、`Merge-Hold` 硬暂停优先及 0 文件契约 Draft 短路（见 `AC-GOV-SLICE-001`）
 - 剩余范围：无（新增拆包按常规维护触发同 PR 登记环号映射）
 
 <a id="ac-gov-slice-001"></a>
@@ -121,7 +121,7 @@ Trace ID: O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac
 - 系统设计依据：[跨层追踪与三层度量引擎设计](delivery-governance-and-hygiene.design.md#trace-gate-and-three-tier-report)
 - 实现状态：已实现待验证
 - 实现与验证依据：[`scripts/check-governance-hygiene-three-tier-report.py`](../../../scripts/check-governance-hygiene-three-tier-report.py)、[`scripts/requirement-trace.py`](../../../scripts/requirement-trace.py)、[`scripts/tests/check-governance-hygiene-three-tier-report.test.py`](../../../scripts/tests/check-governance-hygiene-three-tier-report.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@1d4ec695883a7d96207d470981c3196302350c27`（PR `#10345` 固化三层报表入仓，PR `#10456` 落地零侵入 `reverse --code` 派生覆盖率、全仓状态卡 `--signoff-candidates` 三档分层与离线 `git log` `verified_stale_cards` 陈旧度巡检）
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（PR `#10345` 固化三层报表入仓，PR `#10456` 落地零侵入 `reverse --code` 派生覆盖率与三档签收分层，PR `#10549` 与 `#10555` 落地二级陈旧度降噪、`Tier-P2` 同文档 `AC` 联动收紧、`recent_business_unlogged_cards` 对账及 PR 标题切片前缀巡检）
 - 剩余范围：当前 `--strict` 模式下的二层孤儿 ID 硬阻断检查（`orphan_product_trace_ids`）仅针对 `doc/product/`；将工程平台域 `O7-REQ-*` 的二层设计孤儿检查同等纳入 `--strict` 硬门禁属于后续增量扩展范围
 
 <a id="ac-gov-trace-002"></a>

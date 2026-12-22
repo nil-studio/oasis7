@@ -15,6 +15,9 @@ use oasis7_world_state::service_admission::participant_control::{
     transaction::{MAX_OPERATIONS, check_proof_size},
 };
 
+#[path = "formal_writer_control_input.rs"]
+mod input;
+
 #[cfg(test)]
 #[path = "formal_writer_control_tests.rs"]
 mod tests;
@@ -171,16 +174,98 @@ impl RecoveredControls {
 
 /// Only commitments retained from a private execution. No proof material,
 /// live World, signing capability, controller or tentative outcome escapes.
-// dark: #10349. Bind these commitments to the formal action adapter next.
+// dark: #10349. Qualify the input before enabling the live dispatcher.
 #[allow(dead_code)]
 pub(crate) struct ControlPreview {
+    pub(crate) payload_digest: String,
+    pub(crate) action_root: String,
     pub(crate) parent: FormalHeadRefV1,
     pub(crate) journal_root: String,
     pub(crate) event_root: String,
     pub(crate) after_state_root: String,
 }
 
+/// No signed reservation, private material or receipt leaves the check.
+// dark: #10349. These commitments are not an execution capability.
+#[allow(dead_code)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ControlMaterialCheck {
+    pub(crate) parent: FormalHeadRefV1,
+    pub(crate) request_digest: String,
+    pub(crate) payload_digest: String,
+    pub(crate) runtime_manifest_digest: String,
+    pub(crate) frozen_material_digest: String,
+    pub(crate) action_root: String,
+    pub(crate) after_state_root: String,
+    pub(crate) journal_root: String,
+    pub(crate) event_root: String,
+}
+
 impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R> {
+    pub(in super::super) fn check_control_material(
+        &mut self,
+        original: &super::super::formal_node_hook::ControlOriginal<'_>,
+    ) -> Result<ControlMaterialCheck, String> {
+        let authority = self.anchor.authority();
+        let record = self.anchor.head().record();
+        if authority.definition().profile_version != 1
+            || authority.definition().world != record.world
+            || authority.authority_id().map_err(|e| e.to_string())? != record.original_authority_id
+            || record
+                .artifact_roots
+                .contains_key(&ArtifactRole::NativeExecutionEnvironment)
+            || self.business_reader.is_some()
+            || self.world.state().retained_history_root.is_some()
+            || !self
+                .world
+                .capability_revocation_state()
+                .participant_controls
+                .is_empty()
+            || self.world.journal().events.iter().any(has_control)
+        {
+            return Err("control material requires a plain profile 1 predecessor".into());
+        }
+        let preview =
+            self.preview_control_commands(&original.continuation().context.committed_actions)?;
+        let parent = self.anchor.head();
+        let (candidate, proof) = read_published_candidate_at(&self.root, parent.record().position)?
+            .ok_or("missing control parent publication")?;
+        if proof_digest(&proof)?
+            != self
+                .qualified_digest
+                .as_deref()
+                .ok_or("control parent not pinned")?
+            || &proof.decision.record != parent.record()
+            || &candidate.candidate.record != parent.record()
+            || candidate.candidate.writer_signature_hex != proof.decision.writer_signature_hex
+            || candidate.frozen != proof.decision.frozen
+            || candidate.branch != proof.decision.branch
+        {
+            return Err("control parent publication changed".into());
+        }
+        verify_record_material(parent.record(), &candidate.material).map_err(|e| e.to_string())?;
+        drop(candidate);
+        let body = formal_package::control_material::check(
+            self.anchor.authority(),
+            parent,
+            original,
+            &self.world,
+            &self.release,
+            &preview,
+        )?;
+        Ok(ControlMaterialCheck {
+            parent: body.parent,
+            request_digest: body.request_digest,
+            payload_digest: body.payload_digest,
+            runtime_manifest_digest: body.runtime_manifest_digest,
+            frozen_material_digest: body.frozen_material_digest,
+            action_root: preview.action_root,
+            after_state_root: preview.after_state_root,
+            journal_root: preview.journal_root,
+            event_root: preview.event_root,
+        })
+    }
+
     /// Rehearse grant, handover and revocation on this writer's own World.
     /// This never freezes a decision, reserves a position or creates a file.
     /// Actual publication still requires authenticated consensus input.
@@ -188,33 +273,58 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
     #[allow(dead_code)]
     pub(crate) fn preview_control_commands(
         &mut self,
-        commands: &[ControlProofV1],
+        actions: &[oasis7_node::NodeConsensusAction],
     ) -> Result<ControlPreview, String> {
         if self.poisoned || self.pending.is_some() || self.recovery.is_some() {
             return Err("formal writer unavailable for new control command".into());
         }
-        if !(1..=MAX_OPERATIONS).contains(&commands.len()) {
-            return Err("participant control command count outside bound".into());
-        }
-        for command in commands {
-            check_proof_size(command)?;
-        }
-        check_parent(&self.world, self.anchor.head().record())?;
-        let run = DetachedControlJournal::stage(&self.world, commands)?;
+        let parent = self.anchor.head();
+        let batch = input::verify(parent, actions)?;
+        check_parent(&self.world, parent.record())?;
+        let run = DetachedControlJournal::stage(&self.world, &batch.commands)?;
         let suffix = run
             .journal()
             .events
             .strip_prefix(self.world.journal().events.as_slice())
             .ok_or("participant control preview lost predecessor")?;
-        if suffix.len() != commands.len() {
+        if suffix.len() != batch.commands.len() {
             return Err("participant control preview event count".into());
         }
         Ok(ControlPreview {
-            parent: self.anchor.head().head(),
+            parent: parent.head(),
+            payload_digest: batch.payload_digest,
+            action_root: batch.action_root,
             journal_root: blake3_hex(&super::super::journal_to_cbor(run.journal())?),
             event_root: blake3_hex(&to_cbor(suffix)?),
             after_state_root: run.after_state_root()?,
         })
+    }
+
+    /// Finish the specific invocation only after its private preview matches
+    /// this writer's qualified successor and the durable publication replays.
+    /// A node advancing beyond that successor must use historical lookup.
+    // dark: #10349. No live submit route before production fencing is complete.
+    #[allow(dead_code)]
+    pub(crate) fn finish_control_command(
+        &self,
+        before: &World,
+        origin: &VerifiedFormalReadAnchorV1,
+        preview: &ControlPreview,
+        command: &ControlProofV1,
+    ) -> Result<ControlReceipt, String> {
+        let record = self.anchor.head().record();
+        if origin.head().head() != preview.parent
+            || record.parent_record_id != preview.parent.record_id
+            || preview.parent.position.checked_add(1) != Some(record.position)
+            || record.payload_digest != preview.payload_digest
+            || record.action_root != preview.action_root
+            || record.artifact_roots.get(&ArtifactRole::Journal) != Some(&preview.journal_root)
+            || record.event_root != preview.event_root
+            || record.after_state_root != preview.after_state_root
+        {
+            return Err("participant control publication differs from preview".into());
+        }
+        self.participant_control_receipt(before, origin, command)
     }
 
     /// Only the locked writer chooses the directory, terminal cut, and exact
@@ -301,6 +411,12 @@ fn recover(
             .as_ref()
             .map_or(before.journal(), DetachedControlJournal::journal);
         let journal = checked_journal(&candidate, record, previous)?;
+        input::check_publication(
+            &parent,
+            &candidate,
+            record,
+            &journal.events[previous.events.len()..],
+        )?;
         let next = match run {
             None => DetachedControlJournal::recover(before, &journal, &record.after_state_root)?,
             Some(run) => run.recover_next(&journal, &record.after_state_root)?,

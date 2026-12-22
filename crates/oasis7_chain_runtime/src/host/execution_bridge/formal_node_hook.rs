@@ -665,6 +665,83 @@ impl<W: FormalNodeWriter> FormalNodeHook<W> {
     }
 }
 
+/// Only this hook can bind a proposed continuation to the writer's actual
+/// Node predecessor. This is not a Node reservation or a consensus decision.
+pub(super) struct ControlOriginal<'a>(&'a NodeLocalExecutionContinuation);
+
+impl ControlOriginal<'_> {
+    pub(super) fn continuation(&self) -> &NodeLocalExecutionContinuation {
+        self.0
+    }
+}
+
+impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalNodeHook<FormalWriter<P, R>> {
+    /// Inspect the exact material a future control-only proposal would need.
+    /// Do not admit the proposal, arm a transition, reserve or notify Node.
+    // dark: #10349. No public route before the control execution cutover.
+    #[allow(dead_code)]
+    pub(crate) fn inspect_control_original(
+        &mut self,
+        original: &NodeLocalExecutionContinuation,
+    ) -> Result<super::formal_writer::control::ControlMaterialCheck, String> {
+        if self.consumed_terminal.is_some()
+            || self.admission_gate.is_some()
+            || self.durable_set_arm.is_some()
+            || self.original_pending.is_some()
+            || self.publication_sink.is_some()
+            || self.writer.pending_continuation()?.is_some()
+        {
+            return Err("control material requires an idle isolated Node writer".into());
+        }
+        if original.predecessor_committed_height == 0 {
+            let genesis = self
+                .genesis_bootstrap()?
+                .ok_or("control material requires qualified genesis")?;
+            self.validate_continuation(original, genesis.boundary())?;
+        } else {
+            self.validate_continuation(original, &self.bootstrap()?)?;
+        }
+        // Match PosNodeEngine::compute_block_hash's ordered v1 fields.
+        // Stake, epoch and proposal authority still belong to Node itself.
+        let context = &original.context;
+        if context.node_id.len() > 256
+            || context.action_root.len() != 64
+            || context.node_block_hash.len() != 64
+        {
+            return Err("control Node identity or commitment bounds".into());
+        }
+        let hash = blake3_hex(&to_cbor((
+            1_u8,
+            &context.world_id,
+            context.height,
+            context.slot,
+            context.epoch,
+            &context.proposer_id,
+            original
+                .predecessor_node_block_hash
+                .as_deref()
+                .ok_or("control Node predecessor missing")?,
+            &context.action_root,
+        ))?);
+        if context.node_block_hash != hash
+            || context.slot.checked_add(1) != Some(original.next_slot)
+        {
+            return Err("control Node proposal hash or slot mismatch".into());
+        }
+        if original.required_stake == 0
+            || original.approved_stake < original.required_stake
+            || original
+                .approved_stake
+                .checked_add(original.rejected_stake)
+                .is_none_or(|votes| votes > original.total_stake)
+        {
+            return Err("invalid control continuation stake counters".into());
+        }
+        self.writer
+            .check_control_material(&ControlOriginal(original))
+    }
+}
+
 fn nonempty(label: &str, value: &str) -> Result<(), String> {
     if value.trim().is_empty() {
         Err(format!("formal Node {label} is empty"))

@@ -46,3 +46,31 @@ pub struct ControlProofV1 {
     /// activation window, handover ID and expected control generation.
     pub fresh_issuer_signature: Option<String>,
 }
+
+/// A manual start has its own signing domain. Neither a handover nor a
+/// standalone Consume proof authorizes a factory operation.
+pub const DEVICE_PRODUCTION: &str = "participant_control_device_production_v1";
+
+/// Signed together with the exact control generation, grant, device, task,
+/// batch count, operation ID and short validity window in control.change
+/// and its envelope. Only Consume is valid here. No arbitrary action payload.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProductionIntentV1 {
+    pub control: ControlIntentV1,
+    pub agent_id: String,
+    pub factory_id: String,
+    pub recipe_id: String,
+    /// Complete current task, including the active goal and executor fence.
+    pub task_fence_digest: Fingerprint,
+    /// The exact proposed RecipeStarted event, including job, material
+    /// ledgers, quantities, energy, prices and delivery time.
+    pub quote_digest: Fingerprint,
+}
+
+pub type ProductionProofV1 = SignedReadRequest<ProductionIntentV1>;
+
+/// Read only. Sign a ProductionIntentV1 under this separate domain with an
+/// all-zero quote_digest. To confirm, replace it with the returned commitment
+/// and sign the complete operation again under DEVICE_PRODUCTION.
+pub const DEVICE_PRODUCTION_QUOTE: &str = "participant_control_device_production_quote_v1";

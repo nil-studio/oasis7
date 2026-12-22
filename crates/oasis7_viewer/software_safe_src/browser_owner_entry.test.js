@@ -1,6 +1,41 @@
 import { describe, expect, it, vi } from "vitest";
 import { fixture } from "./test_support/browser_owner_entry_fixture.js";
 describe("browser canonical owner entry", () => {
+ it("uses the latest verified Owner read unchanged for every command and original lookup", async () => {
+  const f = fixture();
+  let n = 0;
+  const owner = f.create({ cryptoImpl: { getRandomValues: bytes => bytes.fill(++n) } });
+  expect(await owner.prepare({ goal: "Build", consent: true })).toMatchObject({ state: "ready" });
+  let lastRead;
+  const operations = [];
+  for (const call of f.calls) {
+   if (call.path === "/participant/owner-view") lastRead = call.body;
+   if (call.path === "/entry-owner/control") {
+    expect(call.body.access).toEqual(lastRead);
+    operations.push(call.body.operation.kind);
+   }
+  }
+  expect(operations).toEqual(["submit", "lookup", "prepare_goal", "submit", "lookup"]);
+ });
+ it.each([true, false])("does not treat a formal read as write access or registration consent (bound: %s)", async bound => {
+  const f = fixture(); if (bound) f.existing();
+  const anchor = { position: 15, record_id: "ab".repeat(32), active_authority_id: "cd".repeat(32) };
+  const fetchImpl = async (url, options) => {
+   const reply = await f.fetchImpl(url, options);
+   const payload = await reply.json();
+   if (url.endsWith("/entry/discovery")) Object.assign(payload.phase_capabilities,
+    { formal_owner_view: true, formal_participant_lookup: true, owner_control: true });
+   if (url.endsWith("/participant/authorize")) payload.participant_formal_anchor = anchor;
+   return new Response(JSON.stringify(payload));
+  };
+  const owner = f.create({ fetchImpl });
+  await expect(owner.prepare({ goal: "Wait", consent: true })).rejects.toMatchObject({ code: bound ? "game_protocol_unavailable" : "participant_binding_required" });
+  const reads = f.calls.filter(call => call.path === "/participant/owner-view");
+  expect(reads.length).toBeGreaterThan(0);
+  for (const read of reads) expect(read.body.read.request.formal_anchor).toEqual(anchor);
+  expect(f.calls.some(call => ["/entry-owner/control", "/participant/submit"].includes(call.path))).toBe(false);
+  expect([...f.records.values()].some(row => row.taskRaw || row.goalPrepareRaw)).toBe(false);
+ });
  it.each([["taskRaw", "game_task_create"], ["publishRaw", "game_goal_publish"]])("keeps %s reliably unsent until explicit same-original continuation", async (slot, kind) => {
   const f = fixture(); f.setOwnerUnknown(kind);
   let failDispatch = true;

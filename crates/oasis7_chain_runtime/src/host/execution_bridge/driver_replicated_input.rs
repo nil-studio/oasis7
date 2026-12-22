@@ -55,6 +55,27 @@ pub(super) fn has_simulator_or_bootstrap(
 fn route_committed_actions<const COLLECT: bool>(
     context: &NodeExecutionCommitContext,
 ) -> Result<(CommittedRoutes, bool), String> {
+    route_with_service_profile::<COLLECT>(context, None)
+}
+
+// Only the detached formal material verifier may select this stricter
+// service profile. It has no route into ordinary collection or execution.
+#[cfg(unix)]
+pub(super) fn check_control_actions(
+    context: &NodeExecutionCommitContext,
+    parent: &oasis7_distfs::controlled_authority::formal::VerifiedFormalCommitV1,
+) -> Result<(), String> {
+    let (_, mutation) = route_with_service_profile::<false>(context, Some(parent))?;
+    if mutation || context.committed_actions.is_empty() {
+        return Err("expected only participant control service actions".into());
+    }
+    Ok(())
+}
+
+fn route_with_service_profile<const COLLECT: bool>(
+    context: &NodeExecutionCommitContext,
+    control_parent: Option<&oasis7_distfs::controlled_authority::formal::VerifiedFormalCommitV1>,
+) -> Result<(CommittedRoutes, bool), String> {
     let mut reserved = validated_replicated_execution_input(
         context.committed_actions.as_slice(),
         context.height,
@@ -94,6 +115,19 @@ fn route_committed_actions<const COLLECT: bool>(
         match decode_consensus_action_payload_envelope(action.payload_cbor.as_slice()) {
             Ok(envelope) => {
                 validate_committed_envelope_v1(&envelope)?;
+                if let Some(parent) = control_parent {
+                    if COLLECT {
+                        return Err("control input is not a live execution route".into());
+                    }
+                    // Includes exact canonical frame, parent and correlation.
+                    // The writer separately verifies all signatures and state.
+                    oasis7_world_service::correlation::participant_control::decode(
+                        parent,
+                        action.action_id,
+                        &action.payload_cbor,
+                    )?;
+                    continue;
+                }
                 let governance_authorization = match envelope.auth {
                     Some(ConsensusActionAuthEnvelope::GovernanceAction(proof)) => Some(proof),
                     _ => None,
