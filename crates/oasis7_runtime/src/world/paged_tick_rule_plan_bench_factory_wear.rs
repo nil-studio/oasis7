@@ -670,9 +670,38 @@ pub(super) fn measure_advancing_pair(
     scenarios.push(adv_fw_wasm);
 }
 
+#[derive(Clone, Copy)]
+enum Clock {
+    Cpu(fn() -> u64),
+    Floor(fn() -> [u64; 5]),
+}
+
 pub(super) struct ThreadTimer {
-    pub(super) now: fn() -> u64,
-    pub(super) samples: Vec<u64>,
+    clock: Clock,
+    samples: Vec<u64>,
+    events: Vec<[u64; 4]>,
+}
+
+impl ThreadTimer {
+    pub(super) fn start(&self) -> [u64; 5] {
+        match self.clock {
+            Clock::Cpu(now) => [now(), 0, 0, 0, 0],
+            Clock::Floor(now) => now(),
+        }
+    }
+
+    pub(super) fn finish(&mut self, start: [u64; 5]) {
+        let end = self.start();
+        let delta = |i: usize| {
+            end[i]
+                .checked_sub(start[i])
+                .expect("non-monotonic thread counter")
+        };
+        self.samples.push(delta(0));
+        if matches!(self.clock, Clock::Floor(_)) {
+            self.events.push([delta(1), delta(2), delta(3), delta(4)]);
+        }
+    }
 }
 
 impl super::RulePlanBenchRunConfig {
@@ -684,6 +713,30 @@ impl super::RulePlanBenchRunConfig {
         path: &std::path::Path,
         order: usize,
         now: fn() -> u64,
+    ) -> Result<(), String> {
+        self.native_tail_report(worker, worker_sha, path, order, Clock::Cpu(now))
+    }
+
+    /// Fixed NativeV0 snapshots at 256, 257 and 4096 rows. The sampler returns
+    /// thread CPU ns, voluntary and involuntary switches, minor and major faults.
+    pub fn run_native_floor_tail(
+        self,
+        worker: &std::fs::File,
+        worker_sha: &str,
+        path: &std::path::Path,
+        order: usize,
+        now: fn() -> [u64; 5],
+    ) -> Result<(), String> {
+        self.native_tail_report(worker, worker_sha, path, order, Clock::Floor(now))
+    }
+
+    fn native_tail_report(
+        self,
+        worker: &std::fs::File,
+        worker_sha: &str,
+        path: &std::path::Path,
+        order: usize,
+        clock: Clock,
     ) -> Result<(), String> {
         const ORDERS: [[usize; 3]; 6] = [
             [255, 256, 257],
@@ -698,10 +751,17 @@ impl super::RulePlanBenchRunConfig {
         }
         let mut digests = BTreeMap::new();
         let mut results = Vec::new();
-        for &rows in ORDERS.get(order).ok_or("invalid native tail order")? {
+        let floor = matches!(clock, Clock::Floor(_));
+        for &scale in ORDERS.get(order).ok_or("invalid native tail order")? {
+            let rows = if floor && scale == 255 { 4096 } else { scale };
             let mut timer = ThreadTimer {
-                now,
+                clock,
                 samples: Vec::with_capacity(self.steady_ticks_matrix as usize),
+                events: if floor {
+                    Vec::with_capacity(self.steady_ticks_matrix as usize)
+                } else {
+                    Vec::new()
+                },
             };
             let scenario = super::measure_factory_wear_scenario(
                 None,
@@ -719,14 +779,23 @@ impl super::RulePlanBenchRunConfig {
                 .iter()
                 .map(|h| h.native_before_fifo_ns)
                 .collect();
-            results.push(json!({
+            let mut result = json!({
                 "scenario": scenario,
                 "thread_cpu_ns": timer.samples,
                 "before_fifo_ns": before,
-            }));
+            });
+            if floor {
+                result["thread_events"] = json!(timer.events);
+            }
+            results.push(result);
         }
+        let schema = if floor {
+            "oasis7.rule_plan.native_floor_tail.v1"
+        } else {
+            "oasis7.rule_plan.native_tail.v1"
+        };
         let report = json!({
-            "schema": "oasis7.rule_plan.native_tail.v1",
+            "schema": schema,
             "worker_sha256": worker_sha,
             "artifact_digests": digests,
             "results": results,
