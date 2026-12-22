@@ -17,7 +17,7 @@ const worldFields = ["world_id", "genesis_digest"];
 const identityFields = ["service_id", "environment_id", "instance_epoch"];
 const ok = result => result?.api_version === 2 && result.ok === true;
 const code = (stage, failures) => ({
-  stage, metadata_match: !failures.length, failures, live_admission_verified: false,
+  stage, metadata_match: !failures.length, failures, first_owner_verified: false, live_admission_verified: false,
 });
 
 export function checkCandidate(stage, capture) {
@@ -59,6 +59,8 @@ export function checkCandidate(stage, capture) {
     require("issuer", key(pins.participantIssuerPublicKey) && pins.servicePublicKey !== pins.participantIssuerPublicKey
       && game?.participantIssuerPublicKey === pins.participantIssuerPublicKey
       && policy?.issuer_public_key === pins.participantIssuerPublicKey);
+    require("governed_world", info?.participant_policy?.authority_source === "governed"
+      && same(info.participant_policy, pins.world, worldFields));
     require("registry", policy?.registry_complete === true && same(policy, pins.world, worldFields)
       && same(policy?.identity_namespace, pins.identity, identityFields)
       && Number.isSafeInteger(pins.generation) && pins.generation > 0 && policy?.generation === pins.generation);

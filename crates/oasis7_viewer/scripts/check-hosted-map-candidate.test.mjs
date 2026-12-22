@@ -23,7 +23,7 @@ function capture() {
     } },
     discovery: { api_version: 2, ok: true, schema_revision: 1, identity, world, world_service_public_key: servicePublicKey,
       phase_capabilities: { participant_registration: true, participant_recovery: true, owner_control: true, executor_control: true },
-      participant_policy: { available: true, policy: { ...world, registry_complete: true, enabled: true,
+      participant_policy: { ...world, authority_source: "governed", available: true, policy: { ...world, registry_complete: true, enabled: true,
         identity_namespace: identity, generation: 2, issuer_public_key: participantIssuerPublicKey } } },
   }));
 }
@@ -31,7 +31,7 @@ function capture() {
 test("compares separate pins without declaring a successful live run", () => {
   const c = capture();
   assert.deepEqual(checkCandidate("candidate", c),
-    { stage: "candidate", metadata_match: true, failures: [], live_admission_verified: false });
+    { stage: "candidate", metadata_match: true, failures: [], first_owner_verified: false, live_admission_verified: false });
   assert.equal(checkCandidate("rollback", c).metadata_match, false);
 });
 
@@ -48,6 +48,8 @@ test("rollback closes local enrollment while retaining login and control", () =>
 });
 
 for (const [label, alter] of [
+  ["governed_world", c => { c.discovery.participant_policy.authority_source = "dev_local_operator"; }],
+  ["governed_world", c => { c.discovery.participant_policy.genesis_digest = "different"; }],
   ["world", c => { c.runtime.browserGameClient.world.genesis_digest = "other"; }],
   ["issuer", c => { c.discovery.participant_policy.policy.issuer_public_key = "d".repeat(64); }],
   ["service", c => { c.discovery.world_service_public_key = "d".repeat(64); }],
