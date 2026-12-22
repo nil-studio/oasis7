@@ -69,9 +69,11 @@ Trace ID: O7-REQ-83ee480f-007c-446d-a05d-827c51b403e3
 
 先交付能真实执行的 quick 及共同结果/只读底线；再交付可信 affected，先支持干净提交、后补 dirty 精确输入；formal 可在自身前置具备后独立接入。复杂输入适配不阻塞 quick，但缺失能力必须显式拒绝，不能以计划代替执行。最终 LOCAL-AC-1–5 全部适用义务保留在原任务；阶段完成不等于整项验收。
 
-系统设计状态：已覆盖；[本地检查设计](ci-tiered-execution.design.md#local-check-entry-design)承接分阶段交付及 LOCAL-AC-1–5，具体操作与验证见[测试手册](../../../testing-manual.md#local-check-entry)。
-
-实现状态：部分实现。`scripts/check-local.py` 已提供 quick、affected 与 formal 三个 profile 和同源文本/JSON 结果。quick 执行当前 baseline；affected 在可信基线支持快照且所选组全部适配时支持 dirty 输入；formal required 在干净源码上执行已适配的组。formal full 仍仅可 dry-run；未适配组、平台和缺少证据或环境前提的选择保持阻断。已具备能力及限制见[测试手册](../../../testing-manual.md#local-check-entry)，剩余义务和实际验收沿 [#5386](https://github.com/nil-studio/oasis7/issues/5386) 追踪。dry-run 只能证明规划范围，不计为检查执行。hosted 十分钟/P95 与周期完整回归仍由 [CI 分级要求](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)拥有。
+- 系统设计状态：已覆盖
+- 系统设计依据：[本地检查设计](ci-tiered-execution.design.md#local-check-entry-design)
+- 实现状态：部分实现
+- 实现与验证依据：[`scripts/check-local.py`](../../../scripts/check-local.py) 已提供 quick、affected 与 formal 三个 profile 和同源文本/JSON 结果（quick 执行当前 baseline；affected 在可信基线支持快照且所选组全部适配时支持 dirty 输入；formal required 在干净源码上执行已适配的组）；具体操作、已具备能力及限制见[测试手册](../../../testing-manual.md#local-check-entry)
+- 剩余范围：formal full 仍仅可 dry-run（dry-run 只能证明规划范围，不计为检查执行），未适配组、平台和缺少证据或环境前提的选择保持阻断；剩余义务与实际验收沿 [#5386](https://github.com/nil-studio/oasis7/issues/5386) 追踪，hosted 十分钟/P95 与周期完整回归仍由 [CI 分级要求](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)拥有
 
 ## 3. AI System Requirements (If Applicable)
 - Tool Requirements: 不适用（本任务为测试覆盖治理）。

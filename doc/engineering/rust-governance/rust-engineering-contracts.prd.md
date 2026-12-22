@@ -42,6 +42,12 @@ Trace refs: O7-REQ-3dae99ae-2b00-4ba4-b5fd-4311965733cf；对应 [REQ-RUST-001](
 4. 本地和 CI 采用同一共性 lint 定义，CI 的目标选择与告警升级策略继续明确。新增更强 lint 必须独立说明适用范围和存量影响，不能借继承配置静默全仓启用。
 5. 未验证的成员或构建组合如实保留原声明与覆盖缺口；不得因部分迁移宣称全 workspace 已归一或编译必然更快。
 
+- 系统设计状态：已覆盖
+- 系统设计依据：[Workspace 合同](rust-engineering-contracts.design.md#workspace-policy)、[Lint 继承](rust-engineering-contracts.design.md#lint-policy)
+- 实现状态：部分实现
+- 实现与验证依据：[根 `Cargo.toml`](../../../Cargo.toml)、[验证手册](rust-engineering-contracts.manual.md)；首版 6 个成员已显式继承 workspace package/依赖/lint
+- 剩余范围：其余成员按批次执行同义迁移、依赖图等价检查与 lint 继承，以各实施 PR 的候选图和实际 CI 为证据
+
 <a id="req-rust-002"></a>
 ### REQ-RUST-002：现行架构边界可检查、可定位，合法组合有准确范围
 
@@ -61,6 +67,12 @@ Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；对应 [REQ-RUST-002](
 3. 默认生产、无默认 feature 的轻量配置、显式生产能力、required/full 测试能力分别验证；只报告实际支持和执行的组合，不能以 `--all-features` 代替生产证明。可信普通快速合同可由当轮必需的精确 target 编译、Clippy 和真实测试承接有界源码改动，额外编译矩阵交给周期 full；全部声明与登记配置的依赖图仍逐轮核查，延期项单独报告。混合未覆盖输入、共享控制与必要加测保留原编译要求，不能将快速变体称为完整矩阵等价验证。
 4. 输出至少区分 `pass`、`violation`、`inspection_error`、`coverage_gap`，包含规则、root、host/target、features、可定位依赖路径和上游依据；解析失败不得返回通过。
 5. 启用检查前验证真实正例、违规反例及 CI 接线；结构通过不替代运行时权限、持久化、世界结果或跨入口恢复验收。
+
+- 系统设计状态：已覆盖
+- 系统设计依据：[架构规则](rust-engineering-contracts.design.md#architecture-rules)、[方向矩阵](rust-engineering-contracts.design.md#boundary-matrix)、[检查合同](rust-engineering-contracts.design.md#inspection-contract)
+- 实现状态：已实现待验证
+- 实现与验证依据：[`scripts/cargo-dev-architecture.json`](../../../scripts/cargo-dev-architecture.json)、[`tools/oasis7-ci/src/arch_check.rs`](../../../tools/oasis7-ci/src/arch_check.rs)、[`tools/oasis7-ci/tests/arch_check_contracts.rs`](../../../tools/oasis7-ci/tests/arch_check_contracts.rs)
+- 剩余范围：局部执行保留全部依赖图核查并按可信输入选择编译矩阵；未登记平台或新组合不声称覆盖
 
 <a id="req-rust-003"></a>
 ### REQ-RUST-003：协议产物可重现，权威源、服务范围与兼容性明确
@@ -87,6 +99,12 @@ Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；对应 [REQ-RUST-003](
 5. 分别验证生成漂移、wire/消费者兼容性和真实服务语义。`DecimalU64`、裸 `u64`、字段缺省、enum、规范 JSON/CBOR 与签名域保持原行为；未具备 lossless codec 与跨语言 golden 的 profile 不发布可调用的 JS 签名/编解码能力。
 6. 中断、并发修改、写入冲突与回滚有明确处理；未形成完整且校验通过的产物集不得打包发布。生成成功不证明实际部署、授权成功或世界效果。
 
+- 系统设计状态：已覆盖
+- 系统设计依据：[产物合同](rust-engineering-contracts.design.md#artifact-contract)、[Wire 保持](rust-engineering-contracts.design.md#wire-preservation)、[真实 DTO 增量](rust-engineering-contracts.design.md#real-dto-increment)
+- 实现状态：部分实现
+- 实现与验证依据：[`crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json`](../../../crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json)、[`crates/oasis7_agent_api/src/game.rs`](../../../crates/oasis7_agent_api/src/game.rs)、[`crates/oasis7_game_client/src/game_read_api.rs`](../../../crates/oasis7_game_client/src/game_read_api.rs)；signed-read bootstrap TS/schema 生成与 `ReadBootstrapError` 权威输入切换已落地
+- 剩余范围：`ReadInfo`、`ReadProjection` 与动态 `data` 及其他未登记协议 profile 仍需按独立小切片登记与迁移
+
 <a id="req-rust-004"></a>
 ### REQ-RUST-004：模块内部的错误决策边界可定位，事实不被诊断文本替代
 
@@ -109,6 +127,12 @@ Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；对应 [REQ-RUST-004](
 4. 每条源级规则声明 owner、依据、路径/函数、支持语法、例外、诊断级别与启用阶段；可证明违规、解析失败和覆盖缺口分开。warning 不自动升级为 required 失败，error 也只有在实际选择和执行接线后才构成门禁；不能因规则文件存在宣称已阻断。
 5. 新增检查保留生产与测试范围，误报例外精确且可复核；未知宏/别名、跨函数数据流与所有 feature 的完整性不被普通语法扫描冒领。检查接入、行为回归和协议兼容分别提供证据；按[小而完整的 PR](../workflow/source-of-truth.md#small-complete-pr)组织交付，无下游阻塞且在建议规模内时单 PR 收口，确需分步交付时保留后续实现与最终验收。
 
+- 系统设计状态：已覆盖
+- 系统设计依据：[模块内部与错误保真](rust-engineering-contracts.design.md#module-error-boundary)、[源级检查接线](rust-engineering-contracts.design.md#source-rule-enforcement)
+- 实现状态：已实现待验证
+- 实现与验证依据：[`crates/oasis7_node/src/network_error_classification.rs`](../../../crates/oasis7_node/src/network_error_classification.rs)、[`crates/oasis7_node/src/network_bridge_typed_failure_tests.rs`](../../../crates/oasis7_node/src/network_bridge_typed_failure_tests.rs)、[`tools/oasis7-ci/src/arch_check.rs`](../../../tools/oasis7-ci/src/arch_check.rs)
+- 剩余范围：后续新增模块内部错误决策边界按同一 `source_rules` 机制登记扩展，不把有意保留的文本兼容边界当成全仓清理目标
+
 <a id="req-rust-005"></a>
 ### REQ-RUST-005：编译单元边界沿真实领域演进，收益以实测证明
 
@@ -129,6 +153,12 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；对应 [REQ-RUST-005](
 4. 在同一配置下比较迁移前后的重编单元、相关 unit 耗时或关键路径、产物大小与维护触点；数据不足时如实标注未知，不以单次暖缓存或缩小测试范围代替。
 5. 协议字节、持久化、权限与恢复语义保持不变，原有正式回归继续执行；收益不成立时停止扩展该方向，并保留回退路径。
 
+- 系统设计状态：已覆盖
+- 系统设计依据：[编译拓扑与领域 crate 边界](rust-engineering-contracts.design.md#compile-topology-governance)、[跨 Invocation 第三方 Feature 下界](rust-engineering-contracts.design.md#third-party-feature-unification-floor)
+- 实现状态：部分实现
+- 实现与验证依据：[根 `Cargo.toml`](../../../Cargo.toml)、[`scripts/cargo-dev-architecture.json`](../../../scripts/cargo-dev-architecture.json)；已完成多轮领域子包提取与消费者切流
+- 剩余范围：后续登记的候选领域拆包批次仍须按同一无环边界、消费者真实切流与编译收益实测契约持续推进
+
 <a id="req-rust-006"></a>
 ### REQ-RUST-006：Workspace 五层单向依赖拓扑与全成员架构环净室登记
 
@@ -147,6 +177,12 @@ Trace refs: O7-REQ-eaf51cf7-40fa-4d38-b771-5653c499ac59；对应 [REQ-RUST-006](
 2. `oasis7_domain_types` 与纯协议 L0 子集不得逆向引入带文件系统、网络或宿主渲染能力的叶子库；所有成员严禁重新引入已退役的 `crates/oasis7` 伞包依赖。
 3. 第三方源码补丁仅允许存放在受管 `vendor/` 子目录并通过来源 provenance 契约测试校验，仓库根目录不得新增 `vendor-*` 平铺目录。
 
+- 系统设计状态：已覆盖
+- 系统设计依据：[Workspace 五层依赖拓扑](rust-engineering-contracts.design.md#workspace-layering-topology)
+- 实现状态：已实现待验证
+- 实现与验证依据：[根 `Cargo.toml`](../../../Cargo.toml)、[`scripts/cargo-dev-architecture.json`](../../../scripts/cargo-dev-architecture.json)、[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)
+- 剩余范围：随后续每次新增或拆分 workspace 成员同步登记 `L0–L4` 依赖边界与 `L0–L3` 切片环映射
+
 <a id="req-rust-007"></a>
 ### REQ-RUST-007：Cargo Feature 事实冻结与跨 Invocation 指纹防膨胀门禁
 
@@ -164,6 +200,12 @@ Trace refs: O7-REQ-8a496546-e2ce-49b0-95d9-271a52ac4a0a；对应 [REQ-RUST-007](
 1. `oasis7-ci check-graph --compare-feature-inventory` 在离线锁定模式下精确识别任何新增 feature 或内部依赖特性边；无受信 `policy_sha` 已登记 `pending` 授权时必须阻断失败，且候选分支自增 `pending`/`active` 不能自授权放行。
 2. 新提取的领域子包默认保持 `100%` 零自定义 feature（`added: [], removed: []`），不因拆包引入新的特性组合分裂。
 3. Native-only 第三方下界严格限定于 `cfg(not(target_arch = "wasm32"))`，重型依赖（`tokio`、`reqwest`、`rustls`、`wasmtime`、`libp2p`、`test-support`）严禁下沉至 L0/L1 共享下界；变更 `oasis7_proto` 依赖后独立工具锁文件须同步通过 `check-standalone-tool-lockfiles.sh`。
+
+- 系统设计状态：已覆盖
+- 系统设计依据：[Feature 事实与代际合同](rust-engineering-contracts.design.md#feature-inventory-policy)
+- 实现状态：已实现待验证
+- 实现与验证依据：[`tools/oasis7-ci/tests/arch_feature_policy_contracts.rs`](../../../tools/oasis7-ci/tests/arch_feature_policy_contracts.rs)、[`scripts/check-standalone-tool-lockfiles.sh`](../../../scripts/check-standalone-tool-lockfiles.sh)
+- 剩余范围：持续守护新拆包零隐式 feature 扩张、代际 `pending -> active` 审批以及全部独立工具锁文件同步
 
 ## 3. 设计覆盖与实现状态
 

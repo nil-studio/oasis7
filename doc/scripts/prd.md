@@ -142,7 +142,8 @@ Trace ID: O7-REQ-fa1417b8-1bf5-497b-b1cf-8f91b3b823ea
 任务工作区工具链（`scripts/new-task-worktree.sh`、`scripts/worktree-gc-report.sh`、`scripts/resource-cleanup-executor.py`）必须统一管理独立分支工作区全生命周期：新建分支前显式从远端拉取最新 `origin/main`（不隐式改写调用方工作区或回退过期缓存），setup 失败时保留已建 worktree/branch 现场并输出单 JSON 对象与精确 `--resume-setup` 恢复指令；GC 盘点报告保持纯只读且不输出删除建议；资源清理执行器默认只读，仅在身份、合入证明、用户资料与有限观察域进程占用检查全部通过后按 CAS 事务执行回收（承接 `SC-10/13/13A/14`、`PRD-SCRIPTS-005/006/008/008A` 与 `AC-12/13/14/16/20/22`）。
 
 - 系统设计状态：已覆盖
-- 系统设计依据：[任务工作区引导、只读盘点与有条件清理契约](design.md#worktree-bootstrap-and-gc)、[子模块工作区清理与进程普查](design.md#submodule-worktree-cleanup-design)
+- 系统设计依据：[任务工作区引导、只读盘点与有条件清理契约](design.md#worktree-bootstrap-and-gc)
+- 关联子模块清理设计：[子模块工作区清理与进程普查](design.md#submodule-worktree-cleanup-design)（承接流程规范子模块工作区有条件清理条款）
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/new-task-worktree.sh`](../../scripts/new-task-worktree.sh)、[`scripts/worktree-gc-report.sh`](../../scripts/worktree-gc-report.sh)、[`scripts/resource-cleanup-executor.py`](../../scripts/resource-cleanup-executor.py)、[`scripts/tests/new-task-worktree.test.sh`](../../scripts/tests/new-task-worktree.test.sh)、[`scripts/tests/worktree-gc-report.test.sh`](../../scripts/tests/worktree-gc-report.test.sh)、[`scripts/tests/resource-cleanup-executor.test.py`](../../scripts/tests/resource-cleanup-executor.test.py)
 - 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`；环境：Hosted Linux CI（`baseline` / `workflow-governance`）与本地多 worktree 契约测试套件；验收范围：远端 `origin/main` 显式拉取创建、setup 失败现场保留与 `--resume-setup` 幂等恢复、GC 纯只读 JSON 盘点以及含子模块/进程占用普查的 CAS 资源清理事务（承接 `AC-12/13/14/16/20/22`）

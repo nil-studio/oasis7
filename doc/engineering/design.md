@@ -17,6 +17,13 @@
 
 专题精确检索由 `doc/engineering/prd.index.md` 承担；历史 PRD 审读与 legacy 迁移证据见 Git history。
 
+### 2.1 需求承接与验证分配表
+
+| 上游条款（`path#fragment`） | 本设计条款（`#anchor`） | 具体 obligation 与适用条件 | 验证方法与证据 | 未覆盖范围与产品适用性 |
+| --- | --- | --- | --- | --- |
+| Trace refs: `O7-REQ-b189f0a2-0425-4985-9a5d-86179428b586`；[按任务读取工程知识与验收来源](prd.md#task-scoped-engineering-context) | [按任务进入规则与检查](#task-scoped-engineering-context-design) | 从根入口与相关模块入口收敛主责规范、代码接缝与条件化检查去重边界，不复制第二份规则正文 | 文档治理契约单测与代表任务走读：[`scripts/tests/doc-governance-check.test.sh`](../../scripts/tests/doc-governance-check.test.sh)、[`scripts/tests/doc-core-content-check.test.py`](../../scripts/tests/doc-core-content-check.test.py) | 产品适用性：N/A；reason=工程规范导航与人工检查选择边界治理；scope=`AGENTS.md`、`doc/engineering/` 与角色导航卡。不提供自动检查路由器 |
+| Trace refs: `O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c`；[项目拆解与并行开发](workflow/parallel-decomposition.md#parallel-task-development) | [按任务进入规则与检查](#task-scoped-engineering-context-design) | 独立会话领取、预计 PR 批次划定、范围变化归属与同高扇出归并沿用 workflow 唯一权威 | 本地检查与 worktree 隔离单测：[`scripts/tests/ci-local-check.test.py`](../../scripts/tests/ci-local-check.test.py)、[`scripts/tests/new-task-worktree.test.sh`](../../scripts/tests/new-task-worktree.test.sh) | 产品适用性：N/A；reason=研发并行协作与任务拆解导航机制；scope=工程开发会话、Issue/PR 模板与角色技能说明 |
+
 ## 3. 设计结构
 ### 3.1 规则载体分层
 - `prd.md`：定义工程规则 Why / What / Done。
@@ -30,7 +37,7 @@
 <a id="task-scoped-engineering-context-design"></a>
 #### 按任务进入规则与检查
 
-Trace refs: O7-REQ-b189f0a2-0425-4985-9a5d-86179428b586、O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c；承接[工程知识与验收来源要求](prd.md#task-scoped-engineering-context)和[任务拆分与并行开发](workflow/source-of-truth.md#parallel-task-development)。本条属于工程导航和人工判断方法，产品层不适用，不提供自动加载器、独立检查权威或新的交付表单。
+Trace refs: O7-REQ-b189f0a2-0425-4985-9a5d-86179428b586、O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c；承接[工程知识与验收来源要求](prd.md#task-scoped-engineering-context)和[项目拆解与并行开发](workflow/parallel-decomposition.md#parallel-task-development)。本条属于工程导航和人工判断方法，产品层不适用，不提供自动加载器、独立检查权威或新的交付表单。
 
 | 载体 | 主责与读取时机 | 维护边界 |
 | --- | --- | --- |

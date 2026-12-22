@@ -156,7 +156,11 @@ Trace ID: O7-REQ-b189f0a2-0425-4985-9a5d-86179428b586
 - 结果能说明 pass/fail/skipped、Source、Evidence 和未覆盖项。pass 需要实际运行或明确的静态核实事实，skipped 说明原因；角色与数量按风险选择，工具不能自行签发授权或放宽检查。
 - 机器特定资料和未必自动加载的规则目录必须明确适用性；资源缺失时先使用可用主责来源，确实影响实现的缺口才保留为阻塞，不猜测私有路径或要求所有模块新增指南。
 
-系统设计状态：已覆盖；依据：[规则载体与按变更验收导航](design.md#task-scoped-engineering-context-design)。实现状态：文档入口与 Viewer 角色导航已提供，检查选择仍由执行者按现行规则完成，没有自动检查路由器。适用验证为链接检查及下列静态走读，实际版本与结论保留在对应 PR；文档存在不证明方法已降低耗时或误报。
+- 系统设计状态：已覆盖
+- 系统设计依据：[规则载体与按变更验收导航](design.md#task-scoped-engineering-context-design)
+- 实现状态：部分实现
+- 实现与验证依据：[根 AGENTS 入口](../../AGENTS.md)、[viewer_engineer 角色导航](../../.agents/roles/viewer_engineer.md)、[文档治理检查器](../../scripts/doc-governance-check.sh)；文档入口与 Viewer 角色导航已提供，适用验证为链接检查及下列静态走读，实际版本与结论保留在对应 PR
+- 剩余范围：检查选择仍由执行者按现行规则完成（没有自动检查路由器）；文档存在不证明方法已降低耗时或误报
 
 验收以纯文档、局部 Rust 和跨边界 UI 三类有限任务，逐项核对所读权威、条件检查、去重条件和输出边界；Viewer 试点须定位正确前端结构标准、上下游和已有命令。真实方法收益若需要比较，沿[现有评估方法](../../.agents/skills/evaluating-development-methods/SKILL.md)另取同条件证据，不把本项扩成每 PR 的强制试验。
 

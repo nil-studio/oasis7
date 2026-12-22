@@ -219,9 +219,10 @@ Trace ID: O7-REQ-56c3a553-8216-4e44-86dc-bd368f3b53cb
 
 采用一个可信账号服务或宿主保管专用测试凭据，模型只获得账号／会话／操作引用和受限工具。服务配置固定测试环境与目的地，管理接口与模型工具接口区分权限。长期私钥、解锁材料和原生登录秘密不进入模型可读文件、参数、输出或日志；实际隔离由独立安全主体或远程服务实现。Rust 优先，复用现有协议、存储和客户端，选择一条实际可运行的服务部署路径。
 
-- 系统设计状态：已覆盖；依据：[职责与部署](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-boundaries)。
-- 实现状态：未实现；已有身份存储、broker 和 custody 组件可复用，尚无本 profile 的交付证据。
-- 实现与验证依据：[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)；核对基线：2026-11-06，`3bd96334c7ce3ad09111ed25d586afd1e20bab64`。
+- 系统设计状态：已覆盖
+- 系统设计依据：[职责与部署](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-boundaries)
+- 实现状态：未实现
+- 实现与验证依据：已有身份存储、broker 和 custody 组件可复用，尚无本 profile 的交付证据；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)（核对基线：2026-11-06，`3bd96334c7ce3ad09111ed25d586afd1e20bab64`）
 - 剩余范围：实际服务封装、凭据管理和所选部署的隔离验证。
 
 <a id="req-dev-test-accounts-002"></a>
@@ -231,9 +232,10 @@ Trace ID: O7-REQ-8b95aab7-037d-45cc-8d02-e320d1ea4570
 
 账号目录显示别名、实际 account ID、公开身份、环境和状态。管理员登记已合法准备的测试账号，创建／登录复用原有入口和注册权限。会话固定实际账号、环境／世界、已获准资源、动作范围、期限和调用上限；每次调用核对该绑定。多个会话并行时不共享可变的全局当前账号。别名修改、新增账号和重新连接不改变旧会话的主体，不清零同一测试授权的累计用量或丢失未决操作。
 
-- 系统设计状态：已覆盖；依据：[账号与会话](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-sessions)。
-- 实现状态：未实现；现有静态多资源 broker 不等于完整账号管理流程。
-- 实现与验证依据：[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)；核对基线：2026-11-06，`3bd96334c7ce3ad09111ed25d586afd1e20bab64`。
+- 系统设计状态：已覆盖
+- 系统设计依据：[账号与会话](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-sessions)
+- 实现状态：未实现
+- 实现与验证依据：现有静态多资源 broker 不等于完整账号管理流程；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)（核对基线：2026-11-06，`3bd96334c7ce3ad09111ed25d586afd1e20bab64`）
 - 剩余范围：账号台账、配置／解锁流程、会话映射和真实双账号隔离。
 
 <a id="req-dev-test-accounts-003"></a>
@@ -245,9 +247,10 @@ Trace ID: O7-REQ-9dfc3e3f-250d-4e90-a246-42a7fcdc2ef5
 
 关闭／停用只承诺拒绝新的工具执行；在途操作、结果未知、世界 Stop、delegation Revoke 和 Task Closed 分别报告。世界级控制与资源清理由测试编排调用既有授权入口。账号和操作记录可持久恢复；Native 服务重启或恢复备份后旧工具会话失效，经当前授权建立新会话后核对旧操作，不自动重发未知写入或恢复旧写权。Workers 的普通平台休眠／同授权实例替换保持尚未关闭的不可变工具会话及原期限，每次调用仍核对当前身份、授权版本和完整作用域；逻辑服务重启或恢复备份必须轮换测试授权使旧会话失效，关闭记录不能复活。
 
-- 系统设计状态：已覆盖；依据：[执行、停用与恢复](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-operations)。
-- 实现状态：未实现；现有原操作与游戏权限检查只证明可复用基础。
-- 实现与验证依据：[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)；核对基线：2026-11-06，`3bd96334c7ce3ad09111ed25d586afd1e20bab64`。
+- 系统设计状态：已覆盖
+- 系统设计依据：[执行、停用与恢复](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-operations)
+- 实现状态：未实现
+- 实现与验证依据：现有原操作与游戏权限检查只证明可复用基础；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)（核对基线：2026-11-06，`3bd96334c7ce3ad09111ed25d586afd1e20bab64`）
 - 剩余范围：账号工具到真实客户端的调用、用量连续性、故障恢复及准确状态展示。
 
 <a id="req-dev-test-accounts-004"></a>
@@ -259,9 +262,10 @@ Trace ID: O7-REQ-7405a6cf-1d2a-4518-8521-013b64ae33c7
 
 两类入口各选一个实际外部 Agent 完成账号 A → B → A、正式读取和一个获准写操作，并独立核对身份、结果、隔离和恢复。具体客户端与版本记录在验收计划，不进入产品或接口命名。某个入口缺能力时记录 blocked 及解除条件，不能用另一个入口、curl 或 mock 的结果替代。仅声明实际验证的接入组合。
 
-- 系统设计状态：已覆盖；依据：[接入与验证](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-adapters)。
-- 实现状态：未实现；当前 broker 的固定 Runtime 名单和仅控制能力的 Host 不证明新工具已接通外部 Agent。
-- 实现与验证依据：[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)；核对基线：2026-11-06，`3bd96334c7ce3ad09111ed25d586afd1e20bab64`。
+- 系统设计状态：已覆盖
+- 系统设计依据：[接入与验证](hosted-public-join-managed-identity-custody.design.md#dev-test-accounts-adapters)
+- 实现状态：未实现
+- 实现与验证依据：当前 broker 的固定 Runtime 名单和仅控制能力的 Host 不证明新工具已接通外部 Agent；见[验证方法](../../testing/manual/agent-runtime-self-playtest.manual.md#dev-test-accounts-validation)（核对基线：2026-11-06，`3bd96334c7ce3ad09111ed25d586afd1e20bab64`）
 - 剩余范围：接入能力验证、CLI／远程适配、正式使用说明和两个真实 Agent 组合的验收。
 
 <a id="dev-test-accounts-acceptance"></a>

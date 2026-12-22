@@ -305,9 +305,11 @@ Trace ID: O7-REQ-d7eec6c8-06c7-4707-8f50-81b19e910c78
 - BROWSER-AC-4：每场景隔离浏览器上下文、端口、存储、合成身份和产物，禁止意外访问真实服务；有共享构建/模块状态的场景按实际边界串行。结果绑定候选、构建、场景、实际浏览器/viewport、事件 trace、截图、console/network、断言与未覆盖项；缺依赖、零执行或缺产物不能报告通过。
 - BROWSER-AC-5：复用现有选测权威接入适用 CI 范围，保留 JS-required 和真实 S6/full 义务。fixture 通过只证明相应组件在已列合成输入下的功能，不证明真实认证、Runtime 应用、provider、世界效果、跨浏览器或实玩；首个实现片与真实集成承接可独立验收。
 
-系统设计状态：已覆盖；[测试层分配](design.md#browser-functional-layer)与[受控浏览器合同](manual/web-ui-playwright-closure-manual.design.md#browser-functional-fixture-contract)承接 BROWSER-AC-1–5，验证方法见[手册入口](../../testing-manual.md#browser-functional-regression-validation)。
-
-实现状态：fixture-functional 片已实现，尚未整体验收。统一 runner `crates/oasis7_viewer/scripts/browser-functional-regression.mjs` 执行 BFR-P01–P07 的真实组件/受控传输、deferred signer、连接代次与真实 dispose/remount，并复用现有 `viewer_js_required` 选测接线和 7 天证据归档；开发阶段已在 Chromium desktop+narrow 实际执行矩阵（具体 source/build、命令、执行数与产物见实施 PR）。真实认证服务、Runtime/provider、canonical receipt/world delta、跨浏览器、正式 S6/PWT 与实玩仍独立适用。
+- 系统设计状态：已覆盖
+- 系统设计依据：[测试层分配](design.md#browser-functional-layer)、[受控浏览器合同](manual/web-ui-playwright-closure-manual.design.md#browser-functional-fixture-contract)
+- 实现状态：部分实现
+- 实现与验证依据：统一 runner [`crates/oasis7_viewer/scripts/browser-functional-regression.mjs`](../../crates/oasis7_viewer/scripts/browser-functional-regression.mjs) 执行 BFR-P01–P07 的真实组件/受控传输、deferred signer、连接代次与真实 dispose/remount，并复用现有 `viewer_js_required` 选测接线和 7 天证据归档，验证方法见[手册入口](../../testing-manual.md#browser-functional-regression-validation)（开发阶段已在 Chromium desktop+narrow 实际执行矩阵，具体 source/build、命令、执行数与产物见实施 PR）
+- 剩余范围：fixture-functional 片尚未整体验收；真实认证服务、Runtime/provider、canonical receipt/world delta、跨浏览器、正式 S6/PWT 与实玩仍独立适用
 
 ## 3. AI System Requirements (If Applicable)
 - Tool Requirements: `scripts/ci-tests.sh`、agent-browser 闭环工具、Playwright 实跑脚本、`oasis7_web_launcher` GUI Agent 接口、长跑脚本、结果汇总工具、`scripts/prepare-playability-l4-review.sh`。
