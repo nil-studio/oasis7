@@ -441,6 +441,9 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'web-wasm-cache': 15,
                 'windows-qualification-cache': 18,
             },
+            '.github/workflows/rust-label-noop-cleanup.yml': {
+                'delete-skipped-label-noop': 2,
+            },
         }
         all_workflows = {
             p.relative_to(ROOT).as_posix()
@@ -2303,6 +2306,24 @@ class WindowsClientQualification(unittest.TestCase):
                         self.select(plan_payload, changed_files=[server_file, f'crates/{client_pkg}/src/lib.rs']),
                         f'Direct edit to {client_pkg} alongside {server_crate} must still trigger Windows client qualification',
                     )
+
+
+class RustLabelNoopCleanupWorkflowContractTests(unittest.TestCase):
+    def test_cleanup_workflow_stays_default_branch_zero_checkout_and_least_privilege(self):
+        wf = (ROOT / '.github/workflows/rust-label-noop-cleanup.yml').read_text(encoding='utf-8')
+        self.assertIn('workflows: ["Rust"]', wf)
+        self.assertIn('types: [completed]', wf)
+        self.assertIn('cache-mode: none', wf)
+        self.assertNotIn('pull_request_target', wf)
+        self.assertNotIn('actions/checkout', wf)
+        self.assertNotIn('actions/download-artifact', wf)
+        job = workflow_jobs(wf)['delete-skipped-label-noop']
+        self.assertIn("github.event.workflow_run.event == 'pull_request'", job)
+        self.assertIn("github.event.workflow_run.conclusion == 'skipped'", job)
+        self.assertIn('runs-on: ubuntu-24.04', job)
+        self.assertIn('    permissions:\n      actions: write\n', job)
+        run_block = job.split('        run: |\n', 1)[1]
+        self.assertNotIn('${{', run_block, 'run script must pass all Actions expressions strictly via env:')
 
 
 if __name__ == '__main__':

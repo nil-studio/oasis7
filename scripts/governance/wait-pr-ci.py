@@ -161,6 +161,18 @@ def candidates(pr, runs, paths):
         yield run
 
 
+def is_label_noop(run, group):
+    if any(NOOP in j["name"] and j.get("conclusion") == "skipped" for j in group):
+        return True
+    return (
+        run.get("status") == "completed"
+        and run.get("conclusion") == "skipped"
+        and bool(group)
+        and all(j.get("conclusion") == "skipped" for j in group)
+        and not any(j["name"] == GATE for j in group)
+    )
+
+
 def decide(pr, runs, jobs, linked, extra):
     """Select independently by workflow number, never by completion order."""
     chosen = {}
@@ -177,7 +189,7 @@ def decide(pr, runs, jobs, linked, extra):
             continue
         group = jobs[run["id"]]
         names = {j["name"]: j for j in group}
-        if path == RUST and NOOP in names:
+        if path == RUST and is_label_noop(run, group):
             continue
         chosen[path] = group
         result["runs"][path] = [run["id"], run["run_attempt"]]
@@ -323,7 +335,12 @@ class Github:
         class Jobs(dict):
             def __missing__(self, rid):
                 path = f"actions/runs/{rid}/attempts/{attempts[rid]}/jobs"
-                self[rid] = client.pages(path, "jobs")
+                try:
+                    self[rid] = client.pages(path, "jobs")
+                except QueryError as error:
+                    if re.search(r"HTTP 404|Not Found", str(error), re.I):
+                        raise Retry("workflow run disappeared during snapshot") from error
+                    raise
                 return self[rid]
 
         return decide(pr, runs, Jobs(), linked, required)
