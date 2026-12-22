@@ -3,7 +3,7 @@ use super::*;
 
 #[test]
 fn v2_governance_payload_ingress_and_set_changes_use_the_verified_parent() {
-    let allocated = super::temp_dir("bft-v2-missing-governance-registry");
+    let allocated = super::super::temp_dir("bft-v2-missing-governance-registry");
     let basename = allocated
         .file_name()
         .expect("test path basename")
@@ -17,7 +17,7 @@ fn v2_governance_payload_ingress_and_set_changes_use_the_verified_parent() {
         .collect::<Vec<_>>();
     let controller_key = SigningKey::from_bytes(&[73; 32]);
     let scope = v2_scope();
-    let base = super::driver_bft::bft_genesis_world(&oasis7_node::BftScopeV1 {
+    let base = super::super::driver_bft::bft_genesis_world(&oasis7_node::BftScopeV1 {
         world_id: scope.world_id.clone(),
         chain_id: scope.chain_id.clone(),
         genesis_hash: scope.genesis_hash.clone(),
@@ -50,7 +50,7 @@ fn v2_governance_payload_ingress_and_set_changes_use_the_verified_parent() {
         )
         .expect("install action signing authority");
     let (config, genesis_world) = v2_config_for_world(&scope, &keys, genesis_world, 3);
-    let mut driver = super::driver_bft::driver_for_world(&root, genesis_world.clone());
+    let mut driver = super::super::driver_bft::driver_for_world(&root, genesis_world.clone());
     let schedule = config.validate().expect("configured genesis schedule");
     driver
         .configure_bft_v2_execution(&config)
@@ -92,7 +92,7 @@ fn v2_governance_payload_ingress_and_set_changes_use_the_verified_parent() {
     let unconfigured_root = root.join("preconfigured-ingress");
     std::fs::create_dir_all(&unconfigured_root).expect("create unconfigured ingress root");
     let unconfigured_driver =
-        super::driver_bft::driver_for_world(&unconfigured_root, genesis_world.clone());
+        super::super::driver_bft::driver_for_world(&unconfigured_root, genesis_world.clone());
     unconfigured_driver
         .validate_bft_v2_action_payload(v2_runtime_action(99).payload_cbor.as_slice())
         .expect("ordinary closed runtime action can be admitted before V2 setup");
@@ -166,7 +166,8 @@ fn v2_governance_payload_ingress_and_set_changes_use_the_verified_parent() {
 
     let node_root = root.join("node-ingress");
     std::fs::create_dir_all(&node_root).expect("create actual Node ingress root");
-    let mut node_driver = super::driver_bft::driver_for_world(&node_root, genesis_world.clone());
+    let mut node_driver =
+        super::super::driver_bft::driver_for_world(&node_root, genesis_world.clone());
     node_driver
         .configure_bft_v2_execution(&config)
         .expect("configure actual Node execution driver");
@@ -342,7 +343,7 @@ fn v2_governance_payload_ingress_and_set_changes_use_the_verified_parent() {
 
 #[test]
 fn dynamic_set_transition_is_derived_from_candidate_world_and_activates_at_exact_height() {
-    let allocated = super::temp_dir("bft-v2-dynamic-set-transition");
+    let allocated = super::super::temp_dir("bft-v2-dynamic-set-transition");
     let basename = allocated
         .file_name()
         .expect("test path basename")
@@ -357,7 +358,7 @@ fn dynamic_set_transition_is_derived_from_candidate_world_and_activates_at_exact
     let scope = v2_scope();
     let (config, genesis_world) =
         v2_config_for_world(&scope, &keys, dynamic_genesis_world(&scope, &keys), 3);
-    let mut driver = super::driver_bft::driver_for_world(&root, genesis_world);
+    let mut driver = super::super::driver_bft::driver_for_world(&root, genesis_world);
     let mut schedule = config.validate().expect("configured genesis schedule");
     driver
         .configure_bft_v2_execution(&config)
@@ -429,7 +430,7 @@ fn dynamic_set_transition_is_derived_from_candidate_world_and_activates_at_exact
     drop(driver);
     let (_, restored_genesis) =
         v2_config_for_world(&scope, &keys, dynamic_genesis_world(&scope, &keys), 3);
-    let mut reopened = super::driver_bft::driver_for_world(&root, restored_genesis);
+    let mut reopened = super::super::driver_bft::driver_for_world(&root, restored_genesis);
     assert!(
         reopened
             .configure_bft_v2_execution(&config)
@@ -457,7 +458,7 @@ fn dynamic_set_transition_is_derived_from_candidate_world_and_activates_at_exact
 
 #[test]
 fn early_validator_activation_waits_for_its_exact_boundary_and_pending_set_is_immutable() {
-    let allocated = super::temp_dir("bft-v2-early-validator-activation");
+    let allocated = super::super::temp_dir("bft-v2-early-validator-activation");
     let basename = allocated
         .file_name()
         .expect("test path basename")
@@ -491,7 +492,7 @@ fn early_validator_activation_waits_for_its_exact_boundary_and_pending_set_is_im
         )
         .expect("install controller test authority");
     let (config, genesis_world) = v2_config_for_world(&scope, &keys, genesis_world, 3);
-    let mut driver = super::driver_bft::driver_for_world(&root, genesis_world.clone());
+    let mut driver = super::super::driver_bft::driver_for_world(&root, genesis_world.clone());
     let mut schedule = config.validate().expect("configured genesis schedule");
     driver
         .configure_bft_v2_execution(&config)
