@@ -87,8 +87,9 @@ fn missing_upgrade_instance_rejects_without_fee_or_legacy_material_migration() {
 
 #[test]
 fn mismatched_upgrade_instance_rejects_without_fee_or_instance_mutation() {
+    let base_world = fixture(true);
     for mismatch in ["owner", "module_id", "from_version"] {
-        let mut world = fixture(true);
+        let mut world = base_world.clone();
         let instance = world.state.module_instances.get_mut("instance-1").unwrap();
         match mismatch {
             "owner" => instance.owner_agent_id = "someone-else".into(),
@@ -200,9 +201,10 @@ fn registry_fixture(world: &mut World, version: &str, tick: bool) {
 
 #[test]
 fn install_preserves_raw_schedule_key_and_trimmed_state_key_compatibility() {
+    let base_world = fixture(false);
     for raw in ["", "  ", " padded-instance "] {
         for (active, tick) in [(true, true), (true, false), (false, false)] {
-            let mut world = fixture(false);
+            let mut world = base_world.clone();
             if active {
                 registry_fixture(&mut world, "1.0.0", tick);
             }
@@ -327,8 +329,9 @@ fn instance_install_upgrade_success_preserves_published_and_replayed_roots() {
 fn successful_install_normalizes_legacy_materials_without_losing_other_ledgers() {
     use crate::MaterialLedgerId;
     use std::collections::BTreeMap;
+    let base_world = fixture(false);
     for ledger_case in ["absent", "empty", "authoritative"] {
-        let mut world = fixture(false);
+        let mut world = base_world.clone();
         let world_key = MaterialLedgerId::world();
         let other_key = MaterialLedgerId::site("unrelated-site");
         let other_materials = BTreeMap::from([("copper".to_string(), 11)]);

@@ -82,7 +82,11 @@ pub(super) fn fixture() -> (World, SigningKey, SigningKey) {
     );
     (world, old, new)
 }
-pub(super) fn certificate(world: &World, epoch: u64, key: &SigningKey) -> GovernanceFinalityCertificate {
+pub(super) fn certificate(
+    world: &World,
+    epoch: u64,
+    key: &SigningKey,
+) -> GovernanceFinalityCertificate {
     let snapshot = world.governance_finality_epoch_snapshot_for_epoch(epoch);
     let min_unique_signers = snapshot.effective_min_unique_signers();
     let mut c = GovernanceFinalityCertificate {
@@ -133,20 +137,18 @@ fn finality_certificate_uses_epoch_rotation_key_without_rebinding_service_identi
     world.validate_governance_finality_certificate(71,"manifest",2,&active)
         .expect("activated finality key must authenticate certificate while service identity stays original");
     let retired = certificate(&world, 2, &old);
-    assert!(
-        world
-            .validate_governance_finality_certificate(71, "manifest", 2, &retired)
-            .is_err()
+    assert_finality_cert_rotation_err(
+        &world.validate_governance_finality_certificate(71, "manifest", 2, &retired),
+        "world .validate_governance_finality_certificate(71, \"manifest\", 2, &reti",
     );
-    assert!(
-        world
-            .validate_governance_finality_certificate(
-                71,
-                "manifest",
-                1,
-                &certificate(&world, 1, &new)
-            )
-            .is_err()
+    assert_finality_cert_rotation_err(
+        &world.validate_governance_finality_certificate(
+            71,
+            "manifest",
+            1,
+            &certificate(&world, 1, &new),
+        ),
+        "world .validate_governance_finality_certificate( 71, \"manifest\", 1, &cer",
     );
     assert_eq!(
         world.node_identity_public_key("node"),
@@ -174,25 +176,23 @@ fn historical_finality_certificates_survive_later_admission_revocation() {
     world
         .validate_governance_finality_certificate(71, "manifest", 2, &active)
         .expect("later revocation cannot retroactively invalidate the activated rotation key");
-    assert!(
-        world
-            .validate_governance_finality_certificate(
-                71,
-                "manifest",
-                3,
-                &certificate(&world, 3, &new)
-            )
-            .is_err()
+    assert_finality_cert_rotation_err(
+        &world.validate_governance_finality_certificate(
+            71,
+            "manifest",
+            3,
+            &certificate(&world, 3, &new),
+        ),
+        "world .validate_governance_finality_certificate( 71, \"manifest\", 3, &cer",
     );
-    assert!(
-        world
-            .validate_governance_finality_certificate(
-                71,
-                "manifest",
-                2,
-                &certificate(&world, 2, &old)
-            )
-            .is_err()
+    assert_finality_cert_rotation_err(
+        &world.validate_governance_finality_certificate(
+            71,
+            "manifest",
+            2,
+            &certificate(&world, 2, &old),
+        ),
+        "world .validate_governance_finality_certificate( 71, \"manifest\", 2, &cer",
     );
     assert_eq!(
         world.node_identity_public_key("node"),
@@ -211,10 +211,9 @@ fn historical_finality_authority_rejects_missing_revocation_boundary_and_future_
         .unwrap();
     admission.status = crate::GovernanceValidatorAdmissionStatus::Revoked;
     admission.revoked_at_epoch = None;
-    assert!(
-        world
-            .validate_governance_finality_certificate(71, "manifest", 2, &certificate)
-            .is_err()
+    assert_finality_cert_rotation_err(
+        &world.validate_governance_finality_certificate(71, "manifest", 2, &certificate),
+        "world .validate_governance_finality_certificate(71, \"manifest\", 2, &cert",
     );
     let admission = world
         .state
@@ -223,10 +222,9 @@ fn historical_finality_authority_rejects_missing_revocation_boundary_and_future_
         .unwrap();
     admission.revoked_at_epoch = Some(5);
     admission.activation_epoch = Some(4);
-    assert!(
-        world
-            .validate_governance_finality_certificate(71, "manifest", 2, &certificate)
-            .is_err()
+    assert_finality_cert_rotation_err(
+        &world.validate_governance_finality_certificate(71, "manifest", 2, &certificate),
+        "world .validate_governance_finality_certificate(71, \"manifest\", 2, &cert",
     );
 }
 
@@ -262,24 +260,21 @@ fn later_unqualified_readmission_cannot_shadow_historical_rotated_authority() {
         world
             .validate_governance_finality_certificate(71, "manifest", 2, &original)
             .expect("later unqualified candidate cannot shadow historical A rotation");
-        assert!(
-            world
-                .validate_governance_finality_certificate(
-                    71,
-                    "manifest",
-                    2,
-                    &certificate(&world, 2, &old)
-                )
-                .is_err()
+        assert_finality_cert_rotation_err(
+            &world.validate_governance_finality_certificate(
+                71,
+                "manifest",
+                2,
+                &certificate(&world, 2, &old),
+            ),
+            "world .validate_governance_finality_certificate( 71, \"manifest\", 2, &cer",
         );
-        assert!(
-            world
-                .resolve_governance_effective_finality_signer_registry_from_admissions_at_epoch(
-                    &world.state.governance_validator_admissions,
-                    3
-                )
-                .is_err(),
-            "revoked A cannot be revived by later candidate"
+        assert_finality_cert_rotation_err(
+            &world.resolve_governance_effective_finality_signer_registry_from_admissions_at_epoch(
+                &world.state.governance_validator_admissions,
+                3,
+            ),
+            "revoked A cannot be revived by later candidate",
         );
         let future = world
             .resolve_governance_effective_finality_signer_registry_from_admissions_at_epoch(
@@ -293,9 +288,9 @@ fn later_unqualified_readmission_cannot_shadow_historical_rotated_authority() {
                 Some(&later.finality_signer_public_key)
             );
         } else {
-            assert!(
-                future.is_err(),
-                "unapproved candidate cannot receive current authority"
+            assert_finality_cert_rotation_err(
+                &future,
+                "unapproved candidate cannot receive current authority",
             );
         }
         assert_eq!(
@@ -303,4 +298,18 @@ fn later_unqualified_readmission_cannot_shadow_historical_rotated_authority() {
             Some(public(&old).as_str())
         );
     }
+}
+
+#[allow(dead_code)]
+fn assert_finality_cert_rotation_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected governance finality certificate rotation rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

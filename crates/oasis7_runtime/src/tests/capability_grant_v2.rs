@@ -675,6 +675,7 @@ fn trusted_executor_accepts_exact_grant_and_never_routes_to_core_action() {
 }
 #[test]
 fn trusted_executor_rejects_forged_issuer_or_signature_before_sandbox() {
+    let base_world = fixture_world();
     for (label, issuer) in [
         (
             "forged issuer",
@@ -685,7 +686,7 @@ fn trusted_executor_rejects_forged_issuer_or_signature_before_sandbox() {
             json!({"issuer": {"signature": "ed25519:forged"}}),
         ),
     ] {
-        let mut world = fixture_world();
+        let mut world = base_world.clone();
         let mut sandbox = RecordingSandbox::default();
         let error = execute_fixture(
             &mut world,
@@ -731,8 +732,9 @@ fn trusted_executor_rejects_subject_presenter_audience_and_widened_scope_mismatc
             json!({}),
         ),
     ];
+    let base_world = fixture_world();
     for (label, grant_override, response_override) in cases {
-        let mut world = fixture_world();
+        let mut world = base_world.clone();
         let mut sandbox = RecordingSandbox::default();
         let error = execute_fixture(
             &mut world,
@@ -1033,8 +1035,9 @@ fn trusted_executor_rejects_insufficient_budget_before_sandbox() {
 #[test]
 fn trusted_executor_rejects_missing_forged_and_stale_invocation_context_before_sandbox() {
     let cases = ["missing", "forged subject", "stale catalog binding"];
+    let base_world = fixture_world();
     for case in cases {
-        let mut world = fixture_world();
+        let mut world = base_world.clone();
         let grant = signed_grant(grant_json(json!({})));
         let catalog = prepared_catalog(&world, &grant, catalog_json(json!({})));
         let response = prepared_response(response_json(json!({})), &catalog);

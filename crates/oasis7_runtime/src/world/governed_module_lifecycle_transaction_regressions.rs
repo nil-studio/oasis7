@@ -166,8 +166,9 @@ fn governed_rollback_tail_failure_preserves_only_approved_prelude() {
 #[test]
 fn governed_lifecycle_keeps_governance_rejection_distinct_from_tail_error() {
     for (level, name) in [(0, "install"), (1, "upgrade"), (2, "rollback")] {
+        let (base_world, base_module) = fixture(level);
         for nth in [4, 5] {
-            let (mut world, module) = fixture(level);
+            let (mut world, module) = (base_world.clone(), base_module.clone());
             let action = match level {
                 0 => install(module),
                 1 => upgrade(module),
@@ -339,8 +340,9 @@ fn governed_install_commit_preserves_rolling_era_and_bounded_journal() {
 
 #[test]
 fn governed_install_preserves_local_policy_and_explicit_certificate_error_priority() {
+    let (base_world, base_module) = fixture(0);
     for explicit in [false, true] {
-        let (mut world, module) = fixture(0);
+        let (mut world, module) = (base_world.clone(), base_module.clone());
         world.release_security_policy.allow_local_finality_signing = false;
         let before = world.clone();
         let action = if explicit {
@@ -384,6 +386,7 @@ fn governed_install_preserves_local_policy_and_explicit_certificate_error_priori
 
 #[test]
 fn rollback_reducer_rejections_preserve_priority_and_all_observables() {
+    let (base_world, _) = fixture(2);
     for case in [
         "negative",
         "payer",
@@ -393,7 +396,7 @@ fn rollback_reducer_rejections_preserve_priority_and_all_observables() {
         "module",
         "version",
     ] {
-        let (mut world, _) = fixture(2);
+        let mut world = base_world.clone();
         let mut event = DomainEvent::ModuleRollbackApplied {
             operator_agent_id: "payer".into(),
             instance_id: "m.governed-atomic#1".into(),

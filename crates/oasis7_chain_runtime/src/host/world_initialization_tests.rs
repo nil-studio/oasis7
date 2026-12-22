@@ -190,17 +190,24 @@ fn certificate_artifact_cannot_choose_its_own_trust_pin() {
 
     let mut self_pinned = valid;
     self_pinned["trust"] = serde_json::json!({ "issuer_public_key": hash(77) });
-    assert!(serde_json::from_value::<ActivationCertificateInputV1>(self_pinned).is_err());
+    assert_world_initialization_err(
+        &serde_json::from_value::<ActivationCertificateInputV1>(self_pinned),
+        "serde_json::from_value::<ActivationCertificateInputV1>(self_pinned)",
+    );
 }
 
 #[test]
 fn configured_issuer_pin_requires_canonical_ed25519_public_key() {
     let (prepared, _, _) = prepared_fixture();
     validate_issuer_public_key(&prepared.trusted_issuer_public_key).unwrap();
-    assert!(
-        validate_issuer_public_key(&prepared.trusted_issuer_public_key.to_uppercase()).is_err()
+    assert_world_initialization_err(
+        &validate_issuer_public_key(&prepared.trusted_issuer_public_key.to_uppercase()),
+        "validate_issuer_public_key(&prepared.trusted_issuer_public_key.to_upperc",
     );
-    assert!(validate_issuer_public_key("00").is_err());
+    assert_world_initialization_err(
+        &validate_issuer_public_key("00"),
+        "validate_issuer_public_key(\"00\")",
+    );
 }
 
 #[cfg(unix)]
@@ -219,7 +226,10 @@ fn saved_request_rejects_a_changed_world_or_node_boundary() {
     let mut changed = prepared;
     changed.node_bootstrap.consensus_block_hash = hash(99);
     changed.prepare_digest = compute_prepare_digest(&changed).unwrap();
-    assert!(verify_saved_request(&path, &changed).is_err());
+    assert_world_initialization_err(
+        &verify_saved_request(&path, &changed),
+        "verify_saved_request(&path, &changed)",
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -263,7 +273,10 @@ fn prepare_and_activation_outputs_are_create_only_and_idempotent() {
     let output = root.join("prepared.cbor");
     write_private_idempotent(&output, b"original", 64).unwrap();
     write_private_idempotent(&output, b"original", 64).unwrap();
-    assert!(write_private_idempotent(&output, b"different", 64).is_err());
+    assert_world_initialization_err(
+        &write_private_idempotent(&output, b"different", 64),
+        "write_private_idempotent(&output, b\"different\", 64)",
+    );
     assert_eq!(
         read_private_owned_bounded(&output, 64).unwrap(),
         b"original"
@@ -274,7 +287,10 @@ fn prepare_and_activation_outputs_are_create_only_and_idempotent() {
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
     let link = root.join("output-link");
     std::os::unix::fs::symlink(&target, &link).unwrap();
-    assert!(write_private_idempotent(&link, b"replacement", 64).is_err());
+    assert_world_initialization_err(
+        &write_private_idempotent(&link, b"replacement", 64),
+        "write_private_idempotent(&link, b\"replacement\", 64)",
+    );
     assert_eq!(std::fs::read(&target).unwrap(), b"target");
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -289,14 +305,23 @@ fn private_inputs_are_checked_on_the_open_file_descriptor() {
     std::fs::write(&input, b"safe").unwrap();
     std::fs::set_permissions(&input, std::fs::Permissions::from_mode(0o600)).unwrap();
     assert_eq!(read_private_owned_bounded(&input, 4).unwrap(), b"safe");
-    assert!(read_private_owned_bounded(&input, 3).is_err());
+    assert_world_initialization_err(
+        &read_private_owned_bounded(&input, 3),
+        "read_private_owned_bounded(&input, 3)",
+    );
 
     std::fs::set_permissions(&input, std::fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(read_private_owned_bounded(&input, 4).is_err());
+    assert_world_initialization_err(
+        &read_private_owned_bounded(&input, 4),
+        "read_private_owned_bounded(&input, 4)",
+    );
 
     let link = root.join("private-link.json");
     std::os::unix::fs::symlink(&input, &link).unwrap();
-    assert!(read_private_owned_bounded(&link, 4).is_err());
+    assert_world_initialization_err(
+        &read_private_owned_bounded(&link, 4),
+        "read_private_owned_bounded(&link, 4)",
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -369,4 +394,18 @@ fn new_world_prepare_cli_requires_native_schema_before_reading_world_sources() {
     );
     assert!(!output.exists());
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[allow(dead_code)]
+fn assert_world_initialization_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected world initialization rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

@@ -46,8 +46,9 @@ fn retained_without_reader(world: &mut World) {
 
 #[test]
 fn paid_tick_chain_matches_frozen_hot_order_and_owned_diagnostics() {
+    let base_world = fixture();
     for case in 0..10 {
-        let mut world = fixture();
+        let mut world = base_world.clone();
         match case {
             0 => {}
             1 => world.tick_consensus_records[0].certificate.authority_source = String::new(),
@@ -163,8 +164,9 @@ fn paid_tick_chain_empty_and_future_retained_error_preserve_original_behavior() 
 
 #[test]
 fn paid_tick_chain_budget_or_cancellation_cannot_become_a_business_drift() {
+    let base_world = fixture();
     for limited in [0, 1, 2] {
-        let world = fixture();
+        let world = base_world.clone();
         let before = world.snapshot();
         let memory = oasis7_proto::memory_budget::MemoryBudget::new(4096, 0).unwrap();
         let stop = std::cell::Cell::new(false);

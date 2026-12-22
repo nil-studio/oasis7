@@ -209,7 +209,10 @@ fn private_recovery_replays_only_the_independently_pinned_successor() {
         let path = root
             .join("published")
             .join(format!("{:020}.cbor", head.record().position));
-        assert!(recover(&root, &world, &origin, &head).is_err());
+        assert_formal_writer_control_err(
+            &recover(&root, &world, &origin, &head),
+            "recover(&root, &world, &origin, &head)",
+        );
         let digest = publish(&root, &stored, &head).unwrap();
         assert_eq!(
             std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
@@ -227,7 +230,10 @@ fn private_recovery_replays_only_the_independently_pinned_successor() {
         assert_eq!(restored.positions().len(), count);
         assert_eq!(restored.original(&proofs[0]).unwrap().generation, 0);
         if count == 1 {
-            assert!(restored.original(&proofs[1]).is_err());
+            assert_formal_writer_control_err(
+                &restored.original(&proofs[1]),
+                "restored.original(&proofs[1])",
+            );
         } else {
             assert_eq!(restored.original(&proofs[1]).unwrap().generation, 1);
             assert_eq!(
@@ -235,8 +241,14 @@ fn private_recovery_replays_only_the_independently_pinned_successor() {
                 restored.positions()[1].previous_root
             );
         }
-        assert!(check_live_output(&world, &world, restored.journal()).is_err());
-        assert!(check_live_restore(&before, restored.journal()).is_err());
+        assert_formal_writer_control_err(
+            &check_live_output(&world, &world, restored.journal()),
+            "check_live_output(&world, &world, restored.journal())",
+        );
+        assert_formal_writer_control_err(
+            &check_live_restore(&before, restored.journal()),
+            "check_live_restore(&before, restored.journal())",
+        );
         assert!(check_live_restore(&before, world.journal()).is_ok());
         assert_eq!(world.snapshot(), before);
         std::fs::remove_dir_all(root).unwrap();
@@ -249,26 +261,64 @@ fn partial_write_wrong_head_changed_proof_or_corrupt_journal_never_releases_rece
     let root = directory();
     let (short, alternate) = fixture(&world, &origin, &proofs[..1]);
     let (stored, head) = fixture(&world, &origin, &proofs);
-    assert!(publish(&root, &short, &head).is_err());
+    assert_formal_writer_control_err(
+        &publish(&root, &short, &head),
+        "publish(&root, &short, &head)",
+    );
     let path = root
         .join("published")
         .join(format!("{:020}.cbor", head.record().position));
     std::fs::create_dir(&path).unwrap();
-    assert!(publish(&root, &stored, &head).is_err());
-    assert!(recover(&root, &world, &origin, &head).is_err());
+    assert_formal_writer_control_err(
+        &publish(&root, &stored, &head),
+        "publish(&root, &stored, &head)",
+    );
+    assert_formal_writer_control_err(
+        &recover(&root, &world, &origin, &head),
+        "recover(&root, &world, &origin, &head)",
+    );
     std::fs::remove_dir(&path).unwrap();
     let digest = publish(&root, &stored, &head).unwrap();
-    assert!(recover(&root, &world, &origin, &alternate).is_err());
+    assert_formal_writer_control_err(
+        &recover(&root, &world, &origin, &alternate),
+        "recover(&root, &world, &origin, &alternate)",
+    );
     let mut changed = stored.clone();
     changed.proof.replica_complete.signature_hex = "00".repeat(64);
     durable_transaction::write_private_file_durable(&path, &to_cbor(&changed).unwrap()).unwrap();
-    assert!(terminal(&root, &head, Some(&digest), &stored.candidate).is_err());
-    assert!(recover(&root, &world, &origin, &head).is_err());
+    assert_formal_writer_control_err(
+        &terminal(&root, &head, Some(&digest), &stored.candidate),
+        "terminal(&root, &head, Some(&digest), &stored.candidate)",
+    );
+    assert_formal_writer_control_err(
+        &recover(&root, &world, &origin, &head),
+        "recover(&root, &world, &origin, &head)",
+    );
     let mut changed = stored;
     changed.candidate.material.objects[0].bytes[0] ^= 1;
     durable_transaction::write_private_file_durable(&path, &to_cbor(&changed).unwrap()).unwrap();
-    assert!(recover(&root, &world, &origin, &head).is_err());
+    assert_formal_writer_control_err(
+        &recover(&root, &world, &origin, &head),
+        "recover(&root, &world, &origin, &head)",
+    );
     durable_transaction::write_private_file_durable(&path, &[0xf6]).unwrap();
-    assert!(recover(&root, &world, &origin, &head).is_err());
+    assert_formal_writer_control_err(
+        &recover(&root, &world, &origin, &head),
+        "recover(&root, &world, &origin, &head)",
+    );
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[allow(dead_code)]
+fn assert_formal_writer_control_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal writer control rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }
