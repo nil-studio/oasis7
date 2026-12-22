@@ -81,7 +81,7 @@ function trapDialogFocus(event) {
 }
 
 export function HostedLoginGate(props) {
-  return <Show when={shouldShowHostedLoginGate()}>
+  return <Show when={props.admissionRequired ?? shouldShowHostedLoginGate()}>
     {/* Adapter #10343. Only a host with world-authorized admission can select this path. */}
     <Show keyed when={typeof props.requestAdmission === "function" && props.requestAdmission}
       fallback={<TrialAccountDialog openAccount={props.openAccount} />}>

@@ -1,3 +1,4 @@
+import { createHostedMapAdmission } from "./viewer_hosted_map_admission.js";
 import { WorldDiagnosticsSection } from "./viewer_world_diagnostics_section.jsx";
 import {
   CalloutCard,
@@ -160,8 +161,8 @@ const {
   slot1ClaimChoiceQuote,
 } = createViewerAgentClaimDisplayModel({ state: core.state, tr });
 
-function HostedLoginGate() {
-  return <HostedLoginGateView openAccount={viewerVisualFixtureNameFromQuery() === "hosted_login_gate"} />;
+function HostedLoginGate(props) {
+  return <HostedLoginGateView requestAdmission={props.admission?.admit} admissionRequired={props.required} openAccount={viewerVisualFixtureNameFromQuery() === "hosted_login_gate"} />;
 }
 function EmptyEntityRecoveryCard(props) {
   return <EmptyEntityRecoveryCardView {...props} CalloutCard={CalloutCard} />;
@@ -995,6 +996,17 @@ function InteractionPanel() {
 function AppShell(props = {}) {
   observeViewerStateRevision();
   const locale = () => uiLocale();
+  // #10343. Only a trusted host can opt in. Never derive this decision from
+  // a query string, local storage, account state, or a successful login.
+  const [mapPlayer, setMapPlayer] = createSignal(null);
+  const admission = props.hostedMapEntry === true && viewerRuntimeConfig().deploymentMode === "hosted_public_join"
+    ? createHostedMapAdmission({ core, config: viewerRuntimeConfig().browserGameClient, publish: setMapPlayer })
+    : null;
+  if (admission) {
+    createEffect(() => { observeViewerStateRevision(); admission.observe(); });
+    onCleanup(() => admission.dispose());
+  }
+  const entryPending = () => !!admission && !mapPlayer();
   const directorSession = createViewerDirectorSession({ core, fetchImpl: window.fetch?.bind(window) });
   createEffect(() => { observeViewerStateRevision(); directorSession.observeRuntime(); });
   const diagnosticsVisualFixture = () => viewerVisualFixtureNameFromQuery() === "gameplay_diagnostics_expanded";
@@ -1005,16 +1017,16 @@ function AppShell(props = {}) {
       <MobileJumpRail locale={locale} tr={tr} data-viewer-overlay="navigation" />
       <SecondaryViewerNavigation locale={locale} tr={tr} />
       <LiveControlStatus state={core.state} locale={locale} tr={tr} />
-      <HostedLoginGate />
-      <StarterOcRequiredGate />
+      <HostedLoginGate admission={admission} required={admission ? entryPending() : undefined} />
+      <Show when={!entryPending()}><StarterOcRequiredGate /></Show>
       <section
         class="panel panel--targets"
         id="viewer-targets-panel"
         data-viewer-route-panel="targets" data-viewer-overlay="targets"
         tabIndex="-1"
         data-viewer-surface="targets"
-        aria-hidden={starterOcGateOpen() ? "true" : undefined}
-        inert={starterOcGateOpen() ? true : undefined}
+        aria-hidden={entryPending() || starterOcGateOpen() ? "true" : undefined}
+        inert={entryPending() || starterOcGateOpen() ? true : undefined}
       >
         <div class="panel__header panel__header--stack">
           <div class="panel__eyebrow">{tr(locale(), "导航", "Navigate")}</div>
@@ -1033,8 +1045,8 @@ function AppShell(props = {}) {
         id="viewer-stage-panel"
         tabIndex="-1" data-viewer-map-layer="base"
         data-viewer-surface="stage"
-        aria-hidden={starterOcGateOpen() ? "true" : undefined}
-        inert={starterOcGateOpen() ? true : undefined}
+        aria-hidden={entryPending() || starterOcGateOpen() ? "true" : undefined}
+        inert={entryPending() || starterOcGateOpen() ? true : undefined}
       >
         <div class="panel__body panel__body--stage">
           <div class="stack">
@@ -1043,7 +1055,7 @@ function AppShell(props = {}) {
             </Show>
             <WorldStageHero />
             <Show when={props.pixelWorldReady !== false}>
-              <PixelWorldHost locale={locale()} />
+              <PixelWorldHost locale={locale()} onAdmissionSurface={admission?.surface} />
             </Show>
             <Show when={!diagnosticsVisualFixture()}>
               <WorldSummaryPanel directorController={directorSession.controller} onRequestDirector={directorSession.request} />
@@ -1058,8 +1070,8 @@ function AppShell(props = {}) {
         data-viewer-route-panel="command" data-viewer-overlay="command"
         tabIndex="-1"
         data-viewer-surface="command"
-        aria-hidden={starterOcGateOpen() ? "true" : undefined}
-        inert={starterOcGateOpen() ? true : undefined}
+        aria-hidden={entryPending() || starterOcGateOpen() ? "true" : undefined}
+        inert={entryPending() || starterOcGateOpen() ? true : undefined}
       >
         <div class="panel__header panel__header--stack command-route-chrome">
           <div class="panel__eyebrow">{tr(locale(), "指挥与核查", "Command and Inspect")}</div>
@@ -1072,7 +1084,7 @@ function AppShell(props = {}) {
           </a>
         </div>
         <div class="panel__body">
-          <DetailsPanel observeViewerStateRevision={observeViewerStateRevision} InteractionPanel={InteractionPanel} EmptyEntityRecoveryCard={EmptyEntityRecoveryCard} DiagnosticDetails={DiagnosticDetails} />
+          <DetailsPanel requireMapAdmission={!!admission} mapPlayer={mapPlayer()} observeViewerStateRevision={observeViewerStateRevision} InteractionPanel={InteractionPanel} EmptyEntityRecoveryCard={EmptyEntityRecoveryCard} DiagnosticDetails={DiagnosticDetails} />
         </div>
       </section>
       <DirectorSurface controller={directorSession.controller} core={core} locale={locale} />
@@ -1088,7 +1100,7 @@ function viewerTestApiEnabled() { return visualTestAdapter?.enabled() === true; 
 function readAgentContextFixtureMetadata(...args) { return visualTestAdapter?.readMetadata(...args) || null; }
 function readAgentContextFixtureGameplay(...args) { return visualTestAdapter?.readGameplay(...args) || null; }
 
-export function mountViewerApp(root = document.getElementById("app")) {
+export function mountViewerApp(root = document.getElementById("app"), { hostedMapEntry = false } = {}) {
   if (!root) {
     throw new Error("viewer root #app is missing");
   }
@@ -1096,7 +1108,7 @@ export function mountViewerApp(root = document.getElementById("app")) {
   const initialized = core.initializeSoftwareSafeCore();
   // Keep the shell interactive; construct the world scope guard after bootstrap and fixtures.
   const [pixelWorldReady, setPixelWorldReady] = createSignal(false);
-  let dispose = mount(() => <AppShell pixelWorldReady={pixelWorldReady()} />, root);
+  let dispose = mount(() => <AppShell hostedMapEntry={hostedMapEntry} pixelWorldReady={pixelWorldReady()} />, root);
   core.setRenderHook(() => setViewerStateRevision((revision) => revision + 1));
   let disposed = false;
   void Promise.resolve(initialized).then(() => {

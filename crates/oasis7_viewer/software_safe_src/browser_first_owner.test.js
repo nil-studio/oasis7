@@ -272,3 +272,19 @@ describe("opt-in first Owner through the participant gateway", () => {
     expect(calls.filter(c => c.path === "/participant/submit")).toHaveLength(1);
   });
 });
+
+it("rechecks the displayed application under lock before allocating an Owner", async () => {
+  const { gateway, client, storage } = fixture();
+  const entry = client(), empty = await entry.read();
+  await entry.reserve(true);
+  await expect(entry.openObserved(true, empty)).rejects.toMatchObject({ code: "participant_original_conflict" });
+  const reserved = await entry.read();
+  await entry.cancel(true, reserved.local.operation);
+  await expect(entry.openObserved(true, reserved)).rejects.toMatchObject({ code: "participant_original_conflict" });
+  expect(storage.records.has(ownerKey)).toBe(false);
+  expect(gateway.status).toBe("unknown");
+  const next = await entry.read();
+  const { operation } = await entry.openObserved(true, next);
+  expect(operation).toBe(gateway.operation);
+  expect(operation).not.toBe(reserved.local.operation);
+});

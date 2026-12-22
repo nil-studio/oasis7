@@ -187,7 +187,7 @@ export function createBrowserFirstOwner(options = {}) {
     active();
     const participant = createBrowserParticipantEntry({ config, accountId, codec, storage, ownerSigner, firstOwner, locks,
       recoveryOnly: binding.state.status === "bound", signal, cryptoImpl, fetchImpl, isCurrent: () => { active(); return true; } });
-    return { participant, ownerSigner };
+    return { participant, ownerSigner, operation: firstOwner?.operation };
   }
   return {
     async read() {
@@ -211,6 +211,24 @@ export function createBrowserFirstOwner(options = {}) {
     resume: (consent, operation) => locked(consent, (binding, row) => {
       if (!hex32(operation) || row?.operation !== operation || binding.state.status !== "pending"
         || binding.state.client_operation_id !== operation) fail("participant_original_conflict");
+      return open(binding, row);
+    }),
+    // The map gate never converts a stale read (including a cancelled
+    // reservation) into consent for a different applicant or operation.
+    openObserved: (consent, seen) => locked(consent, (binding, row) => {
+      const { state, generation } = binding;
+      if (!seen?.state || state.status !== seen.state.status || generation !== seen.generation)
+        fail("participant_original_conflict");
+      if (state.status === "bound") {
+        for (const name of ["agent_id", "owner_key_digest", "owner_generation", "control_generation"]) {
+          if (state[name] !== seen.state[name]) fail("participant_original_conflict");
+        }
+      } else {
+        const local = row?.phase === "cancelled" ? undefined : row;
+        if (local?.operation !== seen.local?.operation || local?.phase !== seen.local?.phase ||
+          (state.status === "pending" && state.client_operation_id !== seen.state.client_operation_id))
+          fail("participant_original_conflict");
+      }
       return open(binding, row);
     }),
     open: consent => locked(consent, open),

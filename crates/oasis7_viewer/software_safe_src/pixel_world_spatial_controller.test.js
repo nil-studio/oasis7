@@ -198,3 +198,25 @@ it('retains spatial_crisis and site_beacon overlay selections without subscribin
  expect(controller.selectionFeedback()).toBeNull();
  expect(effectRuns).toBe(beforeSelect+3);
 });
+
+it('requires the rendered participant on the current authorized world cut before admission',async()=>{
+ const {core,controller:c}=setup(q=>Promise.resolve(page(q,{entities:[{kind:'agent',entity_id:'A'}]})));
+ c.refresh({time:1}); await vi.waitFor(()=>expect(c.state().view).toBeTruthy());
+ const view=c.state().view, scene={display_source_cut:'cut',agents:[{id:'A'},{id:'extra'}]};
+ expect(c.presentsAgent('W','A')).toBe(false);
+ c.present(view,{...scene,display_source_cut:'retired'});
+ expect(c.presentsAgent('W','A')).toBe(false);
+ const observed=[];
+ const stop=createRoot(cleanup=>{
+   createEffect(()=>{c.presentationRevision();observed.push(c.presentsAgent('W','A'));});
+   return cleanup;
+ });
+ c.present(view,scene);
+ expect(observed).toEqual([false,true]);
+ stop();
+ expect(c.presentsAgent('W','A')).toBe(true);
+ expect(c.presentsAgent('W','extra')).toBe(false);
+ expect(c.presentsAgent('another','A')).toBe(false);
+ core.state.auth.playerId='changed';
+ expect(c.presentsAgent('W','A')).toBe(false);
+});

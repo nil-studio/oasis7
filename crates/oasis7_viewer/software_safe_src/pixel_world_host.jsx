@@ -986,6 +986,20 @@ export function PixelWorldHost(props) {
     adapter().simulateFatal("simulated embedded renderer fatal");
   }
   onMount(() => runtimeController.mountRuntimeLifecycle(onCleanup));
+  if (props.onAdmissionSurface) {
+    // Report readiness from the same controller that authorizes map selection.
+    const surface = {
+      failed: () => rendererStatus() === "unavailable" && rendererFatal()?.code !== "pixel_world_scope_changed",
+      presents: (world, id) => !visualFixtureName && rendererStatus() === "ready"
+        && !rendererFatal() && spatial.presentsAgent(world, id),
+      focus: id => spatial.selectPresented({ kind: "agent", id })?.id === id,
+    };
+    createEffect(() => {
+      spatial.presentationRevision(); rendererStatus(); rendererFatal();
+      untrack(() => props.onAdmissionSurface(surface));
+    });
+    onCleanup(() => props.onAdmissionSurface(null));
+  }
   createEffect(() => {
     document.body.classList.toggle("pixel-world-focus-active", focusMode());
     document.body.classList.toggle("pixel-world-focus-maximized", focusMode() && maximized());
