@@ -55,6 +55,8 @@ mod tests;
 mod payload_authority;
 use payload_authority::validate_payload;
 
+#[path = "formal_live_participant.rs"]
+mod participant;
 #[path = "formal_live_business_service.rs"]
 mod business_service;
 #[path = "formal_live_changes_service.rs"]
@@ -99,24 +101,36 @@ pub(crate) struct FullSyncMaterialCacheEntry {
     pub(crate) last_used: Instant,
 }
 
+type PinnedReadCut = Arc<Mutex<PublishedReadCut>>;
+
 /// Atomic publication sink shared by the formal hook and read service.
 #[derive(Default)]
 pub(crate) struct PublishedReadState {
-    current: Mutex<Option<PublishedReadCut>>,
+    current: Mutex<Option<PinnedReadCut>>,
     #[cfg(test)]
     test_control: Mutex<Option<Arc<test_control::BoundaryState>>>,
 }
 impl PublishedReadState {
+    // World contains process-local RefCell state. Pin one immutable cut by
+    // handle, then serialize copies of *that* World outside the publisher
+    // mutex. A retired cut remains alive only while its readers need it.
+    fn pin(&self) -> FormalReadResult<PinnedReadCut> {
+        self.current
+            .lock()
+            .map_err(|_| FormalReadError::Internal("formal read publication lock poisoned".into()))?
+            .as_ref()
+            .cloned()
+            .ok_or_else(|| FormalReadError::NotReady("formal read publication is not ready".into()))
+    }
+
     pub(crate) fn current(&self) -> Result<PublishedReadCut, String> {
-        self.observe(|cut| Ok(cut.clone()))
+        self.current_for_read().map_err(|error| error.to_string())
     }
 
     pub(crate) fn current_for_read(&self) -> FormalReadResult<PublishedReadCut> {
-        let current = self.current.lock().map_err(|_| {
-            FormalReadError::Internal("formal read publication lock poisoned".into())
-        })?;
-        current.as_ref().cloned().ok_or_else(|| {
-            FormalReadError::NotReady("formal read publication is not ready".into())
+        self.with_current(|cut, publication| {
+            drop(publication);
+            cut.clone()
         })
     }
 
@@ -127,14 +141,30 @@ impl PublishedReadState {
         &self,
         read: impl FnOnce(&PublishedReadCut) -> Result<T, String>,
     ) -> Result<T, String> {
-        let current = self
-            .current
-            .lock()
-            .map_err(|_| "formal read publication lock poisoned")?;
-        let cut = current
-            .as_ref()
-            .ok_or("formal read publication is not ready")?;
-        read(cut)
+        self.with_current(|cut, _publication| read(cut))
+            .map_err(|error| error.to_string())?
+    }
+
+    fn with_current<T>(
+        &self,
+        read: impl FnOnce(&PublishedReadCut, std::sync::MutexGuard<'_, Option<PinnedReadCut>>) -> T,
+    ) -> FormalReadResult<T> {
+        loop {
+            // Never wait for a deep copy with the publication lock held.
+            // Once both locks are held, only call the observer if the exact
+            // pinned object is still published, even at identical heights.
+            let pinned = self.pin()?;
+            let cut = pinned
+                .lock()
+                .map_err(|_| FormalReadError::Internal("formal read cut lock poisoned".into()))?;
+            let current = self
+                .current
+                .lock()
+                .map_err(|_| FormalReadError::Internal("formal read publication lock poisoned".into()))?;
+            if current.as_ref().is_some_and(|live| Arc::ptr_eq(live, &pinned)) {
+                return Ok(read(&cut, current));
+            }
+        }
     }
 
     #[cfg(test)]
@@ -175,8 +205,9 @@ impl PublishedReadState {
             .map_err(|_| "formal read publication lock poisoned")?;
         #[cfg(test)]
         let position = anchor.head().record().position;
-        *current = Some(PublishedReadCut { world, anchor });
+        let retired = current.replace(Arc::new(Mutex::new(PublishedReadCut { world, anchor })));
         drop(current);
+        drop(retired);
         #[cfg(test)]
         if let Some(control) = self.test_control_state()? {
             control.published(position)?;
@@ -515,6 +546,7 @@ impl FormalLiveService {
             ("GET", CHAIN_STATUS_PATH) => self.handle_status(),
             ("POST", CHAIN_STATUS_PATH) => http::handle_status_observation(self, body),
             ("POST", VIEW_PATH) => self.handle_view(body),
+            ("POST", participant::FORMAL_PARTICIPANT_PATH) => self.handle_participant(body),
             ("POST", SUBMIT_PATH) => self.handle_submit(body),
             ("POST", LOOKUP_PATH) => self.handle_lookup(body),
             ("POST", CHANGES_PATH) => self.handle_changes(body),
