@@ -121,7 +121,7 @@ fn stale_input_scan_keeps_future_original_and_releases_only_its_bytes_once() {
 }
 
 impl PosNodeEngine {
-    // dark: #8341 — qualify against the original ordered map before any drain.
+    // dark: #8598 — qualify against the original ordered map before any drain.
     #[allow(dead_code)]
     pub(super) fn preflight_queued_input_height(
         &self,

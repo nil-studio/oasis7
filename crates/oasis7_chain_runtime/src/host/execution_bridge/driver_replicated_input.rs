@@ -1,4 +1,4 @@
-// dark: #8285 — no production selection until joint admission review.
+// dark: #8598 — no production selection until Stage S1 joint admission cutover.
 #[allow(dead_code)]
 #[path = "driver_borrowed_catalog.rs"]
 pub(super) mod borrowed_catalog;

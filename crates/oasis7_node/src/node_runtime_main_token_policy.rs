@@ -10,7 +10,7 @@ use oasis7_agent_api::world_action::Action;
 // Native strict proof/policy qualification is not yet the live queue admission.
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "node_runtime_main_token_admission.rs"]
-// dark: #8341 — connect this fixed qualification to the actual paid ingress.
+// dark: #8598 — connect this fixed qualification to the actual Stage S1 paid ingress.
 #[allow(dead_code)]
 mod paid_admission;
 use oasis7_client_api::{
@@ -326,7 +326,7 @@ fn validate_typed_controller_policy(
 
 // The strict catalog ingress will call this using the exact original
 // Action/proof and its paid verification result, never a bare verdict.
-// dark: #8341 — policy work/heap admission and queue cutover follow.
+// dark: #8598 — policy work/heap admission and Stage S1 queue cutover follow.
 #[allow(dead_code)]
 pub(super) fn validate_paid_controller_policy<C>(
     action: &Action,
