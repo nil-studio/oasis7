@@ -994,3 +994,69 @@ fn duplicate_put_streams_both_hashes_and_rejects_damaged_encoded_headers() {
         fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[test]
+fn cas_get_range_rejects_compressed_blob_expanding_past_declared_raw_len() {
+    let dir = temp_dir("cas-compressed-range-bounded-probe");
+    let store = LocalCasStore::new(&dir);
+    let declared_raw = vec![b'z'; 16];
+    let hash = store.hash_hex(&declared_raw);
+    store.ensure_dirs().expect("ensure cas dirs");
+    let blob_path = store.blob_path(&hash).expect("blob path");
+
+    let oversized_stream =
+        zstd::stream::encode_all(vec![0u8; 2 * 1024 * 1024].as_slice(), 3).expect("encode bomb");
+    let mut forged = Vec::new();
+    forged.extend_from_slice(COMPRESSED_BLOB_MAGIC);
+    forged.extend_from_slice(&(16u64).to_le_bytes());
+    forged.extend_from_slice(hash.as_bytes());
+    forged.extend_from_slice(&oversized_stream);
+    fs::write(&blob_path, &forged).expect("write forged compressed blob");
+
+    let err = store
+        .get_range(&hash, 0, 16)
+        .expect_err("oversized zstd stream must fail closed at raw_len + 1 probe");
+    match err {
+        WorldError::DistributedValidationFailed { reason } => {
+            assert!(
+                reason.contains("expected=16, actual=17"),
+                "unexpected mismatch reason: {reason}"
+            );
+        }
+        other => panic!("unexpected error variant: {other:?}"),
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cas_get_range_invalidates_cached_compressed_entry_when_blob_file_changes() {
+    let dir = temp_dir("cas-compressed-range-cache-key");
+    let store = LocalCasStore::new(&dir);
+    let initial = vec![b'x'; 2048];
+    let hash = store
+        .put_bytes(&initial)
+        .expect("put initial compressed blob");
+    assert_eq!(
+        store.get_range(&hash, 0, 32).expect("initial cached range"),
+        (vec![b'x'; 32], false)
+    );
+
+    let replacement_raw = vec![b'y'; 4096];
+    let replacement_zstd =
+        zstd::stream::encode_all(replacement_raw.as_slice(), 3).expect("encode replacement");
+    let mut rewritten = Vec::new();
+    rewritten.extend_from_slice(COMPRESSED_BLOB_MAGIC);
+    rewritten.extend_from_slice(&(replacement_raw.len() as u64).to_le_bytes());
+    rewritten.extend_from_slice(hash.as_bytes());
+    rewritten.extend_from_slice(&replacement_zstd);
+    let blob_path = store.blob_path(&hash).expect("blob path");
+    fs::write(&blob_path, &rewritten).expect("overwrite blob path");
+
+    assert_eq!(
+        store
+            .get_range(&hash, 0, 32)
+            .expect("fresh range after file rewrite"),
+        (vec![b'y'; 32], false)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
