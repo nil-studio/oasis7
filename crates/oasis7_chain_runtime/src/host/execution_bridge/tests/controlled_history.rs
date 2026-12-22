@@ -724,9 +724,7 @@ fn controlled_history_real_wasm_two_records_reexecute_and_fail_closed() {
     wrong.trust.world_id = "wrong".into();
     let wrong_err = verify_history(&wrong, &history).unwrap_err();
     assert!(
-        wrong_err.contains("mismatch")
-            || wrong_err.contains("trust")
-            || wrong_err.contains("world"),
+        wrong_err.contains("proposal identity/schema/scope"),
         "{wrong_err}"
     );
     let mut truncated = history.clone();
