@@ -59,154 +59,113 @@ impl CliError {
             2,
         )
     }
-
-    const fn unavailable(reason: &'static str) -> Self {
-        Self::new("UNSUPPORTED_PLATFORM_OR_FS", reason, 9)
-    }
-
-    const fn recovery(reason: &'static str) -> Self {
-        Self::new("RECOVERY_REQUIRED", reason, 10)
-    }
 }
 
 enum Command {
-    InstallDryRun,
-    InstallApply,
     KeyCreate { signer_id: String, purpose: String },
     KeyPublic { signer_id: String, format: String },
     InstallPolicy { candidate: PathBuf, digest: String },
     InstallGrant { candidate: PathBuf, digest: String },
     RevokeGrant { grant_id: String },
     SetPurpose { purpose: String, enabled: bool },
-    BackupPrepare,
-    RestorePrepare,
-    RestoreCommit,
 }
 
 fn execute(args: &[String]) -> Result<serde_json::Value, CliError> {
     if let Some(result) = oasis7_local_signer::manager_cli::dispatch(args) {
         return result.map_err(CliError::signer);
     }
-    let command = parse_command(args)?;
-    match command {
-        Command::InstallDryRun => Err(CliError::unavailable(
-            "use the independently approved packaged install-release.py plan/apply entrypoint",
-        )),
-        Command::InstallApply => Err(CliError::unavailable(
-            "use the independently approved packaged install-release.py plan/apply entrypoint; no host changes were made",
-        )),
-        Command::BackupPrepare => Err(CliError::recovery(
-            "backup is not implemented; no snapshot was created",
-        )),
-        Command::RestorePrepare => Err(CliError::recovery(
-            "restore planning is not implemented; no snapshot was read or restored",
-        )),
-        Command::RestoreCommit => Err(CliError::recovery(
-            "restore commit is not implemented; no state was changed",
-        )),
-        action => {
-            // Open the fixed installation before reading any candidate path or
-            // invoking a mutator. AdminStore enforces euid=0 and the V2 layout.
-            let admin = AdminStore::open_fixed_root().map_err(CliError::signer)?;
-            match action {
-                Command::KeyCreate { signer_id, purpose } => {
-                    let public = admin
-                        .create_key(&signer_id, &purpose)
-                        .map_err(CliError::signer)?;
-                    Ok(succeeded(
-                        "key-created",
-                        "created",
-                        serde_json::json!({
-                            "signer_id": signer_id,
-                            "purpose": purpose,
-                            "public_key_hex": hex::encode(public),
-                            "secret_exported": false
-                        }),
-                    ))
+    let action = parse_command(args)?;
+    // Open the fixed installation before reading any candidate path or
+    // invoking a mutator. AdminStore enforces euid=0 and the V2 layout.
+    let admin = AdminStore::open_fixed_root().map_err(CliError::signer)?;
+    match action {
+        Command::KeyCreate { signer_id, purpose } => {
+            let public = admin
+                .create_key(&signer_id, &purpose)
+                .map_err(CliError::signer)?;
+            Ok(succeeded(
+                "key-created",
+                "created",
+                serde_json::json!({
+                    "signer_id": signer_id,
+                    "purpose": purpose,
+                    "public_key_hex": hex::encode(public),
+                    "secret_exported": false
+                }),
+            ))
+        }
+        Command::KeyPublic { signer_id, format } => {
+            let public = admin.key_public(&signer_id).map_err(CliError::signer)?;
+            let public_text = match format.as_str() {
+                "hex" => hex::encode(public),
+                "raw" => {
+                    return Err(CliError::new(
+                        "INVALID_INPUT",
+                        "raw public-key output is not supported by the JSON admin interface; use --format hex",
+                        2,
+                    ));
                 }
-                Command::KeyPublic { signer_id, format } => {
-                    let public = admin.key_public(&signer_id).map_err(CliError::signer)?;
-                    let public_text = match format.as_str() {
-                        "hex" => hex::encode(public),
-                        "raw" => {
-                            return Err(CliError::new(
-                                "INVALID_INPUT",
-                                "raw public-key output is not supported by the JSON admin interface; use --format hex",
-                                2,
-                            ));
-                        }
-                        _ => return Err(CliError::invalid()),
-                    };
-                    Ok(succeeded(
-                        "key-public",
-                        "read-only",
-                        serde_json::json!({
-                            "signer_id": signer_id,
-                            "format": "hex",
-                            "public_key": public_text,
-                            "secret_exported": false
-                        }),
-                    ))
-                }
-                Command::InstallPolicy { candidate, digest } => {
-                    let installation =
-                        load_fixed_installation_config().map_err(CliError::signer)?;
-                    let bytes = read_candidate(&candidate, &installation)?;
-                    admin
-                        .install_policy_candidate(&bytes, &digest)
-                        .map_err(CliError::signer)?;
-                    Ok(succeeded(
-                        "policy-installed",
-                        "applied-or-idempotent",
-                        serde_json::json!({
-                            "candidate_sha256": digest,
-                            "signing_enabled": false
-                        }),
-                    ))
-                }
-                Command::InstallGrant { candidate, digest } => {
-                    let installation =
-                        load_fixed_installation_config().map_err(CliError::signer)?;
-                    let bytes = read_candidate(&candidate, &installation)?;
-                    admin
-                        .install_grant_candidate(&bytes, &digest)
-                        .map_err(CliError::signer)?;
-                    Ok(succeeded(
-                        "grant-installed",
-                        "applied-or-idempotent",
-                        serde_json::json!({ "candidate_sha256": digest }),
-                    ))
-                }
-                Command::RevokeGrant { grant_id } => {
-                    admin.revoke_grant(&grant_id).map_err(CliError::signer)?;
-                    Ok(succeeded(
-                        "grant-revoked",
-                        "applied-or-idempotent",
-                        serde_json::json!({ "grant_id": grant_id, "grant_record_retained": true }),
-                    ))
-                }
-                Command::SetPurpose { purpose, enabled } => {
-                    admin
-                        .set_purpose_enabled(&purpose, enabled)
-                        .map_err(CliError::signer)?;
-                    Ok(succeeded(
-                        if enabled {
-                            "purpose-enabled"
-                        } else {
-                            "purpose-disabled"
-                        },
-                        "applied-or-idempotent",
-                        serde_json::json!({ "purpose": purpose, "signing_enabled": enabled }),
-                    ))
-                }
-                Command::InstallDryRun
-                | Command::InstallApply
-                | Command::BackupPrepare
-                | Command::RestorePrepare
-                | Command::RestoreCommit => {
-                    unreachable!("handled before opening AdminStore")
-                }
-            }
+                _ => return Err(CliError::invalid()),
+            };
+            Ok(succeeded(
+                "key-public",
+                "read-only",
+                serde_json::json!({
+                    "signer_id": signer_id,
+                    "format": "hex",
+                    "public_key": public_text,
+                    "secret_exported": false
+                }),
+            ))
+        }
+        Command::InstallPolicy { candidate, digest } => {
+            let installation = load_fixed_installation_config().map_err(CliError::signer)?;
+            let bytes = read_candidate(&candidate, &installation)?;
+            admin
+                .install_policy_candidate(&bytes, &digest)
+                .map_err(CliError::signer)?;
+            Ok(succeeded(
+                "policy-installed",
+                "applied-or-idempotent",
+                serde_json::json!({
+                    "candidate_sha256": digest,
+                    "signing_enabled": false
+                }),
+            ))
+        }
+        Command::InstallGrant { candidate, digest } => {
+            let installation = load_fixed_installation_config().map_err(CliError::signer)?;
+            let bytes = read_candidate(&candidate, &installation)?;
+            admin
+                .install_grant_candidate(&bytes, &digest)
+                .map_err(CliError::signer)?;
+            Ok(succeeded(
+                "grant-installed",
+                "applied-or-idempotent",
+                serde_json::json!({ "candidate_sha256": digest }),
+            ))
+        }
+        Command::RevokeGrant { grant_id } => {
+            admin.revoke_grant(&grant_id).map_err(CliError::signer)?;
+            Ok(succeeded(
+                "grant-revoked",
+                "applied-or-idempotent",
+                serde_json::json!({ "grant_id": grant_id, "grant_record_retained": true }),
+            ))
+        }
+        Command::SetPurpose { purpose, enabled } => {
+            admin
+                .set_purpose_enabled(&purpose, enabled)
+                .map_err(CliError::signer)?;
+            Ok(succeeded(
+                if enabled {
+                    "purpose-enabled"
+                } else {
+                    "purpose-disabled"
+                },
+                "applied-or-idempotent",
+                serde_json::json!({ "purpose": purpose, "signing_enabled": enabled }),
+            ))
         }
     }
 }
@@ -217,27 +176,6 @@ fn parse_command(args: &[String]) -> Result<Command, CliError> {
     };
     let tail = &args[1..];
     match command {
-        "install" => {
-            let allowed = [
-                "--store-dir",
-                "--release-manifest",
-                "--expected-manifest-sha256",
-                "--caller-user",
-                "--signer-user",
-            ];
-            if tail.iter().any(|argument| argument == "--apply") {
-                if tail.len() == 1 {
-                    return Ok(Command::InstallApply);
-                }
-                let _ = exact_options(tail, &allowed, &["--apply"])?;
-                return Ok(Command::InstallApply);
-            }
-            if tail.iter().any(|argument| argument == "--dry-run") {
-                let _ = exact_options(tail, &allowed, &["--dry-run"])?;
-                return Ok(Command::InstallDryRun);
-            }
-            Err(CliError::invalid())
-        }
         "key-create" => {
             let options = exact_options(tail, &["--signer-id", "--purpose"], &[])?;
             let signer_id = checked_id(options["--signer-id"])?;
@@ -277,22 +215,6 @@ fn parse_command(args: &[String]) -> Result<Command, CliError> {
                 purpose: checked_id(options["--purpose"])?,
                 enabled: command == "enable",
             })
-        }
-        "backup-prepare" if tail.is_empty() => Ok(Command::BackupPrepare),
-        "restore-prepare" => {
-            let options = exact_options(tail, &["--approved-snapshot"], &[])?;
-            if options["--approved-snapshot"].is_empty() {
-                return Err(CliError::invalid());
-            }
-            Ok(Command::RestorePrepare)
-        }
-        "restore-commit" => {
-            let options = exact_options(tail, &["--plan", "--expected-sha256"], &[])?;
-            if options["--plan"].is_empty() {
-                return Err(CliError::invalid());
-            }
-            let _ = checked_sha256(options["--expected-sha256"])?;
-            Ok(Command::RestoreCommit)
         }
         _ => Err(CliError::invalid()),
     }
@@ -439,7 +361,7 @@ fn blocked(code: &str, reason: &str, exit_code: i32) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{CliError, Command, blocked, execute, parse_command};
+    use super::{Command, blocked, execute, parse_command};
     use oasis7_local_signer::types::{CallerBinding, InstallationConfig};
     use std::path::Path;
 
@@ -600,75 +522,10 @@ mod tests {
     }
 
     #[test]
-    fn install_and_recovery_remain_explicitly_gated() {
-        assert!(matches!(
-            parse_command(&arguments(&["install", "--apply"])),
-            Ok(Command::InstallApply)
-        ));
-        assert!(matches!(
-            parse_command(&arguments(&[
-                "install",
-                "--dry-run",
-                "--store-dir",
-                "/tmp/store",
-                "--release-manifest",
-                "/tmp/release.json",
-                "--expected-manifest-sha256",
-                &"d".repeat(64),
-                "--caller-user",
-                "oasis-caller",
-                "--signer-user",
-                "oasis-signer"
-            ])),
-            Ok(Command::InstallDryRun)
-        ));
-        assert!(matches!(
-            parse_command(&arguments(&["backup-prepare"])),
-            Ok(Command::BackupPrepare)
-        ));
-        assert!(matches!(
-            parse_command(&arguments(&[
-                "restore-prepare",
-                "--approved-snapshot",
-                "/tmp/snapshot"
-            ])),
-            Ok(Command::RestorePrepare)
-        ));
-        assert!(matches!(
-            parse_command(&arguments(&[
-                "restore-commit",
-                "--plan",
-                "/tmp/plan.json",
-                "--expected-sha256",
-                &"c".repeat(64)
-            ])),
-            Ok(Command::RestoreCommit)
-        ));
-        assert_eq!(CliError::recovery("x").exit_code, 10);
-    }
-
-    #[test]
-    fn install_apply_execute_returns_safe_block_without_host_access() {
-        // This command must hit execute's early gate before opening AdminStore
-        // or reading the fixed host installation configuration.
-        let error = execute(&arguments(&["install", "--apply"]))
-            .expect_err("initial host installation must remain gated");
-        assert_eq!(error.code, "UNSUPPORTED_PLATFORM_OR_FS");
-        assert_eq!(error.exit_code, 9);
-        assert!(error.reason.contains("no host changes were made"));
-
-        // Match the BLOCKED response that main emits for this execution error.
-        let result = blocked(error.code, error.reason, error.exit_code);
-        assert_eq!(result["status"], "BLOCKED");
-        assert_eq!(result["code"], "UNSUPPORTED_PLATFORM_OR_FS");
-        assert!(result.get("host_mutated").is_none());
-        assert!(result.get("signing_enabled").is_none());
-    }
-
-    #[test]
-    fn parser_exercises_every_command_form() {
-        let parsed = [
-            parse_command(&arguments(&[
+    fn retired_install_and_m0_recovery_stubs_are_rejected_without_host_access() {
+        for retired in [
+            &["install", "--apply"][..],
+            &[
                 "install",
                 "--dry-run",
                 "--store-dir",
@@ -681,8 +538,30 @@ mod tests {
                 "oasis-caller",
                 "--signer-user",
                 "oasis-signer",
-            ])),
-            parse_command(&arguments(&["install", "--apply"])),
+            ][..],
+            &["backup-prepare"][..],
+            &["restore-prepare", "--approved-snapshot", "/tmp/snapshot"][..],
+            &[
+                "restore-commit",
+                "--plan",
+                "/tmp/plan.json",
+                "--expected-sha256",
+                &"c".repeat(64),
+            ][..],
+        ] {
+            let err = execute(&arguments(retired)).expect_err("retired stub must fail closed");
+            assert_eq!(err.code, "INVALID_INPUT");
+            assert_eq!(err.exit_code, 2);
+            let result = blocked(err.code, err.reason, err.exit_code);
+            assert_eq!(result["status"], "BLOCKED");
+            assert_eq!(result["code"], "INVALID_INPUT");
+            assert!(result.get("host_mutated").is_none());
+        }
+    }
+
+    #[test]
+    fn parser_exercises_every_command_form() {
+        let parsed = [
             parse_command(&arguments(&[
                 "key-create",
                 "--signer-id",
@@ -722,21 +601,8 @@ mod tests {
                 "--purpose",
                 "rollback_strict_audit_v1",
             ])),
-            parse_command(&arguments(&["backup-prepare"])),
-            parse_command(&arguments(&[
-                "restore-prepare",
-                "--approved-snapshot",
-                "/tmp/snapshot",
-            ])),
-            parse_command(&arguments(&[
-                "restore-commit",
-                "--plan",
-                "/tmp/plan.json",
-                "--expected-sha256",
-                &"c".repeat(64),
-            ])),
         ];
         assert!(parsed.iter().all(Result::is_ok));
-        assert_eq!(parsed.len(), 12);
+        assert_eq!(parsed.len(), 7);
     }
 }
