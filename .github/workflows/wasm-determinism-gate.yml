@@ -89,7 +89,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:de16fd836b1b47fa039e60c84db2853537f0d6328921e8282447d2f5018831b5
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:4c433b3d815e5c1b05f2cc2b2eb49394f883035b18d4b236e1ae6b8cf5e91c00
       options: --user 1001:1001
       credentials:
         username: ${{ github.actor }}
@@ -190,7 +190,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:3f6f8d4cdbf89ab1826de7b089d5cbe1c18a3e1b559612c48db5b20d032b7575
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:ff97610913643acc35ef33fa36ad75d615df2536abbb45609b80e86558b4610f
       options: --user 0:0 --init
       volumes:
         - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
