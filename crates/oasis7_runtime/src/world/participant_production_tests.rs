@@ -1,3 +1,6 @@
+#[path = "participant_production_commit_tests.rs"]
+mod commit_tests;
+
 use super::*;
 use oasis7_world_state::service_admission::participant_control::transaction::history_digest;
 

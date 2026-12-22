@@ -1,7 +1,7 @@
 //! #10349. A manual production proposal over a single immutable parent.
 //! This does not install a row, enqueue an action, publish a receipt, or
-//! authorize the Executor to submit work. The eventual exclusive writer must
-//! re-evaluate the original proof at commit and persist both effects together.
+//! authorize the Executor to submit work. The isolated writer re-evaluates
+//! the original proof at commit. Durable publication remains separate.
 use super::{
     ControlChangeV1, ControlRequestV1, ControlSimulation, Preview, World, device_fingerprint,
     public_key, signing_bytes, verify_owner_signature_strict,
@@ -10,7 +10,7 @@ use crate::service_admission::game_task;
 use crate::{Action, DomainEvent, WorldEventBody};
 use oasis7_agent_api::game::{GameTaskFenceV1, GameTaskStatusV1};
 use oasis7_world_state::service_admission::participant_control::{
-    Fingerprint,
+    Fingerprint, ParticipantControlV1,
     proof::{DEVICE_PRODUCTION, DEVICE_PRODUCTION_QUOTE, ProductionIntentV1, ProductionProofV1},
     transaction::history_digest,
 };
@@ -80,15 +80,65 @@ pub(crate) fn preview(
     world: &World,
     proof: &ProductionProofV1,
 ) -> Result<ProductionPreview, String> {
+    let (decision, proposal) = project(world, proof)?;
+    let change = match proposal {
+        None => None,
+        Some(FreshStart { body, row }) => Some((body, history_digest(Some(&row))?)),
+    };
+    Ok(ProductionPreview { decision, change })
+}
+
+pub(crate) struct FreshStart {
+    pub(crate) body: Box<WorldEventBody>,
+    pub(crate) row: ParticipantControlV1,
+}
+
+/// A production projection can yield both effects or neither. The private
+/// publisher repeats this against its own parent before installation.
+pub(crate) fn project(
+    world: &World,
+    proof: &ProductionProofV1,
+) -> Result<(Preview, Option<FreshStart>), String> {
     let mut trial = ControlSimulation::new(world, &proof.request.control.account_key)?;
     let (decision, start) = trial.project_start(proof, |intent, task_id, batches| {
         evaluate(world, intent, task_id, batches)
     })?;
-    let change = match start {
-        None => None,
-        Some(body) => Some((Box::new(body), history_digest(trial.row.as_deref())?)),
-    };
-    Ok(ProductionPreview { decision, change })
+    match (decision, start, trial.row) {
+        (Preview::Replayed(_), None, Some(std::borrow::Cow::Borrowed(_))) => Ok((decision, None)),
+        (Preview::Proposed(_), Some(body), Some(std::borrow::Cow::Owned(row))) => Ok((
+            decision,
+            Some(FreshStart {
+                body: Box::new(body),
+                row,
+            }),
+        )),
+        _ => Err("inconsistent production projection".into()),
+    }
+}
+
+/// Private metadata authenticated independently by the journal owner.
+/// Never accept a position derived from the offered events themselves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProductionPosition {
+    pub tick: u64,
+    pub event_era: u64,
+    pub authorization_id: crate::WorldEventId,
+    pub recipe_id: crate::WorldEventId,
+    pub action_era: u64,
+    pub action_id: crate::ActionId,
+    pub parent_journal: String,
+    pub previous_state: String,
+    pub next_state: String,
+    pub previous_authority: String,
+    pub next_authority: String,
+    pub transaction_digest: Fingerprint,
+}
+
+#[derive(Clone)]
+pub struct ProductionPublication {
+    pub authorization: Box<crate::WorldEvent>,
+    pub recipe: Box<crate::WorldEvent>,
+    pub position: ProductionPosition,
 }
 
 struct Evaluated<T> {

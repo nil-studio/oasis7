@@ -19,6 +19,9 @@ use oasis7_world_state::service_admission::participant_control::{
     transaction::transaction_digest,
 };
 
+#[path = "participant_production_publication.rs"]
+mod production;
+
 /// Constructed only after the current World has verified the operation.
 pub(super) struct VerifiedChange {
     key: String,
