@@ -279,9 +279,9 @@ fn host_receiver_bootstrap_is_one_time_and_normal_open_fails_closed() {
         !paths.execution_world_dir.exists(),
         "bootstrap exits before creating or starting a World"
     );
-    assert!(
-        super::run_chain_runtime(options.clone()).is_err(),
-        "repeated receiver initialization must refuse existing state"
+    assert_host_peer_record_receiver_err(
+        super::run_chain_runtime(options.clone()),
+        "repeated receiver initialization must refuse existing state",
     );
 
     let start_options = CliOptions {
@@ -306,39 +306,39 @@ fn host_receiver_bootstrap_is_one_time_and_normal_open_fails_closed() {
 
     let mut changed_policy = start_options.clone();
     changed_policy.p2p_peer_record_reception = DevelopmentPeerRecordReceptionModeV1::V2Only;
-    assert!(
-        create_default_replication_network(&changed_policy, &root_keypair, &paths).is_err(),
-        "normal open must preserve the receiver policy fixed at initialization"
+    assert_host_peer_record_receiver_err(
+        create_default_replication_network(&changed_policy, &root_keypair, &paths),
+        "normal open must preserve the receiver policy fixed at initialization",
     );
 
     let mut legacy_options = start_options.clone();
     legacy_options.p2p_peer_record_reception =
         DevelopmentPeerRecordReceptionModeV1::LegacyCompatible;
-    assert!(
-        create_default_replication_network(&legacy_options, &root_keypair, &paths).is_err(),
-        "standard host must not silently disable receiver protection while its path remains"
+    assert_host_peer_record_receiver_err(
+        create_default_replication_network(&legacy_options, &root_keypair, &paths),
+        "standard host must not silently disable receiver protection while its path remains",
     );
 
     std::fs::remove_file(receiver_directory.join("peer-record-receiver-v2.state.cbor"))
         .expect("remove only the receiver ledger while leaving its directory markers");
-    assert!(
-        create_default_replication_network(&legacy_options, &root_keypair, &paths).is_err(),
-        "a receiver directory with a missing ledger must still prevent legacy downgrade"
+    assert_host_peer_record_receiver_err(
+        create_default_replication_network(&legacy_options, &root_keypair, &paths),
+        "a receiver directory with a missing ledger must still prevent legacy downgrade",
     );
 
     std::fs::remove_dir_all(&receiver_directory).expect("remove receiver state fixture");
-    assert!(
-        create_default_replication_network(&start_options, &root_keypair, &paths).is_err(),
-        "V2 startup must open existing receiver state instead of creating an empty floor"
+    assert_host_peer_record_receiver_err(
+        create_default_replication_network(&start_options, &root_keypair, &paths),
+        "V2 startup must open existing receiver state instead of creating an empty floor",
     );
     assert!(
         !receiver_directory.exists(),
         "failed V2 startup must not recreate the deleted receiver directory"
     );
     std::fs::create_dir(&receiver_directory).expect("leave an empty receiver directory");
-    assert!(
-        create_default_replication_network(&legacy_options, &root_keypair, &paths).is_err(),
-        "even an empty receiver directory must prevent a silent legacy downgrade"
+    assert_host_peer_record_receiver_err(
+        create_default_replication_network(&legacy_options, &root_keypair, &paths),
+        "even an empty receiver directory must prevent a silent legacy downgrade",
     );
 
     std::fs::remove_dir_all(&scratch).expect("remove isolated receiver test files");
@@ -438,7 +438,7 @@ fn host_explicit_receiver_upgrade_preserves_state_and_is_not_runtime_config() {
     let missing_identity = scratch.join("missing-identity.toml");
     let mut missing = upgrade.clone();
     missing.config_path = missing_identity.to_str().unwrap().to_owned();
-    assert!(run_upgrade(missing).is_err());
+    assert_host_peer_record_receiver_err(run_upgrade(missing), "run_upgrade(missing)");
     assert!(
         !missing_identity.exists(),
         "upgrade must not provision a replacement identity"
@@ -457,13 +457,16 @@ fn host_explicit_receiver_upgrade_preserves_state_and_is_not_runtime_config() {
     assert_ne!(before, after);
     run_upgrade(upgrade).unwrap();
     assert_eq!(after, std::fs::read(state).unwrap());
-    assert!(
-        super::run_chain_runtime(initial).is_err(),
-        "initializer cannot reset upgraded ledger"
+    assert_host_peer_record_receiver_err(
+        super::run_chain_runtime(initial),
+        "initializer cannot reset upgraded ledger",
     );
     assert!(!runtime_root.join("p2p/peer-record-publication").exists());
-    assert!(parse_options(["--upgrade-peer-record-receiver"].into_iter()).is_err());
-    assert!(
+    assert_host_peer_record_receiver_err(
+        parse_options(["--upgrade-peer-record-receiver"].into_iter()),
+        "parse_options([\"--upgrade-peer-record-receiver\"].into_iter())",
+    );
+    assert_host_peer_record_receiver_err(
         parse_options(
             [
                 "--p2p-peer-record-reception",
@@ -471,9 +474,9 @@ fn host_explicit_receiver_upgrade_preserves_state_and_is_not_runtime_config() {
                 "--upgrade-peer-record-receiver",
                 "--initialize-peer-record-receiver",
             ]
-            .into_iter()
-        )
-        .is_err()
+            .into_iter(),
+        ),
+        "parse_options( [ \"--p2p-peer-record-reception\", \"v2_only\", \"--upgrade-pe",
     );
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -497,9 +500,7 @@ fn prune_receiver_cli_validates_required_reception_mode_and_trusted_time() {
         .into_iter(),
     )
     .unwrap_err();
-    assert!(
-        err_no_time.contains("--peer-record-trusted-time-unix-ms with a positive timestamp")
-    );
+    assert!(err_no_time.contains("--peer-record-trusted-time-unix-ms with a positive timestamp"));
 
     // Zero trusted time
     let err_zero_time = parse_options(
@@ -513,9 +514,7 @@ fn prune_receiver_cli_validates_required_reception_mode_and_trusted_time() {
         .into_iter(),
     )
     .unwrap_err();
-    assert!(
-        err_zero_time.contains("--peer-record-trusted-time-unix-ms with a positive timestamp")
-    );
+    assert!(err_zero_time.contains("--peer-record-trusted-time-unix-ms with a positive timestamp"));
 
     // Conflicting actions
     let err_conflict = parse_options(
@@ -530,9 +529,9 @@ fn prune_receiver_cli_validates_required_reception_mode_and_trusted_time() {
         .into_iter(),
     )
     .unwrap_err();
-    assert!(
-        err_conflict.contains("--prune-peer-record-receiver cannot be combined with other peer-record actions")
-    );
+    assert!(err_conflict.contains(
+        "--prune-peer-record-receiver cannot be combined with other peer-record actions"
+    ));
 
     // Formal live config rejection via parse_options
     let err_formal = parse_options(
@@ -548,9 +547,7 @@ fn prune_receiver_cli_validates_required_reception_mode_and_trusted_time() {
         .into_iter(),
     )
     .unwrap_err();
-    assert!(
-        err_formal.contains("cannot be combined with --formal-live-config")
-    );
+    assert!(err_formal.contains("cannot be combined with --formal-live-config"));
 
     // Direct effective validation checks applies only to development host runtime
     let formal_opt = CliOptions {
@@ -562,7 +559,8 @@ fn prune_receiver_cli_validates_required_reception_mode_and_trusted_time() {
     };
     let err_formal_direct = super::cli::validate_effective_options(&formal_opt).unwrap_err();
     assert!(
-        err_formal_direct.contains("--prune-peer-record-receiver applies only to the development host runtime")
+        err_formal_direct
+            .contains("--prune-peer-record-receiver applies only to the development host runtime")
     );
 
     // Valid options parse successfully
@@ -584,4 +582,17 @@ fn prune_receiver_cli_validates_required_reception_mode_and_trusted_time() {
     assert!(valid.prune_peer_record_receiver);
     assert_eq!(valid.peer_record_trusted_time_unix_ms, Some(5000000));
     assert_eq!(valid.peer_record_retained_peers, vec!["peer-1", "peer-2"]);
+}
+
+fn assert_host_peer_record_receiver_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected host peer record receiver rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

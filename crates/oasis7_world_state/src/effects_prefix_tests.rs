@@ -146,10 +146,11 @@ fn stream_encoded_key(encoded: &[u8], utf8_bytes: usize) -> Result<Vec<u8>> {
             prefix.finish(&live)
         })
     });
-    if result.is_err() {
+    if let Err(err) = &result {
+        assert!(!format!("{err:?}").is_empty());
         assert!(ctx.is_poisoned());
         let guard = tx.guard();
-        assert!(tx.seal(&guard, &live, 1).is_err());
+        assert_effects_prefix_err(tx.seal(&guard, &live, 1), "tx.seal(&guard, &live, 1)");
     }
     result.map(|_| output)
 }
@@ -166,9 +167,9 @@ fn canonical_key_text_rejects_valid_cids_with_invalid_utf8_and_keeps_cross_chunk
     ] {
         let mut encoded = vec![0x60 | body.len() as u8];
         encoded.extend_from_slice(body);
-        assert!(
-            stream_encoded_key(&encoded, body.len()).is_err(),
-            "invalid text {body:?}"
+        assert_effects_prefix_err(
+            stream_encoded_key(&encoded, body.len()),
+            &format!("invalid text {body:?}"),
         );
     }
     // A three-byte CBOR header places the first byte of é at output offset255.
@@ -196,16 +197,19 @@ fn runtime_work_gate_uses_the_same_counter_and_sticks_on_short_budget_or_cancel(
         ),
         (1, 2)
     );
-    assert!(ctx.charge_work(1, 3).is_err());
+    assert_effects_prefix_err(ctx.charge_work(1, 3), "ctx.charge_work(1, 3)");
     assert!(ctx.is_poisoned());
-    assert!(ctx.charge_work(0, 0).is_err());
+    assert_effects_prefix_err(ctx.charge_work(0, 0), "ctx.charge_work(0, 0)");
     let mut depth_io = quota();
     let mut depth_work = work();
     depth_work.max_depth = 3;
     let mut depth_ctx =
         ControlPageContext::new(&memory, &mut depth_io, depth_work, 10, || false).unwrap();
     depth_ctx.charge_work_at_depth(1, 1, 3).unwrap();
-    assert!(depth_ctx.charge_work_at_depth(0, 0, 4).is_err());
+    assert_effects_prefix_err(
+        depth_ctx.charge_work_at_depth(0, 0, 4),
+        "depth_ctx.charge_work_at_depth(0, 0, 4)",
+    );
     assert!(depth_ctx.is_poisoned());
     for kind in 0..3 {
         let mut io = quota();
@@ -222,12 +226,15 @@ fn runtime_work_gate_uses_the_same_counter_and_sticks_on_short_budget_or_cancel(
             1 => ctx.event_action_set_allocation_bytes(usize::MAX),
             _ => ctx.event_signature_map_allocation_bytes(usize::MAX),
         };
-        assert!(overflow.is_err());
+        assert_effects_prefix_err(overflow, "overflow");
         assert!(ctx.is_poisoned());
     }
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 10, || true).unwrap();
-    assert!(ctx.qualify_owned_control_allocations().is_err());
+    assert_effects_prefix_err(
+        ctx.qualify_owned_control_allocations(),
+        "ctx.qualify_owned_control_allocations()",
+    );
     assert!(ctx.is_poisoned());
 }
 
@@ -272,15 +279,15 @@ fn repeated_frozen_node_and_anchors_reuse_verified_io_but_recheck_guard() {
         );
         let mut forged = node;
         forged.key[0] ^= 1;
-        assert!(
-            order.anchor(forged, false).is_err(),
-            "cached identity must bind every node field"
+        assert_effects_prefix_err(
+            order.anchor(forged, false),
+            "cached identity must bind every node field",
         );
         order.prefix.ctx.poisoned = true;
         let before = p.reads.load(AtomicOrdering::SeqCst);
-        assert!(
-            order.read(node.id).is_err(),
-            "a cache hit never bypasses the source/guard check"
+        assert_effects_prefix_err(
+            order.read(node.id),
+            "a cache hit never bypasses the source/guard check",
         );
         assert_eq!(p.reads.load(AtomicOrdering::SeqCst), before);
     }
@@ -330,7 +337,7 @@ fn direct_prefix_retires_only_its_new_state_workspace_on_finish_and_unwind() {
                 })
             }));
             if unwind {
-                assert!(result.is_err());
+                assert_effects_prefix_err(result, "result");
                 assert!(ctx.is_poisoned());
             } else {
                 result.unwrap().unwrap();
@@ -348,4 +355,17 @@ fn direct_prefix_retires_only_its_new_state_workspace_on_finish_and_unwind() {
             assert_eq!(memory.used(), 0);
         }
     }
+}
+
+fn assert_effects_prefix_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected effects prefix validation rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

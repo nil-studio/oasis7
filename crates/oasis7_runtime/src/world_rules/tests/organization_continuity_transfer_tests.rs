@@ -276,13 +276,13 @@ fn active_handoff_executes_only_scoped_custody_return_and_rejects_old_actor_and_
     let mut state = custody_return_fixture(100);
     let old_actor_command =
         custody_return_command("owner", "old-return", "trust:one", "old-return");
-    assert!(
+    assert_org_continuity_transfer_err(
         PreparedWorldRule::prepare(
             &state,
             &event_with_binding("owner", "old-return", old_actor_command, WORLD_BINDING),
             2,
-        )
-        .is_err()
+        ),
+        "PreparedWorldRule::prepare( &state, &event_with_binding(\"owner\", \"old-re",
     );
     let replacement = outer(ContinuityCommand::CommitHandoff {
         case_id: "case".into(),
@@ -291,18 +291,18 @@ fn active_handoff_executes_only_scoped_custody_return_and_rejects_old_actor_and_
         scope_refs: BTreeSet::from(["trust:one".into()]),
         governance_proposal_key: "replace-active-handoff".into(),
     });
-    assert!(
+    assert_org_continuity_transfer_err(
         PreparedWorldRule::prepare(
             &state,
             &event_with_binding(
                 "owner",
                 "replace-active-handoff",
                 replacement,
-                WORLD_BINDING
+                WORLD_BINDING,
             ),
             2,
-        )
-        .is_err()
+        ),
+        "PreparedWorldRule::prepare( &state, &event_with_binding( \"owner\", \"repla",
     );
 
     state
@@ -312,13 +312,13 @@ fn active_handoff_executes_only_scoped_custody_return_and_rejects_old_actor_and_
         .claimed_at = 2;
     let rebound =
         custody_return_command("primary", "rebound-return", "trust:one", "rebound-return");
-    assert!(
+    assert_org_continuity_transfer_err(
         PreparedWorldRule::prepare(
             &state,
             &event_with_binding("primary", "rebound-return", rebound, WORLD_BINDING),
             2,
-        )
-        .is_err()
+        ),
+        "PreparedWorldRule::prepare( &state, &event_with_binding(\"primary\", \"rebo",
     );
     state
         .starter_oc_claims
@@ -356,13 +356,13 @@ fn active_handoff_executes_only_scoped_custody_return_and_rejects_old_actor_and_
     let expired_command =
         custody_return_command("primary", "expired-return", "trust:one", "expired-return");
     approve(&mut expired, "primary", "expired-return", &expired_command);
-    assert!(
+    assert_org_continuity_transfer_err(
         PreparedWorldRule::prepare(
             &expired,
             &event_with_binding("primary", "expired-return", expired_command, WORLD_BINDING),
             2,
-        )
-        .is_err()
+        ),
+        "PreparedWorldRule::prepare( &expired, &event_with_binding(\"primary\", \"ex",
     );
 
     let mut malformed = custody_return_fixture(100);
@@ -381,13 +381,13 @@ fn active_handoff_executes_only_scoped_custody_return_and_rejects_old_actor_and_
         "trust:one",
         "missing-expiry-return",
     );
-    assert!(
+    assert_org_continuity_transfer_err(
         PreparedWorldRule::prepare(
             &malformed,
-            &event_with_binding("primary", "missing-expiry-return", no_expiry, WORLD_BINDING,),
+            &event_with_binding("primary", "missing-expiry-return", no_expiry, WORLD_BINDING),
             2,
-        )
-        .is_err()
+        ),
+        "PreparedWorldRule::prepare( &malformed, &event_with_binding(\"primary\", \"",
     );
 }
 
@@ -410,13 +410,13 @@ fn appointment_authority_can_return_custody_only_at_the_custody_stage() {
         case.handoff_expires_at_clock = None;
     }
     let early = custody_return_command("owner", "early-return", "trust:one", "early-return");
-    assert!(
+    assert_org_continuity_transfer_err(
         PreparedWorldRule::prepare(
             &state,
             &event_with_binding("owner", "early-return", early, WORLD_BINDING),
             2,
-        )
-        .is_err()
+        ),
+        "PreparedWorldRule::prepare( &state, &event_with_binding(\"owner\", \"early-",
     );
 
     let case = state
@@ -430,13 +430,13 @@ fn appointment_authority_can_return_custody_only_at_the_custody_stage() {
     case.phase = OrganizationContinuityPhaseV1::Disposition;
     case.disposition_stage = OrganizationDispositionStageV1::ExistingContracts;
     let wrong_stage = custody_return_command("owner", "wrong-stage", "trust:one", "wrong-stage");
-    assert!(
+    assert_org_continuity_transfer_err(
         PreparedWorldRule::prepare(
             &state,
             &event_with_binding("owner", "wrong-stage", wrong_stage, WORLD_BINDING),
             2,
-        )
-        .is_err()
+        ),
+        "PreparedWorldRule::prepare( &state, &event_with_binding(\"owner\", \"wrong-",
     );
 
     state
@@ -540,18 +540,18 @@ fn partial_reclaim_keeps_nonoverlapping_handoff_and_same_control_adjudicator_is_
         .unwrap()
         .player_id = "player-primary".into();
     approve(&mut state, "recipient", "resolve-reclaim", &conflicted);
-    assert!(
+    assert_org_continuity_transfer_err(
         PreparedWorldRule::prepare(
             &state,
             &event_with_binding(
                 "recipient",
                 "same-controller-review",
                 conflicted,
-                WORLD_BINDING
+                WORLD_BINDING,
             ),
             2,
-        )
-        .is_err()
+        ),
+        "PreparedWorldRule::prepare( &state, &event_with_binding( \"recipient\", \"s",
     );
     state
         .starter_oc_claims
@@ -686,13 +686,13 @@ fn cancelled_case_remedies_guard_only_overlapping_assets_and_remain_resolvable()
     };
 
     let overlapping = return_asset("trust:one", "blocked-old-remedy", "blocked-old-remedy");
-    assert!(
+    assert_org_continuity_transfer_err(
         PreparedWorldRule::prepare(
             &state,
             &event_with_binding("owner", "blocked-old-remedy", overlapping, WORLD_BINDING),
             2,
-        )
-        .is_err()
+        ),
+        "PreparedWorldRule::prepare( &state, &event_with_binding(\"owner\", \"blocke",
     );
 
     let disjoint = return_asset("trust:two", "disjoint-return", "disjoint-return");
@@ -747,17 +747,30 @@ fn cancelled_case_remedies_guard_only_overlapping_assets_and_remain_resolvable()
         effect_ref: request_key("owner", "blocked-old-quarantine"),
         governance_proposal_key: "blocked-old-quarantine".into(),
     });
-    assert!(
+    assert_org_continuity_transfer_err(
         PreparedWorldRule::prepare(
             &state,
             &event_with_binding(
                 "owner",
                 "blocked-old-quarantine",
                 after_quarantine,
-                WORLD_BINDING
+                WORLD_BINDING,
             ),
             2,
-        )
-        .is_err()
+        ),
+        "PreparedWorldRule::prepare( &state, &event_with_binding( \"owner\", \"block",
+    );
+}
+
+fn assert_org_continuity_transfer_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected organization continuity transfer rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
     );
 }

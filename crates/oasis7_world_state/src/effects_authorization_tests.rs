@@ -58,7 +58,7 @@ fn permanent_terminal_validation_uses_root_context_before_scan_and_matches_hot_b
         );
         Err::<(), _>(error)
     });
-    assert!(result.is_err());
+    assert_effects_authorization_err(result, "result");
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn current_root_data_hash_matches_hot_and_codec_error_is_static_inside_phase() {
         drop(damaged);
         Err(error)
     });
-    assert!(result.is_err());
+    assert_effects_authorization_err(result, "result");
 }
 
 #[test]
@@ -160,7 +160,7 @@ fn overlay_length_admission_precedes_iterator_walk() {
     let iter = words
         .into_iter()
         .inspect(|_| observed.set(observed.get() + 1));
-    assert!(text_lengths(&mut ctx, iter).is_err());
+    assert_effects_authorization_err(text_lengths(&mut ctx, iter), "text_lengths(&mut ctx, iter)");
     assert_eq!(observed.get(), 0);
 }
 
@@ -280,9 +280,9 @@ fn existing_read_workspace_survives_stream_success_error_and_unwind() {
                     stream_cold_authorization_root(order, &hot.view(), 1 << 20, &mut fault)
                 }));
                 if mode == 2 {
-                    assert!(result.is_err());
+                    assert_effects_authorization_err(result, "result");
                 } else {
-                    assert!(result.unwrap().is_err());
+                    assert_effects_authorization_err(result.unwrap(), "result.unwrap()");
                 }
                 assert!(fault.hit);
                 assert!(order.prefix.ctx.is_poisoned());
@@ -295,7 +295,7 @@ fn existing_read_workspace_survives_stream_success_error_and_unwind() {
         if mode == 0 {
             result.unwrap();
         } else {
-            assert!(result.is_err());
+            assert_effects_authorization_err(result, "result");
         }
     }
 }
@@ -608,7 +608,7 @@ fn output_work_depth_and_unwind_errors_poison_without_leaking_paid_children() {
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         stream_cold_authorization_root(order, &hot.view(), 1 << 20, &mut fault)
                     }));
-                    assert!(result.is_err());
+                    assert_effects_authorization_err(result, "result");
                     Err(bad("expected output panic"))
                 }
                 _ => stream_cold_authorization_root(
@@ -618,7 +618,7 @@ fn output_work_depth_and_unwind_errors_poison_without_leaking_paid_children() {
                     &mut out,
                 ),
             };
-            assert!(result.is_err());
+            assert_effects_authorization_err(result, "result");
             if matches!(mode, 2 | 3) {
                 assert!(fault.hit, "must reach the decoded link payload");
             }
@@ -642,10 +642,16 @@ fn invalid_existing_terminal_contract_rejects_before_root_output() {
         schema_revision: 2,
         records: BTreeMap::new(),
     });
-    assert!(crate::commitment_envelope::compute_authorization_root_hex(&hot.view()).is_err());
+    assert_effects_authorization_err(
+        crate::commitment_envelope::compute_authorization_root_hex(&hot.view()),
+        "crate::commitment_envelope::compute_authorization_root_hex(&hot.view())",
+    );
     with_order(&hot, |order| {
         let mut out = Vec::new();
-        assert!(stream_cold_authorization_root(order, &hot.view(), 1 << 20, &mut out).is_err());
+        assert_effects_authorization_err(
+            stream_cold_authorization_root(order, &hot.view(), 1 << 20, &mut out),
+            "stream_cold_authorization_root(order, &hot.view(), 1 << 20, &mut out)",
+        );
         assert!(out.is_empty());
         assert!(order.prefix.ctx.is_poisoned());
         Ok(())
@@ -655,3 +661,16 @@ fn invalid_existing_terminal_contract_rejects_before_root_output() {
 
 #[path = "effects_authorization_large_tests.rs"]
 mod large_tests;
+
+fn assert_effects_authorization_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected effects authorization rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
+}
