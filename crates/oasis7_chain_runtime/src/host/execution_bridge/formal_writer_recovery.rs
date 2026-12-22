@@ -282,6 +282,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
                     candidate.branch,
                 )
                 .map_err(|error| error.to_string())?;
+                control::check_saved_output(&candidate)?;
                 return Ok(candidate);
             }
             let certificate = pending
@@ -310,6 +311,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             })
             .map_err(|error| error.to_string())?;
         if let Some(candidate) = pending.candidate {
+            control::check_saved_output(&candidate)?;
             return Ok(candidate);
         }
         timing.step(

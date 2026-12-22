@@ -23,6 +23,9 @@ use std::path::{Path, PathBuf};
 #[path = "formal_writer_tests.rs"]
 mod tests;
 
+#[path = "formal_writer_control.rs"]
+pub(crate) mod control;
+pub(super) use control::check_live_output;
 #[path = "formal_writer_attempts.rs"]
 mod attempts;
 #[path = "formal_writer_initial_history.rs"]
@@ -163,6 +166,7 @@ pub(crate) struct FormalWriter<P: FormalDurabilityEndpoint, R: FormalDurabilityE
     coordinator: FormalCoordinator<P, R>,
     pending: Option<Pending>,
     poisoned: bool,
+    qualified_digest: Option<String>,
     business_reader: Option<super::formal_business_package::SharedBusinessReader>,
     recovery: Option<VerifiedRecovery>,
     attempt_scan: Option<std::fs::ReadDir>,
@@ -355,7 +359,9 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
         }
         let published = root.join("published");
         super::controlled_live::private_directory(&published)?;
+        let mut qualified_digest = None;
         if let Some(native) = &native {
+            qualified_digest = Some(control::proof_digest(&native.publication.proof)?);
             durable_transaction::write_private_file_durable(
                 &published.join(format!(
                     "{:020}.cbor",
@@ -398,6 +404,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
                 None,
             )
             .map_err(|e| e.to_string())?;
+            qualified_digest = Some(control::proof_digest(&stored.proof)?);
             world = restore(&stored.candidate, &release)?;
             anchor = anchor
                 .after_verified_commit(anchor.authority().clone(), head)
@@ -557,6 +564,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             coordinator,
             pending,
             poisoned: false,
+            qualified_digest,
             business_reader: None,
             recovery,
             attempt_scan: None,
@@ -1033,18 +1041,12 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             .ok_or("formal writer has no pending original")?
             .clone();
         if pending.original.body.request_digest == self.anchor.head().record().request_digest {
-            let path = self
-                .root
-                .join("published")
-                .join(format!("{:020}.cbor", self.anchor.head().record().position));
-            let original: Published = read(&path)?;
-            if original.candidate
-                != pending
-                    .candidate
-                    .ok_or("terminal pending candidate missing")?
-            {
-                return Err("formal writer original publication mismatch".into());
-            }
+            let original = control::terminal(
+                &self.root,
+                self.anchor.head(),
+                self.qualified_digest.as_deref(),
+                pending.candidate.as_ref().ok_or("terminal pending candidate missing")?,
+            )?;
             self.reclaim_published_attempts(&original);
             return Ok(original.proof);
         }
@@ -1137,19 +1139,10 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             candidate,
             proof: proof.clone(),
         };
-        let bytes = to_cbor(&stored)?;
-        if bytes.len() > 64 * 1024 * 1024 {
-            return Err("formal writer publication exceeds bound".into());
-        }
-        durable_transaction::write_private_file_durable(
-            &self
-                .root
-                .join("published")
-                .join(format!("{:020}.cbor", head.record().position)),
-            &bytes,
-        )?;
+        let digest = control::publish(&self.root, &stored, &head)?;
         #[cfg(all(test, unix))]
         super::formal_crash_test_boundary::stop_after("publication_saved")?;
+        self.qualified_digest = Some(digest);
         self.anchor = next_anchor;
         self.world = world;
         self.reclaim_published_attempts(&stored);
@@ -1167,15 +1160,16 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
         {
             return Err("formal writer acknowledgement differs from qualified original".into());
         }
-        if let Some((candidate, proof)) =
-            read_published_candidate_at(&self.root, self.anchor.head().record().position)?
-        {
-            self.reclaim_published_attempts(&Published {
-                schema_version: 1,
-                candidate,
-                proof,
-            });
-        }
+        let expected = self.pending.as_ref()
+            .and_then(|pending| pending.candidate.as_ref())
+            .ok_or("terminal pending candidate missing")?;
+        let original = control::terminal(
+            &self.root,
+            self.anchor.head(),
+            self.qualified_digest.as_deref(),
+            expected,
+        )?;
+        self.reclaim_published_attempts(&original);
         let removed = std::fs::remove_file(self.root.join("pending.cbor"))
             .and_then(|_| std::fs::File::open(&self.root)?.sync_all());
         if let Err(error) = removed {

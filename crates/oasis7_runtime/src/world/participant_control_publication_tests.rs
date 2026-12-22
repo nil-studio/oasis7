@@ -5,6 +5,9 @@ use crate::service_admission::participant_handover::transaction::{
 use crate::{CapabilityAuthorizationEvent, WorldEvent, WorldEventBody};
 use oasis7_world_state::service_admission::participant_control::transaction::transaction_digest;
 
+#[path = "participant_control_journal_tests.rs"]
+mod journal_tests;
+
 fn preview(world: &World, key: &str, proof: &ControlProofV1) -> ControlPublication {
     world
         .preview_participant_control(key, proof)

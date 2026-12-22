@@ -465,6 +465,19 @@ fn saved_candidate_reconciles_lost_decision_without_reexecuting_world() {
         proof.decision.record.after_state_root
     );
     let record_id = proof.decision.record.record_id().unwrap();
+    // Keep the original across an invalid acknowledgement, including
+    // replacement of just the final receipt without changing the candidate.
+    let bytes = std::fs::read(&published_path).unwrap();
+    let mut changed: Published = published::decode(&bytes).unwrap();
+    changed.proof.replica_complete.signature_hex = "00".repeat(64);
+    durable_transaction::write_private_file_durable(&published_path, &to_cbor(&changed).unwrap())
+        .unwrap();
+    assert!(writer.acknowledge(&record_id).is_err());
+    assert!(root.join("pending.cbor").is_file());
+    std::fs::remove_file(&published_path).unwrap();
+    assert!(writer.acknowledge(&record_id).is_err());
+    assert!(root.join("pending.cbor").is_file());
+    durable_transaction::write_private_file_durable(&published_path, &bytes).unwrap();
     writer.acknowledge(&record_id).unwrap();
     drop(writer);
     let writer = open().unwrap();
