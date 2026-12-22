@@ -3,9 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
 use std::time::Instant;
 
 use crate::cache_archive_tar::{
@@ -14,11 +15,14 @@ use crate::cache_archive_tar::{
     write_tar_record_termination,
 };
 use crate::json_lite::{JsonValue, jput, jput_str, parse_json_strict};
-use crate::sha256::{Sha256, sha256_hex};
-use crate::cargo_target_fs::{file_sha256_hex, next_staging_nonce, now_epoch_ns, parallel_map_try};
+use crate::sha256::sha256_hex;
+use crate::cargo_target_fs::{
+    batch_sha256_regular_files, file_stat_snapshot, next_staging_nonce, now_epoch_ns,
+    parallel_map_try,
+};
 use crate::test_bundle::{
     BundleCliArgs, MAX_BUNDLE_JSON_BYTES, apply_file_mode, emit_cli_json_result,
-    ensure_real_directory, finalize_sha256_hex, is_executable_mode, is_hex64, is_safe_token,
+    ensure_real_directory, is_executable_mode, is_hex64, is_safe_token,
     jarr_strs, prepare_checked_output_path, resolve_checked_existing_path,
     stat_regular_file_size_and_mode, test_bundle_usage, validate_rel_bundle_path,
 };
@@ -335,11 +339,32 @@ struct VerifiedPayloadSource {
     mode: u32,
 }
 
+fn pigz_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        Command::new("pigz")
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    })
+}
+
 fn stream_ustar_archive<W: Write>(
     writer: &mut W,
     metadata_files: &[(&str, &[u8])],
     payload_files: &[VerifiedPayloadSource],
 ) -> Result<u64, String> {
+    let payload_paths: Vec<PathBuf> = payload_files.iter().map(|p| p.disk_path.clone()).collect();
+    let verified = batch_sha256_regular_files(&payload_paths)?;
+    for (item, (actual_sha, snap)) in payload_files.iter().zip(verified.iter()) {
+        if snap.bytes != item.bytes || actual_sha != &item.sha256 {
+            return Err(format!("bundle file '{}' failed sha256 or size check while packing", item.rel_path));
+        }
+    }
+
     let (mut consumed, mut raw_bytes) = (0u64, 0u64);
     for (mname, mbytes) in metadata_files {
         let size = mbytes.len() as u64;
@@ -350,14 +375,16 @@ fn stream_ustar_archive<W: Write>(
     }
 
     let mut seen_identities: BTreeMap<(String, u32), String> = BTreeMap::new();
-    let mut buf = [0u8; 64 * 1024];
-    for item in payload_files {
+    let mut buf = vec![0u8; 256 * 1024];
+    for (item, (_, pre_stat)) in payload_files.iter().zip(verified.iter()) {
         raw_bytes += item.bytes;
         let ident = (item.sha256.clone(), item.mode);
         if let Some(canon_name) = seen_identities.get(&ident)
             && canon_name.len() <= 100
         {
-            if file_sha256_hex(&item.disk_path)? != item.sha256 {
+            let cur_meta = fs::symlink_metadata(&item.disk_path)
+                .map_err(|e| format!("cannot stat '{}': {e}", item.disk_path.display()))?;
+            if cur_meta.file_type().is_symlink() || !cur_meta.is_file() || file_stat_snapshot(&cur_meta) != *pre_stat {
                 return Err(format!("bundle file '{}' failed sha256 check while packing", item.rel_path));
             }
             let hdr = build_ustar_entry_header(&item.rel_path, 0, item.mode, Some(canon_name))?;
@@ -368,14 +395,17 @@ fn stream_ustar_archive<W: Write>(
         let hdr = build_ustar_entry_header(&item.rel_path, item.bytes, item.mode, None)?;
         writer.write_all(&hdr).map_err(|e| format!("tar write error: {e}"))?;
         let mut f = File::open(&item.disk_path).map_err(|e| format!("cannot open '{}': {e}", item.disk_path.display()))?;
-        let (mut hasher, mut copied) = (Sha256::new(), 0u64);
+        let open_meta = f.metadata().map_err(|e| format!("cannot stat '{}': {e}", item.disk_path.display()))?;
+        if file_stat_snapshot(&open_meta) != *pre_stat {
+            return Err(format!("bundle file '{}' failed sha256 or size check while packing", item.rel_path));
+        }
+        let mut copied = 0u64;
         while copied < item.bytes {
             let want = usize::try_from((item.bytes - copied).min(buf.len() as u64)).unwrap_or(buf.len());
             match f.read(&mut buf[..want]) {
                 Ok(0) => break,
                 Ok(n) => {
                     writer.write_all(&buf[..n]).map_err(|e| format!("tar write error: {e}"))?;
-                    hasher.update(&buf[..n]);
                     copied += n as u64;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
@@ -384,7 +414,8 @@ fn stream_ustar_archive<W: Write>(
         }
         let mut extra = [0u8; 1];
         let grew = f.read(&mut extra).map_err(|e| format!("read error on '{}': {e}", item.disk_path.display()))? > 0;
-        if grew || copied != item.bytes || finalize_sha256_hex(hasher) != item.sha256 {
+        let post_meta = f.metadata().map_err(|e| format!("cannot stat '{}': {e}", item.disk_path.display()))?;
+        if grew || copied != item.bytes || file_stat_snapshot(&post_meta) != *pre_stat {
             return Err(format!("bundle file '{}' failed sha256 or size check while packing", item.rel_path));
         }
         if item.rel_path.len() <= 100 {
@@ -424,7 +455,7 @@ fn stage_compressed_delivery_archive(
 
         let raw_bytes = match codec {
             ArchiveCodec::Tar => {
-                let mut f = out_file;
+                let mut f = BufWriter::with_capacity(256 * 1024, out_file);
                 let rb = stream_ustar_archive(&mut f, metadata_files, payload_files)?;
                 f.flush().map_err(|e| format!("flush error: {e}"))?;
                 rb
@@ -433,6 +464,10 @@ fn stage_compressed_delivery_archive(
                 let mut cmd = if codec == ArchiveCodec::Zstd {
                     let mut c = Command::new("zstd");
                     c.args(["-q", "-1", "-T1", "--check", "-c"]).env_remove("ZSTD_CLEVEL").env_remove("ZSTD_NBTHREADS");
+                    c
+                } else if pigz_available() {
+                    let mut c = Command::new("pigz");
+                    c.args(["-n", "-1", "-c"]).env_remove("GZIP").env_remove("PIGZ");
                     c
                 } else {
                     let mut c = Command::new("gzip");
@@ -446,7 +481,8 @@ fn stage_compressed_delivery_archive(
                     .spawn()
                     .map_err(|e| format!("failed to spawn {}: {e}", codec.as_str()))?;
                 let stream_res = (|| -> Result<u64, String> {
-                    let mut stdin = child.stdin.take().ok_or("compressor stdin unavailable")?;
+                    let raw_stdin = child.stdin.take().ok_or("compressor stdin unavailable")?;
+                    let mut stdin = BufWriter::with_capacity(256 * 1024, raw_stdin);
                     let rb = stream_ustar_archive(&mut stdin, metadata_files, payload_files)?;
                     stdin.flush().map_err(|e| format!("compressor flush error: {e}"))?;
                     Ok(rb)
@@ -527,8 +563,15 @@ impl ArchiveReader {
             Ok(Self::Decompressor { child, stdout })
         } else if n >= 2 && probe[..2] == [0x1f, 0x8b] {
             let src = File::open(archive).map_err(|e| format!("cannot open '{}': {e}", archive.display()))?;
-            let mut cmd = Command::new("gzip");
-            cmd.args(["-d", "-c"]).env_remove("GZIP");
+            let mut cmd = if pigz_available() {
+                let mut c = Command::new("pigz");
+                c.args(["-d", "-c"]).env_remove("GZIP").env_remove("PIGZ");
+                c
+            } else {
+                let mut c = Command::new("gzip");
+                c.args(["-d", "-c"]).env_remove("GZIP");
+                c
+            };
             let mut child = cmd.stdin(Stdio::from(src)).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("failed to spawn gzip: {e}"))?;
             let stdout = child.stdout.take().ok_or("gzip stdout unavailable")?;
             Ok(Self::Decompressor { child, stdout })
@@ -633,14 +676,13 @@ fn extract_expected_payload_members<R: Read>(
     if seen_modes.len() != expected_files.len() {
         return Err("delivery archive is missing required payload files".to_string());
     }
-    let verify_jobs = if pending_verify.len() >= 2 { None } else { Some(1) };
-    parallel_map_try(&pending_verify, verify_jobs, |(name, path, expected)| {
-        let actual = file_sha256_hex(path)?;
-        if &actual != expected {
+    let verify_paths: Vec<PathBuf> = pending_verify.iter().map(|(_, p, _)| p.clone()).collect();
+    let hashed = batch_sha256_regular_files(&verify_paths)?;
+    for ((name, _, expected), (actual, _)) in pending_verify.iter().zip(hashed.iter()) {
+        if actual != expected {
             return Err(format!("delivery payload sha256 mismatch on '{name}'"));
         }
-        Ok(())
-    })?;
+    }
     Ok(())
 }
 
