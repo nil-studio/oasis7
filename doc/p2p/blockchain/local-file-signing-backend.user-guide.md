@@ -108,7 +108,7 @@ disable 关闭 purpose；revoke-grant 保留授权记录并阻止后续使用。
 | WORKER_TIMEOUT / IPC_PROTOCOL_ERROR / WORKER_FAILED | 结果可能不明；先 inspect，不盲目重试 |
 | UNSUPPORTED_PLATFORM_OR_FS | 核对受支持平台、文件系统和受保护路径，不放宽权限绕过 |
 
-旧 `backup-prepare` 等 M0 占位入口不等于新版备份；新版使用 `backup-create`、`restore-plan` 和 `restore-apply`。主机安装走已批准 packaged installer，admin 的 install 命令不执行安装。私钥只允许在明确授权的加密导出或灾备中流出，不在 caller jobs、日志或仓库保存私有 custody/control 数据。部署状态、业务批准记录和签名结果应分别保留；不要修改历史 journal 来制造成功状态。
+旧 `install` 与 `backup-prepare`/`restore-prepare`/`restore-commit` 等 M0 占位入口已下线；备份恢复统一使用 `backup-create`、`restore-plan` 和 `restore-apply`，主机安装统一走已批准 packaged `install-release.py`。私钥只允许在明确授权的加密导出或灾备中流出，不在 caller jobs、日志或仓库保存私有 custody/control 数据。部署状态、业务批准记录和签名结果应分别保留；不要修改历史 journal 来制造成功状态。
 
 ## 管理员：语义化密钥目录和生命周期
 

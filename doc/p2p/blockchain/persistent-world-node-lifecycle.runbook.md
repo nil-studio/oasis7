@@ -65,47 +65,18 @@ fixture v87 / production v30 / endpoint release v14 的普通提交/重启、完
 
 2026-10-13 至 2026-10-15 针对 [#4683][r1] 的逐轮独立源码评审、文件 SHA-256 与临时日志记录已冻结于历史提交 [`1b6cb1a0`](https://github.com/nil-studio/oasis7/blob/1b6cb1a019f0bf2fcd7e47f986f43fb4131db9cb/doc/p2p/blockchain/persistent-world-node-lifecycle.runbook.md) 及原 PR/评审记录（文档出处见 #4721/#4736）。评审不替代实际组合、真实部署或独立故障域验收。
 
-## 端点服务与旧工程配置
+## 端点服务与 Formal Schema 2 边界
 
-`oasis7_durability_endpoint` 同时提供旧 `replicated_durability_prerequisite` 工程协议和本轮 formal native profile 的独立持钥进程。正式 Node 通过经过校验的外部 C0、manifest v2 和完整初始物料运行；恢复必须具有原恢复权限和受保护端点证据。端点不生成世界、密钥或信任材料。正式配置及运行入口见 [本机节点生命周期 runbook][r2]。下面保留的配置片段仅说明旧工程协议，不能用作正式信任锚或正式开放证据。
+`oasis7_durability_endpoint` 仅提供 `schema_version = 2`（formal native profile）的受保护端点服务；早期 `schema_version = 1`（导出式 `signing_key_file` 工程协议）已从二进制入口下线，传入非 `2` 版本或含 `signing_key_file` / `writer_key_file` 的配置均确定性拒绝。正式 Node 通过经过校验的外部 C0、manifest v2 和完整初始物料运行；恢复必须具有原恢复权限和受保护单调 Oracle 端点证据。端点不生成世界、密钥或信任材料。正式配置及运行入口见 [本机节点生命周期 runbook][r2]。
 
 构建、运行入口：
 
 ```sh
 env -u RUSTC_WRAPPER cargo build -p oasis7_distfs --bin oasis7_durability_endpoint
-./target/debug/oasis7_durability_endpoint --config ./primary.endpoint.json
+./target/debug/oasis7_durability_endpoint --config ./primary.formal-endpoint.json
 ```
 
-配置结构如下；所有信任值和 minimum_head 必须来自该工程协议的原始可信材料。示例中的占位符不是可用身份。程序不生成密钥、世界或信任材料。
-
-```json
-{
-  "schema_version": 1,
-  "trust": {
-    "world_id": "original-world",
-    "chain_id": "original-chain",
-    "genesis_digest": "<original 64-character lowercase hex digest>",
-    "authority_epoch": 4,
-    "writer_key": "<original writer public key>",
-    "primary_id": "primary",
-    "primary_key": "<original primary public key>",
-    "replica_id": "replica",
-    "replica_key": "<original replica public key>"
-  },
-  "role": "Primary",
-  "data_dir": "./primary-data",
-  "signing_key_file": "./primary.key",
-  "minimum_head": {
-    "position": 0,
-    "decision_hash": "<verified genesis anchor digest>",
-    "qualified": false
-  },
-  "listen": "127.0.0.1:9101",
-  "timeout_ms": 2000
-}
-```
-
-Replica 使用自己的 role、目录、公钥和私钥。每个服务只读取自己的 endpoint key；RPC 客户端只持 writer key。端点拒绝 signer、角色、世界或 epoch 不匹配。相对路径以配置文件目录解析。私钥须为当前用户所有的私有普通文件；已有数据目录须为私有目录。新端点文件与目录分别以 0600/0700 创建。
+相对路径以配置文件目录解析。`oracle_authentication_key_file` 须为当前用户所有的私有普通文件（`0600`）且公钥不得与任何业务/签发/恢复角色重叠；已有数据目录须为私有目录（`0700`）。
 
 服务和客户端均只接受 loopback 地址。跨主机使用必须由受认证、加密的隧道终止在本机 loopback；签名 RPC 本身不提供内容保密。不能直接绑定公网地址或把完整私有对象闭包开放为公共节点读取 API。
 

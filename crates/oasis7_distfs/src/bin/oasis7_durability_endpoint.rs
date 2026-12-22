@@ -1,26 +1,12 @@
-//! Independently keyed engineering or protected-signer formal endpoint.
+//! Protected-signer formal durability endpoint (Schema 2 only).
 #[path = "oasis7_durability_endpoint/formal.rs"]
 mod formal_service;
-use oasis7_distfs::controlled_authority::replicated_protocol::{
-    EndpointRole, FileEndpoint, FixedTrust, HeadAnchor, transport::EndpointServer,
-};
+use oasis7_distfs::controlled_authority::replicated_protocol::EndpointRole;
 use serde::Deserialize;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Config {
-    schema_version: u32,
-    trust: FixedTrust,
-    role: EndpointRole,
-    data_dir: PathBuf,
-    signing_key_file: PathBuf,
-    minimum_head: HeadAnchor,
-    listen: std::net::SocketAddr,
-    timeout_ms: u64,
-}
 fn read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     let metadata = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
     if !metadata.is_file() || metadata.len() > limit {
@@ -85,7 +71,7 @@ fn key(_: &Path) -> Result<ed25519_dalek::SigningKey, String> {
 fn run(arguments: &[String]) -> Result<(), String> {
     if arguments == ["--help".to_string()] {
         println!(
-            "Usage: oasis7_durability_endpoint --config <file>\nSchema 1: independent-key engineering endpoint. Schema 2: formal endpoint with externally pinned initial authorization and protected monotonic oracle; no local receipt/writer keys. Loopback only; cross-host use requires an authenticated encrypted tunnel."
+            "Usage: oasis7_durability_endpoint --config <file>\nSchema 2: formal endpoint with externally pinned initial authorization and protected monotonic oracle; no local receipt/writer keys. Loopback only; cross-host use requires an authenticated encrypted tunnel."
         );
         return Ok(());
     }
@@ -99,51 +85,13 @@ fn run(arguments: &[String]) -> Result<(), String> {
     if schema
         .get("schema_version")
         .and_then(serde_json::Value::as_u64)
-        == Some(2)
+        != Some(2)
     {
-        return formal_service::run(&config_bytes, path.parent().unwrap_or(Path::new(".")));
+        return Err(
+            "unsupported endpoint schema_version; formal schema_version 2 is required".into(),
+        );
     }
-    if config_bytes.len() > 64 * 1024 {
-        return Err("engineering endpoint configuration size limit".into());
-    }
-    let mut config: Config = serde_json::from_slice(&config_bytes).map_err(|e| e.to_string())?;
-    if config.schema_version != 1
-        || !config.listen.ip().is_loopback()
-        || !(1..=60_000).contains(&config.timeout_ms)
-    {
-        return Err("invalid endpoint configuration".into());
-    }
-    let parent = path.parent().unwrap_or(Path::new("."));
-    for value in [&mut config.data_dir, &mut config.signing_key_file] {
-        if !value.is_absolute() {
-            *value = parent.join(&*value);
-        }
-    }
-    let signer = key(&config.signing_key_file)?;
-    if config.data_dir.exists() {
-        private_data_dir(&config.data_dir)?;
-    }
-    let listener = std::net::TcpListener::bind(config.listen).map_err(|e| e.to_string())?;
-    let endpoint = FileEndpoint::open(
-        config.data_dir,
-        config.trust,
-        config.role,
-        signer,
-        &config.minimum_head,
-    )
-    .map_err(|e| e.to_string())?;
-    let mut server = EndpointServer::new(endpoint, Duration::from_millis(config.timeout_ms))
-        .map_err(|e| e.to_string())?;
-    println!(
-        "endpoint_listening={}",
-        listener.local_addr().map_err(|e| e.to_string())?
-    );
-    loop {
-        // An untrusted request cannot stop the endpoint or reveal key/record data.
-        if server.serve_one(&listener).is_err() {
-            eprintln!("endpoint RPC rejected or incomplete; reconcile original request");
-        }
-    }
+    formal_service::run(&config_bytes, path.parent().unwrap_or(Path::new(".")))
 }
 fn main() {
     if let Err(error) = run(&std::env::args().skip(1).collect::<Vec<_>>()) {
@@ -156,10 +104,18 @@ fn main() {
 mod tests {
     use super::*;
     #[test]
-    fn help_and_bad_arguments_do_not_open_endpoint_storage() {
+    fn help_bad_arguments_and_retired_schema_v1_do_not_open_endpoint_storage() {
         assert!(run(&["--help".into()]).is_ok());
         assert!(run(&[]).is_err());
         assert!(run(&["--config".into(), "--help".into()]).is_err());
+        let cfg = std::env::temp_dir().join(format!(
+            "oasis7-endpoint-schema-v1-test-{}.json",
+            std::process::id()
+        ));
+        std::fs::write(&cfg, br#"{"schema_version":1}"#).unwrap();
+        let err = run(&["--config".into(), cfg.display().to_string()]).unwrap_err();
+        std::fs::remove_file(&cfg).unwrap();
+        assert!(err.contains("schema_version 2 is required"), "{err}");
     }
     #[test]
     #[cfg(unix)]
@@ -167,6 +123,7 @@ mod tests {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         let directory =
             std::env::temp_dir().join(format!("oasis7-endpoint-key-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir(&directory).unwrap();
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
         let path = directory.join("key");
