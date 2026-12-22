@@ -107,6 +107,29 @@ export function PixelWorldCanvasRenderer(props) {
   };
   const selectedEntityLabel = () => pixelWorldSelectedEntityLabel(visualState(), visualState().selection, core.isLocaleZh(props.locale()));
   const zoomPercent = () => Math.max(1, Math.round((Number(props.cameraState?.()?.zoom) || 1) * 100));
+  const handleCanvasKeyDown = (event) => {
+    if (
+      event.defaultPrevented
+      || event.ctrlKey
+      || event.metaKey
+      || event.altKey
+      || event.isComposing
+      || event.keyCode === 229
+      || props.rendererStatus?.() !== "ready"
+    ) {
+      return;
+    }
+    if ((event.key === "+" || event.key === "=") && props.onZoomIn) {
+      event.preventDefault();
+      props.onZoomIn();
+    } else if ((event.key === "-" || event.key === "_") && props.onZoomOut && zoomPercent() > 60) {
+      event.preventDefault();
+      props.onZoomOut();
+    } else if (event.key === "0" && props.onResetCamera) {
+      event.preventDefault();
+      props.onResetCamera();
+    }
+  };
   onMount(() => onCleanup(installPixelWorldMobileSelectionSafeArea(() => canvasRef?.closest(".pixel-world-canvas"))));
   createEffect(() => {
     props.cameraState?.();
@@ -139,6 +162,8 @@ export function PixelWorldCanvasRenderer(props) {
         class="pixel-world-canvas__surface"
         tabIndex="0"
         role="img"
+        aria-keyshortcuts="+ = - _ 0"
+        onKeyDown={handleCanvasKeyDown}
         aria-label={tr(props.locale(), "世界 Canvas 概览", "World canvas overview")}
         aria-describedby="pixel-world-canvas-accessible-summary"
         width="960"
@@ -236,6 +261,8 @@ export function PixelWorldCanvasRenderer(props) {
             type="button"
             class="pixel-world-canvas__camera-btn"
             data-testid="pixel-world-camera-zoom-out"
+            aria-keyshortcuts="- _"
+            title={tr(props.locale(), "缩小世界画面 (−)", "Zoom out (−)")}
             aria-label={tr(props.locale(), "缩小世界画面", "Zoom out world view")}
             disabled={zoomPercent() <= 60}
             onClick={props.onZoomOut}
@@ -253,6 +280,8 @@ export function PixelWorldCanvasRenderer(props) {
             type="button"
             class="pixel-world-canvas__camera-btn"
             data-testid="pixel-world-camera-zoom-in"
+            aria-keyshortcuts="+ ="
+            title={tr(props.locale(), "放大世界画面 (+)", "Zoom in (+)")}
             aria-label={tr(props.locale(), "放大世界画面", "Zoom in world view")}
             onClick={props.onZoomIn}
           >
@@ -262,10 +291,13 @@ export function PixelWorldCanvasRenderer(props) {
             type="button"
             class="pixel-world-canvas__camera-reset"
             data-testid="pixel-world-camera-reset"
+            aria-keyshortcuts="0"
+            title={tr(props.locale(), "重置世界视角 (0)", "Reset world view (0)")}
             aria-label={tr(props.locale(), "重置世界视角", "Reset world view")}
             onClick={props.onResetCamera}
           >
-            {tr(props.locale(), "重置视角", "Reset")}
+            <span>{tr(props.locale(), "重置视角", "Reset")}</span>
+            <kbd class="pixel-world-canvas__camera-kbd" aria-hidden="true">0</kbd>
           </button>
         </div>
       </Show>
