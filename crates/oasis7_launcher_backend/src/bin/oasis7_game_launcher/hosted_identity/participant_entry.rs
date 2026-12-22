@@ -433,7 +433,7 @@ impl ParticipantEntry {
             CONTEXT_READ_ATTESTED_PATH_V2 => verified!(TaskContextCapturedDeliveryV2),
             CONTEXT_MOVE_PROJECTION_PATH_V2 => verified!(TaskContextMoveProjectionV2),
             TASK_SNAPSHOT_PATH => verified!(GoalExecutionSnapshotV1),
-            TASK_RECIPE_QUOTE_PATH => verified!(TaskRecipeQuoteV1),
+            TASK_RECIPE_QUOTE_PATH => verified!(TaskRecipeQuoteResponseV1),
             TASK_FACTORY_QUOTE_PATH => verified!(TaskFactoryQuoteResponseV1),
             _ => verified!(Value),
         };
