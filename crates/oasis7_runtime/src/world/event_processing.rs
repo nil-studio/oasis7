@@ -206,7 +206,14 @@ impl World {
     ) -> Result<WorldEventBody, WorldError> {
         self.validate_governance_action_authorization(envelope)?;
         let action_id = envelope.id;
-        if let Err(reason) = self.safe_alternative_action_guard(envelope) {
+        // Recheck at the actual FIFO front, even if this original was
+        // queued before the handover. Already scheduled jobs settle separately.
+        let admission = crate::service_admission::participant_write::check_unversioned_action(
+            self, &envelope.action,
+        )
+        .map_err(str::to_owned)
+        .and_then(|()| self.safe_alternative_action_guard(envelope));
+        if let Err(reason) = admission {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {

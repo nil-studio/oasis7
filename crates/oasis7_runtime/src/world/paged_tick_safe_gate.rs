@@ -35,6 +35,29 @@ where
             Ok(())
         })?;
         let world = self.base;
+        // Match Hot admission before the SafeAlternative check. A metering
+        // failure aborts preparation, never generating a business denial.
+        if !world
+            .capability_revocation_state()
+            .participant_controls
+            .is_empty()
+            && let Some(agent) =
+                crate::service_admission::participant_write::action_agent(&front.original.action)
+            && !self.contribute(|ctx| {
+                Ok(
+                    crate::service_admission::participant_write::unversioned_with_work(
+                        world.capability_revocation_state(),
+                        agent,
+                        |n, b| ctx.charge_work(n, b),
+                    )?,
+                )
+            })?
+        {
+            return Ok(Some(self.safe_refusal(
+                crate::service_admission::participant_write::STALE_CONTROL,
+                maximum,
+            )?));
+        }
         let now = self.clock.time();
         for (key, record) in &world.capability_revocation_state().safe_alternatives {
             // Only final outcomes can supersede retained rows in this phase.

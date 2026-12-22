@@ -107,6 +107,9 @@ impl World {
             return Ok((key, old.clone()));
         }
 
+        if !matches!(command.operation, Op::Read { .. }) {
+            crate::service_admission::participant_write::check_in_state(rev, &command.agent_id)?;
+        }
         match &command.operation {
             Op::Propose { .. } => self.project_safe_alternative_proposal(
                 rev,

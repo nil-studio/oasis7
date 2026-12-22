@@ -7,6 +7,15 @@ pub(super) fn validate_payload(
     world: &World,
     payload: &WorldServicePayloadV1,
 ) -> Result<(), String> {
+    authenticate_payload(world, payload)?;
+    oasis7_world_service::gameplay::check_fresh_participant_write(
+        world,
+        payload,
+        gameplay::authenticated_action,
+    )
+}
+
+fn authenticate_payload(world: &World, payload: &WorldServicePayloadV1) -> Result<(), String> {
     match payload {
         WorldServicePayloadV1::GameStarterClaim(signed) => {
             let binding = world
@@ -76,6 +85,6 @@ pub(super) fn validate_lookup_payload(
     if let WorldServicePayloadV1::GameNativeDelegation(signed) = payload {
         oasis7_runtime::service_admission::native_delegation::validate_receipt_owner(world, signed)
     } else {
-        validate_payload(world, payload)
+        authenticate_payload(world, payload)
     }
 }

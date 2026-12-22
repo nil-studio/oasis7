@@ -6,6 +6,7 @@ use super::transition::{
     BorrowedWorldView, DurableCommitConfirmation, PreparedStagedCommit, RootInstallContext,
     StagedTransition, SubsystemDelta, TransitionContext, TransitionReject,
 };
+use crate::service_admission::participant_write::check_unversioned_agent;
 use crate::cognition_recovery::{WorldCommitRecordV1, cognition_digest_v1};
 use crate::{Action, DomainEvent, MaterialLedgerId, WorldError, WorldEventBody};
 use serde::{Deserialize, Serialize};
@@ -388,6 +389,9 @@ impl World {
                 return Err(denied("grant_revision_conflict"));
             }
         }
+        if !grant.revoked {
+            check_unversioned_agent(self, &grant.agent_id).map_err(denied)?;
+        }
         ledger.grants.insert(grant.grant_id.clone(), grant);
         Ok(())
     }
@@ -424,7 +428,7 @@ impl World {
             return Err(denied("trusted_quote_required"));
         }
         if let Err(err) = self.validate_delegation_decision(&decision, action) {
-            if !preview_only {
+            if !preview_only && check_unversioned_agent(self, &decision.agent_id).is_ok() {
                 self.escalate_standing_policy_on_delegation_denial(&decision, action)?;
             }
             return Err(err);
@@ -437,6 +441,7 @@ impl World {
         decision: &AgentDelegationDecisionV1,
         action: &Action,
     ) -> Result<Option<AgentDelegationAuthorizationV1>, WorldError> {
+        check_unversioned_agent(self, &decision.agent_id).map_err(denied)?;
         if let Some(intent_id) = &decision.context.intent_id {
             let intent = self
                 .state

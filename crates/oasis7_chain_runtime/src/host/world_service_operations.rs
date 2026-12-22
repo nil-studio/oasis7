@@ -137,6 +137,11 @@ pub(super) fn submit(
     let existing = outcome(service, &pinned, &correlation)?;
     if matches!(existing, IntentOutcome::Unknown) {
         service.check_payload(&pinned, &request.signed_payload)?;
+        oasis7_world_service::gameplay::check_fresh_participant_write(
+            &pinned.world,
+            &request.signed_payload,
+            gameplay::authenticated_action,
+        )?;
         if let WorldServicePayloadV1::Cognition(signed) = &request.signed_payload {
             crate::cognition_authority_diagnostic::observe(
                 "admission",

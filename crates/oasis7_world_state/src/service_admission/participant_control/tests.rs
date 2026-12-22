@@ -340,3 +340,39 @@ fn exact_migrated_binding_and_issuer_are_pinned_across_restore() {
     invalid(&binding(), &changed, 4);
     invalid(&binding(), &policy(), 3);
 }
+
+#[test]
+fn grant_preflight_and_consume_agree_after_device_change_and_restore() {
+    let mut row = new_row(ApprovalV1::AuthenticatedDevice);
+    row.record(handover("a", 0, 2), 5).unwrap();
+    row.record(consume("first", 1, 2, 2), 6).unwrap();
+    row.record(handover("b", 1, 3), 7).unwrap();
+    let bytes = serde_cbor::to_vec(&row).unwrap();
+    let row: ParticipantControlV1 = serde_cbor::from_slice(&bytes).unwrap();
+    for (generation, device, batches, tick, expected) in [
+        (2, 3, 1, 7, Some(3)),
+        (1, 3, 1, 7, None),
+        (2, 2, 1, 7, None),
+        (2, 3, 0, 7, None),
+        (2, 3, 2, 7, None),
+        (2, 3, u64::MAX, 7, None),
+        (2, 3, 1, 6, None),
+        (2, 3, 1, 12, Some(3)),
+        (2, 3, 1, 13, None),
+    ] {
+        let projected = row.projected_production_spend(
+            generation,
+            [device; 32],
+            "grant",
+            "smelt",
+            batches,
+            tick,
+        );
+        let actual = row
+            .clone()
+            .record(consume("next", generation, device, batches), tick);
+        assert_eq!(projected.ok(), expected);
+        assert_eq!(actual.ok().map(|r| r.cumulative_batches), expected);
+    }
+    assert_eq!(serde_cbor::to_vec(&row).unwrap(), bytes);
+}

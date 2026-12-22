@@ -192,7 +192,10 @@ impl World {
                     )
                     .map_err(|_| invalid("group participant work"))?;
                 }
-                self.verify_paid_builder(&original, &intent)?;
+                self.verify_paid_builder(&original, &intent, |n, b| {
+                    ctx.charge_work(n, b)
+                        .map_err(|_| invalid("group participant control work"))
+                })?;
                 for reference in original.blob_refs.iter() {
                     let visits = 1 + union.iter().count() as u64;
                     ctx.charge_work(visits, visits * size_of_val(reference) as u64)

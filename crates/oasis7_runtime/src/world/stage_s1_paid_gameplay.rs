@@ -369,8 +369,18 @@ impl World {
         &self,
         original: &IntentEnvelope,
         intent: &VerifiedIntent<'_>,
+        charge: impl FnMut(u64, u64) -> Result<(), WorldError>,
     ) -> Result<(), WorldError> {
         let builder = original.action.target_agent_id.trim();
+        if !crate::service_admission::participant_write::unversioned_with_work(
+            self.capability_revocation_state(),
+            builder,
+            charge,
+        )? {
+            return Err(invalid(
+                crate::service_admission::participant_write::STALE_CONTROL,
+            ));
+        }
         let owner = self
             .current_agent_owner(builder)
             .ok_or_else(|| invalid("gameplay Agent has no current owner"))?;
@@ -401,7 +411,7 @@ impl World {
             return Err(invalid("gameplay predecessor or signed expiry"));
         }
         let builder = original.action.target_agent_id.trim();
-        self.verify_paid_builder(original, intent)?;
+        self.verify_paid_builder(original, intent, |_, _| Ok(()))?;
         let view = self
             .stage_s1_session_authority(original.world_id, original.actor_id, commit_tick)?
             .ok_or_else(|| invalid("missing gameplay session"))?;

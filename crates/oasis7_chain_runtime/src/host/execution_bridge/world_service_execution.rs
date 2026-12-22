@@ -478,6 +478,25 @@ fn apply_sources<T: IntentSource>(
             // Without a correlated record, Lookup truthfully remains Unknown.
             continue;
         }
+        // A handover can commit after HTTP admission. Preserve all original
+        // result paths above and reject a stale new write before any effects.
+        if let Err(reason) = oasis7_world_service::gameplay::check_fresh_participant_write(
+            world,
+            &request.signed_payload,
+            gameplay::authenticated_action,
+        ) {
+            staged.push(
+                CanonicalIntentResultV1 {
+                    request: source.into_record(),
+                    action_id,
+                    committed_height: context.height,
+                    receipt: serde_json::Value::Null,
+                    rejected: Some(reason),
+                },
+                None,
+            );
+            continue;
+        }
         let mut candidate = world.clone();
         let mut runtime_action_id = None;
         let mut rejected_cognition = None;

@@ -215,6 +215,37 @@ impl ParticipantControlV1 {
         self.index.generation
     }
 
+    /// Check just the current grant. This does not authenticate a command,
+    /// debit any quota or authorize a separate production operation. The
+    /// eventual atomic commit must recheck against the actual parent.
+    pub fn projected_production_spend(
+        &self,
+        generation: u64,
+        device: Fingerprint,
+        grant_id: &str,
+        task_id: &str,
+        batches: u64,
+        tick: u64,
+    ) -> Result<u64, String> {
+        if self.index.generation != generation
+            || self
+                .history
+                .records
+                .last()
+                .is_none_or(|r| r.outcome.committed_tick > tick)
+        {
+            return Err("participant control generation or tick mismatch".into());
+        }
+        self.index.check_spend(
+            &self.history.records,
+            grant_id,
+            device,
+            task_id,
+            batches,
+            tick,
+        )
+    }
+
     /// Historical matching must run only after proof verification. This allows
     /// callers to distinguish a retry from an expired *new* operation.
     pub fn recorded(&self, request: &ControlRequestV1) -> Result<Option<ControlOutcomeV1>, String> {
@@ -267,6 +298,35 @@ impl Projection {
             return Err("participant control grant outside validity".into());
         }
         Ok((grant, records[*pos].request.expected_generation))
+    }
+
+    fn check_spend(
+        &self,
+        records: &[Record],
+        grant_id: &str,
+        device: Fingerprint,
+        task_id: &str,
+        batches: u64,
+        tick: u64,
+    ) -> Result<u64, String> {
+        let (grant, _) = self.grant(records, grant_id, tick)?;
+        if !self
+            .current
+            .as_ref()
+            .is_some_and(|(active, key)| active == grant_id && *key == device)
+            || task_id != grant.task_id
+            || batches == 0
+        {
+            return Err("participant control device, task or quantity mismatch".into());
+        }
+        self.grants
+            .get(grant_id)
+            .filter(|g| !g.revoked)
+            .ok_or("participant control grant absent or revoked")?
+            .consumed
+            .checked_add(batches)
+            .filter(|n| *n <= grant.max_batches)
+            .ok_or_else(|| "participant control quota exceeded".into())
     }
 
     fn usage(&mut self, id: &str) -> Result<&mut Usage, String> {
@@ -351,23 +411,9 @@ impl Projection {
                 task_id,
                 batches,
             } => {
-                let (grant, _) = self.grant(records, grant_id, tick)?;
-                if !self
-                    .current
-                    .as_ref()
-                    .is_some_and(|(active, key)| active == grant_id && key == device)
-                    || task_id != &grant.task_id
-                    || *batches == 0
-                {
-                    return Err("participant control device, task or quantity mismatch".into());
-                }
-                let usage = self.usage(grant_id)?;
-                let after = usage
-                    .consumed
-                    .checked_add(*batches)
-                    .filter(|n| *n <= grant.max_batches)
-                    .ok_or("participant control quota exceeded")?;
-                usage.consumed = after;
+                let after =
+                    self.check_spend(records, grant_id, *device, task_id, *batches, tick)?;
+                self.usage(grant_id)?.consumed = after;
                 after
             }
             ControlChangeV1::Revoke { grant_id } => {

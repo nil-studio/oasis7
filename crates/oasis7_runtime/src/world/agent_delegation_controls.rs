@@ -406,6 +406,8 @@ impl World {
             }
             return Err(denied("owner_control_idempotency_conflict"));
         }
+        crate::service_admission::participant_write::check_unversioned_agent(self, &control.agent_id)
+            .map_err(denied)?;
         let intent = self
             .state
             .agents
