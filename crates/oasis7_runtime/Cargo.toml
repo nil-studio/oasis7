@@ -92,8 +92,6 @@ cap-fs-ext = "4"
 libc = "0.2"
 
 [features]
-# Explicit short-run diagnostics only.
-worker-bench = ["test-support", "wasmtime", "oasis7_wasm_executor/worker-bench"]
 default = ["wasmtime"]
 wasmtime = ["oasis7_wasm_executor/wasmtime"]
 test_tier_required = []

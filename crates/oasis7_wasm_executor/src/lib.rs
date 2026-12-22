@@ -2,7 +2,7 @@
 
 pub mod bounded_worker;
 mod incremental_output;
-#[cfg(feature = "worker-bench")]
+#[cfg(all(feature = "wasmtime", target_os = "linux"))]
 pub mod worker_bench;
 #[cfg(feature = "wasmtime")]
 mod worker_execution_context;
@@ -498,7 +498,7 @@ impl WasmExecutor {
                 format!("compile failed: {err}"),
             )
         })?;
-        #[cfg(feature = "worker-bench")]
+        #[cfg(target_os = "linux")]
         worker_bench::interval(worker_bench::COMPILE, compile_started);
         let module = Arc::new(module);
         self.store_compiled_module_to_disk(wasm_hash, module.as_ref());
@@ -749,7 +749,7 @@ impl WasmExecutor {
                 let linker = wasmtime::Linker::new(&self.engine);
                 let instantiate_started = Instant::now();
                 let instance = linker.instantiate(&mut store, &compile_outcome.module);
-                #[cfg(feature = "worker-bench")]
+                #[cfg(target_os = "linux")]
                 worker_bench::interval(worker_bench::INSTANTIATE, instantiate_started);
                 metrics::observe_wasm_executor_instantiate(
                     &self.metrics,
@@ -928,7 +928,7 @@ impl WasmExecutor {
                         ));
                     }
                 }
-                #[cfg(feature = "worker-bench")]
+                #[cfg(target_os = "linux")]
                 worker_bench::interval(worker_bench::ENTRY, entrypoint_started);
                 metrics::observe_wasm_executor_entrypoint_call(
                     &self.metrics,

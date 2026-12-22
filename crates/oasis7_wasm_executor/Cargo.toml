@@ -30,8 +30,6 @@ wasmtime = { version = "48.0.12", optional = true, default-features = false, fea
 ] }
 
 [features]
-# Explicit short-run diagnostics only.
-worker-bench = ["wasmtime"]
 wasmtime = ["dep:wasmtime", "dep:rustix", "dep:regex"]
 
 [target.'cfg(unix)'.dependencies]

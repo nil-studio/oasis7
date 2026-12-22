@@ -299,13 +299,13 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           mkdir -p output/rule-plan
-          probe=()
+          worker=target/release/oasis7-wasm-worker
           if [[ "$PROFILE_WORKER" == true ]]; then
             if [[ "$NATIVE_TAIL" == true || "$COMPARE_REQUESTED" == true ]]; then
               echo "::error::Worker profile requires a single candidate"
               exit 1
             fi
-            probe=(--features worker-bench)
+            worker=target/release/examples/rule_plan_profile_worker
           fi
           if [[ "$NATIVE_TAIL" == true ]]; then
             if [[ "$COMPARE_REQUESTED" != true ]]; then
@@ -327,10 +327,15 @@ jobs:
             rustc -vV
             cargo -V
           } | tee output/rule-plan/environment.txt
-          cargo build --locked --release -p oasis7_wasm_executor --features wasmtime --bin oasis7-wasm-worker "${probe[@]}"
-          cargo build --locked --release -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench "${probe[@]}"
+          if [[ "$PROFILE_WORKER" == true ]]; then
+            cargo build --locked --release -p oasis7_wasm_executor --features wasmtime --example rule_plan_profile_worker
+          else
+            cargo build --locked --release -p oasis7_wasm_executor --features wasmtime --bin oasis7-wasm-worker
+          fi
+          echo "BENCH_WORKER=$worker" >> "$GITHUB_ENV"
+          cargo build --locked --release -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench
           cargo build --locked --release -p wasm_module_observe
-          sha256sum target/release/{oasis7-wasm-worker,examples/rule_plan_full_tick_bench,wasm_module_observe} \
+          sha256sum "$worker" target/release/{examples/rule_plan_full_tick_bench,wasm_module_observe} \
             | tee output/rule-plan/binaries.sha256
       - name: Fetch the base revision for the optional zero-floor control
         if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-base]')
@@ -392,7 +397,7 @@ jobs:
               --working-directory="$PWD" --setenv="PATH=$PATH" --setenv="HOME=$HOME" \
               --property="AllowedCPUs=$cpus" --property=MemoryAccounting=yes --property=MemoryMax=4G \
               --property=RuntimeMaxSec=3500 --setenv="OASIS7_WORKER_CGROUP_PEAK_PATH=$group/memory.peak" \
-              --setenv="OASIS7_WASM_WORKER_TEST_BIN=$PWD/target/release/oasis7-wasm-worker" \
+              --setenv="OASIS7_WASM_WORKER_TEST_BIN=$PWD/$BENCH_WORKER" \
               "$@" "$binary" "${args[@]}" --out "$output" 2>&1 | tee "$log"
           }
           out=output/rule-plan

@@ -654,8 +654,10 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
             "worker result file",
         )
     })?;
-    #[cfg(feature = "worker-bench")]
-    let request_start = obs_prep_start.map(|_| Instant::now());
+    #[cfg(feature = "wasmtime")]
+    let request_start =
+        (mode == Some("usage-v1") && obs_prep_start.is_some() && crate::worker_bench::enabled())
+            .then(Instant::now);
     let mut writer = BoundedRequestWriter {
         inner: input,
         buf: [0u8; REQUEST_WRITE_BUF_BYTES],
@@ -698,7 +700,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
             work,
         )?;
     }
-    #[cfg(feature = "worker-bench")]
+    #[cfg(feature = "wasmtime")]
     let request_ns = request_start.map_or(0, |t| t.elapsed().as_nanos() as u64);
     let program = executable::path(&host.executable).map_err(|_| {
         failure(
@@ -751,8 +753,8 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         .stdout(output)
         .stderr(Stdio::null())
         .env_clear();
-    #[cfg(feature = "worker-bench")]
-    let detail = if mode == Some("usage-v1") && obs_prep_start.is_some() {
+    #[cfg(feature = "wasmtime")]
+    let detail = if request_start.is_some() {
         crate::worker_bench::linux::attach(&mut command, &directory.0, open)
     } else {
         None
@@ -799,10 +801,10 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
             let _ = self.0.wait();
         }
     }
-    #[cfg(feature = "worker-bench")]
+    #[cfg(feature = "wasmtime")]
     let spawn_start = detail.as_ref().map(|_| Instant::now());
     let spawn_res = command.spawn();
-    #[cfg(feature = "worker-bench")]
+    #[cfg(feature = "wasmtime")]
     let spawn_ns = spawn_start.map_or(0, |t| t.elapsed().as_nanos() as u64);
     let prep_ns = obs_prep_start.map_or(0, |t| t.elapsed().as_nanos() as u64);
     observation::record_spawn(false, spawn_res.is_ok(), req_wire_bytes, prep_ns);
@@ -814,7 +816,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         )
     })?);
     let start = Instant::now();
-    #[cfg(feature = "worker-bench")]
+    #[cfg(feature = "wasmtime")]
     let mut exit_wait_ns = 0;
     let mut resp_wire_bytes = 0u64;
     let post_spawn = (|| -> Result<Option<ModuleCallFailure>, ModuleCallFailure> {
@@ -848,7 +850,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
                 }
                 std::thread::sleep(Duration::from_millis(2));
             };
-        #[cfg(feature = "worker-bench")]
+        #[cfg(feature = "wasmtime")]
         if detail.is_some() {
             exit_wait_ns = start.elapsed().as_nanos() as u64;
         }
@@ -1065,7 +1067,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
     })();
     let wait_ns = start.elapsed().as_nanos() as u64;
     observation::record_completion(matches!(post_spawn, Ok(None)), resp_wire_bytes, 0, wait_ns);
-    #[cfg(feature = "worker-bench")]
+    #[cfg(feature = "wasmtime")]
     if matches!(post_spawn, Ok(None))
         && let Some(file) = detail
     {

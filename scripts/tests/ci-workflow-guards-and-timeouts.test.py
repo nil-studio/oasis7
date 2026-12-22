@@ -125,7 +125,10 @@ class RulePlanShortTests(unittest.TestCase):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         self.assertIn("contains(github.event.pull_request.body, '[profile-rule-plan-worker]')", job)
         self.assertIn('if [[ "$NATIVE_TAIL" == true || "$COMPARE_REQUESTED" == true ]]', job)
-        self.assertEqual(job.count('"${probe[@]}"'), 2)
+        self.assertIn('--features wasmtime --example rule_plan_profile_worker', job)
+        self.assertIn('--features wasmtime --bin oasis7-wasm-worker', job)
+        self.assertIn('sha256sum "$worker" target/release/', job)
+        self.assertIn('OASIS7_WASM_WORKER_TEST_BIN=$PWD/$BENCH_WORKER', job)
         self.assertEqual(job.count('--setenv=OASIS7_BENCH_CHILD_TRACE=1'), 2)
         step = job.split('Check serial worker intervals')[1]
         code = textwrap.dedent(step.split("python3 - <<'PY'")[1].split('          PY')[0])

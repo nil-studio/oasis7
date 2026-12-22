@@ -25,12 +25,19 @@ struct Clock {
 }
 
 thread_local! {
+    static ENABLED: Cell<bool> = const { Cell::new(false) };
     static CHILD: Cell<Option<Clock>> = const { Cell::new(None) };
     static PARENT: RefCell<Vec<SerialStages>> = const { RefCell::new(Vec::new()) };
 }
 
-fn enabled() -> bool {
-    std::env::var_os(FLAG).as_deref() == Some(std::ffi::OsStr::new("1"))
+/// Called once on the main thread of the benchmark examples only. Ordinary
+/// hosts and the installed worker never read the benchmark environment.
+pub fn configure_benchmark_thread() {
+    ENABLED.set(std::env::var_os(FLAG).as_deref() == Some(std::ffi::OsStr::new("1")));
+}
+
+pub(crate) fn enabled() -> bool {
+    ENABLED.get()
 }
 
 pub(crate) fn begin() {
@@ -186,6 +193,20 @@ pub(crate) mod linux {
             })
         });
         Some(())
+    }
+
+    #[test]
+    fn ordinary_threads_never_attach_or_collect() {
+        assert!(!enabled());
+        let mut command = Command::new("unused");
+        assert!(attach(&mut command, Path::new("."), |_| panic!("unexpected file")).is_none());
+        begin();
+        mark(READ);
+        assert!(CHILD.get().is_none());
+        assert!(take().is_empty());
+        ENABLED.set(true);
+        assert!(!std::thread::spawn(enabled).join().unwrap());
+        ENABLED.set(false);
     }
 
     #[test]
