@@ -787,8 +787,8 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
         source = (ROOT / "scripts/run-launcher-stack.sh").read_text()
         meta_start = source.index("write_session_meta() {")
         meta_end = source.index("\n}\n", meta_start) + len("\n}\n")
-        url_start = source.index('GAME_URL="http://${URL_VIEWER_HOST}')
-        url_end = source.index("\nwrite_session_meta 1", url_start)
+        url_start = source.index("set_launcher_urls() {")
+        url_end = source.index("\n}\n", url_start) + len("\n}\n")
         json_start = source.index('if [[ "$JSON_READY" == "1" ]]; then', url_end)
         json_end = source.index("\nfi\n", json_start) + len("\nfi\n")
         metadata_writer = source[meta_start:meta_end]
@@ -804,7 +804,7 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
                 "LIVE_BIND_ADDR": "127.0.0.1:5023",
                 "WEB_BRIDGE_ADDR": "127.0.0.1:5011",
                 "VIEWER_HOST": "127.0.0.1", "VIEWER_PORT": "4173",
-                "URL_VIEWER_HOST": "127.0.0.1", "URL_WS_HOST": "127.0.0.1",
+                "WEB_BRIDGE_HOST": "127.0.0.1",
                 "WEB_BRIDGE_PORT": "5011", "WORLD_SERVICE_MODE": "external",
                 "DEPLOYMENT_MODE": "hosted_public_join",
                 "LAUNCH_MODE": "bundle", "LAUNCH_CMD": "fixture-launcher",
@@ -817,7 +817,7 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
                 "wh_atomic_write() { printf '%s' \"$2\" > \"$1\"; }\n"
                 + metadata_writer
                 + "\nwrite_session_meta 0\ncp \"$META_FILE\" \"$META_FILE.before\"\n"
-                + url_assignments + "\nwrite_session_meta 1\n" + ready_json
+                + url_assignments + "\nset_launcher_urls\nwrite_session_meta 1\n" + ready_json
             )
             result = subprocess.run(
                 ["bash", "-c", shell], env=env,
@@ -856,6 +856,16 @@ test "$release_web_fixture_bin" = /fixture/chain-runtime-test
             self.assertFalse(any(key.startswith(legacy_json_prefix) for key in payload), payload)
             self.assertFalse(any(key.startswith(legacy_meta_prefix) for key in values), values)
             self.assertNotIn(legacy_meta_prefix, source)
+
+            env["WORLD_SERVICE_MODE"] = "managed"
+            result = subprocess.run(["bash", "-c", shell], env=env,
+                                    capture_output=True, text=True, timeout=10, check=True)
+            managed = json.loads(result.stdout)
+            self.assertEqual(managed["live_bind_addr"], "")
+            self.assertEqual(managed["web_bridge_addr"], "")
+            for name in ("game_url", "viewer_url_zh", "viewer_url_en"):
+                self.assertEqual(managed[name], "https://127.0.0.1:4173/")
+            self.assertEqual(parse_meta(meta_path)["GAME_URL"], managed["game_url"])
 
 
 CANONICAL_ASSETS = (

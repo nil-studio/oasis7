@@ -934,16 +934,35 @@ run-viewer-web.sh no longer runs as a standalone process in this stack.
 web viewer is served by oasis7_game_launcher built-in static server.
 INFO
 
+set_launcher_urls() {
+  if [[ "$WORLD_SERVICE_MODE" == managed ]]; then
+    LIVE_BIND_ADDR=""
+    WEB_BRIDGE_ADDR=""
+    GATEWAY_HOST="$VIEWER_HOST"
+    if [[ "$GATEWAY_HOST" == "::1" ]]; then GATEWAY_HOST="[::1]"; fi
+    GAME_URL="https://${GATEWAY_HOST}:${VIEWER_PORT}/"
+    VIEWER_URL_ZH="$GAME_URL"
+    VIEWER_URL_EN="$GAME_URL"
+    return
+  fi
+  URL_VIEWER_HOST="$VIEWER_HOST"
+  if [[ "$URL_VIEWER_HOST" == "0.0.0.0" ]]; then
+    URL_VIEWER_HOST="127.0.0.1"
+  fi
+  URL_WS_HOST="$WEB_BRIDGE_HOST"
+  if [[ "$URL_WS_HOST" == "0.0.0.0" ]]; then
+    URL_WS_HOST="127.0.0.1"
+  fi
+
+  GAME_URL="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=zh"
+  VIEWER_URL_ZH="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?render_mode=viewer&ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=zh"
+  VIEWER_URL_EN="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?render_mode=viewer&ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=en"
+}
+
+set_launcher_urls
 write_session_meta 0
 
 if [[ "$WORLD_SERVICE_MODE" == managed ]]; then
-  LIVE_BIND_ADDR=""
-  WEB_BRIDGE_ADDR=""
-  GATEWAY_HOST="$VIEWER_HOST"
-  if [[ "$GATEWAY_HOST" == "::1" ]]; then GATEWAY_HOST="[::1]"; fi
-  GAME_URL="https://${GATEWAY_HOST}:${VIEWER_PORT}/"
-  VIEWER_URL_ZH="$GAME_URL"
-  VIEWER_URL_EN="$GAME_URL"
   echo "Managed HTTPS gateway: $GAME_URL" >"$WEB_LOG"
   echo "First launch: open the private link in ${OASIS7_LOCAL_WORLD_DIR:?}/enroll.url when it appears." >&2
   deadline=$((SECONDS+370))
@@ -955,39 +974,25 @@ if [[ "$WORLD_SERVICE_MODE" == managed ]]; then
     sleep 0.2
   done
 else
-if ! wait_for_http_ready "http://${VIEWER_HOST}:${VIEWER_PORT}/" 180 "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
-  if ensure_launcher_alive "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
-    echo "error: viewer HTTP did not become ready in time" >&2
-  else
-    echo "error: launcher exited before viewer HTTP became ready" >&2
+  if ! wait_for_http_ready "http://${VIEWER_HOST}:${VIEWER_PORT}/" 180 "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
+    if ensure_launcher_alive "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
+      echo "error: viewer HTTP did not become ready in time" >&2
+    else
+      echo "error: launcher exited before viewer HTTP became ready" >&2
+    fi
+    tail_logs_on_error
+    exit 1
   fi
-  tail_logs_on_error
-  exit 1
-fi
 
-if ! wait_for_tcp_listener_ready "$WEB_BRIDGE_PORT" 60 "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
-  if ensure_launcher_alive "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
-    echo "error: web bridge port ${WEB_BRIDGE_PORT} did not become ready in time" >&2
-  else
-    echo "error: launcher exited before web bridge port ${WEB_BRIDGE_PORT} became ready" >&2
+  if ! wait_for_tcp_listener_ready "$WEB_BRIDGE_PORT" 60 "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
+    if ensure_launcher_alive "$LAUNCHER_PID" "$LAUNCHER_PGID" "$LAUNCHER_IDENTITY"; then
+      echo "error: web bridge port ${WEB_BRIDGE_PORT} did not become ready in time" >&2
+    else
+      echo "error: launcher exited before web bridge port ${WEB_BRIDGE_PORT} became ready" >&2
+    fi
+    tail_logs_on_error
+    exit 1
   fi
-  tail_logs_on_error
-  exit 1
-fi
-
-URL_VIEWER_HOST="$VIEWER_HOST"
-if [[ "$URL_VIEWER_HOST" == "0.0.0.0" ]]; then
-  URL_VIEWER_HOST="127.0.0.1"
-fi
-URL_WS_HOST="$WEB_BRIDGE_HOST"
-if [[ "$URL_WS_HOST" == "0.0.0.0" ]]; then
-  URL_WS_HOST="127.0.0.1"
-fi
-
-GAME_URL="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=zh"
-VIEWER_URL_ZH="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?render_mode=viewer&ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=zh"
-VIEWER_URL_EN="http://${URL_VIEWER_HOST}:${VIEWER_PORT}/?render_mode=viewer&ws=ws://${URL_WS_HOST}:${WEB_BRIDGE_PORT}&test_api=1&locale=en"
-
 fi
 
 write_session_meta 1

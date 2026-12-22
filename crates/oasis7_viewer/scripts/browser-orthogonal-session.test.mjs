@@ -565,6 +565,7 @@ test("Launcher enrollment, interrupted first build, exact recovery and owner mis
   const token = "fa".repeat(32);
   const pins = { playerId: "local-player", agentId: "starter-agent-0", servicePublicKey: partition.service };
   let owner, posts = 0;
+  const loaded = [];
   const unexpected = [];
   await local.route("**/*", async route => {
     const request = route.request();
@@ -604,6 +605,7 @@ test("Launcher enrollment, interrupted first build, exact recovery and owner mis
         return route.fulfill({ json: signed });
       }
       if (/^[a-z_]+\.(css|js)$/.test(path)) {
+        if (owner) loaded.push(path);
         return route.fulfill({ path: resolve(root, "crates/oasis7_viewer/software_safe_src", path) });
       }
       if (/^browser-game-client\/oasis7_browser_game_client(\.js|_bg\.wasm)$/.test(path)) {
@@ -624,6 +626,12 @@ test("Launcher enrollment, interrupted first build, exact recovery and owner mis
     assert.equal(local.url(), site);
     assert.match(owner, /^[0-9a-f]{64}$/);
     assert.equal(posts, 1);
+    // Parallel imports can exhaust retries on the single-stream H2 gateway.
+    assert.deepEqual(loaded, [
+      "local_gateway.js", "local_gateway.css", "local_gateway_config.js", "browser_game_identity.js",
+      "browser_game_protocol.js", "orthogonal_browser_control.js", "orthogonal_browser_outbox.js",
+      "orthogonal_browser_client.js", "orthogonal_browser_session.js",
+    ]);
     await local.locator("#delegate").click();
     await local.getByText("已授权，可以建造冶炼炉。", { exact: true }).waitFor();
     assert.equal(await local.locator("#electricity").textContent(), "-3");

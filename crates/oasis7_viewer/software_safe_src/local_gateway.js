@@ -1,6 +1,3 @@
-import { localConfig, localOwner } from "./local_gateway_config.js";
-import { openBrowserDelegatedSession } from "./orthogonal_browser_session.js";
-
 const byId = id => document.getElementById(id);
 const buttons = document.querySelectorAll("button");
 function message(text, error = false) {
@@ -23,6 +20,23 @@ function sameBinding(initial, now) {
 }
 
 async function start() {
+  // The bounded gateway admits one stream per connection. Chromium may
+  // exhaust its REFUSED_STREAM retries when it discovers sibling imports
+  // simultaneously. Load dependencies in order before importing consumers.
+  const style = document.createElement("link");
+  style.rel = "stylesheet";
+  style.href = "/local_gateway.css";
+  await new Promise((resolve, reject) => {
+    style.onload = resolve;
+    style.onerror = reject;
+    document.head.append(style);
+  });
+  const { localConfig, localOwner } = await import("./local_gateway_config.js");
+  await import("./browser_game_protocol.js");
+  await import("./orthogonal_browser_control.js");
+  await import("./orthogonal_browser_outbox.js");
+  await import("./orthogonal_browser_client.js");
+  const { openBrowserDelegatedSession } = await import("./orthogonal_browser_session.js");
   const config = await localConfig();
   const master = await localOwner(config);
   const endpoint = location.origin;
