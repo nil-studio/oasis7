@@ -1,3 +1,4 @@
+import { handleAgentChatComposerKeyDown } from "./viewer_interaction_panel.jsx";
 import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
 import { buildPixelWorldRenderInput } from "./pixel_world_host_input.js";
 export { buildPixelWorldRenderInput } from "./pixel_world_host_input.js";
@@ -780,10 +781,15 @@ function PixelWorldFocusCommandSurface(props) {
                 placeholder={tr(locale(), "给当前选中的行动体发一条消息", "Send a message to the selected agent")}
                 disabled={!chatControlsEnabled()}
                 value={core.state.chatDraft.message}
+                aria-keyshortcuts="Control+Enter Meta+Enter"
                 onInput={(event) => {
                   core.state.chatDraft.message = String(event.currentTarget.value || "");
                   core.state.chatDraft.dirty = true;
                 }}
+                onKeyDown={(event) => handleAgentChatComposerKeyDown(event, {
+                  enabled: chatControlsEnabled(),
+                  onSubmit: () => core.sendAgentChat(agentId(), core.state.chatDraft.message),
+                })}
               />
             </div>
             <div class="toolbar">

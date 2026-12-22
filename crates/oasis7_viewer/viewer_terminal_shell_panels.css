@@ -373,3 +373,153 @@
   border-radius: 10px;
   background: rgba(22, 25, 20, 0.62);
 }
+
+/* Primary rail active route indicator & Targets <-> Command workflow handoff */
+.mobile-rail__link {
+  gap: 7px;
+  font-weight: 600;
+  transition:
+    border-color var(--motion-feedback-fast, 140ms) ease,
+    background-color var(--motion-feedback-fast, 140ms) ease,
+    box-shadow var(--motion-feedback-fast, 140ms) ease,
+    color var(--motion-feedback-fast, 140ms) ease;
+}
+
+.mobile-rail__link:hover,
+.mobile-rail__link:focus-visible {
+  border-color: rgba(208, 168, 91, 0.56);
+  background: rgba(208, 168, 91, 0.12);
+}
+
+.mobile-rail__link--active,
+.mobile-rail__link[aria-current="location"] {
+  border-color: rgba(208, 168, 91, 0.78);
+  background:
+    linear-gradient(135deg, rgba(208, 168, 91, 0.22), rgba(141, 199, 170, 0.12)),
+    rgba(16, 23, 19, 0.92);
+  color: #fff8e8;
+  font-weight: 700;
+  box-shadow:
+    0 0 0 1px rgba(208, 168, 91, 0.2),
+    0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.mobile-rail__link--active::before,
+.mobile-rail__link[aria-current="location"]::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--accent-strong, #d0a85b);
+  box-shadow: 0 0 8px rgba(208, 168, 91, 0.85);
+}
+
+.target-lock-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(141, 199, 170, 0.26);
+  border-radius: 10px;
+  background:
+    linear-gradient(135deg, rgba(141, 199, 170, 0.1), rgba(208, 168, 91, 0.06)),
+    rgba(15, 22, 18, 0.74);
+}
+
+.target-lock-bar__identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.route-handoff-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(152, 177, 150, 0.34);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    border-color var(--motion-feedback-fast, 140ms) ease,
+    background-color var(--motion-feedback-fast, 140ms) ease;
+}
+
+.route-handoff-btn:hover,
+.route-handoff-btn:focus-visible {
+  border-color: rgba(208, 168, 91, 0.64);
+  background: rgba(208, 168, 91, 0.14);
+}
+
+.route-handoff-btn--primary {
+  border-color: rgba(208, 168, 91, 0.66);
+  background:
+    linear-gradient(135deg, rgba(208, 168, 91, 0.24), rgba(141, 199, 170, 0.12)),
+    rgba(22, 28, 22, 0.9);
+  color: #fff8e8;
+}
+
+.search-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-input-row > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.search-clear-btn {
+  appearance: none;
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(208, 168, 91, 0.36);
+  background: rgba(208, 168, 91, 0.1);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.search-clear-btn:hover,
+.search-clear-btn:focus-visible {
+  border-color: rgba(208, 168, 91, 0.68);
+  background: rgba(208, 168, 91, 0.2);
+}
+
+.filter-empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.chat-submit-toolbar {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.chat-shortcut-hint {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}

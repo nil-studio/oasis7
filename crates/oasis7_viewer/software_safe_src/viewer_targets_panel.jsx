@@ -4,6 +4,7 @@ import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { CalloutCard, EntityListPendingState } from "./viewer_ui_cards.jsx";
 import { TargetListWindow, createTargetListProjection } from "./target_list_window.jsx";
 import { AgentActivitySurface } from "./agent_activity_surface.jsx";
+import { focusViewerPanel } from "./viewer_navigation.jsx";
 import {
   gameplayActionButtonBusyAttrs,
   gameplayActionButtonClass,
@@ -25,6 +26,11 @@ export function TargetsPanel(props) {
     (gameplaySummary()?.availableActions || []).find((action) => action.actionId === "claim_first_agent");
   const firstAgentClaimWaiting = () => Boolean(gameplayActionDisabledReason(firstAgentClaimAction(), gameplaySummary(), locale()));
   const hasSnapshot = () => Boolean(core.state.snapshot);
+  const hasActiveFilter = () => String(filterKey() || "").trim().length > 0;
+  const clearTargetFilter = () => {
+    core.setSelectedSearch("");
+    document.getElementById("entity-search")?.focus();
+  };
   const selectedLabel = () => {
     props.observeViewerStateRevision();
     if (!core.state.selectedKind || !core.state.selectedId) {
@@ -42,21 +48,35 @@ export function TargetsPanel(props) {
 
   return (
     <div class="stack">
-      <Show when={selectedLabel()}>
+      <Show
+        when={selectedLabel()}
+        fallback={
+          <EmptyState>
+            {tr(
+              locale(),
+              "先在 Targets 中锁定一个行动体或地点，再回到世界查看局势；指挥面板只处理当前选中的目标。",
+              "Lock onto an agent or location in Targets first, then read the world; the command surface handles only the selected target.",
+            )}
+          </EmptyState>
+        }
+      >
         {(selected) => (
-          <div class="badge-row">
-            <Badge class="badge badge--accent">{tr(locale(), "已锁定目标", "Locked Target")}</Badge>
-            <Badge>{selected()}</Badge>
+          <div class="badge-row target-lock-bar">
+            <div class="target-lock-bar__identity">
+              <Badge class="badge badge--accent">{tr(locale(), "已锁定目标", "Locked Target")}</Badge>
+              <Badge>{selected()}</Badge>
+            </div>
+            <button
+              type="button"
+              class="route-handoff-btn route-handoff-btn--primary"
+              data-testid="viewer-targets-open-command"
+              onClick={() => focusViewerPanel("viewer-details-panel")}
+            >
+              {tr(locale(), "进入指令 →", "Open Command →")}
+            </button>
           </div>
         )}
       </Show>
-      <EmptyState>
-        {tr(
-          locale(),
-          "先在 Targets 中锁定一个行动体或地点，再回到世界查看局势；指挥面板只处理当前选中的目标。",
-          "Lock onto an agent or location in Targets first, then read the world; the command surface handles only the selected target.",
-        )}
-      </EmptyState>
       <Show when={firstAgentClaimAction()}>
         {(action) => (
           <CalloutCard
@@ -95,13 +115,37 @@ export function TargetsPanel(props) {
       </Show>
       <div class="field">
         <label for="entity-search">{tr(locale(), "筛选目标", "Filter targets")}</label>
-        <input
-          id="entity-search"
-          type="search"
-          placeholder={tr(locale(), "搜索行动体或地点", "Search agents or locations")}
-          value={core.getSelectedSearch()}
-          onInput={(event) => core.setSelectedSearch(event.currentTarget.value)}
-        />
+        <div class="search-input-row">
+          <input
+            id="entity-search"
+            type="search"
+            placeholder={tr(locale(), "搜索行动体或地点", "Search agents or locations")}
+            value={filterKey()}
+            onInput={(event) => core.setSelectedSearch(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Escape"
+                && !event.isComposing
+                && event.keyCode !== 229
+                && hasActiveFilter()
+              ) {
+                event.preventDefault();
+                core.setSelectedSearch("");
+              }
+            }}
+          />
+          <Show when={hasActiveFilter()}>
+            <button
+              type="button"
+              class="search-clear-btn"
+              data-testid="viewer-clear-entity-search"
+              aria-label={tr(locale(), "清空目标筛选", "Clear target filter")}
+              onClick={clearTargetFilter}
+            >
+              {tr(locale(), "清空", "Clear")}
+            </button>
+          </Show>
+        </div>
       </div>
       <div>
         <div class="panel__title panel__title--spaced">{tr(locale(), "行动体", "Agents")}</div>
@@ -109,9 +153,23 @@ export function TargetsPanel(props) {
           <Show
             when={lists().agents.length > 0}
             fallback={
-              hasSnapshot()
-                ? <EmptyState>{tr(locale(), "当前快照里没有行动体。", "No agents in current snapshot.")}</EmptyState>
-                : <EntityListPendingState locale={locale()} label={tr(locale(), "行动体", "agents")} />
+              !hasSnapshot()
+                ? <EntityListPendingState locale={locale()} label={tr(locale(), "行动体", "agents")} />
+                : hasActiveFilter()
+                  ? (
+                    <EmptyState class="filter-empty-state">
+                      <span>{tr(locale(), "没有匹配当前筛选条件的行动体。", "No agents match the current filter.")}</span>
+                      <button
+                        type="button"
+                        class="route-handoff-btn"
+                        data-testid="viewer-clear-agents-filter"
+                        onClick={clearTargetFilter}
+                      >
+                        {tr(locale(), "清空筛选", "Clear filter")}
+                      </button>
+                    </EmptyState>
+                  )
+                  : <EmptyState>{tr(locale(), "当前快照里没有行动体。", "No agents in current snapshot.")}</EmptyState>
             }
           >
             <TargetListWindow items={lists().agents} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="agent">
@@ -160,9 +218,23 @@ export function TargetsPanel(props) {
           <Show
             when={lists().locations.length > 0}
             fallback={
-              hasSnapshot()
-                ? <EmptyState>{tr(locale(), "当前快照里没有地点。", "No locations in current snapshot.")}</EmptyState>
-                : <EntityListPendingState locale={locale()} label={tr(locale(), "地点", "locations")} />
+              !hasSnapshot()
+                ? <EntityListPendingState locale={locale()} label={tr(locale(), "地点", "locations")} />
+                : hasActiveFilter()
+                  ? (
+                    <EmptyState class="filter-empty-state">
+                      <span>{tr(locale(), "没有匹配当前筛选条件的地点。", "No locations match the current filter.")}</span>
+                      <button
+                        type="button"
+                        class="route-handoff-btn"
+                        data-testid="viewer-clear-locations-filter"
+                        onClick={clearTargetFilter}
+                      >
+                        {tr(locale(), "清空筛选", "Clear filter")}
+                      </button>
+                    </EmptyState>
+                  )
+                  : <EmptyState>{tr(locale(), "当前快照里没有地点。", "No locations in current snapshot.")}</EmptyState>
             }
           >
             <TargetListWindow items={lists().locations} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="location">

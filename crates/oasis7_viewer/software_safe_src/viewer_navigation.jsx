@@ -1,5 +1,30 @@
 import { createSignal, onCleanup, onMount } from "solid-js";
 
+const CANONICAL_VIEWER_ROUTE_HASHES = new Set([
+  "#viewer-stage-panel",
+  "#viewer-targets-panel",
+  "#viewer-details-panel",
+]);
+
+function normalizeViewerRouteHash(hash) {
+  const normalized = String(hash || "").trim();
+  if (normalized === "#viewer-targets-panel" || normalized === "#viewer-details-panel") {
+    return normalized;
+  }
+  return "#viewer-stage-panel";
+}
+
+const [activeViewerRouteHash, setActiveViewerRouteHash] = createSignal(
+  typeof window !== "undefined" ? normalizeViewerRouteHash(window.location.hash) : "#viewer-stage-panel",
+);
+
+function syncActiveViewerRouteHash(nextHash) {
+  const sourceHash = nextHash !== undefined
+    ? nextHash
+    : (typeof window !== "undefined" ? window.location.hash : "");
+  setActiveViewerRouteHash(normalizeViewerRouteHash(sourceHash));
+}
+
 function focusViewerTarget(href) {
   const target = href?.startsWith("#") ? document.getElementById(href.slice(1)) : null;
   if (!target) {
@@ -14,6 +39,11 @@ function focusViewerTarget(href) {
     target.open = true;
   }
   window.location.hash = href;
+  if (CANONICAL_VIEWER_ROUTE_HASHES.has(href)) {
+    syncActiveViewerRouteHash(href);
+  } else {
+    syncActiveViewerRouteHash();
+  }
   const focusTarget = target instanceof HTMLDetailsElement
     ? target.querySelector("summary") || target
     : target;
@@ -46,9 +76,12 @@ function focusViewerPanel(panelId) {
 }
 
 function installViewerRouteController() {
+  syncActiveViewerRouteHash();
+  const handleRouteSync = () => syncActiveViewerRouteHash();
   const handleKeyDown = (event) => {
     if (
-      event.key !== "Escape"
+      event.defaultPrevented
+      || event.key !== "Escape"
       || event.isComposing
       || event.keyCode === 229
       || document.body.classList.contains("pixel-world-focus-active")
@@ -63,17 +96,51 @@ function installViewerRouteController() {
     focusViewerTarget("#viewer-stage-panel");
   };
   window.addEventListener("keydown", handleKeyDown);
-  return () => window.removeEventListener("keydown", handleKeyDown);
+  window.addEventListener("hashchange", handleRouteSync);
+  window.addEventListener("popstate", handleRouteSync);
+  return () => {
+    window.removeEventListener("keydown", handleKeyDown);
+    window.removeEventListener("hashchange", handleRouteSync);
+    window.removeEventListener("popstate", handleRouteSync);
+  };
 }
 
 function MobileJumpRail(props) {
   const locale = () => props.locale();
   const translate = (zh, en) => props.tr(locale(), zh, en);
+  onMount(() => syncActiveViewerRouteHash());
+  const isRouteActive = (href) => activeViewerRouteHash() === href;
+  const railLinkClass = (href) =>
+    isRouteActive(href) ? "mobile-rail__link mobile-rail__link--active" : "mobile-rail__link";
   return (
     <nav class="mobile-rail" data-viewer-overlay={props["data-viewer-overlay"] || "navigation"} aria-label={translate("主入口分区导航", "Primary entry section navigation")}>
-      <a class="mobile-rail__link" href="#viewer-stage-panel" onClick={focusViewerAnchor}>{translate("世界", "World")}</a>
-      <a class="mobile-rail__link" href="#viewer-targets-panel" onClick={focusViewerAnchor}>{translate("目标", "Targets")}</a>
-      <a class="mobile-rail__link" href="#viewer-details-panel" onClick={focusViewerAnchor}>{translate("指令", "Command")}</a>
+      <a
+        class={railLinkClass("#viewer-stage-panel")}
+        href="#viewer-stage-panel"
+        aria-current={isRouteActive("#viewer-stage-panel") ? "location" : undefined}
+        data-route-active={isRouteActive("#viewer-stage-panel") ? "true" : undefined}
+        onClick={focusViewerAnchor}
+      >
+        {translate("世界", "World")}
+      </a>
+      <a
+        class={railLinkClass("#viewer-targets-panel")}
+        href="#viewer-targets-panel"
+        aria-current={isRouteActive("#viewer-targets-panel") ? "location" : undefined}
+        data-route-active={isRouteActive("#viewer-targets-panel") ? "true" : undefined}
+        onClick={focusViewerAnchor}
+      >
+        {translate("目标", "Targets")}
+      </a>
+      <a
+        class={railLinkClass("#viewer-details-panel")}
+        href="#viewer-details-panel"
+        aria-current={isRouteActive("#viewer-details-panel") ? "location" : undefined}
+        data-route-active={isRouteActive("#viewer-details-panel") ? "true" : undefined}
+        onClick={focusViewerAnchor}
+      >
+        {translate("指令", "Command")}
+      </a>
     </nav>
   );
 }
