@@ -165,11 +165,23 @@ fn gameplay_ack_requires_the_service_clock_on_the_exact_signed_request() {
         &public,
         &private,
     );
-    for mode in ["signed", "missing", "tampered", "mismatched"] {
+    for mode in [
+        "signed",
+        "missing",
+        "tampered",
+        "mismatched",
+        "post_enqueue_503",
+    ] {
         let service = spawn_runtime_live_mock_http_server_until_drop(move |input| {
             assert_eq!(input.path, SUBMIT_PATH);
             let original: SubmitIntentRequest<WorldServicePayloadV1> =
                 serde_json::from_slice(&input.body).unwrap();
+            if mode == "post_enqueue_503" {
+                return MockHttpResponse {
+                    status_code: 503,
+                    body: r#"{"error":"pending_outcome_unknown"}"#.into(),
+                };
+            }
             let mut correlation = original.correlation.clone();
             if mode == "mismatched" {
                 correlation.key.request_id_or_nonce.push('9');

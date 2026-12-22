@@ -294,8 +294,11 @@ fn submit_original(
         deadline_unix_ms: None,
         signed_payload: payload,
     }) {
-        // A malformed or mismatched service assertion cannot establish rejection.
-        Err(WorldServiceClientError::Assurance(_)) if gameplay => {
+        // An HTTP error can follow an accepted enqueue (e.g. failed pending
+        // capture). Only a verified outcome can establish terminal rejection.
+        Err(WorldServiceClientError::Assurance(_) | WorldServiceClientError::Rejected { .. })
+            if gameplay =>
+        {
             Ok(SubmitObservation::OutcomeUnknown(correlation.clone()))
         }
         result => result.map_err(|error| error.to_string()),
