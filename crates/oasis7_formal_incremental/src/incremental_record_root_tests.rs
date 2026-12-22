@@ -34,20 +34,17 @@ fn record_root_literal_wire_and_typed_child_binding() {
             .unwrap(),
         &value.root
     );
-    assert!(
-        decoded
-            .validate_binding(&[0x23; 32], &[0x33; 32], StateNamespaceV1::Business)
-            .is_err()
+    assert_incremental_record_root_err(
+        decoded.validate_binding(&[0x23; 32], &[0x33; 32], StateNamespaceV1::Business),
+        "decoded .validate_binding(&[0x23; 32], &[0x33; 32], StateNamespaceV1::Bu",
     );
-    assert!(
-        decoded
-            .validate_binding(&[0x22; 32], &[0x34; 32], StateNamespaceV1::Business)
-            .is_err()
+    assert_incremental_record_root_err(
+        decoded.validate_binding(&[0x22; 32], &[0x34; 32], StateNamespaceV1::Business),
+        "decoded .validate_binding(&[0x22; 32], &[0x34; 32], StateNamespaceV1::Bu",
     );
-    assert!(
-        decoded
-            .validate_binding(&[0x22; 32], &[0x33; 32], StateNamespaceV1::Scheduler)
-            .is_err()
+    assert_incremental_record_root_err(
+        decoded.validate_binding(&[0x22; 32], &[0x33; 32], StateNamespaceV1::Scheduler),
+        "decoded .validate_binding(&[0x22; 32], &[0x33; 32], StateNamespaceV1::Sc",
     );
 }
 
@@ -55,30 +52,35 @@ fn record_root_literal_wire_and_typed_child_binding() {
 fn record_root_rejects_truncation_tail_domains_lengths_and_invalid_child() {
     let bytes = fixture().canonical_bytes().unwrap();
     for length in 0..bytes.len() {
-        assert!(RecordRootRefV1::from_canonical_bytes(&bytes[..length]).is_err());
+        assert_incremental_record_root_err(
+            RecordRootRefV1::from_canonical_bytes(&bytes[..length]),
+            "RecordRootRefV1::from_canonical_bytes(&bytes[..length])",
+        );
     }
     let mut tail = bytes.to_vec();
     tail.push(0);
-    assert!(RecordRootRefV1::from_canonical_bytes(&tail).is_err());
+    assert_incremental_record_root_err(
+        RecordRootRefV1::from_canonical_bytes(&tail),
+        "RecordRootRefV1::from_canonical_bytes(&tail)",
+    );
     for offset in [0, MAGIC.len(), MAGIC.len() + 68, MAGIC.len() + 68 + 24] {
         let mut malformed = bytes;
         malformed[offset] ^= 0x80;
-        assert!(
-            RecordRootRefV1::from_canonical_bytes(&malformed).is_err(),
-            "offset {offset}"
+        assert_incremental_record_root_err(
+            RecordRootRefV1::from_canonical_bytes(&malformed),
+            &format!("offset {offset}"),
         );
     }
     let mut invalid = fixture();
     invalid.root.leaf_count = 0;
-    assert!(invalid.canonical_bytes().is_err());
-    assert!(
-        invalid
-            .validate_binding(
-                &invalid.schema,
-                &invalid.owner_key,
-                StateNamespaceV1::Business
-            )
-            .is_err()
+    assert_incremental_record_root_err(invalid.canonical_bytes(), "invalid.canonical_bytes()");
+    assert_incremental_record_root_err(
+        invalid.validate_binding(
+            &invalid.schema,
+            &invalid.owner_key,
+            StateNamespaceV1::Business,
+        ),
+        "invalid .validate_binding( &invalid.schema, &invalid.owner_key, StateNam",
     );
 }
 
@@ -99,5 +101,22 @@ fn empty_child_is_an_explicit_typed_state_root_not_missing_record() {
     );
     let mut invalid = value.root;
     invalid.leaf_count = 1;
-    assert!(RecordRootRefV1::new(value.schema, value.owner_key, invalid).is_err());
+    assert_incremental_record_root_err(
+        RecordRootRefV1::new(value.schema, value.owner_key, invalid),
+        "RecordRootRefV1::new(value.schema, value.owner_key, invalid)",
+    );
+}
+
+#[allow(dead_code)]
+fn assert_incremental_record_root_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected incremental record root rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

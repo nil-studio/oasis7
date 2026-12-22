@@ -321,12 +321,14 @@ fn tcp_dht_receiver_persists_v2_floor_across_restart_and_allows_higher_sequence(
             pub_clock.clone(),
         )
         .unwrap();
-        assert!(publisher.publish_materialized(&pub_tpl).is_err());
+        assert_peer_record_transport_err(
+            publisher.publish_materialized(&pub_tpl),
+            "publisher.publish_materialized(&pub_tpl)",
+        );
         let t0 = Instant::now();
-        assert!(
-            pub_clock
-                .install_independently_verified_floor(now, now - 1, t0)
-                .is_err()
+        assert_peer_record_transport_err(
+            pub_clock.install_independently_verified_floor(now, now - 1, t0),
+            "pub_clock .install_independently_verified_floor(now, now - 1, t0)",
         );
         pub_clock
             .install_independently_verified_floor(now, now, t0)
@@ -356,13 +358,25 @@ fn tcp_dht_receiver_persists_v2_floor_across_restart_and_allows_higher_sequence(
         };
         let restored = PeerRecordReceiver::open(&snap_cfg, &recv_key, Some(&recv_tpl)).unwrap();
         let cold_clock = DiscoveryClock::requiring_independent_floor();
-        assert!(install_floor(&cold_clock, &restored, now - 1, now, Instant::now()).is_err());
+        assert_peer_record_transport_err(
+            install_floor(&cold_clock, &restored, now - 1, now, Instant::now()),
+            "install_floor(&cold_clock, &restored, now - 1, now, Instant::now())",
+        );
         install_floor(&cold_clock, &restored, now, now, Instant::now()).unwrap();
-        assert!(install_floor(&cold_clock, &restored, now + 1, now + 1, Instant::now()).is_err());
+        assert_peer_record_transport_err(
+            install_floor(&cold_clock, &restored, now + 1, now + 1, Instant::now()),
+            "install_floor(&cold_clock, &restored, now + 1, now + 1, Instant::now())",
+        );
         assert_eq!(restored.persisted_time_floor_ms().unwrap(), Some(now));
         restored.observe_trusted_time(seq1_expiry).unwrap();
-        assert!(restored.admit_serialized(&seq1).is_err());
-        assert!(restored.lease_guard(&seq1).is_err());
+        assert_peer_record_transport_err(
+            restored.admit_serialized(&seq1),
+            "restored.admit_serialized(&seq1)",
+        );
+        assert_peer_record_transport_err(
+            restored.lease_guard(&seq1),
+            "restored.lease_guard(&seq1)",
+        );
         drop(restored);
 
         let pub_cold = DiscoveryClock::requiring_independent_floor();
@@ -373,14 +387,20 @@ fn tcp_dht_receiver_persists_v2_floor_across_restart_and_allows_higher_sequence(
             pub_cold.clone(),
         )
         .unwrap();
-        assert!(reopened_pub.publish_materialized(&pub_tpl).is_err());
+        assert_peer_record_transport_err(
+            reopened_pub.publish_materialized(&pub_tpl),
+            "reopened_pub.publish_materialized(&pub_tpl)",
+        );
         let now2 = super::now_ms();
         pub_cold
             .install_independently_verified_floor(now2, now2, Instant::now())
             .unwrap();
         let mut regressed = pub_tpl.clone();
         regressed.published_at_ms -= 1;
-        assert!(reopened_pub.publish_materialized(&regressed).is_err());
+        assert_peer_record_transport_err(
+            reopened_pub.publish_materialized(&regressed),
+            "reopened_pub.publish_materialized(&regressed)",
+        );
         drop(reopened_pub);
         let mut fresh = pub_tpl.clone();
         fresh.published_at_ms = now2;
@@ -408,10 +428,9 @@ fn tcp_dht_receiver_persists_v2_floor_across_restart_and_allows_higher_sequence(
         connect(&live_recv, pub_peer);
         store_and_verify_source_record(&source, &seq1);
         assert_remote_record_rejected(&live_recv, pub_peer, "independent UTC floor");
-        assert!(
-            live_recv
-                .install_verified_discovery_clock_floor(now - 1)
-                .is_err()
+        assert_peer_record_transport_err(
+            live_recv.install_verified_discovery_clock_floor(now - 1),
+            "live_recv .install_verified_discovery_clock_floor(now - 1)",
         );
         live_recv
             .install_verified_discovery_clock_floor(super::now_ms())
@@ -746,4 +765,18 @@ fn receiver_persist_shutdown_child() {
         }
         std::fs::write(directory.join("shutdown-complete"), b"drained").unwrap();
     }
+}
+
+#[allow(dead_code)]
+fn assert_peer_record_transport_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected peer record receiver transport rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

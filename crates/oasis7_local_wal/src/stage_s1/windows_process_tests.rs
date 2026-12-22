@@ -109,7 +109,10 @@ fn writer_child() {
     let root = PathBuf::from(root);
     let phase = std::env::var("O7_WAL_CHILD_PHASE").unwrap();
     if phase == "probe" {
-        assert!(LocalFlockSequencer::acquire(&root).is_err());
+        assert_windows_wal_process_err(
+            LocalFlockSequencer::acquire(&root),
+            "LocalFlockSequencer::acquire(&root)",
+        );
         ready(&root);
     }
     let lock = LocalFlockSequencer::acquire(&root).unwrap();
@@ -150,8 +153,14 @@ fn process_crash_preserves_ack_and_unknown_suffix_without_inherited_locks() {
     for phase in [4, 5, 6] {
         let path = root();
         let mut child = spawn(&path, &phase.to_string());
-        assert!(LocalFlockSequencer::acquire(&path).is_err());
-        assert!(EpochFencedSequencer::acquire(&path.join("LEASE"), scope().wire, 0, 100).is_err());
+        assert_windows_wal_process_err(
+            LocalFlockSequencer::acquire(&path),
+            "LocalFlockSequencer::acquire(&path)",
+        );
+        assert_windows_wal_process_err(
+            EpochFencedSequencer::acquire(&path.join("LEASE"), scope().wire, 0, 100),
+            "EpochFencedSequencer::acquire(&path.join(\"LEASE\"), scope().wire, 0, 100)",
+        );
         assert_eq!(fs::read(path.join("ack")).unwrap(), b"1");
         child.0.kill().unwrap();
         child.0.wait().unwrap();
@@ -180,36 +189,55 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
     assert_eq!(identity.len(), if cfg!(windows) { 24 } else { 8 });
     assert_eq!(&binding[..4], if cfg!(windows) { b"O7F2" } else { b"O7F1" });
     assert_eq!(&binding[4..4 + identity.len()], identity.as_slice());
-    assert!(LocalFlockSequencer::acquire(&path).is_err());
-    assert!(EpochFencedSequencer::acquire(&path.join("LEASE"), scope().wire, 0, 100).is_err());
+    assert_windows_wal_process_err(
+        LocalFlockSequencer::acquire(&path),
+        "LocalFlockSequencer::acquire(&path)",
+    );
+    assert_windows_wal_process_err(
+        EpochFencedSequencer::acquire(&path.join("LEASE"), scope().wire, 0, 100),
+        "EpochFencedSequencer::acquire(&path.join(\"LEASE\"), scope().wire, 0, 100)",
+    );
     let renamed = fs::rename(path.join("LOCK"), path.join("moved"));
     if cfg!(windows) {
-        assert!(renamed.is_err());
+        assert_windows_wal_process_err(renamed, "renamed");
     } else {
         renamed.unwrap();
-        assert!(lock.wal_permit().check(&path, scope().wire, None).is_err());
+        assert_windows_wal_process_err(
+            lock.wal_permit().check(&path, scope().wire, None),
+            "lock.wal_permit().check(&path, scope().wire, None)",
+        );
         fs::rename(path.join("moved"), path.join("LOCK")).unwrap();
     }
     for name in ["owner.", "owner ", "owner:stream", "NUL", "COM1"] {
         let acquired = LocalFlockSequencer::acquire(&path.join(name));
-        assert_eq!(acquired.is_err(), cfg!(windows));
-        drop(acquired);
+        if cfg!(windows) {
+            assert_windows_wal_process_err(
+                acquired,
+                "LocalFlockSequencer::acquire(&path.join(name))",
+            );
+        } else {
+            drop(acquired.expect("non-Windows process lock acquisition"));
+        }
     }
     let target = path.join("target");
     let alias = path.join("junction");
     fs::create_dir(&target).unwrap();
     junction(&alias, &target);
     let acquired = LocalFlockSequencer::acquire(&alias);
-    assert_eq!(acquired.is_err(), cfg!(windows));
-    drop(acquired);
+    if cfg!(windows) {
+        assert_windows_wal_process_err(acquired, "LocalFlockSequencer::acquire(&alias)");
+    } else {
+        drop(acquired.expect("non-Windows junction lock acquisition"));
+    }
     if cfg!(windows) {
         assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
     } else {
         assert!(target.join("BINDING").is_file());
     }
     fs::write(target.join("INVENTORY"), b"unchanged").unwrap();
-    assert!(
-        super::super::local_files::confirm_namespace(&alias, &alias.join("INVENTORY")).is_err()
+    assert_windows_wal_process_err(
+        super::super::local_files::confirm_namespace(&alias, &alias.join("INVENTORY")),
+        "super::super::local_files::confirm_namespace(&alias, &alias.join(\"INVENT",
     );
     super::super::local_files::confirm_namespace(&target, &target.join("INVENTORY")).unwrap();
     assert_eq!(fs::read(target.join("INVENTORY")).unwrap(), b"unchanged");
@@ -223,7 +251,14 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
     let wal_bytes = fs::read(segment_path(&path.join("wal"), 1)).unwrap();
     let wal_alias = path.join("wal-alias");
     junction(&wal_alias, &path.join("wal"));
-    assert_eq!(recover_directory(&wal_alias, &lock).is_err(), cfg!(windows));
+    if cfg!(windows) {
+        assert_windows_wal_process_err(
+            recover_directory(&wal_alias, &lock),
+            "recover_directory(&wal_alias, &lock)",
+        );
+    } else {
+        recover_directory(&wal_alias, &lock).expect("non-Windows WAL alias recovery");
+    }
     assert_eq!(
         fs::read(segment_path(&path.join("wal"), 1)).unwrap(),
         wal_bytes
@@ -242,7 +277,10 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
     drop(lock);
     fs::remove_file(path.join("LOCK")).unwrap();
     fs::rename(&replacement_path, path.join("LOCK")).unwrap();
-    assert!(LocalFlockSequencer::acquire(&path).is_err());
+    assert_windows_wal_process_err(
+        LocalFlockSequencer::acquire(&path),
+        "LocalFlockSequencer::acquire(&path)",
+    );
     assert_eq!(fs::read(path.join("BINDING")).unwrap(), binding);
     assert_eq!(
         fs::read(segment_path(&path.join("wal"), 1)).unwrap(),
@@ -254,9 +292,13 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
         let path = root();
         let lease_path = path.join("LEASE");
         let lease = EpochFencedSequencer::acquire(&lease_path, scope().wire, 0, 100).unwrap();
-        assert!(LocalFlockSequencer::acquire(&path).is_err());
-        assert!(
-            EpochFencedSequencer::acquire(&path.join("OTHER"), scope().wire, 101, 200).is_err()
+        assert_windows_wal_process_err(
+            LocalFlockSequencer::acquire(&path),
+            "LocalFlockSequencer::acquire(&path)",
+        );
+        assert_windows_wal_process_err(
+            EpochFencedSequencer::acquire(&path.join("OTHER"), scope().wire, 101, 200),
+            "EpochFencedSequencer::acquire(&path.join(\"OTHER\"), scope().wire, 101, 20",
         );
         let mut writer = AnchoredWriter::create_genesis(
             &path.join("wal"),
@@ -284,7 +326,10 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
                 fs::write(&lease_path, &bytes).unwrap();
             }
         }
-        assert!(EpochFencedSequencer::acquire(&lease_path, scope().wire, 101, 200).is_err());
+        assert_windows_wal_process_err(
+            EpochFencedSequencer::acquire(&lease_path, scope().wire, 101, 200),
+            "EpochFencedSequencer::acquire(&lease_path, scope().wire, 101, 200)",
+        );
         assert_eq!(
             fs::read(segment_path(&path.join("wal"), 1)).unwrap(),
             original
@@ -297,7 +342,7 @@ fn namespace_failures_rotation_and_corrupt_recovery_fail_closed() {
     for phase in 0..4 {
         let path = root();
         let lock = LocalFlockSequencer::acquire(&path).unwrap();
-        assert!(
+        assert_windows_wal_process_err(
             AnchoredWriter::create_with_io(
                 &path.join("wal"),
                 scope(),
@@ -309,13 +354,13 @@ fn namespace_failures_rotation_and_corrupt_recovery_fail_closed() {
                     } else {
                         Ok(())
                     }
-                }
-            )
-            .is_err()
+                },
+            ),
+            "AnchoredWriter::create_with_io( &path.join(\"wal\"), scope(), [0; 32], Wal",
         );
         let recovered = recover(&path, &lock);
         if phase < 2 {
-            assert!(recovered.is_err());
+            assert_windows_wal_process_err(recovered, "recovered");
         } else {
             assert_eq!(recovered.unwrap().last_tick(), 0);
         }
@@ -357,11 +402,25 @@ fn namespace_failures_rotation_and_corrupt_recovery_fail_closed() {
     let mut bad = original.clone();
     bad[PREFIX_LEN as usize + 12] ^= 1;
     fs::write(&segment, &bad).unwrap();
-    assert!(recover(&path, &lock).is_err());
+    assert_windows_wal_process_err(recover(&path, &lock), "recover(&path, &lock)");
     assert_eq!(fs::read(&segment).unwrap(), bad);
     fs::write(&segment, &original).unwrap();
     fs::remove_file(&segment).unwrap();
-    assert!(recover(&path, &lock).is_err());
+    assert_windows_wal_process_err(recover(&path, &lock), "recover(&path, &lock)");
     drop(lock);
     fs::remove_dir_all(path).unwrap();
+}
+
+#[allow(dead_code)]
+fn assert_windows_wal_process_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected Windows WAL process lock rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }
