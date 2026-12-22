@@ -496,11 +496,16 @@ impl ViewerRuntimeLiveServer {
                 self.llm_sidecar
                     .notify_action_result_if_needed(runtime_event, mapped_event.clone());
             }
-            self.llm_sidecar.notify_recipe_completion_with_binding(
-                runtime_event,
-                mapped_event.clone(),
-                binding.clone(),
-            );
+            if matches!(
+                &runtime_event.body,
+                RuntimeWorldEventBody::Domain(RuntimeDomainEvent::RecipeCompleted { .. })
+            ) {
+                self.llm_sidecar.notify_recipe_completion_with_binding(
+                    runtime_event,
+                    mapped_event.clone(),
+                    binding.clone(),
+                );
+            }
         }
         let pending_batch = self.register_authoritative_batch_with_root(
             mapped_events.as_slice(),
