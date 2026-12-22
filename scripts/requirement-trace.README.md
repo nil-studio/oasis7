@@ -17,14 +17,10 @@ Place global options **before** the subcommand:
 python3 scripts/requirement-trace.py --help
 python3 scripts/requirement-trace.py --root . query O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6
 python3 scripts/requirement-trace.py --root . --format json reverse --document doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md
-python3 scripts/requirement-trace.py --root . --format json reverse --code scripts/requirement-trace.py
-python3 scripts/requirement-trace.py --root . reverse --code crates/oasis7_simulator --include-doc-scoped
 python3 scripts/requirement-trace.py --root . --format json rebuild
 python3 scripts/requirement-trace.py --root . check --head HEAD --worktree
 python3 scripts/requirement-trace.py --root . --github-snapshot /tmp/oasis7-tasks.json reverse --task https://github.com/nil-studio/oasis7/issues/4681
 ```
-
-`reverse --code <path-or-crate>` is derived purely from Layer-2 `.design.md` Markdown links and repository-owned `crates/`, `tools/`, and `scripts/` paths without requiring `O7-REQ-*` comments inside source or test files. By default it returns high-confidence `row_or_section` bindings (same traceability row, `#local-anchor` allocation relation, or focused design section); pass `--include-doc-scoped` to include multi-ID document-wide fallback bindings.
 
 No network is used by default. `--github OWNER/REPO` explicitly opts in to the
 existing `gh` identity and read-only REST requests. It neither installs `gh` nor
@@ -232,8 +228,8 @@ status or acceptance, and do not turn this query CLI into a CI gate.
 Run the independent standard-library test suite supplied with this change:
 
 ```sh
-python3 scripts/tests/requirement-trace.test.py
-python3 -m py_compile scripts/requirement-trace.py scripts/tests/requirement-trace.test.py
+python3 scripts/requirement-trace.test.py
+python3 -m py_compile scripts/requirement-trace.py scripts/requirement-trace.test.py
 ```
 Tests use temporary Markdown repositories and fake `gh` responses, including
 multiple pages, closed/merged records, inaccessible sources, exact ID boundaries,
