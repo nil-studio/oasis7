@@ -72,7 +72,7 @@ Trace ID: O7-REQ-2113fa30-ccde-4e17-9488-633c48d0fe13
 - 系统设计依据：[同源四元组幂等保鲜、失败熔断与发布核验分离设计](ci-slimming-and-retirement.design.md#same-sha-idempotency-and-circuit-breaker)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/ci-full-result.py`](../../../scripts/ci-full-result.py)、[`tools/oasis7-ci/src/full_result_decision.rs`](../../../tools/oasis7-ci/src/full_result_decision.rs)、[`scripts/tests/ci-full-result-idempotency.test.py`](../../../scripts/tests/ci-full-result-idempotency.test.py)、[`tools/oasis7-ci/tests/full_result_contracts.rs`](../../../tools/oasis7-ci/tests/full_result_contracts.rs)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@1d4ec695883a7d96207d470981c3196302350c27`；环境：Hosted Linux CI（`rust-full.yml` `periodic-full` 线上调度及 `workflow-governance` / `oasis7-ci` 契约测试套件）；验收范围：四元组身份 24 小时 `same_sha_verified` 保鲜跳过、确定性/瞬态失败熔断期间 `health()` 持续标红、手动 `workflow_dispatch` 绕过重验及 `verify_receipt` 30 天真实全量成功回执核验（见 `AC-CI-SLIM-002`）
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（含 `#10537` 工作流超时与守卫契约单测同步复核）；环境：Hosted Linux CI（`rust-full.yml` `periodic-full` 线上调度及 `workflow-governance` / `oasis7-ci` 契约测试套件）；验收范围：四元组身份 24 小时 `same_sha_verified` 保鲜跳过、确定性/瞬态失败熔断期间 `health()` 持续标红、手动 `workflow_dispatch` 绕过重验及 `verify_receipt` 30 天真实全量成功回执核验（见 `AC-CI-SLIM-002`）
 - 剩余范围：无
 
 <a id="ac-ci-slim-002"></a>

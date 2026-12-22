@@ -124,8 +124,8 @@ Trace ID: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01
 - 系统设计状态：已覆盖
 - 系统设计依据：[职责与依赖](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-001)、[共享客户端合同][r4]、[执行与恢复](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-003)、[迁移覆盖][r1]。
 - 实现状态：部分实现
-- 实现与验证依据：[共享 Harness](../../../crates/oasis7_agent_harness/src/lib.rs)、[普通签名客户端](../../../crates/oasis7_game_client/src/device_client.rs)及[实际 Skill 范围](../../../skills/oasis7-play/SKILL.md)提供基础；内置仍有 [simulator 适配](../../../crates/oasis7_runtime_host/src/agent_execution/agent_harness_adapter.rs)，后续实现和实际验证由 [#4726](https://github.com/nil-studio/oasis7/issues/4726) 承接。
-- 核对日期与基线：2026-10-15（[基线 `B-d6f6`][d2]，静态审读环境，未执行验收）。
+- 实现与验证依据：[共享 Harness](../../../crates/oasis7_agent_harness/src/lib.rs)、[普通签名客户端](../../../crates/oasis7_game_client/src/device_client.rs)及[实际 Skill 范围](../../../skills/oasis7-play/SKILL.md)提供基础，并已随 `#10470`（Runtime `world_service` 进阶报价、配方拒绝与场地环境 [`crates/oasis7_chain_runtime/src/host/world_service_operations.rs`](../../../crates/oasis7_chain_runtime/src/host/world_service_operations.rs)）、`#10498`（Launcher 后端 `TaskRecipeQuoteResponseV1` 校验 [`crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_identity/participant_entry.rs`](../../../crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_identity/participant_entry.rs)）与 `#10501`（`oasis7_game_client` 进阶报价及 tick 缩放有界等待对齐 [`crates/oasis7_game_client/src/native_tools.rs`](../../../crates/oasis7_game_client/src/native_tools.rs)）补齐内外同合同能力切片；内置仍有 [simulator 适配](../../../crates/oasis7_runtime_host/src/agent_execution/agent_harness_adapter.rs)，后续完整迁移和实际验证由 [#4726](https://github.com/nil-studio/oasis7/issues/4726) 承接。
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（延续 [基线 `B-d6f6`][d2] 并增量同步 `#10470`、`#10498`、`#10501`，静态与 CI 单测环境，未执行终态同候选双入口完整验收）。
 - 剩余范围：共享 SDK 独立构建、内置路径迁移、能力映射及普通客户端同候选验证。
 
 <a id="ac-agent-parity-003"></a>
