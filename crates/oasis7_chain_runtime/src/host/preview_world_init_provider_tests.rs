@@ -23,9 +23,9 @@ fn provider_profile_requires_explicit_complete_bounded_inputs() {
     let mut values = std::collections::BTreeMap::new();
     assert!(provider::parse(&values).unwrap().is_none());
     values.insert("--provider-agent-id", input.agent_id.as_str());
-    assert!(provider::parse(&values).is_err());
+    assert_preview_provider_err(&provider::parse(&values), "provider::parse(&values)");
     values.insert("--profile", "devlocal-provider-v1");
-    assert!(provider::parse(&values).is_err());
+    assert_preview_provider_err(&provider::parse(&values), "provider::parse(&values)");
     values.insert("--provider-wasm", input.wasm.to_str().unwrap());
     values.insert("--provider-metadata", input.metadata.to_str().unwrap());
     values.insert("--provider-owner-binding", input.owner_binding.as_str());
@@ -50,11 +50,11 @@ fn provider_profile_requires_explicit_complete_bounded_inputs() {
     assert!(parsed.ordinary_starter && parsed.provider == Some(input.clone()));
     for invalid in ["0", "129", "18446744073709551616"] {
         values.insert("--provider-allowance", invalid);
-        assert!(provider::parse(&values).is_err());
+        assert_preview_provider_err(&provider::parse(&values), "provider::parse(&values)");
     }
     values.insert("--provider-allowance", "8");
     values.insert("--profile", "formal-provider");
-    assert!(provider::parse(&values).is_err());
+    assert_preview_provider_err(&provider::parse(&values), "provider::parse(&values)");
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn malformed_provider_module_cannot_publish_a_preview_root() {
     )
     .unwrap();
     options.provider = Some(input);
-    assert!(initialize(&options).is_err());
+    assert_preview_provider_err(&initialize(&options), "initialize(&options)");
     assert!(!options.root.exists());
 }
 
@@ -137,11 +137,9 @@ fn provider_preview_actual_module_commit_agent_read_and_immutable_rerun() {
         &input.finality_block_hash,
     );
     let mut rejected = hardened;
-    assert!(
-        rejected
-            .install_local_test_provider_module(&config, &artifact)
-            .is_err(),
-        "the ordinary production policy must still reject local authority"
+    assert_preview_provider_err(
+        &rejected.install_local_test_provider_module(&config, &artifact),
+        "the ordinary production policy must still reject local authority",
     );
     let receipt = initialize(&options).unwrap();
     let original_receipt = fs::read(options.root.join("initialization-receipt.json")).unwrap();
@@ -189,10 +187,10 @@ fn provider_preview_actual_module_commit_agent_read_and_immutable_rerun() {
     );
     let mut changed = options.clone();
     changed.provider.as_mut().unwrap().allowance += 1;
-    assert!(initialize(&changed).is_err());
+    assert_preview_provider_err(&initialize(&changed), "initialize(&changed)");
     let env = options.root.join("private/agent-viewer.env");
     fs::write(&env, b"OASIS7_WORLD_SERVICE_SCOPE=agent:other\n").unwrap();
-    assert!(initialize(&options).is_err());
+    assert_preview_provider_err(&initialize(&options), "initialize(&options)");
     assert_eq!(
         fs::read(options.root.join("initialization-receipt.json")).unwrap(),
         original_receipt
@@ -333,4 +331,20 @@ fn provider_and_ordinary_starter_combined_preview_funds_ecosystem_pool_and_verif
     w.step().unwrap();
     assert_eq!(w.main_token_liquid_balance("joiner-1"), claim_amt);
     assert_eq!(w.main_token_treasury_balance(ECO), (slots - 1) * claim_amt);
+}
+
+fn assert_preview_provider_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
