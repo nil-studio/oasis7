@@ -1,0 +1,266 @@
+name: Rust Label No-Op Cleanup
+
+on:
+  workflow_run:
+    workflows: ["Rust"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Optional skipped Rust pull_request run ID to delete; empty sweeps open PRs for skipped Rust label no-op runs."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+cache-mode: none
+
+concurrency:
+  group: rust-label-noop-cleanup-${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  delete-skipped-label-noop:
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'skipped') ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    cache-mode: none
+    permissions:
+      actions: write
+    steps:
+      - name: Delete verified skipped Rust pull_request label no-op runs
+        timeout-minutes: 1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          API_URL: ${{ github.api_url }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id || '' }}
+          INPUT_RUN_ID: ${{ github.event.inputs.run_id || '' }}
+        shell: bash
+        run: |
+          python3 -I - <<'PY'
+          import json
+          import os
+          import re
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          RUST_WORKFLOW_PATH = ".github/workflows/rust.yml"
+          GATE_NAME = "required-gate"
+          NOOP_MARKER = "required-gate-label-noop"
+          MAX_SWEEP_DELETES = 25
+
+
+          class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  raise urllib.error.HTTPError(
+                      req.full_url, code, "refusing cross-endpoint redirect", headers, fp
+                  )
+
+
+          class GitHubApi:
+              def __init__(self, api_url, repository, token):
+                  parsed = urllib.parse.urlparse(api_url)
+                  if parsed.scheme != "https" or not parsed.netloc:
+                      raise ValueError(f"invalid HTTPS GITHUB_API_URL: {api_url!r}")
+                  if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository or ""):
+                      raise ValueError(f"invalid repository: {repository!r}")
+                  if not token:
+                      raise ValueError("missing GITHUB_TOKEN")
+                  self.base_url = api_url.rstrip("/")
+                  self.repository = repository
+                  self.token = token
+                  self.opener = urllib.request.build_opener(NoRedirectHandler())
+
+              def request(self, method, path):
+                  if not path.startswith("/"):
+                      raise ValueError(f"API path must start with '/': {path!r}")
+                  url = self.base_url + path
+                  headers = {
+                      "Accept": "application/vnd.github+json",
+                      "Authorization": f"Bearer {self.token}",
+                      "User-Agent": "oasis7-rust-label-noop-cleanup/1.0",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                  }
+                  for attempt in range(3):
+                      req = urllib.request.Request(url, headers=headers, method=method)
+                      try:
+                          with self.opener.open(req, timeout=15) as resp:
+                              raw = resp.read()
+                              if not raw:
+                                  return {}
+                              return json.loads(raw.decode("utf-8"))
+                      except urllib.error.HTTPError as err:
+                          if err.code == 404:
+                              return None
+                          if err.code in (429, 502, 503, 504) and attempt < 2:
+                              time.sleep(attempt + 1)
+                              continue
+                          raise
+                      except urllib.error.URLError:
+                          if attempt < 2:
+                              time.sleep(attempt + 1)
+                              continue
+                          raise
+                  raise RuntimeError(f"exhausted retries for {method} {path}")
+
+              def pages(self, path, field, *, max_pages=10):
+                  sep = "&" if "?" in path else "?"
+                  rows = {}
+                  for page in range(1, max_pages + 1):
+                      payload = self.request("GET", f"{path}{sep}per_page=100&page={page}")
+                      if not isinstance(payload, dict):
+                          return None
+                      items = payload.get(field)
+                      total = payload.get("total_count")
+                      if not isinstance(items, list) or type(total) is not int or total < 0:
+                          return None
+                      before = len(rows)
+                      for item in items:
+                          if not isinstance(item, dict) or type(item.get("id")) is not int:
+                              return None
+                          rows[item["id"]] = item
+                      if len(rows) == total:
+                          return list(rows.values())
+                      if not items or len(rows) == before:
+                          return None
+                  return None
+
+
+          def is_verified_rust_label_noop(run, jobs, expected_repo):
+              if not isinstance(run, dict) or not isinstance(jobs, list) or not jobs:
+                  return False
+              if (
+                  type(run.get("id")) is not int
+                  or run["id"] <= 0
+                  or type(run.get("run_attempt")) is not int
+                  or run["run_attempt"] != 1
+                  or (run.get("repository") or {}).get("full_name") != expected_repo
+                  or run.get("path") != RUST_WORKFLOW_PATH
+                  or run.get("event") != "pull_request"
+                  or run.get("status") != "completed"
+                  or run.get("conclusion") != "skipped"
+              ):
+                  return False
+              has_select = False
+              has_noop_gate = False
+              for job in jobs:
+                  if not isinstance(job, dict):
+                      return False
+                  name = job.get("name")
+                  if (
+                      not isinstance(name, str)
+                      or name == GATE_NAME
+                      or job.get("status") != "completed"
+                      or job.get("conclusion") != "skipped"
+                  ):
+                      return False
+                  if name == "select":
+                      has_select = True
+                  if NOOP_MARKER in name:
+                      has_noop_gate = True
+              return has_select and has_noop_gate
+
+
+          def inspect_and_delete_run(api, run_id, *, strict_invalid=False):
+              run = api.request("GET", f"/repos/{api.repository}/actions/runs/{run_id}")
+              if run is None:
+                  print(f"Run {run_id} already absent (404); nothing to delete.", flush=True)
+                  return False
+              attempt = run.get("run_attempt")
+              jobs = (
+                  api.pages(
+                      f"/repos/{api.repository}/actions/runs/{run_id}/attempts/{attempt}/jobs",
+                      "jobs",
+                  )
+                  if type(attempt) is int and attempt == 1
+                  else None
+              )
+              if not is_verified_rust_label_noop(run, jobs, api.repository):
+                  msg = f"Refusing to delete run {run_id}: not a verified skipped Rust pull_request label no-op run."
+                  if strict_invalid:
+                      raise SystemExit(msg)
+                  print(msg, flush=True)
+                  return False
+              api.request("DELETE", f"/repos/{api.repository}/actions/runs/{run_id}")
+              receipt = {
+                  "head_sha": run.get("head_sha"),
+                  "run_id": run["id"],
+                  "run_number": run.get("run_number"),
+              }
+              print("deleted_skipped_label_noop_run=" + json.dumps(receipt, sort_keys=True), flush=True)
+              return True
+
+
+          def sweep_open_pr_label_noop_runs(api, *, max_deletes=MAX_SWEEP_DELETES):
+              deleted = []
+              seen_shas = set()
+              for page in range(1, 4):
+                  pulls = api.request(
+                      "GET",
+                      f"/repos/{api.repository}/pulls?state=open&per_page=100&page={page}",
+                  )
+                  if not isinstance(pulls, list) or not pulls:
+                      break
+                  for pr in pulls:
+                      sha = ((pr.get("head") or {}).get("sha") or "") if isinstance(pr, dict) else ""
+                      if not re.fullmatch(r"[0-9a-f]{40}", sha) or sha in seen_shas:
+                          continue
+                      seen_shas.add(sha)
+                      runs = api.pages(
+                          f"/repos/{api.repository}/actions/runs?head_sha={sha}&event=pull_request",
+                          "workflow_runs",
+                      )
+                      for run in runs or ():
+                          if (
+                              run.get("path") == RUST_WORKFLOW_PATH
+                              and run.get("status") == "completed"
+                              and run.get("conclusion") == "skipped"
+                              and type(run.get("id")) is int
+                          ):
+                              if inspect_and_delete_run(api, run["id"], strict_invalid=False):
+                                  deleted.append(run["id"])
+                                  if len(deleted) >= max_deletes:
+                                      return deleted
+                  if len(pulls) < 100:
+                      break
+              return deleted
+
+
+          def run_cleanup(env, api_factory=GitHubApi):
+              event_name = (env.get("EVENT_NAME") or "").strip()
+              api = api_factory(
+                  env.get("API_URL") or "https://api.github.com",
+                  env.get("REPOSITORY") or "",
+                  env.get("GITHUB_TOKEN") or "",
+              )
+              if event_name == "workflow_run":
+                  raw_id = (env.get("WORKFLOW_RUN_ID") or "").strip()
+                  if not re.fullmatch(r"[1-9][0-9]*", raw_id):
+                      raise SystemExit(f"Invalid WORKFLOW_RUN_ID: {raw_id!r}")
+                  deleted = inspect_and_delete_run(api, int(raw_id), strict_invalid=False)
+                  return [int(raw_id)] if deleted else []
+              if event_name == "workflow_dispatch":
+                  raw_id = (env.get("INPUT_RUN_ID") or "").strip()
+                  if raw_id:
+                      if not re.fullmatch(r"[1-9][0-9]*", raw_id):
+                          raise SystemExit(f"Invalid run_id input: {raw_id!r}")
+                      deleted = inspect_and_delete_run(api, int(raw_id), strict_invalid=True)
+                      return [int(raw_id)] if deleted else []
+                  deleted = sweep_open_pr_label_noop_runs(api)
+                  print(f"sweep_deleted_count={len(deleted)}", flush=True)
+                  return deleted
+              raise SystemExit(f"Unsupported event: {event_name!r}")
+
+
+          if __name__ == "__main__":
+              run_cleanup(os.environ)
+          PY
