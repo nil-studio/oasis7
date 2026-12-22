@@ -99,6 +99,24 @@ fn upstream(
     alter: impl FnOnce(&mut Value) + Send + 'static,
     wrong_key: bool,
 ) -> thread::JoinHandle<()> {
+    upstream_path(
+        service,
+        state,
+        alter,
+        wrong_key,
+        PARTICIPANT_BINDING_PATH,
+        false,
+    )
+}
+
+fn upstream_path(
+    service: &mut IdentityService,
+    state: Value,
+    alter: impl FnOnce(&mut Value) + Send + 'static,
+    wrong_key: bool,
+    path: &'static str,
+    enabled: bool,
+) -> thread::JoinHandle<()> {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let configured = entry(format!("http://{}", listener.local_addr().unwrap()));
@@ -110,8 +128,8 @@ fn upstream(
                 serde_json::from_value(value).unwrap();
             verify_read_request(PARTICIPANT_POLICY_PATH, &req).unwrap();
             assert_eq!(req.subject_public_key, issuer);
-            let view = json!({"available":false,"world_id":"world","genesis_digest":"genesis","branch_id":"main","reorg_epoch":"3","logical_tick":"20",
-                "policy":{"api_rev":1,"enabled":false,"registry_complete":true,"identity_namespace":owner(8,"op").request.identity_namespace,
+            let view = json!({"available":enabled,"world_id":"world","genesis_digest":"genesis","branch_id":"main","reorg_epoch":"3","logical_tick":"20",
+                "policy":{"api_rev":1,"enabled":enabled,"registry_complete":true,"identity_namespace":owner(8,"op").request.identity_namespace,
                     "issuer_public_key":issuer,"world_id":"world","genesis_digest":"genesis","generation":9,"max_grant_ticks":30,"max_participants":100}});
             serde_json::to_value(
                 sign_service_response(
@@ -124,10 +142,10 @@ fn upstream(
             )
             .unwrap()
         });
-        exchange(&listener, PARTICIPANT_BINDING_PATH, |value| {
+        exchange(&listener, path, |value| {
             let req: SignedReadRequest<ParticipantBindingRequestV1> =
                 serde_json::from_value(value).unwrap();
-            verify_read_request(PARTICIPANT_BINDING_PATH, &req).unwrap();
+            verify_read_request(path, &req).unwrap();
             assert_eq!(req.subject_public_key, issuer);
             let r = &req.request;
             r.validate().unwrap();
@@ -140,7 +158,7 @@ fn upstream(
             assert_eq!(r.reorg_epoch, DecimalU64(3));
             assert_eq!(r.valid_from_tick, DecimalU64(20));
             assert_eq!(r.valid_until_tick, DecimalU64(36));
-            let digest = request_digest(PARTICIPANT_BINDING_PATH, &req).unwrap();
+            let digest = request_digest(path, &req).unwrap();
             let mut payload = json!({
                 "schema_revision":1,"world":r.expected_world,"branch_id":"main","reorg_epoch":"3",
                 "policy_generation":"9","logical_tick":"21","observation_nonce":r.observation_nonce,
@@ -149,13 +167,7 @@ fn upstream(
             alter(&mut payload);
             let key = if wrong_key { 89 } else { 90 };
             serde_json::to_value(
-                sign_service_response(
-                    PARTICIPANT_BINDING_PATH,
-                    digest,
-                    payload,
-                    &hex::encode([key; 32]),
-                )
-                .unwrap(),
+                sign_service_response(path, digest, payload, &hex::encode([key; 32])).unwrap(),
             )
             .unwrap()
         });
@@ -289,3 +301,6 @@ fn session_revocation_while_awaiting_the_world_blocks_delivery() {
         Err(StoreError::Rejected(code)) if code == "session_expired"));
     server.join().unwrap();
 }
+
+#[path = "participant_reservation_tests.rs"]
+mod reservation_tests;

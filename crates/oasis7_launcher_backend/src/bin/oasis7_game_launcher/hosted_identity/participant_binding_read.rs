@@ -8,7 +8,7 @@ fn unavailable() -> StoreError {
 }
 
 impl ParticipantEntry {
-    fn binding_request(
+    pub(super) fn binding_request(
         &self,
         view: &Value,
         namespace: &GameIdentityNamespaceV1,
@@ -96,7 +96,10 @@ impl IdentityService {
             &self.config.session_key,
             sid.ok_or_else(|| reject("session_expired"))?,
         );
-        let request = entry.binding_request(&entry.policy()?, &namespace, account)?;
+        let view = entry.policy()?;
+        let request = entry.binding_request(&view, &namespace, account)?;
+        let exclusive = entry.first_owner_generation == Some(request.policy_generation.0)
+            && view["policy"]["enabled"] == true;
         // The session could expire or be revoked during either upstream call.
         // Do not hold a SQLite transaction across network I/O.
         self.store.transaction(|tx| {
@@ -125,11 +128,21 @@ impl IdentityService {
                     }
                 }
             };
-            Ok(json!({
+            let mut reply = json!({
                 "api_version":2,"ok":true,"phase":"participant_binding",
                 "account_id":account,"identity_namespace":namespace,"world":world,
                 "state":state,"can_create_owner":false,"next_action":next
-            }))
+            });
+            // A generation is only a challenge. The browser must obtain a
+            // reservation before it may create an Owner.
+            if exclusive
+                && reply["state"]["status"] == "unknown"
+                && let Some(generation) =
+                    registration_journal::generation(tx, entry, &namespace, account)?
+            {
+                reply["reservation_generation"] = json!(generation.to_string());
+            }
+            Ok(reply)
         })
     }
 }

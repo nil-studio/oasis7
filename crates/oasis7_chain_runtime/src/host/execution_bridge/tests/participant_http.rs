@@ -261,6 +261,7 @@ fn participant_real_http_execution_two_accounts_lost_response_closed_policy_rest
         let key_b = hex::encode([73; 32]);
         let a = client(&endpoint, &identity, &signer, &key_a);
         let b = client(&endpoint, &identity, &signer, &key_b);
+        account_binding::before_registration(&endpoint, &root, &identity, &signer);
         let first = request(
             &identity,
             payload(&root, &identity, "account-a", "register-a", &key_a),

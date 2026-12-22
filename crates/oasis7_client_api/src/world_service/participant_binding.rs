@@ -8,6 +8,9 @@ use oasis7_agent_api::game::{DecimalU64, GameIdentityNamespaceV1};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Issuer-only first registration observation. Same request shape, separate
+/// operation domain for both signatures and the request digest.
+pub const PARTICIPANT_SLOT_PATH: &str = "/v1/world/participant-slot";
 pub const PARTICIPANT_BINDING_PATH: &str = "/v1/world/participant-binding";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,8 +89,92 @@ pub enum ParticipantBindingStateV1 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ParticipantSlotStateV1 {
+    /// At this pin the complete registry was open, had capacity and had no
+    /// committed binding for this account. This cannot exclude a pending
+    /// submission, reserve a slot or authorize creation of an Owner.
+    Vacant,
+    Bound {
+        agent_id: String,
+        owner_key_digest: String,
+        owner_generation: DecimalU64,
+        control_generation: DecimalU64,
+    },
+}
+
+pub type ParticipantBindingResponseV1 = ParticipantObservationV1<ParticipantBindingStateV1>;
+pub type ParticipantSlotResponseV1 = ParticipantObservationV1<ParticipantSlotStateV1>;
+
+// Only the two concrete response types are exported by participant_discovery.
+// Their state fixes the signed domain, including for the shared Bound shape.
+pub trait ObservationState: Serialize + serde::de::DeserializeOwned {
+    const PATH: &'static str;
+    fn validate_state(&self) -> Result<(), String>;
+}
+
+impl ObservationState for ParticipantBindingStateV1 {
+    const PATH: &'static str = PARTICIPANT_BINDING_PATH;
+
+    fn validate_state(&self) -> Result<(), String> {
+        match self {
+            Self::Unknown => Ok(()),
+            Self::Bound {
+                agent_id,
+                owner_key_digest,
+                owner_generation,
+                control_generation,
+            } => validate_bound(
+                agent_id,
+                owner_key_digest,
+                *owner_generation,
+                *control_generation,
+            ),
+        }
+    }
+}
+
+impl ObservationState for ParticipantSlotStateV1 {
+    const PATH: &'static str = PARTICIPANT_SLOT_PATH;
+
+    fn validate_state(&self) -> Result<(), String> {
+        match self {
+            Self::Vacant => Ok(()),
+            Self::Bound {
+                agent_id,
+                owner_key_digest,
+                owner_generation,
+                control_generation,
+            } => validate_bound(
+                agent_id,
+                owner_key_digest,
+                *owner_generation,
+                *control_generation,
+            ),
+        }
+    }
+}
+
+fn validate_bound(
+    agent_id: &str,
+    owner_key_digest: &str,
+    owner_generation: DecimalU64,
+    control_generation: DecimalU64,
+) -> Result<(), String> {
+    // #10349: populated control tables are not enabled in the current runtime.
+    if !valid_id(agent_id)
+        || !owner_key_digest.strip_prefix("blake3:").is_some_and(hex32)
+        || owner_generation.0 == 0
+        || control_generation.0 != 0
+    {
+        return Err("invalid participant binding observation".into());
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ParticipantBindingResponseV1 {
+pub struct ParticipantObservationV1<S> {
     pub schema_revision: u32,
     pub request_digest: String,
     pub observation_nonce: String,
@@ -96,10 +183,33 @@ pub struct ParticipantBindingResponseV1 {
     pub reorg_epoch: DecimalU64,
     pub policy_generation: DecimalU64,
     pub logical_tick: DecimalU64,
-    pub state: ParticipantBindingStateV1,
+    pub state: S,
 }
 
-impl ParticipantBindingResponseV1 {
+impl<S: ObservationState> ParticipantObservationV1<S> {
+    /// Construct the unsigned projection after the service has matched the
+    /// entire request to a single pinned world.
+    pub fn from_pin(
+        request: &SignedReadRequest<ParticipantBindingRequestV1>,
+        logical_tick: DecimalU64,
+        state: S,
+    ) -> Result<Self, String> {
+        let q = &request.request;
+        let view = Self {
+            schema_revision: 1,
+            request_digest: request_digest(S::PATH, request)?,
+            observation_nonce: q.observation_nonce.clone(),
+            world: q.expected_world.clone(),
+            branch_id: q.branch_id.clone(),
+            reorg_epoch: q.reorg_epoch,
+            policy_generation: q.policy_generation,
+            logical_tick,
+            state,
+        };
+        view.validate(request)?;
+        Ok(view)
+    }
+
     /// Validate a typed projection only after verifying the original response.
     pub fn validate(
         &self,
@@ -108,7 +218,7 @@ impl ParticipantBindingResponseV1 {
         let q = &request.request;
         q.validate()?;
         if self.schema_revision != 1
-            || self.request_digest != request_digest(PARTICIPANT_BINDING_PATH, request)?
+            || self.request_digest != request_digest(S::PATH, request)?
             || self.observation_nonce != q.observation_nonce
             || self.world != q.expected_world
             || self.branch_id != q.branch_id
@@ -118,21 +228,7 @@ impl ParticipantBindingResponseV1 {
         {
             return Err("participant binding observation context mismatch".into());
         }
-        // #10349: populated control tables are not enabled in the current runtime.
-        if let ParticipantBindingStateV1::Bound {
-            agent_id,
-            owner_key_digest,
-            owner_generation,
-            control_generation,
-        } = &self.state
-            && (!valid_id(agent_id)
-                || !owner_key_digest.strip_prefix("blake3:").is_some_and(hex32)
-                || owner_generation.0 == 0
-                || control_generation.0 != 0)
-        {
-            return Err("invalid participant binding observation".into());
-        }
-        Ok(())
+        self.state.validate_state()
     }
 
     /// The authenticated issuer supplies its own fresh request and configured
@@ -143,12 +239,20 @@ impl ParticipantBindingResponseV1 {
         trusted_service_public_key: &str,
     ) -> Result<Self, String> {
         if request.request.trust_config_ref != trusted_service_public_key
-            || response.request_digest != request_digest(PARTICIPANT_BINDING_PATH, request)?
+            || response.request_digest != request_digest(S::PATH, request)?
         {
             return Err("participant binding response trust mismatch".into());
         }
+        if S::PATH == PARTICIPANT_SLOT_PATH {
+            verify_owner_signature_strict(
+                S::PATH,
+                &request.request,
+                &request.subject_public_key,
+                &request.signature_hex,
+            )?;
+        }
         verify_owner_signature_strict(
-            PARTICIPANT_BINDING_PATH,
+            S::PATH,
             &(&response.request_digest, &response.payload),
             trusted_service_public_key,
             &response.signature_hex,

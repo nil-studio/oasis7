@@ -9,8 +9,9 @@ pub const PARTICIPANT_STARTER_ELIGIBILITY_PATH: &str = "/v1/world/participant-st
 #[path = "participant_binding.rs"]
 mod binding;
 pub use binding::{
-    PARTICIPANT_BINDING_PATH, ParticipantBindingRequestV1, ParticipantBindingResponseV1,
-    ParticipantBindingStateV1, participant_owner_key_digest,
+    PARTICIPANT_BINDING_PATH, PARTICIPANT_SLOT_PATH, ParticipantBindingRequestV1,
+    ParticipantBindingResponseV1, ParticipantBindingStateV1, ParticipantSlotResponseV1,
+    ParticipantSlotStateV1, participant_owner_key_digest,
 };
 #[path = "participant_policy_original.rs"]
 mod policy_original;
