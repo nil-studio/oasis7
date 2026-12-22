@@ -441,9 +441,9 @@ Trace refs: O7-REQ-b38abaf7-824d-47b7-a954-bcdb57897376; O7-REQ-e3193bfb-799b-4a
    - 在 `StandingPolicyV1` 创建/更新预览或高影响 Prompt/目标提交前预览端点，基于当前 `(WorldSnapshot, caller_audience, candidate_intent_or_policy)` 纯只读派生 `PreFlightIntentEchoV1 { resolved_primary_goal, granularity_translation: Option<FineGrainActionTranslation>, guardrail_ceiling_summary, risk_posture: HaltOnRisk | Balanced | SprintToCap, stale_if_world_revision_past: u64 }`。
    - **零写副作用与重验边界**：请求或切换 `risk_posture` 仅在内存中重算规范护栏参数（如 `electricity_floor` 与 `max_batch_per_job` 预设映射），不写入 journal、不锁定库存或 grant 额度；正式提交仍须在 Runtime 提交门禁处按最新 cut 重新执行完整 `DES-WR-IA-013` 校验。
 2. **三元组结果电报（`OutcomeDispatchV1`）与反事实方针功劳（`PolicyCreditDeltaV1`）**：
-   - 针对每条已持久化的领域结算或护栏停机回执，共享投影层（`oasis7_world_projection`）按纯确定性规则构造 `OutcomeDispatchV1 { receipt_id, net_outcome_summary, primary_causal_pivot: Option<CausalPivotTagV1>, policy_credit: Option<PolicyCreditDeltaV1> }`：
+   - 针对每条已持久化的领域结算或护栏停机回执，共享投影层（`oasis7_world_projection`）按纯确定性规则构造 `OutcomeDispatchV1 { receipt_id, net_outcome_summary, primary_causal_pivot: Option<CausalPivotTagV1>, policy_credit: Option<PolicyCreditDeltaV1>, posture_tradeoff: Option<PostureTradeoffNoteV1> }`：
      - `primary_causal_pivot` 按固定优先级从同一事务已记录的权威特征提取至多 `1` 枚转折枚举（`NearFloorCompletion { margin_electricity }` > `ColocatedZeroLossBypass` > `SubsurfacePocketRevealed` > `DegradedDurabilitySurchargeAbsorbed` > `GuardrailCleanBrake`），无命中则为 `None`；
-     - `policy_credit` 仅在本次提交绑定了非默认 `StandingPolicyV1` / 批量档位 / 已挂载能力件，且与同快照无护栏基础参数（`default_full_batch_no_floor`）存在可由纯算术证明的正向差值时输出（如 `SavedElectricityReserve(u64)`、`PreservedStableWindowProgress { window_w }`、`AvoidedTransitLossQty(u64)`）。严禁调用非确定性 LLM 在投影层生成虚构转折文本。
+     - `policy_credit` 仅在本次提交绑定了非默认 `StandingPolicyV1` / 批量档位 / 已挂载能力件，且与同快照无护栏基础参数（`default_full_batch_no_floor`）存在可由纯算术证明的正向差值时输出（如 `SavedElectricityReserve(u64)`、`PreservedStableWindowProgress { window_w }`、`AvoidedTransitLossQty(u64)`）；`posture_tradeoff` 则在玩家显式选择 `SprintToCap` / 满载档导致执行后 `electricity_after` 跌破一次标准转移/建厂门槛或触发 `OutputContainerFull` 临界占用时确定性输出客观代价归因，消除“字面服从被误认作 AI 失控”的归因偏差。严禁调用非确定性 LLM 在投影层生成虚构转折文本。
 
 <a id="des-wr-ia-016"></a>
 ### 6.7 DES-WR-IA-016：回访捷报拆封头、行动体纯事实战功档案与离场待开奖悬念投影合同（目标，未实现）
@@ -452,10 +452,10 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 
 1. **回访捷报拆封头（`HarvestUnpackHeaderV1`）与 `PriorOutcomeUnknown` 绝对安全置顶**：
    - 在 `DES-WR-IA-014` 同一 `(WorldSnapshot, journal_window, last_acknowledged_seq, caller_audience)` 投影管线内聚合增量正向已结算成果（净入库材料、揭晓深层矿袋、汇总 `PolicyCreditDeltaV1` 及 `AsyncReliefEchoV1` 信标致谢计数）。
-   - **安全优先级不变量**：当 `dilemma_inbox` 顶项为 `PriorOutcomeUnknown` 或 `GrantOrControlRisk(ControlLost)` 时，`HarvestUnpackHeaderV1` 自动降为次级折叠摘要，保持原请求对账 CTA 为首屏唯一主焦点；其余常规场景（含 `GuardrailEscalated` 护栏正常触界刹停）均先置顶渲染 `HarvestUnpackHeaderV1`，再平铺 `DilemmaCardV1`。
-2. **行动体纯事实战功档案（`AgentServiceRecordView`）与切主隐私隔离**：
+   - **安全优先级与游标冷启动不变量**：当 `dilemma_inbox` 顶项为 `PriorOutcomeUnknown` 或 `GrantOrControlRisk(ControlLost)` 时，`HarvestUnpackHeaderV1` 自动降为次级折叠摘要，保持原请求对账 CTA 为首屏唯一主焦点；当会话首次建立或跨旧版本升级尚无已记录 `last_acknowledged_seq` 游标时，`HarvestUnpackHeaderV1` 固定返回 `None`（绝不将历史存量总余额误播报为新近离线丰收）；其余常规增量场景均先置顶渲染 `HarvestUnpackHeaderV1`，再平铺 `DilemmaCardV1`。
+2. **行动体纯事实战功档案（`AgentServiceRecordView`）、仅本人可见呼号与防多人滥用边界**：
    - 从受权可见的权威结算历史确定性聚合只读勋章列表 `badges: Vec<ServiceBadgeV1>`（`FirstIngotFounder`、`HighRadiationCompletions(u32)`、`LowBatteryClutchReturn(u32)`、`ZeroLossCourierStreak(u32)`），不写入额外业务结算规则亦不提供任何隐藏数值修正。
-   - 当前 owner 设置的 `custom_callsign` 绑定 `(agent_id, owner_generation)`：发生 `DES-WR-IA-011` 控制权转让、释放或回收后，`owner_generation` 递增，新 owner 与公共观察者仅可读公开世界事件派生的客观 `badges`，旧 generation 的私有 `custom_callsign` 在投影边界强制清零。
+   - 当前 owner 设置的 `custom_callsign`（清洗控制字符后 `<= 24` Unicode 标量）严格绑定 `(agent_id, owner_id, owner_generation)` 且**可见域固定为 `owner_private`**：非当前 owner 的其他玩家、旁观读面、公共 `World Feed` 及 `AsyncReliefEchoV1` 一律投影为 `None` 并回退至规范本地化角色编号，杜绝公共频道自由文本骚扰或伪造官方标识；发生 `DES-WR-IA-011` 控制权转让、释放或回收后，`owner_generation` 递增，旧 generation 的私有 `custom_callsign` 立即彻底失效。
 3. **离场待开奖悬念锚点（`NextDispatchCliffhangerView`）**：
    - 从玩家当前活跃意图、在途排产/运输 job、稳定产线候选窗口 `W` 及深层勘探累计批次中，按确定性比率选出至多 `1` 项满足 `7000 <= progress_bps <= 9500` 的真实在途里程碑输出 `{ milestone_kind, completed_units, target_units, trigger_event_kind }`；无满足区间项时输出 `None`，禁止合成虚假百分比或墙钟时间承诺。
 

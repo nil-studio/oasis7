@@ -40,6 +40,7 @@
   - 为什么当前卡住
   - 下一步最值得做什么
 - 后果信息只需足以支持下一步决策，不是全知预测。
+- 在人机下行指令存在语义/粒度折损且上行仅回传离散结果性信息的场景下，上述四项保证的具体演进扩展（提交前只读三行出征复诵 `PreFlightIntentEchoV1`、结算后含唯一边界转折与对称功过归因 `PolicyCreditDeltaV1 / PostureTradeoffNoteV1` 的三元组结果电报 `OutcomeDispatchV1`，以及保持 `PriorOutcomeUnknown` 安全置顶的回访捷报拆封序）统一由 [`gameplay-decision-delegation-return.design.md` `DES-ADOPT-009/010`](gameplay-decision-delegation-return.design.md#des-adopt-009) 与 [`Runtime DES-WR-IA-015/016`](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-015) 承接。
 
 ## 设计原则
 - 先 accepted intent，再 debug history：主意图必须优先于原始日志。

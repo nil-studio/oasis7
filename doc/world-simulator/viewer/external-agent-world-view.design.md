@@ -94,7 +94,7 @@ SourceAuthority 私有保存各地点上述字段的摘要，摘要集合进入 
 | 关系/事件 | 独立authority、有效身份/端点/时效；无anchor事件留Feed。 | location_id/邻近自动生成关系，最近Agent作为事件位置。 |
 | 目标/回执 | 独立协作流的绑定状态，不一致标待同步。 | 世界帧/当前选择改写task/原receipt。 |
 
-适配层不合成完整Runtime model。现有Rust函数需要集合时，仅提供明确的授权可见集，不能丢partial或把本地reconcile删除解释为世界删除。新增读模型字段属于查询目标合同，不修改世界状态、既有WASM ABI或旧公开snapshot schema。
+适配层不合成完整Runtime model。现有Rust函数需要集合时，仅提供明确的授权可见集，不能丢partial或把本地reconcile删除解释为世界删除。当设施/站点携带已结算定格地貌位标志（[`SettledLandmarkStamp`](viewer-gameplay-release-experience-overhaul.design.md#viewer-lossy-command-echo-and-outcome-dispatch)）时，`WorldView` `1000/200` profile 仅对当前 `audience` 获准读取的实体透传相同位标志与非颜色几何角标，未获准或 `partial/unknown` 实体保持缺省，绝不以客户端缓存合成地貌成长。新增读模型字段属于查询目标合同，不修改世界状态、既有WASM ABI或旧公开snapshot schema。
 
 坐标有限且符合现有范围/单位，签名整数不经JS Number丢精度；只在验签/校验后转成局部显示数值，不反写权威坐标。camera、DPR、CSS hit region与renderer用同一转换来源，以角点/中心/缩放/高DPR fixture验证。
 

@@ -141,7 +141,7 @@ Feed 的 schema、可见性、cursor、去重和恢复由[原 Feed 合同](../..
 
 个人结果继续由原 Action Receipt 呈现。可编辑的连接句为：“先看这次行动已经确认的结果，再决定下一步。”；没有可确认结果时为：“尚未取得这次行动的可确认结果。”。句子不代替实际结果细节或原查询动作；只剩旧 accepted、没有 receipt 且无法确认当前状态时，采用未知句，不写“仍未执行”。
 
-首局铁锭成果、投入/产出、归属与 Assembler 后继候选全部引用[原成果内容](../../world-simulator/viewer/first-session-content-delivery.design.md#outcome-attribution)。未来使用其他结果类型时同样需要其真实专业来源，不把工业的成功句泛化为任何任务都完成。
+首局铁锭成果、投入/产出、归属与 Assembler 后继候选全部引用[原成果内容](../../world-simulator/viewer/first-session-content-delivery.design.md#outcome-attribution)。面向第二阶段有损信道娱乐飞轮（[`DES-ADOPT-009/010`](gameplay-decision-delegation-return.design.md#des-adopt-009)）新增的出征复诵、三元组结果电报（转折枚举与 `PolicyCreditDeltaV1 / PostureTradeoffNoteV1` 功过归因）、行动体服役勋章（`ServiceBadgeV1`）与信标异步救援致谢（`AsyncReliefEchoV1`），必须严格使用绑定权威枚举与确定性数值插槽的中英双语受控模板：禁止使用拟人化虚假心理/情感词汇（如“感激”“忠诚”“委屈”），禁止把同快照确定性算术差值扩写为未验证的未来收益承诺，且 `AsyncReliefEchoV1` 与公共动态严禁拼入交易对手方身份/余额或非本人 `owner_private` 自定义呼号。未来使用其他结果类型时同样需要其真实专业来源，不把工业的成功句泛化为任何任务都完成。
 
 <a id="narrative-dialogue-content"></a>
 ### 3.7 Agent 消息的内容角色

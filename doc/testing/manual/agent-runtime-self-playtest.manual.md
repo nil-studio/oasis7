@@ -155,7 +155,7 @@
 
 - 准备：隔离 owner/executor、有限授权，fixture 允许受控断连/重启；预先定义 owner 会批准与拒绝哪些请求。
 - 执行：离线发布目标、旧草稿竞态、问答、批准/拒绝和撤销；与 ST-03 的同一 world/Agent/task 联合验证持续目标真正应用、按声明 viewer/pure_api 离开并回访、实际断连后续接、实际 Runtime 进程重启后续接，另测事件缺口及冷启动完整目标。故障由 setup 注入；断连和重启分别记录，不重置世界或换任务补阶段。
-- 判定：读取/采纳/上下文/世界结果区分；无回复不批准；硬撤销不等已读；旧实例、旧批准和未知提交不生成第二次世界效果。scripted owner 标注为脚本协作者。
+- 判定：读取/采纳/上下文/世界结果区分；无回复不批准；硬撤销不等已读；旧实例、旧批准和未知提交不生成第二次世界效果。当受测候选包含有损信道二期能力（[`DES-WR-IA-015/016`](../../world-runtime/runtime/indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-015) 与 [`M4 §6.12`](../../world-simulator/m4/industrial-resource-flow-contract.design.md#m4-deterministic-subsurface-discovery-and-beacon-echo)）时，`contract` 层须额外核验：① `SubsurfaceDiscoverySlot` 未揭晓前 `quote` 与 `WorldReadObservationV1` 零隐藏奖励档位泄漏；② 注入 `PriorOutcomeUnknown` 时回访首读唯一置顶原请求对账而非 `HarvestUnpackHeaderV1`；③ 非本人受众与切主后读面零泄露 `owner_private` `custom_callsign` 及信标对手方私有余额。scripted owner 标注为脚本协作者。
 - 承接：[collab-executor](external-agent-runtime-contract-validation.manual.md#collab-executor)、[collab-recovery](external-agent-runtime-contract-validation.manual.md#collab-recovery)、[collab-approval](external-agent-runtime-contract-validation.manual.md#collab-approval)。
 
 <a id="st-05"></a>
