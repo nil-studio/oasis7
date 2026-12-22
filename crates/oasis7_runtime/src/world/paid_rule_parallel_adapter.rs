@@ -676,8 +676,6 @@ impl<'a> PaidParallelRuleRunner<'a> {
                     }
                 }
             };
-            #[cfg(not(test))]
-            let _ = spawned_pid;
 
             let ticket_id = self.next_ticket_id;
             self.next_ticket_id = self.next_ticket_id.saturating_add(1);
