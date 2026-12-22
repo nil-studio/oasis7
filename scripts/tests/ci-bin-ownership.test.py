@@ -753,14 +753,16 @@ class Ownership(unittest.TestCase):
             self.assertNotIn('oasis7::runtime::', source, relative)
             self.assertIn('oasis7_runtime::', source, relative)
         cli = manifest('oasis7_client_cli')
-        # Both unconditional dev edges activate the same target Runtime;
-        # retain the direct dependency without redundant feature requests.
+        cli_unix_dev = cli['target']['cfg(unix)']['dev-dependencies']
+        for server_dep in ('oasis7_runtime', 'oasis7_world_service', 'oasis7_simulator', 'oasis7_runtime_host', 'oasis7_legacy_viewer_host'):
+            self.assertNotIn(server_dep, cli.get('dev-dependencies', {}))
+        # Unix-only server-fixture dev edges retain direct dependencies without redundant feature requests.
         self.assertEqual(
-            cli['dev-dependencies']['oasis7_runtime'],
+            cli_unix_dev['oasis7_runtime'],
             {'path': '../oasis7_runtime', 'default-features': False},
         )
         self.assertEqual(
-            cli['dev-dependencies']['oasis7_world_service'],
+            cli_unix_dev['oasis7_world_service'],
             {'path': '../oasis7_world_service', 'default-features': False,
              'features': ['wasmtime']},
         )
@@ -776,8 +778,8 @@ class Ownership(unittest.TestCase):
                     for name, dep in spec.get(kind, {}).items()
                 }
                 self.assertTrue({'oasis7_runtime', 'oasis7_simulator', 'oasis7_runtime_host'}.isdisjoint(resolved), kind)
-        self.assertEqual(cli['dev-dependencies']['oasis7_simulator'], {'path': '../oasis7_simulator'})
-        self.assertEqual(cli['dev-dependencies']['oasis7_runtime_host'], {'path': '../oasis7_runtime_host'})
+        self.assertEqual(cli_unix_dev['oasis7_simulator'], {'path': '../oasis7_simulator'})
+        self.assertEqual(cli_unix_dev['oasis7_runtime_host'], {'path': '../oasis7_runtime_host'})
         features = cli['features']
         chain = manifest('oasis7_chain_runtime')
         host = manifest('oasis7_runtime_host')
@@ -791,7 +793,7 @@ class Ownership(unittest.TestCase):
                          {'path': '../oasis7_runtime_host'})
         self.assertNotIn('test_tier_required', features)
         self.assertNotIn('oasis7_chain_runtime', cli['dev-dependencies'])
-        self.assertEqual(cli['dev-dependencies']['oasis7_legacy_viewer_host'],
+        self.assertEqual(cli_unix_dev['oasis7_legacy_viewer_host'],
                          {'path': '../oasis7_legacy_viewer_host', 'default-features': False,
                           'features': ['test_tier_required']})
         service = manifest('oasis7_world_service')
