@@ -25,17 +25,17 @@ use super::{
 #[path = "runtime_loop_peer_health.rs"]
 mod peer_health;
 
-pub(super) use peer_health::{
-    active_transport_request_peers, enforce_peer_manager_quarantine,
-    filter_request_peers_by_health, filter_request_peers_by_lane, peer_requires_active_quarantine,
-    refresh_peer_manager_healths, should_backfill_peer_discovery,
-};
 #[cfg(test)]
 pub(super) use peer_health::{
-    admitted_active_transport_paths, collect_quarantined_active_peers,
-    dial_target_is_already_connected,
+    active_transport_request_peers, admitted_active_transport_paths,
+    collect_quarantined_active_peers, dial_target_is_already_connected,
+    peer_requires_active_quarantine,
 };
 use peer_health::{current_request_peers, request_peer_is_connected_or_active};
+pub(super) use peer_health::{
+    enforce_peer_manager_quarantine, filter_request_peers_by_health, filter_request_peers_by_lane,
+    refresh_peer_manager_healths, should_backfill_peer_discovery,
+};
 
 pub(super) type CommandResponseSender<T> = std::sync::mpsc::Sender<Result<T, WorldError>>;
 pub(super) type Handler =
