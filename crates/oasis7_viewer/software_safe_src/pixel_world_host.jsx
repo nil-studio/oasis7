@@ -768,6 +768,7 @@ export function PixelWorldHost(props) {
   const [cameraState, setCameraState] = createSignal(null);
   const [baselineCamera, setBaselineCamera] = createSignal(null);
   let userAdjustedCamera = false;
+  let resetCameraGeneration = 0;
   const lockBaselineBeforeManualCamera = () => {
     if (!baselineCamera()) {
       setBaselineCamera(cameraState() || { zoom: 1, pan_x_px: 0, pan_y_px: 0 });
@@ -900,8 +901,17 @@ export function PixelWorldHost(props) {
     adapter().zoomOut();
   }
   function handleResetCamera() {
+    const generation = ++resetCameraGeneration;
     userAdjustedCamera = false;
     setBaselineCamera(null);
+    if (spatialSupported()) {
+      void spatial.query({}).then((view) => {
+        if (view && generation === resetCameraGeneration && !userAdjustedCamera) {
+          spatial.overview();
+        }
+      });
+      return;
+    }
     spatial.pauseFollow();
     adapter().resetCamera();
   }

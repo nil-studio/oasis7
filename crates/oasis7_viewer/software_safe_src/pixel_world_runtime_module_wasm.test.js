@@ -794,4 +794,46 @@ describe("pixel world wasm runtime bridge", () => {
     } finally { cryptoHarness.restore(); }
   });
 
+
+  it("waits for asynchronous WebGL2 camera_state_changed on resetCamera without queueing runaway wheel steps and skips exploration_mode", async () => {
+    animationHarness();
+    const { createPixelWorldBridge } = await import("./pixel_world_runtime_module_wasm.js");
+    const bridge = await createPixelWorldBridge({});
+    const canvas = document.createElement("canvas");
+    const instance = runtimeState.instances.at(-1);
+
+    const populatedScene = {
+      exploration_mode: false,
+      world_bounds: { width_cm: 100000, depth_cm: 100000 },
+      locations: [{ id: "loc-0", pos: { x_cm: 20000, y_cm: 20000, z_cm: 0 } }],
+      agents: [],
+    };
+    bridge.mount(canvas, populatedScene);
+    instance.onEvent?.({ type: "camera_state_changed", camera: { zoom: 1.6, pan_x_px: 40, pan_y_px: -20 } });
+    instance.update.mockClear();
+    instance.wheel.mockClear();
+
+    // Simulate WebGL2: update() does NOT emit camera_state_changed synchronously
+    bridge.resetCamera();
+    expect(instance.wheel).not.toHaveBeenCalled();
+    expect(instance.update).toHaveBeenCalledTimes(1);
+    expect(instance.update.mock.calls[0][0]).toMatchObject({
+      exploration_mode: true,
+      navigation: { mode: "overview" },
+    });
+
+    // Once WebGL2 emits the fitted camera on a later frame, non-exploration state is restored
+    instance.onEvent?.({ type: "camera_state_changed", camera: { zoom: 1.0, pan_x_px: 0, pan_y_px: 0 } });
+    await Promise.resolve();
+    expect(instance.update).toHaveBeenCalledTimes(2);
+    expect(instance.update.mock.calls[1][0]).toEqual(populatedScene);
+
+    // Exploration-mode scenes must defer to spatial.overview() instead of manufacturing a legacy overview
+    instance.update.mockClear();
+    bridge.update({ ...populatedScene, exploration_mode: true });
+    instance.update.mockClear();
+    bridge.resetCamera();
+    expect(instance.update).not.toHaveBeenCalled();
+  });
+
 });

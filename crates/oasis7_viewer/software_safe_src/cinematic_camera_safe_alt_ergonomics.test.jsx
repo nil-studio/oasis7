@@ -6,6 +6,7 @@ import {
   HEAVY_UI_TEST_TIMEOUT_MS,
   cleanupMountedHost,
   renderPixelWorldHost,
+  runtimeMock,
   sampleSnapshot,
   useTestRustRenderState,
 } from "./pixel_world_host_test_support.jsx";
@@ -195,4 +196,60 @@ describe("Round 6 canvas camera controls, Cinematic command drawer, and SafeAlte
     expect(screen.getByText(/当前行动体所有者/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/Safe movement alternatives|Original goal|Compare alternatives/);
   });
+
+  it("routes camera reset through query-aware spatial.overview() when world_view is enabled", async () => {
+    useTestRustRenderState();
+    const deriveSpy = (runtimeMock.deriveRenderState = vi.fn(runtimeMock.deriveRenderState));
+    let requestSpy;
+    await renderPixelWorldHost(
+      sampleSnapshot(),
+      "?test_api=1&connect=0&locale=zh",
+      "zh",
+      {
+        setupCore(loadedCore) {
+          loadedCore.state.viewerProtocol.capabilities = ["world_view", "world_view_pins_v1"];
+          requestSpy = vi.spyOn(loadedCore, "requestWorldView").mockImplementation(async (query) => ({
+            world_id: loadedCore.state.worldId || "W",
+            scope_id: "S",
+            source_cut: "cut-1",
+            request_generation: query.request_generation || "gen-1",
+            entities: [
+              {
+                kind: "agent",
+                entity_id: "agent-0",
+                label: "Agent 0",
+                position: { x_cm: "100", y_cm: "200", z_cm: "0" },
+                render_record: { id: "agent-0" },
+                provenance: { geometry_source: "authoritative", freshness: "current", valid_at_source_cut: "cut-1" },
+              },
+            ],
+            relations: [],
+            completeness: "complete",
+          }));
+        },
+      },
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("pixel-world-camera-reset")).toBeInTheDocument();
+    });
+
+    const bounds = { min_x_cm: "0", max_x_cm: "100", min_y_cm: "0", max_y_cm: "200" };
+    runtimeMock.onEvent({ type: "camera_state_changed", camera: { zoom: 2, pan_x_px: 20, pan_y_px: -10, viewport_bounds: bounds } });
+    await waitFor(() => expect(requestSpy).toHaveBeenCalledWith(expect.objectContaining({ bounds })));
+    requestSpy.mockClear();
+    deriveSpy.mockClear();
+
+    fireEvent.click(screen.getByTestId("pixel-world-camera-reset"));
+
+    await waitFor(() => {
+      expect(requestSpy).toHaveBeenCalled();
+    });
+    expect(requestSpy.mock.calls[0][0].bounds).toBeUndefined();
+    await waitFor(() => {
+      expect(
+        deriveSpy.mock.calls.some(([input]) => input?.navigation?.mode === "overview" && input?.navigation?.overview_query?.version === 1),
+      ).toBe(true);
+    });
+  }, HEAVY_UI_TEST_TIMEOUT_MS);
 });
