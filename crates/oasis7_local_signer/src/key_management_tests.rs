@@ -89,33 +89,32 @@ fn managed_metadata_state_and_tombstone_enforce_lifecycle() {
         .unwrap();
     assert_eq!(updated.description, "Audit key");
     assert_eq!(updated.tags, vec!["release"]);
-    assert!(
-        f.admin
-            .key_export("file-key", b"long-test-passphrase")
-            .is_err()
+    assert_local_signer_key_mgmt_err(
+        f.admin.key_export("file-key", b"long-test-passphrase"),
+        "f.admin .key_export(\"file-key\", b\"long-test-passphrase\")",
     );
     f.admin.key_set_state("file-key", "inactive").unwrap();
-    assert!(
+    assert_local_signer_key_mgmt_err(
         require_active_key(
             &f.root,
             current_uid(),
             current_egid(),
             "install-01",
             "file-key",
-            "file_ed25519_v1"
-        )
-        .is_err()
+            "file_ed25519_v1",
+        ),
+        "require_active_key( &f.root, current_uid(), current_egid(), \"install-01\"",
     );
-    assert!(
+    assert_local_signer_key_mgmt_err(
         require_active_key(
             &f.root,
             current_uid(),
             current_egid(),
             "install-01",
             "file-key",
-            "rollback_strict_audit_v1"
-        )
-        .is_err()
+            "rollback_strict_audit_v1",
+        ),
+        "require_active_key( &f.root, current_uid(), current_egid(), \"install-01\"",
     );
     f.admin.key_set_state("file-key", "deleted").unwrap();
     assert!(!f.root.join("keys/file-key/seed.bin").exists());
@@ -123,11 +122,14 @@ fn managed_metadata_state_and_tombstone_enforce_lifecycle() {
         f.admin.key_get("file-key").unwrap().public_key_hex,
         key.public_key_hex
     );
-    assert!(f.admin.key_set_state("file-key", "active").is_err());
-    assert!(
+    assert_local_signer_key_mgmt_err(
+        f.admin.key_set_state("file-key", "active"),
+        "f.admin.key_set_state(\"file-key\", \"active\")",
+    );
+    assert_local_signer_key_mgmt_err(
         f.admin
-            .key_create_managed("file-key", "file_ed25519_v1", "Again", false)
-            .is_err()
+            .key_create_managed("file-key", "file_ed25519_v1", "Again", false),
+        "f.admin .key_create_managed(\"file-key\", \"file_ed25519_v1\", \"Again\", fals",
     );
     assert!(
         f.admin
@@ -149,11 +151,11 @@ fn encrypted_import_is_inactive_nonexportable_and_rejects_duplicates() {
         .admin
         .key_export("source-key", b"long-test-passphrase")
         .unwrap();
-    assert!(
+    assert_local_signer_key_mgmt_err(
         target
             .admin
-            .key_import("bad-pass", &encrypted, b"wrong-test-passphrase", false)
-            .is_err()
+            .key_import("bad-pass", &encrypted, b"wrong-test-passphrase", false),
+        "target .admin .key_import(\"bad-pass\", &encrypted, b\"wrong-test-passphras",
     );
     assert!(target.admin.key_list().unwrap().is_empty());
     let imported = target
@@ -163,17 +165,17 @@ fn encrypted_import_is_inactive_nonexportable_and_rejects_duplicates() {
     assert_eq!(imported.public_key_hex, key.public_key_hex);
     assert_eq!(imported.state, "inactive");
     assert!(!imported.exportable);
-    assert!(
+    assert_local_signer_key_mgmt_err(
         target
             .admin
-            .key_export("import-key", b"long-test-passphrase")
-            .is_err()
+            .key_export("import-key", b"long-test-passphrase"),
+        "target .admin .key_export(\"import-key\", b\"long-test-passphrase\")",
     );
-    assert!(
+    assert_local_signer_key_mgmt_err(
         target
             .admin
-            .key_import("duplicate-key", &encrypted, b"long-test-passphrase", false)
-            .is_err()
+            .key_import("duplicate-key", &encrypted, b"long-test-passphrase", false),
+        "target .admin .key_import(\"duplicate-key\", &encrypted, b\"long-test-passp",
     );
 }
 #[test]
@@ -194,11 +196,9 @@ fn rotation_keeps_old_public_history_and_does_not_rebind_policy() {
 #[test]
 fn legacy_creation_cannot_create_an_uncatalogued_generic_key() {
     let fixture = Fixture::new();
-    assert!(
-        fixture
-            .admin
-            .create_key("generic-key", "file_ed25519_v1")
-            .is_err()
+    assert_local_signer_key_mgmt_err(
+        fixture.admin.create_key("generic-key", "file_ed25519_v1"),
+        "fixture .admin .create_key(\"generic-key\", \"file_ed25519_v1\")",
     );
     assert!(!fixture.root.join("keys/generic-key").exists());
     assert!(!fixture.root.join("control/key-catalog.json").exists());
@@ -210,4 +210,17 @@ fn legacy_creation_cannot_create_an_uncatalogued_generic_key() {
         .unwrap();
     assert_eq!(managed.purpose, "file_ed25519_v1");
     assert!(fixture.root.join("control/key-catalog.json").exists());
+}
+
+fn assert_local_signer_key_mgmt_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected local signer key management rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

@@ -109,14 +109,17 @@ fn run_healthy_seal(fault: Option<u8>) {
     .unwrap();
     let (p, r) = coordinator.endpoints_mut();
     let unpublished_checkpoint = p.checkpoint().unwrap();
-    assert!(
-        p.verify_durable_set_transition_at_head(&signed_transition)
-            .is_err()
+    assert_endpoint_durable_seal_err(
+        p.verify_durable_set_transition_at_head(&signed_transition),
+        "p.verify_durable_set_transition_at_head(&signed_transition)",
     );
-    assert!(p.query_durable_set(&transition).is_err());
-    assert!(
-        p.seal_durable_set(&transition, &unpublished_checkpoint)
-            .is_err()
+    assert_endpoint_durable_seal_err(
+        p.query_durable_set(&transition),
+        "p.query_durable_set(&transition)",
+    );
+    assert_endpoint_durable_seal_err(
+        p.seal_durable_set(&transition, &unpublished_checkpoint),
+        "p.seal_durable_set(&transition, &unpublished_checkpoint)",
     );
     assert_eq!(p.head().unwrap(), parent.head());
     p.publish_qualified(proof.clone()).unwrap();
@@ -130,16 +133,18 @@ fn run_healthy_seal(fault: Option<u8>) {
     assert_eq!(resolved.boundary().head(), transition.boundary().head());
     let mut altered = signed_transition.clone();
     altered.body.operation_id = h(125);
-    assert!(
-        primary
-            .verify_durable_set_transition_at_head(&altered)
-            .is_err()
+    assert_endpoint_durable_seal_err(
+        primary.verify_durable_set_transition_at_head(&altered),
+        "primary .verify_durable_set_transition_at_head(&altered)",
     );
     assert!(primary.query_durable_set(&transition).unwrap().is_none());
     let expected = primary.checkpoint().unwrap();
     let mut stale = expected.clone();
     stale.revision = stale.revision.saturating_sub(1);
-    assert!(primary.seal_durable_set(&transition, &stale).is_err());
+    assert_endpoint_durable_seal_err(
+        primary.seal_durable_set(&transition, &stale),
+        "primary.seal_durable_set(&transition, &stale)",
+    );
     if fault.is_none() {
         verify_remote_seal_retry(
             primary,
@@ -152,8 +157,11 @@ fn run_healthy_seal(fault: Option<u8>) {
     }
     primary.store.fault = fault;
     if fault.is_some() {
-        assert!(primary.seal_durable_set(&transition, &expected).is_err());
-        assert!(primary.checkpoint().is_err()); // poisoned; never resume old writes.
+        assert_endpoint_durable_seal_err(
+            primary.seal_durable_set(&transition, &expected),
+            "primary.seal_durable_set(&transition, &expected)",
+        );
+        assert_endpoint_durable_seal_err(primary.checkpoint(), "primary.checkpoint()"); // poisoned; never resume old writes.
     } else {
         let seal = primary.seal_durable_set(&transition, &expected).unwrap();
         assert_eq!(seal.body.recovery_operation, transition.digest());
@@ -197,9 +205,15 @@ fn run_healthy_seal(fault: Option<u8>) {
     assert_eq!(replay.body, recovered.body);
     assert_eq!(replay.provider.statement, recovered.provider.statement);
     let (next_input, next_material) = fixture.frozen(&boundary, 62);
-    assert!(reopened.freeze(next_input, next_material).is_err());
+    assert_endpoint_durable_seal_err(
+        reopened.freeze(next_input, next_material),
+        "reopened.freeze(next_input, next_material)",
+    );
     assert_eq!(reopened.head().unwrap(), boundary.head());
-    assert!(reopened.seal_epoch(&h(125), 2, &expected).is_err());
+    assert_endpoint_durable_seal_err(
+        reopened.seal_epoch(&h(125), 2, &expected),
+        "reopened.seal_epoch(&h(125), 2, &expected)",
+    );
 }
 #[test]
 fn native_healthy_durable_set_protected_seal_retries_original_after_lost_reply() {
@@ -278,4 +292,17 @@ fn endpoint_head(checkpoint: &EndpointCheckpointBindingV1) -> FormalHeadRefV1 {
         position: checkpoint.head.position,
         record_id: checkpoint.head.decision_hash.clone(),
     }
+}
+
+fn assert_endpoint_durable_seal_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected endpoint durable set seal rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

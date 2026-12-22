@@ -594,7 +594,7 @@ fn paid_oracle_outbound_refusal_retires_real_guard_and_fresh_lease_can_sign() {
         )
         .unwrap_err();
         assert_eq!(error, invalid("formal RPC provider frame admission"));
-        assert!(guard.evidence().is_err());
+        assert_endpoint_rpc_checkpoint_err(guard.evidence(), "guard.evidence()");
         assert_eq!(signatures.load(Ordering::SeqCst), 0);
         assert_eq!(tight.used(), 0);
         drop(guard);
@@ -638,7 +638,7 @@ fn real_oracle_reply_uses_the_callers_frame_budget_and_retires_refused_leases() 
             invalid("formal protected oracle reply frame admission")
         );
         assert_eq!(tight.used(), 0);
-        assert!(guard.evidence().is_err());
+        assert_endpoint_rpc_checkpoint_err(guard.evidence(), "guard.evidence()");
         drop(guard);
 
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
@@ -653,7 +653,7 @@ fn real_oracle_reply_uses_the_callers_frame_budget_and_retires_refused_leases() 
         assert_eq!(error, invalid("bounded archive read bytes"));
         assert_eq!(short_work.remaining_read_bytes(), 0);
         assert_eq!(memory.used(), 0);
-        assert!(guard.evidence().is_err());
+        assert_endpoint_rpc_checkpoint_err(guard.evidence(), "guard.evidence()");
         drop(guard);
 
         let mut guard = endpoint.guard().unwrap();
@@ -665,7 +665,7 @@ fn real_oracle_reply_uses_the_callers_frame_budget_and_retires_refused_leases() 
         .unwrap_err();
         assert_eq!(error, invalid("bounded archive read cancelled"));
         assert_eq!(memory.used(), 0);
-        assert!(guard.evidence().is_err());
+        assert_endpoint_rpc_checkpoint_err(guard.evidence(), "guard.evidence()");
         drop(guard);
 
         let mut guard = endpoint.guard().unwrap();
@@ -704,7 +704,7 @@ fn real_oracle_reply_uses_the_callers_frame_budget_and_retires_refused_leases() 
         )
         .unwrap_err();
         assert_eq!(error, invalid("bounded archive read cancelled"));
-        assert!(guard.evidence().is_err());
+        assert_endpoint_rpc_checkpoint_err(guard.evidence(), "guard.evidence()");
         assert_eq!(memory.used(), 0);
         drop(guard);
 
@@ -722,7 +722,7 @@ fn real_oracle_reply_uses_the_callers_frame_budget_and_retires_refused_leases() 
         )
         .unwrap_err();
         assert_eq!(error, invalid("bounded archive read cancelled"));
-        assert!(guard.evidence().is_err());
+        assert_endpoint_rpc_checkpoint_err(guard.evidence(), "guard.evidence()");
         assert_eq!(memory.used(), 0);
     });
 }
@@ -804,7 +804,7 @@ fn paid_oracle_verifies_original_reply_identity_evidence_and_both_signatures() {
                     fencing_error(guard.sign_endpoint(request).unwrap_err())
                 };
                 assert!(oracle.next_signed_reply_fault.lock().unwrap().is_none());
-                assert!(guard.evidence().is_err());
+                assert_endpoint_rpc_checkpoint_err(guard.evidence(), "guard.evidence()");
                 assert_eq!(memory.used(), 0);
                 error
             };
@@ -830,7 +830,11 @@ fn paid_oracle_verifies_original_reply_identity_evidence_and_both_signatures() {
             }),
         )
         .unwrap_err();
-        assert!(observed && guard.evidence().is_err());
+        assert!(
+            observed,
+            "expected checkpoint observation before guard rejection"
+        );
+        assert_endpoint_rpc_checkpoint_err(guard.evidence(), "guard.evidence()");
         assert_eq!(error, invalid("bounded archive read cancelled"));
         assert_eq!(memory.used(), 0);
         assert!(!work.is_child_active());
@@ -891,11 +895,24 @@ fn retained_oracle_state_overlaps_its_replacement_and_rejects_foreign_callers() 
                 "protected Oracle previous reply owner"
             };
             assert_eq!(error, invalid(message));
-            assert!(guard.evidence().is_err());
+            assert_endpoint_rpc_checkpoint_err(guard.evidence(), "guard.evidence()");
             assert_eq!(other_memory.used(), 0);
             assert_eq!(memory.used(), previous);
             drop(guard);
             assert_eq!(memory.used(), 0);
         }
     });
+}
+
+fn assert_endpoint_rpc_checkpoint_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected endpoint RPC checkpoint rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

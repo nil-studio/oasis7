@@ -65,10 +65,9 @@ fn business_path_bundle_reuses_canonical_present_absent_walk_without_recursive_p
     let absence = root.path_nodes(&absent, &nodes).unwrap();
     assert!(absence.nodes.len() < BUSINESS_INDEX_DEPTH + 1);
     assert!(absence.verify(&root, &absent).unwrap().is_none());
-    assert!(
-        BusinessIndexPathV1 { nodes: vec![] }
-            .verify(&root, &absent)
-            .is_err()
+    assert_business_index_path_err(
+        BusinessIndexPathV1 { nodes: vec![] }.verify(&root, &absent),
+        "BusinessIndexPathV1 { nodes: vec![] } .verify(&root, &absent)",
     );
     assert!(
         BusinessIndexPathV1 { nodes: vec![] }
@@ -89,30 +88,52 @@ fn business_path_bundle_reuses_canonical_present_absent_walk_without_recursive_p
 fn business_path_bundle_rejects_wrong_bindings_missing_extra_and_late_corruption() {
     let (root, key, nodes) = fixture();
     let path = root.path_nodes(&key, &nodes).unwrap();
-    assert!(
-        path.verify(&BusinessIndexRootV1::empty().unwrap(), &key)
-            .is_err()
+    assert_business_index_path_err(
+        path.verify(&BusinessIndexRootV1::empty().unwrap(), &key),
+        "path.verify(&BusinessIndexRootV1::empty().unwrap(), &key)",
     );
-    assert!(path.verify(&root, &hex::encode([8; 32])).is_err());
+    assert_business_index_path_err(
+        path.verify(&root, &hex::encode([8; 32])),
+        "path.verify(&root, &hex::encode([8; 32]))",
+    );
     let mut changed = path.clone();
     changed.nodes.last_mut().unwrap().bytes[0] ^= 1;
-    assert!(changed.verify(&root, &key).is_err());
+    assert_business_index_path_err(changed.verify(&root, &key), "changed.verify(&root, &key)");
     let mut missing = path.clone();
     missing.nodes.pop();
-    assert!(missing.verify(&root, &key).is_err());
+    assert_business_index_path_err(missing.verify(&root, &key), "missing.verify(&root, &key)");
     let mut duplicate = path.clone();
     duplicate.nodes[1] = duplicate.nodes[0].clone();
-    assert!(duplicate.verify(&root, &key).is_err());
+    assert_business_index_path_err(
+        duplicate.verify(&root, &key),
+        "duplicate.verify(&root, &key)",
+    );
     let absent = hex::encode([8; 32]);
     let mut extra = root.path_nodes(&absent, &nodes).unwrap();
     extra.nodes.push(path.nodes.last().unwrap().clone());
-    assert!(extra.verify(&root, &absent).is_err());
+    assert_business_index_path_err(extra.verify(&root, &absent), "extra.verify(&root, &absent)");
     let oversized = BusinessIndexPathV1 {
         nodes: vec![path.nodes[0].clone(); BUSINESS_INDEX_DEPTH + 2],
     };
-    assert!(oversized.verify(&root, &key).is_err());
+    assert_business_index_path_err(
+        oversized.verify(&root, &key),
+        "oversized.verify(&root, &key)",
+    );
+    assert_business_index_path_err(
+        serde_cbor::from_slice::<BusinessIndexPathV1>(&serde_cbor::to_vec(&oversized).unwrap()),
+        "serde_cbor::from_slice::<BusinessIndexPathV1>(&serde_cbor::to_vec(&overs",
+    );
+}
+
+fn assert_business_index_path_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal business index path rejection ({context}), got Ok");
+    };
     assert!(
-        serde_cbor::from_slice::<BusinessIndexPathV1>(&serde_cbor::to_vec(&oversized).unwrap())
-            .is_err()
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
     );
 }
