@@ -6,7 +6,7 @@ use std::cell::RefCell;
 
 /// Aggregate lower bounds, never credit. IO and control operations are
 /// checked at admission and cannot be consumed through this view.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct ControlBudgetFloor {
     pub visits: u64,
     pub work_bytes: u64,

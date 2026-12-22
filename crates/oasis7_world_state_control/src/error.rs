@@ -204,10 +204,30 @@ impl From<oasis7_proto::world_error::WorldError> for WorldError {
     }
 }
 
-impl From<crate::RetainedHistoryReadError> for WorldError {
-    fn from(error: crate::RetainedHistoryReadError) -> Self {
+impl From<RetainedHistoryReadError> for WorldError {
+    fn from(error: RetainedHistoryReadError) -> Self {
         Self::DistributedValidationFailed {
             reason: error.to_string(),
         }
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RetainedHistoryReadError {
+    /// The authenticated node path or a referenced CAS node cannot be read.
+    /// Callers must not treat this as a missing result.
+    Unavailable(String),
+    /// The root authenticated bytes with a malformed schema or mismatch.
+    Invalid(String),
+}
+
+impl std::fmt::Display for RetainedHistoryReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unavailable(reason) => write!(f, "retained history unavailable: {reason}"),
+            Self::Invalid(reason) => write!(f, "invalid retained history: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for RetainedHistoryReadError {}

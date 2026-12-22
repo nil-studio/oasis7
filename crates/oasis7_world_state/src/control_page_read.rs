@@ -92,12 +92,12 @@ fn state_operation<R: MerkleNodeReader, C: FnMut() -> bool, T>(
         if source.allocation_class() != Some(MemoryClass::Ordinary)
             || !source
                 .allocation_budget()
-                .is_some_and(|m| m.same_pool(ctx.memory))
+                .is_some_and(|m| m.same_pool(ctx.0.memory))
         {
             return Err(ControlPageError::Invalid("snapshot source pool/class"));
         }
-        if ctx.state_data.is_none() {
-            let memory = ctx.memory.clone();
+        if ctx.0.state_data.is_none() {
+            let memory = ctx.0.memory.clone();
             let mut cause = None;
             let result =
                 StateDataWorkspaceV1::new(&memory, MemoryClass::Ordinary, &mut |visits, bytes| {
@@ -111,24 +111,28 @@ fn state_operation<R: MerkleNodeReader, C: FnMut() -> bool, T>(
             if let Some(error) = cause {
                 return Err(error);
             }
-            ctx.state_data = Some(result?);
+            ctx.0.state_data = Some(result?);
         }
-        let mut counter = ctx.work.take().ok_or(ControlPageError::Poisoned)?;
+        let mut counter = ctx.0.work.take().ok_or(ControlPageError::Poisoned)?;
         let mut cause = None;
         let metered = Metered {
             source,
-            io: RefCell::new(&mut *ctx.io),
-            cancelled: &ctx.cancelled,
+            io: RefCell::new(&mut *ctx.0.io),
+            cancelled: &ctx.0.cancelled,
             error: RefCell::new(None),
         };
-        let workspace = ctx.state_data.as_mut().ok_or(ControlPageError::Poisoned)?;
+        let workspace = ctx
+            .0
+            .state_data
+            .as_mut()
+            .ok_or(ControlPageError::Poisoned)?;
         let result = run(workspace, &metered, &mut |visits, bytes| {
             let result = (|| {
-                if (ctx.cancelled.borrow_mut())() {
+                if (ctx.0.cancelled.borrow_mut())() {
                     return Err(ValueTreeError::Cancelled.into());
                 }
                 ControlPageContext::<C>::debit_work(&mut counter, visits, bytes, 0)?;
-                if (ctx.cancelled.borrow_mut())() {
+                if (ctx.0.cancelled.borrow_mut())() {
                     return Err(ValueTreeError::Cancelled.into());
                 }
                 Ok(())
@@ -141,7 +145,7 @@ fn state_operation<R: MerkleNodeReader, C: FnMut() -> bool, T>(
             })
         });
         let source_error = metered.error.into_inner();
-        ctx.work = Some(counter);
+        ctx.0.work = Some(counter);
         if let Some(error) = source_error {
             return Err(error);
         }
@@ -170,9 +174,9 @@ pub(super) fn root<R: ValueNodeReader, C: FnMut() -> bool>(
     Ok(
         oasis7_formal_protocol::incremental_value::ValueReadContext {
             source,
-            memory: ctx.memory,
+            memory: ctx.0.memory,
             class: MemoryClass::Ordinary,
-            io: &mut *ctx.io,
+            io: &mut *ctx.0.io,
         }
         .load_root(id)?,
     )
@@ -188,11 +192,11 @@ pub(super) fn range<R: ValueNodeReader, C: FnMut() -> bool>(
     ctx.check()?;
     let n = oasis7_formal_protocol::incremental_value::ValueReadContext {
         source,
-        memory: ctx.memory,
+        memory: ctx.0.memory,
         class: MemoryClass::Ordinary,
-        io: &mut *ctx.io,
+        io: &mut *ctx.0.io,
     }
-    .read_range(root, start, len, out, || (ctx.cancelled.borrow_mut())())?;
+    .read_range(root, start, len, out, || (ctx.0.cancelled.borrow_mut())())?;
     if n != len {
         return Err(ControlPageError::Invalid("short control range"));
     }
@@ -226,8 +230,8 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
     ) -> Result<ReservedValue<ControlPageData>> {
         ctx.run(|ctx| {
             ctx.operation()?;
-            let _phase = ctx.memory.reserve(PHASE_BYTES, MemoryClass::Ordinary)?;
-            let retained = ctx.memory.reserve(META_MAX, MemoryClass::Ordinary)?;
+            let _phase = ctx.0.memory.reserve(PHASE_BYTES, MemoryClass::Ordinary)?;
+            let retained = ctx.0.memory.reserve(META_MAX, MemoryClass::Ordinary)?;
             let ns = self.roots().state_root(family.namespace());
             let head_id = lookup(ns, self.source(), &family.key(None), ctx)?
                 .ok_or(ControlPageError::Invalid("missing control head"))?;
@@ -316,14 +320,14 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
         slot: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<&'a Row> {
-        if !page.uses_budget(ctx.memory) || page.snapshot != ctx.root_digest(self.roots())? {
+        if !page.uses_budget(ctx.0.memory) || page.snapshot != ctx.root_digest(self.roots())? {
             return Err(ControlPageError::Invalid("record snapshot/pool"));
         }
         if self.source().allocation_class() != Some(MemoryClass::Ordinary)
             || !self
                 .source()
                 .allocation_budget()
-                .is_some_and(|m| m.same_pool(ctx.memory))
+                .is_some_and(|m| m.same_pool(ctx.0.memory))
         {
             return Err(ControlPageError::Invalid("record source pool/class"));
         }
@@ -375,7 +379,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
             if len > max_original_bytes {
                 return Err(ControlPageError::Invalid("Action original bound"));
             }
-            let _raw_charge = ctx.memory.reserve(len, MemoryClass::Ordinary)?;
+            let _raw_charge = ctx.0.memory.reserve(len, MemoryClass::Ordinary)?;
             let mut bytes = Vec::new();
             bytes
                 .try_reserve_exact(len)
@@ -410,7 +414,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
             if len > max_original_bytes {
                 return Err(ControlPageError::Invalid("Effect original bound"));
             }
-            let _raw_charge = ctx.memory.reserve(len, MemoryClass::Ordinary)?;
+            let _raw_charge = ctx.0.memory.reserve(len, MemoryClass::Ordinary)?;
             let mut bytes = Vec::new();
             bytes
                 .try_reserve_exact(len)
@@ -489,7 +493,7 @@ where
         if len > maximum {
             return Err(ControlPageError::Invalid("original value bound"));
         }
-        let _raw_charge = ctx.memory.reserve(len, MemoryClass::Ordinary)?;
+        let _raw_charge = ctx.0.memory.reserve(len, MemoryClass::Ordinary)?;
         let mut bytes = Vec::new();
         bytes
             .try_reserve_exact(len)

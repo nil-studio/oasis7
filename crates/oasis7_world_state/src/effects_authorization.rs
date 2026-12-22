@@ -31,7 +31,7 @@ where
     C: FnMut() -> bool,
 {
     let cache_on_entry = order.cache.is_some();
-    let state_on_entry = order.prefix.ctx.state_data.is_some();
+    let state_on_entry = order.prefix.ctx.0.state_data.is_some();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         stream(
             order,
@@ -52,17 +52,17 @@ where
         drop(order.cache.take());
     }
     if !state_on_entry {
-        drop(order.prefix.ctx.state_data.take());
+        drop(order.prefix.ctx.0.state_data.take());
     }
     match result {
         Ok(result) => {
             if result.is_err() {
-                order.prefix.ctx.poisoned = true;
+                order.prefix.ctx.0.poisoned = true;
             }
             result
         }
         Err(panic) => {
-            order.prefix.ctx.poisoned = true;
+            order.prefix.ctx.0.poisoned = true;
             std::panic::resume_unwind(panic)
         }
     }
@@ -203,7 +203,7 @@ where
         if mixed.is_none() && closures.len() > 64 {
             return Err(bad("receipt overlay bound"));
         }
-        let _phase = ctx.memory.reserve(PHASE_BYTES, MemoryClass::Ordinary)?;
+        let _phase = ctx.0.memory.reserve(PHASE_BYTES, MemoryClass::Ordinary)?;
         let result = (|| {
             let sessions = match session_prefix {
                 Some(prefix) => prepare_registry_commitment(
@@ -272,7 +272,7 @@ where
             match result {
                 Ok(result) => result?,
                 Err(panic) => {
-                    order.prefix.ctx.poisoned = true;
+                    order.prefix.ctx.0.poisoned = true;
                     std::panic::resume_unwind(panic)
                 }
             }
@@ -470,12 +470,19 @@ fn value<T: Serialize + ?Sized, C: FnMut() -> bool>(
     let inner = limit
         .checked_sub(enclosing)
         .ok_or_else(|| bad("authorization depth"))?;
-    ctx.work
+    ctx.0
+        .work
         .as_mut()
         .ok_or(ControlPageError::Poisoned)?
         .max_depth = inner;
-    let result = canonical(ctx.memory, &mut ctx.work, &ctx.cancelled, input, output);
-    if let Some(work) = &mut ctx.work {
+    let result = canonical(
+        ctx.0.memory,
+        &mut ctx.0.work,
+        &ctx.0.cancelled,
+        input,
+        output,
+    );
+    if let Some(work) = &mut ctx.0.work {
         work.max_depth = limit;
     }
     result.map(|_| ())

@@ -1,4 +1,13 @@
 use super::*;
+fn work() -> CanonicalCborWorkV1 {
+    CanonicalCborWorkV1 {
+        visits_remaining: 10_000_000,
+        bytes_remaining: 128 << 20,
+        max_depth: 64,
+        max_map_keys: 256,
+        max_key_bytes: 4096,
+    }
+}
 
 #[test]
 fn canonical_erased_cancellation_keeps_exact_stream_compare_work_and_polls() {

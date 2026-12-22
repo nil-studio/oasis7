@@ -665,25 +665,7 @@ impl DistinctReorgEpochSummaryV1 {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RetainedHistoryReadError {
-    /// The authenticated node path or a referenced CAS node cannot be read.
-    /// Callers must not treat this as a missing result.
-    Unavailable(String),
-    /// The root authenticated bytes with a malformed schema or mismatch.
-    Invalid(String),
-}
-
-impl fmt::Display for RetainedHistoryReadError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unavailable(reason) => write!(f, "retained history unavailable: {reason}"),
-            Self::Invalid(reason) => write!(f, "invalid retained history: {reason}"),
-        }
-    }
-}
-
-impl std::error::Error for RetainedHistoryReadError {}
+pub use oasis7_world_state_control::error::RetainedHistoryReadError;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

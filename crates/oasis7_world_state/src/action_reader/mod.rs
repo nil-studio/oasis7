@@ -472,11 +472,11 @@ fn decode_typed_owned<T: Decode + Serialize, C: FnMut() -> bool>(
 ) -> super::Result<PaidAction<T>> {
     qualify_allocations()?;
     ctx.check()?;
-    let cancelled = &ctx.cancelled;
+    let cancelled = &ctx.0.cancelled;
     decode_budgeted_cbor_root(
         bytes,
-        ctx.memory,
-        ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?,
+        ctx.0.memory,
+        ctx.0.work.as_mut().ok_or(ControlPageError::Poisoned)?,
         &mut || (cancelled.borrow_mut())(),
         maximum,
         |frame, span| T::read(frame, span, 0),

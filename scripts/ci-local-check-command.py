@@ -45,6 +45,7 @@ JSON_FEATURES_LOCAL_MANIFESTS = frozenset(
         'oasis7_proto',
         'oasis7_wasm_abi',
         'oasis7_world_state',
+        'oasis7_world_state_control',
     )
 )
 
@@ -59,6 +60,8 @@ JSON_FEATURES_DIRECT_EXACT_ESCALATION_PATHS = frozenset((
     'scripts/ci-local-check-command.py',
     'scripts/check-local.py',
     'crates/oasis7_world_state/src/control_page_cbor.rs',
+    'crates/oasis7_world_state_control/src/control_page_cbor.rs',
+    'crates/oasis7_world_state_control/src/snapshot_view.rs',
     'crates/oasis7_world_state/src/control_page_read.rs',
     'crates/oasis7_world_state/src/indexed_actions.rs',
     'crates/oasis7_world_state/src/world_event_reader.rs',
