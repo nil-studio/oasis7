@@ -1,16 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 
-use oasis7_cas::LocalCasStore;
 use serde::{Deserialize, Serialize};
 
 use super::super::error::WorldError;
-
-use super::super::membership_reconciliation::{
-    MembershipRevocationAlertSeverity, MembershipRevocationAlertSink,
-};
+use super::super::membership_reconciliation::MembershipRevocationAlertSink;
 use super::replay_archive::{
     MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionPolicy,
     MembershipRevocationDeadLetterReplayRollbackGovernanceAuditRetentionStore,
@@ -21,7 +14,6 @@ use super::replay_archive_tiered::{
     MembershipRevocationDeadLetterReplayRollbackGovernanceArchiveTieredOffloadDrillAlertRunReport,
     MembershipRevocationDeadLetterReplayRollbackGovernanceAuditTieredOffloadPolicy,
     MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertPolicy,
-    MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertRunReport,
     MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertStateStore,
 };
 use super::replay_audit::{
@@ -33,15 +25,28 @@ use super::replay_audit::{
 };
 use super::{MembershipSyncClient, normalized_schedule_key};
 
-type RecoveryDrillAlertEvents = Arc<
-    Mutex<
-        BTreeMap<
-            (String, String),
-            Vec<MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent>,
-        >,
-    >,
->;
-use crate::tiered_file_log;
+mod alert_bus;
+mod cursor;
+
+use alert_bus::{
+    alert_event_from_run_report, collect_governance_recovery_drill_alert_events_aggregated,
+    governance_recovery_drill_alert_event_outcome_label,
+};
+#[rustfmt::skip]
+pub use alert_bus::{
+    FileMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus,
+    InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus,
+    MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent,
+    MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus,
+    MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome,
+};
+#[rustfmt::skip]
+pub use cursor::{
+    FileMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorStateStore,
+    InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorStateStore,
+    MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorState,
+    MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorStateStore,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -88,372 +93,6 @@ pub struct MembershipRevocationDeadLetterReplayRollbackGovernanceAuditAggregateQ
     pub returned: usize,
     pub records:
         Vec<MembershipRevocationDeadLetterReplayRollbackGovernanceAuditAggregateQueryRecord>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome {
-    Emitted,
-    SuppressedCooldown,
-    SuppressedNoAnomaly,
-    SkippedNoDrill,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent {
-    pub world_id: String,
-    pub node_id: String,
-    pub event_at_ms: i64,
-    pub outcome:
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reasons: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub severity: Option<MembershipRevocationAlertSeverity>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorState
-{
-    pub world_id: String,
-    pub consumer_id: String,
-    pub since_event_at_ms: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub since_node_id: Option<String>,
-    #[serde(default)]
-    pub since_node_event_offset: usize,
-}
-
-pub trait MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorStateStore
-{
-    fn load(
-        &self,
-        world_id: &str,
-        consumer_id: &str,
-    ) -> Result<
-        Option<
-            MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorState,
-        >,
-        WorldError,
-    >;
-
-    fn save(
-        &self,
-        state: &MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorState,
-    ) -> Result<(), WorldError>;
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorStateStore
-{
-    states: Arc<
-        Mutex<
-            BTreeMap<
-                (String, String),
-                MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorState,
-            >,
-        >,
-    >,
-}
-
-impl InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorStateStore {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-impl MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorStateStore
-    for InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorStateStore
-{
-    fn load(
-        &self,
-        world_id: &str,
-        consumer_id: &str,
-    ) -> Result<
-        Option<
-            MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorState,
-        >,
-        WorldError,
-    > {
-        let key = normalized_schedule_key(world_id, consumer_id)?;
-        let guard = self.states.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay rollback governance recovery drill alert composite sequence cursor state store lock poisoned"
-                    .into(),
-            )
-        })?;
-        Ok(guard.get(&key).cloned())
-    }
-
-    fn save(
-        &self,
-        state: &MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorState,
-    ) -> Result<(), WorldError> {
-        let key = normalized_schedule_key(&state.world_id, &state.consumer_id)?;
-        let mut normalized_state = state.clone();
-        normalized_state.world_id = key.0.clone();
-        normalized_state.consumer_id = key.1.clone();
-        normalized_state.since_node_id = match state.since_node_id.as_deref() {
-            Some(node_id) => {
-                let (_, normalized_node_id) =
-                    normalized_schedule_key(&normalized_state.world_id, node_id)?;
-                Some(normalized_node_id)
-            }
-            None => None,
-        };
-        let mut guard = self.states.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay rollback governance recovery drill alert composite sequence cursor state store lock poisoned"
-                    .into(),
-            )
-        })?;
-        ensure_composite_sequence_cursor_state_not_rollback(
-            guard.get(&key),
-            &normalized_state,
-        )?;
-        guard.insert(key, normalized_state);
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct FileMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorStateStore
-{
-    root_dir: PathBuf,
-}
-
-impl FileMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorStateStore {
-    pub fn new(root_dir: impl Into<PathBuf>) -> Result<Self, WorldError> {
-        let root_dir = root_dir.into();
-        fs::create_dir_all(&root_dir)?;
-        Ok(Self { root_dir })
-    }
-
-    fn state_path(&self, world_id: &str, consumer_id: &str) -> Result<PathBuf, WorldError> {
-        let (world_id, consumer_id) = normalized_schedule_key(world_id, consumer_id)?;
-        Ok(self.root_dir.join(format!(
-            "{world_id}.{consumer_id}.revocation-dead-letter-replay-rollback-governance-recovery-drill-alert-composite-sequence-cursor-state.json"
-        )))
-    }
-}
-
-impl MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorStateStore
-    for FileMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorStateStore
-{
-    fn load(
-        &self,
-        world_id: &str,
-        consumer_id: &str,
-    ) -> Result<
-        Option<
-            MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorState,
-        >,
-        WorldError,
-    > {
-        let path = self.state_path(world_id, consumer_id)?;
-        if !path.exists() {
-            return Ok(None);
-        }
-        let content = fs::read_to_string(path)?;
-        if content.trim().is_empty() {
-            return Ok(None);
-        }
-        let state: MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorState =
-            serde_json::from_str(&content)?;
-        let (normalized_world_id, normalized_consumer_id) =
-            normalized_schedule_key(world_id, consumer_id)?;
-        if state.world_id != normalized_world_id || state.consumer_id != normalized_consumer_id {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: "membership revocation dead-letter replay rollback governance recovery drill alert composite sequence cursor state file contains mismatched world_id or consumer_id".to_string(),
-            });
-        }
-        Ok(Some(state))
-    }
-
-    fn save(
-        &self,
-        state: &MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorState,
-    ) -> Result<(), WorldError> {
-        let (normalized_world_id, normalized_consumer_id) =
-            normalized_schedule_key(&state.world_id, &state.consumer_id)?;
-        let path = self.state_path(&normalized_world_id, &normalized_consumer_id)?;
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
-        }
-        let normalized_since_node_id = match state.since_node_id.as_deref() {
-            Some(node_id) => {
-                let (_, normalized_node_id) =
-                    normalized_schedule_key(&normalized_world_id, node_id)?;
-                Some(normalized_node_id)
-            }
-            None => None,
-        };
-        let normalized_state =
-            MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorState {
-                world_id: normalized_world_id,
-                consumer_id: normalized_consumer_id,
-                since_event_at_ms: state.since_event_at_ms,
-                since_node_id: normalized_since_node_id,
-                since_node_event_offset: state.since_node_event_offset,
-            };
-        let existing_state = self.load(&normalized_state.world_id, &normalized_state.consumer_id)?;
-        ensure_composite_sequence_cursor_state_not_rollback(
-            existing_state.as_ref(),
-            &normalized_state,
-        )?;
-        fs::write(path, serde_json::to_vec(&normalized_state)?)?;
-        Ok(())
-    }
-}
-
-pub trait MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus {
-    fn publish(
-        &self,
-        world_id: &str,
-        node_id: &str,
-        event: &MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent,
-    ) -> Result<(), WorldError>;
-
-    fn list(
-        &self,
-        world_id: &str,
-        node_id: &str,
-    ) -> Result<
-        Vec<MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent>,
-        WorldError,
-    >;
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus
-{
-    events: RecoveryDrillAlertEvents,
-}
-
-impl InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-impl MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus
-    for InMemoryMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus
-{
-    fn publish(
-        &self,
-        world_id: &str,
-        node_id: &str,
-        event: &MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent,
-    ) -> Result<(), WorldError> {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let mut guard = self.events.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay rollback governance recovery drill alert event bus lock poisoned"
-                    .into(),
-            )
-        })?;
-        guard.entry(key).or_default().push(event.clone());
-        Ok(())
-    }
-
-    fn list(
-        &self,
-        world_id: &str,
-        node_id: &str,
-    ) -> Result<
-        Vec<MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent>,
-        WorldError,
-    > {
-        let key = normalized_schedule_key(world_id, node_id)?;
-        let guard = self.events.lock().map_err(|_| {
-            WorldError::Io(
-                "membership revocation dead-letter replay rollback governance recovery drill alert event bus lock poisoned"
-                    .into(),
-            )
-        })?;
-        Ok(guard.get(&key).cloned().unwrap_or_default())
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct FileMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus {
-    root_dir: PathBuf,
-    cas_store: LocalCasStore,
-}
-
-impl FileMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus {
-    pub fn new(root_dir: impl Into<PathBuf>) -> Result<Self, WorldError> {
-        let root_dir = root_dir.into();
-        fs::create_dir_all(&root_dir)?;
-        Ok(Self {
-            cas_store: LocalCasStore::new(root_dir.join("cas")),
-            root_dir,
-        })
-    }
-
-    fn event_path(&self, world_id: &str, node_id: &str) -> Result<PathBuf, WorldError> {
-        let (world_id, node_id) = normalized_schedule_key(world_id, node_id)?;
-        Ok(self.root_dir.join(format!(
-            "{world_id}.{node_id}.revocation-dead-letter-replay-rollback-governance-recovery-drill-alert-event.jsonl"
-        )))
-    }
-
-    fn event_cold_refs_path(&self, world_id: &str, node_id: &str) -> Result<PathBuf, WorldError> {
-        let (world_id, node_id) = normalized_schedule_key(world_id, node_id)?;
-        Ok(self.root_dir.join(format!(
-            "{world_id}.{node_id}.revocation-dead-letter-replay-rollback-governance-recovery-drill-alert-event.cold.refs.jsonl"
-        )))
-    }
-}
-
-const RECOVERY_DRILL_ALERT_EVENT_HOT_MAX_RECORDS: usize = 4096;
-const RECOVERY_DRILL_ALERT_EVENT_COLD_SEGMENT_MAX_LINES: usize = 256;
-
-impl MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus
-    for FileMembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus
-{
-    fn publish(
-        &self,
-        world_id: &str,
-        node_id: &str,
-        event: &MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent,
-    ) -> Result<(), WorldError> {
-        let path = self.event_path(world_id, node_id)?;
-        let cold_refs_path = self.event_cold_refs_path(world_id, node_id)?;
-        let line = serde_json::to_string(event)?;
-        tiered_file_log::append_jsonl_line_with_cas_offload(
-            path.as_path(),
-            cold_refs_path.as_path(),
-            &self.cas_store,
-            RECOVERY_DRILL_ALERT_EVENT_HOT_MAX_RECORDS,
-            RECOVERY_DRILL_ALERT_EVENT_COLD_SEGMENT_MAX_LINES,
-            line.as_str(),
-        )
-    }
-
-    fn list(
-        &self,
-        world_id: &str,
-        node_id: &str,
-    ) -> Result<
-        Vec<MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent>,
-        WorldError,
-    > {
-        let path = self.event_path(world_id, node_id)?;
-        let cold_refs_path = self.event_cold_refs_path(world_id, node_id)?;
-        let lines = tiered_file_log::collect_jsonl_lines_with_cas_refs(
-            path.as_path(),
-            cold_refs_path.as_path(),
-            &self.cas_store,
-        )?;
-        let mut events = Vec::new();
-        for line in lines {
-            events.push(serde_json::from_str(line.as_str())?);
-        }
-        Ok(events)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1025,107 +664,6 @@ fn checked_usize_increment(value: usize, context: &str) -> Result<usize, WorldEr
     checked_usize_add(value, 1, context)
 }
 
-fn compare_composite_sequence_cursor(
-    left_since_event_at_ms: i64,
-    left_since_node_id: Option<&str>,
-    left_since_node_event_offset: usize,
-    right_since_event_at_ms: i64,
-    right_since_node_id: Option<&str>,
-    right_since_node_event_offset: usize,
-) -> std::cmp::Ordering {
-    left_since_event_at_ms
-        .cmp(&right_since_event_at_ms)
-        .then_with(|| left_since_node_id.cmp(&right_since_node_id))
-        .then_with(|| left_since_node_event_offset.cmp(&right_since_node_event_offset))
-}
-
-fn ensure_composite_sequence_cursor_state_not_rollback(
-    previous: Option<
-        &MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorState,
-    >,
-    next: &MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventCompositeSequenceCursorState,
-) -> Result<(), WorldError> {
-    if let Some(previous) = previous {
-        let ordering = compare_composite_sequence_cursor(
-            previous.since_event_at_ms,
-            previous.since_node_id.as_deref(),
-            previous.since_node_event_offset,
-            next.since_event_at_ms,
-            next.since_node_id.as_deref(),
-            next.since_node_event_offset,
-        );
-        if ordering == std::cmp::Ordering::Greater {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: format!(
-                    "membership revocation dead-letter replay rollback governance recovery drill alert composite sequence cursor state cannot rollback for world {} consumer {}",
-                    next.world_id, next.consumer_id
-                ),
-            });
-        }
-    }
-    Ok(())
-}
-
-fn collect_governance_recovery_drill_alert_events_aggregated(
-    world_id: &str,
-    node_ids: &[String],
-    min_event_at_ms: Option<i64>,
-    outcomes: &[MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome],
-    event_bus: &(
-         dyn MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventBus
-             + Send
-             + Sync
-     ),
-) -> Result<
-    Vec<MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent>,
-    WorldError,
-> {
-    if node_ids.is_empty() {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "membership revocation dead-letter rollback governance recovery drill alert event aggregate query requires at least one node_id".to_string(),
-        });
-    }
-    let first_node_id = node_ids.first().ok_or_else(|| WorldError::DistributedValidationFailed {
-        reason: "membership revocation dead-letter rollback governance recovery drill alert event aggregate query requires at least one node_id".to_string(),
-    })?;
-    let (normalized_world_id, _) = normalized_schedule_key(world_id, first_node_id)?;
-    let mut queried_nodes = BTreeSet::new();
-    for node_id in node_ids {
-        let (_, node_id) = normalized_schedule_key(&normalized_world_id, node_id)?;
-        queried_nodes.insert(node_id);
-    }
-    let mut events = Vec::new();
-    for node_id in queried_nodes {
-        let node_events = event_bus.list(&normalized_world_id, &node_id)?;
-        for event in node_events {
-            if event.world_id != normalized_world_id || event.node_id != node_id {
-                continue;
-            }
-            if let Some(min_event_at_ms) = min_event_at_ms
-                && event.event_at_ms < min_event_at_ms
-            {
-                continue;
-            }
-            if !outcomes.is_empty() && !outcomes.contains(&event.outcome) {
-                continue;
-            }
-            events.push(event);
-        }
-    }
-    Ok(events)
-}
-
-fn governance_recovery_drill_alert_event_outcome_label(
-    outcome: MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome,
-) -> &'static str {
-    match outcome {
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome::Emitted => "emitted",
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome::SuppressedCooldown => "suppressed_cooldown",
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome::SuppressedNoAnomaly => "suppressed_no_anomaly",
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome::SkippedNoDrill => "skipped_no_drill",
-    }
-}
-
 fn append_aggregate_records(
     records: &mut Vec<
         MembershipRevocationDeadLetterReplayRollbackGovernanceAuditAggregateQueryRecord,
@@ -1153,42 +691,6 @@ fn append_aggregate_records(
                 audit,
             },
         );
-    }
-}
-
-fn alert_event_from_run_report(
-    event_at_ms: i64,
-    run_report: &MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertRunReport,
-) -> MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent {
-    let outcome = if !run_report.drill_executed {
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome::SkippedNoDrill
-    } else if !run_report.anomaly_detected {
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome::SuppressedNoAnomaly
-    } else if run_report.alert_emitted {
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome::Emitted
-    } else if run_report.cooldown_blocked {
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome::SuppressedCooldown
-    } else {
-        MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEventOutcome::SuppressedNoAnomaly
-    };
-    let severity = if !run_report.anomaly_detected {
-        None
-    } else if run_report
-        .reasons
-        .iter()
-        .any(|reason| reason == "emergency_history_detected")
-    {
-        Some(MembershipRevocationAlertSeverity::Critical)
-    } else {
-        Some(MembershipRevocationAlertSeverity::Warn)
-    };
-    MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEvent {
-        world_id: run_report.world_id.clone(),
-        node_id: run_report.node_id.clone(),
-        event_at_ms,
-        outcome,
-        reasons: run_report.reasons.clone(),
-        severity,
     }
 }
 
