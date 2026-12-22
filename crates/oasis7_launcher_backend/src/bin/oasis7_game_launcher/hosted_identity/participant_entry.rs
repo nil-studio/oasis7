@@ -646,7 +646,8 @@ impl IdentityService {
                 if entry.formal_verifier.is_some() {
                     return self.formal_registration_lookup(sid, &account.account_id, payload);
                 }
-                self.store.transaction(|tx| entry.require_legacy_policy(tx))?;
+                self.store
+                    .transaction(|tx| entry.require_legacy_policy(tx))?;
                 let request: AuthenticatedLookup =
                     parse_request(&bytes).map_err(|_| reject("invalid_request"))?;
                 let WorldServicePayloadV1::GameParticipantRegister { owner, .. } =
@@ -672,7 +673,8 @@ impl IdentityService {
                     .map(|_| ())
                 })?;
                 let reply = entry.forward(LOOKUP_PATH, &request)?;
-                self.store.transaction(|tx| entry.require_legacy_policy(tx))?;
+                self.store
+                    .transaction(|tx| entry.require_legacy_policy(tx))?;
                 return Ok(reply);
             }
             let (owner, applicant) = reservation::parse_authorization(payload)?;
