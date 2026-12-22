@@ -58,6 +58,21 @@ describe("hosted map admission", () => {
     f.admission.observe();
     expect(f.publish).toHaveBeenLastCalledWith(null);
   });
+  it("preserves admission through periodic renewal but drops a forced rebind", async () => {
+    const f = fixture();
+    expect((await f.play()).phase).toBe("admitted");
+    const auth = f.state.auth;
+    Object.assign(auth, { syncInFlight: true, registrationStatus: "registering", runtimeStatus: "registering",
+      pendingRequestedAgentId: null, pendingForceRebind: false });
+    f.admission.observe();
+    Object.assign(auth, { syncInFlight: false, registrationStatus: "registered", runtimeStatus: "registered" });
+    f.admission.observe();
+    expect(f.publish).toHaveBeenCalledTimes(1);
+    Object.assign(auth, { syncInFlight: true, registrationStatus: "registering", runtimeStatus: "registering",
+      pendingForceRebind: true });
+    f.admission.observe();
+    expect(f.publish).toHaveBeenLastCalledWith(null);
+  });
   it("allows the exclusive first enrollment and checks binding again after the frame", async () => {
     const f = fixture();
     f.entry.read.mockResolvedValueOnce({ state: { status: "unknown" }, generation: "3" });

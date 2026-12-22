@@ -995,7 +995,7 @@ export function PixelWorldHost(props) {
       focus: id => spatial.selectPresented({ kind: "agent", id })?.id === id,
     };
     createEffect(() => {
-      renderState(); rendererStatus(); rendererFatal(); worldViewState();
+      spatial.presentationRevision(); rendererStatus(); rendererFatal();
       untrack(() => props.onAdmissionSurface(surface));
     });
     onCleanup(() => props.onAdmissionSurface(null));

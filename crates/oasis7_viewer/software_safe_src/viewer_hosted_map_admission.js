@@ -18,12 +18,17 @@ function failure(code) {
   return "world_unavailable";
 }
 
-const owned = (state, accountId, agentId, world) => {
+const owned = (state, accountId, agentId, world, keepDuringRenewal = false) => {
   const auth = state.auth;
+  // Only preserve an already proved, unchanged session during the normal
+  // background renewal. A new or rebound session still needs a registered ACK.
+  const renewing = keepDuringRenewal && auth?.syncInFlight === true
+    && auth.registrationStatus === "registering" && auth.runtimeStatus === "registering"
+    && auth.pendingRequestedAgentId == null && !auth.pendingForceRebind;
   return auth?.available === true && auth.source === "hosted_account_cookie"
     && auth.hostedAccountId === accountId && auth.playerId && auth.deviceSessionId
     && auth.publicKey && auth.sessionEpoch != null && !auth.revokeReason && !auth.error
-    && auth.registrationStatus === "registered" && auth.runtimeStatus === "registered"
+    && (renewing || (auth.registrationStatus === "registered" && auth.runtimeStatus === "registered"))
     && auth.boundAgentId === agentId && auth.controlLostAgentId !== agentId
     && state.worldId === world && state.connectionStatus === "connected";
 };
@@ -35,12 +40,12 @@ export function createHostedMapAdmission({
   const { state } = core;
   let surface, inFlight, admitted, waiting, disposed = false;
   const world = config?.world?.world_id;
-  const current = ticket => ticket.auth === state.auth && ticket.scope === pixelWorldScope(state)
-    && owned(state, ticket.accountId, ticket.agentId, world);
+  const current = (ticket, renewing = false) => ticket.auth === state.auth && ticket.scope === pixelWorldScope(state)
+    && owned(state, ticket.accountId, ticket.agentId, world, renewing);
   const presents = agentId => surface?.presents(world, agentId) === true;
 
   function observe() {
-    if (admitted && (!surface || surface.failed() || !current(admitted))) {
+    if (admitted && (!surface || surface.failed() || !current(admitted, true))) {
       admitted = null;
       publish(null);
     }

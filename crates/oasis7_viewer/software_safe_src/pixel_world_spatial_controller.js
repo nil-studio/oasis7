@@ -42,6 +42,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
   let cameraBounds = null, cameraKey = '', timer = null, command = 0, disposed = false;
   let following = null, selectedCoreKey = null, inFlight = null, dirty = false, deferredCamera = false;
   let presented = null, pending = null, pendingTimer = null;
+  const [presentationRevision, notifyPresentation] = createSignal(0);
   let pendingOverview = null, overviewTimer = null, queryToken = 0, readingQueryToken = -1, readStartViews = new WeakSet();
   function cancelOverview(status = null, stop = false) {
     const retire = stop && (pendingOverview || navigation()?.overview_query);
@@ -272,7 +273,7 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
         semantics: 'page world-view transport pending entries, including retired queries; not per-client facts or heap bytes',
       }};
     },
-    state,navigation,pauseVersion,selection,selectionStatus,selectionFeedback,overviewStatus,queryStatus,scope:()=>scope,
+    presentationRevision,state,navigation,pauseVersion,selection,selectionStatus,selectionFeedback,overviewStatus,queryStatus,scope:()=>scope,
     // Called by Host only after publishing this render DTO. Store identities,
     // never the previous scene's entity facts or coordinates.
     present(view, scene, presentedScope = scope) {
@@ -298,7 +299,10 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
       for (const [field,kind] of [['spatial_crises','spatial_crisis'],['site_beacons','site_beacon']]) {
         for (const value of scene[field] || []) if (typeof value?.id === 'string' && value.id) refs.add(`${kind}:${value.id}`);
       }
-      if (refs.size <= 1000) presented = {scope,authority:worldViewAuthorityKey(view),cut:view.source_cut,request:view.request_generation,refs};
+      if (refs.size <= 1000) {
+        presented = {scope,authority:worldViewAuthorityKey(view),cut:view.source_cut,request:view.request_generation,refs};
+        notifyPresentation(n => n + 1);
+      }
     },
     // #10343. An entity in a response alone does not mean its current
     // authorized frame has reached the renderer.

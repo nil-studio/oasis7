@@ -206,7 +206,14 @@ it('requires the rendered participant on the current authorized world cut before
  expect(c.presentsAgent('W','A')).toBe(false);
  c.present(view,{...scene,display_source_cut:'retired'});
  expect(c.presentsAgent('W','A')).toBe(false);
+ const observed=[];
+ const stop=createRoot(cleanup=>{
+   createEffect(()=>{c.presentationRevision();observed.push(c.presentsAgent('W','A'));});
+   return cleanup;
+ });
  c.present(view,scene);
+ expect(observed).toEqual([false,true]);
+ stop();
  expect(c.presentsAgent('W','A')).toBe(true);
  expect(c.presentsAgent('W','extra')).toBe(false);
  expect(c.presentsAgent('another','A')).toBe(false);

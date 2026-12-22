@@ -1,5 +1,4 @@
 import { createHostedMapAdmission } from "./viewer_hosted_map_admission.js";
-import { viewerRuntimeConfig } from "./viewer_runtime_config_module.js";
 import { WorldDiagnosticsSection } from "./viewer_world_diagnostics_section.jsx";
 import {
   CalloutCard,
