@@ -197,7 +197,14 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     const formal = discovery.phase_capabilities.formal_participant_lookup === true;
     const anchor = reply.participant_formal_anchor;
     if (formal ? !isParticipantFormalAnchor(anchor) : anchor != null) fail("participant_discovery_mismatch");
-    return { admission: decoded(admissionRaw), anchor, registrationEnabled: reply.new_registration_enabled === true };
+    const publication = reply.owner_lookup_publication;
+    if (discovery.phase_capabilities.formal_owner_lookup === true) {
+      if (!formal || !isParticipantFormalAnchor(publication?.anchor)
+        || publication.anchor.position !== anchor.position || publication.anchor.record_id !== anchor.record_id
+        || publication.anchor.active_authority_id !== anchor.active_authority_id
+        || !hash32(publication.checkpoint_digest) || !hash32(publication.authority_context)) fail("participant_discovery_mismatch");
+    } else if (publication != null) fail("participant_discovery_mismatch");
+    return { admission: decoded(admissionRaw), anchor, publication, registrationEnabled: reply.new_registration_enabled === true };
   }
   function formalReadRequired(row) {
     return row.formalRegistration || row.registrationFormalLookup || row.ownerRead?.read?.request?.formal_anchor;
@@ -246,7 +253,7 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
       current.ownerControlRaw = raw; current.agentId = canonicalAgentId; return current;
     });
     return { owner: clone(record.owner), admission: authorized.admission, ownerControl: { rawJson: raw },
-      ...(includeAccess ? { access } : {}) };
+      ...(includeAccess ? { access, ownerLookupPublication: authorized.publication } : {}) };
   }
   async function ensureOwner() {
       let record = await load();

@@ -37,6 +37,8 @@ fn signed<Q: Serialize, T: Serialize>(path: &str, request: &Q, body: T, key: u8)
 
 #[derive(Copy, Clone, PartialEq)]
 enum Case {
+    Lookup,
+    LookupDrift,
     Discovery,
     Vacant,
     Bound,
@@ -534,12 +536,19 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
         Case::WrongVerifier,
         Case::Revoke,
         Case::Concurrent,
+        Case::Lookup,
+        Case::LookupDrift,
     ] {
+        let lookup = matches!(case, Case::Lookup | Case::LookupDrift);
         let mut f = IdentityService::model_executor_test_fixture();
         let (s, t) = (&mut f.service, f.token.as_str());
         let subject = owner(8, "op");
         let task = serve(s, Case::Bound, None);
+        s.participant_entry.as_mut().unwrap().owner_control_enabled = lookup;
         let issued = post(s, t, AUTHORIZE, json!(subject)).unwrap();
+        if lookup {
+            assert_eq!(issued["owner_lookup_publication"], json!(publication(2)));
+        }
         task.join().unwrap();
         let primary = TcpListener::bind("127.0.0.1:0").unwrap();
         let verifier = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -553,6 +562,7 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
         ))
         .unwrap();
         let world = e.trust.world.clone();
+        e.owner_control_enabled = lookup;
         s.participant_entry = Some(e);
         let read = sign_read_request(
             VIEW_JSON_PATH,
@@ -653,7 +663,15 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
                     signed(PARTICIPANT_OWNER_VIEW_PATH, &q, response, signer)
                 });
             }
+            if lookup {
+                serve_owner_lookup(&primary, &verifier, case == Case::LookupDrift);
+            }
         });
+        if lookup {
+            check_owner_lookup(s, t, &request, case == Case::LookupDrift);
+            task.join().unwrap();
+            continue;
+        }
         let result = post(s, t, OWNER, json!(request));
         task.join().unwrap();
         match case {
@@ -719,6 +737,7 @@ fn formal_role_does_not_enable_ordinary_control_or_reopen_after_verifier_removal
     task.join().unwrap();
     let phases = &discovery["phase_capabilities"];
     assert_eq!(phases["formal_owner_view"], true);
+    assert_eq!(phases["formal_owner_lookup"], true);
     assert_eq!(phases["owner_control"], false);
     assert_eq!(phases["executor_control"], false);
     // If a different process has just committed the first publication, the
@@ -728,4 +747,104 @@ fn formal_role_does_not_enable_ordinary_control_or_reopen_after_verifier_removal
             .transaction(|tx| ordinary.require_ordinary_control(tx, &read))
             .is_err()
     );
+}
+
+fn serve_owner_lookup(primary: &TcpListener, verifier: &TcpListener, drift: bool) {
+    use oasis7_client_api::world_service::{
+        FormalReadProfileV1, IntentOutcome, IntentResponse, WorldServiceErrorKind,
+    };
+    for (socket, key) in [(primary, 90), (verifier, 92)] {
+        exchange(socket, OWNER_LOOKUP_PATH, |wire| {
+            let q: OwnerLookupV1 = serde_json::from_value(wire).unwrap();
+            let correlation = q.verify(&q.read.request.world).unwrap();
+            let result = IntentResponse::<Value> {
+                contract_version: 1,
+                correlation,
+                terminal_recovery_authority: None,
+                formal_profile: Some(FormalReadProfileV1::controlled()),
+                execution_evidence_scope: None,
+                outcome: IntentOutcome::Rejected {
+                    reason: if key == 92 && drift {
+                        WorldServiceErrorKind::Conflict
+                    } else {
+                        WorldServiceErrorKind::Unauthorized
+                    },
+                    rejection_code: None,
+                },
+            };
+            signed(OWNER_LOOKUP_PATH, &q, result, key)
+        });
+    }
+}
+
+fn check_owner_lookup(
+    s: &mut IdentityService,
+    t: &str,
+    access: &ParticipantOwnerViewRequestV1,
+    drift: bool,
+) {
+    use oasis7_client_api::world_service::{LookupIntentRequest, VIEW_PATH};
+    use oasis7_client_api::world_service_wire::{AuthenticatedLookup, WorldServicePayloadV1};
+    let key = hex::encode([8; 32]);
+    let task = GameTaskCreateV1 {
+        api_rev: 1,
+        client_operation_id: "task".into(),
+        world_id: "world".into(),
+        genesis_digest: "genesis".into(),
+        branch_id: "main".into(),
+        reorg_epoch: DecimalU64(3),
+        agent_id: "agent-1".into(),
+        owner_binding: "a".into(),
+        owner_generation: DecimalU64(1),
+    };
+    let original = WorldServicePayloadV1::GameTaskCreate(
+        sign_read_request(GAME_TASK_CREATE_DOMAIN, task, &key).unwrap(),
+    );
+    let correlation = oasis7_client_api::world_service_correlation::derive_correlation(
+        access.read.request.world.clone(),
+        &original,
+    )
+    .unwrap();
+    let mut q = OwnerLookupV1 {
+        schema_version: 1,
+        publication: publication(2),
+        read: sign_read_request(VIEW_PATH, access.read.request.clone(), &key).unwrap(),
+        lookup: AuthenticatedLookup {
+            request: LookupIntentRequest {
+                contract_version: 1,
+                key: correlation.key,
+            },
+            original,
+        },
+    };
+    let mut submit = |q: &OwnerLookupV1| {
+        s.entry_owner_route(
+            "POST",
+            "/entry-owner/control",
+            Some(t),
+            &json!({"access":access,"operation":{"kind":"formal_lookup","request":q}}),
+            now_ms(),
+        )
+        .unwrap()
+    };
+    let signed = q.read.clone();
+    q.read = access.read.clone();
+    assert!(matches!(submit(&q),Err(StoreError::Rejected(code)) if code=="invalid_request"));
+    q.read.request.observation_nonce = Some("fd".repeat(32));
+    q.read = sign_read_request(VIEW_PATH, q.read.request, &key).unwrap();
+    assert!(
+        matches!(submit(&q),Err(StoreError::Rejected(code)) if code=="participant_context_mismatch")
+    );
+    q.read = signed;
+    let result = submit(&q);
+    if drift {
+        assert!(
+            matches!(result,Err(StoreError::Rejected(code)) if code=="participant_unavailable")
+        );
+    } else {
+        assert_eq!(
+            result.unwrap()["world_response"]["payload"]["outcome"]["status"],
+            "rejected"
+        );
+    }
 }

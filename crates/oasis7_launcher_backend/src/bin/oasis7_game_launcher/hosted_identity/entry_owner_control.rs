@@ -56,6 +56,13 @@ impl IdentityService {
             if bytes.len() > 65536 {
                 return Err(reject("invalid_request"));
             }
+            if body["operation"]["kind"] == "formal_lookup" {
+                self.store.transaction(|tx| {
+                    consume_quota(tx, "entry-owner", &account.account_id, now, 60_000, 120)?;
+                    audit(tx, &account, "entry_owner_request", now)
+                })?;
+                return self.formal_owner_lookup(sid, &account.account_id, &bytes);
+            }
             let request: EntryOwnerControlRequestV1 =
                 parse_request(&bytes).map_err(|_| reject("invalid_request"))?;
             // No actual V2 approval/prepaid-once producer or verifier exists yet.

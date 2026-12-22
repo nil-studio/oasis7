@@ -504,6 +504,7 @@ impl IdentityService {
             "identity":{"service_id":self.config.namespace.identity_service_id,"environment_id":self.config.namespace.environment_id,"instance_epoch":self.config.rp.identity_instance_epoch.to_string()},
             "world":entry.map(|e|&e.trust.world),"world_service_public_key":entry.map(|e|&e.trust.service_public_key),
             "phase_capabilities":{"formal_participant_lookup":formal,"formal_owner_view":formal,
+                "formal_owner_lookup":formal&&entry.is_some_and(|e|e.owner_control_enabled),
                 "machine_registration":self.config.open_registration_machine_entry_parity(),
                 "participant_registration":ready&&view["available"]==true,"participant_recovery":ready,
                 "owner_control":ready&&!formal&&entry.is_some_and(|e|e.owner_control_enabled),
@@ -848,7 +849,8 @@ impl IdentityService {
             )
             .map_err(|_| reject("participant_unavailable"))?;
             Ok(
-                json!({"api_version":2,"ok":true,"phase":"participant_authorized","state":"pending","new_registration_enabled":p["enabled"],"admission":signed,"participant_formal_anchor":policy.publication().map(|p|&p.anchor),"next_action":"query_original_participant_request"}),
+                json!({"api_version":2,"ok":true,"phase":"participant_authorized","state":"pending","new_registration_enabled":p["enabled"],"admission":signed,"participant_formal_anchor":policy.publication().map(|p|&p.anchor),
+                    "owner_lookup_publication":policy.publication().filter(|_| entry.owner_control_enabled),"next_action":"query_original_participant_request"}),
             )
         })();
         Some(result.and_then(|reply| {
