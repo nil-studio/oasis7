@@ -739,11 +739,20 @@ jobs:
                   or (path.startswith('crates/')
                       and bool(re.search(r'(?:^|[/._-])(windows|client|outbox|private_fs|private_storage|orthogonal)(?:[/._-]|$)', path, re.I)))
               )
+          reverse_dev_dep_client_packages = {
+              'oasis7_client_cli',
+              'oasis7_formal_bft',
+              'oasis7_formal_protocol',
+          }
+          direct_hits = direct_client_packages.intersection(packages) if known else set()
+          extra_hits = closure_extra_packages.intersection(packages) if known else set()
           if not known:
               selected = True
-          elif direct_client_packages.intersection(packages):
+          elif direct_hits - reverse_dev_dep_client_packages:
               selected = True
-          elif not closure_extra_packages.intersection(packages):
+          elif direct_hits and not extra_hits:
+              selected = True
+          elif not direct_hits and not extra_hits:
               selected = False
           else:
               exceptions = plan.get('fast_plan_exceptions')
@@ -4374,12 +4383,11 @@ jobs:
               exit "$status"
             fi
             # windows-client-capture-end
-            strict=("${args[@]}" --tests)
-            if [ "$package" = oasis7_client_cli ]; then
-              strict=("${args[@]}" --bin oasis7_pure_api_client)
-            fi
-            env -u RUSTC_WRAPPER cargo clippy "${strict[@]}" --no-deps -- -D warnings
           done
+          # Batch clippy across the three library crates to share one feature unification
+          # and dependency metadata pass before linting the CLI integration test and binary.
+          env -u RUSTC_WRAPPER cargo clippy -p oasis7_client_storage -p oasis7_game_client_formal -p oasis7_game_client --lib --tests --locked --no-deps -- -D warnings
+          env -u RUSTC_WRAPPER cargo clippy -p oasis7_client_cli --test orthogonal_native_sender --bin oasis7_pure_api_client --locked --no-deps -- -D warnings
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           python3 - <<'PY_WINDOWS_CLIENT_CASES'
           import hashlib, json, os, re
