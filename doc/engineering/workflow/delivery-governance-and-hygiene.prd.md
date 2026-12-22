@@ -6,7 +6,7 @@
 - 上游：[engineering 主 PRD](../prd.md#PRD-ENGINEERING-037)
 - 配对系统设计：[交付治理、代码卫生与三层度量系统设计](delivery-governance-and-hygiene.design.md)
 - 关联流程权威：[开发流程规范](source-of-truth.md)、[暗发布切片、契约锁边界与熔断规范](pr-slicing-and-circuit-breaker.md)、[Issue 五类与交接](issue-and-handoff.md)、[项目拆解与并行开发](parallel-decomposition.md)
-- 审读基线：`nil-studio/oasis7@68cd29b5d344f3b1c3b8b61f61bebce7a672c80f`
+- 审读基线：`nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`
 
 ## 1. 定位、目标与非目标
 
@@ -14,25 +14,26 @@
 
 在高并发多会话并行开发模式下，工程治理平台需要将开发流程规范转化为**秒级前置阻断、演进期无自锁、全链路可量化**的自动化护栏：
 1. 在编码与 PR 入口约束单次变更的爆炸半径（切片类型、Crate 白名单、架构环跨度与业务需求关联）；
-2. 对暗发布过渡代码（`// dark:` 与非测试 `#[allow(dead_code)]`）实施绑定开放工单的生命周期追踪，同时防止“先合入 PR、后关闭 Issue”锁死主干 `push` 历史区间回扫；
+2. 对暗发布过渡代码（`// dark:` 与非测试 `#[allow(dead_code)]`）实施绑定开放工单的生命周期追踪，同时防止“先合入 PR、后关闭 Issue”锁死主干 `push` 历史区间回扫，并在纯代码 PR 物理删除仍被活跃文档链接引用的源码或测试文件时前置阻断；
 3. 保持受管工作树零临时状态文件污染与统一空白字符卫生；
-4. 提供一键式的三层开发体系全景统计与严格校验 CLI，实时度量第一层需求、第二层系统设计与第三层代码/工单/PR 的端到端对齐度。
+4. 提供一键式的三层开发体系全景统计、零源码注释派生的 `L2 -> L3` 代码反查、分轨 `已验证` 签收队列与离线 `git log` 基线陈旧度巡检 CLI，实时度量第一层需求、第二层系统设计与第三层代码/工单/PR 的端到端对齐度。
 
 产品适用性：N/A；reason=本专题定义面向研发交付、代码卫生与仓库可观测性的工程治理产品能力，不涉及游戏内世界状态、经济系统或外部玩家交互；scope=`pr-boundary-gate`、`check-rust-hygiene`、工作树卫生门禁及三层开发体系全景报表工具。
 
 ### 1.2 非目标
 
 - 不替代 `source-of-truth.md` 的通用协作授权原则，也不新增人工审批委员会或本地 `.pm` 任务台账。
-- 不将机械行数上限或建议的 30 文件任务规模异化为逼迫开发者删减测试或切碎原子语义的教条。
-- 不在主干历史区间回扫中因正常关单动作追溯惩罚已合入的历史提交。
+- 不在 `.rs` / `.py` / `.sh` 源码或测试文件中引入 `Trace refs` 注释双写负担，也不对 `cargo test` 测试函数重命名/合并瘦身施加 `Chore` 硬阻断。
+- 不在 PR 合并路径上引入强制刷新 `已验证` 基线 SHA 的阻断守卫（避免 Squash Merge 新提交 SHA 无法在合并前自引用的时序死锁与热点 PRD 并发冲突）。
+- 不将机械行数上限或建议的 30 文件任务规模异化为逼迫开发者删减测试或切碎原子语义的教条，也不在主干历史区间回扫中因正常关单动作追溯惩罚已合入的历史提交。
 
 ## 2. 核心用户与高频场景
 
 | 角色 | 高频使用场景 | 期望平台行为 |
 | --- | --- | --- |
-| 功能开发者 / Coding Agent | 开启跨层任务并创建前置契约 Draft PR，或分片合入暗发布代码 | 空提交契约 Draft 秒级校验元数据并免跑重型编译；`// dark: #<issue>` 在工单开放期合法放行，关单后新增引用在 PR 阶段被精准拦截 |
+| 功能开发者 / Coding Agent | 开启跨层任务并创建前置契约 Draft PR、分片合入暗发布代码，或修改/删除受设计契约覆盖的源码文件 | 空提交契约 Draft 秒级校验元数据并免跑重型编译；本地预检单行提示被触碰代码关联的二层 `O7-REQ-*` 反查命令；纯代码 PR 若物理删除仍被活跃文档相对链接或引用链接指向的文件，在 `rust_baseline` / `baseline` 即刻阻断 |
 | 主干值守与发布维护者 | PR 合入 `main` 后立即关闭对应跟踪 Issue，触发 `main` push 门禁回扫 | `push` 宽区间回扫对历史已合入的关单标记自动降级为 `WARN` 提示而不阻断主干流水线，消除 `range_base` 死锁 |
-| 架构与治理负责人 | 定期盘点三层体系健康度、孤儿需求、未核实状态卡及工单/PR 归属率 | 单条离线或带 `--github` 的命令即可输出终端摘要与结构化 JSON 报表，并支持 `--strict` 作为自动化健康探针 |
+| 架构、QA 与治理负责人 | 定期盘点三层体系健康度、推进成熟状态卡双轨签收（`已实现待验证 -> 已验证`）及复核基线陈旧度 | 单条离线命令即可输出 `L2 -> L3` 派生映射覆盖率、`Tier-E / Tier-P1 / Tier-P2` 待签收候选分层与基于 `git log <baseline_sha>..HEAD` 的 `verified_stale_cards` 离线巡检清单 |
 
 ## 3. 稳定需求与验收条款
 
@@ -45,10 +46,10 @@ Trace ID: O7-REQ-e7396138-4d49-4c25-81de-5c5f90b55b3a
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[PR 切片、环跨度与控制面锁门禁设计](delivery-governance-and-hygiene.design.md#pr-boundary-and-ring-gate)
-- 实现状态：已实现待验证
-- 实现与验证依据：[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)、[`scripts/governance/pr-boundary-limits.sh`](../../../scripts/governance/pr-boundary-limits.sh)、[`.github/workflows/pr-boundary-gate.yml`](../../../.github/workflows/pr-boundary-gate.yml)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@68cd29b5d344f3b1c3b8b61f61bebce7a672c80f`
-- 剩余范围：随新拆包持续同步 `L0–L3` 切片环映射并观测工程平台模块补齐后的切片归属分布
+- 实现状态：已验证
+- 实现与验证依据：[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)、[`scripts/governance/pr-boundary-limits.sh`](../../../scripts/governance/pr-boundary-limits.sh)、[`.github/workflows/pr-boundary-gate.yml`](../../../.github/workflows/pr-boundary-gate.yml)、[`scripts/tests/check-governance-hygiene-gate.test.py`](../../../scripts/tests/check-governance-hygiene-gate.test.py)
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`；环境：Hosted Linux CI（`pr-boundary-gate.yml` `Slice, Scope-Lock & Architecture Ring Gate`）与本地隔离工作树门禁回归；验收范围：全仓 75 个 workspace crate `L0–L3` 环映射闭合、`Allowed-Crates`/行数阈值/五级控制面只读锁/`TRACE_REFS_GATE` 阻断、`Merge-Hold` 硬暂停优先及 0 文件契约 Draft 短路（见 `AC-GOV-SLICE-001`）
+- 剩余范围：无（新增拆包按常规维护触发同 PR 登记环号映射）
 
 <a id="ac-gov-slice-001"></a>
 #### AC-GOV-SLICE-001：切片越界阻断与零改动契约短路验收
@@ -60,25 +61,25 @@ Trace refs: O7-REQ-e7396138-4d49-4c25-81de-5c5f90b55b3a；对应 [REQ-GOV-SLICE-
 3. `0` 文件变更的 Draft PR 仅校验元数据与已声明 `Trace-Refs`，不触发重型业务编译矩阵。
 
 <a id="req-gov-hygiene-001"></a>
-### REQ-GOV-HYGIENE-001：暗发布过渡标记工单绑定与 PR/Push 分层阻断策略
+### REQ-GOV-HYGIENE-001：暗发布过渡标记工单绑定、纯代码删档反查与 PR/Push 分层阻断策略
 
 Trace ID: O7-REQ-2e3c8193-af1e-4844-aaac-1f1f884d97c2
 
-首方 Rust 源码中不得存在悬空的 `src/*.rs` 孤儿模块文件；所有过渡态 `// dark: #<issue>` 与非测试 `#[allow(dead_code)]`（不含显式声明结构性原因的 `// keep(dead_code): <reason>`）必须绑定真实开放的 GitHub Issue。门禁须支持按事件分层执行：`pull_request` 阶段对关联已关闭 Issue 的标记执行严格阻断（`error`），而 `main` 分支 `push` 历史区间回扫对“合入时开放、回扫时已关闭”的工单降级为告警（`warn`），防止先合入后关单锁死主干 `range_base`。
+首方 Rust 源码中不得存在悬空的 `src/*.rs` 孤儿模块文件；所有过渡态 `// dark: #<issue>` 与非测试 `#[allow(dead_code)]`（不含显式声明结构性原因的 `// keep(dead_code): <reason>`）必须绑定真实开放的 GitHub Issue；当纯代码变更物理删除仓库源码、工具或测试文件时，`check-rust-hygiene.py`（`--base .. --head`）与 `check-governance-hygiene.py` 必须反向扫描活跃文档中的反引号路径、相对 Markdown 链接与引用式链接，阻断导致活跃设计文档悬空的静默删档。工单状态检查须按事件分层执行：`pull_request` 阶段对关联已关闭 Issue 的标记执行严格阻断（`error`），而 `main` 分支 `push` 历史区间回扫对“合入时开放、回扫时已关闭”的工单降级为告警（`warn`），防止先合入后关单锁死主干 `range_base`。
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[代码卫生扫描与关单策略分层设计](delivery-governance-and-hygiene.design.md#rust-hygiene-and-closed-issue-policy)
-- 实现状态：已实现待验证
-- 实现与验证依据：[`scripts/check-rust-hygiene.py`](../../../scripts/check-rust-hygiene.py)、[`scripts/tests/check-governance-hygiene-gate.test.py`](../../../scripts/tests/check-governance-hygiene-gate.test.py)、[`scripts/tests/check-governance-hygiene-push-range.test.py`](../../../scripts/tests/check-governance-hygiene-push-range.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@68cd29b5d344f3b1c3b8b61f61bebce7a672c80f`（PR `#10266` 落地 `--closed-issue-policy`，PR `#10267`/`#10286`/`#10289`/`#10290` 清零全仓存量关单标记）
-- 剩余范围：后续周期性关单后的增量过渡标记退役巡检
+- 实现状态：已验证
+- 实现与验证依据：[`scripts/check-rust-hygiene.py`](../../../scripts/check-rust-hygiene.py)、[`scripts/check-governance-hygiene-impact.py`](../../../scripts/check-governance-hygiene-impact.py)、[`scripts/tests/check-governance-hygiene.test.py`](../../../scripts/tests/check-governance-hygiene.test.py)、[`scripts/tests/check-governance-hygiene-push-range.test.py`](../../../scripts/tests/check-governance-hygiene-push-range.test.py)、[`scripts/tests/check-governance-hygiene-impact.test.py`](../../../scripts/tests/check-governance-hygiene-impact.test.py)
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`（含 PR `#10266` 分层关单策略、PR `#10267`/`#10286`/`#10289`/`#10290` 全仓存量关单标记清零及 PR `#10471` 纯代码删档反向 Markdown 链接阻断）；环境：Hosted Linux CI（`baseline` / `rust_baseline`）与本地契约单测套件；验收范围：零孤儿 `src/*.rs`、零无单号死码、`pull_request` `error` 与 `push` `warn` 分层策略及纯代码删除活跃文档链接目标拦截（见 `AC-GOV-HYGIENE-001`）
+- 剩余范围：无（周期性关单后的存量过渡标记按常规巡检清退）
 
 <a id="ac-gov-hygiene-001"></a>
-#### AC-GOV-HYGIENE-001：孤儿源码、无单号死码与分层关单策略验收
+#### AC-GOV-HYGIENE-001：孤儿源码、无单号死码、纯代码删档反查与分层关单策略验收
 
 Trace refs: O7-REQ-2e3c8193-af1e-4844-aaac-1f1f884d97c2；对应 [REQ-GOV-HYGIENE-001](#req-gov-hygiene-001)。
 
-1. 未挂载到模块树的 `src/*.rs`、无 `#<issue>` 且无 `keep(dead_code)` 说明的非测试 `#[allow(dead_code)]` 在本地与 CI 均返回非零。
+1. 未挂载到模块树的 `src/*.rs`、无 `#<issue>` 且无 `keep(dead_code)` 说明的非测试 `#[allow(dead_code)]`，以及物理删除仍被活跃文档（反引号路径、相对链接或引用链接，非历史退役语境）指向的仓库文件时，在本地与 CI（`baseline` 及纯代码 `rust_baseline`）均返回非零。
 2. `--closed-issue-policy error`（PR 默认）遇到已关闭 Issue 返回退出码 `1`；`--closed-issue-policy warn`（`main` push 回扫）输出 `[WARN]` 诊断并返回退出码 `0`，且不影响语法错误或未绑定单号违规的硬阻断。
 
 <a id="req-gov-hygiene-002"></a>
@@ -86,14 +87,14 @@ Trace refs: O7-REQ-2e3c8193-af1e-4844-aaac-1f1f884d97c2；对应 [REQ-GOV-HYGIEN
 
 Trace ID: O7-REQ-f19458c6-3341-4270-821c-1d23eb7da44a
 
-版本库必须拦截本地过程与会话目录（如 `.pm/` 活跃台账、未授权 `.codex/` 私有状态、`session.meta`、未受控 `*.log` 及临时运行回执）入仓，并保持受管文本文件的尾随空白、文件尾换行与冲突标记清洁，确保跨平台 checkout 与增量 diff 确定性。
+版本库必须拦截本地过程与会话目录（如 `.pm/` 活跃台账、未授权 `.codex/` 私有状态、`session.meta`、未受控 `*.log` 及临时运行回执）入仓，并保持受管文本文件的尾随空白、文件尾换行与冲突标记清洁，确保跨平台 checkout 与增量 diff 确定性；在显式本地预检（`OASIS7_LOCAL_CHECK=1`）零违规通过且触碰受二层设计链接映射的代码/测试文件时，输出最多单行折叠的非阻断 `reverse --code` 反查提示。
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[工作树禁入产物与空白字符卫生设计](delivery-governance-and-hygiene.design.md#worktree-and-whitespace-hygiene)
-- 实现状态：已实现待验证
-- 实现与验证依据：[`scripts/check-governance-hygiene.py`](../../../scripts/check-governance-hygiene.py)、[`scripts/tests/check-governance-hygiene-whitespace.test.py`](../../../scripts/tests/check-governance-hygiene-whitespace.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@68cd29b5d344f3b1c3b8b61f61bebce7a672c80f`
-- 剩余范围：新增工具临时输出目录时同步纳入 `.gitignore` 与卫生门禁回归
+- 实现状态：已验证
+- 实现与验证依据：[`scripts/check-governance-hygiene.py`](../../../scripts/check-governance-hygiene.py)、[`scripts/check-windows-paths.sh`](../../../scripts/check-windows-paths.sh)、[`scripts/tests/check-governance-hygiene-gate.test.py`](../../../scripts/tests/check-governance-hygiene-gate.test.py)、[`scripts/tests/check-governance-hygiene-whitespace.test.py`](../../../scripts/tests/check-governance-hygiene-whitespace.test.py)
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`（含 PR `#10471` 单行折叠本地 `reverse --code` 提示）；环境：Hosted Linux CI `baseline` 门禁与本地隔离 Git 树契约单测；验收范围：禁入过程目录/会话文件阻断、尾随空白与冲突标记检测、Windows 路径兼容检查及本地单行折叠契约提示（见 `AC-GOV-HYGIENE-002`）
+- 剩余范围：无（新增工具临时输出目录按常规维护纳入 `.gitignore`）
 
 <a id="ac-gov-hygiene-002"></a>
 #### AC-GOV-HYGIENE-002：禁入路径与空白退化拦截验收
@@ -101,40 +102,49 @@ Trace ID: O7-REQ-f19458c6-3341-4270-821c-1d23eb7da44a
 Trace refs: O7-REQ-f19458c6-3341-4270-821c-1d23eb7da44a；对应 [REQ-GOV-HYGIENE-002](#req-gov-hygiene-002)。
 
 1. 向受管 Git 索引添加禁入过程文件或引入尾随空白/合并冲突标记时，`check-governance-hygiene` 与 `git diff --check` 必须在 baseline 预检阶段失败并给出精确路径。
+2. `OASIS7_LOCAL_CHECK=1` 零违规且触碰二层映射代码时仅打印单行折叠 `reverse --code` 提示，云端 CI 默认模式保持静默零刷屏。
 
 <a id="req-gov-trace-002"></a>
-### REQ-GOV-TRACE-002：三层开发体系全景统计与端到端对齐度审计报表
+### REQ-GOV-TRACE-002：三层开发体系全景统计、分轨签收队列与离线基线陈旧度审计报表
 
 Trace ID: O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac
 
-仓库必须提供固化的三层开发体系一键统计与审计工具（支持人类可读终端摘要与机器可读 `--format json`），单次运行即可汇总：第一层双状态卡分布与滞后未核实叶卡数、第二层系统设计覆盖率与孤儿 `O7-REQ-*` 数、第三层 71+ workspace crate 架构环映射完整度、代码 `// dark:` / `allow(dead_code)` 合规计数，以及可选的 GitHub 开放 Issue 标签合规性与业务 PR 可见正文 `Trace-Refs` 达标率；在 `--strict` 模式下任一核心不变量退化必须返回非零退出码。
+仓库必须提供固化的三层开发体系一键统计与审计工具（支持人类可读终端摘要与机器可读 `--format json`），单次运行即可汇总：
+1. **三层核心对齐度**：第一层 `doc/product/` 双状态卡分布与滞后未核实叶卡数、第二层系统设计覆盖率、孤儿产品 `O7-REQ-*` 数与**从二层设计链接零侵入派生的 `L2 -> L3` 代码/测试覆盖率**（同步复用 `check-doc-cargo-test-commands.py` 汇总非阻断的文档失效 `cargo test` 过滤词计数）、第三层 workspace crate 架构环映射完整度、代码 `// dark:` / `allow(dead_code)` 合规计数，以及可选的 GitHub 开放 Issue 标签合规性与业务 PR 可见正文 `Trace-Refs` 达标率；
+2. **双轨三档 `已验证` 签收标准与候选队列（`--signoff-candidates`）**：遍历全仓 `doc/` 处于 `已实现待验证` 的需求卡并按确定性规则分层：
+   - **工程平台轨（`Track E / Tier-E`，非 `doc/product/` 的工程/专业域 PRD）**：当承诺技术义务已 100% 落地且具备真实 Hosted CI 门禁与契约测试套件通过依据时，可按四要素（`核对日期 + 固定主干基线 SHA + 真实运行环境 + 入口与验收范围`）签收为 `已验证`；若 `剩余范围` 仍含未实现的扫描器特性、待切流兼容清理或 report-only 缺口，必须保持 `已实现待验证`；
+   - **产品确定性/浏览器叶卡轨（`Track P1 / Tier-P1`，`doc/product/` 中不含主观试玩/多节点长稳前置约束的叶卡）**：仅在承诺功能、自动化/S6 真实浏览器回归及所属专题要求的观察记录全部闭环、无残余未核实范围时，方可按同一候选主干基线 SHA 四要素签收 `已验证`；
+   - **主观体验与重型长稳轨（`Track P2 / Tier-P2`，涉及陌生访客/真人独立试玩复述、L4B 多节点真实网络长跑或经济平衡观察的产品叶卡）**：报表显式标记 `requires_human_or_l4b_evidence=true`，在取得真实人类观察或 L4B 实机证据前**严禁仅凭自动化测试越权代签 `已验证`**；
+3. **离线 `git log` 基线陈旧度周期巡检（`verified_stale_cards`）**：对已签收为 `已验证` 的卡片，自动提取其固定 `baseline_sha` 并通过离线 `git log <baseline_sha>..HEAD -- <mapped_code_paths>` 检测基线之后是否存在映射代码/测试变更（含删除或重命名），输出非阻断的 `verified_stale_cards` 待复核清单，供阶段性 `[Slice: Docs]` 巡检批量复核刷新，不在常规业务 PR 施加合并前 SHA 重置锁；在 `--strict` 模式下任一核心不变量退化必须返回非零退出码。
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[跨层追踪与三层度量引擎设计](delivery-governance-and-hygiene.design.md#trace-gate-and-three-tier-report)
 - 实现状态：已实现待验证
-- 实现与验证依据：[`scripts/check-governance-hygiene-three-tier-report.py`](../../../scripts/check-governance-hygiene-three-tier-report.py)、[`scripts/tests/check-governance-hygiene-three-tier-report.test.py`](../../../scripts/tests/check-governance-hygiene-three-tier-report.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@68cd29b5d344f3b1c3b8b61f61bebce7a672c80f`（PR `#10345` 固化入仓并纳入 `baseline` 自动单测发现）
-- 剩余范围：当前报表的双状态卡分布与二层孤儿 ID 检查仅遍历 `doc/product/`（工程平台域目前仅统计 `professional_declared_ids` 声明数与全仓确定性格式/唯一性错误）；将工程平台 PRD 的状态卡与二层设计承接纳入报表聚合与 `--strict` 检查属于后续待实现范围
+- 实现与验证依据：[`scripts/check-governance-hygiene-three-tier-report.py`](../../../scripts/check-governance-hygiene-three-tier-report.py)、[`scripts/requirement-trace.py`](../../../scripts/requirement-trace.py)、[`scripts/tests/check-governance-hygiene-three-tier-report.test.py`](../../../scripts/tests/check-governance-hygiene-three-tier-report.test.py)
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`（PR `#10345` 固化三层报表入仓，PR `#10456` 落地零侵入 `reverse --code` 派生覆盖率、全仓状态卡 `--signoff-candidates` 三档分层与离线 `git log` `verified_stale_cards` 陈旧度巡检）
+- 剩余范围：当前 `--strict` 模式下的二层孤儿 ID 硬阻断检查（`orphan_product_trace_ids`）仅针对 `doc/product/`；将工程平台域 `O7-REQ-*` 的二层设计孤儿检查同等纳入 `--strict` 硬门禁属于后续增量扩展范围
 
 <a id="ac-gov-trace-002"></a>
-#### AC-GOV-TRACE-002：离线/在线三层报表汇总与 `--strict` 门禁验收
+#### AC-GOV-TRACE-002：离线/在线三层报表、分轨签收队列与 `--strict` 门禁验收
 
 Trace refs: O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac；对应 [REQ-GOV-TRACE-002](#req-gov-trace-002)。
 
-1. 离线运行输出稳定的 `layer1_product`、`layer2_design_and_trace`、`layer3_execution_and_code` 三层分段及顶层 `schema_version`、`head`、`ok`、`blocking_findings` 字段的 JSON，不发起隐式网络请求。
-2. 传入 `--github` 或离线 `--github-issues-json` / `--github-prs-json` 快照时，准确检出缺 `type:*` 标签、互斥 `implementation:*` 标签冲突、引用未声明 `O7-REQ-*` 以及仅在 HTML 注释中含有 `Trace-Refs` 而可见正文缺失的违规业务 PR，并在 `--strict` 下返回非零。
+1. 离线运行输出稳定的 `layer1_product`、`layer2_design_and_trace`（含 `l2_to_l3_mapped_trace_ids_count` 与 `advisory_stale_doc_cargo_test_commands_count`）、`layer3_execution_and_code`、`verification_and_signoff`（含 `all_corpus_impl_status_counts`、`signoff_candidates` 与 `verified_stale_cards`）四段及顶层 `schema_version`、`head`、`ok`、`blocking_findings` 字段的 JSON，不发起隐式网络请求。
+2. 当某张 `已验证` 卡片自 `baseline_sha` 之后其关联代码/测试文件发生新增修改、重命名或删除时，离线报表在 `verified_stale_cards` 中准确列出该卡片与提交计数，且不将 `verified_stale_cards` 作为普通业务 PR 的阻断条件。
+3. 传入 `--github` 或离线 `--github-issues-json` / `--github-prs-json` 快照时，准确检出缺 `type:*` 标签、互斥 `implementation:*` 标签冲突、引用未声明 `O7-REQ-*` 以及仅在 HTML 注释中含有 `Trace-Refs` 而可见正文缺失的违规业务 PR，并在 `--strict` 下返回非零。
 
 ## 4. 设计覆盖与实现状态总表
 
 | 需求条款 | Trace ID / 引用 | 系统设计状态 | 实现状态 | 关键入口与测试依据 |
 | --- | --- | --- | --- | --- |
-| [REQ-GOV-SLICE-001](#req-gov-slice-001) | `O7-REQ-e7396138-4d49-4c25-81de-5c5f90b55b3a` | 已覆盖 | 已实现待验证 | `scripts/check-pr-boundaries.sh`、`pr-boundary-gate.yml` |
-| [REQ-GOV-HYGIENE-001](#req-gov-hygiene-001) | `O7-REQ-2e3c8193-af1e-4844-aaac-1f1f884d97c2` | 已覆盖 | 已实现待验证 | `scripts/check-rust-hygiene.py`、`check-governance-hygiene-push-range.test.py` |
-| [REQ-GOV-HYGIENE-002](#req-gov-hygiene-002) | `O7-REQ-f19458c6-3341-4270-821c-1d23eb7da44a` | 已覆盖 | 已实现待验证 | `scripts/check-governance-hygiene.py`、`check-governance-hygiene-whitespace.test.py` |
-| [REQ-GOV-TRACE-001](../doc-governance/cross-layer-requirements-traceability.prd.md#req-gov-trace-001) | `O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6` | 已覆盖 | 已实现待验证 | `scripts/requirement-trace.py`、`requirement-trace.test.py` |
+| [REQ-GOV-SLICE-001](#req-gov-slice-001) | `O7-REQ-e7396138-4d49-4c25-81de-5c5f90b55b3a` | 已覆盖 | 已验证 | `scripts/check-pr-boundaries.sh`、`pr-boundary-gate.yml` |
+| [REQ-GOV-HYGIENE-001](#req-gov-hygiene-001) | `O7-REQ-2e3c8193-af1e-4844-aaac-1f1f884d97c2` | 已覆盖 | 已验证 | `scripts/check-rust-hygiene.py`、`check-governance-hygiene-impact.py` |
+| [REQ-GOV-HYGIENE-002](#req-gov-hygiene-002) | `O7-REQ-f19458c6-3341-4270-821c-1d23eb7da44a` | 已覆盖 | 已验证 | `scripts/check-governance-hygiene.py`、`check-governance-hygiene-whitespace.test.py` |
+| [REQ-GOV-TRACE-001](../doc-governance/cross-layer-requirements-traceability.prd.md#req-gov-trace-001) | `O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6` | 已覆盖 | 已验证 | `scripts/requirement-trace.py`、`requirement-trace.test.py` |
 | [REQ-GOV-TRACE-002](#req-gov-trace-002) | `O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac` | 已覆盖 | 已实现待验证 | `scripts/check-governance-hygiene-three-tier-report.py` 及同名 `.test.py` |
 
 ## 5. 相邻权威与维护触发
 
 - 通用协作流程、语言写作、最小完整改动与工作区清理语义仍由 [开发流程规范](source-of-truth.md) 唯一定义；切片阈值同步维护于 [切片分册](pr-slicing-and-circuit-breaker.md) 与 `scripts/governance/pr-boundary-limits.sh`。
 - Issue 五类定义与 dot 交接状态机由 [Issue 五类与交接](issue-and-handoff.md) 定义；并行子任务拆分由 [项目拆解与并行开发](parallel-decomposition.md) 定义；包源与 ECS 自动发布安全边界由 [包源与归档安全](package-source-security.md) 定义。它们的自动化检查与系统设计验证映射统一收敛于配对的 [交付治理系统设计](delivery-governance-and-hygiene.design.md)。
+- 里程碑或周期性文档盘点时，运行 `python3 scripts/check-governance-hygiene-three-tier-report.py --signoff-candidates` 复核 `verified_stale_cards`（基线后映射代码发生演进的 `已验证` 卡片）及新闭环的 `Tier-E / Tier-P1` 待签收卡片，通过独立的 `[Slice: Docs]` PR 批量刷新基线 SHA 与验证依据。

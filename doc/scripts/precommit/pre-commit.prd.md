@@ -29,10 +29,10 @@ Trace ID: O7-REQ-17f0f7bc-caec-4288-ab0e-ee2f9253bb8a
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[显式本地检查规划与零隐式 Hook 边界设计](../design.md#explicit-local-check-and-no-implicit-hook)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`scripts/check-local.py`](../../../scripts/check-local.py)、[`scripts/tests/ci-local-check.test.py`](../../../scripts/tests/ci-local-check.test.py)、[`scripts/tests/ci-local-check-plan.test.py`](../../../scripts/tests/ci-local-check-plan.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8842ad4c`
-- 剩余范围：随 CI 范围配置（`ci-required-scope.json`）演进持续保持 `check-local.py --profile affected` 与云端变更检测规则同源对齐
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`；环境：Hosted Linux CI（`baseline` / `workflow-governance`）与本地开发工作树显式预检环境；验收范围：普通 `git commit` 零内置隐式 Hook 拦截、`check-local.py --profile quick|affected` 只读规划与 `workflow_advisory` 合批提示、以及显式 `cargo fmt` 修复隔离边界
+- 剩余范围：无
 
 ## 接口 / 数据
 - 普通本地提交不运行仓库内置 hook，不读取或修改暂存区，不调用 `rustfmt`、`cargo`、`npm`、`ci-tests.sh` 或治理脚本；开发者可在同一任务分支内用多个本地 commit 低成本记录内部步骤，待显式本地检查收敛后再成批推送到单个完整 PR，避免逐小步高频 push 反复启动并取消远程 CI。

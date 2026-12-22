@@ -45,10 +45,10 @@ CI 控制面必须按 **L1 纯机制引擎层（`tools/oasis7-ci/src/`）→ L2 
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[三层解耦架构与单向依赖边界](ci-engine-and-policy-decoupling.design.md#three-layer-architecture)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`tools/oasis7-ci/src/lib.rs`](../../../tools/oasis7-ci/src/lib.rs)、[`tools/oasis7-ci/tests/cli_contracts.rs`](../../../tools/oasis7-ci/tests/cli_contracts.rs)、[`tools/oasis7-ci/tests/plan_projection_contracts.rs`](../../../tools/oasis7-ci/tests/plan_projection_contracts.rs)、[`scripts/tests/ci-support-profiles.test.py`](../../../scripts/tests/ci-support-profiles.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8bcf4e564ff50af52959faebc8ca31b8aff420d3`（旧 v0 Python 规划器已随 `#10028` 物理退役，原生 `oasis7-ci` 全面接管，`ordinary_harness_costs` 已随 `#10322` 解耦至独立 `scripts/ci-ordinary-harness-costs.json`）
-- 剩余范围：按包渐进推进 `[package.metadata.ci]` 就近声明归一化并持续监控 Hosted 选测耗时
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`（含 `#10028` 旧 v0 规划器物理退役、`#10322` 成本表解耦及 `#10417`/`#10428` 共享零信任 `workflow_select` 全流量接管）；环境：Hosted Linux CI（`select`、`workflow-governance` 及 `oasis7-ci` 独立契约测试矩阵）；验收范围：L1 引擎零业务包/target 字面量（`r1-audit` 门禁）、单一主键双域能力解析及候选执行端只读消费 `selection.json` 双物化契约（见 `AC-CI-ENG-001`）
+- 剩余范围：无
 
 <a id="ac-ci-eng-001"></a>
 #### AC-CI-ENG-001：引擎零业务字面量与执行侧零导入耦合验收
@@ -115,10 +115,10 @@ Linux Hosted CI 常规编译、架构检查、浏览器回归与打包任务必�
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[镜像结构与消费边界](ci-base-images.design.md#ci-base-image-structure)、[构建、发布与信任决策](ci-base-images.design.md#ci-base-image-trust)
-- 实现状态：已实现待验证
-- 实现与验证依据：[`scripts/ci-release-web-image.py`](../../../scripts/ci-release-web-image.py)、[`scripts/ci-rust-cache-admission.py`](../../../scripts/ci-rust-cache-admission.py)、[`scripts/tests/ci-image-cache.test.py`](../../../scripts/tests/ci-image-cache.test.py)、[`scripts/tests/ci-release-web-image.test.py`](../../../scripts/tests/ci-release-web-image.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@9b5bf4e6de221c35beb8f6f6c44660525a7c4ff5`（`#10412` 已完成 14 个 GHCR `v1.6.0` 基础镜像摘要统一轮转并与 `ci/policy.toml:ci_version="1.6.0"` 对齐）
-- 剩余范围：随 `oasis7-ci` 新发版同步构建预烘焙对应版本 CLI 的新一代基础镜像并轮转摘要
+- 实现状态：已验证
+- 实现与验证依据：[`scripts/ci-release-web-image.py`](../../../scripts/ci-release-web-image.py)、[`scripts/ci-rust-cache-admission.py`](../../../scripts/ci-rust-cache-admission.py)、[`scripts/tests/ci-image-cache.test.py`](../../../scripts/tests/ci-image-cache.test.py)、[`scripts/tests/ci-release-web-image.test.py`](../../../scripts/tests/ci-release-web-image.test.py)、[`scripts/tests/ci-portable-cache-container-contract.test.py`](../../../scripts/tests/ci-portable-cache-container-contract.test.py)
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`（`#10412` 已完成 14 个 GHCR `v1.6.0` 基础镜像摘要统一轮转）；环境：Hosted Linux CI 容器执行环境与 `workflow-governance` 镜像/缓存契约单测；验收范围：全链路 `@sha256:` 摘要与 `image_source` 成套锁定、非特权 `1001:1001` 只读缓存与 Docker Socket 阻断边界、以及镜像 digest 绑定的缓存命名空间隔离（见 `AC-CI-IMG-001`）
+- 剩余范围：无（后续镜像版本升级按发版轮转规程成套推进）
 
 <a id="ac-ci-img-001"></a>
 #### AC-CI-IMG-001：镜像摘要成套对齐、Docker Socket 隔离与零跨 Digest 串缓存验收
@@ -132,10 +132,10 @@ Trace refs: O7-REQ-afda920e-abb8-4509-aae7-9641217e3115；对应 [REQ-CI-IMG-001
 
 | 需求条款 | Trace refs | 系统设计状态 | 实现状态 | 关键设计入口 |
 | --- | --- | --- | --- | --- |
-| [REQ-CI-ENG-001](#req-ci-eng-001) | `O7-REQ-5a8a5112-cacd-4e72-aa09-e64b37d68916` | 已覆盖 | 已实现待验证 | `ci-engine-and-policy-decoupling.design.md#three-layer-architecture` |
+| [REQ-CI-ENG-001](#req-ci-eng-001) | `O7-REQ-5a8a5112-cacd-4e72-aa09-e64b37d68916` | 已覆盖 | 已验证 | `ci-engine-and-policy-decoupling.design.md#three-layer-architecture` |
 | [REQ-CI-PKG-001](#req-ci-pkg-001) | `O7-REQ-50b155b6-f08c-4783-a7c8-7a20f0bfa968` | 已覆盖 | 部分实现 | `ci-versioned-foundation-package.design.md#foundation-package-boundary-and-permissions` |
 | [REQ-CI-ART-001](#req-ci-art-001) | `O7-REQ-5179ea10-dd90-49d4-90f3-495180610205` | 已覆盖 | 已实现待验证 | `preview-provider-native-test-artifacts.design.md#preview-provider-native-design` |
-| [REQ-CI-IMG-001](#req-ci-img-001) | `O7-REQ-afda920e-abb8-4509-aae7-9641217e3115` | 已覆盖 | 已实现待验证 | `ci-base-images.design.md#ci-base-image-structure` |
+| [REQ-CI-IMG-001](#req-ci-img-001) | `O7-REQ-afda920e-abb8-4509-aae7-9641217e3115` | 已覆盖 | 已验证 | `ci-base-images.design.md#ci-base-image-structure` |
 
 ## 5. 相邻权威与维护触发
 

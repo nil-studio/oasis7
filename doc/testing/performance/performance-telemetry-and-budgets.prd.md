@@ -73,10 +73,10 @@ Runtime 性能观测与热路径探针必须遵循以下分层预算与解耦规
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[Runtime 四阶段滑动窗口预算、LLM 解耦与内环探针设计](performance-telemetry-and-budgets.design.md#runtime-stage-budgets-and-llm-decoupling)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`crates/oasis7_simulator/src/runtime_perf.rs`](../../../crates/oasis7_simulator/src/runtime_perf.rs)、[`crates/oasis7_simulator/src/runner_stats.rs`](../../../crates/oasis7_simulator/src/runner_stats.rs)、[`crates/oasis7_runtime_host/src/tests/runner_runtime_perf.rs`](../../../crates/oasis7_runtime_host/src/tests/runner_runtime_perf.rs)、[`crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_runtime_perf_tests.rs`](../../../crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_runtime_perf_tests.rs)、[`scripts/runtime-module-routing-perf-harness.sh`](../../../scripts/runtime-module-routing-perf-harness.sh)、[`scripts/tests/runtime-module-routing-perf-harness.test.py`](../../../scripts/tests/runtime-module-routing-perf-harness.test.py)、[`scripts/tests/provider-parity-p0-runtime-perf.test.sh`](../../../scripts/tests/provider-parity-p0-runtime-perf.test.sh)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@dd65de9a`
-- 剩余范围：在不拉长冷 `release` 编译耗时的前提下，评估将更多稳定纯本地步进热路径纳入轻量确定性探针摘要
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`（含 PR `#10395` 补齐缺失 `llm_diagnostics` 延迟时的 `observability_degraded` 与链状态告警）；环境：Hosted Linux CI（`oasis7-required`、`baseline` 与 Runtime 宿主回归套件）；验收范围：512 样本四阶段本地滑动窗口预算、`llm_api` 延迟剥离、缺失诊断显式降级标识及 `runtime-module-routing-perf-harness.sh` 确定性内环探针输出（见 `AC-PERF-RT-001`）
+- 剩余范围：无
 
 <a id="ac-perf-rt-001"></a>
 #### AC-PERF-RT-001：本地阶段归因、API 延迟剥离与内环探针稳定性验收

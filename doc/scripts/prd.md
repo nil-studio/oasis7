@@ -143,10 +143,10 @@ Trace ID: O7-REQ-fa1417b8-1bf5-497b-b1cf-8f91b3b823ea
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[任务工作区引导、只读盘点与有条件清理契约](design.md#worktree-bootstrap-and-gc)、[子模块工作区清理与进程普查](design.md#submodule-worktree-cleanup-design)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`scripts/new-task-worktree.sh`](../../scripts/new-task-worktree.sh)、[`scripts/worktree-gc-report.sh`](../../scripts/worktree-gc-report.sh)、[`scripts/resource-cleanup-executor.py`](../../scripts/resource-cleanup-executor.py)、[`scripts/tests/new-task-worktree.test.sh`](../../scripts/tests/new-task-worktree.test.sh)、[`scripts/tests/worktree-gc-report.test.sh`](../../scripts/tests/worktree-gc-report.test.sh)、[`scripts/tests/resource-cleanup-executor.test.py`](../../scripts/tests/resource-cleanup-executor.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8842ad4c`
-- 剩余范围：持续守护 Linux/macOS 宿主进程身份读取边界与含递归子模块工作区的有条件反初始化回归
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`；环境：Hosted Linux CI（`baseline` / `workflow-governance`）与本地多 worktree 契约测试套件；验收范围：远端 `origin/main` 显式拉取创建、setup 失败现场保留与 `--resume-setup` 幂等恢复、GC 纯只读 JSON 盘点以及含子模块/进程占用普查的 CAS 资源清理事务（承接 `AC-12/13/14/16/20/22`）
+- 剩余范围：无（宿主平台与子模块演进由配套契约测试持续守护）
 
 <a id="req-scr-002"></a>
 ### REQ-SCR-002：Worktree 级端口/产物/会话隔离启动栈与原子状态机契约
@@ -157,10 +157,10 @@ Trace ID: O7-REQ-84facb73-fa1f-4af3-9d4a-a044e1e75b47
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[Worktree 隔离 Harness 启动栈与状态流](design.md#worktree-isolated-harness)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`scripts/worktree-harness.sh`](../../scripts/worktree-harness.sh)、[`scripts/run-launcher-stack.sh`](../../scripts/run-launcher-stack.sh)、[`scripts/run-producer-playtest.sh`](../../scripts/run-producer-playtest.sh)、[`scripts/tests/worktree-harness-contract.test.sh`](../../scripts/tests/worktree-harness-contract.test.sh)、[`scripts/tests/worktree-harness-lifecycle.test.sh`](../../scripts/tests/worktree-harness-lifecycle.test.sh)、[`scripts/tests/worktree-harness-lifecycle-races.test.sh`](../../scripts/tests/worktree-harness-lifecycle-races.test.sh)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8842ad4c`
-- 剩余范围：在新增本地调试或回归 wrapper 时持续保持下沉注入契约，杜绝新增全局固定端口或 grep stdout 耦合
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`；环境：Hosted Linux CI `baseline` Shell 契约套件与本地双 worktree 并行隔离环境；验收范围：按 worktree 派生端口组/bundle/日志/node ID/浏览器会话、`state.json` 与 `session.meta` 原子发布、PID+PGID+leader 身份核验终止及共享 watchdog 超时保护（承接 `AC-4/9/10/11`）
+- 剩余范围：无（新增 wrapper 按下沉注入契约接入并受生命周期回归约束）
 
 <a id="req-scr-003"></a>
 ### REQ-SCR-003：本地开发态 Cargo Profile/sccache 包装与确定性发布构建隔离契约
@@ -171,10 +171,10 @@ Trace ID: O7-REQ-48e75118-36a3-4cdd-942a-7a6ff9cac485
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[本地开发态 Cargo 包装与确定性构建隔离](design.md#local-cargo-dev-isolation)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`scripts/cargo-dev.sh`](../../scripts/cargo-dev.sh)、[`scripts/cargo-dev-lib.sh`](../../scripts/cargo-dev-lib.sh)、[`scripts/tests/cargo-dev-lib.test.sh`](../../scripts/tests/cargo-dev-lib.test.sh)、[`scripts/tests/cargo-dev-sccache.test.sh`](../../scripts/tests/cargo-dev-sccache.test.sh)、[`scripts/tests/cargo-dev-worktree-isolation.test.sh`](../../scripts/tests/cargo-dev-worktree-isolation.test.sh)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8842ad4c`
-- 剩余范围：持续保持根 `AGENTS.md`、`testing-manual.md` 与脚本帮助信息三处编译环境变量规则同步
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`；环境：Hosted Linux CI `baseline` 脚本契约套件与本地多工作区开发编译环境；验收范围：Cargo 原生 per-worktree `target/` 隔离、本地开发 profile 与 `sccache` 自动包装、`CI=1`/`OASIS7_FORCE_RAW_CARGO=1` 原始 Cargo 回退及确定性 WASM/release 构建零污染边界（承接 `AC-23/23A/24/25/26`）
+- 剩余范围：无
 
 <a id="req-scr-004"></a>
 ### REQ-SCR-004：PR 评审线程显式回读工具与单次静默 CI 终态等待器契约
@@ -185,10 +185,10 @@ PR 协同辅助工具（`scripts/pr-review-threads.py` 与 `scripts/governance/w
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[PR 评审线程工具与单次静默 CI 等待器](design.md#pr-review-and-silent-ci-wait)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`scripts/pr-review-threads.py`](../../scripts/pr-review-threads.py)、[`scripts/governance/wait-pr-ci.py`](../../scripts/governance/wait-pr-ci.py)、[`scripts/tests/pr-review-threads.test.py`](../../scripts/tests/pr-review-threads.test.py)、[`scripts/governance/tests/wait-pr-ci.test.py`](../../scripts/governance/tests/wait-pr-ci.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8842ad4c`
-- 剩余范围：随 GitHub GraphQL/REST 分页或分支保护门禁演进持续维护完整快照校验与超时降级标识
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`；环境：Hosted Linux CI `baseline` / `workflow-governance` 单测与真实 GitHub PR 协同流水线；验收范围：评审线程只读完整分页查询与显式写后回读校验、`wait-pr-ci.py` 绑定指定 source HEAD 的静默等待、防标签空跑代签及 2048 字节结构化终态摘要预算（承接 `AC-18C/18D/18E`）
+- 剩余范围：无
 
 ### 资源清理接口
 
