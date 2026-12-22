@@ -306,10 +306,9 @@ fn header_machine_uses_weighted_power_and_rejects_unexecuted_values() {
     let proposal = machine
         .sign_proposal_intent(&intent, key(&keys, &local))
         .unwrap();
-    assert!(
-        machine
-            .receive_proposal(proposal.clone(), false, 1)
-            .is_err()
+    assert_tendermint_v3_err(
+        &machine.receive_proposal(proposal.clone(), false, 1),
+        "machine .receive_proposal(proposal.clone(), false, 1)",
     );
     assert!(machine.proposal_for_round(0).is_none());
     assert!(machine.locked().is_none());
@@ -395,30 +394,29 @@ fn header_journal_reserves_exact_decisions_and_nil_survives_replay() {
     let raw = serde_cbor::to_vec(&reserved).unwrap();
     let reopened: BftSigningJournalV3 = serde_cbor::from_slice(&raw).unwrap();
     assert_eq!(reopened.digest().unwrap(), reserved.digest().unwrap());
-    assert!(
-        verify_bft_signing_journal_transition_v3(
+    assert_tendermint_v3_err(
+        &verify_bft_signing_journal_transition_v3(
             &reopened,
             &timed,
             schedule.active_set(),
             &schedule,
-            TIMEOUTS
-        )
-        .is_err(),
-        "reservation cannot be erased after restart"
+            TIMEOUTS,
+        ),
+        "reservation cannot be erased after restart",
     );
     let mut conflict = reserved.clone();
     conflict.pending_vote_intent.as_mut().unwrap().value = BftVoteValueV3::Block {
         block_id: fixtures::h(99),
     };
-    assert!(
-        verify_bft_signing_journal_transition_v3(
+    assert_tendermint_v3_err(
+        &verify_bft_signing_journal_transition_v3(
             &reserved,
             &conflict,
             schedule.active_set(),
             &schedule,
-            TIMEOUTS
-        )
-        .is_err()
+            TIMEOUTS,
+        ),
+        "verify_bft_signing_journal_transition_v3( &reserved, &conflict, sched...",
     );
     let vote = intent.sign(schedule.active_set(), &keys[0].1).unwrap();
     let completed = complete_reserved_bft_vote_v3(
@@ -433,8 +431,9 @@ fn header_journal_reserves_exact_decisions_and_nil_survives_replay() {
     replay_bft_signing_journal_v3(&completed, schedule.active_set(), &schedule, TIMEOUTS).unwrap();
     let mut old = completed;
     old.schema_version = 2;
-    assert!(
-        replay_bft_signing_journal_v3(&old, schedule.active_set(), &schedule, TIMEOUTS).is_err()
+    assert_tendermint_v3_err(
+        &replay_bft_signing_journal_v3(&old, schedule.active_set(), &schedule, TIMEOUTS),
+        "replay_bft_signing_journal_v3(&old, schedule.active_set(), &schedule,...",
     );
 }
 
@@ -464,15 +463,15 @@ fn header_journal_proposal_and_commit_resume_original_public_decisions() {
         TIMEOUTS,
     )
     .unwrap();
-    assert!(
-        verify_bft_signing_journal_transition_v3(
+    assert_tendermint_v3_err(
+        &verify_bft_signing_journal_transition_v3(
             &reserved,
             &journal,
             schedule.active_set(),
             &schedule,
-            TIMEOUTS
-        )
-        .is_err()
+            TIMEOUTS,
+        ),
+        "verify_bft_signing_journal_transition_v3( &reserved, &journal, schedu...",
     );
     let proposal = machine.sign_proposal_intent(&intent, signer).unwrap();
     journal = complete_reserved_bft_proposal_v3(
@@ -613,16 +612,14 @@ fn current_proposal_effect_can_be_overtaken_by_authenticated_future_round_votes(
             "strict greater-than-one-third future power advances the round"
         );
     }
-    assert!(
-        machine
-            .vote_intent(
-                local.clone(),
-                old_intent.phase,
-                old_intent.value,
-                old_intent.round
-            )
-            .is_err(),
-        "the retired effect cannot be signed as though its round were current"
+    assert_tendermint_v3_err(
+        &machine.vote_intent(
+            local.clone(),
+            old_intent.phase,
+            old_intent.value,
+            old_intent.round,
+        ),
+        "the retired effect cannot be signed as though its round were current",
     );
     let current = machine.on_timeout(1_000, &local).unwrap();
     assert!(
@@ -662,7 +659,10 @@ fn paid_private_actions_follow_signed_proposal() {
         .unwrap();
     let mut forged = proposal.clone();
     forged.header.signature_hex = "00".repeat(64);
-    assert!(machine.receive_proposal(forged, true, 1).is_err());
+    assert_tendermint_v3_err(
+        &machine.receive_proposal(forged, true, 1),
+        "machine.receive_proposal(forged, true, 1)",
+    );
     let bound = || proposal.block.validate_binding().unwrap();
     ValidatedBftPrivatePayloadV3::verify_originals(bound(), &raw, &originals).unwrap();
     let verify = |wire: &oasis7_proto::memory_budget::ReservedValue<Vec<u8>>| {
@@ -726,4 +726,20 @@ fn paid_private_actions_follow_signed_proposal() {
     assert_eq!(paid.actions(), originals);
     drop(paid);
     assert_eq!(pool.used(), 0);
+}
+
+fn assert_tendermint_v3_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
