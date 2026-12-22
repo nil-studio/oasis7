@@ -332,6 +332,7 @@ def _build_declaration_anchor_lookup(doc_contents, records):
     anchor_map = {}
     doc_single_decl = {}
     decls_by_doc = {}
+    decl_lines_by_doc = {}
     for rec in records:
         if rec['role'] != 'declaration' or rec['id'] not in valid_declared:
             continue
@@ -339,6 +340,8 @@ def _build_declaration_anchor_lookup(doc_contents, records):
         if not dpath:
             continue
         decls_by_doc.setdefault(dpath, set()).add(rec['id'])
+        if rec.get('line'):
+            decl_lines_by_doc.setdefault(dpath, {}).setdefault(rec['line'], set()).add(rec['id'])
         if rec.get('anchor'):
             anchor_map.setdefault((dpath, rec['anchor'].lower()), set()).add(rec['id'])
     for dpath, tids in decls_by_doc.items():
@@ -346,20 +349,23 @@ def _build_declaration_anchor_lookup(doc_contents, records):
             doc_single_decl[dpath] = set(tids)
 
     # Propagate declared Trace IDs within a section hierarchy to child headings (e.g. #### AC-*)
-    # that do not declare a different Trace ID.
+    # that do not declare a different Trace ID, strictly from formal declaration records (never Trace refs).
     for dpath, text in doc_contents.items():
         if dpath not in decls_by_doc:
             continue
+        doc_decl_lines = decl_lines_by_doc.get(dpath, {})
         lines = clean_markdown(text)
         headings = []  # list of [level, set_of_anchors, set_of_trace_ids]
         counts = {}
         pending_anchors = []
-        for line in lines:
+        for idx, line in enumerate(lines, start=1):
             explicit_ids = [a.lower() for a in re.findall(r'<a\s+(?:name|id)=["\']([^"\']+)["\'][^>]*>', line, re.I)]
             if explicit_ids:
                 pending_anchors.extend(explicit_ids)
-                if headings:
-                    headings[-1][1].update(explicit_ids)
+                if headings and not re.match(r'^ {0,3}#{1,6}\s', line):
+                    # Do not attach a pre-heading `<a id="...">` anchor to the previous heading;
+                    # it belongs to the upcoming heading unless no heading follows.
+                    pass
             heading = re.match(r'^ {0,3}(#{1,6})\s+(.+?)\s*#*$', line)
             if heading:
                 level, title = len(heading[1]), heading[2]
@@ -382,13 +388,11 @@ def _build_declaration_anchor_lookup(doc_contents, records):
                     for anc in sec_anchors:
                         anchor_map.setdefault((dpath, anc), set()).update(inherited)
             else:
-                # If a formal Trace ID declaration appears inside the current heading block, attach it.
-                if headings and ('Trace' in line):
-                    for tid in ID_RE.findall(line):
-                        if tid in decls_by_doc[dpath]:
-                            headings[-1][2] = {tid}
-                            for anc in headings[-1][1]:
-                                anchor_map[(dpath, anc)] = {tid}
+                line_decl_ids = doc_decl_lines.get(idx)
+                if headings and line_decl_ids:
+                    headings[-1][2] = set(line_decl_ids)
+                    for anc in headings[-1][1]:
+                        anchor_map[(dpath, anc)] = set(line_decl_ids)
     return valid_declared, anchor_map, doc_single_decl
 
 

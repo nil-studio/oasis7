@@ -537,6 +537,18 @@ class ThreeTierGovernanceReportTests(unittest.TestCase):
             self.assertIn("[Tier-P2] [human/L4B evidence required]", rendered)
             self.assertIn("[STALE:mapped_code_changed_since_baseline]", rendered)
 
+            # Deleting the verified implementation file after baseline must still flag staleness.
+            subprocess.run(["git", "rm", "-q", "crates/oasis7_node/src/lib.rs"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "delete verified impl"], cwd=root, check=True)
+            rep_del = three_tier.build_three_tier_report(root)
+            vs_del = rep_del["verification_and_signoff"]
+            self.assertEqual(vs_del["verified_stale_cards_count"], 1)
+            self.assertEqual(
+                vs_del["verified_stale_cards"][0]["staleness_reason"],
+                "mapped_code_changed_since_baseline",
+            )
+            self.assertEqual(vs_del["verified_stale_cards"][0]["commits_since_baseline"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

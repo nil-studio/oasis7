@@ -293,6 +293,58 @@ def _extract_card_baseline_sha(baseline_field: str, evidence_field: str) -> str 
     return None
 
 
+def _normalize_historical_code_candidate(
+    raw: str, doc_rel: str, *, is_repo_relative: bool
+) -> str | None:
+    """Lexically normalize a code/test reference without requiring current working-tree existence."""
+    import posixpath
+    from urllib.parse import unquote, urlsplit
+
+    try:
+        parsed = urlsplit(raw)
+    except (ValueError, TypeError):
+        return None
+    if parsed.scheme or parsed.netloc or not parsed.path:
+        return None
+    raw_path = unquote(parsed.path).rstrip("/")
+    if not raw_path:
+        return None
+    if is_repo_relative:
+        if raw_path.startswith("/"):
+            return None
+        norm = posixpath.normpath(raw_path)
+    else:
+        if raw_path.startswith("/"):
+            return None
+        norm = posixpath.normpath(posixpath.join(posixpath.dirname(doc_rel), raw_path))
+    if norm in ("", ".", "..") or norm.startswith("../"):
+        return None
+    if norm.lower().endswith(".md"):
+        return None
+    if not (norm.startswith(("crates/", "tools/", "scripts/")) or norm in ("crates", "tools", "scripts")):
+        return None
+    return norm
+
+
+def _list_tree_paths_at_commit(repo_root: Path, commit_oid: str) -> set[str]:
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo_root), "ls-tree", "-r", "--name-only", "-z", commit_oid],
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    if proc.returncode != 0:
+        return set()
+    return {
+        raw.decode("utf-8", "surrogateescape")
+        for raw in proc.stdout.split(b"\0")
+        if raw
+    }
+
+
 def _resolve_git_commit_oid(repo_root: Path, rev: str) -> str | None:
     try:
         proc = subprocess.run(
@@ -421,6 +473,7 @@ def scan_verification_and_signoff(
                 )
             elif status == "已验证":
                 direct_code_paths: set[str] = set()
+                historical_candidates: set[str] = set()
                 for field_txt in (evidence_raw, baseline_raw):
                     if not field_txt:
                         continue
@@ -430,6 +483,11 @@ def scan_verification_and_signoff(
                         )
                         if resolved is not None:
                             direct_code_paths.add(resolved[0])
+                        hist_norm = _normalize_historical_code_candidate(
+                            lnk, rel, is_repo_relative=False
+                        )
+                        if hist_norm is not None:
+                            historical_candidates.add(hist_norm)
                     for m_bare in rt_module.BARE_REPO_CODE_RE.finditer(field_txt):
                         cand = m_bare.group(0).rstrip(".,;:`')]>")
                         resolved = rt_module._resolve_code_link_or_path(
@@ -437,14 +495,38 @@ def scan_verification_and_signoff(
                         )
                         if resolved is not None:
                             direct_code_paths.add(resolved[0])
+                        hist_norm = _normalize_historical_code_candidate(
+                            cand, rel, is_repo_relative=True
+                        )
+                        if hist_norm is not None:
+                            historical_candidates.add(hist_norm)
                 mapped_paths_set = set(direct_code_paths)
                 if trace_id:
                     mapped_paths_set.update(high_conf_paths_by_id.get(trace_id.lower(), set()))
+
+                resolved_oid = (
+                    _resolve_git_commit_oid(repo_root, baseline_sha)
+                    if (has_git_head and baseline_sha)
+                    else None
+                )
+                baseline_tree_paths = (
+                    _list_tree_paths_at_commit(repo_root, resolved_oid)
+                    if resolved_oid is not None
+                    else set()
+                )
+                for hcand in historical_candidates:
+                    if hcand in baseline_tree_paths or any(
+                        bp.startswith(hcand + "/") for bp in baseline_tree_paths
+                    ):
+                        mapped_paths_set.add(hcand)
+
                 if tracked_paths is not None:
+                    allowed_universe = tracked_paths | baseline_tree_paths
                     mapped_paths = sorted(
                         p
                         for p in mapped_paths_set
-                        if p in tracked_paths or any(tp.startswith(p + "/") for tp in tracked_paths)
+                        if p in allowed_universe
+                        or any(tp.startswith(p + "/") for tp in allowed_universe)
                     )
                 else:
                     mapped_paths = sorted(mapped_paths_set)
@@ -469,30 +551,28 @@ def scan_verification_and_signoff(
                                 "latest_commit": None,
                             }
                         )
-                    else:
-                        resolved_oid = _resolve_git_commit_oid(repo_root, baseline_sha)
-                        if resolved_oid is None:
+                    elif resolved_oid is None:
+                        stale_cards.append(
+                            {
+                                **verified_entry,
+                                "staleness_reason": "unresolvable_baseline_sha",
+                                "commits_since_baseline": None,
+                                "latest_commit": None,
+                            }
+                        )
+                    elif mapped_paths:
+                        n_commits, latest = _count_commits_touching_paths_since(
+                            repo_root, resolved_oid, mapped_paths
+                        )
+                        if n_commits > 0:
                             stale_cards.append(
                                 {
                                     **verified_entry,
-                                    "staleness_reason": "unresolvable_baseline_sha",
-                                    "commits_since_baseline": None,
-                                    "latest_commit": None,
+                                    "staleness_reason": "mapped_code_changed_since_baseline",
+                                    "commits_since_baseline": n_commits,
+                                    "latest_commit": latest,
                                 }
                             )
-                        elif mapped_paths:
-                            n_commits, latest = _count_commits_touching_paths_since(
-                                repo_root, resolved_oid, mapped_paths
-                            )
-                            if n_commits > 0:
-                                stale_cards.append(
-                                    {
-                                        **verified_entry,
-                                        "staleness_reason": "mapped_code_changed_since_baseline",
-                                        "commits_since_baseline": n_commits,
-                                        "latest_commit": latest,
-                                    }
-                                )
             current_card = {}
 
         for line_no, line in vis_lines:

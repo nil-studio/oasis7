@@ -809,5 +809,28 @@ class ReverseCodeEndpointTests(Base):
             with self.assertRaises(SystemExit):
                 self.invoke('reverse', '--document', 'doc/runtime/demo.design.md', '--include-doc-scoped')
 
+    def test_same_doc_trace_refs_do_not_overwrite_declaration_anchor_ownership(self):
+        id_parent = ID
+        id_child_req = THIRD
+        self.put(
+            'doc/product/demo/shared.prd.md',
+            f'<a id="sc-parent"></a>\n### SC-20\nTrace ID: {id_parent}\n\n'
+            f'<a id="sc-child"></a>\n### SC-21\nTrace ID: {id_child_req}\n'
+            f'Trace refs: {id_parent}\n'
+            f'<a id="ac-child"></a>\n#### AC-21\nChild acceptance.\n',
+        )
+        self.put('crates/oasis7_demo/tests/sc21.rs', '#[test]\nfn sc21() {}\n')
+        self.put(
+            'doc/runtime/sc21.design.md',
+            '# SC21 Design\n'
+            '| Upstream | Validation |\n'
+            '| --- | --- |\n'
+            '| [AC-21](../product/demo/shared.prd.md#ac-child) | [sc21](../../crates/oasis7_demo/tests/sc21.rs) |\n',
+        )
+        rc, out, err = self.invoke('reverse', '--code', 'crates/oasis7_demo/tests/sc21.rs')
+        self.assertEqual(rc, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload['ids'], [id_child_req])
+
 if __name__ == '__main__':
     unittest.main()
