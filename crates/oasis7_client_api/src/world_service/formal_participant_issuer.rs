@@ -155,3 +155,63 @@ pub fn verify_reply<Q: Serialize, T: Serialize>(
         &reply.signature_hex,
     )
 }
+
+/// Compact, double-checked receipt for the browser registration flow.
+/// A different signature domain prevents a legacy or unqualified lookup
+/// from becoming a formal terminal observation.
+pub const REGISTRATION_LOOKUP_PATH: &str = "/v1/world/formal-participant-lookup";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegistrationLookupV1 {
+    pub schema_version: u32,
+    pub publication: PublicationV1,
+    pub lookup: crate::world_service_wire::AuthenticatedLookup,
+    pub read: SignedReadRequest<crate::world_service::ReadWorldViewRequest>,
+}
+
+impl RegistrationLookupV1 {
+    pub fn verify(
+        &self,
+        world: &WorldIdentity,
+    ) -> Result<crate::world_service::RequestCorrelation, String> {
+        use crate::world_service::VIEW_PATH;
+        use crate::world_service_wire::WorldServicePayloadV1;
+        self.publication.validate()?;
+        self.lookup.request.validate().map_err(|e| e.to_string())?;
+        let read = &self.read.request;
+        read.validate_formal_shape().map_err(|e| e.to_string())?;
+        let WorldServicePayloadV1::GameParticipantRegister { owner, .. } = &self.lookup.original
+        else {
+            return Err("expected an original registration".into());
+        };
+        if self.schema_version != 1
+            || &read.world != world
+            || read.formal_anchor.as_ref() != Some(&self.publication.anchor)
+            || read.fixed_commit.is_some()
+            || read.min_commit.is_some()
+            || read.deadline_unix_ms.is_some()
+            || !read
+                .scope_id
+                .strip_prefix("agent:")
+                .is_some_and(|s| !s.trim().is_empty() && s.len() <= 256)
+            || self.read.subject_public_key != owner.subject_public_key
+        {
+            return Err("registration lookup audience mismatch".into());
+        }
+        verify_owner_signature_strict(
+            VIEW_PATH,
+            read,
+            &self.read.subject_public_key,
+            &self.read.signature_hex,
+        )?;
+        let correlation = crate::world_service_correlation::derive_correlation(
+            world.clone(),
+            &self.lookup.original,
+        )?;
+        if correlation.key != self.lookup.request.key {
+            return Err("registration lookup key mismatch".into());
+        }
+        Ok(correlation)
+    }
+}

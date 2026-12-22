@@ -345,3 +345,94 @@ impl QualifiedRead {
         Ok(q.seal.payload.observation)
     }
 }
+
+impl PolicyRead {
+    pub(super) fn publication(&self) -> Option<&PublicationV1> {
+        self.formal.as_ref().map(|read| &read.publication.payload)
+    }
+}
+
+impl IdentityService {
+    pub(super) fn formal_registration_lookup(
+        &mut self,
+        sid: Option<&str>,
+        account: &str,
+        payload: &Value,
+    ) -> Result<Value, StoreError> {
+        use formal_issuer::{REGISTRATION_LOOKUP_PATH, RegistrationLookupV1};
+        use oasis7_client_api::world_service::{
+            FormalReadProfileV1, IntentOutcome, IntentResponse,
+        };
+        let entry = self.participant_entry.as_ref().ok_or_else(unavailable)?;
+        let verifier = entry.formal_verifier.as_ref().ok_or_else(unavailable)?;
+        let q: RegistrationLookupV1 =
+            serde_json::from_value(payload.clone()).map_err(|_| reject("invalid_request"))?;
+        if serde_json::to_value(&q).map_err(|_| reject("invalid_request"))? != *payload {
+            return Err(reject("invalid_request"));
+        }
+        let WorldServicePayloadV1::GameParticipantRegister { owner, .. } = &q.lookup.original
+        else {
+            return Err(reject("participant_context_mismatch"));
+        };
+        self.check_participant_subject(&owner.request, account, entry)?;
+        let correlation = q
+            .verify(&entry.trust.world)
+            .map_err(|_| reject("invalid_request"))?;
+        let key = entry.publication_key()?;
+        let token = session_key(
+            &self.config.session_key,
+            sid.ok_or_else(|| reject("session_expired"))?,
+        );
+        let epoch = self.config.rp.identity_instance_epoch;
+        let start = Instant::now();
+        let current = |tx: &mut IdentityTransaction<'_>| {
+            if valid_session(tx, &token, epoch, super::super::now_ms())?
+                .0
+                .account_id
+                != account
+            {
+                return Err(reject("session_expired"));
+            }
+            if start.elapsed() >= READ_BUDGET
+                || tx
+                    .get::<PublicationV1>(&key)?
+                    .is_none_or(|row| row.value != q.publication)
+            {
+                return Err(unavailable());
+            }
+            Ok(())
+        };
+        // The browser can only name the cursor persisted by a qualified read.
+        // Never hold a transaction across either loopback call.
+        self.store.transaction(current)?;
+        let path = REGISTRATION_LOOKUP_PATH;
+        let primary: SignedServiceResponse<IntentResponse<Value>> = entry.post_formal(
+            &entry.trust.endpoint,
+            &entry.trust.service_public_key,
+            path,
+            &q,
+        )?;
+        let observation = &primary.payload;
+        observation
+            .validate(&correlation)
+            .map_err(|_| unavailable())?;
+        if observation.formal_profile != Some(FormalReadProfileV1::controlled())
+            || observation.execution_evidence_scope.is_some()
+            || observation.terminal_recovery_authority.is_some()
+            || !matches!(
+                observation.outcome,
+                IntentOutcome::Committed { .. } | IntentOutcome::Rejected { .. }
+            )
+        {
+            return Err(unavailable());
+        }
+        self.store.transaction(current)?;
+        let independent: SignedServiceResponse<IntentResponse<Value>> =
+            entry.post_formal(&verifier.endpoint, &verifier.service_public_key, path, &q)?;
+        if independent.payload != *observation {
+            return Err(unavailable());
+        }
+        self.store.transaction(current)?;
+        Ok(json!({"api_version":2,"ok":true,"world_response":primary}))
+    }
+}

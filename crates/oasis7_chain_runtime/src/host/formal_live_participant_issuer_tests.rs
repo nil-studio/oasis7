@@ -198,3 +198,92 @@ fn even_a_correctly_signed_false_vacancy_cannot_obtain_the_second_receipt() {
     stop_test_node(&primary.runtime);
     stop_test_node(&verifier.runtime);
 }
+
+#[test]
+fn registration_lookup_requires_both_the_binding_and_the_formal_business_proof() {
+    use oasis7_client_api::world_service::participant_discovery::formal_issuer::{
+        REGISTRATION_LOOKUP_PATH, RegistrationLookupV1,
+    };
+    use oasis7_client_api::world_service_wire::{
+        AuthenticatedLookup as Lookup, WorldServicePayloadV1 as Payload,
+    };
+    for bound in [false, true] {
+        let (world, trust, anchor) = governed(bound);
+        let (service, cut) = setup(world, trust, anchor);
+        let id = identity(cut.anchor());
+        let key = fixtures::h(72);
+        let r = GameParticipantRegisterV1 {
+            api_rev: 1,
+            client_operation_id: "register-existing".into(),
+            identity_namespace: namespace(1),
+            account_id: "account-existing".into(),
+            world_id: id.world_id.clone(),
+            genesis_digest: id.genesis_digest.clone(),
+            owner_public_key: fixtures::public(72),
+            owner_key_version: DecimalU64(1),
+        };
+        let grant = GameParticipantAdmissionV1 {
+            api_rev: 1,
+            business_digest: oasis7_world_service::participant::business_digest(&r).unwrap(),
+            identity_namespace: namespace(1),
+            account_id: r.account_id.clone(),
+            world_id: r.world_id.clone(),
+            genesis_digest: r.genesis_digest.clone(),
+            owner_public_key: r.owner_public_key.clone(),
+            branch_id: "main".into(),
+            reorg_epoch: DecimalU64(0),
+            policy_generation: DecimalU64(1),
+            valid_from_tick: DecimalU64(0),
+            valid_until_tick: DecimalU64(16),
+        };
+        let account = oasis7_world_service::participant::account_key(&r).unwrap();
+        let agent = cut
+            .world()
+            .capability_revocation_state()
+            .participants
+            .bindings
+            .get(&account)
+            .map(|b| b.agent_id.clone());
+        assert_eq!(agent.is_some(), bound);
+        let original = Payload::GameParticipantRegister {
+            owner: sign_read_request(GAME_PARTICIPANT_REGISTER_DOMAIN, r, &key).unwrap(),
+            admission: sign_read_request(
+                GAME_PARTICIPANT_ADMISSION_DOMAIN,
+                grant,
+                &fixtures::h(71),
+            )
+            .unwrap(),
+        };
+        let correlation =
+            oasis7_client_api::world_service_correlation::derive_correlation(id.clone(), &original)
+                .unwrap();
+        let mut read = read_request(cut.anchor(), &key, None).request;
+        read.scope_id = format!("agent:{}", agent.unwrap_or_else(|| "unbound".into()));
+        read.observation_nonce = Some(fixtures::h(44));
+        read.deadline_unix_ms = None;
+        let mut q = RegistrationLookupV1 {
+            schema_version: 1,
+            publication: PublicationV1 {
+                anchor: read.formal_anchor.clone().unwrap(),
+                checkpoint_digest: cut.anchor().checkpoint().digest().unwrap(),
+                authority_context: cut.anchor().authority().context_digest().unwrap(),
+            },
+            read: sign_read_request(VIEW_PATH, read, &key).unwrap(),
+            lookup: Lookup {
+                request: LookupIntentRequest {
+                    contract_version: 1,
+                    key: correlation.key.clone(),
+                },
+                original,
+            },
+        };
+        assert_eq!(q.verify(&id).unwrap(), correlation);
+        // A manually populated registry does not manufacture a committed
+        // business proof for the original. No fallback to a binding receipt.
+        assert_eq!(post(&service, REGISTRATION_LOOKUP_PATH, &q).status, 503);
+        q.lookup.request.key.request_id_or_nonce.push('x');
+        assert!(q.verify(&id).is_err());
+        assert_eq!(post(&service, REGISTRATION_LOOKUP_PATH, &q).status, 503);
+        stop_test_node(&service.runtime);
+    }
+}
