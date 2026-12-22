@@ -399,6 +399,18 @@ fn zero_revision_site_or_agent_location_authority_is_rejected_at_build_admission
 #[test]
 fn inactive_or_future_exact_anchor_blocks_build_without_resource_sink() {
     const CONSTRUCTION_POWER: i64 = 10;
+    let mut base_world = World::new();
+    register_builder(&mut base_world, "builder-a");
+    let builder_ledger = MaterialLedgerId::agent("builder-a");
+    base_world
+        .set_ledger_material_balance(builder_ledger.clone(), "steel_plate", 10)
+        .expect("seed build steel");
+    base_world
+        .set_ledger_material_balance(builder_ledger.clone(), "circuit_board", 2)
+        .expect("seed build circuits");
+    base_world
+        .set_agent_resource_balance("builder-a", ResourceKind::Electricity, CONSTRUCTION_POWER)
+        .expect("seed build power");
     for (label, active, time_offset, expected_note) in [
         (
             "anchor-gated",
@@ -408,20 +420,9 @@ fn inactive_or_future_exact_anchor_blocks_build_without_resource_sink() {
         ),
         ("future-anchor", true, 2_u64, "not yet effective"),
     ] {
-        let mut world = World::new();
-        register_builder(&mut world, "builder-a");
+        let mut world = base_world.clone();
         let factory_id = format!("factory.{label}");
         let spec = factory_spec(factory_id.as_str(), 1, 1, 1);
-        let builder_ledger = MaterialLedgerId::agent("builder-a");
-        world
-            .set_ledger_material_balance(builder_ledger.clone(), "steel_plate", 10)
-            .expect("seed build steel");
-        world
-            .set_ledger_material_balance(builder_ledger.clone(), "circuit_board", 2)
-            .expect("seed build circuits");
-        world
-            .set_agent_resource_balance("builder-a", ResourceKind::Electricity, CONSTRUCTION_POWER)
-            .expect("seed build power");
         install_factory_authority(
             &mut world,
             "builder-a",
@@ -692,32 +693,33 @@ fn factory_build_apply_rejects_mismatched_location_anchor_revision() {
 
 #[test]
 fn build_factory_requires_canonical_profile_capabilities() {
+    let mut base_world = World::new();
+    register_builder(&mut base_world, "builder-a");
+    let builder_ledger = MaterialLedgerId::agent("builder-a");
+    base_world
+        .set_ledger_material_balance(builder_ledger.clone(), "steel_plate", 10)
+        .expect("seed profile test steel");
+    base_world
+        .set_ledger_material_balance(builder_ledger.clone(), "circuit_board", 2)
+        .expect("seed profile test circuits");
+    base_world
+        .set_agent_resource_balance("builder-a", ResourceKind::Electricity, 10)
+        .expect("seed profile test power");
+    install_factory_authority(
+        &mut base_world,
+        "builder-a",
+        "site-1",
+        "factory.profile-gated",
+        10,
+    );
     for (label, mismatch) in [("tier", 0_u8), ("recipe_slots", 1_u8), ("tags", 2_u8)] {
-        let mut world = World::new();
-        register_builder(&mut world, "builder-a");
+        let mut world = base_world.clone();
         let mut spec = factory_spec("factory.profile-gated", 1, 1, 1);
         match mismatch {
             0 => spec.tier = 2,
             1 => spec.recipe_slots = 2,
             _ => spec.tags = vec!["forged".to_string()],
         }
-        let builder_ledger = MaterialLedgerId::agent("builder-a");
-        world
-            .set_ledger_material_balance(builder_ledger.clone(), "steel_plate", 10)
-            .expect("seed profile test steel");
-        world
-            .set_ledger_material_balance(builder_ledger.clone(), "circuit_board", 2)
-            .expect("seed profile test circuits");
-        world
-            .set_agent_resource_balance("builder-a", ResourceKind::Electricity, 10)
-            .expect("seed profile test power");
-        install_factory_authority(
-            &mut world,
-            "builder-a",
-            "site-1",
-            spec.factory_id.as_str(),
-            10,
-        );
         world.submit_action(Action::BuildFactory {
             builder_agent_id: "builder-a".to_string(),
             site_id: "site-1".to_string(),

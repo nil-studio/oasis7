@@ -53,13 +53,14 @@ fn quota() -> ValueIoBudget {
 
 #[test]
 fn replay_resource_writer_matches_hot_sequential_debits_and_treasury_saturation() {
+    let base_world = world();
     for event in [
         charge(4, 5, true),
         charge(10, 10, false),
         charge(0, 0, false),
     ] {
         let memory = oasis7_proto::memory_budget::MemoryBudget::new(8 << 20, 0).unwrap();
-        let mut candidate = world();
+        let mut candidate = base_world.clone();
         if event.compute_fee_amount == 0 && event.electricity_fee_amount == 0 {
             // Legacy DTOs may contain explicit zero/negative stock entries.
             let stock = &mut candidate
@@ -135,6 +136,7 @@ fn replay_resource_writer_replaces_empty_stock_without_accumulating_ledger_nodes
 fn replay_resource_writer_keeps_original_errors_and_never_installs_partial_debits() {
     let mut absent = charge(0, 0, false);
     absent.payer_agent_id = "missing".repeat(16_384);
+    let base_world = world();
     for event in [
         charge(-1, -2, false),
         charge(2, 11, false),
@@ -142,7 +144,7 @@ fn replay_resource_writer_keeps_original_errors_and_never_installs_partial_debit
         absent,
     ] {
         let memory = oasis7_proto::memory_budget::MemoryBudget::new(8 << 20, 0).unwrap();
-        let mut candidate = world();
+        let mut candidate = base_world.clone();
         let mut hot = candidate.clone();
         let expected = hot
             .apply_module_runtime_charge_event(&event, 12)

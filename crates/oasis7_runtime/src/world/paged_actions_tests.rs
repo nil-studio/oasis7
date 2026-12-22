@@ -188,7 +188,11 @@ pub(in crate::world) fn owner_world(owner: &PagedActionWorld<Pages>) -> &World {
 }
 
 pub(in crate::world) fn bootstrap(world: World, p: &Pages) -> PagedActionWorld<Pages> {
-    bootstrap_with_roots(world, p, &RootSetV1::empty("owner".into(), [9; 32]).unwrap())
+    bootstrap_with_roots(
+        world,
+        p,
+        &RootSetV1::empty("owner".into(), [9; 32]).unwrap(),
+    )
 }
 
 pub(in crate::world) fn bootstrap_with_roots(
@@ -246,8 +250,17 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
     drop(owner);
 
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!("o7-root-image-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-    let mut output = fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path).unwrap();
+    let path = std::env::temp_dir().join(format!(
+        "o7-root-image-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut output = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .unwrap();
     let allowance = || CheckpointNamespacePrefixWork {
         root_visits_remaining: 100_000,
         root_bytes_remaining: 16 << 20,
@@ -260,7 +273,9 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
         max_logical_value_bytes: 1 << 20,
         output_bytes_remaining: 16 << 20,
     };
-    let image = retained.export_checkpoint_namespace_prefix(&mut output, &memory, &mut allowance(), || false).unwrap();
+    let image = retained
+        .export_checkpoint_namespace_prefix(&mut output, &memory, &mut allowance(), || false)
+        .unwrap();
     let mut bytes = Vec::new();
     output.read_to_end(&mut bytes).unwrap();
     assert_eq!(image.byte_len, bytes.len() as u64);
@@ -268,7 +283,10 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
     assert_eq!(&bytes[..8], b"O7NP\x01\0\0\0");
     let length = u32::from_be_bytes(bytes[8..12].try_into().unwrap()) as usize;
     let canonical = &bytes[12..12 + length];
-    assert_eq!(RootSetV1::from_canonical_bytes(canonical).unwrap(), *retained.roots());
+    assert_eq!(
+        RootSetV1::from_canonical_bytes(canonical).unwrap(),
+        *retained.roots()
+    );
     assert_eq!(image.root_set_digest, blake3::hash(canonical));
 
     let mut remaining = &bytes[12 + length..];
@@ -300,19 +318,21 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
     let store = LocalCasStore::new(cas_path.clone());
     let epoch = retained.roots().height;
     let world_id = &retained.roots().world_id;
-    let cid = store.stage_checkpoint_file(
-        "archive",
-        "namespace",
-        &mut output,
-        CheckpointExport {
-            world_id,
-            epoch,
-            byte_len: image.byte_len,
-            blake3: image.blake3,
-            max_chunks: 4,
-        },
-        &memory,
-    ).unwrap();
+    let cid = store
+        .stage_checkpoint_file(
+            "archive",
+            "namespace",
+            &mut output,
+            CheckpointExport {
+                world_id,
+                epoch,
+                byte_len: image.byte_len,
+                blake3: image.blake3,
+                max_chunks: 4,
+            },
+            &memory,
+        )
+        .unwrap();
     store.prune_orphan_blobs().unwrap();
     let store = LocalCasStore::new(cas_path.clone());
     let selected = || ArchivedNamespaceCheckpoint {
@@ -335,15 +355,29 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
         .unwrap();
     let mut restored = self::pages(&memory);
     let mut physical_bytes = 0;
-    assert!(restore_archived_checkpoint_namespace(
-        &store, selected(), &mut restored_file, &mut restored, &mut physical_bytes, &mut ctx,
-    ).is_err());
+    assert_paged_actions_err(
+        &restore_archived_checkpoint_namespace(
+            &store,
+            selected(),
+            &mut restored_file,
+            &mut restored,
+            &mut physical_bytes,
+            &mut ctx,
+        ),
+        "restore_archived_checkpoint_namespace( &store, selected(), &mut resto...",
+    );
     assert_eq!(restored_file.metadata().unwrap().len(), 0);
     assert!(restored.nodes.lock().unwrap().is_empty());
     physical_bytes = 16 << 20;
     let roots = restore_archived_checkpoint_namespace(
-        &store, selected(), &mut restored_file, &mut restored, &mut physical_bytes, &mut ctx,
-    ).unwrap();
+        &store,
+        selected(),
+        &mut restored_file,
+        &mut restored,
+        &mut physical_bytes,
+        &mut ctx,
+    )
+    .unwrap();
     assert_eq!(&*roots, retained.roots());
     let restored_nodes = restored.nodes.lock().unwrap();
     assert_eq!(
@@ -374,7 +408,8 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
         &mut denied_roots,
         &mut physical_bytes,
         &mut ctx,
-    ).unwrap_err();
+    )
+    .unwrap_err();
     assert!(matches!(
         error,
         oasis7_proto::world_error::WorldError::Io(message)
@@ -392,7 +427,10 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
     let error = wrong_image
         .restore_pages(&mut output, &mut provisional, &memory, &mut |_, _| Ok(()))
         .unwrap_err();
-    assert_eq!(error.to_string(), "checkpoint namespace image digest or trailing bytes");
+    assert_eq!(
+        error.to_string(),
+        "checkpoint namespace image digest or trailing bytes"
+    );
     assert!(!provisional.nodes.lock().unwrap().is_empty());
     drop(provisional);
 
@@ -417,12 +455,23 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
     output.set_len(0).unwrap();
     let mut short = allowance();
     short.output_bytes_remaining = image.byte_len - 1;
-    assert!(retained.export_checkpoint_namespace_prefix(&mut output, &memory, &mut short, || false).is_err());
+    assert_paged_actions_err(
+        &retained.export_checkpoint_namespace_prefix(&mut output, &memory, &mut short, || false),
+        "retained.export_checkpoint_namespace_prefix(&mut output, &memory, &mu...",
+    );
     assert_eq!(output.metadata().unwrap().len(), 0);
     assert_eq!(output.stream_position().unwrap(), 0);
 
     let removed = pages.nodes.lock().unwrap().remove(&value_id).unwrap();
-    assert!(retained.export_checkpoint_namespace_prefix(&mut output, &memory, &mut allowance(), || false).is_err());
+    assert_paged_actions_err(
+        &retained.export_checkpoint_namespace_prefix(
+            &mut output,
+            &memory,
+            &mut allowance(),
+            || false,
+        ),
+        "retained.export_checkpoint_namespace_prefix(&mut output, &memory, &mu...",
+    );
     assert_eq!(output.metadata().unwrap().len(), 0);
     pages.nodes.lock().unwrap().insert(value_id, removed);
     drop(output);
@@ -585,21 +634,21 @@ fn invalid_recipe_prepare_is_atomic_and_exact_seal_witness_rejects_another_trans
     let mut q = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 10000, no_stop).unwrap();
     let (_, o) = recipe();
-    assert!(
-        cold.prepare(
+    assert_paged_actions_err(
+        &cold.prepare(
             &mut tx,
             &mut p.clone(),
             &mut ctx,
             vec![
                 PagedActionRequest::Submit(action("prefix")),
-                PagedActionRequest::Recipe(action("mismatch"), o)
+                PagedActionRequest::Recipe(action("mismatch"), o),
             ],
-            1 << 20
-        )
-        .is_err()
+            1 << 20,
+        ),
+        "cold.prepare( &mut tx, &mut p.clone(), &mut ctx, vec![ PagedActionReq...",
     );
     let g = tx.guard();
-    assert!(tx.seal(&g, &fence, 0).is_err());
+    assert_paged_actions_err(&tx.seal(&g, &fence, 0), "tx.seal(&g, &fence, 0)");
     drop(ctx);
     assert_eq!(snapshot(&cold, &p), before);
     let mut tx =
@@ -618,10 +667,9 @@ fn invalid_recipe_prepare_is_atomic_and_exact_seal_witness_rejects_another_trans
     let other = ExecutionTransaction::begin(parent(roots), [8; 32], &p, &memory, limits()).unwrap();
     let g = other.guard();
     let sealed = other.seal_with_binding(&g, &fence, 0).unwrap();
-    assert!(
-        prepared
-            .qualify(sealed.binding(), &sealed.transition().record.after)
-            .is_err()
+    assert_paged_actions_err(
+        &prepared.qualify(sealed.binding(), &sealed.transition().record.after),
+        "prepared .qualify(sealed.binding(), &sealed.transition().record.after)",
     );
     assert_eq!(snapshot(&cold, &p), before);
 }
@@ -654,15 +702,15 @@ fn bootstrap_failure_returns_original_world_and_foreign_context_never_reads_sour
     let mut tx =
         ExecutionTransaction::begin(parent(cold.roots().clone()), [8; 32], &p, &memory, limits())
             .unwrap();
-    assert!(
-        cold.prepare(
+    assert_paged_actions_err(
+        &cold.prepare(
             &mut tx,
             &mut p.clone(),
             &mut ctx,
             vec![PagedActionRequest::Submit(action("reject"))],
-            1 << 20
-        )
-        .is_err()
+            1 << 20,
+        ),
+        "cold.prepare( &mut tx, &mut p.clone(), &mut ctx, vec![PagedActionRequ...",
     );
     assert_eq!(p.reads.load(Ordering::SeqCst), n);
 }
@@ -739,9 +787,17 @@ fn effects_bootstrap_keeps_the_same_world_and_failure_returns_all_hot_originals(
     assert_eq!(std::ptr::from_ref(&*owner.state().world), address);
     assert!(owner.state().world.pending_effects.is_empty());
     assert!(owner.state().world.inflight_effects.is_empty());
-    assert!(owner.state().world.capability_effect_receipt_links.is_empty());
+    assert!(
+        owner
+            .state()
+            .world
+            .capability_effect_receipt_links
+            .is_empty()
+    );
     assert_eq!(
-        owner.state().roots
+        owner
+            .state()
+            .roots
             .state_root(oasis7_formal_protocol::incremental_state::StateNamespaceV1::Scheduler),
         roots.state_root(oasis7_formal_protocol::incremental_state::StateNamespaceV1::Scheduler)
     );
@@ -768,8 +824,7 @@ fn effects_profile_rejects_a_real_attached_zero_archive_reader_before_io_or_fees
     let mut world = World::new();
     world.initialize_empty_formal_history().unwrap();
     let bytes = serde_cbor::to_vec(&world.snapshot()).unwrap();
-    let parent =
-        crate::world::formal_parent_test_support::verified_parent_for_snapshot(&bytes);
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&bytes);
     let reads = Arc::new(AtomicUsize::new(0));
     world
         .attach_verified_formal_history(parent, Arc::new(Spy(Arc::clone(&reads))))
@@ -816,15 +871,24 @@ fn owner_state_fee_outlives_the_world_source_and_box_storage() {
     }
     impl MerkleNodeReader for Probe {
         type Node = Node;
-        fn allocation_budget(&self) -> Option<&MemoryBudget> { Some(&self.pages.memory) }
-        fn allocation_class(&self) -> Option<MemoryClass> { Some(MemoryClass::Ordinary) }
+        fn allocation_budget(&self) -> Option<&MemoryBudget> {
+            Some(&self.pages.memory)
+        }
+        fn allocation_class(&self) -> Option<MemoryClass> {
+            Some(MemoryClass::Ordinary)
+        }
         fn read_node(&self, id: &str, maximum: usize) -> Result<Option<Node>, String> {
             MerkleNodeReader::read_node(&self.pages, id, maximum)
         }
     }
     impl ValueNodeReader for Probe {
-        fn read_node(&self, id: &[u8;32], maximum: usize, memory: &MemoryBudget, class: MemoryClass)
-            -> Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
+        fn read_node(
+            &self,
+            id: &[u8; 32],
+            maximum: usize,
+            memory: &MemoryBudget,
+            class: MemoryClass,
+        ) -> Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
             ValueNodeReader::read_node(&self.pages, id, maximum, memory, class)
         }
     }
@@ -832,22 +896,36 @@ fn owner_state_fee_outlives_the_world_source_and_box_storage() {
         fn drop(&mut self) {
             // This runs inside State's field destruction, before State's Box
             // storage is freed. Its complete charge must still be held.
-            assert_eq!(self.pages.memory.used() - source_page_charge(&self.pages),
-                self.expected.load(Ordering::SeqCst));
+            assert_eq!(
+                self.pages.memory.used() - source_page_charge(&self.pages),
+                self.expected.load(Ordering::SeqCst)
+            );
             self.observed.fetch_add(1, Ordering::SeqCst);
         }
     }
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let p = pages(&memory);
-    let expected = Arc::new(AtomicUsize::new(std::mem::size_of::<PagedActionWorld<Probe>>()
-        + std::mem::size_of::<PagedOwnerState<Probe>>()));
+    let expected = Arc::new(AtomicUsize::new(
+        std::mem::size_of::<PagedActionWorld<Probe>>()
+            + std::mem::size_of::<PagedOwnerState<Probe>>(),
+    ));
     let observed = Arc::new(AtomicUsize::new(0));
-    let source = Arc::new(Probe { pages: p.clone(), expected, observed: observed.clone() });
+    let source = Arc::new(Probe {
+        pages: p.clone(),
+        expected,
+        observed: observed.clone(),
+    });
     let mut q = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
-    let owner = PagedActionWorld::bootstrap(Box::default(),
-        &RootSetV1::empty("owner-drop-probe".into(), [9;32]).unwrap(),
-        source.clone(), &mut p.clone(), &mut ctx).map_err(|(_, error)| error).unwrap();
+    let owner = PagedActionWorld::bootstrap(
+        Box::default(),
+        &RootSetV1::empty("owner-drop-probe".into(), [9; 32]).unwrap(),
+        source.clone(),
+        &mut p.clone(),
+        &mut ctx,
+    )
+    .map_err(|(_, error)| error)
+    .unwrap();
     drop(source);
     drop(ctx);
     assert_eq!(observed.load(Ordering::SeqCst), 0);
@@ -856,4 +934,20 @@ fn owner_state_fee_outlives_the_world_source_and_box_storage() {
     assert_eq!(memory.used(), source_page_charge(&p));
     drop(p);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_paged_actions_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

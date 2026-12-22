@@ -42,9 +42,9 @@ fn pending_bootstrap_rejects_changed_world_branch_epoch_hash_and_reorg() {
             4 => changed.reorg_epoch = 1,
             _ => changed.finality_status = "verified".into(),
         }
-        assert!(
-            validate_native_task_base_authority(&world, &changed).is_err(),
-            "field {field}"
+        assert_cognition_bootstrap_err(
+            &validate_native_task_base_authority(&world, &changed),
+            format!("field {field}"),
         );
     }
 }
@@ -99,7 +99,10 @@ fn pending_bootstrap_still_rejects_retained_reorg_contradictions() {
             .bind_cognition_runtime("bootstrap-epoch-world", "main", 0, None, "pending", 0)
             .unwrap();
         let base = world.current_cognition_base_binding().unwrap();
-        assert!(validate_native_task_base_authority(&world, &base).is_err());
+        assert_cognition_bootstrap_err(
+            &validate_native_task_base_authority(&world, &base),
+            "validate_native_task_base_authority(&world, &base)",
+        );
     }
 }
 
@@ -123,7 +126,10 @@ fn pending_bootstrap_does_not_override_real_capability_authority() {
             .is_empty()
     );
     let base = world.current_cognition_base_binding().unwrap();
-    assert!(validate_native_task_base_authority(&world, &base).is_err());
+    assert_cognition_bootstrap_err(
+        &validate_native_task_base_authority(&world, &base),
+        "validate_native_task_base_authority(&world, &base)",
+    );
 }
 
 #[test]
@@ -167,17 +173,22 @@ fn pending_bootstrap_is_fenced_during_real_reorg_and_requires_explicit_rebind() 
     let old = world.current_cognition_base_binding().unwrap();
     world.invalidate_cognition_for_reorg(1).unwrap();
     assert_eq!(world.cognition()["reorg_invalidation_epoch"], 1);
-    assert!(validate_native_task_base_authority(&world, &old).is_err());
-    assert!(
-        world
-            .bind_cognition_runtime("bootstrap-epoch-world", "main", 0, None, "pending", 0)
-            .is_err()
+    assert_cognition_bootstrap_err(
+        &validate_native_task_base_authority(&world, &old),
+        "validate_native_task_base_authority(&world, &old)",
+    );
+    assert_cognition_bootstrap_err(
+        &world.bind_cognition_runtime("bootstrap-epoch-world", "main", 0, None, "pending", 0),
+        "world .bind_cognition_runtime(\"bootstrap-epoch-world\", \"main\", 0,...",
     );
     assert_eq!(world.cognition()["reorg_invalidation_epoch"], 1);
     world
         .bind_cognition_runtime("bootstrap-epoch-world", "main", 0, None, "pending", 1)
         .unwrap();
-    assert!(validate_native_task_base_authority(&world, &old).is_err());
+    assert_cognition_bootstrap_err(
+        &validate_native_task_base_authority(&world, &old),
+        "validate_native_task_base_authority(&world, &old)",
+    );
     let current = world.current_cognition_base_binding().unwrap();
     assert!(validate_native_task_base_authority(&world, &current).is_ok());
     // With no pending invalidation the same tuple remains an idempotent bind.
@@ -186,13 +197,28 @@ fn pending_bootstrap_is_fenced_during_real_reorg_and_requires_explicit_rebind() 
         .unwrap();
     let mut unbound = scheduled(World::new());
     unbound.invalidate_cognition_for_reorg(1).unwrap();
-    assert!(
-        unbound
-            .bind_cognition_runtime("bootstrap-epoch-world", "main", 0, None, "pending", 0)
-            .is_err()
+    assert_cognition_bootstrap_err(
+        &unbound.bind_cognition_runtime("bootstrap-epoch-world", "main", 0, None, "pending", 0),
+        "unbound .bind_cognition_runtime(\"bootstrap-epoch-world\", \"main\", ...",
     );
     assert_eq!(unbound.cognition()["reorg_invalidation_epoch"], 1);
     unbound
         .bind_cognition_runtime("bootstrap-epoch-world", "main", 0, None, "pending", 1)
         .unwrap();
+}
+
+fn assert_cognition_bootstrap_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

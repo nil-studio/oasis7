@@ -85,9 +85,10 @@ fn assert_injected(error: &WorldError) {
 
 #[test]
 fn every_raw_proposal_status_event_post_prepare_failure_preserves_world() {
+    let base_world = World::new();
     for case in ["approved", "queued", "applied"] {
         let id = 100;
-        let mut world = World::new();
+        let mut world = base_world.clone();
         let status = if case == "approved" {
             ProposalStatus::Shadowed {
                 manifest_hash: "shadow-hash".into(),
@@ -120,12 +121,13 @@ fn every_raw_proposal_status_event_post_prepare_failure_preserves_world() {
 
 #[test]
 fn missing_proposal_errors_are_exact_and_nonmutating() {
+    let base_world = World::new();
     for event in [
         approved_event(404, ProposalDecision::Approve),
         queued_event(404, "missing", 1, 2),
         applied_event(404, None),
     ] {
-        let mut world = World::new();
+        let mut world = base_world.clone();
         let before = world.clone();
         let root_before = world.current_state_root_hash().expect("state root before");
         let error = world
@@ -142,7 +144,8 @@ fn missing_proposal_errors_are_exact_and_nonmutating() {
 #[test]
 fn approved_accept_requires_shadow_but_reject_clears_any_timeline() {
     let id = 101;
-    let mut invalid = World::new();
+    let base_world = World::new();
+    let mut invalid = base_world.clone();
     invalid
         .proposals
         .insert(id, proposal(id, ProposalStatus::Proposed));
@@ -166,7 +169,7 @@ fn approved_accept_requires_shadow_but_reject_clears_any_timeline() {
     ));
     assert_world_unchanged(&invalid, &before, &root_before);
 
-    let mut rejecting = World::new();
+    let mut rejecting = base_world;
     let mut seeded = proposal(
         id,
         ProposalStatus::Applied {
@@ -230,8 +233,9 @@ fn queued_error_priority_is_status_then_hash_then_timeline() {
             "timeline",
         ),
     ];
+    let base_world = World::new();
     for (status, event, expected) in cases {
-        let mut world = World::new();
+        let mut world = base_world.clone();
         world.proposals.insert(id, proposal(id, status));
         let before = world.clone();
         let root_before = world.current_state_root_hash().expect("state root before");

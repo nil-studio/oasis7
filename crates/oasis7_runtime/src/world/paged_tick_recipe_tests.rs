@@ -671,9 +671,10 @@ fn assert_recipe_prefix(quantity: i64, accepted: usize, policy_first: bool) {
 
 #[test]
 fn recipe_projection_refunds_path_storage_when_quote_reservation_fails() {
+    let base_source = fixture();
     let bytes = size_of::<(&str, &i64)>() + size_of::<(&str, &crate::MaterialMarketQuote)>();
     for available in [bytes, bytes - 1] {
-        let mut source = fixture();
+        let mut source = base_source.clone();
         source.state.material_ledgers.insert(
             MaterialLedgerId::site("input"),
             BTreeMap::from([("ore".into(), 4)]),
@@ -716,6 +717,7 @@ fn recipe_projection_refunds_path_storage_when_quote_reservation_fails() {
 #[test]
 fn native_production_followup_matches_hot_before_installing_the_recipe() {
     use crate::world::paged_actions::tests::no_stop;
+    let base_source = fixture();
     for (stock, power, active, status) in [
         (4, 3, 0, FactoryProductionStatus::Paused),
         (4, 3, 0, FactoryProductionStatus::Blocked),
@@ -724,7 +726,7 @@ fn native_production_followup_matches_hot_before_installing_the_recipe() {
         (0, 1, 0, FactoryProductionStatus::Idle),
         (0, 1, 1, FactoryProductionStatus::Running),
     ] {
-        let mut source = fixture();
+        let mut source = base_source.clone();
         let prior = &mut source.state.factories.get_mut(FACTORY).unwrap().production;
         prior.status = status;
         prior.active_jobs = active;
@@ -858,8 +860,9 @@ fn native_production_followup_matches_hot_before_installing_the_recipe() {
 #[test]
 fn paid_resume_distinguishes_rejected_blocked_pause_from_accepted_idle_pause() {
     use crate::world::paged_actions::tests::no_stop;
+    let base_source = fixture();
     for (block, pause) in [(true, false), (true, true), (false, true)] {
-        let mut source = fixture();
+        let mut source = base_source.clone();
         source.state.material_ledgers.insert(
             MaterialLedgerId::site("input"),
             BTreeMap::from([("ore".into(), 4)]),
