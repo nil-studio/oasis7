@@ -374,7 +374,7 @@
           "crates/oasis7_node_network/Cargo.toml",
           "default"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve default = [\"libp2p\"] contract when extracting L2 oasis7_node_network from oasis7_node (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
@@ -387,7 +387,7 @@
           "crates/oasis7_node_network/Cargo.toml",
           "libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve optional libp2p transport feature contract when extracting L2 oasis7_node_network from oasis7_node (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
@@ -1573,20 +1573,6 @@
           "oasis7_node",
           "crates/oasis7_node/Cargo.toml",
           "libp2p",
-          "dep:libp2p"
-        ],
-        "state": "active",
-        "reason": "Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_node",
-          "crates/oasis7_node/Cargo.toml",
-          "libp2p",
           "oasis7_net/libp2p"
         ],
         "state": "active",
@@ -1603,7 +1589,7 @@
           "libp2p",
           "oasis7_node_network/libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward oasis7_node_network/libp2p from oasis7_node/libp2p after extracting L2 oasis7_node_network (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
@@ -1617,7 +1603,7 @@
           "default",
           "libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve default = [\"libp2p\"] token when extracting L2 oasis7_node_network from oasis7_node (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
@@ -1631,7 +1617,7 @@
           "libp2p",
           "dep:libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Move direct optional libp2p dependency into L2 oasis7_node_network (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
@@ -1645,7 +1631,7 @@
           "libp2p",
           "oasis7_net/libp2p"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Forward oasis7_net/libp2p from L2 oasis7_node_network (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
@@ -2826,7 +2812,7 @@
           "<unconditional>",
           "oasis7_node_network"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve default-features = false on oasis7_node -> oasis7_node_network so --no-default-features disables libp2p (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
@@ -2843,7 +2829,7 @@
           "<unconditional>",
           "oasis7_net"
         ],
-        "state": "pending",
+        "state": "active",
         "reason": "Preserve default-features = false on oasis7_net in L2 oasis7_node_network (#10557).",
         "owner_role": "repository_health_engineer",
         "issue": 10557,
@@ -3901,6 +3887,9 @@
           "name": "oasis7_node"
         },
         {
+          "name": "oasis7_node_network"
+        },
+        {
           "name": "oasis7_node_replication"
         },
         {
@@ -4474,6 +4463,9 @@
           "name": "oasis7_node"
         },
         {
+          "name": "oasis7_node_network"
+        },
+        {
           "name": "oasis7_node_replication"
         },
         {
@@ -4652,6 +4644,9 @@
         },
         {
           "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
         },
         {
           "name": "oasis7_node_replication"
@@ -4913,6 +4908,9 @@
         },
         {
           "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
         },
         {
           "name": "oasis7_node_replication"
@@ -5192,6 +5190,9 @@
         },
         {
           "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
         },
         {
           "name": "oasis7_node_replication"
@@ -5640,6 +5641,9 @@
           "name": "oasis7_node"
         },
         {
+          "name": "oasis7_node_network"
+        },
+        {
           "name": "oasis7_node_replication"
         },
         {
@@ -5871,6 +5875,9 @@
         },
         {
           "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
         },
         {
           "name": "oasis7_node_replication"
@@ -6213,6 +6220,9 @@
           "name": "oasis7_node"
         },
         {
+          "name": "oasis7_node_network"
+        },
+        {
           "name": "oasis7_node_replication"
         },
         {
@@ -6311,6 +6321,9 @@
         },
         {
           "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
         },
         {
           "name": "oasis7_node_replication"
@@ -6849,6 +6862,11 @@
           "version": "0.1.0"
         },
         {
+          "name": "oasis7_node_network",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
           "name": "oasis7_node_replication",
           "source": null,
           "version": "0.1.0"
@@ -6975,6 +6993,11 @@
       "roots": [
         {
           "name": "oasis7_node",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_node_network",
           "source": null,
           "version": "0.1.0"
         },
@@ -7290,7 +7313,7 @@
       "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#module-error-boundary",
       "owner": "node/net owner & engineering",
       "level": "error",
-      "file": "crates/oasis7_node/src/network_error_classification.rs",
+      "file": "crates/oasis7_node_network/src/network_error_classification.rs",
       "function_prefixes": [
         "replication_network_error_is_"
       ],
@@ -7320,7 +7343,7 @@
       ],
       "allowed_entries": [
         "replication_network_failure (single typed+legacy fact extractor)",
-        "crates/oasis7_node/src/network_error_legacy.rs (explicit bounded legacy adapter)",
+        "crates/oasis7_node_network/src/network_error_legacy.rs (explicit bounded legacy adapter)",
         "persisted_network_reason (explicit diagnostic persistence boundary)"
       ],
       "exceptions": []
