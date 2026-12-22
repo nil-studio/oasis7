@@ -3,8 +3,8 @@ use super::{
     RemoteWorldServiceClient, SubmitIntentRequest, WorldServicePayloadV1, cli_support,
     original_commit_from_lookup,
 };
-use oasis7_world_service::client::{WorldServiceClientConfig, WorldServiceClientError};
 use oasis7_client_api::world_service::CommitRef;
+use oasis7_world_service::client::{WorldServiceClientConfig, WorldServiceClientError};
 use std::{
     thread,
     time::{Duration, Instant},
@@ -46,9 +46,7 @@ impl LookupFailure {
             WorldServiceClientError::Rejected {
                 status: 503,
                 message,
-            } if message.starts_with("HistoryUnavailable:") => {
-                Self::HistoryUnavailable
-            }
+            } if message.starts_with("HistoryUnavailable:") => Self::HistoryUnavailable,
             WorldServiceClientError::Rejected { status: 503, .. } => Self::Other503,
             WorldServiceClientError::Rejected { .. } => Self::OtherRejected,
             WorldServiceClientError::Transport(_) => Self::Transport,

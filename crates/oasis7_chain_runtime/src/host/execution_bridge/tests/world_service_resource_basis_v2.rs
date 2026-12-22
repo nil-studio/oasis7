@@ -1,13 +1,13 @@
 //! Actual signed World component, not custody MFA/prepayment or production acceptance.
 use super::*;
+use crate::world_service_api::private_goal::resource_component::adapter as quote_adapter;
+use oasis7_agent_api::game::*;
+use oasis7_client_api::world_service::resource_basis as wire;
 use oasis7_world_service::{
     private_goal_prepare::sign_goal_prepare, private_goal_read::publication,
     private_goal_store::PrivateGoalStore,
 };
-use oasis7_agent_api::game::*;
-use oasis7_client_api::world_service::resource_basis as wire;
 use std::sync::{Arc, Mutex};
-use crate::world_service_api::private_goal::resource_component::adapter as quote_adapter;
 fn preload(world: &mut oasis7_runtime::World) {
     use oasis7_runtime as r;
     world

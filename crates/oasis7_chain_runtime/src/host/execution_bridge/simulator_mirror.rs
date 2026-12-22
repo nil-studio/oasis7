@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
 use oasis7_runtime::ChainResourceDerivationContext;
+use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
 
 pub(crate) fn simulator_world_dir_from_execution_world_dir(world_dir: &Path) -> std::path::PathBuf {
     match world_dir.file_name().and_then(|name| name.to_str()) {

@@ -1,10 +1,10 @@
-use oasis7_runtime_host::gameplay_service as gameplay;
 use super::{
     execution_bridge::world_service_read::{self, PinnedWorld},
     feedback_submit_api::FeedbackSubmitSigner,
 };
-use oasis7_world_service::*;
 use oasis7_node::NodeRuntime;
+use oasis7_runtime_host::gameplay_service as gameplay;
+use oasis7_world_service::*;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
@@ -145,7 +145,8 @@ impl Service<'_> {
             }
             WorldServicePayloadV1::GameNativeDelegation(signed) => {
                 oasis7_runtime::service_admission::native_delegation::validate_receipt_owner(
-                    &pinned.world, signed,
+                    &pinned.world,
+                    signed,
                 )
             }
             _ => self.check_payload(pinned, payload),
@@ -183,7 +184,8 @@ impl Service<'_> {
             }
             WorldServicePayloadV1::GameNativeDelegation(signed) => {
                 oasis7_runtime::service_admission::native_delegation::validate_owner(
-                    &pinned.world, signed,
+                    &pinned.world,
+                    signed,
                 )?;
             }
             WorldServicePayloadV1::GameGoalPublish(signed) => {

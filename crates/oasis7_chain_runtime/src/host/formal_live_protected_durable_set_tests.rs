@@ -3,7 +3,6 @@
 //! simulations; these tests do not claim physical fault independence.
 use super::*;
 use crate::execution_bridge::formal_durable_set_arm::DurableSetArmPhaseV1;
-use oasis7_world_service::AgentSignerDelegationChangeV1;
 use oasis7_distfs::controlled_authority::formal::{
     DurableSetSealedEvidenceV1, HealthyEndpointLineagePageV1, HealthyEndpointLineageStepV1,
     NormalDurableSetTransitionBodyV1, SignedNormalDurableSetTransitionV1,
@@ -15,6 +14,7 @@ use oasis7_distfs::controlled_authority::formal::{
     verify_durable_set_activation, verify_formal_qualified, verify_normal_durable_set_transition,
     verify_sealed_durable_set_transition,
 };
+use oasis7_world_service::AgentSignerDelegationChangeV1;
 use std::{net::TcpStream, path::PathBuf, sync::Arc, time::Duration};
 
 #[test]

@@ -1,11 +1,11 @@
 //! Stopped-only full-sync grant installation and terminal-bound signed renewal.
 //! Keep native admission/ownership, monotonic issuer lease and original ledger
 //! readback in the same caller-visible operation. No ledger bytes are rewritten.
+use super::super::{local_io, model, process};
 use super::{
     FormalFullSyncConfigV2, grant_reconcile, grant_transition, now_unix_ms, operation_snapshot,
     validate_grant_for_node,
 };
-use super::super::{local_io, model, process};
 use oasis7_client_api::world_service_full_sync::FormalNodeReadGrantV1;
 use std::path::Path;
 

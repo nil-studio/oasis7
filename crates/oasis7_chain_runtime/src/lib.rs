@@ -23,7 +23,337 @@ pub mod viewer_demo;
 pub mod viewer_server;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-include!("host.rs");
+#[path = "host/agent_claim_api.rs"]
+mod agent_claim_api;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/balances_api.rs"]
+mod balances_api;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/cli.rs"]
+mod cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/cognition_authority_diagnostic.rs"]
+mod cognition_authority_diagnostic;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/controlled_bootstrap_cli.rs"]
+mod controlled_bootstrap_cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/controlled_execution_policy.rs"]
+mod controlled_execution_policy;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/controlled_history_cli.rs"]
+mod controlled_history_cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/controlled_live_config.rs"]
+mod controlled_live_config;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/controlled_live_runtime.rs"]
+mod controlled_live_runtime;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/dev_cli.rs"]
+mod dev_cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/development_runtime.rs"]
+mod development_runtime;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/devlocal_participant_cli.rs"]
+mod devlocal_participant_cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/distfs_probe_runtime.rs"]
+mod distfs_probe_runtime;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", not(test)))]
+#[allow(dead_code)] // keep(dead_code): shared host module only invoked by chain runtime binary.
+#[path = "host/execution_bridge/mod.rs"]
+mod execution_bridge;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/execution_bridge_test_stub.rs"]
+mod execution_bridge;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/execution_bridge_real_tests.rs"]
+mod execution_bridge_real_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/execution_role.rs"]
+mod execution_role;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/explorer_p0_api.rs"]
+mod explorer_p0_api;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/feedback_submit_api.rs"]
+mod feedback_submit_api;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_bft_fixed_read_http.rs"]
+mod formal_bft_fixed_read_http;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_bft_header_cli.rs"]
+mod formal_bft_header_cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_bft_header_http.rs"]
+mod formal_bft_header_http;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_bft_prefix_cli.rs"]
+mod formal_bft_prefix_cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_bft_prefix_http.rs"]
+mod formal_bft_prefix_http;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_bft_prefix_transport.rs"]
+mod formal_bft_prefix_transport;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_bft_read_cli.rs"]
+mod formal_bft_read_cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_bft_read_http.rs"]
+mod formal_bft_read_http;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/formal_durable_set_cli.rs"]
+mod formal_durable_set_cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/formal_effect_delivery_store.rs"]
+mod formal_effect_delivery_store;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/formal_effect_outbox.rs"]
+mod formal_effect_outbox;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/formal_effect_transport.rs"]
+mod formal_effect_transport;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/formal_live_config.rs"]
+mod formal_live_config;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test, unix))]
+#[path = "host/formal_live_crash_endpoint.rs"]
+mod formal_live_crash_endpoint;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_live_effect_delivery.rs"]
+mod formal_live_effect_delivery;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_live_history.rs"]
+mod formal_live_history;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_live_original_pending_producer.rs"]
+mod formal_live_original_pending_producer;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_live_reconcile.rs"]
+mod formal_live_reconcile;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_live_recovery_original_adapter.rs"]
+mod formal_live_recovery_original_adapter;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/formal_live_recovery_test_support.rs"]
+mod formal_live_recovery_test_support;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_live_runtime.rs"]
+mod formal_live_runtime;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_live_service.rs"]
+mod formal_live_service;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/formal_live_status_observation.rs"]
+mod formal_live_status_observation;
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    feature = "node-libp2p",
+    test,
+    any(unix, feature = "test_tier_full")
+))]
+#[path = "host/formal_live_survivor_participant_policy.rs"]
+mod formal_live_survivor_participant_policy;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/gameplay_submit_api.rs"]
+mod gameplay_submit_api;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/governance_registry.rs"]
+mod governance_registry;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+mod host;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/identity_provision.rs"]
+mod identity_provision;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/identity_receipt.rs"]
+mod identity_receipt;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/identity_receipt_tests.rs"]
+mod identity_receipt_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/inspect_cli.rs"]
+mod inspect_cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/local_provider_setup.rs"]
+mod local_provider_setup;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/local_server.rs"]
+mod local_server;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/main_token_submit_api.rs"]
+mod main_token_submit_api;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/membership_cli.rs"]
+mod membership_cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/module_release_attestation_submit_api.rs"]
+mod module_release_attestation_submit_api;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/native_environment_capture.rs"]
+mod native_environment_capture;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/oasis7_chain_runtime_network_tier_tests.rs"]
+mod network_tier_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/node_keypair_config.rs"]
+mod node_keypair_config;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/node_lifecycle.rs"]
+mod node_lifecycle;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/node_operations.rs"]
+mod node_operations;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/node_points_observation.rs"]
+mod node_points_observation;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/node_points_runtime_closure.rs"]
+mod node_points_runtime_closure;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/oasis7_chain_runtime_observability_readiness_tests.rs"]
+mod observability_readiness_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/oasis7_chain_runtime_observability_replication_tests.rs"]
+mod observability_replication_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/oasis7_chain_runtime_observability_slashing_tests.rs"]
+mod observability_slashing_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/oasis7_chain_runtime_observability_state_sync_tests.rs"]
+mod observability_state_sync_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/oasis7_chain_runtime_observability_storage_challenge_tests.rs"]
+mod observability_storage_challenge_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/oasis7_chain_runtime_observability_tests.rs"]
+mod observability_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/oasis7_chain_runtime_observability_transport_tests.rs"]
+mod observability_transport_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/p2p_status.rs"]
+mod p2p_status;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/peer_record_cli.rs"]
+mod peer_record_cli;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/peer_record_publication_tests.rs"]
+mod peer_record_publication_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/peer_record_receiver_tests.rs"]
+mod peer_record_receiver_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/peer_record_transition_tests.rs"]
+mod peer_record_transition_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/preview_world_history.rs"]
+mod preview_world_history;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/preview_world_init.rs"]
+mod preview_world_init;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/publication_lifecycle.rs"]
+mod publication_lifecycle;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/publication_proof.rs"]
+mod publication_proof;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/rebuild_status.rs"]
+mod rebuild_status;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/rebuild_status_tests.rs"]
+mod rebuild_status_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test, unix))]
+#[path = "host/receiver_upgrade_process_tests.rs"]
+mod receiver_upgrade_process_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/replication_network.rs"]
+mod replication_network;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/reward_runtime_settlement.rs"]
+mod reward_runtime_settlement;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/reward_runtime_worker.rs"]
+mod reward_runtime_worker;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/runtime_authority.rs"]
+mod runtime_authority;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/runtime_file_io.rs"]
+mod runtime_file_io;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/runtime_status_util.rs"]
+mod runtime_status_util;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/runtime_submission.rs"]
+mod runtime_submission;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/signer_derivation.rs"]
+mod signer_derivation;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/startup_execution.rs"]
+mod startup_execution;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/startup_reconcile.rs"]
+mod startup_reconcile;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/status_admission.rs"]
+mod status_admission;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/status_listener_handoff_tests.rs"]
+mod status_listener_handoff_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/status_payload.rs"]
+mod status_payload;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/oasis7_chain_runtime_status_payload_chain_proof_tests.rs"]
+mod status_payload_chain_proof_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/oasis7_chain_runtime_status_payload_observer_tests.rs"]
+mod status_payload_observer_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/oasis7_chain_runtime_status_payload_tests.rs"]
+mod status_payload_tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/status_server_support.rs"]
+mod status_server_support;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/storage_metrics.rs"]
+mod storage_metrics;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
+#[path = "host/oasis7_chain_runtime_tests.rs"]
+mod tests;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/traffic_profile.rs"]
+mod traffic_profile;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/traffic_status.rs"]
+mod traffic_status;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/transfer_submit_api.rs"]
+mod transfer_submit_api;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/wasm_status.rs"]
+mod wasm_status;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
+#[path = "host/world_initialization.rs"]
+mod world_initialization;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/world_service_api.rs"]
+mod world_service_api;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+#[path = "host/world_writer_lock.rs"]
+mod world_writer_lock;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+pub(crate) use host::*;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+pub use host::{RuntimeConfig, RuntimePaths, run, run_cli};
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+pub use local_server::run_local_server;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bft_read4_successor_cut_adapter;

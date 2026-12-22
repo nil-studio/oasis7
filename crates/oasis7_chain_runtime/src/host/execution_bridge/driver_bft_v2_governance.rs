@@ -1,8 +1,8 @@
 use super::ClosedRuntimeAction;
 use super::schedule::ExecutionSchedule;
+use oasis7_bft_protocol::v2::BftValidatorTransitionRefV2;
 use oasis7_consensus::tendermint_v2::BftValidatorSetV2;
 use oasis7_node::{BftValidatorTransitionV2, BftValidatorV2, NodeConsensusAction};
-use oasis7_bft_protocol::v2::BftValidatorTransitionRefV2;
 use oasis7_runtime::World as RuntimeWorld;
 
 // Both V2 and V3 construct the closed batch from this exact context in

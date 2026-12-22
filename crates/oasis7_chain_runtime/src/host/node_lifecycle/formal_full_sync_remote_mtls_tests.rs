@@ -88,7 +88,10 @@ fn configured_evidence_mtls_requires_server_pin_hostname_and_client_certificate(
         .canonicalize()
         .unwrap()
         .join(format!("oasis7-issuer-mtls-{}", hex::encode(nonce)));
-    std::fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&path)
+        .unwrap();
     let files = TestPemDirectory(path);
     let server_ca_file = files.path().join("server-ca.pem");
     private_pem(&server_ca_file, &authority.0.pem());

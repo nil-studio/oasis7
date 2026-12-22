@@ -102,7 +102,12 @@ impl WorldGate {
         receipt.validate().map_err(|e| e.to_string())?;
         // Never acquire root while holding a gate state lock. Completion callbacks
         // also take a root snapshot before entering any gate state.
-        let root = self.root.lock().unwrap().clone().ok_or("gate root absent")?;
+        let root = self
+            .root
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or("gate root absent")?;
         let mut state = self.compensation_settle.lock().unwrap();
         let (world, agent, lease) = state.arm.as_ref().unwrap();
         if receipt.operation != "settle"

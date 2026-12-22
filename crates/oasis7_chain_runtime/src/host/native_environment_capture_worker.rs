@@ -29,9 +29,7 @@ impl CapturedNativeEnvironmentV1 {
         crate::executable_image::validate_loaded_file(&self.executable)?;
         let inventory = match mode {
             CaptureModeV1::Ordinary => linux::inventory()?,
-            CaptureModeV1::BoundWorker => {
-                linux::inventory_for_loaded_executable(&self.executable)?
-            }
+            CaptureModeV1::BoundWorker => linux::inventory_for_loaded_executable(&self.executable)?,
         };
         if !crate::executable_image::unchanged(
             &self.executable_before,
@@ -146,7 +144,9 @@ fn capture_actual(
     let mut remaining = expected
         .components
         .iter()
-        .try_fold(0u64, |total, component| total.checked_add(component.byte_len))
+        .try_fold(0u64, |total, component| {
+            total.checked_add(component.byte_len)
+        })
         .ok_or("native-bound descriptor byte overflow")?;
     let pins = capture_pinned_v1(CaptureModeV1::BoundWorker, |_, bytes| {
         remaining = remaining

@@ -42,8 +42,9 @@ pub(super) fn recovered(
                 key: original.correlation.key.clone(),
             },
             original.signed_payload.clone(),
-        ) && let IntentOutcome::Committed { receipt, .. } = response.outcome {
-                return receipt;
+        ) && let IntentOutcome::Committed { receipt, .. } = response.outcome
+        {
+            return receipt;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -116,15 +117,16 @@ pub(super) fn exercise(
     let different = starter_request(root, identity, agent, key_a, "starter-already-claimed");
     a.submit(different.clone()).unwrap();
     assert_eq!(recovered(a, &different)["claim"], first["claim"]);
-    assert!(b
-        .submit(starter_request(
+    assert!(
+        b.submit(starter_request(
             root,
             identity,
             agent,
             key_b,
             "starter-wrong-owner"
         ))
-        .is_err());
+        .is_err()
+    );
     let after = pin(root, identity);
     assert_eq!(after.world.main_token_supply().total_supply, before_supply);
     assert_eq!(after.world.journal().events.iter().filter(|e|matches!(&e.body,oasis7_runtime::WorldEventBody::Domain(oasis7_runtime::DomainEvent::StarterOcClaimed {agent_id,..}) if agent_id==&agent.agent_id)).count(),1);

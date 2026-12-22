@@ -52,12 +52,10 @@ fn assert_probe_started(root: &std::path::Path, label: &str, output: &Output) {
     assert!(pid.parse::<u32>().unwrap() > 0);
     assert!(String::from_utf8_lossy(&output.stdout).contains("running 1 test"));
     assert!(
-        String::from_utf8_lossy(&output.stdout)
-            .contains(&format!("launcher_probe_stdout={label}"))
+        String::from_utf8_lossy(&output.stdout).contains(&format!("launcher_probe_stdout={label}"))
     );
     assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains(&format!("launcher_probe_stderr={label}"))
+        String::from_utf8_lossy(&output.stderr).contains(&format!("launcher_probe_stderr={label}"))
     );
 }
 
@@ -83,12 +81,7 @@ fn hanging_initial_child_is_killed_and_reaped_with_captured_output() {
     fs::create_dir_all(&root).unwrap();
     let mut command = probe_command(&root, "hang", "initial");
     let started = Instant::now();
-    let output = run_child_with_budget(
-        &mut command,
-        &root,
-        "wait-rejection-initial",
-        PROBE_BUDGET,
-    );
+    let output = run_child_with_budget(&mut command, &root, "wait-rejection-initial", PROBE_BUDGET);
     assert_probe_started(&root, "initial", &output);
     assert_killed(&output);
     assert!(started.elapsed() < Duration::from_secs(20));
@@ -104,24 +97,15 @@ fn hanging_recovery_child_is_bounded_after_exit73() {
     let root = temp_dir("qa-launcher-hanging-recovery");
     fs::create_dir_all(&root).unwrap();
     let mut command = probe_command(&root, "exit73", "crash");
-    let first = run_child_with_budget(
-        &mut command,
-        &root,
-        "wait-rejection-initial",
-        PROBE_BUDGET,
-    );
+    let first = run_child_with_budget(&mut command, &root, "wait-rejection-initial", PROBE_BUDGET);
     assert_probe_started(&root, "crash", &first);
     assert_eq!(first.status.code(), Some(73));
     let first_stdout = captured_log(&root, "wait-rejection-initial", "stdout");
     let first_stderr = captured_log(&root, "wait-rejection-initial", "stderr");
     command.env(PROBE_ENV, "hang").env(LABEL_ENV, "recovery");
     let started = Instant::now();
-    let recovered = run_child_with_budget(
-        &mut command,
-        &root,
-        "wait-rejection-recovery",
-        PROBE_BUDGET,
-    );
+    let recovered =
+        run_child_with_budget(&mut command, &root, "wait-rejection-recovery", PROBE_BUDGET);
     assert_probe_started(&root, "recovery", &recovered);
     assert_killed(&recovered);
     assert!(started.elapsed() < Duration::from_secs(20));

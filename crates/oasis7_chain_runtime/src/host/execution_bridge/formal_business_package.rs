@@ -1,6 +1,5 @@
 //! Runtime interpretation of the shared profile-2 business envelope.
 use super::controlled_capture as capture;
-use oasis7_world_service::formal_result::FormalBusinessResultTreeV1;
 use oasis7_distfs::controlled_authority::{
     formal::{
         CanonicalRecordV1, business_index::BusinessIndexNodeReader,
@@ -9,6 +8,7 @@ use oasis7_distfs::controlled_authority::{
     replicated_protocol::{ArtifactRole, ClosedRecord},
 };
 use oasis7_runtime::World;
+use oasis7_world_service::formal_result::FormalBusinessResultTreeV1;
 pub(super) struct EmptyBusinessReader;
 impl BusinessIndexNodeReader for EmptyBusinessReader {
     fn read_node(&self, _: &str) -> Result<Option<Vec<u8>>, String> {

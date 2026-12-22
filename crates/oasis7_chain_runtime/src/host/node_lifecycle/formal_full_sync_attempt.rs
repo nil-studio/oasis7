@@ -4,7 +4,6 @@
 
 use super::FormalFullSyncConfigV1;
 use super::cas_lifecycle::CasBudget;
-use oasis7_world_service::verified_view::VerifiedWorldView;
 use oasis7_client_api::world_service::WorldIdentity;
 use oasis7_client_api::world_service_full_sync::{
     FormalFullSyncArtifactRoleV1 as WireArtifactRole, FormalFullSyncCutV1,
@@ -14,6 +13,7 @@ use oasis7_distfs::controlled_authority::{
     replicated_protocol::{ArtifactRole, ClosedRecord},
 };
 use oasis7_runtime::LocalCasStore;
+use oasis7_world_service::verified_view::VerifiedWorldView;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(super) struct FullSyncAttemptV1 {

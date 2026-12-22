@@ -190,11 +190,8 @@ impl ProviderLeaseClientV3 {
         // Keep the exact signed operation and verified prefix until a later
         // fresh read-only query reconciles it, regardless of transport outcome.
         let evidence = source.fetch_raw(request, Some(entry.signed.clone()))?;
-        let state = self.verify_response_at_least(
-            request,
-            &evidence,
-            Some(&entry.last_verified_head),
-        )?;
+        let state =
+            self.verify_response_at_least(request, &evidence, Some(&entry.last_verified_head))?;
         entry.last_verified_head = state.anchor().clone();
         if !state
             .leases()

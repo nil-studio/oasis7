@@ -1,12 +1,12 @@
 use super::*;
+use oasis7_agent_api::game::{
+    DecimalU64, GAME_GOAL_PUBLISH_DOMAIN, GameGoalPrepareV1, GoalContentV1,
+    game_goal_version_digest,
+};
 use oasis7_world_service::{
     private_goal_prepare::sign_goal_prepare,
     private_goal_read::*,
     private_goal_store::{PreparedGoalReceiptV1, PrivateGoalStore},
-};
-use oasis7_agent_api::game::{
-    DecimalU64, GAME_GOAL_PUBLISH_DOMAIN, GameGoalPrepareV1, GoalContentV1,
-    game_goal_version_digest,
 };
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};

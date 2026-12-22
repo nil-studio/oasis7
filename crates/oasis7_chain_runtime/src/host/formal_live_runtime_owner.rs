@@ -30,13 +30,11 @@ use control_wire::{bounded_reason, read_message, write_message};
 mod control;
 #[path = "formal_live_runtime_owner_original_pending.rs"]
 mod original_pending;
-pub(super) use original_pending::{operation_root, owner_root, paths, prepare_operation_root};
-pub(crate) use original_pending::{
-    cold_read_original_pending_for_owner, freeze_original_pending,
-};
 #[cfg(test)]
 use control::control_work_timeout;
 use control::{send_control, send_control_on_stream};
+pub(crate) use original_pending::{cold_read_original_pending_for_owner, freeze_original_pending};
+pub(super) use original_pending::{operation_root, owner_root, paths, prepare_operation_root};
 
 const OWNER_API: &str = "oasis7.formal-runtime-owner/v1";
 const MAX_CONTROL_BYTES: usize = 16 * 1024;
@@ -121,7 +119,8 @@ pub(crate) enum DurableSetControlRequestV1 {
 #[serde(deny_unknown_fields)]
 struct ControlReply {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    original_pending_pin: Option<super::super::formal_live_original_pending_producer::OriginalPendingPinV1>,
+    original_pending_pin:
+        Option<super::super::formal_live_original_pending_producer::OriginalPendingPinV1>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     prepared_transition:
         Option<oasis7_distfs::controlled_authority::formal::SignedNormalDurableSetTransitionV1>,
@@ -386,7 +385,9 @@ pub(crate) fn current_operation(
     )
 }
 
-pub(crate) fn observe_operation_owner(config_path: &Path) -> Result<ProtectedPairObservation, String> {
+pub(crate) fn observe_operation_owner(
+    config_path: &Path,
+) -> Result<ProtectedPairObservation, String> {
     let current = current_operation(config_path)?;
     if current.state != "ready" {
         return Err("protected observation requires a ready owner process".into());
@@ -394,9 +395,13 @@ pub(crate) fn observe_operation_owner(config_path: &Path) -> Result<ProtectedPai
     let instance = &current.instance;
     let (_, state, socket) = paths(config_path, &instance.operation_id)?;
     let deadline = Instant::now() + Duration::from_secs(4);
-    let stream = UnixStream::connect(socket).map_err(|_| "formal runtime owner control unavailable")?;
-    let reply = control::send_control_reply(&state, instance, "observe_protected", deadline, stream)?;
-    reply.protected_observation.ok_or_else(|| "protected observation unavailable".into())
+    let stream =
+        UnixStream::connect(socket).map_err(|_| "formal runtime owner control unavailable")?;
+    let reply =
+        control::send_control_reply(&state, instance, "observe_protected", deadline, stream)?;
+    reply
+        .protected_observation
+        .ok_or_else(|| "protected observation unavailable".into())
 }
 
 pub(crate) fn stop_operation(
@@ -827,7 +832,9 @@ fn run_owner_with_fixed_trust(
     super::super::node_lifecycle::local_io::private_dir(&original_pending_directory)?;
     let original_owner =
         super::super::formal_live_original_pending_producer::OriginalPendingOwnerV1 {
-            authority_id: initial_authority.authority_id().map_err(|error| error.to_string())?,
+            authority_id: initial_authority
+                .authority_id()
+                .map_err(|error| error.to_string())?,
             operation_id: operation_id.into(),
             request_digest: request_digest.into(),
             config_digest: config_digest_value.clone(),
@@ -840,11 +847,12 @@ fn run_owner_with_fixed_trust(
             original_owner,
         )?,
     ));
-    let restored = FormalLiveRuntime::open_from_validated_with_original_pending_adapter_and_directory(
-        validated,
-        Some(std::sync::Arc::clone(&original_pending)),
-        Some(original_pending_directory),
-    );
+    let restored =
+        FormalLiveRuntime::open_from_validated_with_original_pending_adapter_and_directory(
+            validated,
+            Some(std::sync::Arc::clone(&original_pending)),
+            Some(original_pending_directory),
+        );
     let active = restored
         .as_ref()
         .map_or(&initial_authority, |runtime| runtime.active_authority());
@@ -999,8 +1007,11 @@ fn run_owner_with_fixed_trust(
                             write_owner_record(&state_path, snapshot.clone())?;
                         }
                         "freeze_original_pending" => {
-                            if !matches!(snapshot.state.as_str(), "ready" | "unknown" | "stopping") {
-                                return Err("original pending freeze requires the exact live owner".into());
+                            if !matches!(snapshot.state.as_str(), "ready" | "unknown" | "stopping")
+                            {
+                                return Err(
+                                    "original pending freeze requires the exact live owner".into(),
+                                );
                             }
                             stop_started = true;
                             snapshot.state = "stopping".into();

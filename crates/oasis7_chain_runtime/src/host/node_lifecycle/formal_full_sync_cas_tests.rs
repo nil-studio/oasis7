@@ -421,8 +421,12 @@ fn synced_material_budget_charges_each_digest_once_across_provider_attempts() {
 
     // Fetching the same digest again is verified by the caller but must not
     // charge its material bytes twice.
-    budget.add("a", 6).expect("duplicate digest stays deduplicated");
-    budget.add("b", 4).expect("charge the remaining material exactly to the bound");
+    budget
+        .add("a", 6)
+        .expect("duplicate digest stays deduplicated");
+    budget
+        .add("b", 4)
+        .expect("charge the remaining material exactly to the bound");
     assert_eq!(budget.objects.len(), 2);
     assert!(budget.add("c", 1).is_err());
     assert_eq!(budget.objects.len(), 2);
@@ -433,7 +437,9 @@ fn synced_material_budget_charges_each_digest_once_across_provider_attempts() {
 fn synced_material_budget_resets_only_the_traversal_allowance_per_traversal() {
     let mut budget = CasBudget::new(64);
     budget.visited_paths = MAX_RETAINED_TREE_NODES;
-    budget.add("material", 1).expect("material bytes stay charged");
+    budget
+        .add("material", 1)
+        .expect("material bytes stay charged");
 
     budget.begin_traversal();
 

@@ -67,7 +67,10 @@ impl RemoteFullSyncReadEvidenceSourceV3 {
                 if endpoint.scheme() != "https" {
                     return Err("issuer mTLS requires an HTTPS evidence endpoint".into());
                 }
-                builder.https_only(true).tls_certs_only(roots).identity(identity)
+                builder
+                    .https_only(true)
+                    .tls_certs_only(roots)
+                    .identity(identity)
             }
             None => builder,
         };

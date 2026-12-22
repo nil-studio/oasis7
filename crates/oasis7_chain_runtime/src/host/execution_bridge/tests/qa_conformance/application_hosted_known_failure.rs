@@ -65,9 +65,7 @@ pub(super) fn verify(client: &RemoteWorldServiceClient) {
             capture_seen = true;
             capture_drain = Some((ticket, summary.clone()));
         }
-        if !capture_seen
-            && let Some(original_error) = acknowledged_capture(&root, &summary)
-        {
+        if !capture_seen && let Some(original_error) = acknowledged_capture(&root, &summary) {
             capture_seen = true;
             capture_proven = Some(original_error);
         }

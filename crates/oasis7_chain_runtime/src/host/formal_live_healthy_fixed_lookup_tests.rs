@@ -35,7 +35,9 @@ pub(super) fn boundary_selector(
         anchor = anchor
             .after_verified_commit(case.authority.clone(), commit)
             .map_err(|error| error.to_string())?;
-        steps.push(oasis7_world_service::formal_read::FormalReadStepV1::Commit(Box::new(proof)));
+        steps.push(oasis7_world_service::formal_read::FormalReadStepV1::Commit(
+            Box::new(proof),
+        ));
         selected = Some(candidate);
     }
     // Replay actual signed proof pages through the client's original C0 pin.

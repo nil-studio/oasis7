@@ -56,7 +56,9 @@ fn real_tcp_session_close_bounds_continuously_readable_peer_and_joins_it() {
         worker,
     };
     let started = Instant::now();
-    let error = session.close().expect_err("continuous peer must reach the drain deadline");
+    let error = session
+        .close()
+        .expect_err("continuous peer must reach the drain deadline");
     let oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerError::Io(error) = error else {
         panic!("continuous peer must fail at the I/O drain boundary");
     };

@@ -88,10 +88,7 @@ pub(super) fn cold_read_original_for_config(
     {
         return Err("original Host recovery owner or verified configuration differs".into());
     }
-    super::controlled_live_config::require_private_owned(
-        &config.config.writer_directory,
-        true,
-    )?;
+    super::controlled_live_config::require_private_owned(&config.config.writer_directory, true)?;
     // This existing production owner path checks its exact durable owner
     // identity/epoch, non-serving status, independent root/count and byte-
     // identical immutable prepared+final originals. Never trust only a
@@ -102,10 +99,8 @@ pub(super) fn cold_read_original_for_config(
         independent_root,
         independent_count,
     )?;
-    let directory = original_owner_pending_directory(
-        &config.config.writer_directory,
-        &instance.operation_id,
-    )?;
+    let directory =
+        original_owner_pending_directory(&config.config.writer_directory, &instance.operation_id)?;
     let read = cold_read_pinned_host_pending(
         &directory,
         independent_authority_id,
@@ -185,17 +180,15 @@ mod tests {
     #[test]
     fn cold_host_original_pending_preserves_signed_bytes_and_refuses_wrong_pins() {
         let scratch = Scratch::new();
-        let original = RecoveryPendingHandoffV1::from_requests(vec![
-            RecoveryPendingRequestV1 {
-                identity: LocalRequestIdentity {
-                    verified_subject: "subject".into(),
-                    operation_domain: "submit".into(),
-                    nonce_scope: "scope".into(),
-                    request_id: "id".into(),
-                },
-                signed_request: vec![0, 255, 5, 9],
+        let original = RecoveryPendingHandoffV1::from_requests(vec![RecoveryPendingRequestV1 {
+            identity: LocalRequestIdentity {
+                verified_subject: "subject".into(),
+                operation_domain: "submit".into(),
+                nonce_scope: "scope".into(),
+                request_id: "id".into(),
             },
-        ])
+            signed_request: vec![0, 255, 5, 9],
+        }])
         .unwrap();
         let root = original.root().unwrap();
         let file = scratch.path().join("pending-handoff.cbor");
@@ -211,8 +204,9 @@ mod tests {
             assert_eq!(checked.pending().handoff(), &original);
         }
         assert!(cold_read_pinned_host_pending(scratch.path(), "", &root, 1).is_err());
-        assert!(cold_read_pinned_host_pending(scratch.path(), "original-authority", &root, 0)
-            .is_err());
+        assert!(
+            cold_read_pinned_host_pending(scratch.path(), "original-authority", &root, 0).is_err()
+        );
         assert!(cold_read_pinned_host_pending(
             scratch.path(),
             "original-authority",
@@ -222,12 +216,12 @@ mod tests {
         .is_err());
 
         std::fs::write(&file, b"corrupt original signed export").unwrap();
-        assert!(cold_read_pinned_host_pending(scratch.path(), "original-authority", &root, 1)
-            .is_err());
+        assert!(
+            cold_read_pinned_host_pending(scratch.path(), "original-authority", &root, 1).is_err()
+        );
         std::fs::write(&file, &exact_bytes).unwrap();
         let reopened =
-            cold_read_pinned_host_pending(scratch.path(), "original-authority", &root, 1)
-                .unwrap();
+            cold_read_pinned_host_pending(scratch.path(), "original-authority", &root, 1).unwrap();
         assert_eq!(reopened.pending().handoff(), &original);
         check_actual_owner_frozen_directory_preserves_same_signed_original();
         // Exercise the existing shipping CLI from this already selected Host
@@ -295,7 +289,10 @@ mod tests {
                 cold_read_pinned_host_pending(&directory, "original-authority", &pin.root, 1)
                     .unwrap();
             assert_eq!(recovered.pending().handoff().requests.len(), 1);
-            assert_eq!(recovered.pending().handoff().requests[0].signed_request, original_bytes);
+            assert_eq!(
+                recovered.pending().handoff().requests[0].signed_request,
+                original_bytes
+            );
         }
         assert!(
             cold_read_pinned_host_pending(&directory, "original-authority", &pin.root, 0).is_err()

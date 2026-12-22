@@ -1,11 +1,11 @@
 //! Native provider actor installation followed only by the real hosted serving loop.
 use super::*;
-use oasis7_world_service::client::WorldServiceAgentSignerConfig;
-use oasis7_simulator::WorldScenario;
 use oasis7_legacy_viewer_host::viewer::{
     ControlCompletionStatus, ViewerLiveDecisionMode, ViewerResponse, ViewerRuntimeLiveServer,
     ViewerRuntimeLiveServerConfig,
 };
+use oasis7_simulator::WorldScenario;
+use oasis7_world_service::client::WorldServiceAgentSignerConfig;
 use std::io::{BufRead, BufReader, Write};
 
 #[test]

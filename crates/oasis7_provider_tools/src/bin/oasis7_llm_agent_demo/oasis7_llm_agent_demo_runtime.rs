@@ -1,4 +1,6 @@
-fn main() {
+use super::cli::*;
+
+pub(super) fn run() {
     let args: Vec<String> = env::args().collect();
     let options = match parse_options(args.iter().skip(1).map(|arg| arg.as_str())) {
         Ok(options) => options,
@@ -42,7 +44,10 @@ fn main() {
         let behavior = match build_demo_behavior(agent_id, &options) {
             Ok(behavior) => behavior,
             Err(err) => {
-                eprintln!("failed to create {} behavior for {agent_id}: {err}", options.decision_source.as_str());
+                eprintln!(
+                    "failed to create {} behavior for {agent_id}: {err}",
+                    options.decision_source.as_str()
+                );
                 process::exit(1);
             }
         };
@@ -385,10 +390,7 @@ fn main() {
     );
 }
 
-fn build_demo_behavior(
-    agent_id: &str,
-    options: &CliOptions,
-) -> Result<DemoAgentBehavior, String> {
+fn build_demo_behavior(agent_id: &str, options: &CliOptions) -> Result<DemoAgentBehavior, String> {
     match options.decision_source {
         DecisionSource::LlmResponses => {
             let mut behavior =
@@ -449,14 +451,15 @@ fn resolve_provider_loopback_transport_timeout_ms(options: &CliOptions) -> u64 {
 fn write_report_json(path: &str, run_report: &DemoRunReport) -> Result<(), String> {
     let report_path = Path::new(path);
     if let Some(parent) = report_path.parent()
-        && !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|err| {
-                format!(
-                    "failed to create report directory {}: {err}",
-                    parent.display()
-                )
-            })?;
-        }
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|err| {
+            format!(
+                "failed to create report directory {}: {err}",
+                parent.display()
+            )
+        })?;
+    }
 
     let content = serde_json::to_string_pretty(run_report)
         .map_err(|err| format!("failed to serialize report json: {err}"))?;

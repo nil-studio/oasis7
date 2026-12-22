@@ -1045,7 +1045,10 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
                 &self.root,
                 self.anchor.head(),
                 self.qualified_digest.as_deref(),
-                pending.candidate.as_ref().ok_or("terminal pending candidate missing")?,
+                pending
+                    .candidate
+                    .as_ref()
+                    .ok_or("terminal pending candidate missing")?,
             )?;
             self.reclaim_published_attempts(&original);
             return Ok(original.proof);
@@ -1160,7 +1163,9 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
         {
             return Err("formal writer acknowledgement differs from qualified original".into());
         }
-        let expected = self.pending.as_ref()
+        let expected = self
+            .pending
+            .as_ref()
             .and_then(|pending| pending.candidate.as_ref())
             .ok_or("terminal pending candidate missing")?;
         let original = control::terminal(

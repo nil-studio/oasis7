@@ -1,4 +1,6 @@
-use super::super::{application_completion, cleanup_deadline::CleanupDeadline, http_fixture, temp_dir};
+use super::super::{
+    application_completion, cleanup_deadline::CleanupDeadline, http_fixture, temp_dir,
+};
 use super::*;
 use std::{
     fs,
@@ -83,7 +85,10 @@ fn listener_failure_diagnostic_process_probe() {
 }
 
 fn probe_command(mode: &str) -> std::process::Command {
-    let name = concat!(module_path!(), "::listener_failure_diagnostic_process_probe");
+    let name = concat!(
+        module_path!(),
+        "::listener_failure_diagnostic_process_probe"
+    );
     let name = name.split_once("::").unwrap().1;
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
     command

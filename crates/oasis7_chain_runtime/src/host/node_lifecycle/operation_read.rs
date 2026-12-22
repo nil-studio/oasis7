@@ -4,12 +4,12 @@
 //! module reconstructs the existing client from the node's pinned observer
 //! configuration and private read identity, then returns only a verified view.
 use super::{actions, formal_observer, local_io as io, model::NodeConfig, types::LocalInstance};
+use oasis7_client_api::world_service::{
+    ReadWorldViewRequest, WORLD_SERVICE_CONTRACT_VERSION, WorldIdentity,
+};
 use oasis7_world_service::{
     client::{RemoteWorldServiceClient, WorldServiceClientConfig, WorldServicePort},
     verified_view::VerifiedWorldView,
-};
-use oasis7_client_api::world_service::{
-    ReadWorldViewRequest, WORLD_SERVICE_CONTRACT_VERSION, WorldIdentity,
 };
 use std::{path::Path, time::Duration};
 

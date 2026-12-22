@@ -107,7 +107,9 @@ where
                 }
             }
             fixture.finish();
-            eprintln!("configured ordinary V3 HTTP manifest withheld during issuer outage and restored on the same runtime");
+            eprintln!(
+                "configured ordinary V3 HTTP manifest withheld during issuer outage and restored on the same runtime"
+            );
             return Ok(None);
         }
         if crash_phase == Some("identity_runtime_lease") {

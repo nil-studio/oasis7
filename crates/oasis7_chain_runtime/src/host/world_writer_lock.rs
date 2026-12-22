@@ -33,7 +33,8 @@ mod tests {
         let mut live_node = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "world_writer_lock::tests::live_writer_child"])
             .env("OASIS7_TEST_WORLD_WRITER_ROOT", &root)
-            .spawn().unwrap();
+            .spawn()
+            .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !root.join("ready").exists() {
             assert!(std::time::Instant::now() < deadline);
@@ -52,7 +53,9 @@ mod tests {
 
     #[test]
     fn live_writer_child() {
-        let Some(root) = std::env::var_os("OASIS7_TEST_WORLD_WRITER_ROOT") else { return; };
+        let Some(root) = std::env::var_os("OASIS7_TEST_WORLD_WRITER_ROOT") else {
+            return;
+        };
         let root = std::path::PathBuf::from(root);
         let _guard = acquire_live_world_writer_lock(&root.join("world")).unwrap();
         std::fs::write(root.join("ready"), b"ready").unwrap();
@@ -62,5 +65,4 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
-
 }

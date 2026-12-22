@@ -1,10 +1,10 @@
 //! Real participant World read, honestly Blocked without a preinstalled resource grant.
 use super::*;
+use oasis7_client_api::world_service::resource_basis as wire;
 use oasis7_world_service::{
     private_goal_prepare::sign_goal_prepare, private_goal_read::publication,
     private_goal_store::PrivateGoalStore,
 };
-use oasis7_client_api::world_service::resource_basis as wire;
 fn apply(
     client: &RemoteWorldServiceClient,
     identity: &WorldIdentity,

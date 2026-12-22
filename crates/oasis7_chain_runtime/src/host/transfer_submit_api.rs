@@ -66,7 +66,6 @@ fn nonnegative_elapsed_ms(later_ms: i64, earlier_ms: i64) -> Option<i64> {
         .filter(|age_ms| *age_ms >= 0)
 }
 
-
 #[derive(Debug, Clone)]
 struct TrackedTransfer {
     action_id: u64,

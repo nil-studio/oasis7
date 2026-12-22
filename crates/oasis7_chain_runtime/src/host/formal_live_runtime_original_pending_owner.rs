@@ -5,7 +5,8 @@ impl FormalLiveRuntime {
     pub(crate) fn freeze_original_pending(
         &mut self,
         timeout: Duration,
-    ) -> Result<super::super::formal_live_original_pending_producer::OriginalPendingPinV1, String> {
+    ) -> Result<super::super::formal_live_original_pending_producer::OriginalPendingPinV1, String>
+    {
         if timeout.is_zero() || timeout > Duration::from_secs(60) {
             return Err("original pending owner freeze timeout in (0,60s]".into());
         }
@@ -20,10 +21,16 @@ impl FormalLiveRuntime {
             .ok_or("formal owner has no original pending directory")?
             .clone();
         let deadline = std::time::Instant::now() + timeout;
-        self.state.ready.store(false, std::sync::atomic::Ordering::Release);
-        self.state.stopping.store(true, std::sync::atomic::Ordering::Release);
+        self.state
+            .ready
+            .store(false, std::sync::atomic::Ordering::Release);
+        self.state
+            .stopping
+            .store(true, std::sync::atomic::Ordering::Release);
         let Some(admission) = quiesce::acquire_for_stop(&self.admission_gate, deadline)? else {
-            return Err("formal Node stop is still pending; original pending remains prepared only".into());
+            return Err(
+                "formal Node stop is still pending; original pending remains prepared only".into(),
+            );
         };
         let prepared = producer
             .lock()

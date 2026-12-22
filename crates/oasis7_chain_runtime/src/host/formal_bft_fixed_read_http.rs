@@ -151,8 +151,7 @@ impl<P: FormalBftFixedReadPublication> FormalBftFixedReadHttpService<P> {
         let request: SignedReadRequest<P::Request> = match parse_strict(&body) {
             Ok(request) => request,
             Err(error) => {
-                let (status, reply) =
-                    error_body(P::SCHEMA_VERSION, 400, "invalid_request", &error);
+                let (status, reply) = error_body(P::SCHEMA_VERSION, 400, "invalid_request", &error);
                 return write_http_reply(stream, status, &reply);
             }
         };

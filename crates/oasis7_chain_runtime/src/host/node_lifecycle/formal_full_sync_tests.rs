@@ -6,12 +6,6 @@ use crate::formal_live_service::{
     PublishedReadState,
 };
 use ed25519_dalek::{Signer, SigningKey};
-use oasis7_world_service::{
-    authority,
-    formal_read::{FormalReadHistoryV1, FormalReadStepV1, MAX_FORMAL_HISTORY_STEPS},
-    formal_read_service::FormalReadPublication,
-    wire::SignedServiceResponse,
-};
 use oasis7_client_api::{
     world_service::{CommitRef, FormalReadAnchorRefV1, WorldIdentity},
     world_service_full_sync::{
@@ -27,6 +21,12 @@ use oasis7_distfs::controlled_authority::{
 };
 use oasis7_node::{NodeConfig, NodeRole};
 use oasis7_runtime::{ChainResourceDerivationContext, World, blake3_hex};
+use oasis7_world_service::{
+    authority,
+    formal_read::{FormalReadHistoryV1, FormalReadStepV1, MAX_FORMAL_HISTORY_STEPS},
+    formal_read_service::FormalReadPublication,
+    wire::SignedServiceResponse,
+};
 use std::{
     collections::BTreeMap,
     io::{Read, Write},

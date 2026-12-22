@@ -16,10 +16,8 @@ fn completion_releases_root_before_waiting_for_compensation(joined: bool) {
             continue_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         };
         if joined {
-            completion_gate.connection_worker_joined_after_snapshot(
-                thread::current().id(),
-                after_snapshot,
-            );
+            completion_gate
+                .connection_worker_joined_after_snapshot(thread::current().id(), after_snapshot);
         } else {
             completion_gate.connection_worker_finished_after_snapshot(after_snapshot);
         }

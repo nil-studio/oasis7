@@ -46,11 +46,7 @@ fn relay_once(
     (endpoint, thread)
 }
 
-fn serve_relay(
-    stream: &mut (impl Read + Write),
-    source: &SignedEvidenceSource,
-    bad_nonce: bool,
-) {
+fn serve_relay(stream: &mut (impl Read + Write), source: &SignedEvidenceSource, bad_nonce: bool) {
     let mut header = Vec::new();
     while !header.ends_with(b"\r\n\r\n") {
         let mut byte = [0];

@@ -255,11 +255,8 @@ pub(super) fn apply_world_governance_registry_overrides_with_context(
     use super::execution_bridge::load_execution_world_with_context;
     #[cfg(test)]
     use super::execution_bridge_real_tests::real_execution_bridge::load_execution_world_with_context;
-    let world = load_execution_world_with_context(
-        execution_world_dir,
-        release_policy.clone(),
-        authority,
-    )?;
+    let world =
+        load_execution_world_with_context(execution_world_dir, release_policy.clone(), authority)?;
     if let Some(registry) = world
         .resolve_governance_effective_finality_signer_registry()
         .map_err(|err| {

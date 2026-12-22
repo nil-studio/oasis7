@@ -62,7 +62,10 @@ fn image_snapshot_reads_two_complete_copies_and_keeps_the_actual_digest() {
     );
     assert_eq!(snapshot.path, path);
     let metadata = image.metadata().unwrap();
-    assert_eq!((snapshot.device, snapshot.inode), (metadata.dev(), metadata.ino()));
+    assert_eq!(
+        (snapshot.device, snapshot.inode),
+        (metadata.dev(), metadata.ino())
+    );
 }
 
 #[test]

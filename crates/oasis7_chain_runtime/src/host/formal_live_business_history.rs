@@ -1,16 +1,16 @@
 //! Permanent result lookup with current-root delegation of the original cut.
 use super::*;
-use oasis7_world_service::formal_read::FormalReadHistoryPageV1;
-use oasis7_world_service::formal_result::{
-    FormalBusinessResultPublication, FormalBusinessResultTreeV1,
-    FormalHistoricalBusinessPublicationV1,
-};
 use oasis7_client_api::world_service::*;
 use oasis7_distfs::controlled_authority::formal::{
     FormalRecordKindV1, VerifiedHistoricalCutInclusionV2,
     business_index::{BusinessIndexNodeV1, BusinessIndexNodeWriteV1},
     business_material::FormalBusinessResultEnvelopeV1,
     verify_frozen_material, verify_record_material,
+};
+use oasis7_world_service::formal_read::FormalReadHistoryPageV1;
+use oasis7_world_service::formal_result::{
+    FormalBusinessResultPublication, FormalBusinessResultTreeV1,
+    FormalHistoricalBusinessPublicationV1,
 };
 use std::{
     collections::{HashMap, VecDeque},

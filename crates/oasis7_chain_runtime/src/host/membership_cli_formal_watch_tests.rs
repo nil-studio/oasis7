@@ -3,13 +3,13 @@
 use super::watch_tcp::{CHILD_ENV, CHILD_FILTER, observations, receive, send};
 use crate::formal_read_fixtures as fixtures;
 use fixtures::*;
+use oasis7_client_api::world_service::{FormalReadCursorBundleV1, ReadWorldViewRequest};
 use oasis7_world_service::{
     SignedReadRequest, authority,
     client::FormalReadTrustConfigV1,
     formal_read::{FormalReadHistoryV1, FormalReadStepV1},
     formal_read_service::{FormalCommittedReadService, FormalReadPublication},
 };
-use oasis7_client_api::world_service::{FormalReadCursorBundleV1, ReadWorldViewRequest};
 use std::{
     fs,
     net::TcpListener,
@@ -246,9 +246,8 @@ fn formal_validator_watch_disconnect_proof_cursor_restart_rejects_replay_and_old
     server.join().unwrap();
     // Saved content is untrusted: repeating/reordering valid frames or changing
     // the final binding cannot seed a fresh client or produce CLI observations.
-    let complete: FormalReadCursorBundleV1<
-        oasis7_world_projection::WorldServiceProjection,
-    > = serde_json::from_value(resumed_output[0]["formal_cursor"].clone()).unwrap();
+    let complete: FormalReadCursorBundleV1<oasis7_world_projection::WorldServiceProjection> =
+        serde_json::from_value(resumed_output[0]["formal_cursor"].clone()).unwrap();
     let mut repeated = saved.clone();
     repeated.frames.push(saved.frames[0].clone());
     fs::write(&cursor_file, serde_json::to_vec(&repeated).unwrap()).unwrap();

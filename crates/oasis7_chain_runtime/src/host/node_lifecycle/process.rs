@@ -763,7 +763,9 @@ fn supervise_formal_public_observer(
         }
         match listener.accept() {
             Ok((mut socket, _)) => {
-                socket.set_nonblocking(false).map_err(|error| error.to_string())?;
+                socket
+                    .set_nonblocking(false)
+                    .map_err(|error| error.to_string())?;
                 socket
                     .set_read_timeout(Some(Duration::from_secs(1)))
                     .map_err(|error| error.to_string())?;
@@ -1016,7 +1018,9 @@ fn supervise_command(
         }
         match listener.accept() {
             Ok((mut socket, _)) => {
-                socket.set_nonblocking(false).map_err(|error| error.to_string())?;
+                socket
+                    .set_nonblocking(false)
+                    .map_err(|error| error.to_string())?;
                 socket
                     .set_read_timeout(Some(Duration::from_secs(1)))
                     .map_err(|e| e.to_string())?;

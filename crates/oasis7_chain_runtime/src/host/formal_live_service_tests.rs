@@ -21,10 +21,10 @@ use std::{
 
 use crate::formal_read_fixtures as fixtures;
 
-#[path = "formal_live_participant_tests.rs"]
-mod participant_reads;
 #[path = "formal_live_service_test_fixture.rs"]
 mod fixture;
+#[path = "formal_live_participant_tests.rs"]
+mod participant_reads;
 use fixture::*;
 
 #[test]

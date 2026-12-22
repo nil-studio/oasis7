@@ -723,7 +723,10 @@ pub(super) fn candidate_with_business_reader(
     super::formal_writer::check_live_output(
         &before_world,
         after_world,
-        retained_outputs.map_or_else(|| after_world.journal(), |outputs| &outputs.unpruned_journal),
+        retained_outputs.map_or_else(
+            || after_world.journal(),
+            |outputs| &outputs.unpruned_journal,
+        ),
     )?;
     let before_bytes = super::snapshot_to_cbor(&before_world.snapshot())?;
     let before_journal_bytes = super::journal_to_cbor(before_world.journal())?;

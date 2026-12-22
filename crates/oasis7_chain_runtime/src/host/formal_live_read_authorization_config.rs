@@ -40,14 +40,20 @@ pub(crate) struct FormalLiveReadEvidenceMtlsV1 {
 }
 
 impl FormalLiveReadEvidenceMtlsV1 {
-    pub(super) fn build(&self, endpoint: &str) -> Result<RemoteFullSyncReadEvidenceSourceV3, String> {
+    pub(super) fn build(
+        &self,
+        endpoint: &str,
+    ) -> Result<RemoteFullSyncReadEvidenceSourceV3, String> {
         const MAX_PEM_BYTES: u64 = 64 * 1024;
         let read_private = |path: &Path| -> Result<Vec<u8>, String> {
             if !path.is_absolute() {
                 return Err("issuer mTLS credentials must use absolute paths".into());
             }
             super::super::world_initialization::read_private_owned_bounded(path, MAX_PEM_BYTES)
-                .map_err(|_| "issuer mTLS requires a stable private owned PEM file within its size bound".into())
+                .map_err(|_| {
+                    "issuer mTLS requires a stable private owned PEM file within its size bound"
+                        .into()
+                })
         };
         let ca = read_private(&self.server_ca_file)?;
         let identity = Zeroizing::new(read_private(&self.client_identity_file)?);

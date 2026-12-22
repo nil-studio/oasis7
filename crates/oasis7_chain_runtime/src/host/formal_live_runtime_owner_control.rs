@@ -43,7 +43,10 @@ pub(super) fn send_control_reply(
     deadline: Instant,
     mut stream: UnixStream,
 ) -> Result<ControlReply, String> {
-    if !matches!(action, "query" | "stop" | "observe_protected" | "freeze_original_pending") {
+    if !matches!(
+        action,
+        "query" | "stop" | "observe_protected" | "freeze_original_pending"
+    ) {
         return Err("unsupported formal runtime owner control action".into());
     }
     let remaining = control_wire::remaining(deadline).map_err(|error| error.to_string())?;
@@ -108,7 +111,10 @@ pub(super) fn send_control_reply(
 // caller deadline; sub-millisecond wire budgets cannot authorize a stop.
 pub(super) fn control_work_timeout(action: &str, timeout: Duration) -> Result<Duration, String> {
     let timeout = timeout.min(Duration::from_secs(60));
-    let work = if matches!(action, "stop" | "observe_protected" | "freeze_original_pending") {
+    let work = if matches!(
+        action,
+        "stop" | "observe_protected" | "freeze_original_pending"
+    ) {
         timeout - (timeout / 2).min(Duration::from_secs(2))
     } else {
         timeout

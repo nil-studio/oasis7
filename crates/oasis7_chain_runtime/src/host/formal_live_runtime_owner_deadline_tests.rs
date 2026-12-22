@@ -1,6 +1,6 @@
 //! Stop work must leave time for an authenticated reply within the caller budget.
-use super::*;
 use super::control::send_control_reply;
+use super::*;
 use std::io::Read;
 
 fn instance() -> FormalRuntimeInstanceV1 {
@@ -49,7 +49,11 @@ fn stop_reserves_reply_time_without_extending_caller_budget() {
         control_work_timeout("query", Duration::from_secs(2)).unwrap(),
         Duration::from_secs(2)
     );
-    for total in [Duration::ZERO, Duration::from_nanos(1), Duration::from_millis(1)] {
+    for total in [
+        Duration::ZERO,
+        Duration::from_nanos(1),
+        Duration::from_millis(1),
+    ] {
         assert!(control_work_timeout("stop", total).is_err());
     }
 }
@@ -181,7 +185,11 @@ fn freeze_reply_rejects_pin_for_another_original_incarnation() {
         client,
     );
     peer.join().unwrap();
-    assert!(result.unwrap_err().contains("original pending pin/owner mismatch"));
+    assert!(
+        result
+            .unwrap_err()
+            .contains("original pending pin/owner mismatch")
+    );
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -289,12 +297,11 @@ fn expired_stop_sends_no_request_and_never_becomes_a_success() {
     assert_eq!(server.read(&mut byte).unwrap(), 0);
 }
 
-
 fn check_lost_original_freeze_reply_preserves_exact_frozen_original() {
-    use oasis7_distfs::controlled_authority::LocalRequestIdentity;
     use super::super::super::formal_live_original_pending_producer::{
         OriginalPendingOwnerV1, OriginalPendingProducerV1, cold_read_exact_frozen,
     };
+    use oasis7_distfs::controlled_authority::LocalRequestIdentity;
     use std::os::unix::fs::PermissionsExt;
 
     let expected = instance();
@@ -339,13 +346,10 @@ fn check_lost_original_freeze_reply_preserves_exact_frozen_original() {
         let prepared = producer.begin_freeze(&peer_directory).unwrap();
         assert_eq!(prepared.count, 1);
         // A durable preparation is never a completed Node Frozen marker.
-        assert!(cold_read_exact_frozen(
-            &peer_directory,
-            &peer_owner,
-            &prepared.root,
-            prepared.count,
-        )
-        .is_err());
+        assert!(
+            cold_read_exact_frozen(&peer_directory, &peer_owner, &prepared.root, prepared.count,)
+                .is_err()
+        );
         // This isolated transport test represents the already-observed
         // Node-stop completion; live Node quiescence is tested separately.
         let frozen = producer.finish_node_freeze(&peer_directory).unwrap();
@@ -372,16 +376,13 @@ fn check_lost_original_freeze_reply_preserves_exact_frozen_original() {
 
     // This is a pinned local data read, NOT independent protected recovery
     // entitlement. The real process E2E must supply its own root/count.
-    let recovered =
-        cold_read_exact_frozen(&root, &owner, &frozen.root, frozen.count).unwrap();
+    let recovered = cold_read_exact_frozen(&root, &owner, &frozen.root, frozen.count).unwrap();
     assert_eq!(recovered.requests.len(), 1);
     assert_eq!(recovered.requests[0].signed_request, original_bytes);
     assert!(cold_read_exact_frozen(&root, &owner, &frozen.root, 0).is_err());
     let mut wrong = owner.clone();
     wrong.incarnation = "replacement-owner".into();
-    assert!(
-        cold_read_exact_frozen(&root, &wrong, &frozen.root, frozen.count).is_err()
-    );
+    assert!(cold_read_exact_frozen(&root, &wrong, &frozen.root, frozen.count).is_err());
     std::fs::remove_dir_all(root).unwrap();
 }
 

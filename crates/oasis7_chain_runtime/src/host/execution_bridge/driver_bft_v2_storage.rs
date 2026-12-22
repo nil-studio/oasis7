@@ -6,8 +6,6 @@ use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use oasis7_consensus::tendermint_v2::BftHeightProposerScheduleV2;
-use oasis7_node::NodeBftExecutionConfigV2;
 use oasis7_bft_protocol::v2::{
     BFT_MAX_SIGNED_MATERIAL_BYTES_V2, BftBlockV2, BftCommitCertificateV2,
 };
@@ -15,6 +13,8 @@ use oasis7_bft_protocol::{
     BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1,
     BFT_MAX_COMMIT_HISTORY_PAGE_ENTRIES_V1,
 };
+use oasis7_consensus::tendermint_v2::BftHeightProposerScheduleV2;
+use oasis7_node::NodeBftExecutionConfigV2;
 use oasis7_runtime::{LocalCasStore, World as RuntimeWorld, blake3_hex};
 use serde::{Deserialize, Serialize};
 

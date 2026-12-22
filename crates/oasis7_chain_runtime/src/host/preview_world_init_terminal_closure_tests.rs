@@ -1,7 +1,7 @@
 //! SDK -> real HTTP admission queue -> ordinary Node engine -> terminal receipts.
 use super::*;
-use oasis7_world_service::client::{RemoteWorldServiceClient, WorldServicePort};
 use oasis7_node::NodeExecutionCommitResult;
+use oasis7_world_service::client::{RemoteWorldServiceClient, WorldServicePort};
 
 struct SharedDriver(Arc<Mutex<bridge::NodeRuntimeExecutionDriver>>);
 impl NodeExecutionHook for SharedDriver {
@@ -101,8 +101,8 @@ pub(super) fn run(
                 }
             }
         });
-        let client = RemoteWorldServiceClient::new(
-            oasis7_world_service::client::WorldServiceClientConfig {
+        let client =
+            RemoteWorldServiceClient::new(oasis7_world_service::client::WorldServiceClientConfig {
                 formal_read_trust: None,
                 endpoint,
                 trusted_service_public_key: receipt.service_public_key.clone(),
@@ -111,9 +111,8 @@ pub(super) fn run(
                 read_private_key_hex: executor.into(),
                 timeout: Duration::from_secs(10),
                 max_response_bytes: 2 * 1024 * 1024,
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         let initial_view = client.read_view(view_request(receipt, None)).unwrap();
         let unavailable = client
             .lookup(

@@ -1,6 +1,8 @@
 use super::*;
 
-fn exact_original_owner(instance: &FormalRuntimeInstanceV1) -> super::super::super::formal_live_original_pending_producer::OriginalPendingOwnerV1 {
+fn exact_original_owner(
+    instance: &FormalRuntimeInstanceV1,
+) -> super::super::super::formal_live_original_pending_producer::OriginalPendingOwnerV1 {
     super::super::super::formal_live_original_pending_producer::OriginalPendingOwnerV1 {
         authority_id: instance.authority_id.clone(),
         operation_id: instance.operation_id.clone(),
@@ -28,7 +30,10 @@ pub(in super::super) fn operation_root(root: &Path, operation_id: &str) -> Resul
     Ok(root.join("operations").join(digest))
 }
 
-pub(in super::super) fn prepare_operation_root(root: &Path, operation_id: &str) -> Result<PathBuf, String> {
+pub(in super::super) fn prepare_operation_root(
+    root: &Path,
+    operation_id: &str,
+) -> Result<PathBuf, String> {
     super::super::super::node_lifecycle::local_io::private_dir(root)?;
     let operations = root.join("operations");
     super::super::super::node_lifecycle::local_io::private_dir(&operations)?;
@@ -54,14 +59,19 @@ pub(crate) fn freeze_original_pending(
     config_path: &Path,
     instance: &FormalRuntimeInstanceV1,
     timeout: Duration,
-) -> Result<super::super::super::formal_live_original_pending_producer::OriginalPendingPinV1, String> {
+) -> Result<super::super::super::formal_live_original_pending_producer::OriginalPendingPinV1, String>
+{
     if timeout.is_zero() || timeout > Duration::from_secs(60) {
         return Err("original pending owner control timeout in (0,60s]".into());
     }
     let (_, state_path, socket_path) = paths(config_path, &instance.operation_id)?;
-    let current = read_owner_record(&state_path)?.ok_or("original pending owner receipt missing")?;
+    let current =
+        read_owner_record(&state_path)?.ok_or("original pending owner receipt missing")?;
     if current.snapshot.instance != *instance
-        || !matches!(current.snapshot.state.as_str(), "ready" | "unknown" | "stopping")
+        || !matches!(
+            current.snapshot.state.as_str(),
+            "ready" | "unknown" | "stopping"
+        )
     {
         return Err("original pending freeze requires the exact active owner".into());
     }
@@ -91,7 +101,8 @@ pub(crate) fn freeze_original_pending(
 pub(crate) fn read_original_pending_pin_candidate(
     config_path: &Path,
     instance: &FormalRuntimeInstanceV1,
-) -> Result<super::super::super::formal_live_original_pending_producer::OriginalPendingPinV1, String> {
+) -> Result<super::super::super::formal_live_original_pending_producer::OriginalPendingPinV1, String>
+{
     let (root, state_path, _) = paths(config_path, &instance.operation_id)?;
     let record = read_owner_record(&state_path)?.ok_or("original pending owner receipt missing")?;
     validate_snapshot(
@@ -101,7 +112,10 @@ pub(crate) fn read_original_pending_pin_candidate(
         &instance.config_digest,
         Some(&instance.incarnation),
     )?;
-    if !matches!(record.snapshot.state.as_str(), "stopping" | "stopped" | "unknown") {
+    if !matches!(
+        record.snapshot.state.as_str(),
+        "stopping" | "stopped" | "unknown"
+    ) {
         return Err("original pending pin candidate requires a freeze attempt".into());
     }
     let directory = operation_root(&root, &instance.operation_id)?.join("original-pending");
@@ -116,7 +130,8 @@ pub(crate) fn cold_read_original_pending_for_owner(
     instance: &FormalRuntimeInstanceV1,
     independent_root: &str,
     independent_count: usize,
-) -> Result<oasis7_formal_protocol::controlled_authority::formal::RecoveryPendingHandoffV1, String> {
+) -> Result<oasis7_formal_protocol::controlled_authority::formal::RecoveryPendingHandoffV1, String>
+{
     let (root, state_path, _) = paths(config_path, &instance.operation_id)?;
     let record = read_owner_record(&state_path)?.ok_or("original pending owner receipt missing")?;
     validate_snapshot(
@@ -126,7 +141,10 @@ pub(crate) fn cold_read_original_pending_for_owner(
         &instance.config_digest,
         Some(&instance.incarnation),
     )?;
-    if !matches!(record.snapshot.state.as_str(), "stopping" | "stopped" | "unknown") {
+    if !matches!(
+        record.snapshot.state.as_str(),
+        "stopping" | "stopped" | "unknown"
+    ) {
         return Err("original pending cold read requires a non-serving exact owner".into());
     }
     let directory = operation_root(&root, &instance.operation_id)?.join("original-pending");

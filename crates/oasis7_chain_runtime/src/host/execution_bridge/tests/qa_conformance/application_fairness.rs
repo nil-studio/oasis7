@@ -10,7 +10,9 @@ struct Session {
     accepted_probe: TcpStream,
     normal_send_buffer: Option<i32>,
     worker: Option<
-        thread::JoinHandle<Result<(), oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerError>>,
+        thread::JoinHandle<
+            Result<(), oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerError>,
+        >,
     >,
 }
 struct ReceiveDiagnostic {

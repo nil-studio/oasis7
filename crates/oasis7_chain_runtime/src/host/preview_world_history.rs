@@ -5,9 +5,9 @@ use super::execution_bridge as bridge;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 use super::execution_bridge_real_tests::real_execution_bridge as bridge;
 use ed25519_dalek::{Signature, VerifyingKey};
-use oasis7_world_service::CommitRef;
 use oasis7_node::{NodeConsensusAction, NodeExecutionCommitContext, NodeExecutionHook};
 use oasis7_runtime::{LocalCasStore, ReleaseSecurityPolicy, blake3_hex};
+use oasis7_world_service::CommitRef;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{

@@ -1,8 +1,8 @@
 //! Native confidential task input; canonical prefix admission is separate.
 use super::*;
+use oasis7_agent_api::game::{GameTaskFenceV1, TaskContextIdentityV1};
 use oasis7_world_service::private_goal_store::PrivateTaskContextError;
 use oasis7_world_service::private_task_context::*;
-use oasis7_agent_api::game::{GameTaskFenceV1, TaskContextIdentityV1};
 #[path = "world_service_private_task_context_snapshot.rs"]
 mod context_snapshot;
 use context_snapshot::snapshot;

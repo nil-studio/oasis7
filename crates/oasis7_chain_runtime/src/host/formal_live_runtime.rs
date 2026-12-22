@@ -43,10 +43,10 @@ use std::{
 
 #[path = "formal_live_open_timing.rs"]
 mod open_timing;
-#[path = "formal_live_runtime_quiesce.rs"]
-mod quiesce;
 #[path = "formal_live_runtime_original_pending_owner.rs"]
 mod original_pending_owner;
+#[path = "formal_live_runtime_quiesce.rs"]
+mod quiesce;
 use open_timing::OpenTiming;
 #[path = "formal_live_runtime_startup.rs"]
 mod startup;
@@ -60,11 +60,11 @@ pub(crate) const BUSINESS_NODE_CACHE_BYTES: usize = 64 * 1024 * 1024;
 pub(crate) const BUSINESS_NODE_CACHE_ENTRIES: usize = 16_384;
 
 #[cfg(unix)]
-#[path = "formal_live_runtime_owner.rs"]
-mod owner;
-#[cfg(unix)]
 #[path = "formal_live_runtime_observation.rs"]
 pub(super) mod observation;
+#[cfg(unix)]
+#[path = "formal_live_runtime_owner.rs"]
+mod owner;
 #[cfg(unix)]
 pub(crate) use owner::observe_operation_owner;
 #[cfg(unix)]
@@ -93,7 +93,8 @@ pub(crate) struct FormalLiveRuntime {
     history: Arc<dyn FormalLiveHistoryResolver>,
     state: FormalLiveState,
     admission_gate: Arc<Mutex<()>>,
-    original_pending: Option<Arc<Mutex<super::formal_live_original_pending_producer::OriginalPendingProducerV1>>>,
+    original_pending:
+        Option<Arc<Mutex<super::formal_live_original_pending_producer::OriginalPendingProducerV1>>>,
     original_pending_directory: Option<PathBuf>,
     durable_set_arm:
         Arc<super::execution_bridge::formal_durable_set_arm::FormalDurableSetArmControlV1>,
@@ -259,7 +260,9 @@ impl FormalLiveRuntime {
     #[cfg(test)]
     pub(crate) fn open_from_validated_with_original_pending_adapter(
         validated: ValidatedFormalLiveConfigV1,
-        original_pending: Option<Arc<Mutex<super::formal_live_original_pending_producer::OriginalPendingProducerV1>>>,
+        original_pending: Option<
+            Arc<Mutex<super::formal_live_original_pending_producer::OriginalPendingProducerV1>>,
+        >,
     ) -> Result<Self, String> {
         Self::open_from_validated_with_original_pending_adapter_and_directory(
             validated,
@@ -270,7 +273,9 @@ impl FormalLiveRuntime {
 
     fn open_from_validated_with_original_pending_adapter_and_directory(
         validated: ValidatedFormalLiveConfigV1,
-        original_pending: Option<Arc<Mutex<super::formal_live_original_pending_producer::OriginalPendingProducerV1>>>,
+        original_pending: Option<
+            Arc<Mutex<super::formal_live_original_pending_producer::OriginalPendingProducerV1>>,
+        >,
         original_pending_directory: Option<PathBuf>,
     ) -> Result<Self, String> {
         if original_pending_directory.is_some() && original_pending.is_none() {
@@ -315,7 +320,9 @@ impl FormalLiveRuntime {
     }
 
     pub(crate) fn start(&mut self) -> Result<(), String> {
-        let gate = self.validated.build_full_sync_read_gate(&self.node_signer)?;
+        let gate = self
+            .validated
+            .build_full_sync_read_gate(&self.node_signer)?;
         self.start_with_full_sync_read_authorization(gate)
     }
 

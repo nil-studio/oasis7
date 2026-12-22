@@ -125,12 +125,14 @@ fn effect_attempt_readback_failure_prevents_the_first_delivery_post() {
         vec![hex::encode(sender.verifying_key().to_bytes())],
         false,
         true,
-    ).unwrap();
+    )
+    .unwrap();
     let contract = receiver.contract().clone();
     let effect = obligation(&contract);
     let root = PrivateTestRoot::new();
     let store = Arc::new(FormalEffectDeliveryStore::open(&root.store_path()).unwrap());
-    let transport = FormalEffectDeliveryTransport::new(vec![contract], sender, store.clone()).unwrap();
+    let transport =
+        FormalEffectDeliveryTransport::new(vec![contract], sender, store.clone()).unwrap();
     // The fault happens after file/parent fsync, before the transport receives
     // permission to send. The actual published file, not an in-memory DTO, is altered.
     store.inject_attempt_publish_for_test(|path| {
@@ -141,10 +143,17 @@ fn effect_attempt_readback_failure_prevents_the_first_delivery_post() {
     let result = transport.drive_qualified_obligation(&effect);
     let posts = receiver.posts();
     let executions = receiver.executions();
-    assert!(matches!(result, EffectDeliveryDriveResultV1::Unknown { .. }) && posts == 0 && executions == 0,
-        "failed readback must prohibit delivery: result={result:?}, posts={posts}, executions={executions}");
+    assert!(
+        matches!(result, EffectDeliveryDriveResultV1::Unknown { .. })
+            && posts == 0
+            && executions == 0,
+        "failed readback must prohibit delivery: result={result:?}, posts={posts}, executions={executions}"
+    );
     assert!(store.read(&effect.identity).is_err());
-    assert!(matches!(transport.drive_qualified_obligation(&effect), EffectDeliveryDriveResultV1::Unknown { .. }));
+    assert!(matches!(
+        transport.drive_qualified_obligation(&effect),
+        EffectDeliveryDriveResultV1::Unknown { .. }
+    ));
     assert_eq!(receiver.posts(), 0);
     receiver.stop().unwrap();
 }
@@ -1002,5 +1011,8 @@ fn cbor_record_phase_is(bytes: &[u8], expected: &str) -> bool {
 }
 
 const _: () = {
-    let _ = (FormalEffectDeliveryStore::replace_terminal_response_for_test, super::test_support::LocalEffectReceiverFixture::wait_for_queries);
+    let _ = (
+        FormalEffectDeliveryStore::replace_terminal_response_for_test,
+        super::test_support::LocalEffectReceiverFixture::wait_for_queries,
+    );
 };

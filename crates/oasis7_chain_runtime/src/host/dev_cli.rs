@@ -186,10 +186,8 @@ mod tests {
         let mut wire = serde_json::to_value(config).unwrap();
         let mut nonce = [0_u8; 16];
         getrandom::fill(&mut nonce).unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "oasis7-dev-budget-cli-{}.json",
-            hex::encode(nonce)
-        ));
+        let path =
+            std::env::temp_dir().join(format!("oasis7-dev-budget-cli-{}.json", hex::encode(nonce)));
         struct Cleanup(std::path::PathBuf);
         impl Drop for Cleanup {
             fn drop(&mut self) {
@@ -212,7 +210,10 @@ mod tests {
             "bytes_total_per_window": 3072
         });
         let mut missing = base.clone();
-        missing.as_object_mut().unwrap().remove("pending_inbound_unknown");
+        missing
+            .as_object_mut()
+            .unwrap()
+            .remove("pending_inbound_unknown");
         let mut zero = base.clone();
         zero["bytes_out_per_window"] = serde_json::json!(0);
         let mut unknown = base;
