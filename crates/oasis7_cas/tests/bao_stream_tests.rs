@@ -24,7 +24,7 @@ fn two_chunks_verify_standard_cid_and_remove_staging() {
     writer
         .push_chunk(&data[..BAO_CHUNK_BYTES], &[right])
         .unwrap();
-    assert!(writer.finish().is_err());
+    assert_bao_stream_err(writer.finish(), "writer.finish()");
     assert!(!staging.exists());
     drop(writer);
     let mut writer = BaoVerifiedStreamWriter::new(
@@ -50,8 +50,11 @@ fn corrupt_chunk_and_wrong_cid_never_finish() {
     let staging = path();
     let mut writer =
         BaoVerifiedStreamWriter::new(staging.clone(), [0; 32], leaf_hash(0, &data), 99).unwrap();
-    assert!(writer.push_chunk(&[4; 99], &[]).is_err());
-    assert!(writer.finish().is_err());
+    assert_bao_stream_err(
+        writer.push_chunk(&[4; 99], &[]),
+        "writer.push_chunk(&[4; 99], &[])",
+    );
+    assert_bao_stream_err(writer.finish(), "writer.finish()");
     assert!(!staging.exists());
     drop(writer);
     let staging = path();
@@ -59,7 +62,7 @@ fn corrupt_chunk_and_wrong_cid_never_finish() {
         BaoVerifiedStreamWriter::new(staging.clone(), [0; 32], leaf_hash(0, &data), 99).unwrap();
     // Valid chunk proof alone must never substitute for the independent CID.
     writer.push_chunk(&data, &[]).unwrap();
-    assert!(writer.finish().is_err());
+    assert_bao_stream_err(writer.finish(), "writer.finish()");
     assert!(!staging.exists());
 }
 
@@ -99,10 +102,9 @@ fn publish_is_pinned_and_compatible_with_existing_cas() {
             .has_verified_blob_with_len(&cid, data.len() as u32)
             .unwrap()
     );
-    assert!(
-        store
-            .has_verified_blob_with_len(&cid, data.len() as u32 - 1)
-            .is_err()
+    assert_bao_stream_err(
+        store.has_verified_blob_with_len(&cid, data.len() as u32 - 1),
+        "store .has_verified_blob_with_len(&cid, data.len() as u32 - 1)",
     );
     assert!(!store.has_verified_blob_with_len(&[0; 32], 1).unwrap());
     drop(writer);
@@ -111,7 +113,10 @@ fn publish_is_pinned_and_compatible_with_existing_cas() {
 #[test]
 fn extreme_length_is_rejected_before_creating_staging() {
     let staging = path();
-    assert!(BaoVerifiedStreamWriter::new(staging.clone(), [0; 32], [0; 32], u64::MAX).is_err());
+    assert_bao_stream_err(
+        BaoVerifiedStreamWriter::new(staging.clone(), [0; 32], [0; 32], u64::MAX),
+        "BaoVerifiedStreamWriter::new(staging.clone(), [0; 32], [0; 32], u64::MAX",
+    );
     assert!(!staging.exists());
 }
 
@@ -133,7 +138,10 @@ fn sha256_store_rejected_before_namespace_publication() {
     )
     .unwrap();
     writer.push_chunk(data, &[]).unwrap();
-    assert!(writer.publish(&store, "staging").is_err());
+    assert_bao_stream_err(
+        writer.publish(&store, "staging"),
+        "writer.publish(&store, \"staging\")",
+    );
     assert!(!store.blobs_dir().exists());
     drop(writer);
     std::fs::remove_dir_all(root).unwrap();
@@ -163,7 +171,10 @@ fn failed_publish_removes_only_its_new_pin() {
             BaoVerifiedStreamWriter::new(path(), cid, leaf_hash(0, bytes), bytes.len() as u64)
                 .unwrap();
         writer.push_chunk(bytes, &[]).unwrap();
-        assert!(writer.publish(&store, "failed-upload").is_err());
+        assert_bao_stream_err(
+            writer.publish(&store, "failed-upload"),
+            "writer.publish(&store, \"failed-upload\")",
+        );
         assert_eq!(pin.exists(), existing_pin);
         if existing_pin {
             store
@@ -195,10 +206,9 @@ fn legacy_normalization_verifies_before_atomic_replacement() {
     encoder.finish().unwrap();
     let destination = store.blobs_dir().join(format!("{hash}.blob"));
     std::fs::write(&destination, &legacy).unwrap();
-    assert!(
-        store
-            .has_verified_blob_with_len(&cid, data.len() as u32)
-            .is_err()
+    assert_bao_stream_err(
+        store.has_verified_blob_with_len(&cid, data.len() as u32),
+        "store .has_verified_blob_with_len(&cid, data.len() as u32)",
     );
     assert!(
         store
@@ -213,10 +223,9 @@ fn legacy_normalization_verifies_before_atomic_replacement() {
     );
     legacy[16] ^= 1;
     std::fs::write(&destination, &legacy).unwrap();
-    assert!(
-        store
-            .normalize_legacy_blob(&cid, data.len() as u32)
-            .is_err()
+    assert_bao_stream_err(
+        store.normalize_legacy_blob(&cid, data.len() as u32),
+        "store .normalize_legacy_blob(&cid, data.len() as u32)",
     );
     assert_eq!(std::fs::read(&destination).unwrap(), legacy);
     std::fs::remove_dir_all(root).unwrap();
@@ -250,10 +259,9 @@ fn raw_magic_prefixes_remain_verified_and_bad_compressed_headers_rejected() {
     assert!(corrupt.starts_with(b"O7CBLOB1"));
     corrupt[16] ^= 1;
     std::fs::write(&file, &corrupt).unwrap();
-    assert!(
-        store
-            .pin_verified_blob_if_present(&cid, bytes.len() as u32, "bad")
-            .is_err()
+    assert_bao_stream_err(
+        store.pin_verified_blob_if_present(&cid, bytes.len() as u32, "bad"),
+        "store .pin_verified_blob_if_present(&cid, bytes.len() as u32, \"bad\")",
     );
     assert_eq!(std::fs::read(&file).unwrap(), corrupt);
     std::fs::remove_dir_all(root).unwrap();
@@ -380,4 +388,14 @@ fn public_string_existing_pin_rejects_managed_scopes_before_decode_or_io() {
     assert_eq!(std::fs::read(target).unwrap(), b"invalid frame");
     assert!(store.list_pin_scope_shards(name).unwrap().is_empty());
     std::fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_bao_stream_err<T, E: std::fmt::Debug>(result: std::result::Result<T, E>, context: &str) {
+    let Err(err) = result else {
+        panic!("expected Bao stream verification rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

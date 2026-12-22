@@ -594,7 +594,16 @@ fn native_service_recorded(
             .set_read_timeout(Some(Duration::from_secs(20)))
             .unwrap();
         let mut stream = RecordedStream(stream, captured);
-        assert_eq!(service.serve_connection(&mut stream).is_err(), expect_error);
+        if expect_error {
+            assert_bft_v3_rotation_err(
+                service.serve_connection(&mut stream),
+                "service.serve_connection(&mut stream)",
+            );
+        } else {
+            service
+                .serve_connection(&mut stream)
+                .expect("serve valid BFT v3 connection");
+        }
     });
     let client = RemoteBftSignerProviderV3::new(
         address,
@@ -626,15 +635,14 @@ fn native_typed_rotation_proofs_are_archived_before_release_and_cold_retry_never
     let (provider, server) = native(&binding, &snapshot, None);
     let mut lease = provider.acquire(&binding).unwrap();
     let original = lease.checkpoint().unwrap();
-    assert!(
-        lease
-            .sign_finality_rotation_proof(
-                original.state.revision,
-                &original.state.state_digest,
-                &body,
-                FinalityKeyRotationRoleV1::OldKeyAuthorization
-            )
-            .is_err()
+    assert_bft_v3_rotation_err(
+        lease.sign_finality_rotation_proof(
+            original.state.revision,
+            &original.state.state_digest,
+            &body,
+            FinalityKeyRotationRoleV1::OldKeyAuthorization,
+        ),
+        "lease .sign_finality_rotation_proof( original.state.revision, &original.",
     );
     assert_eq!(lease.checkpoint().unwrap().state, original.state);
     let enabled = lease
@@ -674,19 +682,19 @@ fn native_typed_rotation_proofs_are_archived_before_release_and_cold_retry_never
     );
     verify_proof(&body, &old, FinalityKeyRotationRoleV1::OldKeyAuthorization).unwrap();
     verify_proof(&body, &new, FinalityKeyRotationRoleV1::NewKeyPossession).unwrap();
-    assert!(verify_proof(&body, &old, FinalityKeyRotationRoleV1::NewKeyPossession).is_err());
+    assert_bft_v3_rotation_err(
+        verify_proof(&body, &old, FinalityKeyRotationRoleV1::NewKeyPossession),
+        "verify_proof(&body, &old, FinalityKeyRotationRoleV1::NewKeyPossession)",
+    );
     let signature: [u8; 64] = hex::decode(&old.signature_hex).unwrap().try_into().unwrap();
-    assert!(
-        key(31)
-            .verifying_key()
-            .verify_strict(
-                &body
-                    .signing_bytes(FinalityKeyRotationRoleV1::NewKeyPossession)
-                    .unwrap(),
-                &ed25519_dalek::Signature::from_bytes(&signature)
-            )
-            .is_err(),
-        "old consent signature cannot cross the new-possession domain even under the same verification key"
+    assert_bft_v3_rotation_err(
+        key(31).verifying_key().verify_strict(
+            &body
+                .signing_bytes(FinalityKeyRotationRoleV1::NewKeyPossession)
+                .unwrap(),
+            &ed25519_dalek::Signature::from_bytes(&signature),
+        ),
+        "old consent signature cannot cross the new-possession domain even under the same verification key",
     );
     assert_eq!(
         completed
@@ -702,55 +710,54 @@ fn native_typed_rotation_proofs_are_archived_before_release_and_cold_retry_never
     corrupt.finality_rotation_proofs.as_mut().unwrap().records[0]
         .proof
         .signature_hex = hash(90).repeat(2);
-    assert!(validate_archive(&binding, &corrupt).is_err());
+    assert_bft_v3_rotation_err(
+        validate_archive(&binding, &corrupt),
+        "validate_archive(&binding, &corrupt)",
+    );
     let mut changed = body.clone();
     changed.authorization.nonce += 1;
-    assert!(
-        lease
-            .sign_finality_rotation_proof(
-                completed.state.revision,
-                &completed.state.state_digest,
-                &changed,
-                FinalityKeyRotationRoleV1::OldKeyAuthorization
-            )
-            .is_err()
+    assert_bft_v3_rotation_err(
+        lease.sign_finality_rotation_proof(
+            completed.state.revision,
+            &completed.state.state_digest,
+            &changed,
+            FinalityKeyRotationRoleV1::OldKeyAuthorization,
+        ),
+        "lease .sign_finality_rotation_proof( completed.state.revision, &complete",
     );
     let mut bad = body.clone();
     bad.rotation_id = "wrong-parent".into();
     bad.authorization.parent_record_id = hash(91);
-    assert!(
-        lease
-            .sign_finality_rotation_proof(
-                completed.state.revision,
-                &completed.state.state_digest,
-                &bad,
-                FinalityKeyRotationRoleV1::OldKeyAuthorization
-            )
-            .is_err()
+    assert_bft_v3_rotation_err(
+        lease.sign_finality_rotation_proof(
+            completed.state.revision,
+            &completed.state.state_digest,
+            &bad,
+            FinalityKeyRotationRoleV1::OldKeyAuthorization,
+        ),
+        "lease .sign_finality_rotation_proof( completed.state.revision, &complete",
     );
     let mut bad = body.clone();
     bad.rotation_id = "unprovisioned".into();
     bad.new_public_key_hex = public(40);
-    assert!(
-        lease
-            .sign_finality_rotation_proof(
-                completed.state.revision,
-                &completed.state.state_digest,
-                &bad,
-                FinalityKeyRotationRoleV1::NewKeyPossession
-            )
-            .is_err()
+    assert_bft_v3_rotation_err(
+        lease.sign_finality_rotation_proof(
+            completed.state.revision,
+            &completed.state.state_digest,
+            &bad,
+            FinalityKeyRotationRoleV1::NewKeyPossession,
+        ),
+        "lease .sign_finality_rotation_proof( completed.state.revision, &complete",
     );
     let mut erased = completed.state.candidate();
     erased.finality_rotation_proofs = None;
-    assert!(
-        lease
-            .advance(
-                completed.state.revision,
-                &completed.state.state_digest,
-                erased
-            )
-            .is_err()
+    assert_bft_v3_rotation_err(
+        lease.advance(
+            completed.state.revision,
+            &completed.state.state_digest,
+            erased,
+        ),
+        "lease .advance( completed.state.revision, &completed.state.state_digest,",
     );
     assert_eq!(lease.checkpoint().unwrap().state, completed.state);
     drop(lease);
@@ -780,15 +787,14 @@ fn native_typed_rotation_proofs_are_archived_before_release_and_cold_retry_never
     );
     let mut fresh = body;
     fresh.rotation_id = "another-consent-candidate".into();
-    assert!(
-        lease
-            .sign_finality_rotation_proof(
-                completed.state.revision,
-                &completed.state.state_digest,
-                &fresh,
-                FinalityKeyRotationRoleV1::OldKeyAuthorization
-            )
-            .is_err()
+    assert_bft_v3_rotation_err(
+        lease.sign_finality_rotation_proof(
+            completed.state.revision,
+            &completed.state.state_digest,
+            &fresh,
+            FinalityKeyRotationRoleV1::OldKeyAuthorization,
+        ),
+        "lease .sign_finality_rotation_proof( completed.state.revision, &complete",
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(lease.checkpoint().unwrap().state, completed.state);
@@ -804,4 +810,17 @@ fn rotation_archive_rejects_declared_65_entries_before_allocating_records() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("record count exceeds bound"), "{error}");
+}
+
+fn assert_bft_v3_rotation_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected protected BFT v3 rotation rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

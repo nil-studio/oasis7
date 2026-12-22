@@ -68,12 +68,22 @@ fn retention_delta_uses_closed_before_after_and_rejects_missing_changed_corrupt_
     assert!(
         verify_retained_transition(false, &after, Some(&before), Some(&delta), &reader).is_ok()
     );
-    assert!(verify_retained_transition(false, &after, Some(&before), None, &reader).is_err());
-    assert!(
-        verify_retained_transition(false, &material(None), Some(&before), None, &reader).is_err()
+    assert_business_retention_err(
+        verify_retained_transition(false, &after, Some(&before), None, &reader),
+        "verify_retained_transition(false, &after, Some(&before), None, &reader)",
     );
-    assert!(verify_retained_transition(true, &after, None, Some(&delta), &reader).is_err());
-    assert!(verify_retained_transition(false, &after, Some(&after), None, &reader).is_err());
+    assert_business_retention_err(
+        verify_retained_transition(false, &material(None), Some(&before), None, &reader),
+        "verify_retained_transition(false, &material(None), Some(&before), None, ",
+    );
+    assert_business_retention_err(
+        verify_retained_transition(true, &after, None, Some(&delta), &reader),
+        "verify_retained_transition(true, &after, None, Some(&delta), &reader)",
+    );
+    assert_business_retention_err(
+        verify_retained_transition(false, &after, Some(&after), None, &reader),
+        "verify_retained_transition(false, &after, Some(&after), None, &reader)",
+    );
     let populated = Nodes(
         delta
             .node_writes
@@ -84,20 +94,21 @@ fn retention_delta_uses_closed_before_after_and_rejects_missing_changed_corrupt_
     assert!(verify_retained_transition(false, &after, Some(&after), None, &populated).is_ok());
     let mut invalid_root = root(delta.new.clone());
     invalid_root.root_digest = "00".repeat(32);
-    assert!(
+    assert_business_retention_err(
         verify_retained_transition(
             false,
             &material(Some(invalid_root)),
             Some(&before),
             Some(&delta),
-            &reader
-        )
-        .is_err()
+            &reader,
+        ),
+        "verify_retained_transition( false, &material(Some(invalid_root)), Some(&",
     );
     let mut altered = delta;
     altered.base_root = "00".repeat(32);
-    assert!(
-        verify_retained_transition(false, &after, Some(&before), Some(&altered), &reader).is_err()
+    assert_business_retention_err(
+        verify_retained_transition(false, &after, Some(&before), Some(&altered), &reader),
+        "verify_retained_transition(false, &after, Some(&before), Some(&altered),",
     );
 }
 
@@ -133,37 +144,37 @@ fn retained_original_bytes_path_preserves_delta_and_prefix_validation() {
         )
         .is_ok()
     );
-    assert!(
+    assert_business_retention_err(
         verify_retained_transition_from_bytes(
             false,
             &after_bytes,
             Some(&before_bytes),
             None,
-            &reader
-        )
-        .is_err()
+            &reader,
+        ),
+        "verify_retained_transition_from_bytes( false, &after_bytes, Some(&before",
     );
-    assert!(
+    assert_business_retention_err(
         verify_retained_transition_from_bytes(
             false,
             &before_bytes,
             Some(&after_bytes),
             Some(&delta),
-            &reader
-        )
-        .is_err()
+            &reader,
+        ),
+        "verify_retained_transition_from_bytes( false, &before_bytes, Some(&after",
     );
     let mut wrong_delta = delta.clone();
     wrong_delta.base_root = "00".repeat(32);
-    assert!(
+    assert_business_retention_err(
         verify_retained_transition_from_bytes(
             false,
             &after_bytes,
             Some(&before_bytes),
             Some(&wrong_delta),
-            &reader
-        )
-        .is_err()
+            &reader,
+        ),
+        "verify_retained_transition_from_bytes( false, &after_bytes, Some(&before",
     );
     // A malformed hot Tick certificate must still be rejected by the original
     // TickSnapshotMaterial decoder, even when retained roots/delta are valid.
@@ -180,14 +191,27 @@ fn retained_original_bytes_path_preserves_delta_and_prefix_validation() {
         serde_cbor::Value::Integer(1),
     );
     let malformed = serde_cbor::to_vec(&changed).unwrap();
-    assert!(
+    assert_business_retention_err(
         verify_retained_transition_from_bytes(
             false,
             &malformed,
             Some(&before_bytes),
             Some(&delta),
-            &reader
-        )
-        .is_err()
+            &reader,
+        ),
+        "verify_retained_transition_from_bytes( false, &malformed, Some(&before_b",
+    );
+}
+
+fn assert_business_retention_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal business retention rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
     );
 }

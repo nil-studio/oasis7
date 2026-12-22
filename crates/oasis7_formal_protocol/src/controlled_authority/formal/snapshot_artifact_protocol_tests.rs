@@ -65,20 +65,38 @@ fn snapshot_delta_records_have_explicit_protocol_versions_and_expanded_state_roo
     );
     let mut missing = material.clone();
     missing.objects.pop();
-    assert!(verify_record_material_retaining_snapshot(&record, &missing).is_err());
+    assert_snapshot_artifact_protocol_err(
+        verify_record_material_retaining_snapshot(&record, &missing),
+        "verify_record_material_retaining_snapshot(&record, &missing)",
+    );
     let mut corrupt = material.clone();
     corrupt.objects[0].bytes.push(0);
-    assert!(verify_record_material_retaining_snapshot(&record, &corrupt).is_err());
+    assert_snapshot_artifact_protocol_err(
+        verify_record_material_retaining_snapshot(&record, &corrupt),
+        "verify_record_material_retaining_snapshot(&record, &corrupt)",
+    );
     let mut legacy = record.clone();
     legacy.schema_version = 1;
-    assert!(verify_record_material(&legacy, &material).is_err());
-    assert!(verify_record_material_retaining_snapshot(&legacy, &material).is_err());
+    assert_snapshot_artifact_protocol_err(
+        verify_record_material(&legacy, &material),
+        "verify_record_material(&legacy, &material)",
+    );
+    assert_snapshot_artifact_protocol_err(
+        verify_record_material_retaining_snapshot(&legacy, &material),
+        "verify_record_material_retaining_snapshot(&legacy, &material)",
+    );
     let mut wrong = record.clone();
     wrong.after_state_root = h(90);
     let mut wrong_material = material.clone();
     wrong_material.after_state_root = h(90);
-    assert!(verify_record_material(&wrong, &wrong_material).is_err());
-    assert!(verify_record_material_retaining_snapshot(&wrong, &wrong_material).is_err());
+    assert_snapshot_artifact_protocol_err(
+        verify_record_material(&wrong, &wrong_material),
+        "verify_record_material(&wrong, &wrong_material)",
+    );
+    assert_snapshot_artifact_protocol_err(
+        verify_record_material_retaining_snapshot(&wrong, &wrong_material),
+        "verify_record_material_retaining_snapshot(&wrong, &wrong_material)",
+    );
     let mut transition = record;
     transition.schema_version = 4;
     transition.durable_set_transition_digest = Some(h(91));
@@ -102,15 +120,27 @@ fn frozen_v2_resolves_exact_prestate_and_legacy_v1_never_reinterprets_delta() {
     assert_eq!(expanded, material.snapshot_bytes().unwrap());
     let mut missing = material.clone();
     missing.objects.pop();
-    assert!(verify_frozen_material_retaining_snapshot(&body, &missing).is_err());
+    assert_snapshot_artifact_protocol_err(
+        verify_frozen_material_retaining_snapshot(&body, &missing),
+        "verify_frozen_material_retaining_snapshot(&body, &missing)",
+    );
     let mut corrupt = material.clone();
     corrupt.objects[0].bytes.push(0);
-    assert!(verify_frozen_material_retaining_snapshot(&body, &corrupt).is_err());
+    assert_snapshot_artifact_protocol_err(
+        verify_frozen_material_retaining_snapshot(&body, &corrupt),
+        "verify_frozen_material_retaining_snapshot(&body, &corrupt)",
+    );
     let mut changed = body.clone();
     changed.pre_state_root = h(92);
-    assert!(verify_frozen_material_retaining_snapshot(&changed, &material).is_err());
+    assert_snapshot_artifact_protocol_err(
+        verify_frozen_material_retaining_snapshot(&changed, &material),
+        "verify_frozen_material_retaining_snapshot(&changed, &material)",
+    );
     body.schema_version = 1;
-    assert!(verify_frozen_material(&body, &material).is_err());
+    assert_snapshot_artifact_protocol_err(
+        verify_frozen_material(&body, &material),
+        "verify_frozen_material(&body, &material)",
+    );
 }
 
 #[test]
@@ -172,5 +202,18 @@ fn legacy_record_retaining_verification_preserves_opaque_raw_snapshot_contract()
         verify_record_material_retaining_snapshot(&record, &material)
             .unwrap()
             .is_none()
+    );
+}
+
+fn assert_snapshot_artifact_protocol_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected snapshot artifact protocol rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
     );
 }
