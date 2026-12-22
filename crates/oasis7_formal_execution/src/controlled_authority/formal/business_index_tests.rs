@@ -64,7 +64,10 @@ fn sparse_delta_is_parent_bound_append_only_and_proves_exact_outcomes() {
             .unwrap(),
         first.new_root
     );
-    assert!(first.verify(&digest(88), &nodes).is_err());
+    assert_business_index_err(
+        &first.verify(&digest(88), &nodes),
+        "first.verify(&digest(88), &nodes)",
+    );
 
     nodes.persist(&first.node_writes);
     let proof = first.new.prove(&key, &nodes).unwrap();
@@ -119,9 +122,9 @@ fn sparse_delta_rejects_mutation_missing_parent_nodes_and_tampered_writes() {
         BusinessIndexDeltaV1::build(empty, updates(1, &[(key.clone(), 2)]), &nodes).unwrap();
     nodes.persist(&first.node_writes);
 
-    assert!(
-        BusinessIndexDeltaV1::build(first.new.clone(), updates(3, &[(key.clone(), 99)]), &nodes,)
-            .is_err()
+    assert_business_index_err(
+        &BusinessIndexDeltaV1::build(first.new.clone(), updates(3, &[(key.clone(), 99)]), &nodes),
+        "BusinessIndexDeltaV1::build(first.new.clone(), updates(3, &[(key.clone()",
     );
     // The first transition has an empty parent and needs no persisted nodes.
     assert!(
@@ -132,25 +135,22 @@ fn sparse_delta_rejects_mutation_missing_parent_nodes_and_tampered_writes() {
     let second =
         BusinessIndexDeltaV1::build(first.new.clone(), updates(3, &[(digest(12), 4)]), &nodes)
             .unwrap();
-    assert!(
-        second
-            .verify(&second.base_root, &MemoryNodes::default())
-            .is_err()
+    assert_business_index_err(
+        &second.verify(&second.base_root, &MemoryNodes::default()),
+        "second .verify(&second.base_root, &MemoryNodes::default())",
     );
 
     let mut tampered = first.clone();
     tampered.updates[0].canonical_value = serde_cbor::to_vec(&99u8).unwrap();
-    assert!(
-        tampered
-            .verify(&first.base_root, &MemoryNodes::default())
-            .is_err()
+    assert_business_index_err(
+        &tampered.verify(&first.base_root, &MemoryNodes::default()),
+        "tampered .verify(&first.base_root, &MemoryNodes::default())",
     );
     let mut invalid_writes = first.clone();
     invalid_writes.node_writes[0].bytes.push(0);
-    assert!(
-        invalid_writes
-            .validate_shape_with(&Kernel::legacy().unwrap())
-            .is_err()
+    assert_business_index_err(
+        &invalid_writes.validate_shape_with(&Kernel::legacy().unwrap()),
+        "invalid_writes .validate_shape_with(&Kernel::legacy().unwrap())",
     );
 }
 
@@ -163,7 +163,10 @@ fn node_encoding_is_content_addressed_and_strict() {
     assert_eq!(BusinessIndexNodeV1::decode(&bytes).unwrap(), node);
     let mut trailing = bytes;
     trailing.push(0);
-    assert!(BusinessIndexNodeV1::decode(&trailing).is_err());
+    assert_business_index_err(
+        &BusinessIndexNodeV1::decode(&trailing),
+        "BusinessIndexNodeV1::decode(&trailing)",
+    );
 }
 
 #[test]
@@ -231,13 +234,13 @@ fn generic_archive_delta_allows_no_fixed_metadata_and_multiple_mutable_metadata_
         )
         .is_ok()
     );
-    assert!(
-        BusinessIndexDeltaV1::build(
+    assert_business_index_err(
+        &BusinessIndexDeltaV1::build(
             second.new,
             vec![leaf(digest(3), BusinessIndexLeafKindV1::CommitMetadata, 9)],
-            &nodes
-        )
-        .is_err()
+            &nodes,
+        ),
+        "BusinessIndexDeltaV1::build( second.new, vec![leaf(digest(3), BusinessIn",
     );
 }
 
@@ -269,6 +272,23 @@ fn bounded_empty_subtree_table_matches_canonical_digest_at_every_depth() {
             );
         }
     }
-    assert!(BusinessIndexRootV1::empty_subtree_hash(BUSINESS_INDEX_DEPTH + 1).is_err());
+    assert_business_index_err(
+        &BusinessIndexRootV1::empty_subtree_hash(BUSINESS_INDEX_DEPTH + 1),
+        "BusinessIndexRootV1::empty_subtree_hash(BUSINESS_INDEX_DEPTH + 1)",
+    );
     assert!(table.get(BUSINESS_INDEX_DEPTH + 1).is_none());
+}
+
+#[allow(dead_code)]
+fn assert_business_index_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal business index rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

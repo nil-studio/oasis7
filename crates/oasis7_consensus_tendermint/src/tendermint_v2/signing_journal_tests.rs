@@ -257,10 +257,9 @@ fn journal_retains_only_authenticated_proposal_equivocation_evidence() {
     {
         second.signature_hex = "00".into();
     }
-    assert!(
-        replay_bft_signing_journal_v2(&bad_signature, &fixture.set, &fixture.schedule, TIMEOUTS,)
-            .is_err(),
-        "a durable evidence event cannot smuggle an unsigned header"
+    assert_signing_journal_v2_err(
+        &replay_bft_signing_journal_v2(&bad_signature, &fixture.set, &fixture.schedule, TIMEOUTS),
+        "a durable evidence event cannot smuggle an unsigned header",
     );
 
     let mut unanchored = started.clone();
@@ -271,9 +270,9 @@ fn journal_retains_only_authenticated_proposal_equivocation_evidence() {
             second: Box::new(conflicting.header.clone()),
             now_ms: 101,
         });
-    assert!(
-        replay_bft_signing_journal_v2(&unanchored, &fixture.set, &fixture.schedule, TIMEOUTS)
-            .is_err()
+    assert_signing_journal_v2_err(
+        &replay_bft_signing_journal_v2(&unanchored, &fixture.set, &fixture.schedule, TIMEOUTS),
+        "replay_bft_signing_journal_v2(&unanchored, &fixture.set, &fixture.schedu",
     );
 }
 
@@ -345,10 +344,9 @@ fn pruned_proposal_body_keeps_a_bounded_header_anchor_for_late_equivocation_repl
     assert_eq!(machine.proposer_for_round(0), Some(proposer_id.as_str()));
 
     let conflict_time = now_ms;
-    assert!(
-        machine
-            .receive_proposal(conflicting.clone(), true, conflict_time)
-            .is_err()
+    assert_signing_journal_v2_err(
+        &machine.receive_proposal(conflicting.clone(), true, conflict_time),
+        "machine .receive_proposal(conflicting.clone(), true, conflict_time)",
     );
     assert_eq!(
         machine.proposal_equivocation_evidence().next(),
@@ -542,9 +540,9 @@ fn v2_journal_replays_exact_timer_and_reserved_local_proposal() {
     if let BftSigningJournalEventV2::Proposal { proposal, .. } = &mut tampered.events[0] {
         proposal.header.signature_hex = "00".into();
     }
-    assert!(
-        replay_bft_signing_journal_v2(&tampered, &fixture.set, &fixture.schedule, TIMEOUTS,)
-            .is_err()
+    assert_signing_journal_v2_err(
+        &replay_bft_signing_journal_v2(&tampered, &fixture.set, &fixture.schedule, TIMEOUTS),
+        "replay_bft_signing_journal_v2(&tampered, &fixture.set, &fixture.schedule",
     );
 }
 
@@ -574,9 +572,9 @@ fn v2_journal_accepts_inactive_local_identity_for_read_only_replay() {
 
     let mut old_schema = journal;
     old_schema.schema_version = 1;
-    assert!(
-        replay_bft_signing_journal_v2(&old_schema, &fixture.set, &fixture.schedule, TIMEOUTS,)
-            .is_err()
+    assert_signing_journal_v2_err(
+        &replay_bft_signing_journal_v2(&old_schema, &fixture.set, &fixture.schedule, TIMEOUTS),
+        "replay_bft_signing_journal_v2(&old_schema, &fixture.set, &fixture.schedu",
     );
 }
 
@@ -630,15 +628,15 @@ fn v2_journal_advances_only_after_exact_verified_qc() {
 
     let mut forged = next;
     forged.parent_state_root = "99".repeat(32);
-    assert!(
-        verify_bft_signing_journal_transition_v2(
+    assert_signing_journal_v2_err(
+        &verify_bft_signing_journal_transition_v2(
             &pending,
             &forged,
             &fixture.set,
             &fixture.schedule,
             TIMEOUTS,
-        )
-        .is_err()
+        ),
+        "verify_bft_signing_journal_transition_v2( &pending, &forged, &fixture.se",
     );
 }
 
@@ -687,29 +685,41 @@ fn reserved_qc_derives_successor_without_requiring_old_identity_in_new_set() {
 
     let mut unreserved = pending.clone();
     unreserved.pending_commit = None;
-    assert!(
-        verify_reserved_bft_commit_transition_v2(
+    assert_signing_journal_v2_err(
+        &verify_reserved_bft_commit_transition_v2(
             &unreserved,
             &certificate,
             &fixture.set,
             &fixture.schedule,
             TIMEOUTS,
-        )
-        .is_err(),
-        "a valid QC alone cannot bypass the exact local reservation"
+        ),
+        "a valid QC alone cannot bypass the exact local reservation",
     );
 
     let mut different_certificate = certificate.clone();
     different_certificate.precommits.pop();
-    assert!(
-        verify_reserved_bft_commit_transition_v2(
+    assert_signing_journal_v2_err(
+        &verify_reserved_bft_commit_transition_v2(
             &pending,
             &different_certificate,
             &fixture.set,
             &fixture.schedule,
             TIMEOUTS,
-        )
-        .is_err(),
-        "a different certificate cannot consume the reserved slot"
+        ),
+        "a different certificate cannot consume the reserved slot",
+    );
+}
+
+#[allow(dead_code)]
+fn assert_signing_journal_v2_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected Tendermint v2 signing journal rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
     );
 }

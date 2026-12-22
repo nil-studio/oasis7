@@ -166,15 +166,14 @@ fn value_tree_uses_real_durable_page_adapter_and_late_range_avoids_prefix_scan()
     // The byte bound additionally rejects reading the two earlier data pages.
     assert!(before.reads_remaining - after.reads_remaining <= 4 * 19);
     assert!(before.read_bytes_remaining - after.read_bytes_remaining < 2 * 65536 + 8192);
-    assert!(
-        session
-            .read_node(
-                &root_id,
-                1024,
-                &MemoryBudget::new(8 << 20, 0).unwrap(),
-                MemoryClass::Ordinary
-            )
-            .is_err()
+    assert_incremental_page_store_err(
+        &session.read_node(
+            &root_id,
+            1024,
+            &MemoryBudget::new(8 << 20, 0).unwrap(),
+            MemoryClass::Ordinary,
+        ),
+        "session .read_node( &root_id, 1024, &MemoryBudget::new(8 << 20, 0).unwra",
     );
 }
 
@@ -182,44 +181,44 @@ fn value_tree_uses_real_durable_page_adapter_and_late_range_avoids_prefix_scan()
 fn open_never_creates_or_repairs_missing_unknown_or_unsafe_stores() {
     let fixture = Fixture::new();
     let memory = MemoryBudget::new(8 << 20, 0).unwrap();
-    assert!(
-        IncrementalPageStore::open(
+    assert_incremental_page_store_err(
+        &IncrementalPageStore::open(
             &fixture.store(),
             memory.clone(),
             PageCompression::Raw,
-            MemoryClass::Ordinary
-        )
-        .is_err()
+            MemoryClass::Ordinary,
+        ),
+        "IncrementalPageStore::open( &fixture.store(), memory.clone(), PageCompre",
     );
     assert!(!fixture.store().exists());
     let store =
         IncrementalPageStore::create(&fixture.store(), memory.clone(), PageCompression::Raw)
             .unwrap();
-    assert!(
-        IncrementalPageStore::create(&fixture.store(), memory.clone(), PageCompression::Raw)
-            .is_err()
+    assert_incremental_page_store_err(
+        &IncrementalPageStore::create(&fixture.store(), memory.clone(), PageCompression::Raw),
+        "IncrementalPageStore::create(&fixture.store(), memory.clone(), PageCompr",
     );
     drop(store);
     fs::write(fixture.store().join("format"), b"unknown-version").unwrap();
-    assert!(
-        IncrementalPageStore::open(
+    assert_incremental_page_store_err(
+        &IncrementalPageStore::open(
             &fixture.store(),
             memory.clone(),
             PageCompression::Raw,
-            MemoryClass::Ordinary
-        )
-        .is_err()
+            MemoryClass::Ordinary,
+        ),
+        "IncrementalPageStore::open( &fixture.store(), memory.clone(), PageCompre",
     );
     fs::write(fixture.store().join("format"), FORMAT).unwrap();
     fs::remove_file(fixture.store().join("lease")).unwrap();
-    assert!(
-        IncrementalPageStore::open(
+    assert_incremental_page_store_err(
+        &IncrementalPageStore::open(
             &fixture.store(),
             memory,
             PageCompression::Raw,
-            MemoryClass::Ordinary
-        )
-        .is_err()
+            MemoryClass::Ordinary,
+        ),
+        "IncrementalPageStore::open( &fixture.store(), memory, PageCompression::R",
     );
     assert!(!fixture.store().join("lease").exists());
 }
@@ -258,7 +257,10 @@ fn corruption_missing_pages_and_replaced_live_lease_fail_closed() {
         ),
         Err(PageStoreError::Corrupt(_))
     ));
-    assert!(store.put_page(id, &bytes, &mut io, &cancelled).is_err());
+    assert_incremental_page_store_err(
+        &store.put_page(id, &bytes, &mut io, &cancelled),
+        "store.put_page(id, &bytes, &mut io, &cancelled)",
+    );
     fs::write(&frame, &original).unwrap();
     let recipe = fixture.store().join("recipes").join(hex::encode(id));
     let original_recipe = fs::read(&recipe).unwrap();
@@ -275,23 +277,22 @@ fn corruption_missing_pages_and_replaced_live_lease_fail_closed() {
     ));
     fs::write(&recipe, original_recipe).unwrap();
     let guard = File::open(fixture.store().join("lease")).unwrap();
-    assert!(guard.try_lock().is_err());
+    assert_incremental_page_store_err(&guard.try_lock(), "guard.try_lock()");
     fs::rename(
         fixture.store().join("lease"),
         fixture.store().join("lease-old"),
     )
     .unwrap();
     File::create(fixture.store().join("lease")).unwrap();
-    assert!(
-        store
-            .read_page(
-                &id,
-                VALUE_MAX_NODE_BYTES,
-                MemoryClass::Ordinary,
-                &mut io,
-                &cancelled
-            )
-            .is_err()
+    assert_incremental_page_store_err(
+        &store.read_page(
+            &id,
+            VALUE_MAX_NODE_BYTES,
+            MemoryClass::Ordinary,
+            &mut io,
+            &cancelled,
+        ),
+        "store .read_page( &id, VALUE_MAX_NODE_BYTES, MemoryClass::Ordinary, &mut",
     );
 }
 
@@ -867,4 +868,18 @@ fn caller_cancel_during_real_recipe_fsync_cannot_return_success() {
         writer.read_node(&id, 4096, &memory, MemoryClass::Ordinary),
         Err(ValueTreeError::Cancelled)
     ));
+}
+
+#[allow(dead_code)]
+fn assert_incremental_page_store_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected incremental page store rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }
