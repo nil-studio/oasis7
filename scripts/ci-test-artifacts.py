@@ -5177,6 +5177,53 @@ def wait_ordinary_candidate_shard(job_name, artifact_name=None, *, artifact_pref
     return report
 
 
+@contextmanager
+def _open_tar_read_gz(archive_path):
+    """Stream gzip tar decompression through pigz/gzip when available, falling back to Python zlib."""
+    decompressor = shutil.which('pigz') or shutil.which('gzip')
+    if not decompressor:
+        with tarfile.open(archive_path, mode='r|gz') as archive:
+            yield archive
+        return
+    clean_env = {k: v for k, v in os.environ.items() if k not in ('GZIP', 'PIGZ')}
+    with open(archive_path, 'rb') as src:
+        proc = subprocess.Popen(
+            [decompressor, '-d', '-c'],
+            stdin=src,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=clean_env,
+        )
+        try:
+            with tarfile.open(fileobj=proc.stdout, mode='r|') as archive:
+                yield archive
+        except BaseException:
+            proc.kill()
+            proc.wait()
+            if proc.stdout is not None:
+                proc.stdout.close()
+            if proc.stderr is not None:
+                proc.stderr.close()
+            raise
+        else:
+            trailing = b''
+            if proc.stdout is not None:
+                trailing = proc.stdout.read(20481)
+                proc.stdout.close()
+            if len(trailing) > 20480 or any(trailing):
+                proc.kill()
+                proc.wait()
+                if proc.stderr is not None:
+                    proc.stderr.close()
+                raise ValueError('candidate shard archive contains unexpected trailing tar data')
+            stderr = proc.stderr.read() if proc.stderr is not None else b''
+            if proc.stderr is not None:
+                proc.stderr.close()
+            if proc.wait() != 0:
+                detail = stderr.decode('utf-8', errors='replace').strip()
+                raise ValueError(f'candidate shard archive decompression failed: {detail or "non-zero exit"}')
+
+
 def merge_ordinary_candidate_shards(bundle, peer_archive, plan=None, *, defer_host_docker_wasm_fixtures=False,
                                     expected_peer_attempt=None, expected_workspace_attempt=None):
     """Validate and merge complementary runtime + workspace candidate shards via oasis7-ci test-bundle merge."""
@@ -5223,7 +5270,7 @@ def merge_ordinary_candidate_shards(bundle, peer_archive, plan=None, *, defer_ho
     bundle.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f'ordinary-candidate-{peer_label}-', dir=bundle.parent) as peer_tmp:
         peer_staging = Path(peer_tmp)
-        with tarfile.open(peer_archive, mode='r|gz') as archive:
+        with _open_tar_read_gz(peer_archive) as archive:
             peer_raw = read_archive_metadata(archive, 'manifest.json')
             peer_manifest = json.loads(peer_raw)
             if not isinstance(peer_manifest, dict) or peer_manifest.get('scope') != peer_scope or not isinstance(peer_manifest.get('binaries'), dict) or not isinstance(peer_manifest.get('libraries'), dict):
