@@ -79,7 +79,7 @@ fn view_keeps_unavailable_not_ready_binding_and_integrity_distinct() {
     assert!(matches!(service.read_view(&missing), Err(FormalReadError::HistoryUnavailable(_))));
     assert_signed_error(&service, &signer, &missing, 410);
     // Corrupt an immutable server cut without changing its verified anchor.
-    publication.current.lock().unwrap().as_mut().unwrap().world.step().unwrap();
+    publication.pin().unwrap().lock().unwrap().world.step().unwrap();
     assert!(matches!(service.read_view(&request), Err(FormalReadError::Integrity(_))));
     assert_signed_error(&service, &signer, &request, 400);
     stop_test_node(&node);
