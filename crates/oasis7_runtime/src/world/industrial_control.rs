@@ -91,6 +91,19 @@ impl World {
         }
         Some(owner)
     }
+    /// Resolve a participant from the validated registry of this World.
+    /// Never accept an external receipt, infer an Agent from the account key
+    /// (imported Agents have arbitrary IDs), or fall back to a general claim.
+    /// This read does not authenticate a caller or authorize control.
+    pub fn current_registered_participant_owner(
+        &self,
+        account_key: &str,
+    ) -> Option<ResolvedAgentOwnerV1> {
+        let rev = &self.capability_revocation_state;
+        let receipt = rev.participants.bindings.get(account_key)?;
+        self.current_participant_owner(rev, receipt)
+    }
+
     /// The caller has already selected this receipt from the same registry.
     /// Reuse the ordinary owner checks without a second linear search by Agent.
     pub(crate) fn current_participant_owner(

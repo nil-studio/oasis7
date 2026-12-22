@@ -210,7 +210,7 @@ fn validate_owner(
         .current_agent_identity(&receipt.agent_id)
         .ok_or("participant identity unavailable")?;
     let owner = world
-        .current_agent_owner(&receipt.agent_id)
+        .current_participant_owner(world.capability_revocation_state(), receipt)
         .ok_or("participant canonical owner unavailable")?;
     if !world.state().agents.contains_key(&receipt.agent_id)
         || identity.owner_binding != receipt.owner_binding
