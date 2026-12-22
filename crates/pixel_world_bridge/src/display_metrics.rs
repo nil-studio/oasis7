@@ -124,7 +124,7 @@ fn observe(
 
 pub(crate) fn observe_headless(
     runtime: Res<BevyRuntimeState>,
-    agent_bodies: Query<&Transform, (With<Sprite>, With<render::PixelWorldAgentVisual>)>,
+    agent_bodies: Query<(&Sprite, &Transform), With<render::PixelWorldAgentVisual>>,
     labels: Query<(
         Entity,
         &Text2d,
@@ -150,20 +150,15 @@ pub(crate) fn observe_headless(
         }
         visible += 1;
         if let Some(transform) = transform {
-            let cx = css_w / 2.0 + f64::from(transform.translation.x);
-            let cy = css_h / 2.0 - f64::from(transform.translation.y);
             let font_px = match font.map(|f| f.font_size) {
-                Some(FontSize::Px(px)) => f64::from(px),
+                Some(FontSize::Px(px)) => px,
                 _ => 10.0,
             };
-            let glyph_count = text.0.chars().count();
-            let half_w = (glyph_count as f64 * font_px * 0.6) / 2.0;
-            let half_h = (font_px * 1.2) / 2.0;
-            let left = cx - half_w;
-            let right = cx + half_w;
-            let top = cy - half_h;
-            let bottom = cy + half_h;
-            if right >= 0.0 && left <= css_w && bottom >= 0.0 && top <= css_h {
+            if let Some(([left, top, right, bottom], glyph_count)) =
+                canvas2d_backend::measure_label_in_view_css_rect(
+                    &text.0, font_px, transform, css_w, css_h,
+                )
+            {
                 in_view += 1;
                 laid_out += 1;
                 if layouts.len() < 200 {
@@ -180,11 +175,18 @@ pub(crate) fn observe_headless(
     let state = runtime.render_state.as_ref();
     let mut agent_body_sprites = 0;
     let mut in_view_agent_body_sprites = 0;
-    for transform in &agent_bodies {
+    for (sprite, transform) in &agent_bodies {
         agent_body_sprites += 1;
         let cx = css_w / 2.0 + f64::from(transform.translation.x);
         let cy = css_h / 2.0 - f64::from(transform.translation.y);
-        if cx >= -16.0 && cx <= css_w + 16.0 && cy >= -16.0 && cy <= css_h + 16.0 {
+        let size = sprite.custom_size.unwrap_or(Vec2::splat(16.0));
+        let half_w = f64::from(size.x * transform.scale.x.abs()) * 0.5;
+        let half_h = f64::from(size.y * transform.scale.y.abs()) * 0.5;
+        if (cx + half_w) > 0.0
+            && (cx - half_w) < css_w
+            && (cy + half_h) > 0.0
+            && (cy - half_h) < css_h
+        {
             in_view_agent_body_sprites += 1;
         }
     }

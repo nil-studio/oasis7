@@ -71,6 +71,8 @@ thread_local! {
     static CANVAS2D_APP: RefCell<Option<App>> = const { RefCell::new(None) };
     #[cfg(target_arch = "wasm32")]
     static CANVAS2D_ATLAS_CACHE: RefCell<SpriteAtlasCache> = RefCell::new(SpriteAtlasCache::default());
+    #[cfg(target_arch = "wasm32")]
+    static CANVAS2D_MEASURE_CTX: RefCell<Option<CanvasRenderingContext2d>> = const { RefCell::new(None) };
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -233,6 +235,198 @@ fn sync_canvas2d_backing(
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = (&mut windows, &mut runtime);
+}
+
+#[cfg(target_arch = "wasm32")]
+fn label_font_css(font_size_px: f32) -> String {
+    format!(
+        "600 {:.1}px 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif",
+        font_size_px
+    )
+}
+
+fn is_zero_width_scalar(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{feff}'
+    )
+}
+
+fn fallback_script_aware_extents(
+    text: &str,
+    font_size_px: f32,
+    visible_glyphs: usize,
+) -> Option<(f64, f64, f64, f64, usize)> {
+    let font_px = f64::from(font_size_px);
+    if !font_px.is_finite() || font_px <= 0.0 {
+        return None;
+    }
+    let advance: f64 = text
+        .chars()
+        .filter(|ch| !is_zero_width_scalar(*ch))
+        .map(|ch| match ch {
+            '\u{2e80}'..='\u{9fff}'
+            | '\u{ac00}'..='\u{d7af}'
+            | '\u{f900}'..='\u{faff}'
+            | '\u{fe30}'..='\u{fe4f}'
+            | '\u{ff01}'..='\u{ff60}'
+            | '\u{ffe0}'..='\u{ffe6}' => font_px,
+            _ if (ch as u32) >= 0x1f300 => font_px,
+            'i' | 'l' | 'I' | '1' | '.' | ',' | ':' | ';' | '\'' | '!' | '|' | ' ' => {
+                font_px * 0.34
+            }
+            'W' | 'M' | 'm' | 'w' | '@' | '%' => font_px * 0.82,
+            _ => font_px * 0.58,
+        })
+        .sum();
+    if advance <= 0.0 {
+        return None;
+    }
+    let half_w = advance / 2.0 + 1.0;
+    let half_h = font_px * 0.55 + 1.0;
+    Some((half_w, half_w, half_h, half_h, visible_glyphs))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn active_or_offscreen_measure_ctx() -> Option<CanvasRenderingContext2d> {
+    if let Some(ctx) = BRIDGE_SHARED.with(|shared| {
+        let selector = shared.borrow().canvas_selector.clone()?;
+        let document = web_sys::window()?.document()?;
+        let canvas = document
+            .query_selector(&selector)
+            .ok()??
+            .dyn_into::<HtmlCanvasElement>()
+            .ok()?;
+        canvas
+            .get_context("2d")
+            .ok()??
+            .dyn_into::<CanvasRenderingContext2d>()
+            .ok()
+    }) {
+        return Some(ctx);
+    }
+    CANVAS2D_MEASURE_CTX.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        if let Some(existing) = borrow.as_ref() {
+            return Some(existing.clone());
+        }
+        let document = web_sys::window()?.document()?;
+        let canvas = document
+            .create_element("canvas")
+            .ok()?
+            .dyn_into::<HtmlCanvasElement>()
+            .ok()?;
+        canvas.set_width(1);
+        canvas.set_height(1);
+        let ctx = canvas
+            .get_context("2d")
+            .ok()??
+            .dyn_into::<CanvasRenderingContext2d>()
+            .ok()?;
+        *borrow = Some(ctx.clone());
+        Some(ctx)
+    })
+}
+
+fn measure_label_local_extents(
+    text: &str,
+    font_size_px: f32,
+) -> Option<(f64, f64, f64, f64, usize)> {
+    let visible_glyphs = text.chars().filter(|ch| !is_zero_width_scalar(*ch)).count();
+    if visible_glyphs == 0 {
+        return None;
+    }
+    #[cfg(target_arch = "wasm32")]
+    if let Some(ctx) = active_or_offscreen_measure_ctx() {
+        ctx.set_font(&label_font_css(font_size_px));
+        ctx.set_text_align("center");
+        ctx.set_text_baseline("middle");
+        if let Ok(measure_fn) = Reflect::get(&ctx, &JsValue::from_str("measureText"))
+            && let Ok(measure_fn) = measure_fn.dyn_into::<Function>()
+            && let Ok(metrics) = measure_fn.call1(&ctx, &JsValue::from_str(text))
+        {
+            let read_num = |key: &str| {
+                Reflect::get(&metrics, &JsValue::from_str(key))
+                    .ok()
+                    .and_then(|v| v.as_f64())
+                    .filter(|n| n.is_finite())
+            };
+            let width = read_num("width").unwrap_or(0.0);
+            let actual_left = read_num("actualBoundingBoxLeft");
+            let actual_right = read_num("actualBoundingBoxRight");
+            let (left_ext, right_ext) = match (actual_left, actual_right) {
+                (Some(l), Some(r)) if (l + r) > 0.0 => (l.max(0.0), r.max(0.0)),
+                _ if width > 0.0 => (width / 2.0, width / 2.0),
+                _ => return None,
+            };
+            let actual_ascent = read_num("actualBoundingBoxAscent");
+            let actual_descent = read_num("actualBoundingBoxDescent");
+            let (ascent, descent) = match (actual_ascent, actual_descent) {
+                (Some(a), Some(d)) if (a + d) > 0.0 => (a.max(0.0), d.max(0.0)),
+                _ => {
+                    let half_h = f64::from(font_size_px) * 0.55;
+                    (half_h, half_h)
+                }
+            };
+            // Add 1 CSS px padding on each side for the 2px outline stroke in present_canvas2d.
+            return Some((
+                left_ext + 1.0,
+                right_ext + 1.0,
+                ascent + 1.0,
+                descent + 1.0,
+                visible_glyphs,
+            ));
+        }
+    }
+    fallback_script_aware_extents(text, font_size_px, visible_glyphs)
+}
+
+pub(crate) fn measure_label_in_view_css_rect(
+    text: &str,
+    font_size_px: f32,
+    transform: &Transform,
+    css_w: f64,
+    css_h: f64,
+) -> Option<([f64; 4], usize)> {
+    if css_w <= 0.0 || css_h <= 0.0 {
+        return None;
+    }
+    let (left_ext, right_ext, ascent, descent, glyph_count) =
+        measure_label_local_extents(text, font_size_px)?;
+    let corners = [
+        Vec3::new(-(left_ext as f32), ascent as f32, 0.0),
+        Vec3::new(right_ext as f32, ascent as f32, 0.0),
+        Vec3::new(-(left_ext as f32), -(descent as f32), 0.0),
+        Vec3::new(right_ext as f32, -(descent as f32), 0.0),
+    ]
+    .map(|corner| transform.transform_point(corner))
+    .map(|world_pt| {
+        [
+            css_w / 2.0 + f64::from(world_pt.x),
+            css_h / 2.0 - f64::from(world_pt.y),
+        ]
+    });
+    let min_x = corners.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+    let max_x = corners
+        .iter()
+        .map(|p| p[0])
+        .fold(f64::NEG_INFINITY, f64::max);
+    let min_y = corners.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+    let max_y = corners
+        .iter()
+        .map(|p| p[1])
+        .fold(f64::NEG_INFINITY, f64::max);
+    let left = min_x.max(0.0);
+    let top = min_y.max(0.0);
+    let right = max_x.min(css_w);
+    let bottom = max_y.min(css_h);
+    if right <= left || bottom <= top {
+        return None;
+    }
+    Some(([left, top, right, bottom], glyph_count))
 }
 
 pub(crate) fn color_to_rgba_u8(color: Color) -> [u8; 4] {
@@ -559,10 +753,7 @@ fn present_canvas2d(world: &mut World) {
                         font_size_px,
                         rgba,
                     } => {
-                        ctx.set_font(&format!(
-                            "600 {:.1}px 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif",
-                            font_size_px
-                        ));
+                        ctx.set_font(&label_font_css(*font_size_px));
                         ctx.set_stroke_style_str("rgba(10,18,26,0.78)");
                         ctx.set_line_width(2.0);
                         let _ = ctx.stroke_text(text, item.canvas_x, item.canvas_y);
@@ -710,5 +901,38 @@ mod tests {
             &items[1].kind,
             Canvas2dDrawKind::Label { text, .. } if text == "visible-label"
         ));
+    }
+
+    #[test]
+    fn label_layout_measurement_distinguishes_cjk_widths_clamps_edges_and_skips_zero_width() {
+        let center = Transform::from_xyz(0.0, 0.0, 3.0);
+        let (cjk_rect, cjk_glyphs) =
+            measure_label_in_view_css_rect("先锋采掘", 12.0, &center, 800.0, 600.0).unwrap();
+        let (narrow_rect, narrow_glyphs) =
+            measure_label_in_view_css_rect("iiii", 12.0, &center, 800.0, 600.0).unwrap();
+        assert_eq!(cjk_glyphs, 4);
+        assert_eq!(narrow_glyphs, 4);
+        assert!(
+            (cjk_rect[2] - cjk_rect[0]) > (narrow_rect[2] - narrow_rect[0]) * 2.0,
+            "full-width CJK rect must be wider than narrow Latin rect"
+        );
+
+        // Zero-width format characters produce no laid-out box.
+        assert!(
+            measure_label_in_view_css_rect("\u{200b}\u{feff}", 12.0, &center, 800.0, 600.0)
+                .is_none()
+        );
+
+        // Partially clipped edge label clamps within [0..css_w, 0..css_h], while fully off-canvas returns None.
+        let left_edge = Transform::from_xyz(-395.0, 0.0, 3.0);
+        let (clamped, _) =
+            measure_label_in_view_css_rect("先锋采掘", 12.0, &left_edge, 800.0, 600.0).unwrap();
+        assert_eq!(clamped[0], 0.0);
+        assert!(clamped[2] > 0.0 && clamped[2] <= 800.0);
+
+        let off_screen = Transform::from_xyz(-500.0, 0.0, 3.0);
+        assert!(
+            measure_label_in_view_css_rect("先锋采掘", 12.0, &off_screen, 800.0, 600.0).is_none()
+        );
     }
 }
