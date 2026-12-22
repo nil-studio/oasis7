@@ -101,10 +101,9 @@ fn signed_delegation_rechecks_signature_and_current_registry_without_mutation() 
         public: "revoked-old-key".into(),
         calls: Cell::new(0),
     };
-    assert!(
-        world
-            .apply_signed_delegation_control(&signed, &denied)
-            .is_err()
+    assert_signed_owner_err(
+        &world.apply_signed_delegation_control(&signed, &denied),
+        "world .apply_signed_delegation_control(&signed, &denied)",
     );
     assert_eq!(serde_json::to_vec(&world).unwrap(), before);
     let host = registry();
@@ -112,10 +111,9 @@ fn signed_delegation_rechecks_signature_and_current_registry_without_mutation() 
     if let AgencyControlOperation::InstallDelegation { limit_units, .. } = &mut tampered.command {
         *limit_units += 1;
     }
-    assert!(
-        world
-            .apply_signed_delegation_control(&tampered, &host)
-            .is_err()
+    assert_signed_owner_err(
+        &world.apply_signed_delegation_control(&tampered, &host),
+        "world .apply_signed_delegation_control(&tampered, &host)",
     );
     assert_eq!(
         host.calls.get(),
@@ -161,10 +159,9 @@ fn signed_owner_control_preserves_exact_retry_and_rejects_conflict_and_revoked_r
     if let AgencyControlOperation::OverridePendingIntent { request_digest, .. } = &mut different {
         *request_digest = "different-exact-intent".into();
     }
-    assert!(
-        world
-            .apply_signed_owner_control(&request(different, 3), &host)
-            .is_err()
+    assert_signed_owner_err(
+        &world.apply_signed_owner_control(&request(different, 3), &host),
+        "world .apply_signed_owner_control(&request(different, 3), &host)",
     );
     assert_eq!(serde_json::to_vec(&world).unwrap(), before);
     world
@@ -193,10 +190,9 @@ fn signed_owner_control_preserves_exact_retry_and_rejects_conflict_and_revoked_r
         *control_id = "new-stale-control".into();
     }
     let before = serde_json::to_vec(&world).unwrap();
-    assert!(
-        world
-            .apply_signed_owner_control(&request(stale, 5), &host)
-            .is_err()
+    assert_signed_owner_err(
+        &world.apply_signed_owner_control(&request(stale, 5), &host),
+        "world .apply_signed_owner_control(&request(stale, 5), &host)",
     );
     assert_eq!(serde_json::to_vec(&world).unwrap(), before);
 }
@@ -225,18 +221,16 @@ fn signed_local_chat_keeps_none_key_policy_and_rejects_forged_payload() {
         public: "unregistered".into(),
         calls: Cell::new(0),
     };
-    assert!(
-        world
-            .record_signed_local_agent_chat(&chat, &denied)
-            .is_err()
+    assert_signed_owner_err(
+        &world.record_signed_local_agent_chat(&chat, &denied),
+        "world .record_signed_local_agent_chat(&chat, &denied)",
     );
     assert_eq!(serde_json::to_vec(&world).unwrap(), before);
     let mut tampered = chat.clone();
     tampered.message.push('!');
-    assert!(
-        world
-            .record_signed_local_agent_chat(&tampered, &host)
-            .is_err()
+    assert_signed_owner_err(
+        &world.record_signed_local_agent_chat(&tampered, &host),
+        "world .record_signed_local_agent_chat(&tampered, &host)",
     );
     assert_eq!(serde_json::to_vec(&world).unwrap(), before);
     assert!(
@@ -595,7 +589,10 @@ fn delegation_orphan_spend_rejects_unrepresentable_signed_result_before_publicat
     legacy
         .install_agent_delegation_grant(grant.clone())
         .unwrap();
-    assert!(legacy.agent_delegation_authorizations(AGENT_ID).is_err());
+    assert_signed_owner_err(
+        &legacy.agent_delegation_authorizations(AGENT_ID),
+        "legacy.agent_delegation_authorizations(AGENT_ID)",
+    );
     let root = std::env::temp_dir().join(format!(
         "oasis7-orphan-spend-{}-{}",
         std::process::id(),
@@ -638,4 +635,20 @@ fn delegation_orphan_spend_rejects_unrepresentable_signed_result_before_publicat
         persisted
     );
     assert_eq!(std::fs::read(root.join("journal.json")).unwrap(), journal);
+}
+
+fn assert_signed_owner_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

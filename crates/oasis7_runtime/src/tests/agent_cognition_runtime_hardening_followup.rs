@@ -369,7 +369,7 @@ fn recovery_rejects_a_tampered_trailing_cognition_event() {
         .push(json!({"journal_seq": 99, "kind": "ForgedTrailingEvent"}));
     write_snapshot(&dir, &snapshot);
     fs::remove_dir_all(dir.join(".distfs-state")).expect("force JSON restore");
-    assert!(World::load_from_dir(&dir).is_err());
+    assert_hardening_followup_err(&World::load_from_dir(&dir), "World::load_from_dir(&dir)");
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -396,7 +396,7 @@ fn recovery_rejects_a_missing_middle_cognition_event() {
         .remove(1);
     write_snapshot(&dir, &snapshot);
     fs::remove_dir_all(dir.join(".distfs-state")).expect("force JSON restore");
-    assert!(World::load_from_dir(&dir).is_err());
+    assert_hardening_followup_err(&World::load_from_dir(&dir), "World::load_from_dir(&dir)");
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -434,7 +434,10 @@ fn unknown_continuation_wake_is_rejected() {
         "pending_reason": "capacity_available"
     }))
     .expect("wake");
-    assert!(world.enqueue_cognition_wake(wake).is_err());
+    assert_hardening_followup_err(
+        &world.enqueue_cognition_wake(wake),
+        "world.enqueue_cognition_wake(wake)",
+    );
 }
 
 #[test]
@@ -451,7 +454,10 @@ fn scheduler_rejects_duplicate_wake_while_original_lease_is_in_flight() {
         world.cognition_scheduler_snapshot()["in_flight"][&continuation.wake_id].clone(),
     )
     .expect("in-flight wake");
-    assert!(world.enqueue_cognition_wake(wake).is_err());
+    assert_hardening_followup_err(
+        &world.enqueue_cognition_wake(wake),
+        "world.enqueue_cognition_wake(wake)",
+    );
 }
 
 #[test]
@@ -462,10 +468,9 @@ fn bound_world_rejects_continuation_without_a_registered_turn() {
     world
         .bind_cognition_runtime(WORLD_ID, "main", 0, None, "pending", 0)
         .expect("bind World authority");
-    assert!(
-        world
-            .admit_cognition_continuation(proposal(&world))
-            .is_err()
+    assert_hardening_followup_err(
+        &world.admit_cognition_continuation(proposal(&world)),
+        "world .admit_cognition_continuation(proposal(&world))",
     );
 }
 
@@ -477,7 +482,10 @@ fn failed_first_proposal_does_not_install_runtime_binding() {
     let before = world.cognition().clone();
     let mut candidate = proposal(&world);
     candidate.proposal_digest = digest(99);
-    assert!(world.admit_cognition_continuation(candidate).is_err());
+    assert_hardening_followup_err(
+        &world.admit_cognition_continuation(candidate),
+        "world.admit_cognition_continuation(candidate)",
+    );
     assert_eq!(world.cognition(), &before);
 }
 
@@ -534,11 +542,9 @@ fn direct_response_replay_rejects_a_tampered_trailing_event() {
         .expect("events")
         .push(json!({"journal_seq": 99, "kind": "forged"}));
     let tampered = World::from_snapshot(snapshot, world.journal().clone()).expect("snapshot");
-    assert!(
-        tampered
-            .replay_cognition_response(&committed.envelope_digest)
-            .is_err(),
-        "replay must verify the current journal before accepting a historical head"
+    assert_hardening_followup_err(
+        &tampered.replay_cognition_response(&committed.envelope_digest),
+        "replay must verify the current journal before accepting a historical head",
     );
 }
 
@@ -597,8 +603,27 @@ fn unbound_world_rejects_unknown_continuation_wakes() {
         "pending_reason": "capacity_available"
     }))
     .expect("wake");
-    assert!(world.enqueue_cognition_wake(wake).is_err());
+    assert_hardening_followup_err(
+        &world.enqueue_cognition_wake(wake),
+        "world.enqueue_cognition_wake(wake)",
+    );
 }
 
 #[path = "agent_cognition_runtime_hardening_followup_replay_tests.rs"]
 mod replay_tests;
+
+fn assert_hardening_followup_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}
