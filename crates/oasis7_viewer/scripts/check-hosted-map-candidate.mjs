@@ -6,6 +6,11 @@
 // /entry/discovery responses from one release. Provision expected separately:
 // { origin, world, identity, namespace, viewerWsEndpoint, servicePublicKey,
 //   participantIssuerPublicKey, generation }. See the adjacent test for a sample.
+// node scripts/check-hosted-map-candidate.mjs pair < pair.json
+// Pair input: { expected, candidate, rollback }. Both captures contain
+// { runtime, capabilities, discovery } only. Supply ONE independently pinned
+// deployment for both. A rollback closes local enrollment in that deployment,
+// retaining the original players, service keys, issuer generation and world.
 // A passing metadata check does NOT grant admission or prove live gameplay.
 import { pathToFileURL } from "node:url";
 import { parseViewerRuntimeConfig } from "../software_safe_src/viewer_runtime_config_policy.js";
@@ -78,18 +83,38 @@ export function checkCandidate(stage, capture) {
   }
 }
 
+// Two successful independent captures could describe unrelated worlds.
+// Do not allow a per-stage expected block to redefine the shared pins.
+export function checkPair(input) {
+  const failures = [];
+  const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  if (!object(input) || !object(input.expected)) return code("pair", ["expected"]);
+  for (const stage of ["candidate", "rollback"]) {
+    const capture = input[stage];
+    if (!object(capture) || Object.keys(capture).some(k => !["runtime", "discovery", "capabilities"].includes(k))) {
+      failures.push(stage + ".capture");
+      continue;
+    }
+    const result = checkCandidate(stage, { ...capture, expected: input.expected });
+    for (const id of result.failures) failures.push(stage + "." + id);
+  }
+  return code("pair", failures);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let report = code("invalid", ["input"]);
   try {
     if (process.argv.length !== 3) throw new Error();
     const chunks = [];
     let bytes = 0;
+    const pair = process.argv[2] === "pair";
     for await (const chunk of process.stdin) {
       bytes += chunk.length;
-      if (bytes > 256 * 1024) throw new Error();
+      if (bytes > (pair ? 512 : 256) * 1024) throw new Error();
       chunks.push(chunk);
     }
-    report = checkCandidate(process.argv[2], JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(Buffer.concat(chunks))));
+    const input = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(Buffer.concat(chunks)));
+    report = pair ? checkPair(input) : checkCandidate(process.argv[2], input);
   } catch { /* Never log request data or parser errors. */ }
   console.log(JSON.stringify(report));
   process.exitCode = report.metadata_match ? 0 : 1;
