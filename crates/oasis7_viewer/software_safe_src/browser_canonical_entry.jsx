@@ -48,8 +48,11 @@ export function BrowserCanonicalEntry(props) {
       if (!scope.worldId || !scope.genesisDigest) throw new Error("game_configuration_invalid");
       const trust = JSON.stringify(config);
       const key = JSON.stringify(scope);
+      const player = props.mapPlayer;
+      if (player && (player.accountId !== account || player.world !== scope.worldId || !player.agentId))
+        throw new Error("account_changed");
       const previous = owners.get(key);
-      const identity = previous ? await identities.getExisting(scope) : await identities.getOrCreate(scope);
+      const identity = (player || previous) ? await identities.getExisting(scope) : await identities.getOrCreate(scope);
       if (!current()) return;
       if (previous && previous !== identity.publicKeyHex) throw new Error("owner_mismatch");
       if (!identity.publicKeyHex || typeof identity.sign !== "function") throw new Error("owner_invalid");
@@ -58,6 +61,8 @@ export function BrowserCanonicalEntry(props) {
       if (!current()) return;
       if (confirmed !== account || JSON.stringify(read(props.config)) !== trust) throw new Error("account_changed");
       const owner = { publicKey: identity.publicKeyHex, identityId: identity.publicKeyHex, sign: identity.sign };
+      if (player !== props.mapPlayer) throw new Error("account_changed");
+      if (player) setAgentId(player.agentId);
       setBinding({ account, config, owner });
     } catch (failure) {
       if (!current()) return;

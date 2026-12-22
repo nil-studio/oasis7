@@ -39,7 +39,7 @@ export function LocalGameGate(props) {
     return s.account;
   }
 
-  async function admit(accountId) {
+  async function admit(accountId, original) {
     if (typeof accountId !== "string" || !accountId.trim()) throw new Error("invalid_account");
     await readSession(accountId);
     if (signal.aborted) return;
@@ -48,10 +48,18 @@ export function LocalGameGate(props) {
     // The host unmounts this dialog after actual admission. A fulfilled promise
     // is not proof that control is available or that the map can be rendered.
     let status;
-    try { status = (await props.requestAdmission({ accountId, signal }))?.phase; }
+    try {
+      const outcome = await props.requestAdmission({ accountId, signal, ...(original ? { original } : {}) });
+      status = outcome?.phase;
+      if (!signal.aborted && (status === "verify_world" || (status === "confirm_original"
+        && /^[0-9a-f]{64}$/.test(outcome.original)))) {
+        setResult({ phase: status, account: { account_id: accountId }, original: outcome.original });
+        return;
+      }
+    }
     catch (error) { status = error?.code; }
     if (signal.aborted) return;
-    const known = ["world_full", "not_eligible", "control_elsewhere", "render_failed", "world_unavailable"];
+    const known = ["world_full", "not_eligible", "control_elsewhere", "render_failed", "world_unavailable", "account_changed", "session_expired", "rate_limited", "registration_closed", "indexeddb_unavailable"];
     setResult({ phase: known.includes(status) ? status : "world_pending" });
   }
 
@@ -78,6 +86,7 @@ export function LocalGameGate(props) {
     setBusy(true);
     enrolling = action === "enroll";
     try {
+      if (action === "send_original") return await admit(expected, result().original);
       if (action === "continue") return await admit(expected);
       // The database caches its open promise, including an initial access denial.
       // Reopen on explicit inspection after permissions change. Never clear the store.
@@ -121,6 +130,9 @@ export function LocalGameGate(props) {
         ? [t("上次登记结果未知，先核对原身份。", "Registration is uncertain. Verify the original identity."), t("用本机身份核对", "Verify local identity"), "resume"]
         : [t("正在等待账号服务确认上次操作。", "Waiting for the account service to confirm your last request."), retry, "inspect"];
       case "admitting": return [t("正在核对世界归属与控制权…", "Checking player and control rights…")];
+      case "verify_world": return [t("正在等待世界确认角色和地图。", "Waiting for the world to confirm your player and map."), retry, "continue"];
+      case "confirm_original": return [t("上次角色登记尚未发出。", "Your saved player registration was not sent."),
+        t("继续原登记", "Continue saved registration"), "send_original"];
       case "world_pending": return [t("世界准入尚未确认，请等待原请求结果。", "World admission is unconfirmed. Wait for the original request.")];
       case "world_full": return [t("世界已满，请稍后再试。", "The world is full. Try again later."), retry, "inspect"];
       case "not_eligible": return [t("当前账号暂无进入资格。", "This account is not eligible to enter.")];

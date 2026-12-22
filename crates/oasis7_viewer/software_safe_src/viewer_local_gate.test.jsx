@@ -184,3 +184,20 @@ describe("opt-in hosted game entry", () => {
     expect(core.joinHostedAccountWorld).not.toHaveBeenCalled();
   });
 });
+
+it("keeps an issued login behind the map gate and asks explicitly before sending a saved original", async () => {
+  active = ready.accountId;
+  core.state.auth.available = true;
+  try {
+    run.mockResolvedValue({ phase: "existing_session" });
+    const original = "1".repeat(64);
+    admit.mockResolvedValueOnce({ phase: "confirm_original", original }).mockResolvedValueOnce({ phase: "verify_world" });
+    render(() => <HostedLoginGate admissionRequired requestAdmission={admit} />);
+    fireEvent.click(await next("继续游戏"));
+    fireEvent.click(await next("继续原登记"));
+    await next("重新核对");
+    expect(admit).toHaveBeenCalledTimes(2);
+    expect(admit.mock.calls[1][0]).toMatchObject({ accountId: active, original });
+    expect(screen.queryByText("开始试玩")).toBeNull();
+  } finally { core.state.auth.available = false; }
+});

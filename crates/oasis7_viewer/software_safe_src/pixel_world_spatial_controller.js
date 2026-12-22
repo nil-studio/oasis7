@@ -300,6 +300,16 @@ export function createPixelWorldSpatialController({core, enabled, getRenderState
       }
       if (refs.size <= 1000) presented = {scope,authority:worldViewAuthorityKey(view),cut:view.source_cut,request:view.request_generation,refs};
     },
+    // #10343. An entity in a response alone does not mean its current
+    // authorized frame has reached the renderer.
+    presentsAgent(world, id) {
+      const next = state(), view = next.view;
+      return Boolean(!disposed && enabled() && !next.stale && !next.error && view && presented
+        && view.world_id === world && core.state.worldId === world && pixelWorldScope(core.state) === scope
+        && presented.scope === scope && presented.authority === worldViewAuthorityKey(view)
+        && presented.cut === view.source_cut && presented.request === view.request_generation
+        && presented.refs.has('agent:' + id) && proved({kind:'agent',id}, view));
+    },
     selectPresented(ref) {
       if (disposed) return null;
       // A pending inspection consumes this current query's later pages.
