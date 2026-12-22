@@ -1,8 +1,8 @@
-use std::io::Read;
 use super::*;
 use crate::execution_config::{
     DevLocalParticipantConfig, release_security_policy_for_storage_profile,
 };
+use std::io::Read;
 
 pub(crate) fn validate(o: &CliOptions) -> Result<(), String> {
     let enabled = o.devlocal_participant_operator_public_key.is_some();
@@ -23,7 +23,6 @@ pub(crate) fn validate(o: &CliOptions) -> Result<(), String> {
     }
     if !o.development_runtime
         || o.storage_profile != StorageProfile::DevLocal
-        || o.guarded_initial_config.is_some()
         || o.formal_live_config.is_some()
         || o.network_tier_manifest_path.is_some()
         || o.loaded_network_tier_manifest.is_some()
@@ -180,7 +179,6 @@ mod tests {
             |o: &mut CliOptions| o.storage_profile = StorageProfile::ReleaseDefault,
             |o: &mut CliOptions| o.storage_profile = StorageProfile::SoakForensics,
             |o: &mut CliOptions| o.formal_live_config = Some("/private/formal".into()),
-            |o: &mut CliOptions| o.guarded_initial_config = Some("/private/guarded".into()),
             |o: &mut CliOptions| o.network_tier_manifest_path = Some("/private/tier".into()),
             |o: &mut CliOptions| o.deployment_inventory_path = Some("/private/inventory".into()),
             |o: &mut CliOptions| {

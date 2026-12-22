@@ -32,23 +32,6 @@ fn receiver_initializer_requires_an_explicit_durable_policy_and_development_prof
         "unexpected formal profile rejection: {formal_error}"
     );
 
-    let guarded_error = parse_options(
-        [
-            "--initialize-peer-record-receiver",
-            "--p2p-peer-record-reception",
-            "v2_durable_compatible",
-            "--guarded-initial-config",
-            "guarded.json",
-        ]
-        .into_iter(),
-    )
-    .expect_err("guarded profiles do not construct the development libp2p network");
-    assert!(
-        guarded_error
-            .contains("--initialize-peer-record-receiver is inapplicable to guarded engineering"),
-        "unexpected guarded profile rejection: {guarded_error}"
-    );
-
     let both_initializers_error = parse_options(
         [
             "--initialize-peer-record-publication",
@@ -74,15 +57,6 @@ fn nonlegacy_receiver_policy_is_rejected_by_formal_and_guarded_host_validation()
     let formal_error = super::cli::validate_effective_options(&formal)
         .expect_err("formal profile has no standard host libp2p receiver");
     assert!(formal_error.contains("requires the standard development host runtime"));
-
-    let guarded = CliOptions {
-        guarded_initial_config: Some("guarded.json".into()),
-        p2p_peer_record_reception: DevelopmentPeerRecordReceptionModeV1::V2DurableCompatible,
-        ..CliOptions::default()
-    };
-    let guarded_error = super::cli::validate_effective_options(&guarded)
-        .expect_err("guarded profile has no standard host libp2p receiver");
-    assert!(guarded_error.contains("requires the standard development host runtime"));
 }
 
 #[cfg(feature = "test_tier_full")]

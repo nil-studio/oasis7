@@ -28,15 +28,18 @@ pub(super) fn read_config(path: &Path) -> Result<DevelopmentNodeConfigV1, String
 }
 pub(super) fn validate_p2p_resource_budget(options: &CliOptions) -> Result<(), String> {
     if let P2pResourceBudget::SubstreamV1(limits) = options.p2p_resource_budget {
-        if !options.development_runtime
-            || options.formal_live_config.is_some()
-            || options.guarded_initial_config.is_some()
-        {
+        if !options.development_runtime || options.formal_live_config.is_some() {
             return Err("p2p_resource_budget requires the typed development runtime".into());
         }
         limits.validate_connection_limits()?;
-        if std::time::Instant::now().checked_add(limits.handshake_timeout()).is_none() {
-            return Err("p2p_resource_budget handshake_timeout_ms exceeds the monotonic deadline range".into());
+        if std::time::Instant::now()
+            .checked_add(limits.handshake_timeout())
+            .is_none()
+        {
+            return Err(
+                "p2p_resource_budget handshake_timeout_ms exceeds the monotonic deadline range"
+                    .into(),
+            );
         }
     }
     Ok(())
@@ -377,7 +380,6 @@ pub(super) fn from_options(o: &CliOptions) -> Result<DevelopmentNodeConfigV1, St
         || o.genesis_validator_registry_path.is_some()
         || o.deployment_inventory_path.is_some()
         || o.formal_live_config.is_some()
-        || o.guarded_initial_config.is_some()
     {
         return Err("engineering typed runtime cannot consume manifest/formal/guarded/deployment authority inputs".into());
     }

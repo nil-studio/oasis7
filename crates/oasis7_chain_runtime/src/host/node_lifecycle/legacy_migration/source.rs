@@ -160,7 +160,6 @@ pub(super) fn options(argv: &[String]) -> Result<CliOptions, String> {
     crate::apply_network_tier_manifest_defaults(&mut options);
     if options.node_role != oasis7_node::NodeRole::Observer
         || options.node_auto_attest_all_validators
-        || options.guarded_initial_config.is_some()
         || options.formal_live_config.is_some()
         || !options.provider_backed_bootstrap_authority_paths.is_empty()
         || options.local_test_provider_authority_path.is_some()

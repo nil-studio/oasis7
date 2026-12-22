@@ -11,7 +11,6 @@ pub(crate) enum OptionKind {
 
 pub(crate) struct OptionSpec {
     pub name: &'static str,
-    pub alias: Option<&'static str>,
     pub kind: OptionKind,
     pub conflict: Option<&'static str>,
     pub value: &'static str,
@@ -22,7 +21,6 @@ pub(crate) struct OptionSpec {
 pub(crate) const OPTIONS: &[OptionSpec] = &[
     OptionSpec {
         name: "--devlocal-participant-origin-root",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<original-preview-root>",
@@ -31,7 +29,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--devlocal-participant-operator-public-key",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<Ed25519-hex>",
@@ -40,7 +37,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--devlocal-participant-policy-file",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<private-signed-policy.json>",
@@ -49,7 +45,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--node-id",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<id>",
@@ -58,7 +53,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--world-id",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<id>",
@@ -67,7 +61,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--storage-profile",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<name>",
@@ -76,7 +69,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--traffic-profile",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<name>",
@@ -85,7 +77,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--status-bind",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<host:port>",
@@ -94,7 +85,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--node-role",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<role>",
@@ -110,7 +100,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-user-mode",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<mode>",
@@ -119,7 +108,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-peer-record-publication",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<mode>",
@@ -128,7 +116,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-peer-record-reception",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<mode>",
@@ -137,7 +124,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--initialize-peer-record-publication",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--initialize-peer-record-publication"),
         value: "",
@@ -146,7 +132,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--upgrade-peer-record-receiver",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--upgrade-peer-record-receiver"),
         value: "",
@@ -155,7 +140,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--initialize-peer-record-receiver",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--initialize-peer-record-receiver"),
         value: "",
@@ -164,7 +148,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--prune-peer-record-receiver",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--prune-peer-record-receiver"),
         value: "",
@@ -173,7 +156,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--peer-record-trusted-time-unix-ms",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<unix-ms>",
@@ -182,7 +164,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--peer-record-retained-peer",
-        alias: None,
         kind: OptionKind::List,
         conflict: None,
         value: "<peer-id>",
@@ -191,7 +172,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--withdraw-peer-record-publication",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--withdraw-peer-record-publication"),
         value: "",
@@ -200,7 +180,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--resume-peer-record-publication",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--withdraw-peer-record-publication"),
         value: "",
@@ -209,7 +188,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-accept-public-entry",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--p2p-accept-public-entry"),
         value: "",
@@ -218,7 +196,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-reject-public-entry",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--p2p-accept-public-entry"),
         value: "",
@@ -227,7 +204,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-detected-reachability",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: Some("--p2p-detected-reachability"),
         value: "<c>",
@@ -236,7 +212,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-clear-detected-reachability",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--p2p-detected-reachability"),
         value: "",
@@ -245,7 +220,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-detected-hole-punch",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<s>",
@@ -254,7 +228,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-detected-relay-available",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--p2p-detected-relay-available"),
         value: "",
@@ -263,7 +236,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-detected-relay-unavailable",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--p2p-detected-relay-available"),
         value: "",
@@ -272,7 +244,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-detected-probe-stable",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--p2p-detected-probe-stable"),
         value: "",
@@ -281,7 +252,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-detected-probe-unstable",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--p2p-detected-probe-stable"),
         value: "",
@@ -290,7 +260,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-deployment-mode",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<mode>",
@@ -299,7 +268,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-node-role",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<role>",
@@ -308,7 +276,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-source-operator",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<label>",
@@ -317,7 +284,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-source-asn",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<label>",
@@ -326,7 +292,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--p2p-max-ipv4-subnet-active-peers",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -335,7 +300,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--node-tick-ms",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -344,7 +308,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--pos-slot-duration-ms",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -353,7 +316,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--pos-ticks-per-slot",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -362,7 +324,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--pos-proposal-tick-phase",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -371,7 +332,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--pos-adaptive-tick-scheduler",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--pos-adaptive-tick-scheduler"),
         value: "",
@@ -380,7 +340,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--pos-no-adaptive-tick-scheduler",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--pos-adaptive-tick-scheduler"),
         value: "",
@@ -389,7 +348,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--pos-slot-clock-genesis-unix-ms",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -402,7 +360,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--pos-max-past-slot-lag",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -411,7 +368,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--node-validator",
-        alias: None,
         kind: OptionKind::List,
         conflict: None,
         value: "<id:stake>",
@@ -420,7 +376,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--node-validator-signer-public-key",
-        alias: None,
         kind: OptionKind::List,
         conflict: None,
         value: "<id:public_key_hex>",
@@ -429,7 +384,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--node-auto-attest-all",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--node-auto-attest-all"),
         value: "",
@@ -438,7 +392,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--node-no-auto-attest-all",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--node-auto-attest-all"),
         value: "",
@@ -447,7 +400,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--node-gossip-bind",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<addr:port>",
@@ -456,7 +408,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--node-gossip-peer",
-        alias: None,
         kind: OptionKind::List,
         conflict: None,
         value: "<addr:port>",
@@ -465,7 +416,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--replication-network-listen",
-        alias: None,
         kind: OptionKind::List,
         conflict: None,
         value: "<multiaddr>",
@@ -474,7 +424,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--replication-network-peer",
-        alias: None,
         kind: OptionKind::List,
         conflict: None,
         value: "<multiaddr>",
@@ -483,7 +432,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--replication-fetch-requester-public-key",
-        alias: Some("--replication-remote-writer-public-key"),
         kind: OptionKind::List,
         conflict: None,
         value: "<public_key_hex>",
@@ -492,7 +440,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--network-tier-manifest",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<path>",
@@ -501,7 +448,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--genesis-validator-registry",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<path>",
@@ -510,7 +456,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--deployment-inventory",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<path>",
@@ -519,7 +464,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--config",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<path>",
@@ -528,7 +472,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--runtime-root",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<path>",
@@ -537,7 +480,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--execution-bridge-state",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<path>",
@@ -546,7 +488,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--execution-world-dir",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<path>",
@@ -555,7 +496,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--execution-records-dir",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<path>",
@@ -564,7 +504,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--capture-schedule-recipe-history",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: None,
         value: "",
@@ -573,7 +512,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--provider-bootstrap-authority",
-        alias: None,
         kind: OptionKind::List,
         conflict: None,
         value: "<path>",
@@ -582,7 +520,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--local-test-provider-authority",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<path>",
@@ -591,7 +528,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--local-test-provider-wasm",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<path>",
@@ -600,7 +536,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--local-test-provider-metadata",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<path>",
@@ -609,7 +544,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--local-test-provider-agent-id",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<id>",
@@ -618,7 +552,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--local-test-provider-owner-binding",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<id>",
@@ -627,7 +560,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--local-test-provider-finality-block-hash",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<hash>",
@@ -636,7 +568,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--local-test-provider-session-mode",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<mode>",
@@ -645,7 +576,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--storage-root",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<path>",
@@ -654,7 +584,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--replication-root",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<path>",
@@ -663,7 +592,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-runtime-enable",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--reward-runtime-enable"),
         value: "",
@@ -672,7 +600,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-runtime-disable",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--reward-runtime-enable"),
         value: "",
@@ -681,7 +608,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-runtime-signer-node-id",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<id>",
@@ -694,7 +620,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-runtime-epoch-duration-secs",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -703,7 +628,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-points-per-credit",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -712,7 +636,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-runtime-auto-redeem",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--reward-runtime-auto-redeem"),
         value: "",
@@ -721,7 +644,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-runtime-no-auto-redeem",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: Some("--reward-runtime-auto-redeem"),
         value: "",
@@ -730,7 +652,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-initial-reserve-power-units",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -739,7 +660,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-distfs-probe-per-tick",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -747,17 +667,7 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
         default: Some(|d| d.reward_distfs_probe_config.challenges_per_tick.to_string()),
     },
     OptionSpec {
-        name: "--guarded-initial-config",
-        alias: None,
-        kind: OptionKind::Scalar,
-        conflict: Some("--formal-live-config"),
-        value: "<path>",
-        description: "deprecated thin guarded adapter; use dev guarded-world --config PATH; only optional --reward-runtime-disable is applicable",
-        default: None,
-    },
-    OptionSpec {
         name: "--formal-live-config",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: Some("--formal-live-config"),
         value: "<path>",
@@ -766,7 +676,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--chain-local-standalone-test",
-        alias: None,
         kind: OptionKind::Switch,
         conflict: None,
         value: "",
@@ -775,7 +684,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--agent-decision-source",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<value>",
@@ -784,7 +692,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--agent-provider-backend",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<value>",
@@ -793,7 +700,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--agent-provider-contract",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<value>",
@@ -802,7 +708,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--agent-provider-transport",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<value>",
@@ -811,7 +716,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--agent-execution-lane",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<value>",
@@ -820,7 +724,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-distfs-probe-max-sample-bytes",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -829,7 +732,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-distfs-probe-ttl-ms",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -838,7 +740,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-distfs-probe-allowed-clock-skew-ms",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -847,7 +748,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-distfs-adaptive-max-checks-per-round",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -856,7 +756,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-distfs-adaptive-backoff-base-ms",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -865,7 +764,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-distfs-adaptive-backoff-max-ms",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -874,7 +772,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-distfs-adaptive-multiplier-hash-mismatch",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -883,7 +780,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-distfs-adaptive-multiplier-missing-sample",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -892,7 +788,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-distfs-adaptive-multiplier-read-io-error",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -901,7 +796,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-distfs-adaptive-multiplier-signature-invalid",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -910,7 +804,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-distfs-adaptive-multiplier-timeout",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -919,7 +812,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
     },
     OptionSpec {
         name: "--reward-distfs-adaptive-multiplier-unknown",
-        alias: None,
         kind: OptionKind::Scalar,
         conflict: None,
         value: "<n>",
@@ -932,9 +824,6 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[
 pub(crate) enum CommandKind {
     ProvisionIdentity,
     IdentityReceipt,
-    RebuildProof,
-    ControlledHistory,
-    ControlledBootstrap,
     ValidatorMembership,
     NodeLifecycle,
     Operation,
@@ -1019,35 +908,13 @@ pub(crate) const OFFLINE_COMMANDS: &[CommandSpec] = &[
         kind: CommandKind::IdentityReceipt,
         usage: "--config-dir <path> --node-id <id> (existing identity receipt)",
     },
-    CommandSpec {
-        name: "verify-rebuild-proof",
-        kind: CommandKind::RebuildProof,
-        usage: "(compatibility alias for inspect rebuild-proof; --help lists offline inputs)",
-    },
-    CommandSpec {
-        name: "verify-controlled-history",
-        kind: CommandKind::ControlledHistory,
-        usage: "--trusted-config <external-json> --evidence <original-history-json> (compatibility alias for inspect history; offline only)",
-    },
-    CommandSpec {
-        name: "verify-controlled-bootstrap",
-        kind: CommandKind::ControlledBootstrap,
-        usage: "--trusted-config <external-json> --evidence <original-proof-json> (compatibility alias for inspect bootstrap; independent issuer policy required)",
-    },
 ];
 
 pub(crate) fn option(arg: &str) -> Result<&'static OptionSpec, String> {
-    let spec = OPTIONS
+    OPTIONS
         .iter()
-        .find(|s| s.name == arg || s.alias == Some(arg))
-        .ok_or_else(|| format!("unknown option: {arg}"))?;
-    if spec.alias == Some(arg) {
-        eprintln!(
-            "deprecated {arg}: use {} (fetch permission only)",
-            spec.name
-        );
-    }
-    Ok(spec)
+        .find(|s| s.name == arg)
+        .ok_or_else(|| format!("unknown option: {arg}"))
 }
 
 pub(crate) fn check_option_occurrence(

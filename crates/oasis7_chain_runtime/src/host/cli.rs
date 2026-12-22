@@ -11,10 +11,10 @@ use cli_contract::parse_required_value;
 mod provider_validation;
 use provider_validation::validate_local_test_provider_options;
 
-use std::{collections::BTreeMap, fmt, fs};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::{collections::BTreeMap, fmt, fs};
 
 use oasis7_client_api::chain_pos_defaults;
 use oasis7_client_api::development_node_config::{
@@ -94,7 +94,6 @@ pub(super) struct CliOptions {
     pub node_id: String,
     pub world_id: String,
     pub status_bind: String,
-    pub guarded_initial_config: Option<PathBuf>,
     pub formal_live_config: Option<PathBuf>,
     pub devlocal_participant_operator_public_key: Option<String>,
     pub devlocal_participant_policy_file: Option<PathBuf>,
@@ -199,12 +198,6 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
         match arg {
             "--node-id" => options.node_id = parse_required_value(&mut iter, "--node-id")?,
             "--world-id" => options.world_id = parse_required_value(&mut iter, "--world-id")?,
-            "--guarded-initial-config" => {
-                options.guarded_initial_config = Some(PathBuf::from(parse_required_value(
-                    &mut iter,
-                    "--guarded-initial-config",
-                )?));
-            }
             "--formal-live-config" => {
                 options.formal_live_config = Some(PathBuf::from(parse_required_value(
                     &mut iter,
@@ -638,16 +631,6 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
         ));
     }
 
-    if options.guarded_initial_config.is_some()
-        && let Some(flag) = explicit
-            .iter()
-            .find(|flag| !["--guarded-initial-config", "--reward-runtime-disable"].contains(flag))
-    {
-        return Err(format!(
-            "{flag} is inapplicable to guarded engineering; use dev guarded-world --config PATH"
-        ));
-    }
-
     let provider_explicit = explicit
         .iter()
         .any(|flag| flag.starts_with("--local-test-provider-") || flag.starts_with("--agent-"));
@@ -674,7 +657,6 @@ pub(super) fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<C
         || options.chain_local_standalone_test
         || (options.network_tier_manifest_path.is_none()
             && options.formal_live_config.is_none()
-            && options.guarded_initial_config.is_none()
             && options.genesis_validator_registry_path.is_none()
             && options.deployment_inventory_path.is_none())
         || (options.deployment_inventory_path.is_some()
@@ -1049,7 +1031,6 @@ fn resolve_network_tier_runtime_ref_path(manifest_path: &Path, raw_ref: &str) ->
 fn is_sha256_hex(raw: &str) -> bool {
     raw.len() == 64 && raw.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
-
 
 pub(super) fn p2p_auto_detection_from_options(
     options: &CliOptions,

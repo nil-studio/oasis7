@@ -25,10 +25,10 @@ use serde::Serialize;
 use tracing::{Level, error, info};
 #[path = "host/agent_claim_api.rs"]
 mod agent_claim_api;
-#[path = "host/runtime_submission.rs"]
-mod runtime_submission;
 #[path = "host/balances_api.rs"]
 mod balances_api;
+#[path = "host/runtime_submission.rs"]
+mod runtime_submission;
 #[path = "host/signer_derivation.rs"]
 mod signer_derivation;
 use signer_derivation::{
@@ -111,20 +111,17 @@ mod formal_live_effect_delivery;
 #[path = "host/formal_live_history.rs"]
 mod formal_live_history;
 #[cfg(unix)]
+#[path = "host/formal_live_original_pending_producer.rs"]
+mod formal_live_original_pending_producer;
+#[cfg(unix)]
 #[path = "host/formal_live_reconcile.rs"]
 mod formal_live_reconcile;
 #[cfg(unix)]
 #[path = "host/formal_live_recovery_original_adapter.rs"]
 mod formal_live_recovery_original_adapter;
-#[cfg(unix)]
-#[path = "host/formal_live_original_pending_producer.rs"]
-mod formal_live_original_pending_producer;
 #[cfg(test)]
 #[path = "host/formal_live_recovery_test_support.rs"]
 mod formal_live_recovery_test_support;
-#[cfg(all(test, any(unix, feature = "test_tier_full")))]
-#[path = "host/formal_live_survivor_participant_policy.rs"]
-mod formal_live_survivor_participant_policy;
 #[cfg(unix)]
 #[path = "host/formal_live_runtime.rs"]
 mod formal_live_runtime;
@@ -134,10 +131,15 @@ mod formal_live_service;
 #[cfg(unix)]
 #[path = "host/formal_live_status_observation.rs"]
 mod formal_live_status_observation;
+#[cfg(all(test, any(unix, feature = "test_tier_full")))]
+#[path = "host/formal_live_survivor_participant_policy.rs"]
+mod formal_live_survivor_participant_policy;
 #[cfg(all(test, unix))]
 pub(crate) use formal_bft_read_cli::{
     run_until_shutdown as run_formal_bft_read_cli_until_shutdown, tests::install_handoff_for_test,
 };
+#[path = "host/cognition_authority_diagnostic.rs"]
+mod cognition_authority_diagnostic;
 #[path = "host/gameplay_submit_api.rs"]
 mod gameplay_submit_api;
 #[path = "host/governance_registry.rs"]
@@ -176,10 +178,10 @@ mod node_points_runtime_closure;
 mod p2p_status;
 #[path = "host/peer_record_cli.rs"]
 mod peer_record_cli;
-#[path = "host/preview_world_init.rs"]
-mod preview_world_init;
 #[path = "host/preview_world_history.rs"]
 mod preview_world_history;
+#[path = "host/preview_world_init.rs"]
+mod preview_world_init;
 #[path = "host/publication_lifecycle.rs"]
 mod publication_lifecycle;
 #[path = "host/publication_proof.rs"]
@@ -222,8 +224,6 @@ mod wasm_status;
 #[cfg(unix)]
 #[path = "host/world_initialization.rs"]
 mod world_initialization;
-#[path = "host/cognition_authority_diagnostic.rs"]
-mod cognition_authority_diagnostic;
 #[path = "host/world_service_api.rs"]
 mod world_service_api;
 #[path = "host/world_writer_lock.rs"]
@@ -484,21 +484,7 @@ fn run_chain_runtime_mode(options: CliOptions, local: bool) -> Result<(), LocalS
     }
     cli::validate_local_participant_options(&options)?;
     if let Some(config_path) = options.formal_live_config.as_deref() {
-        if options.guarded_initial_config.is_some() {
-            return Err(
-                "--formal-live-config cannot be combined with --guarded-initial-config".into(),
-            );
-        }
         return startup_execution::run_formal_live(config_path).map_err(Into::into);
-    }
-    if options.guarded_initial_config.is_some() {
-        return controlled_live_runtime::run(dev_cli::GuardedWorldOptions {
-            config_path: options
-                .guarded_initial_config
-                .clone()
-                .ok_or("guarded configuration missing")?,
-        })
-        .map_err(Into::into);
     }
     let mut options = options;
     apply_network_tier_manifest_defaults(&mut options);
@@ -1167,12 +1153,12 @@ mod peer_record_publication_tests;
 #[cfg(test)]
 #[path = "host/peer_record_receiver_tests.rs"]
 mod peer_record_receiver_tests;
-#[cfg(all(test, unix))]
-#[path = "host/receiver_upgrade_process_tests.rs"]
-mod receiver_upgrade_process_tests;
 #[cfg(test)]
 #[path = "host/peer_record_transition_tests.rs"]
 mod peer_record_transition_tests;
+#[cfg(all(test, unix))]
+#[path = "host/receiver_upgrade_process_tests.rs"]
+mod receiver_upgrade_process_tests;
 #[cfg(test)]
 #[path = "host/status_listener_handoff_tests.rs"]
 mod status_listener_handoff_tests;

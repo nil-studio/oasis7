@@ -478,16 +478,16 @@ pub(super) fn run_verify<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<
                 )?)
             }
             "-h" | "--help" => return Err(verify_help()),
-            _ => return Err(format!("unknown verify-rebuild-proof option: {arg}")),
+            _ => return Err(format!("unknown inspect rebuild-proof option: {arg}")),
         }
     }
     let proof_path = PathBuf::from(
-        proof_path.ok_or_else(|| "verify-rebuild-proof requires --proof".to_string())?,
+        proof_path.ok_or_else(|| "inspect rebuild-proof requires --proof".to_string())?,
     );
     let trusted_signer_id = trusted_signer_id
-        .ok_or_else(|| "verify-rebuild-proof requires --trusted-signer-id".to_string())?;
+        .ok_or_else(|| "inspect rebuild-proof requires --trusted-signer-id".to_string())?;
     let trusted_public_key_hex = trusted_public_key_hex.ok_or_else(|| {
-        "verify-rebuild-proof requires --trusted-signer-public-key-hex".to_string()
+        "inspect rebuild-proof requires --trusted-signer-public-key-hex".to_string()
     })?;
     let receipt = verify_rebuild_proof_file(
         proof_path.as_path(),
@@ -513,7 +513,7 @@ fn required_verify_value<'a>(
 }
 
 fn verify_help() -> String {
-    "Usage: oasis7_chain_runtime verify-rebuild-proof --proof <path> --trusted-signer-id <id> --trusted-signer-public-key-hex <64-hex>".to_string()
+    "Usage: oasis7_chain_runtime inspect rebuild-proof --proof <path> --trusted-signer-id <id> --trusted-signer-public-key-hex <64-hex>".to_string()
 }
 
 impl RebuildStatusWire {

@@ -17,15 +17,6 @@ pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), Str
     run_command(command, &tail)
 }
 
-pub(super) fn run_compatibility<'a>(
-    command: &str,
-    args: impl Iterator<Item = &'a str>,
-) -> Result<(), String> {
-    eprintln!("deprecated verifier spelling: use inspect {command}");
-    let tail: Vec<&str> = args.collect();
-    run_command(command, &tail)
-}
-
 fn run_command(command: &str, tail: &[&str]) -> Result<(), String> {
     let required: &[&str] = match command {
         "bootstrap" | "history" => &["--trusted-config", "--evidence"],
@@ -77,7 +68,7 @@ fn print_help(command: Option<&str>) {
         _ => "inspect bootstrap|history|rebuild-proof --help",
     };
     println!(
-        "{usage}\nOffline existing-evidence verification only. No World/Node startup, repair, state changes or readiness grant. Old verify-controlled-bootstrap/history/verify-rebuild-proof spellings are compatibility aliases."
+        "{usage}\nOffline existing-evidence verification only. No World/Node startup, repair, state changes or readiness grant."
     );
 }
 #[cfg(all(test, unix))]

@@ -112,7 +112,7 @@ Before projection into any legacy capture shape, an independent verifier must
 verify the complete response claims. The deployed runtime writes a separate
 `oasis7.rebuild_proof_verification.v1` receipt:
 ```bash
-<verified-runtime>/oasis7_chain_runtime verify-rebuild-proof --proof .tmp/public-testnet-sequencer-204-rebuild-proof.json --trusted-signer-id <sequencer-node-id> --trusted-signer-public-key-hex <deployment-truth-rebuild-proof-signer-key> > .tmp/public-testnet-sequencer-204-rebuild-proof-verification.json
+<verified-runtime>/oasis7_chain_runtime inspect rebuild-proof --proof .tmp/public-testnet-sequencer-204-rebuild-proof.json --trusted-signer-id <sequencer-node-id> --trusted-signer-public-key-hex <deployment-truth-rebuild-proof-signer-key> > .tmp/public-testnet-sequencer-204-rebuild-proof-verification.json
 ```
 The verification receipt is valid only as a pair with the exact raw proof file
 passed to `--proof`; its required fields are `schema_version`,
@@ -183,7 +183,7 @@ validator-quorum finality or a replacement for `WorldHeadProofV1`.
    - derived validator signer truth
    - validator registry
    - governed bootstrap world
-   - observer `REPLICATION_REMOTE_WRITERS_CSV` for the currently deployed wrapper contract. Keep this field until the wrapper and runtime have both been upgraded and checked; changing only the env spelling can omit the required allowlist.
+   - observer `REPLICATION_FETCH_REQUESTERS_CSV` for the currently deployed wrapper contract. Keep this field until the wrapper and runtime have both been upgraded and checked; changing only the env spelling can omit the required allowlist.
 
    The naming migration from [code PR #4683](https://github.com/nil-studio/oasis7/pull/4683) is merged in main. Before switching an installed environment, verify that it uses a matching wrapper and binary that include this change, then confirm `--help` exposes `--replication-fetch-requester-public-key` and that the wrapper accepts `REPLICATION_FETCH_REQUESTERS_CSV` before switching. The new name grants additional fetch permission only; writers remain bound to verified validator signers. The implementation retains the old spelling as a warning-emitting adapter and rejects conflicting old/new env values. This documentation does not authorize switching a current deployment to a variable its wrapper does not recognize. With the updated binary, flat CLI scalars occur once, opposite switches conflict, and validator IDs/signer bindings are unique; peer/listener/authority/requester lists remain repeatable. Escape leading `--` values with `--node-id -- --literal`. Omitted relay/probe hints use live detection; explicit hints override it.
 
@@ -301,7 +301,7 @@ curl -fsS http://39.104.204.172:6631/v1/chain/rebuild-proof \
 ssh root@39.104.204.172 '/opt/oasis7/p2p-testnet/current/bin/oasis7_chain_runtime identity-receipt --node-id "<sequencer-node-id>" --config-dir /opt/oasis7/p2p-testnet/config' > .tmp/public-testnet-sequencer-204-identity-receipt.v1.raw
 # Run scripts/p2p-public-testnet-identity-receipt-v2.py in bridge mode per
 # section 7; its legacy shape-only mode is not admission evidence.
-<verified-runtime>/oasis7_chain_runtime verify-rebuild-proof \
+<verified-runtime>/oasis7_chain_runtime inspect rebuild-proof \
   --proof .tmp/public-testnet-sequencer-204-rebuild-proof.json \
   --trusted-signer-id <sequencer-node-id> \
   --trusted-signer-public-key-hex <deployment-truth-rebuild-proof-signer-key> \
@@ -388,7 +388,7 @@ ssh root@39.104.205.67 'curl -s http://127.0.0.1:6632/v1/chain/status | jq -r .r
 2. 用新的 signer truth 生成 deployment-only validator registry。
 3. 用新的 registry 重建 deployment-only governed bootstrap world。
 4. 读取 validator 实际 `local_peer_id`，更新当前 deployment truth 中的 manifest/bootstrap peer artifact；manifest-backed public_testnet 启动不再要求 observer env 维护 `REPLICATION_NETWORK_BOOTSTRAP_PEERS_CSV`。
-5. 按当前部署 wrapper 合同更新 observer 的 `REPLICATION_REMOTE_WRITERS_CSV`，对齐当前 deployment truth 中需要 fetch 权限的 requester signer；除 validator signer 外，必须包含会提供 retained execution checkpoint 的 storage/full-storage provider signer。只有包含 #4683 改动的匹配 wrapper/binary 已部署且上述 help/配置支持检查完成后，才改用 `REPLICATION_FETCH_REQUESTERS_CSV`；不得仅改 env 名称而丢失 allowlist。
+5. 按当前部署 wrapper 合同更新 observer 的 `REPLICATION_FETCH_REQUESTERS_CSV`，对齐当前 deployment truth 中需要 fetch 权限的 requester signer；除 validator signer 外，必须包含会提供 retained execution checkpoint 的 storage/full-storage provider signer。只有包含 #4683 改动的匹配 wrapper/binary 已部署且上述 help/配置支持检查完成后，才改用 `REPLICATION_FETCH_REQUESTERS_CSV`；不得仅改 env 名称而丢失 allowlist。
 
 ### Phase B: Pass criteria
 1. deployment-only registry 与 host 当前 signer truth 一致

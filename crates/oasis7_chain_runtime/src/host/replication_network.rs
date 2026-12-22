@@ -169,7 +169,7 @@ pub(super) fn initialize_default_peer_record_receiver(options: &CliOptions) -> R
                 .into(),
         );
     }
-    if options.formal_live_config.is_some() || options.guarded_initial_config.is_some() {
+    if options.formal_live_config.is_some() {
         return Err(
             "--initialize-peer-record-receiver applies only to the development host runtime".into(),
         );
@@ -215,7 +215,7 @@ pub(super) fn prune_default_peer_record_receiver(options: &CliOptions) -> Result
     if !options.prune_peer_record_receiver {
         return Err("prune requested without --prune-peer-record-receiver".into());
     }
-    if options.formal_live_config.is_some() || options.guarded_initial_config.is_some() {
+    if options.formal_live_config.is_some() {
         return Err(
             "--prune-peer-record-receiver applies only to the development host runtime".into(),
         );
@@ -269,7 +269,7 @@ pub(super) fn initialize_default_peer_record_publication(
                 .into(),
         );
     }
-    if options.formal_live_config.is_some() || options.guarded_initial_config.is_some() {
+    if options.formal_live_config.is_some() {
         return Err(
             "--initialize-peer-record-publication applies only to the development host runtime"
                 .into(),

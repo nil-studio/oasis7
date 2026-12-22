@@ -12,7 +12,7 @@ pub(super) fn validate_options(options: &CliOptions) -> Result<(), String> {
                     .into(),
             );
         }
-        if options.formal_live_config.is_some() || options.guarded_initial_config.is_some() {
+        if options.formal_live_config.is_some() {
             return Err(
                 "--upgrade-peer-record-receiver applies only to the development host runtime"
                     .into(),
@@ -39,10 +39,9 @@ pub(super) fn validate_options(options: &CliOptions) -> Result<(), String> {
                     .into(),
             );
         }
-        if options.formal_live_config.is_some() || options.guarded_initial_config.is_some() {
+        if options.formal_live_config.is_some() {
             return Err(
-                "--prune-peer-record-receiver applies only to the development host runtime"
-                    .into(),
+                "--prune-peer-record-receiver applies only to the development host runtime".into(),
             );
         }
         if options.initialize_peer_record_publication
@@ -91,16 +90,14 @@ pub(super) fn validate_options(options: &CliOptions) -> Result<(), String> {
                 .into(),
         );
     }
-    if has_publication_transition
-        && (options.formal_live_config.is_some() || options.guarded_initial_config.is_some())
-    {
+    if has_publication_transition && (options.formal_live_config.is_some()) {
         return Err(
             "peer-record publication transitions apply only to the standard development host runtime"
                 .into(),
         );
     }
     if options.p2p_peer_record_reception != DevelopmentPeerRecordReceptionModeV1::LegacyCompatible
-        && (options.formal_live_config.is_some() || options.guarded_initial_config.is_some())
+        && (options.formal_live_config.is_some())
     {
         return Err(
             "non-legacy --p2p-peer-record-reception requires the standard development host runtime with libp2p"
@@ -126,9 +123,7 @@ pub(super) fn validate_options(options: &CliOptions) -> Result<(), String> {
                 .into(),
         );
     }
-    if options.initialize_peer_record_publication
-        && (options.formal_live_config.is_some() || options.guarded_initial_config.is_some())
-    {
+    if options.initialize_peer_record_publication && (options.formal_live_config.is_some()) {
         return Err(
             "--initialize-peer-record-publication applies only to the development host runtime"
                 .into(),
@@ -143,9 +138,7 @@ pub(super) fn validate_options(options: &CliOptions) -> Result<(), String> {
                 .into(),
         );
     }
-    if options.initialize_peer_record_receiver
-        && (options.formal_live_config.is_some() || options.guarded_initial_config.is_some())
-    {
+    if options.initialize_peer_record_receiver && (options.formal_live_config.is_some()) {
         return Err(
             "--initialize-peer-record-receiver applies only to the development host runtime".into(),
         );

@@ -323,12 +323,12 @@ fn local_node_cli_rejects_inapplicable_flags_and_runtime_bridge_has_one_layout()
                 "start",
                 "--config",
                 "node.json",
-                "--guarded-initial-config",
-                "guarded.json",
+                "--formal-live-config",
+                "formal.json",
             ]
             .into_iter(),
         ),
-        &["unsupported start option: --guarded-initial-config"],
+        &["unsupported start option: --formal-live-config"],
     );
     assert_err_any(
         Arguments::parse(["init", "--chain", "--data-dir", "/tmp/node"].into_iter()),
