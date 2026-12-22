@@ -110,7 +110,7 @@ Trace refs: O7-REQ-f19458c6-3341-4270-821c-1d23eb7da44a；对应 [REQ-GOV-HYGIEN
 Trace ID: O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac
 
 仓库必须提供固化的三层开发体系一键统计与审计工具（支持人类可读终端摘要与机器可读 `--format json`），单次运行即可汇总：
-1. **三层核心对齐度**：第一层 `doc/product/` 双状态卡分布与滞后未核实叶卡数、第二层系统设计覆盖率、孤儿产品 `O7-REQ-*` 数与**从二层设计链接零侵入派生的 `L2 -> L3` 代码/测试覆盖率**（同步复用 `check-doc-cargo-test-commands.py` 汇总非阻断的文档失效 `cargo test` 过滤词计数）、第三层 workspace crate 架构环映射完整度、代码 `// dark:` / `allow(dead_code)` 合规计数，以及可选的 GitHub 开放 Issue 标签合规性、业务 PR 可见正文 `Trace-Refs` 达标率与豁免自动依赖机器人的 PR 标题 `[Slice: <Type>]` 前缀非阻断可观测计数；
+1. **三层核心对齐度**：第一层 `doc/product/` 双状态卡分布与滞后未核实叶卡数、第二层系统设计覆盖率、产品域与工程/专业域孤儿 `O7-REQ-*` 数（`orphan_product_trace_ids` 与 `orphan_professional_trace_ids`）与**从二层设计链接零侵入派生的 `L2 -> L3` 代码/测试覆盖率**（同步复用 `check-doc-cargo-test-commands.py` 汇总非阻断的文档失效 `cargo test` 过滤词计数）、第三层 workspace crate 架构环映射完整度、代码 `// dark:` / `allow(dead_code)` 合规计数，以及可选的 GitHub 开放 Issue 标签合规性、业务 PR 可见正文 `Trace-Refs` 达标率与豁免自动依赖机器人的 PR 标题 `[Slice: <Type>]` 前缀非阻断可观测计数；
 2. **双轨三档 `已验证` 签收标准与候选队列（`--signoff-candidates`）**：遍历全仓 `doc/` 处于 `已实现待验证` 的需求卡并按确定性规则分层：
    - **工程平台轨（`Track E / Tier-E`，非 `doc/product/` 的工程/专业域 PRD）**：当承诺技术义务已 100% 落地且具备真实 Hosted CI 门禁与契约测试套件通过依据时，可按四要素（`核对日期 + 固定主干基线 SHA + 真实运行环境 + 入口与验收范围`）签收为 `已验证`；若 `剩余范围` 仍含未实现的扫描器特性、待切流兼容清理或 report-only 缺口，必须保持 `已实现待验证`；
    - **产品确定性/浏览器叶卡轨（`Track P1 / Tier-P1`，`doc/product/` 中不含主观试玩/多节点长稳前置约束的叶卡）**：仅在承诺功能、自动化/S6 真实浏览器回归及所属专题要求的观察记录全部闭环、无残余未核实范围时，方可按同一候选主干基线 SHA 四要素签收 `已验证`；
@@ -119,17 +119,17 @@ Trace ID: O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[跨层追踪与三层度量引擎设计](delivery-governance-and-hygiene.design.md#trace-gate-and-three-tier-report)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`scripts/check-governance-hygiene-three-tier-report.py`](../../../scripts/check-governance-hygiene-three-tier-report.py)、[`scripts/requirement-trace.py`](../../../scripts/requirement-trace.py)、[`scripts/tests/check-governance-hygiene-three-tier-report.test.py`](../../../scripts/tests/check-governance-hygiene-three-tier-report.test.py)
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（PR `#10345` 固化三层报表入仓，PR `#10456` 落地零侵入 `reverse --code` 派生覆盖率与三档签收分层，PR `#10549` 与 `#10555` 落地二级陈旧度降噪、`Tier-P2` 同文档 `AC` 联动收紧、`recent_business_unlogged_cards` 对账及 PR 标题切片前缀巡检）
-- 剩余范围：当前 `--strict` 模式下的二层孤儿 ID 硬阻断检查（`orphan_product_trace_ids`）仅针对 `doc/product/`；将工程平台域 `O7-REQ-*` 的二层设计孤儿检查同等纳入 `--strict` 硬门禁属于后续增量扩展范围
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@ed25570ee79df6717b38761a66eb19ec591dea3c`（PR `#10345` 固化三层报表入仓，PR `#10456` 落地零侵入 `reverse --code` 派生覆盖率与三档签收分层，PR `#10549` 与 `#10555` 落地二级陈旧度降噪、`Tier-P2` 同文档 `AC` 联动收紧、`recent_business_unlogged_cards` 对账及 PR 标题切片前缀巡检，PR `#10587` 落地全仓 `101` 项工程/专业域 `O7-REQ-*` 二层设计孤儿 `orphan_professional_trace_ids` `--strict` 硬阻断闭环）；环境：Hosted Linux CI（`baseline` 文档与治理单测门禁）及本地 `check-governance-hygiene-three-tier-report.test.py` 8 项契约单测套件；验收范围：全仓 `380/380` 项 `O7-REQ-*`（产品 `279` + 工程/专业 `101`）二层设计孤儿 `--strict` 硬阻断、三档签收候选队列、二级陈旧度信号分级、近期业务 PR 未回写叶卡对账及 PR 标题切片前缀巡检（见 `AC-GOV-TRACE-002`）
+- 剩余范围：无
 
 <a id="ac-gov-trace-002"></a>
 #### AC-GOV-TRACE-002：离线/在线三层报表、分轨签收队列与 `--strict` 门禁验收
 
 Trace refs: O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac；对应 [REQ-GOV-TRACE-002](#req-gov-trace-002)。
 
-1. 离线运行输出稳定的 `layer1_product`、`layer2_design_and_trace`（含 `l2_to_l3_mapped_trace_ids_count` 与 `advisory_stale_doc_cargo_test_commands_count`）、`layer3_execution_and_code`、`verification_and_signoff`（含 `all_corpus_impl_status_counts`、`signoff_candidates` 与 `verified_stale_cards`）四段及顶层 `schema_version`、`head`、`ok`、`blocking_findings` 字段的 JSON，不发起隐式网络请求。
+1. 离线运行输出稳定的 `layer1_product`、`layer2_design_and_trace`（含 `orphan_product_trace_ids`、`orphan_professional_trace_ids`、`l2_to_l3_mapped_trace_ids_count` 与 `advisory_stale_doc_cargo_test_commands_count`）、`layer3_execution_and_code`、`verification_and_signoff`（含 `all_corpus_impl_status_counts`、`signoff_candidates` 与 `verified_stale_cards`）四段及顶层 `schema_version`、`head`、`ok`、`blocking_findings` 字段的 JSON，不发起隐式网络请求；任一产品域或工程/专业域 `O7-REQ-*` 缺失二层 `.design.md` 承接时在 `--strict` 下非零阻断。
 2. 当某张 `已验证` 卡片自 `baseline_sha` 之后其关联代码/测试文件发生新增修改、重命名或删除时，离线报表在 `verified_stale_cards` 中准确列出该卡片、提交计数与二级信号（`high_signal` vs `low_signal_registry_or_test_only`），且不将 `verified_stale_cards`、`recent_business_unlogged_cards` 或 PR 标题切片前缀巡检作为 `--strict` 的阻断条件。
 3. 传入 `--github` 或离线 `--github-issues-json` / `--github-prs-json` 快照时，准确检出缺 `type:*` 标签、互斥 `implementation:*` 标签冲突、引用未声明 `O7-REQ-*` 以及仅在 HTML 注释中含有 `Trace-Refs` 而可见正文缺失的违规业务 PR，并在 `--strict` 下返回非零。
 
@@ -141,7 +141,7 @@ Trace refs: O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac；对应 [REQ-GOV-TRACE-
 | [REQ-GOV-HYGIENE-001](#req-gov-hygiene-001) | `O7-REQ-2e3c8193-af1e-4844-aaac-1f1f884d97c2` | 已覆盖 | 已验证 | `scripts/check-rust-hygiene.py`、`check-governance-hygiene-impact.py` |
 | [REQ-GOV-HYGIENE-002](#req-gov-hygiene-002) | `O7-REQ-f19458c6-3341-4270-821c-1d23eb7da44a` | 已覆盖 | 已验证 | `scripts/check-governance-hygiene.py`、`check-governance-hygiene-whitespace.test.py` |
 | [REQ-GOV-TRACE-001](../doc-governance/cross-layer-requirements-traceability.prd.md#req-gov-trace-001) | `O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6` | 已覆盖 | 已验证 | `scripts/requirement-trace.py`、`requirement-trace.test.py` |
-| [REQ-GOV-TRACE-002](#req-gov-trace-002) | `O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac` | 已覆盖 | 已实现待验证 | `scripts/check-governance-hygiene-three-tier-report.py` 及同名 `.test.py` |
+| [REQ-GOV-TRACE-002](#req-gov-trace-002) | `O7-REQ-c1f4d7bb-38c4-44ee-8931-9744bf81d1ac` | 已覆盖 | 已验证 | `scripts/check-governance-hygiene-three-tier-report.py` 及同名 `.test.py` |
 
 ## 5. 相邻权威与维护触发
 
