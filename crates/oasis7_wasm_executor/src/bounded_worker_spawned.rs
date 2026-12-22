@@ -734,6 +734,18 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             .stderr(Stdio::null())
             .env_clear();
 
+        if mode == "usage-v1"
+            && crate::prepared_worker::benchmark::catalog::dispatch(
+                &mut command,
+                request,
+                self.limits.max_output_bytes,
+            )
+            && obs_prep_start.is_some()
+            && crate::worker_bench::enabled()
+        {
+            crate::worker_bench::linux::attach_parallel(&mut command, &dir_path, open);
+        }
+
         let cap = self.limits.address_space_bytes;
         #[repr(C)]
         struct Limit {

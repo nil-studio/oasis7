@@ -36,7 +36,9 @@ fn main() {
 ))]
 mod linux {
     use oasis7_runtime::{RulePlanBenchRunConfig, run_full_tick_rule_plan_benchmark_to_json};
-    use oasis7_wasm_executor::bounded_worker::worker_main_v1;
+    use oasis7_wasm_executor::{
+        bounded_worker::worker_main_v1, prepared_worker::benchmark::catalog,
+    };
     use sha2::{Digest, Sha256};
     use std::{
         fs::File,
@@ -138,6 +140,7 @@ mod linux {
         let mut out_path: Option<PathBuf> = None;
         let mut native_order = None;
         let mut floor_tail = false;
+        let mut catalog_dir = None;
         let mut cfg = RulePlanBenchRunConfig::default();
 
         while let Some(arg) = args.next() {
@@ -151,6 +154,11 @@ mod linux {
                             .parse::<usize>()
                             .expect("integer order"),
                     );
+                }
+                "--prepare-catalog" => {
+                    catalog_dir = Some(PathBuf::from(
+                        args.next().expect("missing catalog directory"),
+                    ));
                 }
                 "--out" => {
                     out_path = Some(PathBuf::from(
@@ -203,6 +211,12 @@ mod linux {
         let worker_sha = sha256_file(&sealed);
         let rustc_ver = detect_rustc_version();
 
+        if catalog_dir.is_some() {
+            assert!(native_order.is_none());
+            cfg.steady_ticks_matrix = 1;
+            cfg.long_steady_ticks = 1;
+            catalog::begin_discovery();
+        }
         if let Some(order) = native_order {
             if floor_tail {
                 cfg.run_native_floor_tail(&sealed, &worker_sha, &out, order, thread_usage)
@@ -214,5 +228,8 @@ mod linux {
         }
         run_full_tick_rule_plan_benchmark_to_json(&sealed, &worker_sha, &rustc_ver, &out, cfg)
             .expect("run_full_tick_rule_plan_benchmark_to_json");
+        if let Some(dir) = catalog_dir {
+            catalog::finish_discovery(&dir).expect("catalog preparation");
+        }
     }
 }

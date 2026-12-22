@@ -100,6 +100,23 @@ pub struct SerialStages {
     load_ns: u64,
 }
 
+/// Per-child intervals for overlapping workers. Never sum as elapsed time.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ParallelStages {
+    engine_ns: u64,
+    load_ns: u64,
+    vm_ns: u64,
+    compile_ns: u64,
+    instantiate_ns: u64,
+    entry_ns: u64,
+}
+
+/// Consume the completed parallel calls once per benchmark tick.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+pub fn take_parallel() -> Vec<ParallelStages> {
+    linux::drain()
+}
+
 /// Drain just this benchmark thread's completed observations once per tick.
 pub fn take() -> Vec<SerialStages> {
     PARENT.take()
@@ -128,6 +145,46 @@ pub(crate) mod linux {
         std::fs::remove_file(&path).ok()?;
         command.stderr(file.try_clone().ok()?).env(FLAG, "1");
         Some(file)
+    }
+
+    // Each parallel wave is reaped before the benchmark consumes its tick.
+    // Keep only bounded, unlinked observation files on that benchmark thread.
+    thread_local! {
+        static PARALLEL: RefCell<Vec<File>>=const {RefCell::new(Vec::new())};
+    }
+
+    pub(crate) fn attach_parallel(
+        command: &mut Command,
+        dir: &Path,
+        open: impl FnOnce(&Path) -> std::io::Result<File>,
+    ) {
+        PARALLEL.with_borrow_mut(|pending| {
+            assert!(pending.len() < 128, "too many benchmark calls per tick");
+            pending.push(attach(command, dir, open).expect("parallel benchmark trace"));
+        });
+    }
+
+    pub(super) fn drain() -> Vec<super::ParallelStages> {
+        PARALLEL
+            .take()
+            .into_iter()
+            .map(|file| {
+                let mut frame = [0; LEN];
+                assert_eq!(file.metadata().unwrap().len(), LEN as u64);
+                file.read_exact_at(&mut frame, 0)
+                    .expect("parallel benchmark frame");
+                // Children overlap. Validate nested child intervals independently.
+                let ns = decode(&frame, u64::MAX).expect("invalid parallel worker clock");
+                super::ParallelStages {
+                    engine_ns: ns[ENGINE],
+                    load_ns: ns[LOAD],
+                    vm_ns: ns[VM],
+                    compile_ns: ns[COMPILE],
+                    instantiate_ns: ns[INSTANTIATE],
+                    entry_ns: ns[ENTRY],
+                }
+            })
+            .collect()
     }
 
     fn decode(frame: &[u8], budget: u64) -> Option<[u64; 9]> {

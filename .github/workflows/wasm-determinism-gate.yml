@@ -284,7 +284,8 @@ jobs:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       CARGO_BUILD_JOBS: 4
       HOST_FLOOR: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-host]') }}
-      AOT_WORKER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-aot]') }}
+      CATALOG: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-catalog]') }}
+      AOT_WORKER: ${{ github.event_name == 'pull_request' && (contains(github.event.pull_request.body, '[compare-rule-plan-aot]') || contains(github.event.pull_request.body, '[compare-rule-plan-catalog]')) }}
       PROFILE_WORKER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[profile-rule-plan-worker]') }}
       FLOOR_TAIL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[native-floor-tail]') }}
       NATIVE_TAIL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[native-tail-10431]') }}
@@ -297,6 +298,7 @@ jobs:
       - name: Record candidate and build locked Release binaries
         shell: bash
         env:
+          SINGLE: ${{ contains(github.event.pull_request.body, '[compare-rule-plan-aot]') }}
           COMPARE_REQUESTED: ${{ contains(github.event.pull_request.body, '[compare-rule-plan-base]') }}
         run: |
           set -euo pipefail
@@ -306,6 +308,10 @@ jobs:
           if [[ "$FLOOR_TAIL" == true && ( "$NATIVE_TAIL" == true || "$COMPARE_REQUESTED" == true ||
                 "$PROFILE_WORKER" == true || "$AOT_WORKER" == true || "$HOST_FLOOR" == true ) ]]; then
             echo "::error::Use [native-floor-tail] only with [run-rule-plan-short]"
+            exit 1
+          fi
+          if [[ "$CATALOG" == true && ( "$SINGLE" == true || "$HOST_FLOOR" == true ) ]]; then
+            echo "::error::Select one worker comparison"
             exit 1
           fi
           if [[ "$HOST_FLOOR" == true && "$AOT_WORKER" != true ]]; then
@@ -348,7 +354,7 @@ jobs:
           else
             cargo build --locked --release -p oasis7_wasm_executor --features wasmtime --bin oasis7-wasm-worker
           fi
-          if [[ "$AOT_WORKER" == true ]]; then
+          if [[ "$AOT_WORKER" == true && "$CATALOG" != true ]]; then
             # Only this trusted producer supplies the pin. Neither the runtime
             # environment nor the artifact file supplies the expected digest.
             wasm=crates/oasis7_runtime/src/world/fixtures/rule_factory_wear_v0_1_0/rule_factory_wear_v0_1_0.bin
@@ -375,6 +381,33 @@ jobs:
           echo "BENCH_WORKER=$worker" >> "$GITHUB_ENV"
           cargo build --locked --release -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench
           cargo build --locked --release -p wasm_module_observe
+          if [[ "$CATALOG" == true ]]; then
+            catalog=$(mktemp -d "$RUNNER_TEMP/rule-plan-catalog.XXXXXXXX")
+            unit="rule-plan-catalog-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.service"
+            sudo systemd-run --wait --pipe --collect --unit="$unit" --uid="$(id -u)" --gid="$(id -g)" \
+              --working-directory="$PWD" --setenv="PATH=$PATH" --setenv="HOME=$HOME" \
+              --property=MemoryAccounting=yes --property=MemoryMax=4G --property=RuntimeMaxSec=600 \
+              --setenv="OASIS7_WORKER_CGROUP_PEAK_PATH=/sys/fs/cgroup/system.slice/$unit/memory.peak" \
+              --setenv="OASIS7_WASM_WORKER_TEST_BIN=$PWD/$worker" \
+              "$PWD/target/release/examples/rule_plan_full_tick_bench" --prepare-catalog "$catalog" \
+              --out "$catalog/discovery.json" > output/rule-plan/catalog.txt
+            pins=$(sed -n 's/^catalog-pins //p' output/rule-plan/catalog.txt)
+            [[ $pins =~ ^[a-f0-9]{64}:[a-f0-9]{64}(,[a-f0-9]{64}:[a-f0-9]{64}){0,15}$ ]]
+            OASIS7_BENCH_CATALOG_ROOT="$catalog" OASIS7_BENCH_CATALOG_PINS="$pins" \
+              cargo build --locked --release -p oasis7_wasm_executor --features wasmtime --example rule_plan_profile_worker
+            limited=(timeout 30s prlimit --as=536870912 --core=0 --)
+            "${limited[@]}" "$worker" --verify-catalog
+            mv "$catalog/0" "$catalog/saved"
+            printf 'wrong image' > "$catalog/0"
+            if "${limited[@]}" "$worker" --verify-catalog 2>output/rule-plan/rejected.txt; then
+              echo "::error::Accepted a substituted catalog image"
+              exit 1
+            fi
+            grep -Fq 'build pin mismatch' output/rule-plan/rejected.txt
+            mv -f "$catalog/saved" "$catalog/0"
+            "${limited[@]}" "$worker" --verify-catalog
+            cargo test --locked --release -p oasis7_wasm_executor --features wasmtime --lib prepared_worker::
+          fi
           sha256sum "$worker" target/release/{examples/rule_plan_full_tick_bench,wasm_module_observe} \
             | tee output/rule-plan/binaries.sha256
       - name: Fetch the base revision for the optional zero-floor control
@@ -513,8 +546,13 @@ jobs:
           fi
           if [[ "$AOT_WORKER" == true ]]; then
             warm=--setenv=OASIS7_BENCH_WEAR_AOT=1
+            cold=()
+            if [[ "${CATALOG:-false}" == true ]]; then
+              cold=(--setenv=OASIS7_BENCH_CATALOG_ARM=jit)
+              warm=--setenv=OASIS7_BENCH_CATALOG_ARM=aot
+            fi
             trace=--setenv=OASIS7_BENCH_CHILD_TRACE=1
-            measure base "$candidate" "$out/base.json" "$out/base.txt" "$trace"
+            measure base "$candidate" "$out/base.json" "$out/base.txt" "$trace" "${cold[@]}"
             sequence=(base1 candidate1 candidate2 base2)
             if [[ "$HOST_FLOOR" == true ]]; then
               floor="$RUNNER_TEMP/rule-plan-floor/target/release/examples/rule_plan_full_tick_bench"
@@ -526,7 +564,7 @@ jobs:
               opts=(--setenv=OASIS7_BENCH_NO_HOST_TRACE=1)
               binary="$candidate"
               if [[ "$name" == floor-* ]]; then binary="$floor"; fi
-              if [[ "${name#floor-}" == candidate* ]]; then opts+=("$warm"); fi
+              if [[ "${name#floor-}" == candidate* ]]; then opts+=("$warm"); else opts+=("${cold[@]}"); fi
               measure "$name" "$binary" "$out/$name.json" "$out/$name.txt" "${opts[@]}"
             done
             if [[ "$HOST_FLOOR" == true ]]; then
@@ -869,7 +907,85 @@ jobs:
               require(len(indexed) == len(data["scenarios"]) == 66, name)
               return data["environment"], indexed
 
+          def check_graph(row, baseline, trace, prepared):
+              key = row["scenario_id"]
+              n = row["steady_state_ticks"]
+              ticks = row["worker_ticks"]
+              require(len(ticks) == len(row["samples_ns"]) == n > 0, key)
+              for field in ("workload_shape","state_progression","mode","node_count","group_count",
+                            "row_count","batch_rows","subscriber_fanout","parallel_worker_spawns"):
+                  require(row[field] == baseline[field], (key,field))
+              batch = row["batch_rows"]
+              expected = ((row["row_count"] + batch - 1) // batch) * row["node_count"]
+              parallel = expected if row["mode"] == "wasm_parallel_4mod" else 0
+              require(row["parallel_worker_spawns"] == parallel * n, key)
+              stages = []
+              for t, b in zip(ticks, baseline["worker_ticks"], strict=True):
+                  # Subscriber callbacks use their own protocol, outside usage-v1.
+                  require(t["spawns"] == t["calls"] == expected + row["subscriber_fanout"], key)
+                  for field in ("request_bytes","response_bytes","calls","spawns"):
+                      require(t[field] == b[field], (key,field))
+                  p, s = t.get("parallel_stages", []), t.get("serial_stages", [])
+                  require(len(p) == (parallel if trace else 0), key)
+                  require(len(s) == (expected - parallel if trace else 0), key)
+                  if trace:
+                      check_calls(dict(calls=expected, spawns=expected, serial_stages=s+p), prepared)
+                      stages.extend(s+p)
+              for metric, field in (("worker_calls","calls"),("worker_spawns","spawns"),
+                                    ("request_wire_bytes","request_bytes"),("response_wire_bytes","response_bytes")):
+                  require(row[metric] == sum(t[field] for t in ticks), (key, metric))
+              return dict(calls=len(stages), parallel=parallel*n if trace else 0,
+                          compile_work_ns=sum(t["compile_ns"] for t in stages),
+                          load_work_ns=sum(t["load_ns"] for t in stages))
+
+          def metrics(rows):
+              values = sorted(v for s in rows for v in s["samples_ns"])
+              n = len(values)
+              wall = sum(s["total_wall_ns"] for s in rows)
+              require(n > 0 and min(values) > 0 and wall > 0, "invalid sample")
+              return dict(n=n, p95_ns=values[(95*n-1)//100], p99_ns=values[(99*n-1)//100],
+                          ticks_per_second=n*1e9/wall)
+
+          def compare_graph(env, ref):
+              runs = {}
+              work = {}
+              for name in ("base","base1","candidate1","candidate2","base2","measurements"):
+                  other, rows = cases(name)
+                  require(other == env and ref.keys() == rows.keys(), name)
+                  runs[name] = rows
+                  trace = name in ("base","measurements")
+                  work[name] = {k: check_graph(r,ref[k],trace,name == "measurements") for k,r in rows.items()}
+                  if trace:
+                      calls = sum(w["calls"] for w in work[name].values())
+                      require(0 < sum(w["parallel"] for w in work[name].values()) < calls, name)
+              result = {}
+              focus = []
+              for k, s in ref.items():
+                  def arm(prefix, pairs):
+                      return metrics([runs[prefix+i][k] for i in pairs])
+                  jit, aot = arm("base","12"), arm("candidate","12")
+                  pairs = [arm("candidate",i)["p95_ns"]/arm("base",i)["p95_ns"]-1 for i in "12"]
+                  delta = aot["p95_ns"]/jit["p95_ns"]-1
+                  tail = aot["p99_ns"]/jit["p99_ns"]-1
+                  result[k] = dict(jit=jit, aot=aot, pair_p95=pairs, p95=delta, p99=tail,
+                                   warning=(delta if s["mode"] == "native_v0" else tail) > 0.05,
+                                   traced_jit=work["base"][k], traced_aot=work["measurements"][k])
+                  if s["node_count"] == 4 and s["row_count"] == 256 and not s["subscriber_fanout"]:
+                      focus.append(k)
+                      result[k]["screen_pass"] = delta <= -0.05 and max(pairs) < 0
+              require(len(focus) == 4, "missing primary topology")
+              Path("graph.json").write_text(json.dumps(result, indent=2))
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
+                  print("### Rule plan catalog, untraced ABBA (diagnostic only)", file=output)
+                  print("Nearest-rank tick execution samples. Wall throughput includes submission and GC for advancing runs. Parallel child work overlaps. See graph.json for all rows.", file=output)
+                  for k in focus:
+                      r = result[k]
+                      print(f"- {k} p95 {r['p95']:+.1%}, p99 {r['p99']:+.1%}, screen {r['screen_pass']}", file=output)
+                  print("Tail warnings", [k for k,r in result.items() if r["warning"]], file=output)
+
           env, ref = cases("base")
+          if os.environ.get("CATALOG") == "true":
+              compare_graph(env, ref)
           lines = ["### Single-use worker, factory wear only", "",
                    "The same worker executable and full request are used in every arm.",
                    "AOT load includes engine init, reading, verification and deserialization.",

@@ -484,6 +484,13 @@ pub(super) struct WorkerTick {
     #[cfg(all(feature = "wasmtime", target_os = "linux"))]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     serial_stages: Vec<oasis7_wasm_executor::worker_bench::SerialStages>,
+    #[cfg(all(
+        feature = "wasmtime",
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    parallel_stages: Vec<oasis7_wasm_executor::worker_bench::ParallelStages>,
     calls: u64,
     spawns: u64,
     request_bytes: u64,
@@ -511,6 +518,12 @@ impl WorkerTrace {
         self.ticks.push(WorkerTick {
             #[cfg(all(feature = "wasmtime", target_os = "linux"))]
             serial_stages: oasis7_wasm_executor::worker_bench::take(),
+            #[cfg(all(
+                feature = "wasmtime",
+                target_os = "linux",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ))]
+            parallel_stages: oasis7_wasm_executor::worker_bench::take_parallel(),
             calls: d.completed_calls,
             spawns: d.spawns_succeeded,
             request_bytes: d.request_wire_bytes,
