@@ -25,6 +25,10 @@ use crate::rust_lexer::{evaluate_source_rule_json, json_str_vec, verify_upstream
 use crate::sha256::sha256_hex;
 use crate::toml_lite::{TomlValue, parse_toml};
 
+#[path = "arch_check_build_batch.rs"]
+mod arch_check_build_batch;
+use arch_check_build_batch::{PendingBuildCheck, execute_batched_builds};
+
 pub const ARCH_TOOL_VERSION: i64 = 1;
 
 #[derive(Debug, Clone)]
@@ -476,7 +480,7 @@ pub fn inspect_architecture(
     let mut build_profiles: i64 = 0;
     let mut deferred_build_profiles: i64 = 0;
     let mut deduplicated_build_profiles: i64 = 0;
-    let mut completed_checks: BTreeMap<Vec<String>, BTreeMap<String, JsonValue>> = BTreeMap::new();
+    let mut pending_builds: Vec<PendingBuildCheck> = Vec::new();
     let mut results: Vec<JsonValue> = Vec::new();
     let cargo_build_target_set = cargo_has_configured_build_target(&root);
 
@@ -892,63 +896,38 @@ pub fn inspect_architecture(
                     jput_str(&mut m, "build_policy", "ordinary-targets");
                     jput(&mut m, "deferred_command", str_slice_json(&build_cmd));
                     results.push(JsonValue::Object(m));
-                } else if !tracked_changes && completed_checks.contains_key(&build_cmd) {
-                    deduplicated_build_profiles += 1;
-                    let mut m = make_scope();
-                    jput_str(&mut m, "status", "covered_by_same_run");
-                    jput(&mut m, "view", JsonValue::Str("build".to_string()));
-                    jput_str(
-                        &mut m,
-                        "reason",
-                        "identical Cargo check already succeeded in this architecture inspection"
-                            .to_string(),
-                    );
-                    jput_str(&mut m, "build_policy", "architecture-exact-command-dedup");
-                    jput(&mut m, "deferred_command", str_slice_json(&build_cmd));
-                    jput(
-                        &mut m,
-                        "covered_by",
-                        JsonValue::Object(completed_checks[&build_cmd].clone()),
-                    );
-                    results.push(JsonValue::Object(m));
                 } else {
-                    commands.push(build_cmd.clone());
-                    let b_start = Instant::now();
-                    let b_res = run_vec_cmd(&root, &build_cmd);
-                    build_ms += b_start.elapsed().as_millis();
-                    build_profiles += 1;
-                    match b_res {
-                        Ok(_) => {
-                            let mut cov = BTreeMap::new();
-                            jput(&mut cov, "rule", JsonValue::Str(rule_key.to_string()));
-                            jput(&mut cov, "root", JsonValue::Str(pkg.id.clone()));
-                            jput(&mut cov, "profile", JsonValue::Str(pid.to_string()));
-                            completed_checks.insert(build_cmd.clone(), cov);
-
-                            let mut m = make_scope();
-                            jput(&mut m, "status", JsonValue::Str("pass".to_string()));
-                            jput(&mut m, "view", JsonValue::Str("build".to_string()));
-                            jput(&mut m, "command", str_slice_json(&build_cmd));
-                            let reason = if targeted {
-                                format!("changed inputs: {}", affected.join(", "))
-                            } else {
-                                "full matrix".to_string()
-                            };
-                            jput(&mut m, "reason", JsonValue::Str(reason));
-                            results.push(JsonValue::Object(m));
-                        }
-                        Err(err) => {
-                            let mut m = make_scope();
-                            jput_str(&mut m, "status", "inspection_error");
-                            jput(&mut m, "reason", JsonValue::Str(err));
-                            jput(&mut m, "command", str_slice_json(&build_cmd));
-                            results.push(JsonValue::Object(m));
-                        }
-                    }
+                    let result_idx = results.len();
+                    results.push(JsonValue::Null);
+                    let reason = if targeted {
+                        format!("changed inputs: {}", affected.join(", "))
+                    } else {
+                        "full matrix".to_string()
+                    };
+                    pending_builds.push(PendingBuildCheck {
+                        result_idx,
+                        rule_key: rule_key.to_string(),
+                        pkg_id: pkg.id.clone(),
+                        pid: pid.to_string(),
+                        build_cmd,
+                        scope: make_scope(),
+                        reason,
+                    });
                 }
             }
         }
     }
+
+    let (batch_ms, batch_built, batch_dedup) = execute_batched_builds(
+        &root,
+        tracked_changes,
+        pending_builds,
+        &mut results,
+        &mut commands,
+    );
+    build_ms += batch_ms;
+    build_profiles += batch_built;
+    deduplicated_build_profiles += batch_dedup;
 
     if let Some(sr_arr) = cfg_obj.get("source_rules").and_then(JsonValue::as_array) {
         for sr_val in sr_arr {
