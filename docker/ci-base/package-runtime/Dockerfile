@@ -1,4 +1,4 @@
-FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:ff94536c694c8e5ceb0105ded899ffe6633b1af0816981225e44bc344fecc296 AS runtime-base
+FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:3f6f8d4cdbf89ab1826de7b089d5cbe1c18a3e1b559612c48db5b20d032b7575 AS runtime-base
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*

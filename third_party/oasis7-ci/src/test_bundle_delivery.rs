@@ -580,7 +580,8 @@ fn extract_expected_payload_members<R: Read>(
     executable_paths: &BTreeSet<String>,
 ) -> Result<(), String> {
     let mut seen_modes: BTreeMap<String, u32> = BTreeMap::new();
-    let mut buf = [0u8; 64 * 1024];
+    let mut pending_verify: Vec<(String, PathBuf, String)> = Vec::new();
+    let mut buf = vec![0u8; 256 * 1024];
 
     while let Some(hdr) = read_next_ustar_member(reader)? {
         validate_rel_bundle_path(&hdr.name)?;
@@ -604,7 +605,6 @@ fn extract_expected_payload_members<R: Read>(
                 apply_file_mode(&dst, hdr.mode)?;
             }
         } else {
-            let mut hasher = Sha256::new();
             {
                 let mut out_f = OpenOptions::new()
                     .write(true)
@@ -616,19 +616,16 @@ fn extract_expected_payload_members<R: Read>(
                     let chunk = usize::try_from(rem.min(buf.len() as u64)).unwrap_or(buf.len());
                     read_exact_or_truncated(reader, &mut buf[..chunk])?;
                     out_f.write_all(&buf[..chunk]).map_err(|e| format!("write error: {e}"))?;
-                    hasher.update(&buf[..chunk]);
                     rem -= chunk as u64;
                 }
                 out_f.flush().map_err(|e| format!("flush error: {e}"))?;
             }
             read_checked_tar_padding(reader, hdr.size)?;
-            if &finalize_sha256_hex(hasher) != expected_sha {
-                return Err(format!("delivery payload sha256 mismatch on '{}'", hdr.name));
-            }
             if executable_paths.contains(&hdr.name) && (hdr.mode & 0o111) == 0 {
                 return Err(format!("delivery executable '{}' has non-executable mode {:o}", hdr.name, hdr.mode));
             }
             apply_file_mode(&dst, hdr.mode)?;
+            pending_verify.push((hdr.name.clone(), dst, expected_sha.clone()));
         }
         seen_modes.insert(hdr.name, hdr.mode);
     }
@@ -636,6 +633,14 @@ fn extract_expected_payload_members<R: Read>(
     if seen_modes.len() != expected_files.len() {
         return Err("delivery archive is missing required payload files".to_string());
     }
+    let verify_jobs = if pending_verify.len() >= 2 { None } else { Some(1) };
+    parallel_map_try(&pending_verify, verify_jobs, |(name, path, expected)| {
+        let actual = file_sha256_hex(path)?;
+        if &actual != expected {
+            return Err(format!("delivery payload sha256 mismatch on '{name}'"));
+        }
+        Ok(())
+    })?;
     Ok(())
 }
 
