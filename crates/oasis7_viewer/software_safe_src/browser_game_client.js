@@ -48,9 +48,17 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
   try { return { request, subject_public_key: signer.publicKeyHex, signature_hex: hex(await signer.sign(codec.signingBytes(domain, json(request)))) }; }
   catch { fail("game_signing_failed"); }
  }
- async function ownerAccess() {
+ async function ownerAccess(taskOnly = false) {
   const proofs = typeof participantProofs === "function" ? await participantProofs() : participantProofs;
   if (!proofs?.owner || !proofs?.admission) fail("participant_proofs_required");
+  if (proofs.access?.read?.request?.formal_anchor) {
+   // The formal view carries a Task, but no industry projection or grants.
+   if (!taskOnly) fail("game_protocol_unavailable");
+   if (proofs.access.response_profile !== "owner_control_v1" || proofs.access.read.subject_public_key !== ownerSigner.publicKeyHex
+    || proofs.access.read.request.scope_id !== `agent:${agentId}` || !same(proofs.access.read.request.world, world)
+    || !same(proofs.access.owner, proofs.owner) || !same(proofs.access.admission, proofs.admission)) fail("owner_mismatch");
+   return proofs.access;
+  }
   return { owner: proofs.owner, admission: proofs.admission, read: await sign(WORLD_PATHS.view, readRequest(), ownerSigner), response_profile: "owner_industry_v1" };
  }
  async function gatewayEnvelope(path, wire) {
@@ -111,22 +119,26 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
   const proof = await sign(WORLD_PATHS.describe, request);
   return call(WORLD_PATHS.describe, proof, proof, "describe", world);
  }
- async function ownerView() {
-  const request = await ownerAccess();
-  const result = await call(WORLD_PATHS.owner, request, request, "owner_control", request);
+ async function observedOwner(request) {
+  const anchor = request.read.request.formal_anchor;
+  const result = await call(WORLD_PATHS.owner, request, request,
+   anchor ? "formal_owner_control" : "owner_control", anchor ? { access: request, anchor } : request);
   if (result.view?.canonical_agent_owner?.agent_id !== agentId) fail("owner_mismatch");
   return result;
  }
+ async function ownerView() { return observedOwner(await ownerAccess()); }
  async function readTask() {
-  const result = await ownerView();
+  const request = await ownerAccess(true);
+  const result = await observedOwner(request);
   const task = field(result, ["view", "game_task_control"]);
   if (!task || (taskId && task.task_id !== taskId) || task.agent_id !== agentId || task.owner_public_key !== ownerSigner.publicKeyHex) fail("task_unavailable");
   const fence = build("fence", task);
   validate("fence", null, fence);
-  return { fence, owner: result.view.canonical_agent_owner, logicalTick: codec.build("field", JSON.stringify({ json: json(result), path: ["logical_tick"] })) };
+  return { ...(request.read.request.formal_anchor ? { readOnly: true } : {}), fence, owner: result.view.canonical_agent_owner, logicalTick: codec.build("field", JSON.stringify({ json: json(result), path: ["logical_tick"] })) };
  }
  async function freshFence({ allowUnbound = false } = {}) {
   const current = await readTask();
+  if (current.readOnly) fail("game_protocol_unavailable");
   if (boundFence && !same(boundFence, current.fence)) fail("task_fence_changed");
   if (!allowUnbound && (current.fence.task_status !== "active" || current.fence.executor_binding?.executor_public_key !== executorSigner.publicKeyHex)) fail("executor_not_bound");
   return current;

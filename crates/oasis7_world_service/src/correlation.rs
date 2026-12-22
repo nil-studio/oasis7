@@ -1,10 +1,21 @@
 //! Runtime-owned correlation; node-frame encoding is a host adapter.
 pub use oasis7_runtime::service_admission::correlation::*;
 
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "participant_control_intent.rs"]
+pub mod participant_control;
+
 /// Register the intent inside the existing opaque RuntimeAction node frame.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn encode_consensus_intent(
     request: &crate::SubmitIntentRequest<crate::WorldServicePayloadV1>,
+) -> Result<Vec<u8>, String> {
+    encode_runtime_intent(request)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn encode_runtime_intent<T: serde::Serialize>(
+    request: &crate::SubmitIntentRequest<T>,
 ) -> Result<Vec<u8>, String> {
     use crate::consensus_action_payload::*;
     encode_consensus_action_payload(&ConsensusActionPayloadEnvelope {

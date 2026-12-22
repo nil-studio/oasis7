@@ -112,6 +112,13 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
         beforeEffect: async () => { checked(); if (!registrationAllowed) fail("run_confirmation_required"); } };
       const readOnly = { load: async () => ({ operations: [] }), remember: async () => fail("task_scope_required") };
       const observed = await clientFactory({ ...dependencies, recovery: readOnly }).readTask(); checked();
+      if (observed.readOnly) {
+        // The ordinary recovery journal can itself dispatch private operations.
+        client = null; recovery = null; runner = null;
+        if (!inspectOnly) fail("game_protocol_unavailable");
+        publish({ phase: "inspected", ready: false, code: "game_protocol_unavailable", fence: observed.fence, goal: null });
+        return { ...status };
+      }
       let localRecovery = recoveryFactory({ scope: { ...scope, taskId: observed.fence.task_id, fence: observed.fence } });
       let localClient = clientFactory({ ...dependencies, taskId: observed.fence.task_id, recovery: localRecovery });
       await localClient.recover(); checked();

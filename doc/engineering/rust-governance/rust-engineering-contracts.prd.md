@@ -70,9 +70,10 @@ Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；对应 [REQ-RUST-002](
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[架构规则](rust-engineering-contracts.design.md#architecture-rules)、[方向矩阵](rust-engineering-contracts.design.md#boundary-matrix)、[检查合同](rust-engineering-contracts.design.md#inspection-contract)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`scripts/cargo-dev-architecture.json`](../../../scripts/cargo-dev-architecture.json)、[`tools/oasis7-ci/src/arch_check.rs`](../../../tools/oasis7-ci/src/arch_check.rs)、[`tools/oasis7-ci/tests/arch_check_contracts.rs`](../../../tools/oasis7-ci/tests/arch_check_contracts.rs)
-- 剩余范围：局部执行保留全部依赖图核查并按可信输入选择编译矩阵；未登记平台或新组合不声称覆盖
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`；环境：Hosted Linux CI（`rust_baseline` 架构依赖图门禁）与本地 `oasis7-ci` `arch_check_contracts` 契约单测套件；验收范围：`cargo-dev-architecture.json` 依赖方向矩阵、重命名/间接边/build 边防绕过、`pass`/`violation`/`inspection_error`/`coverage_gap` 四态诊断输出及局部快速合同全图核查闭环（见 `AC-RUST-002`）
+- 剩余范围：无（未登记平台或新组合按契约不声称覆盖，后续新增规则按常规维护登记）
 
 <a id="req-rust-003"></a>
 ### REQ-RUST-003：协议产物可重现，权威源、服务范围与兼容性明确
@@ -129,9 +130,10 @@ Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；对应 [REQ-RUST-004](
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[模块内部与错误保真](rust-engineering-contracts.design.md#module-error-boundary)、[源级检查接线](rust-engineering-contracts.design.md#source-rule-enforcement)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`crates/oasis7_node/src/network_error_classification.rs`](../../../crates/oasis7_node/src/network_error_classification.rs)、[`crates/oasis7_node/src/network_bridge_typed_failure_tests.rs`](../../../crates/oasis7_node/src/network_bridge_typed_failure_tests.rs)、[`tools/oasis7-ci/src/arch_check.rs`](../../../tools/oasis7-ci/src/arch_check.rs)
-- 剩余范围：后续新增模块内部错误决策边界按同一 `source_rules` 机制登记扩展，不把有意保留的文本兼容边界当成全仓清理目标
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`；环境：Hosted Linux CI（`rust_baseline` `source_rules` 源级门禁与 `oasis7_node` 契约测试）及本地 `oasis7-ci` `arch_check_contracts` 单测；验收范围：Node 网络错误结构化事实分类到 fallback 消费者保真、旧文本兼容适配边界隔离、定向文本决策反例检出及 `source_rules` 门禁接线闭环（见 `AC-RUST-004`）
+- 剩余范围：无（后续新增模块内部错误决策边界按同一 `source_rules` 机制增量登记，不将有意保留的兼容文本适配列为清理目标）
 
 <a id="req-rust-005"></a>
 ### REQ-RUST-005：编译单元边界沿真实领域演进，收益以实测证明
@@ -179,9 +181,10 @@ Trace refs: O7-REQ-eaf51cf7-40fa-4d38-b771-5653c499ac59；对应 [REQ-RUST-006](
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[Workspace 五层依赖拓扑](rust-engineering-contracts.design.md#workspace-layering-topology)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[根 `Cargo.toml`](../../../Cargo.toml)、[`scripts/cargo-dev-architecture.json`](../../../scripts/cargo-dev-architecture.json)、[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)
-- 剩余范围：随后续每次新增或拆分 workspace 成员同步登记 `L0–L4` 依赖边界与 `L0–L3` 切片环映射
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`；环境：Hosted Linux CI（`pr-boundary-gate`、`rust_baseline` 架构图核查）与本地三层全景报表 `--strict` 校验；验收范围：全仓 77 个活跃 workspace 成员 `L0–L4` 五层单向依赖覆盖与 `L0–L3` 切片四环 100% 映射（`unmapped_crates = 0`）、已退役 `crates/oasis7` 伞包零回流及根目录零散落 `vendor-*` 净室归口（见 `AC-RUST-006`）
+- 剩余范围：无（后续每次新增或拆分 workspace 成员按维护触发同 PR 同步登记依赖层与切片环映射）
 
 <a id="req-rust-007"></a>
 ### REQ-RUST-007：Cargo Feature 事实冻结与跨 Invocation 指纹防膨胀门禁
@@ -203,9 +206,10 @@ Trace refs: O7-REQ-8a496546-e2ce-49b0-95d9-271a52ac4a0a；对应 [REQ-RUST-007](
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[Feature 事实与代际合同](rust-engineering-contracts.design.md#feature-inventory-policy)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`tools/oasis7-ci/tests/arch_feature_policy_contracts.rs`](../../../tools/oasis7-ci/tests/arch_feature_policy_contracts.rs)、[`scripts/check-standalone-tool-lockfiles.sh`](../../../scripts/check-standalone-tool-lockfiles.sh)
-- 剩余范围：持续守护新拆包零隐式 feature 扩张、代际 `pending -> active` 审批以及全部独立工具锁文件同步
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`；环境：Hosted Linux CI（`rust_baseline` `feature_policy` 与独立锁文件门禁）及本地 `oasis7-ci` `arch_feature_policy_contracts` 与 `check-standalone-tool-lockfiles.sh`（44 个独立 manifest 锁定一致）；验收范围：离线 `--compare-feature-inventory` 零未授权 feature 扩张阻断、新拆包零自定义 feature、L0 第三方 feature 下界与 `wasm32` 目标隔离及独立工具锁文件同步闭环（见 `AC-RUST-007`）
+- 剩余范围：无（后续 feature 代际演进与独立工具依赖更新按常规 `pending` 策略审批及锁文件门禁守护）
 
 ## 3. 设计覆盖与实现状态
 

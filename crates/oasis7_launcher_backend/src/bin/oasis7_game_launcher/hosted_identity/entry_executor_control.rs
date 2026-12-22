@@ -90,6 +90,7 @@ impl IdentityService {
             )
             .map_err(|_| reject("invalid_request"))?;
             self.store.transaction(|tx| {
+                entry.require_ordinary_control(tx, &access.read.request)?;
                 consume_quota(
                     tx,
                     "entry-executor-account",
@@ -135,12 +136,16 @@ impl IdentityService {
                 sid.ok_or_else(|| reject("session_expired"))?,
             );
             self.store.transaction(|tx| {
-                valid_session(
+                entry.require_ordinary_control(tx, &access.read.request)?;
+                let (active, _) = valid_session(
                     tx,
                     &token,
                     self.config.rp.identity_instance_epoch,
                     super::now_ms(),
                 )?;
+                if active.account_id != account.account_id {
+                    return Err(reject("session_expired"));
+                }
                 // Only a canonically authorized actor may spend this resource's
                 // bucket. A different account cannot exhaust it with forged reads.
                 consume_quota(
@@ -367,6 +372,7 @@ fn check_read(
     if q.subject_public_key != actor
         || q.request.world != *world
         || q.request.scope_id != format!("agent:{}", fence.agent_id)
+        || q.request.formal_anchor.is_some()
         || q.request.fixed_commit.is_some()
     {
         return Err(reject("executor_context_mismatch"));

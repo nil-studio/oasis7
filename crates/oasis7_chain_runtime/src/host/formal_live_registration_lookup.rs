@@ -2,8 +2,13 @@
 //! a native client. Each pinned service checks its own complete history.
 //! Neither public anchors nor authority over a different Agent permit a read.
 use super::*;
-pub(in super::super) use oasis7_client_api::world_service::participant_discovery::formal_issuer::REGISTRATION_LOOKUP_PATH;
-use oasis7_client_api::world_service::participant_discovery::formal_issuer::RegistrationLookupV1;
+use oasis7_client_api::world_service::RequestCorrelation;
+pub(in super::super) use oasis7_client_api::world_service::participant_discovery::formal_issuer::{
+    OWNER_LOOKUP_PATH, REGISTRATION_LOOKUP_PATH,
+};
+use oasis7_client_api::world_service::participant_discovery::formal_issuer::{
+    OwnerLookupV1, PublicationV1, RegistrationLookupV1,
+};
 use oasis7_game_client::formal_business::{
     FormalBusinessPageVerification, verify_formal_business_outcome_page,
 };
@@ -36,6 +41,73 @@ impl FormalLiveService {
             "qualified registration unavailable",
             &self.signer,
         )
+    }
+
+    pub(in super::super) fn handle_owner_lookup(&self, body: &[u8]) -> HttpReply {
+        let path = OWNER_LOOKUP_PATH;
+        let Ok(q) = parse_strict::<OwnerLookupV1>(body) else {
+            return raw_error(
+                path,
+                body,
+                "invalid_request",
+                "invalid owner operation lookup",
+                &self.signer,
+            );
+        };
+        let result = self.owner_lookup(&q);
+        if let Ok((outcome, anchor)) = result {
+            let reply = signed_reply(200, path, &q, &outcome, &self.signer);
+            if reply.body.len() <= 60 * 1024
+                && self.require_current_participant_cut(&anchor).is_ok()
+            {
+                return reply;
+            }
+        }
+        signed_error_with_digest(
+            503,
+            path,
+            authority::request_digest(path, &q),
+            "formal_lookup_unavailable",
+            "qualified owner operation unavailable",
+            &self.signer,
+        )
+    }
+
+    fn owner_lookup(
+        &self,
+        q: &OwnerLookupV1,
+    ) -> Result<
+        (
+            IntentResponse<serde_json::Value>,
+            VerifiedFormalReadAnchorV1,
+        ),
+        String,
+    > {
+        use oasis7_client_api::world_service_wire::WorldServicePayloadV1 as BrowserPayload;
+        let correlation = q.verify(&self.world)?;
+        let original = match &q.lookup.original {
+            BrowserPayload::GameTaskCreate(s) => WorldServicePayloadV1::GameTaskCreate(s.clone()),
+            BrowserPayload::GameGoalPublish(s) => WorldServicePayloadV1::GameGoalPublish(s.clone()),
+            _ => return Err("unsupported owner operation".into()),
+        };
+        // Validate the current owner, generation and branch without repeating
+        // fresh-write checks against an already applied action. Do not hold the
+        // publisher lock while authenticating or reading business history.
+        let anchor = {
+            let pin = self.published.pin().map_err(|e| e.to_string())?;
+            let cut = pin.lock().map_err(|_| "owner lookup publication lock")?;
+            payload_authority::validate_lookup_payload(&cut.world, &original)?;
+            cut.anchor.clone()
+        };
+        let request = FormalAuthenticatedLookupV1 {
+            schema_version: 1,
+            lookup: AuthenticatedLookup {
+                request: q.lookup.request.clone(),
+                original,
+            },
+            read: q.read.clone(),
+        };
+        self.verified_browser_receipt(&q.publication, anchor, request, correlation)
     }
 
     fn registration_lookup(
@@ -74,19 +146,6 @@ impl FormalLiveService {
             }
             Ok((cut.anchor.clone(), binding.clone()))
         })?;
-        self.require_current_participant_cut(&anchor)
-            .map_err(|e| e.to_string())?;
-        if anchor_ref(&anchor).map_err(|e| e.to_string())? != q.publication.anchor
-            || anchor.checkpoint().digest().map_err(|e| e.to_string())?
-                != q.publication.checkpoint_digest
-            || anchor
-                .authority()
-                .context_digest()
-                .map_err(|e| e.to_string())?
-                != q.publication.authority_context
-        {
-            return Err("registration publication changed".into());
-        }
         let request = FormalAuthenticatedLookupV1 {
             schema_version: 1,
             lookup: AuthenticatedLookup {
@@ -98,9 +157,45 @@ impl FormalLiveService {
             },
             read: q.read.clone(),
         };
+        let (reply, anchor) =
+            self.verified_browser_receipt(&q.publication, anchor, request, correlation)?;
+        if let IntentOutcome::Committed { receipt, .. } = &reply.outcome
+            && receipt != &serde_json::to_value(binding).map_err(|e| e.to_string())?
+        {
+            return Err("registration receipt does not match the live binding".into());
+        }
+        Ok((reply, anchor))
+    }
+
+    fn verified_browser_receipt(
+        &self,
+        publication: &PublicationV1,
+        anchor: VerifiedFormalReadAnchorV1,
+        request: FormalAuthenticatedLookupV1,
+        correlation: RequestCorrelation,
+    ) -> Result<
+        (
+            IntentResponse<serde_json::Value>,
+            VerifiedFormalReadAnchorV1,
+        ),
+        String,
+    > {
+        self.require_current_participant_cut(&anchor)
+            .map_err(|e| e.to_string())?;
+        if anchor_ref(&anchor).map_err(|e| e.to_string())? != publication.anchor
+            || anchor.checkpoint().digest().map_err(|e| e.to_string())?
+                != publication.checkpoint_digest
+            || anchor
+                .authority()
+                .context_digest()
+                .map_err(|e| e.to_string())?
+                != publication.authority_context
+        {
+            return Err("formal publication changed".into());
+        }
         let page = self.lookup_page(&request).map_err(|e| e.to_string())?;
-        // Admission renewal leaves the correlation unchanged. Reconstruct the
-        // exact original browser envelope so a renewed proof cannot substitute.
+        // Reconstruct the complete, no-deadline browser request. The proof
+        // must match this exact envelope even if the key was reused.
         let original = SubmitIntentRequest {
             contract_version: WORLD_SERVICE_CONTRACT_VERSION,
             correlation: correlation.clone(),
@@ -113,23 +208,18 @@ impl FormalLiveService {
                 &mut verifier,
                 &page,
                 &original,
-                &q.read.subject_public_key,
+                &request.read.subject_public_key,
             )?
         else {
-            return Err("registration history incomplete".into());
+            return Err("business history incomplete".into());
         };
         if !oasis7_world_service::formal_participant_read::same_participant_anchor(
             &anchor,
             verifier.current_anchor(),
         )? {
-            return Err("registration lookup advanced during verification".into());
+            return Err("business lookup advanced during verification".into());
         }
         let outcome = verified.into_lookup_reply();
-        if let IntentOutcome::Committed { receipt, .. } = &outcome
-            && receipt != &serde_json::to_value(binding).map_err(|e| e.to_string())?
-        {
-            return Err("registration receipt does not match the live binding".into());
-        }
         let reply = IntentResponse {
             contract_version: WORLD_SERVICE_CONTRACT_VERSION,
             terminal_recovery_authority: None,

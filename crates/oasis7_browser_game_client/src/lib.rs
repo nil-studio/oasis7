@@ -77,6 +77,37 @@ fn verify(
     // Private routes sign their typed CBOR, whose map keys may not be JSON strings.
     // Match the gateway's normalized/typed profile split exactly.
     match domain_value {
+        ws::participant_discovery::formal_issuer::OWNER_LOOKUP_PATH => {
+            use ws::participant_discovery::formal_issuer::{OwnerLookupV1, verify_reply};
+            let q: OwnerLookupV1 = parse(request)?;
+            let correlation = q
+                .verify(&q.read.request.world)
+                .map_err(|_| "contract_mismatch")?;
+            let reply: ws::SignedServiceResponse<ws::IntentResponse<Value>> = parse(response)?;
+            if reply.request_digest != expected
+                || serde_json::to_value(&reply).map_err(|_| "encoding_failed")?
+                    != parse::<Value>(response)?
+            {
+                return Err("response_verification_failed");
+            }
+            verify_reply(domain_value, &q, &reply, key)
+                .map_err(|_| "response_verification_failed")?;
+            let observation = reply.payload;
+            observation
+                .validate(&correlation)
+                .map_err(|_| "contract_mismatch")?;
+            if observation.formal_profile != Some(ws::FormalReadProfileV1::controlled())
+                || observation.execution_evidence_scope.is_some()
+                || observation.terminal_recovery_authority.is_some()
+                || !matches!(
+                    observation.outcome,
+                    ws::IntentOutcome::Committed { .. } | ws::IntentOutcome::Rejected { .. }
+                )
+            {
+                return Err("contract_mismatch");
+            }
+            encode(&observation)
+        }
         ws::participant_discovery::PARTICIPANT_OWNER_VIEW_PATH => {
             typed::<ws::participant_discovery::ParticipantOwnerControlResponseV1>(
                 domain_value,

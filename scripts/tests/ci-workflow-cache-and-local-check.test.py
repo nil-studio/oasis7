@@ -676,6 +676,50 @@ class RustCacheIdempotencyTests(unittest.TestCase):
             sorted(expected_win_client - warmed_win), [],
             'rust-cache.yml windows-qualification-cache is missing warmup for Windows client library packages',
         )
+        # 3. Every third-party crate in the Cargo.lock closure of host rust-architecture build roots
+        #    must be covered by warmed host packages in rust-image-native-cache (prevents cold-compiling
+        #    stacks like libp2p / hickory / async-openai inside every PR's rust-architecture job).
+        expected_host_roots = {
+            root['name']
+            for rule in arch_cfg.get('rules', [])
+            if any(p.get('target', 'host') == 'host' and p.get('build', True) for p in rule.get('profiles', []))
+            for root in rule.get('roots', [])
+            if isinstance(root, dict) and isinstance(root.get('name'), str)
+        }
+        warmed_host = set()
+        for line in native_writer.splitlines():
+            if 'cargo ' in line and '--target wasm32-unknown-unknown' not in line:
+                warmed_host.update(re.findall(r'(?:-p|--package)\s+([a-z0-9_]+)', line))
+        import tomllib
+        lock = tomllib.loads((ROOT / 'Cargo.lock').read_text(encoding='utf-8'))
+        by_name = {}
+        workspace_crates = set()
+        for pkg in lock.get('package', []):
+            name = pkg['name']
+            by_name.setdefault(name, []).append(pkg)
+            if 'source' not in pkg:
+                workspace_crates.add(name)
+
+        def third_party_closure(roots):
+            seen = set()
+            stack = list(roots)
+            while stack:
+                cur = stack.pop()
+                if cur in seen:
+                    continue
+                seen.add(cur)
+                for entry in by_name.get(cur, ()):
+                    for dep in entry.get('dependencies', ()):
+                        dep_name = dep.split()[0]
+                        if dep_name not in seen:
+                            stack.append(dep_name)
+            return seen - workspace_crates
+
+        missing_host_3p = sorted(third_party_closure(expected_host_roots) - third_party_closure(warmed_host))
+        self.assertEqual(
+            missing_host_3p, [],
+            'rust-cache.yml rust-image-native-cache is missing third-party warmup coverage for host architecture roots',
+        )
 
 
 if __name__ == '__main__':

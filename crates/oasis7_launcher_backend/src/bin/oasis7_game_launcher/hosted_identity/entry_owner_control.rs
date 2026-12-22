@@ -56,6 +56,13 @@ impl IdentityService {
             if bytes.len() > 65536 {
                 return Err(reject("invalid_request"));
             }
+            if body["operation"]["kind"] == "formal_lookup" {
+                self.store.transaction(|tx| {
+                    consume_quota(tx, "entry-owner", &account.account_id, now, 60_000, 120)?;
+                    audit(tx, &account, "entry_owner_request", now)
+                })?;
+                return self.formal_owner_lookup(sid, &account.account_id, &bytes);
+            }
             let request: EntryOwnerControlRequestV1 =
                 parse_request(&bytes).map_err(|_| reject("invalid_request"))?;
             // No actual V2 approval/prepaid-once producer or verifier exists yet.
@@ -72,6 +79,9 @@ impl IdentityService {
                 entry,
             )?;
             self.store.transaction(|tx| {
+                // Formal owner writes stay closed until the same deployment
+                // supports verification of the original task and goal outcomes.
+                entry.require_ordinary_control(tx, &request.access.read.request)?;
                 consume_quota(tx, "entry-owner", &account.account_id, now, 60_000, 120)?;
                 audit(tx, &account, "entry_owner_request", now)
             })?;
@@ -95,13 +105,17 @@ impl IdentityService {
                 sid.ok_or_else(|| reject("session_expired"))?,
             );
             self.store.transaction(|tx| {
-                valid_session(
+                entry.require_ordinary_control(tx, &request.access.read.request)?;
+                let (active, _) = valid_session(
                     tx,
                     &token,
                     self.config.rp.identity_instance_epoch,
                     super::now_ms(),
-                )
-                .map(|_| ())
+                )?;
+                if active.account_id != account.account_id {
+                    return Err(reject("session_expired"));
+                }
+                Ok(())
             })?;
             match &request.operation {
                 EntryOwnerOperationV1::Submit(q) => {

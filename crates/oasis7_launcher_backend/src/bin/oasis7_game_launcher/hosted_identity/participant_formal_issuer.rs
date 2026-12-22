@@ -440,6 +440,62 @@ impl PolicyRead {
 }
 
 impl IdentityService {
+    pub(in super::super) fn formal_owner_lookup(
+        &mut self,
+        sid: Option<&str>,
+        account: &str,
+        bytes: &[u8],
+    ) -> Result<Value, StoreError> {
+        use formal_issuer::{OWNER_LOOKUP_PATH, OwnerLookupV1};
+        #[derive(Deserialize, Serialize)]
+        #[serde(deny_unknown_fields)]
+        struct Envelope {
+            access: ParticipantOwnerViewRequestV1,
+            operation: Operation,
+        }
+        #[derive(Deserialize, Serialize)]
+        #[serde(
+            tag = "kind",
+            content = "request",
+            rename_all = "snake_case",
+            deny_unknown_fields
+        )]
+        enum Operation {
+            FormalLookup(OwnerLookupV1),
+        }
+        let envelope: Envelope = parse_request(bytes).map_err(|_| reject("invalid_request"))?;
+        if serde_json::to_value(&envelope).map_err(|_| reject("invalid_request"))?
+            != parse_request::<Value>(bytes).map_err(|_| reject("invalid_request"))?
+        {
+            return Err(reject("invalid_request"));
+        }
+        let Envelope {
+            access,
+            operation: Operation::FormalLookup(q),
+        } = envelope;
+        let entry = self.participant_entry.as_ref().ok_or_else(unavailable)?;
+        self.check_participant_subject(&access.owner.request, account, entry)?;
+        // VIEW_JSON_PATH proves role access. VIEW_PATH independently authorizes
+        // history for that very same account, agent, nonce and publication.
+        if q.read.request != access.read.request
+            || q.read.subject_public_key != access.read.subject_public_key
+        {
+            return Err(reject("participant_context_mismatch"));
+        }
+        let correlation = q
+            .verify(&entry.trust.world)
+            .map_err(|_| reject("invalid_request"))?;
+        self.formal_owner_view(sid, account, &access)?;
+        self.qualified_original(
+            sid,
+            account,
+            OWNER_LOOKUP_PATH,
+            &q,
+            &q.publication,
+            &correlation,
+        )
+    }
+
     pub(super) fn formal_registration_lookup(
         &mut self,
         sid: Option<&str>,
@@ -447,11 +503,7 @@ impl IdentityService {
         payload: &Value,
     ) -> Result<Value, StoreError> {
         use formal_issuer::{REGISTRATION_LOOKUP_PATH, RegistrationLookupV1};
-        use oasis7_client_api::world_service::{
-            FormalReadProfileV1, IntentOutcome, IntentResponse,
-        };
         let entry = self.participant_entry.as_ref().ok_or_else(unavailable)?;
-        let verifier = entry.formal_verifier.as_ref().ok_or_else(unavailable)?;
         let q: RegistrationLookupV1 =
             serde_json::from_value(payload.clone()).map_err(|_| reject("invalid_request"))?;
         if serde_json::to_value(&q).map_err(|_| reject("invalid_request"))? != *payload {
@@ -465,6 +517,30 @@ impl IdentityService {
         let correlation = q
             .verify(&entry.trust.world)
             .map_err(|_| reject("invalid_request"))?;
+        self.qualified_original(
+            sid,
+            account,
+            REGISTRATION_LOOKUP_PATH,
+            &q,
+            &q.publication,
+            &correlation,
+        )
+    }
+
+    fn qualified_original(
+        &mut self,
+        sid: Option<&str>,
+        account: &str,
+        path: &str,
+        q: &impl Serialize,
+        publication: &PublicationV1,
+        correlation: &oasis7_client_api::world_service::RequestCorrelation,
+    ) -> Result<Value, StoreError> {
+        use oasis7_client_api::world_service::{
+            FormalReadProfileV1, IntentOutcome, IntentResponse,
+        };
+        let entry = self.participant_entry.as_ref().ok_or_else(unavailable)?;
+        let verifier = entry.formal_verifier.as_ref().ok_or_else(unavailable)?;
         let key = entry.publication_key()?;
         let token = session_key(
             &self.config.session_key,
@@ -483,7 +559,7 @@ impl IdentityService {
             if start.elapsed() >= READ_BUDGET
                 || tx
                     .get::<PublicationV1>(&key)?
-                    .is_none_or(|row| row.value != q.publication)
+                    .is_none_or(|row| &row.value != publication)
             {
                 return Err(unavailable());
             }
@@ -492,16 +568,15 @@ impl IdentityService {
         // The browser can only name the cursor persisted by a qualified read.
         // Never hold a transaction across either loopback call.
         self.store.transaction(current)?;
-        let path = REGISTRATION_LOOKUP_PATH;
         let primary: SignedServiceResponse<IntentResponse<Value>> = entry.post_formal(
             &entry.trust.endpoint,
             &entry.trust.service_public_key,
             path,
-            &q,
+            q,
         )?;
         let observation = &primary.payload;
         observation
-            .validate(&correlation)
+            .validate(correlation)
             .map_err(|_| unavailable())?;
         if observation.formal_profile != Some(FormalReadProfileV1::controlled())
             || observation.execution_evidence_scope.is_some()
@@ -515,7 +590,7 @@ impl IdentityService {
         }
         self.store.transaction(current)?;
         let independent: SignedServiceResponse<IntentResponse<Value>> =
-            entry.post_formal(&verifier.endpoint, &verifier.service_public_key, path, &q)?;
+            entry.post_formal(&verifier.endpoint, &verifier.service_public_key, path, q)?;
         if independent.payload != *observation {
             return Err(unavailable());
         }

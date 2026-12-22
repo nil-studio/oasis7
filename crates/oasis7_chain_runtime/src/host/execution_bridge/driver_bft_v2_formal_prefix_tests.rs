@@ -41,12 +41,14 @@ fn real_successor_case() {
     assert_eq!(schedule.height(), 4);
 
     let mut rejected = cut.world().clone();
-    assert!(
-        rejected
-            .attach_formal_bft_handoff_parent_v1(&execution.handoff, schedule)
-            .is_err()
+    assert_formal_prefix_err(
+        &rejected.attach_formal_bft_handoff_parent_v1(&execution.handoff, schedule),
+        "rejected .attach_formal_bft_handoff_parent_v1(&execution.handoff, sch...",
     );
-    assert!(rejected.attach_bft_governance_parent_v2(schedule).is_err());
+    assert_formal_prefix_err(
+        &rejected.attach_bft_governance_parent_v2(schedule),
+        "rejected.attach_bft_governance_parent_v2(schedule)",
+    );
     assert_eq!(rejected.snapshot(), before);
     let mut attached = cut.world().clone();
     attached
@@ -108,9 +110,9 @@ fn real_successor_case() {
         "preview never changes the committed parent"
     );
     assert_eq!(execution.ledger.record().unwrap().height, 3);
-    assert!(
-        execution.verified_cut(4).is_err(),
-        "the V1 fixed-cut ledger is not reinterpreted"
+    assert_formal_prefix_err(
+        &execution.verified_cut(4),
+        "the V1 fixed-cut ledger is not reinterpreted",
     );
 }
 
@@ -174,10 +176,9 @@ fn parent_policy_case() {
         .set_governance_main_token_controller_registry(registry.clone())
         .unwrap();
     let drifted = changed.snapshot();
-    assert!(
-        changed
-            .attach_formal_bft_prefix_parent_v1(&original_prefix)
-            .is_err()
+    assert_formal_prefix_err(
+        &changed.attach_formal_bft_prefix_parent_v1(&original_prefix),
+        "changed .attach_formal_bft_prefix_parent_v1(&original_prefix)",
     );
     assert_eq!(
         changed.snapshot(),
@@ -193,14 +194,12 @@ fn parent_policy_case() {
     changed
         .verify_governance_action_for_next_commit(&action(), &authorized)
         .unwrap();
-    assert!(
-        changed
-            .verify_governance_action_for_next_commit(
-                &action(),
-                &proof(&changed, &fixtures::key(102))
-            )
-            .is_err(),
-        "the H controller key must not authorize against a different certified parent policy"
+    assert_formal_prefix_err(
+        &changed.verify_governance_action_for_next_commit(
+            &action(),
+            &proof(&changed, &fixtures::key(102)),
+        ),
+        "the H controller key must not authorize against a different certified parent policy",
     );
 
     let later = fixtures::key(204);
@@ -212,27 +211,24 @@ fn parent_policy_case() {
     changed
         .set_governance_main_token_controller_registry(registry)
         .unwrap();
-    assert!(
-        changed
-            .verify_governance_action_for_next_commit(&action(), &proof(&changed, &later))
-            .is_err()
+    assert_formal_prefix_err(
+        &changed.verify_governance_action_for_next_commit(&action(), &proof(&changed, &later)),
+        "changed .verify_governance_action_for_next_commit(&action(), &proof(&...",
     );
     changed
         .verify_governance_action_for_next_commit(&action(), &authorized)
         .unwrap();
-    assert!(
-        changed
-            .begin_bft_execution_tick(&RuntimeCommittedTickContext {
-                height: fixture.next_height_schedule().height(),
-                slot: 3,
-                epoch: fixture.next_height_schedule().authority_epoch(),
-                node_block_hash: "41".repeat(32),
-                action_root: "42".repeat(32),
-                authority_node_id: changed.tick_consensus_authority_source().into(),
-                committed_at_unix_ms: 0,
-            })
-            .is_err(),
-        "post-attachment parent drift must still prevent execution"
+    assert_formal_prefix_err(
+        &changed.begin_bft_execution_tick(&RuntimeCommittedTickContext {
+            height: fixture.next_height_schedule().height(),
+            slot: 3,
+            epoch: fixture.next_height_schedule().authority_epoch(),
+            node_block_hash: "41".repeat(32),
+            action_root: "42".repeat(32),
+            authority_node_id: changed.tick_consensus_authority_source().into(),
+            committed_at_unix_ms: 0,
+        }),
+        "post-attachment parent drift must still prevent execution",
     );
 }
 
@@ -253,9 +249,9 @@ fn certified_fixture_parent(
     block.state_root = commitment.state_root.clone();
     block.post_manifest_hash = commitment.post_manifest_hash.clone();
     block.execution_block_hash = commitment.digest().unwrap();
-    assert!(
-        execution.preview_candidate(&block).is_err(),
-        "QC-bound claims do not replace actual World replay"
+    assert_formal_prefix_err(
+        &execution.preview_candidate(&block),
+        "QC-bound claims do not replace actual World replay",
     );
     FormalBftCertifiedPrefixV1 {
         schema_version: 1,
@@ -315,4 +311,20 @@ fn formal_prefix_parent_requires_actual_world_scope() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+fn assert_formal_prefix_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

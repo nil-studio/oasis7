@@ -1,3 +1,6 @@
+#[path = "participant_production_tests.rs"]
+mod production_tests;
+
 use super::*;
 use crate::service_admission::{
     participant_handover::transaction::ControlPublisher,
