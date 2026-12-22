@@ -115,7 +115,9 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertIn("persist-credentials: false", steps)
         self.assertIn("github.event.pull_request.head.sha || github.sha", steps)
         self.assertIn("--steady-ticks 16 --long-steady-ticks 64", steps)
-        self.assertLess(steps.rindex('cargo build'), steps.index('sudo systemd-run'))
+        measure = steps.index('Measure only the benchmark process tree')
+        self.assertLess(steps.rindex('cargo build'), measure)
+        self.assertLess(measure, steps.index('sudo systemd-run', measure))
         self.assertLess(steps.index('sudo systemd-run'), steps.index('summarize-rule-plan-bench'))
         self.assertIn('OASIS7_WORKER_CGROUP_PEAK_PATH=', steps)
         self.assertIn('if: always()', steps)
@@ -175,6 +177,34 @@ class RulePlanShortTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(tick(1, 0), False)
 
+    def test_catalog_counts_only_usage_workers_and_fails_closed(self):
+        job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
+        self.assertIn("contains(github.event.pull_request.body, '[compare-rule-plan-catalog]')", job)
+        self.assertLess(job.index('--prepare-catalog'), job.index('OASIS7_BENCH_CATALOG_PINS='))
+        self.assertNotIn('--setenv=OASIS7_BENCH_CATALOG_PINS', job)
+        self.assertIn('--verify-catalog', job)
+        step = job.split('Verify build-pinned AOT coverage')[1]
+        code = textwrap.dedent(step.split("python3 - <<'PY'")[1].split('          PY')[0])
+        scope = {}
+        exec(code.split('env, ref = cases')[0], scope)
+        check = scope['check_graph']
+        stage = dict(load_ns=1, compile_ns=0, engine_ns=2, vm_ns=2, instantiate_ns=1, entry_ns=1)
+        t = dict(calls=5, spawns=5, request_bytes=5, response_bytes=2, parallel_stages=[stage]*4)
+        row = dict(scenario_id='case', mode='wasm_parallel_4mod', steady_state_ticks=1,
+                   workload_shape='diamond', state_progression='fixed', node_count=4, group_count=1,
+                   row_count=256, batch_rows=256, subscriber_fanout=1, samples_ns=[25],
+                   worker_ticks=[t], worker_calls=5, worker_spawns=5, parallel_worker_spawns=4,
+                   request_wire_bytes=5, response_wire_bytes=2)
+        self.assertEqual(check(row, row, True, True)['parallel'], 4)
+        for bad in (dict(t, parallel_stages=[]), dict(t, parallel_stages=[stage]*5),
+                    dict(t, response_bytes=3), dict(t, serial_stages=[stage]),
+                    dict(t, parallel_stages=[dict(stage, load_ns=0, compile_ns=1)]*4)):
+            with self.assertRaises(ValueError):
+                check(dict(row, worker_ticks=[bad]), row, True, True)
+        with self.assertRaises(ValueError):
+            check(row, row, False, True)
+        self.assertEqual(scope['metrics']([dict(samples_ns=list(range(1,33)), total_wall_ns=528)])['p95_ns'], 31)
+
     def test_zero_floor_only_changes_the_disposable_host_in_a_balanced_matrix(self):
         job = workflow_jobs((ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text())['rule-plan-short']
         self.assertIn("contains(github.event.pull_request.body, '[compare-rule-plan-host]')", job)
@@ -209,7 +239,7 @@ class RulePlanShortTests(unittest.TestCase):
         """
         for enabled in ('true', 'false'):
             result = subprocess.run(['bash', '-c', mock + block], text=True, capture_output=True,
-                                    env={**os.environ, 'HOST_FLOOR': enabled}, check=True)
+                                    env={**os.environ, 'HOST_FLOOR': enabled, 'CATALOG': 'false'}, check=True)
             arms = ['base', 'floor-base', 'candidate', 'floor-candidate'] if enabled == 'true' else ['base', 'candidate']
             order = [a+'1' for a in arms] + [a+'2' for a in reversed(arms)]
             plain = [line.split() for line in result.stdout.splitlines() if 'NO_HOST_TRACE' in line]
@@ -217,6 +247,15 @@ class RulePlanShortTests(unittest.TestCase):
             for name, binary, *flags in plain:
                 self.assertEqual(binary == 'original', not name.startswith('floor-'))
                 self.assertEqual('--setenv=OASIS7_BENCH_WEAR_AOT=1' in flags, 'candidate' in name)
+
+        result = subprocess.run(['bash', '-c', mock + block], text=True, capture_output=True,
+                                env={**os.environ, 'HOST_FLOOR': 'false', 'CATALOG': 'true'}, check=True)
+        lines = result.stdout.splitlines()
+        self.assertEqual([line.split()[0] for line in lines], ['base','base1','candidate1','candidate2','base2','candidate'])
+        for i, line in enumerate(lines):
+            arm = 'aot' if 'candidate' in line else 'jit'
+            self.assertEqual([a for a in line.split() if 'CATALOG_ARM=' in a], ['--setenv=OASIS7_BENCH_CATALOG_ARM='+arm])
+            self.assertEqual('CHILD_TRACE=1' in line, i in (0, 5))
 
     def test_rule_plan_control_requires_extra_opt_in_and_uses_the_same_worker(self):
         raw = (ROOT / '.github/workflows/wasm-determinism-gate.yml').read_text()
@@ -229,7 +268,9 @@ class RulePlanShortTests(unittest.TestCase):
         self.assertIn('if [[ "$COMPARE" == true ]]', job)
         self.assertIn('base1 candidate1 candidate2 base2', job)
         self.assertIn('--setenv=OASIS7_BENCH_NO_HOST_TRACE=1', job)
-        self.assertEqual(job.count('OASIS7_WASM_WORKER_TEST_BIN='), 1)
+        setup, measure = job.split('Measure only the benchmark process tree')
+        self.assertEqual(setup.count('OASIS7_WASM_WORKER_TEST_BIN=$PWD/$worker'), 1)
+        self.assertEqual(measure.count('OASIS7_WASM_WORKER_TEST_BIN='), 1)
         self.assertIn('assert len(a["evidence_digest"]) == 32', job)
         self.assertIn('assert "host_ticks" not in s', job)
 

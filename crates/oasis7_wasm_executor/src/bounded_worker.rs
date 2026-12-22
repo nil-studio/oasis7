@@ -755,7 +755,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         .env_clear();
     #[cfg(feature = "wasmtime")]
     if mode == Some("usage-v1") {
-        crate::prepared_worker::benchmark::configure_child(&mut command, r);
+        crate::prepared_worker::benchmark::configure_child(&mut command, r, output_max);
     }
     #[cfg(feature = "wasmtime")]
     let detail = if request_start.is_some() {
