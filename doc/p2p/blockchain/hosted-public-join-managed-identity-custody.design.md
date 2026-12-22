@@ -320,6 +320,9 @@ Trace refs: O7-REQ-7405a6cf-1d2a-4518-8521-013b64ae33c7；承接 [REQ-DEV-TEST-A
 
 现有组件的 wire、签名用途、权限校验及真实已发生操作仍由其实际实现解释；文档退役不放宽代码行为，也不产生自动迁移。需要追溯时查阅[旧设计固定版本](https://github.com/nil-studio/oasis7/blob/3bd96334c7ce3ad09111ed25d586afd1e20bab64/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.design.md#cloud-test-custody-design)。其未实现的扩张目标已退出本工具计划，不继续维护为另一套待交付设计。
 
+对应 [PRD 退役记录](hosted-public-join-managed-identity-custody.prd.md#retired-cloud-custody-requirements) 中不可复用的旧 Cloudflare 托管墓碑标识对账（仅锚定已从有效设计移除的历史条款归档关系，不构成现行设计承接或待交付义务）：
+Trace refs: O7-REQ-844f4b30-b7d5-4651-941e-17c21f37b4ac, O7-REQ-b799d81b-eafb-44e8-a0df-fda202d5d133, O7-REQ-f837065c-4da5-4e6f-8a53-f4e5900cf26c, O7-REQ-26945890-45d8-4be4-81af-5fe82c85aede, O7-REQ-b67f1215-00f3-4fbd-b8df-1c2ead4b3945, O7-REQ-17af77d2-a02e-41ea-8185-cbc0650e69e3, O7-REQ-f98670c4-c1fd-4610-8884-8eb2cf89c1eb。
+
 <a id="dev-test-accounts-verification"></a>
 ### 12.7 验证与交付判定
 
