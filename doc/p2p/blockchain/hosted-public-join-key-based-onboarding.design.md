@@ -976,9 +976,9 @@ P0 代码候选已有 SQLite 事务、标准 WebAuthn、可选邮箱与恢复、
 | W8 | OWASP CSRF Prevention Cheat Sheet | Origin、CSRF token 与跨站请求约束 |
 | W9 | RFC 9106 | Argon2id 密码派生背景；本文参数为设计建议 |
 | W10 | libsodium XChaCha20-Poly1305 文档 | 认证加密与附加数据机制 |
-[R1]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_identity.rs
-[R2]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs
-[R3]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_player_session.rs
+[R1]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_account_identity.rs
+[R2]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs
+[R3]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_player_session.rs
 [R4]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/viewer/runtime_live/session_policy.rs
 [R5]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js
 [R6]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/product/player-entry-distribution/prd.md
