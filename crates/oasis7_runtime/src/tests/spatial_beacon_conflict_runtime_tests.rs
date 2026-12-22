@@ -407,19 +407,28 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
         .agent_resource_balance("vendor-solo", ResourceKind::Electricity)
         .unwrap();
     deliv(&mut w, "war.starved:rs1:a1", (0, 2, 0), Some("vendor-solo")).unwrap();
-    assert!(deliv(&mut w, "war.starved:rs1:a1", (0, 2, 5), Some("vendor-solo")).is_err());
-    assert!(deliv(&mut w, "war.starved: :a1", (0, 1, 0), None).is_err());
+    assert_beacon_conflict_err(
+        &deliv(&mut w, "war.starved:rs1:a1", (0, 2, 5), Some("vendor-solo")),
+        "deliv(&mut w, \"war.starved:rs1:a1\", (0, 2, 5), Some(\"vendor-solo\"))",
+    );
+    assert_beacon_conflict_err(
+        &deliv(&mut w, "war.starved: :a1", (0, 1, 0), None),
+        "deliv(&mut w, \"war.starved: :a1\", (0, 1, 0), None)",
+    );
     assert_eq!(
         adv_win(&mut w, "war.starved"),
         Win::SupplyStarvedStreakBroken
     );
     set_mat(&mut w, L::agent("a1"), "alloy_plate", 20);
     // Same-tick re-close and same-tick post-close delivery MUST reject (PRRT_kwDORHhWec7GqX3R).
-    assert!(
-        w.advance_governed_conflict_checkpoint_window("war.starved")
-            .is_err()
+    assert_beacon_conflict_err(
+        &w.advance_governed_conflict_checkpoint_window("war.starved"),
+        "w.advance_governed_conflict_checkpoint_window(\"war.starved\")",
     );
-    assert!(deliv(&mut w, "war.starved:rs-closed:a1", (8, 0, 0), None).is_err());
+    assert_beacon_conflict_err(
+        &deliv(&mut w, "war.starved:rs-closed:a1", (8, 0, 0), None),
+        "deliv(&mut w, \"war.starved:rs-closed:a1\", (8, 0, 0), None)",
+    );
     for r in ["war.starved:rw2:a1", "war.starved:rw3:a1"] {
         w.step().unwrap();
         deliv(&mut w, r, (8, 0, 0), None).unwrap();
@@ -569,8 +578,8 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
     set_mat(&mut w, L::agent("a1"), "alloy_plate", 40);
     decl_war(&mut w, "a1:war.lazy.atomic:alliance.red:alliance.blue");
     w.step().unwrap();
-    assert!(
-        w.deliver_physical_supply_to_conflict_checkpoint(
+    assert_beacon_conflict_err(
+        &w.deliver_physical_supply_to_conflict_checkpoint(
             "war.lazy.atomic",
             "site-typo-nonexistent",
             "r-typo",
@@ -580,8 +589,8 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
             0,
             0,
             None,
-        )
-        .is_err()
+        ),
+        "w.deliver_physical_supply_to_conflict_checkpoint( \"war.lazy.atomic\"...",
     );
     assert!(
         !w.state()
@@ -659,14 +668,14 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
         None,
     )
     .unwrap();
-    assert!(
-        w.advance_governed_conflict_checkpoint_window("pending:x")
-            .is_err()
+    assert_beacon_conflict_err(
+        &w.advance_governed_conflict_checkpoint_window("pending:x"),
+        "w.advance_governed_conflict_checkpoint_window(\"pending:x\")",
     );
     assert_eq!(adv_win(&mut w, "x"), Win::AttackerControlSustained);
-    assert!(
-        w.advance_governed_conflict_checkpoint_window("pending:x")
-            .is_err()
+    assert_beacon_conflict_err(
+        &w.advance_governed_conflict_checkpoint_window("pending:x"),
+        "w.advance_governed_conflict_checkpoint_window(\"pending:x\")",
     );
     w.step().unwrap();
     w.deliver_physical_supply_to_conflict_checkpoint(
@@ -681,4 +690,20 @@ fn runtime_conflict_checkpoint_pool_enforces_starvation_tie_defender_holds_suppl
         None,
     )
     .unwrap();
+}
+
+fn assert_beacon_conflict_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -42,10 +42,11 @@ fn vm_failure() -> WorkerExecutionErrorV1 {
 }
 #[test]
 fn raw_command_sink_protocol_violations_poison_the_actual_frame() {
+    let base_world = World::new();
     for mode in 0..7 {
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
-        let owner = bootstrap(World::new(), &p);
+        let owner = bootstrap(base_world.clone(), &p);
         let mut q = quota();
         let mut ctx =
             ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
@@ -154,10 +155,11 @@ fn raw_command_sink_protocol_violations_poison_the_actual_frame() {
 
 #[test]
 fn raw_command_paid_output_outlives_its_context_and_guest_shape_is_not_host() {
+    let base_world = World::new();
     for invalid in [false, true] {
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
-        let owner = bootstrap(World::new(), &p);
+        let owner = bootstrap(base_world.clone(), &p);
         let mut q = quota();
         let mut ctx =
             ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
@@ -219,6 +221,7 @@ fn raw_command_paid_output_outlives_its_context_and_guest_shape_is_not_host() {
 
 #[test]
 fn raw_command_wire_limits_preserve_the_original_vm_error_priority() {
+    let base_world = World::new();
     for (effects, emits, bytes, reason) in [
         (0, 0, 0, "effects exceeded"),
         (1, 0, 0, "emits exceeded"),
@@ -226,7 +229,7 @@ fn raw_command_wire_limits_preserve_the_original_vm_error_priority() {
     ] {
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
-        let owner = bootstrap(World::new(), &p);
+        let owner = bootstrap(base_world.clone(), &p);
         let mut q = quota();
         let mut ctx =
             ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
@@ -375,10 +378,11 @@ fn raw_command_public_entry_distinguishes_host_and_same_pool_resource_failure() 
     use crate::tests::capability_command_raw_publication_transaction_regressions::indexed_command_fixture;
     use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
     use std::sync::atomic::AtomicBool;
+    let base_fixture = indexed_command_fixture(4, 4);
     for resource in [false, true] {
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
-        let (world, grant, catalog, response) = indexed_command_fixture(4, 4);
+        let (world, grant, catalog, response) = base_fixture.clone();
         let owner = bootstrap(world, &p);
         let mut q = quota();
         let mut ctx =

@@ -179,7 +179,10 @@ fn certified_import_escrows_existing_balance_and_survives_restore() {
         1
     );
     let repeated = import(&restored, &key, "new-key", facts(&state));
-    assert!(PreparedWorldRule::prepare(&restored, &repeated, 2).is_err());
+    assert_industrial_admission_err(
+        &PreparedWorldRule::prepare(&restored, &repeated, 2),
+        "PreparedWorldRule::prepare(&restored, &repeated, 2)",
+    );
 }
 #[test]
 fn import_rejects_bad_authority_without_minting() {
@@ -195,7 +198,10 @@ fn import_rejects_bad_authority_without_minting() {
             _ => f.expires_at = 0,
         }
         let ev = import(&state, &key, "bad", f);
-        assert!(PreparedWorldRule::prepare(&state, &ev, 1).is_err());
+        assert_industrial_admission_err(
+            &PreparedWorldRule::prepare(&state, &ev, 1),
+            "PreparedWorldRule::prepare(&state, &ev, 1)",
+        );
     }
     let mut wrong_signer = import(&state, &key, "bad-signature", facts(&state));
     if let DomainEvent::WorldRuleCommitted {
@@ -206,7 +212,10 @@ fn import_rejects_bad_authority_without_minting() {
     {
         certificate.signatures.clear();
     }
-    assert!(PreparedWorldRule::prepare(&state, &wrong_signer, 1).is_err());
+    assert_industrial_admission_err(
+        &PreparedWorldRule::prepare(&state, &wrong_signer, 1),
+        "PreparedWorldRule::prepare(&state, &wrong_signer, 1)",
+    );
     assert_eq!(
         state.material_ledgers[&MaterialLedgerId::agent("owner")]["iron_ore"],
         20
@@ -248,7 +257,10 @@ fn release_credits_only_remaining_once_and_rejects_owner_drift() {
         .get_mut("owner")
         .unwrap()
         .public_key = Some("new-credential".into());
-    assert!(PreparedWorldRule::prepare(&drifted, &release, 2).is_err());
+    assert_industrial_admission_err(
+        &PreparedWorldRule::prepare(&drifted, &release, 2),
+        "PreparedWorldRule::prepare(&drifted, &release, 2)",
+    );
     PreparedWorldRule::prepare(&state, &release, 2)
         .unwrap()
         .install(&mut state);
@@ -259,16 +271,16 @@ fn release_credits_only_remaining_once_and_rejects_owner_drift() {
     PreparedWorldRule::prepare(&state, &release, 3)
         .unwrap()
         .install(&mut state);
-    assert!(
-        PreparedWorldRule::prepare(
+    assert_industrial_admission_err(
+        &PreparedWorldRule::prepare(
             &state,
             &event(
                 "release-again",
-                IndustrialWorkCommandV1::ReleaseLot { lot_ref }
+                IndustrialWorkCommandV1::ReleaseLot { lot_ref },
             ),
-            3
-        )
-        .is_err()
+            3,
+        ),
+        "PreparedWorldRule::prepare( &state, &event( \"release-again\", Indust...",
     );
     assert_eq!(
         state.material_ledgers[&MaterialLedgerId::agent("owner")]["iron_ore"],
@@ -299,14 +311,20 @@ fn certified_root_uses_canonical_inputs_without_sink_and_rejects_stale_baseline(
             .all(|slot| slot.parents.is_empty() && !slot.consumed)
     );
     assert!(prepared.ledgers.is_empty());
-    assert!(PreparedWorldRule::prepare(&state, &ev, 2).is_err());
+    assert_industrial_admission_err(
+        &PreparedWorldRule::prepare(&state, &ev, 2),
+        "PreparedWorldRule::prepare(&state, &ev, 2)",
+    );
     if let IndustrialWorkCommandV1::AcceptRoot {
         input_baselines, ..
     } = &mut command
     {
         input_baselines.remove("iron_ore");
     }
-    assert!(PreparedWorldRule::prepare(&state, &event("root", command), 1).is_err());
+    assert_industrial_admission_err(
+        &PreparedWorldRule::prepare(&state, &event("root", command), 1),
+        "PreparedWorldRule::prepare(&state, &event(\"root\", command), 1)",
+    );
 }
 
 pub fn root_fixture() -> (WorldState, SigningKey, IndustrialWorkCommandV1) {
@@ -432,7 +450,10 @@ fn certified_site_escrow_requires_current_explicit_site_access() {
         .get_mut("site")
         .unwrap()
         .active = false;
-    assert!(PreparedWorldRule::prepare(&inactive, &ev, 1).is_err());
+    assert_industrial_admission_err(
+        &PreparedWorldRule::prepare(&inactive, &ev, 1),
+        "PreparedWorldRule::prepare(&inactive, &ev, 1)",
+    );
     PreparedWorldRule::prepare(&state, &ev, 1)
         .unwrap()
         .install(&mut state);
@@ -453,16 +474,16 @@ fn certified_site_escrow_requires_current_explicit_site_access() {
         .get_mut("site")
         .unwrap()
         .active = false;
-    assert!(
-        PreparedWorldRule::prepare(
+    assert_industrial_admission_err(
+        &PreparedWorldRule::prepare(
             &state,
             &event(
                 "release-site",
-                IndustrialWorkCommandV1::ReleaseLot { lot_ref }
+                IndustrialWorkCommandV1::ReleaseLot { lot_ref },
             ),
-            2
-        )
-        .is_err()
+            2,
+        ),
+        "PreparedWorldRule::prepare( &state, &event( \"release-site\", Industr...",
     );
     assert_eq!(state.material_ledgers[&ledger]["iron_ore"], 10);
 }
@@ -611,3 +632,19 @@ pub fn started_root_fixture() -> (WorldState, IndustrialRefV1, u64) {
 }
 
 mod lifecycle;
+
+fn assert_industrial_admission_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

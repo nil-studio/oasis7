@@ -79,30 +79,41 @@ fn terminal_v2_actual_retention_prunes_stop_but_cold_restore_keeps_closed_and_fl
         restored.closed_game_task_v2(&initial.task_id).unwrap(),
         Some(closed.closed)
     );
-    assert!(current_control(&restored, "agent").is_err());
-    assert!(active_publish(&restored, "agent").is_err());
-    assert!(
-        prepare_executor_control(
+    assert_terminal_retention_err(
+        &current_control(&restored, "agent"),
+        "current_control(&restored, \"agent\")",
+    );
+    assert_terminal_retention_err(
+        &active_publish(&restored, "agent"),
+        "active_publish(&restored, \"agent\")",
+    );
+    assert_terminal_retention_err(
+        &prepare_executor_control(
             &restored,
             &executor_request(
                 &owner,
                 &initial,
                 "cold-late-stop",
-                GameExecutorOperationV1::Stop
+                GameExecutorOperationV1::Stop,
             ),
-            []
-        )
-        .is_err()
+            [],
+        ),
+        "prepare_executor_control( &restored, &executor_request( &owner, &init...",
     );
-    assert!(prepare_create(&restored, &request(&owner, "create"), []).is_err());
+    assert_terminal_retention_err(
+        &prepare_create(&restored, &request(&owner, "create"), []),
+        "prepare_create(&restored, &request(&owner, \"create\"), [])",
+    );
     let history = validate_retention_history(&restored).unwrap();
     let fence = GameTaskFenceV1::from_control(&initial);
-    assert!(
-        history
-            .validate_task_reader(&fence, &fence.owner_public_key)
-            .is_err()
+    assert_terminal_retention_err(
+        &history.validate_task_reader(&fence, &fence.owner_public_key),
+        "history .validate_task_reader(&fence, &fence.owner_public_key)",
     );
-    assert!(history.current_control("agent").is_err());
+    assert_terminal_retention_err(
+        &history.current_control("agent"),
+        "history.current_control(\"agent\")",
+    );
 }
 
 #[test]
@@ -155,6 +166,25 @@ fn terminal_v2_real_max_signer_inventory_has_no_wrapping_close() {
     let close = sign_read_request(GAME_TASK_CLEANUP_DOMAIN_V2, payload, &owner).unwrap();
     let _context = begin(&mut world);
     let before = world.snapshot();
-    assert!(world.apply_task_revoke_and_close_v2(&close).is_err());
+    assert_terminal_retention_err(
+        &world.apply_task_revoke_and_close_v2(&close),
+        "world.apply_task_revoke_and_close_v2(&close)",
+    );
     assert_eq!(world.snapshot(), before);
+}
+
+fn assert_terminal_retention_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

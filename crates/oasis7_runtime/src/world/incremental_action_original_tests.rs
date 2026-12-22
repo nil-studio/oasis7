@@ -8,7 +8,9 @@ fn original_action() -> ActionEnvelope {
         governance_authorization: None,
         committed_recipe_origin: None,
         id: 7,
-        action: Action::QueryObservation { agent_id: "a".into() },
+        action: Action::QueryObservation {
+            agent_id: "a".into(),
+        },
     }
 }
 
@@ -36,17 +38,23 @@ fn original_action_persists_actual_canonical_bytes_with_continuous_work() {
         &mut work,
         &mut || false,
         4096,
-        &mut |stream: &mut dyn ActionOriginalStreamV1,
-              cancelled: &mut dyn FnMut() -> bool| {
+        &mut |stream: &mut dyn ActionOriginalStreamV1, cancelled: &mut dyn FnMut() -> bool| {
             assert!(!cancelled());
             stream.write_to(&mut output)?;
-            output.flush().map_err(|e| BodyMutationError::Original(Box::new(e)))?;
+            output
+                .flush()
+                .map_err(|e| BodyMutationError::Original(Box::new(e)))?;
             Ok(())
         },
-    ).unwrap();
-    let golden = b"\xa2\x62id\x07\x66action\xa2\x64data\xa1\x68agent_id\x61a\x64type\x70QueryObservation";
+    )
+    .unwrap();
+    let golden =
+        b"\xa2\x62id\x07\x66action\xa2\x64data\xa1\x68agent_id\x61a\x64type\x70QueryObservation";
     assert_eq!(output, golden);
-    assert_eq!(output, oasis7_wasm_abi::encode_canonical_cbor(&action).unwrap());
+    assert_eq!(
+        output,
+        oasis7_wasm_abi::encode_canonical_cbor(&action).unwrap()
+    );
     assert_eq!(receipt.original_id(), *blake3::hash(golden).as_bytes());
     assert_eq!(receipt.original_bytes(), golden.len() as u64);
     assert!(initial_work - work.bytes_remaining >= 2 * golden.len() as u64);
@@ -59,24 +67,36 @@ fn original_action_rejects_unconsumed_or_short_written_sink_without_receipt() {
     let action = original_action();
     let baseline = memory.used();
     let skipped = persist_action_original_v1(
-        &action, &memory, &mut work(), &mut || false, 4096,
+        &action,
+        &memory,
+        &mut work(),
+        &mut || false,
+        4096,
         &mut |_: &mut dyn ActionOriginalStreamV1, _: &mut dyn FnMut() -> bool| Ok(()),
     );
-    assert!(skipped.is_err());
+    assert_action_original_err(&skipped, "skipped");
     assert_eq!(memory.used(), baseline);
 
     struct Zero;
     impl Write for Zero {
-        fn write(&mut self, _: &[u8]) -> io::Result<usize> { Ok(0) }
-        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Ok(0)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
     }
     let short = persist_action_original_v1(
-        &action, &memory, &mut work(), &mut || false, 4096,
+        &action,
+        &memory,
+        &mut work(),
+        &mut || false,
+        4096,
         &mut |stream: &mut dyn ActionOriginalStreamV1, _: &mut dyn FnMut() -> bool| {
             stream.write_to(&mut Zero)
         },
     );
-    assert!(short.is_err());
+    assert_action_original_err(&short, "short");
     assert_eq!(memory.used(), baseline);
 }
 
@@ -88,23 +108,27 @@ fn original_action_rejects_cancelled_work_memory_and_byte_limits() {
     let sink = &mut |stream: &mut dyn ActionOriginalStreamV1, _: &mut dyn FnMut() -> bool| {
         stream.write_to(&mut io::sink())
     };
-    assert!(persist_action_original_v1(
-        &action, &memory, &mut work(), &mut || true, 4096, sink,
-    ).is_err());
+    assert_action_original_err(
+        &persist_action_original_v1(&action, &memory, &mut work(), &mut || true, 4096, sink),
+        "persist_action_original_v1( &action, &memory, &mut work(), &mut || tr...",
+    );
     let mut exhausted = work();
     exhausted.visits_remaining = 0;
-    assert!(persist_action_original_v1(
-        &action, &memory, &mut exhausted, &mut || false, 4096, sink,
-    ).is_err());
-    assert!(persist_action_original_v1(
-        &action, &memory, &mut work(), &mut || false, 1, sink,
-    ).is_err());
+    assert_action_original_err(
+        &persist_action_original_v1(&action, &memory, &mut exhausted, &mut || false, 4096, sink),
+        "persist_action_original_v1( &action, &memory, &mut exhausted, &mut ||...",
+    );
+    assert_action_original_err(
+        &persist_action_original_v1(&action, &memory, &mut work(), &mut || false, 1, sink),
+        "persist_action_original_v1( &action, &memory, &mut work(), &mut || fa...",
+    );
     assert_eq!(memory.used(), original_used);
 
     let limited = MemoryBudget::new(4096, 4096).unwrap();
-    assert!(persist_action_original_v1(
-        &action, &limited, &mut work(), &mut || false, 4096, sink,
-    ).is_err());
+    assert_action_original_err(
+        &persist_action_original_v1(&action, &limited, &mut work(), &mut || false, 4096, sink),
+        "persist_action_original_v1( &action, &limited, &mut work(), &mut || f...",
+    );
     assert_eq!(limited.used(), 0);
 }
 
@@ -122,14 +146,35 @@ fn original_action_stays_borrowed_and_does_not_allocate_detached_owner() {
     let bytes = oasis7_wasm_abi::encode_canonical_cbor(&action).unwrap();
     let baseline = memory.used();
     let receipt = persist_action_original_v1(
-        &action, &memory, &mut work(), &mut || false,
+        &action,
+        &memory,
+        &mut work(),
+        &mut || false,
         bytes.len() + 1,
-        &mut |stream: &mut dyn ActionOriginalStreamV1,
-              _: &mut dyn FnMut() -> bool| stream.write_to(&mut io::sink()),
-    ).unwrap();
+        &mut |stream: &mut dyn ActionOriginalStreamV1, _: &mut dyn FnMut() -> bool| {
+            stream.write_to(&mut io::sink())
+        },
+    )
+    .unwrap();
     assert_eq!(receipt.original_id(), *blake3::hash(&bytes).as_bytes());
     assert_eq!(receipt.original_bytes(), bytes.len() as u64);
     assert_eq!(memory.used(), baseline);
     let scratch = memory.reserve(128, MemoryClass::Ordinary).unwrap();
     assert!(scratch.bytes() >= 128);
+}
+
+fn assert_action_original_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

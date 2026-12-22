@@ -235,13 +235,14 @@ fn authenticated_no_task_cognition_rejects_another_agents_material_source() {
 
 #[test]
 fn authenticated_no_task_cognition_own_agent_and_site_transfer_once() {
+    let base_world = fixture();
     for (source, inactive_site) in [
         (MaterialLedgerId::agent("agent-a"), false),
         (MaterialLedgerId::site("owned-site"), false),
         (MaterialLedgerId::factory("owned-factory"), false),
         (MaterialLedgerId::site("owned-site"), true),
     ] {
-        let mut world = fixture();
+        let mut world = base_world.clone();
         if inactive_site {
             let mut authority = world.state().factory_site_authorities["owned-site"].clone();
             authority.active = false;
@@ -281,12 +282,13 @@ fn authenticated_no_task_cognition_own_agent_and_site_transfer_once() {
 
 #[test]
 fn authenticated_cognition_material_source_keeps_native_grant_restrictions() {
+    let base_world = fixture();
     for source in [
         MaterialLedgerId::agent("agent-a"),
         MaterialLedgerId::agent("agent-b"),
         MaterialLedgerId::site("owned-site"),
     ] {
-        let mut world = fixture();
+        let mut world = base_world.clone();
         let mut action = transfer(source.clone());
         let destination = if source == MaterialLedgerId::agent("agent-b") {
             "agent-a"
@@ -338,25 +340,27 @@ fn authenticated_cognition_material_source_keeps_native_grant_restrictions() {
 
 #[test]
 fn authenticated_cognition_rejects_unowned_site_access_only_and_unknown_sources() {
+    let mut base_world = fixture();
+    let registered_at = base_world.state().time;
+    base_world
+        .register_factory_site_authority(FactorySiteAuthorityV1 {
+            site_id: "access-only".into(),
+            location_id: "location".into(),
+            owner_agent_id: "agent-b".into(),
+            authorized_agent_ids: vec!["agent-a".into()],
+            chunk_ready: true,
+            active: true,
+            authority_revision: 1,
+            registered_at,
+        })
+        .unwrap();
     for source in [
         MaterialLedgerId::site("access-only"),
         MaterialLedgerId::site("missing"),
         MaterialLedgerId::factory("missing"),
         MaterialLedgerId::world(),
     ] {
-        let mut world = fixture();
-        world
-            .register_factory_site_authority(FactorySiteAuthorityV1 {
-                site_id: "access-only".into(),
-                location_id: "location".into(),
-                owner_agent_id: "agent-b".into(),
-                authorized_agent_ids: vec!["agent-a".into()],
-                chunk_ready: true,
-                active: true,
-                authority_revision: 1,
-                registered_at: world.state().time,
-            })
-            .unwrap();
+        let mut world = base_world.clone();
         world
             .set_ledger_material_balance(source.clone(), "iron_ore", 10)
             .unwrap();

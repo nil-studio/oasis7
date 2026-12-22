@@ -72,7 +72,8 @@ fn cold_tick_world(include_locator: bool) -> (World, SharedMemoryNodes) {
     (world, nodes)
 }
 fn exact_test_parent(world: &World) -> VerifiedFormalRetainedHistoryParentV1 {
-    crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    crate::world::formal_parent_test_support::verified_parent_for_snapshot(
+        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
     )
 }
 #[derive(Clone, Copy)]
@@ -148,7 +149,9 @@ fn formal_typed_snapshot_cold_tick_restore_prefetches_and_verifies_each_path() {
                     0
                 );
             }
-            PrefetchFault::Corrupt | PrefetchFault::Missing => assert!(result.is_err()),
+            PrefetchFault::Corrupt | PrefetchFault::Missing => {
+                assert_cold_tick_retention_err(&result, "result")
+            }
         }
         assert!(reader.prefetches.load(std::sync::atomic::Ordering::Relaxed) > 0);
     }
@@ -159,7 +162,10 @@ fn formal_typed_snapshot_restores_cold_tick_before_validation_without_replay() {
     world.verify_tick_consensus_chain().unwrap();
     let snapshot = world.snapshot();
     let journal = world.journal().clone();
-    assert!(World::from_snapshot(snapshot.clone(), journal.clone()).is_err());
+    assert_cold_tick_retention_err(
+        &World::from_snapshot(snapshot.clone(), journal.clone()),
+        "World::from_snapshot(snapshot.clone(), journal.clone())",
+    );
     let restored = World::from_verified_formal_snapshot(
         snapshot.clone(),
         journal.clone(),
@@ -195,14 +201,14 @@ fn formal_typed_snapshot_rejects_missing_locator_and_corrupt_cold_nodes() {
     .unwrap_err();
     assert!(format!("{error:?}").contains("tick event missing"));
     let (world, _) = cold_tick_world(true);
-    assert!(
-        World::from_verified_formal_snapshot(
+    assert_cold_tick_retention_err(
+        &World::from_verified_formal_snapshot(
             world.snapshot(),
             world.journal().clone(),
             exact_test_parent(&world),
-            Arc::new(CorruptNodes)
-        )
-        .is_err()
+            Arc::new(CorruptNodes),
+        ),
+        "World::from_verified_formal_snapshot( world.snapshot(), world.journal...",
     );
 }
 #[cfg(feature = "test_tier_full")]
@@ -211,27 +217,27 @@ fn formal_typed_snapshot_rejects_tamper_and_extra_replay_suffix() {
     let (world, nodes) = cold_tick_world(true);
     let mut snapshot = world.snapshot();
     snapshot.state.time += 1;
-    assert!(
-        World::from_verified_formal_snapshot(
+    assert_cold_tick_retention_err(
+        &World::from_verified_formal_snapshot(
             snapshot,
             world.journal().clone(),
             exact_test_parent(&world),
-            Arc::new(nodes.clone())
-        )
-        .is_err()
+            Arc::new(nodes.clone()),
+        ),
+        "World::from_verified_formal_snapshot( snapshot, world.journal().clone...",
     );
     let mut journal = world.journal().clone();
     journal
         .events
         .push(synthetic_journal_event(world.next_event_id));
-    assert!(
-        World::from_verified_formal_snapshot(
+    assert_cold_tick_retention_err(
+        &World::from_verified_formal_snapshot(
             world.snapshot(),
             journal,
             exact_test_parent(&world),
-            Arc::new(nodes)
-        )
-        .is_err()
+            Arc::new(nodes),
+        ),
+        "World::from_verified_formal_snapshot( world.snapshot(), journal, exac...",
     );
 }
 #[test]
@@ -274,9 +280,9 @@ fn formal_cold_tick_locator_selects_exact_time_and_event_era() {
         Some(second)
     );
     assert_eq!(view.read_tick_journal_event(3, 1, 1, &nodes).unwrap(), None);
-    assert!(
-        view.read_tick_journal_event(2, 1, 0, &nodes).is_err(),
-        "future era must not be selected"
+    assert_cold_tick_retention_err(
+        &view.read_tick_journal_event(2, 1, 0, &nodes),
+        "future era must not be selected",
     );
 }
 #[test]
@@ -299,4 +305,20 @@ fn formal_retention_cannot_rebind_qualified_tick_and_preserves_transaction() {
             .contains("already qualified Tick")
     );
     assert_eq!(serde_cbor::to_vec(&world.snapshot()).unwrap(), before);
+}
+
+fn assert_cold_tick_retention_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

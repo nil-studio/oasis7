@@ -70,20 +70,35 @@ fn cached_identity_cannot_hide_changed_signature_key_or_receipt() {
     validate_result_record(&key, &value).unwrap();
     let mut changed = value.clone();
     changed["committed_height"] = 0.into();
-    assert!(validate_result_record(&key, &changed).is_err());
+    assert_result_cache_err(
+        &validate_result_record(&key, &changed),
+        "validate_result_record(&key, &changed)",
+    );
     changed = value.clone();
     changed["receipt"] = serde_json::json!({"forged":true});
-    assert!(validate_result_record(&key, &changed).is_err());
-    assert!(validate_result_record("wrong-key", &value).is_err());
+    assert_result_cache_err(
+        &validate_result_record(&key, &changed),
+        "validate_result_record(&key, &changed)",
+    );
+    assert_result_cache_err(
+        &validate_result_record("wrong-key", &value),
+        "validate_result_record(\"wrong-key\", &value)",
+    );
     let mut different_world = value.clone();
     different_world["request"]["correlation"]["key"]["world"]["world_id"] = "another-world".into();
-    assert!(validate_result_record(&key, &different_world).is_err());
+    assert_result_cache_err(
+        &validate_result_record(&key, &different_world),
+        "validate_result_record(&key, &different_world)",
+    );
     let mut typed: CanonicalIntentResultV1 = serde_json::from_value(value.clone()).unwrap();
     let WorldServicePayloadV1::GameTaskCreate(signed) = &mut typed.request.signed_payload else {
         unreachable!()
     };
     signed.signature_hex = "00".repeat(64);
-    assert!(validate_result_record(&key, &serde_json::to_value(typed).unwrap()).is_err());
+    assert_result_cache_err(
+        &validate_result_record(&key, &serde_json::to_value(typed).unwrap()),
+        "validate_result_record(&key, &serde_json::to_value(typed).unwrap())",
+    );
     let mut valid_change = value.clone();
     valid_change["action_id"] = 2.into();
     assert_eq!(
@@ -96,7 +111,10 @@ fn cached_identity_cannot_hide_changed_signature_key_or_receipt() {
     changed = value.clone();
     // Alter the signed payload structurally, independently of its stored correlation.
     changed["request"]["signed_payload"] = serde_json::Value::Null;
-    assert!(validate_result_record(&key, &changed).is_err());
+    assert_result_cache_err(
+        &validate_result_record(&key, &changed),
+        "validate_result_record(&key, &changed)",
+    );
     assert!(validate_result_record(&key, &value).is_ok());
 }
 
@@ -119,4 +137,20 @@ fn hot_results_keep_the_validated_receipt_independent_of_the_reader() {
         world.capability_revocation_state().world_service_results[&key],
         value
     );
+}
+
+fn assert_result_cache_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
