@@ -4426,31 +4426,64 @@ def packed_manifest(bundle, suite=None, shard=None, plan=None, *, allow_deferred
     return manifest, list(file_map.items())
 
 
+def _open_fast_gzip_writer(destination):
+    """Return (fileobj, closer) using external pigz/gzip to avoid Python GIL contention."""
+    pigz_bin = shutil.which('pigz')
+    gzip_bin = shutil.which('gzip')
+    if pigz_bin:
+        cmd = [pigz_bin, '-n', '-1', '-p', '2', '-c']
+    elif gzip_bin:
+        cmd = [gzip_bin, '-n', '-1', '-c']
+    else:
+        gz = gzip.GzipFile(fileobj=destination, mode='wb', compresslevel=1, mtime=0)
+        return gz, gz.close
+    env = {k: v for k, v in os.environ.items() if k != 'GZIP'}
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=destination, stderr=subprocess.PIPE, env=env)
+    def close_proc():
+        err_bytes = b''
+        try:
+            if proc.stdin is not None and not proc.stdin.closed:
+                proc.stdin.close()
+        finally:
+            if proc.stderr is not None:
+                err_bytes = proc.stderr.read()
+                proc.stderr.close()
+            rc = proc.wait()
+        if rc != 0:
+            detail = err_bytes.decode('utf-8', errors='replace').strip()
+            raise RuntimeError(f'external gzip compression failed (exit {rc}): {detail}')
+    return proc.stdin, close_proc
+
+
 def write_artifact_archive(bundle, archive_path, metadata_files, files):
     if set(metadata_files).intersection(name for name, _ in files):
         raise ValueError('artifact payload overlaps metadata')
     checked = [(name, sha, checked_file(bundle, name, sha)) for name, sha in files]
     archive_path.parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
-    with archive_path.open('wb') as destination, gzip.GzipFile(fileobj=destination, mode='wb', compresslevel=1, mtime=0) as compressed:
-        with tarfile.open(fileobj=compressed, mode='w|', format=tarfile.USTAR_FORMAT, dereference=True) as archive:
-            for name, data in metadata_files.items():
-                metadata = tarfile.TarInfo(name)
-                metadata.size, metadata.mode = len(data), 0o644
-                archive.addfile(metadata, io.BytesIO(data))
-            seen = {}
-            for name, sha, path in checked:
-                if not stat.S_ISREG(path.lstat().st_mode):
-                    raise ValueError('artifact payload must be a regular file')
-                metadata = archive.gettarinfo(str(path), arcname=name)
-                identity = (sha, metadata.mode)
-                if identity in seen:
-                    metadata.type, metadata.linkname, metadata.size = tarfile.LNKTYPE, seen[identity], 0
-                    archive.addfile(metadata)
-                else:
-                    seen[identity] = name
-                    with path.open('rb') as stream:
-                        archive.addfile(metadata, stream)
+    with archive_path.open('wb') as destination:
+        compressed, close_compressed = _open_fast_gzip_writer(destination)
+        try:
+            with tarfile.open(fileobj=compressed, mode='w|', format=tarfile.USTAR_FORMAT, dereference=True) as archive:
+                for name, data in metadata_files.items():
+                    metadata = tarfile.TarInfo(name)
+                    metadata.size, metadata.mode = len(data), 0o644
+                    archive.addfile(metadata, io.BytesIO(data))
+                seen = {}
+                for name, sha, path in checked:
+                    if not stat.S_ISREG(path.lstat().st_mode):
+                        raise ValueError('artifact payload must be a regular file')
+                    metadata = archive.gettarinfo(str(path), arcname=name)
+                    identity = (sha, metadata.mode)
+                    if identity in seen:
+                        metadata.type, metadata.linkname, metadata.size = tarfile.LNKTYPE, seen[identity], 0
+                        archive.addfile(metadata)
+                    else:
+                        seen[identity] = name
+                        with path.open('rb') as stream:
+                            archive.addfile(metadata, stream)
+        finally:
+            close_compressed()
     return dict(raw_bytes=sum(map(len, metadata_files.values())) + sum(p.stat().st_size for _, _, p in checked),
                 compressed_bytes=archive_path.stat().st_size, elapsed_seconds=round(time.monotonic() - started, 3), files=len(checked))
 
