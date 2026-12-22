@@ -63,6 +63,7 @@ BudgetAccountInstalled{key:(&'a str,text,text),account:(&'a crate::capability_au
 GrantRegistered{grant:(&'a oasis7_wasm_abi::CapabilityGrantV2,graph,graph),},
 CommandCommitted{budget_key:(&'a str,text,text),budget_before_remaining_units:(i64,scalar,scalar),budget_before_spent_units:(i64,scalar,scalar),state_hash_before:(&'a str,text,text),receipt_hash:(&'a str,text,text),budget_account:(&'a crate::capability_authorization::CapabilityBudgetAccount,graph,graph),grant:(&'a oasis7_wasm_abi::CapabilityGrantV2,graph,graph),nonce_key:(&'a str,text,text),nonce_record:(&'a crate::capability_authorization::CapabilityAuthorizationNonceRecord,graph,graph),receipt:(&'a crate::capability_authorization::CapabilityAuthorizationAuditReceipt,graph,graph),effect_receipt_links:(&'a std::collections::BTreeMap<String, crate::capability_authorization::CapabilityEffectReceiptLink>,graph,graph),},
 EffectReceiptCommitted{intent_id:(&'a str,text,text),authorization_receipt_id:(&'a str,text,text),effect_receipt_id:(&'a str,text,text),},
+ParticipantControlCommittedV1{account_key:(&'a str,text,text),transaction_bytes:(&'a [u8],bytes,bytes),},
 });
 tick_enum_parts_from!(CapabilityAuthorizationEventParts,crate::world_event::CapabilityAuthorizationEvent,{
 SessionDelegationRegistered{certificate_bytes=>certificate_bytes.as_slice(),
@@ -111,6 +112,8 @@ effect_receipt_links=>effect_receipt_links,
 },EffectReceiptCommitted{intent_id=>intent_id.as_str(),
 authorization_receipt_id=>authorization_receipt_id.as_str(),
 effect_receipt_id=>effect_receipt_id.as_str(),
+},ParticipantControlCommittedV1{account_key=>account_key.as_str(),
+transaction_bytes=>transaction_bytes.as_slice(),
 },});
 tick_enum_parts!(DomainEventParts,crate::events::DomainEvent,{
 WorldRuleCommitted{action_id:(u64,scalar,scalar),actor_id:(&'a str,text,text),request_id:(&'a str,text,text),command:(&'a oasis7_agent_api::world_action::WorldRuleCommandV1,graph,graph),governance_epoch:(u64,scalar,scalar),world_binding:(Option<&'a str>,optional_text,optional_text),},

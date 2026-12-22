@@ -24,6 +24,9 @@ use crate::world::transition::{
     SynchronousEventTransition, TransitionContext, TransitionReject, publish_synchronous_event,
 };
 
+#[path = "participant_control_publication.rs"]
+mod participant_control;
+
 /// The original authorization publication's sparse staged projection. No
 /// canonical authorization, journal, or queue write occurs in preparation.
 #[derive(Clone)]
@@ -325,10 +328,37 @@ impl World {
         &self,
         events: &[CapabilityAuthorizationEvent],
     ) -> Result<(CapabilityAuthorizationBatchDelta, TickConsensusRecord), WorldError> {
+        self.prepare_authorization_batch(events, None)
+    }
+
+    fn prepare_authorization_batch(
+        &self,
+        events: &[CapabilityAuthorizationEvent],
+        participant: Option<participant_control::VerifiedChange>,
+    ) -> Result<(CapabilityAuthorizationBatchDelta, TickConsensusRecord), WorldError> {
         if events.is_empty() {
             return Err(WorldError::ResourceBalanceInvalid {
                 reason: "prepared capability authorization event batch cannot be empty".to_string(),
             });
+        }
+
+        // A control transition has an exclusive journal position. It cannot
+        // share a batch with a policy change, a second grant, or a raw event.
+        if let Some(change) = &participant {
+            if !change.matches(events) {
+                return Err(super::capability_authorization::deny(
+                    "participant control batch mismatch",
+                ));
+            }
+        } else if events.iter().any(|event| {
+            matches!(
+                event,
+                CapabilityAuthorizationEvent::ParticipantControlCommittedV1 { .. }
+            )
+        }) {
+            return Err(super::capability_authorization::deny(
+                "participant control requires verified publication",
+            ));
         }
 
         // Stage only the authorization projections touched by this batch.
@@ -342,14 +372,19 @@ impl World {
         let mut next_event_id = self.next_event_id;
         let mut next_event_id_era = self.next_event_id_era;
 
+        let mut participant = participant;
         for authorization_event in events.iter().cloned() {
-            self.validate_and_project_capability_authorization_event(
-                &authorization_event,
-                &mut capability_grants_v2,
-                &mut capability_revocation_state,
-                &mut capability_invocation_contexts,
-                &mut capability_budget_accounts,
-            )?;
+            if let Some(change) = participant.take() {
+                change.install(&mut capability_revocation_state);
+            } else {
+                self.validate_and_project_capability_authorization_event(
+                    &authorization_event,
+                    &mut capability_grants_v2,
+                    &mut capability_revocation_state,
+                    &mut capability_invocation_contexts,
+                    &mut capability_budget_accounts,
+                )?;
+            }
             let (event_id, next_id, next_era) =
                 Self::preview_next_event_id(next_event_id, next_event_id_era);
             prepared_events.push(WorldEvent {
@@ -426,6 +461,9 @@ impl World {
         capability_budget_accounts: &mut BTreeMap<String, CapabilityBudgetAccount>,
     ) -> Result<(), WorldError> {
         match event {
+            CapabilityAuthorizationEvent::ParticipantControlCommittedV1 { .. } => Err(
+                super::capability_authorization::deny("participant control requires verified publication"),
+            ),
             CapabilityAuthorizationEvent::SessionDelegationRegistered { .. }
             | CapabilityAuthorizationEvent::SessionDelegationRevoked { .. } => {
                 super::session_delegation::project_event(self, capability_revocation_state, event)
