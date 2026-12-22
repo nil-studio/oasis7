@@ -123,9 +123,9 @@ fn preview_independent_confirmation_exact_retry_restore_and_unique_effect() {
             execution_id: "execution".into(),
         },
     );
-    assert!(
-        w.apply_authenticated_safe_alternative(&unconfirmed)
-            .is_err()
+    assert_safe_alternative_err(
+        &w.apply_authenticated_safe_alternative(&unconfirmed),
+        "w.apply_authenticated_safe_alternative(&unconfirmed)",
     );
     let r = confirm(&mut w, &key, &r, 0);
     let call = execute(&key, &r);
@@ -187,15 +187,15 @@ fn cancel_and_authority_change_reject_without_effect_and_never_rebind() {
     let r = w.apply_authenticated_safe_alternative(&call).unwrap();
     assert_eq!(r["outcome"]["status"], "rejected");
     assert_eq!(w.pending_actions_len(), 0);
-    assert!(
-        w.apply_authenticated_safe_alternative(&signed(
+    assert_safe_alternative_err(
+        &w.apply_authenticated_safe_alternative(&signed(
             &key,
             Op::Reevaluate {
                 request_id: "request".into(),
-                valid_until_tick: 30
-            }
-        ))
-        .is_err()
+                valid_until_tick: 30,
+            },
+        )),
+        "w.apply_authenticated_safe_alternative(&signed( &key, Op::Reevaluate ...",
     );
     let mut next = proposal(&key, "next").request;
     if let Op::Propose {
@@ -224,7 +224,10 @@ fn stale_generation_wrong_digest_owner_change_and_snapshot_root_fence() {
             valid_until_tick: 15,
         },
     );
-    assert!(w.apply_authenticated_safe_alternative(&c).is_err());
+    assert_safe_alternative_err(
+        &w.apply_authenticated_safe_alternative(&c),
+        "w.apply_authenticated_safe_alternative(&c)",
+    );
     let reevaluate = signed(
         &key,
         Op::Reevaluate {
@@ -239,13 +242,19 @@ fn stale_generation_wrong_digest_owner_change_and_snapshot_root_fence() {
         w.apply_authenticated_safe_alternative(&reevaluate).unwrap(),
         updated
     );
-    assert!(w.apply_authenticated_safe_alternative(&c).is_err());
+    assert_safe_alternative_err(
+        &w.apply_authenticated_safe_alternative(&c),
+        "w.apply_authenticated_safe_alternative(&c)",
+    );
     let mut snapshot = w.snapshot();
     snapshot
         .capability_revocation_state
         .safe_alternatives
         .clear();
-    assert!(World::from_snapshot(snapshot, w.journal().clone()).is_err());
+    assert_safe_alternative_err(
+        &World::from_snapshot(snapshot, w.journal().clone()),
+        "World::from_snapshot(snapshot, w.journal().clone())",
+    );
     let _ = r;
 }
 
@@ -351,7 +360,10 @@ fn no_safe_candidate_competing_selection_and_execution_identity_conflict() {
                 valid_until_tick: 15,
             },
         );
-        assert!(w.apply_authenticated_safe_alternative(&c).is_err());
+        assert_safe_alternative_err(
+            &w.apply_authenticated_safe_alternative(&c),
+            "w.apply_authenticated_safe_alternative(&c)",
+        );
     }
     let call = execute(&key, &selected);
     w.apply_authenticated_safe_alternative(&call).unwrap();
@@ -360,7 +372,10 @@ fn no_safe_candidate_competing_selection_and_execution_identity_conflict() {
         *execution_id = "another".into();
     }
     let competing = sign_read_request(competing.signing_domain(), competing.clone(), &key).unwrap();
-    assert!(w.apply_authenticated_safe_alternative(&competing).is_err());
+    assert_safe_alternative_err(
+        &w.apply_authenticated_safe_alternative(&competing),
+        "w.apply_authenticated_safe_alternative(&competing)",
+    );
     assert_eq!(w.pending_actions_len(), 1);
 }
 
@@ -450,6 +465,25 @@ fn module_evaluation_unavailable_is_durable_and_revokes_old_candidates_without_e
                 valid_until_tick: 15,
             },
         );
-        assert!(w.apply_authenticated_safe_alternative(&stale).is_err());
+        assert_safe_alternative_err(
+            &w.apply_authenticated_safe_alternative(&stale),
+            "w.apply_authenticated_safe_alternative(&stale)",
+        );
+    }
+}
+
+fn assert_safe_alternative_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

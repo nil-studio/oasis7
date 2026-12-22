@@ -81,13 +81,14 @@ fn builtin_factory_quote_matches_real_build_and_debits_once() {
 }
 #[test]
 fn builtin_factory_quote_denies_missing_revoked_ambiguous_grants() {
-    let mut world = build_fixture();
+    let base_world = build_fixture();
+    let mut world = base_world.clone();
     assert!(quote(&world).is_err());
     let mut g = allowance();
     g.revoked = true;
     world.install_agent_delegation_grant(g).unwrap();
     assert!(quote(&world).is_err());
-    let mut world = build_fixture();
+    let mut world = base_world;
     world.install_agent_delegation_grant(allowance()).unwrap();
     let mut g = allowance();
     g.grant_id = "second".into();
@@ -96,6 +97,11 @@ fn builtin_factory_quote_denies_missing_revoked_ambiguous_grants() {
 }
 #[test]
 fn builtin_factory_quote_denies_each_mutated_spec_field() {
+    let mut base_world = build_fixture();
+    base_world
+        .install_agent_delegation_grant(allowance())
+        .unwrap();
+    let base_spec = serde_json::to_value(builtin_factory_spec(KIND, FACTORY).unwrap()).unwrap();
     for field in [
         "factory_id",
         "display_name",
@@ -108,9 +114,8 @@ fn builtin_factory_quote_denies_each_mutated_spec_field() {
         "throughput_bps",
         "maintenance_per_tick",
     ] {
-        let mut world = build_fixture();
-        world.install_agent_delegation_grant(allowance()).unwrap();
-        let mut value = serde_json::to_value(builtin_factory_spec(KIND, FACTORY).unwrap()).unwrap();
+        let mut world = base_world.clone();
+        let mut value = base_spec.clone();
         match field {
             "factory_id" | "display_name" => value[field] = json!("forged"),
             "tags" => value[field] = json!([]),
@@ -136,6 +141,7 @@ fn builtin_factory_quote_denies_each_mutated_spec_field() {
 }
 #[test]
 fn builtin_factory_quote_reports_real_domain_denials_without_mutation() {
+    let base_world = build_fixture();
     for failure in [
         "materials",
         "electricity",
@@ -144,7 +150,7 @@ fn builtin_factory_quote_reports_real_domain_denials_without_mutation() {
         "power",
         "kind",
     ] {
-        let mut world = build_fixture();
+        let mut world = base_world.clone();
         match failure {
             "materials" => world
                 .set_ledger_material_balance(

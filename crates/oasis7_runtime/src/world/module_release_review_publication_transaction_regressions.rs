@@ -7,7 +7,7 @@ use oasis7_wasm_abi::*;
 fn dispatch(world: &mut World, action: Action) -> Result<bool, WorldError> {
     world.try_apply_runtime_module_action(&ActionEnvelope {
         governance_authorization: None,
-            committed_recipe_origin: None,
+        committed_recipe_origin: None,
         id: 980,
         action,
     })
@@ -201,8 +201,9 @@ fn assert_root_and_replay(world: &World, baseline: crate::Snapshot) {
 
 #[test]
 fn all_review_events_publish_success_with_optional_mapping_and_replay() {
+    let (base_world, id) = fixture();
     for kind in 0..3 {
-        let (mut world, id) = fixture();
+        let mut world = base_world.clone();
         if kind == 1 {
             set_status(&mut world, id, ModuleReleaseRequestStatus::Shadowed);
         }
@@ -286,8 +287,9 @@ fn approval_normalizes_role_and_duplicate_same_approver_remains_successful() {
 
 #[test]
 fn raw_missing_review_actors_are_accepted_but_actions_are_caught() {
+    let (base_world, id) = fixture();
     for kind in 0..3 {
-        let (mut world, id) = fixture();
+        let mut world = base_world.clone();
         if kind == 1 {
             set_status(&mut world, id, ModuleReleaseRequestStatus::Shadowed);
         }
@@ -329,7 +331,7 @@ fn raw_missing_review_actors_are_accepted_but_actions_are_caught() {
             reason: "why".into(),
         },
     ] {
-        let (mut world, _) = fixture();
+        let mut world = base_world.clone();
         assert!(dispatch(&mut world, action).unwrap());
         assert!(matches!(
             world.journal().events.last().unwrap().body,
@@ -340,7 +342,8 @@ fn raw_missing_review_actors_are_accepted_but_actions_are_caught() {
 
 #[test]
 fn rejection_action_trims_reason_while_raw_event_preserves_it() {
-    let (mut action_world, id) = fixture();
+    let (base_world, id) = fixture();
+    let mut action_world = base_world.clone();
     dispatch(
         &mut action_world,
         Action::ModuleReleaseReject {
@@ -356,7 +359,7 @@ fn rejection_action_trims_reason_while_raw_event_preserves_it() {
             .as_deref(),
         Some("policy")
     );
-    let (mut raw_world, id) = fixture();
+    let mut raw_world = base_world;
     let mut event = rejection(id);
     if let DomainEvent::ModuleReleaseRejected { reason, .. } = &mut event {
         *reason = "  policy  ".into();

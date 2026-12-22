@@ -8,7 +8,7 @@ const BIDDER: &str = "retirement-bidder";
 fn dispatch(world: &mut World, action: Action) -> Result<bool, WorldError> {
     world.try_apply_runtime_module_action(&ActionEnvelope {
         governance_authorization: None,
-            committed_recipe_origin: None,
+        committed_recipe_origin: None,
         id: 991,
         action,
     })
@@ -424,7 +424,9 @@ fn last_rejection(world: &World) -> String {
 
 #[test]
 fn destroy_action_preserves_validation_priority() {
-    let mut missing_actor = World::new();
+    let empty_world = World::new();
+    let (base_world, base_hash) = fixture();
+    let mut missing_actor = empty_world.clone();
     dispatch(
         &mut missing_actor,
         Action::DestroyModuleArtifact {
@@ -436,7 +438,7 @@ fn destroy_action_preserves_validation_priority() {
     .unwrap();
     assert!(last_rejection(&missing_actor).contains("AgentNotFound"));
 
-    let (mut blank_reason, hash) = fixture();
+    let (mut blank_reason, hash) = (base_world.clone(), base_hash.clone());
     dispatch(
         &mut blank_reason,
         Action::DestroyModuleArtifact {
@@ -448,7 +450,7 @@ fn destroy_action_preserves_validation_priority() {
     .unwrap();
     assert!(last_rejection(&blank_reason).contains("reason is empty"));
 
-    let mut missing_artifact = World::new();
+    let mut missing_artifact = empty_world;
     register_agent(&mut missing_artifact, OWNER);
     dispatch(
         &mut missing_artifact,
@@ -461,7 +463,7 @@ fn destroy_action_preserves_validation_priority() {
     .unwrap();
     assert!(last_rejection(&missing_artifact).contains("missing artifact"));
 
-    let (mut missing_owner, hash) = fixture();
+    let (mut missing_owner, hash) = (base_world.clone(), base_hash.clone());
     missing_owner.state.module_artifact_owners.remove(&hash);
     dispatch(
         &mut missing_owner,
@@ -474,7 +476,7 @@ fn destroy_action_preserves_validation_priority() {
     .unwrap();
     assert!(last_rejection(&missing_owner).contains("owner missing"));
 
-    let (mut wrong_owner, hash) = fixture();
+    let (mut wrong_owner, hash) = (base_world.clone(), base_hash.clone());
     wrong_owner
         .state
         .module_artifact_owners
@@ -490,7 +492,7 @@ fn destroy_action_preserves_validation_priority() {
     .unwrap();
     assert!(last_rejection(&wrong_owner).contains("does not own"));
 
-    let (mut unfunded, hash) = fixture();
+    let (mut unfunded, hash) = (base_world, base_hash);
     unfunded
         .set_agent_resource_balance(OWNER, ResourceKind::Electricity, 0)
         .unwrap();
@@ -518,7 +520,8 @@ fn assert_raw_error_unchanged(mut world: World, event: DomainEvent, needle: &str
 
 #[test]
 fn delist_none_and_mismatch_preserve_order_book_contract() {
-    let (mut none, hash) = fixture();
+    let (base_world, base_hash) = fixture();
+    let (mut none, hash) = (base_world.clone(), base_hash.clone());
     none.state
         .apply_domain_event(
             &DomainEvent::ModuleArtifactDelisted {
@@ -534,7 +537,7 @@ fn delist_none_and_mismatch_preserve_order_book_contract() {
     assert!(!none.state.module_artifact_listings.contains_key(&hash));
     assert!(none.state.module_artifact_bids.contains_key(&hash));
 
-    let (mismatch, hash) = fixture();
+    let (mismatch, hash) = (base_world, base_hash);
     assert_raw_error_unchanged(
         mismatch,
         DomainEvent::ModuleArtifactDelisted {
@@ -600,7 +603,8 @@ fn cancel_removes_all_duplicates_and_preserves_unrelated_bids_without_actor() {
 
 #[test]
 fn raw_teardown_validation_priority_is_atomic() {
-    let (missing_listing, hash) = fixture();
+    let (base_world, base_hash) = fixture();
+    let (missing_listing, hash) = (base_world.clone(), base_hash.clone());
     let missing_hash = format!("missing-{hash}");
     assert_raw_error_unchanged(
         missing_listing,
@@ -613,7 +617,7 @@ fn raw_teardown_validation_priority_is_atomic() {
         },
         "listing missing",
     );
-    let (seller_first, hash) = fixture();
+    let (seller_first, hash) = (base_world.clone(), base_hash.clone());
     assert_raw_error_unchanged(
         seller_first,
         DomainEvent::ModuleArtifactDelisted {
@@ -625,7 +629,7 @@ fn raw_teardown_validation_priority_is_atomic() {
         },
         "seller mismatch",
     );
-    let (mut order_first, hash) = fixture();
+    let (mut order_first, hash) = (base_world.clone(), base_hash.clone());
     order_first.state.module_artifact_owners.remove(&hash);
     assert_raw_error_unchanged(
         order_first,
@@ -639,7 +643,7 @@ fn raw_teardown_validation_priority_is_atomic() {
         "order mismatch",
     );
 
-    let (missing_bids, hash) = fixture();
+    let (missing_bids, hash) = (base_world.clone(), base_hash.clone());
     let missing_hash = format!("missing-{hash}");
     assert_raw_error_unchanged(
         missing_bids,
@@ -651,7 +655,7 @@ fn raw_teardown_validation_priority_is_atomic() {
         },
         "bids missing",
     );
-    let (missing_target, hash) = fixture();
+    let (missing_target, hash) = (base_world.clone(), base_hash.clone());
     assert_raw_error_unchanged(
         missing_target,
         DomainEvent::ModuleArtifactBidCancelled {
@@ -663,7 +667,7 @@ fn raw_teardown_validation_priority_is_atomic() {
         "target not found",
     );
 
-    let (mut blank_reason, hash) = fixture();
+    let (mut blank_reason, hash) = (base_world.clone(), base_hash.clone());
     blank_reason.state.module_artifact_owners.remove(&hash);
     assert_raw_error_unchanged(
         blank_reason,
@@ -676,7 +680,7 @@ fn raw_teardown_validation_priority_is_atomic() {
         },
         "reason cannot be empty",
     );
-    let (mut missing_owner, hash) = fixture();
+    let (mut missing_owner, hash) = (base_world.clone(), base_hash.clone());
     missing_owner.state.module_artifact_owners.remove(&hash);
     assert_raw_error_unchanged(
         missing_owner,
@@ -689,7 +693,7 @@ fn raw_teardown_validation_priority_is_atomic() {
         },
         "owner missing",
     );
-    let (wrong_owner, hash) = fixture();
+    let (wrong_owner, hash) = (base_world.clone(), base_hash.clone());
     assert_raw_error_unchanged(
         wrong_owner,
         DomainEvent::ModuleArtifactDestroyed {
@@ -701,7 +705,7 @@ fn raw_teardown_validation_priority_is_atomic() {
         },
         "owner mismatch",
     );
-    let (negative_fee, hash) = fixture();
+    let (negative_fee, hash) = (base_world, base_hash);
     assert_raw_error_unchanged(
         negative_fee,
         DomainEvent::ModuleArtifactDestroyed {

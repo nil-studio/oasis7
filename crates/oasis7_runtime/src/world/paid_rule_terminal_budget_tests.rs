@@ -169,25 +169,30 @@ fn terminal_budget_latches_rejections_and_lost_tickets() {
         let mut ledger = PaidRuleBudgetScope::new(&mut ctx, live(u64::MAX)).unwrap();
         let result = ledger.with_terminal_budget(&stop, |port| {
             match case {
-                "zero" => assert!(port.reserve(live(0)).is_err()),
-                "mixed" => assert!(
-                    port.reserve(LogicalUsage {
+                "zero" => {
+                    assert_terminal_budget_err(&port.reserve(live(0)), "port.reserve(live(0))")
+                }
+                "mixed" => assert_terminal_budget_err(
+                    &port.reserve(LogicalUsage {
                         calls: 1,
                         ..live(1)
-                    })
-                    .is_err()
+                    }),
+                    "port.reserve(LogicalUsage { calls: 1, ..live(1) })",
                 ),
                 "overflow" => assert!(matches!(
                     port.reserve(live(u64::MAX)),
                     Err(PortError::Limit)
                 )),
-                "idle" => assert!(port.with_call(|_| panic!()).is_err()),
+                "idle" => assert_terminal_budget_err(
+                    &port.with_call(|_| panic!()),
+                    "port.with_call(|_| panic!())",
+                ),
                 "physical" => {
                     let remaining = (1 << 20) - memory.used();
                     let held = memory
                         .reserve(remaining - 111, MemoryClass::Ordinary)
                         .unwrap();
-                    assert!(port.reserve(live(56)).is_err());
+                    assert_terminal_budget_err(&port.reserve(live(56)), "port.reserve(live(56))");
                     drop(held);
                 }
                 _ => {
@@ -199,7 +204,10 @@ fn terminal_budget_latches_rejections_and_lost_tickets() {
                             port.release(Ticket(&OTHER));
                             assert!(port.active.is_some());
                         }
-                        "overlap" => assert!(port.reserve(live(56)).is_err()),
+                        "overlap" => assert_terminal_budget_err(
+                            &port.reserve(live(56)),
+                            "port.reserve(live(56))",
+                        ),
                         "settle" => {
                             assert_eq!(port.settle(ticket, live(56)), Err(PortError::Refused));
                             return Ok(());
@@ -216,7 +224,7 @@ fn terminal_budget_latches_rejections_and_lost_tickets() {
             }
             Ok(())
         });
-        assert!(result.is_err(), "{case}");
+        assert_terminal_budget_err(&result, &format!("{case}"));
         if case == "physical" {
             assert!(matches!(result, Err(PaidRuleBudgetError::Control(_))));
         }
@@ -240,7 +248,7 @@ fn terminal_budget_returns_charge_on_unwind() {
             panic!("abort staging");
         })
     }));
-    assert!(result.is_err());
+    assert_terminal_budget_err(&result, "result");
     assert_eq!(ledger.reserved_live_peak(), 0);
     drop(ledger);
     assert!(ctx.is_poisoned());
@@ -269,7 +277,10 @@ fn terminal_budget_holds_exact_capacity_and_checks_after_release() {
                 .reserve((1 << 20) - memory.used() - 112, MemoryClass::Ordinary)
                 .unwrap();
             let ticket = port.reserve(live(56))?;
-            assert!(memory.reserve(1, MemoryClass::Ordinary).is_err());
+            assert_terminal_budget_err(
+                &memory.reserve(1, MemoryClass::Ordinary),
+                "memory.reserve(1, MemoryClass::Ordinary)",
+            );
             port.release(ticket);
             let reclaimed = memory.reserve(112, MemoryClass::Ordinary).unwrap();
             drop((held, reclaimed));
@@ -289,5 +300,21 @@ fn terminal_budget_holds_exact_capacity_and_checks_after_release() {
         assert_eq!(ctx.is_poisoned(), cancel);
         drop(ctx);
         assert_eq!(memory.used(), 0);
+    }
+}
+
+fn assert_terminal_budget_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: &str,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }
