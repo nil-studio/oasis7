@@ -121,6 +121,13 @@ fn capsule() -> (ViewerRuntimeLiveServer, PreparedHostedIdentity) {
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .expect("server");
+    let prepared = reset_capsule(&mut server);
+    (server, prepared)
+}
+
+fn reset_capsule(server: &mut ViewerRuntimeLiveServer) -> PreparedHostedIdentity {
+    server.llm_sidecar.provider_service_pending.clear();
+    server.llm_sidecar.hosted_service_inflight = None;
     let cognition = service_cognition();
     let pending = pending_with_feedback_ack(&cognition);
     let config = WorldServiceClientConfig {
@@ -171,7 +178,7 @@ fn capsule() -> (ViewerRuntimeLiveServer, PreparedHostedIdentity) {
     server.llm_sidecar.hosted_service_generation = 1;
     server.llm_sidecar.hosted_service_phase = Some(phase);
     server.llm_sidecar.hosted_identity_reservation = Some(prepared.reservation());
-    (server, prepared)
+    prepared
 }
 
 #[test]
@@ -197,8 +204,11 @@ fn deferred_identity_same_phase_dispatches_once_with_exact_identity() {
 
 #[test]
 fn deferred_identity_config_or_full_phase_changes_release_no_job() {
+    let mut server =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .expect("server");
     for config_change in [false, true] {
-        let (mut server, prepared) = capsule();
+        let prepared = reset_capsule(&mut server);
         let reservation = prepared.reservation();
         let ready = prepared.compute().unwrap();
         if config_change {
@@ -281,15 +291,14 @@ fn deferred_identity_reservation_blocks_other_preparation_and_stale_finish() {
     ));
 }
 
-fn completion_fixture() -> (
-    ViewerRuntimeLiveServer,
-    crate::viewer::runtime_live::agent_service_io::AgentServiceIoResult,
-) {
+fn reset_completion_fixture(
+    server: &mut ViewerRuntimeLiveServer,
+) -> crate::viewer::runtime_live::agent_service_io::AgentServiceIoResult {
     use crate::viewer::runtime_live::agent_service_io::{
         AgentServiceIoResponse, AgentServiceIoResult,
     };
     use oasis7_client_api::world_service::{IntentOutcome, IntentResponse};
-    let (mut server, prepared) = capsule();
+    let prepared = reset_capsule(server);
     let job = server
         .finish_hosted_identity(prepared.compute().unwrap())
         .unwrap();
@@ -298,7 +307,7 @@ fn completion_fixture() -> (
     else {
         panic!("act fixture");
     };
-    let result = AgentServiceIoResult {
+    AgentServiceIoResult {
         token: job.token,
         response: Ok(AgentServiceIoResponse::Intent(IntentResponse {
             terminal_recovery_authority: None,
@@ -308,7 +317,17 @@ fn completion_fixture() -> (
             correlation: pending.correlation.clone(),
             outcome: IntentOutcome::Pending,
         })),
-    };
+    }
+}
+
+fn completion_fixture() -> (
+    ViewerRuntimeLiveServer,
+    crate::viewer::runtime_live::agent_service_io::AgentServiceIoResult,
+) {
+    let mut server =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .expect("server");
+    let result = reset_completion_fixture(&mut server);
     (server, result)
 }
 
@@ -424,8 +443,11 @@ fn completion_identity_computation_releases_viewer_mutex() {
 #[test]
 fn prepared_completion_rejects_phase_generation_token_and_config_changes() {
     use crate::viewer::runtime_live::agent_service_result::prepare_result_phase;
+    let mut server =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .expect("server");
     for changed in 0..7 {
-        let (server, mut result) = completion_fixture();
+        let mut result = reset_completion_fixture(&mut server);
         let shared = std::sync::Mutex::new(server);
         let guard = shared.lock().unwrap();
         let (mut guard, prepared) = prepare_result_phase(&shared, guard, &result).unwrap();
@@ -465,6 +487,8 @@ fn prepared_completion_rejects_phase_generation_token_and_config_changes() {
         } else {
             assert!(guard.llm_sidecar.hosted_service_inflight.is_none());
         }
+        drop(guard);
+        server = shared.into_inner().unwrap();
     }
 }
 
@@ -472,8 +496,11 @@ fn prepared_completion_rejects_phase_generation_token_and_config_changes() {
 fn prepared_completion_preserves_pending_and_checks_original_phase_digest() {
     use crate::viewer::runtime_live::agent_service_io::AgentServiceProgress;
     use crate::viewer::runtime_live::agent_service_result::prepare_result_phase;
+    let mut server =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .expect("server");
     for invalid_digest in [false, true] {
-        let (mut server, mut result) = completion_fixture();
+        let mut result = reset_completion_fixture(&mut server);
         if invalid_digest {
             result.token.phase_digest.push_str("-tampered");
             server.llm_sidecar.hosted_service_inflight = Some(result.token.clone());
@@ -495,6 +522,8 @@ fn prepared_completion_preserves_pending_and_checks_original_phase_digest() {
         assert!(guard.llm_sidecar.hosted_service_inflight.is_none());
         assert!(guard.llm_sidecar.hosted_service_phase == phase);
         assert!(guard.llm_sidecar.provider_service_pending == pending);
+        drop(guard);
+        server = shared.into_inner().unwrap();
     }
 }
 

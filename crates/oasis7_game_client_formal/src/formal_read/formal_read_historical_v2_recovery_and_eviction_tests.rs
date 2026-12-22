@@ -147,23 +147,21 @@ fn e2_recovery_result_remains_readable_after_e2_and_e3_normal_commits() {
         .verify_original_recovery_historical_cut(&e2_recovery_proof, &independent_proof_digest)
         .unwrap();
     assert_eq!(cut.cut().record(), &e2_recovery_proof.decision.record);
-    assert!(
-        reader
-            .verify_original_recovery_historical_cut(&e2_recovery_proof, &h(200))
-            .is_err()
+    assert_formal_read_historical_v2_err(
+        reader.verify_original_recovery_historical_cut(&e2_recovery_proof, &h(200)),
+        "reader .verify_original_recovery_historical_cut(&e2_recovery_proof, &h(2",
     );
     let mut invalid_original = e2_recovery_proof.clone();
     invalid_original.primary_complete.signature_hex = "00".repeat(64);
     let corrupted_digest = formal_qualified_proof_digest(&invalid_original).unwrap();
-    assert!(
-        reader
-            .verify_original_recovery_historical_cut(&invalid_original, &corrupted_digest)
-            .is_err()
+    assert_formal_read_historical_v2_err(
+        reader.verify_original_recovery_historical_cut(&invalid_original, &corrupted_digest),
+        "reader .verify_original_recovery_historical_cut(&invalid_original, &corr",
     );
-    assert!(
+    assert_formal_read_historical_v2_err(
         reader
-            .verify_original_recovery_historical_cut(&invalid_original, &independent_proof_digest)
-            .is_err()
+            .verify_original_recovery_historical_cut(&invalid_original, &independent_proof_digest),
+        "reader .verify_original_recovery_historical_cut(&invalid_original, &inde",
     );
 
     let old_cut = FormalHistoricalCutV1::from_proof(&e2_recovery_proof).unwrap();
@@ -260,10 +258,9 @@ fn e2_recovery_result_remains_readable_after_e2_and_e3_normal_commits() {
     );
 
     let truncated_contexts = &contexts[..1];
-    assert!(
-        historical
-            .qualify_with_verified_recovery_contexts(&reader.current, truncated_contexts)
-            .is_err()
+    assert_formal_read_historical_v2_err(
+        historical.qualify_with_verified_recovery_contexts(&reader.current, truncated_contexts),
+        "historical .qualify_with_verified_recovery_contexts(&reader.current, tru",
     );
 }
 
@@ -443,28 +440,26 @@ fn historical_normal_lookup_survives_qualification_cache_eviction() {
     let before_boundary = client.formal_replay_cursor().unwrap();
     let mut bad_final = expected_cursor.clone();
     bad_final.checkpoint_digest = "ff".repeat(32);
-    assert!(
-        client
-            .resume_formal_history_pages_at_boundary(
-                &origin_digest,
-                persisted_pages.iter().cloned().map(Ok),
-                &bad_final,
-                Some(&first_page.end.anchor),
-            )
-            .is_err()
+    assert_formal_read_historical_v2_err(
+        client.resume_formal_history_pages_at_boundary(
+            &origin_digest,
+            persisted_pages.iter().cloned().map(Ok),
+            &bad_final,
+            Some(&first_page.end.anchor),
+        ),
+        "client .resume_formal_history_pages_at_boundary( &origin_digest, persist",
     );
     assert_eq!(client.formal_replay_cursor().unwrap(), before_boundary);
     let mut corrupted_suffix = persisted_pages.clone();
     corrupted_suffix.last_mut().unwrap().1.push(0);
-    assert!(
-        client
-            .resume_formal_history_pages_at_boundary(
-                &origin_digest,
-                corrupted_suffix.into_iter().map(Ok),
-                &expected_cursor,
-                Some(&first_page.end.anchor),
-            )
-            .is_err()
+    assert_formal_read_historical_v2_err(
+        client.resume_formal_history_pages_at_boundary(
+            &origin_digest,
+            corrupted_suffix.into_iter().map(Ok),
+            &expected_cursor,
+            Some(&first_page.end.anchor),
+        ),
+        "client .resume_formal_history_pages_at_boundary( &origin_digest, corrupt",
     );
     assert_eq!(client.formal_replay_cursor().unwrap(), before_boundary);
     // An authenticated commit inside a page is not the saved page-end cut.
@@ -477,15 +472,14 @@ fn historical_normal_lookup_survives_qualification_cache_eviction() {
         _ => panic!("fixture first step must be a commit"),
     };
     assert_ne!(interior, first_page.end.anchor);
-    assert!(
-        client
-            .resume_formal_history_pages_at_boundary(
-                &origin_digest,
-                persisted_pages.iter().cloned().map(Ok),
-                &expected_cursor,
-                Some(&interior),
-            )
-            .is_err()
+    assert_formal_read_historical_v2_err(
+        client.resume_formal_history_pages_at_boundary(
+            &origin_digest,
+            persisted_pages.iter().cloned().map(Ok),
+            &expected_cursor,
+            Some(&interior),
+        ),
+        "client .resume_formal_history_pages_at_boundary( &origin_digest, persist",
     );
     assert_eq!(client.formal_replay_cursor().unwrap(), before_boundary);
     client
@@ -541,4 +535,18 @@ fn historical_normal_lookup_survives_qualification_cache_eviction() {
         .verify_committed_historical_view(&historical, &old_response, &old_request, &public(7))
         .unwrap();
     assert_eq!(observed.commit().record(), old_anchor.head().record());
+}
+
+#[allow(dead_code)]
+fn assert_formal_read_historical_v2_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected formal read historical v2 rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

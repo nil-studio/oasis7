@@ -154,14 +154,17 @@ fn cleanup_v2_service_signature_nonce_and_whole_commit_are_bound() {
     verify_cleanup_observation_v2(&request, &signed, &node_key).unwrap();
     let mut other_nonce = request.clone();
     other_nonce.observation_nonce = "77".repeat(32);
-    assert!(verify_cleanup_observation_v2(&other_nonce, &signed, &node_key).is_err());
-    assert!(
+    assert_task_cleanup_v2_err(
+        verify_cleanup_observation_v2(&other_nonce, &signed, &node_key),
+        "verify_cleanup_observation_v2(&other_nonce, &signed, &node_key)",
+    );
+    assert_task_cleanup_v2_err(
         verify_cleanup_observation_v2(
             &request,
             &signed,
-            &request.submitted.original.subject_public_key
-        )
-        .is_err()
+            &request.submitted.original.subject_public_key,
+        ),
+        "verify_cleanup_observation_v2( &request, &signed, &request.submitted.ori",
     );
     for field in 0..12 {
         let mut altered = signed.clone();
@@ -180,7 +183,10 @@ fn cleanup_v2_service_signature_nonce_and_whole_commit_are_bound() {
             10 => c.world.world_id.push('x'),
             _ => c.world.genesis_digest.push('x'),
         }
-        assert!(verify_cleanup_observation_v2(&request, &altered, &node_key).is_err());
+        assert_task_cleanup_v2_err(
+            verify_cleanup_observation_v2(&request, &altered, &node_key),
+            "verify_cleanup_observation_v2(&request, &altered, &node_key)",
+        );
     }
 }
 #[test]
@@ -193,13 +199,19 @@ fn cleanup_v2_closed_wire_rejects_missing_extra_and_bad_nonce() {
     );
     let mut extra = value.clone();
     extra["verified"] = true.into();
-    assert!(serde_json::from_value::<TaskCleanupLookupV2>(extra).is_err());
+    assert_task_cleanup_v2_err(
+        serde_json::from_value::<TaskCleanupLookupV2>(extra),
+        "serde_json::from_value::<TaskCleanupLookupV2>(extra)",
+    );
     let mut missing = value;
     missing.as_object_mut().unwrap().remove("observation_nonce");
-    assert!(serde_json::from_value::<TaskCleanupLookupV2>(missing).is_err());
+    assert_task_cleanup_v2_err(
+        serde_json::from_value::<TaskCleanupLookupV2>(missing),
+        "serde_json::from_value::<TaskCleanupLookupV2>(missing)",
+    );
     let mut wrong = request;
     wrong.observation_nonce = "nonce".into();
-    assert!(wrong.validate().is_err());
+    assert_task_cleanup_v2_err(wrong.validate(), "wrong.validate()");
 }
 
 #[test]
@@ -216,7 +228,10 @@ fn cleanup_v2_node_signature_is_strict_even_when_legacy_equation_accepts() {
         &weak_key,
     )
     .unwrap();
-    assert!(verify_cleanup_observation_v2(&request, &weak, &weak_key).is_err());
+    assert_task_cleanup_v2_err(
+        verify_cleanup_observation_v2(&request, &weak, &weak_key),
+        "verify_cleanup_observation_v2(&request, &weak, &weak_key)",
+    );
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -665,4 +680,18 @@ fn cleanup_paid_verifier_preserves_shape_and_signature_refusals() {
         drop(error);
         assert_eq!(pool.used(), 0);
     }
+}
+
+#[allow(dead_code)]
+fn assert_task_cleanup_v2_err<T, E: std::fmt::Debug>(
+    result: std::result::Result<T, E>,
+    context: &str,
+) {
+    let Err(err) = result else {
+        panic!("expected task cleanup v2 rejection ({context}), got Ok");
+    };
+    assert!(
+        !format!("{err:?}").is_empty(),
+        "{context}: empty error debug"
+    );
 }

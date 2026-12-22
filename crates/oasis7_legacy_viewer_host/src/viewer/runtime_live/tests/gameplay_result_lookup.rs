@@ -9,10 +9,32 @@ fn fixture() -> (
     GameplayActionRequest,
     TcpListener,
 ) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut server =
         ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
             .unwrap();
+    let base_world = server.world.clone();
+    let (session, original, listener) = reset_fixture(&mut server, &base_world);
+    (server, session, original, listener)
+}
+
+fn reset_fixture(
+    server: &mut ViewerRuntimeLiveServer,
+    base_world: &RuntimeWorld,
+) -> (RuntimeLiveSession, GameplayActionRequest, TcpListener) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    server.world = base_world.clone();
+    server.session_policy = RuntimeSessionPolicy::default();
+    server.session_revoke_metadata.clear();
+    server.llm_sidecar.player_auth_last_nonce.clear();
+    server.prepared_gameplay_lookup = None;
+    server.pending_world_service_gameplay.clear();
+    server.scoped_gameplay_feedback.clear();
+    server.pending_gameplay_feedback.clear();
+    server.latest_player_gameplay_feedback = None;
+    server.world_service_query_state =
+        crate::world_service::client::WorldServiceQueryState::default();
+    server.world_service_clients =
+        crate::viewer::runtime_live::world_service_client_cache::ClientCache::new(None).unwrap();
     let key = ed25519_dalek::SigningKey::from_bytes(&[5; 32]);
     let public = hex::encode(key.verifying_key().to_bytes());
     let service_key = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
@@ -153,7 +175,7 @@ fn fixture() -> (
         &public,
         &hex::encode([5; 32]),
     );
-    (server, session, original, listener)
+    (session, original, listener)
 }
 
 fn serve_lookup(
@@ -285,8 +307,13 @@ fn serve_lookup(
 
 #[test]
 fn original_lookup_after_restart_uses_signed_registration_and_never_submits() {
+    let mut host =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .unwrap();
+    let base_world = host.world.clone();
     for revoke_before_publish in [false, true] {
-        let (server, mut session, original, listener) = fixture();
+        let (mut session, original, listener) = reset_fixture(&mut host, &base_world);
+        let server = host;
         assert!(
             server.pending_world_service_gameplay.is_empty(),
             "fresh runtime has no original queue"
@@ -348,11 +375,21 @@ fn original_lookup_after_restart_uses_signed_registration_and_never_submits() {
                 .is_ok(),
             "lookup never consumes the action nonce"
         );
+        drop(server);
+        host = Arc::try_unwrap(shared)
+            .ok()
+            .expect("unique shared server")
+            .into_inner()
+            .unwrap();
     }
 }
 
 #[test]
 fn original_lookup_denies_asserted_foreign_revoked_and_tampered_contexts_without_io() {
+    let mut host =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .unwrap();
+    let base_world = host.world.clone();
     for failure in [
         "asserted",
         "foreign",
@@ -361,7 +398,8 @@ fn original_lookup_denies_asserted_foreign_revoked_and_tampered_contexts_without
         "world",
         "unsupported",
     ] {
-        let (mut server, mut session, mut original, listener) = fixture();
+        let (mut session, mut original, listener) = reset_fixture(&mut host, &base_world);
+        let mut server = host;
         match failure {
             "asserted" => {
                 server.clear_session_gameplay_feedback(&mut session);
@@ -404,13 +442,24 @@ fn original_lookup_denies_asserted_foreign_revoked_and_tampered_contexts_without
             listener.accept().is_err(),
             "unauthorized query must not cross the service boundary"
         );
+        drop(server);
+        host = Arc::try_unwrap(shared)
+            .ok()
+            .expect("unique shared server")
+            .into_inner()
+            .unwrap();
     }
 }
 
 #[test]
 fn original_lookup_overload_history_and_mismatched_receipts_never_become_rejections() {
+    let mut host =
+        ViewerRuntimeLiveServer::new(ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal))
+            .unwrap();
+    let base_world = host.world.clone();
     for response in ["overload", "history", "mismatch"] {
-        let (server, mut session, original, listener) = fixture();
+        let (mut session, original, listener) = reset_fixture(&mut host, &base_world);
+        let server = host;
         let shared = Arc::new(Mutex::new(server));
         let http = serve_lookup(listener, original.clone(), response);
         let prepared = ViewerRuntimeLiveServer::prepare_shared_gameplay_lookup(
@@ -442,5 +491,11 @@ fn original_lookup_overload_history_and_mismatched_receipts_never_become_rejecti
                 "unavailable"
             }
         );
+        drop(server);
+        host = Arc::try_unwrap(shared)
+            .ok()
+            .expect("unique shared server")
+            .into_inner()
+            .unwrap();
     }
 }
