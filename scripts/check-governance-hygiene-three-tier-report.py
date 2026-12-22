@@ -1386,13 +1386,21 @@ def audit_recent_business_pr_card_sync(
         for tid_low in valid_ids:
             for card in authoritative_cards_by_id.get(tid_low, ()):
                 card_txt = card.get("card_text", "")
-                cited_directly = bool(
+                cited_pr = bool(
                     num > 0
-                    and (
-                        re.search(rf"(?<!\w)#{num}\b", card_txt)
-                        or f"/pull/{num}" in card_txt
+                    and re.search(rf"(?:(?<!\w)#{num}\b|/pull/{num}(?!\d))", card_txt)
+                )
+                cited_sha = bool(
+                    merge_oid
+                    and any(
+                        merge_oid.startswith(m_hex.group(1).lower())
+                        for m_hex in re.finditer(
+                            r"(?<![0-9a-fA-F-])([0-9a-fA-F]{7,40})(?![0-9a-fA-F-])",
+                            card_txt,
+                        )
                     )
-                ) or bool(merge_oid and merge_oid[:7].lower() in card_txt.lower())
+                )
+                cited_directly = cited_pr or cited_sha
                 if cited_directly:
                     continue
 
