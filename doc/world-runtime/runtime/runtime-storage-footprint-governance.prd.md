@@ -47,16 +47,20 @@
 
 | 现有要求及 Trace refs | 本节承接义务 | 系统设计依据 |
 | --- | --- | --- |
-| [REQ-LWS-002](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-002)；O7-REQ-0ca67e20-ffdf-4741-aa8f-b7d827a8f11c | 新格式已提交内容的原字节、身份与证明保持 | [对象身份][r9] |
-| [REQ-LWS-003][r11]；O7-REQ-46fb6d36-e9c9-41d5-98df-200b93d68670 | 完整历史与运行工作集分离，日常增量处理和按范围读取 | [历史][r7]、[存储][r9] |
-| [REQ-LWS-006][r6]；O7-REQ-87c0cd77-0b20-4eba-90ff-5a492e85b3a0 | 显式新格式创建、旧输入无写入拒绝及同格式原操作恢复 | [启用边界][r5] |
-| [REQ-LWS-007](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-007)；O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709 | 原请求、回滚、unknown、非空增量恢复与后续工作连续 | [事务][r8]、[恢复][r7] |
-| [REQ-LWS-008](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-008)；O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c | 工作集、临时字节、单条大记录与并发预算共同生效 | [预算][r10] |
-| [REQ-LWS-009](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-009)；O7-REQ-cb320711-af0a-44f3-98d4-bc7e8c1d0916 | 同负载多历史规模下，成本、完备性和续跑共同验证 | [验证矩阵][r12] |
+| [REQ-LWS-002](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-002)；Trace refs: O7-REQ-0ca67e20-ffdf-4741-aa8f-b7d827a8f11c | 新格式已提交内容的原字节、身份与证明保持 | [对象身份][r9] |
+| [REQ-LWS-003][r11]；Trace refs: O7-REQ-46fb6d36-e9c9-41d5-98df-200b93d68670 | 完整历史与运行工作集分离，日常增量处理和按范围读取 | [历史][r7]、[存储][r9] |
+| [REQ-LWS-006][r6]；Trace refs: O7-REQ-87c0cd77-0b20-4eba-90ff-5a492e85b3a0 | 显式新格式创建、旧输入无写入拒绝及同格式原操作恢复 | [启用边界][r5] |
+| [REQ-LWS-007](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-007)；Trace refs: O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709 | 原请求、回滚、unknown、非空增量恢复与后续工作连续 | [事务][r8]、[恢复][r7] |
+| [REQ-LWS-008](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-008)；Trace refs: O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c | 工作集、临时字节、单条大记录与并发预算共同生效 | [预算][r10] |
+| [REQ-LWS-009](../../product/world-infrastructure/lossless-world-history-storage.prd.md#req-lws-009)；Trace refs: O7-REQ-cb320711-af0a-44f3-98d4-bc7e8c1d0916 | 同负载多历史规模下，成本、完备性和续跑共同验证 | [验证矩阵][r12] |
 
-- 系统设计状态：已覆盖；依据为上表各精确条款，新格式的编码、根、事务、恢复与预算不由旧格式合同推断。
-- 实现状态：未实现；2026-10-28 对基线 `112a627e889cb0601ed368b2c0be204e39e7554a` 的静态核对中，[持久格式选择器](../../../crates/oasis7_runtime/src/world/persistence_format.rs)仍为现行格式，[World 历史字段](../../../crates/oasis7_runtime/src/world/mod.rs)仍使用既有表示。当前交付仅为设计，未执行新格式代码或资源基准；现有 formal 归档、物理共享及局部恢复能力不能代签本分支。
-- 剩余范围：新格式实现、各消费者接入、同格式差分与崩溃/未知/预算验证、规模测量及实际启用环境验收；实现 PR/任务记录实际版本和结果。
+Trace refs: O7-REQ-0ca67e20-ffdf-4741-aa8f-b7d827a8f11c, O7-REQ-46fb6d36-e9c9-41d5-98df-200b93d68670, O7-REQ-87c0cd77-0b20-4eba-90ff-5a492e85b3a0, O7-REQ-e835ca47-69bb-4bef-8791-83d2ae78f709, O7-REQ-2d77214a-6c57-4794-bfeb-bb460187085c, O7-REQ-cb320711-af0a-44f3-98d4-bc7e8c1d0916
+
+- 系统设计状态：已覆盖
+- 系统设计依据：[启用边界](incremental-world-state-storage.design.md#iws-activation-recovery)、[历史与恢复](incremental-world-state-storage.design.md#iws-read-recovery)、[事务](incremental-world-state-storage.design.md#iws-commit-publication)、[对象身份与存储](incremental-world-state-storage.design.md#iws-object-model)、[预算](incremental-world-state-storage.design.md#iws-resource-budgets)、[验证矩阵](incremental-world-state-storage.design.md#iws-validation)（新格式的编码、根、事务、恢复与预算不由旧格式合同推断）
+- 实现状态：未实现
+- 实现与验证依据：2026-10-28 对基线 `112a627e889cb0601ed368b2c0be204e39e7554a` 的静态核对中，[持久格式选择器](../../../crates/oasis7_runtime/src/world/persistence_format.rs)仍为现行格式，[World 历史字段](../../../crates/oasis7_runtime/src/world/mod.rs)仍使用既有表示；当前交付仅为设计，未执行新格式代码或资源基准，现有 formal 归档、物理共享及局部恢复能力不能代签本分支
+- 剩余范围：新格式实现、各消费者接入、同格式差分与崩溃/未知/预算验证、规模测量及实际启用环境验收；实现 PR/任务记录实际版本和结果
 
 <a id="storage-incremental-world-acceptance"></a>
 ### 新格式的独立验收

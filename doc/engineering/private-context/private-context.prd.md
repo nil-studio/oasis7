@@ -26,6 +26,12 @@
 
 **AC-PC-001**：两 CLI 在无 signer 安装的 fixture 中输出相同业务结果与错误码；未知 context 命令不能回退 signer。中文正文、外部编辑和严格元数据错误可重复验证。
 
+- 系统设计状态：已覆盖
+- 系统设计依据：[DES-PC-001](private-context.design.md#DES-PC-001)
+- 实现状态：已实现待验证
+- 实现与验证依据：[`crates/oasis7_context/src/model.rs`](../../../crates/oasis7_context/src/model.rs)、[`crates/oasis7_secure_envelope/src/lib.rs`](../../../crates/oasis7_secure_envelope/src/lib.rs)、[验证手册](private-context.manual.md#TEST-PC-001)
+- 剩余范围：生产环境本机安装与真实私有资料库日常录入使用需按实际机器另行验收；首版不覆盖 Windows、GUI、MCP 与远程服务
+
 <a id="REQ-PC-002"></a>
 
 ### REQ-PC-002 防止覆盖
@@ -35,6 +41,12 @@
 <a id="AC-PC-002"></a>
 
 **AC-PC-002**：同 revision 的并发更新仅一次成功；edit 期间的另一个更新不被覆盖。目录异常、容量、故障注入不能留下半个正式文件，回执准确报告应用效果。
+
+- 系统设计状态：已覆盖
+- 系统设计依据：[DES-PC-002](private-context.design.md#DES-PC-002)
+- 实现状态：已实现待验证
+- 实现与验证依据：[`crates/oasis7_context/src/store.rs`](../../../crates/oasis7_context/src/store.rs)、[`crates/oasis7_secure_envelope/src/lib.rs`](../../../crates/oasis7_secure_envelope/src/lib.rs)、[验证手册](private-context.manual.md#TEST-PC-002)
+- 剩余范围：生产环境本机安装与真实私有资料库日常录入使用需按实际机器另行验收；首版不覆盖 Windows、GUI、MCP 与远程服务
 
 <a id="REQ-PC-003"></a>
 
@@ -46,6 +58,12 @@ updated_at 是保存声明，verification 是事实检查声明。检查声明�
 
 **AC-PC-003**：内容修改导致 subject mismatch；只刷新保存时间不会使事实自动变成已检查；摘要固定向量、声明年龄与声明更新语义有测试。
 
+- 系统设计状态：已覆盖
+- 系统设计依据：[DES-PC-003](private-context.design.md#DES-PC-003)
+- 实现状态：已实现待验证
+- 实现与验证依据：[`crates/oasis7_context/src/format.rs`](../../../crates/oasis7_context/src/format.rs)、[`crates/oasis7_secure_envelope/src/lib.rs`](../../../crates/oasis7_secure_envelope/src/lib.rs)、[验证手册](private-context.manual.md#TEST-PC-003)
+- 剩余范围：生产环境本机安装与真实私有资料库日常录入使用需按实际机器另行验收；首版不覆盖 Windows、GUI、MCP 与远程服务
+
 <a id="REQ-PC-004"></a>
 
 ### REQ-PC-004 本地历史
@@ -55,6 +73,12 @@ updated_at 是保存声明，verification 是事实检查声明。检查声明�
 <a id="AC-PC-004"></a>
 
 **AC-PC-004**：恢复不 reset 或删除后续提交；replace refs 不改变指定对象含义；恶意 filter/fsmonitor 和 lazy fetch 不执行；原始字节状态与用户 porcelain 的区别明确展示。
+
+- 系统设计状态：已覆盖
+- 系统设计依据：[DES-PC-004](private-context.design.md#DES-PC-004)
+- 实现状态：已实现待验证
+- 实现与验证依据：[`crates/oasis7_context/src/git.rs`](../../../crates/oasis7_context/src/git.rs)、[`crates/oasis7_secure_envelope/src/lib.rs`](../../../crates/oasis7_secure_envelope/src/lib.rs)、[验证手册](private-context.manual.md#TEST-PC-004)
+- 剩余范围：生产环境本机安装与真实私有资料库日常录入使用需按实际机器另行验收；首版不覆盖 Windows、GUI、MCP 与远程服务
 
 <a id="REQ-PC-005"></a>
 
@@ -66,6 +90,12 @@ updated_at 是保存声明，verification 是事实检查声明。检查声明�
 
 **AC-PC-005**：口令、kind、schema、清单、摘要、重复项和容量错误在发布前失败；已存在的目标保持原样；旧 signer 加密格式继续互操作。
 
+- 系统设计状态：已覆盖
+- 系统设计依据：[DES-PC-005](private-context.design.md#DES-PC-005)
+- 实现状态：已实现待验证
+- 实现与验证依据：[`crates/oasis7_context/src/snapshot.rs`](../../../crates/oasis7_context/src/snapshot.rs)、[`crates/oasis7_secure_envelope/src/lib.rs`](../../../crates/oasis7_secure_envelope/src/lib.rs)、[验证手册](private-context.manual.md#TEST-PC-005)
+- 剩余范围：生产环境本机安装与真实私有资料库日常录入使用需按实际机器另行验收；首版不覆盖 Windows、GUI、MCP 与远程服务
+
 <a id="REQ-PC-006"></a>
 
 ### REQ-PC-006 有界与可维护
@@ -75,6 +105,12 @@ updated_at 是保存声明，verification 是事实检查声明。检查声明�
 <a id="AC-PC-006"></a>
 
 **AC-PC-006**：Mac/Linux 文件系统、独立 binary/caller 集成测试在既有 CI 组实际执行；稳定分页完整、页间变化被拒绝；私有数据不进入公开 fixture。
+
+- 系统设计状态：已覆盖
+- 系统设计依据：[DES-PC-006](private-context.design.md#DES-PC-006)
+- 实现状态：已实现待验证
+- 实现与验证依据：[`crates/oasis7_context/src/cli.rs`](../../../crates/oasis7_context/src/cli.rs)、[`crates/oasis7_secure_envelope/src/lib.rs`](../../../crates/oasis7_secure_envelope/src/lib.rs)、[验证手册](private-context.manual.md#TEST-PC-006)
+- 剩余范围：生产环境本机安装与真实私有资料库日常录入使用需按实际机器另行验收；首版不覆盖 Windows、GUI、MCP 与远程服务
 
 ## 首版排除范围
 

@@ -249,7 +249,8 @@ snapshot 已承载的生成/消费按原 `journal_len` 切点保留，只应用�
 
 - 系统设计状态：已覆盖
 - 实现状态：未核实
-- 系统设计依据：[#des-frfr-capability](chunked-fragment-generation.design.md#des-frfr-capability)（承接[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)）。
+- 系统设计依据：[#des-frfr-capability](chunked-fragment-generation.design.md#des-frfr-capability)
+- 上位产品切片：[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)
 - 实现与验证依据：[§11.1](chunked-fragment-generation.design.md#111-验证映射表)（未运行）。
 - 核对日期与基线：2026-10-15（基线同上共同说明）。
 - 剩余范围：同上共同说明。
@@ -261,7 +262,8 @@ snapshot 已承载的生成/消费按原 `journal_len` 切点保留，只应用�
 
 - 系统设计状态：已覆盖
 - 实现状态：未核实
-- 系统设计依据：[#des-frfr-source](chunked-fragment-generation.design.md#des-frfr-source)（承接[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)）。
+- 系统设计依据：[#des-frfr-source](chunked-fragment-generation.design.md#des-frfr-source)
+- 上位产品切片：[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)
 - 实现与验证依据：[§11.1](chunked-fragment-generation.design.md#111-验证映射表)（未运行）。
 - 核对日期与基线：2026-10-15（基线同上共同说明）。
 - 剩余范围：同上共同说明。
@@ -273,7 +275,8 @@ snapshot 已承载的生成/消费按原 `journal_len` 切点保留，只应用�
 
 - 系统设计状态：已覆盖
 - 实现状态：未核实
-- 系统设计依据：[#des-frfr-time](chunked-fragment-generation.design.md#des-frfr-time)（承接[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)）。
+- 系统设计依据：[#des-frfr-time](chunked-fragment-generation.design.md#des-frfr-time)
+- 上位产品切片：[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)
 - 实现与验证依据：[§11.1](chunked-fragment-generation.design.md#111-验证映射表)（未运行）。
 - 核对日期与基线：2026-10-15（基线同上共同说明）。
 - 剩余范围：同上共同说明。
@@ -285,7 +288,8 @@ snapshot 已承载的生成/消费按原 `journal_len` 切点保留，只应用�
 
 - 系统设计状态：已覆盖
 - 实现状态：未核实
-- 系统设计依据：[#des-frfr-estimate](chunked-fragment-generation.design.md#des-frfr-estimate)（承接[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)）。
+- 系统设计依据：[#des-frfr-estimate](chunked-fragment-generation.design.md#des-frfr-estimate)
+- 上位产品切片：[产品切片](../../product/world-rules-core-gameplay/prd.md#source-assessment-replenishment-truth)
 - 实现与验证依据：[§11.1](chunked-fragment-generation.design.md#111-验证映射表)（未运行）。
 - 核对日期与基线：2026-10-15（基线同上共同说明）。
 - 剩余范围：同上共同说明。
@@ -297,7 +301,8 @@ snapshot 已承载的生成/消费按原 `journal_len` 切点保留，只应用�
 
 - 系统设计状态：已覆盖
 - 实现状态：未核实
-- 系统设计依据：[#des-frfr-readonly](chunked-fragment-generation.design.md#des-frfr-readonly)（承接[产品切片](../../product/world-rules-core-gameplay/prd.md#source-replenishment-effect-recheck)）。
+- 系统设计依据：[#des-frfr-readonly](chunked-fragment-generation.design.md#des-frfr-readonly)
+- 上位产品切片：[产品切片](../../product/world-rules-core-gameplay/prd.md#source-replenishment-effect-recheck)
 - 实现与验证依据：[§11.1](chunked-fragment-generation.design.md#111-验证映射表)（未运行）。
 - 核对日期与基线：2026-10-15（基线同上共同说明）。
 - 剩余范围：同上共同说明。

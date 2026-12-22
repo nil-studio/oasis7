@@ -148,6 +148,11 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 - 性质与范围：后继目标；承接 PRD-GAME-011F / AC-13 及[首次绑定与经济认领的区分](#player-session-first-agent-entry)，不表示当前入口已支持多账号。
 - 要求：上述三种情境均有明确的合法路径或实际 blocker；新账号无需借用已有 claimer 完成自身注册，原账号不能以重连重新获得首次资格。注册不创建经济 claim，不替代 OC 领取或 owner/control grant。
 - 验收：[AC-AGC-ENTRY-001][r4]；系统承接：[DES-CLAIM-ENTRY-001][r2]。
+- 系统设计状态：已覆盖
+- 系统设计依据：[DES-CLAIM-ENTRY-001](gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)
+- 实现状态：未实现
+- 实现与验证依据：当前为后继目标合同，既有认领状态机见 [`crates/oasis7_world_state/src/agent_claims.rs`](../../../crates/oasis7_world_state/src/agent_claims.rs)，固定 starter 与空世界单账号路径不证明逐账号准入
+- 剩余范围：同世界多账号显式首次注册/绑定、原账号重连恢复及跨入口状态投影闭环验收
 
 <a id="ac-agc-entry-001"></a>
 #### AC-AGC-ENTRY-001：第二位玩家进入与原账号返回
@@ -203,6 +208,11 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 - 要求：`resource_boundary` 必须独立说明 OR 条件、余额用尽但领取记录仍有效，以及与经济 claim/upkeep 的分离。同一已认证主体/Agent/世界的适用权威事实中，正余额或已领取任一为真即可通过该 gate；只有已知零余额且已知无记录才阻塞，其余保持未知并提供刷新/补证路径。缺失、裁剪或失效输入不得补成零；规则说明与预览不替代最终提交校验。
 - 上位承诺：[`Agent 所有权与持续经营`](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001)；规则权威为本专题 2.2、2.3 节。
 - 验收：[AC-AGC-CHAT-001](#ac-agc-chat-001)；系统承接：[既有首聊 gate 投影](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-002)、[service 权威输入后继合同][r3]。
+- 系统设计状态：已覆盖
+- 系统设计依据：[既有首聊 gate 投影](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-002)、[service 权威输入后继合同][r3]
+- 实现状态：部分实现
+- 实现与验证依据：已交付文案披露切片验证见配对设计 [11.2 节](gameplay-agent-claim-economy-contract.design.md#first-chat-validation-matrix)与 [`crates/oasis7_world_state/src/agent_claims.rs`][r1]
+- 剩余范围：WorldService 权威输入投影与未知状态刷新/补证后继协议（见配对设计 [11.3 节](gameplay-agent-claim-economy-contract.design.md#claim-entry-service-validation-matrix)）
 
 <a id="req-agc-chat-002"></a>
 #### REQ-AGC-CHAT-002：维护责任只来自真实经济认领
@@ -211,6 +221,11 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 - 要求：预览必须区分首次注册/绑定、已确认的经济认领与未知认领事实；不得把绑定、后续认领报价、旧领取记录或缺失资料作为既有 upkeep 责任或不存在责任的证据。
 - 上位承诺：[`Agent 所有权与持续经营`](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001)；规则权威为本专题 2.1、2.3 节。
 - 验收：[AC-AGC-CHAT-002](#ac-agc-chat-002)；系统承接：[认领事实与延后说明](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-003)。
+- 系统设计状态：已覆盖
+- 系统设计依据：[认领事实与延后说明](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-003)
+- 实现状态：部分实现
+- 实现与验证依据：本地完整状态延后后果说明验证见配对设计 [11.2 节](gameplay-agent-claim-economy-contract.design.md#first-chat-validation-matrix)与 [`crates/oasis7_world_state/src/agent_claims.rs`][r1]
+- 剩余范围：真实 WorldService 读面下缺失或旧版义务说明的未知状态保守投影与跨入口整体验收
 
 <a id="req-agc-chat-003"></a>
 #### REQ-AGC-CHAT-003：不同入口和语言保留同一选择后果
@@ -219,6 +234,11 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 - 要求：同一权威预览在不同入口和语言中必须保留相同 gate 条件、义务范围与下一步；旧版缺失或不可验证的状态保持未知。身份切换、断线或来源失效不得沿用旧可执行结论；能力/权限不同的入口可以保持 unavailable，但不能伪造零余额或另一套门禁。语言转换与显示不改变资格或虚构维护责任。
 - 上位承诺：[`Agent 所有权与持续经营`](../../product/world-rules-core-gameplay/agent-ownership-and-stewardship.prd.md#req-wr-aos-001)；规则权威为本专题 2.3 节。
 - 验收：[AC-AGC-CHAT-003](#ac-agc-chat-003)；系统承接：[显示与兼容边界](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-004)、[service 权威输入后继合同][r3]。
+- 系统设计状态：已覆盖
+- 系统设计依据：[显示与兼容边界](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-004)、[service 权威输入后继合同][r3]
+- 实现状态：部分实现
+- 实现与验证依据：Viewer 中英文与 pure API 显示兼容验证见配对设计 [11.2 节](gameplay-agent-claim-economy-contract.design.md#first-chat-validation-matrix)
+- 剩余范围：真实 service 权威输入、身份切换/断线恢复与最终提交的跨入口闭环验收（见配对设计 [11.3 节](gameplay-agent-claim-economy-contract.design.md#claim-entry-service-validation-matrix)）
 
 <a id="agent-manufacturing-v1"></a>
 ### 2.4 额外 Agent 工业制造首版专业政策

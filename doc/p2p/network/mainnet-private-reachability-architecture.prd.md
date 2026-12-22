@@ -90,7 +90,7 @@
   - 不要求普通用户直接配置 `validator_core / sentry / relay / full_storage / observer_light` 原始角色枚举。
 
 <a id="discovery-evidence-boundary"></a>
-### 2.1 发现证据与引导信任边界
+### 2.1 功能条目：发现证据与引导信任边界
 
 Trace refs: O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3；本节承接 [REQ-DCS-003](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-003) 的公开服务与权威隔离，细化 PRD-P2P-024-E、AC-8、AC-17。
 
@@ -98,15 +98,14 @@ Trace refs: O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3；本节承接 [REQ-DCS-
 
 发现成功、Noise/libp2p 身份认证、seed allowlist 与同步 provider 可达均不建立 world/chain/genesis 信任锚，也不授予治理或共识权限。同步和共识仍分别执行 [同世界恢复链](../prd.md#p2p-target-recovery-trust-chain) 与 [角色权威隔离](../prd.md#p2p-target-role-isolation)。本地签名记录缓存只转发原签名载荷；本地 seed 标记不得写回远端已签名对象。
 
-- 系统设计状态：已覆盖。
-- 系统设计依据：[发现来源证据与签名不变性](mainnet-private-reachability-architecture.design.md#discovery-evidence-boundary)。
-- 实现状态：部分实现。
-- 实现依据：[当前实现边界](mainnet-private-reachability-architecture.design.md#discovery-peer-record-implementation-boundary)记录原签名转发、本地 seed/DHT/RR 观察及保守 unknown 域会话预算；rendezvous ID-only 公告通过有界一次性上下文关联到实际取得并验证的 live signed payload，既有诊断区分触发服务器与记录上游，缓存和撤销不回填来源。该关联尽力保留，明确失败后整体丢弃；远端声明及触发次数不提升来源信任。
-- 验证依据：[本地发现信任边界](../../../testing-manual.md#discovery-observation-local-trust-boundary)覆盖原签名三节点转发与自述／缺记录预算边界；[rendezvous 触发关联验证](../../../testing-manual.md#discovery-rendezvous-trigger-provenance)覆盖生产回调、DHT／RR、容量、到期、失败和精确载荷诊断。完整来源独立性仍未验收。
+- 系统设计状态：已覆盖
+- 系统设计依据：[发现来源证据与签名不变性](mainnet-private-reachability-architecture.design.md#discovery-evidence-boundary)
+- 实现状态：部分实现
+- 实现与验证依据：[当前实现边界](mainnet-private-reachability-architecture.design.md#discovery-peer-record-implementation-boundary)记录原签名转发、本地 seed/DHT/RR 观察及保守 unknown 域会话预算；rendezvous ID-only 公告通过有界一次性上下文关联到实际取得并验证的 live signed payload，既有诊断区分触发服务器与记录上游，缓存和撤销不回填来源（明确失败后整体丢弃，远端声明及触发次数不提升来源信任）。验证见[本地发现信任边界](../../../testing-manual.md#discovery-observation-local-trust-boundary)与[rendezvous 触发关联验证](../../../testing-manual.md#discovery-rendezvous-trigger-provenance)；完整来源独立性仍未验收
 - 剩余范围：受信控制域映射与完整来源独立性；不由本节承诺公共网络完整抗 Sybil/anti-eclipse 或 validator 授权。
 
 <a id="peer-record-lifecycle"></a>
-### 2.2 Peer record 新鲜度、重放与容量
+### 2.2 功能条目：Peer record 新鲜度、重放与容量
 
 Trace refs: O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3；本节承接 [REQ-DCS-003](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-003) 的可验证服务材料与隔离边界，细化 AC-17、AC-18 和 NFR-P2P-PRA-5。
 
@@ -116,11 +115,10 @@ Trace refs: O7-REQ-103d7ad7-33f2-41b8-a741-a9c4b383b4c3；本节承接 [REQ-DCS-
 
 对连接占用和累计传输的首个实施版本，采用[发现资源预算合同](mainnet-private-reachability-architecture.design.md#discovery-resource-budget-v1)：标准 development host 显式选择版本并提供完整限额，限制该 Libp2p 实例实际连接／尝试占用与共享 60 秒滚动子流传输总量。额度跨 provider、来源、协议和工作重建共享，只有窗口自然出窗恢复已消耗的传输额度；失败与重试不得退款，未知入站也不得绕过连接准入。产品未提供默认数值时不得静默补值或声称已启用。共享包络会限制业务 RR／gossip 等非发现流量，不提供正式 authority 各 lane 的独立带宽或共识活性保证；正式 profile 接入前仍须完成独立 lane 适配和隔离验收，不得以 development opt-in 放宽既有要求。标准 development node／local-provider 已支持该显式配置并传入同一网络实例，成功／拒绝／恢复的候选证据由 [#5506](https://github.com/nil-studio/oasis7/issues/5506) 承接，验证入口见[资源预算验证](../../testing/manual/testing-manual-planned-and-discovery.manual.md#discovery-resource-budget-v1)；原工作预算与跨重启配额的边界不变。
 
-- 系统设计状态：已覆盖。
-- 系统设计依据：[Peer record 接纳、刷新与版本迁移](mainnet-private-reachability-architecture.design.md#peer-record-lifecycle)。
-- 实现状态：部分实现。
-- 实现依据：当前 libp2p 按 [v1 时间策略](mainnet-private-reachability-architecture.design.md#当前-v1-时间策略)检查 signed TTL、未来偏差和进程内时钟回退，限制缓存转发与发现拨号；自动查询／交换／缓存重发布及本机 rendezvous register／discover 另由[共享工作预算](mainnet-private-reachability-architecture.design.md#discovery-work-budget)限制并发、滚动速率与代理重试，列表输入／输出有界；[到期前刷新](mainnet-private-reachability-architecture.design.md#discovery-record-refresh)在余量内尽力请求新材料，受共享预算与目标 cooldown 约束。[V2 本机发布](mainnet-private-reachability-architecture.design.md#discovery-durable-publication-v2)提供显式初始化和持久发行序号；[接收端水位](mainnet-private-reachability-architecture.design.md#discovery-receiver-floor-v2)在显式持久兼容／V2-only 配置下防止 live 记录跨重启降序、持久隔离同序冲突并退役已迁移 peer 的 V1；[共享记录准入预算](mainnet-private-reachability-architecture.design.md#discovery-record-admission-budget)限制实际入站记录处理。[显式撤销与恢复](mainnet-private-reachability-architecture.design.md#discovery-tombstone-v2)扩展无路径 tombstone：撤销保持跨重启状态，转发原签名，只有显式恢复发布更高 live。默认 legacy 行为不自动启用持久策略并拒绝 tombstone。
-- 验证依据：[发现记录时效验证](../../../testing-manual.md#discovery-record-v1-time-policy)覆盖时间边界、缓存／DHT 转发和拨号租约、活动会话保留；[接收水位验证](../../../testing-manual.md#discovery-receiver-floor-v2)覆盖持久乱序、冲突、原件重开和显式兼容策略；[显式撤销验证](../../../testing-manual.md#discovery-tombstone-v2)覆盖持久 tombstone、原签名转发和更高 live 恢复，要求显式持久接收策略。可信时间及策略转换仍待验收。
+- 系统设计状态：已覆盖
+- 系统设计依据：[Peer record 接纳、刷新与版本迁移](mainnet-private-reachability-architecture.design.md#peer-record-lifecycle)
+- 实现状态：部分实现
+- 实现与验证依据：当前 libp2p 按 [v1 时间策略](mainnet-private-reachability-architecture.design.md#当前-v1-时间策略)检查 signed TTL、未来偏差和进程内时钟回退，限制缓存转发与发现拨号；自动查询／交换／缓存重发布及本机 rendezvous register／discover 由[共享工作预算](mainnet-private-reachability-architecture.design.md#discovery-work-budget)限制并发、滚动速率与代理重试；[到期前刷新](mainnet-private-reachability-architecture.design.md#discovery-record-refresh)、[V2 本机发布](mainnet-private-reachability-architecture.design.md#discovery-durable-publication-v2)、[接收端水位](mainnet-private-reachability-architecture.design.md#discovery-receiver-floor-v2)、[共享记录准入预算](mainnet-private-reachability-architecture.design.md#discovery-record-admission-budget)与[显式撤销与恢复](mainnet-private-reachability-architecture.design.md#discovery-tombstone-v2)已落地（默认 legacy 行为不自动启用持久策略并拒绝 tombstone）。验证见[发现记录时效验证](../../../testing-manual.md#discovery-record-v1-time-policy)、[接收水位验证](../../../testing-manual.md#discovery-receiver-floor-v2)与[显式撤销验证](../../../testing-manual.md#discovery-tombstone-v2)
 - 剩余范围：接收水位安全回收、持久可信时间、接收策略转换、跨重启累计配额、完整协议服务总预算及跨重启刷新状态；节点身份密钥失陷或本机受信存储被恶意回滚不由 TTL 单独解决。
 
 ## 3. AI System Requirements (If Applicable)
