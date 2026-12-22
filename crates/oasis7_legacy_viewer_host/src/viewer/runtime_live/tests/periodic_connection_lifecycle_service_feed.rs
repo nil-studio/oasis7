@@ -37,6 +37,21 @@ fn repeated_snapshot_reuses_only_an_unchanged_published_service_batch() {
         // version rather than accepting the locally modified state.
         let mut state = server.world.state().clone();
         state.reputation_scores.insert("mirror-only".into(), 100);
+        state.agents.insert(
+            "mirror-only".into(),
+            crate::runtime::AgentCell::new(
+                crate::models::AgentState::new("mirror-only", crate::GeoPos::new(1, 2, 3)),
+                tick,
+            ),
+        );
+        server
+            .llm_sidecar
+            .bind_agent_player("mirror-only", "local-test-player-stale", None, false)
+            .unwrap();
+        server
+            .llm_sidecar
+            .bind_agent_player("real", "regular-player", None, false)
+            .unwrap();
         server.world = oasis7_runtime_host::world::new_with_state(state);
         assert_eq!(server.world.state().time, tick);
         assert!(
@@ -68,6 +83,21 @@ fn repeated_snapshot_reuses_only_an_unchanged_published_service_batch() {
             .reputation_scores
             .contains_key("mirror-only")
     );
+    {
+        // On player_snapshot_v1 the compatibility archive was not repaired.
+        // Its extra agent must not keep a stale local-test identity alive.
+        let server = fixture.shared.lock().unwrap();
+        assert_eq!(
+            server
+                .llm_sidecar
+                .bound_agent_for_player("local-test-player-stale"),
+            None
+        );
+        assert_eq!(
+            server.llm_sidecar.bound_agent_for_player("regular-player"),
+            Some("real")
+        );
+    }
     assert!(prime());
     let server = fixture.shared.lock().unwrap();
     assert_eq!(server.last_chain_committed_height, height);
