@@ -211,6 +211,7 @@ impl LocalCasStore {
                 );
             }
             let mut decoder = zstd::stream::read::Decoder::new(file)?;
+            decoder.window_log_max(compressed_range_cache::MAX_ZSTD_WINDOW_LOG)?;
             return read_range(&mut decoder, offset, limit, raw_len);
         }
 

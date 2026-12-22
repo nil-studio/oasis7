@@ -1016,3 +1016,56 @@ mod policy_upgrade {
         }
     }
 }
+
+#[test]
+fn admit_v2_fails_closed_when_unmigrated_floor_has_corrupt_primary_cbor() {
+    let fixture = fixture();
+    let receiver = open(&fixture);
+    let peer_key = Keypair::generate_ed25519();
+    let peer_id = PeerId::from(peer_key.public()).to_string();
+
+    let initial = signed(&peer_key, 1, "node-v1");
+    assert_eq!(
+        receiver
+            .admit_serialized(&initial)
+            .expect("admit initial V2 record"),
+        ReceiverAdmission::Accepted
+    );
+
+    {
+        let mut durable = receiver
+            .durable_lock_required()
+            .expect("lock durable receiver");
+        let floor = durable
+            .ledger
+            .floors
+            .get_mut(&peer_id)
+            .expect("floor installed");
+        floor.max_expiry_ms = None;
+        floor.primary_signed_record_cbor = vec![0xff, 0x00, 0xfe];
+    }
+
+    let same_seq_fork = signed(&peer_key, 1, "node-fork");
+    assert_protocol_err(
+        receiver.admit_serialized(&same_seq_fork),
+        "stored peer record decode failed",
+    );
+
+    let next_seq = signed(&peer_key, 2, "node-v2");
+    assert_protocol_err(
+        receiver.admit_serialized(&next_seq),
+        "stored peer record decode failed",
+    );
+
+    let durable = receiver
+        .durable_lock_required()
+        .expect("lock durable receiver after rejected admissions");
+    let floor = durable
+        .ledger
+        .floors
+        .get(&peer_id)
+        .expect("corrupt floor remains untouched instead of resetting max_expiry_ms");
+    assert_eq!(floor.sequence, 1);
+    assert_eq!(floor.max_expiry_ms, None);
+    assert!(!floor.isolated);
+}

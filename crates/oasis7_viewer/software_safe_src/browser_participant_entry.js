@@ -197,12 +197,19 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     const formal = discovery.phase_capabilities.formal_participant_lookup === true;
     const anchor = reply.participant_formal_anchor;
     if (formal ? !isParticipantFormalAnchor(anchor) : anchor != null) fail("participant_discovery_mismatch");
-    return { admission: decoded(admissionRaw), anchor, registrationEnabled: reply.new_registration_enabled === true };
+    const publication = reply.owner_lookup_publication;
+    if (discovery.phase_capabilities.formal_owner_lookup === true) {
+      if (!formal || !isParticipantFormalAnchor(publication?.anchor)
+        || publication.anchor.position !== anchor.position || publication.anchor.record_id !== anchor.record_id
+        || publication.anchor.active_authority_id !== anchor.active_authority_id
+        || !hash32(publication.checkpoint_digest) || !hash32(publication.authority_context)) fail("participant_discovery_mismatch");
+    } else if (publication != null) fail("participant_discovery_mismatch");
+    return { admission: decoded(admissionRaw), anchor, publication, registrationEnabled: reply.new_registration_enabled === true };
   }
   function formalReadRequired(row) {
     return row.formalRegistration || row.registrationFormalLookup || row.ownerRead?.read?.request?.formal_anchor;
   }
-  async function proofs(record, authorized) {
+  async function proofs(record, authorized, includeAccess = false) {
     if (!canonicalAgentId || (recoveryOnly && agentId && canonicalAgentId !== agentId)) fail("participant_binding_required");
     const readRequest = { contract_version: 1, observation_nonce: hex(cryptoImpl.getRandomValues(new Uint8Array(32))),
       world: clone(config.world), scope_id: `agent:${canonicalAgentId}`, min_commit: null,
@@ -245,7 +252,8 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
       if (json(current.ownerRead) !== json(access)) fail("participant_original_conflict");
       current.ownerControlRaw = raw; current.agentId = canonicalAgentId; return current;
     });
-    return { owner: clone(record.owner), admission: authorized.admission, ownerControl: { rawJson: raw } };
+    return { owner: clone(record.owner), admission: authorized.admission, ownerControl: { rawJson: raw },
+      ...(includeAccess ? { access, ownerLookupPublication: authorized.publication } : {}) };
   }
   async function ensureOwner() {
       let record = await load();
@@ -390,7 +398,9 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
       const result = await proofs(record, await authorize(record.owner, discovery));
       return { state: "bound", agentId: canonicalAgentId, ...result };
     } catch (error) {
-      if (recoveryOnly) throw error;
+      // Formal registration starts only from a verified slot reservation.
+      // A failed owner read must not authorize the legacy account-entry path.
+      if (recoveryOnly || discovery.phase_capabilities.formal_owner_view === true || formalReadRequired(record)) throw error;
       if (error.code === "participant_binding_required" || error.code === "participant_request_failed" || error.code === "participant_response_unknown" || error.code === "participant_network_failed") return { state: "needs_participant", code: error.code === "participant_binding_required" ? "participant_binding_unverified" : error.code, diagnostic: error.diagnostic };
       throw error;
     }
@@ -462,7 +472,7 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
       const discovery = await discover(); const record = await load();
       if (record?.agentId) canonicalAgentId = record.agentId;
       if (!record?.owner) fail("participant_prepare_required");
-      return proofs(record, await authorize(record.owner, discovery));
+      return proofs(record, await authorize(record.owner, discovery), true);
     },
   };
 }

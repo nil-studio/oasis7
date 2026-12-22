@@ -1,4 +1,4 @@
-//! Build-pinned, single-fixture experiment for #10363. The CI build is the
+//! Build-pinned, opt-in worker experiments for #10363. The CI build is the
 //! trust boundary. No digest, path or native code is accepted from the guest,
 //! transaction, response frame or runtime environment.
 use super::*;
@@ -13,6 +13,9 @@ use std::{
     time::Instant,
 };
 
+#[path = "prepared_worker_catalog.rs"]
+pub mod catalog;
+
 const WASM: &str = "e1f0dca0c7e94ba9e4a0b605873eac07a2bffeeb31b666cffd3583e917c51b9c";
 const MODULE: &str = "module.rule_plan.factory_wear_v1";
 const DOMAIN: &[u8; 32] = b"oasis7.bench.factory.wear.v1.aot";
@@ -24,10 +27,14 @@ thread_local! {
 }
 
 pub(crate) fn configure() {
+    catalog::configure();
     ACTIVE.set(std::env::var_os(FLAG).as_deref() == Some(std::ffi::OsStr::new("1")));
 }
 
-pub(crate) fn configure_child(command: &mut Command, request: &ModuleCallRequest) {
+pub(crate) fn configure_child(command: &mut Command, request: &ModuleCallRequest, output_max: u64) {
+    if catalog::dispatch(command, request, output_max) {
+        return;
+    }
     if ACTIVE.get() && request.module_id == MODULE {
         command.env(FLAG, "1");
     }
@@ -102,7 +109,11 @@ pub fn prepare_fixture(source: &Path, dest: &Path) -> Result<(), &'static str> {
 fn pinned_image() -> Result<PreparedWorkerModuleV1, &'static str> {
     let pin = option_env!("OASIS7_BENCH_BUILD_PIN").ok_or("no build pin")?;
     let path = option_env!("OASIS7_BENCH_BUILD_IMAGE").ok_or("no build image")?;
-    let image = read_bounded(Path::new(path), MAX_IMAGE_BYTES)?.into_boxed_slice();
+    checked_image(Path::new(path), pin)
+}
+
+fn checked_image(path: &Path, pin: &str) -> Result<PreparedWorkerModuleV1, &'static str> {
+    let image = read_bounded(path, MAX_IMAGE_BYTES)?.into_boxed_slice();
     if sha256_hex(&image) != pin {
         return Err("build pin mismatch");
     }
@@ -115,7 +126,7 @@ pub(crate) fn load(
     output_max: u64,
 ) -> Result<Option<WasmExecutor>, &'static str> {
     if !ACTIVE.get() {
-        return Ok(None);
+        return catalog::load(r, output_max);
     }
     if r.module_id != MODULE || r.wasm_hash != WASM || output_max != OUTPUT {
         return Err("unmatched benchmark request");

@@ -175,43 +175,97 @@ impl RegistrationLookupV1 {
         &self,
         world: &WorldIdentity,
     ) -> Result<crate::world_service::RequestCorrelation, String> {
-        use crate::world_service::VIEW_PATH;
         use crate::world_service_wire::WorldServicePayloadV1;
-        self.publication.validate()?;
-        self.lookup.request.validate().map_err(|e| e.to_string())?;
-        let read = &self.read.request;
-        read.validate_formal_shape().map_err(|e| e.to_string())?;
         let WorldServicePayloadV1::GameParticipantRegister { owner, .. } = &self.lookup.original
         else {
             return Err("expected an original registration".into());
         };
-        if self.schema_version != 1
-            || &read.world != world
-            || read.formal_anchor.as_ref() != Some(&self.publication.anchor)
-            || read.fixed_commit.is_some()
-            || read.min_commit.is_some()
-            || read.deadline_unix_ms.is_some()
-            || !read
-                .scope_id
-                .strip_prefix("agent:")
-                .is_some_and(|s| !s.trim().is_empty() && s.len() <= 256)
-            || self.read.subject_public_key != owner.subject_public_key
-        {
-            return Err("registration lookup audience mismatch".into());
-        }
-        verify_owner_signature_strict(
-            VIEW_PATH,
-            read,
-            &self.read.subject_public_key,
-            &self.read.signature_hex,
-        )?;
-        let correlation = crate::world_service_correlation::derive_correlation(
-            world.clone(),
-            &self.lookup.original,
-        )?;
-        if correlation.key != self.lookup.request.key {
-            return Err("registration lookup key mismatch".into());
-        }
-        Ok(correlation)
+        verify_lookup(
+            self.schema_version,
+            &self.publication,
+            &self.lookup,
+            &self.read,
+            world,
+            &owner.subject_public_key,
+        )
     }
+}
+
+/// The browser retains the complete task/goal payload. Never accept a
+/// registration receipt or a legacy unqualified response in this domain.
+pub const OWNER_LOOKUP_PATH: &str = "/v1/world/formal-owner-lookup";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnerLookupV1 {
+    pub schema_version: u32,
+    pub publication: PublicationV1,
+    pub lookup: crate::world_service_wire::AuthenticatedLookup,
+    pub read: SignedReadRequest<crate::world_service::ReadWorldViewRequest>,
+}
+
+impl OwnerLookupV1 {
+    pub fn verify(
+        &self,
+        world: &WorldIdentity,
+    ) -> Result<crate::world_service::RequestCorrelation, String> {
+        use crate::world_service_wire::WorldServicePayloadV1::*;
+        let (agent, signer) = match &self.lookup.original {
+            GameTaskCreate(q) => (&q.request.agent_id, &q.subject_public_key),
+            GameGoalPublish(q) => (&q.request.agent_id, &q.subject_public_key),
+            _ => return Err("expected a task or goal original".into()),
+        };
+        if self.read.request.scope_id.strip_prefix("agent:") != Some(agent.as_str()) {
+            return Err("owner lookup agent mismatch".into());
+        }
+        verify_lookup(
+            self.schema_version,
+            &self.publication,
+            &self.lookup,
+            &self.read,
+            world,
+            signer,
+        )
+    }
+}
+
+fn verify_lookup(
+    schema_version: u32,
+    publication: &PublicationV1,
+    lookup: &crate::world_service_wire::AuthenticatedLookup,
+    signed: &SignedReadRequest<crate::world_service::ReadWorldViewRequest>,
+    world: &WorldIdentity,
+    signer: &str,
+) -> Result<crate::world_service::RequestCorrelation, String> {
+    use crate::world_service::VIEW_PATH;
+    publication.validate()?;
+    lookup.request.validate().map_err(|e| e.to_string())?;
+    let read = &signed.request;
+    read.validate_formal_shape().map_err(|e| e.to_string())?;
+    if schema_version != 1
+        || &read.world != world
+        || read.formal_anchor.as_ref() != Some(&publication.anchor)
+        || read.fixed_commit.is_some()
+        || read.min_commit.is_some()
+        || read.deadline_unix_ms.is_some()
+        || !read
+            .scope_id
+            .strip_prefix("agent:")
+            .is_some_and(|s| !s.trim().is_empty() && s.len() <= 256)
+        || signed.subject_public_key != signer
+    {
+        return Err("formal lookup audience mismatch".into());
+    }
+    verify_owner_signature_strict(
+        VIEW_PATH,
+        read,
+        &signed.subject_public_key,
+        &signed.signature_hex,
+    )?;
+    let correlation =
+        crate::world_service_correlation::derive_correlation(world.clone(), &lookup.original)?;
+    if correlation.key != lookup.request.key {
+        return Err("formal lookup key mismatch".into());
+    }
+    Ok(correlation)
 }

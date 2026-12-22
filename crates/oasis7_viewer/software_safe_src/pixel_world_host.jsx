@@ -212,6 +212,9 @@ export function PixelWorldCanvasRenderer(props) {
           data-world-feedback-phase={props.selectionFeedback?.()?.phase}>
           <Show when={visualState().selection}>
             <span>{`${tr(props.locale(), "已选中", "Selected")}: ${selectedEntityLabel()}`}</span>
+            <Show when={!props.selectionStatus?.() && props.onInspectSelection}>
+              <button type="button" class="pixel-world-canvas__selection-action" data-testid="pixel-world-selection-open-command" onClick={() => props.onInspectSelection(visualState().selection)}>{tr(props.locale(), "指令 →", "Command →")}</button>
+            </Show>
           </Show>
           <Show when={props.selectionStatus?.()}>
             <div class="pixel-world-selection-status" role="status" aria-live="polite" data-world-selection-status={props.selectionStatus()}>
@@ -1114,6 +1117,7 @@ export function PixelWorldHost(props) {
           onHover={(selection) => adapter().simulateHover(selection)}
           hoveredHotspot={hoveredHotspot}
           onFatal={(message) => adapter().simulateFatal(message)}
+          onInspectSelection={() => focusMode() ? focusController.openCommandDrawer() : focusViewerPanel("viewer-details-panel")}
           onCanvasMount={runtimeController.onCanvasMount}
         />
       </Show>

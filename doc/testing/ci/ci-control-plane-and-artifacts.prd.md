@@ -117,7 +117,7 @@ Linux Hosted CI 常规编译、架构检查、浏览器回归与打包任务必�
 - 系统设计依据：[镜像结构与消费边界](ci-base-images.design.md#ci-base-image-structure)、[构建、发布与信任决策](ci-base-images.design.md#ci-base-image-trust)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/ci-release-web-image.py`](../../../scripts/ci-release-web-image.py)、[`scripts/ci-rust-cache-admission.py`](../../../scripts/ci-rust-cache-admission.py)、[`scripts/tests/ci-image-cache.test.py`](../../../scripts/tests/ci-image-cache.test.py)、[`scripts/tests/ci-release-web-image.test.py`](../../../scripts/tests/ci-release-web-image.test.py)、[`scripts/tests/ci-portable-cache-container-contract.test.py`](../../../scripts/tests/ci-portable-cache-container-contract.test.py)
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（`#10412` 与 `#10525` 已完成 14 个内置 `pigz` GHCR `v1.6.0` 基础镜像摘要与缓存命名空间统一成套轮转）；环境：Hosted Linux CI 容器执行环境与 `workflow-governance` 镜像/缓存契约单测；验收范围：全链路 `@sha256:` 摘要与 `image_source` 成套锁定、非特权 `1001:1001` 只读缓存与 Docker Socket 阻断边界、以及镜像 digest 绑定的缓存命名空间隔离（见 `AC-CI-IMG-001`）
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@ed25570ee79df6717b38761a66eb19ec591dea3c`（`#10412`、`#10525` 与 `#10556` 已完成 14 个内置 `pigz` GHCR `v1.6.0` 基础镜像摘要与缓存命名空间统一成套轮转）；环境：Hosted Linux CI 容器执行环境与 `workflow-governance` 镜像/缓存契约单测；验收范围：全链路 `@sha256:` 摘要与 `image_source` 成套锁定、非特权 `1001:1001` 只读缓存与 Docker Socket 阻断边界、以及镜像 digest 绑定的缓存命名空间隔离（见 `AC-CI-IMG-001`）
 - 剩余范围：无（后续镜像版本升级按发版轮转规程成套推进）
 
 <a id="ac-ci-img-001"></a>

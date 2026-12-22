@@ -46,7 +46,7 @@
 
 | 组件 / 门禁 | 当前状态（基线 `87190820`） | 目标状态 | 剩余差距与演进边界 |
 | --- | --- | --- | --- |
-| `scripts/check-pr-boundaries.sh` | 已开启 `CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"` 与 `TRACE_REFS_GATE_DEFAULT_MODE="blocking"`，全仓 75 个 workspace crate 全部映射至 `L0–L3` 切片环 | 持续覆盖新增拆包，支撑玩家产品域与工程平台域跨层切片精确归属 | 每次物理新增 workspace crate 时须同 PR 登记环号映射（未映射包由三层报表 `--strict` 与边界门禁双重兜底检出） |
+| `scripts/check-pr-boundaries.sh` | 已开启 `CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"` 与 `TRACE_REFS_GATE_DEFAULT_MODE="blocking"`，全仓 77 个 workspace crate（含 `#10482` `oasis7_distfs_formal_storage` 与 `#10524` `oasis7_world_state_control`）全部映射至 `L0–L3` 切片环 | 持续覆盖新增拆包，支撑玩家产品域与工程平台域跨层切片精确归属 | 每次物理新增 workspace crate 时须同 PR 登记环号映射（未映射包由三层报表 `--strict` 与边界门禁双重兜底检出） |
 | `scripts/check-rust-hygiene.py` & `check-governance-hygiene-impact.py` | 已支持 `--closed-issue-policy`（`error` / `warn`）分层策略与纯代码 PR 删除活跃文档（反引号、相对链接、引用链接）目标文件的双向阻断（`#10471`），全仓源码卫生违规数为 `0` | PR 严守零关单新增/残留与零悬空删档，主干 `push` 宽区间回扫零误锁 `range_base` | `cargo test` 符号重命名或合并瘦身保持由 `check-doc-cargo-test-commands.py` 走三层报表 `advisory` 观测，不在 `Chore` 切片施加硬阻断 |
 | `scripts/requirement-trace.py` & `check-governance-hygiene-three-tier-report.py` | 已支持零源码侵入 `reverse --code`（高置信度 `L2 -> L3` 覆盖 `233/380 = 61.32%`）、全仓状态卡 `--signoff-candidates` 三档分层与离线 `git log` `verified_stale_cards` 巡检（`#10456`） | 作为三层开发体系的单一权威健康探针，驱动成熟卡片有序签收并周期性识别基线后代码漂移 | `--strict` 模式下的二层孤儿 ID 硬阻断目前仅覆盖 `doc/product/`；工程平台域二层孤儿硬门禁作为后续增量扩展保留 |
 
@@ -94,7 +94,7 @@
    - 仅从 `git ls-tree`（及 `--worktree` 下基于 `lstat()` 防符号链接逃逸的工作区受管文件）读取 Markdown，严格匹配 RFC-4122 v4 格式 `O7-REQ-[0-9a-f]{8}-...`；
    - 从 `doc/` 活跃设计文档的承接表格行与章节（`row_or_section` 高置信度作用域，支持同文档 `#local-anchor` 转发及上游 PRD 父需求向 `#ac-*` 子锚点继承唯一声明 `Trace ID`）以及仅含单个 `O7-REQ-*` 的文档级上下文（`doc_level` 软作用域），自动提取指向 `crates/`、`tools/`、`scripts/` 的真实仓库代码与测试路径，提供 `reverse --code <path-or-crate> [--include-doc-scoped]` 与 `query <O7-REQ-*>` `code_endpoints`，无需在业务源码中维护任何 `Trace refs` 注释。
 2. **三层全景聚合、分轨签收与离线陈旧度巡检（`scripts/check-governance-hygiene-three-tier-report.py`）**：
-   - **Layer 1 & Layer 2**：统计 `doc/product/` 双状态卡分布、二层设计承接覆盖率（要求孤儿产品 ID 数为 `0`）、全仓 `O7-REQ-*` 唯一声明计数（`380` 项）、高置信度 `L2 -> L3` 派生映射覆盖率（`l2_to_l3_mapped_trace_ids_count`）以及 `check-doc-cargo-test-commands` 非阻断过滤词失效提示数；
+   - **Layer 1 & Layer 2**：统计 `doc/product/` 双状态卡分布、全域二层设计承接覆盖率（在 `--strict` 下要求产品域 `orphan_product_trace_ids` 与工程/专业域 `orphan_professional_trace_ids` 均须为 `0`，即所有非产品域声明须直接位于二层 `.design.md` 规范或在二层 `.design.md` 具备正式 `reference` 记录）、全仓 `O7-REQ-*` 唯一声明计数（`380` 项）、高置信度 `L2 -> L3` 派生映射覆盖率（`l2_to_l3_mapped_trace_ids_count`）以及 `check-doc-cargo-test-commands` 非阻断过滤词失效提示数；
    - **Layer 3**：对照 `Cargo.toml` workspace 成员与 `check-pr-boundaries.sh` 环映射表校验未映射 crate 数为 `0`，调用 `check-rust-hygiene` 统计合规 `// dark:` / `allow(dead_code)` 与违规数，并在提供 GitHub 数据源时校验开放 Issue 标签、业务 PR **可见正文（剥离 HTML 注释后）** 的 `Trace-Refs` 合规率，以及豁免 `dependabot`/`renovate` 自动依赖更新后的 PR 标题 `[Slice: <Type>]` 前缀缺失与标题/正文不一致可观测计数（`open_prs_missing_title_slice_tag`、`open_prs_title_body_slice_mismatch`）；
    - **双轨三档签收队列（`--signoff-candidates`）、二级离线陈旧度巡检（`verified_stale_cards`）与近期合入业务 PR 叶卡对账（`recent_business_unlogged_cards`）**：
      - 扫描全仓活跃 PRD 状态卡：将 `已实现待验证` 卡片按路径、卡片上下文及同文档关联 `AC-*` 章节与 `AC` 细化验收表行（通过显式表格状态机隔离非 `AC` 普通业务表）确定性归入 `Tier-E`（工程平台轨，依托 CI 与契约测试四要素签收）、`Tier-P1`（确定性/S6 浏览器产品叶卡轨，须零未核实残余范围方可按固定 SHA 签收）与 `Tier-P2`（含陌生访客/非项目成员访客问答/真人试玩/L4B 多节点/经济观察的产品叶卡轨，强制标注 `requires_human_or_l4b_evidence=true` 防自动化代签）；

@@ -535,15 +535,7 @@ impl PeerRecordReceiver {
                     .expect("same-sequence conflict requires an existing floor");
                 current.conflict_signed_record_cbor = Some(signed_bytes);
                 current.isolated = true;
-                let existing_max = current.max_expiry_ms.unwrap_or_else(|| {
-                    decode_stored_record(&current.primary_signed_record_cbor)
-                        .and_then(|r| {
-                            r.record.expires_at_ms().map_err(|reason| {
-                                protocol_error(format!("invalid expiry: {reason}"))
-                            })
-                        })
-                        .unwrap_or(0)
-                });
+                let existing_max = resolve_floor_max_expiry_ms(current)?;
                 current.max_expiry_ms =
                     Some(existing_max.max(new_expiry).max(pre_v1_expiry.unwrap_or(0)));
                 if let Some(time) = admission_time {
@@ -559,15 +551,7 @@ impl PeerRecordReceiver {
                 let pre_v1_expiry = next.pre_migration_v1_expiries.remove(&peer_id);
                 let max_expiry_ms = match current {
                     Some(existing) => {
-                        let existing_max = existing.max_expiry_ms.unwrap_or_else(|| {
-                            decode_stored_record(&existing.primary_signed_record_cbor)
-                                .and_then(|r| {
-                                    r.record.expires_at_ms().map_err(|reason| {
-                                        protocol_error(format!("invalid expiry: {reason}"))
-                                    })
-                                })
-                                .unwrap_or(0)
-                        });
+                        let existing_max = resolve_floor_max_expiry_ms(existing)?;
                         Some(existing_max.max(new_expiry).max(pre_v1_expiry.unwrap_or(0)))
                     }
                     None => {
@@ -1060,6 +1044,16 @@ fn validate_loaded_ledger(ledger: &ReceiverLedgerV2) -> Result<(), WorldError> {
         }
     }
     Ok(())
+}
+
+fn resolve_floor_max_expiry_ms(floor: &PeerFloorV2) -> Result<i64, WorldError> {
+    match floor.max_expiry_ms {
+        Some(max_expiry_ms) => Ok(max_expiry_ms),
+        None => decode_stored_record(&floor.primary_signed_record_cbor)?
+            .record
+            .expires_at_ms()
+            .map_err(|reason| protocol_error(format!("invalid stored record expiry: {reason}"))),
+    }
 }
 
 pub(super) fn decode_stored_record(bytes: &[u8]) -> Result<SignedPeerRecord, WorldError> {

@@ -11,46 +11,39 @@ mod worker_execution_entry;
 use worker_execution_context::WorkerExecutionContextV1;
 #[cfg(feature = "wasmtime")]
 pub use worker_execution_entry::{WasmExecutionUsageV1, worker_usage_frame};
+#[cfg(feature = "wasmtime")]
+mod compiled_cache;
 mod metrics;
 #[cfg(feature = "wasmtime")]
 mod preparation;
 #[cfg(feature = "wasmtime")]
 pub mod prepared_worker;
+#[cfg(feature = "wasmtime")]
+mod watchdog;
 
+#[cfg(feature = "wasmtime")]
+pub(crate) use compiled_cache::{
+    CompiledModuleCache, DiskCompiledModuleCache, compiled_engine_fingerprint, sha256_hex,
+};
 pub use metrics::{
     CompileCachePathKind, SharedWasmExecutorMetrics, WasmExecutorMetricsSnapshot,
     WasmExecutorModuleHotspot, global_wasm_executor_metrics, init_shared_wasm_executor_metrics,
     snapshot_global_wasm_executor_metrics, snapshot_wasm_executor_metrics,
 };
+#[cfg(feature = "wasmtime")]
+use watchdog::EpochWatchdogController;
 
 #[cfg(feature = "wasmtime")]
-use oasis7_wasm_abi::{BoundedLruCache, ModuleLimits};
+pub(crate) use oasis7_wasm_abi::ModuleLimits;
 use oasis7_wasm_abi::{
     ModuleCallErrorCode, ModuleCallFailure, ModuleCallRequest, ModuleOutput, ModuleSandbox,
 };
-#[cfg(feature = "wasmtime")]
-use sha2::{Digest, Sha256};
-#[cfg(feature = "wasmtime")]
-use std::collections::BTreeMap;
 use std::fmt;
-#[cfg(feature = "wasmtime")]
-use std::fs;
-#[cfg(feature = "wasmtime")]
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
 #[cfg(feature = "wasmtime")]
-use std::sync::{
-    Mutex,
-    atomic::{AtomicU64, Ordering},
-    mpsc,
-};
+use std::sync::Mutex;
 use std::time::Instant;
-
-#[cfg(feature = "wasmtime")]
-const COMPILED_CACHE_MAGIC: &[u8; 8] = b"O7CWASM1";
-#[cfg(feature = "wasmtime")]
-const COMPILED_CACHE_VERSION: u32 = 1;
 
 /// A sandbox stub that always returns a fixed result.
 #[derive(Debug, Clone)]
@@ -127,122 +120,6 @@ pub struct WasmExecutor {
 struct WasmStoreState {
     limits: wasmtime::StoreLimits,
     worker: Option<Arc<WorkerExecutionContextV1>>,
-}
-
-#[cfg(feature = "wasmtime")]
-enum WatchdogCommand {
-    Arm {
-        ticket: u64,
-        timeout: std::time::Duration,
-    },
-    Disarm {
-        ticket: u64,
-    },
-    Shutdown,
-}
-
-#[cfg(feature = "wasmtime")]
-struct EpochWatchdogController {
-    next_ticket: AtomicU64,
-    command_tx: mpsc::Sender<WatchdogCommand>,
-    join_handle: Mutex<Option<std::thread::JoinHandle<()>>>,
-}
-
-#[cfg(feature = "wasmtime")]
-impl EpochWatchdogController {
-    fn new(engine: wasmtime::Engine) -> Self {
-        let (command_tx, command_rx) = mpsc::channel::<WatchdogCommand>();
-        let join_handle = std::thread::spawn(move || {
-            let mut armed: BTreeMap<u64, std::time::Instant> = BTreeMap::new();
-            loop {
-                match armed.values().min().copied() {
-                    Some(deadline) => {
-                        let timeout = deadline.saturating_duration_since(std::time::Instant::now());
-                        match command_rx.recv_timeout(timeout) {
-                            Ok(command) => match command {
-                                WatchdogCommand::Arm { ticket, timeout } => {
-                                    armed.insert(ticket, std::time::Instant::now() + timeout);
-                                }
-                                WatchdogCommand::Disarm {
-                                    ticket: disarm_ticket,
-                                } => {
-                                    armed.remove(&disarm_ticket);
-                                }
-                                WatchdogCommand::Shutdown => break,
-                            },
-                            Err(mpsc::RecvTimeoutError::Timeout) => {
-                                engine.increment_epoch();
-                                let now = std::time::Instant::now();
-                                armed.retain(|_, deadline| *deadline > now);
-                            }
-                            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                        }
-                    }
-                    None => match command_rx.recv() {
-                        Ok(WatchdogCommand::Arm { ticket, timeout }) => {
-                            armed.insert(ticket, std::time::Instant::now() + timeout);
-                        }
-                        Ok(WatchdogCommand::Disarm { .. }) => {}
-                        Ok(WatchdogCommand::Shutdown) | Err(_) => break,
-                    },
-                }
-            }
-        });
-        Self {
-            next_ticket: AtomicU64::new(1),
-            command_tx,
-            join_handle: Mutex::new(Some(join_handle)),
-        }
-    }
-
-    fn arm(self: &Arc<Self>, timeout_ms: u64) -> EpochWatchdogGuard {
-        let ticket = self.next_ticket.fetch_add(1, Ordering::Relaxed);
-        let _ = self.command_tx.send(WatchdogCommand::Arm {
-            ticket,
-            timeout: std::time::Duration::from_millis(timeout_ms.max(1)),
-        });
-        EpochWatchdogGuard {
-            controller: Arc::clone(self),
-            ticket,
-        }
-    }
-}
-
-#[cfg(feature = "wasmtime")]
-impl Drop for EpochWatchdogController {
-    fn drop(&mut self) {
-        let _ = self.command_tx.send(WatchdogCommand::Shutdown);
-        if let Some(join_handle) = self
-            .join_handle
-            .lock()
-            .expect("watchdog mutex poisoned")
-            .take()
-        {
-            let _ = join_handle.join();
-        }
-    }
-}
-
-#[cfg(feature = "wasmtime")]
-struct EpochWatchdogGuard {
-    controller: Arc<EpochWatchdogController>,
-    ticket: u64,
-}
-
-#[cfg(feature = "wasmtime")]
-impl Drop for EpochWatchdogGuard {
-    fn drop(&mut self) {
-        let _ = self.command_tx().send(WatchdogCommand::Disarm {
-            ticket: self.ticket,
-        });
-    }
-}
-
-#[cfg(feature = "wasmtime")]
-impl EpochWatchdogGuard {
-    fn command_tx(&self) -> &mpsc::Sender<WatchdogCommand> {
-        &self.controller.command_tx
-    }
 }
 
 #[cfg(feature = "wasmtime")]
@@ -429,157 +306,6 @@ impl WasmExecutor {
     #[cfg(feature = "wasmtime")]
     pub fn engine(&self) -> &wasmtime::Engine {
         &self.engine
-    }
-
-    #[cfg(all(feature = "wasmtime", test))]
-    pub(crate) fn compiled_cache_len(&self) -> usize {
-        self.compiled_cache
-            .lock()
-            .expect("compiled cache poisoned")
-            .len()
-    }
-
-    #[cfg(feature = "wasmtime")]
-    fn compile_module_cached_with_metrics(
-        &self,
-        wasm_hash: &str,
-        wasm_bytes: &[u8],
-    ) -> Result<CompileModuleOutcome, ModuleCallFailure> {
-        let actual_hash = sha256_hex(wasm_bytes);
-        if actual_hash != wasm_hash {
-            return Err(self.failure(
-                &ModuleCallRequest {
-                    module_id: wasm_hash.to_string(),
-                    wasm_hash: wasm_hash.to_string(),
-                    trace_id: "compile".to_string(),
-                    entrypoint: "call".to_string(),
-                    input: Vec::new(),
-                    limits: ModuleLimits::default(),
-                    wasm_bytes: Arc::<[u8]>::from([]),
-                },
-                ModuleCallErrorCode::Trap,
-                format!("wasm hash mismatch expected {wasm_hash} found {actual_hash}"),
-            ));
-        }
-        let mut cache = self.compiled_cache.lock().expect("compiled cache poisoned");
-        if let Some(module) = cache.get(wasm_hash) {
-            return Ok(CompileModuleOutcome {
-                module,
-                cache_path: CompileCachePathKind::MemoryHit,
-                compile_ms: 0,
-                deserialize_ms: 0,
-            });
-        }
-        drop(cache);
-
-        let deserialize_started = Instant::now();
-        if let Some(module) = self.load_compiled_module_from_disk(wasm_hash) {
-            let mut cache = self.compiled_cache.lock().expect("compiled cache poisoned");
-            cache.insert(wasm_hash.to_string(), module.clone());
-            return Ok(CompileModuleOutcome {
-                module,
-                cache_path: CompileCachePathKind::DiskHit,
-                compile_ms: 0,
-                deserialize_ms: elapsed_ms(deserialize_started),
-            });
-        }
-
-        let compile_started = Instant::now();
-        let module = wasmtime::Module::new(&self.engine, wasm_bytes).map_err(|err| {
-            self.failure(
-                &ModuleCallRequest {
-                    module_id: wasm_hash.to_string(),
-                    wasm_hash: wasm_hash.to_string(),
-                    trace_id: "compile".to_string(),
-                    entrypoint: "call".to_string(),
-                    input: Vec::new(),
-                    limits: ModuleLimits::default(),
-                    wasm_bytes: Arc::<[u8]>::from([]),
-                },
-                ModuleCallErrorCode::Trap,
-                format!("compile failed: {err}"),
-            )
-        })?;
-        #[cfg(target_os = "linux")]
-        worker_bench::interval(worker_bench::COMPILE, compile_started);
-        let module = Arc::new(module);
-        self.store_compiled_module_to_disk(wasm_hash, module.as_ref());
-        let mut cache = self.compiled_cache.lock().expect("compiled cache poisoned");
-        cache.insert(wasm_hash.to_string(), module.clone());
-        Ok(CompileModuleOutcome {
-            module,
-            cache_path: CompileCachePathKind::CompileMiss,
-            compile_ms: elapsed_ms(compile_started),
-            deserialize_ms: 0,
-        })
-    }
-
-    #[cfg(feature = "wasmtime")]
-    fn load_compiled_module_from_disk(&self, wasm_hash: &str) -> Option<Arc<wasmtime::Module>> {
-        let disk_cache = self.compiled_disk_cache.as_ref()?;
-        let path = disk_cache.module_path(wasm_hash);
-        if !path.exists() {
-            return None;
-        }
-        let wrapped = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(_) => {
-                let _ = fs::remove_file(&path);
-                return None;
-            }
-        };
-        let serialized = match unwrap_compiled_cache_artifact(&wrapped) {
-            Some(bytes) => bytes,
-            None => {
-                let _ = fs::remove_file(&path);
-                return None;
-            }
-        };
-        if wasmtime::Engine::detect_precompiled(&serialized).is_none() {
-            let _ = fs::remove_file(&path);
-            return None;
-        }
-        match unsafe { wasmtime::Module::deserialize(&self.engine, &serialized) } {
-            Ok(module) => Some(Arc::new(module)),
-            Err(_) => {
-                let _ = fs::remove_file(&path);
-                None
-            }
-        }
-    }
-
-    #[cfg(feature = "wasmtime")]
-    fn store_compiled_module_to_disk(&self, wasm_hash: &str, module: &wasmtime::Module) {
-        let Some(disk_cache) = self.compiled_disk_cache.as_ref() else {
-            return;
-        };
-        let path = disk_cache.module_path(wasm_hash);
-        let Some(parent) = path.parent() else {
-            return;
-        };
-        if fs::create_dir_all(parent).is_err() {
-            return;
-        }
-        let serialized = match module.serialize() {
-            Ok(serialized) => serialized,
-            Err(_) => return,
-        };
-        let wrapped = wrap_compiled_cache_artifact(&serialized);
-        let temp_path = path.with_extension("tmp");
-        if fs::write(&temp_path, wrapped).is_err() {
-            let _ = fs::remove_file(&temp_path);
-            return;
-        }
-        if fs::rename(&temp_path, &path).is_err() {
-            let _ = fs::remove_file(&temp_path);
-        }
-    }
-
-    #[cfg(all(feature = "wasmtime", test))]
-    pub(crate) fn compiled_disk_cache_path_for_test(&self, wasm_hash: &str) -> Option<PathBuf> {
-        self.compiled_disk_cache
-            .as_ref()
-            .map(|cache| cache.module_path(wasm_hash))
     }
 
     fn failure(
@@ -1028,164 +754,8 @@ impl WasmExecutor {
     }
 }
 
-#[cfg(feature = "wasmtime")]
-struct CompileModuleOutcome {
-    module: Arc<wasmtime::Module>,
-    cache_path: CompileCachePathKind,
-    compile_ms: u64,
-    deserialize_ms: u64,
-}
-
 fn elapsed_ms(started: Instant) -> u64 {
     started.elapsed().as_millis().try_into().unwrap_or(u64::MAX)
-}
-
-#[cfg(feature = "wasmtime")]
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(&mut out, "{byte:02x}");
-    }
-    out
-}
-
-#[cfg(feature = "wasmtime")]
-fn compiled_engine_fingerprint(engine: &wasmtime::Engine, config: &WasmExecutorConfig) -> String {
-    let mut hasher = DefaultHasher::new();
-    engine.precompile_compatibility_hash().hash(&mut hasher);
-    let precompile_key = hasher.finish();
-    format!(
-        "wasmtime-cf-v3-key{:016x}-{}-{}-fuel{}-mem{}-out{}-call{}",
-        precompile_key,
-        std::env::consts::ARCH,
-        std::env::consts::OS,
-        config.max_fuel,
-        config.max_mem_bytes,
-        config.max_output_bytes,
-        config.max_call_ms
-    )
-}
-
-#[cfg(feature = "wasmtime")]
-fn wrap_compiled_cache_artifact(serialized: &[u8]) -> Vec<u8> {
-    let checksum = Sha256::digest(serialized);
-    let mut wrapped =
-        Vec::with_capacity(COMPILED_CACHE_MAGIC.len() + 4 + 8 + checksum.len() + serialized.len());
-    wrapped.extend_from_slice(COMPILED_CACHE_MAGIC);
-    wrapped.extend_from_slice(&COMPILED_CACHE_VERSION.to_le_bytes());
-    wrapped.extend_from_slice(&(serialized.len() as u64).to_le_bytes());
-    wrapped.extend_from_slice(checksum.as_slice());
-    wrapped.extend_from_slice(serialized);
-    wrapped
-}
-
-#[cfg(feature = "wasmtime")]
-fn unwrap_compiled_cache_artifact(wrapped: &[u8]) -> Option<Vec<u8>> {
-    let header_len = COMPILED_CACHE_MAGIC.len() + 4 + 8 + 32;
-    if wrapped.len() < header_len {
-        return None;
-    }
-    if &wrapped[..COMPILED_CACHE_MAGIC.len()] != COMPILED_CACHE_MAGIC {
-        return None;
-    }
-    let version_offset = COMPILED_CACHE_MAGIC.len();
-    let version = u32::from_le_bytes(
-        wrapped[version_offset..version_offset + 4]
-            .try_into()
-            .ok()?,
-    );
-    if version != COMPILED_CACHE_VERSION {
-        return None;
-    }
-    let len_offset = version_offset + 4;
-    let payload_len = u64::from_le_bytes(wrapped[len_offset..len_offset + 8].try_into().ok()?);
-    let checksum_offset = len_offset + 8;
-    let payload_offset = checksum_offset + 32;
-    let payload_len = usize::try_from(payload_len).ok()?;
-    let payload = wrapped.get(payload_offset..payload_offset + payload_len)?;
-    if payload_offset + payload_len != wrapped.len() {
-        return None;
-    }
-    let expected_checksum = wrapped.get(checksum_offset..checksum_offset + 32)?;
-    let actual_checksum = Sha256::digest(payload);
-    if actual_checksum.as_slice() != expected_checksum {
-        return None;
-    }
-    Some(payload.to_vec())
-}
-
-#[cfg(feature = "wasmtime")]
-fn sanitize_cache_key(raw: &str) -> String {
-    let mut key = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-            key.push(ch);
-        } else {
-            key.push('_');
-        }
-    }
-    if key.is_empty() {
-        key.push_str("module");
-    }
-    key
-}
-
-#[cfg(feature = "wasmtime")]
-#[derive(Debug, Clone)]
-struct DiskCompiledModuleCache {
-    root: PathBuf,
-    engine_fingerprint: String,
-}
-
-#[cfg(feature = "wasmtime")]
-impl DiskCompiledModuleCache {
-    fn new(root: PathBuf, engine_fingerprint: String) -> std::io::Result<Self> {
-        let cache = Self {
-            root,
-            engine_fingerprint,
-        };
-        fs::create_dir_all(cache.cache_dir())?;
-        Ok(cache)
-    }
-
-    fn cache_dir(&self) -> PathBuf {
-        self.root.join(&self.engine_fingerprint)
-    }
-
-    fn module_path(&self, wasm_hash: &str) -> PathBuf {
-        let key = sanitize_cache_key(wasm_hash);
-        self.cache_dir().join(format!("{key}.cwasm"))
-    }
-}
-
-#[cfg(feature = "wasmtime")]
-#[derive(Debug)]
-struct CompiledModuleCache {
-    modules: BoundedLruCache<Arc<wasmtime::Module>>,
-}
-
-#[cfg(feature = "wasmtime")]
-impl CompiledModuleCache {
-    fn new(max_entries: usize) -> Self {
-        Self {
-            modules: BoundedLruCache::new(max_entries),
-        }
-    }
-
-    #[cfg(test)]
-    fn len(&self) -> usize {
-        self.modules.len()
-    }
-
-    fn get(&mut self, wasm_hash: &str) -> Option<Arc<wasmtime::Module>> {
-        self.modules.get_cloned(wasm_hash)
-    }
-
-    fn insert(&mut self, wasm_hash: String, module: Arc<wasmtime::Module>) {
-        self.modules.insert(wasm_hash, module);
-    }
 }
 
 #[cfg(test)]

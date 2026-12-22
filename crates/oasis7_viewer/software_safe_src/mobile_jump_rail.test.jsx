@@ -192,6 +192,79 @@ describe("mobile jump rail", () => {
     expect(document.activeElement).toBe(stagePanel);
   });
 
+  it("toggles More closed on a second click and exposes a Back to World close control inside world-summary", () => {
+    const secondaryNav = screen.getByRole("navigation", { name: /secondary viewer navigation/i });
+    const more = within(secondaryNav).getByRole("button", { name: "More" });
+    const gameplayDetails = document.querySelector("#viewer-gameplay-details");
+    const diagnostics = document.querySelector("#viewer-diagnostics-panel");
+    const stagePanel = document.querySelector("#viewer-stage-panel");
+    const summaryClose = document.querySelector('[data-testid="world-summary-overlay-close"]');
+
+    expect(summaryClose).toBeTruthy();
+    expect(summaryClose).toHaveTextContent("Back to World");
+    expect(more).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(more);
+    expect(gameplayDetails).toHaveProperty("open", true);
+    expect(diagnostics).toHaveProperty("open", true);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(more);
+    expect(gameplayDetails).toHaveProperty("open", false);
+    expect(diagnostics).toHaveProperty("open", false);
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(window.location.hash).toBe("#viewer-stage-panel");
+    expect(document.activeElement).toBe(stagePanel);
+
+    gameplayDetails.open = true;
+    gameplayDetails.dispatchEvent(new Event("toggle"));
+    expect(more).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(summaryClose);
+    expect(gameplayDetails).toHaveProperty("open", false);
+    expect(diagnostics).toHaveProperty("open", false);
+    expect(window.location.hash).toBe("#viewer-stage-panel");
+    expect(document.activeElement).toBe(stagePanel);
+  });
+
+  it("dismisses an open Gameplay Details overlay on Escape even when opened directly without Diagnostics", () => {
+    const gameplayDetails = document.querySelector("#viewer-gameplay-details");
+    const stagePanel = document.querySelector("#viewer-stage-panel");
+
+    gameplayDetails.open = true;
+    window.location.hash = "#viewer-gameplay-details";
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(gameplayDetails).toHaveProperty("open", false);
+    expect(window.location.hash).toBe("#viewer-stage-panel");
+    expect(document.activeElement).toBe(stagePanel);
+  });
+
+  it("resets nested Diagnostics and reopens on the first More click after Gameplay Details is closed natively", () => {
+    const secondaryNav = screen.getByRole("navigation", { name: /secondary viewer navigation/i });
+    const more = within(secondaryNav).getByRole("button", { name: "More" });
+    const gameplayDetails = document.querySelector("#viewer-gameplay-details");
+    const diagnostics = document.querySelector("#viewer-diagnostics-panel");
+
+    fireEvent.click(more);
+    expect(gameplayDetails).toHaveProperty("open", true);
+    expect(diagnostics).toHaveProperty("open", true);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+
+    // Simulate closing outer Gameplay Details natively while nested Diagnostics was open
+    gameplayDetails.open = false;
+    gameplayDetails.dispatchEvent(new Event("toggle"));
+
+    expect(diagnostics).toHaveProperty("open", false);
+    expect(more).toHaveAttribute("aria-expanded", "false");
+
+    // Clicking More once immediately reopens the overlay instead of taking a stale close branch
+    fireEvent.click(more);
+    expect(gameplayDetails).toHaveProperty("open", true);
+    expect(diagnostics).toHaveProperty("open", true);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("defines a stage-first single-column shell and on-demand drawer CSS without horizontal overflow", async () => {
     const css = await readExpandedCss("viewer_terminal_shell.css");
 

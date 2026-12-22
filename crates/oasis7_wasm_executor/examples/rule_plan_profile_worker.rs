@@ -6,6 +6,10 @@ fn main() {
         use oasis7_wasm_executor::prepared_worker::benchmark;
         let args: Vec<_> = std::env::args_os().skip(1).collect();
         match args.as_slice() {
+            [flag] if flag == "--verify-catalog" => {
+                benchmark::catalog::verify().expect("verify catalog");
+                return;
+            }
             [flag, source, dest] if flag == "--prepare-wear" => {
                 benchmark::prepare_fixture(source.as_ref(), dest.as_ref()).expect("prepare");
                 return;

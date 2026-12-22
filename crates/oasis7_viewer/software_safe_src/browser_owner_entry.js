@@ -4,7 +4,8 @@ import { createBrowserGameDatabase } from "./browser_game_identity.js";
 import { deliveryPhases, operationObservation, terminalDisposition } from "./browser_operation_lifecycle.js";
 const fail = (code, diagnostic) => { throw new BrowserParticipantError(code, diagnostic); };
 const hex = (bytes) => Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
-const VIEW = "/v1/world/view-json", SUBMIT = "/v1/world/submit", LOOKUP = "/v1/world/lookup", GOAL = "/v1/world/private-goal/prepare";
+const FORMAL_LOOKUP = "/v1/world/formal-owner-lookup";
+const SUBMIT = "/v1/world/submit", LOOKUP = "/v1/world/lookup", GOAL = "/v1/world/private-goal/prepare";
 
 // Explicit account entry is separate from credentials and executor activation.
 export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner, indexedDB, storage,
@@ -25,7 +26,10 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
   for (const slot of ["taskRaw", "publishRaw", "goalPrepareRaw"]) {
    if (record[`${slot}Phase`] !== undefined && !deliveryPhases.has(record[`${slot}Phase`])) fail("owner_storage_corrupt");
   }
-  if (record.schema === 2) for (const slot of ["taskRaw", "publishRaw"]) {
+  for (const slot of ["taskRaw", "publishRaw"]) {
+   const formal = record[`${slot}FormalLookup`];
+   if (formal !== undefined && (typeof formal !== "string" || !formal || !record[slot] || !record[`${slot}TerminalReply`])) fail("owner_storage_corrupt");
+   if (record.schema !== 2) continue;
    const phase = record[`${slot}SendState`];
    if (phase !== undefined && (!record[slot] || !["not_sent", "may_have_sent"].includes(phase)
     || (phase === "not_sent" && (record[`${slot}Receipt`] || record[`${slot}TerminalReply`]
@@ -45,18 +49,28 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
   catch { fail("participant_signing_failed"); }
   active(); return `{"request":${requestRaw},"subject_public_key":${JSON.stringify(ownerSigner.publicKeyHex)},"signature_hex":${JSON.stringify(signature)}}`;
  }
- async function access() {
+ async function access(lookup) {
   active(); const proofs = await participant.getParticipantProofs(); active();
-  const agentId = decoded(field(proofs.ownerControl.rawJson, ["view", "canonical_agent_owner", "agent_id"]));
-  const readRaw = JSON.stringify({ contract_version: 1, observation_nonce: hex(cryptoImpl.getRandomValues(new Uint8Array(32))), world: config.world, scope_id: `agent:${agentId}`, min_commit: null, fixed_commit: null, deadline_unix_ms: null });
-  const read = await signed(VIEW, readRaw);
-  return { raw: `{"owner":${JSON.stringify(proofs.owner)},"admission":${JSON.stringify(proofs.admission)},"read":${read},"response_profile":"owner_control_v1"}`, controlRaw: proofs.ownerControl.rawJson };
+  // Only the verified read and admission may accompany this observation.
+  // A formal task/goal submission requires its own formal original lookup.
+  const read = proofs.access.read.request;
+  if (read.formal_anchor) {
+   const publication = proofs.ownerLookupPublication;
+   if (!lookup || !publication) fail("game_protocol_unavailable", { stage: "owner_control" });
+   const historyRead = await signed("/v1/world/view", JSON.stringify(read));
+   const formal = `{"schema_version":1,"publication":${JSON.stringify(publication)},"lookup":${lookup},"read":${historyRead}}`;
+   return { raw: JSON.stringify(proofs.access), formal };
+  }
+  return { raw: JSON.stringify(proofs.access), controlRaw: proofs.ownerControl.rawJson };
  }
  const ownerCall = (kind, requestRaw, mutation = false, beforeDispatch) => atBrowserGameStage(kind === "prepare_goal" ? "owner_goal_prepare" : "owner_control", () => callOwner(kind, requestRaw, mutation, beforeDispatch));
  async function callOwner(kind, requestRaw, mutation = false, beforeDispatch) {
-  const accessView = await access(); active(); const accessRaw = accessView.raw;
+  const accessView = await access(kind === "lookup" ? requestRaw : null); active();
+  const accessRaw = accessView.raw;
+  if (accessView.formal) { kind = "formal_lookup"; requestRaw = accessView.formal; }
   const rawBody = `{"access":${accessRaw},"operation":{"kind":${JSON.stringify(kind)},"request":${requestRaw}}}`;
-  return participant.gatewayCall("/entry-owner/control", null, { rawBody, signal, beforeSend: mutation ? async () => { active(); await beforeDispatch?.(accessView.controlRaw); active(); } : undefined });
+  const reply = await participant.gatewayCall("/entry-owner/control", null, { rawBody, signal, beforeSend: mutation ? async () => { active(); await beforeDispatch?.(accessView.controlRaw); active(); } : active });
+  return mutation ? reply : { reply, formal: accessView.formal };
  }
  function verify(domain, requestRaw, reply, kind, validationRequest = requestRaw) {
   try { const raw = codec.verifyGatewayResponse(domain, requestRaw, reply, config.servicePublicKey); return codec.validate(kind, validationRequest, raw); }
@@ -70,31 +84,56 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
   const request = `{"request":{"contract_version":1,"key":${field(correlation, ["key"])}},"original":${payload}}`;
   return { request, correlation };
  }
+ function checkedLookup({ request, correlation }, reply, formal) {
+  if (!formal) return verify(LOOKUP, request, reply, "lookup", correlation);
+  if (field(formal, ["lookup"]) !== field(request, [])) fail("owner_original_conflict");
+  const raw = verify(FORMAL_LOOKUP, formal, reply, "lookup", correlation);
+  const result = decoded(raw);
+  if (result.formal_profile?.name !== "controlled_single_authority" || result.formal_profile.version !== 1
+    || result.execution_evidence_scope != null || result.terminal_recovery_authority != null
+    || !["committed", "rejected"].includes(result.outcome?.status)) fail("owner_response_unknown");
+  return raw;
+ }
  function terminalStatus(slot, record) {
   if (!record[`${slot}TerminalReply`]) return "unknown";
-  const { request, correlation } = lookupMaterial(record[slot], slot);
-  const raw = verify(LOOKUP, request, record[`${slot}TerminalReply`], "lookup", correlation);
+  const raw = checkedLookup(lookupMaterial(record[slot], slot), record[`${slot}TerminalReply`], record[`${slot}FormalLookup`]);
   const status = decoded(field(raw, ["outcome", "status"]));
   if (!terminalDisposition(status)) fail("owner_storage_corrupt");
   return status;
  }
  const lookup = (originalRaw, slot) => atBrowserGameStage(slot === "taskRaw" ? "owner_task_lookup" : "owner_goal_lookup", () => lookupOriginal(originalRaw, slot));
  async function lookupOriginal(originalRaw, slot) {
-  const { request, correlation } = lookupMaterial(originalRaw, slot);
-  const reply = await ownerCall("lookup", request);
-  const candidate = verify(LOOKUP, request, reply, "lookup", correlation);
+  const material = lookupMaterial(originalRaw, slot);
+  // The formal verifier reconstructs only the original no-deadline envelope.
+  if (field(originalRaw, ["contract_version"]) !== "1" || field(originalRaw, ["deadline_unix_ms"]) !== "null") fail("owner_original_conflict");
+  const { reply, formal } = await ownerCall("lookup", material.request);
+  const candidate = checkedLookup(material, reply, formal);
+  const terminal = `${slot}TerminalReply`, proof = `${slot}FormalLookup`;
   const winner = await update((current) => {
+   active();
    if (current[slot] !== originalRaw) fail("owner_original_conflict");
-   const raw = current[`${slot}TerminalReply`]
-    ? verify(LOOKUP, request, current[`${slot}TerminalReply`], "lookup", correlation) : candidate;
+   if (!formal && current[proof]) fail("participant_discovery_mismatch");
+   let raw = candidate;
+   let save = !current[terminal];
+   if (!save) {
+    const old = checkedLookup(material, current[terminal], current[proof]);
+    const state = decoded(field(old, ["outcome", "status"]));
+    if (!terminalDisposition(state)) fail("owner_storage_corrupt");
+    if (formal && !current[proof]) {
+     if (state !== decoded(field(candidate, ["outcome", "status"]))
+       || (state === "committed" && field(old, ["outcome", "receipt"]) !== field(candidate, ["outcome", "receipt"]))) fail("owner_original_conflict");
+     save = true;
+    } else raw = old;
+   }
    const state = decoded(field(raw, ["outcome", "status"]));
-   if (current[`${slot}TerminalReply`] && !terminalDisposition(state)) fail("owner_storage_corrupt");
-   if (!current[`${slot}TerminalReply`] && terminalDisposition(state)) current[`${slot}TerminalReply`] = reply;
+   if (save && terminalDisposition(state)) {
+    current[terminal] = reply;
+    if (formal) current[proof] = formal;
+   }
    current[`${slot}Observation`] = operationObservation({ phase: current[`${slot}Phase`], status: state, verified: true });
    return current;
   });
-  const raw = winner[`${slot}TerminalReply`]
-   ? verify(LOOKUP, request, winner[`${slot}TerminalReply`], "lookup", correlation) : candidate;
+  const raw = winner[terminal] ? checkedLookup(material, winner[terminal], winner[proof]) : candidate;
   const state = decoded(field(raw, ["outcome", "status"]));
   if (state !== "committed") {
    if (["rejected", "expired"].includes(state)) fail(state === "expired" ? "owner_operation_expired" : "owner_operation_rejected");
@@ -182,7 +221,9 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
   for (const slot of ["taskRaw", "publishRaw"]) if (local[slot] && !settled(slot, local) && isUnsent(local, slot)) return { agentId: binding.agentId, ...unsentStatus(local, slot) };
   try { await reconcile(); }
   catch (error) { if (["owner_operation_pending", "owner_response_unknown"].includes(error.code)) return { state: "pending", code: error.code, diagnostic: error.diagnostic, agentId: binding.agentId, operation: pendingOperation(await load()) }; throw error; }
-  const refreshed = await participant.getParticipantProofs(); active(); const controlRaw = refreshed.ownerControl.rawJson;
+  const refreshed = await participant.getParticipantProofs(); active();
+  if (refreshed.access.read.request.formal_anchor) fail("game_protocol_unavailable", { stage: "owner_control" });
+  const controlRaw = refreshed.ownerControl.rawJson;
   const taskRaw = field(controlRaw, ["view", "game_task_control"]), task = decoded(taskRaw);
   const base = { agentId: binding.agentId, ownerControl: refreshed.ownerControl };
   if (!task) return { ...base, state: "needs_task" };

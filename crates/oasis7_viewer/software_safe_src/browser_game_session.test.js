@@ -47,7 +47,7 @@ function setup({ bound = false, unknown = false, operations = [] } = {}) {
   const clients = [];
   const clientFactory = vi.fn((options) => {
     const client = { options, executorPublicKey: executor, agentId: "agent",
-      readTask: vi.fn(async () => { await hooks.readTask?.(options); return { fence: clone(fence) }; }),
+      readTask: vi.fn(async () => { await hooks.readTask?.(options); return { fence: clone(fence), readOnly: hooks.readOnly }; }),
       recover: vi.fn(async () => { await hooks.recover?.(options); }), hasUnresolved: vi.fn(async () => unknown || operations.some((entry) => entry.original.kind === "prefix"
         && !operations.some((other) => ["action", "outcome"].includes(other.original.kind) && ["committed", "rejected", "expired"].includes(other.state)
           && other.original.operationId.replace(/:(action|outcome)$/, "") === entry.original.operationId.replace(/:prefix$/, "")))),
@@ -126,6 +126,17 @@ async function ready(env) {
 }
 
 describe("browser game session authorization", () => {
+  it("keeps formal task inspection separate from recovery, executor setup and model access", async () => {
+    const env = setup({ bound: true }); env.hooks.readOnly = true;
+    const session = env.create();
+    const inspected = await session.prepare({ inspectOnly: true });
+    expect(inspected).toMatchObject({ phase: "inspected", ready: false, fence: env.initial, code: "game_protocol_unavailable" });
+    await expect(session.prepare({ confirmedFence: inspected.fence })).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+    expect(env.recoveryFactory).not.toHaveBeenCalled();
+    expect(env.clients.every(client => client.recover.mock.calls.length === 0)).toBe(true);
+    expect(env.runners).toHaveLength(0);
+    expect(env.modelSession.beginExecution).not.toHaveBeenCalled();
+  });
   it.each([false, undefined, "1"])("uses only manual permissions when BYOK is not explicitly enabled (%s)", async byokEnabled => {
     const env = setup({ bound: true });
     const fetch = vi.fn(async () => ({ ok: true, json: async () => ({

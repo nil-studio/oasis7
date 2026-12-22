@@ -504,6 +504,7 @@ impl FormalLiveService {
             }
             ("POST", SUBMIT_PATH) => self.handle_submit(body),
             ("POST", LOOKUP_PATH) => self.handle_lookup(body),
+            ("POST", business_service::OWNER_LOOKUP_PATH) => self.handle_owner_lookup(body),
             ("POST", business_service::REGISTRATION_LOOKUP_PATH) => self.handle_registration_lookup(body),
             ("POST", CHANGES_PATH) => self.handle_changes(body),
             (

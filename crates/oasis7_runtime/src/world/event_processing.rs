@@ -205,14 +205,70 @@ impl World {
         from_module_resolution: bool,
     ) -> Result<WorldEventBody, WorldError> {
         self.validate_governance_action_authorization(envelope)?;
-        let action_id = envelope.id;
-        // Recheck at the actual FIFO front, even if this original was
-        // queued before the handover. Already scheduled jobs settle separately.
+        // Recheck even for originals queued before a handover.
         let admission = crate::service_admission::participant_write::check_unversioned_action(
-            self, &envelope.action,
+            self,
+            &envelope.action,
+        );
+        self.evaluate_admitted_action(
+            envelope,
+            recipe_resources,
+            from_module_resolution,
+            admission,
         )
-        .map_err(str::to_owned)
-        .and_then(|()| self.safe_alternative_action_guard(envelope));
+    }
+
+    /// Read only. The caller must independently authorize disclosure and
+    /// present the proposed terms before asking for a separate confirmation.
+    pub fn quote_participant_production(
+        &self,
+        proof: &oasis7_world_state::service_admission::participant_control::proof::ProductionProofV1,
+    ) -> Result<(WorldEventBody, [u8; 32]), String> {
+        self.verify_capability_authorization_root()
+            .map_err(|e| format!("{e:?}"))?;
+        crate::service_admission::participant_handover::production::quote(self, proof)
+    }
+
+    /// Private preview only, never a standalone recipe submission or quota debit.
+    pub fn preview_participant_production(
+        &self,
+        proof: &oasis7_world_state::service_admission::participant_control::proof::ProductionProofV1,
+    ) -> Result<crate::service_admission::participant_handover::production::ProductionPreview, String>
+    {
+        self.verify_capability_authorization_root()
+            .map_err(|e| format!("{e:?}"))?;
+        crate::service_admission::participant_handover::production::preview(self, proof)
+    }
+
+    /// An opaque permit carries both the immutable parent and its one
+    /// authorized manual recipe. It cannot accompany a caller-supplied action.
+    pub(crate) fn preview_verified_recipe(
+        permit: crate::service_admission::participant_handover::production::VerifiedRecipe<'_>,
+    ) -> Result<WorldEventBody, WorldError> {
+        let (world, action) = permit.into_parts();
+        let mut next_id = world.next_action_id;
+        let mut era = world.next_action_id_era;
+        let envelope = ActionEnvelope {
+            id: Self::allocate_rolling_sequence_id(&mut next_id, &mut era),
+            action,
+            governance_authorization: None,
+            committed_recipe_origin: None,
+        };
+        world.validate_governance_action_authorization(&envelope)?;
+        world.evaluate_admitted_action(&envelope, None, false, Ok(()))
+    }
+
+    fn evaluate_admitted_action(
+        &self,
+        envelope: &ActionEnvelope,
+        recipe_resources: Option<RecipeResourceRead<'_>>,
+        from_module_resolution: bool,
+        admission: Result<(), &'static str>,
+    ) -> Result<WorldEventBody, WorldError> {
+        let action_id = envelope.id;
+        let admission = admission
+            .map_err(str::to_owned)
+            .and_then(|()| self.safe_alternative_action_guard(envelope));
         if let Err(reason) = admission {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                 action_id,

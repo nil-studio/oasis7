@@ -1,6 +1,123 @@
 import { describe, expect, it, vi } from "vitest";
-import { fixture } from "./test_support/browser_owner_entry_fixture.js";
+import { config, fixture } from "./test_support/browser_owner_entry_fixture.js";
 describe("browser canonical owner entry", () => {
+ async function retainedFormal(slot) {
+  const f = fixture(), sent = [];
+  const kind = slot === "taskRaw" ? "game_task_create" : "game_goal_publish";
+  f.setOwnerUnknown(kind);
+  expect(await f.create().prepare({ consent: true, goal: "Build" })).toMatchObject({ state: "pending" });
+  const row = () => [...f.records.values()].find(r => r[slot]);
+  const original = row()[slot];
+  const publication = { anchor: { position: 9, record_id: "ab".repeat(32), active_authority_id: "cd".repeat(32) },
+   checkpoint_digest: "bc".repeat(32), authority_context: "dd".repeat(32) };
+  const profile = { name: "controlled_single_authority", version: 1 };
+  const reply = value => new Response(JSON.stringify({ api_version: 2, ok: true, ...value }));
+  const changes = {};
+  let access;
+  const fetchImpl = async (url, options) => {
+   const body = options?.body ? JSON.parse(options.body) : null;
+   if (url.endsWith("/participant/binding")) return reply({ phase: "participant_binding", account_id: "account",
+    world: config.world, identity_namespace: config.identity, state: { status: "bound", agent_id: "canonical-agent" },
+    participant_formal_publication: publication });
+   if (url.endsWith("/entry-owner/control")) {
+    sent.push({ body, access });
+    return reply({ bound: body.operation.request, world_response: { formal_profile: profile,
+     outcome: { status: "committed", receipt: { original: kind } }, ...changes.result } });
+   }
+   const result = await (await f.fetchImpl(url, options)).json();
+   if (url.endsWith("/entry/discovery")) Object.assign(result.phase_capabilities,
+    { formal_owner_view: true, formal_participant_lookup: true, formal_owner_lookup: true });
+   if (url.endsWith("/participant/lookup")) result.world_response.formal_profile = profile;
+   if (url.endsWith("/participant/authorize")) Object.assign(result,
+    { participant_formal_anchor: publication.anchor, owner_lookup_publication: changes.publication ?? publication });
+   if (url.endsWith("/participant/owner-view")) access = body;
+   return reply(result);
+  };
+  const codec = { ...f.codec, verifyGatewayResponse: (domain, request, raw, key) => {
+   const expected = JSON.parse(raw).bound;
+   if (expected && (domain !== "/v1/world/formal-owner-lookup" || JSON.stringify(expected) !== request || changes.tamper)) throw new Error();
+   return f.codec.verifyGatewayResponse(domain, request, raw, key);
+  } };
+  return { f, changes, row, original, publication, sent, open: () => f.create({ fetchImpl, codec }) };
+ }
+ it.each(["taskRaw", "publishRaw"])("reconciles %s with the active formal proof without resubmitting", async slot => {
+  const { f, row, original, publication, sent, open } = await retainedFormal(slot);
+  const writes = () => f.calls.filter(call => call.body?.operation?.kind === "submit").length;
+  const initial = writes();
+  await expect(open().inspect()).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  expect(sent).toHaveLength(1);
+  const { body, access } = sent[0];
+  expect(body.access).toEqual(access);
+  expect(body.operation.kind).toBe("formal_lookup");
+  expect(body.operation.request.read.request).toEqual(access.read.request);
+  expect(body.operation.request.publication).toEqual(publication);
+  expect(body.operation.request.lookup.original).toEqual(JSON.parse(original).signed_payload);
+  expect(row()[slot]).toBe(original);
+  expect(row()[`${slot}Observation`]).toMatchObject({ disposition: "committed", verified: true });
+  expect(JSON.parse(row()[`${slot}FormalLookup`])).toEqual(body.operation.request);
+  await expect(open().inspect()).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  expect(sent).toHaveLength(1);
+  expect(writes()).toBe(initial);
+  const forged = structuredClone(body.operation.request);
+  forged.lookup.original.kind = "game_starter_claim";
+  row()[`${slot}FormalLookup`] = JSON.stringify(forged);
+  await expect(open().inspect()).rejects.toMatchObject({ code: "owner_original_conflict" });
+ });
+ it("keeps mismatched, ordinary and nonterminal responses pending and never rewrites the original", async () => {
+  const { row, original, open, changes, publication, sent } = await retainedFormal("taskRaw");
+  changes.publication = { ...publication, anchor: { ...publication.anchor, position: 8 } };
+  await expect(open().inspect()).rejects.toMatchObject({ code: "participant_discovery_mismatch" });
+  expect(sent).toHaveLength(0);
+  delete changes.publication;
+  for (const result of [{ formal_profile: null }, { outcome: { status: "unknown" } }, { execution_evidence_scope: "unverified" }, {}]) {
+   changes.result = result;
+   changes.tamper = !Object.keys(result).length;
+   expect(await open().inspect()).toMatchObject({ state: "pending", code: "owner_response_unknown" });
+   expect(row().taskRaw).toBe(original);
+   expect(row().taskRawTerminalReply).toBeUndefined();
+   expect(row().taskRawFormalLookup).toBeUndefined();
+  }
+  changes.tamper = false;
+  changes.result = { outcome: { status: "rejected" } };
+  await expect(open().inspect()).rejects.toMatchObject({ code: "owner_operation_rejected" });
+  expect(row().taskRawObservation.disposition).toBe("rejected");
+ });
+
+ it("uses the latest verified Owner read unchanged for every command and original lookup", async () => {
+  const f = fixture();
+  let n = 0;
+  const owner = f.create({ cryptoImpl: { getRandomValues: bytes => bytes.fill(++n) } });
+  expect(await owner.prepare({ goal: "Build", consent: true })).toMatchObject({ state: "ready" });
+  let lastRead;
+  const operations = [];
+  for (const call of f.calls) {
+   if (call.path === "/participant/owner-view") lastRead = call.body;
+   if (call.path === "/entry-owner/control") {
+    expect(call.body.access).toEqual(lastRead);
+    operations.push(call.body.operation.kind);
+   }
+  }
+  expect(operations).toEqual(["submit", "lookup", "prepare_goal", "submit", "lookup"]);
+ });
+ it.each([true, false])("does not treat a formal read as write access or registration consent (bound: %s)", async bound => {
+  const f = fixture(); if (bound) f.existing();
+  const anchor = { position: 15, record_id: "ab".repeat(32), active_authority_id: "cd".repeat(32) };
+  const fetchImpl = async (url, options) => {
+   const reply = await f.fetchImpl(url, options);
+   const payload = await reply.json();
+   if (url.endsWith("/entry/discovery")) Object.assign(payload.phase_capabilities,
+    { formal_owner_view: true, formal_participant_lookup: true, owner_control: true });
+   if (url.endsWith("/participant/authorize")) payload.participant_formal_anchor = anchor;
+   return new Response(JSON.stringify(payload));
+  };
+  const owner = f.create({ fetchImpl });
+  await expect(owner.prepare({ goal: "Wait", consent: true })).rejects.toMatchObject({ code: bound ? "game_protocol_unavailable" : "participant_binding_required" });
+  const reads = f.calls.filter(call => call.path === "/participant/owner-view");
+  expect(reads.length).toBeGreaterThan(0);
+  for (const read of reads) expect(read.body.read.request.formal_anchor).toEqual(anchor);
+  expect(f.calls.some(call => ["/entry-owner/control", "/participant/submit"].includes(call.path))).toBe(false);
+  expect([...f.records.values()].some(row => row.taskRaw || row.goalPrepareRaw)).toBe(false);
+ });
  it.each([["taskRaw", "game_task_create"], ["publishRaw", "game_goal_publish"]])("keeps %s reliably unsent until explicit same-original continuation", async (slot, kind) => {
   const f = fixture(); f.setOwnerUnknown(kind);
   let failDispatch = true;

@@ -52,16 +52,16 @@ P1 增加原生 Ed25519 **登录**密钥及项目定义的加密备份格式；�
 | INV-12 | 注册开关、邮箱可用性和世界健康分别治理；停止新注册不得遗弃既有纯公钥账号。 |
 <a id="baseline"></a>
 ## 2. 当前代码核对与必要改造
-下表保留变更前固定提交的改造基线；不能把它当作同 PR 实现候选仍然只有邮箱登录的现状。候选实现位于 `hosted_identity/{service,credentials,email,recovery,world}.rs`，实际接口和未完成验收见 §11.2、§18.4；这些核对不代表完成全仓安全审计。生产 custody 目标仍不能视为实现事实。[R7]
+下表保留变更前固定提交的改造基线；不能把它当作同 PR 实现候选仍然只有邮箱登录的现状。候选实现位于 `hosted_identity/{service,credentials,email,recovery,world}.rs`，实际接口和未完成验收见 §11.2、§18.4；这些核对不代表完成全仓安全审计。生产 custody 目标仍不能视为实现事实。[R7](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.design.md)
 | 已核对代码 | 当前行为 | 本次必须处理的衔接 |
 | --- | --- | --- |
-| `hosted_account_identity.rs` | 初始化依赖 SMTP；只支持 email；`complete_login_with_key` 同时完成账户写入与玩家 session 签发，issue 失败会把 OTP challenge 放回待处理集合 [R1] | 邮件成为可选 adapter；身份认证提交与世界接入分开；已消费认证证明不得因满员重新变成可用。 |
-| `hosted_account_store_backend.rs` | 账户带单个 `login_channel`；file 有 `accounts_by_id` / `account_id_by_factor`，Tablestore 以 factor 行保存账户 [R2] | v2 使用独立账号、凭证、索引和会话记录。已经存在于 v2 的账号和关联 ID 保持不变。 |
-| 同一 store 文件 | file 登录会先改内存再保存；已有账号 touch 会写 `status=active`，Tablestore touch 也会更新状态 [R2] | 提交成功前不发布内存新状态；冻结判断和最后验证时间更新分离。这里是新增冻结能力必须修正的路径，不推断现有线上已有冻结事故。 |
-| `hosted_player_session.rs` | 一个 player 映射一个 active release token；issue 时先 release 旧 slot；有 30 秒 pending-registration、120 秒 slot lease [R3] | 将账号登录会话与 world control lease 分开；普通登录不调用重发；切换先验证、后原子生效，不能提前释放旧有效会话。 |
-| `runtime_live/session_policy.rs` | 每个 player 一个 active public key，轮换更新 session epoch，旧 key 加入撤销集合 [R4] | 保留单控制会话模型；新增身份授权有效性检查和明确接管，不把多凭证直接映射成多控制 key。 |
-| `viewer_hosted_auth_state_module.js` | localStorage 保存恢复令牌/registration grant 等材料；读取时重写白名单，不恢复旧 privateKey [R5] | 保留旧私钥清洗；新账号登录 cookie 不进入 JS，长期恢复令牌逐步退出 localStorage。 |
-| 既有 hosted identity/custody 设计 | 四类身份与 public/identity/custody/private control 分离 [R7] | 接入多凭证，不合并签名权限。 |
+| `hosted_account_identity.rs` | 初始化依赖 SMTP；只支持 email；`complete_login_with_key` 同时完成账户写入与玩家 session 签发，issue 失败会把 OTP challenge 放回待处理集合 [R1](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_account_identity.rs) | 邮件成为可选 adapter；身份认证提交与世界接入分开；已消费认证证明不得因满员重新变成可用。 |
+| `hosted_account_store_backend.rs` | 账户带单个 `login_channel`；file 有 `accounts_by_id` / `account_id_by_factor`，Tablestore 以 factor 行保存账户 [R2](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs) | v2 使用独立账号、凭证、索引和会话记录。已经存在于 v2 的账号和关联 ID 保持不变。 |
+| 同一 store 文件 | file 登录会先改内存再保存；已有账号 touch 会写 `status=active`，Tablestore touch 也会更新状态 [R2](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs) | 提交成功前不发布内存新状态；冻结判断和最后验证时间更新分离。这里是新增冻结能力必须修正的路径，不推断现有线上已有冻结事故。 |
+| `hosted_player_session.rs` | 一个 player 映射一个 active release token；issue 时先 release 旧 slot；有 30 秒 pending-registration、120 秒 slot lease [R3](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_player_session.rs) | 将账号登录会话与 world control lease 分开；普通登录不调用重发；切换先验证、后原子生效，不能提前释放旧有效会话。 |
+| `runtime_live/session_policy.rs` | 每个 player 一个 active public key，轮换更新 session epoch，旧 key 加入撤销集合 [R4](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/viewer/runtime_live/session_policy.rs) | 保留单控制会话模型；新增身份授权有效性检查和明确接管，不把多凭证直接映射成多控制 key。 |
+| `viewer_hosted_auth_state_module.js` | localStorage 保存恢复令牌/registration grant 等材料；读取时重写白名单，不恢复旧 privateKey [R5](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js) | 保留旧私钥清洗；新账号登录 cookie 不进入 JS，长期恢复令牌逐步退出 localStorage。 |
+| 既有 hosted identity/custody 设计 | 四类身份与 public/identity/custody/private control 分离 [R7](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.design.md) | 接入多凭证，不合并签名权限。 |
 **结论：这不是仅给 `normalize_login_channel` 增加一个值。** 完整范围是身份事务、凭证生命周期、会话派生关系及 runtime 撤销链；世界玩法、共识规则和资产签名算法不随本次重做。
 ### 2.1 需求承接与分配表
 | 上游需求 | 具体义务与适用条件 | 本设计条款 | 主责与依赖 | 未覆盖范围 |
@@ -80,6 +80,7 @@ P1 增加原生 Ed25519 **登录**密钥及项目定义的加密备份格式；�
 | Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002) | 认证存储、迁移、关闭注册及安全回退失败必须保留可解释的 blocked/恢复状态，不得静默启用另一 authority。 | [条款](#storage) | identity / viewer / runtime | 数据库事务、迁移步骤和回退门槛仍由本专业设计定义。 |
 | 产品 N/A：reason=P1 原生凭证不是当前受支持 hosted viewer 入口的产品承诺；scope=P1 原生密钥注册、备份与 P0 禁用策略；[PRD-KEYAUTH-011](hosted-public-join-key-based-onboarding.prd.md#prd-keyauth-011) | P1 原生受保护密钥和备份；P0 禁用入口。 | [原生边界](#native) | viewer_engineer | 本次 P0 不开放原生密钥。 |
 | 产品 N/A：reason=来源/用途/验证状态元数据属于凭证协议的专业隐私合同，产品层没有对应独立 Trace 要求；scope=credential provenance 与验证元数据；[PRD-KEYAUTH-012](hosted-public-join-key-based-onboarding.prd.md#prd-keyauth-012) | 区分凭证来源、用途、验证状态并最小披露；不能把登录或验证信息暴露给无关 surface。 | [条款](#webauthn) | identity / viewer / runtime | 不宣称已完成隐私审计或真实设备验证。 |
+| Trace refs: O7-REQ-45c9a6e2-d624-4a57-bced-b96b6aa78f69；[Flow-KEYAUTH-008](hosted-public-join-key-based-onboarding.prd.md#imported-key-login) 产品 N/A：reason=网页会话内导入已绑定 Ed25519 密钥属于托管登录凭证的专业安全补充合同，不改变产品 primary mode；scope=会话内密钥导入、内存挑战签名与一次消费； | 允许在当前浏览器会话内存中显式导入已绑定 Ed25519 密钥签署登录/重认证挑战，不持久化长期私钥且不静默建号或合并账号。 | [会话内密钥导入](#imported-key-web) | identity / viewer | 详述维护于同目录分册 §15.2.1；不代表客户端受保护生成或加密备份已开放。 |
 <a id="architecture"></a>
 ## 3. 总体架构与信任边界
 ### 3.1 组件关系
@@ -124,7 +125,7 @@ P0 用稳定的同源入口承载账号页和认证 API；世界节点在反向�
 
 示例域名均为不可直接部署的占位：`https://play.example.invalid`。正式值必须在开放第一个真实 Passkey 前固定。不同环境使用不同 RP ID 和存储命名空间，不将 production RP 设为所有 staging 子域都能借用的宽泛父域。
 
-WebAuthn 的凭证有 RP/来源作用域；本方案仅在标准边界内使用，并不承诺任意世界节点网址都可直接认证。[W1] P0 不做跨站自动登录跳转；独立站点接入须另行采用经过验证的授权码交接方案，不把完整 cookie、私钥或长期游戏令牌放进 URL。
+WebAuthn 的凭证有 RP/来源作用域；本方案仅在标准边界内使用，并不承诺任意世界节点网址都可直接认证。[W1](https://www.w3.org/TR/webauthn-3/) P0 不做跨站自动登录跳转；独立站点接入须另行采用经过验证的授权码交接方案，不把完整 cookie、私钥或长期游戏令牌放进 URL。
 
 <a id="model"></a>
 ## 4. 身份、凭证与数据模型
@@ -206,7 +207,7 @@ IdentityCore 只依赖类型化的 `IdentityStoreV2`。事务接口至少支持�
 ### 5.2 file v2：SQLite，而不是手写多文件事务
 保留 `OASIS7_HOSTED_ACCOUNT_STORE_BACKEND=file` 作为“本地身份存储”的部署选择，新增显式 v2 数据库路径。v2 启动拒绝旧 JSON 数据源，SQLite 路径也拒绝 `.json` 扩展名和非 SQLite 文件。
 
-采用 `rusqlite` 或仓库最终统一的 SQLite adapter，由独立有界 blocking worker 执行；不在 async executor 上直接做同步磁盘 IO。推荐 `WAL + synchronous=FULL`，提交以数据库 COMMIT 成功为准，不先更新进程缓存。SQLite WAL 的多连接共享要求同主机，不能把文件放到 NFS 并据此宣称多机共享身份。[W5][W6]
+采用 `rusqlite` 或仓库最终统一的 SQLite adapter，由独立有界 blocking worker 执行；不在 async executor 上直接做同步磁盘 IO。推荐 `WAL + synchronous=FULL`，提交以数据库 COMMIT 成功为准，不先更新进程缓存。SQLite WAL 的多连接共享要求同主机，不能把文件放到 NFS 并据此宣称多机共享身份。[W5](https://www.sqlite.org/wal.html)[W6](https://www.sqlite.org/pragma.html#pragma_synchronous)
 
 可使用以下最小记录表统一映射两种后端；领域验证仍由类型化 Rust 代码负责，不向外开放任意 JSON 写入：
 
@@ -230,13 +231,13 @@ CREATE INDEX identity_by_expiry
 
 写事务用 `BEGIN IMMEDIATE`，读取目标版本后条件变更；忙冲突有总截止时间，不无限排队。P0 的 file 部署只支持一个逻辑身份 authority，多个世界通过它访问，不支持每个节点复制一份可写 SQLite。
 
-备份使用 SQLite 一致性备份能力或停写后的完整快照，不能在运行中只复制主 `.sqlite` 而漏掉 WAL。上线锁定的 SQLite 必须包含官方已发布的 WAL-reset 修复，以及 [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html) 所述 DB/WAL 页大小不一致引发的未初始化内存泄露修复；当前最低版本为 3.54.0。身份存储初始化、离线 epoch 维护和只读快照导出均在打开数据库前检查实际 SQLite 版本；只读打开也不能豁免。依赖锁与真实数据库/备份回归必须核对底层版本，不能只根据 Rust wrapper 版本认为已修复。[W5]
+备份使用 SQLite 一致性备份能力或停写后的完整快照，不能在运行中只复制主 `.sqlite` 而漏掉 WAL。上线锁定的 SQLite 必须包含官方已发布的 WAL-reset 修复，以及 [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html) 所述 DB/WAL 页大小不一致引发的未初始化内存泄露修复；当前最低版本为 3.54.0。身份存储初始化、离线 epoch 维护和只读快照导出均在打开数据库前检查实际 SQLite 版本；只读打开也不能豁免。依赖锁与真实数据库/备份回归必须核对底层版本，不能只根据 Rust wrapper 版本认为已修复。[W5](https://www.sqlite.org/wal.html)
 ### 5.3 Tablestore v2：明确事务能力，不假定 BatchWrite 原子
 新表使用 `namespace` 作为第一主键、`record_key` 作为第二主键。P0 一个身份命名空间的账号、lookup、challenge、recovery、session、限流和 outbox 记录放在**同一分区键值**，事务涉及的行必须全部属于该分区。
 
-Tablestore 官方本地事务限定同一分区键值，且需要表具备相应能力，不能假设现有表自动支持；自动递增主键能力也不能与本地事务混用。[W4] 本设计不把普通 BatchWrite 或多个条件 PutRow 当作事务。
+Tablestore 官方本地事务限定同一分区键值，且需要表具备相应能力，不能假设现有表自动支持；自动递增主键能力也不能与本地事务混用。[W4](https://www.alibabacloud.com/help/en/tablestore/table-store-service/developer-reference/startlocaltransaction) 本设计不把普通 BatchWrite 或多个条件 PutRow 当作事务。
 
-实现需补齐 `StartLocalTransaction`、带 transaction_id 的读写、`CommitTransaction`、`AbortTransaction` 适配，并以隔离环境真实调用验证。现有 `aliyun_tablestore_rs` 代码只核对到普通读写路径，本次没有证明该 Rust SDK 已封装全部本地事务接口；缺失时在该依赖适配层补齐官方协议调用，不引入“先写账号、再写凭证、失败以后补”的不安全替代。[R2][W4]
+实现需补齐 `StartLocalTransaction`、带 transaction_id 的读写、`CommitTransaction`、`AbortTransaction` 适配，并以隔离环境真实调用验证。现有 `aliyun_tablestore_rs` 代码只核对到普通读写路径，本次没有证明该 Rust SDK 已封装全部本地事务接口；缺失时在该依赖适配层补齐官方协议调用，不引入“先写账号、再写凭证、失败以后补”的不安全替代。[R2](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs)[W4](https://www.alibabacloud.com/help/en/tablestore/table-store-service/developer-reference/startlocaltransaction)
 
 使用新表显式建档并探测事务能力。认证服务启动时遇到无事务能力、错误 namespace、过旧 schema 或缺失安全配置，应拒绝开放相关写接口，保留明确健康诊断；不得自动切到 file 或另一张空表。
 
@@ -258,7 +259,7 @@ Tablestore 官方本地事务限定同一分区键值，且需要表具备相应
 <a id="webauthn"></a>
 ## 6. WebAuthn 协议与验证边界
 ### 6.1 验证库与配置
-当前候选已将 `webauthn-rs-core = 0.5.5` 纳入 Cargo.lock，通过 `WebAuthnAdapter` 使用同库的配对注册/认证状态；高层 Passkey API 的 resident 要求是机会性提示，故采用 core builder 明确要求 resident 与 UV，discoverable 登录使用空 allowlist 后注入权威凭证。没有只修改浏览器 JSON、手写密码验证或启用 conditional mediation 的旁路。[W2][W3] 已加入依赖不等于完成真实设备或全部跨平台验收。
+当前候选已将 `webauthn-rs-core = 0.5.5` 纳入 Cargo.lock，通过 `WebAuthnAdapter` 使用同库的配对注册/认证状态；高层 Passkey API 的 resident 要求是机会性提示，故采用 core builder 明确要求 resident 与 UV，discoverable 登录使用空 allowlist 后注入权威凭证。没有只修改浏览器 JSON、手写密码验证或启用 conditional mediation 的旁路。[W2](https://docs.rs/webauthn-rs/0.5.5/webauthn_rs/struct.Webauthn.html)[W3](https://docs.rs/crate/webauthn-rs/0.5.5/features) 已加入依赖不等于完成真实设备或全部跨平台验收。
 
 `WebAuthnAdapter` 包装库 API，不向业务模块泄露不受版本控制的库内部结构。必须实测默认注册选项是否真正满足可发现凭证目标；不能仅凭库名包含 Passkey 就认定 resident credential 创建成功。若高层 API 无法一致配置并验证 resident 要求，使用同库经过审查的 core 适配能力，不能只修改发给浏览器的 JSON 而让服务端保留另一套状态。
 | 参数 | 本设计要求 |
@@ -290,7 +291,7 @@ pending ──有效响应+事务提交──> consumed(result_ref)
 
 未登录仪式绑定随机 32 字节 pre-auth 浏览器上下文 cookie，服务端只保存其摘要。已登录敏感仪式同时绑定当前 account session。Origin 校验、CSRF 防护、用户意图和 challenge binding 共同防护登录 CSRF；有正确签名并不自动证明它是当前浏览器发起的登录。
 ### 6.3 必须覆盖的标准验证
-完整标准验证委托库完成，集成层负责执行部署和业务约束，不能只拿一段签名调用 Ed25519 verifier。WebAuthn 标准分别定义注册与认证校验，并要求依赖方处理 challenge、来源、RP、用户验证及凭证记录等条件。[W1]
+完整标准验证委托库完成，集成层负责执行部署和业务约束，不能只拿一段签名调用 Ed25519 verifier。WebAuthn 标准分别定义注册与认证校验，并要求依赖方处理 challenge、来源、RP、用户验证及凭证记录等条件。[W1](https://www.w3.org/TR/webauthn-3/)
 | 类别 | 集成必须证明的条件 |
 | --- | --- |
 | 解码 | 限定请求大小；二进制字段严格 base64url 解码；拒绝畸形 COSE/CBOR、重复或冲突字段 |
@@ -341,7 +342,7 @@ OTP 必须绑定 `purpose`（登录、绑定邮箱、恢复开始、恢复完成
 
 邮箱账号不存在且允许邮箱注册时，验证后走统一开户事务；关闭注册但已有邮箱账号时仍可登录。外部未验证响应不暴露该地址是否建号。邮件不可用时 capabilities 标明 email unavailable；WebAuthn 不依赖 SMTP 初始化成功。
 
-**关键兼容修正：** 世界满员或 session 签发失败不再把已通过的 OTP 放回待处理集合；返回“已登录，尚未进入世界”，后续依账号 session 重试准入。[R1]
+**关键兼容修正：** 世界满员或 session 签发失败不再把已通过的 OTP 放回待处理集合；返回“已登录，尚未进入世界”，后续依账号 session 重试准入。[R1](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_account_identity.rs)
 ### 7.4 认证结果查询不等于授权重放
 `operation/status` 仅允许原 pre-auth 上下文或目标账号持有人读取，返回阶段、公开错误、已完成结果引用与安全下一步，不返回 session token、完整邮箱或原证明。跨浏览器持有 attempt ID 不足以领取结果。
 
@@ -349,7 +350,6 @@ OTP 必须绑定 `purpose`（登录、绑定邮箱、恢复开始、恢复完成
 
 <a id="local-identity-protocol"></a>
 ### 7.5 本机身份登记与回访
-
 与 §6 的 Passkey 和原生密钥流程分离，复用 §5 事务、§6.2 上下文和 §11 的 v2 路由保护。服务端公布固定来源、身份域及登记和回访能力。关闭新登记不影响已有身份回访与保护。创建新账号须同时满足部署注册开关和本地身份开放条件。没有准入能力的环境不得宣称可进入正式世界。
 
 1. `options` 接收 `intent`、`public_key`，仅 `first_bind` 另携 `action_id`。仅在显式核对未决登记时，`resume` 可附 `enrollment_operation_id`。服务端生成唯一的 `operation_id` 和随机 nonce，按 §4.2 存储一次性仪式，固定用途、来源、身份域、公钥、发起上下文、有效期及适用账号、会话、凭证和策略版本。服务端保存的 `operation_id` 同时作为仪式 ID。登录前的 options 对已知、未知和失效公钥不暴露账号是否存在。有效登录态不得被静默覆盖。
@@ -372,9 +372,7 @@ JSON.stringify(["oasis7.local-identity.v1", intent, origin, namespace, public_ke
 4. `enroll` 以唯一公钥索引保证同一身份只登记一次。新建时原子写入账号、凭证、索引、会话和回执。并发落败或已登记时不再开户，核对原结果，必要时以同一公钥发起 `resume`。撤销、已保护或其他类型的索引不得重用。按来源、部署和新建预算限流，不能把新设备当作独立自然人。
    - 若本机已写入凭证但首次登记中断，按原公钥和部署域保存非秘密登记阶段及已有操作引用。回访先核对会话和原结果。可确认尚未发送或原操作已终止且未登记时，玩家可明确选择以同一公钥重试登记。结果未知时只允许核对，不能重建公钥或从一次回访失败推定无账号。
 5. `resume` 仅对同域同来源、活动账号及有效本机凭证且处于 `local_only` 的记录发放账号会话。失败不隐式转为 `enroll`。如原响应丢失，先查操作和当前会话，确认未取得登录态才做新鲜证明。凭证更新、部署故障及身份未知均不得隐式创建替代角色。
-
 #### 首次登记未送达时的同钥核对
-
 1. 浏览器保留首次登记的用途和操作号，以及最近一次尝试的操作号。先查当前会话和原操作。预认证失效后，没有会话且能证明本机记录的原始用途是 `enroll` 时，玩家可选择用原密钥核对。只有服务端声明 `local_identity.enrollment_recovery=true` 才在新的 `resume` 请求中附原登记操作号（32 字节随机值的无填充 base64url，43 字符）。缺少原用途、普通回访、网络故障或仍在处理时均不能据此重试登记。
 2. 在同一身份域内，用公钥索引一条有期限的随机登记代次。并行 `enroll` 挑战共享当前代次，保留期覆盖其全部有效挑战。每次签发登记挑战更新该代次的末次登记操作号。开户事务在创建唯一索引前复核原代次仍存在且一致。过期重建不得复用代次，缺失旧代次的挑战不得提交。核对挑战固定原操作号以及读取到的代次与末次登记操作号，仍签署上列六个字段。签名前的响应不区分公钥状态。
 3. 同钥证明通过后，已登记且有效的身份按普通回访处理。若要确认未登记，须在同一写事务复核挑战、来源、代次与末次登记操作号，核对仍可读取的原登记及回执，确认完整公钥索引不存在。任何已提交、类型或公钥冲突、撤销、已保护、冻结、存储不确定均不得返回未登记。消费核对挑战、使该代次失效及写专用回执必须原子完成，旧登记迟到也不能提交。没有当前代次时仍须核实没有新代次出现。沿用来源和部署限额。
@@ -409,9 +407,7 @@ JSON.stringify(["oasis7.local-identity.v1", intent, origin, namespace, public_ke
 凭证、邮箱、恢复策略变更会递增 policy_version，并使依赖旧安全状态的 action 或恢复申请失效；恢复流程本身的合法状态转换按申请版本更新，不自我取消。普通凭证变更不必自动撤销所有正常账号 session；恢复完成和紧急冻结另递增 `security_epoch`，形成账号级失效屏障。
 
 邮箱绑定页面明确区分通知信息与登录/恢复能力。此 PRD 选择的是“启用邮箱登录与恢复”，只有完成明确授权和验证才激活；任意资料表单填入地址不能顺带增加登录权限。
-
 ### 8.4 本机身份首次绑定通行密钥
-
 1. 玩家选择保护账号。当前 `local_only` 会话在 `/actions` 申请 `first_bind`，目标固定为本账号首个 Passkey。按 §7.5 对该动作发起独立挑战，服务端把原 action、目标摘要、凭证版本和策略版本绑定到该 operation。成功仅使这条 action 可用于一次同账号 WebAuthn 创建。首次凭证的候选与最终归属必须按该创建仪式验证。登录签名、旧 cookie 或其他 action 均不可替代。
 2. 以 `intent=first_bind` 和原 `action_id` 进入 §6 标准注册验证，沿用原 userHandle。服务端事务重验会话、未保护状态、本机凭证归属、证明、action、唯一索引及新凭证，消费 action 和创建仪式，添加 Passkey，标记 `protected` 并递增策略版本，写入回执及审计。保留原账号、玩家、控制关系、历史资产与未决操作，禁止触发新准入或再次发放资源。
 3. 保护完成时停用本机凭证的独立登录和证明能力。保留发起绑定的原活动会话的凭证关联供 §10 校验与撤销，同一事务仅轮转当前 cookie 的 token 摘要，保持 session_id、来源凭证版本和 world lease 的 parent_session_id 不变，旧 token 失效，不能将其认证方式提升为 Passkey，不能延长原期限。同时撤销该本机凭证派生的其他会话，按 §10.6 传播。仅允许在原期限及原范围内继续，来源撤销或过期即失效。该过渡期间仍可从已验证的正式登录方式撤销原设备会话与凭证。后续敏感动作须走正式凭证重新认证。清理本机签名材料以服务端确认已保护为前提，清理失败不恢复本机登录权。
@@ -475,7 +471,7 @@ Account A
 
 退出 S2 不影响 P，也不终止 W1；撤销 P 会使 S1/S2 及 W1 失效，但不撤销 Q/S3。恢复完成则通过账号 security_epoch 同时失效所有旧 session。原生备份复制同一 key 不产生新独立凭证，也不能独立撤销其某个副本。
 ### 10.2 浏览器 session 载体
-P0 账号登录使用随机 32 字节 opaque token，放入 `__Host-oasis7_sid` cookie：`Secure; HttpOnly; Path=/; SameSite=Lax`，不设 Domain。服务端保存带 key-id 的 token 摘要；日志只记内部 session_id。cookie 和 CSRF token 的机制不能被误表述为消灭 XSS 风险，HttpOnly 主要阻止脚本直接读取 token。[W7][W8]
+P0 账号登录使用随机 32 字节 opaque token，放入 `__Host-oasis7_sid` cookie：`Secure; HttpOnly; Path=/; SameSite=Lax`，不设 Domain。服务端保存带 key-id 的 token 摘要；日志只记内部 session_id。cookie 和 CSRF token 的机制不能被误表述为消灭 XSS 风险，HttpOnly 主要阻止脚本直接读取 token。[W7](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)[W8](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
 
 本设计新增建议值：账号 session 绝对最长 30 天、空闲最长 7 天；敏感操作新鲜认证窗口仍为 PRD 的 5 分钟。安全变更、恢复和重新登录需要旋转 token；普通活动可以更新有界的空闲时间，但不能超过绝对期限或撤销状态。
 
@@ -487,28 +483,24 @@ UI 不持久化账号 bearer token；刷新通过 cookie 请求 `/session`。Web
 
 邀请消费在已有资格 authority 内以 `(invitation_id, account_id)` 或其既有等价键幂等提交。身份事务与世界/权益事务不做跨系统假原子：邀请已兑换且绑定失败，用户仍保留资格，重试不会再扣一次；未确认兑换结果时保持同操作查询，不拿新邀请码强行补偿。
 
-slot 是可过期占用，不是账号属性。发出的 pending 会话仍按既有 30 秒 pending-registration 与 120 秒 slot lease 基线处理，不以这些 slot TTL 冒充身份撤销有效期。[R3]
+slot 是可过期占用，不是账号属性。发出的 pending 会话仍按既有 30 秒 pending-registration 与 120 秒 slot lease 基线处理，不以这些 slot TTL 冒充身份撤销有效期。[R3](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_player_session.rs)
 本机身份沿用相同准入、初始供给、重复领取与离线规则。限额判定同时考虑身份域、入口来源、部署容量和资格预算。新公钥不能自动得到新邀请、可转移权益或额外补贴。清站点数据、身份绑定与重复请求不重置世界权益。无人控制时按原租约回收控制资源，持续生产和已委托动作按世界规则执行。
-
 ### 10.4 多设备接管与顺序修正
 已有控制会话属于另一账号 session 时，第二台设备登录只得到 `authenticated + control_elsewhere`，可以管理安全设置，或明确选择“在此设备继续”。接管是普通世界控制切换，不等于注销其他设备的账号 session。
 
-接管先验证当前登录、资格、目标、期望 world/session epoch、候选临时 key；再通过 world authority 的 compare-and-swap/既有原子提交点完成 key 轮换。**不能复用“先 release 旧 slot、再检查新准入”的顺序。** 新控制建立失败前保持旧控制可用；成功后旧控制被明确标为 replaced，账号 session 仍可登录。[R3][R4]
+接管先验证当前登录、资格、目标、期望 world/session epoch、候选临时 key；再通过 world authority 的 compare-and-swap/既有原子提交点完成 key 轮换。**不能复用“先 release 旧 slot、再检查新准入”的顺序。** 新控制建立失败前保持旧控制可用；成功后旧控制被明确标为 replaced，账号 session 仍可登录。[R3](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_player_session.rs)[R4](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/viewer/runtime_live/session_policy.rs)
 
 接管要求用户显式确认和新近有效登录因子；邮箱在本 PRD 中可用于普通游戏登录，因此不能偷偷将“邮箱用户恢复普通游玩”变成必须原公钥。账号管理、资产与跨设备账号 session 撤销仍执行其更强规则。
 
 同一账号 session 的多个标签页仍不能并发创建互相覆盖的临时控制 key：保留原 join attempt；需要换 key 时按受控重连/明确切换处理。迟到的旧 refresh/release 请求必须核对 `device_session_id + world_epoch`，不能释放新接管者的 slot。
 #### 规范 Owner 与换机接续
-
 账号恢复、控制接管和规范 Owner 能力分开验收。浏览器当前按世界、创世摘要和账号取本机 Owner，participant 原件还以 Owner 公钥分区。本机缓存缺失无法证明世界无玩家。下列接续能力须由世界权威和实际消费者共同实现，不能由账号适配器代签。
 
 1. 在 `browser_canonical_entry.jsx` 创建密钥前，以有效账号会话查询授权范围内的既有玩家映射及 participant 摘要，核对环境、账号、世界、创世摘要、玩家、Agent、规范 Owner 公钥和授权版本。只有权威确认从未建立且无待决登记，才可创建首个 Owner 并走原登记。并发登记由权威按相同账号与世界范围唯一提交。已登记时只取原密钥或进入续接。结果未知时核对原操作。
 2. 保护账号时逐世界展示规范 Owner、可续接范围及有效期。已保护后才首次进入世界的玩家，在正式登记完成后可补办。玩家明确选择允许换机继续时，由原 Owner 另签授权，绑定该身份域与账号、世界和创世摘要、原 participant、允许的普通控制范围、期限、版本与撤销条件。授权由世界权威验证并持久化，以世界侧已验证的签名授权和持久提交回执为准。普通 Web 会话、账号绑定证明和客户端本地标记均不可代签。授权提交失败或结果未知时单独显示账号已保护、世界授权待核对，沿原操作查询。无预授权时由仍持有原 Owner 的设备对本次候选和授权范围单独批准。原设备已丢失且无有效授权时仅恢复账号，保留原角色并提示缺少控制授权。
 3. 新设备用新鲜正式登录证明、明确接管确认及新设备临时控制公钥的持有证明申请接续。世界权威重验可信签发方、账号归属、Owner 授权、时效、范围、准入及预期控制版本，按 §10.4 原子切换，返回绑定当前 epoch 的短期受限委托与原 participant 引用。重复请求查同一结果，失败不破坏旧控制。撤销或到期后禁止继续派生和续期，按 §10.6 传播。
 4. `browser_participant_entry.js` 与世界读写入口分别核对原规范 Owner 和实际受托签名者。原件仍按原 Owner 和世界分区，恢复只查询原请求。受托者不可改写归属、签发新 Owner、扩大授权、代签高风险资产动作或复制历史。原有仅接受 Owner 签名的操作在没有正式委托支持时保持不可用。接续使用独立、用途受限的世界请求，不把账号服务的核验结果解释为原 Owner 的 master_signature 或已有会话委托。首个受托闭环须在异机查到原工厂、在原任务授权内手动提交一批并核对结算。仅可读或当前权限不足时不得宣告已恢复操作。
-
 #### 首次登记与签发记录
-
 登录后先查询当前账号在目标世界的归属。玩家点击「开始游戏」可连续完成这些步骤，无需额外注册页面。各步必须能在原操作上恢复。
 
 1. **核对身份。** `POST /participant/binding` 使用当前会话、CSRF 校验和空对象。账号取自服务端会话，世界取自受信配置。签发方以独立用途签名查询，绑定身份域、账号、世界与创世摘要、目标节点、策略代次、分支、重组版本、短时有效区间及本次随机数。返回前核验节点签名与原请求、复核会话和目标。签名查询留在服务端。读取结果不能授权生产、代签 Owner 操作或查询私有库存。
@@ -518,7 +510,6 @@ slot 是可过期占用，不是账号属性。发出的 pending 会话仍按既
 5. **完成登记。** 未确认原绑定时，所有可能创建新绑定的许可签发路径均须在同一事务复核预留、当前身份和签发条件，将预留转为绑定原请求和 Owner 的签发记录。首次登记已签发且结果未明时只允许完全相同的原件重试。确认已有绑定后，同一 Owner 可沿既有流程使用新操作标识恢复，免于首次预留。仅当能在事务中证明尚未签发并使旧预留永久失效时，才可取消该预留。世界仍按原账号与世界唯一提交，沿用资格、容量、资源和回执规则。只有世界确认归属及控制后才进入可操作界面。
 
 只读查询可以先于首次登记能力部署。无法证明首次资格的版本只允许恢复、核对或报告受阻，不向调用方返回可新建的结论。
-
 ### 10.5 版本化身份授权上下文
 向 world adapter/runtime 传递以下**新设计**上下文，不能假设现有 grant 已含这些字段：
 
@@ -555,7 +546,6 @@ HostedAuthContextV2 {
 
 <a id="hosted-independent-continuation"></a>
 ### 10.7 Hosted 便利入口停止后的同身份正常接续
-
 Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；承接 [REQ-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#req-entry-free-001) / [AC-ENTRY-FREE-001](../../product/player-entry-distribution/free-entry-world-progression-and-recognition.prd.md#ac-entry-free-001)。本节为 [Hosted 便利入口 profile](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-profile-policy)新增技术接收条款，核对基线为 2026-11-05、`4912e079baca375637fdd4eff36be58edec32c42`；原实现状态、部署开关及 §18.4 的验证条件保持原范围。
 
 该 profile 停止的是所声明的附加部署或入口便利。免费基础身份和世界通路须在其外继续交付；[退出政策](../../readme/governance/player-support-and-service-lifecycle.design.md#support-service-exit-policy)的 T1/T2 不构成账号、凭证、issuer、world 权限或原件的失效时刻。实际采用部署须明确下表原运营责任方；便利交付责任终止不解除尚未被合法接收的基础职责。
@@ -592,6 +582,7 @@ Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；承接 [REQ-ENTRY-FREE
 | Trace refs: O7-REQ-94ed85c5-c05d-4385-a919-687bfd66b270；[REQ-ENTRY-MODE-002](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#req-entry-mode-002) | [条款](#storage) | 认证存储、迁移或回退失败须保留可解释的 blocked/恢复状态，不静默切换 authority。 | [验收手册](../../testing/manual/hosted-passkey-account.manual.md#contract-suite)；候选 hosted v2 / 隔离测试环境。 | 同候选测试记录 | 数据库、云端事务、性能和外部灾备须另验。 |
 | 产品 N/A：reason=P1 原生凭证不是当前受支持 hosted viewer 入口的产品承诺；scope=P1 原生密钥注册、备份与 P0 禁用策略；[PRD-KEYAUTH-011](hosted-public-join-key-based-onboarding.prd.md#prd-keyauth-011) | [原生边界](#native) | P1 原生备份不属于 P0 发布。 | N/A: reason=P1原生密钥明确不在P0实现范围; scope=首版WebPasskey; owner_role=viewer_engineer; evidence_ref=doc/p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#prd-keyauth-011; re-evaluate=启用原生密钥入口时。 | P1 专项验收 | 不证明原生安全存储和备份。 |
 | 产品 N/A：reason=凭证来源、用途和验证元数据属于专业隐私合同，当前产品层无对应独立要求；scope=credential provenance 与验证元数据；[PRD-KEYAUTH-012](hosted-public-join-key-based-onboarding.prd.md#prd-keyauth-012) | [条款](#webauthn) | 区分凭证来源、用途、验证状态并最小披露。 | N/A; reason=仓内没有直接覆盖凭证来源/用途/验证元数据隐私边界的精确回归; scope=credential provenance and verification metadata; owner_role=identity_engineer; evidence_ref=doc/p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#webauthn; re-evaluate=增加并运行对应隐私回归时。 | 对应实现任务的 Issue evidence 与冻结候选隐私回归结果。 | 不宣称已完成隐私审计或真实设备验证。 |
+| Trace refs: O7-REQ-45c9a6e2-d624-4a57-bced-b96b6aa78f69；[Flow-KEYAUTH-008](hosted-public-join-key-based-onboarding.prd.md#imported-key-login) 产品 N/A：reason=网页会话内导入已绑定 Ed25519 密钥属于托管登录凭证的专业安全补充合同，不改变产品 primary mode；scope=会话内密钥导入、内存挑战签名与一次消费； | [会话内密钥导入](#imported-key-web) | 仅接受已绑定有效 Ed25519 公钥挑战签名，原始种子不进存储且关闭即释放（协议细则见同目录分册 §15.2.1）。 | [契约测试](../../../crates/oasis7_viewer/software_safe_src/viewer_passkey_account_module.test.js) 与 `NativeIdentityChallengeV1` 跨端编码黄金夹具；本地单元层，`test_tier_required`。 | 同候选测试记录 | 不证明客户端受保护密钥生成或跨设备加密备份已发布。 |
 ### 11.2 路由与版本策略
 下表列出账号 API，统一前缀为 `/api/public/hosted-account/v2`。本机身份与首次保护为新增设计，是否可用以实际实现和能力声明为准。接口受 v2 配置、固定 RP/origin、事务后端、邮箱与世界开关约束；存在接口不表示通过真实环境放量验收。启用 v2 时，旧 email `login/start|complete` 及旧 player-session 发行/续期/释放入口拒绝请求并返回 `identity_v2_required`，不提供第二套兼容登录 authority；关闭 v2 的旧部署才保留原接口。
 
@@ -700,7 +691,6 @@ v2 world adapter 使用以上 `/world/*` 路由及版本化身份授权；既有
 ## 12. Viewer 状态、刷新与安全存储
 <a id="viewer-trial"></a>
 ### 本机身份与正式首局
-
 Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264
 
 对应[首次进入](hosted-public-join-key-based-onboarding.prd.md#trial-first)与[入口证据](../../product/player-entry-distribution/access-modes-and-release-readiness.prd.md#ac-entry-mode-001)。Viewer 只消费正式世界的首局状态。移除独立教学入口、资源计算、存档、临时机器人和教学专用模型执行。旧教学结果不得兑换资产。
@@ -717,7 +707,6 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264
 浏览器用 Web Crypto 创建独立、不可导出的 Ed25519 签名密钥。持久化记录只存签名 CryptoKey、公钥和校验所需的来源、域、用途、协议版本。不可导出不代表能够抵御同源恶意脚本，也不构成硬件身份或真人证明。拒绝写入、读回不一致、原凭证损坏或缺少能力时停止登记，提供重试和正式登录，禁止临时明文存储。无痕或其他易失环境须说明离开后可能无法找回。丢失全部浏览器数据后不能辨认旧号，清楚标示新建与找回原号的区别。
 
 退出撤销当前会话并停止自动续玩，切换账号不删除未保护的独立凭证。选择忘记此设备须先明确告知可能永久失去访问权，让玩家选择先保护账号，确认后才删除本机材料。删除本机记录不代表服务端已撤销或删除世界角色。重新登录仍须具备合法凭证与当前控制授权。
-
 ### 12.1 分离状态机
 前端至少维护四个正交对象：`registrationState`、`accountSessionState`、`worldAdmissionState`、`controlSessionState`。恢复是独立流程，不占用一个通用 `loginStatus` 状态槽。
 | 状态组 | 枚举示意 | 不能误读成 |
@@ -734,7 +723,6 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264
 原生挑战的存储清理期限为证明到期后 10 分钟，允许原上下文查询 expired/cancelled；证明有效期仍为 120 秒，保留不延长授权。
 
 上下文丢失或超出保留窗口时如实提示无法确认原结果，不把 authentication_failed 推断成取消成功；超过保留窗口仍无法查询时，明确提示先刷新页面确认当前 session、必要时执行新鲜认证，并保留原结果未知的事实，不在当前页面自动分配新挑战。
-
 ### 12.2 跨标签页与重新进入
 同源多标签页通过 BroadcastChannel 或等价本地通知同步“session_changed / revoked”，但通知不是授权依据；每个标签页收到事件后向服务端核对。前端请求携带本地 generation，旧结果不能覆盖新账号 UI；generation 只是 UI 防竞态，不替代服务端 action/session 绑定。
 
@@ -749,7 +737,6 @@ hosted 玩法发送前必须先完成原请求 nonce/签名原件的加密保存
 当前 scope 未验证或不匹配时保留加密原件，不把它呈现为当前世界请求，也不允许当前世界的同 nonce 终态清理另一 scope 的原件。仅精确匹配的权威终态（含明确拒绝）可清理原请求；received/pending、传输错误和超时不清理。
 
 原 tab 通过按 capsule ID 的 exclusive Web Lock 持有使用权；复制 sessionStorage 的新 tab 遇到已持有 lock 必须拒绝恢复，不能生成新 attempt 绕过确认。缺 IndexedDB、Web Locks、存储权限或加密能力时不写恢复材料，保留页内控制并明确要求重新确认控制；未知/损坏恢复材料不得猜测成功。退出或账号切换删除 capsule 与加密 key；真实其他控制者、失效 epoch、撤销均遵循原 fail-closed 和明确接管合同。此存储防止裸 key 落盘，不承诺防御同源脚本执行或浏览器 profile 被完全控制。
-
 ### 12.3 存储白名单
 | 位置 | 允许 | 禁止 |
 | --- | --- | --- |
@@ -760,7 +747,7 @@ hosted 玩法发送前必须先完成原请求 nonce/签名原件的加密保存
 | IndexedDB | 短期 capsule 的不可导出随机 AES CryptoKey（退出或切换时删除），以及独立分区的不可导出本机登录 CryptoKey、登记阶段及非秘密操作引用（按本节本机身份生命周期清理） | 裸控制或账号私钥、可导出包裹 key、账号 bearer、长期恢复令牌；禁止与 Owner 或 Executor 混用 |
 | 系统认证器 | Passkey 的认证器管理材料 | 产品不得声称自己可任意导出、备份或删除其私钥 |
 | 原生安全存储（P1） | 明确隔离的登录 key，按本地保护合同访问 | 节点、治理或资产 key 冒充登录身份 |
-CSRF/Origin 防护与 Cookie 安全属性必须同时存在。对来自受信任反向代理的请求才能采纳转发来源，不能信任公网随便提供的 `X-Forwarded-For` 来绕过限流。[W7][W8]
+CSRF/Origin 防护与 Cookie 安全属性必须同时存在。对来自受信任反向代理的请求才能采纳转发来源，不能信任公网随便提供的 `X-Forwarded-For` 来绕过限流。[W7](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)[W8](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
 ### 12.4 兼容与可访问性
 真实支持矩阵包含 PRD 指定的桌面/手机浏览器及一个满足用户验证要求的硬件安全密钥。内嵌环境提供打开系统浏览器入口；认证器缺失显示可行替代，不降低 userVerification。
 
@@ -770,7 +757,6 @@ CSRF/Origin 防护与 Cookie 安全属性必须同时存在。对来自受信任
 
 <a id="hosted-independent-request-recovery"></a>
 ### 12.5 独立入口的原件保管与恢复消费
-
 Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；接 [同身份正常通路](#hosted-independent-continuation)。本 profile 的基本 Viewer 与原生客户端分别消费既有原件，不把登录 receipt、join attempt、世界 action 或 executor correlation 合并为一种成功凭证。
 
 | 原件及持有者 | 便利停止后的合法消费者与边界 |
@@ -784,15 +770,11 @@ Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；接 [同身份正常�
 <a id="migration"></a>
 ## 13. 旧账号存储、旧会话与兼容回退
 ### 13.1 账号权威与数据保留
-
 已经存在于 v2 的账号、凭证、玩家映射和存储备份继续沿用既有保护。保留旧账号文件及其备份。存储故障应在原身份权威的恢复边界处理。
-
 ### 13.2 启动拒绝条件
-
 身份服务拒绝已退役的 `OASIS7_HOSTED_IDENTITY_LEGACY_SNAPSHOT` 和 `OASIS7_HOSTED_IDENTITY_LEGACY_WRITERS_FENCED` 配置。v2 若发现 `OASIS7_HOSTED_ACCOUNT_STORE_PATH` 指向的旧文件，或未配置该路径时发现工作目录中的 `.oasis7-hosted-account-store.json`，会在打开 v2 存储前停止。旧文件保持原样。
-
 ### 13.3 旧浏览器会话
-现有浏览器恢复材料缺少本设计完整的 credential/session 派生关系。[R5] 不能拿一份旧 release_token 直接换成具有凭证管理能力的账号 session。
+现有浏览器恢复材料缺少本设计完整的 credential/session 派生关系。[R5](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js) 不能拿一份旧 release_token 直接换成具有凭证管理能力的账号 session。
 
 受控切换时要求旧浏览器用已有邮箱重新认证；页面显示“登录方式升级，请重新登录”，保留非秘密目标世界和原请求引用。既有 runtime 会话必须在切换边界结束或按受限兼容方案取得可验证派生信息，不能以无限 legacy-grace 绕过 60 秒撤销承诺。
 
@@ -875,7 +857,7 @@ RP ID 变更是另一个账号可访问性迁移，不由数据库备份恢复�
 | `web_request_security` | 登录 CSRF、action CSRF、伪造转发 IP、越权 ID、过大/畸形响应、跨环境 grant |
 | 旧账号存储拒绝 | 旧导入配置拒绝，旧文件字节保持，现有 v2 存储仍阻止旧 writer 回退 |
 | `feature_isolation` | 关闭新注册仍能登录；无 SMTP 仍能 Passkey；test-login 不可经公网访问 |
-现有 Tablestore 实现的部分代码被 `#[cfg(not(test))]` 包围。[R2] 新测试结构必须让真实 adapter 可由集成 harness 编译和调用，不能以所有测试都走 file/fake 证明云端事务正确。外部存储调用放在隔离集成环境，并只使用测试凭据。
+现有 Tablestore 实现的部分代码被 `#[cfg(not(test))]` 包围。[R2](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs) 新测试结构必须让真实 adapter 可由集成 harness 编译和调用，不能以所有测试都走 file/fake 证明云端事务正确。外部存储调用放在隔离集成环境，并只使用测试凭据。
 ### 17.4 Full：真实环境与用户体验证据
 桌面与窄屏在中英文下使用全新浏览器配置，从开始游戏到实际生产和绑定，核对同机重启及异机登录后的同一玩家、机器人、工厂、权属、里程碑与原请求。区别仅恢复账号、获准接管、首产物已结算和真实模型执行。单独验证原设备不在线时的有效预授权接续，以及无授权、真实渲染失败、存储不可用和无模型手动路径。不得以模拟截图、账号登录或单端回执代签。
 
@@ -893,7 +875,6 @@ P0 放量必须同时满足全部 P0 AC、NFR 安全不变量、真实支持矩�
 
 <a id="machine-registration-validation"></a>
 ### 17.6 机器身份前置回归
-
 `hosted_identity::machine_registration` 覆盖双开关、独立存储连接的公钥竞争、原回执重放/重启、提交前关闭注册、错 owner/服务域/用途/期限、公钥冲突、HTTP Origin/CSRF 和失败/取消后清理不解除原 operation。现有 native-key 撤销、冻结和会话派生测试继续适用，机器注册不另建凭据权限类别。原生注册回执不包含会话，重新签发登录仍须独立用途的有效证明。
 
 `oasis7_game_client::identity_client` 覆盖固定服务信任、逐字段挑战重算、加密身份重开/错误密码/拒绝覆盖、原件跨服务隔离、丢提交回包后重启的精确重放，以及无秘密的历史状态。CLI 集成测试验证真实 executable 使用私有 stdin 初始化并重开身份、重复初始化拒绝和本地状态查询；这些离线测试不访问注册服务。密码 envelope 和文件权限/无链接/认证篡改的共用回归分别由 `oasis7_secure_envelope` 与 `oasis7_client_storage` 承担。
@@ -956,40 +937,23 @@ P0 代码候选已有 SQLite 事务、标准 WebAuthn、可选邮箱与恢复、
 | 标识 | 来源及核对范围 | 支持内容 |
 | --- | --- | --- |
 | P | 同目录配对 PRD v1.0，以同一 Git / PR 版本为准 | 12 条需求、16 个 AC、12 个 NFR，以及邮箱恢复和 P1 范围 |
-| R1 | 固定提交的 `hosted_account_identity.rs`，初始化与 275–540 行登录完成路径 | email/SMTP、OTP 与玩家 issue 耦合 |
-| R2 | 固定提交的 `hosted_account_store_backend.rs`，账户结构及 165–470 行读写路径 | file/Tablestore 存储、状态 touch、同步 runtime 与测试编译边界 |
-| R3 | 固定提交的 `hosted_player_session.rs`，1–255 与 360–640 行 | session 结构、lease TTL、一个 active token 和重发顺序 |
-| R4 | 固定提交的 `runtime_live/session_policy.rs`，1–240 行 | 单 active key、rotation/revoke 与 session epoch |
-| R5 | 固定提交的 `viewer_hosted_auth_state_module.js`，读取/持久化方法 | 浏览器恢复材料及旧 privateKey 不恢复 |
-| R6 | “玩家接入与发行”根产品文档 | 账号/会话恢复归属及与世界/Agent 权限的边界 |
-| R7 | 托管身份与 custody 系统设计 | 四类身份、服务平面分离、尚未交付的 custody 目标 |
+| [R1](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_account_identity.rs) | 固定提交的 `hosted_account_identity.rs`，初始化与 275–540 行登录完成路径 | email/SMTP、OTP 与玩家 issue 耦合 |
+| [R2](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs) | 固定提交的 `hosted_account_store_backend.rs`，账户结构及 165–470 行读写路径 | file/Tablestore 存储、状态 touch、同步 runtime 与测试编译边界 |
+| [R3](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_player_session.rs) | 固定提交的 `hosted_player_session.rs`，1–255 与 360–640 行 | session 结构、lease TTL、一个 active token 和重发顺序 |
+| [R4](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/viewer/runtime_live/session_policy.rs) | 固定提交的 `runtime_live/session_policy.rs`，1–240 行 | 单 active key、rotation/revoke 与 session epoch |
+| [R5](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js) | 固定提交的 `viewer_hosted_auth_state_module.js`，读取/持久化方法 | 浏览器恢复材料及旧 privateKey 不恢复 |
+| [R6](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/product/player-entry-distribution/prd.md) | “玩家接入与发行”根产品文档 | 账号/会话恢复归属及与世界/Agent 权限的边界 |
+| [R7](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.design.md) | 托管身份与 custody 系统设计 | 四类身份、服务平面分离、尚未交付的 custody 目标 |
 ### 19.2 外部一手资料
 | 标识 | 资料 | 本文使用范围 |
 | --- | --- | --- |
-| W1 | W3C WebAuthn Level 3 | RP/来源、注册/认证、credential record、用户验证 |
-| W2 | webauthn-rs 官方 API 文档 | 配对 state、Passkey / discoverable 接口、服务器保存状态要求 |
-| W3 | webauthn-rs 官方 feature 文档 | feature 开关与版本核对，不代表已经加入项目依赖 |
-| W4 | 阿里云 Tablestore 本地事务 API | 同分区原子性、新表能力、事务接口约束 |
-| W5 | SQLite 官方 WAL 文档 | 单机文件边界、WAL 备份和已公开修复注意事项 |
-| W6 | SQLite 官方 PRAGMA 文档 | 持久性和同步配置 |
-| W7 | OWASP Session Management Cheat Sheet | cookie/session 安全原则 |
-| W8 | OWASP CSRF Prevention Cheat Sheet | Origin、CSRF token 与跨站请求约束 |
-| W9 | RFC 9106 | Argon2id 密码派生背景；本文参数为设计建议 |
-| W10 | libsodium XChaCha20-Poly1305 文档 | 认证加密与附加数据机制 |
-[R1]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_account_identity.rs
-[R2]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_account_store_backend.rs
-[R3]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/bin/oasis7_game_launcher/hosted_player_session.rs
-[R4]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7/src/viewer/runtime_live/session_policy.rs
-[R5]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js
-[R6]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/product/player-entry-distribution/prd.md
-[R7]: https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/doc/p2p/blockchain/hosted-public-join-managed-identity-custody.design.md
-[W1]: https://www.w3.org/TR/webauthn-3/
-[W2]: https://docs.rs/webauthn-rs/0.5.5/webauthn_rs/struct.Webauthn.html
-[W3]: https://docs.rs/crate/webauthn-rs/0.5.5/features
-[W4]: https://www.alibabacloud.com/help/en/tablestore/table-store-service/developer-reference/startlocaltransaction
-[W5]: https://www.sqlite.org/wal.html
-[W6]: https://www.sqlite.org/pragma.html#pragma_synchronous
-[W7]: https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
-[W8]: https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html
-[W9]: https://www.rfc-editor.org/rfc/rfc9106.html
-[W10]: https://doc.libsodium.org/secret-key_cryptography/aead/chacha20-poly1305/xchacha20-poly1305_construction
+| [W1](https://www.w3.org/TR/webauthn-3/) | W3C WebAuthn Level 3 | RP/来源、注册/认证、credential record、用户验证 |
+| [W2](https://docs.rs/webauthn-rs/0.5.5/webauthn_rs/struct.Webauthn.html) | webauthn-rs 官方 API 文档 | 配对 state、Passkey / discoverable 接口、服务器保存状态要求 |
+| [W3](https://docs.rs/crate/webauthn-rs/0.5.5/features) | webauthn-rs 官方 feature 文档 | feature 开关与版本核对，不代表已经加入项目依赖 |
+| [W4](https://www.alibabacloud.com/help/en/tablestore/table-store-service/developer-reference/startlocaltransaction) | 阿里云 Tablestore 本地事务 API | 同分区原子性、新表能力、事务接口约束 |
+| [W5](https://www.sqlite.org/wal.html) | SQLite 官方 WAL 文档 | 单机文件边界、WAL 备份和已公开修复注意事项 |
+| [W6](https://www.sqlite.org/pragma.html#pragma_synchronous) | SQLite 官方 PRAGMA 文档 | 持久性和同步配置 |
+| [W7](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) | OWASP Session Management Cheat Sheet | cookie/session 安全原则 |
+| [W8](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html) | OWASP CSRF Prevention Cheat Sheet | Origin、CSRF token 与跨站请求约束 |
+| [W9](https://www.rfc-editor.org/rfc/rfc9106.html) | RFC 9106 | Argon2id 密码派生背景；本文参数为设计建议 |
+| [W10](https://doc.libsodium.org/secret-key_cryptography/aead/chacha20-poly1305/xchacha20-poly1305_construction) | libsodium XChaCha20-Poly1305 文档 | 认证加密与附加数据机制 |

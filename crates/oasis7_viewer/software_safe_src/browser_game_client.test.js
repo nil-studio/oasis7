@@ -9,7 +9,7 @@ import { expiredBrowserPreviewContexts, openBrowserContexts } from "./browser_co
 const key = "a".repeat(64), executor = "b".repeat(64);
 const fence = { world_id: "world", genesis_digest: "genesis", branch_id: "main", agent_id: "agent", task_id: "task", task_status: "active", owner_public_key: key, owner_generation: "1", owner_binding: "player", task_revision: "1", executor_binding: { executor_public_key: executor, delegation_generation: "1" } };
 const signer = (publicKeyHex) => ({ publicKeyHex, sign: vi.fn(async () => new Uint8Array(64)) });
-function fixture(recoveryOverride) {
+function fixture(recoveryOverride, proofs) {
  const entries = [], order = [], signed = [], calls = []; let stateFence = structuredClone(fence), lookupStatus = "committed", rejectWrite = false, logicalTick = 1, outcomeLookupStatus, ownerExtras = {}, effectGate = async () => order.push("effect_gate");
  const recovery = {
   load: async () => ({ operations: entries }),
@@ -39,10 +39,25 @@ function fixture(recoveryOverride) {
   else payload = {};
   return { world_response: { payload } };
  });
- const client = createBrowserGameClient({ config: { endpoint: "/api/public/hosted-account/v2", world: { world_id: "world", genesis_digest: "genesis" }, servicePublicKey: key }, codec, ownerSigner: signer(key), executorSigner: signer(executor), participantProofs: async () => ({ owner: { request: "owner" }, admission: { request: "admission" } }), agentId: "agent", taskId: "task", recovery: recoveryOverride ?? recovery, gatewayCall, beforeEffect: () => effectGate() });
+ const client = createBrowserGameClient({ config: { endpoint: "/api/public/hosted-account/v2", world: { world_id: "world", genesis_digest: "genesis" }, servicePublicKey: key }, codec, ownerSigner: signer(key), executorSigner: signer(executor), participantProofs: async () => proofs ?? ({ owner: { request: "owner" }, admission: { request: "admission" } }), agentId: "agent", taskId: "task", recovery: recoveryOverride ?? recovery, gatewayCall, beforeEffect: () => effectGate() });
  return { client, codec, gatewayCall, recovery: recoveryOverride ?? recovery, entries, calls, order, signed, prepared, setOwner: (value) => { ownerExtras = value; }, setGate: (gate) => { effectGate = gate; }, setFence: (value) => { stateFence = value; }, setOutcomeLookup: (value) => { outcomeLookupStatus = value; }, setTick: (value) => { logicalTick = value; }, setLookup: (value) => { lookupStatus = value; }, rejectWrite: () => { rejectWrite = true; } };
 }
 describe("browser WorldService client", () => {
+ it("reads a formal task using the exact authenticated control proof without enabling the executor", async () => {
+  const anchor = { position: 7, record_id: "ab".repeat(32), active_authority_id: "cd".repeat(32) };
+  const owner = { request: "owner" }, admission = { request: "admission" };
+  const access = { owner, admission, response_profile: "owner_control_v1",
+   read: { request: { scope_id: "agent:agent", world: { world_id: "world", genesis_digest: "genesis" }, formal_anchor: anchor }, subject_public_key: key, signature_hex: "ff".repeat(64) } };
+  const f = fixture(undefined, { owner, admission, access });
+  expect(await f.client.readTask()).toMatchObject({ fence, readOnly: true });
+  expect(f.calls).toEqual([{ path: "/participant/owner-view", body: access }]);
+  expect(f.codec.validate).toHaveBeenCalledWith("formal_owner_control", JSON.stringify({ access, anchor }), expect.any(String));
+  await expect(f.client.freshFence()).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  await expect(f.client.ownerView()).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  expect(f.signed).toHaveLength(0);
+  expect(f.calls.every(call => call.body === access)).toBe(true);
+  expect(f.entries).toHaveLength(0);
+ });
  it.each(["rejected", "unknown"])("rechecks a confirmed replacement fence before retiring old task Contexts with a %s cleanup original", async (cleanupState) => {
   const records = new Map(), storage = { get: async (key) => structuredClone(records.get(key)), update: async (key, mutate) => { const value = mutate(structuredClone(records.get(key))); records.set(key, structuredClone(value)); return structuredClone(value); } };
   const createRecovery = (currentFence) => createBrowserGameRecovery({ scope: { worldId: "world", genesisDigest: "genesis", accountId: "owner", agentId: "agent", taskId: "task", fence: currentFence }, storage, locks: { request: async (_name, _options, action) => action() } });

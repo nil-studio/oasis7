@@ -364,7 +364,6 @@ fn sealed_regex_v2_complete_original_diagnostic_and_v1_compatibility() {
         Err(RegexWorkerErrorV2::Limit)
     ));
     assert_eq!(pool.used.load(Ordering::Acquire), retained);
-    drop(host);
     drop(file);
     assert_eq!(error.detail(), expected);
     drop(error);
