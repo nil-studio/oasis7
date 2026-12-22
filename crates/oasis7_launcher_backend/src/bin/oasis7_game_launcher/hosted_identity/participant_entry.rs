@@ -568,8 +568,12 @@ impl IdentityService {
                     &serde_json::to_vec(payload).map_err(|_| reject("invalid_request"))?,
                 )
                 .map_err(|_| reject("invalid_request"))?;
+                // Another process can persist a formal publication during this read.
+                self.store
+                    .transaction(|tx| entry.require_legacy_policy(tx))?;
                 let (request, response) = entry.policy_original(request.observation_nonce)?;
                 self.store.transaction(|tx| {
+                    entry.require_legacy_policy(tx)?;
                     valid_session(
                         tx,
                         &session_key(

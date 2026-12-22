@@ -301,3 +301,62 @@ fn formal_verifier_is_explicit_separate_and_never_serves_a_legacy_original() {
         matches!(e.policy_original("ab".repeat(32)),Err(StoreError::Rejected(code)) if code=="participant_unavailable")
     );
 }
+
+#[test]
+fn removing_verifier_cannot_restore_legacy_policy_original_even_during_a_read() {
+    let mut f = IdentityService::model_executor_test_fixture();
+    let (s, t) = (&mut f.service, f.token.as_str());
+    let path = "/participant/policy-original";
+    let body = json!({"observation_nonce":"ba".repeat(32)});
+    let legacy = TcpListener::bind("127.0.0.1:0").unwrap();
+    legacy.set_nonblocking(true).unwrap();
+    let e = entry(format!("http://{}", legacy.local_addr().unwrap()));
+    let key = format!(
+        "participant-formal:{}",
+        request_digest("oasis7.participant-formal-world.v1", &e.trust.world).unwrap()
+    );
+    s.participant_entry = Some(e);
+    let cfg = &s.config;
+    let (db_path, ns, rp) = (
+        cfg.sqlite_path.clone(),
+        cfg.namespace.clone(),
+        cfg.rp.clone(),
+    );
+    let task = thread::spawn(move || {
+        for persist in [false, true] {
+            exchange(&legacy, PARTICIPANT_POLICY_PATH, |value| {
+                let request: SignedReadRequest<ParticipantPolicyRequestV1> =
+                    serde_json::from_value(value).unwrap();
+                if persist {
+                    let mut db = IdentityStore::open(&db_path, ns.clone(), rp.clone()).unwrap();
+                    db.transaction(|tx| {
+                        tx.create(
+                            &key,
+                            "participant_formal_publication",
+                            None,
+                            None,
+                            &publication(2),
+                        )
+                    })
+                    .unwrap();
+                }
+                signed(
+                    PARTICIPANT_POLICY_PATH,
+                    &request,
+                    json!({"available":true}),
+                    90,
+                )
+            });
+        }
+        legacy
+    });
+    assert!(post(s, t, path, body.clone()).is_ok());
+    assert!(
+        matches!(post(s,t,path,body.clone()),Err(StoreError::Rejected(code)) if code=="participant_unavailable")
+    );
+    let listener = task.join().unwrap();
+    assert!(
+        matches!(post(s,t,path,body),Err(StoreError::Rejected(code)) if code=="participant_unavailable")
+    );
+    assert!(matches!(listener.accept(), Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
+}

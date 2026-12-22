@@ -178,14 +178,30 @@ impl ParticipantEntry {
         Ok(reply)
     }
 
-    pub(super) fn read_policy(&self, store: &mut IdentityStore) -> Result<PolicyRead, StoreError> {
+    fn publication_key(&self) -> Result<String, StoreError> {
         // Key by World, not issuer or service keys. Rotating any of those pins
         // cannot silently start another history, or re-enable legacy reads.
-        let key = format!(
+        Ok(format!(
             "participant-formal:{}",
             request_digest("oasis7.participant-formal-world.v1", &self.trust.world,)
                 .map_err(|_| unavailable())?
-        );
+        ))
+    }
+
+    pub(super) fn require_legacy_policy(
+        &self,
+        tx: &mut IdentityTransaction<'_>,
+    ) -> Result<(), StoreError> {
+        if self.formal_verifier.is_some()
+            || tx.get::<PublicationV1>(&self.publication_key()?)?.is_some()
+        {
+            return Err(unavailable());
+        }
+        Ok(())
+    }
+
+    pub(super) fn read_policy(&self, store: &mut IdentityStore) -> Result<PolicyRead, StoreError> {
+        let key = self.publication_key()?;
         let previous =
             store.transaction(|tx| Ok(tx.get::<PublicationV1>(&key)?.map(|r| r.value)))?;
         let Some(verifier) = &self.formal_verifier else {
