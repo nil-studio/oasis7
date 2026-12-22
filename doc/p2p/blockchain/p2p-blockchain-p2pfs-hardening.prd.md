@@ -71,7 +71,7 @@
 
 - 恢复改动至少覆盖：缺失状态、有效陈旧状态向前 reconciliation、异 world/latest 缺 binding 不写入、损坏文件 fail-closed。
 - 签名策略改动至少覆盖：HMAC 兼容、ed25519 action/head 验签、membership snapshot/revocation keyring、allowlist 为空/命中/不命中、大小写规范化、重复和非法配置。
-- replication guard/replay 改动至少运行 `env -u RUSTC_WRAPPER cargo test -p oasis7_distfs replication`，覆盖 epoch/sequence 单调、writer 切换、失败不污染与按序 replay。
+- replication guard/replay 改动至少运行 `env -u RUSTC_WRAPPER cargo test -p oasis7_cas --lib replication`，覆盖 epoch/sequence 单调、writer 切换、失败不污染与按序 replay。
 - 运维诊断必须保留稳定的拒绝原因；不得以重启掩盖状态损坏、配置误配或签名/信任根不一致。
 - 真实环境的 topology、健康基线、升级、rollback、state-sync/restore drill 仍须由相应 runbook 与 `doc/testing/evidence/` 记录提供证据。
 

@@ -70,8 +70,8 @@ Trace ID: O7-REQ-50b155b6-f08c-4783-a7c8-7a20f0bfa968
 - 系统设计依据：[五类控制面所有权与物理分权矩阵](ci-versioned-foundation-package.design.md#foundation-package-boundary-and-permissions)
 - 实现状态：部分实现
 - 实现与验证依据：[`ci/policy.toml`](../../../ci/policy.toml)、[`scripts/governance/ci_launcher/oasis7_ci_launcher.py`](../../../scripts/governance/ci_launcher/oasis7_ci_launcher.py)、[`tools/oasis7-ci/tests/planner_r4_replay_contracts.rs`](../../../tools/oasis7-ci/tests/planner_r4_replay_contracts.rs)、[`scripts/tests/ci-workflow.test.py`](../../../scripts/tests/ci-workflow.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8bcf4e564ff50af52959faebc8ca31b8aff420d3`（`#10262` 已统一 8 处外层版本解析至 `ci/policy.toml:ci_version="1.5.0"`，`#10322` 已将 `tools/oasis7-ci` 引擎升级至 `1.6.0` 并清理旧 `v1` 分区分支）
-- 剩余范围：完成 `third_party/oasis7-ci` 与 `ci/policy.toml` 向 `1.6.0` 的最终 `[Slice: CI-Release]` 切流（`#10250`）以及封版后向普通 PR `P95 <= 10m` 长期目标的持续收敛
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@9b5bf4e6de221c35beb8f6f6c44660525a7c4ff5`（`#10372` 与 `#10412` 已完成 `third_party/oasis7-ci` 及 `ci/policy.toml:ci_version="1.6.0"` 封版切流并关闭 `#10250`，`#10428` 已将 `rust.yml` / `rust-full.yml` 选路统一切流至共享 `workflow_select`）
+- 剩余范围：封版后向普通 PR `P95 <= 10m` 长期目标的持续收敛
 
 <a id="ac-ci-pkg-001"></a>
 #### AC-CI-PKG-001：受信启动防污染、工作流零漂移与发版分权验收
@@ -117,7 +117,7 @@ Linux Hosted CI 常规编译、架构检查、浏览器回归与打包任务必�
 - 系统设计依据：[镜像结构与消费边界](ci-base-images.design.md#ci-base-image-structure)、[构建、发布与信任决策](ci-base-images.design.md#ci-base-image-trust)
 - 实现状态：已实现待验证
 - 实现与验证依据：[`scripts/ci-release-web-image.py`](../../../scripts/ci-release-web-image.py)、[`scripts/ci-rust-cache-admission.py`](../../../scripts/ci-rust-cache-admission.py)、[`scripts/tests/ci-image-cache.test.py`](../../../scripts/tests/ci-image-cache.test.py)、[`scripts/tests/ci-release-web-image.test.py`](../../../scripts/tests/ci-release-web-image.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8bcf4e564ff50af52959faebc8ca31b8aff420d3`（`#10262` 完成 14 个 GHCR `v1.5.0` 基础镜像摘要统一轮转与 `ci/policy.toml` 对齐）
+- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@9b5bf4e6de221c35beb8f6f6c44660525a7c4ff5`（`#10412` 已完成 14 个 GHCR `v1.6.0` 基础镜像摘要统一轮转并与 `ci/policy.toml:ci_version="1.6.0"` 对齐）
 - 剩余范围：随 `oasis7-ci` 新发版同步构建预烘焙对应版本 CLI 的新一代基础镜像并轮转摘要
 
 <a id="ac-ci-img-001"></a>
