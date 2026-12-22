@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   PIXEL_WORLD_RUNTIME_UNAVAILABLE_CODE,
   createPixelWorldRuntimeBridge,
+  probePixelWorldCanvasSurface,
   probePixelWorldWebgl2Surface,
 } from "./pixel_world_runtime_loader.js";
 import { derivePixelWorldRenderState as deriveStubRenderState } from "./pixel_world_runtime_module_stub.js";
@@ -12,7 +13,7 @@ import {
 } from "./pixel_world_runtime_module_selector.js";
 
 describe("pixel world runtime loader", () => {
-  it("reports an unavailable WebGL2 surface before runtime mount", () => {
+  it("reports an unavailable WebGL2 surface before runtime mount when neither WebGL2 nor 2D canvas is available", () => {
     const canvas = document.createElement("canvas");
     const getContext = vi.spyOn(canvas, "getContext").mockReturnValue(null);
 
@@ -21,6 +22,38 @@ describe("pixel world runtime loader", () => {
       message: "canvas.getContext() returned null; webgl2 not available or canvas already in use",
     });
     expect(getContext).toHaveBeenCalledWith("webgl2", { antialias: false });
+    expect(getContext).toHaveBeenCalledWith("2d");
+  });
+
+  it("automatically falls back to canvas2d surface when WebGL2 is unavailable but 2D canvas is supported", () => {
+    const canvas = document.createElement("canvas");
+    const mock2d = { fillRect: vi.fn(), clearRect: vi.fn() };
+    const getContext = vi.spyOn(canvas, "getContext").mockImplementation((kind) => (
+      kind === "2d" ? mock2d : null
+    ));
+
+    expect(probePixelWorldCanvasSurface(canvas, { search: "" })).toEqual({
+      backend: "canvas2d",
+      fatal: null,
+    });
+    expect(probePixelWorldWebgl2Surface(canvas, { search: "" })).toBeNull();
+    expect(getContext).toHaveBeenNthCalledWith(1, "webgl2", { antialias: false });
+    expect(getContext).toHaveBeenNthCalledWith(2, "2d");
+  });
+
+  it("honors explicit ?pixel_world_backend=canvas2d route without locking the canvas to WebGL2", () => {
+    const canvas = document.createElement("canvas");
+    const mock2d = { fillRect: vi.fn(), clearRect: vi.fn() };
+    const getContext = vi.spyOn(canvas, "getContext").mockImplementation((kind) => (
+      kind === "2d" ? mock2d : { __webgl2: true }
+    ));
+
+    expect(probePixelWorldCanvasSurface(canvas, { search: "?pixel_world_backend=canvas2d" })).toEqual({
+      backend: "canvas2d",
+      fatal: null,
+    });
+    expect(getContext).not.toHaveBeenCalledWith("webgl2", expect.anything());
+    expect(getContext).toHaveBeenCalledWith("2d");
   });
 
   it("uses the wasm runtime module when it loads successfully", async () => {

@@ -18,6 +18,7 @@ use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 mod bridge_api;
+mod canvas2d_backend;
 mod canvas_projection;
 use canvas_projection::to_canvas_point_unsnapped;
 mod display_metrics;
@@ -184,6 +185,7 @@ enum InputEvent {
 
 #[derive(Default)]
 struct BridgeSharedState {
+    backend_mode: Option<canvas2d_backend::BackendMode>,
     reduced_motion: bool,
     booted: bool,
     mounted: bool,
