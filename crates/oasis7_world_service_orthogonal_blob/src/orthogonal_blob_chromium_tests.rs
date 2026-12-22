@@ -488,38 +488,56 @@ fn bootstrap_page(
     page: &str,
     deadline: Instant,
 ) {
-    let mut socket = loop {
-        assert!(Instant::now() < deadline, "waiting for browser navigation");
-        match gateway.accept() {
-            Ok((socket, _)) => break socket,
-            Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(2))
+    let config = Arc::new(config);
+    // Chromium can drop a speculative navigation socket before sending
+    // HTTP. Only the first real page request consumes the bootstrap.
+    'navigation: loop {
+        let mut socket = loop {
+            assert!(Instant::now() < deadline, "waiting for browser navigation");
+            match gateway.accept() {
+                Ok((socket, _)) => break socket,
+                Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(2))
+                }
+                Err(err) => panic!("{err}"),
             }
-            Err(err) => panic!("{err}"),
+        };
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        socket
+            .set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut server = bounded_rustls::ServerConnection::new(config.clone()).unwrap();
+        let mut tls = bounded_rustls::Stream::new(&mut server, &mut socket);
+        let mut header = Vec::new();
+        while !header.ends_with(b"\r\n\r\n") {
+            assert!(header.len() < 16384);
+            let mut byte = [0];
+            match tls.read_exact(&mut byte) {
+                Ok(()) => {}
+                Err(err)
+                    if header.is_empty()
+                        && matches!(
+                            err.kind(),
+                            io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset
+                        ) =>
+                {
+                    continue 'navigation;
+                }
+                Err(err) => panic!("navigation failed: {err}"),
+            }
+            header.push(byte[0]);
         }
-    };
-    socket.set_nonblocking(false).unwrap();
-    socket
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    socket
-        .set_write_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    let mut server = bounded_rustls::ServerConnection::new(Arc::new(config)).unwrap();
-    let mut tls = bounded_rustls::Stream::new(&mut server, &mut socket);
-    let mut header = Vec::new();
-    while !header.ends_with(b"\r\n\r\n") {
-        assert!(header.len() < 16384);
-        let mut byte = [0];
-        tls.read_exact(&mut byte).unwrap();
-        header.push(byte[0]);
-    }
-    assert!(header.starts_with(b"GET / HTTP/1.1\r\n"));
-    write!(tls, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",page.len()).unwrap();
-    tls.flush().unwrap();
-    server.send_close_notify();
-    while server.wants_write() {
-        assert_ne!(server.write_tls(&mut socket).unwrap(), 0);
+        assert!(header.starts_with(b"GET / HTTP/1.1\r\n"));
+        write!(tls, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",page.len()).unwrap();
+        tls.flush().unwrap();
+        server.send_close_notify();
+        while server.wants_write() {
+            assert_ne!(server.write_tls(&mut socket).unwrap(), 0);
+        }
+        return;
     }
 }
 
@@ -594,7 +612,14 @@ async function run() {
  } catch(e) {
    if(!String(e).includes("HTTP rejected; originals retained")) throw e;
  }
- const timing=performance.getEntriesByType("resource").filter(e=>e.name.startsWith(location.origin+"/v1/"));
+ // Fetch rejects the 429 before its resource timing entry may be queued.
+ const timing=await op.bounded(()=>new Promise(resolve=>{
+   const observer=new PerformanceObserver(()=>{
+     const entries=performance.getEntriesByType("resource").filter(e=>e.name.startsWith(location.origin+"/v1/"));
+     if(entries.length>=2){ observer.disconnect(); resolve(entries); }
+   });
+   observer.observe({type:"resource",buffered:true});
+ }));
  if(timing.length!==2 || timing.some(e=>e.nextHopProtocol!=="h2") ||
    timing[0].responseStatus!==200 || timing[1].responseStatus!==429) throw Error("unexpected control timing "+JSON.stringify(timing));
  return new TextDecoder().decode(signed);
@@ -607,53 +632,69 @@ run().catch(String).then(body=>fetch(reply,{method:"POST",mode:"no-cors",body}))
     bootstrap_page(&gateway, bootstrap, &page, deadline);
     let endpoint = NativeDataListener::new(gateway, &http, &profile, &authority).unwrap();
     let baseline = f.budget.used();
-    let mut calls = 0;
-    let report = loop {
-        assert!(
-            Instant::now() < deadline,
-            "Chromium timeout after {calls} controls"
-        );
-        if let Ok((socket, _)) = results.accept() {
-            break read_report(socket, "").unwrap();
-        }
-        match endpoint.accept() {
-            Ok(Some(connection)) => connection
-                .serve_with_controls(|control, body| {
-                    calls += 1;
-                    match control {
-                        NativeControl::Authority(request) => {
-                            assert_eq!(calls, 1);
-                            assert_eq!(request, query);
-                            let response = f
-                                .current
-                                .with_current(|world| {
-                                    Ok(world
-                                        .authority_response(request, &key, &hex::encode([31; 32]))
-                                        .unwrap())
-                                })
-                                .unwrap();
-                            let mut cursor = io::Cursor::new(body);
-                            serde_json::to_writer(&mut cursor, &response).unwrap();
-                            Ok(cursor.position() as usize)
-                        }
-                        NativeControl::Register(original, scope) => {
-                            // Admission only. Do not manufacture a durable receipt.
-                            assert_eq!(calls, 2);
-                            assert_eq!(original, cert.encode().as_slice());
-                            assert!(std::ptr::eq(scope, f.provider.intent_scope()));
-                            Err(429)
-                        }
-                        _ => panic!("unexpected browser control"),
-                    }
-                })
-                .unwrap(),
-            Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(2))
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let handle = |control: NativeControl<'_>, body: &mut [u8]| {
+        let calls = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        match control {
+            NativeControl::Authority(request) => {
+                assert_eq!(calls, 1);
+                assert_eq!(request, query);
+                let response = f
+                    .current
+                    .with_current(|world| {
+                        Ok(world
+                            .authority_response(request, &key, &hex::encode([31; 32]))
+                            .unwrap())
+                    })
+                    .unwrap();
+                let mut cursor = io::Cursor::new(body);
+                serde_json::to_writer(&mut cursor, &response).unwrap();
+                Ok(cursor.position() as usize)
             }
-            _ => panic!("unexpected control admission failure"),
+            NativeControl::Register(original, scope) => {
+                // Admission only. Do not manufacture a durable receipt.
+                assert_eq!(calls, 2);
+                assert_eq!(original, cert.encode().as_slice());
+                assert!(std::ptr::eq(scope, f.provider.intent_scope()));
+                Err(429)
+            }
+            _ => panic!("unexpected browser control"),
         }
     };
-    assert_eq!(calls, 2, "{report}");
+    // A speculative browser connection may stay idle throughout the test.
+    // Service sockets independently, still subject to shared admission.
+    let report = std::thread::scope(|workers| {
+        loop {
+            assert!(
+                Instant::now() < deadline,
+                "Chromium timeout after {calls:?} controls"
+            );
+            if let Ok((socket, _)) = results.accept() {
+                let report = read_report(socket, "").unwrap();
+                drop(browser);
+                break report;
+            }
+            match endpoint.accept() {
+                Ok(Some(connection)) => {
+                    workers.spawn(move || {
+                        let mut dispatched = false;
+                        let outcome = connection.serve_with_controls(|req, body| {
+                            dispatched = true;
+                            handle(req, body)
+                        });
+                        if dispatched {
+                            outcome.unwrap();
+                        }
+                    });
+                }
+                Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(2))
+                }
+                _ => panic!("unexpected control admission failure"),
+            }
+        }
+    });
+    assert_eq!(calls.into_inner(), 2, "{report}");
     verify_response(&expected, report.as_bytes())
         .unwrap_or_else(|err| panic!("{err}: {report}"))
         .into_authority(cert.actor_id)
