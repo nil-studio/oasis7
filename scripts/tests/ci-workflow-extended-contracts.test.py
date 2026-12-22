@@ -977,36 +977,13 @@ class ViewerImageCacheWriterGuardTests(unittest.TestCase):
         families = dict(ast.literal_eval(assignments[0].value))
         base_job = cache_jobs['rust-image-component-cache']
         rows = component_image_cache_writer(base_job, families)
-        self.assertNotIn('viewer', rows)
-
-        viewer_match = re.search(r"(ghcr\.io/nil-studio/oasis7/ci-rust-viewer@sha256:[0-9a-f]{64})", JOBS['viewer-js-required'])
-        self.assertIsNotNone(viewer_match)
-        viewer_image = viewer_match.group(1)
-        viewer_ns = viewer_image.rsplit('/', 1)[1].replace('@sha256:', '-')
-        viewer_row = dict(profile='viewer', family='rust-image-viewer', image=viewer_image,
-                          namespace=viewer_ns, options='--user 1001:1001 --init', **{'mold-dir': 'oasis7-viewer-mold'})
-        blocks = re.findall(r"fromJSON\('(\[.*?\])'\)", base_job, re.DOTALL)
-        if blocks:
-            # Update the final complete matrix, not a legacy mode's subset.
-            migrated_all = blocks[-1].rstrip()[:-1].rstrip() + ',\n              ' + json.dumps(viewer_row) + '\n            ]'
-            migrated_job = base_job.replace(blocks[-1], migrated_all, 1)
-        else:
-            viewer_yaml = '          - profile: viewer\n' + ''.join(
-                f'            {key}: {value}\n' for key, value in viewer_row.items() if key != 'profile')
-            self.assertIn('        include:\n', base_job)
-            migrated_job = base_job.replace('    runs-on:', viewer_yaml + '    runs-on:', 1)
-        migrated_job = migrated_job.replace(
-            'env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM',
-            "env-vars: ${{ matrix.profile == 'viewer' && 'CARGO CC CFLAGS CXX CMAKE RUST' || 'CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM' }}")
-        migrated_families = dict(families, **{'rust-image-viewer': (viewer_ns, '.github/workflows/rust-cache.yml', 'rust-image-component-cache')})
-        migrated_rows = component_image_cache_writer(migrated_job, migrated_families)
-        self.assertIn('viewer', migrated_rows)
+        self.assertIn('viewer', rows)
 
         # Mismatched options or dropping $OASIS7_WASM_TOOLCHAIN stabilization must fail closed.
-        for bad_job in (migrated_job.replace('--user 1001:1001 --init', ''),
-                        migrated_job.replace('"$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"', '"$RUST_TOOLCHAIN"')):
+        for bad_job in (base_job.replace('--user 1001:1001 --init', ''),
+                        base_job.replace('"$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"', '"$RUST_TOOLCHAIN"')):
             with self.assertRaises(AssertionError):
-                component_image_cache_writer(bad_job, migrated_families)
+                component_image_cache_writer(bad_job, families)
 
 
 for _sym in ('component_image_cache_writer', 'full_regression_cache_token_steps', 'portable_cache_container_layout', 'viewer_cache_kind', 'web_cache_layout', 'workspace_support_image_matrix', 'WorkflowExtendedContracts', 'ViewerImageCacheWriterGuardTests'):

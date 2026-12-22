@@ -257,6 +257,7 @@ class AdmissionTests(unittest.TestCase):
             'rust-image-components': 'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
             'rust-image-net': 'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
             'rust-image-support': 'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
+            'rust-image-viewer': 'ci-rust-viewer-0fd5eb8ae5d030fa81e95778f93d67b429990748718ba8dadc4bb2da16e6de7a',
         }
         event = self.root / 'component-image-event.json'
         for family, namespace in images.items():
@@ -941,7 +942,9 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
 
     # Brand-new 1st-generation image-digest cache namespaces with zero retired predecessors yet.
     # Rotating any namespace listed here out of DEPENDENCY_PLATFORMS fails closed until moved to RETIRED_NAMESPACES.
-    INITIAL_IMAGE_NAMESPACES: frozenset[str] = frozenset()
+    INITIAL_IMAGE_NAMESPACES: frozenset[str] = frozenset((
+        'ci-rust-viewer-0fd5eb8ae5d030fa81e95778f93d67b429990748718ba8dadc4bb2da16e6de7a',
+    ))
 
     @classmethod
     def assert_registry_parity(
@@ -1179,7 +1182,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
             plat_with_first_gen,
             dep_with_first_gen,
             maint.RETIRED_NAMESPACES,
-            unrotated_image_namespaces=frozenset({first_gen_ns}),
+            unrotated_image_namespaces=self.INITIAL_IMAGE_NAMESPACES | {first_gen_ns},
         )
         with self.assertRaisesRegex(AssertionError, 'unrotated 1st-gen image namespaces are not active'):
             self.assert_registry_parity(
@@ -1187,7 +1190,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
                 admission.PLATFORMS,
                 maint.DEPENDENCY_PLATFORMS,
                 maint.RETIRED_NAMESPACES,
-                unrotated_image_namespaces=frozenset({first_gen_ns}),
+                unrotated_image_namespaces=self.INITIAL_IMAGE_NAMESPACES | {first_gen_ns},
             )
 
 

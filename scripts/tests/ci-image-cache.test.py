@@ -214,6 +214,34 @@ class CompileContexts(unittest.TestCase):
                 self.assertIn('--no-run', command)
             self.assertNotIn('--', command, 'warming must not contain runtime test arguments')
 
+    def test_viewer_warms_exact_software_safe_wasm_release_tuple(self):
+        finalize = (ROOT / 'crates/oasis7_viewer/scripts/finalize-software-safe-build.mjs').read_text(encoding='utf-8')
+        variants = cache.build_variants(ROOT, 'viewer')
+        self.assertEqual(len(variants), 1)
+        name, command, env = variants[0]
+        self.assertEqual(name, 'viewer-wasm-release')
+        self.assertEqual(env, {})
+        self.assertEqual(command, [
+            'cargo', 'build', '--locked',
+            '--config', 'profile.release.lto="off"',
+            '--config', 'profile.release.package.oasis7_browser_game_client.opt-level="s"',
+            '--config', 'profile.release.package.pixel_world_bridge.opt-level="s"',
+            '-p', 'oasis7_browser_game_client',
+            '-p', 'pixel_world_bridge',
+            '--target', 'wasm32-unknown-unknown',
+            '--release',
+        ])
+        for token in (
+            'profile.release.lto="off"',
+            'profile.release.package.oasis7_browser_game_client.opt-level="s"',
+            'profile.release.package.pixel_world_bridge.opt-level="s"',
+            '"oasis7_browser_game_client"',
+            '"pixel_world_bridge"',
+            '"wasm32-unknown-unknown"',
+            '"--release"',
+        ):
+            self.assertIn(token, finalize)
+
     def test_unknown_profile_is_rejected_before_any_command(self):
         for profile in ('', 'all', 'native;echo unsafe', 'Native'):
             with self.subTest(profile=profile), patch.object(cache.subprocess, 'run') as execute:

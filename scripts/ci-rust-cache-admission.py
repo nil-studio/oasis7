@@ -46,6 +46,8 @@ FAMILIES = {
                       '.github/workflows/rust-cache.yml', 'rust-image-component-cache'),
     'rust-image-support': ('ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
                            '.github/workflows/rust-cache.yml', 'rust-image-component-cache'),
+    'rust-image-viewer': ('ci-rust-viewer-0fd5eb8ae5d030fa81e95778f93d67b429990748718ba8dadc4bb2da16e6de7a',
+                          '.github/workflows/rust-cache.yml', 'rust-image-component-cache'),
     'windows-qualification': ('ci-rust-windows-qualification-v1',
                               '.github/workflows/rust-cache.yml', 'windows-qualification-cache'),
     'shared-native': ('ci-shared-native-trusted-v4', '.github/workflows/rust-cache.yml', 'shared-native-cache'),
@@ -75,7 +77,7 @@ FAMILIES = {
     'testnet-linux-image': ('oasis7-package-native-linux-x64-packaging-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
                             '.github/workflows/testnet-packages.yml', 'package-native-trusted'),
 }
-COMPONENT_IMAGE_FAMILIES = frozenset(('rust-image-components', 'rust-image-net', 'rust-image-support'))
+COMPONENT_IMAGE_FAMILIES = frozenset(('rust-image-components', 'rust-image-net', 'rust-image-support', 'rust-image-viewer'))
 PLATFORMS = {name: (('Linux', 'X64'),) for name in FAMILIES}
 PLATFORMS['windows-qualification'] = (('Windows', 'X64'),)
 PLATFORMS['release-windows'] = (('Windows', 'X64'),)

@@ -57,7 +57,8 @@ DEPENDENCY_PLATFORMS = {
     **{name: frozenset({('Linux', 'x64')}) for name in (
         'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
         'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
-        'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352')},
+        'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
+        'ci-rust-viewer-0fd5eb8ae5d030fa81e95778f93d67b429990748718ba8dadc4bb2da16e6de7a')},
     **{name: frozenset({('Linux', 'x64')}) for name in LEGACY_DEPENDENCY_NAMESPACES},
     'oasis7-ecs-native-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e':
         frozenset({('Linux', 'x64')}),
