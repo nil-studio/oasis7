@@ -159,7 +159,7 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
   - provider remote-HTTPS、P2P/testnet、state-sync、S10 与 release-preflight contract 只在 planner 选择 `operational_contracts` 时运行；对应跨平台 workflow jobs 未命中时直接 skip，保留 stable context 的同时避免 docs-only 或不相关 PR 分配 runner 执行跨域 operational work。
 - `full`：
   - 调用 `run_full_required_superset`、`rust_baseline` 及 full 扩展，另加 `formal_process`；`full-standard` 保留普通与扩展部分。
-  - 已补齐 `oasis7` / consensus / distfs / node / net 的组级 Clippy（net 默认启用 libp2p）、默认 snapshot 回归，以及依赖本轮实际构建的 `viewer-auth-browser-security-smoke.mjs`；workspace-support 的原检查保留。
+  - 已补齐 `oasis7_required_packages` / consensus / distfs / node / net 的组级 Clippy（net 默认启用 libp2p）、默认 snapshot 回归，以及依赖本轮实际构建的 `viewer-auth-browser-security-smoke.mjs`；workspace-support 的原检查保留（历史聚合单包已由 #7440 移出 workspace 并由 #7459 删除，不再以单包命令作为现行入口）。
   - hosted 完整覆盖由全部配置组、平台矩阵和 full 扩展共同提供，不能仅凭本地函数名或单个 `full` 命令通过推断跨平台完整结果。
   - 主包拆解后现行全量执行由 `./scripts/ci-tests.sh full` 按 `oasis7_required_packages` 实际拆包库存（`oasis7_runtime`、`oasis7_world_state`、`oasis7_runtime_host`、`oasis7_chain_runtime`、`oasis7_simulator` 等）附加 `--tests --features test_tier_full,wasmtime,viewer_live_integration` 调度执行（不改变既有 CI 路由）。
   - `cargo test -p oasis7_node --lib`
@@ -169,19 +169,20 @@ GITHUB_REPOSITORY=nil-studio/oasis7 python3 scripts/ci-full-result.py health
   - 构建真实生产 `oasis7_chain_runtime` / `oasis7_game_launcher`：Chain 所属包启用 `wasmtime`，Launcher 使用 `oasis7_launcher_backend` 的默认 features，两者均不含 test-tier feature。`scripts/hosted-local-mock-production-guard.py` 按所属包核对 Cargo artifact 清单中的 manifest、bin target、非 test harness 与各自的 feature 要求，再分别启动并核对 Hosted local-mock funding 参数被生产 guard 精确拒绝；不以其他启动错误代替拒绝结果。
   - 对 `oasis7_required_packages` 执行 `--features test_tier_required,wasmtime --lib --bins`：启用跨 crate 测试夹具，保持未启用 `test_tier_full` 时的严格 Wasmtime 默认预算。驱动按相同 features 构建 Viewer，并通过 `PRE2_VIEWER_BINARY` 传入 Cargo 返回的真实路径；不依赖预先存在的 executable。
   - `run_full_required_superset` 显式调用当前 scoped-required capability；重叠 support shard 只保留一次。仍以实际命令为准，不能据函数名推断每个 required 子检查都覆盖。
-  - 独立 `full-support` tier 仍对 `oasis7_required_packages` 运行 `--features wasmtime --lib --bins`；`full` 和 `full-standard` 使用上述 `test_tier_required,wasmtime` 参数及对应 Viewer artifact。
+  - 独立分片 `full-core` 运行 `run_required_gate_checks`、能力契约测试及 `oasis7_required_packages` 的 `--tests --features test_tier_full,wasmtime,viewer_live_integration` 重型分片；独立 `full-support` tier 运行其余共识/存储/网络/支持包/Viewer 分片并对 `oasis7_required_packages` 运行 `--features wasmtime --lib --bins`（不启用 `test_tier_full`，保留严格 Wasmtime 默认预算与由 `oasis7_local_server` 构建产物注入的 `PRE2_VIEWER_BINARY`）；`full` 和 `full-standard` 使用上述 `test_tier_required,wasmtime` 参数及对应 Viewer artifact。
 
 `./scripts/ci-tests.sh` 不设默认 tier；省略参数会打印 usage 并失败，避免误把升级专用的 `full` 当成本地默认。
 
-- 入口 B：`.github/workflows/rust.yml`
-  - select 从 Git diff、base/head Cargo 依赖关系和小型目录映射选择真实验证组。
+- 入口 B1：`.github/workflows/rust.yml`（普通 `pull_request` / `push` 快速门禁：`pr-fast` / `main-fast`）
+  - select 从 Git diff、base/head Cargo 依赖关系和小型目录映射选择真实验证组；不再承载定时 `schedule` 或手动 Full `workflow_dispatch`。
   - 轻量 baseline 始终执行；Rust、Web、平台、打包和 operational 组按适用范围并行。
   - `required-gate` 是最后汇总，明确依赖 select 和所有测试组；选中组必须真实成功，失败、取消、缺失及意外跳过均失败。
   - 控制逻辑或共享输入变化、未知影响及依赖解析失败扩大普通 required；迁移 PR 使用完整保留组，不由候选选择器缩小覆盖。
   - CI 和评审结果使用真实 HEAD、测试对象、Actions 运行和 review 记录，不依赖 Task、Project 或通用 receipt。
-  - `full` 可显式本地运行。Rust workflow 的 schedule 为 UTC `17,37,57 * * * *`，每 20 分钟观察一次。准入以最近一次实际 full 启动为准，满四小时且无活动 full 才启动完整回归；四小时是目标，不是实际触发间隔保证。完整 profile 展开全部配置组和平台，专项环境仅在普通 CI 存在具体不足时使用。
-  - `pr-fast` 只读消费缓存，`main-fast` 默认只读。只有可信计划明确启用写入能力、workflow/source/tested 均绑定当前 main push 且普通产物 producer 采用完整 ordinary 范围时，才可按预算保存 ordinary workspace library 缓存。可信 main 的完整 producer 保留原预算内写入，旧 BASE 回退保留原权限分支。候选完整回归缓存只读、不写 trusted sentinel。
-  - select summary 记录 source/tested/policy 三个 SHA，candidate-full 另记录实际 tree；artifact 绑定 tested commit 与真实构建输入。main manual full 可固定不同于 workflow 事件的 candidate source。它验证所选源版本，不自动代表最新 main 合并组合，必须核对 `explicit-full-gate` 的所有实际依赖，而非单个扩展 job 或旧运行。
+  - `pr-fast` 只读消费缓存，`main-fast` 默认只读。只有可信计划明确启用写入能力、workflow/source/tested 均绑定当前 main push 且普通产物 producer 采用完整 ordinary 范围时，才可按预算保存 ordinary workspace library 缓存；旧 BASE 回退保留原权限分支。
+- 入口 B2：`.github/workflows/rust-full.yml`（周期 `periodic-full` 与手动候选 `candidate-full` 完整回归，区别于普通 `rust.yml` 及显式本地 `./scripts/ci-tests.sh full*` tier）
+  - 周期 `schedule`（UTC `17,37,57 * * * *`）与手动 `workflow_dispatch`（`run_mode=full`）均由 `.github/workflows/rust-full.yml` 声明；每 20 分钟观察一次与满四小时（且无活动 full）准入仅为观察窗口与目标，不是实际触发间隔或执行频率承诺。完整 profile 从可信库存展开全部配置组和适用平台，专项环境仅在普通 CI 存在具体不足时使用；可信 main 的完整 producer 保留原预算内缓存写入，候选完整回归缓存只读、不写 trusted sentinel。
+  - select summary 记录 source/tested/policy 三个 SHA，candidate-full 另记录实际 tree；artifact 绑定 tested commit 与真实构建输入。main manual full 可固定不同于 workflow 事件的 candidate source；它验证所选源版本，不自动代表最新 main 合并组合，必须核对 `explicit-full-gate` 的所有实际依赖，而非单个扩展 job 或旧运行。
 - 入口 C：`.github/workflows/wasm-determinism-gate.yml`（构建 hash / receipt evidence 独立 gate）
   - GitHub-hosted runner 矩阵：`(m1|m4|m5) x (ubuntu-24.04/linux-x86_64)`
   - planner 先执行：`./scripts/plan-wasm-determinism-scope.sh --event-name <push|pull_request|workflow_dispatch> --base-ref <base> --head-ref <head>`

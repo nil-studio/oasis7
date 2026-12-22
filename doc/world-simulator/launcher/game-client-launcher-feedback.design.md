@@ -15,17 +15,17 @@
 | [F3a 短值][r1] | 短配置值不逐字符破坏安全诊断/已有脱敏标记 | [F3a 短值][r4] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行仅短值匹配与安全文本保留专业机制；scope: 仅本行专业机制，仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
 | [F3b 引号路径][r1] | 含空格引号绝对路径按完整值保护 | [F3b 引号路径][r5] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行仅引号空格绝对路径的完整范围保护专业机制；scope: 仅本行专业机制，仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
 | [F4 最小摘要][r1] | 配置 allowlist；最近日志至多 200 行，原顺序和保护保持 | [F4 最小摘要][r6] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行仅 allowlist 配置摘要与 200 行有序裁剪专业机制；scope: 仅本行专业机制，仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
-| [F4 native 门控][r1] | native Ready 后远端失败才回落；禁用/未就绪无本地保存 | [F4 native 门控][r7] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行仅既有 native Ready/远端优先/fallback 的专业接线；scope: 仅本行专业机制，仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
-| [F4 Web 代理][r1] | Web 门控与代理结果真实；没有 native 文件回落 | [F4 Web 代理][r8] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行仅既有 Web 请求/代理/无本地回落专业边界；scope: 仅本行专业机制，仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
-| [F5 独占 writer][r9] | 固定时钟、预存路径和并发不覆盖，失败不误报、不删旧文件 | [F5 独占 writer][r10] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行仅 native 本地文件身份和独占创建专业机制；scope: 仅本行专业机制，仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
+| [F4 native 门控][r1] | （历史 native 范围，已随 #7419 退役）原 native Ready 后远端失败才回落，禁用/未就绪无本地保存；不恢复 native 本地写入 | [F4 native 门控][r7] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行仅保留已随 #7419 退役的桌面 native Ready/fallback 历史边界；scope: 仅本行历史专业机制，现行仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
+| [F4 Web 代理][r1] | 现行 Web 门控与 `oasis7_launcher_backend` 代理结果真实；没有 native 或浏览器本地文件回落 | [F4 Web 代理][r8] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行承载现行 Web 请求/`oasis7_launcher_backend` 代理/无本地回落专业边界；scope: 仅本行专业机制，仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
+| [F5 独占 writer][r9] | （历史 native 范围，已随 #7419 退役）固定时钟、预存路径和并发不覆盖，失败不误报、不删旧文件；不恢复 native 本地文件回落 | [F5 独占 writer][r10] | Launcher / QA / 独立隐私或 writer 评审 | 产品 N/A；reason: 本行仅保留已随 #7419 退役的 native 本地文件独占创建历史合同；scope: 仅本行历史专业机制，仍受 §6.1 最小信息/真实结果及本地启动产品 §2.3 诊断边界约束 |
 | [REQ-ENTRY-LAUNCH-001](../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001)；Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1 | 本地保存/受理只表明反馈路径结果，不代签可玩或世界行动 | [反馈结果边界][r11] | Launcher / 产品 owner / QA | 仅此结果子义务；不覆盖全部 session、配置应用、凭据权限或 F1–F5 算法 |
 
 ## 结构
 
-1. **交互承载层**：native 以独立反馈窗口承载 `Bug/Suggestion`、标题、描述与输出目录；Web 以对应窗口承载可提交草稿。主面板只负责发现和打开入口。
+1. **交互承载层**：现行 Web 入口以反馈窗口承载 `Bug/Suggestion`、标题与描述草稿（原桌面 egui 独立反馈窗口及输出目录已随 #7419 移除）；主面板只负责发现和打开入口。
 2. **校验与状态层**：提交前验证必填字段；in-flight 与可用性门控防止无效重复请求；成功、校验失败、代理/远端失败均保留可读状态，不因失败关闭草稿。
-3. **native 提交层**：当前玩家路径先以 chain `Ready` 门控；仅在该门控通过后，`submit_feedback_with_fallback` 请求 `/v1/chain/feedback/submit`，再在远端失败时调用本地反馈包写入。链禁用或未就绪时在请求前拒绝提交，不触发本地写入。时间戳与类别保持可识别，字段和日志上限保持兼容；文件创建需满足下述不覆盖合同。
-4. **Web 提交层**：Web 请求 `/api/chain/feedback`，由 `oasis7_web_launcher` 代理到 runtime；响应以结构化结果回到窗口。该层没有浏览器文件写入回落。
+3. **历史 native 提交层（已随 #7419 退役，不恢复）**：原桌面 `oasis7_client_launcher` 曾先以 chain `Ready` 门控，通过后请求 `/v1/chain/feedback/submit` 并在远端失败时回落本地反馈包写入，链禁用或未就绪时拒绝提交且不触发本地写入。该 egui 入口与本地文件回落已随 #7419 完整移除，本文仅保留其历史锚点与不覆盖约束供追溯，不得重新启用已退役回落。
+4. **现行 Web 与后端代理提交层**：Web 请求 `/api/chain/feedback`，由 `oasis7_launcher_backend` 控制面代理转发至链端 `/v1/chain/feedback/submit`；链禁用或未就绪时拒绝提交，响应以结构化结果回到窗口，没有浏览器或 native 本地文件写入回落。
 
 <a id="feedback-result-boundary"></a>
 ## 表现与控制边界
@@ -36,7 +36,7 @@ Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。仅承接[REQ-ENTRY-LA
 
 
 - 反馈窗口不能改变世界规则、链状态或提交协议；它只编排已有输入、门控和结果。
-- native/Web 需复用同一类别、必填和结果语义，但必须明确呈现不同的回落能力，不能把 Web 失败描述为已本地保存。
+- 现行 Web 代理与历史 native 记录复用同一类别、必填和结果语义；现行实现无本地文件回落，必须真实呈现代理/链端结果，不能把 Web 或代理失败描述为已本地保存。
 - 链禁用或未就绪时，当前实现拒绝提交且不触发 native 本地回落；本设计不把该状态解释为已提供可操作修复 CTA。
 - 反馈窗口、草稿和结果应保持可自动化定位；任何实际 UI 改动须遵循 `testing-manual.md` S6 的 desktop/mobile 浏览器证据要求。
 
@@ -53,7 +53,7 @@ Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。仅承接[REQ-ENTRY-LA
 
 清洗器对已配置敏感值和可识别 CLI/赋值/路径语法分别处理。CLI 凭据既覆盖赋值形式，也覆盖 `--api-key value` 等空格分隔形式；引号包围的私有绝对路径须以完整值为范围，含空格不能只遮住第一段。短值匹配要保留无关单词和已有 `<redacted>` 等标记；无法安全确定值范围时遮蔽该诊断片段或整行，不退回未清洗内容。每行扫描达到既有预算仍须遮蔽未检查部分，避免有界执行以泄露尾部为代价。使用虚构凭据和路径测试，证据不复制真实私有样本。
 
-2026-10-15 固定 main `b57e30eaaa0f3eb48c273eb62363d2ac2ada8981` 静态复核已有 allowlist 和 200 行裁剪；清洗函数仍有逐值 `.replace` 与最多 32 次凭据扫描等具体接点。它们需按 [#4406 F1/F2/F3a/F3b](https://github.com/nil-studio/oasis7/issues/4406) 分别验证适用性，不能仅凭历史评审状态认定已修复或今天仍可复现。扩展或调整保护逻辑时保留独立隐私评审，不把本次文档改动作为安全实现结论。
+2026-10-15 固定 main `b57e30eaaa0f3eb48c273eb62363d2ac2ada8981` 针对原 `feedback_privacy.rs` 的历史静态复核曾记录 allowlist 与 200 行裁剪，以及逐值 `.replace` 和最多 32 次凭据扫描等历史接点；该文件随 #7419 移除后，现行 `oasis7_launcher_backend` Web 代理与任何自动附带诊断的客户端表面仍须遵守上述最小披露与 [#4406 F1/F2/F3a/F3b](https://github.com/nil-studio/oasis7/issues/4406) 脱敏边界，不能仅凭旧文件删除或历史评审状态跳过适用性核验。扩展或调整保护逻辑时保留独立隐私评审，不把文档修订或后端单测当作安全实现结论或真实用户验收。
 
 以下各 F1–F4 子项的共同说明：验证输入与断言见两表及独立验证目标；这是原合同的独立子义务，不新增保护策略。
 
@@ -83,19 +83,19 @@ Trace refs: O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。仅承接[REQ-ENTRY-LA
 配置 allowlist；最近日志至多 200 行，原顺序和保护保持。
 
 <a id="feedback-f4-native"></a>
-### F4 native 门控
+### F4 native 门控（历史条款，已随 #7419 退役）
 
-native Ready 后远端失败才回落；禁用/未就绪无本地保存。
+原桌面入口仅在 chain Ready 后远端失败才回落，禁用/未就绪无本地保存；该 native 本地回落已随 #7419 移除且不恢复。
 
 <a id="feedback-f4-web"></a>
 ### F4 Web 代理
 
-Web 门控与代理结果真实；没有 native 文件回落。
+现行 Web 门控与 `oasis7_launcher_backend`（`/api/chain/feedback` -> `/v1/chain/feedback/submit`）代理结果真实；没有 native 或浏览器本地文件回落。
 
 <a id="feedback-local-file-design"></a>
-## 本地保存设计
+## 本地保存设计（历史条款，已随 #7419 退役）
 
-对应[文件身份合同][r9]，在现有本地回落边界内先完成内容构造，再用独占创建获取本次文件。时间戳用于阅读和排序；冲突时选择新候选名称，在有界次数内重试，不能用覆盖写入解决冲突。成功必须在完整内容写入后返回实际路径，失败保留原错误，不报告完整保存。只可清理本次独占创建但未完成的文件，不碰预存路径。
+对应[文件身份合同][r9]，本节保留已随 #7419 退役的本地文件回落独占创建边界（现行运行时无本地文件回落；若未来经专门评审重新引入本地保存表面，仍须满足本条款）：先完成内容构造，再用独占创建获取本次文件。时间戳用于阅读和排序；冲突时选择新候选名称，在有界次数内重试，不能用覆盖写入解决冲突。成功必须在完整内容写入后返回实际路径，失败保留原错误，不报告完整保存。只可清理本次独占创建但未完成的文件，不碰预存路径。
 
 同一固定 main 历史上的 `oasis7_client_launcher` `feedback_entry.rs::submit_feedback_report`（已随 `#7419` 移除）曾使用秒级时间戳加 kind 形成路径并调用 `fs::write`；两次同名写入可能覆盖，因此仅提高时钟精度不能满足并发和预存文件条件。目标实现不改 Ready 门控、远端优先、Web proxy 或字段语义，也不增加 fsync/断电恢复保证。
 
@@ -103,10 +103,10 @@ Web 门控与代理结果真实；没有 native 文件回落。
 
 | 子项 | 目标回归与准确接点 | 需要观察的结果 |
 | --- | --- | --- |
-| F1 CLI 凭据 | `feedback_privacy.rs` 的清洗测试，未配置的可识别空格分隔 CLI 值及既有赋值形式 | 值受保护，安全上下文仍可读；独立记录当前适用性 |
-| F2 扫描上限 | 同文件构造超过 32 个可识别字段和未检查尾部 | 执行有界，尾部不以未清洗内容输出 |
-| F3a 短配置值 | 同文件使用短值、无关诊断单词和已有脱敏标记 | 敏感值受保护，无关安全文本和标记不被逐字符破坏 |
-| F3b 引号路径 | 同文件使用虚构带引号、含空格的绝对路径 | 完整私有路径受保护，非敏感错误仍可诊断 |
+| F1 CLI 凭据 | 现行适用诊断表面（原 `oasis7_client_launcher` `feedback_privacy.rs` 已随 #7419 移除）对未配置空格分隔 CLI 值及既有赋值形式的清洗核验 | 值受保护，安全上下文仍可读；独立记录当前适用性 |
+| F2 扫描上限 | 现行适用诊断表面（原 `feedback_privacy.rs` 已随 #7419 移除）构造超过 32 个可识别字段和未检查尾部 | 执行有界，尾部不以未清洗内容输出 |
+| F3a 短配置值 | 现行适用诊断表面使用短值、无关诊断单词和已有脱敏标记 | 敏感值受保护，无关安全文本和标记不被逐字符破坏 |
+| F3b 引号路径 | 现行适用诊断表面使用虚构带引号、含空格的绝对路径 | 完整私有路径受保护，非敏感错误仍可诊断 |
 | F4 最小诊断与门控 | 现行 Web 代理（`oasis7_launcher_backend` `/api/chain/feedback`）及链端 `/v1/chain/feedback/submit`；旧 native `feedback_privacy.rs` / `feedback_window.rs` / `feedback_window_web.rs` 已随 #7419 移除（#4340 停止范围仅作历史） | 不含凭据/provider URL/私有路径；至多 200 行；Web proxy 门控与失败可见保持，不恢复 native 本地写入；后端单测不代替真实用户验收 |
 | F5 不覆盖（历史 native 回落，已退役） | 原 `oasis7_client_launcher` 的 `feedback_entry.rs` 已随 #7419 移除（不恢复 native 本地文件回落） | 历史规则留作参考：若未来重新引入本地文件回落表面，须重新验证独占创建与失败不覆盖 |
 
@@ -128,10 +128,10 @@ Web 门控与代理结果真实；没有 native 文件回落。
 
 ## 风险与未决
 
-- 固定 main 静态接点仍为逐值 `.replace`、凭据扫描 32 次后直接返回、除 Bearer 外要求赋值分隔符、私有路径遇空白结束；F1/F2/F3a/F3b 的上述目标不能写成已修。
-- writer 仍以秒级时间戳加 kind 命名并 `fs::write`，不满足 F5 的独占创建目标；本轮不修改实现或增加安全政策。
-- 已定义 allowlist、赋值/escaped 凭据、200 行、单包 JSON 写入及远端失败 fallback 测试，仅代表这些局部测试定义；没有运行，也不能替代 CLI 空格、33+ 字段尾部、短值、空格路径及并发负例。
-- 窗口 submit 在可用性门控后才调用 native helper；Web 在门控和 in-flight 检查后请求 proxy。helper 的单独调用不证明 UI 门控闭环。真实 native/Web UI、代理异常与世界结果分离仍须同候选验证；无新增禁用态修复 CTA、必达、公开账本、保留期或人工答复保证。
+- 历史基线 `b57e30ea` 中原 `feedback_privacy.rs` 曾存在逐值 `.replace`、凭据扫描 32 次后直接返回、除 Bearer 外要求赋值分隔符、私有路径遇空白结束等未完接点；旧文件随 #7419 删除后，不能把旧入口退役直接等同于任意新诊断采集表面已自动满足 F1/F2/F3a/F3b，现行或后续附带诊断的入口仍须按最小披露独立核验。
+- 原 `feedback_entry.rs` 秒级时间戳加 kind 的 `fs::write` 本地写入已随 #7419 移除且不恢复 native 本地回落；F5 作为冻结历史约束保留。
+- 既有后端与单元级测试仅覆盖其对应局部契约，不能代替 CLI 空格、33+ 字段尾部、短值、含空格引号路径等最小披露核验，也不代替真实浏览器/用户验收。
+- 现行 Web 反馈窗口在可用性门控和 in-flight 检查后请求 `oasis7_launcher_backend` `/api/chain/feedback` 代理转发至链端 `/v1/chain/feedback/submit`；后端接口单独测试不证明前端 UI 门控闭环，真实 Web UI、代理/链端异常与世界结果分离仍须同候选验证；无新增禁用态修复 CTA、必达、公开账本、保留期或人工答复保证。
 
 [r1]: game-client-launcher-feedback.prd.md#feedback-diagnostic-minimum
 [r2]: game-client-launcher-feedback.design.md#feedback-f1-cli
