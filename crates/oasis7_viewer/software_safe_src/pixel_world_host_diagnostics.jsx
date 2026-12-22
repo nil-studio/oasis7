@@ -116,7 +116,22 @@ export function PixelWorldHostDiagnostics(props) {
             else props.focusController.closeDiagnosticsDrawer({ returnFocus: true });
           }}
         >
-          <summary>{tr(locale(), "电影视图诊断", "Cinematic Diagnostics")}</summary>
+          <summary class="pixel-world-focus-drawer__summary">
+            <span>{tr(locale(), "电影视图诊断", "Cinematic Diagnostics")}</span>
+            <button
+              type="button"
+              class="pixel-world-focus-drawer__close"
+              data-testid="focus-diagnostics-drawer-close"
+              aria-label={tr(locale(), "收起电影视图诊断抽屉", "Close diagnostics drawer")}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                props.focusController.closeDiagnosticsDrawer({ returnFocus: true });
+              }}
+            >
+              {tr(locale(), "收起", "Close")}
+            </button>
+          </summary>
           <div class="pixel-world-focus-drawer__body">
             <div class="badge-row">
               <Show when={renderState().world_tick !== null && renderState().world_tick !== undefined}>

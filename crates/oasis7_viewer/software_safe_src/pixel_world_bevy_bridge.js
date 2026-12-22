@@ -134,6 +134,22 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     });
   }
 
+  function stepZoom(factor) {
+    if (!mountedCanvas) {
+      return;
+    }
+    const nextZoom = clamp(cameraState.zoom * factor, 0.6, 3.5);
+    if (Math.abs(nextZoom - cameraState.zoom) < 0.001) {
+      return;
+    }
+    cameraState = {
+      ...cameraState,
+      zoom: nextZoom,
+    };
+    renderCurrentFrame();
+    emitCameraState();
+  }
+
   function fatal(error) {
     const normalized = {
       code: "pixel_world_renderer_fatal",
@@ -390,20 +406,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     };
     boundWheel = (event) => {
       event.preventDefault();
-      const nextZoom = clamp(
-        cameraState.zoom * (event.deltaY < 0 ? 1.12 : 0.89),
-        0.6,
-        3.5,
-      );
-      if (Math.abs(nextZoom - cameraState.zoom) < 0.001) {
-        return;
-      }
-      cameraState = {
-        ...cameraState,
-        zoom: nextZoom,
-      };
-      renderCurrentFrame();
-      emitCameraState();
+      stepZoom(event.deltaY < 0 ? 1.12 : 0.89);
     };
     boundClick = (event) => {
       if (suppressNextClick) {
@@ -473,6 +476,20 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       cameraState = createInitialCameraState();
       suppressNextClick = false;
       return { status: "detached" };
+    },
+    zoomIn() {
+      stepZoom(1.12);
+    },
+    zoomOut() {
+      stepZoom(0.89);
+    },
+    resetCamera() {
+      if (!mountedCanvas) {
+        return;
+      }
+      cameraState = createInitialCameraState();
+      renderCurrentFrame();
+      emitCameraState();
     },
     getLastRenderState() {
       return lastRenderState;

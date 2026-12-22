@@ -284,6 +284,41 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
   finally { resourceStageListeners.delete(progress); }
 
   let mountedCanvas = null;
+  let lastRenderState = null;
+  let pendingPostResetState = null;
+  let pendingResetRequestId = null;
+  let lastCamera = { zoom: 1, pan_x_px: 0, pan_y_px: 0 };
+  let resetSequence = 0;
+
+  function hasValidPoint(pos) {
+    return Boolean(pos && Number.isFinite(pos.x_cm) && Number.isFinite(pos.y_cm));
+  }
+
+  function hasAutoFitPoints(state) {
+    const bounds = state?.world_bounds;
+    if (!bounds || !(Number(bounds.width_cm) > 0) || !(Number(bounds.depth_cm) > 0)) {
+      return false;
+    }
+    const locationIdsWithPos = new Set();
+    for (const loc of state.locations || []) {
+      if (hasValidPoint(loc?.pos)) {
+        locationIdsWithPos.add(loc.id);
+        return true;
+      }
+    }
+    for (const agent of state.agents || []) {
+      if (hasValidPoint(agent?.pos) || (agent?.location_id && locationIdsWithPos.has(agent.location_id))) {
+        return true;
+      }
+    }
+    for (const mod of state.module_visual_entities || []) {
+      if (hasValidPoint(mod?.pos)) return true;
+    }
+    for (const beacon of state.site_beacons || []) {
+      if (hasValidPoint(beacon?.pos)) return true;
+    }
+    return false;
+  }
   let memoryLease = null;
   let animationFrameId = null;
   let removeCanvasListeners = () => {};
@@ -301,6 +336,24 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
     (event) => {
       if (mountedCanvas && event?.type === "hover_entity") {
         mountedCanvas.style.cursor = event.selection ? "pointer" : "grab";
+      }
+      if (event?.type === "camera_state_changed" && event.camera) {
+        lastCamera = {
+          zoom: Number(event.camera.zoom) || 1,
+          pan_x_px: Number(event.camera.pan_x_px) || 0,
+          pan_y_px: Number(event.camera.pan_y_px) || 0,
+        };
+        if (pendingResetRequestId && pendingPostResetState) {
+          const restoreState = pendingPostResetState;
+          pendingResetRequestId = null;
+          pendingPostResetState = null;
+          queueMicrotask(() => {
+            if (mountedCanvas && lastRenderState === restoreState) {
+              runtime.update(restoreState);
+              syncRuntime();
+            }
+          });
+        }
       }
       onEvent?.(event);
     },
@@ -441,6 +494,8 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       suppressNextClick = false;
       canvas.style.cursor = "grabbing";
       canvas.setPointerCapture?.(event.pointerId);
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
       runtime.pointer_down(point.x, point.y, event.pointerId);
       syncRuntime();
     };
@@ -481,6 +536,8 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
 
     const onWheel = (event) => {
       event.preventDefault();
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
       runtime.wheel(event.deltaY);
       syncRuntime();
     };
@@ -524,6 +581,10 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
     mount(canvas, renderState) {
       mountedMemoryLease = null;
       mountedCanvas = canvas;
+      lastRenderState = renderState;
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
+      lastCamera = { zoom: 1, pan_x_px: 0, pan_y_px: 0 };
       const result = runtime.mount(canvas, renderState);
       if (result?.status === "ready") {
         memoryLease = {sequence:++memoryLeaseSequence};
@@ -537,10 +598,34 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
         stopAnimationLoop();
         cleanupCanvasListeners();
         mountedCanvas = null;
+        lastRenderState = null;
       }
       return result;
     },
     update(renderState) {
+      lastRenderState = renderState;
+      const incomingMode = renderState?.navigation?.mode;
+      const overridesPendingReset = Boolean(
+        !renderState
+        || renderState.exploration_mode
+        || (incomingMode && incomingMode !== "stop")
+        || !hasAutoFitPoints(renderState),
+      );
+      if (pendingResetRequestId && !overridesPendingReset) {
+        pendingPostResetState = renderState;
+        const result = runtime.update({
+          ...renderState,
+          exploration_mode: true,
+          navigation: {
+            request_id: pendingResetRequestId,
+            mode: "overview",
+          },
+        });
+        syncRuntime();
+        return result;
+      }
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
       const result = runtime.update(renderState);
       syncRuntime();
       return result;
@@ -553,7 +638,59 @@ export async function createPixelWorldBridge({ onEvent, onFatal } = {}) {
       const result = runtime.unmount();
       if (mountedMemoryLease === memoryLease) mountedMemoryLease = null;
       mountedCanvas = null;
+      lastRenderState = null;
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
       return result;
+    },
+    zoomIn() {
+      if (!mountedCanvas) return;
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
+      runtime.wheel(-120);
+      syncRuntime();
+    },
+    zoomOut() {
+      if (!mountedCanvas) return;
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
+      runtime.wheel(120);
+      syncRuntime();
+    },
+    resetCamera() {
+      // Exploration-mode worlds must reset through the query-aware spatial.overview() controller.
+      if (!mountedCanvas || !lastRenderState || lastRenderState.exploration_mode) return;
+      if (hasAutoFitPoints(lastRenderState)) {
+        pendingResetRequestId = `viewer-camera-reset-${++resetSequence}`;
+        pendingPostResetState = lastRenderState;
+        runtime.update({
+          ...lastRenderState,
+          exploration_mode: true,
+          navigation: {
+            request_id: pendingResetRequestId,
+            mode: "overview",
+          },
+        });
+        syncRuntime();
+        return;
+      }
+      pendingResetRequestId = null;
+      pendingPostResetState = null;
+      if (Math.abs(lastCamera.pan_x_px) > 0.5 || Math.abs(lastCamera.pan_y_px) > 0.5) {
+        runtime.pointer_down(0, 0, -99);
+        runtime.pointer_move(-lastCamera.pan_x_px, -lastCamera.pan_y_px, false, -99);
+        runtime.pointer_up(-99);
+      }
+      const currentZoom = Number(lastCamera.zoom) || 1;
+      if (Math.abs(currentZoom - 1) > 0.06) {
+        const factor = currentZoom > 1 ? 0.89 : 1.12;
+        const deltaY = currentZoom > 1 ? 120 : -120;
+        const steps = Math.min(24, Math.max(0, Math.round(Math.log(1 / currentZoom) / Math.log(factor))));
+        for (let step = 0; step < steps; step += 1) {
+          runtime.wheel(deltaY);
+        }
+      }
+      syncRuntime();
     },
     hotspotTestHitTargets() {
       if (!pixelWorldTestApiEnabled()) {

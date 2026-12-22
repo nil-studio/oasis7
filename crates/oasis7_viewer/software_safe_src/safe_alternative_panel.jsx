@@ -1,56 +1,208 @@
-import { alternativeStatusLabel, alternativePosition, alternativeScopeLabel, alternativeRiskLabel, alternativeAuthorityLabel, alternativeBlockerLabel, alternativeOutcomeLabel } from "./safe_alternative_display.js";
+import {
+  alternativeAuthorityLabel,
+  alternativeBlockerLabel,
+  alternativeOutcomeLabel,
+  alternativePosition,
+  alternativeRiskLabel,
+  alternativeScopeLabel,
+  alternativeStatusLabel,
+} from "./safe_alternative_display.js";
 import { safeAlternativeStyles } from "./safe_alternative_styles.js";
 import { For, Show, createSignal } from "solid-js";
+
+function tr(locale, zh, en) {
+  return String(locale || "").trim().toLowerCase().startsWith("zh") ? zh : en;
+}
+
 export function SafeAlternativePanel(props) {
   const [goal, setGoal] = createSignal("");
   const [waypoints, setWaypoints] = createSignal("");
   const [arrival, setArrival] = createSignal("");
   const [error, setError] = createSignal("");
+  const locale = () => {
+    const raw = typeof props.locale === "function" ? props.locale() : (props.locale ?? "en");
+    return String(raw || "en").trim().toLowerCase().startsWith("zh") ? "zh" : "en";
+  };
   const ui = () => props.core.state.safeAlternative;
-  const run = async (fn) => { try { setError(""); await fn(); } catch (e) { setError(String(e)); } };
+  const run = async (fn) => {
+    try {
+      setError("");
+      await fn();
+    } catch (e) {
+      setError(String(e));
+    }
+  };
   const op = (operation, data) => props.core.safeAlternative.command({ operation, data });
   const expiry = () => Number(props.core.state.logicalTime) + 100;
   const propose = () => {
     const points = JSON.parse(waypoints());
-    if (!Array.isArray(points) || !points.length || points.length > 8) throw new Error("Enter 1 to 8 waypoint coordinates");
-    return op("propose", { request_id: crypto.randomUUID(), original: {
-      goal: goal(), waypoints: points, arrival_tick: arrival().trim() ? Number(arrival()) : null }, valid_until_tick: expiry() });
+    if (!Array.isArray(points) || !points.length || points.length > 8) {
+      throw new Error(tr(locale(), "请输入 1 到 8 个途经点坐标", "Enter 1 to 8 waypoint coordinates"));
+    }
+    return op("propose", {
+      request_id: crypto.randomUUID(),
+      original: {
+        goal: goal(),
+        waypoints: points,
+        arrival_tick: arrival().trim() ? Number(arrival()) : null,
+      },
+      valid_until_tick: expiry(),
+    });
   };
-  return <details class="safe-alternative-panel">
-    <style>{safeAlternativeStyles}</style>
-    <summary>Safe movement alternatives / 安全移动替代</summary>
-    <p>Waypoint routes and arrival timing are unsupported. Compare a direct movement alternative before independently confirming and executing. Preview and confirmation have no world effect.</p>
-    <label>Original goal / 原目标<input value={goal()} onInput={e => setGoal(e.currentTarget.value)} /></label>
-    <label>Waypoint coordinates / 途经点坐标<textarea placeholder={'[{"x_cm":0,"y_cm":0,"z_cm":0},{"x_cm":1,"y_cm":0,"z_cm":0}]'} value={waypoints()} onInput={e => setWaypoints(e.currentTarget.value)} /></label>
-    <label>Requested arrival tick / 原到达时间（可选）<input type="number" value={arrival()} onInput={e => setArrival(e.currentTarget.value)} /></label>
-    <button onClick={() => run(propose)} disabled={ui()?.status === "unknown"}>Compare alternatives / 比较替代</button>
-    <button onClick={() => run(() => props.core.safeAlternative.recover())}>Recover original command / 恢复原命令</button>
-    <button onClick={() => run(() => props.core.safeAlternative.recover(true))}>Retry exact original / 重发原签名命令</button>
-    <p role="status">{alternativeStatusLabel(ui()?.status)} {error() || ui()?.error}</p>
-    <Show when={ui()?.record}>{record => <>
-      <p>Original goal: {record().original?.goal}</p>
-      <p>Requested waypoints: {(record().original?.waypoints || []).map(alternativePosition).join(" → ")}</p>
-      <p>Requested arrival tick: {record().original?.arrival_tick ?? "No timing constraint"}</p>
-      <p>State: {alternativeStatusLabel(record().state)}</p>
-      <Show when={record().blocker}><p role="status">{alternativeBlockerLabel(record().blocker)}</p></Show>
-      <For each={record().candidates || []}>{candidate => <article>
-        <h4>{candidate.goal}</h4><p>Target: {alternativePosition(candidate.to)}</p>
-        <p>Scope: {alternativeScopeLabel(candidate.scope)}</p><p>Cost upper bound: {candidate.cost_upper_bound}</p>
-        <p>Risk: {alternativeRiskLabel(candidate.risk)}</p><p>Consequences: {candidate.consequences}</p>
-        <p>Withdrawal: {candidate.retractability}</p><p>Reason: {candidate.recommendation}</p>
-        <p>Authority: {alternativeAuthorityLabel(candidate.required_authority)}</p>
-        <button disabled={record().state !== "awaiting_confirmation" || ui()?.status === "unknown"}
-          onClick={() => run(() => op("confirm", { request_id: record().request_id, generation: record().generation,
-            candidate_id: candidate.candidate_id, candidate_digest: candidate.candidate_digest,
-            confirmation_id: crypto.randomUUID(), valid_until_tick: record().valid_until_tick }))}>Confirm this exact candidate / 确认此候选</button>
-      </article>}</For>
-      <button disabled={record().authorization?.state !== "available" || ui()?.status === "unknown"}
-        onClick={() => run(() => op("execute", { request_id: record().request_id,
-          authorization_id: record().authorization.authorization_id, execution_id: crypto.randomUUID() }))}>Execute confirmed choice / 执行已确认选择</button>
-      <button disabled={ui()?.status === "unknown"} onClick={() => run(() => op("reevaluate", { request_id: record().request_id, valid_until_tick: expiry() }))}>Reevaluate explicitly / 明确重新评估</button>
-      <button disabled={ui()?.status === "unknown"} onClick={() => run(() => op("read", { request_id: record().request_id }))}>Read current state / 重读状态</button>
-      <button disabled={ui()?.status === "unknown"} onClick={() => run(() => op("cancel", { request_id: record().request_id }))}>Decline or cancel / 拒绝或取消</button>
-      <Show when={record().outcome}><p>Actual outcome: {alternativeOutcomeLabel(record().outcome)}</p></Show>
-    </>}</Show>
-  </details>;
+  return (
+    <details class="safe-alternative-panel">
+      <style>{safeAlternativeStyles}</style>
+      <summary>{tr(locale(), "安全移动替代", "Safe movement alternatives")}</summary>
+      <div class="safe-alternative-panel__body">
+        <p>
+          {tr(
+            locale(),
+            "当前不支持途经点路线与指定到达时刻。请先对比直达移动替代方案，再独立确认并执行；预览与确认本身不会改变世界状态。",
+            "Waypoint routes and arrival timing are unsupported. Compare a direct movement alternative before independently confirming and executing. Preview and confirmation have no world effect.",
+          )}
+        </p>
+        <label>
+          {tr(locale(), "原目标", "Original goal")}
+          <input
+            placeholder={tr(locale(), "输入本次移动意图或目标地点", "Describe the intended destination or move goal")}
+            value={goal()}
+            onInput={(e) => setGoal(e.currentTarget.value)}
+          />
+        </label>
+        <label>
+          {tr(locale(), "途经点坐标 (JSON)", "Waypoint coordinates")}
+          <textarea
+            rows="2"
+            placeholder={'[{"x_cm":0,"y_cm":0,"z_cm":0},{"x_cm":1,"y_cm":0,"z_cm":0}]'}
+            value={waypoints()}
+            onInput={(e) => setWaypoints(e.currentTarget.value)}
+          />
+        </label>
+        <label>
+          {tr(locale(), "期望到达 Tick（可选）", "Requested arrival tick (optional)")}
+          <input type="number" value={arrival()} onInput={(e) => setArrival(e.currentTarget.value)} />
+        </label>
+        <div class="safe-alternative-panel__actions">
+          <button
+            type="button"
+            class="safe-alternative-panel__btn--primary"
+            onClick={() => run(propose)}
+            disabled={ui()?.status === "unknown"}
+          >
+            {tr(locale(), "比较替代方案", "Compare alternatives")}
+          </button>
+          <button type="button" onClick={() => run(() => props.core.safeAlternative.recover())}>
+            {tr(locale(), "恢复原命令", "Recover original command")}
+          </button>
+          <button type="button" onClick={() => run(() => props.core.safeAlternative.recover(true))}>
+            {tr(locale(), "重发原签名命令", "Retry exact original")}
+          </button>
+        </div>
+        <p class="safe-alternative-panel__status" role="status">
+          {alternativeStatusLabel(ui()?.status, locale())} {error() || ui()?.error || ""}
+        </p>
+        <Show when={ui()?.record}>
+          {(record) => (
+            <>
+              <p>{`${tr(locale(), "原目标：", "Original goal: ")}${record().original?.goal || ""}`}</p>
+              <p>
+                {`${tr(locale(), "请求途经点：", "Requested waypoints: ")}${(record().original?.waypoints || [])
+                  .map((pt) => alternativePosition(pt, locale()))
+                  .join(" → ")}`}
+              </p>
+              <p>
+                {`${tr(locale(), "期望到达 Tick：", "Requested arrival tick: ")}${
+                  record().original?.arrival_tick ?? tr(locale(), "无时间约束", "No timing constraint")
+                }`}
+              </p>
+              <p>{`${tr(locale(), "当前状态：", "State: ")}${alternativeStatusLabel(record().state, locale())}`}</p>
+              <Show when={record().blocker}>
+                <p class="safe-alternative-panel__status" role="status">
+                  {alternativeBlockerLabel(record().blocker, locale())}
+                </p>
+              </Show>
+              <For each={record().candidates || []}>
+                {(candidate) => (
+                  <article>
+                    <h4>{candidate.goal}</h4>
+                    <p>{`${tr(locale(), "目标坐标：", "Target: ")}${alternativePosition(candidate.to, locale())}`}</p>
+                    <p>{`${tr(locale(), "作用范围：", "Scope: ")}${alternativeScopeLabel(candidate.scope, locale())}`}</p>
+                    <p>{`${tr(locale(), "消耗上限：", "Cost upper bound: ")}${candidate.cost_upper_bound}`}</p>
+                    <p>{`${tr(locale(), "风险提示：", "Risk: ")}${alternativeRiskLabel(candidate.risk, locale())}`}</p>
+                    <p>{`${tr(locale(), "预期后果：", "Consequences: ")}${candidate.consequences}`}</p>
+                    <p>{`${tr(locale(), "可撤回时机：", "Withdrawal: ")}${candidate.retractability}`}</p>
+                    <p>{`${tr(locale(), "推荐依据：", "Reason: ")}${candidate.recommendation}`}</p>
+                    <p>{`${tr(locale(), "所需权限：", "Authority: ")}${alternativeAuthorityLabel(candidate.required_authority, locale())}`}</p>
+                    <div class="safe-alternative-panel__actions">
+                      <button
+                        type="button"
+                        class="safe-alternative-panel__btn--primary"
+                        disabled={record().state !== "awaiting_confirmation" || ui()?.status === "unknown"}
+                        onClick={() =>
+                          run(() =>
+                            op("confirm", {
+                              request_id: record().request_id,
+                              generation: record().generation,
+                              candidate_id: candidate.candidate_id,
+                              candidate_digest: candidate.candidate_digest,
+                              confirmation_id: crypto.randomUUID(),
+                              valid_until_tick: record().valid_until_tick,
+                            }),
+                          )
+                        }
+                      >
+                        {tr(locale(), "确认此候选方案", "Confirm this exact candidate")}
+                      </button>
+                    </div>
+                  </article>
+                )}
+              </For>
+              <div class="safe-alternative-panel__actions">
+                <button
+                  type="button"
+                  class="safe-alternative-panel__btn--primary"
+                  disabled={record().authorization?.state !== "available" || ui()?.status === "unknown"}
+                  onClick={() =>
+                    run(() =>
+                      op("execute", {
+                        request_id: record().request_id,
+                        authorization_id: record().authorization.authorization_id,
+                        execution_id: crypto.randomUUID(),
+                      }),
+                    )
+                  }
+                >
+                  {tr(locale(), "执行已确认方案", "Execute confirmed choice")}
+                </button>
+                <button
+                  type="button"
+                  disabled={ui()?.status === "unknown"}
+                  onClick={() => run(() => op("reevaluate", { request_id: record().request_id, valid_until_tick: expiry() }))}
+                >
+                  {tr(locale(), "重新评估", "Reevaluate explicitly")}
+                </button>
+                <button
+                  type="button"
+                  disabled={ui()?.status === "unknown"}
+                  onClick={() => run(() => op("read", { request_id: record().request_id }))}
+                >
+                  {tr(locale(), "刷新当前状态", "Read current state")}
+                </button>
+                <button
+                  type="button"
+                  disabled={ui()?.status === "unknown"}
+                  onClick={() => run(() => op("cancel", { request_id: record().request_id }))}
+                >
+                  {tr(locale(), "拒绝或取消", "Decline or cancel")}
+                </button>
+              </div>
+              <Show when={record().outcome}>
+                <p>{`${tr(locale(), "实际结果：", "Actual outcome: ")}${alternativeOutcomeLabel(record().outcome, locale())}`}</p>
+              </Show>
+            </>
+          )}
+        </Show>
+      </div>
+    </details>
+  );
 }

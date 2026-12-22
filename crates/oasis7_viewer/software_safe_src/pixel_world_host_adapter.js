@@ -190,6 +190,9 @@ export function createPixelWorldHostAdapter({ onSelectEntity, onHoverEntity, onF
       runtimeModuleUrl = null;
       return result;
     },
+    zoomIn() { bridge?.zoomIn?.(); },
+    zoomOut() { bridge?.zoomOut?.(); },
+    resetCamera() { bridge?.resetCamera?.(); },
     simulateSelect(selection) {
       if (!selection?.kind || !selection?.id) {
         return;
