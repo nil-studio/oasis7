@@ -114,6 +114,12 @@ pub struct FormalWorldRetentionPlanV1 {
 }
 
 impl World {
+    pub(crate) fn verified_participant_parent(
+        &self,
+    ) -> Option<&oasis7_formal_protocol::controlled_authority::formal::FormalHeadRefV1> {
+        self.formal_history_reader.as_ref()?.parent.as_ref()?.head()
+    }
+
     pub(super) fn formal_history_candidate_installed(&self) -> bool {
         self.formal_history_reader
             .as_ref()

@@ -57,7 +57,9 @@ pub(super) fn restore_qualified(
     };
     let journal: Journal =
         capture::decode_journal_role(&candidate.material, ArtifactRole::Journal)?;
-    control::check_live_restore(&snapshot, &journal)?;
+    if anchor.authority().definition().profile_version != 2 {
+        control::check_live_restore(&snapshot, &journal)?;
+    }
     if snapshot.state.retained_history_root.is_none() {
         if anchor.authority().definition().profile_version == 2 {
             return Err("profile2 native restore requires retained-history descriptor".into());

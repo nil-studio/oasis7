@@ -16,6 +16,9 @@ pub mod journal;
 #[path = "frozen.rs"]
 pub mod frozen;
 
+#[path = "retained.rs"]
+pub mod retained;
+
 #[path = "settlement.rs"]
 pub mod settlement;
 
@@ -162,8 +165,8 @@ pub struct ControlPublication {
 }
 
 /// An exclusive writer for a World whose participant-control write fences
-/// and journal authority have been established. Journal verification uses
-/// this only on its own detached copy. Live construction remains disabled.
+/// and journal authority have been established. Live execution requires authenticated
+/// profile-v2 Frozen material and the exact retained parent.
 /// No payload, restored state, feature flag or account login can construct it.
 pub struct ControlPublisher<'world> {
     world: &'world mut World,
