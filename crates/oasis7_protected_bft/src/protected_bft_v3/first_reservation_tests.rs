@@ -191,10 +191,9 @@ fn first_reserve_and_cold_retry(scenario: &str) {
     let (provider, server) = native_service(&binding, unsupported);
     let mut lease = provider.acquire(&binding).unwrap();
     let activation = lease.provision_private_retention(&role, &marker).unwrap();
-    assert!(
-        lease
-            .reserve_first_private_retention(&role, &marker, &activation, &original)
-            .is_err()
+    assert_first_reservation_err(
+        &lease.reserve_first_private_retention(&role, &marker, &activation, &original),
+        "lease .reserve_first_private_retention(&role, &marker, &activation, &...",
     );
     let covered = lease.checkpoint().unwrap().state;
     assert_eq!(covered.revision, 1);
@@ -342,11 +341,10 @@ fn first_reserve_and_cold_retry(scenario: &str) {
                 .to_string()
                 .contains("commit/readback uncertain")
         );
-        assert!(lease.checkpoint().is_err());
-        assert!(
-            lease
-                .reserve_first_private_retention(&role, &marker, &activation, &original)
-                .is_err()
+        assert_first_reservation_err(&lease.checkpoint(), "lease.checkpoint()");
+        assert_first_reservation_err(
+            &lease.reserve_first_private_retention(&role, &marker, &activation, &original),
+            "lease .reserve_first_private_retention(&role, &marker, &activation, &...",
         );
     } else {
         assert_eq!(answer.unwrap(), reserved);
@@ -404,7 +402,7 @@ fn first_reserve_and_cold_retry(scenario: &str) {
         }
         assert_eq!(envelope.commits, 1);
     }
-    assert!(lease.start_height_timer(2).is_err());
+    assert_first_reservation_err(&lease.start_height_timer(2), "lease.start_height_timer(2)");
     drop(lease);
     server.join().unwrap();
 
@@ -416,7 +414,7 @@ fn first_reserve_and_cold_retry(scenario: &str) {
             Vec::new(),
         );
         let (provider, server) = native_service(&binding, reader);
-        assert!(provider.acquire(&binding).is_err());
+        assert_first_reservation_err(&provider.acquire(&binding), "provider.acquire(&binding)");
         server.join().unwrap();
         assert_eq!(*snapshot.lock().unwrap(), fenced);
         // An independent test backend fences the departed old writer. A
@@ -558,11 +556,26 @@ fn first_reserve_and_cold_retry(scenario: &str) {
                 .insert(id.clone(), original_record.clone());
         }
     }
-    assert!(
-        lease
-            .reserve_first_private_retention(&role, &marker, &activation, &repriced)
-            .is_err()
+    assert_first_reservation_err(
+        &lease.reserve_first_private_retention(&role, &marker, &activation, &repriced),
+        "lease .reserve_first_private_retention(&role, &marker, &activation, &...",
     );
     drop(lease);
     server.join().unwrap();
+}
+
+fn assert_first_reservation_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

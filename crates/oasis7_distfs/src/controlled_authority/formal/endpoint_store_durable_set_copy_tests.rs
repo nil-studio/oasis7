@@ -185,7 +185,10 @@ fn healthy_copy_revalidates_same_object_wrong_history_head_and_index_depth() {
     // Identical object/hash but a later edge with a different recordID must not
     // hit the earlier verification marker. Its real structural check rejects.
     assert!(verified_edges.insert(bad.edge_digest().unwrap()));
-    assert!(check_history_head(&decode(&bytes).unwrap(), &wrong_head).is_err());
+    assert_durable_set_copy_err(
+        &check_history_head(&decode(&bytes).unwrap(), &wrong_head),
+        "check_history_head(&decode(&bytes).unwrap(), &wrong_head)",
+    );
     let index = Index::Fork {
         bit: 8,
         left: "55".repeat(32),
@@ -200,8 +203,14 @@ fn healthy_copy_revalidates_same_object_wrong_history_head_and_index_depth() {
         panic!("fork");
     };
     check_index_depth(bit, Some(7)).unwrap();
-    assert!(check_index_depth(bit, Some(8)).is_err());
-    assert!(check_index_depth(256, None).is_err());
+    assert_durable_set_copy_err(
+        &check_index_depth(bit, Some(8)),
+        "check_index_depth(bit, Some(8))",
+    );
+    assert_durable_set_copy_err(
+        &check_index_depth(256, None),
+        "check_index_depth(256, None)",
+    );
     assert_ne!(
         Visit::Entry(id_for_entry(), None).edge_digest().unwrap(),
         Visit::Entry(id_for_entry(), Some(node.head))
@@ -228,7 +237,10 @@ fn healthy_copy_empty_sentinel_keeps_each_edge_depth_context() {
             assert!(!is_empty_business_edge(&table, &table[depth], depth + 1).unwrap());
         }
     }
-    assert!(is_empty_business_edge(&table, &table[0], BUSINESS_INDEX_DEPTH + 1).is_err());
+    assert_durable_set_copy_err(
+        &is_empty_business_edge(&table, &table[0], BUSINESS_INDEX_DEPTH + 1),
+        "is_empty_business_edge(&table, &table[0], BUSINESS_INDEX_DEPTH + 1)",
+    );
 }
 
 #[cfg(unix)]
@@ -288,19 +300,19 @@ fn healthy_copy_business_batches_are_bounded_and_logically_verified() {
         "300 small Business nodes use two bounded packs"
     );
     fs::write(directory.join(&writes[0].0), b"corrupt shared pack").unwrap();
-    assert!(
-        crate::controlled_authority::formal::business_pack::read_object_durable_once(
+    assert_durable_set_copy_err(
+        &crate::controlled_authority::formal::business_pack::read_object_durable_once(
             &directory.join(&writes[0].0),
             &writes[0].0,
-            &markers
-        )
-        .is_err()
+            &markers,
+        ),
+        "crate::controlled_authority::formal::business_pack::read_object_durab...",
     );
     let mut retry = CopyPackBatch::default();
     retry.push(&directory, &writes[0].0, &writes[0].1).unwrap();
-    assert!(
-        retry.flush(&directory).is_err(),
-        "existing immutable corruption cannot be overwritten"
+    assert_durable_set_copy_err(
+        &retry.flush(&directory),
+        "existing immutable corruption cannot be overwritten",
     );
 }
 
@@ -320,4 +332,20 @@ fn read_entry_projection_rejects_oversized_file_with_bounded_take() {
         "unexpected error: {err}"
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+fn assert_durable_set_copy_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

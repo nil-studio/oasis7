@@ -32,7 +32,7 @@ fn admission_ingress_requires_governance_proof_for_every_operation() {
         "RotateGovernanceValidatorFinalityKeyV1",
         "RotateGovernanceBootstrapFinalityKeyV1",
     ] {
-        assert!(check(kind, None).is_err(), "{kind}");
+        assert_governance_auth_node_err(&check(kind, None), kind);
         let raw = serde_cbor::to_vec(&serde_json::json!({
             "type": kind,
             "data": {
@@ -61,36 +61,36 @@ fn admission_ingress_requires_governance_proof_for_every_operation() {
             threshold: None,
             participant_signatures: Vec::new(),
         };
-        assert!(
-            check(
+        assert_governance_auth_node_err(
+            &check(
                 kind,
                 Some(LocalConsensusActionAuthEnvelope::MainTokenAction(
-                    wrong_proof
-                ))
-            )
-            .is_err()
+                    wrong_proof,
+                )),
+            ),
+            "check( kind, Some(LocalConsensusActionAuthEnvelope::MainTokenAction( ...",
         );
         for proof in [
             serde_json::json!({"schema_version": 2, "signatures": {"key": "signature"}}),
             serde_json::json!({"schema_version": 1, "signatures": {}}),
             serde_json::json!({"schema_version": 1, "signatures": {"key": ""}}),
         ] {
-            assert!(
-                check(
+            assert_governance_auth_node_err(
+                &check(
                     kind,
-                    Some(LocalConsensusActionAuthEnvelope::GovernanceAction(proof))
-                )
-                .is_err()
+                    Some(LocalConsensusActionAuthEnvelope::GovernanceAction(proof)),
+                ),
+                "check( kind, Some(LocalConsensusActionAuthEnvelope::GovernanceAction(...",
             );
         }
         // A structurally plausible forgery cannot enter consensus without authoritative preflight.
         let proof = serde_json::json!({"schema_version": 1, "signatures": {"key": "signature"}});
-        assert!(
-            check(
+        assert_governance_auth_node_err(
+            &check(
                 kind,
-                Some(LocalConsensusActionAuthEnvelope::GovernanceAction(proof))
-            )
-            .is_err()
+                Some(LocalConsensusActionAuthEnvelope::GovernanceAction(proof)),
+            ),
+            "check( kind, Some(LocalConsensusActionAuthEnvelope::GovernanceAction(...",
         );
     }
 }
@@ -98,12 +98,12 @@ fn admission_ingress_requires_governance_proof_for_every_operation() {
 #[test]
 fn governance_proof_cannot_authorize_an_unrelated_action() {
     let proof = serde_json::json!({"schema_version": 1, "signatures": {"key": "signature"}});
-    assert!(
-        check(
+    assert_governance_auth_node_err(
+        &check(
             "TransferMainToken",
-            Some(LocalConsensusActionAuthEnvelope::GovernanceAction(proof))
-        )
-        .is_err()
+            Some(LocalConsensusActionAuthEnvelope::GovernanceAction(proof)),
+        ),
+        "check( \"TransferMainToken\", Some(LocalConsensusActionAuthEnvelope::...",
     );
 }
 
@@ -322,4 +322,20 @@ fn non_governance_submission_finishes_while_the_execution_hook_is_held() {
         "ordinary ingress must not wait for the governance execution hook"
     );
     result.expect("ordinary ingress should succeed");
+}
+
+fn assert_governance_auth_node_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

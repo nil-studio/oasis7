@@ -38,10 +38,9 @@ fn published_pin_verification_preserves_gc_material_and_never_repairs_a_missing_
     store
         .verify_pin_scope_shard("formal-prefix-test", "height-4", &expected)
         .unwrap();
-    assert!(
-        store
-            .verify_pin_scope_shard("formal-prefix-test", "height-4", &BTreeSet::from([orphan]))
-            .is_err()
+    assert_pin_store_err(
+        &store.verify_pin_scope_shard("formal-prefix-test", "height-4", &BTreeSet::from([orphan])),
+        "store .verify_pin_scope_shard(\"formal-prefix-test\", \"height-4\", &...",
     );
     assert_eq!(
         store.list_pin_scope_shards("formal-prefix-test").unwrap(),
@@ -52,10 +51,9 @@ fn published_pin_verification_preserves_gc_material_and_never_repairs_a_missing_
     store
         .remove_pin_scope_shard("formal-prefix-test", "height-4")
         .unwrap();
-    assert!(
-        store
-            .verify_pin_scope_shard("formal-prefix-test", "height-4", &expected)
-            .is_err()
+    assert_pin_store_err(
+        &store.verify_pin_scope_shard("formal-prefix-test", "height-4", &expected),
+        "store .verify_pin_scope_shard(\"formal-prefix-test\", \"height-4\", &...",
     );
     assert!(
         store
@@ -82,10 +80,9 @@ fn pin_verification_rejects_oversized_and_malformed_retention_receipts() {
         .unwrap();
     for bytes in [b"{}".to_vec(), b"{broken".to_vec(), vec![b' '; 4096]] {
         fs::write(&path, bytes).unwrap();
-        assert!(
-            store
-                .verify_pin_scope_shard("formal-prefix-test", "height-5", &expected)
-                .is_err()
+        assert_pin_store_err(
+            &store.verify_pin_scope_shard("formal-prefix-test", "height-5", &expected),
+            "store .verify_pin_scope_shard(\"formal-prefix-test\", \"height-5\", &...",
         );
     }
 }
@@ -107,16 +104,30 @@ fn pin_verification_rejects_symlink_and_shared_file_carriers() {
     let shared = scratch.0.join("shared-pin.json");
     fs::rename(&path, &shared).unwrap();
     symlink(&shared, &path).unwrap();
-    assert!(
-        store
-            .verify_pin_scope_shard("formal-prefix-test", "height-6", &expected)
-            .is_err()
+    assert_pin_store_err(
+        &store.verify_pin_scope_shard("formal-prefix-test", "height-6", &expected),
+        "store .verify_pin_scope_shard(\"formal-prefix-test\", \"height-6\", &...",
     );
     fs::remove_file(&path).unwrap();
     fs::hard_link(&shared, &path).unwrap();
-    assert!(
-        store
-            .verify_pin_scope_shard("formal-prefix-test", "height-6", &expected)
-            .is_err()
+    assert_pin_store_err(
+        &store.verify_pin_scope_shard("formal-prefix-test", "height-6", &expected),
+        "store .verify_pin_scope_shard(\"formal-prefix-test\", \"height-6\", &...",
     );
+}
+
+fn assert_pin_store_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
