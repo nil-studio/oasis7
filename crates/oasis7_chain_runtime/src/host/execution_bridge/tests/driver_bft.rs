@@ -194,18 +194,15 @@ fn bft_action_admission_is_closed_and_available_before_configuration() {
             .is_ok()
     );
     for (kind, payload) in non_runtime_payloads() {
-        assert!(
-            driver
-                .validate_bft_action_payload(payload.as_slice())
-                .is_err(),
-            "static BFT admission accepted {kind}"
+        assert_driver_bft_err(
+            &driver.validate_bft_action_payload(payload.as_slice()),
+            format!("static BFT admission accepted {kind}"),
         );
     }
     let oversized = vec![0; oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 + 1];
-    assert!(
-        driver
-            .validate_bft_action_payload(oversized.as_slice())
-            .is_err()
+    assert_driver_bft_err(
+        &driver.validate_bft_action_payload(oversized.as_slice()),
+        "driver .validate_bft_action_payload(oversized.as_slice())",
     );
 
     let keys = keys();
@@ -219,19 +216,17 @@ fn bft_action_admission_is_closed_and_available_before_configuration() {
         .expect("current BFT context");
     for (kind, payload) in non_runtime_payloads() {
         let action = consensus_action(payload);
-        assert!(
-            driver
-                .build_bft_candidate(NodeBftBuildContextV1 {
-                    execution: context.clone(),
-                    actions: vec![action.clone()],
-                })
-                .is_err(),
-            "BFT build accepted {kind}"
+        assert_driver_bft_err(
+            &driver.build_bft_candidate(NodeBftBuildContextV1 {
+                execution: context.clone(),
+                actions: vec![action.clone()],
+            }),
+            format!("BFT build accepted {kind}"),
         );
         let candidate = invalid_action_block(&context, action);
-        assert!(
-            driver.preview_bft_candidate(&context, &candidate).is_err(),
-            "BFT preview accepted {kind}"
+        assert_driver_bft_err(
+            &driver.preview_bft_candidate(&context, &candidate),
+            format!("BFT preview accepted {kind}"),
         );
     }
 
@@ -411,7 +406,10 @@ fn fixed_set_bft_driver_previews_without_mutation_commits_and_replays_exact_qc_h
     let fork_token = verify_commit_certificate_token_v1(&set, &genesis_schedule, &fork_certificate)
         .expect("a separately valid QC chain is cryptographically valid");
     let fork_next_schedule = fork_token.next_height_schedule().clone();
-    assert!(driver.commit_bft_certificate(fork_token).is_err());
+    assert_driver_bft_err(
+        &driver.commit_bft_certificate(fork_token),
+        "driver.commit_bft_certificate(fork_token)",
+    );
     let mut forked_second = candidate;
     forked_second.height = 2;
     forked_second.parent_commit_ref = fork_next_schedule.parent_commit_ref().to_string();
@@ -420,12 +418,18 @@ fn fixed_set_bft_driver_previews_without_mutation_commits_and_replays_exact_qc_h
     let fork_second_token =
         verify_commit_certificate_token_v1(&set, &fork_next_schedule, &fork_second_certificate)
             .expect("fork continuation has its own valid schedule and QC");
-    assert!(driver.commit_bft_certificate(fork_second_token).is_err());
+    assert_driver_bft_err(
+        &driver.commit_bft_certificate(fork_second_token),
+        "driver.commit_bft_certificate(fork_second_token)",
+    );
     assert_eq!(driver.execution_world.state().time, 1);
 
     let mut changed_config = config.clone();
     changed_config.authority_epoch += 1;
-    assert!(driver.configure_bft_execution(&changed_config).is_err());
+    assert_driver_bft_err(
+        &driver.configure_bft_execution(&changed_config),
+        "driver.configure_bft_execution(&changed_config)",
+    );
     assert_eq!(driver.execution_world.state().time, 1);
 
     let stopped_restart_head = driver
@@ -487,4 +491,20 @@ fn fixed_set_bft_driver_previews_without_mutation_commits_and_replays_exact_qc_h
 
     drop(restarted);
     let _ = fs::remove_dir_all(root);
+}
+
+fn assert_driver_bft_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

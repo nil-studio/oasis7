@@ -36,8 +36,9 @@ fn read_lookup(stream: &mut std::net::TcpStream) -> (String, FormalAuthenticated
 #[test]
 fn formal_query_only_consumer_keeps_original_signs_reads_and_projects_verified_unknown() {
     // Both supported public lookup consumers must stay on the formal route.
+    let (base_world, base_trust, base_anchor, _) = actual_world_initial_fixture();
     for (generic, bad_proof) in [(false, false), (true, false), (false, true), (true, true)] {
-        let (world, trust, anchor, _) = actual_world_initial_fixture();
+        let (world, trust, anchor) = (base_world.clone(), base_trust.clone(), base_anchor.clone());
         let scope_world = commit_ref(&anchor, &projection(&world)).world;
         let original = delegation_request(scope_world.clone());
         let original_bytes = serde_json::to_vec(&original).unwrap();

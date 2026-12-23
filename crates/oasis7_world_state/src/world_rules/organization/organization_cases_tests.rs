@@ -448,8 +448,9 @@ fn asset(disposed: bool, contributor: &str) -> OrganizationManifestAssetV1 {
 
 #[test]
 fn staged_notice_and_three_phase_windows_match_hot_with_system_receipts() {
+    let initial_base = setup();
     for kind in [VoluntaryKind::Dissolution, VoluntaryKind::Reorganization] {
-        let mut base = setup();
+        let mut base = initial_base.clone();
         let open_event = voluntary(kind, &base);
         approve(&mut base, &open_event);
         let notice_at = 6;

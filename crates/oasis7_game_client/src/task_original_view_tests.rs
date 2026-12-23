@@ -29,8 +29,9 @@ fn body(stream: &mut std::net::TcpStream) -> (String, Vec<u8>) {
 }
 #[test]
 fn original_task_read_authenticates_exact_http_projection_before_exposing_narrow_dto() {
+    let (base_request, base_response) = crate::verified_task_view::tests::fixture("agent:a");
     for edit in 0..7 {
-        let (request, mut response) = crate::verified_task_view::tests::fixture("agent:a");
+        let (request, mut response) = (base_request.clone(), base_response.clone());
         response.view["state"]["agents"] = serde_json::json!({});
         response.view["state"]["pending_material_transits"] =
             serde_json::json!({u64::MAX.to_string():{"requester_agent_id":"a","amount":3}});

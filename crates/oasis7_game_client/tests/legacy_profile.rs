@@ -116,22 +116,37 @@ fn original_runtime_fixture_preserves_all_legacy_operations_and_results() {
         assert_eq!(serde_json::to_string(&result).unwrap(), record["result"]);
         let value = serde_json::to_value(&result).unwrap();
         WorldReadProjectionV1::validate_retained_result(&key, &result).unwrap();
-        assert!(WorldReadProjectionV1::validate_retained_result("wrong-key", &result).is_err());
+        assert_legacy_profile_err(
+            &WorldReadProjectionV1::validate_retained_result("wrong-key", &result),
+            "WorldReadProjectionV1::validate_retained_result(\"wrong-key\", &result)",
+        );
         let mut forged = payload.clone();
         let WorldServicePayloadV1::Scheduler(signed) = &mut forged else {
             unreachable!()
         };
         signed.signature_hex.clear();
-        assert!(WorldReadProjectionV1::derive_correlation(correlation.key.world, &forged).is_err());
-        assert!(validate_canonical_result_fields("wrong-key", &result).is_err());
+        assert_legacy_profile_err(
+            &WorldReadProjectionV1::derive_correlation(correlation.key.world, &forged),
+            "WorldReadProjectionV1::derive_correlation(correlation.key.world, &for...",
+        );
+        assert_legacy_profile_err(
+            &validate_canonical_result_fields("wrong-key", &result),
+            "validate_canonical_result_fields(\"wrong-key\", &result)",
+        );
         let mut invalid = value.clone();
         invalid["committed_height"] = json!(0);
         let decoded: CanonicalIntentResultV1 = serde_json::from_value(invalid).unwrap();
-        assert!(validate_canonical_result_fields(&key, &decoded).is_err());
+        assert_legacy_profile_err(
+            &validate_canonical_result_fields(&key, &decoded),
+            "validate_canonical_result_fields(&key, &decoded)",
+        );
         let mut invalid = value;
         invalid["request"]["signed_payload"]["payload"]["signature_hex"] = json!("00");
         let decoded: CanonicalIntentResultV1 = serde_json::from_value(invalid).unwrap();
-        assert!(validate_canonical_result_fields(&key, &decoded).is_err());
+        assert_legacy_profile_err(
+            &validate_canonical_result_fields(&key, &decoded),
+            "validate_canonical_result_fields(&key, &decoded)",
+        );
     }
 }
 
@@ -183,7 +198,10 @@ fn published_lease_and_continuation_pure_helpers_preserve_defaults_and_reject_in
     );
     let mut invalid = condition;
     invalid.receipt_id = Some("extra".into());
-    assert!(WakeConditionValidator::validate(&[invalid]).is_err());
+    assert_legacy_profile_err(
+        &WakeConditionValidator::validate(&[invalid]),
+        "WakeConditionValidator::validate(&[invalid])",
+    );
     let resume = CognitionContinuationResumeRequestV1 {
         agent_session_id: "session".into(),
         agent_turn_id: "turn".into(),
@@ -195,4 +213,20 @@ fn published_lease_and_continuation_pure_helpers_preserve_defaults_and_reject_in
         resume.validate().unwrap_err().code(),
         "cognition_resume_identity_invalid"
     );
+}
+
+fn assert_legacy_profile_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -96,9 +96,9 @@ fn with_checked_original(
     let baseline = pool.used();
     let raw = encode_paid_direct_intent_v1(&req, &pool, &mut work, &mut || false, max).unwrap();
     let held = pool.used();
-    assert!(
-        node.pending_signed_agent_for_test(&"cd".repeat(32), &raw, &mut work, &mut || false)
-            .is_err()
+    assert_terminal_history_err(
+        &node.pending_signed_agent_for_test(&"cd".repeat(32), &raw, &mut work, &mut || false),
+        "node.pending_signed_agent_for_test(&\"cd\".repeat(32), &raw, &mut work,...",
     );
     assert_eq!(pool.used(), held);
     let entry = node
@@ -473,7 +473,7 @@ fn retained_cleanup_closes_active_task_and_rejects_replay() {
     assert_eq!(closed.revoked_signer_public_key, delegate);
     assert!(world.capability_revocation_state().agent_signer_delegations["agent-a"].revoked);
     let after = world.snapshot();
-    assert!(apply(&mut world).is_err());
+    assert_terminal_history_err(&apply(&mut world), "apply(&mut world)");
     assert_eq!(world.snapshot(), after);
     assert_eq!(pool.used(), 0);
 
@@ -486,8 +486,14 @@ fn retained_cleanup_closes_active_task_and_rejects_replay() {
         terminal.head().record().before_state_root,
         active.head().record().after_state_root
     );
-    assert!(VerifiedFormalRetainedHistoryParentV1::verify(&active, &bytes).is_err());
-    assert!(VerifiedFormalRetainedHistoryParentV1::verify(&terminal, &active_bytes).is_err());
+    assert_terminal_history_err(
+        &VerifiedFormalRetainedHistoryParentV1::verify(&active, &bytes),
+        "VerifiedFormalRetainedHistoryParentV1::verify(&active, &bytes)",
+    );
+    assert_terminal_history_err(
+        &VerifiedFormalRetainedHistoryParentV1::verify(&terminal, &active_bytes),
+        "VerifiedFormalRetainedHistoryParentV1::verify(&terminal, &active_bytes)",
+    );
 
     let dir = temp_dir("terminal-history");
     fs::create_dir(&dir).unwrap();
@@ -634,35 +640,35 @@ fn owner_starter_and_alternatives_cross_signed_proposal_and_retained_host() {
         .collect();
     let held = pool.used();
     for original in [&raw[0], &raw[1]] {
-        assert!(
-            node.pending_signed_agent_for_test(&"cd".repeat(32), original, &mut work, &mut || {
+        assert_terminal_history_err(
+            &node.pending_signed_agent_for_test(&"cd".repeat(32), original, &mut work, &mut || {
                 false
-            })
-            .is_err()
+            }),
+            "node.pending_signed_agent_for_test(&\"cd\".repeat(32), original, &mut w...",
         );
         assert_eq!(pool.used(), held);
     }
     // Every preflight checkpoint precedes the queue backing reservation.
     for first in [0, u64::MAX - (raw.len() as u64 - 1)] {
-        assert!(
-            node.signed_proposal_for_test(
+        assert_terminal_history_err(
+            &node.signed_proposal_for_test(
                 &id.genesis_digest,
                 first,
                 &raw,
                 &mut allowance(),
-                &mut || panic!("invalid ID range reached admission")
-            )
-            .is_err()
+                &mut || panic!("invalid ID range reached admission"),
+            ),
+            "node.signed_proposal_for_test( &id.genesis_digest, first, &raw, &mut ...",
         );
     }
     let mut probes = 0;
-    assert!(
-        node.signed_proposal_for_test(&id.genesis_digest, 10, &raw, &mut allowance(), &mut || {
+    assert_terminal_history_err(
+        &node.signed_proposal_for_test(&id.genesis_digest, 10, &raw, &mut allowance(), &mut || {
             assert_eq!(pool.used(), held);
             probes += 1;
             probes == raw.len()
-        })
-        .is_err()
+        }),
+        "node.signed_proposal_for_test(&id.genesis_digest, 10, &raw, &mut allo...",
     );
     assert_eq!(probes, raw.len());
     {
@@ -728,12 +734,12 @@ fn owner_starter_and_alternatives_cross_signed_proposal_and_retained_host() {
     }
     // Interrupt decoding after queue allocation.
     let mut one = 0;
-    assert!(
-        node.signed_proposal_for_test(&id.genesis_digest, 10, &raw, &mut allowance(), &mut || {
+    assert_terminal_history_err(
+        &node.signed_proposal_for_test(&id.genesis_digest, 10, &raw, &mut allowance(), &mut || {
             one += 1;
             one == raw.len() + 2
-        })
-        .is_err()
+        }),
+        "node.signed_proposal_for_test(&id.genesis_digest, 10, &raw, &mut allo...",
     );
     assert_eq!(pool.used(), held);
     let wire = node
@@ -913,4 +919,20 @@ fn participant_grants_bind_both_signed_originals_and_allow_renewal() {
         assert_eq!(pool.used(), baseline);
     }
     with_checked_original(&id, 2, fresh, |_, _, _| {});
+}
+
+fn assert_terminal_history_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

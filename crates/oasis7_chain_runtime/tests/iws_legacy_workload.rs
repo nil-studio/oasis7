@@ -34,26 +34,38 @@ fn real_legacy_workload_64_ticks() -> support::Result<()> {
     // correctness smoke; the 1,024-tick benchmark remains in
     // `--release --example iws_legacy_workload`.
     support::prepare(&repo, &bundle, &source, SMOKE_TICKS)?;
-    assert!(support::prepare(&repo, &bundle, &source, SMOKE_TICKS).is_err());
+    assert_iws_legacy_workload_err(
+        &support::prepare(&repo, &bundle, &source, SMOKE_TICKS),
+        "support::prepare(&repo, &bundle, &source, SMOKE_TICKS)",
+    );
     let (input, wasm) = support::load(&bundle)?;
     let identity = std::fs::read(bundle.join("published.identity.json"))?;
     std::fs::write(
         bundle.join("published.identity.json"),
         b"invalid provenance",
     )?;
-    assert!(support::load(&bundle).is_err());
+    assert_iws_legacy_workload_err(&support::load(&bundle), "support::load(&bundle)");
     std::fs::write(bundle.join("published.identity.json"), identity)?;
     let mut bad = input.clone();
     bad.max_journal_events = 1;
-    assert!(support::validate(&bad, &wasm).is_err());
-    assert!(support::validate(&input, b"invalid wasm").is_err());
+    assert_iws_legacy_workload_err(
+        &support::validate(&bad, &wasm),
+        "support::validate(&bad, &wasm)",
+    );
+    assert_iws_legacy_workload_err(
+        &support::validate(&input, b"invalid wasm"),
+        "support::validate(&input, b\"invalid wasm\")",
+    );
     bad = input.clone();
     bad.amount = 0;
-    assert!(support::validate(&bad, &wasm).is_err());
+    assert_iws_legacy_workload_err(
+        &support::validate(&bad, &wasm),
+        "support::validate(&bad, &wasm)",
+    );
     assert_eq!(input.horizon, SMOKE_TICKS);
     assert_eq!(support::digest(&wasm), input.wasm_sha256);
     let mut workload = workload::Workload::bootstrap(&input, wasm)?;
-    assert!(workload.report().is_err());
+    assert_iws_legacy_workload_err(&workload.report(), "workload.report()");
     for _ in 0..SMOKE_TICKS {
         workload.tick()?;
     }
@@ -69,6 +81,22 @@ fn real_legacy_workload_64_ticks() -> support::Result<()> {
         report.events_per_tick_sum,
         u64::try_from(report.final_events - report.bootstrap_events)?
     );
-    assert!(workload.tick().is_err());
+    assert_iws_legacy_workload_err(&workload.tick(), "workload.tick()");
     Ok(())
+}
+
+fn assert_iws_legacy_workload_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
