@@ -369,3 +369,134 @@ export function AgentTacticalLoadoutCard(props) {
     </Show>
   );
 }
+
+function resolveNearestHubForModule(mod, locations) {
+  const explicitId = mod?.location_id || mod?.anchor?.data?.location_id || null;
+  if (explicitId) {
+    return locations.find((l) => l?.id === explicitId) || null;
+  }
+  const modPos = mod?.pos || mod?.anchor?.data?.pos;
+  if (!modPos) return null;
+  let best = null;
+  let bestCm = Infinity;
+  for (const loc of locations) {
+    if (!loc?.pos) continue;
+    const dx = Number(loc.pos.x_cm) - Number(modPos.x_cm);
+    const dy = Number(loc.pos.y_cm) - Number(modPos.y_cm);
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) continue;
+    const dist = Math.hypot(dx, dy);
+    if (dist < bestCm) {
+      bestCm = dist;
+      best = loc;
+    }
+  }
+  return bestCm <= 3_500_000 ? best : null;
+}
+
+export function buildStationTopologyLinks(locationObj, locale) {
+  if (!locationObj?.id) return { linkedFacilities: [], neighborHubs: [] };
+  const zh = core.isLocaleZh(locale);
+  const locations = Object.values(core.state.snapshot?.model?.locations || {});
+  const rawModules = core.entityCollections?.().moduleVisualEntities
+    || Object.entries(core.state.snapshot?.model?.module_visual_entities || {}).map(([id, m]) => ({
+      ...m,
+      id: m?.entity_id || m?.id || id,
+    }));
+
+  const linkedFacilities = [];
+  for (const mod of rawModules) {
+    if (!mod?.id) continue;
+    const hub = resolveNearestHubForModule(mod, locations);
+    if (hub?.id !== locationObj.id) continue;
+    const modPos = mod.pos || mod.anchor?.data?.pos;
+    const distance = locationObj.pos && modPos ? formatDistanceBetweenPos(locationObj.pos, modPos) : null;
+    const isSmelter = mod.active_smelter_hearth === true
+      || String(mod.kind || "").toLowerCase() === "factory"
+      || String(mod.factory_kind || "").toLowerCase().includes("smelter");
+    linkedFacilities.push({
+      id: mod.id,
+      label: pixelWorldReadableModuleLabel(mod, mod.id, zh),
+      isSmelter,
+      distance,
+      statusTag: isSmelter ? tr(locale, "🔥 热态", "Smelter") : tr(locale, "在线", "Online"),
+    });
+  }
+
+  const neighborHubs = [];
+  for (const other of locations) {
+    if (!other?.id || other.id === locationObj.id) continue;
+    const dx = Number(other.pos?.x_cm) - Number(locationObj.pos?.x_cm);
+    const dy = Number(other.pos?.y_cm) - Number(locationObj.pos?.y_cm);
+    const distCm = Number.isFinite(dx) && Number.isFinite(dy) ? Math.hypot(dx, dy) : Infinity;
+    const distance = Number.isFinite(distCm) ? formatDistanceBetweenPos(locationObj.pos, other.pos) : null;
+    const depot = lookupDepotForLocation(other.id);
+    const depotNote = depot && depot.pct !== null
+      ? (depot.degraded
+        ? tr(locale, `⚠ 微仓 ${depot.pct}%`, `! ${depot.pct}%`)
+        : tr(locale, `微仓 ${depot.pct}%`, `${depot.pct}%`))
+      : null;
+    neighborHubs.push({
+      id: other.id,
+      label: pixelWorldReadableLocationLabel(other, other.id, zh),
+      distCm,
+      distance,
+      degraded: Boolean(depot?.degraded),
+      depotNote,
+    });
+  }
+  neighborHubs.sort((a, b) => a.distCm - b.distCm);
+
+  return {
+    linkedFacilities: linkedFacilities.slice(0, 4),
+    neighborHubs: neighborHubs.slice(0, 3),
+  };
+}
+
+export function StationTopologyLinks(props) {
+  const topology = () => buildStationTopologyLinks(props.locationObj?.(), props.locale());
+  const hasAny = () => topology().linkedFacilities.length > 0 || topology().neighborHubs.length > 0;
+  return (
+    <Show when={hasAny()}>
+      <div class="command-station-topology" data-testid="command-station-topology">
+        <Show when={topology().linkedFacilities.length > 0}>
+          <div class="command-station-topology__row">
+            <span class="metric__label">{tr(props.locale(), "供能关联设施", "Linked Facilities")}</span>
+            <div class="command-station-topology__chips">
+              <For each={topology().linkedFacilities}>
+                {(fac) => (
+                  <button
+                    type="button"
+                    class="command-tactical-card__link-chip command-tactical-card__link-chip--facility"
+                    data-testid={`command-location-jump-facility-${fac.id}`}
+                    onClick={() => core.applySelection({ kind: "module_visual", id: fac.id })}
+                  >
+                    {`⚙ ${fac.label} (${[fac.statusTag, fac.distance].filter(Boolean).join(" · ")}) →`}
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
+        <Show when={topology().neighborHubs.length > 0}>
+          <div class="command-station-topology__row">
+            <span class="metric__label">{tr(props.locale(), "连通邻近站点", "Connected Hubs")}</span>
+            <div class="command-station-topology__chips">
+              <For each={topology().neighborHubs}>
+                {(hub) => (
+                  <button
+                    type="button"
+                    class={`command-tactical-card__link-chip${hub.degraded ? " command-tactical-card__link-chip--warn" : ""}`}
+                    data-testid={`command-location-jump-neighbor-${hub.id}`}
+                    onClick={() => core.applySelection({ kind: "location", id: hub.id })}
+                  >
+                    {`${hub.label}${hub.distance ? ` · ${hub.distance}` : ""}${hub.depotNote ? ` · ${hub.depotNote}` : ""} →`}
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
+      </div>
+    </Show>
+  );
+}
