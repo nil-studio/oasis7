@@ -441,7 +441,7 @@ fn partition_bonus_against_output_container(
     }
     let output_ledger = factory.output_ledger.clone();
     let registry = state.capability_backpressure_registry()?;
-    let Some(spec) = registry.output_containers.get(target_factory_id) else {
+    let Some(spec) = registry.output_container_specs.get(target_factory_id) else {
         return Ok((bonus_stacks.to_vec(), Vec::new(), output_ledger));
     };
 
