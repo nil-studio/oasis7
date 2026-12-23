@@ -310,6 +310,78 @@ fn colocate_agent(world: &mut World) {
     world.set_agent_location_authority(location).unwrap();
 }
 
+fn site_transfer_decision(
+    world: &World,
+    action: &Action,
+    granted: bool,
+) -> AgentDelegationDecisionV1 {
+    AgentDelegationDecisionV1 {
+        decision_request_id: "bound-site".into(),
+        agent_id: "agent-a".into(),
+        action_digest: crate::cognition_recovery::cognition_digest_v1(
+            "oasis7.cognition.action.v1",
+            &serde_json::to_value(action).unwrap(),
+        ),
+        grant_id: granted.then(|| "material-grant".into()),
+        grant_revision: granted.then_some(1),
+        quote_id: granted.then(|| "site-collection".into()),
+        quoted_units: 0,
+        quote_valid_until_tick: world.state().time + 1,
+        context: Default::default(),
+    }
+}
+
+// These inputs fail logistics before signed cognition can bind a decision.
+// Also check the delegation boundary directly so a quote failure cannot
+// conceal a regression in the site-source guard.
+fn assert_unquotable_site_collection(world: &World, action: &Action, note: &str) {
+    let Action::TransferMaterial {
+        requester_agent_id,
+        from_ledger,
+        to_ledger,
+        kind,
+        amount,
+        distance_km,
+        priority,
+        route_id,
+        route_ids,
+        auto_reroute,
+    } = action
+    else {
+        panic!("expected site transfer")
+    };
+    let rejection = world
+        .logistics_transfer_quote_with_route_id(
+            requester_agent_id,
+            from_ledger,
+            to_ledger,
+            kind,
+            *amount,
+            *distance_km,
+            *priority,
+            route_id.as_deref(),
+            route_ids,
+            *auto_reroute,
+        )
+        .unwrap_err();
+    assert_eq!(
+        rejection,
+        RejectReason::RuleDenied {
+            notes: vec![note.into()]
+        }
+    );
+    let decision = site_transfer_decision(world, action, true);
+    let error = world
+        .clone()
+        .bind_agent_delegation_decision(decision, action)
+        .unwrap_err();
+    assert!(
+        matches!(&error, WorldError::ResourceBalanceInvalid { reason }
+        if reason == "agent_delegation:asset_source_unsupported"),
+        "{error:?}"
+    );
+}
+
 #[test]
 fn granted_site_collection_requires_matching_owned_colocated_endpoints_and_replays_once() {
     let mut base = fixture();
@@ -342,18 +414,28 @@ fn granted_site_collection_requires_matching_owned_colocated_endpoints_and_repla
     if let Action::TransferMaterial { kind, .. } = &mut wrong_material {
         *kind = "iron_ingot".into();
     }
+    assert_unquotable_site_collection(
+        &base,
+        &collect,
+        oasis7_world_state::state::ColocatedHandoffDenial::CrossLocationZeroDistance.rule_note(),
+    );
+    assert_unquotable_site_collection(
+        &colocated,
+        &reroute,
+        "no available logistics path to destination",
+    );
     for (mut world, action, reason) in [
-        (base, collect.clone(), "asset_source_unsupported"),
+        (base, collect.clone(), "domain_quote_unavailable"),
         (access_only, collect.clone(), "asset_source_unsupported"),
         (colocated.clone(), routed, "asset_source_unsupported"),
-        (colocated.clone(), reroute, "asset_source_unsupported"),
+        (colocated.clone(), reroute, "domain_quote_unavailable"),
         (colocated.clone(), wrong_material, "grant_scope_mismatch"),
     ] {
         let intent = signed(&world, action);
         let before = serde_json::to_value(world.state()).unwrap();
         let budget = world.agent_delegation_authorizations("agent-a").unwrap();
         let err = world.commit_authenticated_cognition(intent).unwrap_err();
-        assert!(err.contains(reason), "{err}");
+        assert!(err.contains(reason), "expected {reason}, got {err}");
         assert_eq!(serde_json::to_value(world.state()).unwrap(), before);
         assert_eq!(
             world.agent_delegation_authorizations("agent-a").unwrap(),
@@ -504,20 +586,7 @@ fn cognition_material_source_revalidates_current_owner_for_bound_decision() {
                 *to_ledger = MaterialLedgerId::agent("agent-a");
             }
         }
-        let decision = AgentDelegationDecisionV1 {
-            decision_request_id: "bound-site".into(),
-            agent_id: "agent-a".into(),
-            action_digest: crate::cognition_recovery::cognition_digest_v1(
-                "oasis7.cognition.action.v1",
-                &serde_json::to_value(&action).unwrap(),
-            ),
-            grant_id: granted.then(|| "material-grant".into()),
-            grant_revision: granted.then_some(1),
-            quote_id: granted.then(|| "site-collection".into()),
-            quoted_units: 0,
-            quote_valid_until_tick: world.state().time + 1,
-            context: Default::default(),
-        };
+        let decision = site_transfer_decision(&world, &action, granted);
         world
             .bind_agent_delegation_decision(decision.clone(), &action)
             .unwrap();

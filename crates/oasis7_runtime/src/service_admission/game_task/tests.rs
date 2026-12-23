@@ -859,12 +859,9 @@ fn world_snapshot_restore_rejects_corrupt_non_task_result_identity() {
     )
     .err()
     .unwrap();
-    assert!(
-        digest_err.contains("digest")
-            || digest_err.contains("correlation")
-            || digest_err.contains("mismatch"),
-        "{digest_err}"
-    );
+    // Both the signed payload digest and the outer map key must match the
+    // derived identity. The validator deliberately reports one identity error.
+    assert_eq!(digest_err, "invalid canonical intent result identity");
     assert_restore_denied(invalid_payload_digest);
 
     let mut invalid_outer_key = snapshot;
@@ -885,10 +882,7 @@ fn world_snapshot_restore_rejects_corrupt_non_task_result_identity() {
     )
     .err()
     .unwrap();
-    assert!(
-        key_err.contains("key") || key_err.contains("correlation") || key_err.contains("mismatch"),
-        "{key_err}"
-    );
+    assert_eq!(key_err, "invalid canonical intent result identity");
     assert_restore_denied(invalid_outer_key);
 }
 
