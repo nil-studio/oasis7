@@ -13,7 +13,7 @@
 
 ## 执行步骤与降级规则
 
-1. **固定基线与取证：** 解析并记录本次读取的 `origin/main` 完整 40 位提交 OID。仓库已合入的只读诊断脚本（如语义影响、消费者可达性、测试空壳线索）可用时优先读取其针对该提交的输出；脚本尚未合入或本地缺少可选外部工具（如 `cargo-machete`、`npx knip`、`cargo-mutants`）时，显式标注对应工具 `skipped`，回退使用标准 `git`、`Cargo.toml` 与源码核对，不得将未执行检查写成零问题。
+1. **固定基线与取证：** 解析并记录本次读取的 `origin/main` 完整 40 位提交 OID。仓库已合入的只读诊断脚本（如语义影响、消费者可达性、测试空壳线索）可用时优先读取其针对该提交的输出；脚本尚未合入或本地缺少可选外部工具（如 `cargo-machete`、`npx knip`、`cargo-mutants`）时，在报告头显式标注 `executed / skipped` 计数及对应工具状态，并附上宿主预装核对命令（`cargo machete --version`、`npx --no-install --prefix crates/oasis7_viewer knip --version`、`cargo mutants --version`），回退使用标准 `git`、`Cargo.toml` 与源码核对，不得将未执行检查写成零问题。
 2. **独立复核与强制反证：** 逐条候选必须按 [engineering-asset-review 的反证四问](../../skills/engineering-asset-review/SKILL.md#2-强制反证counterexample-四问)核查条件入口（WASM/FFI/宏/`build.rs`/平台/Feature）、跨进程/冷归档线协议兼容、低频关键安全/共识/恢复回归，以及“文档滞后 vs 代码偏离有效设计”方向。若运行环境当前不支持再拆独立反证会话，须在报告首段显式注明“单 subagent 顺序完成取证与反证”，严禁在单会话内模拟多角色对话冒充并行评审。
 3. **同仓库互斥查重与有界落单：**
    - 所有 Issue 写入严格经 [HEARTBEAT.md](../HEARTBEAT.md) 的同仓库写入互斥串行执行，操作前实时回读开放及近期关闭的 Issue 与在途 PR（含有效认领和暂停指令）。
@@ -25,7 +25,7 @@
 
 ```text
 结论：发现并归并确凿问题 / 候选均被反证推翻或已有在途承接（no-op） / 部分完成或阻塞。
-基线与范围：计划日期或触发来源、规则提交、实读 origin/main OID、抽样模块/变更范围、已运行与 skipped 的工具。
+基线与范围：计划日期或触发来源、规则提交、实读 origin/main OID、抽样模块/变更范围；可选外部工具 `executed=<n> / skipped=<m>` 明细与预装核对命令（`cargo machete --version`、`npx --no-install --prefix crates/oasis7_viewer knip --version`、`cargo mutants --version`）。
 反证摘要：候选总数、被反证推翻的典型误报及依据、因证据不足未建单的未知边界（含单会话顺序执行降级说明，如适用）。
 Issue 结果：新建或补充新证据的有界 Issue 链接；已承接且无变化保持静默（no-op）的既有 Issue 编号；未完成或权限受阻的写入。
 结果：完整完成 / 部分完成 / 失败。
