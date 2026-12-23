@@ -165,7 +165,7 @@ fn history_rejects_declared_overflow_duplicates_wrong_ids_and_non_rotation_actio
 #[test]
 fn rotation_map_capacity_is_enforced_in_both_decode_and_persistence() {
     let mut snapshot = snapshot();
-    for i in 0..super::super::finality_rotation::MAX_FINALITY_KEY_ROTATION_RECORDS_V1 {
+    for i in 0..crate::governance::MAX_FINALITY_KEY_ROTATION_RECORDS_V1 {
         let id = format!("rotation-{i}");
         snapshot
             .state
@@ -379,7 +379,7 @@ fn both_sources_share_capacity_without_changing_individual_bounds() {
         "{overflow_err}"
     );
     let mut state = snapshot();
-    let admitted = super::super::finality_rotation::tests::record("admitted");
+    let admitted = super::super::finality_rotation_tests::record("admitted");
     state
         .state
         .governance_finality_key_rotations

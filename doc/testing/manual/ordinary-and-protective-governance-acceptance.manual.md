@@ -143,7 +143,7 @@
 
 原调用费用使用已声明完整ABI上界I≤256KiB、O≤128KiB、raw instance state≤32KiB、最多1effect/1emit；I达到256KiB时单次上界为387Data/4Electricity。正常独立编码样例I=8192B时实际预检为8+128+2+1=139Data/4Electricity；O=4096B且实际1effect/1emit/new_state，实际为15Data/4Electricity。真实payer具有400Data/10E时结果385Data/6E，不能直接扣139或387。仅此调用的D138/E10反例预检拒绝；D139/E10满足该预检，按同一真实输出实际余124D/6E。I/O由完整实际编码取得，模板常量不代真实长度；签名、证据、外层封套和state都计入。若真实调用图另有hook/validator/复核/结束节点，逐次真实ordinal与原payer计费，不能拿一个调用上界覆盖整案或从未来退款借资。缺原预算时在相应原准备点失败，不能先罚款再倒扣执行费。
 
-原trusted capability command还须独立核subject/grant绑定的[CapabilityBudgetAccount](../../../crates/oasis7_world_state/src/capability_authorization.rs)，它不是Data、Electricity、OC或外部服务 quota。令同一实际调用原payload F=2048B、完整ABI I=8192B、O=4096B：按[原capability计量](../../../crates/oasis7_runtime/src/world/capability_authorization_state.rs)先reserve `2+128+2+1=133`单位，actual为`2+4+2+1=9`。原remaining200/reserved0/spent0成功后应为191/0/9；不能把133和9双扣，也不能用Data的15替这9。remaining132即使有D400/E10仍在相应调用准备前拒绝；cap账充足而D138不足同样不产生业务效果。原结果重读、已提交重连或canonical apply不重新消费这两类预算，真正未提交操作仍须当前grant/nonce/原额和真实资源同时可用。
+原trusted capability command还须独立核subject/grant绑定的[CapabilityBudgetAccount](../../../crates/oasis7_world_state_records/src/capability_authorization.rs)，它不是Data、Electricity、OC或外部服务 quota。令同一实际调用原payload F=2048B、完整ABI I=8192B、O=4096B：按[原capability计量](../../../crates/oasis7_runtime/src/world/capability_authorization_state.rs)先reserve `2+128+2+1=133`单位，actual为`2+4+2+1=9`。原remaining200/reserved0/spent0成功后应为191/0/9；不能把133和9双扣，也不能用Data的15替这9。remaining132即使有D400/E10仍在相应调用准备前拒绝；cap账充足而D138不足同样不产生业务效果。原结果重读、已提交重连或canonical apply不重新消费这两类预算，真正未提交操作仍须当前grant/nonce/原额和真实资源同时可用。
 
 <a id="gov-09-recovery"></a>
 ## GOV-M09：原件恢复、版本与持久决定

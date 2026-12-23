@@ -140,8 +140,8 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn terminal_work_fixture() -> TaskTerminalIndexV2 {
+#[doc(hidden)]
+pub fn terminal_work_fixture() -> TaskTerminalIndexV2 {
     use oasis7_agent_api::game::{GAME_TASK_CLEANUP_DOMAIN_V2, GameTaskRevokeAndCloseV2};
     use serde_json::json;
     let private = "77".repeat(32);

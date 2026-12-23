@@ -14,12 +14,12 @@ use super::capability_authorization::{
 use super::effect::{EffectIntent, EffectReceipt};
 use super::events::{CausedBy, DomainEvent};
 use super::governance::{GovernanceEvent, GovernanceFinalityCertificate};
+use super::industry_records::ProductValidationDeliveryCursor;
 use super::manifest::ManifestUpdate;
 use super::modules::ModuleEvent;
 use super::policy::PolicyDecisionRecord;
+use super::rollback_records::{RollbackEvent, SnapshotMeta};
 use super::rules::{ActionOverrideRecord, RuleDecisionRecord};
-use super::snapshot::{RollbackEvent, SnapshotMeta};
-use super::state::ProductValidationDeliveryCursor;
 use super::types::{WorldEventId, WorldTime};
 
 /// A world event with full metadata.

@@ -75,12 +75,14 @@ impl RotationRecord for BootstrapFinalityKeyRotationRecordV1 {
         self.body().map(|b| b.rotation_id.as_str())
     }
 }
-pub(crate) fn deserialize_bootstrap_finality_key_rotations<'de, D: serde::Deserializer<'de>>(
+#[doc(hidden)]
+pub fn deserialize_bootstrap_finality_key_rotations<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<BTreeMap<String, BootstrapFinalityKeyRotationRecordV1>, D::Error> {
     deserialize_rotation_records(d)
 }
-pub(crate) struct BootstrapFinalityKeyRotationHistoryRef<'a>(
+#[doc(hidden)]
+pub struct BootstrapFinalityKeyRotationHistoryRef<'a>(
     pub &'a BTreeMap<String, BootstrapFinalityKeyRotationRecordV1>,
 );
 impl Serialize for BootstrapFinalityKeyRotationHistoryRef<'_> {
@@ -104,6 +106,3 @@ pub fn bootstrap_finality_registry_digest_v1(
     hash.update(&encoded);
     Ok(hex::encode(hash.finalize()))
 }
-#[cfg(test)]
-#[path = "governance_bootstrap_finality_rotation_tests.rs"]
-mod tests;

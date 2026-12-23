@@ -546,7 +546,7 @@ json_enum!(oasis7_agent_api::world_action::RecipeSubstitutionCommandV1,"RecipeSu
 },
 });
 
-// Source: crates/oasis7_world_state/src/rules.rs :: ResourceDelta
+// Source: crates/oasis7_world_state_records/src/rules.rs :: ResourceDelta
 json_struct!(crate::rules::ResourceDelta, "ResourceDelta", false {
     entries:("entries",std::collections::BTreeMap<oasis7_agent_api::world_action::ResourceKind, i64>,required,required),
 });
@@ -576,7 +576,7 @@ json_struct!(oasis7_agent_api::world_action::RootOperationV1, "RootOperationV1",
     slots:("slots",std::collections::BTreeMap<String, oasis7_agent_api::world_action::IndustrialInputSlotV1>,required,required),
 });
 
-// Source: crates/oasis7_world_state/src/rules.rs :: RuleDecision
+// Source: crates/oasis7_world_state_records/src/rules.rs :: RuleDecision
 json_struct!(crate::rules::RuleDecision, "RuleDecision", false {
     action_id:("action_id",u64,required,required),
     verdict:("verdict",crate::rules::RuleVerdict,required,required),
@@ -585,7 +585,7 @@ json_struct!(crate::rules::RuleDecision, "RuleDecision", false {
     notes:("notes",Vec<String>,default,default),
 });
 
-// Source: crates/oasis7_world_state/src/rules.rs :: RuleVerdict
+// Source: crates/oasis7_world_state_records/src/rules.rs :: RuleVerdict
 json_enum!(crate::rules::RuleVerdict,"RuleVerdict",false,external,"","",{
 "allow"=>Allow,
 "deny"=>Deny,

@@ -37,7 +37,7 @@ Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；产品关系是[默认
 | 对象 | 当前基线与直接来源 | 目标与仍需接线的范围 |
 | --- | --- | --- |
 | 默认安装 | [bootstrap_power.rs](../../../crates/oasis7_runtime/src/world/bootstrap_power.rs) 经治理安装两个 power 和四个 default；`m1.body.core` 不在两个 helper 中 | 七类能力须分别验证；世界级激活不自动证明每个 Agent 的槽位、实例、资源和授权齐备 |
-| 机体 | [AgentBodyState](../../../crates/oasis7_world_state/src/agent_state.rs) 固定默认 standard、7 槽、6 个 module ID 占位、1 空槽；cargo 初始为空 | light/heavy 的配置消费者、槽位与精确模块实例的绑定、完整挂载校验仍须实现；字符串占位不是可交易物品 |
+| 机体 | [AgentBodyState](../../../crates/oasis7_world_state_records/src/agent_state.rs) 固定默认 standard、7 槽、6 个 module ID 占位、1 空槽；cargo 初始为空 | light/heavy 的配置消费者、槽位与精确模块实例的绑定、完整挂载校验仍须实现；字符串占位不是可交易物品 |
 | 扩容 | [body.rs](../../../crates/oasis7_runtime/src/world/body.rs) 修剪输入 item ID，拒绝空 ID、缺件和容量达到 128，成功事件含新容量/层级/槽 ID/Universal 类型 | 当前 `saturating_add` 与 raw event 的兼容行为不证明新目标的全部状态一致性、授权或请求去重；正式来源仍未由本入口解决 |
 | cargo | 同文件 `add_agent_cargo_entity` 直接修改 `cargo_entries`，校验正数量/尺寸，同 ID 合并用饱和加法；[cargo Wasm](../../../crates/oasis7_builtin_wasm_modules/m1_storage_cargo/src/lib.rs) 只记录扩容消费计数、层级与拒绝数 | 无完整 `CargoState` 容量/metadata、源目的事务或存/取/列表消费者；helper 无入账事件，不能作为来源或公开库存写接口 |
 | body core | [body Wasm](../../../crates/oasis7_builtin_wasm_modules/m1_body_core/src/lib.rs) 把 `BodyAction` 改写成属性更新，规则成本为世界 Electricity 10；runtime 校验物理范围/变化幅度 | 属性变更与接口扩容是两条操作；该成本不适用于扩容，属性变化不增加槽位或 cargo 容量 |
@@ -129,7 +129,7 @@ Trace refs: O7-REQ-f2da1c09-dedf-4118-b3ab-bce6828abb75；产品关系是[默认
 
 ### 6.1 机体、实体与配额
 
-PRD 的 `AgentBodyState/ModuleSlot/CargoState/CargoEntry` 继续是目标模型，当前数据形状以 [agent_state.rs](../../../crates/oasis7_world_state/src/agent_state.rs) 为准。§5.2 三组合共同采用目标策略 `adm-capabilities-v1`、状态 schema revision 1；以下数值是为原 ADM-1～ADM-4 选定的有限工程初值，尚未平衡或实测，不是当前部署参数。配置内容包含布局、全部表中常量和算法身份，按 [WASM canonical/hash 合同](../wasm/wasm-interface.md)计算 `H("oasis7/adm-config/v1", config)`；记录真实 world/Agent、配置 hash、精确工件及绑定修订，不填虚构 artifact hash。修改任何常量或算法产生新配置身份，经原治理激活；既有工件继续原行为。
+PRD 的 `AgentBodyState/ModuleSlot/CargoState/CargoEntry` 继续是目标模型，当前数据形状以 [agent_state.rs](../../../crates/oasis7_world_state_records/src/agent_state.rs) 为准。§5.2 三组合共同采用目标策略 `adm-capabilities-v1`、状态 schema revision 1；以下数值是为原 ADM-1～ADM-4 选定的有限工程初值，尚未平衡或实测，不是当前部署参数。配置内容包含布局、全部表中常量和算法身份，按 [WASM canonical/hash 合同](../wasm/wasm-interface.md)计算 `H("oasis7/adm-config/v1", config)`；记录真实 world/Agent、配置 hash、精确工件及绑定修订，不填虚构 artifact hash。修改任何常量或算法产生新配置身份，经原治理激活；既有工件继续原行为。
 
 沿用当前可核常量的是储能上限 12、首次注册 6、普通移动私有电池每向上取整公里 3、世界 Electricity 每公里 1、sensor 范围 10,000,000 cm 和 memory 256 条。cargo 容量、其他限额、辐射分段、热、移动档位和降级阈值是本设计新增初值。所有计算采用精确整数；涉及距离先按本节最大范围短路排除，再以 checked widened integers 计算平方和，不能让坐标差、乘法、序号或累计计数溢出后继续。
 

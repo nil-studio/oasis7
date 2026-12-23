@@ -28,9 +28,6 @@ ORIGINAL_EXECUTABLE_NAMES = frozenset({
     'oasis7_rollback_strict_audit_evidence',
     'oasis7_runtime_module_routing_perf',
     'oasis7_testnet_faucet',
-    'oasis7_viewer_demo',
-    'oasis7_viewer_server',
-    'oasis7_web_launcher',
     'oasis7_world_repair_rebuild',
 })
 
@@ -220,7 +217,6 @@ class Ownership(unittest.TestCase):
             ('oasis7_chain_runtime', 'host.rs', 'resolve_trace_session_id'),
             ('oasis7_chain_runtime', 'host/execution_bridge/driver_observability.rs', 'emit_stderr_or_event'),
             ('oasis7_legacy_viewer_host', 'service_gateway/application.rs', 'resolve_trace_session_id'),
-            ('oasis7_chain_runtime', 'bin/oasis7_viewer_server.rs', 'init_tracing'),
             ('oasis7_legacy_viewer_host', 'web_session.rs', 'emit_stderr_or_event'),
         ):
             source = (ROOT / 'crates' / package / 'src' / relative).read_text()
@@ -228,29 +224,21 @@ class Ownership(unittest.TestCase):
 
     def test_offline_demo_and_web_bridge_do_not_route_through_the_legacy_host(self):
         chain = manifest('oasis7_chain_runtime')
-        bins = {entry['name']: entry for entry in chain['bin']}
-        self.assertFalse(bins['oasis7_viewer_demo'].get('required-features'))
-        self.assertFalse(bins['oasis7_viewer_server'].get('required-features'))
         examples = {entry['name']: entry for entry in chain['example']}
         self.assertFalse(examples['codec_cost'].get('required-features'))
         self.assertNotIn('legacy-viewer-host', chain['features']['default'])
         native = ROOT / 'crates/oasis7_chain_runtime/src'
-        cli = (native / 'bin/oasis7_viewer_demo.rs').read_text()
         demo = (native / 'viewer_demo.rs').read_text()
-        server_cli = (native / 'bin/oasis7_viewer_server.rs').read_text()
         playback = (native / 'viewer_server.rs').read_text()
         example = (native.parent / 'examples/codec_cost/native.rs').read_text()
         example_cli = (native.parent / 'examples/codec_cost/main.rs').read_text()
-        for entrypoint in (cli, server_cli, example_cli):
-            self.assertIn('#[cfg(target_arch = "wasm32")]\nfn main() {', entrypoint)
-            self.assertIn('std::process::exit(64);', entrypoint)
-            self.assertIn('#[cfg(not(target_arch = "wasm32"))]\nfn main() {', entrypoint)
+        self.assertIn('#[cfg(target_arch = "wasm32")]\nfn main() {', example_cli)
+        self.assertIn('std::process::exit(64);', example_cli)
+        self.assertIn('#[cfg(not(target_arch = "wasm32"))]\nfn main() {', example_cli)
         self.assertIn('#[cfg(not(target_arch = "wasm32"))]\nmod native;', example_cli)
-        self.assertNotIn('oasis7_legacy_viewer_host', cli + demo + server_cli + playback + example + example_cli)
-        self.assertIn('oasis7_chain_runtime::viewer_server::', server_cli)
+        self.assertNotIn('oasis7_legacy_viewer_host', demo + playback + example + example_cli)
         self.assertIn('oasis7_runtime_world_host::viewer::', playback)
         self.assertIn('oasis7_runtime_world_host::viewer::native_viewer_codec::', example)
-        self.assertIn('oasis7_chain_runtime::viewer_demo::generate_viewer_demo', cli)
         self.assertIn('WorldKernel', flat_rust_imports(
             demo, 'oasis7_runtime_world_host::simulator_archive::kernel_host'))
         app = (ROOT / 'crates/oasis7_legacy_viewer_host/src/service_gateway/application.rs').read_text()
@@ -960,7 +948,7 @@ class Ownership(unittest.TestCase):
         self.assertNotIn('legacy-server', codec_features)
         self.assertFalse(any(name.startswith('native_') for name in codec_features))
         backend = {'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_runtime_world_host', 'oasis7_simulator',
-                   'oasis7_chain_runtime', 'oasis7_world_state', 'oasis7_world_state_control', 'oasis7_world_incremental', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob',
+                   'oasis7_chain_runtime', 'oasis7_world_state', 'oasis7_world_state_control', 'oasis7_world_state_records', 'oasis7_world_incremental', 'oasis7_world_service', 'oasis7_world_service_orthogonal_blob',
                    'oasis7_world_projection', 'oasis7_node', 'oasis7_node_network', 'oasis7_node_replication', 'oasis7_distfs', 'oasis7_distfs_feedback', 'oasis7_distfs_formal_storage', 'oasis7_distfs_incremental', 'oasis7_distfs_replicated', 'oasis7_consensus', 'oasis7_consensus_membership', 'oasis7_consensus_tendermint', 'oasis7_protected_bft', 'oasis7_protected_bft_legacy'}
         for spec in [codec_manifest, *codec_manifest.get('target', {}).values()]:
             for section in ('dependencies', 'build-dependencies', 'dev-dependencies'):

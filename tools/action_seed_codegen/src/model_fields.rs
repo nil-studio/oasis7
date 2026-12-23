@@ -182,8 +182,8 @@ impl Model {
         } else if let Some(Some(fun)) = a.default.clone() {
             self.graph.verify_function(p, &fun)?;
             let default_source =
-                if p == Path::new("crates/oasis7_world_state/src/events/domain_event.rs") {
-                    Path::new("crates/oasis7_world_state/src/events.rs")
+                if p == Path::new("crates/oasis7_world_state_records/src/events/domain_event.rs") {
+                    Path::new("crates/oasis7_world_state_records/src/events.rs")
                 } else {
                     p
                 };
@@ -218,7 +218,7 @@ impl Model {
                     self.graph.verify_type(default_source, &original, &ty)?;
                     format!("{}::{variant}", self.name(&enum_name)?)
                 }
-                syn::Expr::Call(_) if p == Path::new("crates/oasis7_world_state/src/state/industry_state.rs")
+                syn::Expr::Call(_) if p == Path::new("crates/oasis7_world_state_records/src/industry_records.rs")
                     && [("default_receipt_material_stack", "MaterialStack :: new (String :: new () , 0)"),
                         ("default_receipt_product_validation_decision", "ProductValidationDecision :: rejected (String :: new () , 0 , false , Vec :: new () , Vec :: new ())")]
                         .contains(&(fun.as_str(), e.to_token_stream().to_string().as_str())) => {

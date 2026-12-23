@@ -38,7 +38,7 @@ gameplay 拥有已接受的竞争、损失、时界和恢复政策；区域/tenu
 
 | 固定源码/合同 | 当前真实范围 | 新设计的独立差距 |
 | --- | --- | --- |
-| [WarState](../../../crates/oasis7_world_state/src/gameplay_state.rs)、[宣战入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_gameplay_war.rs) | 检查主体/联盟、强度、已存在战争、资源等；状态记录比分/结果 | 没有本契约的逐资产参加/保护、区域边界或持续控制证明 |
+| [WarState](../../../crates/oasis7_world_state_records/src/gameplay_state.rs)、[宣战入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_gameplay_war.rs) | 检查主体/联盟、强度、已存在战争、资源等；状态记录比分/结果 | 没有本契约的逐资产参加/保护、区域边界或持续控制证明 |
 | [war publication](../../../crates/oasis7_world_state/src/world/alliance_war_publication.rs) | 稀疏准备/安装WarDeclared与WarConcluded，后者应用Electricity/Data/reputation delta | 不是chassis毁损、tenure转移、cargo/安全提取或赛季writer；不能扩展原字段含义 |
 | [旧war baseline](../../game/gameplay/gameplay-war-politics-mvp-baseline.design.md#des-war-politics-001) | 强度1～10，动员E=12+4i、D=8+3i，旧duration=6+2i及原core/M5差别 | 保留兼容/原验证；新可暴露资产与时界不由旧公式推导，不以其quote批准新冲突 |
 | [factory生命周期](../../../crates/oasis7_world_state/src/state/industry_transition/factory_lifecycle.rs)、[material transfer](../../../crates/oasis7_world_state/src/state/industry_transition/material_transfer.rs) | 原durability/维护/回收和材料receipt有局部来源 | 目标需精确损失原因、权利/custody、受保护WIP/第三方与所有实际资产adapter |

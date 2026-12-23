@@ -61,7 +61,7 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5。下述算例是待执�
 
 `epoch_index` 是发行请求入参；E 的安排边界、实际 commit/time、distribution 的 `distributed_epoch=World time` 与治理 `time/epoch_length_ticks` 分别保存。数值恰好相同不使它们成为同一时间坐标；窗口成员资格由原切点及提交位置决定。
 
-本节 stake/node/eco/security 分别是原 [`main_token.rs`](../../../crates/oasis7_world_state/src/main_token.rs) 的 `staking_reward_pool`、`node_service_reward_pool`、`ecosystem_pool`、`security_reserve`，只是表内缩写，不新建 bucket；fee 负例的新增7进入原 `gas_fee_treasury`。
+本节 stake/node/eco/security 分别是原 [`main_token.rs`](../../../crates/oasis7_world_state_records/src/main_token.rs) 的 `staking_reward_pool`、`node_service_reward_pool`、`ecosystem_pool`、`security_reserve`，只是表内缩写，不新建 bucket；fee 负例的新增7进入原 `gas_fee_treasury`。
 
 | 核算项 | C0→C1 的独立结果 |
 | --- | --- |
@@ -187,7 +187,7 @@ Trace refs: O7-REQ-65c69f9e-3752-4b41-b2de-ed99092994e5。下述算例是待执�
 <a id="economic-audit-09"></a>
 ### EA-09：全部资源、writer 与持有类别
 
-固定 source/tree/artifact/config、World/genesis/branch、C0/Cn、schema/adapter/算法 revision、当前读权和有限预算。先由独立审阅者沿 [WorldState](../../../crates/oasis7_world_state/src/state.rs)、[DomainEvent](../../../crates/oasis7_world_state/src/events/domain_event.rs)、[WorldEventBody](../../../crates/oasis7_world_state/src/world_event.rs)及真实 command/publication/自动阶段列出该候选所有可写来源，与被测映射逐项比较；不从被测报告输出反推期望全集。
+固定 source/tree/artifact/config、World/genesis/branch、C0/Cn、schema/adapter/算法 revision、当前读权和有限预算。先由独立审阅者沿 [WorldState](../../../crates/oasis7_world_state/src/state.rs)、[DomainEvent](../../../crates/oasis7_world_state_records/src/events/domain_event.rs)、[WorldEventBody](../../../crates/oasis7_world_state_records/src/world_event.rs)及真实 command/publication/自动阶段列出该候选所有可写来源，与被测映射逐项比较；不从被测报告输出反推期望全集。
 
 至少覆盖 Electricity/Data、四类物料账本及实体来源、生产/建造/运输/合同、全部实际 OC 持有类别、积分/奖励/Power reserve/bridge、module/机体/能力、治理/组织/授权变化。逐 family 取合法形成、消费、转移/重分类、失败或无效果，以及原支持的恢复例；某类本世界未启用时，验证同根配置、成员及无事件证明，不能只从正常脚本未调用它推断为零。当前无法合法产生/读取的来源明确 blocked，组件可注入例不得计入正式正常覆盖。
 
