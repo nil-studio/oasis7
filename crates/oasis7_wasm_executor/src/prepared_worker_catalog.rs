@@ -4,6 +4,9 @@
 use super::*;
 use std::{cell::RefCell, collections::BTreeMap};
 
+#[path = "prepared_worker_reference.rs"]
+pub mod reference;
+
 const FLAG: &str = "OASIS7_BENCH_CATALOG_ARM";
 const ROOT: Option<&str> = option_env!("OASIS7_BENCH_CATALOG_ROOT");
 const PINS: Option<&str> = option_env!("OASIS7_BENCH_CATALOG_PINS");
@@ -17,6 +20,8 @@ enum Arm {
     Discover,
     Cold,
     Prepared,
+    Full,
+    Reference,
     Missing,
 }
 
@@ -30,6 +35,8 @@ pub(super) fn configure() {
     let arm = match std::env::var(FLAG).as_deref() {
         Ok("jit") => Arm::Cold,
         Ok("aot") => Arm::Prepared,
+        Ok("full") => Arm::Full,
+        Ok("reference") => Arm::Reference,
         Err(std::env::VarError::NotPresent) if PINS.is_none() => Arm::Disabled,
         _ => Arm::Missing,
     };
@@ -72,6 +79,12 @@ pub(crate) fn dispatch(command: &mut Command, r: &ModuleCallRequest, output: u64
         Arm::Prepared => {
             command.env(FLAG, "aot");
         }
+        Arm::Full => {
+            command.env(FLAG, "full");
+        }
+        Arm::Reference => {
+            command.env(FLAG, "reference");
+        }
         Arm::Discover => {
             SOURCES.with_borrow_mut(|sources| {
                 let index = selector(r, output);
@@ -111,14 +124,30 @@ pub fn finish_discovery(dir: &Path) -> Result<(), &'static str> {
     }
     let mut total = 0;
     let mut pins = Vec::new();
+    let save_sources = std::env::var("OASIS7_BENCH_SAVE_SOURCES").as_deref() == Ok("true");
     for (slot, (index, (r, output))) in sources.into_iter().enumerate() {
         let start = Instant::now();
         let prepared = PreparedWorkerModuleV1::prepare(&r, output, &SCOPE, || false)
             .map_err(|_| "catalog preparation")?;
         let ns = start.elapsed().as_nanos();
         total += prepared.image_bytes();
+        if save_sources {
+            total += r.wasm_bytes.len();
+        }
         if total > MAX_TOTAL {
             return Err("catalog image limit");
+        }
+        if save_sources {
+            let mut source = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o400)
+                .open(dir.join(format!("{slot}.source")))
+                .map_err(|_| "create source slot")?;
+            source
+                .write_all(&r.wasm_bytes)
+                .map_err(|_| "write source slot")?;
+            source.sync_all().map_err(|_| "sync source slot")?;
         }
         let pin = sha256_hex(&prepared.image);
         let mut file = OpenOptions::new()
@@ -175,6 +204,15 @@ pub fn verify() -> Result<(), &'static str> {
     Ok(())
 }
 
+fn binding(r: &ModuleCallRequest, output: u64) -> Result<(usize, &'static str), &'static str> {
+    let index = selector(r, output);
+    entries(PINS.ok_or("missing catalog pins")?)?
+        .into_iter()
+        .enumerate()
+        .find_map(|(slot, (key, pin))| (key == index).then_some((slot, pin)))
+        .ok_or("unmatched catalog binding")
+}
+
 pub(super) fn load(
     r: &ModuleCallRequest,
     output: u64,
@@ -182,15 +220,10 @@ pub(super) fn load(
     match ARM.get() {
         Arm::Disabled | Arm::Cold => return Ok(None),
         Arm::Missing | Arm::Discover => return Err("catalog arm not selected"),
-        Arm::Prepared => {}
+        Arm::Prepared | Arm::Full | Arm::Reference => {}
     }
     let start = Instant::now();
-    let index = selector(r, output);
-    let (slot, (_, pin)) = entries(PINS.ok_or("missing catalog pins")?)?
-        .into_iter()
-        .enumerate()
-        .find(|(_, (k, _))| *k == index)
-        .ok_or("unmatched catalog binding")?;
+    let (slot, pin) = binding(r, output)?;
     let result = image(slot, pin)?
         .fresh_executor(r, output, &SCOPE, || false)
         .map_err(|_| "incompatible catalog binding")?;

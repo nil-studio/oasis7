@@ -482,6 +482,10 @@ pub(super) struct WearProgress {
 #[derive(Debug, Clone, serde::Serialize)]
 pub(super) struct WorkerTick {
     #[cfg(all(feature = "wasmtime", target_os = "linux"))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transport:
+        Option<oasis7_wasm_executor::prepared_worker::benchmark::catalog::reference::Transport>,
+    #[cfg(all(feature = "wasmtime", target_os = "linux"))]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     serial_stages: Vec<oasis7_wasm_executor::worker_bench::SerialStages>,
     #[cfg(all(
@@ -506,6 +510,9 @@ pub(super) struct WorkerTrace {
 
 impl WorkerTrace {
     pub(super) fn new(count: u64) -> Self {
+        // Discard startup and cold samples before observing steady ticks.
+        #[cfg(all(feature = "wasmtime", target_os = "linux"))]
+        let _ = oasis7_wasm_executor::prepared_worker::benchmark::catalog::reference::take();
         Self {
             previous: BoundedWorkerObservationSnapshotV1::default(),
             ticks: Vec::with_capacity(count as usize),
@@ -516,6 +523,8 @@ impl WorkerTrace {
         let d = snapshot.saturating_delta_since(&self.previous);
         self.previous = snapshot;
         self.ticks.push(WorkerTick {
+            #[cfg(all(feature = "wasmtime", target_os = "linux"))]
+            transport: oasis7_wasm_executor::prepared_worker::benchmark::catalog::reference::take(),
             #[cfg(all(feature = "wasmtime", target_os = "linux"))]
             serial_stages: oasis7_wasm_executor::worker_bench::take(),
             #[cfg(all(

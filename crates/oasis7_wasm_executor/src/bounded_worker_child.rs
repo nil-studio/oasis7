@@ -200,7 +200,7 @@ fn linux_main<V: NativeEnvironmentVerifierV1>(verifier: &mut V) -> Result<(), &'
     if mode.as_deref() == Some("usage-v1") {
         #[cfg(feature = "wasmtime")]
         {
-            return super::usage_transport::child_unbound_usage(&bytes, output_max);
+            return super::usage_transport::child_unbound_usage(&bytes, request_max, output_max);
         }
         #[cfg(not(feature = "wasmtime"))]
         {
