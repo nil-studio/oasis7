@@ -248,11 +248,11 @@ class Ownership(unittest.TestCase):
         self.assertIn('#[cfg(not(target_arch = "wasm32"))]\nmod native;', example_cli)
         self.assertNotIn('oasis7_legacy_viewer_host', cli + demo + server_cli + playback + example + example_cli)
         self.assertIn('oasis7_chain_runtime::viewer_server::', server_cli)
-        self.assertIn('oasis7_runtime_host::viewer::', playback)
-        self.assertIn('oasis7_runtime_host::viewer::native_viewer_codec::', example)
+        self.assertIn('oasis7_runtime_world_host::viewer::', playback)
+        self.assertIn('oasis7_runtime_world_host::viewer::native_viewer_codec::', example)
         self.assertIn('oasis7_chain_runtime::viewer_demo::generate_viewer_demo', cli)
         self.assertIn('WorldKernel', flat_rust_imports(
-            demo, 'oasis7_runtime_host::simulator_archive::kernel_host'))
+            demo, 'oasis7_runtime_world_host::simulator_archive::kernel_host'))
         app = (native / 'bin/oasis7_local_server/application.rs').read_text()
         self.assertEqual({'ViewerWebBridge', 'ViewerWebBridgeConfig'},
                          flat_rust_imports(app, 'oasis7_legacy_viewer_host::viewer_web_bridge'))
@@ -307,8 +307,8 @@ class Ownership(unittest.TestCase):
                           or relative.endswith('canonical_chat_fixture.rs') else 'GeoPos {',
                           source, relative)
         example = (ROOT / 'crates/oasis7_chain_runtime/examples/codec_cost/native.rs').read_text()
-        self.assertIn('use oasis7_runtime_host::simulator_archive::archive::WorldEvent;', example)
-        self.assertIn('use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;', example)
+        self.assertIn('use oasis7_runtime_world_host::simulator_archive::archive::WorldEvent;', example)
+        self.assertIn('use oasis7_runtime_world_host::simulator_archive::kernel_host::WorldKernel;', example)
         self.assertNotIn('oasis7::simulator', example)
         self.assertIn('use oasis7_simulator::{Agent, GeoPos, RejectReason, WorldEventKind};', example)
         # The composite old archive WorldKernel/WorldSnapshot is intentionally
@@ -507,7 +507,7 @@ class Ownership(unittest.TestCase):
             for owner in ('oasis7_runtime::', 'oasis7_runtime_host::', 'oasis7_runtime_world_host::', 'oasis7_simulator::'):
                 self.assertNotIn(owner, production)
         self.assertIn('use crate::simulator_archive::persist::WorldSnapshot;', native)
-        self.assertIn('use oasis7_runtime_host::simulator_archive::persist::{WorldJournal, WorldSnapshot};', server)
+        self.assertIn('use oasis7_runtime_world_host::simulator_archive::persist::{WorldJournal, WorldSnapshot};', server)
         self.assertNotIn('oasis7_viewer_codec', manifest('oasis7_chain_runtime')['dependencies'])
         self.assertNotIn('oasis7_viewer_codec', manifest('oasis7_legacy_viewer_host')['dependencies'])
         self.assertNotIn('dep:oasis7_viewer_codec', manifest('oasis7_chain_runtime')['features']['legacy-viewer-host'])
@@ -625,7 +625,7 @@ class Ownership(unittest.TestCase):
         source = (root / 'execution_bridge/tests/simulator_driver.rs').read_text()
         self.assertIn('fn chain_native_composite_archive_has_one_type_identity_and_original_json_wire()', source)
         mirror = (root / 'execution_bridge/simulator_mirror.rs').read_text()
-        self.assertIn('use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;', mirror)
+        self.assertIn('use oasis7_runtime_world_host::simulator_archive::kernel_host::WorldKernel;', mirror)
 
     def test_agent_memory_original_store_and_real_llm_consumers_share_native_l2_owner(self):
         """No legacy memory algorithm, shadow representation or host-owned duplicate."""
@@ -678,7 +678,7 @@ class Ownership(unittest.TestCase):
         """
         root = ROOT / 'crates/oasis7_chain_runtime/src/host'
         legacy_import = 'use oasis7::world_service::gameplay;'
-        native_import = 'use oasis7_runtime_host::gameplay_service as gameplay;'
+        native_import = 'use oasis7_runtime_world_host::gameplay_service as gameplay;'
         accepted_owners = set()
         for relative in ('world_service_api.rs', 'execution_bridge/world_service_execution.rs'):
             source = (root / relative).read_text()
@@ -731,7 +731,7 @@ class Ownership(unittest.TestCase):
                 / 'execution_bridge/tests/qa_conformance/legacy_nonce.rs'
             ).read_text()
             self.assertIn(
-                'oasis7_runtime_host::gameplay_service::authenticated_action',
+                'oasis7_runtime_world_host::gameplay_service::authenticated_action',
                 nonce,
             )
 
@@ -763,7 +763,7 @@ class Ownership(unittest.TestCase):
             self.assertNotIn('oasis7::runtime_host::ordinary_starter::', source, relative)
             self.assertIn('oasis7_world_service::ordinary_starter::', source, relative)
         gameplay_test = (chain / 'execution_bridge/tests/world_service.rs').read_text()
-        self.assertIn('use oasis7_runtime_host::gameplay_service as gameplay;', gameplay_test)
+        self.assertIn('use oasis7_runtime_world_host::gameplay_service as gameplay;', gameplay_test)
         self.assertNotIn('use oasis7_world_service::gameplay;', gameplay_test)
         self.assertIn('gameplay::authenticated_action_with_origin(&world,', gameplay_test)
         for relative in ('canonical_chat_fixture.rs',):
@@ -808,8 +808,9 @@ class Ownership(unittest.TestCase):
         runtime_edge = {'path': '../oasis7_runtime', 'default-features': False}
         self.assertEqual(chain['dependencies']['oasis7_runtime'], runtime_edge)
         self.assertEqual(host['target'][native_target]['dependencies']['oasis7_runtime'], runtime_edge)
-        self.assertEqual(chain['target'][native_target]['dependencies']['oasis7_runtime_host'],
-                         {'path': '../oasis7_runtime_host'})
+        self.assertEqual(chain['target'][native_target]['dependencies']['oasis7_runtime_world_host'],
+                         {'path': '../oasis7_runtime_world_host'})
+        self.assertNotIn('oasis7_runtime_host', chain['target'][native_target]['dependencies'])
         self.assertNotIn('test_tier_required', features)
         self.assertNotIn('oasis7_chain_runtime', cli['dev-dependencies'])
         self.assertEqual(cli_unix_dev['oasis7_legacy_viewer_host'],
@@ -837,7 +838,7 @@ class Ownership(unittest.TestCase):
             self.assertNotIn(f'oasis7_runtime/{feature}', native[feature])
             if feature != 'wasmtime':
                 self.assertIn(f'oasis7_simulator/{feature}', native[feature])
-                self.assertIn(f'oasis7_runtime_host/{feature}', native[feature])
+                self.assertNotIn(f'oasis7_runtime_host/{feature}', native[feature])
             self.assertNotIn(f'oasis7_runtime/{feature}', features.get(feature, []))
         chain_native = chain['target'][native_target]['dependencies']
         self.assertEqual(chain_native['oasis7_wasm_executor'],
@@ -1225,13 +1226,14 @@ class Ownership(unittest.TestCase):
                 self.assertNotIn('crate::runtime_host::world::', rust_source, str(rust))
                 self.assertNotIn('oasis7::runtime_host::install_runtime_capabilities', rust_source, str(rust))
                 self.assertNotIn('crate::runtime_host::install_runtime_capabilities', rust_source, str(rust))
-        for package, expected_host in (('oasis7_chain_runtime', 'oasis7_runtime_host'), ('oasis7_ops_tools', 'oasis7_runtime_world_host'), ('oasis7_provider_tools', 'oasis7_runtime_host')):
+        for package, expected_host in (('oasis7_chain_runtime', 'oasis7_runtime_world_host'), ('oasis7_ops_tools', 'oasis7_runtime_world_host'), ('oasis7_provider_tools', 'oasis7_runtime_host')):
             spec = manifest(package)
             deps = dict(spec.get('dependencies', {}))
             for target in spec.get('target', {}).values():
                 deps.update(target.get('dependencies', {}))
             self.assertIn(expected_host, deps, package)
         self.assertNotIn('oasis7_runtime_host', manifest('oasis7_ops_tools')['dependencies'])
+        self.assertNotIn('oasis7_runtime_host', manifest('oasis7_chain_runtime')['dependencies'])
 
         # The L4 bootstrap closure is enforced under this original, stable
         # architecture test identity; the trusted governance baseline disallows
