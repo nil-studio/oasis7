@@ -286,3 +286,6 @@ fn check_formal_task() {
     );
     stop_test_node(&service.runtime);
 }
+
+#[path = "formal_live_owner_goal_tests.rs"]
+mod goal_tests;

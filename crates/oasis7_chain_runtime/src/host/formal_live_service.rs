@@ -391,6 +391,7 @@ pub(crate) struct FormalLiveService {
     trust: oasis7_world_service::client::FormalReadTrustConfigV1,
     history: Arc<dyn FormalLiveHistoryResolver>,
     full_sync_material_cache: Mutex<FullSyncMaterialCache>,
+    owner_goals: Option<Arc<oasis7_world_service::private_goal_store::PrivateGoalStore>>,
     state: FormalLiveState,
     admission_gate: Arc<Mutex<()>>,
     full_sync_read_gate: Option<Arc<full_sync_read_gate::FullSyncV3ReadGate>>,
@@ -428,6 +429,7 @@ impl FormalLiveService {
             admission_gate,
             full_sync_read_gate: None,
             original_pending: None,
+            owner_goals: None,
         }
     }
 
@@ -518,6 +520,9 @@ impl FormalLiveService {
             ("POST", participant::FORMAL_PARTICIPANT_PATH) => self.handle_participant(body),
             ("POST", issuer::PIN_PATH | issuer::SEAL_PATH | issuer::QUALIFY_PATH) => {
                 self.handle_participant_issuer(path, body)
+            }
+            ("POST", participant_owner::OWNER_GOAL_PREPARE_PATH) => {
+                self.handle_owner_goal_prepare(body)
             }
             ("POST", participant_owner::OWNER_SUBMIT_PATH) => self.handle_owner_submit(body),
             ("POST", SUBMIT_PATH) => self.handle_submit(body),
@@ -932,24 +937,6 @@ impl FormalLiveService {
             .validate(request)
             .map_err(|error| FormalReadError::Internal(error.to_string()))?;
         Ok((response, service.into_publication()))
-    }
-
-    fn handle_submit(&self, body: &[u8]) -> HttpReply {
-        let request: SubmitIntentRequest<WorldServicePayloadV1> = match parse_strict(body) {
-            Ok(request) => request,
-            Err(error) => {
-                return raw_error(SUBMIT_PATH, body, "invalid_request", &error, &self.signer);
-            }
-        };
-        let digest = authority::request_digest(SUBMIT_PATH, &request);
-        match self.submit(request, body, None) {
-            Ok(response) => {
-                signed_reply_with_digest(200, SUBMIT_PATH, digest, &response, &self.signer)
-            }
-            Err((status, code, message)) => {
-                signed_error_with_digest(status, SUBMIT_PATH, digest, code, &message, &self.signer)
-            }
-        }
     }
 
     fn submit(

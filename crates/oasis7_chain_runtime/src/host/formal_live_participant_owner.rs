@@ -13,6 +13,9 @@ use oasis7_client_api::world_service::{
 };
 use oasis7_runtime::service_admission::participant::{account_key, validate_admission};
 
+#[path = "formal_live_owner_goal.rs"]
+mod goal;
+pub(super) use goal::OWNER_GOAL_PREPARE_PATH;
 #[path = "formal_live_owner_submit.rs"]
 mod submit;
 pub(super) use submit::OWNER_SUBMIT_PATH;
