@@ -17,9 +17,9 @@ Trace refs: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae, O7-REQ-f3f198ce-2afd-44
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
 | [配对 PRD][r1] | 保留 legacy_core 稳定 import/export 与初始化合同，主要实现按职责下沉；AC-1 保持部分完成。 | [本地条款][r2] | 同表首 `WBT-OWN` | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-| [配对 PRD][r3] | canonical HTML/claim fixture 生成 dist compat；构建输出 `dist/viewer.js` 为唯一 canonical bundle，源码目录不跟踪生成 `viewer.js`，finalize 单写入。 | [本地条款][r4] | 同表首 `WBT-OWN` | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-| [配对 PRD][r5] | copy 使用源码 canonical HTML 与构建输出 `dist/viewer.js` 及生成的 dist aliases，不能从 compat 反写 canonical 或向源码根目录回写 bundle。 | [本地条款][r6] | 同表首 `WBT-OWN` | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
-| [配对 PRD][r5] | freshness 校验手写源码输入与构建输出 `dist/viewer.js`；stale rebuild 后保留 compat 和 runtime 路径，失败显式报告。 | [本地条款][r7] | 同表首 `WBT-OWN` | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
+| [配对 PRD][r3] | 构建输出 `dist/viewer.js` 为唯一 canonical bundle，源码目录不跟踪生成 `viewer.js`；finalize 单写入 canonical 产物并擦除已退役 `software_safe*` 别名。 | [本地条款][r4] | 同表首 `WBT-OWN` | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
+| [配对 PRD][r5] | copy 仅使用源码 canonical HTML 与构建输出 `dist/viewer.js` 产出 canonical dist 并擦除陈旧 `software_safe*` 别名，不向源码根目录回写 bundle。 | [本地条款][r6] | 同表首 `WBT-OWN` | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
+| [配对 PRD][r5] | freshness 校验手写源码输入与构建输出 `dist/viewer.js`；stale rebuild 后保留 canonical 与 runtime 路径并拒绝陈旧 `software_safe*` 别名，失败显式报告。 | [本地条款][r7] | 同表首 `WBT-OWN` | 产品 N/A；reason: 此工程机制本身不新增玩家义务；scope: 本行源码结构或生成资产维护合同，不免除另有产品合同的 UI、模式与体验验收。 |
 
 ## 1. 目标与边界
 
@@ -85,9 +85,9 @@ Trace refs: O7-REQ-25030f5c-c246-4b72-b637-de9dc6b520ae, O7-REQ-f3f198ce-2afd-44
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source or ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
 | [配对 PRD][r1] | [本地条款][r2] | 保留 legacy_core 稳定 import/export 与初始化合同，主要实现按职责下沉；AC-1 保持部分完成。 | [S6 验证选择](../../../testing-manual.md#testing-s6-qa-receiver)；人工对照导出/调用者与职责边界，按受影响模块选择 test:ui；alias fixture 不证明 facade 已完成。 | 同表首 `WBT-EV` | 同表首 `WBT-GAP` |
-| [配对 PRD][r3] | [本地条款][r4] | canonical HTML/claim fixture 生成 dist compat；构建输出 `dist/viewer.js` 为唯一 canonical bundle，源码目录不跟踪生成 `viewer.js`，finalize 单写入。 | 运行 [alias fixture](../../../crates/oasis7_viewer/scripts/viewer-compat-aliases.test.mjs)：HTML 字节相等、JS import、claim route/字段与源码根目录无生成副本。 | 同表首 `WBT-EV` | 同表首 `WBT-GAP` |
-| [配对 PRD][r5] | [本地条款][r6] | copy 使用源码 canonical HTML 与构建输出 `dist/viewer.js` 及生成的 dist aliases，不能从 compat 反写 canonical 或向源码根目录回写 bundle。 | 运行 [copy fixture](../../../scripts/tests/copy-viewer-web-dist.test.sh)，分别核对源码与 dist 输入及复制结果。 | 同表首 `WBT-EV` | 同表首 `WBT-GAP` |
-| [配对 PRD][r5] | [本地条款][r7] | freshness 校验手写源码输入与构建输出 `dist/viewer.js`；stale rebuild 后保留 compat 和 runtime 路径，失败显式报告。 | 运行 [freshness fixture](../../../scripts/agent-browser-viewer-dist-freshness-test.sh)：stub npm rebuild、缺 bridge 重建、失败负例及输出 manifest；不是实际 Vite/WASM 构建。 | 同表首 `WBT-EV` | 同表首 `WBT-GAP` |
+| [配对 PRD][r3] | [本地条款][r4] | 构建输出 `dist/viewer.js` 为唯一 canonical bundle，源码目录不跟踪生成 `viewer.js`；finalize 单写入 canonical 产物并擦除已退役 `software_safe*` 别名。 | 运行 [alias fixture](../../../crates/oasis7_viewer/scripts/viewer-compat-aliases.test.mjs)：校验 canonical 产物保留、旧 `software_safe*`（含 `.gz`/`.br`）清理及源码根目录无生成副本。 | 同表首 `WBT-EV` | 同表首 `WBT-GAP` |
+| [配对 PRD][r5] | [本地条款][r6] | copy 仅使用源码 canonical HTML 与构建输出 `dist/viewer.js` 产出 canonical dist 并擦除陈旧 `software_safe*` 别名，不向源码根目录回写 bundle。 | 运行 [copy fixture](../../../scripts/tests/copy-viewer-web-dist.test.sh)，核对 canonical 复制产物与旧别名拒绝。 | 同表首 `WBT-EV` | 同表首 `WBT-GAP` |
+| [配对 PRD][r5] | [本地条款][r7] | freshness 校验手写源码输入与构建输出 `dist/viewer.js`；stale rebuild 后保留 canonical 与 runtime 路径并拒绝陈旧 `software_safe*` 别名，失败显式报告。 | 运行 [freshness fixture](../../../scripts/agent-browser-viewer-dist-freshness-test.sh)：stub npm rebuild、缺 bridge 重建、旧别名缺席、失败负例及输出 manifest。 | 同表首 `WBT-EV` | 同表首 `WBT-GAP` |
 
 [r1]: viewer-web-build-truth.prd.md#41-legacy-core-split-boundary
 [r2]: viewer-web-build-truth.design.md#模块拆分

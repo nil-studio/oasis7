@@ -53,10 +53,8 @@ expect_cmp() {
 expect_cmp "$viewer_root/dist/browser-game-client/oasis7_browser_game_client.js" "$dist_dir/browser-game-client/oasis7_browser_game_client.js"
 expect_cmp "$viewer_root/dist/browser-game-client/oasis7_browser_game_client_bg.wasm" "$dist_dir/browser-game-client/oasis7_browser_game_client_bg.wasm"
 expect_cmp "$viewer_root/dist/viewer.js" "$dist_dir/viewer.js"
-expect_cmp "$viewer_root/dist/software_safe.js" "$dist_dir/software_safe.js"
 expect_cmp "$viewer_root/viewer.html" "$dist_dir/index.html"
 expect_cmp "$viewer_root/viewer.html" "$dist_dir/viewer.html"
-expect_cmp "$viewer_root/dist/software_safe.html" "$dist_dir/software_safe.html"
 expect_cmp "$viewer_root/viewer_base.css" "$dist_dir/viewer_base.css"
 expect_cmp "$viewer_root/viewer_base_tokens.css" "$dist_dir/viewer_base_tokens.css"
 expect_cmp "$viewer_root/viewer_base_layout.css" "$dist_dir/viewer_base_layout.css"
@@ -65,7 +63,12 @@ expect_cmp "$viewer_root/viewer_terminal_shell.css" "$dist_dir/viewer_terminal_s
 expect_cmp "$viewer_root/viewer_terminal_shell_base.css" "$dist_dir/viewer_terminal_shell_base.css"
 expect_cmp "$viewer_root/viewer_terminal_shell_panels.css" "$dist_dir/viewer_terminal_shell_panels.css"
 expect_cmp "$viewer_root/viewer_first_agent_claim_evidence.html" "$dist_dir/viewer_first_agent_claim_evidence.html"
-expect_cmp "$viewer_root/dist/software_safe_first_agent_claim_evidence.html" "$dist_dir/software_safe_first_agent_claim_evidence.html"
+for retired in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+  [[ ! -e "$dist_dir/$retired" && ! -L "$dist_dir/$retired" ]] || {
+    echo "retired compatibility alias unexpectedly emitted into dist: $retired" >&2
+    exit 1
+  }
+done
 if [[ -e "$viewer_root/software_safe.html" || -e "$viewer_root/software_safe.js" \
   || -e "$viewer_root/software_safe_first_agent_claim_evidence.html" ]]; then
   echo "generated compatibility aliases must not be required in the viewer source root" >&2
@@ -417,9 +420,9 @@ cp -R "$viewer_root" "$scoped_repo/crates/oasis7_viewer"
 expect_cmp "$scoped_repo/crates/oasis7_viewer/viewer_base.css" "$scoped_repo/output/scoped-dist/viewer_base.css"
 expect_cmp "$scoped_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm" \
   "$scoped_repo/output/scoped-dist/browser-game-client/oasis7_browser_game_client_bg.wasm"
-viewer_web_dist_check_freshness "$scoped_repo" "$scoped_repo/output/scoped-dist" >/dev/null
+viewer_web_dist_check_freshness "$scoped_repo" "$scoped_repo/output/scoped-dist" --canonical-only >/dev/null
 printf '// size drift\n' > "$scoped_repo/output/scoped-dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen.js"
-if viewer_web_dist_check_freshness "$scoped_repo" "$scoped_repo/output/scoped-dist" >/dev/null 2>&1; then
+if viewer_web_dist_check_freshness "$scoped_repo" "$scoped_repo/output/scoped-dist" --canonical-only >/dev/null 2>&1; then
   echo 'viewer_web_dist_check_freshness must reject distFiles byte-size drift' >&2
   exit 1
 fi
@@ -548,14 +551,14 @@ if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical
   exit 1
 fi
 rm "$canonical_only_dir/software_safe.js.br"
+printf 'stale default alias\n' > "$canonical_only_dir/software_safe.html"
 "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --viewer-root "$viewer_root" \
   --dist-dir "$canonical_only_dir" --optional-payload-dir "$optional_payload_dir"
-expect_cmp "$viewer_root/dist/software_safe.html" "$canonical_only_dir/software_safe.html"
-viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null
+[[ ! -e "$canonical_only_dir/software_safe.html" ]]
+viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null
 
-# The production build wrapper must forward the opt-in mode into the already
-# tested copy contract without changing the default compatibility build.
-# Exercise the fast/fresh branch with a scoped stub, not an expensive WASM build.
+# The production build wrapper now defaults to canonical-only while still
+# rejecting duplicate --canonical-only flags during workflow transition.
 wrapper_root="$TMPDIR/viewer-wrapper-fixture"
 mkdir -p "$wrapper_root/scripts" \
   "$wrapper_root/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2"
@@ -564,7 +567,6 @@ cat > "$wrapper_root/scripts/viewer-web-dist-contract.sh" <<'SH'
 viewer_web_dist_check_freshness() {
   printf '%s\n' "${3:-compat}" >> "$FRESHNESS_MODE_LOG"
   case "${FAKE_FRESHNESS_MODE:-}" in
-    compat) [[ $# == 2 ]] ;;
     canonical) [[ $# == 3 && "$3" == --canonical-only ]] ;;
     none) return 1 ;;
     *) return 2 ;;
@@ -577,12 +579,10 @@ printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "$COPY_ARGS_LOG"\n' \
 chmod +x "$wrapper_root/scripts/copy-viewer-web-dist.sh"
 : > "$wrapper_root/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm"
 OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 \
-FAKE_FRESHNESS_MODE=compat FRESHNESS_MODE_LOG="$TMPDIR/default-freshness-modes" \
+FAKE_FRESHNESS_MODE=canonical FRESHNESS_MODE_LOG="$TMPDIR/default-freshness-modes" \
 COPY_ARGS_LOG="$TMPDIR/default-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" >/dev/null
-diff -u <(printf 'compat\n') "$TMPDIR/default-freshness-modes"
-if grep -Fxq -- '--canonical-only' "$TMPDIR/default-copy-args"; then
-  echo 'default Viewer wrapper unexpectedly switched to canonical-only' >&2; exit 1
-fi
+diff -u <(printf '%s\n' --canonical-only) "$TMPDIR/default-freshness-modes"
+grep -Fxq -- '--canonical-only' "$TMPDIR/default-copy-args"
 OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 \
 FAKE_FRESHNESS_MODE=canonical FRESHNESS_MODE_LOG="$TMPDIR/canonical-freshness-modes" \
 COPY_ARGS_LOG="$TMPDIR/canonical-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" \
@@ -591,23 +591,6 @@ diff -u <(printf '%s\n' --canonical-only) "$TMPDIR/canonical-freshness-modes"
 grep -Fxq -- '--canonical-only' "$TMPDIR/canonical-copy-args"
 grep -Fxq -- '--optional-payload-dir' "$TMPDIR/canonical-copy-args"
 grep -Fxq -- "$TMPDIR/optional" "$TMPDIR/canonical-copy-args"
-# A fresh legacy source is valid input to a canonical-only consumer. It strips
-# aliases and rewrites the manifest, without recomputing the WASM build.
-OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 \
-FAKE_FRESHNESS_MODE=compat FRESHNESS_MODE_LOG="$TMPDIR/compat-to-canonical-modes" \
-COPY_ARGS_LOG="$TMPDIR/compat-to-canonical-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" \
-  --canonical-only >/dev/null
-diff -u <(printf '%s\n' --canonical-only compat) "$TMPDIR/compat-to-canonical-modes"
-grep -Fxq -- '--canonical-only' "$TMPDIR/compat-to-canonical-copy-args"
-# Default compat must never silently reuse canonical-only output.
-if OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 \
-  FAKE_FRESHNESS_MODE=canonical FRESHNESS_MODE_LOG="$TMPDIR/canonical-to-compat-modes" \
-  COPY_ARGS_LOG="$TMPDIR/canonical-to-compat-copy-args" \
-  "$wrapper_root/scripts/build-viewer-software-safe.sh" >/dev/null 2>&1; then
-  echo 'default wrapper incorrectly reused a canonical-only dist' >&2; exit 1
-fi
-diff -u <(printf 'compat\n') "$TMPDIR/canonical-to-compat-modes"
-[[ ! -e "$TMPDIR/canonical-to-compat-copy-args" ]]
 if OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/duplicate-copy-args" \
   "$wrapper_root/scripts/build-viewer-software-safe.sh" --canonical-only --canonical-only \
   >/dev/null 2>&1; then
@@ -631,19 +614,17 @@ SH
 chmod +x "$wrapper_root/scripts/ensure-wasm-bindgen-cli.sh" "$wrapper_root/bin/npm"
 for mode in default canonical; do
   args=()
-  build_script=build:software-safe
   if [[ "$mode" == canonical ]]; then
     args+=(--canonical-only)
-    build_script=build:viewer:canonical-only
   fi
   PATH="$wrapper_root/bin:$PATH" OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=1 \
     OASIS7_VIEWER_OPTIONAL_PAYLOAD_DIR= FAKE_FRESHNESS_MODE=none \
     NPM_ARGS_LOG="$TMPDIR/$mode-build-npm" BINDGEN_LOG="$TMPDIR/$mode-build-bindgen" \
     COPY_ARGS_LOG="$TMPDIR/$mode-build-copy" \
     "$wrapper_root/scripts/build-viewer-software-safe.sh" "${args[@]}" >/dev/null
-  diff -u <(printf '%s\n' --prefix crates/oasis7_viewer run "$build_script") "$TMPDIR/$mode-build-npm"
+  diff -u <(printf '%s\n' --prefix crates/oasis7_viewer run build:viewer:canonical-only) "$TMPDIR/$mode-build-npm"
   diff -u <(printf '/fixture/wasm-bindgen\n') "$TMPDIR/$mode-build-bindgen"
-  diff -u <(printf '%s\n' --dist-dir "$wrapper_root/crates/oasis7_viewer/dist" "${args[@]}") "$TMPDIR/$mode-build-copy"
+  diff -u <(printf '%s\n' --dist-dir "$wrapper_root/crates/oasis7_viewer/dist" --canonical-only) "$TMPDIR/$mode-build-copy"
 done
 if PATH="$wrapper_root/bin:$PATH" OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=1 \
   FAIL_BUILD=1 NPM_ARGS_LOG="$TMPDIR/failed-build-npm" BINDGEN_LOG="$TMPDIR/failed-build-bindgen" \

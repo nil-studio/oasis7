@@ -25,9 +25,9 @@ const canonicalClaimEvidence = `<!doctype html>
 `;
 
 try {
-  assert.deepEqual(parseViewerFinalizationArgs([]), { profile: "release", canonicalOnly: false });
-  assert.deepEqual(parseViewerFinalizationArgs(["release"]), { profile: "release", canonicalOnly: false });
-  assert.deepEqual(parseViewerFinalizationArgs(["visual-test"]), { profile: "visual-test", canonicalOnly: false });
+  assert.deepEqual(parseViewerFinalizationArgs([]), { profile: "release", canonicalOnly: true });
+  assert.deepEqual(parseViewerFinalizationArgs(["release"]), { profile: "release", canonicalOnly: true });
+  assert.deepEqual(parseViewerFinalizationArgs(["visual-test"]), { profile: "visual-test", canonicalOnly: true });
   assert.deepEqual(parseViewerFinalizationArgs(["release", "--canonical-only"]), {
     profile: "release", canonicalOnly: true,
   });
@@ -62,70 +62,18 @@ try {
     packageJson.scripts["build:viewer:visual-test"] + " --canonical-only",
     "visual-test canonical-only must preserve the same Vite test profile and only change emitted aliases",
   );
-  await mkdir(viewerRoot, { recursive: true });
+  await mkdir(distDir, { recursive: true });
   await writeFile(join(viewerRoot, "viewer.html"), canonicalHtml, "utf8");
   await writeFile(join(viewerRoot, "viewer_first_agent_claim_evidence.html"), canonicalClaimEvidence, "utf8");
-  await writeViewerCompatAliases(viewerRoot, distDir);
-
-  assert.equal(await readFile(join(distDir, "software_safe.html"), "utf8"), canonicalHtml);
-  assert.equal(
-    await readFile(join(distDir, "software_safe.js"), "utf8"),
-    '// Generated compat alias; canonical bundle truth lives in ./viewer.js.\nimport "./viewer.js";\n',
-  );
-
-  const compatClaimEvidence = await readFile(join(distDir, "software_safe_first_agent_claim_evidence.html"), "utf8");
-  assert.match(compatClaimEvidence, /<title>software_safe compatibility first agent claim evidence<\/title>/);
-  assert.match(compatClaimEvidence, /id="software-safe-frame"/);
-  assert.match(compatClaimEvidence, /src="\.\/software_safe\.html\?test_api=1&connect=0"/);
-  assert.match(compatClaimEvidence, /document\.getElementById\("software-safe-frame"\)/);
-  assert.match(compatClaimEvidence, /eligible_balance_after: 0/);
-  assert.match(compatClaimEvidence, /upkeep_runway_epochs: 0/);
-  assert.doesNotMatch(compatClaimEvidence, /src="\.\/viewer\.html/);
-
-  // Opt-in visual-test profile has an independently owned output directory:
-  // no old static routes there, while the default release compat dist remains.
-  const visualTestDist = join(viewerRoot, ".viewer-test-dist");
-  await mkdir(visualTestDist, { recursive: true });
-  await writeFile(join(visualTestDist, "viewer.js"), "visual-test canonical JS\n", "utf8");
-  await writeFile(join(visualTestDist, "viewer_first_agent_claim_evidence.html"), canonicalClaimEvidence);
-  for (const name of ["software_safe.html", "software_safe.js",
-    "software_safe_first_agent_claim_evidence.html"]) {
-    for (const suffix of ["", ".gz", ".br"]) {
-      await writeFile(join(visualTestDist, name + suffix), "stale visual-test alias");
-    }
-  }
-  await writeViewerCompatAliases(viewerRoot, visualTestDist, { canonicalOnly: true });
-  for (const name of ["software_safe.html", "software_safe.js",
-    "software_safe_first_agent_claim_evidence.html"]) {
-    for (const suffix of ["", ".gz", ".br"]) {
-      await assert.rejects(access(join(visualTestDist, name + suffix)), { code: "ENOENT" });
-    }
-  }
-  assert.equal(await readFile(join(visualTestDist, "viewer.js"), "utf8"), "visual-test canonical JS\n");
-  assert.equal(await readFile(join(visualTestDist, "viewer_first_agent_claim_evidence.html"), "utf8"), canonicalClaimEvidence);
-  assert.equal(await readFile(join(distDir, "software_safe.html"), "utf8"), canonicalHtml);
-
-
-  // Opt-in dark preparation: old generated routes are removed from a reused
-  // dist, while every canonical artifact and source input remains unchanged.
   await writeFile(join(distDir, "viewer.js"), 'console.log("canonical");\n', "utf8");
   await writeFile(join(distDir, "viewer_first_agent_claim_evidence.html"), canonicalClaimEvidence, "utf8");
-  // Reused source dist can contain separately precompressed legacy routes.
-  for (const name of [
-    "software_safe.html",
-    "software_safe.js",
-    "software_safe_first_agent_claim_evidence.html",
-  ]) {
-    for (const suffix of [".gz", ".br"]) {
-      await writeFile(join(distDir, name + suffix), "stale compressed alias");
+  for (const name of ["software_safe.html", "software_safe.js", "software_safe_first_agent_claim_evidence.html"]) {
+    for (const suffix of ["", ".gz", ".br"]) {
+      await writeFile(join(distDir, name + suffix), "stale retired alias", "utf8");
     }
   }
-  await writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly: true });
-  for (const name of [
-    "software_safe.html",
-    "software_safe.js",
-    "software_safe_first_agent_claim_evidence.html",
-  ]) {
+  await writeViewerCompatAliases(viewerRoot, distDir);
+  for (const name of ["software_safe.html", "software_safe.js", "software_safe_first_agent_claim_evidence.html"]) {
     for (const suffix of ["", ".gz", ".br"]) {
       await assert.rejects(access(join(distDir, name + suffix)), { code: "ENOENT" });
     }
@@ -134,15 +82,24 @@ try {
   assert.equal(await readFile(join(distDir, "viewer_first_agent_claim_evidence.html"), "utf8"), canonicalClaimEvidence);
   assert.equal(await readFile(join(viewerRoot, "viewer.html"), "utf8"), canonicalHtml);
 
-  // Cleanup must be idempotent, and today's default compatibility build
-  // must still generate the original aliases until the separate cutover.
-  await writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly: true });
+  const visualTestDist = join(viewerRoot, ".viewer-test-dist");
+  await mkdir(visualTestDist, { recursive: true });
+  await writeFile(join(visualTestDist, "viewer.js"), "visual-test canonical JS\n", "utf8");
+  await writeFile(join(visualTestDist, "viewer_first_agent_claim_evidence.html"), canonicalClaimEvidence);
+  for (const name of ["software_safe.html", "software_safe.js", "software_safe_first_agent_claim_evidence.html"]) {
+    for (const suffix of ["", ".gz", ".br"]) {
+      await writeFile(join(visualTestDist, name + suffix), "stale visual-test alias");
+    }
+  }
+  await writeViewerCompatAliases(viewerRoot, visualTestDist);
+  for (const name of ["software_safe.html", "software_safe.js", "software_safe_first_agent_claim_evidence.html"]) {
+    for (const suffix of ["", ".gz", ".br"]) {
+      await assert.rejects(access(join(visualTestDist, name + suffix)), { code: "ENOENT" });
+    }
+  }
+  assert.equal(await readFile(join(visualTestDist, "viewer.js"), "utf8"), "visual-test canonical JS\n");
+  assert.equal(await readFile(join(visualTestDist, "viewer_first_agent_claim_evidence.html"), "utf8"), canonicalClaimEvidence);
   await writeViewerCompatAliases(viewerRoot, distDir);
-  assert.equal(await readFile(join(distDir, "software_safe.html"), "utf8"), canonicalHtml);
-  assert.match(
-    await readFile(join(distDir, "software_safe.js"), "utf8"),
-    /import "\.\/viewer\.js";/,
-  );
 
   await assert.rejects(access(join(viewerRoot, "software_safe.js")));
   await assert.rejects(access(join(viewerRoot, "software_safe.html")));
