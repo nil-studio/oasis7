@@ -1,13 +1,13 @@
 //! World state management.
 
 use crate::agent_state::AgentState;
-use oasis7_agent_api::world_action::ModuleInstallTarget;
-use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_agent_api::world_entity::ModuleVisualEntity;
-use oasis7_wasm_abi::{
-    FactoryModuleSpec, FactoryProfileV1, MaterialProfileV1, MaterialStack, ModuleManifest,
-    ProductProfileV1, RecipeProfileV1,
+use oasis7_agent_api::{
+    FactoryModuleSpec, FactoryProfileV1, MaterialProfileV1, MaterialStack, ProductProfileV1,
+    RecipeProfileV1,
+    world_action::{ModuleInstallTarget, ResourceKind},
+    world_entity::ModuleVisualEntity,
 };
+use oasis7_wasm_abi::ModuleManifest;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 

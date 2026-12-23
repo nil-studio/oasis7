@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::{FactoryModuleSpec, MaterialStack};
 use oasis7_domain_types::ledger::MaterialLedgerId;
-use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
 use serde::{Deserialize, Serialize};
 
 use super::Action;

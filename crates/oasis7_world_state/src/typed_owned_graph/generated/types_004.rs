@@ -203,9 +203,9 @@ limits:oasis7_wasm_abi::ModuleLimits,
 
 // Source: crates/oasis7_agent_api/src/world_action/action.rs :: ModuleProfileChanges
 owned_struct!(oasis7_agent_api::world_action::ModuleProfileChanges,{
-product_profiles:Vec<oasis7_wasm_abi::ProductProfileV1>,
-recipe_profiles:Vec<oasis7_wasm_abi::RecipeProfileV1>,
-factory_profiles:Vec<oasis7_wasm_abi::FactoryProfileV1>,
+product_profiles:Vec<oasis7_agent_api::ProductProfileV1>,
+recipe_profiles:Vec<oasis7_agent_api::RecipeProfileV1>,
+factory_profiles:Vec<oasis7_agent_api::FactoryProfileV1>,
 });
 
 // Source: crates/oasis7_wasm_abi/src/lib.rs :: ModuleRecord
@@ -360,7 +360,7 @@ factory_id:String,
 location_id:String,
 location_anchor_revision:u64,
 site_authority_revision:u64,
-factory_profile:oasis7_wasm_abi::FactoryProfileV1,
+factory_profile:oasis7_agent_api::FactoryProfileV1,
 construction_power_revision:u64,
 construction_electricity:i64,
 });
@@ -601,11 +601,11 @@ cap_ref:String,
 origin_kind:crate::effect::OriginKind,
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: ProductProfileV1
-owned_struct!(oasis7_wasm_abi::ProductProfileV1,{
+// Source: crates/oasis7_agent_api/src/economy.rs :: ProductProfileV1
+owned_struct!(oasis7_agent_api::ProductProfileV1,{
 product_id:String,
 role_tag:String,
-maintenance_sink:Vec<oasis7_wasm_abi::MaterialStack>,
+maintenance_sink:Vec<oasis7_agent_api::MaterialStack>,
 tradable:bool,
 unlock_stage:String,
 });
@@ -616,11 +616,11 @@ job_id:u64,
 validation_index:Option<u32>,
 requester_agent_id:String,
 module_id:String,
-stack:oasis7_wasm_abi::MaterialStack,
+stack:oasis7_agent_api::MaterialStack,
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: ProductValidationDecision
-owned_struct!(oasis7_wasm_abi::ProductValidationDecision,{
+// Source: crates/oasis7_agent_api/src/economy.rs :: ProductValidationDecision
+owned_struct!(oasis7_agent_api::ProductValidationDecision,{
 product_id:String,
 accepted:bool,
 notes:Vec<String>,
@@ -641,8 +641,8 @@ job_id:u64,
 validation_index:Option<u32>,
 requester_agent_id:String,
 module_id:String,
-stack:oasis7_wasm_abi::MaterialStack,
-decision:oasis7_wasm_abi::ProductValidationDecision,
+stack:oasis7_agent_api::MaterialStack,
+decision:oasis7_agent_api::ProductValidationDecision,
 failure_detail:Option<String>,
 });
 
@@ -693,7 +693,7 @@ owner_id:String,
 owner_binding_digest:String,
 source_ledger:oasis7_agent_api::world_action::MaterialLedgerId,
 material:String,
-material_profile:oasis7_wasm_abi::SubstitutionProfileRefV1,
+material_profile:oasis7_agent_api::SubstitutionProfileRefV1,
 unit:String,
 spec:String,
 quality:String,
@@ -723,21 +723,21 @@ receipts_root:Option<String>,
 participant_signatures:Vec<crate::effect::ReceiptParticipantSignature>,
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: RecipeExecutionPlan
-owned_struct!(oasis7_wasm_abi::RecipeExecutionPlan,{
+// Source: crates/oasis7_agent_api/src/economy.rs :: RecipeExecutionPlan
+owned_struct!(oasis7_agent_api::RecipeExecutionPlan,{
 accepted_batches:u32,
-consume:Vec<oasis7_wasm_abi::MaterialStack>,
-produce:Vec<oasis7_wasm_abi::MaterialStack>,
-byproducts:Vec<oasis7_wasm_abi::MaterialStack>,
+consume:Vec<oasis7_agent_api::MaterialStack>,
+produce:Vec<oasis7_agent_api::MaterialStack>,
+byproducts:Vec<oasis7_agent_api::MaterialStack>,
 power_required:i64,
 duration_ticks:u32,
 reject_reason:Option<String>,
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: RecipeProfileV1
-owned_struct!(oasis7_wasm_abi::RecipeProfileV1,{
+// Source: crates/oasis7_agent_api/src/economy.rs :: RecipeProfileV1
+owned_struct!(oasis7_agent_api::RecipeProfileV1,{
 recipe_id:String,
-substitution_rules:Vec<oasis7_wasm_abi::SubstitutionRuleV1>,
+substitution_rules:Vec<oasis7_agent_api::SubstitutionRuleV1>,
 bottleneck_tags:Vec<String>,
 stage_gate:String,
 preferred_factory_tags:Vec<String>,

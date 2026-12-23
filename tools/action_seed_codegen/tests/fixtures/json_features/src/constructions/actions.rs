@@ -471,13 +471,13 @@ description: <String as Fixture>::fixture(),
         f(Self::BuildFactory {
             builder_agent_id: <String as Fixture>::fixture(),
             site_id: <String as Fixture>::fixture(),
-            spec: <oasis7_wasm_abi::FactoryModuleSpec as Fixture>::fixture(),
+            spec: <oasis7_agent_api::FactoryModuleSpec as Fixture>::fixture(),
         });
         f(Self::BuildFactoryWithModule {
             builder_agent_id: <String as Fixture>::fixture(),
             site_id: <String as Fixture>::fixture(),
             module_id: <String as Fixture>::fixture(),
-            spec: <oasis7_wasm_abi::FactoryModuleSpec as Fixture>::fixture(),
+            spec: <oasis7_agent_api::FactoryModuleSpec as Fixture>::fixture(),
         });
         f(Self::MaintainFactory {
             operator_agent_id: <String as Fixture>::fixture(),
@@ -499,7 +499,7 @@ description: <String as Fixture>::fixture(),
             requester_agent_id: <String as Fixture>::fixture(),
             factory_id: <String as Fixture>::fixture(),
             recipe_id: <String as Fixture>::fixture(),
-            plan: <oasis7_wasm_abi::RecipeExecutionPlan as Fixture>::fixture(),
+            plan: <oasis7_agent_api::RecipeExecutionPlan as Fixture>::fixture(),
             logistics_route_ids: <Vec<String> as Fixture>::fixture(),
             logistics_path_ids: <Vec<String> as Fixture>::fixture(),
         });
@@ -519,34 +519,34 @@ description: <String as Fixture>::fixture(),
         f(Self::ValidateProduct {
             requester_agent_id: <String as Fixture>::fixture(),
             module_id: <String as Fixture>::fixture(),
-            stack: <oasis7_wasm_abi::MaterialStack as Fixture>::fixture(),
-            decision: <oasis7_wasm_abi::ProductValidationDecision as Fixture>::fixture(),
+            stack: <oasis7_agent_api::MaterialStack as Fixture>::fixture(),
+            decision: <oasis7_agent_api::ProductValidationDecision as Fixture>::fixture(),
         });
         f(Self::ValidateProductWithModule {
             requester_agent_id: <String as Fixture>::fixture(),
             module_id: <String as Fixture>::fixture(),
-            stack: <oasis7_wasm_abi::MaterialStack as Fixture>::fixture(),
+            stack: <oasis7_agent_api::MaterialStack as Fixture>::fixture(),
             deterministic_seed: <u64 as Fixture>::fixture(),
         });
         f(Self::GovernMaterialProfile {
             operator_agent_id: <String as Fixture>::fixture(),
             proposal_id: <u64 as Fixture>::fixture(),
-            profile: <oasis7_wasm_abi::MaterialProfileV1 as Fixture>::fixture(),
+            profile: <oasis7_agent_api::MaterialProfileV1 as Fixture>::fixture(),
         });
         f(Self::GovernProductProfile {
             operator_agent_id: <String as Fixture>::fixture(),
             proposal_id: <u64 as Fixture>::fixture(),
-            profile: <oasis7_wasm_abi::ProductProfileV1 as Fixture>::fixture(),
+            profile: <oasis7_agent_api::ProductProfileV1 as Fixture>::fixture(),
         });
         f(Self::GovernRecipeProfile {
             operator_agent_id: <String as Fixture>::fixture(),
             proposal_id: <u64 as Fixture>::fixture(),
-            profile: <oasis7_wasm_abi::RecipeProfileV1 as Fixture>::fixture(),
+            profile: <oasis7_agent_api::RecipeProfileV1 as Fixture>::fixture(),
         });
         f(Self::GovernFactoryProfile {
             operator_agent_id: <String as Fixture>::fixture(),
             proposal_id: <u64 as Fixture>::fixture(),
-            profile: <oasis7_wasm_abi::FactoryProfileV1 as Fixture>::fixture(),
+            profile: <oasis7_agent_api::FactoryProfileV1 as Fixture>::fixture(),
         });
         f(Self::RotateGovernanceValidatorFinalityKeyV1 {
             controller_account_id: <String as Fixture>::fixture(),
@@ -591,9 +591,9 @@ impl Fixture for oasis7_agent_api::world_action::MaterialTransitPriority {
 impl Fixture for oasis7_agent_api::world_action::ModuleProfileChanges {
     fn fixture() -> Self {
         Self {
-            product_profiles: <Vec<oasis7_wasm_abi::ProductProfileV1> as Fixture>::fixture(),
-            recipe_profiles: <Vec<oasis7_wasm_abi::RecipeProfileV1> as Fixture>::fixture(),
-            factory_profiles: <Vec<oasis7_wasm_abi::FactoryProfileV1> as Fixture>::fixture(),
+            product_profiles: <Vec<oasis7_agent_api::ProductProfileV1> as Fixture>::fixture(),
+            recipe_profiles: <Vec<oasis7_agent_api::RecipeProfileV1> as Fixture>::fixture(),
+            factory_profiles: <Vec<oasis7_agent_api::FactoryProfileV1> as Fixture>::fixture(),
         }
     }
 }

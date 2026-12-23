@@ -38,7 +38,7 @@
 | [recipe 共享模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_recipe_module_template.rs) | recipe 精确匹配、工厂 ID marker、批次大于 0、按可用输入/电力限制接纳批次、空 effects 与计划 emit；时长不是批次数乘数 |
 | [Cargo manifest](../../../crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_iron_ingot/Cargo.toml) 及同目录 `Cargo.lock` | includes 与 SDK path dependency；改名后构建输入闭包仍对应实际文件，包的版本不是发布成功证明 |
 | [默认经济 Profile](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs) | `recipe.smelter.iron_ingot` 的 bottleneck `iron_ore`、stage `bootstrap`、preferred factory `smelter`；确认读到该配方而非相邻条目 |
-| [Profile 类型](../../../crates/oasis7_wasm_abi/src/economy.rs)、[ModuleProfileChanges](../../../crates/oasis7_agent_api/src/world_action/action.rs) | 三组数组和具体字段；空 `substitution_rules` 不授权材料替代；RecipeProfile 没有输入产量/电力等行为字段 |
+| [Profile 类型](../../../crates/oasis7_agent_api/src/economy.rs)、[ModuleProfileChanges](../../../crates/oasis7_agent_api/src/world_action/action.rs) | 三组数组和具体字段；空 `substitution_rules` 不授权材料替代；RecipeProfile 没有输入产量/电力等行为字段 |
 
 按以下步骤记录实际结果：
 

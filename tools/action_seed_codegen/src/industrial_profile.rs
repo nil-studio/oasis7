@@ -458,7 +458,7 @@ fn validate_factory_layout_source(source: &str) -> Result<(), String> {
 }
 
 fn validate_factory_layout(root: &Path) -> Result<String, String> {
-    let path = root.join("crates/oasis7_wasm_abi/src/economy.rs");
+    let path = root.join("crates/oasis7_agent_api/src/economy.rs");
     let source = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
     validate_factory_layout_source(&source)?;
     Ok(source)
@@ -493,7 +493,7 @@ fn factory_spec_comparison_source(source: &str) -> Result<String, String> {
         }
     }
     Ok(format!(
-        "pub fn factory_module_spec_matches_with_work<E>(left: &oasis7_wasm_abi::FactoryModuleSpec, right: &oasis7_wasm_abi::FactoryModuleSpec, work: &mut impl FnMut(u64, u64) -> Result<(), E>) -> Result<bool, E> {{\n{body}Ok(true)\n}}\n"
+        "pub fn factory_module_spec_matches_with_work<E>(left: &oasis7_agent_api::FactoryModuleSpec, right: &oasis7_agent_api::FactoryModuleSpec, work: &mut impl FnMut(u64, u64) -> Result<(), E>) -> Result<bool, E> {{\n{body}Ok(true)\n}}\n"
     ))
 }
 
@@ -740,7 +740,7 @@ fn factory_constructor_profile(root: &Path, graph: &bindings::Graph) -> Result<S
     let mut fingerprint = blake3::Hasher::new();
     fingerprint.update(b"oasis7-industrial-factory-profile-v1\0");
     fingerprint.update(source.as_bytes());
-    fingerprint.update(b"\0crates/oasis7_wasm_abi/src/economy.rs\0");
+    fingerprint.update(b"\0crates/oasis7_agent_api/src/economy.rs\0");
     fingerprint.update(abi_source.as_bytes());
     let source_fingerprint = fingerprint.finalize().to_hex().to_string();
     Ok(format!(
@@ -752,8 +752,8 @@ fn factory_constructor_profile(root: &Path, graph: &bindings::Graph) -> Result<S
          {profile_arms}_ => return None,\n\
          }};\n\
          let static_vec_bytes = tag_count.checked_mul(std::mem::size_of::<String>())\n\
-             .and_then(|n| n.checked_add(stack_count.checked_mul(std::mem::size_of::<oasis7_wasm_abi::MaterialStack>())?))?;\n\
-         let peak_bytes = std::mem::size_of::<oasis7_wasm_abi::FactoryModuleSpec>()\n\
+             .and_then(|n| n.checked_add(stack_count.checked_mul(std::mem::size_of::<oasis7_agent_api::MaterialStack>())?))?;\n\
+         let peak_bytes = std::mem::size_of::<oasis7_agent_api::FactoryModuleSpec>()\n\
              .checked_add(static_text)?\n\
              .checked_add(static_vec_bytes)?\n\
              .checked_add(factory_id.len())?;\n\
@@ -830,7 +830,7 @@ mod tests {
             for kind in ["factory.assembler.mk1", "factory.smelter.mk1"] {
                 assert!(factory.contains(&format!("{kind:?} => ")));
             }
-            assert!(factory.contains("size_of::<oasis7_wasm_abi::FactoryModuleSpec>()"));
+            assert!(factory.contains("size_of::<oasis7_agent_api::FactoryModuleSpec>()"));
         });
     }
 
@@ -851,7 +851,7 @@ mod tests {
             ));
             std::fs::create_dir(&temp).unwrap();
             let catalog = temp.join(relative);
-            let abi = "crates/oasis7_wasm_abi/src/economy.rs";
+            let abi = "crates/oasis7_agent_api/src/economy.rs";
             std::fs::create_dir_all(catalog.parent().unwrap()).unwrap();
             std::fs::create_dir_all(temp.join(abi).parent().unwrap()).unwrap();
             std::fs::copy(root.join(abi), temp.join(abi)).unwrap();
@@ -917,7 +917,7 @@ mod tests {
             .parent()
             .unwrap();
         let source =
-            std::fs::read_to_string(root.join("crates/oasis7_wasm_abi/src/economy.rs")).unwrap();
+            std::fs::read_to_string(root.join("crates/oasis7_agent_api/src/economy.rs")).unwrap();
         let changed = source.replace("kind: kind.into()", "kind: kind.to_string()");
         assert_ne!(changed, source);
         assert!(validate_factory_layout_source(&changed).is_err());

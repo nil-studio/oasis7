@@ -26,7 +26,7 @@
 
 | 对象 | 当前基线与证据 | 目标及差距 |
 | --- | --- | --- |
-| Profile | [RecipeProfileV1/FactoryProfileV1](../../../crates/oasis7_wasm_abi/src/economy.rs)承载既有配方/工厂元数据；未提供本文的 scope、mitigation authority 与处置模型。 | 增加显式、有版本和已声明语义的可选 facet；不从 tags 补出授权。 |
+| Profile | [RecipeProfileV1/FactoryProfileV1](../../../crates/oasis7_agent_api/src/economy.rs)承载既有配方/工厂元数据；未提供本文的 scope、mitigation authority 与处置模型。 | 增加显式、有版本和已声明语义的可选 facet；不从 tags 补出授权。 |
 | 生产与物流 | [工业事件准备][r6]、[配方生命周期][r7]、[物流](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs)有真实各域写入。 | 外部性消费者必须独立存在，并与该运行的生产提交关联；现有 writer 不能替代它。 |
 | 状态及读面 | [持久化](../../../crates/oasis7_runtime/src/world/persistence.rs)提供既有存取；[专业 current/target 边界](../../game/gameplay/gameplay-industrial-externality-contract.prd.md#4-currenttarget-evidence-cutline)保留目标状态。 | 接入 profile/authority/capacity/impact/obligation/receipt 的共同恢复和读模型。 |
 

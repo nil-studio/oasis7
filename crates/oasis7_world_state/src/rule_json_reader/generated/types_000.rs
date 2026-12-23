@@ -449,13 +449,13 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
 "BuildFactory"=>BuildFactory{
     builder_agent_id:("builder_agent_id",String,required,required),
     site_id:("site_id",String,required,required),
-    spec:("spec",oasis7_wasm_abi::FactoryModuleSpec,required,required),
+    spec:("spec",oasis7_agent_api::FactoryModuleSpec,required,required),
 },
 "BuildFactoryWithModule"=>BuildFactoryWithModule{
     builder_agent_id:("builder_agent_id",String,required,required),
     site_id:("site_id",String,required,required),
     module_id:("module_id",String,required,required),
-    spec:("spec",oasis7_wasm_abi::FactoryModuleSpec,required,required),
+    spec:("spec",oasis7_agent_api::FactoryModuleSpec,required,required),
 },
 "MaintainFactory"=>MaintainFactory{
     operator_agent_id:("operator_agent_id",String,required,required),
@@ -477,7 +477,7 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
     requester_agent_id:("requester_agent_id",String,required,required),
     factory_id:("factory_id",String,required,required),
     recipe_id:("recipe_id",String,required,required),
-    plan:("plan",oasis7_wasm_abi::RecipeExecutionPlan,required,required),
+    plan:("plan",oasis7_agent_api::RecipeExecutionPlan,required,required),
     logistics_route_ids:("logistics_route_ids",Vec<String>,default,default),
     logistics_path_ids:("logistics_path_ids",Vec<String>,default,default),
 },
@@ -497,34 +497,34 @@ json_enum!(oasis7_agent_api::world_action::Action,"Action",false,adjacent,"type"
 "ValidateProduct"=>ValidateProduct{
     requester_agent_id:("requester_agent_id",String,required,required),
     module_id:("module_id",String,required,required),
-    stack:("stack",oasis7_wasm_abi::MaterialStack,required,required),
-    decision:("decision",oasis7_wasm_abi::ProductValidationDecision,required,required),
+    stack:("stack",oasis7_agent_api::MaterialStack,required,required),
+    decision:("decision",oasis7_agent_api::ProductValidationDecision,required,required),
 },
 "ValidateProductWithModule"=>ValidateProductWithModule{
     requester_agent_id:("requester_agent_id",String,required,required),
     module_id:("module_id",String,required,required),
-    stack:("stack",oasis7_wasm_abi::MaterialStack,required,required),
+    stack:("stack",oasis7_agent_api::MaterialStack,required,required),
     deterministic_seed:("deterministic_seed",u64,required,required),
 },
 "GovernMaterialProfile"=>GovernMaterialProfile{
     operator_agent_id:("operator_agent_id",String,required,required),
     proposal_id:("proposal_id",u64,required,required),
-    profile:("profile",oasis7_wasm_abi::MaterialProfileV1,required,required),
+    profile:("profile",oasis7_agent_api::MaterialProfileV1,required,required),
 },
 "GovernProductProfile"=>GovernProductProfile{
     operator_agent_id:("operator_agent_id",String,required,required),
     proposal_id:("proposal_id",u64,required,required),
-    profile:("profile",oasis7_wasm_abi::ProductProfileV1,required,required),
+    profile:("profile",oasis7_agent_api::ProductProfileV1,required,required),
 },
 "GovernRecipeProfile"=>GovernRecipeProfile{
     operator_agent_id:("operator_agent_id",String,required,required),
     proposal_id:("proposal_id",u64,required,required),
-    profile:("profile",oasis7_wasm_abi::RecipeProfileV1,required,required),
+    profile:("profile",oasis7_agent_api::RecipeProfileV1,required,required),
 },
 "GovernFactoryProfile"=>GovernFactoryProfile{
     operator_agent_id:("operator_agent_id",String,required,required),
     proposal_id:("proposal_id",u64,required,required),
-    profile:("profile",oasis7_wasm_abi::FactoryProfileV1,required,required),
+    profile:("profile",oasis7_agent_api::FactoryProfileV1,required,required),
 },
 "RotateGovernanceValidatorFinalityKeyV1"=>RotateGovernanceValidatorFinalityKeyV1{
     controller_account_id:("controller_account_id",String,required,required),
@@ -704,13 +704,13 @@ json_struct!(oasis7_agent_api::world_action::EpochSettlementReport, "EpochSettle
     settlements:("settlements",Vec<oasis7_agent_api::world_action::NodeSettlement>,required,required),
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: FactoryModuleSpec
-json_struct!(oasis7_wasm_abi::FactoryModuleSpec, "FactoryModuleSpec", false {
+// Source: crates/oasis7_agent_api/src/economy.rs :: FactoryModuleSpec
+json_struct!(oasis7_agent_api::FactoryModuleSpec, "FactoryModuleSpec", false {
     factory_id:("factory_id",String,required,required),
     display_name:("display_name",String,required,required),
     tier:("tier",u8,required,required),
     tags:("tags",Vec<String>,default,default),
-    build_cost:("build_cost",Vec<oasis7_wasm_abi::MaterialStack>,default,default),
+    build_cost:("build_cost",Vec<oasis7_agent_api::MaterialStack>,default,default),
     build_time_ticks:("build_time_ticks",u32,required,required),
     base_power_draw:("base_power_draw",i64,required,required),
     recipe_slots:("recipe_slots",u16,required,required),
@@ -718,8 +718,8 @@ json_struct!(oasis7_wasm_abi::FactoryModuleSpec, "FactoryModuleSpec", false {
     maintenance_per_tick:("maintenance_per_tick",i64,required,required),
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: FactoryProfileV1
-json_struct!(oasis7_wasm_abi::FactoryProfileV1, "FactoryProfileV1", false {
+// Source: crates/oasis7_agent_api/src/economy.rs :: FactoryProfileV1
+json_struct!(oasis7_agent_api::FactoryProfileV1, "FactoryProfileV1", false {
     factory_id:("factory_id",String,required,required),
     tier:("tier",u8,required,required),
     recipe_slots:("recipe_slots",u16,required,required),
@@ -809,7 +809,7 @@ json_struct!(oasis7_agent_api::world_action::IndustrialBaselineAuthorityV1, "Ind
     state_digest:("state_digest",String,required,required),
     profile_digest:("profile_digest",String,required,required),
     plan_digest:("plan_digest",String,required,required),
-    baseline_impacts:("baseline_impacts",oasis7_wasm_abi::SubstitutionImpactV1,required,required),
+    baseline_impacts:("baseline_impacts",oasis7_agent_api::SubstitutionImpactV1,required,required),
     allowed_dispositions:("allowed_dispositions",Vec<oasis7_agent_api::world_action::IndustrialDispositionV1>,required,required),
     terminal_capacities:("terminal_capacities",std::collections::BTreeMap<String, u64>,required,required),
     quoted_at:("quoted_at",u64,required,required),
@@ -825,7 +825,7 @@ json_enum!(oasis7_agent_api::world_action::IndustrialDispositionV1,"IndustrialDi
 
 // Source: crates/oasis7_agent_api/src/world_action/industrial_work_command.rs :: IndustrialInputBaselineV1
 json_struct!(oasis7_agent_api::world_action::IndustrialInputBaselineV1, "IndustrialInputBaselineV1", true {
-    material_profile:("material_profile",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+    material_profile:("material_profile",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
     unit:("unit",String,required,required),
     spec:("spec",String,required,required),
     quality:("quality",String,required,required),
@@ -834,7 +834,7 @@ json_struct!(oasis7_agent_api::world_action::IndustrialInputBaselineV1, "Industr
 
 // Source: crates/oasis7_agent_api/src/world_action/industrial_work.rs :: IndustrialInputSlotV1
 json_struct!(oasis7_agent_api::world_action::IndustrialInputSlotV1, "IndustrialInputSlotV1", false {
-    material_profile:("material_profile",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+    material_profile:("material_profile",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
     material:("material",String,required,required),
     unit:("unit",String,required,required),
     spec:("spec",String,required,required),

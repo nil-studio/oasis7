@@ -566,7 +566,7 @@ distributions: <Vec<oasis7_agent_api::world_action::MainTokenTreasuryDistributio
             job_id: <u64 as Fixture>::fixture(),
             builder_agent_id: <String as Fixture>::fixture(),
             site_id: <String as Fixture>::fixture(),
-            spec: <oasis7_wasm_abi::FactoryModuleSpec as Fixture>::fixture(),
+            spec: <oasis7_agent_api::FactoryModuleSpec as Fixture>::fixture(),
             consume_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(
             ),
             ready_at: <u64 as Fixture>::fixture(),
@@ -582,7 +582,7 @@ distributions: <Vec<oasis7_agent_api::world_action::MainTokenTreasuryDistributio
             job_id: <u64 as Fixture>::fixture(),
             builder_agent_id: <String as Fixture>::fixture(),
             site_id: <String as Fixture>::fixture(),
-            spec: <oasis7_wasm_abi::FactoryModuleSpec as Fixture>::fixture(),
+            spec: <oasis7_agent_api::FactoryModuleSpec as Fixture>::fixture(),
         });
         f(Self::FactoryDurabilityChanged {
             factory_id: <String as Fixture>::fixture(),
@@ -603,7 +603,7 @@ distributions: <Vec<oasis7_agent_api::world_action::MainTokenTreasuryDistributio
             factory_id: <String as Fixture>::fixture(),
             recycle_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(
             ),
-            recovered: <Vec<oasis7_wasm_abi::MaterialStack> as Fixture>::fixture(),
+            recovered: <Vec<oasis7_agent_api::MaterialStack> as Fixture>::fixture(),
             durability_ppm: <i64 as Fixture>::fixture(),
         });
         f(Self::RecipeStarted {
@@ -615,9 +615,9 @@ distributions: <Vec<oasis7_agent_api::world_action::MainTokenTreasuryDistributio
             factory_id: <String as Fixture>::fixture(),
             recipe_id: <String as Fixture>::fixture(),
             accepted_batches: <u32 as Fixture>::fixture(),
-            consume: <Vec<oasis7_wasm_abi::MaterialStack> as Fixture>::fixture(),
-            produce: <Vec<oasis7_wasm_abi::MaterialStack> as Fixture>::fixture(),
-            byproducts: <Vec<oasis7_wasm_abi::MaterialStack> as Fixture>::fixture(),
+            consume: <Vec<oasis7_agent_api::MaterialStack> as Fixture>::fixture(),
+            produce: <Vec<oasis7_agent_api::MaterialStack> as Fixture>::fixture(),
+            byproducts: <Vec<oasis7_agent_api::MaterialStack> as Fixture>::fixture(),
             power_required: <i64 as Fixture>::fixture(),
             power_owner_agent_id: <Option<String> as Fixture>::fixture(),
             duration_ticks: <u32 as Fixture>::fixture(),
@@ -638,8 +638,8 @@ distributions: <Vec<oasis7_agent_api::world_action::MainTokenTreasuryDistributio
             factory_id: <String as Fixture>::fixture(),
             recipe_id: <String as Fixture>::fixture(),
             accepted_batches: <u32 as Fixture>::fixture(),
-            produce: <Vec<oasis7_wasm_abi::MaterialStack> as Fixture>::fixture(),
-            byproducts: <Vec<oasis7_wasm_abi::MaterialStack> as Fixture>::fixture(),
+            produce: <Vec<oasis7_agent_api::MaterialStack> as Fixture>::fixture(),
+            byproducts: <Vec<oasis7_agent_api::MaterialStack> as Fixture>::fixture(),
             output_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(),
             bottleneck_tags: <Vec<String> as Fixture>::fixture(),
             logistics_route_ids: <Vec<String> as Fixture>::fixture(),
@@ -802,7 +802,7 @@ description: <String as Fixture>::fixture(),
         f(Self::ProductValidated {
             requester_agent_id: <String as Fixture>::fixture(),
             module_id: <String as Fixture>::fixture(),
-            stack: <oasis7_wasm_abi::MaterialStack as Fixture>::fixture(),
+            stack: <oasis7_agent_api::MaterialStack as Fixture>::fixture(),
             stack_limit: <u32 as Fixture>::fixture(),
             tradable: <bool as Fixture>::fixture(),
             quality_levels: <Vec<String> as Fixture>::fixture(),
@@ -817,22 +817,22 @@ description: <String as Fixture>::fixture(),
         f(Self::MaterialProfileGoverned {
             operator_agent_id: <String as Fixture>::fixture(),
             proposal_id: <u64 as Fixture>::fixture(),
-            profile: <oasis7_wasm_abi::MaterialProfileV1 as Fixture>::fixture(),
+            profile: <oasis7_agent_api::MaterialProfileV1 as Fixture>::fixture(),
         });
         f(Self::ProductProfileGoverned {
             operator_agent_id: <String as Fixture>::fixture(),
             proposal_id: <u64 as Fixture>::fixture(),
-            profile: <oasis7_wasm_abi::ProductProfileV1 as Fixture>::fixture(),
+            profile: <oasis7_agent_api::ProductProfileV1 as Fixture>::fixture(),
         });
         f(Self::RecipeProfileGoverned {
             operator_agent_id: <String as Fixture>::fixture(),
             proposal_id: <u64 as Fixture>::fixture(),
-            profile: <oasis7_wasm_abi::RecipeProfileV1 as Fixture>::fixture(),
+            profile: <oasis7_agent_api::RecipeProfileV1 as Fixture>::fixture(),
         });
         f(Self::FactoryProfileGoverned {
             operator_agent_id: <String as Fixture>::fixture(),
             proposal_id: <u64 as Fixture>::fixture(),
-            profile: <oasis7_wasm_abi::FactoryProfileV1 as Fixture>::fixture(),
+            profile: <oasis7_agent_api::FactoryProfileV1 as Fixture>::fixture(),
         });
         f(Self::ModuleTickScheduleUpdated {
             instance_id: <String as Fixture>::fixture(),
@@ -969,6 +969,36 @@ impl Fixture for crate::state::FactoryConstructionPowerProfileV1 {
     }
 }
 
+// Original: crates/oasis7_agent_api/src/economy.rs :: FactoryModuleSpec
+impl Fixture for oasis7_agent_api::FactoryModuleSpec {
+    fn fixture() -> Self {
+        Self {
+            factory_id: <String as Fixture>::fixture(),
+            display_name: <String as Fixture>::fixture(),
+            tier: <u8 as Fixture>::fixture(),
+            tags: <Vec<String> as Fixture>::fixture(),
+            build_cost: <Vec<oasis7_agent_api::MaterialStack> as Fixture>::fixture(),
+            build_time_ticks: <u32 as Fixture>::fixture(),
+            base_power_draw: <i64 as Fixture>::fixture(),
+            recipe_slots: <u16 as Fixture>::fixture(),
+            throughput_bps: <u32 as Fixture>::fixture(),
+            maintenance_per_tick: <i64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/economy.rs :: FactoryProfileV1
+impl Fixture for oasis7_agent_api::FactoryProfileV1 {
+    fn fixture() -> Self {
+        Self {
+            factory_id: <String as Fixture>::fixture(),
+            tier: <u8 as Fixture>::fixture(),
+            recipe_slots: <u16 as Fixture>::fixture(),
+            tags: <Vec<String> as Fixture>::fixture(),
+        }
+    }
+}
+
 // Original: crates/oasis7_world_state_records/src/industry_records.rs :: FactorySiteAuthorityV1
 impl Fixture for crate::state::FactorySiteAuthorityV1 {
     fn fixture() -> Self {
@@ -1059,40 +1089,6 @@ impl Fixture for oasis7_agent_api::game::GameExecutorBindingV1 {
             executor_public_key: <String as Fixture>::fixture(),
             delegation_generation: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
             executor_epoch: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
-        }
-    }
-}
-
-// Original: crates/oasis7_agent_api/src/game/goal_publish.rs :: GameGoalReferenceV1
-impl Fixture for oasis7_agent_api::game::GameGoalReferenceV1 {
-    fn fixture() -> Self {
-        Self {
-            goal_revision: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
-            goal_ref: <String as Fixture>::fixture(),
-            prepare_operation_id: <String as Fixture>::fixture(),
-            publish_operation_id: <String as Fixture>::fixture(),
-            activation_committed_height: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
-        }
-    }
-}
-
-// Original: crates/oasis7_agent_api/src/game/participant.rs :: GameIdentityNamespaceV1
-impl Fixture for oasis7_agent_api::game::GameIdentityNamespaceV1 {
-    fn fixture() -> Self {
-        Self {
-            service_id: <String as Fixture>::fixture(),
-            environment_id: <String as Fixture>::fixture(),
-            instance_epoch: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
-        }
-    }
-}
-
-// Original: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameOwnStopIntentV2
-impl Fixture for oasis7_agent_api::game::GameOwnStopIntentV2 {
-    fn fixture() -> Self {
-        Self {
-            operation_id: <String as Fixture>::fixture(),
-            intent_digest: <String as Fixture>::fixture(),
         }
     }
 }

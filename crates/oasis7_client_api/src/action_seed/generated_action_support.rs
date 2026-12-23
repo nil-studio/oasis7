@@ -95,6 +95,28 @@ decode_struct!(oasis7_agent_api::world_action::EpochSettlementReport, roundtrip_
     settlements: ("settlements", Vec<oasis7_agent_api::world_action::NodeSettlement>, required),
 });
 
+// Source: crates/oasis7_agent_api/src/economy.rs :: FactoryModuleSpec
+decode_struct!(oasis7_agent_api::FactoryModuleSpec, roundtrip_factory_module_spec {
+    factory_id: ("factory_id", String, required),
+    display_name: ("display_name", String, required),
+    tier: ("tier", u8, required),
+    tags: ("tags", Vec<String>, default),
+    build_cost: ("build_cost", Vec<oasis7_agent_api::MaterialStack>, default),
+    build_time_ticks: ("build_time_ticks", u32, required),
+    base_power_draw: ("base_power_draw", i64, required),
+    recipe_slots: ("recipe_slots", u16, required),
+    throughput_bps: ("throughput_bps", u32, required),
+    maintenance_per_tick: ("maintenance_per_tick", i64, required),
+});
+
+// Source: crates/oasis7_agent_api/src/economy.rs :: FactoryProfileV1
+decode_struct!(oasis7_agent_api::FactoryProfileV1, roundtrip_factory_profile_v1 {
+    factory_id: ("factory_id", String, required),
+    tier: ("tier", u8, required),
+    recipe_slots: ("recipe_slots", u16, required),
+    tags: ("tags", Vec<String>, default),
+});
+
 // Source: crates/oasis7_agent_api/src/world_action/finality_key_rotation.rs :: FinalityKeyRotationBodyV1
 decode_struct!(
     oasis7_agent_api::world_action::FinalityKeyRotationBodyV1,
@@ -327,7 +349,7 @@ decode_enum!(oasis7_agent_api::world_action::IndustrialDispositionV1, roundtrip_
 
 // Source: crates/oasis7_agent_api/src/world_action/industrial_work.rs :: IndustrialInputSlotV1
 decode_struct!(oasis7_agent_api::world_action::IndustrialInputSlotV1, roundtrip_industrial_input_slot_v1 {
-    material_profile: ("material_profile", oasis7_wasm_abi::SubstitutionProfileRefV1, required),
+    material_profile: ("material_profile", oasis7_agent_api::SubstitutionProfileRefV1, required),
     material: ("material", String, required),
     unit: ("unit", String, required),
     spec: ("spec", String, required),
@@ -445,6 +467,50 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_agent_api/src/economy.rs :: MaterialDefaultPriority
+decode_enum!(oasis7_agent_api::MaterialDefaultPriority, roundtrip_material_default_priority, external, "", "", {
+    "urgent" => Urgent,
+    "standard" => Standard,
+});
+
+// Source: crates/oasis7_agent_api/src/economy.rs :: MaterialProfileV1
+decode_struct!(
+    oasis7_agent_api::MaterialProfileV1,
+    roundtrip_material_profile_v1 {
+        kind: ("kind", String, required),
+        tier: ("tier", u8, required),
+        category: ("category", String, required),
+        stack_limit: ("stack_limit", i64, required),
+        transport_loss_class: (
+            "transport_loss_class",
+            oasis7_agent_api::MaterialTransportLossClass,
+            default
+        ),
+        decay_bps_per_tick: ("decay_bps_per_tick", i64, default),
+        default_priority: (
+            "default_priority",
+            oasis7_agent_api::MaterialDefaultPriority,
+            default
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/economy.rs :: MaterialStack
+decode_struct!(
+    oasis7_agent_api::MaterialStack,
+    roundtrip_material_stack {
+        kind: ("kind", String, required),
+        amount: ("amount", i64, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/economy.rs :: MaterialTransportLossClass
+decode_enum!(oasis7_agent_api::MaterialTransportLossClass, roundtrip_material_transport_loss_class, external, "", "", {
+    "low" => Low,
+    "medium" => Medium,
+    "high" => High,
+});
+
 // Source: crates/oasis7_agent_api/src/world_action/support.rs :: ModuleInstallTarget
 decode_enum!(oasis7_agent_api::world_action::ModuleInstallTarget, roundtrip_module_install_target, adjacent, "type", "data", {
     "self_agent" => SelfAgent,
@@ -487,6 +553,45 @@ decode_struct!(
         cumulative_points: ("cumulative_points", u64, required),
     }
 );
+
+// Source: crates/oasis7_agent_api/src/economy.rs :: ProductProfileV1
+decode_struct!(oasis7_agent_api::ProductProfileV1, roundtrip_product_profile_v1 {
+    product_id: ("product_id", String, required),
+    role_tag: ("role_tag", String, required),
+    maintenance_sink: ("maintenance_sink", Vec<oasis7_agent_api::MaterialStack>, default),
+    tradable: ("tradable", bool, required),
+    unlock_stage: ("unlock_stage", String, default),
+});
+
+// Source: crates/oasis7_agent_api/src/economy.rs :: ProductValidationDecision
+decode_struct!(oasis7_agent_api::ProductValidationDecision, roundtrip_product_validation_decision {
+    product_id: ("product_id", String, required),
+    accepted: ("accepted", bool, required),
+    notes: ("notes", Vec<String>, default),
+    stack_limit: ("stack_limit", u32, required),
+    tradable: ("tradable", bool, required),
+    quality_levels: ("quality_levels", Vec<String>, default),
+});
+
+// Source: crates/oasis7_agent_api/src/economy.rs :: RecipeExecutionPlan
+decode_struct!(oasis7_agent_api::RecipeExecutionPlan, roundtrip_recipe_execution_plan {
+    accepted_batches: ("accepted_batches", u32, required),
+    consume: ("consume", Vec<oasis7_agent_api::MaterialStack>, default),
+    produce: ("produce", Vec<oasis7_agent_api::MaterialStack>, default),
+    byproducts: ("byproducts", Vec<oasis7_agent_api::MaterialStack>, default),
+    power_required: ("power_required", i64, required),
+    duration_ticks: ("duration_ticks", u32, required),
+    reject_reason: ("reject_reason", Option<String>, default),
+});
+
+// Source: crates/oasis7_agent_api/src/economy.rs :: RecipeProfileV1
+decode_struct!(oasis7_agent_api::RecipeProfileV1, roundtrip_recipe_profile_v1 {
+    recipe_id: ("recipe_id", String, required),
+    substitution_rules: ("substitution_rules", Vec<oasis7_agent_api::SubstitutionRuleV1>, default),
+    bottleneck_tags: ("bottleneck_tags", Vec<String>, default),
+    stage_gate: ("stage_gate", String, default),
+    preferred_factory_tags: ("preferred_factory_tags", Vec<String>, default),
+});
 
 // Source: crates/oasis7_domain_types/src/world_resource.rs :: ResourceKind
 decode_enum!(oasis7_agent_api::world_action::ResourceKind, roundtrip_resource_kind, external, "", "", {

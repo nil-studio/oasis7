@@ -201,7 +201,7 @@ pin 实际铁锭 product validator 的 module/version/hash 和合法技术准入
 
 | 独立来源 | 本方法可用的源事实 | 正式候选仍须提供 |
 | --- | --- | --- |
-| [M4 ABI](../../../crates/oasis7_wasm_abi/src/economy.rs)与[Profile reader](../../../crates/oasis7_runtime/src/world/resources.rs) | Recipe/Product/Factory 正向类型；产品维护/可交易/stage 和工厂 tier/slots/tags 等字段 | 原不可变内容/绑定与当前权限，不能从 upsert 辅助函数取得外部发布权 |
+| [M4 ABI](../../../crates/oasis7_agent_api/src/economy.rs)与[Profile reader](../../../crates/oasis7_runtime/src/world/resources.rs) | Recipe/Product/Factory 正向类型；产品维护/可交易/stage 和工厂 tier/slots/tags 等字段 | 原不可变内容/绑定与当前权限，不能从 upsert 辅助函数取得外部发布权 |
 | [smelter 源](../../../crates/oasis7_builtin_wasm_modules/m4_factory_smelter_mk1/src/lib.rs)及[工厂模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_factory_module_template.rs) | 12 structural_frame、4 heat_coil、6 refractory_brick；最低可用电力6；计划工期1 | 新候选若用新 factory ID，实际源码、build proof、受审 spec/Profile 与工件必须匹配；内置模板本身不证明新增扩展已发布 |
 | [iron 产品源][r1]及[产品模板][r2] | iron_ingot 的 positive amount、stack_limit=500、可交易和 quality 输出 | 实际 exact validator/输入来源/用途/当前 grant；沿源派生新 ID 必须重新真实发布 |
 | [建设准入](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy_factory.rs)、[建设 reducer](../../../crates/oasis7_world_state/src/state/industry_transition/factory_lifecycle.rs) | actual construction-power profile 与 site/owner/投入；维护、建成与回收有不同原身份 | 完整当前 extension gate、建设退出与原物理权，不能把最低电力6当建设电费 |

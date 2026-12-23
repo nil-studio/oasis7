@@ -137,15 +137,15 @@ NewRecipe,
 owned_struct!(oasis7_agent_api::world_action::SubstitutionCandidateV1,{
 candidate_digest:String,
 authority:oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1,
-rule:Option<oasis7_wasm_abi::SubstitutionRuleV1>,
+rule:Option<oasis7_agent_api::SubstitutionRuleV1>,
 kind:oasis7_agent_api::world_action::SubstitutionCandidateKindV1,
-plan:Option<oasis7_wasm_abi::SubstitutionQuantityPlanV1>,
+plan:Option<oasis7_agent_api::SubstitutionQuantityPlanV1>,
 native_source_quantity:Option<u64>,
 source_material_kind:Option<String>,
 candidate_root:Option<oasis7_agent_api::world_action::RootOperationV1>,
 cutover_plan:Option<oasis7_agent_api::world_action::DispositionPlanV1>,
 cutover_plan_digest:Option<String>,
-recipe_plan:Option<oasis7_wasm_abi::RecipeExecutionPlan>,
+recipe_plan:Option<oasis7_agent_api::RecipeExecutionPlan>,
 causal_equivalent:bool,
 conversion_required:bool,
 source_remaining:u64,
@@ -153,11 +153,11 @@ binding_revision:u64,
 resource_balances:std::collections::BTreeMap<String, i64>,
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionConversionV1
-owned_enum!(oasis7_wasm_abi::SubstitutionConversionV1,{
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionConversionV1
+owned_enum!(oasis7_agent_api::SubstitutionConversionV1,{
 None,
 Required{
-converter:oasis7_wasm_abi::SubstitutionProfileRefV1,
+converter:oasis7_agent_api::SubstitutionProfileRefV1,
 },
 });
 
@@ -173,14 +173,14 @@ expected_binding_revision:u64,
 profile_digest:String,
 selection:oasis7_agent_api::world_action::SubstitutionSelectionV1,
 target_recipe:String,
-baseline_impacts:oasis7_wasm_abi::SubstitutionImpactV1,
-candidate_impacts:oasis7_wasm_abi::SubstitutionImpactV1,
+baseline_impacts:oasis7_agent_api::SubstitutionImpactV1,
+candidate_impacts:oasis7_agent_api::SubstitutionImpactV1,
 output_material:String,
 output_unit:String,
 output_spec:String,
 output_quality:String,
 output_custody:String,
-owner_ledger_path_policy:oasis7_wasm_abi::SubstitutionProfileRefV1,
+owner_ledger_path_policy:oasis7_agent_api::SubstitutionProfileRefV1,
 input_state:String,
 costs:std::collections::BTreeMap<String, u64>,
 power_cost:u64,
@@ -192,17 +192,17 @@ risks:Vec<String>,
 next_recheck:u64,
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionImpactV1
-owned_struct!(oasis7_wasm_abi::SubstitutionImpactV1,{
-outputs:oasis7_wasm_abi::SubstitutionProfileRefV1,
-quality:oasis7_wasm_abi::SubstitutionProfileRefV1,
-power:oasis7_wasm_abi::SubstitutionProfileRefV1,
-time:oasis7_wasm_abi::SubstitutionProfileRefV1,
-byproducts:oasis7_wasm_abi::SubstitutionProfileRefV1,
-terminal:oasis7_wasm_abi::SubstitutionProfileRefV1,
-value_class:oasis7_wasm_abi::SubstitutionProfileRefV1,
-logistics:oasis7_wasm_abi::SubstitutionProfileRefV1,
-buffer:oasis7_wasm_abi::SubstitutionProfileRefV1,
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionImpactV1
+owned_struct!(oasis7_agent_api::SubstitutionImpactV1,{
+outputs:oasis7_agent_api::SubstitutionProfileRefV1,
+quality:oasis7_agent_api::SubstitutionProfileRefV1,
+power:oasis7_agent_api::SubstitutionProfileRefV1,
+time:oasis7_agent_api::SubstitutionProfileRefV1,
+byproducts:oasis7_agent_api::SubstitutionProfileRefV1,
+terminal:oasis7_agent_api::SubstitutionProfileRefV1,
+value_class:oasis7_agent_api::SubstitutionProfileRefV1,
+logistics:oasis7_agent_api::SubstitutionProfileRefV1,
+buffer:oasis7_agent_api::SubstitutionProfileRefV1,
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/recipe_substitution.rs :: SubstitutionPreviewRequestV1
@@ -231,17 +231,17 @@ candidates:Vec<oasis7_agent_api::world_action::SubstitutionCandidateV1>,
 evaluated_at:u64,
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionProfileRefV1
-owned_struct!(oasis7_wasm_abi::SubstitutionProfileRefV1,{
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionProfileRefV1
+owned_struct!(oasis7_agent_api::SubstitutionProfileRefV1,{
 id:String,
 version:String,
 digest:String,
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionQuantityPlanV1
-owned_struct!(oasis7_wasm_abi::SubstitutionQuantityPlanV1,{
-rule:oasis7_wasm_abi::SubstitutionProfileRefV1,
-domain:oasis7_wasm_abi::SubstitutionProfileRefV1,
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionQuantityPlanV1
+owned_struct!(oasis7_agent_api::SubstitutionQuantityPlanV1,{
+rule:oasis7_agent_api::SubstitutionProfileRefV1,
+domain:oasis7_agent_api::SubstitutionProfileRefV1,
 domain_key:String,
 source_unit:String,
 target_unit:String,
@@ -253,44 +253,44 @@ residual_denominator:u64,
 unmet_target:u64,
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionResidualV1
-owned_enum!(oasis7_wasm_abi::SubstitutionResidualV1,{
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionResidualV1
+owned_enum!(oasis7_agent_api::SubstitutionResidualV1,{
 Reject,
 Retain,
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionRoundingV1
-owned_enum!(oasis7_wasm_abi::SubstitutionRoundingV1,{
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionRoundingV1
+owned_enum!(oasis7_agent_api::SubstitutionRoundingV1,{
 Exact,
 Ceil,
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionRuleV1
-owned_struct!(oasis7_wasm_abi::SubstitutionRuleV1,{
-rule:oasis7_wasm_abi::SubstitutionProfileRefV1,
-recipe:oasis7_wasm_abi::SubstitutionProfileRefV1,
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionRuleV1
+owned_struct!(oasis7_agent_api::SubstitutionRuleV1,{
+rule:oasis7_agent_api::SubstitutionProfileRefV1,
+recipe:oasis7_agent_api::SubstitutionProfileRefV1,
 input_edge:String,
-required_material:oasis7_wasm_abi::SubstitutionProfileRefV1,
-allowed_materials:Vec<oasis7_wasm_abi::SubstitutionProfileRefV1>,
+required_material:oasis7_agent_api::SubstitutionProfileRefV1,
+allowed_materials:Vec<oasis7_agent_api::SubstitutionProfileRefV1>,
 accepted_specs:Vec<String>,
 accepted_quality:Vec<String>,
 accepted_custody:Vec<String>,
-owner_ledger_path_policy:oasis7_wasm_abi::SubstitutionProfileRefV1,
+owner_ledger_path_policy:oasis7_agent_api::SubstitutionProfileRefV1,
 source_unit:String,
 target_unit:String,
 ratio_numerator:u64,
 ratio_denominator:u64,
 executable_target_quantum:u64,
-rounding:oasis7_wasm_abi::SubstitutionRoundingV1,
-residual:oasis7_wasm_abi::SubstitutionResidualV1,
-aggregation_domain:oasis7_wasm_abi::SubstitutionProfileRefV1,
+rounding:oasis7_agent_api::SubstitutionRoundingV1,
+residual:oasis7_agent_api::SubstitutionResidualV1,
+aggregation_domain:oasis7_agent_api::SubstitutionProfileRefV1,
 source_loss_numerator:u64,
 source_loss_denominator:u64,
-impacts:oasis7_wasm_abi::SubstitutionImpactV1,
-conversion:oasis7_wasm_abi::SubstitutionConversionV1,
+impacts:oasis7_agent_api::SubstitutionImpactV1,
+conversion:oasis7_agent_api::SubstitutionConversionV1,
 applicable_input_states:Vec<String>,
-disposition_policy:oasis7_wasm_abi::SubstitutionProfileRefV1,
-recheck_policy:oasis7_wasm_abi::SubstitutionProfileRefV1,
+disposition_policy:oasis7_agent_api::SubstitutionProfileRefV1,
+recheck_policy:oasis7_agent_api::SubstitutionProfileRefV1,
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/recipe_substitution.rs :: SubstitutionScopeV1
@@ -303,12 +303,12 @@ DecisionAndExactConversion,
 owned_enum!(oasis7_agent_api::world_action::SubstitutionSelectionV1,{
 SameMaterialSource{
 source_lot:oasis7_agent_api::world_action::IndustrialRefV1,
-source_material:oasis7_wasm_abi::SubstitutionProfileRefV1,
+source_material:oasis7_agent_api::SubstitutionProfileRefV1,
 },
 ProfileRule{
-rule:oasis7_wasm_abi::SubstitutionProfileRefV1,
+rule:oasis7_agent_api::SubstitutionProfileRefV1,
 source_lot:oasis7_agent_api::world_action::IndustrialRefV1,
-source_material:oasis7_wasm_abi::SubstitutionProfileRefV1,
+source_material:oasis7_agent_api::SubstitutionProfileRefV1,
 },
 NewRecipe{
 candidate_root:oasis7_agent_api::world_action::IndustrialRefV1,

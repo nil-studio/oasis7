@@ -639,7 +639,7 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         job_id: ("job_id", u64, required),
         builder_agent_id: ("builder_agent_id", String, required),
         site_id: ("site_id", String, required),
-        spec: ("spec", oasis7_wasm_abi::FactoryModuleSpec, required),
+        spec: ("spec", oasis7_agent_api::FactoryModuleSpec, required),
         consume_ledger: (
             "consume_ledger",
             oasis7_agent_api::world_action::MaterialLedgerId,
@@ -660,7 +660,7 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         job_id: ("job_id", u64, required),
         builder_agent_id: ("builder_agent_id", String, required),
         site_id: ("site_id", String, required),
-        spec: ("spec", oasis7_wasm_abi::FactoryModuleSpec, required),
+        spec: ("spec", oasis7_agent_api::FactoryModuleSpec, required),
     },
     "FactoryDurabilityChanged" => FactoryDurabilityChanged {
         factory_id: ("factory_id", String, required),
@@ -687,7 +687,7 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
             oasis7_agent_api::world_action::MaterialLedgerId,
             scalar(oasis7_agent_api::world_action::MaterialLedgerId::World)
         ),
-        recovered: ("recovered", Vec<oasis7_wasm_abi::MaterialStack>, required),
+        recovered: ("recovered", Vec<oasis7_agent_api::MaterialStack>, required),
         durability_ppm: ("durability_ppm", i64, required),
     },
     "RecipeStarted" => RecipeStarted {
@@ -702,9 +702,9 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         factory_id: ("factory_id", String, required),
         recipe_id: ("recipe_id", String, required),
         accepted_batches: ("accepted_batches", u32, required),
-        consume: ("consume", Vec<oasis7_wasm_abi::MaterialStack>, required),
-        produce: ("produce", Vec<oasis7_wasm_abi::MaterialStack>, required),
-        byproducts: ("byproducts", Vec<oasis7_wasm_abi::MaterialStack>, required),
+        consume: ("consume", Vec<oasis7_agent_api::MaterialStack>, required),
+        produce: ("produce", Vec<oasis7_agent_api::MaterialStack>, required),
+        byproducts: ("byproducts", Vec<oasis7_agent_api::MaterialStack>, required),
         power_required: ("power_required", i64, required),
         power_owner_agent_id: ("power_owner_agent_id", Option<String>, default),
         duration_ticks: ("duration_ticks", u32, required),
@@ -735,8 +735,8 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
         factory_id: ("factory_id", String, required),
         recipe_id: ("recipe_id", String, required),
         accepted_batches: ("accepted_batches", u32, required),
-        produce: ("produce", Vec<oasis7_wasm_abi::MaterialStack>, required),
-        byproducts: ("byproducts", Vec<oasis7_wasm_abi::MaterialStack>, required),
+        produce: ("produce", Vec<oasis7_agent_api::MaterialStack>, required),
+        byproducts: ("byproducts", Vec<oasis7_agent_api::MaterialStack>, required),
         output_ledger: (
             "output_ledger",
             oasis7_agent_api::world_action::MaterialLedgerId,
@@ -915,7 +915,7 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
     "ProductValidated" => ProductValidated {
         requester_agent_id: ("requester_agent_id", String, required),
         module_id: ("module_id", String, required),
-        stack: ("stack", oasis7_wasm_abi::MaterialStack, required),
+        stack: ("stack", oasis7_agent_api::MaterialStack, required),
         stack_limit: ("stack_limit", u32, required),
         tradable: ("tradable", bool, required),
         quality_levels: ("quality_levels", Vec<String>, required),
@@ -930,22 +930,22 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
     "MaterialProfileGoverned" => MaterialProfileGoverned {
         operator_agent_id: ("operator_agent_id", String, required),
         proposal_id: ("proposal_id", u64, required),
-        profile: ("profile", oasis7_wasm_abi::MaterialProfileV1, required),
+        profile: ("profile", oasis7_agent_api::MaterialProfileV1, required),
     },
     "ProductProfileGoverned" => ProductProfileGoverned {
         operator_agent_id: ("operator_agent_id", String, required),
         proposal_id: ("proposal_id", u64, required),
-        profile: ("profile", oasis7_wasm_abi::ProductProfileV1, required),
+        profile: ("profile", oasis7_agent_api::ProductProfileV1, required),
     },
     "RecipeProfileGoverned" => RecipeProfileGoverned {
         operator_agent_id: ("operator_agent_id", String, required),
         proposal_id: ("proposal_id", u64, required),
-        profile: ("profile", oasis7_wasm_abi::RecipeProfileV1, required),
+        profile: ("profile", oasis7_agent_api::RecipeProfileV1, required),
     },
     "FactoryProfileGoverned" => FactoryProfileGoverned {
         operator_agent_id: ("operator_agent_id", String, required),
         proposal_id: ("proposal_id", u64, required),
-        profile: ("profile", oasis7_wasm_abi::FactoryProfileV1, required),
+        profile: ("profile", oasis7_agent_api::FactoryProfileV1, required),
     },
     "ModuleTickScheduleUpdated" => ModuleTickScheduleUpdated {
         instance_id: ("instance_id", String, required),

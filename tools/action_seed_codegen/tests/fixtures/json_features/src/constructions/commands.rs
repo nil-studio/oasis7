@@ -142,7 +142,7 @@ impl Fixture for oasis7_agent_api::world_action::IndustrialBaselineAuthorityV1 {
             state_digest: <String as Fixture>::fixture(),
             profile_digest: <String as Fixture>::fixture(),
             plan_digest: <String as Fixture>::fixture(),
-            baseline_impacts: <oasis7_wasm_abi::SubstitutionImpactV1 as Fixture>::fixture(),
+            baseline_impacts: <oasis7_agent_api::SubstitutionImpactV1 as Fixture>::fixture(),
             allowed_dispositions:
                 <Vec<oasis7_agent_api::world_action::IndustrialDispositionV1> as Fixture>::fixture(),
             terminal_capacities: <std::collections::BTreeMap<String, u64> as Fixture>::fixture(),
@@ -157,7 +157,7 @@ impl Fixture for oasis7_agent_api::world_action::IndustrialBaselineAuthorityV1 {
 impl Fixture for oasis7_agent_api::world_action::IndustrialInputBaselineV1 {
     fn fixture() -> Self {
         Self {
-            material_profile: <oasis7_wasm_abi::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            material_profile: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
             unit: <String as Fixture>::fixture(),
             spec: <String as Fixture>::fixture(),
             quality: <String as Fixture>::fixture(),
@@ -282,7 +282,7 @@ impl Fixture for oasis7_agent_api::world_action::OrdinaryStarterSlotV1 {
             location_id: <String as Fixture>::fixture(),
             location_anchor_revision: <u64 as Fixture>::fixture(),
             site_authority_revision: <u64 as Fixture>::fixture(),
-            factory_profile: <oasis7_wasm_abi::FactoryProfileV1 as Fixture>::fixture(),
+            factory_profile: <oasis7_agent_api::FactoryProfileV1 as Fixture>::fixture(),
             construction_power_revision: <u64 as Fixture>::fixture(),
             construction_electricity: <i64 as Fixture>::fixture(),
         }
@@ -510,7 +510,7 @@ impl Fixture for oasis7_agent_api::world_action::QualifiedIndustrialLotFactsV1 {
             owner_binding_digest: <String as Fixture>::fixture(),
             source_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(),
             material: <String as Fixture>::fixture(),
-            material_profile: <oasis7_wasm_abi::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            material_profile: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
             unit: <String as Fixture>::fixture(),
             spec: <String as Fixture>::fixture(),
             quality: <String as Fixture>::fixture(),
@@ -573,21 +573,34 @@ impl Fixture for oasis7_agent_api::world_action::SubstitutionCandidateV1 {
     fn fixture() -> Self {
         Self { candidate_digest: <String as Fixture>::fixture(),
 authority: <oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1 as Fixture>::fixture(),
-rule: <Option<oasis7_wasm_abi::SubstitutionRuleV1> as Fixture>::fixture(),
+rule: <Option<oasis7_agent_api::SubstitutionRuleV1> as Fixture>::fixture(),
 kind: <oasis7_agent_api::world_action::SubstitutionCandidateKindV1 as Fixture>::fixture(),
-plan: <Option<oasis7_wasm_abi::SubstitutionQuantityPlanV1> as Fixture>::fixture(),
+plan: <Option<oasis7_agent_api::SubstitutionQuantityPlanV1> as Fixture>::fixture(),
 native_source_quantity: <Option<u64> as Fixture>::fixture(),
 source_material_kind: <Option<String> as Fixture>::fixture(),
 candidate_root: <Option<oasis7_agent_api::world_action::RootOperationV1> as Fixture>::fixture(),
 cutover_plan: <Option<oasis7_agent_api::world_action::DispositionPlanV1> as Fixture>::fixture(),
 cutover_plan_digest: <Option<String> as Fixture>::fixture(),
-recipe_plan: <Option<oasis7_wasm_abi::RecipeExecutionPlan> as Fixture>::fixture(),
+recipe_plan: <Option<oasis7_agent_api::RecipeExecutionPlan> as Fixture>::fixture(),
 causal_equivalent: <bool as Fixture>::fixture(),
 conversion_required: <bool as Fixture>::fixture(),
 source_remaining: <u64 as Fixture>::fixture(),
 binding_revision: <u64 as Fixture>::fixture(),
 resource_balances: <std::collections::BTreeMap<String, i64> as Fixture>::fixture(),
  }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionConversionV1
+impl Fixture for oasis7_agent_api::SubstitutionConversionV1 {
+    fn fixture() -> Self {
+        Self::None
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::None);
+        f(Self::Required {
+            converter: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+        });
     }
 }
 
@@ -606,15 +619,15 @@ impl Fixture for oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV
             selection:
                 <oasis7_agent_api::world_action::SubstitutionSelectionV1 as Fixture>::fixture(),
             target_recipe: <String as Fixture>::fixture(),
-            baseline_impacts: <oasis7_wasm_abi::SubstitutionImpactV1 as Fixture>::fixture(),
-            candidate_impacts: <oasis7_wasm_abi::SubstitutionImpactV1 as Fixture>::fixture(),
+            baseline_impacts: <oasis7_agent_api::SubstitutionImpactV1 as Fixture>::fixture(),
+            candidate_impacts: <oasis7_agent_api::SubstitutionImpactV1 as Fixture>::fixture(),
             output_material: <String as Fixture>::fixture(),
             output_unit: <String as Fixture>::fixture(),
             output_spec: <String as Fixture>::fixture(),
             output_quality: <String as Fixture>::fixture(),
             output_custody: <String as Fixture>::fixture(),
             owner_ledger_path_policy:
-                <oasis7_wasm_abi::SubstitutionProfileRefV1 as Fixture>::fixture(),
+                <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
             input_state: <String as Fixture>::fixture(),
             costs: <std::collections::BTreeMap<String, u64> as Fixture>::fixture(),
             power_cost: <u64 as Fixture>::fixture(),
@@ -625,6 +638,23 @@ impl Fixture for oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV
                 <oasis7_agent_api::world_action::SubstitutionValuationV1 as Fixture>::fixture(),
             risks: <Vec<String> as Fixture>::fixture(),
             next_recheck: <u64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionImpactV1
+impl Fixture for oasis7_agent_api::SubstitutionImpactV1 {
+    fn fixture() -> Self {
+        Self {
+            outputs: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            quality: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            power: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            time: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            byproducts: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            terminal: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            value_class: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            logistics: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            buffer: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
         }
     }
 }
@@ -672,6 +702,92 @@ impl Fixture for oasis7_agent_api::world_action::SubstitutionPreviewV1 {
     }
 }
 
+// Original: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionProfileRefV1
+impl Fixture for oasis7_agent_api::SubstitutionProfileRefV1 {
+    fn fixture() -> Self {
+        Self {
+            id: <String as Fixture>::fixture(),
+            version: <String as Fixture>::fixture(),
+            digest: <String as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionQuantityPlanV1
+impl Fixture for oasis7_agent_api::SubstitutionQuantityPlanV1 {
+    fn fixture() -> Self {
+        Self {
+            rule: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            domain: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            domain_key: <String as Fixture>::fixture(),
+            source_unit: <String as Fixture>::fixture(),
+            target_unit: <String as Fixture>::fixture(),
+            source_required: <u64 as Fixture>::fixture(),
+            source_loss: <u64 as Fixture>::fixture(),
+            target_executable: <u64 as Fixture>::fixture(),
+            residual_numerator: <u64 as Fixture>::fixture(),
+            residual_denominator: <u64 as Fixture>::fixture(),
+            unmet_target: <u64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionResidualV1
+impl Fixture for oasis7_agent_api::SubstitutionResidualV1 {
+    fn fixture() -> Self {
+        Self::Reject
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Reject);
+        f(Self::Retain);
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionRoundingV1
+impl Fixture for oasis7_agent_api::SubstitutionRoundingV1 {
+    fn fixture() -> Self {
+        Self::Exact
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Exact);
+        f(Self::Ceil);
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionRuleV1
+impl Fixture for oasis7_agent_api::SubstitutionRuleV1 {
+    fn fixture() -> Self {
+        Self {
+            rule: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            recipe: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            input_edge: <String as Fixture>::fixture(),
+            required_material: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            allowed_materials:
+                <Vec<oasis7_agent_api::SubstitutionProfileRefV1> as Fixture>::fixture(),
+            accepted_specs: <Vec<String> as Fixture>::fixture(),
+            accepted_quality: <Vec<String> as Fixture>::fixture(),
+            accepted_custody: <Vec<String> as Fixture>::fixture(),
+            owner_ledger_path_policy:
+                <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            source_unit: <String as Fixture>::fixture(),
+            target_unit: <String as Fixture>::fixture(),
+            ratio_numerator: <u64 as Fixture>::fixture(),
+            ratio_denominator: <u64 as Fixture>::fixture(),
+            executable_target_quantum: <u64 as Fixture>::fixture(),
+            rounding: <oasis7_agent_api::SubstitutionRoundingV1 as Fixture>::fixture(),
+            residual: <oasis7_agent_api::SubstitutionResidualV1 as Fixture>::fixture(),
+            aggregation_domain: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            source_loss_numerator: <u64 as Fixture>::fixture(),
+            source_loss_denominator: <u64 as Fixture>::fixture(),
+            impacts: <oasis7_agent_api::SubstitutionImpactV1 as Fixture>::fixture(),
+            conversion: <oasis7_agent_api::SubstitutionConversionV1 as Fixture>::fixture(),
+            applicable_input_states: <Vec<String> as Fixture>::fixture(),
+            disposition_policy: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            recheck_policy: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
+        }
+    }
+}
+
 // Original: crates/oasis7_agent_api/src/world_action/recipe_substitution.rs :: SubstitutionScopeV1
 impl Fixture for oasis7_agent_api::world_action::SubstitutionScopeV1 {
     fn fixture() -> Self {
@@ -688,18 +804,18 @@ impl Fixture for oasis7_agent_api::world_action::SubstitutionSelectionV1 {
     fn fixture() -> Self {
         Self::SameMaterialSource {
             source_lot: <oasis7_agent_api::world_action::IndustrialRefV1 as Fixture>::fixture(),
-            source_material: <oasis7_wasm_abi::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            source_material: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
         }
     }
     fn each(mut f: impl FnMut(Self)) {
         f(Self::SameMaterialSource {
             source_lot: <oasis7_agent_api::world_action::IndustrialRefV1 as Fixture>::fixture(),
-            source_material: <oasis7_wasm_abi::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            source_material: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
         });
         f(Self::ProfileRule {
-            rule: <oasis7_wasm_abi::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            rule: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
             source_lot: <oasis7_agent_api::world_action::IndustrialRefV1 as Fixture>::fixture(),
-            source_material: <oasis7_wasm_abi::SubstitutionProfileRefV1 as Fixture>::fixture(),
+            source_material: <oasis7_agent_api::SubstitutionProfileRefV1 as Fixture>::fixture(),
         });
         f(Self::NewRecipe {
             candidate_root: <oasis7_agent_api::world_action::IndustrialRefV1 as Fixture>::fixture(),

@@ -1,5 +1,5 @@
 //! Canonical native factory specifications shared by all host entrypoints.
-use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
+use crate::{FactoryModuleSpec, MaterialStack};
 
 pub fn builtin_factory_spec(factory_kind: &str, factory_id: &str) -> Option<FactoryModuleSpec> {
     let mut spec = match factory_kind {

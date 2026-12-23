@@ -1,6 +1,6 @@
 //! Finite public starter offers and durable, owner-bound claim receipts.
 use super::MaterialLedgerId;
-use oasis7_wasm_abi::{FactoryProfileV1, MaterialStack};
+use crate::{FactoryProfileV1, MaterialStack};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

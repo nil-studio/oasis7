@@ -52,25 +52,25 @@ json_struct!(oasis7_agent_api::world_action::MainTokenTreasuryDistribution, "Mai
     amount:("amount",u64,required,required),
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: MaterialDefaultPriority
-json_enum!(oasis7_wasm_abi::MaterialDefaultPriority,"MaterialDefaultPriority",false,external,"","",{
+// Source: crates/oasis7_agent_api/src/economy.rs :: MaterialDefaultPriority
+json_enum!(oasis7_agent_api::MaterialDefaultPriority,"MaterialDefaultPriority",false,external,"","",{
 "urgent"=>Urgent,
 "standard"=>Standard,
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: MaterialProfileV1
-json_struct!(oasis7_wasm_abi::MaterialProfileV1, "MaterialProfileV1", false {
+// Source: crates/oasis7_agent_api/src/economy.rs :: MaterialProfileV1
+json_struct!(oasis7_agent_api::MaterialProfileV1, "MaterialProfileV1", false {
     kind:("kind",String,required,required),
     tier:("tier",u8,required,required),
     category:("category",String,required,required),
     stack_limit:("stack_limit",i64,required,required),
-    transport_loss_class:("transport_loss_class",oasis7_wasm_abi::MaterialTransportLossClass,default,default),
+    transport_loss_class:("transport_loss_class",oasis7_agent_api::MaterialTransportLossClass,default,default),
     decay_bps_per_tick:("decay_bps_per_tick",i64,default,default),
-    default_priority:("default_priority",oasis7_wasm_abi::MaterialDefaultPriority,default,default),
+    default_priority:("default_priority",oasis7_agent_api::MaterialDefaultPriority,default,default),
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: MaterialStack
-json_struct!(oasis7_wasm_abi::MaterialStack, "MaterialStack", false {
+// Source: crates/oasis7_agent_api/src/economy.rs :: MaterialStack
+json_struct!(oasis7_agent_api::MaterialStack, "MaterialStack", false {
     kind:("kind",String,required,required),
     amount:("amount",i64,required,required),
 });
@@ -81,8 +81,8 @@ json_enum!(oasis7_agent_api::world_action::MaterialTransitPriority,"MaterialTran
 "standard"=>Standard,
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: MaterialTransportLossClass
-json_enum!(oasis7_wasm_abi::MaterialTransportLossClass,"MaterialTransportLossClass",false,external,"","",{
+// Source: crates/oasis7_agent_api/src/economy.rs :: MaterialTransportLossClass
+json_enum!(oasis7_agent_api::MaterialTransportLossClass,"MaterialTransportLossClass",false,external,"","",{
 "low"=>Low,
 "medium"=>Medium,
 "high"=>High,
@@ -169,9 +169,9 @@ json_struct!(oasis7_wasm_abi::ModuleManifest, "ModuleManifest", false {
 
 // Source: crates/oasis7_agent_api/src/world_action/action.rs :: ModuleProfileChanges
 json_struct!(oasis7_agent_api::world_action::ModuleProfileChanges, "ModuleProfileChanges", false {
-    product_profiles:("product_profiles",Vec<oasis7_wasm_abi::ProductProfileV1>,default,default),
-    recipe_profiles:("recipe_profiles",Vec<oasis7_wasm_abi::RecipeProfileV1>,default,default),
-    factory_profiles:("factory_profiles",Vec<oasis7_wasm_abi::FactoryProfileV1>,default,default),
+    product_profiles:("product_profiles",Vec<oasis7_agent_api::ProductProfileV1>,default,default),
+    recipe_profiles:("recipe_profiles",Vec<oasis7_agent_api::RecipeProfileV1>,default,default),
+    factory_profiles:("factory_profiles",Vec<oasis7_agent_api::FactoryProfileV1>,default,default),
 });
 
 // Source: crates/oasis7_wasm_abi/src/lib.rs :: ModuleRole
@@ -296,7 +296,7 @@ json_struct!(oasis7_agent_api::world_action::OrdinaryStarterSlotV1, "OrdinarySta
     location_id:("location_id",String,required,required),
     location_anchor_revision:("location_anchor_revision",u64,required,required),
     site_authority_revision:("site_authority_revision",u64,required,required),
-    factory_profile:("factory_profile",oasis7_wasm_abi::FactoryProfileV1,required,required),
+    factory_profile:("factory_profile",oasis7_agent_api::FactoryProfileV1,required,required),
     construction_power_revision:("construction_power_revision",u64,required,required),
     construction_electricity:("construction_electricity",i64,required,required),
 });
@@ -465,17 +465,17 @@ json_enum!(oasis7_agent_api::world_action::OrganizationVoluntaryCaseKindV1,"Orga
 "reorganization"=>Reorganization,
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: ProductProfileV1
-json_struct!(oasis7_wasm_abi::ProductProfileV1, "ProductProfileV1", false {
+// Source: crates/oasis7_agent_api/src/economy.rs :: ProductProfileV1
+json_struct!(oasis7_agent_api::ProductProfileV1, "ProductProfileV1", false {
     product_id:("product_id",String,required,required),
     role_tag:("role_tag",String,required,required),
-    maintenance_sink:("maintenance_sink",Vec<oasis7_wasm_abi::MaterialStack>,default,default),
+    maintenance_sink:("maintenance_sink",Vec<oasis7_agent_api::MaterialStack>,default,default),
     tradable:("tradable",bool,required,required),
     unlock_stage:("unlock_stage",String,default,default),
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: ProductValidationDecision
-json_struct!(oasis7_wasm_abi::ProductValidationDecision, "ProductValidationDecision", false {
+// Source: crates/oasis7_agent_api/src/economy.rs :: ProductValidationDecision
+json_struct!(oasis7_agent_api::ProductValidationDecision, "ProductValidationDecision", false {
     product_id:("product_id",String,required,required),
     accepted:("accepted",bool,required,required),
     notes:("notes",Vec<String>,default,default),
@@ -491,7 +491,7 @@ json_struct!(oasis7_agent_api::world_action::QualifiedIndustrialLotFactsV1, "Qua
     owner_binding_digest:("owner_binding_digest",String,required,required),
     source_ledger:("source_ledger",oasis7_agent_api::world_action::MaterialLedgerId,required,required),
     material:("material",String,required,required),
-    material_profile:("material_profile",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+    material_profile:("material_profile",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
     unit:("unit",String,required,required),
     spec:("spec",String,required,required),
     quality:("quality",String,required,required),
@@ -503,21 +503,21 @@ json_struct!(oasis7_agent_api::world_action::QualifiedIndustrialLotFactsV1, "Qua
     consensus_height:("consensus_height",u64,required,required),
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: RecipeExecutionPlan
-json_struct!(oasis7_wasm_abi::RecipeExecutionPlan, "RecipeExecutionPlan", false {
+// Source: crates/oasis7_agent_api/src/economy.rs :: RecipeExecutionPlan
+json_struct!(oasis7_agent_api::RecipeExecutionPlan, "RecipeExecutionPlan", false {
     accepted_batches:("accepted_batches",u32,required,required),
-    consume:("consume",Vec<oasis7_wasm_abi::MaterialStack>,default,default),
-    produce:("produce",Vec<oasis7_wasm_abi::MaterialStack>,default,default),
-    byproducts:("byproducts",Vec<oasis7_wasm_abi::MaterialStack>,default,default),
+    consume:("consume",Vec<oasis7_agent_api::MaterialStack>,default,default),
+    produce:("produce",Vec<oasis7_agent_api::MaterialStack>,default,default),
+    byproducts:("byproducts",Vec<oasis7_agent_api::MaterialStack>,default,default),
     power_required:("power_required",i64,required,required),
     duration_ticks:("duration_ticks",u32,required,required),
     reject_reason:("reject_reason",Option<String>,default,default),
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: RecipeProfileV1
-json_struct!(oasis7_wasm_abi::RecipeProfileV1, "RecipeProfileV1", false {
+// Source: crates/oasis7_agent_api/src/economy.rs :: RecipeProfileV1
+json_struct!(oasis7_agent_api::RecipeProfileV1, "RecipeProfileV1", false {
     recipe_id:("recipe_id",String,required,required),
-    substitution_rules:("substitution_rules",Vec<oasis7_wasm_abi::SubstitutionRuleV1>,default,default),
+    substitution_rules:("substitution_rules",Vec<oasis7_agent_api::SubstitutionRuleV1>,default,default),
     bottleneck_tags:("bottleneck_tags",Vec<String>,default,default),
     stage_gate:("stage_gate",String,default,default),
     preferred_factory_tags:("preferred_factory_tags",Vec<String>,default,default),
@@ -603,15 +603,15 @@ json_enum!(oasis7_agent_api::world_action::SubstitutionCandidateKindV1,"Substitu
 json_struct!(oasis7_agent_api::world_action::SubstitutionCandidateV1, "SubstitutionCandidateV1", true {
     candidate_digest:("candidate_digest",String,required,required),
     authority:("authority",oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1,required,required),
-    rule:("rule",Option<oasis7_wasm_abi::SubstitutionRuleV1>,default,required),
+    rule:("rule",Option<oasis7_agent_api::SubstitutionRuleV1>,default,required),
     kind:("kind",oasis7_agent_api::world_action::SubstitutionCandidateKindV1,required,required),
-    plan:("plan",Option<oasis7_wasm_abi::SubstitutionQuantityPlanV1>,default,required),
+    plan:("plan",Option<oasis7_agent_api::SubstitutionQuantityPlanV1>,default,required),
     native_source_quantity:("native_source_quantity",Option<u64>,default,required),
     source_material_kind:("source_material_kind",Option<String>,default,required),
     candidate_root:("candidate_root",Option<oasis7_agent_api::world_action::RootOperationV1>,default,required),
     cutover_plan:("cutover_plan",Option<oasis7_agent_api::world_action::DispositionPlanV1>,default,required),
     cutover_plan_digest:("cutover_plan_digest",Option<String>,default,required),
-    recipe_plan:("recipe_plan",Option<oasis7_wasm_abi::RecipeExecutionPlan>,default,required),
+    recipe_plan:("recipe_plan",Option<oasis7_agent_api::RecipeExecutionPlan>,default,required),
     causal_equivalent:("causal_equivalent",bool,required,required),
     conversion_required:("conversion_required",bool,required,required),
     source_remaining:("source_remaining",u64,required,required),
@@ -619,11 +619,11 @@ json_struct!(oasis7_agent_api::world_action::SubstitutionCandidateV1, "Substitut
     resource_balances:("resource_balances",std::collections::BTreeMap<String, i64>,required,required),
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionConversionV1
-json_enum!(oasis7_wasm_abi::SubstitutionConversionV1,"SubstitutionConversionV1",true,internal,"mode","",{
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionConversionV1
+json_enum!(oasis7_agent_api::SubstitutionConversionV1,"SubstitutionConversionV1",true,internal,"mode","",{
 "none"=>None,
 "required"=>Required{
-    converter:("converter",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+    converter:("converter",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
 },
 });
 
@@ -639,14 +639,14 @@ json_struct!(oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1, "
     profile_digest:("profile_digest",String,required,required),
     selection:("selection",oasis7_agent_api::world_action::SubstitutionSelectionV1,required,required),
     target_recipe:("target_recipe",String,required,required),
-    baseline_impacts:("baseline_impacts",oasis7_wasm_abi::SubstitutionImpactV1,required,required),
-    candidate_impacts:("candidate_impacts",oasis7_wasm_abi::SubstitutionImpactV1,required,required),
+    baseline_impacts:("baseline_impacts",oasis7_agent_api::SubstitutionImpactV1,required,required),
+    candidate_impacts:("candidate_impacts",oasis7_agent_api::SubstitutionImpactV1,required,required),
     output_material:("output_material",String,required,required),
     output_unit:("output_unit",String,required,required),
     output_spec:("output_spec",String,required,required),
     output_quality:("output_quality",String,required,required),
     output_custody:("output_custody",String,required,required),
-    owner_ledger_path_policy:("owner_ledger_path_policy",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+    owner_ledger_path_policy:("owner_ledger_path_policy",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
     input_state:("input_state",String,required,required),
     costs:("costs",std::collections::BTreeMap<String, u64>,required,required),
     power_cost:("power_cost",u64,required,required),
@@ -658,17 +658,17 @@ json_struct!(oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1, "
     next_recheck:("next_recheck",u64,required,required),
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionImpactV1
-json_struct!(oasis7_wasm_abi::SubstitutionImpactV1, "SubstitutionImpactV1", true {
-    outputs:("outputs",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
-    quality:("quality",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
-    power:("power",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
-    time:("time",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
-    byproducts:("byproducts",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
-    terminal:("terminal",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
-    value_class:("value_class",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
-    logistics:("logistics",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
-    buffer:("buffer",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionImpactV1
+json_struct!(oasis7_agent_api::SubstitutionImpactV1, "SubstitutionImpactV1", true {
+    outputs:("outputs",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
+    quality:("quality",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
+    power:("power",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
+    time:("time",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
+    byproducts:("byproducts",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
+    terminal:("terminal",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
+    value_class:("value_class",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
+    logistics:("logistics",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
+    buffer:("buffer",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/recipe_substitution.rs :: SubstitutionPreviewRequestV1
@@ -697,17 +697,17 @@ json_struct!(oasis7_agent_api::world_action::SubstitutionPreviewV1, "Substitutio
     evaluated_at:("evaluated_at",u64,required,required),
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionProfileRefV1
-json_struct!(oasis7_wasm_abi::SubstitutionProfileRefV1, "SubstitutionProfileRefV1", true {
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionProfileRefV1
+json_struct!(oasis7_agent_api::SubstitutionProfileRefV1, "SubstitutionProfileRefV1", true {
     id:("id",String,required,required),
     version:("version",String,required,required),
     digest:("digest",String,required,required),
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionQuantityPlanV1
-json_struct!(oasis7_wasm_abi::SubstitutionQuantityPlanV1, "SubstitutionQuantityPlanV1", true {
-    rule:("rule",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
-    domain:("domain",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionQuantityPlanV1
+json_struct!(oasis7_agent_api::SubstitutionQuantityPlanV1, "SubstitutionQuantityPlanV1", true {
+    rule:("rule",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
+    domain:("domain",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
     domain_key:("domain_key",String,required,required),
     source_unit:("source_unit",String,required,required),
     target_unit:("target_unit",String,required,required),
@@ -719,44 +719,44 @@ json_struct!(oasis7_wasm_abi::SubstitutionQuantityPlanV1, "SubstitutionQuantityP
     unmet_target:("unmet_target",u64,required,required),
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionResidualV1
-json_enum!(oasis7_wasm_abi::SubstitutionResidualV1,"SubstitutionResidualV1",false,external,"","",{
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionResidualV1
+json_enum!(oasis7_agent_api::SubstitutionResidualV1,"SubstitutionResidualV1",false,external,"","",{
 "reject"=>Reject,
 "retain"=>Retain,
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionRoundingV1
-json_enum!(oasis7_wasm_abi::SubstitutionRoundingV1,"SubstitutionRoundingV1",false,external,"","",{
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionRoundingV1
+json_enum!(oasis7_agent_api::SubstitutionRoundingV1,"SubstitutionRoundingV1",false,external,"","",{
 "exact"=>Exact,
 "ceil"=>Ceil,
 });
 
-// Source: crates/oasis7_wasm_abi/src/recipe_substitution.rs :: SubstitutionRuleV1
-json_struct!(oasis7_wasm_abi::SubstitutionRuleV1, "SubstitutionRuleV1", true {
-    rule:("rule",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
-    recipe:("recipe",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionRuleV1
+json_struct!(oasis7_agent_api::SubstitutionRuleV1, "SubstitutionRuleV1", true {
+    rule:("rule",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
+    recipe:("recipe",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
     input_edge:("input_edge",String,required,required),
-    required_material:("required_material",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
-    allowed_materials:("allowed_materials",Vec<oasis7_wasm_abi::SubstitutionProfileRefV1>,required,required),
+    required_material:("required_material",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
+    allowed_materials:("allowed_materials",Vec<oasis7_agent_api::SubstitutionProfileRefV1>,required,required),
     accepted_specs:("accepted_specs",Vec<String>,required,required),
     accepted_quality:("accepted_quality",Vec<String>,required,required),
     accepted_custody:("accepted_custody",Vec<String>,required,required),
-    owner_ledger_path_policy:("owner_ledger_path_policy",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+    owner_ledger_path_policy:("owner_ledger_path_policy",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
     source_unit:("source_unit",String,required,required),
     target_unit:("target_unit",String,required,required),
     ratio_numerator:("ratio_numerator",u64,required,required),
     ratio_denominator:("ratio_denominator",u64,required,required),
     executable_target_quantum:("executable_target_quantum",u64,required,required),
-    rounding:("rounding",oasis7_wasm_abi::SubstitutionRoundingV1,required,required),
-    residual:("residual",oasis7_wasm_abi::SubstitutionResidualV1,required,required),
-    aggregation_domain:("aggregation_domain",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+    rounding:("rounding",oasis7_agent_api::SubstitutionRoundingV1,required,required),
+    residual:("residual",oasis7_agent_api::SubstitutionResidualV1,required,required),
+    aggregation_domain:("aggregation_domain",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
     source_loss_numerator:("source_loss_numerator",u64,required,required),
     source_loss_denominator:("source_loss_denominator",u64,required,required),
-    impacts:("impacts",oasis7_wasm_abi::SubstitutionImpactV1,required,required),
-    conversion:("conversion",oasis7_wasm_abi::SubstitutionConversionV1,required,required),
+    impacts:("impacts",oasis7_agent_api::SubstitutionImpactV1,required,required),
+    conversion:("conversion",oasis7_agent_api::SubstitutionConversionV1,required,required),
     applicable_input_states:("applicable_input_states",Vec<String>,required,required),
-    disposition_policy:("disposition_policy",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
-    recheck_policy:("recheck_policy",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+    disposition_policy:("disposition_policy",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
+    recheck_policy:("recheck_policy",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/recipe_substitution.rs :: SubstitutionScopeV1
@@ -769,12 +769,12 @@ json_enum!(oasis7_agent_api::world_action::SubstitutionScopeV1,"SubstitutionScop
 json_enum!(oasis7_agent_api::world_action::SubstitutionSelectionV1,"SubstitutionSelectionV1",true,internal,"kind","",{
 "same_material_source"=>SameMaterialSource{
     source_lot:("source_lot",oasis7_agent_api::world_action::IndustrialRefV1,required,required),
-    source_material:("source_material",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+    source_material:("source_material",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
 },
 "profile_rule"=>ProfileRule{
-    rule:("rule",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+    rule:("rule",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
     source_lot:("source_lot",oasis7_agent_api::world_action::IndustrialRefV1,required,required),
-    source_material:("source_material",oasis7_wasm_abi::SubstitutionProfileRefV1,required,required),
+    source_material:("source_material",oasis7_agent_api::SubstitutionProfileRefV1,required,required),
 },
 "new_recipe"=>NewRecipe{
     candidate_root:("candidate_root",oasis7_agent_api::world_action::IndustrialRefV1,required,required),

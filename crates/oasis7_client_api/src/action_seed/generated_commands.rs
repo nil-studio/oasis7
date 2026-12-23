@@ -121,7 +121,7 @@ decode_struct!(oasis7_agent_api::world_action::IndustrialBaselineAuthorityV1, ro
     state_digest: ("state_digest", String, required),
     profile_digest: ("profile_digest", String, required),
     plan_digest: ("plan_digest", String, required),
-    baseline_impacts: ("baseline_impacts", oasis7_wasm_abi::SubstitutionImpactV1, required),
+    baseline_impacts: ("baseline_impacts", oasis7_agent_api::SubstitutionImpactV1, required),
     allowed_dispositions: (
         "allowed_dispositions",
         Vec<oasis7_agent_api::world_action::IndustrialDispositionV1>,
@@ -139,7 +139,7 @@ decode_struct!(
     roundtrip_industrial_input_baseline_v1 {
         material_profile: (
             "material_profile",
-            oasis7_wasm_abi::SubstitutionProfileRefV1,
+            oasis7_agent_api::SubstitutionProfileRefV1,
             required
         ),
         unit: ("unit", String, required),
@@ -263,7 +263,7 @@ decode_struct!(
         site_authority_revision: ("site_authority_revision", u64, required),
         factory_profile: (
             "factory_profile",
-            oasis7_wasm_abi::FactoryProfileV1,
+            oasis7_agent_api::FactoryProfileV1,
             required
         ),
         construction_power_revision: ("construction_power_revision", u64, required),
@@ -481,7 +481,7 @@ decode_struct!(
         material: ("material", String, required),
         material_profile: (
             "material_profile",
-            oasis7_wasm_abi::SubstitutionProfileRefV1,
+            oasis7_agent_api::SubstitutionProfileRefV1,
             required
         ),
         unit: ("unit", String, required),
@@ -554,9 +554,9 @@ decode_struct!(oasis7_agent_api::world_action::SubstitutionCandidateV1, roundtri
         oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1,
         required
     ),
-    rule: ("rule", Option<oasis7_wasm_abi::SubstitutionRuleV1>, default),
+    rule: ("rule", Option<oasis7_agent_api::SubstitutionRuleV1>, default),
     kind: ("kind", oasis7_agent_api::world_action::SubstitutionCandidateKindV1, required),
-    plan: ("plan", Option<oasis7_wasm_abi::SubstitutionQuantityPlanV1>, default),
+    plan: ("plan", Option<oasis7_agent_api::SubstitutionQuantityPlanV1>, default),
     native_source_quantity: ("native_source_quantity", Option<u64>, default),
     source_material_kind: ("source_material_kind", Option<String>, default),
     candidate_root: (
@@ -570,12 +570,20 @@ decode_struct!(oasis7_agent_api::world_action::SubstitutionCandidateV1, roundtri
         default
     ),
     cutover_plan_digest: ("cutover_plan_digest", Option<String>, default),
-    recipe_plan: ("recipe_plan", Option<oasis7_wasm_abi::RecipeExecutionPlan>, default),
+    recipe_plan: ("recipe_plan", Option<oasis7_agent_api::RecipeExecutionPlan>, default),
     causal_equivalent: ("causal_equivalent", bool, required),
     conversion_required: ("conversion_required", bool, required),
     source_remaining: ("source_remaining", u64, required),
     binding_revision: ("binding_revision", u64, required),
     resource_balances: ("resource_balances", std::collections::BTreeMap<String, i64>, required),
+});
+
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionConversionV1
+decode_enum!(oasis7_agent_api::SubstitutionConversionV1, roundtrip_substitution_conversion_v1, internal, "mode", "", {
+    "none" => None,
+    "required" => Required {
+        converter: ("converter", oasis7_agent_api::SubstitutionProfileRefV1, required),
+    },
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/recipe_substitution.rs :: SubstitutionExecutionAuthorityV1
@@ -590,8 +598,8 @@ decode_struct!(oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1,
     profile_digest: ("profile_digest", String, required),
     selection: ("selection", oasis7_agent_api::world_action::SubstitutionSelectionV1, required),
     target_recipe: ("target_recipe", String, required),
-    baseline_impacts: ("baseline_impacts", oasis7_wasm_abi::SubstitutionImpactV1, required),
-    candidate_impacts: ("candidate_impacts", oasis7_wasm_abi::SubstitutionImpactV1, required),
+    baseline_impacts: ("baseline_impacts", oasis7_agent_api::SubstitutionImpactV1, required),
+    candidate_impacts: ("candidate_impacts", oasis7_agent_api::SubstitutionImpactV1, required),
     output_material: ("output_material", String, required),
     output_unit: ("output_unit", String, required),
     output_spec: ("output_spec", String, required),
@@ -599,7 +607,7 @@ decode_struct!(oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1,
     output_custody: ("output_custody", String, required),
     owner_ledger_path_policy: (
         "owner_ledger_path_policy",
-        oasis7_wasm_abi::SubstitutionProfileRefV1,
+        oasis7_agent_api::SubstitutionProfileRefV1,
         required
     ),
     input_state: ("input_state", String, required),
@@ -612,6 +620,54 @@ decode_struct!(oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1,
     risks: ("risks", Vec<String>, required),
     next_recheck: ("next_recheck", u64, required),
 });
+
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionImpactV1
+decode_struct!(
+    oasis7_agent_api::SubstitutionImpactV1,
+    roundtrip_substitution_impact_v1 {
+        outputs: (
+            "outputs",
+            oasis7_agent_api::SubstitutionProfileRefV1,
+            required
+        ),
+        quality: (
+            "quality",
+            oasis7_agent_api::SubstitutionProfileRefV1,
+            required
+        ),
+        power: (
+            "power",
+            oasis7_agent_api::SubstitutionProfileRefV1,
+            required
+        ),
+        time: ("time", oasis7_agent_api::SubstitutionProfileRefV1, required),
+        byproducts: (
+            "byproducts",
+            oasis7_agent_api::SubstitutionProfileRefV1,
+            required
+        ),
+        terminal: (
+            "terminal",
+            oasis7_agent_api::SubstitutionProfileRefV1,
+            required
+        ),
+        value_class: (
+            "value_class",
+            oasis7_agent_api::SubstitutionProfileRefV1,
+            required
+        ),
+        logistics: (
+            "logistics",
+            oasis7_agent_api::SubstitutionProfileRefV1,
+            required
+        ),
+        buffer: (
+            "buffer",
+            oasis7_agent_api::SubstitutionProfileRefV1,
+            required
+        ),
+    }
+);
 
 // Source: crates/oasis7_agent_api/src/world_action/recipe_substitution.rs :: SubstitutionPreviewRequestV1
 decode_struct!(oasis7_agent_api::world_action::SubstitutionPreviewRequestV1, roundtrip_substitution_preview_request_v1 {
@@ -647,6 +703,94 @@ decode_struct!(oasis7_agent_api::world_action::SubstitutionPreviewV1, roundtrip_
     evaluated_at: ("evaluated_at", u64, required),
 });
 
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionProfileRefV1
+decode_struct!(
+    oasis7_agent_api::SubstitutionProfileRefV1,
+    roundtrip_substitution_profile_ref_v1 {
+        id: ("id", String, required),
+        version: ("version", String, required),
+        digest: ("digest", String, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionQuantityPlanV1
+decode_struct!(
+    oasis7_agent_api::SubstitutionQuantityPlanV1,
+    roundtrip_substitution_quantity_plan_v1 {
+        rule: ("rule", oasis7_agent_api::SubstitutionProfileRefV1, required),
+        domain: (
+            "domain",
+            oasis7_agent_api::SubstitutionProfileRefV1,
+            required
+        ),
+        domain_key: ("domain_key", String, required),
+        source_unit: ("source_unit", String, required),
+        target_unit: ("target_unit", String, required),
+        source_required: ("source_required", u64, required),
+        source_loss: ("source_loss", u64, required),
+        target_executable: ("target_executable", u64, required),
+        residual_numerator: ("residual_numerator", u64, required),
+        residual_denominator: ("residual_denominator", u64, required),
+        unmet_target: ("unmet_target", u64, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionResidualV1
+decode_enum!(oasis7_agent_api::SubstitutionResidualV1, roundtrip_substitution_residual_v1, external, "", "", {
+    "reject" => Reject,
+    "retain" => Retain,
+});
+
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionRoundingV1
+decode_enum!(oasis7_agent_api::SubstitutionRoundingV1, roundtrip_substitution_rounding_v1, external, "", "", {
+    "exact" => Exact,
+    "ceil" => Ceil,
+});
+
+// Source: crates/oasis7_agent_api/src/recipe_substitution.rs :: SubstitutionRuleV1
+decode_struct!(oasis7_agent_api::SubstitutionRuleV1, roundtrip_substitution_rule_v1 {
+    rule: ("rule", oasis7_agent_api::SubstitutionProfileRefV1, required),
+    recipe: ("recipe", oasis7_agent_api::SubstitutionProfileRefV1, required),
+    input_edge: ("input_edge", String, required),
+    required_material: ("required_material", oasis7_agent_api::SubstitutionProfileRefV1, required),
+    allowed_materials: (
+        "allowed_materials",
+        Vec<oasis7_agent_api::SubstitutionProfileRefV1>,
+        required
+    ),
+    accepted_specs: ("accepted_specs", Vec<String>, required),
+    accepted_quality: ("accepted_quality", Vec<String>, required),
+    accepted_custody: ("accepted_custody", Vec<String>, required),
+    owner_ledger_path_policy: (
+        "owner_ledger_path_policy",
+        oasis7_agent_api::SubstitutionProfileRefV1,
+        required
+    ),
+    source_unit: ("source_unit", String, required),
+    target_unit: ("target_unit", String, required),
+    ratio_numerator: ("ratio_numerator", u64, required),
+    ratio_denominator: ("ratio_denominator", u64, required),
+    executable_target_quantum: ("executable_target_quantum", u64, required),
+    rounding: ("rounding", oasis7_agent_api::SubstitutionRoundingV1, required),
+    residual: ("residual", oasis7_agent_api::SubstitutionResidualV1, required),
+    aggregation_domain: (
+        "aggregation_domain",
+        oasis7_agent_api::SubstitutionProfileRefV1,
+        required
+    ),
+    source_loss_numerator: ("source_loss_numerator", u64, required),
+    source_loss_denominator: ("source_loss_denominator", u64, required),
+    impacts: ("impacts", oasis7_agent_api::SubstitutionImpactV1, required),
+    conversion: ("conversion", oasis7_agent_api::SubstitutionConversionV1, required),
+    applicable_input_states: ("applicable_input_states", Vec<String>, required),
+    disposition_policy: (
+        "disposition_policy",
+        oasis7_agent_api::SubstitutionProfileRefV1,
+        required
+    ),
+    recheck_policy: ("recheck_policy", oasis7_agent_api::SubstitutionProfileRefV1, required),
+});
+
 // Source: crates/oasis7_agent_api/src/world_action/recipe_substitution.rs :: SubstitutionScopeV1
 decode_enum!(oasis7_agent_api::world_action::SubstitutionScopeV1, roundtrip_substitution_scope_v1, external, "", "", {
     "decision_only" => DecisionOnly,
@@ -657,12 +801,12 @@ decode_enum!(oasis7_agent_api::world_action::SubstitutionScopeV1, roundtrip_subs
 decode_enum!(oasis7_agent_api::world_action::SubstitutionSelectionV1, roundtrip_substitution_selection_v1, internal, "kind", "", {
     "same_material_source" => SameMaterialSource {
         source_lot: ("source_lot", oasis7_agent_api::world_action::IndustrialRefV1, required),
-        source_material: ("source_material", oasis7_wasm_abi::SubstitutionProfileRefV1, required),
+        source_material: ("source_material", oasis7_agent_api::SubstitutionProfileRefV1, required),
     },
     "profile_rule" => ProfileRule {
-        rule: ("rule", oasis7_wasm_abi::SubstitutionProfileRefV1, required),
+        rule: ("rule", oasis7_agent_api::SubstitutionProfileRefV1, required),
         source_lot: ("source_lot", oasis7_agent_api::world_action::IndustrialRefV1, required),
-        source_material: ("source_material", oasis7_wasm_abi::SubstitutionProfileRefV1, required),
+        source_material: ("source_material", oasis7_agent_api::SubstitutionProfileRefV1, required),
     },
     "new_recipe" => NewRecipe {
         candidate_root: (
