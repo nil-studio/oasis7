@@ -1,4 +1,4 @@
-import { For, Index, Show } from "solid-js";
+import { For, Index, Show, createSignal } from "solid-js";
 import * as core from "./legacy_core.js";
 import { pixelWorldEntityMarkerCode, pixelWorldReadableAgentLabel, pixelWorldReadableModuleLabel } from "./pixel_world_identity.js";
 import { pixelWorldSparseScenePresentation } from "./pixel_world_presentation.js";
@@ -168,16 +168,85 @@ export function PixelWorldHostVisualLayer(props) {
 }
 
 export function PixelWorldCanvasLegend(props) {
-  return <div class="pixel-world-canvas__legend" data-pixel-world-legend="true" aria-label={tr(props.locale(), "世界图例", "World legend")}>
-    <div class="pixel-world-canvas__legend-title">{tr(props.locale(), "图例", "Legend")}</div>
-    <div class="pixel-world-canvas__legend-item pixel-world-canvas__legend-item--location"><span class="pixel-world-canvas__legend-swatch pixel-world-canvas__legend-swatch--location" aria-hidden="true">▣</span><span>{tr(props.locale(), "地点微仓", "Location")}</span></div>
-    <div class="pixel-world-canvas__legend-item pixel-world-canvas__legend-item--agent"><span class="pixel-world-canvas__legend-swatch pixel-world-canvas__legend-swatch--agent" aria-hidden="true">●</span><span>{tr(props.locale(), "行动体", "Agent")}</span></div>
-    <div class="pixel-world-canvas__legend-item pixel-world-canvas__legend-item--facility"><span class="pixel-world-canvas__legend-swatch pixel-world-canvas__legend-swatch--facility" aria-hidden="true">⚙</span><span>{tr(props.locale(), "工业设施", "Facility")}</span></div>
-    <div class="pixel-world-canvas__legend-item pixel-world-canvas__legend-item--route"><span class="pixel-world-canvas__legend-swatch" aria-hidden="true" /><span>{tr(props.locale(), "路线", "Route")}</span></div>
-    <div class="pixel-world-canvas__legend-item pixel-world-canvas__legend-item--goal"><span class="pixel-world-canvas__legend-swatch" aria-hidden="true">◆</span><span>{tr(props.locale(), "目标", "Goal")}</span></div>
-    <div class="pixel-world-canvas__legend-item pixel-world-canvas__legend-item--blocker"><span class="pixel-world-canvas__legend-swatch" aria-hidden="true">!</span><span>{tr(props.locale(), "阻塞", "Blocker")}</span></div>
-    <div class="pixel-world-canvas__legend-item pixel-world-canvas__legend-item--resource"><span class="pixel-world-canvas__legend-swatch" aria-hidden="true">▪</span><span>{tr(props.locale(), "资源地形", "Resource terrain")}</span></div>
-  </div>;
+  const [activeFilter, setActiveFilter] = createSignal(null);
+  const readState = () => (typeof props.renderState === "function" ? props.renderState() : props.renderState) || null;
+  const countFor = (layer) => {
+    const rs = readState();
+    if (!rs) return null;
+    if (layer === "location") return (rs.locations || []).length;
+    if (layer === "agent") return (rs.agents || []).length;
+    if (layer === "facility") return (rs.module_visual_entities || []).length;
+    if (layer === "route") return (rs.links || []).length;
+    if (layer === "goal") return (rs.visual_hotspots || []).filter((h) => h?.kind !== "blocker").length;
+    if (layer === "blocker") return (rs.visual_hotspots || []).filter((h) => h?.kind === "blocker").length;
+    if (layer === "resource") return (rs.fragment_terrain || []).length;
+    return null;
+  };
+  const toggleLayer = (layer) => {
+    const next = activeFilter() === layer ? null : layer;
+    setActiveFilter(next);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("oasis7:pixel-world-legend-filter", { detail: { layer: next } }));
+    }
+  };
+  const onItemKeyDown = (ev, layer) => {
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      toggleLayer(layer);
+    }
+  };
+  const items = () => [
+    { key: "location", swatchClass: " pixel-world-canvas__legend-swatch--location", glyph: "▣", label: tr(props.locale(), "地点微仓", "Location") },
+    { key: "agent", swatchClass: " pixel-world-canvas__legend-swatch--agent", glyph: "●", label: tr(props.locale(), "行动体", "Agent") },
+    { key: "facility", swatchClass: " pixel-world-canvas__legend-swatch--facility", glyph: "⚙", label: tr(props.locale(), "工业设施", "Facility") },
+    { key: "route", swatchClass: "", glyph: "", label: tr(props.locale(), "路线", "Route") },
+    { key: "goal", swatchClass: "", glyph: "◆", label: tr(props.locale(), "目标", "Goal") },
+    { key: "blocker", swatchClass: "", glyph: "!", label: tr(props.locale(), "阻塞", "Blocker") },
+    { key: "resource", swatchClass: "", glyph: "▪", label: tr(props.locale(), "资源地形", "Resource terrain") },
+  ];
+  return (
+    <div
+      class={`pixel-world-canvas__legend${activeFilter() ? " pixel-world-canvas__legend--filtering" : ""}`}
+      data-pixel-world-legend="true"
+      data-active-legend-filter={activeFilter() || undefined}
+      aria-label={tr(props.locale(), "世界图例", "World legend")}
+    >
+      <div class="pixel-world-canvas__legend-title">{tr(props.locale(), "图例", "Legend")}</div>
+      <For each={items()}>
+        {(item) => {
+          const isActive = () => activeFilter() === item.key;
+          const cnt = () => countFor(item.key);
+          return (
+            <div
+              role="button"
+              tabIndex={0}
+              class={`pixel-world-canvas__legend-item pixel-world-canvas__legend-item--${item.key}${isActive() ? " pixel-world-canvas__legend-item--active" : ""}`}
+              data-legend-filter={item.key}
+              aria-pressed={isActive() ? "true" : "false"}
+              onClick={() => toggleLayer(item.key)}
+              onKeyDown={(ev) => onItemKeyDown(ev, item.key)}
+            >
+              <span class={`pixel-world-canvas__legend-swatch${item.swatchClass}`} aria-hidden="true">{item.glyph}</span>
+              <span>{item.label}</span>
+              <Show when={cnt() !== null}>
+                <span class="pixel-world-canvas__legend-count" data-testid={`legend-count-${item.key}`}>{cnt()}</span>
+              </Show>
+            </div>
+          );
+        }}
+      </For>
+      <Show when={activeFilter()}>
+        <button
+          type="button"
+          class="pixel-world-canvas__legend-reset"
+          data-testid="pixel-world-legend-reset"
+          onClick={() => toggleLayer(activeFilter())}
+        >
+          {tr(props.locale(), "✕ 全部", "✕ All")}
+        </button>
+      </Show>
+    </div>
+  );
 }
 
 export function PixelWorldSparseSceneGuidance(props) {

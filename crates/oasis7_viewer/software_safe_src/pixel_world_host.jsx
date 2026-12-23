@@ -602,7 +602,7 @@ function PixelWorldCommercialHud(props) {
           <span class="badge badge--accent">{core.isLocaleZh(props.locale()) ? `行动体 ${surface().world_read.agents}` : `agents=${surface().world_read.agents}`}</span>
         </div>
         <PixelWorldSparseSceneGuidance locale={props.locale} renderState={props.renderState} />
-        <PixelWorldCanvasLegend locale={props.locale} />
+        <PixelWorldCanvasLegend locale={props.locale} renderState={props.renderState} />
       </div>
     </Show>
   );

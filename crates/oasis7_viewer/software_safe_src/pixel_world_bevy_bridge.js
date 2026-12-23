@@ -19,7 +19,12 @@ import {
 import {
   computeOffscreenTargetWayfinders,
   drawOffscreenTargetWayfinders,
+  drawSlagSubgradeSleepers,
   drawTacticalAgentUnit,
+  drawTacticalLocationHub,
+  isLayerDimmedBySpotlight,
+  resolveCanvasRightSafeLimit,
+  resolveCorridorEndpointHealth,
 } from "./pixel_world_tactical_units.js";
 
 
@@ -216,18 +221,21 @@ function drawMicroDepotHalos(context, renderState, width, height, cameraState, a
     context.stroke();
 
     // Industrial throughput & upkeep capacity gauge docked on halo crest
-    if (pct !== null) {
+    const rightLimit = resolveCanvasRightSafeLimit(width);
+    if (pct !== null && pt.x <= rightLimit + 14) {
       const capText = isZh
         ? `${degraded ? "⚠ " : ""}储运 ${pct}%${unpaid ? "·欠费" : ""}`
         : `${degraded ? "! " : ""}Cap ${pct}%${unpaid ? "·unpaid" : ""}`;
       const gaugeY = Math.max(14, pt.y - radiusPx - 10);
-      drawPillLabel(context, capText, pt.x, gaugeY, {
+      const estHalfW = Math.ceil(capText.length * (isZh ? 5.8 : 4.2) + 12);
+      const safeGaugeX = clamp(pt.x, estHalfW + 8, Math.max(estHalfW + 8, resolveCanvasRightSafeLimit(width) - estHalfW - 4));
+      drawPillLabel(context, capText, safeGaugeX, gaugeY, {
         borderColor: degraded ? "rgba(251, 146, 60, 0.75)" : "rgba(52, 211, 153, 0.62)",
         textColor: degraded ? "#fed7aa" : "#a7f3d0",
         bgColor: degraded ? "rgba(42, 20, 10, 0.9)" : "rgba(8, 26, 22, 0.88)",
       });
       const barW = 46;
-      const barLeft = Math.round(pt.x - barW / 2);
+      const barLeft = Math.round(safeGaugeX - barW / 2);
       const barTop = Math.round(gaugeY + 21);
       context.fillStyle = "rgba(15, 23, 30, 0.9)";
       context.fillRect(barLeft, barTop, barW, 3.5);
@@ -256,7 +264,12 @@ function drawSupplyRoutes(context, renderState, width, height, cameraState, anim
     const associated = isRouteHovered || matchesRef(sel) || matchesRef(activeRef);
     const status = String(link.status || "").toLowerCase();
     const blocked = status === "blocked";
-    const degraded = status === "degraded";
+    const endpointHealth = resolveCorridorEndpointHealth(link, renderState);
+    const degraded = status === "degraded" || (!blocked && endpointHealth.endpointDegraded);
+
+    if (endpointHealth.slagSubgrade) {
+      drawSlagSubgradeSleepers(context, fromPt, toPt, associated, degraded, blocked);
+    }
 
     // Soft corridor glow
     context.beginPath();
@@ -325,13 +338,15 @@ function drawSupplyRoutes(context, renderState, width, height, cameraState, anim
     // Route haul distance & degraded/blocked hazard callout
     if (associated || blocked || degraded) {
       const distText = formatWorldRouteDistance(link.from, link.to);
+      const pctSegment = endpointHealth.worstPct !== null ? `${endpointHealth.worstPct}%` : "";
       const hazardPrefix = blocked
         ? (isZh ? "⚠ 阻塞" : "! Blocked")
         : degraded
           ? (isZh ? "⚠ 限流" : "! Degraded")
           : "";
-      const callout = [hazardPrefix, distText].filter(Boolean).join(" · ");
-      if (callout) {
+      const callout = [hazardPrefix, pctSegment, distText].filter(Boolean).join(" · ");
+      const rightLimit = resolveCanvasRightSafeLimit(width);
+      if (callout && midX <= rightLimit + 14) {
         let pillY = midY - 24;
         for (const agent of renderState.agents || []) {
           const apt = toCanvasPoint(agent.pos, bounds, width, height, cameraState);
@@ -339,7 +354,9 @@ function drawSupplyRoutes(context, renderState, width, height, cameraState, anim
             pillY = Math.min(pillY, apt.y - 50);
           }
         }
-        drawPillLabel(context, callout, midX, pillY, {
+        const estHalfW = Math.ceil(callout.length * (isZh ? 5.6 : 4.2) + 12);
+        const safeMidX = clamp(midX, estHalfW + 10, Math.max(estHalfW + 10, resolveCanvasRightSafeLimit(width) - estHalfW - 4));
+        drawPillLabel(context, callout, safeMidX, pillY, {
           borderColor: blocked
             ? "rgba(248, 113, 113, 0.78)"
             : degraded
@@ -446,13 +463,14 @@ function drawModulesAndStamps(context, renderState, width, height, cameraState, 
   }
 }
 
-function drawHotspotBeacons(context, renderState, width, height, cameraState, animationMs, isZh, hoverSelection) {
+function drawHotspotBeacons(context, renderState, width, height, cameraState, animationMs, isZh, hoverSelection, spotlightFilter = null) {
   const bounds = renderState.world_bounds;
   if (!bounds || typeof context.fill !== "function") return;
   for (const [idx, hs] of (renderState.visual_hotspots || []).slice(0, 12).entries()) {
     const pt = toCanvasPoint(hs.pos, bounds, width, height, cameraState);
     if (!pt) continue;
     const isBlocker = hs.kind === "blocker";
+    context.globalAlpha = isLayerDimmedBySpotlight(spotlightFilter, isBlocker ? "blocker" : "goal") ? 0.22 : 1;
     const isHovered = hoverSelection?.kind === "hotspot" && hoverSelection?.id === hs.id;
     if (typeof context.arc === "function") {
       const wave = (((animationMs / 1600) + 0.35 + idx * 0.4) % 1);
@@ -489,9 +507,18 @@ function drawHotspotBeacons(context, renderState, width, height, cameraState, an
     }
     drawHotspotMicroCallout(context, hs, pt, renderState, width, height, cameraState, isZh, drawPillLabel);
   }
+  context.globalAlpha = 1;
 }
 
-function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSelection = null, pointerPoint = null) {
+function drawBridgeFrame(
+  canvas,
+  renderState,
+  cameraState,
+  animationMs,
+  hoverSelection = null,
+  pointerPoint = null,
+  spotlightFilter = null,
+) {
   const context = canvas.getContext("2d");
   if (!context) {
     throw new Error("2d canvas context unavailable");
@@ -499,6 +526,7 @@ function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSel
 
   const { width, height } = syncLogicalCanvasSize(canvas, context);
   const isZh = isZhRenderState(renderState);
+  const alphaFor = (layer) => (isLayerDimmedBySpotlight(spotlightFilter, layer) ? 0.22 : 1);
   context.clearRect(0, 0, width, height);
 
   context.fillStyle = "#09131b";
@@ -506,58 +534,41 @@ function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSel
 
   drawGrid(context, width, height, cameraState);
   drawTacticalCoordinateAxes(context, renderState, width, height, cameraState, pointerPoint, hoverSelection);
+
+  context.globalAlpha = alphaFor("location");
   drawMicroDepotHalos(context, renderState, width, height, cameraState, animationMs, isZh);
+
+  context.globalAlpha = spotlightFilter ? 0.32 : 1;
   drawMineralAndFacilityTethers(context, renderState, width, height, cameraState, hoverSelection, animationMs, drawPillLabel);
+
+  context.globalAlpha = alphaFor("resource");
   drawTerrainFragments(context, renderState, width, height, cameraState, hoverSelection, isZh);
+
+  context.globalAlpha = alphaFor("route");
   drawSupplyRoutes(context, renderState, width, height, cameraState, animationMs, hoverSelection, isZh);
+
+  context.globalAlpha = alphaFor("agent");
   drawAgentAssignmentTethers(context, renderState, width, height, cameraState, hoverSelection);
+
+  context.globalAlpha = alphaFor("facility");
   drawModulesAndStamps(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs);
 
+  context.globalAlpha = alphaFor("location");
   for (const location of renderState.locations || []) {
     const point = toCanvasPoint(location.pos, renderState.world_bounds, width, height, cameraState);
     if (!point) continue;
     const isSelected = renderState.selection?.kind === "location" && renderState.selection?.id === location.id;
     const isHovered = hoverSelection?.kind === "location" && hoverSelection?.id === location.id;
-    const isPrimary = location.marker_role === "primary_hub";
-    const pulse = 1 + (0.05 * Math.sin((animationMs / 380) + location.id.length));
-    const size = (isPrimary ? 20 : 17) * pulse;
-    const padSize = size + 10;
-    drawSubsurfaceGeodeHalo(context, location, point, animationMs);
-    // Stepped industrial foundation apron
-    context.fillStyle = "rgba(11, 29, 34, 0.58)";
-    context.fillRect(point.x - padSize / 2, point.y - padSize / 2, padSize, padSize);
-    context.strokeStyle = isPrimary ? "rgba(110, 231, 183, 0.34)" : "rgba(94, 234, 212, 0.25)";
-    context.lineWidth = 1;
-    context.strokeRect(point.x - padSize / 2, point.y - padSize / 2, padSize, padSize);
-    // Contact shadow
-    context.fillStyle = "rgba(2, 6, 14, 0.65)";
-    context.fillRect(point.x - (size / 2) + 2, point.y - (size / 2) + 2, size, size);
-    // Hub structure pad + core beacon
-    context.fillStyle = isPrimary ? "rgba(16, 85, 62, 0.92)" : "rgba(18, 66, 72, 0.9)";
-    context.fillRect(point.x - (size / 2), point.y - (size / 2), size, size);
-    context.strokeStyle = isSelected ? "#fbbf24" : (isHovered ? "#38bdf8" : "rgba(110, 231, 183, 0.96)");
-    context.lineWidth = isSelected || isHovered ? 2.2 : 1.6;
-    context.strokeRect(point.x - (size / 2), point.y - (size / 2), size, size);
-    context.fillStyle = isPrimary ? "#6ee7b7" : "#5eead4";
-    context.fillRect(point.x - 3.5, point.y - 3.5, 7, 7);
-    drawCornerBrackets(
-      context,
-      point.x,
-      point.y,
-      size / 2 + (isSelected ? 6 : 4),
-      5,
-      isSelected ? "#fde68a" : (isHovered ? "#7dd3fc" : "rgba(110, 231, 183, 0.65)"),
-      isSelected ? 2.2 : 1.4,
-    );
     const locLabel = pixelWorldReadableLocationLabel(location, location.id, isZh);
-    drawPillLabel(context, locLabel, point.x, point.y + padSize / 2 + 5, {
-      borderColor: isSelected ? "rgba(251, 191, 36, 0.72)" : "rgba(110, 231, 183, 0.45)",
-      textColor: isSelected ? "#fef3c7" : "#d1fae5",
-    });
+    drawSubsurfaceGeodeHalo(context, location, point, animationMs);
+    drawTacticalLocationHub(
+      context, location, point, renderState, isSelected, isHovered, isZh, animationMs, locLabel, width, drawPillLabel, drawCornerBrackets,
+    );
   }
 
-  drawHotspotBeacons(context, renderState, width, height, cameraState, animationMs, isZh, hoverSelection);
+  drawHotspotBeacons(context, renderState, width, height, cameraState, animationMs, isZh, hoverSelection, spotlightFilter);
 
+  context.globalAlpha = alphaFor("agent");
   for (const [index, agent] of (renderState.agents || []).entries()) {
     const point = toCanvasPoint(agent.pos, renderState.world_bounds, width, height, cameraState)
       || fallbackPointForEntity(agent.id, width, height, cameraState);
@@ -569,6 +580,7 @@ function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSel
     );
   }
 
+  context.globalAlpha = 1;
   drawOffscreenTargetWayfinders(context, renderState, width, height, cameraState, isZh, hoverSelection, drawPillLabel);
   drawTacticalScaleRuler(context, renderState, width, height, cameraState, isZh, pointerPoint, hoverSelection);
 }
@@ -584,6 +596,8 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
   let boundWheel = null;
   let boundClick = null;
   let boundDblClick = null;
+  let boundLegendFilter = null;
+  let activeSpotlightFilter = null;
   let lastHoverId = null;
   let currentHoverSelection = null;
   let currentPointerPoint = null;
@@ -631,7 +645,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
 
   function stepZoom(factor) {
     if (!mountedCanvas) return;
-    const nextZoom = clamp(cameraState.zoom * factor, 0.6, 3.5);
+    const nextZoom = Number(clamp(cameraState.zoom * factor, 0.6, 3.5).toFixed(3));
     if (Math.abs(nextZoom - cameraState.zoom) < 0.001) return;
     cameraState = { ...cameraState, zoom: nextZoom };
     renderCurrentFrame();
@@ -780,7 +794,8 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
   function renderCurrentFrame(animationMs = lastAnimationMs) {
     if (!mountedCanvas || !lastRenderState) return;
     lastAnimationMs = animationMs;
-    drawBridgeFrame(mountedCanvas, lastRenderState, cameraState, animationMs, currentHoverSelection, currentPointerPoint);
+    const activeFilter = activeSpotlightFilter || lastRenderState?.active_legend_filter || null;
+    drawBridgeFrame(mountedCanvas, lastRenderState, cameraState, animationMs, currentHoverSelection, currentPointerPoint, activeFilter);
     rebuildHitRegions(mountedCanvas, lastRenderState);
   }
 
@@ -923,6 +938,11 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     if (boundWheel) mountedCanvas.removeEventListener("wheel", boundWheel);
     if (boundClick) mountedCanvas.removeEventListener("click", boundClick);
     if (boundDblClick) mountedCanvas.removeEventListener("dblclick", boundDblClick);
+    if (boundLegendFilter && typeof window !== "undefined") {
+      window.removeEventListener("oasis7:pixel-world-legend-filter", boundLegendFilter);
+    }
+    boundLegendFilter = null;
+    activeSpotlightFilter = null;
     dragState = null;
     suppressNextClick = false;
     mountedCanvas.style.cursor = "default";
@@ -1040,6 +1060,13 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     canvas.addEventListener("wheel", boundWheel, { passive: false });
     canvas.addEventListener("click", boundClick);
     canvas.addEventListener("dblclick", boundDblClick);
+    if (typeof window !== "undefined") {
+      boundLegendFilter = (ev) => {
+        activeSpotlightFilter = ev?.detail?.layer || null;
+        renderCurrentFrame();
+      };
+      window.addEventListener("oasis7:pixel-world-legend-filter", boundLegendFilter);
+    }
   }
 
   return {

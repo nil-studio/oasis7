@@ -848,3 +848,207 @@ input[type="email"], input[type="number"], input[type="search"], input[type="tex
   border-color: rgba(125, 211, 252, 0.85);
   background: rgba(14, 44, 64, 0.92);
 }
+/* Round 18: Interactive Stage Legend Spotlight, Micro-Depot Meters & Tactical Chassis Pills */
+.pixel-world-canvas__legend,
+.pixel-world-decision-area .pixel-world-canvas__legend,
+[data-viewer-overlay="world-hud"].pixel-world-host:has([data-renderer-projection="true"]) > .pixel-world-decision-area > .pixel-world-canvas__legend {
+  pointer-events: auto;
+  min-width: 0;
+  max-width: 505px;
+  gap: 4px 5px;
+  padding: 4px 8px;
+}
+[data-viewer-overlay="world-hud"].pixel-world-host:has([data-renderer-projection="true"]) > .pixel-world-decision-area > .pixel-world-readout {
+  min-width: 228px;
+}
+.pixel-world-canvas__legend-item[role="button"] {
+  cursor: pointer;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(10, 20, 28, 0.56);
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease, opacity 140ms ease;
+  user-select: none;
+}
+.pixel-world-canvas__legend-item[role="button"]:hover {
+  border-color: rgba(110, 231, 183, 0.52);
+  background: rgba(13, 32, 38, 0.88);
+}
+.pixel-world-canvas__legend--filtering .pixel-world-canvas__legend-item:not(.pixel-world-canvas__legend-item--active) {
+  opacity: 0.52;
+}
+.pixel-world-canvas__legend-item--active {
+  border-color: rgba(52, 211, 153, 0.9) !important;
+  background: rgba(14, 48, 40, 0.94) !important;
+  color: #ecfdf5;
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.24);
+}
+.pixel-world-canvas__legend-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  margin-left: 1px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  color: #cbd5e1;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+.pixel-world-canvas__legend-item--active .pixel-world-canvas__legend-count {
+  background: rgba(16, 185, 129, 0.28);
+  border-color: rgba(110, 231, 183, 0.72);
+  color: #ecfdf5;
+}
+.pixel-world-canvas__legend-reset {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.58);
+  background: rgba(45, 28, 10, 0.9);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.command-tactical-card__pan-btn {
+  border-color: rgba(56, 189, 248, 0.48) !important;
+  background: rgba(10, 30, 44, 0.84) !important;
+  color: #bae6fd !important;
+}
+.command-tactical-card__pan-btn:hover {
+  border-color: rgba(125, 211, 252, 0.88) !important;
+  background: rgba(14, 44, 64, 0.94) !important;
+}
+.pixel-world-focus-flywheel-cards {
+  display: grid;
+  gap: 6px;
+}
+.pixel-world-focus-drawer .harvest-unpack-header,
+.pixel-world-focus-drawer .outcome-dispatch-card,
+.pixel-world-focus-drawer .cliffhanger-bar {
+  padding: 7px 10px;
+  gap: 4px;
+}
+.pixel-world-focus-drawer .command-tactical-card__header-actions .route-handoff-btn {
+  padding: 2px 7px;
+  font-size: 11px;
+}
+.target-agent-chassis-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid rgba(96, 165, 250, 0.44);
+  background: rgba(15, 32, 54, 0.82);
+  color: #dbeafe;
+}
+.target-agent-chassis-pill--command {
+  border-color: rgba(52, 211, 153, 0.52);
+  background: rgba(12, 42, 34, 0.84);
+  color: #a7f3d0;
+}
+.target-agent-chassis-pill--hauler {
+  border-color: rgba(251, 191, 36, 0.48);
+  background: rgba(44, 28, 12, 0.82);
+  color: #fde68a;
+}
+.target-agent-chassis-pill--scout {
+  border-color: rgba(56, 189, 248, 0.48);
+  background: rgba(10, 36, 48, 0.84);
+  color: #bae6fd;
+}
+.targets-depot-overview {
+  display: grid;
+  gap: 7px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  background: linear-gradient(180deg, rgba(10, 26, 28, 0.82), rgba(7, 16, 20, 0.9));
+}
+.targets-depot-overview__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.targets-depot-overview__eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #6ee7b7;
+}
+.targets-depot-overview__hint {
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+.targets-depot-overview__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+  gap: 7px;
+}
+.targets-depot-overview__card {
+  display: grid;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  background: rgba(9, 24, 24, 0.86);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+}
+.targets-depot-overview__card--warn {
+  border-color: rgba(251, 146, 60, 0.56);
+  background: rgba(38, 18, 10, 0.86);
+}
+.targets-depot-overview__card--selected {
+  box-shadow: 0 0 0 1.5px #fbbf24;
+}
+.targets-depot-overview__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.targets-depot-overview__name {
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.targets-depot-overview__card--warn .targets-depot-overview__name,
+.targets-depot-overview__card--warn .targets-depot-overview__pct {
+  color: #fed7aa;
+}
+.targets-depot-overview__pct {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11px;
+  color: #6ee7b7;
+  white-space: nowrap;
+}
+.target-location-depot-meter {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 30, 0.92);
+  overflow: hidden;
+}
+.target-location-depot-meter__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+.target-location-depot-meter__fill--warn {
+  background: linear-gradient(90deg, #ef4444, #fb923c);
+}
