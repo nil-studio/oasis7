@@ -13,6 +13,7 @@ export function BrowserFirstSessionPane(props) {
  const [choice, setChoice] = createSignal("");
  let installed, generation = 0;
  const fence = () => state()?.fence, agentId = () => fence()?.agent_id;
+ const setupOnly = () => state()?.phase === "formal_bound";
  const disabled = () => busy() || !state()?.ready || ["running", "direct_running", "preparing"].includes(state()?.phase);
  const offers = () => Object.values(facts()?.starter.offers ?? {});
  const offer = () => facts()?.starter.offers?.[offerId()];
@@ -58,14 +59,17 @@ export function BrowserFirstSessionPane(props) {
   finally { if (expected === generation) { try { await refresh(); } catch (failure) { if (!error()) setError(failure?.code || "game_operation_failed"); } setBusy(false); } }
  }
  createEffect(() => {
-  const key = `${driver() ? "session" : "none"}:${JSON.stringify(fence() || null)}:${state()?.ready === true}`;
+  const key = `${driver() ? "session" : "none"}:${JSON.stringify(fence() || null)}:${state()?.ready === true || setupOnly()}`;
   if (installed === key) return; installed = key; generation += 1;
   setFacts(null); setDraft(null); setPreview(null); setConsent(false); setBusy(false); setError("");
-  if (state()?.ready && driver()?.firstSessionView) void act(async () => {});
+  if ((state()?.ready || setupOnly()) && driver()?.firstSessionView) void act(async () => {});
  });
  function chooseDraft(value) { setDraft(value); setConsent(false); setPreview(null); }
+ const reservedGrant = (objectId, action) => facts()?.allGrants.find(({ grant }) =>
+  !grant.revoked && grant.object_id === objectId && grant.action_kinds.includes(action));
+ const claimGrant = () => reservedGrant(offerId(), "WorldRule");
  function grant(objectId, action, limit) {
-  const reserved = facts().allGrants.find(({ grant }) => !grant.revoked && grant.object_id === objectId && grant.action_kinds.includes(action));
+  const reserved = reservedGrant(objectId, action);
   if (reserved) {
    const current = reserved.grant;
    chooseDraft({ type: "grant", value: { permitId: digest("first-session-revoke-grant", { fence: fence(), id: current.grant_id, revision: current.revision }),
@@ -146,8 +150,9 @@ export function BrowserFirstSessionPane(props) {
  return <section class="stack first-session-pane" aria-label={tr("第一座工厂与一次 Agent 代办", "First factory and one Agent delegation")}>
   <h3>{tr("你的第一座工厂", "Your first factory")}</h3>
   <p>{tr("原料是生产投入，电力是每次行动的成本；授权规定 Agent 能操作哪些对象。请求确认、世界作业受理与产品结算分别核对。", "Materials are production inputs; electricity pays for actions. Authority determines which objects the Agent may operate. Request confirmation, job admission and product settlement are checked separately.")}</p>
-  <button type="button" disabled={disabled()} onClick={() => void act(refresh)}>{tr("读取当前资源与作业", "Read current resources and jobs")}</button>
-  <Show when={!state()?.ready}><p>{tr("先在上方核对任务并登记执行身份。你可以不用模型 Key，自己领取、授权、建厂、补料并提交首批生产。", "Verify the task and register the executor above. You can claim, authorize, build, supply and submit your first batch without a model key.")}</p></Show>
+  <button type="button" disabled={setupOnly() ? busy() : disabled()} onClick={() => void act(refresh)}>{tr("读取当前资源与作业", "Read current resources and jobs")}</button>
+  <Show when={props.formalOnly && !setupOnly()}><p>{tr("核对当前任务和执行身份。此入口只支持查询和明确授权。", "Review the task and executor. Only inspection and explicit authorization are available here.")}</p></Show>
+  <Show when={!state()?.ready && !setupOnly() && !props.formalOnly}><p>{tr("先在上方核对任务并登记执行身份。你可以不用模型 Key，自己领取、授权、建厂、补料并提交首批生产。", "Verify the task and register the executor above. You can claim, authorize, build, supply and submit your first batch without a model key.")}</p></Show>
   <Show when={facts()}>
    <p>{tr("当前电力", "Current electricity")}: {facts()?.electricity ?? "—"}<br />{tr("我持有的材料", "Materials I hold")}: {readable(facts()?.agentMaterials)}</p>
    <For each={facts()?.openPreviews ?? []}>{(pending) => <div class="stack">
@@ -172,11 +177,19 @@ export function BrowserFirstSessionPane(props) {
     <label>{tr("可用场地", "Available site")}<select value={slotId()} onChange={(event) => { setSlotId(event.currentTarget.value); setDraft(null); }}><For each={offer()?.available_slots ?? []}>{(id, index) => <option value={id}>{tr("场地", "Site")} {index() + 1}</option>}</For></select></label>
     <p>{readable(offer()?.offer.materials)}<br />{tr("建造电力", "Construction electricity")}: {slot()?.construction_electricity ?? "—"}</p>
     <Show when={offer()?.blocker && offer()?.blocker !== facts()?.starter.blocker}><p role="status">{guidance(offer()?.blocker)}</p></Show>
+    <Show when={setupOnly()} fallback={
     <button type="button" disabled={disabled() || !slot() || Boolean(offer()?.blocker) || !facts()?.starter.eligible} onClick={() => void act(async () => {
      if (!facts().hasGrant(offerId(), "WorldRule")) grant(offerId(), "WorldRule", 1); else await claimDraft();
     })}>{facts()?.hasGrant(offerId(), "WorldRule") ? tr("核对这份领取操作", "Review this claim") : tr("准备领取权限", "Review claim authority")}</button>
+    }>
+     <Show when={state()?.formalNative && (claimGrant() || (facts()?.starter.eligible && slot() && !offer()?.blocker))}>
+      <button type="button" disabled={busy()} onClick={() => grant(offerId(), "WorldRule", 1)}>
+       {claimGrant() ? tr("核对撤销领取权限", "Review claim authority revocation") : tr("准备领取权限", "Review claim authority")}
+      </button>
+     </Show>
+    </Show>
    </Show>
-   <Show when={facts()?.claim}>
+   <Show when={facts()?.claim && !setupOnly()}>
     <p>{tr("起步材料、电力与场地已领取。", "Starter materials, electricity and site claimed.")}</p>
     <Show when={!facts()?.factory}>
      <Show when={facts()?.pendingBuild} fallback={<p>{tr("建厂会使用你持有的材料。先核对当前建厂条件与完整投入，拿到报价后，再由你确认提交建造。", "Construction uses the materials you hold. Review current conditions and full inputs, then confirm whether to build.")}</p>}><p role="status">{tr("建造作业已受理，等待世界结算；不要重复建厂。", "Construction is admitted and awaiting world settlement. Do not submit another build.")}</p></Show>
@@ -221,7 +234,7 @@ export function BrowserFirstSessionPane(props) {
      <p>{tr("这是世界业务授权，和浏览器执行签名身份不同。原生授权限制对象、动作、电力及期限；首批的精确配方、单批和一次提交由本浏览器许可进一步限制。", "This is world action authority, separate from the browser executor signer. Native grants limit object, action, electricity and validity; this browser further limits the first recipe, batch and single original submission.")}</p>
     </Show>
     <label><input type="checkbox" checked={consent()} onChange={(event) => setConsent(event.currentTarget.checked)} />{tr("我确认上述具体对象、范围和操作", "I confirm this exact object, scope and action")}</label>
-    <button type="button" disabled={disabled() || !consent()} onClick={() => void executeDraft()}>{tr("提交这次玩家操作", "Submit this player operation")}</button>
+    <button type="button" disabled={(setupOnly() ? busy() || draft()?.type !== "grant" : disabled()) || !consent()} onClick={() => void executeDraft()}>{tr("提交这次玩家操作", "Submit this player operation")}</button>
    </Show>
    <Show when={preview()}>
     <h4>{tr("正式报价", "Authenticated quote")}</h4>

@@ -36,6 +36,19 @@ function fixture({ claimed = true, built = true, settled = false, modelReady = t
  return { driver, observation, first, setState, preview };
 }
 describe("ordinary first-session native consumer", () => {
+ it("limits formal setup to reviewed grants, without sending the claim or invoking a model", async () => {
+  const f = fixture({ claimed: false, built: false });
+  f.setState({ ready: false, phase: "formal_bound", formalNative: true, fence });
+  fireEvent.click(await screen.findByRole("button", { name: "Review claim authority" }));
+  const send = await screen.findByRole("button", { name: "Submit this player operation" });
+  expect(send).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox", { name: "I confirm this exact object, scope and action" }));
+  fireEvent.click(send);
+  await waitFor(() => expect(f.driver.nativeGrant).toHaveBeenCalledTimes(1));
+  expect(f.driver.starterClaim).not.toHaveBeenCalled();
+  expect(f.driver.directAction).not.toHaveBeenCalled();
+  expect(f.driver.start).not.toHaveBeenCalled();
+ });
  it.each(["zh-CN", "en"])("explains finite supply exhaustion and distinguishes an unpublished offer in %s", async (locale) => {
   const f = fixture({ claimed: false, built: false, locale }), zh = locale === "zh-CN";
   await screen.findByRole("button", { name: zh ? "准备领取权限" : "Review claim authority" });

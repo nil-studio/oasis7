@@ -21,6 +21,7 @@ export function BrowserByokSurface(props) {
   const byokEnabled = () => config()?.byokEnabled === true;
   const goalBytes = () => new TextEncoder().encode(goal().trim()).byteLength;
   const entryLabel = () => ({
+    formal_executor_setup: tr("目标已发布，可核对并登记本机执行身份", "Goal published. Review and register this browser executor"),
     formal_goal_offer: tr("给当前任务设定第一个目标", "Set the first goal for this task"),
     formal_goal_held: tr("目标发布已暂停，原件保留在本机", "Goal publication paused. Original retained locally"),
     formal_goal_rejected: tr("目标发布已被拒绝", "Goal publication rejected"),
@@ -31,6 +32,8 @@ export function BrowserByokSurface(props) {
     if (["participant_registration_rejected", "owner_operation_rejected"].includes(code)) return tr("世界拒绝了该登记或任务原件。请核对原账号玩家身份和任务权限；不会切换身份或替换原 Agent。", "The world rejected this registration or task original. Check the account's original owner identity and task authority; no identity or Agent is replaced.");
     if (code === "owner_goal_invalid") return tr("请输入不超过 8192 UTF-8 字节的任务目标。", "Enter a task goal of at most 8192 UTF-8 bytes.");
     if (["owner_mismatch", "participant_owner_mismatch"].includes(code)) return tr("本机玩家身份与账号原绑定不符。已停止；请恢复原身份后重试，不会替换原 Agent。", "This browser owner identity differs from the account binding. Restore the original identity; the existing Agent is not replaced.");
+    if (code === "executor_takeover_confirmation_required" && entryState()?.formalInspection)
+      return tr("任务已绑定其他执行身份。请回原设备核对，本机不能覆盖。", "This task already has an executor. Check the original device. This browser cannot replace it.");
     if (code === "executor_takeover_confirmation_required") return tr("当前已有其他执行方。核对任务后，勾选授权以明确切换到此浏览器。", "Another executor is bound. Review the task and explicitly confirm switching to this browser.");
     if (["operation_unknown", "operation_pending", "recovery_required", "participant_binding_required", "owner_operation_pending", "owner_response_unknown", "participant_registration_pending", "participant_response_unknown", "owner_original_conflict", "participant_original_conflict"].includes(code)) return tr("原件或绑定尚未确认。请只读核对；未知结果不能重发，也不能据最新快照判断未发生。", "An original operation or binding is unconfirmed. Use read-only lookup; do not resubmit or infer non-execution from a recent snapshot.");
     if (["task_fence_changed", "game_session_changed", "executor_not_bound", "task_unavailable"].includes(code)) return tr("任务、目标或执行权限已改变。已停止；重新核对实际任务与执行身份后再确认。", "Task, goal or executor authority changed. Stopped; review the actual task and executor again before confirming.");
@@ -111,10 +114,10 @@ export function BrowserByokSurface(props) {
   });
   createEffect(() => {
     const accountId = read(props.accountId), selectedAgent = read(props.agentId), owner = read(props.ownerSigner), trusted = config();
-    const canonicalAgent = entryState()?.state === "ready" ? entryState().agentId : null;
+    const canonicalAgent = entryState()?.state === "ready" || entryState()?.formalInspection ? entryState().agentId : null;
     // A Viewer target change invalidates the prior executor confirmation even
     // while the signed canonical participant remains this account's target.
-    const key = `${entryKey}:${canonicalAgent || ""}:${selectedAgent || ""}`;
+    const key = `${entryState()?.state}:${entryKey}:${canonicalAgent || ""}:${selectedAgent || ""}`;
     if (key === contextKey) return;
     contextKey = key; unsubscribe?.(); setConfirm(false); setRunConsent(false);
     const old = driver();
@@ -127,7 +130,7 @@ export function BrowserByokSurface(props) {
     try {
       const captured = contextKey, capturedEntry = entryKey;
       const signer = installedSigner(owner, capturedEntry);
-      const session = (props.createSession || createBrowserGameSession)({ config: trusted, accountId, agentId: canonicalAgent, ownerSigner: signer, isCurrent: () => alive && captured === contextKey && capturedEntry === entryKey });
+      const session = (props.createSession || createBrowserGameSession)({ config: trusted, formalOnly: entryState()?.formalInspection === true, accountId, agentId: canonicalAgent, ownerSigner: signer, isCurrent: () => alive && captured === contextKey && capturedEntry === entryKey });
       // The first-session screen disposes this driver before it can know
       // whether re-verification is a logout, an account change or a refresh.
       const model = session.modelSession;
@@ -220,9 +223,14 @@ export function BrowserByokSurface(props) {
         <p>{tr("实际执行入口：当前浏览器。模型 Key 不授予游戏权限；下面的执行身份登记仅复用上方已确认的玩家/Agent/Task，不创建新的 Agent。", "Execution location: this browser. A model key grants no game authority. Executor registration below reuses the confirmed player, Agent and Task above; it creates no Agent.")}</p>
         <Show when={state()?.fence}>{(fence) => <p role="status">{`world=${fence().world_id} · owner=${fence().owner_binding} · Agent=${fence().agent_id} · Task=${fence().task_id} · goal=${fence().active_goal_reference?.goal_ref || "—"} · executor=${fence().executor_binding?.executor_public_key || "—"}`}<br />{state()?.goal}</p>}</Show>
         <button type="button" disabled={["running", "preparing"].includes(state()?.phase)} onClick={() => { setConfirm(false); void act((session) => session.prepare({ inspectOnly: true }), "executor_inspect"); }}>{tr("只读核对当前任务", "Inspect current task")}</button>
-        <label><input type="checkbox" checked={confirm()} onChange={(event) => setConfirm(event.currentTarget.checked)} disabled={!state()?.fence || ["running", "preparing"].includes(state()?.phase)} />{tr("确认核对既有任务并授权此浏览器执行身份；若已有其他执行方，明确同意切换。", "Confirm the existing task and authorize this browser executor; explicitly switch if another executor is bound.")}</label>
+        <Show when={!entryState()?.formalInspection || entryState()?.state === "formal_executor_setup"}>
+        <label><input type="checkbox" checked={confirm()} onChange={(event) => setConfirm(event.currentTarget.checked)} disabled={!state()?.fence || ["running", "preparing"].includes(state()?.phase)} />{entryState()?.formalInspection ? tr("确认任务并首次登记本机执行身份，不接管其他设备。", "Confirm this task and register this browser without replacing another executor.") : tr("确认核对既有任务并授权此浏览器执行身份；若已有其他执行方，明确同意切换。", "Confirm the existing task and authorize this browser executor; explicitly switch if another executor is bound.")}</label>
         <button type="button" disabled={!state()?.fence || !confirm() || ["running", "preparing"].includes(state()?.phase)} onClick={() => { const confirmedFence = state()?.fence; setConfirm(false); void act((session) => session.prepare({ takeover: true, confirmedFence }), "executor_prepare"); }}>{tr("核对任务并登记执行身份", "Check task and register executor")}</button>
-        <Show when={props.firstSession}><BrowserFirstSessionPane locale={props.locale} driver={driver} state={state} /></Show>
+        </Show>
+        <Show when={state()?.phase === "formal_bound"}>
+          <p role="status">{tr("已核对本机执行身份。当前可查看正式起步方案，生产操作尚未开放。", "Browser executor verified. Starter details are available. Production is still disabled.")}</p>
+        </Show>
+        <Show when={props.firstSession}><BrowserFirstSessionPane formalOnly={entryState()?.formalInspection} locale={props.locale} driver={driver} state={state} /></Show>
         <Show when={byokEnabled()}>
           <BrowserModelConnectionPanel locale={props.locale} accountId={props.accountId} executionReady={() => state()?.ready === true} session={() => driver()?.modelSession} onStop={() => driver()?.stop()} />
         </Show>

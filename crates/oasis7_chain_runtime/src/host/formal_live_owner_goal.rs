@@ -79,7 +79,8 @@ impl FormalLiveService {
         agent: &str,
         signer: &str,
     ) -> Result<(PinnedReadCut, FormalReadPublication, GameTaskControlV1), String> {
-        if signer != access.read.subject_public_key
+        if access.response_profile != Some(ParticipantOwnerViewProfileV1::OwnerControlV1)
+            || signer != access.read.subject_public_key
             || access.read.request.scope_id != format!("agent:{agent}")
             || access.read.request.deadline_unix_ms.is_some()
         {

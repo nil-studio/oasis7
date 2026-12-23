@@ -213,7 +213,10 @@ impl OwnerLookupV1 {
         let (agent, signer) = match &self.lookup.original {
             GameTaskCreate(q) => (&q.request.agent_id, &q.subject_public_key),
             GameGoalPublish(q) => (&q.request.agent_id, &q.subject_public_key),
-            _ => return Err("expected a task or goal original".into()),
+            Delegation(q) => (&q.request.agent_id, &q.subject_public_key),
+            GameExecutorControl(q) => (&q.request.fence.agent_id, &q.subject_public_key),
+            GameNativeDelegation(q) => (&q.request.fence.agent_id, &q.subject_public_key),
+            _ => return Err("expected a participant owner original".into()),
         };
         if self.read.request.scope_id.strip_prefix("agent:") != Some(agent.as_str()) {
             return Err("owner lookup agent mismatch".into());

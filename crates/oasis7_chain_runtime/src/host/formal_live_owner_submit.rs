@@ -55,6 +55,16 @@ impl FormalLiveService {
         // Validate the full publication before taking the shared admission
         // lock. submit rechecks its identity while inserting into the queue.
         let result = match &q.submit.signed_payload {
+            _ if q.access.response_profile
+                != Some(ParticipantOwnerViewProfileV1::OwnerControlV1) =>
+            {
+                Err("expected owner control access".into())
+            }
+            WorldServicePayloadV1::Delegation(_)
+            | WorldServicePayloadV1::GameExecutorControl(_)
+            | WorldServicePayloadV1::GameNativeDelegation(_) => {
+                self.owner_setup_cut(&q.access, &q.submit)
+            }
             WorldServicePayloadV1::GameGoalPublish(goal) if q.submit.deadline_unix_ms.is_none() => {
                 self.owner_goal_cut(&q.access, goal)
             }
@@ -79,6 +89,32 @@ impl FormalLiveService {
                 &self.signer,
             ),
         }
+    }
+
+    fn owner_setup_cut(
+        &self,
+        access: &ParticipantOwnerViewRequestV1,
+        submit: &SubmitIntentRequest<WorldServicePayloadV1>,
+    ) -> Result<(PublishedReadCut, PinnedReadCut), String> {
+        use oasis7_client_api::world_service::participant_discovery::formal_owner_authority;
+        if access.read.request.deadline_unix_ms.is_some() || submit.deadline_unix_ms.is_some() {
+            return Err("executor setup requires a recoverable original".into());
+        }
+        let (pin, publication, response) = self.participant_owner_observation(access)?;
+        formal_owner_authority::validate_setup(&response, &submit.signed_payload)?;
+        if let WorldServicePayloadV1::Delegation(change) = &submit.signed_payload
+            && publication
+                .world()
+                .capability_revocation_state()
+                .agent_signer_delegations
+                .contains_key(&change.request.agent_id)
+        {
+            return Err("executor signer already established".into());
+        }
+        // submit authenticates the live delegate, rechecks participant write
+        // authority and holds the publication pin across queue insertion.
+        let (anchor, world) = publication.into_verified_cut();
+        Ok((PublishedReadCut { anchor, world }, pin))
     }
 
     pub(in super::super) fn owner_task_cut(
