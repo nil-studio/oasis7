@@ -11,10 +11,29 @@ pub(super) const MAX_ZSTD_WINDOW_LOG: u32 = 23;
 const MAX_ENTRIES: usize = 2;
 const INITIAL_DECODE_CAPACITY_CAP: usize = 256 * 1024;
 type CacheKey = (PathBuf, u64, u64);
-type Cache = HashMap<CacheKey, Arc<Mutex<Option<Vec<u8>>>>>;
+type CacheEntry = Arc<Mutex<Option<Vec<u8>>>>;
+type Cache = HashMap<CacheKey, CacheEntry>;
+#[derive(Default)]
 struct CacheState {
     entries: Cache,
     fifo: VecDeque<CacheKey>,
+}
+impl CacheState {
+    fn entry_for(&mut self, cache_key: CacheKey) -> CacheEntry {
+        if let Some(entry) = self.entries.get(&cache_key) {
+            Arc::clone(entry)
+        } else {
+            if self.entries.len() >= MAX_ENTRIES
+                && let Some(evicted) = self.fifo.pop_front()
+            {
+                self.entries.remove(&evicted);
+            }
+            let entry = Arc::new(Mutex::new(None));
+            self.entries.insert(cache_key.clone(), Arc::clone(&entry));
+            self.fifo.push_back(cache_key);
+            entry
+        }
+    }
 }
 static CACHE: OnceLock<Mutex<CacheState>> = OnceLock::new();
 
@@ -29,27 +48,10 @@ pub(super) fn read_cached_range(
     let cache_key = (path, physical_len, raw_len);
     let entry = {
         let mut cache = CACHE
-            .get_or_init(|| {
-                Mutex::new(CacheState {
-                    entries: HashMap::new(),
-                    fifo: VecDeque::new(),
-                })
-            })
+            .get_or_init(|| Mutex::new(CacheState::default()))
             .lock()
             .expect("compressed range cache");
-        if let Some(entry) = cache.entries.get(&cache_key) {
-            Arc::clone(entry)
-        } else {
-            if cache.entries.len() >= MAX_ENTRIES
-                && let Some(evicted) = cache.fifo.pop_front()
-            {
-                cache.entries.remove(&evicted);
-            }
-            let entry = Arc::new(Mutex::new(None));
-            cache.entries.insert(cache_key.clone(), Arc::clone(&entry));
-            cache.fifo.push_back(cache_key);
-            entry
-        }
+        cache.entry_for(cache_key)
     };
     let mut decoded = entry.lock().expect("compressed range cache entry");
     if decoded.is_none() {
@@ -85,18 +87,40 @@ pub(super) fn read_cached_range(
     Ok((bytes[offset..end].to_vec(), end == bytes.len()))
 }
 
-#[cfg(test)]
-pub(super) fn paths() -> Vec<PathBuf> {
-    CACHE
-        .get()
-        .map(|cache| {
-            cache
-                .lock()
-                .expect("compressed range cache")
-                .fifo
-                .iter()
-                .map(|(path, _, _)| path.clone())
-                .collect()
-        })
-        .unwrap_or_default()
+#[test]
+fn fifo_cache_rotation_isolated_from_other_readers() {
+    let mut cache = CacheState::default();
+    let key = |name: &str| (PathBuf::from(name), 10, 20);
+    let a = key("a");
+    let b = key("b");
+    let c = key("c");
+
+    let first = cache.entry_for(a.clone());
+    let _second = cache.entry_for(b.clone());
+    assert!(Arc::ptr_eq(&first, &cache.entry_for(a.clone())));
+    let retained = cache.entry_for(c.clone());
+    assert_eq!(cache.entries.len(), 2);
+    assert_eq!(cache.fifo, VecDeque::from([b, c.clone()]));
+    assert!(!cache.entries.contains_key(&a));
+
+    // Eviction removes the cache's reference, not an in-flight reader's entry.
+    // As in production, decoding may finish after two unrelated insertions.
+    let mut decoding = retained.lock().expect("retained cache entry");
+    let d = key("d");
+    let e = key("e");
+    let _fourth = cache.entry_for(d.clone());
+    let _fifth = cache.entry_for(e.clone());
+    assert_eq!(cache.entries.len(), 2);
+    assert_eq!(cache.fifo, VecDeque::from([d, e]));
+    assert!(!cache.entries.contains_key(&c));
+    *decoding = Some(vec![b'c'; 20]);
+    drop(decoding);
+
+    assert_eq!(
+        retained.lock().expect("in-flight reader").as_deref(),
+        Some(&[b'c'; 20][..])
+    );
+    let fresh = cache.entry_for(c);
+    assert!(!Arc::ptr_eq(&retained, &fresh));
+    assert!(fresh.lock().expect("fresh entry").is_none());
 }
