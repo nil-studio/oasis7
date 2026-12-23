@@ -169,7 +169,7 @@ fn call_input_budget_zero_n_minus_one_n_and_owned_lifetime() {
             ctx.construct_tick_module_call_input(parts(&limits, 3, 7), n)
         };
         if available < n {
-            assert!(result.is_err());
+            assert_module_input_err(&result, "result");
             assert!(ctx.is_poisoned());
             assert_eq!(memory.used(), 1024);
         } else {
@@ -229,16 +229,16 @@ fn call_input_work_cancel_maximum_and_unwind_keep_original_pool_accounted() {
         let mut ctx =
             ControlPageContext::new(&memory, &mut io, work, 100_000, move || mode == 1).unwrap();
         let before = memory.used();
-        assert!(
-            ctx.construct_tick_module_call_input(
+        assert_module_input_err(
+            &ctx.construct_tick_module_call_input(
                 parts(&ModuleLimits::default(), 3, 7),
                 if mode == 2 {
                     allocation(3, 7) - 1
                 } else {
                     1 << 19
-                }
-            )
-            .is_err()
+                },
+            ),
+            "ctx.construct_tick_module_call_input( parts(&ModuleLimits::default(),...",
         );
         assert!(ctx.is_poisoned());
         assert_eq!(memory.used(), before);
@@ -247,14 +247,14 @@ fn call_input_work_cancel_maximum_and_unwind_keep_original_pool_accounted() {
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
     let before = memory.used();
-    assert!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    assert_module_input_err(
+        &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _owned = ctx
                 .construct_tick_module_call_input(parts(&ModuleLimits::default(), 3, 7), 1 << 19)
                 .unwrap();
             panic!("drop actual paid ABI input");
-        }))
-        .is_err()
+        })),
+        "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let _owned...",
     );
     assert_eq!(memory.used(), before);
 }
@@ -276,7 +276,7 @@ fn module_input_encoding_maximum_includes_original_self_describe_tag() {
         let before = memory.used();
         let result = ctx.encode_tick_module_call_input(&input, maximum);
         if maximum < expected.len() {
-            assert!(result.is_err());
+            assert_module_input_err(&result, "result");
             assert!(ctx.is_poisoned());
             assert_eq!(memory.used(), before);
         } else {
@@ -311,7 +311,7 @@ fn self_described_writer_unsized_data_matches_original_and_retains_output_after_
         let before = memory.used();
         let result = ctx.self_described_canonical_bytes(source.as_str(), maximum);
         if maximum < expected.len() {
-            assert!(result.is_err());
+            assert_module_input_err(&result, "result");
             assert!(ctx.is_poisoned());
             assert_eq!(memory.used(), before);
             drop(source);
@@ -402,7 +402,7 @@ fn context_completion_extra_budget_zero_n_minus_one_n_and_owner_drop() {
             full_n,
         );
         if available < extra {
-            assert!(result.is_err());
+            assert_module_input_err(&result, "result");
             assert!(ctx.is_poisoned());
             assert_eq!(memory.used(), 1024);
         } else {
@@ -430,10 +430,15 @@ fn context_completion_rejects_foreign_pool_before_payload_copy() {
             context_allocation(3),
         )
         .unwrap();
-    assert!(
-        other
-            .complete_tick_module_call_input(context, Some(&[1]), Some(&[2]), Some(&[3]), 1 << 19)
-            .is_err()
+    assert_module_input_err(
+        &other.complete_tick_module_call_input(
+            context,
+            Some(&[1]),
+            Some(&[2]),
+            Some(&[3]),
+            1 << 19,
+        ),
+        "other .complete_tick_module_call_input(context, Some(&[1]), Some(&[2]...",
     );
     assert!(other.is_poisoned());
     assert!(!ctx.is_poisoned());
@@ -462,8 +467,8 @@ fn context_completion_final_maximum_cancellation_and_panic_release_graph() {
             )
             .unwrap();
         flag.set(cancelled);
-        assert!(
-            ctx.complete_tick_module_call_input(
+        assert_module_input_err(
+            &ctx.complete_tick_module_call_input(
                 context,
                 Some(&[1, 2]),
                 Some(&[3, 4, 5]),
@@ -472,9 +477,9 @@ fn context_completion_final_maximum_cancellation_and_panic_release_graph() {
                     allocation(3, 7)
                 } else {
                     allocation(3, 7) - 1
-                }
-            )
-            .is_err()
+                },
+            ),
+            "ctx.complete_tick_module_call_input( context, Some(&[1, 2]), Some(&[3...",
         );
         assert!(ctx.is_poisoned());
         assert_eq!(memory.used(), baseline);
@@ -482,8 +487,8 @@ fn context_completion_final_maximum_cancellation_and_panic_release_graph() {
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
-    assert!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    assert_module_input_err(
+        &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let context = ctx
                 .construct_tick_module_context(
                     parts(&ModuleLimits::default(), 3, 0).ctx,
@@ -501,8 +506,24 @@ fn context_completion_final_maximum_cancellation_and_panic_release_graph() {
                 .unwrap();
             assert_eq!(memory.used(), 1024 + allocation(3, 7));
             panic!("drop moved context input");
-        }))
-        .is_err()
+        })),
+        "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let contex...",
     );
     assert_eq!(memory.used(), 1024);
+}
+
+fn assert_module_input_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

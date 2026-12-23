@@ -100,8 +100,9 @@ fn release(bucket: Option<&str>, restricted: u64, liquid: u64) -> DomainEvent {
 
 #[test]
 fn reclaim_rolls_forward_each_unique_bucket_and_native_install_matches() {
+    let base_state = fixture();
     for bucket in [ECOSYSTEM, SLASH, LEGACY_BUCKET, ""] {
-        let mut state = fixture();
+        let mut state = base_state.clone();
         state
             .agent_claims
             .get_mut(TARGET)

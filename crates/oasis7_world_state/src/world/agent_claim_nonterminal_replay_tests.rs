@@ -75,8 +75,9 @@ fn upkeep(version: u8) -> DomainEvent {
 
 #[test]
 fn both_recorded_upkeep_activity_versions_install_exact_borrowed_writes() {
+    let base_state = fixture();
     for version in [0, 1] {
-        let mut state = fixture();
+        let mut state = base_state.clone();
         let event = upkeep(version);
         let plan = prepare_claim_upkeep_replay(&event, read(&state), || {
             Ok::<_, Infallible>(state.main_token_treasury_balances[ECOSYSTEM])

@@ -244,20 +244,32 @@ fn formal_owner_control_requires_a_separately_pinned_exact_current_anchor() {
         .execution_block_hash
         .clone_from(&expected.record_id);
     response.validate(&request).unwrap();
-    assert!(response.validate_formal(&request, &expected).is_err());
+    assert_owner_profile_compat_err(
+        &response.validate_formal(&request, &expected),
+        "response.validate_formal(&request, &expected)",
+    );
     request.read.request.formal_anchor = Some(expected.clone());
-    assert!(response.validate(&request).is_err());
+    assert_owner_profile_compat_err(&response.validate(&request), "response.validate(&request)");
     response.validate_formal(&request, &expected).unwrap();
     let mut extended = industry();
     extended.version.commit = response.version.commit.clone();
     let mut industry_read = request.clone();
     industry_read.response_profile = Some(ParticipantOwnerViewProfileV1::OwnerIndustryV1);
     extended.validate_formal(&industry_read, &expected).unwrap();
-    assert!(extended.validate_formal(&request, &expected).is_err());
-    assert!(response.validate_formal(&industry_read, &expected).is_err());
+    assert_owner_profile_compat_err(
+        &extended.validate_formal(&request, &expected),
+        "extended.validate_formal(&request, &expected)",
+    );
+    assert_owner_profile_compat_err(
+        &response.validate_formal(&industry_read, &expected),
+        "response.validate_formal(&industry_read, &expected)",
+    );
     extended.view.native_delegation_authorizations = None;
     refresh(&mut extended);
-    assert!(extended.validate_formal(&industry_read, &expected).is_err());
+    assert_owner_profile_compat_err(
+        &extended.validate_formal(&industry_read, &expected),
+        "extended.validate_formal(&industry_read, &expected)",
+    );
     for field in 0..12 {
         let mut q = request.clone();
         let mut r = response.clone();
@@ -283,6 +295,25 @@ fn formal_owner_control_requires_a_separately_pinned_exact_current_anchor() {
             _ => r.view.canonical_agent_owner.agent_id = "other".into(),
         }
         refresh(&mut r);
-        assert!(r.validate_formal(&q, &expected).is_err(), "field {field}");
+        assert_owner_profile_compat_err(
+            &r.validate_formal(&q, &expected),
+            format!("field {field}"),
+        );
+    }
+}
+
+fn assert_owner_profile_compat_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

@@ -57,7 +57,7 @@ fn domain_clone_zero_n_minus_one_n_and_source_capacity() {
         }
         let result = ctx.clone_tick_domain_event_graph(&original, n);
         if available < n {
-            assert!(result.is_err());
+            assert_mailbox_registration_err(&result, "result");
             assert!(ctx.is_poisoned());
             assert_eq!(memory.used(), 1024);
         } else {
@@ -112,7 +112,10 @@ fn mailbox_zero_and_short_backing_reject_before_mutation_and_release_event() {
         let event = ctx
             .clone_tick_domain_event_graph(&source(), event_bytes())
             .unwrap();
-        assert!(owned.append_mailbox(&mut ctx, event, allowance).is_err());
+        assert_mailbox_registration_err(
+            &owned.append_mailbox(&mut ctx, event, allowance),
+            "owned.append_mailbox(&mut ctx, event, allowance)",
+        );
         assert!(ctx.is_poisoned());
         assert!(owned.cell().mailbox.is_empty());
         assert_eq!(owned.cell().mailbox.capacity(), 0);
@@ -132,13 +135,19 @@ fn mailbox_foreign_context_rejects_and_prepared_slot_requires_real_same_pool() {
     let event = other
         .clone_tick_domain_event_graph(&source(), event_bytes())
         .unwrap();
-    assert!(owned.append_mailbox(&mut ctx, event, 1 << 19).is_err());
+    assert_mailbox_registration_err(
+        &owned.append_mailbox(&mut ctx, event, 1 << 19),
+        "owned.append_mailbox(&mut ctx, event, 1 << 19)",
+    );
     assert!(owned.cell().mailbox.is_empty());
     assert_eq!(foreign.used(), 1024);
     let mut slot =
         crate::agent_cell::AgentCell::new(crate::agent_state::AgentState::new("slot", pos()), 0);
     let mut aggregate = foreign.reserve(0, MemoryClass::Ordinary).unwrap();
-    assert!(owned.prepare_into_slot(&mut slot, &mut aggregate).is_err());
+    assert_mailbox_registration_err(
+        &owned.prepare_into_slot(&mut slot, &mut aggregate),
+        "owned.prepare_into_slot(&mut slot, &mut aggregate)",
+    );
     assert_eq!(slot.state.agent_id, "slot");
     assert_eq!(memory.used(), 1024);
     assert_eq!(aggregate.bytes(), 0);
@@ -149,8 +158,8 @@ fn prepared_slot_moves_cell_and_mailbox_with_all_fees_and_unwind_drops_values_fi
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
     let before = memory.used();
-    assert!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    assert_mailbox_registration_err(
+        &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // Declare aggregate first so the prepared slot drops before its fee.
             let mut aggregate = memory.reserve(0, MemoryClass::Ordinary).unwrap();
             let mut slot = crate::agent_cell::AgentCell::new(
@@ -169,8 +178,8 @@ fn prepared_slot_moves_cell_and_mailbox_with_all_fees_and_unwind_drops_values_fi
             assert_eq!(slot.state.agent_id, "actor");
             assert_eq!(slot.mailbox.front(), Some(&source()));
             panic!("drop prepared slot before aggregate");
-        }))
-        .is_err()
+        })),
+        "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { // Declare...",
     );
     assert_eq!(memory.used(), before);
 }
@@ -195,7 +204,7 @@ fn mailbox_real_pool_zero_n_minus_one_n_and_cancellation() {
         let before = memory.used();
         let result = owned.append_mailbox(&mut ctx, event, n);
         if available < n {
-            assert!(result.is_err());
+            assert_mailbox_registration_err(&result, "result");
             assert!(ctx.is_poisoned());
             assert!(owned.cell().mailbox.is_empty());
             assert_eq!(owned.cell().mailbox.capacity(), 0);
@@ -210,7 +219,10 @@ fn mailbox_real_pool_zero_n_minus_one_n_and_cancellation() {
                 .unwrap();
             let before = memory.used();
             cancelled.set(true);
-            assert!(owned.append_mailbox(&mut ctx, event, 1 << 19).is_err());
+            assert_mailbox_registration_err(
+                &owned.append_mailbox(&mut ctx, event, 1 << 19),
+                "owned.append_mailbox(&mut ctx, event, 1 << 19)",
+            );
             assert!(ctx.is_poisoned());
             assert_eq!(owned.cell().mailbox.len(), 1);
             assert_eq!(memory.used(), before - event_bytes());
@@ -255,4 +267,20 @@ fn preallocated_mailbox_keeps_graph_funding_after_context_drop() {
         memory.used(),
         event_backing.bytes() + ledger_backing.bytes()
     );
+}
+
+fn assert_mailbox_registration_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
