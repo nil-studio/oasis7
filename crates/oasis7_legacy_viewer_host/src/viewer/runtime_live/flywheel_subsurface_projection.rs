@@ -66,6 +66,10 @@ pub(super) fn project_subsurface_host_facts(
     out
 }
 
+fn str_field<'a>(o: &'a Value, k: &str) -> &'a str {
+    o.get(k).and_then(Value::as_str).unwrap_or_default()
+}
+
 impl super::ViewerRuntimeLiveServer {
     pub(super) fn handle_custom_flywheel_control_request(
         &mut self,
@@ -73,13 +77,12 @@ impl super::ViewerRuntimeLiveServer {
     ) -> super::agency_control::AgencyControlResponse {
         use super::agency_control::AgencyControlResponse as Resp;
         use oasis7_world_state::subsurface_discovery::SubsurfaceDiscoveryTriggerKindV1 as Trig;
-        let s = |o: &Value, k: &str| o.get(k).and_then(Value::as_str).unwrap_or_default();
         let (id, pid, pk, aid, wid) = (
-            s(&v, "request_id"),
-            s(&v, "player_id"),
-            s(&v, "public_key"),
-            s(&v, "agent_id"),
-            s(&v, "world_id"),
+            str_field(&v, "request_id"),
+            str_field(&v, "player_id"),
+            str_field(&v, "public_key"),
+            str_field(&v, "agent_id"),
+            str_field(&v, "world_id"),
         );
         let err = |c, m: &str| Resp::error(id, c, m);
         let epoch = v.get("reorg_epoch").and_then(Value::as_u64).unwrap_or(0);
@@ -133,7 +136,7 @@ impl super::ViewerRuntimeLiveServer {
         {
             return err("auth_nonce_replay", &m);
         }
-        let data = match s(cmd, "operation") {
+        let data = match str_field(cmd, "operation") {
             "enable_subsurface_discovery" => {
                 let seed = cmd.get("world_seed").and_then(Value::as_u64).unwrap_or(7);
                 let mv = cmd
@@ -151,7 +154,10 @@ impl super::ViewerRuntimeLiveServer {
                 }
             }
             "survey_subsurface_pocket" => {
-                let (site, fac) = (s(cmd, "site_id"), s(cmd, "target_factory_id"));
+                let (site, fac) = (
+                    str_field(cmd, "site_id"),
+                    str_field(cmd, "target_factory_id"),
+                );
                 if site.is_empty() || fac.is_empty() {
                     return err("invalid_request", "site_id and target_factory_id required");
                 }

@@ -1,8 +1,9 @@
 use super::*;
-use crate::{FactoryState, MaterialLedgerId, Snapshot, World, WorldConfig};
+use crate::{FactoryState, MaterialLedgerId, World};
 use oasis7_agent_api::spatial_beacon::{
-    ChunkCoord, FragmentMaterialKind as Mat, SiteFragmentEnvironmentBindingV1 as Bind,
+    FragmentMaterialKind as Mat, SiteFragmentEnvironmentBindingV1 as Bind,
 };
+use oasis7_agent_api::world_geometry::ChunkCoord;
 use serde_json::json;
 
 fn bind(site: &str, material: Mat, mv: u32) -> Bind {
@@ -34,7 +35,7 @@ fn legacy_zero_events_and_active_mining_or_survey_reveal_replays_identically() {
     use SubsurfaceDiscoveryTriggerKindV1::{
         CumulativeMiningThreshold as Mine, SensorPackSurvey as Survey,
     };
-    let mut w = World::new(WorldConfig::default());
+    let mut w = World::new();
     let n0 = w.journal.events.len();
     w.bind_site_fragment_environment(bind("s.a", Mat::Metal, 1))
         .unwrap();
@@ -44,11 +45,7 @@ fn legacy_zero_events_and_active_mining_or_survey_reveal_replays_identically() {
             .module_states
             .contains_key(M4_SUBSURFACE_DISCOVERY_STATE_KEY)
     );
-    let snap = Snapshot {
-        state: w.state.clone(),
-        ..Default::default()
-    };
-    let start = w.journal.events.len();
+    let snap = w.snapshot();
     assert_eq!(
         w.enable_deterministic_subsurface_discovery(7, 1).unwrap(),
         1
@@ -89,11 +86,7 @@ fn legacy_zero_events_and_active_mining_or_survey_reveal_replays_identically() {
         .settle_subsurface_reveal_journaled("s.b", "f.b", "a1", Survey)
         .unwrap();
     assert!(matches!(rs, Out::Revealed(_)));
-    let jr = crate::Journal {
-        events: w.journal.events[start..].to_vec(),
-        ..Default::default()
-    };
-    let rep = World::from_snapshot(snap, jr).unwrap();
+    let rep = World::from_snapshot(snap, w.journal.clone()).unwrap();
     let key = M4_SUBSURFACE_DISCOVERY_STATE_KEY;
     assert_eq!(
         rep.state.module_states.get(key),
