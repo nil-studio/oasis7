@@ -362,7 +362,7 @@ fn late_original_or_fact_failure_prevents_sealing_all_staged_state() {
                 original_work: original_work(),
             },
         );
-        assert!(result.is_err());
+        assert_body_event_err(&result, "result");
         if mode == 0 {
             let error = result.as_ref().err().unwrap();
             let source = std::error::Error::source(error).unwrap();
@@ -460,10 +460,16 @@ fn mailbox_offsets_and_event_era_preserve_original_allocator_semantics() {
 fn event_control_codecs_reject_wrong_domains_lengths_and_frontiers() {
     let reference = mailbox_event_ref_v1([7; 32]);
     assert_eq!(mailbox_event_id_v1(&reference).unwrap(), [7; 32]);
-    assert!(mailbox_event_id_v1(&reference[1..]).is_err());
+    assert_body_event_err(
+        &mailbox_event_id_v1(&reference[1..]),
+        "mailbox_event_id_v1(&reference[1..])",
+    );
     let mut wrong_reference = reference;
     wrong_reference[0] ^= 1;
-    assert!(mailbox_event_id_v1(&wrong_reference).is_err());
+    assert_body_event_err(
+        &mailbox_event_id_v1(&wrong_reference),
+        "mailbox_event_id_v1(&wrong_reference)",
+    );
     let sequence = EventSequenceV1 {
         next: u64::MAX,
         era: u64::MAX,
@@ -473,14 +479,19 @@ fn event_control_codecs_reject_wrong_domains_lengths_and_frontiers() {
         EventSequenceV1::from_canonical_bytes(&bytes).unwrap(),
         sequence
     );
-    assert!(EventSequenceV1::from_canonical_bytes(&bytes[1..]).is_err());
+    assert_body_event_err(
+        &EventSequenceV1::from_canonical_bytes(&bytes[1..]),
+        "EventSequenceV1::from_canonical_bytes(&bytes[1..])",
+    );
     let mut wrong = bytes;
     wrong[0] ^= 1;
-    assert!(EventSequenceV1::from_canonical_bytes(&wrong).is_err());
-    assert!(
-        MailboxFrontierV1 { head: 2, tail: 1 }
-            .canonical_bytes()
-            .is_err()
+    assert_body_event_err(
+        &EventSequenceV1::from_canonical_bytes(&wrong),
+        "EventSequenceV1::from_canonical_bytes(&wrong)",
+    );
+    assert_body_event_err(
+        &MailboxFrontierV1 { head: 2, tail: 1 }.canonical_bytes(),
+        "MailboxFrontierV1 { head: 2, tail: 1 } .canonical_bytes()",
     );
     let frontier = MailboxFrontierV1 { head: 4, tail: 7 };
     let mut bytes = frontier.canonical_bytes().unwrap();
@@ -490,7 +501,10 @@ fn event_control_codecs_reject_wrong_domains_lengths_and_frontiers() {
     );
     let len = bytes.len();
     bytes[len - 8..].copy_from_slice(&3u64.to_be_bytes());
-    assert!(MailboxFrontierV1::from_canonical_bytes(&bytes).is_err());
+    assert_body_event_err(
+        &MailboxFrontierV1::from_canonical_bytes(&bytes),
+        "MailboxFrontierV1::from_canonical_bytes(&bytes)",
+    );
     assert_ne!(
         MailboxKeyV1::new("alice", None).unwrap().as_bytes(),
         MailboxKeyV1::new("alice", Some(0)).unwrap().as_bytes()
@@ -580,3 +594,19 @@ mod originals;
 
 #[path = "incremental_agent_event_original_fact_tests.rs"]
 mod original_fact;
+
+fn assert_body_event_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

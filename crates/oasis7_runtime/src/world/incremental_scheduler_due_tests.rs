@@ -63,7 +63,10 @@ fn due_batch_restores_original_id_order_from_index_not_legacy_map_and_retains_ch
     txn.validate_guard(batch.guard(), &live).unwrap();
     let alien =
         ExecutionTransaction::begin(parent.clone(), [4; 32], &pages, &memory, limits()).unwrap();
-    assert!(alien.validate_guard(batch.guard(), &live).is_err());
+    assert_scheduler_due_err(
+        &alien.validate_guard(batch.guard(), &live),
+        "alien.validate_guard(batch.guard(), &live)",
+    );
     drop(alien);
     let sealed = txn.seal(batch.guard(), &live, 0).unwrap();
     assert!(sealed.record.writes.is_empty());
@@ -138,7 +141,7 @@ fn due_batch_failure_never_returns_a_prefix_or_seals_earlier_outer_work() {
             (case, error) => panic!("unexpected error {case}: {error:?}"),
         }
         let guard = txn.guard();
-        assert!(txn.seal(&guard, &live, 0).is_err());
+        assert_scheduler_due_err(&txn.seal(&guard, &live, 0), "txn.seal(&guard, &live, 0)");
         drop(guard);
         assert_eq!(memory.used(), before_transaction);
     }
@@ -191,11 +194,14 @@ fn due_batch_rejects_index_scalar_mismatch_and_stale_same_owner_guard() {
                 ))
             ));
             let guard = txn.guard();
-            assert!(txn.seal(&guard, &live, 0).is_err());
+            assert_scheduler_due_err(&txn.seal(&guard, &live, 0), "txn.seal(&guard, &live, 0)");
         } else {
             let batch = result.unwrap();
             txn.write(Ns::Effects, b"later", Some([8; 32])).unwrap();
-            assert!(txn.validate_guard(batch.guard(), &live).is_err());
+            assert_scheduler_due_err(
+                &txn.validate_guard(batch.guard(), &live),
+                "txn.validate_guard(batch.guard(), &live)",
+            );
         }
     }
 }
@@ -265,7 +271,7 @@ fn due_batch_rejects_same_instance_at_two_wakes_before_scalar_acceptance() {
         Err(BodyMutationError::Invalid("module due duplicate instance"))
     ));
     let guard = txn.guard();
-    assert!(txn.seal(&guard, &live, 0).is_err());
+    assert_scheduler_due_err(&txn.seal(&guard, &live, 0), "txn.seal(&guard, &live, 0)");
 }
 
 #[test]
@@ -379,7 +385,23 @@ fn due_batch_empty_selection_and_mid_read_cancellation_are_explicit() {
         Err(BodyMutationError::Value(ValueTreeError::Cancelled))
     ));
     let guard = txn.guard();
-    assert!(txn.seal(&guard, &live, 0).is_err());
+    assert_scheduler_due_err(&txn.seal(&guard, &live, 0), "txn.seal(&guard, &live, 0)");
     drop(guard);
     assert_eq!(memory.used(), before_transaction);
+}
+
+fn assert_scheduler_due_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

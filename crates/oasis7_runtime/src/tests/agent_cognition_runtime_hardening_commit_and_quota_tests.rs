@@ -212,7 +212,10 @@ fn continuation_admission_recomputes_digest_binds_authority_and_enqueues_wake() 
 
     let mut forged = proposal;
     forged.proposal_digest = digest(10);
-    assert!(world.admit_cognition_continuation(forged).is_err());
+    assert_commit_quota_err(
+        &world.admit_cognition_continuation(forged),
+        "world.admit_cognition_continuation(forged)",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -222,10 +225,9 @@ fn scheduler_constructor_is_fallible_and_foreign_wake_is_rejected() {
         max_total_wakes_per_tick: 0,
         ..policy()
     };
-    assert!(
-        World::new()
-            .try_with_cognition_scheduler(invalid, 1)
-            .is_err()
+    assert_commit_quota_err(
+        &World::new().try_with_cognition_scheduler(invalid, 1),
+        "World::new() .try_with_cognition_scheduler(invalid, 1)",
     );
 
     let mut world = World::new()
@@ -259,7 +261,10 @@ fn scheduler_constructor_is_fallible_and_foreign_wake_is_rejected() {
         "pending_reason": "capacity_available"
     }))
     .expect("wake");
-    assert!(world.enqueue_cognition_wake(wake).is_err());
+    assert_commit_quota_err(
+        &world.enqueue_cognition_wake(wake),
+        "world.enqueue_cognition_wake(wake)",
+    );
 }
 
 #[cfg(feature = "test_tier_full")]
@@ -284,7 +289,7 @@ fn response_replay_rejects_missing_or_mismatched_journal_head() {
     snapshot["cognition"] = projection;
     write_snapshot(&dir, &snapshot);
     fs::remove_dir_all(dir.join(".distfs-state")).expect("force JSON restore");
-    assert!(World::load_from_dir(&dir).is_err());
+    assert_commit_quota_err(&World::load_from_dir(&dir), "World::load_from_dir(&dir)");
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -347,9 +352,9 @@ fn restore_rejects_tampered_cognition_response_or_commit_digests() {
         }
         write_snapshot(&dir, &snapshot);
         fs::remove_dir_all(dir.join(".distfs-state")).expect("force JSON restore");
-        assert!(
-            World::load_from_dir(&dir).is_err(),
-            "{label} must fail closed on restore"
+        assert_commit_quota_err(
+            &World::load_from_dir(&dir),
+            format!("{label} must fail closed on restore"),
         );
         let _ = fs::remove_dir_all(dir);
     }
@@ -479,4 +484,20 @@ fn committed_cognition_turn_is_closed_after_receipt_link() {
         .expect("receipt link");
     assert_eq!(events[link + 1]["kind"], "CognitionTurnCompleted");
     assert_eq!(events[link + 1]["status"], "committed");
+}
+
+fn assert_commit_quota_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

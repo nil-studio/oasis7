@@ -638,8 +638,9 @@ fn approval_history_accepts_rejection_and_rejects_later_application() {
 
 #[test]
 fn approval_history_checks_delay_against_the_application_tick_and_policy() {
+    let base_world = world();
     for (timelock, epochs) in [(2, 1), (1, 2)] {
-        let mut world = world();
+        let mut world = base_world.clone();
         world
             .set_governance_execution_policy(crate::GovernanceExecutionPolicy {
                 timelock_ticks: timelock,

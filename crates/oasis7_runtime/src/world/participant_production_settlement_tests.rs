@@ -48,15 +48,15 @@ fn ordinary_completion_after_device_change_credits_the_original_job_once() {
         .unwrap();
     assert_eq!(successor.cumulative_batches, 1);
     assert_eq!(successor.generation, 2);
-    assert!(
-        verify_settlement(
+    assert_production_settlement_err(
+        &verify_settlement(
             &parent,
             &proof,
             Some(&handover),
             world.journal(),
-            &root(&world)
-        )
-        .is_err()
+            &root(&world),
+        ),
+        "verify_settlement( &parent, &proof, Some(&handover), world.journal(),...",
     );
     finish(&mut world, id);
     let receipt = &world.state.recipe_completion_receipts[&id];
@@ -113,10 +113,9 @@ fn ordinary_completion_after_device_change_credits_the_original_job_once() {
         quote(&world, &next, B).unwrap_err(),
         "participant control device, task or quantity mismatch"
     );
-    assert!(
-        ControlPublisher::for_test(&mut world)
-            .commit_production(&sign(&next, B))
-            .is_err()
+    assert_production_settlement_err(
+        &ControlPublisher::for_test(&mut world).commit_production(&sign(&next, B)),
+        "ControlPublisher::for_test(&mut world) .commit_production(&sign(&next...",
     );
     let ControlChangeV1::Consume {
         device: target,
@@ -132,10 +131,9 @@ fn ordinary_completion_after_device_change_credits_the_original_job_once() {
         quote(&world, &next, C).unwrap_err(),
         "participant control quota exceeded"
     );
-    assert!(
-        ControlPublisher::for_test(&mut world)
-            .commit_production(&sign(&next, C))
-            .is_err()
+    assert_production_settlement_err(
+        &ControlPublisher::for_test(&mut world).commit_production(&sign(&next, C)),
+        "ControlPublisher::for_test(&mut world) .commit_production(&sign(&next...",
     );
     assert_eq!(world.snapshot(), snapshot);
     assert_eq!(world.journal(), &journal);
@@ -193,9 +191,15 @@ fn changed_terminal_balance_journal_or_handover_cannot_claim_a_credit() {
         unreachable!()
     };
     produce[0].amount += 1;
-    assert!(verify_settlement(&parent, &proof, None, &edited, &hash).is_err());
+    assert_production_settlement_err(
+        &verify_settlement(&parent, &proof, None, &edited, &hash),
+        "verify_settlement(&parent, &proof, None, &edited, &hash)",
+    );
     let handover = approved(&takeover(&proof.request.control, C, "switch", 1), C);
-    assert!(verify_settlement(&parent, &proof, Some(&handover), world.journal(), &hash).is_err());
+    assert_production_settlement_err(
+        &verify_settlement(&parent, &proof, Some(&handover), world.journal(), &hash),
+        "verify_settlement(&parent, &proof, Some(&handover), world.journal(), ...",
+    );
     *world
         .state
         .material_ledgers
@@ -203,6 +207,28 @@ fn changed_terminal_balance_journal_or_handover_cannot_claim_a_credit() {
         .unwrap()
         .get_mut("iron_ingot")
         .unwrap() += 1;
-    assert!(verify_settlement(&parent, &proof, None, world.journal(), &root(&world)).is_err());
-    assert!(verify_settlement(&world, &proof, None, world.journal(), &hash).is_err());
+    assert_production_settlement_err(
+        &verify_settlement(&parent, &proof, None, world.journal(), &root(&world)),
+        "verify_settlement(&parent, &proof, None, world.journal(), &root(&world))",
+    );
+    assert_production_settlement_err(
+        &verify_settlement(&world, &proof, None, world.journal(), &hash),
+        "verify_settlement(&world, &proof, None, world.journal(), &hash)",
+    );
+}
+
+fn assert_production_settlement_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
