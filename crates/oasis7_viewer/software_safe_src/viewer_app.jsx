@@ -402,11 +402,11 @@ function WorldSummaryPanel(props = {}) {
               <ControlProofPanel proof={gameplay().controlProof} locale={locale()} tr={tr} fixture={viewerVisualFixtureNameFromQuery() === "control_proof_applied"} />
               <PanelSection
                 title={tr(locale(), "吸引力证明", "Attraction Proof")}
-                eyebrow={tr(locale(), "TASK-GAME-076: 0-30 分钟", "TASK-GAME-076: 0-30 Minutes")}
+                eyebrow={tr(locale(), "首局 0–30 分钟体验", "TASK-GAME-076: 0-30 Minutes")}
                 meta={tr(locale(), "只从 canonical player_gameplay 派生首局吸引力证据；缺失项会显示为等待或未验证。", "Derives first-session attraction evidence only from canonical player_gameplay; missing signals stay waiting or unverified.")}
               >
                 <div class="badge-row">
-                  <Badge>{gameplay().attractionProof?.verdict || "unverified"}</Badge>
+                  <Badge>{(() => { const v = gameplay().attractionProof?.verdict || "unverified"; return v === "unverified" ? tr(locale(), "待验证", "unverified") : v === "verified" ? tr(locale(), "已验证", "verified") : v; })()}</Badge>
                 </div>
                 <div class="feedback-summary">
                   {gameplay().attractionProof?.summary
@@ -437,7 +437,7 @@ function WorldSummaryPanel(props = {}) {
               </PanelSection>
               <PanelSection
                 title={tr(locale(), "玩家能动性动词", "Agency Moves")}
-                eyebrow={tr(locale(), "P1: 打断 / 重排 / 纠偏", "P1: Interrupt / Reprioritize / Correct")}
+                eyebrow={tr(locale(), "核心能动性 · 打断 / 重排 / 纠偏", "P1: Interrupt / Reprioritize / Correct")}
                 meta={tr(locale(), "只展示已由玩法快照发布或可从现有状态推导的能动性入口，不在 viewer 里伪造新动作。", "Shows only agency entries published by the gameplay snapshot or derived from current state; the viewer does not invent new actions.")}
               >
                 <div class="feedback-summary">
@@ -465,7 +465,7 @@ function WorldSummaryPanel(props = {}) {
               </PanelSection>
               <PanelSection
                 title={tr(locale(), "首胜与反刷", "First Win & Anti-Grind")}
-                eyebrow={tr(locale(), "P1: 小玩家第一场工业胜利", "P1: Small-Player First Industrial Win")}
+                eyebrow={tr(locale(), "首场工业破局与杠杆验证", "P1: Small-Player First Industrial Win")}
                 meta={tr(locale(), "把玩家动作、世界变化和 leverage 类型放在一起，避免首胜只变成产量数字。", "Pairs player action, world change, and leverage class so the first win is not reduced to output volume.")}
               >
                 <div class="feedback-summary">
@@ -750,20 +750,26 @@ function WorldSummaryPanel(props = {}) {
                         const disabledReason = () => gameplayActionDisabledReason(action, gameplay(), locale());
                         const actionState = () => (disabledReason() ? "blocked" : "ready");
                         const blockedReasonId = gameplayActionBlockedReasonId(action);
+                        const targetAgentLabel = () => {
+                          observeViewerStateRevision();
+                          const id = action.targetAgentId;
+                          const name = id ? core.state.snapshot?.model?.agents?.[id]?.name : "";
+                          return name && name !== id ? `${name} (${id})` : id;
+                        };
                         return (
                         <EventCard
                           class="event-card event-card--action"
                           actionState={actionState()}
                           title={action.label || action.actionId || "unknown_action"}
                           badge={gameplay().recommendedAction?.actionId === action.actionId
-                            ? tr(locale(), "recommended", "recommended")
-                            : disabledReason() ? tr(locale(), "受阻", "Blocked") : "ready"}
+                            ? tr(locale(), "推荐", "recommended")
+                            : disabledReason() ? tr(locale(), "受阻", "Blocked") : tr(locale(), "就绪", "ready")}
                           badgeClass={gameplay().recommendedAction?.actionId === action.actionId
                             ? "badge badge--accent"
                             : disabledReason() ? "badge badge--warn" : "badge badge--good"}
                           meta={
                             action.targetAgentId
-                              ? tr(locale(), `作用对象 ${action.targetAgentId}`, `Acts on ${action.targetAgentId}`)
+                              ? tr(locale(), `作用对象：${targetAgentLabel()}`, `Acts on ${action.targetAgentId}`)
                               : tr(locale(), "世界级动作", "World-level action")
                           }
                         >
@@ -825,7 +831,7 @@ function WorldSummaryPanel(props = {}) {
               </div>
               <CalloutCard
                 title={tr(locale(), "未在此页暴露的动作", "Actions Not Exposed On This Page")}
-                badge="handoff"
+                badge={tr(locale(), "独立通道", "handoff")}
                 badgeClass="badge badge--warn"
               >
                 <div class="feedback-summary">{gameplay().assetGovernanceHandoff}</div>
