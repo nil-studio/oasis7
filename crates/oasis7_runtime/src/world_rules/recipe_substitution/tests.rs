@@ -81,7 +81,10 @@ fn empty_authenticated_rule_set_is_distinct_from_unknown_and_preview_is_read_onl
     let preview = preview_substitution(&state, "owner", &request, "world", 1).unwrap();
     assert_eq!(preview.status, SubstitutionPreviewStatusV1::Unknown);
     assert_eq!(preview.blocker.as_deref(), Some("missing_authority"));
-    assert!(preview_substitution(&state, "stranger", &request, "world", 1).is_err());
+    assert_recipe_substitution_err(
+        &preview_substitution(&state, "stranger", &request, "world", 1),
+        "preview_substitution(&state, \"stranger\", &request, \"world\", 1)",
+    );
 }
 #[test]
 fn restore_preserves_preview_digest_and_rejects_forged_qualified_identity() {
@@ -95,10 +98,16 @@ fn restore_preserves_preview_digest_and_rejects_forged_qualified_identity() {
         preview_substitution(&state, "owner", &request, "world", 9).unwrap()
     );
     request.root_ref.revision = 2;
-    assert!(preview_substitution(&state, "owner", &request, "world", 9).is_err());
+    assert_recipe_substitution_err(
+        &preview_substitution(&state, "owner", &request, "world", 9),
+        "preview_substitution(&state, \"owner\", &request, \"world\", 9)",
+    );
     request.root_ref.revision = 1;
     request.root_ref.world_binding = "other-world".into();
-    assert!(preview_substitution(&state, "owner", &request, "world", 9).is_err());
+    assert_recipe_substitution_err(
+        &preview_substitution(&state, "owner", &request, "world", 9),
+        "preview_substitution(&state, \"owner\", &request, \"world\", 9)",
+    );
 }
 
 fn sub_event(request: &str, command: RecipeSubstitutionCommandV1) -> crate::DomainEvent {
@@ -129,7 +138,10 @@ fn commit(state: &mut WorldState, event: crate::DomainEvent, now: u64) {
 }
 fn reject_unchanged(state: &WorldState, event: crate::DomainEvent, now: u64) {
     let before = serde_json::to_vec(state).unwrap();
-    assert!(PreparedWorldRule::prepare(state, &event, now).is_err());
+    assert_recipe_substitution_err(
+        &PreparedWorldRule::prepare(state, &event, now),
+        "PreparedWorldRule::prepare(state, &event, now)",
+    );
     assert_eq!(before, serde_json::to_vec(state).unwrap());
 }
 fn drift(state: &mut WorldState, kind: usize, lot: &IndustrialLotV1) {
@@ -171,3 +183,19 @@ mod cutover;
 #[path = "tests/lifecycle.rs"]
 mod lifecycle;
 pub(crate) use lifecycle::industrial_fifo;
+
+fn assert_recipe_substitution_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

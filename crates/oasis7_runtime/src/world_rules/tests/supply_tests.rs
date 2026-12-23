@@ -73,8 +73,9 @@ fn evidence() -> Evidence {
 }
 #[test]
 fn supply_policy_rejects_materials_and_unverified_legacy_electricity_without_debit() {
+    let base_state = fixture();
     for material in ["alloy_plate", "Electricity"] {
-        let state = fixture();
+        let state = base_state.clone();
         let before = state.clone();
         let c = WorldRuleCommandV1::AuthorizeSupply {
             proposal_key: "approval".into(),

@@ -65,7 +65,10 @@ fn ordinary_starter_runtime_requires_canonical_participant_without_starter_oc() 
         status.blocker.as_deref(),
         Some("ordinary_starter_supply_unavailable")
     );
-    assert!(world.ordinary_starter_owner("unregistered-agent").is_err());
+    assert_ordinary_starter_err(
+        &world.ordinary_starter_owner("unregistered-agent"),
+        "world.ordinary_starter_owner(\"unregistered-agent\")",
+    );
     assert!(world.ordinary_starter_status(None).owner_binding.is_none());
 }
 
@@ -99,15 +102,10 @@ fn ordinary_starter_runtime_rejects_forged_owner_generation_and_foreign_genesis(
             "system" => *action_id = 0,
             _ => unreachable!(),
         }
-        assert!(
-            world.validate_ordinary_starter_event(&event).is_err(),
-            "{case}"
-        );
-        assert!(
-            world
-                .prepare_world_rule_event(&event, world.state.time)
-                .is_err(),
-            "{case}"
+        assert_ordinary_starter_err(&world.validate_ordinary_starter_event(&event), case);
+        assert_ordinary_starter_err(
+            &world.prepare_world_rule_event(&event, world.state.time),
+            case,
         );
     }
 }
@@ -119,9 +117,28 @@ fn ordinary_starter_runtime_changed_identity_cannot_read_or_reuse_participant_el
     world
         .install_capability_agent_identity(&receipt.agent_id, &receipt.owner_binding, 2)
         .unwrap();
-    assert!(world.validate_ordinary_starter_event(&event).is_err());
+    assert_ordinary_starter_err(
+        &world.validate_ordinary_starter_event(&event),
+        "world.validate_ordinary_starter_event(&event)",
+    );
     let status = world.ordinary_starter_status(Some(&receipt.agent_id));
     assert!(!status.eligible);
     assert!(status.owner_binding.is_none());
     assert!(status.claim.is_none());
+}
+
+fn assert_ordinary_starter_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

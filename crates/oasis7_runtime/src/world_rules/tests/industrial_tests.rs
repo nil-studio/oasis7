@@ -609,8 +609,9 @@ fn same_player_new_root_source_cannot_inherit_reserved_order() {
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn new_root_source_cannot_cancel_or_dispose_original_orders() {
+    let base_state = industrial_fixture();
     for started in [false, true] {
-        let mut state = industrial_fixture();
+        let mut state = base_state.clone();
         let id = reserve(&mut state);
         if started {
             advance(&mut state, &id, 11);
@@ -633,8 +634,9 @@ fn new_root_source_cannot_cancel_or_dispose_original_orders() {
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn original_source_frozen_refund_survives_terminal_snapshot_and_releases_once_after_recovery() {
+    let base_state = industrial_fixture();
     for started in [false, true] {
-        let mut state = industrial_fixture();
+        let mut state = base_state.clone();
         let before = state.clone();
         let id = reserve(&mut state);
         if started {

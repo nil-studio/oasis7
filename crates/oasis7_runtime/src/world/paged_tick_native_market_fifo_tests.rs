@@ -136,8 +136,9 @@ fn market_cancellation_delist_buy_and_retirement_use_current_rows() {
 
 #[test]
 fn retained_nonpositive_listing_aborts_direct_purchase_and_bid_match() {
+    let base_source = fixture_market();
     for action in [buy(), bid("buyer", 5)] {
-        let mut source = fixture_market();
+        let mut source = base_source.clone();
         source.state.module_artifact_listings.insert(
             HASH.into(),
             oasis7_world_state::state::ModuleArtifactListingState {

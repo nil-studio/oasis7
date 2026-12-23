@@ -77,13 +77,10 @@ fn invalid_rules_are_rejected_by_validation_preparation_and_direct_routing() {
             json!({"path":"/x~01~bad", "eq":1}),
         ] {
             let sub = subscription(kind, rule.clone());
-            assert!(
-                validate_subscription_filters(&sub.filters, "test").is_err(),
-                "{rule}"
-            );
-            assert!(
-                prepare_subscriptions(std::slice::from_ref(&sub), "test").is_err(),
-                "{rule}"
+            assert_filter_contract_err(&validate_subscription_filters(&sub.filters, "test"), rule);
+            assert_filter_contract_err(
+                &prepare_subscriptions(std::slice::from_ref(&sub), "test"),
+                rule,
             );
             let payload = json!({"x":1, "x~2":1, "x~":1});
             assert!(!module_subscribes_to_event(
@@ -130,8 +127,14 @@ fn invalid_opposite_kind_rules_reject_the_entire_filter() {
                 filters[kind] = json!([{ "path":"/x", "eq":1 }]);
             }
             sub.filters = Some(filters);
-            assert!(validate_subscription_filters(&sub.filters, "test").is_err());
-            assert!(prepare_subscriptions(std::slice::from_ref(&sub), "test").is_err());
+            assert_filter_contract_err(
+                &validate_subscription_filters(&sub.filters, "test"),
+                "validate_subscription_filters(&sub.filters, \"test\")",
+            );
+            assert_filter_contract_err(
+                &prepare_subscriptions(std::slice::from_ref(&sub), "test"),
+                "prepare_subscriptions(std::slice::from_ref(&sub), \"test\")",
+            );
             let payload = json!({"x":1});
             assert!(!module_subscribes_to_event(
                 std::slice::from_ref(&sub),
@@ -144,6 +147,22 @@ fn invalid_opposite_kind_rules_reject_the_entire_filter() {
                 "action",
                 &payload
             ));
+        }
+    }
+}
+
+fn assert_filter_contract_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }

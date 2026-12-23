@@ -33,7 +33,10 @@ fn formal_tick_prefix_keeps_bounded_hot_tail_restores_and_queries_original_recor
     assert_eq!(snapshot.tick_consensus_total_record_count, 75);
     let bytes = serde_cbor::to_vec(&snapshot).unwrap();
     let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&bytes);
-    assert!(World::from_snapshot(snapshot.clone(), world.journal.clone()).is_err());
+    assert_tick_consensus_err(
+        &World::from_snapshot(snapshot.clone(), world.journal.clone()),
+        "World::from_snapshot(snapshot.clone(), world.journal.clone())",
+    );
     let restored = World::from_verified_formal_snapshot(
         snapshot.clone(),
         world.journal.clone(),
@@ -46,23 +49,23 @@ fn formal_tick_prefix_keeps_bounded_hot_tail_restores_and_queries_original_recor
         restored.read_tick_consensus_record(1).unwrap(),
         Some(original)
     );
-    assert!(
-        World::from_verified_formal_snapshot(
+    assert_tick_consensus_err(
+        &World::from_verified_formal_snapshot(
             snapshot.clone(),
             world.journal.clone(),
             parent.clone(),
-            Arc::new(EmptyNodes)
-        )
-        .is_err()
+            Arc::new(EmptyNodes),
+        ),
+        "World::from_verified_formal_snapshot( snapshot.clone(), world.journal...",
     );
-    assert!(
-        World::from_verified_formal_snapshot(
+    assert_tick_consensus_err(
+        &World::from_verified_formal_snapshot(
             snapshot,
             world.journal.clone(),
             parent,
-            Arc::new(CorruptNodes)
-        )
-        .is_err()
+            Arc::new(CorruptNodes),
+        ),
+        "World::from_verified_formal_snapshot( snapshot, world.journal.clone()...",
     );
 }
 #[test]
@@ -86,9 +89,24 @@ fn formal_tick_prefix_rejects_rewritten_qualified_record_before_archive() {
         .certificate
         .signatures
         .clear();
-    assert!(
-        world
-            .prepare_formal_tick_consensus_archive(&parent, &nodes)
-            .is_err()
+    assert_tick_consensus_err(
+        &world.prepare_formal_tick_consensus_archive(&parent, &nodes),
+        "world .prepare_formal_tick_consensus_archive(&parent, &nodes)",
     );
+}
+
+fn assert_tick_consensus_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

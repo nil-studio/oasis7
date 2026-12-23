@@ -257,8 +257,9 @@ fn raw_replay_distinguishes_preflight_from_normalized_world_overflow() {
         recovered: vec![MaterialStack::new("ore", 1)],
         durability_ppm: 980_000,
     };
+    let base_world = world();
     for raw in [false, true] {
-        let mut world = world();
+        let mut world = base_world.clone();
         world
             .state
             .material_ledgers

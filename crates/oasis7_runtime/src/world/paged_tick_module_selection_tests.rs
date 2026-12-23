@@ -286,8 +286,9 @@ fn selection_duplicate_inactive_module_ids_do_not_accumulate_suppression_graph_f
 }
 #[test]
 fn selection_output_maximum_memory_work_and_cancel_fail_without_owned_rows() {
+    let base_world = fixture();
     for mode in 0..5 {
-        let world = fixture();
+        let world = base_world.clone();
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
         let mut io = quota();
         let mut allowance = work();

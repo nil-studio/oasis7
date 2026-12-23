@@ -152,9 +152,14 @@ fn paid_receipt_signing_matches_hot_for_all_modes_and_journal_windows() {
         )
         .unwrap(),
     ];
+    let (base_1, base_32) = (world(1), world(32));
     for signer in signers {
         for maximum in [1, 32] {
-            let mut world = world(maximum);
+            let mut world = if maximum == 1 {
+                base_1.clone()
+            } else {
+                base_32.clone()
+            };
             world.set_receipt_signer(signer.clone());
             let id = world
                 .emit_effect(
