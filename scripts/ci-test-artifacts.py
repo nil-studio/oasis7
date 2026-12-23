@@ -2146,7 +2146,8 @@ def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=N
     # directly on the standard runner. It has no image flags, but compiles
     # the same large libtests as a PR. Only share compiler scheduling here.
     full_host_candidate = (
-        job == 'oasis7-test-build-candidate' and variant == 'required'
+        job == 'oasis7-test-build-candidate'
+        and (variant == 'required' or (variant or '').startswith('required-full-fast-'))
         and env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch'
         and env.get('GITHUB_REF') == 'refs/heads/main'
         and env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') == 'true'

@@ -842,6 +842,11 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 scope, command, ['oasis7_runtime/test_tier_required'], environment, variant=variant)
 
         self.assertTrue(limited(env))
+        featureless = ['test', '-p', 'oasis7_runtime', '--lib', '--no-default-features', '--no-run']
+        self.assertTrue(artifacts.limit_ordinary_runtime_libtest_jobs(
+            'ordinary', featureless, [], env, variant='required-full-fast-10'))
+        self.assertFalse(artifacts.limit_ordinary_runtime_libtest_jobs(
+            'ordinary', featureless, [], env, variant='required-fast-10'))
         with ExitStack() as resources:
             child, policy = artifacts.ordinary_runtime_compiler_environment(env, resources, args=args)
             self.assertEqual(policy, 'serial_candidate_runtime_libtest')
