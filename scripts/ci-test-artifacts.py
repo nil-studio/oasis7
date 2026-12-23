@@ -2933,6 +2933,17 @@ def ordinary_runtime_compiler_environment(env, resources, *, args=None):
     if env.get('GITHUB_JOB') == 'oasis7-test-build-trusted':
         return serial, 'serial_trusted_cache_writer'
     if env.get('GITHUB_JOB') == 'oasis7-test-build-candidate':
+        rt_pkg = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
+        pkgs = _variant_packages(args) if args is not None else []
+        if isinstance(rt_pkg, str) and pkgs == [rt_pkg]:
+            raw_jobs = env.get('CARGO_BUILD_JOBS')
+            if raw_jobs is not None:
+                if not raw_jobs.isdecimal() or int(raw_jobs) <= 1:
+                    return serial, 'serial_candidate_runtime_libtest'
+                jobs = str(min(2, int(raw_jobs)))
+            else:
+                jobs = '2'
+            return {**env, 'CARGO_BUILD_JOBS': jobs}, 'bounded_candidate_runtime_libtest'
         return serial, 'serial_candidate_runtime_libtest'
     if env.get('GITHUB_JOB') == 'oasis7-test-build-candidate-workspace':
         rt_pkg = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
@@ -3622,7 +3633,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             base_variant_env = variant_env
             if limit_runtime_jobs:
                 variant_env, policy = ordinary_runtime_compiler_environment(variant_env, resources, args=args)
-                if policy in ('serial_trusted_cache_writer', 'serial_candidate_runtime_libtest', 'bounded_candidate_workspace_libtest'):
+                if policy in ('serial_trusted_cache_writer', 'serial_candidate_runtime_libtest', 'bounded_candidate_runtime_libtest', 'bounded_candidate_workspace_libtest'):
                     prewarm_layout = _ordinary_workspace_prewarm_layout()
                     prewarm_args = ordinary_non_libtest_prewarm_args(args, layout=prewarm_layout)
                     if prewarm_args is not None:

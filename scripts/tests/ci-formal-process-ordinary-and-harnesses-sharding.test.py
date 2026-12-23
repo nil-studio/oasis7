@@ -243,6 +243,29 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
             self.assertEqual(policy, 'serial_candidate_runtime_libtest')
             self.assertEqual(omitted_serial['CARGO_BUILD_JOBS'], '1')
 
+            cand_env = {**ws_env, 'GITHUB_JOB': 'oasis7-test-build-candidate'}
+            cand_bounded, policy = artifacts.ordinary_runtime_compiler_environment(
+                cand_env, stack, args=['test', '-p', rt_pkg, '--tests', '--no-run'])
+            self.assertEqual(policy, 'bounded_candidate_runtime_libtest')
+            self.assertEqual(cand_bounded['CARGO_BUILD_JOBS'], '2')
+            self.assertNotIn('RUSTC_WRAPPER', cand_bounded)
+
+            cand_capped, policy = artifacts.ordinary_runtime_compiler_environment(
+                {**cand_env, 'CARGO_BUILD_JOBS': '1'}, stack,
+                args=['test', '-p', rt_pkg, '--tests', '--no-run'])
+            self.assertEqual(policy, 'serial_candidate_runtime_libtest')
+            self.assertEqual(cand_capped['CARGO_BUILD_JOBS'], '1')
+
+            cand_multi, policy = artifacts.ordinary_runtime_compiler_environment(
+                cand_env, stack,
+                args=['test', '-p', rt_pkg, '-p', chain_pkg, '--tests', '--no-run'])
+            self.assertEqual(policy, 'serial_candidate_runtime_libtest')
+            self.assertEqual(cand_multi['CARGO_BUILD_JOBS'], '1')
+
+            cand_omitted, policy = artifacts.ordinary_runtime_compiler_environment(cand_env, stack)
+            self.assertEqual(policy, 'serial_candidate_runtime_libtest')
+            self.assertEqual(cand_omitted['CARGO_BUILD_JOBS'], '1')
+
     def test_candidate_shards_build_pack_merge_parity_and_fail_closed_guards(self):
         rt_pkg = artifacts._DEFAULT_SCOPE_CONFIG['ordinary_runtime_observer_package']
         chain_pkg = artifacts._PRIMARY_RUNTIME_PACKAGE
