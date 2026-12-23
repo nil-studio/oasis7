@@ -4,7 +4,7 @@
 - 主责：`repository_health_engineer` 与 `qa_engineer` 联合维护
 - 配对需求文档：[测试资产瘦身、分片成本均衡与语义硬化需求](test-asset-slimming-and-hardening.prd.md)（`PRD-TESTING-SLIM-001`）
 - 相邻系统设计：[CI 分级执行设计](../ci/ci-tiered-execution.design.md)、[CI 控制面通用引擎与业务策略解耦](../ci/ci-engine-and-policy-decoupling.design.md)、[CI 瘦身、同源熔断与安全退场系统设计](../ci/ci-slimming-and-retirement.design.md)
-- 审读基线：`nil-studio/oasis7@8842ad4c`
+- 审读基线：`nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`
 
 ## 1. 问题、目标与非目标
 
@@ -27,12 +27,12 @@
 
 | 上游条款（`path#fragment`） | 本设计条款（`#anchor`） | 具体 obligation 与适用条件 | 验证方法与证据 | 未覆盖范围与产品适用性 |
 | --- | --- | --- | --- | --- |
-| Trace refs: `O7-REQ-fe3967a7-4340-4d1c-8abb-07e02f86e52b`；[REQ-TST-SLIM-001](test-asset-slimming-and-hardening.prd.md#req-tst-slim-001) | [静态成本画像驱动的 LPT 分片器与最小用例防缩水校验](#lpt-sharding-and-min-case-inventory-guard) | 从独立数据文件读取普通测试与 Harness 耗时权重执行确定性 LPT 分片（保证分片不交不漏），并对正式受管套件强制核验 target/feature 覆盖、非零退出阻断及最小执行用例数防空跑约束 | 分片完备性与测试 bundle 防空跑契约单测：[`scripts/tests/ci-formal-process-ordinary-and-harnesses-sharding.test.py`](../../../scripts/tests/ci-formal-process-ordinary-and-harnesses-sharding.test.py)、[`tools/oasis7-ci/tests/test_bundle_contracts.rs`](../../../tools/oasis7-ci/tests/test_bundle_contracts.rs) | 产品适用性：N/A；reason=CI 测试分片负载均衡与受管测试套件最小覆盖防缩水门禁；scope=`scripts/ci-ordinary-harness-costs.json`、`scripts/ci-formal-process-suites.json` 与 `tools/oasis7-ci` |
+| Trace refs: `O7-REQ-fe3967a7-4340-4d1c-8abb-07e02f86e52b`；[REQ-TST-SLIM-001](test-asset-slimming-and-hardening.prd.md#req-tst-slim-001) | [静态成本画像驱动的 LPT 分片器与最小用例防缩水校验](#lpt-sharding-and-min-case-inventory-guard) | 从独立数据文件读取普通测试与 Harness 耗时权重执行确定性 LPT 分片（保证分片不交不漏），并对正式受管套件强制核验 target/feature 覆盖、非零退出阻断及最小执行用例数防空跑约束 | 分片完备性与测试 bundle 防空跑契约单测：[`scripts/tests/ci-formal-process-ordinary-and-harnesses-sharding.test.py`](../../../scripts/tests/ci-formal-process-ordinary-and-harnesses-sharding.test.py)、[`tools/oasis7-ci/tests/test_bundle_contracts.rs`](../../../tools/oasis7-ci/tests/test_bundle_contracts.rs) | 产品适用性：N/A；reason=CI 测试分片负载均衡与受管测试套件最小覆盖防缩水门禁；scope=`scripts/ci-ordinary-harness-costs.json`、`scripts/ci-formal-process-suites.json`、`tools/oasis7-ci/src/test_bundle.rs`、`tools/oasis7-ci/src/test_bundle_partition.rs` 与 `tools/oasis7-ci/src/test_bundle_planner.rs` |
 | Trace refs: `O7-REQ-276baddd-c365-44df-afa4-823165df3475`；[REQ-TST-SLIM-002](test-asset-slimming-and-hardening.prd.md#req-tst-slim-002) | [只读测试线索扫描器、受保护协议回归红线与可选变异消融工作流](#readonly-test-audit-and-protected-regressions) | 将 `check-governance-hygiene-test-audit.py` 严格限定为离线只读线索诊断与可选定向变异消融入口，识别 `Result`/`should_panic`/`proptest`/`insta`/`.unwrap_err()` 合法断言形态，豁免并保护四大线协议往返包及安全/共识/托管/恢复回归 | 测试审计诊断器与协议豁免识别单测：[`scripts/tests/check-governance-hygiene-test-audit.test.py`](../../../scripts/tests/check-governance-hygiene-test-audit.test.py) | 产品适用性：N/A；reason=离线测试资产健康度线索扫描与人工语义硬化辅助工具；scope=`scripts/check-governance-hygiene-test-audit.py` 及测试重构规程。严禁接入 PR CI 阻断门禁 |
 
 ## 3. 当前状态、目标状态与差距
 
-| 子系统 | 当前状态（基线 `8842ad4c`） | 目标状态 | 剩余差距与维护边界 |
+| 子系统 | 当前状态（基线 `1b370a8c`） | 目标状态 | 剩余差距与维护边界 |
 | --- | --- | --- | --- |
 | 成本配置化 LPT 分片与防空跑门禁 | `scripts/ci-ordinary-harness-costs.json` 与 `scripts/ci-formal-process-suites.json` 已独立为纯声明式策略数据；`oasis7-ci` 与分片测试验证不交不漏、feature/target 完整及零空跑 fail-closed | 瘦身合批后仅需刷新 JSON 权重与套件清单即可即时重平衡各分片墙钟耗时，杜绝静默漏跑 | 大规模合并同包集成测试二进制后，需按实测墙钟周期性校准 `ci-ordinary-harness-costs.json` 权重 |
 | 只读测试诊断与语义硬化辅助 | `scripts/check-governance-hygiene-test-audit.py` 已上线只读静态线索分类、四大协议包标注与可选局部 `cargo-mutants` 试点驱动，并由单测锁死非阻断定位 | 指导各业务模块有界合并重复重型夹具启动、将脆弱内部状态快照升级为外部不变量与错误路径断言 | 静态扫描仅输出候选复核清单，最终删改决策始终由人工结合领域契约与局部消融结果裁定 |

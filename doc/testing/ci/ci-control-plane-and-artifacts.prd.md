@@ -6,7 +6,7 @@
 - 上游：[testing 主 PRD](../prd.md#testing-sc-2)
 - 配对系统设计：[CI 控制面通用引擎与业务策略解耦设计](ci-engine-and-policy-decoupling.design.md)、[版本化 CI 独立基础包与五层防回退设计](ci-versioned-foundation-package.design.md)、[CI 基础镜像设计](ci-base-images.design.md)、[Preview provider 原生测试附属产物设计](preview-provider-native-test-artifacts.design.md)
 - 相邻契约：[CI 分级执行 PRD](ci-tiered-execution.prd.md)、[CI 瘦身与退场需求](ci-slimming-and-retirement.prd.md)
-- 审读基线：`nil-studio/oasis7@8bcf4e564ff50af52959faebc8ca31b8aff420d3`
+- 审读基线：`nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`
 
 ## 1. 定位、目标与非目标
 
@@ -47,7 +47,7 @@ CI 控制面必须按 **L1 纯机制引擎层（`tools/oasis7-ci/src/`）→ L2 
 - 系统设计依据：[三层解耦架构与单向依赖边界](ci-engine-and-policy-decoupling.design.md#three-layer-architecture)
 - 实现状态：已验证
 - 实现与验证依据：[`tools/oasis7-ci/src/lib.rs`](../../../tools/oasis7-ci/src/lib.rs)、[`tools/oasis7-ci/tests/cli_contracts.rs`](../../../tools/oasis7-ci/tests/cli_contracts.rs)、[`tools/oasis7-ci/tests/plan_projection_contracts.rs`](../../../tools/oasis7-ci/tests/plan_projection_contracts.rs)、[`scripts/tests/ci-support-profiles.test.py`](../../../scripts/tests/ci-support-profiles.test.py)
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（含 `#10028` 旧 v0 规划器物理退役、`#10322` 成本表解耦、`#10417`/`#10428` 共享零信任 `workflow_select` 接管及 `#10524`/`#10525` `v1.6.0` 多核并行 `unpack-delivery` 与 77 包拓扑同步复核）；环境：Hosted Linux CI（`select`、`workflow-governance` 及 `oasis7-ci` 独立契约测试矩阵）；验收范围：L1 引擎零业务包/target 字面量（`r1-audit` 门禁）、单一主键双域能力解析及候选执行端只读消费 `selection.json` 双物化契约（见 `AC-CI-ENG-001`）
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`（含 `#10028` 旧 v0 规划器物理退役、`#10417`/`#10428` 共享零信任 `workflow_select`、`#10634` `arch_check` 无默认 feature 去重、`#10682`/`#10740` Stage 3 候选分片均衡及 `#10663`/`#10712` 旧 Viewer 交付开关清退复核）；环境：Hosted Linux CI（`select`、`workflow-governance` 及 `oasis7-ci` `r1-audit`/`plan_projection_contracts` 契约测试矩阵）；验收范围：L1 引擎零业务包/target 字面量（`r1-audit` 门禁）、单一主键双域能力解析及候选执行端只读消费 `selection.json` 双物化契约（见 `AC-CI-ENG-001`）
 - 剩余范围：无
 
 <a id="ac-ci-eng-001"></a>
@@ -117,7 +117,7 @@ Linux Hosted CI 常规编译、架构检查、浏览器回归与打包任务必�
 - 系统设计依据：[镜像结构与消费边界](ci-base-images.design.md#ci-base-image-structure)、[构建、发布与信任决策](ci-base-images.design.md#ci-base-image-trust)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/ci-release-web-image.py`](../../../scripts/ci-release-web-image.py)、[`scripts/ci-rust-cache-admission.py`](../../../scripts/ci-rust-cache-admission.py)、[`scripts/tests/ci-image-cache.test.py`](../../../scripts/tests/ci-image-cache.test.py)、[`scripts/tests/ci-release-web-image.test.py`](../../../scripts/tests/ci-release-web-image.test.py)、[`scripts/tests/ci-portable-cache-container-contract.test.py`](../../../scripts/tests/ci-portable-cache-container-contract.test.py)
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@ed25570ee79df6717b38761a66eb19ec591dea3c`（`#10412`、`#10525` 与 `#10556` 已完成 14 个内置 `pigz` GHCR `v1.6.0` 基础镜像摘要与缓存命名空间统一成套轮转）；环境：Hosted Linux CI 容器执行环境与 `workflow-governance` 镜像/缓存契约单测；验收范围：全链路 `@sha256:` 摘要与 `image_source` 成套锁定、非特权 `1001:1001` 只读缓存与 Docker Socket 阻断边界、以及镜像 digest 绑定的缓存命名空间隔离（见 `AC-CI-IMG-001`）
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`（含 `#10412`、`#10525`、`#10556` 与 `#10662` 14 个 GHCR `v1.6.0` 基础镜像摘要与缓存命名空间成套轮转，及 `#10612`/`#10713` Viewer 缓存准入元组复核）；环境：Hosted Linux CI 容器执行环境与 `ci-release-web-image.test.py` / `ci-portable-cache-container-contract.test.py` 镜像缓存契约单测；验收范围：全链路 `@sha256:` 摘要与 `image_source` 成套锁定、非特权 `1001:1001` 只读缓存与 Docker Socket 阻断边界、以及镜像 digest 绑定的缓存命名空间隔离（见 `AC-CI-IMG-001`）
 - 剩余范围：无（后续镜像版本升级按发版轮转规程成套推进）
 
 <a id="ac-ci-img-001"></a>
