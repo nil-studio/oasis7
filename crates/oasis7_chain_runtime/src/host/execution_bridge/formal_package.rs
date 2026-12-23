@@ -16,10 +16,16 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "formal_control_material.rs"]
 pub(super) mod control_material;
 
+#[cfg(unix)]
+pub(super) use oasis7_runtime::service_admission::participant_handover::transaction::journal::DetachedControlJournal;
+
 enum FrozenInput<'a> {
     Execution(&'a NodeLocalExecutionContinuation),
     #[cfg(unix)]
-    Control(&'a super::formal_node_hook::ControlOriginal<'a>),
+    Control(
+        &'a super::formal_node_hook::ControlOriginal<'a>,
+        Option<&'a DetachedControlJournal>,
+    ),
 }
 
 #[path = "formal_frozen_snapshot.rs"]
@@ -197,9 +203,31 @@ fn freeze_material_inner(
     let continuation = match &input {
         FrozenInput::Execution(original) => *original,
         #[cfg(unix)]
-        FrozenInput::Control(original) => original.continuation(),
+        FrozenInput::Control(original, _) => original.continuation(),
     };
-    let snapshot = world.snapshot();
+    // Live builders always restore their typed predecessor. Offline control
+    // replay can additionally supply the preceding verified detached bytes.
+    // Never deserialize a nonempty control history into a writable World.
+    let detached = match &input {
+        #[cfg(unix)]
+        FrozenInput::Control(_, Some(prior)) => {
+            if authority.definition().profile_version != 1
+                || parent.record().position < 2
+                || parent.record().artifact_roots.get(&ArtifactRole::Journal)
+                    != Some(&blake3_hex(&super::journal_to_cbor(prior.journal())?))
+            {
+                return Err("detached control predecessor mismatch".into());
+            }
+            let bytes = prior.snapshot_cbor()?;
+            let snapshot =
+                oasis7_world_state::codec::snapshot_from_cbor(&bytes).map_err(|e| e.to_string())?;
+            Some((snapshot, prior.journal()))
+        }
+        _ => None,
+    };
+    let is_detached = detached.is_some();
+    let (snapshot, journal): (Snapshot, &Journal) =
+        detached.unwrap_or_else(|| (world.snapshot(), world.journal()));
     let snapshot_bytes = super::snapshot_to_cbor(&snapshot)?;
     let pre_state_root = blake3_hex(&snapshot_bytes);
     let c = &continuation.context;
@@ -246,21 +274,22 @@ fn freeze_material_inner(
             }
         }
         #[cfg(unix)]
-        FrozenInput::Control(_) => {
+        FrozenInput::Control(_, _) => {
             super::driver_replicated_input::check_control_actions(c, parent)?
         }
     }
     validate_modules(&snapshot)?;
-    let journal: Journal = world.journal().clone();
-    let restored = if authority.definition().profile_version == 2 {
-        world.restore_snapshot_with_attached_formal_history(snapshot.clone(), journal.clone())
-    } else {
-        oasis7_runtime_host::world::from_snapshot(snapshot.clone(), journal.clone())
-    }
-    .map_err(|e| format!("{e:?}"))?
-    .with_release_security_policy(release_policy.clone());
-    if super::snapshot_to_cbor(&restored.snapshot())? != snapshot_bytes {
-        return Err("formal typed prestate restoration changed bytes".into());
+    if !is_detached {
+        let restored = if authority.definition().profile_version == 2 {
+            world.restore_snapshot_with_attached_formal_history(snapshot.clone(), journal.clone())
+        } else {
+            oasis7_runtime_host::world::from_snapshot(snapshot.clone(), journal.clone())
+        }
+        .map_err(|e| format!("{e:?}"))?
+        .with_release_security_policy(release_policy.clone());
+        if super::snapshot_to_cbor(&restored.snapshot())? != snapshot_bytes {
+            return Err("formal typed prestate restoration changed bytes".into());
+        }
     }
     let (policy_cbor, executable_digest, execution_policy_digest) =
         execution_policy_material(release_policy)?;
@@ -295,7 +324,7 @@ fn freeze_material_inner(
     } else {
         insert(&mut objects, snapshot_bytes, vec![])
     };
-    let journal_ref = insert(&mut objects, super::journal_to_cbor(&journal)?, vec![]);
+    let journal_ref = insert(&mut objects, super::journal_to_cbor(journal)?, vec![]);
     let result = insert(
         &mut objects,
         to_cbor(("oasis7.formal.frozen_result.v1", &parent.head()))?,

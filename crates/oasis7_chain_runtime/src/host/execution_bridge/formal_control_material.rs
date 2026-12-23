@@ -101,8 +101,60 @@ fn build_original(
     freeze_material_inner(
         authority,
         parent,
-        FrozenInput::Control(original),
+        FrozenInput::Control(original, None),
         before,
+        release,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+}
+
+pub(in super::super) fn check_reopen(
+    origin: &VerifiedFormalReadAnchorV1,
+    original: &ControlOriginal<'_>,
+    genesis: &World,
+    release: &ReleaseSecurityPolicy,
+    preview: &ControlPreview,
+    prior: Option<&DetachedControlJournal>,
+) -> Result<FormalFrozenBodyV1, String> {
+    let Some(prior) = prior else {
+        return check(
+            origin.authority(),
+            origin.head(),
+            original,
+            genesis,
+            release,
+            preview,
+        );
+    };
+    let (body, _) = replay_material(origin, original, genesis, release, prior)?;
+    if body.parent != preview.parent
+        || body.payload_digest != preview.payload_digest
+        || original.continuation().context.action_root != preview.action_root
+    {
+        return Err("control successor differs from historical input".into());
+    }
+    Ok(body)
+}
+
+/// Derive a historical control-only closure, never a live reservation.
+/// Only the same-tick control registry and Journal may advance between
+/// these cuts. Manifest and module context remain those of the genesis.
+pub(in super::super) fn replay_material(
+    origin: &VerifiedFormalReadAnchorV1,
+    original: &ControlOriginal<'_>,
+    genesis: &World,
+    release: &ReleaseSecurityPolicy,
+    prior: &DetachedControlJournal,
+) -> Result<(FormalFrozenBodyV1, ClosedRecord), String> {
+    freeze_material_inner(
+        origin.authority(),
+        origin.head(),
+        FrozenInput::Control(original, Some(prior)),
+        genesis,
         release,
         None,
         None,

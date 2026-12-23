@@ -1,12 +1,22 @@
-//! A read-only reopen of the first control-only publication. The caller
-//! supplies an external activation, qualified terminal pin, exact proof
-//! digest and Node original. Files cannot choose a head or grant authority.
-use super::super::super::formal_node_hook::restored_control_body;
+//! Read-only replay from an authenticated activation. Each later cut has a
+//! separately supplied proof pin and Node original. Do not select a head
+//! from a directory listing or use a local file to derive the expected pin.
+use super::super::super::{
+    ExecutionBridgeRecord, execution_hash::ExecutionHashPayload,
+    external_effect::build_execution_external_effect_materialization_with_pre_step_root,
+    formal_node_hook::restored_control_body,
+};
 use super::*;
+use oasis7_node::NodeExecutionBootstrap;
 
-/// Recover an original operation, including an earlier operation in the
-/// same batch. This returns neither a World nor a resumable writer. Higher
-/// layers must separately authorize disclosure and source the external pins.
+pub(crate) struct PinnedControl<'a> {
+    pub(crate) proof_digest: &'a str,
+    pub(crate) original: &'a NodeLocalExecutionContinuation,
+}
+
+/// Recover a receipt at its original position only after authenticating the
+/// entire suffix up to the externally specified terminal. This returns neither
+/// a World nor a resumable writer. Disclosure requires separate authorization.
 // dark: #10349. Control commits and online recovery remain disabled.
 #[allow(dead_code)]
 pub(crate) fn receipt(
@@ -14,14 +24,15 @@ pub(crate) fn receipt(
     release: &ReleaseSecurityPolicy,
     origin: &VerifiedFormalReadAnchorV1,
     terminal: &VerifiedFormalReadAnchorV1,
-    proof_pin: &str,
-    original: &NodeLocalExecutionContinuation,
+    pins: &[PinnedControl<'_>],
     command: &ControlProofV1,
 ) -> Result<ControlReceipt, String> {
     check_proof_size(command)?;
-    let record = terminal.head().record();
-    if record.position != 2 || record.schema_version != 3 || proof_pin.len() != 64 {
-        return Err("control reopen requires the first plain successor".into());
+    if !(1..=MAX_OPERATIONS).contains(&pins.len())
+        || terminal.head().record().position != 1 + pins.len() as u64
+        || pins.iter().any(|pin| pin.proof_digest.len() != 64)
+    {
+        return Err("control reopen requires a bounded pin per publication".into());
     }
     crate::controlled_live_config::require_private_owned(root, true)?;
     let _lock = restoration::lock_writer(root, false)?;
@@ -29,31 +40,89 @@ pub(crate) fn receipt(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         _ => return Err("control reopen requires resolved pending state".into()),
     }
-    let (before, bootstrap) = read_genesis(root, release, origin)?;
-    input::verify(origin.head(), &original.context.committed_actions)?;
-    let (candidate, proof) =
-        read_published_candidate_at(root, 2)?.ok_or("control successor publication missing")?;
-    if proof_digest(&proof)? != proof_pin
-        || &proof.decision.record != record
-        || candidate.branch != FormalCompletionBranchV1::Normal
-    {
-        return Err("control successor differs from pinned proof".into());
+    let (before, mut bootstrap) = read_genesis(root, release, origin)?;
+    let mut parent = origin.clone();
+    let mut run = None;
+    let mut cuts = Vec::new();
+    for (i, pin) in pins.iter().enumerate() {
+        let position = 2 + i as u64;
+        let original = pin.original;
+        input::verify(parent.head(), &original.context.committed_actions)?;
+        let (candidate, proof) = read_published_candidate_at(root, position)?
+            .ok_or("control successor publication missing")?;
+        if proof_digest(&proof)? != pin.proof_digest
+            || proof.decision.record.schema_version != 3
+            || candidate.branch != FormalCompletionBranchV1::Normal
+        {
+            return Err("control successor differs from pinned proof".into());
+        }
+        let record = &proof.decision.record;
+        let preview = ControlPreview {
+            parent: parent.head().head(),
+            payload_digest: record.payload_digest.clone(),
+            action_root: record.action_root.clone(),
+            journal_root: record
+                .artifact_roots
+                .get(&ArtifactRole::Journal)
+                .ok_or("control journal absent")?
+                .clone(),
+            event_root: record.event_root.clone(),
+            after_state_root: record.after_state_root.clone(),
+        };
+        // Borrow the preceding private replay before consuming it below.
+        // The Node context is independently checked on every iteration.
+        let expected = restored_control_body(
+            &parent,
+            &bootstrap,
+            original,
+            &before,
+            release,
+            &preview,
+            run.as_ref(),
+        )?;
+        let (head, next) = replay_publication(
+            parent.authority(),
+            parent.head(),
+            &before,
+            run,
+            position,
+            &candidate,
+            &proof,
+        )?;
+        let boundary = verify_boundary(&before, original, &candidate, &next, &expected)?;
+        cuts.resize(next.positions().len(), head.head());
+        parent = parent
+            .after_verified_commit(parent.authority().clone(), head)
+            .map_err(|e| e.to_string())?;
+        if i + 1 == pins.len() {
+            if parent.checkpoint() != terminal.checkpoint()
+                || parent.head().record() != terminal.head().record()
+            {
+                return Err("control successor checkpoint differs".into());
+            }
+            return RecoveredControls {
+                run: next,
+                cuts,
+                terminal_digest: proof_digest(&proof)?,
+            }
+            .receipt(command, pin.proof_digest);
+        }
+        // Continue the same bounded detached replay. No control-bearing
+        // snapshot becomes a World, including at intermediate positions.
+        bootstrap = boundary;
+        run = Some(next);
     }
-    let (head, run) = replay_publication(
-        origin.authority(),
-        origin.head(),
-        &before,
-        None,
-        2,
-        &candidate,
-        &proof,
-    )?;
-    let derived = origin
-        .after_verified_commit(origin.authority().clone(), head)
-        .map_err(|e| e.to_string())?;
-    if derived.checkpoint() != terminal.checkpoint() {
-        return Err("control successor checkpoint differs".into());
-    }
+    Err("empty control history".into())
+}
+
+fn verify_boundary(
+    before: &World,
+    original: &NodeLocalExecutionContinuation,
+    candidate: &FormalCandidateMaterialV1,
+    run: &DetachedControlJournal,
+    expected: &FormalFrozenBodyV1,
+) -> Result<NodeExecutionBootstrap, String> {
+    let record = &candidate.candidate.record;
     let snapshot = verify_record_material_retaining_snapshot(record, &candidate.material)
         .map_err(|e| e.to_string())?
         .ok_or("control successor missing versioned snapshot")?;
@@ -65,15 +134,6 @@ pub(crate) fn receipt(
         return Err("control publication differs from replayed state or original manifest".into());
     }
 
-    let preview = ControlPreview {
-        parent: origin.head().head(),
-        payload_digest: record.payload_digest.clone(),
-        action_root: record.action_root.clone(),
-        journal_root: blake3_hex(&super::super::super::journal_to_cbor(run.journal())?),
-        event_root: record.event_root.clone(),
-        after_state_root: record.after_state_root.clone(),
-    };
-    let expected = restored_control_body(origin, &bootstrap, original, &before, release, &preview)?;
     let frozen = candidate
         .frozen
         .as_ref()
@@ -82,16 +142,79 @@ pub(crate) fn receipt(
         .frozen_material
         .as_ref()
         .ok_or("missing control Frozen original")?;
-    if frozen.reservation.body != expected {
+    if &frozen.reservation.body != expected {
         return Err("control publication differs from original Node request".into());
     }
-    verify_frozen_material(&expected, material).map_err(|e| e.to_string())?;
-    let (index, outcome) = run.original_in_segment(command)?;
-    Ok(ControlReceipt {
-        commit: terminal.head().head(),
-        position: run.positions()[index].clone(),
-        outcome,
+    verify_frozen_material(expected, material).map_err(|e| e.to_string())?;
+
+    // A frozen placeholder Result cannot justify a later Node transition.
+    // Recompute both artifacts rather than trusting the next input to supply
+    // its own predecessor execution hash.
+    let (result, effect) = execution_result(before, original, record, run.journal())?;
+    let effect_ref = result
+        .external_effect_ref
+        .as_deref()
+        .ok_or("control effect absent")?;
+    if capture::object(&candidate.material, &record.result_root)? != to_cbor(&result)?
+        || capture::object(&candidate.material, effect_ref)? != effect
+    {
+        return Err("control execution result or effect differs from replay".into());
+    }
+    Ok(NodeExecutionBootstrap {
+        height: original.context.height,
+        consensus_block_hash: original.context.node_block_hash.clone(),
+        execution_block_hash: result.execution_block_hash,
+        execution_state_root: record.after_state_root.clone(),
     })
+}
+
+/// Same execution identity as controlled_live_package::validate_transition.
+/// The control input grammar is checked separately by restored_control_body.
+pub(super) fn execution_result(
+    before: &World,
+    original: &NodeLocalExecutionContinuation,
+    record: &CanonicalRecordV1,
+    journal: &Journal,
+) -> Result<(ExecutionBridgeRecord, Vec<u8>), String> {
+    let ctx = &original.context;
+    let effect = to_cbor(
+        build_execution_external_effect_materialization_with_pre_step_root(
+            before,
+            ctx,
+            Some(&record.before_state_root),
+        )?,
+    )?;
+    let execution_hash = blake3_hex(&to_cbor(ExecutionHashPayload {
+        world_id: &ctx.world_id,
+        height: ctx.height,
+        prev_execution_block_hash: original
+            .predecessor_execution_block_hash
+            .as_deref()
+            .ok_or("control execution predecessor absent")?,
+        execution_state_root: &record.after_state_root,
+        journal_len: journal.len(),
+    })?);
+    let result = ExecutionBridgeRecord::new_v3(
+        ctx.world_id.clone(),
+        ctx.height,
+        Some(ctx.node_block_hash.clone()),
+        original.predecessor_node_block_hash.clone(),
+        ctx.proposer_id.clone(),
+        ctx.action_root.clone(),
+        execution_hash,
+        record.after_state_root.clone(),
+        journal.len(),
+        record.after_state_root.clone(),
+        record
+            .artifact_roots
+            .get(&ArtifactRole::Journal)
+            .ok_or("control journal absent")?
+            .clone(),
+        Some(blake3_hex(&effect)),
+        None,
+        ctx.committed_at_unix_ms,
+    );
+    Ok((result, effect))
 }
 
 fn read_genesis(

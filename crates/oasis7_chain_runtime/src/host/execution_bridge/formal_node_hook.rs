@@ -723,15 +723,11 @@ pub(super) fn restored_control_body(
     before: &World,
     release: &oasis7_runtime::ReleaseSecurityPolicy,
     preview: &super::formal_writer::control::ControlPreview,
+    prior: Option<&super::formal_package::DetachedControlJournal>,
 ) -> Result<oasis7_distfs::controlled_authority::formal::FormalFrozenBodyV1, String> {
     let checked = checked_control(original, bootstrap, &origin.head().record().world.world_id)?;
-    super::formal_package::control_material::check(
-        origin.authority(),
-        origin.head(),
-        &checked,
-        before,
-        release,
-        preview,
+    super::formal_package::control_material::check_reopen(
+        origin, &checked, before, release, preview, prior,
     )
 }
 
