@@ -414,6 +414,6 @@ pub(super) fn authenticated_collect_data_to_event(
     WorldEventBody::Domain(event)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "collect_data_command_tests.rs"]
 mod tests;

@@ -832,6 +832,6 @@ fn authenticated_refs(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_stage_s1_authority_tests.rs"]
 mod tests;

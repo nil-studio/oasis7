@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "governance_manifest_approvals.rs"]
 mod approvals;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "governance_manifest_publications_tests.rs"]
 mod tests;
 

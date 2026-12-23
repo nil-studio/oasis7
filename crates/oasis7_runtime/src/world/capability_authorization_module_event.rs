@@ -1171,7 +1171,7 @@ impl TrustedCommandStage<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "capability_authorization_module_event_tests.rs"]
 mod tests;
 

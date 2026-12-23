@@ -880,6 +880,6 @@ impl World {
         Ok(handled)
     }
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "../tests/spatial_beacon_conflict_runtime_tests.rs"]
 mod tests;

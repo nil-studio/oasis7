@@ -415,6 +415,6 @@ fn retained_size(request: &RootModuleFeeRequestV1<'_>) -> Result<usize, RootModu
         .ok_or_else(invalid)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "incremental_module_fee_tests.rs"]
 mod tests;

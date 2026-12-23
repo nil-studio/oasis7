@@ -84,6 +84,6 @@ fn invalid(reason: &str) -> WorldError {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "effect_birth_tests.rs"]
 mod tests;

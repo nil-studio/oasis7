@@ -554,6 +554,6 @@ impl TrustedCommandStage<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "capability_authorization_rule_fee_tests.rs"]
 mod tests;

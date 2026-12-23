@@ -278,6 +278,6 @@ fn charge_comparisons<C: FnMut() -> bool>(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paid_cognition_persisted_wakes_tests.rs"]
 mod tests;
