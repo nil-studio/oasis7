@@ -81,7 +81,7 @@ fn pending_transition_install_survives_disconnect_reacquire_and_exact_retry() {
     .unwrap();
     let intent_digest = original_intent.digest().unwrap();
     let acknowledgement_digest = acknowledgement.digest().unwrap();
-    super::client::validate_install_completion_receipt(
+    super::super::client::validate_install_completion_receipt(
         &completed.receipt,
         &original_intent,
         &acknowledgement,
@@ -106,7 +106,7 @@ fn pending_transition_install_survives_disconnect_reacquire_and_exact_retry() {
         .install_receipts
         .push(substituted_receipt.clone());
     assert!(
-        super::client::validate_install_completion_receipt(
+        super::super::client::validate_install_completion_receipt(
             &substituted_receipt,
             &original_intent,
             &acknowledgement,
