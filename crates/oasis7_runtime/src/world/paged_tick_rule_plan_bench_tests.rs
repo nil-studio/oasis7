@@ -111,6 +111,7 @@ fn smoke_rule_plan_bench_verifies_four_mode_parity_and_json_schema() {
     use super::{RULE_PLAN_BENCH_SCHEMA_V1, RulePlanBenchRunConfig};
     use crate::world::paged_actions::raw_command_worker_tests::{binary, install};
 
+    let _heavy_guard = super::super::rule_plan::tests::lock_rule_plan_heavy_test();
     let (file, len) = binary();
     let memory = MemoryBudget::new(len + (64 << 20), 0).unwrap();
     let installed = install(file, len, &memory);
