@@ -4,6 +4,8 @@ import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { CalloutCard, EntityListPendingState } from "./viewer_ui_cards.jsx";
 import { TargetListWindow, createTargetListProjection } from "./target_list_window.jsx";
 import { AgentActivitySurface } from "./agent_activity_surface.jsx";
+import { AgentServiceRecordBadges } from "./agent_service_record_badges.jsx";
+import { resolveAgentServiceRecordView } from "./agent_service_record_model.js";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
 import {
   pixelWorldReadableModuleLabel,
@@ -190,6 +192,17 @@ export function TargetsPanel(props) {
             <div class="target-lock-bar__identity">
               <Badge class="badge badge--accent">{tr(locale(), "已锁定目标", "Locked Target")}</Badge>
               <Badge>{selected()}</Badge>
+              <Show when={core.state.selectedKind === "agent"}>
+                <AgentServiceRecordBadges
+                  view={resolveAgentServiceRecordView(
+                    core.state.snapshot?.player_gameplay?.agent_service_record?.agent_id === core.state.selectedId
+                      ? core.state.snapshot.player_gameplay
+                      : null,
+                    locale(),
+                  )}
+                  locale={locale()}
+                />
+              </Show>
             </div>
             <div class="target-lock-bar__actions">
               <button
