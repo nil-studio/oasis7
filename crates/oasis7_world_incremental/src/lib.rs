@@ -3,13 +3,15 @@ extern crate self as oasis7_world_incremental;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_agent_authority_records;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_agent_body;
+pub use oasis7_world_incremental_core::incremental_agent_body;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_agent_fields;
+pub use oasis7_world_incremental_core::incremental_agent_fields;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_agent_genesis;
+pub use oasis7_world_incremental_core::incremental_agent_genesis;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_agent_mutation;
+pub use oasis7_world_incremental_core::incremental_agent_mutation;
+#[cfg(not(target_arch = "wasm32"))]
+pub use oasis7_world_incremental_core::{resolve_with_write_cancel, visit_iws_field};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_agent_subtree;
 #[cfg(not(target_arch = "wasm32"))]
@@ -19,15 +21,15 @@ pub mod incremental_authorization_mapsets;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_borrowed_records_genesis;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_cognition_absence;
+pub use oasis7_world_incremental_core::incremental_cognition_absence;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_cognition_control_overlay;
+pub use oasis7_world_incremental_core::incremental_cognition_control_overlay;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_cognition_family;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_cognition_fields;
+pub use oasis7_world_incremental_core::incremental_cognition_fields;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_cognition_genesis;
+pub use oasis7_world_incremental_core::incremental_cognition_genesis;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_cognition_groups;
 #[cfg(not(target_arch = "wasm32"))]
@@ -35,16 +37,16 @@ pub mod incremental_cognition_history;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_cognition_history_cbor;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_cognition_history_hash_outboard;
-pub mod incremental_cognition_history_lifecycle;
+pub use oasis7_world_incremental_core::incremental_cognition_history_hash_outboard;
+pub use oasis7_world_incremental_core::incremental_cognition_history_lifecycle;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_cognition_json;
+pub use oasis7_world_incremental_core::incremental_cognition_json;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_cognition_json_overlay;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_cognition_json_read;
+pub use oasis7_world_incremental_core::incremental_cognition_json_read;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_cognition_json_receiver;
+pub use oasis7_world_incremental_core::incremental_cognition_json_receiver;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_cognition_lifecycle_index_v2;
 #[cfg(not(target_arch = "wasm32"))]
@@ -67,21 +69,21 @@ pub mod incremental_cognition_proof_ledger_genesis;
 // dark: #8600
 pub mod incremental_cognition_proof_ledger_selection;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_cognition_read;
+pub use oasis7_world_incremental_core::incremental_cognition_read;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_container_and_closed_scalars;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_delivery_cursor;
+pub use oasis7_world_incremental_core::incremental_delivery_cursor;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_diplomacy;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_domain_event_proof;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_effect_intent_cbor;
+pub use oasis7_world_incremental_core::incremental_effect_intent_cbor;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_event_fields;
+pub use oasis7_world_incremental_core::incremental_event_fields;
 #[cfg(not(target_arch = "wasm32"))]
-mod incremental_expected_bytes;
+pub(crate) use oasis7_world_incremental_core::incremental_expected_bytes;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_factory_authority_records;
 #[cfg(not(target_arch = "wasm32"))]
@@ -89,15 +91,15 @@ pub mod incremental_factory_records;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_family_page_tracking;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_field_member;
+pub use oasis7_world_incremental_core::incremental_field_member;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_field_overlay;
+pub use oasis7_world_incremental_core::incremental_field_overlay;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_field_presence;
+pub use oasis7_world_incremental_core::incremental_field_presence;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_field_read;
+pub use oasis7_world_incremental_core::incremental_field_read;
 #[cfg(not(target_arch = "wasm32"))]
-mod incremental_field_write;
+pub(crate) use oasis7_world_incremental_core::incremental_field_write;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_fixed_column_records_closure;
 #[cfg(not(target_arch = "wasm32"))]
@@ -107,38 +109,36 @@ mod incremental_flat_value_read_overlay;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_governance_records;
 #[cfg(not(target_arch = "wasm32"))]
-mod incremental_identity_amounts;
+pub(crate) use oasis7_world_incremental_core::incremental_identity_amounts;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_indexed_collection_schema_closure;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_industry_jobs;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_installed_module_targets;
+pub use oasis7_world_incremental_core::incremental_installed_module_targets;
 #[cfg(not(target_arch = "wasm32"))]
-mod incremental_intent_fields;
+pub(crate) use oasis7_world_incremental_core::incremental_intent_fields;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_inventory_change;
+pub use oasis7_world_incremental_core::incremental_inventory_change;
 #[cfg(all(unix, not(target_arch = "wasm32"), any(test, feature = "test-support")))]
 #[doc(hidden)]
 pub mod incremental_inventory_fixture;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_inventory_genesis;
+pub use oasis7_world_incremental_core::incremental_inventory_genesis;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_inventory_overlay_change;
+pub use oasis7_world_incremental_core::incremental_inventory_overlay_change;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_inventory_overlay_read;
+pub use oasis7_world_incremental_core::incremental_inventory_overlay_read;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_inventory_read;
+pub use oasis7_world_incremental_core::incremental_inventory_read;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_inventory_transaction;
+pub use oasis7_world_incremental_core::incremental_inventory_transaction;
 #[cfg(not(target_arch = "wasm32"))]
-mod incremental_inventory_value_read;
+pub(crate) use oasis7_world_incremental_core::incremental_inventory_value_read;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_json_records;
+pub use oasis7_world_incremental_core::incremental_json_records;
 #[cfg(not(target_arch = "wasm32"))]
-mod incremental_key_output;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_ledger_value;
+pub use oasis7_world_incremental_core::incremental_ledger_value;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_logistics_records;
 #[cfg(not(target_arch = "wasm32"))]
@@ -146,41 +146,41 @@ pub mod incremental_main_token_policy_records;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_material_records;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_module_fields;
+pub use oasis7_world_incremental_core::incremental_module_fields;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_module_instance_fields;
+pub use oasis7_world_incremental_core::incremental_module_instance_fields;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_module_instance_index;
+pub use oasis7_world_incremental_core::incremental_module_instance_index;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_module_marketplace;
+pub use oasis7_world_incremental_core::incremental_module_marketplace;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_owner_closure;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_pending_action_reference;
+pub use oasis7_world_incremental_core::incremental_pending_action_reference;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_projection;
+pub use oasis7_world_incremental_core::incremental_projection;
 #[cfg(not(target_arch = "wasm32"))]
-mod incremental_qualification_class;
+pub(crate) use oasis7_world_incremental_core::incremental_qualification_class;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_qualified_record_lifecycle;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_qualified_transition_receiver;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_record_columns_read;
+pub use oasis7_world_incremental_core::incremental_record_columns_read;
 #[cfg(not(target_arch = "wasm32"))]
-mod incremental_record_diff;
+pub(crate) use oasis7_world_incremental_core::incremental_record_diff;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_genesis_shared;
 #[cfg(not(target_arch = "wasm32"))]
-mod incremental_record_key_read;
+pub(crate) use oasis7_world_incremental_core::incremental_record_key_read;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_point_shared;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_record_read_and_group_overlay;
 #[cfg(not(target_arch = "wasm32"))]
-mod incremental_record_tree;
+pub(crate) use oasis7_world_incremental_core::incremental_record_tree;
 #[cfg(not(target_arch = "wasm32"))]
-mod incremental_record_value_read;
+pub(crate) use oasis7_world_incremental_core::incremental_record_value_read;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_relative_cell_key_decoder;
 #[cfg(not(target_arch = "wasm32"))]
@@ -204,32 +204,32 @@ pub mod incremental_runtime_history_index;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_runtime_history_manifest;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_runtime_module_authorization;
+pub use oasis7_world_incremental_core::incremental_runtime_module_authorization;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_runtime_scheduler_controls;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_scheduler_fields;
+pub use oasis7_world_incremental_core::incremental_scheduler_fields;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_semantic_key;
+pub use oasis7_world_incremental_core::incremental_semantic_key;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../tests/support/crisis_current_pages.rs"]
 pub(crate) mod incremental_test_pages;
 #[cfg(not(target_arch = "wasm32"))]
-mod incremental_utf8_output;
+pub(crate) use oasis7_world_incremental_core::incremental_utf8_output;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_value_mutation;
+pub use oasis7_world_incremental_core::incremental_value_mutation;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_value_read_family_qualification;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_world_balances;
+pub use oasis7_world_incremental_core::incremental_world_balances;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_world_field_key;
+pub use oasis7_world_incremental_core::incremental_world_field_key;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_world_field_records_family;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_world_id_sets;
+pub use oasis7_world_incremental_core::incremental_world_id_sets;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_world_number_maps;
+pub use oasis7_world_incremental_core::incremental_world_number_maps;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_world_rule_effects;
 #[cfg(not(target_arch = "wasm32"))]
@@ -249,6 +249,6 @@ pub mod incremental_world_rule_shipments;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_world_rule_supply_root;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_world_text_maps;
+pub use oasis7_world_incremental_core::incremental_world_text_maps;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_world_u64;
+pub use oasis7_world_incremental_core::incremental_world_u64;

@@ -19,6 +19,7 @@ members = [
     "crates/oasis7_world_state_control",
     "crates/oasis7_world_state_records",
     "crates/oasis7_world_incremental",
+    "crates/oasis7_world_incremental_core",
     "crates/oasis7_world_projection",
     "crates/oasis7_world_service",
     "crates/oasis7_world_service_orthogonal_blob",

@@ -6,6 +6,7 @@ license = "MIT"
 autotests = false
 
 [dependencies]
+oasis7_world_incremental_core = { path = "../oasis7_world_incremental_core" }
 oasis7_world_state = { path = "../oasis7_world_state" }
 oasis7_agent_api = { path = "../oasis7_agent_api" }
 serde = { version = "=1.0.230", features = ["derive"] }

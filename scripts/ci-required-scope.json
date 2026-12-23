@@ -93,6 +93,7 @@
   "ordinary_unit_test_targets": [
     "runtime-lib",
     "world-incremental-lib",
+    "world-incremental-core-lib",
     "world-state-lib"
   ],
   "ordinary_partition_version": 1,
@@ -559,9 +560,7 @@
       "default_features": false,
       "features": [],
       "cases": [
-        "incremental_agent_authority_records::tests::original_intent_and_location_fields_are_complete_and_lossless",
-        "incremental_cognition_fields::tests::borrowed_registry_preserves_extremes_and_side_owner_values",
-        "incremental_cognition_history_lifecycle::tests::original_terminal_and_error_branches_keep_their_order"
+        "incremental_agent_authority_records::tests::original_intent_and_location_fields_are_complete_and_lossless"
       ]
     },
     "world-state-lib": {
@@ -672,6 +671,17 @@
       "cases": [
         "task_terminal_v2::tests::terminal_index_requires_explicit_v2_records"
       ]
+    },
+    "world-incremental-core-lib": {
+      "package": "oasis7_world_incremental_core",
+      "target_kind": "lib",
+      "target_name": "oasis7_world_incremental_core",
+      "default_features": false,
+      "features": [],
+      "cases": [
+        "incremental_cognition_fields::tests::borrowed_registry_preserves_extremes_and_side_owner_values",
+        "incremental_cognition_history_lifecycle::tests::original_terminal_and_error_branches_keep_their_order"
+      ]
     }
   },
   "ordinary_fast_rules": [
@@ -778,11 +788,12 @@
         "crates/oasis7_runtime/src/world/incremental_agent_move_tests.rs",
         "crates/oasis7_runtime/src/world/incremental_scheduler_tests.rs",
         "crates/oasis7_runtime/src/world/incremental_scheduler_due_tests.rs",
-        "crates/oasis7_world_incremental/src/incremental_agent_body.rs"
+        "crates/oasis7_world_incremental_core/src/incremental_agent_body.rs"
       ],
       "targets": [
         "runtime-lib",
-        "runtime-incremental"
+        "runtime-incremental",
+        "world-incremental-core-lib"
       ],
       "reason": "incremental_candidates_keep_all_runtime_units_and_physical_reopen"
     },
@@ -889,13 +900,16 @@
     },
     {
       "match": [
-        "crates/oasis7_world_incremental/src/**"
+        "crates/oasis7_world_incremental/src/**",
+        "crates/oasis7_world_incremental_core/src/**"
       ],
       "exclude": [
-        "crates/oasis7_world_incremental/src/bin/**"
+        "crates/oasis7_world_incremental/src/bin/**",
+        "crates/oasis7_world_incremental_core/src/bin/**"
       ],
       "targets": [
         "world-incremental-lib",
+        "world-incremental-core-lib",
         "runtime-lib"
       ],
       "reason": "whole_component_lib_and_registered_behavior_owners_oasis7_world_incremental"
@@ -964,7 +978,8 @@
       "match": [
         "crates/oasis7_runtime/src/world/incremental_*.rs",
         "crates/oasis7_runtime_kernel/src/world/incremental_*.rs",
-        "crates/oasis7_world_incremental/src/incremental_*.rs"
+        "crates/oasis7_world_incremental/src/incremental_*.rs",
+        "crates/oasis7_world_incremental_core/src/incremental_*.rs"
       ],
       "exclude": [],
       "targets": [
@@ -983,6 +998,7 @@
     "oasis7_world_state_control",
     "oasis7_world_state_records",
     "oasis7_world_incremental",
+    "oasis7_world_incremental_core",
     "oasis7_world_projection",
     "oasis7_world_service",
     "oasis7_world_service_orthogonal_blob",
@@ -3082,6 +3098,9 @@
         "universal_v2_anchor": false
       }
     },
+    "oasis7_world_incremental_core": {
+      "ordinary_package": true
+    },
     "oasis7_world_projection": {
       "ordinary_package": true
     },
@@ -3183,6 +3202,9 @@
       "oasis7_required"
     ],
     "oasis7_world_incremental": [
+      "oasis7_required"
+    ],
+    "oasis7_world_incremental_core": [
       "oasis7_required"
     ],
     "oasis7_world_projection": [
