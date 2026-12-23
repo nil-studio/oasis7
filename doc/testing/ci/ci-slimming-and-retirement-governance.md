@@ -76,7 +76,7 @@
 <a id="workflow-disposition-baseline"></a>
 ### 3. 全仓现存工作流归属与处置基线表
 
-以下基线对应 `main` 分支提交 `b73d568bfa`（含 `#7734` 系列、`#7870` 静态证明清理及 `#7997` 将 `rust-full.yml` 自原 20 个工作流拆流后的全部 21 个 `.github/workflows/*.yml` 文件；历史运行统计取自 #8025 全仓三万余次 Actions 运行审计）。**Wave 1–3 收口状态**：随着 `#8043` 物理删除 `pr-fast-preview.yml`、`ecs-build-metrics.yml` 与 `codeql-rust-model-diagnostic.yml`，当前 `.github/workflows/*.yml` 活跃工作流已缩减至 **18 个**（含 14 个独立触发工作流与 4 个 `_reusable-*.yml`），且 `#8041`、`#8042`、`#8043`、`#8044`、`#8066`、`#7554`、`#6170` 等代码切片均已合入 `main`。表中“门禁属性”描述工作流在仓库分层体系中的逻辑角色；实际生效的 GitHub 分支保护 / Rulesets Required Status Checks 名称在改动前须实时读回确认，不以静态表格替代远端设置核验：
+以下基线对应 `main` 分支提交 `b73d568bfa`（含 `#7734` 系列、`#7870` 静态证明清理及 `#7997` 将 `rust-full.yml` 自原 20 个工作流拆流后的全部 21 个 `.github/workflows/*.yml` 文件；历史运行统计取自 #8025 全仓三万余次 Actions 运行审计）。**Wave 1–3 收口状态**：随着 `#8043` 物理删除 `pr-fast-preview.yml`、`ecs-build-metrics.yml` 与 `codeql-rust-model-diagnostic.yml`（一度收敛至 18 个），叠加后续新增受控主干产物缓存预热（`ordinary-cache.yml` + `_reusable-ordinary-cache-retry.yml`）与标签空跑自动清理（`rust-label-noop-cleanup.yml`），当前基线 `5957881a` 下 `.github/workflows/*.yml` 活跃工作流共 **21 个**（含 16 个独立触发工作流与 5 个 `_reusable-*.yml`），且 `#8041`、`#8042`、`#8043`、`#8044`、`#8066`、`#7554`、`#6170` 等代码切片均已合入 `main`。表中“门禁属性”描述工作流在仓库分层体系中的逻辑角色；实际生效的 GitHub 分支保护 / Rulesets Required Status Checks 名称在改动前须实时读回确认，不以静态表格替代远端设置核验：
 
 | 工作流文件 | 当前触发入口 | 门禁属性与主责角色 | 处置分档 | 收敛目标与执行边界 |
 | --- | --- | --- | --- | --- |
@@ -90,6 +90,8 @@
 | `release-packages.yml` | `push[tags]`, `workflow_dispatch` | 正式版多门禁校验与跨平台安装包组装（调用 `ci-full-result.py verify`） | **止血加固 + 容器化（`#7554` 已完成）** | 已完成 `release_gate_runtime_sync` 容器化并移除裸机回退（`#7554`）；继续对齐 `rust-full.yml` 全量回执验证，保障发版标签一次跑通 |
 | `testnet-packages.yml` | `workflow_dispatch` | 测试网多平台打包管线（调用 `ci-full-result.py verify --allow-candidate-source`） | **止血加固（Fix & Circuit-Break）** | 收敛重型 Thin LTO 内存占用与跨平台组装稳定性，保持候选源全量资格校验 |
 | `rust-cache.yml` | `schedule`, `workflow_dispatch` | 可信 `main` 原生依赖、组件镜像与浏览器下载归档缓存预热 writer | **条件收窄 + 容器化（已完成 `#8044` PR 1/3–3/3 / `#6170`）** | 维持仅 `main` 可写与 30 GB 预算准入；已完成同 `SHA` 幂等收敛并退役 `worker-build-cache` 与裸机 `shared-native-cache`（`#8044` / `#6170`），剩余缓存作业已 100% 容器化 |
+| `ordinary-cache.yml` | `push[main]`, `schedule` | 可信 `main` 普通工作区编译产物缓存预热与容量复核入口 | **保留守卫（Keep，仅主干/定时）** | 仅在 `main` 推送与半小时定时窗口运行，遵守 30 GB 缓存容量预算，零日常 `pull_request` 陪跑 |
+| `rust-label-noop-cleanup.yml` | `workflow_run[Rust]`, `workflow_dispatch` | 清理开放 PR 上因标签事件触发而整单跳过的 `Rust` 空跑记录 | **保留守卫（Keep，事件后置清理）** | 仅在 `Rust` 工作流完成后按跳过判定回收无实质作业噪音记录，不阻塞任何门禁关键路径 |
 | `hosted-login-linux-build.yml` | `workflow_dispatch` | Hosted Login Linux 包按需构建与发布依赖预热 | **保留守卫（Keep，按需手动）** | 维持纯手动零日常陪跑，随 Hosted 发行需求维护 |
 | `storage-acceptance.yml` | `workflow_dispatch` | 存储容量与全节点长场景专项验收 | **保留守卫（Keep，已退役 `#8066 PR 1/2`）** | 维持纯手动专项入口，不挂载日常 PR；已按 `#8066 PR 1/2` 退役 `attempt-release-reference` 对照节点 |
 | `daily-github-release.yml` | `workflow_dispatch` | 按需日期标签 GitHub Release 创建 | **保留守卫（Keep，按需手动）** | 维持纯手动发版辅助入口 |
@@ -97,7 +99,7 @@
 | `pr-fast-preview.yml` | `pull_request[main]`（标签门控） | 历史策略迁移只读性能预览（累计 176 次运行全跳过、`0` 失败） | **已退役删除（Retired & Deleted，#8043）** | 已按 `#8043` 下线并删除 `.github/workflows/pr-fast-preview.yml`、`rust.yml::pr-governance-preview` 预览节点及专属预览脚本与单测（`ci-fast-preview.py`、`ci-governance-preview.py` 及其单测） |
 | `ecs-build-metrics.yml` | `workflow_dispatch` | 一次性 ECS 原生编译并发对比度量（历史 `0` 次运行） | **已退役删除（Retired & Deleted，#8043）** | 已下线工作流包装器、已退役 `scripts/ci-ecs-build-metrics.py`、已退役 `scripts/tests/ci-ecs-build-metrics.test.py` 及对应合约引用 |
 | `codeql-rust-model-diagnostic.yml` | `workflow_dispatch` | CodeQL Rust 公共模型专项性能探针工作流（历史 `0` 次运行） | **退役清退（Retire & Delete，已完成 / `#8043`）** | 已按 `#8043` 下线并删除 `.github/workflows/codeql-rust-model-diagnostic.yml` 工作流入口；仍受 `codeql-rust-extraction-and-coverage.md` 约束的本地 `scripts/security/codeql-rust-model-diagnostic.py` CLI 诊断脚本按其技术合同独立保留 |
-| `_reusable-rust-ordinary-builds.yml`<br>`_reusable-rust-formal-debug-builds.yml`<br>`_reusable-package-native.yml`<br>`_reusable-package-web-dist.yml` | `workflow_call` | 由 `rust.yml`、`rust-full.yml` 及各 `*-packages.yml` 复用的构建与打包子工作流 | **保留守卫（随调用方演进）** | 仅响应受控 caller 调用，不独立触发；仅当全部上游 caller 解绑后才允许连带清理 |
+| `_reusable-rust-ordinary-builds.yml`<br>`_reusable-rust-formal-debug-builds.yml`<br>`_reusable-ordinary-cache-retry.yml`<br>`_reusable-package-native.yml`<br>`_reusable-package-web-dist.yml` | `workflow_call` | 由 `rust.yml`、`rust-full.yml`、`ordinary-cache.yml` 及各 `*-packages.yml` 复用的构建、缓存容量复核与打包子工作流 | **保留守卫（随调用方演进）** | 仅响应受控 caller 调用，不独立触发；仅当全部上游 caller 解绑后才允许连带清理 |
 
 ---
 
