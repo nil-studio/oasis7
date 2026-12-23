@@ -844,7 +844,8 @@ export function PixelWorldHost(props) {
     onSelectEntity(selection) {
       const applied = spatial.selectPresented(selection);
       if (applied?.kind === "module_visual") {
-        focusViewerPanel("viewer-details-panel");
+        if (focusMode()) focusController.openCommandDrawer();
+        else focusViewerPanel("viewer-details-panel");
       }
     },
     onHoverEntity(selection) {
@@ -1132,7 +1133,7 @@ export function PixelWorldHost(props) {
             </button>
           </summary>
           <div class="pixel-world-focus-drawer__body">
-            <PixelWorldFocusCommandSurface locale={locale} />
+            <PixelWorldFocusCommandSurface locale={locale} selection={selectedEntity} renderState={renderState} onSelect={(sel) => adapter().simulateSelect(sel)} onCloseDrawer={() => focusController.closeCommandDrawer({ returnFocus: true })} />
           </div>
         </details>
       </Show>

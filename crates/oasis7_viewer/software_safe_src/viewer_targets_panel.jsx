@@ -12,6 +12,7 @@ import {
   pixelWorldSelectedEntityLabel,
 } from "./pixel_world_identity.js";
 import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
+import { deriveSettledLandmarkStampBits, SETTLED_LANDMARK_STAMP_BITS } from "./pixel_world_settled_landmark_stamps.js";
 import {
   gameplayActionButtonBusyAttrs,
   gameplayActionButtonClass,
@@ -80,11 +81,32 @@ function formatEntityPositionTag(pos) {
 
 function locationLandmarkTags(loc, locale) {
   const tags = [];
-  if (loc?.active_smelter_hearth) tags.push(tr(locale, "⌂ 热态炉口", "⌂ Active Hearth"));
-  if (loc?.slag_subgrade_backfilled) tags.push(tr(locale, "▦ 炉渣路基", "▦ Slag Subgrade"));
-  if (loc?.meteor_crater_rimmed) tags.push(tr(locale, "△ 陨坑环壁", "△ Crater Rim"));
-  if (loc?.subsurface_pocket_revealed) tags.push(tr(locale, "⬡ 地下矿穴", "⬡ Subsurface Pocket"));
+  const bits = deriveSettledLandmarkStampBits(loc);
+  if ((bits & SETTLED_LANDMARK_STAMP_BITS.active_smelter_hearth) !== 0 || loc?.active_smelter_hearth) {
+    tags.push(tr(locale, "⌂ 热态炉口", "⌂ Active Hearth"));
+  }
+  if ((bits & SETTLED_LANDMARK_STAMP_BITS.slag_subgrade_backfilled) !== 0 || loc?.slag_subgrade_backfilled) {
+    tags.push(tr(locale, "▦ 炉渣路基", "▦ Slag Subgrade"));
+  }
+  if ((bits & SETTLED_LANDMARK_STAMP_BITS.critical_durability_wear) !== 0) {
+    tags.push(tr(locale, "△ 临界磨损(<20%)", "△ Critical Wear (<20%)"));
+  } else if (loc?.meteor_crater_rimmed) {
+    tags.push(tr(locale, "△ 陨坑环壁", "△ Crater Rim"));
+  }
+  if ((bits & SETTLED_LANDMARK_STAMP_BITS.subsurface_pocket_revealed) !== 0 || loc?.subsurface_pocket_revealed) {
+    tags.push(tr(locale, "⬡ 富矿袋已揭晓", "⬡ Rich Pocket Revealed"));
+  }
   return tags;
+}
+
+function isDepotDegradedRecord(depot) {
+  if (!depot) return false;
+  if (String(depot.status || "").toLowerCase() === "degraded") return true;
+  if ((depot.upkeep_paid ?? depot.upkeepPaid) === false) return true;
+  const rem = Number(depot.throughput_remaining_units ?? depot.throughputRemainingUnits);
+  const lim = Number(depot.throughput_limit_units_per_epoch ?? depot.throughputLimitUnitsPerEpoch);
+  if (Number.isFinite(rem) && Number.isFinite(lim) && lim > 0 && (rem / lim) < 0.3) return true;
+  return false;
 }
 
 export function TargetsPanel(props) {
@@ -133,6 +155,48 @@ export function TargetsPanel(props) {
       || [];
     return raw.find((d) => (d.location_id || d.locationId) === locationId) || null;
   };
+  const isAnomalyLocation = (loc) => {
+    if (!loc?.id) return false;
+    if (isDepotDegradedRecord(depotForLocation(loc.id))) return true;
+    const bits = deriveSettledLandmarkStampBits(loc);
+    return (bits & SETTLED_LANDMARK_STAMP_BITS.critical_durability_wear) !== 0;
+  };
+  const anomalyLocationIds = () => new Set((lists().locations || []).filter(isAnomalyLocation).map((l) => l.id));
+  const isAnomalyAgent = (agent) => {
+    if (!agent?.id) return false;
+    if (agent.location_id && anomalyLocationIds().has(agent.location_id)) return true;
+    const bits = deriveSettledLandmarkStampBits(agent);
+    return (bits & SETTLED_LANDMARK_STAMP_BITS.critical_durability_wear) !== 0;
+  };
+  const resolveNearestHubForMod = (mod) => {
+    const locs = lists().locations || [];
+    const explicitId = mod?.location_id || mod?.anchor?.data?.location_id || "";
+    if (explicitId) return locs.find((l) => l.id === explicitId) || null;
+    const p = mod?.pos || mod?.anchor?.data?.pos;
+    if (!p) return null;
+    let best = null;
+    let bestCm = Infinity;
+    for (const loc of locs) {
+      if (!loc?.pos) continue;
+      const d = Math.hypot(Number(loc.pos.x_cm) - Number(p.x_cm), Number(loc.pos.y_cm) - Number(p.y_cm));
+      if (d < bestCm) { bestCm = d; best = loc; }
+    }
+    return bestCm <= 3_500_000 ? best : null;
+  };
+  const isAnomalyModule = (mod) => {
+    if (!mod?.id) return false;
+    const bits = deriveSettledLandmarkStampBits(mod);
+    if ((bits & SETTLED_LANDMARK_STAMP_BITS.critical_durability_wear) !== 0) return true;
+    const hub = resolveNearestHubForMod(mod);
+    return Boolean(hub && anomalyLocationIds().has(hub.id));
+  };
+  const displayedAgents = () => (activeCategory() === "alerts" ? lists().agents.filter(isAnomalyAgent) : lists().agents);
+  const displayedLocations = () => (activeCategory() === "alerts" ? lists().locations.filter(isAnomalyLocation) : lists().locations);
+  const displayedModules = () => (activeCategory() === "alerts" ? filteredModules().filter(isAnomalyModule) : filteredModules());
+  const totalAnomalyCount = () =>
+    lists().agents.filter(isAnomalyAgent).length
+    + lists().locations.filter(isAnomalyLocation).length
+    + (hasPublishedModules() ? filteredModules().filter(isAnomalyModule).length : 0);
   const myBoundAgentId = () => {
     props.observeViewerStateRevision();
     const id = String(core.state.auth?.boundAgentId || "").trim();
@@ -341,6 +405,17 @@ export function TargetsPanel(props) {
             {`${tr(locale(), "设施", "Facilities")} (${filteredModules().length})`}
           </button>
         </Show>
+        <Show when={totalAnomalyCount() > 0 || activeCategory() === "alerts"}>
+          <button
+            type="button"
+            class={`targets-category-tab targets-category-tab--alerts${activeCategory() === "alerts" ? " targets-category-tab--active" : ""}`}
+            data-testid="viewer-targets-tab-alerts"
+            aria-pressed={activeCategory() === "alerts" ? "true" : "false"}
+            onClick={() => setActiveCategory(activeCategory() === "alerts" ? "all" : "alerts")}
+          >
+            {`${tr(locale(), "⚠ 异常", "! Alerts")} (${totalAnomalyCount()})`}
+          </button>
+        </Show>
         <Show when={myBoundAgentId()}>
           <button
             type="button"
@@ -355,12 +430,12 @@ export function TargetsPanel(props) {
           </button>
         </Show>
       </div>
-      <Show when={activeCategory() === "all" || activeCategory() === "agent"}>
+      <Show when={activeCategory() === "all" || activeCategory() === "agent" || (activeCategory() === "alerts" && displayedAgents().length > 0)}>
         <div>
           <div class="panel__title panel__title--spaced">{tr(locale(), "行动体", "Agents")}</div>
           <div class="list">
             <Show
-              when={lists().agents.length > 0}
+              when={displayedAgents().length > 0}
               fallback={
                 !hasSnapshot()
                   ? <EntityListPendingState locale={locale()} label={tr(locale(), "行动体", "agents")} />
@@ -381,7 +456,7 @@ export function TargetsPanel(props) {
                     : <EmptyState>{tr(locale(), "当前快照里没有行动体。", "No agents in current snapshot.")}</EmptyState>
               }
             >
-              <TargetListWindow items={lists().agents} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="agent">
+              <TargetListWindow items={displayedAgents()} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="agent">
                 {(agent, index) => {
                   const status = () => props.describeAgentSessionStatus(agent().id, locale());
                   const displayName = () => agent().name || agent().label || agent().id;
@@ -411,6 +486,9 @@ export function TargetsPanel(props) {
                       <div class="badge-row">
                         <span class="entity-id">{agent().id}</span>
                         <Badge class={status().badgeClass}>{status().badge}</Badge>
+                        <Show when={agent().location_id && anomalyLocationIds().has(agent().location_id)}>
+                          <Badge class="badge badge--warn">{tr(locale(), "⚠ 驻留降级站点", "! Degraded Hub")}</Badge>
+                        </Show>
                         <Show when={status().binding.playerId && status().kind === "other_bound"}>
                           <Badge>{`${tr(locale(), "归属账号", "Owner")}: ${status().binding.playerId}`}</Badge>
                         </Show>
@@ -428,12 +506,12 @@ export function TargetsPanel(props) {
           </div>
         </div>
       </Show>
-      <Show when={activeCategory() === "all" || activeCategory() === "location"}>
+      <Show when={activeCategory() === "all" || activeCategory() === "location" || (activeCategory() === "alerts" && displayedLocations().length > 0)}>
         <div>
           <div class="panel__title panel__title--spaced">{tr(locale(), "地点", "Locations")}</div>
           <div class="list">
             <Show
-              when={lists().locations.length > 0}
+              when={displayedLocations().length > 0}
               fallback={
                 !hasSnapshot()
                   ? <EntityListPendingState locale={locale()} label={tr(locale(), "地点", "locations")} />
@@ -454,22 +532,24 @@ export function TargetsPanel(props) {
                     : <EmptyState>{tr(locale(), "当前快照里没有地点。", "No locations in current snapshot.")}</EmptyState>
               }
             >
-              <TargetListWindow items={lists().locations} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="location">
+              <TargetListWindow items={displayedLocations()} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="location">
                 {(location) => {
                   const coords = () => formatEntityPositionTag(location().pos);
                   const stationed = () => stationedAgentCount(location().id);
                   const depot = () => depotForLocation(location().id);
                   const landmarks = () => locationLandmarkTags(location(), locale());
+                  const depotDegraded = () => isDepotDegradedRecord(depot());
                   const depotBadge = () => {
                     const d = depot();
                     if (!d) return "";
                     const rem = d.throughput_remaining_units ?? d.throughputRemainingUnits;
                     const lim = d.throughput_limit_units_per_epoch ?? d.throughputLimitUnitsPerEpoch;
-                    const degraded = String(d.status || "").toLowerCase() === "degraded" || (d.upkeep_paid ?? d.upkeepPaid) === false;
+                    const unpaid = (d.upkeep_paid ?? d.upkeepPaid) === false;
+                    const degraded = depotDegraded();
                     return tr(
                       locale(),
-                      `${degraded ? "⚠ 微仓降级" : "微仓储运"} ${rem ?? "-"}/${lim ?? "-"}`,
-                      `${degraded ? "! Depot degraded" : "Depot"} ${rem ?? "-"}/${lim ?? "-"}`,
+                      `${degraded ? "⚠ 微仓降级" : "微仓储运"} ${rem ?? "-"}/${lim ?? "-"}${unpaid ? " · 欠费" : ""}`,
+                      `${degraded ? "! Depot degraded" : "Depot"} ${rem ?? "-"}/${lim ?? "-"}${unpaid ? " · unpaid" : ""}`,
                     );
                   };
                   return (
@@ -501,7 +581,7 @@ export function TargetsPanel(props) {
                           </Badge>
                         </Show>
                         <Show when={depotBadge()}>
-                          <Badge class={String(depot()?.status || "").toLowerCase() === "degraded" ? "badge badge--warn" : "badge badge--good"}>
+                          <Badge class={depotDegraded() ? "badge badge--warn" : "badge badge--good"}>
                             {depotBadge()}
                           </Badge>
                         </Show>
@@ -522,12 +602,12 @@ export function TargetsPanel(props) {
           </div>
         </div>
       </Show>
-      <Show when={hasPublishedModules() && (activeCategory() === "all" || activeCategory() === "facility")}>
+      <Show when={hasPublishedModules() && (activeCategory() === "all" || activeCategory() === "facility" || (activeCategory() === "alerts" && displayedModules().length > 0))}>
         <div>
           <div class="panel__title panel__title--spaced">{tr(locale(), "设施", "Facilities")}</div>
           <div class="list">
             <Show
-              when={filteredModules().length > 0}
+              when={displayedModules().length > 0}
               fallback={(
                 <EmptyState class="filter-empty-state">
                   <span>{tr(locale(), "没有匹配当前筛选条件的设施。", "No facilities match the current filter.")}</span>
@@ -542,7 +622,7 @@ export function TargetsPanel(props) {
                 </EmptyState>
               )}
             >
-              <For each={filteredModules()}>
+              <For each={displayedModules()}>
                 {(mod) => {
                   const pos = () => mod.pos || mod.anchor?.data?.pos;
                   const coords = () => formatEntityPositionTag(pos());

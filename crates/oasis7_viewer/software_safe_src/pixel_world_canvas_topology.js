@@ -73,7 +73,98 @@ function resolveAssociatedHub(mod, locations) {
   return bestDistCm <= 3_500_000 ? nearest : null;
 }
 
-export function computeCoordinateAxisTicks(worldBounds, width, height, cameraState) {
+function isFocusModeActive() {
+  return typeof document !== "undefined"
+    && document.body?.classList?.contains?.("pixel-world-focus-active") === true;
+}
+
+function isFocusDrawerOpen() {
+  if (typeof document === "undefined") return false;
+  const drawer = document.getElementById("viewer-focus-command-drawer");
+  return Boolean(drawer && drawer.open);
+}
+
+function formatAxisMeters(cmVal) {
+  const num = Number(cmVal);
+  if (!Number.isFinite(num)) return "";
+  const m = num / 100;
+  return m >= 1000
+    ? `${(m / 1000).toFixed(1).replace(/\.0$/, "")} km`
+    : `${Math.round(m)} m`;
+}
+
+export function canvasPointToWorldPos(point, worldBounds, width, height, cameraState) {
+  const widthCm = Number(worldBounds?.width_cm ?? worldBounds?.widthCm);
+  const depthCm = Number(worldBounds?.depth_cm ?? worldBounds?.depthCm);
+  if (!point || !Number.isFinite(widthCm) || !Number.isFinite(depthCm) || widthCm <= 0 || depthCm <= 0) {
+    return null;
+  }
+  if (!(width > 40 && height > 40)) return null;
+  const zoom = Math.max(0.5, Number(cameraState?.zoom) || 1);
+  const panX = Number(cameraState?.pan_x_px ?? cameraState?.panX) || 0;
+  const panY = Number(cameraState?.pan_y_px ?? cameraState?.panY) || 0;
+  const unzoomedX = (Number(point.x) - panX - width / 2) / zoom + width / 2;
+  const unzoomedY = (Number(point.y) - panY - height / 2) / zoom + height / 2;
+  const rx = clamp((unzoomedX - 20) / Math.max(1, width - 40), 0, 1);
+  const ry = clamp((unzoomedY - 20) / Math.max(1, height - 40), 0, 1);
+  return {
+    x_cm: Math.round(rx * widthCm),
+    y_cm: Math.round(ry * depthCm),
+  };
+}
+
+function resolveEntityWorldPos(ref, renderState) {
+  if (!ref?.kind || !ref?.id || !renderState) return null;
+  if (ref.kind === "agent") {
+    return (renderState.agents || []).find((a) => a.id === ref.id)?.pos || null;
+  }
+  if (ref.kind === "location") {
+    return (renderState.locations || []).find((l) => l.id === ref.id)?.pos || null;
+  }
+  if (ref.kind === "module_visual") {
+    const mod = (renderState.module_visual_entities || []).find((m) => m.id === ref.id);
+    return mod?.pos || mod?.anchor?.data?.pos || null;
+  }
+  if (ref.kind === "fragment") {
+    return (renderState.fragment_terrain || []).find((f) => f.id === ref.id)?.pos || null;
+  }
+  if (ref.kind === "hotspot") {
+    return (renderState.visual_hotspots || []).find((h) => h.id === ref.id)?.pos || null;
+  }
+  return null;
+}
+
+function resolveSurveyTarget(renderState, width, height, cameraState, pointerPoint, hoverSelection) {
+  const bounds = renderState?.world_bounds;
+  if (!bounds) return null;
+  if (hoverSelection) {
+    const hoverPos = resolveEntityWorldPos(hoverSelection, renderState);
+    if (hoverPos) {
+      const pt = toCanvasPoint(hoverPos, bounds, width, height, cameraState);
+      if (pt) return { mode: "cursor", pos: hoverPos, pt };
+    }
+  }
+  if (
+    pointerPoint
+    && Number.isFinite(pointerPoint.x)
+    && Number.isFinite(pointerPoint.y)
+    && pointerPoint.x >= 16
+    && pointerPoint.x <= width - 16
+    && pointerPoint.y >= 48
+    && pointerPoint.y <= height - 16
+  ) {
+    const worldPos = canvasPointToWorldPos(pointerPoint, bounds, width, height, cameraState);
+    if (worldPos) return { mode: "cursor", pos: worldPos, pt: pointerPoint };
+  }
+  const lockedPos = resolveEntityWorldPos(renderState?.selection, renderState);
+  if (lockedPos) {
+    const pt = toCanvasPoint(lockedPos, bounds, width, height, cameraState);
+    if (pt) return { mode: "locked", pos: lockedPos, pt };
+  }
+  return null;
+}
+
+export function computeCoordinateAxisTicks(worldBounds, width, height, cameraState, options = {}) {
   const widthCm = Number(worldBounds?.width_cm ?? worldBounds?.widthCm);
   const depthCm = Number(worldBounds?.depth_cm ?? worldBounds?.depthCm);
   if (!Number.isFinite(widthCm) || !Number.isFinite(depthCm) || widthCm <= 0 || depthCm <= 0) {
@@ -84,27 +175,27 @@ export function computeCoordinateAxisTicks(worldBounds, width, height, cameraSta
   const scaleModel = computeTacticalScaleModel(worldBounds, width, cameraState, false);
   if (!scaleModel) return null;
 
+  const focusActive = options.focusActive === true;
+  const focusDrawerOpen = options.focusDrawerOpen === true;
+  const hasSelection = options.hasSelection === true;
   const baseStepM = scaleModel.chosenMeters * (scaleModel.barPx < 86 ? 4 : 2);
   const stepCm = Math.max(1000, Math.round(baseStepM * 100));
-  const formatMeters = (cmVal) => {
-    const m = cmVal / 100;
-    return m >= 1000
-      ? `${(m / 1000).toFixed(1).replace(/\.0$/, "")} km`
-      : `${Math.round(m)} m`;
-  };
+  const rightSafeLimit = focusActive && focusDrawerOpen ? Math.min(width - 252, width - 455) : width - 252;
 
   const xTicks = [];
   for (let xCm = stepCm; xCm < widthCm; xCm += stepCm) {
     const pt = toCanvasPoint({ x_cm: xCm, y_cm: 0 }, worldBounds, width, height, cameraState);
     if (!pt || pt.x < 16 || pt.x > width - 16) continue;
+    const inFocusSelectionZone = focusActive && hasSelection && pt.x >= width * 0.33 && pt.x <= width * 0.72;
     xTicks.push({
       cm: xCm,
       px: Math.round(pt.x),
-      label: formatMeters(xCm),
-      showLabel: pt.x >= 216 && pt.x <= width - 252,
+      label: formatAxisMeters(xCm),
+      showLabel: pt.x >= 216 && pt.x <= rightSafeLimit && !inFocusSelectionZone,
     });
   }
 
+  const yMinPx = focusActive ? 172 : 132;
   const yStepCm = depthCm <= widthCm * 0.65 ? Math.max(1000, Math.round(stepCm / 2)) : stepCm;
   const yTicks = [];
   for (let yCm = yStepCm; yCm < depthCm; yCm += yStepCm) {
@@ -113,16 +204,30 @@ export function computeCoordinateAxisTicks(worldBounds, width, height, cameraSta
     yTicks.push({
       cm: yCm,
       px: Math.round(pt.y),
-      label: formatMeters(yCm),
-      showLabel: pt.y >= 108 && pt.y <= height - 304,
+      label: formatAxisMeters(yCm),
+      showLabel: pt.y >= yMinPx && pt.y <= height - 304,
     });
   }
 
   return { stepCm, xTicks, yTicks };
 }
 
-export function drawTacticalCoordinateAxes(context, renderState, width, height, cameraState) {
-  const model = computeCoordinateAxisTicks(renderState?.world_bounds, width, height, cameraState);
+export function drawTacticalCoordinateAxes(
+  context,
+  renderState,
+  width,
+  height,
+  cameraState,
+  pointerPoint = null,
+  hoverSelection = null,
+) {
+  const focusActive = isFocusModeActive();
+  const focusDrawerOpen = isFocusDrawerOpen();
+  const model = computeCoordinateAxisTicks(renderState?.world_bounds, width, height, cameraState, {
+    focusActive,
+    focusDrawerOpen,
+    hasSelection: Boolean(renderState?.selection?.id),
+  });
   if (!model) return;
 
   // Calibrated world-kilometer major survey grid lines
@@ -144,10 +249,22 @@ export function drawTacticalCoordinateAxes(context, renderState, width, height, 
   if (typeof context.fillText !== "function") return;
   context.font = "600 10px 'JetBrains Mono', 'Noto Sans SC', system-ui, monospace";
 
-  // Top X-axis calibrated survey rail aligned with scale ruler (y = 66..84)
-  const topRailY = 68;
+  const topRailY = focusActive ? 104 : 68;
+  const leftRailX = 24;
+  const survey = resolveSurveyTarget(renderState, width, height, cameraState, pointerPoint, hoverSelection);
+  const trackerX = survey ? Math.round(survey.pt.x) : null;
+  const trackerY = survey ? Math.round(survey.pt.y) : null;
+  const rightSafeLimit = focusActive && focusDrawerOpen ? Math.min(width - 252, width - 455) : width - 252;
+  const showTrackerX = trackerX !== null
+    && trackerX >= 224
+    && trackerX <= rightSafeLimit
+    && !(focusActive && renderState?.selection?.id && trackerX >= width * 0.33 && trackerX <= width * 0.72);
+  const showTrackerY = trackerY !== null && trackerY >= (focusActive ? 172 : 132) && trackerY <= height - 304;
+
+  // Top X-axis calibrated survey rail
   for (const tick of model.xTicks) {
     if (!tick.showLabel) continue;
+    if (showTrackerX && Math.abs(tick.px - trackerX) < 58) continue;
     context.strokeStyle = "rgba(110, 231, 183, 0.48)";
     context.lineWidth = 1.2;
     context.beginPath();
@@ -172,10 +289,10 @@ export function drawTacticalCoordinateAxes(context, renderState, width, height, 
     context.fillText(tick.label, tick.px, by + 8);
   }
 
-  // Left Y-axis calibrated survey rail aligned with scale ruler (x = 24)
-  const leftRailX = 24;
+  // Left Y-axis calibrated survey rail
   for (const tick of model.yTicks) {
     if (!tick.showLabel) continue;
+    if (showTrackerY && Math.abs(tick.px - trackerY) < 22) continue;
     context.strokeStyle = "rgba(110, 231, 183, 0.48)";
     context.lineWidth = 1.2;
     context.beginPath();
@@ -198,6 +315,67 @@ export function drawTacticalCoordinateAxes(context, renderState, width, height, 
     context.textAlign = "left";
     context.textBaseline = "middle";
     context.fillText(tick.label, bx + 5, by + 8);
+  }
+
+  // Live surveyor crosshair guide hairlines + axis projection callout pills
+  if (survey) {
+    const isCursor = survey.mode === "cursor";
+    const guideStroke = isCursor ? "rgba(56, 189, 248, 0.22)" : "rgba(251, 191, 36, 0.17)";
+    const pillBorder = isCursor ? "rgba(56, 189, 248, 0.86)" : "rgba(251, 191, 36, 0.82)";
+    const pillBg = isCursor ? "rgba(7, 26, 38, 0.94)" : "rgba(38, 26, 9, 0.92)";
+    const pillText = isCursor ? "#e0f2fe" : "#fef3c7";
+
+    if (typeof context.save === "function") context.save();
+    if (typeof context.setLineDash === "function") context.setLineDash([3, 4]);
+    context.strokeStyle = guideStroke;
+    context.lineWidth = 1;
+    if (showTrackerX) {
+      context.beginPath();
+      context.moveTo(trackerX + 0.5, topRailY + 21);
+      context.lineTo(trackerX + 0.5, survey.pt.y);
+      context.stroke();
+    }
+    if (showTrackerY) {
+      context.beginPath();
+      context.moveTo(leftRailX + 56, trackerY + 0.5);
+      context.lineTo(survey.pt.x, trackerY + 0.5);
+      context.stroke();
+    }
+    if (typeof context.restore === "function") context.restore();
+
+    if (showTrackerX) {
+      const xLabel = `▼ ${formatAxisMeters(survey.pos.x_cm)}`;
+      const tw = typeof context.measureText === "function" ? context.measureText(xLabel).width : xLabel.length * 6.2;
+      const bw = Math.ceil(tw + 12);
+      const bx = Math.round(trackerX - bw / 2);
+      const by = topRailY + 5;
+      context.fillStyle = pillBg;
+      context.fillRect(bx, by, bw, 16);
+      context.strokeStyle = pillBorder;
+      context.lineWidth = 1.25;
+      context.strokeRect(bx + 0.5, by + 0.5, bw - 1, 15);
+      context.fillStyle = pillText;
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.fillText(xLabel, trackerX, by + 8.5);
+    }
+
+    if (showTrackerY) {
+      const yLabel = `▶ ${formatAxisMeters(survey.pos.y_cm)}`;
+      const tw = typeof context.measureText === "function" ? context.measureText(yLabel).width : yLabel.length * 6.2;
+      const bw = Math.ceil(tw + 12);
+      const bx = leftRailX + 7;
+      const by = Math.round(trackerY - 8);
+      context.fillStyle = pillBg;
+      context.fillRect(bx, by, bw, 16);
+      context.strokeStyle = pillBorder;
+      context.lineWidth = 1.25;
+      context.strokeRect(bx + 0.5, by + 0.5, bw - 1, 15);
+      context.fillStyle = pillText;
+      context.textAlign = "left";
+      context.textBaseline = "middle";
+      context.fillText(yLabel, bx + 6, by + 8.5);
+    }
   }
 }
 
@@ -318,11 +496,32 @@ export function drawMineralAndFacilityTethers(
     context.stroke();
     if (typeof context.restore === "function") context.restore();
 
-    const phase = highlighted ? (((animationMs / 2600) + 0.35 + idx * 0.25) % 1) : 0.5;
+    const phase = highlighted ? (((animationMs / 2200) + 0.35 + idx * 0.25) % 1) : 0.5;
     const jx = hubPt.x + (modPt.x - hubPt.x) * phase;
     const jy = hubPt.y + (modPt.y - hubPt.y) * phase;
     context.fillStyle = highlighted ? "#fef08a" : "#fbbf24";
-    context.fillRect(jx - 2.2, jy - 2.2, 4.4, 4.4);
+    context.fillRect(jx - 2.5, jy - 2.5, 5, 5);
+
+    if (highlighted && spanPx >= 48 && typeof drawPillLabelFn === "function") {
+      const distText = formatDistanceCm(hub.pos, modPos);
+      if (distText) {
+        let mx = (hubPt.x + modPt.x) / 2 - 14;
+        let my = (hubPt.y + modPt.y) / 2 - 16;
+        const nearAgent = (renderState.agents || []).some((ag) => {
+          const apt = toCanvasPoint(ag?.pos, bounds, width, height, cameraState);
+          return apt && Math.hypot(apt.x - mx, apt.y - (my + 9)) < 36;
+        });
+        if (nearAgent) {
+          mx = (hubPt.x + modPt.x) / 2 + 12;
+          my = (hubPt.y + modPt.y) / 2 + 6;
+        }
+        drawPillLabelFn(context, `⚡ ${distText}`, mx, my, {
+          borderColor: "rgba(251, 191, 36, 0.85)",
+          textColor: "#fef08a",
+          bgColor: "rgba(38, 24, 8, 0.92)",
+        });
+      }
+    }
   }
 }
 
@@ -510,13 +709,23 @@ export function computeTacticalScaleModel(worldBounds, width, cameraState, isZh)
   return { barPx, unitText, label, chosenMeters };
 }
 
-export function drawTacticalScaleRuler(context, renderState, width, height, cameraState, isZh) {
+export function drawTacticalScaleRuler(
+  context,
+  renderState,
+  width,
+  height,
+  cameraState,
+  isZh,
+  pointerPoint = null,
+  hoverSelection = null,
+) {
   if (width < 340 || height < 220 || typeof context.fillText !== "function") return;
   const model = computeTacticalScaleModel(renderState?.world_bounds, width, cameraState, isZh);
   if (!model) return;
 
+  const focusActive = isFocusModeActive();
   const left = 24;
-  const top = 66;
+  const top = focusActive ? 102 : 66;
   const padX = 10;
   context.font = "600 11px 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif";
   const textW = typeof context.measureText === "function"
@@ -525,9 +734,9 @@ export function drawTacticalScaleRuler(context, renderState, width, height, came
   const boxW = Math.ceil(padX * 2 + textW + 10 + model.barPx);
   const boxH = 24;
 
-  context.fillStyle = "rgba(7, 15, 22, 0.84)";
+  context.fillStyle = "rgba(7, 15, 22, 0.86)";
   context.fillRect(left, top, boxW, boxH);
-  context.strokeStyle = "rgba(110, 231, 183, 0.32)";
+  context.strokeStyle = "rgba(110, 231, 183, 0.34)";
   context.lineWidth = 1;
   context.strokeRect(left + 0.5, top + 0.5, boxW - 1, boxH - 1);
 
@@ -553,4 +762,151 @@ export function drawTacticalScaleRuler(context, renderState, width, height, came
   context.moveTo(barEnd - 0.5, barY - 4);
   context.lineTo(barEnd - 0.5, barY + 4);
   context.stroke();
+
+  const survey = resolveSurveyTarget(renderState, width, height, cameraState, pointerPoint, hoverSelection);
+  if (survey && width >= 640 && height >= 420) {
+    const isCursor = survey.mode === "cursor";
+    const prefix = isCursor ? (isZh ? "十字光标" : "Cursor") : (isZh ? "锁定坐标" : "Locked");
+    const coordText = `${prefix} ${formatAxisMeters(survey.pos.x_cm)}, ${formatAxisMeters(survey.pos.y_cm)}`;
+    context.font = "600 10.5px 'JetBrains Mono', 'Noto Sans SC', system-ui, monospace";
+    const cw = typeof context.measureText === "function"
+      ? context.measureText(coordText).width
+      : coordText.length * 6.5;
+    const pillW = Math.max(boxW, Math.ceil(cw + 18));
+    const pillTop = top + boxH + 4;
+    const pillH = 20;
+    context.fillStyle = isCursor ? "rgba(7, 24, 36, 0.9)" : "rgba(26, 21, 10, 0.88)";
+    context.fillRect(left, pillTop, pillW, pillH);
+    context.strokeStyle = isCursor ? "rgba(56, 189, 248, 0.56)" : "rgba(251, 191, 36, 0.48)";
+    context.lineWidth = 1;
+    context.strokeRect(left + 0.5, pillTop + 0.5, pillW - 1, pillH - 1);
+    context.fillStyle = isCursor ? "#bae6fd" : "#fde68a";
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    context.fillText(coordText, left + 9, pillTop + pillH / 2 + 0.5);
+  }
+}
+
+export function drawIndustrialFacilityModule(
+  context,
+  mod,
+  pt,
+  idx,
+  isSelected,
+  isHovered,
+  isZh,
+  animationMs,
+  readableLabel,
+  drawPillLabelFn,
+  drawCornerBracketsFn,
+) {
+  const isSmelter = mod.active_smelter_hearth === true
+    || mod.kind === "factory"
+    || String(mod.factory_kind || "").toLowerCase().includes("smelter");
+  const w = 26;
+  const h = 19;
+
+  if (isSmelter && typeof context.arc === "function" && typeof context.fill === "function") {
+    const emberRadius = 21 + 2.4 * Math.sin((animationMs / 300) + idx);
+    context.beginPath();
+    context.arc(pt.x, pt.y + 1, emberRadius, 0, Math.PI * 2);
+    context.fillStyle = isSelected ? "rgba(251, 191, 36, 0.24)" : "rgba(245, 158, 11, 0.16)";
+    context.fill();
+  }
+
+  // Stepped slag/concrete industrial plinth pad
+  const padW = w + 10;
+  const padH = h + 8;
+  context.fillStyle = "rgba(20, 18, 15, 0.72)";
+  context.fillRect(pt.x - padW / 2, pt.y - padH / 2 + 1, padW, padH);
+  context.strokeStyle = isSelected ? "rgba(251, 191, 36, 0.46)" : "rgba(217, 119, 6, 0.3)";
+  context.lineWidth = 1;
+  context.strokeRect(pt.x - padW / 2, pt.y - padH / 2 + 1, padW, padH);
+
+  // Drop shadow & heavy foundry hull
+  context.fillStyle = "rgba(3, 8, 12, 0.76)";
+  context.fillRect(pt.x - w / 2 + 2, pt.y - h / 2 + 2, w, h);
+  context.fillStyle = "#292524";
+  context.fillRect(pt.x - w / 2, pt.y - h / 2, w, h);
+
+  // Twin blast-stack chimneys + hot flue caps
+  context.fillStyle = "#57534e";
+  context.fillRect(pt.x + 1, pt.y - h / 2 - 7, 4.5, 7);
+  context.fillRect(pt.x + 7, pt.y - h / 2 - 5, 4, 5);
+  context.fillStyle = isSmelter ? "#fb923c" : "#78716c";
+  context.fillRect(pt.x + 1, pt.y - h / 2 - 7, 4.5, 1.8);
+  context.fillRect(pt.x + 7, pt.y - h / 2 - 5, 4, 1.6);
+
+  if (isSmelter) {
+    for (let puff = 0; puff < 4; puff += 1) {
+      const cycle = (((animationMs / 1450) + 0.18 + puff * 0.25 + idx * 0.19) % 1);
+      const stackX = puff % 2 === 0 ? pt.x + 3.2 : pt.x + 9;
+      const puffX = stackX + (puff - 1.5) * 1.6 + cycle * 4.5;
+      const puffY = pt.y - h / 2 - 9 - cycle * 14;
+      const puffSize = 2.8 + cycle * 2.6;
+      context.fillStyle = puff % 2 === 0
+        ? `rgba(251, 191, 36, ${(0.44 * (1 - cycle * 0.65)).toFixed(2)})`
+        : `rgba(226, 232, 240, ${(0.36 * (1 - cycle * 0.7)).toFixed(2)})`;
+      context.fillRect(puffX - puffSize / 2, puffY - puffSize / 2, puffSize, puffSize);
+    }
+  }
+
+  // Molten hearth core window + side power-bus cooling louvers
+  context.fillStyle = "#ea580c";
+  context.fillRect(pt.x - 9, pt.y - 3.5, 10, 7);
+  context.fillStyle = "#fef08a";
+  context.fillRect(pt.x - 7, pt.y - 1.8, 6, 3.6);
+  context.fillStyle = "#38bdf8";
+  context.fillRect(pt.x + 4, pt.y - 2, 5, 1.8);
+  context.fillRect(pt.x + 4, pt.y + 1.5, 5, 1.8);
+
+  context.strokeStyle = isSelected ? "#fbbf24" : (isHovered ? "#38bdf8" : "#f59e0b");
+  context.lineWidth = isSelected || isHovered ? 2.1 : 1.5;
+  context.strokeRect(pt.x - w / 2, pt.y - h / 2, w, h);
+
+  if ((isSelected || isHovered) && typeof drawCornerBracketsFn === "function") {
+    drawCornerBracketsFn(context, pt.x, pt.y, 18, 4.5, isSelected ? "#fde68a" : "#7dd3fc", 2);
+  }
+  if (typeof drawPillLabelFn === "function") {
+    drawPillLabelFn(context, readableLabel, pt.x, pt.y + padH / 2 + 4, {
+      borderColor: isSelected ? "rgba(251, 191, 36, 0.88)" : "rgba(245, 158, 11, 0.56)",
+      textColor: isSelected ? "#fffbeb" : "#fef3c7",
+      bgColor: isSelected ? "rgba(42, 26, 8, 0.94)" : "rgba(15, 18, 22, 0.9)",
+    });
+  }
+}
+
+export function drawSubsurfaceGeodeHalo(context, location, point, animationMs) {
+  const hasPocket = location?.subsurface_pocket_revealed === true
+    || ((Number(location?.settled_landmark_stamp_bits) || 0) & 8) !== 0;
+  if (!hasPocket || typeof context.lineTo !== "function") return;
+  const r = 24 + 1.2 * Math.sin((animationMs / 520) + 1.1);
+  if (typeof context.save === "function") context.save();
+  if (typeof context.setLineDash === "function") context.setLineDash([4, 3]);
+  context.beginPath();
+  for (let side = 0; side < 6; side += 1) {
+    const angle = (Math.PI / 3) * side - Math.PI / 6;
+    const vx = point.x + Math.cos(angle) * r;
+    const vy = point.y + Math.sin(angle) * r;
+    if (side === 0) context.moveTo(vx, vy);
+    else context.lineTo(vx, vy);
+  }
+  if (typeof context.closePath === "function") context.closePath();
+  context.strokeStyle = "rgba(192, 132, 252, 0.62)";
+  context.lineWidth = 1.4;
+  context.stroke();
+  if (typeof context.restore === "function") context.restore();
+}
+
+export function landmarkStampPalette(outlineGlyph) {
+  if (outlineGlyph === "⬡") {
+    return { bg: "rgba(26, 14, 38, 0.94)", border: "rgba(192, 132, 252, 0.85)", glyph: "#e9d5ff" };
+  }
+  if (outlineGlyph === "▦") {
+    return { bg: "rgba(11, 24, 32, 0.94)", border: "rgba(56, 189, 248, 0.78)", glyph: "#bae6fd" };
+  }
+  if (outlineGlyph === "△") {
+    return { bg: "rgba(42, 12, 16, 0.94)", border: "rgba(248, 113, 113, 0.86)", glyph: "#fecaca" };
+  }
+  return { bg: "rgba(28, 20, 10, 0.94)", border: "rgba(251, 191, 36, 0.82)", glyph: "#fde68a" };
 }

@@ -5,7 +5,13 @@ import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
 import {
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
+  pixelWorldReadableModuleLabel,
 } from "./pixel_world_identity.js";
+import {
+  AgentTacticalLoadoutCard,
+  FacilityTacticalCard,
+  FocusLocationTacticalCard,
+} from "./viewer_command_tactical_cards.jsx";
 import { pixelWorldBlockerPresentation } from "./pixel_world_presentation.js";
 import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
 
@@ -109,10 +115,46 @@ export function PixelWorldFocusCommandSurface(props) {
       .filter((candidate) => candidate?.id && core.isAgentVisibleToCurrentSession(candidate.id))
       .sort((a, b) => String(a.id).localeCompare(String(b.id)));
   };
-  const agentId = () => {
+  const activeSelection = () => {
     selectionRevision();
-    const id = String(core.selectedAgentId() || "").trim();
+    const propSel = props.selection?.() || props.renderState?.()?.selection || null;
+    if (propSel?.kind && propSel?.id) return propSel;
+    if (core.state.selectedKind && core.state.selectedId) {
+      return { kind: core.state.selectedKind, id: core.state.selectedId };
+    }
+    return null;
+  };
+  const agentId = () => {
+    const sel = activeSelection();
+    if (sel?.kind && sel.kind !== "agent") return null;
+    const id = String(sel?.id || core.selectedAgentId() || "").trim();
     return id && core.isAgentVisibleToCurrentSession(id) ? id : null;
+  };
+  const selectedFocusLocation = () => {
+    const sel = activeSelection();
+    if (sel?.kind !== "location" || !sel.id) return null;
+    return core.state.snapshot?.model?.locations?.[sel.id]
+      || (props.renderState?.()?.locations || []).find((l) => l.id === sel.id)
+      || null;
+  };
+  const selectedFocusModule = () => {
+    const sel = activeSelection();
+    if (sel?.kind !== "module_visual" || !sel.id) return null;
+    const raw = core.state.snapshot?.model?.module_visual_entities?.[sel.id] || null;
+    const fromRender = (props.renderState?.()?.module_visual_entities || []).find((m) => m.id === sel.id) || null;
+    if (raw) return { ...raw, id: raw.entity_id || raw.id || sel.id };
+    return fromRender;
+  };
+  const selectFocusTarget = (target) => {
+    if (!target?.kind || !target?.id) return;
+    if (typeof props.onSelect === "function") {
+      props.onSelect(target);
+    } else if (typeof core.applySelection === "function") {
+      core.applySelection(target);
+    } else {
+      core.select?.(target);
+    }
+    setSelectionRevision((n) => n + 1);
   };
   const agentEntity = () => core.state.snapshot?.model?.agents?.[agentId()] || null;
   const agentName = () => pixelWorldAgentIdentity(agentEntity(), agentId(), core.isLocaleZh(locale()));
@@ -130,12 +172,7 @@ export function PixelWorldFocusCommandSurface(props) {
   };
   const switchTargetAgent = (targetId) => {
     if (!targetId) return;
-    if (typeof core.applySelection === "function") {
-      core.applySelection({ kind: "agent", id: targetId });
-    } else {
-      core.select?.({ kind: "agent", id: targetId });
-    }
-    setSelectionRevision((n) => n + 1);
+    selectFocusTarget({ kind: "agent", id: targetId });
   };
   const authSurface = () => core.buildAuthSurfaceModel();
   const chatCapability = () => authSurface().capabilities.agent_chat;
@@ -226,7 +263,42 @@ export function PixelWorldFocusCommandSurface(props) {
       </Show>
       <Show
         when={agentId()}
-        fallback={<div class="empty">{tr(locale(), "先选中一个行动体，才能在电影视图里直接下指令。", "Select an agent to issue direct commands in Cinematic View.")}</div>}
+        fallback={
+          selectedFocusModule()
+            ? (
+              <div class="stack" data-testid="focus-command-facility-surface">
+                <div class="badge-row">
+                  <span class="badge badge--accent">{tr(locale(), "当前核查目标", "Current Inspect Target")}</span>
+                  <span class="badge">{pixelWorldReadableModuleLabel(selectedFocusModule(), selectedFocusModule().id, core.isLocaleZh(locale()))}</span>
+                  <span class="badge">{selectedFocusModule().id}</span>
+                </div>
+                <FacilityTacticalCard
+                  module={selectedFocusModule}
+                  locale={locale}
+                  renderState={props.renderState}
+                  onSelectTarget={selectFocusTarget}
+                  onViewMap={props.onCloseDrawer}
+                />
+              </div>
+            )
+            : selectedFocusLocation()
+              ? (
+                <div class="stack" data-testid="focus-command-location-surface">
+                  <div class="badge-row">
+                    <span class="badge badge--accent">{tr(locale(), "当前核查目标", "Current Inspect Target")}</span>
+                    <span class="badge">{pixelWorldReadableLocationLabel(selectedFocusLocation(), selectedFocusLocation().id, core.isLocaleZh(locale()))}</span>
+                    <span class="badge">{selectedFocusLocation().id}</span>
+                  </div>
+                  <FocusLocationTacticalCard
+                    locationObj={selectedFocusLocation}
+                    locale={locale}
+                    onSelectTarget={selectFocusTarget}
+                    onViewMap={props.onCloseDrawer}
+                  />
+                </div>
+              )
+              : <div class="empty">{tr(locale(), "先选中一个行动体，才能在电影视图里直接下指令。", "Select an agent to issue direct commands in Cinematic View.")}</div>
+        }
       >
         <div class="badge-row">
           <span class="badge badge--accent">{tr(locale(), "当前交互目标", "Current Target")}</span>
@@ -260,6 +332,12 @@ export function PixelWorldFocusCommandSurface(props) {
             </Show>
           </div>
         </div>
+        <AgentTacticalLoadoutCard
+          agentId={agentId}
+          locale={locale}
+          onSelectTarget={selectFocusTarget}
+          onViewMap={props.onCloseDrawer}
+        />
         <Show when={!chatCapability().enabled}>
           <div class="empty">{chatCapability().reason}</div>
         </Show>
