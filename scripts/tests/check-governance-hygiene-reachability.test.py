@@ -281,6 +281,52 @@ class ReachabilityAndTransitionAuditTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             parsed = json.loads(out_buf.getvalue())
             self.assertEqual(parsed["optional_tools"]["viewer_knip"]["status"], "skipped")
+            summary = parsed["optional_tools_summary"]
+            self.assertEqual(summary["executed_count"], 0)
+            self.assertEqual(summary["skipped_count"], 2)
+            self.assertEqual(summary["skipped"], ["cargo_machete", "viewer_knip"])
+            self.assertEqual(
+                summary["preflight_commands"]["cargo_machete"],
+                "cargo machete --version",
+            )
+            self.assertEqual(
+                summary["preflight_commands"]["viewer_knip"],
+                "npx --no-install --prefix crates/oasis7_viewer knip --version",
+            )
+
+            text_buf = io.StringIO()
+            with redirect_stdout(text_buf):
+                rc_text = reachability.main(
+                    [
+                        "--repo-root",
+                        str(root),
+                        "--with-cargo-machete",
+                        "--with-viewer-knip",
+                        "--format",
+                        "text",
+                    ]
+                )
+            self.assertEqual(rc_text, 0)
+            text_out = text_buf.getvalue()
+            self.assertIn("Optional tools status  : executed=0, skipped=2, not_requested=1", text_out)
+            self.assertIn("cargo machete --version", text_out)
+            self.assertIn("npx --no-install --prefix crates/oasis7_viewer knip --version", text_out)
+
+            mixed_summary = reachability.summarize_optional_tools(
+                {
+                    "rustc_target_diff": {"status": "not_requested"},
+                    "cargo_machete": {"status": "completed"},
+                    "viewer_knip": {
+                        "status": "skipped",
+                        "preflight_check_command": "npx --no-install --prefix crates/oasis7_viewer knip --version",
+                    },
+                }
+            )
+            self.assertEqual(mixed_summary["executed"], ["cargo_machete"])
+            self.assertEqual(mixed_summary["skipped"], ["viewer_knip"])
+            self.assertEqual(mixed_summary["executed_count"], 1)
+            self.assertEqual(mixed_summary["skipped_count"], 1)
+            self.assertEqual(mixed_summary["requested_count"], 2)
 
 
 if __name__ == "__main__":

@@ -701,6 +701,33 @@ def run_controlled_mutation_pilot(
     }
 
 
+OPTIONAL_TOOL_PREFLIGHT_COMMANDS: dict[str, str] = {
+    "cargo_mutants": "cargo mutants --version",
+}
+
+
+def summarize_optional_tools(cargo_mutants_info: dict[str, Any]) -> dict[str, Any]:
+    tools = {"cargo_mutants": cargo_mutants_info}
+    executed = sorted(k for k, v in tools.items() if v.get("status") == "completed")
+    skipped = sorted(k for k, v in tools.items() if v.get("status") == "skipped")
+    not_requested = sorted(k for k, v in tools.items() if v.get("status") == "not_requested")
+    preflight_commands = {
+        k: str(tools[k].get("preflight_check_command") or OPTIONAL_TOOL_PREFLIGHT_COMMANDS[k])
+        for k in skipped
+        if tools[k].get("preflight_check_command") or k in OPTIONAL_TOOL_PREFLIGHT_COMMANDS
+    }
+    return {
+        "executed": executed,
+        "skipped": skipped,
+        "not_requested": not_requested,
+        "executed_count": len(executed),
+        "skipped_count": len(skipped),
+        "not_requested_count": len(not_requested),
+        "requested_count": len(executed) + len(skipped),
+        "preflight_commands": preflight_commands,
+    }
+
+
 def run_optional_cargo_mutants(
     repo_root: Path,
     *,
@@ -712,6 +739,7 @@ def run_optional_cargo_mutants(
         return {
             "status": "skipped",
             "reason": "optional external tool `cargo-mutants` is not installed locally (never hard-bound in CI)",
+            "preflight_check_command": OPTIONAL_TOOL_PREFLIGHT_COMMANDS["cargo_mutants"],
         }
     cmd = [bin_path, "mutants", "--list"]
     if in_diff_path:
@@ -726,6 +754,9 @@ def run_optional_cargo_mutants(
 
 def _render_text(report: dict[str, Any]) -> str:
     clues = report["test_value_clues"]
+    opt_summary = report.get("optional_tools_summary") or summarize_optional_tools(
+        report["cargo_mutants"]
+    )
     source_label = clues.get("scan_source", "worktree")
     if clues.get("resolved_head"):
         source_label = (
@@ -733,18 +764,33 @@ def _render_text(report: dict[str, Any]) -> str:
         )
     lines = [
         "=== Governance Test Value & Mutation Pilot Report (Read-Only) ===",
-        f"Scan source                   : {source_label}",
-        f"Scan completeness             : {'complete' if clues.get('complete', True) else 'INCOMPLETE'}",
-        f"Selected Rust files           : {clues.get('selected_files', clues['scanned_files'])}",
-        f"Scanned Rust files            : {clues['scanned_files']}",
-        f"Policy-excluded Rust files    : {clues.get('excluded_files', 0)}",
-        f"Unreadable Rust files         : {len(clues.get('unreadable_files', []))}",
-        f"Scanned #[test] functions     : {clues['scanned_test_functions']}",
-        f"Protected wire-compat tests   : {clues['protected_wire_compatibility_tests']}",
-        f"Protected safety regressions  : {clues['protected_safety_or_incident_regressions']}",
-        f"Zero-assertion clues          : {len(clues['zero_assertion_candidates'])}",
-        f"Fake self_playtest clues      : {len(clues['fake_self_playtest_candidates'])}",
+        (
+            f"Optional tools status         : executed={opt_summary['executed_count']}, "
+            f"skipped={opt_summary['skipped_count']}, not_requested={opt_summary['not_requested_count']} "
+            f"(executed={','.join(opt_summary['executed']) or '(none)'}; "
+            f"skipped={','.join(opt_summary['skipped']) or '(none)'})"
+        ),
     ]
+    if opt_summary["preflight_commands"]:
+        hints = "; ".join(
+            f"{name}: `{cmd}`" for name, cmd in opt_summary["preflight_commands"].items()
+        )
+        lines.append(f"Tool preflight checks         : {hints}")
+    lines.extend(
+        [
+            f"Scan source                   : {source_label}",
+            f"Scan completeness             : {'complete' if clues.get('complete', True) else 'INCOMPLETE'}",
+            f"Selected Rust files           : {clues.get('selected_files', clues['scanned_files'])}",
+            f"Scanned Rust files            : {clues['scanned_files']}",
+            f"Policy-excluded Rust files    : {clues.get('excluded_files', 0)}",
+            f"Unreadable Rust files         : {len(clues.get('unreadable_files', []))}",
+            f"Scanned #[test] functions     : {clues['scanned_test_functions']}",
+            f"Protected wire-compat tests   : {clues['protected_wire_compatibility_tests']}",
+            f"Protected safety regressions  : {clues['protected_safety_or_incident_regressions']}",
+            f"Zero-assertion clues          : {len(clues['zero_assertion_candidates'])}",
+            f"Fake self_playtest clues      : {len(clues['fake_self_playtest_candidates'])}",
+        ]
+    )
     for rel in clues.get("unreadable_files", [])[:20]:
         lines.append(f"  - UNREADABLE: {rel}")
     for item in clues["zero_assertion_candidates"][:20]:
@@ -832,6 +878,7 @@ def main(argv: list[str] | None = None) -> int:
             incomplete_report = {
                 "test_value_clues": exc.partial_clues,
                 "cargo_mutants": cargo_mutants_info,
+                "optional_tools_summary": summarize_optional_tools(cargo_mutants_info),
                 "controlled_pilot": None,
                 "error": str(exc),
             }
@@ -845,6 +892,7 @@ def main(argv: list[str] | None = None) -> int:
     report = {
         "test_value_clues": clues,
         "cargo_mutants": cargo_mutants_info,
+        "optional_tools_summary": summarize_optional_tools(cargo_mutants_info),
         "controlled_pilot": pilot_result,
     }
     if args.format == "json":
