@@ -94,15 +94,6 @@
       {
         "package": "oasis7_chain_runtime",
         "target_kind": "test",
-        "target_name": "iws_legacy_workload",
-        "variant": "required-full",
-        "mode": "batch",
-        "selector": "",
-        "elapsed_ms": 6146
-      },
-      {
-        "package": "oasis7_chain_runtime",
-        "target_kind": "test",
         "target_name": "viewer_live_integration",
         "variant": "required-full",
         "mode": "batch",

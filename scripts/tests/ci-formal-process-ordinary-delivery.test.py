@@ -1157,11 +1157,6 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     'target_kind': ['lib'], 'variant': 'viewer-snapshot-tests', 'ordinary': False, 'test': True,
                     'default_features': True, 'features': [], 'tests': ['snapshot_progress::case_0'], 'ignored_tests': [],
                 }
-            binaries['required-test-oasis7_chain_runtime-test-iws_legacy_workload'] = {
-                'package': 'oasis7_chain_runtime', 'target': 'iws_legacy_workload', 'target_kind': ['test'],
-                'variant': 'required', 'ordinary': True, 'test': True, 'default_features': True,
-                'features': list(features), 'tests': ['iws_case_0', 'iws_case_1'], 'ignored_tests': [],
-            }
             owners = ['native-0', 'native-1', 'native-2', 'native-3']
             plan = {
                 'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
@@ -1179,7 +1174,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                 'ordinary_execution_contract': {
                     'version': 1, 'mode': 'artifact-v2', 'supports_universal_v2': True,
                     'candidate_container_eligible': False, 'build_container_eligible': True,
-                    'host_docker_partitions': list(owners) if full_tier else ['native-0'],
+                    'host_docker_partitions': list(owners) if full_tier else [],
                     'selected_packages': sorted(
                         pkg for pkg, cap in cfg['package_capabilities'].items() if cap.get('ordinary_package')
                     ),

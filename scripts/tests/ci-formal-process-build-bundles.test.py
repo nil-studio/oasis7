@@ -977,6 +977,9 @@ class BuildAndBundles(unittest.TestCase):
                 'ordinary_clippy_group': 'rust_baseline',
                 'ordinary_wasm_group': 'rust_baseline',
                 'ordinary_partitions': owners,
+                'ordinary_host_docker_targets': [
+                    {'package': 'oasis7_chain_runtime', 'target_kind': 'test', 'target_name': 'iws_legacy_workload'},
+                ],
                 'architecture': {'version': 1, 'base': 'c' * 40, 'source': source, 'tested': tested},
                 'ordinary_execution_contract': {
                     'version': 1,

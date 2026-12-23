@@ -12,14 +12,6 @@ required-features = ["node-libp2p"]
 [[example]]
 name = "codec_cost"
 
-[[example]]
-name = "iws_legacy_workload"
-required-features = ["wasmtime"]
-
-[[test]]
-name = "iws_legacy_workload"
-required-features = ["wasmtime", "test_tier_full"]
-
 [[test]]
 name = "viewer_live_integration"
 required-features = ["viewer_live_integration", "test_tier_full"]
