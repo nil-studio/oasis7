@@ -1,29 +1,163 @@
-//! Host projection helper for fact-derived agent service record badges and
-//! `(agent_id, owner_generation)` `owner_private` custom callsign isolation.
+//! Host projection and signed write handler for fact-derived agent service record badges
+//! and `(agent_id, owner_generation)` `owner_private` custom callsign isolation.
 
+use super::ViewerRuntimeLiveServer;
+use super::agency_control::{AGENCY_CONTROL_REQUEST_TYPE, AgencyControlResponse};
+use crate::viewer::auth::verify_agency_control_auth_proof;
+use oasis7_agent_api::spatial_beacon::{FragmentMaterialKind, SpatialCrisisStatusV2};
+use oasis7_agent_api::standing_policy::StandingPolicyV1;
 use oasis7_runtime::DomainEvent;
 use oasis7_world_state::WorldState;
 use oasis7_world_state::agent_service_record::{
-    ServiceBadgeReplayContextV1, derive_service_badges_from_domain_events,
+    AgentServiceBadgeStateV1, DEFAULT_CLUTCH_ELECTRICITY_THRESHOLD, ServiceBadgeReplayContextV1,
+    derive_service_badges_from_domain_events,
 };
+use serde_json::{Value, json};
 
-/// Build a read-only `AgentServiceRecordViewV1` JSON payload for the target agent.
-///
-/// Enforces strict `owner_private` callsign isolation: `visible_custom_callsign`
-/// is emitted only when `own == true` and the caller matches the live
-/// `(owner_id, owner_generation)` record in `WorldState`.
+fn merge_badge_state(p: &mut AgentServiceBadgeStateV1, d: &AgentServiceBadgeStateV1) {
+    p.first_ingot_founder_tick = match (p.first_ingot_founder_tick, d.first_ingot_founder_tick) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    p.high_radiation_completions = p
+        .high_radiation_completions
+        .max(d.high_radiation_completions);
+    p.low_battery_clutch_returns = p
+        .low_battery_clutch_returns
+        .max(d.low_battery_clutch_returns);
+    p.zero_loss_courier_streak = p.zero_loss_courier_streak.max(d.zero_loss_courier_streak);
+    p.best_zero_loss_courier_streak = p
+        .best_zero_loss_courier_streak
+        .max(d.best_zero_loss_courier_streak);
+}
+
+fn has_live_radiation_hazard(state: &WorldState) -> bool {
+    let Ok(reg) = state.spatial_beacon_registry() else {
+        return false;
+    };
+    reg.spatial_crises_v2
+        .values()
+        .any(|c| c.status == SpatialCrisisStatusV2::Active)
+        || reg
+            .site_environments
+            .values()
+            .any(|e| e.material == FragmentMaterialKind::Metal)
+}
+
+fn resolve_clutch_threshold(policies: &[StandingPolicyV1]) -> i64 {
+    policies
+        .iter()
+        .find_map(|p| {
+            let f = p.guardrails.electricity_floor;
+            (f > 0).then(|| i64::try_from(f).unwrap_or(i64::MAX))
+        })
+        .unwrap_or(DEFAULT_CLUTCH_ELECTRICITY_THRESHOLD)
+}
+
+impl ViewerRuntimeLiveServer {
+    pub(super) fn handle_service_record_control_request(
+        &mut self,
+        v: Value,
+    ) -> AgencyControlResponse {
+        let s = |o: &Value, k: &str| o.get(k).and_then(Value::as_str).unwrap_or_default();
+        let (id, pid, pk, aid, wid) = (
+            s(&v, "request_id"),
+            s(&v, "player_id"),
+            s(&v, "public_key"),
+            s(&v, "agent_id"),
+            s(&v, "world_id"),
+        );
+        let err = |c, m: &str| AgencyControlResponse::error(id, c, m);
+        if self.chain_link_enabled() {
+            return err("canonical_agency_control_unavailable", "standalone only");
+        }
+        if s(&v, "type") != AGENCY_CONTROL_REQUEST_TYPE || id.trim().is_empty() || id.len() > 256 {
+            return err("invalid_request", "request identity is invalid");
+        }
+        if self.resolve_authoritative_recovery_write_fence().is_err()
+            || self.authoritative_recovery_write_fence.is_some()
+        {
+            return err("runtime_recovery_fenced", "controls fenced during recovery");
+        }
+        let epoch = v.get("reorg_epoch").and_then(Value::as_u64).unwrap_or(0);
+        if wid != self.config.world_id || epoch != self.reorg_epoch {
+            return err("stale_world_position", "world or reorg epoch not current");
+        }
+        let Some(cmd) = v.get("command") else {
+            return err("invalid_request", "missing command");
+        };
+        let Some(callsign) = cmd.get("custom_callsign").and_then(Value::as_str) else {
+            return err("invalid_request", "custom_callsign string required");
+        };
+        let Some(Ok(proof)) = v.get("auth").map(|p| serde_json::from_value(p.clone())) else {
+            return err("auth_proof_required", "owner auth proof required");
+        };
+        let auth = verify_agency_control_auth_proof(id, pid, pk, aid, wid, epoch, cmd, &proof);
+        let Ok(ver) = auth else {
+            return err("auth_proof_invalid", &auth.unwrap_err());
+        };
+        if let Err(m) = self
+            .session_policy
+            .validate_known_session_key(&ver.player_id, &ver.public_key)
+        {
+            return err("player_session_invalid", &m);
+        }
+        if super::control_plane::ensure_agent_player_access_runtime(
+            &self.world,
+            &self.llm_sidecar,
+            aid,
+            &ver.player_id,
+            Some(&ver.public_key),
+        )
+        .is_err()
+            || !self
+                .world
+                .current_agent_owner(aid)
+                .is_some_and(|c| c.player_id == ver.player_id)
+        {
+            return err("agent_control_forbidden", "player is not current owner");
+        }
+        if let Err(m) = self
+            .llm_sidecar
+            .validate_player_auth_nonce(&ver.player_id, ver.nonce)
+        {
+            return err("auth_nonce_replay", &m);
+        }
+        let sanitized = match self
+            .world
+            .apply_owner_custom_callsign(aid, &ver.player_id, callsign)
+        {
+            Ok(val) => val,
+            Err(e) => return err("invalid_request", &format!("{e:?}")),
+        };
+        if let Err(m) = self
+            .llm_sidecar
+            .consume_player_auth_nonce(&ver.player_id, ver.nonce)
+        {
+            return err("auth_nonce_replay", &m);
+        }
+        self.advance_owner_acknowledged_seq(&ver.player_id, aid);
+        AgencyControlResponse::success(
+            id,
+            json!({ "agent_id": aid, "visible_custom_callsign": sanitized }),
+        )
+    }
+}
+
 pub(super) fn build_agent_service_record_view(
     runtime_state: &WorldState,
     agent_id: Option<&str>,
     player_id: Option<&str>,
     own: bool,
     retained_domain_events: &[(u64, DomainEvent)],
-) -> Option<serde_json::Value> {
+    owner_electricity: u64,
+    standing_policies: &[StandingPolicyV1],
+) -> Option<Value> {
     let aid = agent_id?.trim();
     if aid.is_empty() {
         return None;
     }
-    let canonical_label = format!("Agent {aid}");
+    let canonical_label = format!("Hauler {aid}");
     let mut view = runtime_state.project_agent_service_record_for_audience(
         aid,
         &canonical_label,
@@ -33,7 +167,10 @@ pub(super) fn build_agent_service_record_view(
     if !own {
         view.visible_custom_callsign = None;
     }
-    if view.badge_state.is_empty() && !retained_domain_events.is_empty() {
+    if !retained_domain_events.is_empty() {
+        let active_radiation_hazard = has_live_radiation_hazard(runtime_state);
+        let agent_electricity_after = i64::try_from(owner_electricity).ok();
+        let clutch_electricity_threshold = resolve_clutch_threshold(standing_policies);
         let paired: Vec<(DomainEvent, ServiceBadgeReplayContextV1)> = retained_domain_events
             .iter()
             .map(|(seq, ev)| {
@@ -41,15 +178,18 @@ pub(super) fn build_agent_service_record_view(
                     ev.clone(),
                     ServiceBadgeReplayContextV1 {
                         tick: *seq,
-                        ..ServiceBadgeReplayContextV1::default()
+                        active_radiation_hazard,
+                        agent_electricity_after,
+                        clutch_electricity_threshold,
+                        transfer_transit_loss_qty: 0,
                     },
                 )
             })
             .collect();
         let derived = derive_service_badges_from_domain_events(aid, &paired);
         if !derived.is_empty() {
-            view.badges = derived.to_badges();
-            view.badge_state = derived;
+            merge_badge_state(&mut view.badge_state, &derived);
+            view.badges = view.badge_state.to_badges();
         }
     }
     serde_json::to_value(view).ok()

@@ -3,7 +3,8 @@
 //! Dark-staged (`#10618` PR 1/2): delegates pure badge derivation and ownership-generation
 //! isolated callsign storage to `oasis7_world_state::agent_service_record`.
 
-use super::{World, WorldError};
+use super::{World, WorldError, WorldEventBody};
+use oasis7_wasm_abi::ModuleStateUpdate;
 
 pub use oasis7_world_state::agent_service_record::{
     AGENT_SERVICE_RECORD_STATE_KEY, AgentServiceBadgeStateV1, AgentServiceRecordRegistryV1,
@@ -14,7 +15,34 @@ pub use oasis7_world_state::agent_service_record::{
     sanitize_custom_callsign,
 };
 
+fn sr_err(err: impl std::fmt::Debug) -> WorldError {
+    WorldError::DistributedValidationFailed {
+        reason: format!("{err:?}"),
+    }
+}
+
 impl World {
+    fn commit_service_record(
+        &mut self,
+        staged: &oasis7_world_state::WorldState,
+        trace_id: String,
+    ) -> Result<(), WorldError> {
+        let state = staged
+            .agent_service_record_registry()
+            .map_err(sr_err)?
+            .encode_bytes();
+        if self.state.module_states.get(AGENT_SERVICE_RECORD_STATE_KEY) == Some(&state) {
+            return Ok(());
+        }
+        let u = ModuleStateUpdate {
+            module_id: AGENT_SERVICE_RECORD_STATE_KEY.into(),
+            trace_id,
+            state,
+        };
+        self.append_event(WorldEventBody::ModuleStateUpdated(u), None)
+            .map(|_| ())
+    }
+
     /// Set or clear an agent's `owner_private` custom callsign as its live owner.
     pub fn set_agent_custom_callsign(
         &mut self,
@@ -24,9 +52,23 @@ impl World {
     ) -> Result<Option<String>, WorldError> {
         self.state
             .set_agent_custom_callsign(agent_id, caller_owner_id, raw_callsign)
-            .map_err(|err| WorldError::DistributedValidationFailed {
-                reason: format!("{err:?}"),
-            })
+            .map_err(sr_err)
+    }
+
+    /// Set or clear an agent's `owner_private` custom callsign via `ModuleStateUpdated`.
+    pub fn apply_owner_custom_callsign(
+        &mut self,
+        agent_id: &str,
+        caller_owner_id: &str,
+        raw_callsign: &str,
+    ) -> Result<Option<String>, WorldError> {
+        let mut s = self.state.clone();
+        let out = s
+            .set_agent_custom_callsign(agent_id, caller_owner_id, raw_callsign)
+            .map_err(sr_err)?;
+        let tr = format!("service-record-callsign-{agent_id}-{}", self.state.time);
+        self.commit_service_record(&s, tr)?;
+        Ok(out)
     }
 
     /// Record a settled service fact into the agent's deterministic badge state.
@@ -36,9 +78,23 @@ impl World {
     ) -> Result<AgentServiceBadgeStateV1, WorldError> {
         self.state
             .record_agent_settled_service_fact(fact)
-            .map_err(|err| WorldError::DistributedValidationFailed {
-                reason: format!("{err:?}"),
-            })
+            .map_err(sr_err)
+    }
+
+    /// Record a settled service fact via a journaled `ModuleStateUpdated` event.
+    pub fn record_agent_settled_service_fact_journaled(
+        &mut self,
+        fact: &SettledServiceFactV1,
+    ) -> Result<AgentServiceBadgeStateV1, WorldError> {
+        let mut s = self.state.clone();
+        let out = s.record_agent_settled_service_fact(fact).map_err(sr_err)?;
+        let tr = format!(
+            "service-record-fact-{}-{}",
+            fact.agent_id(),
+            self.state.time
+        );
+        self.commit_service_record(&s, tr)?;
+        Ok(out)
     }
 
     /// Project an agent's service record view respecting `owner_private` callsign visibility.

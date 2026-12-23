@@ -724,6 +724,43 @@ fn quote_declare_war_cli_signs_request_and_preserves_logistics_runway_response()
     );
 }
 
+#[test]
+fn set_agent_custom_callsign_agency_control_envelope_verifies_signature() {
+    let priv_hex = fixed_private_key_hex(82);
+    let pub_hex =
+        oasis7_client_api::viewer_auth::public_key_hex_from_private_hex(&priv_hex).expect("pub");
+    let command = json!({
+        "operation": "set_agent_custom_callsign",
+        "custom_callsign": "Ironclad-1"
+    });
+    let proof = oasis7_client_api::viewer_auth::sign_agency_control_auth_proof_for_test(
+        "callsign-req-1",
+        "player-a",
+        &pub_hex,
+        "agent-a",
+        "world-a",
+        0,
+        &command,
+        1,
+        &pub_hex,
+        &priv_hex,
+    )
+    .expect("sign callsign");
+    let verified = oasis7_client_api::viewer_auth::verify_agency_control_auth_proof(
+        "callsign-req-1",
+        "player-a",
+        &pub_hex,
+        "agent-a",
+        "world-a",
+        0,
+        &command,
+        &proof,
+    )
+    .expect("verify callsign");
+    assert_eq!(verified.player_id, "player-a");
+    assert_eq!(verified.nonce, 1);
+}
+
 fn assert_viewer_decode_err<T, E: std::fmt::Debug>(
     result: &std::result::Result<T, E>,
     context: &str,

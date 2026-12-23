@@ -600,3 +600,153 @@ fn async_relief_echoes_sanitized_and_feed_harvest_count() {
         assert!(!serialized.contains(key), "forbidden key leaked: {key}");
     }
 }
+
+#[test]
+fn signed_custom_callsign_roundtrips_journal_and_rejects_non_owner() {
+    use crate::viewer::runtime_live::agency_control::{
+        AGENCY_CONTROL_REQUEST_TYPE as KIND, ParsedAgencyControlFrame::ServiceRecordRequest,
+        parse_agency_control_frame,
+    };
+    let mut s = projection_server(false);
+    let mut owner = register(&mut s);
+    let (o_sk, o_pk, i_sk) = (hex::encode([5; 32]), owner_test_key(), hex::encode([9; 32]));
+    let i_pk = crate::viewer::auth::public_key_hex_from_private_hex(&i_sk).unwrap();
+    let send = |s: &mut ViewerRuntimeLiveServer, id, pid, pk, sk, cs, n| {
+        let cmd = json!({"operation":"set_agent_custom_callsign","custom_callsign":cs});
+        let auth = crate::viewer::auth::sign_agency_control_auth_proof_for_test(
+            id,
+            pid,
+            pk,
+            "a",
+            &s.config.world_id,
+            s.reorg_epoch,
+            &cmd,
+            n,
+            pk,
+            sk,
+        )
+        .unwrap();
+        let raw = json!({"type":KIND,"request_id":id,"player_id":pid,"public_key":pk,"agent_id":"a","world_id":s.config.world_id,"reorg_epoch":s.reorg_epoch,"command":cmd,"auth":auth}).to_string();
+        let ServiceRecordRequest(req) = parse_agency_control_frame(&raw) else {
+            panic!()
+        };
+        s.handle_service_record_control_request(req)
+    };
+    let ok = send(&mut s, "c1", "owner", &o_pk, &o_sk, "Vanguard", 8);
+    assert_eq!(ok.data.unwrap()["visible_custom_callsign"], "Vanguard");
+    s.world =
+        oasis7_runtime_host::world::from_snapshot(s.world.snapshot(), s.world.journal().clone())
+            .unwrap();
+    let pg = wire(&ViewerResponse::Snapshot {
+        snapshot: s.compat_snapshot_for_session(&mut owner),
+    })["snapshot"]["player_gameplay"]
+        .clone();
+    assert_eq!(
+        pg["agent_service_record"]["visible_custom_callsign"],
+        "Vanguard"
+    );
+    assert_eq!(
+        send(&mut s, "c2", "intruder", &i_pk, &i_sk, "X", 8).status,
+        "error"
+    );
+    assert!(
+        send(&mut s, "c3", "owner", &o_pk, &o_sk, "", 9)
+            .data
+            .unwrap()["visible_custom_callsign"]
+            .is_null()
+    );
+}
+
+#[test]
+fn live_metal_hazard_and_low_battery_light_up_all_four_service_badges() {
+    use oasis7_agent_api::spatial_beacon::{
+        ChunkCoord, FragmentMaterialKind, SiteFragmentEnvironmentBindingV1, SpatialBeaconRegistryV1,
+    };
+    use oasis7_runtime::DomainEvent::{MaterialTransferred, RecipeCompleted};
+    let mut s = projection_server(false);
+    let mut owner = register(&mut s);
+    let (mut snap, mut jr) = (s.world.snapshot(), s.world.journal().clone());
+    snap.state
+        .agents
+        .get_mut("a")
+        .unwrap()
+        .state
+        .resources
+        .set(crate::models::ResourceKind::Electricity, 5)
+        .unwrap();
+    let mut reg = SpatialBeaconRegistryV1::default();
+    reg.site_environments.insert(
+        "s".into(),
+        SiteFragmentEnvironmentBindingV1 {
+            site_id: "s".into(),
+            location_id: "l".into(),
+            fragment_id: None,
+            material: FragmentMaterialKind::Metal,
+            chunk_coord: ChunkCoord { x: 0, y: 0, z: 0 },
+            is_micro_depot: false,
+            manifest_version: 1,
+        },
+    );
+    snap.state.store_spatial_beacon_registry(&reg);
+    let (id, time) = (snap.last_event_id + 1, s.world.state().time);
+    let (wl, al) = (
+        oasis7_world_state::MaterialLedgerId::World,
+        oasis7_world_state::MaterialLedgerId::agent("a"),
+    );
+    for (off, ev) in [
+        RecipeCompleted {
+            committed_recipe_origin: None,
+            job_id: 91,
+            requester_agent_id: "a".into(),
+            factory_id: "f".into(),
+            recipe_id: "r".into(),
+            accepted_batches: 1,
+            produce: vec![oasis7_world_state::MaterialStack::new("iron_ingot", 1)],
+            byproducts: vec![],
+            output_ledger: wl.clone(),
+            bottleneck_tags: vec![],
+            logistics_route_ids: vec![],
+            logistics_path_ids: vec![],
+        },
+        MaterialTransferred {
+            requester_agent_id: "a".into(),
+            from_ledger: wl,
+            to_ledger: al,
+            kind: "iron_ingot".into(),
+            amount: 1,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        jr.events.push(crate::runtime::WorldEvent {
+            id: id + off as u64,
+            time,
+            caused_by: None,
+            body: crate::runtime::WorldEventBody::Domain(ev),
+        });
+    }
+    (snap.journal_len, snap.last_event_id) = (jr.events.len(), id + 1);
+    snap.journal_commitment.clear();
+    s.world = oasis7_runtime_host::world::from_snapshot(snap, jr).unwrap();
+    let pg = wire(&ViewerResponse::Snapshot {
+        snapshot: s.compat_snapshot_for_session(&mut owner),
+    })["snapshot"]["player_gameplay"]
+        .clone();
+    let st = &pg["agent_service_record"]["badge_state"];
+    assert!(
+        st["first_ingot_founder_tick"].is_u64()
+            && st["high_radiation_completions"].as_u64().unwrap() >= 1
+    );
+    assert!(
+        st["low_battery_clutch_returns"].as_u64().unwrap() >= 1
+            && st["zero_loss_courier_streak"].as_u64().unwrap() >= 1
+    );
+    assert_eq!(
+        pg["agent_service_record"]["badges"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+}

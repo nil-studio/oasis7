@@ -63,6 +63,7 @@ pub(super) enum ParsedAgencyControlFrame {
         oasis7_world_state::standing_policy::StandingPolicyAgencyControlRequestV1,
     ),
     CustomFlywheelRequest(Value),
+    ServiceRecordRequest(Value),
     Invalid(AgencyControlResponse),
 }
 
@@ -106,6 +107,9 @@ pub(super) fn parse_agency_control_frame(raw: &str) -> ParsedAgencyControlFrame 
         Some("enable_subsurface_discovery" | "survey_subsurface_pocket")
     ) {
         return ParsedAgencyControlFrame::CustomFlywheelRequest(value);
+    }
+    if op_name == Some("set_agent_custom_callsign") {
+        return ParsedAgencyControlFrame::ServiceRecordRequest(value);
     }
     match serde_json::from_value::<AgencyControlRequest>(value) {
         Ok(request) => ParsedAgencyControlFrame::Request(request),
