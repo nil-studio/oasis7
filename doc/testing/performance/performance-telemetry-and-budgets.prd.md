@@ -6,7 +6,7 @@
 - 上游：[testing 主 PRD](../prd.md#testing-sc-1)
 - 配对系统设计：[编译、运行时与前端性能遥测及预算系统设计](performance-telemetry-and-budgets.design.md)、[Compile Metrics V2 冷暖检查专项设计](compile-metrics-v2-warm-check.design.md)
 - 相邻契约与覆盖矩阵：[性能测试补测矩阵](performance-coverage-gap-matrix-2026-06-09.md)、[Viewer 当前 Web 性能采集与评测 Harness](viewer-current-web-performance-harness-2026-06-02.prd.md)
-- 审读基线：`nil-studio/oasis7@8842ad4c`
+- 审读基线：`nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`
 
 ## 1. 定位、目标与非目标
 
@@ -50,7 +50,7 @@ Trace ID: O7-REQ-05e70cca-b222-4b2b-b3cd-2573c3b7270d
 - 系统设计依据：[编译遥测隔离采样与配对门禁设计](performance-telemetry-and-budgets.design.md#compile-telemetry-and-gate-contract)、[Compile Metrics V2 冷暖检查完整协议](compile-metrics-v2-warm-check.design.md#9-rollout-and-rollback)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/ci-compile-metrics.sh`](../../../scripts/ci-compile-metrics.sh)、[`scripts/ci-compile-metrics-gate.py`](../../../scripts/ci-compile-metrics-gate.py)、[`scripts/tests/ci-compile-metrics-contract.test.sh`](../../../scripts/tests/ci-compile-metrics-contract.test.sh)、[`tools/oasis7-ci/tests/maint_and_compile_gate.rs`](../../../tools/oasis7-ci/tests/maint_and_compile_gate.rs)
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（`ci-compile-metrics-gate.py` 已收敛为 `oasis7-ci compile-metrics-gate` 强类型校验器薄包装，独立手动工作流已退役）；环境：Hosted Linux CI（`workflow-governance` 与 `oasis7-ci` `maint_and_compile_gate`）及本地 `ci-compile-metrics-contract.test.sh` 契约回归；验收范围：运行私有外部 check target 冷/暖采样物理隔离、采样期脏改动 fail-closed、`metric_rows` 唯一有限非负数值校验及显式 warm 阈值配对身份校验闭环（见 `AC-PERF-COMP-001`）
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`（`ci-compile-metrics-gate.py` 委托 `oasis7-ci compile-metrics-gate` 强类型校验器薄包装，配对设计 `scope` 已收敛至精确模块路径以消除跨模块级联噪声）；环境：Hosted Linux CI（`workflow-governance`）及本地 `ci-compile-metrics-contract.test.sh` 与 `oasis7-ci` `maint_and_compile_gate` 契约回归；验收范围：运行私有外部 check target 冷/暖采样物理隔离、采样期脏改动 fail-closed、`metric_rows` 唯一有限非负数值校验及显式 warm 阈值配对身份校验闭环（见 `AC-PERF-COMP-001`）
 - 剩余范围：无（受控单点源码突变的 `touch-*` 增量编译夹具属独立后续专题，当前契约严禁将 no-op warm 数据外推为增量编译结论）
 
 <a id="ac-perf-comp-001"></a>
@@ -75,7 +75,7 @@ Runtime 性能观测与热路径探针必须遵循以下分层预算与解耦规
 - 系统设计依据：[Runtime 四阶段滑动窗口预算、LLM 解耦与内环探针设计](performance-telemetry-and-budgets.design.md#runtime-stage-budgets-and-llm-decoupling)
 - 实现状态：已验证
 - 实现与验证依据：[`crates/oasis7_simulator/src/runtime_perf.rs`](../../../crates/oasis7_simulator/src/runtime_perf.rs)、[`crates/oasis7_simulator/src/runner_stats.rs`](../../../crates/oasis7_simulator/src/runner_stats.rs)、[`crates/oasis7_runtime_host/src/tests/runner_runtime_perf.rs`](../../../crates/oasis7_runtime_host/src/tests/runner_runtime_perf.rs)、[`crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_runtime_perf_tests.rs`](../../../crates/oasis7_chain_runtime/src/host/oasis7_chain_runtime_status_payload_runtime_perf_tests.rs)、[`scripts/runtime-module-routing-perf-harness.sh`](../../../scripts/runtime-module-routing-perf-harness.sh)、[`scripts/tests/runtime-module-routing-perf-harness.test.py`](../../../scripts/tests/runtime-module-routing-perf-harness.test.py)、[`scripts/tests/provider-parity-p0-runtime-perf.test.sh`](../../../scripts/tests/provider-parity-p0-runtime-perf.test.sh)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`（含 PR `#10395` 补齐缺失 `llm_diagnostics` 延迟时的 `observability_degraded` 与链状态告警）；环境：Hosted Linux CI（`oasis7-required`、`baseline` 与 Runtime 宿主回归套件）；验收范围：512 样本四阶段本地滑动窗口预算、`llm_api` 延迟剥离、缺失诊断显式降级标识及 `runtime-module-routing-perf-harness.sh` 确定性内环探针输出（见 `AC-PERF-RT-001`）
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`（含 `#10395` `observability_degraded` 告警、`#10600`/`#10709` 外围示例与宿主对话测试标准 `mod` 化及 `#10673` 提示词断言收紧复核）；环境：Hosted Linux CI（`oasis7-required`、`baseline` 与 Runtime 宿主回归套件）及本地 `runtime-module-routing-perf-harness.test.py` 契约测试；验收范围：512 样本四阶段本地滑动窗口预算、`llm_api` 延迟剥离、缺失诊断显式降级标识及 `runtime-module-routing-perf-harness.sh` 确定性内环探针输出（见 `AC-PERF-RT-001`）
 - 剩余范围：无
 
 <a id="ac-perf-rt-001"></a>

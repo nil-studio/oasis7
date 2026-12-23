@@ -4,7 +4,7 @@
 - 主责：`repository_health_engineer`；拆分后的模块边界与业务行为归各 crate owner
 - 配对系统设计：[Rust 1200 行与结构切片治理系统设计](rust-1200-line-root-cause-governance-2026-03-29.design.md)
 - 相邻契约：[Rust 工程契约需求](rust-engineering-contracts.prd.md)、[开发流程规范](../workflow/source-of-truth.md)
-- 审读基线：`nil-studio/oasis7@e13e60f05c9b9381abd7275442def4a7e9956d6e`
+- 审读基线：`nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`
 
 ## 权威边界
 
@@ -27,7 +27,7 @@ Trace ID: O7-REQ-3069d725-18c3-49e7-8241-5a107cc09cd6
 - 系统设计依据：[扫描范围与反序号切片判定](rust-1200-line-root-cause-governance-2026-03-29.design.md#file-size-and-structural-slice-scanner)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/check-rust-file-size.sh`](../../../scripts/check-rust-file-size.sh)、[`scripts/tests/check-rust-file-size.test.sh`](../../../scripts/tests/check-rust-file-size.test.sh)
-- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@e13e60f05c9b9381abd7275442def4a7e9956d6e`（`#10598` 切片 `#10600`、`#10627`、`#10647`、`#10680`、`#10688`、`#10709` 已将全仓首方 Workspace 非豁免 `include!` 清退归零，PR `#10730` 已将 `check-rust-file-size.sh` 升级为剥离注释与字符串的词法级首方 `include!` 零容忍阻断门禁）；环境：Hosted Linux CI（`rust_baseline` 门禁）与本地 `check-rust-file-size.test.sh` 契约单测套件；验收范围：`crates/**/*.rs` 与 `tools/**/*.rs` 生产/测试单文件 1200 行硬上限、机械序号切片文件名禁令及首方非豁免 `include!` 词法级阻断四零门禁校验（见 `AC-RUST-008`）
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`（`#10598` 切片 `#10600`、`#10627`、`#10647`、`#10680`、`#10688`、`#10709` 已将全仓首方 Workspace 非豁免 `include!` 清退归零，PR `#10730` 已升级词法级首方 `include!` 零容忍阻断门禁，并对齐 `#10663` `ci-tests.sh` 门禁接线基线）；环境：Hosted Linux CI（`rust_baseline` 门禁）与本地 `check-rust-file-size.test.sh` 契约单测套件；验收范围：`crates/**/*.rs` 与 `tools/**/*.rs` 生产/测试单文件 1200 行硬上限、机械序号切片文件名禁令及首方非豁免 `include!` 词法级阻断四零门禁校验（见 `AC-RUST-008`）
 - 剩余范围：无（随日常功能演进对接近 1200 行上限的热点文件按常规开发流程做前瞻性语义拆分）
 
 <a id="ac-rust-008"></a>
