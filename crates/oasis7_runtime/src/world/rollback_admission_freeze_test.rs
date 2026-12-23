@@ -1,4 +1,5 @@
 use super::*;
+use oasis7_agent_api::ProductProfileV1;
 
 fn rolled_back() -> (World, ModuleManifest) {
     let (mut world, removed) = fixture(2);

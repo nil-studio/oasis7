@@ -1,6 +1,6 @@
 //! Pure location/site authority, construction power profile, and validation/completion receipt records.
 
-use oasis7_wasm_abi::{MaterialStack, ProductValidationDecision};
+use oasis7_agent_api::{MaterialStack, ProductValidationDecision};
 use serde::{Deserialize, Serialize};
 
 use super::types::{ActionId, MaterialLedgerId, WorldEventId, WorldTime};
