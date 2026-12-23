@@ -331,10 +331,14 @@ function WorldSummaryPanel(props = {}) {
       || showRebindNotice();
   const [summarySection, setSummarySection] = createSignal("diagnostics");
   const selectSummarySection = (key) => { setSummarySection(key); jumpToWorldSummarySection(key); };
-  const diagnosticsSummaryBadges = () => [
-    `auth=${state.auth.available ? state.auth.registrationStatus || "ready" : "missing"}`,
-    `events=${state.recentEvents.length}`,
-  ];
+  const diagnosticsSummaryBadges = () => {
+    const raw = state.auth.available ? state.auth.registrationStatus || "ready" : "missing";
+    const zhAuth = { registered: "已注册", ready: "已就绪", pending: "注册中", unverified: "待核验", missing: "未登录" }[raw] || raw;
+    return [
+      tr(locale(), `认证：${zhAuth}`, `auth=${raw}`),
+      tr(locale(), `近期事件 ${state.recentEvents.length}`, `events=${state.recentEvents.length}`),
+    ];
+  };
 
   return (
     <div data-viewer-overlay="world-summary">
@@ -663,6 +667,7 @@ function WorldSummaryPanel(props = {}) {
               <IndustrialStarterOutcomeCard profile={gameplay().industrialStarterProfile} locale={locale} />
               <MicroDepotFacilitiesPanel
                 facilities={gameplay().microDepotFacilities}
+                locations={state.snapshot?.model?.locations}
                 locale={locale}
                 tr={tr}
               />
