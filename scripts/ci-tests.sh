@@ -11,8 +11,8 @@ Usage: ./scripts/ci-tests.sh [commit|required|full|full-standard|full-extended|f
   full          Run required checks plus all extended feature/integration tests.
   full-standard Run full checks excluding the independent formal-process suites.
   full-extended Run only extensions; hosted full must also run every required group and platform.
-  full-core     Run doc/fmt plus the heaviest `oasis7 --tests` full-tier shard.
-  full-support  Run the remaining support crates/viewer shard plus `oasis7 --lib --bins`.
+  full-core     Run required-gate/contract checks plus the `oasis7_required_packages --tests` full-tier shard.
+  full-support  Run consensus/distfs/node/net/support/viewer shard plus `oasis7_required_packages --lib --bins`.
 
 Requires Python 3.11 or newer with the standard-library tomllib module.
 The runner discovers a supported interpreter on PATH.
