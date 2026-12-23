@@ -617,5 +617,45 @@ fn remote_provider_acquires_polls_and_releases_a_real_tcp_session() {
     assert_eq!(stored.state.revision, 1);
 }
 
+fn install_evidence(intent: &BftTransitionInstallIntentV2) -> BftLocalInstallEvidenceV2 {
+    BftLocalInstallEvidenceV2 {
+        schema_version: 2,
+        runtime_instance_id: intent.body.runtime_instance_id.clone(),
+        installed_head_height: intent.body.install_head_height,
+        installed_head_commit_ref: intent.body.install_parent_commit_ref.clone(),
+        installed_state_root: intent.body.install_state_root.clone(),
+        installed_manifest_hash: intent.body.install_manifest_hash.clone(),
+        installed_active_set_hash: intent.body.install_active_set_hash.clone(),
+        installed_authority_epoch: intent.body.target_authority_epoch,
+        local_validator_id: intent.body.local_validator_id.clone(),
+        local_signing_public_key: intent.body.local_signing_public_key.clone(),
+        wal_install_digest: hash(23),
+        driver_install_digest: hash(24),
+    }
+}
+
+fn direct_exchange(
+    stream: &mut TcpStream,
+    binding: &BftSignerBindingV2,
+    requester: &SigningKey,
+    lease: Option<BftSignerLeaseCredentialV2>,
+    command: BftSignerCommandV2,
+    challenge_byte: u8,
+    trust: &BftSignerTrustV2,
+) -> (SignedBftSignerRequestV2, SignedBftSignerReplyV2) {
+    let request = SignedBftSignerRequestV2::sign(
+        binding,
+        requester,
+        lease,
+        command,
+        hex::encode([challenge_byte; 32]),
+    )
+    .unwrap();
+    stream.write_all(&encode_frame(&request).unwrap()).unwrap();
+    let reply: SignedBftSignerReplyV2 = read_frame(stream).unwrap();
+    validate_reply(binding, trust, &request, &reply).unwrap();
+    (request, reply)
+}
+
 #[path = "transition_and_lease_tests.rs"]
 mod transition_and_lease_tests;
