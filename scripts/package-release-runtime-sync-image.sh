@@ -73,7 +73,7 @@ linker=/opt/oasis7-mold/3.0.0-v1/bin/oasis7-mold-gcc
 [[ "${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER:-}" == "$linker" && -x "$linker" ]]
 if [[ "$mode" == core ]]; then
   [[ "${GITHUB_ACTIONS:-}" == true ]]
-  image='ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:ff97610913643acc35ef33fa36ad75d615df2536abbb45609b80e86558b4610f'
+  image='ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:6f1f3d81ac63fde2e11572af68f12fbd6c22e75977cb90c345b31bbd3fedc367'
   netcat=/usr/bin/nc.openbsd
   netcat_verification=$(dpkg --verify netcat-openbsd)
   [[ "$(dpkg-query -W -f='${db:Status-Abbrev}|${Architecture}' netcat-openbsd)" == 'ii |amd64' &&

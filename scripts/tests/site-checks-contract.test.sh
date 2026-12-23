@@ -64,7 +64,7 @@ def validate_pages(pages):
     if image:
         expected.insert(1, 'Verify the preinstalled Pages tools')
         container = jobs.split('    container:\n', 1)[1].split('    defaults:', 1)[0]
-        assert container == ('      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:4c433b3d815e5c1b05f2cc2b2eb49394f883035b18d4b236e1ae6b8cf5e91c00\n'
+        assert container == ('      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:d1e01b8ae065e40fcd500ceca50fbb16689b0124a95b60e8176b9379de601bd6\n'
             '      credentials:\n        username: ${{ github.actor }}\n        password: ${{ github.token }}\n'
             '      options: --user 1001:1001 --init\n')
         assert '    defaults:\n      run:\n        shell: bash\n' in jobs
