@@ -240,3 +240,25 @@ it("removes the send action after rollback and preserves read-only inspection", 
   expect(view.getByRole("button", { name: "Look up account entry originals" })).toBeEnabled();
   expect(owner.createTask).not.toHaveBeenCalled();
 });
+
+it("binds first-goal consent to the displayed formal task and keeps execution disabled", async () => {
+ const approved = { state: "formal_goal_offer", formalTask: true, formalGoal: true, agentId: "agent", taskId: "task" };
+ const owner = { inspect: async () => approved, publishFirstGoal: vi.fn(async () => ({ state: "formal_goal_published", formalTask: true, agentId: "agent", taskId: "task" })) };
+ const createSession = vi.fn();
+ const view = render(() => <BrowserByokSurface {...ownerProps} config={{ servicePublicKey: "key" }} accountId="account"
+   ownerSigner={{ publicKey: "owner", sign: vi.fn() }} locale="en" createOwnerEntry={() => owner} createSession={createSession} />);
+ const input = await view.findByLabelText("Task goal");
+ const button = view.getByRole("button", { name: "Publish task goal" });
+ const consent = view.getByLabelText(/Keep the goal text/);
+ fireEvent.input(input, { target: { value: "矿".repeat(1400) } });
+ fireEvent.click(consent);
+ expect(button.disabled).toBe(true);
+ fireEvent.input(input, { target: { value: "Smelt iron" } });
+ expect(consent.checked).toBe(false);
+ fireEvent.click(consent);
+ fireEvent.click(button);
+ await waitFor(() => expect(owner.publishFirstGoal).toHaveBeenCalledWith({ approved, goal: "Smelt iron", consent: true }));
+ await waitFor(() => expect(view.container.textContent).toContain("Execution has not started"));
+ expect(view.queryByLabelText("Task goal")).toBeNull();
+ expect(createSession).not.toHaveBeenCalled();
+});

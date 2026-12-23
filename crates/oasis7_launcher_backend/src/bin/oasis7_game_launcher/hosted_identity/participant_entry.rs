@@ -47,6 +47,7 @@ mod tests;
 pub(super) struct ParticipantEntry {
     pub(super) trust: EntryTrust,
     pub(super) owner_control_enabled: bool,
+    formal_goal_enabled: bool,
     pub(super) executor_control_enabled: bool,
     pub(super) first_owner_generation: Option<u64>,
     formal_verifier: Option<qualification::Verifier>,
@@ -86,6 +87,16 @@ impl ParticipantEntry {
                 Ok("1") => true,
                 _ => return Err("owner control flag must be 0 or 1".into()),
             };
+        entry.formal_goal_enabled = match optional("OASIS7_HOSTED_FORMAL_GOAL_ENABLED")?.as_deref()
+        {
+            None | Some("0") => false,
+            Some("1") if entry.owner_control_enabled && entry.formal_verifier.is_some() => true,
+            _ => {
+                return Err(
+                    "formal goals require flag 0 or 1, owner control and a verifier".into(),
+                );
+            }
+        };
         entry.executor_control_enabled =
             match std::env::var("OASIS7_HOSTED_EXECUTOR_CONTROL_ENABLED").as_deref() {
                 Err(std::env::VarError::NotPresent) | Ok("0") => false,
@@ -112,6 +123,7 @@ impl ParticipantEntry {
         Ok(Self {
             trust,
             owner_control_enabled: false,
+            formal_goal_enabled: false,
             executor_control_enabled: false,
             first_owner_generation: None,
             formal_verifier: None,
@@ -507,6 +519,7 @@ impl IdentityService {
             "identity":{"service_id":self.config.namespace.identity_service_id,"environment_id":self.config.namespace.environment_id,"instance_epoch":self.config.rp.identity_instance_epoch.to_string()},
             "world":entry.map(|e|&e.trust.world),"world_service_public_key":entry.map(|e|&e.trust.service_public_key),
             "phase_capabilities":{"formal_participant_lookup":formal,"formal_owner_view":formal,
+                "formal_goal_publish":formal&&entry.is_some_and(|e|e.owner_control_enabled && e.formal_goal_enabled),
                 "formal_task_create":formal&&entry.is_some_and(|e|e.owner_control_enabled),
                 "formal_owner_lookup":formal&&entry.is_some_and(|e|e.owner_control_enabled),
                 "machine_registration":self.config.open_registration_machine_entry_parity(),

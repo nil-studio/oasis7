@@ -13,6 +13,15 @@ describe("browser canonical owner entry", () => {
    const body = options?.body ? JSON.parse(options.body) : null;
    if (url.endsWith("/entry-owner/control")) {
     sent.push({ body, access });
+    if (body.operation.kind === "formal_goal_prepare") {
+     if (changes.dropPrepare) throw new Error("lost response");
+     return reply({ world_response: { owner_proof: body.operation.request, goal_ref: "fixture-goal" } });
+    }
+    if (body.operation.kind === "formal_goal_publish") {
+     changes.publish = body.operation.request.signed_payload.payload.request;
+     if (changes.dropPublish) throw new Error("lost response");
+     return reply({ world_response: { formal_profile, outcome: { status: "received", durability: "volatile" } } });
+    }
     if (body.operation.kind === "formal_task_create") {
      if (changes.lost) throw new Error("lost reply");
      return reply({ world_response: { formal_profile, outcome: { status: "received", durability: "volatile" } } });
@@ -23,11 +32,20 @@ describe("browser canonical owner entry", () => {
    }
    const result = await (await f.fetchImpl(url, options)).json();
    if (url.endsWith("/entry/discovery")) Object.assign(result.phase_capabilities,
-    { formal_owner_view: true, formal_participant_lookup: true, formal_owner_lookup: true, formal_task_create: !changes.closed });
+    { formal_owner_view: true, formal_participant_lookup: true, formal_owner_lookup: true, formal_task_create: !changes.closed, formal_goal_publish: changes.goals === true });
    if (url.endsWith("/participant/authorize")) Object.assign(result,
     { participant_formal_anchor: publication.anchor, owner_lookup_publication: publication });
    if (url.endsWith("/participant/owner-view")) {
     access = body;
+    if (changes.emptyGoal) {
+     Object.assign(result.world_response.view.game_task_control, {
+      task_status: "suspended", executor_epoch: "0", latest_goal_revision: "0", active_goal_revision: "0", active_goal_reference: null,
+     });
+     if (changes.published) Object.assign(result.world_response.view.game_task_control, {
+      latest_goal_revision: "1", active_goal_revision: "1", active_goal_reference: { goal_ref: "fixture-goal",
+       publish_operation_id: changes.publishedId ?? changes.publish?.client_operation_id },
+     });
+    }
     if (!changes.visible) result.world_response.view.game_task_control = null;
     else result.world_response.view.game_task_control.created_operation_id = changes.createdBy ?? sent[0]?.body.operation.request.signed_payload.payload.request.client_operation_id;
    }
@@ -36,6 +54,91 @@ describe("browser canonical owner entry", () => {
   return { f, changes, sent, open: (options = {}) => f.create({ fetchImpl, ...options }),
    row: () => [...f.records.values()].find(r => r.taskRaw) };
  }
+ function formalGoal() {
+  const map = formalMap();
+  Object.assign(map.changes, { visible: true, emptyGoal: true, goals: true, createdBy: "task" });
+  const build = map.f.codec.build;
+  map.f.codec.build = (kind, input) => kind === "goal_publish"
+   ? JSON.stringify({ ...JSON.parse(build(kind, input)), goal_ref: "fixture-goal", goal_revision: "1" })
+   : build(kind, input);
+  return map;
+ }
+ it("keeps text private and reconciles only the same published goal after a lost reply and rollback", async () => {
+  const { changes, open, sent } = formalGoal();
+  changes.dropPublish = true;
+  const approved = await open().inspect();
+  expect(approved.state).toBe("formal_goal_offer");
+  const goal = "Private ore target";
+  await expect(open().publishFirstGoal({ approved, goal })).rejects.toMatchObject({ code: "owner_consent_required" });
+  await expect(open().publishFirstGoal({ approved, goal: "矿".repeat(1400), consent: true })).rejects.toMatchObject({ code: "owner_goal_invalid" });
+  expect(sent).toHaveLength(0);
+  expect(await open().publishFirstGoal({ approved, goal, consent: true })).toMatchObject({ state: "pending" });
+  expect(sent[0].body.operation.kind).toBe("formal_goal_prepare");
+  expect(sent[0].body.operation.request.request.content.goal_text).toBe(goal);
+  expect(sent[1].body.operation.kind).toBe("formal_goal_publish");
+  changes.goals = false; changes.closed = true; changes.terminal = true;
+  expect((await open().inspect()).state).toBe("pending");
+  changes.published = true;
+  expect((await open().inspect()).state).toBe("formal_goal_published");
+  expect(sent.slice(2).length).toBeGreaterThan(0);
+  for (const {body} of sent.slice(2)) {
+   expect(body.operation.kind).toBe("formal_lookup");
+   expect(body.operation.request.lookup.original).toEqual(sent[1].body.operation.request.signed_payload);
+  }
+  expect(JSON.stringify(sent.slice(1))).not.toContain(goal);
+  changes.publishedId = "unrelated";
+  await expect(open().inspect()).rejects.toMatchObject({ code: "owner_original_conflict" });
+ });
+ it("requires renewed consent for private preparation and never replaces a rejected publication", async () => {
+  const { changes, sent, open } = formalGoal();
+  changes.dropPrepare = true;
+  const approved = await open().inspect(), goal = "Retained order";
+  await expect(open().publishFirstGoal({ approved, goal, consent: true })).rejects.toBeDefined();
+  const resumed = await open().inspect();
+  expect(resumed.goal).toBe(goal);
+  expect(sent).toHaveLength(1);
+  await expect(open().publishFirstGoal({ approved: resumed, goal: "changed", consent: true })).rejects.toMatchObject({ code: "owner_original_scope_changed" });
+  changes.dropPrepare = false; changes.rejected = true;
+  expect((await open().publishFirstGoal({ approved: resumed, goal, consent: true })).state).toBe("formal_goal_rejected");
+  expect(sent[1].body.operation).toEqual(sent[0].body.operation);
+  expect((await open().inspect()).state).toBe("formal_goal_rejected");
+  expect(sent.map(x => x.body.operation.kind)).toEqual(["formal_goal_prepare","formal_goal_prepare","formal_goal_publish","formal_lookup"]);
+ });
+ it("does not send a retained formal goal when publication closes", async () => {
+  const { changes, sent, open, f } = formalGoal();
+  const storage = { ...f.storage, update: (key, mutate) => f.storage.update(key, record => {
+   const next = mutate(record);
+   if (next?.publishRawSendState === "may_have_sent") throw new Error("disk unavailable");
+   return next;
+  }) };
+  const approved = await open().inspect(), goal = "Original";
+  const held = await open({ storage }).publishFirstGoal({ approved, goal, consent: true });
+  expect(held).toMatchObject({ state: "unsent", continuation: "publishRaw", formalGoal: true });
+  changes.goals = false;
+  expect((await open().publishFirstGoal({ approved: held, goal, consent: true })).state).toBe("formal_goal_held");
+  expect(sent).toHaveLength(1);
+  changes.goals = true;
+  const row = [...f.records.values()].find(r => r.publishRaw);
+  const raw = row.publishRaw, wrong = JSON.parse(raw);
+  wrong.signed_payload.payload.request.goal_ref = "other";
+  row.publishRaw = JSON.stringify(wrong);
+  await expect(open().publishFirstGoal({ approved: held, goal, consent: true })).rejects.toMatchObject({ code: "owner_original_conflict" });
+  expect(sent).toHaveLength(1);
+  row.publishRaw = raw;
+  await open().publishFirstGoal({ approved: held, goal, consent: true });
+  expect(sent.filter(x => x.body.operation.kind === "formal_goal_publish")).toHaveLength(1);
+ });
+ it("refuses owner drift, goal capability removal and an already assigned goal", async () => {
+  const { f, changes, sent, open } = formalGoal();
+  const approved = await open().inspect(), cmd = { approved, goal: "Goal", consent: true };
+  f.changeOwnerEpoch();
+  await expect(open().publishFirstGoal(cmd)).rejects.toMatchObject({ code: "owner_original_scope_changed" });
+  changes.goals = false;
+  expect((await open().publishFirstGoal(cmd)).state).toBe("formal_task_readonly");
+  changes.goals = true; changes.emptyGoal = false;
+  expect((await open().publishFirstGoal(cmd)).state).toBe("formal_task_readonly");
+  expect(sent).toHaveLength(0);
+ });
  it.each([true, false])("submits only a confirmed formal task and reconciles the exact original across reloads (lost: %s)", async lost => {
   const { changes, sent, open, row } = formalMap();
   changes.lost = lost;
