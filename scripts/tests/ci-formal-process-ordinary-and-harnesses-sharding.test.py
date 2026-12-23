@@ -1,3 +1,4 @@
+import unittest.mock
 #!/usr/bin/env python3
 """Full-fast batching and ordinary candidate sharding/slow-tail regressions split from ci-formal-process-ordinary-and-harnesses.test.py (#10247)."""
 import copy
@@ -244,17 +245,24 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
             self.assertEqual(omitted_serial['CARGO_BUILD_JOBS'], '1')
 
             cand_env = {**ws_env, 'GITHUB_JOB': 'oasis7-test-build-candidate'}
-            cand_bounded, policy = artifacts.ordinary_runtime_compiler_environment(
-                cand_env, stack, args=['test', '-p', rt_pkg, '--tests', '--no-run'])
-            self.assertEqual(policy, 'bounded_candidate_runtime_libtest')
-            self.assertEqual(cand_bounded['CARGO_BUILD_JOBS'], '2')
-            self.assertNotIn('RUSTC_WRAPPER', cand_bounded)
+            with unittest.mock.patch.object(artifacts, '_candidate_runtime_parallel_memory_available', return_value=False):
+                cand_16g, policy = artifacts.ordinary_runtime_compiler_environment(
+                    cand_env, stack, args=['test', '-p', rt_pkg, '--tests', '--no-run'])
+                self.assertEqual(policy, 'serial_candidate_runtime_libtest')
+                self.assertEqual(cand_16g['CARGO_BUILD_JOBS'], '1')
 
-            cand_capped, policy = artifacts.ordinary_runtime_compiler_environment(
-                {**cand_env, 'CARGO_BUILD_JOBS': '1'}, stack,
-                args=['test', '-p', rt_pkg, '--tests', '--no-run'])
-            self.assertEqual(policy, 'serial_candidate_runtime_libtest')
-            self.assertEqual(cand_capped['CARGO_BUILD_JOBS'], '1')
+            with unittest.mock.patch.object(artifacts, '_candidate_runtime_parallel_memory_available', return_value=True):
+                cand_bounded, policy = artifacts.ordinary_runtime_compiler_environment(
+                    cand_env, stack, args=['test', '-p', rt_pkg, '--tests', '--no-run'])
+                self.assertEqual(policy, 'bounded_candidate_runtime_libtest')
+                self.assertEqual(cand_bounded['CARGO_BUILD_JOBS'], '2')
+                self.assertNotIn('RUSTC_WRAPPER', cand_bounded)
+
+                cand_capped, policy = artifacts.ordinary_runtime_compiler_environment(
+                    {**cand_env, 'CARGO_BUILD_JOBS': '1'}, stack,
+                    args=['test', '-p', rt_pkg, '--tests', '--no-run'])
+                self.assertEqual(policy, 'serial_candidate_runtime_libtest')
+                self.assertEqual(cand_capped['CARGO_BUILD_JOBS'], '1')
 
             cand_multi, policy = artifacts.ordinary_runtime_compiler_environment(
                 cand_env, stack,
