@@ -213,3 +213,89 @@ fn readiness_invariants_and_json_cbor_roundtrip_are_deterministic() {
     let from_cbor: PreFlightIntentEchoV1 = serde_cbor::from_slice(&cbor).expect("deserialize CBOR");
     assert_eq!(from_cbor, echo_a);
 }
+
+#[test]
+fn token_aware_english_goal_matching_avoids_substring_false_positives() {
+    let power =
+        detect_fine_grain_action_translation("walk to the power plant to restore electricity")
+            .expect("should translate walk to power plant");
+    assert_eq!(power.supported_agency_class, "build_power_plant");
+
+    let explore =
+        detect_fine_grain_action_translation("walk to the waypoint to explore power plant")
+            .expect("should not match ore inside explore");
+    assert_eq!(explore.supported_agency_class, "build_power_plant");
+
+    let chinese_slag = detect_fine_grain_action_translation("走到坐标(5,5)清理炉渣")
+        .expect("should translate zh-CN slag cleanup");
+    assert_eq!(chinese_slag.supported_agency_class, "clear_byproduct");
+}
+
+#[test]
+fn stop_condition_summary_and_line_2_reflect_kind_units() {
+    let state = sample_state_with_owner("agent-1", "player-a", 100);
+    let cases = [
+        (
+            StandingPolicyStopConditionV1 {
+                kind: StandingPolicyStopKindV1::CumulativeOutputUnits,
+                cap: 20,
+                target_material_kind: Some("iron_ingot".into()),
+            },
+            "封顶 20 单位 iron_ingot",
+            "Cap 20 iron_ingot units",
+        ),
+        (
+            StandingPolicyStopConditionV1 {
+                kind: StandingPolicyStopKindV1::CumulativeOutputUnits,
+                cap: 15,
+                target_material_kind: None,
+            },
+            "累计产出 15 单位",
+            "Cap 15 output units",
+        ),
+        (
+            StandingPolicyStopConditionV1 {
+                kind: StandingPolicyStopKindV1::CompletedCycles,
+                cap: 6,
+                target_material_kind: Some("iron_ingot".into()),
+            },
+            "封顶 6 批次周期（目标 iron_ingot）",
+            "Cap 6 cycles (scope: iron_ingot)",
+        ),
+        (
+            StandingPolicyStopConditionV1 {
+                kind: StandingPolicyStopKindV1::CompletedCycles,
+                cap: 4,
+                target_material_kind: None,
+            },
+            "封顶 4 批次周期",
+            "Cap 4 cycles",
+        ),
+    ];
+
+    for (stop, expected_zh, expected_en) in cases {
+        let echo = derive_preflight_intent_echo(&PreFlightIntentEchoInputV1 {
+            state: &state,
+            evaluated_at_world_revision: 12,
+            authoritative_live_owner_id: None,
+            caller_owner_id: Some("player-a"),
+            controlled_agent_id: Some("agent-1"),
+            raw_goal_text: Some("smelt iron ingots"),
+            target_action_hint: None,
+            base_guardrails: sample_base_guardrails(),
+            risk_posture: RiskPosturePresetV1::Balanced,
+            stop_condition: Some(&stop),
+            delegation_authorization: None,
+        });
+
+        let summary = echo
+            .guardrail_ceiling
+            .stop_condition_summary
+            .as_ref()
+            .expect("stop_condition_summary present");
+        assert_eq!(summary.zh_cn, expected_zh);
+        assert_eq!(summary.en_us, expected_en);
+        assert!(echo.guardrail_ceiling_line.zh_cn.contains(expected_zh));
+        assert!(echo.guardrail_ceiling_line.en_us.contains(expected_en));
+    }
+}

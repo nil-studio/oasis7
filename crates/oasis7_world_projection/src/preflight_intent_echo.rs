@@ -5,7 +5,9 @@
 //! metadata without mutating `WorldState`, appending journal entries, or reserving grants.
 
 use crate::dilemma_inbox::resolve_live_owner_id;
-use oasis7_agent_api::standing_policy::{PolicyHardGuardrails, StandingPolicyStopConditionV1};
+use oasis7_agent_api::standing_policy::{
+    PolicyHardGuardrails, StandingPolicyStopConditionV1, StandingPolicyStopKindV1,
+};
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1;
 use oasis7_world_state::WorldState;
@@ -304,33 +306,51 @@ pub fn detect_fine_grain_action_translation(
     })
 }
 
+fn contains_ascii_term(lower: &str, term: &str) -> bool {
+    let bytes = lower.as_bytes();
+    let tlen = term.len();
+    let mut start = 0;
+    while let Some(rel) = lower[start..].find(term) {
+        let pos = start + rel;
+        let end = pos + tlen;
+        let before_ok = pos == 0 || !bytes[pos - 1].is_ascii_alphanumeric();
+        let after_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if before_ok && after_ok {
+            return true;
+        }
+        start = pos + 1;
+    }
+    false
+}
+
 fn infer_supported_agency_class(text: &str, lower: &str) -> &'static str {
     if text.contains("铁锭")
         || text.contains("冶炼")
-        || lower.contains("iron_ingot")
-        || lower.contains("iron ingot")
-        || lower.contains("smelt")
-        || lower.contains("refine")
+        || contains_ascii_term(lower, "iron_ingot")
+        || contains_ascii_term(lower, "iron ingot")
+        || contains_ascii_term(lower, "smelt")
+        || contains_ascii_term(lower, "refine")
     {
         "refine_iron_ingot"
     } else if text.contains("铁矿")
         || text.contains("采矿")
         || text.contains("挖矿")
-        || lower.contains("ore")
-        || lower.contains("mine")
+        || contains_ascii_term(lower, "ore")
+        || contains_ascii_term(lower, "mine")
     {
         "mine_ore"
     } else if text.contains("电厂")
         || text.contains("发电")
-        || lower.contains("power_plant")
-        || lower.contains("power plant")
-        || lower.contains("electricity")
+        || contains_ascii_term(lower, "power_plant")
+        || contains_ascii_term(lower, "power plant")
+        || contains_ascii_term(lower, "electricity")
     {
         "build_power_plant"
     } else if text.contains("矿渣")
+        || text.contains("炉渣")
         || text.contains("副产")
-        || lower.contains("slag")
-        || lower.contains("byproduct")
+        || contains_ascii_term(lower, "slag")
+        || contains_ascii_term(lower, "byproduct")
     {
         "clear_byproduct"
     } else {
@@ -374,13 +394,7 @@ pub fn derive_preflight_intent_echo(
         .raw_goal_text
         .and_then(detect_fine_grain_action_translation);
 
-    let stop_condition_summary = input.stop_condition.map(|sc| {
-        let target = sc.target_material_kind.as_deref().unwrap_or("cycles");
-        LocalizedEchoTextV1::new(
-            format!("封顶 {} ({})", sc.cap, target),
-            format!("Cap {} ({})", sc.cap, target),
-        )
-    });
+    let stop_condition_summary = input.stop_condition.map(format_stop_condition_summary);
 
     let guardrail_ceiling = HardGuardrailCeilingEchoV1 {
         electricity_floor: resolved_guardrails.electricity_floor,
@@ -452,6 +466,34 @@ fn build_primary_goal_line(
     LocalizedEchoTextV1::new(format!("目标：{goal}"), format!("Goal: {goal}"))
 }
 
+fn format_stop_condition_summary(sc: &StandingPolicyStopConditionV1) -> LocalizedEchoTextV1 {
+    let mat = sc
+        .target_material_kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    match (sc.kind, mat) {
+        (StandingPolicyStopKindV1::CumulativeOutputUnits, Some(material)) => {
+            LocalizedEchoTextV1::new(
+                format!("封顶 {} 单位 {}", sc.cap, material),
+                format!("Cap {} {} units", sc.cap, material),
+            )
+        }
+        (StandingPolicyStopKindV1::CumulativeOutputUnits, None) => LocalizedEchoTextV1::new(
+            format!("累计产出 {} 单位", sc.cap),
+            format!("Cap {} output units", sc.cap),
+        ),
+        (StandingPolicyStopKindV1::CompletedCycles, Some(material)) => LocalizedEchoTextV1::new(
+            format!("封顶 {} 批次周期（目标 {}）", sc.cap, material),
+            format!("Cap {} cycles (scope: {})", sc.cap, material),
+        ),
+        (StandingPolicyStopKindV1::CompletedCycles, None) => LocalizedEchoTextV1::new(
+            format!("封顶 {} 批次周期", sc.cap),
+            format!("Cap {} cycles", sc.cap),
+        ),
+    }
+}
+
 fn build_guardrail_ceiling_line(ceiling: &HardGuardrailCeilingEchoV1) -> LocalizedEchoTextV1 {
     let grant_zh = match (
         ceiling.grant_remaining_units,
@@ -467,14 +509,22 @@ fn build_guardrail_ceiling_line(ceiling: &HardGuardrailCeilingEchoV1) -> Localiz
         (Some(rem), Some(until)) => format!(", grant remaining {rem} (until tick {until})"),
         _ => String::new(),
     };
-    let cap_zh = ceiling
-        .stop_condition_cap
-        .map(|cap| format!("，止盈封顶 {cap}"))
-        .unwrap_or_default();
-    let cap_en = ceiling
-        .stop_condition_cap
-        .map(|cap| format!(", stop cap {cap}"))
-        .unwrap_or_default();
+    let cap_zh = if let Some(summary) = &ceiling.stop_condition_summary {
+        format!("，{}", summary.zh_cn)
+    } else {
+        ceiling
+            .stop_condition_cap
+            .map(|cap| format!("，止盈封顶 {cap}"))
+            .unwrap_or_default()
+    };
+    let cap_en = if let Some(summary) = &ceiling.stop_condition_summary {
+        format!(", {}", summary.en_us)
+    } else {
+        ceiling
+            .stop_condition_cap
+            .map(|cap| format!(", stop cap {cap}"))
+            .unwrap_or_default()
+    };
 
     LocalizedEchoTextV1::new(
         format!(
