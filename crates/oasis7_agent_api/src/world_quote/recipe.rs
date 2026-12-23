@@ -166,7 +166,7 @@ impl NativeBuiltinRecipeQuote {
         agent: &str,
         factory: &str,
         recipe: &str,
-        plan: oasis7_wasm_abi::RecipeExecutionPlan,
+        plan: crate::RecipeExecutionPlan,
         work: &mut impl FnMut(u64, usize, usize) -> Result<(), E>,
     ) -> Result<Result<(), String>, E> {
         let mut heap = agent

@@ -1,7 +1,7 @@
 use super::{GameplayActionRequest, build_runtime_action_from_gameplay_request};
 use crate::runtime::{Action as RuntimeAction, IndustryStage, MaterialLedgerId, WorldState};
+use oasis7_agent_api::MaterialStack;
 use oasis7_agent_api::world_action::*;
-use oasis7_wasm_abi::MaterialStack;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn schedule_recipe_disabled_reason(
@@ -357,7 +357,7 @@ fn material_balance(materials: &BTreeMap<String, i64>, kind: &str) -> i64 {
 
 fn factory_profile_mismatch_reason(
     profile: &crate::runtime::FactoryProfileV1,
-    spec: &oasis7_wasm_abi::FactoryModuleSpec,
+    spec: &oasis7_agent_api::FactoryModuleSpec,
 ) -> Option<String> {
     if profile.factory_id != spec.factory_id {
         return Some(format!(

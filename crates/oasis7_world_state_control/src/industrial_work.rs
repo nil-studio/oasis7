@@ -522,7 +522,7 @@ mod tests {
             slots: std::collections::BTreeMap::from([(
                 "input".into(),
                 IndustrialInputSlotV1 {
-                    material_profile: oasis7_wasm_abi::SubstitutionProfileRefV1 {
+                    material_profile: oasis7_agent_api::SubstitutionProfileRefV1 {
                         id: "material".into(),
                         version: "1".into(),
                         digest: "d".repeat(64),
