@@ -51,7 +51,11 @@ fn configure_viewer(
         command.env_remove("OASIS7_HOSTED_IDENTITY_SESSION_KEY");
         command.env_remove("OASIS7_HOSTED_IDENTITY_EMAIL_KEY");
         command.env_remove("OASIS7_HOSTED_LOGIN_SMTP_PASSWORD");
-        if oasis7_client_api::viewer_auth::hosted_identity_v2_enabled() {
+        if super::hosted_identity::identity_v2_effectively_enabled_in_env().unwrap_or(true) {
+            command.env(
+                oasis7_client_api::viewer_auth::HOSTED_IDENTITY_V2_ENABLED_ENV,
+                "1",
+            );
             if let Ok(private) = std::env::var("OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY")
                 && let Ok(public) =
                     oasis7_client_api::viewer_auth::derive_hosted_registration_issuer_public_key(

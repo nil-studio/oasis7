@@ -1,45 +1,79 @@
 use super::model::{IdentityNamespace, RpConfig};
 use std::{env, path::PathBuf, time::Duration};
 
-/// Refuse retired imports before the identity service can open its destination.
-pub(super) fn reject_legacy_import_settings() -> Result<(), String> {
-    for key in [
-        "OASIS7_HOSTED_IDENTITY_LEGACY_SNAPSHOT",
-        "OASIS7_HOSTED_IDENTITY_LEGACY_WRITERS_FENCED",
-    ] {
-        if env::var_os(key).is_some() {
-            return Err(format!(
-                "{key} is unsupported because legacy account import was removed"
-            ));
-        }
-    }
-    Ok(())
+const IDENTITY_V2_NON_SQLITE_KEYS: &[&str] = &[
+    "OASIS7_HOSTED_IDENTITY_SERVICE_ID",
+    "OASIS7_HOSTED_IDENTITY_ENVIRONMENT",
+    "OASIS7_HOSTED_WEBAUTHN_RP_ID",
+    "OASIS7_HOSTED_WEBAUTHN_ORIGINS",
+    "OASIS7_HOSTED_IDENTITY_SESSION_KEY",
+    "OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH",
+    "OASIS7_HOSTED_WORLD_IDENTITY_SCOPE",
+    "OASIS7_HOSTED_IDENTITY_TABLE_V2",
+    "OASIS7_HOSTED_ACCOUNT_STORE_BACKEND",
+    "OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY",
+];
+
+fn has_any_non_sqlite_identity_v2_env() -> bool {
+    IDENTITY_V2_NON_SQLITE_KEYS.iter().any(|key| {
+        env::var_os(key).is_some_and(|val| {
+            val.to_str()
+                .map(|text| !text.trim().is_empty())
+                .unwrap_or(true)
+        })
+    })
 }
 
-pub(super) fn reject_legacy_account_file() -> Result<(), String> {
-    const KEY: &str = "OASIS7_HOSTED_ACCOUNT_STORE_PATH";
-    let configured = match env::var(KEY) {
-        Ok(value) => Some(value),
-        Err(env::VarError::NotPresent) => None,
-        Err(env::VarError::NotUnicode(_)) => return Err(format!("{KEY} is not valid Unicode")),
-    };
-    let (path, source) = match configured
-        .as_deref()
-        .map(str::trim)
-        .filter(|path| !path.is_empty())
-    {
-        Some(path) => (PathBuf::from(path), KEY),
-        None => {
-            const DEFAULT_FILE: &str = ".oasis7-hosted-account-store.json";
-            (PathBuf::from(DEFAULT_FILE), DEFAULT_FILE)
+/// Authoritative activation decision shared by `IdentityConfig::from_env` and child runtime env propagation.
+/// Identity v2 activates when `OASIS7_HOSTED_IDENTITY_V2_ENABLED=1`, or by default when the flag is omitted
+/// and Identity v2 settings are present. Explicit disablement (`0`/`false`/empty) or an unconfigured
+/// environment still enforces the existing v2 storage rollback boundary before returning `Ok(false)`.
+pub(crate) fn identity_v2_effectively_enabled_in_env() -> Result<bool, String> {
+    const FLAG: &str = oasis7_client_api::viewer_auth::HOSTED_IDENTITY_V2_ENABLED_ENV;
+    match env::var(FLAG) {
+        Ok(raw) => match raw.as_str() {
+            "1" => Ok(true),
+            "0" | "false" | "" => {
+                verify_disabled_storage_rollback_boundary()?;
+                Ok(false)
+            }
+            _ => Err(format!(
+                "invalid identity v2 flag: {FLAG} must be exactly 1, 0, false, or empty"
+            )),
+        },
+        Err(env::VarError::NotPresent) => {
+            if has_any_non_sqlite_identity_v2_env() {
+                Ok(true)
+            } else {
+                verify_disabled_storage_rollback_boundary()?;
+                Ok(false)
+            }
         }
-    };
-    match std::fs::symlink_metadata(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        _ => Err(format!(
-            "identity v2 cannot start with existing or inaccessible legacy account data at {source}"
+        Err(env::VarError::NotUnicode(_)) => Err(format!(
+            "invalid identity v2 flag: {FLAG} must be valid Unicode"
         )),
     }
+}
+
+fn verify_disabled_storage_rollback_boundary() -> Result<(), String> {
+    const ROLLBACK_BOUNDARY: &str = "identity v2 storage prevents legacy startup; keep identity v2 enabled and close registration instead";
+    if let Some(path) =
+        env::var_os("OASIS7_HOSTED_IDENTITY_SQLITE_PATH").filter(|path| !path.is_empty())
+    {
+        match PathBuf::from(path).try_exists() {
+            Ok(false) => {}
+            Ok(true) | Err(_) => return Err(ROLLBACK_BOUNDARY.into()),
+        }
+    }
+    if env::var_os("OASIS7_HOSTED_IDENTITY_TABLE_V2").is_some_and(|table| {
+        table
+            .to_str()
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(true)
+    }) {
+        return Err(ROLLBACK_BOUNDARY.into());
+    }
+    Ok(())
 }
 
 pub(super) fn runtime_control_timeout() -> Result<Duration, String> {
@@ -74,28 +108,9 @@ pub(crate) struct IdentityConfig {
 
 impl IdentityConfig {
     pub fn from_env() -> Result<Option<Self>, String> {
-        reject_legacy_import_settings()?;
-        if !oasis7_client_api::viewer_auth::hosted_identity_v2_enabled_checked()? {
-            const ROLLBACK_BOUNDARY: &str = "identity v2 storage prevents legacy startup; keep identity v2 enabled and close registration instead";
-            if let Some(path) =
-                env::var_os("OASIS7_HOSTED_IDENTITY_SQLITE_PATH").filter(|path| !path.is_empty())
-            {
-                match PathBuf::from(path).try_exists() {
-                    Ok(false) => {}
-                    Ok(true) | Err(_) => return Err(ROLLBACK_BOUNDARY.into()),
-                }
-            }
-            if env::var_os("OASIS7_HOSTED_IDENTITY_TABLE_V2").is_some_and(|table| {
-                table
-                    .to_str()
-                    .map(|value| !value.trim().is_empty())
-                    .unwrap_or(true)
-            }) {
-                return Err(ROLLBACK_BOUNDARY.into());
-            }
+        if !identity_v2_effectively_enabled_in_env()? {
             return Ok(None);
         }
-        reject_legacy_account_file()?;
         runtime_control_timeout()?;
         fn required(key: &str) -> Result<String, String> {
             env::var(key)
@@ -121,9 +136,6 @@ impl IdentityConfig {
             }),
             _ => return Err("unsupported identity store backend".into()),
         };
-        if env::var("OASIS7_HOSTED_NATIVE_KEY_ENABLED").ok().as_deref() == Some("1") {
-            return Err("native identity keys are not enabled in P0".into());
-        }
         let rp_id = required("OASIS7_HOSTED_WEBAUTHN_RP_ID")?;
         let allowed_origins: Vec<String> = required("OASIS7_HOSTED_WEBAUTHN_ORIGINS")?
             .split(',')

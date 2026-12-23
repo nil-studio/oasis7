@@ -676,9 +676,6 @@ fn run_adapter_child(mode: &str, world_id: &str, first: Option<FirstWorld>) {
             "OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY",
             hex::encode([7; 32]),
         )
-        .env_remove("OASIS7_HOSTED_IDENTITY_LEGACY_SNAPSHOT")
-        .env_remove("OASIS7_HOSTED_IDENTITY_LEGACY_WRITERS_FENCED")
-        .env_remove("OASIS7_HOSTED_ACCOUNT_STORE_PATH")
         .env_remove("OASIS7_HOSTED_EMAIL_ENABLED")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

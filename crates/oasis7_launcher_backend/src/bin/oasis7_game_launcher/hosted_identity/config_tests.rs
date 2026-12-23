@@ -84,9 +84,33 @@ fn disabled_v2_rejects_existing_sqlite_for_absent_and_off_flags() {
 
 #[test]
 fn disabled_v2_rejects_configured_table_without_backend_or_credentials() {
-    for flag in [None, Some("0")] {
+    if std::env::var("OASIS7_CONFIG_PROBE_DEFAULT_TABLE").is_ok() {
+        let error = IdentityConfig::from_env()
+            .err()
+            .expect("partial default v2 table config must fail closed");
+        assert!(error.contains("is required for identity v2"), "{error}");
+        return;
+    }
+    for flag in [Some("0"), Some("false"), Some("")] {
         probe(flag, None, Some("identity_v2"), true);
     }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .env_clear()
+        .args([
+            "--exact",
+            "hosted_identity::config::config_tests::disabled_v2_rejects_configured_table_without_backend_or_credentials",
+            "--nocapture",
+        ])
+        .env("OASIS7_CONFIG_PROBE_DEFAULT_TABLE", "1")
+        .env("OASIS7_HOSTED_IDENTITY_TABLE_V2", "identity_v2")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]
@@ -225,64 +249,42 @@ fn identity_v2_invalid_flag_probe() {
 }
 
 #[test]
-fn legacy_import_configuration_and_data_fail_before_identity_startup() {
-    if let Ok(expected) = std::env::var("OASIS7_CONFIG_PROBE_EXPECT_KEY") {
-        let error = IdentityConfig::from_env()
-            .err()
-            .expect("legacy import settings or data must reject startup");
-        assert!(error.contains(&expected), "{error}");
+fn identity_v2_starts_by_default_without_explicit_v2_enabled_flag_and_ignores_retired_fences() {
+    if std::env::var("OASIS7_CONFIG_PROBE_DEFAULT_V2").is_ok() {
+        let config = IdentityConfig::from_env()
+            .expect("default v2 config should parse")
+            .expect("default v2 config should activate when v2 settings are present");
+        assert_eq!(config.namespace.identity_service_id, "config-test");
+        assert_eq!(config.namespace.environment_id, "test");
         return;
     }
     let root = TestDirectory::new();
-    let legacy = root.path().join("legacy.json");
-    let default_legacy = root.path().join(".oasis7-hosted-account-store.json");
     let db = root.path().join("identity.sqlite");
-    let original = br#"{"accounts_by_id":{}}"#;
-    std::fs::write(&legacy, original).unwrap();
-
-    let snapshot = "OASIS7_HOSTED_IDENTITY_LEGACY_SNAPSHOT";
-    let fenced = "OASIS7_HOSTED_IDENTITY_LEGACY_WRITERS_FENCED";
-    let account_path = "OASIS7_HOSTED_ACCOUNT_STORE_PATH";
-    for (enabled, key, value) in [
-        ("0", snapshot, legacy.as_os_str()),
-        ("1", snapshot, legacy.as_os_str()),
-        ("0", fenced, "0".as_ref()),
-        ("1", fenced, "".as_ref()),
-        ("1", account_path, legacy.as_os_str()),
-        ("1", "", "".as_ref()),
-    ] {
-        let mut command = Command::new(std::env::current_exe().unwrap());
-        command
-            .env_clear()
-            .current_dir(root.path())
-            .args([
-                "--exact",
-                "hosted_identity::config::config_tests::legacy_import_configuration_and_data_fail_before_identity_startup",
-                "--nocapture",
-            ])
-            .env("OASIS7_HOSTED_IDENTITY_V2_ENABLED", enabled)
-            .env("OASIS7_HOSTED_IDENTITY_SQLITE_PATH", &db);
-        if key.is_empty() {
-            std::fs::write(&default_legacy, original).unwrap();
-            command.env(
-                "OASIS7_CONFIG_PROBE_EXPECT_KEY",
-                default_legacy.file_name().unwrap(),
-            );
-        } else {
-            command
-                .env(key, value)
-                .env("OASIS7_CONFIG_PROBE_EXPECT_KEY", key);
-        }
-        let output = command.output().unwrap();
-        assert!(
-            output.status.success(),
-            "legacy config probe failed: {}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
-        assert_eq!(std::fs::read(&legacy).unwrap(), original);
-        assert!(!db.exists());
-    }
-    assert_eq!(std::fs::read(default_legacy).unwrap(), original);
+    std::fs::write(root.path().join(".oasis7-hosted-account-store.json"), b"{}").unwrap();
+    let output = Command::new(std::env::current_exe().unwrap())
+        .env_clear()
+        .current_dir(root.path())
+        .args([
+            "--exact",
+            "hosted_identity::config::config_tests::identity_v2_starts_by_default_without_explicit_v2_enabled_flag_and_ignores_retired_fences",
+            "--nocapture",
+        ])
+        .env("OASIS7_CONFIG_PROBE_DEFAULT_V2", "1")
+        .env("OASIS7_HOSTED_IDENTITY_SQLITE_PATH", &db)
+        .env("OASIS7_HOSTED_WEBAUTHN_RP_ID", "localhost")
+        .env("OASIS7_HOSTED_WEBAUTHN_ORIGINS", "https://localhost")
+        .env("OASIS7_HOSTED_IDENTITY_SESSION_KEY", "00".repeat(32))
+        .env("OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH", "1")
+        .env("OASIS7_HOSTED_IDENTITY_SERVICE_ID", "config-test")
+        .env("OASIS7_HOSTED_IDENTITY_ENVIRONMENT", "test")
+        .env("OASIS7_HOSTED_WORLD_IDENTITY_SCOPE", "fixture-world")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "default v2 probe failed: {}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
 }
