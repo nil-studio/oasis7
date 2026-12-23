@@ -1,5 +1,4 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import "./viewer_device_control_panel.css";
 
 const format = rows => rows?.map(row => String(row.kind) + " × " + String(row.amount)).join(", ") || "—";
 
