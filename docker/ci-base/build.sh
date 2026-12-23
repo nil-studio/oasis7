@@ -330,6 +330,14 @@ if [[ "$target" == codeql-rust ]]; then
       printf "fn main() {}\n" > "$scratch/probe.rs"
       rustc --crate-name probe "$scratch/probe.rs" -o "$scratch/probe"
       "$scratch/probe"
+      # Exercise the CMake entry point required by aws-lc-fips-sys offline.
+      cmake --version
+      mkdir "$scratch/cmake-probe"
+      printf "cmake_minimum_required(VERSION 3.16)\nproject(native_probe C)\nadd_executable(native_probe probe.c)\n" >"$scratch/cmake-probe/CMakeLists.txt"
+      printf "int main(void) { return 0; }\n" >"$scratch/cmake-probe/probe.c"
+      cmake -S "$scratch/cmake-probe" -B "$scratch/cmake-build"
+      cmake --build "$scratch/cmake-build"
+      "$scratch/cmake-build/native_probe"
       PYTHONPATH=/codeql-check python3 -B - <<PY
 import importlib.util
 import subprocess
