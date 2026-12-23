@@ -26,4 +26,5 @@ pub(super) fn hash(hasher: &mut DefaultHasher, state: &RenderState, text: bool) 
             }
         }
     }
+    settled_landmark_stamps::hash(hasher, state, text);
 }

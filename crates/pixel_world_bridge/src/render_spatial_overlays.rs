@@ -165,6 +165,48 @@ pub(super) fn reconcile(
             }
         }
     }
+    for stamp in &state.settled_landmark_stamps {
+        let Some((x, y)) = to_canvas_point(&stamp.pos, bounds, width, height, &runtime.camera)
+        else {
+            continue;
+        };
+        if x < -24.0 || y < -24.0 || x > width + 24.0 || y > height + 24.0 {
+            continue;
+        }
+        for (idx, spec) in crate::settled_landmark_stamps::glyph_specs_for_bits(stamp.stamp_bits)
+            .into_iter()
+            .enumerate()
+        {
+            let part = 16u8.saturating_add(idx as u8);
+            let key = ("settled_landmark_stamp", stamp.id.clone(), part);
+            active.insert(key.clone());
+            let marker = SpatialOverlayVisual {
+                kind: "settled_landmark_stamp",
+                id: stamp.id.clone(),
+                part,
+            };
+            let offset_x = if idx % 2 == 0 { -12.0 } else { 12.0 };
+            let offset_y = if idx < 2 { -12.0 } else { 12.0 };
+            let mut transform = Transform::from_translation(to_bevy_translation(
+                x + offset_x,
+                y + offset_y,
+                width,
+                height,
+                2.95 + (idx as f32) * 0.01,
+            ));
+            transform.rotation = Quat::from_rotation_z(spec.rotation_rad);
+            let sprite = sprite_for_rect(
+                Color::srgb_u8(spec.color[0], spec.color[1], spec.color[2]),
+                spec.width,
+                spec.height,
+            );
+            let entity = old
+                .get(&key)
+                .copied()
+                .unwrap_or_else(|| commands.spawn_empty().id());
+            commands.entity(entity).insert((marker, sprite, transform));
+        }
+    }
     for (key, entity) in old {
         if !active.contains(&key) {
             commands.entity(entity).despawn();

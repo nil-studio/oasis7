@@ -1168,6 +1168,11 @@ pub(crate) fn build_render_state(input: &Value) -> Value {
         "world_events": world_events,
         "spatial_crises": spatial_crises,
         "site_beacons": site_beacons,
+        "settled_landmark_stamps": input
+            .get("settled_landmark_stamps")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
         "visual_hotspots": visual_hotspots,
         "receipt_target": receipt_target,
         "recommended_target": recommended_target,
