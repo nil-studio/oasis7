@@ -38,6 +38,15 @@
         "elapsed_ms": 5
       },
       {
+        "package": "oasis7_chain_node_ops",
+        "target_kind": "lib",
+        "target_name": "oasis7_chain_node_ops",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 8000
+      },
+      {
         "package": "oasis7_chain_runtime",
         "target_kind": "bin",
         "target_name": "oasis7_chain_runtime",

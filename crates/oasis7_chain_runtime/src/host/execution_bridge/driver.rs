@@ -27,6 +27,7 @@ use super::checkpoint::{
 use super::driver_observability::{
     CommitObservation, SimulatorMirrorCommitObservation, emit_commit_observation,
 };
+#[cfg(any(not(test), feature = "test_tier_required", feature = "test_tier_full"))]
 pub(crate) use super::driver_persistence::load_execution_world;
 pub(crate) use super::driver_persistence::{
     execution_world_persistence_files_missing, load_execution_bridge_state,
