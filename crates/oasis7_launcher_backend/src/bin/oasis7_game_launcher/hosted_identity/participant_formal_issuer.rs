@@ -91,7 +91,7 @@ impl PolicyRead {
         &self,
         entry: &ParticipantEntry,
         q: ParticipantBindingRequestV1,
-    ) -> Result<ParticipantBindingStateV1, StoreError> {
+    ) -> Result<ParticipantBindingResponseV1, StoreError> {
         let read = self.formal.as_ref().ok_or_else(unavailable)?;
         let request =
             FormalParticipantRequestV1::binding(read.signed_read(entry)?, q, &entry.issuer_key)
@@ -105,7 +105,7 @@ impl PolicyRead {
             return Err(unavailable());
         };
         v.validate(original).map_err(|_| unavailable())?;
-        Ok(v.state)
+        Ok(v)
     }
 
     pub(super) fn slot(

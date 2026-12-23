@@ -376,3 +376,74 @@ fn grant_preflight_and_consume_agree_after_device_change_and_restore() {
     }
     assert_eq!(serde_cbor::to_vec(&row).unwrap(), bytes);
 }
+
+#[test]
+fn current_device_read_follows_the_committed_generation_and_remaining_budget() {
+    let mut row = new_row(ApprovalV1::AuthenticatedDevice);
+    assert!(row.current_production(5).is_none());
+    row.record(handover("first", 0, 2), 5).unwrap();
+    assert_eq!(row.current_production(5).unwrap().device, [2; 32]);
+    row.record(consume("batch", 1, 2, 2), 6).unwrap();
+    row.record(handover("second", 1, 3), 7).unwrap();
+    let bytes = serde_cbor::to_vec(&row).unwrap();
+    let restored: ParticipantControlV1 = serde_cbor::from_slice(&bytes).unwrap();
+    assert_eq!(restored.generation(), 2);
+    assert_eq!(restored.handover_offer(12).unwrap().remaining_batches, 1);
+    assert!(restored.handover_offer(13).is_none());
+    assert!(restored.current_production(6).is_none());
+    assert_eq!(
+        restored.current_production(12),
+        Some(CurrentProduction {
+            device: [3; 32],
+            grant_id: "grant",
+            task_id: "smelt",
+            remaining_batches: 1,
+            valid_until: 12,
+        })
+    );
+    assert!(restored.current_production(13).is_none());
+    assert_eq!(serde_cbor::to_vec(&restored).unwrap(), bytes);
+    row.record(consume("last", 2, 3, 1), 8).unwrap();
+    assert!(row.current_production(8).is_none());
+    let mut revoked = restored;
+    revoked
+        .record(
+            request(
+                "stop",
+                2,
+                ControlChangeV1::Revoke {
+                    grant_id: "grant".into(),
+                },
+            ),
+            8,
+        )
+        .unwrap();
+    assert_eq!(revoked.generation(), 3);
+    assert!(revoked.current_production(8).is_none());
+    assert!(revoked.handover_offer(8).is_none());
+}
+
+#[test]
+fn single_offer_does_not_survive_a_takeover_or_reveal_an_older_preapproval() {
+    let mut row = new_row(ApprovalV1::AuthenticatedDevice);
+    let one = grant(ApprovalV1::Single {
+        device: [9; 32],
+        handover_id: "transfer1".into(),
+    });
+    row.record(request("new", 0, one), 5).unwrap();
+    assert_eq!(row.handover_offer(5).unwrap().grant_id, "new");
+    row.record(
+        request(
+            "transfer1",
+            0,
+            ControlChangeV1::Handover {
+                grant_id: "new".into(),
+                device: [9; 32],
+            },
+        ),
+        6,
+    )
+    .unwrap();
+    assert!(row.handover_offer(6).is_none());
+    assert_eq!(row.current_production(6).unwrap().grant_id, "new");
+}

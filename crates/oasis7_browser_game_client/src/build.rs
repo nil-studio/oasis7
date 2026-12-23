@@ -42,6 +42,20 @@ fn raw_or_typed<'de, D: serde::Deserializer<'de>, T: DeserializeOwned>(
 }
 pub(super) fn build(kind: &str, input: &str) -> Result<String, &'static str> {
     match kind {
+        // Match participant_control::proof::device_fingerprint. Derive only
+        // over a normalized 32-byte session key, never its hex spelling.
+        "participant_device_fingerprint" => {
+            let key: String = parse(input)?;
+            let mut bytes = [0u8; 32];
+            hex::decode_to_slice(&key, &mut bytes).map_err(|_| "invalid_device_key")?;
+            if hex::encode(bytes) != key || bytes == [0; 32] {
+                return Err("invalid_device_key");
+            }
+            encode(&hex::encode(blake3::derive_key(
+                "oasis7.participant.control.device.v1",
+                &bytes,
+            )))
+        }
         "native_delegation" => crate::native_delegation::build(input),
         "ordinary_starter_claim" => crate::ordinary_starter::claim(input),
         "task_create" | "task_id" | "goal_prepare" | "goal_publish" | "participant_agent_id" => {
