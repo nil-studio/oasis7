@@ -363,7 +363,7 @@ turn those tests into issuer-backed production access or a release claim.
 - `hosted_public_join` 下的 Prompt apply 需要有效 `player_session` 与后端重新授权；当前入口使用 `Backend Approval Code` 满足 preview-grade `strong_auth`。缺失、过期或拒绝时应重新注册/认证或按页面提示恢复。
 - 产品层的对话、草稿、默认/override 与反馈承诺见 [`Agent 对话与 Prompt 控制`](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md)；自动化 grammar 与状态字段见 [`viewer-web-semantic-test-api.prd.md`](viewer-web-semantic-test-api.prd.md)。
 
-浏览器 BYOK 另沿[网页自带模型系统设计](../llm/self-supplied-model-connection.design.md)和[整体模型交互](viewer-page-module-design-2026-06-18.design.md#uiux-byok-control-flow)。当前源码将账号原绑定、任务、执行身份、模型检查与明确开始分开；浏览器表面为 DeepSeek 官方 `deepseek-flash`，OpenRouter 明确未支持。模型 Key 按账号保存到本站 localStorage，保存/检查不自动开始；Stop 保留 Key，Forget 删除对应本站 Key，均不取消已受理世界作业。该静态源码说明不代签部署、真实供应商或游戏验收；旧托管运行手册不能证明浏览器路径已通过。
+浏览器 BYOK 另沿[网页自带模型系统设计](../llm/self-supplied-model-connection.design.md)和[整体模型交互](viewer-page-module-design-2026-06-18.design.md#uiux-byok-control-flow)。当前源码将账号原绑定、任务、执行身份、模型检查与明确开始分开；浏览器表面为 DeepSeek 官方 `deepseek-flash`，OpenRouter 明确未支持。模型 Key 按账号保存到本站 localStorage，保存/检查不自动开始；Stop 保留 Key，Forget 删除对应本站 Key，均不取消已受理世界作业。该静态源码说明不代签部署、真实供应商或游戏验收；执行和重发前须取得旧执行器的明确停用证明。若服务状态未知或仍为 `management_only`，页面阻断执行，保留原件核对。页面不提供旧连接列表、停止或忘记入口，部署方按[逐实例核验](../llm/byok-model-consumption.runbook.md#旧执行器退役的部署核验)独立确认已排空并停用。
 
 <a id="prompt-source-clear-stale-validation"></a>
 ### Prompt 来源、清除和 stale 的独立验收

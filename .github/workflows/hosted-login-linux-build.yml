@@ -43,6 +43,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       artifact-id: ${{ steps.stage.outputs.artifact-id }}
+      gateway-sha256: ${{ steps.native.outputs.gateway_sha256 }}
     permissions:
       contents: read
       packages: read
@@ -123,6 +124,7 @@ jobs:
             --bin oasis7_service_gateway
 
       - name: Stage native binaries and identity
+        id: native
         run: |
           mkdir -p output/hosted-login/bin
           cp "target/${{ steps.profile.outputs.binary_dir }}/oasis7_game_launcher" \
@@ -131,6 +133,13 @@ jobs:
             output/hosted-login/bin/oasis7_service_gateway
           chmod +x output/hosted-login/bin/oasis7_game_launcher_v3
           chmod +x output/hosted-login/bin/oasis7_service_gateway
+          gateway=output/hosted-login/bin/oasis7_service_gateway
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" timeout 10 "$gateway" connect --help > "$RUNNER_TEMP/gateway-help"
+          grep -F 'Usage: oasis7_service_gateway connect ' "$RUNNER_TEMP/gateway-help"
+          status=0
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" timeout 10 "$gateway" --profile=viewer --help || status=$?
+          test "$status" -eq 64
+          echo "gateway_sha256=$(sha256sum "$gateway" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           {
             echo "git_sha=${GITHUB_SHA}"
             echo "profile=${{ github.event.inputs.build_profile || 'release' }}"
@@ -229,13 +238,14 @@ jobs:
           path: ${{ steps.stage_paths.outputs.viewer }}
       - name: Verify and stage deployable artifact
         env:
+          GATEWAY_SHA256: ${{ needs.build-linux-x86-64.outputs.gateway-sha256 }}
           BUILD_PROFILE: ${{ inputs.build_profile }}
         run: |
           web_mode_args=()
           if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
             web_mode_args+=(--canonical-only)
           fi
-          python3 scripts/ci-hosted-login-package.py assemble "$RUNNER_TEMP" "$GITHUB_SHA" "$BUILD_PROFILE" "${web_mode_args[@]}"
+          python3 scripts/ci-hosted-login-package.py assemble "$RUNNER_TEMP" "$GITHUB_SHA" "$BUILD_PROFILE" "${web_mode_args[@]}" --service-gateway-sha256 "$GATEWAY_SHA256"
           mkdir -p output
           tar -czf output/hosted-login-linux-x86_64.tar.gz -C "$RUNNER_TEMP/hosted-login" .
 

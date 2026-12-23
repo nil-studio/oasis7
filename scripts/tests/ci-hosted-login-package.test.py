@@ -47,6 +47,7 @@ class PackageTest(unittest.TestCase):
             f"binary={NAMES[0]}\nservice_gateway={NAMES[1]}\nweb=web/\n")
         (self.native / "SHA256SUMS").write_text("".join(
             f"{hashlib.sha256((self.native / name).read_bytes()).hexdigest()}  {name}\n" for name in NAMES))
+        self.gateway_digest = hashlib.sha256((self.native / NAMES[1]).read_bytes()).hexdigest()
         self.make_stages()
 
     def run_cli(self, *args):
@@ -67,7 +68,7 @@ class PackageTest(unittest.TestCase):
 
     def assemble(self, source=SOURCE, *, canonical_only=False):
         mode = ["--canonical-only"] if canonical_only else []
-        return self.run_cli("assemble", self.root, source, "release", *mode)
+        return self.run_cli("assemble", self.root, source, "release", *mode, "--service-gateway-sha256", self.gateway_digest)
 
     def remove_aliases(self):
         for name in ("software_safe.html", "software_safe.js", "software_safe_first_agent_claim_evidence.html"):
@@ -119,6 +120,28 @@ class PackageTest(unittest.TestCase):
         (self.native / "bin/oasis7_viewer_live").write_bytes(b"retired")
         self.make_stages()
         self.assert_rejected("native stage contains an unexpected entry: bin/oasis7_viewer_live")
+
+    def test_gateway_layout_rejects_local_server_replacement(self):
+        (self.native / NAMES[1]).rename(self.native / "bin/oasis7_local_server")
+        self.make_stages()
+        self.assert_rejected("native stage contains an unexpected entry: bin/oasis7_local_server")
+
+    def test_gateway_layout_rejects_mixed_executables(self):
+        (self.native / "bin/oasis7_local_server").write_bytes((self.native / NAMES[1]).read_bytes())
+        self.make_stages()
+        self.assert_rejected("native stage contains an unexpected entry: bin/oasis7_local_server")
+
+    def test_gateway_digest_rejects_resealed_replacement(self):
+        with (self.native / NAMES[1]).open("ab") as binary:
+            binary.write(b"replacement")
+        (self.native / "SHA256SUMS").write_text("".join(
+            f"{hashlib.sha256((self.native / name).read_bytes()).hexdigest()}  {name}\n" for name in NAMES))
+        self.make_stages()
+        self.assert_rejected("gateway differs from the tested producer executable")
+
+    def test_missing_gateway_pin_never_selects_archived_layout(self):
+        self.gateway_digest = ""
+        self.assert_rejected("expected a gateway producer SHA-256")
 
     def test_valid_same_source_package(self):
         result = self.assemble()

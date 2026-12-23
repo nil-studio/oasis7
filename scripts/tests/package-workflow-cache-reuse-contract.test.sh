@@ -179,11 +179,12 @@ def validate_hosted_canonical_web_stage(hosted, reusable):
         assert "web_mode_args+=(--canonical-only)" in stage
     assert './scripts/build-viewer-software-safe.sh "${web_mode_args[@]}"' in producer
     assert './scripts/copy-viewer-web-dist.sh --dist-dir output/hosted-login/web "${web_mode_args[@]}"' in producer
-    assert 'python3 scripts/ci-hosted-login-package.py assemble "$RUNNER_TEMP" "$GITHUB_SHA" "$BUILD_PROFILE" "${web_mode_args[@]}"' in assembly
+    assert 'python3 scripts/ci-hosted-login-package.py assemble "$RUNNER_TEMP" "$GITHUB_SHA" "$BUILD_PROFILE" "${web_mode_args[@]}" --service-gateway-sha256 "$GATEWAY_SHA256"' in assembly
 
 validate_hosted_canonical_web_stage(hosted_web_workflow, reusable_web_text)
 for target, old, new in (
     ("hosted", "canonical_only_web: ${{ inputs.canonical_only_web }}", "canonical_only_web: false"),
+    ("hosted", ' --service-gateway-sha256 "$GATEWAY_SHA256"', ''),
     ("hosted", '"$BUILD_PROFILE" "${web_mode_args[@]}"', '"$BUILD_PROFILE"'),
     ("reusable", './scripts/build-viewer-software-safe.sh "${web_mode_args[@]}"', "./scripts/build-viewer-software-safe.sh"),
     ("reusable", 'output/hosted-login/web "${web_mode_args[@]}"', "output/hosted-login/web"),

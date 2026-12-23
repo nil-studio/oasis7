@@ -10,8 +10,9 @@ import shutil
 import subprocess
 import tarfile
 
-BINARIES = ("bin/oasis7_game_launcher_v3", "bin/oasis7_service_gateway")
-NATIVE_FILES = {"BUILDINFO", "SHA256SUMS", *BINARIES}
+# Assembly pins one inventory before reading any producer-controlled bytes.
+# The original two-file layout remains verifiable for archived CI receipts.
+LAUNCHER = "bin/oasis7_game_launcher_v3"
 VIEWER_MANIFEST = ".oasis7-viewer-dist-manifest.json"
 VIEWER_PAYLOAD = "pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm"
 VIEWER_BROWSER_WASM = "browser-game-client/oasis7_browser_game_client_bg.wasm"
@@ -44,7 +45,8 @@ def seal(stage, kind, source):
     (stage / "stage.json").write_text(json.dumps(receipt, sort_keys=True) + "\n")
 
 
-def unpack(stage, kind, source, destination):
+def unpack(stage, kind, source, destination, binaries):
+    native_files = {"BUILDINFO", "SHA256SUMS", *binaries}
     require({p.name for p in stage.iterdir()} == {"stage.json", "stage.tar.gz"},
             f"{kind} stage must contain exactly one archive and one receipt")
     receipt = json.loads((stage / "stage.json").read_text())
@@ -61,7 +63,7 @@ def unpack(stage, kind, source, destination):
             regular = member.type in {tarfile.REGTYPE, tarfile.AREGTYPE}
             if kind == "native":
                 allowed = (name in {".", "bin"} and member.isdir()
-                           or name in NATIVE_FILES and regular)
+                           or name in native_files and regular)
             else:
                 allowed = ((name == "web" and member.isdir())
                            or (name.startswith("web/") and (member.isdir() or regular)))
@@ -76,16 +78,16 @@ def unpack(stage, kind, source, destination):
                     shutil.copyfileobj(contents, stream)
                 output.chmod(member.mode & 0o777)
     if kind == "native":
-        require(NATIVE_FILES <= members, "native stage is missing required files")
+        require(native_files <= members, "native stage is missing required files")
 
 
-def verify_native(destination, source, profile):
+def verify_native(destination, source, profile, binaries, role):
     metadata = (
         f"git_sha={source}\nprofile={profile}\ntarget=x86_64-unknown-linux-gnu\n"
-        f"binary={BINARIES[0]}\nservice_gateway={BINARIES[1]}\nweb=web/\n"
+        f"binary={binaries[0]}\n{role}={binaries[1]}\nweb=web/\n"
     )
     require((destination / "BUILDINFO").read_text() == metadata, "native BUILDINFO mismatch")
-    for name in BINARIES:
+    for name in binaries:
         path = destination / name
         with path.open("rb") as stream:
             header = stream.read(64)
@@ -93,7 +95,7 @@ def verify_native(destination, source, profile):
                 and int.from_bytes(header[16:18], "little") in {2, 3}
                 and int.from_bytes(header[18:20], "little") == 62
                 and path.stat().st_mode & 0o111, f"{name} must be an executable x86-64 ELF")
-    sums = "".join(f"{digest(destination / name)}  {name}\n" for name in BINARIES)
+    sums = "".join(f"{digest(destination / name)}  {name}\n" for name in binaries)
     require((destination / "SHA256SUMS").read_text() == sums, "native SHA256SUMS mismatch")
 
 
@@ -129,7 +131,12 @@ def main():
     parser.add_argument("selection")
     parser.add_argument("--canonical-only", action="store_true",
                         help="require canonical-only Viewer output when assembling")
+    parser.add_argument("--service-gateway-sha256",
+                        help="require the standalone gateway layout for current Hosted packages")
     args = parser.parse_args()
+    if args.service_gateway_sha256 is not None:
+        require(args.mode == "assemble" and re.fullmatch(r"[0-9a-f]{64}", args.service_gateway_sha256),
+                "expected a gateway producer SHA-256 for assembly")
     require(not args.canonical_only or args.mode == "assemble", "--canonical-only requires assemble")
     source = args.selection if args.mode == "seal" else args.identity
     require(re.fullmatch(r"[0-9a-f]{40}", source), "expected a full Git source SHA")
@@ -138,11 +145,16 @@ def main():
         seal(args.directory, args.identity, source)
     else:
         require(args.selection in {"dev", "release"}, "unknown build profile")
+        role = "service_gateway" if args.service_gateway_sha256 else "local_server"
+        binaries = (LAUNCHER, f"bin/oasis7_{role}")
         destination = args.directory / "hosted-login"
         destination.mkdir()
         for kind in ("native", "viewer"):
-            unpack(args.directory / f"hosted-{kind}", kind, source, destination)
-        verify_native(destination, source, args.selection)
+            unpack(args.directory / f"hosted-{kind}", kind, source, destination, binaries)
+        verify_native(destination, source, args.selection, binaries, role)
+        if args.service_gateway_sha256:
+            require(digest(destination / binaries[1]) == args.service_gateway_sha256,
+                    "gateway differs from the tested producer executable")
         verify_viewer(destination / "web", canonical_only=args.canonical_only)
 
 

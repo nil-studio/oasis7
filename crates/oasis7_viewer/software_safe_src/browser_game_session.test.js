@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { assertNoLegacyRun } from "./browser_legacy_run_guard.js";
-import { createViewerModelConnectionClient } from "./viewer_model_connection_client.js";
 import { createBrowserGameSession } from "./browser_game_session.js";
 import { createBrowserParticipantGateway } from "./browser_participant_entry.js";
 import { directActionSelection } from "./browser_game_permit.js";
@@ -139,11 +138,10 @@ describe("browser game session authorization", () => {
   });
   it.each([false, undefined, "1"])("uses only manual permissions when BYOK is not explicitly enabled (%s)", async byokEnabled => {
     const env = setup({ bound: true });
-    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({
+    const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({
       ok: true, enabled: false, authenticated: false, executor_available: false, reason: "deployment_unavailable", presets: [],
     }) }));
-    const client = createViewerModelConnectionClient({ fetch });
-    env.hooks.legacy = ({ signal }) => assertNoLegacyRun({ client, signal });
+    env.hooks.legacy = ({ signal }) => assertNoLegacyRun({ fetch, signal });
     const session = env.create({ config: { byokEnabled, world: { world_id: "world", genesis_digest: "genesis" } } });
     const inspected = await session.prepare({ inspectOnly: true });
     await session.prepare({ confirmedFence: inspected.fence });
@@ -281,8 +279,8 @@ describe("browser game session authorization", () => {
   });
   it("blocks legacy runs before registration and before execution", async () => {
     const env = setup(); const session = env.create(); const inspected = await session.prepare({ inspectOnly: true });
-    env.hooks.legacy = async () => { throw failure("legacy_run_active"); };
-    await expect(session.prepare({ confirmedFence: inspected.fence })).rejects.toMatchObject({ code: "legacy_run_active" });
+    env.hooks.legacy = async () => { throw failure("legacy_migration_required"); };
+    await expect(session.prepare({ confirmedFence: inspected.fence })).rejects.toMatchObject({ code: "legacy_migration_required" });
     expect(env.effects()).toBe(0);
     env.hooks.legacy = undefined;
     await session.prepare({ confirmedFence: inspected.fence });
@@ -290,7 +288,7 @@ describe("browser game session authorization", () => {
     await expect(session.start()).rejects.toMatchObject({ code: "legacy_state_unknown" });
     expect(env.modelSession.beginExecution).not.toHaveBeenCalled();
   });
-  it.each(["start", "directAction"])("releases the exclusive lock when a pending %s list read is cancelled", async (operation) => {
+  it.each(["start", "directAction"])("releases the exclusive lock when a pending %s capability read is cancelled", async (operation) => {
     const env = setup({ bound: true }), reading = deferred();
     let held = false;
     const locks = { request: vi.fn(async (name, options, action) => {
@@ -299,18 +297,17 @@ describe("browser game session authorization", () => {
       try { return await action({ name }); } finally { held = false; }
     }) };
     const fetch = vi.fn(async (path, { signal }) => {
-      if (path.endsWith("/capabilities")) return { ok: true, json: async () => ({
-        ok: true, enabled: true, authenticated: true, legacy_execution_policy: "management_only",
+      expect(path).toBe("/v1/agent-client/capabilities");
+      if (!held) return { ok: true, status: 200, json: async () => ({
+        ok: true, enabled: false, authenticated: false, executor_available: false, reason: "deployment_unavailable", presets: [],
       }) };
-      if (!held) return { ok: true, json: async () => ({ page_limit: 64, connections: [], list_cut: "cut", next_cursor: null }) };
       reading.resolve(signal);
       return new Promise((_, reject) => signal.addEventListener("abort", () => reject(failure("aborted")), { once: true }));
     });
-    const client = createViewerModelConnectionClient({ fetch });
-    const session = env.create({ locks, legacyGuard: ({ signal }) => assertNoLegacyRun({ client, signal }) });
+    const session = env.create({ locks, legacyGuard: ({ signal }) => assertNoLegacyRun({ fetch, signal }) });
     await session.prepare({ confirmedFence: env.initial });
     expect(locks.request).not.toHaveBeenCalled();
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledOnce();
     const pending = expect(session[operation]({ confirmedFence: env.initial, permitId: "claim", selection: claimSelection() }))
       .rejects.toMatchObject({ code: "stopped" });
     const signal = await reading.promise;

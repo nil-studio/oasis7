@@ -1,7 +1,6 @@
 import { createSignal } from "solid-js";
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
-vi.mock("./model_connection_panel.jsx", () => ({ ModelConnectionPanel: () => <p>Legacy management only</p> }));
 import { BrowserByokSurface } from "./browser_byok_surface.jsx";
 afterEach(cleanup);
 const ownerProps = { protocolLoader: async () => ({}), createOwnerEntry: () => ({ inspect: async () => ({ state: "ready", agentId: "agent", taskId: "task" }) }) };
@@ -21,7 +20,7 @@ it("requires read-only inspection before authorizing the actual executor fence",
   fireEvent.click(view.getByRole("button", { name: "Check task and register executor" }));
   await waitFor(() => expect(session.prepare).toHaveBeenCalledWith({ takeover: true, confirmedFence: fence }));
   expect(session.start).not.toHaveBeenCalled();
-  expect(view.container.textContent).toContain("Legacy management only");
+  expect(view.queryByText("Legacy hosted connection management")).toBeNull();
 });
 it("accepts no key and creates no session when deployment trust is absent", () => {
   const createSession = vi.fn();
@@ -132,7 +131,7 @@ it("explains that missing server migration policy requires the deployment operat
  await waitFor(()=>expect(view.getByRole("button",{name:"Check task and register executor"})).toBeTruthy());
  fireEvent.click(view.getByLabelText(/Confirm the existing task/));
  fireEvent.click(view.getByRole("button",{name:"Check task and register executor"}));
- await waitFor(()=>expect(view.getByRole("alert").textContent).toContain("Ask the deployment operator to complete migration"));
+ await waitFor(()=>expect(view.getByRole("alert").textContent).toContain("Ask the deployment operator to disable hosted execution"));
  expect(view.getByRole("alert").textContent).toContain("unknown original result");
  expect(view.getByRole("alert").textContent).toContain("legacy_migration_required");
 });
