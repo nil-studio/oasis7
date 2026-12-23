@@ -44,9 +44,12 @@ export function parseViewerRuntimeConfig(documentRef) {
   if (raw.deploymentMode === "hosted_public_join" && !viewerWsEndpoint.startsWith("wss:") && !["127.0.0.1", "localhost", "[::1]"].includes(new URL(viewerWsEndpoint).hostname)) {
     throw new Error("hosted viewer requires a secure WebSocket endpoint");
   }
+  if (raw.hostedMapEntry !== undefined && typeof raw.hostedMapEntry !== "boolean") throw new Error("invalid hosted map switch");
+  const browserGameClient = parseBrowserGameConfig(raw.browserGameClient);
+  if (raw.hostedMapEntry && !browserGameClient) throw new Error("hosted map requires browser trust");
   return Object.freeze({ deploymentMode: raw.deploymentMode, viewerWsEndpoint, endpointId: viewerWsEndpoint,
     orthogonalContinue: parseOrthogonalContinue(raw.orthogonalContinue, raw.deploymentMode),
-    browserGameClient: parseBrowserGameConfig(raw.browserGameClient) });
+    browserGameClient, ...(raw.hostedMapEntry ? { hostedMapEntry: true } : {}) });
 }
 export function resolveViewerEndpoint(config, params) {
   for (const key of ["ws", "addr"]) {

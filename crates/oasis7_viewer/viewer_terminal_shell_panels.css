@@ -1092,3 +1092,79 @@
   border-color: rgba(244, 193, 93, 0.85);
   background: rgba(244, 193, 93, 0.3);
 }
+
+/* Round 12: World Feed category filter pills, logical Tick badges, anchor entity locate buttons & wide-desktop viewport room */
+@media (min-width: 1241px) {
+  [data-viewer-overlay="feed"][open] {
+    max-height: min(66vh, 594px);
+  }
+  [data-viewer-overlay="feed"][open] > .world-feed__summary {
+    padding: 9px 13px 7px;
+    gap: 4px;
+  }
+  [data-viewer-overlay="feed"][open] > .world-feed__summary .panel__eyebrow,
+  [data-viewer-overlay="feed"][open] > .world-feed__summary .panel__meta-copy {
+    display: none;
+  }
+  [data-viewer-overlay="feed"][open] .world-feed__body {
+    padding: 8px 13px 11px;
+    gap: 7px;
+  }
+  [data-viewer-overlay="feed"][open] .world-feed__event {
+    padding: 8px 10px;
+    gap: 4px;
+  }
+}
+
+.world-feed__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.world-feed__filter-pill {
+  appearance: none;
+  min-height: 26px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(152, 177, 150, 0.28);
+  background: rgba(18, 28, 22, 0.78);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.world-feed__filter-pill:hover,
+.world-feed__filter-pill:focus-visible {
+  border-color: rgba(110, 231, 183, 0.56);
+  color: #f0fdf4;
+}
+
+.world-feed__filter-pill[aria-pressed="true"] {
+  border-color: rgba(110, 231, 183, 0.72);
+  background: rgba(34, 84, 61, 0.55);
+  color: #ecfdf5;
+}
+
+.world-feed__filter-pill--crisis[aria-pressed="true"] {
+  border-color: rgba(248, 113, 113, 0.76);
+  background: rgba(127, 29, 29, 0.52);
+  color: #fef2f2;
+}
+
+.world-feed__event-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.world-feed__entity-locate {
+  border-color: rgba(99, 179, 255, 0.45);
+  background: rgba(15, 36, 54, 0.62);
+  color: #e0f2fe;
+}

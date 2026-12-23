@@ -20,7 +20,7 @@
     "builder_recipe": {
       "recipe_schema_version": 1,
       "kind": "producer-content",
-      "producer_recipe_hash": "37076fc1af9e9eab1482b620209f80f73d740f353c5bad63b544c4cce860c667",
+      "producer_recipe_hash": "33fb5326e799a401a0890036103822aae8cc2487ed920fcd26bddc89ac8ecc92",
       "arguments": [
         {
           "name": "GUEST_CARGO_BUILD_JOBS",
@@ -141,6 +141,11 @@
         },
         {
           "kind": "source-file",
+          "path": "tools/wasm_build_suite/src/build_pipeline.rs",
+          "sha256": "dec231339a3e7cb0893d12ade3360d2a0e85590a288cb5a1e46e5c08cc3385ad"
+        },
+        {
+          "kind": "source-file",
           "path": "tools/wasm_build_suite/src/build_timing.rs",
           "sha256": "fdd1ea5259998e2d3dc31aaf32b270367df97fbce06361e36460e255fd45f00c"
         },
@@ -167,12 +172,17 @@
         {
           "kind": "source-file",
           "path": "tools/wasm_build_suite/src/lib.rs",
-          "sha256": "754f8506987034f912ccaf970c536c5f2917bf8d1ccbed2c3cdba23463e9b589"
+          "sha256": "72822a0e9c36eab5dbaa64b50cf2ee5e478016879d2abb0524a2210117f72bb7"
         },
         {
           "kind": "source-file",
           "path": "tools/wasm_build_suite/src/main.rs",
           "sha256": "5dfd8ab622f5b83fac8cfd968cdedb04ef6d57d720bda70c2469c35e5efbb371"
+        },
+        {
+          "kind": "source-file",
+          "path": "tools/wasm_build_suite/src/tests.rs",
+          "sha256": "1b785762ca9f137e2a6e4e58447e9c3d555ba08f843f1af5afd71db7741443ca"
         }
       ]
     }
@@ -212,8 +222,8 @@
         }
       ],
       "source_hash": "ef8f179bd09530e88e1c790d639e90a3278ac88a90167b0f564c3554d47ccac0",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "87d7abf3961758f1b45c457c61363a513494c87f1ba3c44194c757e4d948bfd9"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "1531207c3b2fc6bb4f78ed1374dfe99d4e095961b7b72aec1abd78b6bab4ede4"
     },
     {
       "module_id": "m5.gameplay.economic.overlay",
@@ -249,8 +259,8 @@
         }
       ],
       "source_hash": "812cbacaff5e450d1c6ed5a5183e43827a6abe675e74ef5ec91a8c3e862f45a0",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "9f1c27983d9abfa0a0a26c8c1684d903852509e65f7ac722eaccf6ade659a811"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "d991652696370ad9259600b95bd564c82e1adbc6226961457dac4114113a0a2c"
     },
     {
       "module_id": "m5.gameplay.governance.council",
@@ -286,8 +296,8 @@
         }
       ],
       "source_hash": "2581f4e7786d3f66663e0374dbb75b2778f4d27c87d9e83924b0679a8918a705",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "39990743b54ffce234f21008a3d9ac5e217c17c33e99d5598a6f8d93d4e1f510"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "fffb70fa8c7f00d1efdce118a297f56770277fc32f0c9c993849a65fe10522bb"
     },
     {
       "module_id": "m5.gameplay.meta.progression",
@@ -323,8 +333,8 @@
         }
       ],
       "source_hash": "6965e496e14caadd5fc04d9f76bc6b897c594f36cdfebad6bb78ae0d15f50798",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "1a6b23c82a660bd86f5acad1a5ec4da6809e2bb0c08f7ebdb3c59d3f350e59b0"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "f1984d1b6367db1a792d47d522e6cd52bf3e77d9e0f87f5ac152122f5c7aeb13"
     },
     {
       "module_id": "m5.gameplay.war.core",
@@ -360,8 +370,8 @@
         }
       ],
       "source_hash": "d4d530a161b73c9e916af51bcbeb40f27fff96703d89c32b0afd24647b6d9594",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "0702f993011c71114b5c90e54589cf2d9aa5153ed3447994d693bd215518a82e"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "23a9cb929ab31a1b3a8a8c790a2d2d658bb5cd001cc768c0a1bb631f2920c457"
     }
   ]
 }

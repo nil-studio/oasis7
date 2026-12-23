@@ -161,7 +161,8 @@ const {
 } = createViewerAgentClaimDisplayModel({ state: core.state, tr });
 
 function HostedLoginGate(props) {
-  return <HostedLoginGateView requestAdmission={props.admission?.admit} admissionRequired={props.required} openAccount={viewerVisualFixtureNameFromQuery() === "hosted_login_gate"} />;
+  return <HostedLoginGateView mapConfig={props.admission && viewerRuntimeConfig().browserGameClient}
+    requestAdmission={props.admission?.admit} admissionRequired={props.required} openAccount={viewerVisualFixtureNameFromQuery() === "hosted_login_gate"} />;
 }
 function EmptyEntityRecoveryCard(props) {
   return <EmptyEntityRecoveryCardView {...props} CalloutCard={CalloutCard} />;
@@ -1127,7 +1128,7 @@ function viewerTestApiEnabled() { return visualTestAdapter?.enabled() === true; 
 function readAgentContextFixtureMetadata(...args) { return visualTestAdapter?.readMetadata(...args) || null; }
 function readAgentContextFixtureGameplay(...args) { return visualTestAdapter?.readGameplay(...args) || null; }
 
-export function mountViewerApp(root = document.getElementById("app"), { hostedMapEntry = false } = {}) {
+export function mountViewerApp(root = document.getElementById("app"), { hostedMapEntry = viewerRuntimeConfig().hostedMapEntry === true } = {}) {
   if (!root) {
     throw new Error("viewer root #app is missing");
   }

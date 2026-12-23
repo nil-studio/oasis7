@@ -135,7 +135,10 @@ fn protected_rule_plan_threads_one_context_hands_off_ordinary_reservation_and_re
                 if spare > 0 {
                     rules_pool_drain = Some(memory.reserve(spare, MemoryClass::Ordinary).unwrap());
                 }
-                assert!(memory.reserve_ordinary(1).is_err());
+                assert_paid_rule_adapter_err(
+                    &memory.reserve_ordinary(1),
+                    "memory.reserve_ordinary(1)",
+                );
                 Ok((staged_rows, receipts))
             },
             |phase, tail_ctx, held_ordinary| {
@@ -147,7 +150,10 @@ fn protected_rule_plan_threads_one_context_hands_off_ordinary_reservation_and_re
                 if spare > 0 {
                     tail_pool_drains.push(memory.reserve(spare, MemoryClass::Ordinary).unwrap());
                 }
-                assert!(memory.reserve_ordinary(1).is_err());
+                assert_paid_rule_adapter_err(
+                    &memory.reserve_ordinary(1),
+                    "memory.reserve_ordinary(1)",
+                );
                 let slice = held_ordinary.split(2048).expect("split protected floor");
                 tail_splits.push((phase, slice));
                 Ok(match phase {
@@ -335,7 +341,7 @@ fn cumulative_call_rate_trap_classification_and_protected_floor_reject_without_l
                         assert_eq!(res.unwrap_err(), PortError::Refused);
                         Ok(())
                     });
-                    assert!(retry.is_err());
+                    assert_paid_rule_adapter_err(&retry, "retry");
                     assert!(runner.into_receipts().is_empty());
                     Err::<(), _>(stage_err)
                 },
@@ -572,7 +578,7 @@ fn physical_floor_exact_survival_breach_max_depth_poisoning_and_final_poll_cance
         assert_eq!(outcome.value, 7);
         assert_eq!(outcome.remaining_ordinary.bytes(), 0);
         // Zero extra visits remain after consuming 100% of `floor`.
-        assert!(ctx.charge_work(1, 0).is_err());
+        assert_paid_rule_adapter_err(&ctx.charge_work(1, 0), "ctx.charge_work(1, 0)");
         drop(splits);
         drop(outcome);
         drop(ctx);
@@ -665,5 +671,21 @@ fn physical_floor_exact_survival_breach_max_depth_poisoning_and_final_poll_cance
         drop(err);
         drop(ctx);
         assert_eq!(memory.used(), 0);
+    }
+}
+
+fn assert_paid_rule_adapter_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

@@ -230,8 +230,9 @@ fn complete_roster_uses_native_raw_order_tombstone_reload_and_new_paid_row() {
 
 #[test]
 fn zero_event_epoch_publishes_marker_and_already_processed_epoch_calls_no_gate() {
+    let base_world = fixture(false);
     for previous in [0, 1] {
-        let mut world = fixture(false);
+        let mut world = base_world.clone();
         world.state.agent_claim_last_processed_epoch = previous;
         for row in world.state.agent_claims.values_mut() {
             row.release_ready_at_epoch = None;
@@ -275,8 +276,9 @@ fn zero_event_epoch_publishes_marker_and_already_processed_epoch_calls_no_gate()
 
 #[test]
 fn atomic_due_roster_rejects_a_late_slot_or_marker_without_returning_a_partial_frame() {
+    let base_world = fixture(true);
     for reject_marker in [false, true] {
-        with_owned_frame(fixture(true), true, |frame| {
+        with_owned_frame(base_world.clone(), true, |frame| {
             let mut slots = 0;
             let mut markers = 0;
             let result = frame.contribute_claim_epochs(&[], MAX, |stage, _| {
@@ -304,8 +306,9 @@ fn atomic_due_roster_rejects_a_late_slot_or_marker_without_returning_a_partial_f
 
 #[test]
 fn roster_exact_storage_accepts_every_key_and_one_short_fails_before_any_gate() {
+    let base_world = fixture(false);
     for short in [false, true] {
-        let mut world = fixture(false);
+        let mut world = base_world.clone();
         for row in world.state.agent_claims.values_mut() {
             row.release_ready_at_epoch = None;
             row.upkeep_paid_through_epoch = 1;

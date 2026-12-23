@@ -7,40 +7,34 @@ use std::path::Path;
 #[path = "node_lifecycle/bootstrap.rs"]
 mod bootstrap;
 #[path = "node_lifecycle/formal_full_sync.rs"]
-mod formal_full_sync;
+pub(crate) mod formal_full_sync;
 #[path = "node_lifecycle/formal_observer.rs"]
-mod formal_observer;
+pub(crate) mod formal_observer;
 #[cfg(unix)]
 #[path = "node_lifecycle/legacy_migration.rs"]
 pub(crate) mod legacy_migration;
-#[path = "node_lifecycle/local_io.rs"]
-pub(crate) mod local_io;
+pub(crate) use oasis7_chain_node_ops::node_lifecycle::local_io;
 #[cfg(unix)]
-#[path = "node_lifecycle/migration.rs"]
-pub(crate) mod migration;
-#[path = "node_lifecycle/model.rs"]
-mod model;
+pub(crate) use oasis7_chain_node_ops::node_lifecycle::migration;
+pub(crate) use oasis7_chain_node_ops::node_lifecycle::model;
 #[cfg(unix)]
 #[path = "node_lifecycle/package.rs"]
 pub(crate) mod package;
 #[cfg(unix)]
 #[path = "node_lifecycle/runtime_compatibility.rs"]
 pub(crate) mod runtime_compatibility;
-#[path = "node_lifecycle/types.rs"]
-mod types;
+pub(crate) use oasis7_chain_node_ops::node_lifecycle::types;
 pub(crate) use types::{LocalActionRecord, LocalInstance, LocalRuntimeArtifactV1};
 #[cfg(unix)]
 #[path = "node_lifecycle/actions.rs"]
 pub(crate) mod actions;
 #[cfg(unix)]
-#[path = "node_lifecycle/management.rs"]
-pub(crate) mod management;
+pub(crate) use oasis7_chain_node_ops::node_lifecycle::management;
 #[cfg(unix)]
-#[path = "node_lifecycle/operation_read.rs"]
-pub(crate) mod operation_read;
+pub(crate) use oasis7_chain_node_ops::node_lifecycle::operation_read;
 #[cfg(unix)]
 #[path = "node_lifecycle/process.rs"]
-mod process;
+pub(crate) mod process;
 
 const HELP: &str = "Usage: oasis7_chain_runtime node init --chain <trusted-chain.json> --data-dir <absolute-directory> [--node-id <local-label>] [--rpc-bind <loopback-ip:port>]\n       oasis7_chain_runtime node full-sync-grant --data-dir <directory> --grant <issuer-signed-grant.json>\n       oasis7_chain_runtime node start --config <node.json>\n       oasis7_chain_runtime node config-check --config <node.json> (read-only identity and chain validation)\n       oasis7_chain_runtime node runtime-compatibility --config <node.json> [--data-dir <same-bound-directory>] [--minimum-full-sync-cut <cut.json> --minimum-full-sync-cut-sha256 <sha256>] (read-only software format descriptor and stored-format probe)\n       oasis7_chain_runtime node status --data-dir <directory>\n       oasis7_chain_runtime node stop --data-dir <directory> [--timeout-ms <1..60000>]\nSupports compatibility_observer_v1, formal_public_observer_v1 and formal_full_state_sync_read_only_v1 on Unix. Full-state sync requires the activation issuer's signed, node-key-bound grant; readiness follows verified Snapshot/Journal/retained-CAS restoration and never grants proposal rights. Public observer readiness remains projection-only. Guarded/archive/validator profiles remain unsupported. Stop preserves all state and keys.";
 

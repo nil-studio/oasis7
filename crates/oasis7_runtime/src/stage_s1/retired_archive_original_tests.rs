@@ -71,7 +71,10 @@ pub(super) fn check_retirement_preflight<C: FnMut() -> bool>(
     assert_eq!(fs::read(&original_path).unwrap(), original);
 
     let before = physical;
-    assert!(check(4, "archive", scope, &mut physical, &mut work_budget()).is_err());
+    assert_retired_archive_err(
+        &check(4, "archive", scope, &mut physical, &mut work_budget()),
+        "check(4, \"archive\", scope, &mut physical, &mut work_budget())",
+    );
     assert_eq!(physical, before);
     let foreign_scope = WalScope::new("archive-world", "foreign-genesis").unwrap();
     assert_eq!(
@@ -86,25 +89,34 @@ pub(super) fn check_retirement_preflight<C: FnMut() -> bool>(
         WorldError::Io("retired original WAL scope".into())
     );
     assert_eq!(physical, before, "foreign WAL scope must not open CAS");
-    assert!(
-        check(
+    assert_retired_archive_err(
+        &check(
             1,
             "absent-pin-scope",
             scope,
             &mut physical,
-            &mut work_budget()
-        )
-        .is_err()
+            &mut work_budget(),
+        ),
+        "check( 1, \"absent-pin-scope\", scope, &mut physical, &mut work_budget() )",
     );
-    assert!(check(1, "archive", scope, &mut 0, &mut work_budget()).is_err());
+    assert_retired_archive_err(
+        &check(1, "archive", scope, &mut 0, &mut work_budget()),
+        "check(1, \"archive\", scope, &mut 0, &mut work_budget())",
+    );
     let mut no_wal_work = work_budget();
     no_wal_work.bytes = 0;
-    assert!(check(1, "archive", scope, &mut physical, &mut no_wal_work).is_err());
+    assert_retired_archive_err(
+        &check(1, "archive", scope, &mut physical, &mut no_wal_work),
+        "check(1, \"archive\", scope, &mut physical, &mut no_wal_work)",
+    );
 
     let latest = root.join("LATEST_CHECKPOINT");
     fs::write(&latest, b"incomplete checkpoint").unwrap();
     let before = physical;
-    assert!(check(1, "archive", scope, &mut physical, &mut work_budget()).is_err());
+    assert_retired_archive_err(
+        &check(1, "archive", scope, &mut physical, &mut work_budget()),
+        "check(1, \"archive\", scope, &mut physical, &mut work_budget())",
+    );
     assert_eq!(physical, before);
     fs::write(&latest, &selected[1]).unwrap();
 
@@ -198,4 +210,20 @@ fn check_late_cancellation(
     assert!(matches!(result, Err(WorldError::Io(reason)) if reason.contains("Cancelled")));
     assert_eq!(stopped_polls, through_read + 1);
     assert_eq!((stopped_cas, stopped_wal), (complete_cas, complete_wal));
+}
+
+fn assert_retired_archive_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -1,6 +1,6 @@
 # `p2p/node` 热点子域入口
 
-更新时间: 2026-07-28
+更新时间: 2026-12-22
 
 ## 从这里开始
 - 想确认 P2P/DistFS/consensus/execution/observer 的整体闭环、测试层级与 claim boundary：先读 `testing-manual.md#s9a链上大世界状态底座自闭环`；本页只负责 node 子域入口。
@@ -41,6 +41,7 @@
   - 节点 keypair bootstrap、复制链路与 signer binding 的当前边界是什么
   - DistFS 节点复制、network injection 和历史 libp2p migration 的现行合同在哪里
   - 共识 signer binding、复制摄取顺序与恢复硬化需要看哪里
+- 代码归属提示: 随 `#10594` 拆包收口，`network_bridge`、`libp2p_replication_network` 与 BFT v3 对等传输/私有交换实现已从 `crates/oasis7_node` 抽离至 `crates/oasis7_node_network`，节点生命周期编排、共识执行接线与恢复状态机继续留在 `crates/oasis7_node`。
 
 ### 3. PoS 时间与控制面对齐
 - 首读入口:

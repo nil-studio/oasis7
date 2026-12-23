@@ -869,3 +869,27 @@ fn world_finality_proof_v1_rejects_transition_hash_tamper() {
         "{err}"
     );
 }
+
+#[test]
+fn world_finality_proof_v1_rejects_u64_max_anchor_and_transition_heights_without_overflow() {
+    let mut proof = sample_valid_finality_proof();
+    proof.trusted_anchor_height = u64::MAX;
+    let err = proof
+        .validate_contract()
+        .expect_err("u64::MAX trusted_anchor_height must be rejected without overflow");
+    assert!(
+        err.contains("trusted anchor height must precede from_height"),
+        "{err}"
+    );
+
+    let mut transition_proof = sample_valid_finality_proof();
+    add_sample_validator_set_transition(&mut transition_proof);
+    transition_proof.validator_set_transitions[0].transition_height = u64::MAX;
+    let err = transition_proof
+        .validate_contract()
+        .expect_err("u64::MAX transition_height must be rejected without overflow");
+    assert!(
+        err.contains("to_validator_set_activation_height must be transition_height + 1"),
+        "{err}"
+    );
+}

@@ -4,7 +4,7 @@
 - 主责：`repository_health_engineer`；拆分后的模块边界与业务行为归各 crate owner
 - 配对系统设计：[Rust 1200 行与结构切片治理系统设计](rust-1200-line-root-cause-governance-2026-03-29.design.md)
 - 相邻契约：[Rust 工程契约需求](rust-engineering-contracts.prd.md)、[开发流程规范](../workflow/source-of-truth.md)
-- 审读基线：`nil-studio/oasis7@68cd29b5d344f3b1c3b8b61f61bebce7a672c80f`
+- 审读基线：`nil-studio/oasis7@af948ce8f711115d52022151987fc9423a77925d`
 
 ## 权威边界
 
@@ -27,8 +27,8 @@ Trace ID: O7-REQ-3069d725-18c3-49e7-8241-5a107cc09cd6
 - 系统设计依据：[扫描范围与反序号切片判定](rust-1200-line-root-cause-governance-2026-03-29.design.md#file-size-and-structural-slice-scanner)
 - 实现状态：已实现待验证
 - 实现与验证依据：[`scripts/check-rust-file-size.sh`](../../../scripts/check-rust-file-size.sh)、[`scripts/tests/check-rust-file-size.test.sh`](../../../scripts/tests/check-rust-file-size.test.sh)
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（`check-rust-file-size.sh` 全仓超限与机械序号切片计数保持为 0，近限模块如 `#10247`、`#10547` 按语义职责持续拆分）
-- 剩余范围：随日常功能演进对接近 1200 行上限的热点文件持续做前瞻性语义拆分；扫描器当前仅对匹配序号切片正则的 `include!` 目标自动阻断，非序号文件名的源码 `include!` 识别仍属待扩展范围
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@af948ce8f711115d52022151987fc9423a77925d`（`check-rust-file-size.sh` 全仓超限、机械序号切片与匹配序号的 `include` 目标计数保持为 0；触顶模块已随 `#10547`、`#10661` 等按领域职责持续解耦，首方非 `OUT_DIR` 源码 `include!` 已随 `#10598` 切片 `#10600`、`#10627`、`#10647` 清理 6 个 crate 共 30 处调用）
+- 剩余范围：随日常功能演进对接近 1200 行上限的热点文件持续做前瞻性语义拆分；继续推进 `#10598` 剩余 crate 的非 `OUT_DIR` 源码 `include!` 退役，并将扫描器从序号切片 `include!` 扩展至全量非生成源码 `include!` 自动阻断
 
 <a id="ac-rust-008"></a>
 ### AC-RUST-008：可接受的拆分完成态与四零门禁验收

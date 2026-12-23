@@ -419,10 +419,9 @@ fn staged_capability_grant_revoke_and_trusted_command_prepare_and_rollback() {
     let mut bad_grant = grant.clone();
     bad_grant.status = "pending".into();
     let view = BorrowedWorldView::new(&world).unwrap();
-    assert!(
-        StagedCapabilityGrantV2 { grant: bad_grant }
-            .prepare(&view, &ctx)
-            .is_err()
+    assert_cap_authz_pub_err(
+        &StagedCapabilityGrantV2 { grant: bad_grant }.prepare(&view, &ctx),
+        "StagedCapabilityGrantV2 { grant: bad_grant } .prepare(&view, &ctx)",
     );
     let snap = world.snapshot();
     let prep_grant = StagedCapabilityGrantV2 {
@@ -465,16 +464,16 @@ fn staged_capability_grant_revoke_and_trusted_command_prepare_and_rollback() {
     };
     let mut bad_cmd_grant = grant.clone();
     bad_cmd_grant.status = "revoked".into();
-    assert!(
-        StagedTrustedModuleCommandWithContext::new(
+    assert_cap_authz_pub_err(
+        &StagedTrustedModuleCommandWithContext::new(
             bad_cmd_grant,
             catalog.clone(),
             response.clone(),
             inv_ctx.clone(),
-            &mut super::capability_grant_v2::RecordingSandbox::default()
+            &mut super::capability_grant_v2::RecordingSandbox::default(),
         )
-        .prepare(&BorrowedWorldView::new(&world).unwrap(), &ctx)
-        .is_err()
+        .prepare(&BorrowedWorldView::new(&world).unwrap(), &ctx),
+        "StagedTrustedModuleCommandWithContext::new( bad_cmd_grant, catalog.cl...",
     );
     let snap_cmd = world.snapshot();
     let mut sb = super::capability_grant_v2::RecordingSandbox::default();
@@ -537,14 +536,14 @@ fn staged_capability_grant_revoke_and_trusted_command_prepare_and_rollback() {
     }
     record.revoked_grant_ids.remove(&grant.grant_id);
     let view = BorrowedWorldView::new(&world).unwrap();
-    assert!(
-        StagedCapabilityRevokeV2 {
+    assert_cap_authz_pub_err(
+        &StagedCapabilityRevokeV2 {
             grant_id: String::new(),
             record: record.clone(),
-            proof: proof.clone()
+            proof: proof.clone(),
         }
-        .prepare(&view, &ctx)
-        .is_err()
+        .prepare(&view, &ctx),
+        "StagedCapabilityRevokeV2 { grant_id: String::new(), record: record.cl...",
     );
     let prep_rev = StagedCapabilityRevokeV2 {
         grant_id: grant.grant_id.clone(),
@@ -651,10 +650,10 @@ fn staged_capability_grant_revoke_and_trusted_command_prepare_and_rollback() {
     };
     let mut bad_owner = dgrant.clone();
     bad_owner.owner_id = "intruder".into();
-    assert!(
-        StagedAgentDelegationGrant::new(bad_owner)
-            .prepare(&BorrowedWorldView::new(&w).unwrap(), &ctx)
-            .is_err()
+    assert_cap_authz_pub_err(
+        &StagedAgentDelegationGrant::new(bad_owner)
+            .prepare(&BorrowedWorldView::new(&w).unwrap(), &ctx),
+        "StagedAgentDelegationGrant::new(bad_owner) .prepare(&BorrowedWorldVie...",
     );
     let gs = StagedAgentDelegationGrant::new(dgrant.clone());
     let pg = gs
@@ -740,10 +739,10 @@ fn staged_capability_grant_revoke_and_trusted_command_prepare_and_rollback() {
         expected_grant_revision: Some(1),
         kind: AgentOwnerControlKindV1::Interrupt,
     };
-    assert!(
-        StagedAgentOwnerControl::new("intruder", ctrl.clone())
-            .prepare(&BorrowedWorldView::new(&w).unwrap(), &ctx)
-            .is_err()
+    assert_cap_authz_pub_err(
+        &StagedAgentOwnerControl::new("intruder", ctrl.clone())
+            .prepare(&BorrowedWorldView::new(&w).unwrap(), &ctx),
+        "StagedAgentOwnerControl::new(\"intruder\", ctrl.clone()) .prepare(&Borr...",
     );
     let cs = StagedAgentOwnerControl::new("player", ctrl);
     let pc = cs
@@ -786,4 +785,20 @@ fn staged_capability_grant_revoke_and_trusted_command_prepare_and_rollback() {
             .status,
         "rejected"
     );
+}
+
+fn assert_cap_authz_pub_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -11,7 +11,7 @@ Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607, O7-REQ-3cf9f857-8083-45
 
 ## 实现 crate 与宿主接线
 
-`oasis7_simulator` 拥有确定性 WorldKernel/WorldModel、动作与原生事件、scenario、query、快照与回放。它只依赖已有 API/ABI 合同和序列化/hash 库，独立 native/WASM 使用同一套内核实现；AgentBehavior、Runner、Provider/model 执行、源码编译 IO 与旧归档组合仍由 `oasis7` 宿主适配。纯内核的默认 compiler 不接触宿主环境，native 宿主明确注入原 compiler。内核规则与恢复测试随实现迁入新 crate；完整旧归档及宿主 compiler 集成测试留宿主。
+`oasis7_simulator` 拥有确定性 WorldKernel/WorldModel、动作与原生事件、scenario、query、快照与回放。它只依赖已有 API/ABI 合同和序列化/hash 库，独立 native/WASM 使用同一套内核实现；历史 `crates/oasis7` 兼容伞包退役（`#7440`）与拆包收口后，无 LLM 依赖的 `bootstrap`、`gameplay_actions` 与 `simulator_archive` 组合归档适配由 `oasis7_runtime_world_host`（`#10591`）承载，AgentBehavior、Runner、Provider/model 执行与源码编译 IO 由 `oasis7_runtime_host` 承载（底层零 World 执行内核抽入 `oasis7_runtime_kernel` `#10665`）。纯内核的默认 compiler 不接触宿主环境，native 宿主明确注入原 compiler。内核规则与恢复测试随实现留存 `oasis7_simulator`；完整旧归档及宿主 compiler 集成测试归对应宿主包。
 
 宿主只通过限定的 effect intent/receipt 记录入口提交原 trace 值，event identity/time 仍由内核分配。只读 schedule query 明确区分 SimulatorStock 与 HostLedgers；后者只省略模拟库存检查，宿主仍负责自己的账本可负担性与实际执行时重检，query 结果不是准入凭据。Viewer 通过公开只读查询消费纯内核，不跨 crate 借用私有 recorder 或内部校验方法。
 

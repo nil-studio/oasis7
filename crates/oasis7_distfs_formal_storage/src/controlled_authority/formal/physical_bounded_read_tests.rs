@@ -71,16 +71,16 @@ fn actual_unknown_length_compressed_and_raw_wire_hash_and_fee() {
         drop(out);
         assert_eq!(memory.used(), 0);
         FRAME_DECODES.with(|v| v.set(0));
-        assert!(
-            read_unknown_length_durable_v1(
+        assert_bounded_read_err(
+            &read_unknown_length_durable_v1(
                 &path,
                 &original.0,
                 original.1.len() - 1,
                 &memory,
                 &mut work(),
-                &mut || false
-            )
-            .is_err()
+                &mut || false,
+            ),
+            "read_unknown_length_durable_v1( &path, &original.0, original.1.len() ...",
         );
         FRAME_DECODES.with(|v| assert_eq!(v.get(), 0, "cap must reject before payload codec"));
         assert_eq!(memory.used(), 0);
@@ -102,9 +102,9 @@ fn only_missing_selector_returns_none_and_bad_present_selector_is_error() {
         b"invalid-present-selector",
     )
     .unwrap();
-    assert!(
-        read_unknown_length_durable_v1(&path, &id, 100, &memory, &mut work(), &mut || false)
-            .is_err()
+    assert_bounded_read_err(
+        &read_unknown_length_durable_v1(&path, &id, 100, &memory, &mut work(), &mut || false),
+        "read_unknown_length_durable_v1(&path, &id, 100, &memory, &mut work(),...",
     );
     assert_eq!(memory.used(), 0);
 }
@@ -133,16 +133,16 @@ fn fresh_second_call_rejects_frame_corruption_after_success() {
         b"broken",
     )
     .unwrap();
-    assert!(
-        read_unknown_length_durable_v1(
+    assert_bounded_read_err(
+        &read_unknown_length_durable_v1(
             &path,
             &original.0,
             original.1.len(),
             &memory,
             &mut work(),
-            &mut || false
-        )
-        .is_err()
+            &mut || false,
+        ),
+        "read_unknown_length_durable_v1( &path, &original.0, original.1.len(),...",
     );
     assert_eq!(memory.used(), 0);
 }
@@ -178,16 +178,16 @@ fn fresh_second_call_rejects_selector_mutation_and_alias_conflict() {
             )
             .unwrap();
         }
-        assert!(
-            read_unknown_length_durable_v1(
+        assert_bounded_read_err(
+            &read_unknown_length_durable_v1(
                 &path,
                 &original.0,
                 4096,
                 &memory,
                 &mut work(),
-                &mut || false
-            )
-            .is_err()
+                &mut || false,
+            ),
+            "read_unknown_length_durable_v1( &path, &original.0, 4096, &memory, &m...",
         );
         assert_eq!(memory.used(), 0);
     }
@@ -211,16 +211,16 @@ fn continuous_steps_io_metadata_and_memory_exhaustion_return_no_owner() {
             2 => w.remaining_metadata_bytes = 0,
             _ => {}
         }
-        assert!(
-            read_unknown_length_durable_v1(
+        assert_bounded_read_err(
+            &read_unknown_length_durable_v1(
                 &path,
                 &original.0,
                 10_000,
                 &memory,
                 &mut w,
-                &mut || false
-            )
-            .is_err()
+                &mut || false,
+            ),
+            "read_unknown_length_durable_v1( &path, &original.0, 10_000, &memory, ...",
         );
         assert_eq!(memory.used(), 0);
     }
@@ -228,12 +228,12 @@ fn continuous_steps_io_metadata_and_memory_exhaustion_return_no_owner() {
     let memory = memory();
     let mut w = work();
     let mut observations = 0;
-    assert!(
-        read_unknown_length_durable_v1(&path, &original.0, 10_000, &memory, &mut w, &mut || {
+    assert_bounded_read_err(
+        &read_unknown_length_durable_v1(&path, &original.0, 10_000, &memory, &mut w, &mut || {
             observations += 1;
             observations >= 6
-        })
-        .is_err()
+        }),
+        "read_unknown_length_durable_v1(&path, &original.0, 10_000, &memory, &...",
     );
     assert!(observations >= 6);
     assert!(w.remaining_steps < 1_000_000);
@@ -256,10 +256,26 @@ fn continuous_work_is_not_reset_between_reads() {
     let spent = initial - w.remaining_read_bytes;
     assert!(spent > 0);
     w.remaining_read_bytes = spent - 1;
-    assert!(
-        read_unknown_length_durable_v1(&path, &original.0, 2000, &memory, &mut w, &mut || false)
-            .is_err()
+    assert_bounded_read_err(
+        &read_unknown_length_durable_v1(&path, &original.0, 2000, &memory, &mut w, &mut || false),
+        "read_unknown_length_durable_v1(&path, &original.0, 2000, &memory, &mu...",
     );
     assert_eq!(w.remaining_read_bytes, 0);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_bounded_read_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
