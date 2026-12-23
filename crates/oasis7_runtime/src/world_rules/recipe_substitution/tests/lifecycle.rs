@@ -42,7 +42,6 @@ pub(crate) fn industrial_fifo(
         SubstitutionConversionV1, SubstitutionProfileRefV1, SubstitutionResidualV1,
         SubstitutionRoundingV1, SubstitutionRuleV1,
     };
-    use oasis7_wasm_abi::*;
     let (mut state, key, mut accept) = producer::root_fixture();
     state
         .factories
