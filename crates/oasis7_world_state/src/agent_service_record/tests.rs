@@ -79,6 +79,7 @@ fn sample_events() -> Vec<(DomainEvent, ServiceBadgeReplayContextV1)> {
                 output_ledger: MaterialLedgerId::World,
                 bottleneck_tags: vec![],
                 logistics_route_ids: vec![],
+                logistics_path_ids: vec![],
             },
             ServiceBadgeReplayContextV1 {
                 tick: 12,
