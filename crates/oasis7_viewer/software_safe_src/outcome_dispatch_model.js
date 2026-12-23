@@ -91,3 +91,43 @@ export function resolveOutcomeDispatchView(playerGameplay, locale = "en") {
     issuesLedgerReward: false,
   };
 }
+
+const SUBSURFACE_TIER_LABELS = {
+  rich_ore_pocket: ["富矿袋", "Rich ore pocket"],
+  ancient_salvage_cache: ["古遗打捞箱", "Ancient salvage cache"],
+  decoy_empty: ["空岩层", "Empty rock layer"],
+};
+
+export function resolveSubsurfaceDiscoverySummary(playerGameplay, locale = "en") {
+  const zh = String(locale || "en").startsWith("zh");
+  const reveals = Array.isArray(playerGameplay?.subsurface_pocket_reveals)
+    ? playerGameplay.subsurface_pocket_reveals
+    : [];
+  const masks = playerGameplay?.subsurface_site_masks && typeof playerGameplay.subsurface_site_masks === "object"
+    ? playerGameplay.subsurface_site_masks
+    : {};
+  const maskedSiteIds = Object.keys(masks)
+    .sort()
+    .filter((id) => masks[id]?.unrevealed_subsurface_layer === true);
+  const items = reveals
+    .filter((r) => r && typeof r === "object" && r.site_id)
+    .map((r) => {
+      const tier = String(r.reward_tier || "decoy_empty");
+      const [zhLabel, enLabel] = SUBSURFACE_TIER_LABELS[tier] || SUBSURFACE_TIER_LABELS.decoy_empty;
+      const delivered = Array.isArray(r.delivered_to_container) ? r.delivered_to_container : [];
+      const held = Array.isArray(r.held_in_output_buffer) ? r.held_in_output_buffer : [];
+      return {
+        siteId: String(r.site_id),
+        rewardTier: tier,
+        label: zh ? zhLabel : enLabel,
+        deliveredSummary: formatNetMaterialStacks(delivered),
+        heldInBufferSummary: formatNetMaterialStacks(held),
+        hasStamp: tier === "rich_ore_pocket" || tier === "ancient_salvage_cache",
+      };
+    });
+  return {
+    revealedCount: items.length,
+    maskedSiteIds,
+    items,
+  };
+}

@@ -290,6 +290,11 @@ impl ViewerRuntimeLiveServer {
         } else {
             (None, None)
         };
+        let subsurface = super::flywheel_subsurface_projection::project_subsurface_host_facts(
+            runtime_state,
+            agent_id,
+            own,
+        );
         let (latest_outcome_dispatch, harvest_unpack_header) = if own {
             build_outcome_dispatch_and_harvest(
                 agent_id.unwrap_or(""),
@@ -301,6 +306,7 @@ impl ViewerRuntimeLiveServer {
                 &f.retained_domain_events,
                 &dilemma_inbox,
                 own,
+                &subsurface,
             )
         } else {
             (None, None)
@@ -315,6 +321,8 @@ impl ViewerRuntimeLiveServer {
             preflight_intent_echo_presets,
             latest_outcome_dispatch,
             harvest_unpack_header,
+            subsurface_pocket_reveals: subsurface.pocket_reveals,
+            subsurface_site_masks: subsurface.site_masks,
         }));
     }
 }
@@ -330,6 +338,7 @@ fn build_outcome_dispatch_and_harvest(
     retained_domain_events: &[(u64, DomainEvent)],
     inbox: &DilemmaInboxView,
     caller_is_authorized_owner: bool,
+    subsurface: &super::flywheel_subsurface_projection::SubsurfaceHostProjection,
 ) -> (Option<serde_json::Value>, Option<serde_json::Value>) {
     let active_guardrails = standing_policies
         .iter()
@@ -372,6 +381,14 @@ fn build_outcome_dispatch_and_harvest(
             }
         }
     }
+    if subsurface.any_revealed {
+        all_refs.extend(subsurface.receipt_refs.iter().cloned());
+        post_refs.extend(subsurface.receipt_refs.iter().cloned());
+        for s in &subsurface.bonus_stacks {
+            *all_totals.entry(s.kind.clone()).or_insert(0) += s.amount;
+            *post_totals.entry(s.kind.clone()).or_insert(0) += s.amount;
+        }
+    }
     let to_stacks = |m: BTreeMap<String, i64>| -> Vec<MaterialStack> {
         m.into_iter()
             .filter(|(_, a)| *a != 0)
@@ -388,12 +405,12 @@ fn build_outcome_dispatch_and_harvest(
             settled_receipt_refs: &refs,
             risk_posture: RiskPosturePresetV1::Balanced,
             active_guardrails,
-            subsurface_pocket_revealed: false,
+            subsurface_pocket_revealed: subsurface.any_revealed,
             crisis_window_weathered: false,
             beacon_relief_fulfilled: false,
             guardrail_halted_before_collapse: escalated,
             output_container_full: false,
-            output_buffer_held: false,
+            output_buffer_held: subsurface.any_output_buffer_held,
             durability_ppm_after: active_guardrails.min_durability_ppm,
             durability_loss_ppm_actual: 0,
             electricity_after,

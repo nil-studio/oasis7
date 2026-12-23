@@ -486,6 +486,10 @@ pub struct PlayerFlywheelReadProjectionV1 {
     pub latest_outcome_dispatch: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harvest_unpack_header: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subsurface_pocket_reveals: Vec<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub subsurface_site_masks: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 // The optional classifications use the same public labels for absent and null values.

@@ -273,3 +273,94 @@ fn asserted_reconnect_cannot_inherit_scoped_service_intent_or_recovery() {
     );
     assert!(server.world.state().agents["a"].intent.is_some());
 }
+
+#[test]
+fn subsurface_projection_masks_unrevealed_and_promotes_revealed_pivot() {
+    use oasis7_world_state::subsurface_discovery::{
+        SUBSURFACE_HIDDEN_ORACLE_FIELDS, SubsurfaceDiscoveryRegistryV1,
+        SubsurfaceDiscoveryRuleVersionV1, SubsurfaceDiscoverySlotV1,
+        SubsurfaceDiscoveryTriggerKindV1, SubsurfacePocketRevealedV1, SubsurfaceRewardTierV1,
+    };
+    let mut server = projection_server(false);
+    let mut owner = register(&mut server);
+    let mut snap = server.world.snapshot();
+    let journal = server.world.journal().clone();
+    let mut reg = SubsurfaceDiscoveryRegistryV1 {
+        rule_version: SubsurfaceDiscoveryRuleVersionV1::DeterministicSubsurfaceV1 {
+            rule_manifest_version: 1,
+        },
+        ..Default::default()
+    };
+    reg.slots.insert(
+        "site.alpha".into(),
+        SubsurfaceDiscoverySlotV1 {
+            site_id: "site.alpha".into(),
+            rule_manifest_version: 1,
+            reward_tier: SubsurfaceRewardTierV1::AncientSalvageCache,
+            bonus_stacks: vec![oasis7_world_state::MaterialStack::new("hardware_part", 2)],
+            reveal_mining_cycles_threshold: 3,
+            settled_mining_cycles: 0,
+            revealed: false,
+            revealed_at_tick: None,
+            revealed_trigger: None,
+        },
+    );
+    snap.state.store_subsurface_discovery_registry(&reg);
+    server.world =
+        oasis7_runtime_host::world::from_snapshot(snap.clone(), journal.clone()).unwrap();
+    let unrevealed_pg = wire(&ViewerResponse::Snapshot {
+        snapshot: server.compat_snapshot_for_session(&mut owner),
+    })["snapshot"]["player_gameplay"]
+        .clone();
+    let unrevealed_json = unrevealed_pg.to_string();
+    for secret in SUBSURFACE_HIDDEN_ORACLE_FIELDS {
+        assert!(!unrevealed_json.contains(secret), "leaked `{secret}`");
+    }
+    assert_eq!(
+        unrevealed_pg["subsurface_site_masks"]["site.alpha"]["unrevealed_subsurface_layer"],
+        true
+    );
+    assert!(unrevealed_pg.get("subsurface_pocket_reveals").is_none());
+
+    server.advance_owner_acknowledged_seq("owner", "a");
+    let slot = reg.slots.get_mut("site.alpha").unwrap();
+    slot.revealed = true;
+    slot.settled_mining_cycles = 3;
+    slot.revealed_at_tick = Some(4);
+    slot.revealed_trigger = Some(SubsurfaceDiscoveryTriggerKindV1::CumulativeMiningThreshold);
+    reg.reveal_receipts.insert(
+        "site.alpha".into(),
+        SubsurfacePocketRevealedV1 {
+            site_id: "site.alpha".into(),
+            target_factory_id: "factory.miner.mk1".into(),
+            output_ledger: oasis7_world_state::MaterialLedgerId::World,
+            reward_tier: SubsurfaceRewardTierV1::AncientSalvageCache,
+            trigger_kind: SubsurfaceDiscoveryTriggerKindV1::CumulativeMiningThreshold,
+            delivered_to_container: vec![oasis7_world_state::MaterialStack::new(
+                "hardware_part",
+                2,
+            )],
+            held_in_output_buffer: vec![],
+            settled_at_tick: 4,
+            buffer_job_id: None,
+        },
+    );
+    snap.state.store_subsurface_discovery_registry(&reg);
+    server.world = oasis7_runtime_host::world::from_snapshot(snap, journal).unwrap();
+    let revealed_pg = wire(&ViewerResponse::Snapshot {
+        snapshot: server.compat_snapshot_for_session(&mut owner),
+    })["snapshot"]["player_gameplay"]
+        .clone();
+    assert_eq!(
+        revealed_pg["subsurface_pocket_reveals"][0]["reward_tier"],
+        "ancient_salvage_cache"
+    );
+    assert_eq!(
+        revealed_pg["latest_outcome_dispatch"]["primary_causal_pivot"],
+        "subsurface_pocket_revealed"
+    );
+    assert_eq!(
+        revealed_pg["harvest_unpack_header"]["revealed_subsurface_count"],
+        1
+    );
+}
