@@ -53,12 +53,15 @@ function sameDeviceScope(a, b) {
     && ["agent_id", "owner_key_digest", "owner_generation", "control_generation"].every(k => a.state[k] === b.state[k])
     && ["account_key", "binding_digest", "policy_digest", "branch_id", "reorg_epoch"].every(k => a.control[k] === b.control[k])
     && ["device_fingerprint", "grant_id", "task_id", "valid_until_tick", "remaining_batches"].every(k => old[k] === current[k])
-    && prior.checkpoint_digest === next.checkpoint_digest && prior.authority_context === next.authority_context
+    && prior.authority_context === next.authority_context
     && prior.anchor.active_authority_id === next.anchor.active_authority_id
     && BigInt(b.control.logical_tick) >= BigInt(a.control.logical_tick)
-    && (next.anchor.position > prior.anchor.position ||
-      (next.anchor.position === prior.anchor.position && next.anchor.record_id === prior.anchor.record_id
-        && a.control.logical_tick === b.control.logical_tick));
+    // The qualified checkpoint includes the head record. Both digests
+    // advance with the head, but neither can change at the same position.
+    && (next.anchor.position > prior.anchor.position
+      ? next.anchor.record_id !== prior.anchor.record_id && next.checkpoint_digest !== prior.checkpoint_digest
+      : next.anchor.position === prior.anchor.position && next.anchor.record_id === prior.anchor.record_id
+        && next.checkpoint_digest === prior.checkpoint_digest && a.control.logical_tick === b.control.logical_tick);
 }
 
 export function createHostedMapAdmission({

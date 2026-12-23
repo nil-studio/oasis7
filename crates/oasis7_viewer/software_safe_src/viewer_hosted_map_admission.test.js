@@ -162,7 +162,9 @@ it("rechecks the installed device against the same account and task without admi
     runtimeStatus: "registered", boundAgentId: agentId });
   const seen = () => ({
     state: { ...binding().state, control_generation: "2" },
-    control: { generation: "2", logical_tick: "9", current: { device_fingerprint: pair.publicKey,
+    control: { generation: "2", logical_tick: "9", branch_id: "main", reorg_epoch: "0",
+      policy_digest: "policy", binding_digest: "binding", account_key: "account",
+      current: { device_fingerprint: pair.publicKey,
       remaining_batches: "2", grant_id: "allow", task_id: "smelt", valid_until_tick: "10" } },
     publication: { checkpoint_digest: "a", authority_context: "b", anchor: { position: 4,
       record_id: "c", active_authority_id: "d" } },
@@ -171,6 +173,32 @@ it("rechecks the installed device against the same account and task without admi
   f.entry.matchesControlDevice = vi.fn(async b => b.control.current.device_fingerprint === pair.publicKey);
   expect(await f.play()).toEqual({ phase: "control_confirmed", remaining: "2" });
   expect(f.entry.read).toHaveBeenCalledTimes(2);
+  function advanced() {
+    const next = seen();
+    next.publication.anchor.position++;
+    next.publication.anchor.record_id = "new-record";
+    next.publication.checkpoint_digest = "new-checkpoint";
+    next.control.logical_tick = "10";
+    return next;
+  }
+  f.entry.read.mockResolvedValueOnce(seen()).mockResolvedValueOnce(advanced());
+  expect(await f.play()).toEqual({ phase: "control_confirmed", remaining: "2" });
+  for (const mutate of [
+    v => { v.publication.anchor.active_authority_id = "other"; },
+    v => { v.publication.authority_context = "other"; },
+    v => { v.publication.anchor.record_id = "c"; },
+    v => { v.publication.checkpoint_digest = "a"; },
+    v => { v.control.logical_tick = "8"; },
+    v => { v.control.branch_id = "other"; },
+    v => { v.control.reorg_epoch = "1"; },
+    v => { v.control.policy_digest = "other"; },
+    v => { v.control.binding_digest = "other"; },
+  ]) {
+    const late = advanced();
+    mutate(late);
+    f.entry.read.mockResolvedValueOnce(seen()).mockResolvedValueOnce(late);
+    expect(await f.play()).toEqual({ phase: "verify_world" });
+  }
   for (const mutate of [
     v => { v.control.current = null; },
     v => { v.state.control_generation = "3"; },
@@ -179,6 +207,8 @@ it("rechecks the installed device against the same account and task without admi
     v => { v.control.current.remaining_batches = "1"; },
     v => { v.publication.anchor.position--; },
     v => { v.publication.anchor.record_id = "other"; },
+    v => { v.publication.checkpoint_digest = "other"; },
+    v => { v.control.logical_tick = "10"; },
     v => { v.publication.authority_context = "other"; },
   ]) {
     const late = seen();
