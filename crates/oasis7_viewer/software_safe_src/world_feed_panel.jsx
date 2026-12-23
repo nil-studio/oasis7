@@ -361,32 +361,58 @@ function WorldFeedPanel(props) {
                           {tr(locale(), `查看明确回执 ${event.receipt_ref}`, `View explicit receipt ${event.receipt_ref}`)}
                         </a>
                       </Show>
-                      <Show when={moduleEntity()}>
-                        {(module) => (
-                          <button
-                            type="button"
-                            class="world-feed__module-locate"
-                            data-world-feed-module-locate={module().id}
-                            aria-label={`${tr(locale(), "定位模块", "Locate module")} ${readableModuleLabel(module(), locale())}`}
-                            onClick={() => props.onFocusModule?.(event)}
-                          >
-                            {tr(locale(), "定位模块", "Locate module")}: {readableModuleLabel(module(), locale())}
-                          </button>
-                        )}
-                      </Show>
-                      <Show when={anchorTarget()}>
-                        {(anchor) => (
-                          <button
-                            type="button"
-                            class="world-feed__module-locate world-feed__entity-locate"
-                            data-world-feed-entity-locate={`${anchor().kind}:${anchor().id}`}
-                            aria-label={`${tr(locale(), "定位目标", "Locate target")} ${anchor().label}`}
-                            onClick={() => props.onFocusAnchorEntity?.(event)}
-                          >
-                            {tr(locale(), "定位目标", "Locate target")}: {anchor().label}
-                          </button>
-                        )}
-                      </Show>
+                      <div class="world-feed__event-actions">
+                        <Show when={moduleEntity()}>
+                          {(module) => (
+                            <>
+                              <button
+                                type="button"
+                                class="world-feed__module-locate"
+                                data-world-feed-module-locate={module().id}
+                                aria-label={`${tr(locale(), "定位模块", "Locate module")} ${readableModuleLabel(module(), locale())}`}
+                                onClick={() => props.onFocusModule?.(event)}
+                              >
+                                {tr(locale(), "定位模块", "Locate module")}: {readableModuleLabel(module(), locale())}
+                              </button>
+                              <Show when={typeof props.onPanStageToEntity === "function"}>
+                                <button
+                                  type="button"
+                                  class="world-feed__module-locate world-feed__pan-stage"
+                                  data-world-feed-pan-stage={`module_visual:${module().id}`}
+                                  onClick={() => props.onPanStageToEntity({ kind: "module_visual", id: module().id })}
+                                >
+                                  {tr(locale(), "⊕ 视野居中", "⊕ Center View")}
+                                </button>
+                              </Show>
+                            </>
+                          )}
+                        </Show>
+                        <Show when={anchorTarget()}>
+                          {(anchor) => (
+                            <>
+                              <button
+                                type="button"
+                                class="world-feed__module-locate world-feed__entity-locate"
+                                data-world-feed-entity-locate={`${anchor().kind}:${anchor().id}`}
+                                aria-label={`${tr(locale(), "定位目标", "Locate target")} ${anchor().label}`}
+                                onClick={() => props.onFocusAnchorEntity?.(event)}
+                              >
+                                {tr(locale(), "定位目标", "Locate target")}: {anchor().label}
+                              </button>
+                              <Show when={typeof props.onPanStageToEntity === "function"}>
+                                <button
+                                  type="button"
+                                  class="world-feed__module-locate world-feed__pan-stage"
+                                  data-world-feed-pan-stage={`${anchor().kind}:${anchor().id}`}
+                                  onClick={() => props.onPanStageToEntity({ kind: anchor().kind, id: anchor().id })}
+                                >
+                                  {tr(locale(), "⊕ 视野居中", "⊕ Center View")}
+                                </button>
+                              </Show>
+                            </>
+                          )}
+                        </Show>
+                      </div>
                     </article>
                   );
                 }}
@@ -394,7 +420,7 @@ function WorldFeedPanel(props) {
             </Show>
           </div>
         </Show>
-        <AsyncReliefEchoList echoes={typeof props.reliefEchoes === "function" ? props.reliefEchoes() : props.reliefEchoes} locale={locale()} />
+        <AsyncReliefEchoList echoes={typeof props.reliefEchoes === "function" ? props.reliefEchoes() : props.reliefEchoes} locale={locale()} onPanToSite={(siteId) => props.onPanStageToEntity?.({ kind: "location", id: siteId })} />
       </div>
     </details>
   );

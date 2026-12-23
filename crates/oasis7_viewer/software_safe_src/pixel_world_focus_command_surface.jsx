@@ -2,6 +2,10 @@ import { createSignal, For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { handleAgentChatComposerKeyDown } from "./viewer_interaction_panel.jsx";
 import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
+import { AgentServiceRecordBadges } from "./agent_service_record_badges.jsx";
+import { resolveAgentServiceRecordView } from "./agent_service_record_model.js";
+import { NextDispatchCliffhangerBar } from "./cliffhanger_relief_surface.jsx";
+import { resolveCliffhangerView } from "./cliffhanger_relief_model.js";
 import {
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
@@ -338,6 +342,13 @@ export function PixelWorldFocusCommandSurface(props) {
           onSelectTarget={selectFocusTarget}
           onViewMap={props.onCloseDrawer}
         />
+        <Show when={(() => {
+          const rec = resolveAgentServiceRecordView(core.state.snapshot?.player_gameplay, locale());
+          return rec && (!rec.agentId || rec.agentId === agentId()) ? rec : null;
+        })()}>
+          {(rec) => <AgentServiceRecordBadges view={rec()} locale={locale()} showSignature={true} />}
+        </Show>
+        <NextDispatchCliffhangerBar view={resolveCliffhangerView(core.state.snapshot?.player_gameplay, locale())} locale={locale()} />
         <Show when={!chatCapability().enabled}>
           <div class="empty">{chatCapability().reason}</div>
         </Show>

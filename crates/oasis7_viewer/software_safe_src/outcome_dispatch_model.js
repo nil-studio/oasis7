@@ -29,13 +29,29 @@ export function formatReadableAgencyActionLabel(rawActionOrHint, locale = "en") 
   return trimmed;
 }
 
-export function formatNetMaterialStacks(stacks) {
+const MATERIAL_STACK_ZH = {
+  iron_ingot: "精炼铁锭",
+  refined_iron: "精炼铁锭",
+  iron_ore: "铁矿石",
+  water_ice: "水冰",
+  rare_earth_oxide: "稀土氧化物",
+  alloy_plate: "合金板",
+  electricity: "电力",
+  hardware_part: "五金构件",
+  repair_kit: "维修组件",
+  carbon_fuel: "碳燃料",
+  sulfide_ore: "硫化物矿",
+};
+
+export function formatNetMaterialStacks(stacks, locale = "en") {
   if (!Array.isArray(stacks) || stacks.length === 0) return "";
+  const zh = String(locale || "en").toLowerCase().startsWith("zh");
   return stacks
     .filter((s) => s && s.kind && Number(s.amount || 0) !== 0)
     .map((s) => {
       const amt = Number(s.amount);
-      return `${s.kind} ${amt > 0 ? `+${amt}` : amt}`;
+      const kindLabel = zh ? (MATERIAL_STACK_ZH[s.kind] || s.kind) : s.kind;
+      return `${kindLabel} ${amt > 0 ? `+${amt}` : amt}`;
     })
     .join(" · ");
 }
@@ -53,7 +69,7 @@ export function resolveHarvestUnpackView(playerGameplay, locale = "en") {
     windowCompleteness: String(raw.window_completeness || "complete_since_ack"),
     lastAckSeq: raw.last_acknowledged_seq ?? null,
     headline: pickLocalizedEchoText(raw.headline, locale),
-    stacksSummary: formatNetMaterialStacks(raw.net_outcome_stacks),
+    stacksSummary: formatNetMaterialStacks(raw.net_outcome_stacks, locale),
     revealedSubsurfaceCount: Number(raw.revealed_subsurface_count || 0),
     reliefBeaconAckCount: Number(raw.relief_beacon_ack_count || 0),
     preservedElectricity: Number(raw.total_preserved_electricity_units || 0),
@@ -85,7 +101,7 @@ export function resolveOutcomeDispatchView(playerGameplay, locale = "en") {
     primaryCausalPivot: String(raw.primary_causal_pivot || "steady_batch_completed"),
     headline: pickLocalizedEchoText(raw.headline, locale),
     causalPivotLine: pickLocalizedEchoText(raw.causal_pivot_line, locale),
-    stacksSummary: formatNetMaterialStacks(raw.net_outcome_stacks),
+    stacksSummary: formatNetMaterialStacks(raw.net_outcome_stacks, locale),
     policyCreditLine: policyCredit,
     postureTradeoffLine: postureTradeoff,
     issuesLedgerReward: false,
@@ -120,8 +136,8 @@ export function resolveSubsurfaceDiscoverySummary(playerGameplay, locale = "en")
         siteId: String(r.site_id),
         rewardTier: tier,
         label: zh ? zhLabel : enLabel,
-        deliveredSummary: formatNetMaterialStacks(delivered),
-        heldInBufferSummary: formatNetMaterialStacks(held),
+        deliveredSummary: formatNetMaterialStacks(delivered, locale),
+        heldInBufferSummary: formatNetMaterialStacks(held, locale),
         hasStamp: tier === "rich_ore_pocket" || tier === "ancient_salvage_cache",
       };
     });

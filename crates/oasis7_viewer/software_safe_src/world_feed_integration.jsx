@@ -83,6 +83,22 @@ export function WorldFeedSurface({ core, locale, tr, onReloadSnapshot, onRetryFe
         }
         return applied;
       }}
+      onPanStageToEntity={(ref) => {
+        if (!ref?.kind || !ref?.id) return;
+        const collections = core?.entityCollections?.() || {};
+        let pos = null;
+        if (ref.kind === "location") {
+          pos = (collections.locations || []).find((l) => l.id === ref.id)?.pos || null;
+        } else if (ref.kind === "agent") {
+          pos = (collections.agents || []).find((a) => a.id === ref.id)?.pos || null;
+        } else if (ref.kind === "module_visual") {
+          const m = (collections.moduleVisualEntities || []).find((e) => e.id === ref.id);
+          pos = m?.pos || m?.anchor?.data?.pos || null;
+        }
+        if (pos && typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("oasis7:pixel-world-pan-to-entity", { detail: { ref, pos } }));
+        }
+      }}
     />
   );
 }

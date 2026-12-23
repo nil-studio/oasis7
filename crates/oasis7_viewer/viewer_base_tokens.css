@@ -637,3 +637,214 @@ input[type="email"], input[type="number"], input[type="search"], input[type="tex
 #viewer-focus-command-drawer .command-agent-tactical-card {
   margin-block: 2px;
 }
+
+.pixel-world-canvas__hover-status {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  background: rgba(14, 36, 52, 0.85);
+  color: #bae6fd;
+}
+.pixel-world-canvas__hover-status--good {
+  border-color: rgba(52, 211, 153, 0.54);
+  background: rgba(10, 42, 32, 0.88);
+  color: #a7f3d0;
+}
+.pixel-world-canvas__hover-status--warn {
+  border-color: rgba(251, 146, 60, 0.68);
+  background: rgba(54, 24, 10, 0.9);
+  color: #fed7aa;
+}
+@media (min-width: 1100px) {
+  body:has(#viewer-world-feed[open]) [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout,
+  html[data-viewer-active-route="command"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout,
+  html[data-viewer-active-route="targets"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout {
+    right: 474px;
+    top: 66px;
+    z-index: 38;
+    max-width: calc(100vw - 710px);
+  }
+}
+@media (min-width: 1241px) {
+  [data-viewer-shell="player-fullscreen"] [data-viewer-overlay="world-hud"].pixel-world-host--focus:has(.pixel-world-focus-drawer[open]) .pixel-world-tactical-radar {
+    right: 452px;
+    bottom: 58px;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+  [data-viewer-shell="player-fullscreen"] [data-viewer-overlay="world-hud"].pixel-world-host--focus:has(.pixel-world-focus-drawer[open]) .pixel-world-canvas__camera-controls {
+    right: 452px;
+    bottom: 14px;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+  #viewer-details-panel .harvest-unpack-header,
+  #viewer-details-panel .outcome-dispatch-card,
+  #viewer-details-panel .cliffhanger-bar {
+    padding: 7px 10px;
+    gap: 4px;
+  }
+}
+.pixel-world-tactical-radar__hover {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  background: rgba(8, 22, 32, 0.92);
+  font-size: 10.5px;
+  color: #e2e8f0;
+  min-width: 0;
+}
+.pixel-world-tactical-radar__hover strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.pixel-world-tactical-radar__hover-badge {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+.pixel-world-tactical-radar__hover--danger {
+  border-color: rgba(248, 113, 113, 0.52);
+  background: rgba(44, 12, 16, 0.92);
+}
+.pixel-world-tactical-radar__hover--danger .pixel-world-tactical-radar__hover-badge {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fecaca;
+}
+.pixel-world-tactical-radar__hover--warn {
+  border-color: rgba(251, 191, 36, 0.5);
+  background: rgba(42, 24, 10, 0.92);
+}
+.pixel-world-tactical-radar__hover--warn .pixel-world-tactical-radar__hover-badge {
+  background: rgba(245, 158, 11, 0.24);
+  color: #fde68a;
+}
+.pixel-world-tactical-radar__hover--good {
+  border-color: rgba(52, 211, 153, 0.48);
+  background: rgba(8, 32, 26, 0.92);
+}
+.pixel-world-tactical-radar__hover--good .pixel-world-tactical-radar__hover-badge {
+  background: rgba(52, 211, 153, 0.22);
+  color: #a7f3d0;
+}
+
+.harvest-unpack-header,
+.outcome-dispatch-card,
+.cliffhanger-bar {
+  display: grid;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(141, 199, 170, 0.24);
+  background: linear-gradient(180deg, rgba(14, 26, 22, 0.84), rgba(9, 16, 15, 0.9));
+}
+.harvest-unpack-header {
+  border-left: 3px solid #34d399;
+}
+.outcome-dispatch-card {
+  border-color: rgba(99, 179, 255, 0.26);
+  border-left: 3px solid #38bdf8;
+  background: linear-gradient(180deg, rgba(12, 24, 32, 0.86), rgba(9, 16, 22, 0.92));
+}
+.cliffhanger-bar {
+  border-color: rgba(251, 191, 36, 0.34);
+  border-left: 3px solid #fbbf24;
+  background: linear-gradient(180deg, rgba(32, 24, 12, 0.82), rgba(14, 16, 15, 0.92));
+}
+.harvest-unpack-header p,
+.outcome-dispatch-card p,
+.cliffhanger-bar p,
+.world-feed__relief-echo p {
+  margin: 0;
+  line-height: 1.42;
+  font-size: 12.5px;
+  color: #e2e8f0;
+}
+.harvest-unpack-header [data-harvest-headline],
+.outcome-dispatch-card [data-outcome-headline] {
+  font-weight: 700;
+  color: #f8fafc;
+}
+.outcome-dispatch-card [data-outcome-causal-pivot] {
+  font-size: 12px;
+  color: #bae6fd;
+}
+.outcome-dispatch-card [data-outcome-posture-tradeoff] {
+  justify-self: start;
+}
+.outcome-dispatch-card footer[data-outcome-dispatch-signature] {
+  padding-top: 5px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+.cliffhanger-bar progress {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 7px;
+  border: none;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(15, 23, 30, 0.92);
+}
+.cliffhanger-bar progress::-webkit-progress-bar {
+  background: rgba(15, 23, 30, 0.92);
+  border-radius: 999px;
+}
+.cliffhanger-bar progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #34d399 0%, #fbbf24 100%);
+  border-radius: 999px;
+}
+.agent-service-record {
+  gap: 5px;
+  align-items: center;
+}
+.agent-service-record [data-service-badge] {
+  border-color: rgba(251, 191, 36, 0.38);
+  background: rgba(45, 30, 12, 0.72);
+  color: #fde68a;
+  font-size: 11px;
+}
+.world-feed__relief-echoes {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+.world-feed__relief-echo {
+  display: grid;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  border-left: 3px solid #34d399;
+  background: linear-gradient(180deg, rgba(11, 34, 28, 0.84), rgba(8, 19, 20, 0.92));
+}
+.world-feed__event-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.world-feed__pan-stage {
+  justify-self: start;
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(10, 30, 44, 0.84);
+  color: #bae6fd;
+}
+.world-feed__pan-stage:hover {
+  border-color: rgba(125, 211, 252, 0.85);
+  background: rgba(14, 44, 64, 0.92);
+}

@@ -196,6 +196,7 @@ export function computeCoordinateAxisTicks(worldBounds, width, height, cameraSta
   }
 
   const yMinPx = focusActive ? 172 : 132;
+  const yMaxPx = focusActive ? height - 136 : height - 346;
   const yStepCm = depthCm <= widthCm * 0.65 ? Math.max(1000, Math.round(stepCm / 2)) : stepCm;
   const yTicks = [];
   for (let yCm = yStepCm; yCm < depthCm; yCm += yStepCm) {
@@ -205,7 +206,7 @@ export function computeCoordinateAxisTicks(worldBounds, width, height, cameraSta
       cm: yCm,
       px: Math.round(pt.y),
       label: formatAxisMeters(yCm),
-      showLabel: pt.y >= yMinPx && pt.y <= height - 304,
+      showLabel: pt.y >= yMinPx && pt.y <= yMaxPx,
     });
   }
 
@@ -259,7 +260,7 @@ export function drawTacticalCoordinateAxes(
     && trackerX >= 224
     && trackerX <= rightSafeLimit
     && !(focusActive && renderState?.selection?.id && trackerX >= width * 0.33 && trackerX <= width * 0.72);
-  const showTrackerY = trackerY !== null && trackerY >= (focusActive ? 172 : 132) && trackerY <= height - 304;
+  const showTrackerY = trackerY !== null && trackerY >= (focusActive ? 172 : 132) && trackerY <= (focusActive ? height - 136 : height - 346);
 
   // Top X-axis calibrated survey rail
   for (const tick of model.xTicks) {
