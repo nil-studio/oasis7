@@ -13,7 +13,7 @@ const DOMAIN = "game_participant_register_v1";
 const FORMAL_LOOKUP = "/v1/world/formal-participant-lookup";
 const OWNER_VIEW = "/v1/world/participant-owner-view";
 const VIEW = "/v1/world/view-json";
-const routes = new Set(["/participant/binding", "/participant/reservation", "/participant/authorize", "/participant/submit", "/participant/lookup",
+const routes = new Set(["/participant/device-control", "/participant/binding", "/participant/reservation", "/participant/authorize", "/participant/submit", "/participant/lookup",
   "/participant/owner-view", "/entry-owner/control", "/entry-executor/control"]);
 
 async function boundedText(response, maximum) {

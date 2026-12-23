@@ -242,3 +242,44 @@ it("retires a published Owner before checking a successor on the same gate", asy
   expect(f.join).toHaveBeenCalledOnce();
   expect(f.entry.openObserved).toHaveBeenCalledOnce();
 });
+
+it("requires an exact approved generation and fresh slot epoch before joining as a device", async () => {
+  const f = fixture();
+  const pair = await generateEphemeralEd25519Keypair();
+  const next = { ...binding(), deviceControl: true, control: {
+    generation: "2", logical_tick: "10", branch_id: "main", reorg_epoch: "0",
+    policy_digest: "policy", binding_digest: "binding", account_key: "account",
+    current: { device_fingerprint: "fingerprint", remaining_batches: "1", grant_id: "g", task_id: "smelt", valid_until_tick: "12" } },
+    publication: { checkpoint_digest: "a", authority_context: "b", anchor: { position: 5,
+      record_id: "c", active_authority_id: "d" } } };
+  next.state.control_generation = "2";
+  const confirmed = { expectedEpoch: 4, generation: "2", fingerprint: "fingerprint", agentId };
+  f.entry.read.mockResolvedValue(next);
+  f.entry.deviceAction = vi.fn(async () => confirmed);
+  f.entry.matchesControlDevice = vi.fn(async () => true);
+  const panel = await f.admission.admit({ accountId, signal: f.signal.signal, devicePanel: true });
+  expect(f.join).not.toHaveBeenCalled();
+  for (const changed of [{ expectedEpoch: 3 }, { generation: "1" }, { fingerprint: "other" }, { agentId: "other" }]) {
+    await expect(panel.run({ kind: "join", confirmed: { ...confirmed, ...changed } })).rejects.toThrow();
+  }
+  expect(f.join).not.toHaveBeenCalled();
+  f.join.mockImplementationOnce(async () => {
+    await installSession(f.state, { ...pair, available: true, playerId: "p", deviceSessionId: "device",
+      sessionEpoch: 5, source: "hosted_account_cookie", hostedAccountId: accountId, registrationStatus: "registered",
+      runtimeStatus: "registered", boundAgentId: agentId });
+  });
+  await expect(panel.run({ kind: "join", confirmed })).resolves.toEqual({ status: "installed" });
+  expect(f.join).toHaveBeenCalledWith({ account_id: accountId }, { takeover: true, expectedEpoch: 4 });
+  const lost = vi.fn();
+  await panel.showMap(lost);
+  expect(f.focus).toHaveBeenCalledWith(agentId);
+  f.admission.observe();
+  expect(lost).not.toHaveBeenCalled();
+  f.state.auth.sessionEpoch++;
+  f.admission.observe();
+  expect(lost).toHaveBeenCalledOnce();
+  expect(f.publish).not.toHaveBeenCalled();
+  expect(f.entry.openObserved).not.toHaveBeenCalled();
+  panel.close();
+  await expect(panel.run({ kind: "status" })).rejects.toThrow();
+});

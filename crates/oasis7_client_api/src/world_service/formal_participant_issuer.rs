@@ -276,3 +276,116 @@ fn verify_lookup(
     }
     Ok(correlation)
 }
+
+/// Only the configured issuer can ask a service to act on a participant's
+/// signed device proof. Inspect and Lookup can never enqueue an action.
+pub const DEVICE_PATH: &str = "/v1/world/formal-participant-device";
+pub const DEVICE_PROBE: &str = "participant_control_device_probe_v1";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceMode {
+    Ready,
+    Inspect,
+    Submit,
+    Lookup,
+    Quote,
+    Probe,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceRequestV1 {
+    pub observation_nonce: String,
+    pub service: String,
+    pub world: WorldIdentity,
+    pub publication: PublicationV1,
+    pub account_key: String,
+    pub mode: DeviceMode,
+    pub signer: SignedReadRequest<serde_json::Value>,
+    // This signature is never part of the browser protocol.
+    pub fresh_issuer_signature: Option<String>,
+    // Lossless serialized quote. Authenticated by the device's quote_digest.
+    pub start: Option<String>,
+}
+
+impl DeviceRequestV1 {
+    pub fn verify(
+        signed: &SignedReadRequest<Self>,
+        world: &WorldIdentity,
+        service: &str,
+    ) -> Result<(), String> {
+        let q = &signed.request;
+        if &q.world != world
+            || !hex32(&q.observation_nonce)
+            || q.service != service
+            || q.account_key.is_empty()
+            || (q.fresh_issuer_signature.is_some()
+                && !matches!(q.mode, DeviceMode::Submit | DeviceMode::Inspect))
+            || q.start.as_ref().is_some_and(|v| v.len() > 32768)
+        {
+            return Err("invalid device request scope".into());
+        }
+        q.publication.validate()?;
+        verify_owner_signature_strict(
+            DEVICE_PATH,
+            q,
+            &signed.subject_public_key,
+            &signed.signature_hex,
+        )
+    }
+}
+
+#[cfg(test)]
+mod device_request_tests {
+    use super::*;
+    use crate::world_service::sign_read_request;
+    use serde_json::json;
+
+    #[test]
+    fn device_envelope_binds_mode_service_account_and_publication() {
+        let world = WorldIdentity {
+            world_id: "world".into(),
+            genesis_digest: "genesis".into(),
+        };
+        let key = hex::encode([11; 32]);
+        let service = "22".repeat(32);
+        let q = DeviceRequestV1 {
+            observation_nonce: "ab".repeat(32),
+            service: service.clone(),
+            world: world.clone(),
+            account_key: "account".into(),
+            mode: DeviceMode::Lookup,
+            publication: PublicationV1 {
+                anchor: FormalReadAnchorRefV1 {
+                    position: 1,
+                    record_id: "77".repeat(32),
+                    active_authority_id: "66".repeat(32),
+                },
+                checkpoint_digest: "44".repeat(32),
+                authority_context: "55".repeat(32),
+            },
+            signer: sign_read_request(DEVICE_PROBE, json!({"generation":1}), &key).unwrap(),
+            fresh_issuer_signature: None,
+            start: None,
+        };
+        let verify = |signed: &SignedReadRequest<DeviceRequestV1>| {
+            DeviceRequestV1::verify(signed, &world, &service)
+        };
+        let signed = sign_read_request(DEVICE_PATH, q.clone(), &key).unwrap();
+        assert!(verify(&signed).is_ok());
+        let mut changed = signed.clone();
+        changed.request.mode = DeviceMode::Submit;
+        assert!(verify(&changed).is_err());
+        changed = signed.clone();
+        changed.request.publication.anchor.position += 1;
+        assert!(verify(&changed).is_err());
+        changed = signed.clone();
+        changed.request.account_key = "other".into();
+        assert!(verify(&changed).is_err());
+        assert!(DeviceRequestV1::verify(&signed, &world, &"88".repeat(32)).is_err());
+        let mut lookup = q;
+        lookup.fresh_issuer_signature = Some("aa".repeat(64));
+        assert!(verify(&sign_read_request(DEVICE_PATH, lookup, &key).unwrap()).is_err());
+    }
+}

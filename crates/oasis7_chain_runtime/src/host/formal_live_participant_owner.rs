@@ -26,7 +26,7 @@ pub(super) use oasis7_client_api::world_service::participant_discovery::formal_o
 mod submit;
 pub(super) use submit::OWNER_SUBMIT_PATH;
 
-fn first_factory_enabled() -> bool {
+pub(super) fn first_factory_enabled() -> bool {
     [
         "OASIS7_HOSTED_FORMAL_CONTEXT_PREPARE_ENABLED",
         "OASIS7_HOSTED_FORMAL_FIRST_FACTORY_ENABLED",

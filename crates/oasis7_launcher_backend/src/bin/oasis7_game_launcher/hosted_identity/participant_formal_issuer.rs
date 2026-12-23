@@ -31,6 +31,9 @@ enum OwnerAction<'a> {
 }
 type TaskSubmit = SubmitIntentRequest<WorldServicePayloadV1>;
 
+#[path = "participant_device_control.rs"]
+mod device_control;
+
 const KIND: &str = "participant_formal_publication";
 const READ_BUDGET: Duration = Duration::from_secs(5);
 fn unavailable() -> StoreError {

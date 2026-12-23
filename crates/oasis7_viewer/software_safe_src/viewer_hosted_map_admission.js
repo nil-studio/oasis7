@@ -75,7 +75,9 @@ export function createHostedMapAdmission({
     && owned(state, ticket.accountId, ticket.agentId, world, renewing);
   const presents = agentId => surface?.presents(world, agentId) === true;
 
+  let deviceView;
   function observe() {
+    deviceView?.();
     if (admitted && (!surface || surface.failed() || !current(admitted, true))) {
       admitted = null;
       publish(null);
@@ -108,8 +110,86 @@ export function createHostedMapAdmission({
     });
   }
 
-  async function admit({ accountId, signal, original }) {
+  // A device session never publishes an Owner ticket. A fresh interactive
+  // choice after a committed handover may rotate the hosted slot with CAS.
+  async function openDevices(accountId, signal) {
+    let entry, closed = false;
+    const active = () => !disposed && !closed && !signal.aborted;
+    const check = () => { if (!active()) stop("participant_stopped"); };
+    async function session() {
+      check();
+      const s = await accountClient.session();
+      check();
+      if (s?.ok !== true || s.api_version !== 2 || s.authentication?.state !== "authenticated"
+        || s.account?.account_id !== accountId) stop("session_expired");
+      return s.account;
+    }
+    let watch;
+    function hideMap() {
+      if (deviceView === watch) deviceView = undefined;
+      watch = undefined;
+    }
+    function close() { hideMap(); closed = true; entry?.close(); }
+    try {
+      await session();
+      const codec = await protocol();
+      check();
+      const installed = seen => {
+        const key = authSigningIdentity(state.auth);
+        return Boolean(active() && key && key.publicKey === state.auth.publicKey
+          && owned(state, accountId, seen.state.agent_id, world) && presents(seen.state.agent_id));
+      };
+      entry = firstOwner({ accountId, config, codec, signal, isCurrent: active, deviceInstalled: installed });
+      const first = await entry.read();
+      check();
+      if (!first.deviceControl || !first.control || first.state.status !== "bound") stop("control_elsewhere");
+      // Keep the owner panels gated. An installed device may look at
+      // the live frame while this exact map and session are still current.
+      async function showMap(onLost) {
+        await session();
+        const seen = await entry.read();
+        if (seen.state.agent_id !== first.state.agent_id || !seen.deviceControl
+          || !await entry.matchesControlDevice(seen) || !installed(seen)) stop("control_elsewhere");
+        await session();
+        const agentId = seen.state.agent_id;
+        const ticket = { accountId, agentId, auth: state.auth, scope: pixelWorldScope(state) };
+        if (!installed(seen) || !surface.focus(agentId) || !current(ticket) || !presents(agentId)) stop("map_wait");
+        watch = deviceView = () => {
+          if (active() && current(ticket, true) && presents(agentId) && !surface?.failed()) return;
+          hideMap();
+          onLost();
+        };
+      }
+      return { close, showMap, hideMap, async run(command) {
+        await session();
+        if (command.kind !== "join") return entry.deviceAction(true, command);
+        const seen = await entry.read();
+        const proposal = await entry.deviceAction(true, { kind: "resume" });
+        const scope = command.confirmed;
+        if (!scope || scope.agentId !== proposal.agentId || scope.agentId !== first.state.agent_id
+          || scope.expectedEpoch !== proposal.expectedEpoch || scope.generation !== proposal.generation
+          || scope.fingerprint !== proposal.fingerprint || scope.generation !== seen.control?.generation
+          || scope.fingerprint !== seen.control.current?.device_fingerprint || !await entry.matchesControlDevice(seen))
+          stop("control_elsewhere");
+        const account = await session();
+        if (!installed(seen)) await core.joinHostedAccountWorld(account, { takeover: true, expectedEpoch: scope.expectedEpoch });
+        check();
+        const ticket = await waitForFrame(accountId, scope.agentId, signal);
+        const latest = await entry.read();
+        await session();
+        if (!sameDeviceScope(seen, latest) || !current(ticket) || !await entry.matchesControlDevice(latest)
+          || !installed(latest) || !surface.focus(scope.agentId)) stop("control_elsewhere");
+        return { status: "installed" };
+      } };
+    } catch (error) {
+      close();
+      throw error;
+    }
+  }
+
+  async function admit({ accountId, signal, original, devicePanel }) {
     if (!world || !signal || !accountId || disposed || inFlight) return { phase: "world_unavailable" };
+    if (devicePanel === true && !original) return openDevices(accountId, signal);
     const attempt = {};
     inFlight = attempt;
     const active = () => inFlight === attempt && !signal.aborted && !disposed;

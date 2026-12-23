@@ -59,6 +59,8 @@ use payload_authority::validate_payload;
 mod business_service;
 #[path = "formal_live_changes_service.rs"]
 mod changes_service;
+#[path = "formal_live_device.rs"]
+mod device;
 #[path = "formal_live_full_sync_read_gate.rs"]
 pub(crate) mod full_sync_read_gate;
 #[path = "formal_live_full_sync.rs"]
@@ -344,6 +346,7 @@ impl FormalLiveService {
             }
             ("POST", VIEW_PATH) => self.handle_view(body),
             ("POST", participant::FORMAL_PARTICIPANT_PATH) => self.handle_participant(body),
+            ("POST", device::DEVICE_PATH) => self.handle_device(body),
             ("POST", issuer::PIN_PATH | issuer::SEAL_PATH | issuer::QUALIFY_PATH) => {
                 self.handle_participant_issuer(path, body)
             }
@@ -686,18 +689,51 @@ impl FormalLiveService {
             u64::from_be_bytes(digest.as_bytes()[..8].try_into().expect("hash width")).max(1);
         let action = oasis7_world_service::correlation::encode_consensus_intent(&request)
             .map_err(|error| (400, "invalid_payload", error))?;
+        let key = &actual_correlation.key;
+        let identity = LocalRequestIdentity {
+            verified_subject: key.verified_subject.clone(),
+            operation_domain: key.operation_domain.clone(),
+            nonce_scope: key.nonce_scope.clone(),
+            request_id: key.request_id_or_nonce.clone(),
+        };
+        self.enqueue_original(
+            identity,
+            original_signed_request,
+            action_id,
+            action,
+            expected.as_ref(),
+        )?;
+        Ok(IntentResponse {
+            gameplay_submit_tick: matches!(
+                request.signed_payload,
+                WorldServicePayloadV1::GameplayJson(_)
+            )
+            .then_some(cut.world.state().time),
+            terminal_recovery_authority: None,
+            formal_profile: Some(FormalReadProfileV1::controlled()),
+            execution_evidence_scope: None,
+            contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+            correlation: actual_correlation,
+            outcome: IntentOutcome::Received {
+                durability: AdmissionDurability::Volatile,
+            },
+        })
+    }
+
+    // Caller holds admission_gate through validation, capture and enqueue.
+    fn enqueue_original(
+        &self,
+        identity: LocalRequestIdentity,
+        original_signed_request: &[u8],
+        action_id: u64,
+        action: Vec<u8>,
+        expected: Option<&PinnedReadCut>,
+    ) -> Result<(), (u16, &'static str, String)> {
         // A signed payload that has already been accepted into the Node
         // private proposal must remain in the original owner handoff. Take
         // capacity/identity reservations before queueing, while the shared
         // admission gate excludes a concurrent exact-owner freeze.
         let tracked_identity = if let Some(tracker) = &self.original_pending {
-            let key = &actual_correlation.key;
-            let identity = LocalRequestIdentity {
-                verified_subject: key.verified_subject.clone(),
-                operation_domain: key.operation_domain.clone(),
-                nonce_scope: key.nonce_scope.clone(),
-                request_id: key.request_id_or_nonce.clone(),
-            };
             tracker
                 .lock()
                 .map_err(|_| {
@@ -723,7 +759,6 @@ impl FormalLiveService {
         })?;
         // An equal-height replacement is also stale.
         let guard = expected
-            .as_ref()
             .map(|pin| self.published.guard_owner_enqueue(pin))
             .transpose()
             .map_err(|error| (503, "formal_participant_unavailable", error))?;
@@ -759,23 +794,8 @@ impl FormalLiveService {
                 return Err((503, "pending_outcome_unknown", error));
             }
         }
-        Ok(IntentResponse {
-            gameplay_submit_tick: matches!(
-                request.signed_payload,
-                WorldServicePayloadV1::GameplayJson(_)
-            )
-            .then_some(cut.world.state().time),
-            terminal_recovery_authority: None,
-            formal_profile: Some(FormalReadProfileV1::controlled()),
-            execution_evidence_scope: None,
-            contract_version: WORLD_SERVICE_CONTRACT_VERSION,
-            correlation: actual_correlation,
-            outcome: IntentOutcome::Received {
-                durability: AdmissionDurability::Volatile,
-            },
-        })
+        Ok(())
     }
-
     fn handle_lookup(&self, body: &[u8]) -> HttpReply {
         if let Ok(request) =
             parse_strict::<oasis7_world_service::wire::FormalAuthenticatedLookupV1>(body)
