@@ -11,7 +11,7 @@
 
 ## 1. Executive Summary
 - 当前 `crates/oasis7_viewer/software_safe_src/legacy_core.js` 同时承载状态、auth、反馈、控制发送、DOM 渲染与 bootstrap，多职责耦合导致主入口继续演进时改动半径过大。
-- `viewer.js` 是唯一 canonical 生成 bundle 文件名，仅输出至构建目录（`crates/oasis7_viewer/dist/viewer.js` 或 `OASIS7_VIEWER_LOCAL_OUTPUT_ROOT/viewer.js`），源码树 `crates/oasis7_viewer/` 不再将生成的 `viewer.js` 纳入 Git 跟踪（物理移出 Git 跟踪由 [#7324](https://github.com/nil-studio/oasis7/issues/7324) 实施）；`dist/software_safe.js` 是显式 `import "./viewer.js"` 的 generated compat alias。`build:viewer` 先构建 bundle，再由 finalize 从 canonical 页面与 claim fixture 写入 dist aliases 及 `dist/pixel-world-bridge/` 生成输入；不得再从 compat 文件反向复制 canonical bundle。
+- `viewer.js` 是唯一 canonical 生成 bundle 文件名，仅输出至构建目录（`crates/oasis7_viewer/dist/viewer.js` 或 `OASIS7_VIEWER_LOCAL_OUTPUT_ROOT/viewer.js`），源码树 `crates/oasis7_viewer/` 不跟踪生成的 `viewer.js`；历史 `dist/software_safe.*` 兼容别名已随 #10569 退役下线，`build:viewer` 由 finalize 仅产出 canonical 文件与 `dist/pixel-world-bridge/` 并主动擦除陈旧 `software_safe*` 别名。
 - 本专题要解决两类工程债：把 `legacy_core.js` 下沉成多模块实现；把 Web 生成产物收口为明确的单一构建输出流程，避免源码树入库生成 bundle 或继续由 compat 名称承担 canonical 语义。
 
 ## 目标
@@ -57,8 +57,8 @@
 
 ### 4.2 Generated Artifact Single Source of Truth
 - `viewer.js` 必须成为唯一 canonical Viewer Web bundle 文件名，且作为构建输出产物生成于 `dist/viewer.js`（或隔离输出目录 `OASIS7_VIEWER_LOCAL_OUTPUT_ROOT/viewer.js`）；源码目录 `crates/oasis7_viewer/` 只跟踪手写源码输入，不再将生成的 `viewer.js` 提交入库。
-- `dist/software_safe.js` 只允许作为 compat alias，且其实现必须显式指向同目录 `viewer.js`，不能再承载独立 bundle 真值；`dist/software_safe_first_agent_claim_evidence.html` 从 canonical claim fixture 生成兼容测试页。
-- `viewer.html` 是唯一 canonical 源码页面文件；build 将其复制到 dist `viewer.html` 与 compat `software_safe.html`，两者都必须引用 canonical bundle `viewer.js`。
+- 历史 `dist/software_safe.{html,js}` 与 `dist/software_safe_first_agent_claim_evidence.html` 兼容别名已退役，finalize 与 copy 主动清理这些旧文件且不再生成。
+- `viewer.html` 是唯一 canonical 源码页面文件；build 与 copy 将其输出至 dist `index.html` / `viewer.html` 并引用 canonical bundle `viewer.js`。
 - `dist/pixel-world-bridge/` 下的 JS / wasm bindgen 产物必须继续由 finalize 脚本生成，但其 canonical 生成边界要与 `dist/viewer.js` 同步写死在同一条 build flow 中；该目录是生成产物 / dist 输入，不是手写源码目录。
 
 ### 4.3 Script and Bundle Contract

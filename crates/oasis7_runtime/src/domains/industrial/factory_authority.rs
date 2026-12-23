@@ -1,8 +1,8 @@
+use super::World;
 use crate::{
     AgentLocationAuthorityV1, DomainEvent, FactoryConstructionPowerProfileV1,
     FactorySiteAuthorityV1, LocationAnchorV1, WorldError, WorldEventBody,
 };
-use super::World;
 
 impl World {
     /// Register an exact runtime location identity through the trusted

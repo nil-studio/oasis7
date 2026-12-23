@@ -7,9 +7,7 @@ impl World {
         action_id: ActionId,
         action: &Action,
     ) -> Result<WorldEventBody, WorldError> {
-        use crate::world::gameplay_policy_admission::{
-            PolicyRequest, authorizes, initial_checks,
-        };
+        use crate::world::gameplay_policy_admission::{PolicyRequest, authorizes, initial_checks};
         let Some(request) = PolicyRequest::from_action(action) else {
             return Err(WorldError::GovernancePolicyInvalid {
                 reason: "expected gameplay policy action".into(),
@@ -19,8 +17,16 @@ impl World {
             request,
             &mut (),
             |actor, _| Ok::<_, std::convert::Infallible>(self.state.agents.contains_key(actor)),
-            |actor, _| Ok(self.state.governance_proposals.values().any(|row| authorizes(row, actor))),
-        ).unwrap() {
+            |actor, _| {
+                Ok(self
+                    .state
+                    .governance_proposals
+                    .values()
+                    .any(|row| authorizes(row, actor)))
+            },
+        )
+        .unwrap()
+        {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                 action_id,
                 reason: denial.hot_reason(),

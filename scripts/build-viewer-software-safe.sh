@@ -59,23 +59,12 @@ copy_viewer_dist() {
   if [[ -n "$optional_payload_dir" ]]; then
     args+=(--optional-payload-dir "$optional_payload_dir")
   fi
-  if [[ "$canonical_only" == 1 ]]; then
-    args+=(--canonical-only)
-  fi
+  args+=(--canonical-only)
   "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" "${args[@]}" >/dev/null
 }
 
-# A fresh canonical-only output must be reusable without regenerating old
-# aliases. A fresh compat output is also a valid input to the canonical-only
-# copy step, which removes aliases and rewrites the source manifest in place.
-# Never accept a canonical-only output as fresh for the default compat mode.
 viewer_dist_is_reusable() {
-  if [[ "$canonical_only" == 1 ]]; then
-    viewer_web_dist_check_freshness "$ROOT_DIR" "$viewer_dist_dir" --canonical-only \
-      || viewer_web_dist_check_freshness "$ROOT_DIR" "$viewer_dist_dir"
-  else
-    viewer_web_dist_check_freshness "$ROOT_DIR" "$viewer_dist_dir"
-  fi
+  viewer_web_dist_check_freshness "$ROOT_DIR" "$viewer_dist_dir" --canonical-only
 }
 
 if [[ "${OASIS7_LOCAL_CHECK:-0}" != 1 \
@@ -95,10 +84,7 @@ if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
   bindgen_args+=(--check)
 fi
 viewer_wasm_bindgen_bin="$("$ROOT_DIR/scripts/ensure-wasm-bindgen-cli.sh" "${bindgen_args[@]}")"
-viewer_build_script=build:software-safe
-if [[ "$canonical_only" == 1 ]]; then
-  viewer_build_script=build:viewer:canonical-only
-fi
+viewer_build_script=build:viewer:canonical-only
 echo "+ WASM_BINDGEN_BIN=$viewer_wasm_bindgen_bin npm --prefix crates/oasis7_viewer run $viewer_build_script"
 (
   cd "$ROOT_DIR"

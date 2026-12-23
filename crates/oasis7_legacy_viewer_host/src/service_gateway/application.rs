@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::process;
 
+use super::error::GatewayStartError;
 use super::world_service_bootstrap::{GameReader, Service, ServiceOptions, parse_socket_addr};
 use crate::viewer::{
     ViewerLiveDecisionMode, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
@@ -11,7 +12,6 @@ use oasis7_observability::init_tracing;
 use oasis7_observability::resolve_trace_session_id;
 use oasis7_runtime::MajorWorldEventVisibilityPermission;
 use oasis7_runtime::ProviderBackedBootstrapAuthorityV1;
-use oasis7_runtime_host::local_server_error::LocalServerError;
 use oasis7_simulator::WorldScenario;
 use tracing::{error, info};
 
@@ -146,7 +146,7 @@ fn validate_access(
     Ok(())
 }
 
-fn run_viewer(options: CliOptions) -> Result<(), LocalServerError> {
+fn run_viewer(options: CliOptions) -> Result<(), GatewayStartError> {
     let trace_session_id = resolve_trace_session_id("oasis7_service_gateway");
     info!(
         trace_session_id = %trace_session_id,
@@ -181,10 +181,10 @@ fn run_viewer(options: CliOptions) -> Result<(), LocalServerError> {
     server.run_with_web(web).map_err(viewer_start_error)
 }
 
-fn viewer_start_error(error: ViewerRuntimeLiveServerError) -> LocalServerError {
+fn viewer_start_error(error: ViewerRuntimeLiveServerError) -> GatewayStartError {
     match error {
         ViewerRuntimeLiveServerError::WorldWriterLock(reason) => {
-            LocalServerError::WorldWriterLock(reason)
+            GatewayStartError::WorldWriterLock(reason)
         }
         other => format!("failed to create runtime viewer server: {other:?}").into(),
     }
@@ -192,7 +192,7 @@ fn viewer_start_error(error: ViewerRuntimeLiveServerError) -> LocalServerError {
 
 fn initialize_viewer_server(
     options: &CliOptions,
-) -> Result<(ViewerRuntimeLiveServer, Option<GameReader>), LocalServerError> {
+) -> Result<(ViewerRuntimeLiveServer, Option<GameReader>), GatewayStartError> {
     let base_config = match options.debug_scenario {
         Some(DebugScenario::SmelterAffordability) => {
             ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
@@ -688,7 +688,7 @@ mod tests {
         ] {
             let init = viewer_start_error(ViewerRuntimeLiveServerError::Init(message.into()));
             assert_eq!(init.exit_code(), 1);
-            assert_eq!(LocalServerError::from(message.to_owned()).exit_code(), 1);
+            assert_eq!(GatewayStartError::from(message.to_owned()).exit_code(), 1);
         }
     }
 

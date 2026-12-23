@@ -475,7 +475,6 @@ impl<'a> PaidParallelRuleRunner<'a> {
             wall_time_ms: self.worker.limits.wall_time_ms,
         }
     }
-
 }
 
 #[path = "paid_rule_parallel_adapter_lifecycle.rs"]

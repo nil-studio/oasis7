@@ -1,0 +1,315 @@
+import { createSignal, For, Show } from "solid-js";
+import * as core from "./legacy_core.js";
+import {
+  pixelWorldReadableAgentLabel,
+  pixelWorldReadableLocationLabel,
+  pixelWorldReadableModuleLabel,
+  pixelWorldSelectedEntityLabel,
+} from "./pixel_world_identity.js";
+import { pixelWorldHotspotKindLabel } from "./pixel_world_hotspot.jsx";
+
+function tr(locale, zh, en) {
+  return core.isLocaleZh(locale) ? zh : en;
+}
+
+function clamp(v, min, max) {
+  return Math.min(max, Math.max(min, v));
+}
+
+function formatWorldAxisDistance(cmValue) {
+  const num = Number(cmValue);
+  if (!Number.isFinite(num)) return null;
+  const meters = num / 100;
+  if (Math.abs(meters) >= 1000) {
+    return `${(meters / 1000).toFixed(1).replace(/\.0$/, "")} km`;
+  }
+  return `${Math.round(meters)} m`;
+}
+
+export function formatPixelWorldEntitySpatialTag(visualState, targetRef, isZh = false) {
+  if (!visualState || !targetRef?.kind || !targetRef?.id) return "";
+  const locations = visualState.locations || [];
+  if (targetRef.kind === "agent") {
+    const agent = (visualState.agents || []).find((a) => a.id === targetRef.id);
+    if (!agent) return "";
+    const loc = agent.location_id ? locations.find((l) => l.id === agent.location_id) : null;
+    const locName = loc ? pixelWorldReadableLocationLabel(loc, loc.id, isZh) : "";
+    const xDist = formatWorldAxisDistance(agent.pos?.x_cm);
+    const yDist = formatWorldAxisDistance(agent.pos?.y_cm);
+    const coords = xDist && yDist ? `${xDist}, ${yDist}` : "";
+    return [locName, coords].filter(Boolean).join(" · ");
+  }
+  if (targetRef.kind === "location") {
+    const loc = locations.find((l) => l.id === targetRef.id);
+    const xDist = formatWorldAxisDistance(loc?.pos?.x_cm);
+    const yDist = formatWorldAxisDistance(loc?.pos?.y_cm);
+    return xDist && yDist ? `${xDist}, ${yDist}` : "";
+  }
+  if (targetRef.kind === "module_visual") {
+    const mod = (visualState.moduleVisualEntities || []).find((m) => m.id === targetRef.id);
+    const pos = mod?.pos || mod?.anchor?.data?.pos;
+    const xDist = formatWorldAxisDistance(pos?.x_cm);
+    const yDist = formatWorldAxisDistance(pos?.y_cm);
+    return xDist && yDist ? `${xDist}, ${yDist}` : "";
+  }
+  if (targetRef.kind === "hotspot") {
+    const hs = (visualState.visualHotspots || []).find((h) => h.id === targetRef.id);
+    if (!hs) return "";
+    const xDist = formatWorldAxisDistance(hs.pos?.x_cm);
+    const yDist = formatWorldAxisDistance(hs.pos?.y_cm);
+    return xDist && yDist ? `${xDist}, ${yDist}` : "";
+  }
+  return "";
+}
+
+export function formatPixelWorldHoverLabel(visualState, hoverRef, locale) {
+  if (!visualState || !hoverRef?.kind || !hoverRef?.id) return null;
+  const isZh = core.isLocaleZh(locale);
+  let name = "";
+  let kindBadge = "";
+  if (hoverRef.kind === "agent") {
+    const agent = (visualState.agents || []).find((a) => a.id === hoverRef.id);
+    name = pixelWorldReadableAgentLabel(agent, hoverRef.id, isZh);
+    kindBadge = tr(locale, "行动体", "Agent");
+  } else if (hoverRef.kind === "location") {
+    const loc = (visualState.locations || []).find((l) => l.id === hoverRef.id);
+    name = pixelWorldReadableLocationLabel(loc, hoverRef.id, isZh);
+    kindBadge = tr(locale, "地点", "Location");
+  } else if (hoverRef.kind === "module_visual") {
+    const mod = (visualState.moduleVisualEntities || []).find((m) => m.id === hoverRef.id);
+    name = pixelWorldReadableModuleLabel(mod, hoverRef.id, isZh);
+    kindBadge = tr(locale, "设施", "Facility");
+  } else if (hoverRef.kind === "hotspot") {
+    const hs = (visualState.visualHotspots || []).find((h) => h.id === hoverRef.id);
+    name = hs?.label || hoverRef.id;
+    kindBadge = pixelWorldHotspotKindLabel(locale, hs?.kind);
+  } else {
+    return null;
+  }
+  const spatial = formatPixelWorldEntitySpatialTag(visualState, hoverRef, isZh);
+  return { kindBadge, name, spatial };
+}
+
+function radarCoord(pos, bounds, w = 200, h = 106) {
+  if (!pos || !bounds) return null;
+  const bw = Math.max(1, Number(bounds.width_cm ?? bounds.widthCm) || 1);
+  const bd = Math.max(1, Number(bounds.depth_cm ?? bounds.depthCm) || 1);
+  return {
+    x: Number((12 + clamp(Number(pos.x_cm) / bw, 0, 1) * (w - 24)).toFixed(1)),
+    y: Number((12 + clamp(Number(pos.y_cm) / bd, 0, 1) * (h - 24)).toFixed(1)),
+  };
+}
+
+export function PixelWorldRadarSvg(props) {
+  const rs = () => props.renderState?.() || {};
+  const bounds = () => rs().world_bounds || rs().worldBounds || { width_cm: 10000000, depth_cm: 5000000 };
+  const locations = () => rs().locations || [];
+  const agents = () => rs().agents || [];
+  const links = () => rs().links || [];
+  const fragments = () => rs().fragment_terrain || rs().fragmentTerrain || [];
+  const selection = () => props.selection?.() || rs().selection;
+
+  return (
+    <svg
+      class="pixel-world-radar-svg"
+      data-testid={props.testId || "focus-minimap-radar"}
+      viewBox="0 0 200 106"
+      role="img"
+      aria-label={tr(props.locale(), "世界战术雷达缩略图", "World tactical radar overview")}
+    >
+      <rect x="1" y="1" width="198" height="104" rx="6" fill="rgba(7, 15, 20, 0.88)" stroke="rgba(110, 231, 183, 0.24)" stroke-width="1" />
+      <line x1="100" y1="6" x2="100" y2="100" stroke="rgba(99, 179, 255, 0.12)" stroke-dasharray="2 3" />
+      <line x1="8" y1="53" x2="192" y2="53" stroke="rgba(99, 179, 255, 0.12)" stroke-dasharray="2 3" />
+      <For each={fragments().slice(0, 24)}>
+        {(patch) => {
+          const pt = radarCoord(patch.pos, bounds());
+          const rgb = Array.isArray(patch.color) && patch.color.length >= 3 ? patch.color : [148, 163, 184];
+          return pt ? (
+            <rect x={pt.x - 3} y={pt.y - 3} width="6" height="6" rx="1" fill={`rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.56)`} />
+          ) : null;
+        }}
+      </For>
+      <For each={links().slice(0, 12)}>
+        {(link) => {
+          const from = radarCoord(link.from, bounds());
+          const to = radarCoord(link.to, bounds());
+          return from && to ? (
+            <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="rgba(110, 231, 183, 0.72)" stroke-width="1.5" stroke-dasharray="3 2" />
+          ) : null;
+        }}
+      </For>
+      <For each={locations().slice(0, 16)}>
+        {(loc) => {
+          const pt = radarCoord(loc.pos, bounds());
+          const isSel = () => selection()?.kind === "location" && selection()?.id === loc.id;
+          return pt ? (
+            <g
+              class="pixel-world-radar-svg__node"
+              data-radar-target={`location:${loc.id}`}
+              onClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "location", id: loc.id }); }}
+            >
+              <rect x={pt.x - 4} y={pt.y - 4} width="8" height="8" fill={isSel() ? "#fbbf24" : "#34d399"} stroke="#071318" stroke-width="1" />
+              <Show when={isSel()}>
+                <circle cx={pt.x} cy={pt.y} r="8" fill="none" stroke="#fde68a" stroke-width="1.3" />
+              </Show>
+            </g>
+          ) : null;
+        }}
+      </For>
+      <For each={agents().slice(0, 20)}>
+        {(agent) => {
+          const pt = radarCoord(agent.pos, bounds());
+          const isSel = () => selection()?.kind === "agent" && selection()?.id === agent.id;
+          return pt ? (
+            <g
+              class="pixel-world-radar-svg__node"
+              data-radar-target={`agent:${agent.id}`}
+              onClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "agent", id: agent.id }); }}
+            >
+              <circle cx={pt.x} cy={pt.y} r={isSel() ? "4" : "3.2"} fill={isSel() ? "#f59e0b" : "#60a5fa"} stroke="#fffbeb" stroke-width="0.9" />
+              <Show when={isSel()}>
+                <circle cx={pt.x} cy={pt.y} r="8.5" fill="none" stroke="#fbbf24" stroke-width="1.4" stroke-dasharray="3 2" />
+              </Show>
+            </g>
+          ) : null;
+        }}
+      </For>
+    </svg>
+  );
+}
+
+export function PixelWorldTacticalRadar(props) {
+  const [collapsed, setCollapsed] = createSignal(false);
+  const rs = () => props.renderState?.();
+  const hasEntities = () => Boolean((rs()?.locations?.length || 0) + (rs()?.agents?.length || 0) > 0);
+  return (
+    <Show when={rs() && hasEntities()}>
+      <aside
+        class={`pixel-world-tactical-radar${collapsed() ? " pixel-world-tactical-radar--collapsed" : ""}`}
+        data-testid="pixel-world-tactical-radar"
+        aria-label={tr(props.locale(), "战术小地图雷达", "Tactical radar minimap")}
+      >
+        <div class="pixel-world-tactical-radar__head">
+          <span class="pixel-world-tactical-radar__title">{tr(props.locale(), "战术雷达", "Tactical Radar")}</span>
+          <button
+            type="button"
+            class="pixel-world-tactical-radar__toggle"
+            data-testid="pixel-world-tactical-radar-toggle"
+            aria-expanded={collapsed() ? "false" : "true"}
+            onClick={() => setCollapsed(!collapsed())}
+          >
+            {collapsed() ? tr(props.locale(), "展开", "Show") : tr(props.locale(), "收起", "Hide")}
+          </button>
+        </div>
+        <Show when={!collapsed()}>
+          <PixelWorldRadarSvg
+            locale={props.locale}
+            renderState={props.renderState}
+            selection={props.selection}
+            onSelect={props.onSelect}
+            testId="tactical-radar-svg"
+          />
+          <div class="pixel-world-tactical-radar__meta">
+            <span>{tr(props.locale(), `${rs().locations?.length || 0} 地点`, `${rs().locations?.length || 0} locs`)}</span>
+            <span>{tr(props.locale(), `${rs().agents?.length || 0} 行动体`, `${rs().agents?.length || 0} agents`)}</span>
+            <span>{tr(props.locale(), `${rs().links?.length || 0} 路线`, `${rs().links?.length || 0} routes`)}</span>
+            <span>{tr(props.locale(), `${rs().fragment_terrain?.length || 0} 矿脉`, `${rs().fragment_terrain?.length || 0} ores`)}</span>
+          </div>
+        </Show>
+      </aside>
+    </Show>
+  );
+}
+
+export function PixelWorldFocusRail(props) {
+  const surface = () => props.renderState().commercial_surface;
+  const selected = () => props.renderState().selection;
+  const activeAgent = () => surface()?.active_agent_id || props.renderState().agents[0]?.id || null;
+  const activeAgentEntity = () => props.renderState().agents.find((agent) => agent.id === activeAgent());
+  const activeAgentName = () => pixelWorldReadableAgentLabel(activeAgentEntity(), activeAgent(), core.isLocaleZh(props.locale()));
+  const selectedName = () => pixelWorldSelectedEntityLabel(props.renderState(), selected(), core.isLocaleZh(props.locale()));
+  const routeCount = () => props.renderState().links.length;
+  const hasFocusItems = () => Boolean(activeAgent() || selected() || routeCount() > 0);
+  return (
+    <Show when={surface() && hasFocusItems()}>
+      <div class="pixel-world-focus-rail" data-focus-rail="true">
+        <div class="pixel-world-focus-rail__label">{tr(props.locale(), "焦点", "Focus")}</div>
+        <Show when={surface()?.blocker.label}>
+          <div class="pixel-world-focus-rail__item pixel-world-focus-rail__item--blocker" data-focus-priority="blocker">
+            <span>{tr(props.locale(), "阻塞", "Blocker")}</span>
+            <strong>{surface().blocker.label}</strong>
+          </div>
+        </Show>
+        <Show when={activeAgent()}>
+          <div class="pixel-world-focus-rail__item">
+            <span>{tr(props.locale(), "Agent", "Agent")}</span>
+            <strong>{activeAgentName()}</strong>
+          </div>
+        </Show>
+        <Show when={selected()}>
+          <div class="pixel-world-focus-rail__item">
+            <span>{tr(props.locale(), "选中", "Selected")}</span>
+            <strong>{selectedName()}</strong>
+          </div>
+        </Show>
+        <Show when={routeCount() > 0}>
+          <div class="pixel-world-focus-rail__item">
+            <span>{tr(props.locale(), "路线", "Routes")}</span>
+            <strong>{routeCount()}</strong>
+          </div>
+        </Show>
+      </div>
+    </Show>
+  );
+}
+
+export function PixelWorldFocusMinimapCard(props) {
+  const surface = () => props.renderState().commercial_surface;
+  const selected = () => props.renderState().selection;
+  const isZh = () => core.isLocaleZh(props.locale());
+  const activeAgent = () => surface()?.active_agent_id || props.renderState().agents[0]?.id || null;
+  const activeAgentEntity = () => props.renderState().agents.find((agent) => agent.id === activeAgent());
+  const activeAgentName = () => pixelWorldReadableAgentLabel(activeAgentEntity(), activeAgent(), isZh());
+  const selectedName = () => pixelWorldSelectedEntityLabel(props.renderState(), selected(), isZh());
+  const primaryLocation = () => props.renderState().locations[0] || null;
+  return (
+    <Show when={surface()}>
+      <div class="pixel-world-focus-minimap" data-focus-minimap="true">
+        <div class="pixel-world-focus-minimap__label">{tr(props.locale(), "任务地图", "Mission Map")}</div>
+        <Show when={primaryLocation()}>
+          <span class="sr-only">{`${tr(props.locale(), "参照", "Reference")}: ${primaryLocation().label || primaryLocation().id}`}</span>
+        </Show>
+        <div class="pixel-world-focus-minimap__grid" />
+        <div class="pixel-world-focus-minimap__radar-wrap">
+          <PixelWorldRadarSvg
+            locale={props.locale}
+            renderState={props.renderState}
+            selection={selected}
+            testId="focus-minimap-radar"
+          />
+        </div>
+        <div class="pixel-world-focus-minimap__route" data-routes={props.renderState().links.length} />
+        <div class="pixel-world-focus-minimap__node pixel-world-focus-minimap__node--target">
+          <span>{tr(props.locale(), "目标", "Target")}</span>
+          <strong>{surface().next_action.label}</strong>
+        </div>
+        <div class="pixel-world-focus-minimap__node pixel-world-focus-minimap__node--agent">
+          <span>{tr(props.locale(), "Agent", "Agent")}</span>
+          <strong>{activeAgent() ? activeAgentName() : tr(props.locale(), "待分配", "Unassigned")}</strong>
+        </div>
+        <Show when={selected()}>
+          <div class="pixel-world-focus-minimap__node pixel-world-focus-minimap__node--selected" data-selected="true">
+            <span>{tr(props.locale(), "选中", "Selected")}</span>
+            <strong>{selectedName()}</strong>
+          </div>
+        </Show>
+        <div class="pixel-world-focus-minimap__meta" aria-label={tr(props.locale(), "世界摘要", "World summary")}>
+          <span>{isZh() ? `行动体 ${props.renderState().agents.length}` : `agents=${props.renderState().agents.length}`}</span>
+          <span>{isZh() ? `地点 ${props.renderState().locations.length}` : `targets=${props.renderState().locations.length}`}</span>
+          <span>{isZh() ? `路线 ${props.renderState().links.length}` : `routes=${props.renderState().links.length}`}</span>
+          <span>{isZh() ? `矿脉 ${props.renderState().fragment_terrain.length}` : `fragments=${props.renderState().fragment_terrain.length}`}</span>
+        </div>
+      </div>
+    </Show>
+  );
+}

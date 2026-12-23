@@ -11,8 +11,14 @@ pub fn validate_admission(
     current_branch: &str,
     current_reorg: u64,
 ) -> Result<(), String> {
-    validate_admission_with_registry(world, world.capability_revocation_state(), owner,
-        admission, current_branch, current_reorg)
+    validate_admission_with_registry(
+        world,
+        world.capability_revocation_state(),
+        owner,
+        admission,
+        current_branch,
+        current_reorg,
+    )
 }
 
 /// The same admission checks against the registry already proposed by the
@@ -86,11 +92,7 @@ pub(crate) fn validate_admission_with_registry(
     {
         return Err("participant admission policy, identity, history or tick mismatch".into());
     }
-    if let Some(old) = registry
-        .participants
-        .bindings
-        .get(&account_key(r)?)
-    {
+    if let Some(old) = registry.participants.bindings.get(&account_key(r)?) {
         let identity = world
             .current_agent_identity_with_revocation_state(registry, &old.agent_id)
             .ok_or("participant identity unavailable")?;

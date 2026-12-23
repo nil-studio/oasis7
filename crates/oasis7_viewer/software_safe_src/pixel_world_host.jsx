@@ -23,6 +23,7 @@ import { pixelWorldHotspotGlyphSize, pixelWorldHotspotStyle } from "./pixel_worl
 import { PixelWorldRendererTargets } from './pixel_world_renderer_targets.jsx';
 import { focusViewerAnchor, focusViewerPanel } from "./viewer_navigation.jsx";
 import { PixelWorldHostDiagnostics, describePixelWorldStageFallback } from "./pixel_world_host_diagnostics.jsx";
+import { PixelWorldFocusMinimapCard, PixelWorldFocusRail, PixelWorldTacticalRadar, formatPixelWorldEntitySpatialTag, formatPixelWorldHoverLabel } from "./pixel_world_radar_minimap.jsx";
 import { createPixelWorldHostRuntimeController } from "./pixel_world_host_runtime.js";
 import { settledLandmarkSummaryFromStage } from "./pixel_world_settled_landmark_stamps.js";
 export { pixelWorldSelectedBlockerVisualFixture };
@@ -60,8 +61,8 @@ export function PixelWorldCanvasRenderer(props) {
     if (!rect?.width || !rect?.height) return;
     const nextStage = { width: rect.width, height: rect.height };
     const nextRenderer = {
-      width: Number(canvasRef?.width) || rect.width,
-      height: Number(canvasRef?.height) || rect.height,
+      width: Number(canvasRef?.dataset?.logicalWidth) || Number(canvasRef?.width) || rect.width,
+      height: Number(canvasRef?.dataset?.logicalHeight) || Number(canvasRef?.height) || rect.height,
     };
     setStageSize((previous) => previous.width === nextStage.width && previous.height === nextStage.height ? previous : nextStage);
     setRendererDimensions((previous) => previous.width === nextRenderer.width && previous.height === nextRenderer.height ? previous : nextRenderer);
@@ -107,6 +108,14 @@ export function PixelWorldCanvasRenderer(props) {
     return hoverDismissed() ? null : props.hoveredHotspot?.() || null;
   };
   const selectedEntityLabel = () => pixelWorldSelectedEntityLabel(visualState(), visualState().selection, core.isLocaleZh(props.locale()));
+  const selectedSpatialTag = () => formatPixelWorldEntitySpatialTag(visualState(), visualState().selection, core.isLocaleZh(props.locale()));
+  const hoverReadout = () => {
+    const hover = props.hoveredEntity?.();
+    if (!hover || hover.kind === "hotspot") return null;
+    const sel = visualState().selection;
+    if (sel && sel.kind === hover.kind && sel.id === hover.id) return null;
+    return formatPixelWorldHoverLabel(visualState(), hover, props.locale());
+  };
   const zoomPercent = () => Math.max(1, Math.round((Number(props.cameraState?.()?.zoom) || 1) * 100));
   const handleCanvasKeyDown = (event) => {
     if (
@@ -240,6 +249,9 @@ export function PixelWorldCanvasRenderer(props) {
           data-world-feedback-phase={props.selectionFeedback?.()?.phase}>
           <Show when={visualState().selection}>
             <span>{`${tr(props.locale(), "已选中", "Selected")}: ${selectedEntityLabel()}`}</span>
+            <Show when={selectedSpatialTag()}>
+              <span class="pixel-world-canvas__selection-spatial" data-testid="pixel-world-selection-spatial">{selectedSpatialTag()}</span>
+            </Show>
             <Show when={!props.selectionStatus?.() && props.onInspectSelection}>
               <button type="button" class="pixel-world-canvas__selection-action" data-testid="pixel-world-selection-open-command" onClick={() => props.onInspectSelection(visualState().selection)}>{tr(props.locale(), "指令 →", "Command →")}</button>
             </Show>
@@ -252,6 +264,25 @@ export function PixelWorldCanvasRenderer(props) {
             </div>
           </Show>
         </div>
+      </Show>
+      <Show when={hoverReadout()}>
+        {(info) => (
+          <div class="pixel-world-canvas__hover-readout" data-testid="pixel-world-hover-readout" role="status" aria-live="polite">
+            <span class="pixel-world-canvas__hover-badge">{info().kindBadge}</span>
+            <strong>{info().name}</strong>
+            <Show when={info().spatial}>
+              <span class="pixel-world-canvas__hover-spatial">{info().spatial}</span>
+            </Show>
+          </div>
+        )}
+      </Show>
+      <Show when={props.rendererStatus?.() === "ready" && !props.maximized?.()}>
+        <PixelWorldTacticalRadar
+          locale={props.locale}
+          renderState={props.renderState}
+          selection={props.selection}
+          onSelect={props.onSelect}
+        />
       </Show>
       <Show when={props.rendererStatus?.() === "ready" && props.onZoomIn && props.onZoomOut && props.onResetCamera}>
         <div
@@ -347,7 +378,12 @@ function PixelWorldActionReceipt(props) {
         <div class="pixel-world-action-receipt__meta">
           <span>{receiptConfidenceLabel(receipt().confidence, props.locale(), receipt().state)}</span>
           <Show when={receipt().target_agent_id}>
-            <span>{`${tr(props.locale(), "行动体", "Agent")} ${String(receipt().target_agent_id).replace(/^agent[-_]/i, "")}`}</span>
+            <span>{(() => {
+              const targetId = receipt().target_agent_id;
+              const agentList = props.agents?.() || Object.values(core.state.snapshot?.model?.agents || {});
+              const matched = Array.isArray(agentList) ? agentList.find((a) => a?.id === targetId) : null;
+              return pixelWorldReadableAgentLabel(matched, targetId, core.isLocaleZh(props.locale()));
+            })()}</span>
           </Show>
         </div>
       </Show>
@@ -520,14 +556,14 @@ function PixelWorldCommercialHud(props) {
           </div>
         </div>
         </div>
-        <Show when={!props.focusMode?.()}><PixelWorldActionReceipt id="viewer-action-receipt" locale={props.locale} surface={surface} /></Show>
+        <Show when={!props.focusMode?.()}><PixelWorldActionReceipt id="viewer-action-receipt" locale={props.locale} surface={surface} agents={() => props.renderState().agents} /></Show>
         <div class="pixel-world-readout badge-row" aria-label={tr(props.locale(), "世界连接与动态新鲜度", "World connection and feed freshness")}>
           <span class={worldConnection().className} data-world-connection-status={worldConnection().state}>{worldConnection().label}</span>
           <span class={feedFreshness().className} data-world-feed-readout-status={readoutFeedStatus()}>{feedFreshness().label}</span>
           <Show when={surface().world_read.tick !== null && surface().world_read.tick !== undefined}>
-            <span class="badge badge--accent" data-world-tick={String(surface().world_read.tick)}>{`tick=${surface().world_read.tick}`}</span>
+            <span class="badge badge--accent" data-world-tick={String(surface().world_read.tick)}>{core.isLocaleZh(props.locale()) ? `世界 Tick ${surface().world_read.tick}` : `tick=${surface().world_read.tick}`}</span>
           </Show>
-          <span class="badge badge--accent">{`agents=${surface().world_read.agents}`}</span>
+          <span class="badge badge--accent">{core.isLocaleZh(props.locale()) ? `行动体 ${surface().world_read.agents}` : `agents=${surface().world_read.agents}`}</span>
         </div>
         <PixelWorldSparseSceneGuidance locale={props.locale} renderState={props.renderState} />
         <PixelWorldCanvasLegend locale={props.locale} />
@@ -573,7 +609,7 @@ function PixelWorldFocusHud(props) {
           >
             <span>{tr(props.locale(), "世界 Tick", "World Tick")}</span>
             <strong>{surface().world_read.tick}</strong>
-            <em>{`tick=${surface().world_read.tick}`}</em>
+            <em>{core.isLocaleZh(props.locale()) ? "实时节拍" : `tick=${surface().world_read.tick}`}</em>
           </div>
         </Show>
         <div
@@ -663,100 +699,6 @@ function shouldShowFocusCinematic(renderState) {
       || surface.action_receipt?.present,
   );
   return !hasComparableFocusState;
-}
-function PixelWorldFocusRail(props) {
-  const surface = () => props.renderState().commercial_surface;
-  const selected = () => props.renderState().selection;
-  const activeAgent = () => surface()?.active_agent_id || props.renderState().agents[0]?.id || null;
-  const activeAgentEntity = () => props.renderState().agents.find((agent) => agent.id === activeAgent());
-  const activeAgentName = () => pixelWorldAgentIdentity(activeAgentEntity(), activeAgent(), core.isLocaleZh(props.locale()));
-  const selectedName = () => pixelWorldSelectedEntityLabel(props.renderState(), selected(), core.isLocaleZh(props.locale()));
-  const routeCount = () => props.renderState().links.length;
-  const hasFocusItems = () => Boolean(activeAgent() || selected() || routeCount() > 0);
-  return (
-    <Show when={surface() && hasFocusItems()}>
-      <div class="pixel-world-focus-rail" data-focus-rail="true">
-        <div class="pixel-world-focus-rail__label">
-          {tr(props.locale(), "焦点", "Focus")}
-        </div>
-        <Show when={surface()?.blocker.label}>
-          <div class="pixel-world-focus-rail__item pixel-world-focus-rail__item--blocker" data-focus-priority="blocker">
-            <span>{tr(props.locale(), "阻塞", "Blocker")}</span>
-            <strong>{surface().blocker.label}</strong>
-          </div>
-        </Show>
-        <Show when={activeAgent()}>
-          <div class="pixel-world-focus-rail__item">
-            <span>{tr(props.locale(), "Agent", "Agent")}</span>
-            <strong>{activeAgentName()}</strong>
-          </div>
-        </Show>
-        <Show when={selected()}>
-          <div class="pixel-world-focus-rail__item">
-            <span>{tr(props.locale(), "选中", "Selected")}</span>
-            <strong>{selectedName()}</strong>
-          </div>
-        </Show>
-        <Show when={routeCount() > 0}>
-          <div class="pixel-world-focus-rail__item">
-            <span>{tr(props.locale(), "路线", "Routes")}</span>
-            <strong>{routeCount()}</strong>
-          </div>
-        </Show>
-      </div>
-    </Show>
-  );
-}
-function PixelWorldFocusMinimapCard(props) {
-  const surface = () => props.renderState().commercial_surface;
-  const selected = () => props.renderState().selection;
-  const activeAgent = () => surface()?.active_agent_id || props.renderState().agents[0]?.id || null;
-  const activeAgentEntity = () => props.renderState().agents.find((agent) => agent.id === activeAgent());
-  const activeAgentName = () => pixelWorldAgentIdentity(activeAgentEntity(), activeAgent(), core.isLocaleZh(props.locale()));
-  const selectedName = () => pixelWorldSelectedEntityLabel(props.renderState(), selected(), core.isLocaleZh(props.locale()));
-  const primaryLocation = () => props.renderState().locations[0] || null;
-  return (
-    <Show when={surface()}>
-      <div
-        class="pixel-world-focus-minimap"
-        data-focus-minimap="true"
-      >
-        <div class="pixel-world-focus-minimap__label">
-          {tr(props.locale(), "任务地图", "Mission Map")}
-        </div>
-        <Show when={primaryLocation()}>
-          <span class="sr-only">
-            {`${tr(props.locale(), "参照", "Reference")}: ${primaryLocation().label || primaryLocation().id}`}
-          </span>
-        </Show>
-        <div class="pixel-world-focus-minimap__grid" />
-        <div class="pixel-world-focus-minimap__route" data-routes={props.renderState().links.length} />
-        <div class="pixel-world-focus-minimap__node pixel-world-focus-minimap__node--target">
-          <span>{tr(props.locale(), "目标", "Target")}</span>
-          <strong>{surface().next_action.label}</strong>
-        </div>
-        <div class="pixel-world-focus-minimap__node pixel-world-focus-minimap__node--agent">
-          <span>{tr(props.locale(), "Agent", "Agent")}</span>
-          <strong>{activeAgent() ? activeAgentName() : tr(props.locale(), "待分配", "Unassigned")}</strong>
-        </div>
-        <Show when={selected()}>
-          <div
-            class="pixel-world-focus-minimap__node pixel-world-focus-minimap__node--selected"
-            data-selected="true"
-          >
-            <span>{tr(props.locale(), "选中", "Selected")}</span>
-            <strong>{selectedName()}</strong>
-          </div>
-        </Show>
-        <div class="pixel-world-focus-minimap__meta" aria-label={tr(props.locale(), "世界摘要", "World summary")}>
-          <span>{`agents=${props.renderState().agents.length}`}</span>
-          <span>{`targets=${props.renderState().locations.length}`}</span>
-          <span>{`routes=${props.renderState().links.length}`}</span>
-          <span>{`fragments=${props.renderState().fragment_terrain.length}`}</span>
-        </div>
-      </div>
-    </Show>
-  );
 }
 export function PixelWorldHost(props) {
   const locale = () => props.locale ?? core.state.uiLocale;
@@ -1076,6 +1018,7 @@ export function PixelWorldHost(props) {
           rendererProjection={() => runtimeSource() === 'wasm_bindgen_runtime' && cameraState() !== null}
           cameraState={cameraState}
           cameraModified={cameraModified}
+          maximized={() => focusMode() && maximized()}
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
           onResetCamera={handleResetCamera}
@@ -1116,6 +1059,7 @@ export function PixelWorldHost(props) {
             class="pixel-world-action-receipt--focus-compact"
             locale={locale}
             surface={() => renderState().commercial_surface}
+            agents={() => renderState()?.agents}
           />
         </div>
       </Show>

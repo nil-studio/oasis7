@@ -327,9 +327,13 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
     }
 }
 
-pub(super) fn child_unbound_usage(bytes: &[u8], output_max: u64) -> Result<(), &'static str> {
+pub(super) fn child_unbound_usage(
+    bytes: &[u8],
+    request_max: u64,
+    output_max: u64,
+) -> Result<(), &'static str> {
     crate::worker_bench::mark(crate::worker_bench::READ);
-    let request: ModuleCallRequest =
+    let mut request: ModuleCallRequest =
         serde_cbor::from_slice(bytes).map_err(|_| "usage request decode")?;
     if request.module_id.len() > 256
         || request.trace_id.len() > 256
@@ -339,6 +343,12 @@ pub(super) fn child_unbound_usage(bytes: &[u8], output_max: u64) -> Result<(), &
     {
         return Err("usage request limits");
     }
+    let restored = crate::prepared_worker::benchmark::catalog::reference::logical_request(
+        &mut request,
+        output_max,
+        request_max,
+    )?;
+    let bytes = restored.as_deref().unwrap_or(bytes);
     crate::worker_bench::mark(crate::worker_bench::DECODE);
     let executor = match crate::prepared_worker::benchmark::load(&request, output_max)? {
         Some(prepared) => prepared,

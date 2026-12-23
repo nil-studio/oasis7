@@ -387,7 +387,7 @@ export const isInvalidAccountSession = error => ["session_expired", "session_rev
 
 /** No authenticator UI is opened until an explicit button click. No bearer is persisted. */
 export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(), onAuthenticated = () => {},
-  gateLocale, existingOnly = false, beginHandoff, onJoinWorld, onSessionInvalidated = () => {}, onAccountState = () => {} } = {}) {
+  gateLocale, existingOnly = false, onJoinWorld, onSessionInvalidated = () => {}, onAccountState = () => {} } = {}) {
   let disposed = false;
   let busy = false;
   let generation = 0;
@@ -437,16 +437,6 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     awaitingLogin = checkingProtection;
     notice = firstBindNotice(result, label);
   }
-  async function finishPasskey(result, handoff, expectedPhase) {
-    await refresh(true);
-    if (!disposed && handoff && onJoinWorld && !pendingOperation && !takeover &&
-        result.phase === expectedPhase && result.next_action !== "fresh_authentication" &&
-        account?.account_id && account.account_id === result.account?.account_id &&
-        handoff(account.account_id)) {
-      // Reuse admission and its explicit conflict/recovery UI, never request takeover here.
-      await onJoinWorld(account);
-    }
-  }
   function render() {
     if (disposed) return;
     root.replaceChildren(); root.setAttribute("aria-busy", String(busy));
@@ -470,20 +460,18 @@ export function mountPasskeyAccount(root, { client = createPasskeyAccountClient(
     }
     if (!account) {
       const registerButton = button(label("免邮箱创建账号", "Create account without email"), async () => {
-        const handoff = beginHandoff?.();
         const result = await client.register();
         if (result.next_action === "fresh_authentication" || result.phase === "operation_committed") {
           awaitingLogin = true; pendingOperation = null; notice = "账号已创建。请使用刚登记的通行密钥重新登录，再申请进入世界。";
         }
-        await finishPasskey(result, handoff, "account_registered");
+        await refresh(true);
       }, !capabilities.registration_enabled || !capabilities.passkey?.available);
       const loginButton = button(label("使用通行密钥登录", "Sign in with passkey"), async () => {
-        const handoff = beginHandoff?.();
         const result = await client.login();
         if (result.next_action === "fresh_authentication" || result.phase === "operation_committed") {
           awaitingLogin = true; pendingOperation = null; notice = "原登录操作已完成，但当前浏览器没有登录会话。请重新进行通行密钥认证。";
         }
-        await finishPasskey(result, handoff, "authenticated");
+        await refresh(true);
       }, !capabilities.passkey?.available);
       if (existingOnly) root.append(loginButton);
       else if (awaitingLogin) root.append(loginButton, registerButton);

@@ -14,12 +14,10 @@ use oasis7_formal_protocol::{
     incremental_state::{MerkleNodeReader, StateScanBudget},
     incremental_value::{ValueNodeReader, ValueNodeWriter, ValueTreeError},
 };
-use oasis7_wasm_abi::{CanonicalCborWorkV1, ModuleTickLifecycleDirective};
 use oasis7_proto::memory_budget::ReservedValue;
+use oasis7_wasm_abi::{CanonicalCborWorkV1, ModuleTickLifecycleDirective};
 use oasis7_world_incremental::{
-    incremental_diplomacy::{
-        CrisisResolutionDataOutcomeV1, DiplomacyFamilyQualificationV1,
-    },
+    incremental_diplomacy::{CrisisResolutionDataOutcomeV1, DiplomacyFamilyQualificationV1},
     incremental_field_read::WorldFieldReadContextV1,
 };
 
@@ -100,7 +98,9 @@ where
                 || !transaction.uses_budget(self.mutation.memory)
                 || !family.uses_budget(self.mutation.memory)
             {
-                return Err(BodyMutationError::Invalid("Current crisis transaction pool"));
+                return Err(BodyMutationError::Invalid(
+                    "Current crisis transaction pool",
+                ));
             }
             let guard = transaction.guard();
             CrisisResolutionDataOutcomeV1::decide_with_expiry_v1(

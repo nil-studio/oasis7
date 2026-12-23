@@ -62,10 +62,7 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 1
 fi
 
-viewer_mode_args=()
-if [[ "$CANONICAL_ONLY" == 1 ]]; then
-  viewer_mode_args+=(--canonical-only)
-fi
+viewer_mode_args=(--canonical-only)
 (
   cd "$ROOT_DIR"
   ./scripts/build-viewer-software-safe.sh "${viewer_mode_args[@]}" >/dev/null

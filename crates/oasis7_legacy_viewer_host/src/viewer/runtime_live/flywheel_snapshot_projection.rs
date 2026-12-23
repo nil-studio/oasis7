@@ -1,7 +1,10 @@
 use super::ViewerRuntimeLiveServer;
 use super::agency_control::AgencyControlResponse;
 use crate::runtime_host::archive::PlayerFlywheelReadProjectionV1;
-use oasis7_agent_api::standing_policy::StandingPolicyLifecycleEventV1 as SpEv;
+use oasis7_agent_api::standing_policy::{
+    PolicyHardGuardrails, StandingPolicyLifecycleEventV1 as SpEv, StandingPolicyV1,
+};
+use oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1;
 use oasis7_runtime::{
     StandingPolicyControlDispositionV1 as Disp, StandingPolicyControlStageV1 as Stage,
     StandingPolicyReplayMatchV1 as Replay,
@@ -10,8 +13,17 @@ use oasis7_runtime_host::flywheel_projection::{
     HostAgentFlywheelFactsV1, collect_host_agent_flywheel_facts,
     infer_consumed_secondary_metrics_for_action,
 };
-use oasis7_world_projection::{dilemma_inbox::*, starter_cognitive_folding::*};
+use oasis7_world_projection::{
+    dilemma_inbox::*, preflight_intent_echo::*, starter_cognitive_folding::*,
+};
 use oasis7_world_state::{WorldState, standing_policy::StandingPolicyAgencyControlRequestV1};
+
+const DEFAULT_PREFLIGHT_GUARDRAILS: PolicyHardGuardrails = PolicyHardGuardrails {
+    electricity_floor: 10,
+    max_batch_per_job: 4,
+    max_transit_loss_bps: 500,
+    min_durability_ppm: 200_000,
+};
 
 fn err(id: String, code: &str, msg: impl Into<String>) -> AgencyControlResponse {
     AgencyControlResponse::error(id, code, msg)
@@ -162,7 +174,8 @@ impl ViewerRuntimeLiveServer {
         let receipts: Vec<DilemmaCommittedReceiptV1> =
             serde_json::from_value(serde_json::to_value(&f.committed_receipts).unwrap_or_default())
                 .unwrap_or_default();
-        let owner_ov = f.authoritative_live_owner_override();
+        let live_owner_id = f.live_owner_id.clone();
+        let owner_ov = f.live_owner_resolved.then_some(live_owner_id.as_deref());
         let act = pg.available_actions.first().map(|a| a.action_id.as_str());
         let consumes = infer_consumed_secondary_metrics_for_action(
             act,
@@ -249,14 +262,92 @@ impl ViewerRuntimeLiveServer {
         } else {
             (Vec::new(), Vec::new(), Vec::new())
         };
+        let latest_rev = super::latest_runtime_event_seq(&self.world)
+            .max(f.latest_retained_event_seq.unwrap_or(0));
+        let (preflight_intent_echo, preflight_intent_echo_presets) = if own {
+            build_preflight_intent_echo_presets(
+                runtime_state,
+                latest_rev,
+                owner_ov,
+                player_id,
+                agent_id,
+                pg.primary_intent
+                    .as_ref()
+                    .and_then(|p| p.message.as_deref()),
+                act,
+                &standing_policies,
+                &delegation_authorizations,
+            )
+        } else {
+            (None, None)
+        };
         pg.flywheel = Some(Box::new(PlayerFlywheelReadProjectionV1 {
             standing_policies,
             standing_policy_events,
             delegation_authorizations,
             dilemma_inbox,
             starter_cognitive_folding,
+            preflight_intent_echo,
+            preflight_intent_echo_presets,
         }));
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_preflight_intent_echo_presets(
+    state: &WorldState,
+    evaluated_at_world_revision: u64,
+    authoritative_live_owner_id: Option<Option<&str>>,
+    caller_owner_id: Option<&str>,
+    controlled_agent_id: Option<&str>,
+    raw_goal_text: Option<&str>,
+    target_action_hint: Option<&str>,
+    standing_policies: &[StandingPolicyV1],
+    delegation_authorizations: &[AgentDelegationAuthorizationV1],
+) -> (Option<serde_json::Value>, Option<serde_json::Value>) {
+    let active_policy = standing_policies
+        .iter()
+        .find(|p| p.status.is_active())
+        .or_else(|| standing_policies.first());
+    let base_guardrails = active_policy
+        .map(|p| p.guardrails)
+        .unwrap_or(DEFAULT_PREFLIGHT_GUARDRAILS);
+    let stop_condition = active_policy.map(|p| &p.stop_condition);
+    let delegation_authorization = active_policy
+        .and_then(|p| {
+            delegation_authorizations
+                .iter()
+                .find(|a| a.grant.grant_id == p.bound_grant_id)
+        })
+        .or_else(|| delegation_authorizations.first());
+    let derive = |risk_posture| {
+        serde_json::to_value(derive_preflight_intent_echo(&PreFlightIntentEchoInputV1 {
+            state,
+            evaluated_at_world_revision,
+            authoritative_live_owner_id,
+            caller_owner_id,
+            controlled_agent_id,
+            raw_goal_text,
+            target_action_hint,
+            base_guardrails,
+            risk_posture,
+            stop_condition,
+            delegation_authorization,
+        }))
+        .ok()
+    };
+    let halt = derive(RiskPosturePresetV1::HaltOnRisk);
+    let balanced = derive(RiskPosturePresetV1::Balanced);
+    let sprint = derive(RiskPosturePresetV1::SprintToCap);
+    let presets = match (halt, balanced.clone(), sprint) {
+        (Some(h), Some(b), Some(s)) => Some(serde_json::json!({
+            "halt_on_risk": h,
+            "balanced": b,
+            "sprint_to_cap": s,
+        })),
+        _ => None,
+    };
+    (balanced, presets)
 }
 
 fn map_err(id: String, stage: Stage, detail: &str) -> AgencyControlResponse {

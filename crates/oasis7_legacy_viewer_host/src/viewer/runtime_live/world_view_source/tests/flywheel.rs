@@ -85,6 +85,20 @@ fn delayed_owner_projection_survives_interleaved_frames_and_both_codecs() {
         assert!(pg[key].is_array(), "{key}");
     }
     assert!(pg["dilemma_inbox"].is_object() && pg["starter_cognitive_folding"].is_object());
+    assert_eq!(
+        pg["preflight_intent_echo"]["readiness"]["phase"],
+        "draft_preview_only"
+    );
+    assert_eq!(
+        pg["preflight_intent_echo"]["readiness"]["mutates_world_state"],
+        false
+    );
+    for posture in ["halt_on_risk", "balanced", "sprint_to_cap"] {
+        assert!(
+            pg["preflight_intent_echo_presets"][posture].is_object(),
+            "missing preset {posture}"
+        );
+    }
 
     let mut other = RuntimeLiveSession::new();
     other.current_player_id = Some("owner".into());
@@ -105,9 +119,15 @@ fn delayed_owner_projection_survives_interleaved_frames_and_both_codecs() {
     };
     std::thread::scope(|scope| {
         let deferred = scope.spawn(|| wire(&response));
+        let public_wire = wire(&public);
         assert!(
-            wire(&public)
+            public_wire
                 .pointer("/snapshot/player_gameplay/primary_intent/request_digest")
+                .is_none()
+        );
+        assert!(
+            public_wire
+                .pointer("/snapshot/player_gameplay/preflight_intent_echo")
                 .is_none()
         );
         assert_eq!(deferred.join().unwrap(), expected);

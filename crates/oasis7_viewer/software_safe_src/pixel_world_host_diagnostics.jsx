@@ -4,6 +4,20 @@ import { arrayField } from "./pixel_world_visual_clarity.jsx";
 
 function tr(locale, zh, en) { return core.isLocaleZh(locale) ? zh : en; }
 
+const RENDERER_STATUS_ZH = {
+  ready: "运行就绪",
+  loading: "加载中",
+  booting: "初始化中",
+  fallback: "轻量回退",
+  unavailable: "不可用",
+};
+
+const RUNTIME_SOURCE_ZH = {
+  wasm_bindgen_runtime: "WASM 实时桥接",
+  surface_unavailable: "图形表面不可用",
+  stub_runtime: "占位运行时",
+};
+
 export function describePixelWorldStageFallback({
   locale,
   rendererStatus,
@@ -62,6 +76,7 @@ export function describePixelWorldStageFallback({
 
 export function PixelWorldHostDiagnostics(props) {
   const locale = () => props.locale();
+  const isZh = () => core.isLocaleZh(locale());
   const renderState = () => props.renderState();
   const visualState = () => props.visualState();
   const rendererStatus = () => props.rendererStatus();
@@ -72,27 +87,31 @@ export function PixelWorldHostDiagnostics(props) {
   const rendererNeedsReload = () => props.rendererNeedsReload();
   const focusMode = () => props.focusMode();
   const maximized = () => props.maximized();
+  const derivedCount = (agents) => (agents || []).filter((agent) => agent.position_source === "location_derived").length;
+
   return (
     <>
       <Show when={!focusMode() || !maximized()}>
         <details class="diagnostic pixel-world-render-diagnostics" data-renderer-state={rendererStatus()}>
           <summary>{tr(locale(), "Renderer 诊断", "Renderer Diagnostics")}</summary>
           <div class="pixel-world-host__toolbar badge-row">
-            <span class="badge badge--accent">{`locations=${visualState().locations.length}`}</span>
-            <span class="badge badge--accent">{`fragments=${visualState().fragmentTerrain.length}`}</span>
-            <span class="badge badge--accent">{`agents=${visualState().agents.length}`}</span>
+            <span class="badge badge--accent">{isZh() ? `地点 ${visualState().locations.length}` : `locations=${visualState().locations.length}`}</span>
+            <span class="badge badge--accent">{isZh() ? `矿脉 ${visualState().fragmentTerrain.length}` : `fragments=${visualState().fragmentTerrain.length}`}</span>
+            <span class="badge badge--accent">{isZh() ? `行动体 ${visualState().agents.length}` : `agents=${visualState().agents.length}`}</span>
             <Show when={renderState()?.world_tick !== null && renderState()?.world_tick !== undefined}>
-              <span class="badge badge--accent" data-world-tick={String(renderState()?.world_tick)}>{`tick=${renderState()?.world_tick}`}</span>
+              <span class="badge badge--accent" data-world-tick={String(renderState()?.world_tick)}>
+                {isZh() ? `世界 Tick ${renderState()?.world_tick}` : `tick=${renderState()?.world_tick}`}
+              </span>
             </Show>
-            <span class="badge">{`links=${visualState().links.length}`}</span>
-            <span class="badge">{`hotspots=${arrayField(renderState(), "visual_hotspots", "visualHotspots").length}`}</span>
-            <span class="badge">{`derived_positions=${visualState().agents.filter((agent) => agent.position_source === "location_derived").length}`}</span>
-            <span class="badge">{visualState().worldBounds ? "world_bounds=ready" : "world_bounds=missing"}</span>
-            <span class="badge">{`renderer=${rendererStatus()}`}</span>
-            <span class="badge">{`runtime=${runtimeSource()}`}</span>
-            <Show when={cameraState()}><span class="badge">{`zoom=${cameraState().zoom.toFixed(2)}`}</span></Show>
-            <Show when={cameraState()}><span class="badge">{`pan=${cameraState().pan_x_px},${cameraState().pan_y_px}`}</span></Show>
-            <Show when={hoverSelection()}><span class="badge">{`hover=${hoverSelection().kind}/${hoverSelection().id}`}</span></Show>
+            <span class="badge">{isZh() ? `路线 ${visualState().links.length}` : `links=${visualState().links.length}`}</span>
+            <span class="badge">{isZh() ? `热点 ${arrayField(renderState(), "visual_hotspots", "visualHotspots").length}` : `hotspots=${arrayField(renderState(), "visual_hotspots", "visualHotspots").length}`}</span>
+            <span class="badge">{isZh() ? `派生定位 ${derivedCount(visualState().agents)}` : `derived_positions=${derivedCount(visualState().agents)}`}</span>
+            <span class="badge">{visualState().worldBounds ? tr(locale(), "世界边界：已就绪", "world_bounds=ready") : tr(locale(), "世界边界：缺失", "world_bounds=missing")}</span>
+            <span class="badge">{isZh() ? `渲染状态：${RENDERER_STATUS_ZH[rendererStatus()] || rendererStatus()}` : `renderer=${rendererStatus()}`}</span>
+            <span class="badge">{isZh() ? `图形引擎：${RUNTIME_SOURCE_ZH[runtimeSource()] || runtimeSource()}` : `runtime=${runtimeSource()}`}</span>
+            <Show when={cameraState()}><span class="badge">{isZh() ? `缩放 ${Math.round(cameraState().zoom * 100)}%` : `zoom=${cameraState().zoom.toFixed(2)}`}</span></Show>
+            <Show when={cameraState()}><span class="badge">{isZh() ? `平移 ${cameraState().pan_x_px}, ${cameraState().pan_y_px}` : `pan=${cameraState().pan_x_px},${cameraState().pan_y_px}`}</span></Show>
+            <Show when={hoverSelection()}><span class="badge">{isZh() ? `悬停 ${hoverSelection().kind}/${hoverSelection().id}` : `hover=${hoverSelection().kind}/${hoverSelection().id}`}</span></Show>
             <button type="button" onClick={props.requestReadyMode}>
               {rendererNeedsReload() ? props.rendererReloadLabel() : tr(locale(), "重新挂载嵌入式 Renderer", "Reattach Embedded Renderer")}
             </button>
@@ -135,11 +154,13 @@ export function PixelWorldHostDiagnostics(props) {
           <div class="pixel-world-focus-drawer__body">
             <div class="badge-row">
               <Show when={renderState().world_tick !== null && renderState().world_tick !== undefined}>
-                <span class="badge badge--accent" data-world-tick={String(renderState().world_tick)}>{`tick=${renderState().world_tick}`}</span>
+                <span class="badge badge--accent" data-world-tick={String(renderState().world_tick)}>
+                  {isZh() ? `世界 Tick ${renderState().world_tick}` : `tick=${renderState().world_tick}`}
+                </span>
               </Show>
-              <span class="badge">{`renderer=${rendererStatus()}`}</span>
-              <span class="badge">{`runtime=${runtimeSource()}`}</span>
-              <span class="badge">{`derived_positions=${renderState().agents.filter((agent) => agent.position_source === "location_derived").length}`}</span>
+              <span class="badge">{isZh() ? `渲染状态：${RENDERER_STATUS_ZH[rendererStatus()] || rendererStatus()}` : `renderer=${rendererStatus()}`}</span>
+              <span class="badge">{isZh() ? `图形引擎：${RUNTIME_SOURCE_ZH[runtimeSource()] || runtimeSource()}` : `runtime=${runtimeSource()}`}</span>
+              <span class="badge">{isZh() ? `派生定位：${derivedCount(renderState().agents)}` : `derived_positions=${derivedCount(renderState().agents)}`}</span>
               <Show when={rendererFatal()}><span class="badge badge--warn">{rendererFatal().code}</span></Show>
             </div>
             <div class="toolbar toolbar--spaced">

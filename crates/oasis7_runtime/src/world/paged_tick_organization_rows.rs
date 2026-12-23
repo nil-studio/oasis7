@@ -31,7 +31,10 @@ impl<'a> OrganizationRows<'a> {
         })
     }
 
-    pub(super) fn qualify(&self, ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>) -> Result<()> {
+    pub(super) fn qualify(
+        &self,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<()> {
         ctx.qualify_owned_control_allocations()?;
         ctx.charge_work(1, 0)?;
         if !self.pool.same_pool(ctx.memory_budget())

@@ -6,12 +6,19 @@ use oasis7_agent_api::world_action::{GeoPos, MaterialLedgerId};
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_world_state::agent_state::AgentState;
 use oasis7_world_state::world_rules::{
-    ORGANIZATION_CONTINUITY_POLICY_VERSION_V1, OrganizationActivityStage, OrganizationRegistrationV1,
+    ORGANIZATION_CONTINUITY_POLICY_VERSION_V1, OrganizationActivityStage,
+    OrganizationRegistrationV1,
 };
-use std::{cell::Cell, collections::{BTreeMap, BTreeSet}};
+use std::{
+    cell::Cell,
+    collections::{BTreeMap, BTreeSet},
+};
 
 const CAP: usize = 1 << 24;
-const LIMITS: DepositActionLimits = DepositActionLimits { event_bytes: CAP, delta_bytes: CAP };
+const LIMITS: DepositActionLimits = DepositActionLimits {
+    event_bytes: CAP,
+    delta_bytes: CAP,
+};
 const ORG: &str = "estates";
 
 pub(in super::super) fn setup(state: WorldState, actor: &str, amount: i64) -> World {
@@ -22,16 +29,21 @@ pub(in super::super) fn setup(state: WorldState, actor: &str, amount: i64) -> Wo
     world.chain_resource_manifest.chain_id = "native-deposit-chain".into();
     world.chain_resource_manifest.genesis_ref = Some("fixture-genesis".into());
     let binding = world.world_rule_binding().unwrap();
-    world.state.agents.entry(actor.into()).or_insert_with(|| {
-        AgentCell::new(AgentState::new(actor, GeoPos::new(0, 0, 0)), 1)
-    });
-    world.state.alliances.insert(ORG.into(), AllianceState {
-        alliance_id: ORG.into(),
-        members: vec![actor.into()],
-        charter: String::new(),
-        formed_by_agent_id: actor.into(),
-        formed_at: 1,
-    });
+    world
+        .state
+        .agents
+        .entry(actor.into())
+        .or_insert_with(|| AgentCell::new(AgentState::new(actor, GeoPos::new(0, 0, 0)), 1));
+    world.state.alliances.insert(
+        ORG.into(),
+        AllianceState {
+            alliance_id: ORG.into(),
+            members: vec![actor.into()],
+            charter: String::new(),
+            formed_by_agent_id: actor.into(),
+            formed_at: 1,
+        },
+    );
     world.state.material_ledgers.insert(
         MaterialLedgerId::agent(actor),
         BTreeMap::from([("ore".into(), amount)]),
@@ -42,38 +54,46 @@ pub(in super::super) fn setup(state: WorldState, actor: &str, amount: i64) -> Wo
             order.quote.world_binding = Some(binding.clone());
         }
     }
-    rules.organization_continuity.registrations.insert(ORG.into(), OrganizationRegistrationV1 {
-        organization_id: ORG.into(),
-        founder_id: actor.into(),
-        policy_version: ORGANIZATION_CONTINUITY_POLICY_VERSION_V1,
-        enabled_at_world_tick: 1,
-        last_accounted_world_tick: 1,
-        activity_evidence_complete_through_world_tick: 0,
-        activity_evidence_paused_reason: None,
-        availability_paused_reason: None,
-        world_binding: binding,
-        charter_hash: "fixture-charter".into(),
-        registration_receipt: "fixture-registration".into(),
-        manifest_root: crate::util::hash_json(&Vec::<String>::new()).unwrap(),
-        manifest_asset_refs: BTreeSet::new(),
-        designated_successors: Vec::new(),
-        neutral_maintainers: Vec::new(),
-        appointment_authorities: BTreeSet::new(),
-        remedy_adjudicators: BTreeSet::new(),
-        residual_share_bps: BTreeMap::new(),
-        controller_bindings: BTreeMap::new(),
-        membership_controller_bindings: BTreeMap::new(),
-        activity_sources: BTreeMap::new(),
-        activity_observation_started_at_world_tick: None,
-        activity_close_cursor_world_tick: 0,
-        activity_close_hash: None,
-        activity_last_closed_event_id: None,
-        activity_last_closed_event_hash: None,
-    });
+    rules.organization_continuity.registrations.insert(
+        ORG.into(),
+        OrganizationRegistrationV1 {
+            organization_id: ORG.into(),
+            founder_id: actor.into(),
+            policy_version: ORGANIZATION_CONTINUITY_POLICY_VERSION_V1,
+            enabled_at_world_tick: 1,
+            last_accounted_world_tick: 1,
+            activity_evidence_complete_through_world_tick: 0,
+            activity_evidence_paused_reason: None,
+            availability_paused_reason: None,
+            world_binding: binding,
+            charter_hash: "fixture-charter".into(),
+            registration_receipt: "fixture-registration".into(),
+            manifest_root: crate::util::hash_json(&Vec::<String>::new()).unwrap(),
+            manifest_asset_refs: BTreeSet::new(),
+            designated_successors: Vec::new(),
+            neutral_maintainers: Vec::new(),
+            appointment_authorities: BTreeSet::new(),
+            remedy_adjudicators: BTreeSet::new(),
+            residual_share_bps: BTreeMap::new(),
+            controller_bindings: BTreeMap::new(),
+            membership_controller_bindings: BTreeMap::new(),
+            activity_sources: BTreeMap::new(),
+            activity_observation_started_at_world_tick: None,
+            activity_close_cursor_world_tick: 0,
+            activity_close_hash: None,
+            activity_last_closed_event_id: None,
+            activity_last_closed_event_hash: None,
+        },
+    );
     world
 }
 
-pub(in super::super) fn envelope(actor: &str, request: &str, id: u64, amount: i64) -> ActionEnvelope {
+pub(in super::super) fn envelope(
+    actor: &str,
+    request: &str,
+    id: u64,
+    amount: i64,
+) -> ActionEnvelope {
     ActionEnvelope {
         id,
         governance_authorization: None,
@@ -92,7 +112,10 @@ pub(in super::super) fn envelope(actor: &str, request: &str, id: u64, amount: i6
 }
 
 fn read(world: &World) -> DepositActionRead<'_> {
-    DepositActionRead { world, organization: OrganizationAvailabilityRead::from_world(&world.state) }
+    DepositActionRead {
+        world,
+        organization: OrganizationAvailabilityRead::from_world(&world.state),
+    }
 }
 
 fn native_body(world: &World, envelope: &ActionEnvelope) -> DomainEvent {
@@ -103,13 +126,22 @@ fn native_body(world: &World, envelope: &ActionEnvelope) -> DomainEvent {
 }
 
 fn assert_body(body: &OwnedTickDomainEvent, expected: &DomainEvent) {
-    assert_eq!(serde_json::to_vec(body.value()).unwrap(), serde_json::to_vec(expected).unwrap());
-    assert_eq!(serde_cbor::to_vec(body.value()).unwrap(), serde_cbor::to_vec(expected).unwrap());
+    assert_eq!(
+        serde_json::to_vec(body.value()).unwrap(),
+        serde_json::to_vec(expected).unwrap()
+    );
+    assert_eq!(
+        serde_cbor::to_vec(body.value()).unwrap(),
+        serde_cbor::to_vec(expected).unwrap()
+    );
 }
 
 fn rejected(plan: DepositActionPlan) -> OwnedTickDomainEvent {
     assert!(plan.delta.is_none());
-    assert!(matches!(plan.body.value(), DomainEvent::ActionRejected { .. }));
+    assert!(matches!(
+        plan.body.value(),
+        DomainEvent::ActionRejected { .. }
+    ));
     plan.body
 }
 
@@ -126,16 +158,28 @@ fn native_deposit_body_and_exact_replay_follow_accepted_material_and_receipts() 
     let first = envelope("owner", "one", 10, 3);
     let second = envelope("owner", "two", 12, 4);
     let first_hot = native_body(&world, &first);
-    assert!(matches!(&first_hot, DomainEvent::WorldRuleCommitted { governance_epoch: 6, .. }));
+    assert!(matches!(
+        &first_hot,
+        DomainEvent::WorldRuleCommitted {
+            governance_epoch: 6,
+            ..
+        }
+    ));
     let mut native = world.clone();
-    native.append_event(WorldEventBody::Domain(first_hot.clone()), None).unwrap();
+    native
+        .append_event(WorldEventBody::Domain(first_hot.clone()), None)
+        .unwrap();
 
     let memory = MemoryBudget::new(CAP, 0).unwrap();
     let mut quota = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1 << 20, || false).unwrap();
     let base = read(&world);
-    let DepositActionPlan { body, delta: Some(first_delta) } =
-        base.prepare_action(&first, world.state.time, LIMITS, &mut ctx).unwrap()
+    let DepositActionPlan {
+        body,
+        delta: Some(first_delta),
+    } = base
+        .prepare_action(&first, world.state.time, LIMITS, &mut ctx)
+        .unwrap()
     else {
         panic!("expected first paid effect");
     };
@@ -145,23 +189,36 @@ fn native_deposit_body_and_exact_replay_follow_accepted_material_and_receipts() 
         organization: base.organization.with_staged_activity(&stages),
         ..base
     };
-    let DepositActionPlan { body, delta: Some(second_delta) } =
-        staged.prepare_action(&second, world.state.time, LIMITS, &mut ctx).unwrap()
+    let DepositActionPlan {
+        body,
+        delta: Some(second_delta),
+    } = staged
+        .prepare_action(&second, world.state.time, LIMITS, &mut ctx)
+        .unwrap()
     else {
         panic!("expected second paid effect");
     };
     assert_body(&body, &native_body(&native, &second));
     assert_eq!(second_delta.change().debit.balance, 0);
 
-    let DepositActionPlan { body, delta: None } =
-        staged.prepare_action(&first, world.state.time, LIMITS, &mut ctx).unwrap()
+    let DepositActionPlan { body, delta: None } = staged
+        .prepare_action(&first, world.state.time, LIMITS, &mut ctx)
+        .unwrap()
     else {
         panic!("expected replay body without a second debit");
     };
     assert_body(&body, &native_body(&native, &first));
     let (key, receipt) = &first_delta.change().receipt;
     assert!(matches!(
-        staged.prepare_recorded(body.value(), Some((key, receipt)), world.state.time, CAP, &mut ctx).unwrap(),
+        staged
+            .prepare_recorded(
+                body.value(),
+                Some((key, receipt)),
+                world.state.time,
+                CAP,
+                &mut ctx
+            )
+            .unwrap(),
         Ok(None)
     ));
     let mut wrong_binding = body.value().clone();
@@ -169,9 +226,17 @@ fn native_deposit_body_and_exact_replay_follow_accepted_material_and_receipts() 
         unreachable!();
     };
     *world_binding = Some("other-binding".into());
-    let expected = native.append_event(WorldEventBody::Domain(wrong_binding.clone()), None).unwrap_err();
+    let expected = native
+        .append_event(WorldEventBody::Domain(wrong_binding.clone()), None)
+        .unwrap_err();
     let Err(error) = staged
-        .prepare_recorded(&wrong_binding, Some((key, receipt)), world.state.time, CAP, &mut ctx)
+        .prepare_recorded(
+            &wrong_binding,
+            Some((key, receipt)),
+            world.state.time,
+            CAP,
+            &mut ctx,
+        )
         .unwrap()
     else {
         panic!("recorded replay still needs matching world binding");
@@ -190,7 +255,12 @@ fn action_and_recorded_preflight_keep_their_distinct_rejection_order() {
     let expected_authority = native_body(&native, &valid_material);
     assert!(format!("{expected_business:?}").contains("estate_deposit_invalid"));
     assert!(format!("{expected_authority:?}").contains(CURRENT_ACTOR_REQUIRED));
-    let Action::WorldRule { actor_id, request_id, command } = &invalid_material.action else {
+    let Action::WorldRule {
+        actor_id,
+        request_id,
+        command,
+    } = &invalid_material.action
+    else {
         unreachable!();
     };
     let recorded = DomainEvent::WorldRuleCommitted {
@@ -201,25 +271,42 @@ fn action_and_recorded_preflight_keep_their_distinct_rejection_order() {
         governance_epoch: native.current_governance_epoch(),
         world_binding: native.world_rule_binding(),
     };
-    let hot_error = native.append_event(WorldEventBody::Domain(recorded.clone()), None).unwrap_err();
+    let hot_error = native
+        .append_event(WorldEventBody::Domain(recorded.clone()), None)
+        .unwrap_err();
     assert_eq!(reason(&hot_error), CURRENT_ACTOR_REQUIRED);
 
     let mut world = native.clone();
     let orders = &mut world.state.world_rules.as_mut().unwrap().agent_orders;
-    let key = orders.iter().find(|(_, row)| row.target_agent_id == actor).unwrap().0.clone();
+    let key = orders
+        .iter()
+        .find(|(_, row)| row.target_agent_id == actor)
+        .unwrap()
+        .0
+        .clone();
     let order = orders.remove(&key).unwrap();
-    let stages = [OrganizationActivityStage::IndustrialOrder { key: &key, row: &order }];
+    let stages = [OrganizationActivityStage::IndustrialOrder {
+        key: &key,
+        row: &order,
+    }];
     let paid = DepositActionRead {
         world: &world,
-        organization: OrganizationAvailabilityRead::from_world(&world.state).with_staged_activity(&stages),
+        organization: OrganizationAvailabilityRead::from_world(&world.state)
+            .with_staged_activity(&stages),
     };
 
     let memory = MemoryBudget::new(CAP, 0).unwrap();
     let mut quota = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1 << 20, || false).unwrap();
-    let actual = rejected(paid.prepare_action(&invalid_material, world.state.time, LIMITS, &mut ctx).unwrap());
+    let actual = rejected(
+        paid.prepare_action(&invalid_material, world.state.time, LIMITS, &mut ctx)
+            .unwrap(),
+    );
     assert_body(&actual, &expected_business);
-    let actual = rejected(paid.prepare_action(&valid_material, world.state.time, LIMITS, &mut ctx).unwrap());
+    let actual = rejected(
+        paid.prepare_action(&valid_material, world.state.time, LIMITS, &mut ctx)
+            .unwrap(),
+    );
     assert_body(&actual, &expected_authority);
     let Err(error) = paid
         .prepare_recorded(&recorded, None, world.state.time, CAP, &mut ctx)
@@ -238,8 +325,12 @@ fn short_or_cancelled_deposit_plan_releases_all_owned_graphs() {
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1 << 20, || false).unwrap();
     let baseline = memory.used();
-    let DepositActionPlan { body, delta: Some(delta) } =
-        read(&world).prepare_action(&action, world.state.time, LIMITS, &mut ctx).unwrap()
+    let DepositActionPlan {
+        body,
+        delta: Some(delta),
+    } = read(&world)
+        .prepare_action(&action, world.state.time, LIMITS, &mut ctx)
+        .unwrap()
     else {
         panic!("expected owned deposit");
     };
@@ -247,20 +338,40 @@ fn short_or_cancelled_deposit_plan_releases_all_owned_graphs() {
     drop(body);
     drop(delta);
     assert_eq!(memory.used(), baseline);
-    let limits = DepositActionLimits { delta_bytes: exact - 1, ..LIMITS };
-    assert!(read(&world).prepare_action(&action, world.state.time, limits, &mut ctx).is_err());
+    let limits = DepositActionLimits {
+        delta_bytes: exact - 1,
+        ..LIMITS
+    };
+    assert!(
+        read(&world)
+            .prepare_action(&action, world.state.time, limits, &mut ctx)
+            .is_err()
+    );
     assert_eq!(memory.used(), baseline);
     drop(ctx);
     assert_eq!(memory.used(), 0);
 
     let mut io = quota();
     let cancel = Cell::new(false);
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1 << 20, || cancel.get()).unwrap();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut io, work(), 1 << 20, || cancel.get()).unwrap();
     let baseline = memory.used();
     cancel.set(true);
-    assert!(read(&world).prepare_action(&action, world.state.time, LIMITS, &mut ctx).is_err());
+    assert!(
+        read(&world)
+            .prepare_action(&action, world.state.time, LIMITS, &mut ctx)
+            .is_err()
+    );
     assert_eq!(memory.used(), baseline);
     drop(ctx);
     assert_eq!(memory.used(), 0);
-    assert!(world.state.world_rules.as_ref().unwrap().organization_estate.is_empty());
+    assert!(
+        world
+            .state
+            .world_rules
+            .as_ref()
+            .unwrap()
+            .organization_estate
+            .is_empty()
+    );
 }

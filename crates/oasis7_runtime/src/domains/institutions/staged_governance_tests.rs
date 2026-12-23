@@ -36,14 +36,20 @@ fn install_staged(world: &mut World, body: &WorldEventBody) -> Result<(), Transi
 
 fn assert_v2_envelope_linked(world: &World) -> WorldCommitmentEnvelope {
     let envelope = world.commitment_envelope_v2().expect("v2 envelope");
-    world.verify_commitment_envelope(&envelope).expect("verify v2");
+    world
+        .verify_commitment_envelope(&envelope)
+        .expect("verify v2");
     assert_eq!(
         envelope,
         WorldCommitmentEnvelope::v2_from_snapshot(&world.snapshot()).expect("snapshot v2")
     );
     assert_eq!(
         envelope.governance_sidecar_root,
-        Some(world.governance_sidecar_commitment_digest32().expect("sidecar digest"))
+        Some(
+            world
+                .governance_sidecar_commitment_digest32()
+                .expect("sidecar digest")
+        )
     );
     envelope
 }
@@ -71,7 +77,9 @@ fn staged_governance_proposal_lifecycle_links_v2_sidecar_digest_and_fences_failu
     assert!(matches!(
         pending_unknown.install_confirmed(
             &mut world,
-            DurableCommitConfirmation::StatusUnknown { reason: "lost ack".into() }
+            DurableCommitConfirmation::StatusUnknown {
+                reason: "lost ack".into()
+            }
         ),
         Err(TransitionReject::StatusUnknownFenced { .. })
     ));
@@ -80,8 +88,14 @@ fn staged_governance_proposal_lifecycle_links_v2_sidecar_digest_and_fences_failu
     let stale_commit = prepare_staged(&world, &proposed_body).expect("prepare stale");
     install_staged(&mut world, &proposed_body).expect("install proposed");
     let env_proposed = assert_v2_envelope_linked(&world);
-    assert_ne!(env_proposed.governance_sidecar_root, env_initial.governance_sidecar_root);
-    assert_ne!(env_proposed.envelope_digest().unwrap(), env_initial.envelope_digest().unwrap());
+    assert_ne!(
+        env_proposed.governance_sidecar_root,
+        env_initial.governance_sidecar_root
+    );
+    assert_ne!(
+        env_proposed.envelope_digest().unwrap(),
+        env_initial.envelope_digest().unwrap()
+    );
     assert!(matches!(
         stale_commit.install_confirmed(&mut world, DurableCommitConfirmation::Confirmed),
         Err(TransitionReject::BaseHeadStale)
@@ -93,7 +107,10 @@ fn staged_governance_proposal_lifecycle_links_v2_sidecar_digest_and_fences_failu
     });
     install_staged(&mut world, &shadow_body).expect("install shadow");
     let env_shadowed = assert_v2_envelope_linked(&world);
-    assert_ne!(env_shadowed.governance_sidecar_root, env_proposed.governance_sidecar_root);
+    assert_ne!(
+        env_shadowed.governance_sidecar_root,
+        env_proposed.governance_sidecar_root
+    );
 
     let approved_ev = GovernanceEvent::Approved {
         proposal_id,
@@ -110,13 +127,21 @@ fn staged_governance_proposal_lifecycle_links_v2_sidecar_digest_and_fences_failu
     };
     let approval_commit = {
         let view = BorrowedWorldView::new(&world).expect("view");
-        StagedGovernanceApproval { approved: &approved_ev, queued: Some(&queued_ev) }
-            .prepare(&view, &TransitionContext::new(view.time(), None))
-            .expect("prepare approval")
+        StagedGovernanceApproval {
+            approved: &approved_ev,
+            queued: Some(&queued_ev),
+        }
+        .prepare(&view, &TransitionContext::new(view.time(), None))
+        .expect("prepare approval")
     };
-    approval_commit.install_confirmed(&mut world, DurableCommitConfirmation::Confirmed).unwrap();
+    approval_commit
+        .install_confirmed(&mut world, DurableCommitConfirmation::Confirmed)
+        .unwrap();
     let env_approved = assert_v2_envelope_linked(&world);
-    assert_ne!(env_approved.governance_sidecar_root, env_shadowed.governance_sidecar_root);
+    assert_ne!(
+        env_approved.governance_sidecar_root,
+        env_shadowed.governance_sidecar_root
+    );
 
     let veto_body = WorldEventBody::Governance(GovernanceEvent::EmergencyVetoed {
         proposal_id,
@@ -127,26 +152,42 @@ fn staged_governance_proposal_lifecycle_links_v2_sidecar_digest_and_fences_failu
     });
     install_staged(&mut world, &veto_body).expect("install veto");
     let env_vetoed = assert_v2_envelope_linked(&world);
-    assert_ne!(env_vetoed.governance_sidecar_root, env_approved.governance_sidecar_root);
+    assert_ne!(
+        env_vetoed.governance_sidecar_root,
+        env_approved.governance_sidecar_root
+    );
     assert!(matches!(
         world.proposals.get(&proposal_id).map(|p| &p.status),
         Some(ProposalStatus::Rejected { .. })
     ));
 
     let mut snapshot = world.governance_effective_finality_epoch_snapshot(9);
-    world.normalize_governance_finality_epoch_snapshot(&mut snapshot).expect("normalize snapshot");
+    world
+        .normalize_governance_finality_epoch_snapshot(&mut snapshot)
+        .expect("normalize snapshot");
     let snapshot_set = WorldEventBody::Governance(GovernanceEvent::FinalityEpochSnapshotSet {
         snapshot: snapshot.clone(),
         previous: None,
     });
     install_staged(&mut world, &snapshot_set).expect("install epoch snapshot");
     let env_epoch_set = assert_v2_envelope_linked(&world);
-    assert_ne!(env_epoch_set.governance_sidecar_root, env_vetoed.governance_sidecar_root);
+    assert_ne!(
+        env_epoch_set.governance_sidecar_root,
+        env_vetoed.governance_sidecar_root
+    );
 
-    let snapshot_removed = GovernanceEvent::FinalityEpochSnapshotRemoved { epoch_id: 9, snapshot };
+    let snapshot_removed = GovernanceEvent::FinalityEpochSnapshotRemoved {
+        epoch_id: 9,
+        snapshot,
+    };
     let transition = StagedInstitutionsGovernanceTransition::ProposalState(&snapshot_removed);
-    world.append_staged_institutions_governance_event(transition, None).expect("remove epoch snapshot");
-    assert_ne!(assert_v2_envelope_linked(&world).governance_sidecar_root, env_epoch_set.governance_sidecar_root);
+    world
+        .append_staged_institutions_governance_event(transition, None)
+        .expect("remove epoch snapshot");
+    assert_ne!(
+        assert_v2_envelope_linked(&world).governance_sidecar_root,
+        env_epoch_set.governance_sidecar_root
+    );
 }
 
 #[test]
@@ -158,7 +199,12 @@ fn staged_identity_penalty_and_emergency_brake_sidecars_update_v2_sidecar_root()
     });
     world.step().expect("register agent");
     world
-        .set_governance_identity_profile("penalized-agent", 100, 0, GovernanceIdentityStatus::Active)
+        .set_governance_identity_profile(
+            "penalized-agent",
+            100,
+            0,
+            GovernanceIdentityStatus::Active,
+        )
         .expect("set profile");
     let mut prev_root = assert_v2_envelope_linked(&world).governance_sidecar_root;
 
@@ -220,7 +266,10 @@ fn staged_organization_continuity_write_links_v2_commitment_envelope() {
         ("primary", "player-primary"),
         ("recipient", "player-recipient"),
     ] {
-        world.submit_action(Action::RegisterAgent { agent_id: agent_id.into(), pos: crate::tests::pos(1, 1) });
+        world.submit_action(Action::RegisterAgent {
+            agent_id: agent_id.into(),
+            pos: crate::tests::pos(1, 1),
+        });
         world.state.starter_oc_claims.insert(
             agent_id.into(),
             crate::gameplay_state::StarterOcClaimState {
@@ -250,7 +299,9 @@ fn staged_organization_continuity_write_links_v2_commitment_envelope() {
         members: vec!["owner".into(), "primary".into()],
         charter: charter_json,
     };
-    world.append_event_for_test(WorldEventBody::Domain(alliance), None).expect("form alliance");
+    world
+        .append_event_for_test(WorldEventBody::Domain(alliance), None)
+        .expect("form alliance");
 
     let command = WorldRuleCommandV1::OrganizationContinuity {
         command: OrganizationContinuityCommandV1::Enable {
@@ -301,7 +352,17 @@ fn staged_organization_continuity_write_links_v2_commitment_envelope() {
     install_staged(&mut world, &org_enable_body).expect("install organization enable");
 
     let env_after = assert_v2_envelope_linked(&world);
-    assert_ne!(env_after.business_state_root, env_before.business_state_root);
-    assert_eq!(env_after.governance_sidecar_root, env_before.governance_sidecar_root);
-    assert!(world.state.world_rules.as_ref().is_some_and(|r| r.organization_continuity.registrations.contains_key("org-1")));
+    assert_ne!(
+        env_after.business_state_root,
+        env_before.business_state_root
+    );
+    assert_eq!(
+        env_after.governance_sidecar_root,
+        env_before.governance_sidecar_root
+    );
+    assert!(world.state.world_rules.as_ref().is_some_and(|r| {
+        r.organization_continuity
+            .registrations
+            .contains_key("org-1")
+    }));
 }

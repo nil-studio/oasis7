@@ -1,11 +1,6 @@
 import { access, readFile, readdir } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
 
-import {
-  createSoftwareSafeBundleAlias,
-  createSoftwareSafeClaimEvidenceAlias,
-} from "./viewer-compat-aliases.mjs";
-
 const viewerRoot = resolve(new URL("..", import.meta.url).pathname);
 const repoRoot = resolve(viewerRoot, "..", "..");
 const sourceDir = resolve(viewerRoot, "software_safe_src");
@@ -168,45 +163,27 @@ async function validateGeneratedRuntimeContracts() {
     return failures;
   }
 
-  const [canonicalHtml, canonicalClaimEvidence, distBundle] = await Promise.all([
+  const [canonicalHtml, distBundle, distCanonicalHtml] = await Promise.all([
     readFile(canonicalHtmlPath, "utf8"),
-    readFile(canonicalClaimEvidencePath, "utf8"),
     readFile(distViewerBundlePath, "utf8").catch(() => null),
+    readFile(resolve(viewerDistDir, "viewer.html"), "utf8").catch(() => null),
   ]);
   if (distBundle == null) {
     failures.push("dist/viewer.js must exist when crates/oasis7_viewer/dist exists");
   } else if (!distBundle.startsWith(canonicalBundleBanner)) {
     failures.push("dist/viewer.js must carry the generated canonical bundle banner");
   }
-
-  const [distCanonicalHtml, distCompatHtml] = await Promise.all([
-    readFile(resolve(viewerDistDir, "viewer.html"), "utf8").catch(() => null),
-    readFile(resolve(viewerDistDir, "software_safe.html"), "utf8").catch(() => null),
-  ]);
   if (distCanonicalHtml == null) {
     failures.push("dist/viewer.html must exist when crates/oasis7_viewer/dist exists");
   } else if (distCanonicalHtml !== canonicalHtml) {
     failures.push("dist/viewer.html must remain a finalize-managed copy of canonical viewer.html");
   }
-  if (distCompatHtml == null) {
-    failures.push("dist/software_safe.html must exist when crates/oasis7_viewer/dist exists");
-  } else if (distCompatHtml !== canonicalHtml) {
-    failures.push("dist/software_safe.html must remain a generated copy of canonical viewer.html");
-  }
-
-  const [distCompatBundle, distCompatClaimEvidence] = await Promise.all([
-    readFile(resolve(viewerDistDir, "software_safe.js"), "utf8").catch(() => null),
-    readFile(resolve(viewerDistDir, "software_safe_first_agent_claim_evidence.html"), "utf8").catch(() => null),
-  ]);
-  if (distCompatBundle == null) {
-    failures.push("dist/software_safe.js must exist when crates/oasis7_viewer/dist exists");
-  } else if (distCompatBundle !== createSoftwareSafeBundleAlias()) {
-    failures.push("dist/software_safe.js must remain a generated alias to canonical viewer.js");
-  }
-  if (distCompatClaimEvidence == null) {
-    failures.push("dist/software_safe_first_agent_claim_evidence.html must exist when crates/oasis7_viewer/dist exists");
-  } else if (distCompatClaimEvidence !== createSoftwareSafeClaimEvidenceAlias(canonicalClaimEvidence)) {
-    failures.push("dist/software_safe_first_agent_claim_evidence.html must remain a generated compatibility view of the canonical claim fixture");
+  for (const retired of ["software_safe.html", "software_safe.js", "software_safe_first_agent_claim_evidence.html"]) {
+    for (const suffix of ["", ".gz", ".br"]) {
+      if (await fileExists(resolve(viewerDistDir, `${retired}${suffix}`))) {
+        failures.push(`dist/${retired}${suffix} is retired and must not be emitted`);
+      }
+    }
   }
 
   for (const name of ["oasis7_browser_game_client.js", "oasis7_browser_game_client_bg.wasm"]) {

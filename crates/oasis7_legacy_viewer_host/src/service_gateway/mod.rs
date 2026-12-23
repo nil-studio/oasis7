@@ -2,6 +2,7 @@
 use oasis7_hosted_access::viewer_build::ViewerBuild;
 
 mod application;
+mod error;
 mod world_service_bootstrap;
 
 const VIEWER_BUILD: ViewerBuild =

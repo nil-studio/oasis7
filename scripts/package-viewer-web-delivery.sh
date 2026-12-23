@@ -85,18 +85,22 @@ PAYLOAD="$OPTIONAL_PAYLOAD_DIR/$OPTIONAL_PAYLOAD_NAME"
   exit 1
 }
 
+while read -r required_asset; do
+  [[ -f "$WEB_DIST/$required_asset" ]] || {
+    echo "error: canonical-only delivery missing required asset: $required_asset" >&2
+    exit 1
+  }
+done < <(viewer_web_dist_required_files --canonical-only)
+for old_alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+  for suffix in "" .gz .br; do
+    if [[ -e "$WEB_DIST/$old_alias$suffix" || -L "$WEB_DIST/$old_alias$suffix" ]]; then
+      echo "error: canonical-only delivery contains retired alias: $old_alias$suffix" >&2
+      exit 1
+    fi
+  done
+done
 if [[ "$CANONICAL_ONLY" == 1 ]]; then
   viewer_web_dist_check_freshness "$ROOT_DIR" "$WEB_DIST" --canonical-only
-  # A previous delivery may have left precompressed alias assets behind.
-  # Refuse them instead of silently publishing an old public route.
-  for old_alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
-    for encoding in gz br; do
-      if [[ -e "$WEB_DIST/$old_alias.$encoding" || -L "$WEB_DIST/$old_alias.$encoding" ]]; then
-        echo "error: canonical-only delivery contains retired alias: $old_alias.$encoding" >&2
-        exit 1
-      fi
-    done
-  done
 fi
 
 python3 - "$WEB_DIST/optional-payloads.json" "$OPTIONAL_PAYLOAD_NAME" \

@@ -3,8 +3,8 @@
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::super::*;
 use crate::{Action, GovernanceEvent, GovernanceThresholdSignerPolicy, WorldEventBody};
-use oasis7_formal_protocol::controlled_authority::formal::business_index::BusinessIndexNodeReader;
 use oasis7_formal_protocol::controlled_authority::formal::FormalWorldIdentityV1;
+use oasis7_formal_protocol::controlled_authority::formal::business_index::BusinessIndexNodeReader;
 use std::sync::{Arc, Mutex};
 
 struct EmptyNodes;
@@ -713,11 +713,12 @@ fn governance_history_projection_preserves_full_restore_policy_rejection() {
             .parent
             .as_ref()
             .unwrap();
-        let parent = crate::world::formal_parent_test_support::verified_parent_for_governance_snapshot(
-            &bytes,
-            original.effect_world().unwrap().clone(),
-            original.head().unwrap().position,
-        );
+        let parent =
+            crate::world::formal_parent_test_support::verified_parent_for_governance_snapshot(
+                &bytes,
+                original.effect_world().unwrap().clone(),
+                original.head().unwrap().position,
+            );
         let projected = crate::VerifiedGovernanceHistorySnapshot::from_verified_snapshot_bytes(
             &bytes,
             base.journal.clone(),
@@ -764,11 +765,12 @@ fn governance_history_projection_rejects_missing_admission_bindings_and_allocato
             .parent
             .as_ref()
             .unwrap();
-        let parent = crate::world::formal_parent_test_support::verified_parent_for_governance_snapshot(
-            &bytes,
-            original.effect_world().unwrap().clone(),
-            original.head().unwrap().position,
-        );
+        let parent =
+            crate::world::formal_parent_test_support::verified_parent_for_governance_snapshot(
+                &bytes,
+                original.effect_world().unwrap().clone(),
+                original.head().unwrap().position,
+            );
         let projected = crate::VerifiedGovernanceHistorySnapshot::from_verified_snapshot_bytes(
             &bytes,
             base.journal.clone(),

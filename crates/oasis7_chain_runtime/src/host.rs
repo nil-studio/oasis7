@@ -27,7 +27,7 @@ pub(crate) use oasis7_client_api::network_tier_manifest::LoadedNetworkTierManife
 pub(crate) use oasis7_executable_image as executable_image;
 pub(crate) use oasis7_node::{
     Libp2pReplicationNetwork, NodeConfig, NodeConsensusSlashingReceiptSnapshot, NodeNetworkPolicy,
-    NodePosConfig, NodeReplicationConfig, NodeRole, NodeRuntime, PosConsensusStatus, PosValidator,
+    NodePosConfig, NodeReplicationConfig, NodeRole, NodeRuntime, PosConsensusStatus,
 };
 pub(crate) use oasis7_observability::emit_stderr_or_event;
 pub(crate) use oasis7_proto::storage_profile::{StorageProfile, StorageProfileConfig};

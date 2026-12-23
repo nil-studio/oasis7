@@ -236,9 +236,9 @@ impl StagedCognitionEconomyOp<'_> {
                 .map_err(map_err)?;
                 CognitionEconomyOutput::Lease(lease)
             }
-            Self::SettleLease(id, amt) => {
-                CognitionEconomyOutput::Receipt(econ.settle_staged(id, *amt, tick).map_err(map_err)?)
-            }
+            Self::SettleLease(id, amt) => CognitionEconomyOutput::Receipt(
+                econ.settle_staged(id, *amt, tick).map_err(map_err)?,
+            ),
             Self::ReleaseLease(id) => {
                 CognitionEconomyOutput::Receipt(econ.release_staged(id, tick).map_err(map_err)?)
             }
@@ -272,7 +272,10 @@ impl StagedCognitionEconomyOp<'_> {
         ctx: &TransitionContext,
     ) -> Result<StagedCognitionPrepared, TransitionReject> {
         let (out, _, delta) = self.prepare_with_base(view.world(), ctx.tick, None)?;
-        Ok((out, PreparedStagedCommit::new(view.base_head().clone(), None, delta)))
+        Ok((
+            out,
+            PreparedStagedCommit::new(view.base_head().clone(), None, delta),
+        ))
     }
 
     #[cfg(test)]
@@ -389,7 +392,9 @@ impl SubsystemDelta for PreparedBootstrapCatalogDelta {
     fn apply_infallible(self, ctx: &mut RootInstallContext<'_>) {
         let state = ctx.state_mut();
         for profile in self.materials {
-            state.material_profiles.insert(profile.kind.clone(), profile);
+            state
+                .material_profiles
+                .insert(profile.kind.clone(), profile);
         }
         for profile in self.products {
             state

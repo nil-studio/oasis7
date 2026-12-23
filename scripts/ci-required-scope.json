@@ -980,6 +980,7 @@
     "oasis7_world_service_orthogonal_blob",
     "scenario_test_runner",
     "oasis7_chain_runtime",
+    "oasis7_chain_node_ops",
     "oasis7_legacy_viewer_host",
     "oasis7_executable_image",
     "oasis7_client_cli",
@@ -1104,6 +1105,7 @@
     {
       "match": [
         "crates/oasis7_chain_runtime/src/host/node_lifecycle*",
+        "crates/oasis7_chain_node_ops/src/host/node_lifecycle*",
         "crates/oasis7_chain_runtime/src/host/world_initialization*",
         "scripts/tests/local-node-lifecycle.test.sh",
         "scripts/tests/legacy-observer-migration.test.sh"
@@ -1116,7 +1118,8 @@
     {
       "match": [
         "crates/oasis7_chain_runtime/src/host/formal_live_protected_crash_tests.rs",
-        "crates/oasis7_chain_runtime/src/host/formal_effect*"
+        "crates/oasis7_chain_runtime/src/host/formal_effect*",
+        "crates/oasis7_chain_node_ops/src/host/formal_effect*"
       ],
       "suites": [
         "runtime-protocol"
@@ -2681,6 +2684,9 @@
         "universal_v2_anchor": true
       }
     },
+    "oasis7_chain_node_ops": {
+      "ordinary_package": true
+    },
     "oasis7_client_api": {
       "ordinary_package": false,
       "support_profile": {
@@ -3313,6 +3319,10 @@
       "oasis7_required"
     ],
     "oasis7_chain_runtime": [
+      "oasis7_required",
+      "formal_process"
+    ],
+    "oasis7_chain_node_ops": [
       "oasis7_required",
       "formal_process"
     ],

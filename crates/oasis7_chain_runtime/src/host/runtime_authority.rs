@@ -710,29 +710,7 @@ fn validate_inventory_against_manifest(
 /// percentage.  The authority contract canonicalizes only that exact derived
 /// value; a non-default explicit percentage remains distinct and is rejected
 /// by the inventory binding.
-pub(super) fn canonicalize_registry_for_authority(
-    mut registry: GovernanceFinalitySignerRegistry,
-) -> GovernanceFinalitySignerRegistry {
-    let derived_threshold_bps =
-        default_threshold_bps(registry.threshold, registry.signer_bindings.len());
-    if registry.threshold_bps == derived_threshold_bps {
-        registry.threshold_bps = 0;
-    }
-    registry
-}
-
-fn default_threshold_bps(required_signers: u16, total_signers: usize) -> u16 {
-    if required_signers == 0 || total_signers == 0 {
-        return 0;
-    }
-    let total_signers = total_signers as u128;
-    let required_signers = u128::from(required_signers);
-    required_signers
-        .saturating_mul(10_000)
-        .saturating_add(total_signers.saturating_sub(1))
-        .saturating_div(total_signers)
-        .min(10_000) as u16
-}
+pub(super) use oasis7_chain_node_ops::runtime_authority::canonicalize_registry_for_authority;
 
 fn validate_registry_against_inventory(
     registry: &GovernanceFinalitySignerRegistry,
@@ -781,28 +759,7 @@ fn required_value_string(
         .ok_or_else(|| format!("deployment inventory node {scope}.{key} is missing"))
 }
 
-pub(super) fn semantic_registry_sha256(
-    registry: &GovernanceFinalitySignerRegistry,
-) -> Result<String, String> {
-    let mut canonical = BTreeMap::new();
-    canonical.insert(
-        "signer_bindings",
-        serde_json::to_value(&registry.signer_bindings).map_err(|err| err.to_string())?,
-    );
-    canonical.insert(
-        "slot_id",
-        serde_json::Value::String(registry.slot_id.clone()),
-    );
-    canonical.insert("threshold", serde_json::json!(registry.threshold));
-    canonical.insert("threshold_bps", serde_json::json!(registry.threshold_bps));
-    canonical.insert(
-        "validator_stakes",
-        serde_json::to_value(&registry.validator_stakes).map_err(|err| err.to_string())?,
-    );
-    let bytes = serde_json::to_vec(&canonical)
-        .map_err(|err| format!("encode registry semantic identity failed: {err}"))?;
-    Ok(hex::encode(Sha256::digest(bytes.as_slice())))
-}
+pub(super) use oasis7_chain_node_ops::runtime_authority::semantic_registry_sha256;
 
 fn startup_ref(path: &Path, label: &str) -> Result<String, String> {
     let metadata = fs::symlink_metadata(path)
