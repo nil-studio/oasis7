@@ -88,9 +88,21 @@ pub(super) struct LocalRequest {
     pub(super) memory: Option<Arc<super::memory_hold::RpcHold>>,
 }
 
+const MAX_DEADLINE_HORIZON: Duration = Duration::from_secs(60 * 60 * 24 * 365 * 10);
+
 pub(super) fn deadline_in(timeout: Duration) -> Instant {
     let now = Instant::now();
-    now.checked_add(timeout).unwrap_or(now)
+    if let Some(deadline) = now.checked_add(timeout) {
+        return deadline;
+    }
+    let mut step = timeout.min(MAX_DEADLINE_HORIZON);
+    while step > Duration::ZERO {
+        if let Some(deadline) = now.checked_add(step) {
+            return deadline;
+        }
+        step /= 2;
+    }
+    now
 }
 
 #[derive(Debug)]
@@ -676,6 +688,26 @@ mod tests {
                 assert_eq!(drops.load(std::sync::atomic::Ordering::SeqCst), 0);
                 drop(codec);
                 assert_eq!(drops.load(std::sync::atomic::Ordering::SeqCst), 1);
+            });
+    }
+
+    #[test]
+    fn deadline_in_saturates_overflowing_duration_to_future_horizon() {
+        let before = Instant::now();
+        let saturated = deadline_in(Duration::MAX);
+        assert!(
+            saturated > before + Duration::from_secs(60),
+            "overflowing timeout must saturate to a future deadline instead of expiring immediately"
+        );
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let value = before_deadline(deadline_in(Duration::MAX), async { Ok(42_u8) })
+                    .await
+                    .expect("saturated deadline must not fail immediately");
+                assert_eq!(value, 42);
             });
     }
 }
