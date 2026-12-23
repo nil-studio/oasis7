@@ -6,7 +6,7 @@ use oasis7_agent_api::world_geometry::ChunkCoord;
 use oasis7_agent_api::world_quote::{
     FACTORY_KIND_MINER_MK1 as MINER_KIND, FACTORY_KIND_RADIATION_POWER_MK1 as RAD_KIND,
     MATERIAL_FRAGMENT_IRON_VEIN as IRON_VEIN, RECIPE_MINER_EXTRACT_IRON_ORE as MINE_IRON,
-    builtin_or_progression_factory_spec as f_spec, builtin_or_progression_recipe_plan as r_plan,
+    builtin_or_progression_factory_spec as f_spec,
 };
 use oasis7_wasm_abi::RecipeExecutionPlan;
 use oasis7_world_service::ordinary_starter::{LOCATION_ID, parcel_facility_id as pf};
@@ -31,6 +31,32 @@ impl Ops<'_, '_> {
     fn push(&mut self, tag: &str, act: Action) {
         self.o
             .push(self.e.action(&format!("{tag}-op"), move |_, _| act.clone()));
+    }
+
+    fn retire_first_recipe_grant(&mut self, factory_id: &str) {
+        // A spent grant still reserves its scope. Retire it through the
+        // authenticated owner path before requesting a new four-batch budget.
+        let original = native_delegation::signed(
+            self.e.identity,
+            self.e.owner,
+            self.e.fence,
+            "ordinary-first-recipe-revoke",
+            GameNativeDelegationOperationV1::Revoke {
+                grant_id: "ordinary-recipe-grant".into(),
+                expected_revision: DecimalU64(1),
+            },
+        );
+        let receipt = settle(self.e.owner_client, &original);
+        let authorization = &receipt["authorization"];
+        let grant = &authorization["grant"];
+        assert_eq!(grant["grant_id"], "ordinary-recipe-grant");
+        assert_eq!(grant["object_id"], factory_id);
+        assert_eq!(grant["revision"], 2);
+        assert_eq!(grant["revoked"], true);
+        assert_eq!(authorization["spent_units"], grant["limit_units"]);
+        assert_eq!(authorization["remaining_units"], 0);
+        assert_eq!(settle(self.e.owner_client, &original), receipt);
+        self.o.push(original);
     }
 
     fn build(&mut self, tag: &str, kind: &str, fid: &str, limit: u64) {
@@ -91,7 +117,8 @@ pub(super) fn run(
         s: &sel.site_id,
         o: out,
     };
-    let smelt = paced_plan(cur.state(), &sel.factory_id, ORDINARY_STARTER_RECIPE_ID, 4).unwrap();
+    ops.retire_first_recipe_grant(&sel.factory_id);
+    let smelt = paced_plan(w().state(), &sel.factory_id, ORDINARY_STARTER_RECIPE_ID, 4).unwrap();
     let r_smelt = ORDINARY_STARTER_RECIPE_ID;
     ops.recipe("fw-smelt", &sel.factory_id, r_smelt, smelt);
     wait_until(20, || w().ledger_material_balance(&sl, "iron_ingot") >= 15);
@@ -113,6 +140,10 @@ pub(super) fn run(
         auto_reroute: false,
     };
     ops.push("fw-xfer", xfer);
+    let collected = w();
+    assert_eq!(collected.ledger_material_balance(&sl, "iron_ingot"), 0);
+    assert_eq!(collected.ledger_material_balance(&al, "iron_ingot"), 15);
+    assert_eq!(pwr(), 0);
     let (rad, min) = (pf("rad-power", idx), pf("miner", idx));
     ops.build("fw-rad", RAD_KIND, &rad, 1);
     wait_until(20, || pwr() >= 12);
@@ -124,7 +155,7 @@ pub(super) fn run(
     let loop_proj = built.state().owner_energy_loop_projection(actor);
     assert!(loop_proj.positive_net_self_sustaining);
 
-    let mp = r_plan(MINE_IRON, 1).unwrap();
+    let mp = paced_plan(built.state(), &min, MINE_IRON, 1).unwrap();
     ops.recipe("fw-mine", &min, MINE_IRON, mp);
     wait_until(15, || w().ledger_material_balance(&sl, "iron_ore") > 0);
     let mined = w();
