@@ -157,9 +157,12 @@ fn libp2p_replication_network_request_waits_for_delayed_bootstrap_connection() {
         bootstrap_peers: vec![bootstrap_addr],
         ..Libp2pReplicationNetworkConfig::default()
     });
+    let (start_listener_tx, start_listener_rx) = std::sync::mpsc::sync_channel::<()>(1);
     let (done_tx, done_rx) = std::sync::mpsc::sync_channel::<()>(1);
     let listener_thread = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(250));
+        start_listener_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("wait to start delayed listener");
         let listener = Libp2pReplicationNetwork::new(Libp2pReplicationNetworkConfig {
             listen_addrs: vec![
                 format!("/ip4/127.0.0.1/tcp/{bootstrap_port}")
@@ -190,6 +193,13 @@ fn libp2p_replication_network_request_waits_for_delayed_bootstrap_connection() {
             .recv_timeout(Duration::from_secs(10))
             .expect("wait for delayed request completion");
     });
+    assert!(
+        dialer.connected_peers().is_empty(),
+        "dialer must start unconnected before delayed listener launches"
+    );
+    start_listener_tx
+        .send(())
+        .expect("release delayed listener start");
     let response = dialer
         .request("/aw/node/replication/ping", b"node")
         .expect("request should redial and wait for delayed bootstrap connection");

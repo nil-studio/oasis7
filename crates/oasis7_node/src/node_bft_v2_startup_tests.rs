@@ -7,7 +7,7 @@ use oasis7_protected_bft::protected_bft_v2::{
     BftSignerBindingV2, BftSignerKeyIdentityV2, BftSignerTrustV2, RemoteBftSignerProviderV2,
 };
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 struct LockedDriver(Arc<AtomicUsize>);
@@ -91,9 +91,14 @@ fn local_driver_lock_failure_never_contacts_or_fences_the_remote_provider() {
     )
     .unwrap()
     .with_replication(
-        crate::NodeReplicationConfig::new(
-            std::env::temp_dir().join("oasis7-v2-lock-test-unused-storage"),
-        )
+        crate::NodeReplicationConfig::new({
+            static TEMP_DIR_SEQ: AtomicU64 = AtomicU64::new(0);
+            let seq = TEMP_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+            std::env::temp_dir().join(format!(
+                "oasis7-v2-lock-test-unused-storage-{}-{seq}",
+                std::process::id()
+            ))
+        })
         .unwrap(),
     );
     let calls = Arc::new(AtomicUsize::new(0));

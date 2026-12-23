@@ -73,7 +73,7 @@ pub struct ReplicationNetworkDebugSnapshot {
     pub recent_errors: Vec<String>,
 }
 
-const REQUEST_CONNECTED_PEER_WAIT_RETRIES: usize = 12;
+const REQUEST_CONNECTED_PEER_WAIT_RETRIES: usize = 24;
 const REQUEST_PROVIDER_CONNECTED_PEER_WAIT_RETRIES: usize = 80;
 const REQUEST_CONNECTED_PEER_WAIT_INTERVAL_MS: u64 = 150;
 const REQUEST_CONNECTION_REFRESH_RETRIES: usize = 12;
