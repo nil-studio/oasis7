@@ -1,0 +1,109 @@
+// dark: #10774. Device inference primitive only; no game, credentials or network port.
+const INPUT_LIMIT = 65536;
+const OUTPUT_LIMIT = 16384;
+const TIMEOUT_MS = 30000;
+const bytes = (text) => new TextEncoder().encode(text).byteLength;
+const languageOptions = () => ({
+  expectedInputs: [{ type: "text", languages: ["en"] }],
+  expectedOutputs: [{ type: "text", languages: ["en"] }],
+});
+export class BrowserDeviceModelError extends Error {
+  constructor(code) { super(code); this.name = "BrowserDeviceModelError"; this.code = code; }
+}
+const fail = (code) => { throw new BrowserDeviceModelError(code); };
+const checkAbort = (signal) => { if (signal?.aborted) fail("cancelled"); };
+function safeError(error, signal) {
+  if (signal?.aborted) fail("cancelled");
+  if (error instanceof BrowserDeviceModelError) throw error;
+  fail(error?.name === "QuotaExceededError" ? "device_context_limit" : "device_model_failed");
+}
+// Availability does not instantiate or download the model.
+export async function browserDeviceModelAvailability({ languageModel = globalThis.LanguageModel } = {}) {
+  if (typeof languageModel?.availability !== "function" || typeof languageModel?.create !== "function") return "unavailable";
+  try {
+    const state = await languageModel.availability(languageOptions());
+    return ["available", "downloadable", "downloading", "unavailable"].includes(state) ? state : "unavailable";
+  } catch { return "unavailable"; }
+}
+// One fresh, single-use session. Caller must explicitly request initialization;
+// this initial provider only consumes already-installed models.
+export async function openBrowserDeviceModel({ languageModel = globalThis.LanguageModel,
+  confirmed = false, signal } = {}) {
+  if (confirmed !== true) fail("device_confirmation_required");
+  checkAbort(signal);
+  const state = await browserDeviceModelAvailability({ languageModel });
+  checkAbort(signal);
+  if (state !== "available") fail(state === "downloadable" || state === "downloading" ? "device_model_not_ready" : "device_model_unavailable");
+  const aborter = new AbortController();
+  let session, closed = false, used = false;
+  function close() {
+    if (closed) return;
+    closed = true;
+    aborter.abort();
+    signal?.removeEventListener("abort", close);
+    try { session?.destroy?.(); } catch { /* do not leak browser diagnostics */ }
+  }
+  signal?.addEventListener("abort", close, { once: true });
+  let initializationTimer;
+  try {
+    checkAbort(signal);
+    const pending = Promise.resolve(languageModel.create({ ...languageOptions(), signal: aborter.signal })).then((created) => {
+      if (closed || signal?.aborted) {
+        try { created?.destroy?.(); } catch { /* no browser diagnostics */ }
+        fail("cancelled");
+      }
+      session = created;
+      return created;
+    });
+    const deadline = new Promise((_, reject) => {
+      initializationTimer = setTimeout(() => reject(new BrowserDeviceModelError("timeout")), TIMEOUT_MS);
+    });
+    const stopped = new Promise((_, reject) => {
+      aborter.signal.addEventListener("abort", () => reject(new BrowserDeviceModelError("cancelled")), { once: true });
+    });
+    await Promise.race([pending, deadline, stopped]);
+    if (typeof session?.promptStreaming !== "function" || typeof session?.destroy !== "function") fail("device_model_unavailable");
+  } catch (error) {
+    try { close(); } catch { /* no raw browser diagnostics */ }
+    safeError(error, signal);
+  } finally { clearTimeout(initializationTimer); }
+  return Object.freeze({
+    close,
+    async generate(input) {
+      if (closed || signal?.aborted) fail("cancelled");
+      if (used) fail("device_session_used");
+      if (typeof input !== "string" || !input.trim() || bytes(input) > INPUT_LIMIT) fail("input_limit");
+      used = true;
+      let timer, reader;
+      try {
+        const deadline = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new BrowserDeviceModelError("timeout")), TIMEOUT_MS);
+        });
+        const stopped = new Promise((_, reject) => {
+          aborter.signal.addEventListener("abort", () => reject(new BrowserDeviceModelError("cancelled")), { once: true });
+        });
+        const collect = async () => {
+          reader = session.promptStreaming(input, { signal: aborter.signal }).getReader();
+          let result = "";
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (aborter.signal.aborted) fail("cancelled");
+            if (done) break;
+            if (typeof value !== "string") fail("device_model_failed");
+            if (value.length > OUTPUT_LIMIT || bytes(result + value) > OUTPUT_LIMIT) fail("output_limit");
+            result += value;
+          }
+          return result;
+        };
+        return await Promise.race([deadline, stopped, collect()]);
+      } catch (error) {
+        safeError(error, signal);
+      } finally {
+        clearTimeout(timer);
+        // Never wait for a stalled browser stream to cooperate with cancellation.
+        try { void reader?.cancel().catch(() => {}); } catch { /* already closed */ }
+        try { close(); } catch { /* no raw browser diagnostics */ }
+      }
+    },
+  });
+}
