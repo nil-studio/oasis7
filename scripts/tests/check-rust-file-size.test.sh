@@ -27,6 +27,7 @@ OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$valid_out"
 grep -q "oversized code files=0, test files=0, structural slice files=0, include targets=0, limit=1200" "$valid_out"
 grep -q "check-rust-file-size: OK" "$valid_out"
 
+# 1. Oversized Rust file (> 1200 lines) fails.
 python3 - <<'PY'
 from pathlib import Path
 
@@ -44,6 +45,7 @@ grep -q $'code\tcrates/demo/src/large.rs\t1201' "$tmp_dir/oversized.out"
 grep -q "oversized code files=1, test files=0, structural slice files=0, include targets=0, limit=1200" "$tmp_dir/oversized.out"
 git reset -q --hard HEAD
 
+# 2. Numbered structural slice filename fails.
 cat >crates/demo/src/split_part1.rs <<'RS'
 pub fn split() {}
 RS
@@ -56,6 +58,7 @@ grep -q $'slice_file\tcrates/demo/src/split_part1.rs\t-' "$tmp_dir/slice-file.ou
 grep -q "structural slice files=1, include targets=0" "$tmp_dir/slice-file.out"
 git reset -q --hard HEAD
 
+# 3. Numbered structural include!("impl_part2.rs") target fails.
 cat >crates/demo/src/lib.rs <<'RS'
 include!("impl_part2.rs");
 pub fn ok() {}
@@ -67,5 +70,140 @@ if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/inc
 fi
 grep -q $'include_target\tcrates/demo/src/lib.rs\timpl_part2.rs' "$tmp_dir/include-target.out"
 grep -q "structural slice files=0, include targets=1" "$tmp_dir/include-target.out"
+git reset -q --hard HEAD
+
+# 4. Non-numbered semantic first-party include!(...) in crates/ and tools/ fails.
+cat >crates/demo/src/lib.rs <<'RS'
+include!("semantic_helper.rs");
+pub fn ok() {}
+RS
+cat >tools/tool/src/main.rs <<'RS'
+include!(r#"cli_helpers.rs"#);
+fn main() {}
+RS
+git add crates/demo/src/lib.rs tools/tool/src/main.rs
+if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/semantic-include.out" 2>&1; then
+  echo "expected non-numbered semantic first-party include! to fail" >&2
+  exit 1
+fi
+grep -q $'include_target\tcrates/demo/src/lib.rs\tsemantic_helper.rs' "$tmp_dir/semantic-include.out"
+grep -q $'include_target\ttools/tool/src/main.rs\tcli_helpers.rs' "$tmp_dir/semantic-include.out"
+grep -q "structural slice files=0, include targets=2" "$tmp_dir/semantic-include.out"
+git reset -q --hard HEAD
+
+# 5. Qualified std/core include!, alternate delimiters, and CARGO_MANIFEST_DIR concat! fail.
+cat >crates/demo/src/lib.rs <<'RS'
+std::include!["alt_bracket.rs"];
+core::include! { "alt_brace.rs" }
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/manifest_slice.rs"));
+RS
+git add crates/demo/src/lib.rs
+if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/qualified-include.out" 2>&1; then
+  echo "expected qualified/alternate-delimiter/CARGO_MANIFEST_DIR include! to fail" >&2
+  exit 1
+fi
+grep -q $'include_target\tcrates/demo/src/lib.rs\talt_bracket.rs' "$tmp_dir/qualified-include.out"
+grep -q $'include_target\tcrates/demo/src/lib.rs\talt_brace.rs' "$tmp_dir/qualified-include.out"
+grep -q $'include_target\tcrates/demo/src/lib.rs\tconcat!(env!("CARGO_MANIFEST_DIR"), "/src/manifest_slice.rs")' "$tmp_dir/qualified-include.out"
+grep -q "structural slice files=0, include targets=3" "$tmp_dir/qualified-include.out"
+git reset -q --hard HEAD
+
+# 6. Comments, nested block comments, plain/raw strings, char quotes, lifetimes,
+#    macro metavariables, and include_str!/include_bytes! produce zero false positives.
+cat >crates/demo/src/lib.rs <<'RS'
+// include!("line_comment_ignored.rs");
+/* outer block comment
+   /* nested include!("nested_block_comment_ignored.rs"); */
+   include!("block_comment_ignored.rs");
+*/
+const QUOTE_CHAR: char = '"';
+const ESCAPED_QUOTE_CHAR: u8 = b'\"';
+const PLAIN_FIXTURE: &str = "include!(\"plain_string_fixture.rs\");";
+const RAW_FIXTURE: &str = r#"
+mod fixture {
+    include!("raw_string_fixture.rs");
+}
+"#;
+const EMBEDDED_TEXT: &str = include_str!("data.txt");
+const EMBEDDED_BYTES: &[u8] = include_bytes!("data.bin");
+
+macro_rules! forward_macro {
+    ($include:ident) => {
+        $include!("metavar_ignored.rs");
+    };
+}
+
+pub fn with_lifetimes<'a, 'b>(lhs: &'a str, _rhs: &'b str) -> &'a str {
+    let _ = (QUOTE_CHAR, ESCAPED_QUOTE_CHAR, PLAIN_FIXTURE, RAW_FIXTURE, EMBEDDED_TEXT, EMBEDDED_BYTES);
+    lhs
+}
+RS
+git add crates/demo/src/lib.rs
+OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/comments-strings.out"
+grep -q "structural slice files=0, include targets=0" "$tmp_dir/comments-strings.out"
+grep -q "check-rust-file-size: OK" "$tmp_dir/comments-strings.out"
+git reset -q --hard HEAD
+
+# 7. Exemption A: OUT_DIR generated build artifacts pass, while parent-traversal escapes fail.
+cat >crates/demo/src/lib.rs <<'RS'
+include!(concat!(env!("OUT_DIR"), "/generated_proto.rs"));
+std::include!(std::concat!(std::env!("OUT_DIR"), "/bindings.rs",));
+RS
+git add crates/demo/src/lib.rs
+OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/out-dir-ok.out"
+grep -q "structural slice files=0, include targets=0" "$tmp_dir/out-dir-ok.out"
+grep -q "check-rust-file-size: OK" "$tmp_dir/out-dir-ok.out"
+
+cat >crates/demo/src/lib.rs <<'RS'
+include!(concat!(env!("OUT_DIR"), "/../src/escaped.rs"));
+RS
+git add crates/demo/src/lib.rs
+if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/out-dir-escape.out" 2>&1; then
+  echo "expected OUT_DIR parent-traversal include! to fail" >&2
+  exit 1
+fi
+grep -q "structural slice files=0, include targets=1" "$tmp_dir/out-dir-escape.out"
+git reset -q --hard HEAD
+
+# 8. Exemption B: crates/oasis7_builtin_wasm_modules/*/src/lib.rs guest templates pass,
+#    while unapproved template targets or non-builtin callers fail.
+mkdir -p \
+  "$fixture_repo/crates/oasis7_builtin_wasm_modules/m4_factory_demo/src" \
+  "$fixture_repo/crates/oasis7_builtin_wasm_modules/m4_product_demo/src" \
+  "$fixture_repo/crates/oasis7_builtin_wasm_modules/m4_recipe_demo/src"
+cat >crates/oasis7_builtin_wasm_modules/m4_factory_demo/src/lib.rs <<'RS'
+include!("../../_templates/m4_factory_module_template.rs");
+RS
+cat >crates/oasis7_builtin_wasm_modules/m4_product_demo/src/lib.rs <<'RS'
+include!("../../_templates/m4_product_module_template.rs");
+RS
+cat >crates/oasis7_builtin_wasm_modules/m4_recipe_demo/src/lib.rs <<'RS'
+include!("../../_templates/m4_recipe_module_template.rs");
+RS
+git add crates/oasis7_builtin_wasm_modules
+OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/wasm-templates-ok.out"
+grep -q "structural slice files=0, include targets=0" "$tmp_dir/wasm-templates-ok.out"
+grep -q "check-rust-file-size: OK" "$tmp_dir/wasm-templates-ok.out"
+
+cat >crates/oasis7_builtin_wasm_modules/m4_factory_demo/src/lib.rs <<'RS'
+include!("../../_templates/unapproved_helper.rs");
+RS
+git add crates/oasis7_builtin_wasm_modules/m4_factory_demo/src/lib.rs
+if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/wasm-unapproved.out" 2>&1; then
+  echo "expected unapproved builtin wasm include! target to fail" >&2
+  exit 1
+fi
+grep -q $'include_target\tcrates/oasis7_builtin_wasm_modules/m4_factory_demo/src/lib.rs\t../../_templates/unapproved_helper.rs' "$tmp_dir/wasm-unapproved.out"
+git reset -q --hard HEAD
+
+cat >crates/demo/src/lib.rs <<'RS'
+include!("../../_templates/m4_factory_module_template.rs");
+RS
+git add crates/demo/src/lib.rs
+if OASIS7_RUST_FILE_SIZE_REPO_ROOT="$fixture_repo" "$script_path" >"$tmp_dir/non-wasm-caller.out" 2>&1; then
+  echo "expected non-builtin caller using wasm template path to fail" >&2
+  exit 1
+fi
+grep -q $'include_target\tcrates/demo/src/lib.rs\t../../_templates/m4_factory_module_template.rs' "$tmp_dir/non-wasm-caller.out"
 
 echo "check-rust-file-size.test: OK"
