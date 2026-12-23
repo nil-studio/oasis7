@@ -58,7 +58,10 @@ fn receipt_first_cause_preserves_root_work_failure() {
         "root work failure lost its original type: {error:?}"
     );
     drop(error);
-    assert!(matches!(ctx.charge_work(0, 0), Err(ControlPageError::Poisoned)));
+    assert!(matches!(
+        ctx.charge_work(0, 0),
+        Err(ControlPageError::Poisoned)
+    ));
     assert_eq!(stage.events().count(), 0);
     assert_eq!(world.snapshot(), before);
     drop(stage);
@@ -111,7 +114,10 @@ fn receipt_first_cause_preserves_root_cancellation() {
         "root cancellation lost its original type: {error:?}"
     );
     drop(error);
-    assert!(matches!(ctx.charge_work(0, 0), Err(ControlPageError::Poisoned)));
+    assert!(matches!(
+        ctx.charge_work(0, 0),
+        Err(ControlPageError::Poisoned)
+    ));
     assert_eq!(stage.events().count(), 0);
     assert_eq!(world.snapshot(), before);
     drop(stage);

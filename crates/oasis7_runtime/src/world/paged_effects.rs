@@ -9,16 +9,21 @@ use std::{fmt::Write as _, io::Write, mem::size_of};
 
 #[path = "paged_effects_receipt.rs"]
 mod receipt;
-pub(super) use receipt::{ReceiptAllocations, PreparedAuditData, PreparedAuditBatch, ReadyAuditBatch};
 pub(in crate::world::paged_actions) use receipt::validate_binding as validate_replayed_receipt_binding;
-pub(super) use receipt::{ReceiptFrameState, ReadyMixedReceiptChanges};
+pub(super) use receipt::{
+    PreparedAuditBatch, PreparedAuditData, ReadyAuditBatch, ReceiptAllocations,
+};
+pub(super) use receipt::{ReadyMixedReceiptChanges, ReceiptFrameState};
 use receipt::{ReadyReceiptFrame, ReceiptIo};
 #[derive(Debug)]
 pub struct PagedEffectFailure(StageError);
 #[cfg(test)]
 impl PagedEffectFailure {
     pub(in crate::world) fn world_error(&self) -> Option<&WorldError> {
-        match &self.0 { StageError::World(error) | StageError::PaidWorld { error, .. } => Some(error), _ => None }
+        match &self.0 {
+            StageError::World(error) | StageError::PaidWorld { error, .. } => Some(error),
+            _ => None,
+        }
     }
 }
 impl std::fmt::Display for PagedEffectFailure {
@@ -136,7 +141,8 @@ pub(super) fn policy<C: FnMut() -> bool>(
         .and_then(|n| n.checked_add(reason.map_or(0, str::len)))
         .ok_or(PagedActionError::Invalid("policy clone size"))?;
     ctx.charge_work_at_depth(4, clone_bytes as u64, if reason.is_some() { 3 } else { 2 })?;
-    let bytes = clone_bytes.checked_add(size_of::<PolicyDecisionRecord>())
+    let bytes = clone_bytes
+        .checked_add(size_of::<PolicyDecisionRecord>())
         .ok_or(PagedActionError::Invalid("policy clone size"))?;
     let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
     let decision = reason.map_or(PolicyDecision::Allow, |reason| PolicyDecision::Deny {
@@ -148,7 +154,9 @@ pub(super) fn policy<C: FnMut() -> bool>(
 struct EventRefs<'a>(Option<&'a EffectEventStage>);
 impl Serialize for EventRefs<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut seq = serializer.serialize_seq(Some(self.0.into_iter().flat_map(|stage| stage.events()).count()))?;
+        let mut seq = serializer.serialize_seq(Some(
+            self.0.into_iter().flat_map(|stage| stage.events()).count(),
+        ))?;
         for event in self.0.into_iter().flat_map(|stage| stage.events()) {
             seq.serialize_element(event)?;
         }
@@ -185,13 +193,21 @@ pub(super) fn reject_owned_prewrite<R: MerkleNodeReader, C: FnMut() -> bool>(
 ) -> Result<(), PagedActionError> {
     let mut remaining = oasis7_formal_protocol::incremental_execution::EXECUTION_MAX_READS;
     let context = std::cell::RefCell::new(ctx);
-    tx.visit_pending_writes(namespace, &mut remaining,
-        || { context.borrow_mut().charge_work(1, 0)?; Ok::<_, PagedActionError>(()) },
+    tx.visit_pending_writes(
+        namespace,
+        &mut remaining,
+        || {
+            context.borrow_mut().charge_work(1, 0)?;
+            Ok::<_, PagedActionError>(())
+        },
         |key, _, _| {
             context.borrow_mut().charge_work(1, key.len() as u64)?;
-            if owned(key) { return Err(PagedActionError::Invalid("unvalidated owned DATA prefix")); }
+            if owned(key) {
+                return Err(PagedActionError::Invalid("unvalidated owned DATA prefix"));
+            }
             Ok(())
-        })
+        },
+    )
 }
 impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     pub fn prepare_effects<'a, 'input, W: ValueNodeWriter, C: FnMut() -> bool>(
@@ -336,15 +352,28 @@ impl<'a, R> PreparedPagedEffects<'a, R> {
                 fee,
                 ..
             } = self;
-            let receipts = receipts.map(|state| state.finish(&owner.state().world, &owner.state().receipt_allocations, ctx)).transpose()?;
+            let receipts = receipts
+                .map(|state| {
+                    state.finish(
+                        &owner.state().world,
+                        &owner.state().receipt_allocations,
+                        ctx,
+                    )
+                })
+                .transpose()?;
             let ready = if stage.events().next().is_some() {
-                let state_root = commands::plain_state_root(&owner.state().world, ctx)
-                    .map_err(stage_error)?;
+                let state_root =
+                    commands::plain_state_root(&owner.state().world, ctx).map_err(stage_error)?;
                 ctx.charge_work(1, state_root.len() as u64)?;
                 let _temporary = ctx.memory_budget().reserve(128, MemoryClass::Ordinary)?;
                 Some(
                     stage
-                        .finish(&owner.state().world, &owner.state().event_allocations, state_root.to_string(), ctx)
+                        .finish(
+                            &owner.state().world,
+                            &owner.state().event_allocations,
+                            state_root.to_string(),
+                            ctx,
+                        )
                         .map_err(stage_error)?,
                 )
             } else {
@@ -391,13 +420,16 @@ impl<R> ReadyPagedEffectInstall<'_, R> {
         }
         state.world.next_intent_id = metadata.next_id;
         state.world.next_intent_id_era = metadata.era;
-        state.world
+        state
+            .world
             .runtime_backpressure_stats
             .pending_effects_evicted = metadata.pending_evicted;
-        state.world
+        state
+            .world
             .runtime_backpressure_stats
             .inflight_effects_evicted = metadata.inflight_evicted;
-        state.world
+        state
+            .world
             .runtime_backpressure_stats
             .inflight_effect_dispatch_blocked = metadata.dispatch_blocked;
         state.effects = Some(metadata);
@@ -410,14 +442,18 @@ impl<R> ReadyPagedEffectInstall<'_, R> {
 #[path = "paged_effects_tests.rs"]
 mod tests;
 
-pub(super) fn bind_event_metadata<C: FnMut() -> bool>(world: &World,
-    stage: &EffectEventStage, metadata: EffectOwnerMetadata,
+pub(super) fn bind_event_metadata<C: FnMut() -> bool>(
+    world: &World,
+    stage: &EffectEventStage,
+    metadata: EffectOwnerMetadata,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<EffectOwnerMetadata, PagedActionError> {
     bind_mixed_event_metadata(world, Some(stage), metadata, ctx)
 }
-pub(super) fn bind_mixed_event_metadata<C: FnMut() -> bool>(world: &World,
-    stage: Option<&EffectEventStage>, mut metadata: EffectOwnerMetadata,
+pub(super) fn bind_mixed_event_metadata<C: FnMut() -> bool>(
+    world: &World,
+    stage: Option<&EffectEventStage>,
+    mut metadata: EffectOwnerMetadata,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<EffectOwnerMetadata, PagedActionError> {
     let (mut next, mut era) = (world.next_event_id, world.next_event_id_era);
@@ -428,21 +464,31 @@ pub(super) fn bind_mixed_event_metadata<C: FnMut() -> bool>(world: &World,
         if event.id != id || event.time != world.state.time {
             return Err(PagedActionError::Invalid("Effects event prefix"));
         }
-        next = new_next; era = new_era; count += 1;
+        next = new_next;
+        era = new_era;
+        count += 1;
     }
     ctx.charge_work(count, 0)?;
     metadata.event_batch_hash = event_batch_hash(&EventRefs(stage), ctx)?;
-    metadata.next_event_id = next; metadata.next_event_era = era;
+    metadata.next_event_id = next;
+    metadata.next_event_era = era;
     metadata.event_batch_count = count;
     Ok(metadata)
 }
 
 pub(in crate::world) fn event_batch_hash<C: FnMut() -> bool>(
-    events: &impl Serialize, ctx: &mut ControlPageContext<'_, C>,
+    events: &impl Serialize,
+    ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<[u8; 32], PagedActionError> {
-    let mut hash = EventHash { hash: blake3::Hasher::new(), ctx, error: None };
+    let mut hash = EventHash {
+        hash: blake3::Hasher::new(),
+        ctx,
+        error: None,
+    };
     let encoded = serde_cbor::to_writer(&mut hash, events);
-    if let Some(error) = hash.error { return Err(error.into()); }
+    if let Some(error) = hash.error {
+        return Err(error.into());
+    }
     encoded.map_err(ControlPageError::Decode)?;
     Ok(*hash.hash.finalize().as_bytes())
 }

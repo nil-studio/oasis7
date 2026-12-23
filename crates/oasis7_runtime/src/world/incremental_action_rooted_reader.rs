@@ -11,8 +11,9 @@ use oasis7_formal_protocol::{
 use oasis7_world_incremental::{
     incremental_field_read::WorldFieldReadContextV1,
     incremental_pending_action_reference::{
-        PendingActionPositionV1, PendingActionReferenceV1, PendingActionRecordDataV1,
-        RecoveredPendingActionRecordV1, read_pending_action_reference_v1, read_pending_action_record_data_v1,
+        PendingActionPositionV1, PendingActionRecordDataV1, PendingActionReferenceV1,
+        RecoveredPendingActionRecordV1, read_pending_action_record_data_v1,
+        read_pending_action_reference_v1,
     },
 };
 
@@ -64,8 +65,15 @@ where
     let Some(reference) = read_pending_action_reference_v1(ctx, position)? else {
         return Ok(None);
     };
-    read_bound_original(reference, ctx.values.memory, work, cancelled, max_action_bytes, originals)
-        .map(Some)
+    read_bound_original(
+        reference,
+        ctx.values.memory,
+        work,
+        cancelled,
+        max_action_bytes,
+        originals,
+    )
+    .map(Some)
 }
 
 fn check_source<O: OriginalObjectStreamReader>(
@@ -116,11 +124,15 @@ where
     // A producer receipt or loose original hash is never an alternative to
     // the exact rooted reference. This pairing is still DATA, not a FIFO head.
     if data.original() != reference.original {
-        return Err(BodyMutationError::Invalid("rooted pending Action original mismatch"));
+        return Err(BodyMutationError::Invalid(
+            "rooted pending Action original mismatch",
+        ));
     }
     let action_id = original_id::read_id(data.as_bytes(), memory, work, cancelled)?;
     if action_id != reference.action_id {
-        return Err(BodyMutationError::Invalid("rooted pending Action business ID mismatch"));
+        return Err(BodyMutationError::Invalid(
+            "rooted pending Action business ID mismatch",
+        ));
     }
     Ok(RootedPendingActionOriginalDataV1 {
         reference,
@@ -186,7 +198,9 @@ where
             take_state_error: &mut ctx.take_state_error,
             cancelled: &mut stop,
         },
-        position, scan, max_heap_per_tree,
+        position,
+        scan,
+        max_heap_per_tree,
     )?;
     let Some(row) = row else { return Ok(None) };
     let (reference, typed) = match row {
@@ -201,14 +215,25 @@ where
         ),
     };
     let original = read_bound_original(
-        reference, memory, work, &mut stop, max_action_bytes, originals,
+        reference,
+        memory,
+        work,
+        &mut stop,
+        max_action_bytes,
+        originals,
     )?;
     if let Some(record) = &typed
         && !crate::world::incremental_body_event::original::compare_original(
-            record.envelope(), original.as_bytes(), memory, work, &mut stop,
+            record.envelope(),
+            original.as_bytes(),
+            memory,
+            work,
+            &mut stop,
         )?
     {
-        return Err(BodyMutationError::Invalid("rooted pending Action canonical mismatch"));
+        return Err(BodyMutationError::Invalid(
+            "rooted pending Action canonical mismatch",
+        ));
     }
     Ok(Some(RootedPendingActionRecordDataV1 { original, typed }))
 }

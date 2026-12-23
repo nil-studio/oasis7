@@ -103,17 +103,30 @@ impl SynchronousEventTransition for StagedInstitutionsPublication<'_> {
             ),
         };
         let PreparedEventPublication {
-            event, next_event_id, next_event_id_era, journal_events,
-            journal_events_evicted, consensus_record, state_delta,
+            event,
+            next_event_id,
+            next_event_id_era,
+            journal_events,
+            journal_events_evicted,
+            consensus_record,
+            state_delta,
         } = world.prepare_event_publication(
             WorldEventBody::Domain(event.clone()),
             ctx.caused_by.clone(),
             state_delta,
         )?;
-        Ok((event.id, consensus_record, InstitutionsDelta {
-            event, state_delta, next_event_id, next_event_id_era,
-            journal_events, journal_events_evicted,
-        }))
+        Ok((
+            event.id,
+            consensus_record,
+            InstitutionsDelta {
+                event,
+                state_delta,
+                next_event_id,
+                next_event_id_era,
+                journal_events,
+                journal_events_evicted,
+            },
+        ))
     }
 }
 
@@ -135,7 +148,10 @@ mod tests {
 
     fn crisis(id: &str) -> WorldEventBody {
         WorldEventBody::Domain(DomainEvent::CrisisSpawned {
-            crisis_id: id.into(), kind: "supply".into(), severity: 2, expires_at: 100,
+            crisis_id: id.into(),
+            kind: "supply".into(),
+            severity: 2,
+            expires_at: 100,
         })
     }
 
@@ -157,12 +173,15 @@ mod tests {
         let transition = StagedInstitutionsPublication::from_body(&body).unwrap();
         let prepare = |world: &World| {
             let view = BorrowedWorldView::new(world).unwrap();
-            transition.prepare(&view, &TransitionContext::new(view.time(), None)).unwrap()
+            transition
+                .prepare(&view, &TransitionContext::new(view.time(), None))
+                .unwrap()
         };
         let unchanged = world.snapshot();
         assert!(matches!(
             prepare(&world).install_confirmed(
-                &mut world, DurableCommitConfirmation::StatusUnknown {
+                &mut world,
+                DurableCommitConfirmation::StatusUnknown {
                     reason: "lost governance acknowledgment".into()
                 }
             ),

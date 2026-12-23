@@ -566,7 +566,8 @@ fn generic_valid_misplaced_and_malformed_state_writes_fail_owner_receiver() {
         let (_world, parent, pages, values) = setup_module_states(&memory, &[("key", &[1])]);
         let qualified = qualify_module_states(&parent, &pages, &values, &memory);
         let valid_key =
-            oasis7_world_incremental::incremental_module_fields::ModuleStateKeyV1::new("key").unwrap();
+            oasis7_world_incremental::incremental_module_fields::ModuleStateKeyV1::new("key")
+                .unwrap();
         let id = parent
             .roots
             .state_root(Ns::Business)
@@ -748,7 +749,8 @@ fn full_raw_qualification_rejects_misplaced_and_malformed_dedicated_keys() {
         let (_world, mut parent, mut pages, values) =
             setup_module_states(&memory, &[("key", &[1])]);
         let valid =
-            oasis7_world_incremental::incremental_module_fields::ModuleStateKeyV1::new("key").unwrap();
+            oasis7_world_incremental::incremental_module_fields::ModuleStateKeyV1::new("key")
+                .unwrap();
         let id = parent
             .roots
             .state_root(Ns::Business)

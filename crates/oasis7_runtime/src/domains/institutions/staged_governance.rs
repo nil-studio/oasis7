@@ -66,15 +66,20 @@ impl<'a> StagedInstitutionsGovernanceTransition<'a> {
         }
     }
 
-    fn prepare_state_delta(&self, world: &World) -> Result<(WorldEventBody, PreparedEventStateDelta), WorldError> {
+    fn prepare_state_delta(
+        &self,
+        world: &World,
+    ) -> Result<(WorldEventBody, PreparedEventStateDelta), WorldError> {
         match self {
             Self::ProposalState(event) | Self::IdentityPenaltySidecar(event) => {
                 let body = WorldEventBody::Governance((*event).clone());
-                let delta = prepared_governance_events::prepare(world, &body)?.ok_or_else(|| {
-                    WorldError::GovernancePolicyInvalid {
-                        reason: "unclassified governance event in institutions adapter".to_string(),
-                    }
-                })?;
+                let delta =
+                    prepared_governance_events::prepare(world, &body)?.ok_or_else(|| {
+                        WorldError::GovernancePolicyInvalid {
+                            reason: "unclassified governance event in institutions adapter"
+                                .to_string(),
+                        }
+                    })?;
                 Ok((body, delta))
             }
             Self::EmergencyBrakeSidecar(event) => {
@@ -197,7 +202,9 @@ pub(super) struct GovernanceApprovalDelta {
 
 impl SubsystemDelta for GovernanceApprovalDelta {
     fn apply_infallible(self, ctx: &mut RootInstallContext<'_>) {
-        ctx.world_mut().proposals.insert(self.proposal_id, self.proposal);
+        ctx.world_mut()
+            .proposals
+            .insert(self.proposal_id, self.proposal);
         if let Some(event) = self.events.last() {
             ctx.state_mut().time = event.time;
         }

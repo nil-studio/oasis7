@@ -54,7 +54,11 @@ pub(super) fn pair_key<C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<(String, MemoryReservation)> {
     ctx.charge_work(1, first.len().max(second.len()) as u64)?;
-    let (first, second) = if first <= second { (first, second) } else { (second, first) };
+    let (first, second) = if first <= second {
+        (first, second)
+    } else {
+        (second, first)
+    };
     paid_diagnostic::prepare(
         format_args!("{first}|{second}"),
         0,
@@ -73,7 +77,9 @@ impl ContractEconomy {
     }
 
     pub(super) fn score<C: FnMut() -> bool>(
-        &self, id: &str, ctx: &mut ControlPageContext<'_, C>,
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<i64>> {
         Ok(lookup(&self.parties, id, ctx)?.and_then(|row| row.score))
     }
@@ -106,30 +112,41 @@ impl ContractEconomy {
     }
 
     pub(super) fn window<C: FnMut() -> bool>(
-        &self, id: &str, ctx: &mut ControlPageContext<'_, C>,
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<RewardWindow>> {
         Ok(lookup(&self.parties, id, ctx)?.and_then(|row| row.window))
     }
 
     pub(super) fn pair_last<C: FnMut() -> bool>(
-        &self, key: &str, ctx: &mut ControlPageContext<'_, C>,
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<WorldTime>> {
         Ok(lookup(&self.pair_times, key, ctx)?.copied())
     }
 
     pub(super) fn prepare<C: FnMut() -> bool>(
-        &self, writes: &SettlementWrites<'_>, ctx: &mut ControlPageContext<'_, C>,
+        &self,
+        writes: &SettlementWrites<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedEconomy> {
         let mut parties = [None, None];
         let mut count = self.parties.len();
         // Numeric preparation already folded legacy same-party score and
         // reward-window effects into the creator slot.
-        for (party, slot) in [&writes.creator, &writes.counterparty].into_iter().zip(&mut parties) {
+        for (party, slot) in [&writes.creator, &writes.counterparty]
+            .into_iter()
+            .zip(&mut parties)
+        {
             if party.reputation.is_none() && party.window.is_none() {
                 continue;
             }
             let previous = lookup(&self.parties, party.id, ctx)?;
-            count = count.checked_add(usize::from(previous.is_none())).ok_or_else(invalid)?;
+            count = count
+                .checked_add(usize::from(previous.is_none()))
+                .ok_or_else(invalid)?;
             let previous = previous.copied().unwrap_or_default();
             *slot = Some(prepare_update(
                 party.id,
@@ -142,17 +159,30 @@ impl ContractEconomy {
             )?);
         }
         let party_growth = MapGrowth::prepare::<String, Update<PartyEconomy>, _>(
-            count, self.party_nodes.as_ref(), ctx,
+            count,
+            self.party_nodes.as_ref(),
+            ctx,
         )?;
         let (key, _key_fee) = pair_key(writes.creator.id, writes.counterparty.id, ctx)?;
         let present = self.pair_last(&key, ctx)?.is_some();
-        let pair_count = self.pair_times.len().checked_add(usize::from(!present)).ok_or_else(invalid)?;
+        let pair_count = self
+            .pair_times
+            .len()
+            .checked_add(usize::from(!present))
+            .ok_or_else(invalid)?;
         let pair_growth = MapGrowth::prepare::<String, Update<WorldTime>, _>(
-            pair_count, self.pair_nodes.as_ref(), ctx,
+            pair_count,
+            self.pair_nodes.as_ref(),
+            ctx,
         )?;
         let pair = prepare_update(&key, writes.pair_settled_at, pair_count, ctx)?;
         Ok(PreparedEconomy {
-            parties, pair, party_growth, pair_growth, kind: writes.kind, treasury: writes.treasury,
+            parties,
+            pair,
+            party_growth,
+            pair_growth,
+            kind: writes.kind,
+            treasury: writes.treasury,
         })
     }
 }
@@ -186,7 +216,6 @@ impl PreparedEconomy {
         }
     }
 }
-
 
 type ProjectedRows<'a, V> = Vec<(&'a str, &'a V)>;
 
@@ -267,8 +296,14 @@ impl ContractRows<'_> {
         let mut settlement_count = 0usize;
         for key in self.patches.keys() {
             let patch = self.patch(key, ctx)?.ok_or_else(invalid)?;
-            if patch.terminal.as_ref().is_some_and(|row| row.prior_organization_edits) {
-                return Err(PagedActionError::Invalid("unordered Tick organization edits"));
+            if patch
+                .terminal
+                .as_ref()
+                .is_some_and(|row| row.prior_organization_edits)
+            {
+                return Err(PagedActionError::Invalid(
+                    "unordered Tick organization edits",
+                ));
             }
             if let Some(evidence) = patch
                 .terminal

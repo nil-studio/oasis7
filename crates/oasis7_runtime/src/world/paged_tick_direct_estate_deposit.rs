@@ -6,12 +6,12 @@ use super::super::{
     organization_deposit_action::{DepositActionLimits, DepositActionPlan, DepositActionRead},
 };
 use super::*;
-#[path = "paged_tick_system_rules.rs"]
-mod system_rules;
-#[path = "paged_tick_direct_estate_deposit_rows.rs"]
-mod rows;
 #[path = "paged_tick_direct_estate_deposit_plan.rs"]
 mod plan;
+#[path = "paged_tick_direct_estate_deposit_rows.rs"]
+mod rows;
+#[path = "paged_tick_system_rules.rs"]
+mod system_rules;
 use crate::Action;
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
@@ -119,7 +119,6 @@ struct DepositState<'a> {
     material: Option<PreparedBuildMaterials>,
     actor: Option<PreparedBuildActor>,
 }
-
 
 impl<'frame, R, W, C> TickFrame<'frame, '_, '_, '_, R, W, C>
 where

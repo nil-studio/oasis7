@@ -11,5 +11,5 @@ use super::{World, capability_authorization};
 mod catalog;
 pub(super) mod command_projection;
 pub(super) mod effect_receipt_projection;
-mod validation;
 pub(crate) mod transaction;
+mod validation;

@@ -146,7 +146,6 @@ pub(super) struct OrganizationRows<'a> {
     identity: Arc<MemoryReservation>,
 }
 
-
 struct InstallEffect {
     delta: OrganizationEffect,
     strings: install::InstallStrings,

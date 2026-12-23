@@ -19,8 +19,8 @@ use super::super::{
 };
 use super::World;
 
-pub(in crate::world) use oasis7_runtime_kernel::world::factory_depreciation as factory_depreciation;
 use oasis7_agent_api::world_action::ResourceKind;
+pub(in crate::world) use oasis7_runtime_kernel::world::factory_depreciation;
 
 pub(super) const FACTORY_BUILD_DECISION_EMIT_KIND: &str = "economy.factory_build_decision";
 pub(super) const RECIPE_EXECUTION_PLAN_EMIT_KIND: &str = "economy.recipe_execution_plan";
