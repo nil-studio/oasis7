@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
 function text(locale, zh, en) {
   return String(locale || "en").toLowerCase().startsWith("zh") ? zh : en;
@@ -33,7 +33,27 @@ export function directorRecoveryText(locale, state) {
   return text(locale, "Director 仅在服务器明确核验成功后临时开放。", "Director opens only after explicit server validation.");
 }
 
-function readSnapshot(core) {
+function formatSelectionLabel(locale, model, selectedKind, selectedId) {
+  if (!selectedKind || !selectedId) return "-";
+  if (!String(locale || "en").toLowerCase().startsWith("zh")) return `${selectedKind}:${selectedId}`;
+  const entity = selectedKind === "agent" ? model.agents?.[selectedId] : model.locations?.[selectedId];
+  const readableName = typeof entity?.name === "string" && entity.name.trim() && entity.name.trim() !== selectedId
+    ? `${entity.name.trim()} (${selectedId})`
+    : selectedId;
+  const kindLabel = selectedKind === "agent" ? "行动体" : selectedKind === "location" ? "地点" : selectedKind;
+  return `${kindLabel} · ${readableName}`;
+}
+
+function formatExpiryBadge(locale, expiresAtUnixMs) {
+  if (!expiresAtUnixMs) return text(locale, "有效期：未设置", "expires=-");
+  if (!String(locale || "en").toLowerCase().startsWith("zh")) return `expires=${expiresAtUnixMs}`;
+  const date = new Date(Number(expiresAtUnixMs));
+  return Number.isFinite(date.getTime())
+    ? `有效期至 ${date.toISOString().slice(11, 19)} UTC`
+    : `有效期=${expiresAtUnixMs}`;
+}
+
+function readSnapshot(core, locale) {
   const snapshot = core?.state?.snapshot;
   const model = snapshot?.model || {};
   const selectedKind = String(core?.state?.selectedKind || "").trim();
@@ -45,7 +65,7 @@ function readSnapshot(core) {
     agents: Object.keys(model.agents || {}).length,
     locations: Object.keys(model.locations || {}).length,
     events: Array.isArray(core?.state?.recentEvents) ? core.state.recentEvents.length : 0,
-    selected: selectedKind && selectedId ? `${selectedKind}:${selectedId}` : "-",
+    selected: formatSelectionLabel(locale, model, selectedKind, selectedId),
   };
 }
 
@@ -60,12 +80,23 @@ export function DirectorSurface(props) {
     revision();
     return props.controller?.getState?.() || { mode: "player", status: "idle", capability: null };
   };
-  const snapshot = () => readSnapshot(props.core);
+  const snapshot = () => readSnapshot(props.core, locale());
   const exit = () => {
     props.controller?.exit?.();
     window.location.hash = "#viewer-stage-panel";
     document.getElementById("viewer-stage-panel")?.focus();
   };
+  createEffect(() => {
+    if (state().mode !== "director") return;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        exit();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    onCleanup(() => window.removeEventListener("keydown", onKeyDown));
+  });
   return (
     <Show when={state().mode === "director"}>
       <section
@@ -76,7 +107,7 @@ export function DirectorSurface(props) {
         tabIndex="-1"
         aria-labelledby="viewer-director-title"
       >
-        <div class="panel__header panel__header--stack">
+        <div class="panel__header panel__header--stack director-surface__header">
           <div class="panel__eyebrow">{text(locale(), "服务器核验视图", "Server-validated visibility")}</div>
           <div class="panel__title" id="viewer-director-title">{text(locale(), "Director", "Director")}</div>
           <div class="panel__meta-copy">
@@ -88,9 +119,9 @@ export function DirectorSurface(props) {
         </div>
         <div class="panel__body stack">
           <div class="badge-row" aria-label={text(locale(), "Director 权限状态", "Director capability status")}>
-            <span class="badge badge--good">server_validated</span>
+            <span class="badge badge--good">{text(locale(), "服务器已核验", "server_validated")}</span>
             <span class="badge">{state().capability?.issuer || "-"}</span>
-            <span class="badge">{state().capability?.expiresAtUnixMs ? `expires=${state().capability.expiresAtUnixMs}` : "expires=-"}</span>
+            <span class="badge">{formatExpiryBadge(locale(), state().capability?.expiresAtUnixMs)}</span>
           </div>
           <div class="director-density-grid">
             <div class="hero-focus-card"><div class="hero-focus-card__label">{text(locale(), "世界", "World")}</div><div class="hero-focus-card__value hero-focus-card__value--body">{snapshot().worldId}</div></div>
@@ -99,12 +130,12 @@ export function DirectorSurface(props) {
             <div class="hero-focus-card"><div class="hero-focus-card__label">{text(locale(), "当前选择", "Current Selection")}</div><div class="hero-focus-card__value hero-focus-card__value--body">{snapshot().selected}</div></div>
           </div>
           <div class="badge-row">
-            <span class="badge">{`agents=${snapshot().agents}`}</span>
-            <span class="badge">{`locations=${snapshot().locations}`}</span>
-            <span class="badge">{`recentEvents=${snapshot().events}`}</span>
+            <span class="badge">{text(locale(), `行动体 ${snapshot().agents}`, `agents=${snapshot().agents}`)}</span>
+            <span class="badge">{text(locale(), `地点 ${snapshot().locations}`, `locations=${snapshot().locations}`)}</span>
+            <span class="badge">{text(locale(), `近期事件 ${snapshot().events}`, `recentEvents=${snapshot().events}`)}</span>
           </div>
           <div class="feedback-detail">
-            {text(locale(), "此视图只读，退出或权限失效不会清空世界快照或当前选择。", "This view is read-only; exit or capability loss does not clear the world snapshot or current selection.")}
+            {text(locale(), "此视图只读，按 Esc 或点击右上角退出不会清空世界快照或当前选择。", "This view is read-only; exit or capability loss does not clear the world snapshot or current selection.")}
           </div>
           <div class="director-density-list" aria-label={text(locale(), "Director 可见性摘要", "Director visibility summary")}>
             <For each={[

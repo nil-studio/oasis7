@@ -1,4 +1,4 @@
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 
 import * as core from "./legacy_core.js";
 
@@ -13,6 +13,26 @@ export function ReprioritizeActionForm(props) {
     props.observeState();
     return core.snapshotSemanticFeedback(core.state.lastPromptFeedback);
   };
+  const currentGoal = () => {
+    props.observeState();
+    const agentId = props.action?.targetAgentId;
+    const raw = core.state.snapshot?.model?.agent_prompt_profiles?.[agentId]?.short_term_goal_override;
+    return typeof raw === "string" && raw.trim() ? raw.trim() : "";
+  };
+  const presets = () => [
+    {
+      label: props.tr(props.locale, "抢修供电缺口", "Restore depot power"),
+      goal: props.tr(props.locale, "优先核查并补足当前微仓供电与备用电池缺口。", "Inspect and restore local depot power and backup battery reserves first."),
+    },
+    {
+      label: props.tr(props.locale, "稳定精炼节拍", "Stabilize refining line"),
+      goal: props.tr(props.locale, "清点就近原料库存，优先恢复阻塞的精炼批次节拍。", "Audit nearby feedstock and resume stalled refining batch cadence."),
+    },
+    {
+      label: props.tr(props.locale, "转运产出回主仓", "Haul output to hub"),
+      goal: props.tr(props.locale, "将已完工的关键工业产出安全转运至主中继仓交接。", "Haul completed critical output back to the primary relay hub."),
+    },
+  ];
   const matchingFeedback = () => {
     const pending = submission();
     const current = feedback();
@@ -75,20 +95,65 @@ export function ReprioritizeActionForm(props) {
       });
     }
   };
-  return <div class="toolbar" data-testid="viewer-reprioritize-action">
+  return <div class="toolbar reprioritize-action-host" data-testid="viewer-reprioritize-action" data-reprioritize-open={open() ? "true" : "false"}>
     <Show when={!open()} fallback={
-      <form onSubmit={submit} onKeyDown={(event) => {
+      <form class="reprioritize-goal-form" onSubmit={submit} onKeyDown={(event) => {
         if (event.key === "Escape" && !inFlight()) {
           event.preventDefault();
           cancel();
         }
       }}>
-        <label for="viewer-reprioritize-goal">{props.tr(props.locale, "替代短期目标", "Replacement short-term goal")}</label>
-        <textarea id="viewer-reprioritize-goal" ref={textarea} rows="3" value={draft()} aria-describedby="viewer-reprioritize-help viewer-reprioritize-status" onInput={(event) => { setDraft(event.currentTarget.value); setLocalError(""); }} />
+        <div class="reprioritize-current-goal" data-testid="reprioritize-current-goal">
+          <div class="reprioritize-current-goal__head">
+            <span class="reprioritize-current-goal__label">{props.tr(props.locale, "当前生效短期目标", "Active short-term goal")}</span>
+            <Show when={currentGoal() && draft().trim() !== currentGoal()}>
+              <button
+                type="button"
+                class="reprioritize-current-goal__fill"
+                data-testid="reprioritize-load-current"
+                disabled={inFlight()}
+                onClick={() => {
+                  setDraft(currentGoal());
+                  setLocalError("");
+                  textarea?.focus();
+                }}
+              >
+                {props.tr(props.locale, "载入微调", "Load to edit")}
+              </button>
+            </Show>
+          </div>
+          <div class="reprioritize-current-goal__value">
+            {currentGoal() || props.tr(props.locale, "未设置覆盖（沿用默认策略）", "No override set (using default policy)")}
+          </div>
+        </div>
+        <div class="reprioritize-preset-row" role="group" aria-label={props.tr(props.locale, "快捷战术目标模板", "Quick tactical goal presets")}>
+          <For each={presets()}>
+            {(preset) => (
+              <button
+                type="button"
+                class={`reprioritize-preset-chip${draft().trim() === preset.goal ? " reprioritize-preset-chip--active" : ""}`}
+                data-testid="reprioritize-preset-chip"
+                disabled={inFlight()}
+                onClick={() => {
+                  setDraft(preset.goal);
+                  setLocalError("");
+                  textarea?.focus();
+                }}
+              >
+                {preset.label}
+              </button>
+            )}
+          </For>
+        </div>
+        <label class="reprioritize-goal-form__label" for="viewer-reprioritize-goal">{props.tr(props.locale, "替代短期目标", "Replacement short-term goal")}</label>
+        <textarea class="reprioritize-goal-form__textarea" id="viewer-reprioritize-goal" ref={textarea} rows="3" value={draft()} placeholder={props.tr(props.locale, "输入要立即下发给该 Agent 的新短期目标…", "Enter the new short-term goal for this Agent…")} aria-describedby="viewer-reprioritize-help viewer-reprioritize-status" onInput={(event) => { setDraft(event.currentTarget.value); setLocalError(""); }} />
         <div id="viewer-reprioritize-help" class="feedback-detail">{props.tr(props.locale, "这会替换短期目标，不保证 Agent 下一步必定执行。", "This replaces the short-term goal; it does not guarantee the Agent's next action.")}</div>
-        <Show when={localError()}><div ref={errorNode} id="viewer-reprioritize-status" role="alert" tabindex="-1" class="feedback-detail">{localError()}</div></Show>
-        <Show when={!localError() && inFlight()}><div id="viewer-reprioritize-status" aria-live="polite" class="feedback-detail">{props.tr(props.locale, "正在认证并提交新目标…", "Authenticating and submitting the new goal…")}</div></Show>
-        <div class="toolbar"><button type="button" onClick={cancel} disabled={inFlight()}>{props.tr(props.locale, "取消", "Cancel")}</button><button type="submit" disabled={!draft().trim() || inFlight()}>{props.tr(props.locale, "应用新目标", "Apply new goal")}</button></div>
+        <Show when={localError()}><div ref={errorNode} id="viewer-reprioritize-status" role="alert" tabindex="-1" class="feedback-detail reprioritize-goal-form__alert">{localError()}</div></Show>
+        <Show when={!localError() && inFlight()}><div id="viewer-reprioritize-status" aria-live="polite" class="feedback-detail reprioritize-goal-form__pending">{props.tr(props.locale, "正在认证并提交新目标…", "Authenticating and submitting the new goal…")}</div></Show>
+        <div class="toolbar reprioritize-goal-form__actions">
+          <button type="button" class="button button--secondary" onClick={cancel} disabled={inFlight()}>{props.tr(props.locale, "取消", "Cancel")}</button>
+          <button type="submit" class="button button--primary" disabled={!draft().trim() || inFlight()}>{props.tr(props.locale, "应用新目标", "Apply new goal")}</button>
+        </div>
       </form>
     }>
       <button data-testid="viewer-available-action-reprioritize" aria-label={props.action.label} onClick={() => { setOpen(true); queueMicrotask(() => textarea?.focus()); }}>{props.action.label}</button>
