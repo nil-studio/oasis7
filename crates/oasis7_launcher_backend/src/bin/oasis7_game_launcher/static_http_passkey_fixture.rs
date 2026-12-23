@@ -9,7 +9,14 @@ fn hosted_passkey_virtual_authenticator_fixture() {
     };
     let root = std::env::var_os("OASIS7_PASSKEY_FIXTURE_ROOT")
         .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join("oasis7-passkey-virtual-fixture"));
+        .unwrap_or_else(|| {
+            static FIXTURE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let seq = FIXTURE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            std::env::temp_dir().join(format!(
+                "oasis7-passkey-virtual-fixture-{}-{seq}",
+                std::process::id()
+            ))
+        });
     std::fs::create_dir_all(&root).unwrap();
     #[cfg(unix)]
     {
