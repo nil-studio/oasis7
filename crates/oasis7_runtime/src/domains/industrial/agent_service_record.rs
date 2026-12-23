@@ -3,7 +3,8 @@
 //! Dark-staged (`#10618` PR 1/2): delegates pure badge derivation and ownership-generation
 //! isolated callsign storage to `oasis7_world_state::agent_service_record`.
 
-use super::{World, WorldError, WorldEventBody};
+use super::{World, WorldError};
+use crate::WorldEventBody;
 use oasis7_wasm_abi::ModuleStateUpdate;
 
 pub use oasis7_world_state::agent_service_record::{

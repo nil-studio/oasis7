@@ -660,8 +660,9 @@ fn signed_custom_callsign_roundtrips_journal_and_rejects_non_owner() {
 #[test]
 fn live_metal_hazard_and_low_battery_light_up_all_four_service_badges() {
     use oasis7_agent_api::spatial_beacon::{
-        ChunkCoord, FragmentMaterialKind, SiteFragmentEnvironmentBindingV1, SpatialBeaconRegistryV1,
+        FragmentMaterialKind, SiteFragmentEnvironmentBindingV1, SpatialBeaconRegistryV1,
     };
+    use oasis7_agent_api::world_geometry::ChunkCoord;
     use oasis7_runtime::DomainEvent::{MaterialTransferred, RecipeCompleted};
     let mut s = projection_server(false);
     let mut owner = register(&mut s);

@@ -54,24 +54,30 @@ fn resolve_clutch_threshold(policies: &[StandingPolicyV1]) -> i64 {
         .unwrap_or(DEFAULT_CLUTCH_ELECTRICITY_THRESHOLD)
 }
 
+fn str_field<'a>(o: &'a Value, k: &str) -> &'a str {
+    o.get(k).and_then(Value::as_str).unwrap_or_default()
+}
+
 impl ViewerRuntimeLiveServer {
     pub(super) fn handle_service_record_control_request(
         &mut self,
         v: Value,
     ) -> AgencyControlResponse {
-        let s = |o: &Value, k: &str| o.get(k).and_then(Value::as_str).unwrap_or_default();
         let (id, pid, pk, aid, wid) = (
-            s(&v, "request_id"),
-            s(&v, "player_id"),
-            s(&v, "public_key"),
-            s(&v, "agent_id"),
-            s(&v, "world_id"),
+            str_field(&v, "request_id"),
+            str_field(&v, "player_id"),
+            str_field(&v, "public_key"),
+            str_field(&v, "agent_id"),
+            str_field(&v, "world_id"),
         );
         let err = |c, m: &str| AgencyControlResponse::error(id, c, m);
         if self.chain_link_enabled() {
             return err("canonical_agency_control_unavailable", "standalone only");
         }
-        if s(&v, "type") != AGENCY_CONTROL_REQUEST_TYPE || id.trim().is_empty() || id.len() > 256 {
+        if str_field(&v, "type") != AGENCY_CONTROL_REQUEST_TYPE
+            || id.trim().is_empty()
+            || id.len() > 256
+        {
             return err("invalid_request", "request identity is invalid");
         }
         if self.resolve_authoritative_recovery_write_fence().is_err()
