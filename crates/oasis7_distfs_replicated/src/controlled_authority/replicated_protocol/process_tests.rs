@@ -97,7 +97,7 @@ fn concurrent_expected_parent_allows_only_one_irrevocable_decision() {
     let a = proposal("a", &genesis);
     let b = proposal("b", &genesis);
     let ra = r.prepare(&a).unwrap();
-    assert!(r.prepare(&b).is_err());
+    assert_replicated_process_err(&r.prepare(&b), "r.prepare(&b)");
     let rb = crypto::sign_receipt(
         &trust(),
         EndpointRole::Replica,
@@ -154,15 +154,15 @@ fn prepared_and_primary_only_anchors_cannot_be_restored_as_qualified() {
     drop(p);
     let mut false_anchor = decision_anchor.clone();
     false_anchor.qualified = true;
-    assert!(
-        FileEndpoint::open(
+    assert_replicated_process_err(
+        &FileEndpoint::open(
             root.join("p"),
             trust(),
             EndpointRole::Primary,
             key(2),
-            &false_anchor
-        )
-        .is_err()
+            &false_anchor,
+        ),
+        "FileEndpoint::open( root.join(\"p\"), trust(), EndpointRole::Primary,...",
     );
     let mut p = FileEndpoint::open(
         root.join("p"),
@@ -186,15 +186,15 @@ fn prepared_and_primary_only_anchors_cannot_be_restored_as_qualified() {
     drop((p, r));
     let saved = serde_json::to_vec(&serde_json::json!({"schema_version":1,"trust":trust(),"role":EndpointRole::Primary,"prepared":[],"decisions":[{"proposal":e.proposal,"replica_prepare":e.replica_prepare,"primary_receipt":e.primary_receipt,"replica_receipt":e.replica_receipt,"published":true}]})).unwrap();
     std::fs::remove_dir_all(root.join("p")).unwrap();
-    assert!(
-        FileEndpoint::open(
+    assert_replicated_process_err(
+        &FileEndpoint::open(
             root.join("p"),
             trust(),
             EndpointRole::Primary,
             key(2),
-            &anchor
-        )
-        .is_err()
+            &anchor,
+        ),
+        "FileEndpoint::open( root.join(\"p\"), trust(), EndpointRole::Primary,...",
     );
     std::fs::write(root.join("p/replicated-endpoint.json"), saved).unwrap();
     let reopened = FileEndpoint::open(
@@ -217,15 +217,15 @@ fn endpoint_paths_and_snapshot_symlinks_fail_closed() {
     let genesis = trust().genesis_anchor().unwrap();
     std::fs::create_dir(root.join("outside")).unwrap();
     symlink(root.join("outside"), root.join("p")).unwrap();
-    assert!(
-        FileEndpoint::open(
+    assert_replicated_process_err(
+        &FileEndpoint::open(
             root.join("p"),
             trust(),
             EndpointRole::Primary,
             key(2),
-            &genesis
-        )
-        .is_err()
+            &genesis,
+        ),
+        "FileEndpoint::open( root.join(\"p\"), trust(), EndpointRole::Primary,...",
     );
     std::fs::remove_file(root.join("p")).unwrap();
     std::fs::create_dir(root.join("p")).unwrap();
@@ -234,15 +234,15 @@ fn endpoint_paths_and_snapshot_symlinks_fail_closed() {
         root.join("p/replicated-endpoint.json"),
     )
     .unwrap();
-    assert!(
-        FileEndpoint::open(
+    assert_replicated_process_err(
+        &FileEndpoint::open(
             root.join("p"),
             trust(),
             EndpointRole::Primary,
             key(2),
-            &genesis
-        )
-        .is_err()
+            &genesis,
+        ),
+        "FileEndpoint::open( root.join(\"p\"), trust(), EndpointRole::Primary,...",
     );
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -263,4 +263,20 @@ fn unsupported_platform_does_not_create_endpoint_files() {
     ));
     assert!(!root.join("p").exists());
     std::fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_replicated_process_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

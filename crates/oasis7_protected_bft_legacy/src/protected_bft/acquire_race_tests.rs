@@ -48,9 +48,9 @@ fn acquire_does_not_retry_when_conflict_has_a_new_active_owner() {
                 .expect("competing active owner"),
         );
     });
-    assert!(
-        result.is_err(),
-        "the client must not fence or retry over a newer active owner"
+    assert_acquire_race_err(
+        &result,
+        "the client must not fence or retry over a newer active owner",
     );
     assert_eq!(prepare_attempts, 1);
     {
@@ -80,7 +80,7 @@ fn acquire_retries_at_most_three_inactive_generation_conflicts() {
             .expect("test generation bound");
         wait_for_generation(&fixture.backend, expected_generation);
     });
-    assert!(result.is_err(), "continuous churn must be bounded");
+    assert_acquire_race_err(&result, "continuous churn must be bounded");
     assert_eq!(prepare_attempts, 3);
     let ledger = fixture.backend.0.lock().expect("test backend lock");
     assert_eq!(ledger.lease_generation, 6);
@@ -127,10 +127,7 @@ fn acquire_cas_returns_latest_valid_state_after_old_lease_progresses() {
         acquired.checkpoint().expect("new owner checkpoint").state,
         progressed.state
     );
-    assert!(
-        old_lease.checkpoint().is_err(),
-        "new generation fences old owner"
-    );
+    assert_acquire_race_err(&old_lease.checkpoint(), "new generation fences old owner");
     drop(old_lease);
     wait_for_generation(&fixture.backend, 2);
 }
@@ -146,16 +143,32 @@ fn invalid_successful_acquire_snapshot_poisons_service() {
         .corrupt_next_acquire_snapshot = true;
     let provider = fixture.provider();
 
-    assert!(
-        provider.acquire(&fixture.binding).is_err(),
-        "an invalid CAS result must not create a usable client lease"
+    assert_acquire_race_err(
+        &provider.acquire(&fixture.binding),
+        "an invalid CAS result must not create a usable client lease",
     );
-    assert!(
-        provider.acquire(&fixture.binding).is_err(),
-        "an uncertain successful CAS must poison later service commands"
+    assert_acquire_race_err(
+        &provider.acquire(&fixture.binding),
+        "an uncertain successful CAS must poison later service commands",
     );
     let ledger = fixture.backend.0.lock().expect("test backend lock");
     assert_eq!(ledger.lease_generation, 1);
     assert_eq!(ledger.state.revision, 0);
     assert!(!ledger.lease_token_digest.is_empty());
+}
+
+fn assert_acquire_race_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
