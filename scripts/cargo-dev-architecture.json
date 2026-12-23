@@ -162,19 +162,6 @@
       {
         "fact": [
           "feature",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
-          "wasmtime"
-        ],
-        "state": "active",
-        "reason": "Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8242,
-        "exit_condition": "Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."
-      },
-      {
-        "fact": [
-          "feature",
           "oasis7_distfs",
           "crates/oasis7_distfs/Cargo.toml",
           "sync-builtin-wasm-identity"
@@ -1144,20 +1131,6 @@
         ],
         "state": "active",
         "reason": "Forward test_tier_full from oasis7_client_cli dev tests to oasis7_legacy_viewer_host during #8429 PR 2/2 consumer cutover.",
-        "owner_role": "repository_health_engineer",
-        "issue": 8429,
-        "exit_condition": "Consume in #8429 PR 2/2 when oasis7_client_cli switches its dev-dependency from oasis7_chain_runtime to oasis7_legacy_viewer_host."
-      },
-      {
-        "fact": [
-          "feature-token",
-          "oasis7_client_cli",
-          "crates/oasis7_client_cli/Cargo.toml",
-          "wasmtime",
-          "oasis7_world_service/wasmtime"
-        ],
-        "state": "active",
-        "reason": "Forward wasmtime from oasis7_client_cli dev tests to oasis7_world_service during #8429 PR 2/2 consumer cutover.",
         "owner_role": "repository_health_engineer",
         "issue": 8429,
         "exit_condition": "Consume in #8429 PR 2/2 when oasis7_client_cli switches its dev-dependency from oasis7_chain_runtime to oasis7_legacy_viewer_host."
