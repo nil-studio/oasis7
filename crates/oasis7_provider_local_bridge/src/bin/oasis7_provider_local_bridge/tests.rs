@@ -307,16 +307,31 @@ fn timeout_seconds_from_budget_uses_local_bridge_floor() {
 
 #[test]
 fn timeout_seconds_from_budget_allows_env_override_floor() {
+    struct EnvVarRestore {
+        key: &'static str,
+        previous: Option<std::ffi::OsString>,
+    }
+    impl Drop for EnvVarRestore {
+        fn drop(&mut self) {
+            // SAFETY: Guarded by timeout_env_guard() for the duration of the test.
+            unsafe {
+                match self.previous.take() {
+                    Some(val) => std::env::set_var(self.key, val),
+                    None => std::env::remove_var(self.key),
+                }
+            }
+        }
+    }
     let _guard = timeout_env_guard();
+    let _restore = EnvVarRestore {
+        key: "OASIS7_PROVIDER_LOCAL_BRIDGE_MIN_TIMEOUT_MS",
+        previous: std::env::var_os("OASIS7_PROVIDER_LOCAL_BRIDGE_MIN_TIMEOUT_MS"),
+    };
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         std::env::set_var("OASIS7_PROVIDER_LOCAL_BRIDGE_MIN_TIMEOUT_MS", "7000");
     }
     assert_eq!(timeout_seconds_from_budget(3_000), 7);
-    // SAFETY: This test/setup code mutates process environment in a controlled scope.
-    unsafe {
-        std::env::remove_var("OASIS7_PROVIDER_LOCAL_BRIDGE_MIN_TIMEOUT_MS");
-    }
 }
 
 #[test]

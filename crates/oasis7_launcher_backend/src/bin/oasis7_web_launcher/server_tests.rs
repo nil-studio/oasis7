@@ -473,8 +473,15 @@ fn public_snapshot_exposes_hosted_access_contract() {
     reason = "Test fixture construction intentionally starts from canonical defaults before overriding scenario-specific fields."
 )]
 fn public_snapshot_keeps_asset_lane_blocked_when_prompt_reauth_env_is_ready() {
+    struct ClearEnvOnDrop;
+    impl Drop for ClearEnvOnDrop {
+        fn drop(&mut self) {
+            clear_hosted_strong_auth_env();
+        }
+    }
     let _guard = hosted_strong_auth_test_env_lock().lock().expect("env lock");
     clear_hosted_strong_auth_env();
+    let _clear_on_drop = ClearEnvOnDrop;
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
         std::env::set_var(
@@ -508,5 +515,4 @@ fn public_snapshot_keeps_asset_lane_blocked_when_prompt_reauth_env_is_ready() {
             && policy.required_auth == "strong_auth"
             && policy.availability == "blocked_until_strong_auth"
     }));
-    clear_hosted_strong_auth_env();
 }
