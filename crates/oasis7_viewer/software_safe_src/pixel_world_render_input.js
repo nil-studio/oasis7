@@ -1,7 +1,24 @@
 import { pixelWorldDisplayProfile } from "./pixel_world_display_profile.js";
 import { budgetPixelWorldDisplay } from "./pixel_world_display_budget.js";
+import {
+  CRITICAL_DURABILITY_WEAR_PPM,
+  SETTLED_LANDMARK_STAMP_BITS,
+  SETTLED_LANDMARK_STAMP_SPECS,
+  deriveSettledLandmarkStampBits,
+  describeSettledLandmarkStamps,
+  formatSettledLandmarkFallbackSummary,
+  projectSettledLandmarkStamps,
+} from "./pixel_world_settled_landmark_stamps.js";
 import { $RAW } from "solid-js/store";
 
+export {
+  CRITICAL_DURABILITY_WEAR_PPM,
+  SETTLED_LANDMARK_STAMP_BITS,
+  SETTLED_LANDMARK_STAMP_SPECS,
+  deriveSettledLandmarkStampBits,
+  describeSettledLandmarkStamps,
+  formatSettledLandmarkFallbackSummary,
+};
 export const PIXEL_WORLD_RENDER_INPUT_VERSION = 1;
 export const PIXEL_WORLD_RENDER_INPUT_MAX_BYTES = 256 * 1024;
 const MAX_ITEMS = 500;
@@ -10,12 +27,13 @@ const capacity = () => { throw new Error("pixel world display capacity exceeded"
 const fields = names => Object.fromEntries(names.split(" ").map(key => [key, true]));
 const position = fields("x_cm y_cm z_cm");
 const relation = fields("kind status source_class freshness label");
+const stampFields = fields("settled_landmark_stamp_bits active_smelter_hearth hearth_active slag_subgrade_backfilled subgrade_backfilled durability_ppm subsurface_pocket_revealed pocket_visibility");
 const entity = {
-  ...fields("id name label kind location_id"), pos: position,
+  ...fields("id name label kind location_id"), ...stampFields, pos: position,
   resources: true, power: fields("state"), relation, assignment: relation,
   profile: fields("radius_cm"), fragment_profile: { blocks: { blocks: true } },
 };
-const moduleVisual = { ...fields("entity_id module_id kind factory_kind label"), anchor: true };
+const moduleVisual = { ...fields("entity_id module_id kind factory_kind label"), ...stampFields, power: fields("state"), anchor: true };
 const spatialCrisis = { ...fields("crisis_id id kind severity phase status forecast_tick active_from_tick active_until_tick remaining_lead_ticks expected_active_duration_ticks current_tick_inflicts_loss visibility_source location_id label"), pos: position, position, chunk_coord: fields("x y z"), anchor: true, future_or_active_modifier: true, local_stop_loss_preflight: true };
 const siteBeacon = { ...fields("beacon_id id site_id location_id is_micro_depot maker_owner_id side material_kind remaining_qty unit_price_electricity_or_oc settlement_currency revision expires_at_tick remaining_ttl_ticks observer_colocated co_located_fulfillable label"), pos: position, position, chunk_coord: fields("x y z") };
 const gameplay = {
@@ -155,6 +173,7 @@ function projectOnce(input, markerLimit) {
   if (hasBeacons) gameplayDto.readable_site_beacons = beaconsOut;
   const budgetMeta = copy(budget.metadata);
   if (hasCrises || hasBeacons) budgetMeta.projected_overlay_labels = overlayLabels;
+  const settledLandmarkStamps = projectSettledLandmarkStamps(source, budget.retained, profile);
   const dto = {
     schema_version: PIXEL_WORLD_RENDER_INPUT_VERSION,
     display_profile: profile.name,
@@ -175,6 +194,7 @@ function projectOnce(input, markerLimit) {
     ...source.presentation && { presentation: copy(source.presentation, fields("world_bounds_label marker_truth_note")) },
     ...worldView && { worldView },
     ...source.navigation && { navigation: copy(source.navigation) },
+    ...settledLandmarkStamps.length > 0 && { settled_landmark_stamps: settledLandmarkStamps },
   };
   const markerCount = dto.lists.agents.length + dto.lists.locations.length + (worldView?.entities.length || 0) + crisesOut.length + beaconsOut.length;
   if (markerCount > profile.markers) capacity();
