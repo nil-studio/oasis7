@@ -1,7 +1,7 @@
 use crate::viewer::runtime_live::flywheel_cliffhanger_relief::build_async_relief_echoes;
 use crate::viewer::runtime_live::flywheel_counterfactual_context::build_counterfactual_outcome_context;
 use oasis7_agent_api::spatial_beacon::{
-    ChunkCoord, CrisisInstanceV2, CrisisRuleModifier, EscrowBeaconSide, EscrowBeaconStatus,
+    CrisisInstanceV2, CrisisRuleModifier, EscrowBeaconSide, EscrowBeaconStatus,
     EscrowSettlementCurrency, FragmentMaterialKind, SiteBeaconFulfilledReceiptV1,
     SiteFragmentEnvironmentBindingV1, SpatialBeaconRegistryV1, SpatialCrisisAnchor,
     SpatialCrisisStatusV2,
@@ -10,6 +10,7 @@ use oasis7_agent_api::standing_policy::{
     PolicyHardGuardrails, StandingPolicyStatusV1, StandingPolicyStopConditionV1,
     StandingPolicyStopKindV1, StandingPolicyTargetScopeV1, StandingPolicyV1,
 };
+use oasis7_agent_api::world_geometry::ChunkCoord;
 use oasis7_world_projection::outcome_dispatch::{OutcomeDispatchInputV1, derive_outcome_dispatch};
 use oasis7_world_projection::preflight_intent_echo::RiskPosturePresetV1;
 use oasis7_world_state::{MaterialLedgerId, MaterialStack, WorldState};
