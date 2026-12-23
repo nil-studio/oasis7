@@ -184,7 +184,7 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
     client
         .describe()
         .expect("second writer did not disturb original world");
-    #[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
+    #[cfg(feature = "test_tier_required")]
     {
         oasis7_chain_runtime::viewer_demo::generate_viewer_demo(
             world.join("generated-scenario-world"),
@@ -198,26 +198,26 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
         reader_for_ready(&ready)
             .describe()
             .expect("concurrent signed observer read");
-        let (mut legacy, _) = start_diagnostic(&world);
+        let (mut diagnostic, _) = start_diagnostic(&world);
         assert_eq!(
-            wait_exit(&mut legacy.0, PROCESS_START_TIMEOUT).code(),
+            wait_exit(&mut diagnostic.0, PROCESS_START_TIMEOUT).code(),
             Some(75)
         );
         client
             .describe()
-            .expect("legacy rejection leaves the live local world readable");
+            .expect("diagnostic rejection leaves the live local world readable");
     }
     orderly_stop(process);
-    #[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
+    #[cfg(feature = "test_tier_required")]
     {
-        let (legacy, address) = start_diagnostic(&world);
-        let original = diagnostic_hello(&address, &legacy);
+        let (diagnostic, address) = start_diagnostic(&world);
+        let original = diagnostic_hello(&address, &diagnostic);
         let (mut second_viewer, _) = start_diagnostic(&world);
         assert_eq!(
             wait_exit(&mut second_viewer.0, PROCESS_START_TIMEOUT).code(),
             Some(75)
         );
-        assert_eq!(diagnostic_hello(&address, &legacy), original);
+        assert_eq!(diagnostic_hello(&address, &diagnostic), original);
         let mut rejected = Running(
             local_command(&world, &key)
                 .stdin(Stdio::null())
@@ -230,8 +230,8 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
             wait_exit(&mut rejected.0, PROCESS_START_TIMEOUT).code(),
             Some(75)
         );
-        assert_eq!(diagnostic_hello(&address, &legacy), original);
-        drop(legacy); // Kill/wait exercises recovery of the real process-owned guard.
+        assert_eq!(diagnostic_hello(&address, &diagnostic), original);
+        drop(diagnostic); // Kill/wait exercises recovery of the real process-owned guard.
         let (again, address) = start_diagnostic(&world);
         assert_eq!(diagnostic_hello(&address, &again), original);
         drop(again);
@@ -244,23 +244,24 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
+#[cfg(feature = "test_tier_required")]
 fn start_diagnostic(root: &Path) -> (Running, String) {
     let reservation = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = reservation.local_addr().unwrap().to_string();
     drop(reservation);
+    let mut command = diagnostic_command(root, &address);
+    // Both entry points must exercise the offline writer without inheriting
+    // a developer's World Service endpoint, read credentials or Agent signer.
+    for (name, _) in std::env::vars_os() {
+        if name
+            .as_encoded_bytes()
+            .starts_with(b"OASIS7_WORLD_SERVICE_")
+        {
+            command.env_remove(name);
+        }
+    }
     let process = Running(
-        Command::new(env!("CARGO_BIN_EXE_oasis7_local_server"))
-            .args(["--profile=viewer", "--generated-world-dir"])
-            .arg(root)
-            .args([
-                "--bind",
-                &address,
-                "--no-web-bind",
-                "--no-llm",
-                "--no-auto-play",
-                "--allow-debug-scenario",
-            ])
+        command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
@@ -269,7 +270,7 @@ fn start_diagnostic(root: &Path) -> (Running, String) {
     );
     (process, address)
 }
-#[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
+#[cfg(feature = "test_tier_required")]
 fn diagnostic_hello(address: &str, _holder: &Running) -> Value {
     use std::io::Write;
     let deadline = std::time::Instant::now() + PROCESS_START_TIMEOUT;
@@ -279,7 +280,7 @@ fn diagnostic_hello(address: &str, _holder: &Running) -> Value {
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "bounded legacy listener readiness"
+            "bounded diagnostic listener readiness"
         );
         std::thread::sleep(Duration::from_millis(10));
     };
@@ -289,9 +290,9 @@ fn diagnostic_hello(address: &str, _holder: &Running) -> Value {
     stream
         .set_write_timeout(Some(Duration::from_secs(3)))
         .unwrap();
-    let request = oasis7_legacy_viewer_host::viewer::ViewerRequest::HelloV2 {
+    let request = oasis7_client_api::viewer_protocol::ViewerRequest::HelloV2 {
         client: "cross-profile-writer-test".into(),
-        version: oasis7_legacy_viewer_host::viewer::VIEWER_PROTOCOL_VERSION,
+        version: oasis7_client_api::viewer_protocol::VIEWER_PROTOCOL_VERSION,
         capabilities: Vec::new(),
     };
     writeln!(stream, "{}", serde_json::to_string(&request).unwrap()).unwrap();
@@ -301,4 +302,61 @@ fn diagnostic_hello(address: &str, _holder: &Running) -> Value {
     assert_eq!(reply["type"], "hello_ack");
     assert_eq!(reply["control_profile"], "live");
     reply["world_id"].clone()
+}
+
+#[cfg(feature = "test_tier_required")]
+fn diagnostic_command(root: &Path, address: &str) -> Command {
+    // Full supplies the shipped gateway binary. Cargo's CARGO_BIN_EXE only
+    // resolves same-package tools, so direct host_api runs use a separate
+    // process invoking the very same gateway entry point.
+    if let Some(path) = std::env::var_os("PRE2_VIEWER_BINARY")
+        && Path::new(&path).file_stem() == Some(std::ffi::OsStr::new("oasis7_service_gateway"))
+    {
+        let mut command = Command::new(path);
+        command.args(diagnostic_args(root, address));
+        return command;
+    }
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", "local_server_process::diagnostic_process_entry"])
+        .env("O7_TEST_DIAGNOSTIC_ROOT", root)
+        .env("O7_TEST_DIAGNOSTIC_ADDR", address);
+    command
+}
+
+#[cfg(feature = "test_tier_required")]
+fn diagnostic_args(root: &Path, address: &str) -> Vec<String> {
+    [
+        "diagnose",
+        "--generated-world-dir",
+        root.to_str().unwrap(),
+        "--bind",
+        address,
+        "--no-web-bind",
+        "--no-llm",
+        "--no-auto-play",
+        "--allow-debug-scenario",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
+}
+
+#[cfg(feature = "test_tier_required")]
+#[test]
+fn diagnostic_process_entry() {
+    let Some(root) = std::env::var_os("O7_TEST_DIAGNOSTIC_ROOT") else {
+        return;
+    };
+    let address = std::env::var("O7_TEST_DIAGNOSTIC_ADDR").unwrap();
+    oasis7_legacy_viewer_host::service_gateway::run(&diagnostic_args(Path::new(&root), &address));
+}
+
+#[test]
+fn local_server_refuses_removed_viewer_profile() {
+    let status = Command::new(env!("CARGO_BIN_EXE_oasis7_local_server"))
+        .args(["--profile=viewer", "--help"])
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(64));
 }

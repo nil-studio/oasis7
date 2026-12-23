@@ -2,6 +2,8 @@
 
 ## P2P 专业承接与设计分配
 
+当前 Viewer 接入使用独立的 `oasis7_service_gateway connect`，只连接已认证的 World Service。`diagnose` 仅限隔离的离线回环诊断。下文 `oasis7_viewer_live` 名称保留为历史需求和决策标识，现行参数与控制面边界见 [Viewer 决策模式](viewer-live/oasis7-viewer-live-decision-mode.prd.md)。
+
 Owner role：runtime_engineer；canonical repository：nil-studio/oasis7；审读 source baseline：f9d5a552d9af04c1b1398262808198a58e560230（2026-09-26）。本文的 current 指冻结源所记专业合同；本次未独立验证实现、部署或测试通过。target 是规范目标，historical 是 MIG/CCG/TASK 与 dated evidence provenance。GitHub Issue/Project 维护实际任务与候选证据。新增稳定条款是原义务的细化入口；原章节/常量/命令/失败边界仍有效。
 
 能力边界按子范围读取：native formal controlled 提交、受保护 signer 接口、原输入恢复及有界只读 full-state sync 已有代码接线，范围见[持久节点手册](blockchain/persistent-world-node-lifecycle.runbook.md#正式合同层与准入边界)和[本机生命周期手册](blockchain/local-node-lifecycle.runbook.md)；真实独立故障域与完整部署验收仍须另证。下述正式 BFT、动态集合安装和长期 checkpoint 接续是待实现目标，不能用旧 prototype、文档采纳或上述有界能力代替。

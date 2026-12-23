@@ -6,7 +6,7 @@ import { continueBrowserOutbox } from "./browser_orthogonal_recovery.js";
 const knownFailures = new Set([
   "account_changed", "sign_in_required", "identity_missing", "session_missing",
   "delegate_pending", "revoke_pending", "outbox_uninitialized", "outbox_recovery_required",
-  "agent_busy", "locks_unavailable", "legacy_run_active", "legacy_migration_required", "legacy_state_unknown",
+  "agent_busy", "locks_unavailable", "legacy_migration_required", "legacy_state_unknown",
 ]);
 
 export function BrowserOrthogonalContinue(props) {
@@ -48,9 +48,8 @@ export function BrowserOrthogonalContinue(props) {
       outbox_recovery_required: tr("无法核对本机发件箱。请保留本机数据，恢复原记录后再试。", "The local Outbox could not be verified. Keep browser data and restore the original records before retrying."),
       agent_busy: tr("另一个页面正在处理本账号的原件。请稍后再试。", "Another tab is handling these requests. Try again later."),
       locks_unavailable: tr("浏览器无法独占发送，已保留原件。", "Browser locking is unavailable. Originals have been retained."),
-      legacy_run_active: tr("旧托管执行仍在运行，已暂停重发。请先停止旧执行，再核对原件。", "A hosted run is still active. Stop it before retrying the saved requests."),
-      legacy_migration_required: tr("服务仍允许旧托管执行，已暂停重发。请等部署方关闭旧执行后再试。", "Hosted execution is still enabled. Retry when the deployment has disabled it."),
-      legacy_state_unknown: tr("无法确认旧托管执行已停止，已暂停重发。请稍后再核对。", "Could not confirm that hosted execution stopped. Replay is paused. Check again later."),
+      legacy_migration_required: tr("部署方尚未确认旧托管执行已停用。请等部署方完成停用后再重发。", "Replay is paused until the deployment operator confirms hosted execution is disabled."),
+      legacy_state_unknown: tr("无法确认旧托管执行已停用，已暂停重发。请部署方核实后再试。", "Replay is paused. Ask the deployment operator to confirm hosted execution is disabled."),
       old_epoch_proof: tr("旧会话原件仍需服务端证明。请保留数据，待证明可用后再核对。", "Earlier sessions still need server proof. Keep browser data and retry when proof is available."),
       unknown: tr("无法确认结果。请核对账号、本机存储和服务连接后重试。",
         "Result unconfirmed. Check your account, local storage and connection before retrying."),

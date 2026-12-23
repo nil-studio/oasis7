@@ -13,8 +13,8 @@ prepare_release_web_stack() {
   if [[ "$BOOTSTRAP_USES_BUNDLE" -ne 1 ]]; then
     log_note build_release_web_stack
     # Build the external-service Viewer before starting the bounded fixture.
-    oasis7_cargo_dev build -p oasis7_provider_tools -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host \
-      --bin oasis7_llm_provider_probe --bin oasis7_game_launcher --bin oasis7_local_server >>"$ab_log" 2>&1 || return $?
+    oasis7_cargo_dev build -p oasis7_provider_tools -p oasis7_launcher_backend -p oasis7_legacy_viewer_host \
+      --bin oasis7_llm_provider_probe --bin oasis7_game_launcher --bin oasis7_service_gateway >>"$ab_log" 2>&1 || return $?
   fi
   release_web_fixture_start "$out_dir" || return $?
   if [[ "$BOOTSTRAP_USES_BUNDLE" -ne 1 ]]; then
@@ -458,8 +458,8 @@ if [[ -z "$GAME_URL" ]]; then
   } | tee -a "$ab_log" >/dev/null
 
   if [[ "$BOOTSTRAP_USES_BUNDLE" -ne 1 && "$RELEASE_WEB_FIXTURE" -ne 1 ]]; then
-    log_note build_oasis7_local_server
-    oasis7_cargo_dev build -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_local_server >>"$ab_log" 2>&1
+    log_note build_oasis7_service_gateway
+    oasis7_cargo_dev build -p oasis7_legacy_viewer_host --bin oasis7_service_gateway >>"$ab_log" 2>&1
   fi
 
   if command -v stdbuf >/dev/null 2>&1; then

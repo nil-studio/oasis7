@@ -288,20 +288,19 @@ fn plain_http_discovery_and_websocket_headers_share_the_port_without_consumption
 
 #[test]
 fn bootstrap_rejects_public_bind_and_plaintext_remote_backend() {
-    use crate::viewer_web_bridge::{ViewerWebBridge, ViewerWebBridgeConfig};
-    let bridge = |bind| ViewerWebBridge::new(ViewerWebBridgeConfig::new(bind, "127.0.0.1:5023"));
+    use crate::web_session::WebListener;
     assert!(
-        bridge("0.0.0.0:5011")
+        WebListener::new("0.0.0.0:5011")
             .with_game_read_api(client("http://127.0.0.1:1".into()))
             .is_err()
     );
     assert!(
-        bridge("127.0.0.1:5011")
+        WebListener::new("127.0.0.1:5011")
             .with_game_read_api(client("http://example.com".into()))
             .is_err()
     );
     assert!(
-        bridge("127.0.0.1:5011")
+        WebListener::new("127.0.0.1:5011")
             .with_game_read_api(client("http://127.0.0.1:1".into()))
             .is_ok()
     );

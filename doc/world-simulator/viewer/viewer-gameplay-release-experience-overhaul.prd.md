@@ -922,7 +922,7 @@ required after the corresponding implementation slice.
   - 历史 Rust 阶段单测命令（原 `oasis7_viewer` crate，现对应 `cargo test -p pixel_world_bridge` 与 `npm --prefix crates/oasis7_viewer run test:ui`）
   - 历史 Rust 阶段 `wasm32-unknown-unknown` 检查（原 `oasis7_viewer` crate，现对应 `cargo check -p pixel_world_bridge --target wasm32-unknown-unknown`）
 - Web 闭环（agent-browser）：
-  - 使用 `oasis7_viewer_live + run-viewer-web.sh + agent-browser` 复测新手流程（隐藏态 -> 展开面板 -> 选择目标 -> 隐藏态复查）。
+  - 使用 `oasis7_service_gateway connect + run-viewer-web.sh + agent-browser` 复测新手流程（隐藏态 -> 展开面板 -> 选择目标 -> 隐藏态复查）。
   - 控制台记录：`output/playwright/viewer/console-2026-02-23T13-41-21-606Z.log`（`Errors: 0`）。
   - 截图产物：
     - `output/playwright/viewer/phase10/step0-hidden-initial.png`

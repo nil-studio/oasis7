@@ -205,6 +205,32 @@ const VIEWER_BUILD: ViewerBuild =
     ViewerBuild::current(cfg!(any(test, feature = "test_tier_required")));
 
 pub const VIEWER_FORMAL_RELEASE_DEFAULT_WORLD_ID: &str = FORMAL_RELEASE_DEFAULT_WORLD_ID;
+enum SessionSocket {
+    Native(BufReader<TcpStream>),
+    Web(Box<crate::web_session::WebSession>),
+}
+
+impl SessionSocket {
+    fn native(stream: TcpStream) -> std::io::Result<Self> {
+        stream.set_nodelay(true)?;
+        stream.set_read_timeout(Some(Duration::from_millis(50)))?;
+        Ok(Self::Native(BufReader::new(stream)))
+    }
+
+    fn read_request(
+        &mut self,
+        frame: &mut request_frame::RequestFrame,
+    ) -> std::io::Result<Option<String>> {
+        match self {
+            Self::Native(reader) => frame.read(reader),
+            Self::Web(web) => match web.input()? {
+                None => Ok(None),
+                Some(reader) => frame.read(reader),
+            },
+        }
+    }
+}
+
 pub struct ViewerRuntimeLiveServer {
     config: ViewerRuntimeLiveServerConfig,
     world: RuntimeWorld,
@@ -283,16 +309,8 @@ impl ViewerRuntimeLiveServer {
         config
             .validate_response_limits()
             .map_err(ViewerRuntimeLiveServerError::Init)?;
-        if config.world_service.is_none() {
-            config.world_service =
-                crate::world_service::client::WorldServiceClientConfig::from_env()
-                    .map_err(ViewerRuntimeLiveServerError::Init)?;
-        }
-        if config.world_service_agent_signer.is_none() {
-            config.world_service_agent_signer =
-                crate::world_service::client::WorldServiceAgentSignerConfig::from_env()
-                    .map_err(ViewerRuntimeLiveServerError::Init)?;
-        }
+        // Only the gateway reads credentials from the environment. Never
+        // attach a service or signer after it has validated the session mode.
         if let Some(service) = &config.world_service {
             config.world_id = service.expected_world.world_id.clone();
         } else if config.world_service_agent_signer.is_some() {
@@ -533,10 +551,20 @@ impl ViewerRuntimeLiveServer {
         Ok(server)
     }
     pub fn run(self) -> Result<(), ViewerRuntimeLiveServerError> {
+        self.run_with_web(None)
+    }
+
+    pub(crate) fn run_with_web(
+        self,
+        web: Option<crate::web_session::WebListener>,
+    ) -> Result<(), ViewerRuntimeLiveServerError> {
         let listener = TcpListener::bind(&self.config.bind_addr)?;
         let shared = Arc::new(Mutex::new(self));
         let diagnostics = periodic_connection_diagnostic::TraceSink::from_env();
         Self::start_agent_service_pump(&shared)?;
+        let _web_listener = web
+            .map(|web| Self::start_web(Arc::clone(&shared), web, diagnostics.clone()))
+            .transpose()?;
         for incoming in listener.incoming() {
             let stream = incoming?;
             let shared = Arc::clone(&shared);
@@ -552,6 +580,36 @@ impl ViewerRuntimeLiveServer {
             });
         }
         Ok(())
+    }
+
+    fn start_web(
+        shared: Arc<Mutex<Self>>,
+        web: crate::web_session::WebListener,
+        diagnostics: Option<Arc<TraceSink>>,
+    ) -> std::io::Result<(std::net::SocketAddr, std::sync::mpsc::Sender<()>)> {
+        web.start(move |socket| {
+            let connection = diagnostics.as_ref().map(TraceSink::connection);
+            if let Err(error) = Self::serve_shared_stream_with_connection(
+                Arc::clone(&shared),
+                SessionSocket::Web(Box::new(socket)),
+                connection,
+                false,
+            ) {
+                emit_stderr_or_event(
+                    Level::WARN,
+                    &format!("viewer web session error: {error:?}"),
+                    "viewer web session error",
+                );
+            }
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_web_only(
+        self,
+        web: crate::web_session::WebListener,
+    ) -> std::io::Result<(std::net::SocketAddr, std::sync::mpsc::Sender<()>)> {
+        Self::start_web(Arc::new(Mutex::new(self)), web, None)
     }
 
     fn hosted_public_join_mode(&self) -> bool {
@@ -630,7 +688,7 @@ impl ViewerRuntimeLiveServer {
     ) -> Result<(), ViewerRuntimeLiveServerError> {
         Self::serve_shared_stream_with_connection(
             shared,
-            stream,
+            SessionSocket::native(stream)?,
             connection,
             session_already_primed,
         )
@@ -642,12 +700,17 @@ impl ViewerRuntimeLiveServer {
         diagnostics: Option<Arc<periodic_connection_diagnostic::TraceSink>>,
     ) -> Result<(), ViewerRuntimeLiveServerError> {
         let connection = diagnostics.as_ref().map(TraceSink::connection);
-        Self::serve_shared_stream_with_connection(shared, stream, connection, false)
+        Self::serve_shared_stream_with_connection(
+            shared,
+            SessionSocket::native(stream)?,
+            connection,
+            false,
+        )
     }
 
     fn serve_shared_stream_with_connection(
         shared: Arc<Mutex<Self>>,
-        stream: TcpStream,
+        stream: SessionSocket,
         connection: Option<periodic_connection_diagnostic::ConnectionTrace>,
         session_already_primed: bool,
     ) -> Result<(), ViewerRuntimeLiveServerError> {
@@ -665,19 +728,13 @@ impl ViewerRuntimeLiveServer {
 
     fn serve_shared_stream_inner(
         shared: Arc<Mutex<Self>>,
-        stream: TcpStream,
+        mut socket: SessionSocket,
         connection: Option<periodic_connection_diagnostic::ConnectionTrace>,
         session_already_primed: bool,
     ) -> Result<(), ViewerRuntimeLiveServerError> {
         Self::start_agent_service_pump(&shared)?;
         let mut agent_presence = agent_service_pump::AgentServicePresence::new(&shared);
-        stream.set_nodelay(true)?;
-        stream.set_read_timeout(Some(Duration::from_millis(50)))?;
-
-        let reader_stream = stream.try_clone()?;
-        let mut reader = BufReader::new(reader_stream);
         let mut frame = request_frame::RequestFrame::default();
-        let mut socket = stream;
         let limits = {
             let server = lock_shared_server(&shared)?;
             response_outbox::ResponseLimits::from_config(&server.config)
@@ -694,7 +751,7 @@ impl ViewerRuntimeLiveServer {
             }
             let read_result = {
                 let _phase = stream_budget_diagnostics::phase(3);
-                frame.read(&mut reader)
+                socket.read_request(&mut frame)
             };
             match read_result {
                 Ok(None) => {

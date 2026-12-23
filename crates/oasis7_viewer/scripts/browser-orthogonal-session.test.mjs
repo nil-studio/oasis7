@@ -97,7 +97,7 @@ before(async () => {
   await access(binary); await access(join(wasm, "oasis7_browser_game_client_bg.wasm")); partition = fixture({});
   const names = ["orthogonal_browser_session.js", "orthogonal_browser_control.js", "orthogonal_browser_client.js",
     "orthogonal_browser_outbox.js", "browser_game_identity.js", "browser_game_protocol.js",
-    "browser_orthogonal_recovery.js", "browser_legacy_run_guard.js", "viewer_model_connection_client.js",
+    "browser_orthogonal_recovery.js", "browser_legacy_run_guard.js",
     "viewer_runtime_config_module.js", "viewer_runtime_config_policy.js"];
   const files = new Map(names.map(n => [n, resolve(root, "crates/oasis7_viewer/software_safe_src", n)]));
   for (const n of ["oasis7_browser_game_client.js", "oasis7_browser_game_client_bg.wasm"]) files.set(n, join(wasm, n));
@@ -107,19 +107,13 @@ before(async () => {
       if (path.startsWith("/v1/agent-client/")) {
         assert.equal(request.method, "GET");
         response.setHeader("content-type", "application/json");
-        if (path === "/v1/agent-client/capabilities") {
-          guardReads++;
-          if (replayPolicy === "unknown") { response.writeHead(503).end(); return; }
-          response.end(JSON.stringify(replayPolicy === "disabled"
-            ? { ok: true, enabled: false, authenticated: false, reason: "deployment_unavailable" }
-            : { ok: true, enabled: true, authenticated: true, legacy_execution_policy: "management_only" }));
-          return;
-        }
-        assert.equal(path, "/v1/agent-client/model-connections");
+        assert.equal(path, "/v1/agent-client/capabilities");
+        guardReads++;
+        if (replayPolicy === "unknown") { response.writeHead(503).end(); return; }
         if (replayPolicy === "switch") account = "other";
-        response.end(JSON.stringify({ ok: true, page_limit: 64, list_cut: "fixture", next_cursor: null,
-          connections: [{ id: "fixture", version: 1, state: "ready", run_state: "stopped",
-            execution: { phase: replayPolicy === "running" ? "running" : "stopped" } }] }));
+        response.end(JSON.stringify(["disabled", "switch"].includes(replayPolicy)
+          ? { ok: true, enabled: false, authenticated: false, executor_available: false, reason: "deployment_unavailable", presets: [] }
+          : { ok: true, enabled: true, authenticated: true, legacy_execution_policy: replayPolicy }));
         return;
       }
       if (!path.startsWith("/v1/")) {
@@ -461,7 +455,7 @@ test("Continue never finishes a pending registration or initializes missing stat
   assert.equal(await page.evaluate(async () => (await s.db.get(s.storeKey)).pending.kind), "delegate");
 });
 
-test("Continue retains an original across a running worker, failed lookup and mid-check account switch", { timeout: 30000 }, async () => {
+test("Continue retains an original across a management-only deployment, failed lookup and mid-check account switch", { timeout: 30000 }, async () => {
   await page.evaluate(async () => { await persistOwner(); await s.session.register(s.register); });
   mode = "intent-unavailable";
   await assert.rejects(page.evaluate(() => s.session.execute(s.action, "1000")));
@@ -469,13 +463,13 @@ test("Continue retains an original across a running worker, failed lookup and mi
   const [original] = submitted;
   await page.reload();
   mode = "normal";
-  for (const [policy, failure] of [["running", /legacy_run_active/], ["unknown", /legacy_state_unknown/], ["switch", /account changed/]]) {
+  for (const [policy, failure] of [["management_only", /legacy_migration_required/], ["unknown", /legacy_state_unknown/], ["switch", /account changed/]]) {
     replayPolicy = policy;
     await assert.rejects(continueSaved(), failure);
     assert.deepEqual(submitted, [original]);
     assert.equal(records.size, 0);
   }
-  account = "player"; replayPolicy = "stopped";
+  account = "player"; replayPolicy = "disabled";
   assert.equal(await continueSaved(), "reconciled");
   assert.deepEqual(submitted, [original, original]);
   assert.equal(guardReads, 4);

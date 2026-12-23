@@ -2142,7 +2142,18 @@ def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=N
         and (variant or '').startswith('required-fast-')
         and _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package') in _variant_packages(args or []))
     image_builder = env.get('ORDINARY_BUILD_IMAGE') and (standard_candidate or standard_trusted)
-    if scope != 'ordinary' or not (image_builder or inline_runtime):
+    # A dispatched Full for a non-main source builds the ordinary inventory
+    # directly on the standard runner. It has no image flags, but compiles
+    # the same large libtests as a PR. Only share compiler scheduling here.
+    full_host_candidate = (
+        job == 'oasis7-test-build-candidate'
+        and (variant == 'required' or (variant or '').startswith('required-full-fast-'))
+        and env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch'
+        and env.get('GITHUB_REF') == 'refs/heads/main'
+        and env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') == 'true'
+        and not env.get('ORDINARY_BUILD_IMAGE')
+    )
+    if scope != 'ordinary' or not (image_builder or inline_runtime or full_host_candidate):
         return False
     if any(arg == '--jobs' or arg.startswith(('-j', '--jobs=')) for arg in args):
         return False

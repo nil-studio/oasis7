@@ -10,7 +10,7 @@
 
 ## 已实施切片：本机签名读取与持久任务控制 bootstrap
 
-`oasis7_local_server --profile=viewer --game-api-read` 在现有 `--web-bind` 端口启用普通 HTTP GET，同时保留 WebSocket；默认关闭，只允许 loopback IP 绑定。需要既有 `OASIS7_WORLD_SERVICE_*` 配置及 `agent:<id>` scope，后端仅允许 HTTPS 或 loopback IP。Viewer 与可选 Game API 在启动时只读取一次服务配置及正式信任文件，各自独立推进验证状态。缺少服务时，即使允许离线诊断也会在初始化宿主前拒绝 `--game-api-read`。入口不读取世界目录，不使用 Viewer 的读私钥替调用者签名。底层 `RemoteWorldServiceReader::read_actor_view` 将设备签名原样转发，核对服务签名、请求关联、scope、commit 与 projection 一致性。服务断连、拒绝或不可信回复不返回本地缓存。
+`oasis7_service_gateway connect --game-api-read` 在现有 `--web-bind` 端口启用普通 HTTP GET，同时保留 WebSocket；默认关闭，只允许 loopback IP 绑定。需要既有 `OASIS7_WORLD_SERVICE_*` 配置及 `agent:<id>` scope，后端仅允许 HTTPS 或 loopback IP。Viewer 与可选 Game API 在启动时只读取一次服务配置及正式信任文件，各自独立推进验证状态。缺少服务时，即使允许离线诊断也会在初始化宿主前拒绝 `--game-api-read`。入口不读取世界目录，不使用 Viewer 的读私钥替调用者签名。底层 `RemoteWorldServiceReader::read_actor_view` 将设备签名原样转发，核对服务签名、请求关联、scope、commit 与 projection 一致性。服务断连、拒绝或不可信回复不返回本地缓存。
 
 - `GET /v1/game/info` 公布 `signed_read_bootstrap`、可路由资源、实际读取时检查可用性、`writes_available=false`、`schema_revision`、`openapi_url` 与实际执行的 `limits`。
 - `GET /v1/game/openapi.json` 无需主体证明，发布同版本 OpenAPI 3.1 bootstrap 合同；只列上述 discovery 与三个已实施签名读资源，不把目标 context/action/operation 宣称为可用。合同包含签名 header 的 decoded World Service schema、签名 domain、数值编码差异、错误与重试语义、实际大小/深度/并发限制；路径相对当前服务，不发布配置、公私钥或可信世界信息。
@@ -177,7 +177,7 @@ Agent owner 负责协议与能力投影；Runtime owner 负责最终裁决、授
                               当前世界权威 Runtime + 持久 journal/checkpoint
 ```
 
-箭头表示调用，不表示上游获得世界写权。`GameApiIngress` 是拟新增的路由组件，首期挂载于现有 `oasis7_local_server --profile=viewer` 网络服务，并可在不启用 GUI/内置模型/旧 Provider 的情况下运行。渲染页面断开不销毁服务。它不内嵌 node 或共识；服务边界继续沿用当前 chain submit/status 与可信 Runtime adapter，必要的协议扩展须进入 Runtime 端。
+箭头表示调用，不表示上游获得世界写权。`GameApiIngress` 是拟新增的路由组件，首期挂载于现有 `oasis7_service_gateway connect` 网络服务，并可在不启用 GUI/内置模型/旧 Provider 的情况下运行。渲染页面断开不销毁服务。它不内嵌 node 或共识；服务边界继续沿用当前 chain submit/status 与可信 Runtime adapter，必要的协议扩展须进入 Runtime 端。
 
 `oasis7_agent_api` 拥有新 machine-facing DTO 与 schema；`oasis7_client_api` 消费公共标识/投影，禁止反向循环依赖。HTTP router、credential verifier、schema validation、限流和 serialization 位于 native host；World::step 不等待 HTTP 或模型。协作服务共用同一进程及 RuntimePort，不要求 Kafka、Redis 或另一套控制数据库。
 

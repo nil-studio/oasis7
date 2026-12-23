@@ -22,13 +22,13 @@ fn parse_options_accepts_provider_lineage_store() {
     clippy::field_reassign_with_default,
     reason = "Test fixture construction intentionally starts from canonical defaults before overriding scenario-specific fields."
 )]
-fn build_viewer_live_command_wires_provider_lineage_store() {
+fn build_gateway_command_wires_provider_lineage_store() {
     if !crate::hosted_test_env::with_issuer(None) {
         return;
     }
     let mut options = CliOptions::default();
     options.provider_lineage_store = "/var/lib/oasis7/provider-lineage.json".to_string();
-    let command = build_viewer_profile_command(Path::new("/bin/echo"), &options, false, false);
+    let command = build_gateway_command(Path::new("/bin/echo"), &options, false, false);
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())

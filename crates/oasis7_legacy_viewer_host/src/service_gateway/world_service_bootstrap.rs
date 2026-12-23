@@ -102,9 +102,7 @@ pub(super) mod tests {
 
     #[test]
     fn optional_game_reader_uses_exact_viewer_settings_and_preserves_bridge_restrictions() {
-        use oasis7_legacy_viewer_host::viewer_web_bridge::{
-            ViewerWebBridge, ViewerWebBridgeConfig,
-        };
+        use crate::web_session::WebListener;
         let build = |config| {
             ServiceOptions {
                 game_api_read: true,
@@ -123,19 +121,21 @@ pub(super) mod tests {
             reader.read_authority().unwrap(),
             service().read_authority().unwrap()
         );
-        let bridge =
-            |bind: &str| ViewerWebBridge::new(ViewerWebBridgeConfig::new(bind, "127.0.0.1:5023"));
         assert!(
-            bridge("0.0.0.0:5011")
+            WebListener::new("0.0.0.0:5011")
                 .with_game_read_api(reader.clone())
                 .is_err()
         );
-        assert!(bridge("127.0.0.1:5011").with_game_read_api(reader).is_ok());
+        assert!(
+            WebListener::new("127.0.0.1:5011")
+                .with_game_read_api(reader)
+                .is_ok()
+        );
         let mut public = service();
         public.scope_id = "public".into();
         let public_reader = build(public).game_reader;
         assert!(
-            bridge("127.0.0.1:5011")
+            WebListener::new("127.0.0.1:5011")
                 .with_game_read_api(public_reader.unwrap())
                 .is_err()
         );

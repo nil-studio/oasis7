@@ -51,7 +51,6 @@ const clientCodes = new Set([
   "invalid_budget",
   "invalid_key",
   "legacy_migration_required",
-  "legacy_run_active",
   "legacy_state_unknown",
   "locks_unavailable",
   "model_connection_changed",
