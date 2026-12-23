@@ -1,10 +1,63 @@
 import { For, Show, createSignal } from "solid-js";
 
-const RECOVERY_POWER_ACTIONS = ["build_factory_radiation_power_mk1", "build_factory_thermal_power_mk1", "schedule_recipe_miner_extract_carbon_fuel"], DELEGABLE_KINDS = ["MoveAgent", "TransferMaterial", "ScheduleRecipe"];
-const requireMethod = (core, name) => { if (typeof core?.[name] !== "function") throw new Error(`${name} is unavailable on viewer core`); return (...a) => core[name](...a); };
-const checkResult = (r) => { if (!r || r.ok === false || r.accepted === false) throw new Error(String(r?.reason || r?.effect || "dilemma action rejected")); return r; };
-const updatedGuardrails = (g, c) => { if (!g || c?.observed_value == null) return null; const v = Number(c.observed_value), t = c.trigger_kind; return t === "electricity_floor_breached" ? { ...g, electricity_floor: v } : t === "durability_below_threshold" ? { ...g, min_durability_ppm: v } : t === "batch_per_job_exceeded" ? { ...g, max_batch_per_job: Math.max(1, v) } : t === "transit_loss_exceeded" ? { ...g, max_transit_loss_bps: Math.min(10000, v) } : null; };
-const parseBackpressure = (id) => { if (!id.startsWith("m4_capability_backpressure:")) return null; try { return JSON.parse(id.slice(27)); } catch { return null; } };
+const RECOVERY_POWER_ACTIONS = ["build_factory_radiation_power_mk1", "build_factory_thermal_power_mk1", "schedule_recipe_miner_extract_carbon_fuel"];
+const DELEGABLE_KINDS = ["MoveAgent", "TransferMaterial", "ScheduleRecipe"];
+
+const PRIORITY_ZH = {
+  prior_outcome_unknown: "前序结果待对账",
+  grant_or_budget_exhausted: "委托配额耗尽",
+  output_container_or_durability_blocked: "容器或耐久受阻",
+  guardrail_breached: "护栏阈值触发",
+  immediate_halt: "紧急停机保护",
+};
+
+const STAGE_ZH = {
+  queued: "排队中",
+  executing: "执行中",
+  output_ready: "产出就绪",
+  blocked: "已受阻",
+  settled: "已结算",
+};
+
+const RESOURCE_ZH = {
+  iron_ingot: "精炼铁锭",
+  copper_wire: "铜导线",
+  iron_ore: "铁矿石",
+  smelter_slag: "冶炼炉渣",
+  carbon_fuel: "碳燃料",
+  repair_kit: "维修组件",
+  electricity: "电力",
+  data: "数据单元",
+};
+
+const BLOCKER_ZH = {
+  low_power: "电力不足",
+  material_shortage: "原料短缺",
+  output_full: "产出仓满",
+  durability_low: "耐久偏低",
+};
+
+const requireMethod = (core, name) => {
+  if (typeof core?.[name] !== "function") throw new Error(`${name} is unavailable on viewer core`);
+  return (...a) => core[name](...a);
+};
+const checkResult = (r) => {
+  if (!r || r.ok === false || r.accepted === false) throw new Error(String(r?.reason || r?.effect || "dilemma action rejected"));
+  return r;
+};
+const updatedGuardrails = (g, c) => {
+  if (!g || c?.observed_value == null) return null;
+  const v = Number(c.observed_value), t = c.trigger_kind;
+  return t === "electricity_floor_breached" ? { ...g, electricity_floor: v }
+    : t === "durability_below_threshold" ? { ...g, min_durability_ppm: v }
+      : t === "batch_per_job_exceeded" ? { ...g, max_batch_per_job: Math.max(1, v) }
+        : t === "transit_loss_exceeded" ? { ...g, max_transit_loss_bps: Math.min(10000, v) } : null;
+};
+const parseBackpressure = (id) => {
+  if (!id.startsWith("m4_capability_backpressure:")) return null;
+  try { return JSON.parse(id.slice(27)); } catch { return null; }
+};
+
 function matchesFactoryRecovery(a, tid, cause) {
   if (!tid || !a) return false;
   const id = String(a.action_id || ""), cmd = parseBackpressure(id), parts = id.split(":"), fid = a.factory_id || a.target_factory_id;
@@ -15,6 +68,7 @@ function matchesFactoryRecovery(a, tid, cause) {
   const healthyDur = cause?.observed_value != null && cause?.threshold_value != null && Number(cause.observed_value) > Number(cause.threshold_value);
   return healthyDur || /output|container|backpressure|byproduct|capacity|sink|slag|scrap|clear|transfer|full/.test(trig) ? /(clear|transfer)/.test(op) : /(clear|transfer|repair|maintain)/.test(op);
 }
+
 async function renewGrantAndMaybeResume(sendAgency, core, gp, pol, origGrant, limitHint) {
   const now = Number(core?.state?.logicalTime ?? core?.state?.snapshot?.time ?? 0), objId = origGrant?.object_id || pol?.target_scope?.object_id, actionKinds = origGrant?.action_kinds?.length ? origGrant.action_kinds : (pol?.target_scope?.allowed_action_kinds || []);
   if (!objId || !actionKinds.length || actionKinds.some((k) => !DELEGABLE_KINDS.includes(k))) throw new Error("original delegation grant scope unavailable; refresh snapshot");
@@ -23,6 +77,7 @@ async function renewGrantAndMaybeResume(sendAgency, core, gp, pol, origGrant, li
   const grantId = `grant-${objId}-${now}-${Date.now()}`, res = checkResult(await sendAgency({ operation: "install_delegation", grant_id: grantId, object_id: objId, action_kinds: actionKinds, period_id: `period-${now}-${Date.now()}`, valid_from_tick: now, valid_until_tick: now + 1000, limit_units: Math.max(100, Number(limitHint || origGrant?.limit_units || 50) * 2) }));
   return pol ? checkResult(await sendAgency({ operation: "resume_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision, updated_bound_grant_id: grantId, expected_grant_revision: Number(res?.response?.data?.authorization?.grant?.revision || 1), blocker_cleared_ack: false })) : res;
 }
+
 async function dispatchDilemmaOption(core, agentId, card, opt, gp) {
   const cause = card?.escalation_cause || {}, policies = gp?.standing_policies || [], pid = cause.policy_id, pol = policies.find((p) => p.policy_id === pid), ref = String(opt?.action_ref || ""), sendAgency = (cmd) => requireMethod(core, "sendAgencyControl")(agentId, cmd, null, { awaitAck: true }), auths = gp?.delegation_authorizations || gp?.primary_intent?.agency_read_model?.delegation_authorizations || [];
   if (opt.kind === "reconcile_original_request") return checkResult(await sendAgency({ operation: "reconcile_original_request", policy_id: pid || ref.split(":")[2] || "unknown_policy", request_id: cause.blocking_request_id || pol?.last_submitted_request?.request_id || ref.split(":")[3] || "unknown_request" }));
@@ -35,19 +90,202 @@ async function dispatchDilemmaOption(core, agentId, card, opt, gp) {
   if (ref.startsWith("gameplay:clear_or_repair:")) { const tid = (ref.slice("gameplay:clear_or_repair:".length) || cause.target_object_id || "").trim(), cands = (gp?.available_actions || []).filter((a) => matchesFactoryRecovery(a, tid, cause)), act = cands.find((a) => !a?.disabled_reason); if (act) return checkResult(requireMethod(core, "sendGameplayAction")(act)); throw new Error(cands[0]?.disabled_reason || `Targeted recovery action unavailable for ${tid || "factory"}`); }
   return checkResult(requireMethod(core, "sendGameplayAction")(ref.startsWith("gameplay:") ? ref.slice(9) : ref));
 }
+
 export function StandingPolicyDilemmaSurface(props) {
-  const [openStage, setOpenStage] = createSignal(null), [err, setErr] = createSignal(""), zh = () => String(props.locale || "en").startsWith("zh"), gp = () => props.core?.state?.snapshot?.player_gameplay, inbox = () => gp()?.dilemma_inbox, folding = () => gp()?.starter_cognitive_folding, pausedPolicies = () => (gp()?.standing_policies || []).filter((p) => p?.status?.status === "paused_by_owner");
-  const serverErr = () => props.core?.state?.lastAgencyControlResponse?.status === "error" ? String(props.core.state.lastAgencyControlResponse.error?.message || props.core.state.lastAgencyControlResponse.error?.code || "agency control rejected") : "";
-  const visibleOptions = (c) => c?.escalation_cause?.priority_class === "prior_outcome_unknown" ? (c.verified_options || []).filter((o) => o.kind === "reconcile_original_request" && !o.creates_new_request_identity).slice(0, 1) : (c?.verified_options || []).slice(0, 3);
-  const runSafe = async (fn) => { try { setErr(""); if (props.core?.state) props.core.state.lastAgencyControlResponse = null; await fn(); } catch (e) { setErr(String(e?.message || e)); } };
-  const resumePaused = async (pol) => { const sendAgency = (cmd) => requireMethod(props.core, "sendAgencyControl")(props.agentId, cmd, null, { awaitAck: true }), now = Number(props.core?.state?.logicalTime ?? props.core?.state?.snapshot?.time ?? 0), auth = (gp()?.delegation_authorizations || []).find((a) => (a?.grant || a)?.grant_id === pol.bound_grant_id), g = auth?.grant || auth; return g && !g.revoked && now >= Number(g.valid_from_tick ?? 0) && now <= Number(g.valid_until_tick ?? Infinity) && Number(auth?.remaining_units ?? 1) > 0 ? checkResult(await sendAgency({ operation: "resume_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision, blocker_cleared_ack: true })) : renewGrantAndMaybeResume(sendAgency, props.core, gp(), pol, g, g?.limit_units); };
+  const [openStage, setOpenStage] = createSignal(null);
+  const [err, setErr] = createSignal("");
+  const zh = () => String(props.locale || "en").toLowerCase().startsWith("zh");
+  const gp = () => props.core?.state?.snapshot?.player_gameplay;
+  const inbox = () => gp()?.dilemma_inbox;
+  const folding = () => gp()?.starter_cognitive_folding;
+  const pausedPolicies = () => (gp()?.standing_policies || []).filter((p) => p?.status?.status === "paused_by_owner");
+  const serverErr = () => props.core?.state?.lastAgencyControlResponse?.status === "error"
+    ? String(props.core.state.lastAgencyControlResponse.error?.message || props.core.state.lastAgencyControlResponse.error?.code || "agency control rejected")
+    : "";
+  const visibleOptions = (c) => c?.escalation_cause?.priority_class === "prior_outcome_unknown"
+    ? (c.verified_options || []).filter((o) => o.kind === "reconcile_original_request" && !o.creates_new_request_identity).slice(0, 1)
+    : (c?.verified_options || []).slice(0, 3);
+  const priorityText = (code) => (zh() ? PRIORITY_ZH[code] || String(code || "").replace(/_/g, " ") : code);
+  const stageText = (stage) => (zh() ? STAGE_ZH[stage] || stage : stage);
+  const resourceText = (kind) => (zh() ? RESOURCE_ZH[kind] || kind : kind);
+  const blockerText = (code) => (zh() ? BLOCKER_ZH[code] || code : code);
+  const runSafe = async (fn) => {
+    try {
+      setErr("");
+      if (props.core?.state) props.core.state.lastAgencyControlResponse = null;
+      await fn();
+    } catch (e) {
+      setErr(String(e?.message || e));
+    }
+  };
+  const resumePaused = async (pol) => {
+    const sendAgency = (cmd) => requireMethod(props.core, "sendAgencyControl")(props.agentId, cmd, null, { awaitAck: true });
+    const now = Number(props.core?.state?.logicalTime ?? props.core?.state?.snapshot?.time ?? 0);
+    const auth = (gp()?.delegation_authorizations || []).find((a) => (a?.grant || a)?.grant_id === pol.bound_grant_id);
+    const g = auth?.grant || auth;
+    return g && !g.revoked && now >= Number(g.valid_from_tick ?? 0) && now <= Number(g.valid_until_tick ?? Infinity) && Number(auth?.remaining_units ?? 1) > 0
+      ? checkResult(await sendAgency({ operation: "resume_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision, blocker_cleared_ack: true }))
+      : renewGrantAndMaybeResume(sendAgency, props.core, gp(), pol, g, g?.limit_units);
+  };
+
   return <Show when={inbox()?.cards?.length || pausedPolicies().length || folding()}>
-    <section class="standing-policy-dilemma-surface" data-dilemma-inbox-surface aria-live="polite">
-      <Show when={inbox()?.window_completeness === "snapshot_fallback_with_gap"}><p class="badge badge--warn" data-dilemma-window-gap="1" role="status">{zh() ? "事件日志存在截断缺口：仅展示当前权威余额快照，不合成离线产出。" : "Event window gap detected: showing current authoritative snapshot balances without synthesizing offline output."}</p></Show>
-      <For each={(inbox()?.cards || []).slice(0, 2)}>{(card) => <article class="card" data-dilemma-card={card.card_id} data-dilemma-priority={card.escalation_cause?.priority_class}><div class="badge-row"><span class="badge badge--warn">{card.escalation_cause?.priority_class}</span><Show when={card.escalation_cause?.policy_id}><span class="badge">{`policy=${card.escalation_cause.policy_id}`}</span></Show></div><p>{card.escalation_cause?.summary}</p><Show when={(card.settled_progress_summary?.settled_output_stacks || []).length > 0}><p data-dilemma-settled-outputs>{zh() ? "已结算净产出: " : "Settled net output: "}{card.settled_progress_summary.settled_output_stacks.map((s) => `${s.kind}×${s.amount}`).join(", ")}</p></Show><div class="toolbar"><For each={visibleOptions(card)}>{(opt) => <button type="button" disabled={!opt.allowed} data-dilemma-option={opt.kind} data-dilemma-reconcile-only={card.escalation_cause?.priority_class === "prior_outcome_unknown" ? "1" : undefined} onClick={() => void runSafe(() => dispatchDilemmaOption(props.core, props.agentId, card, opt, gp()))}>{opt.label}</button>}</For></div></article>}</For>
-      <For each={pausedPolicies()}>{(pol) => <div class="toolbar" data-paused-standing-policy={pol.policy_id}><span class="badge">{`${pol.policy_id}: ${zh() ? "已暂停" : "paused"}`}</span><button type="button" data-resume-standing-policy={pol.policy_id} disabled={["pending", "outcome_unknown"].includes(pol?.last_submitted_request?.disposition?.state)} onClick={() => void runSafe(() => resumePaused(pol))}>{zh() ? "恢复策略" : "Resume policy"}</button><button type="button" data-revoke-standing-policy={pol.policy_id} onClick={() => void runSafe(async () => checkResult(await requireMethod(props.core, "sendAgencyControl")(props.agentId, { operation: "revoke_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision }, null, { awaitAck: true })))}>{zh() ? "撤销" : "Revoke"}</button></div>}</For>
-      <Show when={err() || serverErr()}><p role="status" data-dilemma-error>{err() || serverErr()}</p></Show>
-      <Show when={folding()}>{(f) => <div data-starter-cognitive-folding><div class="badge-row" data-foreground-resources><span class="badge badge--good">{`${zh() ? "电力" : "Electricity"}=${f().owner_electricity}`}</span><For each={f().foreground_materials || []}>{(mat) => <span class={mat.is_byproduct ? "badge badge--warn" : "badge"} data-byproduct-material={mat.is_byproduct ? "1" : undefined}>{`${mat.label}: ${mat.amount}${mat.is_byproduct ? (zh() ? " (副产物)" : " (byproduct)") : ""}`}</span>}</For></div><div class="badge-row" data-four-state-pipeline><For each={f().pipeline_summary?.stages || []}>{(st) => <button type="button" class="badge" data-pipeline-stage={st.stage} onClick={() => setOpenStage(openStage() === st.stage ? null : st.stage)}>{`${st.stage}: ${st.count}`}</button>}</For></div><Show when={(f().pipeline_summary?.stages || []).find((s) => s.stage === openStage())}>{(stage) => <ul data-pipeline-stage-entries={stage().stage}><For each={stage().entries || []}>{(e) => <li data-m4-bucket={e.bucket}>{e.summary}{e.receipt_id ? ` [${e.receipt_id}]` : ""}{e.blocker_code ? ` (${e.blocker_code})` : ""}</li>}</For></ul>}</Show><details data-starter-secondary-drawer open={!f().secondary_drawer_default_collapsed}><summary>{zh() ? "次级治理与预算指标" : "Secondary Governance & Budget Metrics"}</summary><ul><For each={f().secondary_metrics || []}>{(m) => <li data-secondary-metric={m.metric_id} data-attention-elevated={m.attention_elevation ? "1" : "0"}>{`${m.label}: ${m.current_value}${m.limit_or_cap != null ? `/${m.limit_or_cap}` : ""}${m.elevation_reason ? ` — ${m.elevation_reason}` : ""}`}</li>}</For></ul></details></div>}</Show>
+    <section class="standing-policy-dilemma-surface stack" data-dilemma-inbox-surface aria-live="polite">
+      <div class="dilemma-console__header">
+        <span class="dilemma-console__eyebrow">{zh() ? "委托策略与产线态势" : "Standing Policy & Pipeline"}</span>
+        <Show when={(inbox()?.cards || []).length > 0}>
+          <span class="badge badge--warn">{zh() ? `${(inbox()?.cards || []).length} 项待裁决` : `${(inbox()?.cards || []).length} pending`}</span>
+        </Show>
+      </div>
+      <Show when={inbox()?.window_completeness === "snapshot_fallback_with_gap"}>
+        <p class="dilemma-console__gap" data-dilemma-window-gap="1" role="status">
+          {zh() ? "事件日志存在截断缺口：仅展示当前权威余额快照，不合成离线产出。" : "Event window gap detected: showing current authoritative snapshot balances without synthesizing offline output."}
+        </p>
+      </Show>
+      <For each={(inbox()?.cards || []).slice(0, 2)}>
+        {(card) => (
+          <article class="event-card dilemma-card" data-dilemma-card={card.card_id} data-dilemma-priority={card.escalation_cause?.priority_class}>
+            <div class="badge-row">
+              <span class="badge badge--warn">{priorityText(card.escalation_cause?.priority_class)}</span>
+              <Show when={card.escalation_cause?.policy_id}>
+                <span class="badge">{zh() ? `策略 ${card.escalation_cause.policy_id}` : `policy=${card.escalation_cause.policy_id}`}</span>
+              </Show>
+            </div>
+            <p class="dilemma-card__summary">{card.escalation_cause?.summary}</p>
+            <Show when={(card.settled_progress_summary?.settled_output_stacks || []).length > 0}>
+              <div class="dilemma-card__settled" data-dilemma-settled-outputs>
+                <span class="dilemma-card__settled-label">{zh() ? "已结算净产出：" : "Settled net output: "}</span>
+                <span>{card.settled_progress_summary.settled_output_stacks.map((s) => `${resourceText(s.kind)}×${s.amount}`).join(" · ")}</span>
+              </div>
+            </Show>
+            <div class="toolbar dilemma-card__actions">
+              <For each={visibleOptions(card)}>
+                {(opt, idx) => (
+                  <button
+                    type="button"
+                    class={idx() === 0 ? "button button--primary" : "button button--secondary"}
+                    disabled={!opt.allowed}
+                    data-dilemma-option={opt.kind}
+                    data-dilemma-reconcile-only={card.escalation_cause?.priority_class === "prior_outcome_unknown" ? "1" : undefined}
+                    onClick={() => void runSafe(() => dispatchDilemmaOption(props.core, props.agentId, card, opt, gp()))}
+                  >
+                    {opt.label}
+                  </button>
+                )}
+              </For>
+            </div>
+          </article>
+        )}
+      </For>
+      <For each={pausedPolicies()}>
+        {(pol) => (
+          <div class="dilemma-paused-bar" data-paused-standing-policy={pol.policy_id}>
+            <div class="dilemma-paused-bar__info">
+              <span class="badge badge--warn">{zh() ? "策略已暂停" : "paused"}</span>
+              <strong class="dilemma-paused-bar__id">{pol.policy_id}</strong>
+            </div>
+            <div class="dilemma-paused-bar__actions">
+              <button
+                type="button"
+                class="button button--primary"
+                data-resume-standing-policy={pol.policy_id}
+                disabled={["pending", "outcome_unknown"].includes(pol?.last_submitted_request?.disposition?.state)}
+                onClick={() => void runSafe(() => resumePaused(pol))}
+              >
+                {zh() ? "恢复策略" : "Resume policy"}
+              </button>
+              <button
+                type="button"
+                class="button button--secondary"
+                data-revoke-standing-policy={pol.policy_id}
+                onClick={() => void runSafe(async () => checkResult(await requireMethod(props.core, "sendAgencyControl")(props.agentId, { operation: "revoke_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision }, null, { awaitAck: true })))}
+              >
+                {zh() ? "撤销" : "Revoke"}
+              </button>
+            </div>
+          </div>
+        )}
+      </For>
+      <Show when={err() || serverErr()}>
+        <p class="dilemma-console__error" role="status" data-dilemma-error>{err() || serverErr()}</p>
+      </Show>
+      <Show when={folding()}>
+        {(f) => (
+          <div class="dilemma-folding-card stack" data-starter-cognitive-folding>
+            <div class="badge-row" data-foreground-resources>
+              <span class="badge badge--good">{zh() ? `电力 ${f().owner_electricity}` : `Electricity=${f().owner_electricity}`}</span>
+              <For each={f().foreground_materials || []}>
+                {(mat) => (
+                  <span class={mat.is_byproduct ? "badge badge--warn" : "badge"} data-byproduct-material={mat.is_byproduct ? "1" : undefined}>
+                    {`${mat.label}: ${mat.amount}${mat.is_byproduct ? (zh() ? "（副产物）" : " (byproduct)") : ""}`}
+                  </span>
+                )}
+              </For>
+            </div>
+            <div class="dilemma-pipeline-pills" data-four-state-pipeline role="group" aria-label={zh() ? "四态产线管线" : "Pipeline stages"}>
+              <For each={f().pipeline_summary?.stages || []}>
+                {(st) => (
+                  <button
+                    type="button"
+                    class={`dilemma-stage-pill${openStage() === st.stage ? " dilemma-stage-pill--active" : ""}${st.stage === "blocked" && st.count > 0 ? " dilemma-stage-pill--blocked" : ""}`}
+                    aria-pressed={openStage() === st.stage ? "true" : "false"}
+                    data-pipeline-stage={st.stage}
+                    onClick={() => setOpenStage(openStage() === st.stage ? null : st.stage)}
+                  >
+                    <span>{stageText(st.stage)}</span>
+                    <span class="dilemma-stage-pill__count">{st.count}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+            <Show when={(f().pipeline_summary?.stages || []).find((s) => s.stage === openStage())}>
+              {(stage) => (
+                <ul class="dilemma-stage-list" data-pipeline-stage-entries={stage().stage}>
+                  <For each={stage().entries || []}>
+                    {(e) => (
+                      <li class="dilemma-stage-list__item" data-m4-bucket={e.bucket}>
+                        <span class="dilemma-stage-list__summary">{e.summary}</span>
+                        <Show when={e.receipt_id}>
+                          <span class="badge dilemma-stage-list__meta">{zh() ? `回执 ${e.receipt_id}` : `[${e.receipt_id}]`}</span>
+                        </Show>
+                        <Show when={e.blocker_code}>
+                          <span class="badge badge--warn dilemma-stage-list__meta">{zh() ? `阻塞：${blockerText(e.blocker_code)}` : `(${e.blocker_code})`}</span>
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              )}
+            </Show>
+            <details class="diagnostic dilemma-secondary-drawer" data-starter-secondary-drawer open={!f().secondary_drawer_default_collapsed}>
+              <summary class="dilemma-secondary-drawer__summary">
+                <span>{zh() ? "次级治理与预算指标" : "Secondary Governance & Budget Metrics"}</span>
+                <Show when={(f().secondary_metrics || []).some((m) => m.attention_elevation)}>
+                  <span class="badge badge--warn">{zh() ? "含预警项" : "Elevated"}</span>
+                </Show>
+              </summary>
+              <ul class="dilemma-secondary-list">
+                <For each={f().secondary_metrics || []}>
+                  {(m) => (
+                    <li
+                      class={`dilemma-secondary-list__item${m.attention_elevation ? " dilemma-secondary-list__item--elevated" : ""}`}
+                      data-secondary-metric={m.metric_id}
+                      data-attention-elevated={m.attention_elevation ? "1" : "0"}
+                    >
+                      <div class="dilemma-secondary-list__head">
+                        <span>{m.label}</span>
+                        <strong>{`${m.current_value}${m.limit_or_cap != null ? ` / ${m.limit_or_cap}` : ""}`}</strong>
+                      </div>
+                      <Show when={m.elevation_reason}>
+                        <div class="dilemma-secondary-list__reason">{m.elevation_reason}</div>
+                      </Show>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </details>
+          </div>
+        )}
+      </Show>
     </section>
   </Show>;
 }
