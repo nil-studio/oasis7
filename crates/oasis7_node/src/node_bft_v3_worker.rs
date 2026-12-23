@@ -33,7 +33,54 @@ pub(super) struct Worker {
     pub recovery_batches: Arc<Mutex<Vec<NodeCommittedActionBatch>>>,
     pub batches: Arc<(Mutex<Vec<NodeCommittedActionBatch>>, Condvar)>,
 }
+// Test-only observation: never block on the status mutex, emit synchronous
+// logs, or retain candidate data. The most recent 128 stage records are
+// exposed with the existing test-visible status snapshot.
+struct StageProbe {
+    #[cfg(any(test, feature = "test-hooks"))]
+    entry: Option<StageProbeEntry>,
+}
+#[cfg(any(test, feature = "test-hooks"))]
+struct StageProbeEntry {
+    state: Arc<Mutex<crate::node_runtime_core::RuntimeState>>,
+    ordinal: u64,
+    start: Instant,
+}
+impl Drop for StageProbe {
+    fn drop(&mut self) {
+        #[cfg(any(test, feature = "test-hooks"))]
+        if let Some(entry) = &self.entry
+            && let Ok(mut state) = entry.state.try_lock()
+            && let Some(status) = state.bft_v3_status.as_mut()
+        {
+            status.exit_stage(entry.ordinal, entry.start.elapsed().as_millis());
+        }
+    }
+}
 impl Worker {
+    fn stage_probe(&self, stage: &'static str) -> StageProbe {
+        #[cfg(any(test, feature = "test-hooks"))]
+        {
+            let entry = self.state.try_lock().ok().and_then(|mut state| {
+                let ordinal = state.bft_v3_status.as_mut()?.enter_stage(
+                    self.schedule.height(),
+                    self.machine.round(),
+                    stage,
+                );
+                Some(StageProbeEntry {
+                    state: self.state.clone(),
+                    ordinal,
+                    start: Instant::now(),
+                })
+            });
+            StageProbe { entry }
+        }
+        #[cfg(not(any(test, feature = "test-hooks")))]
+        {
+            let _ = stage;
+            StageProbe {}
+        }
+    }
     pub(super) fn run(mut self, stop: mpsc::Receiver<()>) -> Result<(), NodeError> {
         self.publish_recovered_completions()?;
         self.publish_status();
@@ -300,10 +347,12 @@ impl Worker {
             journal.pending_proposal_intent = Some(intent.clone());
             self.advance(journal)?;
         }
+        let stage = self.stage_probe("sign_proposal");
         let (proposal, checkpoint) = self
             .signer()?
             .sign_proposal(self.checkpoint.state.revision, &intent)
             .map_err(|_| error("wire-3 protected proposal signing failed"))?;
+        drop(stage);
         let mut unsigned = proposal.header.clone();
         unsigned.signature_hex.clear();
         if unsigned != intent.header
@@ -402,10 +451,12 @@ impl Worker {
             journal.pending_vote_intent = Some(intent.clone());
             self.advance(journal)?;
         }
+        let stage = self.stage_probe("sign_vote");
         let (vote, checkpoint) = self
             .signer()?
             .sign_vote(self.checkpoint.state.revision, &intent)
             .map_err(|_| error("wire-3 protected vote signing failed"))?;
+        drop(stage);
         if vote.height != intent.height
             || vote.round != intent.round
             || vote.phase != intent.phase
@@ -444,6 +495,7 @@ impl Worker {
             header: certificate.header.clone(),
             execution_commitment: certificate.execution_commitment.clone(),
         };
+        let stage = self.stage_probe("commit_candidate_validate");
         let private = startup::candidate(
             &self.config,
             &self.hook,
@@ -451,6 +503,7 @@ impl Worker {
             &value,
             &self.selected,
         )?;
+        drop(stage);
         if private.actions_cbor.len() > oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 {
             return Err(error("wire-3 committed private bytes rejected"));
         }
@@ -492,6 +545,7 @@ impl Worker {
                 self.advance(journal)?;
             }
         }
+        let stage = self.stage_probe("append_qc");
         let checkpoint = self
             .signer()?
             .append_committed_certificate(
@@ -500,14 +554,18 @@ impl Worker {
                 certificate,
             )
             .map_err(|_| error("wire-3 protected QC append failed"))?;
+        drop(stage);
         self.checkpoint = checkpoint;
         self.selected
             .capacity_exhausted
             .store(self.checkpoint.state.history.len() >= 64, Ordering::Release);
+        let stage = self.stage_probe("apply_world");
         let result = lock_hook(&self.hook)?
             .commit_bft_v3_certificate(token.clone())
             .map_err(|_| error("wire-3 durable actual commit failed"))?;
         startup::validate_result(&token, &result)?;
+        drop(stage);
+        let stage = self.stage_probe("confirm_applied");
         let checkpoint = self
             .signer()?
             .confirm_applied(
@@ -518,6 +576,8 @@ impl Worker {
                 &result.driver_install_digest,
             )
             .map_err(|_| error("wire-3 applied install confirmation failed"))?;
+        drop(stage);
+        let _publication = self.stage_probe("commit_to_status");
         self.checkpoint = checkpoint;
         if self.checkpoint.state.pending_driver_apply.is_some()
             || self
@@ -618,7 +678,15 @@ impl Worker {
     }
     fn publish_status(&self) {
         let mut state = crate::runtime_util::lock_state(&self.state);
+        #[cfg(any(test, feature = "test-hooks"))]
+        let stage_trace = state
+            .bft_v3_status
+            .as_mut()
+            .map(|status| std::mem::take(&mut status.stage_trace))
+            .unwrap_or_default();
         state.bft_v3_status = Some(NodeBftStatusV3 {
+            #[cfg(any(test, feature = "test-hooks"))]
+            stage_trace,
             running: true,
             height: self.schedule.height(),
             round: self.machine.round(),
