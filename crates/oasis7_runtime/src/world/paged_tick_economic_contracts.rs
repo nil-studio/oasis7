@@ -22,8 +22,8 @@ use crate::world::{
     paid_diagnostic,
 };
 use crate::{
-    Action, ActionEnvelope, ActionId, CausedBy, DomainEvent, EconomicContractState, EconomicContractStatus,
-    MaterialLedgerId, RejectReason, WorldError, WorldState, WorldTime,
+    Action, ActionEnvelope, ActionId, CausedBy, DomainEvent, EconomicContractState,
+    EconomicContractStatus, MaterialLedgerId, RejectReason, WorldError, WorldState, WorldTime,
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_formal_protocol::{
@@ -68,12 +68,12 @@ impl<'a> EconomicContractRejection<'a> {
 }
 
 #[derive(Default)]
-struct ContractPatch {
+pub(super) struct ContractPatch {
     open_or_accepted: Option<ReservedValue<EconomicContractState>>,
     terminal: Option<TerminalContract>,
 }
 
-struct TerminalContract {
+pub(super) struct TerminalContract {
     row: ReservedValue<EconomicContractState>,
     evidence: Option<OwnedOrganizationAtomicSettlementDelta>,
     observation_ordinal: Option<usize>,
@@ -159,7 +159,10 @@ impl<'a> ContractRows<'a> {
                     .open_or_accepted
                     .as_ref()
                     .is_some_and(|open| !open.uses_budget(ctx.memory_budget()))
-                || row.value.terminal.as_ref()
+                || row
+                    .value
+                    .terminal
+                    .as_ref()
                     .is_some_and(|terminal| !terminal.row.uses_budget(ctx.memory_budget()))
         }) {
             return Err(invalid());
@@ -175,7 +178,10 @@ impl<'a> ContractRows<'a> {
         self.qualify(ctx)?;
         let patch = self.patch(id, ctx)?;
         if let Some(terminal) = patch.and_then(|patch| patch.terminal.as_ref()) {
-            return Ok(Some(ContractView { terms: &terminal.row, status: terminal.row.status }));
+            return Ok(Some(ContractView {
+                terms: &terminal.row,
+                status: terminal.row.status,
+            }));
         }
         let terms = if let Some(terms) = patch.and_then(|patch| patch.open_or_accepted.as_deref()) {
             Some(terms)
@@ -197,14 +203,18 @@ impl<'a> ContractRows<'a> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<impl Iterator<Item = OrganizationActivityStage<'row>> + use<'row, C>> {
         self.qualify(ctx)?;
-        let terminal = self.patch(id, ctx)?.and_then(|patch| patch.terminal.as_ref());
+        let terminal = self
+            .patch(id, ctx)?
+            .and_then(|patch| patch.terminal.as_ref());
         let contract = terminal.map(|terminal| OrganizationActivityStage::EconomicContract {
             key: id,
             row: &terminal.row,
         });
         Ok(contract.into_iter().chain(
-            terminal.and_then(|terminal| terminal.evidence.as_ref())
-                .into_iter().flat_map(|evidence| evidence.change().stages()),
+            terminal
+                .and_then(|terminal| terminal.evidence.as_ref())
+                .into_iter()
+                .flat_map(|evidence| evidence.change().stages()),
         ))
     }
 
@@ -283,7 +293,7 @@ struct ContractStage<'a, 'base> {
     stocks: &'a BTreeMap<String, CommandAgentResourceUpdate>,
 }
 
-struct ContractSource<'a, 'base, 'c, 'tx, C> {
+pub(super) struct ContractSource<'a, 'base, 'c, 'tx, C> {
     contracts: &'a ContractRows<'base>,
     policy: &'a crate::GameplayPolicyState,
     permissions: &'a super::data_permissions::PermissionRows<'base>,
@@ -330,15 +340,23 @@ impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_,
         for (key, row) in retained {
             self.work(1, creator.len())?;
             if row.creator_agent_id == creator
-                && matches!(row.status, EconomicContractStatus::Open | EconomicContractStatus::Accepted)
-                && self.contracts.patch(key, self.ctx)?.is_none_or(|patch| patch.terminal.is_none())
+                && matches!(
+                    row.status,
+                    EconomicContractStatus::Open | EconomicContractStatus::Accepted
+                )
+                && self
+                    .contracts
+                    .patch(key, self.ctx)?
+                    .is_none_or(|patch| patch.terminal.is_none())
             {
                 count = count.checked_add(1).ok_or_else(invalid)?;
             }
         }
         for key in self.contracts.patches.keys() {
             self.work(1, creator.len())?;
-            if let Some(row) = self.contracts.patch(key, self.ctx)?
+            if let Some(row) = self
+                .contracts
+                .patch(key, self.ctx)?
                 .filter(|patch| patch.terminal.is_none())
                 .and_then(|patch| patch.open_or_accepted.as_ref())
                 && row.creator_agent_id == creator
@@ -352,9 +370,7 @@ impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_,
         Ok(count)
     }
     fn quota(&self) -> usize {
-        usize::from(
-            self.policy.max_open_contracts_per_agent,
-        )
+        usize::from(self.policy.max_open_contracts_per_agent)
     }
     fn pair_last(&mut self, creator: &str, counterparty: &str) -> Result<Option<WorldTime>> {
         let (key, fee) = pair_key(creator, counterparty, self.ctx)?;
@@ -632,7 +648,9 @@ where
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
         self.require_original_contract_front(front)?;
-        let Some((event, writes)) = self.prepare_contract_admission(&front.original, maximum, admit)? else {
+        let Some((event, writes)) =
+            self.prepare_contract_admission(&front.original, maximum, admit)?
+        else {
             return Ok(None);
         };
         if let Some(writes) = writes {
@@ -670,21 +688,32 @@ where
                     (event, Some((input.id, input.creator, patch)))
                 }
                 Some(Decision::Accept { id, accepter }) => {
-                    let terms = self.contracts.current(id, read.ctx)?.ok_or_else(invalid)?.terms;
+                    let terms = self
+                        .contracts
+                        .current(id, read.ctx)?
+                        .ok_or_else(invalid)?
+                        .terms;
                     let mut bytes = size_of::<EconomicContractState>();
                     for field in [
                         &terms.contract_id,
                         &terms.creator_agent_id,
                         &terms.counterparty_agent_id,
                         &terms.description,
-                    ].into_iter().chain(terms.settlement_notes.iter()) {
-                        read.ctx.charge_work(1, (field.len() as u64).saturating_mul(2))?;
+                    ]
+                    .into_iter()
+                    .chain(terms.settlement_notes.iter())
+                    {
+                        read.ctx
+                            .charge_work(1, (field.len() as u64).saturating_mul(2))?;
                         bytes = bytes.checked_add(field.len()).ok_or_else(invalid)?;
                     }
                     if bytes > maximum {
                         return Err(invalid());
                     }
-                    let fee = read.ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+                    let fee = read
+                        .ctx
+                        .memory_budget()
+                        .reserve(bytes, MemoryClass::Ordinary)?;
                     let mut accepted = terms.clone();
                     accepted.status = EconomicContractStatus::Accepted;
                     accepted.accepted_at = Some(now);
@@ -707,10 +736,9 @@ where
                         )),
                     )
                 }
-                Some(Decision::Reject(reason)) => (
-                    reject_event(envelope.id, reason, maximum, read.ctx)?,
-                    None,
-                ),
+                Some(Decision::Reject(reason)) => {
+                    (reject_event(envelope.id, reason, maximum, read.ctx)?, None)
+                }
                 _ => return Err(invalid()),
             };
             let writes = writes
@@ -785,7 +813,9 @@ where
                 stage,
                 ctx,
             };
-            let Some(DetachedSettlement { event, writes }) = prepare_native_settlement(envelope, now, maximum, &mut read)? else {
+            let Some(DetachedSettlement { event, writes }) =
+                prepare_native_settlement(envelope, now, maximum, &mut read)?
+            else {
                 return Ok(None);
             };
             let prepared = writes
@@ -805,9 +835,15 @@ where
         })
     }
 
-    fn install_contract_settlement(&mut self, writes: PreparedAtomicWrites, detached_treasury: bool) {
+    fn install_contract_settlement(
+        &mut self,
+        writes: PreparedAtomicWrites,
+        detached_treasury: bool,
+    ) {
         writes.contract.apply(&mut self.contracts);
-        writes.economy.apply(&mut self.contracts.economy, detached_treasury);
+        writes
+            .economy
+            .apply(&mut self.contracts.economy, detached_treasury);
         for actor in writes.actors.into_iter().flatten() {
             actor.apply(&mut self.agents);
         }
@@ -837,13 +873,24 @@ where
         }
         self.contribute(|ctx| {
             ctx.charge_work(2, 0)?;
-            if self.contracts.treasury_updates().iter().any(Option::is_some) {
-                return Err(PagedActionError::Invalid("unordered detached contract treasury"));
+            if self
+                .contracts
+                .treasury_updates()
+                .iter()
+                .any(Option::is_some)
+            {
+                return Err(PagedActionError::Invalid(
+                    "unordered detached contract treasury",
+                ));
             }
             Ok(())
         })?;
         self.ensure_tick_journal_stage()?;
-        let stage = self.commands.stage.as_ref().expect("admitted economic contract Stage");
+        let stage = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted economic contract Stage");
         let fields = stage.indexed_state_root_fields(self.control)?;
         let stock_guard = self.control.with_io(|tx, _, _, ctx| {
             tx.contribute(|tx| {
@@ -870,9 +917,15 @@ where
         else {
             return Ok(None);
         };
-        let treasury = writes.as_ref().map(|writes| {
-            stage.prepare_indexed_contract_treasury(self.control, writes.economy.treasury_update())
-        }).transpose()?;
+        let treasury = writes
+            .as_ref()
+            .map(|writes| {
+                stage.prepare_indexed_contract_treasury(
+                    self.control,
+                    writes.economy.treasury_update(),
+                )
+            })
+            .transpose()?;
         if let Some(treasury) = &treasury {
             treasury.qualify(stage, self.control)?;
         }
@@ -882,7 +935,12 @@ where
         let published =
             self.append_contract_result(front, event, writes.is_some(), stocks, maximum)?;
         if let Some(treasury) = treasury {
-            treasury.install(self.commands.stage.as_mut().expect("published economic contract Stage"));
+            treasury.install(
+                self.commands
+                    .stage
+                    .as_mut()
+                    .expect("published economic contract Stage"),
+            );
         }
         if let Some(writes) = writes {
             self.install_contract_settlement(writes, false);
@@ -902,7 +960,12 @@ where
             self.publish_action_outcome(front, accepted, maximum)?;
         }
         self.ensure_tick_journal_stage()?;
-        let index = self.commands.stage.as_ref().expect("admitted economic contract Stage").private_event_count();
+        let index = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted economic contract Stage")
+            .private_event_count();
         if !writes {
             if stocks.is_some() {
                 return self.contribute(|_| Err(invalid()));
@@ -923,12 +986,22 @@ where
             return Ok(PublishedActionResult { id, index });
         }
 
-        let stage = self.commands.stage.as_mut().expect("admitted economic contract Stage");
+        let stage = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted economic contract Stage");
         let cause = CausedBy::Action(front.original.id);
-        let meta = TickEventMeta { caused_by: Some(&cause), ..stage.module_event_metadata() };
+        let meta = TickEventMeta {
+            caused_by: Some(&cause),
+            ..stage.module_event_metadata()
+        };
         let control = self.control;
         let event = control.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| ctx.wrap_tick_domain_event(meta, body, maximum).map_err(PagedActionError::from))
+            tx.contribute(|_| {
+                ctx.wrap_tick_domain_event(meta, body, maximum)
+                    .map_err(PagedActionError::from)
+            })
         })?;
         let agents = &mut self.agents;
         let id = stage.append_indexed_economic_contract_using(
@@ -976,198 +1049,9 @@ where
     }
 }
 
-fn prepare_native_settlement<'row, C: FnMut() -> bool>(
-    envelope: &'row ActionEnvelope,
-    now: WorldTime,
-    maximum: usize,
-    read: &mut ContractSource<'row, '_, '_, '_, C>,
-) -> Result<Option<DetachedSettlement<'row>>> {
-    read.contracts.qualify(read.ctx)?;
-    if !matches!(&envelope.action, Action::SettleEconomicContract { .. }) {
-        return Ok(None);
-    }
-    let input = match admission::decide(&envelope.action, now, read)? {
-        Some(Decision::Settle(input)) => input,
-        Some(Decision::Reject(reason)) => {
-            return Ok(Some(DetachedSettlement {
-                event: reject_event(envelope.id, reason, maximum, read.ctx)?,
-                writes: None,
-            }));
-        }
-        _ => return Err(invalid()),
-    };
-    let binding = world_binding(read.actors.projection_base(), read.ctx)?;
-    let binding = binding.as_deref().map(String::as_str);
-    let event = settlement_body(input, binding, maximum, read.ctx)?;
-    let writes = match economic_contract_settlement::prepare_settlement(input, now, read) {
-        Ok(writes) => writes,
-        Err(error) => return Err(settlement_error(error, maximum, read.ctx)?),
-    };
-    Ok(Some(DetachedSettlement { event, writes: Some(writes) }))
-}
-
-struct PreparedAtomicWrites {
-    contract: PreparedContract,
-    economy: PreparedEconomy,
-    actors: [Option<PreparedBuildActor>; 2],
-    stage_stocks: Option<PreparedNativeActorStocks>,
-    materials: PreparedBuildMaterials,
-}
-
-fn prepare_atomic_writes<C: FnMut() -> bool>(
-    read: &mut ContractSource<'_, '_, '_, '_, C>,
-    materials: &super::materials::MaterialRows<'_>,
-    event: &crate::DomainEvent,
-    (writes, organization): (&SettlementWrites<'_>, ContractOrganizationSource<'_>),
-    now: WorldTime,
-    maximum: usize,
-) -> Result<PreparedAtomicWrites> {
-    let crate::DomainEvent::EconomicContractSettled {
-        contract_id, operator_agent_id, world_binding, success, transfer_amount, tax_amount, notes, ..
-    } = event else {
-        return Err(invalid());
-    };
-    let row = read.contracts.current(contract_id, read.ctx)?.ok_or_else(invalid)?;
-    let terms = row.terms;
-    let mut bytes = size_of::<EconomicContractState>();
-    for text in [&terms.contract_id, &terms.creator_agent_id, &terms.counterparty_agent_id, &terms.description, notes] {
-        read.ctx.charge_work(1, text.len() as u64)?;
-        bytes = bytes.checked_add(text.len()).ok_or_else(invalid)?;
-    }
-    if bytes > maximum {
-        return Err(invalid());
-    }
-    let fee = read.ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
-    let settled = fee.retain(EconomicContractState {
-        contract_id: terms.contract_id.clone(),
-        creator_agent_id: terms.creator_agent_id.clone(),
-        counterparty_agent_id: terms.counterparty_agent_id.clone(),
-        fulfillment_kind: terms.fulfillment_kind,
-        settlement_kind: terms.settlement_kind,
-        settlement_amount: terms.settlement_amount,
-        reputation_stake: terms.reputation_stake,
-        expires_at: terms.expires_at,
-        description: terms.description.clone(),
-        status: EconomicContractStatus::Settled,
-        accepted_at: terms.accepted_at,
-        settled_at: Some(now),
-        settlement_success: Some(*success),
-        transfer_amount: *transfer_amount,
-        tax_amount: *tax_amount,
-        settlement_notes: Some(notes.clone()),
-    });
-    let economy = read.contracts.economy.prepare(writes, read.ctx)?;
-    let mut actors = [None, None];
-    let mut stage_stocks = [None, None];
-    for (index, (party, slot)) in [&writes.creator, &writes.counterparty].into_iter().zip(&mut actors).enumerate() {
-        if index == 1 && party.id == writes.creator.id {
-            continue;
-        }
-        if let (Some(_), Some(amount)) = (&read.stage, party.balance) {
-            let current = read.stage_stock(party.id)?;
-            let actor = read.actors.read(party.id, read.ctx)?.ok_or_else(invalid)?;
-            let other_kind = match writes.kind {
-                ResourceKind::Electricity => ResourceKind::Data,
-                ResourceKind::Data => ResourceKind::Electricity,
-            };
-            let (stock, other_edit) = if let Some(current) = current {
-                (&current.resources, None)
-            } else {
-                let stock = read
-                    .actors
-                    .resources(party.id, read.ctx)?
-                    .ok_or_else(invalid)?;
-                let other_edit = read
-                    .actors
-                    .actor_stock_override(party.id, other_kind, read.ctx)?
-                    .map(|value| (other_kind, value));
-                (stock, other_edit)
-            };
-            read.ctx.charge_work(4, size_of::<u64>() as u64)?;
-            stage_stocks[index] = Some(NativeActorStock {
-                id: party.id,
-                stock,
-                kind: writes.kind,
-                amount,
-                other_edit,
-                last_active: if party.id == operator_agent_id {
-                    now
-                } else {
-                    actor.last_active_with_stock(current.map(|stock| stock.last_active))
-                },
-            });
-        }
-        *slot = Some(read.actors.prepare_actor_stock(
-            party.id,
-            party.balance.map(|balance| (writes.kind, balance)),
-            (party.id == operator_agent_id).then_some(now),
-            read.ctx,
-        )?);
-    }
-    let stage_stocks = read
-        .stage
-        .take()
-        .filter(|_| stage_stocks.iter().any(Option::is_some))
-        .map(|source| {
-            source.stage.prepare_native_actor_stocks(
-                ContractActorStockSource {
-                    action_id: source.action_id,
-                    contract_id,
-                    guard: source.stock_guard,
-                },
-                stage_stocks,
-                maximum,
-                read.ctx,
-            )
-        })
-        .transpose()?;
-    let materials = materials.prepare_ledger_writes(
-        &MaterialLedgerId::World,
-        std::iter::empty,
-        false,
-        maximum,
-        read.ctx,
-    )?;
-    let organization_position = match &organization {
-        ContractOrganizationSource::Current(rows, _) => rows.input_position(),
-        ContractOrganizationSource::Detached(_) => 0,
-    };
-    let (evidence, prior_organization_edits) = read.observe_settlement(
-        organization,
-        &settled,
-        now,
-        world_binding.as_deref(),
-        maximum,
-    )?;
-    let observation_ordinal = if evidence.is_some() {
-        let ordinal = read.contracts.observation_count;
-        ordinal.checked_add(1).ok_or_else(invalid)?;
-        Some(ordinal)
-    } else {
-        None
-    };
-    let contract = read.contracts.prepare(
-        contract_id,
-        ContractPatch {
-            open_or_accepted: None,
-            terminal: Some(TerminalContract {
-                row: settled,
-                evidence,
-                observation_ordinal,
-                organization_position,
-                prior_organization_edits,
-            }),
-        },
-        read.ctx,
-    )?;
-    Ok(PreparedAtomicWrites {
-        contract,
-        economy,
-        actors,
-        stage_stocks,
-        materials,
-    })
-}
+#[path = "paged_tick_economic_contract_settlement.rs"]
+mod atomic_settlement;
+use atomic_settlement::{PreparedAtomicWrites, prepare_atomic_writes, prepare_native_settlement};
 
 #[cfg(test)]
 #[path = "paged_tick_economic_contract_tests.rs"]

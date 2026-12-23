@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn destroy_module_artifact_removes_owner_and_artifact_bytes() {
     let mut world = World::new();
@@ -42,14 +44,18 @@ fn destroy_module_artifact_removes_owner_and_artifact_bytes() {
     assert_eq!(destroyed_hash, wasm_hash);
     assert_eq!(fee_kind, ResourceKind::Electricity);
     assert!(fee_amount > 0);
-    assert!(!world
-        .state()
-        .module_artifact_owners
-        .contains_key(&wasm_hash));
-    assert!(!world
-        .state()
-        .module_artifact_listings
-        .contains_key(&wasm_hash));
+    assert!(
+        !world
+            .state()
+            .module_artifact_owners
+            .contains_key(&wasm_hash)
+    );
+    assert!(
+        !world
+            .state()
+            .module_artifact_listings
+            .contains_key(&wasm_hash)
+    );
     assert!(world.load_module(&wasm_hash).is_err());
     let after_electricity = world
         .agent_resource_balance("owner-1", ResourceKind::Electricity)
@@ -150,10 +156,12 @@ fn module_artifact_bid_auto_matches_on_listing() {
         world.state().module_artifact_owners.get(&wasm_hash),
         Some(&"buyer-1".to_string())
     );
-    assert!(!world
-        .state()
-        .module_artifact_listings
-        .contains_key(&wasm_hash));
+    assert!(
+        !world
+            .state()
+            .module_artifact_listings
+            .contains_key(&wasm_hash)
+    );
     assert!(!world.state().module_artifact_bids.contains_key(&wasm_hash));
 }
 

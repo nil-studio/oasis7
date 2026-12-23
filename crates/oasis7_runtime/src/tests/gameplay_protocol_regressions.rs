@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn economic_contract_settlement_overflow_keeps_state_atomic() {
     let mut world = World::new();

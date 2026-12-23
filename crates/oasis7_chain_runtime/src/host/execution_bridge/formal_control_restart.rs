@@ -17,7 +17,7 @@ pub(crate) struct PinnedControl<'a> {
 /// Recover a receipt at its original position only after authenticating the
 /// entire suffix up to the externally specified terminal. This returns neither
 /// a World nor a resumable writer. Disclosure requires separate authorization.
-// dark: #10349. Control commits and online recovery remain disabled.
+// dark: #10349. Generic online recovery remains disabled.
 #[allow(dead_code)]
 pub(crate) fn receipt(
     root: &Path,
@@ -176,12 +176,34 @@ pub(super) fn execution_result(
     record: &CanonicalRecordV1,
     journal: &Journal,
 ) -> Result<(ExecutionBridgeRecord, Vec<u8>), String> {
+    result_for_roots(
+        before,
+        original,
+        &record.before_state_root,
+        &record.after_state_root,
+        record
+            .artifact_roots
+            .get(&ArtifactRole::Journal)
+            .ok_or("control journal absent")?
+            .clone(),
+        journal,
+    )
+}
+
+pub(super) fn result_for_roots(
+    before: &World,
+    original: &NodeLocalExecutionContinuation,
+    before_root: &str,
+    after_root: &str,
+    journal_root: String,
+    journal: &Journal,
+) -> Result<(ExecutionBridgeRecord, Vec<u8>), String> {
     let ctx = &original.context;
     let effect = to_cbor(
         build_execution_external_effect_materialization_with_pre_step_root(
             before,
             ctx,
-            Some(&record.before_state_root),
+            Some(before_root),
         )?,
     )?;
     let execution_hash = blake3_hex(&to_cbor(ExecutionHashPayload {
@@ -191,7 +213,7 @@ pub(super) fn execution_result(
             .predecessor_execution_block_hash
             .as_deref()
             .ok_or("control execution predecessor absent")?,
-        execution_state_root: &record.after_state_root,
+        execution_state_root: after_root,
         journal_len: journal.len(),
     })?);
     let result = ExecutionBridgeRecord::new_v3(
@@ -202,14 +224,10 @@ pub(super) fn execution_result(
         ctx.proposer_id.clone(),
         ctx.action_root.clone(),
         execution_hash,
-        record.after_state_root.clone(),
+        after_root.to_owned(),
         journal.len(),
-        record.after_state_root.clone(),
-        record
-            .artifact_roots
-            .get(&ArtifactRole::Journal)
-            .ok_or("control journal absent")?
-            .clone(),
+        after_root.to_owned(),
+        journal_root,
         Some(blake3_hex(&effect)),
         None,
         ctx.committed_at_unix_ms,
@@ -217,7 +235,7 @@ pub(super) fn execution_result(
     Ok((result, effect))
 }
 
-fn read_genesis(
+pub(in super::super) fn read_genesis(
     root: &Path,
     release: &ReleaseSecurityPolicy,
     origin: &VerifiedFormalReadAnchorV1,

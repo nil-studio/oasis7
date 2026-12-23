@@ -180,3 +180,98 @@ fn restart_rejects_mixed_cuts_replaced_originals_and_a_false_terminal() {
         Some("production terminal state or original debit mismatch")
     );
 }
+
+#[test]
+fn reserve_the_entire_production_window_before_a_signed_start() {
+    use crate::service_admission::participant_handover::transaction::settlement::check_next;
+    use oasis7_world_state::service_admission::participant_control::transaction::MAX_OPERATIONS;
+    let (mut world, proof) = fixture::ready();
+    let (_, published) = ControlPublisher::for_test(&mut world)
+        .commit_production(&proof)
+        .unwrap();
+    let id = published.unwrap().position.action_id;
+    let due = world.state.pending_recipe_jobs[&id].ready_at;
+    let ticks = due - world.state.time;
+    let last = MAX_OPERATIONS as u64 - ticks;
+    let snapshot = snapshot_cbor(&world.snapshot()).unwrap();
+    let log = journal_cbor(world.journal()).unwrap();
+    for position in [last + 1, u64::MAX] {
+        assert_participant_commit_err(
+            &check_next(&mut world, id, position, true, true),
+            "insufficient positions to reach settlement",
+        );
+    }
+    check_next(&mut world, id, last, true, true).unwrap();
+    check_next(&mut world, id, last + 1, false, false).unwrap();
+    assert_eq!(snapshot_cbor(&world.snapshot()).unwrap(), snapshot);
+    assert_eq!(journal_cbor(world.journal()).unwrap(), log);
+    for n in 1..=ticks {
+        let before = world.state.time;
+        check_next(&mut world, id, last + n, false, true).unwrap();
+        assert_eq!(world.state.time, before + 1);
+    }
+    assert_eq!(world.state.time, due);
+    assert_eq!(
+        world.state.material_ledgers[&MaterialLedgerId::site("output")]["iron_ingot"],
+        3
+    );
+    assert_participant_commit_err(
+        &check_next(&mut world, id, last + ticks, false, true),
+        "already settled",
+    );
+}
+
+#[test]
+fn original_grant_receipt_survives_production_and_empty_settlement_frames() {
+    use crate::service_admission::participant_handover::transaction::frozen::{
+        control_receipt, encode, encode_production,
+    };
+    let (origin, intent, fence) = fixture::prepared();
+    let grant = signed(OWNER_GRANT, &intent, OWNER);
+    let handover = approved(&takeover(&intent, B, "B", 0), B);
+    let (authorized, proof) = fixture::authorize(origin.clone(), intent, fence);
+    // Only the Node frame codec needs a head here. The Host test checks
+    // real successor linkage, both decision signatures and disk recovery.
+    let (_, _, anchor, _) = crate::formal_read_fixtures::actual_world_initial_fixture();
+    let head = anchor.head();
+    let (grant_id, grant_bytes) = encode(head, &grant).unwrap();
+    let (accept_id, accept_bytes) = encode(head, &handover).unwrap();
+    let (start_id, start_bytes) = encode_production(head, &proof).unwrap();
+    let controls = [
+        (grant_id, "relay", grant_bytes.as_slice()),
+        (accept_id, "relay", accept_bytes.as_slice()),
+    ];
+    let production = [(start_id, "relay", start_bytes.as_slice())];
+    let mut started = authorized.clone();
+    let id = ControlPublisher::for_test(&mut started)
+        .commit_production(&proof)
+        .unwrap()
+        .1
+        .unwrap()
+        .position
+        .action_id;
+    let mut settled = started.clone();
+    finish(&mut settled, id);
+    let mut results = Vec::new();
+    for (before, frames, after) in [
+        (&origin, controls.as_slice(), &authorized),
+        (&authorized, production.as_slice(), &started),
+        (&started, &[][..], &settled),
+    ] {
+        if let Some(receipt) =
+            control_receipt(before, head, frames, after, &root(after), &grant).unwrap()
+        {
+            results.push(receipt);
+        }
+    }
+    let original =
+        DetachedControlJournal::recover(&origin, authorized.journal(), &root(&authorized)).unwrap();
+    let (i, outcome) = original.original_in_segment(&grant).unwrap();
+    assert_eq!(results, vec![(original.positions()[i].clone(), outcome)]);
+    assert_eq!(outcome.generation, 0);
+    assert_eq!(outcome.cumulative_batches, 0);
+    assert_participant_commit_err(
+        &control_receipt(&origin, head, &controls, &settled, &root(&settled), &grant),
+        "production events represented as controls",
+    );
+}

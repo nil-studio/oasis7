@@ -21,6 +21,9 @@ pub(crate) mod restart;
 #[path = "formal_writer_control_input.rs"]
 mod input;
 
+#[path = "formal_control_session.rs"]
+pub(in super::super) mod session;
+
 #[cfg(test)]
 #[path = "formal_writer_control_tests.rs"]
 mod tests;
@@ -272,7 +275,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
     /// Rehearse grant, handover and revocation on this writer's own World.
     /// This never freezes a decision, reserves a position or creates a file.
     /// Actual publication still requires authenticated consensus input.
-    // dark: #10349. The current live executor refuses all control writes.
+    // dark: #10349. The default executor refuses participant controls.
     #[allow(dead_code)]
     pub(crate) fn preview_control_commands(
         &mut self,
@@ -349,6 +352,9 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             .qualified_digest
             .as_deref()
             .ok_or("participant publication unavailable")?;
+        if let Some(session) = &self.participant_boundary {
+            return session::receipt(self, session, before, origin, command, digest);
+        }
         let verified = recover(&self.root, before, origin, self.anchor.head())?;
         verified.receipt(command, digest)
     }

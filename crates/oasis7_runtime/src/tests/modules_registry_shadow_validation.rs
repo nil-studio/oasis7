@@ -1,3 +1,5 @@
+use super::*;
+
 const VALID_COMMAND_SCHEMA_HASH: &str =
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

@@ -41,6 +41,11 @@ pub(in crate::world) trait PaidControlBacking {
         depth: usize,
     ) -> Result<(), ControlPageError>;
     fn reserve_ordinary(&mut self, bytes: usize) -> Result<MemoryReservation, ControlPageError>;
+    #[cfg(any(test, feature = "test-support"))]
+    fn charge_and_reserve(&mut self, bytes: usize) -> Result<MemoryReservation, ControlPageError> {
+        self.charge_work(1, bytes as u64)?;
+        self.reserve_ordinary(bytes)
+    }
     fn restrict_cbor_structure(
         &mut self,
         local: CanonicalCborWorkV1,
@@ -289,8 +294,13 @@ impl<'a, B: PaidControlBacking> PaidRuleBudgetScope<'a, B> {
         if stop.load(Ordering::Acquire) {
             return Err(PortError::Cancelled.into());
         }
-        self.ctx.charge_work(1, bytes as u64)?;
-        let reservation = self.ctx.reserve_ordinary(bytes)?;
+        #[cfg(any(test, feature = "test-support"))]
+        let reservation = self.ctx.charge_and_reserve(bytes)?;
+        #[cfg(not(any(test, feature = "test-support")))]
+        let reservation = {
+            self.ctx.charge_work(1, bytes as u64)?;
+            self.ctx.reserve_ordinary(bytes)?
+        };
         if stop.load(Ordering::Acquire) {
             return Err(PortError::Cancelled.into());
         }

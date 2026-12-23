@@ -115,22 +115,22 @@ validate_web_dist_source() {
     echo "      or pass a dist directory built from crates/oasis7_viewer." >&2
     exit 1
   fi
-  if [[ "$CANONICAL_WEB_ONLY" == 1 ]]; then
+  local alias suffix
+  for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+    for suffix in "" .gz .br; do
+      if [[ -e "$web_dist/$alias$suffix" || -L "$web_dist/$alias$suffix" ]]; then
+        echo "error: canonical-only web dist contains retired alias: $alias$suffix" >&2
+        exit 1
+      fi
+    done
+  done
+  if [[ "$DRY_RUN" != 1 ]]; then
     local required
     for required in viewer.html viewer.js viewer_first_agent_claim_evidence.html viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css favicon.ico pixel-world-bridge/pixel_world_bridge.js browser-game-client/oasis7_browser_game_client.js browser-game-client/oasis7_browser_game_client_bg.wasm; do
       [[ -f "$web_dist/$required" ]] || {
         echo "error: canonical-only web dist missing: $required" >&2
         exit 1
       }
-    done
-    local alias suffix
-    for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
-      for suffix in "" .gz .br; do
-        if [[ -e "$web_dist/$alias$suffix" || -L "$web_dist/$alias$suffix" ]]; then
-          echo "error: canonical-only web dist contains retired alias: $alias$suffix" >&2
-          exit 1
-        fi
-      done
     done
   fi
 }
@@ -440,11 +440,8 @@ if [[ "$NATIVE_ONLY" == 1 ]]; then
   exit 0
 fi
 
-# 2) Prepare Viewer web dist. Current default continues to publish compat.
-copy_viewer_mode=()
-if [[ "$CANONICAL_WEB_ONLY" == 1 ]]; then
-  copy_viewer_mode=(--canonical-only)
-fi
+# 2) Prepare canonical Viewer web dist (legacy software_safe aliases retired).
+copy_viewer_mode=(--canonical-only)
 if [[ -n "$WEB_DIST_SOURCE" ]]; then
   run rm -rf "$BUNDLE_WEB_DIR"
   run mkdir -p "$BUNDLE_WEB_DIR"
@@ -715,9 +712,7 @@ if [[ "$DRY_RUN" != "1" ]]; then
   if [[ -n "$OPS_OUT_DIR" ]]; then
     validation_args+=(--ops-bundle-dir "$OPS_OUT_DIR")
   fi
-  if [[ "$CANONICAL_WEB_ONLY" == 1 ]]; then
-    validation_args+=(--canonical-only)
-  fi
+  validation_args+=(--canonical-only)
   "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" "${validation_args[@]}"
 fi
 

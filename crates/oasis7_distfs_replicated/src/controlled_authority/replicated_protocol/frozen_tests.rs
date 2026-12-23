@@ -37,7 +37,7 @@ fn completed_frozen_slot_binds_candidate_and_survives_publication_and_reopen() {
     assert_eq!(retry, certificate);
     let mut competing = body.clone();
     competing.request = request("competitor");
-    assert!(c.freeze_input(competing).is_err());
+    assert_replicated_frozen_err(&c.freeze_input(competing), "c.freeze_input(competing)");
     let mut candidate = record();
     candidate.before_state_root = input.after_state_root.clone();
     let evidence = qualified(
@@ -51,7 +51,10 @@ fn completed_frozen_slot_binds_candidate_and_survives_publication_and_reopen() {
     assert_eq!(evidence.proposal.body.schema_version, 2);
     let mut removed = evidence.clone();
     removed.frozen_certificate = None;
-    assert!(verify_evidence(&removed, &trust(), &parent).is_err());
+    assert_replicated_frozen_err(
+        &verify_evidence(&removed, &trust(), &parent),
+        "verify_evidence(&removed, &trust(), &parent)",
+    );
     let head = verify_evidence(&evidence, &trust(), &parent).unwrap();
     let FrozenOutcome::Complete(archived_retry) = c.freeze_input(body.clone()).unwrap() else {
         panic!("archived frozen retry changed");
@@ -99,7 +102,7 @@ fn partial_freeze_cannot_execute_or_accept_an_unbound_candidate() {
     proposal.body.schema_version = 2;
     proposal.body.frozen_input_digest = Some(signed.verify(&trust()).unwrap());
     proposal = crypto::sign_proposal(proposal.body, &super::tests::key(1)).unwrap();
-    assert!(p.prepare(&proposal).is_err());
+    assert_replicated_frozen_err(&p.prepare(&proposal), "p.prepare(&proposal)");
     let replica_receipt = r.freeze_input(&signed).unwrap();
     let certificate = FrozenCertificate {
         primary_receipt: p.freeze_input(&signed).unwrap(),
@@ -110,10 +113,26 @@ fn partial_freeze_cannot_execute_or_accept_an_unbound_candidate() {
     r.complete_frozen(&certificate).unwrap();
     // Frozen action bytes differ from the candidate's input; dual acknowledgements
     // cannot authorize replacing the original action or predecessor.
-    assert!(p.prepare(&proposal).is_err());
-    assert!(r.prepare(&proposal).is_err());
+    assert_replicated_frozen_err(&p.prepare(&proposal), "p.prepare(&proposal)");
+    assert_replicated_frozen_err(&r.prepare(&proposal), "r.prepare(&proposal)");
     assert_eq!(p.head(), head);
     assert_eq!(r.head(), head);
     drop((p, r));
     std::fs::remove_dir_all(directory).unwrap();
+}
+
+fn assert_replicated_frozen_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn module_call_pure_policy_hook_allows_effect_queueing() {
     let mut world = World::new();

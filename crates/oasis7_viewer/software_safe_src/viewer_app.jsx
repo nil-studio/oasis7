@@ -143,7 +143,6 @@ function localeCode(locale) {
 function buildViewerEntryUrls(locale) {
   const softwareSafeUrl = new URL(window.location.href);
   softwareSafeUrl.searchParams.set("locale", localeCode(locale));
-  softwareSafeUrl.searchParams.delete("language");
   return {
     softwareSafeUrl: softwareSafeUrl.toString(),
   };

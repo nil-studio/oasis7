@@ -65,7 +65,7 @@ def dispatch_plan(inputs):
     if profile == "custom":
         custom = [name for name in ALL if inputs["include_" + name] is True]
     selected = selection(profile, custom)
-    if inputs["canonical_only_web"] and "web" not in selected:
+    if inputs.get("canonical_only_web") and "web" not in selected:
         raise ValueError("canonical_only_web requires Web")
     optimization = inputs.get("native_optimization", "speed")
     if optimization not in OPTIMIZATIONS:
@@ -73,11 +73,11 @@ def dispatch_plan(inputs):
     programs = [name for name in PACKAGES if name in selected]
     if optimization == "size" and not programs:
         raise ValueError("size optimization requires a native program")
-    preview = optimization == "speed" and set(PRESETS["ecs"]).issubset(selected) and not inputs["canonical_only_web"]
+    preview = optimization == "speed" and set(PRESETS["ecs"]).issubset(selected)
     if inputs["publish_preview"] and inputs.get("rollback_preview") and not inputs.get("retained_release"):
         raise ValueError("Preview rollback requires a retained release")
     if inputs["publish_preview"] and not preview:
-        raise ValueError("Preview requires speed optimization, all four ECS programs, Web, Skills and non-canonical-only delivery")
+        raise ValueError("Preview requires speed optimization, all four ECS programs, Web and Skills")
     standard = tuple(programs) == CORE and profile != "ecs-hosted" and optimization == "speed"
     return dict(components=",".join(selected), standard_programs=standard, native=bool(programs),
                 web="web" in selected, smoke=set(CORE).issubset(selected), preview=preview)
@@ -203,14 +203,13 @@ def main():
         for path in args.web.rglob("*"):
             if path.is_symlink() or not (path.is_file() or path.is_dir()):
                 raise ValueError("unsupported Web payload file")
-        if args.canonical_only:
-            # Validate the extracted delivery inventory before adding ECS-owned skills.
-            # The shared contract checks source fingerprint, required assets, retired
-            # routes, symlinks and exact manifest membership, including compressed files.
-            subprocess.check_call([
-                "bash", "-c", 'set -euo pipefail; source "$1/scripts/viewer-web-dist-contract.sh"; viewer_web_dist_check_freshness "$1" "$2" --canonical-only',
-                "ecs-web-contract", str(ROOT), str(args.web.resolve()),
-            ], cwd=ROOT)
+        # Validate the extracted canonical delivery inventory before adding ECS-owned skills.
+        # The shared contract checks source fingerprint, required assets, retired
+        # routes, symlinks and exact manifest membership, including compressed files.
+        subprocess.check_call([
+            "bash", "-c", 'set -euo pipefail; source "$1/scripts/viewer-web-dist-contract.sh"; viewer_web_dist_check_freshness "$1" "$2" --canonical-only',
+            "ecs-web-contract", str(ROOT), str(args.web.resolve()),
+        ], cwd=ROOT)
         shutil.copytree(args.web, args.out / "web-dist")
     if "skills" in selected:
         (args.out / "web-dist").mkdir(exist_ok=True)

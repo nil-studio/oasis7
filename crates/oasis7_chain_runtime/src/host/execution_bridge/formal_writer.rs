@@ -158,6 +158,7 @@ fn restored_pending(state: Option<&FormalRequestStateV1>) -> Result<Option<Pendi
 /// against the independently provided anchor, rather than trusting a local head.
 pub(crate) struct FormalWriter<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> {
     _lock: std::fs::File,
+    participant_boundary: Option<control::session::Session>,
     root: PathBuf,
     writer: SigningKey,
     release: ReleaseSecurityPolicy,
@@ -322,11 +323,31 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
         root: PathBuf,
         writer: SigningKey,
         release: ReleaseSecurityPolicy,
+        world: World,
+        anchor: VerifiedFormalReadAnchorV1,
+        primary: P,
+        replica: R,
+        native: Option<NativePublication>,
+    ) -> Result<Self, String> {
+        Self::open_locked(
+            root, writer, release, world, anchor, primary, replica, native, None,
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Writer construction keeps key, policy, qualified anchor, endpoint pair, and optional publication distinct."
+    )]
+    fn open_locked(
+        root: PathBuf,
+        writer: SigningKey,
+        release: ReleaseSecurityPolicy,
         mut world: World,
         mut anchor: VerifiedFormalReadAnchorV1,
         primary: P,
         replica: R,
         native: Option<NativePublication>,
+        participant: Option<(std::fs::File, control::session::Session)>,
     ) -> Result<Self, String> {
         let recovery = native.as_ref().and_then(|native| native.recovery.clone());
         if hex::encode(writer.verifying_key().to_bytes())
@@ -340,7 +361,10 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             return Err("formal writer initial World differs from external anchor".into());
         }
         super::controlled_live::private_directory(&root)?;
-        let lock = restoration::lock_writer(&root, true)?;
+        let (lock, participant_boundary) = match participant {
+            Some((lock, boundary)) => (lock, Some(boundary)),
+            None => (restoration::lock_writer(&root, true)?, None),
+        };
         let published = root.join("published");
         super::controlled_live::private_directory(&published)?;
         let mut qualified_digest = None;
@@ -540,6 +564,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
         .map_err(|e| e.to_string())?;
         let mut instance = Self {
             _lock: lock,
+            participant_boundary,
             root,
             writer,
             release,
@@ -799,6 +824,12 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             };
             let (mut body, mut material) =
                 timing.step("build_frozen", None, || -> Result<_, String> {
+                    if let Some(boundary) = self.participant_boundary.as_ref() {
+                        if business.is_some() || transition.is_some() || self.recovery.is_some() {
+                            return Err("isolated participant writer cannot change profile".into());
+                        }
+                        return boundary.material(self, original);
+                    }
                     Ok(match (business, transition) {
                         (Some((tree, parent_qualified, parent_material)), transition) => {
                             formal_package::freeze_material_from_parent(
@@ -1011,8 +1042,9 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             self.reclaim_published_attempts(&original);
             return Ok(original.proof);
         }
-        let candidate =
-            timing.step("candidate_for_resume", None, || self.candidate_for_resume())?;
+        let (candidate, participant) = timing.step("candidate_for_resume", None, || {
+            self.select_candidate(&pending)
+        })?;
         timing.material(
             "candidate_material",
             &candidate.candidate.record.request_digest,
@@ -1077,7 +1109,11 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             .after_verified_commit(self.anchor.authority().clone(), head.clone())
             .map_err(|error| error.to_string())?;
         timing.mark("qualified_verified");
-        let world = if let Some(reader) = self.business_reader.as_ref() {
+        let mut installed = None;
+        let world = if let Some((world, boundary)) = participant {
+            installed = Some(boundary);
+            world
+        } else if let Some(reader) = self.business_reader.as_ref() {
             if let Some(envelope) =
                 super::formal_business_package::envelope(&candidate.material, true)?
             {
@@ -1101,8 +1137,17 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             proof: proof.clone(),
         };
         let digest = control::publish(&self.root, &stored, &head)?;
+        if self.participant_boundary.is_some() {
+            control::terminal(&self.root, &head, Some(&digest), &stored.candidate)?;
+        }
         #[cfg(all(test, unix))]
         super::formal_crash_test_boundary::stop_after("publication_saved")?;
+        if let Some(boundary) = installed {
+            self.participant_boundary
+                .as_mut()
+                .ok_or("participant writer boundary lost")?
+                .bootstrap = boundary;
+        }
         self.qualified_digest = Some(digest);
         self.anchor = next_anchor;
         self.world = world;

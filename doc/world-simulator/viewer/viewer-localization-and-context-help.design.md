@@ -59,7 +59,7 @@
 
 | 入口 | 选择顺序与保存边界 | 真实编辑/消费源 | 内容交付约束 |
 | --- | --- | --- | --- |
-| Viewer `/viewer.html`、`/software_safe.html`、`/` | 有效 `locale` → 有效旧 `language` → 已存偏好 → `en`。三路径共用 `viewer` 存储段。旧入口专用键保持原样，读取时忽略。选语言更新内存、可用的 localStorage、`document.lang` 及 URL；存储/history 失败不抛掉当前选择。 | [locale 模块][r3]；[归一化及内嵌文字][r9]；[主组件][r8] | 当前无浏览器/OS 自动选语言步骤；不得把官网的自动跳转行为写成 Viewer 行为。持久化失败后的下一次打开不能保证沿用本次选择。 |
+| Viewer `/viewer.html`、`/` | 有效 `locale` → 已存偏好 → `en`（旧 `/software_safe.html` 共享段与 `?language=` 查询参数回退均已退役）。两规范路径共用 `viewer` 存储段；旧入口专用键保持原样，读取时忽略。选语言更新内存、可用的 localStorage、`document.lang` 及 URL；存储/history 失败不抛掉当前选择。 | [locale 模块][r3]；[归一化及内嵌文字][r9]；[主组件][r8] | 当前无浏览器/OS 自动选语言步骤；不得把官网的自动跳转行为写成 Viewer 行为。持久化失败后的下一次打开不能保证沿用本次选择。 |
 | 其他 Viewer pathname | 按当前 pathname 隔离存储段，仍遵循上述 query/存储/默认顺序 | 同一 locale 模块 | 入口映射改变时核 alias 与隔离负例；不擅自扩展共享路径。 |
 | 官网配对页面 | 首次语言判断使用浏览器语言并尊重已有手动选择；只沿页面声明的 `data-locale-en` / `data-locale-zh` 同源目标跳转，保留 query/hash | [site/assets/app.js](../../../site/assets/app.js)与实际页面 | 没有真实配对页不制造目标；`/doc/cn/`、`/doc/en/` 不参与自动跳转。中文故事不因此获得英文版本。 |
 | 公开 Viewer 手册 | 仓库手册是内容真源；`cn` / `en` 是静态只读镜像路径 | [viewer-manual.manual.md](viewer-manual.manual.md)、[site 手册入口](../../site/manual/README.md)、[静态镜像设计](../../site/design.md#static-manual-design) | 修改本文不会自动更新公开镜像。实际采用后，涉及用户操作的变更先核仓库手册，再同步对应中英文页面、锚点和导航；页面生成成功不等于部署生效。 |

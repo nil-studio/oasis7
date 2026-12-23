@@ -2,7 +2,7 @@
 
 use super::super::m1_builtin_wasm_artifact::m1_builtin_manifest_hash_tokens;
 use super::super::*;
-use super::pos;
+use super::{gameplay_protocol, pos, rules};
 use oasis7_wasm_executor::WasmExecutor;
 use std::collections::BTreeMap;
 
@@ -21,7 +21,7 @@ pub(crate) fn shared_test_wasm_executor() -> WasmExecutor {
         .clone()
 }
 
-fn power_module_sandbox() -> WasmExecutor {
+pub(super) fn power_module_sandbox() -> WasmExecutor {
     shared_test_wasm_executor()
 }
 
@@ -382,4 +382,5 @@ fn storage_module_blocks_continuous_move_when_power_runs_out() {
     );
 }
 
-include!("power_movement_settlement.rs");
+#[path = "power_movement_settlement.rs"]
+mod power_movement_settlement;

@@ -66,7 +66,10 @@ fn context_hash_cancel_and_zero_memory_return_no_owned_digest() {
         let work = FormalBoundedWorkV1::new(100_000, 4 << 20).unwrap();
         let mut stop = || stopped;
         let mut ctx = FormalBoundedContextV1::new(&memory, &work, &mut stop);
-        assert!(setup.authority.context_digest_bounded(&mut ctx).is_err());
+        assert_activation_context_err(
+            &setup.authority.context_digest_bounded(&mut ctx),
+            "setup.authority.context_digest_bounded(&mut ctx)",
+        );
         assert_eq!(memory.used(), 0);
     }
 }
@@ -89,7 +92,10 @@ fn context_hash_uses_continuing_work_budget_without_refunding() {
     drop(setup.authority.context_digest_bounded(&mut ctx).unwrap());
     assert_eq!(limited.remaining_steps(), 0);
     assert_eq!(limited.remaining_read_bytes(), 0);
-    assert!(setup.authority.context_digest_bounded(&mut ctx).is_err());
+    assert_activation_context_err(
+        &setup.authority.context_digest_bounded(&mut ctx),
+        "setup.authority.context_digest_bounded(&mut ctx)",
+    );
     assert_eq!(memory.used(), 0);
 }
 
@@ -104,12 +110,12 @@ fn bounded_binding_rejects_wrong_profile_and_releases_digest_on_exhaustion() {
     let digest_bytes = (4 << 20) - work.remaining_read_bytes();
     let limited = FormalBoundedWorkV1::new(100_000, digest_bytes).unwrap();
     let mut ctx = FormalBoundedContextV1::new(&memory, &limited, &mut no);
-    assert!(
-        crate::controlled_authority::formal::incremental::authority_binding_bounded(
+    assert_activation_context_err(
+        &crate::controlled_authority::formal::incremental::authority_binding_bounded(
             &setup.authority,
             &mut ctx,
-        )
-        .is_err()
+        ),
+        "crate::controlled_authority::formal::incremental::authority_binding_b...",
     );
     assert_eq!(memory.used(), 0);
 
@@ -118,11 +124,11 @@ fn bounded_binding_rejects_wrong_profile_and_releases_digest_on_exhaustion() {
     wrong.definition.profile_version = 0;
     let work = FormalBoundedWorkV1::new(100_000, 4 << 20).unwrap();
     let mut ctx = FormalBoundedContextV1::new(&memory, &work, &mut no);
-    assert!(
-        crate::controlled_authority::formal::incremental::authority_binding_bounded(
+    assert_activation_context_err(
+        &crate::controlled_authority::formal::incremental::authority_binding_bounded(
             &wrong, &mut ctx,
-        )
-        .is_err()
+        ),
+        "crate::controlled_authority::formal::incremental::authority_binding_b...",
     );
     assert_eq!(memory.used(), 0);
 }
@@ -142,7 +148,26 @@ fn v2_failure_after_legacy_digest_releases_all_memory() {
     for (steps, bytes) in [(legacy_steps, 4 << 20), (100_000, legacy_bytes)] {
         let limited = FormalBoundedWorkV1::new(steps, bytes).unwrap();
         let mut ctx = FormalBoundedContextV1::new(&memory, &limited, &mut no);
-        assert!(v2.context_digest_bounded(&mut ctx).is_err());
+        assert_activation_context_err(
+            &v2.context_digest_bounded(&mut ctx),
+            "v2.context_digest_bounded(&mut ctx)",
+        );
         assert_eq!(memory.used(), 0);
+    }
+}
+
+fn assert_activation_context_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

@@ -29,36 +29,38 @@ function createPreferencesModule(stateOverrides = {}) {
 describe("viewer locale preferences module", () => {
   beforeEach(() => {
     window.localStorage.clear();
-    setViewerPath("/software_safe.html?test_api=1&connect=0");
+    setViewerPath("/viewer.html?test_api=1&connect=0");
   });
 
-  it("shares stored UI locale across viewer entrypoint aliases", () => {
+  it("shares stored UI locale across canonical viewer entrypoints and isolates retired alias paths", () => {
     setViewerPath("/viewer.html?test_api=1&connect=0");
     createPreferencesModule().setViewerLocale("zh");
 
-    setViewerPath("/software_safe.html?test_api=1&connect=0");
-    expect(createPreferencesModule().resolveInitialUiLocale()).toBe("zh");
-
     setViewerPath("/?test_api=1&connect=0");
     expect(createPreferencesModule().resolveInitialUiLocale()).toBe("zh");
+
+    setViewerPath("/software_safe.html?test_api=1&connect=0");
+    expect(createPreferencesModule().resolveInitialUiLocale()).toBe("en");
   });
 
-  it("uses the legacy language query when locale is invalid", () => {
-    setViewerPath("/software_safe.html?locale=fr&language=zh&test_api=1&connect=0");
+  it("ignores the retired language query parameter when locale is absent or invalid", () => {
+    setViewerPath("/viewer.html?locale=fr&language=zh&test_api=1&connect=0");
+    expect(createPreferencesModule().resolveInitialUiLocale()).toBe("en");
 
-    expect(createPreferencesModule().resolveInitialUiLocale()).toBe("zh");
+    setViewerPath("/viewer.html?language=zh&test_api=1&connect=0");
+    expect(createPreferencesModule().resolveInitialUiLocale()).toBe("en");
   });
 
-  it("prefers a valid locale query over language and stored choices", () => {
+  it("prefers a valid locale query over stored choices", () => {
     window.localStorage.setItem("oasis7:viewer:ui-locale:viewer", "zh");
-    setViewerPath("/software_safe.html?locale=en&language=zh");
+    setViewerPath("/viewer.html?locale=en&language=zh");
     expect(createPreferencesModule().resolveInitialUiLocale()).toBe("en");
     expect(window.localStorage.getItem("oasis7:viewer:ui-locale:viewer")).toBe("zh");
   });
 
   it("ignores existing path-specific locale keys without writing either key", () => {
     const prefix = "oasis7:viewer:ui-locale";
-    const entries = ["/viewer.html", "/software_safe.html", "/"];
+    const entries = ["/viewer.html", "/"];
     for (const path of entries) window.localStorage.setItem(`${prefix}:${path}`, "zh");
     for (const path of entries) {
       setViewerPath(path);
@@ -102,20 +104,20 @@ describe("viewer locale preferences module", () => {
     }
   });
 
-  it("shares prompt override visibility across viewer entrypoint aliases", () => {
+  it("shares prompt override visibility across canonical viewer entrypoints and isolates retired alias paths", () => {
     setViewerPath("/viewer.html?test_api=1&connect=0");
     createPreferencesModule().setPromptOverridesVisible(true);
 
-    setViewerPath("/software_safe.html?test_api=1&connect=0");
-    expect(createPreferencesModule().resolveStoredPromptOverridesVisibility()).toBe(true);
-
     setViewerPath("/?test_api=1&connect=0");
     expect(createPreferencesModule().resolveStoredPromptOverridesVisibility()).toBe(true);
+
+    setViewerPath("/software_safe.html?test_api=1&connect=0");
+    expect(createPreferencesModule().resolveStoredPromptOverridesVisibility()).toBe(false);
   });
 
   it("ignores existing path-specific prompt visibility keys without writing either key", () => {
     const prefix = "oasis7:viewer:prompt-overrides-visible";
-    const entries = ["/viewer.html", "/software_safe.html", "/"];
+    const entries = ["/viewer.html", "/"];
     for (const path of entries) window.localStorage.setItem(`${prefix}:${path}`, "1");
     for (const path of entries) {
       setViewerPath(path);
@@ -143,7 +145,7 @@ describe("viewer locale preferences module", () => {
     }
   });
 
-  it("keeps custom Viewer preferences separate from the shared aliases", () => {
+  it("keeps custom Viewer preferences separate from the canonical entrypoints", () => {
     window.localStorage.setItem("oasis7:viewer:ui-locale:viewer", "zh");
     window.localStorage.setItem("oasis7:viewer:prompt-overrides-visible:viewer", "1");
 

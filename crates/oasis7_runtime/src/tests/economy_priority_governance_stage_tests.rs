@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn industry_stage_progresses_from_bootstrap_to_scale_out_and_governance() {
     let mut world = World::new();

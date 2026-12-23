@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn stable_line_byproduct_change_starts_fresh_candidate() {
     let factory_id = "factory.identity.byproduct";

@@ -174,10 +174,9 @@ fn invalid_missing_expired_and_budget_rejections_never_call_the_consumer() {
         ),
         (asset, 601),
     ] {
-        assert!(
-            scope
-                .stream_verified_asset(&bad, tick, |_| panic!("rejected before IO"))
-                .is_err()
+        assert_verified_read_err(
+            &scope.stream_verified_asset(&bad, tick, |_| panic!("rejected before IO")),
+            "scope .stream_verified_asset(&bad, tick, |_| panic!(\"rejected before...",
         );
         assert_eq!(f.budget.used(), INDEX_BYTES);
         assert!(scope.contains(&asset.cid, asset.byte_len, 0).unwrap());
@@ -205,10 +204,9 @@ fn socket_failure_is_retryable_but_unknown_scope_outcome_cannot_mint_a_receipt()
     let scope = f.create().unwrap();
     f.publish(&scope, 0);
     let asset = reference(DATA);
-    assert!(
-        scope
-            .stream_verified_asset(&asset, 0, |_| Err(std::io::ErrorKind::BrokenPipe.into()))
-            .is_err()
+    assert_verified_read_err(
+        &scope.stream_verified_asset(&asset, 0, |_| Err(std::io::ErrorKind::BrokenPipe.into())),
+        "scope .stream_verified_asset(&asset, 0, |_| Err(std::io::ErrorKind::B...",
     );
     assert!(scope.renew_existing(asset.cid, asset.byte_len, 0).unwrap());
     assert!(scope.stream_verified_asset(&asset, 0, |_| Ok(())).is_ok());
@@ -262,9 +260,9 @@ fn damaged_or_missing_physical_objects_stop_the_scope_and_keep_private_pins() {
             }
             _ => unreachable!(),
         }
-        assert!(
-            scope.stream_verified_asset(&asset, 0, |_| Ok(())).is_err(),
-            "fault {fault}"
+        assert_verified_read_err(
+            &scope.stream_verified_asset(&asset, 0, |_| Ok(())),
+            format!("fault {fault}"),
         );
         assert_eq!(
             scope.renew_existing(asset.cid, asset.byte_len, 0),
@@ -458,10 +456,9 @@ fn borrowed_reader_rejects_nonmembers_and_retains_retryable_failed_reads() {
             "wrong reference must not touch corrupt/missing storage"
         );
     }
-    assert!(
-        lease
-            .stream_verified_asset(&asset, |_| Err(std::io::ErrorKind::BrokenPipe.into()))
-            .is_err()
+    assert_verified_read_err(
+        &lease.stream_verified_asset(&asset, |_| Err(std::io::ErrorKind::BrokenPipe.into())),
+        "lease .stream_verified_asset(&asset, |_| Err(std::io::ErrorKind::Brok...",
     );
     assert_eq!(f.budget.used(), charge);
     assert_eq!(scope.expire(601), Err(Error::Backpressure));
@@ -567,4 +564,20 @@ fn retained_lease_cannot_restart_io_after_scope_requires_recovery() {
     assert_eq!(f.budget.used(), INDEX_BYTES);
     f.alive();
     assert_eq!(scope.expire(601), Err(Error::RecoveryRequired));
+}
+
+fn assert_verified_read_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

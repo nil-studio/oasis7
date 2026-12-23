@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn main_token_queries_return_defaults_when_uninitialized() {
     let world = World::new();
@@ -10,9 +12,11 @@ fn main_token_queries_return_defaults_when_uninitialized() {
     assert_eq!(world.main_token_treasury_balance("missing-bucket"), 0);
     assert!(world.main_token_genesis_bucket("missing-bucket").is_none());
     assert!(world.main_token_epoch_issuance_record(1).is_none());
-    assert!(world
-        .main_token_treasury_distribution_record("missing-distribution")
-        .is_none());
+    assert!(
+        world
+            .main_token_treasury_distribution_record("missing-distribution")
+            .is_none()
+    );
 }
 
 #[test]

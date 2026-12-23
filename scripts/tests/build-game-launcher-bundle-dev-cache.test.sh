@@ -10,11 +10,18 @@ mkdir -p "$TMP/repo/scripts" "$TMP/repo/crates/oasis7_proto/src" "$TMP/cache/deb
 cp "$ROOT/scripts/"{build-game-launcher-bundle.sh,bundle-freshness-lib.sh,validate-release-platform-entrypoints.sh,package-native-stage.py,package-provision-local-gateway.py} "$TMP/repo/scripts/"
 printf 'pub const VIEWER_PROTOCOL_VERSION: u32 = 1;\n' >"$TMP/repo/crates/oasis7_proto/src/viewer.rs"
 printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' >"$TMP/web/index.html"
-mkdir -p "$TMP/web/browser-game-client"
+cp "$TMP/web/index.html" "$TMP/web/viewer.html"
+mkdir -p "$TMP/web/browser-game-client" "$TMP/web/pixel-world-bridge"
 printf 'client\n' > "$TMP/web/browser-game-client/oasis7_browser_game_client.js"
 printf 'wasm\n' > "$TMP/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
+printf 'bridge\n' > "$TMP/web/pixel-world-bridge/pixel_world_bridge.js"
 printf 'export const viewer = true;\n' >"$TMP/web/viewer.js"
-printf 'import "./viewer.js";\n' >"$TMP/web/software_safe.js"
+for css in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css \
+  viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
+  printf '/* %s */\n' "$css" > "$TMP/web/$css"
+done
+printf 'claim\n' > "$TMP/web/viewer_first_agent_claim_evidence.html"
+printf 'icon\n' > "$TMP/web/favicon.ico"
 printf '<!doctype html>\n' >"$TMP/launcher/index.html"
 for binary in oasis7_game_launcher oasis7_web_launcher oasis7_local_server oasis7_service_gateway oasis7-wasm-worker oasis7_chain_runtime oasis7_client_launcher; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/cache/debug/$binary"
@@ -119,35 +126,27 @@ fi
 cmp "$TMP/native/bin/oasis7_local_server" "$TMP/assembled/bin/oasis7_local_server"
 cmp "$TMP/native/bin/provision-local-gateway.py" "$TMP/assembled/bin/provision-local-gateway.py"
 mv "$TMP/web/browser-game-client/oasis7_browser_game_client_bg.wasm" "$TMP/saved.wasm"
+: > "$TMP/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
 if TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
   --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
   --native-binaries "$TMP/native" --out-dir "$TMP/missing-client" --web-dist "$TMP/web" >"$TMP/log" 2>&1; then
-  echo "managed bundle accepted absent browser protocol" >&2; exit 1
+  echo "managed bundle accepted empty browser protocol" >&2; exit 1
 fi
 grep -Fq 'managed gateway needs a regular browser client asset' "$TMP/log"
 mv "$TMP/saved.wasm" "$TMP/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
 test ! -e "$TMP/assembled/bin/oasis7_viewer_live"
-# Existing verified native stage can assemble a canonical-only Viewer without
-# rebuilding native binaries; a compat alias in prebuilt input must fail.
+# Existing verified native stage assembles a canonical Viewer without rebuilding
+# native binaries; any retired compat alias in prebuilt input must fail by default.
 canonical_web="$TMP/canonical-web"
 cp -R "$TMP/web" "$canonical_web"
-rm -f "$canonical_web/software_safe.js"
-cp "$TMP/web/index.html" "$canonical_web/viewer.html"
-for css in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css \
-  viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
-  printf '/* %s */\n' "$css" > "$canonical_web/$css"
-done
-mkdir -p "$canonical_web/pixel-world-bridge" "$canonical_web/browser-game-client"
-printf 'claim\n' > "$canonical_web/viewer_first_agent_claim_evidence.html"
-printf 'icon\n' > "$canonical_web/favicon.ico"
-printf 'bridge\n' > "$canonical_web/pixel-world-bridge/pixel_world_bridge.js"
-printf 'client\n' > "$canonical_web/browser-game-client/oasis7_browser_game_client.js"
-printf 'wasm\n' > "$canonical_web/browser-game-client/oasis7_browser_game_client_bg.wasm"
+legacy_web="$TMP/legacy-web"
+cp -R "$TMP/web" "$legacy_web"
+printf 'import "./viewer.js";\n' > "$legacy_web/software_safe.js"
 if TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
   --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
   --native-binaries "$TMP/native" --out-dir "$TMP/rejected-canonical" \
-  --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" --canonical-only >"$TMP/rejected-canonical.log" 2>&1; then
-  echo 'canonical-only assembly accepted a legacy alias prebuilt dist' >&2; exit 1
+  --web-dist "$legacy_web" --web-launcher-dist "$TMP/launcher" >"$TMP/rejected-canonical.log" 2>&1; then
+  echo 'default assembly accepted a legacy alias prebuilt dist' >&2; exit 1
 fi
 # Reused prebuilt input must not bypass the archive's compressed old-route
 # policy, including a dangling symlink which -e alone does not detect.

@@ -909,7 +909,8 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
         # Disjoint and complete partition
         self.assertEqual(set(rt_names) & set(ws_names), set())
         self.assertEqual(set(rt_names) | set(ws_names), {v for v, _, _ in variants})
-        # Runtime shard receives rt_pkg --test, required-isolated-*, and default-production-viewer
+        # Light-runtime mode (no heavy `required` rt_pkg build): runtime shard absorbs
+        # rt_pkg --test, required-isolated-*, and default-production-viewer.
         self.assertEqual(rt_names, [
             'default-production-viewer',
             'required-isolated-oasis7_launcher_backend',
@@ -920,6 +921,34 @@ class OrdinaryCandidateShardingAndSlowTailTests(unittest.TestCase):
             'required-risk-1',
             'required-executable-oasis7_wasm_executor-bin-oasis7-wasm-worker',
         ])
+
+        # Heavy-runtime mode (`required` includes rt_pkg): keep default-production-viewer
+        # (which shares oasis7_chain_runtime deps with `viewer`) and required-isolated-*
+        # on the workspace shard so the serial rt_pkg --tests shard is not overloaded.
+        heavy_layout = {
+            rt_pkg: {'features': {'default': []}, 'norm_deps': [], 'dev_deps': [], 'bins': []},
+            'oasis7_world_state': {'features': {'default': []}, 'norm_deps': [], 'dev_deps': [], 'bins': []},
+        }
+        heavy_variants = [
+            ('required', ['test', '-p', rt_pkg, '-p', 'oasis7_world_state', '--tests', '--no-run'], []),
+            *variants,
+        ]
+        rt_heavy = artifacts.split_ordinary_candidate_variants(heavy_variants, 'runtime', layout=heavy_layout)
+        ws_heavy = artifacts.split_ordinary_candidate_variants(heavy_variants, 'workspace', layout=heavy_layout)
+        rt_heavy_names = [v for v, _, _ in rt_heavy]
+        ws_heavy_names = [v for v, _, _ in ws_heavy]
+        self.assertEqual(set(rt_heavy_names) - {'required'}, {'required-risk-0'})
+        self.assertEqual(
+            set(ws_heavy_names) - {'required'},
+            {
+                'viewer',
+                'default-production-viewer',
+                'required-isolated-oasis7_launcher_backend',
+                'required-risk-1',
+                'required-executable-oasis7_wasm_executor-bin-oasis7-wasm-worker',
+            },
+        )
+        self.assertEqual((set(rt_heavy_names) & set(ws_heavy_names)), {'required'})
 
 
 for _cls_name in ("FullFastBatchTests", "OrdinaryCandidateShardingAndSlowTailTests"):

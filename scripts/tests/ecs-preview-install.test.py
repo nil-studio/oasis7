@@ -165,7 +165,7 @@ class SignedVerifierTests(unittest.TestCase):
     def test_cli_stdout_is_json_even_when_real_skill_helper_logs(self):
         skills = self.verifier.module("package-ecs-skills")
         def verification(*args, **kwargs):
-            self.assertIs(kwargs.get("canonical_only"), False)
+            self.assertIs(kwargs.get("canonical_only"), True)
             # The real helper emits a success diagnostic even with no resources.
             skills.verify({}, "https://preview.invalid")
             return {"nonce": "fresh", "checks": {"skill": True}}
@@ -181,7 +181,7 @@ class SignedVerifierTests(unittest.TestCase):
             web = root / "web-dist"
             web.mkdir()
             (web / "asset with space.js").write_bytes(b"release bytes")
-            for internal in (".oasis7-viewer-dist-manifest.json", "module.d.ts", "asset with space.js.gz", "viewer_first_agent_claim_evidence.html", "software_safe_first_agent_claim_evidence.html"):
+            for internal in (".oasis7-viewer-dist-manifest.json", "module.d.ts", "asset with space.js.gz", "viewer_first_agent_claim_evidence.html"):
                 (web / internal).write_bytes(b"not a public URL")
             device = root / "device.json"
             identity = {"world_id": "world", "genesis_hash": "genesis", "service_public_key": "key", "identity": "reader"}
@@ -199,9 +199,11 @@ class SignedVerifierTests(unittest.TestCase):
                 self.assertEqual(url, "https://preview.invalid/asset%20with%20space.js")
                 return io.BytesIO(b"release bytes")
             samples = [{"timestamp": n * 20, "world_tick": n + 10, "identity": identity, "signed_world": True} for n in range(4)]
-            with patch.object(self.verifier, "trusted_path"), patch.object(self.verifier, "preflight") as preflight, patch.object(self.verifier, "binding", side_effect=lambda path: components[path]), patch.object(self.verifier.subprocess, "check_output", return_value="123"), patch.object(self.verifier, "verify_viewer_child"), patch.object(self.verifier, "module", return_value=helper), patch.object(self.verifier.urllib.request, "build_opener", return_value=SimpleNamespace(open=fetch)), patch.object(self.verifier, "signed_sample", side_effect=samples), patch.object(self.verifier.time, "sleep"), patch.object(self.verifier.time, "monotonic", return_value=0):
+            with patch.object(self.verifier, "trusted_path"), patch.object(self.verifier, "preflight") as preflight, patch.object(self.verifier, "binding", side_effect=lambda path: components[path]), patch.object(self.verifier.subprocess, "check_output", return_value="123"), patch.object(self.verifier, "verify_viewer_child"), patch.object(self.verifier, "module", return_value=helper), patch.object(self.verifier.urllib.request, "build_opener", return_value=SimpleNamespace(open=fetch)), patch.object(self.verifier, "signed_sample", side_effect=samples), patch.object(self.verifier.time, "sleep"), patch.object(self.verifier.time, "monotonic", return_value=0), patch.object(self.verifier, "verify_canonical_only_web") as canonical_routes, patch.object(self.verifier, "verify_canonical_public_root") as canonical_root:
                 evidence = self.verifier.verify({"nonce": "fresh", "identity": identity, "components": components}, config, device)
-            self.assertEqual(fetched, ["https://preview.invalid/api/public/player-session/admission", "https://preview.invalid/asset%20with%20space.js"])
+            self.assertEqual(canonical_routes.call_count, 2)
+            self.assertEqual(canonical_root.call_count, 2)
+            self.assertEqual(fetched, ["https://preview.invalid/api/public/player-session/admission", "https://preview.invalid/asset%20with%20space.js", "https://preview.invalid/asset%20with%20space.js"])
             self.assertEqual(evidence["samples"], samples)
             self.assertTrue(all(evidence["checks"].values()))
             self.assertEqual(preflight.call_count, 2)

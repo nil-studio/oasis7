@@ -22,6 +22,8 @@ pub(super) use oasis7_runtime::service_admission::participant_handover::transact
 enum FrozenInput<'a> {
     Execution(&'a NodeLocalExecutionContinuation),
     #[cfg(unix)]
+    Participant(&'a super::formal_node_hook::ControlOriginal<'a>),
+    #[cfg(unix)]
     Control(
         &'a super::formal_node_hook::ControlOriginal<'a>,
         Option<&'a DetachedControlJournal>,
@@ -119,6 +121,7 @@ pub(super) fn freeze_material(
         None,
     )
 }
+
 pub(super) fn freeze_material_with_durable_set_transition(
     authority: &VerifiedAuthorityV1,
     parent: &VerifiedFormalCommitV1,
@@ -203,9 +206,11 @@ fn freeze_material_inner(
     let continuation = match &input {
         FrozenInput::Execution(original) => *original,
         #[cfg(unix)]
-        FrozenInput::Control(original, _) => original.continuation(),
+        FrozenInput::Participant(original) | FrozenInput::Control(original, _) => {
+            original.continuation()
+        }
     };
-    // Live builders always restore their typed predecessor. Offline control
+    // Ordinary builders always restore their typed predecessor. Control
     // replay can additionally supply the preceding verified detached bytes.
     // Never deserialize a nonempty control history into a writable World.
     let detached = match &input {
@@ -222,6 +227,24 @@ fn freeze_material_inner(
             let snapshot =
                 oasis7_world_state::codec::snapshot_from_cbor(&bytes).map_err(|e| e.to_string())?;
             Some((snapshot, prior.journal()))
+        }
+        #[cfg(unix)]
+        FrozenInput::Participant(_)
+            if !world
+                .capability_revocation_state()
+                .participant_controls
+                .is_empty() =>
+        {
+            // The isolated writer obtains this World only by executing the
+            // entire qualified prefix. Never deserialize the proposed output.
+            if authority.definition().profile_version != 1
+                || parent.record().position < 2
+                || parent.record().artifact_roots.get(&ArtifactRole::Journal)
+                    != Some(&blake3_hex(&super::journal_to_cbor(world.journal())?))
+            {
+                return Err("participant frozen predecessor mismatch".into());
+            }
+            Some((world.snapshot(), world.journal()))
         }
         _ => None,
     };
@@ -272,6 +295,10 @@ fn freeze_material_inner(
                     "formal execution does not support simulator/bootstrap mutation".into(),
                 );
             }
+        }
+        #[cfg(unix)]
+        FrozenInput::Participant(_) => {
+            super::formal_writer::control::session::preflight(world, parent, continuation)?;
         }
         #[cfg(unix)]
         FrozenInput::Control(_, _) => {
@@ -821,17 +848,59 @@ pub(super) fn candidate_with_business_reader(
             transition,
         )?
     };
-    let mut objects = frozen
-        .material()
+    let (canonical, material) = assemble_record(
+        frozen.material(),
+        &frozen.input().body,
+        authority,
+        &before_world,
+        after_world,
+        &before,
+        &after,
+        after_bytes,
+        after_journal_bytes,
+        record,
+        effect,
+        &manifest,
+        transition_digest,
+        business_reader,
+        retained_outputs,
+    )?;
+    sign_candidate(
+        frozen, authority, parent, writer, recovery, canonical, material,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Both executors share the same canonical artifact builder. Keep typed inputs separate from verified bytes."
+)]
+pub(super) fn assemble_record(
+    original: &ClosedRecord,
+    body: &FormalFrozenBodyV1,
+    authority: &VerifiedAuthorityV1,
+    before_world: &World,
+    after_world: &World,
+    before: &Snapshot,
+    after: &Snapshot,
+    after_bytes: Vec<u8>,
+    after_journal_bytes: Vec<u8>,
+    record: &ExecutionBridgeRecord,
+    effect: &ExecutionExternalEffectMaterialization,
+    manifest: &FormalExecutionManifestV1,
+    transition_digest: Option<String>,
+    business_reader: &impl oasis7_distfs::controlled_authority::formal::business_index::BusinessIndexNodeReader,
+    retained_outputs: Option<&FormalRetainedExecutionOutputs>,
+) -> Result<(CanonicalRecordV1, ClosedRecord), String> {
+    let mut objects = original
         .objects
         .iter()
         .map(|object| (object.content_hash.clone(), object.clone()))
         .collect::<BTreeMap<_, _>>();
-    let mut roots = frozen.material().roots.clone();
+    let mut roots = original.roots.clone();
     let state_root = blake3_hex(&after_bytes);
     let snapshot = super::formal_snapshot::append(
         &mut objects,
-        frozen.material(),
+        original,
         &before_world.snapshot(),
         &after_world.snapshot(),
         after_bytes,
@@ -893,8 +962,8 @@ pub(super) fn candidate_with_business_reader(
         (ArtifactRole::Wasm, wasm),
     ]);
     let mut material = ClosedRecord {
-        payload_digest: frozen.material().payload_digest.clone(),
-        before_state_root: frozen.input().body.pre_state_root.clone(),
+        payload_digest: original.payload_digest.clone(),
+        before_state_root: body.pre_state_root.clone(),
         after_state_root: state_root.clone(),
         roots: roots.clone(),
         objects: objects.into_values().collect(),
@@ -909,7 +978,6 @@ pub(super) fn candidate_with_business_reader(
         .strip_prefix("blake3:")
         .ok_or("formal output governing manifest encoding")?
         .to_owned();
-    let body = &frozen.input().body;
     let mut canonical = CanonicalRecordV1 {
         schema_version: match (
             manifest.native_environment_ref.is_some(),
@@ -936,7 +1004,7 @@ pub(super) fn candidate_with_business_reader(
         execution_policy_digest: body.execution_policy_digest.clone(),
         before_state_root: body.pre_state_root.clone(),
         after_state_root: state_root,
-        action_root: continuation.context.action_root.clone(),
+        action_root: manifest.continuation.context.action_root.clone(),
         event_root: match retained_outputs {
             Some(outputs) => outputs.event_root.clone(),
             None => blake3_hex(&to_cbor(
@@ -1027,6 +1095,18 @@ pub(super) fn candidate_with_business_reader(
         return Err("formal profile 2 result lacks predecessor business tree".into());
     }
     verify_record_material(&canonical, &material).map_err(|e| e.to_string())?;
+    Ok((canonical, material))
+}
+
+pub(super) fn sign_candidate(
+    frozen: &ExecutableFormalFrozenV1,
+    authority: &VerifiedAuthorityV1,
+    parent: &VerifiedFormalCommitV1,
+    writer: &SigningKey,
+    recovery: Option<&VerifiedRecovery>,
+    canonical: CanonicalRecordV1,
+    material: ClosedRecord,
+) -> Result<FormalCandidateMaterialV1, String> {
     frozen
         .certificate()
         .matches_record(&canonical)

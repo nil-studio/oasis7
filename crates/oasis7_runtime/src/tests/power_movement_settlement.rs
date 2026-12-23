@@ -1,3 +1,5 @@
+use super::*;
+
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_wasm_abi::ModuleSandbox;
 

@@ -1,16 +1,4 @@
-use super::super::*;
-use super::pos;
-use oasis7_agent_api::world_action::ModuleInstallTarget;
-use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_wasm_abi::{
-    ModuleCallErrorCode, ModuleCallFailure, ModuleCallInput, ModuleCallRequest,
-    ModuleCommandDeclaration, ModuleEffectIntent, ModuleEmit, ModuleOutput, ModuleSandbox,
-    ModuleSchemaDeclarations, ModuleTickLifecycleDirective,
-};
-use oasis7_wasm_executor::FixedSandbox;
-#[cfg(not(feature = "wasmtime"))]
-use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
-use serde_json::json;
+use super::*;
 
 fn command_declaration(
     namespace: &str,
@@ -734,7 +722,7 @@ fn module_call_policy_denied_records_failure() {
     assert_eq!(failed.code, ModuleCallErrorCode::PolicyDenied);
 }
 
-struct PurePolicyHookSandbox;
+pub(super) struct PurePolicyHookSandbox;
 
 impl ModuleSandbox for PurePolicyHookSandbox {
     fn call(&mut self, request: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
@@ -781,7 +769,7 @@ impl ModuleSandbox for PurePolicyHookSandbox {
     }
 }
 
-pub(super) fn activate_module_manifest(world: &mut World, manifest: ModuleManifest) {
+pub(in crate::tests) fn activate_module_manifest(world: &mut World, manifest: ModuleManifest) {
     let changes = ModuleChangeSet {
         register: vec![manifest.clone()],
         activate: vec![ModuleActivation {
@@ -811,7 +799,7 @@ pub(super) fn activate_module_manifest(world: &mut World, manifest: ModuleManife
     world.apply_proposal(proposal_id).unwrap();
 }
 
-fn module_manifest_hash(manifest: &ModuleManifest) -> String {
+pub(super) fn module_manifest_hash(manifest: &ModuleManifest) -> String {
     util::hash_json(manifest).expect("hash module manifest")
 }
 

@@ -1,11 +1,22 @@
+use super::super::*;
+use super::{pos, signed_test_artifact_identity};
+use oasis7_agent_api::world_action::{ModuleInstallTarget, ResourceKind};
+use oasis7_wasm_abi::{
+    ModuleCallErrorCode, ModuleCallFailure, ModuleCallInput, ModuleCallRequest,
+    ModuleCommandDeclaration, ModuleEffectIntent, ModuleEmit, ModuleOutput, ModuleSandbox,
+    ModuleSchemaDeclarations, ModuleTickLifecycleDirective,
+};
+use oasis7_wasm_executor::FixedSandbox;
+use serde_json::json;
+
 #[derive(Default)]
-struct TickLifecycleSandbox {
-    calls: Vec<oasis7_wasm_abi::ModuleCallRequest>,
-    outputs: std::collections::VecDeque<oasis7_wasm_abi::ModuleOutput>,
+pub(super) struct TickLifecycleSandbox {
+    pub(super) calls: Vec<oasis7_wasm_abi::ModuleCallRequest>,
+    pub(super) outputs: std::collections::VecDeque<oasis7_wasm_abi::ModuleOutput>,
 }
 
 impl TickLifecycleSandbox {
-    fn with_outputs(outputs: Vec<oasis7_wasm_abi::ModuleOutput>) -> Self {
+    pub(super) fn with_outputs(outputs: Vec<oasis7_wasm_abi::ModuleOutput>) -> Self {
         Self {
             calls: Vec::new(),
             outputs: outputs.into(),
@@ -13,13 +24,13 @@ impl TickLifecycleSandbox {
     }
 }
 
-struct CaptureContextSandbox {
-    requests: Vec<oasis7_wasm_abi::ModuleCallRequest>,
-    outputs: std::collections::VecDeque<oasis7_wasm_abi::ModuleOutput>,
+pub(super) struct CaptureContextSandbox {
+    pub(super) requests: Vec<oasis7_wasm_abi::ModuleCallRequest>,
+    pub(super) outputs: std::collections::VecDeque<oasis7_wasm_abi::ModuleOutput>,
 }
 
 impl CaptureContextSandbox {
-    fn with_outputs(outputs: Vec<oasis7_wasm_abi::ModuleOutput>) -> Self {
+    pub(super) fn with_outputs(outputs: Vec<oasis7_wasm_abi::ModuleOutput>) -> Self {
         Self {
             requests: Vec::new(),
             outputs: outputs.into(),
@@ -46,10 +57,17 @@ impl oasis7_wasm_abi::ModuleSandbox for CaptureContextSandbox {
     }
 }
 
-include!("modules_registry.rs");
-include!("modules_registry_shadow_validation.rs");
-include!("modules_permissions.rs");
-include!("modules_permissions_policy_hooks.rs");
+#[path = "modules_permissions.rs"]
+mod permissions;
+#[path = "modules_permissions_policy_hooks.rs"]
+mod permissions_policy_hooks;
+#[path = "modules_registry.rs"]
+mod registry;
+#[path = "modules_registry_shadow_validation.rs"]
+mod registry_shadow_validation;
+
+pub(in crate::tests) use registry::activate_module_manifest;
+use registry::{PurePolicyHookSandbox, module_manifest_hash};
 
 #[test]
 #[ignore = "local perf probe"]
@@ -115,17 +133,15 @@ fn perf_probe_runtime_module_routing_with_many_active_manifests() {
         id: 1,
         time: 1,
         caused_by: None,
-        body: crate::WorldEventBody::Domain(
-            crate::DomainEvent::AgentRegistered {
+        body: crate::WorldEventBody::Domain(crate::DomainEvent::AgentRegistered {
             registration_contract_version: 0,
-                agent_id: "agent-perf".to_string(),
-                pos: pos(0, 0),
-            },
-        ),
+            agent_id: "agent-perf".to_string(),
+            pos: pos(0, 0),
+        }),
     };
     let action = crate::ActionEnvelope {
         governance_authorization: None,
-            committed_recipe_origin: None,
+        committed_recipe_origin: None,
         id: 1,
         action: crate::Action::RegisterAgent {
             agent_id: "agent-perf".to_string(),

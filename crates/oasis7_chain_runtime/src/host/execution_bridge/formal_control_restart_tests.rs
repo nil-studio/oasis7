@@ -209,7 +209,16 @@ fn successor(
     result: &NodeExecutionBootstrap,
     commands: &[ControlProofV1],
 ) -> NodeLocalExecutionContinuation {
-    let mut request = original(parent, commands);
+    next_frames(parent, grant, result, actions_for(parent, commands))
+}
+
+fn next_frames(
+    parent: &VerifiedFormalReadAnchorV1,
+    grant: &NodeLocalExecutionContinuation,
+    result: &NodeExecutionBootstrap,
+    actions: Vec<NodeConsensusAction>,
+) -> NodeLocalExecutionContinuation {
+    let mut request = original_frames(parent, actions);
     let c = &mut request.context;
     c.height = result.height + 1;
     c.slot = grant.next_slot;
@@ -331,3 +340,6 @@ fn reopen_two_control_commits_checks_the_terminal_before_returning_a_historical_
     assert_formal_writer_control_err(&read(&pins, &commands[1]), "missing grant");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[path = "formal_control_session_tests.rs"]
+mod session_tests;

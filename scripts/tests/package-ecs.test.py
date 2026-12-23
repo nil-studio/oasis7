@@ -943,8 +943,7 @@ class PackageTests(unittest.TestCase):
                     ecs.dispatch_plan(dict(inputs, publish_preview=True))
         with self.assertRaisesRegex(ValueError, "requires Web"):
             ecs.dispatch_plan(dict(defaults, package_profile="ecs-lite", canonical_only_web=True))
-        with self.assertRaises(ValueError):
-            ecs.dispatch_plan(dict(defaults, publish_preview=True, canonical_only_web=True))
+        self.assertTrue(ecs.dispatch_plan(dict(defaults, publish_preview=True, canonical_only_web=True))["preview"])
         for profile, parts in [("invalid", []), ("custom", ["oops"]), ("custom", ["viewer_live"]), ("custom", ["local_server"]), ("custom", ["web", "web"]),
                                ("ecs", ["web"]), ("full", ecs.CORE)]:
             with self.assertRaises(ValueError):
@@ -1039,9 +1038,23 @@ class PackageTests(unittest.TestCase):
                 binary = target / ("oasis7_" + key)
                 binary.write_bytes(b"native fixture")
                 binary.chmod(0o755)
+            fixture = root / "source"
+            (fixture / "scripts").mkdir(parents=True)
+            for name in ("viewer-web-dist-contract.sh", "package-ecs-skills.py"):
+                shutil.copyfile(ROOT / "scripts" / name, fixture / "scripts" / name)
+            contract = 'set -euo pipefail; source "$1/scripts/viewer-web-dist-contract.sh"; '
             web = root / "web"
             web.mkdir()
-            (web / "index.html").write_text("Viewer")
+            for name in subprocess.check_output(
+                ["bash", "-c", contract + "viewer_web_dist_required_files --canonical-only", "ecs-test", str(fixture)],
+                text=True,
+            ).splitlines():
+                asset = web / name
+                asset.parent.mkdir(parents=True, exist_ok=True)
+                asset.write_bytes(b"Viewer")
+            subprocess.check_call(
+                ["bash", "-c", contract + 'viewer_web_dist_write_delivery_manifest "$1" "$2"', "ecs-test", str(fixture), str(web)]
+            )
 
             def invoke(mode, out, profile, components, *stages):
                 args = ["ecs", mode, "--out", str(out), "--package-profile", profile, *stages]
@@ -1059,7 +1072,8 @@ class PackageTests(unittest.TestCase):
                     banner = "ECS hosted Viewer requires authenticated World Service" if profile == "ecs-hosted" else ""
                     return f"Usage: oasis7_service_gateway {command[1]} [options]\n{banner}"
 
-                with patch.object(sys, "argv", args), patch.dict(os.environ, OASIS7_ECS_VIEWER_MODE=inherited,
+                with patch.object(ecs, "ROOT", fixture), \
+                        patch.object(sys, "argv", args), patch.dict(os.environ, OASIS7_ECS_VIEWER_MODE=inherited,
                                                                  CARGO_TARGET_DIR=str(target.parent)), \
                         patch.object(subprocess, "check_output", side_effect=command_output), \
                         patch.object(ecs.compatibility, "source_evidence", return_value={}), \
@@ -1139,11 +1153,28 @@ class PackageTests(unittest.TestCase):
             for name in ecs.BINS:
                 (target / name).write_bytes(b"ELF fixture")
                 (target / name).chmod(0o755)
+            fixture = root / "source"
+            (fixture / "scripts").mkdir(parents=True)
+            for name in ("viewer-web-dist-contract.sh", "package-ecs-skills.py"):
+                shutil.copyfile(ROOT / "scripts" / name, fixture / "scripts" / name)
+            contract = 'set -euo pipefail; source "$1/scripts/viewer-web-dist-contract.sh"; '
             stage, web = root / "native", root / "web"
             web.mkdir()
             (web / "index.html").write_text("<html>Viewer</html>")
             (web / "viewer-optional-payload").mkdir()
             (web / "viewer-optional-payload/payload.wasm").write_bytes(b"wasm")
+            for name in subprocess.check_output(
+                ["bash", "-c", contract + "viewer_web_dist_required_files --canonical-only", "ecs-test", str(fixture)],
+                text=True,
+            ).splitlines():
+                path = web / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if not path.exists():
+                    path.write_bytes(b"canonical asset")
+            def seal():
+                subprocess.check_call(["bash", "-c", contract + 'viewer_web_dist_write_delivery_manifest "$1" "$2"',
+                                       "ecs-test", str(fixture), str(web)])
+            seal()
             def command_output(command, **_):
                 if command[0] == "git":
                     return "a" * 40
@@ -1162,7 +1193,7 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(json.loads(original)["profile"], "ecs")
 
             def assemble(output, *extra):
-                with patch.object(ecs.compatibility, "source_evidence", return_value={"schema_version": 1, "source_sha": "a" * 40, "fixture": "proof independently tested by compatibility tests"}), patch.object(ecs.skills, "source_files", return_value={name: (ROOT / "skills/oasis7-play" / name).read_bytes() for name in ("SKILL.md", "references/identity-entry.md")}), patch.object(subprocess, "check_output", return_value="a" * 40), patch.object(sys, "argv", ["ecs", "assemble", "--native", str(stage), "--web", str(web), "--out", str(output), *extra]), patch.object(subprocess, "run", side_effect=AssertionError("assembly must not compile")):
+                with patch.object(ecs, "ROOT", fixture), patch.object(ecs.compatibility, "source_evidence", return_value={"schema_version": 1, "source_sha": "a" * 40, "fixture": "proof independently tested by compatibility tests"}), patch.object(ecs.skills, "source_files", return_value={name: (ROOT / "skills/oasis7-play" / name).read_bytes() for name in ("SKILL.md", "references/identity-entry.md")}), patch.object(subprocess, "check_output", return_value="a" * 40), patch.object(sys, "argv", ["ecs", "assemble", "--native", str(stage), "--web", str(web), "--out", str(output), *extra]), patch.object(subprocess, "run", side_effect=AssertionError("assembly must not compile")):
                     ecs.main()
 
             out = root / "bundle"
@@ -1201,50 +1232,32 @@ class PackageTests(unittest.TestCase):
                 assemble(root / "symlink")
             (web / "link").unlink()
 
-            # Use the real shared shell contract in a small independent source
-            # checkout. Native and skills fixtures are unchanged; no compilation.
-            fixture = root / "source"
-            (fixture / "scripts").mkdir(parents=True)
-            for name in ("viewer-web-dist-contract.sh", "package-ecs-skills.py"):
-                shutil.copyfile(ROOT / "scripts" / name, fixture / "scripts" / name)
-            contract = 'set -euo pipefail; source "$1/scripts/viewer-web-dist-contract.sh"; '
-            command = ["bash", "-c", contract + "viewer_web_dist_required_files --canonical-only",
-                       "ecs-test", str(fixture)]
-            for name in subprocess.check_output(command, text=True).splitlines():
-                path = web / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                if not path.exists():
-                    path.write_bytes(b"canonical asset")
-            def seal():
-                subprocess.check_call(["bash", "-c", contract + 'viewer_web_dist_write_delivery_manifest "$1" "$2"',
-                                       "ecs-test", str(fixture), str(web)])
+            # Default assembly now enforces the canonical-only Viewer contract directly.
+            canonical = root / "canonical"
+            assemble(canonical)
+            self.assertTrue((canonical / "web-dist/skills/oasis7-play/SKILL.md").is_file())
+            self.assertTrue((canonical / "web-dist/viewer.js").is_file())
+            for name in ("software_safe.html", "software_safe.js.gz",
+                         "software_safe_first_agent_claim_evidence.html.br"):
+                with self.subTest(retired=name):
+                    alias = web / name
+                    alias.write_bytes(b"retired")
+                    seal()  # Even a correctly resealed alias must fail by default.
+                    rejected = root / ("reject-" + name)
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        assemble(rejected)
+                    self.assertFalse((rejected / "web-dist").exists())
+                    alias.unlink()
             seal()
-            with patch.object(ecs, "ROOT", fixture):
-                canonical = root / "canonical"
-                assemble(canonical, "--canonical-only")
-                self.assertTrue((canonical / "web-dist/skills/oasis7-play/SKILL.md").is_file())
-                self.assertTrue((canonical / "web-dist/viewer.js").is_file())
-                for name in ("software_safe.html", "software_safe.js.gz",
-                             "software_safe_first_agent_claim_evidence.html.br"):
-                    with self.subTest(retired=name):
-                        alias = web / name
-                        alias.write_bytes(b"retired")
-                        seal()  # Even a correctly resealed alias must fail.
-                        rejected = root / ("reject-" + name)
-                        with self.assertRaises(subprocess.CalledProcessError):
-                            assemble(rejected, "--canonical-only")
-                        self.assertFalse((rejected / "web-dist").exists())
-                        alias.unlink()
-                seal()
-                extra = web / "unlisted.txt"
-                extra.write_bytes(b"unlisted")
-                with self.assertRaises(subprocess.CalledProcessError):
-                    assemble(root / "unlisted", "--canonical-only")
-                extra.unlink()
-                (web / "viewer.js").unlink()
-                seal()
-                with self.assertRaises(subprocess.CalledProcessError):
-                    assemble(root / "missing-required", "--canonical-only")
+            extra = web / "unlisted.txt"
+            extra.write_bytes(b"unlisted")
+            with self.assertRaises(subprocess.CalledProcessError):
+                assemble(root / "unlisted")
+            extra.unlink()
+            (web / "viewer.js").unlink()
+            seal()
+            with self.assertRaises(subprocess.CalledProcessError):
+                assemble(root / "missing-required")
 
     def test_workflow_parallel_join_and_trust(self):
         workflow = ROOT / ".github/workflows/ecs-packages.yml"

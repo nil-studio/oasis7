@@ -287,6 +287,7 @@ jobs:
       DISPATCH: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-charge-dispatch]') }}
       SIGNAL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-charge-signal]') }}
       CHARGE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-charge]') }}
+      RESERVE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-reserve]') }}
       SIZING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-request-sizing]') }}
       CATALOG: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-catalog]') }}
       AOT_WORKER: ${{ github.event_name == 'pull_request' && (contains(github.event.pull_request.body, '[compare-rule-plan-aot]') || contains(github.event.pull_request.body, '[compare-rule-plan-catalog]')) }}
@@ -318,8 +319,8 @@ jobs:
             echo "::error::Signal comparison requires [compare-charge-dispatch]"
             exit 1
           fi
-          if [[ "$DISPATCH" == true && "$CHARGE" != true ]]; then
-            echo "::error::Dispatch crossover requires [compare-protected-charge]"
+          if [[ ( "$DISPATCH" == true || "$RESERVE" == true ) && "$CHARGE" != true ]]; then
+            echo "::error::Dispatch and reservation comparisons require [compare-protected-charge]"
             exit 1
           fi
           if [[ "$CHARGE" == true && ( "$CATALOG" != true || "$SIZING" == true ) ]]; then
@@ -522,13 +523,18 @@ jobs:
           measure() {
             local name=$1 binary=$2 output=$3 log=$4
             shift 4
-            local arm=stream
+            local arm=stream reserve=split
             if [[ "$SIZING" == true ]]; then
               if [[ "$name" == candidate* ]]; then arm=fast; fi
               set -- "$@" "--setenv=OASIS7_BENCH_REQUEST_SIZING=$arm"
             elif [[ "$CHARGE" == true ]]; then
               arm=view
               if [[ "$name" == candidate* ]]; then arm=direct; fi
+              if [[ "$RESERVE" == true ]]; then
+                arm=direct
+                if [[ "$name" == candidate* ]]; then reserve=paired; fi
+                set -- "$@" "--setenv=OASIS7_BENCH_PROTECTED_RESERVE=$reserve"
+              fi
               set -- "$@" "--setenv=OASIS7_BENCH_PROTECTED_CHARGE=$arm"
             fi
             local position=last
@@ -560,6 +566,7 @@ jobs:
               if [[ "$SIGNAL" == true ]]; then expected="$expected $expected"; fi
               test "$(sed -n 's/^charge-callback-bytes=//p' "$log" | paste -sd ' ' -)" = "$expected"
             fi
+            if [[ "$RESERVE" == true ]]; then grep -Fx "protected-reserve=$reserve" "$log"; fi
             if [[ "$CHARGE" == true ]]; then grep -Fx "protected-charge=$arm" "$log"; fi
             if [[ "$SIZING" == true ]]; then grep -Fx "request-sizing=$arm" "$log"; fi
           }
@@ -839,9 +846,13 @@ jobs:
                               assert len(a["evidence_digest"]) == 32
                           if "direct_charge" in a or "direct_charge" in b:
                               assert os.environ.get("CHARGE") == "true", k
-                              assert a["direct_charge"] is False and b["direct_charge"] is True, k
-                          assert {f:v for f,v in a.items() if not f.endswith("_ns") and f != "direct_charge"} == {
-                              f:v for f,v in b.items() if not f.endswith("_ns") and f != "direct_charge"}, k
+                              assert a["direct_charge"] is (os.environ.get("RESERVE") == "true"), k
+                              assert b["direct_charge"] is True, k
+                          if "paired_reserve" in a or "paired_reserve" in b:
+                              assert os.environ.get("RESERVE") == "true", k
+                              assert a["paired_reserve"] is False and b["paired_reserve"] is True, k
+                          assert {f:v for f,v in a.items() if not f.endswith("_ns") and f not in ("direct_charge","paired_reserve")} == {
+                              f:v for f,v in b.items() if not f.endswith("_ns") and f not in ("direct_charge","paired_reserve")}, k
                   else:
                       assert "host_ticks" not in s
               progress = cases[key]["wear_progress"]
@@ -969,6 +980,7 @@ jobs:
 
           sizing = os.environ.get("SIZING") == "true"
           charge = os.environ.get("CHARGE") == "true"
+          reserve = os.environ.get("RESERVE") == "true"
           pinned = sizing or charge
 
           def check_graph(row, baseline, trace, prepared):
@@ -1051,7 +1063,12 @@ jobs:
                               require(h[f] == b[f], (key,f))
                           require(h["prefix_root"] and h["batches"] + fanout == w["calls"], key)
                           if charge and h["batches"]:
-                              require(h.get("direct_charge") is (prefix == "candidate"), key)
+                              require(h.get("direct_charge") is (reserve or prefix == "candidate"), key)
+                          if reserve:
+                              count = h.get("indexed_reservations", 0)
+                              require(count == b.get("indexed_reservations", 0), key)
+                              if count or h["batches"]:
+                                  require(count > 0 and h.get("paired_reserve") is (prefix == "candidate"), key)
                           if pinned:
                               require(h["checked_batches"] == h["batches"], key)
                               if not fanout:
@@ -1163,6 +1180,8 @@ jobs:
                                    traced_jit=work["base"][k], traced_aot=work["measurements"][k])
                   if pinned:
                       left, right = ("view","direct") if charge else ("stream","fast")
+                      if reserve:
+                          left, right = "split", "paired"
                       for prefix in ("","traced_"):
                           result[k][prefix+left] = result[k].pop(prefix+"jit")
                           result[k][prefix+right] = result[k].pop(prefix+"aot")
@@ -1175,6 +1194,8 @@ jobs:
                   label = "Request sizing, stream vs fast with pinned AOT" if sizing else "Rule plan catalog"
                   if charge:
                       label = "Protected charge, view vs direct with pinned AOT"
+                  if reserve:
+                      label = "Host reservation, split vs paired with direct debits and pinned AOT"
                   print(f"### {label}, untraced ABBA (diagnostic only)", file=output)
                   print("Nearest-rank tick execution samples. Wall throughput includes submission and GC for advancing runs. Parallel child work overlaps. See graph.json for all rows.", file=output)
                   for k in focus:
