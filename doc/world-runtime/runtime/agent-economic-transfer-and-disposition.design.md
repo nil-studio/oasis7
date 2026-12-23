@@ -223,7 +223,7 @@ private history 先按原受控存储 prepare 后仅提交不泄密引用，orph
 
 Begin这一有限形状只消费已存在的canonical产权/组织附件/mandate/proof与原生通用签名、当前权限和守恒检查；本计划的业务条件由该一次producer判定。它不顺便创建组织授权或调用另一制度producer取得同意。须先新增原业务授权的候选先沿其原有权入口独立完成、保留真实费用/责任，再形成准确本计划；没有前置即blocked。若要求Begin自身包含额外source invoke，本profile超形状拒绝，不能漏算、挪入未来Final或改名host校验。Final的63节点包含其所有真实私有准备/原域adapter；无invoke的受控存储和proof读取仍受前节实际bytes/原服务配额约束。
 
-按实际 [World 计量](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs)，每节点 `Data=ceil(I/1024)+ceil(O/1024)+2e+m`，`Electricity=1+e+m+s`，`s=1`仅有new_state。预检的O/e/m取manifest上界、I取真实完整输入。以256KiB I/O、32effects、16emits的保守报价为592Data/50Electricity；它不是强制实际preflight或实际收费量。真实 [artifact owner payer](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs) 与其合法资金 source 须存在且明确同意，不能利用现有无owner免计费分支替生产资金。
+按实际 [World 计量](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs)，每节点 `Data=ceil(I/1024)+ceil(O/1024)+2e+m`，`Electricity=1+e+m+s`，`s=1`仅有new_state。预检的O/e/m取manifest上界、I取真实完整输入。以256KiB I/O、32effects、16emits的保守报价为592Data/50Electricity；它不是强制实际preflight或实际收费量。真实 [artifact owner payer](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs) 与其合法资金 source 须存在且明确同意，不能利用现有无owner免计费分支替生产资金。
 
 trusted command 另按 [CapabilityBudgetAccount](../../../crates/oasis7_runtime/src/world/capability_authorization_state.rs) reserve/settle：`C_reserve=ceil(F/1024)+ceil(maxO/1024)+2maxe+maxm`，actual把输出/e/m替换真实量。它与World Data/Electricity各自必须成立，不能当支付货币或双扣同一经济余额；native/旧Pure Domain不经过trusted调用的节点没有此账，不任意外推。producer F≤32KiB使cap上界368；其它实际trusted节点另限F≤64KiB且完整I/O仍合取256KiB，cap上界400。
 

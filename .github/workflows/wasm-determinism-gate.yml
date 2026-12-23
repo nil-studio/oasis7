@@ -285,6 +285,7 @@ jobs:
       CARGO_BUILD_JOBS: 4
       HOST_FLOOR: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-host]') }}
       DISPATCH: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-charge-dispatch]') }}
+      SIGNAL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-charge-signal]') }}
       CHARGE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-charge]') }}
       SIZING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-request-sizing]') }}
       CATALOG: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-catalog]') }}
@@ -311,6 +312,10 @@ jobs:
           if [[ "$FLOOR_TAIL" == true && ( "$NATIVE_TAIL" == true || "$COMPARE_REQUESTED" == true ||
                 "$PROFILE_WORKER" == true || "$AOT_WORKER" == true || "$HOST_FLOOR" == true ) ]]; then
             echo "::error::Use [native-floor-tail] only with [run-rule-plan-short]"
+            exit 1
+          fi
+          if [[ "$SIGNAL" == true && "$DISPATCH" != true ]]; then
+            echo "::error::Signal comparison requires [compare-charge-dispatch]"
             exit 1
           fi
           if [[ "$DISPATCH" == true && "$CHARGE" != true ]]; then
@@ -528,13 +533,16 @@ jobs:
             fi
             local position=last
             if [[ "$DISPATCH" == true ]]; then
-              # Counterbalance the two dispatch forms within each untraced arm.
+              # Counterbalance the dispatch forms within each untraced arm.
               case "$name" in
                 base|base1|candidate2) position=first ;;
                 candidate|candidate1|base2) position=last ;;
                 *) exit 1 ;;
               esac
               set -- "$@" "--setenv=OASIS7_BENCH_CHARGE_DISPATCH=$position"
+              if [[ "$SIGNAL" == true ]]; then
+                set -- "$@" "--setenv=OASIS7_BENCH_CHARGE_SIGNAL=1"
+              fi
             fi
             local unit="rule-plan-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$name.service"
             local group="/sys/fs/cgroup/system.slice/$unit"
@@ -549,6 +557,7 @@ jobs:
               grep -Fx "charge-dispatch=$position" "$log"
               local expected="8 0"
               if [[ "$position" == first ]]; then expected="0 8"; fi
+              if [[ "$SIGNAL" == true ]]; then expected="$expected $expected"; fi
               test "$(sed -n 's/^charge-callback-bytes=//p' "$log" | paste -sd ' ' -)" = "$expected"
             fi
             if [[ "$CHARGE" == true ]]; then grep -Fx "protected-charge=$arm" "$log"; fi
@@ -1102,22 +1111,27 @@ jobs:
                       require(len(row["wear_progress"][f]) == 64, (k,f))
 
           def dispatch_report(env, runs):
-              concrete = {}
+              groups = {"pointer": runs}
+              kinds = ["concrete"]
+              if os.environ.get("SIGNAL") == "true":
+                  kinds.extend(["local", "shared"])
               keys = {k for k in runs["base"] if k.startswith("advancing_")}
               require(len(keys) == 4, "missing advancing pair")
-              for name, ref in runs.items():
-                  doc = json.loads(Path(name + ".concrete.json").read_text())
-                  require(doc["schema"] == "oasis7.rule_plan.advancing_concrete.v1" and doc["environment"] == env, name)
-                  rows = {s["scenario_id"]:s for s in doc["scenarios"]}
-                  require(len(doc["scenarios"]) == 4 and rows.keys() == keys, name)
-                  for k, row in rows.items():
-                      check_dispatch(row, ref[k], name in ("base","measurements"))
-                  concrete[name] = rows
+              for kind in kinds:
+                  groups[kind] = {}
+                  for name, ref in runs.items():
+                      doc = json.loads(Path(name + f".{kind}.json").read_text())
+                      require(doc["schema"] == f"oasis7.rule_plan.advancing_{kind}.v1" and doc["environment"] == env, name)
+                      rows = {s["scenario_id"]:s for s in doc["scenarios"]}
+                      require(len(doc["scenarios"]) == 4 and rows.keys() == keys, name)
+                      for k, row in rows.items():
+                          check_dispatch(row, ref[k], name in ("base","measurements"))
+                      groups[kind][name] = rows
               out = {}
               for k in sorted(keys):
                   out[k] = {dispatch: {arm: metrics([group[arm+i][k] for i in "12"])
                                       for arm in ("base","candidate")}
-                            for dispatch, group in (("pointer",runs),("concrete",concrete))}
+                            for dispatch, group in groups.items()}
               Path("dispatch.json").write_text(json.dumps(out, indent=2))
 
           def compare_graph(env, ref):

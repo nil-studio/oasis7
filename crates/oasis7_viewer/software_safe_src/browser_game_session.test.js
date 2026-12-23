@@ -46,11 +46,11 @@ function setup({ bound = false, unknown = false, operations = [] } = {}) {
   const clients = [];
   const clientFactory = vi.fn((options) => {
     const client = { options, executorPublicKey: executor, agentId: "agent",
-      readTask: vi.fn(async () => { await hooks.readTask?.(options); return { fence: clone(fence), readOnly: hooks.readOnly }; }),
+      readTask: vi.fn(async () => { await hooks.readTask?.(options); return { fence: clone(fence), readOnly: hooks.readOnly, formalSetup: hooks.formalSetup }; }),
       recover: vi.fn(async () => { await hooks.recover?.(options); }), hasUnresolved: vi.fn(async () => unknown || operations.some((entry) => entry.original.kind === "prefix"
         && !operations.some((other) => ["action", "outcome"].includes(other.original.kind) && ["committed", "rejected", "expired"].includes(other.state)
           && other.original.operationId.replace(/:(action|outcome)$/, "") === entry.original.operationId.replace(/:prefix$/, "")))),
-      freshFence: vi.fn(async () => { await hooks.freshFence?.(options); return { fence: clone(fence) }; }),
+      freshFence: vi.fn(async () => { await hooks.freshFence?.(options); return { fence: clone(fence), formalSetup: hooks.formalSetup, formalNative: hooks.formalSetup }; }),
       bindFence: vi.fn(async () => {}), snapshot: vi.fn(async () => ({ active_goal: { owner_proof: { request: { content: "Build safely" } } } })),
       registerExecutor: vi.fn(async () => { await options.beforeEffect(); await hooks.registration?.(options); effectCount += 1;
         fence = { ...fence, executor_epoch: "1", executor_binding: { executor_public_key: executor } }; }),
@@ -125,6 +125,20 @@ async function ready(env) {
 }
 
 describe("browser game session authorization", () => {
+  it("keeps formal registration separate from private snapshots and production", async () => {
+    const env = setup({ bound: false }); env.hooks.formalSetup = true;
+    const session = env.create({ formalOnly: true });
+    const observed = await session.prepare({ inspectOnly: true });
+    expect(env.effects()).toBe(0);
+    expect(await session.prepare({ confirmedFence: observed.fence })).toMatchObject({ phase: "formal_bound", ready: false });
+    expect(env.effects()).toBe(1);
+    expect(env.clients.every(c => !c.snapshot.mock.calls.length)).toBe(true);
+    expect(env.runners).toHaveLength(0);
+    await expect(session.directAction({})).rejects.toMatchObject({ code: "run_confirmation_required" });
+    env.hooks.formalSetup = false;
+    await expect(session.prepare({ confirmedFence: observed.fence })).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+    expect(env.effects()).toBe(1);
+  });
   it("keeps formal task inspection separate from recovery, executor setup and model access", async () => {
     const env = setup({ bound: true }); env.hooks.readOnly = true;
     const session = env.create();

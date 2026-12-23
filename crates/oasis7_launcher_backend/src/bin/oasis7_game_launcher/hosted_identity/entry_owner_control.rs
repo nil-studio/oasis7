@@ -63,6 +63,12 @@ impl IdentityService {
                         | "formal_task_create"
                         | "formal_goal_prepare"
                         | "formal_goal_publish"
+                        | "formal_goal_snapshot"
+                        | "formal_context_prepare"
+                        | "formal_context_lookup"
+                        | "formal_delegation"
+                        | "formal_executor_bind"
+                        | "formal_native_delegation"
                 )
             ) {
                 self.store.transaction(|tx| {

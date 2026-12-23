@@ -170,11 +170,9 @@ fn participant_governed_migration_preserves_existing_agent_assets_and_replays() 
             .subject_public_key,
     )
     .unwrap();
-    assert!(
-        world
-            .clone()
-            .with_devlocal_participant_authority(local)
-            .is_err()
+    assert_participant_policy_err(
+        &world.clone().with_devlocal_participant_authority(local),
+        "world .clone() .with_devlocal_participant_authority(local)",
     );
 
     assert_eq!(world.state(), &before);
@@ -272,11 +270,9 @@ fn participant_governed_empty_attestation_admits_existing_world_and_bad_evidence
             }
             _ => unreachable!(),
         }
-        assert!(
-            world
-                .install_participant_policy_with_finality_proof(policy.clone(), invalid)
-                .is_err(),
-            "{kind}"
+        assert_participant_policy_err(
+            &world.install_participant_policy_with_finality_proof(policy.clone(), invalid),
+            kind,
         );
         assert_eq!(world.snapshot(), before);
     }
@@ -435,11 +431,9 @@ fn participant_governed_authorized_bad_migration_still_checks_live_uniqueness_an
         authorize(&mut world, &policy, &mut proof);
         let before = world.snapshot();
         let journal = world.journal().clone();
-        assert!(
-            world
-                .install_participant_policy_with_finality_proof(policy, proof)
-                .is_err(),
-            "{kind}"
+        assert_participant_policy_err(
+            &world.install_participant_policy_with_finality_proof(policy, proof),
+            kind,
         );
         assert_eq!(world.snapshot(), before);
         assert_eq!(world.journal(), &journal);
@@ -530,10 +524,9 @@ fn participant_instance_epoch_is_freshness_fence_not_new_account_qualification()
     world
         .install_participant_policy_with_finality_proof(next.clone(), proof)
         .unwrap();
-    assert!(
-        world
-            .apply_participant_registration(&owner, &old_grant, fixture::BRANCH_ID, 0)
-            .is_err()
+    assert_participant_policy_err(
+        &world.apply_participant_registration(&owner, &old_grant, fixture::BRANCH_ID, 0),
+        "world .apply_participant_registration(&owner, &old_grant, fixture::BR...",
     );
     let fresh = grant(&next, &original, world.state().time);
     assert_eq!(
@@ -590,10 +583,25 @@ fn participant_instance_epoch_is_freshness_fence_not_new_account_qualification()
     future.identity_namespace.instance_epoch = DecimalU64(3);
     let future_grant = grant(&next, &future, world.state().time);
     let future_owner = sign_read_request(GAME_PARTICIPANT_REGISTER_DOMAIN, future, &key).unwrap();
-    assert!(
-        world
-            .apply_participant_registration(&future_owner, &future_grant, fixture::BRANCH_ID, 0)
-            .is_err()
+    assert_participant_policy_err(
+        &world.apply_participant_registration(&future_owner, &future_grant, fixture::BRANCH_ID, 0),
+        "world .apply_participant_registration(&future_owner, &future_grant, f...",
     );
     World::from_snapshot(world.snapshot(), world.journal().clone()).unwrap();
+}
+
+fn assert_participant_policy_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -12,6 +12,7 @@ members = [
     "crates/oasis7_model_provider",
     "crates/oasis7_simulator",
     "crates/oasis7_runtime",
+    "crates/oasis7_runtime_kernel",
     "crates/oasis7_runtime_host",
     "crates/oasis7_runtime_world_host",
     "crates/oasis7_world_state",

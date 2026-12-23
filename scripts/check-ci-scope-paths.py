@@ -32,7 +32,6 @@ LEGACY_PRODUCTION_FULL_TIER_FILES = frozenset(
         "crates/oasis7_runtime/src/native.rs",
         "crates/oasis7_runtime/src/world/agent_intent_terminal.rs",
         "crates/oasis7_runtime/src/world/bootstrap_power.rs",
-        "crates/oasis7_runtime/src/world/cognition_economy.rs",
         "crates/oasis7_runtime/src/world/mod.rs",
         "crates/oasis7_runtime/src/world_rules.rs",
     }

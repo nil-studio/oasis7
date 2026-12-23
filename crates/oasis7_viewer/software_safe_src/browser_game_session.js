@@ -14,7 +14,7 @@ import { readBrowserActionPreview, endBrowserActionPreview, openBrowserPreviews 
 const same = sameBrowserValue;
 const fail = (code) => { throw new BrowserGameError(code); };
 // Pins and ownership come from the installed, authenticated Viewer session.
-export function createBrowserGameSession({ config, accountId, agentId, ownerSigner,
+export function createBrowserGameSession({ config, accountId, agentId, ownerSigner, formalOnly = false,
   isCurrent = () => true, locks = globalThis.navigator?.locks,
   documentRef = globalThis.document, windowRef = globalThis.window,
   navigatorRef = globalThis.navigator, now = Date.now,
@@ -99,7 +99,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
     const controller = new AbortController(); operationController = controller;
     const expected = ++generation; preparing = true; credential = null; runGeneration = null;
     const checked = () => check(expected, controller);
-    publish({ phase: "preparing", ready: false, code: null });
+    publish({ phase: "preparing", ready: false, code: null, goal: null });
     try {
       codec ??= await protocolLoader(); checked();
       const scope = { worldId: config.world.world_id, genesisDigest: config.world.genesis_digest, accountId, agentId };
@@ -107,11 +107,12 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
       const participant = participantFactory({ config, codec, ownerSigner, accountId, agentId, signal: controller.signal });
       await participant.prepare(); checked();
       let registrationAllowed = false;
-      const dependencies = { config, codec, ownerSigner, executorSigner, participantProofs: participant.getParticipantProofs,
+      const dependencies = { config, codec, formalOnly, ownerSigner, executorSigner, participantProofs: participant.getParticipantProofs,
         agentId, gatewayCall: participant.gatewayCall, signal: controller.signal,
         beforeEffect: async () => { checked(); if (!registrationAllowed) fail("run_confirmation_required"); } };
       const readOnly = { load: async () => ({ operations: [] }), remember: async () => fail("task_scope_required") };
       const observed = await clientFactory({ ...dependencies, recovery: readOnly }).readTask(); checked();
+      if (formalOnly && typeof observed.formalSetup !== "boolean") fail("participant_discovery_mismatch");
       if (observed.readOnly) {
         // The ordinary recovery journal can itself dispatch private operations.
         client = null; recovery = null; runner = null;
@@ -130,13 +131,14 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
         publish({ phase: "inspected", ready: false, code: unknown ? "recovery_required" : null, fence: observed.fence, goal: null });
         return { ...status };
       }
+      if (formalOnly && !observed.formalSetup) fail("game_protocol_unavailable");
       if (!same(confirmedFence, observed.fence)) fail("task_fence_changed");
       if (unknown) fail("recovery_required");
       await checkHostedRun(expected, controller); checked();
       registrationAllowed = true;
       const existing = observed.fence.executor_binding;
       if (existing?.executor_public_key !== executorSigner.publicKeyHex) {
-        if (existing && !takeover) fail("executor_takeover_confirmation_required");
+        if (existing && (formalOnly || !takeover)) fail("executor_takeover_confirmation_required");
         const operationId = codec.requestDigest("browser-executor-registration", JSON.stringify({ fence: observed.fence, executor: executorSigner.publicKeyHex }));
         const recorded = (await localRecovery.load()).operations; checked();
         let delegationGeneration = 1;
@@ -146,7 +148,12 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
           if (request?.delegate_public_key === executorSigner.publicKeyHex && Number.isSafeInteger(request.generation)) delegationGeneration = Math.max(delegationGeneration, request.generation + 1);
         }
         checked();
-        await localClient.registerExecutor({ operationId, confirmedFence: observed.fence, executorId: `browser:${executorSigner.publicKeyHex}`, generation: delegationGeneration, nonce: now() }); checked();
+        const register = () => localClient.registerExecutor({ operationId, confirmedFence: observed.fence, executorId: `browser:${executorSigner.publicKeyHex}`, generation: delegationGeneration, nonce: now() });
+        if (formalOnly) {
+          if (!locks?.request) fail("locks_unavailable");
+          await withAgentLock(expected, controller, register);
+        } else await register();
+        checked();
       }
       const current = await localClient.freshFence(); checked();
       registrationAllowed = false;
@@ -180,6 +187,15 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
       };
       localClient = clientFactory({ ...dependencies, recovery: localRecovery, taskId: current.fence.task_id, beforeEffect: runtimePermit });
       await localClient.bindFence(current.fence); checked();
+      if (formalOnly) {
+        if (!current.formalSetup) fail("game_protocol_unavailable");
+        const snapshot = current.formalSnapshot ? await localClient.snapshot() : null; checked();
+        const content = snapshot?.active_goal?.owner_proof?.request?.content;
+        client = localClient; recovery = localRecovery; runner = null;
+        publish({ phase: "formal_bound", ready: false, code: null, fence: current.fence,
+          formalNative: current.formalNative === true, goal: content?.goal_text ?? null });
+        return { ...status };
+      }
       const taskSnapshot = await localClient.snapshot(); checked();
       const goal = taskSnapshot.active_goal?.owner_proof?.request?.content;
       let budgetRunId;
@@ -241,7 +257,8 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
   }
   async function playerOperation(mode, options = {}) {
     lastWall = now(); assertCurrent();
-    if (!status.ready || !client || !recovery || operationController?.signal.aborted) fail("run_confirmation_required");
+    const setupGrant = formalOnly && mode === "grant" && status.phase === "formal_bound" && status.formalNative;
+    if ((!status.ready && !setupGrant) || !client || !recovery || operationController?.signal.aborted) fail("run_confirmation_required");
     if (starting === generation || runner?.state().phase === "running" || playerPermit) fail("already_running");
     if (!options.confirmedFence || !same(options.confirmedFence, status.fence)) fail("task_fence_changed");
     if (typeof locks?.request !== "function") fail("locks_unavailable");
@@ -256,7 +273,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
           onState: (next) => { check(expected, controller); publish(next); } };
         if (mode === "grant") {
           const result = await client.nativeGrant(options); check(expected, controller);
-          publish({ phase: "ready", code: null, nativeGrant: result.grant, agentDelegated: false }); return result;
+          publish({ phase: formalOnly ? "formal_bound" : "ready", code: null, nativeGrant: result.grant, agentDelegated: false }); return result;
         }
         if (mode === "end_preview") {
           const result = await endBrowserActionPreview(dependencies); check(expected, controller);

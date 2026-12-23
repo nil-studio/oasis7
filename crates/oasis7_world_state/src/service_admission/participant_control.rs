@@ -110,6 +110,7 @@ struct Projection {
     current: Option<(String, Fingerprint)>,
     grants: BTreeMap<String, Usage>,
     positions: BTreeMap<String, usize>,
+    latest_grant: Option<usize>,
 }
 
 /// Only the ordered receipts are persisted. Derived indexes are reconstructed
@@ -156,7 +157,79 @@ pub fn binding_digest(binding: &GameParticipantReceiptV1) -> Result<String, Stri
     request_digest("participant-control-binding-v1", binding)
 }
 
+/// Only the currently usable, already committed production scope. Never a
+/// capability. Reads do not consume quota, issue a lease or expose past keys.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CurrentProduction<'a> {
+    pub device: Fingerprint,
+    pub grant_id: &'a str,
+    pub task_id: &'a str,
+    pub remaining_batches: u64,
+    pub valid_until: u64,
+}
+
+pub struct HandoverOffer<'a> {
+    pub grant_id: &'a str,
+    pub grant: &'a ProductionGrantV1,
+    pub remaining_batches: u64,
+}
+
 impl ParticipantControlV1 {
+    /// Offer only the most recent grant. Never silently fall back to an
+    /// earlier permission after a later approval expires or is withdrawn.
+    pub fn handover_offer(&self, tick: u64) -> Option<HandoverOffer<'_>> {
+        let records = &self.history.records;
+        if records.last()?.outcome.committed_tick > tick {
+            return None;
+        }
+        let id = &records.get(self.index.latest_grant?)?.request.operation_id;
+        let (grant, generation) = self.index.grant(records, id, tick).ok()?;
+        let usage = self.index.grants.get(id)?;
+        if usage.revoked || usage.consumed >= grant.max_batches {
+            return None;
+        }
+        if let ApprovalV1::Single { handover_id, .. } = &grant.approval
+            && (generation != self.generation() || self.index.positions.contains_key(handover_id))
+        {
+            return None;
+        }
+        Some(HandoverOffer {
+            grant_id: id,
+            grant,
+            remaining_batches: grant.max_batches - usage.consumed,
+        })
+    }
+
+    /// Call after validating the row against the current registration and
+    /// policy. The derived indexes are rebuilt on decode. Do not replay all
+    /// historical grants to resolve the selected account on every login.
+    pub fn current_production(&self, tick: u64) -> Option<CurrentProduction<'_>> {
+        let (grant_id, device) = self.index.current.as_ref()?;
+        let (grant, _) = self
+            .index
+            .grant(&self.history.records, grant_id, tick)
+            .ok()?;
+        // Reuse actual spend admission for one batch, including revocation,
+        // expiry, time regression and exhaustion. The simulation is read only.
+        let after = self
+            .projected_production_spend(
+                self.generation(),
+                *device,
+                grant_id,
+                &grant.task_id,
+                1,
+                tick,
+            )
+            .ok()?;
+        Some(CurrentProduction {
+            device: *device,
+            grant_id,
+            task_id: &grant.task_id,
+            remaining_batches: grant.max_batches - (after - 1),
+            valid_until: grant.valid_until,
+        })
+    }
+
     /// The binding must already have been validated by the participant registry.
     pub fn start(
         binding: &GameParticipantReceiptV1,
@@ -381,6 +454,7 @@ impl Projection {
                     return Err("invalid single handover target".into());
                 }
                 self.grants.insert(id.clone(), Usage::default());
+                self.latest_grant = Some(records.len());
                 0
             }
             ControlChangeV1::Handover { grant_id, device } => {

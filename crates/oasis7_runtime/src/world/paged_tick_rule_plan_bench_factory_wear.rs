@@ -641,7 +641,7 @@ pub(super) fn measure_matrix(
     }
 }
 
-pub(super) fn measure_advancing_pair<C: FnMut() -> bool + Copy + 'static>(
+pub(super) fn measure_advancing_pair<C: FnMut() -> bool + Copy>(
     worker: super::advancing::AdvancingWorker<'_, C>,
     cfg: super::RulePlanBenchRunConfig,
     steady_rows: usize,

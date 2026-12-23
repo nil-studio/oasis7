@@ -12,8 +12,11 @@ const json = JSON.stringify;
 const scope = { identity_namespace: identity, world, account_id: accountId };
 const ownerKey = "canonical-owner:" + json([world.world_id, world.genesis_digest, accountId]);
 const codec = {
+  requestDigest: (domain, value) => domain === "participant-account-world" ? "blake3:" + "a".repeat(64) :
+    "blake3:" + JSON.parse(value),
   signingBytes: (domain, request) => Uint8Array.from(encoder.encode(domain + request)),
   build: (kind, input) => {
+    if (kind === "participant_device_fingerprint") return input;
     if (kind === "participant_agent_id") return json("agent");
     if (kind === "field") {
       const { json: raw, path } = JSON.parse(input);
@@ -433,4 +436,152 @@ it("upgrades a legacy receipt atomically only for the same verified registration
   await expect((await open()).continueOriginal(true)).rejects.toThrow("participant_binding_required");
   expect(record().registrationTerminalReply).toBe(promoted);
   expect(calls.filter(c => c.path === "/participant/submit")).toHaveLength(1);
+});
+
+it("keeps controlled accounts out of Owner recovery and requires an exact formal device projection", async () => {
+  const { gateway, client, storage, calls } = fixture();
+  gateway.status = "bound";
+  gateway.formal = true;
+  const current = { device_fingerprint: "a".repeat(64), grant_id: "allow", task_id: "smelt", valid_until_tick: "24",
+    remaining_batches: "18446744073709551615" };
+  const value = {
+    state: { status: "bound", agent_id: "agent", owner_generation: "1",
+      owner_key_digest: "blake3:" + "e".repeat(64), control_generation: "3" },
+    participant_formal_publication: {
+      anchor: { position: 10, record_id: "a".repeat(64), active_authority_id: "b".repeat(64) },
+      checkpoint_digest: "c".repeat(64), authority_context: "d".repeat(64),
+    },
+    participant_control: { generation: "3", logical_tick: "24", current, offer: null,
+      branch_id: "main", reorg_epoch: "0", account_key: "blake3:" + "a".repeat(64),
+      binding_digest: "blake3:" + "b".repeat(64), policy_digest: "blake3:" + "c".repeat(64) },
+    next_action: "verify_control_device",
+  };
+  gateway.binding = value;
+  const entry = client();
+  const seen = await entry.read();
+  expect(seen.control.current).toEqual(current);
+  await expect(entry.open(true)).rejects.toThrow("control_elsewhere");
+  await expect(entry.openObserved(true, seen)).rejects.toThrow("control_elsewhere");
+  gateway.binding = structuredClone(value);
+  gateway.binding.participant_control.current = null;
+  expect((await entry.read()).control.current).toBeNull();
+  for (const mutate of [
+    v => { delete v.participant_formal_publication; },
+    v => { delete v.participant_control.current; },
+    v => { v.state.control_generation = "0"; },
+    v => { v.participant_control.generation = "4"; },
+    v => { v.participant_control.current.device_fingerprint = "0".repeat(64); },
+    v => { v.participant_control.current.valid_until_tick = "23"; },
+    v => { v.participant_control.current.remaining_batches = "18446744073709551616"; },
+    v => { v.participant_control.current.task_id = ""; },
+  ]) {
+    gateway.binding = structuredClone(value);
+    mutate(gateway.binding);
+    await expect(entry.read()).rejects.toThrow("participant_response_unknown");
+  }
+  gateway.formal = false;
+  gateway.binding = value;
+  await expect(entry.read()).rejects.toThrow("participant_response_unknown");
+  expect(storage.records.size).toBe(0);
+  expect(calls.every(c => c.path === "/participant/binding")).toBe(true);
+});
+
+async function transfer() {
+  const { client, gateway, storage, calls } = fixture();
+  const a = client();
+  await a.open(true);
+  const owner = storage.records.get(ownerKey);
+  const bStore = local();
+  const b = client(bStore);
+  gateway.formal = true;
+  gateway.status = "bound";
+  const control = {
+    generation: "0", logical_tick: "24", proof_until_tick: "30", current: null, offer: null,
+    branch_id: "main", reorg_epoch: "0", account_key: "blake3:" + "a".repeat(64),
+    binding_digest: "blake3:" + "b".repeat(64), policy_digest: "blake3:" + "c".repeat(64),
+  };
+  const state = { status: "bound", agent_id: "agent", owner_generation: "1",
+    owner_key_digest: "blake3:" + owner.publicKeyHex, control_generation: "0" };
+  const publication = { anchor: { position: 10, record_id: "a".repeat(64), active_authority_id: "b".repeat(64) },
+    checkpoint_digest: "c".repeat(64), authority_context: "d".repeat(64) };
+  gateway.binding = { participant_formal_publication: publication, next_action: "verify_original_owner",
+    state, participant_control: control };
+  const original = { kind: "single", task_id: "smelt", max_batches: "2", valid_until_tick: "90" };
+  const cleared = () => { calls.length = 0; };
+  cleared();
+  return { a, b, reopen: () => client(bStore), calls, bStore, gateway, control, state, publication, original };
+}
+
+async function verifies(signer, domain) {
+  const pub = await webcrypto.subtle.importKey("raw", Buffer.from(signer.subject_public_key, "hex"), "Ed25519", false, ["verify"]);
+  return webcrypto.subtle.verify("Ed25519", pub, Buffer.from(signer.signature_hex, "hex"), codec.signingBytes(domain, json(signer.request)));
+}
+
+it.each(["single", "preauthorize"])("uses the original Owner and an independent device for %s approval", async kind => {
+  const { a, b, reopen, calls, bStore, control, state, original, gateway } = await transfer();
+  await expect(b.prepareControlDevice(false)).rejects.toThrow("participant_consent_required");
+  expect(bStore.storage.records.size).toBe(0);
+  const device = await b.prepareControlDevice(true);
+  expect(await reopen().prepareControlDevice(true)).toEqual(device);
+  const target = kind === "single" ? device : {};
+  const choice = { ...original, kind, ...target };
+  await expect(b.previewControl(true, choice)).rejects.toThrow("identity_missing");
+  const preview = await a.previewControl(true, choice);
+  expect(preview.request.change.grant.max_batches).toBe(2);
+  const owner = await a.confirmControl(true, preview);
+  expect(owner.requires_fresh_admission).toBe(false);
+  expect(await verifies(owner.signer, "participant_control_owner_grant_v1")).toBe(true);
+  expect(await verifies(owner.signer, "participant_control_device_accept_v1")).toBe(false);
+  await expect(a.confirmControl(true, preview)).rejects.toThrow("participant_control_mismatch");
+  await expect(b.previewControl(true, { kind: "accept" })).rejects.toThrow("participant_control_mismatch");
+  // A separately committed World grant is required before the device can sign.
+  control.offer = { grant_id: owner.signer.request.operation_id, task_id: "smelt", remaining_batches: "2",
+    valid_until_tick: "90", device_fingerprint: null, handover_id: null, ...target };
+  const accept = await b.previewControl(true, { kind: "accept" });
+  if (kind === "single") expect(accept.request.operation_id).toBe(device.handover_id);
+  expect(accept.request.change.handover.grant_id).toBe(control.offer.grant_id);
+  const devicePart = await b.confirmControl(true, accept);
+  expect(devicePart.requires_fresh_admission).toBe(true);
+  expect(devicePart).not.toHaveProperty("fresh_issuer_signature");
+  expect(await verifies(devicePart.signer, "participant_control_device_accept_v1")).toBe(true);
+  expect(await verifies(devicePart.signer, "participant_control_fresh_admission_v1")).toBe(false);
+  control.current = { device_fingerprint: device.device_fingerprint, grant_id: control.offer.grant_id,
+    task_id: "smelt", remaining_batches: "1", valid_until_tick: "90" };
+  control.generation = state.control_generation = "1";
+  gateway.binding.next_action = "verify_control_device";
+  expect(await reopen().matchesControlDevice(await b.read())).toBe(true);
+  expect(await a.matchesControlDevice(await a.read())).toBe(false);
+  await expect(b.open(true)).rejects.toThrow("control_elsewhere");
+  await expect(a.open(true)).rejects.toThrow("control_elsewhere");
+  const revoke = await a.previewControl(true, { kind: "revoke", grant_id: control.offer.grant_id });
+  const stop = await a.confirmControl(true, revoke);
+  expect(await verifies(stop.signer, "participant_control_owner_revoke_v1")).toBe(true);
+  // Replacing the projected offer never revokes previous grants implicitly.
+  control.offer = control.current = null;
+  const prior = await a.previewControl(true, { kind: "revoke", grant_id: "older-allow" });
+  expect((await a.confirmControl(true, prior)).signer.request.change).toEqual({ revoke: { grant_id: "older-allow" } });
+  expect(bStore.storage.records.has(ownerKey)).toBe(false);
+  expect(calls.every(c => c.path === "/participant/binding")).toBe(true);
+});
+
+it("rejects altered previews, lost device keys, changed generations and superseded approvals", async () => {
+  const { a, b, control, original, state, gateway, bStore } = await transfer();
+  const device = await b.prepareControlDevice(true);
+  const preview = await a.previewControl(true, { ...original, ...device });
+  preview.request.change.grant.max_batches++;
+  await expect(a.confirmControl(true, preview)).rejects.toThrow("participant_control_mismatch");
+  control.offer = { grant_id: "g", task_id: "smelt", remaining_batches: "1", valid_until_tick: "90", ...device };
+  const first = await b.previewControl(true, { kind: "accept" });
+  control.offer.grant_id = "replacement";
+  await expect(b.confirmControl(true, first)).rejects.toThrow("participant_control_mismatch");
+  const second = await b.previewControl(true, { kind: "accept" });
+  control.generation = state.control_generation = "1";
+  gateway.binding.next_action = "verify_control_device";
+  await expect(b.confirmControl(true, second)).rejects.toThrow("participant_control_mismatch");
+  await expect(b.previewControl(true, { kind: "accept" })).rejects.toThrow("participant_control_mismatch");
+  control.offer.handover_id = control.offer.device_fingerprint = null;
+  const third = await b.previewControl(true, { kind: "accept" });
+  bStore.storage.records.clear();
+  await expect(b.confirmControl(true, third)).rejects.toThrow("participant_control_mismatch");
+  expect(bStore.storage.records.size).toBe(0);
 });

@@ -73,7 +73,7 @@ impl FormalLiveService {
         )
     }
 
-    fn owner_lookup(
+    pub(in super::super) fn owner_lookup(
         &self,
         q: &OwnerLookupV1,
     ) -> Result<
@@ -88,6 +88,13 @@ impl FormalLiveService {
         let original = match &q.lookup.original {
             BrowserPayload::GameTaskCreate(s) => WorldServicePayloadV1::GameTaskCreate(s.clone()),
             BrowserPayload::GameGoalPublish(s) => WorldServicePayloadV1::GameGoalPublish(s.clone()),
+            BrowserPayload::Delegation(s) => WorldServicePayloadV1::Delegation(s.clone()),
+            BrowserPayload::GameExecutorControl(s) => {
+                WorldServicePayloadV1::GameExecutorControl(s.clone())
+            }
+            BrowserPayload::GameNativeDelegation(s) => {
+                WorldServicePayloadV1::GameNativeDelegation(s.clone())
+            }
             _ => return Err("unsupported owner operation".into()),
         };
         // Validate the current owner, generation and branch without repeating
@@ -96,7 +103,7 @@ impl FormalLiveService {
         let anchor = {
             let pin = self.published.pin().map_err(|e| e.to_string())?;
             let cut = pin.lock().map_err(|_| "owner lookup publication lock")?;
-            payload_authority::validate_lookup_payload(&cut.world, &original)?;
+            validate_owner_receipt(&cut.world, &original)?;
             cut.anchor.clone()
         };
         let request = FormalAuthenticatedLookupV1 {
@@ -234,4 +241,62 @@ impl FormalLiveService {
             .map_err(|e| e.to_string())?;
         Ok((reply, anchor))
     }
+}
+
+// A rotated or revoked delegate cannot act, but the unchanged Owner must
+// still be able to recover the exact signed result. Do not re-run fresh
+// signer-generation admission against a historical lookup. The caller then
+// verifies the original and receipt against the complete business proof.
+fn validate_owner_receipt(world: &World, original: &WorldServicePayloadV1) -> Result<(), String> {
+    use oasis7_client_api::world_service::private_goal::verify_owner_signature_strict;
+    let (agent, signer, owner, generation, world_id, branch) = match original {
+        WorldServicePayloadV1::Delegation(s) => {
+            let r = &s.request;
+            verify_owner_signature_strict(
+                "delegation",
+                r,
+                &s.subject_public_key,
+                &s.signature_hex,
+            )?;
+            (
+                &r.agent_id,
+                &s.subject_public_key,
+                &r.owner_binding,
+                r.agent_identity_generation,
+                &r.world_id,
+                &r.branch_id,
+            )
+        }
+        WorldServicePayloadV1::GameExecutorControl(s) => {
+            game_task::verify_executor_control(s)?;
+            let f = &s.request.fence;
+            let binding = world
+                .current_cognition_runtime_binding()
+                .map_err(|_| "owner history unavailable")?;
+            if f.reorg_epoch.0 != binding.reorg_epoch
+                || world.chain_resource_manifest().genesis_ref.as_ref() != Some(&f.genesis_digest)
+            {
+                return Err("executor receipt history mismatch".into());
+            }
+            (
+                &f.agent_id,
+                &s.subject_public_key,
+                &f.owner_binding,
+                f.owner_generation.0,
+                &f.world_id,
+                &f.branch_id,
+            )
+        }
+        _ => return payload_authority::validate_lookup_payload(world, original),
+    };
+    let current = agent_chat::owner_view(world, agent)?.ok_or("owner history unavailable")?;
+    if signer != &current.public_key
+        || owner != &current.player_id
+        || generation != current.canonical_authority.agent_identity_generation
+        || branch != &current.canonical_authority.branch_id
+        || world_id != &current.world_id
+    {
+        return Err("owner receipt authority changed".into());
+    }
+    Ok(())
 }

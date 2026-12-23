@@ -1005,7 +1005,7 @@ crate_to_ring_static() {
     oasis7_signer_protocol|oasis7_observability)
       echo 0
       ;;
-    oasis7|oasis7_simulator|oasis7_runtime|oasis7_wasm_*|\
+    oasis7|oasis7_simulator|oasis7_runtime|oasis7_runtime_kernel|oasis7_wasm_*|\
     oasis7_builtin_wasm_modules|oasis7_executable_image|oasis7_runtime_host|oasis7_runtime_world_host|\
     scenario_test_runner|wasm_build_suite|wasm_module_observe)
       echo 1

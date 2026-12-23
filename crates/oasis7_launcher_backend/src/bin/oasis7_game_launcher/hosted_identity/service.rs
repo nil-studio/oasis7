@@ -217,8 +217,6 @@ impl IdentityService {
     pub fn new(mut config: IdentityConfig) -> Result<Self, String> {
         let local_registration_enabled =
             local_registration_flag(std::env::var(LOCAL_REGISTRATION_ENV))?;
-        super::config::reject_legacy_import_settings()?;
-        super::config::reject_legacy_account_file()?;
         let webauthn = WebAuthnAdapter::new(&config.rp.rp_id, &config.rp.allowed_origins)
             .map_err(|_| "invalid WebAuthn configuration".to_string())?;
         let mut store = if let Some(table) = config.tablestore.take() {

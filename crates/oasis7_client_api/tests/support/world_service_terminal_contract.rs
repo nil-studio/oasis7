@@ -58,7 +58,10 @@ fn historical_terminal_bytes_and_signing_payload_remain_exact() {
         signing_bytes(LOOKUP_PATH, &old).unwrap(),
         signing_bytes(LOOKUP_PATH, &current).unwrap()
     );
-    assert!(serde_json::from_value::<FrozenHistoricalAuthorityV1>(current_value()).is_err());
+    assert_terminal_contract_err(
+        &serde_json::from_value::<FrozenHistoricalAuthorityV1>(current_value()),
+        "serde_json::from_value::<FrozenHistoricalAuthorityV1>(current_value())",
+    );
 }
 
 #[test]
@@ -117,21 +120,27 @@ fn current_journal_terminal_modes_events_and_receipt_fail_closed() {
     let mut late = original.clone();
     late["admitted_at_tick"] = json!(303);
     late["current_authenticated_journal"]["prefix_event_time"] = json!(303);
-    assert!(
-        serde_json::from_value::<TerminalRecoveryAuthorityV1>(late)
+    assert_terminal_contract_err(
+        &serde_json::from_value::<TerminalRecoveryAuthorityV1>(late)
             .unwrap()
-            .validate(&correlation())
-            .is_err()
+            .validate(&correlation()),
+        "serde_json::from_value::<TerminalRecoveryAuthorityV1>(late) .unwrap()...",
     );
     let mut formal = response.clone();
     formal.formal_profile = Some(FormalReadProfileV1::controlled());
-    assert!(formal.validate(&correlation()).is_err());
+    assert_terminal_contract_err(
+        &formal.validate(&correlation()),
+        "formal.validate(&correlation())",
+    );
     let mut fake_commit = response;
     fake_commit.outcome = IntentOutcome::Committed {
         commit: Box::new(commit(227)),
         receipt: json!({"dispatched":true}),
     };
-    assert!(fake_commit.validate(&correlation()).is_err());
+    assert_terminal_contract_err(
+        &fake_commit.validate(&correlation()),
+        "fake_commit.validate(&correlation())",
+    );
     for pointer in [
         "/current_authenticated_journal",
         "/current_authenticated_journal/prefix_receipt",
@@ -144,6 +153,25 @@ fn current_journal_terminal_modes_events_and_receipt_fail_closed() {
             .as_object_mut()
             .unwrap()
             .insert("unknown".into(), json!(true));
-        assert!(serde_json::from_value::<TerminalRecoveryAuthorityV1>(value).is_err());
+        assert_terminal_contract_err(
+            &serde_json::from_value::<TerminalRecoveryAuthorityV1>(value),
+            "serde_json::from_value::<TerminalRecoveryAuthorityV1>(value)",
+        );
+    }
+}
+
+fn assert_terminal_contract_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

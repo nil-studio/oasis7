@@ -219,8 +219,10 @@ fn full_policy_and_treasury_validation_priority_table_is_nonmutating() {
         next.max_supply = Some(100);
     }
     natural(world, event, "max_supply cannot be below");
+    let (base_world, base_event) = fixtures().swap_remove(0);
     for duplicate_proposal in [false, true] {
-        let (mut world, event) = fixtures().swap_remove(0);
+        let mut world = base_world.clone();
+        let event = base_event.clone();
         world
             .append_event_for_test(WorldEventBody::Domain(event.clone()), None)
             .unwrap();
@@ -380,8 +382,10 @@ fn full_policy_and_treasury_validation_priority_table_is_nonmutating() {
 fn material_precedence_mailboxes_and_action_raw_published_roots_match() {
     let world_key = MaterialLedgerId::world();
     let unrelated = MaterialLedgerId::site("material-41b1");
+    let (base_world, base_event) = fixtures().swap_remove(1);
     for mode in 0..3 {
-        let (world, event) = fixtures().swap_remove(1);
+        let world = base_world.clone();
+        let event = base_event.clone();
         let mut state = world.state().clone();
         state.materials.insert("legacy".into(), 7);
         state
@@ -407,7 +411,7 @@ fn material_precedence_mailboxes_and_action_raw_published_roots_match() {
         world
             .append_event_for_test(
                 WorldEventBody::Domain(DomainEvent::AgentRegistered {
-            registration_contract_version: 0,
+                    registration_contract_version: 0,
                     agent_id: "alice".into(),
                     pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
                 }),

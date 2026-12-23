@@ -345,4 +345,4 @@ test_tier_required 对同一实现候选逐一做正常、拒绝、同 tick 顺�
 [r1]: ../../../crates/oasis7_builtin_wasm_modules/m4_product_material_iron_ingot/src/lib.rs
 [r2]: ../../../crates/oasis7_builtin_wasm_modules/_templates/m4_product_module_template.rs
 [r3]: ../../../crates/oasis7_runtime/src/world/economy.rs
-[r4]: ../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs
+[r4]: ../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs

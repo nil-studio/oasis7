@@ -920,7 +920,6 @@ pub(super) fn scope_matches_command(
 /// target-less payload is denied instead of being interpreted as an implicit
 /// wildcard.  Selector lists are allowlists; an omitted (`None`) selector
 /// authorizes only an un-targeted value for that dimension.
-#[path = "capability_authorization_selectors.rs"]
-mod selectors;
+pub(super) use oasis7_runtime_kernel::world::capability_authorization_selectors as selectors;
 pub(super) use selectors::scope_selectors_match_json;
 pub(in crate::world) use selectors::scope_selectors_match_json_with_work;

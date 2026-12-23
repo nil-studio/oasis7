@@ -267,7 +267,7 @@ SC-31和U producer只接受当前B对其工厂/目的Site及用途的声明；A�
 
 本profile只读报告不执行module，不新增Data/E费用或预算reserve。正常供给/制造业务本体只有原运输2E与B原生产4E，其他实际背景费用按§5.6的W单列；历史A铁生产和历史validator费用从原receipt保留，不再次计入。
 
-若向A显示未来独立铁生产，原 [铁validator](../../../crates/oasis7_builtin_wasm_modules/m4_product_material_iron_ingot/src/lib.rs) 是 `m4.product.material.iron_ingot`、stack limit500；原 [manifest](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs) 为Pure Domain、64MiB、gas2,000,000、call_rate64、max_output_bytes4096、max_effects0、max_emits2。当前profile必须绑定实际artifact owner V及其有效Data20/E10，实际完整canonical CBOR输入≤4096B。原 [fee arithmetic](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs) 给预检上界 `ceil(I/1024)+4+2≤10Data`、`1+0+2+1=4E`；V预算足够，A保有生产8E的能力。
+若向A显示未来独立铁生产，原 [铁validator](../../../crates/oasis7_builtin_wasm_modules/m4_product_material_iron_ingot/src/lib.rs) 是 `m4.product.material.iron_ingot`、stack limit500；原 [manifest](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs) 为Pure Domain、64MiB、gas2,000,000、call_rate64、max_output_bytes4096、max_effects0、max_emits2。当前profile必须绑定实际artifact owner V及其有效Data20/E10，实际完整canonical CBOR输入≤4096B。原 [fee arithmetic](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs) 给预检上界 `ceil(I/1024)+4+2≤10Data`、`1+0+2+1=4E`；V预算足够，A保有生产8E的能力。
 
 真正以后执行时，成功的原模板产生1emit、无effect/new state，实际E=2，实际Data为 `ceil(I/1024)+ceil(O/1024)+1`，I/O须来自真实编码。模板里的output_bytes常量不替代执行器重写的实际输出长度。当前metering对missing owner存在兼容跳过收费分支，本profile不把它解释成免费；owner/预算不足时不展示该独立生产为可执行。未来quote本身无模块调用，因此本正常窗口V由该quote引起的费用为零；V其他原业务的费用仍保留。
 

@@ -772,7 +772,7 @@ Trace refs: O7-REQ-32e47f2a-2da3-4ca6-aaf0-ef522be4b898；接 [同身份正常�
 ### 13.1 账号权威与数据保留
 已经存在于 v2 的账号、凭证、玩家映射和存储备份继续沿用既有保护。保留旧账号文件及其备份。存储故障应在原身份权威的恢复边界处理。
 ### 13.2 启动拒绝条件
-身份服务拒绝已退役的 `OASIS7_HOSTED_IDENTITY_LEGACY_SNAPSHOT` 和 `OASIS7_HOSTED_IDENTITY_LEGACY_WRITERS_FENCED` 配置。v2 若发现 `OASIS7_HOSTED_ACCOUNT_STORE_PATH` 指向的旧文件，或未配置该路径时发现工作目录中的 `.oasis7-hosted-account-store.json`，会在打开 v2 存储前停止。旧文件保持原样。
+Identity v1 旧 JSON 账本导入参数（`OASIS7_HOSTED_IDENTITY_LEGACY_SNAPSHOT`、`OASIS7_HOSTED_IDENTITY_LEGACY_WRITERS_FENCED`、`OASIS7_HOSTED_ACCOUNT_STORE_PATH` 与 `.oasis7-hosted-account-store.json` 围栏）及 P0 拒启开关 `OASIS7_HOSTED_NATIVE_KEY_ENABLED` 已随迁移完成下线；当配置了 Identity v2 参数时无需显式设置 `OASIS7_HOSTED_IDENTITY_V2_ENABLED=1` 即默认启用 v2，显式置 `0`/`false` 时若已存在 v2 SQLite 或 Tablestore 表仍拒绝降级启动。
 ### 13.3 旧浏览器会话
 现有浏览器恢复材料缺少本设计完整的 credential/session 派生关系。[R5](https://github.com/nil-studio/oasis7/blob/f69c8a666024fa564e52314965025b019fa42d4c/crates/oasis7_viewer/software_safe_src/viewer_hosted_auth_state_module.js) 不能拿一份旧 release_token 直接换成具有凭证管理能力的账号 session。
 

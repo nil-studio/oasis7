@@ -43,8 +43,8 @@ fn manufacturing_quote_commits_world_and_confirmation_cannot_rebind_it() {
     assert_ne!(local.quote_digest, a.quote_digest);
     assert_ne!(a.quote_digest, b.quote_digest);
     let before = serde_json::to_value(&state).unwrap();
-    assert!(
-        PreparedWorldRule::prepare(
+    assert_industrial_binding_err(
+        &PreparedWorldRule::prepare(
             &state,
             &bound_event(
                 "wrong-world",
@@ -53,11 +53,11 @@ fn manufacturing_quote_commits_world_and_confirmation_cannot_rebind_it() {
                     quoted_at: 10,
                     quote_digest: a.quote_digest,
                 },
-                "world-b"
+                "world-b",
             ),
-            10
-        )
-        .is_err()
+            10,
+        ),
+        "PreparedWorldRule::prepare( &state, &bound_event( \"wrong-world\", Wo...",
     );
     assert_eq!(serde_json::to_value(&state).unwrap(), before);
 }
@@ -81,9 +81,13 @@ fn every_order_effect_and_frozen_refund_remains_in_original_world() {
         },
     ] {
         let before = serde_json::to_value(&state).unwrap();
-        assert!(
-            PreparedWorldRule::prepare(&state, &bound_event("cross-world", command, "world-b"), 11)
-                .is_err()
+        assert_industrial_binding_err(
+            &PreparedWorldRule::prepare(
+                &state,
+                &bound_event("cross-world", command, "world-b"),
+                11,
+            ),
+            "PreparedWorldRule::prepare(&state, &bound_event(\"cross-world\", comm...",
         );
         assert_eq!(serde_json::to_value(&state).unwrap(), before);
     }
@@ -101,19 +105,19 @@ fn every_order_effect_and_frozen_refund_remains_in_original_world() {
     apply(&mut state, &timeout, 20);
     assert!(order(&state, &id).refund_pending);
     state.starter_oc_claims.get_mut("owner").unwrap().player_id = "player".into();
-    assert!(
-        PreparedWorldRule::prepare(
+    assert_industrial_binding_err(
+        &PreparedWorldRule::prepare(
             &state,
             &bound_event(
                 "refund-b",
                 WorldRuleCommandV1::AdvanceAgentOrder {
-                    order_id: id.clone()
+                    order_id: id.clone(),
                 },
-                "world-b"
+                "world-b",
             ),
-            21
-        )
-        .is_err()
+            21,
+        ),
+        "PreparedWorldRule::prepare( &state, &bound_event( \"refund-b\", World...",
     );
     apply(
         &mut state,
@@ -178,33 +182,31 @@ fn world_root_identity_conflict_blocks_delivery_then_freezes_expired_refund_unti
             .as_deref(),
         Some("manufacturing_owner_identity_changed")
     );
-    assert!(
-        world
-            .prepare_world_rule_event(
-                &event(
-                    "owner",
-                    "conflicting-delivery",
-                    WorldRuleCommandV1::DeliverAgentOrder {
-                        order_id: id.clone()
-                    }
-                ),
-                24
-            )
-            .is_err()
+    assert_industrial_binding_err(
+        &world.prepare_world_rule_event(
+            &event(
+                "owner",
+                "conflicting-delivery",
+                WorldRuleCommandV1::DeliverAgentOrder {
+                    order_id: id.clone(),
+                },
+            ),
+            24,
+        ),
+        "world .prepare_world_rule_event( &event( \"owner\", \"conflicting-del...",
     );
-    assert!(
-        world
-            .prepare_world_rule_event(
-                &event(
-                    "owner",
-                    "conflicting-dispose",
-                    WorldRuleCommandV1::DisposeAgentOrder {
-                        order_id: id.clone()
-                    }
-                ),
-                24
-            )
-            .is_err()
+    assert_industrial_binding_err(
+        &world.prepare_world_rule_event(
+            &event(
+                "owner",
+                "conflicting-dispose",
+                WorldRuleCommandV1::DisposeAgentOrder {
+                    order_id: id.clone(),
+                },
+            ),
+            24,
+        ),
+        "world .prepare_world_rule_event( &event( \"owner\", \"conflicting-dis...",
     );
     while world.state().time < 47 {
         world.step().unwrap();
@@ -265,4 +267,20 @@ fn world_root_same_player_generation_rotation_preserves_delivery() {
         world.current_agent_identity(&target).unwrap().owner_binding,
         "player"
     );
+}
+
+fn assert_industrial_binding_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

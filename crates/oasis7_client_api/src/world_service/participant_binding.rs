@@ -110,34 +110,131 @@ pub type ParticipantSlotResponseV1 = ParticipantObservationV1<ParticipantSlotSta
 // Their state fixes the signed domain, including for the shared Bound shape.
 pub trait ObservationState: Serialize + serde::de::DeserializeOwned {
     const PATH: &'static str;
-    fn validate_state(&self) -> Result<(), String>;
+    fn validate_state(
+        &self,
+        control: Option<&ParticipantControlReadV1>,
+        tick: u64,
+    ) -> Result<(), String>;
 }
 
 impl ObservationState for ParticipantBindingStateV1 {
     const PATH: &'static str = PARTICIPANT_BINDING_PATH;
 
-    fn validate_state(&self) -> Result<(), String> {
+    fn validate_state(
+        &self,
+        control: Option<&ParticipantControlReadV1>,
+        tick: u64,
+    ) -> Result<(), String> {
         match self {
-            Self::Unknown => Ok(()),
+            Self::Unknown if control.is_none() => Ok(()),
+            Self::Unknown => Err("participant control without a binding".into()),
             Self::Bound {
                 agent_id,
                 owner_key_digest,
                 owner_generation,
                 control_generation,
-            } => validate_bound(
-                agent_id,
-                owner_key_digest,
-                *owner_generation,
-                *control_generation,
-            ),
+            } => {
+                validate_bound(agent_id, owner_key_digest, *owner_generation)?;
+                match control {
+                    None if control_generation.0 == 0 => Ok(()),
+                    Some(c) if c.generation == *control_generation => c.validate(tick),
+                    _ => Err("participant control observation mismatch".into()),
+                }
+            }
         }
+    }
+}
+
+/// Account-scoped current facts only. A positive generation may have no
+/// usable device (expired, exhausted or revoked). Never treat that as a
+/// return to the initial Owner or as permission to allocate another one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParticipantControlReadV1 {
+    pub account_key: String,
+    pub binding_digest: String,
+    pub policy_digest: String,
+    pub generation: DecimalU64,
+    pub current: Option<ProductionDeviceV1>,
+    pub offer: Option<HandoverOfferV1>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HandoverOfferV1 {
+    pub grant_id: String,
+    pub task_id: String,
+    pub remaining_batches: DecimalU64,
+    pub valid_until_tick: DecimalU64,
+    // Both absent for preauthorization; both present for single-device consent.
+    pub device_fingerprint: Option<String>,
+    pub handover_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProductionDeviceV1 {
+    pub device_fingerprint: String,
+    pub grant_id: String,
+    pub task_id: String,
+    pub remaining_batches: DecimalU64,
+    pub valid_until_tick: DecimalU64,
+}
+
+impl ParticipantControlReadV1 {
+    fn validate(&self, tick: u64) -> Result<(), String> {
+        if [&self.binding_digest, &self.policy_digest, &self.account_key]
+            .iter()
+            .any(|s| !s.strip_prefix("blake3:").is_some_and(hex32))
+        {
+            return Err("invalid participant control scope".into());
+        }
+        if let Some(offer) = &self.offer {
+            let target = match (&offer.device_fingerprint, &offer.handover_id) {
+                (None, None) => true,
+                (Some(key), Some(id)) => {
+                    hex32(key)
+                        && key.bytes().any(|b| b != b'0')
+                        && valid_id(id)
+                        && *id != offer.grant_id
+                }
+                _ => false,
+            };
+            if !target
+                || !valid_id(&offer.grant_id)
+                || !valid_id(&offer.task_id)
+                || offer.remaining_batches.0 == 0
+                || offer.valid_until_tick.0 < tick
+            {
+                return Err("invalid participant handover offer".into());
+            }
+        }
+        if let Some(c) = &self.current
+            && (self.generation.0 == 0
+                || !hex32(&c.device_fingerprint)
+                || c.device_fingerprint.bytes().all(|b| b == b'0')
+                || !valid_id(&c.grant_id)
+                || !valid_id(&c.task_id)
+                || c.remaining_batches.0 == 0
+                || c.valid_until_tick.0 < tick)
+        {
+            return Err("invalid current production device".into());
+        }
+        Ok(())
     }
 }
 
 impl ObservationState for ParticipantSlotStateV1 {
     const PATH: &'static str = PARTICIPANT_SLOT_PATH;
 
-    fn validate_state(&self) -> Result<(), String> {
+    fn validate_state(
+        &self,
+        control: Option<&ParticipantControlReadV1>,
+        _: u64,
+    ) -> Result<(), String> {
+        if control.is_some() {
+            return Err("participant slot cannot disclose device control".into());
+        }
         match self {
             Self::Vacant => Ok(()),
             Self::Bound {
@@ -145,12 +242,10 @@ impl ObservationState for ParticipantSlotStateV1 {
                 owner_key_digest,
                 owner_generation,
                 control_generation,
-            } => validate_bound(
-                agent_id,
-                owner_key_digest,
-                *owner_generation,
-                *control_generation,
-            ),
+            } if control_generation.0 == 0 => {
+                validate_bound(agent_id, owner_key_digest, *owner_generation)
+            }
+            Self::Bound { .. } => Err("initial issuance unavailable after handover".into()),
         }
     }
 }
@@ -159,13 +254,10 @@ fn validate_bound(
     agent_id: &str,
     owner_key_digest: &str,
     owner_generation: DecimalU64,
-    control_generation: DecimalU64,
 ) -> Result<(), String> {
-    // #10349: populated control tables are not enabled in the current runtime.
     if !valid_id(agent_id)
         || !owner_key_digest.strip_prefix("blake3:").is_some_and(hex32)
         || owner_generation.0 == 0
-        || control_generation.0 != 0
     {
         return Err("invalid participant binding observation".into());
     }
@@ -184,6 +276,8 @@ pub struct ParticipantObservationV1<S> {
     pub policy_generation: DecimalU64,
     pub logical_tick: DecimalU64,
     pub state: S,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<ParticipantControlReadV1>,
 }
 
 impl<S: ObservationState> ParticipantObservationV1<S> {
@@ -193,6 +287,15 @@ impl<S: ObservationState> ParticipantObservationV1<S> {
         request: &SignedReadRequest<ParticipantBindingRequestV1>,
         logical_tick: DecimalU64,
         state: S,
+    ) -> Result<Self, String> {
+        Self::from_pin_with_control(request, logical_tick, state, None)
+    }
+
+    pub fn from_pin_with_control(
+        request: &SignedReadRequest<ParticipantBindingRequestV1>,
+        logical_tick: DecimalU64,
+        state: S,
+        control: Option<ParticipantControlReadV1>,
     ) -> Result<Self, String> {
         let q = &request.request;
         let view = Self {
@@ -205,6 +308,7 @@ impl<S: ObservationState> ParticipantObservationV1<S> {
             policy_generation: q.policy_generation,
             logical_tick,
             state,
+            control,
         };
         view.validate(request)?;
         Ok(view)
@@ -228,7 +332,23 @@ impl<S: ObservationState> ParticipantObservationV1<S> {
         {
             return Err("participant binding observation context mismatch".into());
         }
-        self.state.validate_state()
+        if let Some(control) = &self.control
+            && control.account_key
+                != request_digest(
+                    "participant-account-world",
+                    &(
+                        &q.identity_namespace.service_id,
+                        &q.identity_namespace.environment_id,
+                        &q.account_id,
+                        &q.expected_world.world_id,
+                        &q.expected_world.genesis_digest,
+                    ),
+                )?
+        {
+            return Err("participant control account mismatch".into());
+        }
+        self.state
+            .validate_state(self.control.as_ref(), self.logical_tick.0)
     }
 
     /// The authenticated issuer supplies its own fresh request and configured
@@ -238,7 +358,10 @@ impl<S: ObservationState> ParticipantObservationV1<S> {
         response: &SignedServiceResponse<Value>,
         trusted_service_public_key: &str,
     ) -> Result<Self, String> {
-        if request.request.trust_config_ref != trusted_service_public_key
+        // The ordinary transport does not re-project against a second
+        // qualified World. Only a formal binding can carry control facts.
+        if response.payload.get("control").is_some()
+            || request.request.trust_config_ref != trusted_service_public_key
             || response.request_digest != request_digest(S::PATH, request)?
         {
             return Err("participant binding response trust mismatch".into());

@@ -294,6 +294,8 @@ fn governance_controller_registry_rejects_restricted_grant_admin_without_policy(
 
 #[test]
 fn update_restricted_claim_admin_registry_rejects_invalid_controller_or_missing_signer_policy() {
+    let mut base_world = World::new();
+    set_main_token_controller_registry_for_tests(&mut base_world, &["liveops"], &["liveops"]);
     for (controller_account_id, expected_note) in [
         (
             "msig.wrong_controller.v1",
@@ -301,8 +303,7 @@ fn update_restricted_claim_admin_registry_rejects_invalid_controller_or_missing_
         ),
         ("liveops", "missing restricted grant admin signer policy"),
     ] {
-        let mut world = World::new();
-        set_main_token_controller_registry_for_tests(&mut world, &["liveops"], &["liveops"]);
+        let mut world = base_world.clone();
         let journal_len_before = world.journal().events.len();
 
         world.submit_action(Action::UpdateRestrictedStarterClaimAdminRegistry {

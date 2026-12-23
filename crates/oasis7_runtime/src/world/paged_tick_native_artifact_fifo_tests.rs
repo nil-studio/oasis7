@@ -141,8 +141,9 @@ fn streamed_bytes_remain_readable_after_the_fee_and_same_tick_sale() {
 }
 #[test]
 fn denied_deployments_preserve_fee_stock_and_content() {
+    let base_world = fixture_market();
     for production in [false, true] {
-        let mut w = fixture_market();
+        let mut w = base_world.clone();
         if production {
             w.set_release_security_policy(ReleaseSecurityPolicy::production_hardened());
             w.set_module_source_compiler(Arc::new(Compiler));

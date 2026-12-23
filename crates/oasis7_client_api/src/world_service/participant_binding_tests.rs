@@ -266,3 +266,90 @@ fn assert_participant_binding_err<T, E: std::fmt::Debug>(
         "{context}: empty error debug"
     );
 }
+
+#[test]
+fn only_formal_bindings_carry_a_matched_current_device() {
+    let req = request();
+    let state = ParticipantBindingStateV1::Bound {
+        agent_id: "agent".into(),
+        owner_key_digest: participant_owner_key_digest(&req.subject_public_key).unwrap(),
+        owner_generation: DecimalU64(8),
+        control_generation: DecimalU64(3),
+    };
+    let current = ProductionDeviceV1 {
+        device_fingerprint: "bc".repeat(32),
+        grant_id: "allow".into(),
+        task_id: "mine".into(),
+        remaining_batches: DecimalU64(1),
+        valid_until_tick: DecimalU64(42),
+    };
+    let control = ParticipantControlReadV1 {
+        generation: DecimalU64(3),
+        account_key: request_digest(
+            "participant-account-world",
+            &("issuer", "private", "account", "world", "genesis"),
+        )
+        .unwrap(),
+        binding_digest: format!("blake3:{}", "11".repeat(32)),
+        policy_digest: format!("blake3:{}", "22".repeat(32)),
+        offer: None,
+        current: Some(current),
+    };
+    let build = |c| {
+        ParticipantBindingResponseV1::from_pin_with_control(&req, DecimalU64(42), state.clone(), c)
+    };
+    let view = build(Some(control.clone())).unwrap();
+    let value = serde_json::to_value(&view).unwrap();
+    let decoded: ParticipantBindingResponseV1 = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(decoded, view);
+    assert_participant_binding_err(
+        ParticipantBindingResponseV1::verify(
+            &req,
+            &sign(&req, value.clone()),
+            &req.request.trust_config_ref,
+        ),
+        "ordinary signatures must never establish the current device",
+    );
+    let mut absent = control.clone();
+    absent.current = None;
+    assert!(
+        build(Some(absent))
+            .unwrap()
+            .control
+            .unwrap()
+            .current
+            .is_none()
+    );
+    assert_participant_binding_err(build(None), "missing device observation");
+    assert_participant_binding_err(
+        ParticipantBindingResponseV1::from_pin_with_control(
+            &req,
+            DecimalU64(42),
+            ParticipantBindingStateV1::Unknown,
+            Some(control.clone()),
+        ),
+        "no participant",
+    );
+    assert_participant_binding_err(
+        ParticipantSlotResponseV1::from_pin_with_control(
+            &req,
+            DecimalU64(42),
+            ParticipantSlotStateV1::Vacant,
+            Some(control),
+        ),
+        "slot disclosure",
+    );
+    for (path, bad) in [
+        ("/control/generation", "4"),
+        ("/control/current/device_fingerprint", &"00".repeat(32)),
+        ("/control/current/valid_until_tick", "41"),
+        ("/control/current/remaining_batches", "0"),
+        ("/control/current/grant_id", ""),
+        ("/control/current/task_id", " invalid"),
+    ] {
+        let mut changed = value.clone();
+        *changed.pointer_mut(path).unwrap() = json!(bad);
+        let decoded: ParticipantBindingResponseV1 = serde_json::from_value(changed).unwrap();
+        assert_participant_binding_err(decoded.validate(&req), path);
+    }
+}

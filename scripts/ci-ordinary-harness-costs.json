@@ -902,6 +902,15 @@
         "elapsed_ms": 1102
       },
       {
+        "package": "oasis7_runtime_kernel",
+        "target_kind": "lib",
+        "target_name": "oasis7_runtime_kernel",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 6000
+      },
+      {
         "package": "oasis7_runtime_world_host",
         "target_kind": "lib",
         "target_name": "oasis7_runtime_world_host",

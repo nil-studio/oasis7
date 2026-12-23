@@ -6,6 +6,19 @@ pub(super) fn configure_browser_game(config: String) -> Result<String, String> {
     configure_game_client(config, |key| std::env::var(key))
 }
 
+fn identity_v2_gate_active(
+    get: &impl Fn(&str) -> Result<String, std::env::VarError>,
+) -> Result<bool, String> {
+    match get("OASIS7_HOSTED_IDENTITY_V2_ENABLED").as_deref() {
+        Err(std::env::VarError::NotPresent) | Ok("1") => Ok(true),
+        Ok("0" | "false" | "") => Ok(false),
+        _ => Err(
+            "invalid identity v2 flag: OASIS7_HOSTED_IDENTITY_V2_ENABLED must be 1, 0, false, or empty"
+                .into(),
+        ),
+    }
+}
+
 // Manual play signs the same commands via the existing participant, owner
 // and browser executor gateways. These pins never enable any of the routes.
 fn configure_game_client(
@@ -17,8 +30,14 @@ fn configure_game_client(
         Ok("1") => true,
         _ => return Err("OASIS7_BROWSER_BYOK_ENABLED must be 0 or 1".into()),
     };
+    if !identity_v2_gate_active(&get)? {
+        return if byok {
+            Err("browser BYOK requires Hosted Identity v2".into())
+        } else {
+            Ok(config)
+        };
+    }
     for flag in [
-        "OASIS7_HOSTED_IDENTITY_V2_ENABLED",
         "OASIS7_HOSTED_PARTICIPANT_ENTRY_ENABLED",
         "OASIS7_HOSTED_OWNER_CONTROL_ENABLED",
         "OASIS7_HOSTED_EXECUTOR_CONTROL_ENABLED",
@@ -92,9 +111,7 @@ fn configure_continue(
     }
     let mut value: serde_json::Value =
         serde_json::from_str(&config).map_err(|_| "invalid viewer config")?;
-    if value["deploymentMode"] != "hosted_public_join"
-        || get("OASIS7_HOSTED_IDENTITY_V2_ENABLED").as_deref() != Ok("1")
-    {
+    if value["deploymentMode"] != "hosted_public_join" || !identity_v2_gate_active(&get)? {
         return Err("browser Continue requires hosted Identity v2".into());
     }
     let trust = get("OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST")
@@ -225,11 +242,25 @@ mod tests {
             )
             .is_err()
         );
-        let raw = run(config, "1", "1", &trust, "world").unwrap();
-        let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(
-            value["orthogonalContinue"],
-            serde_json::json!({"world":world,"servicePublicKey":key})
-        );
+        for identity in [Some("1"), None] {
+            let raw = configure_continue(config.into(), |name| {
+                Ok(match name {
+                    "OASIS7_BROWSER_ORTHOGONAL_CONTINUE_ENABLED" => "1",
+                    "OASIS7_HOSTED_IDENTITY_V2_ENABLED" => {
+                        identity.ok_or_else(|| missing.clone())?
+                    }
+                    "OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST" => &trust,
+                    "OASIS7_HOSTED_WORLD_ID" => "world",
+                    _ => return Err(missing.clone()),
+                }
+                .to_owned())
+            })
+            .unwrap();
+            let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            assert_eq!(
+                value["orthogonalContinue"],
+                serde_json::json!({"world":world,"servicePublicKey":key})
+            );
+        }
     }
 }

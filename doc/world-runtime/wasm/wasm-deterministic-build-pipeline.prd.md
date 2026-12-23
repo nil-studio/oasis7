@@ -268,14 +268,14 @@ SC-3/AC-5 的[共享模板与版本化输入规则](wasm-deterministic-build-pip
 - Integration Points:
   - 现有入口：`scripts/build-wasm-module.sh`
   - 现有构建工具：`tools/wasm_build_suite/src/lib.rs`
-  - 现有源码包编译路径：`crates/oasis7_runtime/src/module_source_compiler.rs`
+  - 现有源码包编译路径：`crates/oasis7_runtime_kernel/src/module_source_compiler.rs`
   - 现有工件同步：`scripts/sync-m1-builtin-wasm-artifacts.sh`
   - 现有工件同步：`scripts/sync-m4-builtin-wasm-artifacts.sh`
   - 现有工件同步：`scripts/sync-m5-builtin-wasm-artifacts.sh`
   - 现有 identity 生成：`crates/oasis7_wasm_materializer/src/builtin_identity_sync.rs`
   - 现有对账脚本：`scripts/ci-m1-wasm-summary.sh`
   - 现有对账脚本：`scripts/ci-verify-m1-wasm-summaries.py`
-  - 现有 runtime 消费：`crates/oasis7_runtime/src/builtin_wasm_materializer.rs`；获取/构建/缓存实现：`crates/oasis7_wasm_materializer/src/lib.rs`
+  - 现有 runtime 消费：`crates/oasis7_runtime_kernel/src/builtin_wasm_materializer.rs`；获取/构建/缓存实现：`crates/oasis7_wasm_materializer/src/lib.rs`
   - 现有 release manifest 消费：`crates/oasis7_runtime/src/world/release_manifest.rs`
   - 计划新增：`docker/wasm-builder/Dockerfile`
   - 计划新增：`docker/wasm-builder/README.md`

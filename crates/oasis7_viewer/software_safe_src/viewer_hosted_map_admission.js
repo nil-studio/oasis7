@@ -3,6 +3,7 @@
 import { createBrowserFirstOwner } from "./browser_first_owner.js";
 import { loadBrowserGameProtocol } from "./browser_game_protocol.js";
 import { createPasskeyAccountClient } from "./viewer_passkey_account_module.js";
+import { authSigningIdentity } from "./viewer_auth_session_module.js";
 import { pixelWorldScope } from "./pixel_world_scope.js";
 
 const stop = code => { throw Object.assign(new Error(code), { code }); };
@@ -32,6 +33,36 @@ const owned = (state, accountId, agentId, world, keepDuringRenewal = false) => {
     && auth.boundAgentId === agentId && auth.controlLostAgentId !== agentId
     && state.worldId === world && state.connectionStatus === "connected";
 };
+
+// Require both the installed Viewer session and a separately held production
+// device matching the exact World grant. A matching key does not
+// establish task authority or permit ordinary Owner actions on a successor.
+async function deviceStatus(entry, seen, auth) {
+  if (!seen.control || seen.state.control_generation !== seen.control.generation) return "control_elsewhere";
+  const device = seen.control.current;
+  if (device === null) return "control_inactive";
+  const identity = authSigningIdentity(auth);
+  if (!identity || identity.publicKey !== auth.publicKey) return "control_elsewhere";
+  return await entry.matchesControlDevice(seen) ? "control_confirmed" : "control_elsewhere";
+}
+
+function sameDeviceScope(a, b) {
+  const prior = a.publication, next = b.publication;
+  const old = a.control.current, current = b.control?.current;
+  return b.state.status === "bound" && old && current && prior && next
+    && ["agent_id", "owner_key_digest", "owner_generation", "control_generation"].every(k => a.state[k] === b.state[k])
+    && ["account_key", "binding_digest", "policy_digest", "branch_id", "reorg_epoch"].every(k => a.control[k] === b.control[k])
+    && ["device_fingerprint", "grant_id", "task_id", "valid_until_tick", "remaining_batches"].every(k => old[k] === current[k])
+    && prior.authority_context === next.authority_context
+    && prior.anchor.active_authority_id === next.anchor.active_authority_id
+    && BigInt(b.control.logical_tick) >= BigInt(a.control.logical_tick)
+    // The qualified checkpoint includes the head record. Both digests
+    // advance with the head, but neither can change at the same position.
+    && (next.anchor.position > prior.anchor.position
+      ? next.anchor.record_id !== prior.anchor.record_id && next.checkpoint_digest !== prior.checkpoint_digest
+      : next.anchor.position === prior.anchor.position && next.anchor.record_id === prior.anchor.record_id
+        && next.checkpoint_digest === prior.checkpoint_digest && a.control.logical_tick === b.control.logical_tick);
+}
 
 export function createHostedMapAdmission({
   core, config, publish, accountClient = createPasskeyAccountClient(), protocol = loadBrowserGameProtocol,
@@ -95,6 +126,13 @@ export function createHostedMapAdmission({
 
     let entry;
     try {
+      // A new admission supersedes any previously published Owner ticket.
+      // Retire it before the first await, including when a later read
+      // observes a takeover, a revocation, or cannot verify the device.
+      if (admitted) {
+        admitted = null;
+        publish(null);
+      }
       await verifySession();
       const codec = await protocol();
       check();
@@ -102,7 +140,27 @@ export function createHostedMapAdmission({
       const seen = await entry.read();
       check();
       const bound = seen.state.status === "bound";
-      if (bound && seen.state.control_generation !== "0") stop("control_elsewhere");
+      if (bound && seen.state.control_generation !== "0") {
+        // Never synthesize a new Owner, register, or rotate a hosted session
+        // based on an account login. Inspect a previously installed device.
+        if (original) stop("participant_original_conflict");
+        const auth = state.auth;
+        const status = await deviceStatus(entry, seen, auth);
+        check();
+        if (status !== "control_confirmed") return { phase: status };
+        const ticket = { accountId, agentId: seen.state.agent_id, auth, scope: pixelWorldScope(state) };
+        if (!current(ticket)) stop("control_elsewhere");
+        const latest = await entry.read();
+        check();
+        if (!sameDeviceScope(seen, latest)) stop("participant_binding_required");
+        await verifySession();
+        check();
+        if (await deviceStatus(entry, latest, auth) !== "control_confirmed" || !current(ticket)) stop("control_elsewhere");
+        check();
+        // Keep the gate visible until a dedicated production path verifies
+        // the task fence and quote. Never unlock the Owner session here.
+        return { phase: status, remaining: latest.control.current.remaining_batches };
+      }
       if (seen.state.status === "pending" && seen.local?.operation !== seen.state.client_operation_id)
         stop("participant_original_missing");
       if (!bound && seen.state.status !== "pending" && !seen.generation) stop("participant_binding_unverified");

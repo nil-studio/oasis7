@@ -3237,6 +3237,9 @@
           "name": "oasis7_runtime"
         },
         {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
           "name": "oasis7_world_state"
         },
         {
@@ -3333,6 +3336,9 @@
         },
         {
           "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
         },
         {
           "name": "oasis7_world_state"
@@ -3446,6 +3452,9 @@
         },
         {
           "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
         },
         {
           "name": "oasis7_world_state"
@@ -3568,6 +3577,9 @@
         },
         {
           "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
         },
         {
           "name": "oasis7_world_service"
@@ -3707,6 +3719,9 @@
         },
         {
           "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
         },
         {
           "name": "oasis7_world_service"
@@ -3971,6 +3986,9 @@
           "name": "oasis7_runtime"
         },
         {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
           "name": "oasis7_simulator"
         }
       ],
@@ -4046,6 +4064,9 @@
         },
         {
           "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
         },
         {
           "name": "wasmtime"
@@ -4257,6 +4278,9 @@
           "name": "oasis7_runtime"
         },
         {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
           "name": "oasis7_world_state"
         },
         {
@@ -4396,6 +4420,9 @@
         },
         {
           "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
         },
         {
           "name": "oasis7_world_state"
@@ -4630,6 +4657,9 @@
         },
         {
           "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
         },
         {
           "name": "oasis7_simulator"
@@ -4894,6 +4924,9 @@
         },
         {
           "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
         },
         {
           "name": "oasis7_simulator"
@@ -5176,6 +5209,9 @@
         },
         {
           "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
         },
         {
           "name": "oasis7_simulator"
@@ -5573,6 +5609,9 @@
           "name": "oasis7_runtime"
         },
         {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
           "name": "oasis7_runtime_host"
         },
         {
@@ -5813,6 +5852,9 @@
         },
         {
           "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_runtime_kernel"
         },
         {
           "name": "oasis7_runtime_host"
@@ -6519,6 +6561,9 @@
           "name": "oasis7_runtime"
         },
         {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
           "name": "oasis7_runtime_host"
         },
         {
@@ -6843,6 +6888,11 @@
           "name": "oasis7_world_state_control",
           "source": null,
           "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_runtime_kernel",
+          "source": null,
+          "version": "0.1.0"
         }
       ],
       "forbidden": [
@@ -7131,6 +7181,9 @@
           "name": "oasis7_runtime"
         },
         {
+          "name": "oasis7_runtime_kernel"
+        },
+        {
           "name": "oasis7_world_service"
         },
         {
@@ -7261,6 +7314,116 @@
       ],
       "allows": [
         "World Host assembly, archive, viewer projections, and gameplay adapters remain free of Agent Harness, Model Provider, HTTP clients, and P2P/DistFS (#10558)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "default_test"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "runtime-kernel-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#workspace-layering-topology",
+      "roots": [
+        {
+          "name": "oasis7_runtime_kernel",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7"
+        },
+        {
+          "name": "oasis7_runtime"
+        },
+        {
+          "name": "oasis7_wasm_executor"
+        },
+        {
+          "name": "wasmtime"
+        },
+        {
+          "name": "oasis7_runtime_host"
+        },
+        {
+          "name": "oasis7_runtime_world_host"
+        },
+        {
+          "name": "oasis7_simulator"
+        },
+        {
+          "name": "oasis7_world_service"
+        },
+        {
+          "name": "oasis7_world_service_orthogonal_blob"
+        },
+        {
+          "name": "oasis7_world_projection"
+        },
+        {
+          "name": "oasis7_game_client"
+        },
+        {
+          "name": "oasis7_game_client_formal"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_node_network"
+        },
+        {
+          "name": "oasis7_node_replication"
+        },
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "default_test",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "L2 oasis7_runtime_kernel stays bottom-closed below oasis7_runtime and completely free of wasmtime/oasis7_wasm_executor, L3 hosts, and P2P/DistFS (#10645)"
       ],
       "exceptions": [],
       "required_profiles": [

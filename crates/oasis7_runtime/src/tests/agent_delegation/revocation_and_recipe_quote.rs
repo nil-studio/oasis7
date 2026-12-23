@@ -78,10 +78,9 @@ fn agent_delegation_owner_override_is_authenticated_one_shot_and_interrupt_is_ef
         "accepted"
     );
     let control = override_control(&intent, "owner-override");
-    assert!(
-        world
-            .bind_agent_owner_control("other", control.clone())
-            .is_err()
+    assert_revocation_quote_err(
+        &world.bind_agent_owner_control("other", control.clone()),
+        "world .bind_agent_owner_control(\"other\", control.clone())",
     );
     assert!(
         world
@@ -125,10 +124,9 @@ fn agent_delegation_owner_override_is_authenticated_one_shot_and_interrupt_is_ef
     )
     .unwrap();
     reused_override.decision_request_id = "reused-override".into();
-    assert!(
-        world
-            .bind_agent_delegation_decision(reused_override, &movement(10))
-            .is_err()
+    assert_revocation_quote_err(
+        &world.bind_agent_delegation_decision(reused_override, &movement(10)),
+        "world .bind_agent_delegation_decision(reused_override, &movement(10))",
     );
     world
         .bind_agent_causal_decision("after-consumed", AGENT_ID, &movement(20), context)
@@ -202,10 +200,9 @@ fn agent_delegation_unsupported_scope_cannot_install_or_publish_effects() {
         desired_batches: 1,
         deterministic_seed: 1,
     };
-    assert!(
-        world
-            .bind_agent_causal_decision("unsupported", AGENT_ID, &module, Default::default())
-            .is_err()
+    assert_revocation_quote_err(
+        &world.bind_agent_causal_decision("unsupported", AGENT_ID, &module, Default::default()),
+        "world .bind_agent_causal_decision(\"unsupported\", AGENT_ID, &module,...",
     );
     let foreign = Action::TransferMaterial {
         requester_agent_id: AGENT_ID.into(),
@@ -219,10 +216,9 @@ fn agent_delegation_unsupported_scope_cannot_install_or_publish_effects() {
         route_ids: vec![],
         auto_reroute: false,
     };
-    assert!(
-        world
-            .bind_agent_causal_decision("foreign", AGENT_ID, &foreign, Default::default())
-            .is_err()
+    assert_revocation_quote_err(
+        &world.bind_agent_causal_decision("foreign", AGENT_ID, &foreign, Default::default()),
+        "world .bind_agent_causal_decision(\"foreign\", AGENT_ID, &foreign, De...",
     );
     assert!(world.agent_causal_receipts(AGENT_ID).unwrap().is_empty());
     assert_eq!(
@@ -287,10 +283,9 @@ fn builtin_recipe_quote_is_read_only_and_matches_native_production() {
 #[test]
 fn builtin_recipe_quote_rejects_authority_and_reports_domain_shortage_without_mutation() {
     let mut world = recipe_fixture();
-    assert!(
-        world
-            .builtin_recipe_quote(AGENT_ID, "factory", "recipe.smelter.iron_ingot", 1)
-            .is_err()
+    assert_revocation_quote_err(
+        &world.builtin_recipe_quote(AGENT_ID, "factory", "recipe.smelter.iron_ingot", 1),
+        "world .builtin_recipe_quote(AGENT_ID, \"factory\", \"recipe.smelter.i...",
     );
     let mut allowance = grant();
     allowance.object_id = "factory".into();
@@ -309,15 +304,13 @@ fn builtin_recipe_quote_rejects_authority_and_reports_domain_shortage_without_mu
     assert!(quote.preview.is_none());
     assert!(quote.electricity_after.is_none());
     assert_eq!(serde_json::to_value(world.snapshot()).unwrap(), before);
-    assert!(
-        world
-            .builtin_recipe_quote(AGENT_ID, "factory", "iron_ingot", 1)
-            .is_err()
+    assert_revocation_quote_err(
+        &world.builtin_recipe_quote(AGENT_ID, "factory", "iron_ingot", 1),
+        "world .builtin_recipe_quote(AGENT_ID, \"factory\", \"iron_ingot\", 1)",
     );
-    assert!(
-        world
-            .builtin_recipe_quote(AGENT_ID, "factory", "recipe.smelter.iron_ingot", 0)
-            .is_err()
+    assert_revocation_quote_err(
+        &world.builtin_recipe_quote(AGENT_ID, "factory", "recipe.smelter.iron_ingot", 0),
+        "world .builtin_recipe_quote(AGENT_ID, \"factory\", \"recipe.smelter.i...",
     );
 }
 
@@ -351,4 +344,20 @@ fn trusted_custom_recipe_plan_keeps_legacy_execution_and_receipt_recovery() {
         .finalize_cognition_commit(&prepared.commit_id)
         .unwrap();
     assert_eq!(restored.agent_causal_receipts(AGENT_ID).unwrap(), receipts);
+}
+
+fn assert_revocation_quote_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

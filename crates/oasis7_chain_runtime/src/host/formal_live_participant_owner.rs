@@ -16,6 +16,11 @@ use oasis7_runtime::service_admission::participant::{account_key, validate_admis
 #[path = "formal_live_owner_goal.rs"]
 mod goal;
 pub(super) use goal::OWNER_GOAL_PREPARE_PATH;
+#[path = "formal_live_goal_snapshot.rs"]
+mod goal_snapshot;
+pub(super) use oasis7_client_api::world_service::participant_discovery::formal_owner_authority::{
+    FORMAL_CONTEXT_LOOKUP_PATH, FORMAL_CONTEXT_PREPARE_PATH, FORMAL_GOAL_SNAPSHOT_PATH,
+};
 #[path = "formal_live_owner_submit.rs"]
 mod submit;
 pub(super) use submit::OWNER_SUBMIT_PATH;
@@ -93,7 +98,10 @@ impl FormalLiveService {
                 .is_some_and(|end| end <= now_unix_ms())
         };
         read.validate_formal_shape().map_err(|e| e.to_string())?;
-        if request.response_profile != Some(ParticipantOwnerViewProfileV1::OwnerControlV1)
+        let industry =
+            request.response_profile == Some(ParticipantOwnerViewProfileV1::OwnerIndustryV1);
+        if (!industry
+            && request.response_profile != Some(ParticipantOwnerViewProfileV1::OwnerControlV1))
             || read.world != self.world
             || read.fixed_commit.is_some()
             || read.min_commit.is_some()
@@ -161,9 +169,21 @@ impl FormalLiveService {
         let view = ParticipantOwnerControlViewV1 {
             canonical_agent_owner: oasis7_proto::viewer::CanonicalAgentOwnerFenceV1::from(&owner),
             game_task_control: task,
-            native_delegation_source_id: None,
-            native_delegation_authorizations: None,
-            ordinary_starter: None,
+            native_delegation_source_id: industry
+                .then(|| {
+                    world
+                        .current_agent_owner(&agent)
+                        .map(|owner| owner.source_id)
+                })
+                .flatten(),
+            native_delegation_authorizations: industry
+                .then(|| {
+                    world
+                        .agent_delegation_authorizations(&agent)
+                        .map_err(|e| format!("{e:?}"))
+                })
+                .transpose()?,
+            ordinary_starter: industry.then(|| world.ordinary_starter_status(Some(&agent))),
         };
         let response = ParticipantOwnerControlResponseV1 {
             schema_revision: 1,
