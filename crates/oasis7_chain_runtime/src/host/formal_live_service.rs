@@ -350,6 +350,12 @@ impl FormalLiveService {
             ("POST", participant_owner::OWNER_GOAL_PREPARE_PATH) => {
                 self.handle_owner_goal_prepare(body)
             }
+            ("POST", participant_owner::FORMAL_CONTEXT_PREPARE_PATH) => {
+                self.handle_formal_context(body, true)
+            }
+            ("POST", participant_owner::FORMAL_CONTEXT_LOOKUP_PATH) => {
+                self.handle_formal_context(body, false)
+            }
             ("POST", participant_owner::FORMAL_GOAL_SNAPSHOT_PATH) => {
                 self.handle_formal_goal_snapshot(body)
             }

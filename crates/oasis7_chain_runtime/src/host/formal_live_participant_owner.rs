@@ -18,7 +18,9 @@ mod goal;
 pub(super) use goal::OWNER_GOAL_PREPARE_PATH;
 #[path = "formal_live_goal_snapshot.rs"]
 mod goal_snapshot;
-pub(super) use oasis7_client_api::world_service::participant_discovery::formal_owner_authority::FORMAL_GOAL_SNAPSHOT_PATH;
+pub(super) use oasis7_client_api::world_service::participant_discovery::formal_owner_authority::{
+    FORMAL_CONTEXT_LOOKUP_PATH, FORMAL_CONTEXT_PREPARE_PATH, FORMAL_GOAL_SNAPSHOT_PATH,
+};
 #[path = "formal_live_owner_submit.rs"]
 mod submit;
 pub(super) use submit::OWNER_SUBMIT_PATH;

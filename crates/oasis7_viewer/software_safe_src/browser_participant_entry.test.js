@@ -215,13 +215,15 @@ describe("browser participant entry", () => {
     expect(env.calls.filter(({ path }) => path === "/participant/submit")).toHaveLength(1);
     expect([...env.records.values()][0].registrationRaw).toBe(original);
   });
-  it("allows large signed snapshot replies only on the formal snapshot request", async () => {
+  it("limits large signed formal replies to snapshot and private context operations", async () => {
     const response = JSON.stringify({ api_version: 2, ok: true, world_response: { data: "x".repeat(65536) } });
     const fetchImpl = vi.fn(async url => url.endsWith("/session") ? new Response(JSON.stringify({ api_version: 2, ok: true,
       account: { account_id: "account" }, authentication: { state: "authenticated" }, csrf_token: "aa".repeat(32) })) : new Response(response));
     const gateway = createBrowserParticipantGateway({ config, accountId: "account", fetchImpl });
     const request = kind => gateway.gatewayCall("/entry-owner/control", { operation: { kind } });
     expect(await request("formal_goal_snapshot")).toBe(response);
+    expect(await request("formal_context_prepare")).toBe(response);
+    expect(await request("formal_context_lookup")).toBe(response);
     await expect(request("formal_executor_bind")).rejects.toMatchObject({ code: "participant_response_limit" });
   });
   it("uses cookie+CSRF on fixed same-origin routes and preserves raw signed JSON", async () => {

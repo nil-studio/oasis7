@@ -32,6 +32,9 @@ function fixture(recoveryOverride, proofs, formalOnly = false) {
   const op = body.operation;
   let payload;
   if (op.kind === "formal_goal_snapshot") payload = { read_commit: { position: logicalTick, execution_block_hash: "ab".repeat(32) } };
+  else if (["formal_context_prepare", "formal_context_lookup"].includes(op.kind)) {
+   payload = { ...prepared, prepare_proof: op.request.prepare, snapshot: { read_commit: { position: logicalTick, execution_block_hash: "ab".repeat(32) } } };
+  }
   else if (formalOnly && op.kind.startsWith("formal_")) {
    const lookup = op.kind === "formal_lookup";
    const original = op.request.lookup?.original;
@@ -89,6 +92,87 @@ describe("browser WorldService client", () => {
   expect(snapshot.read.subject_public_key).toBe(key);
   expect(f.codec.verifyGatewayResponse).toHaveBeenCalledWith(WORLD_PATHS.snapshot, JSON.stringify(snapshot.snapshot), expect.any(String), key);
   expect(f.calls.some(c => c.path === "/entry-executor/control")).toBe(false);
+ });
+ it("prepares only a signed formal context, with no prefix or ordinary dispatch", async () => {
+  const f = formalSetup(); f.setFence(fence); f.setTick(7);
+  await expect(f.client.prepareContext("ctx")).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  expect(f.entries).toHaveLength(0);
+  Object.assign(f.proofs, { formalSnapshot: true, formalContextPrepare: true, formalContextLookup: true });
+  const record = await f.client.prepareContext("ctx");
+  const request = f.calls.at(-1).body.operation.request;
+  expect(request.scope.snapshot.subject_public_key).toBe(executor);
+  expect(request.scope.read.subject_public_key).toBe(key);
+  expect(request.prepare).toEqual(JSON.parse(f.entries[0].original.signedRequest.rawJson));
+  expect(request.prepare.request.fence).toEqual(request.scope.snapshot.request.fence);
+  expect(f.order.indexOf("persist:prepare")).toBeLessThan(f.order.indexOf("network:formal_context_prepare"));
+  expect(f.codec.verifyGatewayResponse).toHaveBeenCalledWith(WORLD_PATHS.prepare, JSON.stringify(request.prepare), expect.any(String), key);
+  expect(f.codec.validate).toHaveBeenCalledWith("context_prepare", JSON.stringify(request.prepare), expect.any(String));
+  await expect(f.client.captureContext("ctx", record)).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  await expect(f.client.context("other")).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  expect(f.entries).toHaveLength(1);
+  expect(f.calls.filter(c => c.body.operation).map(c => c.body.operation.kind)).toEqual(["formal_context_prepare"]);
+ });
+ it("reconciles a lost response by lookup only after formal preparation is disabled", async () => {
+  const f = formalSetup(); f.setFence(fence); f.setTick(8);
+  Object.assign(f.proofs, { formalSnapshot: true, formalContextPrepare: true, formalContextLookup: true });
+  await expect(f.client.prepareContext("ctx")).rejects.toMatchObject({ code: "game_proof_invalid" });
+  expect(f.entries[0].state).toBe("unknown");
+  const original = JSON.parse(f.entries[0].original.signedRequest.rawJson);
+  Object.assign(f.proofs, { formalSetup: false, formalSnapshot: false, formalContextPrepare: false });
+  f.setTick(6); await f.client.recover();
+  expect(f.entries[0].state).toBe("committed");
+  expect(f.entries[0].receipt).toEqual({ identity: f.prepared.identity });
+  await f.client.prepareContext("ctx");
+  const operations = f.calls.filter(c => c.body.operation).map(c => c.body.operation);
+  expect(operations.map(x => x.kind)).toEqual(["formal_context_prepare", "formal_context_lookup", "formal_context_lookup"]);
+  for (const op of operations) expect(op.request.prepare).toEqual(original);
+  expect(f.signed.filter(s => s.domain === WORLD_PATHS.prepare)).toHaveLength(1);
+  expect(f.calls.some(c => c.path === "/entry-executor/control")).toBe(false);
+  f.proofs.formalContextLookup = false;
+  await expect(f.client.prepareContext("ctx")).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  expect((await f.client.readTask()).fence).toEqual(fence);
+ });
+ it("keeps an unresolved private original through reload and disabled lookup without blocking inspection", async () => {
+  const records = new Map();
+  const storage = { get: async key => structuredClone(records.get(key)), update: async (key, mutate) => {
+   const updated = mutate(structuredClone(records.get(key))); records.set(key, structuredClone(updated)); return structuredClone(updated);
+  } };
+  const journal = () => createBrowserGameRecovery({ storage, locks: { request: async (_k, _o, run) => run() },
+   scope: { worldId: "world", genesisDigest: "genesis", accountId: "owner", agentId: "agent", taskId: "task", fence } });
+  const proofs = { ...formalSetup().proofs, formalSnapshot: true, formalContextLookup: true, formalContextPrepare: true };
+  const first = fixture(journal(), proofs, true);
+  const send = first.gatewayCall.getMockImplementation();
+  first.gatewayCall.mockImplementation(async (...args) => {
+   const reply = await send(...args);
+   if (args[1].operation?.kind === "formal_context_prepare") throw new Error("connection lost");
+   return reply;
+  });
+  await expect(first.client.prepareContext("ctx")).rejects.toMatchObject({ code: "game_response_invalid" });
+  const pending = await journal().load();
+  expect(pending.operations[0].state).toBe("unknown");
+  Object.assign(proofs, { formalSetup: false, formalContextPrepare: false, formalContextLookup: false });
+  const reload = fixture(journal(), proofs, true);
+  await reload.client.recover();
+  expect(await journal().load()).toEqual(pending);
+  expect((await reload.client.readTask()).fence).toEqual(fence);
+  expect(reload.calls.every(call => call.path === "/participant/owner-view")).toBe(true);
+  proofs.formalContextLookup = true;
+  await reload.client.recover();
+  const recovered = (await journal().load()).operations[0];
+  expect(recovered.state).toBe("committed");
+  expect(recovered.original).toEqual(pending.operations[0].original);
+  expect(recovered.receipt).toEqual({ identity: reload.prepared.identity });
+  await reload.client.prepareContext("ctx");
+  expect(reload.calls.filter(call => call.body.operation).every(call => call.body.operation.kind === "formal_context_lookup")).toBe(true);
+ });
+ it("rejects a changed formal original before asking for private data", async () => {
+  const f = formalSetup(); f.setFence(fence);
+  Object.assign(f.proofs, { formalSnapshot: true, formalContextPrepare: true, formalContextLookup: true });
+  await f.client.prepareContext("ctx");
+  const { original } = f.entries[0], count = f.calls.length;
+  await expect(f.client.lookup({ ...original, context: null })).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  await expect(f.client.lookup({ ...original, operationId: "other:prepare" })).rejects.toMatchObject({ code: "original_correlation_invalid" });
+  expect(f.calls).toHaveLength(count);
  });
  it("uses only formal lookup during rollback and refuses missing anchors or nonterminal results", async () => {
   const f = formalSetup();

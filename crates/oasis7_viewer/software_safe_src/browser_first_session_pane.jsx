@@ -56,7 +56,18 @@ export function BrowserFirstSessionPane(props) {
   const expected = generation; setBusy(true); setError(""); setConsent(false);
   try { await action(); }
   catch (failure) { if (expected === generation) setError(failure?.code || "game_operation_failed"); }
-  finally { if (expected === generation) { try { await refresh(); } catch (failure) { if (!error()) setError(failure?.code || "game_operation_failed"); } setBusy(false); } }
+  finally {
+   if (expected === generation) {
+    try { await refresh(); }
+    catch (failure) {
+     if (expected === generation) {
+      if (setupOnly()) { setFacts(null); setDraft(null); }
+      if (!error()) setError(failure?.code || "game_operation_failed");
+     }
+    }
+    if (expected === generation) setBusy(false);
+   }
+  }
  }
  createEffect(() => {
   const key = `${driver() ? "session" : "none"}:${JSON.stringify(fence() || null)}:${state()?.ready === true || setupOnly()}`;
@@ -150,11 +161,29 @@ export function BrowserFirstSessionPane(props) {
  return <section class="stack first-session-pane" aria-label={tr("第一座工厂与一次 Agent 代办", "First factory and one Agent delegation")}>
   <h3>{tr("你的第一座工厂", "Your first factory")}</h3>
   <p>{tr("原料是生产投入，电力是每次行动的成本；授权规定 Agent 能操作哪些对象。请求确认、世界作业受理与产品结算分别核对。", "Materials are production inputs; electricity pays for actions. Authority determines which objects the Agent may operate. Request confirmation, job admission and product settlement are checked separately.")}</p>
-  <button type="button" disabled={setupOnly() ? busy() : disabled()} onClick={() => void act(refresh)}>{tr("读取当前资源与作业", "Read current resources and jobs")}</button>
+  <button type="button" disabled={setupOnly() ? busy() : disabled()} onClick={() => { setDraft(null); void act(async () => {}); }}>{tr("读取当前资源与作业", "Read current resources and jobs")}</button>
   <Show when={props.formalOnly && !setupOnly()}><p>{tr("核对当前任务和执行身份。此入口只支持查询和明确授权。", "Review the task and executor. Only inspection and explicit authorization are available here.")}</p></Show>
   <Show when={!state()?.ready && !setupOnly() && !props.formalOnly}><p>{tr("先在上方核对任务并登记执行身份。你可以不用模型 Key，自己领取、授权、建厂、补料并提交首批生产。", "Verify the task and register the executor above. You can claim, authorize, build, supply and submit your first batch without a model key.")}</p></Show>
   <Show when={facts()}>
-   <p>{tr("当前电力", "Current electricity")}: {facts()?.electricity ?? "—"}<br />{tr("我持有的材料", "Materials I hold")}: {readable(facts()?.agentMaterials)}</p>
+   <Show when={setupOnly()} fallback={
+    <p>{tr("当前电力", "Current electricity")}: {facts()?.electricity ?? "—"}<br />{tr("我持有的材料", "Materials I hold")}: {readable(facts()?.agentMaterials)}</p>
+   }>
+    <p>{tr("领取和结算记录来自世界。当前电力和材料余额尚未核实。", "Claim and settlement records come from the world. Current electricity and material balances remain unverified.")}</p>
+    <Show when={facts()?.claim}>
+     {(claim) => <>
+      <h4>{tr("已领取起步包", "Starter claimed")}</h4>
+      <p>{readable(claim().materials)}<br />{tr("场地", "Site")} {claim().site_id} · {tr("工厂编号", "Factory ID")} {claim().factory_id}</p>
+      <Show when={facts()?.first} fallback={<p>{tr("尚未查到首批结算记录。", "No first-batch settlement found yet.")}</p>}>
+       {(first) => <p role="status">
+        {tr("首批产品已由世界结算", "First product settled by the world")} · {readable(first().produce)}<br />
+        {tr("副产物", "Byproducts")} {readable(first().byproducts)}<br />
+        {tr("消耗", "Consumed")} {readable(first().consume)} · {first().power_required} {tr("电力", "electricity")}<br />
+        {tr("配方", "Recipe")} {first().recipe_id} · {tr("作业", "Job")} {first().job_id}
+       </p>}
+      </Show>
+     </>}
+    </Show>
+   </Show>
    <For each={facts()?.openPreviews ?? []}>{(pending) => <div class="stack">
     <p role="status">{rejectedCleanup(pending) ? (previewExpired(pending)
      ? tr("先前请求已拒绝或过期，原件保留。原核对期限现已结束，你可以明确发起新的核对；原许可与模型预算保持原状。", "The prior request was rejected or expired and is retained. Its original Context deadline has now passed. You can explicitly request a new check; the action permission and model budget remain unchanged.")

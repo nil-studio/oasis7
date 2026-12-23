@@ -176,3 +176,60 @@ impl FormalGoalSnapshotV1 {
         Ok(())
     }
 }
+
+use crate::world_service::task_context::{
+    PreparedTaskContextV1, TaskContextPrepareV1, verify_prepare,
+};
+
+pub const FORMAL_CONTEXT_PREPARE_PATH: &str = "/v1/world/formal-context-prepare";
+pub const FORMAL_CONTEXT_LOOKUP_PATH: &str = "/v1/world/formal-context-lookup";
+
+/// Only the audience proofs are refreshed on lookup. The original signed
+/// operation is immutable and cannot be rebound to a replacement executor.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FormalContextV1 {
+    pub scope: FormalGoalSnapshotV1,
+    pub prepare: SignedReadRequest<TaskContextPrepareV1>,
+}
+
+impl FormalContextV1 {
+    pub fn validate_against(
+        &self,
+        access: &ParticipantOwnerViewRequestV1,
+        observed: &ParticipantOwnerControlResponseV1,
+    ) -> Result<(), String> {
+        self.scope.validate_against(access, observed)?;
+        verify_prepare(&self.prepare)?;
+        let p = &self.prepare.request;
+        let q = &self.scope.snapshot;
+        if self.prepare.subject_public_key != q.subject_public_key
+            || p.fence != q.request.fence
+            || p.authority_mode != q.request.authority_mode
+            || p.schema_revision != q.request.schema_revision
+        {
+            return Err("context original differs from current executor".into());
+        }
+        Ok(())
+    }
+
+    /// Recovery may return an older immutable preparation within its lease.
+    /// The node separately revalidates the current authority against the record.
+    pub fn check_delivery(
+        &self,
+        observed: &ParticipantOwnerControlResponseV1,
+        record: &PreparedTaskContextV1,
+    ) -> Result<(), String> {
+        record.validate_against(&self.prepare)?;
+        let then = &record.snapshot.read_commit;
+        let now = &observed.version.commit;
+        if Some(&record.snapshot.control) != observed.view.game_task_control.as_ref()
+            || record.snapshot.runtime_binding.base_tick > observed.logical_tick
+            || observed.logical_tick > record.valid_until_tick.0
+            || !now.satisfies_minimum(then).map_err(|e| e.to_string())?
+        {
+            return Err("prepared context outside current task lease".into());
+        }
+        Ok(())
+    }
+}

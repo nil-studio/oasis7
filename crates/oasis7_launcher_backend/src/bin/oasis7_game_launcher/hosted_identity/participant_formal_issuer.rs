@@ -14,13 +14,17 @@ use oasis7_client_api::world_service::{
 use std::time::Instant;
 
 pub(super) const FORMAL_OWNER_SUBMIT: &str = "/v1/world/formal-owner-submit";
-use formal_owner_authority::{FORMAL_GOAL_SNAPSHOT_PATH, FormalGoalSnapshotV1};
+use formal_owner_authority::{
+    FORMAL_CONTEXT_LOOKUP_PATH, FORMAL_CONTEXT_PREPARE_PATH, FORMAL_GOAL_SNAPSHOT_PATH,
+    FormalContextV1, FormalGoalSnapshotV1,
+};
 use oasis7_client_api::world_service::{
     private_goal::{PreparedGoalReceiptV1, SignedGoalPrepareV1},
     private_goal_read::GOAL_PREPARE_PATH,
 };
 enum OwnerAction<'a> {
     Snapshot(&'a FormalGoalSnapshotV1),
+    Context(&'a FormalContextV1, bool),
     Submit(&'a TaskSubmit),
     Prepare(&'a SignedGoalPrepareV1),
 }
@@ -202,7 +206,12 @@ impl IdentityService {
             if start.elapsed() >= READ_BUDGET {
                 return Err(unavailable());
             }
-            if let Some(OwnerAction::Snapshot(q)) = &action
+            let private_scope = match &action {
+                Some(OwnerAction::Snapshot(q)) => Some(*q),
+                Some(OwnerAction::Context(q, _)) => Some(&q.scope),
+                _ => None,
+            };
+            if let Some(q) = private_scope
                 && tx
                     .get::<PublicationV1>(&entry.publication_key()?)?
                     .is_none_or(|row| row.value != q.publication)
@@ -241,6 +250,9 @@ impl IdentityService {
             let result = match action {
                 OwnerAction::Snapshot(q) => {
                     entry.current_goal_snapshot(request, q, &primary.payload)?
+                }
+                OwnerAction::Context(q, create) => {
+                    entry.formal_context(request, q, &primary.payload, *create)?
                 }
                 OwnerAction::Prepare(q) => {
                     entry.prepare_first_goal(request, q, &primary.payload)?
@@ -350,6 +362,45 @@ impl ParticipantEntry {
                 .map_err(|_| unavailable())?;
         request
             .check_delivery(observed, &payload)
+            .map_err(|_| unavailable())?;
+        Ok(response)
+    }
+
+    fn formal_context(
+        &self,
+        access: &ParticipantOwnerViewRequestV1,
+        request: &FormalContextV1,
+        observed: &ParticipantOwnerControlResponseV1,
+        create: bool,
+    ) -> Result<Value, StoreError> {
+        use oasis7_client_api::world_service::task_context::{
+            MAX_PRIVATE_CONTEXT_BYTES, PreparedTaskContextV1, TASK_CONTEXT_PREPARE_PATH,
+        };
+        #[derive(Serialize)]
+        struct Query<'a> {
+            access: &'a ParticipantOwnerViewRequestV1,
+            request: &'a FormalContextV1,
+        }
+        request
+            .validate_against(access, observed)
+            .map_err(|_| reject("owner_control_context_mismatch"))?;
+        let path = if create {
+            FORMAL_CONTEXT_PREPARE_PATH
+        } else {
+            FORMAL_CONTEXT_LOOKUP_PATH
+        };
+        let response = self.forward_bounded(
+            path,
+            TASK_CONTEXT_PREPARE_PATH,
+            &Query { access, request },
+            &request.prepare,
+            MAX_PRIVATE_CONTEXT_BYTES,
+        )?;
+        let record: PreparedTaskContextV1 =
+            serde_json::from_value(response["world_response"]["payload"].clone())
+                .map_err(|_| unavailable())?;
+        request
+            .check_delivery(observed, &record)
             .map_err(|_| unavailable())?;
         Ok(response)
     }
@@ -705,6 +756,10 @@ impl IdentityService {
             GoalPublish(Box<TaskSubmit>),
             #[serde(rename = "formal_goal_snapshot")]
             Snapshot(Box<FormalGoalSnapshotV1>),
+            #[serde(rename = "formal_context_prepare")]
+            ContextPrepare(Box<FormalContextV1>),
+            #[serde(rename = "formal_context_lookup")]
+            ContextLookup(Box<FormalContextV1>),
             #[serde(rename = "formal_delegation")]
             Delegation(Box<TaskSubmit>),
             #[serde(rename = "formal_executor_bind")]
@@ -725,6 +780,12 @@ impl IdentityService {
         // cannot be used to smuggle a different signed operation.
         let allowed = match &operation {
             Operation::Lookup(_) | Operation::GoalPrepare(_) => true,
+            Operation::ContextPrepare(_) => {
+                entry.formal_context_prepare_enabled
+                    && entry.formal_executor_setup_enabled
+                    && entry.formal_goal_enabled
+            }
+            Operation::ContextLookup(_) => entry.formal_goal_enabled,
             Operation::Snapshot(_) => {
                 entry.formal_executor_setup_enabled && entry.formal_goal_enabled
             }
@@ -757,8 +818,17 @@ impl IdentityService {
         if !allowed {
             return Err(reject("owner_control_operation_not_allowed"));
         }
+        let create = matches!(&operation, Operation::ContextPrepare(_));
         let q = match operation {
             Operation::Lookup(q) => q,
+            Operation::ContextPrepare(q) | Operation::ContextLookup(q) => {
+                return self.formal_owner_action(
+                    sid,
+                    account,
+                    &access,
+                    Some(OwnerAction::Context(&q, create)),
+                );
+            }
             Operation::Snapshot(q) => {
                 return self.formal_owner_action(
                     sid,

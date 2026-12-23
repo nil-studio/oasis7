@@ -890,6 +890,8 @@ fn formal_role_does_not_enable_ordinary_control_or_reopen_after_verifier_removal
     assert_eq!(phases["formal_delegation"], false);
     assert_eq!(phases["formal_executor_bind"], false);
     assert_eq!(phases["formal_native_delegation"], false);
+    assert_eq!(phases["formal_context_prepare"], false);
+    assert_eq!(phases["formal_context_lookup"], false);
     assert_eq!(phases["complete_cold_entry"], false);
     assert_eq!(phases["owner_control"], false);
     assert_eq!(phases["executor_control"], false);

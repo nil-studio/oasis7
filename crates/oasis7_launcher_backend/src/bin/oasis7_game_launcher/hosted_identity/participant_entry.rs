@@ -49,6 +49,7 @@ pub(super) struct ParticipantEntry {
     pub(super) owner_control_enabled: bool,
     formal_goal_enabled: bool,
     formal_executor_setup_enabled: bool,
+    formal_context_prepare_enabled: bool,
     pub(super) executor_control_enabled: bool,
     pub(super) first_owner_generation: Option<u64>,
     formal_verifier: Option<qualification::Verifier>,
@@ -109,6 +110,18 @@ impl ParticipantEntry {
             Some("1") if entry.owner_control_enabled && entry.executor_control_enabled && entry.formal_verifier.is_some() => true,
             _ => return Err("formal executor setup requires flag 0 or 1, owner and executor control, and a verifier".into()),
         };
+        entry.formal_context_prepare_enabled = match optional(
+            "OASIS7_HOSTED_FORMAL_CONTEXT_PREPARE_ENABLED",
+        )?
+        .as_deref()
+        {
+            None | Some("0") => false,
+            Some("1") if entry.formal_executor_setup_enabled && entry.formal_goal_enabled => true,
+            _ => return Err(
+                "formal context preparation requires flag 0 or 1, formal goals and executor setup"
+                    .into(),
+            ),
+        };
         Ok(Some(entry))
     }
     pub(super) fn new(trust: EntryTrust, issuer_key: Zeroizing<String>) -> Result<Self, String> {
@@ -131,6 +144,7 @@ impl ParticipantEntry {
             owner_control_enabled: false,
             formal_goal_enabled: false,
             formal_executor_setup_enabled: false,
+            formal_context_prepare_enabled: false,
             executor_control_enabled: false,
             first_owner_generation: None,
             formal_verifier: None,
@@ -332,6 +346,7 @@ impl ParticipantEntry {
                     | TASK_FACTORY_QUOTE_PATH
                     | TASK_RECIPE_QUOTE_PATH
                     | formal_owner_authority::FORMAL_GOAL_SNAPSHOT_PATH
+                    | formal_owner_authority::FORMAL_CONTEXT_LOOKUP_PATH
                     | TASK_SNAPSHOT_PATH
                     | VIEW_JSON_PATH
                     | DESCRIBE_PATH
@@ -532,6 +547,8 @@ impl IdentityService {
                 "formal_owner_industry":formal&&entry.is_some_and(|e|e.owner_control_enabled),
                 "formal_delegation":setup,"formal_executor_bind":setup,"formal_native_delegation":setup,
                 "formal_goal_snapshot":setup&&entry.is_some_and(|e|e.formal_goal_enabled),
+                "formal_context_lookup":formal&&entry.is_some_and(|e|e.owner_control_enabled && e.formal_goal_enabled),
+                "formal_context_prepare":setup&&entry.is_some_and(|e|e.formal_goal_enabled && e.formal_context_prepare_enabled),
                 "formal_task_create":formal&&entry.is_some_and(|e|e.owner_control_enabled),
                 "formal_owner_lookup":formal&&entry.is_some_and(|e|e.owner_control_enabled),
                 "machine_registration":self.config.open_registration_machine_entry_parity(),

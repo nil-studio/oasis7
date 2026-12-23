@@ -6,9 +6,12 @@ use oasis7_client_api::{
         LookupIntentRequest,
         participant_discovery::{
             formal_issuer::OwnerLookupV1,
-            formal_owner_authority::{FORMAL_GOAL_SNAPSHOT_PATH, FormalGoalSnapshotV1},
+            formal_owner_authority::{FormalContextV1, FormalGoalSnapshotV1},
         },
-        task_context::{GoalExecutionSnapshotV1, TASK_SNAPSHOT_PATH},
+        task_context::{
+            GoalExecutionSnapshotV1, MAX_PRIVATE_CONTEXT_BYTES, TASK_CONTEXT_PREPARE_PATH,
+            TASK_SNAPSHOT_PATH, task_fenced_base_binding_compatible,
+        },
     },
     world_service_wire::{AuthenticatedLookup, WorldServicePayloadV1 as BrowserPayload},
 };
@@ -16,14 +19,14 @@ use oasis7_runtime::service_admission::participant_write::check_unversioned_agen
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Query {
+struct Query<T> {
     access: ParticipantOwnerViewRequestV1,
-    request: FormalGoalSnapshotV1,
+    request: T,
 }
 
 impl FormalLiveService {
     pub(in super::super) fn handle_formal_goal_snapshot(&self, body: &[u8]) -> HttpReply {
-        let Ok(query) = parse_strict::<Query>(body) else {
+        let Ok(query) = parse_strict::<Query<FormalGoalSnapshotV1>>(body) else {
             return raw_error(
                 FORMAL_GOAL_SNAPSHOT_PATH,
                 body,
@@ -32,26 +35,73 @@ impl FormalLiveService {
                 &self.signer,
             );
         };
-        self.formal_goal_snapshot(&query).unwrap_or_else(|_| {
+        self.formal_goal_snapshot(&query.access, &query.request, None)
+            .unwrap_or_else(|_| {
+                signed_error_with_digest(
+                    503,
+                    TASK_SNAPSHOT_PATH,
+                    authority::request_digest(TASK_SNAPSHOT_PATH, &query.request.snapshot),
+                    "formal_snapshot_unavailable",
+                    "current goal snapshot unavailable",
+                    &self.signer,
+                )
+            })
+    }
+
+    pub(in super::super) fn handle_formal_context(&self, body: &[u8], create: bool) -> HttpReply {
+        let path = if create {
+            FORMAL_CONTEXT_PREPARE_PATH
+        } else {
+            FORMAL_CONTEXT_LOOKUP_PATH
+        };
+        let Ok(query) = parse_strict::<Query<FormalContextV1>>(body) else {
+            return raw_error(
+                path,
+                body,
+                "invalid_request",
+                "invalid context request",
+                &self.signer,
+            );
+        };
+        self.formal_goal_snapshot(
+            &query.access,
+            &query.request.scope,
+            Some((&query.request, create)),
+        )
+        .unwrap_or_else(|_| {
             signed_error_with_digest(
                 503,
-                TASK_SNAPSHOT_PATH,
-                authority::request_digest(TASK_SNAPSHOT_PATH, &query.request.snapshot),
-                "formal_snapshot_unavailable",
-                "current goal snapshot unavailable",
+                TASK_CONTEXT_PREPARE_PATH,
+                authority::request_digest(TASK_CONTEXT_PREPARE_PATH, &query.request.prepare),
+                "formal_context_unavailable",
+                "private context unavailable",
                 &self.signer,
             )
         })
     }
 
-    fn formal_goal_snapshot(&self, query: &Query) -> Result<HttpReply, String> {
+    fn formal_goal_snapshot(
+        &self,
+        access: &ParticipantOwnerViewRequestV1,
+        request: &FormalGoalSnapshotV1,
+        context: Option<(&FormalContextV1, bool)>,
+    ) -> Result<HttpReply, String> {
         let store = self
             .owner_goals
             .as_ref()
             .ok_or("private store unavailable")?;
-        let (pin, publication, observed) = self.participant_owner_observation(&query.access)?;
-        let request = &query.request;
-        request.validate_against(&query.access, &observed)?;
+        let (pin, publication, observed) = self.participant_owner_observation(access)?;
+        if let Some((q, create)) = context {
+            if create
+                && std::env::var("OASIS7_HOSTED_FORMAL_CONTEXT_PREPARE_ENABLED").as_deref()
+                    != Ok("1")
+            {
+                return Err("formal context creation disabled".into());
+            }
+            q.validate_against(access, &observed)?;
+        } else {
+            request.validate_against(access, &observed)?;
+        }
         let world = publication.world();
         let fence = &request.snapshot.request.fence;
         check_unversioned_agent(world, &fence.agent_id)?;
@@ -118,14 +168,68 @@ impl FormalLiveService {
                 .map_err(|_| "base unavailable")?,
         };
         request.check_delivery(&observed, &output)?;
-        let reply = signed_reply(
-            200,
-            TASK_SNAPSHOT_PATH,
-            &request.snapshot,
-            &output,
-            &self.signer,
-        );
-        if !self.runtime_status().ready || reply.body.len() > 2 * 1024 * 1024 {
+        let reply = if let Some((q, create)) = context {
+            drop(self.published.guard_owner_enqueue(&pin)?);
+            if !self.runtime_status().ready {
+                return Err("private task unavailable".into());
+            }
+            // The lookup path must never allocate a new decision, even on a miss.
+            let record = match store
+                .lookup_task_context(&q.prepare)
+                .map_err(|_| "private task unavailable")?
+            {
+                Some(existing) => existing,
+                None if create => {
+                    // Leave space for the generated identifiers, commitments,
+                    // signed envelope and wrapper before writing a durable record.
+                    let bytes = serde_json::to_vec(&(&output, &q.prepare, fence))
+                        .map_err(|_| "encoding failed")?;
+                    if bytes.len() > MAX_PRIVATE_CONTEXT_BYTES - 8192 {
+                        return Err("private context too large".into());
+                    }
+                    store
+                        .prepare_task_context(&q.prepare, output.clone())
+                        .map_err(|_| "context unavailable")?
+                }
+                None => return Err("context unavailable".into()),
+            };
+            q.check_delivery(&observed, &record)?;
+            let prior = &record.snapshot;
+            if prior.activation_commit != output.activation_commit
+                || prior.authority_hashes()? != output.authority_hashes()?
+                || prior
+                    .native_authority
+                    .as_ref()
+                    .map(|a| &a.native_authorization_root)
+                    != output
+                        .native_authority
+                        .as_ref()
+                        .map(|a| &a.native_authorization_root)
+                || !task_fenced_base_binding_compatible(
+                    &prior.captured_base_binding,
+                    &output.captured_base_binding,
+                    record.valid_until_tick.0,
+                )
+            {
+                return Err("context authority changed".into());
+            }
+            signed_reply(
+                200,
+                TASK_CONTEXT_PREPARE_PATH,
+                &q.prepare,
+                &record,
+                &self.signer,
+            )
+        } else {
+            signed_reply(
+                200,
+                TASK_SNAPSHOT_PATH,
+                &request.snapshot,
+                &output,
+                &self.signer,
+            )
+        };
+        if !self.runtime_status().ready || reply.body.len() > MAX_PRIVATE_CONTEXT_BYTES {
             return Err("private snapshot unavailable".into());
         }
         drop(self.published.guard_owner_enqueue(&pin)?);

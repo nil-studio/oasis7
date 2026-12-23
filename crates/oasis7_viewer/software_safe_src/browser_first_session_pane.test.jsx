@@ -36,6 +36,28 @@ function fixture({ claimed = true, built = true, settled = false, modelReady = t
  return { driver, observation, first, setState, preview };
 }
 describe("ordinary first-session native consumer", () => {
+ it("reads formal claim and settlement evidence without assuming a balance or permitting another action", async () => {
+  const f = fixture();
+  f.observation.world = null;
+  f.setState({ ready: false, phase: "formal_bound", formalNative: true, fence });
+  expect(await screen.findByText("Starter claimed")).toBeVisible();
+  expect(screen.getByText(/No first-batch settlement/)).toBeVisible();
+  expect(screen.getByText(/balances remain unverified/)).toBeVisible();
+  expect(screen.queryByText(/Materials I hold/)).toBeNull();
+  const refresh = screen.getByRole("button", { name: "Read current resources and jobs" });
+  f.observation.owner.view.ordinary_starter.claim.first_production = f.first;
+  fireEvent.click(refresh);
+  const receipt = await screen.findByRole("status");
+  for (const value of ["Iron ingot × 3", "Maintenance part × 1", "Slag × 1", "8 electricity", "Job 42"]) expect(receipt).toHaveTextContent(value);
+  expect(screen.queryByRole("combobox", { name: "Next choice" })).toBeNull();
+  f.first.factory_id = "wrong-factory";
+  fireEvent.click(refresh);
+  await screen.findByRole("alert");
+  expect(screen.queryByText(/First product settled/)).toBeNull();
+  expect(f.driver.directAction).not.toHaveBeenCalled();
+  expect(f.driver.nativeGrant).not.toHaveBeenCalled();
+  expect(f.driver.start).not.toHaveBeenCalled();
+ });
  it("limits formal setup to reviewed grants, without sending the claim or invoking a model", async () => {
   const f = fixture({ claimed: false, built: false });
   f.setState({ ready: false, phase: "formal_bound", formalNative: true, fence });

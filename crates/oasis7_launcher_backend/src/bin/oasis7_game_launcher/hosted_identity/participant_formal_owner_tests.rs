@@ -143,6 +143,73 @@ pub(super) fn check_executor_setup(
         result["world_response"]["payload"]["outcome"]["status"],
         "received"
     );
+    if case == Case::Grant {
+        check_context_gates(s, t, request);
+    }
+}
+
+fn check_context_gates(
+    s: &mut IdentityService,
+    token: &str,
+    access: &ParticipantOwnerViewRequestV1,
+) {
+    use oasis7_client_api::world_service::{
+        VIEW_PATH,
+        task_context::{
+            TASK_CONTEXT_PREPARE_PATH, TASK_SNAPSHOT_PATH, TaskContextPrepareV1,
+            TaskGoalSnapshotRequestV1,
+        },
+    };
+    let key = hex::encode([17; 32]);
+    let fence = GameTaskFenceV1::from_control(&executor_task(Case::Grant));
+    let mode = Some(TaskContextAuthorityModeV1::NativeExecutorV1);
+    let mut publication = publication(2);
+    publication.checkpoint_digest = "dd".repeat(32);
+    let scope = formal_owner_authority::FormalGoalSnapshotV1 {
+        publication,
+        read: sign_read_request(
+            VIEW_PATH,
+            access.read.request.clone(),
+            &hex::encode([8; 32]),
+        )
+        .unwrap(),
+        snapshot: sign_read_request(
+            TASK_SNAPSHOT_PATH,
+            TaskGoalSnapshotRequestV1 {
+                authority_mode: mode,
+                schema_revision: 2,
+                fence: fence.clone(),
+            },
+            &key,
+        )
+        .unwrap(),
+    };
+    let prepare = sign_read_request(
+        TASK_CONTEXT_PREPARE_PATH,
+        TaskContextPrepareV1 {
+            authority_mode: mode,
+            schema_revision: 2,
+            fence,
+            client_operation_id: "decision-1".into(),
+            client_nonce: "83".repeat(32),
+        },
+        &key,
+    )
+    .unwrap();
+    // Wrong full publication, even though the public anchor still matches.
+    // Reopening read access must never enable creation or post to the primary.
+    s.participant_entry.as_mut().unwrap().formal_goal_enabled = true;
+    let mut submit = |kind: &str| {
+        let body = json!({"access":access,"operation":{"kind":kind,"request":{"scope":scope,"prepare":prepare}}});
+        s.entry_owner_route("POST", "/entry-owner/control", Some(token), &body, now_ms())
+            .unwrap()
+    };
+    assert!(
+        matches!(submit("formal_context_prepare"),Err(StoreError::Rejected(code)) if code == "owner_control_operation_not_allowed")
+    );
+    assert!(
+        matches!(submit("formal_context_lookup"),Err(StoreError::Rejected(code)) if code == "participant_unavailable")
+    );
 }
 
 pub(super) fn executor_task(case: Case) -> GameTaskControlV1 {
@@ -335,6 +402,7 @@ pub(super) fn check_setup_signatures(
                 .unwrap(),
             };
             proof.validate_against(access, observed).unwrap();
+            check_context_signatures(access, observed, &proof);
             proof.publication.anchor.position += 1;
             assert!(proof.validate_against(access, observed).is_err());
             proof.publication = publication(2);
@@ -353,4 +421,41 @@ pub(super) fn check_setup_signatures(
         _ => unreachable!(),
     }
     assert!(validate_setup(observed, &payload).is_err());
+}
+
+fn check_context_signatures(
+    access: &ParticipantOwnerViewRequestV1,
+    observed: &ParticipantOwnerControlResponseV1,
+    scope: &formal_owner_authority::FormalGoalSnapshotV1,
+) {
+    use formal_owner_authority::FormalContextV1;
+    use oasis7_client_api::world_service::task_context::{
+        TASK_CONTEXT_PREPARE_PATH, TaskContextPrepareV1,
+    };
+    let sign =
+        |r, k| sign_read_request(TASK_CONTEXT_PREPARE_PATH, r, &hex::encode([k; 32])).unwrap();
+    let mut original = TaskContextPrepareV1 {
+        authority_mode: Some(TaskContextAuthorityModeV1::NativeExecutorV1),
+        schema_revision: 2,
+        fence: scope.snapshot.request.fence.clone(),
+        client_operation_id: "decision-1".into(),
+        client_nonce: "83".repeat(32),
+    };
+    let mut q = FormalContextV1 {
+        scope: serde_json::from_value(json!(scope)).unwrap(),
+        prepare: sign(original.clone(), 17u8),
+    };
+    q.validate_against(access, observed).unwrap();
+    q.prepare.request.client_operation_id.push('2');
+    assert!(q.validate_against(access, observed).is_err());
+    q.prepare = sign(original.clone(), 8);
+    assert!(q.validate_against(access, observed).is_err());
+    original.fence.task_revision.0 += 1;
+    q.prepare = sign(original.clone(), 17);
+    assert!(q.validate_against(access, observed).is_err());
+    original.fence = scope.snapshot.request.fence.clone();
+    original.authority_mode = None;
+    original.schema_revision = 1;
+    q.prepare = sign(original, 17);
+    assert!(q.validate_against(access, observed).is_err());
 }
