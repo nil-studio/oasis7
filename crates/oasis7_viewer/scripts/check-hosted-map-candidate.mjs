@@ -56,6 +56,7 @@ export function checkCandidate(stage, capture) {
       querySelectorAll: () => [{ type: "application/json", textContent: JSON.stringify(runtime) }],
     });
     const game = parsed.browserGameClient;
+    require("hosted_map_entry", parsed.hostedMapEntry === true);
     require("hosted_viewer", parsed.deploymentMode === "hosted_public_join" && game
       && parsed.viewerWsEndpoint === pins.viewerWsEndpoint && parsed.viewerWsEndpoint.startsWith("wss:"));
     // The no-model lane is the mandatory cold-entry test for this candidate.
@@ -93,7 +94,8 @@ export function checkCandidate(stage, capture) {
     require("formal_reads", phases?.formal_participant_lookup === true && phases?.formal_owner_view === true);
     // A lost task or goal reply must remain recoverable after rollback.
     require("formal_owner_lookup", phases?.formal_owner_lookup === true);
-    require("existing_player_controls", phases?.owner_control === true && phases?.executor_control === true);
+    require("existing_player_controls", phases?.formal_device_control === true && phases?.formal_handover === true
+      && phases?.formal_first_factory === true);
     if (open) {
       // A new task alone does not establish the rest of the first session.
       require("formal_task_create", phases?.formal_task_create === true);

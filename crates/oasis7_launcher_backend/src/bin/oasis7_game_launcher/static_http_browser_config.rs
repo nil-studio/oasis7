@@ -25,14 +25,31 @@ fn configure_game_client(
     config: String,
     get: impl Fn(&str) -> Result<String, std::env::VarError>,
 ) -> Result<String, String> {
+    let map = match get("OASIS7_HOSTED_MAP_ENTRY_ENABLED").as_deref() {
+        Err(std::env::VarError::NotPresent) | Ok("0") => false,
+        Ok("1") => true,
+        _ => return Err("OASIS7_HOSTED_MAP_ENTRY_ENABLED must be 0 or 1".into()),
+    };
+    // The same map stays available during enrollment rollback. Neither
+    // possession of a BYOK key nor a client-side preference selects it.
+    if map {
+        for flag in [
+            "OASIS7_HOSTED_FORMAL_FIRST_FACTORY_ENABLED",
+            "OASIS7_HOSTED_FORMAL_HANDOVER_ENABLED",
+        ] {
+            if get(flag).as_deref() != Ok("1") {
+                return Err(format!("hosted map requires {flag}=1"));
+            }
+        }
+    }
     let byok = match get("OASIS7_BROWSER_BYOK_ENABLED").as_deref() {
         Err(std::env::VarError::NotPresent) | Ok("0") => false,
         Ok("1") => true,
         _ => return Err("OASIS7_BROWSER_BYOK_ENABLED must be 0 or 1".into()),
     };
     if !identity_v2_gate_active(&get)? {
-        return if byok {
-            Err("browser BYOK requires Hosted Identity v2".into())
+        return if byok || map {
+            Err("browser gameplay requires Hosted Identity v2".into())
         } else {
             Ok(config)
         };
@@ -43,8 +60,8 @@ fn configure_game_client(
         "OASIS7_HOSTED_EXECUTOR_CONTROL_ENABLED",
     ] {
         if get(flag).as_deref() != Ok("1") {
-            return if byok {
-                Err(format!("browser BYOK requires {flag}=1"))
+            return if byok || map {
+                Err(format!("browser gameplay requires {flag}=1"))
             } else {
                 Ok(config)
             };
@@ -53,8 +70,8 @@ fn configure_game_client(
     let initial: serde_json::Value =
         serde_json::from_str(&config).map_err(|_| "invalid viewer config")?;
     if initial["deploymentMode"] != "hosted_public_join" {
-        return if byok {
-            Err("browser BYOK requires hosted public join".into())
+        return if byok || map {
+            Err("browser gameplay requires hosted public join".into())
         } else {
             Ok(config)
         };
@@ -83,6 +100,9 @@ fn configure_game_client(
         .as_slice()
         .try_into()
         .map_err(|_| "invalid browser issuer")?;
+    if map {
+        value["hostedMapEntry"] = serde_json::json!(true);
+    }
     let client = &mut value["browserGameClient"];
     client["byokEnabled"] = serde_json::json!(byok);
     client["participantIssuerPublicKey"] = serde_json::json!(hex::encode(
@@ -153,24 +173,51 @@ mod tests {
             "OASIS7_HOSTED_OWNER_CONTROL_ENABLED",
             "OASIS7_HOSTED_EXECUTOR_CONTROL_ENABLED",
         ];
+        let run_map =
+            |base: &str, byok: Option<&str>, map: Option<&str>, change: &str, replacement: &str| {
+                configure_game_client(base.into(), |name| {
+                    let missing = std::env::VarError::NotPresent;
+                    Ok(match name {
+                        _ if name == change => replacement,
+                        "OASIS7_HOSTED_MAP_ENTRY_ENABLED" => map.ok_or(missing)?,
+                        "OASIS7_HOSTED_FORMAL_FIRST_FACTORY_ENABLED"
+                        | "OASIS7_HOSTED_FORMAL_HANDOVER_ENABLED" => "1",
+                        "OASIS7_BROWSER_BYOK_ENABLED" => byok.ok_or(missing)?,
+                        _ if flags.contains(&name) => "1",
+                        "OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST" => trust.as_str(),
+                        "OASIS7_HOSTED_PARTICIPANT_ISSUER_PRIVATE_KEY" => issuer.as_str(),
+                        "OASIS7_HOSTED_IDENTITY_SERVICE_ID" => "identity",
+                        "OASIS7_HOSTED_IDENTITY_ENVIRONMENT" => "test",
+                        "OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH" => "7",
+                        "OASIS7_HOSTED_WORLD_ID" => "world",
+                        _ => return Err(missing),
+                    }
+                    .to_owned())
+                })
+            };
         let run = |base: &str, byok: Option<&str>, change: &str, replacement: &str| {
-            configure_game_client(base.into(), |name| {
-                let missing = std::env::VarError::NotPresent;
-                Ok(match name {
-                    _ if name == change => replacement,
-                    "OASIS7_BROWSER_BYOK_ENABLED" => byok.ok_or(missing)?,
-                    _ if flags.contains(&name) => "1",
-                    "OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST" => trust.as_str(),
-                    "OASIS7_HOSTED_PARTICIPANT_ISSUER_PRIVATE_KEY" => issuer.as_str(),
-                    "OASIS7_HOSTED_IDENTITY_SERVICE_ID" => "identity",
-                    "OASIS7_HOSTED_IDENTITY_ENVIRONMENT" => "test",
-                    "OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH" => "7",
-                    "OASIS7_HOSTED_WORLD_ID" => "world",
-                    _ => return Err(missing),
-                }
-                .to_owned())
-            })
+            run_map(base, byok, None, change, replacement)
         };
+        for switch in [None, Some("0"), Some("1")] {
+            for byok in [None, Some("1")] {
+                let raw = run_map(config, byok, switch, "", "").unwrap();
+                let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
+                assert_eq!(parsed["hostedMapEntry"] == true, switch == Some("1"));
+                assert_eq!(
+                    parsed["browserGameClient"]["byokEnabled"] == true,
+                    byok == Some("1")
+                );
+                assert!(!raw.contains(&issuer));
+            }
+        }
+        assert!(run_map(local, None, Some("1"), "", "").is_err());
+        assert!(run_map(config, None, Some("yes"), "", "").is_err());
+        for flag in flags.into_iter().chain([
+            "OASIS7_HOSTED_FORMAL_FIRST_FACTORY_ENABLED",
+            "OASIS7_HOSTED_FORMAL_HANDOVER_ENABLED",
+        ]) {
+            assert!(run_map(config, None, Some("1"), flag, "0").is_err());
+        }
         assert_eq!(run(local, None, "", "").unwrap(), local);
         assert!(run(local, Some("1"), "", "").is_err());
         assert!(run(config, Some("true"), "", "").is_err());
