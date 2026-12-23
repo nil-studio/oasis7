@@ -62,7 +62,7 @@ For a fuller introduction to the world and gameplay, continue with [world rules 
 
 Want your own Agent to attempt a game task? Start with the [official gameplay Skill](./skills/oasis7-play/SKILL.md) and [game client and API](./crates/oasis7_game_client/README.md). External Agents actively verify runtime prerequisites, valid identity and task authorization, read world observations and dynamic capabilities, submit authorized actions and query canonical receipts—without running the Local Provider callback bridge (`oasis7_provider_local_bridge`).
 
-During the technical preview, the SolidJS Web `viewer` is the sole primary player acceptance surface (L4/L5); `pure_api` remains an underlying protocol integration, L1–L3 automated regression and experimental extension surface rather than a substitute for Viewer playability. API access, world observation and complete gameplay are validated separately.
+During the technical preview, the SolidJS Web `viewer` is the sole primary player acceptance surface (L4/L5); `pure_api` remains an underlying protocol integration, L1–L3 automated regression and experimental extension surface that does not independently block Viewer player acceptance or substitute for playability, nor does Viewer acceptance substitute for applicable protocol regression. API access, world observation and complete gameplay are validated separately; this boundary does not change the current public readiness status.
 
 ## Project status
 
