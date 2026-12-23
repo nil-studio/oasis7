@@ -301,7 +301,7 @@ class WorkflowCorePart5(unittest.TestCase):
             self.assertIn(required, header)
         self.assertNotIn('needs:', header)
         image = '    container:' in header
-        image_ref = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:fb2595eb37b9236e7387ba4da6f17cef942f8ab85b722f92e7843380e318d5e2'
+        image_ref = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:4cf1cfe044cf59c8823ff36d233e8b3390c9cd9be0fc36e9cc21441baa18c436'
         if image:
             self.assertIn('      image: ' + image_ref + '\n', header)
             self.assertIn('      options: --user 1001:1001 --init\n', header)
@@ -351,7 +351,7 @@ class WorkflowCorePart5(unittest.TestCase):
             preflight = next(step for step in steps if 'name: Verify the fixed Release Web image and main source\n' in step)
             self.assertEqual(preflight, '      - name: Verify the fixed Release Web image and main source\n'
                 '        run: python3 scripts/ci-release-web-image.py --preflight --image-source '
-                'cf372b4b48d9c586c969e2313b27907875a424f1 --source "$GITHUB_SHA"\n')
+                '15f7efd4116f45b9e6c16b43286a884e149113cc --source "$GITHUB_SHA"\n')
             self.assertEqual(writer.count(preflight), 1)
             self.assertLess(steps.index(preflight), steps.index(source))
             self.assertLess(writer.index(preflight), writer.index('npm ci'))

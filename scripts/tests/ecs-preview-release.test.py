@@ -383,7 +383,7 @@ class ReleaseTests(unittest.TestCase):
         text = (ROOT / '.github/workflows/ecs-packages.yml').read_text()
         wait = text.split('  await-preview-full:\n')[1].split('  publish-preview:\n')[0]
         self.assertIn('''    container: &ecs-preview-container
-      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:24aeb8975fa98d879352586c73b6a6cb889240caaac3317b497486601518af46
+      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:9018e53509deb8056a70cba88a3934b85e25aaad401e58d0e1d8c2e727675fce
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}

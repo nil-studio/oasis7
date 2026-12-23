@@ -862,6 +862,25 @@ pub fn inspect_architecture(
                     pkg.has_bin_target,
                     cargo_build_target_set,
                 );
+                // When a package declares no `default` feature in Cargo.toml,
+                // `--no-default-features` has zero effect on Cargo's resolved feature
+                // graph or `cfg(feature = ...)`, so default/lightweight profiles
+                // compile the exact same artifact and can safely deduplicate.
+                let dedup_key = if !def_feats && !pkg.features.contains("default") {
+                    build_cargo_check_command(
+                        &pkg.name,
+                        target,
+                        &host,
+                        true,
+                        &pfeats,
+                        pmode,
+                        pkg.has_lib_target,
+                        pkg.has_bin_target,
+                        cargo_build_target_set,
+                    )
+                } else {
+                    build_cmd.clone()
+                };
 
                 if !builds {
                     let mut m = make_scope();
@@ -892,7 +911,7 @@ pub fn inspect_architecture(
                     jput_str(&mut m, "build_policy", "ordinary-targets");
                     jput(&mut m, "deferred_command", str_slice_json(&build_cmd));
                     results.push(JsonValue::Object(m));
-                } else if !tracked_changes && completed_checks.contains_key(&build_cmd) {
+                } else if !tracked_changes && completed_checks.contains_key(&dedup_key) {
                     deduplicated_build_profiles += 1;
                     let mut m = make_scope();
                     jput_str(&mut m, "status", "covered_by_same_run");
@@ -908,7 +927,7 @@ pub fn inspect_architecture(
                     jput(
                         &mut m,
                         "covered_by",
-                        JsonValue::Object(completed_checks[&build_cmd].clone()),
+                        JsonValue::Object(completed_checks[&dedup_key].clone()),
                     );
                     results.push(JsonValue::Object(m));
                 } else {
@@ -923,7 +942,7 @@ pub fn inspect_architecture(
                             jput(&mut cov, "rule", JsonValue::Str(rule_key.to_string()));
                             jput(&mut cov, "root", JsonValue::Str(pkg.id.clone()));
                             jput(&mut cov, "profile", JsonValue::Str(pid.to_string()));
-                            completed_checks.insert(build_cmd.clone(), cov);
+                            completed_checks.insert(dedup_key, cov);
 
                             let mut m = make_scope();
                             jput(&mut m, "status", JsonValue::Str("pass".to_string()));

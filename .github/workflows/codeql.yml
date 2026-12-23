@@ -31,7 +31,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:4c433b3d815e5c1b05f2cc2b2eb49394f883035b18d4b236e1ae6b8cf5e91c00
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:d1e01b8ae065e40fcd500ceca50fbb16689b0124a95b60e8176b9379de601bd6
       options: --user 1001:1001
       credentials:
         username: ${{ github.actor }}
@@ -190,7 +190,7 @@ jobs:
       actions: read
       packages: read
     container:
-      image: ${{ matrix.language == 'rust' && 'ghcr.io/nil-studio/oasis7/ci-codeql-rust@sha256:d24cc9dc131a412308d7ca35db36c56ecb147e279b1f05c11ab335362958d2ea' || (matrix.language == 'python' || matrix.language == 'javascript-typescript') && 'ghcr.io/nil-studio/oasis7/ci-runtime@sha256:4c433b3d815e5c1b05f2cc2b2eb49394f883035b18d4b236e1ae6b8cf5e91c00' || matrix.language == 'actions' && 'ghcr.io/nil-studio/oasis7/ci-runtime@sha256:4c433b3d815e5c1b05f2cc2b2eb49394f883035b18d4b236e1ae6b8cf5e91c00' || '' }}
+      image: ${{ matrix.language == 'rust' && 'ghcr.io/nil-studio/oasis7/ci-codeql-rust@sha256:2a85efee06e792dee490e4b63b38ad2f72396662bab5cc046eb7c4a49d59b28a' || (matrix.language == 'python' || matrix.language == 'javascript-typescript') && 'ghcr.io/nil-studio/oasis7/ci-runtime@sha256:d1e01b8ae065e40fcd500ceca50fbb16689b0124a95b60e8176b9379de601bd6' || matrix.language == 'actions' && 'ghcr.io/nil-studio/oasis7/ci-runtime@sha256:d1e01b8ae065e40fcd500ceca50fbb16689b0124a95b60e8176b9379de601bd6' || '' }}
       options: ${{ matrix.language == 'rust' && '--user 1001:1001 --init' || '--user 1001:1001' }}
       credentials:
         username: ${{ github.actor }}
@@ -276,7 +276,7 @@ jobs:
         timeout-minutes: 5
         env:
           CODEQL_NATIVE_SOURCE_PROFILE: preinstalled-image
-          CODEQL_NATIVE_IMAGE: ghcr.io/nil-studio/oasis7/ci-codeql-rust@sha256:d24cc9dc131a412308d7ca35db36c56ecb147e279b1f05c11ab335362958d2ea
+          CODEQL_NATIVE_IMAGE: ghcr.io/nil-studio/oasis7/ci-codeql-rust@sha256:2a85efee06e792dee490e4b63b38ad2f72396662bab5cc046eb7c4a49d59b28a
         run: |
           python3 -I - <<'PY'
           import importlib.util, json, os, pathlib, sys, time
