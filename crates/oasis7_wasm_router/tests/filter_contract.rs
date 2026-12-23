@@ -77,7 +77,7 @@ fn invalid_rules_are_rejected_by_validation_preparation_and_direct_routing() {
             json!({"path":"/x~01~bad", "eq":1}),
         ] {
             let sub = subscription(kind, rule.clone());
-            assert_filter_contract_err(&validate_subscription_filters(&sub.filters, "test"), rule);
+            assert_filter_contract_err(&validate_subscription_filters(&sub.filters, "test"), &rule);
             assert_filter_contract_err(
                 &prepare_subscriptions(std::slice::from_ref(&sub), "test"),
                 rule,
