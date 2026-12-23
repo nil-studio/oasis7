@@ -163,10 +163,10 @@ fi
 # the fresh-host deployment copies that bundle into the active validator bin.
 grep -Fq 'service-readback' "$BUNDLE_BUILDER"
 grep -Fq 'service-readback' "$FRESH_HOST_BOOTSTRAP"
-grep -Fq 'SERVICE_READBACK_COMMAND = f"{PRODUCTION_STACK_ROOT}/current/bin/service-readback --read-only"' \
-  "$ROOT_DIR/scripts/p2p-public-testnet-validator-pair-rebuild.py"
-grep -Fq 'command = f"{SERVICE_READBACK_COMMAND} --role' \
-  "$ROOT_DIR/scripts/p2p-public-testnet-validator-pair-rebuild.py"
+grep -Fq 'validator47_service_readback="$stack_root/current/bin/service-readback"' \
+  "$FRESH_HOST_BOOTSTRAP"
+grep -Fq 'oasis7_governance_registry_audit service-readback' \
+  "$ROOT_DIR/scripts/p2p-public-testnet-package-node-upgrade.sh"
 dry_run_output="$TMP_DIR/linux-bundle-dry-run.out"
 PATH="$FAKE_BIN:$PATH" "$BUNDLE_BUILDER" \
   --dry-run \
