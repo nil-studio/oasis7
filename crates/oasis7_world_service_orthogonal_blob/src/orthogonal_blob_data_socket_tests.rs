@@ -117,7 +117,10 @@ fn mixed_upload(case: UploadCase) {
     let (profile, _) =
         verified_ring_pair_with_server(b"h2", vec![b"h2".to_vec(), b"http/1.1".to_vec()]);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    assert!(NativeDataSockets::prepare(&http, &profile, "bad:port").is_err());
+    assert_orthogonal_socket_err(
+        &NativeDataSockets::prepare(&http, &profile, "bad:port"),
+        "NativeDataSockets::prepare(&http, &profile, \"bad:port\")",
+    );
     let address = listener.local_addr().unwrap();
     let sockets = NativeDataListener::new(listener, &http, &profile, "localhost").unwrap();
     let idle = http.returned_header_peaks();
@@ -227,7 +230,7 @@ fn mixed_upload(case: UploadCase) {
                 // so their deadlines cannot race the admission count below.
                 for (client, socket, task) in held.drain(..) {
                     drop((client, socket));
-                    assert!(task.join().unwrap().is_err());
+                    assert_orthogonal_socket_err(&task.join().unwrap(), "task.join().unwrap()");
                 }
             }
             assert!(staged_uploads(&f).is_empty());
@@ -275,7 +278,7 @@ fn mixed_upload(case: UploadCase) {
             assert_eq!(http.active_headers(), held.len());
             for (client, socket, task) in held {
                 drop((client, socket));
-                assert!(task.join().unwrap().is_err());
+                assert_orthogonal_socket_err(&task.join().unwrap(), "task.join().unwrap()");
             }
             return;
         }
@@ -309,7 +312,7 @@ fn mixed_upload(case: UploadCase) {
         task.join().unwrap().unwrap();
         for (client, socket, task) in held {
             drop((client, socket));
-            assert!(task.join().unwrap().is_err());
+            assert_orthogonal_socket_err(&task.join().unwrap(), "task.join().unwrap()");
         }
         assert_eq!(http.active_headers(), 0);
         let (mut client, mut socket) = handshake(address, b"http/1.1");
@@ -782,3 +785,19 @@ fn tls_session_writes_lend_only_exact_originals_without_extra_credentials() {
 
 #[path = "orthogonal_blob_h2_control_tests.rs"]
 mod control;
+
+fn assert_orthogonal_socket_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

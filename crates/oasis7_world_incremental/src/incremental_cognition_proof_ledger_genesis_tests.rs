@@ -119,7 +119,10 @@ fn proof_ledger_genesis_reopens_the_eight_native_detached_owner_roots() {
             IncrementalPageStore::create(&path, memory.clone(), PageCompression::Raw).unwrap();
         let _source_fee = memory.reserve(16 << 10, MemoryClass::Ordinary).unwrap();
         let source = native_source();
-        assert!(CognitionEnvelopeRefV1::new(&source).is_err());
+        assert_proof_ledger_genesis_err(
+            &CognitionEnvelopeRefV1::new(&source),
+            "CognitionEnvelopeRefV1::new(&source)",
+        );
         let manifest =
             write_proof(&source, [19; 32], &store, &memory, &mut work(), || false).unwrap();
         assert_eq!(manifest.wire_version, CognitionProofLedgerWireVersionV1::V3);
@@ -197,7 +200,10 @@ fn proof_ledger_genesis_reopens_the_eight_native_detached_owner_roots() {
         if p.field.shape == FieldShape::Value {
             let mut wrong = p;
             wrong.field.shape = FieldShape::Map;
-            assert!(closure.validate_binding(wrong, root).is_err());
+            assert_proof_ledger_genesis_err(
+                &closure.validate_binding(wrong, root),
+                "closure.validate_binding(wrong, root)",
+            );
         }
         check_json_scalar_path_expected_v1(
             p,
@@ -280,11 +286,30 @@ fn proof_ledger_genesis_keeps_legacy_wires_and_refuses_partial_admission() {
             CognitionProofLedgerManifestV1::from_canonical_bytes(&bytes).unwrap(),
             legacy
         );
-        assert!(
-            CognitionProofLedgerManifestV1::from_canonical_bytes(&bytes[..bytes.len() - 1])
-                .is_err()
+        assert_proof_ledger_genesis_err(
+            &CognitionProofLedgerManifestV1::from_canonical_bytes(&bytes[..bytes.len() - 1]),
+            "CognitionProofLedgerManifestV1::from_canonical_bytes(&bytes[..bytes.l...",
         );
         bytes[magic.len() + 33] = 1;
-        assert!(CognitionProofLedgerManifestV1::from_canonical_bytes(&bytes).is_err());
+        assert_proof_ledger_genesis_err(
+            &CognitionProofLedgerManifestV1::from_canonical_bytes(&bytes),
+            "CognitionProofLedgerManifestV1::from_canonical_bytes(&bytes)",
+        );
+    }
+}
+
+fn assert_proof_ledger_genesis_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

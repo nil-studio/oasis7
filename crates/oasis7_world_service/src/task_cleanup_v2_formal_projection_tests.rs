@@ -59,7 +59,10 @@ fn cleanup_v2_actual_closed_world_preserves_versioned_formal_publication() {
     let context = formal_fixture::begin(&mut world, 1000);
     world.apply_task_revoke_and_close_v2(&request).unwrap();
     world.finish_formal_administrative_tick(&context).unwrap();
-    assert!(crate::game_task::current_control(&world, "agent").is_err());
+    assert_task_cleanup_projection_err(
+        &crate::game_task::current_control(&world, "agent"),
+        "crate::game_task::current_control(&world, \"agent\")",
+    );
     assert!(matches!(
         world.current_game_task_state_v2("agent").unwrap(),
         Some(oasis7_agent_api::game::GameTaskStateV2::Closed(_))
@@ -90,19 +93,33 @@ fn cleanup_v2_actual_closed_world_preserves_versioned_formal_publication() {
         .inclusion(&audience)
         .unwrap();
     proof.verify(&audience, &typed, &terminal_root).unwrap();
-    assert!(proof.verify(&audience, &(), &terminal_root).is_err());
-    assert!(crate::projection::from_formal_committed_world(&world, Some("agent"), &owner).is_err());
+    assert_task_cleanup_projection_err(
+        &proof.verify(&audience, &(), &terminal_root),
+        "proof.verify(&audience, &(), &terminal_root)",
+    );
+    assert_task_cleanup_projection_err(
+        &crate::projection::from_formal_committed_world(&world, Some("agent"), &owner),
+        "crate::projection::from_formal_committed_world(&world, Some(\"agent\"...",
+    );
     let value = serde_json::to_value(&typed).unwrap();
     let restored: oasis7_client_api::formal_projection::ClosedTaskFormalProjectionV2 =
         serde_json::from_value(value.clone()).unwrap();
     assert_eq!(restored, typed);
     let mut extra = value;
     extra["unrecognized"] = serde_json::json!(true);
-    assert!(serde_json::from_value::<oasis7_client_api::formal_projection::ClosedTaskFormalProjectionV2>(extra).is_err());
+    assert_task_cleanup_projection_err(
+        &serde_json::from_value::<oasis7_client_api::formal_projection::ClosedTaskFormalProjectionV2>(
+            extra,
+        ),
+        "serde_json::from_value::<oasis7_client_api::formal_projection::Closed...",
+    );
     let (closed, closed_anchor, _) =
         crate::formal_read_fixtures::actual_world_successor_fixture(&active_anchor, world);
     crate::formal_read_service::FormalReadPublication::new(closed_anchor, closed.clone()).unwrap();
-    assert!(crate::game_task::current_control(&closed, "agent").is_err());
+    assert_task_cleanup_projection_err(
+        &crate::game_task::current_control(&closed, "agent"),
+        "crate::game_task::current_control(&closed, \"agent\")",
+    );
 }
 
 #[test]
@@ -197,11 +214,30 @@ fn signed_cleanup_v2_requires_synchronized_canonical_cutover() {
     // The current production decoder compares the exact legacy encoder
     // bytes for this signed catalog. Typed equivalence alone is not enough
     // to switch either producer or consumer independently.
-    assert!(decode_consensus_action_payload_envelope(canonical).is_err());
+    assert_task_cleanup_projection_err(
+        &decode_consensus_action_payload_envelope(canonical),
+        "decode_consensus_action_payload_envelope(canonical)",
+    );
     assert_eq!(
         crate::correlation::encode_cleanup_consensus_v2(&request).unwrap(),
         old
     );
     drop(paid);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_task_cleanup_projection_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

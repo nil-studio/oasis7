@@ -316,7 +316,10 @@ fn all_model_turns_validate_before_any_outbound_tool_and_no_wait_fallback() {
         json!({"ticks":17}),
         json!({"ticks":1,"extend_ttl":true}),
     ] {
-        assert!(NativeTaskTool::parse("wait", &args).is_err());
+        assert_native_task_err(
+            &NativeTaskTool::parse("wait", &args),
+            "NativeTaskTool::parse(\"wait\", &args)",
+        );
     }
     for turns in [
         vec![
@@ -371,11 +374,11 @@ fn reserved_calls_survive_restart_and_limits_cannot_be_topped_up() {
         prepares
     );
     c.max_model_calls = 2;
-    assert!(
-        NativeTaskRunner::new(host, provider(vec![]), c)
+    assert_native_task_err(
+        &NativeTaskRunner::new(host, provider(vec![]), c)
             .unwrap()
-            .run()
-            .is_err()
+            .run(),
+        "NativeTaskRunner::new(host, provider(vec![]), c) .unwrap() .run()",
     );
 }
 #[test]
@@ -468,14 +471,17 @@ fn independent_control_poll_discards_late_model_result_after_stop_goal_owner_or_
 fn corrupt_budget_and_disabled_default_never_start_model_io() {
     let host = Arc::new(FakeHost::new());
     host.state.lock().unwrap().corrupt = true;
-    assert!(
-        NativeTaskRunner::new(host.clone(), provider(vec![]), config())
+    assert_native_task_err(
+        &NativeTaskRunner::new(host.clone(), provider(vec![]), config())
             .unwrap()
-            .run()
-            .is_err()
+            .run(),
+        "NativeTaskRunner::new(host.clone(), provider(vec![]), config()) .unwr...",
     );
     assert!(host.events().is_empty());
-    assert!(NativeTaskRunner::new(host, provider(vec![]), NativeTaskRunConfig::default()).is_err());
+    assert_native_task_err(
+        &NativeTaskRunner::new(host, provider(vec![]), NativeTaskRunConfig::default()),
+        "NativeTaskRunner::new(host, provider(vec![]), NativeTaskRunConfig::de...",
+    );
 }
 #[test]
 fn recovery_scans_later_unknown_before_new_context_and_stable_ids_are_bounded() {
@@ -495,7 +501,7 @@ fn recovery_scans_later_unknown_before_new_context_and_stable_ids_are_bounded() 
     assert!(!host.events().iter().any(|e| e.starts_with("prepare:")));
     let mut c = config();
     c.run_id = "a".repeat(129);
-    assert!(c.validate().is_err());
+    assert_native_task_err(&c.validate(), "c.validate()");
     c.run_id = "a".repeat(128);
     assert!(c.validate().is_ok());
     assert_eq!(c.operation_id(127).len(), 132);
@@ -719,3 +725,19 @@ fn shared_provider_contract_runs_in_harness_tests() {
 
 #[path = "native_task_preparation_tests.rs"]
 mod preparation;
+
+fn assert_native_task_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

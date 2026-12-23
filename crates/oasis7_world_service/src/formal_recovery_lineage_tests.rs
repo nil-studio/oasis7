@@ -169,49 +169,65 @@ fn formal_recovery_lineage_rejects_missing_discontinuous_fork_and_authority_mism
     let (_, trust, origin, _) = fixtures::actual_world_initial_fixture();
     let (first, middle) = page(&origin, 1, 10);
     let (second, target) = page(&middle, 1, 30);
-    assert!(
-        verify_recovery_predecessor_lineage(
+    assert_recovery_lineage_err(
+        &verify_recovery_predecessor_lineage(
             &trust,
             &origin,
             &target.checkpoint(),
-            [Ok(first.clone())]
-        )
-        .is_err()
+            [Ok(first.clone())],
+        ),
+        "verify_recovery_predecessor_lineage( &trust, &origin, &target.checkpo...",
     );
-    assert!(
-        verify_recovery_predecessor_lineage(
+    assert_recovery_lineage_err(
+        &verify_recovery_predecessor_lineage(
             &trust,
             &origin,
             &target.checkpoint(),
-            [Ok(second.clone())]
-        )
-        .is_err()
+            [Ok(second.clone())],
+        ),
+        "verify_recovery_predecessor_lineage( &trust, &origin, &target.checkpo...",
     );
     let (fork, _) = page(&origin, 2, 90); // All signatures valid, but a different branch.
-    assert!(
-        verify_recovery_predecessor_lineage(&trust, &origin, &target.checkpoint(), [Ok(fork)])
-            .is_err()
+    assert_recovery_lineage_err(
+        &verify_recovery_predecessor_lineage(&trust, &origin, &target.checkpoint(), [Ok(fork)]),
+        "verify_recovery_predecessor_lineage(&trust, &origin, &target.checkpoi...",
     );
     let mut wrong = target.checkpoint();
     wrong.active_authority.writer_public_key = fixtures::public(10);
-    assert!(
-        verify_recovery_predecessor_lineage(
+    assert_recovery_lineage_err(
+        &verify_recovery_predecessor_lineage(
             &trust,
             &origin,
             &wrong,
-            [Ok(first.clone()), Ok(second.clone())]
-        )
-        .is_err()
+            [Ok(first.clone()), Ok(second.clone())],
+        ),
+        "verify_recovery_predecessor_lineage( &trust, &origin, &wrong, [Ok(fir...",
     );
     let mut altered = first;
     altered.end.checkpoint_digest = fixtures::h(250);
-    assert!(
-        verify_recovery_predecessor_lineage(
+    assert_recovery_lineage_err(
+        &verify_recovery_predecessor_lineage(
             &trust,
             &origin,
             &target.checkpoint(),
-            [Ok(altered), Ok(second)]
-        )
-        .is_err()
+            [Ok(altered), Ok(second)],
+        ),
+        "verify_recovery_predecessor_lineage( &trust, &origin, &target.checkpo...",
     );
+}
+
+fn assert_recovery_lineage_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
