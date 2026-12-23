@@ -338,7 +338,6 @@ impl FormalFullSyncSession {
                 };
                 // Intent persistence may have exhausted the attempt deadline.
                 self.check_operation_active()?;
-                #[cfg(test)]
                 if let Some(fault) = &self.publication_fault {
                     fault("intent_durable");
                 }
@@ -363,7 +362,6 @@ impl FormalFullSyncSession {
                         ),
                     });
                 }
-                #[cfg(test)]
                 if let Some(fault) = &self.publication_fault {
                     fault("pins_durable");
                 }
