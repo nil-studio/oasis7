@@ -241,7 +241,7 @@ fn cliffhanger_tie_breaking_is_deterministic_across_sources() {
         "owner-1",
         "agent-1",
         "policy-paused",
-        StandingPolicyStatusV1::Paused,
+        StandingPolicyStatusV1::PausedByOwner,
         18,
         20,
     );
@@ -318,7 +318,7 @@ fn async_relief_echo_strips_private_fields_and_callsigns() {
         new_revision: 2,
         remaining_qty_after: 5,
         locked_escrow_balance_after: 5,
-        slot_status_after: EscrowBeaconStatus::Open,
+        slot_status_after: EscrowBeaconStatus::Active,
         conflict_exposure_enrolled: false,
         fulfilled_at_tick: 50,
     };

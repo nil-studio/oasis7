@@ -465,7 +465,9 @@ fn crisis_status_rank(status: SpatialCrisisStatusV2) -> u8 {
     match status {
         SpatialCrisisStatusV2::Active => 2,
         SpatialCrisisStatusV2::Forecast => 1,
-        SpatialCrisisStatusV2::Resolved | SpatialCrisisStatusV2::Expired => 0,
+        SpatialCrisisStatusV2::PendingForecast
+        | SpatialCrisisStatusV2::Resolved
+        | SpatialCrisisStatusV2::Expired => 0,
     }
 }
 
