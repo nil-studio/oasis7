@@ -1,19 +1,14 @@
-use super::super::*;
-use super::pos;
-use oasis7_agent_api::world_action::ModuleInstallTarget;
-use oasis7_agent_api::world_action::ResourceKind;
-use ed25519_dalek::{Signer, SigningKey};
-use std::collections::BTreeMap;
+use super::*;
 
-const TEST_FINALITY_SIGNER_NODE_1: &str = "governance.local.finality.signer.1";
+pub(super) const TEST_FINALITY_SIGNER_NODE_1: &str = "governance.local.finality.signer.1";
 const TEST_FINALITY_SIGNER_SEED_1: &str = "oasis7-governance-local-finality-signer-1-v1";
-const TEST_FINALITY_SIGNER_NODE_2: &str = "governance.local.finality.signer.2";
+pub(super) const TEST_FINALITY_SIGNER_NODE_2: &str = "governance.local.finality.signer.2";
 const TEST_FINALITY_SIGNER_SEED_2: &str = "oasis7-governance-local-finality-signer-2-v1";
 
 #[path = "module_action_loop_market_tests.rs"]
 mod market_tests;
 
-fn register_agent(world: &mut World, agent_id: &str) {
+pub(super) fn register_agent(world: &mut World, agent_id: &str) {
     world.submit_action(Action::RegisterAgent {
         agent_id: agent_id.to_string(),
         pos: pos(0, 0),
@@ -27,13 +22,18 @@ fn register_agent(world: &mut World, agent_id: &str) {
         .expect("seed data");
 }
 
-fn set_agent_resource(world: &mut World, agent_id: &str, kind: ResourceKind, amount: i64) {
+pub(super) fn set_agent_resource(
+    world: &mut World,
+    agent_id: &str,
+    kind: ResourceKind,
+    amount: i64,
+) {
     world
         .set_agent_resource_balance(agent_id, kind, amount)
         .expect("set agent resource balance");
 }
 
-fn base_manifest(module_id: &str, version: &str, wasm_hash: &str) -> ModuleManifest {
+pub(super) fn base_manifest(module_id: &str, version: &str, wasm_hash: &str) -> ModuleManifest {
     ModuleManifest {
         module_id: module_id.to_string(),
         name: format!("module-{module_id}"),
@@ -51,7 +51,7 @@ fn base_manifest(module_id: &str, version: &str, wasm_hash: &str) -> ModuleManif
     }
 }
 
-fn set_test_governance_finality_epoch_snapshot(
+pub(super) fn set_test_governance_finality_epoch_snapshot(
     world: &mut World,
     threshold: u16,
     signer_node_ids: &[&str],
@@ -199,7 +199,7 @@ fn build_external_finality_certificate(
     }
 }
 
-fn derive_module_action_finality_certificate(
+pub(super) fn derive_module_action_finality_certificate(
     world: &World,
     submit_action: impl FnOnce(&mut World),
 ) -> GovernanceFinalityCertificate {
@@ -220,7 +220,7 @@ fn derive_module_action_finality_certificate(
     build_external_finality_certificate(world, proposal_id, &manifest_hash, consensus_height)
 }
 
-fn assert_last_rejection_note(world: &World, action_id: ActionId, expected: &str) {
+pub(super) fn assert_last_rejection_note(world: &World, action_id: ActionId, expected: &str) {
     let event = world.journal().events.last().expect("last event");
     let WorldEventBody::Domain(DomainEvent::ActionRejected {
         action_id: rejected_action_id,
@@ -686,14 +686,20 @@ fn module_installed_domain_event_legacy_payload_defaults_install_target() {
     assert_eq!(install_target, ModuleInstallTarget::SelfAgent);
 }
 
-
 #[test]
 fn runtime_source_compiler_is_process_local_and_policy_gated() {
     use oasis7_agent_api::module_source::{ModuleSourceCompileError, ModuleSourceCompiler};
-    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
     struct Compiler(Arc<AtomicUsize>);
     impl ModuleSourceCompiler for Compiler {
-        fn compile(&self, _: &str, _: &ModuleSourcePackage) -> Result<Vec<u8>, ModuleSourceCompileError> {
+        fn compile(
+            &self,
+            _: &str,
+            _: &ModuleSourcePackage,
+        ) -> Result<Vec<u8>, ModuleSourceCompileError> {
             self.0.fetch_add(1, Ordering::SeqCst);
             Ok(b"injected-runtime-source-artifact".to_vec())
         }
@@ -702,7 +708,9 @@ fn runtime_source_compiler_is_process_local_and_policy_gated() {
     for production in [false, true] {
         let mut world = World::new();
         register_agent(&mut world, "publisher-1");
-        if production { world.set_release_security_policy(ReleaseSecurityPolicy::production_hardened()); }
+        if production {
+            world.set_release_security_policy(ReleaseSecurityPolicy::production_hardened());
+        }
         world.set_module_source_compiler(Arc::new(Compiler(calls.clone())));
         let encoded = serde_json::to_value(&world).expect("serialize world");
         assert!(encoded.get("source_compiler").is_none());
@@ -712,9 +720,16 @@ fn runtime_source_compiler_is_process_local_and_policy_gated() {
             module_id: "m.injected.compiler".into(),
             source_package: sample_module_source_package(),
         });
-        assert_eq!(calls.load(Ordering::SeqCst), before, "submission cannot compile");
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            before,
+            "submission cannot compile"
+        );
         world.step().expect("execute compilation action");
-        assert_eq!(calls.load(Ordering::SeqCst), before + usize::from(!production));
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            before + usize::from(!production)
+        );
         if production {
             assert_last_rejection_note(&world, action_id, "disabled by production release policy");
         } else {

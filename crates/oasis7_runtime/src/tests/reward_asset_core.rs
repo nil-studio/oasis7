@@ -1,5 +1,4 @@
-use super::super::*;
-use ed25519_dalek::SigningKey;
+use super::*;
 
 fn settlement(node_id: &str, awarded_points: u64) -> NodeSettlement {
     NodeSettlement {
@@ -36,7 +35,7 @@ fn settlement_report(epoch_index: u64, settlements: Vec<NodeSettlement>) -> Epoc
     }
 }
 
-fn bind_node_identity(world: &mut World, node_id: &str) {
+pub(super) fn bind_node_identity(world: &mut World, node_id: &str) {
     let public_key = format!("public-key-{node_id}");
     world
         .bind_node_identity(node_id, public_key.as_str())

@@ -17,7 +17,14 @@ fn every_domain_event_has_an_explicit_fail_closed_publication_classification() {
             && publication_source.contains("return self.append_staged_institutions_event("),
         "the classified institutions owner must be used by the real publication entry"
     );
-    let classifier = [publication_source, delta_source, core_source, industrial_source, institutions_source].concat();
+    let classifier = [
+        publication_source,
+        delta_source,
+        core_source,
+        industrial_source,
+        institutions_source,
+    ]
+    .concat();
 
     let enum_body = domain_source
         .split_once("pub enum DomainEvent {")

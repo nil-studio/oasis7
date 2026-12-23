@@ -1,4 +1,6 @@
-fn recipe_route_fixture(factory_id: &str) -> World {
+use super::*;
+
+pub(super) fn recipe_route_fixture(factory_id: &str) -> World {
     let mut world = World::new();
     world.submit_action(Action::RegisterAgent {
         agent_id: "builder-a".to_string(),
@@ -40,7 +42,7 @@ fn recipe_route_fixture(factory_id: &str) -> World {
     world
 }
 
-fn register_recipe_route(
+pub(super) fn register_recipe_route(
     world: &mut World,
     from_ledger: &str,
     to_ledger: &str,
@@ -83,7 +85,7 @@ fn register_recipe_route(
         .expect("recipe route registration event in registration step")
 }
 
-fn complete_recipe_route_transfer(
+pub(super) fn complete_recipe_route_transfer(
     world: &mut World,
     route_id: &str,
     from_ledger: &str,

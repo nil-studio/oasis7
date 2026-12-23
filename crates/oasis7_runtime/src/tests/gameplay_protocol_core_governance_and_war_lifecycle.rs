@@ -1,3 +1,5 @@
+use super::*;
+
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn governance_vote_enforces_identity_snapshot_cap() {

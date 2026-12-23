@@ -12,7 +12,11 @@ use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack, RecipeExecutionPlan};
 #[path = "economy_priority_governance_tests.rs"]
 mod governance_tests;
 
-fn factory_spec(factory_id: &str, build_time_ticks: u32, recipe_slots: u16) -> FactoryModuleSpec {
+pub(super) fn factory_spec(
+    factory_id: &str,
+    build_time_ticks: u32,
+    recipe_slots: u16,
+) -> FactoryModuleSpec {
     FactoryModuleSpec {
         factory_id: factory_id.to_string(),
         display_name: "Test Factory".to_string(),
@@ -30,7 +34,7 @@ fn factory_spec(factory_id: &str, build_time_ticks: u32, recipe_slots: u16) -> F
     }
 }
 
-fn prepare_factory_build(
+pub(super) fn prepare_factory_build(
     world: &mut World,
     builder_agent_id: &str,
     site_id: &str,
@@ -101,7 +105,7 @@ fn prepare_factory_build(
         .expect("seed builder construction power");
 }
 
-fn prepare_factory_build_id(
+pub(super) fn prepare_factory_build_id(
     world: &mut World,
     builder_agent_id: &str,
     site_id: &str,
@@ -115,7 +119,11 @@ fn prepare_factory_build_id(
     );
 }
 
-fn authorize_policy_update(world: &mut World, operator_agent_id: &str, proposal_key: &str) {
+pub(super) fn authorize_policy_update(
+    world: &mut World,
+    operator_agent_id: &str,
+    proposal_key: &str,
+) {
     world.submit_action(Action::OpenGovernanceProposal {
         proposer_agent_id: operator_agent_id.to_string(),
         proposal_key: proposal_key.to_string(),
@@ -154,7 +162,7 @@ fn authorize_policy_update(world: &mut World, operator_agent_id: &str, proposal_
     assert_eq!(proposal.status, GovernanceProposalStatus::Passed);
 }
 
-fn approved_manifest_proposal(world: &mut World, author: &str) -> u64 {
+pub(super) fn approved_manifest_proposal(world: &mut World, author: &str) -> u64 {
     let mut manifest = world.manifest().clone();
     manifest.version = manifest.version.saturating_add(1);
     let proposal_id = world
@@ -169,7 +177,7 @@ fn approved_manifest_proposal(world: &mut World, author: &str) -> u64 {
     proposal_id
 }
 
-fn latest_action_rejected_message(world: &World) -> String {
+pub(super) fn latest_action_rejected_message(world: &World) -> String {
     world
         .journal()
         .events
@@ -184,7 +192,7 @@ fn latest_action_rejected_message(world: &World) -> String {
         .expect("action rejected")
 }
 
-fn latest_factory_production_block(world: &World) -> (String, String) {
+pub(super) fn latest_factory_production_block(world: &World) -> (String, String) {
     world
         .journal()
         .events
@@ -201,14 +209,22 @@ fn latest_factory_production_block(world: &World) -> (String, String) {
         .expect("factory production blocked")
 }
 
-fn seed_builder_electricity(world: &mut World, amount: i64) {
+pub(super) fn seed_builder_electricity(world: &mut World, amount: i64) {
     world
         .set_agent_resource_balance("builder-a", ResourceKind::Electricity, amount)
         .expect("seed builder electricity");
 }
 
-include!("economy_priority_logistics_priority_tests.rs");
-include!("economy_priority_logistics_recipe_tests.rs");
-include!("economy_priority_logistics_recipe_path_authority_tests.rs");
-include!("economy_priority_logistics_network_tests.rs");
-include!("economy_priority_logistics_network_integrity_tests.rs");
+#[path = "economy_priority_logistics_network_integrity_tests.rs"]
+mod network_integrity_tests;
+#[path = "economy_priority_logistics_network_tests.rs"]
+mod network_tests;
+#[path = "economy_priority_logistics_priority_tests.rs"]
+mod priority_tests;
+#[path = "economy_priority_logistics_recipe_path_authority_tests.rs"]
+mod recipe_path_authority_tests;
+#[path = "economy_priority_logistics_recipe_tests.rs"]
+mod recipe_tests;
+
+use network_tests::started_logistics_network_transit_fixture;
+use recipe_tests::{complete_recipe_route_transfer, recipe_route_fixture, register_recipe_route};

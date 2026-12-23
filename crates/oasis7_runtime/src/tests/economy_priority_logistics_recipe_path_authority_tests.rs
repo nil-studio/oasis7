@@ -1,3 +1,5 @@
+use super::*;
+
 // The path-authority tests exercise the public action/event surface so that
 // persisted quantity and allocation behavior cannot be satisfied by a test-only
 // implementation map.
@@ -160,10 +162,8 @@ fn exact_completed_path_quantity_succeeds_once_and_reuse_rejects_atomically() {
     world
         .set_ledger_material_balance(MaterialLedgerId::site("site-1"), "iron_ingot", 2)
         .expect("replenish material for reuse attempt");
-    let material_before = world.ledger_material_balance(
-        &MaterialLedgerId::site("site-1"),
-        "iron_ingot",
-    );
+    let material_before =
+        world.ledger_material_balance(&MaterialLedgerId::site("site-1"), "iron_ingot");
     let electricity_before = world
         .agent_resource_balance("builder-a", ResourceKind::Electricity)
         .expect("builder electricity before reuse rejection");
@@ -233,7 +233,7 @@ fn exact_completed_path_quantity_succeeds_once_and_reuse_rejects_atomically() {
 
 #[test]
 fn completed_recipe_path_authority_roundtrips_after_partial_consumption_and_legacy_defaults_fail_closed()
-{
+ {
     let factory_id = "factory.recipe.path.serde";
     let recipe_id = "recipe.recipe.path.serde";
     let mut world = recipe_route_fixture(factory_id);
@@ -315,8 +315,7 @@ fn completed_recipe_path_authority_roundtrips_after_partial_consumption_and_lega
 }
 
 #[test]
-fn reversed_multi_path_binding_allocates_deterministically_and_exhausts_remainder()
-{
+fn reversed_multi_path_binding_allocates_deterministically_and_exhausts_remainder() {
     let factory_id = "factory.recipe.path.multi";
     let recipe_id = "recipe.recipe.path.multi";
     let mut world = recipe_route_fixture(factory_id);
@@ -361,15 +360,19 @@ fn reversed_multi_path_binding_allocates_deterministically_and_exhausts_remainde
     });
     let journal_before = world.journal().events.len();
     world.step().expect("start reversed multi-path recipe");
-    assert!(world.journal().events[journal_before..].iter().any(|event| {
-        matches!(
-            &event.body,
-            WorldEventBody::Domain(DomainEvent::RecipeStarted {
-                logistics_path_ids,
-                ..
-            }) if logistics_path_ids == &sorted_paths
-        )
-    }));
+    assert!(
+        world.journal().events[journal_before..]
+            .iter()
+            .any(|event| {
+                matches!(
+                    &event.body,
+                    WorldEventBody::Domain(DomainEvent::RecipeStarted {
+                        logistics_path_ids,
+                        ..
+                    }) if logistics_path_ids == &sorted_paths
+                )
+            })
+    );
     assert_eq!(world.pending_recipe_jobs_len(), 1);
     assert_eq!(
         world
@@ -429,10 +432,8 @@ fn reversed_multi_path_binding_allocates_deterministically_and_exhausts_remainde
     world
         .set_ledger_material_balance(MaterialLedgerId::site("site-1"), "iron_ingot", 1)
         .expect("replenish aggregate material for exhaustion check");
-    let material_before = world.ledger_material_balance(
-        &MaterialLedgerId::site("site-1"),
-        "iron_ingot",
-    );
+    let material_before =
+        world.ledger_material_balance(&MaterialLedgerId::site("site-1"), "iron_ingot");
     let electricity_before = world
         .agent_resource_balance("builder-a", ResourceKind::Electricity)
         .expect("electricity before exhausted path rejection");
@@ -446,12 +447,16 @@ fn reversed_multi_path_binding_allocates_deterministically_and_exhausts_remainde
         logistics_path_ids: vec![sorted_paths[1].clone()],
     });
     world.step().expect("reject exhausted second path");
-    assert!(world.journal().events[journal_before..].iter().any(|event| {
-        matches!(
-            &event.body,
-            WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
-        )
-    }));
+    assert!(
+        world.journal().events[journal_before..]
+            .iter()
+            .any(|event| {
+                matches!(
+                    &event.body,
+                    WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+                )
+            })
+    );
     assert_eq!(world.pending_recipe_jobs_len(), 0);
     assert_eq!(
         world.ledger_material_balance(&MaterialLedgerId::site("site-1"), "iron_ingot"),
@@ -470,18 +475,8 @@ fn recipe_binding_rejects_path_and_route_from_different_completed_authorities() 
     let factory_id = "factory.recipe.path.route.mismatch";
     let recipe_id = "recipe.recipe.path.route.mismatch";
     let mut world = recipe_route_fixture(factory_id);
-    let route_a = register_recipe_route(
-        &mut world,
-        "source-path-route-a",
-        "site-1",
-        "iron_ingot",
-    );
-    let route_b = register_recipe_route(
-        &mut world,
-        "source-path-route-b",
-        "site-1",
-        "iron_ingot",
-    );
+    let route_a = register_recipe_route(&mut world, "source-path-route-a", "site-1", "iron_ingot");
+    let route_b = register_recipe_route(&mut world, "source-path-route-b", "site-1", "iron_ingot");
     complete_recipe_route_transfer(
         &mut world,
         &route_a,

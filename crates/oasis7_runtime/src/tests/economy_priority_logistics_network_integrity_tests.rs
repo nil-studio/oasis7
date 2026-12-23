@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn industrial_integrity_early_material_transit_completion_fails_closed_before_settlement() {
     let world = started_logistics_network_transit_fixture();
@@ -51,8 +53,16 @@ fn industrial_integrity_early_material_transit_completion_fails_closed_before_se
     replay
         .apply_domain_event(&event, pending.ready_at)
         .expect("complete transit at ready_at");
-    assert!(!replay.pending_material_transits.contains_key(&pending.job_id));
-    assert!(replay.settled_logistics_transit_ids.contains(&pending.job_id));
+    assert!(
+        !replay
+            .pending_material_transits
+            .contains_key(&pending.job_id)
+    );
+    assert!(
+        replay
+            .settled_logistics_transit_ids
+            .contains(&pending.job_id)
+    );
     assert_eq!(
         replay
             .material_ledgers

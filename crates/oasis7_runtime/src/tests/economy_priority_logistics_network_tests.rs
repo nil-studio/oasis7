@@ -1,3 +1,5 @@
+use super::*;
+
 fn logistics_network_fixture() -> World {
     let mut world = World::new();
     for agent_id in ["owner-a", "sender-a", "sender-b"] {
@@ -19,7 +21,7 @@ fn logistics_network_fixture() -> World {
     world
 }
 
-fn started_logistics_network_transit_fixture() -> World {
+pub(super) fn started_logistics_network_transit_fixture() -> World {
     let mut world = logistics_network_fixture();
     let route = register_network_edge(&mut world, "owner-a", "source", "destination", 100, 10, 2);
     world.submit_action(transfer_over_path(

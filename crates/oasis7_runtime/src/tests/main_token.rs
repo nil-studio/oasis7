@@ -10,7 +10,10 @@ mod raw_policy_treasury_publication_transaction_regressions;
 #[path = "main_token/raw_starter_oc_publication_transaction_regressions.rs"]
 mod raw_starter_oc_publication_transaction_regressions;
 
-fn set_main_token_controller_registry_for_tests(world: &mut World, ecosystem_controller: &str) {
+pub(super) fn set_main_token_controller_registry_for_tests(
+    world: &mut World,
+    ecosystem_controller: &str,
+) {
     world
         .set_governance_main_token_controller_registry(GovernanceMainTokenControllerRegistry {
             genesis_controller_account_id: "msig.genesis.v1".to_string(),
@@ -47,5 +50,7 @@ fn set_main_token_controller_registry_for_tests(world: &mut World, ecosystem_con
         .expect("set controller registry for tests");
 }
 
-include!("main_token_core_tests.rs");
-include!("main_token_governance_tests.rs");
+#[path = "main_token_core_tests.rs"]
+mod core_tests;
+#[path = "main_token_governance_tests.rs"]
+mod governance_tests;

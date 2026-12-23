@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn transfer_requires_rule_module() {
     let mut world = World::new();
@@ -165,9 +167,11 @@ fn rule_conflicting_overrides_rejects_action() {
     match &last.body {
         WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => match reason {
             RejectReason::RuleDenied { notes } => {
-                assert!(notes
-                    .iter()
-                    .any(|note| note.contains("conflicting override")));
+                assert!(
+                    notes
+                        .iter()
+                        .any(|note| note.contains("conflicting override"))
+                );
             }
             other => panic!("unexpected reject reason: {other:?}"),
         },
