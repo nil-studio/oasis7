@@ -219,19 +219,22 @@ fn formal_actual_input_closure_is_repeatable_and_binds_exact_decision() {
     );
     let mut wrong_prestate = original;
     wrong_prestate.predecessor_execution_state_root = Some(fixtures::h(93));
-    assert!(
-        freeze_material(
+    assert_formal_package_err(
+        &freeze_material(
             anchor.authority(),
             anchor.head(),
             &wrong_prestate,
             &world,
-            &policy
-        )
-        .is_err()
+            &policy,
+        ),
+        "freeze_material( anchor.authority(), anchor.head(), &wrong_prestate, ...",
     );
     let mut tampered = body;
     tampered.runtime_manifest_digest = fixtures::h(94);
-    assert!(verify_frozen_material(&tampered, &material).is_err());
+    assert_formal_package_err(
+        &verify_frozen_material(&tampered, &material),
+        "verify_frozen_material(&tampered, &material)",
+    );
 }
 
 #[test]
@@ -280,28 +283,26 @@ fn formal_initial_existing_world_has_complete_approved_material_and_stable_ident
         qualified.head().record().after_state_root,
         blake3_hex(&to_cbor(world.snapshot()).unwrap())
     );
-    assert!(
-        draft()
-            .authorize(&certificate, &trust, &fixtures::key(7))
-            .is_err()
+    assert_formal_package_err(
+        &draft().authorize(&certificate, &trust, &fixtures::key(7)),
+        "draft() .authorize(&certificate, &trust, &fixtures::key(7))",
     );
     let mut wrong = certificate.clone();
     wrong.body.execution_policy_digest = fixtures::h(97);
     wrong.signature_hex = fixtures::sign(initial_activation_signing_bytes(&wrong.body).unwrap(), 9);
-    assert!(
-        draft()
-            .authorize(&wrong, &trust, &fixtures::key(4))
-            .is_err()
+    assert_formal_package_err(
+        &draft().authorize(&wrong, &trust, &fixtures::key(4)),
+        "draft() .authorize(&wrong, &trust, &fixtures::key(4))",
     );
     let mut different_identity = anchor.authority().definition().world.clone();
     different_identity.world_id = "different-world".into();
-    assert!(
-        super::super::formal_initial::InitialWorldClosure::from_existing_world(
+    assert_formal_package_err(
+        &super::super::formal_initial::InitialWorldClosure::from_existing_world(
             &world,
             &different_identity,
-            &release
-        )
-        .is_err()
+            &release,
+        ),
+        "super::super::formal_initial::InitialWorldClosure::from_existing_worl...",
     );
     use oasis7_world_service::*;
     let identity = WorldIdentity {
@@ -424,10 +425,9 @@ fn native_initial_approval_binds_external_descriptor_without_claiming_missing_by
         super::super::formal_native_environment::descriptor(&candidate.material).unwrap(),
         Some(native.clone())
     );
-    assert!(
-        native
-            .verify(|_| Err("fixture external bytes unavailable".into()))
-            .is_err()
+    assert_formal_package_err(
+        &native.verify(|_| Err("fixture external bytes unavailable".into())),
+        "native .verify(|_| Err(\"fixture external bytes unavailable\".into()))",
     );
 }
 
@@ -566,3 +566,19 @@ fn formal_actual_wasm_execution_replays_the_identical_closed_candidate() {
 #[cfg(unix)]
 #[path = "formal_storage_benchmark.rs"]
 mod storage_benchmark;
+
+fn assert_formal_package_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

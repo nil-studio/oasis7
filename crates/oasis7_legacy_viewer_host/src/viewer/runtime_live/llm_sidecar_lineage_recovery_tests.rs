@@ -322,21 +322,22 @@ fn provider_lineage_restore_fences_cross_request_lease_before_dispatch() {
 
 #[test]
 fn binding_changed_restore_releases_stale_lease_and_reconciles_checkpoint_retry() {
+    let base_old_world = bound_provider_lease_test_world(&["agent-a"]).with_cognition_scheduler(
+        serde_json::from_value(serde_json::json!({
+            "schema_version": "scheduler-policy.v1",
+            "max_total_wakes_per_tick": 8,
+            "max_wakes_per_agent_per_tick": 1,
+            "aging_after_ticks": 2,
+            "max_starvation_ticks": 4,
+            "initial_priority": 0,
+            "comparator": "deadline_due_desc,next_wake_tick_asc,effective_priority_desc,starvation_deadline_tick_asc,cursor_distance_asc,agent_id_asc,continuation_id_asc,wake_seq_asc",
+            "service_order": "stable_round_robin"
+        }))
+        .expect("decode binding-change scheduler policy"),
+        8,
+    );
     for inject_checkpoint_blocker in [false, true] {
-        let mut old_world = bound_provider_lease_test_world(&["agent-a"]).with_cognition_scheduler(
-            serde_json::from_value(serde_json::json!({
-                "schema_version": "scheduler-policy.v1",
-                "max_total_wakes_per_tick": 8,
-                "max_wakes_per_agent_per_tick": 1,
-                "aging_after_ticks": 2,
-                "max_starvation_ticks": 4,
-                "initial_priority": 0,
-                "comparator": "deadline_due_desc,next_wake_tick_asc,effective_priority_desc,starvation_deadline_tick_asc,cursor_distance_asc,agent_id_asc,continuation_id_asc,wake_seq_asc",
-                "service_order": "stable_round_robin"
-            }))
-            .expect("decode binding-change scheduler policy"),
-            8,
-        );
+        let mut old_world = base_old_world.clone();
         let old_context =
             valid_test_provider_context(&old_world, "agent-a", "turn-old", "request-old");
         let old_lease = reserve_test_provider_lease(&mut old_world, &old_context);

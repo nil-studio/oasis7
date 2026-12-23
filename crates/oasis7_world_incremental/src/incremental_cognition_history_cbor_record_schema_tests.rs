@@ -142,8 +142,9 @@ fn strict(
 #[test]
 fn original_lifecycle_key_projection_distinguishes_missing_null_and_empty() {
     use CognitionOriginalTextProjectionV1::*;
+    let base_journal = journal();
     for variant in 0..3 {
-        let mut value = journal();
+        let mut value = base_journal.clone();
         value["agent_session_id"] = json!("session");
         value["agent_turn_id"] = json!("turn");
         value["decision_request_id"] = json!("decision");
@@ -653,8 +654,9 @@ fn strict_response_large_artifact_uses_fixed_recovery_memory_without_a_json_mode
 fn causal_entries_reuse_fixed_metadata_and_provision_hashes_spend_the_same_node_allowance() {
     let mut peak_baseline = None;
     let mut node_baseline = None;
+    let base_journal = journal();
     for count in [0, 4096] {
-        let mut value = journal();
+        let mut value = base_journal.clone();
         value["causal_refs"] = json!(vec!["causal"; count]);
         refresh(CognitionHistoryFieldV1::JournalEvents, &mut value);
         let bytes = bytes(&value);

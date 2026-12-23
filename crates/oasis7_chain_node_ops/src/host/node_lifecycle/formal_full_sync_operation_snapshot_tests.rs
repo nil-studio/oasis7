@@ -48,12 +48,9 @@ fn identity(policy: &Policy) -> Identity {
 
 fn reject_then_restore(path: &Path, original: &Snapshot, bad: &Snapshot) {
     assert!(original.validate().is_ok());
-    assert!(bad.validate().is_err(), "fabricated ledger state accepted");
+    assert_operation_snapshot_err(&bad.validate(), "fabricated ledger state accepted");
     local_io::write(path, bad).unwrap();
-    assert!(
-        read_snapshot(path).is_err(),
-        "fabricated disk ledger accepted"
-    );
+    assert_operation_snapshot_err(&read_snapshot(path), "fabricated disk ledger accepted");
     local_io::write(path, original).unwrap();
     assert_eq!(read_snapshot(path).unwrap(), *original);
 }
@@ -77,9 +74,9 @@ fn cold_open_rejects_unmatched_proof_pages_and_bytes_after_admission() {
         bad.proof_bytes = bytes;
         reject_then_restore(&path, &original, &bad);
         local_io::write(&path, &bad).unwrap();
-        assert!(
-            Ledger::open(&path, &identity, &policy, 0).is_err(),
-            "cold open accepted pages={pages}, bytes={bytes}"
+        assert_operation_snapshot_err(
+            &Ledger::open(&path, &identity, &policy, 0),
+            format!("cold open accepted pages={pages}, bytes={bytes}"),
         );
         local_io::write(&path, &original).unwrap();
     }
@@ -117,9 +114,9 @@ fn cold_open_rejects_orphan_windows_and_settled_bytes_without_exchange() {
         }
         reject_then_restore(&path, &original, &bad);
         local_io::write(&path, &bad).unwrap();
-        assert!(
-            Ledger::open(&path, &identity, &policy, 0).is_err(),
-            "cold open accepted orphan {orphan}"
+        assert_operation_snapshot_err(
+            &Ledger::open(&path, &identity, &policy, 0),
+            format!("cold open accepted orphan {orphan}"),
         );
         local_io::write(&path, &original).unwrap();
     }
@@ -152,7 +149,10 @@ fn cold_open_rejects_zero_sequence_reservations_in_active_and_interrupted_attemp
     bad_live.reservation.as_mut().unwrap().window_seq = 0;
     reject_then_restore(&path, &live, &bad_live);
     local_io::write(&path, &bad_live).unwrap();
-    assert!(Ledger::open(&path, &identity, &policy, 0).is_err());
+    assert_operation_snapshot_err(
+        &Ledger::open(&path, &identity, &policy, 0),
+        "Ledger::open(&path, &identity, &policy, 0)",
+    );
 
     // Represent the exact old attempt fields carried into a successor attempt
     // after an interrupted owner. The reservation comes from the real writer,
@@ -187,8 +187,27 @@ fn cold_open_rejects_zero_sequence_reservations_in_active_and_interrupted_attemp
         .window_seq = 0;
     reject_then_restore(&path, &interrupted, &bad_interrupted);
     local_io::write(&path, &bad_interrupted).unwrap();
-    assert!(Ledger::open(&path, &identity, &policy, 0).is_err());
+    assert_operation_snapshot_err(
+        &Ledger::open(&path, &identity, &policy, 0),
+        "Ledger::open(&path, &identity, &policy, 0)",
+    );
     local_io::write(&path, &interrupted).unwrap();
     let reopened = Ledger::open(&path, &identity, &policy, 0).unwrap();
     assert_eq!(reopened.snapshot(), &interrupted);
+}
+
+fn assert_operation_snapshot_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
