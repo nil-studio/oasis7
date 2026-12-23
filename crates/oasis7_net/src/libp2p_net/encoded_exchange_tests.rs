@@ -429,7 +429,7 @@ fn codec_partial_error_and_timeout_keep_only_unconfirmed_progress_unknown() {
                 ),
             )
             .await;
-            assert!(result.is_err());
+            assert_encoded_exchange_err(&result, "result");
             drop(codec);
             let actual = state.lock().unwrap();
             assert_eq!(actual.tx, 2);
@@ -593,7 +593,10 @@ fn write_zero_is_known_zero_but_partial_response_error_is_not() {
         )
         .await
         .unwrap();
-        assert!(codec.read_response(&protocol, &mut io).await.is_err());
+        assert_encoded_exchange_err(
+            &codec.read_response(&protocol, &mut io).await,
+            "codec.read_response(&protocol, &mut io).await",
+        );
         let actual = state.lock().unwrap();
         assert_eq!(actual.rx, 2);
         assert!(actual.unknown > 0 && actual.pending.is_empty());
@@ -613,15 +616,15 @@ fn late_activity_check_start_reserve_and_settlement_never_authorize_more_io() {
             );
             budget.delay = delay;
             let mut codec = RequestCodec::default();
-            assert!(
-                write_local(
+            assert_encoded_exchange_err(
+                &write_local(
                     &mut codec,
                     &StreamProtocol::new("/test/late-durable"),
                     &mut io,
-                    budget
+                    budget,
                 )
-                .await
-                .is_err()
+                .await,
+                "write_local( &mut codec, &StreamProtocol::new(\"/test/late-durable\"), ...",
             );
             drop(codec);
             let actual = state.lock().unwrap();
@@ -642,15 +645,15 @@ fn cancellation_during_durable_callbacks_never_authorizes_more_io() {
             let mut budget = Budget::new(Arc::clone(&state), deadline);
             budget.cancel_at = cancel_at;
             let mut codec = RequestCodec::default();
-            assert!(
-                write_local(
+            assert_encoded_exchange_err(
+                &write_local(
                     &mut codec,
                     &StreamProtocol::new("/test/cancel-durable-return"),
                     &mut io,
-                    budget
+                    budget,
                 )
-                .await
-                .is_err()
+                .await,
+                "write_local( &mut codec, &StreamProtocol::new(\"/test/cancel-durable-r...",
             );
             assert!(Instant::now() < deadline);
             drop(codec);
@@ -668,3 +671,19 @@ mod network_tests;
 
 #[path = "encoded_exchange_dispatch_tests.rs"]
 mod dispatch_tests;
+
+fn assert_encoded_exchange_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

@@ -27,7 +27,7 @@ fn scoped_reader_caught_source_unwind_cannot_return_success() {
         |reader| {
             let caught =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| reader.get(&root, b"a")));
-            assert!(caught.is_err());
+            assert_scoped_reader_err(&caught, "caught");
             Ok::<_, String>(())
         },
     );
@@ -46,11 +46,11 @@ fn scoped_reader_caught_source_unwind_cannot_return_success() {
     .with_reader(
         || false,
         |reader| {
-            assert!(
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            assert_scoped_reader_err(
+                &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     MerkleNodeReader::read_node(reader, &root.node_root, 4096)
-                }))
-                .is_err()
+                })),
+                "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { MerkleNode...",
             );
             Ok::<_, String>(())
         },
@@ -70,13 +70,13 @@ fn scoped_reader_caught_source_unwind_cannot_return_success() {
     .with_reader(
         || false,
         |reader| {
-            assert!(
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            assert_scoped_reader_err(
+                &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     reader.visit_entries(&root, |_| -> Result<(), String> {
                         panic!("scoped visitor unwind")
                     })
-                }))
-                .is_err()
+                })),
+                "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { reader.vis...",
             );
             Ok::<_, String>(())
         },
@@ -145,7 +145,7 @@ fn scoped_reader_rejects_swallowed_read_failure_and_preserves_explicit_visitor_e
     .with_reader(
         || false,
         |reader| {
-            assert!(reader.get(&root, b"a").is_err());
+            assert_scoped_reader_err(&reader.get(&root, b"a"), "reader.get(&root, b\"a\")");
             Ok::<_, String>(())
         },
     );
@@ -263,4 +263,20 @@ fn scoped_reader_budget_cancel_pool_class_and_admission_fail_closed() {
     assert!(matches!(result, Err(StateScanError::Cancelled)));
     assert!(!called.get());
     drop(held);
+}
+
+fn assert_scoped_reader_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
