@@ -59,7 +59,7 @@ impl World {
                 trigger_kind,
             )
             .map_err(|err| WorldError::DistributedValidationFailed {
-                reason: err.to_string(),
+                reason: format!("{err:?}"),
             })
     }
 }
