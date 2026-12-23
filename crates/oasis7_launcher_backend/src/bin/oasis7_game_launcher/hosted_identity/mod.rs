@@ -23,7 +23,7 @@ pub(super) mod snapshot_export;
 pub mod store;
 pub mod webauthn;
 mod world;
-pub(super) use config::IdentityConfig;
+pub(super) use config::{IdentityConfig, identity_v2_effectively_enabled_in_env};
 pub(super) use service::{IdentityReply, IdentityService, header};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};

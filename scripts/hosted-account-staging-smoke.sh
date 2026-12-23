@@ -262,7 +262,7 @@ else
   [[ "${OASIS7_HOSTED_IDENTITY_ENVIRONMENT:-}" == staging ]] || {
     echo "error: staging requires OASIS7_HOSTED_IDENTITY_ENVIRONMENT=staging" >&2; exit 2
   }
-  [[ "${OASIS7_HOSTED_IDENTITY_V2_ENABLED:-}" == 1 && "${OASIS7_HOSTED_EMAIL_ENABLED:-}" == 1 ]] || {
+  [[ "${OASIS7_HOSTED_IDENTITY_V2_ENABLED:-1}" == 1 && "${OASIS7_HOSTED_EMAIL_ENABLED:-}" == 1 ]] || {
     echo "error: staging requires configured Identity v2 and email delivery" >&2; exit 2
   }
   for name in OASIS7_WORLD_SERVICE_{ENDPOINT,PUBLIC_KEY,WORLD_ID,GENESIS_DIGEST,SCOPE,READ_PRIVATE_KEY} \
@@ -283,7 +283,7 @@ unset OASIS7_HOSTED_ACCOUNT_OTP_FETCH_COMMAND OASIS7_HOSTED_ACCOUNT_SMOKE_LOGIN_
 if [[ "$mode" == local ]]; then
   # Keep one namespace and one set of keys across the restart.
   random_key() { python3 -c 'import secrets; print(secrets.token_hex(32))'; }
-  export OASIS7_HOSTED_IDENTITY_V2_ENABLED=1 OASIS7_HOSTED_EMAIL_ENABLED=1
+  export OASIS7_HOSTED_EMAIL_ENABLED=1
   export OASIS7_HOSTED_ACCOUNT_REGISTRATION_ENABLED=1
   export OASIS7_HOSTED_IDENTITY_SERVICE_ID=smoke OASIS7_HOSTED_IDENTITY_ENVIRONMENT=local
   export OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH=1 OASIS7_HOSTED_WORLD_IDENTITY_SCOPE=smoke
