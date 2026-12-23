@@ -12,7 +12,7 @@ use oasis7_chain_runtime::viewer_server::{ViewerServer, ViewerServerConfig};
 use oasis7_client_api::viewer_protocol::{
     VIEWER_PROTOCOL_VERSION, ViewerControl, ViewerRequest, ViewerStream,
 };
-use oasis7_runtime_host::viewer::native_viewer_codec::ViewerResponse;
+use oasis7_runtime_world_host::viewer::native_viewer_codec::ViewerResponse;
 use oasis7_simulator::WorldScenario;
 
 #[cfg(feature = "test_tier_required")]

@@ -324,7 +324,7 @@ fn retained_cleanup_closes_active_task_and_rejects_replay() {
     let delegate = sign_read_request("key", (), &hex::encode([73u8; 32]))
         .unwrap()
         .subject_public_key;
-    let initial = oasis7_runtime_host::world::new_with_state(WorldState::default());
+    let initial = oasis7_runtime_world_host::world::new_with_state(WorldState::default());
     let snapshot = initial.snapshot_with_chain_resource_context(
         oasis7_runtime::ChainResourceDerivationContext {
             world_id: "w1",

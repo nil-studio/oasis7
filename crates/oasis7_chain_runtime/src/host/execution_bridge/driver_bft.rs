@@ -18,7 +18,7 @@ use oasis7_runtime::{
     BlobStore, ChainResourceDerivationContext, LocalCasStore, RuntimeCommittedTickContext,
     World as RuntimeWorld, blake3_hex,
 };
-use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
+use oasis7_runtime_world_host::simulator_archive::kernel_host::WorldKernel;
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 use serde::{Deserialize, Serialize};
 

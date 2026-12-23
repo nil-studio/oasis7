@@ -9,7 +9,7 @@ use oasis7_client_api::viewer_auth::{
 };
 use oasis7_node::NodeRuntime;
 use oasis7_proto::viewer::{CollectDataCommand, GameplayActionRequest};
-use oasis7_runtime_host::gameplay_actions::build_runtime_action_from_gameplay_request;
+use oasis7_runtime_world_host::gameplay_actions::build_runtime_action_from_gameplay_request;
 use serde::{Deserialize, Serialize};
 
 const GAMEPLAY_SUBMIT_PATH: &str = "/v1/chain/gameplay/submit";

@@ -13,7 +13,7 @@ use oasis7_runtime::{
     BlobStore, ChainResourceDerivationContext, LocalCasStore, RuntimeCommittedTickContext,
     World as RuntimeWorld, WorldError, blake3_hex,
 };
-use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
+use oasis7_runtime_world_host::simulator_archive::kernel_host::WorldKernel;
 use oasis7_wasm_abi::ModuleSandbox;
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 
@@ -114,7 +114,7 @@ impl NodeRuntimeExecutionDriver {
             {
                 return Err("BFT execution cannot start with local or DevLocal bootstrap".into());
             }
-            let execution_world = oasis7_runtime_host::world::new_production_hardened()
+            let execution_world = oasis7_runtime_world_host::world::new_production_hardened()
                 .with_release_security_policy(config.release_security_policy.clone());
             let execution_sandbox: Box<dyn ModuleSandbox + Send> = Box::new(
                 WasmExecutor::new(WasmExecutorConfig::default())

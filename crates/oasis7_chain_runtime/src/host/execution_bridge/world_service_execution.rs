@@ -1,6 +1,6 @@
 use oasis7_node::NodeExecutionCommitContext;
 use oasis7_runtime::{CausedBy, DomainEvent, World, WorldEventBody};
-use oasis7_runtime_host::gameplay_service as gameplay;
+use oasis7_runtime_world_host::gameplay_service as gameplay;
 use oasis7_world_service::*;
 
 // Keep canonical results contiguous for consumers that borrow the whole prefix.

@@ -155,7 +155,8 @@ fn original_snapshot_token_rejects_equal_clones_and_changed_rebuilds() {
     let mut changed_world = world.snapshot().clone();
     changed_world.cognition = serde_json::json!({"changed-original-snapshot": true});
     let changed_world =
-        oasis7_runtime_host::world::from_snapshot(changed_world, world.journal().clone()).unwrap();
+        oasis7_runtime_world_host::world::from_snapshot(changed_world, world.journal().clone())
+            .unwrap();
     assert_frozen_snapshot_err(
         freeze_material_inner(
             anchor.authority(),
