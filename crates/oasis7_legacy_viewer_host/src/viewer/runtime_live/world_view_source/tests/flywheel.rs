@@ -157,23 +157,33 @@ fn post_ack_settled_recipe_populates_outcome_dispatch_and_harvest_header() {
     let mut server = projection_server(false);
     let mut owner = register(&mut server);
     server.advance_owner_acknowledged_seq("owner", "a");
-    let snap = server.world.snapshot();
+    let mut snap = server.world.snapshot();
     let mut journal = server.world.journal().clone();
+    let next_id = snap.last_event_id.saturating_add(1);
     journal.events.push(crate::runtime::WorldEvent {
-        id: snap.last_event_id.saturating_add(1),
+        id: next_id,
         time: server.world.state().time,
         caused_by: None,
         body: crate::runtime::WorldEventBody::Domain(
             oasis7_runtime::DomainEvent::RecipeCompleted {
+                committed_recipe_origin: None,
+                job_id: 77,
                 requester_agent_id: "a".into(),
                 factory_id: "factory.smelter.mk1".into(),
                 recipe_id: "refine_iron_ingot".into(),
-                job_id: 77,
+                accepted_batches: 1,
                 produce: vec![oasis7_world_state::MaterialStack::new("iron_ingot", 3)],
                 byproducts: vec![],
+                output_ledger: oasis7_world_state::MaterialLedgerId::World,
+                bottleneck_tags: vec![],
+                logistics_route_ids: vec![],
+                logistics_path_ids: vec![],
             },
         ),
     });
+    snap.journal_len = journal.events.len();
+    snap.last_event_id = next_id;
+    snap.journal_commitment.clear();
     server.world = oasis7_runtime_host::world::from_snapshot(snap, journal).unwrap();
     let pg = wire(&ViewerResponse::Snapshot {
         snapshot: server.compat_snapshot_for_session(&mut owner),
