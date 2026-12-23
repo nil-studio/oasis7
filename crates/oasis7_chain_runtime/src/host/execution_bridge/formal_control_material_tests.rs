@@ -253,3 +253,46 @@ fn control_original_requires_node_predecessor_counters_and_authorized_operations
 
 #[path = "formal_control_restart_tests.rs"]
 mod restart_tests;
+
+#[test]
+fn retained_frames_only_route_in_the_authenticated_profile() {
+    use super::super::super::super::driver_replicated_input as routes;
+    use oasis7_runtime::service_admission::participant_handover::transaction::retained;
+    let (_, anchor, proofs) = registered();
+    let identity = &anchor.head().record().world;
+    let id = WorldIdentity {
+        world_id: identity.world_id.clone(),
+        genesis_digest: identity.genesis_digest.clone(),
+    };
+    let (key, bytes) = retained::encode_control(&id, &proofs[0]).unwrap();
+    let action = NodeConsensusAction::from_payload(key, "relay", bytes).unwrap();
+    let mut mixed = vec![action];
+    let wire =
+        oasis7_client_api::consensus_action_wire::RuntimePayloadProjectionV1::from_runtime_action(
+            oasis7_runtime::Action::RegisterAgent {
+                agent_id: "ordinary".into(),
+                pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+            },
+        );
+    mixed.push(
+        NodeConsensusAction::from_payload(1, "relay", serde_cbor::to_vec(&wire).unwrap()).unwrap(),
+    );
+    mixed.sort_by_key(|a| a.action_id);
+    let context = original_frames(&anchor, mixed).context;
+    assert!(routes::has_participant_batch(&context).unwrap());
+    assert!(routes::validate_profile(&context, false).is_err());
+    assert!(routes::decode_committed_actions(&context).is_err());
+    assert!(!routes::validate_profile(&context, true).unwrap());
+    let (ordinary, simulator, bootstrap, service) =
+        routes::decode_for_driver(&context, true).unwrap();
+    assert_eq!(ordinary.len(), 1);
+    assert!(simulator.is_empty() && bootstrap.is_none() && service.is_empty());
+    let mut wrong = context;
+    let action = wrong
+        .committed_actions
+        .iter_mut()
+        .find(|a| a.action_id == key)
+        .unwrap();
+    action.action_id ^= 1;
+    assert!(routes::validate_profile(&wrong, true).is_err());
+}

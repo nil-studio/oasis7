@@ -224,15 +224,17 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
         };
 
         let decode_started_at = Instant::now();
+        let participants = self.formal_retention_enabled && self.participant_input.is_some();
         let (
             decoded_runtime_actions,
             decoded_simulator_actions,
             replicated_provider_backed_bootstrap,
             service_intents,
-        ) = super::super::driver_replicated_input::decode_committed_actions(&context)?;
+        ) = super::super::driver_replicated_input::decode_for_driver(&context, participants)?;
         let service_intents = super::super::world_service_cleanup_v2::ServiceBatch::classify(
             service_intents,
-            !decoded_runtime_actions.is_empty()
+            participants
+                || !decoded_runtime_actions.is_empty()
                 || !decoded_simulator_actions.is_empty()
                 || replicated_provider_backed_bootstrap.is_some(),
         )
@@ -335,7 +337,7 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
         // Newly registered administrative inputs advance commit history without
         // advancing simulation time. Legacy and gameplay blocks keep their
         // existing tick behavior; this preserves provider observation fences.
-        let service_admin_only = !service_intents.is_empty()
+        let service_admin_only = (participants || !service_intents.is_empty())
             && decoded_runtime_actions.is_empty()
             && decoded_simulator_actions.is_empty()
             && !service_intents.has_gameplay();

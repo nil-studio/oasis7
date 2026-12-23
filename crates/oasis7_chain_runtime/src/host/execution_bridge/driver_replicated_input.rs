@@ -55,7 +55,7 @@ pub(super) fn has_simulator_or_bootstrap(
 fn route_committed_actions<const COLLECT: bool>(
     context: &NodeExecutionCommitContext,
 ) -> Result<(CommittedRoutes, bool), String> {
-    route_with_service_profile::<COLLECT>(context, None)
+    route_with_service_profile::<COLLECT>(context, None, false)
 }
 
 // Only the detached formal material verifier may select this stricter
@@ -65,16 +65,47 @@ pub(super) fn check_control_actions(
     context: &NodeExecutionCommitContext,
     parent: &oasis7_distfs::controlled_authority::formal::VerifiedFormalCommitV1,
 ) -> Result<(), String> {
-    let (_, mutation) = route_with_service_profile::<false>(context, Some(parent))?;
+    let (_, mutation) = route_with_service_profile::<false>(context, Some(parent), false)?;
     if mutation || context.committed_actions.is_empty() {
         return Err("expected only participant control service actions".into());
     }
     Ok(())
 }
 
+pub(super) fn has_participant_batch(context: &NodeExecutionCommitContext) -> Result<bool, String> {
+    use oasis7_runtime::service_admission::participant_handover::transaction::retained;
+    for action in &context.committed_actions {
+        if retained::recognizes(action.action_id, &action.payload_cbor)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(super) fn validate_profile(
+    context: &NodeExecutionCommitContext,
+    retained: bool,
+) -> Result<bool, String> {
+    if !retained {
+        return has_simulator_or_bootstrap(context);
+    }
+    route_with_service_profile::<false>(context, None, true).map(|(_, mutation)| mutation)
+}
+
+pub(super) fn decode_for_driver(
+    context: &NodeExecutionCommitContext,
+    participant_batch: bool,
+) -> Result<CommittedRoutes, String> {
+    if !participant_batch {
+        return decode_committed_actions(context);
+    }
+    route_with_service_profile::<true>(context, None, true).map(|(routes, _)| routes)
+}
+
 fn route_with_service_profile<const COLLECT: bool>(
     context: &NodeExecutionCommitContext,
     control_parent: Option<&oasis7_distfs::controlled_authority::formal::VerifiedFormalCommitV1>,
+    retained: bool,
 ) -> Result<(CommittedRoutes, bool), String> {
     let mut reserved = validated_replicated_execution_input(
         context.committed_actions.as_slice(),
@@ -159,6 +190,11 @@ fn route_with_service_profile<const COLLECT: bool>(
                     }
                     ConsensusActionPayloadBody::RuntimeAction { action: decoded } => {
                         if let RuntimeAction::WorldServiceIntent { request } = decoded {
+                            if retained && oasis7_runtime::service_admission::participant_handover::transaction::retained::recognizes(action.action_id, &action.payload_cbor)? {
+                                // The verified batch consumes this exact action during
+                                // successor opening, before legacy writes can execute.
+                                continue;
+                            }
                             let request = serde_json::from_value(request).map_err(|error| {
                                 format!("invalid registered world-service intent: {error}")
                             })?;

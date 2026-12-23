@@ -330,6 +330,8 @@ impl NodeRuntimeExecutionDriver {
             local_execution_bootstrap: None,
             controlled_capture_enabled: false,
             formal_retention_enabled: false,
+            participant_input: None,
+            participant_output: None,
             formal_retention_delta: None,
             formal_new_results: Vec::new(),
             formal_event_root: None,
