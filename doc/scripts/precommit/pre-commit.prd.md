@@ -31,7 +31,7 @@ Trace ID: O7-REQ-17f0f7bc-caec-4288-ab0e-ee2f9253bb8a
 - 系统设计依据：[显式本地检查规划与零隐式 Hook 边界设计](../design.md#explicit-local-check-and-no-implicit-hook)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/check-local.py`](../../../scripts/check-local.py)、[`scripts/tests/ci-local-check.test.py`](../../../scripts/tests/ci-local-check.test.py)、[`scripts/tests/ci-local-check-plan.test.py`](../../../scripts/tests/ci-local-check-plan.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8719082006f10106794599eaf10c2425fdd169fe`；环境：Hosted Linux CI（`baseline` / `workflow-governance`）与本地开发工作树显式预检环境；验收范围：普通 `git commit` 零内置隐式 Hook 拦截、`check-local.py --profile quick|affected` 只读规划与 `workflow_advisory` 合批提示、以及显式 `cargo fmt` 修复隔离边界
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@15cff2389d57ba6f2135a776c733b984f3ca1af2`（含 `#10712` 在 `check-local.py` 中退役 `--canonical-only` 旧标志复核）；环境：Hosted Linux CI（`baseline` / `workflow-governance`）与本地 `ci-local-check.test.py` / `ci-local-check-plan.test.py` 契约回归；验收范围：普通 `git commit` 零内置隐式 Hook 拦截、`check-local.py --profile quick|affected` 只读规划与 `workflow_advisory` 合批提示、以及显式 `cargo fmt` 修复隔离边界
 - 剩余范围：无
 
 ## 接口 / 数据

@@ -135,4 +135,29 @@ rm "$portable_root/governance"
 printf 'external governance\n' >"$relocated/governance"
 validate_relocation_failure "$portable_bundle" 'governance_manifest path missing'
 
+# Retired rehearsal tracks (staging, canary) must fail closed across bundle create/validate and track gate.
+for retired_track in staging canary; do
+  retired_err="$smoke_root/retired-${retired_track}.log"
+  if ./scripts/release-candidate-bundle.sh create     --bundle "$smoke_root/retired-${retired_track}.json"     --candidate-id "retired-${retired_track}"     --track "$retired_track"     --runtime-build-ref "$smoke_root/runtime/runtime.bin"     --world-snapshot-ref "$smoke_root/world"     --governance-manifest-ref "$smoke_root/world/public_manifest.json"     --allow-dirty-worktree >"$retired_err" 2>&1; then
+    echo "error: expected create --track $retired_track to fail closed" >&2
+    exit 1
+  fi
+  ensure_file_contains "$retired_err" "unsupported --track: $retired_track"
+
+  jq --arg t "$retired_track" '.track = $t' "$bundle_path" >"$smoke_root/mutated-${retired_track}.json"
+  if ./scripts/release-candidate-bundle.sh validate     --bundle "$smoke_root/mutated-${retired_track}.json" >"$retired_err" 2>&1; then
+    echo "error: expected validate for track=$retired_track to fail closed" >&2
+    exit 1
+  fi
+  ensure_file_contains "$retired_err" "unsupported track: $retired_track"
+
+  printf 'candidate_bundle_integrity	ops	pass	%s	ok
+' "$smoke_root/evidence/evidence.md" >"$smoke_root/lanes.tsv"
+  if ./scripts/network-rehearsal-track-gate.sh     --track "$retired_track"     --candidate-bundle "$bundle_path"     --lanes-tsv "$smoke_root/lanes.tsv"     --out-dir "$smoke_root/gates" >"$retired_err" 2>&1; then
+    echo "error: expected network-rehearsal-track-gate.sh --track $retired_track to fail closed" >&2
+    exit 1
+  fi
+  ensure_file_contains "$retired_err" "unsupported --track: $retired_track"
+done
+
 echo "release candidate bundle smoke checks passed"

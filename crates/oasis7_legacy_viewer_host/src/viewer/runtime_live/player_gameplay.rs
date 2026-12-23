@@ -29,8 +29,8 @@ use super::control_plane::{
 use super::*;
 use crate::runtime::{IndustryStage, StarterIndustrialFeasibilityResult, WorldState};
 use crate::simulator::{PlayerGameplayAction, PlayerGameplayRecentFeedback};
+use oasis7_agent_api::MaterialStack;
 use oasis7_simulator::ResourceOwner;
-use oasis7_wasm_abi::MaterialStack;
 #[path = "capability_backpressure_host.rs"]
 mod capability_backpressure_host;
 pub(in crate::viewer::runtime_live) use super::spatial_beacon_host::is_spatial_beacon_action_id;

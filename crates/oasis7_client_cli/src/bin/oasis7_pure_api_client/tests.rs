@@ -554,7 +554,8 @@ fn capability_action_cli_signs_and_projects_dual_clearance_parity() {
         "preflight_intent_echo": {"risk_posture": "balanced", "readiness": {"phase": "draft_preview_only"}},
         "preflight_intent_echo_presets": {"halt_on_risk": {"risk_posture": "halt_on_risk"}, "balanced": {"risk_posture": "balanced"}, "sprint_to_cap": {"risk_posture": "sprint_to_cap"}},
         "latest_outcome_dispatch": {"receipt_id": "recipe_receipt:77", "primary_causal_pivot": "steady_batch_completed", "issues_ledger_reward": false},
-        "harvest_unpack_header": {"display_priority": "top_harvest_first", "yielded_to_safety_reconciliation": false, "last_acknowledged_seq": 4}
+        "harvest_unpack_header": {"display_priority": "top_harvest_first", "yielded_to_safety_reconciliation": false, "last_acknowledged_seq": 4},
+        "agent_service_record": {"agent_id": "a0", "canonical_label": "Agent a0", "visible_custom_callsign": "Iron Vanguard", "badges": [{"kind": "first_ingot_founder"}, {"kind": "high_radiation_completions", "value": 2}]}
     });
     let gp = oasis7_pure_api_client_support::enrich_player_gameplay_capability_summary(raw_gp);
     assert_eq!(gp["capability_backpressure"]["is_backpressured"], true);
@@ -577,6 +578,47 @@ fn capability_action_cli_signs_and_projects_dual_clearance_parity() {
     assert_eq!(
         gp["harvest_unpack_header"]["display_priority"],
         "top_harvest_first"
+    );
+    assert_eq!(
+        gp["agent_service_record"]["visible_custom_callsign"],
+        "Iron Vanguard"
+    );
+    assert_eq!(
+        gp["agent_service_record"]["badges"][0]["kind"],
+        "first_ingot_founder"
+    );
+    let sub_gp = oasis7_pure_api_client_support::enrich_player_gameplay_capability_summary(json!({
+        "available_actions": [],
+        "subsurface_site_masks": {
+            "site.alpha": {
+                "unrevealed_subsurface_layer": true,
+                "reward_tier": "ancient_salvage_cache",
+                "bonus_stacks": [{"kind": "hardware_part", "amount": 2}],
+                "reveal_mining_cycles_threshold": 4
+            }
+        },
+        "subsurface_pocket_reveals": [{"site_id": "site.beta", "reward_tier": "rich_ore_pocket"}],
+        "latest_outcome_dispatch": {"receipt_id": "subsurface_reveal:site.beta", "primary_causal_pivot": "subsurface_pocket_revealed"}
+    }));
+    let alpha_mask = &sub_gp["subsurface_site_masks"]["site.alpha"];
+    assert_eq!(alpha_mask["unrevealed_subsurface_layer"], true);
+    for secret in [
+        "reward_tier",
+        "bonus_stacks",
+        "bonus_kind",
+        "bonus_qty",
+        "reveal_mining_cycles_threshold",
+        "reveal_threshold_batches",
+    ] {
+        assert!(alpha_mask.get(secret).is_none(), "CLI leaked `{secret}`");
+    }
+    assert_eq!(
+        sub_gp["subsurface_pocket_reveals"][0]["reward_tier"],
+        "rich_ore_pocket"
+    );
+    assert_eq!(
+        sub_gp["latest_outcome_dispatch"]["primary_causal_pivot"],
+        "subsurface_pocket_revealed"
     );
 }
 

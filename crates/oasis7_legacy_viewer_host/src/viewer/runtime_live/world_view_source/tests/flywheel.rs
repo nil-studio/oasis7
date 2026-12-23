@@ -273,3 +273,212 @@ fn asserted_reconnect_cannot_inherit_scoped_service_intent_or_recovery() {
     );
     assert!(server.world.state().agents["a"].intent.is_some());
 }
+
+#[test]
+fn subsurface_projection_masks_unrevealed_and_promotes_revealed_pivot() {
+    use oasis7_world_state::subsurface_discovery::{
+        SUBSURFACE_HIDDEN_ORACLE_FIELDS, SubsurfaceDiscoveryRegistryV1,
+        SubsurfaceDiscoveryRuleVersionV1, SubsurfaceDiscoverySlotV1,
+        SubsurfaceDiscoveryTriggerKindV1, SubsurfacePocketRevealedV1, SubsurfaceRewardTierV1,
+    };
+    let mut server = projection_server(false);
+    let mut owner = register(&mut server);
+    let mut snap = server.world.snapshot();
+    let journal = server.world.journal().clone();
+    let mut reg = SubsurfaceDiscoveryRegistryV1 {
+        rule_version: SubsurfaceDiscoveryRuleVersionV1::DeterministicSubsurfaceV1 {
+            rule_manifest_version: 1,
+        },
+        ..Default::default()
+    };
+    reg.slots.insert(
+        "site.alpha".into(),
+        SubsurfaceDiscoverySlotV1 {
+            site_id: "site.alpha".into(),
+            rule_manifest_version: 1,
+            reward_tier: SubsurfaceRewardTierV1::AncientSalvageCache,
+            bonus_stacks: vec![oasis7_world_state::MaterialStack::new("hardware_part", 2)],
+            reveal_mining_cycles_threshold: 3,
+            settled_mining_cycles: 0,
+            revealed: false,
+            revealed_at_tick: None,
+            revealed_trigger: None,
+        },
+    );
+    snap.state.store_subsurface_discovery_registry(&reg);
+    server.world =
+        oasis7_runtime_host::world::from_snapshot(snap.clone(), journal.clone()).unwrap();
+    let unrevealed_pg = wire(&ViewerResponse::Snapshot {
+        snapshot: server.compat_snapshot_for_session(&mut owner),
+    })["snapshot"]["player_gameplay"]
+        .clone();
+    let unrevealed_json = unrevealed_pg.to_string();
+    for secret in SUBSURFACE_HIDDEN_ORACLE_FIELDS {
+        assert!(!unrevealed_json.contains(secret), "leaked `{secret}`");
+    }
+    assert_eq!(
+        unrevealed_pg["subsurface_site_masks"]["site.alpha"]["unrevealed_subsurface_layer"],
+        true
+    );
+    assert!(unrevealed_pg.get("subsurface_pocket_reveals").is_none());
+
+    server.advance_owner_acknowledged_seq("owner", "a");
+    let slot = reg.slots.get_mut("site.alpha").unwrap();
+    slot.revealed = true;
+    slot.settled_mining_cycles = 3;
+    slot.revealed_at_tick = Some(4);
+    slot.revealed_trigger = Some(SubsurfaceDiscoveryTriggerKindV1::CumulativeMiningThreshold);
+    reg.reveal_receipts.insert(
+        "site.alpha".into(),
+        SubsurfacePocketRevealedV1 {
+            site_id: "site.alpha".into(),
+            target_factory_id: "factory.miner.mk1".into(),
+            output_ledger: oasis7_world_state::MaterialLedgerId::World,
+            reward_tier: SubsurfaceRewardTierV1::AncientSalvageCache,
+            trigger_kind: SubsurfaceDiscoveryTriggerKindV1::CumulativeMiningThreshold,
+            delivered_to_container: vec![oasis7_world_state::MaterialStack::new(
+                "hardware_part",
+                2,
+            )],
+            held_in_output_buffer: vec![],
+            settled_at_tick: 4,
+            buffer_job_id: None,
+        },
+    );
+    snap.state.store_subsurface_discovery_registry(&reg);
+    server.world = oasis7_runtime_host::world::from_snapshot(snap, journal).unwrap();
+    let revealed_pg = wire(&ViewerResponse::Snapshot {
+        snapshot: server.compat_snapshot_for_session(&mut owner),
+    })["snapshot"]["player_gameplay"]
+        .clone();
+    assert_eq!(
+        revealed_pg["subsurface_pocket_reveals"][0]["reward_tier"],
+        "ancient_salvage_cache"
+    );
+    assert_eq!(
+        revealed_pg["latest_outcome_dispatch"]["primary_causal_pivot"],
+        "subsurface_pocket_revealed"
+    );
+    assert_eq!(
+        revealed_pg["harvest_unpack_header"]["revealed_subsurface_count"],
+        1
+    );
+}
+
+#[test]
+fn service_record_derives_badges_and_isolates_owner_private_callsign() {
+    let mut server = projection_server(false);
+    let mut owner = register(&mut server);
+    let mut snap = server.world.snapshot();
+    snap.state.agent_claims.insert(
+        "a".into(),
+        oasis7_world_state::gameplay_state::AgentClaimState {
+            control_source: Some(
+                oasis7_world_state::gameplay_state::AgentClaimControlSourceV1 {
+                    acquisition_sequence: 1,
+                    root_agent_id: "owner".into(),
+                    player_id: "owner".into(),
+                    root_claimed_at: 1,
+                    acquired_event_digest: "digest-1".into(),
+                },
+            ),
+            target_agent_id: "a".into(),
+            claim_owner_id: "owner".into(),
+            reputation_tier: 0,
+            slot_index: 1,
+            activation_fee_amount: 0,
+            activation_fee_burn_amount: 0,
+            activation_fee_treasury_amount: 0,
+            claim_bond_amount: 0,
+            locked_bond_amount: 0,
+            upfront_restricted_spent_amount: 0,
+            upfront_liquid_spent_amount: 0,
+            claim_bond_locked_restricted_amount: 0,
+            claim_bond_locked_liquid_amount: 0,
+            claim_bond_restricted_source_treasury_bucket_id: None,
+            upkeep_per_epoch: 0,
+            release_cooldown_epochs: 0,
+            grace_epochs: 0,
+            idle_warning_epochs: 0,
+            forced_idle_reclaim_epochs: 0,
+            forced_reclaim_penalty_bps: 0,
+            claimed_at_epoch: 1,
+            upkeep_paid_through_epoch: 1,
+            delinquent_since_epoch: None,
+            grace_deadline_epoch: None,
+            release_requested_at_epoch: None,
+            release_ready_at_epoch: None,
+            idle_warning_emitted_at_epoch: None,
+        },
+    );
+    snap.state
+        .set_agent_custom_callsign("a", "owner", "Iron Vanguard")
+        .unwrap();
+    let mut journal = server.world.journal().clone();
+    let next_id = snap.last_event_id.saturating_add(1);
+    journal.events.push(crate::runtime::WorldEvent {
+        id: next_id,
+        time: snap.state.time,
+        caused_by: None,
+        body: crate::runtime::WorldEventBody::Domain(
+            oasis7_runtime::DomainEvent::RecipeCompleted {
+                committed_recipe_origin: None,
+                job_id: 91,
+                requester_agent_id: "a".into(),
+                factory_id: "factory.smelter.mk1".into(),
+                recipe_id: "iron_ingot".into(),
+                accepted_batches: 1,
+                produce: vec![oasis7_world_state::MaterialStack::new("iron_ingot", 2)],
+                byproducts: vec![],
+                output_ledger: oasis7_world_state::MaterialLedgerId::World,
+                bottleneck_tags: vec![],
+                logistics_route_ids: vec![],
+                logistics_path_ids: vec![],
+            },
+        ),
+    });
+    snap.journal_len = journal.events.len();
+    snap.last_event_id = next_id;
+    snap.journal_commitment.clear();
+    server.world = oasis7_runtime_host::world::from_snapshot(snap, journal).unwrap();
+
+    let owner_pg = wire(&ViewerResponse::Snapshot {
+        snapshot: server.compat_snapshot_for_session(&mut owner),
+    })["snapshot"]["player_gameplay"]
+        .clone();
+    assert_eq!(
+        owner_pg["agent_service_record"]["visible_custom_callsign"],
+        "Iron Vanguard"
+    );
+    assert_eq!(
+        owner_pg["agent_service_record"]["badges"][0]["kind"],
+        "first_ingot_founder"
+    );
+
+    let mut non_owner = RuntimeLiveSession::new();
+    let public_pg = wire(&ViewerResponse::Snapshot {
+        snapshot: server.compat_snapshot_for_session(&mut non_owner),
+    })["snapshot"]["player_gameplay"]
+        .clone();
+    assert!(
+        public_pg
+            .pointer("/agent_service_record/visible_custom_callsign")
+            .is_none()
+    );
+
+    let mut transferred = server.world.snapshot();
+    let claim = transferred.state.agent_claims.get_mut("a").unwrap();
+    claim.claim_owner_id = "new_owner".into();
+    claim.control_source.as_mut().unwrap().acquisition_sequence = 2;
+    let journal = server.world.journal().clone();
+    server.world = oasis7_runtime_host::world::from_snapshot(transferred, journal).unwrap();
+    let post_transfer = wire(&ViewerResponse::Snapshot {
+        snapshot: server.compat_snapshot_for_session(&mut owner),
+    })["snapshot"]["player_gameplay"]
+        .clone();
+    assert!(
+        post_transfer
+            .pointer("/agent_service_record/visible_custom_callsign")
+            .is_none()
+    );
+}

@@ -1,4 +1,5 @@
 //! Shared industrial settlement values; no authoritative World state.
+use crate::MaterialStack;
 pub use crate::world_action::{
     COLOCATED_DIRECT_HANDOFF_PROVENANCE_PREFIX, ColocatedHandoffProvenanceDisplay,
     ColocatedHandoffScopeV1, ColocatedTransferReceiptViewV1, HandoffMode,
@@ -9,7 +10,6 @@ pub use crate::world_action::{
     decode_colocated_handoff_provenance_tag, encode_colocated_handoff_provenance_tag,
     is_colocated_handoff_provenance_tag,
 };
-use oasis7_wasm_abi::MaterialStack;
 use serde::{Deserialize, Serialize};
 
 /// Actual verified recipe commitment retained with the first settlement.

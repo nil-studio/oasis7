@@ -62,6 +62,26 @@ export function formatPixelWorldEntitySpatialTag(visualState, targetRef, isZh = 
   return "";
 }
 
+const HOVER_COMPOUND_LABELS = {
+  silicate_matrix: ["硅酸盐矿床", "Silicate Deposit"],
+  iron_nickel_alloy: ["铁镍合金矿", "Fe-Ni Alloy Vein"],
+  water_ice: ["水冰富集带", "Water Ice Deposit"],
+  hydrated_mineral: ["含水矿物带", "Hydrated Mineral"],
+  carbonaceous_organic: ["碳质有机矿", "Carbonaceous Vein"],
+  sulfide_ore: ["硫化物富矿", "Sulfide Ore Vein"],
+  rare_earth_oxide: ["稀土氧化物矿", "Rare Earth Vein"],
+  uranium_bearing_ore: ["含铀矿脉", "Uranium-Bearing Ore"],
+  thorium_bearing_ore: ["含钍矿脉", "Thorium-Bearing Ore"],
+};
+
+function formatRouteHoverDistance(fromPos, toPos) {
+  if (!fromPos || !toPos) return "";
+  const dx = Number(toPos.x_cm ?? toPos.xCm) - Number(fromPos.x_cm ?? fromPos.xCm);
+  const dy = Number(toPos.y_cm ?? toPos.yCm) - Number(fromPos.y_cm ?? fromPos.yCm);
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return "";
+  return formatWorldAxisDistance(Math.hypot(dx, dy)) || "";
+}
+
 export function formatPixelWorldHoverLabel(visualState, hoverRef, locale) {
   if (!visualState || !hoverRef?.kind || !hoverRef?.id) return null;
   const isZh = core.isLocaleZh(locale);
@@ -83,6 +103,42 @@ export function formatPixelWorldHoverLabel(visualState, hoverRef, locale) {
     const hs = (visualState.visualHotspots || []).find((h) => h.id === hoverRef.id);
     name = hs?.label || hoverRef.id;
     kindBadge = pixelWorldHotspotKindLabel(locale, hs?.kind);
+  } else if (hoverRef.kind === "fragment") {
+    const frag = (visualState.fragmentTerrain || []).find((f) => f.id === hoverRef.id);
+    if (!frag) return null;
+    const pair = HOVER_COMPOUND_LABELS[frag.dominant_compound];
+    name = pair ? (isZh ? pair[0] : pair[1]) : (frag.dominant_compound || hoverRef.id);
+    kindBadge = tr(locale, "矿脉", "Mineral Vein");
+    const hub = frag.location_id ? (visualState.locations || []).find((l) => l.id === frag.location_id) : null;
+    const hubLabel = hub ? pixelWorldReadableLocationLabel(hub, hub.id, isZh) : "";
+    const footprint = formatWorldAxisDistance(frag.footprint_cm);
+    const footprintCopy = footprint ? tr(locale, `矿带 ${footprint}`, `Span ${footprint}`) : "";
+    const xDist = formatWorldAxisDistance(frag.pos?.x_cm);
+    const yDist = formatWorldAxisDistance(frag.pos?.y_cm);
+    const coords = xDist && yDist ? `${xDist}, ${yDist}` : "";
+    const spatial = [hubLabel, footprintCopy, coords].filter(Boolean).join(" · ");
+    return { kindBadge, name, spatial };
+  } else if (hoverRef.kind === "route") {
+    const link = (visualState.links || []).find((l) => l.id === hoverRef.id);
+    if (!link) return null;
+    const locs = visualState.locations || [];
+    const fromId = link.source_location_id || link.from_location_id || link.location_id || "";
+    const toId = link.target_location_id || link.to_location_id || "";
+    const fromLoc = fromId ? locs.find((l) => l.id === fromId) : null;
+    const toLoc = toId ? locs.find((l) => l.id === toId) : null;
+    const fromLabel = fromId ? pixelWorldReadableLocationLabel(fromLoc, fromId, isZh) : tr(locale, "起点", "Origin");
+    const toLabel = toId ? pixelWorldReadableLocationLabel(toLoc, toId, isZh) : tr(locale, "终点", "Target");
+    name = `${fromLabel} → ${toLabel}`;
+    kindBadge = tr(locale, "补给走廊", "Corridor");
+    const statusRaw = String(link.status || "active").toLowerCase();
+    const statusCopy = statusRaw === "blocked"
+      ? tr(locale, "✕ 航线阻塞", "! Blocked")
+      : statusRaw === "degraded"
+        ? tr(locale, "⚠ 降级限流", "! Degraded")
+        : tr(locale, "● 正常输运", "Active");
+    const dist = formatRouteHoverDistance(link.from, link.to);
+    const spatial = [statusCopy, dist].filter(Boolean).join(" · ");
+    return { kindBadge, name, spatial };
   } else {
     return null;
   }
@@ -388,6 +444,9 @@ export function PixelWorldFocusMinimapCard(props) {
             locale={props.locale}
             renderState={props.renderState}
             selection={selected}
+            cameraState={props.cameraState}
+            onPanToRatio={props.onPanToRatio}
+            onSelect={props.onSelect}
             testId="focus-minimap-radar"
           />
         </div>

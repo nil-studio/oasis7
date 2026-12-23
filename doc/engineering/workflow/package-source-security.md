@@ -87,7 +87,7 @@ Signing and notarization remain the separately triggered broad-distribution requ
 
 ## ECS 服务端目录包
 
-`ecs-packages.yml` 只打包所选 workflow ref 对应的 `github.sha`，各 job 使用同一 SHA。计划步骤按[部署包模式](../../testing/manual/single-ecs-preview-auto-update.manual.md#选择部署包内容)确定组件清单。原生步骤仅构建选中的 bin 和对应 package，Viewer Live 或 Local Server 需要 `legacy-viewer-host`。Web 使用既有 split delivery 构建器。两项按需并行，汇合 job 只组装同 run 产物，不执行 Cargo。
+`ecs-packages.yml` 只打包所选 workflow ref 对应的 `github.sha`，各 job 使用同一 SHA。计划步骤按[部署包模式](../../testing/manual/single-ecs-preview-auto-update.manual.md#选择部署包内容)确定组件清单。原生步骤仅构建选中的 bin 和对应 package，`service_gateway` 组件对应 `oasis7_legacy_viewer_host` 包的独立 `oasis7_service_gateway` 程序。Web 使用既有 split delivery 构建器。两项按需并行，汇合 job 只组装同 run 产物，不执行 Cargo。
 
 ECS 默认使用独立 `ecs` profile（继承 release、opt-level 3、关闭跨 crate LTO、codegen-units 16），Linux x64。可下载包支持显式 `native_optimization=size`，通过本次构建的 Cargo `--config` 参数将工作区 opt-level 调为 `s`，保留第三方依赖的 opt-level 3。组装时必须核对优化选项。体积优化或托管专用 Viewer 均跳过标准工作区缓存并禁止发布新 Preview。Cargo jobs 默认 2，手动入口允许选择 1 做同 SHA 对照；并发值仅传给编译步骤，不参与缓存身份。完整发行包的 `packaging` profile 不变。原生缓存使用独立 ecs-profile 命名空间，不把旧 packaging 缓存命中宣称为新 profile 复用。构建保留 GNU time 的耗时 / CPU / 最大单进程 RSS，以及每秒采样的主机内存余量、swap 和可读取的当前 cgroup 内存 / OOM 计数；资源记录与 Cargo timing 报告随 run 保存。最大单进程 RSS 不是并行构建的总内存峰值，cgroup 历史峰值也不是本次构建独占用量；缺失指标标记为未知。对照结果记录源码 SHA、runner、缓存恢复身份和 Cargo fresh / dirty 数量，单次测量不宣称为稳定收益。优化参数变化后的实际吞吐和包体积需重新实测，不能沿用旧 packaging 构建的性能结论。原生 stage 记录 source/profile/platform、打包模式、所选组件和程序、字节 SHA256 和执行权限。组装核对 checkout 身份和清单，按需输出 `bin/`、`web-dist/`，始终写入 BUILDINFO、manifest 和完整 SHA256SUMS，归档另有外部校验和。不得把这个目录包称为已安装 `.deb` 或绕过既有安装器的校验入口；它通过单机手册的独立版本目录部署，仍需保持世界、私有配置及回滚版本。
 

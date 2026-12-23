@@ -160,7 +160,7 @@ Trace ID: O7-REQ-84facb73-fa1f-4af3-9d4a-a044e1e75b47
 - 系统设计依据：[Worktree 隔离 Harness 启动栈与状态流](design.md#worktree-isolated-harness)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/worktree-harness.sh`](../../scripts/worktree-harness.sh)、[`scripts/run-launcher-stack.sh`](../../scripts/run-launcher-stack.sh)、[`scripts/run-producer-playtest.sh`](../../scripts/run-producer-playtest.sh)、[`scripts/tests/worktree-harness-contract.test.sh`](../../scripts/tests/worktree-harness-contract.test.sh)、[`scripts/tests/worktree-harness-lifecycle.test.sh`](../../scripts/tests/worktree-harness-lifecycle.test.sh)、[`scripts/tests/worktree-harness-lifecycle-races.test.sh`](../../scripts/tests/worktree-harness-lifecycle-races.test.sh)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@1d4ec695883a7d96207d470981c3196302350c27`；环境：Hosted Linux CI `baseline` Shell 契约套件与本地双 worktree 并行隔离环境；验收范围：按 worktree 派生端口组/bundle/日志/node ID/浏览器会话、`state.json` 与 `session.meta` 原子发布、PID+PGID+leader 身份核验终止及共享 watchdog 超时保护（承接 `AC-4/9/10/11`）
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@15cff2389d57ba6f2135a776c733b984f3ca1af2`（含 `#10565` 启动栈切换权威服务结果消费复核）；环境：Hosted Linux CI `baseline` Shell 契约套件与本地 `worktree-harness-{contract,lifecycle,lifecycle-races}.test.sh` 并行隔离回归；验收范围：按 worktree 派生端口组/bundle/日志/node ID/浏览器会话、`state.json` 与 `session.meta` 原子发布、PID+PGID+leader 身份核验终止及共享 watchdog 超时保护（承接 `AC-4/9/10/11`）
 - 剩余范围：无（新增 wrapper 按下沉注入契约接入并受生命周期回归约束）
 
 <a id="req-scr-003"></a>

@@ -133,7 +133,7 @@ class FixtureAuthorityTests(unittest.TestCase):
                     (bundle/'web-dist').mkdir()
                     with self.assertRaises(RuntimeError):f.static_dir(bundle,root)
                     (bundle/'web-dist/index.html').write_text('viewer')
-                for name in ['oasis7_chain_runtime','oasis7_game_launcher','oasis7_game_client','oasis7_local_server']:(bundle/'bin'/name).touch()
+                for name in ['oasis7_chain_runtime','oasis7_game_launcher','oasis7_game_client','oasis7_service_gateway']:(bundle/'bin'/name).touch()
                 calls=[]
                 def command(argv,private=False,start=False):
                     calls.append(list(argv))

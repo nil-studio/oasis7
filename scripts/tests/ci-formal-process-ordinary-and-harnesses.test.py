@@ -832,6 +832,33 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 self.assertFalse(artifacts.limit_ordinary_runtime_libtest_jobs(
                     'ordinary', mixed[:7] + mixed[8:], [], env, variant=variant))
 
+    def test_dispatched_full_without_image_bounds_only_required_candidate_libtests(self):
+        env = dict(GITHUB_JOB='oasis7-test-build-candidate', GITHUB_EVENT_NAME='workflow_dispatch',
+                   GITHUB_REF='refs/heads/main', ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER='true')
+        args = ['build', '-p', 'oasis7_runtime', '-p', 'oasis7_chain_runtime', '--tests',
+                '--bin', 'oasis7_local_server', '--features', 'oasis7_runtime/test_tier_required']
+        def limited(environment, command=args, variant='required', scope='ordinary'):
+            return artifacts.limit_ordinary_runtime_libtest_jobs(
+                scope, command, ['oasis7_runtime/test_tier_required'], environment, variant=variant)
+
+        self.assertTrue(limited(env))
+        featureless = ['test', '-p', 'oasis7_runtime', '--lib', '--no-default-features', '--no-run']
+        self.assertTrue(artifacts.limit_ordinary_runtime_libtest_jobs(
+            'ordinary', featureless, [], env, variant='required-full-fast-10'))
+        self.assertFalse(artifacts.limit_ordinary_runtime_libtest_jobs(
+            'ordinary', featureless, [], env, variant='required-fast-10'))
+        with ExitStack() as resources:
+            child, policy = artifacts.ordinary_runtime_compiler_environment(env, resources, args=args)
+            self.assertEqual(policy, 'serial_candidate_runtime_libtest')
+            self.assertEqual(child, env | {'CARGO_BUILD_JOBS': '1'})
+        for key, value in [('GITHUB_REF', 'refs/heads/topic'), ('GITHUB_EVENT_NAME', 'pull_request'),
+                           ('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER', 'false'),
+                           ('GITHUB_JOB', 'oasis7-test-build-trusted'), ('ORDINARY_BUILD_IMAGE', 'image')]:
+            self.assertFalse(limited(env | {key: value}))
+        self.assertFalse(limited(env, [*args, '--jobs=2']))
+        self.assertFalse(limited(env, variant='viewer'))
+        self.assertFalse(limited(env, scope='formal'))
+
     def test_dependency_job_reuses_required_graph_without_heavy_targets(self):
         args = ['test', '-p', 'oasis7_runtime', '-p', 'oasis7_node', '--tests',
                 '--features', 'oasis7_runtime/test_tier_required', '--no-run']
@@ -868,14 +895,20 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
 
     def test_build_applies_limit_to_actual_spawn_and_records_original_exit(self):
         required = ['oasis7_runtime/test_tier_required']
-        for variant, extra_pkgs, selector, features, expected_jobs, expected_prewarm_jobs in (
-            ('required', [], ['--tests'], required, '1', ['4', '3']),
-            ('required', ['-p', 'oasis7_ops_tools'], ['--tests'], required, '1', ['4', '3']),
-            ('required', [], ['--tests', '-j2'], required, '4', []),
-            ('required', [], ['--test', 'incremental_full_scales'], required, '4', []),
-            ('required-fast-0', [], ['--lib', '--no-default-features'], [], '1', []),
+        single_pkg_allowed = (
+            ('1', 'serial_candidate_runtime_libtest'),
+            ('2', 'bounded_candidate_runtime_libtest'),
+        )
+        serial_only = (('1', 'serial_candidate_runtime_libtest'),)
+        cargo_default = (('4', 'cargo_default'),)
+        for variant, extra_pkgs, selector, features, allowed_sched, expected_prewarm_jobs in (
+            ('required', [], ['--tests'], required, single_pkg_allowed, ['4', '3']),
+            ('required', ['-p', 'oasis7_ops_tools'], ['--tests'], required, serial_only, ['4', '3']),
+            ('required', [], ['--tests', '-j2'], required, cargo_default, []),
+            ('required', [], ['--test', 'incremental_full_scales'], required, cargo_default, []),
+            ('required-fast-0', [], ['--lib', '--no-default-features'], [], single_pkg_allowed, []),
             ('required-full-fast-8', [], ['--test', 'pr_fast_runtime', '--test', 'pr_fast_incremental',
-                                          '--lib', '--no-default-features'], [], '1', []),
+                                          '--lib', '--no-default-features'], [], single_pkg_allowed, []),
         ):
             args = ['test', '-p', 'oasis7_runtime', *extra_pkgs, *selector]
             if features:
@@ -907,25 +940,27 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 self.assertEqual(popen.call_args.args[0], [
                     'cargo', *args, '--locked', '--message-format=json-render-diagnostics'])
                 child_env = popen.call_args.kwargs['env']
-                self.assertEqual(child_env['CARGO_BUILD_JOBS'], expected_jobs)
+                actual_jobs = child_env['CARGO_BUILD_JOBS']
+                self.assertIn(actual_jobs, [jobs for jobs, _ in allowed_sched])
                 self.assertNotIn('RUSTC_WRAPPER', child_env)
                 ordinary_env = {key: value for key, value in child_env.items() if key != 'RUSTC_WRAPPER'}
                 self.assertEqual(artifacts.compiler_environment(ordinary_env),
                                  artifacts.compiler_environment(artifacts.build_environment('ordinary')))
             receipts = [json.loads(line.split('=', 1)[1]) for line in out.getvalue().splitlines()
                         if line.startswith('ordinary_runtime_libtest_memory=')]
-            if expected_jobs == '1':
-                serial_receipts = [row for row in receipts if row['compiler_scheduling'] == 'serial_candidate_runtime_libtest']
-                self.assertEqual([row['phase'] for row in serial_receipts], ['before', 'after'])
+            expected_policy = dict(allowed_sched)[actual_jobs]
+            if expected_policy != 'cargo_default':
+                limited_receipts = [row for row in receipts if row['compiler_scheduling'] == expected_policy]
+                self.assertEqual([row['phase'] for row in limited_receipts], ['before', 'after'])
                 if expected_prewarm_jobs:
                     prewarm_receipts = [row for row in receipts if row['compiler_scheduling'] == 'trusted_prewarm']
                     self.assertEqual([row['phase'] for row in prewarm_receipts],
                                      ['before', 'after'] * len(expected_prewarm_jobs))
-                self.assertEqual(serial_receipts[0]['visible_cgroup'], {'memory.events.oom_kill': 2, 'memory.peak': 12345})
-                self.assertEqual(serial_receipts[1]['exit_code'], 73)
-                self.assertIsNone(serial_receipts[1]['exclusive_compiler_starts'])
-                self.assertIsNone(serial_receipts[1]['exclusive_compiler_owners'])
-                self.assertGreaterEqual(serial_receipts[1]['elapsed_seconds'], 0)
+                self.assertEqual(limited_receipts[0]['visible_cgroup'], {'memory.events.oom_kill': 2, 'memory.peak': 12345})
+                self.assertEqual(limited_receipts[1]['exit_code'], 73)
+                self.assertIsNone(limited_receipts[1]['exclusive_compiler_starts'])
+                self.assertIsNone(limited_receipts[1]['exclusive_compiler_owners'])
+                self.assertGreaterEqual(limited_receipts[1]['elapsed_seconds'], 0)
             else:
                 self.assertEqual([row['phase'] for row in receipts], ['before', 'after'])
                 self.assertEqual(receipts[-1]['compiler_scheduling'], 'cargo_default')

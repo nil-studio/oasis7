@@ -117,6 +117,7 @@
 
 ### 3.2 当前 native lane 与目标合同的边界
 - 当前 owner source 是 `starter_oc_claims`；issuer 必须等于当前 owner，并精确绑定 claim source。组织成员关系不等于组织代表授权；现有 native lane 缺少组织 issuer resolver，返回 `organization_source_unsupported`，不能凭组织 ID 或 WASM capability 开通。
+- `TransferMaterial` 的站点来源只允许领取者从自有站点同址直取。授权对象精确绑定 `site:<site>->agent:<actor>:<kind>`，分隔符不能产生歧义。请求人、授权 Agent、有效站点所有人和目标 Agent 必须相同。权威交接判定须为 `DirectColocated`，站点有效、就绪且与该 Agent 位于同一已登记锚点。数量为正，距离为零，不指定优先级、单条或多条路线，不自动改道。仅有公开访问、代管权、同址或零距离均不足以领取。报价和执行前均复验所有权、锚点、对象、原授权来源、版本、期限和额度，按原生电力费率结算。
 - 当前额度只使用 native electricity accounting，支持 `MoveAgent`（零电力报价）、`TransferMaterial`（native tariff）、`ScheduleRecipe`（accepted native plan power）与受限的 `BuildFactory`（可信 construction power profile 的建设电力义务）。其他 action（包括尚未接入此 lane 的 module-backed action）、resource/right source 与 risk accounting 仍保持拒绝；扩大范围必须接入对应领域 authority 与原子 effect/debit/receipt，而不是仅放宽 allowlist。
 - `BuildFactory` 要求有效且绑定目标工厂的 construction power profile、按其 kind 重算并精确匹配的 canonical factory spec，以及匹配的 factory profile；仍须通过 grant 的 action/object scope、有效期与累计 electricity budget 复核和建设领域准入。已提交的 `FactoryBuildStarted` 是开工及扣账依据，不等于工厂建成。正式客户端的内置 Smelter/Assembler、已授权场地与位置、报价和原请求恢复边界见 [oasis7-play Skill](../../../skills/oasis7-play/SKILL.md)及[建厂到首批生产切片](../../world-simulator/llm/external-agent-game-api.design.md#当前实施候选建厂到首批生产)；该切片不证明冷启动、Viewer 或全部入口的完整首局。
 - Grant 的累计 key 是 grant/source/object/period，revocation、expiry、owner source 与 revision 在 cognition effect commit 和 native action admission 再校验。已有 owner-change fixture 证明旧授权失效，不证明产品要求的完整五门槛经济转让、pending revision event model 或组织责任归因已实现。

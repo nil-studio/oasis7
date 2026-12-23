@@ -103,7 +103,9 @@ export function deriveSettledLandmarkStampBits(entity) {
   if (durabilityPpm >= 0 && durabilityPpm < CRITICAL_DURABILITY_WEAR_PPM) {
     bits |= SETTLED_LANDMARK_STAMP_BITS.critical_durability_wear;
   }
-  if (record.subsurface_pocket_revealed === true && record.pocket_visibility !== "hidden") {
+  const revealedTier = String(raw(record.revealed_discovery)?.reward_tier ?? "").toLowerCase();
+  const isRevealedTier = revealedTier === "rich_ore_pocket" || revealedTier === "ancient_salvage_cache";
+  if ((record.subsurface_pocket_revealed === true || isRevealedTier) && record.pocket_visibility !== "hidden") {
     bits |= SETTLED_LANDMARK_STAMP_BITS.subsurface_pocket_revealed;
   }
   return bits;

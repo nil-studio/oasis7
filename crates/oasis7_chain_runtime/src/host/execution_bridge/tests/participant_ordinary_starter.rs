@@ -69,13 +69,17 @@ fn settled_outcome(
     panic!("ordinary starter original did not settle");
 }
 
+#[track_caller]
 fn settle(
     client: &RemoteWorldServiceClient,
     original: &SubmitIntentRequest<WorldServicePayloadV1>,
 ) -> Value {
     match settled_outcome(client, original) {
         IntentOutcome::Committed { receipt, .. } => receipt,
-        other => panic!("ordinary starter canonical rejection: {other:?}"),
+        other => panic!(
+            "ordinary starter canonical rejection for {:?}: {other:?}",
+            original.correlation.key
+        ),
     }
 }
 

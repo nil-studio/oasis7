@@ -59,7 +59,11 @@ pub mod module_source;
 
 pub mod node_contribution;
 
+pub mod economy;
+pub mod recipe_substitution;
 pub mod world_industry;
+pub use economy::*;
+pub use recipe_substitution::*;
 
 pub mod module_visual;
 

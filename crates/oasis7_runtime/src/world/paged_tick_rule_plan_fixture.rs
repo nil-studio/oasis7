@@ -49,7 +49,16 @@ const SIGNER_NODE: &str = "rule-plan-signer";
 const METERING_HASH: RuleHashV1 = [0x44; 32];
 const GENESIS_ACTIVATION: RuleHashV1 = [0x11; 32];
 
+static RULE_PLAN_HEAVY_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub(in crate::world) fn lock_rule_plan_heavy_test() -> std::sync::MutexGuard<'static, ()> {
+    RULE_PLAN_HEAVY_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 pub(in crate::world) fn with_installed_worker(test: impl FnOnce(&MemoryBudget, &File)) {
+    let _heavy_guard = lock_rule_plan_heavy_test();
     let (file, len) = binary();
     let total = len + (700 << 20);
     let memory = MemoryBudget::new(total, 0).unwrap();

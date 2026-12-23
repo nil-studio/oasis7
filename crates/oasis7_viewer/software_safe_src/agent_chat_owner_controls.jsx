@@ -4,6 +4,7 @@ import { StandingPolicyDilemmaSurface } from "./standing_policy_dilemma_surface.
 import { CanonicalAgentGoal } from "./canonical_agent_goal.jsx";
 import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
 import { HarvestUnpackHeader, OutcomeDispatchCard } from "./outcome_dispatch_surface.jsx";
+import { resolveAgentServiceRecordView } from "./agent_service_record_model.js";
 import {
   resolveHarvestUnpackView,
   resolveOutcomeDispatchView,
@@ -18,6 +19,7 @@ export function AgentChatOwnerControls(props) {
   const gp = () => props.core?.state?.snapshot?.player_gameplay;
   const harvestView = () => resolveHarvestUnpackView(gp(), props.locale);
   const dispatchView = () => resolveOutcomeDispatchView(gp(), props.locale);
+  const serviceRecordView = () => resolveAgentServiceRecordView(gp(), props.locale);
   const harvestFirst = () => shouldRenderHarvestAboveSafety(harvestView());
   const handlePostureChange = (next) => {
     setPosture(next.posture);
@@ -29,7 +31,7 @@ export function AgentChatOwnerControls(props) {
     <PreFlightIntentEchoCard core={props.core} locale={props.locale} draftText={props.draftText} liveWorldRevision={props.liveWorldRevision} posture={posture()} onPostureChange={handlePostureChange} />
     <StandingPolicyDilemmaSurface core={props.core} agentId={props.agentId} locale={props.locale} candidateGuardrails={candidateGuardrails()} />
     <Show when={!harvestFirst()}><HarvestUnpackHeader view={harvestView()} locale={props.locale} /></Show>
-    <OutcomeDispatchCard view={dispatchView()} locale={props.locale} />
+    <OutcomeDispatchCard view={dispatchView()} serviceRecord={serviceRecordView()} locale={props.locale} />
     <SafeAlternativePanel core={props.core} locale={props.locale} />
     <CanonicalAgentGoal state={props.core.state} agentId={props.agentId} locale={props.locale} />
   </>;

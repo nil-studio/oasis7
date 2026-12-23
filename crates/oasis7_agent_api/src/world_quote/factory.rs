@@ -55,7 +55,7 @@ impl NativeBuiltinFactoryQuote {
         agent: &str,
         site: &str,
         factory: &str,
-        spec: &oasis7_wasm_abi::FactoryModuleSpec,
+        spec: &crate::FactoryModuleSpec,
     ) -> Result<(), String> {
         let expected = Action::BuildFactory {
             builder_agent_id: agent.into(),

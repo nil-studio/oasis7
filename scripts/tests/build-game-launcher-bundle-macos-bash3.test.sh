@@ -50,6 +50,7 @@ for binary in \
   oasis7_client_launcher \
   oasis7_game_launcher \
   oasis7_web_launcher \
+  oasis7_service_gateway \
   oasis7_local_server \
   oasis7_chain_runtime \
   oasis7_world_repair_rebuild \

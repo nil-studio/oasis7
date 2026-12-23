@@ -8,7 +8,7 @@ usage() {
   cat <<'USAGE'
 Usage:
   ./scripts/network-rehearsal-track-gate.sh \
-    --track <public_testnet_rehearsal|staging|canary> \
+    --track <public_testnet_rehearsal> \
     --candidate-bundle <bundle.json> \
     --lanes-tsv <lanes.tsv> \
     [--out-dir <path>]
@@ -92,7 +92,11 @@ require_file "--candidate-bundle" "$candidate_bundle"
 require_file "--lanes-tsv" "$lanes_tsv"
 
 case "$track" in
-  public_testnet_rehearsal|staging|canary)
+  public_testnet_rehearsal)
+    ;;
+  staging|canary)
+    echo "error: unsupported --track: $track (staging and canary rehearsal tracks are retired; use public_testnet_rehearsal)" >&2
+    exit 2
     ;;
   *)
     echo "error: unsupported --track: $track" >&2
@@ -137,25 +141,6 @@ required_lanes = {
         "governance_live_drill",
         "short_window_longrun",
         "rollback_target_ready",
-    ],
-    "staging": [
-        "candidate_bundle_integrity",
-        "shared_access",
-        "unified_candidate_gate",
-        "mixed_topology_rehearsal",
-        "governance_live_drill",
-        "upgrade_rehearsal",
-        "rollback_rehearsal",
-        "incident_template",
-    ],
-    "canary": [
-        "candidate_bundle_integrity",
-        "promotion_record",
-        "canary_window",
-        "mixed_topology_claim_review",
-        "rollback_rehearsal",
-        "incident_review",
-        "exit_decision",
     ],
 }
 

@@ -1,13 +1,13 @@
-# `oasis7_local_server --profile=viewer` 决策模式
+# `oasis7_service_gateway` 决策模式
 
-> 本文是 `oasis7_local_server --profile=viewer` LLM 默认值与 `--no-llm` observer/debug 边界的当前专业 authority。它收敛两组 2026-02 源三件套；历史变更仅从 Git 与 GitHub task evidence 追溯。
+> 本文是 `oasis7_service_gateway` LLM 默认值与 `--no-llm` observer/debug 边界的当前专业 authority。它收敛两组 2026-02 源三件套；历史变更仅从 Git 与 GitHub task evidence 追溯。
 
 - 对应设计: `doc/p2p/viewer-live/oasis7-viewer-live-decision-mode.design.md`
 - 对应项目: GitHub Issue / GitHub Project
 
 ## 目标
 
-`oasis7_local_server --profile=viewer` 默认启用 LLM 决策；`--llm` 是等价的显式开启，`--no-llm` 明确切换到 Script 决策。该 profile 是纯 viewer/observer 服务，链节点、release 和 runtime 控制面由 `oasis7_chain_runtime`（通常经 `oasis7_game_launcher`）拥有。
+`oasis7_service_gateway` 默认启用 LLM 决策；`--llm` 是等价的显式开启，`--no-llm` 明确切换到 Script 决策。`connect` 只连接认证 World Service 并拒绝场景参数。`diagnose` 是显式离线诊断，要求 `--allow-debug-scenario`、回环 IP、无 World Service 配置或签名凭据，且禁用 Game API 读取。两者均只提供 Viewer 会话，链节点、release 和 runtime 控制面由 `oasis7_chain_runtime`（通常经 `oasis7_game_launcher`）拥有。
 
 ## 范围
 
@@ -25,7 +25,7 @@
 | 调用 | 决策模式 | 可作为的证据 | 不可推断的结论 |
 | --- | --- | --- | --- |
 | 未传 flag 或 `--llm` | LLM | 已配置且可连通 provider 的 direct viewer 观察/调试；在适用的完整 launcher/Web 流程中再按对应证据判定 gameplay | 不单凭 binary 启动宣称 launcher、release 或 gameplay 通过 |
-| `--no-llm` | Script | direct `oasis7_local_server --profile=viewer` observer/debug 诊断 | formal gameplay、launcher 成功、release readiness 或 provider 可用 |
+| `--no-llm` | Script | direct `oasis7_service_gateway` observer/debug 诊断 | formal gameplay、launcher 成功、release readiness 或 provider 可用 |
 
 <a id="vl-last-flag"></a>
 - `--llm` 与 `--no-llm` 同时出现时，线性解析以最后出现的 flag 为准。
@@ -38,7 +38,7 @@
 
 - 无 LLM 的 Script 模式保留为 observer/debug 诊断能力，不得因它可启动而扩大为正式玩法承诺。
 - CLI 参数、帮助文案、手册与实际解析必须同向；代码真值优先于早期专题中的过时 Script fallback 叙述。
-- 受影响行为改动至少覆盖 `oasis7_local_server --profile=viewer` 参数解析测试，并按 `testing-manual.md` 的实际变更路径补 Viewer/launcher/Web 验证；本轮仅做文档迁移，不产生 UI、DOM 或 browser 证据。
+- 受影响行为改动至少覆盖 `oasis7_service_gateway` 参数解析测试，并按 `testing-manual.md` 的实际变更路径补 Viewer/launcher/Web 验证；本轮仅做文档迁移，不产生 UI、DOM 或 browser 证据。
 
 ## 里程碑
 
@@ -48,7 +48,7 @@
 
 ## 追溯
 
-- 当前实现与参数测试：`crates/oasis7_chain_runtime/src/bin/oasis7_local_server/application.rs`。
+- 当前实现与参数测试：`crates/oasis7_legacy_viewer_host/src/service_gateway/application.rs`。
 - 操作与证据边界：`doc/world-simulator/viewer/viewer-manual.manual.md`、`scripts/worktree-harness.sh`。
 - P2P observer/chain 控制面边界：`doc/p2p/prd.md`。
 

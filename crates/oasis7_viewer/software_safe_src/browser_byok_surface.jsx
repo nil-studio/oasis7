@@ -2,7 +2,6 @@ import { browserGameDiagnostic } from "./browser_game_diagnostics.js";
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { BrowserModelConnectionPanel } from "./browser_model_connection_panel.jsx";
 import { createBrowserGameSession } from "./browser_game_session.js";
-import { ModelConnectionPanel } from "./model_connection_panel.jsx";
 import { createBrowserOwnerEntry, goalContentBytes } from "./browser_owner_entry.js";
 import { loadBrowserGameProtocol } from "./browser_game_protocol.js";
 import { BrowserFirstDelegation } from "./browser_first_delegation.jsx";
@@ -38,8 +37,8 @@ export function BrowserByokSurface(props) {
     if (["operation_unknown", "operation_pending", "recovery_required", "participant_binding_required", "owner_operation_pending", "owner_response_unknown", "participant_registration_pending", "participant_response_unknown", "owner_original_conflict", "participant_original_conflict"].includes(code)) return tr("原件或绑定尚未确认。请只读核对；未知结果不能重发，也不能据最新快照判断未发生。", "An original operation or binding is unconfirmed. Use read-only lookup; do not resubmit or infer non-execution from a recent snapshot.");
     if (["task_fence_changed", "game_session_changed", "executor_not_bound", "task_unavailable"].includes(code)) return tr("任务、目标或执行权限已改变。已停止；重新核对实际任务与执行身份后再确认。", "Task, goal or executor authority changed. Stopped; review the actual task and executor again before confirming.");
     if (["page_paused", "stopped", "participant_stopped"].includes(code)) return tr("本页已暂停新决策。返回后先核对原件，再明确开始；已受理世界作业仍可能推进。", "New decisions are paused. Check originals before explicitly starting again; accepted world jobs may continue.");
-    if (code === "legacy_migration_required") return tr("服务端尚未确认旧托管执行已关闭。请部署方完成迁移后再继续；旧原件结果未知仍不代表未发生。", "The server has not confirmed that legacy hosted execution is closed. Ask the deployment operator to complete migration; an unknown original result still does not mean it never happened.");
-    if (["legacy_run_active", "legacy_state_unknown"].includes(code)) return tr("先在下方核对并停止旧执行端运行；状态未知时不能开始浏览器运行。", "Review and stop the previous executor below. Browser execution cannot start while its state is unknown.");
+    if (code === "legacy_migration_required") return tr("请部署方停用旧托管执行后再继续。结果未知的原件仍有可能已执行。", "Ask the deployment operator to disable hosted execution before continuing. An unknown original result may still mean the request was applied.");
+    if (code === "legacy_state_unknown") return tr("无法确认旧托管执行已停用。请部署方核实后再开始浏览器运行。", "Hosted execution status is unknown. Ask the deployment operator to confirm it is disabled before starting a browser run.");
     if (code === "agent_busy") return tr("同一 Agent 已在另一个页面运行。本页不会自动接管。", "This Agent is running in another page. This page will not take over automatically.");
     if (String(code).includes("budget") || code === "run_time_limit") return tr("本轮预算或期限已到，不自动扩大或重置。", "This run's budget or deadline is exhausted; it is not automatically increased or reset.");
     return tr("游戏客户端操作未完成。请检查本机存储、登录、合法任务及当前部署支持；原件未知仍保持未知。", "The Game Client operation did not complete. Check browser storage, sign-in, the authorized task and deployment support; unknown originals stay unknown.");
@@ -248,6 +247,5 @@ export function BrowserByokSurface(props) {
       </Show>
     </Show>
     <Show when={error()}><p role="alert">{error()}</p></Show>
-    <ModelConnectionPanel locale={props.locale} />
   </section>;
 }

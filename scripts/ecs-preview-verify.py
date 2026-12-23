@@ -152,17 +152,17 @@ def descendants(pid):
 
 
 def verify_viewer_child(player, pid, proc=Path("/proc")):
-    viewer_hash = digest(player / "bin/oasis7_local_server")
+    viewer_hash = digest(player / "bin/oasis7_service_gateway")
     for child in descendants(pid) - {pid}:
         process = proc / str(child)
         try:
             with (process / "cmdline").open("rb") as command:
                 argv = command.read(8192).split(b"\0", 2)
-            if len(argv) == 3 and argv[1] == b"--profile=viewer" and digest(process / "exe") == viewer_hash:
+            if len(argv) == 3 and argv[1] == b"connect" and digest(process / "exe") == viewer_hash:
                 return
         except FileNotFoundError:
             continue
-    raise ValueError("running Viewer profile child bytes do not match the player release")
+    raise ValueError("running service gateway child bytes do not match the player release")
 
 
 def verify(request, config, device):

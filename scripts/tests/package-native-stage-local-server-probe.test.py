@@ -341,7 +341,7 @@ def run_deb_cases(temporary, step):
 
     alias_scripts, bundle_scripts = emitted_launcher_scripts()
 
-    def build(embedded_info, alias_overrides=None, wrapper_overrides=None, *, combined=False):
+    def build(embedded_info, alias_overrides=None, wrapper_overrides=None, *, combined=False, extra_gateway=False):
         pkg = temporary / 'deb'
         control = pkg / 'DEBIAN/control'
         control.parent.mkdir(parents=True)
@@ -350,6 +350,8 @@ def run_deb_cases(temporary, step):
                            'Maintainer: Tests <tests@example.invalid>\nDescription: Synthetic test\n')
         bundle = pkg / 'opt/oasis7'
         digest = install_fixtures(bundle)
+        if extra_gateway:
+            (bundle / 'bin/oasis7_service_gateway').write_bytes(b'unexpected gateway')
         if combined:
             (bundle / 'bin/oasis7_local_server').write_bytes(b'#!/bin/sh\nexit 0\n')
         launcher = bundle / 'bin/oasis7_game_launcher'
@@ -453,6 +455,8 @@ def run_deb_cases(temporary, step):
     }
     receipt_path.unlink()
     launcher_receipt_path.unlink()
+    build(info_text, extra_gateway=True)
+    reject('managed Linux installer contains a service gateway')
     build(info_text, combined=True)
     stage['files']['bin/oasis7_local_server']['sha256'] = hashlib.sha256(b'#!/bin/sh\nexit 0\n').hexdigest()
     reject('managed Linux installer did not reject the Viewer profile')

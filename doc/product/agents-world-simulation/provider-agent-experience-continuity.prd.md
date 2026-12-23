@@ -152,7 +152,7 @@ Trace ID: O7-REQ-d452396d-291d-41a5-a912-6d615b58c29e
 - 实现状态：部分实现
 - 实现与验证依据：历史快照[可信 Launcher 执行器选择、预算和状态](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/hosted_model_client/execution.rs#L48-L126)、[执行位置、计费/预算、停止与效果呈现](https://github.com/nil-studio/oasis7/blob/3c0a31a6e9d1e7b8633e3bcfcb11b89ebfcddbe9/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L147-L180)及[已合入 #4744](https://github.com/nil-studio/oasis7/pull/4744#issuecomment-6209860321)（tested source `d5c111b560d1a8a11dd6169121ab615c3d229028`；组件 fixture 不证明真实登录/供应商/完整游戏）仅作 `3c0a31a6` 历史受限 native Launcher 切片证据，不代表当前 `main` 活跃托管模型执行交付：`oasis7_launcher_backend` 原 `hosted_model_client` 本地执行器已随 [#10018][d1]（`ba35057e7`）退役为 `management_only`（仅保留状态读取、`Stop` 与 `Forget`），并经 [#10131][r8]（`2eb7700df`）与 [#10140][r7]（`1bb09ddba`）移除 `oasis7_model_provider` 会话执行栈及 Launcher 对该 crate 的直接依赖。
 - 核对日期与基线：2026-12-20 对齐 `main` `#10018`（`ba35057e7`）/`#10131`（`2eb7700df`）/`#10140`（`1bb09ddba`）退役终态（历史切片基线同 [`B-3c0a`][d2]，静态审读环境，未执行验收）。
-- 剩余范围：`oasis7_launcher_backend` 原 `hosted_model_client` 本地托管模型执行及 `oasis7_model_provider` 会话执行依赖已随 `#10018`/`#10131`/`#10140` 在 `main` 退役（新实例固定 `management_only`，不再声明活跃第一方 native Launcher 托管模型执行）；浏览器直连第一方执行方与其他声明执行方/平台组合、全部保留能力迁移、真实供应商与完整玩家 surface 验收仍未核清（关闭页面可能停止续期的明确边界不等于持续托管承诺）。
+- 剩余范围：`oasis7_launcher_backend` 原 `hosted_model_client` 本地托管模型执行及 `oasis7_model_provider` 会话执行依赖已随 `#10018`/`#10131`/`#10140` 在 `main` 退役（`management_only` 仅为历史过渡状态，当前实例只返回明确停用的能力响应，浏览器拒绝以过渡状态放行执行）；浏览器直连第一方执行方与其他声明执行方/平台组合、全部保留能力迁移、真实供应商与完整玩家 surface 验收仍未核清（关闭页面可能停止续期的明确边界不等于持续托管承诺）。
 
 <a id="ac-agent-parity-004"></a>
 ### AC-AGENT-PARITY-004：清楚选择、停止与重新继续
