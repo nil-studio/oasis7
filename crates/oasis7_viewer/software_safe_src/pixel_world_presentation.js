@@ -165,6 +165,12 @@ function countValue(value) {
   return Number.isFinite(numeric) && numeric >= 0 ? Math.floor(numeric) : 0;
 }
 
+function formatReadableSpanZh(cm) {
+  const meters = cm / 100;
+  if (meters >= 1000) return `${(meters / 1000).toFixed(1).replace(/\.0$/, "")} km`;
+  return `${Math.round(meters)} m`;
+}
+
 export function pixelWorldSparseScenePresentation(data = {}, locale) {
   const routeCount = countValue(data.routeCount ?? data.routes);
   const terrainCount = countValue(data.terrainCount ?? data.terrain);
@@ -181,7 +187,7 @@ export function pixelWorldSparseScenePresentation(data = {}, locale) {
       : localized(locale, `已发布地形：${terrainCount}`, `Published terrain: ${terrainCount}`),
     entities: localized(locale, `已发布实体：${agentCount} 个 Agent · ${locationCount} 个地点`, `Published entities: ${agentCount} agents · ${locationCount} locations`),
     bounds: width != null && depth != null
-      ? localized(locale, `已发布范围：${width} × ${depth} cm`, `Published bounds: ${width} × ${depth} cm`)
+      ? localized(locale, `已发布范围：${formatReadableSpanZh(width)} × ${formatReadableSpanZh(depth)}`, `Published bounds: ${width} × ${depth} cm`)
       : localized(locale, "范围未发布", "Published bounds unavailable"),
     hasSparseTopology: routeCount === 0 || terrainCount === 0,
   };

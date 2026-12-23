@@ -216,9 +216,76 @@
 .pixel-world-focus-entry button {
   min-height: 34px;
 }
-.pixel-world-focus-more-controls { display: contents; }
-.pixel-world-focus-more-controls summary { display: none; }
-.pixel-world-focus-more-controls > button { display: inline-flex; }
+@media (min-width: 641px) {
+  .pixel-world-focus-more-controls {
+    position: relative;
+    display: inline-block;
+  }
+  .pixel-world-focus-more-controls > summary {
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 34px;
+    padding: 6px 11px;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 6px;
+    background: rgba(148, 163, 184, 0.1);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  .pixel-world-focus-more-controls > summary::-webkit-details-marker {
+    display: none;
+  }
+  .pixel-world-focus-more-controls > summary::after {
+    content: "▾";
+    font-size: 11px;
+    opacity: 0.82;
+  }
+  .pixel-world-focus-more-controls[open] > summary {
+    border-color: rgba(244, 193, 93, 0.52);
+    background: rgba(244, 193, 93, 0.16);
+    color: #fff8e7;
+  }
+  .pixel-world-focus-more-controls[open] > button {
+    display: flex;
+    width: 100%;
+    justify-content: flex-start;
+    white-space: nowrap;
+  }
+  .pixel-world-focus-more-controls[open] {
+    z-index: 140;
+  }
+  .pixel-world-focus-more-controls[open] > button:first-of-type {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    min-width: 136px;
+    z-index: 141;
+    background: rgba(9, 16, 20, 0.96);
+    border-color: rgba(148, 163, 184, 0.34);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+  }
+  .pixel-world-focus-more-controls[open] > button:nth-of-type(2) {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 46px);
+    min-width: 136px;
+    z-index: 141;
+    background: rgba(9, 16, 20, 0.96);
+    border-color: rgba(148, 163, 184, 0.34);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+  }
+  body.pixel-world-focus-active .secondary-viewer-nav {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
 .pixel-world-focus-control--primary {
   border-color: rgba(141, 199, 170, 0.55);
   background: rgba(141, 199, 170, 0.18);
@@ -543,4 +610,163 @@
 }
 .pixel-world-focus-drawer:not([open]) {
   display: none;
+}
+
+.pixel-world-canvas__legend-item--location .pixel-world-canvas__legend-swatch {
+  color: #34d399;
+}
+.pixel-world-canvas__legend-item--agent .pixel-world-canvas__legend-swatch {
+  color: #60a5fa;
+}
+.pixel-world-canvas__selection-spatial {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(99, 179, 255, 0.34);
+  background: rgba(15, 29, 42, 0.72);
+  color: #bae6fd;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pixel-world-canvas__hover-readout {
+  position: absolute;
+  z-index: 28;
+  top: 54px;
+  right: 280px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(110, 231, 183, 0.44);
+  background: rgba(7, 15, 20, 0.9);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.38);
+  color: #f0fdf4;
+  font-size: 11.5px;
+  pointer-events: none;
+}
+.pixel-world-host--focus .pixel-world-canvas__hover-readout {
+  top: 146px;
+  right: 96px;
+  z-index: 122;
+}
+@media (min-width: 641px) {
+  .pixel-world-host--focus:has(.pixel-world-focus-drawer[open])[data-viewer-overlay="world-hud"] .pixel-world-canvas__selection {
+    right: 452px;
+    top: 106px;
+  }
+  .pixel-world-host--focus:has(.pixel-world-focus-drawer[open]) .pixel-world-canvas__hover-readout {
+    right: 452px;
+    top: 148px;
+  }
+}
+.pixel-world-canvas__hover-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.2);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.pixel-world-canvas__hover-spatial {
+  color: #93c5fd;
+  font-size: 11px;
+}
+.pixel-world-tactical-radar {
+  display: none;
+}
+@media (min-width: 641px) {
+  .pixel-world-tactical-radar {
+    position: absolute;
+    right: 16px;
+    bottom: 62px;
+    z-index: 25;
+    width: 210px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 9px;
+    border-radius: 10px;
+    border: 1px solid rgba(110, 231, 183, 0.3);
+    background:
+      linear-gradient(180deg, rgba(16, 36, 44, 0.92), rgba(7, 15, 20, 0.92));
+    backdrop-filter: blur(10px);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42);
+    pointer-events: auto;
+    transition: opacity 0.16s ease, visibility 0.16s ease;
+  }
+  .pixel-world-tactical-radar--collapsed {
+    width: auto;
+    min-width: 124px;
+  }
+  body:has(#viewer-gameplay-details[open]) [data-viewer-overlay="world-hud"] .pixel-world-tactical-radar,
+  body:has(#viewer-diagnostics-panel[open]) [data-viewer-overlay="world-hud"] .pixel-world-tactical-radar,
+  .pixel-world-host--focus:has(.pixel-world-focus-drawer[open]) .pixel-world-tactical-radar,
+  html[data-viewer-active-route="targets"] [data-viewer-overlay="world-hud"] .pixel-world-tactical-radar,
+  html[data-viewer-active-route="command"] [data-viewer-overlay="world-hud"] .pixel-world-tactical-radar {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+.pixel-world-tactical-radar__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pixel-world-tactical-radar__title {
+  color: #a7f3d0;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.pixel-world-tactical-radar__toggle {
+  appearance: none;
+  min-height: 20px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pixel-world-tactical-radar__toggle:hover,
+.pixel-world-tactical-radar__toggle:focus-visible {
+  border-color: rgba(110, 231, 183, 0.55);
+  color: #ecfdf5;
+}
+.pixel-world-radar-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+.pixel-world-radar-svg__node {
+  cursor: pointer;
+}
+.pixel-world-tactical-radar__meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 6px;
+  color: #94a3b8;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.pixel-world-focus-minimap__radar-wrap {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  width: 176px;
+  z-index: 2;
+  opacity: 0.92;
+  pointer-events: auto;
 }

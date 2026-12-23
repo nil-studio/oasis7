@@ -69,16 +69,8 @@ export function fieldValue(value, snakeName, camelName, fallback = undefined) {
   return fallback;
 }
 const AUTHORITATIVE_LINK_KINDS = new Set([
-  "agent_assignment",
-  "route",
-  "logistics",
-  "logistics_route",
-  "supply_route",
-  "delivery_route",
-  "resource_flow",
-  "resource_transfer",
-  "material_transfer",
-  "material_transit",
+  "agent_assignment", "route", "logistics", "logistics_route", "supply_route",
+  "delivery_route", "resource_flow", "resource_transfer", "material_transfer", "material_transit",
 ]);
 function hasCurrentRuntimeLinkAuthority(link) {
   const kind = String(fieldValue(link, "kind", "kind", "")).trim();
@@ -90,11 +82,10 @@ function hasCurrentRuntimeLinkAuthority(link) {
 function explicitLinkEndpointIds(link) {
   if (!link || typeof link !== "object") return { agent: [], location: [] };
   const endpoint = (names) => names.map((name) => fieldValue(link, name, name.replace(/_([a-z])/g, (_, character) => character.toUpperCase()), null)).filter((value) => value != null && String(value).trim()).map((value) => String(value).trim());
-  const explicit = {
+  return {
     agent: endpoint(["agent_id", "source_agent_id", "target_agent_id", "from_agent_id", "to_agent_id"]),
     location: endpoint(["location_id", "source_location_id", "target_location_id", "from_location_id", "to_location_id"]),
   };
-  return explicit;
 }
 function hasCurrentRuntimeRelation(agent, expectedKind) {
   const envelope = [agent?.relation, agent?.assignment].find((candidate) => candidate && typeof candidate === "object");
@@ -107,19 +98,13 @@ function linkReferencesSelection(link, selection, agents) {
   if (!selection?.id || !selection?.kind) return false;
   if (!hasCurrentRuntimeLinkAuthority(link)) return false;
   const endpointIds = explicitLinkEndpointIds(link);
-  if ((selection.kind === "agent" ? endpointIds.agent : endpointIds.location).includes(String(selection.id))) {
-    return true;
-  }
+  if ((selection.kind === "agent" ? endpointIds.agent : endpointIds.location).includes(String(selection.id))) return true;
   const linkKind = fieldValue(link, "kind", "kind", null);
   return agents.some((agent) => {
     const agentId = String(agent?.id || "").trim();
     const locationId = String(fieldValue(agent, "location_id", "locationId", "")).trim();
-    if (!agentId || !locationId || !hasCurrentRuntimeRelation(agent, linkKind)) {
-      return false;
-    }
-    if (link.id !== `link:${agentId}:${locationId}`) {
-      return false;
-    }
+    if (!agentId || !locationId || !hasCurrentRuntimeRelation(agent, linkKind)) return false;
+    if (link.id !== `link:${agentId}:${locationId}`) return false;
     return selection.kind === "agent" ? selection.id === agentId : selection.id === locationId;
   });
 }
@@ -185,6 +170,8 @@ export function PixelWorldHostVisualLayer(props) {
 export function PixelWorldCanvasLegend(props) {
   return <div class="pixel-world-canvas__legend" data-pixel-world-legend="true" aria-label={tr(props.locale(), "世界图例", "World legend")}>
     <div class="pixel-world-canvas__legend-title">{tr(props.locale(), "图例", "Legend")}</div>
+    <div class="pixel-world-canvas__legend-item pixel-world-canvas__legend-item--location"><span class="pixel-world-canvas__legend-swatch pixel-world-canvas__legend-swatch--location" aria-hidden="true">▣</span><span>{tr(props.locale(), "地点微仓", "Location")}</span></div>
+    <div class="pixel-world-canvas__legend-item pixel-world-canvas__legend-item--agent"><span class="pixel-world-canvas__legend-swatch pixel-world-canvas__legend-swatch--agent" aria-hidden="true">●</span><span>{tr(props.locale(), "行动体", "Agent")}</span></div>
     <div class="pixel-world-canvas__legend-item pixel-world-canvas__legend-item--route"><span class="pixel-world-canvas__legend-swatch" aria-hidden="true" /><span>{tr(props.locale(), "路线", "Route")}</span></div>
     <div class="pixel-world-canvas__legend-item pixel-world-canvas__legend-item--goal"><span class="pixel-world-canvas__legend-swatch" aria-hidden="true">◆</span><span>{tr(props.locale(), "目标", "Goal")}</span></div>
     <div class="pixel-world-canvas__legend-item pixel-world-canvas__legend-item--blocker"><span class="pixel-world-canvas__legend-swatch" aria-hidden="true">!</span><span>{tr(props.locale(), "阻塞", "Blocker")}</span></div>
