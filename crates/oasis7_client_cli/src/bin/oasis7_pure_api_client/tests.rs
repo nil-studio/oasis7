@@ -656,6 +656,27 @@ fn cliffhanger_and_relief_echo_parity_preserves_window_and_strips_forbidden_keys
             assert!(!echo_text.contains(key), "forbidden key leaked: {key}");
         }
     }
+    let cf_gp = oasis7_pure_api_client_support::enrich_player_gameplay_capability_summary(json!({
+        "available_actions": [],
+        "latest_outcome_dispatch": {
+            "receipt_id": "recipe_receipt:9",
+            "policy_credit": {"preserved_electricity_units": 10},
+            "posture_tradeoff": {"tradeoff_kind": "electricity_drawdown_near_floor"}
+        },
+        "async_relief_echoes": [{"settlement_id": "r-2", "relief_kind": "micro_depot_resupply_served", "crisis_context_tag": "dust_storm", "cumulative_unique_assisted_count": 1, "issues_ledger_reward": false}]
+    }));
+    assert_eq!(
+        cf_gp["latest_outcome_dispatch"]["policy_credit"]["preserved_electricity_units"],
+        10
+    );
+    assert_eq!(
+        cf_gp["latest_outcome_dispatch"]["posture_tradeoff"]["tradeoff_kind"],
+        "electricity_drawdown_near_floor"
+    );
+    assert_eq!(
+        cf_gp["async_relief_echoes"][0]["relief_kind"],
+        "micro_depot_resupply_served"
+    );
 }
 
 #[test]

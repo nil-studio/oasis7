@@ -312,6 +312,7 @@ impl ViewerRuntimeLiveServer {
             .collect();
         let (latest_outcome_dispatch, harvest_unpack_header) = if own {
             build_outcome_dispatch_and_harvest(
+                runtime_state,
                 agent_id.unwrap_or(""),
                 latest_rev,
                 harvest_ack_seq,
@@ -355,6 +356,7 @@ impl ViewerRuntimeLiveServer {
 
 #[allow(clippy::too_many_arguments)]
 fn build_outcome_dispatch_and_harvest(
+    runtime_state: &WorldState,
     agent_id: &str,
     evaluated_at_world_revision: u64,
     last_acknowledged_seq: Option<u64>,
@@ -376,6 +378,17 @@ fn build_outcome_dispatch_and_harvest(
     let escalated = standing_policy_events
         .iter()
         .any(|ev| matches!(ev, SpEv::StandingPolicyEscalated { .. }));
+    let ctx = super::flywheel_counterfactual_context::build_counterfactual_outcome_context(
+        runtime_state,
+        agent_id,
+        electricity_after,
+        standing_policies,
+        active_guardrails,
+        DEFAULT_PREFLIGHT_GUARDRAILS,
+        escalated,
+        retained_domain_events,
+        subsurface.any_output_buffer_held,
+    );
     let mut all_totals: BTreeMap<String, i64> = BTreeMap::new();
     let mut all_refs = Vec::new();
     let mut post_totals: BTreeMap<String, i64> = BTreeMap::new();
@@ -437,22 +450,22 @@ fn build_outcome_dispatch_and_harvest(
             net_outcome_stacks: &stacks,
             electricity_net_delta: 0,
             settled_receipt_refs: &refs,
-            risk_posture: RiskPosturePresetV1::Balanced,
+            risk_posture: ctx.risk_posture,
             active_guardrails,
             subsurface_pocket_revealed: subsurface.any_revealed,
-            crisis_window_weathered: false,
+            crisis_window_weathered: ctx.crisis_window_weathered,
             beacon_relief_fulfilled: relief_beacon_ack_count > 0,
             guardrail_halted_before_collapse: escalated,
-            output_container_full: false,
-            output_buffer_held: subsurface.any_output_buffer_held,
-            durability_ppm_after: active_guardrails.min_durability_ppm,
-            durability_loss_ppm_actual: 0,
+            output_container_full: ctx.output_container_full,
+            output_buffer_held: ctx.output_buffer_held,
+            durability_ppm_after: ctx.durability_ppm_after,
+            durability_loss_ppm_actual: ctx.durability_loss_ppm_actual,
             electricity_after,
-            electricity_transfer_or_build_threshold: None,
+            electricity_transfer_or_build_threshold: ctx.electricity_transfer_or_build_threshold,
             transit_loss_units_actual: 0,
-            output_container_used_units: None,
-            output_container_capacity_units: None,
-            unguarded_baseline: None,
+            output_container_used_units: ctx.output_container_used_units,
+            output_container_capacity_units: ctx.output_container_capacity_units,
+            unguarded_baseline: ctx.unguarded_baseline,
         })
     };
     let latest_dispatch =

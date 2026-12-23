@@ -138,4 +138,33 @@ describe("PreFlightIntentEchoCard", () => {
       { awaitAck: true },
     );
   });
+
+  it("forwards candidateGuardrails when renewing an expired grant and resuming a policy", async () => {
+    const sendAgencyControl = vi.fn().mockResolvedValue({ ok: true, response: { data: { authorization: { grant: { revision: 2 } } } } });
+    const gp = {
+      standing_policies: [{ policy_id: "pol-exp", revision: 3, bound_grant_id: "g-exp", status: { status: "paused_by_owner" }, target_scope: { object_id: "site-1", allowed_action_kinds: ["ScheduleRecipe"] }, guardrails: { electricity_floor: 10, max_batch_per_job: 4, max_transit_loss_bps: 500, min_durability_ppm: 200000 } }],
+      delegation_authorizations: [{ remaining_units: 0, grant: { grant_id: "g-exp", object_id: "site-1", action_kinds: ["ScheduleRecipe"], revision: 1, valid_from_tick: 0, valid_until_tick: 5, limit_units: 10, revoked: false } }],
+      preflight_intent_echo: makeEcho("balanced", 4, 15, 10),
+      preflight_intent_echo_presets: {
+        halt_on_risk: makeEcho("halt_on_risk", 2, 30, 10),
+        balanced: makeEcho("balanced", 4, 15, 10),
+        sprint_to_cap: makeEcho("sprint_to_cap", 16, 5, 10),
+      },
+    };
+    const core = { state: { logicalTime: 20, snapshot: { player_gameplay: gp }, chatDraft: { message: "" } }, sendAgencyControl };
+    const { container } = render(() => <AgentChatOwnerControls core={core} agentId="agent-1" locale="en" draftText="" />);
+    await fireEvent.click(container.querySelector("[data-preflight-posture-pill='sprint_to_cap']"));
+    await fireEvent.click(container.querySelector("[data-resume-standing-policy='pol-exp']"));
+    await Promise.resolve();
+    expect(sendAgencyControl).toHaveBeenCalledWith(
+      "agent-1",
+      expect.objectContaining({
+        operation: "resume_standing_policy",
+        policy_id: "pol-exp",
+        updated_guardrails: expect.objectContaining({ max_batch_per_job: 16, electricity_floor: 5 }),
+      }),
+      null,
+      { awaitAck: true },
+    );
+  });
 });
