@@ -1,12 +1,6 @@
 {
   "fast_scope_version": 1,
-  "ordinary_host_docker_targets": [
-    {
-      "package": "oasis7_chain_runtime",
-      "target_kind": "test",
-      "target_name": "iws_legacy_workload"
-    }
-  ],
+  "ordinary_host_docker_targets": [],
   "postgres_test_contract": {
     "version": 1,
     "group": "distfs",
