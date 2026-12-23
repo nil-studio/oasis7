@@ -89,23 +89,24 @@ fn healthy_endpoint_bootstrap_streams_beyond_one_page_and_rejects_forks_or_missi
     }
     let mut oversized = pages[0].clone();
     oversized.steps.extend(pages[1].steps.clone());
-    assert!(
-        HealthyEndpointLineagePageV1::decode(&serde_cbor::to_vec(&oversized).unwrap()).is_err()
+    assert_durable_bootstrap_err(
+        &HealthyEndpointLineagePageV1::decode(&serde_cbor::to_vec(&oversized).unwrap()),
+        "HealthyEndpointLineagePageV1::decode(&serde_cbor::to_vec(&oversized)....",
     );
-    assert!(
-        verify_healthy_endpoint_bootstrap(&old, &initial_proof, &evidence, [Ok(pages[0].clone())])
-            .is_err()
+    assert_durable_bootstrap_err(
+        &verify_healthy_endpoint_bootstrap(&old, &initial_proof, &evidence, [Ok(pages[0].clone())]),
+        "verify_healthy_endpoint_bootstrap(&old, &initial_proof, &evidence, [O...",
     );
     let mut wrong = pages.clone();
     wrong[1].from.record_id = h(199);
-    assert!(
-        verify_healthy_endpoint_bootstrap(
+    assert_durable_bootstrap_err(
+        &verify_healthy_endpoint_bootstrap(
             &old,
             &initial_proof,
             &evidence,
-            wrong.into_iter().map(Ok)
-        )
-        .is_err()
+            wrong.into_iter().map(Ok),
+        ),
+        "verify_healthy_endpoint_bootstrap( &old, &initial_proof, &evidence, w...",
     );
     let mut wrong = pages.clone();
     let HealthyEndpointLineageStepV1::Commit(last) = &mut wrong[1].steps[0] else {
@@ -122,14 +123,14 @@ fn healthy_endpoint_bootstrap_streams_beyond_one_page_and_rejects_forks_or_missi
         5,
         6,
     );
-    assert!(
-        verify_healthy_endpoint_bootstrap(
+    assert_durable_bootstrap_err(
+        &verify_healthy_endpoint_bootstrap(
             &old,
             &initial_proof,
             &evidence,
-            wrong.into_iter().map(Ok)
-        )
-        .is_err()
+            wrong.into_iter().map(Ok),
+        ),
+        "verify_healthy_endpoint_bootstrap( &old, &initial_proof, &evidence, w...",
     );
     let activation = verify_durable_set_activation(
         &transition,
@@ -150,10 +151,9 @@ fn healthy_endpoint_bootstrap_streams_beyond_one_page_and_rejects_forks_or_missi
         normal_durable_set_transition_signing_bytes(&wrong.body).unwrap(),
         4,
     );
-    assert!(
-        activation
-            .verify_evidence(&wrong, [&seals[0], &seals[1]], [&installs[0], &installs[1]])
-            .is_err()
+    assert_durable_bootstrap_err(
+        &activation.verify_evidence(&wrong, [&seals[0], &seals[1]], [&installs[0], &installs[1]]),
+        "activation .verify_evidence(&wrong, [&seals[0], &seals[1]], [&install...",
     );
 }
 
@@ -178,4 +178,20 @@ fn unique_frozen(
         6,
     );
     frozen
+}
+
+fn assert_durable_bootstrap_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

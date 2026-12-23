@@ -10,11 +10,14 @@ fn embedded_business_node_cache_rejects_corrupt_bytes() {
     let digest = blake3::hash(bytes).to_hex().to_string();
     cache.insert_write(&digest, bytes).unwrap();
     assert_eq!(cache.read_node(&digest).unwrap(), Some(bytes.to_vec()));
-    assert!(cache.insert_write(&"ab".repeat(32), b"bad bytes").is_err());
+    assert_native_history_err(
+        &cache.insert_write(&"ab".repeat(32), b"bad bytes"),
+        "cache.insert_write(&\"ab\".repeat(32), b\"bad bytes\")",
+    );
     cache
         .nodes
         .insert(digest.clone(), b"tampered bytes".to_vec());
-    assert!(cache.read_node(&digest).is_err());
+    assert_native_history_err(&cache.read_node(&digest), "cache.read_node(&digest)");
 }
 
 fn put<T: serde::Serialize>(objects: &mut BTreeMap<String, Vec<u8>>, value: &T) -> String {
@@ -82,26 +85,27 @@ fn historical_skip_path_is_bounded_exact_and_rejects_fork_missing_and_corrupt_no
     let found = descend(&body, 33, Some(&nodes[32].1.head.record_id), &mut load).unwrap();
     assert_eq!(found.head, nodes[32].1.head);
     assert!(reads.get() <= 11);
-    assert!(descend(&body, 33, Some(&"ff".repeat(32)), &mut load).is_err());
+    assert_native_history_err(
+        &descend(&body, 33, Some(&"ff".repeat(32)), &mut load),
+        "descend(&body, 33, Some(&\"ff\".repeat(32)), &mut load)",
+    );
     assert_eq!(
         descend(&body, 33, None, &mut load).unwrap().head,
         nodes[32].1.head
     );
     objects.remove(&nodes[32].0);
-    assert!(
-        descend(&body, 33, None, &mut |id| objects
-            .get(id)
-            .cloned()
-            .ok_or_else(|| invalid("missing")))
-        .is_err()
+    assert_native_history_err(
+        &descend(&body, 33, None, &mut |id| {
+            objects.get(id).cloned().ok_or_else(|| invalid("missing"))
+        }),
+        "descend(&body, 33, None, &mut |id| objects .get(id) .cloned() .ok_or_...",
     );
     objects.insert(nodes[32].0.clone(), b"corrupted node".to_vec());
-    assert!(
-        descend(&body, 33, None, &mut |id| objects
-            .get(id)
-            .cloned()
-            .ok_or_else(|| invalid("missing")))
-        .is_err()
+    assert_native_history_err(
+        &descend(&body, 33, None, &mut |id| {
+            objects.get(id).cloned().ok_or_else(|| invalid("missing"))
+        }),
+        "descend(&body, 33, None, &mut |id| objects .get(id) .cloned() .ok_or_...",
     );
 }
 
@@ -134,5 +138,21 @@ fn historical_business_tree_verification_preserves_load_error_provenance() {
             reader.preserve_source(invalid("pure proof failure")),
             invalid("pure proof failure")
         );
+    }
+}
+
+fn assert_native_history_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

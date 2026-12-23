@@ -45,19 +45,19 @@ fn historical_cut_is_exact_native_parent_and_old_position_leaf_is_immutable() {
     };
     let (endpoint, _) = coordinator.endpoints_mut();
     let missing = make(vec![], endpoint);
-    assert!(endpoint.prepare(missing).is_err());
+    assert_business_history_err(&endpoint.prepare(missing), "endpoint.prepare(missing)");
     let mut altered = canonical_cut.clone();
     altered.canonical_value.push(0);
     let invalid = make(vec![altered], endpoint);
-    assert!(endpoint.prepare(invalid).is_err());
+    assert_business_history_err(&endpoint.prepare(invalid), "endpoint.prepare(invalid)");
     let mut shadow = decoded.clone();
     shadow.parent_qualified.primary_complete.signature_hex = "00".repeat(64);
     let invalid = make(vec![shadow.leaf().unwrap()], endpoint);
-    assert!(endpoint.prepare(invalid).is_err());
+    assert_business_history_err(&endpoint.prepare(invalid), "endpoint.prepare(invalid)");
     let mut second = canonical_cut.clone();
     second.key_digest = h(208);
     let invalid = make(vec![canonical_cut.clone(), second], endpoint);
-    assert!(endpoint.prepare(invalid).is_err());
+    assert_business_history_err(&endpoint.prepare(invalid), "endpoint.prepare(invalid)");
     let valid = make(vec![canonical_cut.clone()], endpoint);
     let result_hash = &valid.material.roots[&ArtifactRole::Result];
     let committed_envelope = FormalBusinessResultEnvelopeV1::decode(
@@ -83,8 +83,24 @@ fn historical_cut_is_exact_native_parent_and_old_position_leaf_is_immutable() {
         changed,
     ];
     updates.sort_by(|a, b| a.key_digest.cmp(&b.key_digest));
-    assert!(
-        BusinessIndexDeltaV1::build(committed_envelope.delta.new, updates, &endpoint.store)
-            .is_err()
+    assert_business_history_err(
+        &BusinessIndexDeltaV1::build(committed_envelope.delta.new, updates, &endpoint.store),
+        "BusinessIndexDeltaV1::build(committed_envelope.delta.new, updates, &e...",
     );
+}
+
+fn assert_business_history_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
