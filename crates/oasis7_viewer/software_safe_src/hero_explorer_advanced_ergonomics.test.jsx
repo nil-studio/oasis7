@@ -9,7 +9,8 @@ import {
   installViewerRouteController,
   jumpToWorldSummarySection,
 } from "./viewer_navigation.jsx";
-import { PanelSection, FeedbackCard } from "./viewer_ui_cards.jsx";
+import { CalloutCard, InlineHelpTip, PanelSection, FeedbackCard } from "./viewer_ui_cards.jsx";
+import { WorldStageHero } from "./viewer_world_stage_hero.jsx";
 
 describe("Round 8 World Summary, Spatial Explorer & Advanced Prompt ergonomics", () => {
   afterEach(() => {
@@ -209,5 +210,43 @@ describe("Round 8 World Summary, Spatial Explorer & Advanced Prompt ergonomics",
     expect(view.queryByTestId("prompt-dirty-banner")).not.toBeInTheDocument();
     expect(core.state.chatDraft.dirty).toBe(true);
     expect(core.state.chatDraft.message).toBe("待发送聊天消息");
+  });
+
+  it("binds WorldStageHero progressbar aria-valuenow and fill width to numeric progressPercent including 0%", () => {
+    const [rev, setRev] = createSignal(0);
+    core.state.uiLocale = "zh";
+    core.state.selectedKind = "agent";
+    core.state.selectedId = "agent-0";
+    core.state.selectedObject = { id: "agent-0", name: "中继巡检员 0 号" };
+    core.state.snapshot = {
+      model: { agents: { "agent-0": { id: "agent-0", name: "中继巡检员 0 号" } }, locations: {} },
+      player_gameplay: { goal_title: "恢复供电", stage_status: "in_progress", progress_percent: 45 },
+    };
+
+    const view = render(() => (
+      <WorldStageHero
+        observeViewerStateRevision={() => rev()}
+        CalloutCard={CalloutCard}
+        EmptyEntityRecoveryCard={() => null}
+        InlineHelpTip={InlineHelpTip}
+        ViewerEntryMenu={() => null}
+        connectionStatusLabel={() => "在线"}
+        gameplayProgressLabel={(pct) => `进度 ${pct}%`}
+        renderGameplayAction={() => {}}
+      />
+    ));
+
+    const bar = view.getByRole("progressbar", { name: "阶段进度" });
+    expect(bar).toHaveAttribute("aria-valuenow", "45");
+    expect(bar.querySelector(".gameplay-progress-meter__fill").style.width).toBe("45%");
+    expect(view.container.querySelector(".stage-hero__selection")).toHaveTextContent("中继巡检员 0 号 · 行动体");
+
+    core.state.snapshot = {
+      ...core.state.snapshot,
+      player_gameplay: { goal_title: "恢复供电", stage_status: "in_progress", progress_percent: 0 },
+    };
+    setRev((n) => n + 1);
+    expect(bar).toHaveAttribute("aria-valuenow", "0");
+    expect(bar.querySelector(".gameplay-progress-meter__fill").style.width).toBe("0%");
   });
 });

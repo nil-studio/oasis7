@@ -204,18 +204,16 @@ export function WorldStageHero(props) {
           </div>
           <div class="hero-focus-card__detail">{gameplayProgressLabel(gameplaySummary()?.progressPercent, locale())}</div>
           <Show when={progressPercent() !== null}>
-            {(pct) => (
-              <div
-                class="gameplay-progress-meter"
-                role="progressbar"
-                aria-label={tr(locale(), "阶段进度", "Stage progress")}
-                aria-valuemin="0"
-                aria-valuemax="100"
-                aria-valuenow={pct()}
-              >
-                <div class="gameplay-progress-meter__fill" style={{ width: `${pct()}%` }} />
-              </div>
-            )}
+            <div
+              class="gameplay-progress-meter"
+              role="progressbar"
+              aria-label={tr(locale(), "阶段进度", "Stage progress")}
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow={progressPercent()}
+            >
+              <div class="gameplay-progress-meter__fill" style={{ width: `${progressPercent()}%` }} />
+            </div>
           </Show>
         </div>
         <div class="hero-focus-card">
