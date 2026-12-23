@@ -11,6 +11,8 @@
 // { runtime, capabilities, discovery } only. Supply ONE independently pinned
 // deployment for both. A rollback closes local enrollment in that deployment,
 // retaining the original players, service keys, issuer generation and world.
+// Only metadata belongs here. Do not paste a private proposal or receipt.
+// New goal publication is optional on rollback. Original lookup is required.
 // A passing metadata check does NOT grant admission or prove live gameplay.
 import { pathToFileURL } from "node:url";
 import { parseViewerRuntimeConfig } from "../software_safe_src/viewer_runtime_config_policy.js";
@@ -25,11 +27,28 @@ const code = (stage, failures) => ({
   stage, metadata_match: !failures.length, failures, first_owner_verified: false, live_admission_verified: false,
 });
 
+// Reject private proposal or receipt fields even inside otherwise public
+// envelopes. Never include a rejected key, path or value in the report.
+function hasGoalMaterial(input) {
+  const pending = [input], seen = new Set();
+  while (pending.length) {
+    const item = pending.pop();
+    if (!item || typeof item !== "object" || seen.has(item)) continue;
+    seen.add(item);
+    for (const [name, value] of Object.entries(item)) {
+      if (["goal_text", "goal_digest", "reference_salt", "goalPrepareRaw", "goalReceiptRaw"].includes(name)) return true;
+      if (value && typeof value === "object") pending.push(value);
+    }
+  }
+  return false;
+}
+
 export function checkCandidate(stage, capture) {
   if (stage !== "candidate" && stage !== "rollback") return code("invalid", ["stage"]);
   const checks = [];
   const require = (id, condition) => { if (!condition) checks.push(id); };
   try {
+    if (hasGoalMaterial(capture)) return code(stage, ["public_input_only"]);
     const { expected: pins, capabilities: caps, discovery: info, runtime } = capture;
     const origin = new URL(pins.origin);
     require("origin", origin.protocol === "https:" && origin.origin === pins.origin);
@@ -78,6 +97,7 @@ export function checkCandidate(stage, capture) {
     if (open) {
       // A new task alone does not establish the rest of the first session.
       require("formal_task_create", phases?.formal_task_create === true);
+      require("formal_goal_publish", phases?.formal_goal_publish === true);
       require("complete_cold_entry", phases?.complete_cold_entry === true);
       require("first_participant", phases?.participant_registration === true
         && info?.participant_policy?.available === true && policy?.enabled === true);
@@ -94,6 +114,9 @@ export function checkPair(input) {
   const failures = [];
   const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
   if (!object(input) || !object(input.expected)) return code("pair", ["expected"]);
+  if (Object.keys(input).some(k => !["expected", "candidate", "rollback"].includes(k))) {
+    return code("pair", ["capture"]);
+  }
   for (const stage of ["candidate", "rollback"]) {
     const capture = input[stage];
     if (!object(capture) || Object.keys(capture).some(k => !["runtime", "discovery", "capabilities"].includes(k))) {
