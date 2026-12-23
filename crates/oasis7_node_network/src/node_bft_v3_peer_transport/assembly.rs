@@ -236,11 +236,19 @@ impl Inbox {
         }
         let next = f.offset + bytes.len();
         if p.bytes.len() == p.total {
+            let total = p.total;
             if message_digest(&f.context, &p.bytes) != f.digest {
+                self.evict_partial(&key);
                 return Err("public assembled digest mismatch".into());
             }
-            let message = decode_bft_public_peer_message_v3(&p.bytes, context)?;
-            if self.complete.len() >= 128 || p.total > MEMORY.saturating_sub(self.complete_bytes) {
+            let message = match decode_bft_public_peer_message_v3(&p.bytes, context) {
+                Ok(message) => message,
+                Err(error) => {
+                    self.evict_partial(&key);
+                    return Err(error);
+                }
+            };
+            if self.complete.len() >= 128 || total > MEMORY.saturating_sub(self.complete_bytes) {
                 return Err("public inbox capacity".into());
             }
             let p = self.partial.remove(&key).ok_or("public assembly missing")?;
@@ -276,6 +284,15 @@ impl Inbox {
         for p in self.partial.values_mut() {
             p.deadline = Instant::now() - Duration::from_secs(1);
         }
+    }
+    fn evict_partial(&mut self, key: &(PeerId, String)) {
+        if let Some(removed) = self.partial.remove(key) {
+            self.partial_bytes -= removed.total;
+        }
+    }
+    #[cfg(test)]
+    pub fn partial_usage_for_test(&self) -> (usize, usize) {
+        (self.partial.len(), self.partial_bytes)
     }
     #[cfg(test)]
     pub fn deadlines_for_test(&self) -> Vec<Instant> {
