@@ -6,7 +6,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(super) const HOSTED_PLAYER_SESSION_ISSUE_ROUTE: &str = "/api/public/player-session/issue";
 pub(super) const HOSTED_PLAYER_SESSION_RELEASE_ROUTE: &str = "/api/public/player-session/release";
 pub(super) const HOSTED_PLAYER_SESSION_ADMISSION_ROUTE: &str =
     "/api/public/player-session/admission";

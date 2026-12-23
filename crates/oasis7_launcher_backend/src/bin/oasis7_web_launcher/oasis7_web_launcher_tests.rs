@@ -76,8 +76,6 @@ fn parse_options_accepts_overrides() {
         "/tmp/oasis7_game_launcher",
         "--chain-runtime-bin",
         "/tmp/oasis7_chain_runtime",
-        "--console-static-dir",
-        "/tmp/web-launcher-dist",
         "--chain-world-id",
         "world-explicit",
         "--live-bind",
@@ -791,3 +789,9 @@ fn make_temp_dir(label: &str) -> PathBuf {
 
 #[path = "oasis7_web_launcher_gui_and_status_tests.rs"]
 mod gui_and_status_tests;
+
+#[test]
+fn parse_options_rejects_retired_console_static_dir_flag() {
+    let err = parse_options(["--console-static-dir", "/tmp/web-launcher-dist"]).unwrap_err();
+    assert!(err.contains("--console-static-dir"), "{err}");
+}

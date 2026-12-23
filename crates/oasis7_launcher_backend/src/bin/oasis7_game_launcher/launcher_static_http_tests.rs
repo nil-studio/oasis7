@@ -65,6 +65,17 @@ fn resolve_static_asset_path_returns_none_for_missing_static_asset() {
     let resolved = resolve_static_asset_path(temp_dir.as_path(), "/assets/missing.js")
         .expect("resolve should succeed");
     assert!(resolved.is_none());
+    for api_path in [
+        "/api/public/director/capability",
+        "/api/public/player-session/issue",
+    ] {
+        let resolved = resolve_static_asset_path(temp_dir.as_path(), api_path)
+            .expect("resolve should succeed");
+        assert!(
+            resolved.is_none(),
+            "API path {api_path} must not fall back to SPA index.html"
+        );
+    }
     let _ = fs::remove_dir_all(temp_dir);
 }
 
@@ -177,8 +188,8 @@ fn hosted_public_unauthenticated_get_cannot_issue_player_session() {
     stop_static_http_server(&mut server);
 
     assert!(
-        String::from_utf8_lossy(&response).starts_with("HTTP/1.1 401 Unauthorized"),
-        "public unauthenticated GET issue route must not allocate a session"
+        String::from_utf8_lossy(&response).starts_with("HTTP/1.1 404 Not Found"),
+        "retired public GET issue route must return standard 404 and not allocate a session"
     );
     let _ = fs::remove_dir_all(temp_dir);
 }
@@ -330,8 +341,8 @@ fn hosted_test_login_requires_opt_in_and_returns_server_issued_grant() {
 }
 
 #[test]
-fn director_capability_endpoint_reports_explicit_unavailable_state() {
-    let temp_dir = make_temp_dir("director_capability_unavailable");
+fn retired_director_capability_route_returns_standard_404() {
+    let temp_dir = make_temp_dir("director_capability_retired");
     fs::write(temp_dir.join("index.html"), b"ok").expect("write index");
     let probe = TcpListener::bind(("127.0.0.1", 0)).expect("bind port probe");
     let port = probe.local_addr().expect("probe addr").port();
@@ -365,12 +376,10 @@ fn director_capability_endpoint_reports_explicit_unavailable_state() {
     stop_static_http_server(&mut server);
 
     let body = String::from_utf8_lossy(&response);
-    assert!(body.starts_with("HTTP/1.1 200 OK"), "{body}");
-    assert!(body.contains("director_capability_unavailable"), "{body}");
-    assert!(body.contains("\"availability\":\"unavailable\""), "{body}");
+    assert!(body.starts_with("HTTP/1.1 404 Not Found"), "{body}");
     assert!(
         !body.contains("\"grant\":"),
-        "unavailable endpoint must not issue a grant: {body}"
+        "retired route must not issue a grant: {body}"
     );
     let _ = fs::remove_dir_all(temp_dir);
 }

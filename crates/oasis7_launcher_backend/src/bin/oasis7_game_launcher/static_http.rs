@@ -1,10 +1,9 @@
-use super::director_capability::{DIRECTOR_CAPABILITY_ROUTE, director_capability_unavailable};
 use super::hosted_account_routes::HOSTED_ACCOUNT_TEST_LOGIN_ROUTE;
 use super::hosted_player_session::{
-    HOSTED_PLAYER_SESSION_ADMISSION_ROUTE, HOSTED_PLAYER_SESSION_ISSUE_ROUTE,
-    HOSTED_PLAYER_SESSION_REFRESH_ROUTE, HOSTED_PLAYER_SESSION_RELEASE_ROUTE,
-    HostedPlayerSessionAdmissionResponse, HostedPlayerSessionIssueResponse,
-    HostedPlayerSessionIssuer, HostedPlayerSessionReleaseResponse,
+    HOSTED_PLAYER_SESSION_ADMISSION_ROUTE, HOSTED_PLAYER_SESSION_REFRESH_ROUTE,
+    HOSTED_PLAYER_SESSION_RELEASE_ROUTE, HostedPlayerSessionAdmissionResponse,
+    HostedPlayerSessionIssueResponse, HostedPlayerSessionIssuer,
+    HostedPlayerSessionReleaseResponse,
 };
 use super::hosted_strong_auth::{
     HOSTED_PROMPT_CONTROL_STRONG_AUTH_GRANT_ROUTE, HOSTED_STRONG_AUTH_GRANT_ROUTE,
@@ -227,26 +226,18 @@ pub(super) fn handle_http_connection(
     }
     let is_admission_route = path_only == HOSTED_PLAYER_SESSION_ADMISSION_ROUTE;
     let is_refresh_route = path_only == HOSTED_PLAYER_SESSION_REFRESH_ROUTE;
-    let is_issue_route = path_only == HOSTED_PLAYER_SESSION_ISSUE_ROUTE;
     let is_release_route = path_only == HOSTED_PLAYER_SESSION_RELEASE_ROUTE;
     let is_test_login_route = path_only == HOSTED_ACCOUNT_TEST_LOGIN_ROUTE;
     let is_strong_auth_grant_route = path_only == HOSTED_STRONG_AUTH_GRANT_ROUTE
         || path_only == HOSTED_PROMPT_CONTROL_STRONG_AUTH_GRANT_ROUTE;
-    let is_director_capability_route = path_only == DIRECTOR_CAPABILITY_ROUTE;
     let is_hosted_player_route = is_admission_route
         || is_refresh_route
-        || is_issue_route
         || is_release_route
-        || is_test_login_route
-        || is_strong_auth_grant_route
-        || is_director_capability_route;
-    let post_only_route =
-        is_issue_route || is_release_route || is_refresh_route || is_test_login_route;
-    let head_mutation_route = is_issue_route
-        || is_release_route
-        || is_refresh_route
         || is_test_login_route
         || is_strong_auth_grant_route;
+    let post_only_route = is_release_route || is_refresh_route || is_test_login_route;
+    let head_mutation_route =
+        is_release_route || is_refresh_route || is_test_login_route || is_strong_auth_grant_route;
     let get_allowed = method.eq_ignore_ascii_case("GET") && !post_only_route;
     let post_allowed = method.eq_ignore_ascii_case("POST") && post_only_route;
     let head_allowed = head_only && !head_mutation_route;
@@ -286,17 +277,6 @@ pub(super) fn handle_http_connection(
         )?;
         write_json_response(&mut stream, 200, &response, head_only)
             .map_err(|err| format!("failed to write hosted session refresh response: {err}"))?;
-        return Ok(());
-    }
-    if is_issue_route {
-        write_http_response(
-            &mut stream,
-            401,
-            "text/plain",
-            b"Account login required",
-            false,
-        )
-        .map_err(|err| format!("failed to write hosted session issue rejection: {err}"))?;
         return Ok(());
     }
     if is_release_route {
@@ -360,12 +340,6 @@ pub(super) fn handle_http_connection(
         )?;
         write_json_response(&mut stream, 200, &response, head_only)
             .map_err(|err| format!("failed to write hosted strong-auth grant response: {err}"))?;
-        return Ok(());
-    }
-    if is_director_capability_route {
-        let response = director_capability_status(deployment_mode, hosted_session_issuer)?;
-        write_json_response(&mut stream, 200, &response, head_only)
-            .map_err(|err| format!("failed to write Director capability status response: {err}"))?;
         return Ok(());
     }
 
@@ -557,19 +531,6 @@ fn issue_strong_auth_grant(
     ))
 }
 
-fn director_capability_status(
-    deployment_mode: DeploymentMode,
-    hosted_session_issuer: &Arc<Mutex<HostedPlayerSessionIssuer>>,
-) -> Result<super::director_capability::DirectorCapabilityResponse, String> {
-    let mut issuer = hosted_session_issuer
-        .lock()
-        .map_err(|_| "hosted session issuer lock poisoned".to_string())?;
-    Ok(director_capability_unavailable(
-        deployment_mode,
-        &mut issuer,
-    ))
-}
-
 fn read_http_request_bytes(stream: &mut TcpStream) -> Result<Vec<u8>, String> {
     let mut buffer = Vec::with_capacity(8192);
     let mut chunk = [0u8; 4096];
@@ -733,11 +694,15 @@ pub(super) fn resolve_static_asset_path(
         return Ok(Some(direct_path));
     }
 
+    let is_api_namespace = relative
+        .components()
+        .next()
+        .is_some_and(|part| matches!(part.as_os_str().to_str(), Some("api" | "v1")));
     let has_extension = Path::new(path_only)
         .file_name()
         .and_then(|name| Path::new(name).extension())
         .is_some();
-    if !has_extension {
+    if !has_extension && !is_api_namespace {
         let spa_index = root_dir.join("index.html");
         if spa_index.is_file() {
             return Ok(Some(spa_index));

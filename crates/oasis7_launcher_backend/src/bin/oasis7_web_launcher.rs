@@ -677,9 +677,6 @@ where
             "--chain-runtime-bin" => {
                 options.chain_runtime_bin = next_value(&mut iter, "--chain-runtime-bin")?;
             }
-            "--console-static-dir" => {
-                let _ = next_value(&mut iter, "--console-static-dir")?;
-            }
             retired if is_retired_scenario_option(retired) => {
                 return Err(RETIRED_SCENARIO_OPTION.into());
             }

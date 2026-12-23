@@ -1013,7 +1013,7 @@ function AppShell(props = {}) {
     onCleanup(() => admission.dispose());
   }
   const entryPending = () => !!admission && !mapPlayer();
-  const directorSession = createViewerDirectorSession({ core, fetchImpl: window.fetch?.bind(window) });
+  const directorSession = createViewerDirectorSession({ core });
   createEffect(() => { observeViewerStateRevision(); directorSession.observeRuntime(); });
   const diagnosticsVisualFixture = () => viewerVisualFixtureNameFromQuery() === "gameplay_diagnostics_expanded";
   const starterOcGateOpen = () => shouldShowStarterOcRequiredGate(core.buildGameplaySummary(locale()));

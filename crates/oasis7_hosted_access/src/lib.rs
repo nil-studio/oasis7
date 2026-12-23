@@ -316,10 +316,8 @@ pub fn web_launcher_public_endpoints() -> &'static [&'static str] {
         "/api/public/hosted-account/v2/account/freeze",
         "/api/public/hosted-account/test-login",
         "/api/public/state",
-        "/api/public/player-session/issue",
         "/api/public/player-session/release",
         "/api/public/strong-auth/grant",
-        "/api/public/director/capability",
         "/api/chain/transfer",
         "/api/chain/transfer/accounts",
         "/api/chain/transfer/status",
@@ -481,8 +479,9 @@ mod tests {
     }
 
     #[test]
-    fn web_launcher_public_endpoints_expose_director_capability_status_route() {
-        assert!(web_launcher_public_endpoints().contains(&"/api/public/director/capability"));
+    fn web_launcher_public_endpoints_omit_retired_issue_and_director_capability_routes() {
+        assert!(!web_launcher_public_endpoints().contains(&"/api/public/director/capability"));
+        assert!(!web_launcher_public_endpoints().contains(&"/api/public/player-session/issue"));
     }
 
     #[test]

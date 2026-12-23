@@ -1,4 +1,3 @@
-const DIRECTOR_CAPABILITY_ENDPOINT = "/api/public/director/capability";
 const DIRECTOR_CAPABILITY_MAX_CLOCK_SKEW_MS = 30_000;
 const DIRECTOR_CAPABILITY_MAX_TTL_MS = 60_000;
 const DIRECTOR_GRANT_VERSION = 1;
@@ -86,15 +85,16 @@ export function validateDirectorCapabilityResponse(payload, now = Date.now()) {
 
 export function createDirectorCapabilityApiAdapter({
   fetchImpl = globalThis.fetch,
-  endpoint = DIRECTOR_CAPABILITY_ENDPOINT,
+  endpoint = null,
 } = {}) {
   return {
     async requestCapability(context = {}) {
-      if (typeof fetchImpl !== "function") {
+      const targetEndpoint = typeof endpoint === "string" ? endpoint.trim() : "";
+      if (!targetEndpoint || typeof fetchImpl !== "function") {
         return { ok: false, error_code: "director_capability_unavailable" };
       }
       try {
-        const response = await fetchImpl(endpoint, {
+        const response = await fetchImpl(targetEndpoint, {
           method: "GET",
           cache: "no-store",
           headers: { Accept: "application/json" },
@@ -222,5 +222,3 @@ export function createDirectorCapabilityController({ adapter, now = Date.now, on
     },
   };
 }
-
-export { DIRECTOR_CAPABILITY_ENDPOINT };
