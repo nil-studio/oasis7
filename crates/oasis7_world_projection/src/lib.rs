@@ -62,6 +62,7 @@ pub mod codec;
 pub mod dilemma_inbox;
 pub mod formal_read;
 pub mod original_formatter;
+pub mod outcome_dispatch;
 pub mod preflight_intent_echo;
 pub mod starter_cognitive_folding;
 
