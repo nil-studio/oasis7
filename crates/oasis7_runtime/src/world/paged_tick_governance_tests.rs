@@ -81,6 +81,13 @@ fn actual_front_ordinary_governance_matches_hot_for_all_required_actions_and_met
         inputs.push((action.clone(), false));
         inputs.push((action, true));
     }
+    let mut base_world = World::new();
+    // A nonzero latest nonce is retained as ordinary DATA, never cloned or
+    // advanced by this front check. No formal parent is fabricated.
+    base_world
+        .state
+        .governance_authorization_nonces
+        .insert("controller".into(), 73);
     for (action, has_proof) in inputs {
         let envelope = ActionEnvelope {
             id: 7,
@@ -88,13 +95,7 @@ fn actual_front_ordinary_governance_matches_hot_for_all_required_actions_and_met
             governance_authorization: has_proof.then(proof),
             committed_recipe_origin: None,
         };
-        let mut world = World::new();
-        // A nonzero latest nonce is retained as ordinary DATA, never cloned or
-        // advanced by this front check. No formal parent is fabricated.
-        world
-            .state
-            .governance_authorization_nonces
-            .insert("controller".into(), 73);
+        let mut world = base_world.clone();
         let expected = original_error(&world, &envelope);
         world.pending_actions.push_back(envelope.clone());
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
@@ -178,12 +179,13 @@ fn governance_error_graph_is_prepaid_at_zero_n_minus_one_n_and_outlives_actual_c
         panic!("Hot missing-proof classification");
     };
     let n = size_of::<WorldError>() + reason.len();
+    let mut base_world = World::new();
+    base_world.pending_actions.push_back(envelope);
     for available in [0, n - 1, n] {
         const LIMIT: usize = 256 << 20;
         let memory = MemoryBudget::new(LIMIT, 0).unwrap();
         let p = pages(&memory);
-        let mut world = World::new();
-        world.pending_actions.push_back(envelope.clone());
+        let world = base_world.clone();
         let owner = owner(world, &p);
         let mut io = quota();
         let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);

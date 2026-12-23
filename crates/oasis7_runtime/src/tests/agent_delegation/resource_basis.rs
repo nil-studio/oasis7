@@ -78,6 +78,7 @@ fn native_resource_basis_build_is_real_grant_backed_and_readonly() {
 
 #[test]
 fn native_resource_basis_build_missing_revoked_ambiguous_and_poor_grants_block() {
+    let base_world = build_fixture();
     for boundary in [
         "missing",
         "revoked",
@@ -86,7 +87,7 @@ fn native_resource_basis_build_missing_revoked_ambiguous_and_poor_grants_block()
         "expired",
         "source",
     ] {
-        let mut world = build_fixture();
+        let mut world = base_world.clone();
         // Every mutated case starts with a real admissible positive control.
         world.install_agent_delegation_grant(allowance()).unwrap();
         // The fixture's official material/site setters run after its first
@@ -196,11 +197,12 @@ fn transfer_world(from: &MaterialLedgerId) -> World {
 
 #[test]
 fn native_resource_basis_site_and_factory_sources_cannot_borrow_an_agent_grant() {
+    let base_world = super::super::recipe_fixture();
     for source in [
         MaterialLedgerId::site("site"),
         MaterialLedgerId::factory("factory"),
     ] {
-        let mut world = super::super::recipe_fixture();
+        let mut world = base_world.clone();
         let mut target = world.state().factory_site_authorities["site"].clone();
         target.site_id = "target".into();
         world.set_factory_site_authority(target).unwrap();
