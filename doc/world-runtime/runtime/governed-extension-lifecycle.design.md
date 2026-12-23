@@ -504,7 +504,7 @@ PPE `rollback_stop_new_admission` 继续是精确 artifact 的新准入硬门，
 [r3]: ../../../crates/oasis7_runtime/src/world/base_layer.rs
 [r4]: ../../../crates/oasis7_wasm_abi/src/economy.rs
 [r5]: ../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs
-[r6]: ../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs
+[r6]: ../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs
 [r7]: ../../../crates/oasis7_world_state/src/state/industry_transition/factory_lifecycle.rs
 [r8]: ../../../crates/oasis7_world_state/src/world_rules/industrial_work_start.rs
 [r9]: industrial-creation-simulation-and-admission.design.md#creation-admission

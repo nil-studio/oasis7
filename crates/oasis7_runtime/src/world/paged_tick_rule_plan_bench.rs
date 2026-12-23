@@ -8,8 +8,7 @@
 //! check parent/worker RSS and node reclamation every 1,000 ticks over 10,000 ticks.
 //! Active-Path-Impact: None.
 
-#[path = "paged_tick_rule_plan_bench_guests.rs"]
-mod guests;
+pub(super) use oasis7_runtime_kernel::world::paged_tick_rule_plan_bench_guests as guests;
 
 #[path = "paged_tick_rule_plan_bench_host.rs"]
 pub(in crate::world) mod host;

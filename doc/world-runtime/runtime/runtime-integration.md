@@ -216,7 +216,7 @@ LLM observation/decision/provider/context/memory/goal 依赖原 cognition/harnes
 
 1. 冻结前序入口的最新厂房与任务视图，不复制整个 World。按内嵌 `factory_id`、外层 map 键依次升序，等价于对有序 map 的值按内嵌 ID 稳定排序。以全局行号关联输出，同名行不能合并。分批期间不重读上一批的应用结果。
 2. 按内嵌 ID 汇总待处理配方任务条数（含本轮稍后到期项）与符合[制造订单资格](../../../crates/oasis7_runtime/src/world_rules/industrial.rs)的 `Producing` 订单条数，按 i64 饱和相加。V1 只将两类计数的合计传给模型。若需分别定价，须升级输入版本。按原规则无效、被阻塞或已达生产截止时间的订单不计入。宿主读取、计量失败则停止求值，不能视作空闲。
-3. 宿主将当前耐久度限制在 0 到 1,000,000 ppm，维护量最低为 0，槽位至少为 1。按[原生短路顺序](../../../crates/oasis7_runtime/src/world/factory_depreciation.rs)，建成时间不早于当前时刻、耐久度为零或维护量为零的行无需查询负载，将 `jobs` 置零，宿主只接受零损耗。其余行使用实际合并负载。
+3. 宿主将当前耐久度限制在 0 到 1,000,000 ppm，维护量最低为 0，槽位至少为 1。按[原生短路顺序](../../../crates/oasis7_runtime_kernel/src/world/factory_depreciation.rs)，建成时间不早于当前时刻、耐久度为零或维护量为零的行无需查询负载，将 `jobs` 置零，宿主只接受零损耗。其余行使用实际合并负载。
 4. 模块先检查 `built_at >= ctx.time`、`current_ppm == 0` 和 `maintenance == 0`。任一成立便返回零。其余行使用整数计算，乘除中间值用 i128。令 `base = min(1_000_000, maintenance × 1_000)`，`util = min(10_000, floor(jobs × 10_000 / slots))`，返回 `min(current_ppm, floor(base × (10_000 + util) / 10_000))`。两次向下取整分别执行。工业适配只接受允许区间内的结果，不截断非法返回。
 
 宿主按行序仅为非零损耗生成 `FactoryDurabilityChanged`，保留原 ID 映射、归一化的 `previous_durability_ppm`、扣减后的 `durability_ppm`、`reason=depreciation_tick` 和 `caused_by=None`。零损耗行不占事件号。整组原始事件先交给 [WorldState](../../../crates/oasis7_world_state/src/state/industry_transition/factory_lifecycle.rs) 并写入私有日志，再路由订阅。无厂房时零调用，有厂房且全零仍须逐行核对。两者均无折旧事件或折旧引起的物料归一化。

@@ -6682,6 +6682,7 @@ dependencies = [
  "oasis7_formal_protocol",
  "oasis7_local_wal",
  "oasis7_proto",
+ "oasis7_runtime_kernel",
  "oasis7_wasm_abi",
  "oasis7_wasm_executor",
  "oasis7_wasm_materializer",
@@ -6724,6 +6725,40 @@ dependencies = [
  "toml 1.1.6+spec-1.1.0",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "oasis7_runtime_kernel"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "cap-fs-ext",
+ "cap-std",
+ "ed25519-dalek",
+ "hex",
+ "hmac 0.13.0",
+ "libc",
+ "oasis7_agent_api",
+ "oasis7_bft_protocol",
+ "oasis7_cas",
+ "oasis7_client_api",
+ "oasis7_consensus_tendermint",
+ "oasis7_domain_types",
+ "oasis7_formal_bft",
+ "oasis7_formal_protocol",
+ "oasis7_local_wal",
+ "oasis7_proto",
+ "oasis7_wasm_abi",
+ "oasis7_wasm_materializer",
+ "oasis7_wasm_orchestrator",
+ "oasis7_wasm_router",
+ "oasis7_wasm_store",
+ "oasis7_world_incremental",
+ "oasis7_world_state",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+ "sha2 0.11.0",
 ]
 
 [[package]]

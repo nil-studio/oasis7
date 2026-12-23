@@ -65,7 +65,7 @@ required tier 覆盖同候选单 Runtime 的成功、逐项拒绝、幂等和基
 
 ### 4.1 静态成本闭包
 
-先复核设计 §9.3 的完整调用图：start controller、planner 1、completion controller 1、planner 2、completion controller 2、close controller。这里输入/输出各为正且 ≤1 KiB，均 1 emit/0 effect；两个 planner 无 new_state，四个 controller 各一次 new_state；实际原产品验证为 native，不隐含第七个 WASM 调用。manifest limits 明确 `max_output_bytes=1024,max_effects=0,max_emits=1`，并有正有限 fuel/memory。核读[实际/上界费用函数](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs)：Compute 每次 3，实际 planner Electricity 2/controller 3，但现有 upper_bound 对所有调用均预留 Electricity 3。费用 payer 还须按[当前计量入口](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)检查 exact artifact owner 与 `ResourceKind::Data` 的 Compute 扣费；fixture 中同一有权主体承担全部费用，其他情况分 payer 验证。目标 hold adapter 必须让 preflight 与实际 charge 只消费一次受保护余额。任一前提不符就重新预算。
+先复核设计 §9.3 的完整调用图：start controller、planner 1、completion controller 1、planner 2、completion controller 2、close controller。这里输入/输出各为正且 ≤1 KiB，均 1 emit/0 effect；两个 planner 无 new_state，四个 controller 各一次 new_state；实际原产品验证为 native，不隐含第七个 WASM 调用。manifest limits 明确 `max_output_bytes=1024,max_effects=0,max_emits=1`，并有正有限 fuel/memory。核读[实际/上界费用函数](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs)：Compute 每次 3，实际 planner Electricity 2/controller 3，但现有 upper_bound 对所有调用均预留 Electricity 3。费用 payer 还须按[当前计量入口](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)检查 exact artifact owner 与 `ResourceKind::Data` 的 Compute 扣费；fixture 中同一有权主体承担全部费用，其他情况分 payer 验证。目标 hold adapter 必须让 preflight 与实际 charge 只消费一次受保护余额。任一前提不符就重新预算。
 
 | 切点 | 原料/产物 | Electricity | Compute |
 | --- | --- | --- | --- |

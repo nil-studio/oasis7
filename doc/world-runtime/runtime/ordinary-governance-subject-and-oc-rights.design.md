@@ -215,7 +215,7 @@ Host adapter将source核验后的紧凑投影装入上述action，不声称现�
 
 ### 9.3 有限程序与原计费
 
-[原计费公式](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs)保持：Data=ceil(I/1024)+ceil(O/1024)+2effects+emits；Electricity=1+effects+emits+是否new_state。preflight用真实完整I与manifest max_output/effects/emits，上述512/512保守reserve上界是1025 Data/3 Electricity每invoke；实际I按完整encoded bytes计算，实际O和结果同原counter计费，不把cap当计量。
+[原计费公式](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs)保持：Data=ceil(I/1024)+ceil(O/1024)+2effects+emits；Electricity=1+effects+emits+是否new_state。preflight用真实完整I与manifest max_output/effects/emits，上述512/512保守reserve上界是1025 Data/3 Electricity每invoke；实际I按完整encoded bytes计算，实际O和结果同原counter计费，不把cap当计量。
 
 正式trusted-command另有独立[capability budget计量](../../../crates/oasis7_runtime/src/world/capability_authorization_state.rs)：以真实envelope.payload长度、max_output、effects/emits预留units，并按实际output结算；它不等于Data/E或OC。31KiB payload、512KiB max_output、0effect/1emit的保守上界为544 capability units每invoke。原[执行路径][r5]同时验证这套grant budget与完整ModuleCallInput的runtime资源，任一不足均不得先提交其他账。目标多instance事务保留两种hold/settlement及原请求nonce，不能只补Data/E而遗漏capability ledger。
 

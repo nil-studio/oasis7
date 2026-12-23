@@ -19,8 +19,7 @@ use super::super::{
 };
 use super::World;
 
-#[path = "factory_depreciation.rs"]
-pub(in crate::world) mod factory_depreciation;
+pub(in crate::world) use oasis7_runtime_kernel::world::factory_depreciation as factory_depreciation;
 use oasis7_agent_api::world_action::ResourceKind;
 
 pub(super) const FACTORY_BUILD_DECISION_EMIT_KIND: &str = "economy.factory_build_decision";

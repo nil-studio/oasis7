@@ -41,7 +41,7 @@ R&D 必须服从原 Agent/owner 当前授权、来源使用许可和工作消费
 | 组织 charter | `OrganizationContinuityCharterV1` 有继受名册及 residual_share_bps | 不混同个人 R&D 协议 | 组织剩余资产分配不证明研究贡献 | [现类型](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_types.rs) |
 | 模块 provenance | host 注入 caller/origin；发布 artifact 保存 publisher 与 hash | 作为来源链的局部输入，补完整贡献和权利证明 | 既有字段不能独立证明训练来源或收益权 | [ABI][r6]、[artifact 状态](../../../crates/oasis7_simulator/src/world_model/module_market.rs) |
 | Agent 授权 | canonical owner/身份 generation、intent 和结果已有更窄合同 | 贡献引用当时授权，不追绑 current owner | 正式 R&D source adapter 与持久 provenance 尚需交付 | [Agent 认知生命周期](agent-cognition-lifecycle.design.md)、[间接控制执行](indirect-control-agency-execution-and-continuation.design.md) |
-| 费用 | 当前完整 module invoke 按 artifact owner 解析 Data/Electricity payer | RD/许可两 instance 内的完整费用保护及同根迁移 | 新 hold、typed reducer 和全部扣费入口尚需实现/验证 | [metering](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)、[费用公式](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs) |
+| 费用 | 当前完整 module invoke 按 artifact owner 解析 Data/Electricity payer | RD/许可两 instance 内的完整费用保护及同根迁移 | 新 hold、typed reducer 和全部扣费入口尚需实现/验证 | [metering](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)、[费用公式](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs) |
 
 以上为静态源码/设计审读。检索目标 R&D/royalty/benefit-slot 类型未发现对应实现，不以检索结果证明全仓不存在任何相关能力；未运行测试、游戏、模型、浏览器或真实治理流程。
 

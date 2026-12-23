@@ -4,8 +4,7 @@ pub(in crate::world) mod cognition_persistence_authority;
 mod cognition_persistence_readback;
 #[path = "cognition_persistence_recovery.rs"]
 mod cognition_persistence_recovery;
-#[path = "cognition_persistence_reports.rs"]
-mod cognition_persistence_reports;
+pub(super) use oasis7_runtime_kernel::world::cognition_persistence_reports as cognition_persistence_reports;
 #[path = "cognition_persistence_support.rs"]
 mod cognition_persistence_support;
 #[path = "cognition_persistence_transactions.rs"]

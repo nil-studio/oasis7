@@ -253,7 +253,7 @@ Viewer、pure API、Agent 使用相同源版本产生等义结果；未知或未
 
 实际交易费、强制 Kernel/module metering 分别解析合法 schedule、当前执行 artifact/instance、真实 payer、源账户、接收账、资源及 signed cap。不能用缺 owner 的免费分支、旧 artifact 或普通管理员代签；明确零费也须有适用 scope/version。业务费用、个人待分配权益和生产电力不能互相融资。当前 artifact owner 变化需要重新核验合法费用来源，不转移原受益权。
 
-固定基线的[实际 metering consumer](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)按当前 artifact owner 找 payer，Compute 从 Data 扣，另扣 Electricity；先用[upper_bound](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs)预检，再按 actual 计费。其上界包含最大输出/effects/emits，并为可能的 new_state 保留 Electricity 项，即使候选纯 planner 实际不写状态也不能先减掉。新 hold adapter 必须让 preflight 读取“本命令有权消费的准确费用 hold + 可合法使用的未占用量”，而不是锁完后读零导致所有调用失败，也不能把实际 charge 再从 hold 外扣一次。Data 与 Electricity 同源/异源都独立证明，不能只按实际较低费用反推最初预留；缺 artifact owner 的旧免费分支不得成为付费 profile 的可用路径。
+固定基线的[实际 metering consumer](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)按当前 artifact owner 找 payer，Compute 从 Data 扣，另扣 Electricity；先用[upper_bound](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs)预检，再按 actual 计费。其上界包含最大输出/effects/emits，并为可能的 new_state 保留 Electricity 项，即使候选纯 planner 实际不写状态也不能先减掉。新 hold adapter 必须让 preflight 读取“本命令有权消费的准确费用 hold + 可合法使用的未占用量”，而不是锁完后读零导致所有调用失败，也不能把实际 charge 再从 hold 外扣一次。Data 与 Electricity 同源/异源都独立证明，不能只按实际较低费用反推最初预留；缺 artifact owner 的旧免费分支不得成为付费 profile 的可用路径。
 
 每个 payer/resource 分别计算：
 

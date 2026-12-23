@@ -43,7 +43,7 @@
 | native EconomicContract | `Open/Accepted/Settled/Expired` 与单腿结算字段；Open/Settle 生产入口拒绝 Service，expiry 只处理 AtomicExchange | 本文的检查点、占用、裁决和继受是新目标，不能给旧 enum 补语义 | [状态](../../../crates/oasis7_world_state/src/gameplay_state.rs)、[入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_policy_contract.rs)、[到期](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs) |
 | 即时合同形成 | 已有明确双签、零效果接受、两腿同次结算与原件恢复的目标设计 | 复用形成/摘要/恢复规则；即时 profile 仍不承接未来义务 | [即时形成设计][r17] |
 | 资源转移 | 普通转移检查正数、Agent、canonical 共址和 Data 方向授权；余额为 Agent ResourceStock | 新 hold 必须约束全部扣减、费用与所有权变更，不能只在服务入口检查 | [资源入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)、[余额接口](../../../crates/oasis7_runtime/src/world/resources.rs) |
-| module 费用 | 从 artifact owner Agent 的 Data/Electricity 余额扣除，入世界 treasury；预检与实际计费分别计算 | 必须同时支持受保护可用量与精确 fee hold 消费；缺 owner 的跳过分支不是免费授权 | [metering][r18]、[算术](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs) |
+| module 费用 | 从 artifact owner Agent 的 Data/Electricity 余额扣除，入世界 treasury；预检与实际计费分别计算 | 必须同时支持受保护可用量与精确 fee hold 消费；缺 owner 的跳过分支不是免费授权 | [metering][r18]、[算术](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs) |
 | 可复用恢复/争议 | 跨区设计已有里程碑去重；组织救济有特定权利与无冲突校验 | 它们不提供本服务的随机本地 panel、价格/抵押政策或通用 hold | [跨区结算](cross-region-delivery-and-escrow-settlement.design.md#des-wr-cr-002)、[组织救济校验](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_helpers.rs) |
 | module namespace/组件 | 目标允许 versioned instance/component；完整通用 component 存储和部分命令实例寻址仍不是已证能力 | 需要受保护 schema、索引、校验与恢复，不能把任意 module state 数字当托管 | [WASM 专业合同](../wasm/wasm-interface.md) |
 

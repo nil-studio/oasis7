@@ -124,7 +124,7 @@
 
 ### 费用与完整闭包
 
-在候选实际路径核[计量 payer](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)与[费用算法](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs)：当前 payer 取存在的 artifact owner；这不是 caller 或新 holder 的默认扣款资格。基线缺 owner 时有不计费返回路径，本 profile 不得借此免费激活。下面只复算算法与目标限额，尚不证明 hold、双 instance 或真实扣费已经实现。
+在候选实际路径核[计量 payer](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)与[费用算法](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs)：当前 payer 取存在的 artifact owner；这不是 caller 或新 holder 的默认扣款资格。基线缺 owner 时有不计费返回路径，本 profile 不得借此免费激活。下面只复算算法与目标限额，尚不证明 hold、双 instance 或真实扣费已经实现。
 
 名册大小在此记 `R`，避免与通知 `N` 混淆。`m≤16、R≤64` 时，完整程序 `K=34m+4R+5=805`，包含各方受理/两阶段证据/程序主张及名册投票、资格处理、随机、冻结和结论。正常迁移 83，独立 closure 128，总计 1016 次；closure 原对象清单按专业合同复核，不把同一已完成 effect 再做一次凑次数。
 
