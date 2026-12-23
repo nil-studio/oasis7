@@ -154,6 +154,7 @@ fn wait_until(
     diagnostic: &impl Fn() -> String,
     mut ready: impl FnMut() -> bool,
 ) {
+    let started = Instant::now();
     eprintln!("bootstrap live stage: {what}");
     loop {
         for n in nodes {
@@ -161,6 +162,10 @@ fn wait_until(
             assert!(status.running, "{what}: {status:?}\n{}", diagnostic());
         }
         if ready() {
+            eprintln!(
+                "bootstrap live stage completed: {what}; elapsed={:?}",
+                started.elapsed()
+            );
             return;
         }
         assert!(
@@ -177,6 +182,7 @@ fn wait_until(
 }
 #[test]
 fn wire3_four_live_bootstrap_nodes_install_new_key_and_require_its_quorum_vote() {
+    let _group = super::super::live_membership_group_guard();
     thread::Builder::new()
         .stack_size(32 * 1024 * 1024)
         .spawn(live_rotation)
