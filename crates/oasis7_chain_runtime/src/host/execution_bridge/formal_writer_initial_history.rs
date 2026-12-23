@@ -19,6 +19,22 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
                 self.committed_initial_bootstrap()?,
             ));
         }
+        if let Some(session) = &self.participant_boundary {
+            let continuation = self
+                .pending_continuation()?
+                .ok_or("missing participant terminal")?;
+            if self.anchor.head().record().position != 2
+                || continuation.predecessor_committed_height != 0
+                || continuation.context.height != 1
+                || self.anchor.head().record().parent_record_id
+                    != session.origin.head().head().record_id
+            {
+                return Err("participant original is not an initial successor".into());
+            }
+            let (world, bootstrap) =
+                control::restart::read_genesis(&self.root, &self.release, &session.origin)?;
+            return Ok((world, session.origin.clone(), bootstrap));
+        }
         let continuation = self
             .pending_continuation()?
             .ok_or("retained genesis requires an original pending continuation")?;

@@ -215,7 +215,77 @@ impl<'a> PendingProduction<'a> {
     }
 }
 
+/// Require space in the bounded replay chain for the start and every
+/// remaining ordinary tick. No job may strand a debit at the last cut.
+/// This first adapter serializes one job with empty intermediate Node blocks.
+pub(crate) fn check_next(
+    world: &mut World,
+    id: crate::ActionId,
+    position: u64,
+    start: bool,
+    execute: bool,
+) -> Result<(), String> {
+    let state = world.state();
+    let job = state
+        .pending_recipe_jobs
+        .get(&id)
+        .cloned()
+        .ok_or("missing isolated job")?;
+    let remaining = job
+        .ready_at
+        .checked_sub(state.time)
+        .ok_or("overdue isolated job")?;
+    let terminal = position
+        .checked_add(u64::from(start))
+        .and_then(|pos| pos.checked_add(remaining))
+        .ok_or("production position overflow")?;
+    if position == 0
+        || terminal > 1 + super::MAX_OPERATIONS as u64
+        || state.pending_recipe_jobs.len() != 1
+    {
+        return Err("production exceeds isolated publication window".into());
+    }
+    settlement_plan(world, id)?;
+    if start || !execute {
+        return Ok(());
+    }
+    if remaining == 1 {
+        complete(world, id)?;
+    } else {
+        let before = world
+            .state()
+            .material_ledgers
+            .get(&job.output_ledger)
+            .cloned();
+        let next = world.state().time + 1;
+        world.step().map_err(|e| format!("{e:?}"))?;
+        let after = world.state();
+        if after.time != next
+            || after.pending_recipe_jobs.len() != 1
+            || after.pending_recipe_jobs.get(&id) != Some(&job)
+            || after.settled_recipe_job_ids.contains(&id)
+            || after.recipe_completion_receipts.contains_key(&id)
+            || after.material_ledgers.get(&job.output_ledger) != before.as_ref()
+        {
+            return Err("intermediate production tick mismatch".into());
+        }
+    }
+    Ok(())
+}
+
 fn complete(world: &mut World, id: crate::ActionId) -> Result<WorldEventId, String> {
+    settlement(world, id, true)?.ok_or("production settlement missing".into())
+}
+
+fn settlement_plan(world: &mut World, id: crate::ActionId) -> Result<(), String> {
+    settlement(world, id, false).map(|_| ())
+}
+
+fn settlement(
+    world: &mut World,
+    id: crate::ActionId,
+    execute: bool,
+) -> Result<Option<WorldEventId>, String> {
     let state = world.state();
     let job = state
         .pending_recipe_jobs
@@ -254,6 +324,9 @@ fn complete(world: &mut World, id: crate::ActionId) -> Result<WorldEventId, Stri
             .checked_add(stack.amount)
             .ok_or("production credit overflow")?;
     }
+    if !execute {
+        return Ok(None);
+    }
     // Never synthesize completion events, advance the clock by assignment,
     // or write a material balance here. The normal tick owns all effects.
     for _ in 0..ticks {
@@ -291,5 +364,5 @@ fn complete(world: &mut World, id: crate::ActionId) -> Result<WorldEventId, Stri
     if event.time != job.ready_at || state.time != job.ready_at || events.next().is_some() {
         return Err("ambiguous production completion".into());
     }
-    Ok(event.id)
+    Ok(Some(event.id))
 }

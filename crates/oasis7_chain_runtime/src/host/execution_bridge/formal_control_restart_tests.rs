@@ -331,3 +331,6 @@ fn reopen_two_control_commits_checks_the_terminal_before_returning_a_historical_
     assert_formal_writer_control_err(&read(&pins, &commands[1]), "missing grant");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[path = "formal_control_session_tests.rs"]
+mod session_tests;

@@ -180,3 +180,43 @@ fn restart_rejects_mixed_cuts_replaced_originals_and_a_false_terminal() {
         Some("production terminal state or original debit mismatch")
     );
 }
+
+#[test]
+fn reserve_the_entire_production_window_before_a_signed_start() {
+    use crate::service_admission::participant_handover::transaction::settlement::check_next;
+    use oasis7_world_state::service_admission::participant_control::transaction::MAX_OPERATIONS;
+    let (mut world, proof) = fixture::ready();
+    let (_, published) = ControlPublisher::for_test(&mut world)
+        .commit_production(&proof)
+        .unwrap();
+    let id = published.unwrap().position.action_id;
+    let due = world.state.pending_recipe_jobs[&id].ready_at;
+    let ticks = due - world.state.time;
+    let last = MAX_OPERATIONS as u64 - ticks;
+    let snapshot = snapshot_cbor(&world.snapshot()).unwrap();
+    let log = journal_cbor(world.journal()).unwrap();
+    for position in [last + 1, u64::MAX] {
+        assert_participant_commit_err(
+            &check_next(&mut world, id, position, true, true),
+            "insufficient positions to reach settlement",
+        );
+    }
+    check_next(&mut world, id, last, true, true).unwrap();
+    check_next(&mut world, id, last + 1, false, false).unwrap();
+    assert_eq!(snapshot_cbor(&world.snapshot()).unwrap(), snapshot);
+    assert_eq!(journal_cbor(world.journal()).unwrap(), log);
+    for n in 1..=ticks {
+        let before = world.state.time;
+        check_next(&mut world, id, last + n, false, true).unwrap();
+        assert_eq!(world.state.time, before + 1);
+    }
+    assert_eq!(world.state.time, due);
+    assert_eq!(
+        world.state.material_ledgers[&MaterialLedgerId::site("output")]["iron_ingot"],
+        3
+    );
+    assert_participant_commit_err(
+        &check_next(&mut world, id, last + ticks, false, true),
+        "already settled",
+    );
+}
