@@ -54,9 +54,9 @@ fn terminal_v2_new_owner_generation_can_create_publish_bind_new_id_without_taskl
             .unwrap()
             .is_none()
     );
-    assert!(
-        validate_cognition_fence_staged(&world, "agent", None, &initial.owner_public_key, 0, [])
-            .is_err()
+    assert_scope_rotation_err(
+        &validate_cognition_fence_staged(&world, "agent", None, &initial.owner_public_key, 0, []),
+        "validate_cognition_fence_staged(&world, \"agent\", None, &initial.owner...",
     );
     // Reusing the original task operation still derives the same permanent task ID.
     let revive = create_in_current_scope(&world, &owner, "create");
@@ -66,7 +66,10 @@ fn terminal_v2_new_owner_generation_can_create_publish_bind_new_id_without_taskl
     validate_owner(&world, signed).unwrap();
     assert_eq!(create_control(&revive).unwrap().task_id, initial.task_id);
     let before = world.snapshot();
-    assert!(prepare_create(&world, &revive, []).is_err());
+    assert_scope_rotation_err(
+        &prepare_create(&world, &revive, []),
+        "prepare_create(&world, &revive, [])",
+    );
     assert_eq!(world.snapshot(), before);
     // A genuinely new ID is an ordinary V1 Create in the new authorized scope.
     let create = create_in_current_scope(&world, &owner, "new-task-create");
@@ -138,17 +141,17 @@ fn terminal_v2_new_owner_generation_can_create_publish_bind_new_id_without_taskl
         history.current_control("agent").unwrap().unwrap().task_id,
         created.task_id
     );
-    assert!(
-        validate_task_reader(
+    assert_scope_rotation_err(
+        &validate_task_reader(
             &world,
             &GameTaskFenceV1::from_control(&initial),
-            &initial.owner_public_key
-        )
-        .is_err()
+            &initial.owner_public_key,
+        ),
+        "validate_task_reader( &world, &GameTaskFenceV1::from_control(&initial...",
     );
-    assert!(
-        validate_cognition_fence_staged(&world, "agent", None, &initial.owner_public_key, 0, [])
-            .is_err()
+    assert_scope_rotation_err(
+        &validate_cognition_fence_staged(&world, "agent", None, &initial.owner_public_key, 0, []),
+        "validate_cognition_fence_staged(&world, \"agent\", None, &initial.owner...",
     );
     assert!(
         world
@@ -171,4 +174,20 @@ fn terminal_v2_new_owner_generation_can_create_publish_bind_new_id_without_taskl
             .unwrap()
             .is_some()
     );
+}
+
+fn assert_scope_rotation_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

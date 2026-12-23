@@ -445,7 +445,10 @@ fn whole_command_structural_visual_error_and_short_work_poison_without_install()
             assert_eq!(cold.state().world.snapshot(), before);
             assert_eq!(cold.roots(), &before_roots);
             let guard = tx.guard();
-            assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+            assert_paged_command_err(
+                &tx.seal_with_binding(&guard, &fence, tick),
+                "tx.seal_with_binding(&guard, &fence, tick)",
+            );
         }
         assert_eq!(memory.used(), 0);
     }
@@ -492,7 +495,7 @@ fn whole_command_sandbox_panic_aborts_the_same_frame_without_install() {
                 },
             );
         }));
-        assert!(result.is_err());
+        assert_paged_command_err(&result, "result");
         assert_eq!(sandbox.0, 1);
         assert!(ctx.is_poisoned());
         assert!(matches!(
@@ -502,7 +505,10 @@ fn whole_command_sandbox_panic_aborts_the_same_frame_without_install() {
         assert_eq!(cold.state().world.snapshot(), original);
         assert_eq!(cold.roots(), &original_roots);
         let guard = tx.guard();
-        assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+        assert_paged_command_err(
+            &tx.seal_with_binding(&guard, &fence, tick),
+            "tx.seal_with_binding(&guard, &fence, tick)",
+        );
     }
     assert_eq!(memory.used(), 0);
 }
@@ -644,4 +650,20 @@ fn whole_command_initial_reducer_input_matches_hot_empty_state() {
         );
     }
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_paged_command_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

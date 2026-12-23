@@ -150,7 +150,10 @@ fn verify(parent: &World, next: &World) -> Result<(), String> {
 }
 #[test]
 fn governance_history_rejects_unqualified_worlds() {
-    assert!(verify(&World::new(), &World::new()).is_err());
+    assert_governance_history_err(
+        &verify(&World::new(), &World::new()),
+        "verify(&World::new(), &World::new())",
+    );
 }
 #[test]
 fn governance_history_revalidates_signed_submission_against_original_parent() {
@@ -179,7 +182,10 @@ fn governance_history_revalidates_signed_submission_against_original_parent() {
         .allowed_public_keys
         .clear();
     attach(&mut same_position_wrong_policy, 1);
-    assert!(verify(&same_position_wrong_policy, &next).is_err());
+    assert_governance_history_err(
+        &verify(&same_position_wrong_policy, &next),
+        "verify(&same_position_wrong_policy, &next)",
+    );
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -436,7 +442,10 @@ fn governance_history_enforces_event_byte_and_external_deadline_budgets() {
         Err(crate::GovernanceHistoryVerificationError::Budget(_))
     ));
     let mut budget = super::ByteBudget(3, false);
-    assert!(serde_cbor::to_writer(&mut budget, &"large event").is_err());
+    assert_governance_history_err(
+        &serde_cbor::to_writer(&mut budget, &"large event"),
+        "serde_cbor::to_writer(&mut budget, &\"large event\")",
+    );
 }
 #[cfg(feature = "test_tier_full")]
 #[test]
@@ -792,6 +801,22 @@ fn governance_history_projection_rejects_missing_admission_bindings_and_allocato
                 );
             }
             _ => panic!("complete restore must reject the changed qualified root"),
+        }
+    }
+}
+
+fn assert_governance_history_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }

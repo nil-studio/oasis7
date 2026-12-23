@@ -299,7 +299,7 @@ fn root_step_stream_requires_consumption_and_finish_and_preserves_spent_work_on_
                 if mode == 1 {
                     result
                 } else {
-                    assert!(result.is_err());
+                    assert_incremental_step_err(&result, "result");
                     Ok(()) // Swallowing finish failure cannot manufacture completion.
                 }
             })
@@ -357,15 +357,15 @@ fn root_step_rejects_stale_clock_fence_and_later_failure_aborts_prefix() {
             &mut encoding_work,
         );
         if mode < 2 {
-            assert!(result.is_err());
+            assert_incremental_step_err(&result, "result");
         } else {
             let mut step = result.unwrap();
             step.allocate(Alloc::Event, Seq { next: 1, era: 0 })
                 .unwrap();
             if mode == 2 {
-                assert!(
-                    step.allocate(Alloc::Event, Seq { next: 1, era: 0 })
-                        .is_err()
+                assert_incremental_step_err(
+                    &step.allocate(Alloc::Event, Seq { next: 1, era: 0 }),
+                    "step.allocate(Alloc::Event, Seq { next: 1, era: 0 })",
                 );
             } else {
                 let unsupported = WorldEvent {
@@ -750,3 +750,19 @@ fn root_step_does_not_read_unmodified_large_agent_summary() {
 
 #[path = "incremental_module_state_step_tests.rs"]
 mod module_state;
+
+fn assert_incremental_step_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

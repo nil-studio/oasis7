@@ -71,7 +71,10 @@ fn same_projection_prefix_sees_links_and_move_install_preserves_prepared_buffers
         ("protected".into(), link()),
         ("last".into(), link()),
     ]));
-    assert!(projection.push_effect(effect("rejected", None)).is_err());
+    assert_control_prepare_err(
+        &projection.push_effect(effect("rejected", None)),
+        "projection.push_effect(effect(\"rejected\", None))",
+    );
     drop(projection);
     assert_eq!(snapshot(&world), original);
 }
@@ -176,7 +179,10 @@ fn safe_alternative_actions_are_complete_before_move_install_and_bad_preparation
     let mut invalid = alternative(2);
     invalid["candidates"] = json!([]);
     let mut projection = HotControlProjection::new(&world);
-    assert!(projection.prepare_safe_alternative(None, &invalid).is_err());
+    assert_control_prepare_err(
+        &projection.prepare_safe_alternative(None, &invalid),
+        "projection.prepare_safe_alternative(None, &invalid)",
+    );
     drop(projection);
     assert_eq!(snapshot(&world), before);
     let mut outcome = next["a"].clone();
@@ -202,10 +208,9 @@ fn real_effect_publication_and_receipt_late_fail_leave_the_original_world_and_re
     world.set_receipt_signer(ReceiptSigner::hmac_sha256(b"fixture"));
     let before = snapshot(&world);
     world.fail_next_append_after_publication_prepare_for_test();
-    assert!(
-        world
-            .emit_effect("http.request", json!({"n":1}), "cap", EffectOrigin::System)
-            .is_err()
+    assert_control_prepare_err(
+        &world.emit_effect("http.request", json!({"n":1}), "cap", EffectOrigin::System),
+        "world .emit_effect(\"http.request\", json!({\"n\":1}), \"cap\", EffectOrigi...",
     );
     assert_eq!(snapshot(&world), before);
     let id = world
@@ -224,9 +229,28 @@ fn real_effect_publication_and_receipt_late_fail_leave_the_original_world_and_re
     };
     let before = snapshot(&world);
     world.fail_next_append_after_publication_prepare_for_test();
-    assert!(world.ingest_receipt(receipt.clone()).is_err());
+    assert_control_prepare_err(
+        &world.ingest_receipt(receipt.clone()),
+        "world.ingest_receipt(receipt.clone())",
+    );
     assert_eq!(snapshot(&world), before);
     world.ingest_receipt(receipt).unwrap();
     assert!(world.pending_effects.is_empty());
     assert!(world.inflight_effects.is_empty());
+}
+
+fn assert_control_prepare_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

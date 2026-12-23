@@ -290,11 +290,9 @@ fn agent_delegation_rejects_forged_builtin_recipe_plans() {
             quote_valid_until_tick: 100,
             context: Default::default(),
         };
-        assert!(
-            world
-                .bind_agent_delegation_decision(decision, &action)
-                .is_err(),
-            "accepted forged {field}"
+        assert_agent_delegation_err(
+            &world.bind_agent_delegation_decision(decision, &action),
+            format!("accepted forged {field}"),
         );
         assert_eq!(serde_json::to_value(world.snapshot()).unwrap(), before);
     }
@@ -412,10 +410,9 @@ fn agent_delegation_pending_rechecks_revoke_expiry_owner_and_direct_bypass() {
             }
         }
         let before = world.clone();
-        assert!(
-            world
-                .finalize_cognition_commit(&prepared.commit_id)
-                .is_err()
+        assert_agent_delegation_err(
+            &world.finalize_cognition_commit(&prepared.commit_id),
+            "world .finalize_cognition_commit(&prepared.commit_id)",
         );
         assert_eq!(
             world.current_state_root_hash().unwrap(),
@@ -613,7 +610,10 @@ fn agent_delegation_concurrent_prepared_actions_cannot_duplicate_allowance() {
         Default::default(),
     );
     world.finalize_cognition_commit(&first.commit_id).unwrap();
-    assert!(world.finalize_cognition_commit(&second.commit_id).is_err());
+    assert_agent_delegation_err(
+        &world.finalize_cognition_commit(&second.commit_id),
+        "world.finalize_cognition_commit(&second.commit_id)",
+    );
     assert_eq!(
         world.agent_delegation_authorizations(AGENT_ID).unwrap()[0].spent_units,
         8
@@ -621,7 +621,10 @@ fn agent_delegation_concurrent_prepared_actions_cannot_duplicate_allowance() {
     assert_eq!(world.agent_causal_receipts(AGENT_ID).unwrap().len(), 1);
     allowance.revision = 2;
     allowance.limit_units = 10;
-    assert!(world.install_agent_delegation_grant(allowance).is_err());
+    assert_agent_delegation_err(
+        &world.install_agent_delegation_grant(allowance),
+        "world.install_agent_delegation_grant(allowance)",
+    );
     let restored = World::from_snapshot(world.snapshot(), world.journal().clone()).unwrap();
     assert_eq!(
         restored.agent_delegation_authorizations(AGENT_ID).unwrap()[0].remaining_units,
@@ -829,3 +832,19 @@ fn capability_recovery_query_uses_current_quote_authority_and_resources() {
 
 #[path = "agent_delegation/batch_stack.rs"]
 mod batch_stack;
+
+fn assert_agent_delegation_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

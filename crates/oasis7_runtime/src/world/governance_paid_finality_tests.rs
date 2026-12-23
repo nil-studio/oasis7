@@ -501,7 +501,10 @@ fn rotation_serialization_work_depth_cancel_and_panic_never_escape_unpaid() {
             quota.visits_remaining = 0;
         }
         let mut ctx = ControlPageContext::new(&memory, &mut io, quota, 1000, || false).unwrap();
-        assert!(World::admit_state_rotation_validation(&world.state, &mut ctx, 1, 0).is_err());
+        assert_paid_finality_err(
+            &World::admit_state_rotation_validation(&world.state, &mut ctx, 1, 0),
+            "World::admit_state_rotation_validation(&world.state, &mut ctx, 1, 0)",
+        );
         assert!(ctx.is_poisoned());
         drop(ctx);
         assert_eq!(memory.used(), 0);
@@ -537,9 +540,9 @@ fn rotation_serialization_work_depth_cancel_and_panic_never_escape_unpaid() {
             })
         }));
         if panic {
-            assert!(outcome.is_err());
+            assert_paid_finality_err(&outcome, "outcome");
         } else {
-            assert!(outcome.unwrap().is_err());
+            assert_paid_finality_err(&outcome.unwrap(), "outcome.unwrap()");
         }
         assert!(ctx.is_poisoned());
         drop(ctx);
@@ -693,6 +696,22 @@ fn budget_key_preimage_keeps_three_subjects_original_bytes_and_whitespace_rules(
             assert!(
                 matches!(error, WorldError::CapabilityAuthorizationDenied { reason }
                 if reason == "capability budget grant id is required")
+            );
+        }
+    }
+}
+
+fn assert_paid_finality_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
             );
         }
     }
