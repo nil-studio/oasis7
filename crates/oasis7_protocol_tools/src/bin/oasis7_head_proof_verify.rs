@@ -464,5 +464,5 @@ fn main() {
 }
 
 #[cfg(test)]
-#[path = "oasis7_head_proof_verify_tests.rs"]
+#[path = "oasis7_head_proof_verify/tests.rs"]
 mod tests;
