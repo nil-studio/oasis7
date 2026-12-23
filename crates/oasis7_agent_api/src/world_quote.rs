@@ -1,6 +1,6 @@
 //! Shared typed selection and validation contracts for native world quotes.
+use crate::MaterialStack;
 use crate::world_action::{Action, MaterialLedgerId};
-use oasis7_wasm_abi::MaterialStack;
 use serde::{Deserialize, Serialize};
 mod authority;
 mod batch_durability;

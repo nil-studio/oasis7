@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use super::archive::WorldEvent;
+use oasis7_agent_api::MaterialStack;
 use oasis7_agent_api::dilemma_projection::{DilemmaInboxView, StarterCognitiveFoldingViewV1};
 use oasis7_agent_api::standing_policy::{StandingPolicyLifecycleEventV1, StandingPolicyV1};
 use oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1;
@@ -17,7 +18,6 @@ use oasis7_simulator::{
 };
 use oasis7_simulator::{ChunkRuntimeConfig, MicroDepotPlayerFacilitySnapshot};
 use oasis7_simulator::{WorldConfig, WorldModel};
-use oasis7_wasm_abi::MaterialStack;
 #[cfg(target_arch = "wasm32")]
 use serde_json::Value as RuntimeSnapshot;
 

@@ -62,7 +62,7 @@ mod tests {
     use crate::runtime::{
         FactorySiteAuthorityV1, StarterIndustrialMilestoneV1, StarterIndustrialSettlementSummaryV1,
     };
-    use oasis7_wasm_abi::MaterialStack;
+    use oasis7_agent_api::MaterialStack;
 
     fn fixture() -> WorldState {
         let mut state = WorldState::default();
