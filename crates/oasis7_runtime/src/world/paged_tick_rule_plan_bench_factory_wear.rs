@@ -641,8 +641,8 @@ pub(super) fn measure_matrix(
     }
 }
 
-pub(super) fn measure_advancing_pair(
-    sealed_worker: &std::fs::File,
+pub(super) fn measure_advancing_pair<C: FnMut() -> bool + Copy + 'static>(
+    worker: super::advancing::AdvancingWorker<'_, C>,
     cfg: super::RulePlanBenchRunConfig,
     steady_rows: usize,
     digests: &mut BTreeMap<String, String>,
@@ -651,7 +651,7 @@ pub(super) fn measure_advancing_pair(
     let fw_adv_ticks = cfg.long_steady_ticks;
     let mut measure_wear = |wasm, suffix: &str| {
         super::advancing::measure_advancing_factory_wear_scenario(
-            sealed_worker,
+            worker,
             format!("advancing_{fw_adv_ticks}t_f8_factory_wear_r{steady_rows}_{suffix}"),
             wasm,
             steady_rows,

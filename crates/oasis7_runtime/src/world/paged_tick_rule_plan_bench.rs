@@ -1145,49 +1145,41 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
 
     factory_wear_bench::measure_matrix(sealed_worker, cfg, &mut artifact_digests, &mut scenarios);
 
-    let steady_rows = if cfg.row_scales.contains(&256) {
-        256
-    } else {
-        cfg.row_scales.iter().copied().max().unwrap_or(1)
+    // Preserve the historical pointer-based suite and schema. Only the
+    // explicit crossover runs the same advancing cases a second time.
+    let order = std::env::var_os("OASIS7_BENCH_CHARGE_DISPATCH");
+    let concrete = |digests: &BTreeMap<String, String>| {
+        let mut digests = digests.clone();
+        let mut rows = Vec::new();
+        let worker = advancing::AdvancingWorker {
+            sealed_worker,
+            cancel: bench_no_stop,
+        };
+        advancing::measure_suite(worker, cfg, &mut digests, &mut rows);
+        write_bench_report_json(
+            "oasis7.rule_plan.advancing_concrete.v1",
+            rustc_version,
+            worker_sha256,
+            digests,
+            &rows,
+            &out_path.with_extension("concrete.json"),
+        )
     };
-    let adv_power_native = advancing::measure_advancing_power_scenario(
+    if let Some(position) = &order {
+        assert!(position == "first" || position == "last");
+        eprintln!("charge-dispatch={}", position.to_string_lossy());
+        if position == "first" {
+            concrete(&artifact_digests)?;
+        }
+    }
+    let worker = advancing::AdvancingWorker {
         sealed_worker,
-        format!(
-            "advancing_{}t_diamond_r{steady_rows}_native_v0",
-            cfg.long_steady_ticks
-        ),
-        false,
-        steady_rows,
-        cfg.batch_rows,
-        cfg.long_steady_ticks,
-        &mut artifact_digests,
-    );
-    let adv_power_wasm = advancing::measure_advancing_power_scenario(
-        sealed_worker,
-        format!(
-            "advancing_{}t_diamond_r{steady_rows}_wasm_synonymous_1mod",
-            cfg.long_steady_ticks
-        ),
-        true,
-        steady_rows,
-        cfg.batch_rows,
-        cfg.long_steady_ticks,
-        &mut artifact_digests,
-    );
-    assert_eq!(
-        adv_power_native.state_root_after,
-        adv_power_wasm.state_root_after
-    );
-    scenarios.push(adv_power_native);
-    scenarios.push(adv_power_wasm);
-
-    factory_wear_bench::measure_advancing_pair(
-        sealed_worker,
-        cfg,
-        steady_rows,
-        &mut artifact_digests,
-        &mut scenarios,
-    );
+        cancel: bench_no_stop as fn() -> bool,
+    };
+    advancing::measure_suite(worker, cfg, &mut artifact_digests, &mut scenarios);
+    if order.is_some_and(|position| position == "last") {
+        concrete(&artifact_digests)?;
+    }
 
     write_bench_report_json(
         RULE_PLAN_BENCH_SCHEMA_V1,
