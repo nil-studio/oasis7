@@ -381,7 +381,7 @@ fn package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image() {
     let owner_thread = std::thread::spawn(move || {
         let command = Command::new("/bin/sleep");
         let mut command = command;
-        command.arg("120");
+        command.arg("240");
         super::run_test_receiver(&owner_config, owner_intent, command, ready_tx)
     });
     let mut owner_guard = ReceiverGuard {
@@ -438,11 +438,14 @@ fn package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image() {
         .stderr(Stdio::from(manager_log));
     manager.process_group(0);
     let mut manager = manager.spawn().expect("spawn prior-image manager child");
-    // Hosted runs can reach the persisted rollback state just before 90 seconds.
-    // Reserve time for the final action queries and child result serialization.
+    // The restore and the final durable action queries are separate phases.
+    // Under parallel Full load the restore alone has taken 119.7 seconds.
+    // Bound both phases without changing any production operation deadline.
+    const RESTORE_BUDGET: Duration = Duration::from_secs(120);
+    const VERIFY_BUDGET: Duration = Duration::from_secs(60);
     let manager_status = wait_child(
         &mut manager,
-        Duration::from_secs(120),
+        RESTORE_BUDGET + VERIFY_BUDGET,
         &manager_log_path,
         &manager_progress_path,
         &store_path,

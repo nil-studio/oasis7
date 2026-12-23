@@ -280,6 +280,106 @@ fn authenticated_no_task_cognition_own_agent_and_site_transfer_once() {
     }
 }
 
+fn install_transfer_grant(world: &mut World, source: &MaterialLedgerId, destination: &str) {
+    let owner = world.current_agent_owner("agent-a").unwrap();
+    world
+        .install_test_native_delegation_grant(AgentDelegationGrantV1 {
+            grant_id: "material-grant".into(),
+            source_id: owner.source_id,
+            issuer_id: "owner-a".into(),
+            owner_id: "owner-a".into(),
+            organization_id: None,
+            agent_id: "agent-a".into(),
+            object_id: format!("{source}->agent:{destination}:iron_ore"),
+            action_kinds: vec!["TransferMaterial".into()],
+            revision: 1,
+            period_id: "period".into(),
+            valid_from_tick: 0,
+            valid_until_tick: 1000,
+            limit_units: 10,
+            resource_kind: "electricity".into(),
+            revoked: false,
+        })
+        .unwrap();
+}
+
+fn colocate_agent(world: &mut World) {
+    let mut location = world.state().agent_location_authorities["agent-a"].clone();
+    location.location_id = "location".into();
+    location.authority_revision += 1;
+    world.set_agent_location_authority(location).unwrap();
+}
+
+#[test]
+fn granted_site_collection_requires_matching_owned_colocated_endpoints_and_replays_once() {
+    let mut base = fixture();
+    let source = MaterialLedgerId::site("owned-site");
+    let destination = MaterialLedgerId::agent("agent-a");
+    let mut collect = transfer(source.clone());
+    if let Action::TransferMaterial { to_ledger, .. } = &mut collect {
+        *to_ledger = destination.clone();
+    }
+    install_transfer_grant(&mut base, &source, "agent-a");
+    let mut colocated = base.clone();
+    colocate_agent(&mut colocated);
+
+    let mut access_only = colocated.clone();
+    let mut site = access_only.state().factory_site_authorities["owned-site"].clone();
+    site.owner_agent_id = "agent-b".into();
+    site.authorized_agent_ids = vec!["agent-a".into()];
+    site.authority_revision += 1;
+    access_only.register_factory_site_authority(site).unwrap();
+
+    let mut routed = collect.clone();
+    if let Action::TransferMaterial { distance_km, .. } = &mut routed {
+        *distance_km = 1;
+    }
+    let mut reroute = collect.clone();
+    if let Action::TransferMaterial { auto_reroute, .. } = &mut reroute {
+        *auto_reroute = true;
+    }
+    let mut wrong_material = collect.clone();
+    if let Action::TransferMaterial { kind, .. } = &mut wrong_material {
+        *kind = "iron_ingot".into();
+    }
+    for (mut world, action, reason) in [
+        (base, collect.clone(), "asset_source_unsupported"),
+        (access_only, collect.clone(), "asset_source_unsupported"),
+        (colocated.clone(), routed, "asset_source_unsupported"),
+        (colocated.clone(), reroute, "asset_source_unsupported"),
+        (colocated.clone(), wrong_material, "grant_scope_mismatch"),
+    ] {
+        let intent = signed(&world, action);
+        let before = serde_json::to_value(world.state()).unwrap();
+        let budget = world.agent_delegation_authorizations("agent-a").unwrap();
+        let err = world.commit_authenticated_cognition(intent).unwrap_err();
+        assert!(err.contains(reason), "{err}");
+        assert_eq!(serde_json::to_value(world.state()).unwrap(), before);
+        assert_eq!(
+            world.agent_delegation_authorizations("agent-a").unwrap(),
+            budget
+        );
+        assert!(world.agent_causal_receipts("agent-a").unwrap().is_empty());
+    }
+
+    let original = signed(&colocated, collect);
+    let receipt = colocated
+        .commit_authenticated_cognition(original.clone())
+        .unwrap();
+    let mut restored =
+        World::from_snapshot(colocated.snapshot(), colocated.journal().clone()).unwrap();
+    assert_eq!(
+        restored.commit_authenticated_cognition(original).unwrap(),
+        receipt
+    );
+    assert_eq!(restored.ledger_material_balance(&source, "iron_ore"), 7);
+    assert_eq!(
+        restored.ledger_material_balance(&destination, "iron_ore"),
+        13
+    );
+    assert_eq!(restored.agent_causal_receipts("agent-a").unwrap().len(), 1);
+}
+
 #[test]
 fn authenticated_cognition_material_source_keeps_native_grant_restrictions() {
     let base_world = fixture();
@@ -298,26 +398,7 @@ fn authenticated_cognition_material_source_keeps_native_grant_restrictions() {
         if let Action::TransferMaterial { to_ledger, .. } = &mut action {
             *to_ledger = MaterialLedgerId::agent(destination);
         }
-        let owner = world.current_agent_owner("agent-a").unwrap();
-        world
-            .install_test_native_delegation_grant(AgentDelegationGrantV1 {
-                grant_id: "material-grant".into(),
-                source_id: owner.source_id,
-                issuer_id: "owner-a".into(),
-                owner_id: "owner-a".into(),
-                organization_id: None,
-                agent_id: "agent-a".into(),
-                object_id: format!("{source}->agent:{destination}:iron_ore"),
-                action_kinds: vec!["TransferMaterial".into()],
-                revision: 1,
-                period_id: "period".into(),
-                valid_from_tick: 0,
-                valid_until_tick: 1000,
-                limit_units: 10,
-                resource_kind: "electricity".into(),
-                revoked: false,
-            })
-            .unwrap();
+        install_transfer_grant(&mut world, &source, destination);
         let intent = signed(&world, action);
         let before = serde_json::to_value(world.state()).unwrap();
         let budget = world.agent_delegation_authorizations("agent-a").unwrap();
@@ -411,36 +492,47 @@ fn authenticated_cognition_material_source_formal_sequence_guard_is_separate() {
 
 #[test]
 fn cognition_material_source_revalidates_current_owner_for_bound_decision() {
-    let mut world = fixture();
-    let action = transfer(MaterialLedgerId::site("owned-site"));
-    let decision = AgentDelegationDecisionV1 {
-        decision_request_id: "bound-site".into(),
-        agent_id: "agent-a".into(),
-        action_digest: crate::cognition_recovery::cognition_digest_v1(
-            "oasis7.cognition.action.v1",
-            &serde_json::to_value(&action).unwrap(),
-        ),
-        grant_id: None,
-        grant_revision: None,
-        quote_id: None,
-        quoted_units: 0,
-        quote_valid_until_tick: world.state().time + 1,
-        context: Default::default(),
-    };
-    world
-        .bind_agent_delegation_decision(decision.clone(), &action)
-        .unwrap();
-    let mut authority = world.state().factory_site_authorities["owned-site"].clone();
-    authority.owner_agent_id = "agent-b".into();
-    authority.authorized_agent_ids = vec!["agent-a".into()];
-    authority.authority_revision += 1;
-    world.register_factory_site_authority(authority).unwrap();
-    let before = serde_json::to_value(world.state()).unwrap();
-    let error = world
-        .bind_agent_delegation_decision(decision, &action)
-        .unwrap_err();
-    assert!(format!("{error:?}").contains("asset_source_unsupported"));
-    assert_eq!(serde_json::to_value(world.state()).unwrap(), before);
+    let base = fixture();
+    for granted in [false, true] {
+        let mut world = base.clone();
+        let source = MaterialLedgerId::site("owned-site");
+        let mut action = transfer(source.clone());
+        if granted {
+            colocate_agent(&mut world);
+            install_transfer_grant(&mut world, &source, "agent-a");
+            if let Action::TransferMaterial { to_ledger, .. } = &mut action {
+                *to_ledger = MaterialLedgerId::agent("agent-a");
+            }
+        }
+        let decision = AgentDelegationDecisionV1 {
+            decision_request_id: "bound-site".into(),
+            agent_id: "agent-a".into(),
+            action_digest: crate::cognition_recovery::cognition_digest_v1(
+                "oasis7.cognition.action.v1",
+                &serde_json::to_value(&action).unwrap(),
+            ),
+            grant_id: granted.then(|| "material-grant".into()),
+            grant_revision: granted.then_some(1),
+            quote_id: granted.then(|| "site-collection".into()),
+            quoted_units: 0,
+            quote_valid_until_tick: world.state().time + 1,
+            context: Default::default(),
+        };
+        world
+            .bind_agent_delegation_decision(decision.clone(), &action)
+            .unwrap();
+        let mut authority = world.state().factory_site_authorities["owned-site"].clone();
+        authority.owner_agent_id = "agent-b".into();
+        authority.authorized_agent_ids = vec!["agent-a".into()];
+        authority.authority_revision += 1;
+        world.register_factory_site_authority(authority).unwrap();
+        let before = serde_json::to_value(world.state()).unwrap();
+        let error = world
+            .bind_agent_delegation_decision(decision, &action)
+            .unwrap_err();
+        assert!(format!("{error:?}").contains("asset_source_unsupported"));
+        assert_eq!(serde_json::to_value(world.state()).unwrap(), before);
+    }
 }
 
 #[test]
