@@ -14,7 +14,7 @@ pub use protected::*;
 #[path = "fencing_request_work.rs"]
 mod request_work;
 pub use request_work::ProtectedOracleRequestWorkV1;
-pub const SEAL_DOMAIN: &str = "oasis7.endpoint.epoch-seal.v1";
+pub(crate) const SEAL_DOMAIN: &str = "oasis7.endpoint.epoch-seal.v1";
 pub const PROVIDER_DOMAIN: &str = "oasis7.endpoint.monotonic-provider.v1";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FencingError {

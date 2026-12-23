@@ -664,7 +664,8 @@ mod tests;
 
 #[path = "verified_recovery.rs"]
 mod recovery;
-pub use recovery::{PREPARATION_BYTES, Recovery, RetentionCheckpoint};
+pub(crate) use recovery::PREPARATION_BYTES;
+pub use recovery::{Recovery, RetentionCheckpoint};
 // dark: #8601
 #[path = "verified_consumed.rs"]
 mod consumed;

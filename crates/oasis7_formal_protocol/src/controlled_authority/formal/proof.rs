@@ -1,6 +1,6 @@
-pub const CANDIDATE_SIGN_DOMAIN_V1: &str = "oasis7.formal.candidate.sign.v1";
-pub const FINAL_RECEIPT_SIGN_DOMAIN_V1: &str = "oasis7.formal.final_receipt.sign.v1";
-pub const DECISION_PROOF_DOMAIN_V1: &str = "oasis7.formal.decision_proof_envelope.v1";
+pub(crate) const CANDIDATE_SIGN_DOMAIN_V1: &str = "oasis7.formal.candidate.sign.v1";
+pub(crate) const FINAL_RECEIPT_SIGN_DOMAIN_V1: &str = "oasis7.formal.final_receipt.sign.v1";
+pub(crate) const DECISION_PROOF_DOMAIN_V1: &str = "oasis7.formal.decision_proof_envelope.v1";
 #[path = "proof_completion.rs"]
 mod completion;
 use super::{crypto::*, *};

@@ -14,8 +14,8 @@ pub use append::{ArchiveManifestPrefixSelection, RetainedArchivePrefix};
 mod publication;
 pub use publication::{RawArchivePublishBudget, RawArchivePublishError};
 
-pub const MAX_RAW_WAL_BYTES: u32 = 64 * 1024 * 1024;
-pub const MAX_COLD_BUNDLE_BYTES: u32 = 65 * 1024 * 1024;
+pub(crate) const MAX_RAW_WAL_BYTES: u32 = 64 * 1024 * 1024;
+pub(crate) const MAX_COLD_BUNDLE_BYTES: u32 = 65 * 1024 * 1024;
 const HEADER_BYTES: usize = 109;
 const ENTRY_BYTES: usize = 224;
 pub(super) const PIN_AND_PATH_SCRATCH_BYTES: usize = 128 * 1024;
