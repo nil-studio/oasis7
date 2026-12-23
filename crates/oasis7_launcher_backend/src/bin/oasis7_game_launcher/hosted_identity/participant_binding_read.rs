@@ -109,10 +109,26 @@ impl IdentityService {
             }
             Ok(())
         })?;
-        let observation = if entry.formal_verifier.is_some() {
-            policy.binding(entry, request)?
+        let (observation, control) = if entry.formal_verifier.is_some() {
+            let until = request.valid_until_tick;
+            let view = policy.binding(entry, request)?;
+            let current = view.control.map(|control| {
+                json!({
+                    "generation": control.generation,
+                    "logical_tick": view.logical_tick,
+                    "proof_until_tick":until,
+                    "branch_id": view.branch_id,
+                    "reorg_epoch": view.reorg_epoch,
+                    "account_key":control.account_key,
+                    "policy_digest":control.policy_digest,
+                    "binding_digest":control.binding_digest,
+                    "current": control.current,
+                    "offer":control.offer,
+                })
+            });
+            (view.state, current)
         } else {
-            entry.read_binding(request)?
+            (entry.read_binding(request)?, None)
         };
         self.store.transaction(|tx| {
             if valid_session(tx, &token, epoch, now_ms())?.0.account_id != account {
@@ -140,6 +156,12 @@ impl IdentityService {
             });
             if let Some(publication) = policy.publication() {
                 reply["participant_formal_publication"] = json!(publication);
+                if let Some(control) = control {
+                    if control["generation"] != "0" {
+                        reply["next_action"] = json!("verify_control_device");
+                    }
+                    reply["participant_control"] = control;
+                }
             }
             // A generation is only a challenge. The browser must obtain a
             // reservation before it may create an Owner.

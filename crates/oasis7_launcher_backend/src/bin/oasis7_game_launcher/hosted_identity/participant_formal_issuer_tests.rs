@@ -48,6 +48,7 @@ enum Case {
     WrongGoal,
     StaleGoal,
     Discovery,
+    Transferred,
     Vacant,
     Bound,
     WrongVerifier,
@@ -125,6 +126,54 @@ fn serve(
                         FormalParticipantObservationV1::Slot(
                             ParticipantSlotResponseV1::from_pin(req, DecimalU64(20), state)
                                 .unwrap(),
+                        )
+                    }
+                    FormalParticipantQueryV1::Binding(req)
+                        if !policy && case == Case::Transferred =>
+                    {
+                        let r = &req.request;
+                        let account_key = request_digest(
+                            "participant-account-world",
+                            &(
+                                &r.identity_namespace.service_id,
+                                &r.identity_namespace.environment_id,
+                                &r.account_id,
+                                &r.expected_world.world_id,
+                                &r.expected_world.genesis_digest,
+                            ),
+                        )
+                        .unwrap();
+                        let state = ParticipantBindingStateV1::Bound {
+                            agent_id: "same-agent".into(),
+                            owner_key_digest: participant_owner_key_digest(
+                                &owner(8, "op").subject_public_key,
+                            )
+                            .unwrap(),
+                            owner_generation: DecimalU64(1),
+                            control_generation: DecimalU64(2),
+                        };
+                        let grant = ParticipantControlReadV1 {
+                            account_key,
+                            binding_digest: format!("blake3:{}", "12".repeat(32)),
+                            policy_digest: format!("blake3:{}", "13".repeat(32)),
+                            generation: DecimalU64(2),
+                            offer: None,
+                            current: Some(ProductionDeviceV1 {
+                                device_fingerprint: "ab".repeat(32),
+                                grant_id: "grant".into(),
+                                task_id: "smelt".into(),
+                                remaining_batches: DecimalU64(1),
+                                valid_until_tick: DecimalU64(24),
+                            }),
+                        };
+                        FormalParticipantObservationV1::Binding(
+                            ParticipantBindingResponseV1::from_pin_with_control(
+                                req,
+                                DecimalU64(20),
+                                state,
+                                Some(grant),
+                            )
+                            .unwrap(),
                         )
                     }
                     FormalParticipantQueryV1::Binding(req) if !policy => {
@@ -207,6 +256,30 @@ fn serve(
             }
         }
     })
+}
+
+#[test]
+fn qualified_handover_preserves_the_owner_and_returns_only_the_current_device() {
+    let mut f = IdentityService::model_executor_test_fixture();
+    let (s, t) = (&mut f.service, f.token.as_str());
+    start(s);
+    let task = serve(s, Case::Transferred, None);
+    let value = read_binding(s, t).unwrap();
+    task.join().unwrap();
+    assert_eq!(value["state"]["agent_id"], "same-agent");
+    assert_eq!(value["state"]["owner_generation"], "1");
+    assert_eq!(value["state"]["control_generation"], "2");
+    assert_eq!(value["next_action"], "verify_control_device");
+    assert_eq!(value["can_create_owner"], false);
+    assert!(value.get("reservation_generation").is_none());
+    let c = &value["participant_control"];
+    assert_eq!(c["generation"], "2");
+    assert_eq!(c["logical_tick"], "20");
+    assert_eq!(c["proof_until_tick"], "36");
+    assert_eq!(c["current"]["remaining_batches"], "1");
+    assert_eq!(c["current"]["device_fingerprint"], "ab".repeat(32));
+    assert!(c["offer"].is_null());
+    assert!(!value.to_string().contains("signature_hex"));
 }
 
 #[test]

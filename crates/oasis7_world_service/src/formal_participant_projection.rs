@@ -7,13 +7,18 @@ use oasis7_client_api::world_service::{
     CommitRef, ReadWorldViewResponse, SignedReadRequest,
     participant_discovery::{
         FormalParticipantObservationV1 as Observation, FormalParticipantQueryV1 as Query,
-        FormalParticipantRequestV1, ParticipantBindingRequestV1, ParticipantBindingResponseV1,
-        ParticipantBindingStateV1, ParticipantSlotResponseV1, ParticipantSlotStateV1,
+        FormalParticipantRequestV1, HandoverOfferV1, ParticipantBindingRequestV1,
+        ParticipantBindingResponseV1, ParticipantBindingStateV1, ParticipantControlReadV1,
+        ParticipantSlotResponseV1, ParticipantSlotStateV1, ProductionDeviceV1,
         participant_owner_key_digest,
     },
     request_digest,
 };
 use oasis7_runtime::World;
+use oasis7_world_state::service_admission::{
+    participant_control::{ApprovalV1, binding_digest},
+    participant_policy::policy_digest,
+};
 use serde_json::json;
 
 /// The caller first authenticates the formal request (including the service
@@ -49,7 +54,7 @@ pub fn observation(
         .ok_or("participant policy unavailable")?;
     if !registry.devlocal_policy_history.is_empty()
         || registry.policy_history.last().map(|proof| &proof.policy) != Some(policy)
-        || !state.participant_controls.is_empty()
+        || state.participant_controls.len() > registry.bindings.len()
         || policy.api_rev != 1
         || policy.generation != registry.policy_history.len() as u64
         || !(1..=256).contains(&policy.max_grant_ticks)
@@ -74,9 +79,9 @@ pub fn observation(
             Ok(Observation::Policy(value))
         }
         Query::Binding(signed) => {
-            binding_projection(world, commit, signed).map(Observation::Binding)
+            project_binding(world, commit, signed, true).map(Observation::Binding)
         }
-        Query::Slot(signed) => slot_projection(world, commit, signed).map(Observation::Slot),
+        Query::Slot(signed) => project_slot(world, commit, signed).map(Observation::Slot),
     }
 }
 
@@ -87,16 +92,50 @@ pub fn binding_projection(
     commit: &CommitRef,
     request: &SignedReadRequest<ParticipantBindingRequestV1>,
 ) -> Result<ParticipantBindingResponseV1, String> {
-    let state = match resolve(world, commit, request)? {
-        Some(owner) => ParticipantBindingStateV1::Bound {
-            agent_id: owner.agent_id,
-            owner_key_digest: owner.owner_key_digest,
-            owner_generation: owner.owner_generation,
-            control_generation: DecimalU64(0),
-        },
-        None => ParticipantBindingStateV1::Unknown,
+    require_ordinary(world)?;
+    project_binding(world, commit, request, false)
+}
+
+// Ordinary observations lack the independent formal verifier. Do not
+// expand that surface when enabling qualified reads of control history.
+fn require_ordinary(world: &World) -> Result<(), String> {
+    if !world
+        .capability_revocation_state()
+        .participant_controls
+        .is_empty()
+    {
+        return Err("participant control read not enabled".into());
+    }
+    Ok(())
+}
+
+fn project_binding(
+    world: &World,
+    commit: &CommitRef,
+    request: &SignedReadRequest<ParticipantBindingRequestV1>,
+    qualified: bool,
+) -> Result<ParticipantBindingResponseV1, String> {
+    let (state, control) = match resolve(world, commit, request, qualified)? {
+        Some(owner) => (
+            ParticipantBindingStateV1::Bound {
+                agent_id: owner.agent_id,
+                owner_key_digest: owner.owner_key_digest,
+                owner_generation: owner.owner_generation,
+                control_generation: owner
+                    .control
+                    .as_ref()
+                    .map_or(DecimalU64(0), |c| c.generation),
+            },
+            owner.control,
+        ),
+        None => (ParticipantBindingStateV1::Unknown, None),
     };
-    ParticipantBindingResponseV1::from_pin(request, DecimalU64(world.state().time), state)
+    ParticipantBindingResponseV1::from_pin_with_control(
+        request,
+        DecimalU64(world.state().time),
+        state,
+        control,
+    )
 }
 
 pub fn slot_projection(
@@ -104,7 +143,21 @@ pub fn slot_projection(
     commit: &CommitRef,
     request: &SignedReadRequest<ParticipantBindingRequestV1>,
 ) -> Result<ParticipantSlotResponseV1, String> {
-    let state = match resolve(world, commit, request)? {
+    require_ordinary(world)?;
+    project_slot(world, commit, request)
+}
+
+fn project_slot(
+    world: &World,
+    commit: &CommitRef,
+    request: &SignedReadRequest<ParticipantBindingRequestV1>,
+) -> Result<ParticipantSlotResponseV1, String> {
+    let state = match resolve(world, commit, request, false)? {
+        // Slot recovery checks only the original Owner. A transferred (even
+        // since revoked) account must never re-enter that issuance path.
+        Some(owner) if owner.control.is_some() => {
+            return Err("participant requires control recovery".into());
+        }
         Some(owner) => ParticipantSlotStateV1::Bound {
             agent_id: owner.agent_id,
             owner_key_digest: owner.owner_key_digest,
@@ -147,12 +200,14 @@ struct CurrentBinding {
     agent_id: String,
     owner_key_digest: String,
     owner_generation: DecimalU64,
+    control: Option<ParticipantControlReadV1>,
 }
 
 fn resolve(
     world: &World,
     commit: &CommitRef,
     request: &SignedReadRequest<ParticipantBindingRequestV1>,
+    qualified: bool,
 ) -> Result<Option<CurrentBinding>, String> {
     let q = &request.request;
     let rev = world.capability_revocation_state();
@@ -184,11 +239,6 @@ fn resolve(
     {
         return Err("participant binding policy, issuer or history mismatch".into());
     }
-    // #10349: replace this guard with a verified control generation when the
-    // runtime accepts populated control checkpoints and enforces all fences.
-    if !rev.participant_controls.is_empty() {
-        return Err("participant control read not enabled".into());
-    }
     // Same stable scope as participant::account_key, excluding the issuer
     // instance epoch. Never fabricate an owner registration just to read it.
     let key = request_digest(
@@ -201,7 +251,11 @@ fn resolve(
             &q.expected_world.genesis_digest,
         ),
     )?;
+    let control = rev.participant_controls.get(&key);
     let Some(receipt) = registry.bindings.get(&key) else {
+        if control.is_some() {
+            return Err("participant control has no binding".into());
+        }
         // An accepted submit can still be volatile or queued on a different
         // provider. A missing row is never evidence that a new Owner is safe.
         return Ok(None);
@@ -229,9 +283,117 @@ fn resolve(
     {
         return Err("participant binding current owner mismatch".into());
     }
+    // The issuer sees only this binding at the selected cut. Recompute on
+    // both nodes. No old device, signature, private proof or history leaves
+    // the World. A successor without remaining scope stays fenced.
+    if let Some(row) = control {
+        row.validate_binding(receipt, policy, tick)?;
+    }
+    let generation = control.map_or(0, |row| row.generation());
+    let control = if qualified || generation != 0 {
+        Some(ParticipantControlReadV1 {
+            account_key: key,
+            binding_digest: binding_digest(receipt)?,
+            policy_digest: policy_digest(policy)?,
+            generation: DecimalU64(generation),
+            offer: control
+                .and_then(|row| row.handover_offer(tick))
+                .map(|offer| {
+                    let (device_fingerprint, handover_id) = match &offer.grant.approval {
+                        ApprovalV1::AuthenticatedDevice => (None, None),
+                        ApprovalV1::Single {
+                            device,
+                            handover_id,
+                        } => (Some(hex::encode(device)), Some(handover_id.clone())),
+                    };
+                    HandoverOfferV1 {
+                        grant_id: offer.grant_id.to_owned(),
+                        task_id: offer.grant.task_id.clone(),
+                        remaining_batches: DecimalU64(offer.remaining_batches),
+                        valid_until_tick: DecimalU64(offer.grant.valid_until),
+                        device_fingerprint,
+                        handover_id,
+                    }
+                }),
+            current: control
+                .and_then(|row| row.current_production(tick))
+                .map(|scope| ProductionDeviceV1 {
+                    device_fingerprint: hex::encode(scope.device),
+                    grant_id: scope.grant_id.to_owned(),
+                    task_id: scope.task_id.to_owned(),
+                    remaining_batches: DecimalU64(scope.remaining_batches),
+                    valid_until_tick: DecimalU64(scope.valid_until),
+                }),
+        })
+    } else {
+        None
+    };
     Ok(Some(CurrentBinding {
+        control,
         agent_id: receipt.agent_id.clone(),
         owner_key_digest: participant_owner_key_digest(&receipt.owner_public_key)?,
         owner_generation: receipt.owner_generation,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oasis7_client_api::world_service::{
+        private_goal::verify_owner_signature_strict, sign_read_request,
+    };
+    use oasis7_world_state::service_admission::participant_control::proof::{
+        ControlIntentV1, DEVICE_ACCEPT, FRESH_ADMISSION, OWNER_GRANT, OWNER_REVOKE,
+        device_fingerprint,
+    };
+
+    #[test]
+    fn browser_control_proposals_use_the_runtime_image_and_not_the_admission_domain() {
+        let owner = "03".repeat(32);
+        let device_key = "04".repeat(32);
+        let public = sign_read_request("test", (), &device_key)
+            .unwrap()
+            .subject_public_key;
+        let raw: [u8; 32] = hex::decode(public).unwrap().try_into().unwrap();
+        let fingerprint = blake3::derive_key("oasis7.participant.control.device.v1", &raw);
+        assert_eq!(device_fingerprint(&raw), fingerprint);
+        let single = json!({"single":{"device":fingerprint,"handover_id":"takeover"}});
+        let grant = |approval| {
+            json!({"grant":{"approval":approval,"task_id":"smelt",
+          "max_batches":2,"valid_from":24,"valid_until":90}})
+        };
+        for (domain, signer, change) in [
+            (OWNER_GRANT, &owner, grant(single)),
+            (OWNER_GRANT, &owner, grant(json!("authenticated_device"))),
+            (
+                OWNER_REVOKE,
+                &owner,
+                json!({"revoke":{"grant_id":"permit"}}),
+            ),
+            (
+                DEVICE_ACCEPT,
+                &device_key,
+                json!({"handover":{"grant_id":"permit","device":fingerprint}}),
+            ),
+        ] {
+            // Browser protocol signing accepts a JSON value. Runtime verifies
+            // the typed control intent; both must encode identical bytes.
+            let intent = json!({"account_key":"account","binding_digest":"binding","policy_digest":"policy",
+                "branch_id":"main","reorg_epoch":1,"operation_id": if domain == DEVICE_ACCEPT {"takeover"} else {"next"},
+                "expected_generation":2,"valid_from_tick":24,"valid_until_tick":30,"change":change});
+            let signed = sign_read_request(domain, intent, signer).unwrap();
+            let typed: ControlIntentV1 = serde_json::from_value(signed.request).unwrap();
+            let verify = |purpose| {
+                verify_owner_signature_strict(
+                    purpose,
+                    &typed,
+                    &signed.subject_public_key,
+                    &signed.signature_hex,
+                )
+            };
+            verify(domain).unwrap();
+            verify(FRESH_ADMISSION)
+                .expect_err("device and Owner signatures cannot establish fresh admission");
+        }
+    }
 }

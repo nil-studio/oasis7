@@ -201,3 +201,18 @@ it("keeps an issued login behind the map gate and asks explicitly before sending
     expect(screen.queryByText("开始试玩")).toBeNull();
   } finally { core.state.auth.available = false; }
 });
+
+it("does not turn an observed device allowance into map admission, and rechecks expiry", async () => {
+  active = ready.accountId;
+  run.mockResolvedValue({ phase: "existing_session" });
+  admit.mockResolvedValueOnce({ phase: "control_confirmed", remaining: "2" })
+    .mockResolvedValueOnce({ phase: "control_inactive" });
+  render(() => <HostedLoginGate requestAdmission={admit} />);
+  fireEvent.click(await next("继续游戏"));
+  await screen.findByText(/剩余 2 批/);
+  fireEvent.click(await next("重新核对"));
+  await screen.findByText(/没有可用的生产授权/);
+  expect(admit.mock.calls[1][0].accountId).toBe(active);
+  expect(screen.queryByText("开始游戏")).toBeNull();
+  expect(core.joinHostedAccountWorld).not.toHaveBeenCalled();
+});

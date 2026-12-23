@@ -1,9 +1,10 @@
 // Optional admission step for the canonical participant entry. This owns only
 // the applicant. Owner keys, signed originals, delivery and world verification
 // stay in their existing stores. Merely reading a binding cannot allocate keys.
+import { createParticipantHandover } from "./browser_participant_handover.js";
 import { createBrowserGameDatabase, createBrowserOwnerIdentity, createBrowserSigningKey,
   validateBrowserSigningKey } from "./browser_game_identity.js";
-import { BrowserParticipantError, createBrowserParticipantEntry, createBrowserParticipantGateway, discoverBrowserParticipant } from "./browser_participant_entry.js";
+import { BrowserParticipantError, createBrowserParticipantEntry, createBrowserParticipantGateway, discoverBrowserParticipant, isParticipantFormalAnchor } from "./browser_participant_entry.js";
 
 const fail = code => { throw new BrowserParticipantError(code); };
 const hex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
@@ -48,7 +49,7 @@ export function createBrowserFirstOwner(options = {}) {
   }
   async function read() {
     active();
-    await discoverBrowserParticipant(transport, config);
+    const discovery = await discoverBrowserParticipant(transport, config);
     const result = await call("/participant/binding", {}, "participant_binding");
     const { state, reservation_generation: generation } = result;
     if (result.can_create_owner !== false || !["unknown", "pending", "bound"].includes(state?.status)
@@ -57,7 +58,27 @@ export function createBrowserFirstOwner(options = {}) {
       || (state.status === "bound" && (typeof state.agent_id !== "string" || !state.agent_id
         || !/^blake3:[a-f0-9]{64}$/.test(state.owner_key_digest) || !positive(state.owner_generation)
         || !decimal(state.control_generation)))) fail("participant_response_unknown");
-    return { state, generation };
+    const { participant_control: control, participant_formal_publication: publication } = result;
+    if (state.status !== "bound" || control === undefined) {
+      if (control !== undefined || (state.status === "bound" && state.control_generation !== "0")) fail("participant_response_unknown");
+      return { state, generation };
+    }
+    // The launcher compares two independently qualified projections. Even
+    // an expended or revoked grant must retain the nonzero generation.
+    const id = v => typeof v === "string" && !!v && v.trim() === v && v.length <= 256 && !/[\u0000-\u001f\u007f-\u009f]/.test(v);
+    if (discovery.phase_capabilities.formal_participant_lookup !== true
+      || !isParticipantFormalAnchor(publication?.anchor) || !hex32(publication.checkpoint_digest)
+      || !hex32(publication.authority_context) || control?.generation !== state.control_generation
+      || !decimal(control.logical_tick)
+      || result.next_action !== (state.control_generation === "0" ? "verify_original_owner" : "verify_control_device"))
+      fail("participant_response_unknown");
+    const current = control.current;
+    if (current !== null && (state.control_generation === "0" || !hex32(current?.device_fingerprint) || current.device_fingerprint === "0".repeat(64)
+      || !positive(current.remaining_batches) || !id(current.task_id) || !id(current.grant_id)
+      || !decimal(current.valid_until_tick) || BigInt(current.valid_until_tick) < BigInt(control.logical_tick)))
+      fail("participant_response_unknown");
+    handover.check({ state, control, publication });
+    return { state, control, publication };
   }
   function check(row) {
     if (row === undefined) return;
@@ -148,6 +169,9 @@ export function createBrowserFirstOwner(options = {}) {
   async function open(binding, row) {
     let ownerSigner, firstOwner;
     if (binding.state.status === "bound") {
+      // A transferred binding cannot be reopened through the Owner-only
+      // API, including callers that skip the map admission component.
+      if (binding.state.control_generation !== "0") fail("control_elsewhere");
       // Only the original key can recover. The issuer checks its digest and
       // the participant codec verifies the signed world result.
       ownerSigner = await owners.getExisting(scope);
@@ -190,7 +214,16 @@ export function createBrowserFirstOwner(options = {}) {
       recoveryOnly: binding.state.status === "bound", signal, cryptoImpl, fetchImpl, isCurrent: () => { active(); return true; } });
     return { participant, ownerSigner, operation: firstOwner?.operation };
   }
+  const handover = createParticipantHandover({ codec, fields, scopeKey, storage, cryptoImpl, active,
+    getOwner: () => owners.getExisting(scope), issuer: config.participantIssuerPublicKey });
   return {
+    // Never infer consent from login or first binding. Only a new explicit
+    // confirmation, with a re-read under the account lock, creates a proof.
+    // The formal writer and fresh admission are independent prerequisites.
+    prepareControlDevice: consent => locked(consent, b => handover.target(b)),
+    previewControl: (consent, choice) => locked(consent, b => handover.preview(b, choice)),
+    confirmControl: (consent, view) => locked(consent, b => handover.confirm(b, view)),
+    matchesControlDevice: seen => handover.matches(seen),
     async read() {
       const binding = await read();
       if (binding.state.status === "bound") return binding;

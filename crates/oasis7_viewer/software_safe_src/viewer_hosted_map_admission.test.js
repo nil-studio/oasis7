@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { installSession } from "./viewer_auth_session_module.js";
+import { generateEphemeralEd25519Keypair } from "./viewer_auth_crypto.js";
 import { createHostedMapAdmission } from "./viewer_hosted_map_admission.js";
 
 const accountId = "player", agentId = "robot", world = "world";
@@ -150,4 +152,48 @@ describe("hosted map admission", () => {
     f.frame();
     expect(f.publish).not.toHaveBeenCalled();
   });
+});
+
+it("rechecks the installed device against the same account and task without admitting a successor as Owner", async () => {
+  const f = fixture();
+  const pair = await generateEphemeralEd25519Keypair();
+  await installSession(f.state, { ...pair, available: true, playerId: "p", deviceSessionId: "device",
+    sessionEpoch: 4, source: "hosted_account_cookie", hostedAccountId: accountId, registrationStatus: "registered",
+    runtimeStatus: "registered", boundAgentId: agentId });
+  const seen = () => ({
+    state: { ...binding().state, control_generation: "2" },
+    control: { generation: "2", logical_tick: "9", current: { device_fingerprint: pair.publicKey,
+      remaining_batches: "2", grant_id: "allow", task_id: "smelt", valid_until_tick: "10" } },
+    publication: { checkpoint_digest: "a", authority_context: "b", anchor: { position: 4,
+      record_id: "c", active_authority_id: "d" } },
+  });
+  f.entry.read.mockImplementation(async () => seen());
+  f.entry.matchesControlDevice = vi.fn(async b => b.control.current.device_fingerprint === pair.publicKey);
+  expect(await f.play()).toEqual({ phase: "control_confirmed", remaining: "2" });
+  expect(f.entry.read).toHaveBeenCalledTimes(2);
+  for (const mutate of [
+    v => { v.control.current = null; },
+    v => { v.state.control_generation = "3"; },
+    v => { v.control.current.device_fingerprint = "old"; },
+    v => { v.control.current.task_id = "other"; },
+    v => { v.control.current.remaining_batches = "1"; },
+    v => { v.publication.anchor.position--; },
+    v => { v.publication.anchor.record_id = "other"; },
+    v => { v.publication.authority_context = "other"; },
+  ]) {
+    const late = seen();
+    mutate(late);
+    f.entry.read.mockResolvedValueOnce(seen()).mockResolvedValueOnce(late);
+    expect(await f.play()).toEqual({ phase: "verify_world" });
+  }
+  const inactive = seen();
+  inactive.control.current = null;
+  f.entry.read.mockResolvedValueOnce(inactive);
+  expect(await f.play()).toEqual({ phase: "control_inactive" });
+  f.state.auth = { ...f.state.auth };
+  expect(await f.play()).toEqual({ phase: "control_elsewhere" });
+  expect(f.entry.openObserved).not.toHaveBeenCalled();
+  expect(f.join).not.toHaveBeenCalled();
+  expect(f.publish).not.toHaveBeenCalled();
+  expect(f.focus).not.toHaveBeenCalled();
 });

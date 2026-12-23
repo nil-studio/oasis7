@@ -8,6 +8,7 @@ pub const PARTICIPANT_OWNER_VIEW_PATH: &str = "/v1/world/participant-owner-view"
 pub const PARTICIPANT_STARTER_ELIGIBILITY_PATH: &str = "/v1/world/participant-starter-eligibility";
 #[path = "participant_binding.rs"]
 mod binding;
+pub use binding::{HandoverOfferV1, ParticipantControlReadV1, ProductionDeviceV1};
 pub use binding::{
     PARTICIPANT_BINDING_PATH, PARTICIPANT_SLOT_PATH, ParticipantBindingRequestV1,
     ParticipantBindingResponseV1, ParticipantBindingStateV1, ParticipantSlotResponseV1,
