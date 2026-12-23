@@ -832,6 +832,28 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 self.assertFalse(artifacts.limit_ordinary_runtime_libtest_jobs(
                     'ordinary', mixed[:7] + mixed[8:], [], env, variant=variant))
 
+    def test_dispatched_full_without_image_bounds_only_required_candidate_libtests(self):
+        env = dict(GITHUB_JOB='oasis7-test-build-candidate', GITHUB_EVENT_NAME='workflow_dispatch',
+                   GITHUB_REF='refs/heads/main', ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER='true')
+        args = ['build', '-p', 'oasis7_runtime', '-p', 'oasis7_chain_runtime', '--tests',
+                '--bin', 'oasis7_local_server', '--features', 'oasis7_runtime/test_tier_required']
+        def limited(environment, command=args, variant='required', scope='ordinary'):
+            return artifacts.limit_ordinary_runtime_libtest_jobs(
+                scope, command, ['oasis7_runtime/test_tier_required'], environment, variant=variant)
+
+        self.assertTrue(limited(env))
+        with ExitStack() as resources:
+            child, policy = artifacts.ordinary_runtime_compiler_environment(env, resources, args=args)
+            self.assertEqual(policy, 'serial_candidate_runtime_libtest')
+            self.assertEqual(child, env | {'CARGO_BUILD_JOBS': '1'})
+        for key, value in [('GITHUB_REF', 'refs/heads/topic'), ('GITHUB_EVENT_NAME', 'pull_request'),
+                           ('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER', 'false'),
+                           ('GITHUB_JOB', 'oasis7-test-build-trusted'), ('ORDINARY_BUILD_IMAGE', 'image')]:
+            self.assertFalse(limited(env | {key: value}))
+        self.assertFalse(limited(env, [*args, '--jobs=2']))
+        self.assertFalse(limited(env, variant='viewer'))
+        self.assertFalse(limited(env, scope='formal'))
+
     def test_dependency_job_reuses_required_graph_without_heavy_targets(self):
         args = ['test', '-p', 'oasis7_runtime', '-p', 'oasis7_node', '--tests',
                 '--features', 'oasis7_runtime/test_tier_required', '--no-run']
