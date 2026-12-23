@@ -282,7 +282,12 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
                     candidate.branch,
                 )
                 .map_err(|error| error.to_string())?;
-                control::check_saved_output(&candidate)?;
+                control::check_saved_output(
+                    &candidate,
+                    recovery.original_authority(),
+                    self.anchor.head(),
+                    &self.world,
+                )?;
                 return Ok(candidate);
             }
             let certificate = pending
@@ -311,7 +316,29 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             })
             .map_err(|error| error.to_string())?;
         if let Some(candidate) = pending.candidate {
-            control::check_saved_output(&candidate)?;
+            if self.anchor.authority().definition().profile_version == 2 {
+                if candidate.frozen.as_ref() != Some(executable.certificate())
+                    || candidate.frozen_material.as_ref() != Some(executable.material())
+                    || candidate.branch != FormalCompletionBranchV1::Normal
+                {
+                    return Err("saved candidate differs from the committed Frozen input".into());
+                }
+                verify_formal_candidate(
+                    &candidate.candidate,
+                    candidate.frozen.as_ref(),
+                    self.anchor.authority(),
+                    Some(self.anchor.head()),
+                    None,
+                    candidate.branch,
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            control::check_saved_output(
+                &candidate,
+                self.anchor.authority(),
+                self.anchor.head(),
+                &self.world,
+            )?;
             return Ok(candidate);
         }
         timing.step(

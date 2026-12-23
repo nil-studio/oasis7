@@ -150,6 +150,18 @@ fn execute_with_business_reader(
         genesis_ref: authority.definition().world.genesis_digest.clone(),
     });
     executor.formal_retention_enabled = formal_retention;
+    if formal_retention && super::driver_replicated_input::has_participant_batch(&original.context)?
+    {
+        use oasis7_distfs::controlled_authority::replicated_protocol::ArtifactRole;
+        use oasis7_runtime::service_admission::participant_handover::transaction::retained;
+        let manifest = capture::role_bytes(frozen.material(), ArtifactRole::ExecutionManifest)?;
+        executor.participant_input = Some(Box::new(retained::Batch::verify(
+            authority,
+            parent,
+            frozen.certificate(),
+            &manifest,
+        )?));
+    }
     #[cfg(all(test, unix))]
     super::formal_crash_test_boundary::mark_execution_started(&original.context.node_block_hash);
     let execution_result = executor.on_commit(original.context.clone())?;
@@ -217,7 +229,7 @@ fn execute_with_business_reader(
             )
             .map_err(|e| format!("{e:?}"))?
     } else {
-        oasis7_runtime_host::world::from_snapshot(output_snapshot, output_journal)
+        oasis7_runtime_world_host::world::from_snapshot(output_snapshot, output_journal)
             .map_err(|e| format!("{e:?}"))?
     };
     let reader = business_reader.cloned().unwrap_or_else(|| {
@@ -227,6 +239,7 @@ fn execute_with_business_reader(
     });
     let retained_outputs = if formal_retention {
         Some(formal_package::FormalRetainedExecutionOutputs {
+            participant: executor.participant_output.take(),
             new_results: executor.formal_new_results.clone(),
             event_root: executor
                 .formal_event_root

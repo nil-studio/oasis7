@@ -25,43 +25,25 @@ const canonicalClaimEvidence = `<!doctype html>
 `;
 
 try {
-  assert.deepEqual(parseViewerFinalizationArgs([]), { profile: "release", canonicalOnly: true });
-  assert.deepEqual(parseViewerFinalizationArgs(["release"]), { profile: "release", canonicalOnly: true });
-  assert.deepEqual(parseViewerFinalizationArgs(["visual-test"]), { profile: "visual-test", canonicalOnly: true });
-  assert.deepEqual(parseViewerFinalizationArgs(["release", "--canonical-only"]), {
-    profile: "release", canonicalOnly: true,
-  });
-  assert.deepEqual(parseViewerFinalizationArgs(["--canonical-only", "visual-test"]), {
-    profile: "visual-test", canonicalOnly: true,
-  });
-  assert.deepEqual(parseViewerFinalizationArgs(["visual-test", "--canonical-only"]), {
-    profile: "visual-test", canonicalOnly: true,
-  });
-  assert.deepEqual(parseViewerFinalizationArgs(["--canonical-only"]), {
-    profile: "release", canonicalOnly: true,
-  });
+  assert.deepEqual(parseViewerFinalizationArgs([]), { profile: "release" });
+  assert.deepEqual(parseViewerFinalizationArgs(["release"]), { profile: "release" });
+  assert.deepEqual(parseViewerFinalizationArgs(["visual-test"]), { profile: "visual-test" });
   for (const invalid of [
-    ["unknown"], ["release", "visual-test"], ["--canonical-only", "--canonical-only"],
-    ["release", "--unknown"], ["--unknown", "--canonical-only"],
+    ["unknown"], ["release", "visual-test"], ["--canonical-only"],
+    ["release", "--canonical-only"], ["visual-test", "--canonical-only"],
+    ["release", "--unknown"],
   ]) {
     assert.throws(() => parseViewerFinalizationArgs(invalid), /usage: finalize-software-safe-build/);
   }
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
-  assert.match(
-    packageJson.scripts["build:viewer:canonical-only"],
-    /finalize-software-safe-build\.mjs release --canonical-only$/,
-  );
+  assert.equal(packageJson.scripts["build:viewer:canonical-only"], undefined);
+  assert.equal(packageJson.scripts["build:viewer:visual-test:canonical-only"], undefined);
   assert.match(
     packageJson.scripts["build:viewer"],
     /finalize-software-safe-build\.mjs$/,
   );
   assert.match(packageJson.scripts["build:viewer:visual-test"],
     /^vite build --mode visual-test --config vite\.software-safe\.config\.mjs && node \.\/scripts\/finalize-software-safe-build\.mjs visual-test$/);
-  assert.equal(
-    packageJson.scripts["build:viewer:visual-test:canonical-only"],
-    packageJson.scripts["build:viewer:visual-test"] + " --canonical-only",
-    "visual-test canonical-only must preserve the same Vite test profile and only change emitted aliases",
-  );
   await mkdir(distDir, { recursive: true });
   await writeFile(join(viewerRoot, "viewer.html"), canonicalHtml, "utf8");
   await writeFile(join(viewerRoot, "viewer_first_agent_claim_evidence.html"), canonicalClaimEvidence, "utf8");

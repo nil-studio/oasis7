@@ -1,4 +1,26 @@
-fn run_test_with_timeout(
+use super::gossip_udp::{GossipCommitMessage, GossipEndpoint, GossipMessage};
+use super::*;
+use ed25519_dalek::{Signer as _, SigningKey};
+use oasis7_cas::{FileStore as _, LocalCasStore, SingleWriterReplicationGuard};
+use oasis7_consensus::node_consensus_signature::{
+    NodeConsensusMessageSigner as ConsensusMessageSigner, sign_attestation_message,
+    sign_commit_message, sign_proposal_message, verify_commit_message_signature,
+};
+use oasis7_proto::distributed::WorldHeadAnnounce;
+use oasis7_proto::distributed_dht::{
+    self as proto_dht, MembershipDirectorySnapshot, ProviderRecord, SignedPeerRecord,
+};
+use oasis7_proto::distributed_net::NetworkSubscription;
+use oasis7_proto::world_error::WorldError;
+use serde::Serialize;
+use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::net::UdpSocket;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub(super) fn run_test_with_timeout(
     name: &'static str,
     timeout: std::time::Duration,
     test: impl FnOnce() + Send + 'static,
@@ -68,7 +90,7 @@ fn fetch_blob_range_admits_legacy_v1_two_mib_request() {
     assert_eq!(limit, LEGACY_V1_FETCH_BLOB_BYTES as usize);
 }
 
-fn test_fetch_blob_response(
+pub(super) fn test_fetch_blob_response(
     found: bool,
     blob: Option<Vec<u8>>,
 ) -> super::replication::FetchBlobResponse {
@@ -80,21 +102,30 @@ fn test_fetch_blob_response(
     }
 }
 
-include!("tests_consensus_signatures.rs");
-include!("tests_clock_and_replication.rs");
-include!("tests_replication_gossip.rs");
-include!("tests_observer_consensus_subscription.rs");
-include!("tests_replication_rebroadcast.rs");
-include!("tests_storage_replication.rs");
+#[path = "tests_clock_and_replication.rs"]
+mod clock_and_replication;
+#[path = "tests_consensus_signatures.rs"]
+mod consensus_signatures;
+#[path = "tests_observer_consensus_subscription.rs"]
+mod observer_consensus_subscription;
+#[path = "tests_replication_gossip.rs"]
+mod replication_gossip;
+#[path = "tests_replication_rebroadcast.rs"]
+mod replication_rebroadcast;
+#[path = "tests_storage_replication.rs"]
+mod storage_replication;
+
+use consensus_signatures::*;
 mod non_sequencer_followers;
+#[path = "tests_replicated_execution_input.rs"]
+mod replicated_execution_input;
 mod replication_state_sync;
 mod restart_reconcile;
 #[path = "tests_consensus_progress_observer_failure.rs"]
 mod tests_consensus_progress_observer_failure;
 #[path = "tests_fetch_blob_chunking.rs"]
 mod tests_fetch_blob_chunking;
-#[path = "tests_hello_throttle.rs"]
-mod tests_hello_throttle;
-include!("tests_replicated_execution_input.rs");
 #[path = "tests_guarded_execution.rs"]
 mod tests_guarded_execution;
+#[path = "tests_hello_throttle.rs"]
+mod tests_hello_throttle;

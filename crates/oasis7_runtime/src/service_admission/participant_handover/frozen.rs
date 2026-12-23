@@ -88,11 +88,25 @@ fn frame<T: Serialize>(
     command: Command,
 ) -> Result<(u64, Vec<u8>), String> {
     let identity = &parent.record().world;
-    let key = RequestKey {
-        world: WorldIdentity {
+    service_frame(
+        &WorldIdentity {
             world_id: identity.world_id.clone(),
             genesis_digest: identity.genesis_digest.clone(),
         },
+        intent,
+        proof,
+        command,
+    )
+}
+
+pub(super) fn service_frame<T: Serialize>(
+    identity: &WorldIdentity,
+    intent: &ControlIntentV1,
+    proof: &T,
+    command: impl Serialize,
+) -> Result<(u64, Vec<u8>), String> {
+    let key = RequestKey {
+        world: identity.clone(),
         // One operation space per account across Owner and successor devices.
         verified_subject: intent.account_key.clone(),
         operation_domain: DOMAIN.into(),

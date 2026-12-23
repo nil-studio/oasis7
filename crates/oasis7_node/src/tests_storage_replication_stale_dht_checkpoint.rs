@@ -1,4 +1,6 @@
-fn assert_stale_dht_checkpoint_provenance(
+use super::*;
+
+pub(super) fn assert_stale_dht_checkpoint_provenance(
     replication: &ReplicationRuntime,
     world_id: &str,
     checkpoint_height: u64,
@@ -53,7 +55,7 @@ fn assert_stale_dht_checkpoint_provenance(
     );
 }
 
-fn peer_head_checkpoint_before_height_one(
+pub(super) fn peer_head_checkpoint_before_height_one(
     initial_peer_head: InitialPeerHead,
     initial_checkpoint_fetch_available: bool,
 ) {
@@ -116,7 +118,7 @@ fn fresh_observer_with_observed_high_head_defers_height_one_without_checkpoint_c
     );
 }
 
-fn seed_consistent_high_peer_heads(engine: &mut PosNodeEngine, height: u64) {
+pub(super) fn seed_consistent_high_peer_heads(engine: &mut PosNodeEngine, height: u64) {
     let head = PeerCommittedHead {
         height,
         block_hash: format!("block-{height}"),
@@ -722,9 +724,9 @@ fn fresh_observer_does_not_reenter_height_one_after_high_checkpoint_retry_become
     let _ = fs::remove_dir_all(&dir_c);
 }
 
-struct PackageProbeHeightOneFailureHook {
-    incremental_commits: Vec<u64>,
-    rollback_heights: Vec<u64>,
+pub(super) struct PackageProbeHeightOneFailureHook {
+    pub(super) incremental_commits: Vec<u64>,
+    pub(super) rollback_heights: Vec<u64>,
 }
 
 impl NodeExecutionHook for PackageProbeHeightOneFailureHook {

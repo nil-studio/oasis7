@@ -332,7 +332,7 @@ fn validate_transition_inner(
     for action in &c.committed_actions {
         action.validate().map_err(|e| format!("{e:?}"))?;
     }
-    if super::driver_replicated_input::has_simulator_or_bootstrap(c)? {
+    if super::driver_replicated_input::validate_profile(c, formal_worlds.is_some())? {
         return Err("guarded execution rejects simulator/bootstrap mutations".into());
     }
     let before: Snapshot = capture::decode_snapshot(before_snapshot_bytes)?;
@@ -353,10 +353,10 @@ fn validate_transition_inner(
         None
     } else {
         Some((
-            oasis7_runtime_host::world::from_snapshot(before.clone(), before_journal.clone())
+            oasis7_runtime_world_host::world::from_snapshot(before.clone(), before_journal.clone())
                 .map_err(|e| format!("live predecessor restore: {e:?}"))?
                 .with_release_security_policy(release_policy.clone()),
-            oasis7_runtime_host::world::from_snapshot(after.clone(), after_journal.clone())
+            oasis7_runtime_world_host::world::from_snapshot(after.clone(), after_journal.clone())
                 .map_err(|e| format!("live candidate restore: {e:?}"))?,
         ))
     };

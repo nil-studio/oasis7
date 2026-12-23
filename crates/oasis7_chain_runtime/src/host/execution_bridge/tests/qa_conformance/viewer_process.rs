@@ -1,6 +1,6 @@
 //! Exercises the shipped viewer main and newline protocol with no node filesystem access.
 use super::*;
-use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot as NativeHostSnapshot;
+use oasis7_runtime_world_host::simulator_archive::persist::WorldSnapshot as NativeHostSnapshot;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Stdio};
 use std::{cell::Cell, rc::Rc};

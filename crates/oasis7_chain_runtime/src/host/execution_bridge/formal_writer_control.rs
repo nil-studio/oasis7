@@ -85,7 +85,12 @@ pub(super) fn check_live_restore(snapshot: &Snapshot, journal: &Journal) -> Resu
 
 /// A locally saved candidate bypasses ordinary execution on restart. Apply
 /// the same admission barrier before either coordinator can accept it.
-pub(super) fn check_saved_output(candidate: &FormalCandidateMaterialV1) -> Result<(), String> {
+pub(super) fn check_saved_output(
+    candidate: &FormalCandidateMaterialV1,
+    original: &VerifiedAuthorityV1,
+    parent: &VerifiedFormalCommitV1,
+    before: &World,
+) -> Result<(), String> {
     let expanded =
         verify_record_material_retaining_snapshot(&candidate.candidate.record, &candidate.material)
             .map_err(|error| error.to_string())?;
@@ -95,7 +100,95 @@ pub(super) fn check_saved_output(candidate: &FormalCandidateMaterialV1) -> Resul
         None => capture::decode_snapshot_role(&candidate.material, ArtifactRole::Snapshot)?,
     };
     let journal = capture::decode_journal_role(&candidate.material, ArtifactRole::Journal)?;
-    check_live_restore(&snapshot, &journal)
+    if original.definition().profile_version != 2 {
+        return check_live_restore(&snapshot, &journal);
+    }
+
+    // A prepared recovery may be signed by the old writer. Never re-sign,
+    // re-run gameplay or promote it from the local cache. Check its original
+    // Frozen participant prefix against the current qualified parent.
+    use oasis7_runtime::service_admission::participant_handover::transaction::retained;
+    let material = candidate
+        .frozen_material
+        .as_ref()
+        .ok_or("saved Frozen material missing")?;
+    let certificate = candidate
+        .frozen
+        .as_ref()
+        .ok_or("saved Frozen certificate missing")?;
+    let context = formal_package::decode_receipt_continuation(material, None)?.context;
+    let has_input = super::super::driver_replicated_input::has_participant_batch(&context)?;
+    let full = saved_journal(candidate, journal)?;
+    let suffix = full
+        .events
+        .strip_prefix(before.journal().events.as_slice())
+        .ok_or("saved candidate lost the original participant journal prefix")?;
+    if blake3_hex(&to_cbor(suffix)?) != candidate.candidate.record.event_root {
+        return Err("saved candidate differs from its signed unpruned event root".into());
+    }
+    let observed = &snapshot.capability_revocation_state.participant_controls;
+    if !has_input {
+        if &before.capability_revocation_state().participant_controls != observed
+            || suffix.iter().any(has_control)
+        {
+            return Err("saved control output without a Frozen command".into());
+        }
+        return Ok(());
+    }
+    let manifest = capture::role_bytes(material, ArtifactRole::ExecutionManifest)?;
+    let batch = retained::Batch::verify(original, parent, certificate, &manifest)?;
+    let tick = oasis7_runtime::RuntimeCommittedTickContext {
+        height: context.height,
+        slot: context.slot,
+        epoch: context.epoch,
+        node_block_hash: context.node_block_hash,
+        action_root: context.action_root,
+        authority_node_id: context.node_id,
+        committed_at_unix_ms: context.committed_at_unix_ms,
+    };
+    let mut expected = before.clone();
+    let evidence = batch.begin(&mut expected, &tick)?;
+    if &expected.capability_revocation_state().participant_controls != observed {
+        return Err("saved participant receipts differ from the original command".into());
+    }
+    retained::check_output(
+        before,
+        &expected,
+        &full,
+        &certificate.reservation.body.request_digest,
+        Some(&evidence),
+    )
+}
+
+// A prefix can cross the archive boundary anywhere, including between
+// a debit and its recipe. Restore the exact events removed by this one
+// signed candidate. Never conclude that a missing hot event was archived.
+fn saved_journal(
+    candidate: &FormalCandidateMaterialV1,
+    mut hot: Journal,
+) -> Result<Journal, String> {
+    use oasis7_world_state::formal_retained_history::{RetainedHistoryLeafV1, retained_key_digest};
+    let envelope = super::super::formal_business_package::envelope(&candidate.material, true)?
+        .ok_or("saved participant candidate lacks a business envelope")?;
+    let Some(delta) = envelope.retained_history_delta else {
+        return Ok(hot);
+    };
+    let mut prefix = std::collections::BTreeMap::new();
+    for update in delta.updates {
+        let leaf: RetainedHistoryLeafV1 =
+            serde_cbor::from_slice(&update.canonical_value).map_err(|error| error.to_string())?;
+        if let RetainedHistoryLeafV1::JournalEvent(archived) = leaf {
+            let cursor = (archived.event_id_era, archived.event_id);
+            if retained_key_digest("world-journal-event", &cursor).map_err(|e| e.to_string())?
+                != update.key_digest
+                || prefix.insert(cursor, archived.decode()?).is_some()
+            {
+                return Err("saved participant archive cursor mismatch".into());
+            }
+        }
+    }
+    hot.events.splice(..0, prefix.into_values());
+    Ok(hot)
 }
 
 /// The caller has independently verified the dual-endpoint proof. Keep its

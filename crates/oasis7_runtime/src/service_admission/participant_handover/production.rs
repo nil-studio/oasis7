@@ -148,6 +148,30 @@ struct Evaluated<T> {
     start: T,
 }
 
+/// Bind the allocated job, duration and complete economic terms.
+/// The actual deadline is derived from the execution Tick, which the
+/// submitter cannot know until the operation has been frozen.
+pub fn retained_quote(start: &WorldEventBody, tick: u64) -> Result<Fingerprint, String> {
+    let mut terms = start.clone();
+    let WorldEventBody::Domain(DomainEvent::RecipeStarted {
+        duration_ticks,
+        ready_at,
+        ..
+    }) = &mut terms
+    else {
+        return Err("participant production requires an accepted recipe".into());
+    };
+    if tick.checked_add(u64::from(*duration_ticks)) != Some(*ready_at) {
+        return Err("participant production deadline overflow".into());
+    }
+    *ready_at = 0;
+    Ok(*blake3::hash(&signing_bytes(
+        "participant_retained_production_terms_v1",
+        &terms,
+    )?)
+    .as_bytes())
+}
+
 fn evaluate(
     world: &World,
     intent: &ProductionIntentV1,
@@ -211,7 +235,11 @@ fn evaluate(
     }
     Ok(Evaluated {
         task,
-        quote: quote_digest(&start)?,
+        quote: if world.verified_participant_parent().is_some() {
+            retained_quote(&start, world.state().time)?
+        } else {
+            quote_digest(&start)?
+        },
         accepted: *accepted_batches,
         start,
     })

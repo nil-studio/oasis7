@@ -25,7 +25,7 @@ class PackageTests(unittest.TestCase):
     def test_preview_rollback_cannot_silently_skip_publication_for_a_new_package(self):
         with self.assertRaisesRegex(ValueError, "rollback requires a retained release"):
             ecs.dispatch_plan(dict(package_profile="ecs", publish_preview=True, rollback_preview=True,
-                                   retained_release="", canonical_only_web=False))
+                                   retained_release=""))
 
     def test_tls_forwarder_clients_enforce_tls12_with_permissive_defaults(self):
         import ssl
@@ -905,7 +905,7 @@ class PackageTests(unittest.TestCase):
                         self.assertTrue(report["complete"])
 
     def test_selection_matrix_and_preview_requirements(self):
-        defaults = {"package_profile": "ecs", "publish_preview": False, "canonical_only_web": False}
+        defaults = {"package_profile": "ecs", "publish_preview": False}
         for profile, names in (
             ("ecs", "chain_runtime,game_launcher,service_gateway,game_client,web,skills"),
             ("ecs-lite", "chain_runtime,game_launcher,service_gateway,game_client"),
@@ -941,9 +941,7 @@ class PackageTests(unittest.TestCase):
             else:
                 with self.assertRaisesRegex(ValueError, "Preview requires"):
                     ecs.dispatch_plan(dict(inputs, publish_preview=True))
-        with self.assertRaisesRegex(ValueError, "requires Web"):
-            ecs.dispatch_plan(dict(defaults, package_profile="ecs-lite", canonical_only_web=True))
-        self.assertTrue(ecs.dispatch_plan(dict(defaults, publish_preview=True, canonical_only_web=True))["preview"])
+        self.assertTrue(ecs.dispatch_plan(dict(defaults, publish_preview=True))["preview"])
         for profile, parts in [("invalid", []), ("custom", ["oops"]), ("custom", ["viewer_live"]), ("custom", ["local_server"]), ("custom", ["web", "web"]),
                                ("ecs", ["web"]), ("full", ecs.CORE)]:
             with self.assertRaises(ValueError):
@@ -951,14 +949,12 @@ class PackageTests(unittest.TestCase):
 
     def test_hosted_is_explicit_and_keeps_cold_entry_without_preview_or_workspace_cache(self):
         inputs = dict(package_profile="ecs-hosted", include_service_gateway=True,
-                      include_web=True, publish_preview=False, canonical_only_web=False)
+                      include_web=True, publish_preview=False)
         plan = ecs.dispatch_plan(inputs)
         self.assertEqual(plan, dict(components="chain_runtime,game_launcher,service_gateway,game_client",
                                     native=True, web=False, smoke=True, preview=False, standard_programs=False))
         with self.assertRaisesRegex(ValueError, "Preview requires"):
             ecs.dispatch_plan(dict(inputs, publish_preview=True))
-        with self.assertRaisesRegex(ValueError, "requires Web"):
-            ecs.dispatch_plan(dict(inputs, canonical_only_web=True))
         with self.assertRaisesRegex(ValueError, "does not match"):
             ecs.selection("ecs-hosted", [*ecs.CORE, "service_gateway"])
         for profile in ("ecs", "ecs-lite"):
@@ -996,7 +992,7 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn("oasis7_viewer_live", workflow)
 
     def test_size_is_explicit_and_keeps_the_smoke_matrix(self):
-        inputs = dict(native_optimization="size", publish_preview=False, canonical_only_web=False)
+        inputs = dict(native_optimization="size", publish_preview=False)
         for profile in ecs.PRESETS:
             plan = ecs.dispatch_plan(dict(inputs, package_profile=profile))
             self.assertTrue(plan["smoke"])
@@ -1046,7 +1042,7 @@ class PackageTests(unittest.TestCase):
             web = root / "web"
             web.mkdir()
             for name in subprocess.check_output(
-                ["bash", "-c", contract + "viewer_web_dist_required_files --canonical-only", "ecs-test", str(fixture)],
+                ["bash", "-c", contract + "viewer_web_dist_required_files", "ecs-test", str(fixture)],
                 text=True,
             ).splitlines():
                 asset = web / name
@@ -1164,7 +1160,7 @@ class PackageTests(unittest.TestCase):
             (web / "viewer-optional-payload").mkdir()
             (web / "viewer-optional-payload/payload.wasm").write_bytes(b"wasm")
             for name in subprocess.check_output(
-                ["bash", "-c", contract + "viewer_web_dist_required_files --canonical-only", "ecs-test", str(fixture)],
+                ["bash", "-c", contract + "viewer_web_dist_required_files", "ecs-test", str(fixture)],
                 text=True,
             ).splitlines():
                 path = web / name
@@ -1268,10 +1264,10 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn("contents: write", text)
         self.assertIn("needs: [plan, web, native, native-trusted]", text)
         self.assertIn("--web output/web", text)
+        self.assertNotIn("canonical_only_web", text)
         assemble_step = text.split("      - name: Assemble versioned ECS bundle\n", 1)[1].split("      - name:", 1)[0]
-        self.assertIn('if [[ "${{ inputs.canonical_only_web }}" == true ]]; then', assemble_step)
-        self.assertIn("canonical_args+=(--canonical-only)", assemble_step)
-        self.assertIn('--out output/ecs "${canonical_args[@]}"', assemble_step)
+        self.assertNotIn("--canonical-only", assemble_step)
+        self.assertIn("--out output/ecs\n", assemble_step)
         self.assertNotIn("build-game-launcher-bundle", text)
         self.assertNotIn("crates/oasis7_client_launcher", text)
         candidate = text.split("  native:\n", 1)[1].split("  native-trusted:\n", 1)[0]

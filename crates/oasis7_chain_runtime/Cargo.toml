@@ -61,7 +61,7 @@ getrandom = "0.4"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 oasis7_chain_node_ops = { path = "../oasis7_chain_node_ops" }
 oasis7_world_incremental = { path = "../oasis7_world_incremental" }
-oasis7_runtime_host = { path = "../oasis7_runtime_host" }
+oasis7_runtime_world_host = { path = "../oasis7_runtime_world_host" }
 oasis7_executable_image = { path = "../oasis7_executable_image", optional = true }
 oasis7_game_client = { path = "../oasis7_game_client" }
 zeroize = "1"
@@ -108,8 +108,8 @@ node-libp2p = ["dep:oasis7_executable_image", "oasis7_node/libp2p", "dep:oasis7_
 wasmtime = ["oasis7_world_service/wasmtime"]
 # Also turn on the native L4 Host's original required/full test tiers.
 # Unlike the old umbrella, these are explicit and must not be lost on cutover.
-test_tier_required = ["oasis7_legacy_viewer_host/test_tier_required", "oasis7_runtime_host/test_tier_required", "oasis7_simulator/test_tier_required"]
-test_tier_full = ["test_tier_required", "oasis7_legacy_viewer_host/test_tier_full", "oasis7_runtime_host/test_tier_full", "oasis7_simulator/test_tier_full", "oasis7_world_service/test_tier_full"]
+test_tier_required = ["oasis7_legacy_viewer_host/test_tier_required", "oasis7_simulator/test_tier_required"]
+test_tier_full = ["test_tier_required", "oasis7_legacy_viewer_host/test_tier_full", "oasis7_simulator/test_tier_full", "oasis7_world_service/test_tier_full"]
 ci_formal_required_features = [
     "dep:ci_formal_host_bitflags",
     "dep:ci_formal_host_indexmap",

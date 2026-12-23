@@ -1069,7 +1069,8 @@ fn summarize_finality_latency(latencies: impl Iterator<Item = i64>) -> NodeFinal
     }
 }
 
-include!("node_engine_core_tick_impl.rs");
+#[path = "node_engine_core_tick_impl.rs"]
+mod tick_impl;
 
 #[cfg(test)]
 #[path = "node_engine_core_tests.rs"]

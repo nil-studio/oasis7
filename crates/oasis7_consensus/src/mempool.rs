@@ -67,7 +67,7 @@ impl ActionMempool {
     }
 
     pub fn add_action(&mut self, action: ActionEnvelope) -> bool {
-        if self.actions.contains_key(&action.action_id) {
+        if self.config.max_actions == 0 || self.actions.contains_key(&action.action_id) {
             return false;
         }
         if let Some(idempotency_lookup_key) =
@@ -689,5 +689,16 @@ mod tests {
             Some(&"a4".to_string())
         );
         assert!(pool.add_action(action_with_meta("a5", "actor1", 5, "idem-a1", "intent-a5")));
+    }
+
+    #[test]
+    fn mempool_rejects_actions_when_max_actions_is_zero() {
+        let mut pool = ActionMempool::new(ActionMempoolConfig {
+            max_actions: 0,
+            max_per_actor: 4,
+        });
+        assert!(!pool.add_action(action("a1", "actor1", 1)));
+        assert_eq!(pool.len(), 0);
+        assert!(pool.is_empty());
     }
 }

@@ -6,6 +6,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
@@ -300,6 +301,22 @@ class CollectionCountError(ValueError):
     """Valid collection fields did not establish a complete pagination count."""
 
 
+def read_bounded(response, limit=MAX_BYTES):
+    chunks, total = [], 0
+    while total <= limit:
+        chunk = response.read(limit + 1 - total)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    raw = b"".join(chunks)
+    headers = getattr(response, "headers", None)
+    content_length = headers.get("Content-Length", "") if hasattr(headers, "get") else ""
+    if total <= limit and isinstance(content_length, str) and content_length.isdigit() and total < int(content_length):
+        raise http.client.IncompleteRead(raw, int(content_length) - total)
+    return raw
+
+
 class GitHub:
     """Read-only API; never forward the API bearer token to artifact storage."""
 
@@ -350,7 +367,7 @@ class GitHub:
 
     def get(self, path):
         with self.request(path) as response:
-            raw = response.read(MAX_BYTES + 1)
+            raw = read_bounded(response)
         self.check_deadline()
         if len(raw) > MAX_BYTES:
             raise ValueError("API response exceeds bounded verification budget")
@@ -373,8 +390,15 @@ class GitHub:
                 if isinstance(exc, ValueError) and str(exc) == "API verification budget exhausted; history is unknown":
                     facts["failure"] = "budget_exhausted"
                 print("ci-full-result: collection read failed: " + json.dumps(facts, sort_keys=True), file=sys.stderr)
-                if not isinstance(exc, CollectionCountError) or attempt == self.collection_attempts:
+                retryable = isinstance(exc, (CollectionCountError, http.client.HTTPException, json.JSONDecodeError))
+                if not retryable or attempt == self.collection_attempts:
                     raise
+                if not isinstance(exc, CollectionCountError):
+                    delay = API_RETRY_DELAYS[min(attempt - 1, len(API_RETRY_DELAYS) - 1)]
+                    with self.budget_lock:
+                        if self.requests >= MAX_API_REQUESTS or self.deadline - time.monotonic() <= delay:
+                            raise ValueError("API verification budget exhausted; history is unknown") from exc
+                    time.sleep(delay)
 
     def _pages_once(self, path, key, facts):
         next_url, visited, identities, collected, total = path, set(), set(), [], None
@@ -387,7 +411,7 @@ class GitHub:
             facts["failure"] = "request_error"
             with self.request(next_url) as response:
                 facts["failure"] = "response_error"
-                raw, links = response.read(MAX_BYTES + 1), response.headers.get("Link", "")
+                raw, links = read_bounded(response), response.headers.get("Link", "")
             self.check_deadline()
             facts["failure"] = "page_size"
             if len(raw) > MAX_BYTES:
@@ -443,7 +467,7 @@ class GitHub:
                 raise ValueError("unsafe artifact download redirect") from exc
             response = urllib.request.urlopen(location, timeout=self.request_timeout())
         with response:
-            archive = response.read(MAX_BYTES + 1)
+            archive = read_bounded(response)
         self.check_deadline()
         if len(archive) > MAX_BYTES:
             raise ValueError("full result artifact too large")

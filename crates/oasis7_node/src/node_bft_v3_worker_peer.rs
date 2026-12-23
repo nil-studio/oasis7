@@ -11,12 +11,14 @@ struct Incoming {
     peer: String,
     message: BftPublicPeerMessageV3,
     bytes: usize,
+    queue_stage: Option<StageProbe>,
 }
 struct Fetching {
     input: Incoming,
     operation: Box<dyn NodeBftPrivateCandidateFetchV3>,
     deadline: Instant,
     context: NodeBftExecutionContextV3,
+    acquisition: Option<StageProbe>,
 }
 struct HistoryRequest {
     peer: String,
@@ -105,10 +107,12 @@ impl Worker {
             let _consumption_hold = fetching.operation.hold_for_consumption();
             match fetching.operation.poll() {
                 Ok(Some(package)) => {
+                    drop(fetching.acquisition.take());
                     if package.candidate.public_value
                         == message_value(&fetching.input.message)
                             .ok_or_else(|| error("wire-3 private fetch lost public value"))?
                     {
+                        let stage = self.stage_probe("retain_received");
                         let accepted = {
                             let mut hook = lock_hook(&self.hook)?;
                             hook.retain_received_bft_v3_private_candidate(
@@ -123,19 +127,22 @@ impl Worker {
                                 }
                             })
                         };
+                        drop(stage);
                         if accepted.is_ok() {
                             // A successful hook import is still checked through the
                             // same exact-parent actual candidate gate as local work.
                             let value = package.candidate.public_value;
-                            if startup::candidate(
+                            let stage = self.stage_probe("materialized_validate");
+                            let valid = startup::candidate(
                                 &self.config,
                                 &self.hook,
                                 &self.schedule,
                                 &value,
                                 &self.selected,
                             )
-                            .is_ok()
-                            {
+                            .is_ok();
+                            drop(stage);
+                            if valid {
                                 self.accept_materialized(fetching.input.message)?;
                             }
                         }
@@ -265,11 +272,13 @@ impl Worker {
                         && self.peers.queued.len() < QUEUED_COUNT
                         && self.peers.queued_bytes.saturating_add(encoded.len()) <= QUEUED_BYTES
                     {
+                        let queue_stage = self.stage_probe("public_candidate_queue");
                         self.peers.queued_bytes += encoded.len();
                         self.peers.queued.push_back(Incoming {
                             peer: received.peer_id,
                             message,
                             bytes: encoded.len(),
+                            queue_stage: Some(queue_stage),
                         });
                     }
                 }
@@ -281,10 +290,12 @@ impl Worker {
                     peer,
                     message: BftPublicPeerMessageV3::Commit(Box::new(certificate)),
                     bytes: 0,
+                    queue_stage: None,
                 })
             } else {
-                let item = self.peers.queued.pop_front();
-                if let Some(item) = &item {
+                let mut item = self.peers.queued.pop_front();
+                if let Some(item) = &mut item {
+                    drop(item.queue_stage.take());
                     self.peers.queued_bytes = self.peers.queued_bytes.saturating_sub(item.bytes);
                 }
                 item
@@ -315,6 +326,7 @@ impl Worker {
                     } else {
                         NodeBftPrivateFetchKindV3::PendingCandidate
                     };
+                    let acquisition = self.stage_probe("private_acquisition");
                     if let Ok(operation) = network.exchange.start_fetch(
                         NodeBftPrivateFetchRequestV3 {
                             peer_id: input.peer.clone(),
@@ -329,6 +341,7 @@ impl Worker {
                             operation,
                             context,
                             deadline: Instant::now() + Duration::from_secs(600),
+                            acquisition: Some(acquisition),
                         });
                     }
                 }
@@ -411,6 +424,7 @@ impl Worker {
         }
     }
     fn accept_materialized(&mut self, message: BftPublicPeerMessageV3) -> Result<(), NodeError> {
+        let _stage = self.stage_probe("accept_materialized");
         if is_local_echo(&message, &self.selected.binding.local_validator_id) {
             return Ok(());
         }

@@ -17,7 +17,7 @@ pub(super) fn bootstrap_claimed_task_agent_world(
         world_id: "w1".into(),
         genesis_digest: "fixture-genesis-v1".into(),
     };
-    let mut world = oasis7_runtime_host::world::new_with_state(initial);
+    let mut world = oasis7_runtime_world_host::world::new_with_state(initial);
     world.submit_action(Action::RegisterAgent {
         agent_id: "agent-a".into(),
         pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),

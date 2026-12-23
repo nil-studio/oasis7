@@ -165,10 +165,7 @@ impl<F: FnOnce() -> i64> FactoryDepreciationMeter for HotFactoryDepreciationMete
 /// before each scalar check/calculation; the active-job lookup callback is
 /// invoked only after the original built-at, durability, and maintenance
 /// short-circuits have passed.
-pub fn for_factory_with_metered_durability<
-    'factory,
-    M: FactoryDepreciationMeter,
->(
+pub fn for_factory_with_metered_durability<'factory, M: FactoryDepreciationMeter>(
     factory: &'factory FactoryState,
     current_durability_ppm: i64,
     now: WorldTime,

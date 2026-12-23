@@ -133,7 +133,11 @@ pub(super) fn check_executor_setup(
         s.entry_owner_route("POST", "/entry-owner/control", Some(t), &body, now_ms())
             .unwrap()
     };
-    for rejected in [send(false, kind), send(true, "formal_task_create")] {
+    for rejected in [
+        send(false, kind),
+        send(true, "formal_task_create"),
+        send(true, "formal_executor_submit"),
+    ] {
         assert!(
             matches!(rejected, Err(StoreError::Rejected(code)) if code=="owner_control_operation_not_allowed")
         );
@@ -210,6 +214,30 @@ fn check_context_gates(
     assert!(
         matches!(submit("formal_context_lookup"),Err(StoreError::Rejected(code)) if code == "participant_unavailable")
     );
+    let query = json!({"access":access,"operation":{"kind":"formal_task_read","request":{"scope":scope,"operation":{"kind":"industry"}}}});
+    let check = |service: &mut IdentityService| {
+        service
+            .entry_owner_route(
+                "POST",
+                "/entry-owner/control",
+                Some(token),
+                &query,
+                now_ms(),
+            )
+            .unwrap()
+    };
+    assert!(
+        matches!(check(s),Err(StoreError::Rejected(code)) if code=="owner_control_operation_not_allowed")
+    );
+    s.participant_entry
+        .as_mut()
+        .unwrap()
+        .formal_first_factory_enabled = true;
+    assert!(matches!(check(s),Err(StoreError::Rejected(code)) if code=="participant_unavailable"));
+    s.participant_entry
+        .as_mut()
+        .unwrap()
+        .formal_first_factory_enabled = false;
 }
 
 pub(super) fn executor_task(case: Case) -> GameTaskControlV1 {
@@ -366,7 +394,10 @@ pub(super) fn check_setup_signatures(
         .as_mut()
         .unwrap()
         .active_goal_reference = None;
-    assert!(validate_setup(&stale, &payload).is_err());
+    assert_formal_owner_err(
+        &validate_setup(&stale, &payload),
+        "validate_setup(&stale, &payload)",
+    );
     match &mut payload {
         WorldServicePayloadV1::Delegation(s) => {
             s.request.generation = 2;
@@ -404,7 +435,10 @@ pub(super) fn check_setup_signatures(
             proof.validate_against(access, observed).unwrap();
             check_context_signatures(access, observed, &proof);
             proof.publication.anchor.position += 1;
-            assert!(proof.validate_against(access, observed).is_err());
+            assert_formal_owner_err(
+                &proof.validate_against(access, observed),
+                "proof.validate_against(access, observed)",
+            );
             proof.publication = publication(2);
             proof.snapshot = sign_read_request(
                 TASK_SNAPSHOT_PATH,
@@ -412,15 +446,24 @@ pub(super) fn check_setup_signatures(
                 &hex::encode([8; 32]),
             )
             .unwrap();
-            assert!(proof.validate_against(access, observed).is_err());
+            assert_formal_owner_err(
+                &proof.validate_against(access, observed),
+                "proof.validate_against(access, observed)",
+            );
             let mut late = observed.clone();
             late.logical_tick = 51;
-            assert!(validate_setup(&late, &executor_submit(case).1.signed_payload).is_err());
+            assert_formal_owner_err(
+                &validate_setup(&late, &executor_submit(case).1.signed_payload),
+                "validate_setup(&late, &executor_submit(case).1.signed_payload)",
+            );
             s.signature_hex = "ff".repeat(64);
         }
         _ => unreachable!(),
     }
-    assert!(validate_setup(observed, &payload).is_err());
+    assert_formal_owner_err(
+        &validate_setup(observed, &payload),
+        "validate_setup(observed, &payload)",
+    );
 }
 
 fn check_context_signatures(
@@ -447,15 +490,43 @@ fn check_context_signatures(
     };
     q.validate_against(access, observed).unwrap();
     q.prepare.request.client_operation_id.push('2');
-    assert!(q.validate_against(access, observed).is_err());
+    assert_formal_owner_err(
+        &q.validate_against(access, observed),
+        "q.validate_against(access, observed)",
+    );
     q.prepare = sign(original.clone(), 8);
-    assert!(q.validate_against(access, observed).is_err());
+    assert_formal_owner_err(
+        &q.validate_against(access, observed),
+        "q.validate_against(access, observed)",
+    );
     original.fence.task_revision.0 += 1;
     q.prepare = sign(original.clone(), 17);
-    assert!(q.validate_against(access, observed).is_err());
+    assert_formal_owner_err(
+        &q.validate_against(access, observed),
+        "q.validate_against(access, observed)",
+    );
     original.fence = scope.snapshot.request.fence.clone();
     original.authority_mode = None;
     original.schema_revision = 1;
     q.prepare = sign(original, 17);
-    assert!(q.validate_against(access, observed).is_err());
+    assert_formal_owner_err(
+        &q.validate_against(access, observed),
+        "q.validate_against(access, observed)",
+    );
+}
+
+fn assert_formal_owner_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

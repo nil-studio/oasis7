@@ -81,7 +81,7 @@ touch -d '2026-03-17 00:00:00' \
 cat > "$tmp_repo/bin/npm" <<'NPM'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "$1" != "--prefix" || "$3" != "run" || "$4" != "build:viewer:canonical-only" ]]; then
+if [[ "$1" != "--prefix" || "$3" != "run" || "$4" != "build:viewer" ]]; then
   echo "unexpected npm args: $*" >&2
   exit 1
 fi
@@ -143,13 +143,13 @@ fi
 
 assert_full_dist_contract() {
   local dist_out=$1 viewer_dir="$tmp_repo/crates/oasis7_viewer"
-  viewer_web_dist_check_freshness "$tmp_repo" "$dist_out" --canonical-only >/dev/null
+  viewer_web_dist_check_freshness "$tmp_repo" "$dist_out" >/dev/null
   while read -r source_rel dist_rel; do
     cmp -s "$viewer_dir/$source_rel" "$dist_out/$dist_rel" || {
       echo "expected copied contract file '$dist_rel' in $dist_out to match '$source_rel'" >&2
       exit 1
     }
-  done < <(viewer_web_dist_contract_pairs --canonical-only)
+  done < <(viewer_web_dist_contract_pairs)
   for runtime_rel in \
     browser-game-client/oasis7_browser_game_client.js \
     browser-game-client/oasis7_browser_game_client_bg.wasm \
@@ -167,7 +167,7 @@ assert_full_dist_contract "$expected_dir"
 
 assert_canonical_only_dist_contract() {
   local dist_out=$1 viewer_dir="$tmp_repo/crates/oasis7_viewer"
-  viewer_web_dist_check_freshness "$tmp_repo" "$dist_out" --canonical-only >/dev/null
+  viewer_web_dist_check_freshness "$tmp_repo" "$dist_out" >/dev/null
   for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
     if [[ -e "$dist_out/$alias" || -L "$dist_out/$alias" ]]; then
       echo "canonical-only browser dist retains retired route: $alias" >&2
@@ -217,19 +217,9 @@ fresh_hit_dir="$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_
 [[ "$fresh_hit_dir" == "$tmp_repo/crates/oasis7_viewer/dist" ]] || { echo "expected fresh dist cache hit, got '$fresh_hit_dir'" >&2; exit 1; }
 ! grep -Fq 'npm --prefix' "$tmp_repo/fresh-hit-stderr.log" || { echo "unexpected rebuild on fresh dist" >&2; exit 1; }
 
-# Explicit --canonical-only hits the same fresh canonical dist directly;
-# compat and unknown modes are rejected.
-canonical_hit_dir="$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/canonical-hit" --canonical-only; } 2>"$tmp_repo/canonical-hit-stderr.log")"
-[[ "$canonical_hit_dir" == "$tmp_repo/crates/oasis7_viewer/dist" ]] || {
-  echo "unexpected canonical-only browser dist '$canonical_hit_dir'" >&2
-  exit 1
-}
-assert_canonical_only_dist_contract "$canonical_hit_dir"
-! grep -Fq 'npm --prefix' "$tmp_repo/canonical-hit-stderr.log" || {
-  echo "canonical-only browser dist should reuse a fresh producer" >&2
-  exit 1
-}
-for bad_mode in compat --invalid; do
+# Fresh canonical dist is reused directly; any fourth mode argument is rejected.
+assert_canonical_only_dist_contract "$fresh_hit_dir"
+for bad_mode in --canonical-only compat --invalid; do
   if PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/invalid" "$bad_mode" >/dev/null 2>&1; then
     echo "retired or unknown Viewer dist mode accepted: $bad_mode" >&2
     exit 1
@@ -240,8 +230,7 @@ rm -rf "$tmp_repo/crates/oasis7_viewer/dist/pixel-world-bridge"
 cat > "$tmp_repo/bin/npm" <<'NPM'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "$1" != "--prefix" || "$3" != "run" \
-  || ( "$4" != "build:software-safe" && "$4" != "build:viewer:canonical-only" ) ]]; then
+if [[ "$1" != "--prefix" || "$3" != "run" || "$4" != "build:viewer" ]]; then
   echo "unexpected npm args: $*" >&2
   exit 1
 fi
@@ -259,12 +248,10 @@ printf 'export const client = true;\n' \
   > crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client.js
 printf '\0asm\n' \
   > crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm
-if [[ "$4" == build:viewer:canonical-only ]]; then
-  rm -f crates/oasis7_viewer/dist/software_safe.html \
-    crates/oasis7_viewer/dist/software_safe.js \
-    crates/oasis7_viewer/dist/software_safe_first_agent_claim_evidence.html
-fi
-printf 'software safe rebuild missing bridge\n'
+rm -f crates/oasis7_viewer/dist/software_safe.html \
+  crates/oasis7_viewer/dist/software_safe.js \
+  crates/oasis7_viewer/dist/software_safe_first_agent_claim_evidence.html
+printf 'canonical rebuild missing bridge\n'
 NPM
 chmod +x "$tmp_repo/bin/npm"
 
@@ -276,25 +263,25 @@ if [[ "$resolved_missing_bridge_dir" != "$expected_missing_bridge_dir" ]]; then
   exit 1
 fi
 assert_full_dist_contract "$expected_missing_bridge_dir"
-# Missing protocol WASM forces a second real rebuild in opt-in mode.
+# Missing protocol WASM forces a second real rebuild in canonical single-track mode.
 rm -f "$tmp_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm"
-canonical_rebuilt_dir="$({ PATH="$tmp_repo/bin:$PATH" SOURCE_MODE_LOG="$tmp_repo/source-modes" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/canonical-rebuilt" --canonical-only; } 2>"$tmp_repo/canonical-rebuilt-stderr.log")"
+canonical_rebuilt_dir="$({ PATH="$tmp_repo/bin:$PATH" SOURCE_MODE_LOG="$tmp_repo/source-modes" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/canonical-rebuilt"; } 2>"$tmp_repo/canonical-rebuilt-stderr.log")"
 [[ "$canonical_rebuilt_dir" == "$tmp_repo/output/canonical-rebuilt/web-dist" ]] || {
-  echo "canonical-only stale source failed to rebuild into its own dist" >&2
+  echo "canonical stale source failed to rebuild into its own dist" >&2
   exit 1
 }
 assert_canonical_only_dist_contract "$canonical_rebuilt_dir"
-diff -u <(printf '%s\n' build:viewer:canonical-only build:viewer:canonical-only) "$tmp_repo/source-modes"
+diff -u <(printf '%s\n' build:viewer build:viewer) "$tmp_repo/source-modes"
 for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
   [[ ! -e "$tmp_repo/crates/oasis7_viewer/dist/$alias" ]] || {
-    echo "canonical-only cold source builder kept legacy alias: $alias" >&2; exit 1
+    echo "canonical cold source builder kept legacy alias: $alias" >&2; exit 1
   }
 done
-grep -Fq 'build:viewer:canonical-only' "$tmp_repo/canonical-rebuilt-stderr.log" || {
-  echo 'canonical-only browser source rebuild used wrong script' >&2; exit 1
+grep -Fq 'build:viewer' "$tmp_repo/canonical-rebuilt-stderr.log" || {
+  echo 'canonical browser source rebuild used wrong script' >&2; exit 1
 }
 grep -Fq 'npm --prefix' "$tmp_repo/canonical-rebuilt-stderr.log" || {
-  echo "stale canonical-only browser dist did not rebuild" >&2
+  echo "stale canonical browser dist did not rebuild" >&2
   exit 1
 }
 if ! grep -Fq 'npm --prefix' "$tmp_repo/missing-bridge-stderr.log"; then
@@ -303,29 +290,27 @@ if ! grep -Fq 'npm --prefix' "$tmp_repo/missing-bridge-stderr.log"; then
   exit 1
 fi
 
-# Also execute the production wrapper selection path, not merely the fallback
-# npm command. A stale canonical-only request must forward the same explicit
-# source mode to the existing build-viewer-software-safe.sh helper.
+# Also execute the production wrapper selection path with zero mode flags.
 mkdir -p "$tmp_repo/scripts"
 cat > "$tmp_repo/scripts/build-viewer-software-safe.sh" <<'WRAPPER'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $# == 1 && "$1" == --canonical-only ]] || {
-  echo "unexpected Viewer wrapper source mode: $*" >&2; exit 43
+(( $# == 0 )) || {
+  echo "unexpected Viewer wrapper arguments: $*" >&2; exit 43
 }
-printf '%s\n' "$@" > "$WRAPPER_MODE_LOG"
-npm --prefix crates/oasis7_viewer run build:viewer:canonical-only
+printf 'argc=%s\n' "$#" > "$WRAPPER_MODE_LOG"
+npm --prefix crates/oasis7_viewer run build:viewer
 WRAPPER
 chmod +x "$tmp_repo/scripts/build-viewer-software-safe.sh"
 rm -f "$tmp_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm"
 wrapper_canonical_dir="$({ PATH="$tmp_repo/bin:$PATH" WRAPPER_MODE_LOG="$tmp_repo/wrapper-mode" \
-  resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/wrapper-canonical" --canonical-only; } \
+  resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/wrapper-canonical"; } \
   2>"$tmp_repo/wrapper-canonical-stderr.log")"
 [[ "$wrapper_canonical_dir" == "$tmp_repo/output/wrapper-canonical/web-dist" ]] || {
-  echo "canonical-only wrapper rebuilt unexpected dist: $wrapper_canonical_dir" >&2; exit 1
+  echo "canonical wrapper rebuilt unexpected dist: $wrapper_canonical_dir" >&2; exit 1
 }
 assert_canonical_only_dist_contract "$wrapper_canonical_dir"
-diff -u <(printf '%s\n' --canonical-only) "$tmp_repo/wrapper-mode"
+diff -u <(printf 'argc=0\n') "$tmp_repo/wrapper-mode"
 rm "$tmp_repo/scripts/build-viewer-software-safe.sh"
 
 for case_spec in \

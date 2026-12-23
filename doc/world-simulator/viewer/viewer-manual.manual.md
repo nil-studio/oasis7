@@ -14,7 +14,7 @@
 
 ## 适用范围
 - live server：`cargo build -p oasis7_legacy_viewer_host --bin oasis7_service_gateway`
-- Web 静态入口：源码只保留 canonical `crates/oasis7_viewer/viewer.html`；默认兼容构建仍生成 compat `software_safe.html`、`software_safe.js` 与 claim evidence route；显式 `npm --prefix crates/oasis7_viewer run build:viewer:canonical-only` 不生成这些旧路由。
+- Web 静态入口：源码与 `npm --prefix crates/oasis7_viewer run build:viewer` 构建产物均只保留 canonical `viewer.html`、`viewer.js` 与 `viewer_first_agent_claim_evidence.html`（历史 `software_safe.*` 兼容路由与双轨构建开关已退役）。
 - Web 启动脚本：`scripts/run-viewer-web.sh`
 - Web 回归脚本：
   - `scripts/viewer-primary-web-entry-regression.sh`

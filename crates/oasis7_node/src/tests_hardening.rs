@@ -1,11 +1,11 @@
 use super::gossip_udp::{GossipEndpoint, GossipProposalMessage};
 use super::*;
 use ed25519_dalek::{Signer as _, SigningKey};
-use oasis7_consensus::node_consensus_signature::{
-    NodeConsensusMessageSigner as ConsensusMessageSigner, sign_proposal_message,
-};
 use oasis7_cas::{
     FileReplicationRecord, LocalCasStore, blake3_hex, build_replication_record_with_epoch,
+};
+use oasis7_consensus::node_consensus_signature::{
+    NodeConsensusMessageSigner as ConsensusMessageSigner, sign_proposal_message,
 };
 use oasis7_distfs_feedback::{
     FeedbackCreateRequest, FeedbackStore, FeedbackStoreConfig, feedback_announce_topic,

@@ -21,7 +21,7 @@ pub(super) fn initial_world(with_prior_settlement: bool) -> Box<World> {
             });
         // Start a new fixture before sealing its first Tick. Editing a
         // committed snapshot would invalidate its existing consensus root.
-        world = oasis7_runtime_host::world::new_with_state(state)
+        world = oasis7_runtime_world_host::world::new_with_state(state)
             .with_release_security_policy(world.release_security_policy().clone());
         assert!(
             world
@@ -58,5 +58,7 @@ pub(super) fn initial_world(with_prior_settlement: bool) -> Box<World> {
         hex::encode([8; 32]),
         hex::encode([9; 32]),
     );
-    Box::new(oasis7_runtime_host::world::from_snapshot(snapshot, world.journal().clone()).unwrap())
+    Box::new(
+        oasis7_runtime_world_host::world::from_snapshot(snapshot, world.journal().clone()).unwrap(),
+    )
 }

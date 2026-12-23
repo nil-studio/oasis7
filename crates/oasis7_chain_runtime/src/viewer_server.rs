@@ -14,9 +14,9 @@ use oasis7_client_api::viewer_protocol::{
 };
 use oasis7_observability::emit_stderr_or_event;
 use oasis7_proto::viewer::ControlCompletionAck;
-use oasis7_runtime_host::simulator_archive::archive::WorldEvent;
-use oasis7_runtime_host::simulator_archive::persist::{WorldJournal, WorldSnapshot};
-use oasis7_runtime_host::viewer::{
+use oasis7_runtime_world_host::simulator_archive::archive::WorldEvent;
+use oasis7_runtime_world_host::simulator_archive::persist::{WorldJournal, WorldSnapshot};
+use oasis7_runtime_world_host::viewer::{
     native_viewer_codec::{self, ViewerResponse},
     viewer_event_kind_matches, world_view,
 };
@@ -804,7 +804,7 @@ fn unsupported_viewer_runtime_perf_snapshot() -> RuntimePerfSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
+    use oasis7_runtime_world_host::simulator_archive::kernel_host::WorldKernel;
     use oasis7_simulator::{RejectReason, WorldEventKind};
     use std::io::{BufRead, BufReader, BufWriter};
     use std::net::{TcpListener, TcpStream};

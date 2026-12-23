@@ -260,8 +260,9 @@ fn stale_generation_wrong_digest_owner_change_and_snapshot_root_fence() {
 
 #[test]
 fn expiry_policy_owner_module_fences_and_journal_replay() {
+    let (base_w, base_key) = fixture();
     for change in 0..5 {
-        let (mut w, key) = fixture();
+        let (mut w, key) = (base_w.clone(), base_key.clone());
         let checkpoint = w.snapshot();
         let r = w
             .apply_authenticated_safe_alternative(&proposal(&key, "request"))
@@ -402,8 +403,9 @@ fn module_evaluation_unavailable_is_durable_and_revokes_old_candidates_without_e
             );
         }
     }
+    let (base_w, base_key) = fixture();
     for registry in [true, false] {
-        let (mut w, key) = fixture();
+        let (mut w, key) = (base_w.clone(), base_key.clone());
         install_module(&mut w, registry);
         let before = w.state().clone();
         let queued = w.pending_actions_len();

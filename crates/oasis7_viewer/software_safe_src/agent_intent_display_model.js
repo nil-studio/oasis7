@@ -53,6 +53,52 @@ const NEXT_STEP_ALLOWLIST = Object.freeze({
   rejected: "Review the latest world state before retrying.",
 });
 
+const NEXT_STEP_ALLOWLIST_ZH = Object.freeze({
+  unavailable: "请先刷新世界快照后再重试。",
+  missing_receipt: "等待世界提交回执后再刷新。",
+  stale: "执行动作前请先刷新最新世界状态。",
+  conflict: "请核对最新世界状态后重新选择意图。",
+  reconnecting: "等待运行时连接恢复。",
+  control_lost: "恢复控制权后重新选择该行动体。",
+  read_only: "请在可控制的玩家会话中重新选择行动体。",
+  unauthorized: "查看该意图前请先申请控制权限。",
+  blocked: "继续推进前请先复核运行时状态。",
+  rejected: "重试前请先核查最新世界状态。",
+});
+
+const AGENT_INTENT_SUMMARIES_ZH = Object.freeze({
+  proposed: "行动体指引已提出，尚未获运行时受理。",
+  submitted: "行动体指引已提交，正在等待运行时受理。",
+  accepted: "行动体指引已受理，将在下一节拍评估世界动作。",
+  blocked: "行动体指引暂时受阻，等待运行时复核。",
+  completed: "行动体指引已完成并附带已确认世界回执。",
+  rejected: "行动体指引已被运行时权限拒绝。",
+  expired: "行动体指引在执行前已过期。",
+  cancelled: "行动体指引在完成前已取消。",
+  superseded: "行动体指引已由更新的指引接替。",
+});
+
+const REASON_ALLOWLIST_ZH = Object.freeze({
+  insufficient_power: "需先恢复电力供应才可继续。",
+  policy_denied: "当前策略不允许执行该指令。",
+  provider_unavailable: "行动体推理服务暂时不可用。",
+  provider_rejected: "行动体推理服务拒绝了该指令。",
+  missing_material: "世界前置原料条件在执行前发生变化。",
+  material_shortage: "世界前置原料条件在执行前发生变化。",
+  permission_changed: "所请求的操作已不再具备授权。",
+  ownership_changed: "控制会话在完成前已发生变更。",
+  world_precondition_changed: "世界空间状态在执行前已变化。",
+  precondition_changed: "世界空间状态在执行前已变化。",
+  agent_unavailable: "该行动体当前无法执行此意图。",
+  duplicate_request: "重复请求已被记录合并。",
+  superseded_by_replacement: "较新的意图已接管当前执行。",
+});
+
+function localizeNextStepByKey(locale, key) {
+  const zh = String(locale || "").toLowerCase().startsWith("zh");
+  return (zh ? NEXT_STEP_ALLOWLIST_ZH[key] : null) || NEXT_STEP_ALLOWLIST[key] || "";
+}
+
 const ALLOWED_CONTROL_STATES = new Set(["controllable", "read_only", "control_lost", "unauthorized", "unavailable"]);
 const ALLOWED_FRESHNESS = new Set(["current", "stale", "reconnecting", "conflict"]);
 const TERMINAL_INTENT_STATUSES = new Set(["completed", "rejected", "expired", "cancelled", "superseded"]);
@@ -138,8 +184,11 @@ function statusLabel(locale, status) {
   return values ? values[String(locale || "").toLowerCase().startsWith("zh") ? 0 : 1] : "";
 }
 
-function unavailable(locale, nextStep = NEXT_STEP_ALLOWLIST.unavailable, extra = {}) {
-  return { kind: "unavailable", label: agentIntentCopy(locale, "unavailable"), nextStep, receiptState: "not_applicable", ...extra };
+function unavailable(locale, nextStepKey = "unavailable", extra = {}) {
+  const resolved = Object.prototype.hasOwnProperty.call(NEXT_STEP_ALLOWLIST, nextStepKey)
+    ? localizeNextStepByKey(locale, nextStepKey)
+    : nextStepKey;
+  return { kind: "unavailable", label: agentIntentCopy(locale, "unavailable"), nextStep: resolved, receiptState: "not_applicable", ...extra };
 }
 
 function copyVersion(intent) {
@@ -173,25 +222,27 @@ function allowlistedNextStep(intent, status, stateKind) {
   const declared = textValue(intent.next_step_key || intent.nextStepKey).toLowerCase();
   if (declared && !Object.prototype.hasOwnProperty.call(NEXT_STEP_ALLOWLIST, declared)) return { valid: false, value: "" };
   const fallbackKey = stateKind === "current" && (status === "blocked" || status === "rejected") ? status : stateKind;
-  const expected = NEXT_STEP_ALLOWLIST[declared || fallbackKey] || "";
+  const resolvedKey = declared || fallbackKey;
+  const expected = NEXT_STEP_ALLOWLIST[resolvedKey] || "";
   const supplied = textValue(intent.next_step || intent.next_step_hint);
-  if (supplied && supplied !== expected) return { valid: false, value: "" };
-  return { valid: true, value: expected };
+  if (supplied && supplied !== expected) return { valid: false, key: "", value: "" };
+  return { valid: true, key: resolvedKey, value: expected };
 }
 
 export function describeAgentIntent(intent, locale = "en", connectionStatus = "connected") {
   if (!intent || typeof intent !== "object") return unavailable(locale);
   if (intent.schema_version !== 2 || textValue(intent.source_class) !== "runtime_projection") return unavailable(locale);
 
+  const zh = String(locale || "").toLowerCase().startsWith("zh");
   const connection = textValue(connectionStatus).toLowerCase();
-  if (connection === "connecting" || connection === "reconnecting") return { kind: "reconnecting", label: agentIntentCopy(locale, "reconnecting"), nextStep: NEXT_STEP_ALLOWLIST.reconnecting, receiptState: "not_applicable" };
-  if (connection && connection !== "connected") return unavailable(locale, NEXT_STEP_ALLOWLIST.unavailable, { label: agentIntentCopy(locale, "offline") });
+  if (connection === "connecting" || connection === "reconnecting") return { kind: "reconnecting", label: agentIntentCopy(locale, "reconnecting"), nextStep: localizeNextStepByKey(locale, "reconnecting"), receiptState: "not_applicable" };
+  if (connection && connection !== "connected") return unavailable(locale, "unavailable", { label: agentIntentCopy(locale, "offline") });
 
   const controlState = textValue(intent.control_state).toLowerCase();
   if (!ALLOWED_CONTROL_STATES.has(controlState)) return unavailable(locale);
-  if (controlState === "control_lost") return { kind: controlState, label: agentIntentCopy(locale, "hiddenControlLost"), nextStep: NEXT_STEP_ALLOWLIST.control_lost, receiptState: "hidden" };
-  if (controlState === "read_only") return { kind: controlState, label: agentIntentCopy(locale, "hiddenReadOnly"), nextStep: NEXT_STEP_ALLOWLIST.read_only, receiptState: "hidden" };
-  if (controlState === "unauthorized") return { kind: controlState, label: agentIntentCopy(locale, "hiddenUnauthorized"), nextStep: NEXT_STEP_ALLOWLIST.unauthorized, receiptState: "hidden" };
+  if (controlState === "control_lost") return { kind: controlState, label: agentIntentCopy(locale, "hiddenControlLost"), nextStep: localizeNextStepByKey(locale, "control_lost"), receiptState: "hidden" };
+  if (controlState === "read_only") return { kind: controlState, label: agentIntentCopy(locale, "hiddenReadOnly"), nextStep: localizeNextStepByKey(locale, "read_only"), receiptState: "hidden" };
+  if (controlState === "unauthorized") return { kind: controlState, label: agentIntentCopy(locale, "hiddenUnauthorized"), nextStep: localizeNextStepByKey(locale, "unauthorized"), receiptState: "hidden" };
   if (controlState === "unavailable" || !textValue(intent.intent_id) || !hasAuthoritativePosition(intent)) return unavailable(locale);
 
   const status = textValue(intent.status).toLowerCase();
@@ -203,16 +254,16 @@ export function describeAgentIntent(intent, locale = "en", connectionStatus = "c
     ? (hasReceiptReference(intent.receipt_ref, intent) ? "confirmed" : "missing")
     : "not_applicable";
   const receiptLabel = receiptState === "confirmed" ? agentIntentCopy(locale, "receipt") : receiptState === "missing" ? agentIntentCopy(locale, "receiptMissing") : "";
-  if (receiptState === "missing") return unavailable(locale, NEXT_STEP_ALLOWLIST.missing_receipt, { receiptState, receiptLabel });
+  if (receiptState === "missing") return unavailable(locale, "missing_receipt", { receiptState, receiptLabel });
 
   const safeCopy = allowlistedIntentCopy(intent, status);
-  if (!safeCopy.valid) return unavailable(locale, NEXT_STEP_ALLOWLIST.unavailable, { receiptState });
+  if (!safeCopy.valid) return unavailable(locale, "unavailable", { receiptState });
   const reason = allowlistedReason(intent, status);
-  if (!reason.valid) return unavailable(locale, NEXT_STEP_ALLOWLIST.unavailable, { receiptState });
+  if (!reason.valid) return unavailable(locale, "unavailable", { receiptState });
 
   const stateKind = freshness === "stale" ? "stale" : freshness === "reconnecting" ? "reconnecting" : freshness === "conflict" ? "conflict" : "current";
   const nextStep = allowlistedNextStep(intent, status, stateKind);
-  if (!nextStep.valid) return unavailable(locale, NEXT_STEP_ALLOWLIST.unavailable, { receiptState });
+  if (!nextStep.valid) return unavailable(locale, "unavailable", { receiptState });
   const lifecycleNote = intent.duplicate === true || intent.replayed === true || intent.replay === true
     ? agentIntentCopy(locale, "replayed")
     : textValue(intent.replaced_by) ? agentIntentCopy(locale, "replaced") : "";
@@ -220,13 +271,13 @@ export function describeAgentIntent(intent, locale = "en", connectionStatus = "c
     kind: stateKind,
     label: stateKind === "stale" ? agentIntentCopy(locale, "stale") : stateKind === "conflict" ? agentIntentCopy(locale, "needsConfirmation") : stateKind === "reconnecting" ? agentIntentCopy(locale, "reconnecting") : agentIntentCopy(locale, "current"),
     statusLabel: stateKind === "stale" ? "" : statusLabel(locale, status),
-    message: safeCopy.value,
+    message: (zh ? AGENT_INTENT_SUMMARIES_ZH[status] : null) || safeCopy.value,
     receiptState,
     receiptLabel,
     reasonLabel: reason.label,
-    reasonSummary: reason.summary,
+    reasonSummary: reason.label ? ((zh ? REASON_ALLOWLIST_ZH[reason.label] : null) || reason.summary) : reason.summary,
     lifecycleNote,
-    nextStep: nextStep.value,
+    nextStep: nextStep.key ? localizeNextStepByKey(locale, nextStep.key) : nextStep.value,
   };
   return base;
 }

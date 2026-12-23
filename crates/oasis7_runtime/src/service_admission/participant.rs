@@ -203,7 +203,7 @@ pub fn validate_registry(world: &World) -> Result<(), String> {
     // The unique Agent check above permits direct lookup by the already
     // authenticated account key, including for imported participants.
     // A valid receipt history alone is never authority.
-    // Reject populated checkpoints until all old writers check the fence.
+    // Never treat a deserialized local map as a qualified controller.
     let controls = &world.capability_revocation_state().participant_controls;
     if !controls.is_empty() {
         let policy = registry
@@ -234,7 +234,9 @@ pub fn validate_registry(world: &World) -> Result<(), String> {
                 return Err("participant control owner mismatch".into());
             }
         }
-        return Err("participant control enforcement not enabled".into());
+        if world.verified_participant_parent().is_none() {
+            return Err("participant control enforcement not enabled".into());
+        }
     }
     Ok(())
 }

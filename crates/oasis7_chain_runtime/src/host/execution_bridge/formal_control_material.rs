@@ -107,7 +107,7 @@ fn check_closure(
     }
     let snapshot = capture::decode_snapshot_role(material, ArtifactRole::Snapshot)?;
     let journal = capture::decode_journal_role(material, ArtifactRole::Journal)?;
-    oasis7_runtime_host::world::from_snapshot(snapshot, journal)
+    oasis7_runtime_world_host::world::from_snapshot(snapshot, journal)
         .map(|world| world.with_release_security_policy(release.clone()))
         .map_err(|error| format!("participant control Frozen predecessor restore: {error:?}"))
 }

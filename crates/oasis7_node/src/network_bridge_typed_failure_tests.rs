@@ -1,12 +1,12 @@
 use crate::NodeError;
 use crate::network_bridge::*;
-use crate::replication::{REPLICATION_FETCH_COMMIT_PROTOCOL, REPLICATION_GET_HEAD_PROTOCOL};
-use oasis7_proto::world_error::WorldError;
 use crate::network_error_classification::{persisted_network_reason, replication_network_failure};
+use crate::replication::{REPLICATION_FETCH_COMMIT_PROTOCOL, REPLICATION_GET_HEAD_PROTOCOL};
 use oasis7_proto::distributed::DistributedErrorCode as Code;
 use oasis7_proto::network_failure::{
     FailureCause as Cause, FailureEvidence as Evidence, FailureOrigin as Origin, NetworkFailure,
 };
+use oasis7_proto::world_error::WorldError;
 
 #[test]
 fn six_origins_cross_three_protocols_without_diagnostic_policy_coupling() {

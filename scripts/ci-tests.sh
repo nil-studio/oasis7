@@ -1339,8 +1339,11 @@ run_parallel_contract_commands() {
       max_jobs=1
     else
       max_jobs="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
-      if [[ "$max_jobs" =~ ^[0-9]+$ ]] && (( max_jobs > 4 )); then
-        max_jobs=4
+      if [[ "$max_jobs" =~ ^[0-9]+$ ]]; then
+        max_jobs=$(( (max_jobs * 3 + 1) / 2 ))
+        if (( max_jobs > 6 )); then
+          max_jobs=6
+        fi
       fi
     fi
   fi
@@ -1628,7 +1631,7 @@ for pc in plan_candidates:
                     for t in tlist:
                         _add_valid_test(t)
         break
-workers = 1 if os.environ.get('OASIS7_LOCAL_CHECK') == '1' else min(max(os.cpu_count() or 2, 2), 8, len(paths))
+workers = 1 if os.environ.get('OASIS7_LOCAL_CHECK') == '1' else min(max(((os.cpu_count() or 2) * 3 + 1) // 2, 4), 6, len(paths))
 if workers <= 1:
     for rel in paths:
         comp = subprocess.run([sys.executable, str(root / rel)], cwd=root)
@@ -1644,8 +1647,11 @@ else:
         results[idx] = comp
         if comp.returncode != 0:
             stop_event.set()
+    # Submit larger test files first (LPT) to avoid long-tail stragglers while
+    # preserving deterministic stdout/stderr replay in inventory order below.
+    order = sorted(range(len(paths)), key=lambda i: (-(root / paths[i]).stat().st_size, i))
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futs = [pool.submit(_invoke, i, rel) for i, rel in enumerate(paths)]
+        futs = [pool.submit(_invoke, i, paths[i]) for i in order]
         for fut in as_completed(futs):
             fut.result()
     first_err = None
@@ -1747,8 +1753,11 @@ run_operational_contract_tests() {
       max_jobs=1
     else
       max_jobs="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
-      if [[ "$max_jobs" =~ ^[0-9]+$ ]] && (( max_jobs > 4 )); then
-        max_jobs=4
+      if [[ "$max_jobs" =~ ^[0-9]+$ ]]; then
+        max_jobs=$(( (max_jobs * 3 + 1) / 2 ))
+        if (( max_jobs > 6 )); then
+          max_jobs=6
+        fi
       fi
     fi
   fi
@@ -2175,14 +2184,12 @@ run_oasis7_viewer_visual_test_build() {
 }
 
 run_oasis7_viewer_canonical_compiled_http_smoke() {
-  # Run after all release/browser consumers; the opt-in conversion deliberately
-  # removes old aliases from the existing REAL compiled release dist. This
-  # verifies actual produced bytes, not the stub used by local HTTP fixtures.
+  # Verify actual produced bytes in the canonical release dist after all browser consumers.
   local release_dist="$repo_root/crates/oasis7_viewer/dist"
   if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
     release_dist="$(node "$repo_root/crates/oasis7_viewer/scripts/viewer-local-output.mjs" dist release)" || return
   fi
-  run ./scripts/build-viewer-software-safe.sh --canonical-only
+  run ./scripts/build-viewer-software-safe.sh
   run python3 scripts/tests/release-web-startup.test.py --compiled-viewer-dist "$release_dist"
 }
 

@@ -18,6 +18,7 @@ import { PixelWorldCanvasAgentHitTargets, PixelWorldCanvasLegend, PixelWorldHost
 import { applyPixelWorldMobileSelectionSafeArea, installPixelWorldMobileSelectionSafeArea } from "./pixel_world_mobile_safe_area.js";
 import { createHotspotFocusRestoration, PixelWorldHotspot, PixelWorldHotspotTooltip } from "./pixel_world_hotspot.jsx";
 import { resolvePixelWorldReadoutStatus } from "./pixel_world_readout.js";
+import { formatReadableAgencyActionLabel } from "./outcome_dispatch_model.js";
 import { pixelWorldBlockerPresentation, pixelWorldConnectionPresentation, pixelWorldFeedFreshnessPresentation } from "./pixel_world_presentation.js";
 import { pixelWorldHotspotGlyphSize, pixelWorldHotspotStyle } from "./pixel_world_hotspot_projection.js";
 import { PixelWorldRendererTargets } from './pixel_world_renderer_targets.jsx';
@@ -252,6 +253,9 @@ export function PixelWorldCanvasRenderer(props) {
             <Show when={selectedSpatialTag()}>
               <span class="pixel-world-canvas__selection-spatial" data-testid="pixel-world-selection-spatial">{selectedSpatialTag()}</span>
             </Show>
+            <Show when={!props.selectionStatus?.() && props.onCenterSelection}>
+              <button type="button" class="pixel-world-canvas__selection-locate" data-testid="pixel-world-selection-center" title={tr(props.locale(), "将世界视角居中至当前选中目标", "Center camera on selected target")} onClick={() => props.onCenterSelection(visualState().selection)}>{tr(props.locale(), "⊕ 定位", "⊕ Center")}</button>
+            </Show>
             <Show when={!props.selectionStatus?.() && props.onInspectSelection}>
               <button type="button" class="pixel-world-canvas__selection-action" data-testid="pixel-world-selection-open-command" onClick={() => props.onInspectSelection(visualState().selection)}>{tr(props.locale(), "指令 →", "Command →")}</button>
             </Show>
@@ -281,6 +285,8 @@ export function PixelWorldCanvasRenderer(props) {
           locale={props.locale}
           renderState={props.renderState}
           selection={props.selection}
+          cameraState={props.cameraState}
+          onPanToRatio={props.onPanToRatio}
           onSelect={props.onSelect}
         />
       </Show>
@@ -551,7 +557,7 @@ function PixelWorldCommercialHud(props) {
           </div>
           <div class="pixel-world-shell-context-group pixel-world-shell-context-group--leverage">
             <div class="pixel-world-command-cell__label">{tr(props.locale(), "玩家杠杆", "Player Leverage")}</div>
-            <div class="pixel-world-command-cell__value">{pixelWorldReadableEntityText(surface().player_leverage.summary, props.renderState(), core.isLocaleZh(props.locale()))}</div><div class="pixel-world-command-cell__detail">{surface().player_leverage.label}</div>
+            <div class="pixel-world-command-cell__value">{pixelWorldReadableEntityText(surface().player_leverage.summary, props.renderState(), core.isLocaleZh(props.locale()))}</div><div class="pixel-world-command-cell__detail">{formatReadableAgencyActionLabel(surface().player_leverage.label, props.locale())}</div>
             <div class="pixel-world-shell-context-group__agent" data-selected-agent-label={activeAgentLabel()}><span class="pixel-world-command-cell__label">{tr(props.locale(), "当前 Agent", "Selected Agent")}</span><strong>{activeAgentLabel()}</strong></div>
           </div>
         </div>
@@ -1022,6 +1028,8 @@ export function PixelWorldHost(props) {
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
           onResetCamera={handleResetCamera}
+          onPanToRatio={(rx, ry) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panToRatio(rx, ry); }}
+          onCenterSelection={(selection) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().centerOnSelection(selection); }}
           renderInput={renderInput}
           renderState={renderState}
           selection={selectedEntity}

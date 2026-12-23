@@ -254,10 +254,7 @@ fn runtime_network_replication_accepts_writer_failover_with_epoch_rotation() {
     assert!(
         failover_ready,
         "failover guard did not persist before second stop: before_height={} c_snapshot={:?} b_snapshot={:?} guards={:?}",
-        height_before,
-        snapshot_c_after_failover,
-        snapshot_b_after_failover,
-        guards_after_failover
+        height_before, snapshot_c_after_failover, snapshot_b_after_failover, guards_after_failover
     );
 
     let guard_after = serde_json::from_slice::<BTreeMap<String, SingleWriterReplicationGuard>>(

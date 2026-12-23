@@ -751,6 +751,150 @@ class CollectionRecovery(unittest.TestCase):
         self.assertEqual(api.requests, 3)
         self.assertEqual([fact["attempt"] for fact in self.facts(stderr)], [1, 2, 3])
 
+    def test_read_bounded_reassembles_multi_record_socket_chunks_up_to_limit(self):
+        class MultiChunkResponse:
+            def __init__(self, chunks, content_length=None):
+                self._chunks = list(chunks)
+                self.headers = {"Link": ""}
+                if content_length is not None:
+                    self.headers["Content-Length"] = str(content_length)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, limit=None):
+                if not self._chunks:
+                    return b""
+                head = self._chunks.pop(0)
+                if limit is not None and len(head) > limit:
+                    self._chunks.insert(0, head[limit:])
+                    return head[:limit]
+                return head
+
+        body = json.dumps({"total_count": 2, "workflow_runs": [{"id": 1, "pad": "x" * 90000}, {"id": 2, "pad": "y" * 90000}]}).encode()
+        chunks = [body[:65536], body[65536:131072], body[131072:]]
+        api = self.client()
+        with mock.patch.object(api.opener, "open", return_value=MultiChunkResponse(chunks, len(body))) as opened:
+            runs = api.pages("actions/workflows/7/runs?per_page=100", "workflow_runs")
+        opened.assert_called_once()
+        self.assertEqual([r["id"] for r in runs], [1, 2])
+
+    def test_truncated_stream_and_remote_disconnect_recover_when_enabled(self):
+        class TruncatedStream:
+            headers = {"Link": ""}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, _limit=None):
+                import http.client
+                raise http.client.IncompleteRead(b'{"total_count": 2')
+
+        class RawResponse(io.BytesIO):
+            def __init__(self, raw, headers=None):
+                super().__init__(raw)
+                self.headers = dict({"Link": ""}, **(headers or {}))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        import http.client
+        for mode, second_step, expected_failure in (
+            ("incomplete_read", TruncatedStream(), "response_error"),
+            ("short_content_length", RawResponse(b'{"total_count": 2}', {"Content-Length": "100"}), "response_error"),
+            ("truncated_json", RawResponse(b'{"total_count": 2, "workflow_r'), "invalid_json"),
+            ("remote_disconnected", http.client.RemoteDisconnected("closed"), "request_error"),
+        ):
+            with self.subTest(mode=mode):
+                api = self.client()
+                path = "actions/workflows/7/runs?event=schedule&per_page=1"
+                next_url = api.root + path + "&page=2"
+                responses = [
+                    Response({"total_count": 2, "workflow_runs": [{"id": 1}]}, f'<{next_url}>; rel="next"'),
+                    second_step,
+                    Response({"total_count": 2, "workflow_runs": [{"id": 1}]}, f'<{next_url}>; rel="next"'),
+                    Response({"total_count": 2, "workflow_runs": [{"id": 2}]}),
+                ]
+                stderr = io.StringIO()
+                with mock.patch.object(api.opener, "open", side_effect=responses) as opened, \
+                        mock.patch.object(module.time, "sleep") as slept, redirect_stderr(stderr):
+                    items = api.pages(path, "workflow_runs")
+                self.assertEqual([item["id"] for item in items], [1, 2])
+                self.assertEqual(opened.call_count, 4)
+                self.assertEqual(api.requests, 4)
+                slept.assert_called_once_with(0.5)
+                facts = self.facts(stderr)
+                self.assertEqual(len(facts), 1)
+                self.assertEqual((facts[0]["attempt"], facts[0]["page"], facts[0]["failure"]), (1, 2, expected_failure))
+
+    def test_persistent_truncated_json_stops_after_three_attempts(self):
+        class RawResponse(io.BytesIO):
+            headers = {"Link": ""}
+
+            def __init__(self):
+                super().__init__(b'{"total_count": 1, "work')
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        api = self.client()
+        stderr = io.StringIO()
+        with mock.patch.object(api.opener, "open", side_effect=[RawResponse() for _ in range(3)]) as opened, \
+                mock.patch.object(module.time, "sleep") as slept, redirect_stderr(stderr):
+            with self.assertRaises(json.JSONDecodeError):
+                api.pages("actions/workflows/7/runs?per_page=1", "workflow_runs")
+        self.assertEqual(opened.call_count, 3)
+        self.assertEqual(api.requests, 3)
+        self.assertEqual([call.args[0] for call in slept.call_args_list], [0.5, 1.0])
+        facts = self.facts(stderr)
+        self.assertEqual([fact["attempt"] for fact in facts], [1, 2, 3])
+        self.assertEqual([fact["failure"] for fact in facts], ["invalid_json"] * 3)
+
+    def test_default_and_duplicate_json_key_do_not_enter_collection_recovery(self):
+        class RawResponse(io.BytesIO):
+            def __init__(self, raw):
+                super().__init__(raw)
+                self.headers = {"Link": ""}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        api_default = module.GitHub("nil-studio/oasis7", "fixture-api-secret")
+        stderr = io.StringIO()
+        with mock.patch.object(api_default.opener, "open", return_value=RawResponse(b'{"total_count":')) as opened, \
+                mock.patch.object(module.time, "sleep") as slept, redirect_stderr(stderr):
+            with self.assertRaises(json.JSONDecodeError):
+                api_default.pages("actions/runs/9/attempts/1/jobs?per_page=100", "jobs")
+        opened.assert_called_once()
+        slept.assert_not_called()
+
+        api_recover = self.client()
+        stderr_dup = io.StringIO()
+        with mock.patch.object(
+            api_recover.opener,
+            "open",
+            return_value=RawResponse(b'{"total_count": 1, "total_count": 1, "jobs": []}'),
+        ) as opened_dup, mock.patch.object(module.time, "sleep") as slept_dup, redirect_stderr(stderr_dup):
+            with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+                api_recover.pages("actions/runs/9/attempts/1/jobs?per_page=100", "jobs")
+        opened_dup.assert_called_once()
+        slept_dup.assert_not_called()
+
     def test_invalid_fields_identities_and_links_do_not_enter_count_recovery(self):
         cases = [
             ({"total_count": True, "jobs": []}, ""),

@@ -7,8 +7,8 @@ use super::*;
 use oasis7_agent_api::world_geometry::ChunkCoord;
 use oasis7_node::{NodeExecutionCommitContext, NodeExecutionHook, compute_consensus_action_root};
 use oasis7_runtime::LocalCasStore;
-use oasis7_runtime_host::simulator_archive::kernel_host::initialize_kernel;
-use oasis7_runtime_host::simulator_archive::persist::WorldSnapshot;
+use oasis7_runtime_world_host::simulator_archive::kernel_host::initialize_kernel;
+use oasis7_runtime_world_host::simulator_archive::persist::WorldSnapshot;
 use oasis7_simulator::{
     Action as SimulatorAction, ActionSubmitter, WorldConfig, WorldInitConfig, WorldScenario,
 };
@@ -19,8 +19,8 @@ use std::fs;
 
 #[test]
 fn chain_native_composite_archive_has_one_type_identity_and_original_json_wire() {
-    use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
-    use oasis7_runtime_host::simulator_archive::persist::WorldJournal;
+    use oasis7_runtime_world_host::simulator_archive::kernel_host::WorldKernel;
+    use oasis7_runtime_world_host::simulator_archive::persist::WorldJournal;
 
     // Serialize the actual native L4 composite archive and rejoin its original
     // kernel and extension state; the umbrella type is no longer a test oracle.

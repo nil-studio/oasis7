@@ -97,10 +97,6 @@ on:
         required: false
         type: string
         default: ""
-      canonical_only_web:
-        required: false
-        type: boolean
-        default: false
       mold_cache_read_only:
         required: false
         type: boolean
@@ -376,30 +372,22 @@ jobs:
             resource_monitor=$!
             trap 'kill "${resource_monitor}" 2>/dev/null || true; wait "${resource_monitor}" 2>/dev/null || true' EXIT
           fi
-          canonical_args=()
-          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
-            canonical_args+=(--canonical-only)
-          fi
           ./scripts/release-prepare-bundle.sh \
             --platform "${{ inputs.platform }}" \
             --target-triple "${{ inputs.target_triple }}" \
             --web-dist output/release/web-dist \
             --out-dir output/release/assets \
-            --profile "${{ inputs.build_profile }}" "${canonical_args[@]}"
+            --profile "${{ inputs.build_profile }}"
       - name: Validate bundle entrypoints
-        if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)
+        if: inputs.mode == 'release-package' && inputs.read_only
         shell: bash
         run: |
-          canonical_args=()
-          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
-            canonical_args+=(--canonical-only)
-          fi
           ./scripts/validate-release-platform-entrypoints.sh \
             --platform "${{ inputs.platform }}" \
-            --bundle-dir "output/release/assets/oasis7-${{ inputs.platform }}" "${canonical_args[@]}" \
+            --bundle-dir "output/release/assets/oasis7-${{ inputs.platform }}" \
             | tee "output/release/assets/${{ inputs.platform }}-entrypoint-validation.log"
       - name: Stage bundle manifest
-        if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)
+        if: inputs.mode == 'release-package' && inputs.read_only
         shell: bash
         run: |
           cp \
@@ -415,10 +403,7 @@ jobs:
           assets="output/release/assets"
           bundle="${assets}/oasis7-${{ inputs.platform }}"
           buildinfo="${assets}/${{ inputs.platform }}-BUILDINFO"
-          web_delivery_mode=compat
-          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
-            web_delivery_mode=canonical-only
-          fi
+          web_delivery_mode=canonical-only
           printf '%s\n' "$SOURCE_PLAN" > "${assets}/${{ inputs.platform }}-SOURCEPLAN.json"
           {
             echo "workflow=Release Packages"
@@ -448,19 +433,15 @@ jobs:
         if: inputs.mode == 'release-package'
         shell: bash
         run: |
-          canonical_args=()
-          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
-            canonical_args+=(--canonical-only)
-          fi
           chmod +x ./scripts/package-native-installer.sh
           ./scripts/package-native-installer.sh \
             --platform "${{ inputs.platform }}" \
             --bundle-dir "output/release/assets/oasis7-${{ inputs.platform }}" \
             --out-dir output/release/assets \
             --asset-name "${{ inputs.asset_name }}" \
-            --version "${{ steps.release_version.outputs.value }}" "${canonical_args[@]}"
+            --version "${{ steps.release_version.outputs.value }}"
       - name: Generate mainnet checksums
-        if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)
+        if: inputs.mode == 'release-package' && inputs.read_only
         shell: bash
         run: |
           set -euo pipefail
@@ -488,7 +469,7 @@ jobs:
           done
           checksum "${files[@]}" > "${{ inputs.platform }}-SHA256SUMS"
       - name: Generate mainnet ops package checksum
-        if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)
+        if: inputs.mode == 'release-package' && inputs.read_only
         shell: bash
         run: |
           set -euo pipefail
@@ -501,7 +482,7 @@ jobs:
             shasum -a 256 "${archive}" > "${{ inputs.platform }}-ops-tools-SHA256SUMS"
           fi
       - name: Stage mainnet upload directory
-        if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)
+        if: inputs.mode == 'release-package' && inputs.read_only
         shell: bash
         run: |
           set -euo pipefail
@@ -516,16 +497,13 @@ jobs:
           cp "output/release/assets/oasis7-${{ inputs.platform }}-ops-tools.tar.gz" "${upload_dir}/"
           cp "output/release/assets/${{ inputs.platform }}-ops-tools-SHA256SUMS" "${upload_dir}/"
       - name: Verify mainnet read-only installer upload inventory
-        if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)
+        if: inputs.mode == 'release-package' && inputs.read_only
         shell: bash
         run: |
           set -euo pipefail
           platform="${{ inputs.platform }}"
           asset="${{ inputs.asset_name }}"
-          expected_mode=compat
-          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
-            expected_mode=canonical-only
-          fi
+          expected_mode=canonical-only
           upload="output/release/upload/$platform"
           [[ -d "$upload" && ! -L "$upload" ]] || {
             echo "error: mainnet upload directory missing or symlinked" >&2; exit 1;
@@ -576,13 +554,6 @@ jobs:
               echo "error: mainnet ops checksum inventory mismatch" >&2; exit 1;
             }
           )
-      - name: Upload canonical-only Release native staging artifact
-        if: inputs.mode == 'release-package' && inputs.canonical_only_web && !inputs.read_only
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-canonical-native-stage-${{ inputs.platform }}-${{ inputs.package_version }}
-          path: output/release/upload/${{ inputs.platform }}
-          if-no-files-found: error
       - name: Upload mainnet package artifacts
         if: inputs.mode == 'release-package' && inputs.read_only
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

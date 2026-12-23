@@ -16,7 +16,7 @@ function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
 }
 
-function formatWorldAxisDistance(cmValue) {
+export function formatWorldAxisDistance(cmValue) {
   const num = Number(cmValue);
   if (!Number.isFinite(num)) return null;
   const meters = num / 100;
@@ -100,6 +100,26 @@ function radarCoord(pos, bounds, w = 200, h = 106) {
   };
 }
 
+function computeRadarCameraViewport(camera, w = 200, h = 106) {
+  if (!camera) return null;
+  const zoom = clamp(Number(camera.zoom) || 1, 0.6, 3.5);
+  const panX = Number(camera.pan_x_px) || 0;
+  const panY = Number(camera.pan_y_px) || 0;
+  if (Math.abs(zoom - 1) <= 0.02 && Math.hypot(panX, panY) <= 4) return null;
+  const innerW = w - 24;
+  const innerH = h - 24;
+  const boxW = clamp(innerW / zoom, 22, innerW);
+  const boxH = clamp(innerH / zoom, 16, innerH);
+  const centerX = 12 + innerW * clamp(0.5 - panX / (960 * zoom), 0.08, 0.92);
+  const centerY = 12 + innerH * clamp(0.5 - panY / (540 * zoom), 0.1, 0.9);
+  return {
+    x: Number(clamp(centerX - boxW / 2, 4, w - 4 - boxW).toFixed(1)),
+    y: Number(clamp(centerY - boxH / 2, 4, h - 4 - boxH).toFixed(1)),
+    width: Number(boxW.toFixed(1)),
+    height: Number(boxH.toFixed(1)),
+  };
+}
+
 export function PixelWorldRadarSvg(props) {
   const rs = () => props.renderState?.() || {};
   const bounds = () => rs().world_bounds || rs().worldBounds || { width_cm: 10000000, depth_cm: 5000000 };
@@ -107,15 +127,31 @@ export function PixelWorldRadarSvg(props) {
   const agents = () => rs().agents || [];
   const links = () => rs().links || [];
   const fragments = () => rs().fragment_terrain || rs().fragmentTerrain || [];
+  const modules = () => rs().module_visual_entities || rs().moduleVisualEntities || [];
+  const hotspots = () => rs().visual_hotspots || rs().visualHotspots || [];
   const selection = () => props.selection?.() || rs().selection;
+  const viewportBox = () => computeRadarCameraViewport(props.cameraState?.());
+  const handleBackdropClick = (event) => {
+    if (typeof props.onPanToRatio !== "function") return;
+    const svg = event.currentTarget;
+    const rect = svg.getBoundingClientRect?.();
+    const width = rect?.width > 0 ? rect.width : 200;
+    const height = rect?.height > 0 ? rect.height : 106;
+    const svgX = ((event.clientX - (rect?.left || 0)) / width) * 200;
+    const svgY = ((event.clientY - (rect?.top || 0)) / height) * 106;
+    const rx = clamp((svgX - 12) / (200 - 24), 0, 1);
+    const ry = clamp((svgY - 12) / (106 - 24), 0, 1);
+    props.onPanToRatio(rx, ry);
+  };
 
   return (
     <svg
-      class="pixel-world-radar-svg"
+      class={`pixel-world-radar-svg${props.onPanToRatio ? " pixel-world-radar-svg--interactive" : ""}`}
       data-testid={props.testId || "focus-minimap-radar"}
       viewBox="0 0 200 106"
       role="img"
-      aria-label={tr(props.locale(), "世界战术雷达缩略图", "World tactical radar overview")}
+      aria-label={tr(props.locale(), "世界战术雷达缩略图（点击任意扇区可快速平移视角）", "World tactical radar overview (click any sector to pan view)")}
+      onClick={handleBackdropClick}
     >
       <rect x="1" y="1" width="198" height="104" rx="6" fill="rgba(7, 15, 20, 0.88)" stroke="rgba(110, 231, 183, 0.24)" stroke-width="1" />
       <line x1="100" y1="6" x2="100" y2="100" stroke="rgba(99, 179, 255, 0.12)" stroke-dasharray="2 3" />
@@ -133,8 +169,33 @@ export function PixelWorldRadarSvg(props) {
         {(link) => {
           const from = radarCoord(link.from, bounds());
           const to = radarCoord(link.to, bounds());
+          const status = String(link.status || "").toLowerCase();
+          const stroke = status === "blocked"
+            ? "rgba(248, 113, 113, 0.85)"
+            : status === "degraded"
+              ? "rgba(251, 146, 60, 0.85)"
+              : "rgba(110, 231, 183, 0.72)";
           return from && to ? (
-            <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="rgba(110, 231, 183, 0.72)" stroke-width="1.5" stroke-dasharray="3 2" />
+            <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={stroke} stroke-width="1.5" stroke-dasharray="3 2" />
+          ) : null;
+        }}
+      </For>
+      <For each={modules().slice(0, 12)}>
+        {(mod) => {
+          const pos = mod.pos || mod.anchor?.data?.pos;
+          const pt = radarCoord(pos, bounds());
+          const isSel = () => selection()?.kind === "module_visual" && selection()?.id === mod.id;
+          return pt ? (
+            <g
+              class="pixel-world-radar-svg__node"
+              data-radar-target={`module_visual:${mod.id}`}
+              onClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "module_visual", id: mod.id }); }}
+            >
+              <rect x={pt.x - 3.5} y={pt.y - 3} width="7" height="6" rx="1" fill={isSel() ? "#fde68a" : "#d97706"} stroke="#fef3c7" stroke-width="0.9" />
+              <Show when={isSel()}>
+                <circle cx={pt.x} cy={pt.y} r="7.5" fill="none" stroke="#fbbf24" stroke-width="1.3" />
+              </Show>
+            </g>
           ) : null;
         }}
       </For>
@@ -152,6 +213,23 @@ export function PixelWorldRadarSvg(props) {
               <Show when={isSel()}>
                 <circle cx={pt.x} cy={pt.y} r="8" fill="none" stroke="#fde68a" stroke-width="1.3" />
               </Show>
+            </g>
+          ) : null;
+        }}
+      </For>
+      <For each={hotspots().slice(0, 10)}>
+        {(hs) => {
+          const pt = radarCoord(hs.pos, bounds());
+          const isBlocker = hs.kind === "blocker";
+          return pt ? (
+            <g data-radar-hotspot={hs.id}>
+              <circle cx={pt.x} cy={pt.y} r="5.8" fill="none" stroke={isBlocker ? "rgba(248, 113, 113, 0.52)" : "rgba(251, 191, 36, 0.48)"} stroke-width="0.9" />
+              <polygon
+                points={`${pt.x},${pt.y - 3.6} ${pt.x + 3.6},${pt.y} ${pt.x},${pt.y + 3.6} ${pt.x - 3.6},${pt.y}`}
+                fill={isBlocker ? "#ef4444" : "#f59e0b"}
+                stroke="#fffbeb"
+                stroke-width="0.7"
+              />
             </g>
           ) : null;
         }}
@@ -174,6 +252,23 @@ export function PixelWorldRadarSvg(props) {
           ) : null;
         }}
       </For>
+      <Show when={viewportBox()}>
+        {(box) => (
+          <rect
+            data-testid="radar-camera-viewport"
+            x={box().x}
+            y={box().y}
+            width={box().width}
+            height={box().height}
+            rx="2"
+            fill="rgba(56, 189, 248, 0.08)"
+            stroke="#38bdf8"
+            stroke-width="1.1"
+            stroke-dasharray="3 2"
+            pointer-events="none"
+          />
+        )}
+      </Show>
     </svg>
   );
 }
@@ -182,6 +277,7 @@ export function PixelWorldTacticalRadar(props) {
   const [collapsed, setCollapsed] = createSignal(false);
   const rs = () => props.renderState?.();
   const hasEntities = () => Boolean((rs()?.locations?.length || 0) + (rs()?.agents?.length || 0) > 0);
+  const alertCount = () => (rs()?.visual_hotspots?.length || rs()?.visualHotspots?.length || 0);
   return (
     <Show when={rs() && hasEntities()}>
       <aside
@@ -191,6 +287,11 @@ export function PixelWorldTacticalRadar(props) {
       >
         <div class="pixel-world-tactical-radar__head">
           <span class="pixel-world-tactical-radar__title">{tr(props.locale(), "战术雷达", "Tactical Radar")}</span>
+          <Show when={!collapsed() && alertCount() > 0}>
+            <span class="pixel-world-tactical-radar__alert-pill" data-testid="tactical-radar-hotspot-count">
+              {tr(props.locale(), `${alertCount()} 热点`, `${alertCount()} alerts`)}
+            </span>
+          </Show>
           <button
             type="button"
             class="pixel-world-tactical-radar__toggle"
@@ -206,6 +307,8 @@ export function PixelWorldTacticalRadar(props) {
             locale={props.locale}
             renderState={props.renderState}
             selection={props.selection}
+            cameraState={props.cameraState}
+            onPanToRatio={props.onPanToRatio}
             onSelect={props.onSelect}
             testId="tactical-radar-svg"
           />

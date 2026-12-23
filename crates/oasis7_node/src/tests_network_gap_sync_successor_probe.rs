@@ -1,14 +1,16 @@
-use super::*;
 use super::network_gap_sync_tests::{
-    build_fetch_commit_success_cache_fixture, PeerDirectedFetchCommitTestNetwork,
+    PeerDirectedFetchCommitTestNetwork, build_fetch_commit_success_cache_fixture,
 };
+use super::*;
 
 #[derive(Clone)]
 struct WaitableFetchCommitGapNetwork {
     request_count: Arc<Mutex<usize>>,
 }
 
-impl oasis7_proto::distributed_net::DistributedNetwork<WorldError> for WaitableFetchCommitGapNetwork {
+impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
+    for WaitableFetchCommitGapNetwork
+{
     fn publish(&self, _topic: &str, _payload: &[u8]) -> Result<(), WorldError> {
         Ok(())
     }
@@ -92,7 +94,7 @@ fn successor_probe_unsupported_fetch_commit_keeps_local_proposals_enabled() {
         generic_response: super::replication::FetchCommitResponse {
             found: false,
             message: None,
-        lineage_envelope: None,
+            lineage_envelope: None,
         },
         generic_unsupported: true,
         peer_responses: Arc::new(Mutex::new(HashMap::new())),

@@ -770,3 +770,361 @@
   opacity: 0.92;
   pointer-events: auto;
 }
+
+/* Round 12: Tactical Hotspot Inspector Card, Radar alert pill & Cinematic Agent Switcher / spatial tray polish */
+[data-hotspot-tooltip].pixel-world-canvas__hotspot-tooltip {
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  background:
+    linear-gradient(180deg, rgba(22, 34, 44, 0.96), rgba(9, 16, 22, 0.96));
+  backdrop-filter: blur(14px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.52);
+}
+[data-hotspot-tooltip].pixel-world-canvas__hotspot-tooltip--blocker {
+  border-color: rgba(248, 113, 113, 0.66);
+  background:
+    linear-gradient(135deg, rgba(64, 18, 22, 0.95), rgba(12, 17, 23, 0.96));
+}
+[data-hotspot-tooltip].pixel-world-canvas__hotspot-tooltip--goal {
+  border-color: rgba(251, 191, 36, 0.68);
+  background:
+    linear-gradient(135deg, rgba(58, 40, 14, 0.95), rgba(12, 18, 22, 0.96));
+}
+.pixel-world-canvas__hotspot-tooltip-icon {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(125, 211, 252, 0.48);
+  color: #e0f2fe;
+  font-size: 13px;
+  font-weight: 900;
+}
+.pixel-world-canvas__hotspot-tooltip--blocker .pixel-world-canvas__hotspot-tooltip-icon {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(252, 165, 165, 0.62);
+  color: #fecaca;
+}
+.pixel-world-canvas__hotspot-tooltip--goal .pixel-world-canvas__hotspot-tooltip-icon {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(253, 224, 71, 0.62);
+  color: #fef08a;
+}
+.pixel-world-canvas__hotspot-tooltip-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pixel-world-canvas__hotspot-tooltip-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pixel-world-canvas__hotspot-tooltip-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  color: #e2e8f0;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+.pixel-world-canvas__hotspot-tooltip--blocker .pixel-world-canvas__hotspot-tooltip-badge {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fecaca;
+}
+.pixel-world-canvas__hotspot-tooltip--goal .pixel-world-canvas__hotspot-tooltip-badge {
+  background: rgba(245, 158, 11, 0.24);
+  color: #fde68a;
+}
+.pixel-world-canvas__hotspot-tooltip-coords {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(99, 179, 255, 0.34);
+  background: rgba(15, 29, 42, 0.7);
+  color: #bae6fd;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.pixel-world-canvas__hotspot-tooltip-title {
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.32;
+}
+.pixel-world-canvas__hotspot-tooltip-hint {
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.28;
+}
+[data-hotspot-tooltip] .pixel-world-canvas__hotspot-tooltip-close {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  background: rgba(15, 23, 32, 0.72);
+  color: #e2e8f0;
+  font-size: 17px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+[data-hotspot-tooltip] .pixel-world-canvas__hotspot-tooltip-close:hover,
+[data-hotspot-tooltip] .pixel-world-canvas__hotspot-tooltip-close:focus-visible {
+  border-color: rgba(248, 250, 252, 0.72);
+  background: rgba(30, 41, 59, 0.92);
+}
+
+.pixel-world-tactical-radar__alert-pill {
+  margin-right: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(127, 29, 29, 0.42);
+  color: #fecaca;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.pixel-world-focus-agent-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(110, 231, 183, 0.24);
+  background: rgba(11, 22, 20, 0.72);
+}
+.pixel-world-focus-agent-switcher__label {
+  color: #a7f3d0;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.pixel-world-focus-agent-switcher__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pixel-world-focus-agent-pill {
+  appearance: none;
+  min-height: 27px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 25, 32, 0.85);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pixel-world-focus-agent-pill:hover,
+.pixel-world-focus-agent-pill:focus-visible {
+  border-color: rgba(110, 231, 183, 0.62);
+  color: #f0fdf4;
+}
+.pixel-world-focus-agent-pill--active {
+  border-color: rgba(244, 193, 93, 0.82);
+  background: rgba(72, 52, 18, 0.72);
+  color: #fef3c7;
+}
+.pixel-world-focus-command-chip em {
+  font-style: normal;
+  font-size: 11px;
+  color: #94a3b8;
+}
+.pixel-world-focus-command-chip--spatial {
+  border-color: rgba(99, 179, 255, 0.32);
+  background: rgba(13, 27, 38, 0.68);
+}
+.pixel-world-focus-command-chip--spatial em {
+  color: #bae6fd;
+}
+#viewer-focus-command-drawer .pixel-world-focus-command-surface.stack {
+  gap: 8px;
+}
+#viewer-focus-command-drawer .panel--nested > .panel__header {
+  padding: 9px 12px 6px;
+}
+#viewer-focus-command-drawer .panel--nested > .panel__body {
+  padding: 6px 12px 11px;
+  gap: 8px;
+}
+#viewer-focus-command-drawer .pixel-world-focus-chat-feedback-empty {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+#viewer-focus-command-drawer.pixel-world-focus-drawer {
+  top: 84px;
+  max-height: calc(100vh - 100px);
+}
+#viewer-focus-command-drawer summary {
+  padding: 9px 13px;
+}
+#viewer-focus-command-drawer .pixel-world-focus-drawer__body {
+  padding: 0 12px 12px;
+}
+#viewer-focus-command-drawer .pixel-world-focus-command-tray {
+  gap: 6px;
+}
+#viewer-focus-command-drawer .pixel-world-focus-command-chip {
+  padding: 6px 9px;
+  min-height: 0;
+}
+#viewer-focus-command-drawer .safe-alternative-panel {
+  margin-block: 2px 4px;
+}
+#viewer-focus-command-drawer .safe-alternative-panel > summary {
+  padding: 6px 10px;
+}
+#viewer-focus-command-drawer #agent-chat-message {
+  min-height: 46px;
+  padding: 6px 9px;
+}
+#viewer-focus-command-drawer .panel__title--spaced {
+  margin: 2px 0 5px;
+  font-size: 13px;
+}
+#viewer-focus-command-drawer .event-list .event-card {
+  padding: 8px 10px;
+}
+
+/* Round 13: Interactive radar click-to-pan cursor, Targets spatial/compact cards, and Command Location Tactical Hub */
+.pixel-world-radar-svg--interactive {
+  cursor: crosshair;
+}
+.target-lock-bar__actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.target-card__header-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.target-card__coords-pill {
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(99, 179, 255, 0.36);
+  background: rgba(13, 27, 38, 0.78);
+  color: #bae6fd;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#viewer-targets-panel .list-item .agent-activity[data-agent-activity-state="unavailable"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px;
+}
+#viewer-targets-panel .list-item .agent-activity[data-agent-activity-state="unavailable"] .agent-activity__heading {
+  margin: 0;
+}
+#viewer-targets-panel .list-item .agent-activity[data-agent-activity-state="unavailable"] .agent-activity__state {
+  font-size: 11.5px;
+  color: var(--muted, #94a3b8);
+}
+.command-location-tactical-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: 11px;
+  border: 1px solid rgba(110, 231, 183, 0.3);
+  background:
+    linear-gradient(180deg, rgba(16, 36, 34, 0.86), rgba(9, 18, 20, 0.92));
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.32);
+}
+.command-location-tactical-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.command-location-tactical-card__eyebrow {
+  color: #6ee7b7;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.command-location-tactical-card__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.command-location-tactical-card__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(8, 16, 20, 0.72);
+}
+.command-location-tactical-card__cell--warn {
+  border-color: rgba(251, 146, 60, 0.48);
+  background: rgba(42, 20, 12, 0.56);
+}
+.command-location-tactical-card__cell--wide {
+  grid-column: 1 / -1;
+}
+.command-location-tactical-card__cell strong {
+  color: #f8fafc;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.command-location-tactical-card__cell em {
+  font-style: normal;
+  color: #fde68a;
+  font-size: 11px;
+}
+.command-location-tactical-card__bar {
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  overflow: hidden;
+}
+.command-location-tactical-card__bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #34d399;
+}
+.command-location-tactical-card__bar-fill--warn {
+  background: #fb923c;
+}
+.command-location-tactical-card__agents {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+.command-location-tactical-card__agent-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

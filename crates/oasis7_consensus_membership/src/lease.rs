@@ -1,7 +1,9 @@
 // Lease-based single-writer coordination for sequencer roles.
 
 use super::util::blake3_hex;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+
+const MAX_RETAINED_IDLE_SCOPE_TERMS: usize = 4_096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeaseState {
@@ -179,6 +181,8 @@ impl LeaseManager {
 #[derive(Debug, Clone, Default)]
 pub struct ScopedLeaseManager {
     leases: HashMap<String, LeaseManager>,
+    idle_next_terms: HashMap<String, u64>,
+    idle_term_order: VecDeque<String>,
 }
 
 impl ScopedLeaseManager {
@@ -204,10 +208,22 @@ impl ScopedLeaseManager {
                 reason: Some("scope cannot be empty".to_string()),
             };
         }
-        self.leases
-            .entry(scope.to_string())
-            .or_default()
-            .try_acquire(holder_id, now_ms, ttl_ms)
+        if let Some(manager) = self.leases.get_mut(scope) {
+            return manager.try_acquire(holder_id, now_ms, ttl_ms);
+        }
+        let next_term = self.idle_next_terms.get(scope).copied().unwrap_or(1);
+        let mut manager = LeaseManager {
+            lease: None,
+            next_term,
+        };
+        let decision = manager.try_acquire(holder_id, now_ms, ttl_ms);
+        if decision.granted {
+            if self.idle_next_terms.remove(scope).is_some() {
+                self.idle_term_order.retain(|item| item != scope);
+            }
+            self.leases.insert(scope.to_string(), manager);
+        }
+        decision
     }
 
     pub fn renew(
@@ -233,7 +249,7 @@ impl ScopedLeaseManager {
         };
         let released = manager.release(lease_id);
         if released && manager.current().is_none() {
-            self.leases.remove(scope);
+            self.retire_idle_scope(scope);
         }
         released
     }
@@ -246,9 +262,28 @@ impl ScopedLeaseManager {
                 .get(scope)
                 .is_some_and(|manager| manager.current().is_none())
         {
-            self.leases.remove(scope);
+            self.retire_idle_scope(scope);
         }
         expired
+    }
+
+    fn retire_idle_scope(&mut self, scope: &str) {
+        let Some(removed) = self.leases.remove(scope) else {
+            return;
+        };
+        if removed.next_term <= 1 {
+            return;
+        }
+        let key = scope.to_string();
+        if !self.idle_next_terms.contains_key(&key) {
+            while self.idle_term_order.len() >= MAX_RETAINED_IDLE_SCOPE_TERMS {
+                if let Some(oldest) = self.idle_term_order.pop_front() {
+                    self.idle_next_terms.remove(&oldest);
+                }
+            }
+            self.idle_term_order.push_back(key.clone());
+        }
+        self.idle_next_terms.insert(key, removed.next_term);
     }
 
     pub fn scope_count(&self) -> usize {
@@ -391,5 +426,48 @@ mod tests {
         assert!(scoped.release("zone-a", &lease_id));
         let retry = scoped.try_acquire("zone-a", "seq-2", 120, 20);
         assert!(retry.granted);
+    }
+
+    #[test]
+    fn scoped_manager_preserves_monotonic_term_across_release_and_expiry() {
+        let mut scoped = ScopedLeaseManager::new();
+        let first = scoped
+            .try_acquire("zone-a", "seq-1", 100, 20)
+            .lease
+            .expect("first lease");
+        assert_eq!(first.term, 1);
+        assert!(scoped.release("zone-a", &first.lease_id));
+        assert_eq!(scoped.scope_count(), 0);
+
+        // Re-acquiring at the exact same timestamp must advance term and produce a distinct lease_id.
+        let second = scoped
+            .try_acquire("zone-a", "seq-1", 100, 20)
+            .lease
+            .expect("second lease");
+        assert_eq!(second.term, 2);
+        assert_ne!(second.lease_id, first.lease_id);
+
+        assert!(scoped.expire_if_needed("zone-a", 120).is_some());
+        assert_eq!(scoped.scope_count(), 0);
+
+        let third = scoped
+            .try_acquire("zone-a", "seq-2", 120, 20)
+            .lease
+            .expect("third lease");
+        assert_eq!(third.term, 3);
+        assert_eq!(scoped.scope_count(), 1);
+    }
+
+    #[test]
+    fn scoped_manager_does_not_leak_empty_scope_on_failed_acquire() {
+        let mut scoped = ScopedLeaseManager::new();
+        assert!(!scoped.try_acquire("bad-ttl", "seq-1", 100, 0).granted);
+        assert!(
+            !scoped
+                .try_acquire("overflow", "seq-1", i64::MAX - 1, 10)
+                .granted
+        );
+        assert_eq!(scoped.scope_count(), 0);
+        assert!(scoped.current("bad-ttl").is_none());
     }
 }

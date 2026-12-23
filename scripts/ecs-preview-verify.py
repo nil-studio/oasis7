@@ -113,9 +113,8 @@ def verify_canonical_public_root(web, fetch, identity):
     verify_web_bytes(index, index.read_bytes(), fetch("/"), identity)
 
 
-def verify_public_web_snapshot(web, fetch, identity, *, canonical_only=True):
+def verify_public_web_snapshot(web, fetch, identity):
     """Verify the exact chosen public Web resources at this observation instant."""
-    del canonical_only
     verify_canonical_only_web(web, fetch)
     verify_canonical_public_root(web, fetch, identity)
     for path in sorted(web.rglob("*")):
@@ -166,7 +165,7 @@ def verify_viewer_child(player, pid, proc=Path("/proc")):
     raise ValueError("running service gateway child bytes do not match the player release")
 
 
-def verify(request, config, device, *, canonical_only=True):
+def verify(request, config, device):
     trusted_path(device)
     original = json.loads(device.read_text())
     identity = {"world_id": original["world_id"], "genesis_hash": original["genesis_digest"],
@@ -195,7 +194,7 @@ def verify(request, config, device, *, canonical_only=True):
     # Verify exact public Web bytes, including versioned assets. No URL, command,
     # credentials or allowlist is accepted from the remote release manifest.
     web = Path(components["web"]["path"])
-    verify_public_web_snapshot(web, fetch, identity, canonical_only=canonical_only)
+    verify_public_web_snapshot(web, fetch, identity)
     _, public = skills.checked_release(player, components["player"]["source_sha"])
     skills.verify(public, origin)
     client = player / "bin/oasis7_game_client"
@@ -212,7 +211,7 @@ def verify(request, config, device, *, canonical_only=True):
     # A Preview proxy/CDN may change during the 60-second signed-world
     # observation. Reject stale initial HTTP evidence before reporting
     # healthy: recheck root identity, all public assets and retired URLs.
-    verify_public_web_snapshot(web, fetch, identity, canonical_only=True)
+    verify_public_web_snapshot(web, fetch, identity)
     return {"nonce": request["nonce"], "identity": identity, "components": components,
             "checks": dict.fromkeys(("api", "web", "skill", "signed_world"), True),
             "samples": samples, "chain_write_status": "unknown"}
@@ -222,12 +221,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--device", required=True, type=Path)
-    parser.add_argument("--canonical-only", action="store_true",
-                        help="transitional no-op: canonical-only verification is always active")
     args = parser.parse_args()
     with contextlib.redirect_stdout(sys.stderr):
-        evidence = verify(json.load(sys.stdin), load_config(args.config), args.device,
-                          canonical_only=True)
+        evidence = verify(json.load(sys.stdin), load_config(args.config), args.device)
     print(json.dumps(evidence))
 
 

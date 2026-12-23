@@ -108,86 +108,55 @@ def linux_cache_guard(workflow: str, path: Path) -> str:
 testnet = workflow_paths[0].read_text(encoding="utf-8")
 
 def validate_testnet_canonical_web_stage(workflow, web_workflow=None):
-    dispatch = workflow.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
-    assert ("      canonical_only_web:\n"
-            "        description: Stage canonical-only Viewer Web and native installer artifacts without cache writes\n"
-            "        type: boolean\n"
-            "        default: false") in dispatch
+    assert "canonical_only_web" not in workflow and "--canonical-only" not in workflow
     web = workflow.split("  build-web-dist:\n", 1)[1].split("\n  package-native:\n", 1)[0]
     if "uses: ./.github/workflows/_reusable-package-web-dist.yml" in web:
-        assert "canonical_only_web: ${{ inputs.canonical_only_web }}" in web
         web = (web_workflow if web_workflow is not None else
                (root / ".github/workflows/_reusable-package-web-dist.yml").read_text(encoding="utf-8"))
-    # Count the three real distribution consumers only within the ordinary
-    # build branch. The independent trusted helper forwards the flag once to
-    # its own 3 real consumers; combining both YAML blocks masks regressions.
+    assert "canonical_only_web" not in web and "--canonical-only" not in web
     ordinary = web.split("      - name: Build web dists from trusted builder\n", 1)[0]
-    assert 'web_mode_args=()\n' in ordinary
-    assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in ordinary
-    assert 'web_mode_args+=(--canonical-only)\n' in ordinary
     for name in ("build-viewer-software-safe.sh", "copy-viewer-web-dist.sh",
                  "package-viewer-web-delivery.sh"):
-        assert './scripts/' + name in ordinary
-    assert ordinary.count('"${web_mode_args[@]}"') == 3
+        assert "./scripts/" + name in ordinary
     if "      - name: Build web dists from trusted builder\n" in web:
         trusted = web.split("      - name: Build web dists from trusted builder\n", 1)[1].split(
             "      - name: Upload web dist artifacts\n", 1)[0]
-        assert 'web_mode_args=()\n' in trusted
-        assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in trusted
-        assert 'web_mode_args+=(--canonical-only)\n' in trusted
-        assert trusted.count('"${web_mode_args[@]}"') == 1
-    trusted_job = workflow.split("  package-native-trusted:\n", 1)[1].split("  package-installers:\n", 1)[0]
-    assert "!inputs.canonical_only_web &&" in trusted_job
+        assert 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}"\n' in trusted
     candidate_job = workflow.split("  package-native:\n", 1)[1].split("  package-native-trusted:\n", 1)[0]
-    assert "inputs.canonical_only_web ||" in candidate_job
     assert "trusted_writer: false" in candidate_job
     assembly = workflow.split("  package-installers:\n", 1)[1]
-    assert "(!inputs.canonical_only_web || needs.package-native-trusted.result == 'skipped')" in assembly
     for name, command in (("Assemble launcher bundle without compiling", "build-game-launcher-bundle.sh"),
                           ("Validate bundle entrypoints", "validate-release-platform-entrypoints.sh"),
                           ("Package native installer", "package-native-installer.sh")):
         step = assembly.split("      - name: " + name + "\n", 1)[1].split("      - name:", 1)[0]
-        assert "web_mode_args=()" in step
-        assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then' in step
-        assert "web_mode_args+=(--canonical-only)" in step
-        assert './scripts/' + command + ' "${web_mode_args[@]}"' in step
-        assert step.count('"${web_mode_args[@]}"') == 1
+        assert "./scripts/" + command + " \\\n" in step
 
 
 reusable_web_text = (root / ".github/workflows/_reusable-package-web-dist.yml").read_text(encoding="utf-8")
 validate_testnet_canonical_web_stage(testnet, reusable_web_text)
 
-# Hosted-login is an independent package consumer, not a fourth delivery
-# command in the trusted builder. Its assembly must verify the same mode.
+# Hosted-login is an independent package consumer verified against the single canonical contract.
 hosted_web_workflow = (root / ".github/workflows/hosted-login-linux-build.yml").read_text(encoding="utf-8")
 def validate_hosted_canonical_web_stage(hosted, reusable):
-    dispatch = hosted.split("  workflow_dispatch:\n", 1)[1].split("\nenv:", 1)[0]
-    assert ('      canonical_only_web:\n'
-            '        description: "Build and verify a canonical-only Hosted Viewer package artifact"\n'
-            '        type: boolean\n'
-            '        default: false') in dispatch
+    assert "canonical_only_web" not in hosted and "--canonical-only" not in hosted
+    assert "canonical_only_web" not in reusable and "--canonical-only" not in reusable
     caller = hosted.split("  build-viewer:\n", 1)[1].split("\n  assemble:\n", 1)[0]
     assert "mode: hosted-login-stage" in caller
-    assert "canonical_only_web: ${{ inputs.canonical_only_web }}" in caller
     producer = reusable.split("      - name: Stage viewer web dist\n", 1)[1].split(
         "      - name: Upload Viewer stage\n", 1)[0]
     assembly = hosted.split("      - name: Verify and stage deployable artifact\n", 1)[1].split(
         "      - name: Upload hosted login Linux artifact\n", 1)[0]
-    for stage in (producer, assembly):
-        assert "web_mode_args=()" in stage
-        assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then' in stage
-        assert "web_mode_args+=(--canonical-only)" in stage
-    assert './scripts/build-viewer-software-safe.sh "${web_mode_args[@]}"' in producer
-    assert './scripts/copy-viewer-web-dist.sh --dist-dir output/hosted-login/web "${web_mode_args[@]}"' in producer
-    assert 'python3 scripts/ci-hosted-login-package.py assemble "$RUNNER_TEMP" "$GITHUB_SHA" "$BUILD_PROFILE" "${web_mode_args[@]}" --service-gateway-sha256 "$GATEWAY_SHA256"' in assembly
+    assert "./scripts/build-viewer-software-safe.sh\n" in producer
+    assert "./scripts/copy-viewer-web-dist.sh --dist-dir output/hosted-login/web\n" in producer
+    assert 'python3 scripts/ci-hosted-login-package.py assemble "$RUNNER_TEMP" "$GITHUB_SHA" "$BUILD_PROFILE" --service-gateway-sha256 "$GATEWAY_SHA256"\n' in assembly
 
 validate_hosted_canonical_web_stage(hosted_web_workflow, reusable_web_text)
 for target, old, new in (
-    ("hosted", "canonical_only_web: ${{ inputs.canonical_only_web }}", "canonical_only_web: false"),
+    ("hosted", "mode: hosted-login-stage", "mode: package-delivery"),
     ("hosted", ' --service-gateway-sha256 "$GATEWAY_SHA256"', ''),
-    ("hosted", '"$BUILD_PROFILE" "${web_mode_args[@]}"', '"$BUILD_PROFILE"'),
-    ("reusable", './scripts/build-viewer-software-safe.sh "${web_mode_args[@]}"', "./scripts/build-viewer-software-safe.sh"),
-    ("reusable", 'output/hosted-login/web "${web_mode_args[@]}"', "output/hosted-login/web"),
+    ("hosted", ' --service-gateway-sha256 "$GATEWAY_SHA256"', ' --canonical-only --service-gateway-sha256 "$GATEWAY_SHA256"'),
+    ("reusable", "./scripts/build-viewer-software-safe.sh\n", "./scripts/build-viewer-software-safe.sh --canonical-only\n"),
+    ("reusable", "output/hosted-login/web\n", "output/hosted-login/web --canonical-only\n"),
 ):
     original = hosted_web_workflow if target == "hosted" else reusable_web_text
     assert old in original
@@ -198,19 +167,15 @@ for target, old, new in (
     except AssertionError:
         pass
     else:
-        raise AssertionError("Hosted canonical-only forwarding bypass: " + old)
+        raise AssertionError("Hosted canonical-only contract accepted drift: " + old)
 
 for target, old, new in (
-    ("testnet", "        default: false\n      package_scope:", "        default: true\n      package_scope:"),
-    ("reusable", "web_mode_args+=(--canonical-only)", ":"),
-    ("reusable", 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}" "${web_mode_args[@]}"', 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}"'),
-    ("testnet", "!inputs.canonical_only_web", "true"),
-    ("testnet", "inputs.canonical_only_web ||", "false ||"),
+    ("reusable", 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}"\n',
+     'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}" --canonical-only\n'),
     ("testnet", "trusted_writer: false", "trusted_writer: true"),
-    ("testnet", "(!inputs.canonical_only_web || needs.package-native-trusted.result == 'skipped')", "true"),
-    ("testnet", './scripts/build-game-launcher-bundle.sh "${web_mode_args[@]}"', "./scripts/build-game-launcher-bundle.sh"),
-    ("testnet", './scripts/validate-release-platform-entrypoints.sh "${web_mode_args[@]}"', "./scripts/validate-release-platform-entrypoints.sh"),
-    ("testnet", './scripts/package-native-installer.sh "${web_mode_args[@]}"', "./scripts/package-native-installer.sh"),
+    ("testnet", "./scripts/build-game-launcher-bundle.sh \\\n", "./scripts/build-game-launcher-bundle.sh --canonical-only \\\n"),
+    ("testnet", "./scripts/validate-release-platform-entrypoints.sh \\\n", "./scripts/validate-release-platform-entrypoints.sh --canonical-only \\\n"),
+    ("testnet", "./scripts/package-native-installer.sh \\\n", "./scripts/package-native-installer.sh --canonical-only \\\n"),
 ):
     src = testnet if target == "testnet" else reusable_web_text
     assert old in src
@@ -251,45 +216,34 @@ for key in ("checkout_sha", "platform", "target_triple", "asset_name",
 
 
 
-# Explicit canonical-only Release staging (even in mode=release) must produce
-# the same verified eight-file inventory as Mainnet read-only, without a publish.
+# Mainnet read-only Release staging produces the verified eight-file canonical
+# inventory without publishing, and retired canonical_only_web staging is absent.
 def verify_release_canonical_native_stage(reusable, caller):
+    assert "canonical_only_web" not in reusable and "canonical_only_web" not in caller
+    assert "release-canonical-native-stage" not in reusable
     stage_steps = (
         "Validate bundle entrypoints", "Stage bundle manifest",
         "Generate mainnet checksums", "Generate mainnet ops package checksum",
         "Stage mainnet upload directory",
         "Verify mainnet read-only installer upload inventory",
     )
-    required = "if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)"
+    required = "if: inputs.mode == 'release-package' && inputs.read_only"
     for step_name in stage_steps:
         block = reusable.split("      - name: " + step_name + "\n", 1)[1].split("      - name:", 1)[0]
         assert required in block, step_name
 
-    upload = reusable.split(
-        "      - name: Upload canonical-only Release native staging artifact\n", 1)[1].split(
-        "      - name: Upload mainnet package artifacts\n", 1)[0]
-    assert "if: inputs.mode == 'release-package' && inputs.canonical_only_web && !inputs.read_only" in upload
-    assert "name: release-canonical-native-stage-${{ inputs.platform }}-${{ inputs.package_version }}" in upload
-    assert "path: output/release/upload/${{ inputs.platform }}" in upload
-    assert "if-no-files-found: error" in upload
     readonly = reusable.split("      - name: Upload mainnet package artifacts\n", 1)[1].split(
         "      - name: Upload platform asset\n", 1)[0]
     assert "if: inputs.mode == 'release-package' && inputs.read_only" in readonly
-    assert "canonical_only_web: ${{ inputs.canonical_only_web }}" in caller
-    for name in ("cache-bootstrap-maintenance", "cache-maintenance", "publish-release", "package-index"):
-        match = re.search(
-            rf"^  {name}:\n(.*?)(?=^  [\w-]+:\n|\Z)", caller, re.M | re.S)
-        assert match and "!inputs.canonical_only_web" in match[1], name
+    assert "if-no-files-found: error" in readonly
 
 release_caller = (root / ".github/workflows/release-packages.yml").read_text(encoding="utf-8")
 verify_release_canonical_native_stage(reusable_native, release_caller)
 for old, new in (
-    ("if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)",
-     "if: inputs.mode == 'release-package' && inputs.read_only"),
-    ("if: inputs.mode == 'release-package' && inputs.canonical_only_web && !inputs.read_only",
-     "if: inputs.mode == 'release-package' && !inputs.read_only"),
-    ("name: release-canonical-native-stage-${{ inputs.platform }}-${{ inputs.package_version }}",
-     "name: release-canonical-native-stage"),
+    ("if: inputs.mode == 'release-package' && inputs.read_only",
+     "if: inputs.mode == 'release-package'"),
+    ("name: mainnet-package-${{ inputs.platform }}-${{ inputs.package_version }}\n          path: output/release/upload/${{ inputs.platform }}\n          if-no-files-found: error",
+     "name: mainnet-package-${{ inputs.platform }}-${{ inputs.package_version }}\n          path: output/release/upload/${{ inputs.platform }}\n          if-no-files-found: warn"),
 ):
     assert old in reusable_native
     changed = reusable_native.replace(old, new, 1)
@@ -300,13 +254,12 @@ for old, new in (
     else:
         raise AssertionError("Release staging accepted invalid mutation: " + old)
 
-# Execute the real BUILDINFO shell fragments from both package workflows in
-# both opt-in modes. An inspector must distinguish a staged canonical-only
-# installer from a compat installer without inferring it from filenames.
+# Execute the real BUILDINFO shell fragments from both package workflows and
+# verify they record web_delivery_mode=canonical-only unconditionally.
 def verify_native_web_mode_receipt(workflow_text, workflow_name, asset_dir):
     step = workflow_text.split("      - name: Write BUILDINFO", 1)[1].split("      - name:", 1)[0]
     script = textwrap.dedent(step.split("        run: |\n", 1)[1])
-    substitutions = {
+    bindings = {
         "inputs.platform": "macos-x64",
         "matrix.platform": "macos-x64",
         "inputs.resolved_ref": "main",
@@ -318,34 +271,31 @@ def verify_native_web_mode_receipt(workflow_text, workflow_name, asset_dir):
         "inputs.package_mode": "release",
         "inputs.package_scope": "linux_macos_x64",
     }
-    for canonical in (False, True):
-        bindings = substitutions | {"inputs.canonical_only_web": str(canonical).lower()}
-        rendered = re.sub(r"\$\{\{\s*([^}]+?)\s*\}\}",
-                          lambda match: bindings[match.group(1).strip()], script)
-        assert not re.search(r"\$\{\{", rendered), workflow_name
-        with tempfile.TemporaryDirectory() as temporary:
-            checkout = Path(temporary)
-            assets = checkout / asset_dir / "assets"
-            assets.mkdir(parents=True)
-            fake_bin = checkout / "fake-bin"
-            fake_bin.mkdir()
-            fake_git = fake_bin / "git"
-            fake_git.write_text("#!/bin/sh\nprintf 'fixture-source-sha\\n'\n")
-            fake_git.chmod(0o755)
-            env = dict(os.environ, PATH=str(fake_bin) + os.pathsep + os.environ["PATH"],
-                       SOURCE_PLAN='{"checkoutSha":"fixture-source-sha"}',
-                       REQUESTED_REF="main", GITHUB_RUN_ID="123", GITHUB_RUN_NUMBER="12",
-                       GITHUB_REPOSITORY="nil-studio/oasis7", RUNNER_OS="macOS")
-            result = subprocess.run(["bash", "-euo", "pipefail", "-c", rendered],
-                                    cwd=checkout, env=env, text=True, capture_output=True)
-            assert result.returncode == 0, (workflow_name, canonical, result.stderr)
-            receipt = assets / "macos-x64-BUILDINFO"
-            entries = receipt.read_text().splitlines()
-            assert len(entries) == len(set(entries)), (workflow_name, canonical)
-            assert entries.count("web_delivery_mode=" +
-                                 ("canonical-only" if canonical else "compat")) == 1
-            assert entries.count("published=false") == 1
-            assert entries.count("commit=fixture-source-sha") == 1
+    rendered = re.sub(r"\$\{\{\s*([^}]+?)\s*\}\}",
+                      lambda match: bindings[match.group(1).strip()], script)
+    assert not re.search(r"\$\{\{", rendered), workflow_name
+    with tempfile.TemporaryDirectory() as temporary:
+        checkout = Path(temporary)
+        assets = checkout / asset_dir / "assets"
+        assets.mkdir(parents=True)
+        fake_bin = checkout / "fake-bin"
+        fake_bin.mkdir()
+        fake_git = fake_bin / "git"
+        fake_git.write_text("#!/bin/sh\nprintf 'fixture-source-sha\\n'\n")
+        fake_git.chmod(0o755)
+        env = dict(os.environ, PATH=str(fake_bin) + os.pathsep + os.environ["PATH"],
+                   SOURCE_PLAN='{"checkoutSha":"fixture-source-sha"}',
+                   REQUESTED_REF="main", GITHUB_RUN_ID="123", GITHUB_RUN_NUMBER="12",
+                   GITHUB_REPOSITORY="nil-studio/oasis7", RUNNER_OS="macOS")
+        result = subprocess.run(["bash", "-euo", "pipefail", "-c", rendered],
+                                cwd=checkout, env=env, text=True, capture_output=True)
+        assert result.returncode == 0, (workflow_name, result.stderr)
+        receipt = assets / "macos-x64-BUILDINFO"
+        entries = receipt.read_text().splitlines()
+        assert len(entries) == len(set(entries)), workflow_name
+        assert entries.count("web_delivery_mode=canonical-only") == 1
+        assert entries.count("published=false") == 1
+        assert entries.count("commit=fixture-source-sha") == 1
 
 verify_native_web_mode_receipt(
     reusable_native, "Release Packages", "output/release")
@@ -365,9 +315,8 @@ def verify_testnet_staged_upload():
     for platform, asset in (("linux-x64", "oasis7-linux-x64.deb"),
                             ("macos-x64", "oasis7-macos-x64.dmg"),
                             ("windows-x64", "oasis7-windows-x64.exe")):
-        for canonical in (False, True):
-            bindings = {"matrix.platform": platform, "matrix.asset_name": asset,
-                        "inputs.canonical_only_web": str(canonical).lower()}
+        for canonical in (True,):
+            bindings = {"matrix.platform": platform, "matrix.asset_name": asset}
             rendered = re.sub(r"\$\{\{\s*([^}]+?)\s*\}\}",
                               lambda m: bindings[m.group(1).strip()], shell)
             assert "${{" not in rendered
@@ -381,7 +330,7 @@ def verify_testnet_staged_upload():
                          platform + "-bundle-manifest.json",
                          platform + "-entrypoint-validation.log",
                          "oasis7-" + platform + "-ops-tools.tar.gz")
-                mode = "canonical-only" if canonical else "compat"
+                mode = "canonical-only"
                 if platform == "windows-x64":
                     names = tuple(sorted((*names, "generated-world/nested.txt")))
                     (payload / "generated-world").mkdir()
@@ -463,7 +412,7 @@ def verify_mainnet_readonly_upload():
 
     section = reusable_native.split("      - name: Verify mainnet read-only installer upload inventory\n", 1)[1].split(
         "      - name:", 1)[0]
-    assert "if: inputs.mode == 'release-package' && (inputs.read_only || inputs.canonical_only_web)" in section
+    assert "if: inputs.mode == 'release-package' && inputs.read_only" in section
     shell = textwrap.dedent(section.split("        run: |\n", 1)[1])
     checksum_step = reusable_native.split("      - name: Generate mainnet checksums\n", 1)[1].split(
         "      - name: Generate mainnet ops package checksum\n", 1)[0]
@@ -471,9 +420,8 @@ def verify_mainnet_readonly_upload():
     for platform, asset in (("linux-x64", "oasis7-linux-x64.deb"),
                             ("macos-x64", "oasis7-macos-x64.dmg"),
                             ("windows-x64", "oasis7-windows-x64.exe")):
-        for canonical in (False, True):
-            variables = {"inputs.platform": platform, "inputs.asset_name": asset,
-                         "inputs.canonical_only_web": str(canonical).lower()}
+        for canonical in (True,):
+            variables = {"inputs.platform": platform, "inputs.asset_name": asset}
             rendered = re.sub(r"\$\{\{\s*([^}]+?)\s*\}\}",
                               lambda m: variables[m.group(1).strip()], shell)
             assert "${{" not in rendered
@@ -481,7 +429,7 @@ def verify_mainnet_readonly_upload():
                 cwd = Path(temp)
                 upload = cwd / "output/release/upload" / platform
                 upload.mkdir(parents=True)
-                mode = "canonical-only" if canonical else "compat"
+                mode = "canonical-only"
                 files = [asset, platform + "-BUILDINFO", platform + "-SOURCEPLAN.json",
                          platform + "-bundle-manifest.json",
                          platform + "-entrypoint-validation.log",
@@ -568,15 +516,14 @@ import itertools
 join = condition('package-installers')
 for canonical, cancelled, (plan_res, web, candidate, trusted) in itertools.product(
         (False, True), (False, True), itertools.product(('success', 'skipped', 'failure', 'cancelled', 'unknown'), repeat=4)):
-    expression = join.replace('!cancelled()', str(not cancelled)).replace('!inputs.canonical_only_web', str(not canonical))
+    expression = join.replace('!cancelled()', str(not cancelled))
     values = {'needs.plan.result': plan_res, 'needs.build-web-dist.result': web,
               'needs.package-native.result': candidate, 'needs.package-native-trusted.result': trusted}
     for key in sorted(values, key=len, reverse=True):
         expression = expression.replace(key, repr(values[key]))
     actual = eval(expression.replace('&&', ' and ').replace('||', ' or '), {'__builtins__': {}})
     expected = (not cancelled and plan_res == 'success' and web == 'success'
-                and (candidate, trusted) in [('success', 'skipped'), ('skipped', 'success')]
-                and (not canonical or trusted == 'skipped'))
+                and (candidate, trusted) in [('success', 'skipped'), ('skipped', 'success')])
     assert actual == expected, (canonical, cancelled, plan_res, web, candidate, trusted)
 
 trusted_condition = condition("package-native-trusted")
@@ -592,8 +539,7 @@ for ref, event, source, workflow, scope, profile, expected in (
     ("refs/heads/main", "workflow_dispatch", "event", "event", "linux_only", "dev", False),
     ("refs/heads/main", "workflow_dispatch", "event", "event", "linux_only", "packaging;false", False),
 ):
-    def selected(predicate, canonical=False):
-        predicate = predicate.replace('!inputs.canonical_only_web', str(not canonical)).replace('inputs.canonical_only_web', str(canonical))
+    def selected(predicate):
         values = {"github.ref": ref, "github.event_name": event,
                   "needs.plan.outputs.checkoutSha": source,
                   "github.workflow_sha": workflow, "github.sha": "event",
@@ -603,8 +549,7 @@ for ref, event, source, workflow, scope, profile, expected in (
         return eval(predicate.replace("&&", " and ").replace("||", " or "), {"__builtins__": {}})
     assert selected(trusted_condition) == expected, (ref, event, source, workflow)
     assert selected(candidate_condition) != expected, "native lanes must be mutually exclusive and exhaustive"
-    assert not selected(trusted_condition, canonical=True), "canonical-only must not use trusted cache writer"
-    assert selected(candidate_condition, canonical=True), "canonical-only must use read-only native stage"
+
 
 linux_keys: list[str] = []
 linux_images: list[str] = []
@@ -1242,8 +1187,6 @@ def release_condition(name):
 
 def evaluate(predicate, context, cancelled=False):
     predicate = predicate.replace("always()", "True").replace("!cancelled()", str(not cancelled))
-    predicate = predicate.replace("!inputs.canonical_only_web",
-                                  str(not context.get("inputs.canonical_only_web", False)))
     for key in sorted(context, key=len, reverse=True):
         predicate = predicate.replace(key, repr(context[key]))
     predicate = re.sub(r"(?<![A-Za-z0-9_'\"])true(?![A-Za-z0-9_'\"])", "True", predicate)
@@ -1285,23 +1228,19 @@ assert "    needs:\n      - plan\n      - package-native\n      - build-web-dist
 assert not evaluate(release_condition("publish-release"), base_context | {"needs.plan.outputs.readOnly": "true"})
 assert evaluate(release_condition("package-index"), base_context | {"needs.plan.outputs.readOnly": "true"})
 assert not evaluate(release_condition("package-index"), base_context)
-# Explicit canonical-only Release now builds actual Web + native installer
-# artifacts after release gate, but must never run cache maintenance or publish.
-# This tests the live job predicates rather than only presence of YAML words.
-only_web = base_context | {"inputs.canonical_only_web": True}
-assert evaluate(release_condition("build-web-dist"), only_web)
-assert not evaluate(release_condition("build-web-dist"), only_web | {
+# Mainnet read-only Release builds Web + native installer artifacts and package-index
+# after release gate, while never running cache maintenance or publish-release.
+readonly_ctx = base_context | {"needs.plan.outputs.readOnly": "true"}
+assert evaluate(release_condition("build-web-dist"), readonly_ctx)
+assert not evaluate(release_condition("build-web-dist"), readonly_ctx | {
     "needs.release_gate.result": "failure"})
-assert evaluate(release_condition("package-native"), only_web)
-assert "!inputs.canonical_only_web" not in release_condition("package-native")
+assert evaluate(release_condition("package-native"), readonly_ctx)
 for change in ({"needs.plan.result": "failure"},
                {"needs.build-web-dist.result": "failure"}):
-    assert not evaluate(release_condition("package-native"), only_web | change), change
-assert not evaluate(release_condition("package-native"), only_web, cancelled=True)
-for name in ("cache-bootstrap-maintenance", "cache-maintenance",
-             "publish-release", "package-index"):
-    assert not evaluate(release_condition(name), only_web), name
-    assert "!inputs.canonical_only_web" in release_condition(name), name
+    assert not evaluate(release_condition("package-native"), readonly_ctx | change), change
+assert not evaluate(release_condition("package-native"), readonly_ctx, cancelled=True)
+for name in ("cache-bootstrap-maintenance", "cache-maintenance", "publish-release"):
+    assert not evaluate(release_condition(name), readonly_ctx), name
 for name, required in (("build-web-dist", "release_gate"),
                        ("package-native", "build-web-dist"), ("publish-release", "package-native")):
     body = job_body(release, name)

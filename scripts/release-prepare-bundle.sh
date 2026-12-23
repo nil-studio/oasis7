@@ -8,8 +8,7 @@ WEB_DIST=""
 WEB_LAUNCHER_DIST=""
 OUT_DIR=""
 PROFILE="packaging"
-CANONICAL_ONLY=0
-WEB_MODE_ARGS=()
+BUNDLE_EXTRA_ARGS=()
 
 usage() {
   cat <<'USAGE'
@@ -32,7 +31,6 @@ Options:
   --out-dir <path>       required: output root for prepared bundle directory
   --profile <name>       cargo profile: packaging|dev (default: packaging)
   --with-service-gateway include external service and diagnostic support on Linux
-  --canonical-only       stage canonical Viewer files without legacy aliases
   -h, --help             show this help
 USAGE
 }
@@ -64,12 +62,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --with-service-gateway)
-      WEB_MODE_ARGS+=(--with-service-gateway)
-      shift
-      ;;
-    --canonical-only)
-      [[ "$CANONICAL_ONLY" == 0 ]] || { echo "error: duplicate --canonical-only" >&2; exit 2; }
-      CANONICAL_ONLY=1
+      BUNDLE_EXTRA_ARGS+=(--with-service-gateway)
       shift
       ;;
     -h|--help)
@@ -134,14 +127,13 @@ OPS_ARCHIVE="${OUT_DIR}/oasis7-${PLATFORM}-ops-tools.tar.gz"
 rm -rf "${BUNDLE_DIR}" "${OPS_BUNDLE_DIR}" "${OPS_ARCHIVE}"
 mkdir -p "${OUT_DIR}"
 
-if [[ "$CANONICAL_ONLY" == 1 ]]; then WEB_MODE_ARGS+=(--canonical-only); fi
 "${ROOT_DIR}/scripts/build-game-launcher-bundle.sh" \
   --out-dir "${BUNDLE_DIR}" \
   --profile "${PROFILE}" \
   --target-triple "${TARGET_TRIPLE}" \
   --web-dist "${WEB_DIST}" \
   --ops-out-dir "${OPS_BUNDLE_DIR}" \
-  "${WEB_MODE_ARGS[@]}"
+  "${BUNDLE_EXTRA_ARGS[@]}"
 
 [[ -f "${OPS_BUNDLE_DIR}/.oasis7-ops-tools-manifest.json" ]] || {
   echo "error: ops-tools manifest missing: ${OPS_BUNDLE_DIR}" >&2

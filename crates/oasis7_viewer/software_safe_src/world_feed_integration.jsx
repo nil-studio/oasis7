@@ -1,5 +1,35 @@
 import { WorldFeedPanel } from "./world_feed_panel.jsx";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
+import {
+  pixelWorldReadableAgentLabel,
+  pixelWorldReadableLocationLabel,
+  pixelWorldReadableModuleLabel,
+} from "./pixel_world_identity.js";
+
+function isZhLocale(locale) {
+  const raw = typeof locale === "function" ? locale() : locale;
+  return String(raw || "").trim().toLowerCase().startsWith("zh");
+}
+
+function resolveEventAnchorEntity(core, event, locale) {
+  const rawId = String(event?.major_event?.world_anchor?.entity_id || event?.entity_id || "").trim();
+  if (!rawId) return null;
+  const collections = core?.entityCollections?.() || {};
+  const isZh = isZhLocale(locale);
+  const loc = (collections.locations || []).find((entry) => entry.id === rawId);
+  if (loc) {
+    return { kind: "location", id: loc.id, label: pixelWorldReadableLocationLabel(loc, loc.id, isZh) };
+  }
+  const agent = (collections.agents || []).find((entry) => entry.id === rawId);
+  if (agent) {
+    return { kind: "agent", id: agent.id, label: pixelWorldReadableAgentLabel(agent, agent.id, isZh) };
+  }
+  const mod = (collections.moduleVisualEntities || []).find((entry) => entry.id === rawId);
+  if (mod) {
+    return { kind: "module_visual", id: mod.id, label: pixelWorldReadableModuleLabel(mod, mod.id, isZh) };
+  }
+  return null;
+}
 
 export function WorldFeedSurface({ core, locale, tr, onReloadSnapshot, onRetryFeed, observeState }) {
   const feed = () => {
@@ -27,6 +57,21 @@ export function WorldFeedSurface({ core, locale, tr, onReloadSnapshot, onRetryFe
       onFocusModule={(event) => {
         const applied = core?.focusModuleFromEvent?.(event);
         if (applied?.kind === "module_visual") {
+          focusViewerPanel("viewer-details-panel");
+        }
+        return applied;
+      }}
+      resolveAnchorEntity={(event) => {
+        observeState?.();
+        return resolveEventAnchorEntity(core, event, locale);
+      }}
+      onFocusAnchorEntity={(event) => {
+        const anchor = resolveEventAnchorEntity(core, event, locale);
+        if (!anchor) return null;
+        const applied = core?.applySelection
+          ? core.applySelection({ kind: anchor.kind, id: anchor.id })
+          : core?.select?.({ kind: anchor.kind, id: anchor.id });
+        if (anchor.kind === "module_visual") {
           focusViewerPanel("viewer-details-panel");
         }
         return applied;

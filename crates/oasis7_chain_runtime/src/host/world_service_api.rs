@@ -3,7 +3,7 @@ use super::{
     feedback_submit_api::FeedbackSubmitSigner,
 };
 use oasis7_node::NodeRuntime;
-use oasis7_runtime_host::gameplay_service as gameplay;
+use oasis7_runtime_world_host::gameplay_service as gameplay;
 use oasis7_world_service::*;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};

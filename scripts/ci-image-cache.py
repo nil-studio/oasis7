@@ -115,9 +115,9 @@ def build_variants(root, profile):
         cargo('wasm-build-test', 'test', ['-p', 'oasis7_wasm_build', '--lib'])
     elif profile == 'viewer':
         # Warm the exact software-safe WASM release build invoked by
-        # crates/oasis7_viewer/scripts/finalize-software-safe-build.mjs so
-        # viewer-js-required and viewer-performance-report hit warm release
-        # dependencies instead of cold-compiling bevy/wgpu/naga on every PR.
+        # crates/oasis7_viewer/scripts/finalize-software-safe-build.mjs and the
+        # two host dev orthogonal fixture examples built by viewer_js_required
+        # so viewer PRs hit warm dependencies instead of cold-compiling on every run.
         cargo('viewer-wasm-release', 'build', [
             '--config', 'profile.release.lto="off"',
             '--config', 'profile.release.package.oasis7_browser_game_client.opt-level="s"',
@@ -126,6 +126,16 @@ def build_variants(root, profile):
             '-p', 'pixel_world_bridge',
             '--target', 'wasm32-unknown-unknown',
             '--release',
+        ])
+        cargo('viewer-orthogonal-client-examples', 'build', [
+            '-p', 'oasis7_browser_game_client',
+            '--example', 'orthogonal_browser_fixture',
+            '--example', 'orthogonal_session_fixture',
+        ])
+        cargo('viewer-orthogonal-world-example', 'build', [
+            '-p', 'oasis7_world_service',
+            '--no-default-features',
+            '--example', 'orthogonal_browser_blob_fixture',
         ])
     else:
         # Tooling's real repository work resolves the standalone lockfiles.

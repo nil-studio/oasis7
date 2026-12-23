@@ -1,3 +1,4 @@
+use super::super::storage_replication_live_retained_boundary_tests;
 use super::*;
 
 #[test]
@@ -325,13 +326,13 @@ fn fresh_observer_bootstraps_checkpoint_at_boundary_before_height_one_peer_misma
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum InitialPeerHead {
+pub(super) enum InitialPeerHead {
     Unavailable,
     UnavailableWithObservedHigh,
     HighCheckpoint,
     StaleHeightOne,
 }
-fn peer_head_checkpoint_before_height_one_with_stale_dht(
+pub(super) fn peer_head_checkpoint_before_height_one_with_stale_dht(
     initial_peer_head: InitialPeerHead,
     initial_checkpoint_fetch_available: bool,
     stale_dht_height_one: bool,
@@ -602,5 +603,9 @@ fn peer_head_checkpoint_before_height_one_with_stale_dht(
     let _ = fs::remove_dir_all(&dir_a);
     let _ = fs::remove_dir_all(&dir_b);
 }
-include!("tests_storage_replication_stale_dht_checkpoint.rs");
-include!("tests_storage_replication_stale_dht_checkpoint_long_probe.rs");
+#[path = "tests_storage_replication_stale_dht_checkpoint.rs"]
+mod stale_dht_checkpoint;
+#[path = "tests_storage_replication_stale_dht_checkpoint_long_probe.rs"]
+mod stale_dht_checkpoint_long_probe;
+
+use stale_dht_checkpoint::*;

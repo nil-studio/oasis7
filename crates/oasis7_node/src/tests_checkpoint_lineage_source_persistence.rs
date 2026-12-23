@@ -39,10 +39,8 @@ fn production_checkpoint_replication_persists_local_source_without_self_echo_and
             stake: 40,
         },
     ];
-    let pos_config = signed_pos_config_with_signer_seeds(
-        validators,
-        &[("node-a", 241), ("node-b", 242)],
-    );
+    let pos_config =
+        signed_pos_config_with_signer_seeds(validators, &[("node-a", 241), ("node-b", 242)]);
     let (_, source_public_key) = deterministic_keypair_hex(241);
     let source_config = NodeConfig::new("node-a", world_id, NodeRole::Sequencer)
         .expect("source config")
@@ -86,7 +84,10 @@ fn production_checkpoint_replication_persists_local_source_without_self_echo_and
         .subscribe(super::network_bridge::default_consensus_lineage_topic(world_id).as_str())
         .expect("lineage subscription");
     let mut source_replication = ReplicationRuntime::new(
-        source_config.replication.as_ref().expect("source replication config"),
+        source_config
+            .replication
+            .as_ref()
+            .expect("source replication config"),
         "node-a",
     )
     .expect("source replication runtime");
@@ -173,22 +174,17 @@ fn production_checkpoint_replication_persists_local_source_without_self_echo_and
     );
 
     let peer_handle = NodeReplicationNetworkHandle::new(Arc::clone(&network));
-    let peer_replication_endpoint = ReplicationNetworkEndpoint::new(
-        &peer_handle,
-        world_id,
-        true,
-        &peer_config.network_policy,
-    )
-    .expect("peer replication endpoint");
-    let peer_consensus_endpoint = ConsensusNetworkEndpoint::new(
-        &peer_handle,
-        world_id,
-        false,
-        &peer_config.network_policy,
-    )
-    .expect("peer consensus endpoint");
+    let peer_replication_endpoint =
+        ReplicationNetworkEndpoint::new(&peer_handle, world_id, true, &peer_config.network_policy)
+            .expect("peer replication endpoint");
+    let peer_consensus_endpoint =
+        ConsensusNetworkEndpoint::new(&peer_handle, world_id, false, &peer_config.network_policy)
+            .expect("peer consensus endpoint");
     let mut peer_replication = ReplicationRuntime::new(
-        peer_config.replication.as_ref().expect("peer replication config"),
+        peer_config
+            .replication
+            .as_ref()
+            .expect("peer replication config"),
         "node-b",
     )
     .expect("peer replication runtime");
@@ -237,9 +233,7 @@ fn production_checkpoint_replication_persists_local_source_without_self_echo_and
         .into_iter()
         .filter_map(|payload| serde_json::from_slice::<GossipMessage>(payload.as_slice()).ok())
         .find_map(|message| match message {
-            GossipMessage::CheckpointLineageVote(vote)
-                if vote.vote.validator_id == "node-b" =>
-            {
+            GossipMessage::CheckpointLineageVote(vote) if vote.vote.validator_id == "node-b" => {
                 Some(vote)
             }
             _ => None,
@@ -257,9 +251,10 @@ fn production_checkpoint_replication_persists_local_source_without_self_echo_and
         .load_commit_message_by_height(world_id, checkpoint_height)
         .expect("reload source checkpoint with quorum envelope")
         .expect("source checkpoint remains persisted");
-    let attached_payload =
-        super::replication_state_reconcile::parse_replication_commit_payload(attached.payload.as_slice())
-            .expect("parse quorum-attached checkpoint");
+    let attached_payload = super::replication_state_reconcile::parse_replication_commit_payload(
+        attached.payload.as_slice(),
+    )
+    .expect("parse quorum-attached checkpoint");
     assert!(
         attached_payload.lineage_envelope.is_some(),
         "quorum lineage must attach to the persisted signed local checkpoint"

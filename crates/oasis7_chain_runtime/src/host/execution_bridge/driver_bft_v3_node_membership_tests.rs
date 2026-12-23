@@ -48,8 +48,25 @@ pub(super) fn provider_sessions(
     (address, join)
 }
 
+// Bound mutual contention among the three real four-Node scenarios. All
+// other tests retain their existing concurrency. Acquire before fixture time.
+static LIVE_MEMBERSHIP_GROUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn live_membership_group_guard() -> std::sync::MutexGuard<'static, ()> {
+    let started = Instant::now();
+    let guard = LIVE_MEMBERSHIP_GROUP
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    eprintln!(
+        "live membership fixture acquired after {:?}",
+        started.elapsed()
+    );
+    guard
+}
+
 #[test]
 fn wire3_membership_actual_world_noise_follower_installs_at_h_plus_two() {
+    let _group = live_membership_group_guard();
     thread::Builder::new()
         .stack_size(32 * 1024 * 1024)
         .spawn(|| {
@@ -63,6 +80,7 @@ fn wire3_membership_actual_world_noise_follower_installs_at_h_plus_two() {
 
 #[test]
 fn wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit() {
+    let _group = live_membership_group_guard();
     thread::Builder::new()
         .stack_size(32 * 1024 * 1024)
         .spawn(|| network_case_membership(false, false, false, false, true, true))
@@ -695,7 +713,9 @@ fn wait_height_with_budget(
     height: u64,
     budget: Duration,
 ) {
-    let deadline = Instant::now() + budget;
+    assert_eq!(nodes.len(), snapshots.len());
+    let started = Instant::now();
+    let deadline = started + budget;
     loop {
         for node in nodes {
             assert!(
@@ -717,18 +737,23 @@ fn wait_height_with_budget(
                     && snapshot.state.pending_driver_apply.is_none()
             });
         if ready {
+            eprintln!(
+                "membership height {height} applied after {:?}",
+                started.elapsed()
+            );
             return;
         }
         assert!(
             Instant::now() < deadline,
-            "timeout membership height {height}; nodes={:?}; clocks={:?}",
+            "timeout membership height {height}; elapsed={:?}; budget={budget:?}; observations (status_before, (lease, revision, applied, pending, floor, timer, history, events, vote), status_after)={:?}",
+            started.elapsed(),
             nodes
                 .iter()
-                .map(NodeRuntime::bft_v3_status)
-                .collect::<Vec<_>>(),
-            snapshots
-                .iter()
-                .map(|snapshot| {
+                .zip(snapshots)
+                .map(|(node, snapshot)| {
+                    // Bracket the protected snapshot with published status reads.
+                    // They are separate observations, not an atomic snapshot.
+                    let before = node.bft_v3_status();
                     let snapshot = snapshot.lock().unwrap();
                     let events = snapshot.state.journal.as_ref().map(|journal| {
                         journal
@@ -769,7 +794,15 @@ fn wait_height_with_budget(
                             })
                             .collect::<Vec<_>>()
                     });
-                    (
+                    let protected = (
+                        snapshot.lease_generation,
+                        snapshot.state.revision,
+                        snapshot
+                            .state
+                            .applied_installs
+                            .iter()
+                            .any(|receipt| receipt.height == height),
+                        snapshot.state.pending_driver_apply.is_some(),
                         snapshot.protected_time_floor_ms,
                         snapshot
                             .state
@@ -787,7 +820,10 @@ fn wait_height_with_budget(
                                 .as_ref()
                                 .map(|v| (v.round, v.phase, v.value.clone()))
                         }),
-                    )
+                    );
+                    drop(snapshot);
+                    let after = node.bft_v3_status();
+                    (before, protected, after)
                 })
                 .collect::<Vec<_>>()
         );

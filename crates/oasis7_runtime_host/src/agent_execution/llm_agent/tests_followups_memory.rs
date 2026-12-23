@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn llm_agent_auto_reentry_can_be_disabled() {
     let calls = Arc::new(AtomicUsize::new(0));

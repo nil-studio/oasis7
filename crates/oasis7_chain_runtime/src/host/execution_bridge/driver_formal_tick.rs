@@ -13,6 +13,11 @@ impl NodeRuntimeExecutionDriver {
         if resuming {
             return Err("formal execution resumes only original certified Frozen input, never a local partial Tick".into());
         }
+        if let Some(input) = self.participant_input.take() {
+            self.participant_output =
+                Some(Box::new(input.begin(&mut self.execution_world, context)?));
+            return Ok(());
+        }
         self.execution_world
             .begin_formal_execution_tick(context)
             .map_err(|error| format!("formal successor begin: {error:?}"))

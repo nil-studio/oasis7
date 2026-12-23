@@ -200,7 +200,10 @@ fn cancelled_contribution_drops_prepared_owner_without_installing_or_leaking() {
     let mut cancelled_ctx =
         ControlPageContext::new(&memory, &mut cancelled_io, work(), 1_000_000, || true).unwrap();
     let before_failed_contribution = memory.used();
-    assert!(prepared.contribute(&mut rows, &mut cancelled_ctx).is_err());
+    assert_proposal_prepare_err(
+        &prepared.contribute(&mut rows, &mut cancelled_ctx),
+        "prepared.contribute(&mut rows, &mut cancelled_ctx)",
+    );
     assert_eq!(memory.used(), before_failed_contribution - owner_fee);
     assert!(cancelled_ctx.is_poisoned());
     assert!(rows.proposal(29, &mut setup_ctx).unwrap().is_none());
@@ -225,7 +228,10 @@ fn constructor_budget_failure_does_not_install_partial_proposal_or_keep_fee() {
     let event = proposed(37);
     let before = memory.used();
 
-    assert!(proposal_prepare::prepare(&rows, &event, 1, &mut ctx).is_err());
+    assert_proposal_prepare_err(
+        &proposal_prepare::prepare(&rows, &event, 1, &mut ctx),
+        "proposal_prepare::prepare(&rows, &event, 1, &mut ctx)",
+    );
     assert_eq!(memory.used(), before);
     assert!(ctx.is_poisoned());
 
@@ -259,7 +265,7 @@ fn ordered_numeric_insert_requires_exact_node_budget_before_allocator_update() {
             .unwrap();
         let result = prepared.contribute(&mut rows, &mut ctx);
         if available < node_bytes {
-            assert!(result.is_err());
+            assert_proposal_prepare_err(&result, "result");
             assert!(ctx.is_poisoned());
             assert_eq!(memory.used(), fixture_bytes + filler.bytes());
             assert!(rows.proposal(30, &mut inspect).unwrap().is_none());
@@ -342,7 +348,7 @@ fn cancellation_at_last_poll_refunds_graph_and_nodes_before_mutation() {
             .unwrap();
         let result = prepared.contribute(&mut rows, &mut ctx);
         if cancel_at.is_some() {
-            assert!(result.is_err());
+            assert_proposal_prepare_err(&result, "result");
             assert!(ctx.is_poisoned());
             assert!(rows.proposal(31, &mut setup).unwrap().is_none());
             assert_eq!(
@@ -362,4 +368,20 @@ fn cancellation_at_last_poll_refunds_graph_and_nodes_before_mutation() {
     let final_poll = insert(None);
     assert!(final_poll > 1);
     assert_eq!(insert(Some(final_poll)), final_poll);
+}
+
+fn assert_proposal_prepare_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

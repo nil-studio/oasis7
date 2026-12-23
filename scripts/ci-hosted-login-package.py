@@ -99,7 +99,7 @@ def verify_native(destination, source, profile, binaries, role):
     require((destination / "SHA256SUMS").read_text() == sums, "native SHA256SUMS mismatch")
 
 
-def verify_viewer(web, *, canonical_only=False):
+def verify_viewer(web):
     require(not (web / "optional-payloads.json").exists(), "Hosted Viewer requires unsplit delivery")
     actual_files = {
         path.relative_to(web).as_posix(): {"size": path.stat().st_size}
@@ -109,17 +109,16 @@ def verify_viewer(web, *, canonical_only=False):
     require(type(manifest) is dict and manifest.get("distFiles") == actual_files, "Viewer manifest inventory mismatch")
     for name in ("index.html", VIEWER_PAYLOAD, VIEWER_BROWSER_WASM, *VIEWER_RENDER_FILES):
         require(actual_files.get(name, {}).get("size", 0) > 0, f"Viewer output missing or empty: {name}")
-    if canonical_only:
-        for alias in ("software_safe.html", "software_safe.js", "software_safe_first_agent_claim_evidence.html"):
-            for suffix in ("", ".gz", ".br"):
-                require(alias + suffix not in actual_files and not (web / (alias + suffix)).exists(),
-                        f"canonical-only Hosted Viewer retains retired alias: {alias + suffix}")
+    for alias in ("software_safe.html", "software_safe.js", "software_safe_first_agent_claim_evidence.html"):
+        for suffix in ("", ".gz", ".br"):
+            require(alias + suffix not in actual_files and not (web / (alias + suffix)).exists(),
+                    f"canonical-only Hosted Viewer retains retired alias: {alias + suffix}")
     for name in (VIEWER_PAYLOAD, VIEWER_BROWSER_WASM):
         with (web / name).open("rb") as stream:
             require(stream.read(8) == b"\x00asm\x01\x00\x00\x00", f"invalid Viewer WASM: {name}")
     subprocess.run(
-        ["bash", "-ec", 'source "$1/scripts/viewer-web-dist-contract.sh"; viewer_web_dist_check_freshness "$1" "$2" "$3"',
-         "check-viewer-dist", ROOT, web, "--canonical-only" if canonical_only else "compat"], check=True,
+        ["bash", "-ec", 'source "$1/scripts/viewer-web-dist-contract.sh"; viewer_web_dist_check_freshness "$1" "$2"',
+         "check-viewer-dist", ROOT, web], check=True,
     )
 
 
@@ -129,15 +128,12 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("identity")
     parser.add_argument("selection")
-    parser.add_argument("--canonical-only", action="store_true",
-                        help="require canonical-only Viewer output when assembling")
     parser.add_argument("--service-gateway-sha256",
                         help="require the standalone gateway layout for current Hosted packages")
     args = parser.parse_args()
     if args.service_gateway_sha256 is not None:
         require(args.mode == "assemble" and re.fullmatch(r"[0-9a-f]{64}", args.service_gateway_sha256),
                 "expected a gateway producer SHA-256 for assembly")
-    require(not args.canonical_only or args.mode == "assemble", "--canonical-only requires assemble")
     source = args.selection if args.mode == "seal" else args.identity
     require(re.fullmatch(r"[0-9a-f]{40}", source), "expected a full Git source SHA")
     if args.mode == "seal":
@@ -155,7 +151,7 @@ def main():
         if args.service_gateway_sha256:
             require(digest(destination / binaries[1]) == args.service_gateway_sha256,
                     "gateway differs from the tested producer executable")
-        verify_viewer(destination / "web", canonical_only=args.canonical_only)
+        verify_viewer(destination / "web")
 
 
 if __name__ == "__main__":

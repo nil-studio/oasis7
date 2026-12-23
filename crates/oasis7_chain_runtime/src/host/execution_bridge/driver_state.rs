@@ -25,6 +25,8 @@ pub(crate) struct NodeRuntimeExecutionDriver {
     pub(crate) controlled_capture_enabled: bool,
     /// Enabled only by the formal executor after qualified-parent attachment.
     pub(crate) formal_retention_enabled: bool,
+    pub(crate) participant_input: Option<Box<oasis7_runtime::service_admission::participant_handover::transaction::retained::Batch>>,
+    pub(crate) participant_output: Option<Box<oasis7_runtime::service_admission::participant_handover::transaction::retained::Evidence>>,
     pub(crate) formal_retention_delta:
         Option<oasis7_distfs::controlled_authority::formal::business_index::BusinessIndexDeltaV1>,
     pub(crate) formal_new_results: Vec<oasis7_world_service::CanonicalIntentResultV1>,

@@ -31,7 +31,7 @@ def manifest(source=A, run=1):
 ORIGINAL_PUBLISHER = r'''  publish-preview:
     needs: [package, native-trusted, await-preview-full]
     if: >-
-      always() && !cancelled() && inputs.publish_preview && !inputs.canonical_only_web &&
+      always() && !cancelled() && inputs.publish_preview &&
       github.repository == 'nil-studio/oasis7' && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
       ((!inputs.rollback_preview && needs.await-preview-full.result == 'success') ||
@@ -140,27 +140,20 @@ def validate_publisher_image(text):
 
 
 def validate_ecs_canonical_web_stage(text):
-    dispatch = text.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
-    assert ("      canonical_only_web:\n"
-            "        description: Build canonical-only Web artifact (preview publishing remains disabled)\n"
-            "        type: boolean\n"
-            "        default: false") in dispatch
+    assert "canonical_only_web" not in text
+    assert "--canonical-only" not in text
     web = text.split("  web:\n", 1)[1].split("\n  native:\n", 1)[0]
     stage = web.split("      - name: Build Viewer Web only\n", 1)[1].split(
         "      - uses: actions/upload-artifact@", 1)[0]
-    assert 'canonical_args=()\n' in stage
-    assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in stage
-    assert 'canonical_args+=(--canonical-only)\n' in stage
     commands = (
         "build-viewer-software-safe.sh --optional-payload-dir output/optional-payload",
         "copy-viewer-web-dist.sh --dist-dir output/web-dist --optional-payload-dir output/optional-payload",
         "package-viewer-web-delivery.sh --web-dist output/web-dist --optional-payload-dir output/optional-payload --out-file output/web.tar.gz",
     )
     for cmd in commands:
-        assert './scripts/' + cmd + ' "${canonical_args[@]}"' in stage
+        assert "./scripts/" + cmd + "\n" in stage
     publisher = text.split("  publish-preview:\n", 1)[1]
-    # Explicit opt-in only stages artifacts; public route cutover remains separate.
-    assert "inputs.publish_preview && !inputs.canonical_only_web &&" in publisher
+    assert "inputs.publish_preview &&\n" in publisher
 
 
 class Missing(Exception):
@@ -353,17 +346,14 @@ class ReleaseTests(unittest.TestCase):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/ecs-packages.yml").read_text()
         validate_ecs_canonical_web_stage(workflow)
         malformed = (
-            ("        default: false\n      retained_release:",
-             "        default: true\n      retained_release:"),
-            ("canonical_args+=(--canonical-only)", ":"),
-            ("build-viewer-software-safe.sh --optional-payload-dir output/optional-payload \"${canonical_args[@]}\"",
-             "build-viewer-software-safe.sh --optional-payload-dir output/optional-payload"),
-            ("copy-viewer-web-dist.sh --dist-dir output/web-dist --optional-payload-dir output/optional-payload \"${canonical_args[@]}\"",
-             "copy-viewer-web-dist.sh --dist-dir output/web-dist --optional-payload-dir output/optional-payload"),
-            ("package-viewer-web-delivery.sh --web-dist output/web-dist --optional-payload-dir output/optional-payload --out-file output/web.tar.gz \"${canonical_args[@]}\"",
-             "package-viewer-web-delivery.sh --web-dist output/web-dist --optional-payload-dir output/optional-payload --out-file output/web.tar.gz"),
-            ("inputs.publish_preview && !inputs.canonical_only_web &&",
-             "inputs.publish_preview &&"),
+            ("build-viewer-software-safe.sh --optional-payload-dir output/optional-payload\n",
+             "build-viewer-software-safe.sh --optional-payload-dir output/optional-payload --canonical-only\n"),
+            ("copy-viewer-web-dist.sh --dist-dir output/web-dist --optional-payload-dir output/optional-payload\n",
+             "copy-viewer-web-dist.sh --dist-dir output/web-dist\n"),
+            ("package-viewer-web-delivery.sh --web-dist output/web-dist --optional-payload-dir output/optional-payload --out-file output/web.tar.gz\n",
+             "package-viewer-web-delivery.sh --web-dist output/web-dist --out-file output/web.tar.gz\n"),
+            ("inputs.publish_preview &&\n",
+             "inputs.publish_preview && !inputs.canonical_only_web &&\n"),
         )
         for original, damaged in malformed:
             self.assertIn(original, workflow)

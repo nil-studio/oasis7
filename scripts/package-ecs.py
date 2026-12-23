@@ -65,8 +65,6 @@ def dispatch_plan(inputs):
     if profile == "custom":
         custom = [name for name in ALL if inputs["include_" + name] is True]
     selected = selection(profile, custom)
-    if inputs.get("canonical_only_web") and "web" not in selected:
-        raise ValueError("canonical_only_web requires Web")
     optimization = inputs.get("native_optimization", "speed")
     if optimization not in OPTIMIZATIONS:
         raise ValueError("unknown native optimization")
@@ -117,7 +115,6 @@ def main():
     parser.add_argument("--cache-state", type=Path, help="optional complete workspace Cargo unit state outside checkout")
     parser.add_argument("--native", type=Path)
     parser.add_argument("--web", type=Path)
-    parser.add_argument("--canonical-only", action="store_true", help="validate canonical-only Web delivery before assembly")
     args = parser.parse_args()
     if args.mode == "plan":
         try:
@@ -138,8 +135,6 @@ def main():
     compact = args.native_optimization == "size"
     if compact and not bins:
         parser.error("size optimization requires a native program")
-    if args.canonical_only and (args.mode != "assemble" or "web" not in selected):
-        parser.error("--canonical-only requires assembly with Web")
     if args.mode == "assemble":
         if bool(args.native) != bool(bins) or bool(args.web) != ("web" in selected):
             parser.error("supply --native and --web exactly when selected")
@@ -207,7 +202,7 @@ def main():
         # The shared contract checks source fingerprint, required assets, retired
         # routes, symlinks and exact manifest membership, including compressed files.
         subprocess.check_call([
-            "bash", "-c", 'set -euo pipefail; source "$1/scripts/viewer-web-dist-contract.sh"; viewer_web_dist_check_freshness "$1" "$2" --canonical-only',
+            "bash", "-c", 'set -euo pipefail; source "$1/scripts/viewer-web-dist-contract.sh"; viewer_web_dist_check_freshness "$1" "$2"',
             "ecs-web-contract", str(ROOT), str(args.web.resolve()),
         ], cwd=ROOT)
         shutil.copytree(args.web, args.out / "web-dist")

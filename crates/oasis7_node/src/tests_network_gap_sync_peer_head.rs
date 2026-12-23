@@ -59,7 +59,13 @@ fn gap_sync_fetch_commit_records_peer_head_for_readiness() {
         .expect("register fetch blob handler");
 
     engine
-        .sync_missing_replication_commits(&endpoint, "node-b", world_id, Some(&mut replication), None)
+        .sync_missing_replication_commits(
+            &endpoint,
+            "node-b",
+            world_id,
+            Some(&mut replication),
+            None,
+        )
         .expect("gap sync missing commits");
 
     let peer_head = engine.peer_heads.get("node-a").expect("node-a peer head");

@@ -6,12 +6,21 @@
 
 use super::{ActionEnvelope, World, WorldError};
 
+mod agent_service_record;
 mod factory_authority;
 mod factory_quote;
 mod recipe_quote;
 pub(in crate::world) mod staged_writes;
 mod subsurface_mask;
 
+pub use agent_service_record::{
+    AGENT_SERVICE_RECORD_STATE_KEY, AgentServiceBadgeStateV1, AgentServiceRecordRegistryV1,
+    AgentServiceRecordViewV1, DEFAULT_CLUTCH_ELECTRICITY_THRESHOLD, LiveAgentOwnershipV1,
+    MAX_CUSTOM_CALLSIGN_SCALARS, PrivateCallsignRecordV1, ServiceBadgeReplayContextV1,
+    ServiceBadgeV1, ServiceRecordAudienceV1, SettledServiceFactV1, callsign_storage_key,
+    derive_service_badges_from_domain_events, record_settled_service_fact,
+    sanitize_custom_callsign,
+};
 pub use factory_quote::{BuiltinFactoryStartPreview, NativeBuiltinFactoryQuote};
 pub use recipe_quote::{
     BatchPreset, BuiltinRecipeDownstreamAffordability, BuiltinRecipePresetOptionQuote,

@@ -6,7 +6,10 @@ use super::*;
 pub(super) fn seed_six_local_commits(config: &NodeConfig) {
     let mut engine = PosNodeEngine::new(config).expect("seed engine");
     let mut replication = super::replication::ReplicationRuntime::new(
-        config.replication.as_ref().expect("seed replication config"),
+        config
+            .replication
+            .as_ref()
+            .expect("seed replication config"),
         &config.node_id,
     )
     .expect("seed replication runtime");
@@ -40,7 +43,10 @@ pub(super) fn seed_six_local_commits(config: &NodeConfig) {
 
     drop(replication);
     let reopened = super::replication::ReplicationRuntime::new(
-        config.replication.as_ref().expect("seed replication config"),
+        config
+            .replication
+            .as_ref()
+            .expect("seed replication config"),
         &config.node_id,
     )
     .expect("reopen seed replication runtime");

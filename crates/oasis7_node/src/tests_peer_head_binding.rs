@@ -71,8 +71,8 @@ fn signed_fallback_engine(world_id: &str) -> PosNodeEngine {
 
 #[test]
 fn non_executing_follower_reuses_matching_validated_peer_execution_binding() {
-    let config = NodeConfig::new("node-b", "world-peer-exec-binding", NodeRole::Observer)
-        .expect("config");
+    let config =
+        NodeConfig::new("node-b", "world-peer-exec-binding", NodeRole::Observer).expect("config");
     let mut engine = PosNodeEngine::new(&config).expect("engine");
     engine.committed_height = 7;
     engine.last_committed_block_hash = Some("block-7".to_string());

@@ -280,7 +280,8 @@ fn runtime_replication_storage_challenge_gate_degrades_after_provider_route_not_
         world_id,
         1_234,
     );
-    let snapshot = engine.snapshot_from_decision(&engine.idle_pending_decision().expect("decision"));
+    let snapshot =
+        engine.snapshot_from_decision(&engine.idle_pending_decision().expect("decision"));
     let provider_attempts = network_impl.provider_attempts();
     let generic_attempts = network_impl.generic_attempts();
     assert!(

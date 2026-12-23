@@ -212,7 +212,7 @@ fn freeze_material_inner(
     };
     // Ordinary builders always restore their typed predecessor. Control
     // replay can additionally supply the preceding verified detached bytes.
-    // Never deserialize a nonempty control history into a writable World.
+    // Only profile 2 may restore controls from a qualified Snapshot.
     let detached = match &input {
         #[cfg(unix)]
         FrozenInput::Control(_, Some(prior)) => {
@@ -290,7 +290,8 @@ fn freeze_material_inner(
     }
     match input {
         FrozenInput::Execution(_) => {
-            if super::driver_replicated_input::has_simulator_or_bootstrap(c)? {
+            let retained = authority.definition().profile_version == 2;
+            if super::driver_replicated_input::validate_profile(c, retained)? {
                 return Err(
                     "formal execution does not support simulator/bootstrap mutation".into(),
                 );
@@ -310,7 +311,7 @@ fn freeze_material_inner(
         let restored = if authority.definition().profile_version == 2 {
             world.restore_snapshot_with_attached_formal_history(snapshot.clone(), journal.clone())
         } else {
-            oasis7_runtime_host::world::from_snapshot(snapshot.clone(), journal.clone())
+            oasis7_runtime_world_host::world::from_snapshot(snapshot.clone(), journal.clone())
         }
         .map_err(|e| format!("{e:?}"))?
         .with_release_security_policy(release_policy.clone());
@@ -663,7 +664,7 @@ pub(super) fn restore_executable(
             let bytes = super::snapshot_to_cbor(&snapshot)?;
             let retained =
                 oasis7_runtime::VerifiedFormalRetainedHistoryParentV1::verify(anchor, &bytes)?;
-            oasis7_runtime_host::world::from_verified_formal_snapshot(
+            oasis7_runtime_world_host::world::from_verified_formal_snapshot(
                 snapshot,
                 journal,
                 retained,
@@ -672,7 +673,7 @@ pub(super) fn restore_executable(
             .map_err(|e| format!("{e:?}"))?
         }
     } else {
-        oasis7_runtime_host::world::from_snapshot(snapshot, journal)
+        oasis7_runtime_world_host::world::from_snapshot(snapshot, journal)
             .map_err(|e| format!("{e:?}"))?
     }
     .with_release_security_policy(manifest.release_security_policy.clone());
@@ -710,6 +711,7 @@ pub(super) fn restore_executable(
 /// Encode an actual executed result under the original formal reservation.
 /// Canonical output identity excludes all receipts and finalizer envelopes.
 pub(super) struct FormalRetainedExecutionOutputs {
+    pub participant: Option<Box<oasis7_runtime::service_admission::participant_handover::transaction::retained::Evidence>>,
     pub new_results: Vec<oasis7_world_service::CanonicalIntentResultV1>,
     pub event_root: String,
     pub unpruned_journal: oasis7_runtime::Journal,
@@ -734,7 +736,7 @@ pub(super) fn candidate_with_business_reader(
     recovery: Option<&VerifiedRecovery>,
     verified_snapshot: &VerifiedFrozenSnapshot<'_>,
 ) -> Result<FormalCandidateMaterialV1, String> {
-    if authority.definition().profile_version == 2 && retained_outputs.is_none() {
+    if (authority.definition().profile_version == 2) != retained_outputs.is_some() {
         return Err("formal profile 2 requires pre-prune actual execution outputs".into());
     }
     let signing_authority = if let Some(recovery) = recovery {
@@ -775,15 +777,20 @@ pub(super) fn candidate_with_business_reader(
         .as_ref()
         .map(|transition| verify_durable_set_transition_arm(transition, authority, parent))
         .transpose()?;
-    #[cfg(unix)]
-    super::formal_writer::check_live_output(
-        &before_world,
-        after_world,
-        retained_outputs.map_or_else(
-            || after_world.journal(),
-            |outputs| &outputs.unpruned_journal,
-        ),
-    )?;
+    if let Some(outputs) = retained_outputs {
+        if outputs.participant.is_some()
+            != super::driver_replicated_input::has_participant_batch(&continuation.context)?
+        {
+            return Err("missing or unexpected participant execution evidence".into());
+        }
+        oasis7_runtime::service_admission::participant_handover::transaction::retained::check_output(
+            &before_world, after_world, &outputs.unpruned_journal,
+            &frozen.input().body.request_digest, outputs.participant.as_deref(),
+        )?;
+    } else {
+        #[cfg(unix)]
+        super::formal_writer::check_live_output(&before_world, after_world, after_world.journal())?;
+    }
     let before_bytes = super::snapshot_to_cbor(&before_world.snapshot())?;
     let before_journal_bytes = super::journal_to_cbor(before_world.journal())?;
     let after_bytes = super::snapshot_to_cbor(&after_world.snapshot())?;

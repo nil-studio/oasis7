@@ -643,6 +643,53 @@
   .local-gate__body p { margin-bottom: 12px; }
 }
 
+.device-control {
+  padding: 1.1rem;
+  display: grid;
+  gap: .6rem;
+  overflow: auto;
+  max-height: min(75dvh, 45rem);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.device-control :is(h1,h2,p) { margin: 0; }
+.device-control h1 { font-size: 1.2rem; }
+.device-control h2 { font-size: 1rem; }
+.device-control :is(fieldset,label) {
+  min-width: 0;
+  display: grid;
+  border: none;
+  gap: .55rem;
+  padding: 0;
+  margin: 0;
+}
+.device-control :is(button,input,textarea,select,summary) {
+  font: inherit;
+  color: inherit;
+  padding: .55rem .7rem;
+  border: 1px solid #89d2ac66;
+  background-color: #152a26;
+  border-radius: .45rem;
+}
+.device-control button:hover:not(:disabled) { background-color: #245447; }
+.device-control button:disabled { opacity: .62; }
+.device-control textarea { resize: vertical; min-height: 4rem; }
+.device-control button, .device-control summary { cursor: pointer; }
+
+/* This is still a modal. The map remains inert for a limited device. */
+.auth-gate.local-gate:has(.device-control[data-device-map="visible"]) {
+  align-items: end;
+  background: linear-gradient(transparent 70%, #061a2180);
+  backdrop-filter: none;
+}
+.local-gate .local-gate__panel:has(.device-control[data-device-map="visible"]) {
+  width: min(100%, 24rem);
+}
+.device-control[data-device-map="visible"] > :not(h1, button:first-of-type) { display: none; }
+.device-control[data-device-map="visible"] h1 { font-size: .9rem; }
+
+.local-gate .local-gate__panel:has(.device-control) { grid-template-columns: minmax(0, 1fr); }
+
 /* Round 9: Action card badge alignment, Reprioritize tactical goal form, and ControlProof audit disclosure */
 .event-card__title {
   align-items: flex-start;
@@ -1038,3 +1085,74 @@
 .diagnostics-recent-events__head .panel__title--spaced {
   margin: 0;
 }
+/* Round 14: Map legend facility swatch, selection center-lock button, facility & agent tactical cards, and above-the-fold command compaction */
+.pixel-world-canvas__legend-swatch--facility { color: #fbbf24; font-size: 11px; }
+.pixel-world-canvas__selection .pixel-world-canvas__selection-locate {
+  min-height: 24px; padding: 2px 9px; border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.48); background: rgba(12, 34, 48, 0.86);
+  color: #bae6fd; font-size: 11.5px; font-weight: 700; cursor: pointer;
+}
+.pixel-world-canvas__selection .pixel-world-canvas__selection-locate:hover {
+  border-color: rgba(125, 211, 252, 0.82); background: rgba(14, 52, 74, 0.94); color: #f0f9ff;
+}
+.command-facility-tactical-card {
+  border-color: rgba(245, 158, 11, 0.42);
+  background: linear-gradient(180deg, rgba(34, 24, 14, 0.92), rgba(14, 18, 22, 0.94));
+}
+.command-facility-tactical-card .command-location-tactical-card__eyebrow { color: #fcd34d; }
+.command-tactical-card__title-group,
+.command-tactical-card__header-actions,
+.command-tactical-card__inline-row { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.command-tactical-card__status-pill {
+  padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(52, 211, 153, 0.45);
+  background: rgba(16, 62, 48, 0.72); color: #a7f3d0; font-size: 11px; font-weight: 700;
+}
+.command-tactical-card__status-pill--smelter {
+  border-color: rgba(251, 146, 60, 0.58); background: rgba(67, 26, 11, 0.82); color: #fed7aa;
+}
+.command-tactical-card__map-btn { min-height: 24px; padding: 2px 9px; font-size: 11px; }
+.command-tactical-card__link-chip {
+  padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(56, 189, 248, 0.42);
+  background: rgba(12, 36, 52, 0.78); color: #bae6fd; font-size: 11px; font-weight: 600; cursor: pointer;
+}
+.command-tactical-card__link-chip:hover { border-color: rgba(125, 211, 252, 0.78); color: #f0f9ff; }
+#viewer-details-panel .viewer-module-details {
+  padding: 9px 11px; border-radius: 9px; border: 1px solid rgba(148, 163, 184, 0.22); background: rgba(9, 17, 22, 0.72);
+}
+#viewer-details-panel .viewer-module-details .panel__title--spaced { margin-top: 0; font-size: 13px; }
+.command-agent-tactical-card {
+  display: flex; flex-direction: column; gap: 7px; padding: 9px 11px; border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  background: linear-gradient(180deg, rgba(11, 29, 39, 0.92), rgba(9, 18, 25, 0.94));
+}
+.command-agent-tactical-card__top,
+.command-agent-tactical-card__cargo { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 8px; }
+.command-agent-tactical-card__cargo { justify-content: flex-start; padding-top: 5px; border-top: 1px solid rgba(148, 163, 184, 0.16); }
+.command-agent-tactical-card__cargo-pills { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.command-agent-tactical-card__cargo-pill,
+.command-agent-tactical-card__depot-pill {
+  padding: 1.5px 7px; border-radius: 999px; border: 1px solid rgba(52, 211, 153, 0.38);
+  background: rgba(14, 48, 40, 0.68); color: #d1fae5; font-size: 11px; font-weight: 600;
+}
+.command-agent-tactical-card__depot-pill--warn {
+  border-color: rgba(251, 146, 60, 0.52); background: rgba(58, 24, 12, 0.76); color: #fed7aa;
+}
+.command-agent-tactical-card__cargo-empty { color: var(--muted); font-size: 11.5px; }
+#viewer-details-panel .command-surface { gap: 7px; }
+#viewer-details-panel .agent-context-lite { gap: 5px; }
+#viewer-details-panel .agent-context-lite__heading { font-size: 11.5px; margin: 0; }
+#viewer-details-panel .agent-context-lite__group { padding: 6px 9px; gap: 4px; }
+#viewer-details-panel .agent-context-lite__identity,
+#viewer-details-panel .agent-context-lite__truth { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 5px 10px; }
+@media (min-width: 641px) { #viewer-details-panel .agent-context-lite__gameplay { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; } }
+#viewer-details-panel .agent-context-lite__field { padding: 4px 6px; }
+#viewer-details-panel .agent-context-lite__value { font-size: 11.5px; }
+#viewer-details-panel .agent-context-lite .agent-activity[data-agent-activity-state="unavailable"],
+#viewer-details-panel .agent-context-lite .agent-activity[data-agent-activity-state="idle"] {
+  display: inline-flex; flex-direction: row; align-items: center; gap: 6px; padding: 2px 8px; min-height: 0;
+}
+#viewer-details-panel .agent-context-lite__unavailable,
+#viewer-details-panel .empty.command-surface__auth-boundary { padding: 5px 9px; min-height: 0; font-size: 11.5px; line-height: 1.35; }
+#viewer-details-panel .agent-intent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 3px 0; }
+#viewer-details-panel .command-surface__chat-panel { padding: 10px 12px; }
+#viewer-details-panel .command-surface__chat-panel textarea#agent-chat-message { min-height: 64px; }

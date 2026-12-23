@@ -1059,7 +1059,7 @@ function AppShell(props = {}) {
         <div class="panel__header panel__header--stack">
           <div class="panel__eyebrow">{tr(locale(), "导航", "Navigate")}</div>
           <div class="panel__title">{tr(locale(), "目标", "Targets")}</div>
-          <div class="panel__meta-copy">{tr(locale(), "先在 Targets 中锁定对象，再进入世界舞台或指挥面板。", "Lock onto a target in Targets first, then move into the stage or command surface.")}</div>
+          <div class="panel__meta-copy">{tr(locale(), "先在「目标」中锁定对象，再进入世界舞台或指挥面板。", "Lock onto a target in Targets first, then move into the stage or command surface.")}</div>
           <a class="panel__route-close" href="#viewer-stage-panel" onClick={focusViewerAnchor}>
             {tr(locale(), "返回世界", "Back to World")}
           </a>
@@ -1105,7 +1105,7 @@ function AppShell(props = {}) {
           <div class="panel__eyebrow">{tr(locale(), "指挥与核查", "Command and Inspect")}</div>
           <div class="panel__title">{tr(locale(), "交互与明细", "Interact and Inspect")}</div>
           <div class="panel__meta-copy">
-            {tr(locale(), "只有锁定目标后才进入 Command。聊天优先，提示词与对象核查继续后置。", "Enter Command only after locking a target. Chat comes first; prompt controls and raw inspection stay behind it.")}
+            {tr(locale(), "只有锁定目标后才进入「指令」。聊天优先，提示词与对象核查继续后置。", "Enter Command only after locking a target. Chat comes first; prompt controls and raw inspection stay behind it.")}
           </div>
           <a class="panel__route-close" href="#viewer-stage-panel" onClick={focusViewerAnchor}>
             {tr(locale(), "返回世界", "Back to World")}

@@ -239,68 +239,143 @@ mod legacy_action_abi_tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     const LABELS: [(&str, &str); 92] = [
-        ("AcceptEconomicContract", "action.gameplay.accept_economic_contract"),
-        ("ActivateGovernanceValidatorAdmission", "action.governance.activate_validator_admission"),
-        ("ApplyMainTokenEpochIssuance", "action.main_token.apply_epoch_issuance"),
-        ("ApplyNodePointsSettlementSigned", "action.reward.apply_node_points_settlement_signed"),
-        ("ApproveGovernanceValidatorAdmission", "action.governance.approve_validator_admission"),
+        (
+            "AcceptEconomicContract",
+            "action.gameplay.accept_economic_contract",
+        ),
+        (
+            "ActivateGovernanceValidatorAdmission",
+            "action.governance.activate_validator_admission",
+        ),
+        (
+            "ApplyMainTokenEpochIssuance",
+            "action.main_token.apply_epoch_issuance",
+        ),
+        (
+            "ApplyNodePointsSettlementSigned",
+            "action.reward.apply_node_points_settlement_signed",
+        ),
+        (
+            "ApproveGovernanceValidatorAdmission",
+            "action.governance.approve_validator_admission",
+        ),
         ("BodyAction", "action.body_action"),
         ("BuildFactory", "action.economy.build_factory"),
-        ("BuildFactoryWithModule", "action.economy.build_factory_with_module"),
+        (
+            "BuildFactoryWithModule",
+            "action.economy.build_factory_with_module",
+        ),
         ("BuyModuleArtifact", "action.module.buy_artifact"),
-        ("CancelModuleArtifactBid", "action.module.cancel_artifact_bid"),
+        (
+            "CancelModuleArtifactBid",
+            "action.module.cancel_artifact_bid",
+        ),
         ("CastGovernanceVote", "action.gameplay.cast_governance_vote"),
         ("ClaimAgent", "action.gameplay.claim_agent"),
         ("ClaimMainTokenVesting", "action.main_token.claim_vesting"),
         ("ClaimStarterOc", "action.gameplay.claim_starter_oc"),
         ("CollectData", "action.economy.collect_data"),
-        ("CollectDataAuthenticated", "action.economy.collect_data_authenticated"),
-        ("CompileModuleArtifactFromSource", "action.module.compile_artifact_from_source"),
+        (
+            "CollectDataAuthenticated",
+            "action.economy.collect_data_authenticated",
+        ),
+        (
+            "CompileModuleArtifactFromSource",
+            "action.module.compile_artifact_from_source",
+        ),
         ("DeclareWar", "action.gameplay.declare_war"),
         ("DelistModuleArtifact", "action.module.delist_artifact"),
         ("DeployModuleArtifact", "action.module.deploy_artifact"),
         ("DestroyModuleArtifact", "action.module.destroy_artifact"),
         ("DissolveAlliance", "action.gameplay.dissolve_alliance"),
-        ("DistributeMainTokenTreasury", "action.main_token.distribute_treasury"),
+        (
+            "DistributeMainTokenTreasury",
+            "action.main_token.distribute_treasury",
+        ),
         ("EmitBodyAttributes", "action.emit_body_attributes"),
         ("EmitObservation", "action.emit_observation"),
         ("EmitResourceTransfer", "action.emit_resource_transfer"),
         ("ExpandBodyInterface", "action.expand_body_interface"),
         ("FormAlliance", "action.gameplay.form_alliance"),
-        ("GovernFactoryProfile", "action.economy.govern_factory_profile"),
-        ("GovernMaterialProfile", "action.economy.govern_material_profile"),
-        ("GovernProductProfile", "action.economy.govern_product_profile"),
-        ("GovernRecipeProfile", "action.economy.govern_recipe_profile"),
+        (
+            "GovernFactoryProfile",
+            "action.economy.govern_factory_profile",
+        ),
+        (
+            "GovernMaterialProfile",
+            "action.economy.govern_material_profile",
+        ),
+        (
+            "GovernProductProfile",
+            "action.economy.govern_product_profile",
+        ),
+        (
+            "GovernRecipeProfile",
+            "action.economy.govern_recipe_profile",
+        ),
         ("GrantDataAccess", "action.economy.grant_data_access"),
         ("GrantMetaProgress", "action.gameplay.grant_meta_progress"),
-        ("InitializeMainTokenGenesis", "action.main_token.initialize_genesis"),
-        ("InstallModuleFromArtifact", "action.module.install_from_artifact"),
+        (
+            "InitializeMainTokenGenesis",
+            "action.main_token.initialize_genesis",
+        ),
+        (
+            "InstallModuleFromArtifact",
+            "action.module.install_from_artifact",
+        ),
         (
             "InstallModuleFromArtifactWithFinality",
             "action.module.install_from_artifact_with_finality",
         ),
-        ("InstallModuleToTargetFromArtifact", "action.module.install_to_target_from_artifact"),
+        (
+            "InstallModuleToTargetFromArtifact",
+            "action.module.install_to_target_from_artifact",
+        ),
         (
             "InstallModuleToTargetFromArtifactWithFinality",
             "action.module.install_to_target_from_artifact_with_finality",
         ),
-        ("IssueRestrictedStarterClaimGrant", "action.main_token.issue_restricted_claim_grant"),
+        (
+            "IssueRestrictedStarterClaimGrant",
+            "action.main_token.issue_restricted_claim_grant",
+        ),
         ("JoinAlliance", "action.gameplay.join_alliance"),
         ("LeaveAlliance", "action.gameplay.leave_alliance"),
-        ("ListModuleArtifactForSale", "action.module.list_artifact_for_sale"),
+        (
+            "ListModuleArtifactForSale",
+            "action.module.list_artifact_for_sale",
+        ),
         ("MaintainFactory", "action.economy.maintain_factory"),
         ("ModuleReleaseApply", "action.module_release.apply"),
-        ("ModuleReleaseApplyWithFinality", "action.module_release.apply_with_finality"),
-        ("ModuleReleaseApproveRole", "action.module_release.approve_role"),
+        (
+            "ModuleReleaseApplyWithFinality",
+            "action.module_release.apply_with_finality",
+        ),
+        (
+            "ModuleReleaseApproveRole",
+            "action.module_release.approve_role",
+        ),
         ("ModuleReleaseBindRoles", "action.module_release.bind_roles"),
         ("ModuleReleaseReject", "action.module_release.reject"),
         ("ModuleReleaseShadow", "action.module_release.shadow"),
         ("ModuleReleaseSubmit", "action.module_release.submit"),
-        ("ModuleReleaseSubmitAttestation", "action.module_release.submit_attestation"),
+        (
+            "ModuleReleaseSubmitAttestation",
+            "action.module_release.submit_attestation",
+        ),
         ("MoveAgent", "action.move_agent"),
-        ("OpenEconomicContract", "action.gameplay.open_economic_contract"),
-        ("OpenGovernanceProposal", "action.gameplay.open_governance_proposal"),
-        ("PauseFactoryProduction", "action.economy.pause_factory_production"),
+        (
+            "OpenEconomicContract",
+            "action.gameplay.open_economic_contract",
+        ),
+        (
+            "OpenGovernanceProposal",
+            "action.gameplay.open_governance_proposal",
+        ),
+        (
+            "PauseFactoryProduction",
+            "action.economy.pause_factory_production",
+        ),
         ("PlaceModuleArtifactBid", "action.module.place_artifact_bid"),
         ("QueryObservation", "action.query_observation"),
         ("RecycleFactory", "action.economy.recycle_factory"),
@@ -311,10 +386,19 @@ mod legacy_action_abi_tests {
         ("ReleaseAgentClaim", "action.gameplay.release_agent_claim"),
         ("ResolveCrisis", "action.gameplay.resolve_crisis"),
         ("RevokeDataAccess", "action.economy.revoke_data_access"),
-        ("RevokeGovernanceValidatorAdmission", "action.governance.revoke_validator_admission"),
-        ("RevokeRestrictedStarterClaimGrant", "action.main_token.revoke_restricted_claim_grant"),
+        (
+            "RevokeGovernanceValidatorAdmission",
+            "action.governance.revoke_validator_admission",
+        ),
+        (
+            "RevokeRestrictedStarterClaimGrant",
+            "action.main_token.revoke_restricted_claim_grant",
+        ),
         ("RollbackModuleInstance", "action.module.rollback_instance"),
-        ("RollbackModuleInstanceWithFinality", "action.module.rollback_instance_with_finality"),
+        (
+            "RollbackModuleInstanceWithFinality",
+            "action.module.rollback_instance_with_finality",
+        ),
         (
             "RotateGovernanceBootstrapFinalityKeyV1",
             "action.governance.rotate_bootstrap_finality_key_v1",
@@ -323,13 +407,28 @@ mod legacy_action_abi_tests {
             "RotateGovernanceValidatorFinalityKeyV1",
             "action.governance.rotate_validator_finality_key_v1",
         ),
-        ("ScheduleEssentialRecipe", "action.economy.schedule_essential_recipe"),
+        (
+            "ScheduleEssentialRecipe",
+            "action.economy.schedule_essential_recipe",
+        ),
         ("ScheduleRecipe", "action.economy.schedule_recipe"),
-        ("ScheduleRecipeWithModule", "action.economy.schedule_recipe_with_module"),
-        ("SetLogisticsRouteAvailability", "action.set_logistics_route_availability"),
-        ("SettleEconomicContract", "action.gameplay.settle_economic_contract"),
+        (
+            "ScheduleRecipeWithModule",
+            "action.economy.schedule_recipe_with_module",
+        ),
+        (
+            "SetLogisticsRouteAvailability",
+            "action.set_logistics_route_availability",
+        ),
+        (
+            "SettleEconomicContract",
+            "action.gameplay.settle_economic_contract",
+        ),
         ("SettleMainTokenFee", "action.main_token.settle_fee"),
-        ("SubmitGovernanceValidatorAdmission", "action.governance.submit_validator_admission"),
+        (
+            "SubmitGovernanceValidatorAdmission",
+            "action.governance.submit_validator_admission",
+        ),
         (
             "TopUpRestrictedStarterClaimLiveopsPool",
             "action.main_token.top_up_restricted_claim_liveops_pool",
@@ -343,13 +442,19 @@ mod legacy_action_abi_tests {
             "UpdateRestrictedStarterClaimAdminRegistry",
             "action.governance.update_restricted_claim_admin_registry",
         ),
-        ("UpgradeModuleFromArtifact", "action.module.upgrade_from_artifact"),
+        (
+            "UpgradeModuleFromArtifact",
+            "action.module.upgrade_from_artifact",
+        ),
         (
             "UpgradeModuleFromArtifactWithFinality",
             "action.module.upgrade_from_artifact_with_finality",
         ),
         ("ValidateProduct", "action.economy.validate_product"),
-        ("ValidateProductWithModule", "action.economy.validate_product_with_module"),
+        (
+            "ValidateProductWithModule",
+            "action.economy.validate_product_with_module",
+        ),
         ("WorldRule", "action.world_rule"),
         ("WorldServiceIntent", "action.world_service.intent"),
     ];
@@ -384,10 +489,7 @@ mod legacy_action_abi_tests {
                 action,
             };
             let actual = serde_json::to_value(&envelope).unwrap();
-            assert_eq!(
-                actual,
-                json!({"id": index as u64 + 1, "action": sample})
-            );
+            assert_eq!(actual, json!({"id": index as u64 + 1, "action": sample}));
 
             let subscriptions = [ModuleSubscription {
                 event_kinds: Vec::new(),
@@ -399,7 +501,12 @@ mod legacy_action_abi_tests {
             for (stage, candidate, payload, wanted) in [
                 (ModuleSubscriptionStage::PreAction, label, &actual, true),
                 (ModuleSubscriptionStage::PostAction, label, &actual, false),
-                (ModuleSubscriptionStage::PreAction, "action.unknown", &actual, false),
+                (
+                    ModuleSubscriptionStage::PreAction,
+                    "action.unknown",
+                    &actual,
+                    false,
+                ),
             ] {
                 assert_eq!(
                     module_subscribes_to_action(&subscriptions, stage, candidate, payload),
@@ -516,7 +623,10 @@ mod legacy_action_abi_tests {
             let generated =
                 super::generated_action_kind_labels::action_kind_label_generated(action);
             assert_eq!(generated, expected);
-            assert!(seen.insert(generated), "duplicate action label: {generated}");
+            assert!(
+                seen.insert(generated),
+                "duplicate action label: {generated}"
+            );
         }
         assert_eq!(seen.len(), 92);
     }

@@ -174,8 +174,9 @@ fn paid_simulator_catalog_matches_host_mixed_batch_and_retains_originals() {
                 assert_eq!(action.action_id, 100 + i as u64);
                 assert_eq!(record.envelope(), &envelopes[i]);
             }
-            let mut world =
-                oasis7_runtime_host::world::new_with_state(oasis7_runtime::WorldState::default());
+            let mut world = oasis7_runtime_world_host::world::new_with_state(
+                oasis7_runtime::WorldState::default(),
+            );
             let before = world.snapshot();
             let expected = oasis7_world_service::WorldIdentity {
                 world_id: candidate.world_id.clone(),

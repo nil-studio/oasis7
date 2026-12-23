@@ -157,8 +157,9 @@ fn native_authority_codec_requires_exactly_one_and_never_serializes_provider_pla
 }
 #[test]
 fn native_authority_codec_rejects_wrong_world_fence_signer_root_and_lease() {
+    let (base_native, base_binding) = native_fixture();
     for case in 0..10 {
-        let (mut native, base) = native_fixture();
+        let (mut native, base) = (base_native.clone(), base_binding.clone());
         let fence = native.fence.clone();
         match case {
             0 => native.schema_revision = 2,
@@ -258,8 +259,9 @@ fn scheduler_revision_is_signed_and_only_known_task_prefix_revision_is_valid() {
         world_id: "w".into(),
         genesis_digest: "g".into(),
     };
+    let base_prefix = prefix_fixture();
     for revision in [0, 1, 2, u16::MAX] {
-        let mut prefix = prefix_fixture();
+        let mut prefix = base_prefix.clone();
         prefix.task_prefix_binding_revision = revision;
         for is_prefix in [true, false] {
             let mut request = prefix.clone();
@@ -303,5 +305,46 @@ fn assert_task_native_authority_err<T, E: std::fmt::Debug>(
     assert!(
         !format!("{err:?}").is_empty(),
         "{context}: empty error debug"
+    );
+}
+
+#[test]
+fn formal_executor_original_is_bound_to_native_mode_signer_and_generation() {
+    use crate::world_service::participant_discovery::formal_owner_authority::executor_fence;
+    let payload = |q: TaskSchedulerIntentV1, key: &str| -> WorldServicePayloadV1 {
+        WorldServicePayloadV1::Scheduler(
+            sign_read_request("scheduler", q, &key.repeat(32)).unwrap(),
+        )
+    };
+    let prefix = prefix_fixture();
+    assert_eq!(
+        executor_fence(&payload(prefix.clone(), "17")).unwrap(),
+        &fence()
+    );
+    assert_task_native_authority_err(
+        executor_fence(&payload(prefix.clone(), "18")),
+        "invalid formal executor original",
+    );
+    let mut rotated = prefix.clone();
+    rotated.delegation_generation += 1;
+    assert_task_native_authority_err(
+        executor_fence(&payload(rotated, "17")),
+        "invalid formal executor original",
+    );
+    let mut tampered = payload(prefix.clone(), "17");
+    if let WorldServicePayloadV1::Scheduler(signed) = &mut tampered {
+        signed.request.request_id = "substitution".into();
+    }
+    assert_task_native_authority_err(
+        executor_fence(&tampered),
+        "invalid formal executor original",
+    );
+    let mut provider = prefix;
+    if let SchedulerOperationV1::TaskProviderPrefix { context } = &mut provider.operation {
+        context.authority_mode = None;
+    }
+    assert_task_native_authority_err(
+        executor_fence(&payload(provider, "17")),
+        "invalid formal executor original",
     );
 }

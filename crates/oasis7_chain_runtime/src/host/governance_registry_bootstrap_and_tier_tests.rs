@@ -175,7 +175,7 @@ fn network_tier_genesis_bootstrap_resolves_repo_root_relative_child_refs() {
     )
     .expect("bootstrap governance world");
 
-    let world = oasis7_runtime_host::world::load_from_dir(execution_world_dir.as_path())
+    let world = oasis7_runtime_world_host::world::load_from_dir(execution_world_dir.as_path())
         .expect("load world");
     let finality_registry = world
         .resolve_governance_effective_finality_signer_registry()
@@ -293,7 +293,8 @@ fn genesis_public_manifest_preserves_explicit_three_of_four_threshold() {
         Some(&public_testnet_loaded_manifest()),
     )
     .expect("ensure genesis registry");
-    let world = oasis7_runtime_host::world::load_from_dir(temp_dir.as_path()).expect("load world");
+    let world =
+        oasis7_runtime_world_host::world::load_from_dir(temp_dir.as_path()).expect("load world");
     let registry = world
         .resolve_governance_effective_finality_signer_registry()
         .expect("resolve registry")
@@ -307,7 +308,7 @@ fn genesis_public_manifest_preserves_explicit_three_of_four_threshold() {
 #[test]
 fn genesis_validator_registry_rejects_existing_world_without_registry() {
     let temp_dir = temp_dir("genesis-existing-world");
-    let world = oasis7_runtime_host::world::new();
+    let world = oasis7_runtime_world_host::world::new();
     world.save_to_dir(&temp_dir).expect("save existing world");
     let manifest_path = temp_dir.join("genesis-validator-registry.json");
     std::fs::write(
@@ -349,7 +350,7 @@ fn genesis_validator_registry_rejects_existing_world_without_registry() {
 #[test]
 fn genesis_validator_registry_allows_existing_world_with_registry() {
     let temp_dir = temp_dir("genesis-existing-world-with-registry");
-    let mut world = oasis7_runtime_host::world::new();
+    let mut world = oasis7_runtime_world_host::world::new();
     world
         .set_governance_finality_signer_registry(GovernanceFinalitySignerRegistry {
             slot_id: "governance.finality.v1".to_string(),
@@ -392,7 +393,7 @@ fn genesis_validator_registry_allows_existing_world_with_registry() {
     )
     .expect("existing world with registry should be idempotent");
     let reloaded =
-        oasis7_runtime_host::world::load_from_dir(temp_dir.as_path()).expect("reload world");
+        oasis7_runtime_world_host::world::load_from_dir(temp_dir.as_path()).expect("reload world");
     let persisted = reloaded
         .resolve_governance_effective_finality_signer_registry()
         .expect("resolve persisted finality signer registry")
@@ -406,7 +407,7 @@ fn genesis_validator_registry_allows_existing_world_with_registry() {
 #[test]
 fn public_tier_existing_world_with_finality_but_without_rollback_registry_fails_startup() {
     let temp_dir = temp_dir("public-existing-world-missing-rollback-registry");
-    let mut world = oasis7_runtime_host::world::new();
+    let mut world = oasis7_runtime_world_host::world::new();
     world
         .set_governance_finality_signer_registry(GovernanceFinalitySignerRegistry {
             slot_id: "governance.finality.v1".to_string(),
@@ -461,7 +462,7 @@ fn public_tier_without_world_registry_or_genesis_manifest_fails() {
 #[test]
 fn world_finality_registry_strips_slot_prefix_from_validator_ids() {
     let temp_dir = temp_dir("finality-prefix-override");
-    let mut world = oasis7_runtime_host::world::new();
+    let mut world = oasis7_runtime_world_host::world::new();
     world
         .set_governance_finality_signer_registry(GovernanceFinalitySignerRegistry {
             slot_id: "governance.finality.v1".to_string(),

@@ -1,3 +1,5 @@
+use super::*;
+
 use oasis7_runtime::{
     DomainEvent as RuntimeDomainEvent, MaterialLedgerId, MaterialStack,
     WorldEvent as RuntimeWorldEvent, WorldEventBody as RuntimeWorldEventBody,

@@ -42,6 +42,7 @@ EVOLVING_POLICY_TESTS = frozenset({
     "scripts/tests/ci-contract-jobs.test.py",
     "scripts/tests/ci-formal-process.test.py",
     "scripts/tests/ci-full-result.test.py",
+    "scripts/tests/ci-hosted-login-package.test.py",
     "scripts/tests/ci-local-check.test.py",
     "scripts/tests/ci-portable-cache-container-contract.test.py",
     "scripts/tests/ci-release-web-image.test.py",

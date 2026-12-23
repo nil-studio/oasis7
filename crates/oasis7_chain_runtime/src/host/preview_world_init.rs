@@ -7,7 +7,7 @@ use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use oasis7_node::{NodeConfig, NodeRole, NodeRuntime};
 use oasis7_proto::storage_profile::StorageProfileConfig;
 use oasis7_runtime::{ChainResourceDerivationContext, ReleaseSecurityPolicy, blake3_hex};
-use oasis7_runtime_host::bootstrap::bootstrap_formal_release_runtime_world as viewer_bootstrap_formal_release_runtime_world;
+use oasis7_runtime_world_host::bootstrap::bootstrap_formal_release_runtime_world as viewer_bootstrap_formal_release_runtime_world;
 use oasis7_world_service::WorldIdentity;
 use oasis7_world_service::ordinary_starter::{self, OrdinaryStarterPoolV1};
 use serde::{Deserialize, Serialize};
@@ -467,7 +467,7 @@ fn initialize(options: &Options) -> Result<Receipt, String> {
         } else {
             ReleaseSecurityPolicy::production_hardened()
         };
-        world = oasis7_runtime_host::world::from_snapshot_with_release_security_policy(
+        world = oasis7_runtime_world_host::world::from_snapshot_with_release_security_policy(
             snapshot,
             world.journal().clone(),
             restore_policy,

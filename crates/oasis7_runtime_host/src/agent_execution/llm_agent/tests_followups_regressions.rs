@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn llm_agent_user_prompt_includes_recipe_coverage_summary() {
     let mut behavior = LlmAgentBehavior::new("agent-1", base_config(), MockClient::default());

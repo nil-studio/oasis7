@@ -224,6 +224,8 @@ describe("browser participant entry", () => {
     expect(await request("formal_goal_snapshot")).toBe(response);
     expect(await request("formal_context_prepare")).toBe(response);
     expect(await request("formal_context_lookup")).toBe(response);
+    expect(await request("formal_task_read")).toBe(response);
+    await expect(request("formal_executor_submit")).rejects.toMatchObject({ code: "participant_response_limit" });
     await expect(request("formal_executor_bind")).rejects.toMatchObject({ code: "participant_response_limit" });
   });
   it("uses cookie+CSRF on fixed same-origin routes and preserves raw signed JSON", async () => {

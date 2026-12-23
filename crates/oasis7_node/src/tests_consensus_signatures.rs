@@ -1,31 +1,11 @@
-use super::gossip_udp::{GossipCommitMessage, GossipEndpoint, GossipMessage};
 use super::*;
-use ed25519_dalek::{Signer as _, SigningKey};
-use oasis7_consensus::node_consensus_signature::{
-    sign_attestation_message, sign_commit_message, sign_proposal_message,
-    verify_commit_message_signature, NodeConsensusMessageSigner as ConsensusMessageSigner,
-};
-use oasis7_cas::{FileStore as _, LocalCasStore, SingleWriterReplicationGuard};
-use oasis7_proto::distributed::WorldHeadAnnounce;
-use oasis7_proto::distributed_dht::{
-    self as proto_dht, MembershipDirectorySnapshot, ProviderRecord, SignedPeerRecord,
-};
-use oasis7_proto::distributed_net::NetworkSubscription;
-use oasis7_proto::world_error::WorldError;
-use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
-use std::fs;
-use std::net::UdpSocket;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[path = "tests_commit_execution_hashes.rs"]
 mod commit_execution_hashes_tests;
-#[path = "tests_pos_engine_guardrails.rs"]
-mod pos_engine_guardrails_tests;
 #[path = "tests_peer_head_binding.rs"]
 mod peer_head_binding_tests;
+#[path = "tests_pos_engine_guardrails.rs"]
+mod pos_engine_guardrails_tests;
 #[path = "tests_pos_signature_and_runtime.rs"]
 mod pos_signature_and_runtime_tests;
 #[path = "tests_runtime_replica_maintenance.rs"]
@@ -33,7 +13,7 @@ mod runtime_replica_maintenance_tests;
 #[path = "tests_synced_execution_rollback.rs"]
 mod synced_execution_rollback_tests;
 
-fn multi_validators() -> Vec<PosValidator> {
+pub(super) fn multi_validators() -> Vec<PosValidator> {
     vec![
         PosValidator {
             validator_id: "node-a".to_string(),
@@ -50,7 +30,7 @@ fn multi_validators() -> Vec<PosValidator> {
     ]
 }
 
-fn temp_dir(prefix: &str) -> PathBuf {
+pub(super) fn temp_dir(prefix: &str) -> PathBuf {
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("duration")
@@ -58,7 +38,7 @@ fn temp_dir(prefix: &str) -> PathBuf {
     std::env::temp_dir().join(format!("oasis7-node-tests-{prefix}-{unique}"))
 }
 
-fn deterministic_keypair_hex(seed: u8) -> (String, String) {
+pub(super) fn deterministic_keypair_hex(seed: u8) -> (String, String) {
     let bytes = [seed; 32];
     let signing_key = SigningKey::from_bytes(&bytes);
     (
@@ -67,11 +47,11 @@ fn deterministic_keypair_hex(seed: u8) -> (String, String) {
     )
 }
 
-fn empty_action_root() -> String {
+pub(super) fn empty_action_root() -> String {
     compute_consensus_action_root(&[]).expect("empty action root")
 }
 
-fn gossip_config(
+pub(super) fn gossip_config(
     bind_addr: std::net::SocketAddr,
     peers: Vec<std::net::SocketAddr>,
 ) -> NodeGossipConfig {
@@ -83,7 +63,7 @@ fn gossip_config(
     }
 }
 
-fn signed_replication_config(root_dir: PathBuf, seed: u8) -> NodeReplicationConfig {
+pub(super) fn signed_replication_config(root_dir: PathBuf, seed: u8) -> NodeReplicationConfig {
     let (private_hex, public_hex) = deterministic_keypair_hex(seed);
     NodeReplicationConfig::new(root_dir)
         .expect("replication config")
@@ -91,7 +71,7 @@ fn signed_replication_config(root_dir: PathBuf, seed: u8) -> NodeReplicationConf
         .expect("signing keypair")
 }
 
-fn signed_pos_config_with_signer_seeds(
+pub(super) fn signed_pos_config_with_signer_seeds(
     validators: Vec<PosValidator>,
     signer_seeds: &[(&str, u8)],
 ) -> NodePosConfig {
@@ -118,21 +98,21 @@ fn signed_pos_config_with_signer_seeds(
 }
 
 #[derive(Debug, Serialize)]
-struct FetchCommitRequestSigningPayload<'a> {
-    version: u8,
-    world_id: &'a str,
-    height: u64,
-    requester_public_key_hex: Option<&'a str>,
+pub(super) struct FetchCommitRequestSigningPayload<'a> {
+    pub(super) version: u8,
+    pub(super) world_id: &'a str,
+    pub(super) height: u64,
+    pub(super) requester_public_key_hex: Option<&'a str>,
 }
 
 #[derive(Debug, Serialize)]
-struct FetchBlobRequestSigningPayload<'a> {
-    version: u8,
-    content_hash: &'a str,
-    requester_public_key_hex: Option<&'a str>,
+pub(super) struct FetchBlobRequestSigningPayload<'a> {
+    pub(super) version: u8,
+    pub(super) content_hash: &'a str,
+    pub(super) requester_public_key_hex: Option<&'a str>,
 }
 
-fn signed_fetch_commit_request_for_test(
+pub(super) fn signed_fetch_commit_request_for_test(
     world_id: &str,
     height: u64,
     signer_seed: u8,
@@ -161,7 +141,7 @@ fn signed_fetch_commit_request_for_test(
     request
 }
 
-fn signed_fetch_blob_request_for_test(
+pub(super) fn signed_fetch_blob_request_for_test(
     content_hash: &str,
     signer_seed: u8,
 ) -> super::replication::FetchBlobRequest {
@@ -190,12 +170,12 @@ fn signed_fetch_blob_request_for_test(
 }
 
 #[derive(Clone)]
-struct RecordingExecutionHook {
-    calls: Arc<Mutex<Vec<NodeExecutionCommitContext>>>,
+pub(super) struct RecordingExecutionHook {
+    pub(super) calls: Arc<Mutex<Vec<NodeExecutionCommitContext>>>,
 }
 
 impl RecordingExecutionHook {
-    fn new(calls: Arc<Mutex<Vec<NodeExecutionCommitContext>>>) -> Self {
+    pub(super) fn new(calls: Arc<Mutex<Vec<NodeExecutionCommitContext>>>) -> Self {
         Self { calls }
     }
 }
@@ -217,12 +197,12 @@ impl NodeExecutionHook for RecordingExecutionHook {
     }
 }
 
-fn with_noop_execution_hook(runtime: NodeRuntime) -> NodeRuntime {
+pub(super) fn with_noop_execution_hook(runtime: NodeRuntime) -> NodeRuntime {
     let calls: Arc<Mutex<Vec<NodeExecutionCommitContext>>> = Arc::new(Mutex::new(Vec::new()));
     runtime.with_execution_hook(RecordingExecutionHook::new(calls))
 }
 
-fn wait_until(deadline: Instant, mut predicate: impl FnMut() -> bool) -> bool {
+pub(super) fn wait_until(deadline: Instant, mut predicate: impl FnMut() -> bool) -> bool {
     while Instant::now() < deadline {
         if predicate() {
             return true;
@@ -232,19 +212,19 @@ fn wait_until(deadline: Instant, mut predicate: impl FnMut() -> bool) -> bool {
     predicate()
 }
 
-type TestHandler = Arc<dyn Fn(&[u8]) -> Result<Vec<u8>, WorldError> + Send + Sync>;
+pub(super) type TestHandler = Arc<dyn Fn(&[u8]) -> Result<Vec<u8>, WorldError> + Send + Sync>;
 
 #[derive(Clone, Default)]
-struct TestInMemoryNetwork {
-    retained: Arc<Mutex<HashMap<String, Vec<Vec<u8>>>>>,
-    subscribers: Arc<Mutex<Vec<TestNetworkInbox>>>,
-    handlers: Arc<Mutex<HashMap<String, TestHandler>>>,
+pub(super) struct TestInMemoryNetwork {
+    pub(super) retained: Arc<Mutex<HashMap<String, Vec<Vec<u8>>>>>,
+    pub(super) subscribers: Arc<Mutex<Vec<TestNetworkInbox>>>,
+    pub(super) handlers: Arc<Mutex<HashMap<String, TestHandler>>>,
 }
 
-type TestNetworkInbox = Arc<Mutex<HashMap<String, Vec<Vec<u8>>>>>;
+pub(super) type TestNetworkInbox = Arc<Mutex<HashMap<String, Vec<Vec<u8>>>>>;
 
 impl TestInMemoryNetwork {
-    fn clear_topic(&self, topic: &str) {
+    pub(super) fn clear_topic(&self, topic: &str) {
         self.retained
             .lock()
             .expect("lock retained")
@@ -260,15 +240,15 @@ impl TestInMemoryNetwork {
 }
 
 #[derive(Clone)]
-struct ProviderAwareTestNetwork {
-    inner: TestInMemoryNetwork,
-    storage_root: PathBuf,
-    required_provider_id: String,
-    provider_attempts: Arc<Mutex<Vec<Vec<String>>>>,
+pub(super) struct ProviderAwareTestNetwork {
+    pub(super) inner: TestInMemoryNetwork,
+    pub(super) storage_root: PathBuf,
+    pub(super) required_provider_id: String,
+    pub(super) provider_attempts: Arc<Mutex<Vec<Vec<String>>>>,
 }
 
 impl ProviderAwareTestNetwork {
-    fn new(storage_root: PathBuf, required_provider_id: impl Into<String>) -> Self {
+    pub(super) fn new(storage_root: PathBuf, required_provider_id: impl Into<String>) -> Self {
         Self {
             inner: TestInMemoryNetwork::default(),
             storage_root,
@@ -277,28 +257,28 @@ impl ProviderAwareTestNetwork {
         }
     }
 
-    fn provider_attempts(&self) -> Vec<Vec<String>> {
+    pub(super) fn provider_attempts(&self) -> Vec<Vec<String>> {
         self.provider_attempts
             .lock()
             .expect("lock provider attempts")
             .clone()
     }
 
-    fn clear_topic(&self, topic: &str) {
+    pub(super) fn clear_topic(&self, topic: &str) {
         self.inner.clear_topic(topic);
     }
 }
 
 #[derive(Clone)]
-struct ProviderFallbackTestNetwork {
-    inner: TestInMemoryNetwork,
-    storage_root: PathBuf,
-    provider_attempts: Arc<Mutex<Vec<Vec<String>>>>,
-    generic_attempts: Arc<Mutex<usize>>,
+pub(super) struct ProviderFallbackTestNetwork {
+    pub(super) inner: TestInMemoryNetwork,
+    pub(super) storage_root: PathBuf,
+    pub(super) provider_attempts: Arc<Mutex<Vec<Vec<String>>>>,
+    pub(super) generic_attempts: Arc<Mutex<usize>>,
 }
 
 impl ProviderFallbackTestNetwork {
-    fn new(storage_root: PathBuf) -> Self {
+    pub(super) fn new(storage_root: PathBuf) -> Self {
         Self {
             inner: TestInMemoryNetwork::default(),
             storage_root,
@@ -307,32 +287,32 @@ impl ProviderFallbackTestNetwork {
         }
     }
 
-    fn provider_attempts(&self) -> Vec<Vec<String>> {
+    pub(super) fn provider_attempts(&self) -> Vec<Vec<String>> {
         self.provider_attempts
             .lock()
             .expect("lock provider attempts")
             .clone()
     }
 
-    fn generic_attempts(&self) -> usize {
+    pub(super) fn generic_attempts(&self) -> usize {
         *self.generic_attempts.lock().expect("lock generic attempts")
     }
 
-    fn clear_topic(&self, topic: &str) {
+    pub(super) fn clear_topic(&self, topic: &str) {
         self.inner.clear_topic(topic);
     }
 }
 
 #[derive(Clone)]
-struct ProviderNotFoundFallbackTestNetwork {
-    inner: TestInMemoryNetwork,
-    storage_root: PathBuf,
-    provider_attempts: Arc<Mutex<Vec<Vec<String>>>>,
-    generic_attempts: Arc<Mutex<usize>>,
+pub(super) struct ProviderNotFoundFallbackTestNetwork {
+    pub(super) inner: TestInMemoryNetwork,
+    pub(super) storage_root: PathBuf,
+    pub(super) provider_attempts: Arc<Mutex<Vec<Vec<String>>>>,
+    pub(super) generic_attempts: Arc<Mutex<usize>>,
 }
 
 impl ProviderNotFoundFallbackTestNetwork {
-    fn new(storage_root: PathBuf) -> Self {
+    pub(super) fn new(storage_root: PathBuf) -> Self {
         Self {
             inner: TestInMemoryNetwork::default(),
             storage_root,
@@ -341,36 +321,39 @@ impl ProviderNotFoundFallbackTestNetwork {
         }
     }
 
-    fn provider_attempts(&self) -> Vec<Vec<String>> {
+    pub(super) fn provider_attempts(&self) -> Vec<Vec<String>> {
         self.provider_attempts
             .lock()
             .expect("lock provider attempts")
             .clone()
     }
 
-    fn generic_attempts(&self) -> usize {
+    pub(super) fn generic_attempts(&self) -> usize {
         *self.generic_attempts.lock().expect("lock generic attempts")
     }
 
-    fn clear_topic(&self, topic: &str) {
+    pub(super) fn clear_topic(&self, topic: &str) {
         self.inner.clear_topic(topic);
     }
 }
 
 #[derive(Clone)]
-struct TestReplicaMaintenanceDht {
-    source_provider_id: String,
-    local_provider_id: String,
-    always_source_provider: bool,
-    providers_by_hash: Arc<Mutex<HashMap<String, Vec<ProviderRecord>>>>,
-    provider_seed_count: Arc<Mutex<usize>>,
-    published: Arc<Mutex<Vec<(String, String, String)>>>,
-    heads: Arc<Mutex<HashMap<String, WorldHeadAnnounce>>>,
-    memberships: Arc<Mutex<HashMap<String, MembershipDirectorySnapshot>>>,
+pub(super) struct TestReplicaMaintenanceDht {
+    pub(super) source_provider_id: String,
+    pub(super) local_provider_id: String,
+    pub(super) always_source_provider: bool,
+    pub(super) providers_by_hash: Arc<Mutex<HashMap<String, Vec<ProviderRecord>>>>,
+    pub(super) provider_seed_count: Arc<Mutex<usize>>,
+    pub(super) published: Arc<Mutex<Vec<(String, String, String)>>>,
+    pub(super) heads: Arc<Mutex<HashMap<String, WorldHeadAnnounce>>>,
+    pub(super) memberships: Arc<Mutex<HashMap<String, MembershipDirectorySnapshot>>>,
 }
 
 impl TestReplicaMaintenanceDht {
-    fn new(source_provider_id: impl Into<String>, local_provider_id: impl Into<String>) -> Self {
+    pub(super) fn new(
+        source_provider_id: impl Into<String>,
+        local_provider_id: impl Into<String>,
+    ) -> Self {
         Self {
             source_provider_id: source_provider_id.into(),
             local_provider_id: local_provider_id.into(),
@@ -383,16 +366,16 @@ impl TestReplicaMaintenanceDht {
         }
     }
 
-    fn with_source_provider_for_all_lookups(mut self) -> Self {
+    pub(super) fn with_source_provider_for_all_lookups(mut self) -> Self {
         self.always_source_provider = true;
         self
     }
 
-    fn published_records(&self) -> Vec<(String, String, String)> {
+    pub(super) fn published_records(&self) -> Vec<(String, String, String)> {
         self.published.lock().expect("lock published").clone()
     }
 
-    fn seed_provider(&self, content_hash: &str, provider_id: &str) {
+    pub(super) fn seed_provider(&self, content_hash: &str, provider_id: &str) {
         self.providers_by_hash
             .lock()
             .expect("lock providers_by_hash")
@@ -759,8 +742,8 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
                 .push(providers.to_vec());
             let response = super::replication::FetchBlobResponse {
                 found: false,
-            range_offset_bytes: None,
-            range_complete: None,
+                range_offset_bytes: None,
+                range_complete: None,
                 blob: None,
             };
             return serde_json::to_vec(&response).map_err(|err| {

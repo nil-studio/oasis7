@@ -386,7 +386,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
             sequencer::{EpochFencedSequencer, LocalFlockSequencer},
         },
     };
-    use oasis7_runtime_host::{
+    use oasis7_runtime_world_host::{
         bootstrap::{
             FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID as BUILDER,
             bootstrap_formal_release_runtime_world,
@@ -424,7 +424,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
                 settlement_job_id: 1,
                 settled_at: 0,
             });
-        raw_world = oasis7_runtime_host::world::new_with_state(state)
+        raw_world = oasis7_runtime_world_host::world::new_with_state(state)
             .with_release_security_policy(raw_world.release_security_policy().clone());
     }
     raw_world.submit_action(Action::ClaimStarterOc {
@@ -452,9 +452,11 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
         hex::encode([8; 32]),
         hex::encode([9; 32]),
     );
-    let base_world =
-        oasis7_runtime_host::world::from_snapshot(derived_snapshot, raw_world.journal().clone())
-            .unwrap();
+    let base_world = oasis7_runtime_world_host::world::from_snapshot(
+        derived_snapshot,
+        raw_world.journal().clone(),
+    )
+    .unwrap();
     let wire = world_wire_id(&formal_world.world_id, &formal_world.genesis_digest);
 
     // Sign a valid delegation certificate and an expired prelude intent for this world wire ID.
@@ -620,7 +622,7 @@ fn signed_frozen_fenced_stage_s1_commit_and_recovery_enforces_scope_and_fence_ep
             hex::encode([8; 32]),
             hex::encode([9; 32]),
         );
-        let empty_chain_world = oasis7_runtime_host::world::from_snapshot(
+        let empty_chain_world = oasis7_runtime_world_host::world::from_snapshot(
             empty_chain_snap,
             raw_world.journal().clone(),
         )

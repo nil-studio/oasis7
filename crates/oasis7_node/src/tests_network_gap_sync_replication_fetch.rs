@@ -177,12 +177,16 @@ fn runtime_network_replication_gap_sync_fetches_missing_commits() {
 
     let store_b = LocalCasStore::new(dir_b.join("store"));
     let files = store_b.list_files().expect("list files");
-    assert!(files
-        .iter()
-        .any(|item| item.path == "consensus/commits/00000000000000000001.json"));
-    assert!(files
-        .iter()
-        .any(|item| { item.path == format!("consensus/commits/{:020}.json", target_height) }));
+    assert!(
+        files
+            .iter()
+            .any(|item| item.path == "consensus/commits/00000000000000000001.json")
+    );
+    assert!(
+        files
+            .iter()
+            .any(|item| { item.path == format!("consensus/commits/{:020}.json", target_height) })
+    );
 
     let _ = fs::remove_dir_all(&dir_a);
     let _ = fs::remove_dir_all(&dir_b);

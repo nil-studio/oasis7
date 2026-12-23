@@ -16,7 +16,7 @@ use std::time::Instant;
 pub(super) const FORMAL_OWNER_SUBMIT: &str = "/v1/world/formal-owner-submit";
 use formal_owner_authority::{
     FORMAL_CONTEXT_LOOKUP_PATH, FORMAL_CONTEXT_PREPARE_PATH, FORMAL_GOAL_SNAPSHOT_PATH,
-    FormalContextV1, FormalGoalSnapshotV1,
+    FormalContextV1, FormalGoalSnapshotV1, FormalTaskReadV1,
 };
 use oasis7_client_api::world_service::{
     private_goal::{PreparedGoalReceiptV1, SignedGoalPrepareV1},
@@ -25,10 +25,14 @@ use oasis7_client_api::world_service::{
 enum OwnerAction<'a> {
     Snapshot(&'a FormalGoalSnapshotV1),
     Context(&'a FormalContextV1, bool),
+    TaskRead(&'a FormalTaskReadV1),
     Submit(&'a TaskSubmit),
     Prepare(&'a SignedGoalPrepareV1),
 }
 type TaskSubmit = SubmitIntentRequest<WorldServicePayloadV1>;
+
+#[path = "participant_device_control.rs"]
+mod device_control;
 
 const KIND: &str = "participant_formal_publication";
 const READ_BUDGET: Duration = Duration::from_secs(5);
@@ -209,6 +213,7 @@ impl IdentityService {
             let private_scope = match &action {
                 Some(OwnerAction::Snapshot(q)) => Some(*q),
                 Some(OwnerAction::Context(q, _)) => Some(&q.scope),
+                Some(OwnerAction::TaskRead(q)) => Some(&q.scope),
                 _ => None,
             };
             if let Some(q) = private_scope
@@ -254,6 +259,7 @@ impl IdentityService {
                 OwnerAction::Context(q, create) => {
                     entry.formal_context(request, q, &primary.payload, *create)?
                 }
+                OwnerAction::TaskRead(q) => entry.formal_task_read(request, q, &primary.payload)?,
                 OwnerAction::Prepare(q) => {
                     entry.prepare_first_goal(request, q, &primary.payload)?
                 }
@@ -366,6 +372,60 @@ impl ParticipantEntry {
         Ok(response)
     }
 
+    fn formal_task_read(
+        &self,
+        access: &ParticipantOwnerViewRequestV1,
+        request: &FormalTaskReadV1,
+        observed: &ParticipantOwnerControlResponseV1,
+    ) -> Result<Value, StoreError> {
+        use formal_owner_authority::{FORMAL_TASK_READ_PATH, TaskReadOperationV1::*};
+        use oasis7_client_api::world_service::{
+            task_context::{MAX_PRIVATE_CONTEXT_BYTES, TASK_CONTEXT_READ_PATH},
+            task_factory_quote::TASK_FACTORY_QUOTE_PATH,
+            task_recipe_quote::TASK_RECIPE_QUOTE_PATH,
+        };
+        #[derive(Serialize)]
+        struct Query<'a> {
+            access: &'a ParticipantOwnerViewRequestV1,
+            request: &'a FormalTaskReadV1,
+        }
+        request
+            .validate_against(access, observed)
+            .map_err(|_| reject("owner_control_context_mismatch"))?;
+        let query = Query { access, request };
+        let limit = MAX_PRIVATE_CONTEXT_BYTES;
+        match &request.operation {
+            Industry => self.forward_bounded(
+                FORMAL_TASK_READ_PATH,
+                FORMAL_TASK_READ_PATH,
+                &query,
+                request,
+                limit,
+            ),
+            Context(q) => self.forward_bounded(
+                FORMAL_TASK_READ_PATH,
+                TASK_CONTEXT_READ_PATH,
+                &query,
+                q,
+                limit,
+            ),
+            Factory(q) => self.forward_bounded(
+                FORMAL_TASK_READ_PATH,
+                TASK_FACTORY_QUOTE_PATH,
+                &query,
+                q,
+                limit,
+            ),
+            Recipe(q) => self.forward_bounded(
+                FORMAL_TASK_READ_PATH,
+                TASK_RECIPE_QUOTE_PATH,
+                &query,
+                q,
+                limit,
+            ),
+        }
+    }
+
     fn formal_context(
         &self,
         access: &ParticipantOwnerViewRequestV1,
@@ -458,6 +518,13 @@ impl ParticipantEntry {
                 {
                     return Err(reject("owner_control_context_mismatch"));
                 }
+            }
+            payload @ (WorldServicePayloadV1::Cognition(_)
+            | WorldServicePayloadV1::Scheduler(_))
+                if self.formal_first_factory_enabled =>
+            {
+                formal_owner_authority::validate_executor_write(observed, payload)
+                    .map_err(|_| reject("owner_control_context_mismatch"))?;
             }
             payload if self.formal_executor_setup_enabled => {
                 formal_owner_authority::validate_setup(observed, payload)
@@ -760,6 +827,10 @@ impl IdentityService {
             ContextPrepare(Box<FormalContextV1>),
             #[serde(rename = "formal_context_lookup")]
             ContextLookup(Box<FormalContextV1>),
+            #[serde(rename = "formal_task_read")]
+            TaskRead(Box<FormalTaskReadV1>),
+            #[serde(rename = "formal_executor_submit")]
+            Executor(Box<TaskSubmit>),
             #[serde(rename = "formal_delegation")]
             Delegation(Box<TaskSubmit>),
             #[serde(rename = "formal_executor_bind")]
@@ -780,6 +851,14 @@ impl IdentityService {
         // cannot be used to smuggle a different signed operation.
         let allowed = match &operation {
             Operation::Lookup(_) | Operation::GoalPrepare(_) => true,
+            Operation::TaskRead(_) => entry.formal_first_factory_enabled,
+            Operation::Executor(s) => {
+                entry.formal_first_factory_enabled
+                    && matches!(
+                        &s.signed_payload,
+                        WorldServicePayloadV1::Scheduler(_) | WorldServicePayloadV1::Cognition(_)
+                    )
+            }
             Operation::ContextPrepare(_) => {
                 entry.formal_context_prepare_enabled
                     && entry.formal_executor_setup_enabled
@@ -820,6 +899,14 @@ impl IdentityService {
         }
         let create = matches!(&operation, Operation::ContextPrepare(_));
         let q = match operation {
+            Operation::TaskRead(q) => {
+                return self.formal_owner_action(
+                    sid,
+                    account,
+                    &access,
+                    Some(OwnerAction::TaskRead(&q)),
+                );
+            }
             Operation::Lookup(q) => q,
             Operation::ContextPrepare(q) | Operation::ContextLookup(q) => {
                 return self.formal_owner_action(
@@ -854,12 +941,18 @@ impl IdentityService {
                 );
             }
             Operation::TaskCreate(submit)
+            | Operation::Executor(submit)
             | Operation::GoalPublish(submit)
             | Operation::Delegation(submit)
             | Operation::Bind(submit)
             | Operation::Native(submit) => {
                 submit.validate().map_err(|_| reject("invalid_request"))?;
                 let (public, agent) = match &submit.signed_payload {
+                    WorldServicePayloadV1::Scheduler(_) | WorldServicePayloadV1::Cognition(_) => {
+                        let f = formal_owner_authority::executor_fence(&submit.signed_payload)
+                            .map_err(|_| reject("invalid_request"))?;
+                        (&f.owner_public_key, &f.agent_id)
+                    }
                     WorldServicePayloadV1::GameTaskCreate(signed) => {
                         (&signed.subject_public_key, &signed.request.agent_id)
                     }

@@ -1684,7 +1684,8 @@ if role == 'smoke' and len(sys.argv) > 1 and sys.argv[1].endswith('viewer-local-
     assert sys.argv[2:] == ['dist', 'release']
     print(str(root / 'dist/release'))
     raise SystemExit(0)
-if role == 'build' and sys.argv[1:] == ['--canonical-only']:
+if role == 'build' and (root / 'build.complete').is_file():
+    assert sys.argv[1:] == []
     role = 'canonical-build'
 with (root / 'events.jsonl').open('a') as stream:
     stream.write(json.dumps([role, sys.argv[1:]]) + '\\n')
