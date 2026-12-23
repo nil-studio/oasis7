@@ -6,7 +6,7 @@ use oasis7_agent_api::standing_policy::{
 };
 use oasis7_agent_api::world_quote::AgentDelegationAuthorizationV1;
 use oasis7_runtime::{
-    StandingPolicyControlDispositionV1 as Disp, StandingPolicyControlStageV1 as Stage,
+    DomainEvent, StandingPolicyControlDispositionV1 as Disp, StandingPolicyControlStageV1 as Stage,
     StandingPolicyReplayMatchV1 as Replay,
 };
 use oasis7_runtime_host::flywheel_projection::{
@@ -14,9 +14,12 @@ use oasis7_runtime_host::flywheel_projection::{
     infer_consumed_secondary_metrics_for_action,
 };
 use oasis7_world_projection::{
-    dilemma_inbox::*, preflight_intent_echo::*, starter_cognitive_folding::*,
+    dilemma_inbox::*, outcome_dispatch::*, preflight_intent_echo::*, starter_cognitive_folding::*,
 };
-use oasis7_world_state::{WorldState, standing_policy::StandingPolicyAgencyControlRequestV1};
+use oasis7_world_state::{
+    MaterialStack, WorldState, standing_policy::StandingPolicyAgencyControlRequestV1,
+};
+use std::collections::BTreeMap;
 
 const DEFAULT_PREFLIGHT_GUARDRAILS: PolicyHardGuardrails = PolicyHardGuardrails {
     electricity_floor: 10,
@@ -181,37 +184,44 @@ impl ViewerRuntimeLiveServer {
             act,
             !f.delegation_authorizations.is_empty(),
         );
-        let durable_ack = f.standing_policy_events.iter().fold(0, |acc, ev| match ev {
-            SpEv::StandingPolicyCreated { event_seq, .. }
-            | SpEv::StandingPolicyPaused { event_seq, .. }
-            | SpEv::StandingPolicyResumed { event_seq, .. }
-            | SpEv::StandingPolicyRevoked { event_seq, .. } => acc.max(*event_seq),
-            _ => acc,
-        });
-        let ack_seq = if self.chain_link_enabled() {
+        let durable_ack =
+            f.standing_policy_events
+                .iter()
+                .fold(None, |acc: Option<u64>, ev| match ev {
+                    SpEv::StandingPolicyCreated { event_seq, .. }
+                    | SpEv::StandingPolicyPaused { event_seq, .. }
+                    | SpEv::StandingPolicyResumed { event_seq, .. }
+                    | SpEv::StandingPolicyRevoked { event_seq, .. } => {
+                        Some(acc.map_or(*event_seq, |cur| cur.max(*event_seq)))
+                    }
+                    _ => acc,
+                });
+        let latest_rev = super::latest_runtime_event_seq(&self.world)
+            .max(f.latest_retained_event_seq.unwrap_or(0));
+        let harvest_ack_seq = if self.chain_link_enabled() {
             player_id
                 .zip(agent_id)
                 .and_then(|(p, a)| self.published_owner_ack(p, a))
-                .unwrap_or(0)
         } else {
-            let mem_ack = player_id
-                .zip(agent_id)
-                .and_then(|(p, a)| {
-                    self.owner_acknowledged_event_seq
-                        .get(&(
-                            self.config.world_id.clone(),
-                            self.reorg_epoch,
-                            p.into(),
-                            a.into(),
-                        ))
-                        .copied()
-                })
-                .unwrap_or(0);
-            mem_ack.max(durable_ack).min(
-                super::latest_runtime_event_seq(&self.world)
-                    .max(f.latest_retained_event_seq.unwrap_or(0)),
-            )
+            let mem_ack = player_id.zip(agent_id).and_then(|(p, a)| {
+                self.owner_acknowledged_event_seq
+                    .get(&(
+                        self.config.world_id.clone(),
+                        self.reorg_epoch,
+                        p.into(),
+                        a.into(),
+                    ))
+                    .copied()
+            });
+            match (mem_ack, durable_ack) {
+                (None, None) => None,
+                (m, d) => {
+                    let best = m.unwrap_or(0).max(d.unwrap_or(0));
+                    Some(best.min(latest_rev))
+                }
+            }
         };
+        let ack_seq = harvest_ack_seq.unwrap_or(0);
         let dilemma_inbox = build_dilemma_inbox_view(&DilemmaInboxProjectionInputV1 {
             state: runtime_state,
             retained_domain_events: &f.retained_domain_events,
@@ -262,8 +272,6 @@ impl ViewerRuntimeLiveServer {
         } else {
             (Vec::new(), Vec::new(), Vec::new())
         };
-        let latest_rev = super::latest_runtime_event_seq(&self.world)
-            .max(f.latest_retained_event_seq.unwrap_or(0));
         let (preflight_intent_echo, preflight_intent_echo_presets) = if own {
             build_preflight_intent_echo_presets(
                 runtime_state,
@@ -281,6 +289,21 @@ impl ViewerRuntimeLiveServer {
         } else {
             (None, None)
         };
+        let (latest_outcome_dispatch, harvest_unpack_header) = if own {
+            build_outcome_dispatch_and_harvest(
+                agent_id.unwrap_or(""),
+                latest_rev,
+                harvest_ack_seq,
+                starter_cognitive_folding.owner_electricity,
+                &standing_policies,
+                &standing_policy_events,
+                &f.retained_domain_events,
+                &dilemma_inbox,
+                own,
+            )
+        } else {
+            (None, None)
+        };
         pg.flywheel = Some(Box::new(PlayerFlywheelReadProjectionV1 {
             standing_policies,
             standing_policy_events,
@@ -289,8 +312,116 @@ impl ViewerRuntimeLiveServer {
             starter_cognitive_folding,
             preflight_intent_echo,
             preflight_intent_echo_presets,
+            latest_outcome_dispatch,
+            harvest_unpack_header,
         }));
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_outcome_dispatch_and_harvest(
+    agent_id: &str,
+    evaluated_at_world_revision: u64,
+    last_acknowledged_seq: Option<u64>,
+    electricity_after: u64,
+    standing_policies: &[StandingPolicyV1],
+    standing_policy_events: &[SpEv],
+    retained_domain_events: &[(u64, DomainEvent)],
+    inbox: &DilemmaInboxView,
+    caller_is_authorized_owner: bool,
+) -> (Option<serde_json::Value>, Option<serde_json::Value>) {
+    let active_guardrails = standing_policies
+        .iter()
+        .find(|p| p.status.is_active())
+        .or_else(|| standing_policies.first())
+        .map(|p| p.guardrails)
+        .unwrap_or(DEFAULT_PREFLIGHT_GUARDRAILS);
+    let escalated = standing_policy_events
+        .iter()
+        .any(|ev| matches!(ev, SpEv::StandingPolicyEscalated { .. }));
+    let mut all_totals: BTreeMap<String, i64> = BTreeMap::new();
+    let mut all_refs = Vec::new();
+    let mut post_totals: BTreeMap<String, i64> = BTreeMap::new();
+    let mut post_refs = Vec::new();
+    let ack_floor = last_acknowledged_seq.unwrap_or(u64::MAX);
+    for (seq, event) in retained_domain_events {
+        if let DomainEvent::RecipeCompleted {
+            requester_agent_id,
+            job_id,
+            produce,
+            byproducts,
+            ..
+        } = event
+            && requester_agent_id == agent_id
+        {
+            let receipt_ref = format!("recipe_receipt:{job_id}");
+            all_refs.push(receipt_ref.clone());
+            if *seq > ack_floor {
+                post_refs.push(receipt_ref);
+            }
+            for s in produce
+                .iter()
+                .chain(byproducts.iter())
+                .filter(|s| s.amount > 0)
+            {
+                *all_totals.entry(s.kind.clone()).or_insert(0) += s.amount;
+                if *seq > ack_floor {
+                    *post_totals.entry(s.kind.clone()).or_insert(0) += s.amount;
+                }
+            }
+        }
+    }
+    let to_stacks = |m: BTreeMap<String, i64>| -> Vec<MaterialStack> {
+        m.into_iter()
+            .filter(|(_, a)| *a != 0)
+            .map(|(k, a)| MaterialStack::new(k, a))
+            .collect()
+    };
+    let make_dispatch = |stacks: Vec<MaterialStack>, refs: Vec<String>| {
+        let receipt_id = refs.last().map(String::as_str).unwrap_or("settled:window");
+        derive_outcome_dispatch(&OutcomeDispatchInputV1 {
+            receipt_id,
+            evaluated_at_world_revision,
+            net_outcome_stacks: &stacks,
+            electricity_net_delta: 0,
+            settled_receipt_refs: &refs,
+            risk_posture: RiskPosturePresetV1::Balanced,
+            active_guardrails,
+            subsurface_pocket_revealed: false,
+            crisis_window_weathered: false,
+            beacon_relief_fulfilled: false,
+            guardrail_halted_before_collapse: escalated,
+            output_container_full: false,
+            output_buffer_held: false,
+            durability_ppm_after: active_guardrails.min_durability_ppm,
+            durability_loss_ppm_actual: 0,
+            electricity_after,
+            electricity_transfer_or_build_threshold: None,
+            transit_loss_units_actual: 0,
+            output_container_used_units: None,
+            output_container_capacity_units: None,
+            unguarded_baseline: None,
+        })
+    };
+    let latest_dispatch =
+        (!all_refs.is_empty()).then(|| make_dispatch(to_stacks(all_totals), all_refs));
+    let dispatches_since_ack: Vec<OutcomeDispatchV1> =
+        if last_acknowledged_seq.is_some() && !post_refs.is_empty() {
+            vec![make_dispatch(to_stacks(post_totals), post_refs)]
+        } else {
+            Vec::new()
+        };
+    let harvest = derive_harvest_unpack_header(&HarvestUnpackHeaderInputV1 {
+        inbox,
+        caller_is_authorized_owner,
+        last_acknowledged_seq,
+        dispatches_since_ack: &dispatches_since_ack,
+        relief_beacon_ack_count: 0,
+    });
+    (
+        latest_dispatch.and_then(|d| serde_json::to_value(d).ok()),
+        harvest.and_then(|h| serde_json::to_value(h).ok()),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

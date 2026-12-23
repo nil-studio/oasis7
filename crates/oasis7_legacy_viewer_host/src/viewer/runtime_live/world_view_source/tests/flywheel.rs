@@ -130,8 +130,19 @@ fn delayed_owner_projection_survives_interleaved_frames_and_both_codecs() {
                 .pointer("/snapshot/player_gameplay/preflight_intent_echo")
                 .is_none()
         );
+        assert!(
+            public_wire
+                .pointer("/snapshot/player_gameplay/latest_outcome_dispatch")
+                .is_none()
+        );
+        assert!(
+            public_wire
+                .pointer("/snapshot/player_gameplay/harvest_unpack_header")
+                .is_none()
+        );
         assert_eq!(deferred.join().unwrap(), expected);
     });
+    assert!(pg.get("harvest_unpack_header").is_none());
     let decoded: ViewerResponse = serde_json::from_value(expected.clone()).unwrap();
     assert_eq!(wire(&decoded)["snapshot"]["player_gameplay"], *pg);
     let gameplay = snapshot.player_gameplay.unwrap();
@@ -139,6 +150,66 @@ fn delayed_owner_projection_survives_interleaved_frames_and_both_codecs() {
     let restored: crate::simulator::PlayerGameplaySnapshot = serde_cbor::from_slice(&cbor).unwrap();
     assert_eq!(restored.flywheel, gameplay.flywheel);
     assert_eq!(restored.primary_intent, gameplay.primary_intent);
+}
+
+#[test]
+fn post_ack_settled_recipe_populates_outcome_dispatch_and_harvest_header() {
+    let mut server = projection_server(false);
+    let mut owner = register(&mut server);
+    server.advance_owner_acknowledged_seq("owner", "a");
+    let snap = server.world.snapshot();
+    let mut journal = server.world.journal().clone();
+    journal.events.push(crate::runtime::WorldEvent {
+        id: snap.last_event_id.saturating_add(1),
+        time: server.world.state().time,
+        caused_by: None,
+        body: crate::runtime::WorldEventBody::Domain(
+            oasis7_runtime::DomainEvent::RecipeCompleted {
+                requester_agent_id: "a".into(),
+                factory_id: "factory.smelter.mk1".into(),
+                recipe_id: "refine_iron_ingot".into(),
+                job_id: 77,
+                produce: vec![oasis7_world_state::MaterialStack::new("iron_ingot", 3)],
+                byproducts: vec![],
+            },
+        ),
+    });
+    server.world = oasis7_runtime_host::world::from_snapshot(snap, journal).unwrap();
+    let pg = wire(&ViewerResponse::Snapshot {
+        snapshot: server.compat_snapshot_for_session(&mut owner),
+    })["snapshot"]["player_gameplay"]
+        .clone();
+    assert_eq!(pg["latest_outcome_dispatch"]["issues_ledger_reward"], false);
+    assert_eq!(
+        pg["latest_outcome_dispatch"]["net_outcome_stacks"][0]["kind"],
+        "iron_ingot"
+    );
+    assert_eq!(
+        pg["harvest_unpack_header"]["display_priority"],
+        "top_harvest_first"
+    );
+    assert_eq!(
+        pg["harvest_unpack_header"]["yielded_to_safety_reconciliation"],
+        false
+    );
+    assert_eq!(
+        pg["harvest_unpack_header"]["net_outcome_stacks"][0]["amount"],
+        3
+    );
+    let mut other = RuntimeLiveSession::new();
+    let pub_pg = wire(&ViewerResponse::Snapshot {
+        snapshot: server.compat_snapshot_for_session(&mut other),
+    });
+    assert!(
+        pub_pg
+            .pointer("/snapshot/player_gameplay/latest_outcome_dispatch")
+            .is_none()
+    );
+    assert!(
+        pub_pg
+            .pointer("/snapshot/player_gameplay/harvest_unpack_header")
+            .is_none()
+    );
 }
 
 #[test]
