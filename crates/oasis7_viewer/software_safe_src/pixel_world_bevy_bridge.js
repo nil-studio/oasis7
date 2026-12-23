@@ -2,10 +2,13 @@ import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import {
   drawCrystallineOreFragment,
   drawHotspotMicroCallout,
+  drawIndustrialFacilityModule,
   drawMineralAndFacilityTethers,
+  drawSubsurfaceGeodeHalo,
   drawTacticalCoordinateAxes,
   drawTacticalScaleRuler,
   hitTestTacticalCorridor,
+  landmarkStampPalette,
   resolveDeconflictedStampPosition,
 } from "./pixel_world_canvas_topology.js";
 import {
@@ -412,70 +415,25 @@ function drawModulesAndStamps(context, renderState, width, height, cameraState, 
     if (!pt) continue;
     const isSelected = renderState.selection?.kind === "module_visual" && renderState.selection?.id === mod.id;
     const isHovered = hoverSelection?.kind === "module_visual" && hoverSelection?.id === mod.id;
-    const isSmelter = mod.active_smelter_hearth === true
-      || mod.kind === "factory"
-      || String(mod.factory_kind || "").toLowerCase().includes("smelter");
-    const w = 22;
-    const h = 17;
-
-    // Thermal ember ground halo under active smelters/factories
-    if (isSmelter && typeof context.arc === "function" && typeof context.fill === "function") {
-      const emberRadius = 18 + 2.2 * Math.sin((animationMs / 300) + idx);
-      context.beginPath();
-      context.arc(pt.x, pt.y + 1, emberRadius, 0, Math.PI * 2);
-      context.fillStyle = "rgba(245, 158, 11, 0.16)";
-      context.fill();
-    }
-
-    // Foundation plate + industrial foundry chassis
-    context.fillStyle = "rgba(3, 8, 12, 0.72)";
-    context.fillRect(pt.x - w / 2 + 2, pt.y - h / 2 + 2, w, h);
-    context.fillStyle = "#292524";
-    context.fillRect(pt.x - w / 2, pt.y - h / 2, w, h);
-    // Chimney stack + rising pixel smoke puffs + molten hearth core
-    context.fillStyle = "#57534e";
-    context.fillRect(pt.x + 3, pt.y - h / 2 - 6, 5, 6);
-    if (isSmelter) {
-      for (let puff = 0; puff < 3; puff += 1) {
-        const cycle = (((animationMs / 1500) + 0.22 + puff * 0.33 + idx * 0.19) % 1);
-        const puffX = pt.x + 5.5 + (puff - 1) * 2.4 + cycle * 4.5;
-        const puffY = pt.y - h / 2 - 9 - cycle * 13;
-        const puffSize = 3.2 + cycle * 2.8;
-        context.fillStyle = puff === 0
-          ? `rgba(251, 191, 36, ${(0.36 * (1 - cycle * 0.65)).toFixed(2)})`
-          : `rgba(226, 232, 240, ${(0.34 * (1 - cycle * 0.7)).toFixed(2)})`;
-        context.fillRect(puffX - puffSize / 2, puffY - puffSize / 2, puffSize, puffSize);
-      }
-    }
-    context.fillStyle = "#f59e0b";
-    context.fillRect(pt.x - 6, pt.y - 2.5, 8, 5.5);
-    context.fillStyle = "#fef08a";
-    context.fillRect(pt.x - 4, pt.y - 1, 4, 2.5);
-    context.strokeStyle = isSelected ? "#fbbf24" : (isHovered ? "#38bdf8" : "#d97706");
-    context.lineWidth = isSelected || isHovered ? 2 : 1.5;
-    context.strokeRect(pt.x - w / 2, pt.y - h / 2, w, h);
-    if (isSelected || isHovered) {
-      drawCornerBrackets(context, pt.x, pt.y, 15, 4, isSelected ? "#fde68a" : "#7dd3fc", 1.8);
-    }
     const label = pixelWorldReadableModuleLabel(mod, mod.id, isZh);
-    drawPillLabel(context, label, pt.x, pt.y + 13, {
-      borderColor: "rgba(245, 158, 11, 0.5)",
-      textColor: "#fef3c7",
-    });
+    drawIndustrialFacilityModule(
+      context, mod, pt, idx, isSelected, isHovered, isZh, animationMs, label, drawPillLabel, drawCornerBrackets,
+    );
   }
 
   for (const stamp of deriveLandmarkStamps(renderState).slice(0, 16)) {
     const pt = toCanvasPoint(stamp.pos, bounds, width, height, cameraState);
     if (!pt || !stamp.outline_glyph) continue;
     const { bx, by } = resolveDeconflictedStampPosition(pt, renderState, width, height, cameraState);
-    context.fillStyle = "rgba(15, 23, 20, 0.92)";
+    const pal = landmarkStampPalette(stamp.outline_glyph);
+    context.fillStyle = pal.bg;
     context.fillRect(bx - 8, by - 8, 16, 16);
-    context.strokeStyle = "rgba(244, 193, 93, 0.72)";
-    context.lineWidth = 1.1;
+    context.strokeStyle = pal.border;
+    context.lineWidth = 1.2;
     context.strokeRect(bx - 8, by - 8, 16, 16);
     if (typeof context.fillText === "function") {
       context.font = "700 10px 'Noto Sans SC', system-ui, sans-serif";
-      context.fillStyle = "#fde68a";
+      context.fillStyle = pal.glyph;
       context.textAlign = "center";
       context.textBaseline = "middle";
       context.fillText(String(stamp.outline_glyph), bx, by + 0.5);
@@ -483,13 +441,14 @@ function drawModulesAndStamps(context, renderState, width, height, cameraState, 
   }
 }
 
-function drawHotspotBeacons(context, renderState, width, height, cameraState, animationMs, isZh) {
+function drawHotspotBeacons(context, renderState, width, height, cameraState, animationMs, isZh, hoverSelection) {
   const bounds = renderState.world_bounds;
   if (!bounds || typeof context.fill !== "function") return;
   for (const [idx, hs] of (renderState.visual_hotspots || []).slice(0, 12).entries()) {
     const pt = toCanvasPoint(hs.pos, bounds, width, height, cameraState);
     if (!pt) continue;
     const isBlocker = hs.kind === "blocker";
+    const isHovered = hoverSelection?.kind === "hotspot" && hoverSelection?.id === hs.id;
     if (typeof context.arc === "function") {
       const wave = (((animationMs / 1600) + 0.35 + idx * 0.4) % 1);
       const outerR = 11 + wave * 11;
@@ -501,18 +460,21 @@ function drawHotspotBeacons(context, renderState, width, height, cameraState, an
       context.lineWidth = 1.3;
       context.stroke();
     }
-    const r = 8.5;
+    const r = isHovered ? 10 : 8.5;
     context.beginPath();
     context.moveTo(pt.x, pt.y - r);
     context.lineTo(pt.x + r, pt.y);
     context.lineTo(pt.x, pt.y + r);
     context.lineTo(pt.x - r, pt.y);
     if (typeof context.closePath === "function") context.closePath();
-    context.fillStyle = isBlocker ? "rgba(239, 68, 68, 0.9)" : "rgba(245, 158, 11, 0.9)";
+    context.fillStyle = isBlocker ? "rgba(239, 68, 68, 0.94)" : "rgba(245, 158, 11, 0.94)";
     context.fill();
-    context.strokeStyle = isBlocker ? "#fecaca" : "#fef3c7";
-    context.lineWidth = 1.5;
+    context.strokeStyle = isHovered ? "#38bdf8" : (isBlocker ? "#fecaca" : "#fef3c7");
+    context.lineWidth = isHovered ? 2 : 1.5;
     context.stroke();
+    if (isHovered) {
+      drawCornerBrackets(context, pt.x, pt.y, 14, 4, "#7dd3fc", 1.8);
+    }
     if (typeof context.fillText === "function") {
       context.font = "800 10px system-ui, sans-serif";
       context.fillStyle = "#090d0b";
@@ -524,7 +486,7 @@ function drawHotspotBeacons(context, renderState, width, height, cameraState, an
   }
 }
 
-function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSelection = null) {
+function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSelection = null, pointerPoint = null) {
   const context = canvas.getContext("2d");
   if (!context) {
     throw new Error("2d canvas context unavailable");
@@ -538,7 +500,7 @@ function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSel
   context.fillRect(0, 0, width, height);
 
   drawGrid(context, width, height, cameraState);
-  drawTacticalCoordinateAxes(context, renderState, width, height, cameraState);
+  drawTacticalCoordinateAxes(context, renderState, width, height, cameraState, pointerPoint, hoverSelection);
   drawMicroDepotHalos(context, renderState, width, height, cameraState, animationMs, isZh);
   drawMineralAndFacilityTethers(context, renderState, width, height, cameraState, hoverSelection, animationMs, drawPillLabel);
   drawTerrainFragments(context, renderState, width, height, cameraState, hoverSelection, isZh);
@@ -555,6 +517,7 @@ function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSel
     const pulse = 1 + (0.05 * Math.sin((animationMs / 380) + location.id.length));
     const size = (isPrimary ? 20 : 17) * pulse;
     const padSize = size + 10;
+    drawSubsurfaceGeodeHalo(context, location, point, animationMs);
     // Stepped industrial foundation apron
     context.fillStyle = "rgba(11, 29, 34, 0.58)";
     context.fillRect(point.x - padSize / 2, point.y - padSize / 2, padSize, padSize);
@@ -588,7 +551,7 @@ function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSel
     });
   }
 
-  drawHotspotBeacons(context, renderState, width, height, cameraState, animationMs, isZh);
+  drawHotspotBeacons(context, renderState, width, height, cameraState, animationMs, isZh, hoverSelection);
 
   for (const [index, agent] of (renderState.agents || []).entries()) {
     const point = toCanvasPoint(agent.pos, renderState.world_bounds, width, height, cameraState)
@@ -627,7 +590,7 @@ function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSel
     });
   }
 
-  drawTacticalScaleRuler(context, renderState, width, height, cameraState, isZh);
+  drawTacticalScaleRuler(context, renderState, width, height, cameraState, isZh, pointerPoint, hoverSelection);
 }
 
 export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
@@ -643,6 +606,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
   let boundDblClick = null;
   let lastHoverId = null;
   let currentHoverSelection = null;
+  let currentPointerPoint = null;
   let dragState = null;
   let suppressNextClick = false;
   let animationFrameId = null;
@@ -762,6 +726,19 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       });
     }
 
+    for (const hs of (renderState.visual_hotspots || []).slice(0, 12)) {
+      const point = toCanvasPoint(hs.pos, renderState.world_bounds, width, height, cameraState);
+      if (!point) continue;
+      nextRegions.push({
+        kind: "hotspot",
+        id: hs.id,
+        left: point.x - 13,
+        top: point.y - 13,
+        right: point.x + 13,
+        bottom: point.y + 13,
+      });
+    }
+
     for (const location of renderState.locations || []) {
       const point = toCanvasPoint(location.pos, renderState.world_bounds, width, height, cameraState);
       if (!point) continue;
@@ -808,7 +785,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
   function renderCurrentFrame(animationMs = lastAnimationMs) {
     if (!mountedCanvas || !lastRenderState) return;
     lastAnimationMs = animationMs;
-    drawBridgeFrame(mountedCanvas, lastRenderState, cameraState, animationMs, currentHoverSelection);
+    drawBridgeFrame(mountedCanvas, lastRenderState, cameraState, animationMs, currentHoverSelection, currentPointerPoint);
     rebuildHitRegions(mountedCanvas, lastRenderState);
   }
 
@@ -923,7 +900,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
   }
 
   function resolveSelectableTarget(hit) {
-    if (!hit) return null;
+    if (!hit || hit.kind === "hotspot") return null;
     if (hit.kind === "fragment" || hit.kind === "route") {
       const locId = hit.selectLocationId;
       if (locId && (lastRenderState?.locations || []).some((l) => l.id === locId)) {
@@ -959,6 +936,7 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     boundDblClick = null;
     lastHoverId = null;
     currentHoverSelection = null;
+    currentPointerPoint = null;
   }
 
   function attachCanvasEvents(canvas) {
@@ -991,18 +969,29 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
         return;
       }
       if (event.type === "pointerleave") {
+        const hadPointer = currentPointerPoint !== null;
+        currentPointerPoint = null;
         if (lastHoverId !== null) {
           lastHoverId = null;
           currentHoverSelection = null;
           renderCurrentFrame();
           emit({ type: "hover_entity", selection: null });
+        } else if (hadPointer) {
+          renderCurrentFrame();
         }
         canvas.style.cursor = "default";
         return;
       }
-      const hit = hitTest(eventPoint(canvas, event));
+      const pt = eventPoint(canvas, event);
+      const prevPt = currentPointerPoint;
+      const pointerShifted = !prevPt || (pt && Math.hypot(pt.x - prevPt.x, pt.y - prevPt.y) >= 3);
+      currentPointerPoint = pt;
+      const hit = hitTest(pt);
       const hoverKey = hit ? `${hit.kind}/${hit.id}` : null;
-      if (hoverKey === lastHoverId) return;
+      if (hoverKey === lastHoverId) {
+        if (pointerShifted) renderCurrentFrame();
+        return;
+      }
       lastHoverId = hoverKey;
       currentHoverSelection = hit;
       canvas.style.cursor = hit ? "pointer" : "grab";

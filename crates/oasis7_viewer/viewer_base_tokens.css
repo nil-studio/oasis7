@@ -240,6 +240,8 @@ body.pixel-world-focus-active::before,
 body.pixel-world-focus-active .mobile-rail,
 body.pixel-world-focus-active .panel--targets,
 body.pixel-world-focus-active .panel--details,
+body.pixel-world-focus-active #viewer-targets-panel,
+body.pixel-world-focus-active #viewer-details-panel,
 body.pixel-world-focus-active .stage-hero,
 body.pixel-world-focus-active .pixel-world-host ~ * {
   display: none;
@@ -612,4 +614,26 @@ input[type="email"], input[type="number"], input[type="search"], input[type="tex
   #viewer-details-panel [data-command-target-kind="location"] .agent-context-lite__heading {
     font-size: 12px; color: var(--muted);
   }
+}
+
+#viewer-targets-panel .targets-category-tab--alerts,
+.targets-category-tab--alerts {
+  flex: 0 0 auto;
+  border-color: rgba(251, 146, 60, 0.52);
+  background: rgba(54, 24, 12, 0.68);
+  color: #fed7aa;
+}
+.targets-category-tab--alerts:hover {
+  border-color: rgba(251, 191, 36, 0.85);
+  background: rgba(74, 32, 14, 0.84);
+}
+.targets-category-tab--alerts.targets-category-tab--active {
+  border-color: rgba(251, 191, 36, 0.95);
+  background: rgba(120, 53, 15, 0.88);
+  color: #fffbeb;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.28);
+}
+#viewer-focus-command-drawer .command-location-tactical-card,
+#viewer-focus-command-drawer .command-agent-tactical-card {
+  margin-block: 2px;
 }
