@@ -3,11 +3,11 @@
 
 use std::convert::Infallible;
 
+use oasis7_agent_api::MaterialDefaultPriority;
 use oasis7_agent_api::world_action::{
     ColocatedHandoffProvenanceDisplay, ColocatedHandoffScopeV1, ColocatedTransferReceiptViewV1,
     HandoffMode, decode_colocated_handoff_provenance_tag, encode_colocated_handoff_provenance_tag,
 };
-use oasis7_wasm_abi::MaterialDefaultPriority;
 
 use super::industry_transition::PreparedMaterialTransfer;
 use super::*;

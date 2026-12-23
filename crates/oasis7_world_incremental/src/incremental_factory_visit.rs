@@ -3,7 +3,7 @@ use super::*;
 use FactoryCollectionV1 as List;
 use FactoryColumnV1 as Col;
 use MemberPayloadRefV1 as P;
-use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
+use oasis7_agent_api::{FactoryModuleSpec, MaterialStack};
 use oasis7_world_state::state::{
     FactoryBuildJobState, FactoryBuildPowerObligationV1, FactoryConstructionPowerMode,
     FactoryProductionSnapshot, FactoryProductionState, FactoryProductionStatus, FactoryState,

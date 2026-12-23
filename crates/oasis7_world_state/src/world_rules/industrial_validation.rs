@@ -80,7 +80,7 @@ pub trait IndustrialEligibilityMeter: IndustrialOrderMeter {
         factory_id: &str,
         builder_agent_id: &str,
         owner: &str,
-        actual: &oasis7_wasm_abi::FactoryModuleSpec,
+        actual: &oasis7_agent_api::FactoryModuleSpec,
     ) -> Result<bool, Self::Error>;
 
     fn factory_durability_is_positive(
@@ -150,7 +150,7 @@ impl IndustrialEligibilityMeter for HotIndustrialEligibilityMeter {
         factory_id: &str,
         builder_agent_id: &str,
         owner: &str,
-        actual: &oasis7_wasm_abi::FactoryModuleSpec,
+        actual: &oasis7_agent_api::FactoryModuleSpec,
     ) -> Result<bool, Self::Error> {
         let Some(canonical) = crate::builtin_factory_spec("factory.assembler.mk1", factory_id)
         else {

@@ -4,10 +4,11 @@ use crate::{
     FactoryConstructionPowerProfileV1, FactoryProfileV1, FactorySiteAuthorityV1, LocationAnchorV1,
     World,
 };
+use oasis7_agent_api::MaterialStack;
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_proto::memory_budget::MemoryBudget;
-use oasis7_wasm_abi::{CanonicalCborWorkV1, MaterialStack};
+use oasis7_wasm_abi::CanonicalCborWorkV1;
 use std::cell::Cell;
 
 const BUILDER: &str = "builder";

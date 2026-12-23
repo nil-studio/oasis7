@@ -1,6 +1,6 @@
 use super::*;
 use oasis7_agent_api::world_action::MaterialLedgerId;
-use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
+use oasis7_agent_api::{FactoryModuleSpec, MaterialStack};
 
 fn quote(world_binding: Option<&str>) -> AgentManufacturingQuoteV1 {
     AgentManufacturingQuoteV1 {

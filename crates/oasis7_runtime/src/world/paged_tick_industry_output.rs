@@ -3,6 +3,7 @@
 //! until the integrated publisher can move them without allocating.
 use super::{PagedActionError, TickFrame};
 use crate::{ActionId, WorldState};
+use oasis7_agent_api::FactoryModuleSpec;
 use oasis7_agent_api::world_action::MaterialLedgerId;
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
@@ -11,7 +12,6 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::{
     MemoryClass, MemoryReservation, ReservedValue, requested_btree_bytes,
 };
-use oasis7_wasm_abi::FactoryModuleSpec;
 use oasis7_world_state::{
     control_page_cbor::ControlPageContext,
     state::{FactoryBuildJobState, TickMaterialCellEdit},

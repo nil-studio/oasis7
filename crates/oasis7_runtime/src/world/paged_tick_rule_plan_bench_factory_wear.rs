@@ -37,10 +37,10 @@ use crate::{
     },
 };
 use ed25519_dalek::{Signer, SigningKey};
-use oasis7_agent_api::world_action::GeoPos;
+use oasis7_agent_api::{FactoryModuleSpec, world_action::GeoPos};
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{
-    FactoryModuleSpec, ModuleRegistry, encode_canonical_cbor,
+    ModuleRegistry, encode_canonical_cbor,
     rule_plan::{
         EXECUTION_VERSION_RULE_PLAN_V1, MANIFEST_FIELD_RULE_PLAN_V1, RuleBatchLimitsV1,
         RuleDescriptorRefV1, RuleHashV1, RuleInputRefV1, RulePlanLimitsV1, encode_rule_plan_v1,

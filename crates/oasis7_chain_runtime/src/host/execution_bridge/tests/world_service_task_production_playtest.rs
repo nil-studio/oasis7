@@ -227,7 +227,7 @@ fn initial_state() -> WorldState {
             factory_id: "production-factory".into(),
             site_id: "production-site".into(),
             builder_agent_id: "agent-a".into(),
-            spec: oasis7_wasm_abi::FactoryModuleSpec {
+            spec: oasis7_agent_api::FactoryModuleSpec {
                 factory_id: "production-factory".into(),
                 display_name: "Receiving depot".into(),
                 tier: 1,

@@ -10,9 +10,9 @@ use crate::world::paged_actions::tests::no_stop;
 use crate::world::paged_actions::tests::{Pages, limits, pages, parent, quota, work};
 use crate::{RejectReason, WorldEventBody};
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
+use oasis7_agent_api::{FactoryModuleSpec, FactoryProfileV1, MaterialStack};
 use oasis7_formal_protocol::incremental_execution::{ExecutionTransaction, RootSetV1};
 use oasis7_proto::memory_budget::MemoryBudget;
-use oasis7_wasm_abi::{FactoryModuleSpec, FactoryProfileV1, MaterialStack};
 use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{
     agent_state::AgentState,

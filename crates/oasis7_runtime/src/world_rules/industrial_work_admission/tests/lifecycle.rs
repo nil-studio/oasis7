@@ -92,7 +92,7 @@ fn start_root_consumes_escrow_atomically_without_aggregate_credit_or_duplicate()
     let mut locked = state.clone();
     locked.product_profiles.insert(
         "iron_ingot".into(),
-        oasis7_wasm_abi::ProductProfileV1 {
+        oasis7_agent_api::ProductProfileV1 {
             product_id: "iron_ingot".into(),
             role_tag: "material".into(),
             maintenance_sink: vec![],

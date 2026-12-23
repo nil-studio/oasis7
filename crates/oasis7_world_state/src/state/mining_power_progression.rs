@@ -13,7 +13,7 @@ use oasis7_agent_api::world_quote::{
     progression_factory_construction_electricity_cost, progression_factory_spec,
 };
 use oasis7_agent_api::world_resource::checked_resource_add_v1;
-use oasis7_wasm_abi::{MaterialDefaultPriority, MaterialTransportLossClass};
+use oasis7_agent_api::{MaterialDefaultPriority, MaterialTransportLossClass};
 
 /// Canonical `FactoryDurabilityChanged.reason` identifying the single periodic
 /// M4 power generation settlement boundary.

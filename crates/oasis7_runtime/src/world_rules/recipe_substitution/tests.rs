@@ -1,7 +1,7 @@
 use super::*;
 fn fixture() -> (WorldState, SubstitutionPreviewRequestV1) {
     let (mut state, _) = crate::world_rules::industrial_work_admission::tests::fixture();
-    let profile = oasis7_wasm_abi::RecipeProfileV1 {
+    let profile = oasis7_agent_api::RecipeProfileV1 {
         recipe_id: "recipe".into(),
         substitution_rules: vec![],
         bottleneck_tags: vec![],
@@ -21,7 +21,7 @@ fn fixture() -> (WorldState, SubstitutionPreviewRequestV1) {
     .unwrap();
     let slot = IndustrialInputSlotV1 {
         material: "iron".into(),
-        material_profile: oasis7_wasm_abi::SubstitutionProfileRefV1 {
+        material_profile: oasis7_agent_api::SubstitutionProfileRefV1 {
             id: "iron".into(),
             version: "1".into(),
             digest: crate::util::sha256_hex(b"iron"),

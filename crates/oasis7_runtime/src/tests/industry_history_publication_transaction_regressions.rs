@@ -1,6 +1,6 @@
 use super::pos;
 use crate::*;
-use oasis7_wasm_abi::MaterialStack;
+use oasis7_agent_api::MaterialStack;
 
 fn register(world: &mut World, id: &str) {
     world.submit_action(Action::RegisterAgent {

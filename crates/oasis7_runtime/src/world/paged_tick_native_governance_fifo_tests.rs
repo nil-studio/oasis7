@@ -1,6 +1,6 @@
 use super::*;
 use crate::{AgentCell, agent_state::AgentState};
-use oasis7_wasm_abi::{MaterialStack, ProductValidationDecision};
+use oasis7_agent_api::{MaterialStack, ProductValidationDecision};
 use oasis7_world_state::gameplay_state::{CrisisState, CrisisStatus};
 
 const ACTOR: &str = "operator";

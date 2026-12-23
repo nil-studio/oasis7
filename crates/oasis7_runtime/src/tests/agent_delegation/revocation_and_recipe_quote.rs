@@ -258,11 +258,11 @@ fn builtin_recipe_quote_is_read_only_and_matches_native_production() {
     let preview = quote.preview.unwrap();
     assert_eq!(
         preview.produce,
-        vec![oasis7_wasm_abi::MaterialStack::new("iron_ingot", 3)]
+        vec![oasis7_agent_api::MaterialStack::new("iron_ingot", 3)]
     );
     assert_eq!(
         preview.byproducts,
-        vec![oasis7_wasm_abi::MaterialStack::new("slag", 1)]
+        vec![oasis7_agent_api::MaterialStack::new("slag", 1)]
     );
     let prepared = prepare(
         &mut world,
@@ -321,10 +321,10 @@ fn trusted_custom_recipe_plan_keeps_legacy_execution_and_receipt_recovery() {
         requester_agent_id: AGENT_ID.into(),
         factory_id: "factory".into(),
         recipe_id: "trusted.custom".into(),
-        plan: oasis7_wasm_abi::RecipeExecutionPlan::accepted(
+        plan: oasis7_agent_api::RecipeExecutionPlan::accepted(
             1,
             vec![],
-            vec![oasis7_wasm_abi::MaterialStack::new("custom_product", 1)],
+            vec![oasis7_agent_api::MaterialStack::new("custom_product", 1)],
             vec![],
             2,
             1,

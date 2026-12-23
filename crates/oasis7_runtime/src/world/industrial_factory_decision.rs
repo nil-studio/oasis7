@@ -6,7 +6,8 @@
 //! decode + rejection + spec-override rule.
 use super::economy::{FACTORY_BUILD_DECISION_EMIT_KIND, decode_emit};
 use crate::RejectReason;
-use oasis7_wasm_abi::{FactoryBuildDecision, FactoryModuleSpec, ModuleOutput};
+use oasis7_agent_api::{FactoryBuildDecision, FactoryModuleSpec};
+use oasis7_wasm_abi::ModuleOutput;
 
 /// Outcome of interpreting a decoded `FactoryBuildDecision` against a base spec.
 #[derive(Debug, Clone, PartialEq)]

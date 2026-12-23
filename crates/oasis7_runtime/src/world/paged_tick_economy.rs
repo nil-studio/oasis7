@@ -16,13 +16,14 @@ use crate::world::{
     paged_actions::PagedActionError,
 };
 use crate::{Action, MaterialLedgerId, RejectReason};
+use oasis7_agent_api::RecipeExecutionRequest;
+use oasis7_agent_api::{FactoryBuildRequest, MaterialStack};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
-use oasis7_wasm_abi::{FactoryBuildRequest, MaterialStack};
-use oasis7_wasm_abi::{ModuleOutput, RecipeExecutionRequest};
+use oasis7_wasm_abi::ModuleOutput;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid("industrial module preflight")

@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::{Signer, SigningKey};
+use oasis7_agent_api::FactoryModuleSpec;
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{
-    FactoryModuleSpec, ModuleArtifactIdentity, ModuleEmit, ModuleKind, ModuleLimits,
-    ModuleManifest, ModuleOutput, ModuleRecord, ModuleRegistry, ModuleRole, ModuleSubscription,
-    encode_canonical_cbor,
+    ModuleArtifactIdentity, ModuleEmit, ModuleKind, ModuleLimits, ModuleManifest, ModuleOutput,
+    ModuleRecord, ModuleRegistry, ModuleRole, ModuleSubscription, encode_canonical_cbor,
     rule_plan::{
         EXECUTION_VERSION_RULE_PLAN_V1, MANIFEST_FIELD_RULE_PLAN_V1, RuleHashV1, RulePlanLimitsV1,
         RuleWireBoundsV1,

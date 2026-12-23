@@ -2,7 +2,7 @@
 //! In particular, depreciation alone never copies a retained spec or history.
 use super::super::factories::FactoryRows;
 use super::*;
-use oasis7_wasm_abi::MaterialStack;
+use oasis7_agent_api::MaterialStack;
 use oasis7_world_state::state::{
     FactoryBuildPowerObligationV1 as Power, FactoryRecycleReceiptV1 as Recycled, FactoryState,
     TickFactoryFields,

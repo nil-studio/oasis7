@@ -20,8 +20,8 @@ use crate::{
         economy::ProductValidationModuleCallRequest,
     },
 };
+use oasis7_agent_api::ProductValidationDecision;
 use oasis7_proto::memory_budget::MemoryClass;
-use oasis7_wasm_abi::ProductValidationDecision;
 
 type Route<T> = std::result::Result<T, EventRouteFailure>;
 

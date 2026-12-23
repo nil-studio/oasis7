@@ -253,7 +253,7 @@ impl<C: FnMut() -> bool> IndustrialEligibilityMeter for PaidIndustrialMeter<'_, 
         factory_id: &str,
         builder_agent_id: &str,
         owner: &str,
-        actual: &oasis7_wasm_abi::FactoryModuleSpec,
+        actual: &oasis7_agent_api::FactoryModuleSpec,
     ) -> Result<bool, Self::Error> {
         let kind = "factory.assembler.mk1";
         let source_bytes = kind

@@ -27,7 +27,7 @@ fn committed_recipe_origin_pending_snapshot_roundtrip_and_legacy_bytes() {
         requester_agent_id: "builder-a".into(),
         factory_id: "factory.test".into(),
         recipe_id: "recipe.test".into(),
-        plan: oasis7_wasm_abi::RecipeExecutionPlan::accepted(1, vec![], vec![], vec![], 0, 1),
+        plan: oasis7_agent_api::RecipeExecutionPlan::accepted(1, vec![], vec![], vec![], 0, 1),
         logistics_route_ids: vec![],
         logistics_path_ids: vec![],
     };

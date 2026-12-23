@@ -3,9 +3,9 @@ use crate::world::paged_actions::tests::{Pages, bootstrap, limits, pages, parent
 use crate::world::{World, capability_authorization_command_stage::IndexedCommandControl};
 use crate::{RejectReason, WorldEventBody, agent_cell::AgentCell};
 use oasis7_agent_api::world_action::GeoPos;
+use oasis7_agent_api::{MaterialStack, ProductValidationDecision};
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
 use oasis7_proto::memory_budget::MemoryClass;
-use oasis7_wasm_abi::{MaterialStack, ProductValidationDecision};
 use oasis7_world_state::{
     agent_state::AgentState,
     state::{TickStateOverlay, WorldStateProjection},

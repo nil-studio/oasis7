@@ -7,10 +7,12 @@ use crate::{
     RejectReason, World, WorldEventBody, util,
 };
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_wasm_abi::{
-    FactoryBuildDecision, FactoryBuildRequest, FactoryModuleSpec, MaterialStack, ModuleCallFailure,
-    ModuleCallInput, ModuleCallRequest, ModuleEmit, ModuleOutput, ModuleSandbox,
+use oasis7_agent_api::{
+    FactoryBuildDecision, FactoryBuildRequest, FactoryModuleSpec, MaterialStack,
     RecipeExecutionPlan, RecipeExecutionRequest,
+};
+use oasis7_wasm_abi::{
+    ModuleCallFailure, ModuleCallInput, ModuleCallRequest, ModuleEmit, ModuleOutput, ModuleSandbox,
 };
 use std::collections::VecDeque;
 

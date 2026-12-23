@@ -8,7 +8,8 @@
 //! `Action::ScheduleRecipe` projection rule.
 use super::economy::{EconomyActionResolution, RECIPE_EXECUTION_PLAN_EMIT_KIND, decode_emit};
 use crate::{Action, RejectReason};
-use oasis7_wasm_abi::{ModuleOutput, RecipeExecutionPlan};
+use oasis7_agent_api::RecipeExecutionPlan;
+use oasis7_wasm_abi::ModuleOutput;
 
 /// Validate that the recipe module output carries no side-effect intents and
 /// decode its single `RecipeExecutionPlan` emit.

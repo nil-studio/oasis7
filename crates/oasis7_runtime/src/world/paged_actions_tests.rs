@@ -161,7 +161,7 @@ fn recipe() -> (Action, CommittedRecipeOrigin) {
         requester_agent_id: "agent".into(),
         factory_id: "factory".into(),
         recipe_id: "recipe".into(),
-        plan: oasis7_wasm_abi::RecipeExecutionPlan::rejected("queued original"),
+        plan: oasis7_agent_api::RecipeExecutionPlan::rejected("queued original"),
         logistics_route_ids: Vec::new(),
         logistics_path_ids: Vec::new(),
     };

@@ -3,7 +3,7 @@ use crate::{
     Action, GovernanceProposalStatus, MaterialDefaultPriority, MaterialLedgerId, MaterialProfileV1,
     MaterialTransportLossClass, World,
 };
-use oasis7_wasm_abi::MaterialStack;
+use oasis7_agent_api::MaterialStack;
 
 #[test]
 fn market_quote_decision_preview_is_conditional_and_read_only() {

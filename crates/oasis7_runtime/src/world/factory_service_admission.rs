@@ -3,8 +3,8 @@ use super::{World, paged_actions::PagedActionError};
 use crate::{
     Action, ActionId, DomainEvent, FactoryProductionStatus, MaterialLedgerId, RejectReason,
 };
+use oasis7_agent_api::MaterialStack;
 use oasis7_proto::memory_budget::MemoryReservation;
-use oasis7_wasm_abi::MaterialStack;
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickTextList,
 };

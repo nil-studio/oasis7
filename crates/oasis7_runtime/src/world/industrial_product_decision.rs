@@ -7,7 +7,8 @@
 //! and decision-to-resolution projection.
 use super::economy::{EconomyActionResolution, PRODUCT_VALIDATION_EMIT_KIND, decode_emit};
 use crate::{Action, RejectReason};
-use oasis7_wasm_abi::{MaterialStack, ModuleOutput, ProductValidationDecision};
+use oasis7_agent_api::{MaterialStack, ProductValidationDecision};
+use oasis7_wasm_abi::ModuleOutput;
 
 /// Validate that the product module output carries no side-effect intents and
 /// decode its single `ProductValidationDecision` emit.

@@ -2,7 +2,7 @@ use oasis7_agent_api::spatial_beacon::FragmentMaterialKind;
 use oasis7_agent_api::world_action::{
     CapabilityHostTarget, CapabilityItemKind, GeoPos, OutputContainerSpec,
 };
-use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
+use oasis7_agent_api::{FactoryModuleSpec, MaterialStack};
 
 use super::*;
 use crate::agent_cell::AgentCell;

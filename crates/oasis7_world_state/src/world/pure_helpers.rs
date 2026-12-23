@@ -18,7 +18,7 @@ pub fn material_transit_loss_bps_for_state(state: &crate::WorldState, kind: &str
     material_transit_loss_bps_for_profile(state.material_profiles.get(kind))
 }
 pub fn material_transit_loss_bps_for_profile(
-    profile: Option<&oasis7_wasm_abi::MaterialProfileV1>,
+    profile: Option<&oasis7_agent_api::MaterialProfileV1>,
 ) -> i64 {
     let base = MATERIAL_TRANSFER_LOSS_PER_KM_BPS.max(0);
     let factor = profile

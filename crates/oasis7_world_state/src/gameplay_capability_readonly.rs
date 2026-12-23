@@ -191,9 +191,9 @@ pub fn settled_outcome_readonly_v1<S: GameplayCapabilityReadonlyFactsV1>(
                 if !found{return Ok(None);}
                 s.before_owned(size_of::<FirstSettlementEvidence>()+size_of::<StarterIndustrialSettlementSummaryV1>())?;
                 let requester_agent_id=own(s,&settlement.requester_agent_id)?;
-                let clone_stacks=|stacks:&Vec<oasis7_wasm_abi::MaterialStack>|->Result<Vec<oasis7_wasm_abi::MaterialStack>,S::Error>{
-                    s.before_owned(stacks.len()*size_of::<oasis7_wasm_abi::MaterialStack>())?;
-                    let mut result=Vec::with_capacity(stacks.len());for stack in stacks{s.work(1,stack.kind.len())?;result.push(oasis7_wasm_abi::MaterialStack{kind:own(s,&stack.kind)?,amount:stack.amount});}Ok(result)
+                let clone_stacks=|stacks:&Vec<oasis7_agent_api::MaterialStack>|->Result<Vec<oasis7_agent_api::MaterialStack>,S::Error>{
+                    s.before_owned(stacks.len()*size_of::<oasis7_agent_api::MaterialStack>())?;
+                    let mut result=Vec::with_capacity(stacks.len());for stack in stacks{s.work(1,stack.kind.len())?;result.push(oasis7_agent_api::MaterialStack{kind:own(s,&stack.kind)?,amount:stack.amount});}Ok(result)
                 };
                 let consume=clone_stacks(&settlement.consume)?;let produce=clone_stacks(&settlement.produce)?;
                 let cloned=StarterIndustrialSettlementSummaryV1{requester_agent_id,accepted_batches:settlement.accepted_batches,consume,power_required:settlement.power_required,produce};

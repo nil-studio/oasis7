@@ -1,7 +1,7 @@
 use super::super::*;
 use super::pos;
 use crate::agent_state::AgentState;
-use oasis7_wasm_abi::FactoryModuleSpec;
+use oasis7_agent_api::FactoryModuleSpec;
 
 const AGENT_ID: &str = "agent-activity";
 const FACTORY_ID: &str = "factory-activity";

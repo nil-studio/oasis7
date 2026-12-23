@@ -1,4 +1,4 @@
-use oasis7_wasm_abi::MaterialStack;
+use oasis7_agent_api::MaterialStack;
 
 use super::*;
 use crate::events::{DomainEvent, MaterialTransitPriority};

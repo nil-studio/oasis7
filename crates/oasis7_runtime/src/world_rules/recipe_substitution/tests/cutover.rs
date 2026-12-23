@@ -1,6 +1,6 @@
 use super::*;
 use crate::world_rules::industrial_work_admission::{self as admission, tests as producer};
-use oasis7_wasm_abi::*;
+use oasis7_agent_api::{RecipeProfileV1, SubstitutionImpactV1, SubstitutionProfileRefV1};
 fn reference(id: &str) -> SubstitutionProfileRefV1 {
     SubstitutionProfileRefV1 {
         id: id.into(),

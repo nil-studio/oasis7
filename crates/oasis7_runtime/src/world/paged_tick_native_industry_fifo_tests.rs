@@ -1,5 +1,5 @@
 use super::*;
-use oasis7_wasm_abi::{MaterialProfileV1, ProductProfileV1, RecipeProfileV1};
+use oasis7_agent_api::{MaterialProfileV1, ProductProfileV1, RecipeProfileV1};
 
 pub(super) fn compare(
     source: World,

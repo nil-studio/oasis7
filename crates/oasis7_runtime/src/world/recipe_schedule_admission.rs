@@ -27,7 +27,7 @@ use oasis7_agent_api::world_quote::{
     factory_durability_exhausted_note, progression_mining_recipe_batch_preset_counts,
     progression_mining_recipe_throughput_quantum_k,
 };
-use oasis7_wasm_abi::{FactoryProfileV1, RecipeExecutionPlan};
+use oasis7_agent_api::{FactoryProfileV1, RecipeExecutionPlan};
 use oasis7_world_state::state::{
     LogisticsPathAuthorityV1, RecipePathError, RecipePathSource,
     industry_transition::batch_durability::resolve_borrowed_recipe_pacing_params,

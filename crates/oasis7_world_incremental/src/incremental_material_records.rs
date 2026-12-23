@@ -3,10 +3,10 @@
 use crate::incremental_world_field_key::{WorldFieldKeyV1, WorldFieldRecordKindV1};
 use crate::{incremental_field_member::*, incremental_projection::WORLD_STATE_FIELDS};
 use oasis7_agent_api::world_action::MaterialTransitPriority;
+use oasis7_agent_api::{MaterialDefaultPriority, MaterialProfileV1, MaterialTransportLossClass};
 use oasis7_formal_protocol::{
     incremental_state::StateNamespaceV1, incremental_value::ValueTreeError,
 };
-use oasis7_wasm_abi::{MaterialDefaultPriority, MaterialProfileV1, MaterialTransportLossClass};
 use oasis7_world_state::MaterialTransferReceiptV1;
 #[path = "incremental_material_records_schema.rs"]
 mod schema;

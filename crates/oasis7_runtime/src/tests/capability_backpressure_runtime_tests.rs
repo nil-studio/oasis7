@@ -6,7 +6,7 @@ use oasis7_agent_api::world_action::{
     commissioned_capability_sink_ledger, encode_capability_backpressure_body_action,
     site_subgrade_sink_ledger, site_waste_sink_ledger,
 };
-use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
+use oasis7_agent_api::{FactoryModuleSpec, MaterialStack};
 
 use super::pos;
 use crate::gameplay_state::StarterOcClaimState;

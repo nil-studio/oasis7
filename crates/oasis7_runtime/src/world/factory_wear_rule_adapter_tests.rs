@@ -2,12 +2,15 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
+use oasis7_agent_api::{
+    FactoryModuleSpec,
+    world_action::{GeoPos, ResourceKind},
+};
 use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
-    CanonicalCborWorkV1, FactoryModuleSpec, ModuleArtifactIdentity, ModuleCallFailure,
-    ModuleCallInput, ModuleCallRequest, ModuleEmit, ModuleKind, ModuleLimits, ModuleManifest,
-    ModuleOutput, ModuleRole, ModuleSandbox, ModuleSubscription, ModuleSubscriptionStage,
+    CanonicalCborWorkV1, ModuleArtifactIdentity, ModuleCallFailure, ModuleCallInput,
+    ModuleCallRequest, ModuleEmit, ModuleKind, ModuleLimits, ModuleManifest, ModuleOutput,
+    ModuleRole, ModuleSandbox, ModuleSubscription, ModuleSubscriptionStage,
     rule_plan::{
         RuleBatchLimitsV1, RuleDescriptorRefV1, RuleGroupV1, RuleInputRefV1, RulePlanLimitsV1,
         RuleSinkV1, RuleWireBoundsV1, decode_rule_batch_input_v1, encode_rule_plan_v1,

@@ -9,11 +9,11 @@ use crate::{
     FactoryConstructionPowerProfileV1, FactoryDurabilityTier, FactoryProfileV1, MaterialLedgerId,
     RejectReason, Snapshot, World, WorldEventBody, builtin_factory_spec, builtin_recipe_plan,
 };
+use oasis7_agent_api::RecipeProfileV1;
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_quote::{
     BATCH_LADDER_ACTIVE_TAG, is_factory_durability_exhausted_rejection,
 };
-use oasis7_wasm_abi::RecipeProfileV1;
 
 const STARTER_AGENT: &str = "starter-agent-0";
 const SMELTER_ID: &str = "factory.smelter.mk1";

@@ -6,6 +6,7 @@ use crate::world::paged_actions::tests::{
     Pages, bootstrap_with_roots, limits, pages, parent, quota, work,
 };
 use crate::{CausedBy, DomainEvent, World, WorldEventBody};
+use oasis7_agent_api::FactoryProfileV1;
 use oasis7_agent_api::world_action::{GeoPos, MaterialLedgerId, ResourceKind};
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionError, ExecutionTransaction, RootSetV1},
@@ -13,9 +14,9 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{
-    FactoryProfileV1, ModuleCallFailure, ModuleCallRequest, ModuleKind, ModuleLimits,
-    ModuleManifest, ModuleOutput, ModuleRecord, ModuleRegistry, ModuleRole, ModuleSandbox,
-    ModuleSubscription, ModuleSubscriptionStage,
+    ModuleCallFailure, ModuleCallRequest, ModuleKind, ModuleLimits, ModuleManifest, ModuleOutput,
+    ModuleRecord, ModuleRegistry, ModuleRole, ModuleSandbox, ModuleSubscription,
+    ModuleSubscriptionStage,
 };
 use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::control_page_cbor::{

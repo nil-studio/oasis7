@@ -2,11 +2,11 @@ use crate::{
     Action, ActionId, CausedBy, DomainEvent, MaterialLedgerId as L, World, WorldEventBody,
     WorldTime,
 };
+use oasis7_agent_api::FactoryModuleSpec;
 use oasis7_agent_api::spatial_beacon::*;
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_agent_api::world_geometry::{CHUNK_SIZE_X_CM, ChunkCoord};
 use oasis7_agent_api::world_quote::{FACTORY_KIND_RADIATION_POWER_MK1, progression_factory_spec};
-use oasis7_wasm_abi::FactoryModuleSpec;
 use oasis7_world_state::state::PowerPlantTickSettlementOutcome as PwrOut;
 use serde::de::DeserializeOwned;
 fn js<T: DeserializeOwned>(s: impl AsRef<str>) -> T {
