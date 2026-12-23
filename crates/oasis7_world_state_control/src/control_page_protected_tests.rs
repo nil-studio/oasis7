@@ -595,3 +595,115 @@ fn protected_charge_matches_view_when_peer_crosses_limit_during_poll() {
         }
     }
 }
+
+#[test]
+fn protected_charge_and_reserve_matches_split_at_every_boundary() {
+    for ordinary in [0, 64] {
+        for bytes in [0, 512] {
+            for fail_at in 0..=8 {
+                for unwind in [false, true] {
+                    let run = |paired: bool| {
+                        let pool = MemoryBudget::new(65536, 4096).unwrap();
+                        let mut q = io();
+                        let trace = RefCell::new(Vec::new());
+                        let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || {
+                            let mut polls = trace.borrow_mut();
+                            polls.push(pool.used());
+                            let failed = polls.len() == fail_at;
+                            assert!(!(failed && unwind), "cancel callback");
+                            failed
+                        })
+                        .unwrap();
+                        let mut bound = floor(&ctx, ordinary);
+                        bound.visits -= 1;
+                        bound.work_bytes -= bytes as u64;
+                        let before = pool.used();
+                        let outcome = catch_unwind(AssertUnwindSafe(|| {
+                            if paired {
+                                ctx.charge_and_reserve_protected_ordinary(&bound, bytes)
+                            } else {
+                                ctx.charge_protected_work(&bound, 1, bytes as u64)?;
+                                ctx.with_protected_work(bound, |r| r.reserve_ordinary(bytes))
+                            }
+                        }));
+                        assert_eq!(outcome.is_err(), fail_at != 0 && unwind);
+                        assert_eq!(ctx.is_poisoned(), fail_at != 0);
+                        assert_eq!(trace.borrow().len(), if fail_at == 0 { 8 } else { fail_at });
+                        let status = outcome.ok().map(|result| {
+                            assert_eq!(result.is_ok(), fail_at == 0);
+                            if let Ok(held) = &result {
+                                assert_eq!(held.bytes(), bytes);
+                                assert!(held.uses_budget(&pool));
+                                assert_eq!(pool.used(), before + bytes);
+                            }
+                            result.err().map(|err| format!("{err:?}"))
+                        });
+                        assert_eq!(pool.used(), before);
+                        let left = ctx.work.as_ref().unwrap();
+                        let spent = u64::from(fail_at == 0 || fail_at > 2);
+                        assert_eq!(left.visits_remaining, work().visits_remaining - spent);
+                        assert_eq!(
+                            left.bytes_remaining,
+                            work().bytes_remaining - spent * bytes as u64
+                        );
+                        drop(ctx);
+                        assert_eq!(pool.used(), 0);
+                        (status, trace.into_inner())
+                    };
+                    assert_eq!(run(true), run(false));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn protected_charge_and_reserve_rechecks_capacity_after_debit() {
+    for at in [1, 4, 5, 6, 7, 8] {
+        for headroom in [0, 511, 512] {
+            let run = |paired: bool| {
+                let pool = MemoryBudget::new(65536, 4096).unwrap();
+                let mut q = io();
+                let polls = Cell::new(0);
+                let mut recovery = None;
+                let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || {
+                    polls.set(polls.get() + 1);
+                    if polls.get() == at {
+                        // Leave room for exactly the frame or cross one of
+                        // the two admission limits before/after allocation.
+                        let take = 65536 - 4096 - pool.used() - if at >= 7 { 0 } else { headroom };
+                        let take = if headroom == 0 { take + 1 } else { take };
+                        recovery = Some(pool.reserve(take, MemoryClass::Recovery).unwrap());
+                    }
+                    false
+                })
+                .unwrap();
+                let mut bound = floor(&ctx, 0);
+                bound.visits -= 1;
+                bound.work_bytes -= 512;
+                let result = if paired {
+                    ctx.charge_and_reserve_protected_ordinary(&bound, 512)
+                } else {
+                    ctx.charge_protected_work(&bound, 1, 512)
+                        .and_then(|()| ctx.with_protected_work(bound, |r| r.reserve_ordinary(512)))
+                };
+                assert_eq!(result.is_ok(), at >= 7 || headroom == 512);
+                assert_eq!(ctx.is_poisoned(), result.is_err());
+                let left = ctx.work.as_ref().unwrap();
+                let spent = u64::from(at != 1 || headroom != 0);
+                assert_eq!(left.visits_remaining, work().visits_remaining - spent);
+                assert_eq!(left.bytes_remaining, work().bytes_remaining - spent * 512);
+                let outcome = (
+                    polls.get(),
+                    result.err().map(|e| format!("{e:?}")),
+                    pool.used(),
+                );
+                drop(ctx);
+                drop(recovery);
+                assert_eq!(pool.used(), 0);
+                outcome
+            };
+            assert_eq!(run(true), run(false), "at {at}, headroom {headroom}");
+        }
+    }
+}

@@ -134,6 +134,32 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
         .map(drop)
     }
 
+    /// Pay one host allocation and reserve it on the same control page.
+    /// The debit remains spent if the second admission or a later poll fails.
+    /// Each operation retains its own guard, floor check and four polls.
+    #[inline]
+    pub fn charge_and_reserve_protected_ordinary(
+        &mut self,
+        floor: &ControlBudgetFloor,
+        bytes: usize,
+    ) -> Result<OrdinaryReservation> {
+        self.charge_protected_work(floor, 1, bytes as u64)?;
+        if floor.ordinary_bytes != 0 {
+            return self.with_protected_work(*floor, |r| r.reserve_ordinary(bytes));
+        }
+        self.run(|ctx| {
+            floor.check_floor(ctx)?;
+            let held = ctx.memory.borrow_ordinary_zero()?;
+            ctx.check()?;
+            let reservation = ctx.memory.reserve_ordinary(bytes)?;
+            ctx.check()?;
+            // Keep both alive through the final poll, in the same drop order
+            // as the pair returned by run_protected.
+            Ok((reservation, held))
+        })
+        .map(|(reservation, _)| reservation)
+    }
+
     fn run_protected<T, E: From<ControlPageError>, G>(
         &mut self,
         floor: ControlBudgetFloor,
