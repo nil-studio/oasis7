@@ -311,6 +311,13 @@ impl ViewerRuntimeLiveServer {
         } else {
             (None, None)
         };
+        let agent_service_record = super::flywheel_service_record::build_agent_service_record_view(
+            runtime_state,
+            agent_id,
+            player_id,
+            own,
+            &f.retained_domain_events,
+        );
         pg.flywheel = Some(Box::new(PlayerFlywheelReadProjectionV1 {
             standing_policies,
             standing_policy_events,
@@ -323,6 +330,7 @@ impl ViewerRuntimeLiveServer {
             harvest_unpack_header,
             subsurface_pocket_reveals: subsurface.pocket_reveals,
             subsurface_site_masks: subsurface.site_masks,
+            agent_service_record,
         }));
     }
 }
