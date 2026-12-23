@@ -281,19 +281,8 @@ fn cas_compressed_cache_rotates_distinct_blobs_without_global_decode_locking() {
             bytes[offset as usize..offset as usize + 1024]
         );
     }
-    let cache_paths = compressed_range_cache::paths();
-    assert_eq!(
-        cache_paths.len(),
-        2,
-        "decoded cache stays under its entry cap"
-    );
-    assert!(
-        cache_paths
-            .iter()
-            .any(|path| path.ends_with(format!("{}.blob", hashes[2]))),
-        "the later checkpoint blob must replace the oldest cache entry"
-    );
-
+    // The process-wide FIFO can be changed by other libtests at any time.
+    // Its exact order and eviction semantics are covered by the isolated cache test.
     let first = store.clone();
     let first_hash = hashes[1].clone();
     let second = store.clone();
