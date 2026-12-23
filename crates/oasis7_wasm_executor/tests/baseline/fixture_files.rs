@@ -1,4 +1,9 @@
-fn sealed_fixture(source: &File) -> File {
+use std::{
+    fs::File,
+    os::fd::{AsRawFd, FromRawFd},
+};
+
+pub(crate) fn sealed_fixture(source: &File) -> File {
     // Reuse the same sealed test executable contract as the existing
     // real_vm_executes_exact_kernel_sealed_fixture_fd test.
     unsafe extern "C" {
@@ -20,7 +25,7 @@ fn sealed_fixture(source: &File) -> File {
 // Hash an already-open fixture without changing its cursor. For a sealed
 // FD this is the exact executable supplied to the worker; for FixturePath
 // it identifies the observed source file, not an immutable execution proof.
-fn fixture_sha256(file: &File) -> String {
+pub(crate) fn fixture_sha256(file: &File) -> String {
     use sha2::{Digest, Sha256};
     use std::os::unix::fs::FileExt;
     let mut digest = Sha256::new();

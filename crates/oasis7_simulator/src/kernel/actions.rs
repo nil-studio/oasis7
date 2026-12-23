@@ -38,10 +38,20 @@ struct PreparedPowerTransfer {
     quoted_price_per_pu: i64,
 }
 
-include!("actions_core.rs");
-include!("actions_power_order_matching.rs");
-include!("actions_power_sale_quote.rs");
-include!("actions_refine_quote.rs");
-include!("actions_schedule_quote.rs");
-include!("actions_resolution.rs");
-include!("actions_regressions.rs");
+#[path = "actions_core.rs"]
+mod core;
+#[path = "actions_power_order_matching.rs"]
+mod power_order_matching;
+#[path = "actions_power_sale_quote.rs"]
+mod power_sale_quote;
+#[path = "actions_refine_quote.rs"]
+mod refine_quote;
+#[path = "actions_regressions.rs"]
+mod regressions;
+#[path = "actions_resolution.rs"]
+mod resolution;
+#[path = "actions_schedule_quote.rs"]
+mod schedule_quote;
+
+pub use power_sale_quote::PowerQuoteView;
+pub use schedule_quote::{RecipeResourceCost, ScheduleResourceScope};

@@ -1,3 +1,6 @@
+use super::*;
+use std::sync::{Arc, Mutex};
+
 #[test]
 fn refine_compound_quote_previews_net_value_without_mutating_state() {
     let mut config = WorldConfig::default();

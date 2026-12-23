@@ -1,7 +1,9 @@
+use super::*;
+
 impl WorldKernel {
-    pub(super) fn apply_action(
+    pub(in crate::kernel) fn apply_action(
         &mut self,
-        action_id: super::super::types::ActionId,
+        action_id: crate::types::ActionId,
         action: Action,
     ) -> WorldEventKind {
         match action {

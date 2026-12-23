@@ -1,10 +1,17 @@
-struct Pool {
-    used: AtomicUsize,
-    limit: usize,
+use oasis7_wasm_abi::{module_raw_output::ModuleRawOutputSinkV1, *};
+use oasis7_wasm_executor::bounded_worker::WorkerLimitsV1;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
+pub(crate) struct Pool {
+    pub(crate) used: AtomicUsize,
+    pub(crate) limit: usize,
 }
-struct Charge<'a> {
-    pool: &'a Pool,
-    bytes: usize,
+pub(crate) struct Charge<'a> {
+    pub(crate) pool: &'a Pool,
+    pub(crate) bytes: usize,
 }
 impl Drop for Charge<'_> {
     fn drop(&mut self) {
@@ -13,7 +20,7 @@ impl Drop for Charge<'_> {
 }
 // This fixture pool uses the same atomic admission for every simultaneous call;
 // production supplies the actual invocation's MemoryBudget adapter instead.
-struct Allocator<'a>(&'a Pool);
+pub(crate) struct Allocator<'a>(pub(crate) &'a Pool);
 impl<'a> CanonicalCborAllocator for Allocator<'a> {
     type Charge = Charge<'a>;
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
@@ -29,9 +36,9 @@ impl<'a> CanonicalCborAllocator for Allocator<'a> {
         })
     }
 }
-struct Sink {
-    bytes: Vec<u8>,
-    calls: usize,
+pub(crate) struct Sink {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) calls: usize,
 }
 impl ModuleRawOutputSinkV1 for Sink {
     fn consume_output(&mut self, b: &[u8]) -> Result<(), ModuleCallFailure> {
@@ -40,7 +47,7 @@ impl ModuleRawOutputSinkV1 for Sink {
         Ok(())
     }
 }
-fn request(loop_forever: bool) -> ModuleCallRequest {
+pub(crate) fn request(loop_forever: bool) -> ModuleCallRequest {
     use sha2::{Digest, Sha256};
     let body = if loop_forever {
         "(loop $forever br $forever) i32.const 16 i32.const 1"
@@ -68,7 +75,7 @@ fn request(loop_forever: bool) -> ModuleCallRequest {
         },
     }
 }
-fn limits(cap: u64) -> WorkerLimitsV1 {
+pub(crate) fn limits(cap: u64) -> WorkerLimitsV1 {
     WorkerLimitsV1 {
         address_space_bytes: cap,
         max_request_bytes: 1 << 20,

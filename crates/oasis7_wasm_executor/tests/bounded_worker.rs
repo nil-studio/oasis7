@@ -11,7 +11,9 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
-include!("baseline/fixture.rs");
+#[path = "baseline/fixture.rs"]
+mod fixture;
+use fixture::*;
 
 fn executable() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_oasis7-wasm-worker"))
@@ -570,7 +572,8 @@ mod baseline {
         time::Instant,
     };
 
-    include!("baseline/fixture_files.rs");
+    mod fixture_files;
+    use fixture_files::*;
 
     fn nearest_rank(sorted: &[u128], percentile: usize) -> u128 {
         assert!(!sorted.is_empty());

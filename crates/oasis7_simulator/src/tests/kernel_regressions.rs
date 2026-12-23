@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn schedule_recipe_accepts_smelter_recipe_on_smelter_factory() {
     let mut config = WorldConfig::default();
@@ -117,7 +119,7 @@ fn schedule_recipe_accepts_scale_out_recipe_on_smelter_factory() {
     }
 }
 
-fn set_agent_power(kernel: &mut WorldKernel, agent_id: &str, capacity: i64, level: i64) {
+pub(super) fn set_agent_power(kernel: &mut WorldKernel, agent_id: &str, capacity: i64, level: i64) {
     let config = kernel.config().clone();
     let mut snapshot = kernel.kernel_snapshot();
     let agent = snapshot

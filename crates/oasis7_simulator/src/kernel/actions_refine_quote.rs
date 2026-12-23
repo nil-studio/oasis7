@@ -1,3 +1,5 @@
+use super::*;
+
 impl WorldKernel {
     pub fn quote_refine_compound(
         &self,
@@ -111,7 +113,11 @@ impl EconomyConfig {
         })
     }
 
-    fn recommended_refine_amount(&self, requested_mass_g: i64, target_hardware: i64) -> i64 {
+    pub(super) fn recommended_refine_amount(
+        &self,
+        requested_mass_g: i64,
+        target_hardware: i64,
+    ) -> i64 {
         if requested_mass_g <= 0 {
             return 0;
         }
