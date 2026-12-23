@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn llm_agent_collapses_mixed_multi_turn_output_to_last_terminal_decision() {
     let calls = Arc::new(AtomicUsize::new(0));
@@ -38,9 +40,10 @@ fn llm_agent_collapses_mixed_multi_turn_output_to_last_terminal_decision() {
         0,
         "collapsed output should not consume repair rounds"
     );
-    assert!(trace.llm_chat_messages.iter().any(|msg| msg
-        .content
-        .contains("multi-turn output collapsed by guardrail")));
+    assert!(trace.llm_chat_messages.iter().any(|msg| {
+        msg.content
+            .contains("multi-turn output collapsed by guardrail")
+    }));
 }
 
 #[test]
@@ -64,14 +67,18 @@ fn llm_agent_supports_dialogue_module_and_draft_flow() {
     assert_eq!(trace.llm_effect_intents.len(), 1);
     assert_eq!(trace.llm_effect_receipts.len(), 1);
     assert!(!trace.llm_step_trace.is_empty());
-    assert!(trace
-        .llm_step_trace
-        .iter()
-        .all(|step| step.step_type == "dialogue_turn" || step.step_type == "repair"));
-    assert!(trace
-        .llm_step_trace
-        .iter()
-        .any(|step| step.output_summary.contains("decision_draft")));
+    assert!(
+        trace
+            .llm_step_trace
+            .iter()
+            .all(|step| step.step_type == "dialogue_turn" || step.step_type == "repair")
+    );
+    assert!(
+        trace
+            .llm_step_trace
+            .iter()
+            .any(|step| step.output_summary.contains("decision_draft"))
+    );
     assert!(!trace.llm_prompt_section_trace.is_empty());
 }
 
@@ -117,10 +124,12 @@ fn llm_agent_force_replan_plan_can_finalize_without_module_call_when_missing_is_
     let trace = behavior.take_decision_trace().expect("trace exists");
     assert!(trace.parse_error.is_none());
     assert!(trace.llm_effect_intents.is_empty());
-    assert!(trace
-        .llm_step_trace
-        .iter()
-        .any(|step| step.output_summary.contains("deprecated in dialogue mode")));
+    assert!(
+        trace
+            .llm_step_trace
+            .iter()
+            .any(|step| step.output_summary.contains("deprecated in dialogue mode"))
+    );
 }
 
 #[path = "tests_followups.rs"]

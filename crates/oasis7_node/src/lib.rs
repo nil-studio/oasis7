@@ -1142,7 +1142,19 @@ struct PosNodeEngine {
 }
 
 #[cfg(test)]
-include!("tests_modules.rs");
+mod network_bridge_typed_failure_tests;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_action_payload;
+#[cfg(test)]
+mod tests_gossip_player;
+#[cfg(test)]
+mod tests_hardening;
+#[cfg(test)]
+mod tests_local_commit_recovery;
+#[cfg(test)]
+mod tests_retained_commit_time;
 
 #[cfg(all(test, unix))]
 mod node_bft_protected_test_provider;

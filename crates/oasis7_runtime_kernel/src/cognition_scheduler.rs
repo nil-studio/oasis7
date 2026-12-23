@@ -425,10 +425,7 @@ impl CognitionScheduler {
             .chain(self.in_flight.values())
     }
 
-    pub fn validate_snapshot_bindings(
-        &self,
-        policy_digest: &str,
-    ) -> Result<(), SchedulerError> {
+    pub fn validate_snapshot_bindings(&self, policy_digest: &str) -> Result<(), SchedulerError> {
         if self.cursor.policy_config_digest != policy_digest
             || self
                 .cursor

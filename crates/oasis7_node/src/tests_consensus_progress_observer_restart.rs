@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn blocked_dispatcher_delivers_equal_head_between_lagging_snapshots_in_order() {
     run_test_with_timeout(

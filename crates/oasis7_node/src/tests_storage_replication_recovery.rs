@@ -112,9 +112,11 @@ fn remote_apply_bootstraps_midstream_writer_without_overwriting_local_guard() {
         .expect("remote commit message");
     assert_eq!(remote_message.record.writer_id, public_key_a);
     assert_eq!(remote_message.record.sequence, 3);
-    assert!(replication_b
-        .validate_remote_message_for_apply("node-b", world_id, &remote_message)
-        .expect("validate remote midstream commit"));
+    assert!(
+        replication_b
+            .validate_remote_message_for_apply("node-b", world_id, &remote_message)
+            .expect("validate remote midstream commit")
+    );
     replication_b
         .apply_remote_message("node-b", world_id, &remote_message)
         .expect("apply remote midstream commit");
@@ -150,18 +152,36 @@ fn remote_apply_repairs_stale_same_writer_epoch_guard_for_midstream_record() {
 
     fs::create_dir_all(&dir_a).expect("create dir a");
     // Seed real signed-message/CAS progress instead of an impossible watermark-only root.
-    fs::write(dir_a.join("replication_writer_state_node-a.json"),
-        br#"{"writer_epoch":2,"last_sequence":0,"last_replicated_height":0}"#).expect("seed epoch");
+    fs::write(
+        dir_a.join("replication_writer_state_node-a.json"),
+        br#"{"writer_epoch":2,"last_sequence":0,"last_replicated_height":0}"#,
+    )
+    .expect("seed epoch");
     let mut seed = ReplicationRuntime::new(&config_a, "node-a").expect("seed runtime");
     for height in 1..=2 {
         let decision = PosDecision {
-            height, slot: height, epoch: 0, proposer_id: "node-a".into(),
-            status: PosConsensusStatus::Committed, block_hash: format!("seed-{height}"),
-            action_root: empty_action_root(), committed_actions: vec![], approved_stake: 100,
-            rejected_stake: 0, required_stake: 67, total_stake: 100,
+            height,
+            slot: height,
+            epoch: 0,
+            proposer_id: "node-a".into(),
+            status: PosConsensusStatus::Committed,
+            block_hash: format!("seed-{height}"),
+            action_root: empty_action_root(),
+            committed_actions: vec![],
+            approved_stake: 100,
+            rejected_stake: 0,
+            required_stake: 67,
+            total_stake: 100,
         };
-        seed.build_local_commit_message("node-a",world_id,1000+height as i64,&decision,None,None)
-            .expect("seed commit");
+        seed.build_local_commit_message(
+            "node-a",
+            world_id,
+            1000 + height as i64,
+            &decision,
+            None,
+            None,
+        )
+        .expect("seed commit");
     }
     drop(seed);
     fs::create_dir_all(&dir_b).expect("create dir b");
@@ -195,9 +215,11 @@ fn remote_apply_repairs_stale_same_writer_epoch_guard_for_midstream_record() {
     assert_eq!(message.record.writer_epoch, 2);
     assert_eq!(message.record.sequence, 3);
 
-    assert!(replication_b
-        .validate_remote_message_for_apply("node-b", world_id, &message)
-        .expect("validate same-writer epoch advance midstream commit"));
+    assert!(
+        replication_b
+            .validate_remote_message_for_apply("node-b", world_id, &message)
+            .expect("validate same-writer epoch advance midstream commit")
+    );
     replication_b
         .apply_remote_message("node-b", world_id, &message)
         .expect("apply same-writer epoch advance midstream commit");

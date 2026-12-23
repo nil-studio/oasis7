@@ -24,11 +24,7 @@ impl proto_dht::DistributedDht<WorldError> for ProviderLookupFailureDht {
         })
     }
 
-    fn put_world_head(
-        &self,
-        _world_id: &str,
-        _head: &WorldHeadAnnounce,
-    ) -> Result<(), WorldError> {
+    fn put_world_head(&self, _world_id: &str, _head: &WorldHeadAnnounce) -> Result<(), WorldError> {
         Ok(())
     }
 
@@ -88,11 +84,7 @@ impl proto_dht::DistributedDht<WorldError> for EmptyProviderLookupDht {
         Ok(Vec::new())
     }
 
-    fn put_world_head(
-        &self,
-        _world_id: &str,
-        _head: &WorldHeadAnnounce,
-    ) -> Result<(), WorldError> {
+    fn put_world_head(&self, _world_id: &str, _head: &WorldHeadAnnounce) -> Result<(), WorldError> {
         Ok(())
     }
 
@@ -151,12 +143,10 @@ impl ProviderLookupFailureGenericBlobNetwork {
     }
 
     fn fetch_blob_response(&self, payload: &[u8]) -> Result<Vec<u8>, WorldError> {
-        let request =
-            serde_json::from_slice::<crate::replication::FetchBlobRequest>(payload).map_err(
-                |err| WorldError::DistributedValidationFailed {
-                    reason: format!("decode fetch blob request failed: {err}"),
-                },
-            )?;
+        let request = serde_json::from_slice::<crate::replication::FetchBlobRequest>(payload)
+            .map_err(|err| WorldError::DistributedValidationFailed {
+                reason: format!("decode fetch blob request failed: {err}"),
+            })?;
         let blob = self
             .blobs
             .lock()

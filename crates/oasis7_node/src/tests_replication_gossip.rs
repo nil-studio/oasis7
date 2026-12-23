@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn config_with_gossip_rejects_empty_peers() {
     let bind_socket = UdpSocket::bind("127.0.0.1:0").expect("bind");

@@ -21,9 +21,11 @@ fn runtime_execution_hook_updates_consensus_snapshot() {
 
     let execution_calls = calls.lock().expect("lock calls");
     assert!(!execution_calls.is_empty());
-    assert!(execution_calls
-        .iter()
-        .all(|call| call.world_id == "world-exec" && call.node_id == "node-exec"));
+    assert!(
+        execution_calls
+            .iter()
+            .all(|call| call.world_id == "world-exec" && call.node_id == "node-exec")
+    );
 }
 
 #[test]

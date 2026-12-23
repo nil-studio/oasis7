@@ -60,9 +60,11 @@ fn runtime_replica_maintenance_poll_executes_local_target_tasks() {
         !published.is_empty(),
         "expected maintenance publish records"
     );
-    assert!(published
-        .iter()
-        .any(|(_, _, provider_id)| provider_id == "node-a"));
+    assert!(
+        published
+            .iter()
+            .any(|(_, _, provider_id)| provider_id == "node-a")
+    );
 
     let _ = fs::remove_dir_all(replication_root);
 }

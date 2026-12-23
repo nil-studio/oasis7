@@ -33,7 +33,7 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
         serde_json::to_vec(&super::replication::FetchCommitResponse {
             found: false,
             message: None,
-        lineage_envelope: None,
+            lineage_envelope: None,
         })
         .map_err(|err| WorldError::DistributedValidationFailed {
             reason: format!("encode generic fetch commit response failed: {err}"),
@@ -52,10 +52,11 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
         request_timeout_ms: u64,
         retry_budget_ms: u64,
     ) -> Result<Vec<u8>, WorldError> {
-        self.budgets
-            .lock()
-            .expect("lock budget captures")
-            .push((request_timeout_ms, retry_budget_ms, providers.to_vec()));
+        self.budgets.lock().expect("lock budget captures").push((
+            request_timeout_ms,
+            retry_budget_ms,
+            providers.to_vec(),
+        ));
         if protocol != super::replication::REPLICATION_FETCH_COMMIT_PROTOCOL {
             return Err(WorldError::NetworkProtocolUnavailable {
                 protocol: protocol.to_string(),
@@ -65,7 +66,7 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
             super::replication::FetchCommitResponse {
                 found: false,
                 message: None,
-            lineage_envelope: None,
+                lineage_envelope: None,
             }
         } else {
             self.response.clone()
@@ -112,7 +113,7 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
         serde_json::to_vec(&super::replication::FetchCommitResponse {
             found: false,
             message: None,
-        lineage_envelope: None,
+            lineage_envelope: None,
         })
         .map_err(|err| WorldError::DistributedValidationFailed {
             reason: format!("encode generic fetch commit response failed: {err}"),
@@ -131,10 +132,11 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
         request_timeout_ms: u64,
         retry_budget_ms: u64,
     ) -> Result<Vec<u8>, WorldError> {
-        self.budgets
-            .lock()
-            .expect("lock budget captures")
-            .push((request_timeout_ms, retry_budget_ms, providers.to_vec()));
+        self.budgets.lock().expect("lock budget captures").push((
+            request_timeout_ms,
+            retry_budget_ms,
+            providers.to_vec(),
+        ));
         if protocol != super::replication::REPLICATION_FETCH_COMMIT_PROTOCOL {
             return Err(WorldError::NetworkProtocolUnavailable {
                 protocol: protocol.to_string(),
@@ -144,7 +146,7 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
             return serde_json::to_vec(&super::replication::FetchCommitResponse {
                 found: false,
                 message: None,
-            lineage_envelope: None,
+                lineage_envelope: None,
             })
             .map_err(|err| WorldError::DistributedValidationFailed {
                 reason: format!("encode generic fetch commit response failed: {err}"),
@@ -160,7 +162,7 @@ impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>
         serde_json::to_vec(&super::replication::FetchCommitResponse {
             found: true,
             message: None,
-        lineage_envelope: None,
+            lineage_envelope: None,
         })
         .map_err(|err| WorldError::DistributedValidationFailed {
             reason: format!("encode provider fetch commit response failed: {err}"),
@@ -192,7 +194,7 @@ fn gap_sync_fetch_commit_uses_cold_archive_request_budget() {
             response: super::replication::FetchCommitResponse {
                 found: true,
                 message: None,
-            lineage_envelope: None,
+                lineage_envelope: None,
             },
             budgets: Arc::clone(&budgets),
         }),
@@ -222,7 +224,9 @@ fn gap_sync_fetch_commit_uses_cold_archive_request_budget() {
         "gap-sync fetch-commit route budgets must cap each route while sharing one sweep budget, got {captures:?}"
     );
     assert!(
-        captures.iter().any(|(_, _, providers)| providers.is_empty()),
+        captures
+            .iter()
+            .any(|(_, _, providers)| providers.is_empty()),
         "expected generic gap-sync fetch-commit attempt, got {captures:?}"
     );
     assert!(
@@ -252,7 +256,7 @@ fn gap_sync_fetch_commit_discards_an_unconsumed_prior_failure_snapshot() {
             response: super::replication::FetchCommitResponse {
                 found: true,
                 message: None,
-            lineage_envelope: None,
+                lineage_envelope: None,
             },
             budgets,
         }),

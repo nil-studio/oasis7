@@ -9,7 +9,10 @@ fn llm_agent_preserves_recent_replays_across_action_id_rollover() {
 
     for offset in 0..REPLAY_WINDOW {
         behavior.on_event(&runtime_recipe_completed_event_with_identity(
-            "agent-1", recipe_id, 20_000 + offset, high_start + offset,
+            "agent-1",
+            recipe_id,
+            20_000 + offset,
+            high_start + offset,
         ));
     }
     assert_eq!(
@@ -29,24 +32,30 @@ fn llm_agent_preserves_recent_replays_across_action_id_rollover() {
 
     for low_job_id in 2..=REPLAY_WINDOW {
         behavior.on_event(&runtime_recipe_completed_event_with_identity(
-            "agent-1", recipe_id, 30_001 + low_job_id, low_job_id,
+            "agent-1",
+            recipe_id,
+            30_001 + low_job_id,
+            low_job_id,
         ));
     }
-    assert!(!behavior
-        .recipe_coverage
-        .completion_receipt_ids
-        .contains(&high_start));
+    assert!(
+        !behavior
+            .recipe_coverage
+            .completion_receipt_ids
+            .contains(&high_start)
+    );
     behavior.on_event(&runtime_recipe_completed_event_with_identity(
-        "agent-1", recipe_id, 31_000, REPLAY_WINDOW + 1,
+        "agent-1",
+        recipe_id,
+        31_000,
+        REPLAY_WINDOW + 1,
     ));
     assert_eq!(
         behavior.recipe_coverage.completion_receipt_ids.len(),
         REPLAY_WINDOW as usize
     );
     assert!(!behavior.recipe_coverage.completion_receipt_ids.contains(&1));
-    let aged_replay = runtime_recipe_completed_event_with_identity(
-        "agent-1", recipe_id, 31_001, 1,
-    );
+    let aged_replay = runtime_recipe_completed_event_with_identity("agent-1", recipe_id, 31_001, 1);
     let memory_before_aged_replay = behavior.memory.short_term.clone();
     behavior.on_event(&aged_replay);
     assert_ne!(
@@ -86,14 +95,13 @@ fn llm_agent_completion_replay_window_tracks_sparse_insertion_order() {
         behavior.recipe_coverage.completion_receipt_order.back(),
         Some(&1)
     );
-    assert!(!behavior
-        .recipe_coverage
-        .completion_receipt_ids
-        .contains(&100));
-    assert!(behavior
-        .recipe_coverage
-        .completion_receipt_ids
-        .contains(&1));
+    assert!(
+        !behavior
+            .recipe_coverage
+            .completion_receipt_ids
+            .contains(&100)
+    );
+    assert!(behavior.recipe_coverage.completion_receipt_ids.contains(&1));
 
     let order_before_replay = behavior.recipe_coverage.completion_receipt_order.clone();
     let memory_before_replay = behavior.memory.short_term.clone();
@@ -101,8 +109,7 @@ fn llm_agent_completion_replay_window_tracks_sparse_insertion_order() {
         "agent-1", recipe_id, 50_000, 130,
     ));
     assert_eq!(
-        behavior.recipe_coverage.completion_receipt_order,
-        order_before_replay,
+        behavior.recipe_coverage.completion_receipt_order, order_before_replay,
         "replay must not reorder the durable insertion history"
     );
     assert_eq!(

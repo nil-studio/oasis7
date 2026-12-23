@@ -4,10 +4,10 @@ use std::sync::{Arc, Mutex};
 
 use oasis7_proto::world_error::WorldError;
 
-use super::*;
 use super::network_gap_sync_tests::{
-    build_fetch_commit_success_cache_fixture, PeerDirectedFetchCommitTestNetwork,
+    PeerDirectedFetchCommitTestNetwork, build_fetch_commit_success_cache_fixture,
 };
+use super::*;
 
 #[test]
 fn high_checkpoint_probe_uses_single_fetch_commit_probe_for_not_found_candidate() {
@@ -23,7 +23,7 @@ fn high_checkpoint_probe_uses_single_fetch_commit_probe_for_not_found_candidate(
         generic_response: super::replication::FetchCommitResponse {
             found: false,
             message: None,
-        lineage_envelope: None,
+            lineage_envelope: None,
         },
         generic_unsupported: false,
         peer_responses,

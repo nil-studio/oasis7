@@ -3,15 +3,15 @@ use super::*;
 use std::sync::Condvar;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-const OBSERVER_FAILURE: &str = "injected consensus progress observer failure";
-const OBSERVER_BACKPRESSURE: &str = "consensus progress observer queue saturated";
-const OBSERVER_BACKPRESSURE_CODE: &str = "consensus_progress_observer_backpressure";
-const STALE_GENERATION_FAILURE: &str = "stale observer generation failure";
+pub(super) const OBSERVER_FAILURE: &str = "injected consensus progress observer failure";
+pub(super) const OBSERVER_BACKPRESSURE: &str = "consensus progress observer queue saturated";
+pub(super) const OBSERVER_BACKPRESSURE_CODE: &str = "consensus_progress_observer_backpressure";
+pub(super) const STALE_GENERATION_FAILURE: &str = "stale observer generation failure";
 
 #[derive(Clone)]
-struct ControllableConsensusProgressObserver {
-    calls: Arc<AtomicUsize>,
-    should_fail: Arc<AtomicBool>,
+pub(super) struct ControllableConsensusProgressObserver {
+    pub(super) calls: Arc<AtomicUsize>,
+    pub(super) should_fail: Arc<AtomicBool>,
 }
 
 impl NodeConsensusProgressObserver for ControllableConsensusProgressObserver {
@@ -33,16 +33,16 @@ impl NodeConsensusProgressObserver for ControllableConsensusProgressObserver {
 }
 
 #[derive(Default)]
-struct BlockingObserverControl {
-    entered: AtomicBool,
-    release: AtomicBool,
-    calls: AtomicUsize,
-    observed_heights: Mutex<Vec<u64>>,
-    signal: Condvar,
+pub(super) struct BlockingObserverControl {
+    pub(super) entered: AtomicBool,
+    pub(super) release: AtomicBool,
+    pub(super) calls: AtomicUsize,
+    pub(super) observed_heights: Mutex<Vec<u64>>,
+    pub(super) signal: Condvar,
 }
 
-struct BlockingConsensusProgressObserver {
-    control: Arc<BlockingObserverControl>,
+pub(super) struct BlockingConsensusProgressObserver {
+    pub(super) control: Arc<BlockingObserverControl>,
 }
 
 impl NodeConsensusProgressObserver for BlockingConsensusProgressObserver {
@@ -73,15 +73,15 @@ impl NodeConsensusProgressObserver for BlockingConsensusProgressObserver {
 }
 
 #[derive(Default)]
-struct OrderedObserverControl {
-    entered: AtomicBool,
-    release: AtomicBool,
-    observed_progress: Mutex<Vec<(u64, u64)>>,
-    signal: Condvar,
+pub(super) struct OrderedObserverControl {
+    pub(super) entered: AtomicBool,
+    pub(super) release: AtomicBool,
+    pub(super) observed_progress: Mutex<Vec<(u64, u64)>>,
+    pub(super) signal: Condvar,
 }
 
-struct OrderedBlockingConsensusProgressObserver {
-    control: Arc<OrderedObserverControl>,
+pub(super) struct OrderedBlockingConsensusProgressObserver {
+    pub(super) control: Arc<OrderedObserverControl>,
 }
 
 impl NodeConsensusProgressObserver for OrderedBlockingConsensusProgressObserver {
@@ -111,17 +111,17 @@ impl NodeConsensusProgressObserver for OrderedBlockingConsensusProgressObserver 
 }
 
 #[derive(Default)]
-struct RestartGenerationObserverControl {
-    entered: AtomicBool,
-    release: AtomicBool,
-    calls: AtomicUsize,
-    dropped: AtomicBool,
-    signal: Condvar,
-    wait_lock: Mutex<()>,
+pub(super) struct RestartGenerationObserverControl {
+    pub(super) entered: AtomicBool,
+    pub(super) release: AtomicBool,
+    pub(super) calls: AtomicUsize,
+    pub(super) dropped: AtomicBool,
+    pub(super) signal: Condvar,
+    pub(super) wait_lock: Mutex<()>,
 }
 
-struct RestartGenerationConsensusProgressObserver {
-    control: Arc<RestartGenerationObserverControl>,
+pub(super) struct RestartGenerationConsensusProgressObserver {
+    pub(super) control: Arc<RestartGenerationObserverControl>,
 }
 
 impl NodeConsensusProgressObserver for RestartGenerationConsensusProgressObserver {
@@ -159,7 +159,7 @@ impl Drop for RestartGenerationConsensusProgressObserver {
     }
 }
 
-struct RestartObserverReleaseGuard(Arc<RestartGenerationObserverControl>);
+pub(super) struct RestartObserverReleaseGuard(pub(super) Arc<RestartGenerationObserverControl>);
 
 impl Drop for RestartObserverReleaseGuard {
     fn drop(&mut self) {
@@ -169,17 +169,17 @@ impl Drop for RestartObserverReleaseGuard {
 }
 
 #[derive(Default)]
-struct RestartHandoffControl {
-    entered: AtomicBool,
-    release: AtomicBool,
-    observed_progress: Mutex<Vec<(usize, u64, u64)>>,
-    signal: Condvar,
+pub(super) struct RestartHandoffControl {
+    pub(super) entered: AtomicBool,
+    pub(super) release: AtomicBool,
+    pub(super) observed_progress: Mutex<Vec<(usize, u64, u64)>>,
+    pub(super) signal: Condvar,
 }
 
-struct RestartHandoffObserver {
-    control: Arc<RestartHandoffControl>,
-    blocks: bool,
-    generation: usize,
+pub(super) struct RestartHandoffObserver {
+    pub(super) control: Arc<RestartHandoffControl>,
+    pub(super) blocks: bool,
+    pub(super) generation: usize,
 }
 
 impl NodeConsensusProgressObserver for RestartHandoffObserver {
@@ -221,21 +221,21 @@ impl NodeConsensusProgressObserver for RestartHandoffObserver {
 }
 
 #[derive(Default)]
-struct RestartAuthorityControl {
-    entered: AtomicUsize,
-    resumed: AtomicUsize,
-    release: AtomicBool,
-    next_owner: AtomicUsize,
-    active_owner: AtomicUsize,
-    mutation_owners: Mutex<Vec<usize>>,
-    signal: Condvar,
-    wait_lock: Mutex<()>,
+pub(super) struct RestartAuthorityControl {
+    pub(super) entered: AtomicUsize,
+    pub(super) resumed: AtomicUsize,
+    pub(super) release: AtomicBool,
+    pub(super) next_owner: AtomicUsize,
+    pub(super) active_owner: AtomicUsize,
+    pub(super) mutation_owners: Mutex<Vec<usize>>,
+    pub(super) signal: Condvar,
+    pub(super) wait_lock: Mutex<()>,
 }
 
-struct RestartAuthorityObserver {
-    control: Arc<RestartAuthorityControl>,
-    owner: usize,
-    authority: Option<ObserverLifecycleAuthority>,
+pub(super) struct RestartAuthorityObserver {
+    pub(super) control: Arc<RestartAuthorityControl>,
+    pub(super) owner: usize,
+    pub(super) authority: Option<ObserverLifecycleAuthority>,
 }
 
 impl NodeConsensusProgressObserver for RestartAuthorityObserver {
@@ -285,15 +285,15 @@ impl NodeConsensusProgressObserver for RestartAuthorityObserver {
 }
 
 #[derive(Default)]
-struct RestartSequenceControl {
-    release_calls: AtomicUsize,
-    observed: Mutex<Vec<(usize, i64, u64, u64)>>,
-    signal: Condvar,
+pub(super) struct RestartSequenceControl {
+    pub(super) release_calls: AtomicUsize,
+    pub(super) observed: Mutex<Vec<(usize, i64, u64, u64)>>,
+    pub(super) signal: Condvar,
 }
 
-struct RestartSequenceObserver {
-    control: Arc<RestartSequenceControl>,
-    generation: usize,
+pub(super) struct RestartSequenceObserver {
+    pub(super) control: Arc<RestartSequenceControl>,
+    pub(super) generation: usize,
 }
 
 impl NodeConsensusProgressObserver for RestartSequenceObserver {
@@ -330,19 +330,19 @@ impl NodeConsensusProgressObserver for RestartSequenceObserver {
 }
 
 #[derive(Default)]
-struct CooperativeAuthorityControl {
-    old_authority_acquired: AtomicBool,
-    successor_entered: AtomicBool,
-    release: AtomicBool,
-    commits: Mutex<Vec<usize>>,
-    signal: Condvar,
-    wait_lock: Mutex<()>,
+pub(super) struct CooperativeAuthorityControl {
+    pub(super) old_authority_acquired: AtomicBool,
+    pub(super) successor_entered: AtomicBool,
+    pub(super) release: AtomicBool,
+    pub(super) commits: Mutex<Vec<usize>>,
+    pub(super) signal: Condvar,
+    pub(super) wait_lock: Mutex<()>,
 }
 
-struct CooperativeAuthorityObserver {
-    control: Arc<CooperativeAuthorityControl>,
-    generation: usize,
-    authority: Option<ObserverLifecycleAuthority>,
+pub(super) struct CooperativeAuthorityObserver {
+    pub(super) control: Arc<CooperativeAuthorityControl>,
+    pub(super) generation: usize,
+    pub(super) authority: Option<ObserverLifecycleAuthority>,
 }
 
 impl NodeConsensusProgressObserver for CooperativeAuthorityObserver {
@@ -417,7 +417,10 @@ impl NodeConsensusProgressObserver for CooperativeAuthorityObserver {
     }
 }
 
-fn retained_commit_publication_count(network: &TestInMemoryNetwork, world_id: &str) -> usize {
+pub(super) fn retained_commit_publication_count(
+    network: &TestInMemoryNetwork,
+    world_id: &str,
+) -> usize {
     let topic = super::super::network_bridge::default_consensus_commit_topic(world_id);
     network
         .retained
@@ -428,7 +431,7 @@ fn retained_commit_publication_count(network: &TestInMemoryNetwork, world_id: &s
         .unwrap_or_default()
 }
 
-fn maintenance_poll_advanced(
+pub(super) fn maintenance_poll_advanced(
     previous_poll_at_ms: Option<i64>,
     current_poll_at_ms: Option<i64>,
 ) -> bool {
@@ -439,7 +442,7 @@ fn maintenance_poll_advanced(
     }
 }
 
-fn replica_maintenance_poll_advanced(
+pub(super) fn replica_maintenance_poll_advanced(
     runtime: &NodeRuntime,
     previous_poll_at_ms: Option<i64>,
 ) -> bool {
@@ -692,8 +695,10 @@ fn blocking_consensus_progress_observer_is_bounded_coalescing_and_never_stalls_t
     );
 }
 
-include!("tests_consensus_progress_observer_restart.rs");
-include!("tests_consensus_progress_observer_start_failure.rs");
+#[path = "tests_consensus_progress_observer_restart.rs"]
+mod observer_restart;
+#[path = "tests_consensus_progress_observer_start_failure.rs"]
+mod observer_start_failure;
 #[test]
 fn consensus_progress_observer_failure_is_non_fatal_observable_and_recoverable() {
     run_test_with_timeout(
