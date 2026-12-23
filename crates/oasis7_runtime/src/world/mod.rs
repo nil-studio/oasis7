@@ -256,7 +256,7 @@ mod step_staged_shared;
 pub(crate) mod task_terminal_v2;
 mod tick_consensus;
 mod tick_consensus_state_root;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 mod tick_consensus_test_support;
 pub(crate) mod transition;
 mod world_service;

@@ -742,7 +742,7 @@ pub(super) fn fixture_control<'a>(
 
 /// Both a proposed original and a persisted one must match the independently
 /// authenticated Node boundary, including hashes omitted from the proposal.
-fn checked_control<'a>(
+pub(super) fn checked_control<'a>(
     original: &'a NodeLocalExecutionContinuation,
     bootstrap: &NodeExecutionBootstrap,
     world_id: &str,

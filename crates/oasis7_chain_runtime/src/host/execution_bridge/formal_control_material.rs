@@ -1,8 +1,29 @@
-//! Check an unsigned, control-only Frozen closure under an idle writer.
-//! It cannot be promoted to a reservation, execution or candidate. The live
-//! builder and restoration paths retain their original input grammar.
+//! Build isolated participant inputs, separate from the unsigned preview
+//! check. A checked preview never substitutes for live admission or Frozen.
 use super::super::{formal_node_hook::ControlOriginal, formal_writer::control::ControlPreview};
 use super::*;
+
+/// Build from the actual parent of an isolated participant writer.
+pub(in super::super) fn participant_material(
+    authority: &VerifiedAuthorityV1,
+    parent: &VerifiedFormalCommitV1,
+    input: &ControlOriginal<'_>,
+    world: &World,
+    release: &ReleaseSecurityPolicy,
+) -> Result<(FormalFrozenBodyV1, ClosedRecord), String> {
+    freeze_material_inner(
+        authority,
+        parent,
+        FrozenInput::Participant(input),
+        world,
+        release,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+}
 
 pub(in super::super) fn check(
     authority: &VerifiedAuthorityV1,
