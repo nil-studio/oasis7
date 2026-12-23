@@ -144,24 +144,24 @@ fn closed_columns_reject_wrong_width_enum_and_address_shape() {
         )
         .is_ok()
     );
-    assert!(
-        schema::validate(
+    assert_artifact_config_err(
+        &schema::validate(
             schema::BodyKind::Limits,
             address,
-            value(u64::from(u32::MAX) + 1)
-        )
-        .is_err()
+            value(u64::from(u32::MAX) + 1),
+        ),
+        "schema::validate( schema::BodyKind::Limits, address, value(u64::from(...",
     );
-    assert!(
-        schema::validate(
+    assert_artifact_config_err(
+        &schema::validate(
             schema::BodyKind::Limits,
             ArtifactConfigAddressV1 {
                 ordinal: Some(0),
                 ..address
             },
-            value(0)
-        )
-        .is_err()
+            value(0),
+        ),
+        "schema::validate( schema::BodyKind::Limits, ArtifactConfigAddressV1 {...",
     );
     let role = ArtifactConfigAddressV1 {
         section: "manifest",
@@ -176,21 +176,21 @@ fn closed_columns_reject_wrong_width_enum_and_address_shape() {
         )
         .is_ok()
     );
-    assert!(
-        schema::validate(
+    assert_artifact_config_err(
+        &schema::validate(
             schema::BodyKind::Module,
             role,
-            ArtifactConfigPayloadV1::Primitive(MemberPayloadRefV1::Text("AgentInternal"))
-        )
-        .is_err()
+            ArtifactConfigPayloadV1::Primitive(MemberPayloadRefV1::Text("AgentInternal")),
+        ),
+        "schema::validate( schema::BodyKind::Module, role, ArtifactConfigPaylo...",
     );
-    assert!(
-        schema::validate(
+    assert_artifact_config_err(
+        &schema::validate(
             schema::BodyKind::Manifest,
             role,
-            ArtifactConfigPayloadV1::Primitive(MemberPayloadRefV1::Text("rule"))
-        )
-        .is_err()
+            ArtifactConfigPayloadV1::Primitive(MemberPayloadRefV1::Text("rule")),
+        ),
+        "schema::validate( schema::BodyKind::Manifest, role, ArtifactConfigPay...",
     );
 }
 
@@ -260,6 +260,22 @@ fn relative_key_probe_preserves_both_ordinals_and_streams_original_members() {
     .unwrap();
     let mut sink = std::io::sink();
     let mut probe = key_read::Probe::new(&mut sink);
-    assert!(probe.write_all(&bytes).is_err());
-    assert!(probe.finish().is_err());
+    assert_artifact_config_err(&probe.write_all(&bytes), "probe.write_all(&bytes)");
+    assert_artifact_config_err(&probe.finish(), "probe.finish()");
+}
+
+fn assert_artifact_config_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

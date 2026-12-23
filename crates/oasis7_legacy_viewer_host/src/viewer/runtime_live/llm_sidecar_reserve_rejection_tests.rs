@@ -130,16 +130,17 @@ fn verified_pre_effect_reserve_rejection_retires_original_without_replacing_chec
     let before = serde_json::to_vec(&server.llm_sidecar.hosted_admission).unwrap();
     let mut wrong = response.clone();
     wrong.correlation.payload_digest.push_str("-changed");
-    assert!(server.llm_sidecar.retire_rejected_reserve(&wrong).is_err());
+    assert_sidecar_reserve_err(
+        &server.llm_sidecar.retire_rejected_reserve(&wrong),
+        "server.llm_sidecar.retire_rejected_reserve(&wrong)",
+    );
     server
         .llm_sidecar
         .provider_active_turns
         .insert("agent-a".into(), context.clone());
-    assert!(
-        server
-            .llm_sidecar
-            .retire_rejected_reserve(&response)
-            .is_err()
+    assert_sidecar_reserve_err(
+        &server.llm_sidecar.retire_rejected_reserve(&response),
+        "server .llm_sidecar .retire_rejected_reserve(&response)",
     );
     server.llm_sidecar.provider_active_turns.remove("agent-a");
     assert_eq!(
@@ -166,11 +167,9 @@ fn verified_pre_effect_reserve_rejection_retires_original_without_replacing_chec
         .context
         .turn_context
         .continuation = Some(proposal);
-    assert!(
-        server
-            .llm_sidecar
-            .retire_rejected_reserve(&response)
-            .is_err()
+    assert_sidecar_reserve_err(
+        &server.llm_sidecar.retire_rejected_reserve(&response),
+        "server .llm_sidecar .retire_rejected_reserve(&response)",
     );
     server
         .llm_sidecar
@@ -231,11 +230,9 @@ fn verified_pre_effect_reserve_rejection_retires_original_without_replacing_chec
         } else {
             turn.agent_session_id.push_str("-changed");
         }
-        assert!(
-            server
-                .llm_sidecar
-                .retire_rejected_reserve(&response)
-                .is_err()
+        assert_sidecar_reserve_err(
+            &server.llm_sidecar.retire_rejected_reserve(&response),
+            "server .llm_sidecar .retire_rejected_reserve(&response)",
         );
         server
             .llm_sidecar
@@ -253,11 +250,9 @@ fn verified_pre_effect_reserve_rejection_retires_original_without_replacing_chec
     std::fs::create_dir(&blocked).unwrap();
     server.llm_sidecar.provider_lineage_store = Some(blocked.clone());
     server.llm_sidecar.hosted_fresh_view_ready = true;
-    assert!(
-        server
-            .llm_sidecar
-            .retire_rejected_reserve(&response)
-            .is_err()
+    assert_sidecar_reserve_err(
+        &server.llm_sidecar.retire_rejected_reserve(&response),
+        "server .llm_sidecar .retire_rejected_reserve(&response)",
     );
     assert_eq!(
         serde_json::to_vec(&server.llm_sidecar.hosted_admission).unwrap(),
@@ -318,4 +313,20 @@ fn verified_pre_effect_reserve_rejection_retires_original_without_replacing_chec
         original_bytes
     );
     std::fs::remove_file(path).unwrap();
+}
+
+fn assert_sidecar_reserve_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

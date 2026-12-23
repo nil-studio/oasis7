@@ -52,9 +52,15 @@ fn metadata_keys_and_scalar_wires_have_exact_field_binding() {
         } else {
             ModuleInstanceFieldV1::Owner
         };
-        assert!(ModuleInstanceScalarRefV1::from_canonical_bytes(&bytes, other).is_err());
+        assert_module_instance_field_err(
+            &ModuleInstanceScalarRefV1::from_canonical_bytes(&bytes, other),
+            "ModuleInstanceScalarRefV1::from_canonical_bytes(&bytes, other)",
+        );
         bytes.push(0);
-        assert!(ModuleInstanceScalarRefV1::from_canonical_bytes(&bytes, field).is_err());
+        assert_module_instance_field_err(
+            &ModuleInstanceScalarRefV1::from_canonical_bytes(&bytes, field),
+            "ModuleInstanceScalarRefV1::from_canonical_bytes(&bytes, field)",
+        );
     }
     for value in [
         ModuleInstanceScalarRefV1::Bool(false),
@@ -120,7 +126,10 @@ fn malformed_keys_types_and_scalar_lengths_fail_closed() {
             .len(),
         1024
     );
-    assert!(ModuleInstanceKeyV1::new(&(max + "x"), ModuleInstanceFieldV1::Active).is_err());
+    assert_module_instance_field_err(
+        &ModuleInstanceKeyV1::new(&(max + "x"), ModuleInstanceFieldV1::Active),
+        "ModuleInstanceKeyV1::new(&(max + \"x\"), ModuleInstanceFieldV1::Active)",
+    );
     let empty = ModuleInstanceKeyV1::new("", ModuleInstanceFieldV1::Owner).unwrap();
     assert_eq!(
         ModuleInstanceKeyV1::from_bytes(empty.as_bytes()).unwrap().0,
@@ -131,12 +140,14 @@ fn malformed_keys_types_and_scalar_lengths_fail_closed() {
         [KEY, &[0, 0, 99]].concat(),
         [KEY, &[0, 1, 255, 7]].concat(),
     ] {
-        assert!(ModuleInstanceKeyV1::from_bytes(&bytes).is_err());
+        assert_module_instance_field_err(
+            &ModuleInstanceKeyV1::from_bytes(&bytes),
+            "ModuleInstanceKeyV1::from_bytes(&bytes)",
+        );
     }
-    assert!(
-        ModuleInstanceScalarRefV1::Bool(true)
-            .encoded_len(ModuleInstanceFieldV1::Owner)
-            .is_err()
+    assert_module_instance_field_err(
+        &ModuleInstanceScalarRefV1::Bool(true).encoded_len(ModuleInstanceFieldV1::Owner),
+        "ModuleInstanceScalarRefV1::Bool(true) .encoded_len(ModuleInstanceFiel...",
     );
     for (field, payload) in [
         (ModuleInstanceFieldV1::Active, vec![2]),
@@ -153,6 +164,25 @@ fn malformed_keys_types_and_scalar_lengths_fail_closed() {
         let mut bytes = VALUE.to_vec();
         bytes.push(field as u8);
         bytes.extend(payload);
-        assert!(ModuleInstanceScalarRefV1::from_canonical_bytes(&bytes, field).is_err());
+        assert_module_instance_field_err(
+            &ModuleInstanceScalarRefV1::from_canonical_bytes(&bytes, field),
+            "ModuleInstanceScalarRefV1::from_canonical_bytes(&bytes, field)",
+        );
+    }
+}
+
+fn assert_module_instance_field_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }
