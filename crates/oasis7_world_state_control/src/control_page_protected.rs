@@ -105,6 +105,35 @@ impl<'io, C: FnMut() -> bool> ControlPageContext<'io, C> {
             .map(|(value, _)| value)
     }
 
+    /// Equivalent to a single charge inside with_protected_work. Preserve
+    /// both pairs of cancellation polls and the original admission order.
+    /// No user callback can retain a restricted view or catch a debit error.
+    #[inline]
+    pub fn charge_protected_work(
+        &mut self,
+        floor: &ControlBudgetFloor,
+        visits: u64,
+        bytes: u64,
+    ) -> Result<()> {
+        if floor.ordinary_bytes != 0 {
+            return self.with_protected_work(*floor, |view| view.charge_work(visits, bytes));
+        }
+        // The only inner operation is a debit. Propagate its first error or
+        // panic to the outer poison boundary. Return the guard through the
+        // last poll just like run_protected, including on late cancellation.
+        self.run(|ctx| {
+            floor.check_floor(ctx)?;
+            let held = ctx.memory.borrow_ordinary_zero()?;
+            ctx.check()?;
+            floor.check_work(ctx, visits, bytes)?;
+            let work = ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?;
+            Self::debit_work(work, visits, bytes, 0)?;
+            ctx.check()?;
+            Ok(held)
+        })
+        .map(drop)
+    }
+
     fn run_protected<T, E: From<ControlPageError>, G>(
         &mut self,
         floor: ControlBudgetFloor,

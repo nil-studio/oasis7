@@ -284,6 +284,7 @@ jobs:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       CARGO_BUILD_JOBS: 4
       HOST_FLOOR: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-host]') }}
+      CHARGE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-charge]') }}
       SIZING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-request-sizing]') }}
       CATALOG: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-catalog]') }}
       AOT_WORKER: ${{ github.event_name == 'pull_request' && (contains(github.event.pull_request.body, '[compare-rule-plan-aot]') || contains(github.event.pull_request.body, '[compare-rule-plan-catalog]')) }}
@@ -309,6 +310,10 @@ jobs:
           if [[ "$FLOOR_TAIL" == true && ( "$NATIVE_TAIL" == true || "$COMPARE_REQUESTED" == true ||
                 "$PROFILE_WORKER" == true || "$AOT_WORKER" == true || "$HOST_FLOOR" == true ) ]]; then
             echo "::error::Use [native-floor-tail] only with [run-rule-plan-short]"
+            exit 1
+          fi
+          if [[ "$CHARGE" == true && ( "$CATALOG" != true || "$SIZING" == true ) ]]; then
+            echo "::error::Compare protected debits with the catalog and ordinary stream sizing"
             exit 1
           fi
           if [[ "$SIZING" == true && "$CATALOG" != true ]]; then
@@ -386,6 +391,8 @@ jobs:
           echo "BENCH_WORKER=$worker" >> "$GITHUB_ENV"
           if [[ "$SIZING" == true ]]; then
             cargo test --locked --release -p oasis7_wasm_abi --lib request_sizing_tests
+          elif [[ "$CHARGE" == true ]]; then
+            cargo test --locked --release -p oasis7_world_state_control --lib protected_charge_
           fi
           cargo build --locked --release -p oasis7_runtime --features wasmtime,test-support --example rule_plan_full_tick_bench
           cargo build --locked --release -p wasm_module_observe
@@ -509,6 +516,10 @@ jobs:
             if [[ "$SIZING" == true ]]; then
               if [[ "$name" == candidate* ]]; then arm=fast; fi
               set -- "$@" "--setenv=OASIS7_BENCH_REQUEST_SIZING=$arm"
+            elif [[ "$CHARGE" == true ]]; then
+              arm=view
+              if [[ "$name" == candidate* ]]; then arm=direct; fi
+              set -- "$@" "--setenv=OASIS7_BENCH_PROTECTED_CHARGE=$arm"
             fi
             local unit="rule-plan-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$name.service"
             local group="/sys/fs/cgroup/system.slice/$unit"
@@ -519,6 +530,7 @@ jobs:
               --property=RuntimeMaxSec=3500 --setenv="OASIS7_WORKER_CGROUP_PEAK_PATH=$group/memory.peak" \
               --setenv="OASIS7_WASM_WORKER_TEST_BIN=$PWD/$BENCH_WORKER" \
               "$@" "$binary" "${args[@]}" --out "$output" 2>&1 | tee "$log"
+            if [[ "$CHARGE" == true ]]; then grep -Fx "protected-charge=$arm" "$log"; fi
             if [[ "$SIZING" == true ]]; then grep -Fx "request-sizing=$arm" "$log"; fi
           }
           out=output/rule-plan
@@ -564,7 +576,7 @@ jobs:
             if [[ "${CATALOG:-false}" == true ]]; then
               cold=(--setenv=OASIS7_BENCH_CATALOG_ARM=jit)
               warm=--setenv=OASIS7_BENCH_CATALOG_ARM=aot
-              if [[ "${SIZING:-false}" == true ]]; then cold=("$warm"); fi
+              if [[ "${SIZING:-false}" == true || "${CHARGE:-false}" == true ]]; then cold=("$warm"); fi
             fi
             trace=--setenv=OASIS7_BENCH_CHILD_TRACE=1
             measure base "$candidate" "$out/base.json" "$out/base.txt" "$trace" "${cold[@]}"
@@ -795,8 +807,11 @@ jobs:
                           assert a["prefix_root"] and a["prefix_root"] == b["prefix_root"]
                           if k.endswith("_wasm_1mod"):
                               assert len(a["evidence_digest"]) == 32
-                          assert {f:v for f,v in a.items() if not f.endswith("_ns")} == {
-                              f:v for f,v in b.items() if not f.endswith("_ns")}, k
+                          if "direct_charge" in a or "direct_charge" in b:
+                              assert os.environ.get("CHARGE") == "true", k
+                              assert a["direct_charge"] is False and b["direct_charge"] is True, k
+                          assert {f:v for f,v in a.items() if not f.endswith("_ns") and f != "direct_charge"} == {
+                              f:v for f,v in b.items() if not f.endswith("_ns") and f != "direct_charge"}, k
                   else:
                       assert "host_ticks" not in s
               progress = cases[key]["wear_progress"]
@@ -923,6 +938,8 @@ jobs:
               return data["environment"], indexed
 
           sizing = os.environ.get("SIZING") == "true"
+          charge = os.environ.get("CHARGE") == "true"
+          pinned = sizing or charge
 
           def check_graph(row, baseline, trace, prepared):
               key = row["scenario_id"]
@@ -1003,7 +1020,9 @@ jobs:
                                     "canonical_request_bytes","preparation_work_calls","preparation_reserves"):
                               require(h[f] == b[f], (key,f))
                           require(h["prefix_root"] and h["batches"] + fanout == w["calls"], key)
-                          if sizing:
+                          if charge and h["batches"]:
+                              require(h.get("direct_charge") is (prefix == "candidate"), key)
+                          if pinned:
                               require(h["checked_batches"] == h["batches"], key)
                               if not fanout:
                                   require(h["canonical_request_bytes"] == w["request_bytes"], key)
@@ -1049,7 +1068,7 @@ jobs:
                   require(other == env and ref.keys() == rows.keys(), name)
                   runs[name] = rows
                   trace = name in ("base","measurements")
-                  work[name] = {k: check_graph(r,ref[k],trace,sizing or name == "measurements") for k,r in rows.items()}
+                  work[name] = {k: check_graph(r,ref[k],trace,pinned or name == "measurements") for k,r in rows.items()}
                   if trace:
                       calls = sum(w["calls"] for w in work[name].values())
                       require(0 < sum(w["parallel"] for w in work[name].values()) < calls, name)
@@ -1066,9 +1085,11 @@ jobs:
                   result[k] = dict(jit=jit, aot=aot, pair_p95=pairs, p95=delta, p99=tail,
                                    warning=(delta if s["mode"] == "native_v0" else tail) > 0.05,
                                    traced_jit=work["base"][k], traced_aot=work["measurements"][k])
-                  if sizing:
-                      for old, new in (("jit","stream"),("aot","fast"),("traced_jit","traced_stream"),("traced_aot","traced_fast")):
-                          result[k][new] = result[k].pop(old)
+                  if pinned:
+                      left, right = ("view","direct") if charge else ("stream","fast")
+                      for prefix in ("","traced_"):
+                          result[k][prefix+left] = result[k].pop(prefix+"jit")
+                          result[k][prefix+right] = result[k].pop(prefix+"aot")
                   if s["node_count"] == 4 and s["row_count"] == 256 and not s["subscriber_fanout"]:
                       focus.append(k)
                       result[k]["screen_pass"] = delta <= -0.05 and max(pairs) < 0
@@ -1076,6 +1097,8 @@ jobs:
               Path("graph.json").write_text(json.dumps(result, indent=2))
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
                   label = "Request sizing, stream vs fast with pinned AOT" if sizing else "Rule plan catalog"
+                  if charge:
+                      label = "Protected charge, view vs direct with pinned AOT"
                   print(f"### {label}, untraced ABBA (diagnostic only)", file=output)
                   print("Nearest-rank tick execution samples. Wall throughput includes submission and GC for advancing runs. Parallel child work overlaps. See graph.json for all rows.", file=output)
                   for k in focus:
@@ -1099,7 +1122,7 @@ jobs:
               other, rows = cases(name)
               require(other == env and ref.keys() == rows.keys(), name)
               trace = name in ("base", "measurements", "floor-base", "floor-aot")
-              aot = sizing or name in ("measurements", "floor-aot")
+              aot = pinned or name in ("measurements", "floor-aot")
               count = 0
               serial = 0
               for key, s in rows.items():
