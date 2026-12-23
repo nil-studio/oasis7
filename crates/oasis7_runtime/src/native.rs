@@ -8,22 +8,21 @@
 // - Governance and manifest management
 // - Agent scheduling
 
+use crate::{
+    cognition, cognition_recovery, cognition_retention, cognition_scheduler, cognition_wake,
+    domains, events, gameplay, major_world_event, module_store, node_points, node_points_runtime,
+    operability, rule_builtin_wasm_artifact, rules, segmenter, signer, snapshot_delta, state,
+    world,
+};
+
 pub use oasis7_world_state::agent_cell;
 pub use oasis7_world_state::agent_claims;
 pub use oasis7_world_state::audit;
 pub use oasis7_world_state::builtin_factory_catalog;
 pub use oasis7_world_state::builtin_recipe_catalog;
-mod builtin_wasm_identity_manifest;
-pub(crate) use oasis7_runtime_kernel::builtin_wasm_materializer;
 pub use oasis7_world_state::capability_authorization;
-mod cognition;
 pub use oasis7_world_state::cognition_feedback_contract;
 
-pub(crate) use oasis7_runtime_kernel::cognition_recovery;
-pub(crate) use oasis7_runtime_kernel::cognition_retention;
-pub(crate) use oasis7_runtime_kernel::cognition_scheduler;
-mod cognition_validation;
-pub(crate) use oasis7_runtime_kernel::cognition_wake;
 pub use oasis7_world_state::codec;
 pub use oasis7_world_state::commitment_envelope;
 pub use oasis7_world_state::commitment_envelope::{
@@ -35,52 +34,12 @@ pub use oasis7_world_state::commitment_envelope::{
     WorldCommitmentEnvelope, WorldCommitmentRecoveryProfile, digest32_from_hex, digest32_to_hex,
 };
 pub use oasis7_world_state::consensus;
-pub mod domains;
 pub use oasis7_world_state::effect;
 pub use oasis7_world_state::error;
-mod events {
-    pub use oasis7_world_state::events::*;
-    #[cfg(test)]
-    #[path = "recipe_origin_tests.rs"]
-    pub(crate) mod recipe_origin_tests;
-}
 pub use oasis7_world_state::formal_retained_history;
-pub(crate) use oasis7_runtime_kernel::gameplay;
 pub use oasis7_world_state::gameplay_state;
 pub use oasis7_world_state::governance;
 
-mod m1_builtin_wasm_artifact;
-mod m4_builtin_wasm_artifact;
-mod m5_builtin_wasm_artifact;
-pub use oasis7_world_state::main_token;
-pub(crate) use oasis7_runtime_kernel::major_world_event;
-pub use oasis7_world_state::manifest;
-pub(crate) use oasis7_runtime_kernel::module_source_compiler;
-pub(crate) use oasis7_runtime_kernel::module_store;
-pub use oasis7_world_state::modules;
-pub(crate) use oasis7_runtime_kernel::node_points;
-pub(crate) use oasis7_runtime_kernel::node_points_runtime;
-pub(crate) use oasis7_runtime_kernel::operability;
-pub use oasis7_world_state::policy;
-pub use oasis7_world_state::reward_asset;
-mod rule_builtin_wasm_artifact;
-pub(crate) use oasis7_runtime_kernel::rules;
-mod segmenter;
-pub(crate) use oasis7_runtime_kernel::signer;
-pub use oasis7_world_state::snapshot;
-mod snapshot_delta;
-pub use snapshot_delta::{
-    MAX_SNAPSHOT_CHAIN_BYTES, MAX_SNAPSHOT_DELTA_BYTES, MAX_SNAPSHOT_DELTA_DEPTH,
-    SnapshotArtifactV1, SnapshotDeltaV1, resolve_snapshot_artifact,
-    resolve_snapshot_artifact_with_depth,
-};
-mod state {
-    #[cfg(test)]
-    use crate::*;
-    pub use oasis7_world_state::state::*;
-    #[cfg(test)]
-    mod apply_domain_event_industry_history_tests;
-}
 pub use oasis7_world_incremental::incremental_cognition_control_overlay;
 pub use oasis7_world_incremental::incremental_cognition_family;
 pub use oasis7_world_incremental::incremental_cognition_groups;
@@ -99,13 +58,20 @@ pub use oasis7_world_incremental::{
     incremental_cognition_fields, incremental_cognition_genesis, incremental_cognition_json,
     incremental_cognition_json_read, incremental_cognition_read,
 };
+pub use oasis7_world_state::main_token;
+pub use oasis7_world_state::manifest;
+pub use oasis7_world_state::modules;
+pub use oasis7_world_state::policy;
+pub use oasis7_world_state::reward_asset;
+pub use oasis7_world_state::snapshot;
 pub use oasis7_world_state::types;
 pub use oasis7_world_state::util;
-mod world;
 pub use oasis7_world_state::world_event;
-
-#[cfg(test)]
-mod tests;
+pub use snapshot_delta::{
+    MAX_SNAPSHOT_CHAIN_BYTES, MAX_SNAPSHOT_DELTA_BYTES, MAX_SNAPSHOT_DELTA_DEPTH,
+    SnapshotArtifactV1, SnapshotDeltaV1, resolve_snapshot_artifact,
+    resolve_snapshot_artifact_with_depth,
+};
 
 pub use builtin_factory_catalog::{
     builtin_factory_spec, builtin_or_progression_factory_spec, progression_factory_spec,
@@ -158,10 +124,6 @@ pub use effect::{
 pub use error::WorldError;
 
 // Authenticated compacted history committed by an anchored Snapshot.
-pub(crate) use formal_retained_history::{
-    AgentChatIntentLookupV1, FeedbackPublicationLookupV1, GameTaskControlLookupV1,
-    digest_text as retained_history_digest_text,
-};
 pub use formal_retained_history::{
     FormalRetainedHistoryRootV1, RetainedHistoryReadError, VerifiedFormalRetainedHistoryParentV1,
 };
@@ -348,26 +310,8 @@ pub use reward_asset::{
 };
 
 // Blob store
-pub(crate) use builtin_wasm_materializer::load_builtin_wasm_with_fetch_fallback;
 pub use oasis7_cas::{BlobStore, HashAlgorithm, LocalCasStore, blake3_hex};
 
-#[cfg(test)]
-pub(crate) use m1_builtin_wasm_artifact::m1_builtin_manifest_hash_tokens;
-pub(crate) use m1_builtin_wasm_artifact::m1_builtin_module_artifact_identity;
-#[cfg(all(test, feature = "wasmtime", feature = "test_tier_full"))]
-pub(crate) use m1_builtin_wasm_artifact::{
-    m1_builtin_module_ids_manifest, register_m1_builtin_wasm_module_artifact,
-};
-#[cfg(test)]
-pub(crate) use m4_builtin_wasm_artifact::m4_builtin_manifest_hash_tokens;
-pub(crate) use m4_builtin_wasm_artifact::m4_builtin_module_artifact_identity;
-#[cfg(all(test, feature = "wasmtime", feature = "test_tier_full"))]
-pub(crate) use m4_builtin_wasm_artifact::m4_builtin_module_ids_manifest;
-#[cfg(test)]
-pub(crate) use m5_builtin_wasm_artifact::m5_builtin_manifest_hash_tokens;
-pub(crate) use m5_builtin_wasm_artifact::m5_builtin_module_artifact_identity;
-#[cfg(all(test, feature = "wasmtime", feature = "test_tier_full"))]
-pub(crate) use m5_builtin_wasm_artifact::m5_builtin_module_ids_manifest;
 pub use rule_builtin_wasm_artifact::{
     RULE_FACTORY_WEAR_RELEASE_SIGNER_NODE_ID, RULE_FACTORY_WEAR_RELEASE_SIGNER_PUBLIC_KEY_HEX,
     RULE_FACTORY_WEAR_V0_1_0_VERSION, RULE_FACTORY_WEAR_V1_MODULE_ID, RULE_PLAN_BUILTIN_MODULE_SET,
@@ -378,8 +322,6 @@ pub use rule_builtin_wasm_artifact::{
     rule_factory_wear_v0_1_0_module_ids, stage_rule_factory_wear_v0_1_0_inactive_proposal,
     verify_rule_factory_wear_v0_1_0_in_distfs,
 };
-#[cfg(all(test, feature = "wasmtime", feature = "test_tier_full"))]
-pub(crate) use world::m4_bootstrap_module_ids;
 
 // Built-in module constants
 pub use oasis7_wasm_store::{
@@ -455,8 +397,6 @@ pub use state::{
 };
 
 // World
-#[cfg(test)]
-pub(crate) use world::agent_delegation::AgentDelegationDecisionV1;
 pub use world::agent_delegation::standing_policy_runtime::{
     StandingPolicyControlDispositionV1, StandingPolicyControlErrorV1, StandingPolicyControlStageV1,
     StandingPolicyPersistedOutcomeV1, StandingPolicyReplayMatchV1,
@@ -487,8 +427,6 @@ pub use world::{ObserverLoadControl, ObserverLoadError, ObserverReadLimits};
 pub use world::{rollback_affected_census_digest, rollback_journal_commitment};
 
 // World event
-#[cfg(test)]
-pub(crate) use major_world_event::project_major_world_events;
 pub use major_world_event::{
     MAJOR_WORLD_EVENT_PROJECTION_SCHEMA_VERSION, MajorWorldEventAnchor, MajorWorldEventAnchorScope,
     MajorWorldEventCategory, MajorWorldEventCausalReference, MajorWorldEventFreshness,
@@ -509,21 +447,7 @@ pub use domains::institutions::{
 
 pub use oasis7_runtime_kernel::chain_resource;
 
-mod native_task_context;
-pub(crate) mod service_context;
-
-pub mod cognition_disposition;
-
-pub mod service_admission;
-
 pub use oasis7_world_state::agent_state;
-
-#[cfg(all(test, feature = "test_tier_full"))]
-mod env_mut;
-
-#[cfg(any(test, feature = "test-support"))]
-#[doc(hidden)]
-pub mod formal_read_fixtures;
 
 pub use world::{JournalEventPosition, RecipeExecutionReadiness};
 
@@ -532,8 +456,6 @@ pub use world::ObserverAuthorityIdentity;
 pub use world::OwnerControlHostAuthority;
 
 pub use world::{ProviderCognitionCommitError, ProviderDecisionEvidenceV1};
-
-pub mod world_rules;
 
 pub use world::ResolvedAgentOwnerV1;
 pub use world::{
@@ -648,7 +570,6 @@ pub use world::incremental_scheduler_recovery::{
 
 pub use oasis7_world_incremental::incremental_cognition_history;
 
-pub mod stage_s1;
 pub use world::StageS1SessionAuthorityLoan;
 pub use world::stage_s1_batch;
 

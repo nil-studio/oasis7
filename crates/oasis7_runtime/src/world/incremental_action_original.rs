@@ -3,11 +3,11 @@
 //! durable receipt. The caller must finish its physical ObjectStore barriers
 //! and a later consumer must independently verify the original before Rule.
 use super::incremental_body::BodyMutationError;
-use super::incremental_body_event::{original, AgentEventOriginalV1};
 pub use super::incremental_body_event::{
     AgentEventOriginalSinkV1 as ActionOriginalSinkV1,
     AgentEventOriginalStreamV1 as ActionOriginalStreamV1,
 };
+use super::incremental_body_event::{AgentEventOriginalV1, original};
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::CanonicalCborWorkV1;
 use oasis7_world_state::ActionEnvelope;
@@ -40,9 +40,8 @@ pub fn persist_action_original_v1(
     max_action_bytes: usize,
     sink: &mut dyn ActionOriginalSinkV1,
 ) -> Result<ActionOriginalReceiptV1, BodyMutationError> {
-    let measured = original::measure_serializable(
-        action, memory, work, cancelled, max_action_bytes,
-    )?;
+    let measured =
+        original::measure_serializable(action, memory, work, cancelled, max_action_bytes)?;
     let mut producer = original::Producer::new(measured, memory, work, cancelled);
     let id = producer.original_id();
     let bytes = producer.original_bytes();

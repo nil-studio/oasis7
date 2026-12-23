@@ -43,7 +43,8 @@ impl World {
                 ..
             } if origin.matches_recipe(requester_agent_id, factory_id, recipe_id) => {
                 crate::service_admission::participant_write::check_unversioned_agent(
-                    self, requester_agent_id,
+                    self,
+                    requester_agent_id,
                 )
                 .map_err(super::capability_authorization::deny)?;
             }

@@ -2,7 +2,9 @@
 //! stream-writer capability. This does not qualify a FIFO entry, commit or GEN.
 //! Canonical output is temporarily bounded and charged because the physical
 //! stream writer consumes Read while the source produces Write.
-use super::incremental_action_original::{ActionOriginalReceiptV1, ActionOriginalStreamV1, persist_action_original_v1};
+use super::incremental_action_original::{
+    ActionOriginalReceiptV1, ActionOriginalStreamV1, persist_action_original_v1,
+};
 use super::incremental_body::BodyMutationError;
 use oasis7_formal_protocol::incremental_material::OriginalObjectStreamReader;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
@@ -62,10 +64,14 @@ where
     if !originals.allocation_budget().same_pool(memory)
         || originals.allocation_class() != MemoryClass::Ordinary
     {
-        return Err(BodyMutationError::Invalid("Action original source pool/class"));
+        return Err(BodyMutationError::Invalid(
+            "Action original source pool/class",
+        ));
     }
     if originals.original_writer().is_none() {
-        return Err(BodyMutationError::Invalid("Action original writable session required"));
+        return Err(BodyMutationError::Invalid(
+            "Action original writable session required",
+        ));
     }
     persist_action_original_v1(
         action,
@@ -73,10 +79,11 @@ where
         work,
         cancelled,
         max_action_bytes,
-        &mut |stream: &mut dyn ActionOriginalStreamV1,
-              stop: &mut dyn FnMut() -> bool| {
+        &mut |stream: &mut dyn ActionOriginalStreamV1, stop: &mut dyn FnMut() -> bool| {
             if stop() {
-                return Err(oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled.into());
+                return Err(
+                    oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled.into(),
+                );
             }
             let length = usize::try_from(stream.original_bytes())
                 .map_err(|_| BodyMutationError::Invalid("Action original byte layout"))?;
@@ -92,26 +99,38 @@ where
             raw.try_reserve_exact(length)
                 .map_err(|error| BodyMutationError::Original(Box::new(error)))?;
             if raw.capacity() > length {
-                return Err(BodyMutationError::Invalid("Action original allocation capacity"));
+                return Err(BodyMutationError::Invalid(
+                    "Action original allocation capacity",
+                ));
             }
             stream.write_to(&mut raw)?;
             if raw.len() != length {
-                return Err(BodyMutationError::Invalid("Action original incomplete stream"));
+                return Err(BodyMutationError::Invalid(
+                    "Action original incomplete stream",
+                ));
             }
             if stop() {
-                return Err(oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled.into());
+                return Err(
+                    oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled.into(),
+                );
             }
             let id = stream.original_id();
             let written = originals
                 .original_writer()
-                .ok_or(BodyMutationError::Invalid("Action original writer disappeared"))?
+                .ok_or(BodyMutationError::Invalid(
+                    "Action original writer disappeared",
+                ))?
                 .write_original(&mut raw.as_slice(), length as u64, id, memory)
                 .map_err(|error| BodyMutationError::Original(Box::new(error)))?;
             if written != id {
-                return Err(BodyMutationError::Invalid("Action original physical write identity"));
+                return Err(BodyMutationError::Invalid(
+                    "Action original physical write identity",
+                ));
             }
             if stop() {
-                return Err(oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled.into());
+                return Err(
+                    oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled.into(),
+                );
             }
             let mut readback = ReadbackDigest {
                 hasher: blake3::Hasher::new(),
@@ -135,10 +154,14 @@ where
                 || readback.bytes != claimed
                 || readback.hasher.finalize().as_bytes() != &id
             {
-                return Err(BodyMutationError::Invalid("Action original physical readback"));
+                return Err(BodyMutationError::Invalid(
+                    "Action original physical readback",
+                ));
             }
             if stop() {
-                return Err(oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled.into());
+                return Err(
+                    oasis7_formal_protocol::incremental_value::ValueTreeError::Cancelled.into(),
+                );
             }
             Ok(())
         },
@@ -151,7 +174,8 @@ pub use reader::{PendingActionOriginalDataV1, read_pending_action_original_data_
 #[path = "incremental_action_rooted_reader.rs"]
 mod rooted_reader;
 pub use rooted_reader::{
-    RootedPendingActionOriginalDataV1, RootedPendingActionRecordDataV1, read_rooted_pending_action_original_data_v1, read_rooted_pending_action_record_data_v1,
+    RootedPendingActionOriginalDataV1, RootedPendingActionRecordDataV1,
+    read_rooted_pending_action_original_data_v1, read_rooted_pending_action_record_data_v1,
 };
 
 #[cfg(all(test, unix))]

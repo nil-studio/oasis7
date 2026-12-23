@@ -8,9 +8,8 @@ use super::{PreparedEventPublication, PreparedEventStateDelta};
 use crate::state::industry_history_transition::PreparedIndustryHistoryEvent;
 use crate::state::industry_transition::PreparedIndustryEvent;
 use crate::world::transition::{
-    BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition,
-    SubsystemDelta, SynchronousEventTransition, TransitionContext, TransitionReject,
-    publish_synchronous_event,
+    BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
+    SynchronousEventTransition, TransitionContext, TransitionReject, publish_synchronous_event,
 };
 use crate::{
     CausedBy, DomainEvent, TickConsensusRecord, World, WorldError, WorldEvent, WorldEventBody,
@@ -26,7 +25,10 @@ pub(in crate::world) enum StagedIndustrialPublication<'a> {
 
 impl<'a> StagedIndustrialPublication<'a> {
     pub(in crate::world) fn from_body(body: &'a WorldEventBody) -> Option<Self> {
-        if matches!(body, WorldEventBody::ProductValidationDeliveryCursorUpdated(_)) {
+        if matches!(
+            body,
+            WorldEventBody::ProductValidationDeliveryCursorUpdated(_)
+        ) {
             return Some(Self::DeliveryCursor(body));
         }
         let WorldEventBody::Domain(event) = body else {
@@ -54,9 +56,9 @@ impl<'a> StagedIndustrialPublication<'a> {
             | DomainEvent::FactoryProductionBlocked { .. }
             | DomainEvent::FactoryProductionResumed { .. }
             | DomainEvent::FactoryProductionPaused { .. } => Some(Self::State(event)),
-            DomainEvent::LogisticsPathRerouted { requester_agent_id, .. } => {
-                Some(Self::RouteOnly(event, requester_agent_id))
-            }
+            DomainEvent::LogisticsPathRerouted {
+                requester_agent_id, ..
+            } => Some(Self::RouteOnly(event, requester_agent_id)),
             _ => None,
         }
     }
@@ -219,16 +221,24 @@ impl World {
         body: WorldEventBody,
         caused_by: Option<CausedBy>,
     ) -> Result<(TickConsensusRecord, IndustrialPublicationDelta), WorldError> {
-        if !matches!(body, WorldEventBody::Domain(DomainEvent::ActionRejected { .. })) {
-            return Err(WorldError::ResourceBalanceInvalid { reason: "expected ActionRejected event body".into() });
+        if !matches!(
+            body,
+            WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+        ) {
+            return Err(WorldError::ResourceBalanceInvalid {
+                reason: "expected ActionRejected event body".into(),
+            });
         }
         let state_delta = PreparedEventStateDelta::NoState(body.clone());
         let p = self.prepare_event_publication(body, caused_by, state_delta)?;
         Ok((
             p.consensus_record,
             IndustrialPublicationDelta {
-                event: p.event, state_delta: p.state_delta, next_event_id: p.next_event_id,
-                next_event_id_era: p.next_event_id_era, journal_events: p.journal_events,
+                event: p.event,
+                state_delta: p.state_delta,
+                next_event_id: p.next_event_id,
+                next_event_id_era: p.next_event_id_era,
+                journal_events: p.journal_events,
                 journal_events_evicted: p.journal_events_evicted,
             },
         ))
@@ -243,23 +253,31 @@ impl World {
             return Ok((None, IndustrialBatchPublicationDelta::default()));
         }
         if bodies.len() == 1 {
-            let transition = StagedIndustrialPublication::from_body(&bodies[0]).ok_or_else(|| {
-                WorldError::ResourceBalanceInvalid { reason: format!("unclassified industrial event: {:?}", bodies[0]) }
-            })?;
+            let transition =
+                StagedIndustrialPublication::from_body(&bodies[0]).ok_or_else(|| {
+                    WorldError::ResourceBalanceInvalid {
+                        reason: format!("unclassified industrial event: {:?}", bodies[0]),
+                    }
+                })?;
             let ctx = TransitionContext::new(self.state.time, caused_by);
-            let (_, consensus_record, single) = transition.prepare_event(self, &ctx).map_err(TransitionReject::into_world_error)?;
+            let (_, consensus_record, single) = transition
+                .prepare_event(self, &ctx)
+                .map_err(TransitionReject::into_world_error)?;
             return Ok((
                 Some(consensus_record),
                 IndustrialBatchPublicationDelta {
                     steps: vec![(single.event, single.state_delta)],
-                    next_event_id: single.next_event_id, next_event_id_era: single.next_event_id_era,
-                    journal_events: single.journal_events, journal_events_evicted: single.journal_events_evicted,
+                    next_event_id: single.next_event_id,
+                    next_event_id_era: single.next_event_id_era,
+                    journal_events: single.journal_events,
+                    journal_events_evicted: single.journal_events_evicted,
                 },
             ));
         }
 
         let mut working_state = self.state.clone();
-        let (mut next_event_id, mut next_event_id_era) = (self.next_event_id, self.next_event_id_era);
+        let (mut next_event_id, mut next_event_id_era) =
+            (self.next_event_id, self.next_event_id_era);
         let mut journal_events = self.journal.events.clone();
         let max_len = self.runtime_memory_limits.max_journal_events.max(1);
         let mut journal_events_evicted = 0_u64;
@@ -268,14 +286,24 @@ impl World {
 
         for (idx, body) in bodies.iter().enumerate() {
             let transition = StagedIndustrialPublication::from_body(body).ok_or_else(|| {
-                WorldError::ResourceBalanceInvalid { reason: format!("unclassified industrial event: {body:?}") }
+                WorldError::ResourceBalanceInvalid {
+                    reason: format!("unclassified industrial event: {body:?}"),
+                }
             })?;
-            let (_, state_delta) = transition.prepare_state_delta(self, &working_state).map_err(TransitionReject::into_world_error)?;
-            let (event_id, next_id, next_era) = Self::preview_next_event_id(next_event_id, next_event_id_era);
+            let (_, state_delta) = transition
+                .prepare_state_delta(self, &working_state)
+                .map_err(TransitionReject::into_world_error)?;
+            let (event_id, next_id, next_era) =
+                Self::preview_next_event_id(next_event_id, next_event_id_era);
             if let WorldEventBody::Domain(domain_event) = body {
                 self.validate_agent_intent_receipt_reference(domain_event, Some(event_id))?;
             }
-            let event = WorldEvent { id: event_id, time: working_state.time, caused_by: caused_by.clone(), body: body.clone() };
+            let event = WorldEvent {
+                id: event_id,
+                time: working_state.time,
+                caused_by: caused_by.clone(),
+                body: body.clone(),
+            };
             (next_event_id, next_event_id_era) = (next_id, next_era);
 
             journal_events.push(event.clone());
@@ -285,7 +313,9 @@ impl World {
                 journal_events_evicted = journal_events_evicted.saturating_add(overflow as u64);
             }
             if idx + 1 < bodies.len() {
-                let (_, working_delta) = transition.prepare_state_delta(self, &working_state).map_err(TransitionReject::into_world_error)?;
+                let (_, working_delta) = transition
+                    .prepare_state_delta(self, &working_state)
+                    .map_err(TransitionReject::into_world_error)?;
                 match working_delta {
                     PreparedEventStateDelta::Industry(p) => p.install(&mut working_state),
                     PreparedEventStateDelta::IndustryHistory(p) => p.install(&mut working_state),
@@ -298,18 +328,36 @@ impl World {
             steps.push((event, state_delta));
         }
 
-        let tick_events: Vec<WorldEvent> = journal_events.iter().filter(|e| e.time == last_event_time).cloned().collect();
+        let tick_events: Vec<WorldEvent> = journal_events
+            .iter()
+            .filter(|e| e.time == last_event_time)
+            .cloned()
+            .collect();
         let state_root = match &steps.last().expect("nonempty").1 {
-            PreparedEventStateDelta::Industry(p) => self.state_root_hash_for_state_with_industry_overlay(&working_state, p)?,
+            PreparedEventStateDelta::Industry(p) => {
+                self.state_root_hash_for_state_with_industry_overlay(&working_state, p)?
+            }
             _ => self.state_root_hash_for_state(&working_state)?,
         };
-        let consensus_record = self.build_tick_consensus_record_for_prepared_events(last_event_time, &tick_events, state_root.clone())?;
-        self.validate_tick_consensus_candidate_for_prepared_publication(&consensus_record, &tick_events, &state_root)?;
+        let consensus_record = self.build_tick_consensus_record_for_prepared_events(
+            last_event_time,
+            &tick_events,
+            state_root.clone(),
+        )?;
+        self.validate_tick_consensus_candidate_for_prepared_publication(
+            &consensus_record,
+            &tick_events,
+            &state_root,
+        )?;
 
         Ok((
             Some(consensus_record),
             IndustrialBatchPublicationDelta {
-                steps, next_event_id, next_event_id_era, journal_events, journal_events_evicted,
+                steps,
+                next_event_id,
+                next_event_id_era,
+                journal_events,
+                journal_events_evicted,
             },
         ))
     }

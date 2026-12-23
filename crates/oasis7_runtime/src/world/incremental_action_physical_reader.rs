@@ -3,8 +3,7 @@
 //! Accepted, a business actor, root qualification, GEN or durable authority.
 use super::*;
 use oasis7_formal_protocol::{
-    incremental_artifacts::OriginalArtifactRefV1,
-    incremental_value::ValueTreeError,
+    incremental_artifacts::OriginalArtifactRefV1, incremental_value::ValueTreeError,
 };
 use oasis7_proto::memory_budget::ReservedValue;
 
@@ -80,12 +79,16 @@ where
     if !originals.allocation_budget().same_pool(memory)
         || originals.allocation_class() != MemoryClass::Ordinary
     {
-        return Err(BodyMutationError::Invalid("pending Action original source pool/class"));
+        return Err(BodyMutationError::Invalid(
+            "pending Action original source pool/class",
+        ));
     }
     let length = usize::try_from(reference.byte_len)
         .map_err(|_| BodyMutationError::Invalid("pending Action original length layout"))?;
     if length == 0 || length > max_action_bytes {
-        return Err(BodyMutationError::Invalid("pending Action original length bound"));
+        return Err(BodyMutationError::Invalid(
+            "pending Action original length bound",
+        ));
     }
     if cancelled() {
         return Err(ValueTreeError::Cancelled.into());
@@ -95,15 +98,22 @@ where
     let work_bytes = reference
         .byte_len
         .checked_mul(2)
-        .ok_or(BodyMutationError::Invalid("pending Action original work layout"))?;
+        .ok_or(BodyMutationError::Invalid(
+            "pending Action original work layout",
+        ))?;
     if work.visits_remaining < 3 || work.bytes_remaining < work_bytes {
-        return Err(BodyMutationError::Invalid("pending Action original Work allowance"));
+        return Err(BodyMutationError::Invalid(
+            "pending Action original Work allowance",
+        ));
     }
     work.visits_remaining -= 3;
     work.bytes_remaining -= work_bytes;
-    let allocation = length
-        .checked_add(std::mem::size_of::<Vec<u8>>())
-        .ok_or(BodyMutationError::Invalid("pending Action original allocation layout"))?;
+    let allocation =
+        length
+            .checked_add(std::mem::size_of::<Vec<u8>>())
+            .ok_or(BodyMutationError::Invalid(
+                "pending Action original allocation layout",
+            ))?;
     let fee = memory
         .reserve(allocation, MemoryClass::Ordinary)
         .map_err(oasis7_formal_protocol::incremental_execution::ExecutionError::Memory)?;
@@ -111,7 +121,9 @@ where
     raw.try_reserve_exact(length)
         .map_err(|error| BodyMutationError::Original(Box::new(error)))?;
     if raw.capacity() > length {
-        return Err(BodyMutationError::Invalid("pending Action original buffer capacity"));
+        return Err(BodyMutationError::Invalid(
+            "pending Action original buffer capacity",
+        ));
     }
     let (read_result, actual, hash, was_cancelled) = {
         let mut sink = BoundedOriginal {
@@ -121,15 +133,23 @@ where
             stop: cancelled,
             cancelled: false,
         };
-        let result = originals.stream_original(&reference.id, reference.byte_len, memory, &mut sink);
-        (result, sink.bytes.len(), sink.digest.finalize(), sink.cancelled)
+        let result =
+            originals.stream_original(&reference.id, reference.byte_len, memory, &mut sink);
+        (
+            result,
+            sink.bytes.len(),
+            sink.digest.finalize(),
+            sink.cancelled,
+        )
     };
     if was_cancelled {
         return Err(ValueTreeError::Cancelled.into());
     }
     let reported = read_result.map_err(|error| BodyMutationError::Original(Box::new(error)))?;
     if reported != reference.byte_len || actual != length || hash.as_bytes() != &reference.id {
-        return Err(BodyMutationError::Invalid("pending Action original physical identity"));
+        return Err(BodyMutationError::Invalid(
+            "pending Action original physical identity",
+        ));
     }
     if cancelled() {
         return Err(ValueTreeError::Cancelled.into());

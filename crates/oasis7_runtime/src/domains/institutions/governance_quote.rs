@@ -231,9 +231,21 @@ mod tests {
     fn vote_quote_uses_exact_quorum_and_pass_threshold() {
         assert_eq!(pass_bps(0, 0), 0);
         assert_eq!(pass_bps(2, 3), 6666);
-        assert_eq!(likely_outcome(10, Some("yes"), "yes", 6, 10, 6000), "passed");
-        assert_eq!(likely_outcome(9, Some("yes"), "yes", 6, 10, 6000), "rejected");
-        assert_eq!(likely_outcome(10, Some("no"), "yes", 4, 10, 4000), "rejected");
-        assert_eq!(likely_outcome(10, Some("yes"), "yes", 5, 10, 6000), "rejected");
+        assert_eq!(
+            likely_outcome(10, Some("yes"), "yes", 6, 10, 6000),
+            "passed"
+        );
+        assert_eq!(
+            likely_outcome(9, Some("yes"), "yes", 6, 10, 6000),
+            "rejected"
+        );
+        assert_eq!(
+            likely_outcome(10, Some("no"), "yes", 4, 10, 4000),
+            "rejected"
+        );
+        assert_eq!(
+            likely_outcome(10, Some("yes"), "yes", 5, 10, 6000),
+            "rejected"
+        );
     }
 }

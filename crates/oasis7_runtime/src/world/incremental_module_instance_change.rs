@@ -10,7 +10,6 @@ use oasis7_formal_protocol::{
     incremental_state::{MerkleNodeReader, StateNamespaceV1 as Ns},
     incremental_value::{ValueNodeReader, ValueNodeWriter, ValueTreeError},
 };
-use oasis7_world_state::ModuleInstanceState;
 use oasis7_world_incremental::{
     incremental_module_instance_fields::{
         ModuleInstanceFieldV1 as Field, ModuleInstanceKeyV1, ModuleInstanceScalarRefV1 as Scalar,
@@ -18,6 +17,7 @@ use oasis7_world_incremental::{
     },
     incremental_module_instance_index::*,
 };
+use oasis7_world_state::ModuleInstanceState;
 
 pub fn contribute_module_instance_change<R, V, W, C>(
     qualification: &oasis7_proto::memory_budget::ReservedValue<

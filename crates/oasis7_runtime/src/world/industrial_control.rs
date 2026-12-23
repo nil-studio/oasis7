@@ -70,9 +70,18 @@ impl World {
     }
     /// Native grants bind the current credential generation as well as the
     /// immutable economic claim source. Reauthentication cannot revive a grant.
-    pub fn current_agent_owner(&self, agent: &str) -> Option<ResolvedAgentOwnerV1> { self.current_agent_owner_with_revocation_state(&self.capability_revocation_state, agent) }
-    pub(crate) fn current_agent_owner_with_revocation_state(&self, rev: &crate::capability_authorization::CapabilityRevocationState, agent: &str) -> Option<ResolvedAgentOwnerV1> {
-        let participant = rev.participants.bindings.values()
+    pub fn current_agent_owner(&self, agent: &str) -> Option<ResolvedAgentOwnerV1> {
+        self.current_agent_owner_with_revocation_state(&self.capability_revocation_state, agent)
+    }
+    pub(crate) fn current_agent_owner_with_revocation_state(
+        &self,
+        rev: &crate::capability_authorization::CapabilityRevocationState,
+        agent: &str,
+    ) -> Option<ResolvedAgentOwnerV1> {
+        let participant = rev
+            .participants
+            .bindings
+            .values()
             .find(|receipt| receipt.agent_id == agent);
         if let Some(receipt) = participant {
             return self.current_participant_owner(rev, receipt);
@@ -201,10 +210,7 @@ impl World {
         for candidate in rules.agent_orders.values() {
             meter.work(
                 1,
-                candidate
-                    .target_agent_id
-                    .len()
-                    .saturating_add(agent.len()) as u64,
+                candidate.target_agent_id.len().saturating_add(agent.len()) as u64,
             )?;
             if candidate.target_agent_id == agent && candidate.delivered_at.is_some() {
                 candidate_order = Some(candidate);

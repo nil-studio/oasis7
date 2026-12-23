@@ -134,7 +134,10 @@ impl SparseMaterials {
         let inner_count = mul(cells, 2)?;
         let outer_bytes =
             additional_nodes::<MaterialLedgerId, AmountEdits>(rows, self.outer_nodes.as_ref())?;
-        let inner_bytes = additional_nodes::<String, TickMaterialCellEdit>(inner_count, self.inner_nodes.as_ref())?;
+        let inner_bytes = additional_nodes::<String, TickMaterialCellEdit>(
+            inner_count,
+            self.inner_nodes.as_ref(),
+        )?;
         let mut bytes = add(outer_bytes, inner_bytes)?;
         for edit in edits.iter().flatten() {
             bytes = add(bytes, add(edit.retained.bytes(), edit._scratch.bytes())?)?;
@@ -147,8 +150,11 @@ impl SparseMaterials {
             self.outer_nodes.as_ref(),
             ctx,
         )?;
-        let inner =
-            MapGrowth::prepare::<String, TickMaterialCellEdit, _>(inner_count, self.inner_nodes.as_ref(), ctx)?;
+        let inner = MapGrowth::prepare::<String, TickMaterialCellEdit, _>(
+            inner_count,
+            self.inner_nodes.as_ref(),
+            ctx,
+        )?;
         ctx.charge_work(1, 0)?;
         Ok(PreparedTransitMaterials {
             edits,
@@ -288,8 +294,12 @@ impl MaterialRows<'_> {
     ) -> Result<PreparedTransitMaterials> {
         self.qualify(ctx)?;
         let prepare = |(id, kind, value): TransitMaterialEdit<'_>, ctx: &mut _| {
-            self.sparse
-                .prepare_ledger(id, || std::iter::once((kind, TickMaterialCellEdit::normalized(value))), usize::MAX, ctx)
+            self.sparse.prepare_ledger(
+                id,
+                || std::iter::once((kind, TickMaterialCellEdit::normalized(value))),
+                usize::MAX,
+                ctx,
+            )
         };
         let [first, second] = updates;
         if let (Some((id, kind, _)), Some(_)) = (first, second) {
@@ -306,7 +316,12 @@ impl MaterialRows<'_> {
             [
                 Some(self.sparse.prepare_ledger(
                     id,
-                    || cells.into_iter().flatten().map(|(kind, value)| (kind, TickMaterialCellEdit::normalized(value))),
+                    || {
+                        cells
+                            .into_iter()
+                            .flatten()
+                            .map(|(kind, value)| (kind, TickMaterialCellEdit::normalized(value)))
+                    },
                     usize::MAX,
                     ctx,
                 )?),
@@ -330,7 +345,9 @@ impl MaterialRows<'_> {
         self.qualify(ctx)?;
         // A route-only change must preserve the raw World ledger, including absence.
         let raw_only = !self.sparse.normalized() && self.latest.is_none();
-        let normalized_world = (!raw_only).then(|| self.normalized_world_base(ctx)).transpose()?;
+        let normalized_world = (!raw_only)
+            .then(|| self.normalized_world_base(ctx))
+            .transpose()?;
         Ok((normalized_world, &self.sparse.rows))
     }
 }
