@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import { installHotspotTooltipPlacement } from "./pixel_world_tooltip_placement.js";
 import { moveFocusFromHotspotTooltip } from "./pixel_world_hotspot_focus.js";
@@ -10,6 +10,23 @@ function isZhLocale(locale) {
 
 function tr(locale, zh, en) {
   return isZhLocale(locale) ? zh : en;
+}
+
+function formatHotspotAxisDistance(cmValue) {
+  const num = Number(cmValue);
+  if (!Number.isFinite(num)) return null;
+  const meters = num / 100;
+  if (Math.abs(meters) >= 1000) {
+    return `${(meters / 1000).toFixed(1).replace(/\.0$/, "")} km`;
+  }
+  return `${Math.round(meters)} m`;
+}
+
+export function formatHotspotSpatialCoordinates(pos) {
+  if (!pos || typeof pos !== "object") return "";
+  const xDist = formatHotspotAxisDistance(pos.x_cm ?? pos.xCm);
+  const yDist = formatHotspotAxisDistance(pos.y_cm ?? pos.yCm);
+  return xDist && yDist ? `${xDist}, ${yDist}` : "";
 }
 
 export function pixelWorldHotspotKindLabel(locale, kind) {
@@ -44,10 +61,10 @@ export function createHotspotFocusRestoration() {
     restore: () => {
       if (trigger) trigger.dataset.dismissedHover = "true";
       queueMicrotask(() => {
-      if (!trigger || !document.contains(trigger)) return;
-      trigger.dataset.restoringFocus = "true";
-      trigger.focus();
-      delete trigger.dataset.restoringFocus;
+        if (!trigger || !document.contains(trigger)) return;
+        trigger.dataset.restoringFocus = "true";
+        trigger.focus();
+        delete trigger.dataset.restoringFocus;
       });
     },
   };
@@ -88,12 +105,13 @@ export function PixelWorldHotspot(props) {
       class="pixel-world-hotspot"
       data-hotspot-kind={hotspot().kind}
       data-hotspot-hit-target="44"
-      data-renderer-target={props.rendererProjection ? 'true' : undefined}
+      data-renderer-target={props.rendererProjection ? "true" : undefined}
       disabled={!visible()}
       tabIndex={visible() ? 0 : -1}
       aria-hidden={!visible()}
       ref={buttonRef}
-      style={{ ...props.style,
+      style={{
+        ...props.style,
         display: visible() ? undefined : "none",
         "--hotspot-projected-x": props.style?.left,
         "--hotspot-projected-y": props.style?.top,
@@ -154,7 +172,9 @@ export function PixelWorldHotspot(props) {
           transform: `translate(${glyphOffset("left", "width")}px, ${glyphOffset("top", "height")}px)`,
           "pointer-events": "none",
         }}
-      >{hotspot().kind === "blocker" ? "!" : hotspot().kind === "goal" ? "G" : "i"}</span>
+      >
+        {hotspot().kind === "blocker" ? "!" : hotspot().kind === "goal" ? "G" : "i"}
+      </span>
     </button>
   );
 }
@@ -163,41 +183,74 @@ export function PixelWorldHotspotTooltip(props) {
   let tooltipRef;
   onMount(() => onCleanup(installHotspotTooltipPlacement(tooltipRef)));
   const hotspot = () => props.hotspot;
+  const normalizedKind = () => {
+    const raw = String(hotspot()?.kind || "info").trim().toLowerCase();
+    return raw === "blocker" || raw === "goal" ? raw : "info";
+  };
+  const glyph = () => (normalizedKind() === "blocker" ? "!" : normalizedKind() === "goal" ? "◆" : "i");
+  const spatialCoords = () => formatHotspotSpatialCoordinates(hotspot()?.pos);
+  const subHint = () => {
+    if (normalizedKind() === "blocker") {
+      return tr(props.locale, "只读阻塞热点 · 请结合下方下一步或指挥面板排障", "Read-only blocker telemetry · resolve via Next Move or Command");
+    }
+    if (normalizedKind() === "goal") {
+      return tr(props.locale, "只读目标锚点 · 代表当前阶段推进方向", "Read-only objective anchor · marks active stage target");
+    }
+    return tr(props.locale, "只读世界热点说明", "Read-only world hotspot telemetry");
+  };
+
   return (
     <Portal>
-    <div
-      id={pixelWorldHotspotTooltipId(hotspot())}
-      class="pixel-world-canvas__hotspot-tooltip"
-      data-hotspot-tooltip
-      ref={tooltipRef}
-      onMouseLeave={(event) => {
-        if (event.relatedTarget?.closest?.(".pixel-world-hotspot")?.getAttribute("aria-describedby") === pixelWorldHotspotTooltipId(hotspot())) return;
-        props.onHoverLeave?.();
-      }}
-      role="status"
-    >
-      <span data-hotspot-tooltip-body>{`${pixelWorldHotspotKindLabel(props.locale, hotspot().kind)}: ${hotspot().label}`}</span>
-      <button
-        type="button"
-        class="pixel-world-canvas__hotspot-tooltip-close"
-        aria-label={tr(props.locale, "关闭热点说明", "Close hotspot explanation")}
-        onKeyDown={(event) => {
-          if (event.key === "Tab" && moveFocusFromHotspotTooltip(tooltipRef, event.shiftKey)) event.preventDefault();
-          if (event.key === "Escape") {
+      <div
+        id={pixelWorldHotspotTooltipId(hotspot())}
+        class={`pixel-world-canvas__hotspot-tooltip pixel-world-canvas__hotspot-tooltip--${normalizedKind()}`}
+        data-hotspot-tooltip
+        data-hotspot-tooltip-kind={normalizedKind()}
+        ref={tooltipRef}
+        onMouseLeave={(event) => {
+          if (event.relatedTarget?.closest?.(".pixel-world-hotspot")?.getAttribute("aria-describedby") === pixelWorldHotspotTooltipId(hotspot())) return;
+          props.onHoverLeave?.();
+        }}
+        role="status"
+      >
+        <span class="pixel-world-canvas__hotspot-tooltip-icon" aria-hidden="true">{glyph()}</span>
+        <div class="pixel-world-canvas__hotspot-tooltip-content">
+          <div class="pixel-world-canvas__hotspot-tooltip-meta">
+            <span class="pixel-world-canvas__hotspot-tooltip-badge">
+              {tr(props.locale, `${pixelWorldHotspotKindLabel(props.locale, hotspot().kind)}热点`, `${pixelWorldHotspotKindLabel(props.locale, hotspot().kind)} Hotspot`)}
+            </span>
+            <Show when={spatialCoords()}>
+              <span class="pixel-world-canvas__hotspot-tooltip-coords" data-testid="hotspot-tooltip-coords">
+                {spatialCoords()}
+              </span>
+            </Show>
+          </div>
+          <span class="pixel-world-canvas__hotspot-tooltip-title" data-hotspot-tooltip-body>
+            {`${pixelWorldHotspotKindLabel(props.locale, hotspot().kind)}: ${hotspot().label}`}
+          </span>
+          <span class="pixel-world-canvas__hotspot-tooltip-hint">{subHint()}</span>
+        </div>
+        <button
+          type="button"
+          class="pixel-world-canvas__hotspot-tooltip-close"
+          aria-label={tr(props.locale, "关闭热点说明", "Close hotspot explanation")}
+          onKeyDown={(event) => {
+            if (event.key === "Tab" && moveFocusFromHotspotTooltip(tooltipRef, event.shiftKey)) event.preventDefault();
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              props.onClose?.();
+            }
+          }}
+          onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
             props.onClose?.();
-          }
-        }}
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          props.onClose?.();
-        }}
-      >
-        ×
-      </button>
-    </div>
+          }}
+        >
+          ×
+        </button>
+      </div>
     </Portal>
   );
 }
