@@ -224,7 +224,8 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
         async initialize({ runId, fence }) { checked(); await localRecovery.initializeRun(runId, { fence }); checked(); budgetRunId = runId; },
         async reserve(candidate) {
           checked(); if (!budgetRunId) fail("run_budget_missing");
-          const durable = await localRecovery.reserveModelCall(budgetRunId, candidate.inputBytes, candidate.maxOutputTokens); checked();
+          const durable = await localRecovery.reserveModelCall(budgetRunId, candidate.inputBytes, candidate.maxOutputTokens,
+            ...(device ? [{ source: "device", localOutputBytes: candidate.localOutputBytes }] : [])); checked();
           const shared = await modelSession.reserveExecution(candidate); checked();
           return { durable, shared };
         },

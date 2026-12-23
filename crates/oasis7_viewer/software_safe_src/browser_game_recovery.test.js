@@ -19,6 +19,20 @@ function setup() {
   return { storage, records, create };
 }
 describe("browser original-operation recovery", () => {
+  it("retains independent device bytes across reopen and BYOK settlement on the same durable run", async () => {
+    const { create } = setup();
+    const first = create({ now: () => 1000 });
+    await first.initializeRun("shared", { fence: scope.fence });
+    const device = await first.reserveModelCall("shared", 60000, 512, { source: "device", localOutputBytes: 8192 });
+    expect(device).toMatchObject({ source: "device", localOutputBytes: 8192 });
+    const reopened = create({ now: () => 1000 });
+    expect(await reopened.initializeRun("shared", { fence: scope.fence })).toMatchObject({ callsReserved: 1, deviceBytesReserved: 68192 });
+    await reopened.settleModelCall("shared", device, null);
+    const byok = await reopened.reserveModelCall("shared", 1000, 512);
+    expect(await reopened.settleModelCall("shared", byok, { inputTokens: 100, outputTokens: 20 })).toMatchObject({ callsReserved: 2, deviceBytesReserved: 68192, tokensReserved: 60632 });
+    await expect(reopened.reserveModelCall("shared", 60000, 512, { source: "device", localOutputBytes: 8192 })).rejects.toMatchObject({ code: "run_budget_exhausted" });
+    expect((await create({ now: () => 1000 }).getRunBudget("shared")).deviceBytesReserved).toBe(68192);
+  });
   const selection = boundedFirstProductionSelection({ factory: "factory", recipe: "recipe.smelter.iron_ingot", batches: 1,
     maxElectricity: 8, maxConsume: [{ kind: "iron_ore", amount: 4 }, { kind: "carbon_fuel", amount: 1 }, { kind: "maintenance_part", amount: 1 }] }, "agent");
   it.each(["unknown", "pending", "rejected", "committed"])("consumes one Agent action permit durably for %s and never refunds it on Start", async (state) => {

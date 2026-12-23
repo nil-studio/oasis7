@@ -1,8 +1,9 @@
 // dark adapter: #10774. Normalizes local inference only; never invokes tools or a world port.
 import { BrowserModelError, normalizeBrowserModelResponse, validateBrowserModelInputs } from "./browser_model_provider.js";
 import { BrowserDeviceModelError } from "./browser_device_model.js";
+import { BROWSER_GAME_RUN_LIMITS } from "./browser_model_limits.js";
 const MODEL = "browser-native-device";
-export const DEVICE_OUTPUT_BYTES = 8192;
+export const DEVICE_OUTPUT_BYTES = BROWSER_GAME_RUN_LIMITS.maxDeviceOutputBytes;
 const bytes = (value) => new TextEncoder().encode(value).byteLength;
 const fail = (code) => { throw new BrowserModelError(code); };
 const abortIfNeeded = (signal) => { if (signal?.aborted) fail("cancelled"); };

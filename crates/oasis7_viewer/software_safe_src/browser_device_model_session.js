@@ -6,7 +6,8 @@ const fail = (code) => { throw new BrowserDeviceModelError(code); };
 const FIXTURE_TOOL = Object.freeze({ type: "function", function: {
   name: "read_fixture", parameters: { type: "object", properties: {}, additionalProperties: false },
 } });
-const CALL_LIMIT = 8, BYTE_LIMIT = 131072;
+import { BROWSER_GAME_RUN_LIMITS } from "./browser_model_limits.js";
+const CALL_LIMIT = BROWSER_GAME_RUN_LIMITS.maxCalls, BYTE_LIMIT = BROWSER_GAME_RUN_LIMITS.maxDeviceBytes;
 export function createBrowserDeviceModelSession({ languageModel = globalThis.LanguageModel,
   availability = browserDeviceModelAvailability, open = openBrowserDeviceModel } = {}) {
   let revision = 0, checked = false, stopped = true, disposed = false, phase = "idle";
