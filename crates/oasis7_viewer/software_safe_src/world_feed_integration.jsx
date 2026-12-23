@@ -1,4 +1,5 @@
 import { WorldFeedPanel } from "./world_feed_panel.jsx";
+import { resolveAsyncReliefEchoes } from "./cliffhanger_relief_model.js";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
 import {
   pixelWorldReadableAgentLabel,
@@ -36,6 +37,11 @@ export function WorldFeedSurface({ core, locale, tr, onReloadSnapshot, onRetryFe
     observeState?.();
     return core.state.worldFeed;
   };
+  const reliefEchoes = () => {
+    observeState?.();
+    const loc = typeof locale === "function" ? locale() : locale;
+    return resolveAsyncReliefEchoes(core?.state?.snapshot?.player_gameplay, loc);
+  };
   const retryFeed = () => {
     if (typeof onRetryFeed === "function") {
       return onRetryFeed();
@@ -46,6 +52,7 @@ export function WorldFeedSurface({ core, locale, tr, onReloadSnapshot, onRetryFe
   return (
     <WorldFeedPanel
       feed={feed}
+      reliefEchoes={reliefEchoes}
       locale={locale}
       tr={tr}
       onReloadSnapshot={onReloadSnapshot}

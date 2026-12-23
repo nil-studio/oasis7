@@ -623,6 +623,42 @@ fn capability_action_cli_signs_and_projects_dual_clearance_parity() {
 }
 
 #[test]
+fn cliffhanger_and_relief_echo_parity_preserves_window_and_strips_forbidden_keys() {
+    for (bps, should_show) in [
+        (6_900_u32, false),
+        (7_000, true),
+        (9_500, true),
+        (10_000, false),
+    ] {
+        let raw_gp = json!({
+            "available_actions": [],
+            "next_dispatch_cliffhanger": {"milestone_id": "job-1", "progress_bps": bps, "completed_units": bps / 100, "target_units": 100},
+            "async_relief_echoes": [{"settlement_id": "r-1", "crisis_context_tag": "dust_storm", "cumulative_unique_assisted_count": 2, "issues_ledger_reward": false, "taker_balance": 99, "custom_callsign": "secret", "taker_agent_id": "t-1"}]
+        });
+        let gp = oasis7_pure_api_client_support::enrich_player_gameplay_capability_summary(raw_gp);
+        assert_eq!(gp.get("next_dispatch_cliffhanger").is_some(), should_show);
+        if should_show {
+            assert_eq!(gp["next_dispatch_cliffhanger"]["progress_bps"], bps);
+        }
+        let echo_text = gp["async_relief_echoes"].to_string();
+        for key in [
+            "taker_balance",
+            "taker_electricity",
+            "taker_route",
+            "taker_intent",
+            "custom_callsign",
+            "provider_custom_callsign",
+            "taker_custom_callsign",
+            "taker_agent_id",
+            "taker_material_ledger",
+            "taker_private_state",
+        ] {
+            assert!(!echo_text.contains(key), "forbidden key leaked: {key}");
+        }
+    }
+}
+
+#[test]
 fn quote_declare_war_cli_signs_request_and_preserves_logistics_runway_response() {
     let priv_hex = fixed_private_key_hex(81);
     let mut args = ArgCursor {

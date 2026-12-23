@@ -2,6 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import { compareUnsignedDecimal } from "./world_feed_state.js";
 import { pixelWorldMajorEventPresentation } from "./pixel_world_presentation.js";
 import { pixelWorldReadableModuleLabel } from "./pixel_world_identity.js";
+import { AsyncReliefEchoList } from "./cliffhanger_relief_surface.jsx";
 
 function readFeed(props) {
   return typeof props.feed === "function" ? props.feed() : props.feed || {};
@@ -393,6 +394,7 @@ function WorldFeedPanel(props) {
             </Show>
           </div>
         </Show>
+        <AsyncReliefEchoList echoes={typeof props.reliefEchoes === "function" ? props.reliefEchoes() : props.reliefEchoes} locale={locale()} />
       </div>
     </details>
   );

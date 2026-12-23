@@ -482,3 +482,121 @@ fn service_record_derives_badges_and_isolates_owner_private_callsign() {
             .is_none()
     );
 }
+
+#[test]
+fn cliffhanger_window_bounds_and_owner_scoping() {
+    let mut server = projection_server(false);
+    let mut owner = register(&mut server);
+    let mut other = RuntimeLiveSession::new();
+    for (tick, expected_bps) in [
+        (69, None),
+        (70, Some(7_000)),
+        (95, Some(9_500)),
+        (100, None),
+    ] {
+        let mut snap = server.world.snapshot();
+        snap.state.time = tick;
+        snap.state.pending_recipe_jobs.insert(
+            99,
+            oasis7_world_state::RecipeJobState {
+                industrial_root_ref: None,
+                emergency_power_world_binding: None,
+                committed_recipe_origin: None,
+                job_id: 99,
+                requester_agent_id: "a".into(),
+                factory_id: "factory.smelter.mk1".into(),
+                recipe_id: "refine_iron_ingot".into(),
+                accepted_batches: 1,
+                consume: vec![],
+                produce: vec![],
+                byproducts: vec![],
+                power_required: 1,
+                power_owner_agent_id: Some("a".into()),
+                duration_ticks: 100,
+                consume_ledger: oasis7_world_state::MaterialLedgerId::agent("a"),
+                output_ledger: oasis7_world_state::MaterialLedgerId::agent("a"),
+                bottleneck_tags: vec![],
+                logistics_route_ids: vec![],
+                logistics_path_ids: vec![],
+                ready_at: 100,
+            },
+        );
+        let journal = server.world.journal().clone();
+        server.world = oasis7_runtime_host::world::from_snapshot(snap, journal).unwrap();
+        let pg = wire(&ViewerResponse::Snapshot {
+            snapshot: server.compat_snapshot_for_session(&mut owner),
+        })["snapshot"]["player_gameplay"]
+            .clone();
+        assert_eq!(
+            pg.pointer("/next_dispatch_cliffhanger/progress_bps")
+                .and_then(Value::as_u64),
+            expected_bps,
+            "tick={tick}"
+        );
+        let pub_pg = wire(&ViewerResponse::Snapshot {
+            snapshot: server.compat_snapshot_for_session(&mut other),
+        });
+        assert!(
+            pub_pg
+                .pointer("/snapshot/player_gameplay/next_dispatch_cliffhanger")
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn async_relief_echoes_sanitized_and_feed_harvest_count() {
+    use oasis7_agent_api::spatial_beacon::{
+        EscrowBeaconSide, EscrowBeaconStatus, EscrowSettlementCurrency,
+        SiteBeaconFulfilledReceiptV1, SpatialBeaconRegistryV1,
+    };
+    use oasis7_world_projection::cliffhanger_and_relief_echo::ASYNC_RELIEF_ECHO_FORBIDDEN_KEYS;
+    let mut server = projection_server(false);
+    let mut owner = register(&mut server);
+    server.advance_owner_acknowledged_seq("owner", "a");
+    let mut snap = server.world.snapshot();
+    let mut registry = SpatialBeaconRegistryV1::default();
+    registry.fulfill_receipts_by_request.insert(
+        "req-relief-1".into(),
+        SiteBeaconFulfilledReceiptV1 {
+            receipt_id: "rcpt-relief-1".into(),
+            request_id: "req-relief-1".into(),
+            beacon_id: "beacon-1".into(),
+            site_id: "site-north".into(),
+            location_id: "loc-north".into(),
+            maker_owner_id: "owner".into(),
+            taker_agent_id: "taker-secret-xyz".into(),
+            taker_material_ledger: oasis7_world_state::MaterialLedgerId::agent("taker-secret-xyz"),
+            side: EscrowBeaconSide::SellMaterial,
+            material_kind: "iron_ingot".into(),
+            filled_qty: 4,
+            settlement_currency: EscrowSettlementCurrency::Electricity,
+            unit_price_electricity_or_oc: 2,
+            total_payment_settled: 8,
+            previous_revision: 1,
+            new_revision: 2,
+            remaining_qty_after: 2,
+            locked_escrow_balance_after: 4,
+            slot_status_after: EscrowBeaconStatus::Active,
+            conflict_exposure_enrolled: false,
+            fulfilled_at_tick: 12,
+        },
+    );
+    snap.state.store_spatial_beacon_registry(&registry);
+    let journal = server.world.journal().clone();
+    server.world = oasis7_runtime_host::world::from_snapshot(snap, journal).unwrap();
+    let pg = wire(&ViewerResponse::Snapshot {
+        snapshot: server.compat_snapshot_for_session(&mut owner),
+    })["snapshot"]["player_gameplay"]
+        .clone();
+    let echoes = pg["async_relief_echoes"].as_array().unwrap();
+    assert_eq!(echoes.len(), 1);
+    assert_eq!(echoes[0]["cumulative_unique_assisted_count"], 1);
+    assert_eq!(echoes[0]["issues_ledger_reward"], false);
+    assert_eq!(pg["harvest_unpack_header"]["relief_beacon_ack_count"], 1);
+    let serialized = pg["async_relief_echoes"].to_string();
+    assert!(!serialized.contains("taker-secret-xyz"));
+    for key in ASYNC_RELIEF_ECHO_FORBIDDEN_KEYS {
+        assert!(!serialized.contains(key), "forbidden key leaked: {key}");
+    }
+}
