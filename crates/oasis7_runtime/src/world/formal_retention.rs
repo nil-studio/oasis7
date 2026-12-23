@@ -782,7 +782,7 @@ struct AgentIntentCandidate {
     hot_entry_bytes: usize,
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "formal_retention_tests.rs"]
 mod tests;
 

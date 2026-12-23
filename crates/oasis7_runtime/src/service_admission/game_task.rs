@@ -592,5 +592,5 @@ pub fn prepare_publish<'a>(
     }
     serde_json::to_value(publish_receipt(request, committed_height)?).map_err(|e| e.to_string())
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests;

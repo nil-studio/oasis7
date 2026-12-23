@@ -893,6 +893,6 @@ pub(in crate::world) mod factory_wear_shadow;
 #[path = "paged_tick_rule_plan_tests.rs"]
 pub(in crate::world) mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_rule_plan_four_guest_tests.rs"]
 mod four_guest_tests;

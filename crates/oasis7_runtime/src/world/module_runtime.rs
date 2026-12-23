@@ -6,7 +6,7 @@ use oasis7_wasm_abi::{
     ModuleInvocationProvenance, ModuleOutput, ModuleSandbox, ModuleStateUpdate,
     validate_module_command_declarations, validate_module_command_envelope,
 };
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 use oasis7_wasm_router::{PreparedSubscription, prepare_subscriptions};
 
 use super::super::util::{hash_json, to_canonical_cbor};
@@ -14,7 +14,7 @@ use super::super::{
     EffectOrigin, ModuleArtifact, ModuleEvent, ModuleEventKind, ModuleKind, ModuleLimits,
     ModuleManifest, ModuleRegistry, WorldError, WorldEventBody, WorldTime,
 };
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 use super::PreparedSubscriptionCacheEntry;
 use super::World;
 use super::capability_authorization_command_stage::{
@@ -432,11 +432,11 @@ fn enforce_pure_policy_hooks_for_target<T: ModuleCallTarget + ?Sized>(
 pub(super) mod policy_input;
 pub(super) use policy_input::prepare_legacy_policy_hook_input;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "module_runtime_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 fn prepared_subscription_cache_key(manifest: &ModuleManifest) -> Result<String, WorldError> {
     let record_key = ModuleRegistry::record_key(&manifest.module_id, &manifest.version);
     let subscription_hash = hash_json(&manifest.subscriptions)?;
@@ -446,7 +446,7 @@ fn prepared_subscription_cache_key(manifest: &ModuleManifest) -> Result<String, 
     ))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 fn prepared_subscription_lookup_key(manifest: &ModuleManifest) -> String {
     format!(
         "{}|wasm={}",
@@ -566,7 +566,7 @@ impl World {
         None
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "test_tier_full"))]
     fn prepared_subscriptions_for_manifest(
         &mut self,
         manifest: &ModuleManifest,

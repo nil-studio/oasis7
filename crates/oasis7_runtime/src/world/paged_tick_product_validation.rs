@@ -202,7 +202,7 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "test_tier_full"))]
     pub(super) fn contribute_product_validation(
         &mut self,
         front: &FrontData,
@@ -376,6 +376,6 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_product_validation_tests.rs"]
 mod tests;

@@ -312,7 +312,7 @@ impl CommandFieldAllocations {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
     use oasis7_formal_protocol::incremental_value::ValueIoBudget;

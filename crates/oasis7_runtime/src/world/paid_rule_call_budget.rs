@@ -7,7 +7,7 @@ use crate::world::{
     capability_authorization_command_stage::RawCommandWorker,
     paid_rule_budget_scope::{PaidControlBacking, PaidRuleBudgetError, PaidRuleBudgetScope},
 };
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_proto::memory_budget::{MemoryReservation, ReservedValue};
 use oasis7_wasm_abi::{
@@ -24,7 +24,7 @@ use oasis7_wasm_executor::{
 use oasis7_wasm_orchestrator::{
     CancellationPort, FrozenRows, LogicalUsage, PortError, PreparedSerialCall,
 };
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 use oasis7_world_state::control_page_cbor::ControlPageError;
 use std::{
@@ -549,6 +549,6 @@ impl Source<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paid_rule_call_budget_tests.rs"]
 mod tests;

@@ -1034,10 +1034,10 @@ pub(in crate::world) use native_actor_stocks::{
     ContractActorStockSource, NativeActorStock, PreparedNativeActorStocks, PreparedWarStock,
 };
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "capability_authorization_module_charge_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "capability_authorization_module_action_fee_tests.rs"]
 mod action_fee_tests;

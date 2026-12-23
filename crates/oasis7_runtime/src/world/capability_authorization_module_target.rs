@@ -28,7 +28,7 @@ use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue}
 use oasis7_wasm_abi::{
     ModuleCallErrorCode, ModuleEffectIntent, ModuleManifest, ModuleOutput, ModuleRegistry,
 };
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 use oasis7_world_state::control_page_cbor::{
     EffectIntentParts, ModuleCallFailureParts, ModuleEmitEventParts, ModuleStateUpdateParts,
@@ -468,6 +468,6 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "capability_authorization_module_target_tests.rs"]
 mod tests;

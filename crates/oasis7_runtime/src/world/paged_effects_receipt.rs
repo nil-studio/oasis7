@@ -638,7 +638,7 @@ fn denied<C: FnMut() -> bool>(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_effects_receipt_tests.rs"]
 mod tests;
 
@@ -664,6 +664,6 @@ impl ReceiptAllocations {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_effects_receipt_binding_tests.rs"]
 mod binding_work_tests;

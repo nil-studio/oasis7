@@ -331,6 +331,6 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_actor_dispatch_tests.rs"]
 mod tests;
