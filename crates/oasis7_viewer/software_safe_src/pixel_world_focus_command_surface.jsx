@@ -6,6 +6,8 @@ import { AgentServiceRecordBadges } from "./agent_service_record_badges.jsx";
 import { resolveAgentServiceRecordView } from "./agent_service_record_model.js";
 import { NextDispatchCliffhangerBar } from "./cliffhanger_relief_surface.jsx";
 import { resolveCliffhangerView } from "./cliffhanger_relief_model.js";
+import { HarvestUnpackHeader, OutcomeDispatchCard } from "./outcome_dispatch_surface.jsx";
+import { resolveHarvestUnpackView, resolveOutcomeDispatchView } from "./outcome_dispatch_model.js";
 import {
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
@@ -349,6 +351,19 @@ export function PixelWorldFocusCommandSurface(props) {
           {(rec) => <AgentServiceRecordBadges view={rec()} locale={locale()} showSignature={true} />}
         </Show>
         <NextDispatchCliffhangerBar view={resolveCliffhangerView(core.state.snapshot?.player_gameplay, locale())} locale={locale()} />
+        <Show when={(() => {
+          const gp = core.state.snapshot?.player_gameplay;
+          const hv = resolveHarvestUnpackView(gp, locale());
+          const dv = resolveOutcomeDispatchView(gp, locale());
+          return hv || dv ? { hv, dv, sr: resolveAgentServiceRecordView(gp, locale()) } : null;
+        })()}>
+          {(flywheel) => (
+            <div class="pixel-world-focus-flywheel-cards" data-testid="focus-command-flywheel-cards">
+              <HarvestUnpackHeader view={flywheel().hv} locale={locale()} />
+              <OutcomeDispatchCard view={flywheel().dv} serviceRecord={flywheel().sr} locale={locale()} />
+            </div>
+          )}
+        </Show>
         <Show when={!chatCapability().enabled}>
           <div class="empty">{chatCapability().reason}</div>
         </Show>

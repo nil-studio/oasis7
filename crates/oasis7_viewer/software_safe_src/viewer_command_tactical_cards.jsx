@@ -46,6 +46,19 @@ function selectTargetWithFallback(target, customHandler) {
   core.applySelection?.(target);
 }
 
+export function dispatchStagePanToTarget(target, customViewHandler = null) {
+  if (!target?.kind || !target?.id) return;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("oasis7:pixel-world-pan-to-entity", { detail: target }));
+  }
+  const inFocus = typeof document !== "undefined"
+    && document.body?.classList?.contains?.("pixel-world-focus-active") === true;
+  if (!inFocus) {
+    if (typeof customViewHandler === "function") customViewHandler();
+    else focusViewerPanel("viewer-stage-panel");
+  }
+}
+
 const MODULE_KIND_ZH = {
   factory: "工业厂房",
   relay: "通信中继",
@@ -250,6 +263,18 @@ export function FacilityTacticalCard(props) {
               <span class="target-card__coords-pill">{info().coords}</span>
               <button
                 type="button"
+                class="route-handoff-btn command-tactical-card__pan-btn"
+                data-testid="command-facility-pan-stage"
+                onClick={() => {
+                  const mod = props.module?.();
+                  const id = mod?.id || mod?.entity_id;
+                  if (id) dispatchStagePanToTarget({ kind: "module_visual", id });
+                }}
+              >
+                {tr(props.locale(), "⊕ 视野居中", "⊕ Center")}
+              </button>
+              <button
+                type="button"
                 class="route-handoff-btn command-tactical-card__map-btn"
                 data-testid="command-facility-view-map"
                 onClick={handleViewMap}
@@ -392,6 +417,14 @@ export function AgentTacticalLoadoutCard(props) {
                   {info().depotBadge}
                 </span>
               </Show>
+              <button
+                type="button"
+                class="route-handoff-btn command-tactical-card__pan-btn"
+                data-testid="command-agent-pan-stage"
+                onClick={() => dispatchStagePanToTarget({ kind: "agent", id: info().agentId })}
+              >
+                {tr(props.locale(), "⊕ 视野居中", "⊕ Center")}
+              </button>
               <button
                 type="button"
                 class="route-handoff-btn command-tactical-card__map-btn"
@@ -608,6 +641,17 @@ export function FocusLocationTacticalCard(props) {
             </span>
             <div class="command-tactical-card__header-actions">
               <span class="target-card__coords-pill">{locInfo().coords}</span>
+              <button
+                type="button"
+                class="route-handoff-btn command-tactical-card__pan-btn"
+                data-testid="focus-location-pan-stage"
+                onClick={() => {
+                  const id = loc()?.id;
+                  if (id) dispatchStagePanToTarget({ kind: "location", id });
+                }}
+              >
+                {tr(locale(), "⊕ 视野居中", "⊕ Center")}
+              </button>
               <Show when={typeof props.onViewMap === "function"}>
                 <button
                   type="button"

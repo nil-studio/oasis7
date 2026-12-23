@@ -1,4 +1,5 @@
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
+import { resolveCanvasRightSafeLimit } from "./pixel_world_tactical_units.js";
 
 const TOPOLOGY_COMPOUND_PALETTE = {
   silicate_matrix: [126, 144, 99],
@@ -641,7 +642,13 @@ export function drawHotspotMicroCallout(
     }
   }
   const pillTop = placeAbove ? pt.y - 30 : pt.y + 11;
-  drawPillLabelFn(context, `${prefix}${clipped}`, pt.x + (placeAbove ? 14 : 0), pillTop, {
+  const fullText = `${prefix}${clipped}`;
+  const estHalfW = Math.ceil(fullText.length * (isZh ? 5.9 : 4.2) + 12);
+  const rightSafe = resolveCanvasRightSafeLimit(width);
+  if (pt.x > rightSafe + 14) return;
+  const rawX = pt.x + (placeAbove ? 14 : 0);
+  const safeX = clamp(rawX, estHalfW + 10, Math.max(estHalfW + 10, rightSafe - estHalfW - 4));
+  drawPillLabelFn(context, fullText, safeX, pillTop, {
     borderColor: isBlocker ? "rgba(248, 113, 113, 0.78)" : "rgba(251, 191, 36, 0.75)",
     textColor: isBlocker ? "#fecaca" : "#fef3c7",
     bgColor: isBlocker ? "rgba(46, 12, 16, 0.9)" : "rgba(38, 26, 10, 0.9)",

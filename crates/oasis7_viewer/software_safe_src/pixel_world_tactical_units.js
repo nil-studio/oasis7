@@ -21,13 +21,94 @@ function formatDistanceCm(a, b) {
     : `${Math.round(meters)} m`;
 }
 
-function isDepotDegraded(depot) {
+export function isDepotDegraded(depot) {
   if (!depot) return false;
   if (String(depot.status || "").toLowerCase() === "degraded") return true;
   if ((depot.upkeep_paid ?? depot.upkeepPaid) === false) return true;
   const rem = Number(depot.throughput_remaining_units ?? depot.throughputRemainingUnits);
   const lim = Number(depot.throughput_limit_units_per_epoch ?? depot.throughputLimitUnitsPerEpoch);
   return Number.isFinite(rem) && Number.isFinite(lim) && lim > 0 && (rem / lim) < 0.3;
+}
+
+export function resolveLocationDepotRecord(location, renderState) {
+  if (!location) return null;
+  const depots = renderState?.micro_depot_facilities || [];
+  const matched = depots.find((d) => {
+    const locId = d.location_id || d.locationId || null;
+    if (locId && location.id && locId === location.id) return true;
+    if (!location.pos || !d?.pos) return false;
+    return Math.hypot(Number(d.pos.x_cm) - Number(location.pos.x_cm), Number(d.pos.y_cm) - Number(location.pos.y_cm)) < 50_000;
+  }) || null;
+  if (!matched) return null;
+  const rem = Number(matched.throughput_remaining_units ?? matched.throughputRemainingUnits);
+  const lim = Number(matched.throughput_limit_units_per_epoch ?? matched.throughputLimitUnitsPerEpoch);
+  const pct = Number.isFinite(rem) && Number.isFinite(lim) && lim > 0
+    ? clamp(Math.round((rem / lim) * 100), 0, 100)
+    : null;
+  const unpaid = (matched.upkeep_paid ?? matched.upkeepPaid) === false;
+  const degraded = isDepotDegraded(matched);
+  return { record: matched, rem, lim, pct, unpaid, degraded };
+}
+
+export function resolveCorridorEndpointHealth(link, renderState) {
+  const locations = renderState?.locations || [];
+  const findEndpointLoc = (explicitId, pt) => {
+    if (explicitId) {
+      const exact = locations.find((l) => l.id === explicitId);
+      if (exact) return exact;
+    }
+    if (!pt) return null;
+    return locations.find((l) => l?.pos && Math.hypot(Number(l.pos.x_cm) - Number(pt.x_cm), Number(l.pos.y_cm) - Number(pt.y_cm)) < 50_000) || null;
+  };
+  const srcLoc = findEndpointLoc(link?.source_location_id, link?.from);
+  const dstLoc = findEndpointLoc(link?.target_location_id || link?.location_id, link?.to);
+  const srcDepot = resolveLocationDepotRecord(srcLoc, renderState);
+  const dstDepot = resolveLocationDepotRecord(dstLoc, renderState);
+
+  const hasSlag = (loc) => Boolean(
+    loc && (loc.slag_subgrade_backfilled === true || ((Number(loc.settled_landmark_stamp_bits) || 0) & 2) !== 0),
+  );
+  const slagSubgrade = hasSlag(srcLoc) || hasSlag(dstLoc);
+
+  const degradedCandidates = [srcDepot, dstDepot].filter((d) => d?.degraded);
+  if (degradedCandidates.length === 0) {
+    return { endpointDegraded: false, worstPct: null, unpaid: false, slagSubgrade };
+  }
+  degradedCandidates.sort((a, b) => (a.pct ?? 999) - (b.pct ?? 999));
+  const worst = degradedCandidates[0];
+  return {
+    endpointDegraded: true,
+    worstPct: worst.pct,
+    unpaid: Boolean(worst.unpaid),
+    slagSubgrade,
+  };
+}
+
+export function drawSlagSubgradeSleepers(context, fromPt, toPt, associated, degraded, blocked) {
+  if (!fromPt || !toPt) return;
+  const dx = toPt.x - fromPt.x;
+  const dy = toPt.y - fromPt.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 44) return;
+  const ux = dx / dist;
+  const uy = dy / dist;
+  const nx = -uy;
+  const ny = ux;
+  const halfTie = associated || degraded ? 5.2 : 4.2;
+  context.strokeStyle = blocked
+    ? "rgba(248, 113, 113, 0.34)"
+    : degraded
+      ? "rgba(251, 146, 60, 0.38)"
+      : (associated ? "rgba(56, 189, 248, 0.36)" : "rgba(148, 163, 184, 0.28)");
+  context.lineWidth = 1.5;
+  context.beginPath();
+  for (let d = 22; d <= dist - 22; d += 14) {
+    const cx = fromPt.x + ux * d;
+    const cy = fromPt.y + uy * d;
+    context.moveTo(cx - nx * halfTie, cy - ny * halfTie);
+    context.lineTo(cx + nx * halfTie, cy + ny * halfTie);
+  }
+  context.stroke();
 }
 
 export function classifyAgentChassisRole(agent, renderState) {
@@ -44,19 +125,31 @@ export function classifyAgentChassisRole(agent, renderState) {
   return "command";
 }
 
+export function formatAgentChassisRoleLabel(role, isZh, isActiveCommand = false) {
+  if (role === "hauler") {
+    return isZh ? "重装货运车" : "Heavy Hauler";
+  }
+  if (role === "scout") {
+    return isZh ? "勘探侦察车" : "Recon Scout";
+  }
+  const star = isActiveCommand ? "★ " : "";
+  return isZh ? `${star}指挥履带车` : `${star}Command Rover`;
+}
+
+export function isLayerDimmedBySpotlight(activeFilter, layerKind) {
+  const filter = String(activeFilter || "").trim();
+  if (!filter) return false;
+  return filter !== layerKind;
+}
+
 export function resolveAgentOperationalHealth(agent, renderState) {
   const isActiveCommand = Boolean(
     agent?.id && agent.id === renderState?.commercial_surface?.active_agent_id,
   );
   const locId = agent?.location_id || null;
   const loc = locId ? (renderState?.locations || []).find((l) => l.id === locId) : null;
-  const depots = renderState?.micro_depot_facilities || [];
-  const matchedDepot = depots.find((d) => {
-    if ((d.location_id || d.locationId) && (d.location_id || d.locationId) === locId) return true;
-    if (!loc?.pos || !d?.pos) return false;
-    return Math.hypot(Number(d.pos.x_cm) - Number(loc.pos.x_cm), Number(d.pos.y_cm) - Number(loc.pos.y_cm)) < 50_000;
-  }) || null;
-  const atDegradedDepot = isDepotDegraded(matchedDepot);
+  const matchedDepot = loc ? resolveLocationDepotRecord(loc, renderState) : null;
+  const atDegradedDepot = Boolean(matchedDepot?.degraded);
 
   const res = agent?.resources && typeof agent.resources === "object" ? agent.resources : {};
   const totalUnits = Object.values(res).reduce((acc, val) => acc + (Number(val) > 0 ? Number(val) : 0), 0);
@@ -70,6 +163,174 @@ export function resolveAgentOperationalHealth(agent, renderState) {
     lowPower,
     bars: clamp(bars, 1, 3),
   };
+}
+
+export function resolveCanvasRightSafeLimit(width) {
+  const doc = typeof document !== "undefined" ? document : null;
+  if (!doc) return width - 24;
+  const focusActive = doc.body?.classList?.contains?.("pixel-world-focus-active") === true;
+  if (focusActive) {
+    const focusDrawerOpen = Boolean(doc.getElementById?.("viewer-focus-command-drawer")?.open);
+    return focusDrawerOpen ? Math.max(260, width - 454) : width - 24;
+  }
+  const hash = typeof window !== "undefined" ? String(window.location?.hash || "") : "";
+  const routeOverlayOpen = (hash === "#viewer-targets-panel" || hash === "#viewer-details-panel")
+    && Boolean(doc.getElementById?.(hash.slice(1)));
+  if (routeOverlayOpen && width >= 1024) {
+    return Math.max(260, width - 462);
+  }
+  const worldFeedOpen = Boolean(doc.getElementById?.("viewer-world-feed")?.open);
+  if (worldFeedOpen && width >= 960) {
+    return Math.max(260, width - 452);
+  }
+  return width - 24;
+}
+
+export function drawTacticalLocationHub(
+  context,
+  location,
+  point,
+  renderState,
+  isSelected,
+  isHovered,
+  isZh,
+  animationMs,
+  locLabel,
+  width,
+  drawPillLabelFn,
+  drawCornerBracketsFn,
+) {
+  const isPrimary = location.marker_role === "primary_hub";
+  const depotInfo = resolveLocationDepotRecord(location, renderState);
+  const degraded = Boolean(depotInfo?.degraded);
+  const stationedCount = (renderState?.agents || []).filter((a) => a?.location_id === location.id).length;
+
+  const pulse = 1 + (0.04 * Math.sin((animationMs / 400) + String(location.id || "").length));
+  const w = Math.round((isPrimary ? 24 : 21) * pulse);
+  const h = Math.round((isPrimary ? 20 : 18) * pulse);
+  const padW = w + 10;
+  const padH = h + 10;
+
+  // Stepped industrial foundation apron
+  context.fillStyle = degraded ? "rgba(42, 20, 12, 0.7)" : "rgba(10, 29, 34, 0.66)";
+  context.fillRect(point.x - padW / 2, point.y - padH / 2, padW, padH);
+  context.strokeStyle = degraded
+    ? "rgba(251, 146, 60, 0.56)"
+    : (isPrimary ? "rgba(110, 231, 183, 0.38)" : "rgba(94, 234, 212, 0.3)");
+  context.lineWidth = 1.1;
+  context.strokeRect(point.x - padW / 2, point.y - padH / 2, padW, padH);
+
+  // Docking bay alignment ticks on foundation pad
+  context.fillStyle = degraded ? "rgba(251, 146, 60, 0.62)" : "rgba(110, 231, 183, 0.45)";
+  context.fillRect(point.x - 3, point.y - padH / 2, 6, 1.8);
+  context.fillRect(point.x - 3, point.y + padH / 2 - 1.8, 6, 1.8);
+
+  // Ground contact drop shadow
+  const left = Math.round(point.x - w / 2);
+  const top = Math.round(point.y - h / 2);
+  context.fillStyle = "rgba(2, 6, 14, 0.74)";
+  context.fillRect(left + 2, top + 2, w, h);
+
+  // Main depot compound hull
+  context.fillStyle = degraded
+    ? "rgba(68, 28, 14, 0.94)"
+    : (isPrimary ? "rgba(13, 74, 56, 0.94)" : "rgba(15, 58, 66, 0.92)");
+  context.fillRect(left, top, w, h);
+
+  if (isPrimary) {
+    // Twin cylindrical storage silos (west bay) + central gantry bridge + east power louvers
+    context.fillStyle = degraded ? "#9a3412" : "#115e59";
+    context.fillRect(left + 2, top + 2.5, 5, 6);
+    context.fillRect(left + 2, top + h - 8.5, 5, 6);
+    context.fillStyle = degraded ? "#fdba74" : "#99f6e4";
+    context.fillRect(left + 3, top + 3.5, 3, 2);
+    context.fillRect(left + 3, top + h - 7.5, 3, 2);
+
+    // Gantry crane crossbar & active reactor core
+    context.fillStyle = degraded ? "#fb923c" : "#6ee7b7";
+    context.fillRect(point.x - 2, top - 3, 4, 3);
+    context.fillRect(point.x - 2.5, point.y - 3.5, 7, 7);
+    context.fillStyle = "#ecfdf5";
+    context.fillRect(point.x - 0.5, point.y - 1.5, 3, 3);
+
+    // East power-bus vents
+    context.fillStyle = "#38bdf8";
+    context.fillRect(left + w - 5.5, top + 3.5, 3.5, 2);
+    context.fillRect(left + w - 5.5, top + h - 5.5, 3.5, 2);
+  } else {
+    // Regional transfer station: cargo bay tank + comms mast + core beacon
+    context.fillStyle = degraded ? "#c2410c" : "#0f766e";
+    context.fillRect(left + 2.5, top + 3, 5.5, h - 6);
+    context.fillStyle = degraded ? "#fdba74" : "#7dd3fc";
+    context.fillRect(point.x + 2, top - 3.5, 2, 3.5);
+    context.fillStyle = degraded ? "#fb923c" : "#5eead4";
+    context.fillRect(point.x + 0.5, point.y - 3, 6, 6);
+    context.fillStyle = degraded ? "#fef3c7" : "#ecfeff";
+    context.fillRect(point.x + 2, point.y - 1.5, 3, 3);
+  }
+
+  context.strokeStyle = isSelected
+    ? "#fbbf24"
+    : isHovered
+      ? "#38bdf8"
+      : degraded
+        ? "#fb923c"
+        : "rgba(110, 231, 183, 0.96)";
+  context.lineWidth = isSelected || isHovered ? 2.2 : 1.6;
+  context.strokeRect(left, top, w, h);
+
+  if (typeof drawCornerBracketsFn === "function") {
+    drawCornerBracketsFn(
+      context,
+      point.x,
+      point.y,
+      Math.max(w, h) / 2 + (isSelected ? 6 : 4.5),
+      5,
+      isSelected
+        ? "#fde68a"
+        : isHovered
+          ? "#7dd3fc"
+          : degraded
+            ? "rgba(251, 146, 60, 0.86)"
+            : "rgba(110, 231, 183, 0.7)",
+      isSelected ? 2.2 : 1.5,
+    );
+  }
+
+  // Corner hazard or garrison pip badge
+  if ((degraded || stationedCount > 0) && typeof context.fillText === "function") {
+    const pipText = degraded ? "⚠" : `×${stationedCount}`;
+    const pipW = degraded ? 12 : 15;
+    const pipX = left - 6;
+    const pipY = top - 8;
+    context.fillStyle = degraded ? "rgba(56, 20, 10, 0.95)" : "rgba(8, 34, 28, 0.94)";
+    context.fillRect(pipX, pipY, pipW, 12);
+    context.strokeStyle = degraded ? "#fb923c" : "rgba(110, 231, 183, 0.82)";
+    context.lineWidth = 1.1;
+    context.strokeRect(pipX, pipY, pipW, 12);
+    context.font = "700 8.5px 'JetBrains Mono', 'Noto Sans SC', system-ui, sans-serif";
+    context.fillStyle = degraded ? "#fed7aa" : "#a7f3d0";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(pipText, pipX + pipW / 2, pipY + 6.5);
+  }
+
+  const rightLimit = resolveCanvasRightSafeLimit(width);
+  if (typeof drawPillLabelFn === "function" && point.x <= rightLimit + 14) {
+    const estHalfW = Math.ceil(String(locLabel || "").length * (isZh ? 6.2 : 4.2) + 12);
+    const safeLabelX = clamp(point.x, estHalfW + 8, Math.max(estHalfW + 8, rightLimit - estHalfW - 4));
+    drawPillLabelFn(context, locLabel, safeLabelX, point.y + padH / 2 + 5, {
+      borderColor: isSelected
+        ? "rgba(251, 191, 36, 0.82)"
+        : degraded
+          ? "rgba(251, 146, 60, 0.78)"
+          : "rgba(110, 231, 183, 0.48)",
+      textColor: isSelected ? "#fef3c7" : (degraded ? "#ffedd5" : "#d1fae5"),
+      bgColor: isSelected
+        ? "rgba(38, 26, 10, 0.94)"
+        : (degraded ? "rgba(42, 18, 10, 0.92)" : "rgba(8, 18, 24, 0.9)"),
+    });
+  }
 }
 
 export function drawTacticalAgentUnit(
@@ -108,7 +369,7 @@ export function drawTacticalAgentUnit(
   context.fillStyle = "rgba(2, 6, 14, 0.76)";
   context.fillRect(left + 1.5, top + h - 1, w, 3.5);
 
-  // Dual pixel caterpillar treads (top/bottom for hauler, left/right for rover/scout)
+  // Dual pixel caterpillar treads
   context.fillStyle = "#0f172a";
   if (role === "hauler") {
     context.fillRect(left - 1, top - 1.5, w + 2, 3);
@@ -128,7 +389,6 @@ export function drawTacticalAgentUnit(
     context.fillRect(left + w - 0.3, top + h - 5, 2.5, 2);
   }
 
-  // Main hull body
   const hullFill = isSelected
     ? "#d97706"
     : role === "hauler"
@@ -140,7 +400,6 @@ export function drawTacticalAgentUnit(
   context.fillRect(left, top, w, h);
 
   if (role === "hauler") {
-    // Rear dual cargo container pods + front cab visor
     context.fillStyle = health.atDegradedDepot ? "#fb923c" : "#fbbf24";
     context.fillRect(left + 2, top + 2, Math.max(5, Math.round(w * 0.44)), h - 4);
     context.fillStyle = "#1e293b";
@@ -148,7 +407,6 @@ export function drawTacticalAgentUnit(
     context.fillStyle = "#bae6fd";
     context.fillRect(left + w - 5.5, top + 2.5, 3.5, h - 5);
   } else if (role === "scout") {
-    // Twin reconnaissance antennae + cyan scanner core
     context.fillStyle = "#a5f3fc";
     context.fillRect(point.x - 3.5, top - 4.5, 1.6, 4.5);
     context.fillRect(point.x + 2, top - 3.5, 1.6, 3.5);
@@ -157,7 +415,6 @@ export function drawTacticalAgentUnit(
     context.fillStyle = "#c084fc";
     context.fillRect(point.x - 2, top + h - 4.5, 4, 2.4);
   } else {
-    // Command rover mast beacon + panoramic visor
     context.fillStyle = health.isActiveCommand || isSelected ? "#fde047" : "#93c5fd";
     context.fillRect(point.x - 1.2, top - 5, 2.4, 5);
     context.fillRect(point.x - 2.4, top - 5.5, 4.8, 2);
@@ -178,7 +435,7 @@ export function drawTacticalAgentUnit(
   context.lineWidth = isSelected || isHovered ? 2 : 1.5;
   context.strokeRect(left, top, w, h);
 
-  // 3-segment energy/cargo readiness micro-gauge below hull
+  // 3-segment readiness micro-gauge
   const barY = top + h + 4;
   const segW = 4.5;
   const barTotalW = segW * 3 + 3;
@@ -240,15 +497,18 @@ function resolveStageSafeBounds(width, height) {
   const focusActive = doc?.body?.classList?.contains?.("pixel-world-focus-active") === true;
   const focusDrawerOpen = Boolean(doc?.getElementById?.("viewer-focus-command-drawer")?.open);
   const worldFeedOpen = !focusActive && Boolean(doc?.getElementById?.("viewer-world-feed")?.open);
+  const hash = typeof window !== "undefined" ? String(window.location?.hash || "") : "";
+  const routeOverlayOpen = !focusActive
+    && width >= 1024
+    && (hash === "#viewer-targets-panel" || hash === "#viewer-details-panel")
+    && Boolean(doc?.getElementById?.(hash.slice(1)));
 
   const left = 54;
   const top = focusActive ? 136 : 98;
   const bottom = focusActive ? height - 92 : height - 304;
-  const right = focusActive && focusDrawerOpen
-    ? Math.max(260, width - 446)
-    : (worldFeedOpen ? Math.max(260, width - 442) : width - 26);
+  const right = resolveCanvasRightSafeLimit(width);
 
-  return { left, top, right, bottom, focusActive, focusDrawerOpen, worldFeedOpen };
+  return { left, top, right, bottom, focusActive, focusDrawerOpen, worldFeedOpen, routeOverlayOpen };
 }
 
 export function computeOffscreenTargetWayfinders(renderState, width, height, cameraState, isZh) {
@@ -325,13 +585,30 @@ export function computeOffscreenTargetWayfinders(renderState, width, height, cam
 
   candidates.sort((a, b) => b.priority - a.priority);
   const beacons = [];
+  const rightDrawerOccluding = safe.focusDrawerOpen || safe.worldFeedOpen || safe.routeOverlayOpen;
+
+  const visibleObstacles = [];
+  for (const loc of renderState.locations || []) {
+    const lpt = toCanvasPoint(loc?.pos, bounds, width, height, cameraState);
+    if (lpt && lpt.x <= safe.right + 16) visibleObstacles.push({ x: lpt.x, y: lpt.y, padX: 115, padY: 42 });
+  }
+  for (const ag of renderState.agents || []) {
+    const apt = toCanvasPoint(ag?.pos, bounds, width, height, cameraState);
+    if (apt && apt.x <= safe.right + 16) visibleObstacles.push({ x: apt.x, y: apt.y, padX: 115, padY: 42 });
+  }
+  for (const hs of (renderState.visual_hotspots || []).slice(0, 12)) {
+    const hpt = toCanvasPoint(hs?.pos, bounds, width, height, cameraState);
+    if (hpt && hpt.x <= safe.right + 24) visibleObstacles.push({ x: hpt.x, y: hpt.y - 10, padX: 132, padY: 48 });
+  }
 
   for (const cand of candidates) {
     if (beacons.length >= 3) break;
     const pt = toCanvasPoint(cand.pos, bounds, width, height, cameraState);
     if (!pt) continue;
-    const occludedRightDrawer = (safe.focusDrawerOpen && pt.x > safe.right + 8 && pt.y >= 88 && pt.y <= height - 110)
-      || (safe.worldFeedOpen && pt.x > safe.right + 8 && pt.y >= 64 && pt.y <= 670);
+    const occludedRightDrawer = rightDrawerOccluding
+      && pt.x > safe.right + 8
+      && pt.y >= 64
+      && pt.y <= height - 96;
     const outCanvas = pt.x < 14 || pt.x > width - 14 || pt.y < (safe.focusActive ? 96 : 58) || pt.y > height - 42;
     if (!outCanvas && !occludedRightDrawer) continue;
 
@@ -341,28 +618,30 @@ export function computeOffscreenTargetWayfinders(renderState, width, height, cam
     const scaleX = dx > 0 ? (safe.right - centerX) / dx : dx < 0 ? (safe.left - centerX) / dx : Infinity;
     const scaleY = dy > 0 ? (safe.bottom - centerY) / dy : dy < 0 ? (safe.top - centerY) / dy : Infinity;
     const t = Math.min(Math.abs(scaleX), Math.abs(scaleY), 1);
-    let edgeX = centerX + dx * t;
-    let edgeY = clamp(centerY + dy * t, safe.top + 14, safe.bottom - 14);
+    const edgeX = centerX + dx * t;
+    let edgeY = clamp(centerY + dy * t, safe.top + 16, safe.bottom - 16);
 
-    const visibleObstacles = [];
-    for (const loc of renderState.locations || []) {
-      const lpt = toCanvasPoint(loc?.pos, bounds, width, height, cameraState);
-      if (lpt && lpt.x <= safe.right + 16) visibleObstacles.push(lpt);
-    }
-    for (const ag of renderState.agents || []) {
-      const apt = toCanvasPoint(ag?.pos, bounds, width, height, cameraState);
-      if (apt && apt.x <= safe.right + 16) visibleObstacles.push(apt);
-    }
-    // Vertically de-conflict edge beacons against each other and nearby on-screen pins
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      const beaconClash = beacons.find((b) => Math.abs(b.anchorX - edgeX) < 160 && Math.abs(b.y - edgeY) < 27);
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const beaconClash = beacons.find((b) => Math.abs(b.anchorX - edgeX) < 170 && Math.abs(b.y - edgeY) < 28);
       if (beaconClash) {
-        edgeY = clamp(beaconClash.y + 28, safe.top + 18, safe.bottom - 18);
+        edgeY = clamp(
+          beaconClash.y + 30 <= safe.bottom - 18 ? beaconClash.y + 30 : beaconClash.y - 30,
+          safe.top + 18,
+          safe.bottom - 18,
+        );
         continue;
       }
-      const pinClash = visibleObstacles.find((p) => Math.abs(p.x - (edgeX - 70)) < 115 && Math.abs(p.y - edgeY) < 42);
+      const pinClash = visibleObstacles.find(
+        (p) => Math.abs(p.x - (edgeX - 70)) < (p.padX || 115) && Math.abs(p.y - edgeY) < (p.padY || 42),
+      );
       if (pinClash) {
-        edgeY = clamp(pinClash.y + 54 <= safe.bottom - 18 ? pinClash.y + 54 : pinClash.y - 54, safe.top + 18, safe.bottom - 18);
+        const downCandidate = pinClash.y + 62;
+        const upCandidate = pinClash.y - 58;
+        edgeY = clamp(
+          downCandidate <= safe.bottom - 20 ? downCandidate : upCandidate,
+          safe.top + 18,
+          safe.bottom - 18,
+        );
         continue;
       }
       break;

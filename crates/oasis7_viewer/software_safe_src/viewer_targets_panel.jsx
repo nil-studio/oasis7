@@ -12,6 +12,8 @@ import {
   pixelWorldSelectedEntityLabel,
 } from "./pixel_world_identity.js";
 import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
+import { classifyAgentChassisRole, formatAgentChassisRoleLabel } from "./pixel_world_tactical_units.js";
+import { dispatchStagePanToTarget } from "./viewer_command_tactical_cards.jsx";
 import { deriveSettledLandmarkStampBits, SETTLED_LANDMARK_STAMP_BITS } from "./pixel_world_settled_landmark_stamps.js";
 import {
   gameplayActionButtonBusyAttrs,
@@ -271,6 +273,18 @@ export function TargetsPanel(props) {
             <div class="target-lock-bar__actions">
               <button
                 type="button"
+                class="route-handoff-btn command-tactical-card__pan-btn"
+                data-testid="viewer-targets-pan-locked"
+                onClick={() => {
+                  if (core.state.selectedKind && core.state.selectedId) {
+                    dispatchStagePanToTarget({ kind: core.state.selectedKind, id: core.state.selectedId });
+                  }
+                }}
+              >
+                {tr(locale(), "⊕ 视野居中", "⊕ Center")}
+              </button>
+              <button
+                type="button"
                 class="route-handoff-btn"
                 data-testid="viewer-targets-view-map"
                 onClick={() => focusViewerPanel("viewer-stage-panel")}
@@ -430,6 +444,63 @@ export function TargetsPanel(props) {
           </button>
         </Show>
       </div>
+      <Show when={(() => {
+        const cat = activeCategory();
+        if (cat === "agent" || cat === "facility") return null;
+        const items = (displayedLocations() || []).map((loc) => {
+          const d = depotForLocation(loc.id);
+          if (!d) return null;
+          const rem = Number(d.throughput_remaining_units ?? d.throughputRemainingUnits);
+          const lim = Number(d.throughput_limit_units_per_epoch ?? d.throughputLimitUnitsPerEpoch);
+          const pct = Number.isFinite(rem) && Number.isFinite(lim) && lim > 0
+            ? Math.max(0, Math.min(100, Math.round((rem / lim) * 100)))
+            : null;
+          if (pct === null) return null;
+          const unpaid = (d.upkeep_paid ?? d.upkeepPaid) === false;
+          const degraded = isDepotDegradedRecord(d);
+          return { id: loc.id, name: loc.name || loc.label || loc.id, pct, unpaid, degraded };
+        }).filter(Boolean);
+        return items.length > 0 ? items : null;
+      })()}>
+        {(depots) => (
+          <div class="targets-depot-overview" data-testid="targets-depot-overview-strip" role="group" aria-label={tr(locale(), "微仓吞吐态势快览", "Micro-depot throughput overview")}>
+            <div class="targets-depot-overview__header">
+              <span class="targets-depot-overview__eyebrow">{tr(locale(), "微仓吞吐态势", "Micro-Depot Load")}</span>
+              <span class="targets-depot-overview__hint">{tr(locale(), "点击锁定站点并居中", "Click to lock & center")}</span>
+            </div>
+            <div class="targets-depot-overview__grid">
+              <For each={depots()}>
+                {(item) => (
+                  <button
+                    type="button"
+                    class={`targets-depot-overview__card${item.degraded ? " targets-depot-overview__card--warn" : ""}${isSelectedTarget("location", item.id) ? " targets-depot-overview__card--selected" : ""}`}
+                    data-testid={`targets-depot-quick-${item.id}`}
+                    onClick={() => {
+                      core.applySelection({ kind: "location", id: item.id });
+                      if (typeof window !== "undefined") {
+                        window.dispatchEvent(new CustomEvent("oasis7:pixel-world-pan-to-entity", { detail: { kind: "location", id: item.id } }));
+                      }
+                    }}
+                  >
+                    <div class="targets-depot-overview__top">
+                      <span class="targets-depot-overview__name">{item.degraded ? `⚠ ${item.name}` : item.name}</span>
+                      <span class="targets-depot-overview__pct">
+                        {`${item.pct}%${item.unpaid ? tr(locale(), " · 欠费", " · unpaid") : ""}`}
+                      </span>
+                    </div>
+                    <div class="target-location-depot-meter" aria-hidden="true">
+                      <div
+                        class={`target-location-depot-meter__fill${item.degraded ? " target-location-depot-meter__fill--warn" : ""}`}
+                        style={{ width: `${item.pct}%` }}
+                      />
+                    </div>
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        )}
+      </Show>
       <Show when={activeCategory() === "all" || activeCategory() === "agent" || (activeCategory() === "alerts" && displayedAgents().length > 0)}>
         <div>
           <div class="panel__title panel__title--spaced">{tr(locale(), "行动体", "Agents")}</div>
@@ -485,6 +556,19 @@ export function TargetsPanel(props) {
                       </div>
                       <div class="badge-row">
                         <span class="entity-id">{agent().id}</span>
+                        {(() => {
+                          const activeId = gameplaySummary()?.activeAgentId || core.state.auth?.boundAgentId || null;
+                          const role = classifyAgentChassisRole(agent(), { commercial_surface: { active_agent_id: activeId } });
+                          const roleLabel = formatAgentChassisRoleLabel(role, core.isLocaleZh(locale()), agent().id === activeId);
+                          return (
+                            <span
+                              class={`target-agent-chassis-pill target-agent-chassis-pill--${role}`}
+                              data-testid="target-agent-chassis-role"
+                            >
+                              {roleLabel}
+                            </span>
+                          );
+                        })()}
                         <Badge class={status().badgeClass}>{status().badge}</Badge>
                         <Show when={agent().location_id && anomalyLocationIds().has(agent().location_id)}>
                           <Badge class="badge badge--warn">{tr(locale(), "⚠ 驻留降级站点", "! Degraded Hub")}</Badge>
@@ -589,6 +673,24 @@ export function TargetsPanel(props) {
                           {(tag) => <Badge>{tag}</Badge>}
                         </For>
                       </div>
+                      <Show when={(() => {
+                        const d = depot();
+                        if (!d) return null;
+                        const rem = Number(d.throughput_remaining_units ?? d.throughputRemainingUnits);
+                        const lim = Number(d.throughput_limit_units_per_epoch ?? d.throughputLimitUnitsPerEpoch);
+                        return Number.isFinite(rem) && Number.isFinite(lim) && lim > 0
+                          ? Math.max(0, Math.min(100, Math.round((rem / lim) * 100)))
+                          : null;
+                      })()}>
+                        {(pct) => (
+                          <div class="target-location-depot-meter" data-testid="target-location-depot-bar" aria-hidden="true">
+                            <div
+                              class={`target-location-depot-meter__fill${depotDegraded() ? " target-location-depot-meter__fill--warn" : ""}`}
+                              style={{ width: `${pct()}%` }}
+                            />
+                          </div>
+                        )}
+                      </Show>
                       <div class="list-item__meta">
                         {`${tr(locale(), "半径", "Radius")}: ${
                           core.formatPhysicalDistanceCm(location().profile?.radius_cm, locale()) || "-"
