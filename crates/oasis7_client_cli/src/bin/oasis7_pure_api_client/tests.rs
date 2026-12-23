@@ -578,6 +578,39 @@ fn capability_action_cli_signs_and_projects_dual_clearance_parity() {
         gp["harvest_unpack_header"]["display_priority"],
         "top_harvest_first"
     );
+    let sub_gp = oasis7_pure_api_client_support::enrich_player_gameplay_capability_summary(json!({
+        "available_actions": [],
+        "subsurface_site_masks": {
+            "site.alpha": {
+                "unrevealed_subsurface_layer": true,
+                "reward_tier": "ancient_salvage_cache",
+                "bonus_stacks": [{"kind": "hardware_part", "amount": 2}],
+                "reveal_mining_cycles_threshold": 4
+            }
+        },
+        "subsurface_pocket_reveals": [{"site_id": "site.beta", "reward_tier": "rich_ore_pocket"}],
+        "latest_outcome_dispatch": {"receipt_id": "subsurface_reveal:site.beta", "primary_causal_pivot": "subsurface_pocket_revealed"}
+    }));
+    let alpha_mask = &sub_gp["subsurface_site_masks"]["site.alpha"];
+    assert_eq!(alpha_mask["unrevealed_subsurface_layer"], true);
+    for secret in [
+        "reward_tier",
+        "bonus_stacks",
+        "bonus_kind",
+        "bonus_qty",
+        "reveal_mining_cycles_threshold",
+        "reveal_threshold_batches",
+    ] {
+        assert!(alpha_mask.get(secret).is_none(), "CLI leaked `{secret}`");
+    }
+    assert_eq!(
+        sub_gp["subsurface_pocket_reveals"][0]["reward_tier"],
+        "rich_ore_pocket"
+    );
+    assert_eq!(
+        sub_gp["latest_outcome_dispatch"]["primary_causal_pivot"],
+        "subsurface_pocket_revealed"
+    );
 }
 
 #[test]

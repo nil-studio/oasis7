@@ -93,6 +93,7 @@ mod control_utils;
 #[path = "runtime_live/decision_trace.rs"]
 mod decision_trace;
 mod flywheel_snapshot_projection;
+mod flywheel_subsurface_projection;
 mod fragment_refill_preview;
 mod gameplay_feedback_scope;
 mod gameplay_result_lookup;
