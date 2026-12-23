@@ -17,6 +17,7 @@ use oasis7_formal_protocol::controlled_authority::{
     replicated_protocol::ArtifactRole,
 };
 use oasis7_world_state::service_admission::participant_control::{
+    ControlOutcomeV1,
     proof::{ControlIntentV1, ControlProofV1, ProductionProofV1},
     transaction::check_proof_size,
 };
@@ -315,4 +316,29 @@ pub fn execute(
         return Err("participant frozen actions mismatch".into());
     }
     evaluate(world, head, frames, true)
+}
+
+/// Locate a control operation only in its own already re-executed block.
+/// Production also appends an authorization event, followed by a recipe
+/// start. Neither it nor an empty settlement frame is a control batch.
+/// The caller verifies the entire succession and terminal before disclosure.
+pub fn control_receipt(
+    before: &World,
+    head: &VerifiedFormalCommitV1,
+    frames: &[Frame<'_>],
+    after: &World,
+    after_state_root: &str,
+    command: &ControlProofV1,
+) -> Result<Option<(super::ControlJournalPosition, ControlOutcomeV1)>, String> {
+    let (target, bytes) = encode(head, command)?;
+    if !frames
+        .iter()
+        .any(|&(id, _, payload)| id == target && payload == bytes)
+    {
+        return Ok(None);
+    }
+    let controls =
+        super::journal::DetachedControlJournal::recover(before, after.journal(), after_state_root)?;
+    let (index, outcome) = controls.original_in_segment(command)?;
+    Ok(Some((controls.positions()[index].clone(), outcome)))
 }

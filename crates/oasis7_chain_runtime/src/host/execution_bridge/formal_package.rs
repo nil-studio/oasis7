@@ -121,27 +121,6 @@ pub(super) fn freeze_material(
         None,
     )
 }
-#[cfg(unix)]
-pub(super) fn participant_material(
-    authority: &VerifiedAuthorityV1,
-    parent: &VerifiedFormalCommitV1,
-    input: &super::formal_node_hook::ControlOriginal<'_>,
-    world: &World,
-    release: &ReleaseSecurityPolicy,
-) -> Result<(FormalFrozenBodyV1, ClosedRecord), String> {
-    freeze_material_inner(
-        authority,
-        parent,
-        FrozenInput::Participant(input),
-        world,
-        release,
-        None,
-        None,
-        None,
-        None,
-        None,
-    )
-}
 
 pub(super) fn freeze_material_with_durable_set_transition(
     authority: &VerifiedAuthorityV1,

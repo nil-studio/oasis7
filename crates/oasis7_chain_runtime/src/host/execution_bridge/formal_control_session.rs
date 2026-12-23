@@ -53,7 +53,23 @@ pub(in super::super::super) fn preflight(
     Ok(())
 }
 
-pub(in super::super) fn material(
+impl Session {
+    pub(in super::super) fn material<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint>(
+        &self,
+        writer: &FormalWriter<P, R>,
+        original: &NodeLocalExecutionContinuation,
+    ) -> Result<(FormalFrozenBodyV1, ClosedRecord), String> {
+        material(
+            &writer.world,
+            &writer.anchor,
+            &self.bootstrap,
+            original,
+            &writer.release,
+        )
+    }
+}
+
+fn material(
     world: &World,
     anchor: &VerifiedFormalReadAnchorV1,
     boundary: &NodeExecutionBootstrap,
@@ -79,7 +95,13 @@ pub(in super::super) fn material(
     }
     let checked =
         formal_node_hook::checked_control(original, boundary, &parent.record().world.world_id)?;
-    formal_package::participant_material(anchor.authority(), parent, &checked, world, release)
+    formal_package::control_material::participant_material(
+        anchor.authority(),
+        parent,
+        &checked,
+        world,
+        release,
+    )
 }
 
 struct Execution {
@@ -152,7 +174,20 @@ fn reconstruct(
 }
 
 impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R> {
-    pub(in super::super) fn participant_candidate(
+    pub(in super::super) fn select_candidate(
+        &mut self,
+        pending: &Pending,
+    ) -> Result<(FormalCandidateMaterialV1, Option<Installed>), String> {
+        if self.participant_boundary.is_some() {
+            let (candidate, installed) = self.participant_candidate(pending)?;
+            Ok((candidate, Some(installed)))
+        } else {
+            self.candidate_for_resume()
+                .map(|candidate| (candidate, None))
+        }
+    }
+
+    fn participant_candidate(
         &mut self,
         pending: &Pending,
     ) -> Result<(FormalCandidateMaterialV1, Installed), String> {
@@ -225,6 +260,11 @@ fn qualified(
     Ok((candidate, proof))
 }
 
+#[path = "formal_control_replay.rs"]
+mod replay;
+use replay::Replay;
+pub(super) use replay::receipt;
+
 pub(crate) struct History<'a> {
     pub(crate) origin: &'a VerifiedFormalReadAnchorV1,
     pub(crate) terminal: &'a VerifiedFormalReadAnchorV1,
@@ -234,8 +274,7 @@ pub(crate) struct History<'a> {
 impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R> {
     /// No directory scan, payload, flag or ordinary restore selects this
     /// writer. Require the external checkpoint and both durability endpoints.
-    // dark: #10349. Attach only to an isolated local Node until the paged
-    // and protected-process paths enforce the same execution contract.
+    // dark: #10349. Isolated Node only until paged and protected writers enforce the same fences.
     #[allow(dead_code)]
     pub(crate) fn open_participant(
         root: PathBuf,
@@ -256,11 +295,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
         }
         crate::controlled_live_config::require_private_owned(&root, true)?;
         let lock = restoration::lock_writer(&root, false)?;
-        let (mut world, mut boundary) = restart::read_genesis(&root, &release, origin)?;
-        if !world.state().pending_recipe_jobs.is_empty() {
-            return Err("participant initial activation must not contain pending jobs".into());
-        }
-        let mut anchor = origin.clone();
+        let mut cursor = Replay::start(&root, &release, origin)?;
         let mut last = None;
         for (i, pin) in pins.iter().enumerate() {
             let position = 2 + i as u64;
@@ -276,43 +311,17 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
                 }
                 None => return Err("missing participant predecessor".into()),
             };
-            let head =
-                verify_formal_qualified(&proof, anchor.authority(), Some(anchor.head()), None)
-                    .map_err(|e| e.to_string())?;
-            if proof_digest(&proof)? != pin.proof_digest
-                || candidate.branch != FormalCompletionBranchV1::Normal
-                || candidate.branch != proof.decision.branch
-                || candidate.candidate.record != *head.record()
-                || candidate.candidate.writer_signature_hex != proof.decision.writer_signature_hex
-                || candidate.frozen != proof.decision.frozen
-            {
-                return Err("participant publication not pinned".into());
+            if proof_digest(&proof)? != pin.proof_digest {
+                return Err("participant publication proof differs from external pin".into());
             }
-            let replay = reconstruct(
-                &world,
-                &anchor,
-                &boundary,
-                pin.original,
-                &release,
-                candidate
-                    .frozen
-                    .as_ref()
-                    .ok_or("missing participant Frozen certificate")?,
-                candidate
-                    .frozen_material
-                    .as_ref()
-                    .ok_or("missing participant Frozen material")?,
-            )?;
-            if replay.record != candidate.candidate.record || replay.material != candidate.material
-            {
-                return Err("participant replay differs from qualified publication".into());
-            }
+            cursor = cursor.advance(pin.original, &candidate, &proof, &release)?;
             last = Some((candidate, proof));
-            (world, boundary) = replay.installed;
-            anchor = anchor
-                .after_verified_commit(anchor.authority().clone(), head)
-                .map_err(|e| e.to_string())?;
         }
+        let Replay {
+            world,
+            boundary,
+            anchor,
+        } = cursor;
         if anchor.checkpoint() != terminal.checkpoint()
             || anchor.head().record() != terminal.head().record()
             || primary.head().map_err(|e| e.to_string())? != anchor.head().head()

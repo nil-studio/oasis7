@@ -220,3 +220,58 @@ fn reserve_the_entire_production_window_before_a_signed_start() {
         "already settled",
     );
 }
+
+#[test]
+fn original_grant_receipt_survives_production_and_empty_settlement_frames() {
+    use crate::service_admission::participant_handover::transaction::frozen::{
+        control_receipt, encode, encode_production,
+    };
+    let (origin, intent, fence) = fixture::prepared();
+    let grant = signed(OWNER_GRANT, &intent, OWNER);
+    let handover = approved(&takeover(&intent, B, "B", 0), B);
+    let (authorized, proof) = fixture::authorize(origin.clone(), intent, fence);
+    // Only the Node frame codec needs a head here. The Host test checks
+    // real successor linkage, both decision signatures and disk recovery.
+    let (_, _, anchor, _) = crate::formal_read_fixtures::actual_world_initial_fixture();
+    let head = anchor.head();
+    let (grant_id, grant_bytes) = encode(head, &grant).unwrap();
+    let (accept_id, accept_bytes) = encode(head, &handover).unwrap();
+    let (start_id, start_bytes) = encode_production(head, &proof).unwrap();
+    let controls = [
+        (grant_id, "relay", grant_bytes.as_slice()),
+        (accept_id, "relay", accept_bytes.as_slice()),
+    ];
+    let production = [(start_id, "relay", start_bytes.as_slice())];
+    let mut started = authorized.clone();
+    let id = ControlPublisher::for_test(&mut started)
+        .commit_production(&proof)
+        .unwrap()
+        .1
+        .unwrap()
+        .position
+        .action_id;
+    let mut settled = started.clone();
+    finish(&mut settled, id);
+    let mut results = Vec::new();
+    for (before, frames, after) in [
+        (&origin, controls.as_slice(), &authorized),
+        (&authorized, production.as_slice(), &started),
+        (&started, &[][..], &settled),
+    ] {
+        if let Some(receipt) =
+            control_receipt(before, head, frames, after, &root(after), &grant).unwrap()
+        {
+            results.push(receipt);
+        }
+    }
+    let original =
+        DetachedControlJournal::recover(&origin, authorized.journal(), &root(&authorized)).unwrap();
+    let (i, outcome) = original.original_in_segment(&grant).unwrap();
+    assert_eq!(results, vec![(original.positions()[i].clone(), outcome)]);
+    assert_eq!(outcome.generation, 0);
+    assert_eq!(outcome.cumulative_batches, 0);
+    assert_participant_commit_err(
+        &control_receipt(&origin, head, &controls, &settled, &root(&settled), &grant),
+        "production events represented as controls",
+    );
+}

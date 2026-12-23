@@ -828,13 +828,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
                         if business.is_some() || transition.is_some() || self.recovery.is_some() {
                             return Err("isolated participant writer cannot change profile".into());
                         }
-                        return control::session::material(
-                            &self.world,
-                            &self.anchor,
-                            &boundary.bootstrap,
-                            original,
-                            &self.release,
-                        );
+                        return boundary.material(self, original);
                     }
                     Ok(match (business, transition) {
                         (Some((tree, parent_qualified, parent_material)), transition) => {
@@ -1048,16 +1042,9 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             self.reclaim_published_attempts(&original);
             return Ok(original.proof);
         }
-        let (candidate, participant) =
-            timing.step("candidate_for_resume", None, || -> Result<_, String> {
-                if self.participant_boundary.is_some() {
-                    let (candidate, installed) = self.participant_candidate(&pending)?;
-                    Ok((candidate, Some(installed)))
-                } else {
-                    self.candidate_for_resume()
-                        .map(|candidate| (candidate, None))
-                }
-            })?;
+        let (candidate, participant) = timing.step("candidate_for_resume", None, || {
+            self.select_candidate(&pending)
+        })?;
         timing.material(
             "candidate_material",
             &candidate.candidate.record.request_digest,

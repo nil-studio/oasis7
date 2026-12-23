@@ -124,6 +124,20 @@ fn participant_node_writes_distinct_cuts_and_continues_after_restart() {
     let second = writer
         .participant_control_receipt(&before, &initial, &proofs[1])
         .unwrap();
+    // A historical match must not escape if a later qualified file
+    // disappears, even with a cached and authenticated in-memory terminal.
+    let terminal_bytes = std::fs::read(&local).unwrap();
+    std::fs::remove_file(&local).unwrap();
+    assert_formal_writer_control_err(
+        &writer.participant_control_receipt(&before, &initial, &proofs[0]),
+        "missing suffix after matching grant",
+    );
+    durable_transaction::write_private_file_durable(&local, &terminal_bytes).unwrap();
+    let again = writer
+        .participant_control_receipt(&before, &initial, &proofs[0])
+        .unwrap();
+    assert_eq!(again.position, first.position);
+    assert_eq!(again.commit, first.commit);
     assert_eq!(first.commit, mid.head().head());
     assert_eq!(second.commit, end.head().head());
     assert_eq!(first.outcome.generation, 0);

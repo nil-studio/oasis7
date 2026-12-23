@@ -352,6 +352,9 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             .qualified_digest
             .as_deref()
             .ok_or("participant publication unavailable")?;
+        if let Some(session) = &self.participant_boundary {
+            return session::receipt(self, session, before, origin, command, digest);
+        }
         let verified = recover(&self.root, before, origin, self.anchor.head())?;
         verified.receipt(command, digest)
     }
