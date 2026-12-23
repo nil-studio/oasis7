@@ -39,6 +39,59 @@ struct WorldControl {
 }
 
 impl IdentityService {
+    /// Manual device production additionally requires *this* account session
+    /// to have a live hosted slot. A pending lease is installed only when the
+    /// runtime already acknowledges its exact key and epoch. Never mutate it.
+    pub(super) fn installed_production_epoch(
+        &mut self,
+        sid: Option<&str>,
+        account: &str,
+        world: &str,
+    ) -> Result<u64, StoreError> {
+        let (a, session) = self.session(sid, now_ms())?;
+        if a.account_id != account
+            || std::env::var("OASIS7_HOSTED_WORLD_ID").ok().as_deref() != Some(world)
+        {
+            return Err(reject("control_elsewhere"));
+        }
+        let binding_key = format!("binding:{account}:{}", self.config.world_scope);
+        let control_key = format!("world-control:{account}:{}", self.config.world_scope);
+        let (binding, control) = self.store.transaction(|tx| {
+            let binding = tx
+                .get::<PlayerBinding>(&binding_key)?
+                .ok_or_else(|| reject("control_elsewhere"))?
+                .value;
+            let control = tx
+                .get::<WorldControl>(&control_key)?
+                .ok_or_else(|| reject("control_elsewhere"))?
+                .value;
+            Ok((binding, control))
+        })?;
+        if control.releasing
+            || control.account_id != account
+            || control.world_id != world
+            || binding.account_id != account
+            || control.player_id != binding.player_id
+            || binding.world_identity_scope != self.config.world_scope
+        {
+            return Err(reject("control_elsewhere"));
+        }
+        let fence = runtime::query(&self.config.runtime_live_bind, world, &binding.player_id)?;
+        if !control
+            .current
+            .iter()
+            .chain(control.pending.iter())
+            .any(|lease| {
+                lease.parent_session_id == session.session_id
+                    && lease.world_epoch == fence.epoch
+                    && fence.key.as_deref() == Some(lease.public_key.as_str())
+            })
+        {
+            return Err(reject("control_replaced"));
+        }
+        Ok(fence.epoch)
+    }
+
     /// Authenticated, read-only fencing metadata for the takeover confirmation.
     pub fn world_control_epoch(&mut self, sid: Option<&str>) -> Option<u64> {
         let (account, _) = self.session(sid, now_ms()).ok()?;

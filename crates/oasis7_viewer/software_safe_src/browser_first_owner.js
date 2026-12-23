@@ -78,7 +78,8 @@ export function createBrowserFirstOwner(options = {}) {
       || !decimal(current.valid_until_tick) || BigInt(current.valid_until_tick) < BigInt(control.logical_tick)))
       fail("participant_response_unknown");
     handover.check({ state, control, publication });
-    return { state, control, publication };
+    return { state, control, publication, ...(discovery.phase_capabilities.formal_device_control === true
+      && discovery.phase_capabilities.formal_handover === true ? { deviceControl: true } : {}) };
   }
   function check(row) {
     if (row === undefined) return;
@@ -215,11 +216,14 @@ export function createBrowserFirstOwner(options = {}) {
     return { participant, ownerSigner, operation: firstOwner?.operation };
   }
   const handover = createParticipantHandover({ codec, fields, scopeKey, storage, cryptoImpl, active,
-    getOwner: () => owners.getExisting(scope), issuer: config.participantIssuerPublicKey });
+    getOwner: () => owners.getExisting(scope), issuer: config.participantIssuerPublicKey,
+    send: async body => (await call("/participant/device-control", body, "participant_device")).result,
+    installed: options.deviceInstalled });
   return {
     // Never infer consent from login or first binding. Only a new explicit
     // confirmation, with a re-read under the account lock, creates a proof.
     // The formal writer and fresh admission are independent prerequisites.
+    deviceAction: (consent, action) => locked(consent, b => handover.action(b, action)),
     prepareControlDevice: consent => locked(consent, b => handover.target(b)),
     previewControl: (consent, choice) => locked(consent, b => handover.preview(b, choice)),
     confirmControl: (consent, view) => locked(consent, b => handover.confirm(b, view)),

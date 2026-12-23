@@ -47,9 +47,11 @@ mod tests;
 pub(super) struct ParticipantEntry {
     pub(super) trust: EntryTrust,
     pub(super) owner_control_enabled: bool,
+    formal_handover_enabled: bool,
     formal_goal_enabled: bool,
     formal_executor_setup_enabled: bool,
     formal_context_prepare_enabled: bool,
+    formal_first_factory_enabled: bool,
     pub(super) executor_control_enabled: bool,
     pub(super) first_owner_generation: Option<u64>,
     formal_verifier: Option<qualification::Verifier>,
@@ -105,6 +107,11 @@ impl ParticipantEntry {
                 Ok("1") => true,
                 _ => return Err("executor control flag must be 0 or 1".into()),
             };
+        entry.formal_handover_enabled = match optional("OASIS7_HOSTED_FORMAL_HANDOVER_ENABLED")?.as_deref() {
+            None | Some("0") => false,
+            Some("1") if entry.owner_control_enabled && entry.executor_control_enabled && entry.formal_verifier.is_some() => true,
+            _ => return Err("formal device control requires flag 0 or 1, owner and executor control and verifier".into()),
+        };
         entry.formal_executor_setup_enabled = match optional("OASIS7_HOSTED_FORMAL_EXECUTOR_SETUP_ENABLED")?.as_deref() {
             None | Some("0") => false,
             Some("1") if entry.owner_control_enabled && entry.executor_control_enabled && entry.formal_verifier.is_some() => true,
@@ -122,6 +129,17 @@ impl ParticipantEntry {
                     .into(),
             ),
         };
+        entry.formal_first_factory_enabled =
+            match optional("OASIS7_HOSTED_FORMAL_FIRST_FACTORY_ENABLED")?.as_deref() {
+                None | Some("0") => false,
+                Some("1") if entry.formal_context_prepare_enabled => true,
+                _ => {
+                    return Err(
+                        "formal first factory requires flag 0 or 1 and formal context preparation"
+                            .into(),
+                    );
+                }
+            };
         Ok(Some(entry))
     }
     pub(super) fn new(trust: EntryTrust, issuer_key: Zeroizing<String>) -> Result<Self, String> {
@@ -142,9 +160,11 @@ impl ParticipantEntry {
         Ok(Self {
             trust,
             owner_control_enabled: false,
+            formal_handover_enabled: false,
             formal_goal_enabled: false,
             formal_executor_setup_enabled: false,
             formal_context_prepare_enabled: false,
+            formal_first_factory_enabled: false,
             executor_control_enabled: false,
             first_owner_generation: None,
             formal_verifier: None,
@@ -347,6 +367,7 @@ impl ParticipantEntry {
                     | TASK_RECIPE_QUOTE_PATH
                     | formal_owner_authority::FORMAL_GOAL_SNAPSHOT_PATH
                     | formal_owner_authority::FORMAL_CONTEXT_LOOKUP_PATH
+                    | formal_owner_authority::FORMAL_TASK_READ_PATH
                     | TASK_SNAPSHOT_PATH
                     | VIEW_JSON_PATH
                     | DESCRIBE_PATH
@@ -519,10 +540,18 @@ impl IdentityService {
             .map(|e| {
                 let policy = e.read_policy(&mut self.store)?;
                 self.store.transaction(|tx| policy.commit(tx))?;
-                Ok::<_, StoreError>(policy.value)
+                let protected = if e.formal_handover_enabled || e.formal_first_factory_enabled {
+                    e.device_ready(&policy).unwrap_or_default()
+                } else {
+                    (false, false)
+                };
+                Ok::<_, StoreError>((policy.value, protected))
             })
             .transpose()?;
-        let view = policy.as_ref().unwrap_or(&Value::Null);
+        let view = policy
+            .as_ref()
+            .map(|(view, _)| view)
+            .unwrap_or(&Value::Null);
         let ready = entry.is_some_and(|e| {
             let p = &view["policy"];
             p["registry_complete"] == true
@@ -539,22 +568,31 @@ impl IdentityService {
         });
         let formal = ready && entry.is_some_and(|e| e.formal_verifier.is_some());
         let setup = formal && entry.is_some_and(|e| e.formal_executor_setup_enabled);
+        let (can_handover, can_build) =
+            policy.as_ref().map(|(_, roles)| *roles).unwrap_or_default();
+        let handover = formal && can_handover && entry.is_some_and(|e| e.formal_handover_enabled);
+        let factory = setup && can_build && entry.is_some_and(|e| e.formal_first_factory_enabled);
+        let complete = handover
+            && factory
+            && entry.is_some_and(|e| e.cold_entry_enabled(view, self.config.registration_enabled));
         Ok(json!({"api_version":2,"ok":true,"schema_revision":1,
             "identity":{"service_id":self.config.namespace.identity_service_id,"environment_id":self.config.namespace.environment_id,"instance_epoch":self.config.rp.identity_instance_epoch.to_string()},
             "world":entry.map(|e|&e.trust.world),"world_service_public_key":entry.map(|e|&e.trust.service_public_key),
             "phase_capabilities":{"formal_participant_lookup":formal,"formal_owner_view":formal,
+                "formal_device_control":handover,"formal_handover":handover,
                 "formal_goal_publish":formal&&entry.is_some_and(|e|e.owner_control_enabled && e.formal_goal_enabled),
                 "formal_owner_industry":formal&&entry.is_some_and(|e|e.owner_control_enabled),
                 "formal_delegation":setup,"formal_executor_bind":setup,"formal_native_delegation":setup,
                 "formal_goal_snapshot":setup&&entry.is_some_and(|e|e.formal_goal_enabled),
                 "formal_context_lookup":formal&&entry.is_some_and(|e|e.owner_control_enabled && e.formal_goal_enabled),
+                "formal_first_factory":factory,
                 "formal_context_prepare":setup&&entry.is_some_and(|e|e.formal_goal_enabled && e.formal_context_prepare_enabled),
                 "formal_task_create":formal&&entry.is_some_and(|e|e.owner_control_enabled),
                 "formal_owner_lookup":formal&&entry.is_some_and(|e|e.owner_control_enabled),
                 "machine_registration":self.config.open_registration_machine_entry_parity(),
                 "participant_registration":ready&&view["available"]==true,"participant_recovery":ready,
                 "owner_control":ready&&!formal&&entry.is_some_and(|e|e.owner_control_enabled),
-                "executor_control":ready&&!formal&&entry.is_some_and(|e|e.executor_control_enabled),"complete_cold_entry":false},
+                "executor_control":ready&&!formal&&entry.is_some_and(|e|e.executor_control_enabled),"complete_cold_entry":complete},
             "participant_policy":view,"runtime_profiles":[],"registration_fee":{"state":"no_additional_identity_registration_fee","world_costs":"check_each_authorized_operation"},
             "next_action":"use_only_enabled_phases_and_explicit_local_owner_confirmation"}))
     }
@@ -585,6 +623,7 @@ impl IdentityService {
         if ![
             "/participant/policy-original",
             "/participant/binding",
+            "/participant/device-control",
             "/participant/reservation",
             "/participant/authorize",
             "/participant/submit",
@@ -617,6 +656,9 @@ impl IdentityService {
                 .ok_or_else(|| reject("participant_unavailable"))?;
             if path == "/participant/reservation" {
                 return self.participant_reservation(sid, &account.account_id, payload);
+            }
+            if path == "/participant/device-control" {
+                return self.participant_device_control(sid, &account.account_id, payload);
             }
             if path == "/participant/binding" {
                 if payload != &json!({}) {

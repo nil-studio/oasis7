@@ -20,10 +20,20 @@ pub(super) use goal::OWNER_GOAL_PREPARE_PATH;
 mod goal_snapshot;
 pub(super) use oasis7_client_api::world_service::participant_discovery::formal_owner_authority::{
     FORMAL_CONTEXT_LOOKUP_PATH, FORMAL_CONTEXT_PREPARE_PATH, FORMAL_GOAL_SNAPSHOT_PATH,
+    FORMAL_TASK_READ_PATH,
 };
 #[path = "formal_live_owner_submit.rs"]
 mod submit;
 pub(super) use submit::OWNER_SUBMIT_PATH;
+
+pub(super) fn first_factory_enabled() -> bool {
+    [
+        "OASIS7_HOSTED_FORMAL_CONTEXT_PREPARE_ENABLED",
+        "OASIS7_HOSTED_FORMAL_FIRST_FACTORY_ENABLED",
+    ]
+    .iter()
+    .all(|key| std::env::var(key).as_deref() == Ok("1"))
+}
 
 impl FormalLiveService {
     pub(super) fn handle_participant_owner(&self, body: &[u8]) -> HttpReply {

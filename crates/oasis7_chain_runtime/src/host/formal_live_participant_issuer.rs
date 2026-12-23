@@ -22,7 +22,7 @@ use oasis7_world_service::{
 type Anchor = VerifiedFormalReadAnchorV1;
 type Reply<T> = Result<(T, Anchor), String>;
 
-fn pin(anchor: &Anchor) -> Result<PublicationV1, String> {
+pub(super) fn pin(anchor: &Anchor) -> Result<PublicationV1, String> {
     Ok(PublicationV1 {
         anchor: anchor_ref(anchor).map_err(|e| e.to_string())?,
         checkpoint_digest: anchor.checkpoint().digest().map_err(|e| e.to_string())?,
@@ -49,7 +49,7 @@ impl FormalLiveService {
         }
     }
 
-    fn issuer_reply<Q: DeserializeOwned + Serialize, T: Serialize>(
+    pub(super) fn issuer_reply<Q: DeserializeOwned + Serialize, T: Serialize>(
         &self,
         path: &str,
         body: &[u8],

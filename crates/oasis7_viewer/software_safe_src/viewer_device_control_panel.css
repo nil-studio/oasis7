@@ -1,0 +1,44 @@
+.device-control {
+  padding: 1.1rem;
+  display: grid;
+  gap: .6rem;
+  overflow: auto;
+  max-height: min(75dvh, 45rem);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.device-control :is(h1,h2,p) { margin: 0; }
+.device-control h1 { font-size: 1.2rem; }
+.device-control h2 { font-size: 1rem; }
+.device-control :is(fieldset,label) {
+  min-width: 0;
+  display: grid;
+  border: none;
+  gap: .55rem;
+  padding: 0;
+  margin: 0;
+}
+.device-control :is(button,input,textarea,select,summary) {
+  font: inherit;
+  color: inherit;
+  padding: .55rem .7rem;
+  border: 1px solid #89d2ac66;
+  background-color: #152a26;
+  border-radius: .45rem;
+}
+.device-control button:hover:not(:disabled) { background-color: #245447; }
+.device-control button:disabled { opacity: .62; }
+.device-control textarea { resize: vertical; min-height: 4rem; }
+.device-control button, .device-control summary { cursor: pointer; }
+
+/* This is still a modal. The map remains inert for a limited device. */
+.auth-gate.local-gate:has(.device-control[data-device-map="visible"]) {
+  align-items: end;
+  background: linear-gradient(transparent 70%, #061a2180);
+  backdrop-filter: none;
+}
+.local-gate .local-gate__panel:has(.device-control[data-device-map="visible"]) {
+  width: min(100%, 24rem);
+}
+.device-control[data-device-map="visible"] > :not(h1, button:first-of-type) { display: none; }
+.device-control[data-device-map="visible"] h1 { font-size: .9rem; }

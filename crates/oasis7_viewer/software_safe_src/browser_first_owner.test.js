@@ -53,10 +53,11 @@ function fixture() {
       const reply = (data, status = 200) => new Response(json({ api_version: 2, ok: status === 200, ...data }), { status });
       if (path === "/session") return reply({ account: { account_id: gateway.account }, authentication: { state: "authenticated" }, csrf_token: "a".repeat(64) });
       if (path === "/entry/discovery") return reply({ schema_revision: 1, world, identity, world_service_public_key: config.servicePublicKey,
-        participant_policy: { policy: { issuer_public_key: config.participantIssuerPublicKey } }, phase_capabilities: { participant_recovery: true, formal_participant_lookup: gateway.formal, formal_owner_view: gateway.formal } });
+        participant_policy: { policy: { issuer_public_key: config.participantIssuerPublicKey } }, phase_capabilities: { participant_recovery: true, formal_participant_lookup: gateway.formal, formal_owner_view: gateway.formal, formal_device_control: !!gateway.device, formal_handover: !!gateway.device } });
       if (options.headers["X-Oasis7-CSRF"] !== "a".repeat(64)) throw Error("csrf");
       const body = JSON.parse(options.body);
       calls.push({ path, body });
+      if (path === "/participant/device-control") return reply({ ...scope, phase: "participant_device", result: await gateway.device(body) });
       if (path === "/participant/binding") return reply({ ...scope, phase: "participant_binding", can_create_owner: false,
         state: { status: gateway.status, client_operation_id: gateway.operation, agent_id: "agent", owner_generation: "1",
           owner_key_digest: "blake3:" + "e".repeat(64), control_generation: "0" },
@@ -492,7 +493,7 @@ async function transfer() {
   await a.open(true);
   const owner = storage.records.get(ownerKey);
   const bStore = local();
-  const b = client(bStore);
+  const b = client({ ...bStore, deviceInstalled: () => gateway.installed === true });
   gateway.formal = true;
   gateway.status = "bound";
   const control = {
@@ -509,7 +510,7 @@ async function transfer() {
   const original = { kind: "single", task_id: "smelt", max_batches: "2", valid_until_tick: "90" };
   const cleared = () => { calls.length = 0; };
   cleared();
-  return { a, b, reopen: () => client(bStore), calls, bStore, gateway, control, state, publication, original };
+  return { a, b, reopen: () => client({ ...bStore, deviceInstalled: () => gateway.installed === true }), calls, bStore, gateway, control, state, publication, original };
 }
 
 async function verifies(signer, domain) {
@@ -584,4 +585,94 @@ it("rejects altered previews, lost device keys, changed generations and supersed
   bStore.storage.records.clear();
   await expect(b.confirmControl(true, third)).rejects.toThrow("participant_control_mismatch");
   expect(bStore.storage.records.size).toBe(0);
+});
+
+describe("formal handover gateway", () => {
+  it("keeps the exact original through response loss and checks the production receipt separately", async () => {
+    const { a, b, control, state, gateway, reopen, original, bStore } = await transfer();
+    const commands = [];
+    let settled = false;
+    gateway.device = async body => {
+      commands.push(body);
+      if (body.mode === "eligibility") return { status: "eligible", expected_epoch: 41 };
+      if (body.mode === "probe") return { status: "scope", task_id: "smelt", agent_id: "agent",
+        task_fence_digest: Array(32).fill(8), factories: ["foundry"] };
+      if (body.mode === "quote") return { status: "quote", quote_digest: Array(32).fill(9), start: "[24,{}]",
+        summary: { power: "8", duration: 3 } };
+      const intent = body.signer.request.control ?? body.signer.request;
+      const operation_id = intent.operation_id;
+      if (body.mode === "submit") {
+        if (intent.change.handover) throw Error("lost");
+        return { status: "received", operation_id };
+      }
+      return { status: "committed", operation_id, generation: "1", committed_tick: "25",
+        delivery: body.start ? { status: settled ? "settled" : "unconfirmed" } : null };
+    };
+    const device = await b.deviceAction(true, { kind: "target" });
+    const ownerView = await a.deviceAction(true, { kind: "preview", choice: { ...original, ...device } });
+    const sent = await a.deviceAction(true, { kind: "confirm", view: ownerView });
+    expect(await verifies(commands.at(-1).signer, "participant_control_owner_grant_v1")).toBe(true);
+    expect(sent.status).toBe("received");
+    await a.deviceAction(true, { kind: "lookup", operation: sent.operation });
+    control.offer = { grant_id: sent.operation, task_id: "smelt", remaining_batches: "2", valid_until_tick: "90", ...device };
+    const handover = await b.deviceAction(true, { kind: "preview", choice: { kind: "accept" } });
+    expect(handover.expected_epoch).toBe(41);
+    await expect(b.deviceAction(true, { kind: "confirm", view: handover })).rejects.toThrow();
+    const submitted = commands.at(-1);
+    expect(submitted.mode).toBe("submit");
+    expect(submitted.expected_epoch).toBe(41);
+    expect(submitted).not.toHaveProperty("fresh_issuer_signature");
+    expect(await verifies(submitted.signer, "participant_control_device_accept_v1")).toBe(true);
+    const next = reopen();
+    await expect(next.deviceAction(true, { kind: "preview", choice: { kind: "accept" } })).rejects.toThrow();
+    control.current = { ...control.offer };
+    delete control.current.handover_id;
+    control.offer = null;
+    control.generation = state.control_generation = "1";
+    gateway.binding.next_action = "verify_control_device";
+    expect(await next.deviceAction(true, { kind: "status" })).toMatchObject({ pending: true, current: true });
+    await next.deviceAction(true, { kind: "lookup", operation: device.handover_id });
+    expect(commands.at(-1)).toEqual({ mode: "lookup", signer: submitted.signer });
+    expect(commands.filter(c => c.mode === "submit")).toHaveLength(2);
+
+    const production = { kind: "preview", choice: { kind: "produce", factory_id: "foundry", recipe_id: "recipe.smelter.iron_ingot" } };
+    await expect(next.deviceAction(true, production)).rejects.toThrow();
+    gateway.installed = true;
+    const view = await next.deviceAction(true, production);
+    const quote = commands.at(-1);
+    expect(await verifies(quote.signer, "participant_control_device_production_quote_v1")).toBe(true);
+    expect(quote.signer.request.quote_digest).toEqual(Array(32).fill(0));
+    const start = await next.deviceAction(true, { kind: "confirm", view });
+    const signed = commands.at(-1);
+    expect(signed.signer.request.control).toEqual(quote.signer.request.control);
+    expect(signed.signer.request.quote_digest).toEqual(Array(32).fill(9));
+    expect(signed.signer.request.control.change.consume.batches).toBe(1);
+    expect(await verifies(signed.signer, "participant_control_device_production_v1")).toBe(true);
+    control.current = null;
+    await next.deviceAction(true, { kind: "lookup", operation: start.operation });
+    expect((await next.deviceAction(true, { kind: "status" })).pending).toBe(true);
+    settled = true;
+    const receipt = await reopen().deviceAction(true, { kind: "lookup", operation: start.operation });
+    expect(receipt.delivery.status).toBe("settled");
+    expect(commands.at(-1)).toEqual({ mode: "lookup", signer: signed.signer, start: signed.start });
+    expect((await next.deviceAction(true, { kind: "status" })).pending).toBe(false);
+    expect(bStore.storage.records.has(ownerKey)).toBe(false);
+  });
+
+  it("refuses changed consent and prevents a second tab overwriting an unresolved original", async () => {
+    const { a, gateway, original, calls } = await transfer();
+    const choice = { ...original, kind: "preauthorize" };
+    await expect(a.deviceAction(true, { kind: "preview", choice })).rejects.toThrow();
+    gateway.device = async body => ({ status: "received", operation_id: body.signer.request.operation_id });
+    const prepare = () => a.deviceAction(true, { kind: "preview", choice });
+    const changed = await prepare();
+    changed.request.change.grant.max_batches++;
+    await expect(a.deviceAction(true, { kind: "confirm", view: changed })).rejects.toThrow();
+    const view = await prepare();
+    await expect(a.deviceAction(false, { kind: "confirm", view })).rejects.toThrow("participant_consent_required");
+    await a.deviceAction(true, { kind: "confirm", view });
+    await expect(prepare()).rejects.toThrow("participant_original_conflict");
+    await expect(a.deviceAction(true, { kind: "lookup", operation: "a".repeat(64) })).rejects.toThrow();
+    expect(calls.filter(c => c.path === "/participant/device-control")).toHaveLength(1);
+  });
 });

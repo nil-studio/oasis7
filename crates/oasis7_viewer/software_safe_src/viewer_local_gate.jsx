@@ -3,6 +3,7 @@ import { createViewerLocalEntry, localCapabilities } from "./viewer_local_entry.
 import { createPasskeyAccountClient } from "./viewer_passkey_account_module.js";
 import { PasskeyAccountSurface } from "./viewer_passkey_account_surface.jsx";
 import { keepFocusInDialog } from "./viewer_modal_focus.js";
+import { DeviceControlPanel } from "./viewer_device_control_panel.jsx";
 import { MiningBelt } from "./viewer_entry_mining_belt.jsx";
 
 // Adapter #10343. The host must resolve the original participant and any in-flight
@@ -15,6 +16,7 @@ export function LocalGameGate(props) {
   const { signal } = controller;
   const [result, setResult] = createSignal({ phase: "checking" });
   const [accountOpen, setAccountOpen] = createSignal(Boolean(props.openAccount));
+  const [devices, setDevices] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   let entry, namespace, dialog, previous, releaseFocus;
   const phase = () => result().phase;
@@ -51,7 +53,7 @@ export function LocalGameGate(props) {
     try {
       const outcome = await props.requestAdmission({ accountId, signal, ...(original ? { original } : {}) });
       status = outcome?.phase;
-      if (!signal.aborted && (status === "control_inactive" || (status === "control_confirmed"
+      if (!signal.aborted && (status === "control_elsewhere" || status === "control_inactive" || (status === "control_confirmed"
         && typeof outcome.remaining === "string" && /^[1-9][0-9]{0,19}$/.test(outcome.remaining)))) {
         setResult({ phase: status, account: { account_id: accountId }, remaining: outcome.remaining });
         return;
@@ -142,7 +144,7 @@ export function LocalGameGate(props) {
       case "world_full": return [t("世界已满，请稍后再试。", "The world is full. Try again later."), retry, "inspect"];
       case "not_eligible": return [t("当前账号暂无进入资格。", "This account is not eligible to enter.")];
       case "control_inactive": return [t("角色已保留，当前没有可用的生产授权。请在原设备上核对授权。", "Your player is saved. Check production access on the original device."), retry, "continue"];
-      case "control_confirmed": return [t(`已核对本机授权，剩余 ${result().remaining} 批。生产操作尚不可用。`, `Device verified for ${result().remaining} more batches. Production is not available yet.`), retry, "continue"];
+      case "control_confirmed": return [t(`已核对本机授权，剩余 ${result().remaining} 批。请核对原工厂和报价。`, `Device verified for ${result().remaining} more batches. Verify the original factory and quote before production.`), retry, "continue"];
       case "control_elsewhere": return [t("其他设备正在控制该角色，请先在原设备确认交接。", "Your player is controlled elsewhere. Confirm handover on the original device."), retry, "inspect"];
       case "render_failed": return [t("地图加载失败，请检查图形支持后刷新页面。", "Map loading failed. Check graphics support and reload.")];
       case "registration_closed": return [t("暂不开放新登记，已有账号仍可登录。", "New registration is closed. Existing accounts can still sign in."), retry, "inspect"];
@@ -180,6 +182,8 @@ export function LocalGameGate(props) {
   return <div class="auth-gate local-gate" role="dialog" aria-modal="true" aria-labelledby="local-entry-title"
     tabIndex="-1" ref={dialog} onKeyDown={props.onKeyDown}>
     <section class="auth-gate__dialog local-gate__panel" classList={{ "local-gate__account": accountOpen() }}>
+      <Show when={!devices()} fallback={<DeviceControlPanel accountId={result().account?.account_id}
+        t={t} open={props.requestAdmission} back={() => { setDevices(false); focus(); }} />}>
       <Show when={!accountOpen()} fallback={<>
         <h1 id="local-entry-title">{t("游戏账号", "Game account")}</h1>
         <PasskeyAccountSurface locale={props.locale} gateLocale={props.locale} existingOnly
@@ -205,10 +209,16 @@ export function LocalGameGate(props) {
               {result().account ? t("账号与安全", "Account & security") : t("已有账号登录", "Sign in")}
             </button>
           </Show>
+          <Show when={result().account?.account_id && ["existing_session", "control_elsewhere", "control_inactive", "control_confirmed"].includes(phase())}>
+            <button type="button" class="local-gate__login" disabled={busy()} onClick={() => { setDevices(true); focus(); }}>
+              {t("设备交接与原厂生产", "Device transfer and production")}
+            </button>
+          </Show>
           <Show when={["new_player", "enroll_retry", "resume_available"].includes(phase())}>
             <small>{t("绑定前，清除浏览器数据或换设备可能丢失进度。", "Until you link your account, clearing browser data or changing devices can cost you access.")}</small>
           </Show>
         </div>
+      </Show>
       </Show>
     </section>
   </div>;
