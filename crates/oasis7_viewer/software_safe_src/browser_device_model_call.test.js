@@ -14,7 +14,7 @@ function owner(output = success) {
     return { async generate(input, options) { seen.prompt++; seen.input = input; seen.options = options; return output; },
       close() { seen.close++; } };
   } });
-  const opts = { messages, tools: [fixture], maxOutputTokens: 256,
+  const opts = { messages, tools: [fixture], maxOutputTokens: 256, localOutputBytes: 2048,
     beforeSend: async () => { seen.reserve++; return "r"; },
     afterResponse: async (receipt) => seen.settled.push(receipt) };
   return { caller, opts, seen };
@@ -25,7 +25,7 @@ test("local inference proposes the same validated tool envelope without a creden
   assert.deepEqual(result.choices[0].message.tool_calls[0].function, { name: "read_fixture", arguments: "{}" });
   assert.equal(result.usage, null);
   assert.equal(seen.options.responseConstraint.properties.calls.items.properties.name.enum[0], "read_fixture");
-  assert.equal(seen.options.maxOutputBytes, 256);
+  assert.equal(seen.options.maxOutputBytes, 2048);
   assert.deepEqual(seen.settled, [{ reservation: "r", usage: null, status: "completed" }]);
   assert.equal(seen.close, 1);
 });
@@ -57,7 +57,7 @@ test("a rejected reservation, invalid input and cancellation do not open a model
   assert.equal(seen.open, 0); assert.equal(seen.prompt, 0);
 });
 test("oversized result is rejected even when an injected session returns it", async () => {
-  const { caller, opts, seen } = owner("x".repeat(257));
+  const { caller, opts, seen } = owner("x".repeat(2049));
   await assert.rejects(caller(opts), { code: "output_limit" });
   assert.equal(seen.close, 1);
 });
@@ -77,4 +77,25 @@ test("availability cancelled while unresolved never creates a native model", asy
   controller.abort();
   await assert.rejects(opening, { code: "cancelled" });
   assert.equal(invoked, 0);
+});
+test("realistic bilingual structured proposals are not limited by the BYOK token scalar", async () => {
+  const name = "quote_schedule", factory = "f".repeat(128), recipe = "r".repeat(128);
+  const tool = { type: "function", function: { name, parameters: { type: "object", properties: {
+    factory: { type: "string", enum: [factory] },
+    recipe: { type: "string", enum: [recipe] },
+    batches: { type: "integer", enum: [1] },
+  }, required: ["factory", "recipe", "batches"], additionalProperties: false } } };
+  for (const content of ["材料投放已核实，先查看当前配方的报价，再决定是否继续生产。".repeat(4), "Check the limiting resource and review the current quote before choosing whether to proceed with production.".repeat(4)]) {
+    const args = { factory, recipe, batches: 1 };
+    const response = JSON.stringify({ content, calls: [{ name, arguments_json: JSON.stringify(args) }] });
+    assert.ok(new TextEncoder().encode(response).byteLength > 512);
+    const { caller, opts, seen } = owner(response);
+    const a = await caller({ ...opts, tools: [tool], maxOutputTokens: 512, localOutputBytes: 2048 });
+    const b = await callBrowserModel({ key: "fixture", messages, tools: [tool], maxOutputTokens: 512, fetchImpl: async () => new Response(JSON.stringify({
+      model: "deepseek-flash", choices: [{ finish_reason: "tool_calls", message: a.choices[0].message }],
+    })) });
+    assert.deepEqual(a.choices[0], b.choices[0]);
+    assert.deepEqual(JSON.parse(a.choices[0].message.tool_calls[0].function.arguments), args);
+    assert.equal(seen.options.maxOutputBytes, 2048);
+  }
 });

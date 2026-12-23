@@ -1,6 +1,6 @@
 // dark adapter: #10774. Local model lifecycle, without a world or credential port.
 import { browserDeviceModelAvailability, openBrowserDeviceModel, BrowserDeviceModelError } from "./browser_device_model.js";
-import { createBrowserDeviceModelCall } from "./browser_device_model_call.js";
+import { createBrowserDeviceModelCall, DEVICE_OUTPUT_BYTES } from "./browser_device_model_call.js";
 
 const fail = (code) => { throw new BrowserDeviceModelError(code); };
 const FIXTURE_TOOL = Object.freeze({ type: "function", function: {
@@ -48,13 +48,13 @@ export function createBrowserDeviceModelSession({ languageModel = globalThis.Lan
         currentProbe(); return open({ languageModel, confirmed: true, signal: callSignal });
       } });
       let probeCalls = 0, probeBytes = 0;
-      const beforeSend = ({ inputBytes, maxOutputTokens }) => {
+      const beforeSend = ({ inputBytes, localOutputBytes }) => {
         currentProbe();
-        probeBytes += inputBytes + maxOutputTokens;
+        probeBytes += inputBytes + localOutputBytes;
         if (++probeCalls > 2 || probeBytes > 8192) fail("budget_exhausted");
         return probeCalls;
       };
-      const options = { tools: [FIXTURE_TOOL], signal: combined, maxOutputTokens: 128, beforeSend,
+      const options = { tools: [FIXTURE_TOOL], signal: combined, maxOutputTokens: 128, localOutputBytes: 512, beforeSend,
         afterResponse: () => {} };
       try {
         const messages = [{ role: "user", content: "Call read_fixture exactly once; after the result, answer exactly OK." }];
@@ -81,12 +81,13 @@ export function createBrowserDeviceModelSession({ languageModel = globalThis.Lan
       const current = revision;
       return () => assertExecution(current);
     },
-    async reserveExecution({ inputBytes, maxOutputTokens }) {
+    async reserveExecution({ inputBytes, maxOutputTokens, localOutputBytes }) {
       const expected = executionRevision; assertExecution(expected);
-      const bytes = inputBytes + maxOutputTokens;
+      const bytes = inputBytes + localOutputBytes;
       if (!Number.isSafeInteger(inputBytes) || inputBytes < 1 || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1 ||
+          !Number.isSafeInteger(localOutputBytes) || localOutputBytes < 1 || localOutputBytes > DEVICE_OUTPUT_BYTES ||
           !Number.isSafeInteger(bytes) || callsReserved >= CALL_LIMIT || bytesReserved + bytes > BYTE_LIMIT) fail("budget_exhausted");
-      const reservation = Object.freeze({ revision: expected, id: ++callsReserved });
+      const reservation = Object.freeze({ revision: expected, id: ++callsReserved, inputBytes, maxOutputTokens, localOutputBytes });
       bytesReserved += bytes; reservations.add(reservation); notify();
       return reservation;
     },
@@ -113,6 +114,8 @@ export function createBrowserDeviceModelSession({ languageModel = globalThis.Lan
           const reservation = await options.beforeSend(candidate);
           localReservation = reservation?.shared ?? reservation;
           assertExecution(current);
+          if (!reservations.has(localReservation) || localReservation.inputBytes !== candidate.inputBytes ||
+              localReservation.maxOutputTokens !== candidate.maxOutputTokens || localReservation.localOutputBytes !== candidate.localOutputBytes) fail("reservation_invalid");
           return reservation;
         } });
         assertExecution(current);

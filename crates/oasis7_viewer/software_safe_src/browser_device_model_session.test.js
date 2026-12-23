@@ -53,12 +53,12 @@ test("reservation cap does not recycle unknown model usage", async () => {
   await session.probe(0, { confirmed: true });
   await session.beginExecution(session.snapshot().revision, { confirmed: true });
   for (let i = 0; i < 8; i++) {
-    const reservation = await session.reserveExecution({ inputBytes: 1000, maxOutputTokens: 128 });
+    const reservation = await session.reserveExecution({ inputBytes: 1000, maxOutputTokens: 128, localOutputBytes: 2048 });
     await session.settleExecution({ reservation });
   }
-  await assert.rejects(session.reserveExecution({ inputBytes: 1, maxOutputTokens: 1 }), { code: "budget_exhausted" });
+  await assert.rejects(session.reserveExecution({ inputBytes: 1, maxOutputTokens: 1, localOutputBytes: 1 }), { code: "budget_exhausted" });
   assert.equal(session.snapshot().callsReserved, 8);
-  assert.equal(session.snapshot().bytesReserved, 8 * 1128);
+  assert.equal(session.snapshot().bytesReserved, 8 * 3048);
 });
 test("stop while a native result is pending cannot turn into a successful check", async () => {
   let resolve, started;

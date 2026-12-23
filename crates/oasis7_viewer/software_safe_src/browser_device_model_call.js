@@ -2,6 +2,7 @@
 import { BrowserModelError, normalizeBrowserModelResponse, validateBrowserModelInputs } from "./browser_model_provider.js";
 import { BrowserDeviceModelError } from "./browser_device_model.js";
 const MODEL = "browser-native-device";
+export const DEVICE_OUTPUT_BYTES = 8192;
 const bytes = (value) => new TextEncoder().encode(value).byteLength;
 const fail = (code) => { throw new BrowserModelError(code); };
 const abortIfNeeded = (signal) => { if (signal?.aborted) fail("cancelled"); };
@@ -9,8 +10,9 @@ const abortIfNeeded = (signal) => { if (signal?.aborted) fail("cancelled"); };
 // The remote credential callback is deliberately not used here.
 export function createBrowserDeviceModelCall({ open } = {}) {
   if (typeof open !== "function") fail("device_model_unavailable");
-  return async ({ messages, tools = [], toolChoice, signal, maxOutputTokens = 128, beforeSend, afterResponse } = {}) => {
+  return async ({ messages, tools = [], toolChoice, signal, maxOutputTokens = 128, localOutputBytes = DEVICE_OUTPUT_BYTES, beforeSend, afterResponse } = {}) => {
     validateBrowserModelInputs({ messages, tools, maxOutputTokens });
+    if (!Number.isSafeInteger(localOutputBytes) || localOutputBytes < 1 || localOutputBytes > DEVICE_OUTPUT_BYTES) fail("output_limit");
     if (typeof beforeSend !== "function" || typeof afterResponse !== "function") fail("run_budget_missing");
     const names = tools.map((tool) => tool.function.name);
     const chosen = toolChoice?.type === "function" ? toolChoice.function?.name : null;
@@ -29,15 +31,15 @@ export function createBrowserDeviceModelCall({ open } = {}) {
     const inputBytes = bytes(input) + bytes(JSON.stringify(schema));
     if (inputBytes > 65536) fail("input_limit");
     abortIfNeeded(signal);
-    const reservation = await beforeSend({ inputBytes, maxOutputTokens });
+    const reservation = await beforeSend({ inputBytes, maxOutputTokens, localOutputBytes });
     let session, result;
     try {
       abortIfNeeded(signal);
       session = await open({ signal });
       abortIfNeeded(signal);
-      const output = await session.generate(input, { responseConstraint: schema, maxOutputBytes: maxOutputTokens });
+      const output = await session.generate(input, { responseConstraint: schema, maxOutputBytes: localOutputBytes });
       abortIfNeeded(signal);
-      if (typeof output !== "string" || bytes(output) > maxOutputTokens) fail("output_limit");
+      if (typeof output !== "string" || bytes(output) > localOutputBytes) fail("output_limit");
       let raw;
       try { raw = JSON.parse(output); } catch { fail("protocol_incompatible"); }
       if (!raw || typeof raw.content !== "string" || !Array.isArray(raw.calls) || Object.keys(raw).some(key => !["content", "calls"].includes(key))) fail("protocol_incompatible");
