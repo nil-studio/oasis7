@@ -86,7 +86,7 @@ export function HostedLoginGate(props) {
     <Show keyed when={typeof props.requestAdmission === "function" && props.requestAdmission}
       fallback={<TrialAccountDialog openAccount={props.openAccount} />}>
       {admit => <LocalGameGate requestAdmission={admit} openAccount={props.openAccount} onKeyDown={trapDialogFocus}
-        locale={localeCode(uiLocale())}
+        mapConfig={props.mapConfig} locale={localeCode(uiLocale())}
         onV2Detected={() => core.disableLegacyHostedSession()}
         onSessionInvalidated={() => core.invalidateHostedAccountSession()} />}
     </Show>

@@ -216,3 +216,80 @@ it("does not turn an observed device allowance into map admission, and rechecks 
   expect(screen.queryByText("开始游戏")).toBeNull();
   expect(core.joinHostedAccountWorld).not.toHaveBeenCalled();
 });
+
+describe("formal map enrollment", () => {
+  const config = { endpoint: "/api/public/hosted-account/v2", servicePublicKey: "11".repeat(32),
+    world: { world_id: "world", genesis_digest: "genesis" }, identity: { service_id: "identity", environment_id: "test", instance_epoch: "1" },
+    participantIssuerPublicKey: "22".repeat(32) };
+  function host() {
+    caps.local_identity.enrollment_recovery = true;
+    const original = fetch, phases = { formal_participant_lookup: true, formal_owner_view: true, formal_owner_lookup: true,
+      formal_device_control: true, formal_handover: true, formal_first_factory: true, formal_task_create: true,
+      formal_goal_publish: true, complete_cold_entry: true, participant_registration: true, participant_recovery: true };
+    const info = { api_version: 2, ok: true, schema_revision: 1, identity: config.identity, world: config.world,
+      world_service_public_key: config.servicePublicKey, phase_capabilities: phases,
+      participant_policy: { ...config.world, authority_source: "governed", available: true, policy: { ...config.world,
+        identity_namespace: config.identity, issuer_public_key: config.participantIssuerPublicKey, registry_complete: true, enabled: true } } };
+    const discover = vi.fn(async init => {
+      expect(init.method ?? "GET").toBe("GET");
+      expect(init.redirect).toBe("error");
+      return new Response(JSON.stringify(info));
+    });
+    vi.stubGlobal("fetch", (url, init) => url === config.endpoint + "/entry/discovery" ? discover(init) : original(url, init));
+    return { info, phases, discover };
+  }
+  const mountMap = () => render(() => <HostedLoginGate requestAdmission={admit} mapConfig={config} />);
+  it("checks public readiness before displaying start and again before writing", async () => {
+    const { phases, discover } = host();
+    mountMap();
+    const button = await next("开始游戏");
+    phases.complete_cold_entry = false;
+    fireEvent.click(button);
+    await screen.findByText(/暂不开放新登记/);
+    expect(discover).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls).toEqual([["inspect"]]);
+    expect(admit).not.toHaveBeenCalled();
+    expect(posts).toEqual([]);
+  });
+  it("only enters on explicit start after both checks", async () => {
+    const { discover } = host();
+    mountMap();
+    const button = await next("开始游戏");
+    expect(run.mock.calls).toEqual([["inspect"]]);
+    run.mockImplementationOnce(async () => { active = ready.accountId; return ready; });
+    fireEvent.click(button);
+    await waitFor(() => expect(admit).toHaveBeenCalledTimes(1));
+    expect(discover).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls).toEqual([["inspect"], ["enroll"]]);
+  });
+  it("keeps new enrollment closed without the matching registry or recovery policy", async () => {
+    const { info, discover } = host();
+    info.participant_policy.policy.identity_namespace = { ...config.identity, instance_epoch: "2" };
+    mountMap();
+    await screen.findByText(/暂不开放新登记/);
+    caps.local_identity.enrollment_recovery = false;
+    fireEvent.click(await next("重新核对"));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(posts).toEqual([]);
+  });
+  it("never enrolls against unexpected trust", async () => {
+    const { info } = host();
+    info.world_service_public_key = "33".repeat(32);
+    mountMap();
+    await screen.findByText(/暂时无法核对入口/);
+    expect(posts).toEqual([]);
+    expect(screen.queryByText("开始游戏")).toBeNull();
+  });
+  it("does not require open enrollment for a returning account", async () => {
+    const { discover } = host();
+    caps.local_identity.enrollment_enabled = false;
+    active = ready.accountId;
+    run.mockResolvedValueOnce(ready);
+    mountMap();
+    fireEvent.click(await next("继续游戏"));
+    await waitFor(() => expect(admit).toHaveBeenCalledTimes(1));
+    expect(discover).not.toHaveBeenCalled();
+    expect(posts).toEqual([]);
+  });
+});
