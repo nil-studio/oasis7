@@ -799,6 +799,6 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_starter_claim_tests.rs"]
 mod tests;

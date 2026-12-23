@@ -768,6 +768,6 @@ impl ReadyEffectEventStage {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "effect_event_stage_tests.rs"]
 mod tests;

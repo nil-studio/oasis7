@@ -714,6 +714,6 @@ impl SinkPort for FactoryWearDomainAdapter<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "factory_wear_rule_adapter_tests.rs"]
 mod tests;

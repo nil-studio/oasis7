@@ -111,7 +111,7 @@ mod paid_rule_worker;
 mod paid_rule_budget_scope;
 // The sole paged Effects owner consumes this private stage.
 mod effect_event_stage;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod effect_publication_transaction_regressions;
 mod effects;
 pub(crate) mod event_processing;
@@ -141,7 +141,7 @@ mod governance_finality_key_rotation;
 mod governance_history;
 mod governance_history_snapshot;
 mod governance_identity_penalty;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod governance_proposal_status_publication_transaction_regressions;
 mod governance_proposal_transition;
 pub(crate) mod governance_publication;
@@ -157,34 +157,34 @@ pub use governance_history_snapshot::{
 pub(crate) mod formal_parent_test_support;
 #[cfg(test)]
 pub(crate) mod governance_authorization_test_support;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod governance_registry_publication_transaction_regressions;
 #[cfg(test)]
 mod governed_module_lifecycle_transaction_regressions;
 mod module_admission_freeze;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod module_artifact_deployment_transaction_regressions;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod module_artifact_retirement_transaction_regressions;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod module_change_batch_transaction_regressions;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod module_instance_publication_transaction_regressions;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod module_marketplace_transaction_regressions;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod module_metadata_publication_transaction_regressions;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod module_output_publication_transaction_regressions;
 #[cfg(test)]
 mod module_release_publication_transaction_regressions;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod module_release_review_publication_transaction_regressions;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod module_store_load_transaction_regressions;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod module_visual_publication_transaction_regressions;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod power_publication_transaction_regressions;
 #[cfg(test)]
 #[path = "prepared_base_head_transaction_regressions.rs"]
