@@ -44,7 +44,11 @@ pub(super) fn types(model: &Model) -> Result<BTreeSet<String>, String> {
         .into_iter()
         .filter(|name| {
             // DecimalU64 has existing reviewed owner-local manual adapters.
-            name != "DecimalU64" && !model.types[name].0.starts_with("crates/oasis7_world_state")
+            name != "DecimalU64"
+                && !model.types[name].0.starts_with("crates/oasis7_world_state")
+                && !model.types[name]
+                    .0
+                    .starts_with("crates/oasis7_world_state_records")
         })
         .collect())
 }

@@ -576,6 +576,34 @@ def _collect_rustc_dead_code_spans(repo_root: Path, package: str, extra_args: li
     return res.returncode, spans, res.stderr.strip()
 
 
+OPTIONAL_TOOL_PREFLIGHT_COMMANDS: dict[str, str] = {
+    "rustc_target_diff": "cargo --version",
+    "cargo_machete": "cargo machete --version",
+    "viewer_knip": "npx --no-install --prefix crates/oasis7_viewer knip --version",
+}
+
+
+def summarize_optional_tools(optional_tools: dict[str, Any]) -> dict[str, Any]:
+    executed = sorted(k for k, v in optional_tools.items() if v.get("status") == "completed")
+    skipped = sorted(k for k, v in optional_tools.items() if v.get("status") == "skipped")
+    not_requested = sorted(k for k, v in optional_tools.items() if v.get("status") == "not_requested")
+    preflight_commands = {
+        k: str(optional_tools[k].get("preflight_check_command") or OPTIONAL_TOOL_PREFLIGHT_COMMANDS[k])
+        for k in skipped
+        if optional_tools[k].get("preflight_check_command") or k in OPTIONAL_TOOL_PREFLIGHT_COMMANDS
+    }
+    return {
+        "executed": executed,
+        "skipped": skipped,
+        "not_requested": not_requested,
+        "executed_count": len(executed),
+        "skipped_count": len(skipped),
+        "not_requested_count": len(not_requested),
+        "requested_count": len(executed) + len(skipped),
+        "preflight_commands": preflight_commands,
+    }
+
+
 def run_optional_tools(
     repo_root: Path,
     *,
@@ -592,6 +620,7 @@ def run_optional_tools(
             results["rustc_target_diff"] = {
                 "status": "skipped",
                 "reason": "`cargo` binary not found in PATH",
+                "preflight_check_command": OPTIONAL_TOOL_PREFLIGHT_COMMANDS["rustc_target_diff"],
             }
         else:
             rc_prod, prod_warns, err_prod = _collect_rustc_dead_code_spans(
@@ -605,6 +634,7 @@ def run_optional_tools(
                     "status": "skipped",
                     "package": rustc_diff_package,
                     "reason": f"cargo check exited non-zero (prod={rc_prod}, tests={rc_test}): {err_prod or err_test}",
+                    "preflight_check_command": OPTIONAL_TOOL_PREFLIGHT_COMMANDS["rustc_target_diff"],
                 }
             else:
                 results["rustc_target_diff"] = {
@@ -622,6 +652,7 @@ def run_optional_tools(
             results["cargo_machete"] = {
                 "status": "skipped",
                 "reason": "optional external tool `cargo-machete` is not installed locally",
+                "preflight_check_command": OPTIONAL_TOOL_PREFLIGHT_COMMANDS["cargo_machete"],
             }
         else:
             res = subprocess.run(
@@ -649,6 +680,7 @@ def run_optional_tools(
                 "scope": "crates/oasis7_viewer",
                 "excluded_static_dirs": ["site/"],
                 "reason": "`crates/oasis7_viewer/package.json` not found",
+                "preflight_check_command": OPTIONAL_TOOL_PREFLIGHT_COMMANDS["viewer_knip"],
             }
         elif local_knip is None:
             results["viewer_knip"] = {
@@ -661,6 +693,7 @@ def run_optional_tools(
                     "vitest.config.mjs",
                 ],
                 "reason": "optional external tool `knip` is not installed locally (never auto-downloading in offline/CI mode)",
+                "preflight_check_command": OPTIONAL_TOOL_PREFLIGHT_COMMANDS["viewer_knip"],
             }
         else:
             res = subprocess.run(
@@ -721,6 +754,7 @@ def build_reachability_report(
         "allow_dead_code_audit": allow_dead_code,
         "orphan_scripts_audit": orphan_scripts,
         "optional_tools": optional_tools,
+        "optional_tools_summary": summarize_optional_tools(optional_tools),
     }
 
 
@@ -729,18 +763,34 @@ def _render_text_report(report: dict[str, Any]) -> str:
     ad = report["allow_dead_code_audit"]
     os_rep = report["orphan_scripts_audit"]
     opt = report["optional_tools"]
+    opt_summary = report.get("optional_tools_summary") or summarize_optional_tools(opt)
     lines = [
         "=== Governance Reachability & Transition Debt Report (Read-Only) ===",
-        f"Workspace packages     : {cr['workspace_package_count']} (source: {cr['metadata_source']})",
-        f"Production roots       : {', '.join(cr['production_roots']) or '(none)'}",
-        f"Ops/tool roots         : {', '.join(cr['ops_tool_roots']) or '(none)'}",
-        f"Test-only roots        : {', '.join(cr['test_only_roots']) or '(none)'}",
-        f"Protected WASM SDKs    : {', '.join(cr['protected_wasm_sdk_packages']) or '(none)'}",
-        f"Test-only ws crates    : {', '.join(cr['test_only_workspace_packages']) or '(none)'}",
-        f"Unreached ws crates    : {', '.join(cr['unreached_workspace_packages']) or '(none)'}",
-        f"Dev-only external deps : {', '.join(cr['dev_only_external_dependencies']) or '(none)'}",
-        f"allow(dead_code) counts: {json.dumps(ad['counts'], ensure_ascii=False)}",
+        (
+            f"Optional tools status  : executed={opt_summary['executed_count']}, "
+            f"skipped={opt_summary['skipped_count']}, not_requested={opt_summary['not_requested_count']} "
+            f"(executed={','.join(opt_summary['executed']) or '(none)'}; "
+            f"skipped={','.join(opt_summary['skipped']) or '(none)'})"
+        ),
     ]
+    if opt_summary["preflight_commands"]:
+        hints = "; ".join(
+            f"{name}: `{cmd}`" for name, cmd in opt_summary["preflight_commands"].items()
+        )
+        lines.append(f"Tool preflight checks  : {hints}")
+    lines.extend(
+        [
+            f"Workspace packages     : {cr['workspace_package_count']} (source: {cr['metadata_source']})",
+            f"Production roots       : {', '.join(cr['production_roots']) or '(none)'}",
+            f"Ops/tool roots         : {', '.join(cr['ops_tool_roots']) or '(none)'}",
+            f"Test-only roots        : {', '.join(cr['test_only_roots']) or '(none)'}",
+            f"Protected WASM SDKs    : {', '.join(cr['protected_wasm_sdk_packages']) or '(none)'}",
+            f"Test-only ws crates    : {', '.join(cr['test_only_workspace_packages']) or '(none)'}",
+            f"Unreached ws crates    : {', '.join(cr['unreached_workspace_packages']) or '(none)'}",
+            f"Dev-only external deps : {', '.join(cr['dev_only_external_dependencies']) or '(none)'}",
+            f"allow(dead_code) counts: {json.dumps(ad['counts'], ensure_ascii=False)}",
+        ]
+    )
     if ad["transition_issue_closed"]:
         lines.append("Closed-issue transition allow(dead_code) candidates:")
         for item in ad["transition_issue_closed"]:

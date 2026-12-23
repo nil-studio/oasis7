@@ -12,17 +12,17 @@ use serde::{Deserialize, Serialize};
 
 use super::agent_cell::AgentIntentV2;
 use super::gameplay_state::{EconomicContractFulfillmentKind, WarParticipantOutcome};
+use super::industry_records::{
+    AgentLocationAuthorityV1, FactoryBuildPowerObligationV1, FactoryConstructionPowerProfileV1,
+    FactorySiteAuthorityV1, LocationAnchorV1, ProductValidationAttemptV1,
+    ProductValidationReceiptV1,
+};
 use super::main_token::{
     MainTokenConfig, MainTokenGenesisAllocationBucketState, MainTokenNodePointsBridgeDistribution,
     MainTokenTreasuryDistribution, RestrictedStarterClaimRefundSink,
 };
 use super::node_points::EpochSettlementReport;
 use super::reward_asset::NodeRewardMintRecord;
-use super::state::{
-    AgentLocationAuthorityV1, FactoryBuildPowerObligationV1, FactoryConstructionPowerProfileV1,
-    FactorySiteAuthorityV1, LocationAnchorV1, ProductValidationAttemptV1,
-    ProductValidationReceiptV1,
-};
 use super::types::{ActionId, MaterialLedgerId, ProposalId, WorldTime};
 
 fn default_world_material_ledger() -> MaterialLedgerId {

@@ -304,6 +304,6 @@ impl World {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "provider_terminal_authority_tests.rs"]
 mod tests;

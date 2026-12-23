@@ -184,7 +184,8 @@ pub fn auto_restricted_starter_claim_amount(
 }
 
 #[derive(Debug)]
-pub(crate) enum AgentClaimFundingFailure {
+#[doc(hidden)]
+pub enum AgentClaimFundingFailure {
     UpfrontOverflow {
         slot: u8,
         activation: u64,
@@ -262,7 +263,8 @@ pub fn split_agent_claim_upfront_funding(
     .map_err(|failure| failure.to_string())
 }
 
-pub(crate) fn checked_claim_upfront_funding(
+#[doc(hidden)]
+pub fn checked_claim_upfront_funding(
     slot_index: u8,
     liquid_balance: u64,
     restricted_balance: u64,
@@ -309,7 +311,8 @@ pub fn split_agent_claim_spend(
         .map_err(|failure| failure.to_string())
 }
 
-pub(crate) fn checked_claim_spend(
+#[doc(hidden)]
+pub fn checked_claim_spend(
     slot_index: u8,
     liquid_balance: u64,
     restricted_balance: u64,
@@ -370,7 +373,8 @@ pub fn split_agent_claim_bond_refund(
 }
 
 #[derive(Debug)]
-pub(crate) enum ClaimBondRefundFailure {
+#[doc(hidden)]
+pub enum ClaimBondRefundFailure {
     ProvenanceOverflow { restricted: u64, liquid: u64 },
     ConsumedExceedsLocked { consumed: u64, locked: u64 },
 }
@@ -390,7 +394,8 @@ impl std::fmt::Display for ClaimBondRefundFailure {
     }
 }
 
-pub(crate) fn checked_claim_bond_refund(
+#[doc(hidden)]
+pub fn checked_claim_bond_refund(
     claim_bond_locked_restricted_amount: u64,
     claim_bond_locked_liquid_amount: u64,
     consumed_bond_amount: u64,

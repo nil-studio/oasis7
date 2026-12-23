@@ -228,6 +228,6 @@ where
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paid_cognition_expiry_fields_tests.rs"]
 mod tests;

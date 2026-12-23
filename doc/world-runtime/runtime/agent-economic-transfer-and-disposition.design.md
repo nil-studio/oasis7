@@ -38,7 +38,7 @@
 | [participant 原子绑定](../../../crates/oasis7_runtime/src/world/participant.rs)、[current owner resolver](../../../crates/oasis7_runtime/src/world/industrial_control.rs)、[WorldState 来源](../../../crates/oasis7_world_state/src/world/industrial_control.rs) | 首次注册 receipt 固定账户、Agent、generation；制造 owner 从 claim/control_source/root 推导 | 注册是控制来源，不能无中生有生成可出售经济权；新经济来源须由 resolver 明确接收 |
 | [identity event](../../../crates/oasis7_runtime/src/world/capability_agent_identity_events.rs) | 普通 identity 单调更新；制造 identity 不能直接安装，root 变化会推进关联 checkpoint | 单独调用 helper 不能形成交割；必须包含经济与所有受影响控制依赖 |
 | [制造交付](../../../crates/oasis7_world_state/src/world_rules/industrial.rs) | DeliverAgentOrder 在完整制造条件下建立目标 Agent/claim；未交付 WIP 的 Dispose 有独立规则 | 既有 Agent 的转让/退休/报废不复用 WIP 终态；已交付来源保持 |
-| [AgentState](../../../crates/oasis7_world_state/src/agent_state.rs)、[AgentCell/intent](../../../crates/oasis7_world_state/src/agent_cell.rs) | 身体/slot/cargo、资源、mailbox、intent 分属真实字段 | 没有将这些字段全部安全交接/保留的现成生命周期合同；不能直接 remove Agent |
+| [AgentState](../../../crates/oasis7_world_state_records/src/agent_state.rs)、[AgentCell/intent](../../../crates/oasis7_world_state_records/src/agent_cell.rs) | 身体/slot/cargo、资源、mailbox、intent 分属真实字段 | 没有将这些字段全部安全交接/保留的现成生命周期合同；不能直接 remove Agent |
 | [IA 配置与历史接点][r3] | 当前 task/identity 有各自 fence；Prompt 当前 ACK 不证明 durable 跨 owner 历史 | 新配置归档、控制切点与三端 reader 是目标适配，不能据现有本地 ACK 代签 |
 
 ## 4. 边界与结构
@@ -56,7 +56,7 @@
 
 组织沿 CR001 当前业务签约附件、真实治理 payload、批准 roster/任期和当前 mandate；个人源沿原 owner/signature。组织名、成员资格、任意 proposal Passed、普通治理投票权或 OC 余额都不授此处分权。资产、费用账户、受托物或未付债权属于第三方时，须保留其现有合法权利；本次修改其范围/风险/收款条件则加入必需接受方。从完整 write/hold/obligation/fee 集推导 required principals，不能相信客户端只列买卖两人。新受让方明确接受所取得权利、未来维护及每一项明确继受，不能用卖方签名或模型输出代签。
 
-正式调用复用真实 [CapabilityAuthorityRecord/FinalityProof](../../../crates/oasis7_world_state/src/capability_authorization.rs)及 [proof-bearing install/revoke/rotation](../../../crates/oasis7_runtime/src/world/capability_authorization_admin.rs)。finality proof 先绑定历史 validator/epoch/proposal/manifest 与完整 issuer record，才可信其 issuer；该技术来源仍不替代上述业务产权和政策批准。原 issuer 签 [CapabilityGrantV2](../../../crates/oasis7_wasm_abi/src/capability_v2.rs) 时固定本 family 的精确 module/version/namespace、object_kind=command、operation=execute、命令名、subject/owner-generation、world/branch/instance audience、完整 entity/resource selectors、policy_class、payload 上限、expiry/revocation 与grant自身canonical body hash。业务payload/terms摘要另由原请求和完整接受绑定，不能把grant的body hash说成自动校验业务正文。parent只能同subject衰减，不能把卖方grant改给买方；旧无proof安装、validator-admission专用授权、node身份或模块安装不能替代这些来源。
+正式调用复用真实 [CapabilityAuthorityRecord/FinalityProof](../../../crates/oasis7_world_state_records/src/capability_authorization.rs)及 [proof-bearing install/revoke/rotation](../../../crates/oasis7_runtime/src/world/capability_authorization_admin.rs)。finality proof 先绑定历史 validator/epoch/proposal/manifest 与完整 issuer record，才可信其 issuer；该技术来源仍不替代上述业务产权和政策批准。原 issuer 签 [CapabilityGrantV2](../../../crates/oasis7_wasm_abi/src/capability_v2.rs) 时固定本 family 的精确 module/version/namespace、object_kind=command、operation=execute、命令名、subject/owner-generation、world/branch/instance audience、完整 entity/resource selectors、policy_class、payload 上限、expiry/revocation 与grant自身canonical body hash。业务payload/terms摘要另由原请求和完整接受绑定，不能把grant的body hash说成自动校验业务正文。parent只能同subject衰减，不能把卖方grant改给买方；旧无proof安装、validator-admission专用授权、node身份或模块安装不能替代这些来源。
 
 ### 4.2 组件职责与完整性证据
 

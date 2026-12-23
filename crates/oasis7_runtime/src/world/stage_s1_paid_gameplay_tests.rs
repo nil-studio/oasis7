@@ -22,6 +22,7 @@ pub(in crate::world) fn funded_smelter() -> (World, IntentEnvelope) {
     )
 }
 
+#[cfg(feature = "test_tier_full")]
 pub(in crate::world) fn funded_pair() -> (World, IntentEnvelope) {
     funded_factory(
         ACTION_BUILD_SMELTER_MK1,

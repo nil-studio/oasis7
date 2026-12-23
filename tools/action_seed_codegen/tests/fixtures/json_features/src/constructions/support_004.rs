@@ -48,7 +48,7 @@ impl Fixture for oasis7_client_api::safe_alternative::SafeAlternativeOperationV1
     }
 }
 
-// Original: crates/oasis7_world_state/src/effect.rs :: SignatureAlgorithm
+// Original: crates/oasis7_world_state_records/src/effect.rs :: SignatureAlgorithm
 impl Fixture for crate::effect::SignatureAlgorithm {
     fn fixture() -> Self {
         Self::HmacSha256
@@ -71,7 +71,7 @@ impl<T: Fixture> Fixture for crate::service_admission::SignedReadRequest<T> {
     }
 }
 
-// Original: crates/oasis7_world_state/src/snapshot.rs :: SnapshotMeta
+// Original: crates/oasis7_world_state_records/src/rollback_records.rs :: SnapshotMeta
 impl Fixture for crate::snapshot::SnapshotMeta {
     fn fixture() -> Self {
         Self {
@@ -80,7 +80,7 @@ impl Fixture for crate::snapshot::SnapshotMeta {
     }
 }
 
-// Original: crates/oasis7_world_state/src/task_terminal_v2.rs :: TaskTerminalRecordV2
+// Original: crates/oasis7_world_state_records/src/task_terminal_v2.rs :: TaskTerminalRecordV2
 impl Fixture for crate::task_terminal_v2::TaskTerminalRecordV2 {
     fn fixture() -> Self {
         Self {
@@ -96,7 +96,7 @@ impl Fixture for crate::task_terminal_v2::TaskTerminalRecordV2 {
     }
 }
 
-// Original: crates/oasis7_world_state/src/gameplay_state.rs :: WarParticipantOutcome
+// Original: crates/oasis7_world_state_records/src/gameplay_state.rs :: WarParticipantOutcome
 impl Fixture for crate::gameplay_state::WarParticipantOutcome {
     fn fixture() -> Self {
         Self {
@@ -108,7 +108,7 @@ impl Fixture for crate::gameplay_state::WarParticipantOutcome {
     }
 }
 
-// Original: crates/oasis7_world_state/src/world_event.rs :: WorldEvent
+// Original: crates/oasis7_world_state_records/src/world_event.rs :: WorldEvent
 impl Fixture for crate::world_event::WorldEvent {
     fn fixture() -> Self {
         Self {
@@ -120,7 +120,7 @@ impl Fixture for crate::world_event::WorldEvent {
     }
 }
 
-// Original: crates/oasis7_world_state/src/world_event.rs :: WorldEventBody
+// Original: crates/oasis7_world_state_records/src/world_event.rs :: WorldEventBody
 impl Fixture for crate::world_event::WorldEventBody {
     fn fixture() -> Self {
         Self::Domain(<crate::events::DomainEvent as Fixture>::fixture())

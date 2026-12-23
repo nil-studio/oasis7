@@ -121,7 +121,7 @@ owned_enum!(oasis7_agent_api::world_quote::FactoryConstructionPowerMode,{
 StartOnlySink,
 });
 
-// Source: crates/oasis7_world_state/src/state/industry_state.rs :: FactoryConstructionPowerProfileV1
+// Source: crates/oasis7_world_state_records/src/industry_records.rs :: FactoryConstructionPowerProfileV1
 owned_struct!(crate::state::FactoryConstructionPowerProfileV1,{
 factory_id:String,
 factory_kind:String,
@@ -154,7 +154,7 @@ recipe_slots:u16,
 tags:Vec<String>,
 });
 
-// Source: crates/oasis7_world_state/src/state/industry_state.rs :: FactorySiteAuthorityV1
+// Source: crates/oasis7_world_state_records/src/industry_records.rs :: FactorySiteAuthorityV1
 owned_struct!(crate::state::FactorySiteAuthorityV1,{
 site_id:String,
 location_id:String,
@@ -416,7 +416,7 @@ action:Box<oasis7_agent_api::world_action::Action>,
 authorization:oasis7_agent_api::world_action::GovernanceAuthorizationV1,
 });
 
-// Source: crates/oasis7_world_state/src/governance.rs :: GovernanceEvent
+// Source: crates/oasis7_world_state_records/src/governance.rs :: GovernanceEvent
 owned_enum!(crate::governance::GovernanceEvent,{
 Proposed{
 proposal_id:u64,
@@ -557,7 +557,7 @@ threshold:u16,
 signatures:std::collections::BTreeMap<String, String>,
 });
 
-// Source: crates/oasis7_world_state/src/governance.rs :: GovernanceFinalityEpochSnapshot
+// Source: crates/oasis7_world_state_records/src/governance.rs :: GovernanceFinalityEpochSnapshot
 owned_struct!(crate::governance::GovernanceFinalityEpochSnapshot,{
 epoch_id:u64,
 threshold_bps:u16,
@@ -658,7 +658,7 @@ lot_ref:oasis7_agent_api::world_action::IndustrialRefV1,
 },
 });
 
-// Source: crates/oasis7_world_state/src/state/industry_state.rs :: LocationAnchorV1
+// Source: crates/oasis7_world_state_records/src/industry_records.rs :: LocationAnchorV1
 owned_struct!(crate::state::LocationAnchorV1,{
 location_id:String,
 active:bool,
@@ -666,7 +666,7 @@ authority_revision:u64,
 effective_at:u64,
 });
 
-// Source: crates/oasis7_world_state/src/events/domain_event.rs :: LogisticsOwnerPayout
+// Source: crates/oasis7_world_state_records/src/events/domain_event.rs :: LogisticsOwnerPayout
 owned_struct!(crate::events::LogisticsOwnerPayout,{
 owner_agent_id:String,
 electricity:i64,
@@ -697,7 +697,7 @@ SlashPenalty,
 ModuleFee,
 });
 
-// Source: crates/oasis7_world_state/src/main_token.rs :: MainTokenGenesisAllocationBucketState
+// Source: crates/oasis7_world_state_records/src/main_token.rs :: MainTokenGenesisAllocationBucketState
 owned_struct!(crate::main_token::MainTokenGenesisAllocationBucketState,{
 bucket_id:String,
 ratio_bps:u32,
@@ -737,7 +737,7 @@ ecosystem_pool_bps:u32,
 security_reserve_bps:u32,
 });
 
-// Source: crates/oasis7_world_state/src/main_token.rs :: MainTokenNodePointsBridgeDistribution
+// Source: crates/oasis7_world_state_records/src/main_token.rs :: MainTokenNodePointsBridgeDistribution
 owned_struct!(crate::main_token::MainTokenNodePointsBridgeDistribution,{
 node_id:String,
 account_id:String,
@@ -750,20 +750,20 @@ account_id:String,
 amount:u64,
 });
 
-// Source: crates/oasis7_world_state/src/manifest.rs :: Manifest
+// Source: crates/oasis7_world_state_records/src/manifest.rs :: Manifest
 owned_struct!(crate::manifest::Manifest,{
 version:u64,
 content:serde_json::Value,
 });
 
-// Source: crates/oasis7_world_state/src/manifest.rs :: ManifestPatch
+// Source: crates/oasis7_world_state_records/src/manifest.rs :: ManifestPatch
 owned_struct!(crate::manifest::ManifestPatch,{
 base_manifest_hash:String,
 ops:Vec<crate::manifest::ManifestPatchOp>,
 new_version:Option<u64>,
 });
 
-// Source: crates/oasis7_world_state/src/manifest.rs :: ManifestPatchOp
+// Source: crates/oasis7_world_state_records/src/manifest.rs :: ManifestPatchOp
 owned_enum!(crate::manifest::ManifestPatchOp,{
 Set{
 path:crate::types::PatchPath,
@@ -774,7 +774,7 @@ path:crate::types::PatchPath,
 },
 });
 
-// Source: crates/oasis7_world_state/src/manifest.rs :: ManifestUpdate
+// Source: crates/oasis7_world_state_records/src/manifest.rs :: ManifestUpdate
 owned_struct!(crate::manifest::ManifestUpdate,{
 manifest:crate::manifest::Manifest,
 manifest_hash:String,
@@ -794,7 +794,7 @@ Site(f0:String,),
 Factory(f0:String,),
 });
 
-// Source: crates/oasis7_world_state/src/events.rs :: MaterialMarketQuote
+// Source: crates/oasis7_world_state_records/src/events.rs :: MaterialMarketQuote
 owned_struct!(crate::events::MaterialMarketQuote,{
 kind:String,
 requested_amount:i64,

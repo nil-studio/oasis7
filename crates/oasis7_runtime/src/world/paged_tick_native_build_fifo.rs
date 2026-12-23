@@ -564,7 +564,7 @@ where
 #[path = "paged_tick_native_epochs.rs"]
 mod epochs;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_native_build_fifo_tests.rs"]
 mod tests;
 

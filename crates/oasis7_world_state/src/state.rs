@@ -6,7 +6,7 @@ use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_entity::ModuleVisualEntity;
 use oasis7_wasm_abi::{
     FactoryModuleSpec, FactoryProfileV1, MaterialProfileV1, MaterialStack, ModuleManifest,
-    ProductProfileV1, ProductValidationDecision, RecipeProfileV1,
+    ProductProfileV1, RecipeProfileV1,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -130,11 +130,7 @@ pub use tick_projection::{
 };
 
 pub use self::industry_state::{
-    AgentLocationAuthorityV1, FACTORY_BUILD_STARTED_MODERN_VERSION, FactoryBuildPowerObligationV1,
-    FactoryConstructionPowerMode, FactoryConstructionPowerProfileV1, FactoryProductionSnapshot,
-    FactoryProductionState, FactoryProductionStatus, FactoryRecycleReceiptV1,
-    FactorySiteAuthorityV1, LocationAnchorV1, ProductValidationAttemptV1,
-    ProductValidationReceiptV1, RecipeCompletionReceiptV1,
+    FactoryProductionSnapshot, FactoryProductionState, FactoryProductionStatus,
 };
 use self::state_defaults::{
     default_factory_durability_ppm, default_factory_production_state,
@@ -143,6 +139,12 @@ use self::state_defaults::{
     default_module_market_sale_id, default_module_release_required_roles,
     default_next_module_instance_id, default_next_module_release_request_id,
     default_world_material_ledger,
+};
+pub use oasis7_world_state_records::industry_records::{
+    AgentLocationAuthorityV1, FACTORY_BUILD_STARTED_MODERN_VERSION, FactoryBuildPowerObligationV1,
+    FactoryConstructionPowerMode, FactoryConstructionPowerProfileV1, FactoryRecycleReceiptV1,
+    FactorySiteAuthorityV1, LocationAnchorV1, ProductValidationAttemptV1,
+    ProductValidationDeliveryCursor, ProductValidationReceiptV1, RecipeCompletionReceiptV1,
 };
 
 /// Persisted factory instance state.
@@ -450,30 +452,6 @@ pub struct ModuleReleaseRequestState {
 pub struct LastProductValidationState {
     pub product_id: String,
     pub tradable: bool,
-}
-
-/// Durable high-water mark for product-validation event routing. Validation
-/// events are generated in journal order, so a scalar cursor keeps recovery
-/// metadata bounded independently from the number of events.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProductValidationDeliveryCursor {
-    #[serde(default)]
-    pub routed_through_event_id: WorldEventId,
-    /// Era-aware bounded high-water mark; old snapshots default this era to 0.
-    #[serde(default)]
-    pub event_id_era: u64,
-}
-
-impl ProductValidationDeliveryCursor {
-    pub fn has_routed(&self, event_id_era: u64, event_id: WorldEventId) -> bool {
-        (self.event_id_era, self.routed_through_event_id) >= (event_id_era, event_id)
-    }
-    pub fn advance_to(&mut self, event_id_era: u64, event_id: WorldEventId) {
-        if (event_id_era, event_id) > (self.event_id_era, self.routed_through_event_id) {
-            self.event_id_era = event_id_era;
-            self.routed_through_event_id = event_id;
-        }
-    }
 }
 
 /// Persistent mapping from module release request lifecycle to release manifest lifecycle.

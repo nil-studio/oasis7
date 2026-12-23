@@ -264,7 +264,7 @@ fn render_source(
             .map(|(name, _)| name.clone()),
     );
     let domain_directory =
-        Path::new("crates/oasis7_world_state/src/events/domain_event/serialization");
+        Path::new("crates/oasis7_world_state_records/src/events/domain_event/serialization");
     if source_root == "WorldEvent" {
         roots.extend(
             model
@@ -340,7 +340,9 @@ fn render_source(
                     .map_err(|error| error.to_string())
             })
             .collect::<Result<Vec<_>, _>>()?;
-        paths.push(root.join("crates/oasis7_world_state/src/events/domain_event/serialization.rs"));
+        paths.push(
+            root.join("crates/oasis7_world_state_records/src/events/domain_event/serialization.rs"),
+        );
         paths.sort();
         for path in paths {
             if path.extension().is_none_or(|extension| extension != "rs") {

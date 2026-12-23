@@ -488,6 +488,6 @@ impl World {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "rule_plan_candidate_tests.rs"]
 mod tests;

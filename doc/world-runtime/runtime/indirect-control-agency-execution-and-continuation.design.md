@@ -107,7 +107,7 @@
 “目标状态”是设计合同，不等于当前实现。只有固定候选、环境与实际 evidence 同时存在时，某条能力才可被报告为 proven。
 
 ### 3.1 已核对的当前 runtime 事实
-- 当前 canonical intent 是 [`AgentIntentV2`][r68]，由 [`DomainEvent`](../../../crates/oasis7_world_state/src/events/domain_event.rs) 驱动 proposal、submission、acceptance、transition 和 replacement；具体状态与校验仍以源码和 runtime authority 为准。
+- 当前 canonical intent 是 [`AgentIntentV2`][r68]，由 [`DomainEvent`](../../../crates/oasis7_world_state_records/src/events/domain_event.rs) 驱动 proposal、submission、acceptance、transition 和 replacement；具体状态与校验仍以源码和 runtime authority 为准。
 - retry identity、request digest 与 replacement 校验见 [`agent_intent.rs`][r67]：身份绑定玩家、Agent、世界、reorg、authority 和 replacement 上下文；相同 durable digest 可重放，冲突 fail closed，新意图替换 active intent 时必须精确引用被替换 intent。
 - completion 校验见 [`agent_intent_terminal.rs`][r63]：需要 accepted intent、完整 authority tuple、绑定 effect intent 以及先前已提交的匹配 receipt；provider/UI ack 不能产生 completion。
 - 当前 Viewer 投影见 [`gameplay_snapshot.rs`][r51]：`accepted_intent_id` 可能来自 player-facing feedback action，不能与 canonical `AgentIntentV2.intent_id` 或 receipt identity 互换；任何映射都必须显式、版本化并验证。
@@ -658,7 +658,7 @@ Trace refs: O7-REQ-ebb0248c-1dca-4d58-a283-8d198fb6cf63; O7-REQ-757636b1-c9e9-4e
 [r65]: #owner-delegation-result-replay-contract
 [r66]: ../../../crates/oasis7_world_state_control/src/cognition_recovery.rs
 [r67]: ../../../crates/oasis7_runtime/src/world/agent_intent.rs
-[r68]: ../../../crates/oasis7_world_state/src/agent_cell.rs
+[r68]: ../../../crates/oasis7_world_state_records/src/agent_cell.rs
 [r69]: #agent-authority-adopted-profiles
 [r70]: #des-wr-ia-003
 [r71]: #des-wr-ia-013

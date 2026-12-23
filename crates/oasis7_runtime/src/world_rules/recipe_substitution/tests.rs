@@ -182,6 +182,7 @@ fn drift(state: &mut WorldState, kind: usize, lot: &IndustrialLotV1) {
 mod cutover;
 #[path = "tests/lifecycle.rs"]
 mod lifecycle;
+#[cfg(feature = "test_tier_full")]
 pub(crate) use lifecycle::industrial_fifo;
 
 fn assert_recipe_substitution_err<T, E: std::fmt::Debug>(

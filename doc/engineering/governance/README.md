@@ -47,6 +47,11 @@ python3 ./scripts/check-governance-hygiene-impact.py --base origin/main --head H
 python3 ./scripts/check-governance-hygiene-reachability.py --with-cargo-machete --with-viewer-knip
 python3 ./scripts/check-governance-hygiene-test-audit.py
 python3 ./scripts/check-governance-hygiene-test-audit.py --with-cargo-mutants
+
+# 可选外部审计工具宿主预装核对（缺失时报告头显式计入 executed / skipped）
+cargo machete --version
+npx --no-install --prefix crates/oasis7_viewer knip --version
+cargo mutants --version
 ```
 
 ### 分类规则

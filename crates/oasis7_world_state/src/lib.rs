@@ -1,15 +1,52 @@
 //! Persistent world values, sparse reducers, and concrete codecs.
 #[cfg(not(target_arch = "wasm32"))]
-pub mod agent_cell;
+pub mod agent_cell {
+    pub use oasis7_world_state_records::agent_cell::{
+        AGENT_INTENT_V2_SCHEMA_VERSION, AgentActivityStatus, AgentActivityV1, AgentCell,
+        AgentIntentAuthorityContext, AgentIntentReplayDisposition, AgentIntentV2,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
-pub mod agent_claims;
+pub mod agent_claims {
+    pub use oasis7_world_state_records::agent_claims::{
+        AGENT_CLAIM_ACTIVATION_FEE_BURN_BPS, AGENT_CLAIM_BASE_ACTIVATION_FEE_AMOUNT,
+        AGENT_CLAIM_BASE_BOND_AMOUNT, AGENT_CLAIM_BASE_UPKEEP_PER_EPOCH,
+        AGENT_CLAIM_FORCED_RECLAIM_PENALTY_BPS, AGENT_CLAIM_GRACE_EPOCHS,
+        AGENT_CLAIM_IDLE_FORCED_RECLAIM_EPOCHS, AGENT_CLAIM_IDLE_WARNING_EPOCHS,
+        AGENT_CLAIM_RELEASE_COOLDOWN_EPOCHS, AGENT_CLAIM_TIER1_MIN_REPUTATION_SCORE,
+        AGENT_CLAIM_TIER2_MIN_REPUTATION_SCORE, AgentClaimCostQuote, AgentClaimFundingSplit,
+        AgentClaimUpfrontFundingBreakdown, agent_claim_cap_for_tier, agent_claim_eligible_balance,
+        agent_claim_quote, agent_claim_reputation_tier, auto_restricted_starter_claim_amount,
+        split_agent_claim_bond_refund, split_agent_claim_spend, split_agent_claim_upfront_funding,
+    };
+    pub(crate) use oasis7_world_state_records::agent_claims::{
+        AgentClaimFundingFailure, ClaimBondRefundFailure, checked_claim_bond_refund,
+        checked_claim_spend, checked_claim_upfront_funding,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agent_service_record;
-pub mod agent_state;
+pub mod agent_state {
+    pub use oasis7_world_state_records::agent_state::{
+        AgentBodyState, AgentState, BodyKernelView, BodyModuleSlot, BodySlotType, CargoEntityEntry,
+        CargoEntityKind, DEFAULT_AGENT_HEIGHT_CM, DEFAULT_BODY_FRAME_KIND,
+        DEFAULT_BODY_SLOT_CAPACITY, InterfaceConsumptionFailure, RobotBodySpec,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
-pub mod audit;
+pub mod audit {
+    pub use oasis7_world_state_records::audit::{AuditCausedBy, AuditEventKind, AuditFilter};
+}
 #[cfg(not(target_arch = "wasm32"))]
-pub mod capability_authorization;
+pub mod capability_authorization {
+    pub use oasis7_world_state_records::capability_authorization::{
+        CapabilityAgentIdentity, CapabilityAuthorityFinalityBinding,
+        CapabilityAuthorityFinalityProof, CapabilityAuthorityRecord,
+        CapabilityAuthorizationAuditReceipt, CapabilityAuthorizationNonceRecord,
+        CapabilityBudgetAccount, CapabilityEffectReceiptLink, CapabilityInvocationContext,
+        CapabilityRevocationState,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub mod commitment_envelope;
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,27 +59,107 @@ pub mod consensus {
     };
 }
 #[cfg(not(target_arch = "wasm32"))]
-pub mod effect;
+pub mod effect {
+    pub use oasis7_world_state_records::effect::{
+        CapabilityGrant, EffectIntent, EffectOrigin, EffectReceipt, OriginKind,
+        ReceiptParticipantSignature, ReceiptSignature, SignatureAlgorithm,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub mod error {
     pub use oasis7_world_state_control::error::{RetainedHistoryReadError, WorldError};
 }
 #[cfg(not(target_arch = "wasm32"))]
-pub mod events;
+pub mod events {
+    pub use oasis7_world_state_records::events::{
+        Action, ActionEnvelope, CausedBy, CommittedRecipeOrigin, DomainEvent,
+        GameplaySubmissionOrigin, IndustryStage, LogisticsOwnerPayout, MainTokenFeeKind,
+        MaterialMarketQuote, MaterialTransitPriority, ModuleProfileChanges, ModuleSourcePackage,
+        Observation, ObservedAgent, RejectReason,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
-pub mod formal_retained_history;
+pub mod formal_retained_history {
+    pub use oasis7_world_state_records::formal_retained_history::{
+        AgentChatIntentLookupV1, DistinctReorgEpochSummaryV1, FORMAL_RETAINED_HISTORY_SCHEMA_V1,
+        FeedbackPublicationLookupV1, FormalRetainedHistoryIndexViewV1, FormalRetainedHistoryRootV1,
+        GameTaskControlLookupV1, PaidRetainedTickOriginalV1, PaidRetainedTickReadErrorV1,
+        RetainedAgentIntentV1, RetainedCapabilityInvocationContextV1, RetainedCapabilityNonceV1,
+        RetainedHistoryLeafV1, RetainedHistoryReadError, RetainedJournalEventV1,
+        RetainedJournalTickLocatorV1, RetainedOwnerChatNonceHighWaterV1, RetainedResultRefsV1,
+        RetainedTaskChainLinkV1, RetainedTaskChainV1, RetainedWorldServiceResultV1,
+        VerifiedFormalRetainedHistoryParentV1, agent_intent_replay_identity_digest,
+        capability_invocation_context_key, chat_result_matches, digest_text, encode_retained_leaf,
+        feedback_result_matches, game_task_result_lookup, game_task_result_matches,
+        invocation_context_matches_receipt, is_correlation_key_digest, is_digest,
+        is_terminal_agent_intent, retained_key_digest, retained_leaf,
+        retained_tick_consensus_leaves, retained_tick_journal_leaf, validate_result_refs,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gameplay_capability;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod gameplay_state;
+pub mod gameplay_state {
+    pub use oasis7_world_state_records::gameplay_state::{
+        AgentClaimControlSourceV1, AgentClaimState, AllianceState, CrisisState, CrisisStatus,
+        EconomicContractFulfillmentKind, EconomicContractState, EconomicContractStatus,
+        GOVERNANCE_IDENTITY_DEFAULT_MAX_VOTE_WEIGHT, GameplayPolicyState,
+        GovernanceIdentityProfileState, GovernanceIdentityStatus, GovernanceProposalState,
+        GovernanceProposalStatus, GovernanceVoteBallotState, GovernanceVoteState,
+        GovernanceVoteWeightSnapshotState, MetaProgressState, StarterOcClaimState,
+        WarParticipantOutcome, WarState,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub mod governance;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod main_token;
+pub mod main_token {
+    pub use oasis7_world_state_records::main_token::{
+        FROZEN_MAIN_TOKEN_INITIAL_SUPPLY, MAIN_TOKEN_BPS_DENOMINATOR,
+        MAIN_TOKEN_NODE_ACCOUNT_PREFIX, MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
+        MAIN_TOKEN_TREASURY_BUCKET_GAS_FEE, MAIN_TOKEN_TREASURY_BUCKET_MODULE_FEE,
+        MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD,
+        MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
+        MAIN_TOKEN_TREASURY_BUCKET_SECURITY_RESERVE, MAIN_TOKEN_TREASURY_BUCKET_SLASH,
+        MAIN_TOKEN_TREASURY_BUCKET_STAKING_REWARD, MainTokenAccountBalance, MainTokenBurnPolicy,
+        MainTokenConfig, MainTokenEconomyAnomalyAlert, MainTokenEconomyAuditReport,
+        MainTokenEconomyAuditThresholds, MainTokenEpochIssuanceRecord,
+        MainTokenGenesisAllocationBucketState, MainTokenGenesisAllocationPlan,
+        MainTokenInflationPolicy, MainTokenIssuanceSplitPolicy,
+        MainTokenNodePointsBridgeDistribution, MainTokenNodePointsBridgeEpochRecord,
+        MainTokenScheduledPolicyUpdate, MainTokenSupplyState, MainTokenTreasuryDistribution,
+        MainTokenTreasuryDistributionRecord,
+        RESTRICTED_STARTER_CLAIM_GRANT_SPEND_SCOPE_SLOT_1_ONLY, RestrictedStarterClaimGrantState,
+        RestrictedStarterClaimGrantStatus, RestrictedStarterClaimLiveopsPoolTopUpRecord,
+        RestrictedStarterClaimRefundSink, is_main_token_treasury_distribution_bucket,
+        main_token_account_id_from_node_public_key, main_token_bucket_unlocked_amount,
+        production_hardened_main_token_config, validate_main_token_config_bounds,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
-pub mod manifest;
+pub mod manifest {
+    pub use oasis7_world_state_records::manifest::{
+        ConflictKind, Manifest, ManifestPatch, ManifestPatchOp, ManifestUpdate, PatchConflict,
+        PatchMergeResult, PatchOpKind, PatchOpSummary, apply_manifest_patch,
+        apply_manifest_patch_ops, diff_manifest, merge_manifest_patches,
+        merge_manifest_patches_with_conflicts,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
-pub mod modules;
+pub mod modules {
+    pub use oasis7_world_state_records::modules::{
+        EconomyModuleKind, FactoryBuildDecision, FactoryBuildRequest, FactoryModuleApi,
+        FactoryModuleSpec, FactoryProfileV1, GameplayContract, GameplayModuleKind,
+        MaterialDefaultPriority, MaterialProfileV1, MaterialStack, MaterialTransportLossClass,
+        ModuleAbiContract, ModuleActivation, ModuleArtifact, ModuleArtifactIdentity, ModuleCache,
+        ModuleChangeSet, ModuleCommandCatalogEntry, ModuleDeactivation, ModuleEvent,
+        ModuleEventKind, ModuleKind, ModuleLimits, ModuleManifest, ModuleRecord, ModuleRegistry,
+        ModuleRole, ModuleSubscription, ModuleSubscriptionStage, ModuleUpgrade, ProductModuleApi,
+        ProductModuleSpec, ProductProfileV1, ProductValidationDecision, ProductValidationRequest,
+        RecipeExecutionPlan, RecipeExecutionRequest, RecipeModuleApi, RecipeModuleSpec,
+        RecipeProfileV1, module_command_catalog,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub mod node_points {
     pub use oasis7_agent_api::world_action::{EpochSettlementReport, NodeSettlement};
@@ -50,9 +167,23 @@ pub mod node_points {
 #[cfg(not(target_arch = "wasm32"))]
 pub mod observation_projection;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod policy;
+pub mod policy {
+    pub use oasis7_world_state_records::policy::{
+        BorrowedPolicyDecision, PolicyDecision, PolicyDecisionRecord, PolicyRule, PolicySet,
+        PolicyWhen,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
-pub mod reward_asset;
+pub mod reward_asset {
+    pub use oasis7_world_state_records::reward_asset::{
+        NodeAssetBalance, NodeRewardMintRecord, ProtocolPowerReserve,
+        REWARD_MINT_SIGNATURE_V1_PREFIX, REWARD_MINT_SIGNATURE_V2_PREFIX,
+        REWARD_REDEEM_SIGNATURE_V1_PREFIX, RewardAssetConfig, RewardAssetInvariantReport,
+        RewardAssetInvariantViolation, RewardSignatureGovernancePolicy, SystemOrderPoolBudget,
+        reward_mint_signature_v1, reward_mint_signature_v2, reward_redeem_signature_v1,
+        verify_reward_mint_signature_v2, verify_reward_redeem_signature_v1,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rules;
 #[cfg(not(target_arch = "wasm32"))]
@@ -133,7 +264,38 @@ pub mod cognition_wake {
     };
 }
 #[cfg(not(target_arch = "wasm32"))]
-pub mod service_admission;
+pub mod service_admission {
+    pub use oasis7_client_api::legacy_world_service::*;
+    pub use oasis7_client_api::world_service::*;
+    pub use oasis7_client_api::world_service_wire::{
+        AgentSignerDelegationChangeV1, FeedbackAckIntentV1, SignedReadRequest,
+    };
+    pub use oasis7_world_state_records::service_admission::correlation;
+    pub mod participant {
+        pub use oasis7_world_state_records::service_admission::participant::{
+            ParticipantEntryPolicyV1, ParticipantOperationV1, ParticipantRegistryV1, account_key,
+            business_digest, operation_key,
+        };
+    }
+    pub mod participant_control {
+        pub use oasis7_world_state_records::service_admission::participant_control::{
+            ApprovalV1, ControlChangeV1, ControlOutcomeV1, ControlRequestV1, CurrentProduction,
+            Fingerprint, HandoverOffer, ParticipantControlV1, ProductionGrantV1, binding_digest,
+            proof, transaction,
+        };
+    }
+    pub mod participant_policy {
+        pub use oasis7_world_state_records::service_admission::participant_policy::{
+            DevLocalParticipantPolicyAuthorizationV1, PARTICIPANT_DEVLOCAL_POLICY_INSTALL_DOMAIN,
+            PARTICIPANT_DEVLOCAL_POLICY_UPDATE_DOMAIN, PARTICIPANT_MIGRATION_MANIFEST_DOMAIN,
+            PARTICIPANT_MIGRATION_OWNER_DOMAIN, PARTICIPANT_POLICY_INSTALL_DOMAIN,
+            PARTICIPANT_POLICY_UPDATE_DOMAIN, ParticipantMigrationBindingV1,
+            ParticipantMigrationManifestV1, ParticipantPolicyAuthorizationV1,
+            ParticipantPolicyProofV1, devlocal_policy_signing_domain, migration_receipt,
+            policy_digest, policy_proposal_commitment, policy_signing_payload,
+        };
+    }
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub mod types {
     pub use oasis7_agent_api::world_action::MaterialLedgerId;
@@ -157,7 +319,11 @@ pub mod util {
 #[cfg(not(target_arch = "wasm32"))]
 pub mod world;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod world_event;
+pub mod world_event {
+    pub use oasis7_world_state_records::world_event::{
+        CapabilityAuthorizationEvent, ModuleRuntimeChargeEvent, WorldEvent, WorldEventBody,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub mod world_rules;
 #[cfg(not(target_arch = "wasm32"))]
@@ -244,9 +410,17 @@ pub mod cognition {
 pub mod segmentation;
 
 #[cfg(not(target_arch = "wasm32"))]
-mod task_terminal_v2;
+mod task_terminal_v2 {
+    #[cfg(test)]
+    pub(crate) use oasis7_world_state_records::task_terminal_v2::terminal_work_fixture;
+    pub use oasis7_world_state_records::task_terminal_v2::{
+        TaskTerminalIndexV2, TaskTerminalRecordV2, TaskTerminalValidationError,
+    };
+}
 #[cfg(not(target_arch = "wasm32"))]
-pub use task_terminal_v2::*;
+pub use task_terminal_v2::{
+    TaskTerminalIndexV2, TaskTerminalRecordV2, TaskTerminalValidationError,
+};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod snapshot_view {

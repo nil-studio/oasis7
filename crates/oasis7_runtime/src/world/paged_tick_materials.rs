@@ -260,7 +260,7 @@ impl PreparedMaterialNormalization<'_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_materials_tests.rs"]
 mod tests;
 

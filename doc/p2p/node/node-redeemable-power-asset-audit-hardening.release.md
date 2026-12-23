@@ -9,7 +9,7 @@
   - 当前追踪：GitHub Issue / GitHub Project
   - 本文件仅保留历史 AHA 发布 provenance，不是现行 operator runbook。
 - 代码主线：
-  - `crates/oasis7_world_state/src/reward_asset.rs`
+  - `crates/oasis7_world_state_records/src/reward_asset.rs`
   - `crates/oasis7_runtime/src/world/resources.rs`
   - `crates/oasis7_runtime/src/tests/reward_asset.rs`
   - [退役前的 Viewer 源码快照](https://github.com/nil-studio/oasis7/blob/8de6475fed1191477bca915498318fad945b1ce6/crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs)

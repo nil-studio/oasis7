@@ -468,6 +468,27 @@ class TestValueCluesAndMutationPilotTests(unittest.TestCase):
             self.assertEqual(rc_ok, 0)
             parsed = json.loads(out.getvalue())
             self.assertEqual(parsed["cargo_mutants"]["status"], "skipped")
+            summary = parsed["optional_tools_summary"]
+            self.assertEqual(summary["executed_count"], 0)
+            self.assertEqual(summary["skipped_count"], 1)
+            self.assertEqual(summary["skipped"], ["cargo_mutants"])
+            self.assertEqual(
+                summary["preflight_commands"]["cargo_mutants"],
+                "cargo mutants --version",
+            )
+
+            text_out = io.StringIO()
+            with redirect_stdout(text_out):
+                rc_text = test_audit.main(["--repo-root", str(root), "--with-cargo-mutants", "--format", "text"])
+            self.assertEqual(rc_text, 0)
+            rendered = text_out.getvalue()
+            self.assertIn("Optional tools status         : executed=0, skipped=1, not_requested=0", rendered)
+            self.assertIn("cargo mutants --version", rendered)
+
+            completed_summary = test_audit.summarize_optional_tools({"status": "completed"})
+            self.assertEqual(completed_summary["executed_count"], 1)
+            self.assertEqual(completed_summary["skipped_count"], 0)
+            self.assertEqual(completed_summary["preflight_commands"], {})
 
 
 if __name__ == "__main__":
