@@ -6,7 +6,7 @@
 - 上游：[工程域需求](../prd.md#PRD-ENGINEERING-036)
 - 技术设计：[Rust 工程契约系统设计](rust-engineering-contracts.design.md)
 - 实施验收：[验证手册](rust-engineering-contracts.manual.md)，方法与执行结果分别维护。
-- 审读基线：`nil-studio/oasis7@2e21481a95614b42727abaddd1f2bc55008d791a`。
+- 审读基线：`nil-studio/oasis7@15cff2389d57ba6f2135a776c733b984f3ca1af2`。
 
 ## 1. 目标与适用边界
 
@@ -72,7 +72,7 @@ Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；对应 [REQ-RUST-002](
 - 系统设计依据：[架构规则](rust-engineering-contracts.design.md#architecture-rules)、[方向矩阵](rust-engineering-contracts.design.md#boundary-matrix)、[检查合同](rust-engineering-contracts.design.md#inspection-contract)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/cargo-dev-architecture.json`](../../../scripts/cargo-dev-architecture.json)、[`tools/oasis7-ci/src/arch_check.rs`](../../../tools/oasis7-ci/src/arch_check.rs)、[`tools/oasis7-ci/tests/arch_check_contracts.rs`](../../../tools/oasis7-ci/tests/arch_check_contracts.rs)
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`；环境：Hosted Linux CI（`rust_baseline` 架构依赖图门禁）与本地 `oasis7-ci` `arch_check_contracts` 契约单测套件；验收范围：`cargo-dev-architecture.json` 依赖方向矩阵、重命名/间接边/build 边防绕过、`pass`/`violation`/`inspection_error`/`coverage_gap` 四态诊断输出及局部快速合同全图核查闭环（见 `AC-RUST-002`）
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@15cff2389d57ba6f2135a776c733b984f3ca1af2`（含 `#10634` 无默认 feature 去重、`#10665` `oasis7_runtime_kernel` 拆包、`#10684` `action_seed_codegen` 模块拆分与 `#10711` 跨层冗余生产边剪枝复核）；环境：Hosted Linux CI（`rust_baseline` 架构依赖图门禁）与本地 `test_ci_architecture.py` 及 `oasis7-ci` `arch_check_contracts` 契约单测套件；验收范围：`cargo-dev-architecture.json` 依赖方向矩阵、重命名/间接边/build 边防绕过、`pass`/`violation`/`inspection_error`/`coverage_gap` 四态诊断输出及局部快速合同全图核查闭环（见 `AC-RUST-002`）
 - 剩余范围：无（未登记平台或新组合按契约不声称覆盖，后续新增规则按常规维护登记）
 
 <a id="req-rust-003"></a>
@@ -132,7 +132,7 @@ Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；对应 [REQ-RUST-004](
 - 系统设计依据：[模块内部与错误保真](rust-engineering-contracts.design.md#module-error-boundary)、[源级检查接线](rust-engineering-contracts.design.md#source-rule-enforcement)
 - 实现状态：已验证
 - 实现与验证依据：[`crates/oasis7_node_network/src/network_error_classification.rs`](../../../crates/oasis7_node_network/src/network_error_classification.rs)、[`crates/oasis7_node/src/network_bridge_typed_failure_tests.rs`](../../../crates/oasis7_node/src/network_bridge_typed_failure_tests.rs)、[`tools/oasis7-ci/src/arch_check.rs`](../../../tools/oasis7-ci/src/arch_check.rs)
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`；环境：Hosted Linux CI（`rust_baseline` `source_rules` 源级门禁与 `oasis7_node` 契约测试）及本地 `oasis7-ci` `arch_check_contracts` 单测；验收范围：Node 网络错误结构化事实分类到 fallback 消费者保真、旧文本兼容适配边界隔离、定向文本决策反例检出及 `source_rules` 门禁接线闭环（见 `AC-RUST-004`）
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@15cff2389d57ba6f2135a776c733b984f3ca1af2`（含 `#10594` `oasis7_node_network` 拆包、`#10634` `arch_check` 去重及 `#10709` 标准 `mod` 化复核）；环境：Hosted Linux CI（`rust_baseline` `source_rules` 源级门禁与 `oasis7_node` 契约测试）及本地 `oasis7-ci` `arch_check_contracts` 单测；验收范围：Node 网络错误结构化事实分类到 fallback 消费者保真、旧文本兼容适配边界隔离、定向文本决策反例检出及 `source_rules` 门禁接线闭环（见 `AC-RUST-004`）
 - 剩余范围：无（后续新增模块内部错误决策边界按同一 `source_rules` 机制增量登记，不将有意保留的兼容文本适配列为清理目标）
 
 <a id="req-rust-005"></a>
@@ -183,7 +183,7 @@ Trace refs: O7-REQ-eaf51cf7-40fa-4d38-b771-5653c499ac59；对应 [REQ-RUST-006](
 - 系统设计依据：[Workspace 五层依赖拓扑](rust-engineering-contracts.design.md#workspace-layering-topology)
 - 实现状态：已验证
 - 实现与验证依据：[根 `Cargo.toml`](../../../Cargo.toml)、[`scripts/cargo-dev-architecture.json`](../../../scripts/cargo-dev-architecture.json)、[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@5957881aaf47ce59a093e338da62b6f608092660`；环境：Hosted Linux CI（`pr-boundary-gate`、`rust_baseline` 架构图核查）与本地三层全景报表 `--strict` 校验；验收范围：全仓 79 个活跃 workspace 成员 `L0–L4` 五层单向依赖覆盖与 `L0–L3` 切片四环 100% 映射（`unmapped_crates = 0`）、已退役 `crates/oasis7` 伞包零回流及根目录零散落 `vendor-*` 净室归口（见 `AC-RUST-006`）
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@15cff2389d57ba6f2135a776c733b984f3ca1af2`（含 `#10665` `oasis7_runtime_kernel`、`#10685` `oasis7_chain_node_ops` 第四轮拆包、`#10684` `wasm_build_suite` 模块拆分及 `#10711` 依赖边剪枝复核）；环境：Hosted Linux CI（`pr-boundary-gate`、`rust_baseline` 架构图核查）与本地三层全景报表 `--strict` 校验；验收范围：全仓 81 个活跃 workspace 成员 `L0–L4` 五层单向依赖覆盖与 `L0–L3` 切片四环 100% 映射（`unmapped_crates = 0`）、已退役 `crates/oasis7` 伞包零回流及根目录零散落 `vendor-*` 净室归口（见 `AC-RUST-006`）
 - 剩余范围：无（后续每次新增或拆分 workspace 成员按维护触发同 PR 同步登记依赖层与切片环映射）
 
 <a id="req-rust-007"></a>
