@@ -65,10 +65,6 @@ impl ProviderCache {
         content_hash: &str,
         now_ms: i64,
     ) -> Result<(), WorldError> {
-        {
-            let mut local = self.local_content.lock().expect("lock local content");
-            local.insert((world_id.to_string(), content_hash.to_string()), now_ms);
-        }
         let record = ProviderRecord {
             provider_id: self.provider_id.clone(),
             last_seen_ms: now_ms,
@@ -79,10 +75,11 @@ impl ProviderCache {
             load_ratio_per_mille: None,
             p50_read_latency_ms: None,
         };
-        self.store
-            .put_provider(world_id, content_hash, record.clone())?;
         self.dht
             .publish_provider(world_id, content_hash, &self.provider_id)?;
+        self.store.put_provider(world_id, content_hash, record)?;
+        let mut local = self.local_content.lock().expect("lock local content");
+        local.insert((world_id.to_string(), content_hash.to_string()), now_ms);
         Ok(())
     }
 
@@ -118,7 +115,11 @@ impl ProviderCache {
     pub fn republish_local_at(&self, now_ms: i64) -> Result<usize, WorldError> {
         if self.config.republish_interval_ms > 0 {
             let last = self.last_republish_ms.lock().expect("lock republish");
-            if now_ms.saturating_sub(*last) < self.config.republish_interval_ms {
+            if now_ms >= *last
+                && now_ms
+                    .checked_sub(*last)
+                    .is_some_and(|elapsed| elapsed < self.config.republish_interval_ms)
+            {
                 return Ok(0);
             }
         }
@@ -168,7 +169,10 @@ impl ProviderCache {
         let mut providers = self.store.get_providers(world_id, content_hash)?;
         if self.config.provider_ttl_ms > 0 {
             providers.retain(|record| {
-                now_ms.saturating_sub(record.last_seen_ms) <= self.config.provider_ttl_ms
+                record.last_seen_ms <= now_ms
+                    && now_ms
+                        .checked_sub(record.last_seen_ms)
+                        .is_some_and(|age| age <= self.config.provider_ttl_ms)
             });
         }
         Ok(self.trim_providers(providers))
@@ -199,11 +203,88 @@ fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
-    use oasis7_proto::distributed_dht::DistributedDht as _;
+    use oasis7_proto::distributed::WorldHeadAnnounce;
+    use oasis7_proto::distributed_dht::DistributedDht as ProtoDistributedDht;
 
+    use super::super::distributed_dht::{MembershipDirectorySnapshot, SignedPeerRecord};
     use super::super::{InMemoryDht, InMemoryIndexStore};
     use super::*;
+
+    #[derive(Default)]
+    struct ToggleFailDht {
+        inner: InMemoryDht,
+        fail_publish: AtomicBool,
+    }
+
+    impl ProtoDistributedDht<WorldError> for ToggleFailDht {
+        fn publish_provider(
+            &self,
+            world_id: &str,
+            content_hash: &str,
+            provider_id: &str,
+        ) -> Result<(), WorldError> {
+            if self.fail_publish.load(Ordering::SeqCst) {
+                return Err(WorldError::NetworkProtocolUnavailable {
+                    protocol: "test-dht-publish-failed".to_string(),
+                });
+            }
+            self.inner
+                .publish_provider(world_id, content_hash, provider_id)
+        }
+
+        fn get_providers(
+            &self,
+            world_id: &str,
+            content_hash: &str,
+        ) -> Result<Vec<ProviderRecord>, WorldError> {
+            self.inner.get_providers(world_id, content_hash)
+        }
+
+        fn put_world_head(
+            &self,
+            world_id: &str,
+            head: &WorldHeadAnnounce,
+        ) -> Result<(), WorldError> {
+            self.inner.put_world_head(world_id, head)
+        }
+
+        fn get_world_head(&self, world_id: &str) -> Result<Option<WorldHeadAnnounce>, WorldError> {
+            self.inner.get_world_head(world_id)
+        }
+
+        fn put_membership_directory(
+            &self,
+            world_id: &str,
+            snapshot: &MembershipDirectorySnapshot,
+        ) -> Result<(), WorldError> {
+            self.inner.put_membership_directory(world_id, snapshot)
+        }
+
+        fn get_membership_directory(
+            &self,
+            world_id: &str,
+        ) -> Result<Option<MembershipDirectorySnapshot>, WorldError> {
+            self.inner.get_membership_directory(world_id)
+        }
+
+        fn put_peer_record(
+            &self,
+            world_id: &str,
+            record: &SignedPeerRecord,
+        ) -> Result<(), WorldError> {
+            self.inner.put_peer_record(world_id, record)
+        }
+
+        fn get_peer_record(
+            &self,
+            world_id: &str,
+            peer_id: &str,
+        ) -> Result<Option<SignedPeerRecord>, WorldError> {
+            self.inner.get_peer_record(world_id, peer_id)
+        }
+    }
 
     fn cache_with_config(config: ProviderCacheConfig) -> ProviderCache {
         ProviderCache::new(
@@ -288,5 +369,85 @@ mod tests {
             .query_providers_at("w1", "hash-c", 110)
             .expect("query");
         assert!(!providers.is_empty());
+    }
+
+    #[test]
+    fn provider_cache_failed_register_does_not_pollute_local_set() {
+        let dht = Arc::new(ToggleFailDht::default());
+        dht.fail_publish.store(true, Ordering::SeqCst);
+        let store = Arc::new(InMemoryIndexStore::new());
+        let cache = ProviderCache::new(
+            dht.clone(),
+            store.clone(),
+            "node-1",
+            ProviderCacheConfig {
+                republish_interval_ms: 50,
+                ..ProviderCacheConfig::default()
+            },
+        );
+
+        let err = cache
+            .register_local_content_at("w1", "hash-fail", 100)
+            .expect_err("publish should fail");
+        assert!(matches!(err, WorldError::NetworkProtocolUnavailable { .. }));
+        assert!(
+            store
+                .get_providers("w1", "hash-fail")
+                .expect("stored providers")
+                .is_empty()
+        );
+
+        dht.fail_publish.store(false, Ordering::SeqCst);
+        let republished = cache.republish_local_at(200).expect("republish");
+        assert_eq!(republished, 0);
+    }
+
+    #[test]
+    fn provider_cache_handles_future_skew_and_clock_rollback() {
+        let config = ProviderCacheConfig {
+            provider_ttl_ms: 100,
+            republish_interval_ms: 50,
+            max_providers_per_content: 8,
+        };
+        let dht = Arc::new(InMemoryDht::new());
+        let store = Arc::new(InMemoryIndexStore::new());
+        let cache = ProviderCache::new(dht.clone(), store.clone(), "node-1", config);
+
+        store
+            .put_provider(
+                "w1",
+                "hash-skew",
+                ProviderRecord {
+                    provider_id: "future-peer".to_string(),
+                    last_seen_ms: 5_000,
+                    storage_total_bytes: None,
+                    storage_available_bytes: None,
+                    uptime_ratio_per_mille: None,
+                    challenge_pass_ratio_per_mille: None,
+                    load_ratio_per_mille: None,
+                    p50_read_latency_ms: None,
+                },
+            )
+            .expect("put future provider");
+        dht.publish_provider("w1", "hash-skew", "fresh-peer")
+            .expect("publish fresh provider");
+
+        let providers = cache
+            .query_providers_at("w1", "hash-skew", 1_000)
+            .expect("query after rollback");
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0].provider_id, "fresh-peer");
+
+        cache
+            .register_local_content_at("w1", "hash-local", 1_000)
+            .expect("register");
+        assert_eq!(cache.republish_local_at(1_100).expect("first republish"), 1);
+        assert_eq!(cache.republish_local_at(1_120).expect("throttled"), 0);
+        assert_eq!(
+            cache
+                .republish_local_at(900)
+                .expect("clock rollback recovers republish"),
+            1
+        );
     }
 }

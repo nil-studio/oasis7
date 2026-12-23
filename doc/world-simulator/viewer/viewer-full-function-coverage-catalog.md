@@ -1,6 +1,6 @@
 # Viewer 全功能覆盖派生目录
 
-本目录只导航当前源与具体设计关系，不是产品PRD、规则authority或完成百分比。固定源为PR #5277 `113868200d1f91bef1008babb689bd257f241428`。
+本目录只导航固定源与具体设计关系，不是产品PRD、规则authority或完成百分比。固定源为PR #5277 `113868200d1f91bef1008babb689bd257f241428`。下文分类仅对应该快照。[R-BYOK-07](viewer-account-agent-uiux.design.md#r-byok-07) 的旧托管管理分支已退役，保留原条目用于追溯。
 
 ## 口径与边界
 

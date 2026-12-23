@@ -7,6 +7,7 @@ use super::{
 use crate::cognition_recovery::cognition_digest_v1;
 use crate::service_admission::participant_write::check_unversioned_agent;
 use crate::{Action, DomainEvent, MaterialLedgerId, WorldError};
+use oasis7_world_state::state::{ColocatedHandoffDecision, evaluate_material_transfer_handoff};
 
 impl World {
     /// Bind an exact host quote and context before the provider decision is
@@ -140,7 +141,8 @@ impl World {
             return Err(denied("grant_scope_mismatch"));
         }
         if let Action::TransferMaterial { from_ledger, .. } = action
-            && from_ledger != &crate::MaterialLedgerId::agent(&decision.agent_id)
+            && from_ledger != &MaterialLedgerId::agent(&decision.agent_id)
+            && !self.is_direct_site_collection(&decision.agent_id, action)
         {
             return Err(denied("asset_source_unsupported"));
         }
@@ -179,6 +181,49 @@ impl World {
             spent_units: spent,
             remaining_units: remaining,
         }))
+    }
+
+    // A transfer grant binds one source, destination and material. The sole
+    // additional source allowed under a grant is the actor's own active site,
+    // returning goods directly to its owner. A public/operator allowlist or
+    // legacy zero-distance transit is insufficient. Run this on every check,
+    // including commit, to catch changes since the original host quote.
+    fn is_direct_site_collection(&self, actor: &str, action: &Action) -> bool {
+        let Action::TransferMaterial {
+            requester_agent_id,
+            from_ledger: source @ MaterialLedgerId::Site(site),
+            to_ledger: destination @ MaterialLedgerId::Agent(recipient),
+            kind,
+            amount,
+            distance_km: 0,
+            priority: None,
+            route_id: None,
+            route_ids,
+            auto_reroute: false,
+        } = action
+        else {
+            return false;
+        };
+        requester_agent_id == actor
+            && recipient == actor
+            && route_ids.is_empty()
+            && *amount > 0
+            // Grant objects encode `from->to:kind`. Keep the ledger boundary
+            // and final material component unambiguous for site collection.
+            && !site.contains("->")
+            && !actor.contains("->")
+            && !kind.contains("->")
+            && !kind.contains(':')
+            && kind.trim() == kind
+            && matches!(
+                evaluate_material_transfer_handoff(
+                    &self.state, actor, source, destination, kind, *amount, 0, false,
+                ),
+                Ok(ColocatedHandoffDecision::DirectColocated(scope))
+                    if scope.effective_owner_agent_id == actor
+                        && scope.source_site_id.as_ref() == Some(site)
+                        && self.state.location_anchors.contains_key(&scope.location_id)
+            )
     }
 
     pub(super) fn native_delegation_quote(&self, action: &Action) -> Result<u64, WorldError> {

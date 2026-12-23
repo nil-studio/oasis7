@@ -24,8 +24,14 @@ Local Provider real-play can run without a Viewer:
 - `headless_agent`: smoke, CI, servers, low-spec machines, and no-UI regression.
 - `player_parity`: player-feel runs for producers and QA.
 
-The Viewer is optional and is not the authority execution path. A headless pass
-does not prove graphical interaction or parity between the two lanes.
+For Local Provider execution and regression lanes, the Viewer is optional and is
+not the authority execution path; this scope does not waive Viewer player
+acceptance (see [README.en.md](../../README.en.md#connect-your-own-agent),
+[README.md](../../README.md#接入自己的-agent), and
+[provider-agent-dual-mode.prd.md](../../doc/world-simulator/llm/provider-agent-dual-mode.prd.md)).
+A headless or `P0-001` smoke pass does not prove graphical interaction, parity
+with `player_parity`, Viewer L4/L5 player acceptance, or release go, and a
+Viewer pass does not substitute for applicable L1–L3 protocol regression.
 
 ## Core Workflow
 

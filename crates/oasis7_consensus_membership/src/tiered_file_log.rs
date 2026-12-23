@@ -1,12 +1,15 @@
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Cursor, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use oasis7_cas::{BlobStore as _, LocalCasStore, blake3_hex};
 use serde::{Deserialize, Serialize};
 
 use crate::error::WorldError;
+
+static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct TieredJsonlColdRef {
@@ -51,6 +54,7 @@ pub(crate) fn compact_jsonl_with_cas_offload(
     let mut retained = VecDeque::with_capacity(max_hot_lines);
     let mut overflowed = false;
     let mut segment_lines = Vec::with_capacity(cold_segment_max_lines);
+    let mut staged_cold_refs = Vec::new();
 
     for line in reader.lines() {
         let line = line?;
@@ -67,7 +71,7 @@ pub(crate) fn compact_jsonl_with_cas_offload(
         })?;
         segment_lines.push(dropped);
         if segment_lines.len() >= cold_segment_max_lines {
-            persist_cold_segment(cold_refs_path, cas_store, &mut segment_lines)?;
+            stage_cold_segment(cas_store, &mut segment_lines, &mut staged_cold_refs)?;
         }
     }
 
@@ -75,10 +79,21 @@ pub(crate) fn compact_jsonl_with_cas_offload(
         return Ok(());
     }
     if !segment_lines.is_empty() {
-        persist_cold_segment(cold_refs_path, cas_store, &mut segment_lines)?;
+        stage_cold_segment(cas_store, &mut segment_lines, &mut staged_cold_refs)?;
     }
+
+    let prior_cold_len = inspect_existing_regular_file_len(cold_refs_path)?;
+    if let Err(err) = append_jsonl_lines(cold_refs_path, staged_cold_refs.as_slice()) {
+        rollback_cold_refs(cold_refs_path, prior_cold_len);
+        return Err(err);
+    }
+
     let retained = retained.into_iter().collect::<Vec<_>>();
-    write_jsonl_lines(hot_path, retained.as_slice())
+    if let Err(err) = write_jsonl_lines(hot_path, retained.as_slice()) {
+        rollback_cold_refs(cold_refs_path, prior_cold_len);
+        return Err(err);
+    }
+    Ok(())
 }
 
 pub(crate) fn collect_jsonl_lines_with_cas_refs(
@@ -151,39 +166,75 @@ pub(crate) fn write_jsonl_lines(path: &Path, lines: &[String]) -> Result<(), Wor
         }
         return Ok(());
     }
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
-    }
-    let mut file = OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .open(path)?;
-    for line in lines {
-        file.write_all(line.as_bytes())?;
-        file.write_all(b"\n")?;
+    let tmp_path = write_jsonl_temp_file(path, lines)?;
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        cleanup_temp_file(Some(tmp_path.as_path()));
+        return Err(err.into());
     }
     Ok(())
 }
 
+fn write_jsonl_temp_file(path: &Path, lines: &[String]) -> Result<PathBuf, WorldError> {
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => {
+            fs::create_dir_all(parent)?;
+            parent
+        }
+        _ => Path::new("."),
+    };
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("tiered.jsonl");
+    let pid = std::process::id();
+    let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = parent.join(format!(".{file_name}.tmp.{pid}.{seq}"));
+
+    let write_result = (|| -> Result<(), WorldError> {
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&tmp_path)?;
+        for line in lines {
+            file.write_all(line.as_bytes())?;
+            file.write_all(b"\n")?;
+        }
+        file.flush()?;
+        Ok(())
+    })();
+    if let Err(err) = write_result {
+        cleanup_temp_file(Some(tmp_path.as_path()));
+        return Err(err);
+    }
+    Ok(tmp_path)
+}
+
 fn append_jsonl_line(path: &Path, line: &str) -> Result<(), WorldError> {
+    append_jsonl_lines(path, &[line.to_string()])
+}
+
+fn append_jsonl_lines(path: &Path, lines: &[String]) -> Result<(), WorldError> {
+    if lines.is_empty() {
+        return Ok(());
+    }
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
         fs::create_dir_all(parent)?;
     }
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-    file.write_all(line.as_bytes())?;
-    file.write_all(b"\n")?;
+    for line in lines {
+        file.write_all(line.as_bytes())?;
+        file.write_all(b"\n")?;
+    }
+    file.flush()?;
     Ok(())
 }
 
-fn persist_cold_segment(
-    cold_refs_path: &Path,
+fn stage_cold_segment(
     cas_store: &LocalCasStore,
     segment_lines: &mut Vec<String>,
+    staged_cold_refs: &mut Vec<String>,
 ) -> Result<(), WorldError> {
     if segment_lines.is_empty() {
         return Ok(());
@@ -200,9 +251,46 @@ fn persist_cold_segment(
         content_hash,
         line_count: segment_lines.len(),
     })?;
-    append_jsonl_line(cold_refs_path, cold_ref_line.as_str())?;
+    staged_cold_refs.push(cold_ref_line);
     segment_lines.clear();
     Ok(())
+}
+
+fn inspect_existing_regular_file_len(path: &Path) -> Result<Option<u64>, WorldError> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let metadata = fs::metadata(path)?;
+    if !metadata.is_file() {
+        return Err(WorldError::Io(format!(
+            "tiered jsonl cold ref path is not a regular file: {}",
+            path.display()
+        )));
+    }
+    Ok(Some(metadata.len()))
+}
+
+fn rollback_cold_refs(cold_refs_path: &Path, prior_cold_len: Option<u64>) {
+    match prior_cold_len {
+        Some(len) => {
+            if let Ok(file) = OpenOptions::new().write(true).open(cold_refs_path) {
+                let _ = file.set_len(len);
+            }
+        }
+        None => {
+            if cold_refs_path.is_file() {
+                let _ = fs::remove_file(cold_refs_path);
+            }
+        }
+    }
+}
+
+fn cleanup_temp_file(path: Option<&Path>) {
+    if let Some(path) = path
+        && path.is_file()
+    {
+        let _ = fs::remove_file(path);
+    }
 }
 
 fn parse_jsonl_lines_from_bytes(bytes: &[u8]) -> Result<Vec<String>, WorldError> {
@@ -217,4 +305,93 @@ fn parse_jsonl_lines_from_bytes(bytes: &[u8]) -> Result<Vec<String>, WorldError>
         lines.push(line);
     }
     Ok(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::*;
+
+    fn unique_temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "oasis7-tiered-log-{label}-{}-{nanos}-{seq}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn compact_jsonl_offloads_multi_segment_overflow_without_duplication() {
+        let root = unique_temp_dir("normal");
+        let hot_path = root.join("events.jsonl");
+        let cold_refs_path = root.join("events.cold.refs.jsonl");
+        let cas_store = LocalCasStore::new(root.join("cas"));
+
+        for idx in 0..7 {
+            append_jsonl_line_with_cas_offload(
+                &hot_path,
+                &cold_refs_path,
+                &cas_store,
+                2,
+                2,
+                &format!("{{\"seq\":{idx}}}"),
+            )
+            .expect("append and compact");
+        }
+
+        let hot_lines = read_jsonl_lines(&hot_path).expect("read hot");
+        assert_eq!(hot_lines, vec!["{\"seq\":5}", "{\"seq\":6}"]);
+
+        let all_lines = collect_jsonl_lines_with_cas_refs(&hot_path, &cold_refs_path, &cas_store)
+            .expect("collect all");
+        let expected: Vec<String> = (0..7).map(|idx| format!("{{\"seq\":{idx}}}")).collect();
+        assert_eq!(all_lines, expected);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compact_jsonl_rolls_back_cold_refs_when_cold_target_or_hot_commit_fails() {
+        let root = unique_temp_dir("rollback");
+        let hot_path = root.join("events.jsonl");
+        let cas_store = LocalCasStore::new(root.join("cas"));
+
+        let initial: Vec<String> = (0..5).map(|idx| format!("{{\"seq\":{idx}}}")).collect();
+        write_jsonl_lines(&hot_path, initial.as_slice()).expect("seed hot");
+
+        let dir_as_cold_refs = root.join("cold_refs_dir");
+        fs::create_dir_all(&dir_as_cold_refs).expect("create dir obstacle");
+        let err = compact_jsonl_with_cas_offload(&hot_path, &dir_as_cold_refs, &cas_store, 2, 2)
+            .expect_err("directory cold_refs_path must fail");
+        assert!(matches!(err, WorldError::Io(_)));
+        assert_eq!(read_jsonl_lines(&hot_path).expect("hot intact"), initial);
+
+        let cold_refs_path = root.join("events.cold.refs.jsonl");
+        let prior_cold_len = Some(0u64);
+        append_jsonl_line(
+            &cold_refs_path,
+            "{\"content_hash\":\"deadbeef\",\"line_count\":1}",
+        )
+        .expect("seed cold ref");
+        rollback_cold_refs(&cold_refs_path, prior_cold_len);
+        assert_eq!(
+            fs::metadata(&cold_refs_path).expect("meta").len(),
+            0,
+            "rollback truncates newly appended cold refs back to prior length"
+        );
+        rollback_cold_refs(&cold_refs_path, None);
+        assert!(
+            !cold_refs_path.exists(),
+            "rollback removes newly created cold refs file when prior_cold_len was None"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

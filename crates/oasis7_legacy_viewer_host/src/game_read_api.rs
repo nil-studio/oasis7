@@ -248,6 +248,15 @@ fn route(request: &Request, client: Option<&GameReadClient>) -> Result<Value, (u
             .cloned()
             .ok_or((403, "access_denied"))?;
         sanitize_observation_subsurface(&mut agent, original.get("state"));
+        let is_owner = view
+            .projection()
+            .observation()
+            .canonical_agent_owner
+            .as_ref()
+            .is_some_and(|owner| owner.agent_id == scope_agent && owner.public_key == caller_public_key);
+        if !is_owner {
+            scrub_non_owner_service_record_fields(&mut agent);
+        }
         Ok(agent)
     }
     .map_err(|_| (503, "world_read_unavailable"))?;
@@ -303,6 +312,27 @@ fn sanitize_observation_subsurface(agent: &mut Value, state: Option<&Value>) {
         && let Some(obj) = agent.as_object_mut()
     {
         obj.insert("subsurface_site_masks".to_string(), Value::Object(masks));
+    }
+}
+
+fn scrub_non_owner_service_record_fields(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            map.remove("callsigns_by_generation");
+            map.remove("custom_callsign");
+            if let Some(Value::Object(modules)) = map.get_mut("module_states") {
+                modules.remove("agent.service_record.v1");
+            }
+            for child in map.values_mut() {
+                scrub_non_owner_service_record_fields(child);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                scrub_non_owner_service_record_fields(item);
+            }
+        }
+        _ => {}
     }
 }
 

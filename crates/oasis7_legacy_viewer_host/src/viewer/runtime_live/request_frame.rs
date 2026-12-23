@@ -1,7 +1,7 @@
 //! Bounded JSON-line transport state, independent of request parsing/authority.
 use std::io::{self, BufRead};
 
-// Match tungstenite's default message limit used by the WebSocket bridge.
+// Apply the same limit to native and WebSocket requests.
 const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 
 pub(super) struct RequestFrame {

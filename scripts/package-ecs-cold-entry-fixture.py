@@ -161,7 +161,7 @@ def fixture(smoke, bundle, probe_binary, *, public_origin=None, rp_id=None, boot
     chain = str(bundle / "bin/oasis7_chain_runtime")
     launcher = str(bundle / "bin/oasis7_game_launcher")
     client = str(bundle / "bin/oasis7_game_client")
-    for binary in (chain, launcher, client, probe_binary, str(bundle / "bin/oasis7_local_server")):
+    for binary in (chain, launcher, client, probe_binary, str(bundle / "bin/oasis7_service_gateway")):
         if not Path(binary).is_file():
             raise RuntimeError("built actual fixture binary unavailable")
     binding = authority_binding(smoke, public_origin=public_origin, rp_id=rp_id,
@@ -206,7 +206,7 @@ def fixture(smoke, bundle, probe_binary, *, public_origin=None, rp_id=None, boot
         "OASIS7_HOSTED_IDENTITY_SERVICE_ID": namespace["service_id"], "OASIS7_HOSTED_IDENTITY_ENVIRONMENT": namespace["environment_id"],
         "OASIS7_HOSTED_IDENTITY_INSTANCE_EPOCH": "1", "OASIS7_HOSTED_WORLD_IDENTITY_SCOPE": "cold-entry-fixture-scope",
         "OASIS7_HOSTED_IDENTITY_TRUST_LOOPBACK_PROXY": "1", "OASIS7_HOSTED_PARTICIPANT_ENTRY_ENABLED": "0",
-        "OASIS7_LOCAL_SERVER_BIN": str(bundle / "bin/oasis7_local_server"),
+        "OASIS7_SERVICE_GATEWAY_BIN": str(bundle / "bin/oasis7_service_gateway"),
     }
     environment.update(hosted_startup_isolation(root))
     smoke.env.update(environment)

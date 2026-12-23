@@ -14,14 +14,14 @@ vi.mock("./orthogonal_browser_session.js", () => ({ openBrowserDelegatedSession:
 
 let account, guard, stages, calls, controller, close;
 const start = () => continueBrowserOutbox(controller.signal);
-const ok = value => ({ ok: true, json: async () => value });
+const ok = value => ({ ok: true, status: 200, json: async () => value });
 
 beforeEach(() => {
   controller = new AbortController();
   calls = [];
   stages = ["authority", "resume", "intent"];
   account = () => ok({ api_version: 2, ok: true, authentication: { state: "authenticated" }, account: { account_id: "player" } });
-  guard = () => ok({ ok: true, enabled: false, authenticated: false, reason: "deployment_unavailable" });
+  guard = () => ok({ ok: true, enabled: false, authenticated: false, executor_available: false, reason: "deployment_unavailable", presets: [] });
   vi.stubGlobal("isSecureContext", true);
   vi.stubGlobal("navigator", { locks: { request: vi.fn(async (name, options, run) => run({ name })) } });
   vi.stubGlobal("fetch", vi.fn(async (url, options) => {
@@ -61,13 +61,14 @@ it("excludes hosted execution only before each replay and rechecks account after
   expect(close).toHaveBeenCalledOnce();
 });
 
-it.each(["switch", "unknown", "cancel", "migration"])("preserves read access but stops before replay on %s", async reason => {
+it.each(["switch", "unknown", "cancel", "migration", "management_only"])("preserves read access but stops before replay on %s", async reason => {
   guard = () => {
     if (reason === "switch") account = () => ok({ api_version: 2, ok: true, authentication: { state: "authenticated" }, account: { account_id: "other" } });
     if (reason === "cancel") controller.abort();
     if (reason === "unknown") throw new Error("unavailable");
+    if (reason === "management_only") return ok({ ok: true, enabled: true, authenticated: true, legacy_execution_policy: "management_only" });
     if (reason === "migration") return ok({ ok: true, enabled: true, authenticated: true, legacy_execution_policy: "session_execution" });
-    return ok({ ok: true, enabled: false, authenticated: false, reason: "deployment_unavailable" });
+    return ok({ ok: true, enabled: false, authenticated: false, executor_available: false, reason: "deployment_unavailable", presets: [] });
   };
   await expect(start()).rejects.toThrow();
   expect(calls).toContain("authority");
@@ -143,7 +144,7 @@ it.each(["world", "account", "owner", "busy", "other_agent", "legacy", "switch",
     if (fault === "legacy") guard = () => ok({ ok: true, enabled: true, authenticated: true, legacy_execution_policy: "session_execution" });
     if (fault === "switch") guard = () => {
       account = () => ({ status: 401 });
-      return ok({ ok: true, enabled: false, authenticated: false, reason: "deployment_unavailable" });
+      return ok({ ok: true, enabled: false, authenticated: false, executor_available: false, reason: "deployment_unavailable", presets: [] });
     };
     await expect(submitFirstBrowserOperation(controller.signal, binding, "delegate")).rejects.toThrow();
     expect(calls).not.toContain("delegate");

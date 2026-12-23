@@ -192,7 +192,7 @@ impl PhysicsConfig {
         if self.radiation_floor_cap_per_tick < 0 {
             self.radiation_floor_cap_per_tick = 0;
         }
-        if self.radiation_decay_k < 0.0 {
+        if !self.radiation_decay_k.is_finite() || self.radiation_decay_k < 0.0 {
             self.radiation_decay_k = 0.0;
         }
         if self.max_harvest_per_tick < 0 {
@@ -210,7 +210,7 @@ impl PhysicsConfig {
         if self.heat_factor < 0 {
             self.heat_factor = 0;
         }
-        if self.erosion_rate < 0.0 {
+        if !self.erosion_rate.is_finite() || self.erosion_rate < 0.0 {
             self.erosion_rate = 0.0;
         }
         self
@@ -354,19 +354,19 @@ impl Default for AsteroidFragmentConfig {
 
 impl AsteroidFragmentConfig {
     pub fn sanitized(mut self) -> Self {
-        if self.base_density_per_km3 < 0.0 {
+        if !self.base_density_per_km3.is_finite() || self.base_density_per_km3 < 0.0 {
             self.base_density_per_km3 = 0.0;
         }
         if self.voxel_size_km <= 0 {
             self.voxel_size_km = 1;
         }
-        if self.cluster_noise < 0.0 {
+        if !self.cluster_noise.is_finite() || self.cluster_noise < 0.0 {
             self.cluster_noise = 0.0;
         }
-        if self.layer_scale_height_km < 0.0 {
+        if !self.layer_scale_height_km.is_finite() || self.layer_scale_height_km < 0.0 {
             self.layer_scale_height_km = 0.0;
         }
-        if self.size_powerlaw_q <= 0.0 {
+        if !self.size_powerlaw_q.is_finite() || self.size_powerlaw_q <= 0.0 {
             self.size_powerlaw_q = 1.0;
         }
         if !self.radiation_emission_scale.is_finite() || self.radiation_emission_scale < 0.0 {
@@ -462,23 +462,28 @@ impl MaterialWeights {
     }
 
     pub fn total(&self) -> u32 {
-        self.silicate + self.metal + self.ice + self.carbon + self.composite
+        self.silicate
+            .saturating_add(self.metal)
+            .saturating_add(self.ice)
+            .saturating_add(self.carbon)
+            .saturating_add(self.composite)
     }
 
     pub fn pick(&self, roll: u32) -> MaterialKind {
-        let mut acc = self.silicate;
+        let roll = u64::from(roll);
+        let mut acc = u64::from(self.silicate);
         if roll < acc {
             return MaterialKind::Silicate;
         }
-        acc += self.metal;
+        acc += u64::from(self.metal);
         if roll < acc {
             return MaterialKind::Metal;
         }
-        acc += self.ice;
+        acc += u64::from(self.ice);
         if roll < acc {
             return MaterialKind::Ice;
         }
-        acc += self.carbon;
+        acc += u64::from(self.carbon);
         if roll < acc {
             return MaterialKind::Carbon;
         }
@@ -560,6 +565,57 @@ pub fn movement_cost(distance_cm: i64, per_km_cost: i64) -> i64 {
     if distance_cm <= 0 || per_km_cost <= 0 {
         return 0;
     }
-    let km = (distance_cm + CM_PER_KM - 1) / CM_PER_KM;
-    km.saturating_mul(per_km_cost)
+    let cm_per_km = CM_PER_KM as i128;
+    let km = ((distance_cm as i128) + cm_per_km - 1) / cm_per_km;
+    km.saturating_mul(per_km_cost as i128)
+        .clamp(0, i64::MAX as i128) as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitized_configs_reject_non_finite_floats() {
+        let physics = PhysicsConfig {
+            radiation_decay_k: f64::NAN,
+            erosion_rate: f64::INFINITY,
+            ..PhysicsConfig::default()
+        }
+        .sanitized();
+        assert_eq!(physics.radiation_decay_k, 0.0);
+        assert_eq!(physics.erosion_rate, 0.0);
+
+        let fragment = AsteroidFragmentConfig {
+            base_density_per_km3: f64::INFINITY,
+            cluster_noise: f64::NAN,
+            layer_scale_height_km: f64::NEG_INFINITY,
+            size_powerlaw_q: f64::NAN,
+            ..AsteroidFragmentConfig::default()
+        }
+        .sanitized();
+        assert_eq!(fragment.base_density_per_km3, 0.0);
+        assert_eq!(fragment.cluster_noise, 0.0);
+        assert_eq!(fragment.layer_scale_height_km, 0.0);
+        assert_eq!(fragment.size_powerlaw_q, 1.0);
+    }
+
+    #[test]
+    fn material_weights_and_movement_cost_saturate_on_extreme_inputs() {
+        let weights = MaterialWeights {
+            silicate: u32::MAX,
+            metal: u32::MAX,
+            ice: u32::MAX,
+            carbon: u32::MAX,
+            composite: u32::MAX,
+        };
+        assert_eq!(weights.total(), u32::MAX);
+        assert_eq!(weights.pick(u32::MAX - 1), MaterialKind::Silicate);
+        assert_eq!(weights.pick(u32::MAX), MaterialKind::Metal);
+
+        let cost = movement_cost(i64::MAX, 2);
+        let expected_km = ((i64::MAX as i128) + (CM_PER_KM as i128) - 1) / (CM_PER_KM as i128);
+        assert_eq!(cost, (expected_km * 2) as i64);
+        assert_eq!(movement_cost(i64::MAX, i64::MAX), i64::MAX);
+    }
 }

@@ -3,7 +3,8 @@ import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { AgentChatOwnerControls } from "./agent_chat_owner_controls.jsx";
 import { AgentContextLite } from "./agent_context_lite.jsx";
-import { AgentTacticalLoadoutCard } from "./viewer_command_tactical_cards.jsx";
+import { AgentTacticalLoadoutCard, StationTopologyLinks } from "./viewer_command_tactical_cards.jsx";
+import { focusViewerPanel } from "./viewer_navigation.jsx";
 import { buildAgentContextDisplayModel } from "./viewer_agent_context_display_model.js";
 import { InteractionAdvancedPanels } from "./viewer_interaction_advanced_panels.jsx";
 import {
@@ -393,7 +394,17 @@ export function InteractionPanel(props) {
                       <span class="command-location-tactical-card__eyebrow">
                         {tr(locale(), "站点战术态势", "Station Telemetry")}
                       </span>
-                      <span class="target-card__coords-pill">{locInfo().coords}</span>
+                      <div class="command-tactical-card__header-actions">
+                        <span class="target-card__coords-pill">{locInfo().coords}</span>
+                        <button
+                          type="button"
+                          class="route-handoff-btn command-tactical-card__map-btn"
+                          data-testid="command-location-view-map"
+                          onClick={() => focusViewerPanel("viewer-stage-panel")}
+                        >
+                          {tr(locale(), "查看地图", "View Map")}
+                        </button>
+                      </div>
                     </div>
                     <div class="command-location-tactical-card__grid">
                       <div class="command-location-tactical-card__cell">
@@ -418,6 +429,10 @@ export function InteractionPanel(props) {
                         <strong>{locInfo().resources}</strong>
                       </div>
                     </div>
+                    <StationTopologyLinks
+                      locationObj={() => core.state.snapshot?.model?.locations?.[selectedTarget()?.id] || core.state.selectedObject}
+                      locale={locale}
+                    />
                     <Show when={locInfo().stationedAgents.length > 0}>
                       <div class="command-location-tactical-card__agents">
                         <span class="metric__label">
@@ -539,7 +554,7 @@ export function InteractionPanel(props) {
             <label for="agent-chat-message">{tr(locale(), "消息", "Message")}</label>
             <textarea
               id="agent-chat-message"
-              rows="4"
+              rows="2"
               placeholder={tr(locale(), "给当前选中的行动体发一条消息", "Send a message to the selected agent")}
               disabled={!chatControlsEnabled()}
               aria-keyshortcuts="Control+Enter Meta+Enter"

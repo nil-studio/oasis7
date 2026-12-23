@@ -320,6 +320,7 @@ fn terminal_orphan_identity_rejects_changed_original_lease_owner_signer_and_runt
         unreachable!()
     };
     signed.request.agent_id.push_str("-other");
+    let changed_agent = signed.request.clone();
     let val_err = validate(&pending.payload, &proof).unwrap_err();
     assert!(
         val_err.contains("orphan")
@@ -328,15 +329,36 @@ fn terminal_orphan_identity_rejects_changed_original_lease_owner_signer_and_runt
             || val_err.contains("mismatch"),
         "{val_err}"
     );
-    let id_err = sidecar
-        .test_validate_orphan_terminal_identity("agent-a", &proof)
-        .unwrap_err();
-    assert!(
-        id_err.contains("orphan")
-            || id_err.contains("terminal")
-            || id_err.contains("authority")
-            || id_err.contains("mismatch"),
-        "{id_err}"
+    // An in-place edit fails at checkpoint signature verification, before
+    // the terminal proof can be compared with the original scheduler intent.
+    assert_eq!(
+        sidecar
+            .test_validate_orphan_terminal_identity("agent-a", &proof)
+            .unwrap_err(),
+        "signature error"
+    );
+    // A correctly signed, internally consistent request for another agent
+    // must still fail the original-dispatch identity check.
+    let signer = sidecar.provider_service_signer.as_ref().unwrap();
+    let pending = sidecar.provider_scheduler_pending.get_mut(&id).unwrap();
+    pending.payload = crate::world_service::wire::WorldServicePayloadV1::Scheduler(
+        oasis7_client_api::world_service::sign_read_request(
+            "scheduler",
+            changed_agent,
+            &signer.private_key_hex,
+        )
+        .unwrap(),
+    );
+    pending.correlation = crate::world_service::derive_correlation(
+        pending.correlation.key.world.clone(),
+        &pending.payload,
+    )
+    .unwrap();
+    assert_eq!(
+        sidecar
+            .test_validate_orphan_terminal_identity("agent-a", &proof)
+            .unwrap_err(),
+        "orphan original dispatch signer or delegation changed; fenced"
     );
     let _ = std::fs::remove_file(path);
 }

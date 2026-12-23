@@ -76,7 +76,7 @@ Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8；[上游要求](../../p
 
 浏览器以 `fetch` 请求固定供应商端点，使用 `credentials: omit`、`redirect: error`、`referrerPolicy: no-referrer` 与有界超时/AbortController，Key 仅置于 Authorization，不进入 URL。供应商必须允许真实应用 origin、POST、authorization/content-type 的预检与实际响应；失败按网络/CORS 阻塞，不能用 no-cors、扩展、任意代理或公共 Key 绕过。页面 CSP 的 connect-src 精确允许所启用供应商 origin，保留原世界连接 origin，不扩大成通配符。
 
-过渡期间，浏览器在写入前仍通过 `/v1/agent-client/capabilities` 核对是否有旧执行方。旧实例还需检查连接状态，保留原会话停止与忘记操作。浏览器本地管理提供对应用户动作，合法世界接口仍要求原认证、签名和服务端授权；缺失浏览器可用的统一接口时该玩法明确阻塞，不自造 wire 合同或绕权。
+浏览器执行写入或重发前，[停用检查](../../../crates/oasis7_viewer/software_safe_src/browser_legacy_run_guard.js)只向同源发起不使用缓存的 `GET /v1/agent-client/capabilities`。要求 HTTP 200、`ok=true`、`enabled=false`、`authenticated=false`、`executor_available=false`、`reason=deployment_unavailable`、`presets=[]`，且只允许这六个字段，禁止重定向。旧版 `management_only`、字段不全、状态冲突、非 200、解析失败、请求失败或取消均阻断执行和重发。保留已授权的原件只读核对。该响应只表明当前入口停用旧执行，不授予世界权限，也不替代部署方逐实例排空核验。
 
 浏览器首次使用须有合法的 owner → canonical participant → Task → goal 接线，不能假定普通网页认领或导入账号认证密钥已经建立规范任务。已绑定账号先读取原参与者，owner 不匹配时停止，不新建替代 Agent 或自动换权。
 
@@ -192,13 +192,13 @@ localStorage 命名空间不能防御同源恶意脚本。部署应采用严格 
 
 ## 10. 兼容、迁移与部署
 
-目标浏览器路径与旧托管路径不可悄悄互相回退。实施时用明确能力选择新路径，同步旧入口/调用方及运行说明，停止旧服务器模型循环并处理旧未决原件后再由玩家确认新页运行；不能双执行或把旧 Key 从服务器导出到浏览器。旧模式在退出支持前的凭证销毁和已有操作核对责任继续有效，不恢复旧托管模式作为 CORS 失败兜底。
+浏览器直连不回退到旧托管执行。浏览器不再展示旧连接面板、列举连接或发出旧连接写请求，不迁移服务器 Key、管理记录或租约。停止与忘记只操作浏览器本地 BYOK。CORS 失败也不得启用旧路径。
 
-当前 Launcher 拒绝携带 `OASIS7_AGENT_CLIENT_CONFIG` 启动。旧模型连接管理路由和进程内表已删除，仅保留明确禁用的能力响应。浏览器收到禁用响应后隐藏旧面板。旧实例仍须保留原会话的停止和忘记入口。策略未知、状态冲突、查询失败或旧实例可启动执行时阻止浏览器执行。过渡版本的 `management_only` 政策仍配合完整会话列表检查，单个会话空列表不能证明其他实例已排空。
+当前 Launcher 拒绝携带 `OASIS7_AGENT_CLIENT_CONFIG` 启动。旧模型连接管理路由和进程内表已删除，仅保留明确禁用的能力响应。部署方须独立停止并排空全部旧执行器，逐一确认副本停用、无自动重启且流量不会回到旧版本。
 
 迁移采用[逐实例核验](byok-model-consumption.runbook.md#旧执行器退役的部署核验)。先停止旧 Launcher、确认其进程与 cgroup 已退出，再启动新实例。未决世界原件仍按原授权查询，未知仍保持未知。禁止热切回旧托管执行。
 
-供应商 CORS、页面 CSP、工具协议和浏览器 Game Client 各自是发行前置。初期按实际已验组合启用；不支持 OpenRouter 或浏览器能力时保持明确禁用。页面 CSP 必须允许固定供应商，不能放宽全部脚本/网络来源。回滚禁用新开始并停止所有活动代，删除本地 Key 的失败须可见；保留已授权可读的非敏感原件索引，不回滚世界事实。旧托管验收手册和 runbook 仅证明其原路径，浏览器迁移时应更新适用消费者，不能照旧标记通过。
+供应商 CORS、页面 CSP、工具协议和浏览器 Game Client 各自是发行前置。初期按实际已验组合启用；不支持 OpenRouter 或浏览器能力时保持明确禁用。页面 CSP 必须允许固定供应商，不能放宽全部脚本/网络来源。回滚禁用新开始并停止所有活动代，删除本地 Key 的失败须可见；保留已授权可读的非敏感原件索引，不回滚世界事实。旧托管验收记录仅证明原路径，浏览器与实际部署需分别验证。
 
 ## 11. 验证与验收
 
@@ -208,7 +208,7 @@ localStorage 命名空间不能防御同源恶意脚本。部署应采用严格 
 
 | 上游 requirement（path#fragment） | 本设计条款（path#anchor） | 独立义务与失败边界 | 验证方法与测试/手册源 | 证据与判定边界 | 状态 / 未覆盖范围 |
 | --- | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8；[REQ-BYOK-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001) | [DES-BYOK-001](#des-byok-001) | BYOK-01 浏览器主流程与缺 CORS/CSP/执行适配负例 | [BYOK 验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-01)：按该手册对应场景执行确定性/HTTP/网页及获授权真实试玩 | 两家逐一从表单至明确开始；不支持入口不收 Key | 计划验证；功能、真实供应商与网页均未验收 |
+| Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8；[REQ-BYOK-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001) | [DES-BYOK-001](#des-byok-001) | BYOK-01 浏览器主流程、旧执行器停用证明及缺 CORS/CSP/执行适配负例 | [BYOK 验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-01)：按该手册对应场景执行确定性/HTTP/网页及获授权真实试玩 | 两家逐一从表单至明确开始；不支持入口不收 Key | 计划验证；功能、真实供应商与网页均未验收 |
 | Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca；[REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002) | [DES-BYOK-002](#des-byok-002) | BYOK-02 localStorage 凭证/账号隔离；BYOK-03 并发预算与未知用量 | [BYOK 验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-02)：按该手册对应场景执行确定性/HTTP/网页及获授权真实试玩 | canary secret 不泄漏；未知 usage 不按零返还；不承诺账户硬封顶 | 计划验证；功能、真实供应商与网页均未验收 |
 | Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464；[REQ-BYOK-003](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003) | [DES-BYOK-003](#des-byok-003) | BYOK-04 合法工具/游戏闭环；BYOK-05 隐藏、冻结、刷新与重开 | [BYOK 验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-04)：按该手册对应场景执行确定性/HTTP/网页及获授权真实试玩 | 同一 Runtime 准入；暂停/失效后无新调用，世界作业按原规则推进 | 计划验证；功能、真实供应商与网页均未验收 |
 | Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34；[REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004) | [DES-BYOK-004](#des-byok-004) | BYOK-06 换 Key、Stop、双标签页活动锁/失效 revision、迟到结果与原件恢复 | [BYOK 验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-06)：按该手册对应场景执行确定性/HTTP/网页及获授权真实试玩 | 旧运行代永久失效；不替换未知原操作，不保证上游退费 | 计划验证；功能、真实供应商与网页均未验收 |
@@ -221,7 +221,7 @@ localStorage 命名空间不能防御同源恶意脚本。部署应采用严格 
 - DES-BYOK-002/003/004：双页 probe/运行并发预留、配置草稿与 Forget 冲突、管理写入中断、管理锁不被活动页长期阻塞、双页竞争、Stop/Forget 跨页、旧页冻结后苏醒、关页事件丢失、断网/隐藏/恢复、目标/owner/executor fence 变化、迟到结果与提交前日志写入失败；证明没有预算超额准入、旧凭证复活、自动接管、恢复消费或重复效果。
 - DES-BYOK-004：离线无付费 fixture 覆盖已生效但丢响应、Pending、Rejected、HistoryUnavailable、部分结算；原件核对只读，未知不改终态，无权限拒绝；有真实合法入口后再验 Agent/目标/Task 对应和回执归属。
 
-这些均为计划验证，当前浏览器实现、浏览器试玩与安全验收未完成。旧手册在浏览器实现 PR 中按这些映射修订前不能直接签署新路径验收。
+这些均为计划验证，当前浏览器实现、浏览器试玩与安全验收未完成。旧托管手册的结果不能直接签署浏览器验收。
 
 本表都是待执行场景，不是新增 CI 状态或流程材料。实现 PR 记录实际测试命令、版本和结果；费用调用另获真实凭证/预算授权。fixture 不使用真实 Key；截图、HAR、日志和回执证据必须先脱敏。普通 CI 可验证确定性安全与协议合同，真实付费模型和真实玩家体验不能由其代签。
 

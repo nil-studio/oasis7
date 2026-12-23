@@ -1,4 +1,6 @@
-// Explicit legacy Viewer host; authority stays in this native service process.
+//! Native session transport. Remote state stays under the authenticated service.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod service_gateway;
 pub(crate) mod geometry {
     pub use oasis7_agent_api::world_action::GeoPos;
     pub use oasis7_agent_api::world_geometry::space_distance_cm;
@@ -66,9 +68,9 @@ pub mod formal_read_fixtures;
 #[cfg(not(target_arch = "wasm32"))]
 mod game_read_api;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod viewer_web_bridge;
+mod web_session;
 #[cfg(all(test, not(target_arch = "wasm32")))]
-mod web_bridge_runtime_tests;
+mod web_session_tests;
 
 #[cfg(test)]
 mod native_geometry_owner_tests {

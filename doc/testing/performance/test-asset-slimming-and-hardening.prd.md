@@ -6,7 +6,7 @@
 - 上游：[testing 主 PRD](../prd.md#testing-sc-2)
 - 配对系统设计：[测试资产瘦身、分片成本均衡与语义硬化系统设计](test-asset-slimming-and-hardening.design.md)
 - 相邻契约：[CI 分级执行 PRD](../ci/ci-tiered-execution.prd.md)、[CI 测试覆盖边界 PRD](../ci/ci-test-coverage.prd.md)、[CI 瘦身、同源熔断与安全退场需求](../ci/ci-slimming-and-retirement.prd.md)
-- 审读基线：`nil-studio/oasis7@8842ad4c`
+- 审读基线：`nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`
 
 ## 1. 定位、目标与非目标
 
@@ -50,7 +50,7 @@ CI 测试分片规划与执行校验层（`scripts/ci-ordinary-harness-costs.jso
 - 系统设计依据：[静态成本画像驱动的 LPT 分片器与最小用例防缩水校验设计](test-asset-slimming-and-hardening.design.md#lpt-sharding-and-min-case-inventory-guard)
 - 实现状态：已验证
 - 实现与验证依据：[`scripts/ci-ordinary-harness-costs.json`](../../../scripts/ci-ordinary-harness-costs.json)、[`scripts/ci-formal-process-suites.json`](../../../scripts/ci-formal-process-suites.json)、[`scripts/tests/ci-formal-process-ordinary-and-harnesses-sharding.test.py`](../../../scripts/tests/ci-formal-process-ordinary-and-harnesses-sharding.test.py)、[`tools/oasis7-ci/tests/test_bundle_contracts.rs`](../../../tools/oasis7-ci/tests/test_bundle_contracts.rs)
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`（含 `#10322` 成本配置外置、`#10460` 普通 v2 未拆分 Harness 独占投递加固及 `#10524`/`#10525` 并行解包与套件清单同步复核）；环境：Hosted Linux CI（`workflow-governance` 分片契约测试与 `oasis7-ci` `test_bundle_contracts`）；验收范围：静态成本表驱动的确定性 LPT 无交集全覆盖分片、`min_cases` 最小用例防缩水基线及 `0` 用例空跑 fail-closed 阻断（见 `AC-TST-SLIM-001`）
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`（含 `#10322` 成本配置外置、`#10460` 普通 v2 未拆分 Harness 独占投递、`#10713`/`#10740` 分片并发调优及配对设计 `test_bundle` 精确 `scope` 收敛复核）；环境：Hosted Linux CI（`workflow-governance` 分片契约测试）及本地 `oasis7-ci` `test_bundle_contracts` 契约套件；验收范围：静态成本表驱动的确定性 LPT 无交集全覆盖分片、`min_cases` 最小用例防缩水基线及 `0` 用例空跑 fail-closed 阻断（见 `AC-TST-SLIM-001`）
 - 剩余范围：无（新增/拆分测试套件按维护触发同步更新清单与成本表）
 
 <a id="ac-tst-slim-001"></a>

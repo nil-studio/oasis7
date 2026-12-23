@@ -10,6 +10,14 @@ use crate::{Action, AgentDecision, LongTermMemoryEntry, WorldTime};
 
 const MAX_BOUNDED_TOP_N_LIMIT: usize = 1024;
 
+fn sanitize_importance(importance: f64) -> f64 {
+    if importance.is_finite() {
+        importance.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
 // ============================================================================
 // Memory Entry
 // ============================================================================
@@ -100,7 +108,7 @@ impl MemoryEntry {
 
     /// Set the importance score.
     pub fn with_importance(mut self, importance: f64) -> Self {
-        self.importance = importance.clamp(0.0, 1.0);
+        self.importance = sanitize_importance(importance);
         self
     }
 }
@@ -294,7 +302,7 @@ impl LongTermMemory {
     pub fn restore_entries(&mut self, entries: Vec<LongTermMemoryEntry>) {
         self.entries.clear();
         for mut entry in entries {
-            entry.importance = entry.importance.clamp(0.0, 1.0);
+            entry.importance = sanitize_importance(entry.importance);
             if entry.last_accessed < entry.created_at {
                 entry.last_accessed = entry.created_at;
             }
@@ -563,7 +571,7 @@ impl AgentMemory {
 
             let id = self.long_term.store(&content, time);
             if let Some(stored) = self.long_term.entries.get_mut(&id) {
-                stored.importance = entry.importance;
+                stored.importance = sanitize_importance(entry.importance);
             }
         }
     }
@@ -587,3 +595,28 @@ impl AgentMemory {
 #[cfg(test)]
 #[path = "agent_memory_tests.rs"]
 mod original_memory_tests;
+
+#[cfg(test)]
+mod finite_importance_tests {
+    use super::*;
+
+    #[test]
+    fn memory_importance_sanitizes_non_finite_scores() {
+        let short = MemoryEntry::note(1, "nan").with_importance(f64::NAN);
+        assert_eq!(short.importance, 0.0);
+        let inf = MemoryEntry::note(2, "inf").with_importance(f64::INFINITY);
+        assert_eq!(inf.importance, 0.0);
+
+        let mut ltm = LongTermMemory::with_capacity(2);
+        let mut nan_entry = LongTermMemoryEntry::new("mem-0", 1, "bad");
+        nan_entry.importance = f64::NAN;
+        let high_entry = LongTermMemoryEntry::new("mem-1", 2, "high").with_importance(0.9);
+        let mid_entry = LongTermMemoryEntry::new("mem-2", 3, "mid").with_importance(0.5);
+        ltm.restore_entries(vec![nan_entry, high_entry, mid_entry]);
+
+        assert_eq!(ltm.len(), 2);
+        let top = ltm.top_by_importance(2);
+        assert_eq!(top[0].id, "mem-1");
+        assert_eq!(top[1].id, "mem-2");
+    }
+}

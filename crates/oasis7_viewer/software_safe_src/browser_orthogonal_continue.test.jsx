@@ -45,8 +45,7 @@ it.each([
   ["outbox_recovery_required", /Outbox could not be verified/],
   ["delegate_pending", /original delegation is awaiting/],
   ["revoke_pending", /original revocation is awaiting/],
-  ["legacy_run_active", /hosted run is still active/],
-  ["legacy_migration_required", /Hosted execution is still enabled/],
+  ["legacy_migration_required", /deployment operator confirms hosted execution is disabled/],
   ["legacy_state_unknown", /Replay is paused/],
   ["reconciled", /Result unconfirmed/],
 ])("shows only the local guidance for %s without publishing raw failures", async (code, message) => {

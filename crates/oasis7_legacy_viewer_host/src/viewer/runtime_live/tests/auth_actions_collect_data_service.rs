@@ -9,14 +9,17 @@ fn install_collect_data_verified_projection(
     claims: usize,
 ) {
     use oasis7_client_api::world_service::*;
-    let identity = WorldIdentity {
-        world_id: "collect-world".into(),
-        genesis_digest: "fixture".into(),
-    };
+    let mut config = super::super::mock_http::test_world_service_config(
+        "http://127.0.0.1:9",
+        &server.config.world_id,
+    );
+    config.max_response_bytes = 2 * 1024 * 1024;
+    let identity = config.expected_world.clone();
+    let position = server.last_chain_committed_height + 1;
     let commit = CommitRef {
         world: identity.clone(),
         binding: ExecutionBinding {
-            provider_world_id: "collect-world".into(),
+            provider_world_id: identity.world_id.clone(),
             branch_id: "main".into(),
             finality_ref: "fixture".into(),
             reorg_generation: 0,
@@ -24,16 +27,16 @@ fn install_collect_data_verified_projection(
             authority_generation: 1,
             permission_generation: 1,
         },
-        position: 2,
-        execution_block_hash: "fixture".into(),
-        state_root_ref: "fixture".into(),
+        position,
+        execution_block_hash: format!("block-{position}"),
+        state_root_ref: format!("root-{position}"),
     };
     let mut projection = crate::world_service::projection::from_world(&server.world, None).unwrap();
     projection.runtime_binding = None;
     projection.state.starter_oc_claims.clear();
     for index in 0..claims {
         projection.state.starter_oc_claims.insert(
-            format!("claim-{index}"),
+            if index == 0 { collector.to_owned() } else { format!("claim-{index}") },
             serde_json::from_value(serde_json::json!({
                 "agent_id":collector, "player_id":player, "public_key":public, "amount":0, "claimed_at":0
             })).unwrap(),
@@ -54,8 +57,8 @@ fn install_collect_data_verified_projection(
     let request = ReadWorldViewRequest {
         formal_anchor: None,
         observation_nonce: None,
-        contract_version: 1,
-        world: identity.clone(),
+        contract_version: WORLD_SERVICE_CONTRACT_VERSION,
+        world: identity,
         scope_id: "public".into(),
         min_commit: None,
         fixed_commit: None,
@@ -65,7 +68,7 @@ fn install_collect_data_verified_projection(
         formal_profile: None,
         formal_proof: None,
         execution_evidence_scope: None,
-        contract_version: 1,
+        contract_version: WORLD_SERVICE_CONTRACT_VERSION,
         version: ProjectionVersion {
             commit: commit.clone(),
             projection_revision: "fixture".into(),
@@ -76,65 +79,50 @@ fn install_collect_data_verified_projection(
             stream_id: "fixture".into(),
             scope_id: "public".into(),
             era: 0,
-            sequence: 0,
+            sequence: position,
             commit,
         },
         view: projection,
     };
-    let signed_request = crate::world_service::authority::sign_read_request(
-        VIEW_PATH,
-        request.clone(),
-        &test_signer(241).1,
-    )
-    .unwrap();
-    let digest =
-        crate::world_service::authority::request_digest(VIEW_PATH, &signed_request).unwrap();
-    let signed_response = crate::world_service::authority::sign_service_response(
-        VIEW_PATH,
-        digest,
+    let view = super::super::super::world_view_source::tests::authenticated_fixture_view(
         response,
-        &test_signer(240).1,
-    )
-    .unwrap();
-    server.verified_world_view = Some(
-        crate::world_service::verified_view::VerifiedWorldView::verify_service_assertion(
-            signed_response,
-            &signed_request,
-            &test_signer(240).0,
-            crate::world_service::verified_view::ReadEvidencePolicy::Ordinary,
-        )
-        .unwrap(),
+        &request,
+        &config,
+        crate::world_service::verified_view::ReadEvidencePolicy::Ordinary,
     );
-    server.config.world_service = Some(crate::world_service::client::WorldServiceClientConfig {
-        endpoint: "http://127.0.0.1:9".into(),
-        trusted_service_public_key: test_signer(240).0,
-        expected_world: identity,
-        scope_id: "public".into(),
-        read_private_key_hex: test_signer(241).1,
-        timeout: Duration::from_millis(50),
-        formal_read_trust: None,
-        max_response_bytes: 4096,
-    });
+    server.config.world_service = Some(config);
+    server.last_chain_committed_height = view.version().commit.position;
+    server.install_test_recovery_view(view);
+}
+
+fn register_collect_data_owner(
+    server: &mut ViewerRuntimeLiveServer,
+    collector: &str,
+    public: &str,
+    private: &str,
+) {
+    // Service registration derives ownership from the published, reader-bound
+    // view. The sidecar cache is a separate preflight check, never its source.
+    install_collect_data_verified_projection(server, "projection-owner", public, collector, 1);
+    let ack = register_runtime_session(
+        server,
+        "projection-owner",
+        Some(collector),
+        1,
+        public,
+        private,
+    );
+    assert_eq!(ack.agent_id.as_deref(), Some(collector));
+    server
+        .llm_sidecar
+        .bind_agent_player(collector, "projection-owner", Some(public), false)
+        .unwrap();
 }
 
 #[test]
 fn runtime_collect_data_service_preflight_uses_one_verified_claim_and_balance_projection() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .unwrap();
-    let collector = server.world.state().agents.keys().next().unwrap().clone();
     let (public, private) = test_signer(239);
-    server
-        .world
-        .set_agent_resource_balance(
-            &collector,
-            oasis7_agent_api::world_action::ResourceKind::Electricity,
-            2,
-        )
-        .unwrap();
     for (claims, binding, expected_error) in [
         (0, "current", Some("collect_data_owner_claim_missing")),
         (1, "current", None),
@@ -142,27 +130,27 @@ fn runtime_collect_data_service_preflight_uses_one_verified_claim_and_balance_pr
         (1, "stale", Some("collect_data_binding_mismatch")),
         (1, "missing", Some("player_agent_binding_required")),
     ] {
-        server.session_policy = Default::default();
-        server.llm_sidecar.clear_player_binding("projection-owner");
+        let mut server = minimal_llm_runtime_server();
+        let collector = server.world.state().agents.keys().next().unwrap().clone();
         server
-            .llm_sidecar
-            .player_auth_last_nonce
-            .remove("projection-owner");
-        register_runtime_session(
-            &mut server,
-            "projection-owner",
-            Some(&collector),
-            1,
-            &public,
-            &private,
-        );
-        install_collect_data_verified_projection(
-            &mut server,
-            "projection-owner",
-            &public,
-            &collector,
-            claims,
-        );
+            .world
+            .set_agent_resource_balance(
+                &collector,
+                oasis7_agent_api::world_action::ResourceKind::Electricity,
+                2,
+            )
+            .unwrap();
+        register_collect_data_owner(&mut server, &collector, &public, &private);
+        if claims != 1 {
+            // Change qualification only after establishing a valid session.
+            install_collect_data_verified_projection(
+                &mut server,
+                "projection-owner",
+                &public,
+                &collector,
+                claims,
+            );
+        }
         if binding != "current" {
             server.llm_sidecar.clear_player_binding("projection-owner");
             if binding == "stale" {
@@ -257,28 +245,10 @@ fn runtime_collect_data_service_preflight_uses_one_verified_claim_and_balance_pr
 #[test]
 fn runtime_collect_data_service_preflight_requires_verified_view_without_local_fallback() {
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .unwrap();
+    let mut server = minimal_llm_runtime_server();
     let collector = server.world.state().agents.keys().next().unwrap().clone();
     let (public, private) = test_signer(239);
-    register_runtime_session(
-        &mut server,
-        "projection-owner",
-        Some(&collector),
-        1,
-        &public,
-        &private,
-    );
-    install_collect_data_verified_projection(
-        &mut server,
-        "projection-owner",
-        &public,
-        &collector,
-        1,
-    );
+    register_collect_data_owner(&mut server, &collector, &public, &private);
     server.verified_world_view = None;
     let baseline = server.world.state().clone();
     let command = signed_collect_data_command(
@@ -318,40 +288,15 @@ fn runtime_collect_data_service_preflight_requires_verified_view_without_local_f
 
 #[test]
 fn runtime_collect_data_service_submit_keeps_own_pending_result_and_canonical_ack_target() {
-    use oasis7_client_api::world_service::{IntentOutcome, IntentResponse, SubmitObservation};
+    use oasis7_client_api::world_service::{
+        IntentOutcome, IntentResponse, SubmitObservation, WORLD_SERVICE_CONTRACT_VERSION,
+    };
     let _guard = lock_test_llm_env();
-    let mut server = ViewerRuntimeLiveServer::new(
-        ViewerRuntimeLiveServerConfig::new(WorldScenario::Minimal)
-            .with_decision_mode(ViewerLiveDecisionMode::Llm),
-    )
-    .unwrap();
-    let collector = server.world.state().agents.keys().next().unwrap().clone();
     let (public, private) = test_signer(239);
     for initial_projection in [true, false] {
-        server.session_policy = Default::default();
-        server.llm_sidecar.clear_player_binding("projection-owner");
-        server
-            .llm_sidecar
-            .player_auth_last_nonce
-            .remove("projection-owner");
-        server.scoped_gameplay_feedback.clear();
-        server.prepared_world_service_submission = None;
-        server.latest_player_gameplay_feedback = None;
-        register_runtime_session(
-            &mut server,
-            "projection-owner",
-            Some(&collector),
-            1,
-            &public,
-            &private,
-        );
-        install_collect_data_verified_projection(
-            &mut server,
-            "projection-owner",
-            &public,
-            &collector,
-            1,
-        );
+        let mut server = minimal_llm_runtime_server();
+        let collector = server.world.state().agents.keys().next().unwrap().clone();
+        register_collect_data_owner(&mut server, &collector, &public, &private);
         if !initial_projection {
             server.verified_world_view = None;
         }
@@ -402,7 +347,7 @@ fn runtime_collect_data_service_submit_keeps_own_pending_result_and_canonical_ac
                     terminal_recovery_authority: None,
                     formal_profile: None,
                     execution_evidence_scope: None,
-                    contract_version: 1,
+                    contract_version: WORLD_SERVICE_CONTRACT_VERSION,
                     correlation: correlation.clone(),
                     outcome: IntentOutcome::Pending,
                 }))),
@@ -503,7 +448,7 @@ fn runtime_collect_data_service_submit_keeps_own_pending_result_and_canonical_ac
                         terminal_recovery_authority: None,
                         formal_profile: None,
                         execution_evidence_scope: None,
-                        contract_version: 1,
+                        contract_version: WORLD_SERVICE_CONTRACT_VERSION,
                         correlation: correlation.clone(),
                         outcome: IntentOutcome::Pending,
                     }))),
