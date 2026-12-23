@@ -297,9 +297,9 @@ fn output_limits_and_cancellation_do_not_detach_children() {
         }));
         assert!(hit.get());
         if panic {
-            assert!(result.is_err());
+            assert_effects_output_err(&result, "result");
         } else {
-            assert!(result.unwrap().is_err());
+            assert_effects_output_err(&result.unwrap(), "result.unwrap()");
         }
         assert!(ctx.is_poisoned());
         assert_eq!(data.memory.used(), baseline);
@@ -450,9 +450,9 @@ fn second_inflight_source_failure_and_unwind_destroy_already_owned_first_body() 
             view.indexed_effect_snapshot(&mut ctx, 64 << 20)
         }));
         if panic {
-            assert!(result.is_err());
+            assert_effects_output_err(&result, "result");
         } else {
-            assert!(result.unwrap().is_err());
+            assert_effects_output_err(&result.unwrap(), "result.unwrap()");
         }
         // This CID is the second payload's ValueRoot, not its State anchor.
         // Only the second visitor reads it; the first visitor has inserted its
@@ -567,7 +567,7 @@ fn state_workspace_phase_preserves_existing_and_retires_new_on_all_exits() {
                     }
                     _ => {
                         assert!(hit.get());
-                        assert!(result.is_err());
+                        assert_effects_output_err(&result, "result");
                         assert!(ctx.is_poisoned());
                     }
                 }
@@ -581,6 +581,22 @@ fn state_workspace_phase_preserves_existing_and_retires_new_on_all_exits() {
                 drop(data);
                 assert_eq!(memory.used(), 0);
             }
+        }
+    }
+}
+
+fn assert_effects_output_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }

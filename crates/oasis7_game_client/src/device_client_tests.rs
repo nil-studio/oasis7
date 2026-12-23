@@ -52,9 +52,9 @@ mod action_tests {
             ("configured", "smelter", "recipe.assembler.gear", 3),
             ("configured", "smelter", recipe, 4),
         ] {
-            assert!(
-                validate_cached_schedule_action(&original, agent, factory, recipe, batches)
-                    .is_err()
+            assert_device_client_err(
+                &validate_cached_schedule_action(&original, agent, factory, recipe, batches),
+                "validate_cached_schedule_action(&original, agent, factory, recipe, ba...",
             );
         }
         let mut changed = original.clone();
@@ -66,12 +66,13 @@ mod action_tests {
             unreachable!()
         };
         logistics_route_ids.push("injected".into());
-        assert!(
-            validate_cached_schedule_action(&changed, "configured", "smelter", recipe, 3).is_err()
+        assert_device_client_err(
+            &validate_cached_schedule_action(&changed, "configured", "smelter", recipe, 3),
+            "validate_cached_schedule_action(&changed, \"configured\", \"smelter\"...",
         );
-        assert!(
-            validate_cached_schedule_action(&transfer(), "configured", "smelter", recipe, 3)
-                .is_err()
+        assert_device_client_err(
+            &validate_cached_schedule_action(&transfer(), "configured", "smelter", recipe, 3),
+            "validate_cached_schedule_action(&transfer(), \"configured\", \"smelte...",
         );
     }
     fn transfer() -> crate_action::Action {
@@ -122,14 +123,23 @@ mod action_tests {
                 9 => *auto_reroute = true,
                 _ => unreachable!(),
             }
-            assert!(validate_action_identity(&original, &changed).is_err());
+            assert_device_client_err(
+                &validate_action_identity(&original, &changed),
+                "validate_action_identity(&original, &changed)",
+            );
         }
         let movement = crate_action::Action::MoveAgent {
             agent_id: "configured".into(),
             to: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
         };
-        assert!(validate_action_identity(&original, &movement).is_err());
-        assert!(validate_action_identity(&movement, &original).is_err());
+        assert_device_client_err(
+            &validate_action_identity(&original, &movement),
+            "validate_action_identity(&original, &movement)",
+        );
+        assert_device_client_err(
+            &validate_action_identity(&movement, &original),
+            "validate_action_identity(&movement, &original)",
+        );
     }
     #[test]
     fn industry_truncation_reports_omitted_entries() {
@@ -635,5 +645,21 @@ mod native_capability_tests {
                 .contains("recipe selection denied; no action submitted")
         );
         server.join().unwrap();
+    }
+}
+
+fn assert_device_client_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

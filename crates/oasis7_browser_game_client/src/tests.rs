@@ -38,26 +38,32 @@ fn signed_response_rejects_wrong_request_domain_key_and_tampering() {
         .unwrap(),
         "{\"ok\":true}"
     );
-    assert!(verify("view", "{}", &json, &signed_request.subject_public_key).is_err());
-    assert!(
-        verify(
+    assert_browser_game_client_err(
+        &verify("view", "{}", &json, &signed_request.subject_public_key),
+        "verify(\"view\", \"{}\", &json, &signed_request.subject_public_key)",
+    );
+    assert_browser_game_client_err(
+        &verify(
             "other",
             &request.to_string(),
             &json,
-            &signed_request.subject_public_key
-        )
-        .is_err()
+            &signed_request.subject_public_key,
+        ),
+        "verify( \"other\", &request.to_string(), &json, &signed_request.subje...",
     );
-    assert!(verify("view", &request.to_string(), &json, &"00".repeat(32)).is_err());
+    assert_browser_game_client_err(
+        &verify("view", &request.to_string(), &json, &"00".repeat(32)),
+        "verify(\"view\", &request.to_string(), &json, &\"00\".repeat(32))",
+    );
     let altered = json.replace("true", "false");
-    assert!(
-        verify(
+    assert_browser_game_client_err(
+        &verify(
             "view",
             &request.to_string(),
             &altered,
-            &signed_request.subject_public_key
-        )
-        .is_err()
+            &signed_request.subject_public_key,
+        ),
+        "verify( \"view\", &request.to_string(), &altered, &signed_request.sub...",
     );
 }
 #[test]
@@ -272,13 +278,25 @@ fn formal_owner_lookup_verifies_the_entire_request_and_only_qualified_terminal_r
     assert!(verify(domain, &wire, &response, &key).is_ok());
     let mut changed = q.clone();
     changed.publication.checkpoint_digest = "bb".repeat(32);
-    assert!(verify(domain, &encode(&changed).unwrap(), &response, &key).is_err());
-    assert!(verify(ws::LOOKUP_PATH, &wire, &response, &key).is_err());
+    assert_browser_game_client_err(
+        &verify(domain, &encode(&changed).unwrap(), &response, &key),
+        "verify(domain, &encode(&changed).unwrap(), &response, &key)",
+    );
+    assert_browser_game_client_err(
+        &verify(ws::LOOKUP_PATH, &wire, &response, &key),
+        "verify(ws::LOOKUP_PATH, &wire, &response, &key)",
+    );
     result.formal_profile = None;
-    assert!(verify(domain, &wire, &sign(&result), &key).is_err());
+    assert_browser_game_client_err(
+        &verify(domain, &wire, &sign(&result), &key),
+        "verify(domain, &wire, &sign(&result), &key)",
+    );
     result.formal_profile = Some(ws::FormalReadProfileV1::controlled());
     result.outcome = ws::IntentOutcome::Unknown;
-    assert!(verify(domain, &wire, &sign(&result), &key).is_err());
+    assert_browser_game_client_err(
+        &verify(domain, &wire, &sign(&result), &key),
+        "verify(domain, &wire, &sign(&result), &key)",
+    );
 }
 
 fn signed_task_lookup() -> (
@@ -349,4 +367,20 @@ fn signed_task_lookup() -> (
         },
     };
     (q, correlation)
+}
+
+fn assert_browser_game_client_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

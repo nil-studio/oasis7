@@ -149,11 +149,11 @@ fn generated_grant_json_panic_destroys_partial_values_before_refunding_the_phase
         .unwrap();
         let baseline = memory.used();
         threshold.set(baseline + size_of::<CapabilityGrantV2>());
-        assert!(
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        assert_grant_json_reader_err(
+            &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 ctx.decode_capability_grant_value(&value, 2 << 20)
-            }))
-            .is_err()
+            })),
+            "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { ctx.decode...",
         );
         assert!(ctx.is_poisoned());
         assert_eq!(memory.used(), baseline);
@@ -172,7 +172,10 @@ fn generated_grant_json_rejects_wrong_types_and_releases_partial_graphs() {
     ] {
         let mut value = grant(subjects()[0].clone());
         value[field] = invalid;
-        assert!(serde_json::from_value::<CapabilityGrantV2>(value.clone()).is_err());
+        assert_grant_json_reader_err(
+            &serde_json::from_value::<CapabilityGrantV2>(value.clone()),
+            "serde_json::from_value::<CapabilityGrantV2>(value.clone())",
+        );
         let memory = MemoryBudget::new(4 << 20, 0).unwrap();
         let mut io = io();
         {
@@ -220,7 +223,10 @@ fn generated_grant_json_honors_owned_limit_work_cancellation_and_memory_before_o
                 cancelled.set(true);
             }
             let maximum = if mode == 0 { 1 } else { 2 << 20 };
-            assert!(ctx.decode_capability_grant_value(&value, maximum).is_err());
+            assert_grant_json_reader_err(
+                &ctx.decode_capability_grant_value(&value, maximum),
+                "ctx.decode_capability_grant_value(&value, maximum)",
+            );
             assert!(ctx.is_poisoned());
             drop(hold);
             assert_eq!(memory.used(), baseline);
@@ -245,7 +251,10 @@ fn optional_grant_shape_matches_the_legacy_predicate_and_keeps_the_context_usabl
         bad_values.push(value);
     }
     for bad in bad_values {
-        assert!(serde_json::from_value::<CapabilityGrantV2>(bad.clone()).is_err());
+        assert_grant_json_reader_err(
+            &serde_json::from_value::<CapabilityGrantV2>(bad.clone()),
+            "serde_json::from_value::<CapabilityGrantV2>(bad.clone())",
+        );
         let memory = MemoryBudget::new(4 << 20, 0).unwrap();
         let mut io = io();
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
@@ -316,7 +325,7 @@ fn optional_grant_predicate_never_hides_resource_cancellation_or_unwind_failure(
             ctx.try_decode_capability_grant_value(&value, maximum)
         }));
         if mode == 4 {
-            assert!(result.is_err());
+            assert_grant_json_reader_err(&result, "result");
         } else {
             assert!(
                 matches!(result, Ok(Err(_))),
@@ -353,4 +362,20 @@ fn optional_grant_predicate_does_not_recover_a_strict_shape_failure() {
     assert_eq!(memory.used(), baseline);
     drop(ctx);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_grant_json_reader_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

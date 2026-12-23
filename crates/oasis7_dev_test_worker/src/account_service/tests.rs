@@ -130,10 +130,10 @@ fn rotation_revocation_policy_rollback_and_budget_never_reopen_old_sessions() {
     let ar = a["result"]["session_ref"].as_str().unwrap();
     p["generation"] = json!(2);
     p["accounts"]["A"]["credential_secret"] = json!("ACCOUNT_SERVICE_A_V2");
-    assert!(
-        s.clone()
-            .reconcile(&Config::parse(&p.to_string()).unwrap(), "new")
-            .is_err()
+    assert_account_service_err(
+        &s.clone()
+            .reconcile(&Config::parse(&p.to_string()).unwrap(), "new"),
+        "s.clone() .reconcile(&Config::parse(&p.to_string()).unwrap(), \"new\")",
     );
     p["grants"][0]["authorization_version"] = json!(2);
     p["accounts"]["A"]["credential_version"] = json!(2);
@@ -232,18 +232,40 @@ fn malformed_missing_material_expiry_and_exhausted_close_are_safe() {
     );
     let mut broken: Value = serde_json::from_str(&s.encode().unwrap()).unwrap();
     broken["usage"] = json!({});
-    assert!(State::load(&broken.to_string()).is_err());
-    assert!(State::load("{}").is_err());
-    assert!(State::load("null").is_err());
+    assert_account_service_err(
+        &State::load(&broken.to_string()),
+        "State::load(&broken.to_string())",
+    );
+    assert_account_service_err(&State::load("{}"), "State::load(\"{}\")");
+    assert_account_service_err(&State::load("null"), "State::load(\"null\")");
     let token = "12".repeat(32);
     assert_eq!(
         c.authenticate(&token, 20, |_| Some(token.clone())).unwrap(),
         "caller"
     );
-    assert!(
-        c.authenticate(&token, 1000, |_| Some(token.clone()))
-            .is_err()
+    assert_account_service_err(
+        &c.authenticate(&token, 1000, |_| Some(token.clone())),
+        "c.authenticate(&token, 1000, |_| Some(token.clone()))",
     );
     p["world"] = json!("forbidden");
-    assert!(Config::parse(&p.to_string()).is_err());
+    assert_account_service_err(
+        &Config::parse(&p.to_string()),
+        "Config::parse(&p.to_string())",
+    );
+}
+
+fn assert_account_service_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
