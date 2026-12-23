@@ -50,13 +50,12 @@ fn short_frame_memory_stops_before_visit_and_leaves_disk_untouched() {
     let before = fs::read(segment_path(&f.path(), 1)).unwrap();
     let memory = MemoryBudget::new(99, 0).unwrap();
     let mut seen = 0;
-    assert!(
-        writer
-            .scan_committed(&memory, &mut work(), WalFence::Local(&f.lock), |_| {
-                seen += 1;
-                Ok([0; 32])
-            })
-            .is_err()
+    assert_anchored_cold_read_err(
+        &writer.scan_committed(&memory, &mut work(), WalFence::Local(&f.lock), |_| {
+            seen += 1;
+            Ok([0; 32])
+        }),
+        "writer .scan_committed(&memory, &mut work(), WalFence::Local(&f.lock)...",
     );
     assert_eq!(seen, 0);
     assert_eq!(memory.used(), 0);
@@ -67,23 +66,21 @@ fn cold_scan_rejects_wrong_ledger_endpoint_and_poisoned_owner() {
     let f = Fixture::new();
     let mut writer = committed(&f);
     let memory = MemoryBudget::new(100, 0).unwrap();
-    assert!(
-        writer
-            .scan_committed(&memory, &mut work(), WalFence::Local(&f.lock), |_| Ok(
-                [3; 32]
-            ))
-            .is_err()
+    assert_anchored_cold_read_err(
+        &writer.scan_committed(&memory, &mut work(), WalFence::Local(&f.lock), |_| {
+            Ok([3; 32])
+        }),
+        "writer .scan_committed(&memory, &mut work(), WalFence::Local(&f.lock)...",
     );
     assert!(writer.is_poisoned());
     assert_eq!(memory.used(), 0);
     let mut calls = 0;
-    assert!(
-        writer
-            .scan_committed(&memory, &mut work(), WalFence::Local(&f.lock), |_| {
-                calls += 1;
-                Ok([3; 32])
-            })
-            .is_err()
+    assert_anchored_cold_read_err(
+        &writer.scan_committed(&memory, &mut work(), WalFence::Local(&f.lock), |_| {
+            calls += 1;
+            Ok([3; 32])
+        }),
+        "writer .scan_committed(&memory, &mut work(), WalFence::Local(&f.lock)...",
     );
     assert_eq!(calls, 0);
 }
@@ -107,12 +104,11 @@ fn cold_scan_never_repairs_uncommitted_tail_or_torn_guard() {
         }
         let before = fs::read(&path).unwrap();
         let memory = MemoryBudget::new(100, 0).unwrap();
-        assert!(
-            writer
-                .scan_committed(&memory, &mut work(), WalFence::Local(&f.lock), |got| Ok(
-                    *blake3::hash(&got.payload).as_bytes()
-                ))
-                .is_err()
+        assert_anchored_cold_read_err(
+            &writer.scan_committed(&memory, &mut work(), WalFence::Local(&f.lock), |got| {
+                Ok(*blake3::hash(&got.payload).as_bytes())
+            }),
+            "writer .scan_committed(&memory, &mut work(), WalFence::Local(&f.lock)...",
         );
         assert_eq!(fs::read(&path).unwrap(), before);
         assert!(writer.is_poisoned());
@@ -126,13 +122,12 @@ fn cold_scan_uses_continuous_work_and_rejects_foreign_fence() {
     let foreign =
         super::super::sequencer::LocalFlockSequencer::acquire(&f.root.join("foreign")).unwrap();
     let mut calls = 0;
-    assert!(
-        writer
-            .scan_committed(&memory, &mut work(), WalFence::Local(&foreign), |_| {
-                calls += 1;
-                Ok([0; 32])
-            })
-            .is_err()
+    assert_anchored_cold_read_err(
+        &writer.scan_committed(&memory, &mut work(), WalFence::Local(&foreign), |_| {
+            calls += 1;
+            Ok([0; 32])
+        }),
+        "writer .scan_committed(&memory, &mut work(), WalFence::Local(&foreign...",
     );
     // Use an independent live writer: a foreign-fence failure may already
     // poison the first owner and must not manufacture a work-exhaustion pass.
@@ -228,7 +223,7 @@ fn linked_cold_scan_pays_the_current_fence_and_both_live_endpoint_checks() {
         writer.scan_committed_linked(&memory, &mut short, WalFence::Local(&f.lock), |frame, _| {
             Ok(*blake3::hash(&frame.payload).as_bytes())
         });
-    assert!(result.is_err());
+    assert_anchored_cold_read_err(&result, "result");
     assert!(!writer.is_poisoned());
     assert_eq!(memory.used(), 0);
     let mut exact = work();
@@ -309,16 +304,15 @@ fn archive_suffix_reads_real_committed_frames_without_replaying_the_older_prefix
 
     let mut short = work();
     short.frames = 0;
-    assert!(
-        writer
-            .scan_after_archive_boundary(
-                &current,
-                &memory,
-                &mut short,
-                WalFence::Local(&f.lock),
-                |_, _| panic!("unpaid frame reached the visitor"),
-            )
-            .is_err()
+    assert_anchored_cold_read_err(
+        &writer.scan_after_archive_boundary(
+            &current,
+            &memory,
+            &mut short,
+            WalFence::Local(&f.lock),
+            |_, _| panic!("unpaid frame reached the visitor"),
+        ),
+        "writer .scan_after_archive_boundary( &current, &memory, &mut short, W...",
     );
     assert!(!writer.is_poisoned());
 
@@ -461,4 +455,20 @@ fn archive_suffix_reads_real_committed_frames_without_replaying_the_older_prefix
         .unwrap();
     assert_eq!(seen, [3, 4, 5]);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_anchored_cold_read_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

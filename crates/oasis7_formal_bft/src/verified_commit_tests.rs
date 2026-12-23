@@ -330,7 +330,10 @@ fn weighted_key_rotation_activates_only_after_h_plus_one_qc_and_verifies_new_set
 
     let mut missing_ref = fixture.block(&h_plus_one, None, None, 9);
     let invalid_h1 = fixture.certificate(&h_plus_one, missing_ref.clone(), &fixture.keys, 0);
-    assert!(verify_commit_certificate_token_v2(&h_plus_one, &invalid_h1).is_err());
+    assert_verified_commit_err(
+        &verify_commit_certificate_token_v2(&h_plus_one, &invalid_h1),
+        "verify_commit_certificate_token_v2(&h_plus_one, &invalid_h1)",
+    );
     missing_ref.transition_ref = h_plus_one.pending_transition().cloned();
     let h1_qc = fixture.certificate(&h_plus_one, missing_ref, &fixture.keys, 0);
     let h1_token = verify_commit_certificate_token_v2(&h_plus_one, &h1_qc).unwrap();
@@ -421,9 +424,9 @@ fn certificate_rejects_validly_signed_precommits_from_another_schedule_policy() 
             .validate_vote(vote)
             .expect("wrong-policy vote still has an authorized active signer");
     }
-    assert!(
-        verify_commit_certificate_token_v2(&schedule, &wrong_policy).is_err(),
-        "the QC must reject valid signatures bound to a different schedule policy"
+    assert_verified_commit_err(
+        &verify_commit_certificate_token_v2(&schedule, &wrong_policy),
+        "the QC must reject valid signatures bound to a different schedule policy",
     );
 }
 
@@ -518,9 +521,9 @@ fn valid_round_evidence_rejects_validly_signed_wrong_policy_headers_and_prevotes
         .as_mut()
         .expect("valid-round evidence")
         .proposal = wrong_policy_old_proposal;
-    assert!(
-        verify_commit_certificate_token_v2(&schedule, &wrong_proposal_policy).is_err(),
-        "valid-round proposal signatures must bind the current schedule policy"
+    assert_verified_commit_err(
+        &verify_commit_certificate_token_v2(&schedule, &wrong_proposal_policy),
+        "valid-round proposal signatures must bind the current schedule policy",
     );
 
     let wrong_policy_prevotes = quorum_votes(
@@ -547,8 +550,24 @@ fn valid_round_evidence_rejects_validly_signed_wrong_policy_headers_and_prevotes
         .as_mut()
         .expect("valid-round evidence")
         .prevotes = wrong_policy_prevotes;
-    assert!(
-        verify_commit_certificate_token_v2(&schedule, &wrong_prevote_policy).is_err(),
-        "valid-round prevotes must bind the current schedule policy"
+    assert_verified_commit_err(
+        &verify_commit_certificate_token_v2(&schedule, &wrong_prevote_policy),
+        "valid-round prevotes must bind the current schedule policy",
     );
+}
+
+fn assert_verified_commit_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

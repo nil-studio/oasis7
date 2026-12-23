@@ -12,12 +12,12 @@ Usage:
 
 Purpose:
   Freeze and validate one machine-readable release candidate bundle so
-  public_testnet_rehearsal/staging/canary promotion can reference the same truth.
+  public_testnet_rehearsal promotion gates can reference the same truth.
 
 Create options:
   --bundle <path>                    Output bundle json path (required)
   --candidate-id <id>                Candidate id (required)
-  --track <name>                     Intended track: public_testnet_rehearsal|staging|canary
+  --track <name>                     Intended track: public_testnet_rehearsal
   --runtime-build-ref <path>         Runtime build artifact path/ref (required)
   --world-snapshot-ref <path>        World snapshot path/ref (required)
   --generated-world-sidecar-ref <path>
@@ -155,16 +155,21 @@ require_non_empty() {
 
 require_supported_track() {
   case "$track" in
-    public_testnet_rehearsal|staging|canary)
+    public_testnet_rehearsal)
       ;;
     shared_devnet|shared_network)
       echo "error: unsupported --track: $track" >&2
       echo "hint: use --track public_testnet_rehearsal for rehearsal promotion gates" >&2
       exit 2
       ;;
+    staging|canary)
+      echo "error: unsupported --track: $track" >&2
+      echo "hint: staging and canary rehearsal tracks are retired; use --track public_testnet_rehearsal" >&2
+      exit 2
+      ;;
     *)
       echo "error: unsupported --track: $track" >&2
-      echo "supported tracks: public_testnet_rehearsal, staging, canary" >&2
+      echo "supported tracks: public_testnet_rehearsal" >&2
       exit 2
       ;;
   esac
@@ -305,12 +310,17 @@ if bundle["schema_version"] != "oasis7.release_candidate_bundle.v1":
         f"unsupported schema_version: {bundle['schema_version']}"
     )
 
-supported_tracks = {"public_testnet_rehearsal", "staging", "canary"}
+supported_tracks = {"public_testnet_rehearsal"}
 if bundle["track"] not in supported_tracks:
     if bundle["track"] in {"shared_devnet", "shared_network"}:
         raise SystemExit(
             "unsupported track: "
             f"{bundle['track']}; use public_testnet_rehearsal for rehearsal promotion gates"
+        )
+    if bundle["track"] in {"staging", "canary"}:
+        raise SystemExit(
+            "unsupported track: "
+            f"{bundle['track']}; staging and canary rehearsal tracks are retired; use public_testnet_rehearsal"
         )
     raise SystemExit(
         f"unsupported track: {bundle['track']}; supported tracks: "

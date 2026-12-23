@@ -1,0 +1,502 @@
+import { For, Show } from "solid-js";
+import * as core from "./legacy_core.js";
+import {
+  pixelWorldReadableAgentLabel,
+  pixelWorldReadableLocationLabel,
+  pixelWorldReadableModuleLabel,
+} from "./pixel_world_identity.js";
+import { focusViewerPanel } from "./viewer_navigation.jsx";
+
+const RESOURCE_LABELS_ZH = {
+  electricity: "电力",
+  power: "电力",
+  data: "数据单元",
+  repair_kit: "维修组件",
+  iron_ingot: "精炼铁锭",
+  iron_ore: "铁矿石",
+  iron: "铁材",
+  iron_nickel_alloy: "铁镍合金",
+  alloy_plate: "合金板",
+  copper_wire: "铜导线",
+  water_ice: "水冰",
+  carbon_fuel: "碳燃料",
+  rare_earth_oxide: "稀土氧化物",
+  sulfide_ore: "硫化矿",
+  silicate_matrix: "硅酸盐基质",
+  smelter_slag: "冶炼炉渣",
+};
+
+const MODULE_KIND_ZH = {
+  factory: "工业厂房",
+  relay: "通信中继",
+  depot: "仓储微仓",
+  beacon: "导航信标",
+  artifact: "模块制品",
+};
+
+function tr(locale, zh, en) {
+  return core.isLocaleZh(locale) ? zh : en;
+}
+
+function formatAxisDistanceCm(cmValue) {
+  const num = Number(cmValue);
+  if (!Number.isFinite(num)) return null;
+  const meters = num / 100;
+  if (Math.abs(meters) >= 1000) {
+    return `${(meters / 1000).toFixed(1).replace(/\.0$/, "")} km`;
+  }
+  return `${Math.round(meters)} m`;
+}
+
+export function formatEntity2dCoords(pos, locale) {
+  if (!pos || typeof pos !== "object") return tr(locale, "坐标待同步", "Coords pending");
+  const x = formatAxisDistanceCm(pos.x_cm ?? pos.xCm);
+  const y = formatAxisDistanceCm(pos.y_cm ?? pos.yCm);
+  if (!x || !y) return tr(locale, "坐标待同步", "Coords pending");
+  return `${x}, ${y}`;
+}
+
+function formatDistanceBetweenPos(a, b) {
+  if (!a || !b) return null;
+  const dx = Number(b.x_cm ?? b.xCm) - Number(a.x_cm ?? a.xCm);
+  const dy = Number(b.y_cm ?? b.yCm) - Number(a.y_cm ?? a.yCm);
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
+  const meters = Math.hypot(dx, dy) / 100;
+  if (meters >= 1000) {
+    return `${(meters / 1000).toFixed(1).replace(/\.0$/, "")} km`;
+  }
+  return `${Math.round(meters)} m`;
+}
+
+function formatResourceList(resources, locale) {
+  const zh = core.isLocaleZh(locale);
+  const entries = resources && typeof resources === "object" && !Array.isArray(resources)
+    ? Object.entries(resources).filter(([, count]) => Number(count) > 0)
+    : [];
+  return entries.map(([kind, count]) => ({
+    kind,
+    count,
+    label: zh ? `${RESOURCE_LABELS_ZH[kind] || kind} ×${count}` : `${kind}:${count}`,
+  }));
+}
+
+function lookupDepotForLocation(locationId) {
+  if (!locationId) return null;
+  const raw = core.state.snapshot?.player_gameplay?.micro_depot_facilities || [];
+  const matched = Array.isArray(raw)
+    ? raw.find((d) => String(d?.location_id || d?.locationId || "").trim() === String(locationId))
+    : null;
+  if (!matched) return null;
+  const rem = Number(matched.throughput_remaining_units ?? matched.throughputRemainingUnits);
+  const lim = Number(matched.throughput_limit_units_per_epoch ?? matched.throughputLimitUnitsPerEpoch);
+  const pct = Number.isFinite(rem) && Number.isFinite(lim) && lim > 0
+    ? Math.max(0, Math.min(100, Math.round((rem / lim) * 100)))
+    : null;
+  const unpaid = (matched.upkeep_paid ?? matched.upkeepPaid) === false;
+  const degraded = String(matched.status || "").toLowerCase() === "degraded" || unpaid || (pct !== null && pct < 30);
+  return { rem, lim, pct, unpaid, degraded };
+}
+
+export function buildFacilityTacticalModel(moduleEntity, locale) {
+  if (!moduleEntity) return null;
+  const zh = core.isLocaleZh(locale);
+  const pos = moduleEntity.pos || moduleEntity.anchor?.data?.pos || null;
+  const coords = formatEntity2dCoords(pos, locale);
+  const rawKind = String(moduleEntity.kind || "artifact").trim().toLowerCase();
+  const isSmelter = moduleEntity.active_smelter_hearth === true
+    || rawKind === "factory"
+    || String(moduleEntity.factory_kind || "").toLowerCase().includes("smelter");
+  const statusBadge = isSmelter
+    ? tr(locale, "🔥 热态冶炼中", "Active Smelter")
+    : tr(locale, "● 在线运行", "Online");
+  const kindLabel = zh
+    ? `${MODULE_KIND_ZH[rawKind] || rawKind} · ${moduleEntity.module_id || "runtime_module"}`
+    : `${rawKind} · ${moduleEntity.module_id || "runtime_module"}`;
+
+  const locations = Object.values(core.state.snapshot?.model?.locations || {});
+  const explicitLocId = moduleEntity.location_id || moduleEntity.anchor?.data?.location_id || null;
+  let associatedLoc = explicitLocId ? locations.find((l) => l?.id === explicitLocId) : null;
+  let hubDistance = associatedLoc?.pos && pos ? formatDistanceBetweenPos(pos, associatedLoc.pos) : null;
+  if (!associatedLoc && pos && locations.length > 0) {
+    let bestCm = Infinity;
+    for (const loc of locations) {
+      if (!loc?.pos) continue;
+      const dx = Number(loc.pos.x_cm) - Number(pos.x_cm);
+      const dy = Number(loc.pos.y_cm) - Number(pos.y_cm);
+      if (!Number.isFinite(dx) || !Number.isFinite(dy)) continue;
+      const dist = Math.hypot(dx, dy);
+      if (dist < bestCm) {
+        bestCm = dist;
+        associatedLoc = loc;
+      }
+    }
+    if (associatedLoc?.pos) {
+      hubDistance = formatDistanceBetweenPos(pos, associatedLoc.pos);
+    }
+  }
+
+  const hubLabel = associatedLoc
+    ? pixelWorldReadableLocationLabel(associatedLoc, associatedLoc.id, zh)
+    : tr(locale, "未关联站点", "No linked hub");
+  const depot = associatedLoc ? lookupDepotForLocation(associatedLoc.id) : null;
+  const hubResources = associatedLoc ? formatResourceList(associatedLoc.resources, locale) : [];
+  const hubResourceSummary = hubResources.length > 0
+    ? hubResources.map((r) => r.label).join(" · ")
+    : tr(locale, "暂无站点储备", "No local stockpile");
+  const depotSummary = depot && depot.pct !== null
+    ? tr(
+      locale,
+      `${depot.degraded ? "⚠ 微仓限流" : "微仓储运"} ${depot.rem}/${depot.lim} (${depot.pct}%)${depot.unpaid ? " · 欠费" : ""}`,
+      `${depot.degraded ? "Degraded" : "Depot"} ${depot.rem}/${depot.lim} (${depot.pct}%)`,
+    )
+    : tr(locale, "未部署区域微仓", "No micro-depot");
+
+  const visibleAgents = Object.values(core.state.snapshot?.model?.agents || {})
+    .filter((a) => a?.id && core.isAgentVisibleToCurrentSession(a.id))
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const nearbyAgents = (associatedLoc
+    ? visibleAgents.filter((a) => a.location_id === associatedLoc.id)
+    : []
+  );
+  const dispatchAgents = (nearbyAgents.length > 0 ? nearbyAgents : visibleAgents.slice(0, 2)).map((a) => ({
+    id: a.id,
+    label: pixelWorldReadableAgentLabel(a, a.id, zh),
+  }));
+
+  return {
+    label: pixelWorldReadableModuleLabel(moduleEntity, moduleEntity.id, zh),
+    coords,
+    isSmelter,
+    statusBadge,
+    kindLabel,
+    hubId: associatedLoc?.id || null,
+    hubLabel,
+    hubDistance,
+    depot,
+    depotSummary,
+    hubResourceSummary,
+    dispatchAgents,
+  };
+}
+
+export function FacilityTacticalCard(props) {
+  const model = () => buildFacilityTacticalModel(props.module(), props.locale());
+  return (
+    <Show when={model()}>
+      {(info) => (
+        <section
+          class="command-location-tactical-card command-facility-tactical-card"
+          data-testid="command-facility-tactical-card"
+          aria-label={tr(props.locale(), "设施战术态势摘要", "Facility tactical overview")}
+        >
+          <div class="command-location-tactical-card__header">
+            <div class="command-tactical-card__title-group">
+              <span class="command-location-tactical-card__eyebrow">
+                {tr(props.locale(), "设施战术态势", "Facility Telemetry")}
+              </span>
+              <span class={`command-tactical-card__status-pill${info().isSmelter ? " command-tactical-card__status-pill--smelter" : ""}`}>
+                {info().statusBadge}
+              </span>
+            </div>
+            <div class="command-tactical-card__header-actions">
+              <span class="target-card__coords-pill">{info().coords}</span>
+              <button
+                type="button"
+                class="route-handoff-btn command-tactical-card__map-btn"
+                data-testid="command-facility-view-map"
+                onClick={() => focusViewerPanel("viewer-stage-panel")}
+              >
+                {tr(props.locale(), "查看地图", "View Map")}
+              </button>
+            </div>
+          </div>
+
+          <div class="command-location-tactical-card__grid">
+            <div class="command-location-tactical-card__cell">
+              <span class="metric__label">{tr(props.locale(), "设施类型与模块", "Facility & Module")}</span>
+              <strong>{info().label}</strong>
+              <em>{info().kindLabel}</em>
+            </div>
+            <div class="command-location-tactical-card__cell">
+              <span class="metric__label">{tr(props.locale(), "供能关联站点", "Associated Hub")}</span>
+              <strong>{info().hubLabel}</strong>
+              <div class="command-tactical-card__inline-row">
+                <Show when={info().hubDistance}>
+                  <em>{tr(props.locale(), `距此 ${info().hubDistance}`, `${info().hubDistance} away`)}</em>
+                </Show>
+                <Show when={info().hubId}>
+                  <button
+                    type="button"
+                    class="command-tactical-card__link-chip"
+                    data-testid="command-facility-jump-location"
+                    onClick={() => core.applySelection({ kind: "location", id: info().hubId })}
+                  >
+                    {tr(props.locale(), "核查站点 →", "Inspect Hub →")}
+                  </button>
+                </Show>
+              </div>
+            </div>
+            <div class={`command-location-tactical-card__cell command-location-tactical-card__cell--wide${info().depot?.degraded ? " command-location-tactical-card__cell--warn" : ""}`}>
+              <span class="metric__label">{tr(props.locale(), "关联微仓与原料储备", "Linked Depot & Feedstock")}</span>
+              <strong>{`${info().depotSummary} · ${info().hubResourceSummary}`}</strong>
+              <Show when={info().depot?.pct !== null && info().depot?.pct !== undefined}>
+                <div class="command-location-tactical-card__bar" aria-hidden="true">
+                  <div
+                    class={`command-location-tactical-card__bar-fill${info().depot?.degraded ? " command-location-tactical-card__bar-fill--warn" : ""}`}
+                    style={{ width: `${info().depot.pct}%` }}
+                  />
+                </div>
+              </Show>
+            </div>
+          </div>
+
+          <Show when={info().dispatchAgents.length > 0}>
+            <div class="command-location-tactical-card__agents">
+              <span class="metric__label">
+                {tr(props.locale(), "邻近可调度行动体", "Nearby Controllable Agents")}
+              </span>
+              <div class="command-location-tactical-card__agent-btns">
+                <For each={info().dispatchAgents}>
+                  {(ag) => (
+                    <button
+                      type="button"
+                      class="route-handoff-btn route-handoff-btn--primary"
+                      data-testid={`command-facility-jump-agent-${ag.id}`}
+                      onClick={() => core.applySelection({ kind: "agent", id: ag.id })}
+                    >
+                      {tr(props.locale(), `指挥 ${ag.label} →`, `Command ${ag.label} →`)}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+          </Show>
+        </section>
+      )}
+    </Show>
+  );
+}
+
+export function buildAgentTacticalLoadoutModel(agentId, locale) {
+  if (!agentId) return null;
+  const agent = core.state.snapshot?.model?.agents?.[agentId];
+  if (!agent) return null;
+  const zh = core.isLocaleZh(locale);
+  const coords = formatEntity2dCoords(agent.pos, locale);
+  const locId = String(agent.location_id || "").trim() || null;
+  const locObj = locId ? core.state.snapshot?.model?.locations?.[locId] : null;
+  const locationLabel = locObj
+    ? pixelWorldReadableLocationLabel(locObj, locId, zh)
+    : (locId || tr(locale, "野外机动中", "In transit"));
+  const depot = locId ? lookupDepotForLocation(locId) : null;
+  const depotBadge = depot && depot.pct !== null
+    ? tr(
+      locale,
+      `${depot.degraded ? "⚠ 微仓" : "微仓"} ${depot.pct}%`,
+      `${depot.degraded ? "! Depot" : "Depot"} ${depot.pct}%`,
+    )
+    : null;
+  const cargoItems = formatResourceList(agent.resources, locale);
+  return {
+    agentId,
+    coords,
+    locId,
+    locationLabel,
+    depotDegraded: Boolean(depot?.degraded),
+    depotBadge,
+    cargoItems,
+  };
+}
+
+export function AgentTacticalLoadoutCard(props) {
+  const model = () => buildAgentTacticalLoadoutModel(props.agentId(), props.locale());
+  return (
+    <Show when={model()}>
+      {(info) => (
+        <section
+          class="command-agent-tactical-card"
+          data-testid="command-agent-tactical-card"
+          aria-label={tr(props.locale(), "行动体实时态势与物资载荷", "Agent live position and cargo loadout")}
+        >
+          <div class="command-agent-tactical-card__top">
+            <div class="command-tactical-card__title-group">
+              <span class="command-location-tactical-card__eyebrow">
+                {tr(props.locale(), "行动体实时态势", "Live Agent Telemetry")}
+              </span>
+              <span class="target-card__coords-pill">{info().coords}</span>
+            </div>
+            <div class="command-tactical-card__header-actions">
+              <Show when={info().locId}>
+                <button
+                  type="button"
+                  class="command-tactical-card__link-chip"
+                  data-testid="command-agent-jump-location"
+                  onClick={() => core.applySelection({ kind: "location", id: info().locId })}
+                >
+                  {tr(props.locale(), `驻留: ${info().locationLabel} →`, `Hub: ${info().locationLabel} →`)}
+                </button>
+              </Show>
+              <Show when={info().depotBadge}>
+                <span class={`command-agent-tactical-card__depot-pill${info().depotDegraded ? " command-agent-tactical-card__depot-pill--warn" : ""}`}>
+                  {info().depotBadge}
+                </span>
+              </Show>
+              <button
+                type="button"
+                class="route-handoff-btn command-tactical-card__map-btn"
+                data-testid="command-agent-view-map"
+                onClick={() => focusViewerPanel("viewer-stage-panel")}
+              >
+                {tr(props.locale(), "查看地图", "View Map")}
+              </button>
+            </div>
+          </div>
+          <div class="command-agent-tactical-card__cargo">
+            <span class="metric__label">{tr(props.locale(), "随身载荷", "Cargo")}</span>
+            <Show
+              when={info().cargoItems.length > 0}
+              fallback={<span class="command-agent-tactical-card__cargo-empty">{tr(props.locale(), "暂无随身物资", "Empty loadout")}</span>}
+            >
+              <div class="command-agent-tactical-card__cargo-pills">
+                <For each={info().cargoItems}>
+                  {(item) => <span class="command-agent-tactical-card__cargo-pill">{item.label}</span>}
+                </For>
+              </div>
+            </Show>
+          </div>
+        </section>
+      )}
+    </Show>
+  );
+}
+
+function resolveNearestHubForModule(mod, locations) {
+  const explicitId = mod?.location_id || mod?.anchor?.data?.location_id || null;
+  if (explicitId) {
+    return locations.find((l) => l?.id === explicitId) || null;
+  }
+  const modPos = mod?.pos || mod?.anchor?.data?.pos;
+  if (!modPos) return null;
+  let best = null;
+  let bestCm = Infinity;
+  for (const loc of locations) {
+    if (!loc?.pos) continue;
+    const dx = Number(loc.pos.x_cm) - Number(modPos.x_cm);
+    const dy = Number(loc.pos.y_cm) - Number(modPos.y_cm);
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) continue;
+    const dist = Math.hypot(dx, dy);
+    if (dist < bestCm) {
+      bestCm = dist;
+      best = loc;
+    }
+  }
+  return bestCm <= 3_500_000 ? best : null;
+}
+
+export function buildStationTopologyLinks(locationObj, locale) {
+  if (!locationObj?.id) return { linkedFacilities: [], neighborHubs: [] };
+  const zh = core.isLocaleZh(locale);
+  const locations = Object.values(core.state.snapshot?.model?.locations || {});
+  const rawModules = core.entityCollections?.().moduleVisualEntities
+    || Object.entries(core.state.snapshot?.model?.module_visual_entities || {}).map(([id, m]) => ({
+      ...m,
+      id: m?.entity_id || m?.id || id,
+    }));
+
+  const linkedFacilities = [];
+  for (const mod of rawModules) {
+    if (!mod?.id) continue;
+    const hub = resolveNearestHubForModule(mod, locations);
+    if (hub?.id !== locationObj.id) continue;
+    const modPos = mod.pos || mod.anchor?.data?.pos;
+    const distance = locationObj.pos && modPos ? formatDistanceBetweenPos(locationObj.pos, modPos) : null;
+    const isSmelter = mod.active_smelter_hearth === true
+      || String(mod.kind || "").toLowerCase() === "factory"
+      || String(mod.factory_kind || "").toLowerCase().includes("smelter");
+    linkedFacilities.push({
+      id: mod.id,
+      label: pixelWorldReadableModuleLabel(mod, mod.id, zh),
+      isSmelter,
+      distance,
+      statusTag: isSmelter ? tr(locale, "🔥 热态", "Smelter") : tr(locale, "在线", "Online"),
+    });
+  }
+
+  const neighborHubs = [];
+  for (const other of locations) {
+    if (!other?.id || other.id === locationObj.id) continue;
+    const dx = Number(other.pos?.x_cm) - Number(locationObj.pos?.x_cm);
+    const dy = Number(other.pos?.y_cm) - Number(locationObj.pos?.y_cm);
+    const distCm = Number.isFinite(dx) && Number.isFinite(dy) ? Math.hypot(dx, dy) : Infinity;
+    const distance = Number.isFinite(distCm) ? formatDistanceBetweenPos(locationObj.pos, other.pos) : null;
+    const depot = lookupDepotForLocation(other.id);
+    const depotNote = depot && depot.pct !== null
+      ? (depot.degraded
+        ? tr(locale, `⚠ 微仓 ${depot.pct}%`, `! ${depot.pct}%`)
+        : tr(locale, `微仓 ${depot.pct}%`, `${depot.pct}%`))
+      : null;
+    neighborHubs.push({
+      id: other.id,
+      label: pixelWorldReadableLocationLabel(other, other.id, zh),
+      distCm,
+      distance,
+      degraded: Boolean(depot?.degraded),
+      depotNote,
+    });
+  }
+  neighborHubs.sort((a, b) => a.distCm - b.distCm);
+
+  return {
+    linkedFacilities: linkedFacilities.slice(0, 4),
+    neighborHubs: neighborHubs.slice(0, 3),
+  };
+}
+
+export function StationTopologyLinks(props) {
+  const topology = () => buildStationTopologyLinks(props.locationObj?.(), props.locale());
+  const hasAny = () => topology().linkedFacilities.length > 0 || topology().neighborHubs.length > 0;
+  return (
+    <Show when={hasAny()}>
+      <div class="command-station-topology" data-testid="command-station-topology">
+        <Show when={topology().linkedFacilities.length > 0}>
+          <div class="command-station-topology__row">
+            <span class="metric__label">{tr(props.locale(), "供能关联设施", "Linked Facilities")}</span>
+            <div class="command-station-topology__chips">
+              <For each={topology().linkedFacilities}>
+                {(fac) => (
+                  <button
+                    type="button"
+                    class="command-tactical-card__link-chip command-tactical-card__link-chip--facility"
+                    data-testid={`command-location-jump-facility-${fac.id}`}
+                    onClick={() => core.applySelection({ kind: "module_visual", id: fac.id })}
+                  >
+                    {`⚙ ${fac.label} (${[fac.statusTag, fac.distance].filter(Boolean).join(" · ")}) →`}
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
+        <Show when={topology().neighborHubs.length > 0}>
+          <div class="command-station-topology__row">
+            <span class="metric__label">{tr(props.locale(), "连通邻近站点", "Connected Hubs")}</span>
+            <div class="command-station-topology__chips">
+              <For each={topology().neighborHubs}>
+                {(hub) => (
+                  <button
+                    type="button"
+                    class={`command-tactical-card__link-chip${hub.degraded ? " command-tactical-card__link-chip--warn" : ""}`}
+                    data-testid={`command-location-jump-neighbor-${hub.id}`}
+                    onClick={() => core.applySelection({ kind: "location", id: hub.id })}
+                  >
+                    {`${hub.label}${hub.distance ? ` · ${hub.distance}` : ""}${hub.depotNote ? ` · ${hub.depotNote}` : ""} →`}
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
+      </div>
+    </Show>
+  );
+}

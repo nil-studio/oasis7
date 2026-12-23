@@ -1,7 +1,7 @@
 //! Canonical native plans for the eleven built-in production recipes.
 //! External callers select an exact recipe ID and batch count, never a plan.
 //! Trusted and module-backed custom plans retain their separate execution paths.
-use oasis7_wasm_abi::{MaterialStack, RecipeExecutionPlan};
+use crate::{MaterialStack, RecipeExecutionPlan};
 
 /// Zero-alloc canonical list of all built-in recipe IDs supported by [`builtin_recipe_plan`].
 pub const BUILTIN_RECIPE_IDS: &[&str] = &[

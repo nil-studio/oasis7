@@ -3,6 +3,8 @@ import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { AgentChatOwnerControls } from "./agent_chat_owner_controls.jsx";
 import { AgentContextLite } from "./agent_context_lite.jsx";
+import { AgentTacticalLoadoutCard, StationTopologyLinks } from "./viewer_command_tactical_cards.jsx";
+import { focusViewerPanel } from "./viewer_navigation.jsx";
 import { buildAgentContextDisplayModel } from "./viewer_agent_context_display_model.js";
 import { InteractionAdvancedPanels } from "./viewer_interaction_advanced_panels.jsx";
 import {
@@ -392,7 +394,17 @@ export function InteractionPanel(props) {
                       <span class="command-location-tactical-card__eyebrow">
                         {tr(locale(), "站点战术态势", "Station Telemetry")}
                       </span>
-                      <span class="target-card__coords-pill">{locInfo().coords}</span>
+                      <div class="command-tactical-card__header-actions">
+                        <span class="target-card__coords-pill">{locInfo().coords}</span>
+                        <button
+                          type="button"
+                          class="route-handoff-btn command-tactical-card__map-btn"
+                          data-testid="command-location-view-map"
+                          onClick={() => focusViewerPanel("viewer-stage-panel")}
+                        >
+                          {tr(locale(), "查看地图", "View Map")}
+                        </button>
+                      </div>
                     </div>
                     <div class="command-location-tactical-card__grid">
                       <div class="command-location-tactical-card__cell">
@@ -417,6 +429,10 @@ export function InteractionPanel(props) {
                         <strong>{locInfo().resources}</strong>
                       </div>
                     </div>
+                    <StationTopologyLinks
+                      locationObj={() => core.state.snapshot?.model?.locations?.[selectedTarget()?.id] || core.state.selectedObject}
+                      locale={locale}
+                    />
                     <Show when={locInfo().stationedAgents.length > 0}>
                       <div class="command-location-tactical-card__agents">
                         <span class="metric__label">
@@ -484,40 +500,7 @@ export function InteractionPanel(props) {
             <span class="command-surface__continuity-objective"><span class="metric__label">{tr(locale(), "目标", "Objective")}</span> {selectedAgentContextModel().objective?.state === "published" && selectedAgentContextModel().objective.value ? selectedAgentContextModel().objective.value : tr(locale(), "目标不可用", "Objective unavailable")}</span>
           </div>
         </div>
-        <AgentContextLite model={selectedAgentContextModel()} locale={locale()} fixtureMetadata={selectedAgentContextFixtureMetadata()} />
-        <Show
-          when={chatCapability().enabled && canControlSelectedAgent()}
-          fallback={
-            <EmptyState class="command-surface__auth-boundary">
-              {commandBoundaryCopy()}
-            </EmptyState>
-          }
-        >
-          <div class="badge-row command-surface__auth-boundary" data-testid="command-auth-ready-badges">
-            <Badge class="badge badge--good">{tr(locale(), "玩家会话已就绪", "Player Session Ready")}</Badge>
-            <Badge>{localizedAuthSourceLabel(authSurface().source, locale())}</Badge>
-          </div>
-          <EmptyState class="command-surface__auth-boundary">{playerSessionReadyCopy()}</EmptyState>
-        </Show>
-        <details class="diagnostic command-surface__capability-details">
-          <summary>{tr(locale(), "能力诊断", "Capability Diagnostics")}</summary>
-          <div class="badge-row command-surface__capability-row command-surface__diagnostic-strip">
-            <Badge class="badge badge--diagnostic">{`tier=${authSurface().currentTier}`}</Badge>
-            <Badge class="badge badge--diagnostic">{`player=${core.state.auth.playerId || "-"}`}</Badge>
-            <Badge class="badge badge--diagnostic">{`source=${authSurface().source || "-"}`}</Badge>
-            <Badge class="badge badge--diagnostic">{`boundPlayer=${binding()?.playerId || "-"}`}</Badge>
-            <Badge class="badge badge--diagnostic">{`boundKey=${binding()?.publicKey ? `${binding().publicKey.slice(0, 10)}…` : "-"}`}</Badge>
-            <Badge class={promptControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
-              {`prompt=${promptControlsEnabled() ? "enabled" : promptCapability().code || "agent_not_bound"}`}
-            </Badge>
-            <Badge class={chatControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
-              {`chat=${chatControlsEnabled() ? "enabled" : chatCapability().code || "agent_not_bound"}`}
-            </Badge>
-            <Badge class={mainTokenTransferCapability().enabled ? "badge badge--good" : "badge badge--warn"}>
-              {`mainToken=${assetLaneStatusText()}`}
-            </Badge>
-          </div>
-        </details>
+        <AgentTacticalLoadoutCard agentId={agentId} locale={locale} />
         <Show when={!starterOcGateOpen() && canControlSelectedAgent() && commandStarterOcAction()}>
           {(action) => (
             <div class="toolbar">
@@ -571,7 +554,7 @@ export function InteractionPanel(props) {
             <label for="agent-chat-message">{tr(locale(), "消息", "Message")}</label>
             <textarea
               id="agent-chat-message"
-              rows="4"
+              rows="2"
               placeholder={tr(locale(), "给当前选中的行动体发一条消息", "Send a message to the selected agent")}
               disabled={!chatControlsEnabled()}
               aria-keyshortcuts="Control+Enter Meta+Enter"
@@ -632,6 +615,40 @@ export function InteractionPanel(props) {
             </div>
           </div>
         </PanelSection>
+        <Show
+          when={chatCapability().enabled && canControlSelectedAgent()}
+          fallback={
+            <EmptyState class="command-surface__auth-boundary">
+              {commandBoundaryCopy()}
+            </EmptyState>
+          }
+        >
+          <div class="badge-row command-surface__auth-boundary" data-testid="command-auth-ready-badges">
+            <Badge class="badge badge--good">{tr(locale(), "玩家会话已就绪", "Player Session Ready")}</Badge>
+            <Badge>{localizedAuthSourceLabel(authSurface().source, locale())}</Badge>
+          </div>
+          <EmptyState class="command-surface__auth-boundary">{playerSessionReadyCopy()}</EmptyState>
+        </Show>
+        <details class="diagnostic command-surface__capability-details">
+          <summary>{tr(locale(), "能力诊断", "Capability Diagnostics")}</summary>
+          <div class="badge-row command-surface__capability-row command-surface__diagnostic-strip">
+            <Badge class="badge badge--diagnostic">{`tier=${authSurface().currentTier}`}</Badge>
+            <Badge class="badge badge--diagnostic">{`player=${core.state.auth.playerId || "-"}`}</Badge>
+            <Badge class="badge badge--diagnostic">{`source=${authSurface().source || "-"}`}</Badge>
+            <Badge class="badge badge--diagnostic">{`boundPlayer=${binding()?.playerId || "-"}`}</Badge>
+            <Badge class="badge badge--diagnostic">{`boundKey=${binding()?.publicKey ? `${binding().publicKey.slice(0, 10)}…` : "-"}`}</Badge>
+            <Badge class={promptControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
+              {`prompt=${promptControlsEnabled() ? "enabled" : promptCapability().code || "agent_not_bound"}`}
+            </Badge>
+            <Badge class={chatControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
+              {`chat=${chatControlsEnabled() ? "enabled" : chatCapability().code || "agent_not_bound"}`}
+            </Badge>
+            <Badge class={mainTokenTransferCapability().enabled ? "badge badge--good" : "badge badge--warn"}>
+              {`mainToken=${assetLaneStatusText()}`}
+            </Badge>
+          </div>
+        </details>
+        <AgentContextLite model={selectedAgentContextModel()} locale={locale()} fixtureMetadata={selectedAgentContextFixtureMetadata()} />
         <InteractionAdvancedPanels
           locale={locale}
           PanelSection={PanelSection}

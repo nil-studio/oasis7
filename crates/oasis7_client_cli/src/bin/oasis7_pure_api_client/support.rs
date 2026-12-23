@@ -580,5 +580,30 @@ pub(super) fn enrich_player_gameplay_capability_summary(mut gp: Value) -> Value 
     {
         o.insert("capability_backpressure".into(), json!({"is_backpressured": bp, "commission_actions": mnt, "clearance_paths": {"clear_to_sink": clr, "slag_subgrade_backfill": bkf}}));
     }
+    if let Some(masks) = gp
+        .get_mut("subsurface_site_masks")
+        .and_then(Value::as_object_mut)
+    {
+        for mask in masks.values_mut() {
+            if let Some(obj) = mask.as_object_mut()
+                && (obj
+                    .get("unrevealed_subsurface_layer")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+                    || obj.get("revealed").and_then(Value::as_bool) == Some(false))
+            {
+                for key in [
+                    "reward_tier",
+                    "bonus_stacks",
+                    "bonus_kind",
+                    "bonus_qty",
+                    "reveal_mining_cycles_threshold",
+                    "reveal_threshold_batches",
+                ] {
+                    obj.remove(key);
+                }
+            }
+        }
+    }
     gp
 }

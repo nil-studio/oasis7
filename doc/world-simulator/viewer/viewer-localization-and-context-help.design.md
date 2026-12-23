@@ -35,7 +35,7 @@
 | [REQ-BYOK-005][r19]；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | 模型检查通过不扩大供应商、模型或可玩性证明 | [H04 保存、检查、开始](#help-save-check-start) | 当前配置及独立供应商验收 | 不由一个预设推导全部模型可用 |
 | [REQ-AGENT-SURFACE-004][r16]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | 结果未知时帮助玩家沿原操作核对 | [H05 核对原结果](#help-original-result) | 当前受支持的授权只读查询 | 不把刷新连接或重新开始当原件查询 |
 | [REQ-BYOK-004][r20]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | 停止、更换与忘记不重放或撤销原世界行动 | [H06 停止与忘记](#help-stop-forget) | 原执行上下文、停止及恢复合同 | 不承诺撤销供应商 Key、已发费用或世界作业 |
-| [REQ-BYOK-002][r2]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | 停止保留、忘记删除与删除失败各有准确表达 | [H06 停止与忘记](#help-stop-forget) | 本机保存、账号隔离和实际操作结果 | 不把旧托管凭证停用说成本机 Key 删除 |
+| [REQ-BYOK-002][r2]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | 停止保留、忘记删除与删除失败各有准确表达 | [H06 停止与忘记](#help-stop-forget) | 本机保存、账号隔离和实际操作结果 | 不把执行器停用说成本机 Key 删除 |
 | [游戏设计领域覆盖][r21]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 内容单元、编辑源与实际消费者可定位 | [交付索引](#language-delivery) | 本专题制作方与原文件 owner | 本行产品层 N/A；理由：交付组织不新增玩家功能；范围：本批语言与帮助材料。上列玩家义务仍适用。 |
 | [游戏设计领域覆盖][r21]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 翻译审校、采用与变化传播可执行 | [制作交接](#language-handoff) | 设计、双语 reviewer、Viewer 与 QA | 本行产品层 N/A；理由：制作协作不新增玩家功能；范围：本批交接。不代签团队产能或语言审校。 |
 | [游戏设计领域覆盖][r21]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | 验证绑定实际文本、构建与目标环境 | [候选组合](#language-candidate) | 原 PR、构建及运行记录 | 本行产品层 N/A；理由：证据定位不新增玩家功能；范围：实际采用本内容的候选。不新增平行全仓 manifest。 |
@@ -47,7 +47,7 @@
 | 语言选择、存储、URL 和页面语言 | [locale 模块][r3]拥有这些操作；[legacy_core.js][r9]提供归一化与 `localeText`。本设计规定交付语义和失败表达，不另设 locale 状态或同步服务。 |
 | 字符串与局部帮助展示 | [viewer_app.jsx][r8]使用 `tr(locale, zh, en)` 等实际调用；其 `InlineHelpTip` 当前承接舞台表现层说明。六类新正文由各原上下文消费者采用，不能因存在一个 tooltip 就声称已全部实现。 |
 | 领域事实、身份、请求和恢复 | [反馈隔离](viewer-control-plane-split-live-playback.design.md#gameplay-feedback-isolation)、[原请求回读][r5]与[同方案绑定][r1]拥有字段和有效性。本专题只解释合法投影，缺 authority 时保留未知。 |
-| 浏览器与旧托管模型入口 | [browser_byok_surface.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_byok_surface.jsx)组合浏览器任务/连接与 `managementOnly` 旧连接管理；[浏览器模型面板](../../../crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.jsx)消费本机保存与检查，[旧面板](../../../crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx)保留旧会话说明。技术目标沿[本地凭证](../llm/self-supplied-model-connection.design.md#des-byok-002)和[停止恢复](../llm/self-supplied-model-connection.design.md#des-byok-004)，不能将两条路径的凭证生命周期拼成一句话。 |
+| 浏览器模型入口 | [browser_byok_surface.jsx](../../../crates/oasis7_viewer/software_safe_src/browser_byok_surface.jsx)组合浏览器任务和连接。[浏览器模型面板](../../../crates/oasis7_viewer/software_safe_src/browser_model_connection_panel.jsx)提供本机保存与检查。执行前的[停用检查](../../../crates/oasis7_viewer/software_safe_src/browser_legacy_run_guard.js)失败时解释阻断原因，并允许按原授权核对未决原件。凭证范围和操作后果见[本地凭证](../llm/self-supplied-model-connection.design.md#des-byok-002)与[停止恢复](../llm/self-supplied-model-connection.design.md#des-byok-004)。 |
 | 布局、输入与可访问性 | 位置沿[原次级帮助条款][r6]；实际操作与字体按本文手册核验。本文不新增设置中心、渲染器、存储格式或键盘框架。 |
 
 ## 3. 内容与表现设计条款
@@ -66,7 +66,7 @@
 
 Viewer 的文本分散在主组件、[首产物卡][r4]、[认领选择卡](../../../crates/oasis7_viewer/software_safe_src/agent_claim_choice_card.jsx)、[首次对话预览](../../../crates/oasis7_viewer/software_safe_src/first_chat_unlock_preview.jsx)及两个模型连接面板中。它们有内嵌双语分支，也消费外部状态中的自由文本；当前不能把全部字符串描述为已经集中入库、完成提取或具备逐条缺译检测。
 
-浏览器模型面板在本基线明确写有 DeepSeek 官方 / `deepseek-flash` 和“OpenRouter 尚未支持”；旧面板属于另一管理路径。该源码事实只限定此消费者，既不撤销产品既定供应商目标，也不证明当前部署已完成真实供应商验收。供应商、模型与能力文案的更新必须随实际能力证据，而不能仅改正文扩大支持声明。
+浏览器模型面板在本基线明确写有 DeepSeek 官方 / `deepseek-flash` 和“OpenRouter 尚未支持”。该源码事实只限定此消费者，既不撤销产品既定供应商目标，也不证明当前部署已完成真实供应商验收。供应商、模型与能力文案的更新必须随实际能力证据，而不能仅改正文扩大支持声明。
 
 <a id="domain-terminology"></a>
 ### 3.2 领域术语与语义边界
@@ -128,7 +128,7 @@ Viewer 的文本分散在主组件、[首产物卡][r4]、[认领选择卡](../.
 
 H01～H06 细化原 §10.9.6 的六个问题，是六个编辑单元，不是新功能 ID。以下中文和英文均是**完整目标正文**，供相应既有上下文采用；按钮/状态名称引用原品牌标签。采用时保留完整关键含义，可以将正文放入原折叠/帮助区域；不能只采用标题就声称该帮助已交付。
 
-当前 `InlineHelpTip` 已有点击开关、外部指针关闭、Escape 与 ARIA 关联，但审读只确认它用于舞台比例说明。认领卡和首次对话预览有局部说明；六类完整帮助尚不能仅由这些组件存在推定完成。模型两种路径必须显示各自适用版本，不能把旧托管面板写成浏览器本机保存。
+当前 `InlineHelpTip` 已有点击开关、外部指针关闭、Escape 与 ARIA 关联，但审读只确认它用于舞台比例说明。认领卡和首次对话预览有局部说明；六类完整帮助尚不能仅由这些组件存在推定完成。模型帮助仅说明本机 BYOK，停用检查失败时不得指引玩家打开已删除的托管管理面板。
 
 <a id="help-select"></a>
 #### H01：点选是查看 / Selecting is for inspection
@@ -176,9 +176,9 @@ Testing the connection requires separate consent and may incur provider charges,
 
 Starting requires confirmation of the current Agent, its actual task goal and the limits for this run. New inference and submissions require a visible page and valid execution permission. Leaving, closing or reloading the page does not provide continued hosting. Jobs already accepted by the world still follow world rules. Unknown usage is not zero, and this page cannot cap spending by the same key in other apps.
 
-**旧托管管理版本（中文）：** 此处只管理旧托管连接：查看状态、停止或忘记。这里不保存新的浏览器 Key，不执行模型检查，也不开始或续期旧运行。旧连接的凭证和历史结果仍按它原有的范围核对。准备使用浏览器执行前，先确认旧执行已经停止，再进入当前受支持的浏览器任务与连接流程。
+**执行受阻时的中文提示**　暂时无法确认原执行服务已停用。本页已暂停执行和重发。你仍可核对原操作的结果。
 
-**Legacy management version (English):** This area only manages legacy hosted connections: inspect their status, stop them or forget them. It does not save a new browser key, run a model check, start a legacy run or renew its lease. Check the credential scope and historical outcomes against the original connection. Before using browser execution, confirm that legacy execution has stopped, then use the currently supported browser task and connection flow.
+**English when blocked**　We could not confirm that the previous service is disabled. This page has paused execution and retries. You can still check the outcome of the original operation.
 
 <a id="help-original-result"></a>
 #### H05：怎样核对原结果 / Checking the original outcome
@@ -207,10 +207,6 @@ Refreshing connection status checks the connection; it does not establish the wo
 **English target copy:** Stop new decisions stops new model calls and submissions while retaining the key saved for this account in this site's data. Starting again still requires your confirmation. Disconnect and forget stops the current run and deletes this account's saved key from this site, while directing other same-origin pages to stop using the old configuration. The key can be described as deleted locally only after deletion is confirmed. If deletion fails, follow the page's instructions to clear this site's data and verify the result.
 
 Neither action revokes the key in your provider account, guarantees refunds for model requests already sent, or cancels jobs the world has accepted. Sent requests may still incur charges. Check world outcomes through the original operations. If you need to revoke the provider key, do so in the provider account; disconnecting here must not be presented as having done that for you.
-
-**旧托管管理版本（中文）：** 停止保留原有效会话连接；忘记停用该旧连接的凭证。两者都不表示本站另存的浏览器 Key 已删除。只有本次停止或忘记被确认后，才显示相应完成；原世界结果仍单独核对，不因旧连接消失就当作未执行。供应商 Key、已发费用和已受理世界作业仍遵守上述边界。
-
-**Legacy management version (English):** Stop retains the original valid session connection; Forget disables that legacy connection's credential. Neither means that a separate browser key saved by this site has been deleted. Show completion only after the stop or forget operation is confirmed. Check original world outcomes separately; a missing legacy connection does not prove that no action ran. The same limits still apply to the provider key, charges for sent requests and world jobs already accepted.
 
 当停止已确认但删除失败时，目标反馈为“已停止，但本机 Key 尚未删除。请按指引清除本站数据并再次核对。” / “Stopped, but the local key has not been deleted. Follow the instructions to clear this site's data, then verify again.”。若停止也未确认，改为“停止与本机删除结果尚未确认，请核对状态。” / “Stopping and local deletion are unconfirmed. Check their status.”；不能先套用已停止的句子。
 
@@ -244,7 +240,7 @@ Viewer [viewer.html](../../../crates/oasis7_viewer/viewer.html)当前定义 body
 | --- | --- | --- |
 | 入口语言、参数与原结果表达规则 | 本文 §3.1、§3.3～§3.5；实际消费者为 locale 模块、`viewer_app.jsx`、反馈与各专业卡片 | 来源审读和内容规则；没有新提取器、JSON 翻译包或已集成声明。 |
 | 领域术语 G01～G16 | 本文 §3.2；品牌短标签仍在原品牌矩阵，物品/配方身份仍在原目录 | 16 个语义编辑单元；英文为待审校设计建议，非第二套物品命名表。 |
-| 帮助 H01～H06 | 本文 §3.6；H01/H02/H03/H05 由原舞台、Command、动作与恢复上下文采用；H04/H06 对接浏览器模型面板、任务执行区域及旧管理面板 | 六类完整中英文正文；H04/H06 含适用旧管理路径的变体。未声称已挂接帮助入口。 |
+| 帮助 H01～H06 | 本文 §3.6；H01/H02/H03/H05 由原舞台、Command、动作与恢复上下文采用；H04/H06 对接浏览器模型面板与任务执行区域 | 六类完整中英文正文；H04 含执行受阻提示。未声称已挂接帮助入口。 |
 | 缺译与操作未确认表达 | 本文 §3.8 及 H06 的条件反馈 | 可用目标正文；采用时核实际条件，不能只改文案掩盖停止/删除实现问题。 |
 | 验证与后续制作方法 | [配套手册](viewer-localization-and-context-help.manual.md) | 提供静态、语义、消费者、环境与真人方法，不预填运行通过。 |
 
@@ -292,12 +288,12 @@ Viewer [viewer.html](../../../crates/oasis7_viewer/viewer.html)当前定义 body
 | [REQ-PROMPT-002][r15]；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | [H02 高层指导](#help-command) | 草稿、聊天和配置应用保持可分辨 | [LH-REVIEW H02][r22]，比较未发送、聊天接受及配置已应用的独立输入 | H02 双语审读与反例 | Prompt 运行合同或持久化 |
 | [REQ-AGENT-SURFACE-004][r16]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [H03 不可提交](#help-submit-blocked) | 原因对应真正可行下一步 | [LH-REVIEW H03a][r22]，分别核输入、权限、资源/规则、不支持及未知 | 原因/下一步逐项双语对照 | 所有动作和端到端恢复 |
 | [REQ-AGENT-SURFACE-005][r17]；Trace refs: O7-REQ-e393156d-2326-4d75-a0cb-ffba6ed74e5d | [H03 不可提交](#help-submit-blocked) | 已有预检不被描述成受理或成功保证 | [LH-REVIEW H03b][r22]，同状态合格/不合格及检查后状态变化，未提供预检另记不适用理由 | 检查/提交含义审读 | 实际预检资格一致性 |
-| [REQ-BYOK-002][r2]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [H04 保存、检查、开始](#help-save-check-start) | 保存范围、接收方和付费含义准确 | [LH-MODEL M1][r24]，核实际浏览器/旧管理路径和保存前告知；静态与真实调用分记 | 消费者与中英文告知对照 | 凭证安全和供应商账单证明 |
+| [REQ-BYOK-002][r2]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [H04 保存、检查、开始](#help-save-check-start) | 保存范围、接收方和付费含义准确 | [LH-MODEL M1][r24]，核浏览器保存前告知和执行受阻提示；静态与真实调用分记 | 消费者与中英文告知对照 | 凭证安全和供应商账单证明 |
 | [REQ-BYOK-003][r18]；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | [H04 保存、检查、开始](#help-save-check-start) | 开始、游戏授权及离页边界不被连接成功覆盖 | [LH-MODEL M2][r24]，比较保存、检查就绪、无任务许可及明确开始情境 | 独立阶段和运行限制表达 | 浏览器生命周期与世界执行完整验收 |
 | [REQ-BYOK-005][r19]；Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d | [H04 保存、检查、开始](#help-save-check-start) | 检查结果只覆盖实际配置和检查范围 | [LH-MODEL M3][r24]，对照实际预设/未支持配置与独立供应商证据 | 支持声明与证据边界 | 全部模型、生产与发行就绪 |
 | [REQ-AGENT-SURFACE-004][r16]；Trace refs: O7-REQ-e3a70494-b3f3-4220-a654-6c9f07cdb8a4 | [H05 核对原结果](#help-original-result) | 未知原操作不引导新提交 | [LH-OUTCOME O3][r23]，有/无可用原查询及查询失败分别核真实下一步 | H05 与实际查询限制 | 不存在的查询能力与自动恢复 |
 | [REQ-BYOK-004][r20]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | [H06 停止与忘记](#help-stop-forget) | 停止/忘记保留历史世界后果 | [LH-MODEL M4][r24]，分别核停止已确认、未知停止与历史已受理/未知操作 | 操作结果与 H06 条件文案 | 撤销供应商 Key、退款、世界取消 |
-| [REQ-BYOK-002][r2]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [H06 停止与忘记](#help-stop-forget) | 本机保留/删除/删除失败与旧会话停用区分 | [LH-MODEL M5][r24]，按原存储故障方法核各结果，不用单一成功截图 | 路径、存储结果与显示 | 所有存储实现和账号隔离证明 |
+| [REQ-BYOK-002][r2]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [H06 停止与忘记](#help-stop-forget) | 本机保留/删除/删除失败与执行器停用区分 | [LH-MODEL M5][r24]，按原存储故障方法核各结果，不用单一成功截图 | 路径、存储结果与显示 | 所有存储实现和账号隔离证明 |
 | [游戏设计领域覆盖][r21]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [交付索引](#language-delivery) | 编辑源、单元和消费者可定位 | [LH-STATIC](viewer-localization-and-context-help.manual.md#lh-static)，核两文件、稳定锚点及声明采用的实际源码 | 来源摘要和链接检查结果 | 集成、运行或语义通过 |
 | [游戏设计领域覆盖][r21]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [制作交接](#language-handoff) | 修订能传播到受影响文本与公开说明 | [LH-HANDOFF](viewer-localization-and-context-help.manual.md#lh-handoff)，沿一个真实改动追上游、两语言、实际组件和相关手册 | 原 PR 的采用/未采用及审校记录 | 生产吞吐和未经发生的完整批次 |
 | [游戏设计领域覆盖][r21]；Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748 | [候选组合](#language-candidate) | 运行/理解结果可定位到实际文字和环境 | [LH-CANDIDATE](viewer-localization-and-context-help.manual.md#lh-candidate)，复用原记录固定候选、语言、字体和范围 | 原 bundle/运行记录与实际单元关联 | 未运行、未采用或未测环境 |

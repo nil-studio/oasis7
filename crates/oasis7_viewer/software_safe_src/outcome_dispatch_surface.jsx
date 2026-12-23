@@ -1,4 +1,5 @@
 import { Show } from "solid-js";
+import { AgentServiceRecordBadges } from "./agent_service_record_badges.jsx";
 
 // Read-only HarvestUnpackHeaderV1 banner. Placed above routine summary cards
 // only when display_priority === "top_harvest_first" and not yielded to safety
@@ -68,6 +69,11 @@ export function OutcomeDispatchCard(props) {
           </Show>
           <Show when={d().postureTradeoffLine}>
             <p class="badge badge--warn" data-outcome-posture-tradeoff>{d().postureTradeoffLine}</p>
+          </Show>
+          <Show when={props.serviceRecord}>
+            <footer data-outcome-dispatch-signature>
+              <AgentServiceRecordBadges view={props.serviceRecord} locale={props.locale} showSignature={true} />
+            </footer>
           </Show>
         </section>
       )}

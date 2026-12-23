@@ -326,7 +326,7 @@ pub(super) fn print_help() {
         "Usage: oasis7_game_launcher [options]\n\n\
 Start player stack with one command:\n\
 - provisioned Linux world: start one Stage S1 HTTPS gateway for the browser and writer\n\
-- hosted, external and diagnostic deployments use the oasis7_local_server Viewer profile\n\
+- hosted and external deployments use oasis7_service_gateway connect; offline diagnostics use diagnose\n\
 - external and diagnostic modes also start the built-in static web server\n\
 - print URL and optionally open browser\n\n\
 Options:\n\
@@ -337,7 +337,8 @@ Options:\n\
   using the private directory and gateway.json created by provision-local-gateway.py.
   Set OASIS7_LOCAL_NODE_ID (or --chain-node-id) and trust local-ca.pem in the browser profile.
   First launch binds this browser via the private enroll.url. Leave external service variables unset.
-  OASIS7_LOCAL_SERVER_BIN overrides the packaged oasis7_local_server.
+  OASIS7_LOCAL_SERVER_BIN overrides the managed oasis7_local_server.
+  OASIS7_SERVICE_GATEWAY_BIN selects an absolute gateway path for service or diagnostic sessions.
 
   --scenario <name>            optional debug scenario; default uses formal release fixed world\n\
   --generated-world-dir <dir>  generated-world root with generated-scenario-world sidecar\n\

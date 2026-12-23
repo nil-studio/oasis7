@@ -196,7 +196,7 @@ fn mount_spec(st: &WorldState, aid: &str, id: &str) -> Option<(Kind, Tgt)> {
 }
 fn asm_spec(
     aid: &str,
-) -> Result<(String, oasis7_wasm_abi::FactoryModuleSpec), GameplayActionError> {
+) -> Result<(String, oasis7_agent_api::FactoryModuleSpec), GameplayActionError> {
     let j =
         json!({"action_id": ACTION_BUILD_ASSEMBLER_MK1, "target_agent_id": aid, "player_id": ""});
     let p = serde_json::from_value(j).unwrap();

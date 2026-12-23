@@ -73,17 +73,18 @@ fn successor_source_binds_every_original_identity_component() {
 
 #[test]
 fn successor_source_retains_strict_hash_and_height_bounds() {
+    let base_source = source();
     for invalid_hash in ["A".repeat(64), "0".repeat(63), "g".repeat(64)] {
-        let mut changed = source();
+        let mut changed = base_source.clone();
         changed.binding_digest = invalid_hash;
         assert!(changed.origin_digest().is_err());
     }
     for position in [0, u64::MAX] {
-        let mut changed = source();
+        let mut changed = base_source.clone();
         changed.handoff_position = position;
         assert!(changed.origin_digest().is_err());
     }
-    let mut edge = source();
+    let mut edge = base_source;
     edge.handoff_position = u64::MAX - 1;
     edge.validate().unwrap();
 }

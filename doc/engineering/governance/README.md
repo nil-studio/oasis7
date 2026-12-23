@@ -19,7 +19,7 @@
 
 ### 触发与边界
 
-工程治理 owner 人工触发巡检；仓库不维护 scheduler 或 GitHub Actions 定时任务。巡检是人工分类的 health review，不新增 required gate，也不替代 [canonical workflow](../workflow/source-of-truth.md)。
+仓库不维护面向本巡检的 GitHub Actions cron 定时任务；工程治理 owner 可人工按需触发巡检，周度例行工程资产熵审（`weekly-engineering-asset-review`）统一由 `.agents/dot/SCHEDULE.md` 管理（任务说明见 `.agents/dot/tasks/engineering-asset-review.md`）。巡检是受控分类的 health review，不新增 required gate，也不替代 [canonical workflow](../workflow/source-of-truth.md)。
 
 巡检按需在独立分支或只读环境进行，记录问题、验证、建议、实际版本、命令结果和后续处置；通用规则见 [开发流程规范](../workflow/source-of-truth.md)。
 
@@ -40,12 +40,13 @@
 ./scripts/ci-tests.sh required
 ```
 
-按需只读资产反熵诊断（不作为 PR 阻断硬门禁，输出候选后须按反证核验再归并有界 Issue；其中 `reachability` / `test-audit` 随同批 PR `#8229` / `#8234` 落地后可用）：
+按需只读资产反熵诊断（不作为 PR 阻断硬门禁，输出候选后须按反证核验再归并有界 Issue）：
 
 ```bash
 python3 ./scripts/check-governance-hygiene-impact.py --base origin/main --head HEAD
-[[ ! -f ./scripts/check-governance-hygiene-reachability.py ]] || python3 ./scripts/check-governance-hygiene-reachability.py --with-cargo-machete --with-viewer-knip
-[[ ! -f ./scripts/check-governance-hygiene-test-audit.py ]] || python3 ./scripts/check-governance-hygiene-test-audit.py --with-cargo-mutants
+python3 ./scripts/check-governance-hygiene-reachability.py --with-cargo-machete --with-viewer-knip
+python3 ./scripts/check-governance-hygiene-test-audit.py
+python3 ./scripts/check-governance-hygiene-test-audit.py --with-cargo-mutants
 ```
 
 ### 分类规则
@@ -57,7 +58,7 @@ python3 ./scripts/check-governance-hygiene-impact.py --base origin/main --head H
 | `worktree-gc-report` 的注册、文件或体积异常 | 仅作 Git/文件事实线索，不判定删除资格。清理使用 `resource-cleanup-executor.py`，明确目标、branch 和 expected HEAD，并重新检查合入、资料及占用。 |
 | 本地 Cargo target 占用 | 按 [testing-manual.md](../../../testing-manual.md) 盘点所属工作区，停止构建和运行后核对路径并用 Cargo clean 回收；显式外部目录及旧链接产物需单独核对归属、引用和占用。未知资料保留。 |
 | Rust governance report finding | 阅读 duplicate counts 和 top-crate list；将 advisory upgrade、routine refresh、dependency prune 和 unsafe-boundary review 分类，不在巡检 task 内直接升级依赖。 |
-| 反熵只读诊断（`impact` / `reachability` / `test-audit`）候选 | 先核对条件编译、独立 WASM SDK、线协议兼容往返测试及安全/恢复回归保护边界，仅将反证无法推翻的确凿残留按模块 `MAX_CRATES <= 3` 建立或归并有界清理单。 |
+| 反熵只读诊断（`impact` / `reachability` / `test-audit`）候选 | 先核对条件编译、独立 WASM SDK、线协议兼容往返测试及安全/恢复回归保护边界，仅将反证无法推翻的确凿残留按模块 `MAX_CRATES <= 3` 建立或归并有界清理单（退役清理单爆炸半径收窄的安全特例，严于[切片规范](../workflow/pr-slicing-and-circuit-breaker.md) `#8304` 常规开发切片的 6 个 workspace 成员上限）。 |
 | `ci-tests.sh required` 失败 | 区分 formatting、RustSec、file-size/code-health、scoped test 和 workflow-surface 失败。只有当前 task 引入或它已是 active merge/release blocker 时，才将巡检标为 blocked。 |
 
 ### 代码与依赖抽样

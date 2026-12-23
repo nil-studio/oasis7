@@ -67,12 +67,18 @@ pub(super) fn verify_management_recovery(
         )
         .unwrap();
         provider.fail_activation_once(false);
-        assert!(client.activate(primary.clone(), replica.clone()).is_err());
+        assert_durable_set_recovery_err(
+            &client.activate(primary.clone(), replica.clone()),
+            "client.activate(primary.clone(), replica.clone())",
+        );
         assert_eq!(provider.activation_calls.load(Ordering::SeqCst), 1);
         // This next authenticated RPC must reopen Installed, release the failed
         // owner/lease, and retry the SAME activation. Its reply is then lost.
         provider.fail_activation_once(true);
-        assert!(client.activate(primary.clone(), replica.clone()).is_err());
+        assert_durable_set_recovery_err(
+            &client.activate(primary.clone(), replica.clone()),
+            "client.activate(primary.clone(), replica.clone())",
+        );
         assert_eq!(provider.activation_calls.load(Ordering::SeqCst), 2);
         let queries = provider.query_calls.load(Ordering::SeqCst);
         // A different but correctly signed dual pair must fail BEFORE recovery
@@ -99,13 +105,16 @@ pub(super) fn verify_management_recovery(
             [&other_primary, &other_replica],
         )
         .unwrap();
-        assert!(client.activate(other_primary, other_replica).is_err());
+        assert_durable_set_recovery_err(
+            &client.activate(other_primary, other_replica),
+            "client.activate(other_primary, other_replica)",
+        );
         assert_eq!(provider.query_calls.load(Ordering::SeqCst), queries);
         assert_eq!(provider.activation_calls.load(Ordering::SeqCst), 2);
         // Rollback while querying Active remains a failed RPC. It must not
         // fall back to Installed and issue a replacement activation.
         provider.fail_query_once();
-        assert!(client.query_install().is_err());
+        assert_durable_set_recovery_err(&client.query_install(), "client.query_install()");
         assert_eq!(provider.query_calls.load(Ordering::SeqCst), queries + 1);
         assert_eq!(provider.activation_calls.load(Ordering::SeqCst), 2);
         // Fresh query now proves Active. No second provider activation is needed
@@ -127,4 +136,20 @@ pub(super) fn verify_management_recovery(
         std::panic::resume_unwind(error);
     }
     active.expect("fresh protected active reopen must return the real ordinary owner")
+}
+
+fn assert_durable_set_recovery_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

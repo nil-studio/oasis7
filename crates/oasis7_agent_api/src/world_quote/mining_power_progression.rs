@@ -4,7 +4,7 @@
 use super::{
     BuiltinRecipePacingParams, effective_batch_duration_ticks, evaluate_factory_durability_step,
 };
-use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack, RecipeExecutionPlan};
+use crate::{FactoryModuleSpec, MaterialStack, RecipeExecutionPlan};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

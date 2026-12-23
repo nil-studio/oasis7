@@ -52,6 +52,66 @@ pub struct NodeBftStatusV3 {
     pub blocked_reason: Option<String>,
     /// Last worker observation, not a live lease check or admission capability.
     pub observation: Option<NodeBftObservationV1>,
+    /// Test-only recent stage timings. Timing records do not establish
+    /// authorization or operation success.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub stage_trace: std::collections::VecDeque<NodeBftStageTiming>,
+}
+#[cfg(any(test, feature = "test-hooks"))]
+#[derive(Debug, Clone)]
+pub struct NodeBftStageTiming {
+    pub ordinal: u64,
+    pub height: u64,
+    pub round: u64,
+    pub stage: &'static str,
+    /// None is an entered stage whose exit was not observed.
+    pub elapsed_ms: Option<u128>,
+}
+#[cfg(any(test, feature = "test-hooks"))]
+impl NodeBftStatusV3 {
+    pub(super) fn enter_stage(&mut self, height: u64, round: u64, stage: &'static str) -> u64 {
+        let trace = &mut self.stage_trace;
+        let ordinal = trace
+            .back()
+            .map_or(0, |record| record.ordinal.saturating_add(1));
+        if trace.len() == 128 {
+            trace.pop_front();
+        }
+        trace.push_back(NodeBftStageTiming {
+            ordinal,
+            height,
+            round,
+            stage,
+            elapsed_ms: None,
+        });
+        ordinal
+    }
+
+    pub(super) fn exit_stage(&mut self, ordinal: u64, elapsed_ms: u128) {
+        if let Some(record) = self.stage_trace.iter_mut().find(|r| r.ordinal == ordinal) {
+            record.elapsed_ms = Some(elapsed_ms);
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn stage_trace_keeps_recent_entries_without_misattributing_evicted_exits() {
+    let mut status = NodeBftStatusV3::default();
+    let first = status.enter_stage(1, 0, "acquire");
+    for _ in 0..128 {
+        status.enter_stage(2, 1, "validate");
+    }
+    let last = status.stage_trace.back().unwrap().ordinal;
+    status.exit_stage(first, 30);
+    assert_eq!(status.stage_trace.len(), 128);
+    assert!(status.stage_trace.iter().all(|r| r.elapsed_ms.is_none()));
+    status.exit_stage(last, 15);
+    let record = status.stage_trace.back().unwrap();
+    assert_eq!(
+        (record.height, record.round, record.stage),
+        (2, 1, "validate")
+    );
+    assert_eq!(record.elapsed_ms, Some(15));
 }
 /// Bounded diagnostic facts from the worker's verified checkpoint and opaque schedule.
 /// No private journal, payload, credential or raw provider error is exposed.

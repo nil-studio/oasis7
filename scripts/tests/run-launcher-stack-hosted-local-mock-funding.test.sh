@@ -102,8 +102,8 @@ args = raw[:-1].split(b"\0")
 assert args[0] == b"build", args
 assert b"test_tier_required" not in args
 bins = [args[i+1] for i, arg in enumerate(args) if arg == b"--bin"]
-assert b"oasis7_local_server" in bins and b"oasis7_chain_runtime" not in bins, bins
-assert b"oasis7_chain_runtime/legacy-viewer-host" in args
+assert b"oasis7_service_gateway" in bins and b"oasis7_legacy_viewer_host" in args
+assert b"oasis7_local_server" not in bins and b"oasis7_chain_runtime" not in bins, bins
 PYBUILD
 }
 

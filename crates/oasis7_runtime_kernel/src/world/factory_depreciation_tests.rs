@@ -1,5 +1,5 @@
 use super::*;
-use oasis7_wasm_abi::FactoryModuleSpec;
+use oasis7_agent_api::FactoryModuleSpec;
 
 fn factory(
     built_at: WorldTime,

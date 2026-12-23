@@ -18,8 +18,8 @@ on:
         description: Custom only — game_launcher
         type: boolean
         default: true
-      include_local_server:
-        description: Custom only — local_server
+      include_service_gateway:
+        description: Custom only — service_gateway
         type: boolean
         default: true
       include_game_client:
@@ -306,10 +306,10 @@ jobs:
         if: inputs.package_profile == 'ecs-hosted'
         shell: bash
         run: |
-          server="$RUNNER_TEMP/ecs-native/oasis7_local_server"
-          "$server" --profile=viewer --help | grep -F 'ECS hosted Viewer requires authenticated World Service'
+          server="$RUNNER_TEMP/ecs-native/oasis7_service_gateway"
+          "$server" connect --help | grep -F 'ECS hosted Viewer requires authenticated World Service'
           status=0
-          env -i PATH="$PATH" HOME="$RUNNER_TEMP" RUST_LOG=error timeout 10 "$server" --profile=viewer \
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" RUST_LOG=error timeout 10 "$server" diagnose \
             minimal --allow-debug-scenario --no-web-bind --bind 127.0.0.1:0 \
             2>"$RUNNER_TEMP/viewer-error" || status=$?
           test "$status" -eq 1

@@ -241,9 +241,23 @@ fn route(request: &Request, client: Option<&GameReadClient>) -> Result<Value, (u
         // observation reserialization that could discard existing fields.
         let original = serde_json::to_value(view.projection())
             .map_err(|_| (503, "world_read_unavailable"))?;
-        Ok(original.get("state").and_then(|state| state.get("agents"))
-            .and_then(|agents| agents.get(scope_agent)).cloned()
-            .ok_or((403, "access_denied"))?)
+        let mut agent = original
+            .get("state")
+            .and_then(|state| state.get("agents"))
+            .and_then(|agents| agents.get(scope_agent))
+            .cloned()
+            .ok_or((403, "access_denied"))?;
+        sanitize_observation_subsurface(&mut agent, original.get("state"));
+        let is_owner = view
+            .projection()
+            .observation()
+            .canonical_agent_owner
+            .as_ref()
+            .is_some_and(|owner| owner.agent_id == scope_agent && owner.public_key == caller_public_key);
+        if !is_owner {
+            scrub_non_owner_service_record_fields(&mut agent);
+        }
+        Ok(agent)
     }
     .map_err(|_| (503, "world_read_unavailable"))?;
     Ok(json!({"api_revision":API_REVISION, "agent_id":scope_agent,
@@ -251,6 +265,75 @@ fn route(request: &Request, client: Option<&GameReadClient>) -> Result<Value, (u
         "world_binding":decimal_integers(serde_json::to_value(view.version()).map_err(|_| (503,"world_read_unavailable"))?),
         "resource":resource,
         "data":decimal_integers(observation)}))
+}
+
+fn sanitize_observation_subsurface(agent: &mut Value, state: Option<&Value>) {
+    use oasis7_world_state::subsurface_discovery::{
+        M4_SUBSURFACE_DISCOVERY_STATE_KEY, SubsurfaceDiscoveryRegistryV1,
+        SubsurfaceDiscoveryRuleVersionV1, sanitize_json_for_unrevealed_subsurface,
+    };
+    sanitize_json_for_unrevealed_subsurface(agent);
+    if let Some(module_states) = agent
+        .get_mut("module_states")
+        .and_then(Value::as_object_mut)
+    {
+        module_states.remove(M4_SUBSURFACE_DISCOVERY_STATE_KEY);
+    }
+    let raw_registry = state
+        .and_then(|s| s.get("module_states"))
+        .and_then(|m| m.get(M4_SUBSURFACE_DISCOVERY_STATE_KEY));
+    let Some(raw_registry) = raw_registry else {
+        return;
+    };
+    let parsed = raw_registry
+        .as_array()
+        .and_then(|arr| {
+            arr.iter()
+                .map(|v| v.as_u64().and_then(|n| u8::try_from(n).ok()))
+                .collect::<Option<Vec<u8>>>()
+        })
+        .and_then(|bytes| SubsurfaceDiscoveryRegistryV1::decode_bytes(&bytes).ok())
+        .or_else(|| {
+            serde_json::from_value::<SubsurfaceDiscoveryRegistryV1>(raw_registry.clone()).ok()
+        });
+    let Some(registry) = parsed else {
+        return;
+    };
+    if registry.rule_version == SubsurfaceDiscoveryRuleVersionV1::LegacyDisabled {
+        return;
+    }
+    let mut masks = serde_json::Map::new();
+    for (site_id, slot) in &registry.slots {
+        if let Ok(mask_val) = serde_json::to_value(slot.to_public_mask()) {
+            masks.insert(site_id.clone(), mask_val);
+        }
+    }
+    if !masks.is_empty()
+        && let Some(obj) = agent.as_object_mut()
+    {
+        obj.insert("subsurface_site_masks".to_string(), Value::Object(masks));
+    }
+}
+
+fn scrub_non_owner_service_record_fields(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            map.remove("callsigns_by_generation");
+            map.remove("custom_callsign");
+            if let Some(Value::Object(modules)) = map.get_mut("module_states") {
+                modules.remove("agent.service_record.v1");
+            }
+            for child in map.values_mut() {
+                scrub_non_owner_service_record_fields(child);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                scrub_non_owner_service_record_fields(item);
+            }
+        }
+        _ => {}
+    }
 }
 
 // Bootstrap projection integers are lossless decimal strings. This is a new
@@ -272,3 +355,7 @@ fn decimal_integers(value: Value) -> Value {
 #[cfg(test)]
 #[path = "game_read_api_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "game_read_api_subsurface_tests.rs"]
+mod subsurface_tests;

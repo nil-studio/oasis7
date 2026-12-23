@@ -276,6 +276,8 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；承接 [REQ-RUST-005](
 
 **首个试点边界：`oasis7_legacy_viewer_host`。**
 
+以下记录拆包时的依赖和测试交接。当前 `oasis7_chain_runtime` 只在 dev 依赖中引用该包，已移除生产环境的可选宿主 feature。现存包直接提供 `oasis7_service_gateway`，保留 CI 能力标记 `legacy-viewer-host`，不再直接依赖 Node 或 DistFS。实时入口及原生回放的现行归属见 [world-runtime 设计](../../world-runtime/design.md)。
+
 - **模块结构。** 新 crate 按原模块树承接上述文件，`crate::viewer`、`crate::runtime` 等 shim 路径保持不变。
 - **依赖方向。**
   - 新 crate 只依赖 viewer 实际使用的下层 crate：runtime_host、simulator、world_service、world_projection、world_state、game_client、agent_harness、hosted_access、node、distfs、formal_protocol、client_api、agent_api、proto、wasm_abi 等，以实施时的实际引用为准。

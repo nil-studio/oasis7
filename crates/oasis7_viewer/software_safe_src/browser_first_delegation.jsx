@@ -52,7 +52,7 @@ export function BrowserFirstDelegation(props) {
       if (controller.signal.aborted) return;
       const code = error?.code;
       if (["agent_busy", "locks_unavailable"].includes(code)) setStatus("busy");
-      else if (["legacy_run_active", "legacy_state_unknown", "legacy_migration_required"].includes(code)) setStatus("blocked");
+      else if (["legacy_state_unknown", "legacy_migration_required"].includes(code)) setStatus("blocked");
       else if (["account_changed", "binding_changed", "owner_mismatch", "owner_original_scope_changed"].includes(code)) setStatus("changed");
       else if (code === "session_exists" || code === "session_expiring") setStatus("other");
       else if (operation === "intent" || code === "action_exists") setStatus("pending");
@@ -98,7 +98,7 @@ export function BrowserFirstDelegation(props) {
       registered: tr("委托已确认。尚未提交建设。", "Delegation verified. This step did not submit a build."),
       reconciled: tr("签名请求已核对。请查看世界中的建设结果。", "Request reconciled. Check the build outcome in the world."),
       busy: tr("无法独占此操作。请关闭其他执行页面并确认浏览器支持锁。", "Exclusive access is unavailable. Close other active tabs and check browser lock support."),
-      blocked: tr("无法确认旧托管执行已停止。请先核对并停止旧执行，再核对原件。", "Hosted execution may still be active. Check and stop it before reconciling originals."),
+      blocked: tr("无法确认旧托管执行已停用。请部署方核实后再继续。", "Ask the deployment operator to confirm hosted execution is disabled before continuing."),
       changed: tr("玩家或世界绑定已变化。请重新核对登录和原件。", "Player or world binding changed. Verify your account and saved requests."),
       other: tr("已有其他委托或委托即将过期。不会自动替换，请在原设备核对。", "A different delegation exists or this one is expiring. Check the original device. No delegation was replaced."),
       pending: tr("建设结果未确认。请先“继续核对待发请求”，再查看世界结果。空队列不能证明建设成功，请勿重复提交。", "Build unconfirmed. Use Continue saved requests and check the world. An empty queue does not prove success. Do not submit another build."),

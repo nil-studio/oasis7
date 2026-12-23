@@ -31,6 +31,22 @@ with tempfile.TemporaryDirectory() as temporary:
         changed = args.copy()
         changed[index] = replacement
         invoke('verify', changed, False)
+    gateway = stage / 'bin/oasis7_service_gateway'
+    combined = args[:-1] + ['combined']
+    gateway.write_bytes(b'gateway')
+    gateway.chmod(0o755)
+    invoke('write', succeeds=False)
+    invoke('verify', succeeds=False)
+    invoke('write', combined)
+    invoke('verify', combined)
+    gateway.write_bytes(b'tampered')
+    invoke('verify', combined, False)
+    gateway.unlink()
+    invoke('verify', combined, False)
+    gateway.symlink_to('oasis7_local_server')
+    invoke('write', combined, False)
+    gateway.unlink()
+    invoke('write')
     receipt = stage / 'native-build.json'
     original = receipt.read_text()
     receipt.write_text(original.replace(subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip(), '0' * 40))

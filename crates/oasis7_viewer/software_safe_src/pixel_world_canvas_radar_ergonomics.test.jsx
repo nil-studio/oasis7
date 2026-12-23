@@ -204,7 +204,7 @@ describe("Round 11 Pixel World tactical canvas content, radar minimap, and zh er
     expect(minimap.textContent).not.toContain("agents=");
 
     const legendItems = document.querySelectorAll(".pixel-world-canvas__legend-item");
-    expect(legendItems).toHaveLength(6);
+    expect(legendItems).toHaveLength(7);
     expect(document.querySelector(".pixel-world-canvas__legend")).toHaveTextContent("地点微仓");
     expect(document.querySelector(".pixel-world-canvas__legend")).toHaveTextContent("行动体");
   });

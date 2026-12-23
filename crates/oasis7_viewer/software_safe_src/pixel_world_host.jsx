@@ -110,6 +110,26 @@ export function PixelWorldCanvasRenderer(props) {
   };
   const selectedEntityLabel = () => pixelWorldSelectedEntityLabel(visualState(), visualState().selection, core.isLocaleZh(props.locale()));
   const selectedSpatialTag = () => formatPixelWorldEntitySpatialTag(visualState(), visualState().selection, core.isLocaleZh(props.locale()));
+  const cyclableTargets = () => {
+    const vs = visualState();
+    return [
+      ...(vs.agents || []).map((a) => ({ kind: "agent", id: a.id })),
+      ...(vs.locations || []).map((l) => ({ kind: "location", id: l.id })),
+      ...(vs.moduleVisualEntities || []).map((m) => ({ kind: "module_visual", id: m.id })),
+    ].filter((item) => Boolean(item.id));
+  };
+  const activeCycleIndex = () => {
+    const sel = props.selection?.() || visualState().selection;
+    if (!sel?.kind || !sel?.id) return -1;
+    return cyclableTargets().findIndex((t) => t.kind === sel.kind && t.id === sel.id);
+  };
+  const cycleSelectionBy = (delta) => {
+    const list = cyclableTargets();
+    if (list.length < 2 || typeof props.onSelect !== "function") return;
+    const cur = activeCycleIndex();
+    const nextIdx = cur < 0 ? 0 : (cur + delta + list.length) % list.length;
+    props.onSelect(list[nextIdx]);
+  };
   const hoverReadout = () => {
     const hover = props.hoveredEntity?.();
     if (!hover || hover.kind === "hotspot") return null;
@@ -252,6 +272,16 @@ export function PixelWorldCanvasRenderer(props) {
             <span>{`${tr(props.locale(), "已选中", "Selected")}: ${selectedEntityLabel()}`}</span>
             <Show when={selectedSpatialTag()}>
               <span class="pixel-world-canvas__selection-spatial" data-testid="pixel-world-selection-spatial">{selectedSpatialTag()}</span>
+            </Show>
+            <Show when={!props.selectionStatus?.() && props.onSelect && cyclableTargets().length > 1}>
+              <span class="pixel-world-canvas__selection-cycle" data-testid="pixel-world-selection-cycle" role="group" aria-label={tr(props.locale(), "快速切换场上目标", "Cycle stage targets")}>
+                <button type="button" class="pixel-world-canvas__selection-step" data-testid="pixel-world-selection-prev" title={tr(props.locale(), "上一个目标", "Previous target")} aria-label={tr(props.locale(), "切换到上一个目标", "Previous stage target")} onClick={() => cycleSelectionBy(-1)}>‹</button>
+                <span class="pixel-world-canvas__selection-count" data-testid="pixel-world-selection-index">{activeCycleIndex() >= 0 ? `${activeCycleIndex() + 1}/${cyclableTargets().length}` : `1/${cyclableTargets().length}`}</span>
+                <button type="button" class="pixel-world-canvas__selection-step" data-testid="pixel-world-selection-next" title={tr(props.locale(), "下一个目标", "Next target")} aria-label={tr(props.locale(), "切换到下一个目标", "Next stage target")} onClick={() => cycleSelectionBy(1)}>›</button>
+              </span>
+            </Show>
+            <Show when={!props.selectionStatus?.() && props.onCenterSelection}>
+              <button type="button" class="pixel-world-canvas__selection-locate" data-testid="pixel-world-selection-center" title={tr(props.locale(), "将世界视角居中至当前选中目标", "Center camera on selected target")} onClick={() => props.onCenterSelection(visualState().selection)}>{tr(props.locale(), "⊕ 定位", "⊕ Center")}</button>
             </Show>
             <Show when={!props.selectionStatus?.() && props.onInspectSelection}>
               <button type="button" class="pixel-world-canvas__selection-action" data-testid="pixel-world-selection-open-command" onClick={() => props.onInspectSelection(visualState().selection)}>{tr(props.locale(), "指令 →", "Command →")}</button>
@@ -1007,6 +1037,9 @@ export function PixelWorldHost(props) {
           <PixelWorldFocusMinimapCard
             locale={locale}
             renderState={renderState}
+            cameraState={cameraState}
+            onPanToRatio={(rx, ry) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panToRatio(rx, ry); }}
+            onSelect={(selection) => adapter().simulateSelect(selection)}
             variant="immersive"
           />
         </Show>
@@ -1026,6 +1059,7 @@ export function PixelWorldHost(props) {
           onZoomOut={handleZoomOut}
           onResetCamera={handleResetCamera}
           onPanToRatio={(rx, ry) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panToRatio(rx, ry); }}
+          onCenterSelection={(selection) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().centerOnSelection(selection); }}
           renderInput={renderInput}
           renderState={renderState}
           selection={selectedEntity}

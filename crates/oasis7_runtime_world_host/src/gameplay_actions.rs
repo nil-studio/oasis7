@@ -3,6 +3,7 @@ use oasis7_agent_api::world_quote::{
     canonical_recipe_preset_batches, canonical_recipe_throughput_quantum_k,
     progression_mining_recipe_batch_preset_counts, progression_mining_recipe_throughput_quantum_k,
 };
+use oasis7_agent_api::{FactoryModuleSpec, MaterialStack};
 use oasis7_proto::viewer::{GameplayActionError, GameplayActionRequest};
 use oasis7_runtime::{
     Action as RuntimeAction, RecipeExecutionPlan, WorldState,
@@ -12,7 +13,6 @@ use oasis7_simulator::{
     AgentSpawnConfig, AsteroidFragmentInitConfig, ChunkCoord, GeoPos, OriginLocationConfig,
     ResourceKind, ResourceStock, WorldConfig, WorldInitConfig, WorldModel, build_world_model,
 };
-use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
 
 pub use oasis7_client_api::gameplay_actions::*;
 

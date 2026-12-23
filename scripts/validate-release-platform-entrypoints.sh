@@ -219,6 +219,25 @@ for name in oasis7_viewer_live oasis7_viewer_live.exe; do
   fi
 done
 
+server_mode="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["serverMode"])' "$BUNDLE_DIR/.oasis7-bundle-manifest.json")"
+case "$PLATFORM:$server_mode" in
+  linux-x64:managed) gateway="" ;;
+  windows-x64:combined) gateway=oasis7_service_gateway.exe ;;
+  *:combined) gateway=oasis7_service_gateway ;;
+  *) echo "error: invalid server mode for $PLATFORM: $server_mode" >&2; exit 1 ;;
+esac
+for name in oasis7_service_gateway oasis7_service_gateway.exe; do
+  path="$BUNDLE_DIR/bin/$name"
+  if [[ -L "$path" || ( "$gateway" != "$name" && -e "$path" ) ]]; then
+    echo "error: unexpected service gateway: $name" >&2
+    exit 1
+  fi
+  if [[ "$gateway" == "$name" ]]; then
+    require_path "$path" file
+    if [[ "$PLATFORM" != windows-x64 ]]; then require_path "$path" executable; fi
+  fi
+done
+
 case "$PLATFORM" in
   linux-x64)
     require_path "$BUNDLE_DIR/run-client.sh" executable
@@ -244,6 +263,7 @@ case "$PLATFORM" in
     if [[ "$PLATFORM" == "macos-arm64" ]]; then
       require_macos_arm64 "$BUNDLE_DIR/bin/oasis7_chain_runtime" "runtime"
       require_macos_arm64 "$BUNDLE_DIR/bin/oasis7_local_server" "local server"
+      require_macos_arm64 "$BUNDLE_DIR/bin/oasis7_service_gateway" "service gateway"
     fi
     ;;
   windows-x64)
