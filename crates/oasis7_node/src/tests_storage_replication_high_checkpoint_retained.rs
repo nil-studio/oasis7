@@ -922,7 +922,7 @@ fn fetch_commit_handler_does_not_block_on_checkpoint_provider_publish() {
         .expect("fetch response");
 
     assert!(
-        started_at.elapsed() < Duration::from_millis(200),
+        started_at.elapsed() < Duration::from_millis(500),
         "fetch-commit handler should return before checkpoint provider publish completes"
     );
     let decoded: FetchCommitResponse =

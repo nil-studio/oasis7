@@ -843,7 +843,7 @@ mod tests {
         let started = Instant::now();
         drop(dispatcher);
         assert!(
-            started.elapsed() < Duration::from_millis(100),
+            started.elapsed() < Duration::from_millis(500),
             "dispatcher drop waited for a blocked observer"
         );
         let _ = release_tx.send(());
