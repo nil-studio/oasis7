@@ -1,22 +1,35 @@
-import { createSignal } from "solid-js";
+import { Show, createSignal } from "solid-js";
 import { PreFlightIntentEchoCard } from "./preflight_intent_echo_card.jsx";
 import { StandingPolicyDilemmaSurface } from "./standing_policy_dilemma_surface.jsx";
 import { CanonicalAgentGoal } from "./canonical_agent_goal.jsx";
 import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
+import { HarvestUnpackHeader, OutcomeDispatchCard } from "./outcome_dispatch_surface.jsx";
+import {
+  resolveHarvestUnpackView,
+  resolveOutcomeDispatchView,
+  shouldRenderHarvestAboveSafety,
+} from "./outcome_dispatch_model.js";
 
 // Both controls use the authenticated owner read while retaining independent
 // signed commands. Ordinary chat never implicitly confirms an alternative.
 export function AgentChatOwnerControls(props) {
   const [posture, setPosture] = createSignal("balanced");
   const [candidateGuardrails, setCandidateGuardrails] = createSignal(null);
+  const gp = () => props.core?.state?.snapshot?.player_gameplay;
+  const harvestView = () => resolveHarvestUnpackView(gp(), props.locale);
+  const dispatchView = () => resolveOutcomeDispatchView(gp(), props.locale);
+  const harvestFirst = () => shouldRenderHarvestAboveSafety(harvestView());
   const handlePostureChange = (next) => {
     setPosture(next.posture);
     setCandidateGuardrails(next.guardrails || null);
     if (typeof props.onPostureChange === "function") props.onPostureChange(next);
   };
   return <>
+    <Show when={harvestFirst()}><HarvestUnpackHeader view={harvestView()} locale={props.locale} /></Show>
     <PreFlightIntentEchoCard core={props.core} locale={props.locale} draftText={props.draftText} liveWorldRevision={props.liveWorldRevision} posture={posture()} onPostureChange={handlePostureChange} />
     <StandingPolicyDilemmaSurface core={props.core} agentId={props.agentId} locale={props.locale} candidateGuardrails={candidateGuardrails()} />
+    <Show when={!harvestFirst()}><HarvestUnpackHeader view={harvestView()} locale={props.locale} /></Show>
+    <OutcomeDispatchCard view={dispatchView()} locale={props.locale} />
     <SafeAlternativePanel core={props.core} locale={props.locale} />
     <CanonicalAgentGoal state={props.core.state} agentId={props.agentId} locale={props.locale} />
   </>;
