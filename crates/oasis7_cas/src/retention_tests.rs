@@ -91,7 +91,7 @@ fn killed_process_releases_retention_lock_without_replacing_carrier() {
         .write(true)
         .open(&carrier)
         .unwrap();
-    assert!(probe.try_lock().is_err());
+    assert_cas_retention_err(&probe.try_lock(), "probe.try_lock()");
     child.0.kill().unwrap();
     child.0.wait().unwrap();
     // The original open handle now acquires the same carrier: no stale-PID
@@ -344,9 +344,9 @@ fn invalid_retention_carrier_is_preserved_and_blocks_mutation() {
     let hash = store.put_bytes(b"retain original").unwrap();
     let carrier = scratch.0.join(".retention.lock");
     fs::write(&carrier, b"unrecognized material").unwrap();
-    assert!(store.pin(&hash).is_err());
-    assert!(store.prune_orphan_blobs().is_err());
-    assert!(store.prune_unpinned(0).is_err());
+    assert_cas_retention_err(&store.pin(&hash), "store.pin(&hash)");
+    assert_cas_retention_err(&store.prune_orphan_blobs(), "store.prune_orphan_blobs()");
+    assert_cas_retention_err(&store.prune_unpinned(0), "store.prune_unpinned(0)");
     assert_eq!(fs::read(&carrier).unwrap(), b"unrecognized material");
     assert_eq!(store.get_verified(&hash).unwrap(), b"retain original");
 }
@@ -359,7 +359,7 @@ fn symlink_retention_carrier_does_not_lock_or_modify_its_target() {
     let target = scratch.0.join("outside-lock");
     fs::write(&target, []).unwrap();
     std::os::unix::fs::symlink(&target, scratch.0.join(".retention.lock")).unwrap();
-    assert!(store.prune_orphan_blobs().is_err());
+    assert_cas_retention_err(&store.prune_orphan_blobs(), "store.prune_orphan_blobs()");
     assert!(target.exists());
     let external = fs::OpenOptions::new()
         .read(true)
@@ -367,4 +367,20 @@ fn symlink_retention_carrier_does_not_lock_or_modify_its_target() {
         .open(&target)
         .unwrap();
     external.try_lock().unwrap();
+}
+
+fn assert_cas_retention_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

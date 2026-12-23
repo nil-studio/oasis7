@@ -109,7 +109,10 @@ fn prepared_closed_artifacts_are_durable_raw_cas_and_hash_fail_closed() {
         .write_all(b"wrong immutable artifact bytes")
         .unwrap();
     corrupt.sync_all().unwrap();
-    assert!(reopened.store.raw_object(&object.content_hash).is_err());
+    assert_endpoint_artifact_cas_err(
+        &reopened.store.raw_object(&object.content_hash),
+        "reopened.store.raw_object(&object.content_hash)",
+    );
 }
 
 #[test]
@@ -198,9 +201,9 @@ fn corrupt_existing_candidate_or_frozen_artifact_refuses_prepare_without_promoti
         let before_body = endpoint.store.body.clone();
         let before_checkpoint = endpoint.store.checkpoint_bytes().unwrap();
         let rejected = endpoint.prepare(candidate);
-        assert!(
-            rejected.is_err(),
-            "no signed Prepare receipt for corrupt_frozen={corrupt_frozen}"
+        assert_endpoint_artifact_cas_err(
+            &rejected,
+            format!("no signed Prepare receipt for corrupt_frozen={corrupt_frozen}"),
         );
         assert_eq!(
             endpoint.store.body, before_body,
@@ -231,12 +234,12 @@ fn independent_published_closure_never_uses_inline_material_or_other_fault_domai
         .to_hex()
         .to_string();
     let request = &candidate.candidate.record.request_digest;
-    assert!(
-        coordinator
+    assert_endpoint_artifact_cas_err(
+        &coordinator
             .endpoints_mut()
             .0
-            .verify_published_closure(request, &digest)
-            .is_err()
+            .verify_published_closure(request, &digest),
+        "coordinator .endpoints_mut() .0 .verify_published_closure(request, &d...",
     );
     coordinator.submit(candidate.clone()).unwrap();
     let (p, r) = coordinator.endpoints_mut();
@@ -244,7 +247,10 @@ fn independent_published_closure_never_uses_inline_material_or_other_fault_domai
     let replica = r.verify_published_closure(request, &digest).unwrap();
     assert_eq!(primary, replica);
     assert!(primary.logical_objects > 0);
-    assert!(p.verify_published_closure(request, &h(241)).is_err());
+    assert_endpoint_artifact_cas_err(
+        &p.verify_published_closure(request, &h(241)),
+        "p.verify_published_closure(request, &h(241))",
+    );
     let object = &candidate.material.objects[0];
     let root = fixture.pdir.join("formal-objects-v1");
     let selected = root.join(".representation-v1").join(&object.content_hash);
@@ -259,7 +265,10 @@ fn independent_published_closure_never_uses_inline_material_or_other_fault_domai
         p.query(request).unwrap(),
         FormalQueryOutcomeV1::Recorded(_)
     ));
-    assert!(p.verify_published_closure(request, &digest).is_err());
+    assert_endpoint_artifact_cas_err(
+        &p.verify_published_closure(request, &digest),
+        "p.verify_published_closure(request, &digest)",
+    );
     assert_eq!(
         r.verify_published_closure(request, &digest).unwrap(),
         replica
@@ -310,11 +319,11 @@ fn storage_mark_protects_frozen_and_history_and_rejects_missing_pending_entry() 
             .join(pending),
     )
     .unwrap();
-    assert!(
-        endpoint
+    assert_endpoint_artifact_cas_err(
+        &endpoint
             .store
-            .verify_storage_roots_durable(1, &endpoint.public_key)
-            .is_err()
+            .verify_storage_roots_durable(1, &endpoint.public_key),
+        "endpoint .store .verify_storage_roots_durable(1, &endpoint.public_key)",
     );
 }
 
@@ -493,4 +502,20 @@ fn published_closure_real_sparse_tree_pages_preserve_exact_receipt() {
         receipts[0], receipts[1],
         "fresh independent jobs preserve traversal order and exact inventory receipt"
     );
+}
+
+fn assert_endpoint_artifact_cas_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

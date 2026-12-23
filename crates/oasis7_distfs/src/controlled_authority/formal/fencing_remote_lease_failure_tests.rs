@@ -205,16 +205,19 @@ fn exercise(fault: Fault) {
     assert!(guard.evidence().is_ok());
     if matches!(fault, Fault::LostFinish) {
         guard.begin(intent.clone()).unwrap();
-        assert!(guard.finish().is_err());
+        assert_remote_lease_failure_err(&guard.finish(), "guard.finish()");
     } else {
-        assert!(guard.begin(intent.clone()).is_err());
+        assert_remote_lease_failure_err(
+            &guard.begin(intent.clone()),
+            "guard.begin(intent.clone())",
+        );
     }
-    assert!(
-        guard.evidence().is_err(),
-        "old signed evidence must not survive a failed lease"
+    assert_remote_lease_failure_err(
+        &guard.evidence(),
+        "old signed evidence must not survive a failed lease",
     );
-    assert!(guard.begin(intent.clone()).is_err());
-    assert!(guard.finish().is_err());
+    assert_remote_lease_failure_err(&guard.begin(intent.clone()), "guard.begin(intent.clone())");
+    assert_remote_lease_failure_err(&guard.finish(), "guard.finish()");
     let signing = ProtectedEndpointSigningRequestV1 {
         schema_version: 1,
         instance_digest: instance.digest().unwrap(),
@@ -223,7 +226,10 @@ fn exercise(fault: Fault) {
         purpose: ProtectedEndpointSignaturePurposeV1::RpcResponse,
         preimage: bytes("oasis7.formal.endpoint.rpc.response.v1", &"8".repeat(64)).unwrap(),
     };
-    assert!(guard.sign_endpoint(signing).is_err());
+    assert_remote_lease_failure_err(
+        &guard.sign_endpoint(signing),
+        "guard.sign_endpoint(signing)",
+    );
     // Only a new authenticated connection may recover the actual committed or
     // pending state. No old request is replayed and no state is reset to initial.
     let mut recovered = provider.acquire(&instance, &initial).unwrap();
@@ -590,4 +596,20 @@ fn decoded_oracle_reply_preserves_original_wire_error_and_precedes_hinted_alloca
         assert_eq!(wide.used(), 0);
     }
     assert!(!work.is_child_active());
+}
+
+fn assert_remote_lease_failure_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

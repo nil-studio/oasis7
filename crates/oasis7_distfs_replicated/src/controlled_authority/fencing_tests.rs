@@ -116,7 +116,10 @@ fn provider_retains_intent_progress_and_unique_instance_but_never_claims_formal_
     drop(guard);
     let mut copied = binding;
     copied.instance_id = "f".repeat(64);
-    assert!(provider.acquire(&copied, &initial).is_err());
+    assert_controlled_fencing_err(
+        &provider.acquire(&copied, &initial),
+        "provider.acquire(&copied, &initial)",
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -161,25 +164,34 @@ fn protected_signature_rejects_changed_purpose_floor_nonce_resource_and_key() {
     assert!(verify_protected_endpoint_signature(&signature, &request, &binding, &policy).is_ok());
     let mut changed = request.clone();
     changed.challenge = "a".repeat(64);
-    assert!(verify_protected_endpoint_signature(&signature, &changed, &binding, &policy).is_err());
+    assert_controlled_fencing_err(
+        &verify_protected_endpoint_signature(&signature, &changed, &binding, &policy),
+        "verify_protected_endpoint_signature(&signature, &changed, &binding, &...",
+    );
     changed = request.clone();
     changed.checkpoint.revision += 1;
-    assert!(verify_protected_endpoint_signature(&signature, &changed, &binding, &policy).is_err());
+    assert_controlled_fencing_err(
+        &verify_protected_endpoint_signature(&signature, &changed, &binding, &policy),
+        "verify_protected_endpoint_signature(&signature, &changed, &binding, &...",
+    );
     changed = request.clone();
     changed.purpose = ProtectedEndpointSignaturePurposeV1::FinalReceipt;
-    assert!(verify_protected_endpoint_signature(&signature, &changed, &binding, &policy).is_err());
+    assert_controlled_fencing_err(
+        &verify_protected_endpoint_signature(&signature, &changed, &binding, &policy),
+        "verify_protected_endpoint_signature(&signature, &changed, &binding, &...",
+    );
     let mut changed_policy = policy.clone();
     changed_policy.authorized_resource_bindings = vec!["other".into()];
-    assert!(
-        verify_protected_endpoint_signature(&signature, &request, &binding, &changed_policy)
-            .is_err()
+    assert_controlled_fencing_err(
+        &verify_protected_endpoint_signature(&signature, &request, &binding, &changed_policy),
+        "verify_protected_endpoint_signature(&signature, &request, &binding, &...",
     );
     changed_policy = policy;
     changed_policy.provider_public_key =
         hex::encode(SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes());
-    assert!(
-        verify_protected_endpoint_signature(&signature, &request, &binding, &changed_policy)
-            .is_err()
+    assert_controlled_fencing_err(
+        &verify_protected_endpoint_signature(&signature, &request, &binding, &changed_policy),
+        "verify_protected_endpoint_signature(&signature, &request, &binding, &...",
     );
     std::fs::remove_dir_all(path).unwrap();
 }
@@ -267,4 +279,20 @@ fn invalid_provider_ledger_releases_lock_while_inherited_fork_descriptor_is_aliv
     drop(provider);
     std::fs::remove_dir_all(root).unwrap();
     result.unwrap();
+}
+
+fn assert_controlled_fencing_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
