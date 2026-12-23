@@ -220,21 +220,46 @@ class CompileContexts(unittest.TestCase):
 
     def test_viewer_warms_exact_software_safe_wasm_release_tuple(self):
         finalize = (ROOT / 'crates/oasis7_viewer/scripts/finalize-software-safe-build.mjs').read_text(encoding='utf-8')
+        ci_tests = (ROOT / 'scripts/ci-tests.sh').read_text(encoding='utf-8')
         variants = cache.build_variants(ROOT, 'viewer')
-        self.assertEqual(len(variants), 1)
-        name, command, env = variants[0]
-        self.assertEqual(name, 'viewer-wasm-release')
-        self.assertEqual(env, {})
-        self.assertEqual(command, [
-            'cargo', 'build', '--locked',
-            '--config', 'profile.release.lto="off"',
-            '--config', 'profile.release.package.oasis7_browser_game_client.opt-level="s"',
-            '--config', 'profile.release.package.pixel_world_bridge.opt-level="s"',
-            '-p', 'oasis7_browser_game_client',
-            '-p', 'pixel_world_bridge',
-            '--target', 'wasm32-unknown-unknown',
-            '--release',
-        ])
+        wasm_expected = (
+            'viewer-wasm-release',
+            [
+                'cargo', 'build', '--locked',
+                '--config', 'profile.release.lto="off"',
+                '--config', 'profile.release.package.oasis7_browser_game_client.opt-level="s"',
+                '--config', 'profile.release.package.pixel_world_bridge.opt-level="s"',
+                '-p', 'oasis7_browser_game_client',
+                '-p', 'pixel_world_bridge',
+                '--target', 'wasm32-unknown-unknown',
+                '--release',
+            ],
+            {},
+        )
+        allowed_optional = {
+            'viewer-orthogonal-client-examples': [
+                'cargo', 'build', '--locked',
+                '-p', 'oasis7_browser_game_client',
+                '--example', 'orthogonal_browser_fixture',
+                '--example', 'orthogonal_session_fixture',
+            ],
+            'viewer-orthogonal-world-example': [
+                'cargo', 'build', '--locked',
+                '-p', 'oasis7_world_service',
+                '--no-default-features',
+                '--example', 'orthogonal_browser_blob_fixture',
+            ],
+        }
+        self.assertGreaterEqual(len(variants), 1)
+        self.assertEqual(variants[0], wasm_expected)
+        seen_names = {variants[0][0]}
+        for name, command, env in variants[1:]:
+            self.assertNotIn(name, seen_names)
+            seen_names.add(name)
+            self.assertIn(name, allowed_optional, f'unexpected viewer warm tuple: {name}')
+            self.assertEqual(command, allowed_optional[name])
+            self.assertEqual(env, {})
+            self.assertIn(' '.join(command), ci_tests)
         for token in (
             'profile.release.lto="off"',
             'profile.release.package.oasis7_browser_game_client.opt-level="s"',
