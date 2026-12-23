@@ -142,7 +142,8 @@ export function WorldDiagnosticsSection(props) {
     const map = { registered: "已注册", ready: "已就绪", pending: "注册中", unverified: "待核验", missing: "未登录" };
     return `认证状态：${map[raw] || raw}`;
   };
-  const mainTokenCode = () => authSurface().capabilities.main_token_transfer.code || "unavailable";
+  const mainTokenCap = () => authSurface().capabilities.main_token_transfer || {};
+  const mainTokenCode = () => (mainTokenCap().enabled ? "enabled" : mainTokenCap().code || "unavailable");
   const feedbackStageLabel = (stage) => {
     const raw = stage || "idle";
     return isZh() ? FEEDBACK_STAGE_ZH[raw] || raw : raw;
@@ -283,7 +284,7 @@ export function WorldDiagnosticsSection(props) {
               ? `对话通道：${authSurface().capabilities.agent_chat.enabled ? "已启用" : CAPABILITY_CODE_ZH[authSurface().capabilities.agent_chat.code] || authSurface().capabilities.agent_chat.code || "受限"}`
               : `chat=${authSurface().capabilities.agent_chat.enabled ? "enabled" : authSurface().capabilities.agent_chat.code}`}
           </Badge>
-          <Badge class="badge badge--warn">
+          <Badge class={mainTokenCap().enabled ? "badge badge--good" : "badge badge--warn"}>
             {isZh()
               ? `主代币转账：${CAPABILITY_CODE_ZH[mainTokenCode()] || mainTokenCode()}`
               : `mainToken=${mainTokenCode()}`}
