@@ -30,7 +30,7 @@ use oasis7_distfs::controlled_authority::{
 };
 use oasis7_node::NodeRuntime;
 use oasis7_runtime::World;
-use oasis7_runtime_host::gameplay_service as gameplay;
+use oasis7_runtime_world_host::gameplay_service as gameplay;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::VecDeque,

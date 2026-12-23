@@ -5,7 +5,7 @@ use oasis7_chain_runtime::{
     GatewayError, LocalServerError, LocalWorker, StageS1Local, run_stage_s1_local,
     stage_s1_local_identity,
 };
-use oasis7_runtime_host::bootstrap::FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID as AGENT;
+use oasis7_runtime_world_host::bootstrap::FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID as AGENT;
 use oasis7_world_service::orthogonal_blob_data_http::NativeTlsProfile;
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
 use serde_json::json;

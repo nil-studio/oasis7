@@ -127,7 +127,7 @@ fn run(dir: &Path, mode: ChildMode, _tls: bool) {
         world
     } else {
         Box::new(
-            oasis7_runtime_host::world::from_snapshot(
+            oasis7_runtime_world_host::world::from_snapshot(
                 serde_cbor::from_reader(fs::File::open(snapshot).unwrap()).unwrap(),
                 serde_cbor::from_reader(fs::File::open(journal).unwrap()).unwrap(),
             )

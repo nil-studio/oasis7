@@ -177,7 +177,7 @@ impl Fixture {
                 },
             );
         }
-        let mut world = oasis7_runtime_host::world::new_with_state(state);
+        let mut world = oasis7_runtime_world_host::world::new_with_state(state);
         if scheduler {
             use oasis7_runtime::SchedulerPolicyV1;
             world = world

@@ -24,7 +24,7 @@ use oasis7_runtime::{
         sequencer::LocalFlockSequencer,
     },
 };
-use oasis7_runtime_host::gameplay_actions::{
+use oasis7_runtime_world_host::gameplay_actions::{
     ACTION_BUILD_ASSEMBLER_MK1, ACTION_BUILD_SMELTER_MK1,
     build_runtime_action_from_gameplay_request,
 };

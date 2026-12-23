@@ -14,7 +14,7 @@ use oasis7_proto::{
     viewer::GameplayActionRequest,
 };
 use oasis7_runtime::{Action, ChainResourceDerivationContext, DomainEvent, WorldEventBody};
-use oasis7_runtime_host::bootstrap::{
+use oasis7_runtime_world_host::bootstrap::{
     FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID as BUILDER, bootstrap_formal_release_runtime_world,
 };
 use oasis7_wasm_abi::CanonicalCborWorkV1;
@@ -267,7 +267,7 @@ fn run_child(dir: &Path, mode: &str) {
         world
     } else {
         Box::new(
-            oasis7_runtime_host::world::from_snapshot(
+            oasis7_runtime_world_host::world::from_snapshot(
                 serde_cbor::from_reader(fs::File::open(snapshot).unwrap()).unwrap(),
                 serde_cbor::from_reader(fs::File::open(journal).unwrap()).unwrap(),
             )

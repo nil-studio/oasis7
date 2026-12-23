@@ -2,7 +2,7 @@ use std::path::Path;
 
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_geometry::space_distance_cm;
-use oasis7_runtime_host::simulator_archive::kernel_host::{WorldKernel, initialize_kernel};
+use oasis7_runtime_world_host::simulator_archive::kernel_host::{WorldKernel, initialize_kernel};
 use oasis7_simulator::{
     Action, PersistError, ResourceOwner, WorldConfig, WorldInitConfig, WorldInitError,
     WorldInitReport, WorldScenario,

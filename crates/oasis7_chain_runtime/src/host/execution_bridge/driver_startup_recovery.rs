@@ -5,8 +5,8 @@ use oasis7_runtime::{
     BlobStore, ChainResourceDerivationContext, Journal as RuntimeJournal,
     Snapshot as RuntimeSnapshot, blake3_hex,
 };
-use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
-use oasis7_runtime_host::simulator_archive::persist::{
+use oasis7_runtime_world_host::simulator_archive::kernel_host::WorldKernel;
+use oasis7_runtime_world_host::simulator_archive::persist::{
     WorldJournal as SimulatorJournal, WorldSnapshot as SimulatorSnapshot,
 };
 

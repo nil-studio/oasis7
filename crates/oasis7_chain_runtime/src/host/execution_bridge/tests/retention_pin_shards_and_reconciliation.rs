@@ -286,7 +286,7 @@ fn retention_reconciliation_is_marker_driven_across_restart() {
         records_dir.clone(),
         storage_root.clone(),
         state.clone(),
-        oasis7_runtime_host::world::new(),
+        oasis7_runtime_world_host::world::new(),
         Box::new(FixedSandbox::succeed(ModuleOutput {
             new_state: None,
             effects: Vec::new(),
@@ -312,7 +312,7 @@ fn retention_reconciliation_is_marker_driven_across_restart() {
         records_dir,
         storage_root,
         state,
-        oasis7_runtime_host::world::new(),
+        oasis7_runtime_world_host::world::new(),
         Box::new(FixedSandbox::succeed(ModuleOutput {
             new_state: None,
             effects: Vec::new(),

@@ -1,8 +1,8 @@
 //! Strict read-only closure checks. Missing material never invokes a default
 //! world, startup recovery or repair. Old evidence remains old evidence.
 use super::io;
-use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel as NativeHostKernel;
-use oasis7_runtime_host::simulator_archive::persist::{
+use oasis7_runtime_world_host::simulator_archive::kernel_host::WorldKernel as NativeHostKernel;
+use oasis7_runtime_world_host::simulator_archive::persist::{
     WorldJournal as NativeHostJournal, WorldSnapshot as NativeHostSnapshot,
 };
 use serde::{Deserialize, Serialize};

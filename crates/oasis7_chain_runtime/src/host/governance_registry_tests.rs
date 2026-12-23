@@ -140,7 +140,7 @@ const _: () = {
 #[test]
 fn world_registry_overrides_node_controller_binding() {
     let temp_dir = temp_dir("registry-override");
-    let mut world = oasis7_runtime_host::world::new();
+    let mut world = oasis7_runtime_world_host::world::new();
     world
         .set_governance_main_token_controller_registry(GovernanceMainTokenControllerRegistry {
             genesis_controller_account_id: "msig.genesis.v1".to_string(),
@@ -213,7 +213,7 @@ fn world_registry_overrides_node_controller_binding() {
 #[test]
 fn world_finality_registry_overrides_node_pos_config() {
     let temp_dir = temp_dir("finality-override");
-    let mut world = oasis7_runtime_host::world::new();
+    let mut world = oasis7_runtime_world_host::world::new();
     world
         .set_governance_finality_signer_registry(GovernanceFinalitySignerRegistry {
             slot_id: "governance.finality.v1".to_string(),
@@ -511,7 +511,7 @@ fn network_tier_genesis_bootstrap_initializes_full_governance_world_for_empty_ob
     )
     .expect("bootstrap governance world");
 
-    let world = oasis7_runtime_host::world::load_from_dir(execution_world_dir.as_path())
+    let world = oasis7_runtime_world_host::world::load_from_dir(execution_world_dir.as_path())
         .expect("load world");
     let finality_registry = world
         .resolve_governance_effective_finality_signer_registry()

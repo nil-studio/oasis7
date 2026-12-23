@@ -3,7 +3,7 @@
 use ed25519_dalek::VerifyingKey;
 use oasis7_client_api::world_service::WorldIdentity;
 use oasis7_runtime::{Action, ChainResourceDerivationContext, World};
-use oasis7_runtime_host::bootstrap::{
+use oasis7_runtime_world_host::bootstrap::{
     FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID as BUILDER, bootstrap_formal_release_runtime_world,
 };
 
@@ -92,7 +92,7 @@ pub(super) fn prepare(
             .map_err(|e| format!("local manifest: {e:?}"))?,
         DOMAIN,
     );
-    let restored = oasis7_runtime_host::world::from_snapshot_with_release_security_policy(
+    let restored = oasis7_runtime_world_host::world::from_snapshot_with_release_security_policy(
         snapshot,
         world.journal().clone(),
         world.release_security_policy().clone(),
