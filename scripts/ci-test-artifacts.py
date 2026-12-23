@@ -2777,6 +2777,10 @@ def split_ordinary_candidate_variants(variants, candidate_shard, *, layout=None)
     rt_pkg = _ordinary_candidate_runtime_package()
     if layout is None:
         layout = _ordinary_workspace_prewarm_layout()
+    runtime_heavy = any(
+        v == 'required' and rt_pkg in _variant_packages(a)
+        for v, a, _ in variants
+    )
     selected = []
     for variant, args, features in variants:
         if variant == 'required':
@@ -2847,8 +2851,11 @@ def split_ordinary_candidate_variants(variants, candidate_shard, *, layout=None)
                 or any(a.startswith('--test=') for a in args)
             )
             rebalanced_to_runtime = (
-                variant == 'default-production-viewer'
-                or variant.startswith('required-isolated-')
+                not runtime_heavy
+                and (
+                    variant == 'default-production-viewer'
+                    or variant.startswith('required-isolated-')
+                )
             )
             owner_shard = 'runtime' if (owns_rt_target or rebalanced_to_runtime) else 'workspace'
             if candidate_shard == owner_shard:

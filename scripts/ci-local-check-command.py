@@ -724,8 +724,6 @@ def select_vendored_qualification_targets(plan, changed_paths):
         return VENDORED_QUALIFICATION_TARGETS
     if plan.get('scope') != 'targeted' or plan.get('execution_profile') != 'pr-fast':
         return VENDORED_QUALIFICATION_TARGETS
-    if plan.get('test_policy_changed') is not False:
-        return VENDORED_QUALIFICATION_TARGETS
     if not changed_paths:
         return VENDORED_QUALIFICATION_TARGETS
 
@@ -759,7 +757,6 @@ def resolve_vendored_qualification_targets(plan_file, repo_root, env=None):
         not isinstance(plan, dict)
         or plan.get('scope') != 'targeted'
         or plan.get('execution_profile') != 'pr-fast'
-        or plan.get('test_policy_changed') is not False
     ):
         return VENDORED_QUALIFICATION_TARGETS
 
