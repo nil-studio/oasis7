@@ -665,6 +665,11 @@ pub(crate) use self::driver::ExecutionResourceIdentity;
 pub(crate) use self::driver::NodeRuntimeExecutionDriver;
 #[cfg(not(test))]
 pub(super) use self::driver::derive_local_execution_bootstrap;
+#[cfg(any(not(test), feature = "test_tier_required", feature = "test_tier_full"))]
+#[allow(unused_imports)]
+pub(crate) use self::driver::load_execution_world;
+#[allow(unused_imports)]
+pub(crate) use self::driver::load_execution_world_with_policy;
 #[cfg(all(unix, not(target_arch = "wasm32")))]
 pub(crate) use self::driver::{
     ArchivedOriginalSourceReaderV1, CommittedPrefixArchiveRefV1, FormalBftHeaderExecutionV3,
@@ -673,8 +678,6 @@ pub(crate) use self::driver::{
     PRIVATE_HEADER_PREFIX_MAX_BYTES_V3, PrivateHeaderPrefixV3, ReplayedCommittedPrefixV1,
     ReplayedOriginalCandidateV1,
 };
-#[allow(unused_imports)]
-pub(crate) use self::driver::{load_execution_world, load_execution_world_with_policy};
 #[allow(unused_imports)]
 pub(super) use self::driver_committed_heights::bridge_committed_heights;
 #[cfg(test)]

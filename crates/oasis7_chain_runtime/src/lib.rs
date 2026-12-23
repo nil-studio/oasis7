@@ -8,9 +8,9 @@
 pub mod execution_config;
 
 #[cfg(not(target_arch = "wasm32"))]
-mod local_server_error;
-#[cfg(not(target_arch = "wasm32"))]
 pub use local_server_error::LocalServerError;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use oasis7_chain_node_ops::local_server_error;
 
 #[cfg(target_os = "linux")]
 pub use stage_s1_intent_classification::factory_runtime::local_runtime::{
@@ -32,8 +32,7 @@ mod balances_api;
 #[path = "host/cli.rs"]
 mod cli;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/cognition_authority_diagnostic.rs"]
-mod cognition_authority_diagnostic;
+pub(crate) use oasis7_chain_node_ops::cognition_authority_diagnostic;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/controlled_bootstrap_cli.rs"]
 mod controlled_bootstrap_cli;
@@ -72,8 +71,7 @@ mod execution_bridge;
 #[path = "host/execution_bridge_real_tests.rs"]
 mod execution_bridge_real_tests;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/execution_role.rs"]
-mod execution_role;
+pub(crate) use oasis7_chain_node_ops::execution_role;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/explorer_p0_api.rs"]
 mod explorer_p0_api;
@@ -96,8 +94,7 @@ mod formal_bft_prefix_cli;
 #[path = "host/formal_bft_prefix_http.rs"]
 mod formal_bft_prefix_http;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
-#[path = "host/formal_bft_prefix_transport.rs"]
-mod formal_bft_prefix_transport;
+pub(crate) use oasis7_chain_node_ops::formal_bft_prefix_transport;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
 #[path = "host/formal_bft_read_cli.rs"]
 mod formal_bft_read_cli;
@@ -108,14 +105,11 @@ mod formal_bft_read_http;
 #[path = "host/formal_durable_set_cli.rs"]
 mod formal_durable_set_cli;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/formal_effect_delivery_store.rs"]
-mod formal_effect_delivery_store;
+pub(crate) use oasis7_chain_node_ops::formal_effect_delivery_store;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/formal_effect_outbox.rs"]
-mod formal_effect_outbox;
+pub(crate) use oasis7_chain_node_ops::formal_effect_outbox;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/formal_effect_transport.rs"]
-mod formal_effect_transport;
+pub(crate) use oasis7_chain_node_ops::formal_effect_transport;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/formal_live_config.rs"]
 mod formal_live_config;
@@ -129,11 +123,9 @@ mod formal_live_effect_delivery;
 #[path = "host/formal_live_history.rs"]
 mod formal_live_history;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
-#[path = "host/formal_live_original_pending_producer.rs"]
-mod formal_live_original_pending_producer;
+pub(crate) use oasis7_chain_node_ops::formal_live_original_pending_producer;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
-#[path = "host/formal_live_reconcile.rs"]
-mod formal_live_reconcile;
+pub(crate) use oasis7_chain_node_ops::formal_live_reconcile;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", unix))]
 #[path = "host/formal_live_recovery_original_adapter.rs"]
 mod formal_live_recovery_original_adapter;
@@ -155,8 +147,7 @@ mod formal_live_status_observation;
     test,
     any(unix, feature = "test_tier_full")
 ))]
-#[path = "host/formal_live_survivor_participant_policy.rs"]
-mod formal_live_survivor_participant_policy;
+pub(crate) use oasis7_chain_node_ops::formal_live_survivor_participant_policy;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/gameplay_submit_api.rs"]
 mod gameplay_submit_api;
@@ -166,8 +157,7 @@ mod governance_registry;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 mod host;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/identity_provision.rs"]
-mod identity_provision;
+pub(crate) use oasis7_chain_node_ops::identity_provision;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/identity_receipt.rs"]
 mod identity_receipt;
@@ -199,8 +189,7 @@ mod native_environment_capture;
 #[path = "host/oasis7_chain_runtime_network_tier_tests.rs"]
 mod network_tier_tests;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/node_keypair_config.rs"]
-mod node_keypair_config;
+pub(crate) use oasis7_chain_node_ops::node_keypair_config;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/node_lifecycle.rs"]
 mod node_lifecycle;
@@ -208,8 +197,7 @@ mod node_lifecycle;
 #[path = "host/node_operations.rs"]
 mod node_operations;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/node_points_observation.rs"]
-mod node_points_observation;
+pub(crate) use oasis7_chain_node_ops::node_points_observation;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p", test))]
 #[path = "host/node_points_runtime_closure.rs"]
 mod node_points_runtime_closure;
@@ -274,8 +262,7 @@ mod receiver_upgrade_process_tests;
 #[path = "host/replication_network.rs"]
 mod replication_network;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/reward_runtime_settlement.rs"]
-mod reward_runtime_settlement;
+pub(crate) use oasis7_chain_node_ops::reward_runtime_settlement;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/reward_runtime_worker.rs"]
 mod reward_runtime_worker;
@@ -292,8 +279,7 @@ mod runtime_status_util;
 #[path = "host/runtime_submission.rs"]
 mod runtime_submission;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/signer_derivation.rs"]
-mod signer_derivation;
+pub(crate) use oasis7_chain_node_ops::signer_derivation;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/startup_execution.rs"]
 mod startup_execution;
@@ -331,8 +317,7 @@ mod tests;
 #[path = "host/traffic_profile.rs"]
 mod traffic_profile;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/traffic_status.rs"]
-mod traffic_status;
+pub(crate) use oasis7_chain_node_ops::traffic_status;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 #[path = "host/transfer_submit_api.rs"]
 mod transfer_submit_api;
@@ -346,32 +331,31 @@ mod world_initialization;
 #[path = "host/world_service_api.rs"]
 mod world_service_api;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
-#[path = "host/world_writer_lock.rs"]
-mod world_writer_lock;
-#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 pub(crate) use host::*;
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 pub use host::{RuntimeConfig, RuntimePaths, run, run_cli};
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 pub use local_server::run_local_server;
+#[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
+pub(crate) use oasis7_chain_node_ops::world_writer_lock;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub mod bft_read4_successor_cut_adapter;
+pub use oasis7_chain_node_ops::bft_read4_successor_cut_adapter;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod bft_successor_rotation_adapter;
+pub use oasis7_chain_node_ops::bft_successor_rotation_adapter;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod incremental_cognition_history_store;
+pub use oasis7_chain_node_ops::incremental_cognition_history_store;
 
 #[cfg(unix)]
-pub mod issuer_evidence_server;
+pub use oasis7_chain_node_ops::issuer_evidence_server;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub mod stage_s1_snapshot_source;
+pub use oasis7_chain_node_ops::stage_s1_snapshot_source;
 
 #[cfg(not(target_arch = "wasm32"))]
 // dark: #8601 connects the current-session authenticator to the sole writer.
 #[allow(dead_code)]
-mod stage_s1_intent_verification;
+pub(crate) use oasis7_chain_node_ops::stage_s1_intent_verification;
 
 #[cfg(not(target_arch = "wasm32"))]
 // dark: #8601 connects private pre-CAS classification to Runtime batch admission.

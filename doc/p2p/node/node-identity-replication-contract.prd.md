@@ -15,7 +15,7 @@ Trace ID: O7-REQ-b39ac7bb-609b-4784-9a94-7ef48ad4280e
 
 进程异常退出遗留的锁标记不能永久阻塞合法重试，重试也不能仅凭等待超时夺取存活持有者的锁。写入中断不得把半份密钥发布为有效配置；恢复必须区分未发布临时材料、已发布但未完成绑定、完整身份以及损坏／冲突。完整材料重用原身份，损坏或归属不明保持明确失败，不以重新生成身份代替恢复。私钥、seed 和临时密钥不得出现在诊断或验证产物中。
 
-系统设计依据：[原子初始化与恢复](node-identity-replication-contract.design.md#des-nir-bootstrap)。该 crash-safe 目标当前未实现完整闭环：基线 `b42a9e3fb8c8cd60679936c5f46c2fde6f62cf1e` 的 [ConfigFileLock 与写入 helper](../../../crates/oasis7_chain_runtime/src/host/node_keypair_config.rs) 使用 create-new 锁文件和直接配置写入；异常退出不经过 Drop，残留锁与部分写入不能由正常并发测试证明可恢复。此条为本机初始化专业要求，产品 AC 不适用；它不新增世界恢复、生产 custody 或 validator admission 承诺。
+系统设计依据：[原子初始化与恢复](node-identity-replication-contract.design.md#des-nir-bootstrap)。该 crash-safe 目标当前未实现完整闭环：基线 `b42a9e3fb8c8cd60679936c5f46c2fde6f62cf1e` 的 [ConfigFileLock 与写入 helper](../../../crates/oasis7_chain_node_ops/src/host/node_keypair_config.rs) 使用 create-new 锁文件和直接配置写入；异常退出不经过 Drop，残留锁与部分写入不能由正常并发测试证明可恢复。此条为本机初始化专业要求，产品 AC 不适用；它不新增世界恢复、生产 custody 或 validator admission 承诺。
 
 验收要求在临时写入、原子发布、绑定和目录同步各边界中断／重启，并覆盖并发及持锁进程 SIGKILL：有效重试保持原公钥／PeerId 或在尚未发布时完成唯一发布；失败没有新绑定或隐式身份替换。现有权限、symlink 和正常并发测试只证明各自子范围。
 

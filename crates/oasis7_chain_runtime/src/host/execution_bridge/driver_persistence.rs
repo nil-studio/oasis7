@@ -37,6 +37,7 @@ pub(crate) fn persist_execution_bridge_state(
     super::write_bytes_atomic(path, bytes.as_slice())
 }
 
+#[cfg(any(not(test), feature = "test_tier_required", feature = "test_tier_full"))]
 pub(crate) fn load_execution_world(world_dir: &Path) -> Result<RuntimeWorld, String> {
     load_execution_world_with_policy(world_dir, ReleaseSecurityPolicy::production_hardened())
 }
