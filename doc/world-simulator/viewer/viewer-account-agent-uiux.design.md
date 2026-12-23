@@ -56,9 +56,9 @@
 | [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | run consent + ready + model ready；实际 Agent/任务、预算和 phase 明确；停止不撤销已受理世界动作 | [R-BYOK-05][r53] |
 | [REQ-BYOK-002][r12]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | 删除本站 Key 不撤销供应商 Key、不保证已发请求退款；删除失败不能报成功 | [R-BYOK-06][r54] |
 | [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | 删除本站 Key 不撤销供应商 Key、不保证已发请求退款；删除失败不能报成功 | [R-BYOK-06][r54] |
-| [REQ-BYOK-001][r10]；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [R-BYOK-07][r25] |
-| [REQ-BYOK-003][r11]；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [R-BYOK-07][r25] |
-| [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [R-BYOK-07][r25] |
+| [REQ-BYOK-001][r10]；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | 旧管理入口已移除；仅明确停用证明允许通过，旧实例、未知状态或异常均阻止执行和重发 | [R-BYOK-07][r25] |
+| [REQ-BYOK-003][r11]；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | 旧管理入口已移除；仅明确停用证明允许通过，旧实例、未知状态或异常均阻止执行和重发 | [R-BYOK-07][r25] |
+| [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | 旧管理入口已移除；仅明确停用证明允许通过，旧实例、未知状态或异常均阻止执行和重发 | [R-BYOK-07][r25] |
 | [REQ-PROMPT-001][r35]；Trace refs: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36 | 选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现 | [R-CMD-01][r55] |
 | [REQ-AGENT-STAGE-005][r19]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | 选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现 | [R-CMD-01][r55] |
 | [REQ-PROMPT-002][r16]；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | 当前选中可控 Agent + 首聊门禁；draft/send/pending/result 分离 | [R-CMD-02][r56] |
@@ -316,7 +316,7 @@ World / Targets / Command 是三个主Dock；Search在Targets内，Diagnostics/M
 此项仅保留 PR #5277 的固定源、图稿和历史覆盖关系。当前页面已移除旧连接选择、刷新、停止和忘记，浏览器本机 BYOK 沿 R-BYOK-03～06 操作。未取得明确停用证明时，[执行检查](../../../crates/oasis7_viewer/software_safe_src/browser_legacy_run_guard.js)阻断执行与重发，页面保留原件核对，不展示旧管理入口。现行验证见[网页主流程与部署负例](../../testing/manual/self-supplied-model-connection.manual.md#byok-01)。
 
 - 固定来源：[model_connection_panel.jsx:59–237](https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/model_connection_panel.jsx#L59-L237)。
-- 适用条件：legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力。
+- 适用条件：旧管理入口已移除；仅明确停用证明允许通过，旧实例、未知状态或异常均阻止执行和重发。
 
 - [具体frame](assets/ui-ux/full-function/account-agent/05-byok-model.svg#legacy)；精确区域 `legacy`。
 - byok-legacy：字段 legacy connection selector；动作 select；refresh；stop；forget；状态规范 no create；no probe；no start；no renew。
@@ -569,9 +569,9 @@ loading、empty、unavailable、permission denied、pending、unknown与明确�
 | [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | [R-BYOK-05][r53] | run consent + ready + model ready；实际 Agent/任务、预算和 phase 明确；停止不撤销已受理世界动作 | [browser_byok_surface.test.jsx][r14] |
 | [REQ-BYOK-002][r12]；Trace refs: O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca | [R-BYOK-06][r54] | 删除本站 Key 不撤销供应商 Key、不保证已发请求退款；删除失败不能报成功 | [browser_model_connection_panel.test.jsx][r8] |
 | [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | [R-BYOK-06][r54] | 删除本站 Key 不撤销供应商 Key、不保证已发请求退款；删除失败不能报成功 | [browser_model_connection_panel.test.jsx][r8] |
-| [REQ-BYOK-001][r10]；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | [R-BYOK-07][r25] | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [model_connection_panel.test.jsx][r31] |
-| [REQ-BYOK-003][r11]；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | [R-BYOK-07][r25] | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [model_connection_panel.test.jsx][r31] |
-| [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | [R-BYOK-07][r25] | legacy management/capability 分支；配置 preset、连接状态与执行授权分离，不宣传浏览器之外新托管能力 | [model_connection_panel.test.jsx][r31] |
+| [REQ-BYOK-001][r10]；Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8 | [R-BYOK-07][r25] | 旧管理入口已移除；仅明确停用证明允许通过，旧实例、未知状态或异常均阻止执行和重发 | [browser_legacy_run_guard.test.js][r31] |
+| [REQ-BYOK-003][r11]；Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464 | [R-BYOK-07][r25] | 旧管理入口已移除；仅明确停用证明允许通过，旧实例、未知状态或异常均阻止执行和重发 | [browser_legacy_run_guard.test.js][r31] |
+| [REQ-BYOK-004][r13]；Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34 | [R-BYOK-07][r25] | 旧管理入口已移除；仅明确停用证明允许通过，旧实例、未知状态或异常均阻止执行和重发 | [browser_legacy_run_guard.test.js][r31] |
 | [REQ-PROMPT-001][r35]；Trace refs: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36 | [R-CMD-01][r55] | 选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现 | [Viewer Target QA][r3] |
 | [REQ-AGENT-STAGE-005][r19]；Trace refs: O7-REQ-9cb09cbd-3c98-4742-a290-ea98a64ab096 | [R-CMD-01][r55] | 选中对象不等于拥有；无 Agent/地点/模块/只读视角分别呈现 | [Viewer Target QA][r3] |
 | [REQ-PROMPT-002][r16]；Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293 | [R-CMD-02][r56] | 当前选中可控 Agent + 首聊门禁；draft/send/pending/result 分离 | [Viewer Target QA][r3] |
@@ -641,7 +641,7 @@ loading、empty、unavailable、permission denied、pending、unknown与明确�
 [r28]: viewer-account-agent-uiux.design.md#r-cmd-09
 [r29]: viewer-account-agent-uiux.design.md#r-cmd-11
 [r30]: assets/ui-ux/full-function/account-agent/03-command.svg#prompt
-[r31]: https://github.com/nil-studio/oasis7/blob/113868200d1f91bef1008babb689bd257f241428/crates/oasis7_viewer/software_safe_src/model_connection_panel.test.jsx
+[r31]: ../../../crates/oasis7_viewer/software_safe_src/browser_legacy_run_guard.test.js
 [r32]: ../../../crates/oasis7_viewer/software_safe_src/safe_alternative_panel.test.jsx
 [r33]: ../../../crates/oasis7_viewer/software_safe_src/agent_intent_surface.test.jsx
 [r34]: ../../product/agents-world-simulation/player-readable-surface-continuity.prd.md#req-agent-surface-004

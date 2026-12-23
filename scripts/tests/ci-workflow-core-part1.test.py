@@ -380,7 +380,8 @@ record() { echo "$1" >> "$TRACE_LOG"; [[ "$FAIL_PHASE" != "$1" ]]; }
 release_web_fixture_build_viewer() { record viewer; }
 release_web_fixture_build() { record fixture; }
 oasis7_cargo_dev() {
-  for binary in oasis7_llm_provider_probe oasis7_game_launcher oasis7_local_server oasis7_service_gateway; do
+  [[ "$*" != *"--bin oasis7_local_server"* ]] || return 49
+  for binary in oasis7_llm_provider_probe oasis7_game_launcher oasis7_service_gateway; do
     [[ "$*" == *"--bin $binary"* ]] || return 49
   done
   record stack
