@@ -605,5 +605,38 @@ pub(super) fn enrich_player_gameplay_capability_summary(mut gp: Value) -> Value 
             }
         }
     }
+    if let Some(obj) = gp.as_object_mut() {
+        let keep_cliffhanger = obj
+            .get("next_dispatch_cliffhanger")
+            .and_then(|v| v.get("progress_bps"))
+            .and_then(Value::as_u64)
+            .is_some_and(|bps| (7_000..=9_500).contains(&bps));
+        if !keep_cliffhanger {
+            obj.remove("next_dispatch_cliffhanger");
+        }
+        if let Some(echoes) = obj
+            .get_mut("async_relief_echoes")
+            .and_then(Value::as_array_mut)
+        {
+            for echo in echoes {
+                if let Some(eo) = echo.as_object_mut() {
+                    for key in [
+                        "taker_balance",
+                        "taker_electricity",
+                        "taker_route",
+                        "taker_intent",
+                        "custom_callsign",
+                        "provider_custom_callsign",
+                        "taker_custom_callsign",
+                        "taker_agent_id",
+                        "taker_material_ledger",
+                        "taker_private_state",
+                    ] {
+                        eo.remove(key);
+                    }
+                }
+            }
+        }
+    }
     gp
 }

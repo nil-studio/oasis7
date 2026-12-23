@@ -32,6 +32,11 @@ export function HarvestUnpackHeader(props) {
                 {zh() ? `深层揭晓 ${h().revealedSubsurfaceCount}` : `Subsurface ${h().revealedSubsurfaceCount}`}
               </span>
             </Show>
+            <Show when={h().reliefBeaconAckCount > 0}>
+              <span class="badge badge--good" data-harvest-relief-count>
+                {zh() ? `信标援护 ${h().reliefBeaconAckCount}` : `Relief echoes ${h().reliefBeaconAckCount}`}
+              </span>
+            </Show>
           </div>
           <p data-harvest-headline>{h().headline}</p>
           <Show when={h().stacksSummary}>

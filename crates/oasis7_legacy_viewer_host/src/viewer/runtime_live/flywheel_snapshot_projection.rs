@@ -295,6 +295,21 @@ impl ViewerRuntimeLiveServer {
             agent_id,
             own,
         );
+        let (next_dispatch_cliffhanger, async_relief_echoes) =
+            super::flywheel_cliffhanger_relief::build_cliffhanger_and_relief(
+                runtime_state,
+                latest_rev,
+                owner_ov,
+                player_id,
+                agent_id,
+                &standing_policies,
+                own,
+            );
+        let relief_refs: Vec<String> = async_relief_echoes
+            .iter()
+            .filter_map(|e| e.get("settlement_id").and_then(serde_json::Value::as_str))
+            .map(|id| format!("relief_beacon:{id}"))
+            .collect();
         let (latest_outcome_dispatch, harvest_unpack_header) = if own {
             build_outcome_dispatch_and_harvest(
                 agent_id.unwrap_or(""),
@@ -305,6 +320,7 @@ impl ViewerRuntimeLiveServer {
                 &standing_policy_events,
                 &f.retained_domain_events,
                 &dilemma_inbox,
+                &relief_refs,
                 own,
                 &subsurface,
             )
@@ -331,6 +347,8 @@ impl ViewerRuntimeLiveServer {
             subsurface_pocket_reveals: subsurface.pocket_reveals,
             subsurface_site_masks: subsurface.site_masks,
             agent_service_record,
+            next_dispatch_cliffhanger,
+            async_relief_echoes,
         }));
     }
 }
@@ -345,6 +363,7 @@ fn build_outcome_dispatch_and_harvest(
     standing_policy_events: &[SpEv],
     retained_domain_events: &[(u64, DomainEvent)],
     inbox: &DilemmaInboxView,
+    relief_receipt_refs: &[String],
     caller_is_authorized_owner: bool,
     subsurface: &super::flywheel_subsurface_projection::SubsurfaceHostProjection,
 ) -> (Option<serde_json::Value>, Option<serde_json::Value>) {
@@ -397,6 +416,13 @@ fn build_outcome_dispatch_and_harvest(
             *post_totals.entry(s.kind.clone()).or_insert(0) += s.amount;
         }
     }
+    let relief_beacon_ack_count = relief_receipt_refs.len() as u64;
+    if !relief_receipt_refs.is_empty() {
+        all_refs.extend(relief_receipt_refs.iter().cloned());
+        if last_acknowledged_seq.is_some() {
+            post_refs.extend(relief_receipt_refs.iter().cloned());
+        }
+    }
     let to_stacks = |m: BTreeMap<String, i64>| -> Vec<MaterialStack> {
         m.into_iter()
             .filter(|(_, a)| *a != 0)
@@ -415,7 +441,7 @@ fn build_outcome_dispatch_and_harvest(
             active_guardrails,
             subsurface_pocket_revealed: subsurface.any_revealed,
             crisis_window_weathered: false,
-            beacon_relief_fulfilled: false,
+            beacon_relief_fulfilled: relief_beacon_ack_count > 0,
             guardrail_halted_before_collapse: escalated,
             output_container_full: false,
             output_buffer_held: subsurface.any_output_buffer_held,
@@ -442,7 +468,7 @@ fn build_outcome_dispatch_and_harvest(
         caller_is_authorized_owner,
         last_acknowledged_seq,
         dispatches_since_ack: &dispatches_since_ack,
-        relief_beacon_ack_count: 0,
+        relief_beacon_ack_count,
     });
     (
         latest_dispatch.and_then(|d| serde_json::to_value(d).ok()),

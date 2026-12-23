@@ -5,6 +5,8 @@ import { CanonicalAgentGoal } from "./canonical_agent_goal.jsx";
 import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
 import { HarvestUnpackHeader, OutcomeDispatchCard } from "./outcome_dispatch_surface.jsx";
 import { resolveAgentServiceRecordView } from "./agent_service_record_model.js";
+import { NextDispatchCliffhangerBar } from "./cliffhanger_relief_surface.jsx";
+import { resolveCliffhangerView } from "./cliffhanger_relief_model.js";
 import {
   resolveHarvestUnpackView,
   resolveOutcomeDispatchView,
@@ -20,6 +22,7 @@ export function AgentChatOwnerControls(props) {
   const harvestView = () => resolveHarvestUnpackView(gp(), props.locale);
   const dispatchView = () => resolveOutcomeDispatchView(gp(), props.locale);
   const serviceRecordView = () => resolveAgentServiceRecordView(gp(), props.locale);
+  const cliffhangerView = () => resolveCliffhangerView(gp(), props.locale);
   const harvestFirst = () => shouldRenderHarvestAboveSafety(harvestView());
   const handlePostureChange = (next) => {
     setPosture(next.posture);
@@ -34,5 +37,6 @@ export function AgentChatOwnerControls(props) {
     <OutcomeDispatchCard view={dispatchView()} serviceRecord={serviceRecordView()} locale={props.locale} />
     <SafeAlternativePanel core={props.core} locale={props.locale} />
     <CanonicalAgentGoal state={props.core.state} agentId={props.agentId} locale={props.locale} />
+    <NextDispatchCliffhangerBar view={cliffhangerView()} locale={props.locale} />
   </>;
 }
