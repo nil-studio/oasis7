@@ -249,10 +249,11 @@ fn scale_weight(weight: u32, bps: u32) -> u32 {
     if weight == 0 || bps == 0 {
         return 0;
     }
-    ((weight as u64)
+    (((weight as u64)
         .saturating_mul(bps as u64)
-        .saturating_add(9_999)
-        / 10_000) as u32
+        .saturating_add(9_999))
+        / 10_000)
+        .min(u64::from(u32::MAX)) as u32
 }
 
 fn spacing_allows(
@@ -302,7 +303,7 @@ fn sample_power_law(rng: &mut Lcg, r_min: f64, r_max: f64, q: f64) -> f64 {
 }
 
 fn sample_poisson(rng: &mut Lcg, lambda: f64) -> usize {
-    if lambda <= 0.0 {
+    if !lambda.is_finite() || lambda <= 0.0 {
         return 0;
     }
     let l = (-lambda).exp();
@@ -336,5 +337,20 @@ impl Lcg {
     fn next_f64(&mut self) -> f64 {
         let val = (self.next_u64() >> 11) as f64;
         val / ((1u64 << 53) as f64)
+    }
+}
+
+#[cfg(test)]
+mod finite_poisson_tests {
+    use super::*;
+
+    #[test]
+    fn sample_poisson_returns_zero_for_non_finite_or_non_positive_lambda() {
+        let mut rng = Lcg::new(42);
+        assert_eq!(sample_poisson(&mut rng, f64::NAN), 0);
+        assert_eq!(sample_poisson(&mut rng, f64::INFINITY), 0);
+        assert_eq!(sample_poisson(&mut rng, f64::NEG_INFINITY), 0);
+        assert_eq!(sample_poisson(&mut rng, 0.0), 0);
+        assert_eq!(sample_poisson(&mut rng, -1.0), 0);
     }
 }
