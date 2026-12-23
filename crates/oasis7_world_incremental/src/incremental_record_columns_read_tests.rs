@@ -248,7 +248,10 @@ fn physical_columns_reject_wrong_binding_and_missing_metadata_without_retention(
     wrong_ns.field.destination = FieldDestination::State(StateNamespaceV1::Authorization);
     for selected in [wrong_schema, wrong_field, wrong_groups, wrong_ns] {
         let before = memory.used();
-        assert!(Reader::new(&pages, &memory, &root).read(selected).is_err());
+        assert_record_columns_read_err(
+            &Reader::new(&pages, &memory, &root).read(selected),
+            "Reader::new(&pages, &memory, &root).read(selected)",
+        );
         assert_eq!(memory.used(), before);
     }
     for (metadata, owner, ns) in [
@@ -258,7 +261,10 @@ fn physical_columns_reject_wrong_binding_and_missing_metadata_without_retention(
     ] {
         let root = fixture(&pages, &memory, metadata, true, owner, ns);
         let before = memory.used();
-        assert!(Reader::new(&pages, &memory, &root).read(profile()).is_err());
+        assert_record_columns_read_err(
+            &Reader::new(&pages, &memory, &root).read(profile()),
+            "Reader::new(&pages, &memory, &root).read(profile())",
+        );
         assert_eq!(memory.used(), before);
     }
 }
@@ -287,21 +293,20 @@ fn physical_columns_reject_limits_cancel_foreign_pool_and_missing_page() {
         reader.read(profile()),
         Err(ValueTreeError::Cancelled)
     ));
-    assert!(
-        Reader::new(&pages, &foreign, &root)
-            .read(profile())
-            .is_err()
+    assert_record_columns_read_err(
+        &Reader::new(&pages, &foreign, &root).read(profile()),
+        "Reader::new(&pages, &foreign, &root) .read(profile())",
     );
     assert_eq!(foreign.used(), 0);
     assert_eq!(memory.used(), before);
     reader.stopped = false;
     reader.quota.nodes_remaining = 0;
-    assert!(reader.read(profile()).is_err());
+    assert_record_columns_read_err(&reader.read(profile()), "reader.read(profile())");
     assert_eq!(memory.used(), before);
     reader.quota = io();
     pages.remove(blake3::Hash::from_hex(&root.node_root).unwrap().as_bytes());
     let after_remove = memory.used();
-    assert!(reader.read(profile()).is_err());
+    assert_record_columns_read_err(&reader.read(profile()), "reader.read(profile())");
     assert_eq!(memory.used(), after_remove);
 }
 #[test]
@@ -340,4 +345,20 @@ fn physical_columns_charge_entry_key_work_without_groups_and_across_repeated_rea
         "finite shared key allowance must eventually exhaust"
     );
     assert_eq!(memory.used(), before);
+}
+
+fn assert_record_columns_read_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -68,9 +68,10 @@ fn planned_persistent_preview_is_schema_valid_but_cannot_start_prototype() {
 
 #[test]
 fn legacy_schema_never_silently_ignores_new_authority_or_world_policies() {
+    let base = fixture();
     for field in ["release_policy", "world_policy", "authority_policy"] {
-        for value in [Value::Null, fixture()[field].clone()] {
-            let mut source = fixture();
+        for value in [Value::Null, base[field].clone()] {
+            let mut source = base.clone();
             source["schema_version"] = json!(NETWORK_TIER_MANIFEST_SCHEMA_V1);
             for other in ["release_policy", "world_policy", "authority_policy"] {
                 source.as_object_mut().unwrap().remove(other);
@@ -102,13 +103,14 @@ fn planned_schema_rejects_activation_value_reset_and_identity_drift() {
         ("/token_policy/value_semantics", json!("production")),
         ("/token_policy/faucet_mode", json!("guarded_testnet_faucet")),
     ];
+    let base = fixture();
     for (pointer, value) in cases {
-        let mut source = fixture();
+        let mut source = base.clone();
         *source.pointer_mut(pointer).unwrap() = value;
         assert!(load_modified(&source).is_err(), "must reject {pointer}");
     }
     for value in [Value::Null, json!("frozen")] {
-        let mut source = fixture();
+        let mut source = base.clone();
         source["token_policy"]["reset_policy"] = value;
         assert!(
             load_modified(&source)
@@ -117,7 +119,7 @@ fn planned_schema_rejects_activation_value_reset_and_identity_drift() {
         );
     }
     for field in ["release_policy", "world_policy", "authority_policy"] {
-        let mut source = fixture();
+        let mut source = base.clone();
         source.as_object_mut().unwrap().remove(field);
         assert!(load_modified(&source).is_err());
         source[field] = Value::Null;
@@ -127,6 +129,7 @@ fn planned_schema_rejects_activation_value_reset_and_identity_drift() {
 
 #[test]
 fn planned_preview_cannot_allow_active_claims_even_when_denied() {
+    let base = fixture();
     for claim in [
         "mainnet_live",
         "PRODUCTION_OC_SETTLEMENT",
@@ -134,7 +137,7 @@ fn planned_preview_cannot_allow_active_claims_even_when_denied() {
         "controlled_single_authority_live",
         "distributed_finality",
     ] {
-        let mut source = fixture();
+        let mut source = base.clone();
         source["claims_policy"]["allowed_claims"]
             .as_array_mut()
             .unwrap()
