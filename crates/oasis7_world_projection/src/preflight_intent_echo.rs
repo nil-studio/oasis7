@@ -211,24 +211,22 @@ pub fn apply_risk_posture_to_guardrails(
                     .electricity_floor
                     .max(reserve_floor)
                     .max(HALT_MIN_ELECTRICITY_RESERVE),
-                max_batch_per_job: base.max_batch_per_job.min(HALT_MAX_BATCH_CAP).max(1),
-                max_transit_loss_bps: base.max_transit_loss_bps.min(HALT_MAX_TRANSIT_LOSS_BPS),
+                max_batch_per_job: base.max_batch_per_job.clamp(1, HALT_MAX_BATCH_CAP),
+                max_transit_loss_bps: HALT_MAX_TRANSIT_LOSS_BPS,
                 min_durability_ppm: base
                     .min_durability_ppm
-                    .max(HALT_MIN_DURABILITY_PPM)
-                    .min(1_000_000),
+                    .clamp(HALT_MIN_DURABILITY_PPM, 1_000_000),
             }
         }
         RiskPosturePresetV1::Balanced => {
             let reserve_floor = available_electricity.saturating_mul(15) / 100;
             PolicyHardGuardrails {
                 electricity_floor: base.electricity_floor.max(reserve_floor),
-                max_batch_per_job: base.max_batch_per_job.min(BALANCED_MAX_BATCH_CAP).max(1),
+                max_batch_per_job: base.max_batch_per_job.clamp(1, BALANCED_MAX_BATCH_CAP),
                 max_transit_loss_bps: base.max_transit_loss_bps.min(BALANCED_MAX_TRANSIT_LOSS_BPS),
                 min_durability_ppm: base
                     .min_durability_ppm
-                    .max(BALANCED_MIN_DURABILITY_PPM)
-                    .min(1_000_000),
+                    .clamp(BALANCED_MIN_DURABILITY_PPM, 1_000_000),
             }
         }
         RiskPosturePresetV1::SprintToCap => {
@@ -236,21 +234,17 @@ pub fn apply_risk_posture_to_guardrails(
                 .electricity_floor
                 .min(available_electricity.saturating_mul(5) / 100);
             let max_batch_per_job = match stop_cap_u32 {
-                Some(cap) => base
-                    .max_batch_per_job
-                    .max(SPRINT_MAX_BATCH_DEFAULT.min(cap))
-                    .min(cap)
-                    .max(1),
-                None => base.max_batch_per_job.max(SPRINT_MAX_BATCH_DEFAULT).max(1),
+                Some(cap) => {
+                    let sprint_target = SPRINT_MAX_BATCH_DEFAULT.min(cap);
+                    base.max_batch_per_job.clamp(sprint_target, cap)
+                }
+                None => base.max_batch_per_job.max(SPRINT_MAX_BATCH_DEFAULT),
             };
             PolicyHardGuardrails {
                 electricity_floor: sprint_floor,
                 max_batch_per_job,
                 max_transit_loss_bps: base.max_transit_loss_bps.min(SPRINT_MAX_TRANSIT_LOSS_BPS),
-                min_durability_ppm: base
-                    .min_durability_ppm
-                    .min(SPRINT_MIN_DURABILITY_PPM)
-                    .max(1),
+                min_durability_ppm: base.min_durability_ppm.clamp(1, SPRINT_MIN_DURABILITY_PPM),
             }
         }
     }
