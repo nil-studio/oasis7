@@ -300,7 +300,6 @@ MANAGED_SCRIPTS_STRUCTURED_INPUTS = {
     'scripts/ecs-preview-compatibility.example.json': ('actions-repo', 'python-repo'),
     'scripts/ecs-preview-config.example.json': ('actions-repo', 'python-repo'),
     'scripts/fixtures/oasis7-governance-root.v1.json': ('actions-repo', 'python-repo'),
-    'scripts/public-testnet-validator-pair-inventory.v1.json': ('actions-repo', 'python-repo'),
     'scripts/public-testnet-validator-triad-inventory.v1.json': ('actions-repo', 'python-repo'),
     'scripts/rust-duplicate-dependency-baseline.json': ('actions-repo', 'python-repo'),
     'scripts/tests/fixtures/engineering-telemetry/input.json': ('python-repo',),
