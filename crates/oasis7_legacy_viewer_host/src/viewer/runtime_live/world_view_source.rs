@@ -82,6 +82,7 @@ pub(super) mod tests {
     mod metrics;
     mod public_history;
     mod snapshot_model;
+    mod subsurface_live;
     use super::*;
     use crate::world_service::{
         client::WorldServiceClientConfig, projection::WorldServiceProjection,

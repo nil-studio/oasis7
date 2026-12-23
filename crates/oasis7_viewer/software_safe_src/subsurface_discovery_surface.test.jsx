@@ -89,4 +89,17 @@ describe("Subsurface discovery projection and settled landmark stamp parity", ()
       .toBe("subsurface_pocket_revealed");
     expect(container.querySelector("[data-harvest-unpack-header]").textContent).toContain("深层揭晓 1");
   });
+
+  it("dispatches survey_subsurface_pocket through core.sendAgencyControl", async () => {
+    const { buildSubsurfaceSurveyCommand, dispatchSubsurfaceSurvey } = await import("./outcome_dispatch_model.js");
+    const calls = [];
+    const mockCore = { sendAgencyControl: async (...args) => { calls.push(args); return { ok: true }; } };
+    const res = await dispatchSubsurfaceSurvey(mockCore, "a1", "site.alpha", "f.miner", { requestId: "req-1", awaitAck: true });
+    expect(res.ok).toBe(true);
+    expect(buildSubsurfaceSurveyCommand(" site.alpha ", " f.miner ")).toEqual({
+      operation: "survey_subsurface_pocket", site_id: "site.alpha", target_factory_id: "f.miner",
+    });
+    expect(calls[0][0]).toBe("a1");
+    expect(calls[0][1].operation).toBe("survey_subsurface_pocket");
+  });
 });

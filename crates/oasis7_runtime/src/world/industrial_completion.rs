@@ -107,6 +107,34 @@ impl World {
             {
                 let _ = self.release_held_factory_outputs_via_events(&job.factory_id, None)?;
             }
+            if self.state.module_states.contains_key(
+                oasis7_world_state::subsurface_discovery::M4_SUBSURFACE_DISCOVERY_STATE_KEY,
+            ) {
+                let is_mining = job.recipe_id.contains("miner.extract_")
+                    || job.produce.iter().any(|s| {
+                        s.amount > 0 && crate::WorldState::is_site_mining_ore_kind(&s.kind)
+                    });
+                if is_mining
+                    && let Some(site_id) = self
+                        .state
+                        .factories
+                        .get(&job.factory_id)
+                        .map(|f| f.site_id.clone())
+                    && self
+                        .record_subsurface_mining_cycle_journaled(
+                            &site_id,
+                            job.accepted_batches.max(1),
+                        )?
+                        .is_some()
+                {
+                    let _ = self.settle_subsurface_reveal_journaled(
+                        &site_id,
+                        &job.factory_id,
+                        &job.requester_agent_id,
+                        oasis7_world_state::subsurface_discovery::SubsurfaceDiscoveryTriggerKindV1::CumulativeMiningThreshold,
+                    )?;
+                }
+            }
         }
         Ok(completed_event)
     }

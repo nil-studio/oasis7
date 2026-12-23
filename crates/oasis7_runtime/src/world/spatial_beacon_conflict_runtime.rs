@@ -130,9 +130,16 @@ impl World {
         &mut self,
         b: SiteFragmentEnvironmentBindingV1,
     ) -> Res<()> {
-        let (id, t) = (b.site_id.clone(), self.state.time);
+        let (id, mat, mv, t) = (
+            b.site_id.clone(),
+            b.material,
+            b.manifest_version,
+            self.state.time,
+        );
         let enc = self.state.clone().bind_site_fragment_environment(b)?;
-        self.append_reg(format!("bind-site-fragment-env-{id}-{t}"), enc, None)
+        self.append_reg(format!("bind-site-fragment-env-{id}-{t}"), enc, None)?;
+        let _ = self.seed_subsurface_slot_if_active_journaled(&id, mat, mv)?;
+        Ok(())
     }
     pub fn register_mounted_sensor_pack(
         &mut self,

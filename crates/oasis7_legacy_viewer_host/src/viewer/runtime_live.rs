@@ -367,6 +367,9 @@ impl ViewerRuntimeLiveServer {
         wake_dispatch::ensure_viewer_runtime_binding(&mut world, &config)?;
         let chain_linked = config.uses_world_service();
         if !chain_linked {
+            if std::env::var("OASIS7_ENABLE_SUBSURFACE_DISCOVERY_V1").as_deref() == Ok("1") {
+                let _ = world.enable_deterministic_subsurface_discovery(7, 1);
+            }
             apply_provider_backed_bootstrap_authorities(
                 &mut world,
                 &config.provider_backed_bootstrap_authorities,
@@ -796,6 +799,18 @@ impl ViewerRuntimeLiveServer {
                                 let response = {
                                     let mut server = lock_shared_server(&shared)?;
                                     server.handle_standing_policy_control_request(request)
+                                };
+                                agency_control::write_agency_control_response(
+                                    &mut output,
+                                    &response,
+                                )?;
+                            }
+                            agency_control::ParsedAgencyControlFrame::CustomFlywheelRequest(
+                                value,
+                            ) => {
+                                let response = {
+                                    let mut server = lock_shared_server(&shared)?;
+                                    server.handle_custom_flywheel_control_request(value)
                                 };
                                 agency_control::write_agency_control_response(
                                     &mut output,
