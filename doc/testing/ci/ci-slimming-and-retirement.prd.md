@@ -7,7 +7,7 @@
 - 配对系统设计：[CI 瘦身、同源熔断与安全退场系统设计](ci-slimming-and-retirement.design.md)
 - 运营规程与处置基线分册：[CI 瘦身治理原则、分级裁剪方案与安全退场标准流程](ci-slimming-and-retirement-governance.md)
 - 相邻契约：[CI 分级执行 PRD](ci-tiered-execution.prd.md)、[CI 控制面引擎、独立基础包与构建产物需求](ci-control-plane-and-artifacts.prd.md)
-- 审读基线：`nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`
+- 审读基线：`nil-studio/oasis7@8fe65a551a4c0b8063b7c4224050d6154c83a211`
 
 ## 1. 定位、目标与非目标
 
@@ -46,10 +46,10 @@ Trace ID: O7-REQ-3bd60c13-370b-46e4-808f-dd152592d309
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[五档裁剪分类、元测试解耦与跨版本退场状态机](ci-slimming-and-retirement.design.md#slimming-classification-and-retirement-engine)
-- 实现状态：已实现待验证
-- 实现与验证依据：[`scripts/tests/ci-workflow.test.py`](../../../scripts/tests/ci-workflow.test.py)、[`scripts/tests/ci-workflow-guards-and-timeouts.test.py`](../../../scripts/tests/ci-workflow-guards-and-timeouts.test.py)、[`doc/testing/ci/ci-slimming-and-retirement-governance.md`](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8bcf4e564ff50af52959faebc8ca31b8aff420d3`（已完成 `codeql.yml` PR 陪跑降频外迁、`#8043` 僵尸/预览工作流物理删除及 `#10297`/`#10298` 累计 `-7,755` 行过渡影子治理脚手架清退；当前 `.github/workflows/*.yml` 共 21 个文件：16 个独立工作流（含 `#10513` `rust-label-noop-cleanup.yml`）与 5 个 `_reusable-*.yml`）
-- 剩余范围：`ci/policy.toml` 已升至 `ci_version = "1.6.0"`（`#10525`），继续按 `#10250` 终态切流清退残余 `v1` 兼容分支与过渡配置字典
+- 实现状态：已验证
+- 实现与验证依据：[`scripts/tests/ci-workflow.test.py`](../../../scripts/tests/ci-workflow.test.py)、[`scripts/tests/ci-workflow-guards-and-timeouts.test.py`](../../../scripts/tests/ci-workflow-guards-and-timeouts.test.py)、[`scripts/check-ci-scope-paths.py`](../../../scripts/check-ci-scope-paths.py)、[`doc/testing/ci/ci-slimming-and-retirement-governance.md`](ci-slimming-and-retirement-governance.md#workflow-disposition-baseline)
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@8fe65a551a4c0b8063b7c4224050d6154c83a211`（含 `codeql.yml` PR 陪跑降频外迁、`#8043` 僵尸/预览工作流物理删除、`#10297`/`#10298` 累计 `-7,755` 行影子治理脚手架清退、`#10322` 动态 `ordinary_harness_costs` 拆离及 `#10372`/`#10412`/`#10525` 完成 `ci_version = "1.6.0"` 封版切流、旧 5 分片 `v1` 退役并关闭 `#10250`；当前 `.github/workflows/*.yml` 共 21 个文件：16 个独立工作流与 5 个 `_reusable-*.yml` 均与运营分册逐项闭合）；环境：Hosted Linux CI（`Rust` Run `51354998340` `baseline` / `workflow-governance` 门禁）及本地 `ci-workflow.test.py`、`ci-workflow-guards-and-timeouts.test.py` 与 `check-ci-scope-paths.py` 契约测试；验收范围：四维评估与 21 个工作流五档处置基线对齐、`FIXED_TESTS` / `EVOLVING_POLICY_TESTS` 防自锁双层隔离、全树零未知路径及 Draft 至 Ready 五态安全转换契约（见 `AC-CI-SLIM-001`）
+- 剩余范围：无（单 owner 不分片 `artifact-v1` `partitions=["all"]` 模式与 `verify_gate` 跨 `policy_sha` `N <-> N-1` 兼容层属受控安全边界；后续常规工作流演进按五步退场 SOP 推进）
 
 <a id="ac-ci-slim-001"></a>
 #### AC-CI-SLIM-001：无自锁退场、全树路径闭合与 Draft 转换完整性验收
