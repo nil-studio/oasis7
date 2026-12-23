@@ -1,4 +1,5 @@
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
+import { drawMineralAndFacilityTethers, drawTacticalScaleRuler } from "./pixel_world_canvas_topology.js";
 import {
   pixelWorldReadableAgentLabel,
   pixelWorldReadableLocationLabel,
@@ -574,6 +575,7 @@ function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSel
 
   drawGrid(context, width, height, cameraState);
   drawMicroDepotHalos(context, renderState, width, height, cameraState, animationMs, isZh);
+  drawMineralAndFacilityTethers(context, renderState, width, height, cameraState, hoverSelection, animationMs);
   drawTerrainFragments(context, renderState, width, height, cameraState, isZh);
   drawSupplyRoutes(context, renderState, width, height, cameraState, animationMs, hoverSelection, isZh);
   drawAgentAssignmentTethers(context, renderState, width, height, cameraState, hoverSelection);
@@ -659,6 +661,8 @@ function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSel
       bgColor: isSelected ? "rgba(38, 27, 10, 0.92)" : "rgba(10, 18, 28, 0.88)",
     });
   }
+
+  drawTacticalScaleRuler(context, renderState, width, height, cameraState, isZh);
 }
 
 export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
@@ -1100,6 +1104,9 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       cameraState = createInitialCameraState();
       renderCurrentFrame();
       emitCameraState();
+    },
+    centerOnSelection(selection) {
+      return centerCameraOnSelection(selection || lastRenderState?.selection);
     },
     panToRatio(ratioX, ratioY) {
       if (!mountedCanvas) return;

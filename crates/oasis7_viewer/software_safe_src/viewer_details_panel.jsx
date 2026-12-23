@@ -10,6 +10,7 @@ import {
   pixelWorldSelectedEntityLabel,
 } from "./pixel_world_identity.js";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
+import { FacilityTacticalCard } from "./viewer_command_tactical_cards.jsx";
 
 const MODULE_KIND_ZH = {
   factory: "工业厂房 (factory)",
@@ -189,6 +190,23 @@ export function DetailsPanel(props) {
       >
         <InteractionPanel />
       </Show>
+      <Show when={selectedModule()}>
+        {(module) => (
+          <>
+            <FacilityTacticalCard module={selectedModule} locale={locale} />
+            <div class="viewer-module-details" data-viewer-module-details="true">
+              <div class="panel__title panel__title--spaced">{tr(locale(), "模块明细", "Module Details")}</div>
+              <div class="badge-row">
+                <Badge class="badge badge--accent">{pixelWorldReadableModuleLabel(module(), module().id, isZh())}</Badge>
+                <Badge>{isZh() ? `所属模块 ${module().module_id || "-"}` : `module=${module().module_id || "-"}`}</Badge>
+              </div>
+              <div class="feedback-detail"><strong>{tr(locale(), "类型", "Kind")}</strong>: {selectedModuleKindCopy()}</div>
+              <div class="feedback-detail"><strong>{tr(locale(), "标签", "Label")}</strong>: {pixelWorldReadableModuleLabel(module(), module().id, isZh())}</div>
+              <div class="feedback-detail"><strong>{tr(locale(), "锚点", "Anchor")}</strong>: {selectedModuleAnchor()}</div>
+            </div>
+          </>
+        )}
+      </Show>
       <Show
         when={hasVisibleSelectedObject()}
         fallback={
@@ -214,20 +232,6 @@ export function DetailsPanel(props) {
             )}
             value={() => core.clone(selected())}
           />
-        )}
-      </Show>
-      <Show when={selectedModule()}>
-        {(module) => (
-          <div class="viewer-module-details" data-viewer-module-details="true">
-            <div class="panel__title panel__title--spaced">{tr(locale(), "模块明细", "Module Details")}</div>
-            <div class="badge-row">
-              <Badge class="badge badge--accent">{pixelWorldReadableModuleLabel(module(), module().id, isZh())}</Badge>
-              <Badge>{isZh() ? `所属模块 ${module().module_id || "-"}` : `module=${module().module_id || "-"}`}</Badge>
-            </div>
-            <div class="feedback-detail"><strong>{tr(locale(), "类型", "Kind")}</strong>: {selectedModuleKindCopy()}</div>
-            <div class="feedback-detail"><strong>{tr(locale(), "标签", "Label")}</strong>: {pixelWorldReadableModuleLabel(module(), module().id, isZh())}</div>
-            <div class="feedback-detail"><strong>{tr(locale(), "锚点", "Anchor")}</strong>: {selectedModuleAnchor()}</div>
-          </div>
         )}
       </Show>
       <div>

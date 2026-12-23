@@ -253,6 +253,9 @@ export function PixelWorldCanvasRenderer(props) {
             <Show when={selectedSpatialTag()}>
               <span class="pixel-world-canvas__selection-spatial" data-testid="pixel-world-selection-spatial">{selectedSpatialTag()}</span>
             </Show>
+            <Show when={!props.selectionStatus?.() && props.onCenterSelection}>
+              <button type="button" class="pixel-world-canvas__selection-locate" data-testid="pixel-world-selection-center" title={tr(props.locale(), "将世界视角居中至当前选中目标", "Center camera on selected target")} onClick={() => props.onCenterSelection(visualState().selection)}>{tr(props.locale(), "⊕ 定位", "⊕ Center")}</button>
+            </Show>
             <Show when={!props.selectionStatus?.() && props.onInspectSelection}>
               <button type="button" class="pixel-world-canvas__selection-action" data-testid="pixel-world-selection-open-command" onClick={() => props.onInspectSelection(visualState().selection)}>{tr(props.locale(), "指令 →", "Command →")}</button>
             </Show>
@@ -1026,6 +1029,7 @@ export function PixelWorldHost(props) {
           onZoomOut={handleZoomOut}
           onResetCamera={handleResetCamera}
           onPanToRatio={(rx, ry) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panToRatio(rx, ry); }}
+          onCenterSelection={(selection) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().centerOnSelection(selection); }}
           renderInput={renderInput}
           renderState={renderState}
           selection={selectedEntity}
