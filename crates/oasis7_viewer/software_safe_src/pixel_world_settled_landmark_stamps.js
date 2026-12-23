@@ -47,15 +47,37 @@ export const SETTLED_LANDMARK_STAMP_SPECS = Object.freeze([
 ]);
 
 const KNOWN_MASK = 0x0f;
+const DECIMAL_INT_RE = /^-?\d+$/;
 const isZh = locale => typeof locale === "string" && locale.toLowerCase().startsWith("zh");
-const finiteNumber = value => (typeof value === "number" && Number.isFinite(value) ? value : NaN);
+
+function parseCanonicalInt(value) {
+  if (typeof value === "number") {
+    return Number.isInteger(value) && Number.isSafeInteger(value) ? value : NaN;
+  }
+  if (typeof value === "string" && DECIMAL_INT_RE.test(value)) {
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : NaN;
+  }
+  return NaN;
+}
+
+function parseFiniteNumeric(value) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : NaN;
+  }
+  if (typeof value === "string" && DECIMAL_INT_RE.test(value)) {
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : NaN;
+  }
+  return NaN;
+}
 
 const validPos = value => {
   const p = raw(value);
   if (!p || typeof p !== "object") return null;
-  const x = typeof p.x_cm === "string" ? Number(p.x_cm) : p.x_cm;
-  const y = typeof p.y_cm === "string" ? Number(p.y_cm) : p.y_cm;
-  const z = p.z_cm === undefined ? 0 : typeof p.z_cm === "string" ? Number(p.z_cm) : p.z_cm;
+  const x = parseFiniteNumeric(p.x_cm);
+  const y = parseFiniteNumeric(p.y_cm);
+  const z = p.z_cm === undefined ? 0 : parseFiniteNumeric(p.z_cm);
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || x < 0 || y < 0) return null;
   return { x_cm: x, y_cm: y, z_cm: z };
 };
@@ -64,7 +86,7 @@ export function deriveSettledLandmarkStampBits(entity) {
   const record = raw(entity);
   if (!record || typeof record !== "object") return 0;
   let bits = 0;
-  const explicit = record.settled_landmark_stamp_bits;
+  const explicit = parseCanonicalInt(record.settled_landmark_stamp_bits);
   if (Number.isInteger(explicit) && explicit >= 0) {
     bits |= explicit & KNOWN_MASK;
   }
@@ -77,7 +99,7 @@ export function deriveSettledLandmarkStampBits(entity) {
   if (record.slag_subgrade_backfilled === true || record.subgrade_backfilled === true) {
     bits |= SETTLED_LANDMARK_STAMP_BITS.slag_subgrade_backfilled;
   }
-  const durabilityPpm = finiteNumber(record.durability_ppm);
+  const durabilityPpm = parseFiniteNumeric(record.durability_ppm);
   if (durabilityPpm >= 0 && durabilityPpm < CRITICAL_DURABILITY_WEAR_PPM) {
     bits |= SETTLED_LANDMARK_STAMP_BITS.critical_durability_wear;
   }
@@ -88,7 +110,8 @@ export function deriveSettledLandmarkStampBits(entity) {
 }
 
 export function describeSettledLandmarkStamps(stampBits, locale = "en-US") {
-  const bits = Number.isInteger(stampBits) ? stampBits & KNOWN_MASK : 0;
+  const parsed = parseCanonicalInt(stampBits);
+  const bits = Number.isInteger(parsed) && parsed >= 0 ? parsed & KNOWN_MASK : 0;
   const zh = isZh(locale);
   const items = [];
   for (const spec of SETTLED_LANDMARK_STAMP_SPECS) {
@@ -121,6 +144,18 @@ export function formatSettledLandmarkFallbackSummary(stamps, locale = "en-US") {
   if (parts.length === 0) return "";
   const prefix = zh ? "定格地貌印记（静态）" : "Settled landmark stamps (static)";
   return `${prefix} — ${parts.join(" | ")}`;
+}
+
+export function settledLandmarkSummaryFromStage(renderState, renderInput, locale = "en-US") {
+  const rs = raw(renderState);
+  if (Array.isArray(rs?.settled_landmark_stamps) && rs.settled_landmark_stamps.length > 0) {
+    return formatSettledLandmarkFallbackSummary(rs.settled_landmark_stamps, locale);
+  }
+  const ri = raw(renderInput);
+  if (Array.isArray(ri?.settled_landmark_stamps) && ri.settled_landmark_stamps.length > 0) {
+    return formatSettledLandmarkFallbackSummary(ri.settled_landmark_stamps, locale);
+  }
+  return "";
 }
 
 export function projectSettledLandmarkStamps(source, retainedKeys, profile) {

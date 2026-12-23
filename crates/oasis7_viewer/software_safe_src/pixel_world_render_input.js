@@ -8,6 +8,7 @@ import {
   describeSettledLandmarkStamps,
   formatSettledLandmarkFallbackSummary,
   projectSettledLandmarkStamps,
+  settledLandmarkSummaryFromStage,
 } from "./pixel_world_settled_landmark_stamps.js";
 import { $RAW } from "solid-js/store";
 
@@ -18,6 +19,7 @@ export {
   deriveSettledLandmarkStampBits,
   describeSettledLandmarkStamps,
   formatSettledLandmarkFallbackSummary,
+  settledLandmarkSummaryFromStage,
 };
 export const PIXEL_WORLD_RENDER_INPUT_VERSION = 1;
 export const PIXEL_WORLD_RENDER_INPUT_MAX_BYTES = 256 * 1024;

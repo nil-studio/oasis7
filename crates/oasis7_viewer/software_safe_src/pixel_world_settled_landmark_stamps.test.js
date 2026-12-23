@@ -7,6 +7,7 @@ import {
   encodePixelWorldRenderInput,
   formatSettledLandmarkFallbackSummary,
   projectPixelWorldRenderInput,
+  settledLandmarkSummaryFromStage,
 } from "./pixel_world_render_input.js";
 
 describe("SettledLandmarkStamp projection and accessibility", () => {
@@ -29,6 +30,21 @@ describe("SettledLandmarkStamp projection and accessibility", () => {
     expect(deriveSettledLandmarkStampBits(hiddenLead)).toBe(0);
   });
 
+  it("normalizes WorldView canonical decimal strings and rejects malformed numeric fields", () => {
+    expect(deriveSettledLandmarkStampBits({ durability_ppm: "150000" })).toBe(
+      SETTLED_LANDMARK_STAMP_BITS.critical_durability_wear,
+    );
+    expect(deriveSettledLandmarkStampBits({ durability_ppm: "200000" })).toBe(0);
+    expect(deriveSettledLandmarkStampBits({ settled_landmark_stamp_bits: "15" })).toBe(0x0f);
+    expect(describeSettledLandmarkStamps("5", "en-US").map(s => s.key)).toEqual([
+      "active_smelter_hearth",
+      "critical_durability_wear",
+    ]);
+    for (const bad of ["", "  ", "150000px", "1e2", "NaN", true, false, null, undefined]) {
+      expect(deriveSettledLandmarkStampBits({ durability_ppm: bad, settled_landmark_stamp_bits: bad })).toBe(0);
+    }
+  });
+
   it("emits non-color badge_shape, outline_glyph, and localized zh-CN / en-US accessible fallback summaries", () => {
     const allBits =
       SETTLED_LANDMARK_STAMP_BITS.active_smelter_hearth
@@ -47,6 +63,11 @@ describe("SettledLandmarkStamp projection and accessibility", () => {
     expect(zhSummary).toContain("△[wear_chevron] 临界磨损(<20%)");
     expect(enSummary).toContain("Settled landmark stamps (static)");
     expect(enSummary).toContain("⬡[pocket_hex] Rich pocket revealed");
+    expect(settledLandmarkSummaryFromStage(null, null, "en-US")).toBe("");
+    expect(settledLandmarkSummaryFromStage({ settled_landmark_stamps: [] }, {}, "zh-CN")).toBe("");
+    expect(
+      settledLandmarkSummaryFromStage(null, { settled_landmark_stamps: [{ id: "smelter-9", stamp_bits: "1" }] }, "zh-CN"),
+    ).toContain("smelter-9: ⌂[hearth_arch] 炉口已激活");
   });
 
   it("maintains legacy 500/100 and world_view 1000/200 parity within the 256 KiB legacy ceiling and stable caching", () => {
