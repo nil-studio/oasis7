@@ -89,8 +89,8 @@ pub fn acquire_runtime_identity_lease(
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(error.to_string()),
         }
-        let key_lock = lock(&transaction::sidecar(key_path, KEY_LOCK))?;
-        let directory_lock = lock(&binding.data_directory.join(DIRECTORY_LOCK))?;
+        let key_lock = lock(&transaction::sidecar(key_path, KEY_LOCK), "key")?;
+        let directory_lock = lock(&binding.data_directory.join(DIRECTORY_LOCK), "directory")?;
         // Read under both lifetime locks. Never provision, repair, or regenerate here.
         if fs::symlink_metadata(key_path)
             .map_err(|error| error.to_string())?
@@ -134,8 +134,8 @@ pub fn acquire_runtime_identity_lease(
             publish(&directory_record, binding)?;
         }
         Ok(RuntimeIdentityLease {
-            _key_lock: key_lock,
-            _directory_lock: directory_lock,
+            _key_lock: key_lock.into_lifetime_file(),
+            _directory_lock: directory_lock.into_lifetime_file(),
         })
     }
 }
@@ -191,14 +191,61 @@ fn validate_paths(key_path: &Path, binding: &RuntimeIdentityBindingV1) -> Result
     Ok(())
 }
 
+// Acquiring either lock is only a temporary critical section until both
+// immutable bindings are durable and a lifetime lease can be returned.
+// Closing the parent's File alone can leave flock held if a concurrently
+// forked child still has the same open-file description before exec.
 #[cfg(unix)]
-fn lock(path: &Path) -> Result<File, String> {
+struct AcquiringLock {
+    file: Option<File>,
+    owner_pid: libc::pid_t,
+}
+
+#[cfg(unix)]
+impl AcquiringLock {
+    fn into_lifetime_file(mut self) -> File {
+        // The returned RuntimeIdentityLease retains the existing lifetime
+        // ownership semantics, including descriptor inheritance on process exit.
+        self.file.take().expect("acquiring lock owned")
+    }
+}
+
+#[cfg(unix)]
+impl Drop for AcquiringLock {
+    fn drop(&mut self) {
+        // The child must never unlock a parent's active acquisition.
+        if unsafe { libc::getpid() } == self.owner_pid
+            && let Some(file) = &self.file
+        {
+            let _ = file.unlock();
+        }
+    }
+}
+
+#[cfg(unix)]
+fn lock(path: &Path, kind: &str) -> Result<AcquiringLock, String> {
     let file = io::private_file(path)?;
-    file.try_lock()
-        .map_err(|_| "runtime identity already in use or OS lease unavailable".to_string())?;
-    file.sync_all().map_err(|error| error.to_string())?;
+    file.try_lock().map_err(|error| match error {
+        std::fs::TryLockError::WouldBlock => {
+            format!("runtime identity already in use ({kind} lock)")
+        }
+        std::fs::TryLockError::Error(error) => {
+            format!("runtime identity OS lease unavailable ({kind} lock): {error}")
+        }
+    })?;
+    // Arm cleanup before either sync, which can itself fail.
+    let guard = AcquiringLock {
+        file: Some(file),
+        owner_pid: unsafe { libc::getpid() },
+    };
+    guard
+        .file
+        .as_ref()
+        .expect("acquiring lock owned")
+        .sync_all()
+        .map_err(|error| error.to_string())?;
     io::sync_dir(path.parent().ok_or("runtime lock parent missing")?)?;
-    Ok(file)
+    Ok(guard)
 }
 
 #[cfg(unix)]
@@ -258,7 +305,9 @@ fn publish<T: Serialize>(path: &Path, binding: &T) -> Result<(), String> {
         fs::hard_link(&temporary, path).map_err(|error| error.to_string())?;
         #[cfg(test)]
         FAIL_BEFORE_BINDING_DIRECTORY_SYNC.with(|fail| {
-            if fail.replace(false) {
+            let before_failure = fail.borrow_mut().take();
+            if let Some(before_failure) = before_failure {
+                before_failure();
                 Err("injected binding directory sync failure")
             } else {
                 Ok(())
@@ -277,6 +326,9 @@ fn publish<T: Serialize>(path: &Path, binding: &T) -> Result<(), String> {
 mod tests;
 
 #[cfg(all(test, unix))]
+type BeforeBindingFailure = Box<dyn FnOnce()>;
+
+#[cfg(all(test, unix))]
 std::thread_local! {
-    static FAIL_BEFORE_BINDING_DIRECTORY_SYNC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static FAIL_BEFORE_BINDING_DIRECTORY_SYNC: std::cell::RefCell<Option<BeforeBindingFailure>> = const { std::cell::RefCell::new(None) };
 }

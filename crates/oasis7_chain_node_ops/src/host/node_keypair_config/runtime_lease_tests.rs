@@ -246,16 +246,122 @@ fn sigkill_releases_runtime_lease_without_unlinking_stable_inode() {
     assert_eq!(fs::metadata(&lock).unwrap().ino(), inode);
 }
 
+// Keep a real fork child alive with inherited descriptors. In the child
+// use only async-signal-safe operations, never Rust assertions or allocation.
+struct ForkChild {
+    pid: Option<libc::pid_t>,
+}
+impl ForkChild {
+    fn stopped() -> Self {
+        let pid = unsafe { libc::fork() };
+        assert!(pid >= 0, "fork failed: {}", std::io::Error::last_os_error());
+        if pid == 0 {
+            unsafe {
+                libc::raise(libc::SIGSTOP);
+                libc::_exit(0);
+            }
+        }
+        let mut child = Self { pid: Some(pid) };
+        assert!(
+            libc::WIFSTOPPED(child.wait_status()),
+            "fork child did not stop"
+        );
+        child
+    }
+
+    fn wait_status(&mut self) -> libc::c_int {
+        let pid = self.pid.expect("unreaped child");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let mut status = 0;
+            let result =
+                unsafe { libc::waitpid(pid, &mut status, libc::WUNTRACED | libc::WNOHANG) };
+            if result == pid {
+                // Reaped children must not be killed by Drop (PID reuse).
+                if libc::WIFEXITED(status) || libc::WIFSIGNALED(status) {
+                    self.pid = None;
+                }
+                return status;
+            }
+            if result < 0 {
+                let error = std::io::Error::last_os_error();
+                if error.raw_os_error() == Some(libc::ECHILD) {
+                    self.pid = None;
+                }
+                assert_eq!(
+                    error.kind(),
+                    ErrorKind::Interrupted,
+                    "wait for child failed: {error}"
+                );
+            }
+            assert!(
+                Instant::now() < deadline,
+                "fork child did not report status in time"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+impl Drop for ForkChild {
+    fn drop(&mut self) {
+        let Some(pid) = self.pid.take() else { return };
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+            loop {
+                let mut status = 0;
+                if libc::waitpid(pid, &mut status, 0) >= 0
+                    || std::io::Error::last_os_error().kind() != ErrorKind::Interrupted
+                {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn inherited_acquisition_guard_drop_never_unlocks_parent() {
+    let f = Fixture::new();
+    let path = transaction::sidecar(&f.binding.key_path, KEY_LOCK);
+    let guard = lock(&path, "key").unwrap();
+    let pid = unsafe { libc::fork() };
+    assert!(pid >= 0, "fork failed: {}", std::io::Error::last_os_error());
+    if pid == 0 {
+        // Drop only checks getpid and closes this inherited descriptor.
+        drop(guard);
+        unsafe { libc::_exit(0) }
+    }
+    let mut child = ForkChild { pid: Some(pid) };
+    let status = child.wait_status();
+    assert!(libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0);
+    let error = lock(&path, "key")
+        .err()
+        .expect("parent still owns the lock");
+    assert!(error.contains("already in use (key lock)"));
+    drop(guard);
+    drop(lock(&path, "key").unwrap());
+}
+
 #[test]
 fn retry_completes_binding_after_link_succeeded_but_directory_sync_failed() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
     let f = Fixture::new();
-    FAIL_BEFORE_BINDING_DIRECTORY_SYNC.with(|fail| fail.set(true));
+    let child = Rc::new(RefCell::new(None));
+    let hook_child = child.clone();
+    FAIL_BEFORE_BINDING_DIRECTORY_SYNC.with(|fail| {
+        *fail.borrow_mut() = Some(Box::new(move || {
+            *hook_child.borrow_mut() = Some(ForkChild::stopped());
+        }));
+    });
     let error = f.acquire().unwrap_err();
     assert!(error.contains("injected binding directory sync failure"));
     let path = transaction::sidecar(&f.binding.key_path, KEY_BINDING);
     let original = fs::read(&path).unwrap();
     assert!(!f.binding.data_directory.join(DIRECTORY_BINDING).exists());
+    let child = child.borrow_mut().take().expect("fault hook ran");
     let _lease = f.acquire().unwrap();
+    // The parent can safely reacquire while the fork child is still stopped.
     assert_eq!(fs::read(&path).unwrap(), original);
     assert_eq!(
         io::read::<RuntimeIdentityDomainV1>(&transaction::sidecar(
@@ -266,6 +372,8 @@ fn retry_completes_binding_after_link_succeeded_but_directory_sync_failed() {
         RuntimeIdentityDomainV1::from(&f.binding)
     );
     assert!(f.binding.data_directory.join(DIRECTORY_BINDING).exists());
+    assert!(f.acquire().unwrap_err().contains("already in use"));
+    drop(child);
 }
 
 #[test]
