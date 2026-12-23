@@ -853,3 +853,13 @@ fn assert_s1_queue_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+impl std::fmt::Debug for QueueFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Admission(_) => f.write_str("QueueFailure::Admission(..)"),
+            Self::Tail(_) => f.write_str("QueueFailure::Tail(..)"),
+            Self::Execution(_) => f.write_str("QueueFailure::Execution(..)"),
+        }
+    }
+}
