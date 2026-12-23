@@ -199,6 +199,15 @@ describe("Round 10 StandingPolicyDilemmaSurface, MicroDepotFacilitiesPanel & Wor
     expect(container.textContent).toContain("玩家控制会话");
     expect(container.textContent).toContain("强认证升级通道");
     expect(container.textContent).toContain("主代币转账：未启用");
+    expect(container.textContent).not.toContain("mainToken=null");
+    expect(container.textContent).toContain("空闲");
+    expect(container.textContent).toContain("共 1 条");
+    expect(container.textContent).toContain("世界 Tick 12");
+
+    const payloadDisclosure = screen.getByTestId("recent-event-payload-disclosure");
+    expect(payloadDisclosure.tagName).toBe("DETAILS");
+    expect(payloadDisclosure.open).toBe(false);
+
     cleanup();
     const enabledSurface = () => ({
       ...authSurface(),
@@ -222,28 +231,5 @@ describe("Round 10 StandingPolicyDilemmaSurface, MicroDepotFacilitiesPanel & Wor
       />
     ));
     expect(enabledView.container.textContent).toContain("主代币转账：已启用");
-    enabledView.unmount();
-    render(() => (
-      <WorldDiagnosticsSection
-        locale={() => "zh"}
-        authSurface={authSurface}
-        hostedRecoveryHint={() => null}
-        showRebindNotice={() => false}
-        hostedActionMatrixView={() => []}
-        tierBadgeClass={() => "badge"}
-        promptFeedback={() => null}
-        promptFeedbackDisplay={() => null}
-        chatFeedback={() => null}
-        chatFeedbackDisplay={() => null}
-      />
-    ));
-    expect(container.textContent).not.toContain("mainToken=null");
-    expect(container.textContent).toContain("空闲");
-    expect(container.textContent).toContain("共 1 条");
-    expect(container.textContent).toContain("世界 Tick 12");
-
-    const payloadDisclosure = screen.getByTestId("recent-event-payload-disclosure");
-    expect(payloadDisclosure.tagName).toBe("DETAILS");
-    expect(payloadDisclosure.open).toBe(false);
   });
 });
