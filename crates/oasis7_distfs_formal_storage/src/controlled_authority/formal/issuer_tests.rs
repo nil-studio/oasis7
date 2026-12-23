@@ -142,11 +142,17 @@ fn independently_signed_grant_binds_original_authority_and_certificate() {
             _ => changed.body.request.minimum_anchor.revision = 2,
         }
         resign(&mut changed);
-        assert!(verify_issuance_witness(&changed, &cert, &policy()).is_err());
+        assert_formal_issuer_err(
+            &verify_issuance_witness(&changed, &cert, &policy()),
+            "verify_issuance_witness(&changed, &cert, &policy())",
+        );
     }
     let mut changed = cert.clone();
     changed.body.operation_id = h(99);
-    assert!(verify_issuance_witness(&witness, &changed, &policy()).is_err());
+    assert_formal_issuer_err(
+        &verify_issuance_witness(&witness, &changed, &policy()),
+        "verify_issuance_witness(&witness, &changed, &policy())",
+    );
 }
 #[test]
 fn controlled_receipts_and_rollback_floor_never_qualify() {
@@ -170,7 +176,10 @@ fn controlled_receipts_and_rollback_floor_never_qualify() {
     ));
     let mut witness = receipt(&cert);
     witness.signature_hex = h(1).repeat(2);
-    assert!(verify_issuance_witness(&witness, &cert, &policy()).is_err());
+    assert_formal_issuer_err(
+        &verify_issuance_witness(&witness, &cert, &policy()),
+        "verify_issuance_witness(&witness, &cert, &policy())",
+    );
 }
 #[test]
 fn issuer_request_has_distinct_domain_and_exact_nonce_binding() {
@@ -188,10 +197,10 @@ fn issuer_request_has_distinct_domain_and_exact_nonce_binding() {
     };
     request.verify().unwrap();
     request.body.observation_nonce = h(99);
-    assert!(request.verify().is_err());
+    assert_formal_issuer_err(&request.verify(), "request.verify()");
     request.body.observation_nonce = h(13);
     request.signature_hex = cert.signature_hex;
-    assert!(request.verify().is_err());
+    assert_formal_issuer_err(&request.verify(), "request.verify()");
 }
 
 // Models a separately retained monotonic witness. Its old grants survive local
@@ -361,14 +370,14 @@ fn original_intent_survives_lost_witness_reply_and_local_store_reopen() {
             ))
             .exists()
     );
-    assert!(
-        RecoveryIssuer::open(
+    assert_formal_issuer_err(
+        &RecoveryIssuer::open(
             &path,
             policy.clone(),
             SigningKey::from_bytes(&[1; 32]),
-            initial.clone()
-        )
-        .is_err()
+            initial.clone(),
+        ),
+        "RecoveryIssuer::open( &path, policy.clone(), SigningKey::from_bytes(&...",
     );
     drop(store);
     let mut store = RecoveryIssuer::open(
@@ -425,7 +434,10 @@ fn witness_rollback_and_stale_challenge_are_refused_after_issuance() {
             Ok(self.0.clone())
         }
     }
-    assert!(store.issue(&intent, &mut Stale(original, witness)).is_err());
+    assert_formal_issuer_err(
+        &store.issue(&intent, &mut Stale(original, witness)),
+        "store.issue(&intent, &mut Stale(original, witness))",
+    );
     let mut rolled_back = Witness::new(&policy);
     assert!(matches!(
         store.issue(&intent, &mut rolled_back),
@@ -514,4 +526,20 @@ fn restored_old_store_wrong_intent_cannot_block_original_external_grant() {
     assert_eq!(witness.grants.len(), 1);
     drop(restored);
     fs::remove_dir_all(path).unwrap();
+}
+
+fn assert_formal_issuer_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

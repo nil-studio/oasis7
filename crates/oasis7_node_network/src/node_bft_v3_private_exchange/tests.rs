@@ -61,10 +61,16 @@ fn private_package_compact_bytes_roundtrip_binds_exact_input() {
     assert_eq!(super::package::decode_package(&b).unwrap(), p);
     let mut bad = p.clone();
     bad.candidate.actions_cbor.push(0);
-    assert!(super::package::encode_package(&bad).is_err());
+    assert_private_exchange_err(
+        &super::package::encode_package(&bad),
+        "super::package::encode_package(&bad)",
+    );
     let mut trailing = b;
     trailing.push(0);
-    assert!(super::package::decode_package(&trailing).is_err());
+    assert_private_exchange_err(
+        &super::package::decode_package(&trailing),
+        "super::package::decode_package(&trailing)",
+    );
 }
 #[test]
 fn private_decoder_declared_containers_are_checked_before_reservation() {
@@ -74,11 +80,17 @@ fn private_decoder_declared_containers_are_checked_before_reservation() {
         vec![0x5b, 255, 255, 255, 255, 255, 255, 255, 255],
         vec![0x9f, 0xff],
     ] {
-        assert!(wire::scan(&b, false).is_err());
-        assert!(wire::scan(&b, true).is_err());
+        assert_private_exchange_err(&wire::scan(&b, false), "wire::scan(&b, false)");
+        assert_private_exchange_err(&wire::scan(&b, true), "wire::scan(&b, true)");
     }
-    assert!(wire::decode_frame::<wire::Response>(&vec![0; 65537]).is_err());
-    assert!(super::package::decode_package(&vec![0; wire::MAX_PACKAGE + 1]).is_err());
+    assert_private_exchange_err(
+        &wire::decode_frame::<wire::Response>(&vec![0; 65537]),
+        "wire::decode_frame::<wire::Response>(&vec![0; 65537])",
+    );
+    assert_private_exchange_err(
+        &super::package::decode_package(&vec![0; wire::MAX_PACKAGE + 1]),
+        "super::package::decode_package(&vec![0; wire::MAX_PACKAGE + 1])",
+    );
 }
 #[test]
 fn private_manifest_reply_is_not_package_data_or_unbounded_frame() {
@@ -89,7 +101,10 @@ fn private_manifest_reply_is_not_package_data_or_unbounded_frame() {
         total_chunks: 2,
     };
     assert_eq!(manifest.operation().chunk_range(1).unwrap(), (16384, 1));
-    assert!(manifest.operation().chunk_range(2).is_err());
+    assert_private_exchange_err(
+        &manifest.operation().chunk_range(2),
+        "manifest.operation().chunk_range(2)",
+    );
     let reply = wire::Response {
         domain: wire::DOMAIN.into(),
         request_digest: h(2),
@@ -103,7 +118,7 @@ fn private_manifest_reply_is_not_package_data_or_unbounded_frame() {
     assert!(decoded.chunk_hex.is_none());
     let mut reply = reply;
     reply.chunk_hex = Some("00".repeat(65536));
-    assert!(wire::encode_frame(&reply).is_err());
+    assert_private_exchange_err(&wire::encode_frame(&reply), "wire::encode_frame(&reply)");
 }
 
 #[test]
@@ -230,4 +245,20 @@ fn private_package_paid_validation_retains_actions_after_raw_wire_drop_and_recov
     assert_eq!(paid.actions(), std::slice::from_ref(&action));
     drop(paid);
     assert_eq!(pool.used(), 0);
+}
+
+fn assert_private_exchange_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
