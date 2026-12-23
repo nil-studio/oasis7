@@ -298,6 +298,7 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) fn pending_effects(&self) -> &VecDeque<EffectIntent> {
         self.control.hot_effects()
     }

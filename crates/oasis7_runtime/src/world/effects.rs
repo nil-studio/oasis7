@@ -382,6 +382,7 @@ impl World {
 
     /// Original Hot preparation for the independent single-consensus oracle.
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(in crate::world) fn prepare_hot_receipt_for_mixed_oracle(
         &self,
         receipt: EffectReceipt,
@@ -390,6 +391,7 @@ impl World {
     }
 
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(in crate::world) fn apply_hot_receipt_fields_without_consensus(
         &mut self,
         prepared: PreparedReceiptIngestion,

@@ -299,6 +299,7 @@ type RawInvocation<'a> = dyn FnMut(
     ) -> Result<(), WorkerExecutionErrorV1>
     + 'a;
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(in crate::world) fn run_raw_call<
     R: MerkleNodeReader + ValueNodeReader,
     W: ValueNodeWriter,
@@ -322,6 +323,7 @@ pub(in crate::world) fn run_raw_call<
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(in crate::world) fn run_ordinary_raw_call<
     R: MerkleNodeReader + ValueNodeReader,
     W: ValueNodeWriter,

@@ -63,6 +63,7 @@ fn registration_continuity<C: FnMut() -> bool>(
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn identity_hash(identity: &ModuleArtifactIdentity) -> Result<Hash32> {
     use crate::world::paged_actions::tests::{quota, work};
     let memory = oasis7_proto::memory_budget::MemoryBudget::new(1 << 20, 0).unwrap();

@@ -16,6 +16,7 @@ pub enum PagedMixedRequest<'a> {
     Command(PagedRawCommandRequest<'a>),
 }
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(in crate::world) enum PagedMixedLegacyRequest<'a> {
     Action(Box<PagedActionRequest>),
     Effect(PagedEffectRequest<'a>),
@@ -87,6 +88,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         )
     }
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(in crate::world) fn prepare_mixed_legacy<
         'a,
         'input,

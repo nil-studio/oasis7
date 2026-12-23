@@ -28,7 +28,7 @@ pub(in crate::world) struct IndexedCommandInput<'a> {
 pub(super) mod raw;
 use raw::CommandSandboxOutput;
 pub use raw::PaidCommandWorkerFailure;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 pub(in crate::world) use raw::run_raw_call;
 pub(in crate::world) use raw::{IndexedCommandSandbox, RawCommandWorker};
 
