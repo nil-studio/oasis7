@@ -1,0 +1,182 @@
+use super::*;
+use crate::service_admission::participant_handover::transaction::{
+    journal::DetachedControlJournal, settlement::ProductionCheckpoint,
+};
+use oasis7_world_state::codec::{journal_cbor, journal_from_cbor, snapshot_cbor};
+
+#[test]
+fn recover_pending_debit_with_or_without_a_successor_before_completion() {
+    for switch in [false, true] {
+        let (origin, intent, fence) = fixture::prepared();
+        let (mut world, proof) = fixture::authorize(origin.clone(), intent, fence);
+        let controls = journal_cbor(world.journal()).unwrap();
+        let control_root = root(&world);
+        let handover = switch.then(|| approved(&takeover(&proof.request.control, C, "C", 1), C));
+        let (original, start) = ControlPublisher::for_test(&mut world)
+            .commit_production(&proof)
+            .unwrap();
+        let start = start.unwrap();
+        let successor = handover.as_ref().map(|next| {
+            ControlPublisher::for_test(&mut world)
+                .commit(&proof.request.control.account_key, next)
+                .unwrap()
+                .0
+        });
+        let id = start.position.action_id;
+        let due = world.state.pending_recipe_jobs[&id].ready_at;
+        // Persist the last pending tick, including the one-tick recipe case.
+        while world.state.time + 1 < due {
+            world.step().unwrap();
+        }
+        let tick = world.state.time;
+        let snapshot = snapshot_cbor(&world.snapshot()).unwrap();
+        let checkpoint = journal_cbor(world.journal()).unwrap();
+        assert_participant_commit_err(
+            &World::from_snapshot(world.snapshot(), world.journal().clone()),
+            "ordinary live restoration of pending production",
+        );
+        finish(&mut world, id);
+        let ledger = &world.state.material_ledgers[&MaterialLedgerId::site("output")];
+        assert_eq!(ledger["iron_ingot"], 3);
+        assert_eq!(ledger["slag"], 1);
+        let terminal_journal = journal_cbor(world.journal()).unwrap();
+        let terminal_root = root(&world);
+        drop(world);
+
+        let control_log = journal_from_cbor(&controls).unwrap();
+        let recovered = DetachedControlJournal::recover(&origin, &control_log, &control_root)
+            .unwrap()
+            .recover_production(
+                &proof,
+                handover.as_ref(),
+                ProductionCheckpoint {
+                    tick,
+                    journal: &journal_from_cbor(&checkpoint).unwrap(),
+                    snapshot_cbor: &snapshot,
+                },
+            )
+            .unwrap();
+        assert_eq!(recovered.original_debit(), original);
+        let receipt = recovered
+            .verify_terminal(
+                &journal_from_cbor(&terminal_journal).unwrap(),
+                &terminal_root,
+            )
+            .unwrap();
+        assert_eq!(receipt.start, start.position);
+        assert_eq!(receipt.debit.cumulative_batches, 1);
+        assert_eq!(receipt.handover, successor);
+        if let Some(next) = receipt.handover {
+            assert_eq!(next.cumulative_batches, 1);
+            assert_eq!(next.generation, 2);
+        }
+        assert!(receipt.completion_id > receipt.start.recipe_id);
+        assert!(origin.state.pending_recipe_jobs.is_empty());
+        assert!(origin.state.recipe_completion_receipts.is_empty());
+    }
+}
+
+#[test]
+fn restart_rejects_mixed_cuts_replaced_originals_and_a_false_terminal() {
+    let (origin, intent, fence) = fixture::prepared();
+    let (mut world, proof) = fixture::authorize(origin.clone(), intent, fence);
+    let control_log = world.journal().clone();
+    let control_root = root(&world);
+    let reopen = || DetachedControlJournal::recover(&origin, &control_log, &control_root).unwrap();
+    let start = ControlPublisher::for_test(&mut world)
+        .commit_production(&proof)
+        .unwrap()
+        .1
+        .unwrap();
+    let tick = world.state.time;
+    let id = start.position.action_id;
+    let due = world.state.pending_recipe_jobs[&id].ready_at;
+    let snapshot = snapshot_cbor(&world.snapshot()).unwrap();
+    let journal = world.journal().clone();
+    let checkpoint = || ProductionCheckpoint {
+        tick,
+        journal: &journal,
+        snapshot_cbor: &snapshot,
+    };
+    let reject = |cut, expected| {
+        assert_eq!(
+            reopen()
+                .recover_production(&proof, None, cut)
+                .err()
+                .as_deref(),
+            Some(expected)
+        );
+    };
+    for when in [due, u64::MAX] {
+        reject(
+            ProductionCheckpoint {
+                tick: when,
+                ..checkpoint()
+            },
+            "checkpoint outside pending production interval",
+        );
+    }
+    let mut edited = journal.clone();
+    edited.events.pop();
+    reject(
+        ProductionCheckpoint {
+            journal: &edited,
+            ..checkpoint()
+        },
+        "expected a complete, isolated production cut",
+    );
+    let mut edited = journal.clone();
+    edited.events.last_mut().unwrap().id += 1;
+    reject(
+        ProductionCheckpoint {
+            journal: &edited,
+            ..checkpoint()
+        },
+        "production journal start mismatch",
+    );
+    let mut tampered = world.snapshot();
+    *tampered
+        .state
+        .material_ledgers
+        .get_mut(&MaterialLedgerId::site("input"))
+        .unwrap()
+        .get_mut("iron_ore")
+        .unwrap() += 1;
+    let changed = snapshot_cbor(&tampered).unwrap();
+    reject(
+        ProductionCheckpoint {
+            snapshot_cbor: &changed,
+            ..checkpoint()
+        },
+        "production checkpoint or original debit mismatch",
+    );
+    let mut replacement = proof.request.clone();
+    replacement.control.operation_id.push('x');
+    assert_eq!(
+        reopen()
+            .recover_production(&sign(&replacement, B), None, checkpoint())
+            .err()
+            .as_deref(),
+        Some("production journal start mismatch")
+    );
+    finish(&mut world, id);
+    let recover = || {
+        reopen()
+            .recover_production(&proof, None, checkpoint())
+            .unwrap()
+    };
+    assert_eq!(
+        recover()
+            .verify_terminal(&journal, &root(&world))
+            .err()
+            .as_deref(),
+        Some("production journal differs from execution")
+    );
+    assert_eq!(
+        recover()
+            .verify_terminal(world.journal(), &control_root)
+            .err()
+            .as_deref(),
+        Some("production terminal state or original debit mismatch")
+    );
+}

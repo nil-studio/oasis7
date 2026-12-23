@@ -1,6 +1,9 @@
 use super::*;
 use crate::service_admission::participant_handover::transaction::settlement::verify_settlement;
 
+#[path = "participant_production_restart_tests.rs"]
+mod restart_tests;
+
 fn root(world: &World) -> String {
     crate::blake3_hex(&oasis7_world_state::codec::snapshot_cbor(&world.snapshot()).unwrap())
 }

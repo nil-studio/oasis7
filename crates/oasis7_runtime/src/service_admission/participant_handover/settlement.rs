@@ -29,68 +29,190 @@ pub fn verify_settlement(
     journal: &Journal,
     after_state_root: &str,
 ) -> Result<VerifiedSettlement, String> {
-    let suffix = journal
-        .events
-        .strip_prefix(parent.journal().events.as_slice())
-        .ok_or("production journal prefix changed")?;
-    if suffix.len() < 3 || !parent.state().pending_recipe_jobs.is_empty() {
-        return Err("expected a complete, isolated production cut".into());
-    }
-    let mut copy = parent.clone();
-    let mut writer = ControlPublisher { world: &mut copy };
-    let (debit, publication) = writer
-        .commit_production(proof)
-        .map_err(|e| format!("{e:?}"))?;
-    let publication = publication.ok_or("production already started in parent")?;
-    if &suffix[0] != publication.authorization.as_ref() || &suffix[1] != publication.recipe.as_ref()
-    {
-        return Err("production journal start mismatch".into());
-    }
-    let handover = handover
-        .map(|next| {
-            let intent = &proof.request.control;
-            let (
-                ControlChangeV1::Consume { grant_id, .. },
-                ControlChangeV1::Handover {
-                    grant_id: target, ..
-                },
-            ) = (&intent.change, &next.signer.request.change)
-            else {
-                return Err("expected a production grant handover");
-            };
-            if grant_id != target || next.signer.request.account_key != intent.account_key {
-                return Err("production grant handover changed scope");
-            }
-            let (outcome, change) = writer
-                .commit(&intent.account_key, next)
-                .map_err(|_| "invalid production grant handover")?;
-            if change.is_none_or(|row| row.event != suffix[2])
-                || outcome.cumulative_batches != debit.cumulative_batches
-                || debit.generation.checked_add(1) != Some(outcome.generation)
-            {
-                return Err("production grant handover mismatch");
-            }
-            Ok(outcome)
+    PendingProduction::begin(Box::new(parent.clone()), proof, handover, journal)?
+        .verify_terminal(journal, after_state_root)
+}
+
+/// A Host-authenticated checkpoint, strictly before the completion tick.
+/// Snapshot bytes must use the same encoding as the private artifact store.
+pub struct ProductionCheckpoint<'a> {
+    pub tick: u64,
+    pub journal: &'a Journal,
+    pub snapshot_cbor: &'a [u8],
+}
+
+/// A replayed, still pending job. The caller may verify settlement, but
+/// cannot extract a World, change the signed operation or submit new work.
+pub struct PendingProduction<'a> {
+    copy: Box<World>,
+    proof: &'a ProductionProofV1,
+    start: ProductionPosition,
+    debit: ControlOutcomeV1,
+    handover: Option<ControlOutcomeV1>,
+}
+
+impl<'a> PendingProduction<'a> {
+    fn begin(
+        mut copy: Box<World>,
+        proof: &'a ProductionProofV1,
+        handover: Option<&ControlProofV1>,
+        journal: &Journal,
+    ) -> Result<Self, String> {
+        let suffix = journal
+            .events
+            .strip_prefix(copy.journal().events.as_slice())
+            .ok_or("production journal prefix changed")?;
+        if suffix.len() < 2 + usize::from(handover.is_some())
+            || !copy.state().pending_recipe_jobs.is_empty()
+        {
+            return Err("expected a complete, isolated production cut".into());
+        }
+        let mut writer = ControlPublisher { world: &mut copy };
+        let (debit, publication) = writer
+            .commit_production(proof)
+            .map_err(|e| format!("{e:?}"))?;
+        let publication = publication.ok_or("production already started in parent")?;
+        if &suffix[0] != publication.authorization.as_ref()
+            || &suffix[1] != publication.recipe.as_ref()
+        {
+            return Err("production journal start mismatch".into());
+        }
+        let handover = handover
+            .map(|next| {
+                let intent = &proof.request.control;
+                let (
+                    ControlChangeV1::Consume { grant_id, .. },
+                    ControlChangeV1::Handover {
+                        grant_id: target, ..
+                    },
+                ) = (&intent.change, &next.signer.request.change)
+                else {
+                    return Err("expected a production grant handover");
+                };
+                if grant_id != target || next.signer.request.account_key != intent.account_key {
+                    return Err("production grant handover changed scope");
+                }
+                let (outcome, change) = writer
+                    .commit(&intent.account_key, next)
+                    .map_err(|_| "invalid production grant handover")?;
+                if change.is_none_or(|row| row.event != suffix[2])
+                    || outcome.cumulative_batches != debit.cumulative_batches
+                    || debit.generation.checked_add(1) != Some(outcome.generation)
+                {
+                    return Err("production grant handover mismatch");
+                }
+                Ok(outcome)
+            })
+            .transpose()?;
+        Ok(Self {
+            copy,
+            proof,
+            start: publication.position,
+            debit,
+            handover,
         })
-        .transpose()?;
-    let start = publication.position;
-    let completion_id = complete(&mut copy, start.action_id)?;
-    if copy.journal() != journal || copy.runtime_backpressure_stats().journal_events_evicted != 0 {
-        return Err("production journal differs from execution".into());
     }
-    let bytes =
-        oasis7_world_state::codec::snapshot_cbor(&copy.snapshot()).map_err(|e| e.to_string())?;
-    if crate::blake3_hex(&bytes) != after_state_root
-        || copy.preview_participant_production(proof)?.decision() != Preview::Replayed(debit)
-    {
-        return Err("production terminal state or original debit mismatch".into());
+
+    pub(super) fn recover(
+        copy: Box<World>,
+        proof: &'a ProductionProofV1,
+        handover: Option<&ControlProofV1>,
+        checkpoint: ProductionCheckpoint<'_>,
+    ) -> Result<Self, String> {
+        let mut run = Self::begin(copy, proof, handover, checkpoint.journal)?;
+        let id = run.start.action_id;
+        let world = &mut run.copy;
+        let from = world.state().time;
+        let job = world
+            .state()
+            .pending_recipe_jobs
+            .get(&id)
+            .cloned()
+            .ok_or("missing interrupted production")?;
+        if !(from..job.ready_at).contains(&checkpoint.tick)
+            || job.ready_at - from > MAX_SETTLEMENT_TICKS
+        {
+            return Err("checkpoint outside pending production interval".into());
+        }
+        // Re-execute only the bounded prefix. Never install an offered
+        // snapshot or advance a clock from untrusted checkpoint fields.
+        let balances = |world: &World| {
+            let ledger = world.state().material_ledgers.get(&job.output_ledger);
+            job.produce
+                .iter()
+                .chain(&job.byproducts)
+                .map(|stack| ledger.and_then(|row| row.get(&stack.kind)).copied())
+                .collect::<Vec<_>>()
+        };
+        let before = balances(world);
+        for _ in from..checkpoint.tick {
+            world.step().map_err(|e| format!("{e:?}"))?;
+        }
+        if world.state().time != checkpoint.tick
+            || world.state().pending_recipe_jobs.get(&id) != Some(&job)
+            || world.state().settled_recipe_job_ids.contains(&id)
+            || world.state().recipe_completion_receipts.contains_key(&id)
+            || world.runtime_backpressure_stats().journal_events_evicted != 0
+            || balances(world) != before
+        {
+            return Err("pending production changed before completion".into());
+        }
+        // Authenticate the signed retry against the reconstructed history,
+        // including when the original device no longer controls the Agent.
+        let (original, duplicate) = ControlPublisher { world }
+            .commit_production(proof)
+            .map_err(|e| format!("{e:?}"))?;
+        if original != run.debit
+            || duplicate.is_some()
+            || world.journal() != checkpoint.journal
+            || oasis7_world_state::codec::snapshot_cbor(&world.snapshot())
+                .map_err(|e| e.to_string())?
+                != checkpoint.snapshot_cbor
+        {
+            return Err("production checkpoint or original debit mismatch".into());
+        }
+        Ok(run)
     }
-    Ok(VerifiedSettlement {
-        start,
-        debit,
-        handover,
-        completion_id,
-    })
+
+    /// Internal evidence only. Disclosure still needs current read authority.
+    pub fn original_debit(&self) -> ControlOutcomeV1 {
+        self.debit
+    }
+
+    /// Consume the private continuation on success or failure. The Host
+    /// independently authenticates the terminal journal and state root.
+    pub fn verify_terminal(
+        self,
+        journal: &Journal,
+        after_state_root: &str,
+    ) -> Result<VerifiedSettlement, String> {
+        let Self {
+            mut copy,
+            proof,
+            start,
+            debit,
+            handover,
+        } = self;
+        let completion_id = complete(&mut copy, start.action_id)?;
+        if copy.journal() != journal
+            || copy.runtime_backpressure_stats().journal_events_evicted != 0
+        {
+            return Err("production journal differs from execution".into());
+        }
+        let bytes = oasis7_world_state::codec::snapshot_cbor(&copy.snapshot())
+            .map_err(|e| e.to_string())?;
+        if crate::blake3_hex(&bytes) != after_state_root
+            || copy.preview_participant_production(proof)?.decision() != Preview::Replayed(debit)
+        {
+            return Err("production terminal state or original debit mismatch".into());
+        }
+        Ok(VerifiedSettlement {
+            start,
+            debit,
+            handover,
+            completion_id,
+        })
+    }
 }
 
 fn complete(world: &mut World, id: crate::ActionId) -> Result<WorldEventId, String> {

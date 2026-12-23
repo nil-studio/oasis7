@@ -4,9 +4,11 @@
 //! Even a successful audit cannot authorize a live command.
 use super::{ControlJournalPosition, ControlProofV1, ControlPublisher, Preview, World};
 use crate::{CapabilityAuthorizationEvent, Journal, WorldEvent, WorldEventBody};
-use oasis7_world_state::service_admission::participant_control::ControlOutcomeV1;
 use oasis7_world_state::service_admission::participant_control::transaction::{
     ControlTransactionV1, MAX_OPERATIONS, MAX_TRANSACTION_BYTES,
+};
+use oasis7_world_state::service_admission::participant_control::{
+    ControlOutcomeV1, proof::ProductionProofV1,
 };
 
 /// The exclusive writer only mutates `copy`. Retain it briefly to reconcile
@@ -120,6 +122,23 @@ impl DetachedControlJournal {
         self.operations
             .push((key.clone(), proof.signer.request.operation_id.clone()));
         Ok(())
+    }
+
+    /// Resume one signed start on this private control history, optionally
+    /// followed by an immediate handover. The Host must independently pin
+    /// the parent and interrupted checkpoint. No live state is restored.
+    pub fn recover_production<'a>(
+        self,
+        proof: &'a ProductionProofV1,
+        handover: Option<&ControlProofV1>,
+        checkpoint: super::settlement::ProductionCheckpoint<'_>,
+    ) -> Result<super::settlement::PendingProduction<'a>, String> {
+        super::settlement::PendingProduction::recover(
+            Box::new(self.copy),
+            proof,
+            handover,
+            checkpoint,
+        )
     }
 
     /// Private artifact for the Host's existing journal role, never a public response.
