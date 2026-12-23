@@ -537,6 +537,27 @@ export function TargetsPanel(props) {
                   const kindCopy = () => (core.isLocaleZh(locale())
                     ? (MODULE_KIND_LABELS_ZH[mod.kind] || mod.kind || "设施")
                     : (mod.kind || "facility"));
+                  const isSmelter = () => mod.active_smelter_hearth === true
+                    || mod.kind === "factory"
+                    || String(mod.factory_kind || "").toLowerCase().includes("smelter");
+                  const hubMeta = () => {
+                    const p = pos();
+                    const locs = lists().locations || [];
+                    const explicitId = mod.location_id || mod.anchor?.data?.location_id || "";
+                    let best = explicitId ? locs.find((l) => l.id === explicitId) : null;
+                    let bestCm = best?.pos && p ? Math.hypot(Number(best.pos.x_cm) - Number(p.x_cm), Number(best.pos.y_cm) - Number(p.y_cm)) : Infinity;
+                    if (!best && p) {
+                      for (const loc of locs) {
+                        if (!loc?.pos) continue;
+                        const d = Math.hypot(Number(loc.pos.x_cm) - Number(p.x_cm), Number(loc.pos.y_cm) - Number(p.y_cm));
+                        if (d < bestCm) { bestCm = d; best = loc; }
+                      }
+                    }
+                    if (!best || bestCm > 3_500_000) return "";
+                    const dist = Number.isFinite(bestCm) ? formatWorldAxisDistance(bestCm) : "";
+                    const hubName = best.name || best.label || best.id;
+                    return tr(locale(), `供能站点: ${hubName}${dist ? ` · 距此 ${dist}` : ""}`, `Hub: ${hubName}${dist ? ` · ${dist}` : ""}`);
+                  };
                   return (
                     <button
                       type="button"
@@ -562,7 +583,13 @@ export function TargetsPanel(props) {
                       <div class="badge-row">
                         <span class="entity-id">{mod.id}</span>
                         <Badge class="badge badge--accent">{kindCopy()}</Badge>
+                        <Show when={isSmelter()}>
+                          <Badge class="badge badge--good">{tr(locale(), "🔥 热态冶炼中", "Active Smelter")}</Badge>
+                        </Show>
                       </div>
+                      <Show when={hubMeta()}>
+                        <div class="list-item__meta">{hubMeta()}</div>
+                      </Show>
                     </button>
                   );
                 }}
