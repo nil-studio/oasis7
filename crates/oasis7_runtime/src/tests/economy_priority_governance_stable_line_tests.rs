@@ -1,9 +1,8 @@
-use crate::WorldError;
+use super::*;
 use crate::agent_state::AgentState;
-use crate::state::FactoryProductionSnapshot;
 use crate::{AgentCell, FactoryProductionState, FactoryState, MaterialLedgerId, WorldState};
 
-fn stable_line_minimal_state(factory_id: &str) -> WorldState {
+pub(super) fn stable_line_minimal_state(factory_id: &str) -> WorldState {
     let agent_id = "stable-line-test-agent";
     let site_id = "stable-line-test-site";
     let mut state = WorldState::default();
@@ -33,7 +32,7 @@ fn stable_line_minimal_state(factory_id: &str) -> WorldState {
     state
 }
 
-fn stable_identity_fixture(factory_id: &str) -> World {
+pub(super) fn stable_identity_fixture(factory_id: &str) -> World {
     let mut world = World::new();
     world.submit_action(Action::RegisterAgent {
         agent_id: "builder-a".to_string(),
@@ -78,7 +77,7 @@ fn stable_identity_fixture(factory_id: &str) -> World {
     world
 }
 
-fn complete_identity_recipe(
+pub(super) fn complete_identity_recipe(
     world: &mut World,
     factory_id: &str,
     recipe_id: &str,

@@ -1,24 +1,13 @@
-use super::super::*;
-use super::pos;
-use crate::agent_state::BodyKernelView;
-use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_wasm_abi::{
-    ModuleCallErrorCode, ModuleCallFailure, ModuleCallRequest, ModuleEmit, ModuleOutput,
-    ModuleSandbox,
-};
-use oasis7_wasm_executor::FixedSandbox;
-#[cfg(feature = "wasmtime")]
-use oasis7_wasm_executor::WasmExecutor;
-use std::collections::BTreeMap;
+use super::*;
 
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 fn register_m1_builtin_wasm_artifact(world: &mut World, module_id: &str) -> String {
-    super::super::register_m1_builtin_wasm_module_artifact(world, module_id)
+    crate::register_m1_builtin_wasm_module_artifact(world, module_id)
         .expect("register embedded m1 builtin wasm module artifact")
 }
 
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
-pub(super) fn install_m1_move_rule(world: &mut World) {
+pub(in crate::tests) fn install_m1_move_rule(world: &mut World) {
     let wasm_hash = register_m1_builtin_wasm_artifact(world, M1_MOVE_RULE_MODULE_ID);
 
     let module_manifest = ModuleManifest {
@@ -232,12 +221,12 @@ fn install_m1_transfer_rule_from_hash(world: &mut World, wasm_hash: String) {
 }
 
 #[derive(Debug, Clone)]
-struct MapSandbox {
+pub(super) struct MapSandbox {
     outputs: BTreeMap<String, ModuleOutput>,
 }
 
 impl MapSandbox {
-    fn new(outputs: BTreeMap<String, ModuleOutput>) -> Self {
+    pub(super) fn new(outputs: BTreeMap<String, ModuleOutput>) -> Self {
         Self { outputs }
     }
 }
@@ -256,7 +245,11 @@ impl ModuleSandbox for MapSandbox {
     }
 }
 
-pub(super) fn install_rule_modules(world: &mut World, action_kind: &str, module_ids: &[&str]) {
+pub(in crate::tests) fn install_rule_modules(
+    world: &mut World,
+    action_kind: &str,
+    module_ids: &[&str],
+) {
     let mut manifests = Vec::new();
     for module_id in module_ids {
         let wasm_bytes = format!("rule-{module_id}").into_bytes();
@@ -324,7 +317,7 @@ pub(super) fn install_rule_modules(world: &mut World, action_kind: &str, module_
     world.apply_proposal(proposal_id).unwrap();
 }
 
-fn rule_decision_with_notes(
+pub(super) fn rule_decision_with_notes(
     action_id: u64,
     verdict: RuleVerdict,
     override_action: Option<Action>,
@@ -339,7 +332,7 @@ fn rule_decision_with_notes(
     }
 }
 
-fn rule_decision_output(decision: RuleDecision) -> ModuleOutput {
+pub(super) fn rule_decision_output(decision: RuleDecision) -> ModuleOutput {
     ModuleOutput {
         new_state: None,
         effects: Vec::new(),

@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn product_validation_failure_clears_prior_stable_line_candidate() {
     let factory_id = "factory.identity.product-validation-reset";
@@ -14,17 +16,15 @@ fn product_validation_failure_clears_prior_stable_line_candidate() {
     factory.production.current_recipe_id = Some(recipe_id.to_string());
     factory.production.last_completed_recipe_id = Some(recipe_id.to_string());
     factory.production.same_recipe_repeat_count = 2;
-    factory.production.last_completed_canonical_snapshot = Some(
-        FactoryProductionSnapshot {
-            recipe_id: recipe_id.to_string(),
-            ..FactoryProductionSnapshot::default()
-        },
-    );
+    factory.production.last_completed_canonical_snapshot = Some(FactoryProductionSnapshot {
+        recipe_id: recipe_id.to_string(),
+        ..FactoryProductionSnapshot::default()
+    });
     state.pending_recipe_jobs.insert(
         action_id,
         crate::RecipeJobState {
             industrial_root_ref: None,
-        emergency_power_world_binding: None,
+            emergency_power_world_binding: None,
             committed_recipe_origin: None,
             job_id: action_id,
             requester_agent_id: "stable-line-test-agent".to_string(),
@@ -65,10 +65,7 @@ fn product_validation_failure_clears_prior_stable_line_candidate() {
         .get(factory_id)
         .expect("product-validation reset factory after blocker")
         .production;
-    assert_eq!(
-        production.status,
-        crate::FactoryProductionStatus::Blocked
-    );
+    assert_eq!(production.status, crate::FactoryProductionStatus::Blocked);
     assert_eq!(production.active_jobs, 0);
     assert_eq!(production.last_completed_recipe_id, None);
     assert_eq!(production.same_recipe_repeat_count, 0);
@@ -108,7 +105,10 @@ fn duplicate_recipe_material_stacks_are_rejected_atomically() {
         .expect("duplicate recipe material stacks should become a rejection");
 
     assert_eq!(world.pending_recipe_jobs_len(), 0);
-    assert_eq!(world.ledger_material_balance(&input_ledger, "iron_ingot"), 3);
+    assert_eq!(
+        world.ledger_material_balance(&input_ledger, "iron_ingot"),
+        3
+    );
     assert!(world.journal().events[journal_start..].iter().any(|event| {
         matches!(
             &event.body,

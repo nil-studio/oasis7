@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn due_recipe_jobs_prioritize_survival_over_expansion() {
     let mut world = World::new();

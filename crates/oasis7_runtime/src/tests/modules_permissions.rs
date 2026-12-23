@@ -1,3 +1,7 @@
+use super::*;
+#[cfg(not(feature = "wasmtime"))]
+use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
+
 #[cfg(not(feature = "wasmtime"))]
 #[test]
 fn wasm_executor_skeleton_reports_unavailable() {
@@ -419,7 +423,10 @@ fn assert_modify_phase_contract(
         serde_cbor::from_slice(&sandbox.requests[0].input).expect("decode rule input");
     assert_eq!(rule_input.ctx.stage.as_deref(), Some("pre_action"));
     let original: ActionEnvelope = serde_cbor::from_slice(
-        rule_input.action.as_deref().expect("pre_action action bytes"),
+        rule_input
+            .action
+            .as_deref()
+            .expect("pre_action action bytes"),
     )
     .expect("decode original action");
     assert_eq!(original.id, action_id);
@@ -820,15 +827,19 @@ fn step_with_modules_routes_same_module_id_as_isolated_instances() {
         .expect("first tick with module instances");
     assert_eq!(sandbox.traces.len(), 2);
     assert_eq!(sandbox.states.len(), 2);
-    assert!(sandbox
-        .states
-        .iter()
-        .all(|state| state.as_ref().is_none_or(Vec::is_empty)));
+    assert!(
+        sandbox
+            .states
+            .iter()
+            .all(|state| state.as_ref().is_none_or(Vec::is_empty))
+    );
     assert!(sandbox.origin_kinds.iter().any(|kind| kind == "tick"));
-    assert!(sandbox
-        .origin_kinds
-        .iter()
-        .any(|kind| kind == "infrastructure_tick"));
+    assert!(
+        sandbox
+            .origin_kinds
+            .iter()
+            .any(|kind| kind == "infrastructure_tick")
+    );
     let first_tick_traces = sandbox.traces.clone();
 
     world

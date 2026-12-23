@@ -1,4 +1,4 @@
-use crate::state::ModuleReleaseRequestStatus;
+use super::*;
 
 #[path = "module_action_loop_release_controls_tests.rs"]
 mod release_controls_tests;
@@ -6,15 +6,15 @@ mod release_controls_tests;
 #[path = "module_release_raw_publication_transaction_regressions.rs"]
 mod raw_publication_transaction_regressions;
 
-const LOCAL_FINALITY_SIGNER_1: &str = "governance.local.finality.signer.1";
-const LOCAL_FINALITY_SIGNER_2: &str = "governance.local.finality.signer.2";
+pub(super) const LOCAL_FINALITY_SIGNER_1: &str = "governance.local.finality.signer.1";
+pub(super) const LOCAL_FINALITY_SIGNER_2: &str = "governance.local.finality.signer.2";
 const TEST_FINALITY_SIGNER_3: &str = "governance.test.finality.signer.3";
 const TEST_RELEASE_BUILDER_IMAGE_DIGEST: &str =
     "sha256:1111111111111111111111111111111111111111111111111111111111111111";
 const TEST_RELEASE_CONTAINER_PLATFORM: &str = "linux-x86_64";
 const TEST_RELEASE_CANONICALIZER_VERSION: &str = "strip-custom-sections-v1";
 
-fn bind_release_roles(
+pub(super) fn bind_release_roles(
     world: &mut World,
     operator_agent_id: &str,
     target_agent_id: &str,
@@ -28,7 +28,11 @@ fn bind_release_roles(
     world.step().expect("bind module release roles");
 }
 
-fn assert_rule_denied_note_for_action(world: &World, action_id: ActionId, expected: &str) {
+pub(super) fn assert_rule_denied_note_for_action(
+    world: &World,
+    action_id: ActionId,
+    expected: &str,
+) {
     let notes = world
         .journal()
         .events
@@ -60,7 +64,7 @@ fn request_manifest_identity(world: &World, request_id: u64) -> ModuleArtifactId
         .expect("module release request artifact identity")
 }
 
-fn submit_test_module_release_attestation(
+pub(super) fn submit_test_module_release_attestation(
     world: &mut World,
     operator_agent_id: &str,
     request_id: u64,
@@ -193,7 +197,7 @@ fn bind_attestor_node_identity(world: &mut World, node_id: &str) {
         .expect("bind attestor node identity");
 }
 
-fn set_module_release_attestation_epoch_snapshot(
+pub(super) fn set_module_release_attestation_epoch_snapshot(
     world: &mut World,
     threshold: u16,
     signer_node_ids: &[&str],
@@ -811,8 +815,7 @@ fn module_release_submit_attestation_rejects_conflicting_duplicate() {
     assert!(!mapping.receipt_evidence_conflict);
 }
 
-#[test]
-fn module_release_apply_rejects_when_attestation_threshold_not_met() {
+pub(super) fn run_module_release_apply_rejects_when_attestation_threshold_not_met() {
     let mut world = World::new();
     register_agent(&mut world, "publisher-1");
     register_agent(&mut world, "operator-1");
@@ -949,8 +952,7 @@ fn module_release_apply_rejects_when_attestor_not_in_epoch_snapshot() {
     assert_rule_denied_note_for_action(&world, action_id, "attestation threshold not met");
 }
 
-#[test]
-fn module_release_apply_rejects_when_attestation_receipt_evidence_mismatches() {
+pub(super) fn run_module_release_apply_rejects_when_attestation_receipt_evidence_mismatches() {
     let mut world = World::new();
     register_agent(&mut world, "publisher-1");
     register_agent(&mut world, "operator-1");

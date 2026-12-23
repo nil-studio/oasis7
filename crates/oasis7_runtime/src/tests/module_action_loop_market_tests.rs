@@ -58,10 +58,12 @@ fn module_artifact_listing_and_purchase_transfers_owner_and_settles_price() {
         world.state().module_artifact_owners.get(&wasm_hash),
         Some(&"buyer-1".to_string())
     );
-    assert!(!world
-        .state()
-        .module_artifact_listings
-        .contains_key(&wasm_hash));
+    assert!(
+        !world
+            .state()
+            .module_artifact_listings
+            .contains_key(&wasm_hash)
+    );
     assert_eq!(
         world
             .agent_resource_balance("buyer-1", ResourceKind::Data)
@@ -226,10 +228,12 @@ fn delist_module_artifact_removes_listing_and_charges_data_fee() {
     assert_eq!(delisted_hash, &wasm_hash);
     assert_eq!(*fee_kind, ResourceKind::Data);
     assert!(*fee_amount > 0);
-    assert!(!world
-        .state()
-        .module_artifact_listings
-        .contains_key(&wasm_hash));
+    assert!(
+        !world
+            .state()
+            .module_artifact_listings
+            .contains_key(&wasm_hash)
+    );
     let after_data = world
         .agent_resource_balance("seller-1", ResourceKind::Data)
         .expect("seller data after delist");

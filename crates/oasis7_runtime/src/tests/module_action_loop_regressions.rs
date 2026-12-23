@@ -1,3 +1,5 @@
+use super::*;
+
 fn product_only_profile_changes(product_id: &str) -> ModuleProfileChanges {
     ModuleProfileChanges {
         product_profiles: vec![ProductProfileV1 {

@@ -1,9 +1,4 @@
-use super::super::*;
-use super::pos;
-use oasis7_agent_api::world_action::ResourceKind;
-use std::fs;
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use super::*;
 
 #[path = "gameplay_protocol_policy_tests.rs"]
 mod policy_tests;
@@ -14,7 +9,7 @@ mod sandbox;
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 use sandbox::GameplayDirectiveSandbox;
 
-fn register_agents(world: &mut World, agent_ids: &[&str]) {
+pub(super) fn register_agents(world: &mut World, agent_ids: &[&str]) {
     for (index, agent_id) in agent_ids.iter().enumerate() {
         world.submit_action(Action::RegisterAgent {
             agent_id: (*agent_id).to_string(),
@@ -24,7 +19,7 @@ fn register_agents(world: &mut World, agent_ids: &[&str]) {
     world.step().expect("register agents");
 }
 
-fn set_agent_resources(world: &mut World, agent_id: &str, electricity: i64, data: i64) {
+pub(super) fn set_agent_resources(world: &mut World, agent_id: &str, electricity: i64, data: i64) {
     world
         .set_agent_resource_balance(agent_id, ResourceKind::Electricity, electricity)
         .expect("set electricity");
@@ -33,13 +28,13 @@ fn set_agent_resources(world: &mut World, agent_id: &str, electricity: i64, data
         .expect("set data");
 }
 
-fn seed_war_ready_resources(world: &mut World, agent_ids: &[&str]) {
+pub(super) fn seed_war_ready_resources(world: &mut World, agent_ids: &[&str]) {
     for agent_id in agent_ids {
         set_agent_resources(world, agent_id, 120, 120);
     }
 }
 
-fn last_domain_event(world: &World) -> &DomainEvent {
+pub(super) fn last_domain_event(world: &World) -> &DomainEvent {
     let event = world.journal().events.last().expect("domain event");
     let WorldEventBody::Domain(domain_event) = &event.body else {
         panic!("expected domain event");
@@ -47,7 +42,7 @@ fn last_domain_event(world: &World) -> &DomainEvent {
     domain_event
 }
 
-fn assert_latest_rule_denied_contains(world: &World, needle: &str) {
+pub(super) fn assert_latest_rule_denied_contains(world: &World, needle: &str) {
     let notes = world
         .journal()
         .events
@@ -67,7 +62,7 @@ fn assert_latest_rule_denied_contains(world: &World, needle: &str) {
     );
 }
 
-fn local_guardians() -> Vec<String> {
+pub(super) fn local_guardians() -> Vec<String> {
     vec![
         "governance.local.finality.signer.1".to_string(),
         "governance.local.finality.signer.2".to_string(),
@@ -95,7 +90,7 @@ fn open_governance_proposal_by(
     world.step().expect("open governance proposal");
 }
 
-fn open_governance_proposal(
+pub(super) fn open_governance_proposal(
     world: &mut World,
     proposal_key: &str,
     window_ticks: u64,
@@ -112,7 +107,7 @@ fn open_governance_proposal(
     );
 }
 
-pub(super) fn authorize_policy_update(
+pub(in crate::tests) fn authorize_policy_update(
     world: &mut World,
     operator_agent_id: &str,
     proposal_key: &str,
@@ -152,7 +147,7 @@ pub(super) fn authorize_policy_update(
     assert!(proposal.total_weight_at_finalize >= 3);
 }
 
-fn advance_until_auto_crisis(world: &mut World) -> String {
+pub(super) fn advance_until_auto_crisis(world: &mut World) -> String {
     for _ in 0..64 {
         world.step().expect("advance for crisis cycle");
         if let Some((crisis_id, _)) = world

@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn main_token_policy_update_is_delayed_and_audited_before_it_affects_issuance() {
     let mut world = World::new();
@@ -70,9 +72,11 @@ fn main_token_policy_update_is_delayed_and_audited_before_it_affects_issuance() 
         }
         other => panic!("expected MainTokenPolicyUpdateScheduled, got {other:?}"),
     };
-    assert!(world
-        .main_token_scheduled_policy_update(effective_epoch)
-        .is_some());
+    assert!(
+        world
+            .main_token_scheduled_policy_update(effective_epoch)
+            .is_some()
+    );
 
     world.submit_action(Action::ApplyMainTokenEpochIssuance {
         epoch_index: effective_epoch - 1,
@@ -122,9 +126,11 @@ fn main_token_policy_update_requires_approved_or_applied_governance_proposal() {
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => match reason {
             RejectReason::RuleDenied { notes } => {
-                assert!(notes
-                    .iter()
-                    .any(|note| note.contains("governance proposal not found")));
+                assert!(
+                    notes
+                        .iter()
+                        .any(|note| note.contains("governance proposal not found"))
+                );
             }
             other => panic!("expected RuleDenied, got {other:?}"),
         },
@@ -213,12 +219,16 @@ fn main_token_policy_update_rejects_out_of_bounds_configuration() {
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => match reason {
             RejectReason::RuleDenied { notes } => {
-                assert!(notes
-                    .iter()
-                    .any(|note| note.contains("update main token policy rejected")));
-                assert!(notes
-                    .iter()
-                    .any(|note| note.contains("split sum must be 10000")));
+                assert!(
+                    notes
+                        .iter()
+                        .any(|note| note.contains("update main token policy rejected"))
+                );
+                assert!(
+                    notes
+                        .iter()
+                        .any(|note| note.contains("split sum must be 10000"))
+                );
             }
             other => panic!("expected RuleDenied, got {other:?}"),
         },
@@ -352,9 +362,11 @@ fn main_token_treasury_distribution_requires_approved_or_applied_governance_prop
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => match reason {
             RejectReason::RuleDenied { notes } => {
-                assert!(notes
-                    .iter()
-                    .any(|note| note.contains("governance proposal not found")));
+                assert!(
+                    notes
+                        .iter()
+                        .any(|note| note.contains("governance proposal not found"))
+                );
             }
             other => panic!("expected RuleDenied, got {other:?}"),
         },
@@ -479,9 +491,11 @@ fn main_token_treasury_distribution_rejects_unsupported_bucket_and_duplicate_dis
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => match reason {
             RejectReason::RuleDenied { notes } => {
-                assert!(notes
-                    .iter()
-                    .any(|note| note.contains("distribution_id already exists")));
+                assert!(
+                    notes
+                        .iter()
+                        .any(|note| note.contains("distribution_id already exists"))
+                );
             }
             other => panic!("expected RuleDenied, got {other:?}"),
         },
@@ -531,9 +545,7 @@ fn restricted_claim_liveops_pool_top_up_moves_balance_and_records_event() {
             );
             assert_eq!(*amount, 300);
         }
-        other => panic!(
-            "expected RestrictedStarterClaimLiveopsPoolToppedUp, got {other:?}"
-        ),
+        other => panic!("expected RestrictedStarterClaimLiveopsPoolToppedUp, got {other:?}"),
     }
     assert_eq!(
         world.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL),
@@ -575,9 +587,11 @@ fn restricted_claim_liveops_pool_top_up_rejects_wrong_controller_slot_and_duplic
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => match reason {
             RejectReason::RuleDenied { notes } => {
-                assert!(notes
-                    .iter()
-                    .any(|note| note.contains("ecosystem treasury controller slot")));
+                assert!(
+                    notes
+                        .iter()
+                        .any(|note| note.contains("ecosystem treasury controller slot"))
+                );
             }
             other => panic!("expected RuleDenied, got {other:?}"),
         },
@@ -600,9 +614,11 @@ fn restricted_claim_liveops_pool_top_up_rejects_wrong_controller_slot_and_duplic
     match &world.journal().events.last().expect("event").body {
         WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => match reason {
             RejectReason::RuleDenied { notes } => {
-                assert!(notes
-                    .iter()
-                    .any(|note| note.contains("top_up_id already exists")));
+                assert!(
+                    notes
+                        .iter()
+                        .any(|note| note.contains("top_up_id already exists"))
+                );
             }
             other => panic!("expected RuleDenied, got {other:?}"),
         },
