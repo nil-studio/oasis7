@@ -638,10 +638,14 @@ impl IdentityService {
             deny_unknown_fields
         )]
         enum Operation {
-            FormalLookup(Box<OwnerLookupV1>),
-            FormalTaskCreate(Box<TaskSubmit>),
-            FormalGoalPrepare(Box<SignedGoalPrepareV1>),
-            FormalGoalPublish(Box<TaskSubmit>),
+            #[serde(rename = "formal_lookup")]
+            Lookup(Box<OwnerLookupV1>),
+            #[serde(rename = "formal_task_create")]
+            TaskCreate(Box<TaskSubmit>),
+            #[serde(rename = "formal_goal_prepare")]
+            GoalPrepare(Box<SignedGoalPrepareV1>),
+            #[serde(rename = "formal_goal_publish")]
+            GoalPublish(Box<TaskSubmit>),
         }
         let envelope: Envelope = parse_request(bytes).map_err(|_| reject("invalid_request"))?;
         if serde_json::to_value(&envelope).map_err(|_| reject("invalid_request"))?
@@ -652,10 +656,10 @@ impl IdentityService {
         let Envelope { access, operation } = envelope;
         let entry = self.participant_entry.as_ref().ok_or_else(unavailable)?;
         self.check_participant_subject(&access.owner.request, account, entry)?;
-        let publish = matches!(&operation, Operation::FormalGoalPublish(_));
+        let publish = matches!(&operation, Operation::GoalPublish(_));
         let q = match operation {
-            Operation::FormalLookup(q) => q,
-            Operation::FormalGoalPrepare(q) => {
+            Operation::Lookup(q) => q,
+            Operation::GoalPrepare(q) => {
                 if !entry.formal_goal_enabled
                     || q.subject_public_key != access.owner.subject_public_key
                     || access.read.request.scope_id != format!("agent:{}", q.request.agent_id)
@@ -671,7 +675,7 @@ impl IdentityService {
                     Some(OwnerWrite::Prepare(&q)),
                 );
             }
-            Operation::FormalTaskCreate(submit) | Operation::FormalGoalPublish(submit) => {
+            Operation::TaskCreate(submit) | Operation::GoalPublish(submit) => {
                 submit.validate().map_err(|_| reject("invalid_request"))?;
                 let (public, agent) = match &submit.signed_payload {
                     WorldServicePayloadV1::GameTaskCreate(signed) if !publish => {
