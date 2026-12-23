@@ -14,7 +14,7 @@
 - 专业域权威：[LLM/provider](../../world-simulator/llm/README.md)；[模型连接系统设计](../../world-simulator/llm/self-supplied-model-connection.design.md)
 - 适用入口：受支持部署的主 Web `viewer`；Launcher 可复用同一配置入口，不产生新玩家访问模式。
 
-本文拥有“玩家在网页使用自己的模型账户驱动第一方 Agent”的体验与验收。模型调用、凭证处理由 Agent 客户端侧负责；世界授权、任务、动作和结果仍由现有专业合同拥有。此处 BYOK 指玩家提供模型服务 Key，不等同于 OpenRouter 将其他厂商 Key 接入其账户的同名功能。
+本文拥有玩家在正式网页为第一方 Agent 选择模型接入能力的体验与验收（端侧 AI 与自带模型账户 BYOK 是平行选项）。模型调用、凭证处理由 Agent 客户端侧负责；世界授权、任务、动作和结果仍由现有专业合同拥有。此处 BYOK 指玩家提供模型服务 Key，不等同于 OpenRouter 将其他厂商 Key 接入其账户的同名功能。
 
 ## 设计适用性与生命周期闭合
 
@@ -30,9 +30,11 @@
 
 ### 1.2 目标与成功含义
 
-目标主路径是：进入受支持网页 → 选择第一方执行方 → 选择供应商、填写 Key 和确认模型 → 测试连接 → 确认有效任务/委托与运行限制 → 开始。已有合法 Agent、目标和授权可以复用，不要求重复录入；连接本身不认领 Agent、不授予世界权限、不开始持续计费运行。
+目标主路径是：进入受支持网页 → 选择第一方执行方 → 选择模型来源 → 检查对应模型能力及必要资源/费用 → 确认有效任务/委托与运行限制 → 开始。仅 BYOK 分支需要选择供应商、填写 Key 并明确执行连接检查；端侧无需 Key。已有合法 Agent、目标和授权可以复用，不要求重复录入；连接本身不认领 Agent、不授予世界权限、不开始持续计费运行。
 
 成功必须同时区分模型可用、执行方可运行、游戏授权有效和世界实际结果；回答一句文本不等于 Agent 已经能玩游戏。
+
+玩家不持有远端 Key 时，可在支持设备上显式选择端侧 AI，或直接手动操作；不因设备缺少本地模型而自动产生远端调用。正式世界的模型来源不是玩家身份、执行方或游戏模式。下列供应商、Key、费用和网络连接条款仅适用于 BYOK 分支，端侧能力与共享行为由 [REQ-BROWSER-PROVIDER-001](#req-browser-provider-001) 收口。
 
 ### 1.3 依据与假设
 
@@ -42,9 +44,9 @@
 
 [本机身份首访](../../p2p/blockchain/hosted-public-join-key-based-onboarding.prd.md#trial-first)与已保护账号共用正式世界的模型连接规则。登记、回访、绑定与手动首批生产不要求模型 Key，不自动开始推理或继承其他账号、设备或旧教学的凭据与付费授权。选择代办时先核对实际账号、任务和执行权限，再按本文确认费用与停止条件。
 
-首期目标为 DeepSeek 官方和 OpenRouter 的自带推理 Key、浏览器本地连接、模型兼容检查、开始/停止、换 Key/模型、失效恢复及脱敏诊断。提供经当前发行组合验证的供应商/模型预设，不承诺供应商目录里的所有模型可玩；无已验证预设时显示不可用而不是随意推荐。
+BYOK 分支目标为 DeepSeek 官方和 OpenRouter 的自带推理 Key、浏览器本地连接、模型兼容检查、开始/停止、换 Key/模型、失效恢复及脱敏诊断。提供经当前发行组合验证的供应商/模型预设，不承诺供应商目录里的所有模型可玩；无已验证预设时显示不可用而不是随意推荐。
 
-目标架构改为玩家保持游戏网页打开，由浏览器直接请求所选供应商并运行第一方 Agent 循环；Key 仅持久保存在该站点 localStorage，发送时只交给选定供应商，不上传 Oasis7 后端。浏览器持有 Key，不代表世界服务授予任务权限。支持入口必须同时具备供应商 CORS、页面 CSP、浏览器执行适配与合法游戏接口；缺少任一条件先说明不可用，不以收集 Key 或服务端代理兜底。
+BYOK 分支由玩家保持游戏网页打开，浏览器直接请求所选供应商并运行第一方 Agent 循环；Key 仅持久保存在该站点 localStorage，发送时只交给选定供应商，不上传 Oasis7 后端。浏览器持有 Key，不代表世界服务授予任务权限。支持入口必须同时具备供应商 CORS、页面 CSP、浏览器执行适配与合法游戏接口；缺少任一条件先说明不可用，不以收集 Key 或服务端代理兜底。
 
 普通网页登录、旧 Agent 认领与规范 Task 所有权是不同前置。页面在接收模型 Key 前核对当前浏览器 owner 的规范参与者与活动任务；未绑定的新账号可明确确认准备自己的参与者、任务及目标，且不自动启动模型。已有绑定必须复用，owner 不匹配或原件未知时阻塞并保留恢复入口，不创建替代 Agent。规范任务准备、executor 授权和计费运行分别确认，不能由保存 Key 隐式完成。
 
@@ -55,6 +57,8 @@
 用户的供应商账户承担模型费用。绕开的是外部聚合额度账户/充值前置，不是游戏内 Agent 认领、维护、资源、授权或执行规则；免费进入与可选服务的边界继续消费[玩家接入产品合同](../player-entry-distribution/free-entry-world-progression-and-recognition.prd.md)。
 
 ## 3. 玩家体验与决策
+
+进入正式 Agent 的同一模型面板，可选择“设备本地 AI”“BYOK（自带模型账户）”或不用模型。下面的表是 BYOK 配置流程；本地模型不显示 Key 输入，也不借用 BYOK 的启用条件。设备支持状态、模型下载/初始化状态和合法游戏执行状态分别呈现。
 
 | 阶段 | 玩家知道什么 | 可以选择什么 | 代价/承诺 | 可观察结果 | 下一步 |
 | --- | --- | --- | --- | --- | --- |
@@ -159,6 +163,25 @@ Trace ID: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d
 - 实现与验证依据：[PR #4788](https://github.com/nil-studio/oasis7/pull/4788) 与[PR #4812][r1] 已交付供应商/模型预设、工具协议能力检查及固定失败分类和网页安全诊断；历史受控 DeepSeek 实际调用只支持原候选/场景，不能代签 OpenRouter、全部模型路由或本轮主干的完整可玩性。
 - 剩余范围：两家供应商及具体模型/协议/路由的独立工具闭环、真实网页和失败组合证据仍不完整；受控 DeepSeek、prepared StarterChain 或单一供应商成功不能证明完整支持或正式发行。
 
+<a id="req-browser-provider-001"></a>
+
+### REQ-BROWSER-PROVIDER-001：正式端侧 AI 与 BYOK 的平行接入
+
+Trace ID: O7-REQ-35880ae9-b972-4892-96c1-bb9163db840c
+
+- 适用条件：已进入正式游戏客户端且玩家选择第一方 Agent 的受支持运行环境；不要求模型才能登记、登录或手动游戏。
+- 要求：设备本地推理和 BYOK 远端推理是可独立启用与检查的同一 Agent 模型来源。两者共享任务、目标、游戏权限、工具、结果、停止与恢复；模型就绪不赋予游戏权限，不新建角色、第二套玩法或教学经济。
+- 资源与选择：选择端侧时提示设备支持、模型版本、下载或初始化所需资源，在玩家明确同意前不下载或推理；只在本机推理，不向远端模型发送输入。BYOK 保留其独立的 Key、费用确认及供应商支持合同。没有可用模型、初始化失败或资源不足时明确反馈，手动及已支持的其他显式选项保留，禁止隐式云端回退、自动付费、伪装规则为 AI。
+- 切换与恢复：停止旧推理代，分别处理在途模型结果及已提交世界原件；核对当前任务、授权和新模型能力后明确开始新运行。保留归属、实际结果和未知原操作，不重发、不自动恢复模型或世界效果。
+- 理由：扩大低门槛模型接入，不复制业务链路或改变世界权威。
+- 专业权威：[DES-BROWSER-PROVIDER-001](../../world-simulator/llm/self-supplied-model-connection.design.md#des-browser-provider-001)。
+- 验收：[AC-BROWSER-PROVIDER-001](#ac-browser-provider-001)。
+- 系统设计状态：已覆盖
+- 系统设计依据：[DES-BROWSER-PROVIDER-001](../../world-simulator/llm/self-supplied-model-connection.design.md#des-browser-provider-001)。
+- 实现状态：未实现
+- 实现与验证依据：现有浏览器 Runner 的模型调用接缝及 BYOK 正式适配是复用基础；不证明端侧 AI 已接入或两者已平行。
+- 剩余范围：正式端侧 provider、共同模型连接/切换接口与实际兼容设备、无远端模型调用和真实正式世界验收。
+
 ## 5. 验收与证据
 
 <a id="ac-byok-001"></a>
@@ -221,6 +244,18 @@ Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d；覆盖 [REQ-BYOK-005](
 
 则：每个结果有结构化错误与安全下一步；未覆盖组合保持不可用/实验性，文本连通和一个供应商成功不能代签另一个。
 
+<a id="ac-browser-provider-001"></a>
+
+### AC-BROWSER-PROVIDER-001：平行模型接入与正式世界连续性
+
+Trace refs: O7-REQ-35880ae9-b972-4892-96c1-bb9163db840c；覆盖 [REQ-BROWSER-PROVIDER-001](#req-browser-provider-001)。
+
+给定：同一正式候选的合法任务和独立测试账号，支持端侧模型的真实设备、明确授权的 BYOK 配置，以及不支持端侧的设备。
+
+当：分别选择端侧 AI、BYOK 与手动；核对端侧未安装、待初始化、资源不足与失败，并在正常模型运行、停止、切换、刷新、多标签、迟到结果或原操作未知时观察。
+
+则：本地选择不需 Key、不发生远端模型调用；BYOK 不依赖本地模型；手动不依赖两者。独立能力与运行状态准确可见；真实有界委托按同一游戏入口取得归属正确的权威结果。停止、跨来源切换及恢复不重复提交、不扩大授权、保留原结果。未经确认不下载、不开始、不付费或回退；失败保持安全可恢复。离线 fixture 不代签真实设备推理、真实供应商费用或世界结果。
+
 ### 5.1 追踪
 
 > **表注：** 下表各行上位承诺均为 [第一方客户端][r2]；验证证据列所链手册条目均为计划验证（不声明已运行，真实供应商调用另需显式授权）。
@@ -232,6 +267,7 @@ Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d；覆盖 [REQ-BYOK-005](
 | [REQ-BYOK-003](#req-byok-003) / [AC-BYOK-003](#ac-byok-003) | `agent_engineer / runtime_engineer` | [DES-BYOK-003][r8] | [BYOK-04 / BYOK-05](../../testing/manual/self-supplied-model-connection.manual.md#byok-04)（同表注） | `test_tier_full` |
 | [REQ-BYOK-004](#req-byok-004) / [AC-BYOK-004](#ac-byok-004) | `agent_engineer / runtime_engineer` | [DES-BYOK-004][r9] | [BYOK-06](../../testing/manual/self-supplied-model-connection.manual.md#byok-06)（同表注） | `test_tier_full` |
 | [REQ-BYOK-005](#req-byok-005) / [AC-BYOK-005](#ac-byok-005) | `agent_engineer / qa_engineer` | [DES-BYOK-005][r10] | [BYOK-07 / BYOK-08](../../testing/manual/self-supplied-model-connection.manual.md#byok-07)（同表注） | `test_tier_full` |
+| [REQ-BROWSER-PROVIDER-001](#req-browser-provider-001) / [AC-BROWSER-PROVIDER-001](#ac-browser-provider-001) | `viewer_engineer / agent_engineer / qa_engineer` | [DES-BROWSER-PROVIDER-001](../../world-simulator/llm/self-supplied-model-connection.design.md#des-browser-provider-001) | [BROWSER-PROVIDER-01](../../testing/manual/self-supplied-model-connection.manual.md#browser-provider-01)（计划验证） | `test_tier_full` |
 
 ### 5.2 效果与证据范围
 
@@ -251,7 +287,7 @@ Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d；覆盖 [REQ-BYOK-005](
 
 ## 7. 设计取舍与未决问题
 
-采用浏览器直接请求供应商并运行第一方 Agent 循环，Key 仅持久保存在本站 localStorage；旧可信服务端会话处理和 Key 不落盘的选择已被本目标取代。刷新后保留配置可减少重复输入，但同源脚本可读取 Key，共享设备和站点脚本安全由玩家与部署方共同承担，页面须在保存前明确告知。模型请求只发往已验证的供应商预设，游戏授权仍走既有签名与任务合同；CSP、供应商 CORS 或浏览器能力不足时禁用，不自动退回服务端处理。无人值守托管、跨设备保存与 OAuth 仍留待后续独立设计。
+采用同一浏览器第一方 Agent 循环和两种模型来源；BYOK 直接请求供应商，Key 仅持久保存在本站 localStorage；旧可信服务端会话处理和 Key 不落盘的选择已被本目标取代。刷新后保留配置可减少重复输入，但同源脚本可读取 Key，共享设备和站点脚本安全由玩家与部署方共同承担，页面须在保存前明确告知。模型请求只发往已验证的供应商预设，游戏授权仍走既有签名与任务合同；CSP、供应商 CORS 或浏览器能力不足时禁用，不自动退回服务端处理。无人值守托管、跨设备保存与 OAuth 仍留待后续独立设计。
 
 待核实的是具体部署安全评审、两家所选模型兼容性及真实玩家体验；凭证去向、失败兜底或世界授权例外不由实现者自行决定。
 
