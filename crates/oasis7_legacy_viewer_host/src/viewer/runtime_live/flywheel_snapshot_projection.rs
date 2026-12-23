@@ -174,7 +174,8 @@ impl ViewerRuntimeLiveServer {
         let receipts: Vec<DilemmaCommittedReceiptV1> =
             serde_json::from_value(serde_json::to_value(&f.committed_receipts).unwrap_or_default())
                 .unwrap_or_default();
-        let owner_ov = f.authoritative_live_owner_override();
+        let live_owner_id = f.live_owner_id.clone();
+        let owner_ov = f.live_owner_resolved.then_some(live_owner_id.as_deref());
         let act = pg.available_actions.first().map(|a| a.action_id.as_str());
         let consumes = infer_consumed_secondary_metrics_for_action(
             act,
