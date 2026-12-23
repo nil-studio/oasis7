@@ -67,7 +67,7 @@ function participantRequest({ config, fetchImpl = globalThis.fetch, signal }) {
           try { value = JSON.parse(await boundedText(response, 4096)); } catch { /* Only status survives malformed or oversized errors. */ }
           stopped(); fail("participant_request_failed", gatewayFailureDiagnostic(value, response.status, stage));
         }
-        const responseLimit = path === "/entry-owner/control" && ["formal_goal_snapshot", "formal_context_prepare", "formal_context_lookup"].includes(JSON.parse(options.body)?.operation?.kind)
+        const responseLimit = path === "/entry-owner/control" && ["formal_goal_snapshot", "formal_context_prepare", "formal_context_lookup", "formal_task_read"].includes(JSON.parse(options.body)?.operation?.kind)
           ? 4 * 1024 * 1024 : maximum;
         const declared = response.headers?.get?.("content-length");
         if (declared !== null && declared !== undefined && (!/^[0-9]+$/.test(declared) || Number(declared) > responseLimit)) fail("participant_response_limit");
@@ -236,8 +236,9 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     const formalContextLookup = formal && !!publication && phases.formal_context_lookup === true;
     const formalContextPrepare = formalSnapshot && formalContextLookup && phases.formal_context_prepare === true;
     const formalNative = formalSetup && phases.formal_native_delegation === true;
+    const formalFactory = formalNative && formalContextPrepare && phases.formal_first_factory === true;
     if ((formalTaskCreate || formalGoalPublish || formalSetup) && !publication) fail("participant_discovery_mismatch");
-    return { admission: decoded(admissionRaw), anchor, publication, formalTaskCreate, formalGoalPublish, formalIndustry, formalSetup, formalSnapshot, formalContextLookup, formalContextPrepare, formalNative, registrationEnabled: reply.new_registration_enabled === true };
+    return { admission: decoded(admissionRaw), anchor, publication, formalTaskCreate, formalGoalPublish, formalIndustry, formalSetup, formalSnapshot, formalContextLookup, formalContextPrepare, formalNative, formalFactory, registrationEnabled: reply.new_registration_enabled === true };
   }
   function formalReadRequired(row) {
     return row.formalRegistration || row.registrationFormalLookup || row.ownerRead?.read?.request?.formal_anchor;
@@ -288,7 +289,7 @@ export function createBrowserParticipantEntry({ config, codec, ownerSigner, acco
     return { owner: clone(record.owner), admission: authorized.admission, ownerControl: { rawJson: raw },
       ...(authorized.anchor ? { formalTaskCreate: authorized.formalTaskCreate, formalGoalPublish: authorized.formalGoalPublish,
         formalIndustry: authorized.formalIndustry, formalSetup: authorized.formalSetup, formalNative: authorized.formalNative, formalSnapshot: authorized.formalSnapshot,
-        formalContextLookup: authorized.formalContextLookup, formalContextPrepare: authorized.formalContextPrepare } : {}),
+        formalContextLookup: authorized.formalContextLookup, formalContextPrepare: authorized.formalContextPrepare, formalFactory: authorized.formalFactory } : {}),
       ...(includeAccess ? { access, ownerLookupPublication: authorized.publication } : {}) };
   }
   async function ensureOwner() {

@@ -60,6 +60,11 @@ impl FormalLiveService {
             {
                 Err("expected owner control access".into())
             }
+            WorldServicePayloadV1::Cognition(_) | WorldServicePayloadV1::Scheduler(_)
+                if first_factory_enabled() =>
+            {
+                self.owner_executor_cut(&q.access, &q.submit)
+            }
             WorldServicePayloadV1::Delegation(_)
             | WorldServicePayloadV1::GameExecutorControl(_)
             | WorldServicePayloadV1::GameNativeDelegation(_) => {
@@ -89,6 +94,62 @@ impl FormalLiveService {
                 &self.signer,
             ),
         }
+    }
+
+    fn owner_executor_cut(
+        &self,
+        access: &ParticipantOwnerViewRequestV1,
+        submit: &SubmitIntentRequest<WorldServicePayloadV1>,
+    ) -> Result<(PublishedReadCut, PinnedReadCut), String> {
+        use oasis7_agent_api::world_action::{Action, MaterialLedgerId};
+        use oasis7_client_api::world_service::participant_discovery::formal_owner_authority;
+        if access.read.request.deadline_unix_ms.is_some() || submit.deadline_unix_ms.is_some() {
+            return Err("recoverable executor original required".into());
+        }
+        let (pin, publication, observed) = self.participant_owner_observation(access)?;
+        let payload = serde_json::from_value(
+            serde_json::to_value(&submit.signed_payload).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        formal_owner_authority::validate_executor_write(&observed, &payload)?;
+        let fence = formal_owner_authority::executor_fence(&payload)?;
+        let world = publication.world();
+        let executor = &fence
+            .executor_binding
+            .as_ref()
+            .ok_or("missing executor")?
+            .executor_public_key;
+        game_task::validate_task_executor(world, fence, executor)?;
+        if let WorldServicePayloadV1::Cognition(s) = &submit.signed_payload {
+            let claim = world.ordinary_starter_status(Some(&fence.agent_id)).claim;
+            let valid = match (&s.request.action, claim) {
+                (Action::WorldRule { .. }, None) => true,
+                (Action::BuildFactory { site_id, spec, .. }, Some(c)) => {
+                    site_id == &c.site_id && spec.factory_id == c.factory_id
+                }
+                (
+                    Action::TransferMaterial {
+                        to_ledger: MaterialLedgerId::Site(site),
+                        ..
+                    },
+                    Some(c),
+                ) => site == &c.site_id,
+                (
+                    Action::ScheduleRecipe {
+                        factory_id,
+                        recipe_id,
+                        ..
+                    },
+                    Some(c),
+                ) => factory_id == &c.factory_id && recipe_id == &c.recipe_id,
+                _ => false,
+            };
+            if !valid {
+                return Err("action outside starter claim".into());
+            }
+        }
+        let (anchor, world) = publication.into_verified_cut();
+        Ok((PublishedReadCut { anchor, world }, pin))
     }
 
     fn owner_setup_cut(

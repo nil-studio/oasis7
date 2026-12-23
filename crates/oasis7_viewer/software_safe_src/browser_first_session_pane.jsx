@@ -141,6 +141,7 @@ export function BrowserFirstSessionPane(props) {
  }
  const firstBatch = () => preview()?.selection.kind === "first_production" && !facts()?.first;
  const canDelegate = () => {
+  if (props.formalOnly) return false;
   if (!firstBatch()) return false;
   state();
   const model = driver()?.modelSession?.snapshot();
@@ -162,7 +163,7 @@ export function BrowserFirstSessionPane(props) {
   <h3>{tr("你的第一座工厂", "Your first factory")}</h3>
   <p>{tr("原料是生产投入，电力是每次行动的成本；授权规定 Agent 能操作哪些对象。请求确认、世界作业受理与产品结算分别核对。", "Materials are production inputs; electricity pays for actions. Authority determines which objects the Agent may operate. Request confirmation, job admission and product settlement are checked separately.")}</p>
   <button type="button" disabled={setupOnly() ? busy() : disabled()} onClick={() => { setDraft(null); void act(async () => {}); }}>{tr("读取当前资源与作业", "Read current resources and jobs")}</button>
-  <Show when={props.formalOnly && !setupOnly()}><p>{tr("核对当前任务和执行身份。此入口只支持查询和明确授权。", "Review the task and executor. Only inspection and explicit authorization are available here.")}</p></Show>
+  <Show when={props.formalOnly && !state()?.ready && !setupOnly()}><p>{tr("核对当前任务和执行身份。此入口只支持查询和明确授权。", "Review the task and executor. Only inspection and explicit authorization are available here.")}</p></Show>
   <Show when={!state()?.ready && !setupOnly() && !props.formalOnly}><p>{tr("先在上方核对任务并登记执行身份。你可以不用模型 Key，自己领取、授权、建厂、补料并提交首批生产。", "Verify the task and register the executor above. You can claim, authorize, build, supply and submit your first batch without a model key.")}</p></Show>
   <Show when={facts()}>
    <Show when={setupOnly()} fallback={
@@ -270,7 +271,7 @@ export function BrowserFirstSessionPane(props) {
     <p>{preview()?.selection.kind === "first_production" ? tr("这座冶炼厂：铁锭 1 批", "This smelter: one iron-ingot batch") : tr("建造这座冶炼厂", "Build this smelter")}<br />{tr("完整投入上限", "Full input limit")}: {readable(preview()?.selection.maxConsume)} · {tr("电力上限", "Electricity limit")}: {preview()?.selection.maxElectricity}</p>
     <Show when={preview()?.selection.kind === "first_production"}><p>{tr("本次仅铁锭配方 1 批。原件一旦保存就消耗这次许可；等待、未知或拒绝都不会改造另一批。世界回执确认后继续看产品结算。", "This permits one iron-ingot batch. Saving the original spends this permission. Pending, unknown or rejected results never create another batch. Check product settlement after the request receipt.")}</p></Show>
     <Show when={firstBatch() && driver()?.modelSession}>
-     <Show when={canDelegate()} fallback={<p>{tr("可以自己提交首批。若想委托 Agent，请先配置并检查模型连接。", "You can submit this batch yourself. To delegate, configure and check a model connection first.")}</p>}>
+     <Show when={canDelegate()} fallback={<p>{props.formalOnly ? tr("确认报价后，由你提交这一次操作。", "Confirm the quote to submit this action yourself.") : tr("可以自己提交首批。若想委托 Agent，请先配置并检查模型连接。", "You can submit this batch yourself. To delegate, configure and check a model connection first.")}</p>}>
       <label>{tr("本批执行方式", "Batch execution")}<select value={delegateBatch() ? "agent" : "player"} disabled={disabled()} onChange={(event) => changeExecution(event.currentTarget.value === "agent")}>
        <option value="player">{tr("自己提交", "Submit myself")}</option>
        <option value="agent">{tr("委托 Agent（模型计费）", "Delegate to Agent (paid model)")}</option>

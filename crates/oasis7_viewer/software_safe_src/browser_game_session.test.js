@@ -51,7 +51,7 @@ function setup({ bound = false, unknown = false, operations = [] } = {}) {
       recover: vi.fn(async () => { await hooks.recover?.(options); }), hasUnresolved: vi.fn(async () => unknown || operations.some((entry) => entry.original.kind === "prefix"
         && !operations.some((other) => ["action", "outcome"].includes(other.original.kind) && ["committed", "rejected", "expired"].includes(other.state)
           && other.original.operationId.replace(/:(action|outcome)$/, "") === entry.original.operationId.replace(/:prefix$/, "")))),
-      freshFence: vi.fn(async () => { await hooks.freshFence?.(options); return { fence: clone(fence), formalSetup: hooks.formalSetup, formalNative: hooks.formalSetup }; }),
+      freshFence: vi.fn(async () => { await hooks.freshFence?.(options); return { fence: clone(fence), formalSetup: hooks.formalSetup, formalNative: hooks.formalSetup, formalSnapshot: hooks.formalFactory, formalFactory: hooks.formalFactory }; }),
       bindFence: vi.fn(async () => {}), snapshot: vi.fn(async () => ({ active_goal: { owner_proof: { request: { content: "Build safely" } } } })),
       registerExecutor: vi.fn(async () => { await options.beforeEffect(); await hooks.registration?.(options); effectCount += 1;
         fence = { ...fence, executor_epoch: "1", executor_binding: { executor_public_key: executor } }; }),
@@ -59,6 +59,7 @@ function setup({ bound = false, unknown = false, operations = [] } = {}) {
       context: vi.fn(async (operationId, runBudget) => {
         await hooks.context?.(options);
         if (!operations.some((entry) => entry.original.operationId === `${operationId}:prefix`)) {
+          if (options.formalOnly) await options.beforeEffect({ operationId: `${operationId}:prepare`, kind: "prepare", runBudget });
           await options.beforeEffect({ operationId: `${operationId}:prefix`, kind: "prefix", runBudget });
           effectCount += 1;
           operations.push({ original: { operationId: `${operationId}:prepare`, kind: "prepare", runBudget }, state: "committed" });
@@ -182,6 +183,21 @@ describe("browser game session authorization", () => {
   });
   const claimSelection = () => directActionSelection({ type: "WorldRule", data: { actor_id: "agent", request_id: "claim-request",
     command: { type: "ClaimOrdinaryIndustrialStarter", data: { offer_id: "fixture-offer" } } } }, "agent");
+  it("opens the formal manual factory with a matching prepare permit and no model runner", async () => {
+    const env = setup({ bound: true }); env.hooks.formalSetup = true; env.hooks.formalFactory = true;
+    env.modelState.hasKey = false;
+    const session = env.create({ formalOnly: true });
+    const observed = await session.prepare({ inspectOnly: true });
+    const confirmed = await session.prepare({ confirmedFence: observed.fence });
+    expect(confirmed).toMatchObject({ phase: "ready", ready: true });
+    await expect(session.start()).rejects.toMatchObject({ code: "run_confirmation_required" });
+    const direct = { confirmedFence: confirmed.fence, permitId: "claim", selection: claimSelection() };
+    expect(await session.directAction(direct)).toMatchObject({ submissionState: "committed", agentDelegated: false });
+    await session.directAction(direct);
+    expect(env.clients.at(-1).action).toHaveBeenCalledTimes(1);
+    expect(env.modelSession.beginExecution).not.toHaveBeenCalled();
+    expect(env.runners).toHaveLength(0);
+  });
   it("executes one explicit player action without a model Key and labels it as player work", async () => {
     const env = setup({ bound: true }); env.modelState.hasKey = false; env.modelState.checked = false;
     const session = await ready(env), confirmedFence = session.snapshot().fence;

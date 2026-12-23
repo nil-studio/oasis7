@@ -216,6 +216,10 @@ impl OwnerLookupV1 {
             Delegation(q) => (&q.request.agent_id, &q.subject_public_key),
             GameExecutorControl(q) => (&q.request.fence.agent_id, &q.subject_public_key),
             GameNativeDelegation(q) => (&q.request.fence.agent_id, &q.subject_public_key),
+            Scheduler(_) | Cognition(_) => {
+                let f = super::formal_owner_authority::executor_fence(&self.lookup.original)?;
+                (&f.agent_id, &f.owner_public_key)
+            }
             _ => return Err("expected a participant owner original".into()),
         };
         if self.read.request.scope_id.strip_prefix("agent:") != Some(agent.as_str()) {

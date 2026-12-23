@@ -28,12 +28,21 @@ function fixture(recoveryOverride, proofs, formalOnly = false) {
  const gatewayCall = vi.fn(async (path, body, options) => {
   await options?.beforeSend?.();
   calls.push({ path, body }); order.push(`network:${body.operation?.kind ?? "owner_view"}`);
-  if (path === "/participant/owner-view") return { world_response: { payload: { view: { game_task_control: stateFence, canonical_agent_owner: { agent_id: "agent" }, ...ownerExtras }, logical_tick: logicalTick } } };
+  const commit = { position: logicalTick, execution_block_hash: "ab".repeat(32), world: { world_id: "world", genesis_digest: "genesis" } };
+  if (path === "/participant/owner-view") return { world_response: { payload: { version: { commit }, view: { game_task_control: stateFence, canonical_agent_owner: { agent_id: "agent" }, ...ownerExtras }, logical_tick: logicalTick } } };
   const op = body.operation;
   let payload;
   if (op.kind === "formal_goal_snapshot") payload = { read_commit: { position: logicalTick, execution_block_hash: "ab".repeat(32) } };
   else if (["formal_context_prepare", "formal_context_lookup"].includes(op.kind)) {
    payload = { ...prepared, prepare_proof: op.request.prepare, snapshot: { read_commit: { position: logicalTick, execution_block_hash: "ab".repeat(32) } } };
+  }
+  else if (op.kind === "formal_task_read") {
+   const kind = op.request.operation.kind;
+   const current_public_context = { read_commit: commit, captured_base_binding: { base_tick: logicalTick } };
+   payload = kind === "industry" ? { logical_tick: logicalTick, version: { commit },
+    view: { game_task_control: stateFence, state: { agents: { agent: {} } } } }
+    : kind === "context" ? { prepared, current_public_context }
+    : { current_public_context, quote: { action: { type: kind === "factory" ? "BuildFactory" : "ScheduleRecipe" } } };
   }
   else if (formalOnly && op.kind.startsWith("formal_")) {
    const lookup = op.kind === "formal_lookup";
@@ -66,6 +75,60 @@ describe("browser WorldService client", () => {
   f.setFence(initial);
   return { ...f, proofs, input: { operationId: "first", executorId: "browser:" + executor, generation: 1, nonce: 22, confirmedFence: initial } };
  }
+ async function factoryClient() {
+  const f = formalSetup(); f.setFence(fence); f.setTick(7);
+  Object.assign(f.proofs, { formalSnapshot: true, formalContextPrepare: true, formalContextLookup: true, formalFactory: true });
+  await f.client.bindFence(fence);
+  return f;
+ }
+ it("uses a single scoped publication for manual industry, capture and quote reads", async () => {
+  const f = await factoryClient();
+  expect((await f.client.firstFactoryView()).world.view.state.agents.agent).toEqual({});
+  const captured = await f.client.context("decision");
+  const factory = await f.client.quote("decision", captured, "build", { factory: "f", site: "s", kind: "factory.smelter.mk1" });
+  const recipe = await f.client.quote("decision", captured, "schedule", { factory: "f", recipe: "recipe.smelter.iron_ingot", batches: 1 });
+  expect(factory.quoted.quote.action.type).toBe("BuildFactory");
+  expect(recipe.quoted.quote.action.type).toBe("ScheduleRecipe");
+  await f.client.action("decision", recipe.captured, recipe.quoted.quote.action);
+  expect(f.entries.map(x => [x.original.kind, x.state])).toEqual([["prepare", "committed"], ["prefix", "committed"], ["action", "committed"]]);
+  const operations = f.calls.map(c => c.body.operation).filter(Boolean);
+  const reads = operations.filter(o => o.kind === "formal_task_read");
+  expect(reads.map(q => q.request.operation.kind)).toEqual(["industry", "context", "context", "factory", "context", "recipe"]);
+  for (const { request } of reads) {
+   expect(request.scope.snapshot.request.fence).toEqual(fence);
+   expect(request.scope.read.subject_public_key).toBe(key);
+   expect(request.scope.snapshot.subject_public_key).toBe(executor);
+  }
+  expect(f.codec.verifyGatewayResponse).toHaveBeenCalledWith("/v1/world/formal-task-read", JSON.stringify(reads[0].request), expect.any(String), key);
+  const submits = operations.filter(o => o.kind === "formal_executor_submit");
+  expect(submits.map(s => s.request.signed_payload.kind)).toEqual(["scheduler", "cognition"]);
+  expect(operations.filter(o => o.kind === "formal_lookup").map(o => o.request.lookup.original)).toEqual(submits.map(s => s.request.signed_payload));
+  expect(f.calls.every(c => ["/participant/owner-view", "/entry-owner/control"].includes(c.path))).toBe(true);
+  for (const lane of ["prefix", "action"]) expect(f.order.indexOf("persist:" + lane)).toBeLessThan(f.order.lastIndexOf("network:formal_executor_submit"));
+ });
+ it("never retries writes on an unknown outcome and reconciles after the factory flag is disabled", async () => {
+  const f = await factoryClient();
+  const captured = await f.client.context("decision");
+  f.setLookup("pending");
+  await expect(f.client.outcome("decision", captured, "executor_aborted")).rejects.toMatchObject({ code: "unsupported_world_evidence" });
+  expect(f.entries.at(-1).state).toBe("unknown");
+  f.proofs.formalFactory = false; f.setLookup("committed");
+  await f.client.recover();
+  expect(f.entries.at(-1).state).toBe("committed");
+  expect(f.calls.filter(c => c.body.operation?.kind === "formal_executor_submit")).toHaveLength(2);
+  await expect(f.client.context("new")).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  expect(f.entries).toHaveLength(3);
+ });
+ it("rejects another publication or a changed executor before consuming a formal read", async () => {
+  const f = await factoryClient();
+  f.setTick(8);
+  await expect(f.client.publicView()).rejects.toMatchObject({ code: "game_proof_invalid" });
+  f.setTick(7); f.setFence({ ...fence, task_revision: "2" });
+  await expect(f.client.publicView()).rejects.toMatchObject({ code: "task_fence_changed" });
+  f.proofs.formalContextLookup = false;
+  await expect(f.client.publicView()).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  expect(f.entries).toHaveLength(0);
+ });
  it("persists each owner original before formal dispatch and verifies both exact lookup envelopes", async () => {
   const f = formalSetup();
   const bound = await f.client.registerExecutor(f.input);
