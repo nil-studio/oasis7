@@ -123,6 +123,13 @@ export function createHostedMapAdmission({
 
     let entry;
     try {
+      // A new admission supersedes any previously published Owner ticket.
+      // Retire it before the first await, including when a later read
+      // observes a takeover, a revocation, or cannot verify the device.
+      if (admitted) {
+        admitted = null;
+        publish(null);
+      }
       await verifySession();
       const codec = await protocol();
       check();

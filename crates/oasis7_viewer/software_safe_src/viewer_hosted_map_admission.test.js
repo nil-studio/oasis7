@@ -197,3 +197,18 @@ it("rechecks the installed device against the same account and task without admi
   expect(f.publish).not.toHaveBeenCalled();
   expect(f.focus).not.toHaveBeenCalled();
 });
+
+it("retires a published Owner before checking a successor on the same gate", async () => {
+  const f = fixture();
+  expect(await f.play()).toEqual({ phase: "admitted" });
+  const successor = { state: { ...binding().state, control_generation: "1" },
+    control: { generation: "1", current: null } };
+  f.entry.read.mockResolvedValue(successor);
+  const recheck = f.play();
+  expect(f.publish).toHaveBeenLastCalledWith(null);
+  expect(await recheck).toEqual({ phase: "control_inactive" });
+  f.admission.observe();
+  expect(f.publish).toHaveBeenCalledTimes(2);
+  expect(f.join).toHaveBeenCalledOnce();
+  expect(f.entry.openObserved).toHaveBeenCalledOnce();
+});
