@@ -54,7 +54,10 @@ fn stop_reserves_reply_time_without_extending_caller_budget() {
         Duration::from_nanos(1),
         Duration::from_millis(1),
     ] {
-        assert!(control_work_timeout("stop", total).is_err());
+        assert_owner_deadline_err(
+            &control_work_timeout("stop", total),
+            "control_work_timeout(\"stop\", total)",
+        );
     }
 }
 
@@ -346,9 +349,9 @@ fn check_lost_original_freeze_reply_preserves_exact_frozen_original() {
         let prepared = producer.begin_freeze(&peer_directory).unwrap();
         assert_eq!(prepared.count, 1);
         // A durable preparation is never a completed Node Frozen marker.
-        assert!(
-            cold_read_exact_frozen(&peer_directory, &peer_owner, &prepared.root, prepared.count,)
-                .is_err()
+        assert_owner_deadline_err(
+            &cold_read_exact_frozen(&peer_directory, &peer_owner, &prepared.root, prepared.count),
+            "cold_read_exact_frozen(&peer_directory, &peer_owner, &prepared.root, ...",
         );
         // This isolated transport test represents the already-observed
         // Node-stop completion; live Node quiescence is tested separately.
@@ -367,22 +370,31 @@ fn check_lost_original_freeze_reply_preserves_exact_frozen_original() {
         Instant::now() + Duration::from_secs(2),
         client,
     );
-    assert!(
-        lost.is_err(),
-        "lost freeze reply cannot report successful owner control"
+    assert_owner_deadline_err(
+        &lost,
+        "lost freeze reply cannot report successful owner control",
     );
     let frozen = peer.join().unwrap();
-    assert!(OriginalPendingProducerV1::open(&root, owner.clone()).is_err());
+    assert_owner_deadline_err(
+        &OriginalPendingProducerV1::open(&root, owner.clone()),
+        "OriginalPendingProducerV1::open(&root, owner.clone())",
+    );
 
     // This is a pinned local data read, NOT independent protected recovery
     // entitlement. The real process E2E must supply its own root/count.
     let recovered = cold_read_exact_frozen(&root, &owner, &frozen.root, frozen.count).unwrap();
     assert_eq!(recovered.requests.len(), 1);
     assert_eq!(recovered.requests[0].signed_request, original_bytes);
-    assert!(cold_read_exact_frozen(&root, &owner, &frozen.root, 0).is_err());
+    assert_owner_deadline_err(
+        &cold_read_exact_frozen(&root, &owner, &frozen.root, 0),
+        "cold_read_exact_frozen(&root, &owner, &frozen.root, 0)",
+    );
     let mut wrong = owner.clone();
     wrong.incarnation = "replacement-owner".into();
-    assert!(cold_read_exact_frozen(&root, &wrong, &frozen.root, frozen.count).is_err());
+    assert_owner_deadline_err(
+        &cold_read_exact_frozen(&root, &wrong, &frozen.root, frozen.count),
+        "cold_read_exact_frozen(&root, &wrong, &frozen.root, frozen.count)",
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -396,5 +408,21 @@ fn missing_stop_reply_is_an_error_not_a_synthetic_pending_receipt() {
         Instant::now() + Duration::from_millis(50),
         client,
     );
-    assert!(result.is_err());
+    assert_owner_deadline_err(&result, "result");
+}
+
+fn assert_owner_deadline_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

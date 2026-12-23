@@ -66,7 +66,7 @@ fn durable_binding_reopens_without_private_material_and_arc_retains_lifetime_loc
     );
     let retained = lease.clone();
     drop(lease);
-    assert!(f.acquire().is_err());
+    assert_runtime_lease_err(&f.acquire(), "f.acquire()");
     drop(retained);
     let bytes = fs::read(transaction::sidecar(&f.binding.key_path, KEY_BINDING)).unwrap();
     let key = read_existing_legacy_keypair(&f.binding.key_path).unwrap();
@@ -91,7 +91,10 @@ fn domain_data_key_and_peer_conflicts_never_replace_original_records() {
             5 => changed.root_public_key = "ef".repeat(32),
             _ => changed.profile = "bft".into(),
         }
-        assert!(acquire_runtime_identity_lease(&changed.key_path, &changed).is_err());
+        assert_runtime_lease_err(
+            &acquire_runtime_identity_lease(&changed.key_path, &changed),
+            "acquire_runtime_identity_lease(&changed.key_path, &changed)",
+        );
         assert_eq!(fs::read(&path).unwrap(), original);
     }
     // A different original identity cannot adopt the bound writer directory.
@@ -103,7 +106,10 @@ fn domain_data_key_and_peer_conflicts_never_replace_original_records() {
     assert!(error.contains("already in use"));
     assert!(!transaction::sidecar(&changed.key_path, KEY_BINDING).exists());
     drop(live_original);
-    assert!(acquire_runtime_identity_lease(&changed.key_path, &changed).is_err());
+    assert_runtime_lease_err(
+        &acquire_runtime_identity_lease(&changed.key_path, &changed),
+        "acquire_runtime_identity_lease(&changed.key_path, &changed)",
+    );
 }
 
 #[test]
@@ -160,12 +166,12 @@ fn malformed_unknown_oversized_and_missing_key_fail_closed_without_repair() {
         },
     ] {
         fs::write(&path, &bytes).unwrap();
-        assert!(f.acquire().is_err());
+        assert_runtime_lease_err(&f.acquire(), "f.acquire()");
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
     fs::write(&path, original).unwrap();
     fs::remove_file(&f.binding.key_path).unwrap();
-    assert!(f.acquire().is_err());
+    assert_runtime_lease_err(&f.acquire(), "f.acquire()");
     assert!(!f.binding.key_path.exists());
 }
 
@@ -177,9 +183,12 @@ fn symlinks_and_weak_directory_permissions_are_rejected() {
     symlink(&f.binding.data_directory, &alias).unwrap();
     let mut changed = f.binding.clone();
     changed.data_directory = alias;
-    assert!(acquire_runtime_identity_lease(&changed.key_path, &changed).is_err());
+    assert_runtime_lease_err(
+        &acquire_runtime_identity_lease(&changed.key_path, &changed),
+        "acquire_runtime_identity_lease(&changed.key_path, &changed)",
+    );
     fs::set_permissions(&f.binding.data_directory, fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(f.acquire().is_err());
+    assert_runtime_lease_err(&f.acquire(), "f.acquire()");
 }
 
 #[test]
@@ -239,7 +248,7 @@ fn sigkill_releases_runtime_lease_without_unlinking_stable_inode() {
     }
     let lock = transaction::sidecar(&f.binding.key_path, KEY_LOCK);
     let inode = fs::metadata(&lock).unwrap().ino();
-    assert!(f.acquire().is_err());
+    assert_runtime_lease_err(&f.acquire(), "f.acquire()");
     child.kill().unwrap();
     child.wait().unwrap();
     let _resumed = f.acquire().unwrap();
@@ -307,4 +316,20 @@ fn oversized_existing_key_configuration_is_never_parsed_or_repaired() {
         fs::metadata(&f.binding.key_path).unwrap().len(),
         4 * 1024 * 1024 + 1
     );
+}
+
+fn assert_runtime_lease_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

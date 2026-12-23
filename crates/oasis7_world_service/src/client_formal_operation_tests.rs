@@ -443,8 +443,9 @@ fn lookup_preserves_signed_service_unavailable_reason() {
 
 #[test]
 fn fixed_original_lookup_signs_exact_selector_and_rejects_substitution_without_cache_advance() {
+    let (base_world, base_trust, base_anchor, _) = actual_world_initial_fixture();
     for substitute in [false, true] {
-        let (world, trust, anchor, _) = actual_world_initial_fixture();
+        let (world, trust, anchor) = (base_world.clone(), base_trust.clone(), base_anchor.clone());
         let fixed = commit_ref(&anchor, &projection(&world));
         let original = delegation_request(fixed.world.clone());
         let checkpoint = anchor.checkpoint();

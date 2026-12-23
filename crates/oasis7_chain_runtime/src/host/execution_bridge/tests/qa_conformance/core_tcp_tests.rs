@@ -29,19 +29,15 @@ fn real_tcp_five_operations_delegation_and_minimum_commit() {
     ));
     let mut future = commit;
     future.position = u64::MAX;
-    assert!(
-        fixture
-            .client
-            .read_view(fixture.view(Some(future)))
-            .is_err()
+    assert_core_tcp_err(
+        &fixture.client.read_view(fixture.view(Some(future))),
+        "fixture .client .read_view(fixture.view(Some(future)))",
     );
     let mut generation = view.version().commit.clone();
     generation.binding.permission_generation += 1;
-    assert!(
-        fixture
-            .client
-            .read_view(fixture.view(Some(generation)))
-            .is_err()
+    assert_core_tcp_err(
+        &fixture.client.read_view(fixture.view(Some(generation))),
+        "fixture .client .read_view(fixture.view(Some(generation)))",
     );
 }
 #[test]
@@ -51,20 +47,21 @@ fn real_tcp_rejects_forged_delegation_and_cursor() {
     if let WorldServicePayloadV1::Delegation(signed) = &mut forged.signed_payload {
         signed.signature_hex = "00".repeat(64);
     }
-    assert!(fixture.client.submit(forged).is_err());
+    assert_core_tcp_err(
+        &fixture.client.submit(forged),
+        "fixture.client.submit(forged)",
+    );
     let view = fixture.client.read_view(fixture.view(None)).unwrap();
     let mut cursor = view.continuation().clone();
     cursor.stream_id = "unrelated-stream".into();
-    assert!(
-        fixture
-            .client
-            .read_changes(ReadWorldChangesRequest {
-                contract_version: 1,
-                cursor,
-                max_items: 32,
-                max_bytes: 65_536
-            })
-            .is_err()
+    assert_core_tcp_err(
+        &fixture.client.read_changes(ReadWorldChangesRequest {
+            contract_version: 1,
+            cursor,
+            max_items: 32,
+            max_bytes: 65_536,
+        }),
+        "fixture .client .read_changes(ReadWorldChangesRequest { contract_vers...",
     );
 }
 
@@ -174,7 +171,10 @@ fn real_tcp_conflicting_key_and_revoked_delegate_leave_canonical_result_unchange
         conflicting.correlation.payload_digest,
         registration.correlation.payload_digest
     );
-    assert!(fixture.client.submit(conflicting).is_err());
+    assert_core_tcp_err(
+        &fixture.client.submit(conflicting),
+        "fixture.client.submit(conflicting)",
+    );
     assert_eq!(fixture.committed(&registration), original_commit);
     let mut revocation = signed.request.clone();
     revocation.revoked = true;
@@ -190,9 +190,9 @@ fn real_tcp_conflicting_key_and_revoked_delegate_leave_canonical_result_unchange
         Some(revocation.clone()),
     );
     fixture.committed(&revocation);
-    assert!(
-        fixture.client.submit(cognition).is_err(),
-        "revoked provider cannot admit cognition"
+    assert_core_tcp_err(
+        &fixture.client.submit(cognition),
+        "revoked provider cannot admit cognition",
     );
     let mut config = fixture.client.config().clone();
     config.scope_id = "agent:agent-a".into();
@@ -200,9 +200,9 @@ fn real_tcp_conflicting_key_and_revoked_delegate_leave_canonical_result_unchange
     let client = RemoteWorldServiceClient::new(config).unwrap();
     let mut read = fixture.view(None);
     read.scope_id = "agent:agent-a".into();
-    assert!(
-        client.read_view(read).is_err(),
-        "unrelated key cannot read protected Agent scope"
+    assert_core_tcp_err(
+        &client.read_view(read),
+        "unrelated key cannot read protected Agent scope",
     );
 }
 
@@ -235,4 +235,20 @@ fn real_tcp_live_writer_lock_excludes_second_writer() {
     );
     fixture.client.describe().unwrap();
     let _held = &fixture.writer_lock;
+}
+
+fn assert_core_tcp_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

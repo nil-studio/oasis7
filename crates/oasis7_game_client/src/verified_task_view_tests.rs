@@ -111,8 +111,9 @@ fn feedback_and_owner_scopes_fail_closed() {
 }
 #[test]
 fn network_read_uses_distinct_profile_domain_and_rejects_legacy_signature() {
+    let (base_request, base_response) = fixture("agent:a");
     for legacy in [false, true] {
-        let (request, response) = fixture("agent:a");
+        let (request, response) = (base_request.clone(), base_response.clone());
         let payload = serde_json::to_value(response).unwrap();
         let (endpoint, server) =
             crate::tests::serve_payload(VIEW_JSON_PATH, payload, move |response| {
