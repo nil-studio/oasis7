@@ -27,11 +27,21 @@ cat >"$FIXTURE_ROOT/crates/oasis7_proto/src/viewer.rs" <<'EOF'
 pub const VIEWER_PROTOCOL_VERSION: u32 = 1;
 EOF
 
+mkdir -p "$TMP_DIR/web/browser-game-client" "$TMP_DIR/web/pixel-world-bridge"
 cat >"$TMP_DIR/web/index.html" <<'EOF'
 <!doctype html><script type="module" src="./viewer.js"></script>
 EOF
+cp "$TMP_DIR/web/index.html" "$TMP_DIR/web/viewer.html"
 printf 'export const viewer = true;\n' >"$TMP_DIR/web/viewer.js"
-printf 'import "./viewer.js";\n' >"$TMP_DIR/web/software_safe.js"
+for css in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css \
+  viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
+  printf '/* %s */\n' "$css" >"$TMP_DIR/web/$css"
+done
+printf 'claim\n' >"$TMP_DIR/web/viewer_first_agent_claim_evidence.html"
+printf 'icon\n' >"$TMP_DIR/web/favicon.ico"
+printf 'bridge\n' >"$TMP_DIR/web/pixel-world-bridge/pixel_world_bridge.js"
+printf 'client\n' >"$TMP_DIR/web/browser-game-client/oasis7_browser_game_client.js"
+printf 'wasm\n' >"$TMP_DIR/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
 cat >"$TMP_DIR/web-launcher/index.html" <<'EOF'
 <!doctype html><title>fixture launcher</title>
 EOF

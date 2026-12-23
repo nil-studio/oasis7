@@ -8,10 +8,20 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 bundle="$TMP_DIR/bundle"
 mkdir -p \
   "$bundle/bin" \
-  "$bundle/web"
+  "$bundle/web/browser-game-client" \
+  "$bundle/web/pixel-world-bridge"
 printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' >"$bundle/web/index.html"
+cp "$bundle/web/index.html" "$bundle/web/viewer.html"
 printf 'console.log("canonical viewer");\n' >"$bundle/web/viewer.js"
-printf 'import "./viewer.js";\n' >"$bundle/web/software_safe.js"
+for css in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css \
+  viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
+  printf '/* canonical %s */\n' "$css" > "$bundle/web/$css"
+done
+printf 'claim\n' > "$bundle/web/viewer_first_agent_claim_evidence.html"
+printf 'icon\n' > "$bundle/web/favicon.ico"
+printf 'bridge\n' > "$bundle/web/pixel-world-bridge/pixel_world_bridge.js"
+printf 'client\n' > "$bundle/web/browser-game-client/oasis7_browser_game_client.js"
+printf 'wasm\n' > "$bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
 printf 'contract fixture\n' >"$bundle/README.txt"
 printf '{"schema":1}\n' >"$bundle/.oasis7-bundle-manifest.json"
 for launcher in run-client.sh run-web-launcher.sh run-game.sh run-chain-runtime.sh; do
@@ -37,37 +47,21 @@ for retired in oasis7_viewer_live oasis7_viewer_live.exe; do
   rm "$bundle/bin/$retired"
 done
 
-# Validate the opt-in canonical-only package independently of legacy aliases.
+# Validate canonical-only enforcement by default (legacy software_safe aliases rejected).
 canonical_bundle="$TMP_DIR/canonical-bundle"
 cp -R "$bundle" "$canonical_bundle"
-mkdir -p "$canonical_bundle/web/browser-game-client" "$canonical_bundle/web/pixel-world-bridge"
-cp "$canonical_bundle/web/index.html" "$canonical_bundle/web/viewer.html"
-for css in viewer_base.css viewer_base_tokens.css viewer_base_layout.css viewer_base_components.css \
-  viewer_terminal_shell.css viewer_terminal_shell_base.css viewer_terminal_shell_panels.css; do
-  printf '/* canonical %s */\n' "$css" > "$canonical_bundle/web/$css"
-done
-printf 'claim\n' > "$canonical_bundle/web/viewer_first_agent_claim_evidence.html"
-printf 'icon\n' > "$canonical_bundle/web/favicon.ico"
-printf 'bridge\n' > "$canonical_bundle/web/pixel-world-bridge/pixel_world_bridge.js"
-printf 'client\n' > "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client.js"
-printf 'wasm\n' > "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
-rm -f "$canonical_bundle/web/software_safe.js"
 "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
-  --bundle-dir "$canonical_bundle" --canonical-only > "$TMP_DIR/canonical-ok.log"
-if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
-  --bundle-dir "$canonical_bundle" >/dev/null 2>&1; then
-  echo "legacy platform check accepted canonical-only bundle" >&2; exit 1
-fi
+  --bundle-dir "$canonical_bundle" > "$TMP_DIR/canonical-ok.log"
 printf 'stale\n' > "$canonical_bundle/web/software_safe.js"
 if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
-  --bundle-dir "$canonical_bundle" --canonical-only >/dev/null 2>&1; then
-  echo "canonical-only platform check accepted a legacy alias" >&2; exit 1
+  --bundle-dir "$canonical_bundle" >/dev/null 2>&1; then
+  echo "default platform check accepted a retired software_safe alias" >&2; exit 1
 fi
 rm -f "$canonical_bundle/web/software_safe.js"
 rm "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
 if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
-  --bundle-dir "$canonical_bundle" --canonical-only >/dev/null 2>&1; then
-  echo "canonical-only platform check accepted missing client WASM" >&2; exit 1
+  --bundle-dir "$canonical_bundle" >/dev/null 2>&1; then
+  echo "default platform check accepted missing client WASM" >&2; exit 1
 fi
 
 # Exercise the real bundle and installer generators. The native executables
@@ -171,8 +165,9 @@ reject_installer() {
   fi
   cmp "$installer_asset" "$TMP_DIR/expected-installer"
 }
-# The legacy default must not silently reinterpret a canonical-only bundle.
-reject_installer
+# Duplicate --canonical-only remains rejected during transitional CLI compatibility.
+installer "$canonical_bundle" > "$TMP_DIR/installer-default-ok.log"
+cp "$installer_asset" "$TMP_DIR/expected-installer"
 reject_installer --canonical-only --canonical-only
 grep -Fq 'duplicate --canonical-only' "$TMP_DIR/installer-fail.log"
 printf 'stale\n' > "$canonical_bundle/web/software_safe.js.br"
