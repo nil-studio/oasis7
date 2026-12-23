@@ -13,7 +13,7 @@ printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' >"$b
 printf 'console.log("canonical viewer");\n' >"$bundle/web/viewer.js"
 printf 'import "./viewer.js";\n' >"$bundle/web/software_safe.js"
 printf 'contract fixture\n' >"$bundle/README.txt"
-printf '{"schema":1}\n' >"$bundle/.oasis7-bundle-manifest.json"
+printf '{"schema":1,"serverMode":"managed"}\n' >"$bundle/.oasis7-bundle-manifest.json"
 for launcher in run-client.sh run-web-launcher.sh run-game.sh run-chain-runtime.sh; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$bundle/$launcher"
   chmod +x "$bundle/$launcher"
@@ -27,6 +27,15 @@ done
   --platform linux-x64 \
   --bundle-dir "$bundle" >"$TMP_DIR/validate.stdout"
 grep -Fq "Release bundle entrypoints validated" "$TMP_DIR/validate.stdout"
+for name in oasis7_service_gateway oasis7_service_gateway.exe; do
+  cp "$bundle/bin/oasis7_local_server" "$bundle/bin/$name"
+  if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" \
+    --platform linux-x64 --bundle-dir "$bundle" >"$TMP_DIR/gateway.log" 2>&1; then
+    echo "managed release accepted $name" >&2; exit 1
+  fi
+  grep -Fq "unexpected service gateway: $name" "$TMP_DIR/gateway.log"
+  rm "$bundle/bin/$name"
+done
 for retired in oasis7_viewer_live oasis7_viewer_live.exe; do
   ln -s missing "$bundle/bin/$retired"
   if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" \

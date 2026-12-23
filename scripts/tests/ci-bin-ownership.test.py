@@ -219,9 +219,9 @@ class Ownership(unittest.TestCase):
         for package, relative, function in (
             ('oasis7_chain_runtime', 'host.rs', 'resolve_trace_session_id'),
             ('oasis7_chain_runtime', 'host/execution_bridge/driver_observability.rs', 'emit_stderr_or_event'),
-            ('oasis7_chain_runtime', 'bin/oasis7_local_server.rs', 'resolve_trace_session_id'),
+            ('oasis7_legacy_viewer_host', 'service_gateway/application.rs', 'resolve_trace_session_id'),
             ('oasis7_chain_runtime', 'bin/oasis7_viewer_server.rs', 'init_tracing'),
-            ('oasis7_legacy_viewer_host', 'viewer_web_bridge.rs', 'emit_stderr_or_event'),
+            ('oasis7_legacy_viewer_host', 'web_session.rs', 'emit_stderr_or_event'),
         ):
             source = (ROOT / 'crates' / package / 'src' / relative).read_text()
             self.assertIn(f'oasis7_observability::{function}', source, relative)
@@ -253,30 +253,44 @@ class Ownership(unittest.TestCase):
         self.assertIn('oasis7_chain_runtime::viewer_demo::generate_viewer_demo', cli)
         self.assertIn('WorldKernel', flat_rust_imports(
             demo, 'oasis7_runtime_host::simulator_archive::kernel_host'))
-        app = (native / 'bin/oasis7_local_server/application.rs').read_text()
-        self.assertEqual({'ViewerWebBridge', 'ViewerWebBridgeConfig'},
-                         flat_rust_imports(app, 'oasis7_legacy_viewer_host::viewer_web_bridge'))
+        app = (ROOT / 'crates/oasis7_legacy_viewer_host/src/service_gateway/application.rs').read_text()
+        self.assertIn('use crate::web_session::WebListener;', app)
 
     def test_native_client_is_free_of_viewer_servers(self):
         for package in ('oasis7_game_client', 'oasis7_viewer_runtime'):
             root = ROOT / 'crates' / package
             self.assertNotIn('tungstenite', (root / 'Cargo.toml').read_text())
-        for name in ('viewer_web_bridge.rs', 'game_read_api.rs'):
-            self.assertTrue((ROOT / 'crates/oasis7_legacy_viewer_host/src' / name).is_file())
-            client = (ROOT / 'crates/oasis7_game_client/src' / name).read_text()
-            for server in ('TcpListener', 'tungstenite', 'serve_if_game_request', 'accept('):
-                self.assertNotIn(server, client)
-            self.assertFalse((ROOT / 'crates/oasis7_viewer_runtime/src' / name).exists())
+        for package in ('oasis7_game_client', 'oasis7_viewer_runtime', 'oasis7_legacy_viewer_host'):
+            self.assertFalse((ROOT / 'crates' / package / 'src/viewer_web_bridge.rs').exists())
+        host = ROOT / 'crates/oasis7_legacy_viewer_host/src'
+        web = (host / 'web_session.rs').read_text().split('#[cfg(test)]', 1)[0]
+        for relay in ('upstream_addr', 'TcpStream::connect', 'connect_timeout'):
+            self.assertNotIn(relay, web)
+        live = (host / 'viewer/runtime_live.rs').read_text()
+        self.assertIn('SessionSocket::Web', live)
+        self.assertNotIn('WorldServiceClientConfig::from_env', live)
+        self.assertNotIn('WorldServiceAgentSignerConfig::from_env', live)
+        self.assertTrue((host / 'game_read_api.rs').is_file())
+        client = (ROOT / 'crates/oasis7_game_client/src/game_read_api.rs').read_text()
+        for server in ('TcpListener', 'tungstenite', 'serve_if_game_request', 'accept('):
+            self.assertNotIn(server, client)
+        self.assertFalse((ROOT / 'crates/oasis7_viewer_runtime/src/game_read_api.rs').exists())
         chain = manifest('oasis7_chain_runtime')
-        self.assertNotIn('legacy-viewer-host', chain['features']['default'])
-        self.assertIn('dep:oasis7_legacy_viewer_host', chain['features']['legacy-viewer-host'])
+        self.assertNotIn('legacy-viewer-host', chain['features'])
+        for table in (chain, *chain.get('target', {}).values()):
+            for spec in ('dependencies', 'build-dependencies'):
+                self.assertNotIn('oasis7_legacy_viewer_host', table.get(spec, {}))
+        local = (ROOT / 'crates/oasis7_chain_runtime/src/bin/oasis7_local_server.rs').read_text()
+        self.assertNotIn('--profile=viewer', local)
+        self.assertNotIn('ViewerRuntimeLiveServer', local)
+        self.assertTrue((host / 'bin/oasis7_service_gateway.rs').is_file())
 
     def test_viewer_and_game_api_share_one_sdk_configuration_load(self):
-        viewer = ROOT / 'crates/oasis7_chain_runtime/src/bin/oasis7_local_server'
-        entry = viewer.with_suffix('.rs').read_text()
-        self.assertIn('#[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]\n'
-                      '#[path = "oasis7_local_server/world_service_bootstrap.rs"]\n'
-                      'mod world_service_bootstrap;', entry)
+        viewer = ROOT / 'crates/oasis7_legacy_viewer_host/src/service_gateway'
+        entry = (viewer / 'mod.rs').read_text()
+        self.assertIn('mod world_service_bootstrap;', entry)
+        self.assertIn('Some("connect")', entry)
+        self.assertIn('Some("diagnose")', entry)
         bootstrap = (viewer / 'world_service_bootstrap.rs').read_text()
         for host_type in ('oasis7_legacy_viewer_host', 'ViewerRuntimeLiveServer', 'CliOptions'):
             self.assertNotIn(host_type, bootstrap.split('#[cfg(test)]', 1)[0])
@@ -510,7 +524,7 @@ class Ownership(unittest.TestCase):
         self.assertIn('use oasis7_runtime_host::simulator_archive::persist::{WorldJournal, WorldSnapshot};', server)
         self.assertNotIn('oasis7_viewer_codec', manifest('oasis7_chain_runtime')['dependencies'])
         self.assertNotIn('oasis7_viewer_codec', manifest('oasis7_legacy_viewer_host')['dependencies'])
-        self.assertNotIn('dep:oasis7_viewer_codec', manifest('oasis7_chain_runtime')['features']['legacy-viewer-host'])
+        self.assertNotIn('legacy-viewer-host', manifest('oasis7_chain_runtime')['features'])
         self.assertLessEqual(
             {'PersistError', 'RunnerMetrics', 'WorldTime'}, flat_rust_imports(server, 'oasis7_simulator'),
         )
@@ -744,7 +758,7 @@ class Ownership(unittest.TestCase):
         for relative in (
             'crates/oasis7_provider_tools/src/bin/oasis7_llm_agent_demo/runtime_bridge.rs',
             'crates/oasis7_provider_tools/src/bin/oasis7_llm_agent_demo/tests.rs',
-            'crates/oasis7_chain_runtime/src/bin/oasis7_local_server.rs',
+            'crates/oasis7_legacy_viewer_host/src/service_gateway/application.rs',
         ):
             source = (ROOT / relative).read_text()
             self.assertNotIn('oasis7::runtime::', source, relative)
@@ -888,7 +902,7 @@ class Ownership(unittest.TestCase):
             self.assertFalse(core.get('bin', []))
             self.assertFalse(list((ROOT / 'crates/oasis7/src/bin').glob('**/*.rs')))
         actual, _ = workspace_ownership(ROOT)
-        self.assertNotIn('oasis7_viewer_live', actual, 'use oasis7_local_server --profile=viewer')
+        self.assertNotIn('oasis7_viewer_live', actual, 'use oasis7_service_gateway connect')
         self.assertTrue(ORIGINAL_EXECUTABLE_NAMES.issubset(actual),
                         ORIGINAL_EXECUTABLE_NAMES - actual.keys())
 
@@ -1607,7 +1621,7 @@ class WorkflowAndImageCacheCargoFeatureContractTests(unittest.TestCase):
         # Regression #3: multi-package unqualified --features succeeds iff at least one selected package owns it.
         self.assertTrue(
             self.check_cargo_tokens(
-                ['cargo', '+stable', 'build', '--package=oasis7_launcher_backend', '-p', 'oasis7_chain_runtime', '--features=legacy-viewer-host'],
+                ['cargo', '+stable', 'build', '--package=oasis7_launcher_backend', '-p', 'oasis7_chain_runtime', '--features=node-libp2p'],
                 packages,
                 'multi-pkg-valid',
             )

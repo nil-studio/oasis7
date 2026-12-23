@@ -576,7 +576,7 @@ pathlib.Path(os.environ["TMPDIR"], "stopped").touch()
                 "bash", str(ROOT / "scripts/hosted-account-staging-smoke.sh"), "--skip-build",
                 "--login-handle", "qa@example.invalid", "--otp-fetch-command", "false",
                 "--world-fixture-bin", str(fixture), "--launcher-bin", str(launcher),
-                "--local-server-bin", str(launcher), "--out-dir", tmp, "--viewer-port", str(port),
+                "--service-gateway-bin", str(launcher), "--out-dir", tmp, "--viewer-port", str(port),
             ], env={"PATH": os.environ["PATH"], "TMPDIR": tmp, "OASIS7_LOCAL_WORLD_DIR": "ambient",
                     "OASIS7_WORLD_SERVICE_ENDPOINT": "invalid", "OASIS7_WORLD_SERVICE_FORMAL_TRUST_FILE": "ambient",
                     "OASIS7_HOSTED_LOGIN_SMTP_PASSWORD": "mock"},

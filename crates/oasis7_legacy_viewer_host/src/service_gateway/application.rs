@@ -1,26 +1,30 @@
 use std::path::PathBuf;
 use std::process;
-use std::thread;
 
-use crate::world_service_bootstrap::{GameReader, Service, ServiceOptions, parse_socket_addr};
-use crate::{MajorWorldEventVisibilityPermission, resolve_trace_session_id};
-use oasis7_chain_runtime::LocalServerError;
-use oasis7_legacy_viewer_host::viewer::{
+use super::world_service_bootstrap::{GameReader, Service, ServiceOptions, parse_socket_addr};
+use crate::viewer::{
     ViewerLiveDecisionMode, ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig,
     ViewerRuntimeLiveServerError,
 };
-use oasis7_legacy_viewer_host::viewer_web_bridge::{ViewerWebBridge, ViewerWebBridgeConfig};
+use crate::web_session::WebListener;
 use oasis7_observability::init_tracing;
+use oasis7_observability::resolve_trace_session_id;
+use oasis7_runtime::MajorWorldEventVisibilityPermission;
 use oasis7_runtime::ProviderBackedBootstrapAuthorityV1;
+use oasis7_runtime_host::local_server_error::LocalServerError;
 use oasis7_simulator::WorldScenario;
-use tracing::{error, info, warn};
+use tracing::{error, info};
 
 const DEFAULT_SCENARIO_LABEL: &str = "formal_release_default";
 const DEFAULT_BIND: &str = "127.0.0.1:5023";
 const DEFAULT_WEB_BIND: &str = "127.0.0.1:5011";
-const DEFAULT_DEPLOYMENT_MODE: &str = "trusted_local_only";
-const REMOVAL_HINT: &str = "embedded node flags were removed from oasis7_local_server; use oasis7_chain_runtime separately for node operations";
-const RUNTIME_ALIAS_REMOVAL_HINT: &str = "`--runtime-world` was removed; oasis7_local_server is runtime/world only, start without this flag";
+const DEFAULT_DEPLOYMENT_MODE: &str = if super::VIEWER_BUILD.hosted_only() {
+    "hosted_public_join"
+} else {
+    "trusted_local_only"
+};
+const REMOVAL_HINT: &str = "embedded node flags were removed from oasis7_service_gateway; use oasis7_chain_runtime separately for node operations";
+const RUNTIME_ALIAS_REMOVAL_HINT: &str = "`--runtime-world` was removed; oasis7_service_gateway is runtime/world only, start without this flag";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CliOptions {
@@ -67,8 +71,7 @@ impl Default for CliOptions {
             deployment_mode: DEFAULT_DEPLOYMENT_MODE.to_string(),
             auto_play: true,
             allow_debug_scenario: false,
-            agent_chat_echo:
-                oasis7_legacy_viewer_host::viewer::runtime_agent_chat_echo_enabled_from_env(),
+            agent_chat_echo: crate::viewer::runtime_agent_chat_echo_enabled_from_env(),
             major_world_event_visibility: MajorWorldEventVisibilityPermission::Unknown,
             generated_world_dir: None,
             provider_lineage_store: None,
@@ -77,8 +80,8 @@ impl Default for CliOptions {
     }
 }
 
-pub(crate) fn run_cli(raw_args: &[String], command: &str) {
-    init_tracing("oasis7_local_server");
+pub(super) fn run_cli(raw_args: &[String], command: &str, diagnostic: bool) {
+    init_tracing("oasis7_service_gateway");
     if raw_args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print_help(command);
         return;
@@ -93,14 +96,58 @@ pub(crate) fn run_cli(raw_args: &[String], command: &str) {
         }
     };
 
+    if let Err(reason) = validate_mode(&options, diagnostic) {
+        eprintln!("{reason}");
+        process::exit(64);
+    }
     if let Err(err) = run_viewer(options) {
         error!(error = %err, "local server Viewer failed");
         process::exit(err.exit_code());
     }
 }
 
+fn validate_mode(options: &CliOptions, diagnostic: bool) -> Result<(), String> {
+    validate_access(options, diagnostic, super::VIEWER_BUILD)
+}
+
+fn validate_access(
+    options: &CliOptions,
+    diagnostic: bool,
+    build: super::ViewerBuild,
+) -> Result<(), String> {
+    let hosted = options.deployment_mode == "hosted_public_join";
+    if build.hosted_only() && (diagnostic || !hosted) {
+        return Err("hosted builds require hosted_public_join service sessions".into());
+    }
+    if diagnostic {
+        if !options.allow_debug_scenario || options.game_api_read {
+            return Err("diagnose requires --allow-debug-scenario without Game API access".into());
+        }
+    } else {
+        if options.allow_debug_scenario
+            || options.scenario.is_some()
+            || options.generated_world_dir.is_some()
+            || options.debug_scenario.is_some()
+        {
+            return Err("connect accepts only an authenticated World Service".into());
+        }
+        if hosted {
+            return Ok(());
+        }
+    }
+    for addr in std::iter::once(&options.bind_addr).chain(options.web_bind_addr.iter()) {
+        if !parse_socket_addr(addr, "local listener")?
+            .ip()
+            .is_loopback()
+        {
+            return Err("diagnostics and trusted_local_only require loopback IP listeners".into());
+        }
+    }
+    Ok(())
+}
+
 fn run_viewer(options: CliOptions) -> Result<(), LocalServerError> {
-    let trace_session_id = resolve_trace_session_id("oasis7_local_server");
+    let trace_session_id = resolve_trace_session_id("oasis7_service_gateway");
     info!(
         trace_session_id = %trace_session_id,
         bind_addr = %options.bind_addr,
@@ -122,39 +169,16 @@ fn run_viewer(options: CliOptions) -> Result<(), LocalServerError> {
         "starting viewer live runtime"
     );
     let (server, game_read_client) = initialize_viewer_server(&options)?;
-    let web = if let Some(web_bind_addr) = options.web_bind_addr.clone() {
-        let upstream_addr = options.bind_addr.clone();
-        let bridge = ViewerWebBridge::new(ViewerWebBridgeConfig::new(
-            web_bind_addr.clone(),
-            upstream_addr,
-        ));
-        let bridge = if let Some(client) = game_read_client {
-            bridge.with_game_read_api(client)?
-        } else {
-            bridge
-        };
-        Some(move || {
-            bridge.run().map_err(|err| {
-                format!("viewer web bridge at {web_bind_addr} exited with error: {err:?}")
-            })
+    let web = if let Some(bind) = options.web_bind_addr {
+        let listener = WebListener::new(bind);
+        Some(match game_read_client {
+            Some(client) => listener.with_game_read_api(client)?,
+            None => listener,
         })
     } else {
         None
     };
-
-    let run = move || {
-        server
-            .run()
-            .map_err(|err| format!("runtime viewer server exited with error: {err:?}"))
-    };
-    if let Some(web) = web {
-        thread::spawn(move || {
-            if let Err(error) = web() {
-                warn!(%error, "viewer web bridge exited with error");
-            }
-        });
-    }
-    run().map_err(Into::into)
+    server.run_with_web(web).map_err(viewer_start_error)
 }
 
 fn viewer_start_error(error: ViewerRuntimeLiveServerError) -> LocalServerError {
@@ -211,6 +235,9 @@ fn initialize_viewer_server(
         game_api_read: options.game_api_read,
     }
     .load()?;
+    if options.allow_debug_scenario && service.is_some() {
+        return Err("isolated diagnostics reject World Service configuration".into());
+    }
     let (config, game_read_client) = bind_viewer_service(config, service);
     let config = load_provider_bootstrap_authorities(
         config,
@@ -218,7 +245,7 @@ fn initialize_viewer_server(
     )?;
     let mut server = ViewerRuntimeLiveServer::new(config).map_err(viewer_start_error)?;
     // A service connection already excluded seeded scenarios above.
-    if crate::VIEWER_BUILD.hosted_only() {
+    if super::VIEWER_BUILD.hosted_only() {
         return Ok((server, game_read_client));
     }
     match options.debug_scenario {
@@ -366,7 +393,7 @@ fn parse_options<'a>(args: impl Iterator<Item = &'a str>) -> Result<CliOptions, 
             }
             "--no-runtime-world" => {
                 return Err(
-                    "`--no-runtime-world` is no longer supported: oasis7_local_server is runtime-only"
+                    "`--no-runtime-world` is no longer supported: oasis7_service_gateway is runtime-only"
                         .to_string(),
                 );
             }
@@ -489,19 +516,19 @@ fn parse_world_scenario(raw: &str) -> Result<WorldScenario, String> {
 }
 
 fn print_help(command: &str) {
-    let offline_help = if crate::VIEWER_BUILD.hosted_only() {
+    let offline_help = if super::VIEWER_BUILD.hosted_only() {
         "ECS hosted Viewer requires authenticated World Service. Offline diagnostics and local worlds are unavailable."
     } else {
         "Isolated offline diagnostics require --allow-debug-scenario."
     };
     println!(
         "Usage: {command} [scenario] [options]\n\n\
-Starts pure viewer live server (no embedded chain/node runtime).\n\n\
+Starts a service session (connect) or an isolated loopback scenario (diagnose).\n\n\
 Options:\n\
   [scenario]                world scenario (optional; default: {DEFAULT_SCENARIO_LABEL})\n\
   --bind <host:port>        viewer live server bind (default: {DEFAULT_BIND})\n\
-  --web-bind <host:port>    websocket bridge bind (default: {DEFAULT_WEB_BIND})\n\
-  --no-web-bind             disable websocket bridge\n\
+  --web-bind <host:port>    direct WebSocket listener bind (default: {DEFAULT_WEB_BIND})\n\
+  --no-web-bind             disable direct WebSocket listener\n\
   --game-api-read           enable loopback signed Game API reads (requires World Service)\n\
   --llm                     enable llm mode (default; required for gameplay)\n\
   --no-llm                  disable llm mode (observer/debug only; gameplay blocked)\n\
@@ -530,8 +557,8 @@ Removed:\n\
 
 #[cfg(test)]
 mod tests {
+    use super::super::world_service_bootstrap::tests::service;
     use super::*;
-    use crate::world_service_bootstrap::tests::service;
     use oasis7_game_client::remote_world_service::WorldServiceAgentSignerConfig;
 
     #[test]
@@ -663,6 +690,42 @@ mod tests {
             assert_eq!(init.exit_code(), 1);
             assert_eq!(LocalServerError::from(message.to_owned()).exit_code(), 1);
         }
+    }
+
+    #[test]
+    fn gateway_modes_are_disjoint_and_diagnostics_are_loopback_only() {
+        let plain = CliOptions::default();
+        validate_mode(&plain, false).unwrap();
+        assert!(validate_mode(&plain, true).is_err());
+        let mut offline = CliOptions {
+            allow_debug_scenario: true,
+            ..plain
+        };
+        assert!(validate_mode(&offline, false).is_err());
+        validate_mode(&offline, true).unwrap();
+        offline.web_bind_addr = Some("[::]:8000".into());
+        assert!(validate_mode(&offline, true).is_err());
+        offline.web_bind_addr = None;
+        offline.bind_addr = "0.0.0.0:9000".into();
+        assert!(validate_mode(&offline, true).is_err());
+    }
+
+    #[test]
+    fn only_hosted_service_sessions_can_bind_public_listeners() {
+        use super::super::ViewerBuild;
+        let mut options = CliOptions::default();
+        assert!(validate_access(&options, false, ViewerBuild::HostedOnly).is_err());
+        options.web_bind_addr = Some("[::]:8000".into());
+        assert!(validate_mode(&options, false).is_err());
+        options.web_bind_addr = None;
+        options.bind_addr = "0.0.0.0:9000".into();
+        assert!(validate_mode(&options, false).is_err());
+        options.deployment_mode = "hosted_public_join".into();
+        validate_mode(&options, false).unwrap();
+        validate_access(&options, false, ViewerBuild::HostedOnly).unwrap();
+        options.allow_debug_scenario = true;
+        assert!(validate_mode(&options, true).is_err());
+        assert!(validate_access(&options, true, ViewerBuild::HostedOnly).is_err());
     }
 
     #[test]

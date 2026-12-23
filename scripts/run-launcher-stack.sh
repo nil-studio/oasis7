@@ -353,7 +353,7 @@ if [[ -n "$BUNDLE_DIR" ]]; then
     fi
     if ! freshness_note=$(bundle_check_freshness "$ROOT_DIR" "$BUNDLE_DIR" "$BUNDLE_PROFILE" "$BUNDLE_TARGET_TRIPLE" "$REQUIRED_SERVER_MODE" 2>&1); then
       echo "error: $freshness_note" >&2
-      echo "hint: rebuild via ./scripts/build-game-launcher-bundle.sh --out-dir $BUNDLE_DIR (add --with-viewer-host for external or diagnostic play) or rerun producer entry with --rebuild; use --allow-stale-bundle only when intentionally validating an older artifact" >&2
+      echo "hint: rebuild via ./scripts/build-game-launcher-bundle.sh --out-dir $BUNDLE_DIR (add --with-service-gateway for external or diagnostic play) or rerun producer entry with --rebuild; use --allow-stale-bundle only when intentionally validating an older artifact" >&2
       exit 1
     fi
   fi
@@ -361,7 +361,7 @@ fi
 
 if [[ "$ENABLE_LLM" != "1" ]]; then
   echo "error: ./scripts/run-launcher-stack.sh now wraps oasis7_game_launcher, which requires active LLM access" >&2
-  echo "hint: use env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_local_server -- --profile=viewer llm_bootstrap --allow-debug-scenario --no-llm ... only for direct observer/debug diagnostics" >&2
+  echo "hint: use env -u RUSTC_WRAPPER cargo run -p oasis7_legacy_viewer_host --bin oasis7_service_gateway -- diagnose llm_bootstrap --allow-debug-scenario --no-llm ... only for direct observer/debug diagnostics" >&2
   exit 1
 fi
 
@@ -897,13 +897,17 @@ else
   SOURCE_MODE_TARGET_DIR="$(resolve_source_mode_target_dir)"
   SOURCE_MODE_PROBE_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_llm_provider_probe"
   SOURCE_MODE_LAUNCHER_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_game_launcher"
-  SOURCE_MODE_LOCAL_SERVER_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_local_server"
-  SOURCE_BUILD_ARGS=(build -p oasis7_launcher_backend -p oasis7_chain_runtime
-    --bin oasis7_game_launcher --bin oasis7_local_server)
+  SOURCE_BUILD_ARGS=(build -p oasis7_launcher_backend --bin oasis7_game_launcher)
   if [[ "$WORLD_SERVICE_MODE" == managed ]]; then
-    SOURCE_BUILD_ARGS+=(-p oasis7_wasm_executor --features oasis7_wasm_executor/wasmtime --bin oasis7-wasm-worker)
+    SOURCE_SERVICE_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_local_server"
+    SOURCE_SERVICE_ENV="OASIS7_LOCAL_SERVER_BIN"
+    SOURCE_BUILD_ARGS+=(-p oasis7_chain_runtime --bin oasis7_local_server
+      -p oasis7_wasm_executor --features oasis7_wasm_executor/wasmtime --bin oasis7-wasm-worker)
   else
-    SOURCE_BUILD_ARGS+=(-p oasis7_provider_tools --features oasis7_chain_runtime/legacy-viewer-host --bin oasis7_llm_provider_probe)
+    SOURCE_SERVICE_BIN="$SOURCE_MODE_TARGET_DIR/oasis7_service_gateway"
+    SOURCE_SERVICE_ENV="OASIS7_SERVICE_GATEWAY_BIN"
+    SOURCE_BUILD_ARGS+=(-p oasis7_legacy_viewer_host --bin oasis7_service_gateway
+      -p oasis7_provider_tools --bin oasis7_llm_provider_probe)
   fi
   if [[ "${OASIS7_RUN_LAUNCHER_STACK_SKIP_SOURCE_BUILD:-0}" == "1" ]]; then
     echo "warning: skipping source-mode cargo build; using existing binaries from $SOURCE_MODE_TARGET_DIR" >&2
@@ -912,7 +916,7 @@ else
   fi
   [[ "$WORLD_SERVICE_MODE" == managed || -x "$SOURCE_MODE_PROBE_BIN" ]] || { echo "error: built probe binary missing: $SOURCE_MODE_PROBE_BIN" >&2; exit 1; }
   [[ -x "$SOURCE_MODE_LAUNCHER_BIN" ]] || { echo "error: built launcher binary missing: $SOURCE_MODE_LAUNCHER_BIN" >&2; exit 1; }
-  [[ -x "$SOURCE_MODE_LOCAL_SERVER_BIN" ]] || { echo "error: built viewer live binary missing: $SOURCE_MODE_LOCAL_SERVER_BIN" >&2; exit 1; }
+  [[ -x "$SOURCE_SERVICE_BIN" ]] || { echo "error: built service binary missing: $SOURCE_SERVICE_BIN" >&2; exit 1; }
   if [[ "$SKIP_LLM_PROVIDER_PREFLIGHT" != "1" ]]; then
     if ! run_active_llm_preflight "$SOURCE_MODE_PROBE_BIN"; then
       echo "error: active provider preflight failed before launcher startup" >&2
@@ -925,7 +929,7 @@ else
   launch_source() {
     cd "$ROOT_DIR"
     env "${LAUNCHER_ENV_DEFAULTS[@]}" \
-    OASIS7_LOCAL_SERVER_BIN="$SOURCE_MODE_LOCAL_SERVER_BIN" \
+    "$SOURCE_SERVICE_ENV=$SOURCE_SERVICE_BIN" \
     "$SOURCE_MODE_LAUNCHER_BIN" "${WORLD_ARGS[@]}" >"$WORLD_LOG" 2>&1
   }
   wh_start_managed launch_source

@@ -1038,7 +1038,7 @@ class BuildAndBundles(unittest.TestCase):
                     'tests': [f'case_{i}' for i in range(16)]
                     + sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases()),
                     'default_features': True,
-                    'features': ['test_tier_required', 'legacy-viewer-host'],
+                    'features': ['test_tier_required'],
                     'ignored_tests': [],
                 },
                 'iws-legacy': {
@@ -1216,7 +1216,7 @@ class BuildAndBundles(unittest.TestCase):
                     'target_kind': ['lib'], 'variant': 'required', 'ordinary': True, 'test': True,
                     'path': 'bin/runtime-tests', 'sha256': artifacts.digest(rt_bin),
                     'original_executable': str(artifacts.ROOT / 'target/debug/deps/rt'),
-                    'default_features': True, 'features': ['test_tier_full', 'legacy-viewer-host'],
+                    'default_features': True, 'features': ['test_tier_full'],
                     'tests': [f'case_{i}' for i in range(16)] + min_cases, 'ignored_tests': [],
                     'libraries': [], 'profile': {'opt_level': '0', 'debug_assertions': True, 'overflow_checks': True},
                 },

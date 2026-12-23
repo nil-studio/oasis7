@@ -72,6 +72,7 @@ def verify(manifest):
         local_server.chmod(0o755)
         environment = dict(os.environ, RUST_LOG='error',
                            OASIS7_LOCAL_SERVER_BIN=str(local_server),
+                           OASIS7_SERVICE_GATEWAY_BIN=str(local_server),
                            OASIS7_LOCAL_WORLD_DIR=str(root / 'world'),
                            OASIS7_LOCAL_NODE_CONFIG=str(root / 'node.json'),
                            OASIS7_LOCAL_NODE_ID='guard-node',

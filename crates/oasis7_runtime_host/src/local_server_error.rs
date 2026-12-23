@@ -1,6 +1,6 @@
 use std::fmt;
 
-/// Failures shared by the local world and generated-world Viewer profiles.
+/// Failures shared by the local world and offline diagnostics.
 #[derive(Debug)]
 pub enum LocalServerError {
     WorldWriterLock(String),

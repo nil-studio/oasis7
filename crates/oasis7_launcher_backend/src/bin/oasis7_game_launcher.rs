@@ -19,6 +19,8 @@ use tracing::{Level, error, info};
 mod cli;
 #[cfg(feature = "hosted-custody")]
 use oasis7_hosted_access as hosted_access;
+#[path = "oasis7_game_launcher/gateway_command.rs"]
+mod gateway_command;
 #[cfg(not(feature = "hosted-custody"))]
 #[path = "../hosted_access_stub.rs"]
 mod hosted_access;
@@ -40,14 +42,15 @@ mod runtime_presence;
 mod static_http;
 #[path = "oasis7_game_launcher/url_encoding.rs"]
 mod url_encoding;
-#[path = "oasis7_game_launcher/viewer_live_command.rs"]
-mod viewer_live_command;
 #[path = "oasis7_game_launcher/viewer_runtime_config.rs"]
 mod viewer_runtime_config;
 use cli::{
     major_world_event_visibility_as_str, parse_host_port, parse_options, print_help,
     uses_provider_http_transport, viewer_deployment_mode_from_options,
 };
+#[cfg(test)]
+use gateway_command::apply_viewer_live_env_overrides;
+use gateway_command::build_gateway_command;
 use hosted_access::{DEFAULT_DEPLOYMENT_MODE, DeploymentMode};
 use hosted_player_session::HostedPlayerSessionIssuer;
 use runtime_paths::resolve_viewer_static_dir;
@@ -64,9 +67,6 @@ use static_http::{
     sanitize_index_html_for_embedded_server, sanitize_relative_request_path,
 };
 use url_encoding::encoded_query_pair;
-#[cfg(test)]
-use viewer_live_command::apply_viewer_live_env_overrides;
-use viewer_live_command::build_viewer_profile_command;
 const DEFAULT_SCENARIO: &str = "";
 const DEFAULT_LIVE_BIND: &str = "127.0.0.1:5023";
 const DEFAULT_WEB_BIND: &str = "127.0.0.1:5011";
@@ -288,8 +288,8 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
     }
 
     let viewer_static_dir = resolve_viewer_static_dir(options.viewer_static_dir.as_str())?;
-    let mut world_child = spawn_viewer_profile(
-        &runtime_paths::resolve_local_server_binary()?,
+    let mut world_child = spawn_service_gateway(
+        &runtime_paths::resolve_service_gateway_binary()?,
         options,
         trace_session_id,
     )?;
@@ -325,7 +325,7 @@ fn run_launcher(options: &CliOptions, trace_session_id: &str) -> Result<(), Stri
     );
     println!("Launcher stack is ready.");
     println!("- URL: {game_url}");
-    println!("- oasis7_local_server viewer pid: {}", world_child.id());
+    println!("- oasis7_service_gateway pid: {}", world_child.id());
     println!("- web static root: {}", viewer_static_dir.display());
     println!("Press Ctrl+C to stop.");
 
@@ -363,14 +363,14 @@ fn install_signal_handler() -> Result<(), String> {
         .clone()
 }
 
-fn spawn_viewer_profile(
+fn spawn_service_gateway(
     path: &Path,
     options: &CliOptions,
     trace_session_id: &str,
 ) -> Result<Child, String> {
     let parent_has_llm_timeout_ms = env::var_os(LLM_TIMEOUT_MS_ENV).is_some();
     let repo_has_node_config_file = Path::new(NODE_CONFIG_FILE_NAME).is_file();
-    let mut command = build_viewer_profile_command(
+    let mut command = build_gateway_command(
         path,
         options,
         parent_has_llm_timeout_ms,
@@ -379,7 +379,7 @@ fn spawn_viewer_profile(
     command.env(TRACE_SESSION_ID_ENV, trace_session_id);
     command.spawn().map_err(|err| {
         format!(
-            "failed to start oasis7_local_server viewer from `{}`: {err}",
+            "failed to start oasis7_service_gateway from `{}`: {err}",
             path.display()
         )
     })

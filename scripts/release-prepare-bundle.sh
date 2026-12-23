@@ -31,7 +31,7 @@ Options:
                          required: prebuilt launcher web dist directory
   --out-dir <path>       required: output root for prepared bundle directory
   --profile <name>       cargo profile: packaging|dev (default: packaging)
-  --with-viewer-host     include external service and diagnostic support on Linux
+  --with-service-gateway include external service and diagnostic support on Linux
   --canonical-only       stage canonical Viewer files without legacy aliases
   -h, --help             show this help
 USAGE
@@ -63,8 +63,8 @@ while [[ $# -gt 0 ]]; do
       PROFILE="${2:-}"
       shift 2
       ;;
-    --with-viewer-host)
-      WEB_MODE_ARGS+=(--with-viewer-host)
+    --with-service-gateway)
+      WEB_MODE_ARGS+=(--with-service-gateway)
       shift
       ;;
     --canonical-only)

@@ -330,10 +330,17 @@ mod tests {
         assert!(route_options(&offline, false, None, true).is_err());
         let options = route_options(&offline, false, None, false).unwrap();
         assert!(!options.managed_local);
-        let binary = Path::new("oasis7_local_server");
-        let command = build_viewer_profile_command(binary, &options, false, false);
+        let binary = Path::new("oasis7_service_gateway");
+        let command = build_gateway_command(binary, &options, false, false);
         assert_eq!(command.get_program(), binary.as_os_str());
-        assert_eq!(command.get_args().next().unwrap(), "--profile=viewer");
+        assert_eq!(command.get_args().next().unwrap(), "diagnose");
+        let command = build_gateway_command(binary, &CliOptions::default(), false, false);
+        assert_eq!(command.get_args().next().unwrap(), "connect");
+        assert!(
+            !command
+                .get_args()
+                .any(|arg| arg == "--allow-debug-scenario")
+        );
     }
 
     #[test]

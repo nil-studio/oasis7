@@ -50,7 +50,7 @@ impl ResponseOutbox {
     }
 
     /// Called only after releasing the Viewer guard. One deadline covers all writes.
-    pub(super) fn deliver(&mut self, socket: &mut TcpStream) -> io::Result<()> {
+    pub(super) fn deliver(&mut self, socket: &mut SessionSocket) -> io::Result<()> {
         let until = Instant::now()
             .checked_add(self.limits.deadline)
             .ok_or_else(|| {
@@ -68,18 +68,25 @@ impl ResponseOutbox {
                     "Viewer response output deadline exceeded",
                 ));
             }
-            socket.set_write_timeout(Some(remaining))?;
-            match socket.write(&self.bytes[offset..self.complete]) {
-                Ok(0) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::WriteZero,
-                        "Viewer response socket closed",
-                    ));
+            let bytes = &self.bytes[offset..self.complete];
+            let written = match socket {
+                SessionSocket::Web(web) => web.send_frame(bytes, until)?,
+                SessionSocket::Native(reader) => {
+                    let stream = reader.get_mut();
+                    stream.set_write_timeout(Some(remaining))?;
+                    match stream.write(bytes) {
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                        result => result?,
+                    }
                 }
-                Ok(written) => offset += written,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
+            };
+            if written == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "Viewer response socket closed",
+                ));
             }
+            offset += written;
         }
         if self.complete > 0 && Instant::now() > until {
             return Err(io::Error::new(

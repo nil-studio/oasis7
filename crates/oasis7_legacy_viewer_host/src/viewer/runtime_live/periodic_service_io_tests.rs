@@ -130,7 +130,8 @@ fn delivery_event_uses_the_actual_response_outbox_result() {
             assert!(output.write_all(&oversized).is_err());
         }
 
-        let (mut socket, mut peer) = local_tcp_pair();
+        let (socket, mut peer) = local_tcp_pair();
+        let mut socket = SessionSocket::native(socket).unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let (mut trace, observations) = PeriodicIoTrace::for_test(TraceCursor {
             commit_position: 1,
@@ -186,7 +187,8 @@ fn disabled_trace_creates_no_lifecycle_and_delivery_still_runs() {
     );
     output.write_all(b"ok\n").unwrap();
     output.flush().unwrap();
-    let (mut socket, mut peer) = local_tcp_pair();
+    let (socket, mut peer) = local_tcp_pair();
+    let mut socket = SessionSocket::native(socket).unwrap();
     poll.deliver_output(&mut output, &mut socket).unwrap();
     let mut received = [0_u8; 3];
     peer.read_exact(&mut received).unwrap();

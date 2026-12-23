@@ -8,9 +8,7 @@
 pub mod execution_config;
 
 #[cfg(not(target_arch = "wasm32"))]
-mod local_server_error;
-#[cfg(not(target_arch = "wasm32"))]
-pub use local_server_error::LocalServerError;
+pub use oasis7_runtime_host::local_server_error::LocalServerError;
 
 #[cfg(target_os = "linux")]
 pub use stage_s1_intent_classification::factory_runtime::local_runtime::{

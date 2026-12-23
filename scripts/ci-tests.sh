@@ -252,7 +252,7 @@ build_oasis7_viewer_binary() {
   local features="$1"
   local viewer_manifest viewer_binary
   viewer_manifest="$(mktemp)"
-  if run_cargo build -p oasis7_chain_runtime --bin oasis7_local_server \
+  if run_cargo build -p oasis7_chain_runtime -p oasis7_legacy_viewer_host --bin oasis7_service_gateway \
     --features "$features" --message-format=json > "$viewer_manifest"; then
     :
   else
@@ -267,7 +267,7 @@ for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
     if not line.startswith('{'):
         continue
     value = json.loads(line)
-    if value.get('reason') == 'compiler-artifact' and value.get('target', {}).get('name') == 'oasis7_local_server' and value.get('executable'):
+    if value.get('reason') == 'compiler-artifact' and value.get('target', {}).get('name') == 'oasis7_service_gateway' and value.get('executable'):
         artifacts.append(value['executable'])
 assert len(artifacts) == 1, artifacts
 assert pathlib.Path(artifacts[0]).is_file(), artifacts

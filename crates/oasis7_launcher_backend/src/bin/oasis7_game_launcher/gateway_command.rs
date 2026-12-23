@@ -1,27 +1,17 @@
 use super::*;
 
-pub(super) fn build_viewer_profile_command(
+pub(super) fn build_gateway_command(
     path: &Path,
     options: &CliOptions,
     parent_has_llm_timeout_ms: bool,
     repo_has_node_config_file: bool,
 ) -> Command {
     let mut command = Command::new(path);
-    command.arg("--profile=viewer");
-    configure_viewer(
-        command,
-        options,
-        parent_has_llm_timeout_ms,
-        repo_has_node_config_file,
-    )
-}
-
-fn configure_viewer(
-    mut command: Command,
-    options: &CliOptions,
-    parent_has_llm_timeout_ms: bool,
-    repo_has_node_config_file: bool,
-) -> Command {
+    command.arg(if options.allow_debug_scenario {
+        "diagnose"
+    } else {
+        "connect"
+    });
     if !options.scenario.trim().is_empty() {
         command.arg(options.scenario.as_str());
     }
@@ -46,11 +36,12 @@ fn configure_viewer(
             .arg("--provider-lineage-store")
             .arg(options.provider_lineage_store.as_str());
     }
+    command.env_remove("OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY");
+    command.env_remove("OASIS7_HOSTED_IDENTITY_SESSION_KEY");
+    command.env_remove("OASIS7_HOSTED_IDENTITY_EMAIL_KEY");
+    command.env_remove("OASIS7_HOSTED_LOGIN_SMTP_PASSWORD");
+    command.env_remove(oasis7_client_api::viewer_auth::HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY_ENV);
     if viewer_deployment_mode_from_options(options) == DeploymentMode::HostedPublicJoin {
-        command.env_remove("OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY");
-        command.env_remove("OASIS7_HOSTED_IDENTITY_SESSION_KEY");
-        command.env_remove("OASIS7_HOSTED_IDENTITY_EMAIL_KEY");
-        command.env_remove("OASIS7_HOSTED_LOGIN_SMTP_PASSWORD");
         if oasis7_client_api::viewer_auth::hosted_identity_v2_enabled() {
             if let Ok(private) = std::env::var("OASIS7_HOSTED_AUTHORIZATION_ISSUER_PRIVATE_KEY")
                 && let Ok(public) =
@@ -73,8 +64,6 @@ fn configure_viewer(
                 );
             }
         }
-        command
-            .env_remove(oasis7_client_api::viewer_auth::HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY_ENV);
         if let Ok(issuer_private_key) = std::env::var(
             oasis7_client_api::viewer_auth::HOSTED_REGISTRATION_ISSUER_PRIVATE_KEY_ENV,
         ) && let Ok(issuer_public_key) =
@@ -196,7 +185,7 @@ mod service_assembly_tests {
     #[test]
     fn service_viewer_omits_legacy_node_arguments() {
         let options = CliOptions::default();
-        let command = build_viewer_profile_command(Path::new("viewer"), &options, false, false);
+        let command = build_gateway_command(Path::new("viewer"), &options, false, false);
         let args: Vec<_> = command.get_args().collect();
         for flag in [
             "--generated-world-dir",
@@ -233,7 +222,7 @@ mod service_assembly_tests {
             allow_debug_scenario: true,
             ..CliOptions::default()
         };
-        let command = build_viewer_profile_command(Path::new("viewer"), &options, false, false);
+        let command = build_gateway_command(Path::new("viewer"), &options, false, false);
         let args: Vec<_> = command.get_args().collect();
         assert!(args.iter().any(|arg| *arg == "--generated-world-dir"));
         assert!(args.iter().any(|arg| *arg == "--allow-debug-scenario"));

@@ -6,6 +6,8 @@ pub mod agent_api_compat;
 #[path = "agent_execution/async_agent_runner_retry.rs"]
 pub mod async_agent_runner_retry;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod local_server_error;
+#[cfg(not(target_arch = "wasm32"))]
 pub use oasis7_runtime_world_host::bootstrap;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cognition_policy;

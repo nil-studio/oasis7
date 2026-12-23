@@ -88,15 +88,15 @@ timer 默认每次结束后 60 秒再运行独立 oneshot；它不随 player 重
 
 ## 选择部署包内容
 
-打开 GitHub Actions → **ECS Server Package** → **Run workflow**，在 `package_profile` 选择预设或自定义。四个核心程序为 `oasis7_chain_runtime`、`oasis7_game_launcher`、`oasis7_local_server`、`oasis7_game_client`。
+打开 GitHub Actions → **ECS Server Package** → **Run workflow**，在 `package_profile` 选择预设或自定义。四个核心程序为 `oasis7_chain_runtime`、`oasis7_game_launcher`、`oasis7_service_gateway`、`oasis7_game_client`。
 
 | 模式 | 归档内容 | 默认速度优化下的 Preview 自动发布 |
 | --- | --- | --- |
 | `ecs`（默认） | 四个核心程序、Web、Skills | 支持 |
 | `ecs-lite` | 四个核心程序，含通用 Viewer | 仅下载 |
 | `ecs-hosted` | 四个核心程序，Viewer 仅连接已鉴权 World Service | 仅下载 |
-| `full` | 与 `ecs` 相同（`oasis7_local_server` 已纳入默认四个核心程序），保留原完整清单别名 | 支持 |
-| `custom` | 按七个 `include_*` 复选框选择，至少一项 | 包含标准包全部内容时支持 |
+| `full` | 与 `ecs` 相同（`oasis7_service_gateway` 已纳入默认四个核心程序），保留原完整清单别名 | 支持 |
+| `custom` | 按六个 `include_*` 复选框选择，至少一项 | 包含标准包全部内容时支持 |
 
 预设忽略复选框。自定义的初始勾选与标准包相同。比如只取 Web 时，选择 `custom`，只保留 `include_web`。仅含部分程序的归档用于单独分发文件，缺少核心程序时跳过服务冷启动验证。单独下载 Skills 可取得 Markdown 和版本清单，同时选择 Launcher 才会附带发布工具。构建摘要列出所选组件和体积，解压后可在包根目录运行 `sha256sum -c SHA256SUMS`，核对 `manifest.json` 中的 `package_profile`、`components` 和 `binaries`。
 
@@ -117,7 +117,7 @@ python3 scripts/package-ecs.py native --package-profile ecs-hosted --out output/
 python3 scripts/package-ecs.py assemble --package-profile ecs-hosted --native output/hosted-native --out output/hosted-ecs
 ```
 
-`OASIS7_ECS_VIEWER_MODE` 是构建脚本内部保留变量，请勿在全局环境或 Cargo 配置中设置。用 `manifest.json` 中的 `"viewer_mode": "hosted"` 或 `bin/oasis7_local_server --profile=viewer --help` 核对。Launcher 需要加载对应世界的私有 `viewer.env`，不得将该文件放入归档。Viewer 缺失服务配置、指定本地世界目录或尝试离线调试时会拒绝启动。需要离线诊断时请选 `ecs-lite` 或通用 Viewer。自定义选择同样四个程序也会保留通用 Viewer。
+`OASIS7_ECS_VIEWER_MODE` 是构建脚本内部保留变量，请勿在全局环境或 Cargo 配置中设置。用 `manifest.json` 中的 `"viewer_mode": "hosted"` 或 `bin/oasis7_service_gateway connect --help` 核对。Launcher 需要加载对应世界的私有 `viewer.env`，不得将该文件放入归档。Viewer 缺失服务配置、指定本地世界目录或尝试离线调试时会拒绝启动。需要离线诊断时请选 `ecs-lite` 或通用构建，清除 World Service 和签名配置后仅在回环 IP 上运行 `bin/oasis7_service_gateway diagnose llm_bootstrap --allow-debug-scenario`。自定义选择同样四个程序也会保留通用 Viewer。
 
 两种轻量包手动启动时，在原 Launcher 参数中指定 `--viewer-static-dir /absolute/path/to/web-dist`，指向已核验、与程序兼容的现有 Web 目录。轻量包冷启动只验证服务与 API，不验证外部 Web 内容。Preview 的 player、Web 和 Skills 必须同源，选择不完整的包并打开 `publish_preview` 会在编译前报错。`canonical_only_web` 需要勾选 Web，且不能发布到 Preview。选择 `retained_release` 时直接复用已发布归档，不重新选择组件。
 

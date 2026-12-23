@@ -118,30 +118,30 @@ jobs:
         run: |
           env -u RUSTC_WRAPPER cargo build \
             ${{ steps.profile.outputs.cargo_args }} \
-            -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host \
+            -p oasis7_launcher_backend -p oasis7_legacy_viewer_host \
             --bin oasis7_game_launcher \
-            --bin oasis7_local_server
+            --bin oasis7_service_gateway
 
       - name: Stage native binaries and identity
         run: |
           mkdir -p output/hosted-login/bin
           cp "target/${{ steps.profile.outputs.binary_dir }}/oasis7_game_launcher" \
             output/hosted-login/bin/oasis7_game_launcher_v3
-          cp "target/${{ steps.profile.outputs.binary_dir }}/oasis7_local_server" \
-            output/hosted-login/bin/oasis7_local_server
+          cp "target/${{ steps.profile.outputs.binary_dir }}/oasis7_service_gateway" \
+            output/hosted-login/bin/oasis7_service_gateway
           chmod +x output/hosted-login/bin/oasis7_game_launcher_v3
-          chmod +x output/hosted-login/bin/oasis7_local_server
+          chmod +x output/hosted-login/bin/oasis7_service_gateway
           {
             echo "git_sha=${GITHUB_SHA}"
             echo "profile=${{ github.event.inputs.build_profile || 'release' }}"
             echo "target=x86_64-unknown-linux-gnu"
             echo "binary=bin/oasis7_game_launcher_v3"
-            echo "local_server=bin/oasis7_local_server"
+            echo "service_gateway=bin/oasis7_service_gateway"
             echo "web=web/"
           } > output/hosted-login/BUILDINFO
           (
             cd output/hosted-login
-            sha256sum bin/oasis7_game_launcher_v3 bin/oasis7_local_server > SHA256SUMS
+            sha256sum bin/oasis7_game_launcher_v3 bin/oasis7_service_gateway > SHA256SUMS
           )
           stage=output/hosted-login-stage
           mkdir -p "$stage"
@@ -296,6 +296,6 @@ jobs:
         if: steps.release-cache.outputs.cache-hit != 'true'
         run: |
           env -u RUSTC_WRAPPER cargo build --locked --release \
-            -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host \
+            -p oasis7_launcher_backend -p oasis7_legacy_viewer_host \
             --bin oasis7_game_launcher \
-            --bin oasis7_local_server
+            --bin oasis7_service_gateway

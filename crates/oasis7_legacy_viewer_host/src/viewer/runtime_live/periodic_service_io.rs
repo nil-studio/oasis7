@@ -588,7 +588,7 @@ impl SessionPoll {
     pub(super) fn deliver_output(
         &mut self,
         output: &mut super::response_outbox::ResponseOutbox,
-        socket: &mut TcpStream,
+        socket: &mut SessionSocket,
     ) -> std::io::Result<()> {
         let started_at = self.trace.as_ref().map(|_| Instant::now());
         let delivery_result = output.deliver(socket);

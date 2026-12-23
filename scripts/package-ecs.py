@@ -17,7 +17,7 @@ sys.dont_write_bytecode = True
 PACKAGES = {
     "chain_runtime": "oasis7_chain_runtime",
     "game_launcher": "oasis7_launcher_backend",
-    "local_server": "oasis7_chain_runtime",
+    "service_gateway": "oasis7_legacy_viewer_host",
     "game_client": "oasis7_game_client",
 }
 CORE = tuple(PACKAGES)
@@ -93,22 +93,18 @@ def cargo_command(selected, optimization="speed"):
         command.extend(["--config", 'profile.ecs.opt-level="s"', "--config", 'profile.ecs.package."*".opt-level=3'])
     for package in dict.fromkeys(PACKAGES[name] for name in programs):
         command.extend(["-p", package])
-    if "local_server" in programs:
-        command.extend(["--features", "oasis7_chain_runtime/legacy-viewer-host"])
     for name in programs:
         command.extend(["--bin", "oasis7_" + name])
     return command
 
 
 def check_viewer_mode(binary, hosted):
-    # Inspect the built entrypoint. A Cargo [env] override must never relabel
-    # a general Viewer as hosted, or a hosted bridge as a general Local Server.
-    for profile in ("viewer",):
-        command = [str(binary.resolve()), f"--profile={profile}", "--help"]
-        help_text = subprocess.check_output(command, text=True, timeout=10, env={"PATH": os.defpath})
-        if (f"Usage: oasis7_local_server --profile={profile} " not in help_text
-                or ("ECS hosted Viewer requires authenticated World Service" in help_text) != hosted):
-            raise ValueError(f"compiled Viewer mode does not match package for {binary.name} ({profile})")
+    # Check the installed binary, not an environment claim about its build.
+    command = [str(binary.resolve()), "connect", "--help"]
+    help_text = subprocess.check_output(command, text=True, timeout=10, env={"PATH": os.defpath})
+    if ("Usage: oasis7_service_gateway connect " not in help_text
+            or ("ECS hosted Viewer requires authenticated World Service" in help_text) != hosted):
+        raise ValueError(f"compiled Viewer mode does not match package for {binary.name}")
 
 
 def main():
@@ -161,7 +157,7 @@ def main():
         env = dict(os.environ)
         env.pop("RUSTC_WRAPPER", None)
         # Do not inherit a caller's compile-time specialization in a normal
-        # package (including Local Server, which embeds the Viewer entry).
+        # package (including a standalone service gateway).
         env.pop("OASIS7_ECS_VIEWER_MODE", None)
         if hosted:
             env["OASIS7_ECS_VIEWER_MODE"] = "hosted"
@@ -178,7 +174,7 @@ def main():
         for name in bins:
             source = target / name
             regular(source)
-            if name == "oasis7_local_server":
+            if name == "oasis7_service_gateway":
                 check_viewer_mode(source, hosted)
             shutil.copy2(source, args.out / name)
             files[name] = {"sha256": digest(source), "mode": source.stat().st_mode & 0o777}

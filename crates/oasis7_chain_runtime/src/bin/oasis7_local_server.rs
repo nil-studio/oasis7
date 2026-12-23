@@ -2,20 +2,8 @@
 #[cfg(target_os = "linux")]
 #[path = "oasis7_local_server/gateway.rs"]
 mod gateway;
-#[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
-#[path = "oasis7_local_server/world_service_bootstrap.rs"]
-mod world_service_bootstrap;
-
 #[cfg(not(target_arch = "wasm32"))]
 use oasis7_hosted_access::viewer_build::ViewerBuild;
-#[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
-use oasis7_observability::resolve_trace_session_id;
-#[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
-use oasis7_runtime::MajorWorldEventVisibilityPermission;
-
-#[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
-#[path = "oasis7_local_server/application.rs"]
-mod viewer;
 
 #[cfg(not(target_arch = "wasm32"))]
 const VIEWER_BUILD: ViewerBuild =
@@ -25,11 +13,14 @@ fn main() {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
     let node = args.first().is_some_and(|arg| arg == "--profile=node");
     match args.first().map(String::as_str) {
-        Some("--profile=viewer") => {
-            return run_viewer(&args[1..], "oasis7_local_server --profile=viewer");
-        }
         Some("--profile=local") => {
             args.remove(0);
+        }
+        Some(flag) if flag.starts_with("--profile=") && !node => {
+            eprintln!(
+                "unknown local service profile. Use oasis7_service_gateway for external connections or diagnostics"
+            );
+            std::process::exit(64);
         }
         _ => {}
     }
@@ -54,17 +45,6 @@ fn main() {
     }
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host"))]
-fn run_viewer(args: &[String], command: &str) {
-    viewer::run_cli(args, command);
-}
-
-#[cfg(not(all(not(target_arch = "wasm32"), feature = "legacy-viewer-host")))]
-fn run_viewer(_args: &[String], _command: &str) {
-    eprintln!("viewer requires native legacy-viewer-host build support");
-    std::process::exit(64);
-}
-
 #[cfg(all(not(target_arch = "wasm32"), feature = "node-libp2p"))]
 fn run_local_world(args: Vec<String>) {
     if !matches!(args.len(), 8 | 14)
@@ -78,7 +58,7 @@ fn run_local_world(args: Vec<String>) {
                 || args[12] != "--policy-file"))
     {
         eprintln!(
-            "usage: oasis7_local_server --profile=node --world-dir <directory> --world-id <id> --node-id <id> --node-config <private-config> [--operator-public-key <key> --origin-root <directory> --policy-file <signed-policy>]\n       oasis7_local_server --profile=viewer [viewer options]"
+            "usage: oasis7_local_server --profile=node --world-dir <directory> --world-id <id> --node-id <id> --node-config <private-config> [--operator-public-key <key> --origin-root <directory> --policy-file <signed-policy>]"
         );
         std::process::exit(64);
     }

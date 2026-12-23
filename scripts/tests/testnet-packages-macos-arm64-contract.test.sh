@@ -79,7 +79,7 @@ for rel, contents in {
     "web/software_safe.js": 'import "./viewer.js";',
     "web-launcher/index.html": '<html></html>',
     "README.txt": "entrypoint fixture",
-    ".oasis7-bundle-manifest.json": "{}",
+    ".oasis7-bundle-manifest.json": '{"serverMode":"combined"}',
     "oasis7 Client Launcher.app/Contents/Info.plist": "",
 }.items():
     path = bundle / rel
@@ -88,7 +88,7 @@ for rel, contents in {
 for rel in (
     "run-client.sh", "run-web-launcher.sh", "run-game.sh", "run-chain-runtime.sh",
     "bin/oasis7_client_launcher", "bin/oasis7_game_launcher",
-    "bin/oasis7_web_launcher", "bin/oasis7_local_server", "bin/oasis7_chain_runtime",
+    "bin/oasis7_web_launcher", "bin/oasis7_local_server", "bin/oasis7_service_gateway", "bin/oasis7_chain_runtime",
     "oasis7 Client Launcher.app/Contents/MacOS/oasis7-client-launcher",
 ):
     path = bundle / rel
@@ -117,7 +117,7 @@ for name, data in {
 PY
 validator="$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh"
 : > "$bundle/empty.header"
-for entrypoint in oasis7_chain_runtime oasis7_local_server; do
+for entrypoint in oasis7_chain_runtime oasis7_local_server oasis7_service_gateway; do
   cat "$bundle/arm64.header" > "$bundle/bin/$entrypoint"
 done
 
@@ -135,10 +135,11 @@ check_entrypoint_architecture() {
   shift
   local entrypoint role fixture
   "$validator" --platform macos-arm64 --bundle-dir "$bundle" "$@"
-  for entrypoint in oasis7_chain_runtime oasis7_local_server; do
+  for entrypoint in oasis7_chain_runtime oasis7_local_server oasis7_service_gateway; do
     case "$entrypoint" in
       oasis7_chain_runtime) role="runtime" ;;
       oasis7_local_server) role="local server" ;;
+      oasis7_service_gateway) role="service gateway" ;;
     esac
     # Change only this executable. Its companion remains valid ARM64 so
     # a failure must come from the entrypoint under test.
