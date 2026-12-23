@@ -42,7 +42,6 @@ pub enum SubsurfaceDiscoveryRuleVersionV1 {
 
 impl SubsurfaceDiscoveryRuleVersionV1 {
     /// Return the active `rule_manifest_version` when subsurface discovery is enabled.
-    #[must_use]
     pub const fn active_manifest_version(self) -> Option<u32> {
         match self {
             Self::LegacyDisabled => None,
@@ -100,7 +99,6 @@ impl SubsurfaceDiscoverySlotV1 {
     /// When `self.revealed == false`, emits only `unrevealed_subsurface_layer: true`
     /// with `revealed_discovery: None`, guaranteeing zero leakage of `reward_tier`,
     /// `bonus_stacks`, or `reveal_mining_cycles_threshold`.
-    #[must_use]
     pub fn to_public_mask(&self) -> SubsurfacePublicMaskV1 {
         if !self.revealed {
             return SubsurfacePublicMaskV1 {
@@ -143,7 +141,6 @@ pub struct SubsurfacePublicMaskV1 {
 
 impl SubsurfacePublicMaskV1 {
     /// Legacy/disabled mask with no subsurface layer present.
-    #[must_use]
     pub const fn legacy_none() -> Self {
         Self {
             unrevealed_subsurface_layer: false,
@@ -199,14 +196,12 @@ pub struct SubsurfaceDiscoveryRegistryV1 {
 }
 
 impl SubsurfaceDiscoveryRegistryV1 {
-    #[must_use]
     pub fn is_empty_legacy(&self) -> bool {
         self.rule_version == SubsurfaceDiscoveryRuleVersionV1::LegacyDisabled
             && self.slots.is_empty()
             && self.reveal_receipts.is_empty()
     }
 
-    #[must_use]
     pub fn encode_bytes(&self) -> Vec<u8> {
         serde_json::to_vec(self).expect("SubsurfaceDiscoveryRegistryV1 serialization is infallible")
     }
@@ -247,7 +242,6 @@ fn deterministic_buffer_job_id(
 /// Deterministically derive a site's subsurface discovery slot using pure hash mixing.
 ///
 /// Returns `None` when `rule_version` is [`SubsurfaceDiscoveryRuleVersionV1::LegacyDisabled`].
-#[must_use]
 pub fn derive_subsurface_discovery_slot(
     world_seed: u64,
     site_id: &str,
@@ -619,7 +613,6 @@ impl WorldState {
     }
 
     /// Anti-oracle public mask projection for `site_id`.
-    #[must_use]
     pub fn project_subsurface_public_mask(&self, site_id: &str) -> SubsurfacePublicMaskV1 {
         let Ok(registry) = self.subsurface_discovery_registry() else {
             return SubsurfacePublicMaskV1::legacy_none();
@@ -635,7 +628,6 @@ impl WorldState {
     }
 
     /// Alias used by quote builders to obtain the anti-oracle masked view.
-    #[must_use]
     pub fn subsurface_masked_quote_view(&self, site_id: &str) -> SubsurfacePublicMaskV1 {
         self.project_subsurface_public_mask(site_id)
     }
