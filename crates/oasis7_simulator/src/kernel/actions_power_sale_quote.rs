@@ -1,3 +1,5 @@
+use super::*;
+
 impl WorldKernel {
     pub fn quote_harvest_radiation_survival(
         &self,
@@ -31,7 +33,7 @@ impl WorldKernel {
             .quote_harvest_radiation_survival(buyer, max_amount)
     }
 
-    fn power_quote_view(&self) -> PowerQuoteView<'_, Location> {
+    pub(super) fn power_quote_view(&self) -> PowerQuoteView<'_, Location> {
         PowerQuoteView {
             config: &self.config,
             agents: &self.model.agents,
@@ -66,7 +68,7 @@ impl WorldKernel {
 /// radiation sources in location ID order. Callers supply sanitized config and
 /// already generated locations. Native kernels retain their chunk preflight.
 pub struct PowerQuoteView<'a, L> {
-    pub config: &'a super::WorldConfig,
+    pub config: &'a crate::WorldConfig,
     pub agents: &'a BTreeMap<String, Agent>,
     pub locations: &'a BTreeMap<String, L>,
 }
@@ -398,7 +400,11 @@ impl<L: std::borrow::Borrow<Location>> PowerQuoteView<'_, L> {
         }
     }
 
-    fn quote_power_market_price_per_pu(&self, amount: i64, seller_available_before: i64) -> i64 {
+    pub(super) fn quote_power_market_price_per_pu(
+        &self,
+        amount: i64,
+        seller_available_before: i64,
+    ) -> i64 {
         let cfg = &self.config.power;
         let min_price = cfg.market_price_min_per_pu.max(0);
         let max_price = cfg.market_price_max_per_pu.max(min_price);
@@ -423,7 +429,7 @@ impl<L: std::borrow::Borrow<Location>> PowerQuoteView<'_, L> {
             .clamp(min_price, max_price)
     }
 
-    fn radiation_available_at(&self, harvest_pos: GeoPos) -> i64 {
+    pub(super) fn radiation_available_at(&self, harvest_pos: GeoPos) -> i64 {
         let physics = &self.config.physics;
         let near_range_cm = CHUNK_SIZE_X_CM.max(1) as f64;
         let mut near_sources = 0.0;
@@ -469,7 +475,7 @@ impl<L: std::borrow::Borrow<Location>> PowerQuoteView<'_, L> {
         emission * geometric_attenuation * medium_decay
     }
 
-    fn resolve_power_transfer_price(
+    pub(super) fn resolve_power_transfer_price(
         &self,
         requested_price_per_pu: i64,
         quoted_price_per_pu: i64,

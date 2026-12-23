@@ -1,3 +1,6 @@
+use super::*;
+use crate::geometry::GeoPos;
+
 #[test]
 fn observe_triggers_chunk_generation_for_agent_chunk() {
     let mut config = WorldConfig::default();

@@ -1,6 +1,5 @@
 use super::*;
 use crate::geometry::{DEFAULT_CLOUD_WIDTH_CM, GeoPos, space_distance_cm};
-use std::sync::{Arc, Mutex};
 
 #[test]
 fn kernel_registers_and_moves_agent() {

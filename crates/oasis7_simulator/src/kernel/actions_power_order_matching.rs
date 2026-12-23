@@ -1,13 +1,15 @@
-struct PowerOrderMatchCandidate {
-    original_index: usize,
-    order_id: u64,
-    owner: ResourceOwner,
-    remaining_amount: i64,
-    limit_price_per_pu: i64,
+use super::*;
+
+pub(super) struct PowerOrderMatchCandidate {
+    pub(super) original_index: usize,
+    pub(super) order_id: u64,
+    pub(super) owner: ResourceOwner,
+    pub(super) remaining_amount: i64,
+    pub(super) limit_price_per_pu: i64,
 }
 
 impl WorldKernel {
-    fn current_power_order_index(
+    pub(super) fn current_power_order_index(
         &self,
         candidate: &PowerOrderMatchCandidate,
         removed_original_indices: &[usize],
@@ -27,7 +29,7 @@ impl WorldKernel {
         self.find_power_order_index(candidate.order_id)
     }
 
-    fn record_removed_power_order_original_index(
+    pub(super) fn record_removed_power_order_original_index(
         removed_original_indices: &mut Vec<usize>,
         original_index: usize,
     ) {
@@ -36,7 +38,7 @@ impl WorldKernel {
         }
     }
 
-    fn sorted_opposite_power_order_candidates(
+    pub(super) fn sorted_opposite_power_order_candidates(
         &self,
         incoming_side: PowerOrderSide,
     ) -> Vec<PowerOrderMatchCandidate> {
@@ -68,7 +70,7 @@ impl WorldKernel {
         entries
     }
 
-    fn power_orderbook_inconsistent_missing(order_id: u64) -> WorldEventKind {
+    pub(super) fn power_orderbook_inconsistent_missing(order_id: u64) -> WorldEventKind {
         WorldEventKind::ActionRejected {
             reason: RejectReason::RuleDenied {
                 notes: vec![format!(

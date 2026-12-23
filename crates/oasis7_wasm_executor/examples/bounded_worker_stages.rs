@@ -25,6 +25,21 @@ fn main() {
     any(target_arch = "x86_64", target_arch = "aarch64"),
     feature = "wasmtime"
 ))]
+#[path = "../tests/baseline/fixture.rs"]
+mod fixture;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+#[path = "../tests/baseline/fixture_files.rs"]
+mod fixture_files;
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
 mod linux {
     use oasis7_wasm_abi::{module_raw_output::ModuleRawOutputSinkV1, *};
     use oasis7_wasm_executor::{bounded_worker::*, snapshot_global_wasm_executor_metrics};
@@ -39,8 +54,7 @@ mod linux {
         time::Instant,
     };
 
-    include!("../tests/baseline/fixture.rs");
-    include!("../tests/baseline/fixture_files.rs");
+    use super::{fixture::*, fixture_files::*};
 
     // Only this single-threaded example process spawns a fixture with an
     // inherited diagnostic writer. A fresh anonymous pipe per invocation

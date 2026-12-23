@@ -1,9 +1,11 @@
+use super::*;
+
 impl WorldKernel {
-    fn next_power_order_id(&self) -> u64 {
+    pub(super) fn next_power_order_id(&self) -> u64 {
         self.model.power_order_book.next_order_id.max(1)
     }
 
-    fn find_power_order_index(&self, order_id: u64) -> Option<usize> {
+    pub(super) fn find_power_order_index(&self, order_id: u64) -> Option<usize> {
         self.model
             .power_order_book
             .open_orders
@@ -11,7 +13,7 @@ impl WorldKernel {
             .position(|entry| entry.order_id == order_id)
     }
 
-    fn power_order_limits_cross(
+    pub(super) fn power_order_limits_cross(
         incoming_side: PowerOrderSide,
         incoming_limit_price_per_pu: i64,
         opposite_limit_price_per_pu: i64,
@@ -22,7 +24,7 @@ impl WorldKernel {
         }
     }
 
-    fn power_order_quote_within_limits(
+    pub(super) fn power_order_quote_within_limits(
         quoted_price_per_pu: i64,
         sell_limit_price_per_pu: i64,
         buy_limit_price_per_pu: i64,
@@ -31,13 +33,16 @@ impl WorldKernel {
             && quoted_price_per_pu <= buy_limit_price_per_pu
     }
 
-    fn append_auto_cancelled_order_id(auto_cancelled_order_ids: &mut Vec<u64>, order_id: u64) {
+    pub(super) fn append_auto_cancelled_order_id(
+        auto_cancelled_order_ids: &mut Vec<u64>,
+        order_id: u64,
+    ) {
         if !auto_cancelled_order_ids.contains(&order_id) {
             auto_cancelled_order_ids.push(order_id);
         }
     }
 
-    fn place_power_order(
+    pub(super) fn place_power_order(
         &mut self,
         owner: ResourceOwner,
         side: PowerOrderSide,
@@ -315,7 +320,11 @@ impl WorldKernel {
         }
     }
 
-    fn cancel_power_order(&mut self, owner: ResourceOwner, order_id: u64) -> WorldEventKind {
+    pub(super) fn cancel_power_order(
+        &mut self,
+        owner: ResourceOwner,
+        order_id: u64,
+    ) -> WorldEventKind {
         if order_id == 0 {
             return WorldEventKind::ActionRejected {
                 reason: RejectReason::InvalidAmount { amount: 0 },
@@ -358,7 +367,7 @@ impl WorldKernel {
         }
     }
 
-    fn apply_build_factory(
+    pub(super) fn apply_build_factory(
         &mut self,
         owner: ResourceOwner,
         location_id: String,
@@ -474,7 +483,7 @@ impl WorldKernel {
         }
     }
 
-    fn apply_schedule_recipe(
+    pub(super) fn apply_schedule_recipe(
         &mut self,
         owner: ResourceOwner,
         factory_id: String,
@@ -640,7 +649,7 @@ impl WorldKernel {
         }
     }
 
-    fn prepare_power_transfer(
+    pub(super) fn prepare_power_transfer(
         &mut self,
         from: &ResourceOwner,
         to: &ResourceOwner,
@@ -706,7 +715,7 @@ impl WorldKernel {
         })
     }
 
-    fn transfer_power(
+    pub(super) fn transfer_power(
         &mut self,
         from: &ResourceOwner,
         to: &ResourceOwner,
@@ -747,7 +756,7 @@ impl WorldKernel {
         })
     }
 
-    fn owner_location_id(&self, owner: &ResourceOwner) -> Result<String, RejectReason> {
+    pub(super) fn owner_location_id(&self, owner: &ResourceOwner) -> Result<String, RejectReason> {
         match owner {
             ResourceOwner::Agent { agent_id } => self
                 .model
@@ -769,7 +778,7 @@ impl WorldKernel {
         }
     }
 
-    fn power_transfer_distance_km(
+    pub(super) fn power_transfer_distance_km(
         &self,
         from_location_id: &str,
         to_location_id: &str,
@@ -789,7 +798,7 @@ impl WorldKernel {
         Ok(distance_km)
     }
 
-    fn power_transfer_loss(&self, amount: i64, distance_km: i64) -> i64 {
+    pub(super) fn power_transfer_loss(&self, amount: i64, distance_km: i64) -> i64 {
         if amount <= 0 || distance_km <= 0 {
             return 0;
         }
@@ -804,7 +813,7 @@ impl WorldKernel {
         loss.min(amount as i128) as i64
     }
 
-    fn validate_transfer(
+    pub(super) fn validate_transfer(
         &self,
         from: &ResourceOwner,
         to: &ResourceOwner,
@@ -835,7 +844,7 @@ impl WorldKernel {
         Ok(())
     }
 
-    fn apply_transfer(
+    pub(super) fn apply_transfer(
         &mut self,
         from: &ResourceOwner,
         to: &ResourceOwner,
@@ -847,7 +856,7 @@ impl WorldKernel {
         Ok(())
     }
 
-    pub(super) fn ensure_module_visual_anchor_exists(
+    pub(in crate::kernel) fn ensure_module_visual_anchor_exists(
         &self,
         anchor: &ModuleVisualAnchor,
     ) -> Result<(), RejectReason> {
@@ -880,7 +889,10 @@ impl WorldKernel {
         }
     }
 
-    pub(super) fn ensure_owner_exists(&self, owner: &ResourceOwner) -> Result<(), RejectReason> {
+    pub(in crate::kernel) fn ensure_owner_exists(
+        &self,
+        owner: &ResourceOwner,
+    ) -> Result<(), RejectReason> {
         match owner {
             ResourceOwner::Agent { agent_id } => {
                 if self.model.agents.contains_key(agent_id) {
@@ -935,7 +947,7 @@ impl WorldKernel {
         }
     }
 
-    pub(super) fn ensure_colocated(
+    pub(in crate::kernel) fn ensure_colocated(
         &self,
         from: &ResourceOwner,
         to: &ResourceOwner,
@@ -1011,7 +1023,7 @@ impl WorldKernel {
         Ok(())
     }
 
-    pub(super) fn ensure_owner_chunks_generated(
+    pub(in crate::kernel) fn ensure_owner_chunks_generated(
         &mut self,
         from: &ResourceOwner,
         to: &ResourceOwner,
@@ -1021,23 +1033,26 @@ impl WorldKernel {
         Ok(())
     }
 
-    fn ensure_owner_chunk_generated(&mut self, owner: &ResourceOwner) -> Result<(), RejectReason> {
+    pub(super) fn ensure_owner_chunk_generated(
+        &mut self,
+        owner: &ResourceOwner,
+    ) -> Result<(), RejectReason> {
         if let Some(pos) = self.owner_pos(owner)? {
             self.ensure_chunk_generated_at(pos, ChunkGenerationCause::Action)?;
         }
         Ok(())
     }
 
-    pub(super) fn radiation_available_at(&self, harvest_pos: GeoPos) -> i64 {
+    pub(in crate::kernel) fn radiation_available_at(&self, harvest_pos: GeoPos) -> i64 {
         self.power_quote_view().radiation_available_at(harvest_pos)
     }
 
-    fn compute_mine_compound_electricity_cost(&self, compound_mass_g: i64) -> i64 {
+    pub(super) fn compute_mine_compound_electricity_cost(&self, compound_mass_g: i64) -> i64 {
         let mass_kg = compound_mass_g.saturating_add(999).saturating_div(1000);
         mass_kg.saturating_mul(self.config.economy.mine_electricity_cost_per_kg)
     }
 
-    fn plan_compound_extraction(
+    pub(super) fn plan_compound_extraction(
         &self,
         location_id: &str,
         compound_mass_g: i64,
@@ -1103,7 +1118,7 @@ impl WorldKernel {
         Ok(plan)
     }
 
-    fn consume_fragment_resource_for_action(
+    pub(super) fn consume_fragment_resource_for_action(
         &mut self,
         location_id: &str,
         kind: FragmentElementKind,

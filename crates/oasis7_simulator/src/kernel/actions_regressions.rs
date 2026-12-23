@@ -1,5 +1,7 @@
+use super::*;
+
 impl WorldKernel {
-    fn fragment_error_to_reject_reason(
+    pub(super) fn fragment_error_to_reject_reason(
         &self,
         location_id: &str,
         err: FragmentResourceError,
@@ -48,7 +50,7 @@ impl WorldKernel {
         }
     }
 
-    fn compute_refine_compound_outputs(&self, compound_mass_g: i64) -> (i64, i64) {
+    pub(super) fn compute_refine_compound_outputs(&self, compound_mass_g: i64) -> (i64, i64) {
         self.config
             .economy
             .compute_refine_compound_outputs(compound_mass_g)
@@ -56,7 +58,7 @@ impl WorldKernel {
 }
 
 impl EconomyConfig {
-    fn compute_refine_compound_outputs(&self, compound_mass_g: i64) -> (i64, i64) {
+    pub(super) fn compute_refine_compound_outputs(&self, compound_mass_g: i64) -> (i64, i64) {
         let mass_kg = compound_mass_g.saturating_add(999).saturating_div(1000);
         let electricity_cost = mass_kg.saturating_mul(self.refine_electricity_cost_per_kg);
         let hardware_output = compound_mass_g
@@ -65,7 +67,7 @@ impl EconomyConfig {
         (electricity_cost, hardware_output)
     }
 
-    fn recipe_plan(&self, recipe_id: &str) -> Option<RecipePlan> {
+    pub(super) fn recipe_plan(&self, recipe_id: &str) -> Option<RecipePlan> {
         let normalized = recipe_id.trim().to_ascii_lowercase();
         match normalized.as_str() {
             "recipe.smelter.iron_ingot" | "recipe.iron_ingot" => Some(RecipePlan {
@@ -203,7 +205,7 @@ impl EconomyConfig {
 }
 
 impl WorldKernel {
-    fn owner_pos(
+    pub(super) fn owner_pos(
         &self,
         owner: &ResourceOwner,
     ) -> Result<Option<crate::geometry::GeoPos>, RejectReason> {
@@ -227,10 +229,10 @@ impl WorldKernel {
         }
     }
 
-    pub(super) fn owner_stock(
+    pub(in crate::kernel) fn owner_stock(
         &self,
         owner: &ResourceOwner,
-    ) -> Option<&super::super::types::ResourceStock> {
+    ) -> Option<&crate::types::ResourceStock> {
         match owner {
             ResourceOwner::Agent { agent_id } => {
                 self.model.agents.get(agent_id).map(|a| &a.resources)
@@ -241,7 +243,7 @@ impl WorldKernel {
         }
     }
 
-    pub(super) fn remove_from_owner(
+    pub(in crate::kernel) fn remove_from_owner(
         &mut self,
         owner: &ResourceOwner,
         kind: ResourceKind,
@@ -289,7 +291,7 @@ impl WorldKernel {
         })
     }
 
-    pub(super) fn add_to_owner(
+    pub(in crate::kernel) fn add_to_owner(
         &mut self,
         owner: &ResourceOwner,
         kind: ResourceKind,
