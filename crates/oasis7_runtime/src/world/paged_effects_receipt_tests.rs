@@ -191,8 +191,9 @@ fn paid_receipt_batch_matches_hot_signed_closure_prefix_and_multiple_audits() {
 }
 #[test]
 fn receipt_rejections_leave_world_and_ledger_uninstalled() {
+    let (base_hot, base_receipts) = fixture(true, false);
     for mode in 0..5 {
-        let (hot, mut receipts) = fixture(true, false);
+        let (hot, mut receipts) = (base_hot.clone(), base_receipts.clone());
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
         let mut cold = owner(hot, &p);
@@ -314,8 +315,9 @@ fn restored_audit_alias_direct_ingest_and_actual_journal_replay_agree() {
 
 #[test]
 fn partial_receipt_batch_resource_and_unknown_durability_never_install() {
+    let (base_hot, base_receipts) = fixture(true, false);
     for mode in 0..3 {
-        let (hot, mut receipts) = fixture(true, false);
+        let (hot, mut receipts) = (base_hot.clone(), base_receipts.clone());
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
         let mut cold = owner(hot, &p);

@@ -46,7 +46,7 @@ fn real_worker_is_bounded_or_explicitly_unsupported() {
         assert_eq!(sink.calls, 1);
         assert_eq!(sink.bytes, vec![0xa0]);
     } else {
-        assert!(result.is_err());
+        assert_bounded_worker_err(&result, "result");
         assert_eq!(sink.calls, 0);
     }
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
@@ -74,7 +74,10 @@ fn kernel_exhaustion_never_falls_back_or_leaks_worker_charge() {
         bytes: vec![],
         calls: 0,
     };
-    assert!(sandbox.call_to(&request(false), &mut sink).is_err());
+    assert_bounded_worker_err(
+        &sandbox.call_to(&request(false), &mut sink),
+        "sandbox.call_to(&request(false), &mut sink)",
+    );
     assert_eq!(sink.calls, 0);
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
 }
@@ -123,11 +126,14 @@ fn cancellation_joins_worker_before_releasing_shared_concurrent_admission() {
             bytes: vec![],
             calls: 0,
         };
-        assert!(second.call_to(&request(false), &mut sink).is_err());
+        assert_bounded_worker_err(
+            &second.call_to(&request(false), &mut sink),
+            "second.call_to(&request(false), &mut sink)",
+        );
         assert_eq!(sink.calls, 0);
         stop.store(true, Ordering::Release);
         let (result, calls) = handle.join().unwrap();
-        assert!(result.is_err());
+        assert_bounded_worker_err(&result, "result");
         assert_eq!(calls, 0);
     });
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
@@ -163,7 +169,10 @@ fn real_vm_executes_exact_kernel_sealed_fixture_fd() {
     let mut sealed = unsafe { File::from_raw_fd(fd) };
     assert_eq!(std::io::copy(&mut &source, &mut sealed).unwrap(), length);
     assert_eq!(unsafe { fcntl(sealed.as_raw_fd(), 1033, 15) }, 0);
-    assert!(sealed.write_all(b"cannot change executable").is_err());
+    assert_bounded_worker_err(
+        &sealed.write_all(b"cannot change executable"),
+        "sealed.write_all(b\"cannot change executable\")",
+    );
     let stop = AtomicBool::new(false);
     let mut sandbox = BoundedWorkerSandboxV1 {
         executable: WorkerExecutableV1::SealedFd(&sealed),
@@ -988,5 +997,21 @@ mod baseline {
         assert_eq!(nearest_rank(&sorted, 95), 95);
         assert_eq!(nearest_rank(&sorted, 99), 99);
         assert_eq!(nearest_rank(&[12], 99), 12);
+    }
+}
+
+fn assert_bounded_worker_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

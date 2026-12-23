@@ -104,8 +104,9 @@ fn due_queue_tracks_fifo_consumption_and_leaves_the_new_job_pending() {
 
 #[test]
 fn due_queue_fails_before_dispatch_on_alias_or_insufficient_capacity() {
+    let base_source = fixture();
     for alias in [false, true] {
-        let mut source = fixture();
+        let mut source = base_source.clone();
         source
             .state
             .pending_recipe_jobs
@@ -344,8 +345,9 @@ fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
 #[test]
 fn retained_output_recovery_reuses_journal_positions_and_only_appends_missing_delivery() {
     use crate::{ProductValidationDecision, ProductValidationReceiptV1};
+    let base_source = fixture();
     for delivered in [true, false] {
-        let mut source = fixture();
+        let mut source = base_source.clone();
         let stack = MaterialStack::new("metal", 2);
         let mut pending = job(17, "refine");
         pending.produce.push(stack.clone());
