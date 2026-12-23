@@ -80,7 +80,7 @@ Trace refs: O7-REQ-35880ae9-b972-4892-96c1-bb9163db840c；[上游要求](../../p
 - **模型层**：模型来源与正式任务执行者、登录身份和世界授权分离。共同接入合同包含可用性、受支持工具/输入容量、显式初始化、模型调用、停止/失效、固定错误分类和必要诊断。具体端侧模型 API 由实现前在真实浏览器验证并固定版本及能力，首片不承诺所有设备支持。无端侧工具或必要历史能力时拒绝对应委托，不把非结构化文本当成游戏动作。
 - **配置与资源**：端侧能力开关及就绪状态独立于 BYOK；本地模型无远端凭证或费用前置，记录本机资源预算与运行限制，下载或初始化经明确同意且有界，不自动调用模型或外部模型服务。BYOK 保留原凭证、许可、网络和供应商费用预算。模型配置按账号/来源隔离，不能借来源切换重置既有未决用量或游戏操作索引。两种来源均不改变世界资源/授权限制。
 - **共同 Runner**：复用统一 Context、合法工具、Action、回执和原件恢复；Provider 只产生模型候选结果。由共同 Runner 和既有权威游戏接口实施有界执行、取消、任务及执行者权限检查，不能因本机推理而跳过校验或授予直接执行权限。手动通过既有合法路径，不创建模型会话。当前 BYOK 模型会话条件和调用适配是迁移接缝，不是端侧正式能力。
-- **切换时序**：明确选择来源 → 核对新来源能力和资源确认 → 停止旧运行/使旧代失效 → 按原件查回在途世界结果 → 核对当前合法任务与执行资格 → 玩家明确开始。旧结果、历史与待核对状态不能因模型来源变化被覆盖；必要历史无法合法恢复时保持受阻。新代不可接收旧模型迟到结果或重放未知操作。两路都遵循同一活动执行页规则；本机模型失败或不可用不自动触发远端请求。
+- **切换时序**：可提前查看新来源的只读能力提示，但正式切换顺序为：选择来源 → 停止旧运行/使旧代失效 → 按原件查回在途世界结果 → 核对新来源能力并分别明确确认所需下载、初始化或付费检查 → 核对当前合法任务与执行资格 → 玩家明确开始。旧结果、历史与待核对状态不能因模型来源变化被覆盖；必要历史无法合法恢复时保持受阻。新代不可接收旧模型迟到结果或重放未知操作。两路都遵循同一活动执行页规则；本机模型失败或不可用不自动触发远端请求。
 - **验收及部署**：端侧以真实可用设备/模型版本验证正式受限委托和无外部模型调用，另测不支持与初始化/资源失效；BYOK 单列现有供应商验证，手动不需要任何模型。普通 fixture 验证共同合同，不代签实际设备、付费模型或真实世界结果。当前目标不改变线上默认开关及现有发行条件，也不恢复独立教学。
 
 ## 5. 数据与状态
@@ -89,15 +89,18 @@ Trace refs: O7-REQ-35880ae9-b972-4892-96c1-bb9163db840c；[上游要求](../../p
 
 | 对象 | 内容/范围 | 恢复边界 |
 | --- | --- | --- |
-| ProviderPreset | 固定 origin/path、protocol、model、route、revision 与限制 | 变更使原检查失效；不采信模型返回 URL |
-| LocalCredential | schema version、游戏账号命名空间、provider、Key、credential revision | localStorage；不跨账号自动使用，不跨设备同步 |
+| ProviderPreset（BYOK） | 固定 origin/path、protocol、model、route、revision 与限制 | 变更使原检查失效；不采信模型返回 URL |
+| DeviceModelPreset（端侧） | 设备本地模型身份、适配能力、模型/revision 与资源限制；独立于远端配置，无 Key、远端地址或付费账户 | 重新打开时重新核对实际设备、模型和能力；保存选择不代表已就绪，不自动下载/推理 |
+| LocalCredential（BYOK） | schema version、游戏账号命名空间、provider、Key、credential revision | localStorage；不跨账号自动使用，不跨设备同步 |
 | ProbeResult | 配置/revision、能力、检查时间与固定状态 | 仅代表当时检查；不是运行授权，不持久化响应正文 |
-| ActiveBinding | world/owner/Agent/Task/goal reference/executor fence、配置 revision、run generation | 当前页内存；新页面不继承活动执行资格 |
+| ActiveBinding | world/owner/Agent/Task/goal reference/executor fence、选定模型来源/模型 identity、对应配置及能力 revision、run generation | 当前页内存；新页面不继承活动执行资格 |
 | RecoveryJournal | 原 run/Context/operation/nonce、提交阶段、预算预留/消耗及必要恢复关联 | 提交前持久化；不含 Key、私有推理或完整模型历史；可授权读取才核对 |
 
 本地恢复记录按 world/owner/Agent/Task/fence 隔离；它是恢复索引而非世界事实。损坏、缺失或不可写不能当新 run 自动开始。持久化最小字段、版本迁移和容量必须在实现中验证；世界权威不能从 localStorage 获得或被其覆盖。
 
 ## 6. 接口与协议
+
+正式浏览器 Game Client 与模型连接的共同前置保持不变；模型来源配置有独立可用性：端侧按能力探测、明确启用及模型版本判断，不读取 BYOK 凭证或要求远端供应商域/费用资格。下列 BYOK 标记、供应商网络和凭证配置只控制远端来源，不决定端侧或手动是否可用。
 
 浏览器以 `fetch` 请求固定供应商端点，使用 `credentials: omit`、`redirect: error`、`referrerPolicy: no-referrer` 与有界超时/AbortController，Key 仅置于 Authorization，不进入 URL。供应商必须允许真实应用 origin、POST、authorization/content-type 的预检与实际响应；失败按网络/CORS 阻塞，不能用 no-cors、扩展、任意代理或公共 Key 绕过。页面 CSP 的 connect-src 精确允许所启用供应商 origin，保留原世界连接 origin，不扩大成通配符。
 
@@ -126,6 +129,8 @@ schema 2 的发送许可与共用操作生命周期保持同一事务：`not_sen
 <a id="model-management-reconciliation"></a>
 
 ### 6.1 本地存储、管理与多标签页
+
+每种来源的本机配置和失效 revision 分开保存；共同 ActiveBinding 绑定本次来源与已检查 revision，复用同一账号/world/owner/Agent 活动执行锁。切换、停止或账号变化使旧运行代失效；端侧与 BYOK 不可各持独立执行锁同时行动。恢复索引及原件只读查单属于共同 Game Client，不依赖存在模型会话、Key 或设备模型。
 
 Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8；O7-REQ-26cefe7a-deb5-4b21-845a-a2d4556f7dca；O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34。承接 [REQ-BYOK-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-001)、[REQ-BYOK-002](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-002) 与 [REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004)。
 
@@ -223,7 +228,7 @@ localStorage 命名空间不能防御同源恶意脚本。部署应采用严格 
 
 迁移采用[逐实例核验](byok-model-consumption.runbook.md#旧执行器退役的部署核验)。先停止旧 Launcher、确认其进程与 cgroup 已退出，再启动新实例。未决世界原件仍按原授权查询，未知仍保持未知。禁止热切回旧托管执行。
 
-供应商 CORS、页面 CSP、工具协议和浏览器 Game Client 各自是发行前置。初期按实际已验组合启用；不支持 OpenRouter 或浏览器能力时保持明确禁用。页面 CSP 必须允许固定供应商，不能放宽全部脚本/网络来源。回滚禁用新开始并停止所有活动代，删除本地 Key 的失败须可见；保留已授权可读的非敏感原件索引，不回滚世界事实。旧托管验收记录仅证明原路径，浏览器与实际部署需分别验证。
+对 BYOK，供应商 CORS、页面 CSP、工具协议和浏览器 Game Client 各自是发行前置。端侧另按独立可用性、真实设备与本机模型验收，不由 BYOK 发行状态代签。初期按实际已验组合启用；不支持 OpenRouter 或浏览器能力时保持明确禁用。页面 CSP 必须允许固定供应商，不能放宽全部脚本/网络来源。回滚禁用新开始并停止所有活动代，删除本地 Key 的失败须可见；保留已授权可读的非敏感原件索引，不回滚世界事实。旧托管验收记录仅证明原路径，浏览器与实际部署需分别验证。
 
 ## 11. 验证与验收
 
