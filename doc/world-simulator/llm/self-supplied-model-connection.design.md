@@ -10,9 +10,11 @@
 
 ## 1. 问题、目标与非目标
 
-目标改为网页直接调用供应商并承载第一方 Agent 循环；玩家保持页面打开，Key 持久保存在本站 localStorage，仅在请求时发送到所选供应商，Oasis7 后端不接收 Key。本设计于 2026-10-25 替代网页配置加服务端临时凭证的目标架构；旧实现与历史验收不能证明新路径完成。
+目标为正式网页通过平行模型 Provider 承载同一第一方 Agent 循环。BYOK 直接调用供应商；玩家保持页面打开，Key 持久保存在本站 localStorage，仅在请求时发送到所选供应商，Oasis7 后端不接收 Key。本设计于 2026-10-25 替代网页配置加服务端临时凭证的目标架构；旧实现与历史验收不能证明新路径完成。
 
 首期不提供后台托管、关页续跑、Service Worker 推理、跨设备密钥同步、任意代理或自动付费来源回退。DeepSeek 与 OpenRouter 分别准入；DeepSeek 脚本调用成功不证明真实浏览器或 OpenRouter 已支持。
+
+端侧 AI 的推理发生在受支持设备的本机环境，不要求 BYOK 启用或 Key，不另建世界执行者。现有 BYOK 专属凭证、CORS/CSP、计费与路由约束仍适用，不自动向本地分支扩大网络访问范围。
 
 ## 2. 上游约束与相关角色
 
@@ -27,6 +29,7 @@
 | Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464；[REQ-BYOK-003](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003) | 模型就绪不授予游戏权限；会话内第一方执行复用统一游戏合同 | [DES-BYOK-003](#des-byok-003) | runtime / agent；有效任务、grant、fence 与客户端接缝 | 第一方特权、全量迁移完成、离线永久托管 |
 | Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34；[REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004) | 停用/切换隔离迟到结果、保留原操作、未知不重放 | [DES-BYOK-004](#des-byok-004) | runtime / agent；Provider Switch 与原操作恢复 | 取消已提交世界效果、保证退还上游调用费 |
 | Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d；[REQ-BYOK-005](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005) | 两家具体模型/协议分别验收、保留工具语义和可诊断失败 | [DES-BYOK-005](#des-byok-005) | agent / QA；供应商契约和实际测试配置 | 所有模型天然兼容、局部检查代签可玩或发行 |
+| Trace refs: O7-REQ-35880ae9-b972-4892-96c1-bb9163db840c；[REQ-BROWSER-PROVIDER-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-browser-provider-001) | 两种模型来源共用正式游戏链路，独立检查与资源确认，切换保持原件 | [DES-BROWSER-PROVIDER-001](#des-browser-provider-001) | viewer / agent / QA；既有 Runtime 任务授权及真实浏览器能力 | 独立玩法、隐式远端回退、放宽授权与后台托管 |
 
 ### 2.2 既有权威的复用
 
@@ -57,6 +60,28 @@ Trace refs: O7-REQ-a95a56b1-22b6-4955-b152-0c672310ddb8；[上游要求](../../p
 ```
 
 发行配置固定供应商 origin/path、模型、协议、工具能力、路由和运行限制。入口先检查安全上下文、localStorage 可用性、浏览器执行/签名能力、合法游戏接口及 CSP/CORS 支持；不支持就明确禁用，不上传 Key 探测旧托管端。静态配置只能证明预设存在，实际连接检查须玩家明确同意且有界。模型 Key 不是游戏身份，不进入 World DTO、游戏签名、任务、Context 或回执。
+
+<a id="des-browser-provider-001"></a>
+
+### DES-BROWSER-PROVIDER-001：端侧/远端模型适配与共同执行
+
+Trace refs: O7-REQ-35880ae9-b972-4892-96c1-bb9163db840c；[上游要求](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-browser-provider-001)。
+
+```text
+浏览器设备本地模型 ── 端侧 Provider ─┐
+玩家自带账户 ── BYOK Provider ────────┤ 统一模型请求/结果合同
+                                     ↓
+                    同一 Browser Agent Runner / Game Client
+                                     ↓
+                        既有正式世界授权、效果、回执
+手动操作 ───────────────────────────→ 同一 Game Client
+```
+
+- **模型层**：模型来源与正式任务执行者、登录身份和世界授权分离。共同接入合同包含可用性、受支持工具/输入容量、显式初始化、模型调用、停止/失效、固定错误分类和必要诊断。具体端侧模型 API 由实现前在真实浏览器验证并固定版本及能力，首片不承诺所有设备支持。无端侧工具或必要历史能力时拒绝对应委托，不把非结构化文本当成游戏动作。
+- **配置与资源**：端侧能力开关及就绪状态独立于 BYOK；本地模型无远端凭证或费用前置，记录本机资源预算与运行限制，下载或初始化经明确同意且有界，不自动调用模型或外部模型服务。BYOK 保留原凭证、许可、网络和供应商费用预算。模型配置按账号/来源隔离，不能借来源切换重置既有未决用量或游戏操作索引。两种来源均不改变世界资源/授权限制。
+- **共同 Runner**：复用统一 Context、合法工具、Action、回执和原件恢复；Provider 只产生模型候选结果。由共同 Runner 和既有权威游戏接口实施有界执行、取消、任务及执行者权限检查，不能因本机推理而跳过校验或授予直接执行权限。手动通过既有合法路径，不创建模型会话。当前 BYOK 模型会话条件和调用适配是迁移接缝，不是端侧正式能力。
+- **切换时序**：明确选择来源 → 核对新来源能力和资源确认 → 停止旧运行/使旧代失效 → 按原件查回在途世界结果 → 核对当前合法任务与执行资格 → 玩家明确开始。旧结果、历史与待核对状态不能因模型来源变化被覆盖；必要历史无法合法恢复时保持受阻。新代不可接收旧模型迟到结果或重放未知操作。两路都遵循同一活动执行页规则；本机模型失败或不可用不自动触发远端请求。
+- **验收及部署**：端侧以真实可用设备/模型版本验证正式受限委托和无外部模型调用，另测不支持与初始化/资源失效；BYOK 单列现有供应商验证，手动不需要任何模型。普通 fixture 验证共同合同，不代签实际设备、付费模型或真实世界结果。当前目标不改变线上默认开关及现有发行条件，也不恢复独立教学。
 
 ## 5. 数据与状态
 
@@ -213,6 +238,7 @@ localStorage 命名空间不能防御同源恶意脚本。部署应采用严格 
 | Trace refs: O7-REQ-84294c93-3275-4d19-8faf-389950b87464；[REQ-BYOK-003](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-003) | [DES-BYOK-003](#des-byok-003) | BYOK-04 合法工具/游戏闭环；BYOK-05 隐藏、冻结、刷新与重开 | [BYOK 验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-04)：按该手册对应场景执行确定性/HTTP/网页及获授权真实试玩 | 同一 Runtime 准入；暂停/失效后无新调用，世界作业按原规则推进 | 计划验证；功能、真实供应商与网页均未验收 |
 | Trace refs: O7-REQ-d3d63078-ef30-45fb-8ae6-2f6db1f46c34；[REQ-BYOK-004](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-004) | [DES-BYOK-004](#des-byok-004) | BYOK-06 换 Key、Stop、双标签页活动锁/失效 revision、迟到结果与原件恢复 | [BYOK 验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-06)：按该手册对应场景执行确定性/HTTP/网页及获授权真实试玩 | 旧运行代永久失效；不替换未知原操作，不保证上游退费 | 计划验证；功能、真实供应商与网页均未验收 |
 | Trace refs: O7-REQ-e0ae0d80-31ca-488b-8ba2-a728bfb9ce8d；[REQ-BYOK-005](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-byok-005) | [DES-BYOK-005](#des-byok-005) | BYOK-07 双协议工具往返/路由、多轮历史归属与容量负例；BYOK-08 两家授权真实模型闭环 | [BYOK 验收手册](../../testing/manual/self-supplied-model-connection.manual.md#byok-07)：按该手册对应场景执行确定性/HTTP/网页及获授权真实试玩 | 协议可配不等于已支持；分供应商/模型/协议/路由/浏览器取证 | 计划验证；功能、真实供应商与网页均未验收 |
+| Trace refs: O7-REQ-35880ae9-b972-4892-96c1-bb9163db840c；[REQ-BROWSER-PROVIDER-001](../../product/agents-world-simulation/self-supplied-model-connection.prd.md#req-browser-provider-001) | [DES-BROWSER-PROVIDER-001](#des-browser-provider-001) | 独立模型来源、共用任务执行和原件恢复、端侧失败不远端回退 | [BROWSER-PROVIDER-01](../../testing/manual/self-supplied-model-connection.manual.md#browser-provider-01) | 实际本地模型/远端配置/手动与世界权威结果分列 | 计划验证；正式端侧接入与设备实测未完成 |
 
 浏览器专项映射（沿用上表 Trace refs 与 DES 条款）：
 
