@@ -47,9 +47,9 @@ mod indexed_visual;
 pub(in crate::world) mod module_raw;
 pub use indexed_sandbox::PaidCommandWorkerFailure;
 pub(in crate::world) use indexed_sandbox::raw::PaidRawModuleFailure;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 pub(in crate::world) use indexed_sandbox::raw::{PaidRawModuleOutcome, run_ordinary_raw_call};
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 pub(in crate::world) use indexed_sandbox::run_raw_call;
 pub(super) use indexed_sandbox::{IndexedCommandInput, IndexedCommandSandbox, RawCommandWorker};
 pub(in crate::world) use indexed_visual::{
