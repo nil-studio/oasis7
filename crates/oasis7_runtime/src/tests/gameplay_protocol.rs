@@ -11,6 +11,9 @@ mod core;
 mod core_governance_and_war_lifecycle;
 #[path = "gameplay_protocol_regressions.rs"]
 mod regressions;
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+#[path = "gameplay_protocol_sandbox.rs"]
+mod sandbox;
 
 pub(in crate::tests) use core::authorize_policy_update;
 use core::{
@@ -18,3 +21,6 @@ use core::{
     local_guardians, open_governance_proposal, register_agents, seed_war_ready_resources,
     set_agent_resources,
 };
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+use sandbox::GameplayDirectiveSandbox;

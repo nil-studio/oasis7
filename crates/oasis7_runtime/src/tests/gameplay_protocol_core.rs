@@ -3,12 +3,6 @@ use super::*;
 #[path = "gameplay_protocol_policy_tests.rs"]
 mod policy_tests;
 
-#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
-#[path = "gameplay_protocol_sandbox.rs"]
-mod sandbox;
-#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
-use sandbox::GameplayDirectiveSandbox;
-
 pub(super) fn register_agents(world: &mut World, agent_ids: &[&str]) {
     for (index, agent_id) in agent_ids.iter().enumerate() {
         world.submit_action(Action::RegisterAgent {
