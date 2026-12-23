@@ -1,12 +1,11 @@
 //! The same registration, signed task, executor, grant and device inputs used
 //! by the normal runtime. Only the existing factory and its stock are seeded.
-use super::super::*;
 use crate::service_admission::{
     AgentSignerDelegationChangeV1, CanonicalIntentResultV1, SubmitIntentRequest, WorldIdentity,
     WorldServicePayloadV1, derive_correlation, game_task,
-    participant_handover::production::task_fence_digest,
 };
 use crate::{FactoryProductionStatus, MaterialLedgerId};
+use crate::{World, service_admission::sign_read_request};
 use oasis7_agent_api::game::{
     DecimalU64, GAME_EXECUTOR_CONTROL_DOMAIN, GAME_GOAL_PUBLISH_DOMAIN, GAME_TASK_CREATE_DOMAIN,
     GameExecutorControlV1, GameExecutorOperationV1, GameGoalPublishV1, GameTaskCreateV1,
@@ -18,12 +17,13 @@ use oasis7_world_state::state::{FactoryProductionState, FactoryState};
 use std::collections::BTreeMap;
 
 fn record(world: &mut World, payload: WorldServicePayloadV1, height: u64) {
+    let manifest = world.chain_resource_manifest();
     let request = SubmitIntentRequest {
         contract_version: 1,
         correlation: derive_correlation(
             WorldIdentity {
-                world_id: "world".into(),
-                genesis_digest: "genesis".into(),
+                world_id: manifest.world_id.clone(),
+                genesis_digest: manifest.genesis_ref.clone().unwrap(),
             },
             &payload,
         )
@@ -55,7 +55,7 @@ fn record(world: &mut World, payload: WorldServicePayloadV1, height: u64) {
 
 fn active_task(world: &mut World, key: &str) -> GameTaskFenceV1 {
     let original = world.capability_revocation_state().participants.bindings[key].clone();
-    let owner = hex::encode([OWNER; 32]);
+    let owner = super::h(72);
     let create = GameTaskCreateV1 {
         api_rev: 1,
         client_operation_id: "create".into(),
@@ -105,7 +105,7 @@ fn active_task(world: &mut World, key: &str) -> GameTaskFenceV1 {
         ),
         2,
     );
-    let delegate = hex::encode(public(75));
+    let delegate = super::public(75);
     world
         .apply_agent_signer_delegation(
             &sign_read_request(
@@ -146,7 +146,9 @@ fn active_task(world: &mut World, key: &str) -> GameTaskFenceV1 {
     GameTaskFenceV1::from_control(&current(world))
 }
 
-fn factory(world: &mut World, agent: &str) {
+/// Seed only the physical plant and materials at activation, without any
+/// task, delegation, control, service result, or production operation.
+pub fn factory(world: &mut World, agent: &str) {
     let factory = "foundry";
     let site = MaterialLedgerId::site("input");
     world
@@ -197,47 +199,52 @@ fn factory(world: &mut World, agent: &str) {
     );
 }
 
-pub(super) fn prepared() -> (World, ControlIntentV1, GameTaskFenceV1) {
-    let (mut world, mut intent) = registered();
-    let fence = active_task(&mut world, &intent.account_key);
-    factory(&mut world, &fence.agent_id);
-    let ControlChangeV1::Grant(grant) = &mut intent.change else {
-        unreachable!()
-    };
-    grant.task_id = fence.task_id.clone();
-    (world, intent, fence)
+/// Shared by the Runtime and Host tests. Only the signed task and original
+/// factory are present at activation. The control table remains empty.
+pub fn setup(world: &mut World, key: &str) -> GameTaskFenceV1 {
+    let fence = active_task(world, key);
+    factory(world, &fence.agent_id);
+    fence
 }
 
-pub(super) fn ready() -> (World, ProductionProofV1) {
-    let (world, intent, fence) = prepared();
-    authorize(world, intent, fence)
-}
-
-pub(super) fn authorize(
-    mut world: World,
-    intent: ControlIntentV1,
-    fence: GameTaskFenceV1,
-) -> (World, ProductionProofV1) {
-    install(&mut world, &intent, &signed(OWNER_GRANT, &intent, OWNER));
-    install(
-        &mut world,
-        &intent,
-        &approved(&takeover(&intent, B, "B", 0), B),
+/// Derive the signed ordinary commands on a private draft. Do not seed
+/// results or copy any part of the draft into a qualified initial state.
+pub fn task_commands(world: &World, key: &str) -> Vec<SubmitIntentRequest<WorldServicePayloadV1>> {
+    let mut draft = world.clone();
+    assert!(
+        draft
+            .capability_revocation_state()
+            .world_service_results
+            .is_empty()
     );
-    let mut cmd = command(&intent, &fence.agent_id);
-    cmd.task_fence_digest = task_fence_digest(&fence).unwrap();
-    let ControlChangeV1::Consume {
-        task_id, batches, ..
-    } = &mut cmd.control.change
-    else {
-        unreachable!()
-    };
-    *task_id = fence.task_id;
-    *batches = 1;
-    cmd.recipe_id = "recipe.smelter.iron_ingot".into();
-    cmd.quote_digest = [0; 32];
-    let read =
-        sign_read_request(DEVICE_PRODUCTION_QUOTE, cmd.clone(), &hex::encode([B; 32])).unwrap();
-    cmd.quote_digest = world.quote_participant_production(&read).unwrap().1;
-    (world, sign(&cmd, B))
+    let fence = active_task(&mut draft, key);
+    let state = draft.capability_revocation_state();
+    let mut recorded: Vec<CanonicalIntentResultV1> = state
+        .world_service_results
+        .values()
+        .map(|row| serde_json::from_value(row.clone()).unwrap())
+        .collect();
+    recorded.sort_by_key(|r| r.committed_height);
+    let mut commands: Vec<_> = recorded.into_iter().map(|r| r.request).collect();
+    assert_eq!(commands.len(), 3);
+    let payload = WorldServicePayloadV1::Delegation(
+        sign_read_request(
+            "delegation",
+            state.agent_signer_delegations[&fence.agent_id].clone(),
+            &super::h(72),
+        )
+        .unwrap(),
+    );
+    let correlation =
+        derive_correlation(commands[0].correlation.key.world.clone(), &payload).unwrap();
+    commands.insert(
+        2,
+        SubmitIntentRequest {
+            contract_version: 1,
+            correlation,
+            deadline_unix_ms: None,
+            signed_payload: payload,
+        },
+    );
+    commands
 }

@@ -200,12 +200,26 @@ fn digest(frames: &[Frame<'_>]) -> Result<String, String> {
     ))
 }
 
+/// Signed input and replayed debit from a single frozen production start.
+/// Evidence only. This is not a durable result until the Host verifies the
+/// publication and the entire chain through its independently pinned head.
+pub struct ProductionStart {
+    pub proof: ProductionProofV1,
+    pub position: crate::service_admission::participant_handover::production::ProductionPosition,
+    pub debit: ControlOutcomeV1,
+}
+
+pub struct Executed {
+    pub world: World,
+    pub production: Option<ProductionStart>,
+}
+
 fn evaluate(
     world: &World,
     head: &VerifiedFormalCommitV1,
     frames: &[Frame<'_>],
     execute: bool,
-) -> Result<World, String> {
+) -> Result<Executed, String> {
     if head.record().position > MAX_OPERATIONS as u64
         || (!frames.is_empty() && !world.state().pending_recipe_jobs.is_empty())
         || world.state().retained_history_root.is_some()
@@ -213,6 +227,7 @@ fn evaluate(
         return Err("unsupported participant batch".into());
     }
     let mut copy = world.clone();
+    let mut production = None;
     for &(id, _, bytes) in frames {
         match exact(head, id, bytes)? {
             Command::ParticipantControlV1 { proof, .. } => {
@@ -231,13 +246,18 @@ fn evaluate(
                     return Err("production requires an isolated start".into());
                 }
                 let mut publisher = ControlPublisher { world: &mut copy };
-                let (_, publication) = publisher
+                let (debit, publication) = publisher
                     .commit_production(&proof)
                     .map_err(|e| format!("{e:?}"))?;
-                let id = publication
+                let position = publication
                     .ok_or("participant production already committed")?
-                    .position
-                    .action_id;
+                    .position;
+                let id = position.action_id;
+                production = Some(ProductionStart {
+                    proof,
+                    position,
+                    debit,
+                });
                 super::settlement::check_next(
                     &mut copy,
                     id,
@@ -266,7 +286,10 @@ fn evaluate(
     {
         return Err("participant execution requires unpruned history".into());
     }
-    Ok(copy)
+    Ok(Executed {
+        world: copy,
+        production,
+    })
 }
 /// Reject a bad batch before reserving either endpoint. No proposed state escapes.
 pub fn preflight(
@@ -286,7 +309,7 @@ pub fn execute(
     anchor: &VerifiedFormalReadAnchorV1,
     certificate: &FormalFrozenCertificateV1,
     frames: &[Frame<'_>],
-) -> Result<World, String> {
+) -> Result<Executed, String> {
     let authority = anchor.authority();
     let head = anchor.head();
     let record = head.record();

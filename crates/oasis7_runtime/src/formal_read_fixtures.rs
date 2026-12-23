@@ -10,6 +10,9 @@ use oasis7_formal_protocol::controlled_authority::{
 };
 use std::collections::BTreeMap;
 
+#[path = "world/participant_production_fixture.rs"]
+pub mod participant_production;
+
 pub fn h(n: u8) -> String {
     hex::encode([n; 32])
 }

@@ -10,6 +10,7 @@ use oasis7_node::NodeExecutionBootstrap;
 use oasis7_runtime::service_admission::participant_handover::transaction::frozen;
 
 pub(in super::super) struct Session {
+    ordinary_through: u64,
     pub(in super::super) origin: VerifiedFormalReadAnchorV1,
     pub(in super::super) bootstrap: NodeExecutionBootstrap,
 }
@@ -108,6 +109,7 @@ struct Execution {
     record: CanonicalRecordV1,
     material: ClosedRecord,
     installed: Installed,
+    production: Option<frozen::ProductionStart>,
 }
 
 /// Rebuild from the authenticated predecessor even when both signatures and
@@ -126,7 +128,10 @@ fn reconstruct(
         return Err("different participant frozen original".into());
     }
     verify_frozen_material(&body, input).map_err(|e| e.to_string())?;
-    let after = frozen::execute(before, anchor, cert, &frames(original)?)?;
+    let frozen::Executed {
+        world: after,
+        production,
+    } = frozen::execute(before, anchor, cert, &frames(original)?)?;
     let after_snapshot = after.snapshot();
     formal_package::validate_modules(&after_snapshot)?;
     let bytes = snapshot_to_cbor(&after_snapshot)?;
@@ -170,6 +175,7 @@ fn reconstruct(
         record,
         material,
         installed: (after, next),
+        production,
     })
 }
 
@@ -266,6 +272,9 @@ use replay::Replay;
 pub(super) use replay::receipt;
 
 pub(crate) struct History<'a> {
+    /// Last authenticated ordinary cut. One means no ordinary successors.
+    /// This boundary is explicit, never inferred from untrusted frame bytes.
+    pub(crate) ordinary_through: u64,
     pub(crate) origin: &'a VerifiedFormalReadAnchorV1,
     pub(crate) terminal: &'a VerifiedFormalReadAnchorV1,
     pub(crate) pins: &'a [restart::PinnedControl<'a>],
@@ -285,11 +294,15 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
         mut replica: R,
     ) -> Result<Self, String> {
         let History {
+            ordinary_through,
             origin,
             terminal,
             pins,
         } = history;
-        if pins.len() > MAX_OPERATIONS || terminal.head().record().position != 1 + pins.len() as u64
+        if ordinary_through == 0
+            || ordinary_through > terminal.head().record().position
+            || pins.len() > MAX_OPERATIONS
+            || terminal.head().record().position != 1 + pins.len() as u64
         {
             return Err("missing participant predecessor evidence".into());
         }
@@ -314,13 +327,20 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             if proof_digest(&proof)? != pin.proof_digest {
                 return Err("participant publication proof differs from external pin".into());
             }
-            cursor = cursor.advance(pin.original, &candidate, &proof, &release)?;
+            cursor = cursor.advance(
+                pin.original,
+                &candidate,
+                &proof,
+                position <= ordinary_through,
+                &release,
+            )?;
             last = Some((candidate, proof));
         }
         let Replay {
             world,
             boundary,
             anchor,
+            ..
         } = cursor;
         if anchor.checkpoint() != terminal.checkpoint()
             || anchor.head().record() != terminal.head().record()
@@ -372,6 +392,7 @@ impl<P: FormalDurabilityEndpoint, R: FormalDurabilityEndpoint> FormalWriter<P, R
             Some((
                 lock,
                 Session {
+                    ordinary_through,
                     origin: origin.clone(),
                     bootstrap: boundary,
                 },

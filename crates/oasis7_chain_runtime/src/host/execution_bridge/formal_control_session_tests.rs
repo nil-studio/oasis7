@@ -16,6 +16,7 @@ fn participant_node_writes_distinct_cuts_and_continues_after_restart() {
             fixtures::key(4),
             ReleaseSecurityPolicy::default(),
             History {
+                ordinary_through: 1,
                 origin: &initial,
                 terminal,
                 pins,
@@ -179,6 +180,7 @@ fn participant_lost_decision_requires_reopen_and_exact_cached_candidate() {
             fixtures::key(4),
             ReleaseSecurityPolicy::default(),
             History {
+                ordinary_through: 1,
                 origin: &anchor,
                 terminal: &anchor,
                 pins: &[],
@@ -226,3 +228,6 @@ fn participant_lost_decision_requires_reopen_and_exact_cached_candidate() {
     drop(writer);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[path = "formal_control_production_tests.rs"]
+mod production;

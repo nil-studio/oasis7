@@ -209,7 +209,16 @@ fn successor(
     result: &NodeExecutionBootstrap,
     commands: &[ControlProofV1],
 ) -> NodeLocalExecutionContinuation {
-    let mut request = original(parent, commands);
+    next_frames(parent, grant, result, actions_for(parent, commands))
+}
+
+fn next_frames(
+    parent: &VerifiedFormalReadAnchorV1,
+    grant: &NodeLocalExecutionContinuation,
+    result: &NodeExecutionBootstrap,
+    actions: Vec<NodeConsensusAction>,
+) -> NodeLocalExecutionContinuation {
+    let mut request = original_frames(parent, actions);
     let c = &mut request.context;
     c.height = result.height + 1;
     c.slot = grant.next_slot;

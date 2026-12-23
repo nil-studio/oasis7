@@ -2,7 +2,7 @@ use super::*;
 use crate::service_admission::participant_handover::production::ProductionPublication;
 use crate::{CapabilityAuthorizationEvent, DomainEvent, MaterialLedgerId, WorldEventBody};
 
-#[path = "participant_production_fixture.rs"]
+#[path = "participant_production_scenario.rs"]
 mod fixture;
 
 #[path = "participant_production_settlement_tests.rs"]

@@ -15,8 +15,14 @@ fn original(
     anchor: &VerifiedFormalReadAnchorV1,
     commands: &[ControlProofV1],
 ) -> NodeLocalExecutionContinuation {
+    original_frames(anchor, actions_for(anchor, commands))
+}
+
+fn original_frames(
+    anchor: &VerifiedFormalReadAnchorV1,
+    actions: Vec<NodeConsensusAction>,
+) -> NodeLocalExecutionContinuation {
     let world_id = anchor.head().record().world.world_id.clone();
-    let actions = actions_for(anchor, commands);
     let reserved_action_bytes = actions.iter().map(|a| a.payload_cbor.len()).sum();
     let action_root = oasis7_node::compute_consensus_action_root(&actions).unwrap();
     let predecessor = fixtures::h(81);
@@ -69,6 +75,19 @@ fn open_registered() -> (
     [ControlProofV1; 2],
 ) {
     let (world, origin, commands) = registered();
+    open_world(world, origin, commands)
+}
+
+fn open_world(
+    world: World,
+    origin: VerifiedFormalReadAnchorV1,
+    commands: [ControlProofV1; 2],
+) -> (
+    PathBuf,
+    Hook,
+    VerifiedFormalReadAnchorV1,
+    [ControlProofV1; 2],
+) {
     let (_, mut trust, _, _) = fixtures::actual_world_initial_fixture();
     let release = ReleaseSecurityPolicy::default();
     let parent = origin.head().record();
