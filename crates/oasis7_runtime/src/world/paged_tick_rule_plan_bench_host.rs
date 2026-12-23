@@ -42,6 +42,10 @@ pub(in crate::world) struct HostTick {
     checked_batches: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     direct_charge: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    paired_reserve: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    indexed_reservations: Option<u64>,
     #[serde(skip)]
     fixed: BTreeMap<String, BTreeMap<String, u64>>,
     artifact_bytes: u64,
@@ -56,6 +60,7 @@ pub(in crate::world) struct HostTick {
 }
 
 thread_local! {
+    static RESERVE: Cell<Option<bool>> = const { Cell::new(None) };
     static CHARGE: Cell<Option<bool>> = const { Cell::new(None) };
     static SIZING: Cell<Option<bool>> = const { Cell::new(None) };
     static ACTIVE: RefCell<Option<HostTick>> = const { RefCell::new(None) };
@@ -76,6 +81,12 @@ pub(super) fn configure_sizing() -> SizingArm {
         assert!(CHARGE.replace(Some(arm == "direct")).is_none());
         eprintln!("protected-charge={}", arm.to_string_lossy());
     }
+    if let Some(arm) = std::env::var_os("OASIS7_BENCH_PROTECTED_RESERVE") {
+        assert!(arm == "split" || arm == "paired");
+        assert_eq!(CHARGE.get(), Some(true));
+        assert!(RESERVE.replace(Some(arm == "paired")).is_none());
+        eprintln!("protected-reserve={}", arm.to_string_lossy());
+    }
     SizingArm(PhantomData)
 }
 
@@ -83,6 +94,7 @@ impl Drop for SizingArm {
     fn drop(&mut self) {
         SIZING.set(None);
         CHARGE.set(None);
+        RESERVE.set(None);
     }
 }
 
@@ -97,6 +109,20 @@ pub(in crate::world) fn direct_charge() -> bool {
         });
     }
     arm.unwrap_or(false)
+}
+
+pub(in crate::world) fn reserve_arm() -> Option<bool> {
+    RESERVE.get()
+}
+
+// Record actual calls on both paths, not just the selected configuration.
+pub(in crate::world) fn record_reserve_arm(paired: bool) {
+    ACTIVE.with_borrow_mut(|slot| {
+        if let Some(tick) = slot {
+            assert_eq!(*tick.paired_reserve.get_or_insert(paired), paired);
+            *tick.indexed_reservations.get_or_insert(0) += 1;
+        }
+    });
 }
 
 pub(in crate::world) fn fast_sizing() -> bool {

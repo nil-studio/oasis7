@@ -3,6 +3,8 @@
 
 use super::{PaidControlBacking, runtime_adapter::RecordedRuleCallReceipt};
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+#[cfg(any(test, feature = "test-support"))]
+use crate::world::paged_actions::commands::authorization::tick::rule_plan_bench::host;
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -155,6 +157,8 @@ where
     poisoned: bool,
     #[cfg(any(test, feature = "test-support"))]
     direct_charge: bool,
+    #[cfg(any(test, feature = "test-support"))]
+    paired_reserve: Option<bool>,
 }
 
 impl<'a, 'io, 'parent, 'ctx, R, W, C> IndexedControlFloorBacking<'a, 'io, 'parent, 'ctx, R, W, C>
@@ -178,7 +182,9 @@ where
             operations: floor.operations,
             poisoned: false,
             #[cfg(any(test, feature = "test-support"))]
-            direct_charge: crate::world::paged_actions::commands::authorization::tick::rule_plan_bench::host::direct_charge(),
+            direct_charge: host::direct_charge(),
+            #[cfg(any(test, feature = "test-support"))]
+            paired_reserve: host::reserve_arm(),
         }
     }
 
@@ -279,6 +285,26 @@ where
             .inspect_err(|_| {
                 self.poisoned = true;
             })
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn charge_and_reserve(&mut self, bytes: usize) -> Result<MemoryReservation, ControlPageError> {
+        if let Some(paired) = self.paired_reserve {
+            host::record_reserve_arm(paired);
+            if paired {
+                self.ensure_healthy()?;
+                let floor = self.work_floor();
+                return self
+                    .control
+                    .with_io(|_, _, _, ctx| {
+                        ctx.charge_and_reserve_protected_ordinary(&floor, bytes)
+                    })
+                    .map(OrdinaryReservation::downgrade)
+                    .inspect_err(|_| self.poisoned = true);
+            }
+        }
+        self.charge_work(1, bytes as u64)?;
+        self.reserve_ordinary(bytes)
     }
 
     fn reserve_ordinary(&mut self, bytes: usize) -> Result<MemoryReservation, ControlPageError> {
