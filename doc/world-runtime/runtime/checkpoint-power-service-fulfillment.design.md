@@ -40,7 +40,7 @@
 
 | 对象 | 当前事实 | 目标及具体差距 | 依据 |
 | --- | --- | --- | --- |
-| native EconomicContract | `Open/Accepted/Settled/Expired` 与单腿结算字段；Open/Settle 生产入口拒绝 Service，expiry 只处理 AtomicExchange | 本文的检查点、占用、裁决和继受是新目标，不能给旧 enum 补语义 | [状态](../../../crates/oasis7_world_state/src/gameplay_state.rs)、[入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_policy_contract.rs)、[到期](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs) |
+| native EconomicContract | `Open/Accepted/Settled/Expired` 与单腿结算字段；Open/Settle 生产入口拒绝 Service，expiry 只处理 AtomicExchange | 本文的检查点、占用、裁决和继受是新目标，不能给旧 enum 补语义 | [状态](../../../crates/oasis7_world_state_records/src/gameplay_state.rs)、[入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_policy_contract.rs)、[到期](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs) |
 | 即时合同形成 | 已有明确双签、零效果接受、两腿同次结算与原件恢复的目标设计 | 复用形成/摘要/恢复规则；即时 profile 仍不承接未来义务 | [即时形成设计][r17] |
 | 资源转移 | 普通转移检查正数、Agent、canonical 共址和 Data 方向授权；余额为 Agent ResourceStock | 新 hold 必须约束全部扣减、费用与所有权变更，不能只在服务入口检查 | [资源入口](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)、[余额接口](../../../crates/oasis7_runtime/src/world/resources.rs) |
 | module 费用 | 从 artifact owner Agent 的 Data/Electricity 余额扣除，入世界 treasury；预检与实际计费分别计算 | 必须同时支持受保护可用量与精确 fee hold 消费；缺 owner 的跳过分支不是免费授权 | [metering][r18]、[算术](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs) |

@@ -431,7 +431,7 @@ flowchart TD
 | SinkPort | 整组已校验终端列、行映射、绑定及候选读点 → 私有候选贡献 | 仅 Runtime 领域适配器可生成/准入领域事件、分配 ID、应用状态及路由原始事件区间；不能接受任意 guest effect，不能内部提交或递归运行计划。 |
 | ExecutionEvidence | 执行版本/位置、计划/节点/批次绑定、实际用量与结果摘要 → 原事务的有序记录 | 记录格式由权威执行合同版本化，编排器返回待接收证据，不持久化、不占业务事件编号；宿主将记录与原事件、回执、根一同提交。 |
 
-Runtime 持有唯一候选事务和取消/预算上下文，以窄接口串行提供候选视图及终端贡献。编排器不持有跨 Tick 的可变执行状态。单次运行消费已绑定的计划和预算，成功只返回可进入下一阶段的私有候选贡献；失败不产生可继续执行的凭据。已有 [原始输出消费者](../../crates/oasis7_runtime/src/world/paged_command_raw.rs) 和 [受限调用目标](../../crates/oasis7_runtime/src/world/capability_authorization_module_target.rs) 的分层和失败分类应优先复用，不走通用事件收费/发布捷径。现有 [World manifest](../../crates/oasis7_world_state/src/manifest.rs) 不是已实现的计划注册表；新增计划声明须按既有治理及首次包含规则校验，不能仅写入任意 JSON 即视为激活。
+Runtime 持有唯一候选事务和取消/预算上下文，以窄接口串行提供候选视图及终端贡献。编排器不持有跨 Tick 的可变执行状态。单次运行消费已绑定的计划和预算，成功只返回可进入下一阶段的私有候选贡献；失败不产生可继续执行的凭据。已有 [原始输出消费者](../../crates/oasis7_runtime/src/world/paged_command_raw.rs) 和 [受限调用目标](../../crates/oasis7_runtime/src/world/capability_authorization_module_target.rs) 的分层和失败分类应优先复用，不走通用事件收费/发布捷径。现有 [World manifest](../../crates/oasis7_world_state_records/src/manifest.rs) 不是已实现的计划注册表；新增计划声明须按既有治理及首次包含规则校验，不能仅写入任意 JSON 即视为激活。
 
 <a id="runtime-rule-orchestrator-lifecycle"></a>
 #### 执行生命周期与扩展边界

@@ -201,7 +201,7 @@ charter 终态、来源与处置 tombstone 在所有相关历史仍可被引用�
 [r3]: ../../product/world-rules-core-gameplay/governed-regional-capabilities-and-extensions.prd.md#req-wr-gr-006
 [r4]: ../../../testing-manual.md
 [r5]: #charter-authority-interfaces
-[r6]: ../../../crates/oasis7_world_state/src/gameplay_state.rs
+[r6]: ../../../crates/oasis7_world_state_records/src/gameplay_state.rs
 [r7]: #charter-persistence
 [r8]: #charter-dual-qualification
 [r9]: #charter-degradation

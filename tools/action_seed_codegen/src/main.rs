@@ -198,7 +198,7 @@ impl Model {
     fn load_for_owned_graph_uncached(root: &Path) -> Result<Self, String> {
         let mut model = Self::load(root)?;
         for path in [
-            "crates/oasis7_world_state/src/agent_claims.rs",
+            "crates/oasis7_world_state_records/src/agent_claims.rs",
             "crates/oasis7_world_state/src/state/module_admission_freeze.rs",
             "crates/oasis7_world_state/src/world_rules/industrial.rs",
         ] {
@@ -214,8 +214,8 @@ impl Model {
         for p in [
             "crates/oasis7_agent_api/src/world_action",
             "crates/oasis7_agent_api/src/game",
-            "crates/oasis7_world_state/src/events/domain_event/serialization",
-            "crates/oasis7_world_state/src/events/domain_event/behavior",
+            "crates/oasis7_world_state_records/src/events/domain_event/serialization",
+            "crates/oasis7_world_state_records/src/events/domain_event/behavior",
             "crates/oasis7_wasm_abi/src",
             "crates/oasis7_domain_types/src",
         ] {
@@ -225,34 +225,37 @@ impl Model {
             "crates/oasis7_agent_api/src/provider.rs",
             "crates/oasis7_agent_api/src/world_quote/authority.rs",
             "crates/oasis7_agent_api/src/game.rs",
-            "crates/oasis7_world_state/src/events/domain_event/serialization.rs",
-            "crates/oasis7_world_state/src/events/domain_event/behavior.rs",
+            "crates/oasis7_world_state_records/src/events/domain_event/serialization.rs",
+            "crates/oasis7_world_state_records/src/events/domain_event/behavior.rs",
             "crates/oasis7_client_api/src/safe_alternative.rs",
             "crates/oasis7_formal_protocol/src/controlled_authority/formal/types.rs",
-            "crates/oasis7_world_state/src/task_terminal_v2.rs",
+            "crates/oasis7_world_state_records/src/task_terminal_v2.rs",
             "crates/oasis7_client_api/src/world_service.rs",
             "crates/oasis7_client_api/src/world_service_wire.rs",
-            "crates/oasis7_world_state/src/events.rs",
-            "crates/oasis7_world_state/src/events/domain_event.rs",
-            "crates/oasis7_world_state/src/events/domain_event_rejections.rs",
-            "crates/oasis7_world_state/src/world_event.rs",
-            "crates/oasis7_world_state/src/service_admission/participant.rs",
-            "crates/oasis7_world_state/src/service_admission/participant_policy.rs",
-            "crates/oasis7_world_state/src/governance.rs",
-            "crates/oasis7_world_state/src/manifest.rs",
-            "crates/oasis7_world_state/src/modules.rs",
-            "crates/oasis7_world_state/src/policy.rs",
-            "crates/oasis7_world_state/src/rules.rs",
+            "crates/oasis7_world_state_records/src/events.rs",
+            "crates/oasis7_world_state_records/src/events/domain_event.rs",
+            "crates/oasis7_world_state_records/src/events/domain_event_rejections.rs",
+            "crates/oasis7_world_state_records/src/world_event.rs",
+            "crates/oasis7_world_state_records/src/service_admission/participant.rs",
+            "crates/oasis7_world_state_records/src/service_admission/participant_policy.rs",
+            "crates/oasis7_world_state_records/src/governance.rs",
+            "crates/oasis7_world_state_records/src/manifest.rs",
+            "crates/oasis7_world_state_records/src/modules.rs",
+            "crates/oasis7_world_state_records/src/policy.rs",
+            "crates/oasis7_world_state_records/src/rules.rs",
+            "crates/oasis7_world_state_records/src/rollback_records.rs",
+            "crates/oasis7_world_state_records/src/industry_records.rs",
             "crates/oasis7_world_state/src/snapshot.rs",
             "crates/oasis7_world_state/src/state.rs",
             "crates/oasis7_world_state/src/state/industry_state.rs",
-            "crates/oasis7_world_state/src/agent_cell.rs",
-            "crates/oasis7_world_state/src/agent_state.rs",
-            "crates/oasis7_world_state/src/gameplay_state.rs",
-            "crates/oasis7_world_state/src/main_token.rs",
-            "crates/oasis7_world_state/src/reward_asset.rs",
-            "crates/oasis7_world_state/src/effect.rs",
-            "crates/oasis7_world_state/src/capability_authorization.rs",
+            "crates/oasis7_world_state_records/src/agent_cell.rs",
+            "crates/oasis7_world_state_records/src/agent_state.rs",
+            "crates/oasis7_world_state_records/src/gameplay_state.rs",
+            "crates/oasis7_world_state_records/src/main_token.rs",
+            "crates/oasis7_world_state_records/src/reward_asset.rs",
+            "crates/oasis7_world_state_records/src/effect.rs",
+            "crates/oasis7_world_state_records/src/capability_authorization.rs",
+            "crates/oasis7_world_state_records/src/lib.rs",
             "crates/oasis7_world_state/src/lib.rs",
             "crates/oasis7_agent_api/src/world_action.rs",
             "crates/oasis7_proto/src/gameplay_submission_origin.rs",
@@ -340,24 +343,30 @@ impl Model {
                     .ok_or_else(|| format!("unclosed type {n}"))?;
                 let p = p.to_str().unwrap();
                 if [
-                    "crates/oasis7_world_state/src/events/domain_event.rs",
-                    "crates/oasis7_world_state/src/events/domain_event_rejections.rs",
+                    "crates/oasis7_world_state_records/src/events/domain_event.rs",
+                    "crates/oasis7_world_state_records/src/events/domain_event_rejections.rs",
                 ]
                 .contains(&p)
                 {
                     format!("crate::events::{n}")
-                } else if p == "crates/oasis7_world_state/src/effect.rs" {
+                } else if p == "crates/oasis7_world_state_records/src/effect.rs" {
                     format!("crate::effect::{n}")
-                } else if p == "crates/oasis7_world_state/src/capability_authorization.rs" {
+                } else if p == "crates/oasis7_world_state_records/src/capability_authorization.rs" {
                     format!("crate::capability_authorization::{n}")
+                } else if p == "crates/oasis7_world_state_records/src/rollback_records.rs" {
+                    format!("crate::snapshot::{n}")
                 } else if [
+                    "crates/oasis7_world_state_records/src/industry_records.rs",
                     "crates/oasis7_world_state/src/state/industry_state.rs",
                     "crates/oasis7_world_state/src/state/module_admission_freeze.rs",
                 ]
                 .contains(&p)
                 {
                     format!("crate::state::{n}")
-                } else if let Some(file) = p.strip_prefix("crates/oasis7_world_state/src/") {
+                } else if let Some(file) = p
+                    .strip_prefix("crates/oasis7_world_state/src/")
+                    .or_else(|| p.strip_prefix("crates/oasis7_world_state_records/src/"))
+                {
                     let module = file
                         .strip_suffix(".rs")
                         .ok_or("unsupported WorldState owner")?;
@@ -848,12 +857,16 @@ fn extract_model_file_uncached(rel: &Path, source: &str) -> Result<ExtractedMode
     let mut manual_drop = BTreeSet::new();
     let mut manual_clone = BTreeSet::new();
     let semantic_family = if rel
-        .starts_with("crates/oasis7_world_state/src/events/domain_event/behavior")
-        || rel == Path::new("crates/oasis7_world_state/src/events/domain_event/behavior.rs")
+        .starts_with("crates/oasis7_world_state_records/src/events/domain_event/behavior")
+        || rel == Path::new("crates/oasis7_world_state_records/src/events/domain_event/behavior.rs")
     {
         Some("DomainEventBehavior")
-    } else if rel.starts_with("crates/oasis7_world_state/src/events/domain_event/serialization")
-        || rel == Path::new("crates/oasis7_world_state/src/events/domain_event/serialization.rs")
+    } else if rel
+        .starts_with("crates/oasis7_world_state_records/src/events/domain_event/serialization")
+        || rel
+            == Path::new(
+                "crates/oasis7_world_state_records/src/events/domain_event/serialization.rs",
+            )
     {
         Some("DomainEvent")
     } else if rel.file_name().and_then(|p| p.to_str()).is_some_and(|p| {

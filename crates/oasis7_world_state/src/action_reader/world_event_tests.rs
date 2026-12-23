@@ -18,7 +18,7 @@ fn work() -> CanonicalCborWorkV1 {
 #[test]
 fn world_event_reader_preserves_all_208_legacy_domain_values_and_row_ownership() {
     let originals: Vec<DomainEvent> = serde_json::from_str(include_str!(
-        "../events/domain_event/serialization_fixtures/domain-event-all-variants-v1.json"
+        "../../../oasis7_world_state_records/src/events/domain_event/serialization_fixtures/domain-event-all-variants-v1.json"
     ))
     .unwrap();
     assert_eq!(originals.len(), 208);

@@ -239,10 +239,10 @@ impl Graph {
             let Target::Definition(id) = &target else {
                 return Err("legacy claim predicate binding".into());
             };
-            if id.package != "oasis7_world_state"
+            if id.package != "oasis7_world_state_records"
                 || id.module != ["events"]
                 || id.name != path
-                || id.file != Path::new("crates/oasis7_world_state/src/events.rs")
+                || id.file != Path::new("crates/oasis7_world_state_records/src/events.rs")
             {
                 return Err("legacy claim predicate redirected".into());
             }
@@ -311,7 +311,7 @@ impl Graph {
             return Err("custom callback does not name its original function".into());
         };
         let declaration_module = if file
-            == Path::new("crates/oasis7_world_state/src/events/domain_event.rs")
+            == Path::new("crates/oasis7_world_state_records/src/events/domain_event.rs")
             && [
                 "default_world_material_ledger",
                 "default_module_action_fee_kind",
@@ -321,7 +321,7 @@ impl Graph {
             ]
             .contains(&name)
         {
-            self.file_module(Path::new("crates/oasis7_world_state/src/events.rs"))?
+            self.file_module(Path::new("crates/oasis7_world_state_records/src/events.rs"))?
         } else {
             module.clone()
         };

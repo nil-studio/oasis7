@@ -46,6 +46,7 @@ JSON_FEATURES_LOCAL_MANIFESTS = frozenset(
         'oasis7_wasm_abi',
         'oasis7_world_state',
         'oasis7_world_state_control',
+        'oasis7_world_state_records',
     )
 )
 
@@ -66,6 +67,7 @@ JSON_FEATURES_DIRECT_EXACT_ESCALATION_PATHS = frozenset((
     'crates/oasis7_world_state/src/indexed_actions.rs',
     'crates/oasis7_world_state/src/world_event_reader.rs',
     'crates/oasis7_world_state/src/rules.rs',
+    'crates/oasis7_world_state_records/src/rules.rs',
 ))
 JSON_FEATURES_EXACT_ESCALATION_PATHS = JSON_FEATURES_DIRECT_EXACT_ESCALATION_PATHS | frozenset((
     'Cargo.toml',

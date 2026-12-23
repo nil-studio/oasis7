@@ -14,7 +14,7 @@ ADM-M-01 是只读源核对；ADM-M-02 给出现有自动回归入口；ADM-M-03
 
 | 必备输入 | 核对方法 | 未满足时的边界 |
 | --- | --- | --- |
-| 同一候选与配置 | 从实际树读取 [bootstrap](../../../crates/oasis7_runtime/src/world/bootstrap_power.rs)、[值模型](../../../crates/oasis7_world_state/src/agent_state.rs)、实际 manifest/instance/配置 | 不以另一 worktree 或文档目标替代运行版本；缺工件时不宣称模块可运行 |
+| 同一候选与配置 | 从实际树读取 [bootstrap](../../../crates/oasis7_runtime/src/world/bootstrap_power.rs)、[值模型](../../../crates/oasis7_world_state_records/src/agent_state.rs)、实际 manifest/instance/配置 | 不以另一 worktree 或文档目标替代运行版本；缺工件时不宣称模块可运行 |
 | 接口/模块/矿物实体来源 | 正式场景须从该世界的合法入账结果与当前容器核对种类、数量、尺寸、来源和归属；隔离回归明确标注 fixture 建立位置 | 当前测试中的 `add_agent_cargo_entity` 无入账事件，不证明来源机制、制造、交易或初赠 |
 | 目标消费者 | 查实际 catalog、API/command 声明、路由、主体与授权重验，以及权威结果读取；存/取/列举必须分别定位 | `store_entity` 等是 PRD 能力名，不是当前可直接执行的命令；无消费者就记录缺口 |
 | 有限参数 | 用设计已选择的 `adm-capabilities-v1` 与三种机体组合核对实际配置 hash、模块/状态版本及有限参数；测试专用覆盖值单独标记 | 设计初值尚未平衡或实测；独立 fixture 值不替换生产配置，旧工件不当作新算法消费者 |
@@ -30,7 +30,7 @@ ADM-M-01 是只读源核对；ADM-M-02 给出现有自动回归入口；ADM-M-03
 | 读取来源 | 独立核对点 |
 | --- | --- |
 | [bootstrap_power.rs](../../../crates/oasis7_runtime/src/world/bootstrap_power.rs) | 三个 helper 分别安装 2、4、power-first 可选 4；false 不卸载已有包；已注册同版本不重复 register，停用只恢复 activate；两次 helper 不是跨包原子事务 |
-| [agent_state.rs](../../../crates/oasis7_world_state/src/agent_state.rs) | 当前 standard 7 槽、六个绑定字符串与一个空 Universal 槽，`cargo_entries` 空；不存在由字符串自证 active/owner 的字段 |
+| [agent_state.rs](../../../crates/oasis7_world_state_records/src/agent_state.rs) | 当前 standard 7 槽、六个绑定字符串与一个空 Universal 槽，`cargo_entries` 空；不存在由字符串自证 active/owner 的字段 |
 | [body.rs](../../../crates/oasis7_runtime/src/world/body.rs) 与 [core reducer](../../../crates/oasis7_world_state/src/state/core_policy_transition.rs) | helper 的直接写入与饱和合并；扩容 trim、128 上限、库存类型/数量、成功事件的容量/层级/槽 ID；reducer 的消费与新槽准备、拒绝的 `last_active` |
 | [body core](../../../crates/oasis7_builtin_wasm_modules/m1_body_core/src/lib.rs) | BodyAction 属性变化与 Electricity 10 的规则成本；不把这个成本或动作当接口扩容 |
 | [radiation](../../../crates/oasis7_builtin_wasm_modules/m1_power_radiation_harvest/src/lib.rs) 与 [storage](../../../crates/oasis7_builtin_wasm_modules/m1_power_storage/src/lib.rs) | 当前按 action 调用补能、位置轴向和超过 800,000 cm 时增加 bonus；有限电池上限 12、首次注册 6、普通私有移动每取整公里 3。新逻辑 tick/热/距离衰减算法只在明确新候选中验证，不把旧输出代入新算例 |

@@ -217,7 +217,7 @@ fn namespace_only_option_and_vec_redirections_fail_with_unchanged_constructor_as
             let repository = crate::effect_tests::Repository::new();
             let file = repository
                 .0
-                .join("crates/oasis7_world_state/src/agent_state.rs");
+                .join("crates/oasis7_world_state_records/src/agent_state.rs");
             let original = std::fs::read_to_string(&file).unwrap();
             let changed = format!("{extra}\n{original}");
             assert_eq!(constructor_tokens(&original), constructor_tokens(&changed));
@@ -228,7 +228,8 @@ fn namespace_only_option_and_vec_redirections_fail_with_unchanged_constructor_as
                 error.contains("redirected")
                     || error.contains("shadowed")
                     || error.contains("opaque")
-                    || error == "unclosed reference oasis7_world_state::agent_state::evil::vec",
+                    || error
+                        == "unclosed reference oasis7_world_state_records::agent_state::evil::vec",
                 "{error}"
             );
         }
@@ -315,7 +316,7 @@ fn cross_module_inherent_defaults_cannot_intercept_original_manual_or_derived_ca
             let repository = crate::effect_tests::Repository::new();
             let (file, target) = match kind {
                 "AgentBodyState" => (
-                    "crates/oasis7_world_state/src/agent_cell.rs",
+                    "crates/oasis7_world_state_records/src/agent_cell.rs",
                     "crate::agent_state::AgentBodyState",
                 ),
                 "RobotBodySpec" => (
@@ -369,7 +370,7 @@ fn namespace_only_text_dispatch_is_rejected_by_registration_scope() {
             assert_eq!(baseline_contracts.len(), 19);
             let file = repository
                 .0
-                .join("crates/oasis7_world_state/src/agent_state.rs");
+                .join("crates/oasis7_world_state_records/src/agent_state.rs");
             let original = std::fs::read_to_string(&file).unwrap();
             let changed = format!("{extra}\n{original}");
             assert_eq!(constructor_tokens(&original), constructor_tokens(&changed));
@@ -405,7 +406,7 @@ fn inherited_trait_default_body_cannot_intercept_an_empty_impl() {
             assert_eq!(original_contracts.len(), 19);
             let file = repository
                 .0
-                .join("crates/oasis7_world_state/src/agent_state.rs");
+                .join("crates/oasis7_world_state_records/src/agent_state.rs");
             let original = std::fs::read_to_string(&file).unwrap();
             let changed = namespace.to_string()
                 + &original.replace(

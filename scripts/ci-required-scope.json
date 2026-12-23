@@ -668,6 +668,16 @@
       "cases": [
         "cognition_receipt_binding::tests::receipt_binding_rejects_every_parent_authority_axis_change"
       ]
+    },
+    "world-state-records-lib": {
+      "package": "oasis7_world_state_records",
+      "target_kind": "lib",
+      "target_name": "oasis7_world_state_records",
+      "default_features": false,
+      "features": [],
+      "cases": [
+        "task_terminal_v2::tests::terminal_index_requires_explicit_v2_records"
+      ]
     }
   },
   "ordinary_fast_rules": [
@@ -866,15 +876,18 @@
     {
       "match": [
         "crates/oasis7_world_state/src/**",
-        "crates/oasis7_world_state_control/src/**"
+        "crates/oasis7_world_state_control/src/**",
+        "crates/oasis7_world_state_records/src/**"
       ],
       "exclude": [
         "crates/oasis7_world_state/src/bin/**",
-        "crates/oasis7_world_state_control/src/bin/**"
+        "crates/oasis7_world_state_control/src/bin/**",
+        "crates/oasis7_world_state_records/src/bin/**"
       ],
       "targets": [
         "world-state-lib",
         "world-state-control-lib",
+        "world-state-records-lib",
         "runtime-lib",
         "world-reducers"
       ],
@@ -974,6 +987,7 @@
     "oasis7_runtime_world_host",
     "oasis7_world_state",
     "oasis7_world_state_control",
+    "oasis7_world_state_records",
     "oasis7_world_incremental",
     "oasis7_world_projection",
     "oasis7_world_service",
@@ -3095,6 +3109,9 @@
     "oasis7_world_state_control": {
       "ordinary_package": true
     },
+    "oasis7_world_state_records": {
+      "ordinary_package": true
+    },
     "pixel_world_bridge": {
       "ordinary_package": false,
       "support_profile": {
@@ -3166,6 +3183,9 @@
       "oasis7_required"
     ],
     "oasis7_world_state_control": [
+      "oasis7_required"
+    ],
+    "oasis7_world_state_records": [
       "oasis7_required"
     ],
     "oasis7_world_incremental": [
@@ -3424,6 +3444,8 @@
       "crates/oasis7_world_state_control/src/**",
       "crates/oasis7_world_state_control/build.rs",
       "crates/oasis7_world_state_control/Cargo.toml",
+      "crates/oasis7_world_state_records/src/**",
+      "crates/oasis7_world_state_records/Cargo.toml",
       "crates/oasis7_formal_execution/src/**",
       "crates/oasis7_formal_execution/Cargo.toml",
       "crates/oasis7_formal_incremental/src/**",

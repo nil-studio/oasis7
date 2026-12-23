@@ -530,8 +530,8 @@ def check_ci_fast_path_health(
             "crates/oasis7_runtime/src/world/governance.rs",
         ],
         "oasis7_world_state": [
-            "crates/oasis7_world_state/src/formal_retained_history_journal.rs",
-            "crates/oasis7_world_state/src/events/domain_event_rejections.rs",
+            "crates/oasis7_world_state/src/commitment_envelope.rs",
+            "crates/oasis7_world_state/src/snapshot.rs",
         ],
     }
     representative_pkgs = (
