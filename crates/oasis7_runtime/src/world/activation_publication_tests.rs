@@ -31,7 +31,7 @@ fn activation_publication_requires_both_events_in_writer_order() {
     let mut f = fixture(true);
     let (update, applied) = pair(&mut f);
     applied.body = update.body.clone();
-    assert!(f.check().is_err());
+    assert_activation_pub_err(&f.check(), "f.check()");
 }
 
 #[test]
@@ -111,12 +111,12 @@ fn activation_publication_checks_event_era_across_rollover() {
     update.id = u64::MAX;
     applied.id = 1;
     f.after.next_event_id = 2;
-    assert!(f.check().is_err());
+    assert_activation_pub_err(&f.check(), "f.check()");
     f.after.next_event_id_era = 1;
     f.check().unwrap();
     f.before.next_event_id_era = u64::MAX - 1;
     f.after.next_event_id_era = u64::MAX;
-    assert!(f.check().is_err());
+    assert_activation_pub_err(&f.check(), "f.check()");
 
     let mut f = fixture(false);
     f.before.journal.events.clear();
@@ -127,5 +127,21 @@ fn activation_publication_checks_event_era_across_rollover() {
     update.id = 1;
     applied.id = 2;
     f.after.next_event_id = 3;
-    assert!(f.check().is_err());
+    assert_activation_pub_err(&f.check(), "f.check()");
+}
+
+fn assert_activation_pub_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

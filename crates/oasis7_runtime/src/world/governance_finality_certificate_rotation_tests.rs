@@ -231,8 +231,9 @@ fn historical_finality_authority_rejects_missing_revocation_boundary_and_future_
 #[test]
 fn later_unqualified_readmission_cannot_shadow_historical_rotated_authority() {
     use crate::GovernanceValidatorAdmissionStatus as Status;
+    let (base_world, base_old, base_new) = fixture();
     for status in [Status::Applied, Status::ApprovedCandidate, Status::Active] {
-        let (mut world, old, new) = fixture();
+        let (mut world, old, new) = (base_world.clone(), base_old.clone(), base_new.clone());
         let original = certificate(&world, 2, &new);
         let mut later = world.state.governance_validator_admissions["admission"].clone();
         later.candidate_id = "later".into();

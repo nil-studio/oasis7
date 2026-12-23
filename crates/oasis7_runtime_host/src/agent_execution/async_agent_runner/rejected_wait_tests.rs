@@ -356,11 +356,11 @@ fn real_wait_rejected_cleanup_releases_exact_turn() {
 fn persist_failure_restores_five_collections_and_can_retry() {
     let (mut r, p, c, o, provider_state) = fixture();
     let before = state(&r);
-    assert!(
-        r.with_rejected_unprojected_wait_cleanup("agent-1", &p, &c, &o, |_| Err(
-            "actual persist failed".into()
-        ))
-        .is_err()
+    assert_rejected_wait_err(
+        &r.with_rejected_unprojected_wait_cleanup("agent-1", &p, &c, &o, |_| {
+            Err("actual persist failed".into())
+        }),
+        "r.with_rejected_unprojected_wait_cleanup(\"agent-1\", &p, &c, &o, |_| E...",
     );
     assert_eq!(state(&r), before);
     assert_eq!(
@@ -394,20 +394,19 @@ fn turn_release_rejects_mismatched_identity_before_persistence() {
     let (mut runner, _, _, original, _) = fixture();
     let before = state(&runner);
     let persisted = std::cell::Cell::new(false);
-    assert!(
-        runner
-            .with_runtime_turn_release_for_continuation(
-                "agent-1",
-                &original.agent_session_id,
-                &original.agent_turn_id,
-                "different-request",
-                original.request_digest.as_str(),
-                |_| {
-                    persisted.set(true);
-                    Ok(())
-                },
-            )
-            .is_err()
+    assert_rejected_wait_err(
+        &runner.with_runtime_turn_release_for_continuation(
+            "agent-1",
+            &original.agent_session_id,
+            &original.agent_turn_id,
+            "different-request",
+            original.request_digest.as_str(),
+            |_| {
+                persisted.set(true);
+                Ok(())
+            },
+        ),
+        "runner .with_runtime_turn_release_for_continuation( \"agent-1\", &origi...",
     );
     assert!(!persisted.get());
     assert_eq!(state(&runner), before);
@@ -440,13 +439,12 @@ fn identity_pristine_and_awaiting_tampering_never_persists() {
         }
         let before = state(&r);
         let called = std::cell::Cell::new(false);
-        assert!(
-            r.with_rejected_unprojected_wait_cleanup("agent-1", &p, &c, &o, |_| {
+        assert_rejected_wait_err(
+            &r.with_rejected_unprojected_wait_cleanup("agent-1", &p, &c, &o, |_| {
                 called.set(true);
                 Ok(())
-            })
-            .is_err(),
-            "case {case}"
+            }),
+            format!("case {case}"),
         );
         assert!(!called.get());
         assert_eq!(state(&r), before);
@@ -457,11 +455,11 @@ fn harness_disagreement_keeps_original_handle_and_turn() {
     let (mut r, p, c, o, _) = fixture();
     r.continuation_harness = Default::default();
     let before = state(&r);
-    assert!(
-        r.with_rejected_unprojected_wait_cleanup("agent-1", &p, &c, &o, |_| panic!(
-            "must not persist"
-        ))
-        .is_err()
+    assert_rejected_wait_err(
+        &r.with_rejected_unprojected_wait_cleanup("agent-1", &p, &c, &o, |_| {
+            panic!("must not persist")
+        }),
+        "r.with_rejected_unprojected_wait_cleanup(\"agent-1\", &p, &c, &o, |_| p...",
     );
     assert_eq!(state(&r), before);
 }
@@ -536,17 +534,17 @@ fn resume_rejected_persist_failure_restores_all_five_ledgers_then_retries() {
     let (mut r, runtime, c) = rejection_fixture();
     let before = r.rejected_wait_test_ledger_digests();
     let observed = std::cell::RefCell::new(None);
-    assert!(
-        r.with_rejected_runtime_continuation_cleanup_observed(
+    assert_rejected_wait_err(
+        &r.with_rejected_runtime_continuation_cleanup_observed(
             "agent-1",
             runtime.clone(),
             &c.authority,
             |digests| {
                 *observed.borrow_mut() = Some(digests);
                 Err("durable write failed".into())
-            }
-        )
-        .is_err()
+            },
+        ),
+        "r.with_rejected_runtime_continuation_cleanup_observed( \"agent-1\", run...",
     );
     assert_ne!(observed.into_inner().unwrap(), before);
     assert_eq!(r.rejected_wait_test_ledger_digests(), before);
@@ -587,7 +585,7 @@ fn resume_rejected_cleanup_never_releases_newer_or_inconsistent_turn() {
                 called.set(true);
                 Ok(())
             });
-        assert!(result.is_err(), "case {case}");
+        assert_rejected_wait_err(&result, format!("case {case}"));
         assert!(!called.get(), "case {case}");
         assert_eq!(r.rejected_wait_test_ledger_digests(), before, "case {case}");
     }
@@ -616,10 +614,9 @@ fn restored_rejected_resume_absence_preserves_origin_and_fences_newer_state() {
         request.continuation_digest = h_v1("oasis7.cognition.continuation.v1", &turn.continuation);
         request.request_digest = request.request_digest();
         turn.request_digest = request.request_digest.clone();
-        assert!(
-            runner
-                .rejected_unprojected_wait_is_absent("agent-1", &proposal, &request)
-                .is_err()
+        assert_rejected_wait_err(
+            &runner.rejected_unprojected_wait_is_absent("agent-1", &proposal, &request),
+            "runner .rejected_unprojected_wait_is_absent(\"agent-1\", &proposal, &re...",
         );
         match case {
             0 => {}
@@ -711,3 +708,19 @@ fn combined_poll_preserves_production_and_compatibility_completions() {
 
 #[path = "terminal_budget_tests.rs"]
 mod terminal_budget_tests;
+
+fn assert_rejected_wait_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

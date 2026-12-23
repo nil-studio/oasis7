@@ -60,10 +60,13 @@ fn cancellation_at_native_reroute_does_not_publish_the_private_prefix() {
                             if *job_id == front.original.id
                     ));
                     if cancel_at.is_some() {
-                        assert!(result.is_err());
+                        assert_transit_reroute_err(&result, "result");
                         assert_eq!(events.len(), 2);
                         assert!(frame.control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
-                        assert!(frame.prefix_state_root(8 << 20).is_err());
+                        assert_transit_reroute_err(
+                            &frame.prefix_state_root(8 << 20),
+                            "frame.prefix_state_root(8 << 20)",
+                        );
                     } else {
                         let reroute = result.unwrap().unwrap().reroute.unwrap();
                         assert_eq!(reroute.index, 2);
@@ -231,13 +234,12 @@ fn direct_overflow_and_late_cancellation_leave_latest_rows_unmodified() {
                     .is_none()
             );
             assert_eq!(memory.used(), before);
-            assert!(
-                frame
-                    .contribute_material_transfer(&front, MAX, |_, _| {
-                        cancelled.set(true);
-                        Ok(true)
-                    })
-                    .is_err()
+            assert_transit_reroute_err(
+                &frame.contribute_material_transfer(&front, MAX, |_, _| {
+                    cancelled.set(true);
+                    Ok(true)
+                }),
+                "frame .contribute_material_transfer(&front, MAX, |_, _| { cancelled.s...",
             );
             assert_eq!(memory.used(), before);
             assert!(frame.transit.pending.is_empty());
@@ -356,11 +358,9 @@ fn paid_direct_preserves_exact_memory_and_foreign_pool_refusal() {
                     ControlPageContext::new(&foreign, &mut other_io, work(), 100_000, || false)
                         .unwrap();
                 let foreign_context_used = foreign.used();
-                assert!(
-                    frame
-                        .transit
-                        .projection(&frame.materials, &mut other_ctx)
-                        .is_err()
+                assert_transit_reroute_err(
+                    &frame.transit.projection(&frame.materials, &mut other_ctx),
+                    "frame .transit .projection(&frame.materials, &mut other_ctx)",
                 );
                 assert_eq!(foreign.used(), foreign_context_used);
                 drop(other_ctx);
@@ -535,12 +535,12 @@ fn assert_metered_route_fallback(rows: &TransitRows<'_>) {
     .unwrap();
     assert!(cost > 0);
     let mut short = cost - 1;
-    assert!(
-        rows.charge_route_scan(&mut |_, bytes| {
+    assert_transit_reroute_err(
+        &rows.charge_route_scan(&mut |_, bytes| {
             short = short.checked_sub(bytes).ok_or(())?;
             Ok::<_, ()>(())
-        })
-        .is_err()
+        }),
+        "rows.charge_route_scan(&mut |_, bytes| { short = short.checked_sub(by...",
     );
     let mut total = 0;
     let plan = resolve(rows, &input, |_, bytes| {
@@ -553,11 +553,27 @@ fn assert_metered_route_fallback(rows: &TransitRows<'_>) {
     assert_eq!(plan.reroute_count, 1);
     assert_eq!(plan.route_ids().collect::<Vec<_>>(), ["b-route"]);
     let mut remaining = total - 1;
-    assert!(
-        resolve(rows, &input, |_, bytes| {
+    assert_transit_reroute_err(
+        &resolve(rows, &input, |_, bytes| {
             remaining = remaining.checked_sub(bytes).ok_or(())?;
             Ok::<_, ()>(())
-        })
-        .is_err()
+        }),
+        "resolve(rows, &input, |_, bytes| { remaining = remaining.checked_sub(...",
     );
+}
+
+fn assert_transit_reroute_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

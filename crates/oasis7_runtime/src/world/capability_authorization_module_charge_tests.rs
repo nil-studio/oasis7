@@ -308,8 +308,9 @@ fn ordinary_charge_latest_patch_insufficient_is_vm_data_and_empty_sources_skip()
 }
 #[test]
 fn ordinary_charge_resource_or_cancel_failure_never_installs_fields_or_event() {
+    let base_original = world(10, 10);
     for mode in 0..2 {
-        let original = world(10, 10);
+        let original = base_original.clone();
         let treasury = original.state.resources.clone();
         let stock = original.state.agents["payer"].state.resources.clone();
         let manifest = manifest();

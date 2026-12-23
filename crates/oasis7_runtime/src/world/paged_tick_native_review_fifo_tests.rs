@@ -554,8 +554,9 @@ fn upgrade_without_activation_still_checks_m1_reducer_history() {
 
 #[test]
 fn first_registration_validates_v2_at_the_candidate_tick() {
+    let (base_world, base_manifest) = lifecycle::fixture(0);
     for live in [true, false] {
-        let (mut world, mut manifest) = lifecycle::fixture(0);
+        let (mut world, mut manifest) = (base_world.clone(), base_manifest.clone());
         let id = if live {
             crate::tests::register_manifest_requirement(&mut world)
         } else {
@@ -585,8 +586,9 @@ fn first_registration_validates_v2_at_the_candidate_tick() {
 
 #[test]
 fn only_a_consumed_manifest_grant_requires_the_current_authorization_root() {
+    let (base_source, base_manifest) = lifecycle::fixture(0);
     for required in [false, true] {
-        let (mut source, mut manifest) = lifecycle::fixture(0);
+        let (mut source, mut manifest) = (base_source.clone(), base_manifest.clone());
         let id = crate::tests::seed_expired_requirement(&mut source);
         source.refresh_capability_authorization_root().unwrap();
         if required {

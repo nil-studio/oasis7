@@ -204,15 +204,24 @@ fn frozen(
     };
     let mut unsigned = cert.clone();
     unsigned.replica.signature_hex.clear();
-    assert!(verify(&unsigned, &manifest).is_err());
-    assert!(verify(&cert, &manifest[..manifest.len() - 1]).is_err());
+    assert_participant_retained_err(
+        &verify(&unsigned, &manifest),
+        "verify(&unsigned, &manifest)",
+    );
+    assert_participant_retained_err(
+        &verify(&cert, &manifest[..manifest.len() - 1]),
+        "verify(&cert, &manifest[..manifest.len() - 1])",
+    );
     (verify(&cert, &manifest).unwrap(), cert)
 }
 
 #[inline(never)]
 fn execute(run: &mut Run, world: &World, frame: (u64, Vec<u8>), expected: usize) -> World {
     assert_eq!(retained::recognizes(frame.0, &frame.1), Ok(true));
-    assert!(retained::recognizes(frame.0 ^ 1, &frame.1).is_err());
+    assert_participant_retained_err(
+        &retained::recognizes(frame.0 ^ 1, &frame.1),
+        "retained::recognizes(frame.0 ^ 1, &frame.1)",
+    );
     let tick = RuntimeCommittedTickContext {
         height: world.state().time + 1,
         slot: world.state().time + 1,
@@ -230,13 +239,20 @@ fn execute(run: &mut Run, world: &World, frame: (u64, Vec<u8>), expected: usize)
     assert_eq!(next.journal().len(), world.journal().len() + expected);
     let full = next.journal().clone();
     retained::check_output(world, &next, &full, request, Some(&evidence)).unwrap();
-    assert!(retained::check_output(world, &next, &full, &f::h(61), Some(&evidence)).is_err());
+    assert_participant_retained_err(
+        &retained::check_output(world, &next, &full, &f::h(61), Some(&evidence)),
+        "retained::check_output(world, &next, &full, &f::h(61), Some(&evidence))",
+    );
     if expected != 0 {
-        assert!(retained::check_output(world, &next, &full, request, None).is_err());
+        assert_participant_retained_err(
+            &retained::check_output(world, &next, &full, request, None),
+            "retained::check_output(world, &next, &full, request, None)",
+        );
         let mut truncated = full.clone();
         truncated.events.pop();
-        assert!(
-            retained::check_output(world, &next, &truncated, request, Some(&evidence)).is_err()
+        assert_participant_retained_err(
+            &retained::check_output(world, &next, &truncated, request, Some(&evidence)),
+            "retained::check_output(world, &next, &truncated, request, Some(&evide...",
         );
     }
     persist(run, next, certificate)
@@ -281,8 +297,14 @@ fn check_restart() {
     world = execute(&mut run, &world, frame(&bad), 0);
     assert!(check_unversioned_agent(&world, &fence.agent_id).is_ok());
     world = execute(&mut run, &world, frame(&accept), 1);
-    assert!(check_unversioned_agent(&world, &fence.agent_id).is_err());
-    assert!(World::from_snapshot(world.snapshot(), world.journal().clone()).is_err());
+    assert_participant_retained_err(
+        &check_unversioned_agent(&world, &fence.agent_id),
+        "check_unversioned_agent(&world, &fence.agent_id)",
+    );
+    assert_participant_retained_err(
+        &World::from_snapshot(world.snapshot(), world.journal().clone()),
+        "World::from_snapshot(world.snapshot(), world.journal().clone())",
+    );
     world = execute(&mut run, &world, frame(&accept), 0);
     let mut trial = ControlSimulation::new(&world, &grant.account_key).unwrap();
     assert_eq!(
@@ -314,7 +336,10 @@ fn check_restart() {
     let quote = sign_read_request(DEVICE_PRODUCTION_QUOTE, intent.clone(), &f::h(B)).unwrap();
     let (event, digest) = world.quote_participant_production(&quote).unwrap();
     assert_eq!(retained_quote(&event, world.state().time).unwrap(), digest);
-    assert!(retained_quote(&event, world.state().time + 1).is_err());
+    assert_participant_retained_err(
+        &retained_quote(&event, world.state().time + 1),
+        "retained_quote(&event, world.state().time + 1)",
+    );
     intent.quote_digest = digest;
     let proof = sign_read_request(DEVICE_PRODUCTION, intent, &f::h(B)).unwrap();
     let start = retained::encode_production(&identity(), &proof).unwrap();
@@ -334,7 +359,10 @@ fn check_restart() {
         })
     );
     world = execute(&mut run, &world, frame(&revoke(&grant, 1)), 1);
-    assert!(check_unversioned_agent(&world, &fence.agent_id).is_err());
+    assert_participant_retained_err(
+        &check_unversioned_agent(&world, &fence.agent_id),
+        "check_unversioned_agent(&world, &fence.agent_id)",
+    );
     assert_eq!(
         world.capability_revocation_state().participant_controls[&grant.account_key].generation(),
         2
@@ -396,5 +424,21 @@ fn check_restart() {
                 ..
             })
         ));
+    }
+}
+
+fn assert_participant_retained_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }
