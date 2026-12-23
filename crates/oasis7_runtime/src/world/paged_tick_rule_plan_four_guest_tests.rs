@@ -547,7 +547,8 @@ fn two_group_four_guest_pipeline_chains_candidate_state_and_rolls_back_completel
                     Err(RulePlanPrologueFailure::RuleAdapter(ref e))
                         if e.kind == PaidRuleFailureKind::Logical(PortError::Limit)
                 ),
-                "expected logical call limit failure, got: {res:?}"
+                "expected logical call limit failure, got err: {:?}",
+                res.as_ref().err()
             );
         }
         assert_eq!(memory.used(), baseline);
