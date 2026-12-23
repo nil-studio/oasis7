@@ -238,10 +238,48 @@ pub fn package_test_event(event: &'static str) {
     }
 }
 
+#[cfg(unix)]
+fn package_hash_observation(
+    writer: &mut impl Write,
+    event: &str,
+    caller: &'static std::panic::Location<'static>,
+    elapsed_us: u128,
+    held_len: Option<u64>,
+    read_position: Option<u64>,
+    hash_us: Option<u128>,
+) -> std::io::Result<()> {
+    // Source filename only: never log a runtime/artifact path, bytes or digest.
+    let source = caller
+        .file()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("unknown");
+    writeln!(
+        writer,
+        "package_test {event} elapsed_us={elapsed_us} source={source}:{} held_len={held_len:?} read_position={read_position:?} hash_us={hash_us:?}",
+        caller.line()
+    )
+}
+
+#[track_caller]
 pub fn sha256(path: &Path) -> Result<String, String> {
     let mut file = open_checked_regular(path)?;
     #[cfg(unix)]
-    package_test_event("sha256_begin");
+    let caller = std::panic::Location::caller();
+    #[cfg(unix)]
+    let trace = PACKAGE_TEST_CLOCK.get().map(|clock| {
+        let held_len = file.metadata().ok().map(|metadata| metadata.len());
+        let _ = package_hash_observation(
+            &mut std::io::stderr().lock(),
+            "sha256_begin",
+            caller,
+            clock.elapsed().as_micros(),
+            held_len,
+            None,
+            None,
+        );
+        (clock, caller, held_len, std::time::Instant::now())
+    });
     let mut hash = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     loop {
@@ -253,7 +291,20 @@ pub fn sha256(path: &Path) -> Result<String, String> {
     }
     let digest = hex::encode(hash.finalize());
     #[cfg(unix)]
-    package_test_event("sha256_end");
+    if let Some((clock, caller, held_len, started)) = trace {
+        use std::io::Seek;
+        let hash_us = started.elapsed().as_micros();
+        let read_position = file.stream_position().ok();
+        let _ = package_hash_observation(
+            &mut std::io::stderr().lock(),
+            "sha256_end",
+            caller,
+            clock.elapsed().as_micros(),
+            held_len,
+            read_position,
+            Some(hash_us),
+        );
+    }
     Ok(digest)
 }
 pub fn digest<T: Serialize>(value: &T) -> Result<String, String> {
@@ -278,6 +329,42 @@ mod regular_open_tests {
     use std::ffi::CString;
     use std::os::unix::{ffi::OsStrExt, fs::symlink};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn package_hash_observation_distinguishes_pending_and_completed_reads() {
+        let caller = std::panic::Location::caller();
+        let mut output = Vec::new();
+        package_hash_observation(
+            &mut output,
+            "sha256_begin",
+            caller,
+            10,
+            Some(100_000),
+            None,
+            None,
+        )
+        .unwrap();
+        package_hash_observation(
+            &mut output,
+            "sha256_end",
+            caller,
+            30,
+            Some(100_000),
+            Some(100_000),
+            Some(20),
+        )
+        .unwrap();
+        let output = String::from_utf8(output).unwrap();
+        let mut lines = output.lines();
+        let begin = lines.next().unwrap();
+        assert!(begin.starts_with("package_test sha256_begin elapsed_us=10 source=local_io.rs:"));
+        assert!(begin.ends_with("held_len=Some(100000) read_position=None hash_us=None"));
+        let end = lines.next().unwrap();
+        assert!(end.starts_with("package_test sha256_end elapsed_us=30 source=local_io.rs:"));
+        assert!(end.ends_with("held_len=Some(100000) read_position=Some(100000) hash_us=Some(20)"));
+        assert!(lines.next().is_none());
+        assert!(!output.contains('/'));
+    }
 
     #[test]
     fn rejects_symlink_and_fifo_swaps_after_path_preflight() {
