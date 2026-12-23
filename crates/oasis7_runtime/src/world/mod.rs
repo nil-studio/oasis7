@@ -186,7 +186,7 @@ mod module_store_load_transaction_regressions;
 mod module_visual_publication_transaction_regressions;
 #[cfg(all(test, feature = "test_tier_full"))]
 mod power_publication_transaction_regressions;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "prepared_base_head_transaction_regressions.rs"]
 mod prepared_base_head_transaction_regressions;
 mod war_declaration_admission;
@@ -1101,16 +1101,16 @@ mod participant_policy;
 
 mod game_starter;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod game_starter_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod participant_devlocal_tests;
 
 mod participant_devlocal;
 pub use participant_devlocal::DevLocalParticipantAuthority;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod persistence_fixture_identity_tests;
 
 pub mod incremental_action_original;
@@ -1165,7 +1165,7 @@ pub mod incremental_module_read;
 #[cfg(not(target_arch = "wasm32"))]
 mod incremental_scheduler_controls;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod incremental_module_instance_tests;
 
 pub(crate) mod paged_actions;

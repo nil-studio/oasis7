@@ -5,6 +5,8 @@
 //! No candidate can grant authority or select an execution path.
 use super::{World, effect_event_stage::StageError, governance::FinalityAdmission};
 use crate::{GovernanceEvent, GovernanceFinalityCertificate, ProposalStatus};
+#[cfg(test)]
+use oasis7_wasm_abi::ModuleRegistry;
 use oasis7_wasm_abi::{
     ModuleArtifactIdentity,
     rule_plan::{
@@ -12,8 +14,8 @@ use oasis7_wasm_abi::{
         resolve_execution_version_spec_v1, rule_plan_encoding_matches_v1, rule_plan_hash_v1,
     },
 };
-#[cfg(test)]
-use oasis7_wasm_abi::{ModuleRegistry, encode_canonical_cbor, rule_plan::encode_rule_plan_v1};
+#[cfg(all(test, feature = "test_tier_full"))]
+use oasis7_wasm_abi::{encode_canonical_cbor, rule_plan::encode_rule_plan_v1};
 use oasis7_world_state::{
     control_page_cbor::ControlPageContext,
     util::{JsonHashWorkErrorV1, hash_json_with_work_v1},
@@ -32,7 +34,7 @@ pub(in crate::world) use governance::ensure_no_governed_plan_carrier;
 mod material;
 #[path = "activation_plan_decode.rs"]
 mod plan_decode;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "activation_evidence_tests.rs"]
 mod tests;
 

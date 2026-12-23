@@ -645,6 +645,7 @@ impl TrustedCommandStage<'_> {
 
 impl IndexedCommandParts {
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(in crate::world) fn reserved_owned_bytes(&self) -> usize {
         self.fee.bytes()
             + self.event_fee.as_ref().map_or(0, MemoryReservation::bytes)

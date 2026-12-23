@@ -1146,7 +1146,7 @@ mod depreciation_power;
 #[path = "paged_tick_native_build_fifo.rs"]
 pub(super) mod native_build_fifo;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_factory_depreciation_tests.rs"]
 mod tests;
 

@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const BOTTLENECK_TAG_KINDS: &[&str] = &["iron_ingot", "copper_wire", "control_chip", "motor_mk1"];
 impl World {
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) fn action_to_event_economy(
         &self,
         action_id: ActionId,

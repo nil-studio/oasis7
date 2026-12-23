@@ -334,6 +334,6 @@ fields! {
     rollback_nonce_outcomes => map, Map, FieldDestination::State(Namespace::Authorization);
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "incremental_projection_tests.rs"]
 mod tests;

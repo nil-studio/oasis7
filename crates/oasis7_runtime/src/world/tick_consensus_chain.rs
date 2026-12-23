@@ -1,7 +1,7 @@
 //! The original chain predicate, with separate Hot and admitted operations.
 use super::*;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "tick_consensus_chain_tests.rs"]
 mod tests;
 

@@ -323,10 +323,10 @@ impl<R> ReadyPagedCommandInstall<'_, R> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_command_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "effect_event_owned_carrier_tests.rs"]
 mod owned_carrier_tests;

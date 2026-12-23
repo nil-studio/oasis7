@@ -1107,6 +1107,6 @@ impl World {
 #[path = "governance_finality_certificate_rotation_tests.rs"]
 mod certificate_rotation_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "governance_paid_finality_tests.rs"]
 mod paid_finality_tests;

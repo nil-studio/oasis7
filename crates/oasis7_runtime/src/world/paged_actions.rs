@@ -5,7 +5,7 @@ mod replay;
 pub use replay::{PagedReplayLimits, PreparedPagedReplay, ReadyPagedReplay};
 #[path = "paged_command.rs"]
 pub(in crate::world) mod commands;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 pub(in crate::world) use commands::authorization::mixed::PagedMixedLegacyRequest;
 pub use commands::authorization::mixed::{
     PagedMixedLimits, PagedMixedOutcome, PagedMixedRequest, PreparedPagedMixed, ReadyPagedMixed,
@@ -596,10 +596,10 @@ pub(in crate::world) mod tests;
 
 #[path = "paged_effects.rs"]
 mod effects;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paid_rule_preparation_tests.rs"]
 mod rule_preparation_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paid_rule_worker_tests.rs"]
 mod rule_worker_tests;
 pub use effects::{
@@ -607,15 +607,15 @@ pub use effects::{
     ReadyPagedEffectInstall,
 };
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "command_control_tests.rs"]
 mod command_control_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_safe_alternative_tests.rs"]
 mod safe_alternative_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_command_raw_tests.rs"]
 mod raw_command_tests;
 
@@ -638,7 +638,7 @@ pub(in crate::world) mod raw_command_worker_tests;
 #[path = "paid_rule_call_budget.rs"]
 pub(in crate::world) mod rule_call_budget;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_mixed_frame_tests.rs"]
 mod mixed_frame_tests;
 

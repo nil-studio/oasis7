@@ -438,7 +438,7 @@ impl<R> ReadyPagedEffectInstall<'_, R> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_effects_tests.rs"]
 mod tests;
 

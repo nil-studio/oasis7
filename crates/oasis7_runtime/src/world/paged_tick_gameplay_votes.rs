@@ -731,6 +731,6 @@ impl<'a> TallyChoice<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_gameplay_votes_tests.rs"]
 mod tests;

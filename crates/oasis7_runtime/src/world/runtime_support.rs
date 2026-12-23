@@ -46,9 +46,11 @@ impl BusinessIndexNodeReader for SharedFormalHistoryReader {
 #[derive(Debug, Clone)]
 pub(crate) struct PreparedSubscriptionCacheEntry {
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) subscriptions: Vec<ModuleSubscription>,
     pub(super) _subscription_fingerprint: String,
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) prepared: Arc<[PreparedSubscription]>,
 }
 

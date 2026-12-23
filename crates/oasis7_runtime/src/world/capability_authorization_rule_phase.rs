@@ -855,6 +855,6 @@ fn deny_merge_error<C: FnMut() -> bool>(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "capability_authorization_rule_phase_tests.rs"]
 mod tests;

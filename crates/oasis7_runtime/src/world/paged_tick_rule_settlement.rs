@@ -727,6 +727,6 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_rule_settlement_tests.rs"]
 mod tests;

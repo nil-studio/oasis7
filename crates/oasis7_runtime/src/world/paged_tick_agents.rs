@@ -48,7 +48,7 @@ pub(super) struct AgentRows<'a> {
     body_state_structure: LatestMapFee,
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "paged_tick_agents_tests.rs"]
 mod tests;
 
@@ -1072,7 +1072,7 @@ impl PreparedActivityBatch {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod activity_batch_tests {
     use super::super::build_factory::tests::with_frame;
     use crate::{AgentCell, World, agent_state::AgentState};

@@ -273,6 +273,7 @@ impl<'a> CommandControl<'a> {
         matches!(self, Self::Indexed(_))
     }
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     pub(super) fn hot_effects(&self) -> &VecDeque<EffectIntent> {
         match self {
             Self::Hot(c) => c.effects(),

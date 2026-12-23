@@ -1122,6 +1122,6 @@ impl World {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "action_preview_tests.rs"]
 mod action_preview_tests;
