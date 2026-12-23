@@ -193,6 +193,7 @@ export function createPixelWorldHostAdapter({ onSelectEntity, onHoverEntity, onF
     zoomIn() { bridge?.zoomIn?.(); },
     zoomOut() { bridge?.zoomOut?.(); },
     resetCamera() { bridge?.resetCamera?.(); },
+    panToRatio(rx, ry) { bridge?.panToRatio?.(rx, ry); },
     simulateSelect(selection) {
       if (!selection?.kind || !selection?.id) {
         return;

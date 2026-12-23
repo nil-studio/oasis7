@@ -131,14 +131,27 @@ export function PixelWorldRadarSvg(props) {
   const hotspots = () => rs().visual_hotspots || rs().visualHotspots || [];
   const selection = () => props.selection?.() || rs().selection;
   const viewportBox = () => computeRadarCameraViewport(props.cameraState?.());
+  const handleBackdropClick = (event) => {
+    if (typeof props.onPanToRatio !== "function") return;
+    const svg = event.currentTarget;
+    const rect = svg.getBoundingClientRect?.();
+    const width = rect?.width > 0 ? rect.width : 200;
+    const height = rect?.height > 0 ? rect.height : 106;
+    const svgX = ((event.clientX - (rect?.left || 0)) / width) * 200;
+    const svgY = ((event.clientY - (rect?.top || 0)) / height) * 106;
+    const rx = clamp((svgX - 12) / (200 - 24), 0, 1);
+    const ry = clamp((svgY - 12) / (106 - 24), 0, 1);
+    props.onPanToRatio(rx, ry);
+  };
 
   return (
     <svg
-      class="pixel-world-radar-svg"
+      class={`pixel-world-radar-svg${props.onPanToRatio ? " pixel-world-radar-svg--interactive" : ""}`}
       data-testid={props.testId || "focus-minimap-radar"}
       viewBox="0 0 200 106"
       role="img"
-      aria-label={tr(props.locale(), "世界战术雷达缩略图", "World tactical radar overview")}
+      aria-label={tr(props.locale(), "世界战术雷达缩略图（点击任意扇区可快速平移视角）", "World tactical radar overview (click any sector to pan view)")}
+      onClick={handleBackdropClick}
     >
       <rect x="1" y="1" width="198" height="104" rx="6" fill="rgba(7, 15, 20, 0.88)" stroke="rgba(110, 231, 183, 0.24)" stroke-width="1" />
       <line x1="100" y1="6" x2="100" y2="100" stroke="rgba(99, 179, 255, 0.12)" stroke-dasharray="2 3" />
@@ -156,8 +169,14 @@ export function PixelWorldRadarSvg(props) {
         {(link) => {
           const from = radarCoord(link.from, bounds());
           const to = radarCoord(link.to, bounds());
+          const status = String(link.status || "").toLowerCase();
+          const stroke = status === "blocked"
+            ? "rgba(248, 113, 113, 0.85)"
+            : status === "degraded"
+              ? "rgba(251, 146, 60, 0.85)"
+              : "rgba(110, 231, 183, 0.72)";
           return from && to ? (
-            <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="rgba(110, 231, 183, 0.72)" stroke-width="1.5" stroke-dasharray="3 2" />
+            <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={stroke} stroke-width="1.5" stroke-dasharray="3 2" />
           ) : null;
         }}
       </For>
@@ -289,6 +308,7 @@ export function PixelWorldTacticalRadar(props) {
             renderState={props.renderState}
             selection={props.selection}
             cameraState={props.cameraState}
+            onPanToRatio={props.onPanToRatio}
             onSelect={props.onSelect}
             testId="tactical-radar-svg"
           />
