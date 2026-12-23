@@ -7,9 +7,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use oasis7_agent_api::MaterialStack;
 use oasis7_agent_api::spatial_beacon::FragmentMaterialKind;
 use oasis7_agent_api::world_action::is_industrial_byproduct_kind;
-use oasis7_agent_api::MaterialStack;
 use serde::{Deserialize, Serialize};
 
 use crate::error::WorldError;
