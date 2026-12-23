@@ -385,14 +385,14 @@ resolve_viewer_static_dir_for_web_closure() {
   local repo_root=$1
   local requested_dir=$2
   local out_dir=$3
-  local dist_mode="${4:-compat}"
-  if [[ $# -gt 4 || ( "$dist_mode" != compat && "$dist_mode" != --canonical-only ) ]]; then
-    echo "error: Viewer dist mode must be compat or --canonical-only" >&2
+  local dist_mode="${4:---canonical-only}"
+  if [[ $# -gt 4 || "$dist_mode" != --canonical-only ]]; then
+    echo "error: Viewer dist mode only supports canonical-only (--canonical-only)" >&2
     return 2
   fi
 
   if [[ "$requested_dir" != "web" ]]; then
-    if [[ "$dist_mode" == --canonical-only ]]; then
+    if [[ $# -eq 4 ]]; then
       echo "error: --canonical-only requires the web dist" >&2
       return 2
     fi

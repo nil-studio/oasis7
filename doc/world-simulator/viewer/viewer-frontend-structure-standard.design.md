@@ -116,11 +116,11 @@ software_safe_src/
 ## Generated Artifact 策略
 - 手写 source truth 只在 `software_safe_src/**`、canonical HTML shell、build/finalize scripts 和 docs 中维护。
 - `viewer.js` 由 Vite/finalize 生成后作为 canonical checked-in bundle。
-- `dist/software_safe.js` 是 compat alias，不承载独立实现；compat claim evidence page 由 canonical claim fixture 生成。
+- 历史 `dist/software_safe.{html,js}` 与 `dist/software_safe_first_agent_claim_evidence.html` 兼容别名已退役，finalize 与 `frontend-structure-audit.mjs` 确保旧别名不再产出。
 - `dist/pixel-world-bridge/**` 由 finalize flow 生成或同步，不作为普通 JS module 手改。
 
 <a id="dist-copy-contract"></a>
-- Delivery copy helpers consume generated dist aliases; checkout-root compatibility copies are not inputs.
+- Delivery copy helpers consume canonical HTML/bundle inputs only and scrub any stale retired `software_safe*` aliases.
 
 <a id="split-trigger-contract"></a>
 ## 拆分触发与现有审计
@@ -158,8 +158,8 @@ software_safe_src/
 | [配对 PRD][r6] | [组件策略](#组件策略) | 核对组件 props、markup 与 domain derivation 分离 | [S6 验证选择][r12]（同表首 `V-S6`） |
 | [配对 PRD][r4] | [State/Service 策略][r7] | 核对 owning service、globals/keys 集中与 factory 注入边界 | [S6 验证选择][r12]（同表首 `V-S6`） |
 | [配对 PRD][r6] | [Test 策略](#test-策略) | 比较抽取前后行为断言与 DOM anchor 消费者同步 | [S6 验证选择][r12]（同表首 `V-S6`） |
-| [配对 PRD][r8] | [Generated Artifact][r9] | 核对 HTML/JS alias、claim 字段及 root alias 不存在 | [alias fixture](../../../crates/oasis7_viewer/scripts/viewer-compat-aliases.test.mjs) |
-| [Build Truth 复制合同][r10] | [Dist Copy][r11] | 核对复制产物保留 canonical/compat/CSS 与 manifest/archive | [copy fixture](../../../scripts/tests/copy-viewer-web-dist.test.sh) |
+| [配对 PRD][r8] | [Generated Artifact][r9] | 核对 canonical 保留、旧 `software_safe*` 别名清理及 root alias 不存在 | [alias fixture](../../../crates/oasis7_viewer/scripts/viewer-compat-aliases.test.mjs) |
+| [Build Truth 复制合同][r10] | [Dist Copy][r11] | 核对复制产物保留 canonical/CSS 与 manifest/archive 并拒绝旧 `software_safe*` 别名 | [copy fixture](../../../scripts/tests/copy-viewer-web-dist.test.sh) |
 
 [r1]: viewer-frontend-structure-standard.prd.md#结构分层
 [r2]: viewer-frontend-structure-standard.prd.md#拆分触发条件

@@ -314,16 +314,12 @@ printf '%s\n' "$@" > "$COPY_ARGS_LOG"
                                 self.assertEqual(response.status, 200)
                         for name in ("software_safe.html", "software_safe.js",
                                      "software_safe_first_agent_claim_evidence.html"):
-                            if canonical:
-                                with self.assertRaises(urllib.error.HTTPError) as error:
-                                    urllib.request.urlopen(origin + "/" + name, timeout=2)
-                                self.assertEqual(error.exception.code, 404)
-                            else:
-                                with urllib.request.urlopen(origin + "/" + name, timeout=2) as response:
-                                    self.assertEqual(response.status, 200)
-                        self.assertEqual(build_args.read_text().splitlines(), opts)
+                            with self.assertRaises(urllib.error.HTTPError) as error:
+                                urllib.request.urlopen(origin + "/" + name, timeout=2)
+                            self.assertEqual(error.exception.code, 404)
+                        self.assertEqual(build_args.read_text().splitlines(), ["--canonical-only"])
                         self.assertEqual(copy_args.read_text().splitlines(),
-                                         ["--dist-dir", str(viewer_dist), *opts])
+                                         ["--dist-dir", str(viewer_dist), "--canonical-only"])
                     finally:
                         server.terminate()
                         try:

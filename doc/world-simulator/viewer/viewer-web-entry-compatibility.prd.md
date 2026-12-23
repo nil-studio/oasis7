@@ -6,15 +6,14 @@
 审计轮次: 3
 
 ## 目标
-- 将 `viewer` 固定为当前仓库唯一正式 Web Viewer / UI 入口，并把 `software_safe` 降为兼容 alias。
+- 将 `viewer` 固定为当前仓库唯一正式 Web Viewer / UI 入口，并完成 `software_safe` 静态兼容别名下线退役。
 - 清除退役第二 Viewer 工具链残留的双入口、兼容跳转和旧 QA 口径。
 - 保证 launcher、手册、回归脚本与站点镜像围绕同一入口事实收口。
 
 ## 范围
 - 范围内:
-  - 发布产物 `viewer.html`（canonical）/ `software_safe.html`（compat）
-  - 发布产物 `viewer.js`（canonical）/ `software_safe.js`（compat）
-  - 源码入口 `viewer.html` / `software_safe_src/**`，以及由 canonical HTML / claim fixture 生成到 dist 的 compat HTML、bundle alias 与 evidence page
+  - 发布产物 `viewer.html` / `index.html`、`viewer.js` 与 `viewer_first_agent_claim_evidence.html`（canonical；旧 `software_safe.*` 与 compat evidence 别名已退役不再产出）
+  - 源码入口 `viewer.html` / `software_safe_src/**` 与 canonical claim fixture
   - `scripts/run-viewer-web.sh`
   - `scripts/viewer-primary-web-entry-regression.sh`
   - `scripts/viewer-software-safe-step-regression*.sh`
@@ -28,8 +27,8 @@
 ## 接口 / 数据
 - 入口 URL: `http://<host>:<port>/?ws=ws://<web-bind>`
 - Launcher 输出: 必须显式注入 `render_mode=viewer`
-- 静态入口: 源码中的 `viewer.html` 为 canonical；build 在 dist 中生成内容相同的 `viewer.html` 与 compat `software_safe.html`，两者均指向 canonical bundle `viewer.js`
-- 构建契约: release 与显式测试产物均保持 `viewer.js` canonical / `software_safe.js` compat alias；release 不安装 `__AW_TEST__`，同一套测试状态与动作接口仅属于显式测试产物及其 opt-in，详见 [构建类型边界](#entry-build-profile-boundary)。
+- 静态入口: 源码中的 `viewer.html` 为唯一 canonical 页面；build 与 copy 在 dist 中仅产出 `index.html` / `viewer.html` 与 canonical bundle `viewer.js`（不再产出 `software_safe.*`）
+- 构建契约: release 与显式测试产物均仅产出 canonical `viewer.{html,js}` 并主动擦除旧 `software_safe*` 别名；release 不安装 `__AW_TEST__`，同一套测试状态与动作接口仅属于显式测试产物及其 opt-in，详见 [构建类型边界](#entry-build-profile-boundary)。
 - 验证数据:
   - Web 入口 freshness 检查结果
   - `viewer-primary-web-entry-regression.sh` evidence
@@ -47,19 +46,17 @@
 
 ## 1. Executive Summary
 - Problem Statement: 仓库删除退役第二 Viewer 代码、静态入口与相关 QA 工具后，Web Viewer 只剩一条正式 UI 入口，但 canonical 名称长期停留在 `software_safe`，与当前产品定位不匹配。本专题需要把旧命名和兼容切换口径收口到单一事实。
-- Proposed Solution: 将 `viewer` 固定为唯一正式 Web Viewer / UI 入口；Web 启动、launcher URL、manual 与 evidence 保持 canonical 入口及 `software_safe` 兼容 alias。正式 release 通过 UI 驱动，依赖 `__AW_TEST__` 的回归明确选择显式测试产物和 opt-in。
+- Proposed Solution: 将 `viewer` 固定为唯一正式 Web Viewer / UI 入口并完成 `software_safe.*` 静态兼容别名下线；正式 release 通过 UI 驱动，依赖 `__AW_TEST__` 的回归明确选择显式测试产物和 opt-in。
 - Success Criteria:
-  - SC-1: 默认 Web 入口始终落到 `viewer` canonical 入口；旧 `software_safe` 链接继续兼容。
+  - SC-1: 默认 Web 入口始终落到 `viewer` canonical 入口；旧 `software_safe.*` 静态别名在新构建中不再发布（返回 404/410）。
   - SC-2: `viewer` 继续承接连接、观察、目标选择、prompt/chat/rollback、canonical gameplay summary 与 blocked/handoff surface。
   - SC-3: 活跃文档、脚本和 evidence 不再要求 `render_mode=standard` 或任何第二 Viewer 入口。
-  - SC-4: canonical/compat 两入口在 release/test 两类构建中保持相同兼容边界，测试参数不能把 release 变成测试产物。
+  - SC-4: canonical 入口在 release/test 两类构建中保持严格编译期隔离，测试参数不能把 release 变成测试产物。
 
 ## 2. User Experience & Functionality
 - In Scope:
   - `viewer.html`
-  - dist-generated `software_safe.html`（compat）
-  - dist-generated `software_safe.js`（compat）
-  - dist-generated `software_safe_first_agent_claim_evidence.html`（compat evidence route）
+  - retired alias scrubbing (`software_safe.html`, `software_safe.js`, `software_safe_first_agent_claim_evidence.html` + `.gz`/`.br` absent from dist)
   - `software_safe_src/**`
   - `scripts/run-viewer-web.sh`
   - `scripts/viewer-primary-web-entry-regression.sh`
@@ -79,7 +76,7 @@
 - 默认 URL:
   - `http://<host>:<port>/?ws=ws://<web-bind>`
 - `oasis7_game_launcher` 生成的游戏页 URL 必须显式注入 `render_mode=viewer`
-- `viewer.html` 是源码的唯一 canonical 静态入口页面；build 将其复制到 dist 的 `viewer.html` 并生成兼容别名 `software_safe.html`、`software_safe.js`，同时由 canonical claim fixture 生成兼容 evidence route；源码 checkout 不保留这些 root copies
+- `viewer.html` 是源码的唯一 canonical 静态入口页面；build 与 copy 将其输出至 dist `index.html` / `viewer.html` 及 canonical claim fixture `viewer_first_agent_claim_evidence.html`，并主动清理任何陈旧 `software_safe*` 别名（含 `.gz`/`.br`）
 
 ### 4.2 Capability Envelope
 - 必须保留：
@@ -97,27 +94,27 @@
 
 ### 4.3 Freshness
 - source-tree Web 入口必须继续阻断 stale dist
-- `run-viewer-web.sh` 继续在启动前重建 `viewer` canonical dist，并从源码 `viewer.html` 产出兼容 `software_safe.html`；源码 checkout 不保存该 alias 副本
+- `run-viewer-web.sh` 在启动前构建并复制 canonical `viewer` dist，不再产出任何 `software_safe*` 兼容副本
 
 <a id="entry-build-profile-boundary"></a>
 ### 4.4 构建类型与测试 API 边界
 
-| Viewer 构建 | canonical / compat 入口 | `__AW_TEST__` | 使用与证明范围 |
+| Viewer 构建 | canonical 入口与旧别名状态 | `__AW_TEST__` | 使用与证明范围 |
 | --- | --- | --- | --- |
-| release | 保留 `viewer.html/viewer.js` 与 `software_safe.html/software_safe.js` alias | 不安装；即使 URL 带 `test_api=1` 也不安装。 | 默认正式 UI 与产品交付物；driver 使用受支持的玩家界面。 |
-| 显式 `build:viewer:visual-test` | `.viewer-test-dist/` 内保留相同 canonical/compat 路由合同。 | 只有编译期启用测试能力且运行时明确 opt-in 才安装；未 opt-in 时不安装。 | 受限隔离自动化；记录构建与执行模式，其测试 API 结果不代签 release 体验或自主试玩。 |
+| release | 仅交付 `index.html` / `viewer.html` / `viewer.js`；旧 `software_safe*` 别名已退役缺席 | 不安装；即使 URL 带 `test_api=1` 也不安装。 | 默认正式 UI 与产品交付物；driver 使用受支持的玩家界面。 |
+| 显式 `build:viewer:visual-test` | `.viewer-test-dist/` 内仅交付相同 canonical 路由合同并清理旧 `software_safe*` 别名。 | 只有编译期启用测试能力且运行时明确 opt-in 才安装；未 opt-in 时不安装。 | 受限隔离自动化；记录构建与执行模式，其测试 API 结果不代签 release 体验或自主试玩。 |
 
 标准运行时写法为 `test_api=1`；现有解析还接受去空白、转小写后的 `true/yes/on`，这些值都不改变编译期开关。alias 名称、`render_mode=software_safe` 或 freshness rebuild 同样不能选择或升级构建类型。dist copy 与 stale-dist fallback 必须维持已选构建，保留各自兼容文件，不用另一构建的 API 可用性掩盖缺失能力。
 
 此处承接 [L4 入口兼容要求](../../testing/prd.md#l4-entry-compatibility)；L4 默认 release/UI 与 Hosted session 编排由 testing PRD/design 负责。基线 `27db6f894bd106e9a4fee9ee3062cd8fd86e1056` 已有编译期 API 隔离，但同一会话真实 Hosted 登录、L4B runner 构建/驱动、L4-C05 四格构建、兼容路径与测试 API 隔离仍属未结项验收范围；历史单 [#4438](https://github.com/nil-studio/oasis7/issues/4438) 已按 `not_planned` 停止跟踪（[#4641](https://github.com/nil-studio/oasis7/issues/4641) 仅承接文档，未宣告实现或测试完成），不再作为现行修复或实测入口。
 
 ## 5. Acceptance Criteria
-- AC-1: `run-viewer-web.sh` 构建并服务 `viewer` canonical dist，同时保留 `software_safe` 兼容副本。
+- AC-1: `run-viewer-web.sh` 构建并仅服务 `viewer` canonical dist，旧 `software_safe*` 路由返回 404。
 - AC-2: `viewer-primary-web-entry-regression.sh` 只验证默认入口与 `viewer` 契约；正式回归仅接受实际 `renderMode=viewer`，不接受其他运行态模式代签。兼容静态产物的验证归独立构建/复制合同，不作为正式主入口回归通过条件。
 - AC-3: 运行态 `renderMode`、launcher URL、手册和发布产物都不再把 `software_safe` 当作 canonical UI 名称。
 - AC-4: Viewer 手册与站点镜像不再引用已删除的退役视觉专项脚本。
-- AC-5: 对同候选的 canonical/compat × release/test 四格分别检查：release 始终不安装测试 API；显式测试产物在 opt-in 开启时暴露同一接口集合与调用合同，关闭时不安装。
-- AC-6: 构建、交付复制和 stale-dist rebuild 保持所选类型与全部兼容路径；不覆盖另一类产物或静默切换 profile 来使回归通过。
+- AC-5: 对同候选的 canonical × release/test 两格构建分别检查：release 始终不安装测试 API；显式测试产物在 opt-in 开启时暴露同一接口集合与调用合同，关闭时不安装；旧 `software_safe*` 别名在两类产物中均缺席。
+- AC-6: 构建、交付复制和 stale-dist rebuild 保持所选类型并主动擦除/拒绝陈旧 `software_safe*` 别名（含 `.gz`/`.br`）；不覆盖另一类产物或静默切换 profile。
 - AC-7: 本 PRD、配套 design 与测试手册的构建/driver/opt-in 口径一致；验收记录区分已核查的文档、实际产物与真实浏览器运行，缺失实现不得写成通过。
 
 ## 6. Validation & Decision Record
@@ -135,7 +132,7 @@
 <a id="entry-alias-retirement-gate"></a>
 ## 7. 兼容静态入口退役门禁（跟踪见 #7611）
 
-此节定义 **兼容静态入口退役切流条件**，而非已完成公开切流的现状公告；具体执行批次与已交付的显式准备进度以 [#7611](https://github.com/nil-studio/oasis7/issues/7611) 为准（已交付的局部显式准备不代表默认或公开切流已完成）。在完整切流合入且验证前，当前版本仍按 AC-1/5/6 保留 `software_safe.html`、`software_safe.js` 与历史 first-agent compat evidence 路由，不允许删除生成文件、取消 dist 必需项或修改站点对外合同。真正退役完成时，应同步替换本 PRD 的 AC-1/5/6 与 §4.4 四格矩阵，不能让“必须保留”与“已移除”两个规范同时生效。
+此节记录 **兼容静态入口退役切流合同与验收门禁**（历史准备见 [#7611](https://github.com/nil-studio/oasis7/issues/7611)，默认切流由 [#10569](https://github.com/nil-studio/oasis7/issues/10569) 执行并已同步更新本 PRD 的 AC-1/5/6 与 §4.4 构建矩阵）：`software_safe.html`、`software_safe.js` 与 `software_safe_first_agent_claim_evidence.html` 已从默认构建、dist 复制、新鲜度重建与平台打包产物中下线。
 
 - **最终产物范围**：release 与显式 visual-test 各自只交付 canonical `index.html` / `viewer.html` / `viewer.js`、canonical claim evidence 及实际 CSS、pixel-world bridge、browser-game-client/WASM、资源/manifest；旧 compat HTML/JS/claim route 不再生成或被复制，重用旧 dist 时也必须清理旧文件并使 manifest/freshness 对账拒绝陈旧副本。
 - **切流边界**：先让 `viewer-compat-aliases.mjs` / finalize 与真实 Viewer build 消费者一致，再迁移 `viewer-web-dist-contract.sh`、copy、delivery、launcher bundle、agent-browser stale fallback、平台发布/preview、站点镜像/手册及已登记的回归。源码 `software_safe_src/**` 是真实实现路径，不等于要在本次静态资产切流中重命名。
