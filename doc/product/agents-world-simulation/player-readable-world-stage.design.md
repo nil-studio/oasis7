@@ -6,7 +6,7 @@
 - 上位产品 PRD：[`prd.md`](prd.md)
 - 生命周期：`active`
 - Owner role：`producer_system_designer`
-- Last reviewed：2026-12-17
+- Last reviewed：2026-12-22
 - 专业域权威：[Viewer手册](../../world-simulator/viewer/viewer-manual.manual.md)、[页面模块设计](../../world-simulator/viewer/viewer-page-module-design-2026-06-18.design.md)、[视觉规范](../../world-simulator/viewer/viewer-visual-design-spec-2026-06-05.design.md)、[大世界系统设计](../../world-simulator/viewer/external-agent-world-view.design.md)。
 
 本设计描述可验收的目标体验，不把未来地图、多尺度、原生世界窗口或截图写成已交付。现有Shell的世界优先方向和Player/Director边界不变；具体DTO、布局参数、renderer、平台依赖和性能数值回到专业authority。
@@ -152,7 +152,7 @@ Escape/Focus/IME沿[页面交互合同](../../world-simulator/viewer/viewer-page
 
 ## 5. 响应式与可访问性
 
-CJK、长名、低高度、窄屏和放大文本保持主读、下一步、恢复。状态有文本/形状/位置，不只靠颜色或运动；减少动效仍可辨认选择/blocker/结果。
+CJK、长名、低高度、窄屏和放大文本保持主读、下一步、恢复。状态（含设施/站点已结算定格地貌印记，见专业承接 [`Viewer §8.6`](../../world-simulator/viewer/viewer-gameplay-release-experience-overhaul.design.md#viewer-lossy-command-echo-and-outcome-dispatch)）必须同时具备文本/形状/角标轮廓，不只靠颜色或运动；减少动效与图形降级文本态仍可辨认选择、blocker 与已结算地貌结果。
 
 键盘可进入/离开画布和详情，焦点可见并合理返回。刷新不抢焦点、不逐实体洪泛播报，不重复宣布原结果成功。图形缺失时文本入口仍支持获准观察和安全返回。
 

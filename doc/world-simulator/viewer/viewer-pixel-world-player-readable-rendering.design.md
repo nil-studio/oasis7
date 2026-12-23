@@ -86,7 +86,7 @@ Rust先解析授权世界集合/selection，独立解析gameplay目标、下一�
 | blocked/rejected | 原因和重新确认/修正。 | 改参数自动重投。 |
 | recovery_required/unknown | 查原operation、待恢复确认。 | 普通失败后换新键。 |
 
-delta_logical_time/event_seq只在既有合同允许的权威已发生阶段展示；缺失未知，不用动画或本地时间算。confidence说明来源确定性，不把猜测变完成。
+delta_logical_time/event_seq只在既有合同允许的权威已发生阶段展示；缺失未知，不用动画或本地时间算。confidence说明来源确定性，不把猜测变完成。当上游投影提供 [`OutcomeDispatchV1` 三元组结果电报与 `SettledLandmarkStamp` 定格地貌位标志](viewer-gameplay-release-experience-overhaul.design.md#viewer-lossy-command-echo-and-outcome-dispatch)时，回执区与舞台图元消费同一原操作/站点授权快照，并在 §7.1 无 GPU 文本降级面保留等价可读状态摘要。
 
 <a id="display-provenance"></a>
 ### 5.2 来源、完整性与权限恢复

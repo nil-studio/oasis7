@@ -472,7 +472,7 @@ Trace refs: O7-REQ-a82f1ee8-9d70-442c-9972-5f49f6665293; O7-REQ-24cbdd98-cf69-4f
    - `Action Receipt` 与 `StandingPolicyDilemmaSurface` 直接消费同源 `OutcomeDispatchV1` 与 `HarvestUnpackHeaderV1`：常规回访（无 `PriorOutcomeUnknown` 与失权阻断）先高亮呈现离线落袋净产出、反事实方针功劳徽标、深层地质开奖发现及 `AsyncReliefEchoV1` 信标救援致谢，再展开至多 `2` 张 `DilemmaCardV1`；若存在 `PriorOutcomeUnknown`，严格置顶唯一原请求核对 CTA。
    - 在 `Targets` 锁定栏与结果电报落款处展示 `AgentServiceRecordView` 客观战功勋章与当前受权 owner 呼号；在 `Next Move` 静默等待/委托激活态底部展示至多 `1` 条 `NextDispatchCliffhangerView`（`70%–95%` 待开奖里程碑预告）；同时将前台 `Player Leverage` 等卡片残留的裸内部动作标识符（如 `Queue build_factory_smelter_mk1`）统一收敛为本地化可读行动摘要。
 3. **零连续动画依赖的结果态定格地貌印记（`SettledLandmarkStamp`）**：
-   - 适配上行仅回传离散结果快照的信道特征，Canvas2D 与 Bevy 像素舞台不引入逐帧插值生产动画或高耗时粒子常驻循环，而是在 `RenderInputV1` 既有设施/站点标记上复用紧凑位标志投影已结算定格状态印记（冶炼/发电已激活暖色炉口态、已结算 `BackfillSlagSubgrade` 金属路基贴图态、`durability_ppm < 200_000` 临界磨损警示徽标、已揭晓富矿站点印记）。该位标志严格封顶在既有 `<= 256 KiB`、`<= 500` 标记、`<= 100` 标签与相同显示 revision 零重算预算之内。
+   - 适配上行仅回传离散结果快照的信道特征，Canvas2D 与 Bevy 像素舞台不引入逐帧插值生产动画或高耗时粒子常驻循环，而是在 `RenderInputV1` 既有设施/站点标记上复用紧凑位标志投影已结算定格状态印记（冶炼/发电已激活暖色炉口态、已结算 `BackfillSlagSubgrade` 金属路基贴图态、`durability_ppm < 200_000` 临界磨损警示徽标、已揭晓富矿站点印记）。每种定格印记必须同时具备**可区分几何轮廓/角标符号与选中详情可读文本状态**（绝不仅靠红橙/灰绿颜色或闪烁区分，在 `prefers-reduced-motion` 与 `Renderer Unavailable` 文本降级模式下保持等价语义可读），按当前 `caller_audience` 过滤站点可见性，并在本节 `500/100` 快照 profile 与 [`WorldView` `1000/200` 独立显示 profile](external-agent-world-view.design.md#view-adapter) 保持位标志语义同源，严格封顶在各自字节/标记上限与相同显示 revision 零重算预算之内。
 
 ### 11.1 验证映射表
 

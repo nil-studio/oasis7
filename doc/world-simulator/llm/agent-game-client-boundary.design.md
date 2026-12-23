@@ -132,9 +132,9 @@ World::step 不等待 HTTP 或模型。已提交的生产、转运和确定性 W
 
 | 客户端职责 | 输入/约束 | 输出、错误与唯一主责 |
 | --- | --- | --- |
-| 发现/授权观察 | 世界/Agent/主体/实际版本与 scope | 免写锁受权任务目标正文、实际授权目录（统一涵盖 `world_quote` 首期内置与首产物后 `mining_power_progression` 采矿/发电目录，并显式标注各工厂/配方是否支持内置报价及解锁前置）、站点 `SiteFragmentEnvironment` 区块/派生 3D 坐标与矿脉信息、个人 `energy_loop` 自循环投影、截断/新鲜度；区分工具支持、世界规则与当前对象授权，目录不代替最终 admission |
+| 发现/授权观察 | 世界/Agent/主体/实际版本与 scope | 免写锁受权任务目标正文、实际授权目录（统一涵盖 `world_quote` 首期内置与首产物后 `mining_power_progression` 采矿/发电目录，并显式标注各工厂/配方是否支持内置报价及解锁前置）、站点 `SiteFragmentEnvironment` 区块/派生 3D 坐标与矿脉信息（对未揭晓深层地质槽位严格复用 [M4 §6.12](../m4/industrial-resource-flow-contract.design.md#m4-deterministic-subsurface-discovery-and-beacon-echo) 防剧透掩码，仅暴露 `unrevealed_subsurface_layer: bool` 而物理剥离隐藏奖励种类/数量/阈值；跨主体观察同样剥离非本人 `custom_callsign` 与信标 taker 私有账本）、个人 `energy_loop` 自循环投影、截断/新鲜度；区分工具支持、世界规则与当前对象授权，目录不代替最终 admission |
 | 延迟写 Context 与生命周期 | 当前 owner/executor fence、稳定原 operation、预期观察基线 | 同切点、最多 16-tick 有效期、已验证服务关联；观察基线发生影响意图漂移时返回 `replan_required`；跨进程空过期及已终态 `Rejected` 旧 slot 由客户端按租期/fence 规则有界收口，存在未决写原件严格阻断 |
-| 查询与报价 | 当前 Context、业务选择、预期 base | 建厂报价与排产报价统一支持 `builtin_or_progression` 全目录，并对缺对象委托授权等前置未满足情形对称返回带签名结构化 `Denied`（`TaskFactoryQuoteResponseV1` / `TaskRecipeQuoteResponseV1`，`no_action_submitted: true`，不暴露他人私有对象存在性）；报价不预留、不扣费、不保证稍后通过 |
+| 查询与报价 | 当前 Context、业务选择、预期 base | 建厂报价与排产报价统一支持 `builtin_or_progression` 全目录，并对缺对象委托授权等前置未满足情形对称返回带签名结构化 `Denied`（`TaskFactoryQuoteResponseV1` / `TaskRecipeQuoteResponseV1`，`no_action_submitted: true`，不暴露他人私有对象存在性）；对含未揭晓深层矿袋的站点报价固定在掩码视图求值，防止外部 CLI/SDK 零成本试探刷矿；报价不预留、不扣费、不保证稍后通过 |
 | 提交行动/终结 | 稳定原请求及当前授权；同 Context/操作种类只保留原内容 | 受理/待决/权威终态的既有语义；`Rejected` 终态可在保持原 `WorldServiceErrorKind` 兼容前提下附带可选、固定粗粒度防 Oracle `rejection_code`（如缺委托、账本无权、缺料/缺电、路线不可用），同键异内容冲突，不生成替代操作 |
 | 有界等待与查原结果 | `1..=16` ticks 等待参数或原请求身份、当前读取资格 | `wait` 复用签名只读读取并按请求 tick 数线性有界缩放单次超时（如 `clamp(30s, 120s)`，适配公网 BFT 出块节奏），受内部读取次数硬上限、递增退避与 Fence/Stop 控制中断双重约束，世界未推进时诚实返回起始/当前 `logical_tick` 与 `reached: false`；原结果查询断连或无权时保持未知，不返回旧缓存冒充当前授权 |
 
