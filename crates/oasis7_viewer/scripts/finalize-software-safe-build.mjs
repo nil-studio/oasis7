@@ -11,7 +11,7 @@ import { viewerBuildPaths } from "./viewer-local-output.mjs";
 const scriptsDir = fileURLToPath(new URL(".", import.meta.url));
 const viewerRoot = resolve(scriptsDir, "..");
 const workspaceRoot = resolve(viewerRoot, "..", "..");
-const { profile, canonicalOnly } = parseViewerFinalizationArgs(process.argv.slice(2));
+const { profile } = parseViewerFinalizationArgs(process.argv.slice(2));
 const visualTest = profile === "visual-test";
 const buildPaths = viewerBuildPaths(profile);
 // CI artifacts must preserve the checkout's Cargo.lock for source freshness.
@@ -208,7 +208,7 @@ const canonicalBundle = await canonicalBundleContents();
 await mkdir(viewerDistDir, { recursive: true });
 await copyFile(canonicalHtmlPath, resolve(viewerDistDir, "viewer.html"));
 await writeFile(finalDistBundlePath, canonicalBundle, "utf8");
-await writeViewerCompatAliases(viewerRoot, viewerDistDir, { canonicalOnly });
+await writeViewerCompatAliases(viewerRoot, viewerDistDir);
 await buildViewerWasmArtifacts();
 const wasmBindgenCommand = await resolveWasmBindgenCommand();
 const gameProtocolDir = resolve(viewerDistDir, "browser-game-client");

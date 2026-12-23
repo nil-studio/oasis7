@@ -5,7 +5,6 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLATFORM=""
 BUNDLE_DIR=""
 OPS_BUNDLE_DIR=""
-CANONICAL_WEB_ONLY=0
 
 usage() {
   cat <<'USAGE'
@@ -16,7 +15,6 @@ Validate that a prepared release bundle exposes platform-native launch entrypoin
 Options:
   --platform <id>      required: linux-x64 | macos-x64 | macos-arm64 | windows-x64
   --bundle-dir <path>  required: prepared bundle directory
-  --canonical-only     opt-in: validate canonical Viewer web dist without legacy aliases
   --ops-bundle-dir <path>
                        optional: separately staged operator tools bundle
   -h, --help           show this help
@@ -152,10 +150,6 @@ while [[ $# -gt 0 ]]; do
     --ops-bundle-dir)
       OPS_BUNDLE_DIR="${2:-}"
       shift 2
-      ;;
-    --canonical-only)
-      CANONICAL_WEB_ONLY=1
-      shift
       ;;
     -h|--help)
       usage

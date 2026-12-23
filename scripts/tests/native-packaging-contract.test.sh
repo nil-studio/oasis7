@@ -83,7 +83,7 @@ generated="$TMP_DIR/generated-bundle"
 python3 "$ROOT_DIR/scripts/package-native-stage.py" write "$native_stage" "$ROOT_DIR" packaging "$target" linux-x64 0 managed
 "$ROOT_DIR/scripts/build-game-launcher-bundle.sh" \
   --profile packaging --target-triple "$target" --out-dir "$generated" \
-  --native-binaries "$native_stage" --canonical-only \
+  --native-binaries "$native_stage" \
   --web-dist "$canonical_bundle/web" --web-launcher-dist "$canonical_bundle/web" > "$TMP_DIR/bundle.log"
 
 # A host without dpkg-deb still tests the same staged tree via a tar capture.
@@ -109,7 +109,7 @@ installer() {
     --out-dir "$installer_out" --asset-name oasis7-linux-x64.deb --version v1.2.3 "$@"
 }
 
-installer "$generated" --canonical-only > "$TMP_DIR/installer-ok.log"
+installer "$generated" > "$TMP_DIR/installer-ok.log"
 grep -Fq 'Release bundle entrypoints validated' "$TMP_DIR/installer-ok.log"
 extracted="$TMP_DIR/installed package"
 mkdir -p "$extracted"
@@ -165,20 +165,20 @@ reject_installer() {
   fi
   cmp "$installer_asset" "$TMP_DIR/expected-installer"
 }
-# Duplicate --canonical-only remains rejected during transitional CLI compatibility.
+# Retired --canonical-only flag and stale alias / missing WASM inputs fail closed.
 installer "$canonical_bundle" > "$TMP_DIR/installer-default-ok.log"
 cp "$installer_asset" "$TMP_DIR/expected-installer"
-reject_installer --canonical-only --canonical-only
-grep -Fq 'duplicate --canonical-only' "$TMP_DIR/installer-fail.log"
-printf 'stale\n' > "$canonical_bundle/web/software_safe.js.br"
 reject_installer --canonical-only
+grep -Fq 'unknown option: --canonical-only' "$TMP_DIR/installer-fail.log"
+printf 'stale\n' > "$canonical_bundle/web/software_safe.js.br"
+reject_installer
 grep -Fq 'software_safe.js.br' "$TMP_DIR/installer-fail.log"
 rm "$canonical_bundle/web/software_safe.js.br"
 rm "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
-reject_installer --canonical-only
+reject_installer
 grep -Fq 'oasis7_browser_game_client_bg.wasm' "$TMP_DIR/installer-fail.log"
 printf 'wasm\n' > "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
-installer "$canonical_bundle" --canonical-only > "$TMP_DIR/installer-restored.log"
+installer "$canonical_bundle" > "$TMP_DIR/installer-restored.log"
 echo 'native installer canonical-only staging contract: OK'
 
 set +e

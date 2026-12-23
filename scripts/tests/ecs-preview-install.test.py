@@ -165,7 +165,7 @@ class SignedVerifierTests(unittest.TestCase):
     def test_cli_stdout_is_json_even_when_real_skill_helper_logs(self):
         skills = self.verifier.module("package-ecs-skills")
         def verification(*args, **kwargs):
-            self.assertIs(kwargs.get("canonical_only"), True)
+            self.assertEqual(kwargs, {})
             # The real helper emits a success diagnostic even with no resources.
             skills.verify({}, "https://preview.invalid")
             return {"nonce": "fresh", "checks": {"skill": True}}
@@ -273,8 +273,7 @@ class SignedVerifierTests(unittest.TestCase):
                          patch.object(self.verifier, "verify_canonical_public_root", side_effect=canonical_root):
                         with self.assertRaises((ValueError, urllib.error.HTTPError)):
                             self.verifier.verify({"nonce": "fresh", "identity": identity,
-                                                  "components": components}, config, device,
-                                                 canonical_only=True)
+                                                  "components": components}, config, device)
                     self.assertEqual(sample.call_count, 4)
                     self.assertEqual(preflight.call_count, 2)
                     self.assertEqual(canonical_routes.calls, 2 if changed == "asset" else
@@ -382,8 +381,7 @@ class SignedVerifierTests(unittest.TestCase):
     def test_canonical_only_preview_switch_is_explicit(self):
         stdout = io.StringIO()
         with (
-            patch.object(sys, "argv", ["verify", "--config", "/config", "--device", "/device",
-                                      "--canonical-only"]),
+            patch.object(sys, "argv", ["verify", "--config", "/config", "--device", "/device"]),
             patch.object(sys, "stdin", io.StringIO("{}")),
             patch.object(self.verifier, "load_config", return_value={}),
             patch.object(self.verifier, "verify", return_value={"checks": {"web": True}}) as verify,
@@ -391,7 +389,14 @@ class SignedVerifierTests(unittest.TestCase):
         ):
             self.verifier.main()
         self.assertEqual(json.loads(stdout.getvalue()), {"checks": {"web": True}})
-        self.assertTrue(verify.call_args.kwargs["canonical_only"])
+        self.assertEqual(verify.call_count, 1)
+        with (
+            patch.object(sys, "argv", ["verify", "--config", "/config", "--device", "/device",
+                                      "--canonical-only"]),
+            patch.object(sys, "stderr", io.StringIO()),
+            self.assertRaises(SystemExit),
+        ):
+            self.verifier.main()
 
     def test_uses_real_signed_capabilities_entry_and_requires_tick(self):
         result = subprocess.CompletedProcess([], 0, '{"api_revision":1,"logical_tick":19}')

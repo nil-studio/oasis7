@@ -236,25 +236,16 @@ def exchange(path, *, html):
             builder = scripts / "build-viewer-software-safe.sh"
             builder.write_text("""#!/usr/bin/env bash
 set -euo pipefail
+(( $# == 0 ))
 : > "$BUILD_ARGS_LOG"
-if (( $# > 0 )); then
-  printf '%s\n' "$@" > "$BUILD_ARGS_LOG"
-fi
 dist="$(cd "$(dirname "$0")/.." && pwd)/crates/oasis7_viewer/dist"
 mkdir -p "$dist"
 printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' > "$dist/index.html"
 cp "$dist/index.html" "$dist/viewer.html"
 printf 'canonical js\n' > "$dist/viewer.js"
 printf 'canonical claim\n' > "$dist/viewer_first_agent_claim_evidence.html"
-if (( $# == 0 )); then
-  printf 'legacy alias\n' > "$dist/software_safe.html"
-  printf 'legacy js\n' > "$dist/software_safe.js"
-  printf 'legacy claim\n' > "$dist/software_safe_first_agent_claim_evidence.html"
-else
-  [[ $# == 1 && "$1" == --canonical-only ]]
-  rm -f "$dist/software_safe.html" "$dist/software_safe.js" \
-    "$dist/software_safe_first_agent_claim_evidence.html"
-fi
+rm -f "$dist/software_safe.html" "$dist/software_safe.js" \
+  "$dist/software_safe_first_agent_claim_evidence.html"
 """)
             builder.chmod(0o755)
             copier = scripts / "copy-viewer-web-dist.sh"
@@ -273,62 +264,58 @@ printf '%s\n' "$@" > "$COPY_ARGS_LOG"
             env = dict(os.environ, PATH=str(stub_bin) + os.pathsep + os.environ["PATH"],
                        BUILD_ARGS_LOG=str(build_args), COPY_ARGS_LOG=str(copy_args))
 
-            duplicate = subprocess.run(
-                ["bash", str(scripts / "run-viewer-web.sh"),
-                 "--canonical-only", "--canonical-only"],
+            retired_flag = subprocess.run(
+                ["bash", str(scripts / "run-viewer-web.sh"), "--canonical-only"],
                 env=env, capture_output=True, text=True, timeout=5,
             )
-            self.assertEqual(duplicate.returncode, 2, duplicate.stderr)
+            self.assertEqual(retired_flag.returncode, 2, retired_flag.stderr)
             self.assertFalse(build_args.exists())
 
-            for canonical in (False, True):
-                with self.subTest(canonical=canonical):
-                    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-                        sock.bind(("127.0.0.1", 0))
-                        port = sock.getsockname()[1]
-                    opts = ["--canonical-only"] if canonical else []
-                    server = subprocess.Popen(
-                        ["bash", str(scripts / "run-viewer-web.sh"),
-                         "--address", "127.0.0.1", "--port", str(port), *opts],
-                        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                        text=True,
-                    )
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            server = subprocess.Popen(
+                ["bash", str(scripts / "run-viewer-web.sh"),
+                 "--address", "127.0.0.1", "--port", str(port)],
+                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                origin = f"http://127.0.0.1:{port}"
+                deadline = time.monotonic() + 10
+                while True:
+                    if server.poll() is not None:
+                        self.fail(f"Viewer server exited before serving: {server.stderr.read()}")
                     try:
-                        origin = f"http://127.0.0.1:{port}"
-                        deadline = time.monotonic() + 10
-                        while True:
-                            if server.poll() is not None:
-                                self.fail(f"Viewer server exited before serving: {server.stderr.read()}")
-                            try:
-                                with urllib.request.urlopen(origin + "/viewer.html", timeout=1) as response:
-                                    self.assertEqual(response.status, 200)
-                                    self.assertIn(b"viewer.js", response.read())
-                                break
-                            except urllib.error.URLError:
-                                if time.monotonic() >= deadline:
-                                    self.fail("Viewer loopback server did not start")
-                                time.sleep(0.1)
-                        for name in ("index.html", "viewer.js",
-                                     "viewer_first_agent_claim_evidence.html"):
-                            with urllib.request.urlopen(origin + "/" + name, timeout=2) as response:
-                                self.assertEqual(response.status, 200)
-                        for name in ("software_safe.html", "software_safe.js",
-                                     "software_safe_first_agent_claim_evidence.html"):
-                            with self.assertRaises(urllib.error.HTTPError) as error:
-                                urllib.request.urlopen(origin + "/" + name, timeout=2)
-                            self.assertEqual(error.exception.code, 404)
-                        self.assertEqual(build_args.read_text().splitlines(), ["--canonical-only"])
-                        self.assertEqual(copy_args.read_text().splitlines(),
-                                         ["--dist-dir", str(viewer_dist), "--canonical-only"])
-                    finally:
-                        server.terminate()
-                        try:
-                            server.wait(timeout=5)
-                        except subprocess.TimeoutExpired:
-                            server.kill()
-                            server.wait(timeout=5)
-                        if server.stderr:
-                            server.stderr.close()
+                        with urllib.request.urlopen(origin + "/viewer.html", timeout=1) as response:
+                            self.assertEqual(response.status, 200)
+                            self.assertIn(b"viewer.js", response.read())
+                        break
+                    except urllib.error.URLError:
+                        if time.monotonic() >= deadline:
+                            self.fail("Viewer loopback server did not start")
+                        time.sleep(0.1)
+                for name in ("index.html", "viewer.js",
+                             "viewer_first_agent_claim_evidence.html"):
+                    with urllib.request.urlopen(origin + "/" + name, timeout=2) as response:
+                        self.assertEqual(response.status, 200)
+                for name in ("software_safe.html", "software_safe.js",
+                             "software_safe_first_agent_claim_evidence.html"):
+                    with self.assertRaises(urllib.error.HTTPError) as error:
+                        urllib.request.urlopen(origin + "/" + name, timeout=2)
+                    self.assertEqual(error.exception.code, 404)
+                self.assertEqual(build_args.read_text().splitlines(), [])
+                self.assertEqual(copy_args.read_text().splitlines(),
+                                 ["--dist-dir", str(viewer_dist)])
+            finally:
+                server.terminate()
+                try:
+                    server.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait(timeout=5)
+                if server.stderr:
+                    server.stderr.close()
 
     def test_pure_api_preview_probes_the_registered_agent_without_guessing_a_version(self):
         script = ROOT / "scripts/oasis7-pure-api-parity-smoke.sh"

@@ -1,19 +1,11 @@
 #!/usr/bin/env bash
 
 viewer_web_dist_contract_pairs() {
-  local mode="${1:-compat}"
-  [[ "$mode" == compat || "$mode" == --canonical-only ]] || return 2
-  while IFS= read -r line; do
-    if [[ "$mode" == --canonical-only && "$line" == *software_safe* ]]; then
-      continue
-    fi
-    printf '%s\n' "$line"
-  done <<'EOF'
+  (( $# == 0 )) || return 2
+  cat <<'EOF'
 viewer.html index.html
 viewer.html viewer.html
-dist/software_safe.html software_safe.html
 dist/viewer.js viewer.js
-dist/software_safe.js software_safe.js
 viewer_base.css viewer_base.css
 viewer_base_tokens.css viewer_base_tokens.css
 viewer_base_layout.css viewer_base_layout.css
@@ -22,25 +14,16 @@ viewer_terminal_shell.css viewer_terminal_shell.css
 viewer_terminal_shell_base.css viewer_terminal_shell_base.css
 viewer_terminal_shell_panels.css viewer_terminal_shell_panels.css
 viewer_first_agent_claim_evidence.html viewer_first_agent_claim_evidence.html
-dist/software_safe_first_agent_claim_evidence.html software_safe_first_agent_claim_evidence.html
 favicon.ico favicon.ico
 EOF
 }
 
 viewer_web_dist_required_files() {
-  local mode="${1:-compat}"
-  [[ "$mode" == compat || "$mode" == --canonical-only ]] || return 2
-  while IFS= read -r line; do
-    if [[ "$mode" == --canonical-only && "$line" == *software_safe* ]]; then
-      continue
-    fi
-    printf '%s\n' "$line"
-  done <<'EOF'
+  (( $# == 0 )) || return 2
+  cat <<'EOF'
 index.html
 viewer.html
-software_safe.html
 viewer.js
-software_safe.js
 viewer_base.css
 viewer_base_tokens.css
 viewer_base_layout.css
@@ -49,7 +32,6 @@ viewer_terminal_shell.css
 viewer_terminal_shell_base.css
 viewer_terminal_shell_panels.css
 viewer_first_agent_claim_evidence.html
-software_safe_first_agent_claim_evidence.html
 favicon.ico
 pixel-world-bridge/pixel_world_bridge.js
 browser-game-client/oasis7_browser_game_client.js
@@ -161,6 +143,8 @@ for candidate in sorted(dist_dir.rglob("*")):
         continue
     if candidate == manifest_path:
         continue
+    if any(part.startswith("._") for part in candidate.relative_to(dist_dir).parts):
+        continue
     rel = candidate.relative_to(dist_dir).as_posix()
     dist_files[rel] = {"size": candidate.stat().st_size}
 
@@ -195,16 +179,13 @@ PY
 }
 
 viewer_web_dist_check_freshness() {
+  if (( $# != 2 )); then
+    echo "viewer dist freshness invalid arguments: expected <repo-root> <dist-dir>" >&2
+    return 2
+  fi
   local repo_root=$1
   local dist_dir=$2
-  local mode="${3:-compat}"
-  local manifest_path current_json
-  # Process substitution hides a failed required-files generator. Refuse an
-  # unknown mode before walking the manifest, never treating a typo as a pass.
-  case "$mode" in
-    compat|--canonical-only) ;;
-    *) echo "viewer dist freshness invalid mode: $mode" >&2; return 2 ;;
-  esac
+  local manifest_path current_json old_alias suffix
   manifest_path="$dist_dir/$(viewer_web_dist_manifest_name)"
   if [[ ! -f "$manifest_path" ]]; then
     echo "viewer dist freshness manifest missing: $manifest_path" >&2
@@ -215,20 +196,17 @@ viewer_web_dist_check_freshness() {
       echo "viewer dist required file missing: $dist_dir/$required_file" >&2
       return 1
     fi
-  done < <(viewer_web_dist_required_files "$mode")
-  if [[ "$mode" == --canonical-only ]]; then
-    local old_alias suffix
-    for old_alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
-      for suffix in "" .gz .br; do
-        if [[ -e "$dist_dir/$old_alias$suffix" || -L "$dist_dir/$old_alias$suffix" ]]; then
-          echo "viewer canonical-only dist contains retired alias: $old_alias$suffix" >&2
-          return 1
-        fi
-      done
+  done < <(viewer_web_dist_required_files)
+  for old_alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+    for suffix in "" .gz .br; do
+      if [[ -e "$dist_dir/$old_alias$suffix" || -L "$dist_dir/$old_alias$suffix" ]]; then
+        echo "viewer canonical-only dist contains retired alias: $old_alias$suffix" >&2
+        return 1
+      fi
     done
-  fi
+  done
   current_json=$(viewer_web_dist_source_metadata_json "$repo_root")
-  python3 - "$manifest_path" "$current_json" "$dist_dir" "$mode" <<'PY'
+  python3 - "$manifest_path" "$current_json" "$dist_dir" <<'PY'
 from __future__ import annotations
 
 import json
@@ -253,22 +231,24 @@ if not isinstance(dist_files, dict) or not dist_files:
     print("viewer dist manifest distFiles inventory missing or empty", file=sys.stderr)
     sys.exit(1)
 
-if sys.argv[4] == "--canonical-only":
-    # An old, unlisted file or dangling symlink in a reused dist can still be
-    # served even if every listed asset has a valid size. Keep the canonical
-    # release inventory exact instead of trusting only manifest membership.
-    entries = [path for path in dist_dir.rglob("*") if path.is_file() or path.is_symlink()]
-    aliases = [path.relative_to(dist_dir).as_posix() for path in entries if path.is_symlink()]
-    if aliases:
-        print(f"viewer canonical-only dist contains symlinks: {sorted(aliases)}", file=sys.stderr)
-        sys.exit(1)
-    actual = {path.relative_to(dist_dir).as_posix() for path in entries
-              if path != dist_dir / manifest_path.name}
-    expected = set(dist_files)
-    if actual != expected:
-        print(f"viewer canonical-only manifest inventory mismatch: "
-              f"unlisted={sorted(actual - expected)}, missing={sorted(expected - actual)}", file=sys.stderr)
-        sys.exit(1)
+# An old, unlisted file or dangling symlink in a reused dist can still be
+# served even if every listed asset has a valid size. Keep the canonical
+# release inventory exact instead of trusting only manifest membership.
+entries = [
+    path for path in dist_dir.rglob("*")
+    if path.is_symlink() or (path.is_file() and not any(part.startswith("._") for part in path.relative_to(dist_dir).parts))
+]
+aliases = [path.relative_to(dist_dir).as_posix() for path in entries if path.is_symlink()]
+if aliases:
+    print(f"viewer canonical-only dist contains symlinks: {sorted(aliases)}", file=sys.stderr)
+    sys.exit(1)
+actual = {path.relative_to(dist_dir).as_posix() for path in entries
+          if path != dist_dir / manifest_path.name}
+expected = set(dist_files)
+if actual != expected:
+    print(f"viewer canonical-only manifest inventory mismatch: "
+          f"unlisted={sorted(actual - expected)}, missing={sorted(expected - actual)}", file=sys.stderr)
+    sys.exit(1)
 
 for rel, metadata in dist_files.items():
     candidate = dist_dir / rel

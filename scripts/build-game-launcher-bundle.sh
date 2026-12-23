@@ -13,7 +13,6 @@ WEB_LAUNCHER_DIST_SOURCE=""
 DRY_RUN=0
 NATIVE_ONLY=0
 NATIVE_BINARIES=""
-CANONICAL_WEB_ONLY=0
 SERVER_MODE=managed
 
 usage() {
@@ -48,7 +47,6 @@ Options:
   --with-viewer-host     include external World Service and offline diagnostic support
                          (default on non-Linux targets, optional on Linux)
   --native-binaries <path> reuse verified native stage instead of compiling
-  --canonical-only       explicitly assemble Viewer web assets without legacy aliases
   -h, --help             show this help
 USAGE
 }
@@ -213,10 +211,6 @@ while [[ $# -gt 0 ]]; do
       NATIVE_ONLY=1
       shift
       ;;
-    --canonical-only)
-      CANONICAL_WEB_ONLY=1
-      shift
-      ;;
     --native-binaries)
       NATIVE_BINARIES="${2:-}"
       [[ -n "$NATIVE_BINARIES" ]] || { echo "error: missing native stage" >&2; exit 1; }
@@ -234,10 +228,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ "$NATIVE_ONLY" == 1 && "$CANONICAL_WEB_ONLY" == 1 ]]; then
-  echo "error: --canonical-only cannot be used with --native-only" >&2
-  exit 1
-fi
 if [[ "$NATIVE_ONLY" == 1 && -n "$NATIVE_BINARIES" ]]; then
   echo "error: native-only and native-binaries are mutually exclusive" >&2
   exit 1
@@ -429,7 +419,6 @@ if [[ "$NATIVE_ONLY" == 1 ]]; then
 fi
 
 # 2) Prepare canonical Viewer web dist (legacy software_safe aliases retired).
-copy_viewer_mode=(--canonical-only)
 if [[ -n "$WEB_DIST_SOURCE" ]]; then
   run rm -rf "$BUNDLE_WEB_DIR"
   run mkdir -p "$BUNDLE_WEB_DIR"
@@ -438,8 +427,8 @@ else
   ensure_command npm
   run rm -rf "$BUNDLE_WEB_DIR"
   run mkdir -p "$BUNDLE_WEB_DIR"
-  run "$ROOT_DIR/scripts/build-viewer-software-safe.sh" "${copy_viewer_mode[@]}"
-  run "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --dist-dir "$BUNDLE_WEB_DIR" "${copy_viewer_mode[@]}"
+  run "$ROOT_DIR/scripts/build-viewer-software-safe.sh"
+  run "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --dist-dir "$BUNDLE_WEB_DIR"
 fi
 
 if [[ "$BUNDLE_PLATFORM_ID" == linux-x64 && "$DRY_RUN" != 1 ]]; then
@@ -451,7 +440,7 @@ if [[ "$BUNDLE_PLATFORM_ID" == linux-x64 && "$DRY_RUN" != 1 ]]; then
     fi
   done
 fi
-if [[ "$CANONICAL_WEB_ONLY" == 1 && "$DRY_RUN" != 1 ]]; then
+if [[ "$DRY_RUN" != 1 ]]; then
   validate_web_dist_source "$BUNDLE_WEB_DIR"
 fi
 
@@ -699,7 +688,6 @@ if [[ "$DRY_RUN" != "1" ]]; then
   if [[ -n "$OPS_OUT_DIR" ]]; then
     validation_args+=(--ops-bundle-dir "$OPS_OUT_DIR")
   fi
-  validation_args+=(--canonical-only)
   "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" "${validation_args[@]}"
 fi
 

@@ -125,12 +125,18 @@ assert payload == {
 }, payload
 PY
 
+package_fixture="$TMPDIR/package-source"
+mkdir -p "$package_fixture/scripts" "$package_fixture/crates/oasis7_viewer/software_safe_src"
+cp "$ROOT_DIR/scripts/package-viewer-web-delivery.sh" "$ROOT_DIR/scripts/viewer-web-dist-contract.sh" "$package_fixture/scripts/"
+source_mtime_path="$package_fixture/crates/oasis7_viewer/software_safe_src/pixel_world_runtime_module_wasm.test.js"
+cp "$ROOT_DIR/crates/oasis7_viewer/software_safe_src/pixel_world_runtime_module_wasm.test.js" "$source_mtime_path"
 public_delivery_dir="$TMPDIR/public-delivery"
 public_dist_dir="$public_delivery_dir/web-dist"
 public_optional_payload_dir="$public_delivery_dir/viewer-optional-payload"
 public_archive="$TMPDIR/oasis7-viewer-web-delivery.tar.gz"
 mkdir -p "$public_optional_payload_dir"
 "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" \
+  --repo-root "$package_fixture" \
   --viewer-root "$viewer_root" \
   --dist-dir "$public_dist_dir" \
   --optional-payload-dir "$public_optional_payload_dir"
@@ -146,11 +152,6 @@ assert payload == {
     "reason": "separate_artifact",
 }, payload
 PY
-package_fixture="$TMPDIR/package-source"
-mkdir -p "$package_fixture/scripts" "$package_fixture/crates/oasis7_viewer/software_safe_src"
-cp "$ROOT_DIR/scripts/package-viewer-web-delivery.sh" "$ROOT_DIR/scripts/viewer-web-dist-contract.sh" "$package_fixture/scripts/"
-source_mtime_path="$package_fixture/crates/oasis7_viewer/software_safe_src/pixel_world_runtime_module_wasm.test.js"
-cp "$ROOT_DIR/crates/oasis7_viewer/software_safe_src/pixel_world_runtime_module_wasm.test.js" "$source_mtime_path"
 package_helper="$package_fixture/scripts/package-viewer-web-delivery.sh"
 "$package_helper" \
   --web-dist "$public_dist_dir" \
@@ -420,22 +421,27 @@ cp -R "$viewer_root" "$scoped_repo/crates/oasis7_viewer"
 expect_cmp "$scoped_repo/crates/oasis7_viewer/viewer_base.css" "$scoped_repo/output/scoped-dist/viewer_base.css"
 expect_cmp "$scoped_repo/crates/oasis7_viewer/dist/browser-game-client/oasis7_browser_game_client_bg.wasm" \
   "$scoped_repo/output/scoped-dist/browser-game-client/oasis7_browser_game_client_bg.wasm"
-viewer_web_dist_check_freshness "$scoped_repo" "$scoped_repo/output/scoped-dist" --canonical-only >/dev/null
+viewer_web_dist_check_freshness "$scoped_repo" "$scoped_repo/output/scoped-dist" >/dev/null
 printf '// size drift\n' > "$scoped_repo/output/scoped-dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen.js"
-if viewer_web_dist_check_freshness "$scoped_repo" "$scoped_repo/output/scoped-dist" --canonical-only >/dev/null 2>&1; then
+if viewer_web_dist_check_freshness "$scoped_repo" "$scoped_repo/output/scoped-dist" >/dev/null 2>&1; then
   echo 'viewer_web_dist_check_freshness must reject distFiles byte-size drift' >&2
   exit 1
 fi
 
-# A canonical-only delivery must remove all three stale alias outputs even
+# Canonical delivery must remove all three stale alias outputs even
 # when they were present in a reused destination, without losing canonical assets.
 canonical_only_dir="$TMPDIR/canonical-only-dist"
 cp -R "$dist_dir" "$canonical_only_dir"
 # Old precompressed artifacts may survive a prior copy into the same directory.
 printf 'stale gzip alias\n' > "$canonical_only_dir/software_safe.js.gz"
 printf 'stale brotli alias\n' > "$canonical_only_dir/software_safe_first_agent_claim_evidence.html.br"
+if "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --viewer-root "$viewer_root" \
+  --dist-dir "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+  echo 'copy-viewer-web-dist accepted retired --canonical-only flag' >&2
+  exit 1
+fi
 "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --viewer-root "$viewer_root" \
-  --dist-dir "$canonical_only_dir" --canonical-only --optional-payload-dir "$optional_payload_dir"
+  --dist-dir "$canonical_only_dir" --optional-payload-dir "$optional_payload_dir"
 for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
   for suffix in "" .gz .br; do
     [[ ! -e "$canonical_only_dir/$alias$suffix" && ! -L "$canonical_only_dir/$alias$suffix" ]] || {
@@ -443,7 +449,7 @@ for alias in software_safe.html software_safe.js software_safe_first_agent_claim
       exit 1
     }
   done
-  if viewer_web_dist_required_files --canonical-only | grep -Fx "$alias" >/dev/null; then
+  if viewer_web_dist_required_files | grep -Fx "$alias" >/dev/null; then
     echo "retired generated alias remains a canonical required file: $alias" >&2
     exit 1
   fi
@@ -453,36 +459,31 @@ expect_cmp "$viewer_root/dist/viewer.js" "$canonical_only_dir/viewer.js"
 expect_cmp "$viewer_root/viewer_base.css" "$canonical_only_dir/viewer_base.css"
 expect_cmp "$viewer_root/dist/browser-game-client/oasis7_browser_game_client_bg.wasm" \
   "$canonical_only_dir/browser-game-client/oasis7_browser_game_client_bg.wasm"
-viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null
-# The canonical-only inventory must be exact, not merely a valid subset of
+viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null
+# The canonical inventory must be exact, not merely a valid subset of
 # the served dist. Unexpected legacy sidecars and unlisted symlinks cannot
 # inherit a valid manifest from an earlier clean build.
 printf 'unlisted stale web resource\n' > "$canonical_only_dir/stale-viewer-sidecar.js"
-if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null 2>&1; then
   echo 'canonical-only freshness accepted an unlisted resource' >&2; exit 1
 fi
 rm "$canonical_only_dir/stale-viewer-sidecar.js"
 ln -s missing-stale-resource "$canonical_only_dir/stale-viewer-sidecar.js"
-if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null 2>&1; then
   echo 'canonical-only freshness accepted an unlisted dangling symlink' >&2; exit 1
 fi
 rm "$canonical_only_dir/stale-viewer-sidecar.js"
-viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null
-# Unknown modes must not bypass the required-file iterator via process
-# substitution and accidentally accept a manifest-valid canonical-only dist.
-for invalid_mode in canonical-only --bogus "compat --canonical-only"; do
+viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null
+# Retired or unknown mode arguments must fail closed instead of being ignored.
+for invalid_mode in compat --canonical-only canonical-only --bogus; do
   if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" "$invalid_mode" >/dev/null 2>&1; then
     echo "viewer freshness accepted invalid mode: $invalid_mode" >&2
     exit 1
   fi
 done
-if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null 2>&1; then
-  echo "compatibility contract must reject a canonical-only dist" >&2
-  exit 1
-fi
-# Exercise the production archive consumer with a fresh canonical-only copy.
+# Exercise the production archive consumer with a fresh canonical copy.
 canonical_archive="$TMPDIR/canonical-only-delivery.tar.gz"
-canonical_package=("$ROOT_DIR/scripts/package-viewer-web-delivery.sh" --canonical-only
+canonical_package=("$ROOT_DIR/scripts/package-viewer-web-delivery.sh"
   --web-dist "$canonical_only_dir" --optional-payload-dir "$optional_payload_dir")
 "${canonical_package[@]}" --out-file "$canonical_archive"
 python3 - "$canonical_archive" <<'PY'
@@ -528,17 +529,17 @@ missing_wasm="$canonical_only_dir/browser-game-client/oasis7_browser_game_client
 mv "$missing_wasm" "$TMPDIR/missing-canonical.wasm"
 assert_canonical_package_rejected
 mv "$TMPDIR/missing-canonical.wasm" "$missing_wasm"
-viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null
+viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null
 
 printf 'stale alias\n' > "$canonical_only_dir/software_safe.html"
-if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null 2>&1; then
   echo "canonical-only freshness must reject old generated alias reappearing" >&2
   exit 1
 fi
 rm "$canonical_only_dir/software_safe.html"
 for stale in software_safe.html.gz software_safe.js.br software_safe_first_agent_claim_evidence.html.gz; do
   printf 'stale compressed alias\n' > "$canonical_only_dir/$stale"
-  if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+  if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null 2>&1; then
     echo "canonical-only freshness accepted old compressed alias: $stale" >&2
     exit 1
   fi
@@ -546,7 +547,7 @@ for stale in software_safe.html.gz software_safe.js.br software_safe_first_agent
 done
 # Even a broken legacy link must not be treated as an absent old route.
 ln -s missing-legacy-source "$canonical_only_dir/software_safe.js.br"
-if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null 2>&1; then
+if viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null 2>&1; then
   echo "canonical-only freshness accepted broken alias symlink" >&2
   exit 1
 fi
@@ -555,19 +556,19 @@ printf 'stale default alias\n' > "$canonical_only_dir/software_safe.html"
 "$ROOT_DIR/scripts/copy-viewer-web-dist.sh" --viewer-root "$viewer_root" \
   --dist-dir "$canonical_only_dir" --optional-payload-dir "$optional_payload_dir"
 [[ ! -e "$canonical_only_dir/software_safe.html" ]]
-viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" --canonical-only >/dev/null
+viewer_web_dist_check_freshness "$ROOT_DIR" "$canonical_only_dir" >/dev/null
 
-# The production build wrapper now defaults to canonical-only while still
-# rejecting duplicate --canonical-only flags during workflow transition.
+# The production build wrapper enforces the single canonical dist contract
+# and rejects retired --canonical-only flags.
 wrapper_root="$TMPDIR/viewer-wrapper-fixture"
 mkdir -p "$wrapper_root/scripts" \
   "$wrapper_root/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2"
 cp "$ROOT_DIR/scripts/build-viewer-software-safe.sh" "$wrapper_root/scripts/"
 cat > "$wrapper_root/scripts/viewer-web-dist-contract.sh" <<'SH'
 viewer_web_dist_check_freshness() {
-  printf '%s\n' "${3:-compat}" >> "$FRESHNESS_MODE_LOG"
+  printf '%s\n' "$#" >> "$FRESHNESS_ARGC_LOG"
   case "${FAKE_FRESHNESS_MODE:-}" in
-    canonical) [[ $# == 3 && "$3" == --canonical-only ]] ;;
+    canonical) [[ $# == 2 ]] ;;
     none) return 1 ;;
     *) return 2 ;;
   esac
@@ -579,26 +580,24 @@ printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "$COPY_ARGS_LOG"\n' \
 chmod +x "$wrapper_root/scripts/copy-viewer-web-dist.sh"
 : > "$wrapper_root/crates/oasis7_viewer/dist/pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm"
 OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 \
-FAKE_FRESHNESS_MODE=canonical FRESHNESS_MODE_LOG="$TMPDIR/default-freshness-modes" \
+FAKE_FRESHNESS_MODE=canonical FRESHNESS_ARGC_LOG="$TMPDIR/default-freshness-argc" \
 COPY_ARGS_LOG="$TMPDIR/default-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" >/dev/null
-diff -u <(printf '%s\n' --canonical-only) "$TMPDIR/default-freshness-modes"
-grep -Fxq -- '--canonical-only' "$TMPDIR/default-copy-args"
+diff -u <(printf '%s\n' 2) "$TMPDIR/default-freshness-argc"
+diff -u <(printf '%s\n' --dist-dir "$wrapper_root/crates/oasis7_viewer/dist") "$TMPDIR/default-copy-args"
 OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 \
-FAKE_FRESHNESS_MODE=canonical FRESHNESS_MODE_LOG="$TMPDIR/canonical-freshness-modes" \
-COPY_ARGS_LOG="$TMPDIR/canonical-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" \
-  --canonical-only --optional-payload-dir "$TMPDIR/optional" >/dev/null
-diff -u <(printf '%s\n' --canonical-only) "$TMPDIR/canonical-freshness-modes"
-grep -Fxq -- '--canonical-only' "$TMPDIR/canonical-copy-args"
-grep -Fxq -- '--optional-payload-dir' "$TMPDIR/canonical-copy-args"
-grep -Fxq -- "$TMPDIR/optional" "$TMPDIR/canonical-copy-args"
-if OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/duplicate-copy-args" \
-  "$wrapper_root/scripts/build-viewer-software-safe.sh" --canonical-only --canonical-only \
+FAKE_FRESHNESS_MODE=canonical FRESHNESS_ARGC_LOG="$TMPDIR/optional-freshness-argc" \
+COPY_ARGS_LOG="$TMPDIR/optional-copy-args" "$wrapper_root/scripts/build-viewer-software-safe.sh" \
+  --optional-payload-dir "$TMPDIR/optional" >/dev/null
+diff -u <(printf '%s\n' 2) "$TMPDIR/optional-freshness-argc"
+grep -Fxq -- '--optional-payload-dir' "$TMPDIR/optional-copy-args"
+grep -Fxq -- "$TMPDIR/optional" "$TMPDIR/optional-copy-args"
+if OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=0 COPY_ARGS_LOG="$TMPDIR/retired-flag-copy-args" \
+  "$wrapper_root/scripts/build-viewer-software-safe.sh" --canonical-only \
   >/dev/null 2>&1; then
-  echo 'Viewer wrapper accepted duplicate canonical-only flags' >&2; exit 1
+  echo 'Viewer wrapper accepted retired --canonical-only flag' >&2; exit 1
 fi
 
-# A forced/cold build must select the source mode before the copy consumer.
-# Stub only the external build command; execute the actual production wrapper.
+# A forced/cold build must invoke canonical build:viewer before the copy consumer.
 mkdir -p "$wrapper_root/bin"
 cat > "$wrapper_root/scripts/ensure-wasm-bindgen-cli.sh" <<'SH'
 #!/usr/bin/env bash
@@ -612,24 +611,18 @@ printf '%s\n' "$WASM_BINDGEN_BIN" > "$BINDGEN_LOG"
 if [[ "${FAIL_BUILD:-0}" == 1 ]]; then exit 23; fi
 SH
 chmod +x "$wrapper_root/scripts/ensure-wasm-bindgen-cli.sh" "$wrapper_root/bin/npm"
-for mode in default canonical; do
-  args=()
-  if [[ "$mode" == canonical ]]; then
-    args+=(--canonical-only)
-  fi
-  PATH="$wrapper_root/bin:$PATH" OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=1 \
-    OASIS7_VIEWER_OPTIONAL_PAYLOAD_DIR= FAKE_FRESHNESS_MODE=none \
-    NPM_ARGS_LOG="$TMPDIR/$mode-build-npm" BINDGEN_LOG="$TMPDIR/$mode-build-bindgen" \
-    COPY_ARGS_LOG="$TMPDIR/$mode-build-copy" \
-    "$wrapper_root/scripts/build-viewer-software-safe.sh" "${args[@]}" >/dev/null
-  diff -u <(printf '%s\n' --prefix crates/oasis7_viewer run build:viewer:canonical-only) "$TMPDIR/$mode-build-npm"
-  diff -u <(printf '/fixture/wasm-bindgen\n') "$TMPDIR/$mode-build-bindgen"
-  diff -u <(printf '%s\n' --dist-dir "$wrapper_root/crates/oasis7_viewer/dist" --canonical-only) "$TMPDIR/$mode-build-copy"
-done
+PATH="$wrapper_root/bin:$PATH" OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=1 \
+  OASIS7_VIEWER_OPTIONAL_PAYLOAD_DIR= FAKE_FRESHNESS_MODE=none \
+  NPM_ARGS_LOG="$TMPDIR/default-build-npm" BINDGEN_LOG="$TMPDIR/default-build-bindgen" \
+  COPY_ARGS_LOG="$TMPDIR/default-build-copy" \
+  "$wrapper_root/scripts/build-viewer-software-safe.sh" >/dev/null
+diff -u <(printf '%s\n' --prefix crates/oasis7_viewer run build:viewer) "$TMPDIR/default-build-npm"
+diff -u <(printf '/fixture/wasm-bindgen\n') "$TMPDIR/default-build-bindgen"
+diff -u <(printf '%s\n' --dist-dir "$wrapper_root/crates/oasis7_viewer/dist") "$TMPDIR/default-build-copy"
 if PATH="$wrapper_root/bin:$PATH" OASIS7_LOCAL_CHECK=0 OASIS7_FORCE_VIEWER_SOFTWARE_SAFE_BUILD=1 \
   FAIL_BUILD=1 NPM_ARGS_LOG="$TMPDIR/failed-build-npm" BINDGEN_LOG="$TMPDIR/failed-build-bindgen" \
   COPY_ARGS_LOG="$TMPDIR/failed-build-copy" \
-  "$wrapper_root/scripts/build-viewer-software-safe.sh" --canonical-only >/dev/null 2>&1; then
+  "$wrapper_root/scripts/build-viewer-software-safe.sh" >/dev/null 2>&1; then
   echo 'canonical source build failure was swallowed' >&2; exit 1
 fi
 [[ ! -e "$TMPDIR/failed-build-copy" ]]
@@ -653,30 +646,23 @@ delivery_helper="$ROOT_DIR/scripts/package-build-web-dists.sh"
 for profile in release mainnet; do
   output_dir=output/release
   if [[ "$profile" == mainnet ]]; then output_dir=output/mainnet-packages; fi
-  for mode in default canonical; do
-    log="$TMPDIR/$profile-$mode-delivery-log"
-    mkdir -p "$log"
-    args=()
-    if [[ "$mode" == canonical ]]; then args+=(--canonical-only); fi
-    (cd "$delivery_root" && DELIVERY_LOG="$log" bash "$delivery_helper" "$profile" "${args[@]}")
-    diff -u <(printf "%s\n" --optional-payload-dir "$output_dir/viewer-optional-payload" "${args[@]}") "$log/build-viewer-software-safe.sh"
-    diff -u <(printf "%s\n" --dist-dir "$output_dir/web-dist" --optional-payload-dir "$output_dir/viewer-optional-payload" "${args[@]}") "$log/copy-viewer-web-dist.sh"
-    diff -u <(printf "%s\n" --web-dist "$output_dir/web-dist" --optional-payload-dir "$output_dir/viewer-optional-payload" --out-file "$output_dir/oasis7-viewer-web-delivery.tar.gz" "${args[@]}") "$log/package-viewer-web-delivery.sh"
-    [[ -d "$delivery_root/$output_dir/web-dist" && -d "$delivery_root/$output_dir/viewer-optional-payload" ]]
-  done
+  log="$TMPDIR/$profile-delivery-log"
+  mkdir -p "$log"
+  (cd "$delivery_root" && DELIVERY_LOG="$log" bash "$delivery_helper" "$profile")
+  diff -u <(printf "%s\n" --optional-payload-dir "$output_dir/viewer-optional-payload") "$log/build-viewer-software-safe.sh"
+  diff -u <(printf "%s\n" --dist-dir "$output_dir/web-dist" --optional-payload-dir "$output_dir/viewer-optional-payload") "$log/copy-viewer-web-dist.sh"
+  diff -u <(printf "%s\n" --web-dist "$output_dir/web-dist" --optional-payload-dir "$output_dir/viewer-optional-payload" --out-file "$output_dir/oasis7-viewer-web-delivery.tar.gz") "$log/package-viewer-web-delivery.sh"
+  [[ -d "$delivery_root/$output_dir/web-dist" && -d "$delivery_root/$output_dir/viewer-optional-payload" ]]
 done
 log="$TMPDIR/invalid-delivery-log"
 mkdir -p "$log"
-for invalid in --unknown mainnet; do
+for invalid in --unknown --canonical-only mainnet; do
   if (cd "$delivery_root" && DELIVERY_LOG="$log" bash "$delivery_helper" release "$invalid") >/dev/null 2>&1; then
     echo "release Web helper accepted invalid argument: $invalid" >&2; exit 1
   fi
 done
-if (cd "$delivery_root" && DELIVERY_LOG="$log" bash "$delivery_helper" release --canonical-only --canonical-only) >/dev/null 2>&1; then
-  echo "release Web helper accepted duplicate mode" >&2; exit 1
-fi
 [[ -z "$(ls -A "$log")" ]]
-if (cd "$delivery_root" && DELIVERY_LOG="$log" FAIL_CONSUMER=build-viewer-software-safe.sh bash "$delivery_helper" release --canonical-only); then
+if (cd "$delivery_root" && DELIVERY_LOG="$log" FAIL_CONSUMER=build-viewer-software-safe.sh bash "$delivery_helper" release); then
   echo "release Web helper continued after source consumer failure" >&2; exit 1
 else
   [[ $? == 23 ]]

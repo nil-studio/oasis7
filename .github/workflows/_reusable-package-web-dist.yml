@@ -77,10 +77,6 @@ on:
         required: false
         type: string
         default: ""
-      canonical_only_web:
-        required: false
-        type: boolean
-        default: false
     outputs:
       artifact-id:
         description: "Uploaded artifact ID for hosted-login-stage"
@@ -251,27 +247,19 @@ jobs:
         run: |
           mkdir -p "output/${{ inputs.output_subdir }}/web-dist" "output/${{ inputs.output_subdir }}/viewer-optional-payload"
           (
-            web_mode_args=()
-            if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
-              web_mode_args+=(--canonical-only)
-            fi
-            ./scripts/build-viewer-software-safe.sh --optional-payload-dir "output/${{ inputs.output_subdir }}/viewer-optional-payload" "${web_mode_args[@]}"
+            ./scripts/build-viewer-software-safe.sh --optional-payload-dir "output/${{ inputs.output_subdir }}/viewer-optional-payload"
             ./scripts/copy-viewer-web-dist.sh \
               --dist-dir "output/${{ inputs.output_subdir }}/web-dist" \
-              --optional-payload-dir "output/${{ inputs.output_subdir }}/viewer-optional-payload" "${web_mode_args[@]}"
+              --optional-payload-dir "output/${{ inputs.output_subdir }}/viewer-optional-payload"
             ./scripts/package-viewer-web-delivery.sh \
               --web-dist "output/${{ inputs.output_subdir }}/web-dist" \
               --optional-payload-dir "output/${{ inputs.output_subdir }}/viewer-optional-payload" \
-              --out-file "output/${{ inputs.output_subdir }}/oasis7-viewer-web-delivery.tar.gz" "${web_mode_args[@]}"
+              --out-file "output/${{ inputs.output_subdir }}/oasis7-viewer-web-delivery.tar.gz"
           )
       - name: Build web dists from trusted builder
         if: inputs.mode == 'package-delivery' && inputs.stage_trusted_web_builder
         run: |
-          web_mode_args=()
-          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
-            web_mode_args+=(--canonical-only)
-          fi
-          bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}" "${web_mode_args[@]}"
+          bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}"
       - name: Upload web dist artifacts
         if: inputs.mode == 'package-delivery'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -303,12 +291,8 @@ jobs:
       - name: Stage viewer web dist
         if: inputs.mode == 'hosted-login-stage'
         run: |
-          web_mode_args=()
-          if [[ "${{ inputs.canonical_only_web }}" == true ]]; then
-            web_mode_args+=(--canonical-only)
-          fi
-          ./scripts/build-viewer-software-safe.sh "${web_mode_args[@]}"
-          ./scripts/copy-viewer-web-dist.sh --dist-dir output/hosted-login/web "${web_mode_args[@]}"
+          ./scripts/build-viewer-software-safe.sh
+          ./scripts/copy-viewer-web-dist.sh --dist-dir output/hosted-login/web
           stage=output/hosted-login-stage
           mkdir -p "$stage"
           tar -czf "$stage/stage.tar.gz" -C output/hosted-login web

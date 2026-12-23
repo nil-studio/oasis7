@@ -390,7 +390,7 @@ def validate_release_publisher(text):
     assert 'needs: [plan, package-native]\n' in header
     assert ("if: >-\n      always() && !cancelled() && needs.plan.result == 'success' &&\n"
             "      needs.package-native.result == 'success' &&\n"
-            "      needs.plan.outputs.readOnly != 'true' && !inputs.canonical_only_web\n") in header
+            "      needs.plan.outputs.readOnly != 'true'\n") in header
     assert '    cache-mode: none\n' in header and '    timeout-minutes: 10\n' in header
     assert '    runs-on: ubuntu-24.04\n' in header and '    env:' not in header
     image = '    container:' in header
@@ -446,8 +446,8 @@ if '    container:' in publisher_text.split('  publish-release:\n',1)[1]:
             publisher_text.replace('      packages: read', '      packages: write'),
             publisher_text.replace('      contents: write', '      contents: read'),
             publisher_text.replace('timeout-minutes: 10', 'timeout-minutes: 11'),
-            publisher_text.replace("needs.plan.outputs.readOnly != 'true' && !inputs.canonical_only_web",
-                                   "needs.plan.outputs.readOnly != 'true'"),
+            publisher_text.replace("needs.plan.outputs.readOnly != 'true'",
+                                   "needs.plan.outputs.readOnly == 'true'"),
             publisher_text.replace('test "$object" = "$PLANNED_SHA"', ':'),
             publisher_text.replace('pattern: release-asset-*', 'pattern: *'),
             publisher_text.replace('            output/release/assets/oasis7-checksums.txt\n', '')):
@@ -705,11 +705,7 @@ with tempfile.TemporaryDirectory() as temporary:
     # Canonical-only must reach BOTH Web and native artifact consumers,
     # while publisher, index and cache writers remain independently blocked.
     def verify_canonical_native_stage(workflow):
-        dispatch = workflow.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
-        assert ("      canonical_only_web:\n"
-                "        description: Stage canonical-only Web and native installers (no public release or index)\n"
-                "        type: boolean\n"
-                "        default: false\n") in dispatch
+        assert "canonical_only_web" not in workflow
         def job(name):
             match = re.search(r"^  " + re.escape(name) +
                               r":\n(.*?)(?=^  [\w-]+:\n|\Z)", workflow, re.M | re.S)
@@ -720,40 +716,31 @@ with tempfile.TemporaryDirectory() as temporary:
         assert "needs.release_gate.result == 'success'" in web
         assert "stage_trusted_web_builder: true" in web
         assert "web_builder_profile: release" in web
-        assert "canonical_only_web: ${{ inputs.canonical_only_web }}" in web
         assert "web_dist_artifact_name: release-web-dists" in web
         assert "web_delivery_artifact_name: release-viewer-web-delivery" in web
-        for name in ("cache-bootstrap-maintenance", "cache-maintenance",
-                     "publish-release", "package-index"):
+        for name in ("cache-bootstrap-maintenance", "cache-maintenance", "publish-release"):
             candidate = job(name)
             predicate = re.search(r"^    if: >-\n(.*?)(?=^    \S)", candidate, re.M | re.S)
-            assert predicate and "!inputs.canonical_only_web" in predicate[1], name
+            assert predicate and "needs.plan.outputs.readOnly != 'true'" in predicate[1], name
         native = job("package-native")
         native_predicate = re.search(r"^    if: >-\n(.*?)(?=^    \S)", native, re.M | re.S)
-        assert native_predicate and "!inputs.canonical_only_web" not in native_predicate[1]
-        assert "needs.build-web-dist.result == 'success'" in native_predicate[1]
-        assert "canonical_only_web: ${{ inputs.canonical_only_web }}" in native
+        assert native_predicate and "needs.build-web-dist.result == 'success'" in native_predicate[1]
         reusable = (repo / ".github/workflows/_reusable-package-native.yml").read_text()
-        assert "      canonical_only_web:\n        required: false\n        type: boolean\n        default: false" in reusable
+        assert "canonical_only_web" not in reusable and "--canonical-only" not in reusable
         prepare = (repo / "scripts/release-prepare-bundle.sh").read_text()
+        assert "--canonical-only" not in prepare
         for content, token in ((reusable, "release-prepare-bundle.sh"),
                                (reusable, "package-native-installer.sh"),
                                (prepare, "build-game-launcher-bundle.sh")):
-            assert token in content and "--canonical-only" in content
-        assert reusable.count('if [[ "${{ inputs.canonical_only_web }}" == true ]]; then') >= 3
-        assert reusable.count('"${canonical_args[@]}"') >= 3
-        assert "WEB_MODE_ARGS=()" in prepare
-        assert 'if [[ "$CANONICAL_ONLY" == 1 ]]' in prepare
-        assert '"${WEB_MODE_ARGS[@]}"' in prepare
+            assert token in content
         assert subprocess.run(["bash", "-n", str(repo / "scripts/release-prepare-bundle.sh")]).returncode == 0
         assert "contents: write" in job("publish-release")
         assert "needs.plan.outputs.readOnly == 'true'" in job("package-index")
     verify_canonical_native_stage(release_text)
     for previous, changed in (
-        ("        default: false\n\npermissions:", "        default: true\n\npermissions:"),
-        ("canonical_only_web: ${{ inputs.canonical_only_web }}", "canonical_only_web: true"),
         ("needs.release_gate.result == 'success'", "true"),
-        ("!inputs.canonical_only_web", "true"),
+        ("needs.plan.outputs.readOnly != 'true'", "true"),
+        ("      needs.plan.outputs.readOnly == 'true'\n", "      true\n"),
     ):
         assert previous in release_text, previous
         try:
@@ -790,15 +777,13 @@ trusted_stage = reusable_job.split("      - name: Build web dists from trusted b
     "      - name: Upload web dist artifacts\n", 1)[0]
 def validate_trusted_stage(stage):
     assert "if: inputs.mode == 'package-delivery' && inputs.stage_trusted_web_builder" in stage
-    assert "web_mode_args=()\n" in stage
-    assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then\n' in stage
-    assert 'web_mode_args+=(--canonical-only)\n' in stage
-    assert 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}" "${web_mode_args[@]}"' in stage
+    assert "--canonical-only" not in stage and "canonical_only_web" not in stage
+    assert 'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}"\n' in stage
 validate_trusted_stage(trusted_stage)
 for expected, bad in (
-    ('if [[ "${{ inputs.canonical_only_web }}" == true ]]; then', "if true; then"),
-    ("web_mode_args+=(--canonical-only)", ":"),
-    ('"${web_mode_args[@]}"', ""),
+    ("if: inputs.mode == 'package-delivery' && inputs.stage_trusted_web_builder", "if: true"),
+    ('bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}"\n',
+     'bash "$RUNNER_TEMP/oasis7-package-build-web-dists.sh" "${{ inputs.web_builder_profile }}" --canonical-only\n'),
 ):
     assert expected in trusted_stage
     try:
@@ -850,21 +835,14 @@ with tempfile.TemporaryDirectory() as temp:
             "./scripts/package-viewer-web-delivery.sh"], (profile, args)
         assert "--web-dist" in args and outdir + "/web-dist" in args
         assert "--out-file" in args and outdir + "/oasis7-viewer-web-delivery.tar.gz" in args
-    # Exercise the actual trusted helper in opt-in mode for both packaging profiles.
+    # Retired --canonical-only argument must fail closed on both packaging profiles.
     for profile in ("release", "mainnet"):
         calls.write_bytes(b"")
         result = subprocess.run(
             ["bash", str(helper), profile, "--canonical-only"],
             cwd=work, env=env, capture_output=True, text=True,
         )
-        assert result.returncode == 0, (profile, result.stderr)
-        args = calls.read_bytes().decode().split("\0")
-        assert args.count("--canonical-only") == 3, (profile, args)
-        assert [v for v in args if v.startswith("./scripts/")] == [
-            "./scripts/build-viewer-software-safe.sh",
-            "./scripts/copy-viewer-web-dist.sh",
-            "./scripts/package-viewer-web-delivery.sh",
-        ], (profile, args)
+        assert result.returncode != 0 and calls.read_bytes() == b"", (profile, result.stderr)
     for invalid in ([], ["testnet"], ["release", "--unexpected"], ["mainnet; touch injected"]):
         calls.write_bytes(b"")
         result = subprocess.run(["bash", str(helper), *invalid], cwd=work, env=env, capture_output=True)

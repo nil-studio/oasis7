@@ -2184,14 +2184,12 @@ run_oasis7_viewer_visual_test_build() {
 }
 
 run_oasis7_viewer_canonical_compiled_http_smoke() {
-  # Run after all release/browser consumers; the opt-in conversion deliberately
-  # removes old aliases from the existing REAL compiled release dist. This
-  # verifies actual produced bytes, not the stub used by local HTTP fixtures.
+  # Verify actual produced bytes in the canonical release dist after all browser consumers.
   local release_dist="$repo_root/crates/oasis7_viewer/dist"
   if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
     release_dist="$(node "$repo_root/crates/oasis7_viewer/scripts/viewer-local-output.mjs" dist release)" || return
   fi
-  run ./scripts/build-viewer-software-safe.sh --canonical-only
+  run ./scripts/build-viewer-software-safe.sh
   run python3 scripts/tests/release-web-startup.test.py --compiled-viewer-dist "$release_dist"
 }
 
