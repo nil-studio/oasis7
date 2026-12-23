@@ -46,5 +46,5 @@
 
 ## 已知事项
 - `mintsig:v1` 仍为可重算摘要语义，不等同于真实私钥签名；后续可平滑升级到硬签名方案（如 `mintsig:v2`）。
-- 原发布窗口曾记录无关格式化漂移（不是今日工作区状态）：`crates/oasis7_runtime/src/node_points.rs`，本轮未回退。
+- 原发布窗口曾记录无关格式化漂移（不是今日工作区状态）：`crates/oasis7_runtime_kernel/src/node_points.rs`，本轮未回退。
 - 历史 `oasis7_viewer_live` 命令与 flags 不再构成当前运行入口；现行证据以 chain-runtime CLI、runtime root 与 report artifacts 为准。

@@ -542,7 +542,7 @@ API、Agent和Viewer消费原 family canonical outcome：terms/render及政策�
 [r3]: ../../../crates/oasis7_world_state/src/world/economic_contract_publication.rs
 [r4]: ../../../crates/oasis7_runtime/src/world/module_runtime.rs
 [r5]: ../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs
-[r6]: ../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs
+[r6]: ../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs
 [r7]: ../wasm/wasm-interface.md#sr2-metering-contract
 [r8]: indirect-control-agency-execution-and-continuation.design.md#des-wr-ia-007
 [r9]: ../design.md#62-unified-executiontransaction-architecture-p0

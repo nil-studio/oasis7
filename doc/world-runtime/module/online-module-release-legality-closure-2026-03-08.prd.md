@@ -97,7 +97,7 @@
   - `crates/oasis7_runtime/src/world/release_manifest.rs`
   - `crates/oasis7_runtime/src/builtin_wasm_identity_manifest.rs`
   - `crates/oasis7_runtime/src/{m1,m4,m5}_builtin_wasm_artifact.rs`
-  - `crates/oasis7_runtime/src/builtin_wasm_materializer.rs`
+  - `crates/oasis7_runtime_kernel/src/builtin_wasm_materializer.rs`
   - `crates/oasis7_wasm_materializer/src/builtin_identity_sync.rs`
   - `doc/p2p/consensus/builtin-wasm-identity-consensus.prd.md`
   - `doc/p2p/prd.md`（PoS 与 committed execution 当前合同）

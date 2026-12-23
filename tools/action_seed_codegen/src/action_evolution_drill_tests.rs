@@ -239,7 +239,7 @@ fn committed_generated_outlets_parse_cleanly_and_respect_file_size_cap() {
             "crates/oasis7_agent_api/src/world_action/generated_action_serialize_head.rs",
             "crates/oasis7_agent_api/src/world_action/generated_action_serialize_tail.rs",
             "crates/oasis7_agent_api/src/world_action/generated_action_serialize_payloads.rs",
-            "crates/oasis7_runtime/src/world/generated_action_kind_labels.rs",
+            "crates/oasis7_runtime_kernel/src/world/generated_action_kind_labels.rs",
         ] {
             let content = std::fs::read_to_string(root.join(rel))
                 .unwrap_or_else(|e| panic!("read {rel}: {e}"));

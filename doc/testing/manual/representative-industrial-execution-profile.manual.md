@@ -53,7 +53,7 @@
 
 独立审阅者从原公式重新算，不只检查作者表中两个数字相等。明确核所有product validation resolver命中：iron1次、slag无适用validator且本profile正面声明not_required；完整module registry/订阅集合不能留下隐藏调用。记录逐个原tick/background writer及其输入、是否触发、资源delta；任何漏读或额外delta使字面终值不可用，需修正前态和预算或记录not_run，而非补零。
 
-费用来源使用 [原公式](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs)、[metering](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)、[产品模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_product_module_template.rs)与原authority验证。外部签发/托管/人工或模型服务费按真实环境另记；本次未发生的费用写未发生/未测，不把游戏E单位换成现实价格。
+费用来源使用 [原公式](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs)、[metering](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)、[产品模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_product_module_template.rs)与原authority验证。外部签发/托管/人工或模型服务费按真实环境另记；本次未发生的费用写未发生/未测，不把游戏E单位换成现实价格。
 
 <a id="rie-m02"></a>
 ## 3. RIE-M02：两个独立正常例与消费者

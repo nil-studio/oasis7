@@ -6,7 +6,7 @@ use super::World;
 use crate::agent_state::{BodyKernelView, BodySlotType, CargoEntityEntry};
 
 mod body_expansion;
-mod body_validation;
+pub(super) use oasis7_runtime_kernel::world::body_validation as body_validation;
 pub(super) use body_expansion::prepare_expansion_with_work;
 pub(super) use body_validation::{
     BodyKernelValidationFailure, validate_body_kernel_view, validate_body_kernel_view_with_work,

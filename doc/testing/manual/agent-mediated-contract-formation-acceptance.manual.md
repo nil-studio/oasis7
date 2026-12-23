@@ -37,7 +37,7 @@
 
 费用只来自固定、合法且适用于本 profile 的政策/计费 authority，按原资产向明示合法 treasury 接收账入账。runtime payer 由实际 artifact owner authority 解析，不能默认等于提交方或由客户端选择；它必须是两名已明确授权的当事 Agent 之一，不能让第三方支付，也不能因 owner 缺失、查找失败或关闭计费开关而免费绕过。各人各资源总扣减受已接受上限约束；实际计费输入、成本、payer 或政策漂移按原合同拒绝/重报价。生产适用授权不成立或费用闭包不完整时保持 blocked/unsupported，合法测试输入不证明生产适用。本 profile 不引入 burn sink、奖励、声誉变化、公共 levy 或新税率；有未承接的强制费用/效果时不能忽略后继续提交。
 
-以下数字仅用于实施提供合法测试费用快照时的复算示例，不是生产参数或推荐交换比例。测试交易费为 A 支付 1 Electricity、B 支付 1 Data；合法 artifact owner/payer 为 A，固定计费输入与输出各 1024 bytes、2 effects、1 emit、`new_state=true`。按基线 [runtime 费用函数](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs)，这一输入的 compute 费为 7 Data、用电为 5 Electricity；[payer 解析与费用准备](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)不能用提交方身份替代。该例只在实际 profile 的输入、输出、界限与费用 authority 均匹配时使用，不能伪填 effect/byte 数压低费用；其他合法输入须重算全部账户。
+以下数字仅用于实施提供合法测试费用快照时的复算示例，不是生产参数或推荐交换比例。测试交易费为 A 支付 1 Electricity、B 支付 1 Data；合法 artifact owner/payer 为 A，固定计费输入与输出各 1024 bytes、2 effects、1 emit、`new_state=true`。按基线 [runtime 费用函数](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs)，这一输入的 compute 费为 7 Data、用电为 5 Electricity；[payer 解析与费用准备](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)不能用提交方身份替代。该例只在实际 profile 的输入、输出、界限与费用 authority 均匹配时使用，不能伪填 effect/byte 数压低费用；其他合法输入须重算全部账户。
 
 | 资产 | A 初态 | B 初态 | treasury 初态 | 净交付 / 交易费 / runtime 费 | 完成后 A / B / treasury |
 | --- | --- | --- | --- | --- | --- |

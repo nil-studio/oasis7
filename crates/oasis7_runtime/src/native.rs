@@ -14,16 +14,16 @@ pub use oasis7_world_state::audit;
 pub use oasis7_world_state::builtin_factory_catalog;
 pub use oasis7_world_state::builtin_recipe_catalog;
 mod builtin_wasm_identity_manifest;
-mod builtin_wasm_materializer;
+pub(crate) use oasis7_runtime_kernel::builtin_wasm_materializer;
 pub use oasis7_world_state::capability_authorization;
 mod cognition;
 pub use oasis7_world_state::cognition_feedback_contract;
 
-mod cognition_recovery;
-mod cognition_retention;
-mod cognition_scheduler;
+pub(crate) use oasis7_runtime_kernel::cognition_recovery;
+pub(crate) use oasis7_runtime_kernel::cognition_retention;
+pub(crate) use oasis7_runtime_kernel::cognition_scheduler;
 mod cognition_validation;
-mod cognition_wake;
+pub(crate) use oasis7_runtime_kernel::cognition_wake;
 pub use oasis7_world_state::codec;
 pub use oasis7_world_state::commitment_envelope;
 pub use oasis7_world_state::commitment_envelope::{
@@ -45,7 +45,7 @@ mod events {
     pub(crate) mod recipe_origin_tests;
 }
 pub use oasis7_world_state::formal_retained_history;
-mod gameplay;
+pub(crate) use oasis7_runtime_kernel::gameplay;
 pub use oasis7_world_state::gameplay_state;
 pub use oasis7_world_state::governance;
 
@@ -53,20 +53,20 @@ mod m1_builtin_wasm_artifact;
 mod m4_builtin_wasm_artifact;
 mod m5_builtin_wasm_artifact;
 pub use oasis7_world_state::main_token;
-mod major_world_event;
+pub(crate) use oasis7_runtime_kernel::major_world_event;
 pub use oasis7_world_state::manifest;
-mod module_source_compiler;
-mod module_store;
+pub(crate) use oasis7_runtime_kernel::module_source_compiler;
+pub(crate) use oasis7_runtime_kernel::module_store;
 pub use oasis7_world_state::modules;
-mod node_points;
-mod node_points_runtime;
-mod operability;
+pub(crate) use oasis7_runtime_kernel::node_points;
+pub(crate) use oasis7_runtime_kernel::node_points_runtime;
+pub(crate) use oasis7_runtime_kernel::operability;
 pub use oasis7_world_state::policy;
 pub use oasis7_world_state::reward_asset;
 mod rule_builtin_wasm_artifact;
-mod rules;
+pub(crate) use oasis7_runtime_kernel::rules;
 mod segmenter;
-mod signer;
+pub(crate) use oasis7_runtime_kernel::signer;
 pub use oasis7_world_state::snapshot;
 mod snapshot_delta;
 pub use snapshot_delta::{
@@ -507,7 +507,7 @@ pub use domains::institutions::{
     WorldGovernanceFinalityRegistryProjectionV1, WorldGovernanceMembershipView,
 };
 
-pub mod chain_resource;
+pub use oasis7_runtime_kernel::chain_resource;
 
 mod native_task_context;
 pub(crate) mod service_context;

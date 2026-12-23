@@ -11,7 +11,8 @@ use std::path::Path;
 use syn::{Item, ItemEnum};
 
 const ACTION_SOURCE: &str = "crates/oasis7_agent_api/src/world_action/action.rs";
-const LABELS_OUTLET: &str = "crates/oasis7_runtime/src/world/generated_action_kind_labels.rs";
+const LABELS_OUTLET: &str =
+    "crates/oasis7_runtime_kernel/src/world/generated_action_kind_labels.rs";
 
 /// Explicit locked `(index, variant_name, action_kind_label)` table for `Action`.
 ///

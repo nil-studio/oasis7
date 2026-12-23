@@ -261,7 +261,7 @@ host 在进入 canonical execution 前做有界源读取，单次 source 获取�
 
 真实模块 payer 仍由当前 manifest 的 `module_artifact_owners` 解析，首版要求它就是 O；不是由请求者任填 `payer=O`。费用授权和原 hold 给当前合法 execution/drain 明确的狭义消费范围，不能借它执行新程序、取 A/B 的资源或扩大金额。不要把未来原运输收入、未到账 tariff、其他 purpose hold 或新 owner 的资产当费用来源。
 
-原 [fee arithmetic](../../../crates/oasis7_runtime/src/world/incremental_module_fee.rs) 定义 `units(0)=0`，正字节数为向上取整的 KiB。实际 `D = units(input_bytes) + units(output_bytes) + 2×effects + emits`，`E = 1 + effects + emits + is_some(new_state)`；以真实 host input/output、effect/emit 个数和 new_state 复算，并与 `ModuleRuntimeCharged` 及原 world treasury 对账。预检用同文件 `upper_bound` 与整个允许调用闭包，不按预估实际值。§9.1 的最大输入 256 KiB、输出 64 KiB、effects/emits 各 8 给每调用保守上界 `U_D=344, U_E=18`，只是已有公式的上界，实际不按 344/18 一律收费。
+原 [fee arithmetic](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs) 定义 `units(0)=0`，正字节数为向上取整的 KiB。实际 `D = units(input_bytes) + units(output_bytes) + 2×effects + emits`，`E = 1 + effects + emits + is_some(new_state)`；以真实 host input/output、effect/emit 个数和 new_state 复算，并与 `ModuleRuntimeCharged` 及原 world treasury 对账。预检用同文件 `upper_bound` 与整个允许调用闭包，不按预估实际值。§9.1 的最大输入 256 KiB、输出 64 KiB、effects/emits 各 8 给每调用保守上界 `U_D=344, U_E=18`，只是已有公式的上界，实际不按 344/18 一律收费。
 
 | 操作分类 | accepted 次数/预算槽 | 原费用及效果 |
 | --- | --- | --- |

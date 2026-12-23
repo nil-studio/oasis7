@@ -435,7 +435,7 @@ proposer 可以提交候选 receipt；active validator 必须从同一 committed
 
 同一 Tick 先折旧，后维护或排产。即使没有玩家动作，也要结算存量厂房。建成当轮、当前耐久度为零或无维护需求时不扣损耗。零损耗不产生折旧事件。折旧不消耗维修零件，也不向玩家、工件所有人或国库新增收费。队首维修读取最新耐久度与物料，恢复不能重复扣损耗或扣料。
 
-按[自治规则组合](#runtime-autonomous-tick-rule)接入时，保留[原生模型](../../crates/oasis7_runtime/src/world/factory_depreciation.rs)的参数和事件语义。第一版只需一个计算节点。验收见[折旧与恢复对照](runtime/runtime-integration.md#factory-wear-integration)。
+按[自治规则组合](#runtime-autonomous-tick-rule)接入时，保留[原生模型](../../crates/oasis7_runtime_kernel/src/world/factory_depreciation.rs)的参数和事件语义。第一版只需一个计算节点。验收见[折旧与恢复对照](runtime/runtime-integration.md#factory-wear-integration)。
 
 ### Factory site admission and construction power contract
 
@@ -511,7 +511,7 @@ Site registration、location anchor、Agent location assignment、ownership/acce
 - Direct raw governance proposal `Approved`, `Queued`, and `Applied` events prepare a full-event-bound proposal replacement before publication. They retain the raw reducer's rejection, queue-validation, and informational applied-hash behavior while keeping the specialized paired approval/queue and governed manifest-application batches unchanged.
 - Direct raw capability admission events with replayable authority proof, agent/system identity, invocation context, budget account, or grant now use a full-event-bound prepared sidecar projection. The four admission maps and derived authorization root publish atomically; legacy unbound authority shapes remain fail-closed, while command commits and effect-receipt closure retain their larger specialized transaction boundaries.
 - Persisted instances retain module identity/version/hash, owner, install target, activation state, and installation time so replay routes by stable instance identity rather than global `module_id` replacement. Governed proposal apply now stages ordered lifecycle events and every touched registry/artifact/schedule/cache/manifest/proposal/journal/consensus projection in a typed prepared batch and publishes only on full success; atomically aligning registry with persisted instance state, recovery/replay, receipt/outbox, and every non-proposal lifecycle entrypoint remains a target transaction contract.
-- Evidence anchors: `crates/oasis7_runtime/src/module_store.rs`, `runtime/error.rs`, `runtime/tests/persistence.rs`, and `runtime/world/module_store_load_transaction_regressions.rs` cover default roundtrip, tamper rejection, legacy no-store load, and late-record atomicity.
+- Evidence anchors: `crates/oasis7_runtime_kernel/src/module_store.rs`, `runtime/error.rs`, `runtime/tests/persistence.rs`, and `runtime/world/module_store_load_transaction_regressions.rs` cover default roundtrip, tamper rejection, legacy no-store load, and late-record atomicity.
 
 ## 里程碑
 - M1 (2026-03-03): 完成模块设计 PRD 主体重写与任务改造。
