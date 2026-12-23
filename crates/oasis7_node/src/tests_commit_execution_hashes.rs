@@ -223,10 +223,12 @@ fn pos_engine_quarantines_validator_on_commit_equivocation() {
         snapshot.misbehavior_evidence[0].validator_stake_root,
         snapshot.validator_stake_root
     );
-    assert!(snapshot
-        .validator_stake_proofs
-        .iter()
-        .all(|proof| !proof.leaf_hash.is_empty()));
+    assert!(
+        snapshot
+            .validator_stake_proofs
+            .iter()
+            .all(|proof| !proof.leaf_hash.is_empty())
+    );
 }
 
 #[test]

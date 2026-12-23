@@ -1,4 +1,6 @@
-fn parse_accept_economic_contract(
+use super::*;
+
+pub(super) fn parse_accept_economic_contract(
     parsed: &LlmDecisionPayload,
     agent_id: &str,
 ) -> Result<Action, String> {
@@ -19,7 +21,7 @@ fn parse_accept_economic_contract(
     })
 }
 
-fn parse_settle_economic_contract(
+pub(super) fn parse_settle_economic_contract(
     parsed: &LlmDecisionPayload,
     agent_id: &str,
 ) -> Result<Action, String> {
@@ -45,7 +47,7 @@ fn parse_settle_economic_contract(
     })
 }
 
-fn parse_required_owner(
+pub(super) fn parse_required_owner(
     raw: Option<&str>,
     decision: &str,
     field_name: &str,
@@ -55,7 +57,10 @@ fn parse_required_owner(
     parse_owner_spec(raw, agent_id)
 }
 
-fn parse_owner_or_self(raw: Option<&str>, agent_id: &str) -> Result<ResourceOwner, String> {
+pub(super) fn parse_owner_or_self(
+    raw: Option<&str>,
+    agent_id: &str,
+) -> Result<ResourceOwner, String> {
     match raw {
         Some(owner) => parse_owner_spec(owner, agent_id),
         None => Ok(ResourceOwner::Agent {
@@ -64,7 +69,7 @@ fn parse_owner_or_self(raw: Option<&str>, agent_id: &str) -> Result<ResourceOwne
     }
 }
 
-fn parse_agent_identity_or_self(
+pub(super) fn parse_agent_identity_or_self(
     raw: Option<&str>,
     decision: &str,
     field_name: &str,
@@ -84,7 +89,7 @@ fn parse_agent_identity_or_self(
     }
 }
 
-fn parse_required_text(
+pub(super) fn parse_required_text(
     raw: Option<&str>,
     decision: &str,
     field_name: &str,
@@ -97,7 +102,11 @@ fn parse_required_text(
     Ok(normalized.to_string())
 }
 
-fn parse_positive_i64(value: Option<i64>, decision: &str, field_name: &str) -> Result<i64, String> {
+pub(super) fn parse_positive_i64(
+    value: Option<i64>,
+    decision: &str,
+    field_name: &str,
+) -> Result<i64, String> {
     let value = value.ok_or_else(|| format!("{decision} missing `{field_name}`"))?;
     if value <= 0 {
         return Err(format!("{decision} requires positive {field_name}"));
@@ -105,7 +114,7 @@ fn parse_positive_i64(value: Option<i64>, decision: &str, field_name: &str) -> R
     Ok(value)
 }
 
-fn parse_non_negative_i64_with_default(
+pub(super) fn parse_non_negative_i64_with_default(
     value: Option<i64>,
     decision: &str,
     field_name: &str,
@@ -118,7 +127,11 @@ fn parse_non_negative_i64_with_default(
     Ok(value)
 }
 
-fn parse_hex_bytes(raw: Option<&str>, decision: &str, field_name: &str) -> Result<Vec<u8>, String> {
+pub(super) fn parse_hex_bytes(
+    raw: Option<&str>,
+    decision: &str,
+    field_name: &str,
+) -> Result<Vec<u8>, String> {
     let raw = parse_required_text(raw, decision, field_name)?;
     let normalized = raw.strip_prefix("0x").unwrap_or(raw.as_str());
     let bytes = hex::decode(normalized)
@@ -131,7 +144,7 @@ fn parse_hex_bytes(raw: Option<&str>, decision: &str, field_name: &str) -> Resul
     Ok(bytes)
 }
 
-fn parse_source_files(
+pub(super) fn parse_source_files(
     raw: Option<&BTreeMap<String, String>>,
     decision: &str,
     field_name: &str,
@@ -159,7 +172,11 @@ fn parse_source_files(
     Ok(files)
 }
 
-fn parse_positive_u64(value: Option<u64>, decision: &str, field_name: &str) -> Result<u64, String> {
+pub(super) fn parse_positive_u64(
+    value: Option<u64>,
+    decision: &str,
+    field_name: &str,
+) -> Result<u64, String> {
     let value = value.ok_or_else(|| format!("{decision} missing `{field_name}`"))?;
     if value == 0 {
         return Err(format!("{decision} requires positive {field_name}"));
@@ -167,7 +184,7 @@ fn parse_positive_u64(value: Option<u64>, decision: &str, field_name: &str) -> R
     Ok(value)
 }
 
-fn parse_positive_u64_list(
+pub(super) fn parse_positive_u64_list(
     value: Option<&[u64]>,
     decision: &str,
     field_name: &str,
@@ -182,7 +199,7 @@ fn parse_positive_u64_list(
     Ok(value.to_vec())
 }
 
-fn parse_optional_positive_u64(
+pub(super) fn parse_optional_positive_u64(
     value: Option<u64>,
     decision: &str,
     field_name: &str,
@@ -196,7 +213,7 @@ fn parse_optional_positive_u64(
     Ok(Some(value))
 }
 
-fn parse_required_text_list(
+pub(super) fn parse_required_text_list(
     value: Option<&[String]>,
     decision: &str,
     field_name: &str,
@@ -216,7 +233,7 @@ fn parse_required_text_list(
     Ok(out)
 }
 
-fn parse_required_agent_identity_list(
+pub(super) fn parse_required_agent_identity_list(
     value: Option<&[String]>,
     decision: &str,
     field_name: &str,
@@ -235,7 +252,7 @@ fn parse_required_agent_identity_list(
     Ok(out)
 }
 
-fn parse_optional_non_empty_text(
+pub(super) fn parse_optional_non_empty_text(
     raw: Option<&str>,
     decision: &str,
     field_name: &str,
@@ -250,7 +267,7 @@ fn parse_optional_non_empty_text(
     Ok(Some(normalized.to_string()))
 }
 
-fn parse_social_stake(
+pub(super) fn parse_social_stake(
     payload: Option<&LlmSocialStakePayload>,
     decision: &str,
 ) -> Result<Option<SocialStake>, String> {
@@ -272,7 +289,9 @@ fn parse_social_stake(
     Ok(Some(SocialStake { kind, amount }))
 }
 
-fn parse_social_adjudication_decision(value: &str) -> Option<SocialAdjudicationDecision> {
+pub(super) fn parse_social_adjudication_decision(
+    value: &str,
+) -> Option<SocialAdjudicationDecision> {
     match value.trim().to_ascii_lowercase().as_str() {
         "confirm" => Some(SocialAdjudicationDecision::Confirm),
         "retract" => Some(SocialAdjudicationDecision::Retract),
@@ -280,7 +299,7 @@ fn parse_social_adjudication_decision(value: &str) -> Option<SocialAdjudicationD
     }
 }
 
-fn parse_power_order_side(value: &str) -> Option<PowerOrderSide> {
+pub(super) fn parse_power_order_side(value: &str) -> Option<PowerOrderSide> {
     match value.trim().to_ascii_lowercase().as_str() {
         "buy" => Some(PowerOrderSide::Buy),
         "sell" => Some(PowerOrderSide::Sell),

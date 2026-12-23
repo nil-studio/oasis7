@@ -1,7 +1,7 @@
 use super::prompt_assembly::PromptSectionKind;
 use super::*;
 
-fn seed_known_factory<C: LlmCompletionClient>(
+pub(super) fn seed_known_factory<C: LlmCompletionClient>(
     behavior: &mut LlmAgentBehavior<C>,
     factory_id: &str,
     factory_kind: &str,
@@ -151,7 +151,7 @@ fn llm_agent_limits_module_call_rounds() {
     assert_eq!(trace.llm_effect_receipts.len(), 1);
 }
 
-fn cognition_request_context_with_budget(
+pub(super) fn cognition_request_context_with_budget(
     max_model_calls: u32,
     max_tool_calls: u32,
 ) -> oasis7_agent_api::ContinuousAgentRequestContextV1 {

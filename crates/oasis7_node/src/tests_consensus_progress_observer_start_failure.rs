@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn failed_runtime_worker_spawn_restores_observer_for_retry() {
     run_test_with_timeout(
@@ -21,13 +23,12 @@ fn failed_runtime_worker_spawn_restores_observer_for_retry() {
                 &[("node-observer-start-retry", 103)],
             ))
             .expect("pos config");
-            let mut runtime = NodeRuntime::new(config).with_consensus_progress_observer(
-                RestartHandoffObserver {
+            let mut runtime =
+                NodeRuntime::new(config).with_consensus_progress_observer(RestartHandoffObserver {
                     control: Arc::clone(&control),
                     blocks: false,
                     generation: 0,
-                },
-            );
+                });
 
             runtime.fail_next_worker_spawn_for_test();
             assert!(

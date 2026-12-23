@@ -7,9 +7,15 @@ use oasis7_proto::distributed::WorldHeadAnnounce;
 use oasis7_proto::distributed_checkpoint_lineage::CheckpointLineageHeadV1;
 use oasis7_proto::distributed_dht::DistributedDht;
 
-include!("tests_storage_replication_first_ready_checkpoint_network.rs");
+#[path = "tests_storage_replication_first_ready_checkpoint_network.rs"]
+mod network;
+#[path = "tests_storage_replication_first_ready_checkpoint_support.rs"]
+mod support;
 
-include!("tests_storage_replication_first_ready_checkpoint_support.rs");
+pub(super) use network::FirstReadyHeadCheckpointNetwork;
+use network::*;
+use support::*;
+pub(super) use support::{CheckpointProbeNonceGuard, lock_checkpoint_probe_nonce};
 
 pub(super) struct BootstrapBeforeIncrementalHook {
     pub(super) installed: Vec<u64>,

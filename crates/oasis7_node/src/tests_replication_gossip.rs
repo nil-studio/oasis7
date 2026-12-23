@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn config_with_gossip_rejects_empty_peers() {
     let bind_socket = UdpSocket::bind("127.0.0.1:0").expect("bind");
@@ -259,7 +261,8 @@ fn runtime_gossip_tracks_peer_committed_heads() {
         snapshot_a.consensus.network_committed_height >= 1
             && snapshot_b.consensus.network_committed_height >= 1
             && snapshot_b.consensus.peer_heads.iter().any(|head| {
-                head.node_id == "node-a" && head.height == snapshot_a.consensus.network_committed_height
+                head.node_id == "node-a"
+                    && head.height == snapshot_a.consensus.network_committed_height
             })
     });
     if !synced {
@@ -653,29 +656,35 @@ fn runtime_storage_validator_core_rebroadcasts_replicated_commit_heads() {
         dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
     > = Arc::new(TestInMemoryNetwork::default());
 
-    let config_a =
-        NodeConfig::new("node-a", "world-storage-validator-rebroadcast", NodeRole::Sequencer)
-            .expect("config a")
-            .with_tick_interval(Duration::from_millis(10))
-            .expect("tick a")
-            .with_pos_config(pos_config.clone())
-            .expect("pos config a")
-            .with_auto_attest_all_validators(true)
-            .with_replication(signed_replication_config(dir_a.clone(), 81));
-    let config_b =
-        NodeConfig::new("node-b", "world-storage-validator-rebroadcast", NodeRole::Storage)
-            .expect("config b")
-            .with_tick_interval(Duration::from_millis(10))
-            .expect("tick b")
-            .with_pos_config(pos_config)
-            .expect("pos config b")
-            .with_network_policy(NodeNetworkPolicy {
-                deployment_mode: oasis7_proto::distributed_dht::PeerDeploymentMode::Private,
-                node_role_claim: oasis7_proto::distributed_dht::PeerNodeRole::ValidatorCore,
-            })
-            .expect("storage validator-core policy")
-            .with_auto_attest_all_validators(true)
-            .with_replication(signed_replication_config(dir_b.clone(), 82));
+    let config_a = NodeConfig::new(
+        "node-a",
+        "world-storage-validator-rebroadcast",
+        NodeRole::Sequencer,
+    )
+    .expect("config a")
+    .with_tick_interval(Duration::from_millis(10))
+    .expect("tick a")
+    .with_pos_config(pos_config.clone())
+    .expect("pos config a")
+    .with_auto_attest_all_validators(true)
+    .with_replication(signed_replication_config(dir_a.clone(), 81));
+    let config_b = NodeConfig::new(
+        "node-b",
+        "world-storage-validator-rebroadcast",
+        NodeRole::Storage,
+    )
+    .expect("config b")
+    .with_tick_interval(Duration::from_millis(10))
+    .expect("tick b")
+    .with_pos_config(pos_config)
+    .expect("pos config b")
+    .with_network_policy(NodeNetworkPolicy {
+        deployment_mode: oasis7_proto::distributed_dht::PeerDeploymentMode::Private,
+        node_role_claim: oasis7_proto::distributed_dht::PeerNodeRole::ValidatorCore,
+    })
+    .expect("storage validator-core policy")
+    .with_auto_attest_all_validators(true)
+    .with_replication(signed_replication_config(dir_b.clone(), 82));
 
     let mut runtime_a = with_noop_execution_hook(NodeRuntime::new(config_a))
         .with_replication_network(NodeReplicationNetworkHandle::new(Arc::clone(&network)));
@@ -692,7 +701,8 @@ fn runtime_storage_validator_core_rebroadcasts_replicated_commit_heads() {
             .peer_heads
             .iter()
             .any(|head| head.node_id == "node-b")
-            && snapshot_b.consensus.replication_persisted_height >= snapshot_a.consensus.committed_height
+            && snapshot_b.consensus.replication_persisted_height
+                >= snapshot_a.consensus.committed_height
     });
     let snapshot_a = runtime_a.snapshot();
     let snapshot_b = runtime_b.snapshot();
@@ -876,9 +886,11 @@ fn runtime_gossip_replication_syncs_distfs_commit_files() {
         snapshot_b.consensus.known_peer_heads,
         snapshot_b.last_error
     );
-    assert!(files
-        .iter()
-        .any(|item| item.path.starts_with("consensus/commits/")));
+    assert!(
+        files
+            .iter()
+            .any(|item| item.path.starts_with("consensus/commits/"))
+    );
     assert!(dir_b.join("replication_remote_guards.json").exists());
 
     let _ = fs::remove_dir_all(&dir_a);
@@ -948,9 +960,11 @@ fn runtime_network_replication_syncs_distfs_commit_files() {
         replicated,
         "expected network replication to apply commit files, got files={files:?}"
     );
-    assert!(files
-        .iter()
-        .any(|item| item.path.starts_with("consensus/commits/")));
+    assert!(
+        files
+            .iter()
+            .any(|item| item.path.starts_with("consensus/commits/"))
+    );
 
     let _ = fs::remove_dir_all(&dir_a);
     let _ = fs::remove_dir_all(&dir_b);
@@ -976,22 +990,30 @@ fn runtime_network_replication_tracks_peer_heads_between_validator_sequencers() 
         dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
     > = Arc::new(TestInMemoryNetwork::default());
 
-    let config_a = NodeConfig::new("node-a", "world-network-repl-validator", NodeRole::Sequencer)
-        .expect("config a")
-        .with_tick_interval(Duration::from_millis(10))
-        .expect("tick a")
-        .with_pos_config(pos_config.clone())
-        .expect("pos config a")
-        .with_auto_attest_all_validators(true)
-        .with_replication(signed_replication_config(dir_a.clone(), 73));
-    let config_b = NodeConfig::new("node-b", "world-network-repl-validator", NodeRole::Sequencer)
-        .expect("config b")
-        .with_tick_interval(Duration::from_millis(10))
-        .expect("tick b")
-        .with_pos_config(pos_config)
-        .expect("pos config b")
-        .with_auto_attest_all_validators(true)
-        .with_replication(signed_replication_config(dir_b.clone(), 74));
+    let config_a = NodeConfig::new(
+        "node-a",
+        "world-network-repl-validator",
+        NodeRole::Sequencer,
+    )
+    .expect("config a")
+    .with_tick_interval(Duration::from_millis(10))
+    .expect("tick a")
+    .with_pos_config(pos_config.clone())
+    .expect("pos config a")
+    .with_auto_attest_all_validators(true)
+    .with_replication(signed_replication_config(dir_a.clone(), 73));
+    let config_b = NodeConfig::new(
+        "node-b",
+        "world-network-repl-validator",
+        NodeRole::Sequencer,
+    )
+    .expect("config b")
+    .with_tick_interval(Duration::from_millis(10))
+    .expect("tick b")
+    .with_pos_config(pos_config)
+    .expect("pos config b")
+    .with_auto_attest_all_validators(true)
+    .with_replication(signed_replication_config(dir_b.clone(), 74));
 
     let mut runtime_a = with_noop_execution_hook(NodeRuntime::new(config_a))
         .with_replication_network(NodeReplicationNetworkHandle::new(Arc::clone(&network)))
@@ -1055,9 +1077,7 @@ fn runtime_network_replication_fetch_handlers_serve_commit_and_blob() {
                 .with_auto_attest_all_validators(true)
                 .with_replication(signed_replication_config(dir_a.clone(), 77));
             let mut runtime_a = with_noop_execution_hook(NodeRuntime::new(config_a))
-                .with_replication_network(NodeReplicationNetworkHandle::new(Arc::clone(
-                    &network,
-                )));
+                .with_replication_network(NodeReplicationNetworkHandle::new(Arc::clone(&network)));
 
             runtime_a.start().expect("start a");
             let committed = wait_until(Instant::now() + Duration::from_secs(2), || {
@@ -1082,7 +1102,8 @@ fn runtime_network_replication_fetch_handlers_serve_commit_and_blob() {
                 )
                 .expect("fetch commit response");
             let fetch_commit_response: super::replication::FetchCommitResponse =
-                serde_json::from_slice(&fetch_commit_response_payload).expect("decode fetch commit");
+                serde_json::from_slice(&fetch_commit_response_payload)
+                    .expect("decode fetch commit");
             assert!(fetch_commit_response.found);
             let commit_message = fetch_commit_response.message.expect("commit message");
             assert_eq!(commit_message.world_id, "world-network-fetch");

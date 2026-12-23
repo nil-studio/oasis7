@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn observer_consensus_endpoint_subscribes_without_publish() {
     let world_id = "world-observer-consensus-policy";
@@ -38,7 +40,9 @@ fn observer_consensus_endpoint_subscribes_without_publish() {
         .publish(commit_topic.as_str(), payload.as_slice())
         .expect("publish subscribed transport fixture");
     assert_eq!(
-        endpoint.drain_messages().expect("drain subscribed endpoint"),
+        endpoint
+            .drain_messages()
+            .expect("drain subscribed endpoint"),
         vec![GossipMessage::Commit(commit.clone())],
         "subscribed observer must receive exactly the identified commit"
     );

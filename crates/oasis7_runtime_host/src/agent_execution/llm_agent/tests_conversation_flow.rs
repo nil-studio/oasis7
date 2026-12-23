@@ -1,40 +1,22 @@
-fn provider_env_lock() -> &'static std::sync::Mutex<()> {
+use super::*;
+
+pub(super) fn provider_env_lock() -> &'static std::sync::Mutex<()> {
     oasis7_hosted_access::process_env::process_env_lock()
 }
-use super::*;
-use crate::agent::LlmChatRole;
-use crate::simulator_archive::archive::WorldEvent;
-use oasis7_simulator::GeoPos;
-use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_agent_api::world_resource::ResourceStock;
-use oasis7_simulator::{
-    Action, Observation, ObservedAgent, ObservedLocation, PowerOrderSide, RejectReason,
-    ResourceOwner, SocialAdjudicationDecision, SocialStake, WorldEventKind,
-};
-use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::collections::VecDeque;
-use std::io::{Read, Write};
-use std::net::{Shutdown, TcpListener};
-use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Default, Clone)]
-struct MockClient {
-    output: Option<String>,
-    err: Option<LlmClientError>,
+pub(super) struct MockClient {
+    pub(super) output: Option<String>,
+    pub(super) err: Option<LlmClientError>,
 }
 
-struct EnvVarGuard {
-    key: String,
-    previous: Option<String>,
+pub(super) struct EnvVarGuard {
+    pub(super) key: String,
+    pub(super) previous: Option<String>,
 }
 
 impl EnvVarGuard {
-    fn capture(key: impl Into<String>) -> Self {
+    pub(super) fn capture(key: impl Into<String>) -> Self {
         let key = key.into();
         Self {
             previous: std::env::var(key.as_str()).ok(),
@@ -62,11 +44,11 @@ impl Drop for EnvVarGuard {
     }
 }
 
-fn llm_env_lock() -> &'static std::sync::Mutex<()> {
+pub(super) fn llm_env_lock() -> &'static std::sync::Mutex<()> {
     provider_env_lock()
 }
 
-fn completion_turn_from_value(value: serde_json::Value) -> LlmCompletionTurn {
+pub(super) fn completion_turn_from_value(value: serde_json::Value) -> LlmCompletionTurn {
     if value
         .get("type")
         .and_then(|value| value.as_str())
@@ -88,7 +70,7 @@ fn completion_turn_from_value(value: serde_json::Value) -> LlmCompletionTurn {
     LlmCompletionTurn::Decision { payload: value }
 }
 
-fn next_json_start(raw: &str, from: usize) -> Option<usize> {
+pub(super) fn next_json_start(raw: &str, from: usize) -> Option<usize> {
     raw.get(from..)?
         .char_indices()
         .find_map(|(offset, ch)| match ch {
@@ -192,13 +174,13 @@ impl LlmCompletionClient for MockClient {
 }
 
 #[derive(Debug, Clone)]
-struct SequenceMockClient {
+pub(super) struct SequenceMockClient {
     outputs: RefCell<VecDeque<String>>,
     model: String,
 }
 
 impl SequenceMockClient {
-    fn new(outputs: Vec<String>) -> Self {
+    pub(super) fn new(outputs: Vec<String>) -> Self {
         Self {
             outputs: RefCell::new(outputs.into()),
             model: "gpt-test".to_string(),
@@ -228,12 +210,12 @@ impl LlmCompletionClient for SequenceMockClient {
 }
 
 #[derive(Debug, Clone)]
-struct StressMockClient {
+pub(super) struct StressMockClient {
     calls: Arc<AtomicUsize>,
 }
 
 impl StressMockClient {
-    fn new(calls: Arc<AtomicUsize>) -> Self {
+    pub(super) fn new(calls: Arc<AtomicUsize>) -> Self {
         Self { calls }
     }
 }
@@ -265,13 +247,13 @@ impl LlmCompletionClient for StressMockClient {
 }
 
 #[derive(Debug, Clone)]
-struct CountingSequenceMockClient {
+pub(super) struct CountingSequenceMockClient {
     outputs: RefCell<VecDeque<String>>,
     calls: Arc<AtomicUsize>,
 }
 
 impl CountingSequenceMockClient {
-    fn new(outputs: Vec<String>, calls: Arc<AtomicUsize>) -> Self {
+    pub(super) fn new(outputs: Vec<String>, calls: Arc<AtomicUsize>) -> Self {
         Self {
             outputs: RefCell::new(outputs.into()),
             calls,
@@ -301,7 +283,7 @@ impl LlmCompletionClient for CountingSequenceMockClient {
     }
 }
 
-fn make_observation() -> Observation {
+pub(super) fn make_observation() -> Observation {
     let mut self_resources = ResourceStock::default();
     self_resources
         .add(ResourceKind::Electricity, 30)
@@ -351,7 +333,7 @@ fn make_observation() -> Observation {
     }
 }
 
-fn make_dense_observation(time: u64, extra: usize) -> Observation {
+pub(super) fn make_dense_observation(time: u64, extra: usize) -> Observation {
     let mut observation = make_observation();
     observation.time = time;
 
@@ -382,7 +364,7 @@ fn make_dense_observation(time: u64, extra: usize) -> Observation {
     observation
 }
 
-fn base_config() -> LlmAgentConfig {
+pub(super) fn base_config() -> LlmAgentConfig {
     LlmAgentConfig {
         model: "gpt-test".to_string(),
         base_url: "https://example.invalid/v1".to_string(),
@@ -405,7 +387,7 @@ fn base_config() -> LlmAgentConfig {
 
 // Preserve the original three input values for every environment-config test,
 // rather than changing their models, provider URL, or credentials in the size cleanup.
-fn fixture_provider_env() -> BTreeMap<String, String> {
+pub(super) fn fixture_provider_env() -> BTreeMap<String, String> {
     let mut vars = BTreeMap::new();
     vars.insert(ENV_LLM_MODEL.to_string(), "gpt-4o-mini".to_string());
     vars.insert(
@@ -640,7 +622,10 @@ fn llm_env_var_rejects_removed_old_brand_prefix() {
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
-        oasis7_hosted_access::process_env::set_var(removed_old_brand_model.as_str(), "removed-old-brand-model");
+        oasis7_hosted_access::process_env::set_var(
+            removed_old_brand_model.as_str(),
+            "removed-old-brand-model",
+        );
     }
 
     assert!(llm_env_var(ENV_LLM_MODEL).is_none());
@@ -675,7 +660,10 @@ fn llm_config_from_env_for_agent_rejects_removed_old_brand_prefix() {
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
-        oasis7_hosted_access::process_env::set_var(removed_old_brand_model.as_str(), "removed-old-brand-model");
+        oasis7_hosted_access::process_env::set_var(
+            removed_old_brand_model.as_str(),
+            "removed-old-brand-model",
+        );
     }
     // SAFETY: This test/setup code mutates process environment in a controlled scope.
     unsafe {
@@ -706,7 +694,7 @@ fn llm_config_from_env_for_agent_rejects_removed_old_brand_prefix() {
     ));
 }
 
-fn removed_old_brand_llm_env(suffix: &str) -> String {
+pub(super) fn removed_old_brand_llm_env(suffix: &str) -> String {
     ["AGENT", "WORLD", "LLM", suffix].join("_")
 }
 
@@ -1117,7 +1105,7 @@ fn instrumented_stream_transport_error_reports_response_metadata() {
     }
 }
 
-fn spawn_slow_openai_like_server(response_delay: Duration) -> String {
+pub(super) fn spawn_slow_openai_like_server(response_delay: Duration) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind slow openai server");
     let bind = listener.local_addr().expect("listener addr");
     thread::spawn(move || {
@@ -1148,4 +1136,5 @@ fn spawn_slow_openai_like_server(response_delay: Duration) -> String {
     format!("http://127.0.0.1:{}/v1", bind.port())
 }
 
-include!("tests_response_tools.rs");
+#[path = "tests_response_tools.rs"]
+mod response_tools;

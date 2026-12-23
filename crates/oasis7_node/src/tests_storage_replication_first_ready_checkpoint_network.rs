@@ -1,17 +1,19 @@
+use super::*;
+
 #[derive(Clone)]
-pub(super) struct FirstReadyHeadCheckpointNetwork {
-    pub(super) inner: Arc<TestInMemoryNetwork>,
-    pub(super) fetch_protocols: Arc<Mutex<Vec<String>>>,
+pub(in super::super) struct FirstReadyHeadCheckpointNetwork {
+    pub(in super::super) inner: Arc<TestInMemoryNetwork>,
+    pub(in super::super) fetch_protocols: Arc<Mutex<Vec<String>>>,
 }
 
 #[derive(Clone)]
-struct PeerHeadCheckpointNetwork {
-    inner: Arc<TestInMemoryNetwork>,
-    fetch_protocols: Arc<Mutex<Vec<String>>>,
-    head: Arc<Mutex<super::replication::FetchHeadResponse>>,
-    checkpoint_fetch_available: Arc<AtomicBool>,
-    checkpoint_fetch_not_found: Arc<AtomicBool>,
-    connected_peer_ids: Vec<String>,
+pub(super) struct PeerHeadCheckpointNetwork {
+    pub(super) inner: Arc<TestInMemoryNetwork>,
+    pub(super) fetch_protocols: Arc<Mutex<Vec<String>>>,
+    pub(super) head: Arc<Mutex<super::replication::FetchHeadResponse>>,
+    pub(super) checkpoint_fetch_available: Arc<AtomicBool>,
+    pub(super) checkpoint_fetch_not_found: Arc<AtomicBool>,
+    pub(super) connected_peer_ids: Vec<String>,
 }
 
 impl oasis7_proto::distributed_net::DistributedNetwork<WorldError>

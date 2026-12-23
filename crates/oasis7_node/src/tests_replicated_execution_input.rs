@@ -1,3 +1,5 @@
+use super::*;
+
 use std::sync::{Arc as InputArc, Mutex as InputMutex};
 use std::time::Duration as InputDuration;
 
@@ -97,7 +99,7 @@ impl NodeExecutionHook for RecordingInputHook {
         context: NodeExecutionCommitContext,
     ) -> Result<NodeExecutionCommitResult, String> {
         self.contexts
-        .lock()
+            .lock()
             .expect("record input context")
             .push(context.clone());
         Ok(NodeExecutionCommitResult {
@@ -116,7 +118,7 @@ fn replicated_execution_input_binds_to_restored_next_height_before_proposal() {
         NodeRole::Sequencer,
     )
     .expect("config")
-        .with_tick_interval(InputDuration::from_millis(10))
+    .with_tick_interval(InputDuration::from_millis(10))
     .expect("tick interval");
     let contexts = InputArc::new(InputMutex::new(Vec::new()));
     let mut runtime = NodeRuntime::new(config).with_execution_hook(RecordingInputHook {
@@ -130,7 +132,7 @@ fn replicated_execution_input_binds_to_restored_next_height_before_proposal() {
         ))
         .expect("queue producer input");
     runtime.start().expect("start runtime");
-        std::thread::sleep(InputDuration::from_millis(120));
+    std::thread::sleep(InputDuration::from_millis(120));
     runtime.stop().expect("stop runtime");
 
     let contexts = contexts.lock().expect("read input contexts");

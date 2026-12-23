@@ -1,3 +1,5 @@
+use super::*;
+
 use oasis7_simulator::{
     MicroDepotActionKind, MicroDepotDecision, MicroDepotDeltaClass, MicroDepotEffectPreview,
     MicroDepotPressureClass, MicroDepotProposal, MicroDepotProposalResourceDebit,

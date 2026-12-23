@@ -1,20 +1,22 @@
-struct CheckpointInstallingExecutionHook {
-    installed: Vec<u64>,
+use super::*;
+
+pub(super) struct CheckpointInstallingExecutionHook {
+    pub(super) installed: Vec<u64>,
 }
 
 static CHECKPOINT_PROBE_NONCE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
-pub(super) fn lock_checkpoint_probe_nonce() -> std::sync::MutexGuard<'static, ()> {
+pub(in super::super) fn lock_checkpoint_probe_nonce() -> std::sync::MutexGuard<'static, ()> {
     CHECKPOINT_PROBE_NONCE_LOCK
         .get_or_init(|| Mutex::new(()))
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-pub(super) struct CheckpointProbeNonceGuard;
+pub(in super::super) struct CheckpointProbeNonceGuard;
 
 impl CheckpointProbeNonceGuard {
-    pub(super) fn install() -> Self {
+    pub(in super::super) fn install() -> Self {
         // SAFETY: tests serialize access with CHECKPOINT_PROBE_NONCE_LOCK.
         unsafe {
             std::env::set_var(

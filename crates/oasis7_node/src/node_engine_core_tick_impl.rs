@@ -1,5 +1,7 @@
+use super::*;
+
 impl PosNodeEngine {
-    fn refresh_pending_votes(&mut self, now_ms: i64) -> Result<PosDecision, NodeError> {
+    pub(super) fn refresh_pending_votes(&mut self, now_ms: i64) -> Result<PosDecision, NodeError> {
         let proposal = self.pending.as_mut().ok_or_else(|| NodeError::Consensus {
             reason: "missing pending proposal".into(),
         })?;
@@ -28,7 +30,7 @@ impl PosNodeEngine {
     /// Dark admission for synchronous, borrowed local commit inspection only.
     /// #8598 tracks Stage S1 admission cutover/retirement. The fee covers the copied Action batch, not metadata or a retaining hook.
     #[allow(dead_code)]
-    fn inspect_paid_local_actions<T>(
+    pub(super) fn inspect_paid_local_actions<T>(
         &self,
         node_id: &str,
         world_id: &str,
@@ -65,7 +67,7 @@ impl PosNodeEngine {
             .map_err(|reason| NodeError::Execution { reason })
     }
 
-    fn with_local_commit_context<T>(
+    pub(super) fn with_local_commit_context<T>(
         decision: &mut PosDecision,
         node_id: &str,
         world_id: &str,
@@ -95,7 +97,7 @@ impl PosNodeEngine {
         clippy::too_many_arguments,
         reason = "Legacy test tick seam preserves the existing consensus harness call shape"
     )]
-    pub(super) fn tick(
+    pub(crate) fn tick(
         &mut self,
         node_id: &str,
         world_id: &str,
@@ -129,7 +131,7 @@ impl PosNodeEngine {
         clippy::too_many_arguments,
         reason = "Stable node tick state-machine seam keeps network, execution, and progress channels explicit"
     )]
-    pub(super) fn tick_with_progress(
+    pub(crate) fn tick_with_progress(
         &mut self,
         node_id: &str,
         world_id: &str,

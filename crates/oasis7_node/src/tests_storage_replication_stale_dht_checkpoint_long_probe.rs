@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn fresh_observer_package_probe_does_not_reenter_height_one_after_300s_without_checkpoint_receipt()
 {
@@ -84,7 +86,7 @@ fn fresh_observer_package_probe_does_not_reenter_height_one_after_300s_without_c
                 serde_json::to_vec(&super::replication::FetchCommitResponse {
                     found: false,
                     message: None,
-                lineage_envelope: None,
+                    lineage_envelope: None,
                 })
                 .map_err(|err| WorldError::DistributedValidationFailed {
                     reason: format!("encode absent checkpoint response failed: {err}"),
@@ -142,15 +144,22 @@ fn fresh_observer_package_probe_does_not_reenter_height_one_after_300s_without_c
     package_tick!(20_300).expect("initial probe must hold height zero");
     package_tick!(320_300).expect("300s probe must hold height zero");
     assert_eq!(engine_b.committed_height, 0);
-    assert!(!dir_b
-        .join("checkpoint-verification")
-        .join(format!("{checkpoint_height}.json"))
-        .exists());
+    assert!(
+        !dir_b
+            .join("checkpoint-verification")
+            .join(format!("{checkpoint_height}.json"))
+            .exists()
+    );
     endpoint_b
         .publish_replication(&height_one)
         .expect("publish delayed candidate");
     let result = package_tick!(320_301);
-    assert!(result.is_ok(), "height-one candidate must remain deferred: result={result:?} incremental={:?} rollback={:?}", execution_hook.incremental_commits, execution_hook.rollback_heights);
+    assert!(
+        result.is_ok(),
+        "height-one candidate must remain deferred: result={result:?} incremental={:?} rollback={:?}",
+        execution_hook.incremental_commits,
+        execution_hook.rollback_heights
+    );
     assert_eq!(
         result
             .expect("height-zero snapshot")
@@ -199,8 +208,14 @@ fn testnet_249_low_world_connected_transport_without_high_evidence_completes_con
     let (_, public_key_c) = deterministic_keypair_hex(251);
     let pos_config = signed_pos_config_with_signer_seeds(
         vec![
-            PosValidator { validator_id: "node-a".to_string(), stake: 50 },
-            PosValidator { validator_id: "node-c".to_string(), stake: 50 },
+            PosValidator {
+                validator_id: "node-a".to_string(),
+                stake: 50,
+            },
+            PosValidator {
+                validator_id: "node-c".to_string(),
+                stake: 50,
+            },
         ],
         &[("node-a", 249), ("node-c", 251)],
     );
@@ -225,37 +240,39 @@ fn testnet_249_low_world_connected_transport_without_high_evidence_completes_con
             timestamp_ms: 249_100,
         }),
     }));
-    let network: Arc<dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync> =
-        Arc::new(PeerHeadCheckpointNetwork {
-            inner: Arc::new(TestInMemoryNetwork::default()),
-            fetch_protocols: Arc::new(Mutex::new(Vec::new())),
-            head,
-            checkpoint_fetch_available: Arc::new(AtomicBool::new(false)),
-            checkpoint_fetch_not_found: Arc::new(AtomicBool::new(true)),
-            connected_peer_ids: vec!["node-a".to_string(), "node-c".to_string()],
-        });
+    let network: Arc<
+        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
+    > = Arc::new(PeerHeadCheckpointNetwork {
+        inner: Arc::new(TestInMemoryNetwork::default()),
+        fetch_protocols: Arc::new(Mutex::new(Vec::new())),
+        head,
+        checkpoint_fetch_available: Arc::new(AtomicBool::new(false)),
+        checkpoint_fetch_not_found: Arc::new(AtomicBool::new(true)),
+        connected_peer_ids: vec!["node-a".to_string(), "node-c".to_string()],
+    });
     network
-        .register_handler(REPLICATION_FETCH_COMMIT_PROTOCOL, Box::new(|_| {
-            serde_json::to_vec(&super::replication::FetchCommitResponse {
-                found: false,
-                message: None,
-            lineage_envelope: None,
-            })
-            .map_err(|err| WorldError::DistributedValidationFailed {
-                reason: format!("encode absent checkpoint response failed: {err}"),
-            })
-        }))
+        .register_handler(
+            REPLICATION_FETCH_COMMIT_PROTOCOL,
+            Box::new(|_| {
+                serde_json::to_vec(&super::replication::FetchCommitResponse {
+                    found: false,
+                    message: None,
+                    lineage_envelope: None,
+                })
+                .map_err(|err| WorldError::DistributedValidationFailed {
+                    reason: format!("encode absent checkpoint response failed: {err}"),
+                })
+            }),
+        )
         .expect("register absent checkpoint response");
     let handle_b = NodeReplicationNetworkHandle::new(Arc::clone(&network));
-    let mut endpoint_b = ReplicationNetworkEndpoint::new(
-        &handle_b, world_id, true, &config_b.network_policy,
-    )
-    .expect("fresh observer endpoint");
+    let mut endpoint_b =
+        ReplicationNetworkEndpoint::new(&handle_b, world_id, true, &config_b.network_policy)
+            .expect("fresh observer endpoint");
     assert_eq!(endpoint_b.connected_peer_ids(), vec!["node-a", "node-c"]);
-    let mut replication_b = ReplicationRuntime::new(
-        config_b.replication.as_ref().expect("repl b"), "node-b",
-    )
-    .expect("fresh observer runtime");
+    let mut replication_b =
+        ReplicationRuntime::new(config_b.replication.as_ref().expect("repl b"), "node-b")
+            .expect("fresh observer runtime");
     let mut engine_b = PosNodeEngine::new(&config_b).expect("fresh observer engine");
     assert!(engine_b.peer_heads.is_empty());
     let mut execution_hook = PackageProbeHeightOneFailureHook {
@@ -265,8 +282,15 @@ fn testnet_249_low_world_connected_transport_without_high_evidence_completes_con
     macro_rules! package_tick {
         ($now_ms:expr) => {
             engine_b.tick(
-                "node-b", world_id, $now_ms, None, Some(&mut replication_b),
-                Some(&mut endpoint_b), None, Vec::new(), Some(&mut execution_hook),
+                "node-b",
+                world_id,
+                $now_ms,
+                None,
+                Some(&mut replication_b),
+                Some(&mut endpoint_b),
+                None,
+                Vec::new(),
+                Some(&mut execution_hook),
             )
         };
     }
@@ -285,7 +309,11 @@ fn testnet_249_low_world_connected_transport_without_high_evidence_completes_con
     let snapshot = result.expect("height-zero post-merge snapshot");
     assert_eq!(snapshot.consensus_snapshot.committed_height, 0);
     assert!(!engine_b.fresh_observer_checkpoint_bootstrap_retry_pending);
-    assert!(engine_b.fresh_observer_checkpoint_low_head_confirmation.is_none());
+    assert!(
+        engine_b
+            .fresh_observer_checkpoint_low_head_confirmation
+            .is_none()
+    );
     assert!(execution_hook.incremental_commits.is_empty());
     assert!(execution_hook.rollback_heights.is_empty());
     assert_eq!(engine_b.committed_height, 0);
@@ -312,8 +340,14 @@ fn low_world_connected_quorum_fixture(
     let (_, public_key_c) = deterministic_keypair_hex(254);
     let mut pos_config = signed_pos_config_with_signer_seeds(
         vec![
-            PosValidator { validator_id: "node-a".to_string(), stake: 50 },
-            PosValidator { validator_id: "node-c".to_string(), stake: 50 },
+            PosValidator {
+                validator_id: "node-a".to_string(),
+                stake: 50,
+            },
+            PosValidator {
+                validator_id: "node-c".to_string(),
+                stake: 50,
+            },
         ],
         &[("node-a", 252), ("node-c", 254)],
     );
@@ -350,37 +384,43 @@ fn low_world_connected_quorum_fixture(
             timestamp_ms: 10_100,
         }),
     }));
-    let network: Arc<dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync> =
-        Arc::new(PeerHeadCheckpointNetwork {
-            inner: Arc::new(TestInMemoryNetwork::default()),
-            fetch_protocols: Arc::new(Mutex::new(Vec::new())),
-            head,
-            checkpoint_fetch_available: Arc::new(AtomicBool::new(false)),
-            checkpoint_fetch_not_found: Arc::new(AtomicBool::new(true)),
-            connected_peer_ids,
-        });
+    let network: Arc<
+        dyn oasis7_proto::distributed_net::DistributedNetwork<WorldError> + Send + Sync,
+    > = Arc::new(PeerHeadCheckpointNetwork {
+        inner: Arc::new(TestInMemoryNetwork::default()),
+        fetch_protocols: Arc::new(Mutex::new(Vec::new())),
+        head,
+        checkpoint_fetch_available: Arc::new(AtomicBool::new(false)),
+        checkpoint_fetch_not_found: Arc::new(AtomicBool::new(true)),
+        connected_peer_ids,
+    });
     let handle = NodeReplicationNetworkHandle::new(Arc::clone(&network));
-    let endpoint = ReplicationNetworkEndpoint::new(
-        &handle, world_id, true, &config.network_policy,
-    )
-    .expect("observer endpoint");
-    let replication = ReplicationRuntime::new(
-        config.replication.as_ref().expect("replication"), "node-b",
-    )
-    .expect("replication runtime");
+    let endpoint = ReplicationNetworkEndpoint::new(&handle, world_id, true, &config.network_policy)
+        .expect("observer endpoint");
+    let replication =
+        ReplicationRuntime::new(config.replication.as_ref().expect("replication"), "node-b")
+            .expect("replication runtime");
     let engine = PosNodeEngine::new(&config).expect("observer engine");
-    (config, replication, endpoint, engine, vec![dir_a, dir_b, dir_c])
+    (
+        config,
+        replication,
+        endpoint,
+        engine,
+        vec![dir_a, dir_b, dir_c],
+    )
 }
 
 #[test]
 fn unbound_validator_id_shaped_transport_peers_do_not_activate_checkpoint_quorum_hold() {
     let world_id = "world-unbound-validator-id-shaped-transport-peer";
-    let (_config, _replication, endpoint, mut engine, dirs) =
-        low_world_connected_quorum_fixture(
-            vec!["12D3KooWvalidatorA".to_string(), "12D3KooWvalidatorC".to_string()],
-            world_id,
-            false,
-        );
+    let (_config, _replication, endpoint, mut engine, dirs) = low_world_connected_quorum_fixture(
+        vec![
+            "12D3KooWvalidatorA".to_string(),
+            "12D3KooWvalidatorC".to_string(),
+        ],
+        world_id,
+        false,
+    );
     let hold = engine.hold_fresh_observer_for_connected_validator_quorum(&endpoint, 1);
     assert!(
         !hold,
@@ -399,7 +439,10 @@ fn low_world_with_bound_transport_quorum_completes_confirmation_without_high_evi
     let world_id = "world-low-head-connected-quorum-confirmation";
     let (_config, mut replication, mut endpoint, mut engine, dirs) =
         low_world_connected_quorum_fixture(
-            vec!["12D3KooWvalidatorA".to_string(), "12D3KooWvalidatorC".to_string()],
+            vec![
+                "12D3KooWvalidatorA".to_string(),
+                "12D3KooWvalidatorC".to_string(),
+            ],
             world_id,
             true,
         );
@@ -409,21 +452,39 @@ fn low_world_with_bound_transport_quorum_completes_confirmation_without_high_evi
     };
     engine
         .tick(
-            "node-b", world_id, 10_300, None, Some(&mut replication),
-            Some(&mut endpoint), None, Vec::new(), Some(&mut execution_hook),
+            "node-b",
+            world_id,
+            10_300,
+            None,
+            Some(&mut replication),
+            Some(&mut endpoint),
+            None,
+            Vec::new(),
+            Some(&mut execution_hook),
         )
         .expect("first legitimate low-head confirmation poll");
     engine
         .tick(
-            "node-b", world_id, 10_301, None, Some(&mut replication),
-            Some(&mut endpoint), None, Vec::new(), Some(&mut execution_hook),
+            "node-b",
+            world_id,
+            10_301,
+            None,
+            Some(&mut replication),
+            Some(&mut endpoint),
+            None,
+            Vec::new(),
+            Some(&mut execution_hook),
         )
         .expect("second legitimate low-head confirmation poll");
     assert!(
         !engine.fresh_observer_checkpoint_bootstrap_retry_pending,
         "low world without high-head evidence must complete low-head confirmation"
     );
-    assert!(engine.fresh_observer_checkpoint_low_head_confirmation.is_none());
+    assert!(
+        engine
+            .fresh_observer_checkpoint_low_head_confirmation
+            .is_none()
+    );
     for dir in dirs {
         let _ = fs::remove_dir_all(dir);
     }
@@ -471,9 +532,11 @@ fn testnet_251_signed_high_heads_scenario(heads_before_preflight: bool) {
         .expect("pos config b")
         .with_require_execution_on_commit(true)
         .with_replication(replication_config_b.clone());
-    let mut replication_a =
-        ReplicationRuntime::new(config_a.replication.as_ref().expect("replication a"), "node-a")
-            .expect("runtime a");
+    let mut replication_a = ReplicationRuntime::new(
+        config_a.replication.as_ref().expect("replication a"),
+        "node-a",
+    )
+    .expect("runtime a");
     let height_one = replication_a
         .build_local_commit_message(
             "node-a",
@@ -556,9 +619,11 @@ fn testnet_251_signed_high_heads_scenario(heads_before_preflight: bool) {
     if heads_before_preflight {
         publish_signed_heads();
     }
-    let mut replication_b =
-        ReplicationRuntime::new(config_b.replication.as_ref().expect("replication b"), "node-b")
-            .expect("runtime b");
+    let mut replication_b = ReplicationRuntime::new(
+        config_b.replication.as_ref().expect("replication b"),
+        "node-b",
+    )
+    .expect("runtime b");
     let mut engine_b = PosNodeEngine::new(&config_b).expect("observer engine");
     let mut execution_hook = PackageProbeHeightOneFailureHook {
         incremental_commits: Vec::new(),
@@ -575,8 +640,14 @@ fn testnet_251_signed_high_heads_scenario(heads_before_preflight: bool) {
         Vec::new(),
         Some(&mut execution_hook),
     );
-    assert!(preflight.is_ok(), "initial checkpoint preflight must not execute height one: {preflight:?}");
-    assert_eq!(engine_b.peer_heads.len(), if heads_before_preflight { 2 } else { 0 });
+    assert!(
+        preflight.is_ok(),
+        "initial checkpoint preflight must not execute height one: {preflight:?}"
+    );
+    assert_eq!(
+        engine_b.peer_heads.len(),
+        if heads_before_preflight { 2 } else { 0 }
+    );
     assert_eq!(engine_b.committed_height, 0);
     assert!(execution_hook.incremental_commits.is_empty());
     assert!(execution_hook.rollback_heights.is_empty());
@@ -593,9 +664,17 @@ fn testnet_251_signed_high_heads_scenario(heads_before_preflight: bool) {
             Vec::new(),
             Some(&mut execution_hook),
         );
-        assert!(authority_tick.is_ok(), "late signed heads must be ingested without height-one execution: {authority_tick:?}");
+        assert!(
+            authority_tick.is_ok(),
+            "late signed heads must be ingested without height-one execution: {authority_tick:?}"
+        );
         assert_eq!(engine_b.peer_heads.len(), 2);
-        assert!(engine_b.peer_heads.values().all(|head| head.height == high_height));
+        assert!(
+            engine_b
+                .peer_heads
+                .values()
+                .all(|head| head.height == high_height)
+        );
         assert_eq!(engine_b.committed_height, 0);
         assert!(execution_hook.incremental_commits.is_empty());
         assert!(execution_hook.rollback_heights.is_empty());

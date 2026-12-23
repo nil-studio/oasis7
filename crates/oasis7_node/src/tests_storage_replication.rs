@@ -1,3 +1,5 @@
+use super::*;
+
 #[path = "tests_storage_challenge_gate.rs"]
 mod storage_challenge_gate_tests;
 #[path = "tests_storage_replication_checkpoint_fallback.rs"]
