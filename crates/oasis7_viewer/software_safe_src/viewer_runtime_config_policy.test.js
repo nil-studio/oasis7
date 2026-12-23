@@ -44,3 +44,15 @@ it("distinguishes authenticated gameplay pins from explicit browser BYOK", () =>
     expect(() => parseBrowserGameConfig({ ...config(), byokEnabled })).toThrow();
   }
 });
+
+it("only accepts explicit trusted map selection with hosted game pins", () => {
+  const parse = fields => parseViewerRuntimeConfig({ querySelectorAll: () => [{
+    type: "application/json", textContent: JSON.stringify({ deploymentMode: "hosted_public_join",
+      viewerWsEndpoint: "wss://play.example/ws?hostedMapEntry=true", browserGameClient: config(), ...fields }),
+  }] });
+  expect(parse({}).hostedMapEntry).toBeFalsy();
+  expect(parse({ hostedMapEntry: false }).hostedMapEntry).toBeFalsy();
+  expect(parse({ hostedMapEntry: true }).hostedMapEntry).toBe(true);
+  expect(() => parse({ hostedMapEntry: true, browserGameClient: null })).toThrow();
+  for (const value of [null, "true", 1, {}]) expect(() => parse({ hostedMapEntry: value })).toThrow();
+});

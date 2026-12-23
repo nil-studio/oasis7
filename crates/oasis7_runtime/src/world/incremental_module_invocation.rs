@@ -12,7 +12,6 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
-use oasis7_world_state::ModuleRegistry;
 use oasis7_world_incremental::{
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
     incremental_field_read::WorldFieldReadContextV1,
@@ -26,6 +25,7 @@ use oasis7_world_incremental::{
     incremental_runtime_artifact_config::*,
     incremental_runtime_artifact_content::*,
 };
+use oasis7_world_state::ModuleRegistry;
 use sha2::{Digest, Sha256};
 use std::{
     io::{self, Cursor, Write},

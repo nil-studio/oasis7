@@ -11,8 +11,14 @@ pub fn validate_admission(
     current_branch: &str,
     current_reorg: u64,
 ) -> Result<(), String> {
-    validate_admission_with_registry(world, world.capability_revocation_state(), owner,
-        admission, current_branch, current_reorg)
+    validate_admission_with_registry(
+        world,
+        world.capability_revocation_state(),
+        owner,
+        admission,
+        current_branch,
+        current_reorg,
+    )
 }
 
 /// The same admission checks against the registry already proposed by the
@@ -86,11 +92,7 @@ pub(crate) fn validate_admission_with_registry(
     {
         return Err("participant admission policy, identity, history or tick mismatch".into());
     }
-    if let Some(old) = registry
-        .participants
-        .bindings
-        .get(&account_key(r)?)
-    {
+    if let Some(old) = registry.participants.bindings.get(&account_key(r)?) {
         let identity = world
             .current_agent_identity_with_revocation_state(registry, &old.agent_id)
             .ok_or("participant identity unavailable")?;
@@ -201,7 +203,7 @@ pub fn validate_registry(world: &World) -> Result<(), String> {
     // The unique Agent check above permits direct lookup by the already
     // authenticated account key, including for imported participants.
     // A valid receipt history alone is never authority.
-    // Reject populated checkpoints until all old writers check the fence.
+    // Never treat a deserialized local map as a qualified controller.
     let controls = &world.capability_revocation_state().participant_controls;
     if !controls.is_empty() {
         let policy = registry
@@ -232,7 +234,9 @@ pub fn validate_registry(world: &World) -> Result<(), String> {
                 return Err("participant control owner mismatch".into());
             }
         }
-        return Err("participant control enforcement not enabled".into());
+        if world.verified_participant_parent().is_none() {
+            return Err("participant control enforcement not enabled".into());
+        }
     }
     Ok(())
 }

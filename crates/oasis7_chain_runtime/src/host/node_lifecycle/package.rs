@@ -33,17 +33,14 @@ mod compatibility;
 #[path = "package_preimage.rs"]
 mod preimage;
 
-pub(crate) const PROFILE: &str = "public_testnet_linux_package_v1";
-pub(crate) const LOCAL_NATIVE_PROFILE: &str = "local_native_package_v1";
+pub(crate) use oasis7_chain_node_ops::node_lifecycle::package::{
+    LOCAL_NATIVE_PROFILE, PROFILE, supports_profile,
+};
 const REQUEST_API: &str = "oasis7.local-package-upgrade-request/v1";
 const STAGE_API: &str = "oasis7.package_upgrade_operation_receipt.v2";
 const PROMOTION_API: &str = "oasis7.package_upgrade_promotion_receipt.v1";
 const ROLLBACK_API: &str = "oasis7.package_upgrade_rollback_receipt.v1";
 const ABSENT_API: &str = "oasis7.package_upgrade_operation_absent.v1";
-
-pub(crate) fn supports_profile(profile: &str) -> bool {
-    matches!(profile, PROFILE | LOCAL_NATIVE_PROFILE)
-}
 
 fn is_digest(value: &str) -> bool {
     value.len() == 64

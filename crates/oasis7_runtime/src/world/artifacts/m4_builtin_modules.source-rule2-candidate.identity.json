@@ -20,7 +20,7 @@
     "builder_recipe": {
       "recipe_schema_version": 1,
       "kind": "producer-content",
-      "producer_recipe_hash": "37076fc1af9e9eab1482b620209f80f73d740f353c5bad63b544c4cce860c667",
+      "producer_recipe_hash": "33fb5326e799a401a0890036103822aae8cc2487ed920fcd26bddc89ac8ecc92",
       "arguments": [
         {
           "name": "GUEST_CARGO_BUILD_JOBS",
@@ -141,6 +141,11 @@
         },
         {
           "kind": "source-file",
+          "path": "tools/wasm_build_suite/src/build_pipeline.rs",
+          "sha256": "dec231339a3e7cb0893d12ade3360d2a0e85590a288cb5a1e46e5c08cc3385ad"
+        },
+        {
+          "kind": "source-file",
           "path": "tools/wasm_build_suite/src/build_timing.rs",
           "sha256": "fdd1ea5259998e2d3dc31aaf32b270367df97fbce06361e36460e255fd45f00c"
         },
@@ -167,12 +172,17 @@
         {
           "kind": "source-file",
           "path": "tools/wasm_build_suite/src/lib.rs",
-          "sha256": "754f8506987034f912ccaf970c536c5f2917bf8d1ccbed2c3cdba23463e9b589"
+          "sha256": "72822a0e9c36eab5dbaa64b50cf2ee5e478016879d2abb0524a2210117f72bb7"
         },
         {
           "kind": "source-file",
           "path": "tools/wasm_build_suite/src/main.rs",
           "sha256": "5dfd8ab622f5b83fac8cfd968cdedb04ef6d57d720bda70c2469c35e5efbb371"
+        },
+        {
+          "kind": "source-file",
+          "path": "tools/wasm_build_suite/src/tests.rs",
+          "sha256": "1b785762ca9f137e2a6e4e58447e9c3d555ba08f843f1af5afd71db7741443ca"
         }
       ]
     }
@@ -222,8 +232,8 @@
         }
       ],
       "source_hash": "e6fdf640770afe77559d54389f80ba060c31c120b241cb056bfaee0637251a49",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "e41f218d89cd5776b2543f9e230735de6e4be5a8af9747b5618178f162316012"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "fa5a7266dec190ec092e96427163c405fe40249d822892d9c3626dd1ef11582a"
     },
     {
       "module_id": "m4.factory.miner.mk1",
@@ -269,8 +279,8 @@
         }
       ],
       "source_hash": "8ba5b827204b6e0cee3d194326c0b8e19db69835ea6f078396c6cb8ee6ea070c",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "6eaee07fdaa0b4efa007eee33e40fa58a6ac661f0986cd69bac1ab7fc09972f6"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "43448d6a23a530c32d4edd73a7fe0dc7fb182e69a261bcd4f413a5b30cbd19f8"
     },
     {
       "module_id": "m4.factory.smelter.mk1",
@@ -316,8 +326,8 @@
         }
       ],
       "source_hash": "33de6b7d0abf5a6fdbfdb3df53b8c75e91782d140ae9174ed4cda90f3cf5efcf",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "844b0211a3548c0f6aef29b85f6bce11f598b5af8cd38f15c39fec0710bc0839"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "e9078ba701a24db767c9415b68d821b2281f48fc49202b59d6693e6031725dcf"
     },
     {
       "module_id": "m4.product.component.control_chip",
@@ -363,8 +373,8 @@
         }
       ],
       "source_hash": "ca4157718d884f4495044320de692878015ba2c2edaf0e25a6444a6c2912056d",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "0af7d4900ce26886b16f2a46a7a972c1f480865a19b84be81099f46853f5e273"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "60eebe9067c940c45a0cff6844575ce91dc5ec34868e8190796d829e0f16966b"
     },
     {
       "module_id": "m4.product.component.motor_mk1",
@@ -410,8 +420,8 @@
         }
       ],
       "source_hash": "de485eb440ca6099ae0a0defeb57c266828547af7eae9273dba3684a920565f1",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "6d2f5386f28245bf633b96ad6374600fa74365fe8b74ed53d448aebf38691c6a"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "ea593d8c60765908f504f12396ff6ca70d66cd172e33bde7f85c2c803a44abce"
     },
     {
       "module_id": "m4.product.component.sensor_pack",
@@ -457,8 +467,8 @@
         }
       ],
       "source_hash": "95de0ec9300162c48862e9dc655bd9b1c97d163b335d84e384f2fca22ba82bf3",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "cc830bdca127e1b80b396d814c8cc8624846f263c1a45557fb761d8f5f66ffa2"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "c60b34bb8a4c82bc17589ae1f68ea5f732c422e96ad51063b1707a3f4eb1d052"
     },
     {
       "module_id": "m4.product.finished.logistics_drone",
@@ -504,8 +514,8 @@
         }
       ],
       "source_hash": "ad3510bdca4400503186afafe448bfec95f4903b26ddd6ddd01b2f79d7299f02",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "f817010a438dff86519499939fba39a2b59a5d5533999ddbf5bb7e169be757d5"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "f4ba98dd656cb59d0e6117b5dccd60daca3ba7472ae9c72939dd3ec279bee5f9"
     },
     {
       "module_id": "m4.product.finished.module_rack",
@@ -551,8 +561,8 @@
         }
       ],
       "source_hash": "a2ba9957e277d932e3c7a4bf7d7fcadbe370653c9fe9b8ef9311e8e34a518c58",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "d23cb300e6e3c09ffb204cb44507e7a009621704c634d118768aad24406eea15"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "ed9de3202e49b933ffe365990b216fe6a36b8e4521a1da822ae48e6e10786267"
     },
     {
       "module_id": "m4.product.infrastructure.factory_core",
@@ -598,8 +608,8 @@
         }
       ],
       "source_hash": "a1f221ee44ebb920a557ffca94a4fc41841ce0fae3aa62d434ad1dd6d5f9706a",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "363a58cbe7dfea02f9c272daf5e6e5644558bf934e567df39eb2d624104d9c0b"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "792fb802f259d1040c495094a5e4d1332cfdf2f4faba0f21852a56ef5c105f44"
     },
     {
       "module_id": "m4.product.material.alloy_plate",
@@ -645,8 +655,8 @@
         }
       ],
       "source_hash": "03615811ae92acd917a36a1ed6efe5718d58a40f9010c3eec93884fef7667a80",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "0274bae2592078f417009bd243721d054460e5903d4a298f030419e2c31b5873"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "3714d570863d13e4c0e3219891e386533da53a062696a23fe9f8a597e9d2db28"
     },
     {
       "module_id": "m4.product.material.iron_ingot",
@@ -692,8 +702,8 @@
         }
       ],
       "source_hash": "696b5b9324454b1b6c342d625b3f87c693e2c00d747c5f24bdddd42923cb90ff",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "1d2d8749784c26fe3cbb393dfe4fc9f7ac83720486b32e46874347a22219153c"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "b89b57b6d9215fddaf4767240f345b714faef394dbee3a3104ad7f7f2394f10c"
     },
     {
       "module_id": "m4.recipe.assembler.control_chip",
@@ -739,8 +749,8 @@
         }
       ],
       "source_hash": "afe56ecf293b72250a536d4e49b30ec89b4bba0687d011f848b2f24c0afd9b7b",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "1b3ded8e065be034474a7dd0402b56ed2efa21395b7d7864472f1bc1baaf4386"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "795f550a83b250718e4de53dc4455103f08622e5dbdf9cb96bc9c481e51211c0"
     },
     {
       "module_id": "m4.recipe.assembler.factory_core",
@@ -786,8 +796,8 @@
         }
       ],
       "source_hash": "03934d5d06b3f65870b016d1c6b4e75b51ba3e1749103dac99fcd383400b4653",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "0ad08576626b4674ac3ff14731073dc558a26305c9304bf57cae5db198f489af"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "d446b242ceabba011f1c05a1d8d9f1bd301463e9f8b7bfe511218372605455b5"
     },
     {
       "module_id": "m4.recipe.assembler.gear",
@@ -833,8 +843,8 @@
         }
       ],
       "source_hash": "78d35dd41b6b2cc2a2327cc1ec2eb036ff6bc9f973eb71b9246372478c949778",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "3d16d8e88476270353f1ca2205c2f15e17a8c7103eb8aac92935feca0b7e1665"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "82695c686fa16b52e444d6a383e14814cfb4507497aac330b64a191ff9dba4fa"
     },
     {
       "module_id": "m4.recipe.assembler.logistics_drone",
@@ -880,8 +890,8 @@
         }
       ],
       "source_hash": "dd45b79dce86486c9cd788075d09d792aae712e0fa0278bed8b6252fadccf721",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "78ca9730531dde2c4bcc10b1ddc554597366b7104d987cd6f4cbeb1985bec1a1"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "4cc16ca2284a3afe5c68eb085769a7e55dffa98fe6f23104a1a1b96420f52df8"
     },
     {
       "module_id": "m4.recipe.assembler.module_rack",
@@ -927,8 +937,8 @@
         }
       ],
       "source_hash": "d4b547fc8937327b74e15f8a68fc1f0edb1c657ee371e68d192d4696468f8748",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "d624442956fe6f9ea0394248be8c9e373332313784d7edf1832c584a9f426228"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "991b015c87e3e0ccb55fb980d675a0bbcc7144ee16df3744d4faf335694c35ed"
     },
     {
       "module_id": "m4.recipe.assembler.motor_mk1",
@@ -974,8 +984,8 @@
         }
       ],
       "source_hash": "dcef15d46d4f23376efa71b8de05e28d44eed12c5650447bcc7fe99becc593b6",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "85d51e575c76b890c442497e1042f1aabad162a90b6563289d2ce0c6867e7b0e"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "0269cfc32ef6f3109eb2fe70d3c14347766c3a9378399fa67d1e31446c0aa84d"
     },
     {
       "module_id": "m4.recipe.assembler.sensor_pack",
@@ -1021,8 +1031,8 @@
         }
       ],
       "source_hash": "b632b4e23fa1291c491278047a0a972ef66357889d733b69659bbb7f0f98a290",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "6dad87f8f7745df9d7ee9f8270417a5b09bc2c3697e05a5795fc42a03a73be96"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "13ae32991dddc37057e8bdf328c6e09135003aa64691f597d1dc7e723f8d8234"
     },
     {
       "module_id": "m4.recipe.smelter.alloy_plate",
@@ -1068,8 +1078,8 @@
         }
       ],
       "source_hash": "fed952e3920458ec9850ab59da642bf1445eac8d3a8adb1f5833deda6f106bb1",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "e22bafdf53cb87f036ab9b84f465282378ffc76a54900ab481db83aebbc29308"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "5b9d8661fa977a524b99fb0f21d4aa79eebd10aceccc732b740d5056c6b5cc18"
     },
     {
       "module_id": "m4.recipe.smelter.copper_wire",
@@ -1115,8 +1125,8 @@
         }
       ],
       "source_hash": "b29c074fa678fa179277a26a80672f131c5c28761a2be37f776cd0c05da56dec",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "879125feab32b73ff28ccbcd53f6347e20c59ae3f8a6ce6c9e0e39d576921042"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "e58850f7f408d667a0a0b4b63d32d06880e2c41788469f510cfddf223770844d"
     },
     {
       "module_id": "m4.recipe.smelter.iron_ingot",
@@ -1162,8 +1172,8 @@
         }
       ],
       "source_hash": "450fab86dfa4178d599e0d3ffc64211fb55044c8adf4d9faa15d16175ac9af56",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "105525a4c127621a547f6f50109bdbe573bd38d66e3d2ad375561fbd78fba91a"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "d6e231317c755097c21b86353e31a28f1854f4724013a603e8a994561602ba76"
     },
     {
       "module_id": "m4.recipe.smelter.polymer_resin",
@@ -1209,8 +1219,8 @@
         }
       ],
       "source_hash": "f332f5046e89ff419c0f79f5bb24b9068e3ff113e62a577335ebec53aab41a30",
-      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
-      "identity_hash": "eb5bd28a707a3b85ccdbd53e52a4cfface8f4d3f90810f725cffb0ff63e7a19e"
+      "build_manifest_hash": "437317235dbb9b3ab5ffe6ce082385878619ea09ac52eb7485abaf2776fe7e3f",
+      "identity_hash": "7ad4de36d1af078a872ffd6663ea16fc6835f84331ae707f00d86d4575a8318c"
     }
   ]
 }

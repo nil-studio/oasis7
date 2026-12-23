@@ -44,10 +44,10 @@ export function parseViewerFinalizationArgs(args) {
       || (profiles.length && !["release", "visual-test"].includes(profiles[0]))) {
     throw new Error("usage: finalize-software-safe-build.mjs [release|visual-test] [--canonical-only]");
   }
-  return { profile: profiles[0] || "release", canonicalOnly: canonicalFlags.length === 1 };
+  return { profile: profiles[0] || "release", canonicalOnly: true };
 }
 
-export async function writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly = false } = {}) {
+export async function writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly = true } = {}) {
   const canonicalHtmlPath = resolve(viewerRoot, "viewer.html");
   const canonicalClaimEvidencePath = resolve(viewerRoot, "viewer_first_agent_claim_evidence.html");
   const outputDir = resolve(distDir);
@@ -86,7 +86,7 @@ async function runCli() {
   if (!viewerRoot || !distDir || rest.length || (mode && mode !== "--canonical-only")) {
     throw new Error("usage: node viewer-compat-aliases.mjs <viewer-root> <dist-dir> [--canonical-only]");
   }
-  await writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly: mode === "--canonical-only" });
+  await writeViewerCompatAliases(viewerRoot, distDir, { canonicalOnly: true });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

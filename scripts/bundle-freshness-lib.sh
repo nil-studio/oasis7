@@ -37,6 +37,8 @@ base_scope = [
     "Cargo.lock",
     "crates/oasis7_chain_runtime/Cargo.toml",
     "crates/oasis7_chain_runtime/src",
+    "crates/oasis7_chain_node_ops/Cargo.toml",
+    "crates/oasis7_chain_node_ops/src",
     "crates/oasis7_launcher_backend/Cargo.toml",
     "crates/oasis7_launcher_backend/src",
     "crates/oasis7_hosted_access/Cargo.toml",

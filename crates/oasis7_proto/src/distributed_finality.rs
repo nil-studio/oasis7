@@ -191,7 +191,7 @@ impl WorldFinalityProofV1 {
             ));
         }
         require_non_empty("trusted_anchor_block_hash", &self.trusted_anchor_block_hash)?;
-        if self.trusted_anchor_height + 1 != self.from_height {
+        if self.trusted_anchor_height.checked_add(1) != Some(self.from_height) {
             return Err(format!(
                 "trusted anchor height must precede from_height: anchor={} from={}",
                 self.trusted_anchor_height, self.from_height
@@ -224,14 +224,19 @@ impl WorldFinalityProofV1 {
             ));
         }
         let expected_span = self.to_height - self.from_height + 1;
-        if self.head_proofs.len() != expected_span as usize {
+        let Ok(expected_span_usize) = usize::try_from(expected_span) else {
+            return Err(format!(
+                "finality proof height span exceeds usize: {expected_span}"
+            ));
+        };
+        if self.head_proofs.len() != expected_span_usize {
             return Err(format!(
                 "head_proofs length must match height span: expected={} actual={}",
                 expected_span,
                 self.head_proofs.len()
             ));
         }
-        if self.finality_commitments.len() != expected_span as usize {
+        if self.finality_commitments.len() != expected_span_usize {
             return Err(format!(
                 "finality_commitments length must match height span: expected={} actual={}",
                 expected_span,
@@ -643,7 +648,9 @@ fn validate_single_validator_set_transition(
         transition.to_quorum_threshold_bps,
         &format!("validator_set_transitions[{index}].to_quorum_threshold_bps"),
     )?;
-    if transition.to_validator_set_activation_height != transition.transition_height + 1 {
+    if transition.transition_height.checked_add(1)
+        != Some(transition.to_validator_set_activation_height)
+    {
         return Err(format!(
             "validator_set_transitions[{index}].to_validator_set_activation_height must be transition_height + 1"
         ));

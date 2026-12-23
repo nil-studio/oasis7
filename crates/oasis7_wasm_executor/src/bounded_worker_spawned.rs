@@ -610,6 +610,10 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             );
         };
 
+        let input = crate::prepared_worker::benchmark::catalog::reference::RequestFile::new(
+            input,
+            matches!(&self.executable, WorkerExecutableV1::SealedFd(_)),
+        );
         let mut writer = BoundedRequestWriter {
             inner: input,
             buf: [0u8; REQUEST_WRITE_BUF_BYTES],
@@ -662,6 +666,12 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             );
         }
         let req_wire_bytes = self.limits.max_request_bytes.saturating_sub(writer.left);
+        if writer.inner.finish(request, req_wire_bytes).is_err() {
+            return fail(
+                ModuleCallErrorCode::SandboxUnavailable,
+                "worker reference projection",
+            );
+        }
         let request_hash: [u8; 32] = writer
             .digest
             .take()

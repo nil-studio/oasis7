@@ -285,7 +285,10 @@ fn game_task_executor_bind_replace_stop_restart_and_metadata_audience() {
     validate_task_executor(&world, &fence, &public).unwrap();
     history.validate_task_executor(&fence, &public).unwrap();
     history.validate_task_reader(&fence, &public).unwrap();
-    assert!(validate_task_executor(&world, &fence, &fence.owner_public_key).is_err());
+    assert_task_projection_err(
+        &validate_task_executor(&world, &fence, &fence.owner_public_key),
+        "validate_task_executor(&world, &fence, &fence.owner_public_key)",
+    );
     assert!(
         projection::from_authenticated_world(&world, Some("agent"), &public)
             .unwrap()
@@ -304,14 +307,16 @@ fn game_task_executor_bind_replace_stop_restart_and_metadata_audience() {
         4,
     );
     world.record_world_service_result(replacement).unwrap();
-    assert!(validate_task_executor(&world, &fence, &public).is_err());
+    assert_task_projection_err(
+        &validate_task_executor(&world, &fence, &public),
+        "validate_task_executor(&world, &fence, &public)",
+    );
     let replaced = current_control(&world, "agent").unwrap().unwrap();
     assert_eq!(replaced.executor_epoch.0, 2);
     let replaced_history = validate_retention_history(&world).unwrap();
-    assert!(
-        replaced_history
-            .validate_task_executor(&fence, &public)
-            .is_err()
+    assert_task_projection_err(
+        &replaced_history.validate_task_executor(&fence, &public),
+        "replaced_history .validate_task_executor(&fence, &public)",
     );
     assert_eq!(
         replaced_history.current_control("agent").unwrap(),
@@ -330,10 +335,9 @@ fn game_task_executor_bind_replace_stop_restart_and_metadata_audience() {
     assert_eq!(stopped.task_status, GameTaskStatusV1::Suspended);
     assert!(stopped.executor_binding.is_none());
     let stopped_history = validate_retention_history(&world).unwrap();
-    assert!(
-        stopped_history
-            .validate_task_executor(&GameTaskFenceV1::from_control(&stopped), &public)
-            .is_err()
+    assert_task_projection_err(
+        &stopped_history.validate_task_executor(&GameTaskFenceV1::from_control(&stopped), &public),
+        "stopped_history .validate_task_executor(&GameTaskFenceV1::from_contro...",
     );
     assert!(
         projection::from_authenticated_world(&world, Some("agent"), &public)
@@ -341,8 +345,27 @@ fn game_task_executor_bind_replace_stop_restart_and_metadata_audience() {
             .game_task_control
             .is_none()
     );
-    assert!(validate_cognition_fence_staged(&world, "agent", None, &public, 1, []).is_err());
+    assert_task_projection_err(
+        &validate_cognition_fence_staged(&world, "agent", None, &public, 1, []),
+        "validate_cognition_fence_staged(&world, \"agent\", None, &public, 1, [])",
+    );
     let restored = World::from_snapshot(checkpoint, world.journal().clone()).unwrap();
     assert_eq!(current_control(&restored, "agent").unwrap(), Some(stopped));
     assert!(active_publish(&restored, "agent").unwrap().is_some());
+}
+
+fn assert_task_projection_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -307,3 +307,44 @@ fn assert_task_native_authority_err<T, E: std::fmt::Debug>(
         "{context}: empty error debug"
     );
 }
+
+#[test]
+fn formal_executor_original_is_bound_to_native_mode_signer_and_generation() {
+    use crate::world_service::participant_discovery::formal_owner_authority::executor_fence;
+    let payload = |q: TaskSchedulerIntentV1, key: &str| -> WorldServicePayloadV1 {
+        WorldServicePayloadV1::Scheduler(
+            sign_read_request("scheduler", q, &key.repeat(32)).unwrap(),
+        )
+    };
+    let prefix = prefix_fixture();
+    assert_eq!(
+        executor_fence(&payload(prefix.clone(), "17")).unwrap(),
+        &fence()
+    );
+    assert_task_native_authority_err(
+        executor_fence(&payload(prefix.clone(), "18")),
+        "invalid formal executor original",
+    );
+    let mut rotated = prefix.clone();
+    rotated.delegation_generation += 1;
+    assert_task_native_authority_err(
+        executor_fence(&payload(rotated, "17")),
+        "invalid formal executor original",
+    );
+    let mut tampered = payload(prefix.clone(), "17");
+    if let WorldServicePayloadV1::Scheduler(signed) = &mut tampered {
+        signed.request.request_id = "substitution".into();
+    }
+    assert_task_native_authority_err(
+        executor_fence(&tampered),
+        "invalid formal executor original",
+    );
+    let mut provider = prefix;
+    if let SchedulerOperationV1::TaskProviderPrefix { context } = &mut provider.operation {
+        context.authority_mode = None;
+    }
+    assert_task_native_authority_err(
+        executor_fence(&payload(provider, "17")),
+        "invalid formal executor original",
+    );
+}

@@ -90,7 +90,10 @@ impl World {
             &signed.subject_public_key,
             intent.delegation_generation,
         )?;
-        crate::service_admission::participant_write::check_unversioned_agent(self, &intent.agent_id)?;
+        crate::service_admission::participant_write::check_unversioned_agent(
+            self,
+            &intent.agent_id,
+        )?;
         if intent.task_prefix_binding_revision > 1
             || (intent.task_prefix_binding_revision != 0
                 && !matches!(

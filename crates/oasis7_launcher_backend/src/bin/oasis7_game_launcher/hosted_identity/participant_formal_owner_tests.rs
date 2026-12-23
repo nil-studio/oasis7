@@ -133,7 +133,11 @@ pub(super) fn check_executor_setup(
         s.entry_owner_route("POST", "/entry-owner/control", Some(t), &body, now_ms())
             .unwrap()
     };
-    for rejected in [send(false, kind), send(true, "formal_task_create")] {
+    for rejected in [
+        send(false, kind),
+        send(true, "formal_task_create"),
+        send(true, "formal_executor_submit"),
+    ] {
         assert!(
             matches!(rejected, Err(StoreError::Rejected(code)) if code=="owner_control_operation_not_allowed")
         );
@@ -210,6 +214,30 @@ fn check_context_gates(
     assert!(
         matches!(submit("formal_context_lookup"),Err(StoreError::Rejected(code)) if code == "participant_unavailable")
     );
+    let query = json!({"access":access,"operation":{"kind":"formal_task_read","request":{"scope":scope,"operation":{"kind":"industry"}}}});
+    let check = |service: &mut IdentityService| {
+        service
+            .entry_owner_route(
+                "POST",
+                "/entry-owner/control",
+                Some(token),
+                &query,
+                now_ms(),
+            )
+            .unwrap()
+    };
+    assert!(
+        matches!(check(s),Err(StoreError::Rejected(code)) if code=="owner_control_operation_not_allowed")
+    );
+    s.participant_entry
+        .as_mut()
+        .unwrap()
+        .formal_first_factory_enabled = true;
+    assert!(matches!(check(s),Err(StoreError::Rejected(code)) if code=="participant_unavailable"));
+    s.participant_entry
+        .as_mut()
+        .unwrap()
+        .formal_first_factory_enabled = false;
 }
 
 pub(super) fn executor_task(case: Case) -> GameTaskControlV1 {

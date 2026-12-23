@@ -69,7 +69,6 @@ describe("viewer hosted auth gate and visual fixtures", () => {
     });
 
     screen.getByText("Runtime Diagnostics").click();
-    fireEvent.click(await screen.findByRole("button", { name: "Have an account? Sign in" }));
     expect(await screen.findByRole("dialog", { name: "Sign In to Play" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Request Login Code" })).not.toBeInTheDocument();
     expect(screen.getByText("upgrade_after_player_session")).toBeInTheDocument();
@@ -115,7 +114,6 @@ describe("viewer hosted auth gate and visual fixtures", () => {
       setupAfterMount(core) { core.state.hostedAccess = sampleHostedPublicJoinAccess(); },
     });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Have an account? Sign in" }));
     const dialog = await screen.findByRole("dialog", { name: "Sign In to Play" });
     expect(await within(dialog).findByText(`Identity v2 is unavailable (HTTP ${status})`)).toBeVisible();
     expect(within(dialog).queryByLabelText("Email")).toBeNull();
@@ -124,33 +122,29 @@ describe("viewer hosted auth gate and visual fixtures", () => {
   });
 
   it("keeps keyboard focus inside the hosted login gate while it is modal", async () => {
+    globalThis.fetch.mockImplementation(async url => {
+      const session = String(url).endsWith("/session");
+      return { ok: !session, status: session ? 401 : 200, json: async () => session
+        ? { api_version: 2, ok: false, error_code: "session_expired" }
+        : { api_version: 2, ok: true, csrf_token: "test", passkey: { available: true }, registration_enabled: true } };
+    });
     await renderViewerApp({
       autoBindSnapshotAgent: false,
-      setupAfterMount(core) {
-        core.state.hostedAccess = sampleHostedPublicJoinAccess();
-      },
+      setupAfterMount(core) { core.state.hostedAccess = sampleHostedPublicJoinAccess(); },
     });
-
-    const welcome = await screen.findByRole("dialog", { name: "First iron" });
-    expect(within(welcome).getAllByRole("button")).toHaveLength(2);
-    fireEvent.click(within(welcome).getByRole("button", { name: "Have an account? Sign in" }));
     const dialog = await screen.findByRole("dialog", { name: "Sign In to Play" });
-    const backButton = await within(dialog).findByRole("button", { name: "Back" });
-
-    await waitFor(() => {
-      expect(dialog.contains(document.activeElement)).toBe(true);
-    });
-
-    backButton.focus();
-    const tabEvent = new KeyboardEvent("keydown", {
-      key: "Tab",
-      bubbles: true,
-      cancelable: true,
-    });
-    dialog.dispatchEvent(tabEvent);
-
-    expect(tabEvent.defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(backButton);
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Sign in with passkey" })).toBeEnabled());
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(screen.queryByRole("dialog", { name: "First iron" })).toBeNull();
+    const first = within(dialog).getByRole("button", { name: "Create account without email" });
+    const last = within(dialog).getByRole("button", { name: "Sign in with passkey" });
+    for (const [from, to, shiftKey] of [[last, first, false], [first, last, true]]) {
+      from.focus();
+      const tab = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+      from.dispatchEvent(tab);
+      expect(tab.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(to);
+    }
   });
 
   it("marks hosted backend reauth as available once a browser player session is registered", async () => {

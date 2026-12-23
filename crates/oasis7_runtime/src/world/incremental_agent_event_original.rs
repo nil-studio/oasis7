@@ -3,7 +3,6 @@
 //! actual ObjectStore finish/readback and the later fact-original gate remain.
 use super::BodyMutationError;
 use crate::WorldEvent;
-use serde::Serialize;
 use oasis7_formal_protocol::{
     incremental_execution::ExecutionError, incremental_value::ValueTreeError,
 };
@@ -14,6 +13,7 @@ use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
     CanonicalCborWorkV1, stream_canonical_cbor_v1,
 };
+use serde::Serialize;
 use std::{
     cell::RefCell,
     io::{self, Write},
@@ -142,11 +142,8 @@ fn with_canonical_context<T>(
         max_key_bytes: work.max_key_bytes,
     };
     // Keep the full WorldEvent serializer independent of each caller closure.
-    let mut encoding = CanonicalCborStreamContextV1::new(
-        &allocator,
-        std::mem::replace(work, placeholder),
-        cancel,
-    );
+    let mut encoding =
+        CanonicalCborStreamContextV1::new(&allocator, std::mem::replace(work, placeholder), cancel);
     let result = apply(&mut encoding);
     *work = encoding.work;
     if let Some(memory) = allocator.error.borrow_mut().take() {
@@ -260,7 +257,7 @@ pub(in crate::world) fn measure<'a, C: FnMut() -> bool>(
     work: &mut CanonicalCborWorkV1,
     cancel: &mut C,
     max: usize,
- ) -> Result<Measured<'a, WorldEvent>, BodyMutationError> {
+) -> Result<Measured<'a, WorldEvent>, BodyMutationError> {
     measure_serializable(event, memory, work, cancel, max)
 }
 

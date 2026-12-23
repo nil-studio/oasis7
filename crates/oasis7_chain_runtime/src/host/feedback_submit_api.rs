@@ -12,11 +12,7 @@ const FEEDBACK_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const FEEDBACK_ID_HASH_PREFIX_LEN: usize = 16;
 const FEEDBACK_NODE_ID_COMPONENT_MAX_LEN: usize = 24;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct FeedbackSubmitSigner {
-    pub(super) private_key_hex: String,
-    pub(super) public_key_hex: String,
-}
+pub(crate) use oasis7_chain_node_ops::FeedbackSubmitSigner;
 
 pub(super) fn parse_feedback_submit_request(
     body: &[u8],

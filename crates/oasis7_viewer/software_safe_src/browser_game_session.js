@@ -176,7 +176,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
             return;
           }
           if (!effect || effect.operationId !== `${playerPermit.operationId}:${effect.kind}`
-            || !["prefix", ...(playerPermit.mode === "direct" ? ["action"] : [])].includes(effect.kind)
+            || !["prepare", "prefix", ...(playerPermit.mode === "direct" ? ["action"] : [])].includes(effect.kind)
             || (playerPermit.mode === "direct" ? effect.runBudget?.permitId !== playerPermit.permitId
               : effect.runBudget?.previewPermitId !== playerPermit.permitId)) fail("action_permit_scope_mismatch");
           return;
@@ -192,7 +192,10 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
         const snapshot = current.formalSnapshot ? await localClient.snapshot() : null; checked();
         const content = snapshot?.active_goal?.owner_proof?.request?.content;
         client = localClient; recovery = localRecovery; runner = null;
-        publish({ phase: "formal_bound", ready: false, code: null, fence: current.fence,
+        // The first factory only grants manual, per-click permissions. It
+        // never creates a model runner or a background execution lease.
+        const ready = current.formalFactory === true && current.formalNative === true && !!snapshot;
+        publish({ phase: ready ? "ready" : "formal_bound", ready, code: null, fence: current.fence,
           formalNative: current.formalNative === true, goal: content?.goal_text ?? null });
         return { ...status };
       }
@@ -273,7 +276,7 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
           onState: (next) => { check(expected, controller); publish(next); } };
         if (mode === "grant") {
           const result = await client.nativeGrant(options); check(expected, controller);
-          publish({ phase: formalOnly ? "formal_bound" : "ready", code: null, nativeGrant: result.grant, agentDelegated: false }); return result;
+          publish({ phase: formalOnly && !status.ready ? "formal_bound" : "ready", code: null, nativeGrant: result.grant, agentDelegated: false }); return result;
         }
         if (mode === "end_preview") {
           const result = await endBrowserActionPreview(dependencies); check(expected, controller);
@@ -304,8 +307,13 @@ export function createBrowserGameSession({ config, accountId, agentId, ownerSign
     async firstSessionView() {
       assertCurrent(); if (!client || operationController?.signal.aborted) fail("task_scope_required");
       const expected = generation, controller = operationController;
-      const owner = await client.ownerView(); check(expected, controller);
-      const world = status.ready ? await client.publicView() : null; check(expected, controller);
+      let owner, world = null;
+      if (formalOnly && status.ready) {
+        ({ owner, world } = await client.firstFactoryView()); check(expected, controller);
+      } else {
+        owner = await client.ownerView(); check(expected, controller);
+        if (status.ready) { world = await client.publicView(); check(expected, controller); }
+      }
       const journal = await recovery.load(); check(expected, controller);
       return { owner, world, openPreviews: openBrowserPreviews(journal),
         actionOriginals: (journal.actionPermits ?? []).filter((permit) => permit.originalOperationId).map((permit) => {

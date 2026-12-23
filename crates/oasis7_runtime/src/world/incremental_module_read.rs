@@ -36,7 +36,10 @@ impl PreparedModuleInstanceFields {
     // read-only DATA prerequisite; unit tests exercise it until that split lands.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "scheduled invocation remains in a separate L2 slice")
+        expect(
+            dead_code,
+            reason = "scheduled invocation remains in a separate L2 slice"
+        )
     )]
     pub(in crate::world) fn snapshot_paid_v1(
         &self,
@@ -354,7 +357,7 @@ mod paid_snapshot_tests {
                 snapshot.install_target,
                 if location {
                     oasis7_agent_api::world_action::ModuleInstallTarget::LocationInfrastructure {
-                        location_id: "site-a".into()
+                        location_id: "site-a".into(),
                     }
                 } else {
                     oasis7_agent_api::world_action::ModuleInstallTarget::SelfAgent

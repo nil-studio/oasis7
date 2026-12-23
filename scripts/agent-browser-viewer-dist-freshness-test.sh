@@ -81,24 +81,16 @@ touch -d '2026-03-17 00:00:00' \
 cat > "$tmp_repo/bin/npm" <<'NPM'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "$1" != "--prefix" || "$3" != "run" || "$4" != "build:software-safe" ]]; then
+if [[ "$1" != "--prefix" || "$3" != "run" || "$4" != "build:viewer:canonical-only" ]]; then
   echo "unexpected npm args: $*" >&2
   exit 1
 fi
-printf 'software safe rebuild\n'
-cp crates/oasis7_viewer/viewer.html crates/oasis7_viewer/dist/software_safe.html
+printf 'canonical viewer rebuild\n'
+rm -f crates/oasis7_viewer/dist/software_safe.html \
+  crates/oasis7_viewer/dist/software_safe.js \
+  crates/oasis7_viewer/dist/software_safe_first_agent_claim_evidence.html
 printf '// Generated canonical Viewer bundle; source truth lives in ./software_safe_src/.\nconsole.log("rebuilt dist viewer");\n' \
   > crates/oasis7_viewer/dist/viewer.js
-printf '// Generated compat alias; canonical bundle truth lives in ./viewer.js.\nimport "./viewer.js";\n' \
-  > crates/oasis7_viewer/dist/software_safe.js
-sed \
-  -e 's/<title>viewer first agent claim evidence<\/title>/<title>software_safe compatibility first agent claim evidence<\/title>/' \
-  -e 's/id="viewer-frame"/id="software-safe-frame"/' \
-  -e 's#./viewer.html?test_api=1\&connect=0#./software_safe.html?test_api=1\&connect=0#' \
-  -e 's/title="viewer first agent claim evidence"/title="software_safe compatibility first agent claim evidence"/' \
-  -e 's/document.getElementById("viewer-frame")/document.getElementById("software-safe-frame")/' \
-  crates/oasis7_viewer/viewer_first_agent_claim_evidence.html \
-  > crates/oasis7_viewer/dist/software_safe_first_agent_claim_evidence.html
 NPM
 chmod +x "$tmp_repo/bin/npm"
 
@@ -114,25 +106,16 @@ if [[ ! -f "$expected_dir/index.html" ]]; then
   echo "expected rebuilt dist index at $expected_dir/index.html" >&2
   exit 1
 fi
-if ! cmp -s "$tmp_repo/crates/oasis7_viewer/viewer.html" "$expected_dir/software_safe.html"; then
-  echo "expected rebuilt dist compatibility HTML to come from canonical viewer.html" >&2
-  exit 1
-fi
 if ! cmp -s "$tmp_repo/crates/oasis7_viewer/dist/viewer.js" "$expected_dir/viewer.js"; then
   echo "expected rebuilt dist viewer.js to come from dist/viewer.js" >&2
   exit 1
 fi
-if ! grep -Fq 'import "./viewer.js";' "$expected_dir/software_safe.js"; then
-  echo "expected rebuilt dist compatibility JS to import canonical viewer.js" >&2
-  exit 1
-fi
-if ! grep -Fq 'src="./software_safe.html?test_api=1&connect=0"' \
-  "$expected_dir/software_safe_first_agent_claim_evidence.html" \
-  || ! grep -Fq 'eligible_balance_after:' "$expected_dir/software_safe_first_agent_claim_evidence.html" \
-  || ! grep -Fq 'upkeep_runway_epochs:' "$expected_dir/software_safe_first_agent_claim_evidence.html"; then
-  echo "expected rebuilt compatibility evidence page to preserve served route and current claim fields" >&2
-  exit 1
-fi
+for retired_alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
+  [[ ! -e "$expected_dir/$retired_alias" && ! -L "$expected_dir/$retired_alias" ]] || {
+    echo "expected rebuilt dist to scrub retired alias: $retired_alias" >&2
+    exit 1
+  }
+done
 
 if [[ ! -f "$expected_dir/pixel-world-bridge/pixel_world_bridge.js" ]]; then
   echo "expected rebuilt dist pixel world runtime at $expected_dir/pixel-world-bridge/pixel_world_bridge.js" >&2
@@ -160,13 +143,13 @@ fi
 
 assert_full_dist_contract() {
   local dist_out=$1 viewer_dir="$tmp_repo/crates/oasis7_viewer"
-  viewer_web_dist_check_freshness "$tmp_repo" "$dist_out" >/dev/null
+  viewer_web_dist_check_freshness "$tmp_repo" "$dist_out" --canonical-only >/dev/null
   while read -r source_rel dist_rel; do
     cmp -s "$viewer_dir/$source_rel" "$dist_out/$dist_rel" || {
       echo "expected copied contract file '$dist_rel' in $dist_out to match '$source_rel'" >&2
       exit 1
     }
-  done < <(viewer_web_dist_contract_pairs)
+  done < <(viewer_web_dist_contract_pairs --canonical-only)
   for runtime_rel in \
     browser-game-client/oasis7_browser_game_client.js \
     browser-game-client/oasis7_browser_game_client_bg.wasm \
@@ -234,30 +217,24 @@ fresh_hit_dir="$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_
 [[ "$fresh_hit_dir" == "$tmp_repo/crates/oasis7_viewer/dist" ]] || { echo "expected fresh dist cache hit, got '$fresh_hit_dir'" >&2; exit 1; }
 ! grep -Fq 'npm --prefix' "$tmp_repo/fresh-hit-stderr.log" || { echo "unexpected rebuild on fresh dist" >&2; exit 1; }
 
-# An opt-in consumer copies a fresh compat producer into a separate
-# canonical-only output without rebuilding or mutating the active source.
+# Explicit --canonical-only hits the same fresh canonical dist directly;
+# compat and unknown modes are rejected.
 canonical_hit_dir="$({ PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/canonical-hit" --canonical-only; } 2>"$tmp_repo/canonical-hit-stderr.log")"
-[[ "$canonical_hit_dir" == "$tmp_repo/output/canonical-hit/web-dist" ]] || {
+[[ "$canonical_hit_dir" == "$tmp_repo/crates/oasis7_viewer/dist" ]] || {
   echo "unexpected canonical-only browser dist '$canonical_hit_dir'" >&2
   exit 1
 }
 assert_canonical_only_dist_contract "$canonical_hit_dir"
-[[ -f "$tmp_repo/crates/oasis7_viewer/dist/software_safe.html" ]] || {
-  echo "canonical-only browser consumer modified its compat source" >&2
-  exit 1
-}
 ! grep -Fq 'npm --prefix' "$tmp_repo/canonical-hit-stderr.log" || {
   echo "canonical-only browser dist should reuse a fresh producer" >&2
   exit 1
 }
-if viewer_web_dist_check_freshness "$tmp_repo" "$canonical_hit_dir" >/dev/null 2>&1; then
-  echo "canonical-only browser output passed the legacy compat contract" >&2
-  exit 1
-fi
-if PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/invalid" --invalid >/dev/null 2>&1; then
-  echo "unknown Viewer dist mode accepted" >&2
-  exit 1
-fi
+for bad_mode in compat --invalid; do
+  if PATH="$tmp_repo/bin:$PATH" resolve_viewer_static_dir_for_web_closure "$tmp_repo" web "$tmp_repo/output/invalid" "$bad_mode" >/dev/null 2>&1; then
+    echo "retired or unknown Viewer dist mode accepted: $bad_mode" >&2
+    exit 1
+  fi
+done
 
 rm -rf "$tmp_repo/crates/oasis7_viewer/dist/pixel-world-bridge"
 cat > "$tmp_repo/bin/npm" <<'NPM'
@@ -307,7 +284,7 @@ canonical_rebuilt_dir="$({ PATH="$tmp_repo/bin:$PATH" SOURCE_MODE_LOG="$tmp_repo
   exit 1
 }
 assert_canonical_only_dist_contract "$canonical_rebuilt_dir"
-diff -u <(printf '%s\n' build:software-safe build:viewer:canonical-only) "$tmp_repo/source-modes"
+diff -u <(printf '%s\n' build:viewer:canonical-only build:viewer:canonical-only) "$tmp_repo/source-modes"
 for alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
   [[ ! -e "$tmp_repo/crates/oasis7_viewer/dist/$alias" ]] || {
     echo "canonical-only cold source builder kept legacy alias: $alias" >&2; exit 1

@@ -41,7 +41,7 @@ fn reconstruct_each_control_cut_from_a_fresh_parent_and_recover_the_exact_result
             if i < count {
                 assert_eq!(result, Ok(expected(i as u64)));
             } else {
-                assert!(result.is_err());
+                assert_control_journal_err(&result, "result");
             }
         }
         assert_eq!(
@@ -62,7 +62,10 @@ fn incomplete_reordered_conflicting_or_overlong_history_cannot_release_a_result(
     let staged = DetachedControlJournal::stage(&world, &[grant.clone(), b.clone()]).unwrap();
     let root = staged.after_state_root().unwrap();
     let reject = |journal: &crate::Journal| {
-        assert!(DetachedControlJournal::recover(&world, journal, &root).is_err());
+        assert_control_journal_err(
+            &DetachedControlJournal::recover(&world, journal, &root),
+            "DetachedControlJournal::recover(&world, journal, &root)",
+        );
     };
     let mut changed = staged.journal().clone();
     let end = changed.events.len() - 1;
@@ -75,11 +78,26 @@ fn incomplete_reordered_conflicting_or_overlong_history_cannot_release_a_result(
     reject(&changed);
     let fork = DetachedControlJournal::stage(&world, &[grant.clone(), c.clone()]).unwrap();
     reject(fork.journal());
-    assert!(restore(&world, &staged).original(&c).is_err());
-    assert!(DetachedControlJournal::stage(&world, &[grant.clone(), b, c]).is_err());
-    assert!(DetachedControlJournal::stage(&world, &[grant.clone(), grant.clone()]).is_err());
-    assert!(DetachedControlJournal::stage(&world, &[]).is_err());
-    assert!(DetachedControlJournal::stage(&world, &vec![grant; MAX_OPERATIONS + 1]).is_err());
+    assert_control_journal_err(
+        &restore(&world, &staged).original(&c),
+        "restore(&world, &staged).original(&c)",
+    );
+    assert_control_journal_err(
+        &DetachedControlJournal::stage(&world, &[grant.clone(), b, c]),
+        "DetachedControlJournal::stage(&world, &[grant.clone(), b, c])",
+    );
+    assert_control_journal_err(
+        &DetachedControlJournal::stage(&world, &[grant.clone(), grant.clone()]),
+        "DetachedControlJournal::stage(&world, &[grant.clone(), grant.clone()])",
+    );
+    assert_control_journal_err(
+        &DetachedControlJournal::stage(&world, &[]),
+        "DetachedControlJournal::stage(&world, &[])",
+    );
+    assert_control_journal_err(
+        &DetachedControlJournal::stage(&world, &vec![grant; MAX_OPERATIONS + 1]),
+        "DetachedControlJournal::stage(&world, &vec![grant; MAX_OPERATIONS + 1])",
+    );
     assert!(
         world
             .capability_revocation_state()
@@ -106,9 +124,9 @@ fn replay_authenticates_envelope_and_signed_bytes_even_when_receipt_matches() {
         serde_cbor::from_slice(transaction_bytes).unwrap();
     tx.transitions[0].proof.signer.signature_hex = "00".repeat(64);
     *transaction_bytes = serde_cbor::to_vec(&tx).unwrap();
-    assert!(
-        DetachedControlJournal::recover(&world, &journal, &proposal.after_state_root().unwrap())
-            .is_err()
+    assert_control_journal_err(
+        &DetachedControlJournal::recover(&world, &journal, &proposal.after_state_root().unwrap()),
+        "DetachedControlJournal::recover(&world, &journal, &proposal.after_sta...",
     );
 }
 
@@ -138,26 +156,29 @@ fn separate_qualified_cuts_keep_signed_original_and_offset_across_revocation() {
     }
     let mut forged = proofs[1].clone();
     forged.fresh_issuer_signature = None;
-    assert!(revoked.original_in_segment(&forged).is_err());
-    let other = approved(&takeover(&intent, C, "hand-B", 0), C);
-    assert!(revoked.original_in_segment(&other).is_err());
-    assert!(
-        resume()
-            .recover_next(grant.journal(), &grant.after_state_root().unwrap())
-            .is_err()
+    assert_control_journal_err(
+        &revoked.original_in_segment(&forged),
+        "revoked.original_in_segment(&forged)",
     );
-    assert!(
-        resume()
-            .recover_next(hand.journal(), &end.after_state_root().unwrap())
-            .is_err()
+    let other = approved(&takeover(&intent, C, "hand-B", 0), C);
+    assert_control_journal_err(
+        &revoked.original_in_segment(&other),
+        "revoked.original_in_segment(&other)",
+    );
+    assert_control_journal_err(
+        &resume().recover_next(grant.journal(), &grant.after_state_root().unwrap()),
+        "resume() .recover_next(grant.journal(), &grant.after_state_root().unw...",
+    );
+    assert_control_journal_err(
+        &resume().recover_next(hand.journal(), &end.after_state_root().unwrap()),
+        "resume() .recover_next(hand.journal(), &end.after_state_root().unwrap())",
     );
     let mut changed = hand.journal().clone();
     let first = world.journal().events.len();
     changed.events[first].id += 1;
-    assert!(
-        resume()
-            .recover_next(&changed, &hand.after_state_root().unwrap())
-            .is_err()
+    assert_control_journal_err(
+        &resume().recover_next(&changed, &hand.after_state_root().unwrap()),
+        "resume() .recover_next(&changed, &hand.after_state_root().unwrap())",
     );
 }
 
@@ -206,4 +227,20 @@ fn the_operation_limit_applies_across_publications_and_not_per_file() {
         panic!("the seventeenth operation was accepted")
     };
     assert_eq!(error, "control journal continuation outside bound");
+}
+
+fn assert_control_journal_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

@@ -205,7 +205,9 @@ fn actual_paid_fee_reason_rejection_is_no_state_and_does_not_route_actor_mailbox
         action_id: front.original.id,
         verdict: RuleVerdict::Allow,
         override_action: None,
-        cost: crate::ResourceDelta { entries: [(ResourceKind::Data, -1)].into_iter().collect() },
+        cost: crate::ResourceDelta {
+            entries: [(ResourceKind::Data, -1)].into_iter().collect(),
+        },
         notes: Vec::new(),
     };
     let outcome = frame
@@ -214,8 +216,16 @@ fn actual_paid_fee_reason_rejection_is_no_state_and_does_not_route_actor_mailbox
     let WorldEventBody::Domain(movement) = hot.action_to_event(&front.original).unwrap() else {
         panic!("native movement outcome");
     };
-    let failure = frame.apply_final_rule_fee(&front, None, &outcome, Some((front.original.id, &movement)), &owner_world(&owner).state.resources)
-        .unwrap().expect("actual zero treasury should reject cost");
+    let failure = frame
+        .apply_final_rule_fee(
+            &front,
+            None,
+            &outcome,
+            Some((front.original.id, &movement)),
+            &owner_world(&owner).state.resources,
+        )
+        .unwrap()
+        .expect("actual zero treasury should reject cost");
     hot.append_event(
         WorldEventBody::Domain(DomainEvent::ActionRejected {
             action_id: front.original.id,
@@ -269,31 +279,57 @@ fn same_pool_fee_refusal_and_prepared_outcome_cannot_be_reused_for_another_front
         let mut world = World::new();
         world.state.resources.insert(ResourceKind::Data, 0);
         for actor in ["original", "other"] {
-            world.submit_action(Action::QueryObservation { agent_id: actor.into() });
+            world.submit_action(Action::QueryObservation {
+                agent_id: actor.into(),
+            });
         }
-        with_frame(world, || false, |frame, _| {
-            let front = frame.next_front(CAP).unwrap().unwrap();
-            let other = frame.next_front(CAP).unwrap().unwrap();
-            let decision = crate::RuleDecision {
-                action_id: front.original.id,
-                verdict: if reuse_fee { RuleVerdict::Allow } else { RuleVerdict::Deny },
-                override_action: None,
-                cost: crate::ResourceDelta { entries: [(ResourceKind::Data, -1)].into_iter().collect() },
-                notes: vec!["original rule reason".into()],
-            };
-            let outcome = frame
-                .contribute(|ctx| PaidRuleOutcome::from_decision_for_test(&decision, CAP, ctx))
-                .unwrap();
-            if reuse_fee {
-                let treasury = frame.base.state.resources.clone();
-                let failure = frame.apply_final_rule_fee(&front, None, &outcome, None, &treasury).unwrap().unwrap();
-                assert!(matches!(frame.prepare_fee_rejected(&other, &failure, CAP), Err(PagedActionError::Invalid("outcome fee rejection front or pool"))));
-            } else {
-                let accepted = frame.prepare_rule_denied(&front, &outcome, CAP).unwrap();
-                assert!(matches!(frame.publish_action_outcome(&other, accepted, CAP), Err(PagedActionError::Invalid("outcome original front"))));
-            }
-            assert_eq!(frame.commands.stage.as_ref().unwrap().private_event_count(), 0);
-        });
+        with_frame(
+            world,
+            || false,
+            |frame, _| {
+                let front = frame.next_front(CAP).unwrap().unwrap();
+                let other = frame.next_front(CAP).unwrap().unwrap();
+                let decision = crate::RuleDecision {
+                    action_id: front.original.id,
+                    verdict: if reuse_fee {
+                        RuleVerdict::Allow
+                    } else {
+                        RuleVerdict::Deny
+                    },
+                    override_action: None,
+                    cost: crate::ResourceDelta {
+                        entries: [(ResourceKind::Data, -1)].into_iter().collect(),
+                    },
+                    notes: vec!["original rule reason".into()],
+                };
+                let outcome = frame
+                    .contribute(|ctx| PaidRuleOutcome::from_decision_for_test(&decision, CAP, ctx))
+                    .unwrap();
+                if reuse_fee {
+                    let treasury = frame.base.state.resources.clone();
+                    let failure = frame
+                        .apply_final_rule_fee(&front, None, &outcome, None, &treasury)
+                        .unwrap()
+                        .unwrap();
+                    assert!(matches!(
+                        frame.prepare_fee_rejected(&other, &failure, CAP),
+                        Err(PagedActionError::Invalid(
+                            "outcome fee rejection front or pool"
+                        ))
+                    ));
+                } else {
+                    let accepted = frame.prepare_rule_denied(&front, &outcome, CAP).unwrap();
+                    assert!(matches!(
+                        frame.publish_action_outcome(&other, accepted, CAP),
+                        Err(PagedActionError::Invalid("outcome original front"))
+                    ));
+                }
+                assert_eq!(
+                    frame.commands.stage.as_ref().unwrap().private_event_count(),
+                    0
+                );
+            },
+        );
     }
 }
 

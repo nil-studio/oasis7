@@ -1,9 +1,9 @@
 //! Real private branch composition against the independent original Hot path.
 use super::*;
-use crate::world::paged_actions::tests::no_stop;
 use crate::agent_cell::AgentCell;
 use crate::agent_state::AgentState;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use crate::world::paged_actions::tests::no_stop;
 use crate::world::paged_actions::{
     PagedActionWorld,
     tests::{Pages, bootstrap, limits, owner_world, pages, parent, quota, work},
@@ -247,8 +247,7 @@ fn foreign_or_wrong_identity_final_action_poison_before_any_accepted_or_result()
         let foreign = MemoryBudget::new(32 << 20, 0).unwrap();
         let mut foreign_io = quota();
         let mut foreign_ctx =
-            ControlPageContext::new(&foreign, &mut foreign_io, work(), 1_000_000, no_stop)
-                .unwrap();
+            ControlPageContext::new(&foreign, &mut foreign_io, work(), 1_000_000, no_stop).unwrap();
         let action = Action::RegisterAgent {
             agent_id: "new".into(),
             pos: GeoPos::new(0, 0, 0),
@@ -288,32 +287,28 @@ fn same_pool_and_action_id_cannot_rebind_an_actor_rejection() {
         agent_id: "missing".into(),
         to: GeoPos::new(1, 2, 3),
     });
-    with_frame(
-        world,
-        no_stop,
-        |frame, memory| {
-            let front = frame.next_front(CAP).unwrap().unwrap();
-            let other = FrontData {
-                original: memory
-                    .reserve(1024, MemoryClass::Ordinary)
-                    .unwrap()
-                    .retain(original(front.original.id, accepted_original())),
-            };
-            let prepared = frame
-                .prepare_actor(&front, None, &[], CAP)
+    with_frame(world, no_stop, |frame, memory| {
+        let front = frame.next_front(CAP).unwrap().unwrap();
+        let other = FrontData {
+            original: memory
+                .reserve(1024, MemoryClass::Ordinary)
                 .unwrap()
-                .unwrap();
-            assert!(matches!(
-                prepared.event(),
-                DomainEvent::ActionRejected { action_id, .. } if *action_id == other.original.id
-            ));
-            assert!(matches!(
-                frame.publish_actor_action(&other, prepared, CAP),
-                Err(PagedActionError::Invalid("actor outcome source"))
-            ));
-            assert!(frame.commands.stage.is_none());
-        },
-    );
+                .retain(original(front.original.id, accepted_original())),
+        };
+        let prepared = frame
+            .prepare_actor(&front, None, &[], CAP)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            prepared.event(),
+            DomainEvent::ActionRejected { action_id, .. } if *action_id == other.original.id
+        ));
+        assert!(matches!(
+            frame.publish_actor_action(&other, prepared, CAP),
+            Err(PagedActionError::Invalid("actor outcome source"))
+        ));
+        assert!(frame.commands.stage.is_none());
+    });
 }
 
 #[test]
@@ -328,35 +323,27 @@ fn actor_result_from_another_transaction_poisons_the_candidate() {
         to: GeoPos::new(1, 2, 3),
     });
     let other_world = world.clone();
-    with_frame(
-        world,
-        no_stop,
-        |source, _| {
-            let front = source.next_front(CAP).unwrap().unwrap();
-            let prepared = source
-                .prepare_actor(&front, None, &[], CAP)
-                .unwrap()
-                .unwrap();
-            with_frame(
-                other_world,
-                no_stop,
-                |candidate, _| {
-                    assert!(matches!(
-                        candidate.publish_actor_action(&front, prepared, CAP),
-                        Err(PagedActionError::Execution(ExecutionError::StaleGuard))
-                    ));
-                    assert!(candidate.commands.stage.is_none());
-                    candidate.control.with_io(|tx, _, _, ctx| {
-                        assert!(ctx.is_poisoned());
-                        assert!(matches!(
-                            tx.contribute(|_| Ok::<(), PagedActionError>(())),
-                            Err(PagedActionError::Execution(ExecutionError::Aborted))
-                        ));
-                    });
-                },
-            );
-        },
-    );
+    with_frame(world, no_stop, |source, _| {
+        let front = source.next_front(CAP).unwrap().unwrap();
+        let prepared = source
+            .prepare_actor(&front, None, &[], CAP)
+            .unwrap()
+            .unwrap();
+        with_frame(other_world, no_stop, |candidate, _| {
+            assert!(matches!(
+                candidate.publish_actor_action(&front, prepared, CAP),
+                Err(PagedActionError::Execution(ExecutionError::StaleGuard))
+            ));
+            assert!(candidate.commands.stage.is_none());
+            candidate.control.with_io(|tx, _, _, ctx| {
+                assert!(ctx.is_poisoned());
+                assert!(matches!(
+                    tx.contribute(|_| Ok::<(), PagedActionError>(())),
+                    Err(PagedActionError::Execution(ExecutionError::Aborted))
+                ));
+            });
+        });
+    });
 }
 
 const OBSERVATION_MAX: usize = 8 << 20;
@@ -493,111 +480,107 @@ fn paid_observation_fifo_matches_hot_native_fallback_and_original_mailbox_routes
     let treasury = source.state.resources.clone();
     let cancelled = std::sync::atomic::AtomicBool::new(false);
     let mut worker = observation_worker(&cancelled);
-    with_frame(
-        source,
-        no_stop,
-        |frame, _| {
-            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
-            let prefix = || TickRulePrefix {
-                treasury: &treasury,
-                read_reducer_state: &no_reducer,
-            };
-            for (index, (id, expected)) in ids.into_iter().zip(hot_results).enumerate() {
-                let front = frame
-                    .next_governance_front(OBSERVATION_MAX, OBSERVATION_MAX)
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(front.original.id, id);
-                let settled = frame
-                    .run_and_settle_front_rule(&front, prefix(), &mut worker, &[], OBSERVATION_MAX)
-                    .unwrap_or_else(|_| panic!("native observation Rule admission"));
-                let mut settled = Some(settled);
-                let mut published = frame
-                    .dispatch_settled_action(&front, &mut settled, OBSERVATION_MAX)
-                    .unwrap()
-                    .expect("native actor result");
-                assert!(settled.is_none());
-                let result = published.result();
-                assert_eq!(result.id, expected.id);
-                let events = frame
-                    .commands
-                    .stage
-                    .as_ref()
-                    .unwrap()
-                    .indexed_lifecycle_fields_for_test()
-                    .2;
-                assert_eq!(&events[result.index], expected);
-                if index == 0 {
-                    frame
-                        .contribute(|ctx| {
-                            let (compatibility, world) = frame
-                                .materials
-                                .projection(ctx)?
-                                .expect("first Observation normalized the legacy materials");
-                            assert_eq!(compatibility, &hot.state.materials);
-                            assert_eq!(
-                                Some(world),
-                                hot.state.material_ledgers.get(&MaterialLedgerId::World)
-                            );
-                            Ok(())
-                        })
-                        .unwrap();
-                }
-                assert_eq!(
-                    frame
-                        .run_settled_pre_post_events(
-                            &front,
-                            &mut published,
-                            prefix(),
-                            &mut worker,
-                            OBSERVATION_MAX,
-                        )
-                        .unwrap_or_else(|_| panic!("native observation PostEvent")),
-                    0,
-                );
-                assert_eq!(
-                    frame
-                        .run_settled_post_action(
-                            &front,
-                            published,
-                            prefix(),
-                            &mut worker,
-                            OBSERVATION_MAX
-                        )
-                        .unwrap_or_else(|_| panic!("native observation PostAction")),
-                    0,
-                );
-            }
-            assert!(
+    with_frame(source, no_stop, |frame, _| {
+        let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+        let prefix = || TickRulePrefix {
+            treasury: &treasury,
+            read_reducer_state: &no_reducer,
+        };
+        for (index, (id, expected)) in ids.into_iter().zip(hot_results).enumerate() {
+            let front = frame
+                .next_governance_front(OBSERVATION_MAX, OBSERVATION_MAX)
+                .unwrap()
+                .unwrap();
+            assert_eq!(front.original.id, id);
+            let settled = frame
+                .run_and_settle_front_rule(&front, prefix(), &mut worker, &[], OBSERVATION_MAX)
+                .unwrap_or_else(|_| panic!("native observation Rule admission"));
+            let mut settled = Some(settled);
+            let mut published = frame
+                .dispatch_settled_action(&front, &mut settled, OBSERVATION_MAX)
+                .unwrap()
+                .expect("native actor result");
+            assert!(settled.is_none());
+            let result = published.result();
+            assert_eq!(result.id, expected.id);
+            let events = frame
+                .commands
+                .stage
+                .as_ref()
+                .unwrap()
+                .indexed_lifecycle_fields_for_test()
+                .2;
+            assert_eq!(&events[result.index], expected);
+            if index == 0 {
                 frame
-                    .next_governance_front(OBSERVATION_MAX, OBSERVATION_MAX)
-                    .unwrap()
-                    .is_none()
+                    .contribute(|ctx| {
+                        let (compatibility, world) = frame
+                            .materials
+                            .projection(ctx)?
+                            .expect("first Observation normalized the legacy materials");
+                        assert_eq!(compatibility, &hot.state.materials);
+                        assert_eq!(
+                            Some(world),
+                            hot.state.material_ledgers.get(&MaterialLedgerId::World)
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            assert_eq!(
+                frame
+                    .run_settled_pre_post_events(
+                        &front,
+                        &mut published,
+                        prefix(),
+                        &mut worker,
+                        OBSERVATION_MAX,
+                    )
+                    .unwrap_or_else(|_| panic!("native observation PostEvent")),
+                0,
             );
+            assert_eq!(
+                frame
+                    .run_settled_post_action(
+                        &front,
+                        published,
+                        prefix(),
+                        &mut worker,
+                        OBSERVATION_MAX
+                    )
+                    .unwrap_or_else(|_| panic!("native observation PostAction")),
+                0,
+            );
+        }
+        assert!(
             frame
-                .contribute(|ctx| {
-                    for id in ["actor", "late"] {
-                        let actual = frame.agents.read(id, ctx)?.unwrap();
-                        let expected = &hot.state.agents[id];
-                        assert_eq!(actual.position(), expected.state.pos);
-                        assert_eq!(actual.last_active(), expected.last_active);
-                        assert_eq!(actual.body_view(), &expected.state.body_view);
-                        assert_eq!(actual.mailbox().len(ctx)?, expected.mailbox.len());
-                        assert!(expected.mailbox.iter().any(|event| matches!(
+                .next_governance_front(OBSERVATION_MAX, OBSERVATION_MAX)
+                .unwrap()
+                .is_none()
+        );
+        frame
+            .contribute(|ctx| {
+                for id in ["actor", "late"] {
+                    let actual = frame.agents.read(id, ctx)?.unwrap();
+                    let expected = &hot.state.agents[id];
+                    assert_eq!(actual.position(), expected.state.pos);
+                    assert_eq!(actual.last_active(), expected.last_active);
+                    assert_eq!(actual.body_view(), &expected.state.body_view);
+                    assert_eq!(actual.mailbox().len(ctx)?, expected.mailbox.len());
+                    assert!(expected.mailbox.iter().any(|event| matches!(
                     event, DomainEvent::Observation { observation } if observation.agent_id == id
                 )));
-                        for (index, event) in expected.mailbox.iter().enumerate() {
-                            assert_eq!(actual.mailbox().get(index, ctx)?, Some(event));
-                        }
+                    for (index, event) in expected.mailbox.iter().enumerate() {
+                        assert_eq!(actual.mailbox().get(index, ctx)?, Some(event));
                     }
-                    assert!(frame.agents.read("absent", ctx)?.is_none());
-                    assert!(!hot.state.agents.contains_key("absent"));
-                    assert_eq!(frame.agents.read("actor", ctx)?.unwrap().last_active(), 0);
-                    Ok(())
-                })
-                .unwrap();
-        },
-    );
+                }
+                assert!(frame.agents.read("absent", ctx)?.is_none());
+                assert!(!hot.state.agents.contains_key("absent"));
+                assert_eq!(frame.agents.read("actor", ctx)?.unwrap().last_active(), 0);
+                Ok(())
+            })
+            .unwrap();
+    });
 }
 
 #[test]
@@ -619,134 +602,124 @@ fn rewritten_observation_retains_same_batch_original_accepted_and_post_action_re
     let replacement = observation_action("late", 17);
     let cancelled = std::sync::atomic::AtomicBool::new(false);
     let mut worker = observation_worker(&cancelled);
-    with_frame(
-        source,
-        no_stop,
-        |frame, _| {
-            hot.state.time = frame.clock.time();
-            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
-            let prefix = || TickRulePrefix {
-                treasury: &treasury,
-                read_reducer_state: &no_reducer,
-            };
-            for (rewritten, expect_accepted) in [(false, false), (true, true), (true, false)] {
-                let front = frame
-                    .next_governance_front(OBSERVATION_MAX, OBSERVATION_MAX)
-                    .unwrap()
-                    .unwrap();
-                let original = hot.pop_control_action_hot().unwrap();
-                assert_eq!(&*front.original, &original);
-                hot.validate_governance_action_authorization(&original)
-                    .unwrap();
-                let (settled, native_input) = if rewritten {
-                    let settled = frame
-                        .settle_rule_override_for_test(
-                            &front,
-                            replacement.clone(),
-                            &treasury,
-                            OBSERVATION_MAX,
-                        )
-                        .unwrap();
-                    hot.record_action_override(
-                        crate::ActionOverrideRecord {
-                            action_id: original.id,
-                            original_action: original.action.clone(),
-                            override_action: replacement.clone(),
-                        },
-                        Some(CausedBy::Action(original.id)),
+    with_frame(source, no_stop, |frame, _| {
+        hot.state.time = frame.clock.time();
+        let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+        let prefix = || TickRulePrefix {
+            treasury: &treasury,
+            read_reducer_state: &no_reducer,
+        };
+        for (rewritten, expect_accepted) in [(false, false), (true, true), (true, false)] {
+            let front = frame
+                .next_governance_front(OBSERVATION_MAX, OBSERVATION_MAX)
+                .unwrap()
+                .unwrap();
+            let original = hot.pop_control_action_hot().unwrap();
+            assert_eq!(&*front.original, &original);
+            hot.validate_governance_action_authorization(&original)
+                .unwrap();
+            let (settled, native_input) = if rewritten {
+                let settled = frame
+                    .settle_rule_override_for_test(
+                        &front,
+                        replacement.clone(),
+                        &treasury,
+                        OBSERVATION_MAX,
                     )
                     .unwrap();
-                    (settled, self::original(original.id, replacement.clone()))
-                } else {
-                    let settled = frame
-                        .run_and_settle_front_rule(
-                            &front,
-                            prefix(),
-                            &mut worker,
-                            &[],
-                            OBSERVATION_MAX,
-                        )
-                        .unwrap_or_else(|_| panic!("native registration Rule admission"));
-                    (settled, original.clone())
-                };
-                assert_eq!(
-                    frame.admitted_rule_action(&front, &settled).unwrap(),
-                    &native_input
-                );
-                let expected = hot.action_to_event(&native_input).unwrap();
-                hot.preflight_domain_event(&expected).unwrap();
-                hot.append_action_accepted_event(&original).unwrap();
-                let expected_index = hot.journal.events.len();
-                let expected_id = hot
-                    .append_event(expected, Some(CausedBy::Action(original.id)))
-                    .unwrap();
-                let mut published = frame
-                    .dispatch_settled_action(&front, &mut Some(settled), OBSERVATION_MAX)
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(published.result().id, expected_id);
-                assert_eq!(published.result().index, expected_index);
-                assert_eq!(published.has_replacement(), rewritten);
-                let events = frame
-                    .commands
-                    .stage
-                    .as_ref()
-                    .unwrap()
-                    .indexed_lifecycle_fields_for_test()
-                    .2;
-                assert_eq!(events, hot.journal.events.as_slice());
-                if expect_accepted {
-                    assert!(matches!(
-                        &events[expected_index - 1].body,
-                        WorldEventBody::Domain(DomainEvent::ActionAccepted { action_id, action_kind, .. })
-                            if *action_id == original.id
-                                && action_kind == crate::world::module_runtime_labels::action_kind_label(&original.action)
-                    ));
-                }
-                if rewritten {
-                    assert!(matches!(
-                        &events[expected_index].body,
-                        WorldEventBody::Domain(DomainEvent::Observation { observation })
-                            if observation.agent_id == "late" && observation.time == 17
-                    ));
-                }
-                assert_eq!(
-                    frame
-                        .run_settled_pre_post_events(
-                            &front,
-                            &mut published,
-                            prefix(),
-                            &mut worker,
-                            OBSERVATION_MAX,
-                        )
-                        .unwrap_or_else(|_| panic!("selected observation PostEvent")),
-                    0,
-                );
-                assert_eq!(
-                    frame
-                        .run_settled_post_action(
-                            &front,
-                            published,
-                            prefix(),
-                            &mut worker,
-                            OBSERVATION_MAX,
-                        )
-                        .unwrap_or_else(|_| panic!("selected observation PostAction")),
-                    0,
-                );
+                hot.record_action_override(
+                    crate::ActionOverrideRecord {
+                        action_id: original.id,
+                        original_action: original.action.clone(),
+                        override_action: replacement.clone(),
+                    },
+                    Some(CausedBy::Action(original.id)),
+                )
+                .unwrap();
+                (settled, self::original(original.id, replacement.clone()))
+            } else {
+                let settled = frame
+                    .run_and_settle_front_rule(&front, prefix(), &mut worker, &[], OBSERVATION_MAX)
+                    .unwrap_or_else(|_| panic!("native registration Rule admission"));
+                (settled, original.clone())
+            };
+            assert_eq!(
+                frame.admitted_rule_action(&front, &settled).unwrap(),
+                &native_input
+            );
+            let expected = hot.action_to_event(&native_input).unwrap();
+            hot.preflight_domain_event(&expected).unwrap();
+            hot.append_action_accepted_event(&original).unwrap();
+            let expected_index = hot.journal.events.len();
+            let expected_id = hot
+                .append_event(expected, Some(CausedBy::Action(original.id)))
+                .unwrap();
+            let mut published = frame
+                .dispatch_settled_action(&front, &mut Some(settled), OBSERVATION_MAX)
+                .unwrap()
+                .unwrap();
+            assert_eq!(published.result().id, expected_id);
+            assert_eq!(published.result().index, expected_index);
+            assert_eq!(published.has_replacement(), rewritten);
+            let events = frame
+                .commands
+                .stage
+                .as_ref()
+                .unwrap()
+                .indexed_lifecycle_fields_for_test()
+                .2;
+            assert_eq!(events, hot.journal.events.as_slice());
+            if expect_accepted {
+                assert!(matches!(
+                    &events[expected_index - 1].body,
+                    WorldEventBody::Domain(DomainEvent::ActionAccepted { action_id, action_kind, .. })
+                        if *action_id == original.id
+                            && action_kind == crate::world::module_runtime_labels::action_kind_label(&original.action)
+                ));
             }
-            assert!(
+            if rewritten {
+                assert!(matches!(
+                    &events[expected_index].body,
+                    WorldEventBody::Domain(DomainEvent::Observation { observation })
+                        if observation.agent_id == "late" && observation.time == 17
+                ));
+            }
+            assert_eq!(
                 frame
-                    .next_governance_front(OBSERVATION_MAX, OBSERVATION_MAX)
-                    .unwrap()
-                    .is_none()
+                    .run_settled_pre_post_events(
+                        &front,
+                        &mut published,
+                        prefix(),
+                        &mut worker,
+                        OBSERVATION_MAX,
+                    )
+                    .unwrap_or_else(|_| panic!("selected observation PostEvent")),
+                0,
             );
             assert_eq!(
-                &*frame.prefix_state_root(OBSERVATION_MAX).unwrap(),
-                &hot.current_state_root_hash().unwrap()
+                frame
+                    .run_settled_post_action(
+                        &front,
+                        published,
+                        prefix(),
+                        &mut worker,
+                        OBSERVATION_MAX,
+                    )
+                    .unwrap_or_else(|_| panic!("selected observation PostAction")),
+                0,
             );
-        },
-    );
+        }
+        assert!(
+            frame
+                .next_governance_front(OBSERVATION_MAX, OBSERVATION_MAX)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            &*frame.prefix_state_root(OBSERVATION_MAX).unwrap(),
+            &hot.current_state_root_hash().unwrap()
+        );
+    });
 }
 
 #[test]
@@ -838,17 +811,13 @@ fn selected_observation_budget_and_cancellation_preserve_owner_and_original_fifo
         assert_eq!(base.current_state_root_hash().unwrap(), original_state);
         assert_eq!(base.journal.events, original_journal);
         assert!(base.state.agents["actor"].mailbox.is_empty());
-        with_live_owner_frame(
-            owner,
-            no_stop,
-            |frame, _| {
-                let front = frame
-                    .next_governance_front(OBSERVATION_MAX, OBSERVATION_MAX)
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(front.original.id, action_id);
-                assert_eq!(front.original.action, action);
-            },
-        );
+        with_live_owner_frame(owner, no_stop, |frame, _| {
+            let front = frame
+                .next_governance_front(OBSERVATION_MAX, OBSERVATION_MAX)
+                .unwrap()
+                .unwrap();
+            assert_eq!(front.original.id, action_id);
+            assert_eq!(front.original.action, action);
+        });
     }
 }

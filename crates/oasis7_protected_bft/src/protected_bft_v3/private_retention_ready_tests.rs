@@ -14,6 +14,7 @@ fn assert_bft_err<T>(result: Result<T, BftSignerErrorV3>, expected: &str) {
     );
 }
 
+#[derive(Clone)]
 struct Fixture {
     binding: BftSignerBindingV3,
     role: BftPrivateRetentionAttestorV1,
@@ -154,13 +155,14 @@ fn ready_rejects_changed_fact_choice_predecessor_and_original_signatures() {
             *expected_state_digest = hash(4);
         },
     ];
+    let base = fixture();
     for corrupt in corruptions {
-        let mut f = fixture();
+        let mut f = base.clone();
         corrupt(&mut f);
         let err = f.verify().expect_err("corrupted Ready fixture must fail");
         assert!(!err.0.is_empty());
     }
-    let mut f = fixture();
+    let mut f = base;
     f.ready
         .ledger
         .receipt

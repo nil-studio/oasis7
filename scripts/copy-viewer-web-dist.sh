@@ -10,7 +10,7 @@ DIST_DIR=""
 OPTIONAL_PAYLOAD_DIR=""
 OPTIONAL_PAYLOAD_PUBLIC_PATH=""
 OPTIONAL_PAYLOAD_NAME="pixel_world_bridge_bindgen_bg.wasm"
-CANONICAL_ONLY=""
+CANONICAL_ONLY="--canonical-only"
 
 usage() {
   cat <<'USAGE'

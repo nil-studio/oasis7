@@ -5,8 +5,8 @@
 //! clone/persist/recovery boundary until the full monetary owner is migrated.
 
 use super::transition::{
-    BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition,
-    SubsystemDelta, TransitionContext, TransitionReject,
+    BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
+    TransitionContext, TransitionReject,
 };
 use crate::WorldError;
 
@@ -49,11 +49,12 @@ impl StagedTransition for StagedCognitionResourceBalance<'_> {
             .map_err(|error| WorldError::DistributedValidationFailed {
                 reason: error.code().to_string(),
             })?;
-        let projection = economy
-            .snapshot_json()
-            .map_err(|error| WorldError::DistributedValidationFailed {
-                reason: error.code().to_string(),
-            })?;
+        let projection =
+            economy
+                .snapshot_json()
+                .map_err(|error| WorldError::DistributedValidationFailed {
+                    reason: error.code().to_string(),
+                })?;
         Ok(PreparedStagedCommit::new(
             view.base_head().clone(),
             None,
@@ -64,9 +65,9 @@ impl StagedTransition for StagedCognitionResourceBalance<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::World;
     use super::super::transition::DurableCommitConfirmation;
+    use super::*;
 
     fn prepare(
         world: &World,
@@ -93,7 +94,10 @@ mod tests {
                 reason: "lost monetary commit acknowledgment".into(),
             },
         );
-        assert!(matches!(unknown, Err(TransitionReject::StatusUnknownFenced { .. })));
+        assert!(matches!(
+            unknown,
+            Err(TransitionReject::StatusUnknownFenced { .. })
+        ));
         assert_eq!(staged.cognition, original);
 
         let mut original_live = World::new();
@@ -151,16 +155,28 @@ mod tests {
         let mut world = World::new();
         let untouched = world.cognition.clone();
         *world.persistence_dir.borrow_mut() = Some(bad.clone());
-        assert!(world.set_cognition_resource_balance("acct", "units", 20).is_err());
+        assert!(
+            world
+                .set_cognition_resource_balance("acct", "units", 20)
+                .is_err()
+        );
         assert_eq!(world.cognition, untouched);
 
         *world.persistence_dir.borrow_mut() = Some(dir.clone());
-        world.set_cognition_resource_balance("acct", "units", 20).unwrap();
+        world
+            .set_cognition_resource_balance("acct", "units", 20)
+            .unwrap();
         let seeded = world.cognition.clone();
 
         *world.persistence_dir.borrow_mut() = Some(bad);
         let req = crate::CognitionLeaseRequestV1::new(
-            "l1", "acct", "agent-a", "s", "t", "r", "d",
+            "l1",
+            "acct",
+            "agent-a",
+            "s",
+            "t",
+            "r",
+            "d",
             crate::CognitionLeaseQuoteV1::new("q", "units", 8),
         );
         assert!(world.reserve_cognition_lease(req.clone()).is_err());
@@ -173,8 +189,17 @@ mod tests {
             .refund_settled_cognition_lease(&lease.lease_id, 2, &settle.receipt_id, "over")
             .unwrap();
         let restored = World::load_from_dir(&dir).unwrap();
-        assert_eq!(restored.cognition_economy().unwrap(), world.cognition_economy().unwrap());
-        assert_eq!(restored.cognition_economy().unwrap().available_balance("acct", "units"), 17);
+        assert_eq!(
+            restored.cognition_economy().unwrap(),
+            world.cognition_economy().unwrap()
+        );
+        assert_eq!(
+            restored
+                .cognition_economy()
+                .unwrap()
+                .available_balance("acct", "units"),
+            17
+        );
         let _ = std::fs::remove_dir_all(&temp);
     }
 }

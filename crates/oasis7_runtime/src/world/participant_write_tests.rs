@@ -92,10 +92,9 @@ fn revocation_does_not_restore_old_writes_or_turn_a_retry_into_a_lease() {
     assert_eq!(world.snapshot(), before);
     assert_eq!(check_unversioned_agent(&world, &agent), Err(STALE_CONTROL));
     let trial = ControlSimulation::new(&world, &intent.account_key).unwrap();
-    assert!(
-        trial
-            .projected_production_spend(&agent, 2, &public(B), "authorize", "smelt", 1)
-            .is_err()
+    assert_participant_write_err(
+        &trial.projected_production_spend(&agent, 2, &public(B), "authorize", "smelt", 1),
+        "trial .projected_production_spend(&agent, 2, &public(B), \"authorize\",...",
     );
 }
 
@@ -129,10 +128,9 @@ fn projection_checks_device_agent_generation_task_time_and_quota_without_debit()
         &approved(&takeover(&intent, C, "C", 1), C),
     );
     let trial = ControlSimulation::new(&world, &intent.account_key).unwrap();
-    assert!(
-        trial
-            .projected_production_spend(&agent, 2, &public(B), "authorize", "smelt", 1)
-            .is_err()
+    assert_participant_write_err(
+        &trial.projected_production_spend(&agent, 2, &public(B), "authorize", "smelt", 1),
+        "trial .projected_production_spend(&agent, 2, &public(B), \"authorize\",...",
     );
     assert_eq!(
         trial.projected_production_spend(&agent, 2, &public(C), "authorize", "smelt", 1),
@@ -140,10 +138,9 @@ fn projection_checks_device_agent_generation_task_time_and_quota_without_debit()
     );
     world.state.time = 41;
     let trial = ControlSimulation::new(&world, &intent.account_key).unwrap();
-    assert!(
-        trial
-            .projected_production_spend(&agent, 2, &public(C), "authorize", "smelt", 1)
-            .is_err()
+    assert_participant_write_err(
+        &trial.projected_production_spend(&agent, 2, &public(C), "authorize", "smelt", 1),
+        "trial .projected_production_spend(&agent, 2, &public(C), \"authorize\",...",
     );
     assert_eq!(check_unversioned_agent(&world, &agent), Err(STALE_CONTROL));
 }
@@ -297,10 +294,25 @@ fn queued_unversioned_action_is_rechecked_at_the_actual_fifo_front() {
             reason: RejectReason::RuleDenied { notes },
         }) if notes == [STALE_CONTROL]
     ));
-    assert!(
-        world
-            .record_agent_chat_intent(&intent.account_key, &agent, 1, "new")
-            .is_err()
+    assert_participant_write_err(
+        &world.record_agent_chat_intent(&intent.account_key, &agent, 1, "new"),
+        "world .record_agent_chat_intent(&intent.account_key, &agent, 1, \"new\")",
     );
     assert_eq!(before, world.snapshot());
+}
+
+fn assert_participant_write_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

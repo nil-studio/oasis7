@@ -658,6 +658,11 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
     let request_start =
         (mode == Some("usage-v1") && obs_prep_start.is_some() && crate::worker_bench::enabled())
             .then(Instant::now);
+    #[cfg(feature = "wasmtime")]
+    let input = crate::prepared_worker::benchmark::catalog::reference::RequestFile::new(
+        input,
+        mode == Some("usage-v1"),
+    );
     let mut writer = BoundedRequestWriter {
         inner: input,
         buf: [0u8; REQUEST_WRITE_BUF_BYTES],
@@ -684,6 +689,14 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         )
     })?;
     let req_wire_bytes = request_max.saturating_sub(writer.left);
+    #[cfg(feature = "wasmtime")]
+    writer.inner.finish(r, req_wire_bytes).map_err(|_| {
+        failure(
+            r,
+            ModuleCallErrorCode::SandboxUnavailable,
+            "worker reference projection",
+        )
+    })?;
     #[cfg(feature = "wasmtime")]
     let request_hash: Option<[u8; 32]> =
         writer.digest.take().map(|digest| digest.finalize().into());

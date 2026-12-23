@@ -13,7 +13,7 @@ function capture() {
   const api = "/api/public/hosted-account/v2";
   return JSON.parse(JSON.stringify({
     expected: { origin, viewerWsEndpoint, world, identity, servicePublicKey, participantIssuerPublicKey, namespace, generation: 2 },
-    runtime: { deploymentMode: "hosted_public_join", viewerWsEndpoint, browserGameClient: {
+    runtime: { hostedMapEntry: true, deploymentMode: "hosted_public_join", viewerWsEndpoint, browserGameClient: {
       world, identity, servicePublicKey, participantIssuerPublicKey, endpoint: api, byokEnabled: false,
     } },
     capabilities: { api_version: 2, ok: true, registration_enabled: true, passkey: { available: true }, local_identity: {
@@ -23,7 +23,7 @@ function capture() {
     } },
     discovery: { api_version: 2, ok: true, schema_revision: 1, identity, world, world_service_public_key: servicePublicKey,
       phase_capabilities: { formal_participant_lookup: true, formal_owner_view: true, formal_owner_lookup: true,
-        formal_task_create: true, formal_goal_publish: true, complete_cold_entry: true, participant_registration: true, participant_recovery: true, owner_control: true, executor_control: true },
+        formal_task_create: true, formal_goal_publish: true, complete_cold_entry: true, participant_registration: true, participant_recovery: true, formal_device_control: true, formal_handover: true, formal_first_factory: true },
       participant_policy: { ...world, authority_source: "governed", available: true, policy: { ...world, registry_complete: true, enabled: true,
         identity_namespace: identity, generation: 2, issuer_public_key: participantIssuerPublicKey } } },
   }));
@@ -34,6 +34,14 @@ test("compares separate pins without declaring a successful live run", () => {
   assert.deepEqual(checkCandidate("candidate", c),
     { stage: "candidate", metadata_match: true, failures: [], first_owner_verified: false, live_admission_verified: false });
   assert.equal(checkCandidate("rollback", c).metadata_match, false);
+});
+
+test("both versions must actually mount the formal map", () => {
+  for (const side of ["candidate", "rollback"]) {
+    const both = pair();
+    delete both[side].runtime.hostedMapEntry;
+    assert.deepEqual(checkPair(both).failures, [side + ".hosted_map_entry"]);
+  }
 });
 
 test("rollback closes local enrollment while retaining login and control", () => {
@@ -71,7 +79,7 @@ for (const [label, alter] of [
   ["binding_and_recovery", c => { c.capabilities.local_identity.origins = ["https://other.example.org"]; }],
   ["enrollment", c => { c.capabilities.registration_enabled = false; }],
   ["manual_only", c => { c.runtime.browserGameClient.byokEnabled = true; }],
-  ["existing_player_controls", c => { c.discovery.phase_capabilities.executor_control = false; }],
+  ["existing_player_controls", c => { c.discovery.phase_capabilities.formal_handover = false; }],
 ]) {
   test("rejects mismatched " + label, () => {
     const c = capture();
@@ -130,7 +138,7 @@ test("formal task capability alone cannot release the map", () => {
   const both = pair();
   for (const capture of [both.candidate, both.rollback]) {
     Object.assign(capture.discovery.phase_capabilities, {
-      owner_control: false, executor_control: false, complete_cold_entry: false,
+      formal_device_control: false, formal_first_factory: false, complete_cold_entry: false,
     });
   }
   assert.deepEqual(checkPair(both).failures, [
@@ -196,7 +204,7 @@ test("pair CLI rejects incomplete or private captures without including their va
 test("candidate needs publication separately from task admission and receipt recovery", () => {
   const both = pair();
   for (const stage of [both.candidate, both.rollback]) Object.assign(stage.discovery.phase_capabilities, {
-    formal_goal_publish: false, complete_cold_entry: false, owner_control: false, executor_control: false,
+    formal_goal_publish: false, complete_cold_entry: false, formal_device_control: false, formal_first_factory: false,
   });
   assert.deepEqual(checkPair(both).failures, [
     "candidate.existing_player_controls", "candidate.formal_goal_publish",
@@ -225,3 +233,11 @@ test("pair rejects top-level originals even when both deployment records pass", 
   assert.deepEqual(JSON.parse(result.stdout).failures, ["capture"]);
   assert.doesNotMatch(result.stdout + result.stderr, /private-original|goalPrepareRaw/);
 });
+
+for (const capability of ["formal_device_control", "formal_handover", "formal_first_factory"]) {
+  test("legacy controls cannot replace " + capability + " during rollback", () => {
+    const both = pair();
+    Object.assign(both.rollback.discovery.phase_capabilities, { owner_control: true, executor_control: true, [capability]: false });
+    assert.deepEqual(checkPair(both).failures, ["rollback.existing_player_controls"]);
+  });
+}
