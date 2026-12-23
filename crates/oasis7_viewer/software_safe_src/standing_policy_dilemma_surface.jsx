@@ -78,11 +78,11 @@ async function renewGrantAndMaybeResume(sendAgency, core, gp, pol, origGrant, li
   return pol ? checkResult(await sendAgency({ operation: "resume_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision, updated_bound_grant_id: grantId, expected_grant_revision: Number(res?.response?.data?.authorization?.grant?.revision || 1), blocker_cleared_ack: false })) : res;
 }
 
-async function dispatchDilemmaOption(core, agentId, card, opt, gp) {
+async function dispatchDilemmaOption(core, agentId, card, opt, gp, candidateGuardrails = null) {
   const cause = card?.escalation_cause || {}, policies = gp?.standing_policies || [], pid = cause.policy_id, pol = policies.find((p) => p.policy_id === pid), ref = String(opt?.action_ref || ""), sendAgency = (cmd) => requireMethod(core, "sendAgencyControl")(agentId, cmd, null, { awaitAck: true }), auths = gp?.delegation_authorizations || gp?.primary_intent?.agency_read_model?.delegation_authorizations || [];
   if (opt.kind === "reconcile_original_request") return checkResult(await sendAgency({ operation: "reconcile_original_request", policy_id: pid || ref.split(":")[2] || "unknown_policy", request_id: cause.blocking_request_id || pol?.last_submitted_request?.request_id || ref.split(":")[3] || "unknown_request" }));
   if (ref.startsWith("standing_policy:pause:")) { if (!pol) throw new Error("standing policy snapshot missing; refresh before pausing"); return checkResult(await sendAgency({ operation: "pause_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision })); }
-  if (ref.startsWith("standing_policy:resume:")) { if (!pol) throw new Error("standing policy snapshot missing; refresh before resuming"); const ug = updatedGuardrails(pol.guardrails, cause); return checkResult(await sendAgency({ operation: "resume_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision, ...(ug ? { updated_guardrails: ug } : {}), blocker_cleared_ack: true })); }
+  if (ref.startsWith("standing_policy:resume:")) { if (!pol) throw new Error("standing policy snapshot missing; refresh before resuming"); const ug = updatedGuardrails(pol.guardrails, cause) || candidateGuardrails; return checkResult(await sendAgency({ operation: "resume_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision, ...(ug ? { updated_guardrails: ug } : {}), blocker_cleared_ack: true })); }
   if (ref.startsWith("standing_policy:renew_grant:") || ref.startsWith("agency_control:install_delegation:")) { const optId = String(opt?.option_id || ""), gid = pol?.bound_grant_id || (optId.startsWith("renew_grant:") ? optId.slice(12) : cause.grant_id || ""), objHint = cause.target_object_id || ref.slice(ref.lastIndexOf(":") + 1), grants = auths.map((a) => a?.grant || a).filter(Boolean), byObj = !gid && objHint ? grants.filter((g) => !g.revoked && g.object_id === objHint) : []; return renewGrantAndMaybeResume(sendAgency, core, gp, ref.startsWith("standing_policy:renew_grant:") ? pol : null, (gid ? grants.find((g) => g.grant_id === gid) : null) || (byObj.length === 1 ? byObj[0] : null), cause.threshold_value); }
   if (ref.startsWith("agency_control:interrupt_intent:")) { const id = ref.slice("agency_control:interrupt_intent:".length) || cause.intent_id, pi = gp?.primary_intent; if (!id || pi?.intent_id !== id || !pi?.request_digest) throw new Error("pending intent digest unavailable; refresh snapshot before interrupting"); return checkResult(await sendAgency({ operation: "interrupt_pending_intent", control_id: `hold-${id}-${Date.now()}`, intent_id: id, request_digest: pi.request_digest })); }
   if (ref.startsWith("gameplay:hold_factory:")) { const tid = ref.slice("gameplay:hold_factory:".length) || cause.target_object_id, pi = gp?.primary_intent, ap = policies.find((p) => p.target_scope?.object_id === tid && !["paused_by_owner", "revoked", "completed"].includes(p.status?.status)); if (ap) return checkResult(await sendAgency({ operation: "pause_standing_policy", policy_id: ap.policy_id, expected_policy_revision: ap.revision })); if (pi?.intent_id && pi?.request_digest && ["accepted", "blocked"].includes(pi?.status) && pi?.target_id === tid) return checkResult(await sendAgency({ operation: "interrupt_pending_intent", control_id: `hold-${pi.intent_id}-${Date.now()}`, intent_id: pi.intent_id, request_digest: pi.request_digest })); throw new Error(`No active standing policy or targeted pending intent to hold on ${tid}`); }
@@ -124,7 +124,7 @@ export function StandingPolicyDilemmaSurface(props) {
     const auth = (gp()?.delegation_authorizations || []).find((a) => (a?.grant || a)?.grant_id === pol.bound_grant_id);
     const g = auth?.grant || auth;
     return g && !g.revoked && now >= Number(g.valid_from_tick ?? 0) && now <= Number(g.valid_until_tick ?? Infinity) && Number(auth?.remaining_units ?? 1) > 0
-      ? checkResult(await sendAgency({ operation: "resume_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision, blocker_cleared_ack: true }))
+      ? checkResult(await sendAgency({ operation: "resume_standing_policy", policy_id: pol.policy_id, expected_policy_revision: pol.revision, ...(props.candidateGuardrails ? { updated_guardrails: props.candidateGuardrails } : {}), blocker_cleared_ack: true }))
       : renewGrantAndMaybeResume(sendAgency, props.core, gp(), pol, g, g?.limit_units);
   };
 
@@ -166,7 +166,7 @@ export function StandingPolicyDilemmaSurface(props) {
                     disabled={!opt.allowed}
                     data-dilemma-option={opt.kind}
                     data-dilemma-reconcile-only={card.escalation_cause?.priority_class === "prior_outcome_unknown" ? "1" : undefined}
-                    onClick={() => void runSafe(() => dispatchDilemmaOption(props.core, props.agentId, card, opt, gp()))}
+                    onClick={() => void runSafe(() => dispatchDilemmaOption(props.core, props.agentId, card, opt, gp(), props.candidateGuardrails || null))}
                   >
                     {opt.label}
                   </button>

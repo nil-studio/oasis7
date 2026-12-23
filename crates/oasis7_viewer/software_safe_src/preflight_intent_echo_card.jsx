@@ -1,21 +1,16 @@
 import { For, Show, createSignal } from "solid-js";
-import { RISK_POSTURE_OPTIONS, resolvePreFlightEchoView } from "./preflight_intent_echo_model.js";
+import { RISK_POSTURE_OPTIONS, deriveLiveWorldRevision, resolvePreFlightEchoView } from "./preflight_intent_echo_model.js";
 
 // Read-only non-modal 3-line Pre-Flight Intent Echo card with posture pill toggles.
 // Switching posture pills updates local candidate draft guardrails only (never auto-submits
 // and preserves #agent-chat-message focus / IME composition).
 export function PreFlightIntentEchoCard(props) {
-  const [posture, setPosture] = createSignal("balanced");
+  const [localPosture, setLocalPosture] = createSignal("balanced");
+  const posture = () => props.posture || localPosture();
   const zh = () => String(props.locale || "en").startsWith("zh");
   const gp = () => props.core?.state?.snapshot?.player_gameplay;
   const draftText = () => props.draftText ?? props.core?.state?.chatDraft?.message ?? "";
-  const liveRevision = () => {
-    const rev = props.liveWorldRevision
-      ?? props.core?.state?.worldFeed?.latestEventSeq
-      ?? gp()?.dilemma_inbox?.latest_known_event_seq
-      ?? null;
-    return rev;
-  };
+  const liveRevision = () => deriveLiveWorldRevision(props.core, props.liveWorldRevision);
   const view = () => resolvePreFlightEchoView(gp(), {
     posture: posture(),
     draftText: draftText(),
@@ -23,7 +18,7 @@ export function PreFlightIntentEchoCard(props) {
     locale: props.locale,
   });
   const selectPosture = (code) => {
-    setPosture(code);
+    setLocalPosture(code);
     const next = resolvePreFlightEchoView(gp(), {
       posture: code,
       draftText: draftText(),

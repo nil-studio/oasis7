@@ -92,6 +92,24 @@ export function isEchoStale(echo, liveWorldRevision) {
   return Number.isFinite(live) && Number.isFinite(cutoff) && live > cutoff;
 }
 
+export function deriveLiveWorldRevision(core, explicitRevision = null) {
+  let maxRev = null;
+  const consider = (value) => {
+    if (value == null || value === "") return;
+    const num = Number(value);
+    if (Number.isFinite(num) && (maxRev == null || num > maxRev)) maxRev = num;
+  };
+  consider(explicitRevision);
+  for (const feed of [core?.state?.worldFeed, core?.worldFeed]) {
+    consider(feed?.latestEventSeq);
+    if (Array.isArray(feed?.events)) {
+      for (const ev of feed.events) consider(ev?.event_seq);
+    }
+  }
+  consider(core?.state?.snapshot?.player_gameplay?.dilemma_inbox?.latest_known_event_seq);
+  return maxRev;
+}
+
 export function resolvePreFlightEchoView(playerGameplay, options = {}) {
   const {
     posture = "balanced",
@@ -111,7 +129,9 @@ export function resolvePreFlightEchoView(playerGameplay, options = {}) {
     ? (zh
       ? `目标：${trimmedDraft || pickLocalizedEchoText(baseEcho.primary_goal_line, locale)}（已内联折算为 \`${translation.supported_agency_class}\`）`
       : `Goal: ${trimmedDraft || pickLocalizedEchoText(baseEcho.primary_goal_line, locale)} (translated inline to \`${translation.supported_agency_class}\`)`)
-    : pickLocalizedEchoText(baseEcho.primary_goal_line, locale);
+    : trimmedDraft
+      ? (zh ? `首要目标：${trimmedDraft}` : `Primary goal: ${trimmedDraft}`)
+      : pickLocalizedEchoText(baseEcho.primary_goal_line, locale);
   const stale = isEchoStale(baseEcho, liveWorldRevision);
   return {
     posture: baseEcho.risk_posture || posture,

@@ -375,7 +375,16 @@ export function InteractionPanel(props) {
         meta={tr(locale(), "向当前目标发消息并读回复。", "Message the current target and read replies.")}
       >
         <div class="field">
-          <AgentChatOwnerControls core={core} agentId={agentId()} locale={locale()} draftText={chatDraftMessage()} />
+          <AgentChatOwnerControls
+            core={core}
+            agentId={agentId()}
+            locale={locale()}
+            draftText={chatDraftMessage()}
+            onPostureChange={(next) => {
+              core.state.chatDraft.riskPosture = next.posture;
+              core.state.chatDraft.candidateGuardrails = next.guardrails || null;
+            }}
+          />
           <Show when={chatControlsEnabled()}>
             <div class="chat-quick-prompts" data-testid="agent-chat-quick-prompts" role="group" aria-label={tr(locale(), "快捷指令模板", "Quick command templates")}>
               <For each={quickChatPrompts()}>

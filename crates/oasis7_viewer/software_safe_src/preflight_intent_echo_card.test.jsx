@@ -3,10 +3,12 @@ import { createSignal } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { PreFlightIntentEchoCard } from "./preflight_intent_echo_card.jsx";
 import {
+  deriveLiveWorldRevision,
   detectFineGrainActionTranslation,
   isEchoStale,
   resolvePreFlightEchoView,
 } from "./preflight_intent_echo_model.js";
+import { AgentChatOwnerControls } from "./agent_chat_owner_controls.jsx";
 
 function makeEcho(posture, maxBatch, floor, rev = 10) {
   return {
@@ -94,11 +96,46 @@ describe("PreFlightIntentEchoCard", () => {
     expect(sendGameplayAction).not.toHaveBeenCalled();
   });
 
-  it("handles fine-grain Chinese/English hints and stale checks purely", () => {
+  it("reflects ordinary draft goal text, derives live revision from worldFeed.events, and passes posture guardrails on resume", async () => {
+    const sendAgencyControl = vi.fn().mockResolvedValue({ ok: true });
+    const gp = {
+      standing_policies: [{ policy_id: "pol-1", revision: 2, bound_grant_id: "g-1", status: { status: "paused_by_owner" }, guardrails: { electricity_floor: 10, max_batch_per_job: 4, max_transit_loss_bps: 500, min_durability_ppm: 200000 } }],
+      delegation_authorizations: [{ remaining_units: 50, grant: { grant_id: "g-1", valid_from_tick: 0, valid_until_tick: 500, revoked: false } }],
+      preflight_intent_echo: makeEcho("balanced", 4, 15, 10),
+      preflight_intent_echo_presets: {
+        halt_on_risk: makeEcho("halt_on_risk", 2, 30, 10),
+        balanced: makeEcho("balanced", 4, 15, 10),
+        sprint_to_cap: makeEcho("sprint_to_cap", 16, 5, 10),
+      },
+    };
+    const core = {
+      state: { logicalTime: 10, worldFeed: { events: [{ event_seq: 9 }, { event_seq: 14 }] }, snapshot: { player_gameplay: gp }, chatDraft: { message: "build a solar station" } },
+      sendAgencyControl,
+    };
+    const ordinary = resolvePreFlightEchoView(gp, { draftText: "build a solar station", liveWorldRevision: deriveLiveWorldRevision(core), locale: "en" });
+    expect(ordinary.primaryGoalLine).toBe("Primary goal: build a solar station");
+    expect(ordinary.translationNote).toBe("");
+    expect(ordinary.isStale).toBe(true);
+    expect(deriveLiveWorldRevision(core)).toBe(14);
     expect(detectFineGrainActionTranslation("走到坐标 (10,2) 挖矿").supported_agency_class).toBe("mine_ore");
     expect(detectFineGrainActionTranslation("build a solar station")).toBeNull();
     expect(isEchoStale({ stale_if_world_revision_past: 5 }, 5)).toBe(false);
     expect(isEchoStale({ stale_if_world_revision_past: 5 }, 6)).toBe(true);
     expect(resolvePreFlightEchoView({}, { locale: "zh-CN" })).toBeNull();
+
+    const { container } = render(() => <AgentChatOwnerControls core={core} agentId="agent-1" locale="en" draftText="build a solar station" />);
+    await fireEvent.click(container.querySelector("[data-preflight-posture-pill='halt_on_risk']"));
+    expect(sendAgencyControl).not.toHaveBeenCalled();
+    await fireEvent.click(container.querySelector("[data-resume-standing-policy='pol-1']"));
+    expect(sendAgencyControl).toHaveBeenCalledWith(
+      "agent-1",
+      expect.objectContaining({
+        operation: "resume_standing_policy",
+        policy_id: "pol-1",
+        updated_guardrails: expect.objectContaining({ max_batch_per_job: 2, electricity_floor: 30 }),
+      }),
+      null,
+      { awaitAck: true },
+    );
   });
 });
