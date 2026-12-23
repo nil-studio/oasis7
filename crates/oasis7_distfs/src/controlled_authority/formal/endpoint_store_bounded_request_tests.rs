@@ -274,10 +274,9 @@ fn request_binding_and_referenced_missing_are_errors_not_absence() {
             assert!(error.to_string().contains("formal index request binding"));
             assert_eq!(memory.used(), 0);
             store.body.index = Some(store.insert(None, &wrong, &"ff".repeat(32)).unwrap());
-            assert!(
-                store
-                    .read_request_bounded(&wrong, &memory, &work(), &mut || false)
-                    .is_err()
+            assert_bounded_request_err(
+                &store.read_request_bounded(&wrong, &memory, &work(), &mut || false),
+                "store .read_request_bounded(&wrong, &memory, &work(), &mut || false)",
             );
             assert_eq!(memory.used(), 0);
             store.body.index = None;
@@ -346,14 +345,14 @@ fn same_meter_continues_and_cancellation_errors_release_all_request_owners() {
             )
             .unwrap();
             let mut calls = 0;
-            assert!(
-                endpoint
+            assert_bounded_request_err(
+                &endpoint
                     .store
                     .read_request_bounded(request, &memory, &meter, &mut || {
                         calls += 1;
                         mode == 3 && calls >= 8
-                    })
-                    .is_err()
+                    }),
+                "endpoint .store .read_request_bounded(request, &memory, &meter, &mut ...",
             );
             assert_eq!(memory.used(), 0);
         }
@@ -371,11 +370,11 @@ fn same_meter_continues_and_cancellation_errors_release_all_request_owners() {
         meter
             .consume_read_bytes(meter.remaining_read_bytes() - (used - 1), &mut || false)
             .unwrap();
-        assert!(
-            endpoint
+        assert_bounded_request_err(
+            &endpoint
                 .store
-                .read_request_bounded(request, &memory, &meter, &mut || false)
-                .is_err()
+                .read_request_bounded(request, &memory, &meter, &mut || false),
+            "endpoint .store .read_request_bounded(request, &memory, &meter, &mut ...",
         );
         assert_eq!(memory.used(), 0);
     });
@@ -394,9 +393,9 @@ fn endpoint_bounded_data_load_preserves_real_error_poisoning() {
         assert_eq!(std::mem::discriminant(&error), std::mem::discriminant(&old));
         assert!(matches!(error, FormalError::Invalid(_)));
         assert_eq!(memory.used(), 0);
-        assert!(
-            endpoint.head().is_err(),
-            "failed bounded load must poison actual endpoint"
+        assert_bounded_request_err(
+            &endpoint.head(),
+            "failed bounded load must poison actual endpoint",
         );
     });
 }
@@ -649,4 +648,20 @@ fn public_endpoint_bounded_query_consumes_real_signed_states_in_original_pool() 
         drop(data);
         assert_eq!(memory.used(), 0, "{stage}");
     });
+}
+
+fn assert_bounded_request_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

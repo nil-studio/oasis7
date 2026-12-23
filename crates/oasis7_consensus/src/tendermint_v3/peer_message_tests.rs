@@ -138,9 +138,10 @@ fn every_public_variant_round_trips_without_private_preimages() {
 #[test]
 fn context_domain_schema_and_canonical_encoding_are_required() {
     let m = BftPublicPeerMessageV3::HistoryRequest(request());
-    let bytes = encode_bft_public_peer_message_v3(&context(), &m).unwrap();
+    let base_ctx = context();
+    let bytes = encode_bft_public_peer_message_v3(&base_ctx, &m).unwrap();
     for n in 0..3 {
-        let mut wrong = context();
+        let mut wrong = base_ctx.clone();
         match n {
             0 => wrong.activation_digest = h(99),
             1 => wrong.target_digest = h(99),

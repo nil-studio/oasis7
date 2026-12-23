@@ -179,7 +179,10 @@ fn original_named_packed_legacy_and_indefinite_wires_are_preserved() {
             compare(store, &request);
             let mut trailing = bytes.clone();
             trailing.push(0);
-            assert!(serde_cbor::from_slice::<Index>(&trailing).is_err());
+            assert_bounded_index_err(
+                &serde_cbor::from_slice::<Index>(&trailing),
+                "serde_cbor::from_slice::<Index>(&trailing)",
+            );
             store.body.index = Some(wire(store, &trailing));
             compare_rejection(store, &request, &format!("{label}-trailing"));
         }
@@ -215,11 +218,10 @@ fn unused_bad_reference_is_not_checked_but_chosen_missing_and_bit_order_are_erro
                     })
                     .unwrap(),
             );
-            assert!(store.lookup(&request).is_err());
-            assert!(
-                store
-                    .lookup_bounded(&request, &memory(), &work(), &mut || false)
-                    .is_err()
+            assert_bounded_index_err(&store.lookup(&request), "store.lookup(&request)");
+            assert_bounded_index_err(
+                &store.lookup_bounded(&request, &memory(), &work(), &mut || false),
+                "store .lookup_bounded(&request, &memory(), &work(), &mut || false)",
             );
         }
         for bit in [4, 256] {
@@ -262,7 +264,10 @@ fn hostile_actual_short_declared_huge_deep_and_long_error_wire_have_bounded_fail
         )]))
         .unwrap();
         for bytes in [huge, deep, unknown] {
-            assert!(serde_cbor::from_slice::<Index>(&bytes).is_err());
+            assert_bounded_index_err(
+                &serde_cbor::from_slice::<Index>(&bytes),
+                "serde_cbor::from_slice::<Index>(&bytes)",
+            );
             store.body.index = Some(wire(store, &bytes));
             compare_rejection(store, &request, "hostile-wire");
         }
@@ -292,13 +297,12 @@ fn actual_store_continuous_meter_cancellation_and_heap_admission_release_owners(
             )
             .unwrap();
             let mut observations = 0;
-            assert!(
-                store
-                    .lookup_bounded(&request, &memory, &meter, &mut || {
-                        observations += 1;
-                        mode == 3 && observations >= 8
-                    })
-                    .is_err()
+            assert_bounded_index_err(
+                &store.lookup_bounded(&request, &memory, &meter, &mut || {
+                    observations += 1;
+                    mode == 3 && observations >= 8
+                }),
+                "store .lookup_bounded(&request, &memory, &meter, &mut || { observatio...",
             );
             assert_eq!(memory.used(), 0);
         }
@@ -315,10 +319,9 @@ fn actual_store_continuous_meter_cancellation_and_heap_admission_release_owners(
         meter
             .consume_read_bytes(meter.remaining_read_bytes() - (spent - 1), &mut || false)
             .unwrap();
-        assert!(
-            store
-                .lookup_bounded(&request, &memory, &meter, &mut || false)
-                .is_err()
+        assert_bounded_index_err(
+            &store.lookup_bounded(&request, &memory, &meter, &mut || false),
+            "store .lookup_bounded(&request, &memory, &meter, &mut || false)",
         );
         assert_eq!(memory.used(), 0);
     });
@@ -351,4 +354,20 @@ fn paid_reader_sticky_meter_first_cause_survives_serde_io_wrapper() {
         drop(raw);
         assert_eq!(memory.used(), 0);
     });
+}
+
+fn assert_bounded_index_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
