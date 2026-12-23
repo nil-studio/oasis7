@@ -549,12 +549,24 @@ fn capability_action_cli_signs_and_projects_dual_clearance_parity() {
         let req = build_signed_gameplay_action_request(id, "a0", None, "p1", &k, None).unwrap();
         verify_gameplay_action_auth_proof(&req, req.auth.as_ref().unwrap()).unwrap();
     }
-    let raw_gp = json!({"available_actions": [{"action_id": "commission_capability_logistics_drone", "label": "Mount"}, {"action_id": "clear_byproduct_to_sink", "label": "[BACKPRESSURE] Clear"}, {"action_id": "build_factory_assembler_mk1_slag_backfill", "label": "Backfill"}]});
+    let raw_gp = json!({
+        "available_actions": [{"action_id": "commission_capability_logistics_drone", "label": "Mount"}, {"action_id": "clear_byproduct_to_sink", "label": "[BACKPRESSURE] Clear"}, {"action_id": "build_factory_assembler_mk1_slag_backfill", "label": "Backfill"}],
+        "preflight_intent_echo": {"risk_posture": "balanced", "readiness": {"phase": "draft_preview_only"}},
+        "preflight_intent_echo_presets": {"halt_on_risk": {"risk_posture": "halt_on_risk"}, "balanced": {"risk_posture": "balanced"}, "sprint_to_cap": {"risk_posture": "sprint_to_cap"}}
+    });
     let gp = oasis7_pure_api_client_support::enrich_player_gameplay_capability_summary(raw_gp);
     assert_eq!(gp["capability_backpressure"]["is_backpressured"], true);
     assert_eq!(
         gp["capability_backpressure"]["clearance_paths"]["slag_subgrade_backfill"][0]["action_id"],
         "build_factory_assembler_mk1_slag_backfill"
+    );
+    assert_eq!(
+        gp["preflight_intent_echo"]["readiness"]["phase"],
+        "draft_preview_only"
+    );
+    assert_eq!(
+        gp["preflight_intent_echo_presets"]["sprint_to_cap"]["risk_posture"],
+        "sprint_to_cap"
     );
 }
 

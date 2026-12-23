@@ -478,6 +478,10 @@ pub struct PlayerFlywheelReadProjectionV1 {
     pub delegation_authorizations: Vec<AgentDelegationAuthorizationV1>,
     pub dilemma_inbox: DilemmaInboxView,
     pub starter_cognitive_folding: StarterCognitiveFoldingViewV1,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preflight_intent_echo: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preflight_intent_echo_presets: Option<serde_json::Value>,
 }
 
 // The optional classifications use the same public labels for absent and null values.
