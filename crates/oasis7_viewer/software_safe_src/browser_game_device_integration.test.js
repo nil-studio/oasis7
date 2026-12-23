@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { createBrowserGameSession } from "./browser_game_session.js";
 import { createBrowserDeviceModelSession } from "./browser_device_model_session.js";
+import { createBrowserAgentRunner } from "./browser_agent_runner.js";
 
 const fence = { task_id: "task", executor_binding: { executor_public_key: "executor" } };
 const delegation = { permitId: "first", contextOperationId: "preview:first", selection: {
@@ -80,4 +81,57 @@ test("formal default and unqualified explicit paths do not create model runners"
       assert.equal(counts.model, 0);
     } finally { session.dispose(); }
   }
+});
+test("real shared Runner consumes the local proposal for the single prepared fixture and recovers the original once", async () => {
+  const selected = { factory: "factory", recipe: "recipe.smelter.iron_ingot", batches: 1 };
+  const selectedFence = { ...fence, agent_id: "agent", task_status: "active" };
+  const selection = { ...delegation.selection, maxConsume: [{ kind: "iron_ore", amount: 4 }] };
+  const accepted = { ...delegation, selection };
+  const journal = { actionPermits: [], operations: [
+    { original: { operationId: "preview:first:prefix", kind: "prefix", runBudget: { previewRequest: { kind: "schedule", selection: selected } } }, state: "committed" },
+  ] };
+  let nativeCalls = 0, actionCalls = 0, contextCalls = 0;
+  const outputs = [JSON.stringify({ content: "", calls: [{ name: "read_fixture", arguments_json: "{}" }] }), JSON.stringify({ content: "OK", calls: [] }),
+    JSON.stringify({ content: "Confirmed fixture", calls: [{ name: "schedule", arguments_json: JSON.stringify(selected) }] })];
+  const model = createBrowserDeviceModelSession({ open: async () => ({ generate: async () => { nativeCalls++; return outputs.shift(); }, close() {} }) });
+  const recovery = {
+    load: async () => structuredClone(journal),
+    initializeActionPermit: async (permitId, value) => {
+      const prior = journal.actionPermits.find(item => item.permitId === permitId);
+      if (prior) return structuredClone(prior);
+      const entry = { permitId, ...value, originalOperationId: null };
+      journal.actionPermits.push(entry); return structuredClone(entry);
+    },
+    getActionPermit: async id => structuredClone(journal.actionPermits.find(item => item.permitId === id)),
+  };
+  const captured = { prepared: { identity: { fence: selectedFence, valid_until_tick: "10" }, snapshot: { active_goal: { owner_proof: { request: { content: "fixture" } } } } }, current_public_context: {} };
+  const recipeAction = { type: "ScheduleRecipe", data: { requester_agent_id: "agent", factory_id: "factory", recipe_id: selected.recipe,
+    plan: { accepted_batches: 1, power_required: 8, consume: [{ kind: "iron_ore", amount: 4 }] }, logistics_route_ids: [], logistics_path_ids: [] } };
+  const client = {
+    agentId: "agent", recover: async () => {},
+    hasUnresolved: async () => actionCalls === 0,
+    freshFence: async () => ({ fence: selectedFence, logicalTick: "1" }), bindFence: async () => {},
+    context: async id => { assert.equal(id, "preview:first"); contextCalls++; return captured; },
+    prepareContext: async () => { throw new Error("a new context was not authorized"); },
+    retireExpiredContexts: async () => { throw new Error("retirement was not authorized"); },
+    quote: async () => ({ captured, quoted: { quote: { action: recipeAction, rejection: null,
+      preview: { power_required: 8, consume: selection.maxConsume } } } }),
+    action: async (id, _, actual, budget) => {
+      assert.deepEqual(actual, recipeAction); assert.equal(id, "preview:first"); assert.equal(budget.permitId, accepted.permitId);
+      actionCalls++; const permit = journal.actionPermits[0]; permit.originalOperationId = id + ":action";
+      journal.operations.push({ original: { operationId: permit.originalOperationId, kind: "action", runBudget: budget }, state: "committed" });
+      return { outcome: { status: "committed" } };
+    },
+  };
+  try {
+    await model.probe(0, { confirmed: true });
+    const permission = await model.beginExecution(model.snapshot().revision, { confirmed: true });
+    const runner = createBrowserAgentRunner({ gameClient: client, recovery, modelCall: options => model.modelCall(options), getCredential: permission,
+      visibility: () => true, online: () => true, now: () => 1000,
+      budget: { initialize: async () => {}, reserve: args => model.reserveExecution(args), settle: receipt => model.settleExecution(receipt) } });
+    const run = { runId: "run", confirmedFence: selectedFence, delegation: accepted };
+    assert.equal((await runner.start(run)).submissionState, "committed");
+    assert.equal((await runner.start(run)).submissionState, "committed");
+    assert.equal(actionCalls, 1); assert.equal(contextCalls, 1); assert.equal(nativeCalls, 3);
+  } finally { model.dispose(); }
 });
