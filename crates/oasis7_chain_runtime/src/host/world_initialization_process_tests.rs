@@ -773,6 +773,7 @@ impl ReplicaPrepareGate {
                             incoming
                                 .set_read_timeout(Some(Duration::from_secs(30)))
                                 .map_err(|e| e.to_string())?;
+                            let read_decode_started = Instant::now();
                             let frame = read_frame(&mut incoming)?;
                             let probe: CommandProbe =
                                 serde_cbor::from_slice(&frame).map_err(|e| e.to_string())?;
@@ -783,6 +784,8 @@ impl ReplicaPrepareGate {
                                 }
                                 return Ok(());
                             }
+                            let read_decode = read_decode_started.elapsed();
+                            let endpoint_started = Instant::now();
                             let mut outgoing =
                                 TcpStream::connect_timeout(&target, Duration::from_secs(30))
                                     .map_err(|e| e.to_string())?;
@@ -797,11 +800,22 @@ impl ReplicaPrepareGate {
                                 .map_err(|e| e.to_string())?;
                             write_frame(&mut outgoing, &frame)?;
                             let response = read_frame(&mut outgoing)?;
+                            let endpoint_round_trip = endpoint_started.elapsed();
+                            let reply_started = Instant::now();
                             write_frame(&mut incoming, &response)?;
+                            let reply = reply_started.elapsed();
                             let mut progress =
                                 wait.progress.lock().map_err(|_| "gate progress lock")?;
                             progress.last = Instant::now();
                             progress.meter.record(frame.len(), response.len());
+                            progress.meter.record_native_rpc(
+                                role,
+                                &probe.body.command.0,
+                                frame.len(),
+                                read_decode,
+                                endpoint_round_trip,
+                                reply,
+                            );
                             progress.last_rpc = format!("{role}:{}", probe.body.command.0);
                             if progress.meter.completed.is_multiple_of(128) {
                                 eprintln!(

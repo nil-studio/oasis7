@@ -17,6 +17,24 @@ fn cpu_ticks() -> Option<u64> {
     (0..4).try_fold(0u64, |sum, _| sum.checked_add(fields.next()?.parse().ok()?))
 }
 
+// Fixed buckets only: completed RPCs, never arbitrary command or payload strings.
+const NATIVE_RPC_BUCKETS: [&str; 4] = [
+    "primary:StageNativeEnvironment",
+    "replica:StageNativeEnvironment",
+    "primary:VerifyNativeEnvironment",
+    "replica:VerifyNativeEnvironment",
+];
+
+#[derive(Clone, Copy, Default)]
+struct RpcTiming {
+    count: u64,
+    request_bytes: u64,
+    read_decode_us: u128,
+    endpoint_round_trip_us: u128,
+    reply_us: u128,
+    max_round_trip_us: u128,
+}
+
 pub(super) struct Meter {
     pub(super) phase: Phase,
     pub(super) started: Instant,
@@ -24,6 +42,7 @@ pub(super) struct Meter {
     pub(super) request_bytes: u64,
     pub(super) response_bytes: u64,
     cpu: Option<u64>,
+    native_rpc: [RpcTiming; NATIVE_RPC_BUCKETS.len()],
 }
 
 impl Meter {
@@ -35,6 +54,7 @@ impl Meter {
             request_bytes: 0,
             response_bytes: 0,
             cpu: cpu_ticks(),
+            native_rpc: [RpcTiming::default(); NATIVE_RPC_BUCKETS.len()],
         }
     }
 
@@ -42,6 +62,33 @@ impl Meter {
         self.completed += 1;
         self.request_bytes += request as u64;
         self.response_bytes += response as u64;
+    }
+
+    pub(super) fn record_native_rpc(
+        &mut self,
+        role: &str,
+        command: &str,
+        request_bytes: usize,
+        read_decode: Duration,
+        endpoint_round_trip: Duration,
+        reply: Duration,
+    ) {
+        let index = match (role, command) {
+            ("primary", "StageNativeEnvironment") => 0,
+            ("replica", "StageNativeEnvironment") => 1,
+            ("primary", "VerifyNativeEnvironment") => 2,
+            ("replica", "VerifyNativeEnvironment") => 3,
+            _ => return,
+        };
+        let bucket = &mut self.native_rpc[index];
+        bucket.count += 1;
+        bucket.request_bytes += request_bytes as u64;
+        bucket.read_decode_us += read_decode.as_micros();
+        bucket.endpoint_round_trip_us += endpoint_round_trip.as_micros();
+        bucket.reply_us += reply.as_micros();
+        bucket.max_round_trip_us = bucket
+            .max_round_trip_us
+            .max(endpoint_round_trip.as_micros());
     }
 
     pub(super) fn report(&self) {
@@ -55,6 +102,19 @@ impl Meter {
             "world-init phase={name} limit={limit:?} elapsed_s={elapsed:.3} completed={} rpc_per_s={rate:.2} request_payload_bytes={} response_payload_bytes={} test_and_reaped_children_cpu_ticks={ticks:?}",
             self.completed, self.request_bytes, self.response_bytes
         );
+        for (label, bucket) in NATIVE_RPC_BUCKETS.iter().zip(&self.native_rpc) {
+            if bucket.count != 0 {
+                eprintln!(
+                    "world-init native_rpc phase={name} bucket={label} completed={} request_payload_bytes={} read_decode_us={} endpoint_round_trip_us={} reply_us={} max_round_trip_us={}",
+                    bucket.count,
+                    bucket.request_bytes,
+                    bucket.read_decode_us,
+                    bucket.endpoint_round_trip_us,
+                    bucket.reply_us,
+                    bucket.max_round_trip_us
+                );
+            }
+        }
     }
 }
 
@@ -67,4 +127,35 @@ fn phase_limits_fit_scenario() {
             .sum::<Duration>(),
         TOTAL
     );
+}
+
+#[test]
+fn native_rpc_timing_aggregates_only_known_role_command_pairs() {
+    let mut meter = Meter::new(INTERRUPT);
+    let us = Duration::from_micros;
+    for duration in [9, 13] {
+        meter.record_native_rpc(
+            "primary",
+            "StageNativeEnvironment",
+            16,
+            us(2),
+            us(duration),
+            us(3),
+        );
+    }
+    meter.record_native_rpc("replica", "VerifyNativeEnvironment", 8, us(4), us(5), us(6));
+    meter.record_native_rpc("replica", "Prepare", 96, us(7), us(8), us(9));
+    let stage = meter.native_rpc[0];
+    assert_eq!((stage.count, stage.request_bytes), (2, 32));
+    assert_eq!(
+        (
+            stage.read_decode_us,
+            stage.endpoint_round_trip_us,
+            stage.reply_us
+        ),
+        (4, 22, 6)
+    );
+    assert_eq!(stage.max_round_trip_us, 13);
+    assert_eq!(meter.native_rpc[3].count, 1);
+    assert_eq!(meter.native_rpc[1].count + meter.native_rpc[2].count, 0);
 }
