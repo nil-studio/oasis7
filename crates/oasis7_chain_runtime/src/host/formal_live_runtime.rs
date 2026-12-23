@@ -364,7 +364,8 @@ impl FormalLiveRuntime {
             Arc::clone(&self.history),
             self.state.clone(),
             Arc::clone(&self.admission_gate),
-        );
+        )
+        .with_configured_owner_goals(&self.validated.config)?;
         let service = match &self.original_pending {
             Some(pending) => service.with_original_pending_producer(Arc::clone(pending)),
             None => service,

@@ -1,4 +1,4 @@
-//! Submit only the first signed task for the observed participant. The role
+//! Ordinary submission and the scoped participant adapter. The role
 //! proof is local admission context, never a second consensus payload.
 use super::*;
 
@@ -12,6 +12,24 @@ struct OwnerSubmit {
 }
 
 impl FormalLiveService {
+    pub(in super::super) fn handle_submit(&self, body: &[u8]) -> HttpReply {
+        let request: SubmitIntentRequest<WorldServicePayloadV1> = match parse_strict(body) {
+            Ok(request) => request,
+            Err(error) => {
+                return raw_error(SUBMIT_PATH, body, "invalid_request", &error, &self.signer);
+            }
+        };
+        let digest = authority::request_digest(SUBMIT_PATH, &request);
+        match self.submit(request, body, None) {
+            Ok(response) => {
+                signed_reply_with_digest(200, SUBMIT_PATH, digest, &response, &self.signer)
+            }
+            Err((status, code, message)) => {
+                signed_error_with_digest(status, SUBMIT_PATH, digest, code, &message, &self.signer)
+            }
+        }
+    }
+
     pub(in super::super) fn handle_owner_submit(&self, body: &[u8]) -> HttpReply {
         let Ok(q) = parse_strict::<OwnerSubmit>(body) else {
             return raw_error(
@@ -29,14 +47,20 @@ impl FormalLiveService {
                 OWNER_SUBMIT_PATH,
                 body,
                 "invalid_request",
-                "invalid task",
+                "invalid owner intent",
                 &self.signer,
             );
         };
         let digest = authority::request_digest(SUBMIT_PATH, &q.submit);
         // Validate the full publication before taking the shared admission
         // lock. submit rechecks its identity while inserting into the queue.
-        let result = self.owner_task_cut(&q.access, &q.submit).and_then(|owner| {
+        let result = match &q.submit.signed_payload {
+            WorldServicePayloadV1::GameGoalPublish(goal) if q.submit.deadline_unix_ms.is_none() => {
+                self.owner_goal_cut(&q.access, goal)
+            }
+            _ => self.owner_task_cut(&q.access, &q.submit),
+        }
+        .and_then(|owner| {
             self.submit(q.submit, &original, Some(owner))
                 .map_err(|(_, _, message)| message)
         });
