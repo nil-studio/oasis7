@@ -282,6 +282,7 @@ export function PixelWorldCanvasRenderer(props) {
           renderState={props.renderState}
           selection={props.selection}
           cameraState={props.cameraState}
+          onPanToRatio={props.onPanToRatio}
           onSelect={props.onSelect}
         />
       </Show>
@@ -1023,6 +1024,7 @@ export function PixelWorldHost(props) {
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
           onResetCamera={handleResetCamera}
+          onPanToRatio={(rx, ry) => { lockBaselineBeforeManualCamera(); spatial.pauseFollow(); adapter().panToRatio(rx, ry); }}
           renderInput={renderInput}
           renderState={renderState}
           selection={selectedEntity}

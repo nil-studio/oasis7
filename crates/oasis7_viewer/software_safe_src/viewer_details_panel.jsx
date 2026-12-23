@@ -1,11 +1,23 @@
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { BrowserOrthogonalContinue } from "./browser_orthogonal_continue.jsx";
 import { BrowserCanonicalEntry } from "./browser_canonical_entry.jsx";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { viewerRuntimeConfig } from "./viewer_runtime_config_module.js";
-import { pixelWorldReadableModuleLabel, pixelWorldSelectedEntityLabel } from "./pixel_world_identity.js";
+import {
+  pixelWorldReadableAgentLabel,
+  pixelWorldReadableModuleLabel,
+  pixelWorldSelectedEntityLabel,
+} from "./pixel_world_identity.js";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
+
+const MODULE_KIND_ZH = {
+  factory: "工业厂房 (factory)",
+  relay: "通信中继 (relay)",
+  depot: "仓储微仓 (depot)",
+  beacon: "导航信标 (beacon)",
+  artifact: "模块制品 (artifact)",
+};
 
 function uiLocale() {
   return core.state.uiLocale;
@@ -19,8 +31,18 @@ export function DetailsPanel(props) {
   const { observeViewerStateRevision, InteractionPanel, EmptyEntityRecoveryCard, DiagnosticDetails } = props;
   observeViewerStateRevision();
   const locale = () => uiLocale();
+  const isZh = () => core.isLocaleZh(locale());
   const gameplaySummary = () => core.buildGameplaySummary(locale());
   const worldScaleSurface = () => core.buildWorldScaleSurface(locale());
+  const visibleAgents = () => {
+    observeViewerStateRevision();
+    const raw = core.entityCollections?.().agents || Object.values(core.state.snapshot?.model?.agents || {});
+    return raw
+      .filter((candidate) => candidate?.id && core.isAgentVisibleToCurrentSession(candidate.id))
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  };
+  const showInlineAgentSwitcher = () =>
+    visibleAgents().length > 1 || (core.state.selectedKind !== "agent" && visibleAgents().length >= 1);
   const worldMetaSummary = () => {
     const physicalTruth = worldScaleSurface().physicalTruth;
     const segments = [];
@@ -44,7 +66,7 @@ export function DetailsPanel(props) {
     return pixelWorldSelectedEntityLabel(
       core.entityCollections(),
       { kind: core.state.selectedKind, id: core.state.selectedId },
-      core.isLocaleZh(locale()),
+      isZh(),
     );
   };
   const hiddenSelectedAgent = () =>
@@ -60,10 +82,16 @@ export function DetailsPanel(props) {
     const data = anchor.data || {};
     if (type === "absolute") {
       const position = data.pos || data;
-      return `${type} · ${core.formatWorldPositionCm(position)}`;
+      const prefix = isZh() ? "绝对坐标" : type;
+      return `${prefix} · ${core.formatWorldPositionCm(position)}`;
     }
     const id = data.agent_id || data.location_id || data.id;
     return id ? `${type} · ${id}` : type;
+  };
+  const selectedModuleKindCopy = () => {
+    const rawKind = selectedModule()?.kind || "artifact";
+    if (!isZh()) return rawKind;
+    return MODULE_KIND_ZH[rawKind] || rawKind;
   };
   const snapshotSummary = () => ({
     config: core.state.snapshot?.config || null,
@@ -79,6 +107,7 @@ export function DetailsPanel(props) {
   const snapshotCounts = () => ({
     agents: Object.keys(core.state.snapshot?.model?.agents || {}).length,
     locations: Object.keys(core.state.snapshot?.model?.locations || {}).length,
+    moduleEntities: Object.keys(core.state.snapshot?.model?.module_visual_entities || {}).length,
     promptProfiles: Object.keys(core.state.snapshot?.model?.agent_prompt_profiles || {}).length,
     executionDebugContexts: Object.keys(core.state.snapshot?.model?.agent_execution_debug_contexts || {}).length,
   });
@@ -102,6 +131,37 @@ export function DetailsPanel(props) {
             : tr(locale(), "选择目标 →", "Select Target →")}
         </button>
       </div>
+      <Show when={showInlineAgentSwitcher()}>
+        <div
+          class="pixel-world-focus-agent-switcher details-command-agent-switcher"
+          data-testid="details-command-agent-switcher"
+          role="group"
+          aria-label={tr(locale(), "快速切换可控行动体", "Quick switch controllable agent")}
+        >
+          <span class="pixel-world-focus-agent-switcher__label">
+            {tr(locale(), "直达行动体指挥", "Quick Command Agent")}
+          </span>
+          <div class="pixel-world-focus-agent-switcher__pills">
+            <For each={visibleAgents()}>
+              {(candidate) => {
+                const isActive = () => core.state.selectedKind === "agent" && core.state.selectedId === candidate.id;
+                const label = () => pixelWorldReadableAgentLabel(candidate, candidate.id, isZh());
+                return (
+                  <button
+                    type="button"
+                    class={`pixel-world-focus-agent-pill${isActive() ? " pixel-world-focus-agent-pill--active" : ""}`}
+                    data-details-agent-pill={candidate.id}
+                    aria-pressed={isActive() ? "true" : "false"}
+                    onClick={() => core.applySelection({ kind: "agent", id: candidate.id })}
+                  >
+                    {label()}
+                  </button>
+                );
+              }}
+            </For>
+          </div>
+        </div>
+      </Show>
       <Show when={viewerRuntimeConfig().orthogonalContinue}>
         <BrowserOrthogonalContinue locale={locale} />
       </Show>
@@ -140,7 +200,7 @@ export function DetailsPanel(props) {
                 title={tr(locale(), "对象明细暂时不可用", "Object Details Are Temporarily Unavailable")}
               />
             )
-            : <EmptyState>{tr(locale(), "请先从 Targets 选择一个行动体或地点。", "Select an agent or location from Targets first.")}</EmptyState>
+            : <EmptyState>{tr(locale(), "请先从「目标」选择一个行动体或地点。", "Select an agent or location from Targets first.")}</EmptyState>
         }
       >
         {(selected) => (
@@ -161,11 +221,11 @@ export function DetailsPanel(props) {
           <div class="viewer-module-details" data-viewer-module-details="true">
             <div class="panel__title panel__title--spaced">{tr(locale(), "模块明细", "Module Details")}</div>
             <div class="badge-row">
-              <Badge class="badge badge--accent">{pixelWorldReadableModuleLabel(module(), module().id, core.isLocaleZh(locale()))}</Badge>
-              <Badge>{`module=${module().module_id || "-"}`}</Badge>
+              <Badge class="badge badge--accent">{pixelWorldReadableModuleLabel(module(), module().id, isZh())}</Badge>
+              <Badge>{isZh() ? `所属模块 ${module().module_id || "-"}` : `module=${module().module_id || "-"}`}</Badge>
             </div>
-            <div class="feedback-detail"><strong>{tr(locale(), "类型", "Kind")}</strong>: {module().kind || "artifact"}</div>
-            <div class="feedback-detail"><strong>{tr(locale(), "标签", "Label")}</strong>: {pixelWorldReadableModuleLabel(module(), module().id, core.isLocaleZh(locale()))}</div>
+            <div class="feedback-detail"><strong>{tr(locale(), "类型", "Kind")}</strong>: {selectedModuleKindCopy()}</div>
+            <div class="feedback-detail"><strong>{tr(locale(), "标签", "Label")}</strong>: {pixelWorldReadableModuleLabel(module(), module().id, isZh())}</div>
             <div class="feedback-detail"><strong>{tr(locale(), "锚点", "Anchor")}</strong>: {selectedModuleAnchor()}</div>
           </div>
         )}
@@ -175,6 +235,9 @@ export function DetailsPanel(props) {
         <div class="badge-row" data-testid="viewer-world-scale-summary-badges">
           <Badge>{tr(locale(), `行动体 ${snapshotCounts().agents}`, `Agents ${snapshotCounts().agents}`)}</Badge>
           <Badge>{tr(locale(), `地点 ${snapshotCounts().locations}`, `Locations ${snapshotCounts().locations}`)}</Badge>
+          <Show when={snapshotCounts().moduleEntities > 0}>
+            <Badge>{tr(locale(), `设施 ${snapshotCounts().moduleEntities}`, `Facilities ${snapshotCounts().moduleEntities}`)}</Badge>
+          </Show>
         </div>
         <div class="feedback-detail flow-top">{worldMetaSummary()}</div>
         <Show when={hasSnapshotDiagnostics()}>

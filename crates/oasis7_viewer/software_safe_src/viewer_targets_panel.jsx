@@ -1,11 +1,15 @@
-import { Show, createSignal } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { CalloutCard, EntityListPendingState } from "./viewer_ui_cards.jsx";
 import { TargetListWindow, createTargetListProjection } from "./target_list_window.jsx";
 import { AgentActivitySurface } from "./agent_activity_surface.jsx";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
-import { pixelWorldSelectedEntityLabel } from "./pixel_world_identity.js";
+import {
+  pixelWorldReadableModuleLabel,
+  pixelWorldSelectedEntityLabel,
+} from "./pixel_world_identity.js";
+import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
 import {
   gameplayActionButtonBusyAttrs,
   gameplayActionButtonClass,
@@ -14,9 +18,71 @@ import {
   gameplayActionDisplayLabel,
 } from "./viewer_gameplay_action_helpers.js";
 
+const TARGET_RESOURCE_LABELS_ZH = {
+  electricity: "电力",
+  repair_kit: "维修组件",
+  iron_ingot: "精炼铁锭",
+  iron_ore: "铁矿石",
+  iron: "铁材",
+  water_ice: "水冰",
+  water: "水资源",
+  alloy_plate: "合金板",
+  alloy: "合金",
+  carbon_fuel: "碳燃料",
+  rare_earth_oxide: "稀土氧化物",
+  sulfide_ore: "硫化物矿",
+  copper_wire: "铜导线",
+  data: "数据单元",
+  slag: "冶炼炉渣",
+  smelter_slag: "冶炼炉渣",
+  structural_frame: "结构框架",
+  polymer_resin: "聚合物树脂",
+  ore: "原矿",
+};
+
+const MODULE_KIND_LABELS_ZH = {
+  factory: "工业厂房",
+  relay: "通信中继",
+  depot: "仓储设施",
+  beacon: "信标",
+  artifact: "模块设施",
+};
+
 function uiLocale() { return core.state.uiLocale; }
 function tr(locale, zh, en) {
   return core.isLocaleZh(locale) ? zh : en;
+}
+
+export function formatLocalizedTargetResources(resources, locale, fallbackRenderer) {
+  if (!core.isLocaleZh(locale)) {
+    return typeof fallbackRenderer === "function" ? fallbackRenderer(resources) : "-";
+  }
+  const entries = resources && typeof resources === "object" ? Object.entries(resources) : [];
+  const nonZero = entries.filter(([, value]) => value !== null && value !== undefined);
+  if (!nonZero.length) return "暂无库存";
+  return nonZero
+    .map(([kind, value]) => {
+      const label = TARGET_RESOURCE_LABELS_ZH[kind] || kind;
+      if (value && typeof value === "object") return `${label} ${JSON.stringify(value)}`;
+      return `${label} ×${value}`;
+    })
+    .join(" · ");
+}
+
+function formatEntityPositionTag(pos) {
+  if (!pos || typeof pos !== "object") return "";
+  const xDist = formatWorldAxisDistance(pos.x_cm ?? pos.xCm);
+  const yDist = formatWorldAxisDistance(pos.y_cm ?? pos.yCm);
+  return xDist && yDist ? `${xDist}, ${yDist}` : "";
+}
+
+function locationLandmarkTags(loc, locale) {
+  const tags = [];
+  if (loc?.active_smelter_hearth) tags.push(tr(locale, "⌂ 热态炉口", "⌂ Active Hearth"));
+  if (loc?.slag_subgrade_backfilled) tags.push(tr(locale, "▦ 炉渣路基", "▦ Slag Subgrade"));
+  if (loc?.meteor_crater_rimmed) tags.push(tr(locale, "△ 陨坑环壁", "△ Crater Rim"));
+  if (loc?.subsurface_pocket_revealed) tags.push(tr(locale, "⬡ 地下矿穴", "⬡ Subsurface Pocket"));
+  return tags;
 }
 
 export function TargetsPanel(props) {
@@ -33,13 +99,37 @@ export function TargetsPanel(props) {
     document.getElementById("entity-search")?.focus();
   };
   const [activeCategory, setActiveCategory] = createSignal("all");
+
+  const allModules = () => {
+    props.observeViewerStateRevision();
+    return core.entityCollections?.().moduleVisualEntities || [];
+  };
+  const filteredModules = () => {
+    const kw = String(filterKey() || "").trim().toLowerCase();
+    const items = allModules();
+    if (!kw) return items;
+    return items.filter((mod) => {
+      const readable = pixelWorldReadableModuleLabel(mod, mod.id, core.isLocaleZh(locale()));
+      return `${mod.id} ${mod.kind} ${mod.module_id || ""} ${readable}`.toLowerCase().includes(kw);
+    });
+  };
+  const hasPublishedModules = () => allModules().length > 0;
+  const totalFilteredCount = () =>
+    lists().agents.length + lists().locations.length + (hasPublishedModules() ? filteredModules().length : 0);
+
   const resolveLocationLabel = (locationId) => {
     const id = String(locationId || "").trim();
-    if (!id) {
-      return "-";
-    }
+    if (!id) return "-";
     const loc = core.state.snapshot?.model?.locations?.[id];
     return loc?.name || loc?.label || id;
+  };
+  const stationedAgentCount = (locationId) =>
+    lists().agents.filter((agent) => agent.location_id === locationId).length;
+  const depotForLocation = (locationId) => {
+    const raw = core.state.snapshot?.player_gameplay?.micro_depot_facilities
+      || gameplaySummary()?.microDepotFacilities
+      || [];
+    return raw.find((d) => (d.location_id || d.locationId) === locationId) || null;
   };
   const myBoundAgentId = () => {
     props.observeViewerStateRevision();
@@ -55,10 +145,8 @@ export function TargetsPanel(props) {
   };
   const selectMyBoundAgent = () => {
     const boundId = myBoundAgentId();
-    if (!boundId) {
-      return;
-    }
-    if (activeCategory() === "location") {
+    if (!boundId) return;
+    if (activeCategory() !== "all" && activeCategory() !== "agent") {
       setActiveCategory("all");
     }
     if (hasActiveFilter() && !lists().agents.some((agent) => agent.id === boundId)) {
@@ -68,9 +156,7 @@ export function TargetsPanel(props) {
   };
   const selectedLabel = () => {
     props.observeViewerStateRevision();
-    if (!core.state.selectedKind || !core.state.selectedId) {
-      return null;
-    }
+    if (!core.state.selectedKind || !core.state.selectedId) return null;
     if (core.state.selectedKind === "agent" && !core.isAgentVisibleToCurrentSession(core.state.selectedId)) {
       return null;
     }
@@ -93,7 +179,7 @@ export function TargetsPanel(props) {
           <EmptyState>
             {tr(
               locale(),
-              "先在 Targets 中锁定一个行动体或地点，再回到世界查看局势；指挥面板只处理当前选中的目标。",
+              "先在「目标」中锁定一个行动体或地点，再回到世界查看局势；指挥面板只处理当前选中的目标。",
               "Lock onto an agent or location in Targets first, then read the world; the command surface handles only the selected target.",
             )}
           </EmptyState>
@@ -105,14 +191,24 @@ export function TargetsPanel(props) {
               <Badge class="badge badge--accent">{tr(locale(), "已锁定目标", "Locked Target")}</Badge>
               <Badge>{selected()}</Badge>
             </div>
-            <button
-              type="button"
-              class="route-handoff-btn route-handoff-btn--primary"
-              data-testid="viewer-targets-open-command"
-              onClick={() => focusViewerPanel("viewer-details-panel")}
-            >
-              {tr(locale(), "进入指令 →", "Open Command →")}
-            </button>
+            <div class="target-lock-bar__actions">
+              <button
+                type="button"
+                class="route-handoff-btn"
+                data-testid="viewer-targets-view-map"
+                onClick={() => focusViewerPanel("viewer-stage-panel")}
+              >
+                {tr(locale(), "查看地图", "View Map")}
+              </button>
+              <button
+                type="button"
+                class="route-handoff-btn route-handoff-btn--primary"
+                data-testid="viewer-targets-open-command"
+                onClick={() => focusViewerPanel("viewer-details-panel")}
+              >
+                {tr(locale(), "进入指令 →", "Open Command →")}
+              </button>
+            </div>
           </div>
         )}
       </Show>
@@ -165,7 +261,7 @@ export function TargetsPanel(props) {
             id="entity-search"
             type="search"
             aria-keyshortcuts="/"
-            placeholder={tr(locale(), "搜索行动体或地点", "Search agents or locations")}
+            placeholder={tr(locale(), "搜索行动体、地点或设施", "Search agents, locations, or facilities")}
             value={filterKey()}
             onInput={(event) => core.setSelectedSearch(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -201,7 +297,7 @@ export function TargetsPanel(props) {
           aria-pressed={activeCategory() === "all" ? "true" : "false"}
           onClick={() => setActiveCategory("all")}
         >
-          {`${tr(locale(), "全部", "All")} (${lists().agents.length + lists().locations.length})`}
+          {`${tr(locale(), "全部", "All")} (${totalFilteredCount()})`}
         </button>
         <button
           type="button"
@@ -221,6 +317,17 @@ export function TargetsPanel(props) {
         >
           {`${tr(locale(), "地点", "Locations")} (${lists().locations.length})`}
         </button>
+        <Show when={hasPublishedModules()}>
+          <button
+            type="button"
+            class={activeCategory() === "facility" ? "targets-category-tab targets-category-tab--active" : "targets-category-tab"}
+            data-testid="viewer-targets-tab-facility"
+            aria-pressed={activeCategory() === "facility" ? "true" : "false"}
+            onClick={() => setActiveCategory("facility")}
+          >
+            {`${tr(locale(), "设施", "Facilities")} (${filteredModules().length})`}
+          </button>
+        </Show>
         <Show when={myBoundAgentId()}>
           <button
             type="button"
@@ -235,128 +342,234 @@ export function TargetsPanel(props) {
           </button>
         </Show>
       </div>
-      <Show when={activeCategory() !== "location"}>
-      <div>
-        <div class="panel__title panel__title--spaced">{tr(locale(), "行动体", "Agents")}</div>
-        <div class="list">
-          <Show
-            when={lists().agents.length > 0}
-            fallback={
-              !hasSnapshot()
-                ? <EntityListPendingState locale={locale()} label={tr(locale(), "行动体", "agents")} />
-                : hasActiveFilter()
-                  ? (
-                    <EmptyState class="filter-empty-state">
-                      <span>{tr(locale(), "没有匹配当前筛选条件的行动体。", "No agents match the current filter.")}</span>
-                      <button
-                        type="button"
-                        class="route-handoff-btn"
-                        data-testid="viewer-clear-agents-filter"
-                        onClick={clearTargetFilter}
-                      >
-                        {tr(locale(), "清空筛选", "Clear filter")}
-                      </button>
-                    </EmptyState>
-                  )
-                  : <EmptyState>{tr(locale(), "当前快照里没有行动体。", "No agents in current snapshot.")}</EmptyState>
-            }
-          >
-            <TargetListWindow items={lists().agents} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="agent">
-              {(agent, index) => {
-                const status = () => props.describeAgentSessionStatus(agent().id, locale());
-                const displayName = () => agent().name || agent().label || agent().id;
-                return (
-                  <button
-                    class="list-item"
-                    data-testid={index() === 0 ? "viewer-playthrough-select-agent" : `viewer-select-agent-${agent().id}`}
-                    data-select-kind="agent"
-                    data-select-id={agent().id}
-                    data-agent-session-status={status().kind}
-                    data-selected={isSelectedTarget("agent", agent().id)}
-                    aria-pressed={isSelectedTarget("agent", agent().id) ? "true" : "false"}
-                    onClick={() => core.applySelection({ kind: "agent", id: agent().id })}
-                  >
-                    <div class="list-item__header">
-                      <div class="list-item__title">{displayName()}</div>
-                      <Show when={isSelectedTarget("agent", agent().id)}>
-                        <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
-                      </Show>
-                    </div>
-                    <div class="list-item__meta"><span class="entity-id">{agent().id}</span></div>
-                    <div class="badge-row">
-                      <Badge class={status().badgeClass}>{status().badge}</Badge>
-                      <Show when={status().binding.playerId && status().kind === "other_bound"}>
-                        <Badge>{`${tr(locale(), "归属账号", "Owner")}: ${status().binding.playerId}`}</Badge>
-                      </Show>
-                    </div>
-                    <div class="list-item__meta">
-                      {`${tr(locale(), "地点", "Location")}: ${resolveLocationLabel(agent().location_id)} · ${tr(locale(), "资源", "Resources")}: ${props.renderResourceSummary(agent().resources)}`}
-                    </div>
-                    <AgentActivitySurface activity={agent().activity} locale={locale()} />
-                    <div class="list-item__meta">{status().detail}</div>
-                  </button>
-                );
-              }}
-            </TargetListWindow>
-          </Show>
+      <Show when={activeCategory() === "all" || activeCategory() === "agent"}>
+        <div>
+          <div class="panel__title panel__title--spaced">{tr(locale(), "行动体", "Agents")}</div>
+          <div class="list">
+            <Show
+              when={lists().agents.length > 0}
+              fallback={
+                !hasSnapshot()
+                  ? <EntityListPendingState locale={locale()} label={tr(locale(), "行动体", "agents")} />
+                  : hasActiveFilter()
+                    ? (
+                      <EmptyState class="filter-empty-state">
+                        <span>{tr(locale(), "没有匹配当前筛选条件的行动体。", "No agents match the current filter.")}</span>
+                        <button
+                          type="button"
+                          class="route-handoff-btn"
+                          data-testid="viewer-clear-agents-filter"
+                          onClick={clearTargetFilter}
+                        >
+                          {tr(locale(), "清空筛选", "Clear filter")}
+                        </button>
+                      </EmptyState>
+                    )
+                    : <EmptyState>{tr(locale(), "当前快照里没有行动体。", "No agents in current snapshot.")}</EmptyState>
+              }
+            >
+              <TargetListWindow items={lists().agents} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="agent">
+                {(agent, index) => {
+                  const status = () => props.describeAgentSessionStatus(agent().id, locale());
+                  const displayName = () => agent().name || agent().label || agent().id;
+                  const coords = () => formatEntityPositionTag(agent().pos);
+                  return (
+                    <button
+                      class="list-item"
+                      data-testid={index() === 0 ? "viewer-playthrough-select-agent" : `viewer-select-agent-${agent().id}`}
+                      data-select-kind="agent"
+                      data-select-id={agent().id}
+                      data-agent-session-status={status().kind}
+                      data-selected={isSelectedTarget("agent", agent().id)}
+                      aria-pressed={isSelectedTarget("agent", agent().id) ? "true" : "false"}
+                      onClick={() => core.applySelection({ kind: "agent", id: agent().id })}
+                    >
+                      <div class="list-item__header">
+                        <div class="list-item__title">{displayName()}</div>
+                        <div class="target-card__header-pills">
+                          <Show when={coords()}>
+                            <span class="target-card__coords-pill" data-testid="target-card-coords">{coords()}</span>
+                          </Show>
+                          <Show when={isSelectedTarget("agent", agent().id)}>
+                            <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
+                          </Show>
+                        </div>
+                      </div>
+                      <div class="badge-row">
+                        <span class="entity-id">{agent().id}</span>
+                        <Badge class={status().badgeClass}>{status().badge}</Badge>
+                        <Show when={status().binding.playerId && status().kind === "other_bound"}>
+                          <Badge>{`${tr(locale(), "归属账号", "Owner")}: ${status().binding.playerId}`}</Badge>
+                        </Show>
+                      </div>
+                      <div class="list-item__meta">
+                        {`${tr(locale(), "地点", "Location")}: ${resolveLocationLabel(agent().location_id)} · ${tr(locale(), "资源", "Resources")}: ${formatLocalizedTargetResources(agent().resources, locale(), props.renderResourceSummary)}`}
+                      </div>
+                      <AgentActivitySurface activity={agent().activity} locale={locale()} />
+                      <div class="list-item__meta">{status().detail}</div>
+                    </button>
+                  );
+                }}
+              </TargetListWindow>
+            </Show>
+          </div>
         </div>
-      </div>
       </Show>
-      <Show when={activeCategory() !== "agent"}>
-      <div>
-        <div class="panel__title panel__title--spaced">{tr(locale(), "地点", "Locations")}</div>
-        <div class="list">
-          <Show
-            when={lists().locations.length > 0}
-            fallback={
-              !hasSnapshot()
-                ? <EntityListPendingState locale={locale()} label={tr(locale(), "地点", "locations")} />
-                : hasActiveFilter()
-                  ? (
-                    <EmptyState class="filter-empty-state">
-                      <span>{tr(locale(), "没有匹配当前筛选条件的地点。", "No locations match the current filter.")}</span>
-                      <button
-                        type="button"
-                        class="route-handoff-btn"
-                        data-testid="viewer-clear-locations-filter"
-                        onClick={clearTargetFilter}
-                      >
-                        {tr(locale(), "清空筛选", "Clear filter")}
-                      </button>
-                    </EmptyState>
-                  )
-                  : <EmptyState>{tr(locale(), "当前快照里没有地点。", "No locations in current snapshot.")}</EmptyState>
-            }
-          >
-            <TargetListWindow items={lists().locations} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="location">
-              {(location) => (
-                <button
-                  class="list-item"
-                  data-testid={`viewer-select-location-${location().id}`}
-                  data-select-kind="location"
-                  data-select-id={location().id}
-                  data-selected={isSelectedTarget("location", location().id)}
-                  aria-pressed={isSelectedTarget("location", location().id) ? "true" : "false"}
-                  onClick={() => core.applySelection({ kind: "location", id: location().id })}
-                >
-                  <div class="list-item__header">
-                    <div class="list-item__title">{location().name || location().id}</div>
-                    <Show when={isSelectedTarget("location", location().id)}>
-                      <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
-                    </Show>
-                  </div>
-                  <div class="list-item__meta"><span class="entity-id">{location().id}</span></div>
-                  <div class="list-item__meta">
-                    {`${tr(locale(), "半径", "Radius")}: ${
-                      core.formatPhysicalDistanceCm(location().profile?.radius_cm, locale()) || "-"
-                    } · ${tr(locale(), "资源", "Resources")}: ${props.renderResourceSummary(location().resources)}`}
-                  </div>
-                </button>
-              )}
-            </TargetListWindow>
-          </Show>
+      <Show when={activeCategory() === "all" || activeCategory() === "location"}>
+        <div>
+          <div class="panel__title panel__title--spaced">{tr(locale(), "地点", "Locations")}</div>
+          <div class="list">
+            <Show
+              when={lists().locations.length > 0}
+              fallback={
+                !hasSnapshot()
+                  ? <EntityListPendingState locale={locale()} label={tr(locale(), "地点", "locations")} />
+                  : hasActiveFilter()
+                    ? (
+                      <EmptyState class="filter-empty-state">
+                        <span>{tr(locale(), "没有匹配当前筛选条件的地点。", "No locations match the current filter.")}</span>
+                        <button
+                          type="button"
+                          class="route-handoff-btn"
+                          data-testid="viewer-clear-locations-filter"
+                          onClick={clearTargetFilter}
+                        >
+                          {tr(locale(), "清空筛选", "Clear filter")}
+                        </button>
+                      </EmptyState>
+                    )
+                    : <EmptyState>{tr(locale(), "当前快照里没有地点。", "No locations in current snapshot.")}</EmptyState>
+              }
+            >
+              <TargetListWindow items={lists().locations} filterKey={filterKey()} scopeKey={scopeKey()} locale={locale()} kind="location">
+                {(location) => {
+                  const coords = () => formatEntityPositionTag(location().pos);
+                  const stationed = () => stationedAgentCount(location().id);
+                  const depot = () => depotForLocation(location().id);
+                  const landmarks = () => locationLandmarkTags(location(), locale());
+                  const depotBadge = () => {
+                    const d = depot();
+                    if (!d) return "";
+                    const rem = d.throughput_remaining_units ?? d.throughputRemainingUnits;
+                    const lim = d.throughput_limit_units_per_epoch ?? d.throughputLimitUnitsPerEpoch;
+                    const degraded = String(d.status || "").toLowerCase() === "degraded" || (d.upkeep_paid ?? d.upkeepPaid) === false;
+                    return tr(
+                      locale(),
+                      `${degraded ? "⚠ 微仓降级" : "微仓储运"} ${rem ?? "-"}/${lim ?? "-"}`,
+                      `${degraded ? "! Depot degraded" : "Depot"} ${rem ?? "-"}/${lim ?? "-"}`,
+                    );
+                  };
+                  return (
+                    <button
+                      class="list-item"
+                      data-testid={`viewer-select-location-${location().id}`}
+                      data-select-kind="location"
+                      data-select-id={location().id}
+                      data-selected={isSelectedTarget("location", location().id)}
+                      aria-pressed={isSelectedTarget("location", location().id) ? "true" : "false"}
+                      onClick={() => core.applySelection({ kind: "location", id: location().id })}
+                    >
+                      <div class="list-item__header">
+                        <div class="list-item__title">{location().name || location().id}</div>
+                        <div class="target-card__header-pills">
+                          <Show when={coords()}>
+                            <span class="target-card__coords-pill" data-testid="target-card-coords">{coords()}</span>
+                          </Show>
+                          <Show when={isSelectedTarget("location", location().id)}>
+                            <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
+                          </Show>
+                        </div>
+                      </div>
+                      <div class="badge-row">
+                        <span class="entity-id">{location().id}</span>
+                        <Show when={stationed() > 0}>
+                          <Badge class="badge badge--accent">
+                            {tr(locale(), `驻留 ${stationed()} 行动体`, `${stationed()} stationed`)}
+                          </Badge>
+                        </Show>
+                        <Show when={depotBadge()}>
+                          <Badge class={String(depot()?.status || "").toLowerCase() === "degraded" ? "badge badge--warn" : "badge badge--good"}>
+                            {depotBadge()}
+                          </Badge>
+                        </Show>
+                        <For each={landmarks()}>
+                          {(tag) => <Badge>{tag}</Badge>}
+                        </For>
+                      </div>
+                      <div class="list-item__meta">
+                        {`${tr(locale(), "半径", "Radius")}: ${
+                          core.formatPhysicalDistanceCm(location().profile?.radius_cm, locale()) || "-"
+                        } · ${tr(locale(), "资源", "Resources")}: ${formatLocalizedTargetResources(location().resources, locale(), props.renderResourceSummary)}`}
+                      </div>
+                    </button>
+                  );
+                }}
+              </TargetListWindow>
+            </Show>
+          </div>
         </div>
-      </div>
+      </Show>
+      <Show when={hasPublishedModules() && (activeCategory() === "all" || activeCategory() === "facility")}>
+        <div>
+          <div class="panel__title panel__title--spaced">{tr(locale(), "设施", "Facilities")}</div>
+          <div class="list">
+            <Show
+              when={filteredModules().length > 0}
+              fallback={(
+                <EmptyState class="filter-empty-state">
+                  <span>{tr(locale(), "没有匹配当前筛选条件的设施。", "No facilities match the current filter.")}</span>
+                  <button
+                    type="button"
+                    class="route-handoff-btn"
+                    data-testid="viewer-clear-facilities-filter"
+                    onClick={clearTargetFilter}
+                  >
+                    {tr(locale(), "清空筛选", "Clear filter")}
+                  </button>
+                </EmptyState>
+              )}
+            >
+              <For each={filteredModules()}>
+                {(mod) => {
+                  const pos = () => mod.pos || mod.anchor?.data?.pos;
+                  const coords = () => formatEntityPositionTag(pos());
+                  const readableName = () => pixelWorldReadableModuleLabel(mod, mod.id, core.isLocaleZh(locale()));
+                  const kindCopy = () => (core.isLocaleZh(locale())
+                    ? (MODULE_KIND_LABELS_ZH[mod.kind] || mod.kind || "设施")
+                    : (mod.kind || "facility"));
+                  return (
+                    <button
+                      type="button"
+                      class="list-item"
+                      data-testid={`viewer-select-module-${mod.id}`}
+                      data-select-kind="module_visual"
+                      data-select-id={mod.id}
+                      data-selected={isSelectedTarget("module_visual", mod.id)}
+                      aria-pressed={isSelectedTarget("module_visual", mod.id) ? "true" : "false"}
+                      onClick={() => core.applySelection({ kind: "module_visual", id: mod.id })}
+                    >
+                      <div class="list-item__header">
+                        <div class="list-item__title">{readableName()}</div>
+                        <div class="target-card__header-pills">
+                          <Show when={coords()}>
+                            <span class="target-card__coords-pill" data-testid="target-card-coords">{coords()}</span>
+                          </Show>
+                          <Show when={isSelectedTarget("module_visual", mod.id)}>
+                            <span class="list-item__selected-label">{tr(locale(), "已选中", "Selected")}</span>
+                          </Show>
+                        </div>
+                      </div>
+                      <div class="badge-row">
+                        <span class="entity-id">{mod.id}</span>
+                        <Badge class="badge badge--accent">{kindCopy()}</Badge>
+                      </div>
+                    </button>
+                  );
+                }}
+              </For>
+            </Show>
+          </div>
+        </div>
       </Show>
     </div>
   );

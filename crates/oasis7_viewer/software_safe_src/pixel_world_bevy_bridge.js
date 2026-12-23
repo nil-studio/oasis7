@@ -18,6 +18,18 @@ const COMPOUND_PALETTE = {
   unknown: [148, 163, 184],
 };
 
+const COMPOUND_LABELS = {
+  silicate_matrix: ["硅酸盐", "Silicate"],
+  iron_nickel_alloy: ["铁镍矿", "Fe-Ni"],
+  water_ice: ["水冰", "H2O Ice"],
+  hydrated_mineral: ["含水矿", "Hydrated"],
+  carbonaceous_organic: ["碳质矿", "Carbon"],
+  sulfide_ore: ["硫化物", "Sulfide"],
+  rare_earth_oxide: ["稀土矿", "Rare Earth"],
+  uranium_bearing_ore: ["铀矿", "U-Ore"],
+  thorium_bearing_ore: ["钍矿", "Th-Ore"],
+};
+
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
@@ -156,11 +168,13 @@ function drawCornerBrackets(context, cx, cy, half, len, color, lineWidth = 2) {
   }
 }
 
-function drawTerrainFragments(context, renderState, width, height, cameraState) {
+function drawTerrainFragments(context, renderState, width, height, cameraState, isZh) {
   const bounds = renderState.world_bounds;
   if (!bounds) return;
   const zoom = clamp(Number(cameraState?.zoom) || 1, 0.6, 3.5);
-  for (const [idx, patch] of (renderState.fragment_terrain || []).slice(0, 96).entries()) {
+  const fragments = (renderState.fragment_terrain || []).slice(0, 96);
+  const showCompoundTag = fragments.length <= 12 || zoom >= 1.25;
+  for (const [idx, patch] of fragments.entries()) {
     const pt = toCanvasPoint(patch.pos, bounds, width, height, cameraState);
     if (!pt) continue;
     const rgb = Array.isArray(patch.color) && patch.color.length >= 3
@@ -182,34 +196,76 @@ function drawTerrainFragments(context, renderState, width, height, cameraState) 
     context.fillStyle = `rgba(${Math.min(255, rgb[0] + 55)}, ${Math.min(255, rgb[1] + 55)}, ${Math.min(255, rgb[2] + 55)}, 0.92)`;
     context.fillRect(pt.x - half + 3, pt.y - half + 3, fleck, fleck);
     context.fillRect(pt.x + half - fleck - 3, pt.y + half - fleck - 3, fleck, fleck);
+    const compoundPair = COMPOUND_LABELS[patch.dominant_compound];
+    if (showCompoundTag && compoundPair) {
+      drawPillLabel(context, isZh ? compoundPair[0] : compoundPair[1], pt.x, pt.y + half + 4, {
+        borderColor: `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.62)`,
+        textColor: `rgb(${Math.min(255, rgb[0] + 65)}, ${Math.min(255, rgb[1] + 65)}, ${Math.min(255, rgb[2] + 65)})`,
+        bgColor: "rgba(6, 13, 18, 0.86)",
+      });
+    }
   }
 }
 
-function drawMicroDepotHalos(context, renderState, width, height, cameraState) {
+function drawMicroDepotHalos(context, renderState, width, height, cameraState, animationMs, isZh) {
   const bounds = renderState.world_bounds;
   if (!bounds || typeof context.arc !== "function") return;
   const worldSpanW = Math.max(1, Number(bounds.width_cm) || 1);
   const zoom = clamp(Number(cameraState?.zoom) || 1, 0.6, 3.5);
-  for (const depot of renderState.micro_depot_facilities || []) {
+  for (const [idx, depot] of (renderState.micro_depot_facilities || []).entries()) {
     const pt = toCanvasPoint(depot.pos, bounds, width, height, cameraState);
     if (!pt) continue;
     const radiusCm = Number(depot.service_radius_cm ?? depot.serviceRadiusCm) || 600000;
     const radiusPx = clamp((radiusCm / worldSpanW) * (width * 0.84) * zoom, 32, 130);
-    const degraded = String(depot.status || "").toLowerCase() === "degraded";
+    const rem = Number(depot.throughput_remaining_units ?? depot.throughputRemainingUnits);
+    const lim = Number(depot.throughput_limit_units_per_epoch ?? depot.throughputLimitUnitsPerEpoch);
+    const pct = Number.isFinite(rem) && Number.isFinite(lim) && lim > 0
+      ? clamp(Math.round((rem / lim) * 100), 0, 100)
+      : null;
+    const unpaid = (depot.upkeep_paid ?? depot.upkeepPaid) === false;
+    const degraded = String(depot.status || "").toLowerCase() === "degraded" || unpaid || (pct !== null && pct < 30);
     if (typeof context.save === "function") context.save();
     if (typeof context.setLineDash === "function") context.setLineDash([5, 4]);
     context.beginPath();
     context.arc(pt.x, pt.y, radiusPx, 0, Math.PI * 2);
-    context.fillStyle = degraded ? "rgba(245, 158, 11, 0.05)" : "rgba(52, 211, 153, 0.055)";
+    context.fillStyle = degraded ? "rgba(245, 158, 11, 0.065)" : "rgba(52, 211, 153, 0.055)";
     if (typeof context.fill === "function") context.fill();
-    context.strokeStyle = degraded ? "rgba(245, 158, 11, 0.36)" : "rgba(110, 231, 183, 0.34)";
-    context.lineWidth = 1.25;
+    context.strokeStyle = degraded ? "rgba(251, 146, 60, 0.48)" : "rgba(110, 231, 183, 0.36)";
+    context.lineWidth = 1.3;
     context.stroke();
     if (typeof context.restore === "function") context.restore();
+
+    // Subtle radar scan arc along service perimeter
+    const sweepAngle = (((animationMs / 4200) + idx * 0.45) % 1) * Math.PI * 2 - Math.PI * 0.65;
+    context.beginPath();
+    context.arc(pt.x, pt.y, radiusPx, sweepAngle, sweepAngle + 0.52);
+    context.strokeStyle = degraded ? "rgba(251, 191, 36, 0.72)" : "rgba(110, 231, 183, 0.68)";
+    context.lineWidth = 2.1;
+    context.stroke();
+
+    // Industrial throughput & upkeep capacity gauge docked on halo crest
+    if (pct !== null) {
+      const capText = isZh
+        ? `${degraded ? "⚠ " : ""}储运 ${pct}%${unpaid ? "·欠费" : ""}`
+        : `${degraded ? "! " : ""}Cap ${pct}%${unpaid ? "·unpaid" : ""}`;
+      const gaugeY = Math.max(14, pt.y - radiusPx - 10);
+      drawPillLabel(context, capText, pt.x, gaugeY, {
+        borderColor: degraded ? "rgba(251, 146, 60, 0.75)" : "rgba(52, 211, 153, 0.62)",
+        textColor: degraded ? "#fed7aa" : "#a7f3d0",
+        bgColor: degraded ? "rgba(42, 20, 10, 0.9)" : "rgba(8, 26, 22, 0.88)",
+      });
+      const barW = 46;
+      const barLeft = Math.round(pt.x - barW / 2);
+      const barTop = Math.round(gaugeY + 21);
+      context.fillStyle = "rgba(15, 23, 30, 0.9)";
+      context.fillRect(barLeft, barTop, barW, 3.5);
+      context.fillStyle = degraded ? "#fb923c" : "#34d399";
+      context.fillRect(barLeft, barTop, Math.max(3, Math.round((barW * pct) / 100)), 3.5);
+    }
   }
 }
 
-function drawSupplyRoutes(context, renderState, width, height, cameraState, animationMs, hoverSelection) {
+function drawSupplyRoutes(context, renderState, width, height, cameraState, animationMs, hoverSelection, isZh) {
   const bounds = renderState.world_bounds;
   if (!bounds) return;
   const sel = renderState.selection;
@@ -225,42 +281,55 @@ function drawSupplyRoutes(context, renderState, width, height, cameraState, anim
       ),
     );
     const associated = matchesRef(sel) || matchesRef(activeRef);
-    const blocked = String(link.status || "").toLowerCase() === "blocked";
+    const status = String(link.status || "").toLowerCase();
+    const blocked = status === "blocked";
+    const degraded = status === "degraded";
 
     // Soft corridor glow
     context.beginPath();
     context.moveTo(fromPt.x, fromPt.y);
     context.lineTo(toPt.x, toPt.y);
-    context.strokeStyle = associated ? "rgba(244, 193, 93, 0.24)" : "rgba(110, 231, 183, 0.14)";
-    context.lineWidth = associated ? 6.5 : 4;
+    context.strokeStyle = blocked
+      ? "rgba(248, 113, 113, 0.24)"
+      : degraded
+        ? "rgba(251, 146, 60, 0.24)"
+        : (associated ? "rgba(244, 193, 93, 0.24)" : "rgba(110, 231, 183, 0.14)");
+    context.lineWidth = associated || blocked || degraded ? 6.5 : 4;
     context.stroke();
 
     // Dashed tactical corridor line
     if (typeof context.save === "function") context.save();
     if (typeof context.setLineDash === "function") {
-      context.setLineDash([7, 5]);
-      if (typeof context.lineDashOffset === "number") {
-        context.lineDashOffset = -((animationMs / 55) % 12);
+      context.setLineDash(blocked ? [4, 5] : [7, 5]);
+      if (!blocked && typeof context.lineDashOffset === "number") {
+        context.lineDashOffset = -((animationMs / (degraded ? 95 : 55)) % 12);
       }
     }
     context.beginPath();
     context.moveTo(fromPt.x, fromPt.y);
     context.lineTo(toPt.x, toPt.y);
-    context.strokeStyle = associated ? "rgba(250, 204, 21, 0.9)" : "rgba(110, 231, 183, 0.7)";
-    context.lineWidth = associated ? 2.2 : 1.6;
+    context.strokeStyle = blocked
+      ? "rgba(248, 113, 113, 0.9)"
+      : degraded
+        ? "rgba(251, 146, 60, 0.9)"
+        : (associated ? "rgba(250, 204, 21, 0.9)" : "rgba(110, 231, 183, 0.7)");
+    context.lineWidth = associated || blocked || degraded ? 2.2 : 1.6;
     context.stroke();
     if (typeof context.restore === "function") context.restore();
 
-    // In-transit cargo convoy packets traveling along active corridors
+    // In-transit cargo convoy packets traveling along active/degraded corridors
     if (!blocked) {
-      const basePhase = ((animationMs / 3400) + 0.26 + idx * 0.33) % 1;
-      for (const offset of [0, 0.5]) {
+      const basePhase = ((animationMs / (degraded ? 5200 : 3400)) + 0.26 + idx * 0.33) % 1;
+      const offsets = degraded ? [0] : [0, 0.5];
+      for (const offset of offsets) {
         const t = (basePhase + offset) % 1;
         const px = fromPt.x + (toPt.x - fromPt.x) * t;
         const py = fromPt.y + (toPt.y - fromPt.y) * t;
-        context.fillStyle = associated ? "rgba(250, 204, 21, 0.26)" : "rgba(52, 211, 153, 0.24)";
+        context.fillStyle = degraded
+          ? "rgba(251, 146, 60, 0.28)"
+          : (associated ? "rgba(250, 204, 21, 0.26)" : "rgba(52, 211, 153, 0.24)");
         context.fillRect(px - 4.5, py - 4.5, 9, 9);
-        context.fillStyle = associated ? "#fef08a" : "#6ee7b7";
+        context.fillStyle = degraded ? "#fdba74" : (associated ? "#fef08a" : "#6ee7b7");
         context.fillRect(px - 2.2, py - 2.2, 4.4, 4.4);
       }
     }
@@ -272,7 +341,7 @@ function drawSupplyRoutes(context, renderState, width, height, cameraState, anim
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     const size = 6;
-    context.strokeStyle = associated ? "#fef08a" : "#a7f3d0";
+    context.strokeStyle = blocked ? "#fecaca" : degraded ? "#fed7aa" : (associated ? "#fef08a" : "#a7f3d0");
     context.lineWidth = 2;
     context.beginPath();
     context.moveTo(midX - cos * size - sin * (size * 0.7), midY - sin * size + cos * (size * 0.7));
@@ -280,14 +349,31 @@ function drawSupplyRoutes(context, renderState, width, height, cameraState, anim
     context.lineTo(midX - cos * size + sin * (size * 0.7), midY - sin * size - cos * (size * 0.7));
     context.stroke();
 
-    // Route haul distance callout on highlighted corridors
-    if (associated) {
+    // Route haul distance & degraded/blocked hazard callout
+    if (associated || blocked || degraded) {
       const distText = formatWorldRouteDistance(link.from, link.to);
-      if (distText) {
-        drawPillLabel(context, distText, midX, midY - 24, {
-          borderColor: "rgba(250, 204, 21, 0.62)",
-          textColor: "#fef3c7",
-          bgColor: "rgba(20, 24, 15, 0.9)",
+      const hazardPrefix = blocked
+        ? (isZh ? "⚠ 阻塞" : "! Blocked")
+        : degraded
+          ? (isZh ? "⚠ 限流" : "! Degraded")
+          : "";
+      const callout = [hazardPrefix, distText].filter(Boolean).join(" · ");
+      if (callout) {
+        let pillY = midY - 24;
+        for (const agent of renderState.agents || []) {
+          const apt = toCanvasPoint(agent.pos, bounds, width, height, cameraState);
+          if (apt && Math.abs(apt.x - midX) < 82 && Math.abs((apt.y - 28) - pillY) < 20) {
+            pillY = Math.min(pillY, apt.y - 50);
+          }
+        }
+        drawPillLabel(context, callout, midX, pillY, {
+          borderColor: blocked
+            ? "rgba(248, 113, 113, 0.78)"
+            : degraded
+              ? "rgba(251, 146, 60, 0.78)"
+              : "rgba(250, 204, 21, 0.62)",
+          textColor: blocked ? "#fecaca" : degraded ? "#fed7aa" : "#fef3c7",
+          bgColor: blocked ? "rgba(54, 14, 18, 0.92)" : degraded ? "rgba(45, 21, 10, 0.92)" : "rgba(20, 24, 15, 0.9)",
         });
       }
     }
@@ -487,9 +573,9 @@ function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSel
   context.fillRect(0, 0, width, height);
 
   drawGrid(context, width, height, cameraState);
-  drawMicroDepotHalos(context, renderState, width, height, cameraState);
-  drawTerrainFragments(context, renderState, width, height, cameraState);
-  drawSupplyRoutes(context, renderState, width, height, cameraState, animationMs, hoverSelection);
+  drawMicroDepotHalos(context, renderState, width, height, cameraState, animationMs, isZh);
+  drawTerrainFragments(context, renderState, width, height, cameraState, isZh);
+  drawSupplyRoutes(context, renderState, width, height, cameraState, animationMs, hoverSelection, isZh);
   drawAgentAssignmentTethers(context, renderState, width, height, cameraState, hoverSelection);
   drawModulesAndStamps(context, renderState, width, height, cameraState, hoverSelection, isZh, animationMs);
 
@@ -1012,6 +1098,22 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     resetCamera() {
       if (!mountedCanvas) return;
       cameraState = createInitialCameraState();
+      renderCurrentFrame();
+      emitCameraState();
+    },
+    panToRatio(ratioX, ratioY) {
+      if (!mountedCanvas) return;
+      const rx = clamp(Number(ratioX) || 0.5, 0, 1);
+      const ry = clamp(Number(ratioY) || 0.5, 0, 1);
+      const { width, height } = logicalDimensions(mountedCanvas);
+      const zoom = Math.max(0.5, Number(cameraState.zoom) || 1);
+      const unpannedX = width / 2 + (20 + rx * Math.max(1, width - 40) - width / 2) * zoom;
+      const unpannedY = height / 2 + (20 + ry * Math.max(1, height - 40) - height / 2) * zoom;
+      cameraState = {
+        ...cameraState,
+        pan_x_px: Math.round((width / 2) - unpannedX),
+        pan_y_px: Math.round((height / 2) - unpannedY),
+      };
       renderCurrentFrame();
       emitCameraState();
     },
