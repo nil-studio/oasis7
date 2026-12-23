@@ -119,7 +119,7 @@ python3 scripts/package-ecs.py assemble --package-profile ecs-hosted --native ou
 
 `OASIS7_ECS_VIEWER_MODE` 是构建脚本内部保留变量，请勿在全局环境或 Cargo 配置中设置。用 `manifest.json` 中的 `"viewer_mode": "hosted"` 或 `bin/oasis7_local_server --profile=viewer --help` 核对。Launcher 需要加载对应世界的私有 `viewer.env`，不得将该文件放入归档。Viewer 缺失服务配置、指定本地世界目录或尝试离线调试时会拒绝启动。需要离线诊断时请选 `ecs-lite` 或通用 Viewer。自定义选择同样四个程序也会保留通用 Viewer。
 
-两种轻量包手动启动时，在原 Launcher 参数中指定 `--viewer-static-dir /absolute/path/to/web-dist`，指向已核验、与程序兼容的现有 Web 目录。轻量包冷启动只验证服务与 API，不验证外部 Web 内容。Preview 的 player、Web 和 Skills 必须同源，选择不完整的包并打开 `publish_preview` 会在编译前报错。`canonical_only_web` 需要勾选 Web，且不能发布到 Preview。选择 `retained_release` 时直接复用已发布归档，不重新选择组件。
+两种轻量包手动启动时，在原 Launcher 参数中指定 `--viewer-static-dir /absolute/path/to/web-dist`，指向已核验、与程序兼容的现有 Web 目录。轻量包冷启动只验证服务与 API，不验证外部 Web 内容。Preview 的 player、Web 和 Skills 必须同源，选择不完整的包并打开 `publish_preview` 会在编译前报错；Preview 默认直接发布并校验 canonical-only Viewer Web 产物（旧 `software_safe*` 路由须返回 404/410）。选择 `retained_release` 时直接复用已发布归档，不重新选择组件。
 
 ## 日常发包与观察
 

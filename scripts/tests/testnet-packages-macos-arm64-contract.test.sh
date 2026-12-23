@@ -75,8 +75,20 @@ from pathlib import Path
 bundle = Path(sys.argv[1])
 for rel, contents in {
     "web/index.html": '<script src="./viewer.js"></script>',
+    "web/viewer.html": '<script src="./viewer.js"></script>',
     "web/viewer.js": "/* viewer */",
-    "web/software_safe.js": 'import "./viewer.js";',
+    "web/viewer_first_agent_claim_evidence.html": "claim",
+    "web/viewer_base.css": "/* css */",
+    "web/viewer_base_tokens.css": "/* css */",
+    "web/viewer_base_layout.css": "/* css */",
+    "web/viewer_base_components.css": "/* css */",
+    "web/viewer_terminal_shell.css": "/* css */",
+    "web/viewer_terminal_shell_base.css": "/* css */",
+    "web/viewer_terminal_shell_panels.css": "/* css */",
+    "web/favicon.ico": "icon",
+    "web/pixel-world-bridge/pixel_world_bridge.js": "bridge",
+    "web/browser-game-client/oasis7_browser_game_client.js": "client",
+    "web/browser-game-client/oasis7_browser_game_client_bg.wasm": "wasm",
     "web-launcher/index.html": '<html></html>',
     "README.txt": "entrypoint fixture",
     ".oasis7-bundle-manifest.json": "{}",
@@ -165,27 +177,16 @@ check_entrypoint_architecture() {
     cat "$bundle/arm64.header" > "$bundle/bin/$entrypoint"
   done
 }
-check_entrypoint_architecture compat
-
-# Exercise the actual Testnet opt-in mode on the same real Mach-O fixtures.
-# This is a validator contract, not an installed or published native package.
-rm "$bundle/web/software_safe.js"
-cp "$bundle/web/index.html" "$bundle/web/viewer.html"
-mkdir -p "$bundle/web/pixel-world-bridge" "$bundle/web/browser-game-client"
-for rel in viewer_first_agent_claim_evidence.html viewer_base.css viewer_base_tokens.css \
-  viewer_base_layout.css viewer_base_components.css viewer_terminal_shell.css \
-  viewer_terminal_shell_base.css viewer_terminal_shell_panels.css favicon.ico \
-  pixel-world-bridge/pixel_world_bridge.js browser-game-client/oasis7_browser_game_client.js \
-  browser-game-client/oasis7_browser_game_client_bg.wasm; do
-  printf 'canonical fixture\n' > "$bundle/web/$rel"
+check_entrypoint_architecture default-canonical
+check_entrypoint_architecture explicit-canonical-flag --canonical-only
+for stale_alias in software_safe.js software_safe.js.br; do
+  printf 'stale alias\n' > "$bundle/web/$stale_alias"
+  if run_fallback >"$TMP_DIR/canonical-alias.log" 2>&1; then
+    echo "error: macos-arm64 validator accepted retired alias $stale_alias" >&2
+    exit 1
+  fi
+  grep -Fq "canonical-only release bundle contains retired alias: $stale_alias" "$TMP_DIR/canonical-alias.log"
+  rm "$bundle/web/$stale_alias"
 done
-check_entrypoint_architecture canonical-only --canonical-only
-printf 'stale compressed alias\n' > "$bundle/web/software_safe.js.br"
-if run_fallback --canonical-only >"$TMP_DIR/canonical-alias.log" 2>&1; then
-  echo "error: canonical-only macos-arm64 validator accepted retired alias" >&2
-  exit 1
-fi
-grep -Fq 'canonical-only release bundle contains retired alias: software_safe.js.br' "$TMP_DIR/canonical-alias.log"
-rm "$bundle/web/software_safe.js.br"
-run_fallback --canonical-only
-echo "ok: macOS matrix contract and actual arm64 entrypoint validation (compat and canonical-only)"
+run_fallback
+echo "ok: macOS matrix contract and actual arm64 entrypoint validation (canonical-only default)"

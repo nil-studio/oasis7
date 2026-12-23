@@ -8,7 +8,7 @@ export function createViewerLocalePreferencesModule({
   uiLocaleStoragePrefix,
   windowRef,
 }) {
-  const viewerEntryAliasSegments = ["/viewer.html", "/software_safe.html", "/"];
+  const viewerEntryAliasSegments = ["/viewer.html", "/"];
 
   function viewerEntryStorageSegment() {
     const pathname = windowRef.location.pathname || "/viewer.html";
@@ -44,7 +44,6 @@ export function createViewerLocalePreferencesModule({
   function resolveInitialUiLocale() {
     const params = getSearchParams();
     return normalizeUiLocale(params.get("locale"))
-      || normalizeUiLocale(params.get("language"))
       || resolveStoredUiLocale()
       || "en";
   }
@@ -73,7 +72,6 @@ export function createViewerLocalePreferencesModule({
     try {
       const url = new URL(windowRef.location.href);
       url.searchParams.set("locale", locale);
-      url.searchParams.delete("language");
       windowRef.history.replaceState({}, "", url.toString());
     } catch (_) {
     }

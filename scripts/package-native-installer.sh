@@ -171,13 +171,9 @@ if [[ ! -d "$BUNDLE_DIR" && "$DRY_RUN" != "1" ]]; then
 fi
 
 if [[ "$DRY_RUN" != "1" ]]; then
-  validation_mode=()
-  if [[ "$CANONICAL_ONLY" == 1 ]]; then
-    validation_mode+=(--canonical-only)
-  fi
   "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" \
     --platform "$PLATFORM" \
-    --bundle-dir "$BUNDLE_DIR" "${validation_mode[@]}"
+    --bundle-dir "$BUNDLE_DIR" --canonical-only
 fi
 
 run mkdir -p "$OUT_DIR"
