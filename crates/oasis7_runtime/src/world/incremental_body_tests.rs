@@ -253,7 +253,7 @@ fn all_body_failures_poison_preceding_outer_write_without_mutating_world() {
                 cancelled: || mode == 3,
             },
         );
-        assert!(result.is_err(), "mode {mode}");
+        assert_incremental_body_err(&result, format!("mode {mode}"));
         let guard = txn.guard();
         assert!(matches!(
             txn.seal(&guard, &live, 0),
@@ -286,10 +286,35 @@ fn body_codec_has_exact_fixed_scalars_and_rejects_wrong_domain_and_length() {
         AgentBodyValueV1::from_canonical_bytes(&bytes).unwrap(),
         value
     );
-    assert!(AgentBodyValueV1::from_canonical_bytes(&bytes[..bytes.len() - 1]).is_err());
+    assert_incremental_body_err(
+        &AgentBodyValueV1::from_canonical_bytes(&bytes[..bytes.len() - 1]),
+        "AgentBodyValueV1::from_canonical_bytes(&bytes[..bytes.len() - 1])",
+    );
     let mut wrong = bytes;
     wrong[0] ^= 1;
-    assert!(AgentBodyValueV1::from_canonical_bytes(&wrong).is_err());
-    assert!(AgentBodyKeyV1::new("").is_err());
-    assert!(AgentBodyKeyV1::new(&"x".repeat(1024)).is_err());
+    assert_incremental_body_err(
+        &AgentBodyValueV1::from_canonical_bytes(&wrong),
+        "AgentBodyValueV1::from_canonical_bytes(&wrong)",
+    );
+    assert_incremental_body_err(&AgentBodyKeyV1::new(""), "AgentBodyKeyV1::new(\"\")");
+    assert_incremental_body_err(
+        &AgentBodyKeyV1::new(&"x".repeat(1024)),
+        "AgentBodyKeyV1::new(&\"x\".repeat(1024))",
+    );
+}
+
+fn assert_incremental_body_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

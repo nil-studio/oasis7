@@ -1028,8 +1028,9 @@ fn native_build_fifo_rejects_a_same_value_write_or_a_branch_change() {
     use oasis7_formal_protocol::controlled_authority::formal::bounded_context::{
         FormalBoundedContextV1, FormalBoundedWorkV1,
     };
+    let base_world = World::new();
     for branch in [false, true] {
-        with_phase(World::new(), no_stop, |phase, worker| {
+        with_phase(base_world.clone(), no_stop, |phase, worker| {
             let io = phase.frame.control;
             let _child = io
                 .with_control(|tx, source, sink, ctx| {

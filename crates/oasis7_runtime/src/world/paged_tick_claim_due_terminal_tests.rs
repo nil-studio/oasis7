@@ -155,8 +155,9 @@ fn terminal_alias_deletes_the_recorded_outer_target_and_keeps_the_upkeep_embedde
 
 #[test]
 fn latest_expired_grant_refunds_to_an_arbitrary_bucket_or_cumulative_slash() {
+    let base_world = release_fixture();
     for bucket in [SLASH, "older-grant-reserve"] {
-        let mut world = release_fixture();
+        let mut world = base_world.clone();
         let row = world.state.agent_claims.get_mut(FIRST).unwrap();
         set_bond(row, None);
         row.upkeep_paid_through_epoch = 1;
@@ -279,10 +280,11 @@ fn zero_bond_still_creates_release_account_and_writes_present_arbitrary_zero() {
 
 #[test]
 fn refusing_final_upkeep_and_terminal_gate_leaks_no_effects() {
+    let base_world = release_fixture();
     for cancel in [false, true] {
         let stopped = Cell::new(false);
         with_frame(
-            release_fixture(),
+            base_world.clone(),
             || stopped.get(),
             |frame, memory| {
                 let before = memory.used();
