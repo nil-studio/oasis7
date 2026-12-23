@@ -13,7 +13,7 @@ Usage:
     [--validator-47-identity-dir <already-staged identity dir>] \
     --out-dir <path> \
     [--validator-pair-provenance-ref <path>] \
-    [--track public_testnet_rehearsal|staging|canary]
+    [--track public_testnet_rehearsal]
 
   ./scripts/p2p-public-testnet-build-deployment-stage.sh \
     --runtime-build-ref <path> \
@@ -23,7 +23,7 @@ Usage:
     [--extra-validator <node_id:public_key[:stake]>]... \
     --out-dir <path> \
     [--validator-pair-provenance-ref <path>] \
-    [--track public_testnet_rehearsal|staging|canary]
+    [--track public_testnet_rehearsal]
 
 Description:
   Build a deployment-only public_testnet stage from the current validator
@@ -230,6 +230,10 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "$track" != "public_testnet_rehearsal" ]]; then
+  die "unsupported --track: $track (staging and canary rehearsal tracks are retired; use public_testnet_rehearsal)"
+fi
 
 has_validator_47=0
 if [[ "$sequencer_node_id" == "$VALIDATOR_47_NODE_ID" || "$storage_node_id" == "$VALIDATOR_47_NODE_ID" ]]; then
