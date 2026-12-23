@@ -95,6 +95,10 @@ impl FormalLiveService {
             BrowserPayload::GameNativeDelegation(s) => {
                 WorldServicePayloadV1::GameNativeDelegation(s.clone())
             }
+            BrowserPayload::Cognition(_) | BrowserPayload::Scheduler(_) => serde_json::from_value(
+                serde_json::to_value(&q.lookup.original).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?,
             _ => return Err("unsupported owner operation".into()),
         };
         // Validate the current owner, generation and branch without repeating
@@ -103,7 +107,31 @@ impl FormalLiveService {
         let anchor = {
             let pin = self.published.pin().map_err(|e| e.to_string())?;
             let cut = pin.lock().map_err(|_| "owner lookup publication lock")?;
-            validate_owner_receipt(&cut.world, &original)?;
+            match &q.lookup.original {
+                BrowserPayload::Cognition(_) | BrowserPayload::Scheduler(_) => {
+                    use oasis7_client_api::world_service::participant_discovery::formal_owner_authority::executor_fence;
+                    let f = executor_fence(&q.lookup.original)?;
+                    let current = agent_chat::owner_view(&cut.world, &f.agent_id)?
+                        .ok_or("owner history unavailable")?;
+                    let binding = cut
+                        .world
+                        .current_cognition_runtime_binding()
+                        .map_err(|_| "executor history unavailable")?;
+                    if current.public_key != f.owner_public_key
+                        || current.player_id != f.owner_binding
+                        || current.canonical_authority.agent_identity_generation
+                            != f.owner_generation.0
+                        || current.canonical_authority.branch_id != f.branch_id
+                        || current.world_id != f.world_id
+                        || binding.reorg_epoch != f.reorg_epoch.0
+                        || cut.world.chain_resource_manifest().genesis_ref.as_ref()
+                            != Some(&f.genesis_digest)
+                    {
+                        return Err("executor receipt authority changed".into());
+                    }
+                }
+                _ => validate_owner_receipt(&cut.world, &original)?,
+            }
             cut.anchor.clone()
         };
         let request = FormalAuthenticatedLookupV1 {

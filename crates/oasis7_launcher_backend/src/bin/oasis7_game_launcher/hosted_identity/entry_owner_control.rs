@@ -66,6 +66,8 @@ impl IdentityService {
                         | "formal_goal_snapshot"
                         | "formal_context_prepare"
                         | "formal_context_lookup"
+                        | "formal_task_read"
+                        | "formal_executor_submit"
                         | "formal_delegation"
                         | "formal_executor_bind"
                         | "formal_native_delegation"
