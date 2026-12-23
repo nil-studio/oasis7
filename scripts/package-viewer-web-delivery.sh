@@ -8,18 +8,17 @@ OPTIONAL_PAYLOAD_PUBLIC_PATH="../viewer-optional-payload/${OPTIONAL_PAYLOAD_NAME
 WEB_DIST=""
 OPTIONAL_PAYLOAD_DIR=""
 OUT_FILE=""
-CANONICAL_ONLY=0
 
 usage() {
   cat <<'USAGE'
 Usage: ./scripts/package-viewer-web-delivery.sh \
-  --web-dist <path> --optional-payload-dir <path> --out-file <path> [--canonical-only]
+  --web-dist <path> --optional-payload-dir <path> --out-file <path>
 
 Create the final split Viewer Web delivery archive. The primary web-dist
 remains payload-free; the archive serves the web-dist contents from its root
 beside viewer-optional-payload/ so optional-payloads.json resolves directly.
-With --canonical-only, require a fresh canonical dist and reject retired aliases
-(including precompressed variants) before publishing an archive.
+Requires a fresh canonical dist and rejects retired aliases (including
+precompressed variants) before publishing an archive.
 USAGE
 }
 
@@ -45,14 +44,6 @@ while [[ $# -gt 0 ]]; do
     --out-file)
       OUT_FILE="${2:-}"
       shift 2
-      ;;
-    --canonical-only)
-      if [[ "$CANONICAL_ONLY" == 1 ]]; then
-        echo "error: duplicate --canonical-only" >&2
-        exit 2
-      fi
-      CANONICAL_ONLY=1
-      shift
       ;;
     -h|--help)
       usage
@@ -90,7 +81,7 @@ while read -r required_asset; do
     echo "error: canonical-only delivery missing required asset: $required_asset" >&2
     exit 1
   }
-done < <(viewer_web_dist_required_files --canonical-only)
+done < <(viewer_web_dist_required_files)
 for old_alias in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
   for suffix in "" .gz .br; do
     if [[ -e "$WEB_DIST/$old_alias$suffix" || -L "$WEB_DIST/$old_alias$suffix" ]]; then
@@ -99,9 +90,7 @@ for old_alias in software_safe.html software_safe.js software_safe_first_agent_c
     fi
   done
 done
-if [[ "$CANONICAL_ONLY" == 1 ]]; then
-  viewer_web_dist_check_freshness "$ROOT_DIR" "$WEB_DIST" --canonical-only
-fi
+viewer_web_dist_check_freshness "$ROOT_DIR" "$WEB_DIST"
 
 python3 - "$WEB_DIST/optional-payloads.json" "$OPTIONAL_PAYLOAD_NAME" \
   "$OPTIONAL_PAYLOAD_PUBLIC_PATH" "$PAYLOAD" <<'PY'

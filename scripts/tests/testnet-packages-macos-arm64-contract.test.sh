@@ -54,10 +54,10 @@ validation = re.search(
 )
 assert validation, "missing bundle entrypoint validation step"
 validation_body = validation.group("body")
-assert 'if [[ "${{ inputs.canonical_only_web }}" == true ]]; then' in validation_body
-assert "web_mode_args+=(--canonical-only)" in validation_body
-assert './scripts/validate-release-platform-entrypoints.sh "${web_mode_args[@]}"' in validation_body, (
-    "Testnet Packages must pass the selected Web mode to the shared release entrypoint validator"
+assert "canonical_only_web" not in workflow
+assert "--canonical-only" not in validation_body
+assert "./scripts/validate-release-platform-entrypoints.sh \\\n" in validation_body, (
+    "Testnet Packages must invoke the shared canonical release entrypoint validator directly"
 )
 PY
 
@@ -178,7 +178,10 @@ check_entrypoint_architecture() {
   done
 }
 check_entrypoint_architecture default-canonical
-check_entrypoint_architecture explicit-canonical-flag --canonical-only
+if "$validator" --platform macos-arm64 --bundle-dir "$bundle" --canonical-only >/dev/null 2>&1; then
+  echo "error: validator accepted retired --canonical-only flag" >&2
+  exit 1
+fi
 for stale_alias in software_safe.js software_safe.js.br; do
   printf 'stale alias\n' > "$bundle/web/$stale_alias"
   if run_fallback >"$TMP_DIR/canonical-alias.log" 2>&1; then

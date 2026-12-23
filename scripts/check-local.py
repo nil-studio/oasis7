@@ -955,7 +955,7 @@ def viewer_commands(group, bindgen, *, viewer_tiers=None):
             ('npm', '--prefix', 'crates/oasis7_viewer', 'run', 'build:viewer:bundle', '--', '--mode', 'visual-test'),
             bfr_cmd,
             ('node', 'crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs'),
-            ('./scripts/build-viewer-software-safe.sh', '--canonical-only'),
+            ('./scripts/build-viewer-software-safe.sh',),
             ('python', 'scripts/tests/release-web-startup.test.py',
              '--compiled-viewer-dist', '<owned-release-dist>')]
 

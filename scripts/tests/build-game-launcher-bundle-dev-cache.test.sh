@@ -134,7 +134,7 @@ for alias in software_safe.html software_safe.js software_safe_first_agent_claim
     if TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
       --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
       --native-binaries "$TMP/native" --out-dir "$TMP/rejected-precompressed" \
-      --web-dist "$canonical_web" --web-launcher-dist "$TMP/launcher" --canonical-only >"$TMP/rejected-precompressed.log" 2>&1; then
+      --web-dist "$canonical_web" --web-launcher-dist "$TMP/launcher" >"$TMP/rejected-precompressed.log" 2>&1; then
       echo "canonical-only bundle accepted compressed legacy route: $alias$suffix" >&2; exit 1
     fi
     rm "$canonical_web/$alias$suffix"
@@ -144,26 +144,26 @@ ln -s missing-legacy-target "$canonical_web/software_safe.html.br"
 if TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
   --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
   --native-binaries "$TMP/native" --out-dir "$TMP/rejected-broken-alias" \
-  --web-dist "$canonical_web" --web-launcher-dist "$TMP/launcher" --canonical-only >"$TMP/rejected-broken-alias.log" 2>&1; then
+  --web-dist "$canonical_web" --web-launcher-dist "$TMP/launcher" >"$TMP/rejected-broken-alias.log" 2>&1; then
   echo 'canonical-only bundle accepted broken legacy alias symlink' >&2; exit 1
 fi
 rm "$canonical_web/software_safe.html.br"
 TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
   --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
   --native-binaries "$TMP/native" --out-dir "$TMP/canonical-assembled" \
-  --web-dist "$canonical_web" --web-launcher-dist "$TMP/launcher" --canonical-only >"$TMP/canonical.log" 2>&1 || {
+  --web-dist "$canonical_web" --web-launcher-dist "$TMP/launcher" >"$TMP/canonical.log" 2>&1 || {
     cat "$TMP/canonical.log" >&2; exit 1
   }
 test ! -e "$TMP/canonical-assembled/web/software_safe.js"
 test -f "$TMP/canonical-assembled/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
 bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
-  --bundle-dir "$TMP/canonical-assembled" --canonical-only >/dev/null
+  --bundle-dir "$TMP/canonical-assembled" >/dev/null
 # Final platform validation independently refuses precompressed old URLs even
 # if an alternate assembly path bypasses the prebuilt-input validator.
 for stale in software_safe.html.gz software_safe.js.br software_safe_first_agent_claim_evidence.html.gz; do
   printf 'retired route\n' > "$TMP/canonical-assembled/web/$stale"
   if bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
-    --bundle-dir "$TMP/canonical-assembled" --canonical-only >/dev/null 2>&1; then
+    --bundle-dir "$TMP/canonical-assembled" >/dev/null 2>&1; then
     echo "release validator accepted compressed legacy route: $stale" >&2; exit 1
   fi
   rm "$TMP/canonical-assembled/web/$stale"
@@ -173,7 +173,7 @@ done
 for link_target in viewer.js missing-target; do
   ln -s "$link_target" "$TMP/canonical-assembled/web/unlisted-link"
   if bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
-    --bundle-dir "$TMP/canonical-assembled" --canonical-only >"$TMP/symlink.log" 2>&1; then
+    --bundle-dir "$TMP/canonical-assembled" >"$TMP/symlink.log" 2>&1; then
     echo "release validator accepted unlisted Web symlink: $link_target" >&2; exit 1
   fi
   grep -Fq 'canonical-only release bundle contains Web symlink' "$TMP/symlink.log"
@@ -183,14 +183,17 @@ done
 mv "$TMP/canonical-assembled/web/viewer.js" "$TMP/canonical-assembled/web/.viewer.js-real"
 ln -s .viewer.js-real "$TMP/canonical-assembled/web/viewer.js"
 if bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
-  --bundle-dir "$TMP/canonical-assembled" --canonical-only >"$TMP/canonical-symlink.log" 2>&1; then
+  --bundle-dir "$TMP/canonical-assembled" >"$TMP/canonical-symlink.log" 2>&1; then
   echo 'release validator accepted symlinked canonical viewer.js' >&2; exit 1
 fi
 grep -Fq 'canonical-only release bundle contains Web symlink' "$TMP/canonical-symlink.log"
 rm "$TMP/canonical-assembled/web/viewer.js"
 mv "$TMP/canonical-assembled/web/.viewer.js-real" "$TMP/canonical-assembled/web/viewer.js"
 bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 \
-  --bundle-dir "$TMP/canonical-assembled" --canonical-only >/dev/null
+  --bundle-dir "$TMP/canonical-assembled" >/dev/null
+if bash "$TMP/repo/scripts/validate-release-platform-entrypoints.sh" --platform linux-x64 --bundle-dir "$TMP/canonical-assembled" --canonical-only >/dev/null 2>&1; then
+  echo "release validator accepted retired --canonical-only flag" >&2; exit 1
+fi
 # The actual launcher assembler must select the canonical source producer when
 # no prebuilt Viewer dist is supplied. Dry-run retains the real argv path while
 # avoiding the full WASM build; the producer's own invoked build mode is tested
@@ -203,11 +206,11 @@ chmod +x "$TMP/dry-run-bin/npm"
 PATH="$TMP/dry-run-bin:$PATH" TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-game-launcher-bundle.sh" \
   --profile dev --platform linux-x64 --target-triple x86_64-unknown-linux-gnu \
   --native-binaries "$TMP/native" --out-dir "$TMP/canonical-dry" \
-  --web-launcher-dist "$TMP/launcher" --canonical-only --dry-run >"$TMP/canonical-dry.log" 2>&1 || {
+  --web-launcher-dist "$TMP/launcher" --dry-run >"$TMP/canonical-dry.log" 2>&1 || {
     cat "$TMP/canonical-dry.log" >&2; exit 1
   }
-grep -Fq -- "+ $TMP/repo/scripts/build-viewer-software-safe.sh --canonical-only" "$TMP/canonical-dry.log"
-grep -Fq -- "+ $TMP/repo/scripts/copy-viewer-web-dist.sh --dist-dir $TMP/canonical-dry/web --canonical-only" "$TMP/canonical-dry.log"
+grep -Fq -- "+ $TMP/repo/scripts/build-viewer-software-safe.sh" "$TMP/canonical-dry.log"
+grep -Fq -- "+ $TMP/repo/scripts/copy-viewer-web-dist.sh --dist-dir $TMP/canonical-dry/web" "$TMP/canonical-dry.log"
 test ! -e "$TMP/canonical-dry"
 
 python3 "$ROOT/scripts/tests/package-native-stage.test.py"
