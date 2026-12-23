@@ -3,6 +3,8 @@
 pub mod agent_cell;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agent_claims;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod agent_service_record;
 pub mod agent_state;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod audit;
