@@ -305,7 +305,7 @@ mod tests {
                 requester_agent_id: "agent".into(),
                 factory_id: "factory".into(),
                 recipe_id: "recipe".into(),
-                plan: oasis7_wasm_abi::RecipeExecutionPlan::accepted(
+                plan: oasis7_agent_api::RecipeExecutionPlan::accepted(
                     1,
                     vec![],
                     vec![],

@@ -6,7 +6,7 @@ use crate::world::logistics::{
     normalize_logistics_route_kind,
 };
 use crate::{Action, ProposalStatus};
-use oasis7_wasm_abi::{FactoryProfileV1, MaterialProfileV1, ProductProfileV1, RecipeProfileV1};
+use oasis7_agent_api::{FactoryProfileV1, MaterialProfileV1, ProductProfileV1, RecipeProfileV1};
 use oasis7_world_state::{
     control_page_cbor::RejectReasonParts, state::profile_governance_validation as validation,
 };

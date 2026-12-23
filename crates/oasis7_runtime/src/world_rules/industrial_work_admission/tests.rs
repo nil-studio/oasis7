@@ -1,7 +1,7 @@
 use super::*;
 use crate::DomainEvent;
 use ed25519_dalek::{Signer, SigningKey};
-use oasis7_wasm_abi::SubstitutionProfileRefV1;
+use oasis7_agent_api::SubstitutionProfileRefV1;
 
 pub fn fixture() -> (WorldState, SigningKey) {
     let mut world = crate::World::new();
@@ -332,7 +332,7 @@ pub fn root_fixture() -> (WorldState, SigningKey, IndustrialWorkCommandV1) {
     let recipe = "recipe.smelter.iron_ingot";
     state.recipe_profiles.insert(
         recipe.into(),
-        oasis7_wasm_abi::RecipeProfileV1 {
+        oasis7_agent_api::RecipeProfileV1 {
             recipe_id: recipe.into(),
             substitution_rules: vec![],
             bottleneck_tags: vec![],
@@ -364,7 +364,7 @@ pub fn root_fixture() -> (WorldState, SigningKey, IndustrialWorkCommandV1) {
         version: "1".into(),
         digest: crate::util::sha256_hex(b"authority-profile"),
     };
-    let impacts = oasis7_wasm_abi::SubstitutionImpactV1 {
+    let impacts = oasis7_agent_api::SubstitutionImpactV1 {
         outputs: p.clone(),
         quality: p.clone(),
         power: p.clone(),

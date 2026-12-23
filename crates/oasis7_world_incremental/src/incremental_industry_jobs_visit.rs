@@ -2,9 +2,9 @@ use super::*;
 use IndustryCollectionV1 as List;
 use IndustryColumnV1 as Col;
 use MemberPayloadRefV1 as P;
+use oasis7_agent_api::MaterialStack;
 use oasis7_agent_api::world_action::IndustrialRefV1;
 use oasis7_proto::gameplay_submission_origin::GameplaySubmissionOrigin;
-use oasis7_wasm_abi::MaterialStack;
 use oasis7_world_state::{CommittedRecipeOrigin, MaterialTransitPriority};
 use std::collections::BTreeMap;
 fn leaf<'a, E: From<MemberRecordError>>(

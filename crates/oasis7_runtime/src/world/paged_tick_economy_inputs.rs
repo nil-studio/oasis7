@@ -2,8 +2,8 @@
 //! the World compatibility balance is not an extra ledger before normalization.
 use super::*;
 use build_materials::{key_bytes, pay_ledger_lookup};
+use oasis7_agent_api::MaterialStack;
 use oasis7_proto::memory_budget::{ReservedValue, requested_btree_bytes};
-use oasis7_wasm_abi::MaterialStack;
 pub(in super::super) type Inputs = BTreeMap<String, Vec<MaterialStack>>;
 type Selection<'a> =
     BTreeMap<&'a MaterialLedgerId, (Option<&'a Balances>, Option<&'a AmountEdits>)>;

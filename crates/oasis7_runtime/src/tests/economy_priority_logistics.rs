@@ -7,7 +7,7 @@ use crate::{
     ProductProfileV1, ProposalDecision, RecipeProfileV1, RejectReason, World, WorldEventBody,
 };
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack, RecipeExecutionPlan};
+use oasis7_agent_api::{FactoryModuleSpec, MaterialStack, RecipeExecutionPlan};
 
 #[path = "economy_priority_governance_tests.rs"]
 mod governance_tests;

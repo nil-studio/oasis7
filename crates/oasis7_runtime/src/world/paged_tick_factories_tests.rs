@@ -1,8 +1,8 @@
 use super::*;
 use crate::world::paged_actions::tests::{quota, work};
+use oasis7_agent_api::FactoryModuleSpec;
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_proto::memory_budget::MemoryBudget;
-use oasis7_wasm_abi::FactoryModuleSpec;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 
 fn factory(factory_id: &str, durability_ppm: i64) -> FactoryState {

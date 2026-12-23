@@ -37,7 +37,7 @@ fn context(height: u64, nonce: u64) -> NodeExecutionCommitContext {
         requester_agent_id: "agent-0".into(),
         factory_id: "absent-factory".into(),
         recipe_id: "recipe.test".into(),
-        plan: oasis7_wasm_abi::RecipeExecutionPlan::accepted(1, vec![], vec![], vec![], 0, 1),
+        plan: oasis7_agent_api::RecipeExecutionPlan::accepted(1, vec![], vec![], vec![], 0, 1),
         logistics_route_ids: vec![],
         logistics_path_ids: vec![],
     };

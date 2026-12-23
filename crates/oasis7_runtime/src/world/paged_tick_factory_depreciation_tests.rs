@@ -27,7 +27,7 @@ fn factory(factory_id: &str, durability_ppm: i64) -> FactoryState {
         factory_id: factory_id.to_owned(),
         site_id: format!("site-{factory_id}"),
         builder_agent_id: "builder".to_owned(),
-        spec: oasis7_wasm_abi::FactoryModuleSpec {
+        spec: oasis7_agent_api::FactoryModuleSpec {
             factory_id: factory_id.to_owned(),
             display_name: "Factory".to_owned(),
             tier: 1,

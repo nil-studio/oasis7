@@ -612,6 +612,12 @@ fn profile_world() -> (World, u64) {
 }
 
 fn profile_actions(proposal_id: u64) -> Vec<Action> {
+    use oasis7_agent_api::{
+        FactoryProfileV1, MaterialDefaultPriority, MaterialProfileV1, MaterialTransportLossClass,
+        ProductProfileV1, RecipeProfileV1, SubstitutionConversionV1, SubstitutionImpactV1,
+        SubstitutionProfileRefV1, SubstitutionResidualV1, SubstitutionRoundingV1,
+        SubstitutionRuleV1, validate_substitution_rules,
+    };
     use oasis7_wasm_abi::*;
     vec![
         Action::GovernMaterialProfile {

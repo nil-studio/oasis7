@@ -7,7 +7,7 @@ use crate::world::{
     recipe_schedule_admission::{RecipeFactory, RecipeRead},
 };
 use crate::{IndustryStage, RecipeProfileV1};
-use oasis7_wasm_abi::FactoryProfileV1;
+use oasis7_agent_api::FactoryProfileV1;
 
 impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, C> {
     fn actor_exists(&mut self, id: &str) -> Result<bool> {

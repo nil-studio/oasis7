@@ -1,7 +1,7 @@
 //! Trusted product-result validation shared by external actions and due jobs.
 use crate::world::World;
 use crate::{ActionId, DomainEvent, RejectReason, WorldEventBody};
-use oasis7_wasm_abi::{MaterialStack, ProductValidationDecision};
+use oasis7_agent_api::{MaterialStack, ProductValidationDecision};
 use std::{convert::Infallible, fmt};
 
 #[derive(Clone, Copy)]

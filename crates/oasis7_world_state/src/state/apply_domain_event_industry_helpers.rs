@@ -74,7 +74,7 @@ pub fn recipe_consume_with_maintenance(
 pub fn recipe_consume_with_product_lookup<'a>(
     consume: &[crate::MaterialStack],
     produce: &[crate::MaterialStack],
-    product: impl Fn(&str) -> Option<&'a oasis7_wasm_abi::ProductProfileV1>,
+    product: impl Fn(&str) -> Option<&'a oasis7_agent_api::ProductProfileV1>,
 ) -> Vec<crate::MaterialStack> {
     let mut merged = std::collections::BTreeMap::<String, i64>::new();
     for stack in consume {

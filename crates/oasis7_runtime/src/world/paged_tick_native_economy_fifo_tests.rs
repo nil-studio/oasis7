@@ -2,7 +2,8 @@
 use super::super::super::super::recipe::tests::recipe_fifo_source;
 use super::*;
 use crate::world::paged_actions::raw_command_worker_tests::{binary, install as install_worker};
-use oasis7_wasm_abi::{MaterialStack, ModuleEmit, ProductValidationDecision};
+use oasis7_agent_api::{MaterialStack, ProductValidationDecision};
+use oasis7_wasm_abi::ModuleEmit;
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 fn artifact(emit: ModuleEmit) -> Vec<u8> {
     let raw = serde_cbor::to_vec(&ModuleOutput {
@@ -226,7 +227,7 @@ fn recipe_module_resolves_current_ledger_and_current_power() {
 
 #[test]
 fn factory_trial_only_publishes_on_final_admission() {
-    use oasis7_wasm_abi::FactoryBuildDecision;
+    use oasis7_agent_api::FactoryBuildDecision;
     for (decision, power, accepted) in [
         (FactoryBuildDecision::accepted(vec![], 3), 10, true),
         (FactoryBuildDecision::rejected("denied"), 10, false),

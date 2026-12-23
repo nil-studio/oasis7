@@ -1,9 +1,9 @@
 //! Owned after-images of admitted native FactoryBuilt completions.
 use super::*;
 use crate::world::paged_actions::PagedActionError as Error;
+use oasis7_agent_api::MaterialStack;
 use oasis7_agent_api::world_action::MaterialLedgerId;
 use oasis7_proto::memory_budget::requested_btree_bytes;
-use oasis7_wasm_abi::MaterialStack;
 use oasis7_world_state::state::FactoryBuildPowerObligationV1;
 use oasis7_world_state::state::industry_transition::{
     factory_build_completion::FactoryBuildCompletionPlan, factory_has_canonical_stable_line,

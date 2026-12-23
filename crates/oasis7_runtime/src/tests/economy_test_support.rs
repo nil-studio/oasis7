@@ -3,7 +3,7 @@ use crate::{
     FactoryProfileV1, FactorySiteAuthorityV1, LocationAnchorV1, World,
 };
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
+use oasis7_agent_api::{FactoryModuleSpec, MaterialStack};
 
 pub(crate) fn factory_spec(
     factory_id: &str,

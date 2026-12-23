@@ -2,10 +2,10 @@
 
 mod common;
 
+use oasis7_agent_api::MaterialStack;
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_agent_api::world_action::{ModuleInstallTarget, ResourceKind};
 use oasis7_runtime::*;
-use oasis7_wasm_abi::MaterialStack;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fs;

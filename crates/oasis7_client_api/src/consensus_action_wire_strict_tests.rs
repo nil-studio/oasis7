@@ -103,7 +103,7 @@ fn version_two_origin_is_bound_to_the_recipe() {
             requester_agent_id: "agent".into(),
             factory_id: "factory".into(),
             recipe_id: "recipe".into(),
-            plan: oasis7_wasm_abi::RecipeExecutionPlan::accepted(1, vec![], vec![], vec![], 0, 1),
+            plan: oasis7_agent_api::RecipeExecutionPlan::accepted(1, vec![], vec![], vec![], 0, 1),
             logistics_route_ids: vec![],
             logistics_path_ids: vec![],
         },

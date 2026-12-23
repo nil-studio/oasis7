@@ -464,7 +464,7 @@ pub(in crate::world) fn invoke_output<R, W, C>(
     sources: RulePhaseSources<'_, '_, C>,
     worker: &mut RawCommandWorker<'_>,
     request: OutputRequest<'_>,
-) -> Result<ReservedValue<oasis7_wasm_abi::ProductValidationDecision>, RulePhaseFailure>
+) -> Result<ReservedValue<oasis7_agent_api::ProductValidationDecision>, RulePhaseFailure>
 where
     R: MerkleNodeReader + ValueNodeReader,
     W: ValueNodeWriter,

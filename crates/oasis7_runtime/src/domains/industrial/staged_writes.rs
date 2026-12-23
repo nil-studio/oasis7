@@ -12,7 +12,7 @@ use crate::world::transition::{
     SynchronousEventTransition, TransitionContext, TransitionReject,
 };
 use crate::{ActionId, DomainEvent, RecipeJobState, WorldError, WorldEventBody, WorldTime};
-use oasis7_wasm_abi::FactoryModuleSpec;
+use oasis7_agent_api::FactoryModuleSpec;
 
 /// Staged factory construction transition wrapping `World::build_factory_to_event`
 /// and optional module-backed admission validation.
@@ -223,8 +223,8 @@ mod tests {
         FactoryConstructionPowerProfileV1, FactoryProfileV1, FactorySiteAuthorityV1,
         LocationAnchorV1, MaterialLedgerId,
     };
+    use oasis7_agent_api::MaterialStack;
     use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
-    use oasis7_wasm_abi::MaterialStack;
 
     fn setup_factory_world(
         builder: &str,

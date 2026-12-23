@@ -6,13 +6,13 @@ use crate::service_admission::{
 };
 use crate::{FactoryProductionStatus, MaterialLedgerId};
 use crate::{World, service_admission::sign_read_request};
+use oasis7_agent_api::FactoryModuleSpec;
 use oasis7_agent_api::game::{
     DecimalU64, GAME_EXECUTOR_CONTROL_DOMAIN, GAME_GOAL_PUBLISH_DOMAIN, GAME_TASK_CREATE_DOMAIN,
     GameExecutorControlV1, GameExecutorOperationV1, GameGoalPublishV1, GameTaskCreateV1,
     GameTaskFenceV1,
 };
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_wasm_abi::FactoryModuleSpec;
 use oasis7_world_state::state::{FactoryProductionState, FactoryState};
 use std::collections::BTreeMap;
 

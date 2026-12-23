@@ -2,7 +2,7 @@ use super::pos;
 use crate::state::LogisticsPathAuthorityV1;
 use crate::*;
 use oasis7_agent_api::world_action::ResourceKind;
-use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
+use oasis7_agent_api::{FactoryModuleSpec, MaterialStack};
 
 fn register(world: &mut World, id: &str) {
     world.submit_action(Action::RegisterAgent {

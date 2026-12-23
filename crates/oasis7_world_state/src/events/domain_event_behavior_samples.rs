@@ -1,7 +1,7 @@
 use super::DomainEvent;
 use crate::{EpochSettlementReport, MaterialLedgerId, NodeSettlement};
+use oasis7_agent_api::MaterialStack;
 use oasis7_agent_api::world_action::{GeoPos, MaterialTransitPriority, ResourceKind};
-use oasis7_wasm_abi::MaterialStack;
 
 pub(super) fn settlement_event(compute_score: f64) -> DomainEvent {
     DomainEvent::NodePointsSettlementApplied {

@@ -1,5 +1,6 @@
 //! Homestead survival flywheel continuation on the live HTTP + NodeRuntime session.
 use super::*;
+use oasis7_agent_api::RecipeExecutionPlan;
 use oasis7_agent_api::spatial_beacon::FragmentMaterialKind::Metal;
 use oasis7_agent_api::world_action::{OrdinaryStarterSlotV1, ResourceKind::Electricity};
 use oasis7_agent_api::world_geometry::ChunkCoord;
@@ -8,7 +9,6 @@ use oasis7_agent_api::world_quote::{
     MATERIAL_FRAGMENT_IRON_VEIN as IRON_VEIN, RECIPE_MINER_EXTRACT_IRON_ORE as MINE_IRON,
     builtin_or_progression_factory_spec as f_spec,
 };
-use oasis7_wasm_abi::RecipeExecutionPlan;
 use oasis7_world_service::ordinary_starter::{LOCATION_ID, parcel_facility_id as pf};
 use oasis7_world_state::state::industry_transition::batch_durability::build_world_paced_builtin_recipe_plan as paced_plan;
 

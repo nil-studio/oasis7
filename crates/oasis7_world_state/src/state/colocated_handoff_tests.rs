@@ -1,7 +1,7 @@
 use oasis7_agent_api::world_action::{
     GeoPos, HandoffMode, STARTER_CAUSAL_HANDOFF_PROFILE_ID, StarterBootstrapLedgerMode,
 };
-use oasis7_wasm_abi::{MaterialDefaultPriority, MaterialTransportLossClass};
+use oasis7_agent_api::{MaterialDefaultPriority, MaterialTransportLossClass};
 
 use super::*;
 use crate::world::pure_helpers::MATERIAL_TRANSFER_MAX_INFLIGHT;

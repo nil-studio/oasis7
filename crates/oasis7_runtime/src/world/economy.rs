@@ -1,8 +1,10 @@
+use oasis7_agent_api::{
+    FactoryBuildDecision, FactoryBuildRequest, MaterialStack, ProductValidationDecision,
+    ProductValidationRequest, RecipeExecutionPlan, RecipeExecutionRequest,
+};
 use oasis7_wasm_abi::{
-    FactoryBuildDecision, FactoryBuildRequest, MaterialStack, ModuleCallCaller,
-    ModuleCallErrorCode, ModuleCallFailure, ModuleCallInput, ModuleCallOrigin, ModuleContext,
-    ModuleKind, ModuleOutput, ModuleSandbox, ProductValidationDecision, ProductValidationRequest,
-    RecipeExecutionPlan, RecipeExecutionRequest,
+    ModuleCallCaller, ModuleCallErrorCode, ModuleCallFailure, ModuleCallInput, ModuleCallOrigin,
+    ModuleContext, ModuleKind, ModuleOutput, ModuleSandbox,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -961,7 +963,7 @@ impl World {
 }
 
 pub(super) fn factory_build_priority(
-    spec: &oasis7_wasm_abi::FactoryModuleSpec,
+    spec: &oasis7_agent_api::FactoryModuleSpec,
     electricity: i64,
     hardware: i64,
 ) -> ProductionQueuePriority {
@@ -974,7 +976,7 @@ pub(super) fn factory_build_priority(
 }
 
 fn factory_priority_tokens(
-    spec: &oasis7_wasm_abi::FactoryModuleSpec,
+    spec: &oasis7_agent_api::FactoryModuleSpec,
 ) -> impl Iterator<Item = &str> {
     [spec.factory_id.as_str(), spec.display_name.as_str()]
         .into_iter()
@@ -982,7 +984,7 @@ fn factory_priority_tokens(
 }
 
 pub(super) fn charge_factory_build_priority<C: FnMut() -> bool>(
-    spec: &oasis7_wasm_abi::FactoryModuleSpec,
+    spec: &oasis7_agent_api::FactoryModuleSpec,
     ctx: &mut oasis7_world_state::control_page_cbor::ControlPageContext<'_, C>,
 ) -> Result<(), oasis7_world_state::control_page_cbor::ControlPageError> {
     charge_priority_tokens(factory_priority_tokens(spec), ctx)

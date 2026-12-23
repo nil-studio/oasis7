@@ -285,7 +285,7 @@ fn release_shadow_checks_every_live_gameplay_slot_with_long_module_ids() {
 fn shadow_rechecks_profile_collisions_after_submission() {
     let mut world = source();
     industry_fifo::approve(&mut world);
-    let profile = oasis7_wasm_abi::ProductProfileV1 {
+    let profile = oasis7_agent_api::ProductProfileV1 {
         product_id: "plate".into(),
         role_tag: "metal".into(),
         maintenance_sink: vec![],

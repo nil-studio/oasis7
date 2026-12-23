@@ -1,16 +1,18 @@
 //! Module types and registry for WASM runtime integration.
 
-pub use oasis7_wasm_abi::{
+pub use oasis7_agent_api::{
     EconomyModuleKind, FactoryBuildDecision, FactoryBuildRequest, FactoryModuleApi,
-    FactoryModuleSpec, FactoryProfileV1, GameplayContract, GameplayModuleKind,
-    MaterialDefaultPriority, MaterialProfileV1, MaterialStack, MaterialTransportLossClass,
-    ModuleAbiContract, ModuleActivation, ModuleArtifact, ModuleArtifactIdentity, ModuleCache,
-    ModuleChangeSet, ModuleCommandCatalogEntry, ModuleDeactivation, ModuleEvent, ModuleEventKind,
-    ModuleKind, ModuleLimits, ModuleManifest, ModuleRecord, ModuleRegistry, ModuleRole,
-    ModuleSubscription, ModuleSubscriptionStage, ModuleUpgrade, ProductModuleApi,
-    ProductModuleSpec, ProductProfileV1, ProductValidationDecision, ProductValidationRequest,
-    RecipeExecutionPlan, RecipeExecutionRequest, RecipeModuleApi, RecipeModuleSpec,
-    RecipeProfileV1,
+    FactoryModuleSpec, FactoryProfileV1, MaterialDefaultPriority, MaterialProfileV1, MaterialStack,
+    MaterialTransportLossClass, ProductModuleApi, ProductModuleSpec, ProductProfileV1,
+    ProductValidationDecision, ProductValidationRequest, RecipeExecutionPlan,
+    RecipeExecutionRequest, RecipeModuleApi, RecipeModuleSpec, RecipeProfileV1,
+};
+pub use oasis7_wasm_abi::{
+    GameplayContract, GameplayModuleKind, ModuleAbiContract, ModuleActivation, ModuleArtifact,
+    ModuleArtifactIdentity, ModuleCache, ModuleChangeSet, ModuleCommandCatalogEntry,
+    ModuleDeactivation, ModuleEvent, ModuleEventKind, ModuleKind, ModuleLimits, ModuleManifest,
+    ModuleRecord, ModuleRegistry, ModuleRole, ModuleSubscription, ModuleSubscriptionStage,
+    ModuleUpgrade,
 };
 
 /// A deterministic, read-only projection of commands exposed by active modules.

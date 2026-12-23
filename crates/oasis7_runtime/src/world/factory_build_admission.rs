@@ -1,12 +1,12 @@
 //! The original BuildFactory admission order over Hot or paid latest rows.
 use super::{paged_actions::PagedActionError, paid_diagnostic};
 use crate::{ActionId, DomainEvent, RejectReason, WorldError, WorldState, WorldTime};
+use oasis7_agent_api::FactoryModuleSpec;
 use oasis7_agent_api::{
     world_action::MaterialLedgerId, world_quote::FactoryBuildPowerObligationV1,
     world_resource::ResourceKind,
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
-use oasis7_wasm_abi::FactoryModuleSpec;
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickTextList,
 };

@@ -4,10 +4,11 @@ use crate::{
     ActionEnvelope, CausedBy, DomainEvent, MaterialLedgerId, MaterialTransitPriority, RejectReason,
     WarParticipantOutcome, WarState, WorldError, WorldEvent, WorldEventBody, WorldTime,
 };
+use oasis7_agent_api::MaterialStack;
 use oasis7_agent_api::conflict_logistics::*;
 use oasis7_agent_api::spatial_beacon::*;
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
-use oasis7_wasm_abi::{MaterialStack, ModuleStateUpdate};
+use oasis7_wasm_abi::ModuleStateUpdate;
 use oasis7_world_state::state::colocated_handoff::{
     LedgerSpatialEndpoint, resolve_ledger_spatial_endpoint,
 };

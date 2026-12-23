@@ -146,7 +146,7 @@ fn ledger_material_amount(state: &crate::WorldState, ledger: &MaterialLedgerId, 
 }
 
 fn recipe_output_units(
-    produce: &[oasis7_wasm_abi::MaterialStack],
+    produce: &[oasis7_agent_api::MaterialStack],
     target_material_kind: Option<&str>,
 ) -> u64 {
     produce

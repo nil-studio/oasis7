@@ -1,5 +1,5 @@
 use super::*;
-use oasis7_wasm_abi::FactoryModuleSpec;
+use oasis7_agent_api::FactoryModuleSpec;
 
 impl World {
     pub(in crate::world) fn validate_module_backed_factory_admission(

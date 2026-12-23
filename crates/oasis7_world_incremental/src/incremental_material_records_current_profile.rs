@@ -11,13 +11,13 @@ use crate::{
     incremental_field_read::WorldFieldReadContextV1,
     incremental_inventory_value_read::InventoryValueReader,
 };
+use oasis7_agent_api::{MaterialDefaultPriority, MaterialTransportLossClass};
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionFence, PreparedGuard},
     incremental_state::{MerkleNodeReader, StateScanBudget},
     incremental_value::{ValueNodeReader, ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
-use oasis7_wasm_abi::{MaterialDefaultPriority, MaterialTransportLossClass};
 
 #[derive(Clone, Copy)]
 enum MaterialProfileCurrentFieldV1 {

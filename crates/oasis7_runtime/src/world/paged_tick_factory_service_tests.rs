@@ -12,7 +12,7 @@ use crate::{
     },
 };
 use oasis7_agent_api::world_action::GeoPos;
-use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
+use oasis7_agent_api::{FactoryModuleSpec, MaterialStack};
 use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{agent_state::AgentState, state::FactoryProductionSnapshot};
 use std::{cell::Cell, path::Path, sync::atomic::AtomicBool};

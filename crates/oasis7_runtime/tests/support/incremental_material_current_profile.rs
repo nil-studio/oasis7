@@ -1,6 +1,7 @@
 //! The production Current reader must consume genuine GEN bytes and the one
 //! transaction's original parent/read-set, not a caller supplied profile DTO.
 use super::*;
+use oasis7_agent_api::{MaterialDefaultPriority, MaterialTransportLossClass};
 use oasis7_runtime::incremental_field_overlay::{
     WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1,
 };
@@ -8,7 +9,6 @@ use oasis7_runtime::incremental_material_records::{
     MaterialProfileCurrentReadWorkV1, read_current_material_default_priority_overlay_v1,
     read_current_material_transport_loss_overlay_v1,
 };
-use oasis7_wasm_abi::{MaterialDefaultPriority, MaterialTransportLossClass};
 
 fn state_error(error: impl std::fmt::Display) -> ValueTreeError {
     ValueTreeError::Io(std::io::Error::other(error.to_string()))

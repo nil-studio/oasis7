@@ -1,5 +1,6 @@
 use super::*;
-use oasis7_wasm_abi::{MaterialStack, ModuleEffectIntent, ModuleEmit};
+use oasis7_agent_api::MaterialStack;
+use oasis7_wasm_abi::{ModuleEffectIntent, ModuleEmit};
 
 fn base_spec() -> FactoryModuleSpec {
     FactoryModuleSpec {

@@ -12,7 +12,7 @@ use oasis7_agent_api::world_quote::{
     progression_mining_recipe_batch_preset_counts, progression_mining_recipe_throughput_quantum_k,
     resolve_degraded_power_surcharge_bps, resolve_profile_throughput_quantum_k,
 };
-use oasis7_wasm_abi::{FactoryProfileV1, RecipeExecutionPlan, RecipeProfileV1};
+use oasis7_agent_api::{FactoryProfileV1, RecipeExecutionPlan, RecipeProfileV1};
 
 /// Resolves [`BuiltinRecipePacingParams`] from borrowed profile/factory views
 /// so Hot and incremental Paged-Tick admission share identical pure logic.

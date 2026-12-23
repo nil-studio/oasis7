@@ -4,7 +4,8 @@ use crate::{
     Journal, ProductValidationAttemptV1, ProductValidationDeliveryCursor,
     RuntimeCommittedTickContext, WorldError, WorldTime,
 };
-use oasis7_wasm_abi::{FactoryBuildDecision, ModuleStateUpdate};
+use oasis7_agent_api::FactoryBuildDecision;
+use oasis7_wasm_abi::ModuleStateUpdate;
 
 fn append_product_validation_event(
     journal: &mut Journal,

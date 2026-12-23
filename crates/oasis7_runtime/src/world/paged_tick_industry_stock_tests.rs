@@ -4,7 +4,8 @@ use crate::world::capability_authorization_command_stage::module_charge::{
     OrdinaryRuntimeCharge, RuntimeChargeSources,
 };
 use crate::{CausedBy, FactoryProductionStatus};
-use oasis7_wasm_abi::{ModuleKind, ModuleManifest, ModuleOutput, RecipeExecutionPlan};
+use oasis7_agent_api::RecipeExecutionPlan;
+use oasis7_wasm_abi::{ModuleKind, ModuleManifest, ModuleOutput};
 use oasis7_world_state::state::{FactoryProductionState, FactoryState};
 
 #[test]

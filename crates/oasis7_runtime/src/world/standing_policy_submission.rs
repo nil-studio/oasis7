@@ -393,7 +393,7 @@ impl World {
         &self,
         factory_id: &str,
         recipe_id: &str,
-        plan: &oasis7_wasm_abi::RecipeExecutionPlan,
+        plan: &oasis7_agent_api::RecipeExecutionPlan,
         target_mat: Option<&str>,
         count_cycles: bool,
     ) -> Result<DerivedActionMetrics, WorldError> {

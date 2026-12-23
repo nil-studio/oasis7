@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use oasis7_agent_api::MaterialStack;
 use oasis7_agent_api::world_action::{
     BackfillSlagSubgradeRequestV1, BackfillTargetV1, ByproductClearanceQuoteV1,
     CapabilityBackpressureCommandV1, ClearByproductToSinkRequestV1,
@@ -12,7 +13,7 @@ use oasis7_agent_api::world_action::{
     SlagSubgradeBackfillQuoteV1, SourceAssessmentFreshnessViewV1,
     decode_capability_backpressure_body_action,
 };
-use oasis7_wasm_abi::{MaterialStack, ModuleStateUpdate};
+use oasis7_wasm_abi::ModuleStateUpdate;
 
 use crate::world::World;
 use crate::world_event::ModuleRuntimeChargeEvent;

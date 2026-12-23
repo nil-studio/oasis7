@@ -38,6 +38,10 @@ pub(crate) fn industrial_fifo(
     };
     let sub_event = |id: &str, op| bind(super::sub_event(id, op));
     use crate::world_rules::industrial_work_admission::{self as admission, tests as producer};
+    use oasis7_agent_api::{
+        SubstitutionConversionV1, SubstitutionProfileRefV1, SubstitutionResidualV1,
+        SubstitutionRoundingV1, SubstitutionRuleV1,
+    };
     use oasis7_wasm_abi::*;
     let (mut state, key, mut accept) = producer::root_fixture();
     state

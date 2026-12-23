@@ -4,8 +4,8 @@ use super::*;
 use crate::world::capability_authorization_command_stage::RawCommandWorker;
 use crate::{Action, FactoryProductionStatus, MaterialStack, RejectReason, World, WorldEventBody};
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
+use oasis7_agent_api::{FactoryModuleSpec, RecipeExecutionPlan};
 use oasis7_proto::memory_budget::MemoryClass;
-use oasis7_wasm_abi::{FactoryModuleSpec, RecipeExecutionPlan};
 use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{
     agent_cell::AgentCell,
@@ -379,7 +379,7 @@ fn schedule_recipe_needs_the_full_paid_attempt_budget() {
 #[test]
 fn recipe_admission_reads_the_stage_after_same_tick_factory_retirement() {
     use crate::IndustryStage;
-    use oasis7_wasm_abi::RecipeProfileV1;
+    use oasis7_agent_api::RecipeProfileV1;
     use oasis7_world_state::state::FactoryProductionSnapshot;
 
     const RETIRED: &str = "retiring-stable-factory";

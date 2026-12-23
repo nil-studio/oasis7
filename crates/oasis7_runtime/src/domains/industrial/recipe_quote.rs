@@ -425,7 +425,7 @@ impl World {
         &self,
         out: &NativeBuiltinRecipeQuote,
         (a, f, r, b): (&str, &str, &str, u32),
-        nom: &oasis7_wasm_abi::RecipeExecutionPlan,
+        nom: &oasis7_agent_api::RecipeExecutionPlan,
         pacing: BuiltinRecipePacingParams,
     ) -> Result<(), String> {
         let mut norm = None;
@@ -453,7 +453,7 @@ impl World {
         agent: &str,
         factory: &str,
         recipe: &str,
-        plan: &oasis7_wasm_abi::RecipeExecutionPlan,
+        plan: &oasis7_agent_api::RecipeExecutionPlan,
         electricity_before: i64,
     ) -> Result<ExtractedRecipePreview, WorldError> {
         let action = Action::ScheduleRecipe {
