@@ -570,41 +570,85 @@ impl CognitionEconomyStateV1 {
         Ok(lease)
     }
 
-    pub fn settle_staged(&mut self, lease_id: &str, consumed: u64, tick: u64) -> Result<CognitionReceiptV1, CognitionEconomyError> {
+    pub fn settle_staged(
+        &mut self,
+        lease_id: &str,
+        consumed: u64,
+        tick: u64,
+    ) -> Result<CognitionReceiptV1, CognitionEconomyError> {
         let receipt = self.settle_inner(lease_id, consumed, tick)?;
         self.validate()?;
         Ok(receipt)
     }
 
-    pub fn release_staged(&mut self, lease_id: &str, tick: u64) -> Result<CognitionReceiptV1, CognitionEconomyError> {
+    pub fn release_staged(
+        &mut self,
+        lease_id: &str,
+        tick: u64,
+    ) -> Result<CognitionReceiptV1, CognitionEconomyError> {
         let receipt = self.release_inner(lease_id, tick)?;
         self.validate()?;
         Ok(receipt)
     }
 
-    pub fn refund_staged(&mut self, lease_id: &str, tick: u64) -> Result<CognitionReceiptV1, CognitionEconomyError> {
+    pub fn refund_staged(
+        &mut self,
+        lease_id: &str,
+        tick: u64,
+    ) -> Result<CognitionReceiptV1, CognitionEconomyError> {
         if let Some(existing) = self.operations.get(&operation_key(lease_id, "refund")) {
-            return self.receipts.get(&existing.receipt_id).cloned().ok_or(CognitionEconomyError::InvalidState("cognition_operation_receipt_missing"));
+            return self.receipts.get(&existing.receipt_id).cloned().ok_or(
+                CognitionEconomyError::InvalidState("cognition_operation_receipt_missing"),
+            );
         }
         let parent_receipt_id = self
             .leases
             .get(lease_id)
             .and_then(|l| l.receipt_id.as_deref())
-            .filter(|id| self.receipts.get(*id).is_some_and(|r| r.operation == "settle"))
-            .or_else(|| self.operations.get(&operation_key(lease_id, "settle")).map(|r| r.receipt_id.as_str()))
+            .filter(|id| {
+                self.receipts
+                    .get(*id)
+                    .is_some_and(|r| r.operation == "settle")
+            })
+            .or_else(|| {
+                self.operations
+                    .get(&operation_key(lease_id, "settle"))
+                    .map(|r| r.receipt_id.as_str())
+            })
             .unwrap_or_default()
             .to_string();
-        let amount = self.leases.get(lease_id).map(|l| l.settled_amount).unwrap_or_default();
-        self.refund_settled_staged(lease_id, amount, parent_receipt_id.as_str(), "runtime_compatibility_refund", tick)
+        let amount = self
+            .leases
+            .get(lease_id)
+            .map(|l| l.settled_amount)
+            .unwrap_or_default();
+        self.refund_settled_staged(
+            lease_id,
+            amount,
+            parent_receipt_id.as_str(),
+            "runtime_compatibility_refund",
+            tick,
+        )
     }
 
-    pub fn refund_settled_staged(&mut self, lease_id: &str, refunded: u64, parent_receipt_id: &str, reason: &str, tick: u64) -> Result<CognitionReceiptV1, CognitionEconomyError> {
+    pub fn refund_settled_staged(
+        &mut self,
+        lease_id: &str,
+        refunded: u64,
+        parent_receipt_id: &str,
+        reason: &str,
+        tick: u64,
+    ) -> Result<CognitionReceiptV1, CognitionEconomyError> {
         let receipt = self.refund_inner(lease_id, refunded, parent_receipt_id, reason, tick)?;
         self.validate()?;
         Ok(receipt)
     }
 
-    pub fn expire_staged(&mut self, lease_id: &str, tick: u64) -> Result<CognitionReceiptV1, CognitionEconomyError> {
+    pub fn expire_staged(
+        &mut self,
+        lease_id: &str,
+        tick: u64,
+    ) -> Result<CognitionReceiptV1, CognitionEconomyError> {
         let receipt = self.expire_inner(lease_id, tick)?;
         self.validate()?;
         Ok(receipt)
