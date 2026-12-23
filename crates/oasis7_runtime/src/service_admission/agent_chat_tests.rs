@@ -91,7 +91,10 @@ fn canonical_goal_fences_signature_owner_branch_generation_nonce_and_replacement
     );
     let before = serde_json::to_value(world.snapshot()).unwrap();
     let stale = chat(&private, &public, 2, None);
-    assert!(world.apply_authenticated_agent_chat(&stale).is_err());
+    assert_agent_chat_err(
+        &world.apply_authenticated_agent_chat(&stale),
+        "world.apply_authenticated_agent_chat(&stale)",
+    );
     assert_eq!(serde_json::to_value(world.snapshot()).unwrap(), before);
     for variant in 0..5 {
         let mut invalid = chat(
@@ -117,24 +120,27 @@ fn canonical_goal_fences_signature_owner_branch_generation_nonce_and_replacement
             invalid.auth =
                 Some(sign_agent_chat_auth_proof(&invalid, 2, &public, &private).unwrap());
         }
-        assert!(world.apply_authenticated_agent_chat(&invalid).is_err());
+        assert_agent_chat_err(
+            &world.apply_authenticated_agent_chat(&invalid),
+            "world.apply_authenticated_agent_chat(&invalid)",
+        );
         assert_eq!(serde_json::to_value(world.snapshot()).unwrap(), before);
     }
     let stranger_private = hex::encode([72u8; 32]);
     let stranger = sign_read_request("fixture", (), &stranger_private)
         .unwrap()
         .subject_public_key;
-    assert!(
-        validate_owner(
+    assert_agent_chat_err(
+        &validate_owner(
             &world,
             &chat(
                 &stranger_private,
                 &stranger,
                 2,
-                Some(accepted["intent_id"].as_str().unwrap().into())
-            )
-        )
-        .is_err()
+                Some(accepted["intent_id"].as_str().unwrap().into()),
+            ),
+        ),
+        "validate_owner( &world, &chat( &stranger_private, &stranger, 2, Some(...",
     );
     let next = chat(
         &private,
@@ -178,7 +184,10 @@ fn canonical_authority_is_signed_and_legacy_absence_has_exact_codec() {
         branch_id: "main".into(),
         agent_identity_generation: 1,
     });
-    assert!(verify_agent_chat_auth_proof(&request, request.auth.as_ref().unwrap()).is_err());
+    assert_agent_chat_err(
+        &verify_agent_chat_auth_proof(&request, request.auth.as_ref().unwrap()),
+        "verify_agent_chat_auth_proof(&request, request.auth.as_ref().unwrap())",
+    );
 }
 
 #[test]
@@ -206,4 +215,20 @@ fn canonical_owner_read_codec_golden() {
         ),
         "83776f61736973372e776f726c642d736572766963652e76316e2f76312f776f726c642f76696577a665776f726c64a268776f726c645f696465776f726c646e67656e657369735f6469676573746767656e657369736873636f70655f6964716167656e743a6f776e65722d6167656e746a6d696e5f636f6d6d6974f66c66697865645f636f6d6d6974f670636f6e74726163745f76657273696f6e0170646561646c696e655f756e69785f6d73f6"
     );
+}
+
+fn assert_agent_chat_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

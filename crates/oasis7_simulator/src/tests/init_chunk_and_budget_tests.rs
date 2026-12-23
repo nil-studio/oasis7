@@ -355,12 +355,12 @@ fn chunk_generation_respects_max_fragments_per_chunk() {
     let target = ChunkCoord { x: 0, y: 0, z: 0 };
     let mut observed_non_empty = false;
 
+    let mut init = WorldInitConfig::default();
+    init.origin.enabled = false;
+    init.agents.count = 0;
+    init.asteroid_fragment.bootstrap_chunks = vec![target];
     for seed in 320..352 {
-        let mut init = WorldInitConfig::default();
         init.seed = seed;
-        init.origin.enabled = false;
-        init.agents.count = 0;
-        init.asteroid_fragment.bootstrap_chunks = vec![target];
 
         let (model, _) = build_world_model(&config, &init).expect("build world model");
 
@@ -405,12 +405,12 @@ fn chunk_generation_respects_block_budgets() {
     let target = ChunkCoord { x: 0, y: 0, z: 0 };
     let mut observed_non_empty = false;
 
+    let mut init = WorldInitConfig::default();
+    init.origin.enabled = false;
+    init.agents.count = 0;
+    init.asteroid_fragment.bootstrap_chunks = vec![target];
     for seed in 321..353 {
-        let mut init = WorldInitConfig::default();
         init.seed = seed;
-        init.origin.enabled = false;
-        init.agents.count = 0;
-        init.asteroid_fragment.bootstrap_chunks = vec![target];
 
         let (model, _) = build_world_model(&config, &init).expect("build world model");
 

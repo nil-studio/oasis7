@@ -235,11 +235,12 @@ fn accepted_intent_rejects_oversized_or_noncanonical_player_visible_summary() {
     );
     noncanonical["summary"] = serde_json::json!("raw prompt or provider rationale");
 
+    let mut base_state = WorldState::default();
+    base_state
+        .agents
+        .insert(AGENT_ID.to_string(), legacy_agent_cell());
     for accepted in [oversized, noncanonical] {
-        let mut state = WorldState::default();
-        state
-            .agents
-            .insert(AGENT_ID.to_string(), legacy_agent_cell());
+        let mut state = base_state.clone();
         assert_terminal_replay_err(
             &state.apply_domain_event(&intent_event("AgentIntentAccepted", accepted), 7),
             "state .apply_domain_event(&intent_event(\"AgentIntentAccepted\", acce...",
@@ -396,12 +397,13 @@ fn authority_context_rejects_partial_world_reorg_scope_tuple() {
         },
     ];
 
+    let mut base_state = WorldState::default();
+    base_state
+        .agents
+        .insert(AGENT_ID.to_string(), legacy_agent_cell());
+    let base_world = World::new_with_state(base_state);
     for authority in partial_contexts {
-        let mut state = WorldState::default();
-        state
-            .agents
-            .insert(AGENT_ID.to_string(), legacy_agent_cell());
-        let mut world = World::new_with_state(state);
+        let mut world = base_world.clone();
         assert_terminal_replay_err(
             &world.record_agent_chat_intent_with_authority(
                 "player-partial-authority",
@@ -418,8 +420,9 @@ fn authority_context_rejects_partial_world_reorg_scope_tuple() {
 
 #[test]
 fn proposed_or_submitted_intent_cannot_be_superseded() {
+    let base_state = WorldState::default();
     for status in ["proposed", "submitted"] {
-        let mut state = WorldState::default();
+        let mut state = base_state.clone();
         state.agents.insert(
             AGENT_ID.to_string(),
             cell_with_intent(canonical_intent(

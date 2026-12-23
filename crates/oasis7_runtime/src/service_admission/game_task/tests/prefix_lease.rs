@@ -64,8 +64,13 @@ fn reject_unchanged(world: &mut World, private: &str, intent: SchedulerIntentV1)
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn task_prefix_lease_accepts_progress_and_original_expiry_boundary() {
+    let (base_world, base_private, base_intent) = prepared();
     for elapsed in [1, 16] {
-        let (mut world, private, intent) = prepared();
+        let (mut world, private, intent) = (
+            base_world.clone(),
+            base_private.clone(),
+            base_intent.clone(),
+        );
         let captured = intent.captured_base_binding.base_tick;
         advance_to(&mut world, captured + elapsed);
         assert_ne!(
@@ -125,8 +130,13 @@ fn task_prefix_lease_rejects_authority_drift_without_mutation() {
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn task_prefix_lease_rejects_same_tick_hash_and_invalid_binding() {
+    let (base_world, base_private, base_intent) = prepared();
     for invalid_digest in [false, true] {
-        let (mut world, private, mut intent) = prepared();
+        let (mut world, private, mut intent) = (
+            base_world.clone(),
+            base_private.clone(),
+            base_intent.clone(),
+        );
         intent.captured_base_binding.base_world_hash = if invalid_digest {
             "invalid-digest".into()
         } else {
@@ -142,8 +152,13 @@ fn task_prefix_lease_rejects_same_tick_hash_and_invalid_binding() {
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn task_prefix_lease_rejects_extension_and_overflow() {
+    let (base_world, base_private, base_intent) = prepared();
     for overflow in [false, true] {
-        let (mut world, private, mut intent) = prepared();
+        let (mut world, private, mut intent) = (
+            base_world.clone(),
+            base_private.clone(),
+            base_intent.clone(),
+        );
         let SchedulerOperationV1::TaskProviderPrefix { context } = &mut intent.operation else {
             unreachable!()
         };
@@ -161,8 +176,13 @@ fn task_prefix_lease_rejects_extension_and_overflow() {
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn task_prefix_lease_rejects_changed_fence_and_native_root_without_mutation() {
+    let (base_world, base_private, base_intent) = prepared();
     for change_root in [false, true] {
-        let (mut world, private, mut intent) = prepared();
+        let (mut world, private, mut intent) = (
+            base_world.clone(),
+            base_private.clone(),
+            base_intent.clone(),
+        );
         advance_to(&mut world, intent.captured_base_binding.base_tick + 1);
         let SchedulerOperationV1::TaskProviderPrefix { context } = &mut intent.operation else {
             unreachable!()
@@ -259,8 +279,13 @@ fn task_prefix_lease_does_not_replace_an_active_context() {
 #[cfg(feature = "test_tier_full")]
 #[test]
 fn task_prefix_revision_rejects_unknown_and_non_prefix_opt_in() {
+    let (base_world, base_private, base_intent) = prepared();
     for (revision, prefix) in [(2, true), (u16::MAX, true), (1, false)] {
-        let (mut world, private, mut intent) = prepared();
+        let (mut world, private, mut intent) = (
+            base_world.clone(),
+            base_private.clone(),
+            base_intent.clone(),
+        );
         intent.task_prefix_binding_revision = revision;
         if !prefix {
             intent.operation = SchedulerOperationV1::ReleaseLease {
@@ -365,8 +390,14 @@ fn cognition_result(
 
 #[test]
 fn task_fenced_cognition_commit_succeeds_across_ticks_within_lease_and_replays() {
+    let (base_world, base_private, base_context, base_cognition) = prepared_task_cognition_commit();
     for elapsed in [1, 5] {
-        let (mut world, private, context, cognition) = prepared_task_cognition_commit();
+        let (mut world, private, context, cognition) = (
+            base_world.clone(),
+            base_private.clone(),
+            base_context.clone(),
+            base_cognition.clone(),
+        );
         let captured_tick = cognition.request.captured_base_binding.base_tick;
         assert!(captured_tick + elapsed <= context.valid_until_tick.0);
         advance_to(&mut world, captured_tick + elapsed);

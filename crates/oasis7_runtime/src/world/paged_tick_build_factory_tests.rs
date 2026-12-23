@@ -369,7 +369,7 @@ fn admission_and_last_cancellation_do_not_leave_child_writes() {
                     Ok(true)
                 },
             );
-            assert!(result.is_err());
+            assert_build_factory_err(&result, "result");
             assert_eq!(memory.used(), before);
             assert!(frame.pending_builds.jobs.is_empty());
             let mut io = quota();
@@ -829,7 +829,10 @@ fn completed_factory_candidate_waits_for_the_saturating_ready_tick() {
 
         // Funding failure must leave the retained job and the original
         // event boundary untouched.
-        assert!(frame.prepare_factory_built(job_id, 1).is_err());
+        assert_build_factory_err(
+            &frame.prepare_factory_built(job_id, 1),
+            "frame.prepare_factory_built(job_id, 1)",
+        );
         assert!(frame.commands.stage.is_none());
         assert!(
             frame
@@ -1060,7 +1063,10 @@ fn factory_completion_late_cancel_does_not_change_candidate_rows() {
         |frame, _| {
             polls.set(0);
             armed.set(true);
-            assert!(frame.contribute_factory_built(job_id, MAXIMUM).is_err());
+            assert_build_factory_err(
+                &frame.contribute_factory_built(job_id, MAXIMUM),
+                "frame.contribute_factory_built(job_id, MAXIMUM)",
+            );
             assert_eq!(polls.get(), total);
             assert!(frame.pending_builds.settled.is_empty());
             assert!(
@@ -1074,7 +1080,10 @@ fn factory_completion_late_cancel_does_not_change_candidate_rows() {
                 frame.commands.stage.as_ref().unwrap().private_event_count(),
                 0
             );
-            assert!(frame.contribute(|_| Ok(())).is_err());
+            assert_build_factory_err(
+                &frame.contribute(|_| Ok(())),
+                "frame.contribute(|_| Ok(()))",
+            );
         },
     );
 }
@@ -1084,3 +1093,19 @@ mod factory_roots;
 
 #[path = "paged_tick_industry_stock_tests.rs"]
 mod industry_stock;
+
+fn assert_build_factory_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

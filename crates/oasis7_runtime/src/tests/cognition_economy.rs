@@ -358,7 +358,7 @@ fn boundary_amount_validation_returns_error_without_panicking() {
         lease_result.is_ok(),
         "lease boundary validation must return an error instead of panicking"
     );
-    assert!(lease_result.unwrap().is_err());
+    assert_cognition_economy_err(&lease_result.unwrap(), "lease_result.unwrap()");
 
     let mut receipt = CognitionReceiptV1 {
         schema_version: COGNITION_RECEIPT_SCHEMA_VERSION.to_string(),
@@ -390,7 +390,7 @@ fn boundary_amount_validation_returns_error_without_panicking() {
         receipt_result.is_ok(),
         "receipt boundary validation must return an error instead of panicking"
     );
-    assert!(receipt_result.unwrap().is_err());
+    assert_cognition_economy_err(&receipt_result.unwrap(), "receipt_result.unwrap()");
 }
 
 #[test]
@@ -411,9 +411,9 @@ fn validation_rejects_receipt_amount_mismatch_with_lease_transition() {
     stored_lease.settled_amount = 4;
     stored_lease.refunded_amount = 4;
 
-    assert!(
-        economy.validate().is_err(),
-        "receipt amounts must match the lease transition"
+    assert_cognition_economy_err(
+        &economy.validate(),
+        "receipt amounts must match the lease transition",
     );
 }
 
@@ -441,9 +441,9 @@ fn validation_rejects_duplicate_terminal_journal_transition() {
     economy.head_seq = economy.journal.len() as u64;
     refresh_head_digest_for_test(&mut economy);
 
-    assert!(
-        economy.validate().is_err(),
-        "a lease must have one canonical terminal journal transition"
+    assert_cognition_economy_err(
+        &economy.validate(),
+        "a lease must have one canonical terminal journal transition",
     );
 }
 
@@ -625,3 +625,19 @@ fn bound_world_with_identity(agent_id: &str, owner_binding: &str) -> World {
 
 #[path = "cognition_economy_settle_and_provisioning_tests.rs"]
 mod cognition_economy_settle_and_provisioning_tests;
+
+fn assert_cognition_economy_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

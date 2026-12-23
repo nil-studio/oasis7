@@ -552,10 +552,9 @@ fn standing_policy_quote_authority_root_and_retry_invariants() {
     ));
     let _ = std::fs::remove_dir_all(&dir);
     world.save_to_dir(&dir).unwrap();
-    assert!(
-        world
-            .builtin_recipe_quote(AGENT_ID, "factory", "recipe.smelter.iron_ingot", 2)
-            .is_err()
+    assert_standing_policy_err(
+        &world.builtin_recipe_quote(AGENT_ID, "factory", "recipe.smelter.iron_ingot", 2),
+        "world .builtin_recipe_quote(AGENT_ID, \"factory\", \"recipe.smelter.iron...",
     );
     assert!(current_policy(&world).status.is_active());
     let reloaded = World::load_from_dir(&dir).unwrap();
@@ -574,7 +573,10 @@ fn standing_policy_quote_authority_root_and_retry_invariants() {
         world.native_task_authorization_root(AGENT_ID).unwrap(),
         root_before
     );
-    assert!(world.prepare_cognition_envelope(stale_env, None).is_err());
+    assert_standing_policy_err(
+        &world.prepare_cognition_envelope(stale_env, None),
+        "world.prepare_cognition_envelope(stale_env, None)",
+    );
     let after_stale = &current_policy(&world);
     assert_eq!(after_stale.in_flight_reserved_progress, 0);
     assert!(after_stale.status.is_active());
@@ -584,10 +586,9 @@ fn standing_policy_quote_authority_root_and_retry_invariants() {
         world.native_task_authorization_root(AGENT_ID).unwrap(),
         root_before
     );
-    assert!(
-        world
-            .finalize_cognition_commit(&retry_marker.commit_id)
-            .is_err()
+    assert_standing_policy_err(
+        &world.finalize_cognition_commit(&retry_marker.commit_id),
+        "world .finalize_cognition_commit(&retry_marker.commit_id)",
     );
     assert_eq!(current_policy(&world).in_flight_reserved_progress, 0);
     let paused = current_policy(&world);
@@ -625,10 +626,9 @@ fn standing_policy_quote_authority_root_and_retry_invariants() {
         .apply_signed_standing_policy_control(&c_req, &ctx.host)
         .unwrap();
     ctx.pause(&mut late_world, 11, "policy-late");
-    assert!(
-        late_world
-            .finalize_cognition_commit(&late_marker.commit_id)
-            .is_err()
+    assert_standing_policy_err(
+        &late_world.finalize_cognition_commit(&late_marker.commit_id),
+        "late_world .finalize_cognition_commit(&late_marker.commit_id)",
     );
     ctx.resume(&mut late_world, 12, "policy-late", None, true)
         .unwrap();
@@ -642,4 +642,20 @@ fn standing_policy_quote_authority_root_and_retry_invariants() {
             .as_deref(),
         Some("policy-late")
     );
+}
+
+fn assert_standing_policy_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

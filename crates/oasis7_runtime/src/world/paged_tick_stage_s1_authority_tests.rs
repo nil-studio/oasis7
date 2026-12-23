@@ -261,8 +261,9 @@ fn signed_prefix_matches_native_original_journal_receipts_and_latest_authority()
 
 #[test]
 fn authority_wal_operations_refuse_short_budget_or_cancellation_without_install() {
+    let base_world = base();
     for cancel in [false, true] {
-        let world = base();
+        let world = base_world.clone();
         let bytes = certificate(&world, 72, 0).encode();
         let cancelled = Cell::new(false);
         with_frame(
@@ -332,8 +333,9 @@ fn stage_s1_commitment_without_authority_changes_matches_retained_native_root() 
 
 #[test]
 fn stage_s1_commitment_rejects_stale_clock_or_cancellation_before_publication() {
+    let base_world = base();
     for cancellation in [false, true] {
-        let world = base();
+        let world = base_world.clone();
         let cert = certificate(&world, 72, 0).encode();
         let cancelled = Cell::new(false);
         with_frame(
@@ -377,8 +379,9 @@ fn stage_s1_commitment_rejects_stale_clock_or_cancellation_before_publication() 
 
 #[test]
 fn repeated_or_untrusted_original_never_appends_the_prepared_prefix() {
+    let base_world = base();
     for repeated in [true, false] {
-        let world = base();
+        let world = base_world.clone();
         let first = certificate(&world, 72, 0).encode();
         let other = if repeated {
             first.clone()
