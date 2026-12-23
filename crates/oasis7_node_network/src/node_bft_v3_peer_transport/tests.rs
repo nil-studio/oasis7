@@ -132,10 +132,13 @@ fn public_vote_uses_two_noise_tcp_swarms_and_nonblocking_queue() {
     assert_eq!(received[0].peer_id, b.peer_id().to_string());
     assert_eq!(received[0].message, msg);
     assert!(a.published().is_empty() && b.published().is_empty());
-    assert!(ta.send_public(&PeerId::random().to_string(), &msg).is_err());
-    assert!(
-        NodeBftLibp2pPeerTransportV3::new(a.clone(), context(), vec![b.peer_id().to_string()])
-            .is_err()
+    assert_peer_transport_err(
+        &ta.send_public(&PeerId::random().to_string(), &msg),
+        "ta.send_public(&PeerId::random().to_string(), &msg)",
+    );
+    assert_peer_transport_err(
+        &NodeBftLibp2pPeerTransportV3::new(a.clone(), context(), vec![b.peer_id().to_string()]),
+        "NodeBftLibp2pPeerTransportV3::new(a.clone(), context(), vec![b.peer_i...",
     );
     // A received final chunk may precede completion of the sender's
     // pacing/ACK cycle. Wait for the original route attempt to finish before
@@ -170,25 +173,31 @@ fn assembly_rejects_order_conflict_budget_and_keeps_original_deadline() {
     f = Frame::decode(&Frame::encode_chunk(&ctx, &raw, &digest, 0).unwrap(), &ctx).unwrap();
     inbox.receive(peer, f, &c).unwrap();
     assert_eq!(inbox.drain(128).len(), 1);
-    assert!(Frame::decode(&vec![0; 65537], &ctx).is_err());
-    assert!(Frame::decode(&[0xbb, 255, 255, 255, 255, 255, 255, 255, 255], &ctx).is_err());
-    assert!(
-        Frame::decode(
+    assert_peer_transport_err(
+        &Frame::decode(&vec![0; 65537], &ctx),
+        "Frame::decode(&vec![0; 65537], &ctx)",
+    );
+    assert_peer_transport_err(
+        &Frame::decode(&[0xbb, 255, 255, 255, 255, 255, 255, 255, 255], &ctx),
+        "Frame::decode(&[0xbb, 255, 255, 255, 255, 255, 255, 255, 255], &ctx)",
+    );
+    assert_peer_transport_err(
+        &Frame::decode(
             &Frame::encode_chunk(&ctx, &raw, &digest, 0).unwrap(),
-            &h(99)
-        )
-        .is_err()
+            &h(99),
+        ),
+        "Frame::decode( &Frame::encode_chunk(&ctx, &raw, &digest, 0).unwrap(),...",
     );
     let large = vec![0u8; CHUNK * 3];
     let d = message_digest(&ctx, &large);
     let mut i = Inbox::new();
-    assert!(
-        i.receive(
+    assert_peer_transport_err(
+        &i.receive(
             peer,
             Frame::decode(&Frame::encode_chunk(&ctx, &large, &d, CHUNK).unwrap(), &ctx).unwrap(),
-            &c
-        )
-        .is_err()
+            &c,
+        ),
+        "i.receive( peer, Frame::decode(&Frame::encode_chunk(&ctx, &large, &d,...",
     );
     i.receive(
         peer,
@@ -205,13 +214,13 @@ fn assembly_rejects_order_conflict_budget_and_keeps_original_deadline() {
     .unwrap();
     assert_eq!(i.deadlines_for_test(), deadlines);
     i.expire_partials_for_test();
-    assert!(
-        i.receive(
+    assert_peer_transport_err(
+        &i.receive(
             peer,
             Frame::decode(&Frame::encode_chunk(&ctx, &large, &d, CHUNK).unwrap(), &ctx).unwrap(),
-            &c
-        )
-        .is_err()
+            &c,
+        ),
+        "i.receive( peer, Frame::decode(&Frame::encode_chunk(&ctx, &large, &d,...",
     );
     i.receive(
         peer,
@@ -221,13 +230,13 @@ fn assembly_rejects_order_conflict_budget_and_keeps_original_deadline() {
     .unwrap();
     let mut changed = large.clone();
     changed[0] = 1;
-    assert!(
-        i.receive(
+    assert_peer_transport_err(
+        &i.receive(
             peer,
             Frame::decode(&Frame::encode_chunk(&ctx, &changed, &d, 0).unwrap(), &ctx).unwrap(),
-            &c
-        )
-        .is_err()
+            &c,
+        ),
+        "i.receive( peer, Frame::decode(&Frame::encode_chunk(&ctx, &changed, &...",
     );
 }
 
@@ -246,13 +255,13 @@ fn public_partial_capacity_is_global_and_per_peer() {
         )
         .unwrap();
     }
-    assert!(
-        i.receive(
+    assert_peer_transport_err(
+        &i.receive(
             peer,
             Frame::decode(&Frame::encode_chunk(&ctx, &raw, &h(3), 0).unwrap(), &ctx).unwrap(),
-            &c
-        )
-        .is_err()
+            &c,
+        ),
+        "i.receive( peer, Frame::decode(&Frame::encode_chunk(&ctx, &raw, &h(3)...",
     );
     for n in 3..=8 {
         i.receive(
@@ -262,13 +271,13 @@ fn public_partial_capacity_is_global_and_per_peer() {
         )
         .unwrap();
     }
-    assert!(
-        i.receive(
+    assert_peer_transport_err(
+        &i.receive(
             PeerId::random(),
             Frame::decode(&Frame::encode_chunk(&ctx, &raw, &h(9), 0).unwrap(), &ctx).unwrap(),
-            &c
-        )
-        .is_err()
+            &c,
+        ),
+        "i.receive( PeerId::random(), Frame::decode(&Frame::encode_chunk(&ctx,...",
     );
 }
 
@@ -382,18 +391,17 @@ fn terminal_assembly_validation_failure_releases_slots_while_inbox_backpressure_
     // Terminal CBOR decode failure with a matching transport digest must also evict immediately.
     let malformed_cbor = vec![0xff; 64];
     let malformed_digest = message_digest(&ctx, &malformed_cbor);
-    assert!(
-        inbox
-            .receive(
-                peer,
-                Frame::decode(
-                    &Frame::encode_chunk(&ctx, &malformed_cbor, &malformed_digest, 0).unwrap(),
-                    &ctx,
-                )
-                .unwrap(),
-                &c,
+    assert_peer_transport_err(
+        &inbox.receive(
+            peer,
+            Frame::decode(
+                &Frame::encode_chunk(&ctx, &malformed_cbor, &malformed_digest, 0).unwrap(),
+                &ctx,
             )
-            .is_err()
+            .unwrap(),
+            &c,
+        ),
+        "inbox .receive( peer, Frame::decode( &Frame::encode_chunk(&ctx, &malf...",
     );
     assert_eq!(inbox.partial_usage_for_test(), (0, 0));
 
@@ -456,4 +464,20 @@ fn terminal_assembly_validation_failure_releases_slots_while_inbox_backpressure_
         )
         .unwrap();
     assert_eq!(inbox.partial_usage_for_test(), (0, 0));
+}
+
+fn assert_peer_transport_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

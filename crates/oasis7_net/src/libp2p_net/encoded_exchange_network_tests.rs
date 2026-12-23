@@ -239,15 +239,14 @@ fn real_tcp_and_quic_consumer_keeps_two_exchanges_on_the_original_encoded_accoun
             assert!(actual.pending.is_empty());
             assert!(actual.limit - actual.spent() < tx);
         }
-        assert!(
-            client
-                .request_to_peer_with_encoded_budget(
-                    protocol,
-                    &body,
-                    server.peer_id(),
-                    Box::new(Budget::new(Arc::clone(&state), deadline))
-                )
-                .is_err()
+        assert_encoded_exchange_net_err(
+            &client.request_to_peer_with_encoded_budget(
+                protocol,
+                &body,
+                server.peer_id(),
+                Box::new(Budget::new(Arc::clone(&state), deadline)),
+            ),
+            "client .request_to_peer_with_encoded_budget( protocol, &body, server....",
         );
         assert_eq!(called.load(Ordering::Acquire), 2);
         let actual = state.lock().unwrap();
@@ -278,15 +277,14 @@ fn real_response_exhaustion_stops_before_full_decode_and_keeps_confirmed_frame_b
         let available_rx = complete_rx / 2;
         let state = ledger(tx + available_rx);
         let deadline = Instant::now() + Duration::from_secs(5);
-        assert!(
-            client
-                .request_to_peer_with_encoded_budget(
-                    protocol,
-                    &[24],
-                    server.peer_id(),
-                    Box::new(Budget::new(Arc::clone(&state), deadline)),
-                )
-                .is_err()
+        assert_encoded_exchange_net_err(
+            &client.request_to_peer_with_encoded_budget(
+                protocol,
+                &[24],
+                server.peer_id(),
+                Box::new(Budget::new(Arc::clone(&state), deadline)),
+            ),
+            "client .request_to_peer_with_encoded_budget( protocol, &[24], server....",
         );
         {
             let actual = state.lock().unwrap();
@@ -296,15 +294,14 @@ fn real_response_exhaustion_stops_before_full_decode_and_keeps_confirmed_frame_b
             assert!(actual.pending.is_empty() && !actual.active);
             assert_eq!(actual.spent(), actual.limit);
         }
-        assert!(
-            client
-                .request_to_peer_with_encoded_budget(
-                    protocol,
-                    &[24],
-                    server.peer_id(),
-                    Box::new(Budget::new(Arc::clone(&state), deadline)),
-                )
-                .is_err()
+        assert_encoded_exchange_net_err(
+            &client.request_to_peer_with_encoded_budget(
+                protocol,
+                &[24],
+                server.peer_id(),
+                Box::new(Budget::new(Arc::clone(&state), deadline)),
+            ),
+            "client .request_to_peer_with_encoded_budget( protocol, &[24], server....",
         );
         assert_eq!(called.load(Ordering::Acquire), 1);
         let actual = state.lock().unwrap();
@@ -466,7 +463,7 @@ fn real_tcp_and_quic_pending_response_observes_cancellation_before_more_io() {
             // The real response wakes the pending socket. Its old reservation
             // must not authorize another stream poll after independent cancel.
             release.send(()).unwrap();
-            assert!(request.join().unwrap().is_err());
+            assert_encoded_exchange_net_err(&request.join().unwrap(), "request.join().unwrap()");
         });
         wait_until(|| state.lock().unwrap().finishes == 1);
         assert!(
@@ -479,15 +476,14 @@ fn real_tcp_and_quic_pending_response_observes_cancellation_before_more_io() {
             assert!(actual.unknown > 0 && actual.pending.is_empty() && !actual.active);
             (actual.tx, actual.rx, actual.unknown)
         };
-        assert!(
-            client
-                .request_to_peer_with_encoded_budget(
-                    protocol,
-                    &[255, 24],
-                    server.peer_id(),
-                    Box::new(Budget::new(Arc::clone(&state), deadline)),
-                )
-                .is_err()
+        assert_encoded_exchange_net_err(
+            &client.request_to_peer_with_encoded_budget(
+                protocol,
+                &[255, 24],
+                server.peer_id(),
+                Box::new(Budget::new(Arc::clone(&state), deadline)),
+            ),
+            "client .request_to_peer_with_encoded_budget( protocol, &[255, 24], se...",
         );
         assert!(matches!(seen.try_recv(), Err(mpsc::TryRecvError::Empty)));
         let actual = state.lock().unwrap();
@@ -535,7 +531,7 @@ fn real_deadline_stops_the_codec_and_late_response_cannot_refund_or_revive_it() 
             )
         });
         seen.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert!(request.join().unwrap().is_err());
+        assert_encoded_exchange_net_err(&request.join().unwrap(), "request.join().unwrap()");
     });
     wait_until(|| state.lock().unwrap().finishes == 1);
     let before = {
@@ -547,20 +543,35 @@ fn real_deadline_stops_the_codec_and_late_response_cannot_refund_or_revive_it() 
     };
     release.send(()).unwrap();
     done.recv_timeout(Duration::from_secs(2)).unwrap();
-    assert!(
-        client
-            .request_to_peer_with_encoded_budget(
-                protocol,
-                &[255; 8],
-                server.peer_id(),
-                Box::new(Budget::new(
-                    Arc::clone(&state),
-                    Instant::now() + Duration::from_secs(2)
-                ))
-            )
-            .is_err()
+    assert_encoded_exchange_net_err(
+        &client.request_to_peer_with_encoded_budget(
+            protocol,
+            &[255; 8],
+            server.peer_id(),
+            Box::new(Budget::new(
+                Arc::clone(&state),
+                Instant::now() + Duration::from_secs(2),
+            )),
+        ),
+        "client .request_to_peer_with_encoded_budget( protocol, &[255; 8], ser...",
     );
     assert_eq!(calls.load(Ordering::Acquire), 1);
     let actual = state.lock().unwrap();
     assert_eq!((actual.tx, actual.rx, actual.unknown), before);
+}
+
+fn assert_encoded_exchange_net_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
