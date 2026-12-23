@@ -264,7 +264,7 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
   const formal = !!refreshed.access.read.request.formal_anchor;
   if ((local.formalTask || local.formalGoal) && !formal) fail("participant_discovery_mismatch");
   // Rollback may close new admissions while retaining qualified original lookup.
-  if (formal && !refreshed.formalTaskCreate && !refreshed.formalGoalPublish && !((local.formalTask || local.formalGoal) && refreshed.ownerLookupPublication)) {
+  if (formal && !refreshed.formalSetup && !refreshed.formalTaskCreate && !refreshed.formalGoalPublish && !((local.formalTask || local.formalGoal) && refreshed.ownerLookupPublication)) {
    fail("game_protocol_unavailable", { stage: "owner_control" });
   }
   const controlRaw = refreshed.ownerControl.rawJson;
@@ -274,13 +274,16 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
    if (task) {
     if (local.formalTask && task.created_operation_id !== decoded(field(local.taskRaw, ["signed_payload", "payload", "request", "client_operation_id"]))) fail("owner_original_conflict");
     const current = await load();
-    const view = { ...base, formalTask: true, taskId: task.task_id };
+    const view = { ...base, formalTask: true, taskId: task.task_id,
+     formalInspection: Boolean(refreshed.formalIndustry && refreshed.ownerLookupPublication && task.active_goal_reference) };
+    const setup = refreshed.formalSetup && task.active_goal_reference && task.active_goal_revision !== "0"
+      && (task.executor_binding || (task.task_status === "suspended" && task.executor_epoch === "0" && !task.executor_id));
     if (current.formalGoal && current.publishRaw) {
      if (!settled("publishRaw", current) || !task.active_goal_reference) return { ...view, state: "pending", code: "owner_operation_pending" };
      const signed = decoded(field(current.publishRaw, ["signed_payload", "payload", "request"]));
      if (task.task_id !== signed.task_id || task.active_goal_reference.publish_operation_id !== signed.client_operation_id
        || task.active_goal_reference.goal_ref !== signed.goal_ref || task.active_goal_revision !== signed.goal_revision) fail("owner_original_conflict");
-     return { ...view, state: "formal_goal_published" };
+     return { ...view, state: setup ? "formal_executor_setup" : "formal_goal_published" };
     }
     if (current.formalGoal && current.goalPrepareScope !== scopeStamp("publishRaw", controlRaw)) fail("owner_original_scope_changed");
     if (refreshed.formalGoalPublish && !current.publishRaw && (!current.goalPrepareRaw || current.formalGoal)
@@ -289,6 +292,7 @@ export function createBrowserOwnerEntry({ config, codec, accountId, ownerSigner,
      return { ...view, formalGoal: true, state: "formal_goal_offer",
       ...(current.formalGoal ? { goal: decoded(field(current.goalPrepareRaw, ["request", "content", "goal_text"])) } : {}) };
     }
+    if (setup) return { ...view, state: "formal_executor_setup" };
     return { ...view, state: "formal_task_readonly" };
    }
    // A committed original can precede the next owner projection. Never replace it.

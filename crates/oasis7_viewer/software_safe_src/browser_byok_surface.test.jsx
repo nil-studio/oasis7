@@ -262,3 +262,39 @@ it("binds first-goal consent to the displayed formal task and keeps execution di
  expect(view.queryByLabelText("Task goal")).toBeNull();
  expect(createSession).not.toHaveBeenCalled();
 });
+
+it("keeps formal map registration explicit with model access off and never requests takeover", async () => {
+  const approved = { state: "formal_executor_setup", formalInspection: true, formalTask: true, agentId: "map-agent", taskId: "task" };
+  const entry = { inspect: vi.fn(async () => approved) };
+  const fence = { agent_id: approved.agentId, task_id: approved.taskId, active_goal_reference: { goal_ref: "goal" } };
+  let current = { phase: "unprepared", ready: false }, notify;
+  const session = {
+    subscribe(fn) { notify = fn; return () => {}; }, snapshot: () => current, dispose: vi.fn(),
+    prepare: vi.fn(async ({ inspectOnly }) => {
+      current = { phase: inspectOnly ? "inspected" : "formal_bound", ready: false, fence };
+      notify();
+    }),
+    firstSessionView: vi.fn(async () => ({ owner: { logical_tick: 1, view: {
+      canonical_agent_owner: { agent_id: approved.agentId }, ordinary_starter: { offers: {}, eligible: false },
+    } }, world: null })), start: vi.fn(), nativeGrant: vi.fn(),
+  };
+  const createSession = vi.fn(() => session);
+  const view = render(() => <BrowserByokSurface firstSession config={{ servicePublicKey: "key", byokEnabled: false }}
+    accountId="account" agentId={approved.agentId} ownerSigner={{ publicKey: "owner", sign: vi.fn() }}
+    locale="en" protocolLoader={async () => ({})} createOwnerEntry={() => entry} createSession={createSession} />);
+  const inspect = await view.findByRole("button", { name: "Inspect current task" });
+  expect(createSession).toHaveBeenCalledWith(expect.objectContaining({ agentId: approved.agentId, formalOnly: true }));
+  const bind = view.getByRole("button", { name: "Check task and register executor" });
+  expect(bind).toBeDisabled();
+  fireEvent.click(inspect);
+  const checkbox = await view.findByLabelText(/without replacing another executor/);
+  await waitFor(() => expect(checkbox).toBeEnabled());
+  expect(bind).toBeDisabled();
+  fireEvent.click(checkbox);
+  fireEvent.click(bind);
+  await waitFor(() => expect(session.prepare).toHaveBeenLastCalledWith({ takeover: false, confirmedFence: fence }));
+  expect(await view.findByText(/balances remain unverified/)).toBeVisible();
+  expect(view.queryByLabelText("Inference API key")).toBeNull();
+  expect(session.nativeGrant).not.toHaveBeenCalled();
+  expect(session.start).not.toHaveBeenCalled();
+});

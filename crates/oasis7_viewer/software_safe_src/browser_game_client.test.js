@@ -9,7 +9,7 @@ import { expiredBrowserPreviewContexts, openBrowserContexts } from "./browser_co
 const key = "a".repeat(64), executor = "b".repeat(64);
 const fence = { world_id: "world", genesis_digest: "genesis", branch_id: "main", agent_id: "agent", task_id: "task", task_status: "active", owner_public_key: key, owner_generation: "1", owner_binding: "player", task_revision: "1", executor_binding: { executor_public_key: executor, delegation_generation: "1" } };
 const signer = (publicKeyHex) => ({ publicKeyHex, sign: vi.fn(async () => new Uint8Array(64)) });
-function fixture(recoveryOverride, proofs) {
+function fixture(recoveryOverride, proofs, formalOnly = false) {
  const entries = [], order = [], signed = [], calls = []; let stateFence = structuredClone(fence), lookupStatus = "committed", rejectWrite = false, logicalTick = 1, outcomeLookupStatus, ownerExtras = {}, effectGate = async () => order.push("effect_gate");
  const recovery = {
   load: async () => ({ operations: entries }),
@@ -31,7 +31,18 @@ function fixture(recoveryOverride, proofs) {
   if (path === "/participant/owner-view") return { world_response: { payload: { view: { game_task_control: stateFence, canonical_agent_owner: { agent_id: "agent" }, ...ownerExtras }, logical_tick: logicalTick } } };
   const op = body.operation;
   let payload;
-  if (op.kind === "prepare_context") payload = prepared;
+  if (op.kind === "formal_goal_snapshot") payload = { read_commit: { position: logicalTick, execution_block_hash: "ab".repeat(32) } };
+  else if (["formal_context_prepare", "formal_context_lookup"].includes(op.kind)) {
+   payload = { ...prepared, prepare_proof: op.request.prepare, snapshot: { read_commit: { position: logicalTick, execution_block_hash: "ab".repeat(32) } } };
+  }
+  else if (formalOnly && op.kind.startsWith("formal_")) {
+   const lookup = op.kind === "formal_lookup";
+   const original = op.request.lookup?.original;
+   if (original?.kind === "game_executor_control" && lookupStatus === "committed") stateFence = {
+    ...stateFence, task_status: "active", executor_epoch: "1", executor_binding: { ...fence.executor_binding, executor_id: "browser:" + executor } };
+   payload = { formal_profile: { name: "controlled_single_authority", version: 1 },
+    outcome: { status: lookup ? lookupStatus : "received" } };
+  } else if (op.kind === "prepare_context") payload = prepared;
   else if (["recipe_quote", "factory_quote"].includes(op.kind)) payload = { current_public_context: { captured_base_binding: { base_tick: logicalTick } }, quote: { rejection: { type: "InsufficientMaterial" }, preview: null } };
   else if (op.kind === "read_view") payload = { logical_tick: logicalTick, view: { game_task_control: stateFence, runtime_binding: { base_tick: logicalTick } } };
   else if (op.kind === "read_context") payload = { prepared, current_public_context: { captured_base_binding: { base_tick: logicalTick }, actor_observation: {} } };
@@ -39,10 +50,142 @@ function fixture(recoveryOverride, proofs) {
   else payload = {};
   return { world_response: { payload } };
  });
- const client = createBrowserGameClient({ config: { endpoint: "/api/public/hosted-account/v2", world: { world_id: "world", genesis_digest: "genesis" }, servicePublicKey: key }, codec, ownerSigner: signer(key), executorSigner: signer(executor), participantProofs: async () => proofs ?? ({ owner: { request: "owner" }, admission: { request: "admission" } }), agentId: "agent", taskId: "task", recovery: recoveryOverride ?? recovery, gatewayCall, beforeEffect: () => effectGate() });
+ const client = createBrowserGameClient({ formalOnly, config: { endpoint: "/api/public/hosted-account/v2", world: { world_id: "world", genesis_digest: "genesis" }, servicePublicKey: key }, codec, ownerSigner: signer(key), executorSigner: signer(executor), participantProofs: async () => proofs ?? ({ owner: { request: "owner" }, admission: { request: "admission" } }), agentId: "agent", taskId: "task", recovery: recoveryOverride ?? recovery, gatewayCall, beforeEffect: () => effectGate() });
  return { client, codec, gatewayCall, recovery: recoveryOverride ?? recovery, entries, calls, order, signed, prepared, setOwner: (value) => { ownerExtras = value; }, setGate: (gate) => { effectGate = gate; }, setFence: (value) => { stateFence = value; }, setOutcomeLookup: (value) => { outcomeLookupStatus = value; }, setTick: (value) => { logicalTick = value; }, setLookup: (value) => { lookupStatus = value; }, rejectWrite: () => { rejectWrite = true; } };
 }
 describe("browser WorldService client", () => {
+ function formalSetup() {
+  const anchor = { position: 7, record_id: "ab".repeat(32), active_authority_id: "cd".repeat(32) };
+  const owner = { request: "owner" }, admission = { request: "admission" };
+  const access = { owner, admission, response_profile: "owner_control_v1",
+   read: { request: { scope_id: "agent:agent", world: { world_id: "world", genesis_digest: "genesis" }, formal_anchor: anchor }, subject_public_key: key } };
+  const proofs = { owner, admission, access, ownerLookupPublication: { anchor }, formalSetup: true, formalNative: true, formalIndustry: true };
+  const f = fixture(undefined, proofs, true);
+  const initial = { ...fence, executor_binding: null, executor_epoch: "0", task_status: "suspended",
+   active_goal_reference: { goal_ref: "first" }, active_goal_revision: "1" };
+  f.setFence(initial);
+  return { ...f, proofs, input: { operationId: "first", executorId: "browser:" + executor, generation: 1, nonce: 22, confirmedFence: initial } };
+ }
+ it("persists each owner original before formal dispatch and verifies both exact lookup envelopes", async () => {
+  const f = formalSetup();
+  const bound = await f.client.registerExecutor(f.input);
+  expect(bound.fence.executor_binding.executor_public_key).toBe(executor);
+  const operations = f.calls.map(c => c.body.operation).filter(Boolean);
+  expect(operations.map(x => x.kind)).toEqual(["formal_delegation", "formal_lookup", "formal_executor_bind", "formal_lookup"]);
+  for (const i of [0, 2]) {
+   const original = operations[i].request.signed_payload;
+   expect(operations[i + 1].request.lookup.original).toEqual(original);
+   expect(f.codec.verifyGatewayResponse).toHaveBeenCalledWith("/v1/world/formal-owner-lookup",
+    JSON.stringify(operations[i + 1].request), expect.any(String), key);
+  }
+  expect(f.order.indexOf("persist:delegation")).toBeLessThan(f.order.indexOf("network:formal_delegation"));
+  expect(f.order.indexOf("persist:executor_bind")).toBeLessThan(f.order.indexOf("network:formal_executor_bind"));
+  await f.client.ownerView();
+  expect(f.calls.at(-1).body.response_profile).toBe("owner_industry_v1");
+  await expect(f.client.snapshot()).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  f.proofs.formalSnapshot = true;
+  await expect(f.client.snapshot()).rejects.toMatchObject({ code: "game_proof_invalid" });
+  f.setTick(7);
+  expect((await f.client.snapshot()).read_commit.position).toBe(7);
+  const snapshot = f.calls.at(-1).body.operation.request;
+  expect(snapshot.snapshot.subject_public_key).toBe(executor);
+  expect(snapshot.read.subject_public_key).toBe(key);
+  expect(f.codec.verifyGatewayResponse).toHaveBeenCalledWith(WORLD_PATHS.snapshot, JSON.stringify(snapshot.snapshot), expect.any(String), key);
+  expect(f.calls.some(c => c.path === "/entry-executor/control")).toBe(false);
+ });
+ it("prepares only a signed formal context, with no prefix or ordinary dispatch", async () => {
+  const f = formalSetup(); f.setFence(fence); f.setTick(7);
+  await expect(f.client.prepareContext("ctx")).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  expect(f.entries).toHaveLength(0);
+  Object.assign(f.proofs, { formalSnapshot: true, formalContextPrepare: true, formalContextLookup: true });
+  const record = await f.client.prepareContext("ctx");
+  const request = f.calls.at(-1).body.operation.request;
+  expect(request.scope.snapshot.subject_public_key).toBe(executor);
+  expect(request.scope.read.subject_public_key).toBe(key);
+  expect(request.prepare).toEqual(JSON.parse(f.entries[0].original.signedRequest.rawJson));
+  expect(request.prepare.request.fence).toEqual(request.scope.snapshot.request.fence);
+  expect(f.order.indexOf("persist:prepare")).toBeLessThan(f.order.indexOf("network:formal_context_prepare"));
+  expect(f.codec.verifyGatewayResponse).toHaveBeenCalledWith(WORLD_PATHS.prepare, JSON.stringify(request.prepare), expect.any(String), key);
+  expect(f.codec.validate).toHaveBeenCalledWith("context_prepare", JSON.stringify(request.prepare), expect.any(String));
+  await expect(f.client.captureContext("ctx", record)).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  await expect(f.client.context("other")).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  expect(f.entries).toHaveLength(1);
+  expect(f.calls.filter(c => c.body.operation).map(c => c.body.operation.kind)).toEqual(["formal_context_prepare"]);
+ });
+ it("reconciles a lost response by lookup only after formal preparation is disabled", async () => {
+  const f = formalSetup(); f.setFence(fence); f.setTick(8);
+  Object.assign(f.proofs, { formalSnapshot: true, formalContextPrepare: true, formalContextLookup: true });
+  await expect(f.client.prepareContext("ctx")).rejects.toMatchObject({ code: "game_proof_invalid" });
+  expect(f.entries[0].state).toBe("unknown");
+  const original = JSON.parse(f.entries[0].original.signedRequest.rawJson);
+  Object.assign(f.proofs, { formalSetup: false, formalSnapshot: false, formalContextPrepare: false });
+  f.setTick(6); await f.client.recover();
+  expect(f.entries[0].state).toBe("committed");
+  expect(f.entries[0].receipt).toEqual({ identity: f.prepared.identity });
+  await f.client.prepareContext("ctx");
+  const operations = f.calls.filter(c => c.body.operation).map(c => c.body.operation);
+  expect(operations.map(x => x.kind)).toEqual(["formal_context_prepare", "formal_context_lookup", "formal_context_lookup"]);
+  for (const op of operations) expect(op.request.prepare).toEqual(original);
+  expect(f.signed.filter(s => s.domain === WORLD_PATHS.prepare)).toHaveLength(1);
+  expect(f.calls.some(c => c.path === "/entry-executor/control")).toBe(false);
+  f.proofs.formalContextLookup = false;
+  await expect(f.client.prepareContext("ctx")).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  expect((await f.client.readTask()).fence).toEqual(fence);
+ });
+ it("keeps an unresolved private original through reload and disabled lookup without blocking inspection", async () => {
+  const records = new Map();
+  const storage = { get: async key => structuredClone(records.get(key)), update: async (key, mutate) => {
+   const updated = mutate(structuredClone(records.get(key))); records.set(key, structuredClone(updated)); return structuredClone(updated);
+  } };
+  const journal = () => createBrowserGameRecovery({ storage, locks: { request: async (_k, _o, run) => run() },
+   scope: { worldId: "world", genesisDigest: "genesis", accountId: "owner", agentId: "agent", taskId: "task", fence } });
+  const proofs = { ...formalSetup().proofs, formalSnapshot: true, formalContextLookup: true, formalContextPrepare: true };
+  const first = fixture(journal(), proofs, true);
+  const send = first.gatewayCall.getMockImplementation();
+  first.gatewayCall.mockImplementation(async (...args) => {
+   const reply = await send(...args);
+   if (args[1].operation?.kind === "formal_context_prepare") throw new Error("connection lost");
+   return reply;
+  });
+  await expect(first.client.prepareContext("ctx")).rejects.toMatchObject({ code: "game_response_invalid" });
+  const pending = await journal().load();
+  expect(pending.operations[0].state).toBe("unknown");
+  Object.assign(proofs, { formalSetup: false, formalContextPrepare: false, formalContextLookup: false });
+  const reload = fixture(journal(), proofs, true);
+  await reload.client.recover();
+  expect(await journal().load()).toEqual(pending);
+  expect((await reload.client.readTask()).fence).toEqual(fence);
+  expect(reload.calls.every(call => call.path === "/participant/owner-view")).toBe(true);
+  proofs.formalContextLookup = true;
+  await reload.client.recover();
+  const recovered = (await journal().load()).operations[0];
+  expect(recovered.state).toBe("committed");
+  expect(recovered.original).toEqual(pending.operations[0].original);
+  expect(recovered.receipt).toEqual({ identity: reload.prepared.identity });
+  await reload.client.prepareContext("ctx");
+  expect(reload.calls.filter(call => call.body.operation).every(call => call.body.operation.kind === "formal_context_lookup")).toBe(true);
+ });
+ it("rejects a changed formal original before asking for private data", async () => {
+  const f = formalSetup(); f.setFence(fence);
+  Object.assign(f.proofs, { formalSnapshot: true, formalContextPrepare: true, formalContextLookup: true });
+  await f.client.prepareContext("ctx");
+  const { original } = f.entries[0], count = f.calls.length;
+  await expect(f.client.lookup({ ...original, context: null })).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  await expect(f.client.lookup({ ...original, operationId: "other:prepare" })).rejects.toMatchObject({ code: "original_correlation_invalid" });
+  expect(f.calls).toHaveLength(count);
+ });
+ it("uses only formal lookup during rollback and refuses missing anchors or nonterminal results", async () => {
+  const f = formalSetup();
+  f.setLookup("pending");
+  await expect(f.client.registerExecutor(f.input)).rejects.toMatchObject({ code: "unsupported_world_evidence" });
+  expect(f.entries).toHaveLength(1);
+  f.proofs.formalSetup = false; f.setLookup("committed");
+  await f.client.recover();
+  expect(f.calls.filter(c => c.body.operation).map(c => c.body.operation.kind)).toEqual(["formal_delegation", "formal_lookup", "formal_lookup"]);
+  await expect(f.client.registerExecutor(f.input)).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  delete f.proofs.access.read.request.formal_anchor;
+  await expect(f.client.readTask()).rejects.toMatchObject({ code: "participant_discovery_mismatch" });
+ });
  it("reads a formal task using the exact authenticated control proof without enabling the executor", async () => {
   const anchor = { position: 7, record_id: "ab".repeat(32), active_authority_id: "cd".repeat(32) };
   const owner = { request: "owner" }, admission = { request: "admission" };
@@ -237,6 +380,17 @@ describe("browser WorldService client", () => {
  const grantRead = () => ({ native_delegation_source_id: "owner-source", native_delegation_authorizations: [{
   grant: { ...grantOperation, source_id: "owner-source", agent_id: "agent", revision: 1,
    valid_from_tick: 1, valid_until_tick: 100, limit_units: 8, revoked: false }, spent_units: 0, remaining_units: 8 }] });
+ it("pins the authorized native grant and never sends a second grant on rollback", async () => {
+  const f = formalSetup();
+  const bound = await f.client.registerExecutor(f.input);
+  f.setOwner(grantRead());
+  const request = { confirmedFence: bound.fence, operation: grantOperation, permitId: "grant" };
+  expect((await f.client.nativeGrant(request)).grant.limit_units).toBe(8);
+  f.proofs.formalNative = false;
+  await expect(f.client.nativeGrant({ ...request, permitId: "other" })).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+  expect(f.calls.filter(c => c.body.operation?.kind === "formal_native_delegation")).toHaveLength(1);
+  expect(f.calls.some(c => c.body.operation?.kind === "submit")).toBe(false);
+ });
  it("persists and owner-signs native action authority, then requires committed receipt and matching authoritative grant", async () => {
   const f = fixture(); f.setOwner(grantRead()); await f.client.bindFence(fence);
   const result = await f.client.nativeGrant({ permitId: "one", confirmedFence: fence, operation: grantOperation });

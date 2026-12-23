@@ -248,6 +248,16 @@ fn formal_owner_control_requires_a_separately_pinned_exact_current_anchor() {
     request.read.request.formal_anchor = Some(expected.clone());
     assert!(response.validate(&request).is_err());
     response.validate_formal(&request, &expected).unwrap();
+    let mut extended = industry();
+    extended.version.commit = response.version.commit.clone();
+    let mut industry_read = request.clone();
+    industry_read.response_profile = Some(ParticipantOwnerViewProfileV1::OwnerIndustryV1);
+    extended.validate_formal(&industry_read, &expected).unwrap();
+    assert!(extended.validate_formal(&request, &expected).is_err());
+    assert!(response.validate_formal(&industry_read, &expected).is_err());
+    extended.view.native_delegation_authorizations = None;
+    refresh(&mut extended);
+    assert!(extended.validate_formal(&industry_read, &expected).is_err());
     for field in 0..12 {
         let mut q = request.clone();
         let mut r = response.clone();

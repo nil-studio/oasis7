@@ -32,7 +32,8 @@ describe("browser canonical owner entry", () => {
    }
    const result = await (await f.fetchImpl(url, options)).json();
    if (url.endsWith("/entry/discovery")) Object.assign(result.phase_capabilities,
-    { formal_owner_view: true, formal_participant_lookup: true, formal_owner_lookup: true, formal_task_create: !changes.closed, formal_goal_publish: changes.goals === true });
+    { formal_owner_view: true, formal_participant_lookup: true, formal_owner_lookup: true, formal_task_create: !changes.closed, formal_goal_publish: changes.goals === true,
+     formal_owner_industry: changes.setup, formal_delegation: changes.setup, formal_executor_bind: changes.bind, formal_native_delegation: changes.setup });
    if (url.endsWith("/participant/authorize")) Object.assign(result,
     { participant_formal_anchor: publication.anchor, owner_lookup_publication: publication });
    if (url.endsWith("/participant/owner-view")) {
@@ -80,6 +81,10 @@ describe("browser canonical owner entry", () => {
   expect((await open().inspect()).state).toBe("pending");
   changes.published = true;
   expect((await open().inspect()).state).toBe("formal_goal_published");
+  changes.setup = true;
+  expect((await open().inspect()).state).toBe("formal_goal_published");
+  changes.bind = true;
+  expect((await open().inspect()).state).toBe("formal_executor_setup");
   expect(sent.slice(2).length).toBeGreaterThan(0);
   for (const {body} of sent.slice(2)) {
    expect(body.operation.kind).toBe("formal_lookup");

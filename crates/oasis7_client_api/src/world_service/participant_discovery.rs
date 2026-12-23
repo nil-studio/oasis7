@@ -22,6 +22,8 @@ pub use formal_participant::{
 };
 #[path = "formal_participant_issuer.rs"]
 pub mod formal_issuer;
+#[path = "formal_owner_authority.rs"]
+pub mod formal_owner_authority;
 #[path = "participant_policy_original.rs"]
 mod policy_original;
 pub use policy_original::ParticipantPolicyOriginalV1;
@@ -116,8 +118,8 @@ impl ParticipantOwnerControlResponseV1 {
         let commit = &self.version.commit;
         let owner = &request.owner.request;
         let grant = &request.admission.request;
-        if request.response_profile != Some(ParticipantOwnerViewProfileV1::OwnerControlV1)
-            || read.formal_anchor.as_ref() != Some(expected)
+        // validate_control binds each supported profile to its exact projection.
+        if read.formal_anchor.as_ref() != Some(expected)
             || read.min_commit.is_some()
             || commit.position != expected.position
             || commit.execution_block_hash != expected.record_id

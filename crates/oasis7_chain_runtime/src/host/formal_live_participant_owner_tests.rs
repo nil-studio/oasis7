@@ -80,6 +80,39 @@ fn current_owner_observation_binds_the_complete_challenge_and_exact_publication(
             .is_none()
     );
     assert!(signed.payload.view.ordinary_starter.is_none());
+    let mut industry = request.clone();
+    industry.response_profile = Some(Profile::OwnerIndustryV1);
+    let extended = post(&service, &industry);
+    assert_eq!(extended.status, 200);
+    let extended: SignedServiceResponse<Control> = serde_json::from_slice(&extended.body).unwrap();
+    verify_service_response(
+        PATH,
+        &authority::request_digest(PATH, &industry).unwrap(),
+        &extended,
+        &fixtures::public(91),
+    )
+    .unwrap();
+    extended
+        .payload
+        .validate_formal(&industry, &expected)
+        .unwrap();
+    assert!(
+        extended
+            .payload
+            .validate_formal(&request, &expected)
+            .is_err()
+    );
+    assert!(verify(&industry).is_err());
+    let agent = &signed.payload.view.canonical_agent_owner.agent_id;
+    assert_eq!(
+        extended.payload.view.ordinary_starter,
+        Some(cut.world().ordinary_starter_status(Some(agent)))
+    );
+    assert_eq!(
+        extended.payload.view.native_delegation_authorizations,
+        Some(cut.world().agent_delegation_authorizations(agent).unwrap())
+    );
+    assert!(extended.payload.view.native_delegation_source_id.is_some());
     let mut other = request.clone();
     other.read.request.observation_nonce = Some(fixtures::h(109));
     other.read = sign_read_request(VIEW_JSON_PATH, other.read.request, &fixtures::h(72)).unwrap();
@@ -116,7 +149,7 @@ fn owner_observation_rejects_stale_issuer_scope_signer_and_anchor_without_disclo
             5 => read.observation_nonce = None,
             6 => read.deadline_unix_ms = Some(1),
             7 => secret = fixtures::h(74),
-            8 => q.response_profile = Some(Profile::OwnerIndustryV1),
+            8 => q.response_profile = Some(Profile::OwnerSetupV1),
             9 => q.response_profile = None,
             10 => {
                 q.admission = sign_read_request(
