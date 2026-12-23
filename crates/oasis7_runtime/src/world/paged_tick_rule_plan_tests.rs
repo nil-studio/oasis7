@@ -13,7 +13,7 @@ use crate::{
     },
 };
 pub(in crate::world) use fixture::{
-    MAX_OWNED, bootstrap_paged_owner, raw_worker, with_installed_worker,
+    MAX_OWNED, bootstrap_paged_owner, lock_rule_plan_heavy_test, raw_worker, with_installed_worker,
 };
 use fixture::{
     PowerLedgerDomain, RuleGuestKind, SubscriberMode, TwoGroupGovernedWorld,
