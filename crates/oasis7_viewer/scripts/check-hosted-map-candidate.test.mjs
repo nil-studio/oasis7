@@ -23,7 +23,7 @@ function capture() {
     } },
     discovery: { api_version: 2, ok: true, schema_revision: 1, identity, world, world_service_public_key: servicePublicKey,
       phase_capabilities: { formal_participant_lookup: true, formal_owner_view: true, formal_owner_lookup: true,
-        formal_task_create: true, complete_cold_entry: true, participant_registration: true, participant_recovery: true, owner_control: true, executor_control: true },
+        formal_task_create: true, formal_goal_publish: true, complete_cold_entry: true, participant_registration: true, participant_recovery: true, owner_control: true, executor_control: true },
       participant_policy: { ...world, authority_source: "governed", available: true, policy: { ...world, registry_complete: true, enabled: true,
         identity_namespace: identity, generation: 2, issuer_public_key: participantIssuerPublicKey } } },
   }));
@@ -105,6 +105,7 @@ test("both deployments must recover the original even when new tasks are disable
   const both = pair();
   const rollback = both.rollback.discovery.phase_capabilities;
   rollback.formal_task_create = false;
+  rollback.formal_goal_publish = false;
   rollback.complete_cold_entry = false;
   assert.deepEqual(checkPair(both).failures, []);
   delete rollback.formal_owner_lookup;
@@ -112,7 +113,7 @@ test("both deployments must recover the original even when new tasks are disable
   assert.deepEqual(checkPair(both).failures, ["candidate.formal_owner_lookup", "rollback.formal_owner_lookup"]);
 });
 
-for (const name of ["formal_task_create", "complete_cold_entry"]) {
+for (const name of ["formal_task_create", "formal_goal_publish", "complete_cold_entry"]) {
   test("candidate requires explicit " + name + " even when all reads and controls are available", () => {
     const both = pair();
     const phases = both.candidate.discovery.phase_capabilities;
@@ -190,4 +191,37 @@ test("pair CLI rejects incomplete or private captures without including their va
     assert.equal(JSON.parse(result.stdout).metadata_match, false);
     assert.doesNotMatch(result.stdout + result.stderr, /never-echo/);
   }
+});
+
+test("candidate needs publication separately from task admission and receipt recovery", () => {
+  const both = pair();
+  for (const stage of [both.candidate, both.rollback]) Object.assign(stage.discovery.phase_capabilities, {
+    formal_goal_publish: false, complete_cold_entry: false, owner_control: false, executor_control: false,
+  });
+  assert.deepEqual(checkPair(both).failures, [
+    "candidate.existing_player_controls", "candidate.formal_goal_publish",
+    "candidate.complete_cold_entry", "rollback.existing_player_controls",
+  ]);
+});
+
+test("public captures reject private proposal fields without echoing names or values", () => {
+  const script = fileURLToPath(new URL("./check-hosted-map-candidate.mjs", import.meta.url));
+  for (const key of ["goal_text", "goal_digest", "reference_salt", "goalPrepareRaw", "goalReceiptRaw"]) {
+    const both = pair();
+    both.rollback.discovery.extra = [{ [key]: "secret-original" }];
+    const result = spawnSync(process.execPath, [script, "pair"], { input: JSON.stringify(both), encoding: "utf8" });
+    assert.equal(result.status, 1);
+    assert.deepEqual(JSON.parse(result.stdout).failures, ["rollback.public_input_only"]);
+    assert.doesNotMatch(result.stdout + result.stderr, /secret-original/);
+    assert.ok(!result.stdout.includes(key));
+  }
+});
+
+test("pair rejects top-level originals even when both deployment records pass", () => {
+  const script = fileURLToPath(new URL("./check-hosted-map-candidate.mjs", import.meta.url));
+  const input = JSON.stringify({ ...pair(), goalPrepareRaw: "private-original" });
+  const result = spawnSync(process.execPath, [script, "pair"], { input, encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.deepEqual(JSON.parse(result.stdout).failures, ["capture"]);
+  assert.doesNotMatch(result.stdout + result.stderr, /private-original|goalPrepareRaw/);
 });
