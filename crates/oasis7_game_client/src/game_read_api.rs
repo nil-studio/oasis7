@@ -5,7 +5,7 @@ use crate::{
 
 pub type GameReadClient = RemoteWorldServiceReader<WorldReadProjectionV1>;
 
-pub(crate) fn validate_game_reader(client: &GameReadClient) -> Result<(), String> {
+pub fn validate_game_reader(client: &GameReadClient) -> Result<(), String> {
     let endpoint =
         url::Url::parse(&client.config().endpoint).map_err(|_| "invalid World Service endpoint")?;
     if endpoint.scheme() != "https"

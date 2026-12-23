@@ -2,7 +2,6 @@ import { createSignal } from "solid-js";
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import { createBrowserParticipantGateway } from "./browser_participant_entry.js";
-vi.mock("./model_connection_panel.jsx", () => ({ ModelConnectionPanel: () => <p>Legacy</p> }));
 import { BrowserByokSurface } from "./browser_byok_surface.jsx";
 afterEach(cleanup);
 const config = { endpoint: "/api/public/hosted-account/v2", servicePublicKey: "test" };

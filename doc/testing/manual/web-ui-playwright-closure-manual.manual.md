@@ -41,7 +41,7 @@ Playwright 实跑系列长期目标是形成一套可重复执行的玩家操作
 
 覆盖链路：
 - 本地真实 provider bridge。
-- `oasis7_game_launcher` / `oasis7_local_server --profile=viewer` / websocket bridge。
+- `oasis7_game_launcher` / `oasis7_service_gateway` / WebSocket 会话。
 - 真实 Viewer 页面。
 - UI 输入流程：进入沉浸模式、打开命令抽屉、填写 `#agent-chat-message`、点击 `button[data-chat-send="1"]`。
 - runtime `agent_chat` ack。

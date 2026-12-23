@@ -13,7 +13,7 @@
 - 明确当前仓库不再提供退役的第二 Viewer 工具链。
 
 ## 适用范围
-- live server：`crates/oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_local_server`
+- live server：`cargo build -p oasis7_legacy_viewer_host --bin oasis7_service_gateway`
 - Web 静态入口：源码与 `npm --prefix crates/oasis7_viewer run build:viewer` 构建产物均只保留 canonical `viewer.html`、`viewer.js` 与 `viewer_first_agent_claim_evidence.html`（历史 `software_safe.*` 兼容路由与双轨构建开关已退役）。
 - Web 启动脚本：`scripts/run-viewer-web.sh`
 - Web 回归脚本：
@@ -29,8 +29,11 @@
 ## 底层 Viewer Debug 快速开始
 
 ### 1）启动 live server
+
+离线诊断用通用构建，必须指定 `--allow-debug-scenario`，所有监听地址均使用回环 IP。在未载入 World Service 配置、签名凭据的环境运行，不能启用 `--game-api-read`。
+
 ```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_local_server -- --profile=viewer llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
+env -u RUSTC_WRAPPER cargo run -p oasis7_legacy_viewer_host --bin oasis7_service_gateway -- diagnose llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
 ```
 
 Major World Event audience policy is a separate explicit runtime option. The default is
@@ -44,8 +47,8 @@ For the isolated synthetic loopback DevLocal W3 recipe, pass
 synthetic lane only; the launcher default remains `unknown`, and hosted/public runs must not
 inherit this value without their own authority decision.
 
-- `oasis7_local_server --profile=viewer` 当前默认走 runtime/world 链路。
-- `oasis7_local_server --profile=viewer` 负责 Viewer live server 与可选 Web bridge，不内嵌 node、consensus、reward runtime、topology 或 execution-world persistence，也不提供 `--tick-ms` 作为外部推进时钟。在线读写经认证 World Service，不能用 Viewer 事件推送次数推断共识进度。
+- 在线访问先加载获授权的 World Service 配置，再运行 `env -u RUSTC_WRAPPER cargo run -p oasis7_legacy_viewer_host --bin oasis7_service_gateway -- connect`。该命令拒绝场景名、生成世界目录和 `--allow-debug-scenario`。托管专用构建只支持在线访问。
+- `oasis7_service_gateway` 通过同一会话处理逻辑直接提供原生 TCP 和可选 WebSocket 服务（`--no-web-bind` 可关闭 Web 监听），不内嵌 node、consensus、reward runtime、topology 或 execution-world persistence，也不提供 `--tick-ms` 作为外部推进时钟。在线读写经认证 World Service，不能用 Viewer 事件推送次数推断共识进度。
 - 正式 gameplay 要求已配置且可连通的 LLM provider。
 - 若显式改用 `--no-llm`，则该链路只可用于 observer/debug，不计入正式 gameplay 证据。
 
@@ -360,7 +363,7 @@ turn those tests into issuer-backed production access or a release claim.
 - `hosted_public_join` 下的 Prompt apply 需要有效 `player_session` 与后端重新授权；当前入口使用 `Backend Approval Code` 满足 preview-grade `strong_auth`。缺失、过期或拒绝时应重新注册/认证或按页面提示恢复。
 - 产品层的对话、草稿、默认/override 与反馈承诺见 [`Agent 对话与 Prompt 控制`](../../product/agents-world-simulation/agent-conversation-and-prompt-control.prd.md)；自动化 grammar 与状态字段见 [`viewer-web-semantic-test-api.prd.md`](viewer-web-semantic-test-api.prd.md)。
 
-浏览器 BYOK 另沿[网页自带模型系统设计](../llm/self-supplied-model-connection.design.md)和[整体模型交互](viewer-page-module-design-2026-06-18.design.md#uiux-byok-control-flow)。当前源码将账号原绑定、任务、执行身份、模型检查与明确开始分开；浏览器表面为 DeepSeek 官方 `deepseek-flash`，OpenRouter 明确未支持。模型 Key 按账号保存到本站 localStorage，保存/检查不自动开始；Stop 保留 Key，Forget 删除对应本站 Key，均不取消已受理世界作业。该静态源码说明不代签部署、真实供应商或游戏验收；旧托管运行手册不能证明浏览器路径已通过。
+浏览器 BYOK 另沿[网页自带模型系统设计](../llm/self-supplied-model-connection.design.md)和[整体模型交互](viewer-page-module-design-2026-06-18.design.md#uiux-byok-control-flow)。当前源码将账号原绑定、任务、执行身份、模型检查与明确开始分开；浏览器表面为 DeepSeek 官方 `deepseek-flash`，OpenRouter 明确未支持。模型 Key 按账号保存到本站 localStorage，保存/检查不自动开始；Stop 保留 Key，Forget 删除对应本站 Key，均不取消已受理世界作业。该静态源码说明不代签部署、真实供应商或游戏验收；执行和重发前须取得旧执行器的明确停用证明。若服务状态未知或仍为 `management_only`，页面阻断执行，保留原件核对。页面不提供旧连接列表、停止或忘记入口，部署方按[逐实例核验](../llm/byok-model-consumption.runbook.md#旧执行器退役的部署核验)独立确认已排空并停用。
 
 <a id="prompt-source-clear-stale-validation"></a>
 ### Prompt 来源、清除和 stale 的独立验收
@@ -425,16 +428,16 @@ Trace refs: O7-REQ-14ddd9ba-2d94-48e8-b2e4-0dbae26ddc36；O7-REQ-a82f1ee8-9d70-4
 
 ### 进程与 Launcher 边界
 
-- `oasis7_local_server --profile=viewer` 不启动或拥有 chain node、consensus gate、reward runtime、topology 或 execution-world directory。
+- `oasis7_service_gateway` 不启动或拥有 chain node、consensus gate、reward runtime、topology 或 execution-world directory。
 - 在线 Viewer 需要认证 World Service 的端点、世界身份和读配置。节点目录、状态和提交地址不再是 Viewer 的输入。
-- Game Launcher 对已预置世界管理独立本地服务；连接外部服务时只启动 Viewer。离线诊断须显式指定 `--allow-debug-scenario`，不作为线上验收证据。
+- Linux 预置世界由 Game Launcher 管理 `oasis7_local_server --profile=local`，直接打开单源 Stage S1 HTTPS 地址。独立节点使用 `--profile=node`。外部接入或离线诊断需要独立网关，Linux 打包时运行 `./scripts/build-game-launcher-bundle.sh --with-service-gateway`，也可通过 `OASIS7_SERVICE_GATEWAY_BIN` 指定网关可执行文件的绝对路径。离线诊断不能作为线上验收证据。
 - 退役的 embedded-node flags 必须失败并引导到 `oasis7_chain_runtime` / `oasis7_game_launcher`；编排、stale-world 与恢复合同见 `../launcher/game-client-launcher-runtime-session-continuity.prd.md`。
 - `--no-llm` 仍只可作为 observer/debug，不是 formal gameplay evidence。
 
 ### 底层 Viewer Debug 人工闭环
 终端 A：
 ```bash
-env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --features legacy-viewer-host --bin oasis7_local_server -- --profile=viewer llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
+env -u RUSTC_WRAPPER cargo run -p oasis7_legacy_viewer_host --bin oasis7_service_gateway -- diagnose llm_bootstrap --allow-debug-scenario --llm --bind 127.0.0.1:5023 --web-bind 127.0.0.1:5011
 ```
 
 终端 B：
@@ -545,7 +548,7 @@ agent-browser --session "$AB_SESSION" screenshot "$VIEWER_EVIDENCE_DIR/viewer-we
 
 ## 常见问题排查
 - 页面空白：确认 `run-viewer-web.sh` 已完成构建并监听目标端口。
-- 连接失败：确认 `oasis7_local_server --profile=viewer` 已启动，且 `ws=` 参数与 `--web-bind` 一致。
+- 连接失败：确认 `oasis7_service_gateway` 已启动，且 `ws=` 参数与 `--web-bind` 一致。
 - 无法进入正式玩法：检查 LLM provider 配置；若显式 `--no-llm`，只允许 observer/debug。
 - `agent-browser` 失败：先运行 `agent-browser --version`、`agent-browser doctor --offline --quick --json` 与 `agent-browser --session <owned-session> session info --json`；若是 daemon/IPC 读取失败，只重建本轮 session，不重放非幂等动作，也不影响其他任务 session。
 - 有状态但不推进：优先跑 `viewer-software-safe-step-regression.sh`，确认是正常推进还是显式 blocker。

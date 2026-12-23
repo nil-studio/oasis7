@@ -129,7 +129,7 @@ env -u RUSTC_WRAPPER cargo run -p oasis7_ops_tools --bin oasis7_generate_world_a
 
 生成器使用默认 WorldConfig 和内置 spec，不接受 demo 的外部文件参数。保存实际命令/退出码、生成程序版本、spec 与有效配置、manifest、输出 snapshot/journal 和 provenance；具体文件集合沿 `save_to_dir` 的原格式，不手工删减日志。
 
-原 [Viewer CLI](../../../crates/oasis7_chain_runtime/src/bin/oasis7_local_server/application.rs)的 `--generated-world-dir` 读取上述父目录，检查 `generated-scenario-world/snapshot.json`、`journal.json` 与 provenance 存在，并拒绝同时给 named scenario。实际启用前先核该任务采用的是本地消费者还是 world-service，按 §8 对账；本段不授权启动正式世界。若制作的是 governed 组合，直接复用 [UWS-V-ARTIFACT](../../../testing-manual.md#uws-v-artifact) 的现有 build/validate 方法与其真实前置，不用 sidecar 替代 audited world。
+[离线诊断入口 `oasis7_service_gateway diagnose --allow-debug-scenario`](../../../crates/oasis7_legacy_viewer_host/src/service_gateway/application.rs)的 `--generated-world-dir` 读取上述父目录，检查 `generated-scenario-world/snapshot.json`、`journal.json` 与 provenance 存在，并拒绝同时给 named scenario。实际启用前先核该任务采用的是本地消费者还是 world-service，按 §8 对账；本段不授权启动正式世界。若制作的是 governed 组合，直接复用 [UWS-V-ARTIFACT](../../../testing-manual.md#uws-v-artifact) 的现有 build/validate 方法与其真实前置，不用 sidecar 替代 audited world。
 
 <a id="asc-consumer"></a>
 ## 8. ASC-CONSUMER：目标消费者的内容对账

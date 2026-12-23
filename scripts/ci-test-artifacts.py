@@ -2142,7 +2142,18 @@ def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=N
         and (variant or '').startswith('required-fast-')
         and _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package') in _variant_packages(args or []))
     image_builder = env.get('ORDINARY_BUILD_IMAGE') and (standard_candidate or standard_trusted)
-    if scope != 'ordinary' or not (image_builder or inline_runtime):
+    # A dispatched Full for a non-main source builds the ordinary inventory
+    # directly on the standard runner. It has no image flags, but compiles
+    # the same large libtests as a PR. Only share compiler scheduling here.
+    full_host_candidate = (
+        job == 'oasis7-test-build-candidate'
+        and (variant == 'required' or (variant or '').startswith('required-full-fast-'))
+        and env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch'
+        and env.get('GITHUB_REF') == 'refs/heads/main'
+        and env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') == 'true'
+        and not env.get('ORDINARY_BUILD_IMAGE')
+    )
+    if scope != 'ordinary' or not (image_builder or inline_runtime or full_host_candidate):
         return False
     if any(arg == '--jobs' or arg.startswith(('-j', '--jobs=')) for arg in args):
         return False
@@ -2925,6 +2936,30 @@ def trusted_non_runtime_prewarm_args(args):
         kept.append(token)
         idx += 1
     return kept if remaining else None
+_MIN_PARALLEL_RUNTIME_LIBTEST_MEMORY_BYTES = 24 * (1 << 30)
+
+
+def _candidate_runtime_parallel_memory_available(cgroup=Path('/sys/fs/cgroup')):
+    """Require >= 24 GiB visible host/cgroup RAM before running 2 LLVM codegen threads on oasis7_runtime libtest."""
+    try:
+        page_size = os.sysconf('SC_PAGE_SIZE')
+        phys_pages = os.sysconf('SC_PHYS_PAGES')
+        if not isinstance(page_size, int) or not isinstance(phys_pages, int) or page_size <= 0 or phys_pages <= 0:
+            return False
+        effective = page_size * phys_pages
+    except (AttributeError, OSError, ValueError):
+        return False
+    try:
+        raw_max = (cgroup / 'memory.max').read_text(encoding='ascii').strip()
+        if raw_max != 'max':
+            cgroup_max = int(raw_max)
+            if cgroup_max > 0:
+                effective = min(effective, cgroup_max)
+    except (OSError, ValueError):
+        pass
+    return effective >= _MIN_PARALLEL_RUNTIME_LIBTEST_MEMORY_BYTES
+
+
 def ordinary_runtime_compiler_environment(env, resources, *, args=None):
     """Bound one Cargo graph without changing its features or artifact selection."""
     serial = {**env, 'CARGO_BUILD_JOBS': '1'}
@@ -2935,7 +2970,7 @@ def ordinary_runtime_compiler_environment(env, resources, *, args=None):
     if env.get('GITHUB_JOB') == 'oasis7-test-build-candidate':
         rt_pkg = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
         pkgs = _variant_packages(args) if args is not None else []
-        if isinstance(rt_pkg, str) and pkgs == [rt_pkg]:
+        if isinstance(rt_pkg, str) and pkgs == [rt_pkg] and _candidate_runtime_parallel_memory_available():
             raw_jobs = env.get('CARGO_BUILD_JOBS')
             if raw_jobs is not None:
                 if not raw_jobs.isdecimal() or int(raw_jobs) <= 1:

@@ -112,7 +112,7 @@ fi
 
 BUNDLE_SERVER_MODE="$(bundle_playtest_server_mode)"
 BUNDLE_SERVER_ARGS=()
-if [[ "$BUNDLE_SERVER_MODE" == combined ]]; then BUNDLE_SERVER_ARGS+=(--with-viewer-host); fi
+if [[ "$BUNDLE_SERVER_MODE" == combined ]]; then BUNDLE_SERVER_ARGS+=(--with-service-gateway); fi
 BUNDLE_REBUILD_REASON=""
 if [[ "$REBUILD" == "1" ]]; then
   BUNDLE_REBUILD_REASON="forced by --rebuild"

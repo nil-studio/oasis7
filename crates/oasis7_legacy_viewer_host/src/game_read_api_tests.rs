@@ -288,20 +288,19 @@ fn plain_http_discovery_and_websocket_headers_share_the_port_without_consumption
 
 #[test]
 fn bootstrap_rejects_public_bind_and_plaintext_remote_backend() {
-    use crate::viewer_web_bridge::{ViewerWebBridge, ViewerWebBridgeConfig};
-    let bridge = |bind| ViewerWebBridge::new(ViewerWebBridgeConfig::new(bind, "127.0.0.1:5023"));
+    use crate::web_session::WebListener;
     assert!(
-        bridge("0.0.0.0:5011")
+        WebListener::new("0.0.0.0:5011")
             .with_game_read_api(client("http://127.0.0.1:1".into()))
             .is_err()
     );
     assert!(
-        bridge("127.0.0.1:5011")
+        WebListener::new("127.0.0.1:5011")
             .with_game_read_api(client("http://example.com".into()))
             .is_err()
     );
     assert!(
-        bridge("127.0.0.1:5011")
+        WebListener::new("127.0.0.1:5011")
             .with_game_read_api(client("http://127.0.0.1:1".into()))
             .is_ok()
     );
@@ -537,4 +536,26 @@ fn independent_reader_retains_owner_fence_for_denied_task_control() {
         .unwrap();
     assert_eq!(handle(&req, Some(&client)).status(), 403);
     worker.join().unwrap();
+}
+
+#[test]
+fn non_owner_observation_scrubs_service_record_callsigns() {
+    let mut payload = json!({
+        "id": "a",
+        "module_states": {
+            "agent.service_record.v1": {"callsigns_by_generation": {"a#1": {"custom_callsign": "Secret"}}},
+            "other.module": {"ok": true}
+        },
+        "custom_callsign": "Secret",
+        "badges": [{"kind": "first_ingot_founder"}]
+    });
+    scrub_non_owner_service_record_fields(&mut payload);
+    assert!(
+        payload
+            .pointer("/module_states/agent.service_record.v1")
+            .is_none()
+    );
+    assert!(payload.get("custom_callsign").is_none());
+    assert_eq!(payload["module_states"]["other.module"]["ok"], true);
+    assert_eq!(payload["badges"][0]["kind"], "first_ingot_founder");
 }
