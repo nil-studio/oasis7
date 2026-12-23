@@ -28,7 +28,6 @@ mod advancing;
 #[path = "paged_tick_rule_plan_bench_tests.rs"]
 mod bench_checks;
 
-
 #[path = "paged_tick_rule_plan_bench_callbacks.rs"]
 mod callbacks;
 use super::{
@@ -747,40 +746,82 @@ pub fn run_full_tick_rule_plan_benchmark_to_json(
 
     factory_wear_bench::measure_matrix(sealed_worker, cfg, &mut artifact_digests, &mut scenarios);
 
-    // Preserve the historical pointer-based suite and schema. Only the
-    // explicit crossover runs the same advancing cases a second time.
+    // Keep the pointer arm in the original report. Reverse the whole order
+    // between paired runs so each callback sees both positions.
     let order = std::env::var_os("OASIS7_BENCH_CHARGE_DISPATCH");
-    let concrete = |digests: &BTreeMap<String, String>| {
-        let mut digests = digests.clone();
-        let mut rows = Vec::new();
-        let worker = advancing::AdvancingWorker {
-            sealed_worker,
-            cancel: bench_no_stop,
+    let signals = std::env::var_os("OASIS7_BENCH_CHARGE_SIGNAL").is_some();
+    let extras = |digests: &BTreeMap<String, String>, first: bool| -> Result<(), String> {
+        let report = |arm: &str, rows: Vec<BenchScenarioJson>, digests| {
+            write_bench_report_json(
+                &format!("oasis7.rule_plan.advancing_{arm}.v1"),
+                rustc_version,
+                worker_sha256,
+                digests,
+                &rows,
+                &out_path.with_extension(format!("{arm}.json")),
+            )
         };
-        advancing::measure_suite(worker, cfg, &mut digests, &mut rows);
-        write_bench_report_json(
-            "oasis7.rule_plan.advancing_concrete.v1",
-            rustc_version,
-            worker_sha256,
-            digests,
-            &rows,
-            &out_path.with_extension("concrete.json"),
-        )
+        let concrete = || {
+            let worker = advancing::AdvancingWorker {
+                sealed_worker,
+                cancel: bench_no_stop,
+                shared_stop: None,
+            };
+            let (rows, hashes) = advancing::measure_extra(worker, cfg, digests);
+            report("concrete", rows, hashes)
+        };
+        // Stage S1 local control does not capture the worker's stop flag.
+        let local = || {
+            let worker = advancing::AdvancingWorker {
+                sealed_worker,
+                cancel: || false,
+                shared_stop: None,
+            };
+            let (rows, hashes) = advancing::measure_extra(worker, cfg, digests);
+            report("local", rows, hashes)
+        };
+        // Stress a captured atomic load without cancelling timed work.
+        let shared = || {
+            let stop = AtomicBool::new(false);
+            let flag = std::hint::black_box(&stop);
+            let worker = advancing::AdvancingWorker {
+                sealed_worker,
+                cancel: move || flag.load(Ordering::Acquire),
+                shared_stop: Some(flag),
+            };
+            let (rows, hashes) = advancing::measure_extra(worker, cfg, digests);
+            report("shared", rows, hashes)
+        };
+        if first {
+            concrete()?;
+            if signals {
+                shared()?;
+                local()?;
+            }
+        } else {
+            if signals {
+                local()?;
+                shared()?;
+            }
+            concrete()?;
+        }
+        Ok(())
     };
     if let Some(position) = &order {
         assert!(position == "first" || position == "last");
         eprintln!("charge-dispatch={}", position.to_string_lossy());
         if position == "first" {
-            concrete(&artifact_digests)?;
+            extras(&artifact_digests, true)?;
         }
     }
     let worker = advancing::AdvancingWorker {
         sealed_worker,
         cancel: bench_no_stop as fn() -> bool,
+        shared_stop: None,
     };
     advancing::measure_suite(worker, cfg, &mut artifact_digests, &mut scenarios);
     if order.is_some_and(|position| position == "last") {
-        concrete(&artifact_digests)?;
+        extras(&artifact_digests, false)?;
     }
 
     write_bench_report_json(

@@ -533,3 +533,65 @@ fn protected_charge_matches_view_for_exhaustion_and_recovery_pressure() {
         assert_eq!(run(false), run(true), "mode {mode}");
     }
 }
+
+#[test]
+fn protected_charge_matches_view_when_peer_crosses_limit_during_poll() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    for at in 1..=4 {
+        for cancel in [false, true] {
+            let run = |direct: bool| {
+                let pool = MemoryBudget::new(65536, 4096).unwrap();
+                let mut q = io();
+                let flag = AtomicBool::new(false);
+                let polls = Cell::new(0);
+                let mut held = None;
+                let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || {
+                    polls.set(polls.get() + 1);
+                    if polls.get() == at {
+                        // Join before reading the signal to make the interleaving exact.
+                        held = Some(std::thread::scope(|scope| {
+                            scope
+                                .spawn(|| {
+                                    let guard = pool
+                                        .reserve(
+                                            65536 - 4096 + 1 - pool.used(),
+                                            MemoryClass::Recovery,
+                                        )
+                                        .unwrap();
+                                    flag.store(cancel, Ordering::Release);
+                                    guard
+                                })
+                                .join()
+                                .unwrap()
+                        }));
+                    }
+                    flag.load(Ordering::Acquire)
+                })
+                .unwrap();
+                let mut bound = floor(&ctx, 0);
+                bound.visits -= 1;
+                bound.work_bytes -= 2;
+                let result = if direct {
+                    ctx.charge_protected_work(&bound, 1, 2)
+                } else {
+                    ctx.with_protected_work(bound, |r| r.charge_work(1, 2))
+                };
+                // Recovery pressure can refuse entry, never revoke an admitted debit.
+                let rejected = at == 1 || cancel;
+                assert_eq!(result.is_err(), rejected);
+                assert_eq!(ctx.is_poisoned(), rejected);
+                assert_eq!(polls.get(), if rejected { at } else { 4 });
+                assert_eq!(pool.used(), 65536 - 4096 + 1);
+                let spent = u64::from(at > 2 || !rejected);
+                let left = ctx.work.as_ref().unwrap();
+                assert_eq!(left.visits_remaining, work().visits_remaining - spent);
+                assert_eq!(left.bytes_remaining, work().bytes_remaining - 2 * spent);
+                drop(ctx);
+                drop(held);
+                assert_eq!(pool.used(), 0);
+                format!("{result:?}")
+            };
+            assert_eq!(run(false), run(true), "poll {at}, cancel {cancel}");
+        }
+    }
+}
