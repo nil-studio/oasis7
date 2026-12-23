@@ -58,7 +58,7 @@ impl CachedDht {
         }
         let mut providers = self.store.get_providers(world_id, content_hash)?;
         providers.retain(|record| {
-            now_ms.saturating_sub(record.last_seen_ms) <= self.config.provider_ttl_ms
+            is_within_ttl(record.last_seen_ms, now_ms, self.config.provider_ttl_ms)
         });
         Ok(self.trim_providers(providers))
     }
@@ -86,7 +86,7 @@ impl CachedDht {
         }
         let record = self.store.get_head(world_id)?;
         if let Some(record) = record
-            && now_ms.saturating_sub(record.updated_at_ms) <= self.config.head_ttl_ms
+            && is_within_ttl(record.updated_at_ms, now_ms, self.config.head_ttl_ms)
         {
             return Ok(Some(record.head));
         }
@@ -182,6 +182,14 @@ impl ProtoDistributedDht<WorldError> for CachedDht {
     ) -> Result<Option<SignedPeerRecord>, WorldError> {
         self.inner.get_peer_record(world_id, peer_id)
     }
+}
+
+fn is_within_ttl(record_ts_ms: i64, now_ms: i64, ttl_ms: i64) -> bool {
+    ttl_ms > 0
+        && record_ts_ms <= now_ms
+        && now_ms
+            .checked_sub(record_ts_ms)
+            .is_some_and(|age| age <= ttl_ms)
 }
 
 fn now_ms() -> i64 {
@@ -432,5 +440,81 @@ mod tests {
         let cached = store.get_head("w1").expect("cached head");
         assert!(cached.is_some());
         assert_eq!(cached.expect("head").head, fresh_head);
+    }
+
+    #[test]
+    fn cached_dht_refreshes_future_dated_provider_and_head() {
+        let inner = Arc::new(InMemoryDht::new());
+        inner
+            .publish_provider("w1", "hash", "fresh-peer")
+            .expect("publish provider");
+        let fresh_head = WorldHeadAnnounce {
+            world_id: "w1".to_string(),
+            height: 7,
+            block_hash: "b7".to_string(),
+            state_root: "s7".to_string(),
+            timestamp_ms: 7,
+            signature: "sig".to_string(),
+        };
+        inner.put_world_head("w1", &fresh_head).expect("put head");
+
+        let future_ts = now_ms().saturating_add(10 * 60 * 1000);
+        let store = Arc::new(TestIndexStore::default());
+        store.insert_provider(
+            "w1",
+            "hash",
+            ProviderRecord {
+                provider_id: "future-skewed-peer".to_string(),
+                last_seen_ms: future_ts,
+                storage_total_bytes: None,
+                storage_available_bytes: None,
+                uptime_ratio_per_mille: None,
+                challenge_pass_ratio_per_mille: None,
+                load_ratio_per_mille: None,
+                p50_read_latency_ms: None,
+            },
+        );
+        store.insert_provider(
+            "w1",
+            "hash",
+            ProviderRecord {
+                provider_id: "extreme-min-peer".to_string(),
+                last_seen_ms: i64::MIN,
+                storage_total_bytes: None,
+                storage_available_bytes: None,
+                uptime_ratio_per_mille: None,
+                challenge_pass_ratio_per_mille: None,
+                load_ratio_per_mille: None,
+                p50_read_latency_ms: None,
+            },
+        );
+        store.insert_head(
+            WorldHeadAnnounce {
+                world_id: "w1".to_string(),
+                height: 1,
+                block_hash: "b1".to_string(),
+                state_root: "s1".to_string(),
+                timestamp_ms: 1,
+                signature: "sig".to_string(),
+            },
+            future_ts,
+        );
+
+        let cache = CachedDht::new(
+            inner,
+            store,
+            DhtCacheConfig {
+                provider_ttl_ms: 60_000,
+                head_ttl_ms: 60_000,
+                max_providers_per_content: 8,
+            },
+        );
+
+        let providers = cache.get_providers("w1", "hash").expect("providers");
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0].provider_id, "fresh-peer");
+
+        let head = cache.get_world_head("w1").expect("head");
+        assert_eq!(head, Some(fresh_head));
     }
 }

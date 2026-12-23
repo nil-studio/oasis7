@@ -43,7 +43,11 @@ impl LongTermMemoryEntry {
 
     /// Set the importance score.
     pub fn with_importance(mut self, importance: f64) -> Self {
-        self.importance = importance.clamp(0.0, 1.0);
+        self.importance = if importance.is_finite() {
+            importance.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         self
     }
 
@@ -51,5 +55,32 @@ impl LongTermMemoryEntry {
     pub fn mark_accessed(&mut self, time: WorldTime) {
         self.last_accessed = time;
         self.access_count += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_importance_rejects_non_finite_values() {
+        assert_eq!(
+            LongTermMemoryEntry::new("m1", 1, "nan")
+                .with_importance(f64::NAN)
+                .importance,
+            0.0
+        );
+        assert_eq!(
+            LongTermMemoryEntry::new("m2", 1, "inf")
+                .with_importance(f64::INFINITY)
+                .importance,
+            0.0
+        );
+        assert_eq!(
+            LongTermMemoryEntry::new("m3", 1, "ok")
+                .with_importance(0.75)
+                .importance,
+            0.75
+        );
     }
 }
