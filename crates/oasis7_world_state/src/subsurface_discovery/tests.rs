@@ -427,3 +427,133 @@ fn sanitize_json_strips_hidden_oracle_fields_when_unrevealed() {
         assert!(payload.get(*key).is_none(), "expected `{key}` stripped");
     }
 }
+
+#[test]
+fn cross_site_factory_rejection_leaves_site_unrevealed() {
+    let mut state = fixture_world_state();
+    let mut registry = SubsurfaceDiscoveryRegistryV1 {
+        rule_version: SubsurfaceDiscoveryRuleVersionV1::DeterministicSubsurfaceV1 {
+            rule_manifest_version: 5,
+        },
+        ..Default::default()
+    };
+    registry.slots.insert(
+        SITE_A.into(),
+        SubsurfaceDiscoverySlotV1 {
+            site_id: SITE_A.into(),
+            rule_manifest_version: 5,
+            reward_tier: SubsurfaceRewardTierV1::RichOrePocket,
+            bonus_stacks: vec![MaterialStack::new("iron_ore", 6)],
+            reveal_mining_cycles_threshold: 1,
+            settled_mining_cycles: 1,
+            revealed: false,
+            revealed_at_tick: None,
+            revealed_trigger: None,
+        },
+    );
+    state.store_subsurface_discovery_registry(&registry);
+
+    let err = state
+        .try_reveal_subsurface_pocket(
+            SITE_A,
+            MINER_B,
+            OWNER,
+            SubsurfaceDiscoveryTriggerKindV1::CumulativeMiningThreshold,
+        )
+        .expect_err("cross-site target_factory_id must be rejected");
+    assert!(
+        err.to_string().contains(SITE_B),
+        "error should mention target factory site `{SITE_B}`: {err}"
+    );
+
+    let reg_after = state.subsurface_discovery_registry().unwrap();
+    let slot_after = reg_after.slots.get(SITE_A).unwrap();
+    assert!(!slot_after.revealed);
+    assert!(reg_after.reveal_receipts.is_empty());
+
+    let site_b_ore = state
+        .material_ledgers
+        .get(&MaterialLedgerId::site(SITE_B))
+        .and_then(|m| m.get("iron_ore"))
+        .copied()
+        .unwrap_or(0);
+    assert_eq!(site_b_ore, 0);
+}
+
+#[test]
+fn uncapped_settled_miner_output_counts_toward_max_distinct_slots() {
+    let mut state = fixture_world_state();
+    // Miner already holds uncapped `iron_ore` inside a 1-slot container.
+    state
+        .material_ledgers
+        .entry(MaterialLedgerId::site(SITE_A))
+        .or_default()
+        .insert("iron_ore".into(), 4);
+    state
+        .set_factory_output_container_spec(
+            MINER_A,
+            OutputContainerSpec {
+                max_distinct_slots: 1,
+                per_kind_capacity: BTreeMap::new(),
+            },
+        )
+        .unwrap();
+
+    let mut registry = SubsurfaceDiscoveryRegistryV1 {
+        rule_version: SubsurfaceDiscoveryRuleVersionV1::DeterministicSubsurfaceV1 {
+            rule_manifest_version: 6,
+        },
+        ..Default::default()
+    };
+    registry.slots.insert(
+        SITE_A.into(),
+        SubsurfaceDiscoverySlotV1 {
+            site_id: SITE_A.into(),
+            rule_manifest_version: 6,
+            reward_tier: SubsurfaceRewardTierV1::AncientSalvageCache,
+            bonus_stacks: vec![MaterialStack::new("hardware_part", 2)],
+            reveal_mining_cycles_threshold: 1,
+            settled_mining_cycles: 1,
+            revealed: false,
+            revealed_at_tick: None,
+            revealed_trigger: None,
+        },
+    );
+    state.store_subsurface_discovery_registry(&registry);
+
+    let outcome = state
+        .try_reveal_subsurface_pocket(
+            SITE_A,
+            MINER_A,
+            OWNER,
+            SubsurfaceDiscoveryTriggerKindV1::CumulativeMiningThreshold,
+        )
+        .unwrap();
+    let SubsurfaceDiscoveryOutcomeV1::Revealed(receipt) = outcome else {
+        panic!("expected Revealed outcome");
+    };
+    assert!(receipt.delivered_to_container.is_empty());
+    assert_eq!(
+        receipt.held_in_output_buffer,
+        vec![MaterialStack::new("hardware_part", 2)]
+    );
+    let job_id = receipt
+        .buffer_job_id
+        .expect("buffer job id must be recorded for slot overflow");
+    let cap_reg = state.capability_backpressure_registry().unwrap();
+    let held = cap_reg
+        .buffer_held_outputs
+        .get(&job_id)
+        .expect("hardware_part overflow must be buffered");
+    assert_eq!(
+        held.held_stacks,
+        vec![MaterialStack::new("hardware_part", 2)]
+    );
+    let delivered_parts = state
+        .material_ledgers
+        .get(&MaterialLedgerId::site(SITE_A))
+        .and_then(|m| m.get("hardware_part"))
+        .copied()
+        .unwrap_or(0);
+    assert_eq!(delivered_parts, 0);
+}

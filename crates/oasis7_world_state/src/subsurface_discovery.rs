@@ -383,8 +383,46 @@ fn credit_ledger_atomic(
     Ok(())
 }
 
+fn is_settled_factory_output_kind(
+    factory: &crate::state::FactoryState,
+    spec: Option<&oasis7_agent_api::world_action::OutputContainerSpec>,
+    kind: &str,
+) -> bool {
+    if spec.is_some_and(|s| s.per_kind_capacity.contains_key(kind))
+        || is_industrial_byproduct_kind(kind)
+    {
+        return true;
+    }
+    if factory.input_ledger == factory.output_ledger
+        && matches!(
+            kind,
+            "structural_frame" | "heat_coil" | "refractory_brick" | "circuit_board" | "servo_motor"
+        )
+    {
+        return false;
+    }
+    if matches!(
+        kind,
+        "iron_ore" | "copper_ore" | "silicate_ore" | "carbon_fuel"
+    ) {
+        return factory.spec.tags.iter().any(|t| t == "miner");
+    }
+    if factory.input_ledger == factory.output_ledger
+        && matches!(
+            kind,
+            "iron_ingot" | "copper_wire" | "polymer_resin" | "alloy_plate"
+        )
+        && factory.spec.tags.iter().any(|t| t == "assembler")
+        && !factory.spec.tags.iter().any(|t| t == "smelter")
+    {
+        return false;
+    }
+    true
+}
+
 fn partition_bonus_against_output_container(
     state: &WorldState,
+    site_id: &str,
     target_factory_id: &str,
     bonus_stacks: &[MaterialStack],
 ) -> Result<(Vec<MaterialStack>, Vec<MaterialStack>, MaterialLedgerId), WorldError> {
@@ -393,6 +431,14 @@ fn partition_bonus_against_output_container(
             reason: format!("subsurface reveal target factory not found: {target_factory_id}"),
         }
     })?;
+    if factory.site_id != site_id {
+        return Err(WorldError::ResourceBalanceInvalid {
+            reason: format!(
+                "subsurface reveal target factory `{target_factory_id}` belongs to site `{}` rather than `{site_id}`",
+                factory.site_id
+            ),
+        });
+    }
     let output_ledger = factory.output_ledger.clone();
     let registry = state.capability_backpressure_registry()?;
     let Some(spec) = registry.output_containers.get(target_factory_id) else {
@@ -444,9 +490,7 @@ fn partition_bonus_against_output_container(
         .or_else(|| state.material_ledgers.get(&output_ledger))
     {
         for (kind, &amt) in balances {
-            if amt > 0
-                && (spec.per_kind_capacity.contains_key(kind) || is_industrial_byproduct_kind(kind))
-            {
+            if amt > 0 && is_settled_factory_output_kind(factory, Some(spec), kind) {
                 occupied_kinds.insert(kind.clone());
             }
         }
@@ -648,7 +692,12 @@ impl WorldState {
         }
 
         let (delivered_to_container, held_in_output_buffer, output_ledger) =
-            partition_bonus_against_output_container(self, target_factory_id, &slot.bonus_stacks)?;
+            partition_bonus_against_output_container(
+                self,
+                site_id,
+                target_factory_id,
+                &slot.bonus_stacks,
+            )?;
 
         credit_ledger_atomic(self, &output_ledger, &delivered_to_container)?;
 
