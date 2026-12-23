@@ -197,7 +197,7 @@ fn factory(world: &mut World, agent: &str) {
     );
 }
 
-pub(super) fn ready() -> (World, ProductionProofV1) {
+pub(super) fn prepared() -> (World, ControlIntentV1, GameTaskFenceV1) {
     let (mut world, mut intent) = registered();
     let fence = active_task(&mut world, &intent.account_key);
     factory(&mut world, &fence.agent_id);
@@ -205,6 +205,19 @@ pub(super) fn ready() -> (World, ProductionProofV1) {
         unreachable!()
     };
     grant.task_id = fence.task_id.clone();
+    (world, intent, fence)
+}
+
+pub(super) fn ready() -> (World, ProductionProofV1) {
+    let (world, intent, fence) = prepared();
+    authorize(world, intent, fence)
+}
+
+pub(super) fn authorize(
+    mut world: World,
+    intent: ControlIntentV1,
+    fence: GameTaskFenceV1,
+) -> (World, ProductionProofV1) {
     install(&mut world, &intent, &signed(OWNER_GRANT, &intent, OWNER));
     install(
         &mut world,
