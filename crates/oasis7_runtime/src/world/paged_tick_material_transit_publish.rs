@@ -187,7 +187,7 @@ where
         Ok(PublishedActionResult { id, index })
     }
 
-    fn prepare_material_tariff(
+    pub(super) fn prepare_material_tariff(
         &self,
         event: &DomainEvent,
         electricity: i64,
@@ -246,7 +246,7 @@ where
         })
     }
 
-    fn prepare_material_transfer(
+    pub(super) fn prepare_material_transfer(
         &self,
         envelope: &ActionEnvelope,
         stock: Option<&BTreeMap<String, CommandAgentResourceUpdate>>,
