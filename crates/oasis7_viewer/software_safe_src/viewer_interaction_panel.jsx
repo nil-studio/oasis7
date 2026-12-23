@@ -3,6 +3,7 @@ import * as core from "./legacy_core.js";
 import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { AgentChatOwnerControls } from "./agent_chat_owner_controls.jsx";
 import { AgentContextLite } from "./agent_context_lite.jsx";
+import { AgentTacticalLoadoutCard } from "./viewer_command_tactical_cards.jsx";
 import { buildAgentContextDisplayModel } from "./viewer_agent_context_display_model.js";
 import { InteractionAdvancedPanels } from "./viewer_interaction_advanced_panels.jsx";
 import {
@@ -484,40 +485,7 @@ export function InteractionPanel(props) {
             <span class="command-surface__continuity-objective"><span class="metric__label">{tr(locale(), "目标", "Objective")}</span> {selectedAgentContextModel().objective?.state === "published" && selectedAgentContextModel().objective.value ? selectedAgentContextModel().objective.value : tr(locale(), "目标不可用", "Objective unavailable")}</span>
           </div>
         </div>
-        <AgentContextLite model={selectedAgentContextModel()} locale={locale()} fixtureMetadata={selectedAgentContextFixtureMetadata()} />
-        <Show
-          when={chatCapability().enabled && canControlSelectedAgent()}
-          fallback={
-            <EmptyState class="command-surface__auth-boundary">
-              {commandBoundaryCopy()}
-            </EmptyState>
-          }
-        >
-          <div class="badge-row command-surface__auth-boundary" data-testid="command-auth-ready-badges">
-            <Badge class="badge badge--good">{tr(locale(), "玩家会话已就绪", "Player Session Ready")}</Badge>
-            <Badge>{localizedAuthSourceLabel(authSurface().source, locale())}</Badge>
-          </div>
-          <EmptyState class="command-surface__auth-boundary">{playerSessionReadyCopy()}</EmptyState>
-        </Show>
-        <details class="diagnostic command-surface__capability-details">
-          <summary>{tr(locale(), "能力诊断", "Capability Diagnostics")}</summary>
-          <div class="badge-row command-surface__capability-row command-surface__diagnostic-strip">
-            <Badge class="badge badge--diagnostic">{`tier=${authSurface().currentTier}`}</Badge>
-            <Badge class="badge badge--diagnostic">{`player=${core.state.auth.playerId || "-"}`}</Badge>
-            <Badge class="badge badge--diagnostic">{`source=${authSurface().source || "-"}`}</Badge>
-            <Badge class="badge badge--diagnostic">{`boundPlayer=${binding()?.playerId || "-"}`}</Badge>
-            <Badge class="badge badge--diagnostic">{`boundKey=${binding()?.publicKey ? `${binding().publicKey.slice(0, 10)}…` : "-"}`}</Badge>
-            <Badge class={promptControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
-              {`prompt=${promptControlsEnabled() ? "enabled" : promptCapability().code || "agent_not_bound"}`}
-            </Badge>
-            <Badge class={chatControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
-              {`chat=${chatControlsEnabled() ? "enabled" : chatCapability().code || "agent_not_bound"}`}
-            </Badge>
-            <Badge class={mainTokenTransferCapability().enabled ? "badge badge--good" : "badge badge--warn"}>
-              {`mainToken=${assetLaneStatusText()}`}
-            </Badge>
-          </div>
-        </details>
+        <AgentTacticalLoadoutCard agentId={agentId} locale={locale} />
         <Show when={!starterOcGateOpen() && canControlSelectedAgent() && commandStarterOcAction()}>
           {(action) => (
             <div class="toolbar">
@@ -632,6 +600,40 @@ export function InteractionPanel(props) {
             </div>
           </div>
         </PanelSection>
+        <Show
+          when={chatCapability().enabled && canControlSelectedAgent()}
+          fallback={
+            <EmptyState class="command-surface__auth-boundary">
+              {commandBoundaryCopy()}
+            </EmptyState>
+          }
+        >
+          <div class="badge-row command-surface__auth-boundary" data-testid="command-auth-ready-badges">
+            <Badge class="badge badge--good">{tr(locale(), "玩家会话已就绪", "Player Session Ready")}</Badge>
+            <Badge>{localizedAuthSourceLabel(authSurface().source, locale())}</Badge>
+          </div>
+          <EmptyState class="command-surface__auth-boundary">{playerSessionReadyCopy()}</EmptyState>
+        </Show>
+        <details class="diagnostic command-surface__capability-details">
+          <summary>{tr(locale(), "能力诊断", "Capability Diagnostics")}</summary>
+          <div class="badge-row command-surface__capability-row command-surface__diagnostic-strip">
+            <Badge class="badge badge--diagnostic">{`tier=${authSurface().currentTier}`}</Badge>
+            <Badge class="badge badge--diagnostic">{`player=${core.state.auth.playerId || "-"}`}</Badge>
+            <Badge class="badge badge--diagnostic">{`source=${authSurface().source || "-"}`}</Badge>
+            <Badge class="badge badge--diagnostic">{`boundPlayer=${binding()?.playerId || "-"}`}</Badge>
+            <Badge class="badge badge--diagnostic">{`boundKey=${binding()?.publicKey ? `${binding().publicKey.slice(0, 10)}…` : "-"}`}</Badge>
+            <Badge class={promptControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
+              {`prompt=${promptControlsEnabled() ? "enabled" : promptCapability().code || "agent_not_bound"}`}
+            </Badge>
+            <Badge class={chatControlsEnabled() ? "badge badge--good" : "badge badge--warn"}>
+              {`chat=${chatControlsEnabled() ? "enabled" : chatCapability().code || "agent_not_bound"}`}
+            </Badge>
+            <Badge class={mainTokenTransferCapability().enabled ? "badge badge--good" : "badge badge--warn"}>
+              {`mainToken=${assetLaneStatusText()}`}
+            </Badge>
+          </div>
+        </details>
+        <AgentContextLite model={selectedAgentContextModel()} locale={locale()} fixtureMetadata={selectedAgentContextFixtureMetadata()} />
         <InteractionAdvancedPanels
           locale={locale}
           PanelSection={PanelSection}
