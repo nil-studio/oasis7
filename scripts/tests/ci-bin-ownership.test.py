@@ -823,7 +823,7 @@ class Ownership(unittest.TestCase):
         self.assertEqual(chain['dependencies']['oasis7_world_service'],
                          {'path': '../oasis7_world_service', 'default-features': False})
         self.assertEqual(service['dependencies']['oasis7_runtime'], runtime_edge)
-        self.assertIn('oasis7_world_service/wasmtime', features['wasmtime'])
+        self.assertNotIn('wasmtime', features)
         self.assertIn('oasis7_legacy_viewer_host/test_tier_full', features['test_tier_full'])
         viewer = manifest('oasis7_legacy_viewer_host')
         for owner in (chain, viewer):
