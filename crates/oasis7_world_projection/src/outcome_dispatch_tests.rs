@@ -193,11 +193,11 @@ fn posture_tradeoff_emits_for_sprint_to_cap_and_stays_none_for_halt_on_risk() {
         tradeoff.tradeoff_kind,
         PostureTradeoffKindV1::ElectricityDrawdownNearFloor
     );
-    assert_eq!(tradeoff.observed_value, 10);
-    assert_eq!(tradeoff.reference_threshold, 15);
+    assert_eq!(tradeoff.observed_value, Some(10));
+    assert_eq!(tradeoff.reference_threshold, Some(15));
     assert_no_banned_emotion_terms(&tradeoff.summary);
 
-    // Output container backpressure under SprintToCap
+    // Output container backpressure under SprintToCap with explicit counts
     input.electricity_after = 50;
     input.output_buffer_held = true;
     input.output_container_used_units = Some(12);
@@ -210,6 +210,8 @@ fn posture_tradeoff_emits_for_sprint_to_cap_and_stays_none_for_halt_on_risk() {
         bp_tradeoff.tradeoff_kind,
         PostureTradeoffKindV1::OutputContainerBackpressureReached
     );
+    assert_eq!(bp_tradeoff.observed_value, Some(12));
+    assert_eq!(bp_tradeoff.reference_threshold, Some(12));
     assert_no_banned_emotion_terms(&bp_tradeoff.summary);
 
     // HaltOnRisk never emits SprintToCap tradeoff
@@ -217,6 +219,65 @@ fn posture_tradeoff_emits_for_sprint_to_cap_and_stays_none_for_halt_on_risk() {
     input.electricity_after = 10;
     let halt = derive_outcome_dispatch(&input);
     assert!(halt.posture_tradeoff.is_none());
+}
+
+#[test]
+fn low_balances_without_guardrail_halt_do_not_claim_guardrail_saved_asset() {
+    let stacks = vec![MaterialStack::new("iron_ingot", 8)];
+    let refs = vec!["rcpt-no-halt".to_string()];
+
+    let mut input = base_input(&stacks, &refs);
+    input.risk_posture = RiskPosturePresetV1::SprintToCap;
+    input.electricity_after = 10; // below active_guardrails.electricity_floor (20)
+    input.durability_ppm_after = 100_000; // below CRITICAL_DURABILITY_FLOOR_PPM (200_000)
+    input.electricity_transfer_or_build_threshold = Some(15);
+    input.guardrail_halted_before_collapse = false;
+
+    let dispatch = derive_outcome_dispatch(&input);
+    assert_ne!(
+        dispatch.primary_causal_pivot,
+        PrimaryCausalPivotKindV1::GuardrailSavedAsset
+    );
+    assert_eq!(
+        dispatch.primary_causal_pivot,
+        PrimaryCausalPivotKindV1::SteadyBatchCompleted
+    );
+    assert!(dispatch.posture_tradeoff.is_some());
+
+    // Real backpressure pivot must not be masked when no guardrail halt occurred.
+    input.output_container_full = true;
+    let bp_dispatch = derive_outcome_dispatch(&input);
+    assert_eq!(
+        bp_dispatch.primary_causal_pivot,
+        PrimaryCausalPivotKindV1::BackpressureOrDurabilityPivot
+    );
+}
+
+#[test]
+fn backpressure_tradeoff_omits_fabricated_counts_when_occupancy_unknown() {
+    let stacks = vec![MaterialStack::new("slag", 2)];
+    let refs = vec!["rcpt-bp-unknown".to_string()];
+
+    let mut input = base_input(&stacks, &refs);
+    input.risk_posture = RiskPosturePresetV1::SprintToCap;
+    input.electricity_after = 50;
+    input.output_container_full = true;
+    input.output_container_used_units = None;
+    input.output_container_capacity_units = None;
+
+    let dispatch = derive_outcome_dispatch(&input);
+    let tradeoff = dispatch
+        .posture_tradeoff
+        .expect("expected backpressure tradeoff");
+    assert_eq!(
+        tradeoff.tradeoff_kind,
+        PostureTradeoffKindV1::OutputContainerBackpressureReached
+    );
+    assert_eq!(tradeoff.observed_value, None);
+    assert_eq!(tradeoff.reference_threshold, None);
+    assert!(!tradeoff.summary.zh_cn.contains("1/1"));
+    assert!(!tradeoff.summary.en_us.contains("1/1"));
+    assert_no_banned_emotion_terms(&tradeoff.summary);
 }
 
 #[test]

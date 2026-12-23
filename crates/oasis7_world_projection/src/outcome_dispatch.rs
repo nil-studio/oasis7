@@ -95,8 +95,10 @@ pub enum PostureTradeoffKindV1 {
 pub struct PostureTradeoffNoteV1 {
     pub posture: RiskPosturePresetV1,
     pub tradeoff_kind: PostureTradeoffKindV1,
-    pub observed_value: u64,
-    pub reference_threshold: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_value: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_threshold: Option<u64>,
     pub summary: LocalizedEchoTextV1,
 }
 
@@ -347,10 +349,7 @@ fn select_primary_causal_pivot(input: &OutcomeDispatchInputV1<'_>) -> PrimaryCau
         PrimaryCausalPivotKindV1::CrisisWindowWeathered
     } else if input.beacon_relief_fulfilled {
         PrimaryCausalPivotKindV1::BeaconReliefFulfilled
-    } else if input.guardrail_halted_before_collapse
-        || input.durability_ppm_after < CRITICAL_DURABILITY_FLOOR_PPM
-        || input.electricity_after < input.active_guardrails.electricity_floor
-    {
+    } else if input.guardrail_halted_before_collapse {
         PrimaryCausalPivotKindV1::GuardrailSavedAsset
     } else if input.output_container_full || input.output_buffer_held {
         PrimaryCausalPivotKindV1::BackpressureOrDurabilityPivot
@@ -416,23 +415,45 @@ fn compute_posture_tradeoff(input: &OutcomeDispatchInputV1<'_>) -> Option<Postur
         return Some(PostureTradeoffNoteV1 {
             posture: input.risk_posture,
             tradeoff_kind: PostureTradeoffKindV1::ElectricityDrawdownNearFloor,
-            observed_value: input.electricity_after,
-            reference_threshold: threshold,
+            observed_value: Some(input.electricity_after),
+            reference_threshold: Some(threshold),
             summary,
         });
     }
 
     if input.output_container_full || input.output_buffer_held {
-        let observed = input.output_container_used_units.unwrap_or(1);
-        let threshold = input.output_container_capacity_units.unwrap_or(observed);
-        let summary = LocalizedEchoTextV1::new(
-            format!(
-                "按已选「激进冲刺」倾向字面执行：产出容器达到上限（{observed}/{threshold}），属预期回压代价交换。"
+        let observed = input.output_container_used_units;
+        let threshold = input.output_container_capacity_units;
+        let summary = match (observed, threshold) {
+            (Some(used), Some(cap)) => LocalizedEchoTextV1::new(
+                format!(
+                    "按已选「激进冲刺」倾向字面执行：产出容器达到上限（{used}/{cap}），属预期回压代价交换。"
+                ),
+                format!(
+                    "Expected cost exchange of executing selected Sprint to Cap posture: output container reached capacity ({used}/{cap})."
+                ),
             ),
-            format!(
-                "Expected cost exchange of executing selected Sprint to Cap posture: output container reached capacity ({observed}/{threshold})."
+            (Some(used), None) => LocalizedEchoTextV1::new(
+                format!(
+                    "按已选「激进冲刺」倾向字面执行：产出容器触发回压（已占用 {used}），属预期回压代价交换。"
+                ),
+                format!(
+                    "Expected cost exchange of executing selected Sprint to Cap posture: output container backpressure reached (occupied: {used})."
+                ),
             ),
-        );
+            (None, Some(cap)) => LocalizedEchoTextV1::new(
+                format!(
+                    "按已选「激进冲刺」倾向字面执行：产出容器触发回压（参考上限 {cap}），属预期回压代价交换。"
+                ),
+                format!(
+                    "Expected cost exchange of executing selected Sprint to Cap posture: output container backpressure reached (capacity threshold: {cap})."
+                ),
+            ),
+            (None, None) => LocalizedEchoTextV1::new(
+                "按已选「激进冲刺」倾向字面执行：产出容器触发回压或缓冲暂存，属预期回压代价交换。",
+                "Expected cost exchange of executing selected Sprint to Cap posture: output container backpressure or buffer hold reached.",
+            ),
+        };
         return Some(PostureTradeoffNoteV1 {
             posture: input.risk_posture,
             tradeoff_kind: PostureTradeoffKindV1::OutputContainerBackpressureReached,
