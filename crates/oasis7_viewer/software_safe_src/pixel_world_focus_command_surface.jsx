@@ -2,8 +2,12 @@ import { createSignal, For, Show } from "solid-js";
 import * as core from "./legacy_core.js";
 import { handleAgentChatComposerKeyDown } from "./viewer_interaction_panel.jsx";
 import { SafeAlternativePanel } from "./safe_alternative_panel.jsx";
-import { pixelWorldReadableAgentLabel } from "./pixel_world_identity.js";
+import {
+  pixelWorldReadableAgentLabel,
+  pixelWorldReadableLocationLabel,
+} from "./pixel_world_identity.js";
 import { pixelWorldBlockerPresentation } from "./pixel_world_presentation.js";
+import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
 
 function tr(locale, zh, en) {
   return core.isLocaleZh(locale) ? zh : en;
@@ -13,14 +17,36 @@ function pixelWorldAgentIdentity(agent, fallbackId = "", isLocaleZh = false) {
   return pixelWorldReadableAgentLabel(agent, fallbackId, isLocaleZh) || "Agent";
 }
 
+function resolveSnapshotAgentDisplayName(rawId, locale) {
+  const id = String(rawId || "").trim();
+  if (!id) return "agent";
+  const agent = core.state.snapshot?.model?.agents?.[id] || null;
+  return pixelWorldReadableAgentLabel(agent, id, core.isLocaleZh(locale)) || id;
+}
+
+function resolveSnapshotLocationDisplayName(rawId, locale) {
+  const id = String(rawId || "").trim();
+  if (!id) return tr(locale, "未知地点", "unknown location");
+  const loc = core.state.snapshot?.model?.locations?.[id] || null;
+  return pixelWorldReadableLocationLabel(loc, id, core.isLocaleZh(locale)) || id;
+}
+
+function formatTickBadgeText(rawTick, locale) {
+  const tickNum = Number(rawTick || 0);
+  return core.isLocaleZh(locale) ? `世界 Tick ${tickNum}` : `tick=${tickNum}`;
+}
+
 function chatEntryTitle(entry, locale) {
-  if (entry.source === "error") {
-    return `${entry.targetAgentId || entry.agentId || "agent"} ${tr(locale, "回复失败", "reply failed")}`;
+  if (!core.isLocaleZh(locale)) {
+    if (entry.source === "error") return `${entry.targetAgentId || entry.agentId || "agent"} reply failed`;
+    if (entry.source === "player") return `Player -> ${entry.targetAgentId || entry.agentId || "agent"}`;
+    return `${entry.agentId || "agent"} spoke`;
   }
-  if (entry.source === "player") {
-    return `${tr(locale, "玩家", "Player")} -> ${entry.targetAgentId || entry.agentId || "agent"}`;
-  }
-  return `${entry.agentId || "agent"} ${tr(locale, "已发言", "spoke")}`;
+  const targetName = resolveSnapshotAgentDisplayName(entry.targetAgentId || entry.agentId, locale);
+  if (entry.source === "error") return `${targetName} 回复失败`;
+  if (entry.source === "player") return `玩家 -> ${targetName}`;
+  const speakerName = resolveSnapshotAgentDisplayName(entry.agentId || entry.speaker, locale);
+  return `${speakerName} 已发言`;
 }
 
 function chatEntryCardClass(entry) {
@@ -30,13 +56,31 @@ function chatEntryCardClass(entry) {
 }
 
 function chatEntryMeta(entry, locale) {
+  if (!core.isLocaleZh(locale)) {
+    if (entry.source === "error") {
+      const code = entry.code ? ` · code=${entry.code}` : "";
+      return `${entry.speaker || "runtime"}${code} · tick=${Number(entry.tick || 0)}`;
+    }
+    const speaker = entry.speaker || entry.playerId || "unknown speaker";
+    const location = entry.locationId || "unknown location";
+    return `${speaker} · ${location} · tick=${Number(entry.tick || 0)}`;
+  }
+  const tickText = formatTickBadgeText(entry.tick, locale);
   if (entry.source === "error") {
     const code = entry.code ? ` · code=${entry.code}` : "";
-    return `${entry.speaker || "runtime"}${code} · tick=${Number(entry.tick || 0)}`;
+    return `${entry.speaker || "runtime"}${code} · ${tickText}`;
   }
-  const speaker = entry.speaker || entry.playerId || tr(locale, "未知发言者", "unknown speaker");
-  const location = entry.locationId || tr(locale, "未知地点", "unknown location");
-  return `${speaker} · ${location} · tick=${Number(entry.tick || 0)}`;
+  let speaker = entry.speaker || entry.playerId || "未知发言者";
+  if (entry.source === "agent" && core.state.snapshot?.model?.agents?.[speaker]) {
+    speaker = resolveSnapshotAgentDisplayName(speaker, locale);
+  } else if (entry.source === "player") {
+    const currentPlayerId = String(core.state.auth?.playerId || "").trim();
+    if (speaker && speaker === currentPlayerId) {
+      speaker = "当前玩家";
+    }
+  }
+  const location = resolveSnapshotLocationDisplayName(entry.locationId, locale);
+  return `${speaker} · ${location} · ${tickText}`;
 }
 
 function PixelRawDiagnostics(props) {
@@ -56,12 +100,43 @@ function PixelRawDiagnostics(props) {
 export function PixelWorldFocusCommandSurface(props) {
   const locale = () => props.locale();
   const [draftRevision, setDraftRevision] = createSignal(0);
+  const [selectionRevision, setSelectionRevision] = createSignal(0);
+  const visibleAgents = () => {
+    selectionRevision();
+    const rawAgents = core.entityCollections?.().agents
+      || Object.values(core.state.snapshot?.model?.agents || {});
+    return rawAgents
+      .filter((candidate) => candidate?.id && core.isAgentVisibleToCurrentSession(candidate.id))
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  };
   const agentId = () => {
+    selectionRevision();
     const id = String(core.selectedAgentId() || "").trim();
     return id && core.isAgentVisibleToCurrentSession(id) ? id : null;
   };
   const agentEntity = () => core.state.snapshot?.model?.agents?.[agentId()] || null;
   const agentName = () => pixelWorldAgentIdentity(agentEntity(), agentId(), core.isLocaleZh(locale()));
+  const agentSpatialSummary = () => {
+    const entity = agentEntity();
+    if (!entity) return { locationLabel: tr(locale(), "待定位", "Unlocated"), coordsLabel: "" };
+    const locId = String(entity.location_id || "").trim();
+    const locationLabel = locId
+      ? resolveSnapshotLocationDisplayName(locId, locale())
+      : tr(locale(), "自由机动", "Open field");
+    const xDist = formatWorldAxisDistance(entity.pos?.x_cm);
+    const yDist = formatWorldAxisDistance(entity.pos?.y_cm);
+    const coordsLabel = xDist && yDist ? `${xDist}, ${yDist}` : "";
+    return { locationLabel, coordsLabel };
+  };
+  const switchTargetAgent = (targetId) => {
+    if (!targetId) return;
+    if (typeof core.applySelection === "function") {
+      core.applySelection({ kind: "agent", id: targetId });
+    } else {
+      core.select?.({ kind: "agent", id: targetId });
+    }
+    setSelectionRevision((n) => n + 1);
+  };
   const authSurface = () => core.buildAuthSurfaceModel();
   const chatCapability = () => authSurface().capabilities.agent_chat;
   const binding = () => core.selectedAgentBindingInfo();
@@ -118,6 +193,37 @@ export function PixelWorldFocusCommandSurface(props) {
   };
   return (
     <div id="viewer-command-console" class="pixel-world-focus-command-surface stack">
+      <Show when={visibleAgents().length > 1 || (!agentId() && visibleAgents().length === 1)}>
+        <div
+          class="pixel-world-focus-agent-switcher"
+          data-testid="focus-command-agent-switcher"
+          role="group"
+          aria-label={tr(locale(), "切换指挥行动体", "Switch command agent")}
+        >
+          <span class="pixel-world-focus-agent-switcher__label">
+            {tr(locale(), "切换目标", "Switch Target")}
+          </span>
+          <div class="pixel-world-focus-agent-switcher__pills">
+            <For each={visibleAgents()}>
+              {(candidate) => {
+                const isActive = () => agentId() === candidate.id;
+                const label = () => pixelWorldAgentIdentity(candidate, candidate.id, core.isLocaleZh(locale()));
+                return (
+                  <button
+                    type="button"
+                    class={`pixel-world-focus-agent-pill${isActive() ? " pixel-world-focus-agent-pill--active" : ""}`}
+                    data-focus-agent-pill={candidate.id}
+                    aria-pressed={isActive() ? "true" : "false"}
+                    onClick={() => switchTargetAgent(candidate.id)}
+                  >
+                    {label()}
+                  </button>
+                );
+              }}
+            </For>
+          </div>
+        </div>
+      </Show>
       <Show
         when={agentId()}
         fallback={<div class="empty">{tr(locale(), "先选中一个行动体，才能在电影视图里直接下指令。", "Select an agent to issue direct commands in Cinematic View.")}</div>}
@@ -146,15 +252,13 @@ export function PixelWorldFocusCommandSurface(props) {
             <span>{tr(locale(), "回执", "Receipt")}</span>
             <strong>{receiptLabel()}</strong>
           </div>
-          <button
-            type="button"
-            class="pixel-world-focus-command-chip pixel-world-focus-command-chip--primary"
-            data-chat-send="1"
-            disabled={!chatControlsEnabled()}
-            onClick={() => core.sendAgentChat(agentId(), core.state.chatDraft.message)}
-          >
-            {tr(locale(), "发送聊天", "Send Chat")}
-          </button>
+          <div class="pixel-world-focus-command-chip pixel-world-focus-command-chip--spatial" data-testid="focus-command-spatial-chip">
+            <span>{tr(locale(), "所在位置", "Location")}</span>
+            <strong>{agentSpatialSummary().locationLabel}</strong>
+            <Show when={agentSpatialSummary().coordsLabel}>
+              <em>{agentSpatialSummary().coordsLabel}</em>
+            </Show>
+          </div>
         </div>
         <Show when={!chatCapability().enabled}>
           <div class="empty">{chatCapability().reason}</div>
@@ -198,7 +302,7 @@ export function PixelWorldFocusCommandSurface(props) {
               <label for="agent-chat-message">{tr(locale(), "消息", "Message")}</label>
               <textarea
                 id="agent-chat-message"
-                rows="3"
+                rows="2"
                 placeholder={tr(locale(), "给当前选中的行动体发一条消息", "Send a message to the selected agent")}
                 disabled={!chatControlsEnabled()}
                 value={chatDraftMessage()}
@@ -236,7 +340,10 @@ export function PixelWorldFocusCommandSurface(props) {
                 {tr(locale(), "Ctrl / ⌘ + Enter 快速发送", "Ctrl / ⌘ + Enter to send")}
               </span>
             </div>
-            <Show when={chatFeedback()} fallback={<div class="empty">{tr(locale(), "还没有聊天反馈。", "No chat feedback yet.")}</div>}>
+            <Show
+              when={chatFeedback()}
+              fallback={<div class="empty pixel-world-focus-chat-feedback-empty">{tr(locale(), "还没有聊天反馈。", "No chat feedback yet.")}</div>}
+            >
               {(feedback) => (
                 <div class="feedback-card">
                   <div class="badge-row">

@@ -233,3 +233,204 @@ impl FormalContextV1 {
         Ok(())
     }
 }
+
+use crate::world_service::{
+    task_context::{TaskContextGetV1, verify_get},
+    task_factory_quote::{TaskFactoryQuoteRequestV1, verify_factory_quote_request},
+    task_recipe_quote::{TaskRecipeQuoteRequestV1, verify_recipe_quote_request},
+};
+use crate::world_service_wire::SchedulerOperationV1;
+
+pub const FORMAL_TASK_READ_PATH: &str = "/v1/world/formal-task-read";
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FormalTaskReadV1 {
+    pub scope: FormalGoalSnapshotV1,
+    pub operation: TaskReadOperationV1,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(
+    tag = "kind",
+    content = "request",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum TaskReadOperationV1 {
+    Industry,
+    Context(Box<SignedReadRequest<TaskContextGetV1>>),
+    Factory(Box<SignedReadRequest<TaskFactoryQuoteRequestV1>>),
+    Recipe(Box<SignedReadRequest<TaskRecipeQuoteRequestV1>>),
+}
+
+impl FormalTaskReadV1 {
+    pub fn validate_against(
+        &self,
+        access: &ParticipantOwnerViewRequestV1,
+        observed: &ParticipantOwnerControlResponseV1,
+    ) -> Result<(), String> {
+        self.scope.validate_against(access, observed)?;
+        let proof = match &self.operation {
+            TaskReadOperationV1::Industry => return Ok(()),
+            TaskReadOperationV1::Context(q) => {
+                verify_get(q)?;
+                q.as_ref()
+            }
+            TaskReadOperationV1::Factory(q) => {
+                verify_factory_quote_request(q)?;
+                &q.request.context_proof
+            }
+            TaskReadOperationV1::Recipe(q) => {
+                verify_recipe_quote_request(q)?;
+                &q.request.context_proof
+            }
+        };
+        let snapshot = &self.scope.snapshot;
+        if proof.subject_public_key != snapshot.subject_public_key
+            || proof.request.context.fence != snapshot.request.fence
+            || proof.request.context.authority_mode != snapshot.request.authority_mode
+        {
+            return Err("executor context differs from owner scope".into());
+        }
+        Ok(())
+    }
+}
+
+/// Authenticate the retained signer against its own fence. The current owner
+/// must still authorize history reads. Only writes require a live executor.
+pub fn executor_fence(payload: &WorldServicePayloadV1) -> Result<&GameTaskFenceV1, String> {
+    let (fence, agent, public, generation) = match payload {
+        WorldServicePayloadV1::Scheduler(s) => {
+            let context = match &s.request.operation {
+                SchedulerOperationV1::TaskProviderPrefix { context }
+                | SchedulerOperationV1::TaskProviderFailure { context, .. } => context,
+                _ => return Err("expected task prefix or outcome".into()),
+            };
+            if context.authority_mode != Some(TaskContextAuthorityModeV1::NativeExecutorV1) {
+                return Err("native task required".into());
+            }
+            verify_owner_signature_strict(
+                "scheduler",
+                &s.request,
+                &s.subject_public_key,
+                &s.signature_hex,
+            )?;
+            (
+                &context.fence,
+                &s.request.agent_id,
+                &s.subject_public_key,
+                s.request.delegation_generation,
+            )
+        }
+        WorldServicePayloadV1::Cognition(s) if s.request.causal_proposal.is_none() => {
+            let fence = s
+                .request
+                .task_fence
+                .as_ref()
+                .ok_or("missing action fence")?;
+            verify_owner_signature_strict(
+                "cognition",
+                &s.request,
+                &s.subject_public_key,
+                &s.signature_hex,
+            )?;
+            (
+                fence,
+                &s.request.request.agent_id,
+                &s.subject_public_key,
+                s.request.delegation_generation,
+            )
+        }
+        _ => return Err("expected executor operation".into()),
+    };
+    fence.validate()?;
+    if agent != &fence.agent_id
+        || public == &fence.owner_public_key
+        || fence.executor_binding.as_ref().is_none_or(|b| {
+            &b.executor_public_key != public || b.delegation_generation.0 != generation
+        })
+    {
+        return Err("executor original differs from its signed fence".into());
+    }
+    Ok(fence)
+}
+
+pub fn validate_executor_write(
+    observed: &ParticipantOwnerControlResponseV1,
+    payload: &WorldServicePayloadV1,
+) -> Result<(), String> {
+    let fence = executor_fence(payload)?;
+    let task = observed
+        .view
+        .game_task_control
+        .as_ref()
+        .ok_or("missing active task")?;
+    if fence.task_status != GameTaskStatusV1::Active
+        || fence != &GameTaskFenceV1::from_control(task)
+    {
+        return Err("current executor required".into());
+    }
+    if let WorldServicePayloadV1::Cognition(s) = payload {
+        use oasis7_agent_api::world_action::{
+            Action, MaterialLedgerId, OrdinaryStarterCommandV1, WorldRuleCommandV1,
+        };
+        let agent = &fence.agent_id;
+        let allowed = match &s.request.action {
+            Action::WorldRule {
+                actor_id,
+                command: WorldRuleCommandV1::OrdinaryStarter { command },
+                ..
+            } => {
+                actor_id == agent
+                    && matches!(command.as_ref(), OrdinaryStarterCommandV1::Claim { .. })
+            }
+            Action::BuildFactory {
+                builder_agent_id,
+                spec,
+                ..
+            } => {
+                builder_agent_id == agent
+                    && oasis7_agent_api::world_quote::builtin_factory_spec(
+                        "factory.smelter.mk1",
+                        &spec.factory_id,
+                    )
+                    .as_ref()
+                        == Some(spec)
+            }
+            Action::TransferMaterial {
+                requester_agent_id,
+                from_ledger: MaterialLedgerId::Agent(from),
+                to_ledger: MaterialLedgerId::Site(_),
+                amount,
+                distance_km: 0,
+                route_id: None,
+                route_ids,
+                auto_reroute: false,
+                ..
+            } => {
+                requester_agent_id == agent && from == agent && *amount > 0 && route_ids.is_empty()
+            }
+            Action::ScheduleRecipe {
+                requester_agent_id,
+                recipe_id,
+                plan,
+                logistics_path_ids,
+                logistics_route_ids,
+                ..
+            } => {
+                requester_agent_id == agent
+                    && recipe_id == "recipe.smelter.iron_ingot"
+                    && plan.accepted_batches == 1
+                    && plan.power_required == 8
+                    && logistics_route_ids.is_empty()
+                    && logistics_path_ids.is_empty()
+            }
+            _ => false,
+        };
+        if !allowed {
+            return Err("unsupported first factory action".into());
+        }
+    }
+    Ok(())
+}

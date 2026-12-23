@@ -24,6 +24,7 @@ members = [
     "crates/oasis7_transport_storage",
     # oasis7_local_server owns both Viewer profiles. The legacy host below remains a library.
     "crates/oasis7_chain_runtime",
+    "crates/oasis7_chain_node_ops",
     "crates/oasis7_legacy_viewer_host",
     "crates/oasis7_executable_image",
     "crates/oasis7_observability",

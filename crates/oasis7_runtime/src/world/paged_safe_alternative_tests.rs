@@ -183,10 +183,11 @@ fn indexed_safe_alternative_signed_lifecycle_retry_rollover_and_eviction_matches
 }
 #[test]
 fn indexed_safe_alternative_error_and_cancel_poison_actual_transaction_without_world_install() {
+    let (base_hot, base_private) = fixture();
     for cancel in [false, true] {
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
-        let (hot, private) = fixture();
+        let (hot, private) = (base_hot.clone(), base_private.clone());
         let mut cold = owner(hot, &p);
         let before = cold.state().world.snapshot();
         let base = parent(cold.roots().clone());
@@ -288,10 +289,11 @@ impl ValueNodeReader for IoSource {
 }
 #[test]
 fn indexed_safe_alternative_metadata_structure_and_source_io_remain_distinct() {
+    let (base_world, base_private) = fixture();
     for corrupt in [false, true] {
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let p = pages(&memory);
-        let (world, private) = fixture();
+        let (world, private) = (base_world.clone(), base_private.clone());
         let mut cold = owner(world, &p);
         let source = IoSource {
             pages: p.clone(),

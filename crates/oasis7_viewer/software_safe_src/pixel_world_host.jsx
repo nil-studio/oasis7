@@ -281,6 +281,7 @@ export function PixelWorldCanvasRenderer(props) {
           locale={props.locale}
           renderState={props.renderState}
           selection={props.selection}
+          cameraState={props.cameraState}
           onSelect={props.onSelect}
         />
       </Show>

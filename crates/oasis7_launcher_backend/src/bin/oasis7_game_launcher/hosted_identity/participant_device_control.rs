@@ -87,6 +87,20 @@ fn require_target(
     .map_err(|_| reject("participant_control_mismatch"))
 }
 
+fn hosted_world_matches(mode: Option<&str>, world: Option<&str>, pinned: &str) -> bool {
+    mode == Some("open_preview") && !pinned.is_empty() && world == Some(pinned)
+}
+
+fn admission_available(world: &str) -> bool {
+    hosted_world_matches(
+        std::env::var("OASIS7_HOSTED_WORLD_ADMISSION_MODE")
+            .ok()
+            .as_deref(),
+        std::env::var("OASIS7_HOSTED_WORLD_ID").ok().as_deref(),
+        world,
+    )
+}
+
 fn verified_roles(primary: &Value, verifier: &Value) -> (bool, bool) {
     if primary["status"] != "ready" || verifier["status"] != "ready" {
         return (false, false);
@@ -120,6 +134,11 @@ impl ParticipantEntry {
         &self,
         policy: &PolicyRead,
     ) -> Result<(bool, bool), StoreError> {
+        // An account can be registered before it owns a hosted slot. Do
+        // not advertise a first session when /world/join would refuse it.
+        if !admission_available(&self.trust.world.world_id) {
+            return Ok((false, false));
+        }
         let publication = policy.publication().ok_or_else(unavailable)?.clone();
         let q = DeviceRequestV1 {
             observation_nonce: String::new(),
@@ -226,9 +245,7 @@ impl IdentityService {
         // replace or create a slot to obtain an issuer countersignature.
         let world_id = entry.trust.world.world_id.clone();
         let admission = |service: &mut IdentityService| {
-            if std::env::var("OASIS7_HOSTED_WORLD_ADMISSION_MODE").as_deref() != Ok("open_preview")
-                || std::env::var("OASIS7_HOSTED_WORLD_ID").ok().as_ref() != Some(&world_id)
-            {
+            if !admission_available(&world_id) {
                 return Err(reject("world_admission_unavailable"));
             }
             let expected = service.world_control_epoch(sid).ok_or_else(unavailable)?;
@@ -351,6 +368,17 @@ impl IdentityService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_discovery_and_takeover_require_the_same_joinable_hosted_world() {
+        let open = Some("open_preview");
+        assert!(hosted_world_matches(open, Some("w"), "w"));
+        assert!(!hosted_world_matches(None, Some("w"), "w"));
+        assert!(!hosted_world_matches(Some("closed"), Some("w"), "w"));
+        assert!(!hosted_world_matches(open, None, "w"));
+        assert!(!hosted_world_matches(open, Some("other"), "w"));
+        assert!(!hosted_world_matches(open, Some(""), ""));
+    }
 
     #[test]
     fn verifier_cannot_substitute_for_missing_primary_store_or_switch() {

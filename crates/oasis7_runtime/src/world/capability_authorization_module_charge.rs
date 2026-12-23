@@ -633,7 +633,11 @@ impl<'world> TrustedCommandStage<'world> {
         &BTreeMap<ResourceKind, i64>,
         &[crate::WorldEvent],
     ) {
-        (&self.agent_resource_updates, &self.resource_updates, &self.events)
+        (
+            &self.agent_resource_updates,
+            &self.resource_updates,
+            &self.events,
+        )
     }
 
     /// Resolve the current payer stock without constructing the fee update.

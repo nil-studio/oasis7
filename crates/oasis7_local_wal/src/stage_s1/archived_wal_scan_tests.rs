@@ -84,32 +84,32 @@ fn physical_archived_segment_replays_original_frames_only_after_full_verificatio
 
     let mut short = AnchorRecoveryWork { bytes: 1, ..work() };
     let mut unread = original.as_slice();
-    assert!(
-        scan_archived_wal_segment(
+    assert_archived_wal_scan_err(
+        &scan_archived_wal_segment(
             &mut unread,
             fixture.scope,
             descriptor,
             &memory,
             &mut short,
-            |_, _| panic!("unpaid callback")
-        )
-        .is_err()
+            |_, _| panic!("unpaid callback"),
+        ),
+        "scan_archived_wal_segment( &mut unread, fixture.scope, descriptor, &m...",
     );
     assert_eq!(unread.len(), original.len());
     let wrong_base = ArchivedWalSegment {
         previous_ledger: [0; 32],
         ..descriptor
     };
-    assert!(
-        scan_archived_wal_segment(
+    assert_archived_wal_scan_err(
+        &scan_archived_wal_segment(
             &mut original.as_slice(),
             fixture.scope,
             wrong_base,
             &memory,
             &mut work(),
-            |_, _| panic!("foreign replay base")
-        )
-        .is_err()
+            |_, _| panic!("foreign replay base"),
+        ),
+        "scan_archived_wal_segment( &mut original.as_slice(), fixture.scope, w...",
     );
 
     let wrong_digest = ArchivedWalSegment {
@@ -117,8 +117,8 @@ fn physical_archived_segment_replays_original_frames_only_after_full_verificatio
         ..descriptor
     };
     let mut visited = 0;
-    assert!(
-        scan_archived_wal_segment(
+    assert_archived_wal_scan_err(
+        &scan_archived_wal_segment(
             &mut original.as_slice(),
             fixture.scope,
             wrong_digest,
@@ -127,46 +127,46 @@ fn physical_archived_segment_replays_original_frames_only_after_full_verificatio
             |parent, frame| {
                 visited += 1;
                 replay(parent, frame)
-            }
-        )
-        .is_err()
+            },
+        ),
+        "scan_archived_wal_segment( &mut original.as_slice(), fixture.scope, w...",
     );
     assert_eq!(visited, 2);
-    assert!(
-        scan_archived_wal_segment(
+    assert_archived_wal_scan_err(
+        &scan_archived_wal_segment(
             &mut &original[..original.len() - 1],
             fixture.scope,
             descriptor,
             &memory,
             &mut work(),
-            replay
-        )
-        .is_err()
+            replay,
+        ),
+        "scan_archived_wal_segment( &mut &original[..original.len() - 1], fixt...",
     );
     let mut extended = original.clone();
     extended.push(0);
-    assert!(
-        scan_archived_wal_segment(
+    assert_archived_wal_scan_err(
+        &scan_archived_wal_segment(
             &mut extended.as_slice(),
             fixture.scope,
             descriptor,
             &memory,
             &mut work(),
-            replay
-        )
-        .is_err()
+            replay,
+        ),
+        "scan_archived_wal_segment( &mut extended.as_slice(), fixture.scope, d...",
     );
     *original.last_mut().unwrap() ^= 1;
-    assert!(
-        scan_archived_wal_segment(
+    assert_archived_wal_scan_err(
+        &scan_archived_wal_segment(
             &mut original.as_slice(),
             fixture.scope,
             descriptor,
             &memory,
             &mut work(),
-            replay
-        )
-        .is_err()
+            replay,
+        ),
+        "scan_archived_wal_segment( &mut original.as_slice(), fixture.scope, d...",
     );
     assert_eq!(memory.used(), 0);
     assert!(!writer.is_poisoned());
@@ -218,8 +218,8 @@ fn linked_archive_rejects_a_different_physical_predecessor_before_the_visitor() 
                 ..link
             },
         ] {
-            assert!(
-                scan_archived_wal_segment_linked(
+            assert_archived_wal_scan_err(
+                &scan_archived_wal_segment_linked(
                     &mut original.as_slice(),
                     fixture.scope,
                     descriptor,
@@ -227,8 +227,8 @@ fn linked_archive_rejects_a_different_physical_predecessor_before_the_visitor() 
                     &memory,
                     &mut work(),
                     |_, _| panic!("foreign archive link reached the visitor"),
-                )
-                .is_err()
+                ),
+                "scan_archived_wal_segment_linked( &mut original.as_slice(), fixture.s...",
             );
         }
         let (verified_ledger, next_link) = scan_archived_wal_segment_linked(
@@ -247,4 +247,20 @@ fn linked_archive_rejects_a_different_physical_predecessor_before_the_visitor() 
         link = next_link;
     }
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_archived_wal_scan_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

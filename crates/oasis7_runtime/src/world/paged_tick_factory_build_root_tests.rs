@@ -398,8 +398,9 @@ fn paid_factory_due_census_uses_current_treasury_and_native_full_order() {
     use crate::world::capability_authorization_command_stage::rule_phase::PaidRuleOutcome;
     use oasis7_domain_types::rule_settlement::RuleActionDisposition;
 
+    let base_source = due_factory_world();
     for fee in [0, -3] {
-        let mut source = due_factory_world();
+        let mut source = base_source.clone();
         source.submit_action(Action::TransferMaterial {
             requester_agent_id: BUILDER.into(),
             from_ledger: actor_ledger(),
@@ -532,8 +533,9 @@ fn paid_factory_due_census_uses_current_treasury_and_native_full_order() {
 
 #[test]
 fn paid_factory_due_census_rejects_an_alias_before_any_append() {
+    let base_source = due_factory_world();
     for issue in [false, true] {
-        let mut source = due_factory_world();
+        let mut source = base_source.clone();
         if issue {
             let twin = source.state.pending_factory_builds[&9].clone();
             source.state.pending_factory_builds.insert(100, twin);

@@ -323,8 +323,9 @@ fn paid_finality_raw_rotation_checks_the_callers_depth_before_encoding() {
 #[test]
 fn paid_finality_bad_rotation_hex_and_lengths_keep_the_original_shape_error_order() {
     use oasis7_agent_api::world_action::{Action, FinalityKeyRotationRoleV1};
+    let (base_world, _, new) = super::certificate_rotation_tests::fixture();
     for case in 0..4 {
-        let (mut world, _, new) = super::certificate_rotation_tests::fixture();
+        let mut world = base_world.clone();
         let certificate = super::certificate_rotation_tests::certificate(&world, 2, &new);
         let snapshot = world.governance_finality_epoch_snapshot_for_epoch(2);
         let record = world
@@ -550,8 +551,9 @@ fn rotation_serialization_work_depth_cancel_and_panic_never_escape_unpaid() {
 #[test]
 fn rotation_serialization_signed_inner_context_checks_depth_before_its_text() {
     use oasis7_agent_api::world_action::Action;
+    let (base_world, _, _) = super::certificate_rotation_tests::fixture();
     for bootstrap in [false, true] {
-        let (mut world, _, _) = super::certificate_rotation_tests::fixture();
+        let mut world = base_world.clone();
         if bootstrap {
             let input = crate::world::governance_bootstrap_finality_key_rotation::tests::world();
             let row = crate::world::governance_bootstrap_finality_key_rotation::tests::record(

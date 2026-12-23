@@ -40,7 +40,7 @@ runtime/P2P拥有机制；ops拥有同窗口部署事实；QA拥有组合证据�
 | 本专题现行规则 | 配对PRD与保留旧章节的有界接口/失败合同 | 可选map未启用部署不能被说全节点binding；persist-failure/crash atomicity尚需node oracle；ops/root全链恢复外部。 | 本次source阅读，未运行behavior tests；具体测试定义存在不等于覆盖或通过 |
 | 跨节点组合能力 | local documented contract，历史完成是provenance | 依赖root/runtime/ops/consumer与full同candidate验证 | 运行/部署/发行未验证；不能由文档推导 |
 
-身份初始化的历史差距基线为 `b42a9e3fb8c8cd60679936c5f46c2fde6f62cf1e`：旧 `ConfigFileLock` 使用 create-new 标记和 Drop 删除，helper 直接写目标文件。当前 [node_keypair_config](../../../crates/oasis7_chain_runtime/src/host/node_keypair_config.rs) 已接入 [身份事务](../../../crates/oasis7_chain_runtime/src/host/node_keypair_config/transaction.rs)：Unix OS 锁、无私钥意图、私有候选、文件及目录同步、原子发布和同身份重试；[node lifecycle model](../../../crates/oasis7_chain_runtime/src/host/node_lifecycle/model.rs) 继续负责外层世界／目录绑定。正式 v2 的运行租约再将身份绑定到实际 world/chain/genesis 与 writer 目录，并由真实执行／效果签名后台所有者持有。此为 #4975 的本机密钥与正式 v2 运行子范围，整体初始化合同仍为部分实现：不推导新角色准入、绑定跨文件断电保证、生产 custody 或其他七个范围已完成。进程级故障回归与实际执行结果分别见测试映射和实施 PR；真实断电／目标文件系统故障验证仍待执行。
+身份初始化的历史差距基线为 `b42a9e3fb8c8cd60679936c5f46c2fde6f62cf1e`：旧 `ConfigFileLock` 使用 create-new 标记和 Drop 删除，helper 直接写目标文件。当前 [node_keypair_config](../../../crates/oasis7_chain_node_ops/src/host/node_keypair_config.rs) 已接入 [身份事务](../../../crates/oasis7_chain_node_ops/src/host/node_keypair_config/transaction.rs)：Unix OS 锁、无私钥意图、私有候选、文件及目录同步、原子发布和同身份重试；[node lifecycle model](../../../crates/oasis7_chain_node_ops/src/host/node_lifecycle/model.rs) 继续负责外层世界／目录绑定。正式 v2 的运行租约再将身份绑定到实际 world/chain/genesis 与 writer 目录，并由真实执行／效果签名后台所有者持有。此为 #4975 的本机密钥与正式 v2 运行子范围，整体初始化合同仍为部分实现：不推导新角色准入、绑定跨文件断电保证、生产 custody 或其他七个范围已完成。进程级故障回归与实际执行结果分别见测试映射和实施 PR；真实断电／目标文件系统故障验证仍待执行。
 
 ## 4. 边界与结构
 
@@ -162,7 +162,7 @@ accepted、applied、persisted、published必须分别具备各自证据；workf
 
 secret不进入docs/inventory/monitor/artifacts；node/session/consensus/governance identity分开。可用local key不提供KMS/HSM/rotation/revoke/admission。注入不证明libp2p/NAT/公网或当前triad health；role从current runtime status/evidence窗口读取。
 
-当前 transport／consensus 的用途派生由 [signer_derivation.rs](../../../crates/oasis7_chain_runtime/src/host/signer_derivation.rs) 定义；不同域避免跨用途复用，但共用本机 root 仍有共同泄露风险，不能称为独立 custody。治理主体认证、实际成员采用及读取 grant 撤销分别由[安全治理设计](../blockchain/p2p-mainnet-security-governance-readiness.design.md#readiness-governance-authorization)、[成员应用](../blockchain/p2p-mainnet-security-governance-readiness.design.md#readiness-membership-application)和[读取授权](../blockchain/p2p-mainnet-security-governance-readiness.design.md#readiness-full-sync-read-authorization)拥有；node key／PeerId 成功生成不能替代任何一种授权。
+当前 transport／consensus 的用途派生由 [signer_derivation.rs](../../../crates/oasis7_chain_node_ops/src/host/signer_derivation.rs) 定义；不同域避免跨用途复用，但共用本机 root 仍有共同泄露风险，不能称为独立 custody。治理主体认证、实际成员采用及读取 grant 撤销分别由[安全治理设计](../blockchain/p2p-mainnet-security-governance-readiness.design.md#readiness-governance-authorization)、[成员应用](../blockchain/p2p-mainnet-security-governance-readiness.design.md#readiness-membership-application)和[读取授权](../blockchain/p2p-mainnet-security-governance-readiness.design.md#readiness-full-sync-read-authorization)拥有；node key／PeerId 成功生成不能替代任何一种授权。
 
 设计只定义受控输入和失败条件；操作留在现行runbook。当前governed live网络raw-copy禁令和signed-V2边界只适用于该runbook环境，不否定历史/offline local事实。任何真实fleet/health/restore claim需固定inventory/manifest/package/config与同窗口证据，不从triad标签或本地成功推导。
 

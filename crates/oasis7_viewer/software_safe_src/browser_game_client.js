@@ -17,6 +17,9 @@ const comparable = (value) => Array.isArray(value) ? value.map(comparable)
   : value;
 const same = (a, b) => json(comparable(a)) === json(comparable(b));
 export const WORLD_PATHS = Object.freeze({ describe: "/v1/world/describe", owner: "/v1/world/participant-owner-view", view: "/v1/world/view-json", submit: "/v1/world/submit", lookup: "/v1/world/lookup", snapshot: "/v1/world/private-task/goal-snapshot", prepare: "/v1/world/private-task/context-prepare", read: "/v1/world/private-task/context-read", recipe: "/v1/world/private-task/recipe-quote", factory: "/v1/world/private-task/factory-quote" });
+const FORMAL_TASK_READ = "/v1/world/formal-task-read";
+const factoryReady = (p) => p.formalFactory === true && p.formalIndustry === true && p.formalSetup === true
+ && p.formalNative === true && p.formalSnapshot === true && p.formalContextPrepare === true && p.formalContextLookup === true;
 const terminal = (status) => ["committed", "rejected", "expired"].includes(status);
 export function createBrowserGameClient({ config, codec, ownerSigner, executorSigner, participantProofs, agentId, taskId, recovery, formalOnly = false, fetchImpl = globalThis.fetch, gatewayCall, cryptoImpl = globalThis.crypto, signal, beforeEffect = async () => {} } = {}) {
  if (config?.endpoint !== "/api/public/hosted-account/v2" || !/^[a-f0-9]{64}$/.test(config?.servicePublicKey ?? "") || !config?.world?.world_id || !config?.world?.genesis_digest || !agentId || !codec || !ownerSigner || !executorSigner || !recovery) fail("game_configuration_invalid");
@@ -65,10 +68,11 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
     if (operation === "formal_goal_snapshot" && !proofs.formalSnapshot) fail("game_protocol_unavailable");
     if (operation === "formal_context_prepare" && (!proofs.formalSnapshot || !proofs.formalContextPrepare || !proofs.formalContextLookup)) fail("game_protocol_unavailable");
     if (operation === "formal_context_lookup" && !proofs.formalContextLookup) fail("game_protocol_unavailable");
+    if (["formal_task_read", "formal_executor_submit"].includes(operation) && (!boundFence || !factoryReady(proofs))) fail("game_protocol_unavailable");
     return { access: proofs.access, publication };
    }
    return { access: taskOnly ? proofs.access : { ...proofs.access, response_profile: "owner_industry_v1" },
-    setup: proofs.formalSetup === true, native: proofs.formalNative === true, snapshot: proofs.formalSnapshot === true,
+    setup: proofs.formalSetup === true, factory: factoryReady(proofs), native: proofs.formalNative === true, snapshot: proofs.formalSnapshot === true,
     prepare: proofs.formalContextPrepare === true && proofs.formalSnapshot === true && proofs.formalContextLookup === true };
   }
   if (formalOnly) fail("participant_discovery_mismatch");
@@ -80,9 +84,10 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
    const payload = path === WORLD_PATHS.submit ? wire.signed_payload : wire.original;
    const ownerOperation = ["delegation", "game_executor_control", "game_native_delegation"].includes(payload.kind);
    if (formalOnly) {
-    if (!ownerOperation) fail("game_protocol_unavailable");
+    const executorOperation = ["scheduler", "cognition"].includes(payload.kind);
+    if (!ownerOperation && !executorOperation) fail("game_protocol_unavailable");
     const lookup = path === WORLD_PATHS.lookup;
-    const kind = lookup ? "formal_lookup" : ({ delegation: "formal_delegation", game_executor_control: "formal_executor_bind",
+    const kind = lookup ? "formal_lookup" : executorOperation ? "formal_executor_submit" : ({ delegation: "formal_delegation", game_executor_control: "formal_executor_bind",
      game_native_delegation: "formal_native_delegation" })[payload.kind];
     const { access, publication } = await ownerAccess(true, kind);
     const request = lookup ? { schema_version: 1, publication, lookup: wire,
@@ -105,6 +110,16 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
    const { access, publication } = await ownerAccess(true, kind);
    const request = { publication, read: await sign("/v1/world/view", access.read.request, ownerSigner), snapshot: wire };
    return { path: "/entry-owner/control", body: { access, operation: { kind, request } }, snapshotAnchor: publication.anchor };
+  }
+  if (formalOnly && [FORMAL_TASK_READ, WORLD_PATHS.read, WORLD_PATHS.factory, WORLD_PATHS.recipe].includes(path)) {
+   const kind = "formal_task_read";
+   const { access, publication } = path === FORMAL_TASK_READ && wire ? wire : await ownerAccess(true, kind);
+   const read = await sign("/v1/world/view", access.read.request, ownerSigner);
+   const snapshot = await sign(WORLD_PATHS.snapshot, { authority_mode: "native_executor_v1", schema_revision: 2, fence: boundFence });
+   const operation = path === FORMAL_TASK_READ ? { kind: "industry" }
+    : { kind: path === WORLD_PATHS.read ? "context" : path === WORLD_PATHS.factory ? "factory" : "recipe", request: wire };
+   const request = { scope: { publication, read, snapshot }, operation };
+   return { path: "/entry-owner/control", body: { access, operation: { kind, request } }, taskAnchor: publication.anchor };
   }
   // Formal setup never falls through to the ordinary executor or private context routes.
   if (formalOnly) fail("game_protocol_unavailable");
@@ -143,8 +158,17 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
    const formalLookup = gateway.formal && path === WORLD_PATHS.lookup;
    const raw = formalLookup
     ? codec.verifyGatewayResponse("/v1/world/formal-owner-lookup", json(gateway.body.operation.request), signed, serviceKey)
-    : codec.verifyGatewayResponse(path, json(digestRequest), signed, serviceKey);
-   const payload = validate(kind, validationRequest, decoded(raw));
+    : codec.verifyGatewayResponse(path, json(path === FORMAL_TASK_READ ? gateway.body.operation.request : digestRequest), signed, serviceKey);
+   const industry = path === FORMAL_TASK_READ;
+   const payload = validate(kind, industry ? gateway.body.access.read.request : validationRequest, decoded(raw));
+   if (gateway.taskAnchor) {
+    const anchor = gateway.taskAnchor;
+    const commit = industry ? payload.version?.commit : payload.current_public_context?.read_commit;
+    if (!Number.isSafeInteger(anchor.position) || commit?.position !== anchor.position
+      || commit.execution_block_hash !== anchor.record_id || !same(commit.world, world)) fail("game_proof_invalid");
+    if (industry && (!payload.view?.state?.agents?.[agentId]
+     || !same(build("fence", field(payload, ["view", "game_task_control"])), boundFence))) fail("task_fence_changed");
+   }
    if (gateway.formal) {
     if (payload?.formal_profile?.name !== "controlled_single_authority" || payload.formal_profile.version !== 1
      || payload.execution_evidence_scope != null || payload.terminal_recovery_authority != null
@@ -195,7 +219,7 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
   if (!task || (taskId && task.task_id !== taskId) || task.agent_id !== agentId || task.owner_public_key !== ownerSigner.publicKeyHex) fail("task_unavailable");
   const fence = build("fence", task);
   validate("fence", null, fence);
-  return { ...(formalOnly ? { formalSetup: proof.setup, formalNative: proof.native, formalSnapshot: proof.snapshot, formalContextPrepare: proof.prepare } : request.read.request.formal_anchor ? { readOnly: true } : {}), fence, owner: result.view.canonical_agent_owner, logicalTick: codec.build("field", JSON.stringify({ json: json(result), path: ["logical_tick"] })) };
+  return { ...(formalOnly ? { formalSetup: proof.setup, formalNative: proof.native, formalSnapshot: proof.snapshot, formalContextPrepare: proof.prepare, formalFactory: proof.factory } : request.read.request.formal_anchor ? { readOnly: true } : {}), fence, owner: result.view.canonical_agent_owner, logicalTick: codec.build("field", JSON.stringify({ json: json(result), path: ["logical_tick"] })) };
  }
  async function freshFence({ allowUnbound = false } = {}) {
   const current = await readTask();
@@ -208,7 +232,19 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
   validate("fence", null, fence); const current = await freshFence();
   if (!same(current.fence, fence)) fail("task_fence_changed"); boundFence = copy(fence); return copy(boundFence);
  }
+ async function firstFactoryView() {
+  if (!formalOnly) fail("game_protocol_unavailable");
+  // Pin both projections to one owner publication and nonce. Never combine
+  // grants or a starter claim from one cut with a different cut's inventory.
+  const scope = await ownerAccess(true, "formal_task_read");
+  const owner = await observedOwner({ ...scope.access, response_profile: "owner_industry_v1" });
+  const world = await call(FORMAL_TASK_READ, scope, null, "view", null);
+  if (!owner.version?.commit || !same(owner.version.commit, world.version?.commit)
+   || owner.logical_tick !== world.logical_tick) fail("task_fence_changed");
+  return { owner, world };
+ }
  async function publicView() {
+  if (formalOnly) return call(FORMAL_TASK_READ, null, null, "view", null);
   const request = readRequest();
   const proof = await sign(WORLD_PATHS.view, request);
   return call(WORLD_PATHS.view, proof, proof, "view", request);
@@ -243,7 +279,7 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
  }
  async function lookup(original) {
   if (original.kind === "prepare") return preparedOriginal(original, false);
-  if (formalOnly && !["delegation", "executor_bind", "native_grant"].includes(original.kind)) fail("game_protocol_unavailable");
+  if (formalOnly && !["delegation", "executor_bind", "native_grant", "prefix", "action", "outcome"].includes(original.kind)) fail("game_protocol_unavailable");
   const submitted = decoded(original.signedRequest.rawJson);
   if (formalOnly && (submitted.contract_version !== 1 || submitted.deadline_unix_ms !== null)) fail("original_correlation_invalid");
   const payload = field(submitted, ["signed_payload"]);
@@ -261,12 +297,25 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
   try { result = await call(WORLD_PATHS.submit, request, request, "intent", request.correlation, permit); }
   catch (error) { const detail = browserGameDiagnostic(error, "game_session"); fail("operation_unknown", { ...detail, causeCode: detail.code }); }
   // Submission admission is never substituted for an original lookup result.
-  const checked = await lookup(original);
+  let checked;
+  // The formal queue acknowledges admission before the block is published.
+  // Retry only the authenticated lookup, never the original mutation.
+  for (let attempt = 0; ; attempt++) {
+   try { checked = await lookup(original); break; }
+   catch (error) {
+    if (!formalOnly || attempt >= 2 || signal?.aborted || error.code !== "participant_request_failed") throw error;
+    await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+    if (signal?.aborted) fail("stopped");
+   }
+  }
   await recovery.settle(original.operationId, { state: checked.state, receipt: { rawJson: json(checked.receipt) } });
   return checked.receipt;
  }
  async function submit(operationId, lane, payload, context = null, runBudget = null) {
-  if (formalOnly && !["delegation", "executor_bind", "native_grant"].includes(lane)) fail("game_protocol_unavailable");
+  if (formalOnly && !["delegation", "executor_bind", "native_grant"].includes(lane)) {
+   if (!["prefix", "action", "outcome"].includes(lane) || !boundFence || !same(context?.fence, boundFence)
+    || !(await freshFence()).formalFactory) fail("game_protocol_unavailable");
+  }
   const prior = await find(operationId, lane);
   if (prior) { const result = await lookup(prior); await recovery.settle(prior.operationId, { state: result.state, receipt: { rawJson: json(result.receipt) } }); return result.receipt; }
   const request = { contract_version: 1, correlation: build("correlation", { world, payload_json: json(payload) }), deadline_unix_ms: null, signed_payload: payload };
@@ -343,7 +392,7 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
   return result.prepared;
  }
  async function context(operationId, runBudget = null) {
-  if (formalOnly) fail("game_protocol_unavailable");
+  if (formalOnly && (!boundFence || !(await freshFence()).formalFactory)) fail("game_protocol_unavailable");
   // A completed/unknown effect owns this operation forever; never reopen it.
   if (await find(operationId, "action") || await find(operationId, "outcome")) fail("original_result_requires_recovery");
   const prefix = await find(operationId, "prefix");
@@ -358,8 +407,9 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
   return readContext(operationId, identity);
  }
  async function captureContext(operationId, prepared, runBudget = null) {
-  if (formalOnly) fail("game_protocol_unavailable");
-  await freshFence();
+  if (formalOnly && !boundFence) fail("game_protocol_unavailable");
+  const checked = await freshFence();
+  if (formalOnly && !checked.formalFactory) fail("game_protocol_unavailable");
   if (runBudget?.expiredContextRetirements) await checkExpiredRetirement(runBudget);
   const prefix = build("prefix", prepared);
   const result = await submit(operationId, "prefix", { kind: "scheduler", payload: await sign("scheduler", prefix) }, prepared.identity, runBudget);
@@ -485,5 +535,5 @@ export function createBrowserGameClient({ config, codec, ownerSigner, executorSi
   return build("ordinary_starter_claim", { status_json: json(status), agent_id: agentId,
    offer_id: offerId, slot_id: slotId, request_id: requestId });
  }
- return { describe, ownerView, readTask, freshFence, bindFence, publicView, snapshot, context, prepareContext, captureContext, readContext, quote, action, outcome, lookup, recover, retireExpiredContexts, registerExecutor, nativeGrant, starterClaim, hasUnresolved, modelContext, world: copy(world), agentId, executorPublicKey: executorSigner.publicKeyHex };
+ return { describe, ownerView, firstFactoryView, readTask, freshFence, bindFence, publicView, snapshot, context, prepareContext, captureContext, readContext, quote, action, outcome, lookup, recover, retireExpiredContexts, registerExecutor, nativeGrant, starterClaim, hasUnresolved, modelContext, world: copy(world), agentId, executorPublicKey: executorSigner.publicKeyHex };
 }

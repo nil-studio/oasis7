@@ -1,6 +1,8 @@
 use super::*;
 use crate::tests::capability_command_raw_publication_transaction_regressions::indexed_command_fixture;
-use crate::world::paged_actions::tests::{Pages, bootstrap, limits, no_stop, pages, parent, quota, work};
+use crate::world::paged_actions::tests::{
+    Pages, bootstrap, limits, no_stop, pages, parent, quota, work,
+};
 use oasis7_wasm_abi::{ModuleCallFailure, ModuleCallRequest, ModuleEmit, ModuleOutput};
 use serde_json::json;
 #[derive(Clone)]
@@ -265,8 +267,7 @@ fn whole_command_handoff_signed_receipt_and_snapshot_share_one_owner_and_fee_led
             hot.capability_authorization_receipts
         );
         let mut q = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
+        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
         let snapshot = cold.snapshot(&mut ctx, 4 << 20).unwrap();
         assert_eq!(&*snapshot, &hot.snapshot());
     }
@@ -471,8 +472,7 @@ fn whole_command_sandbox_panic_aborts_the_same_frame_without_install() {
         let tick = base.roots.simulation_tick;
         let mut tx = ExecutionTransaction::begin(base, [84; 32], &p, &memory, limits()).unwrap();
         let mut q = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
+        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
         let mut sandbox = Panics(0);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _ = cold.prepare_trusted_command(

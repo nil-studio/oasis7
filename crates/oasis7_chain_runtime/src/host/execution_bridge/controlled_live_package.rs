@@ -332,7 +332,7 @@ fn validate_transition_inner(
     for action in &c.committed_actions {
         action.validate().map_err(|e| format!("{e:?}"))?;
     }
-    if super::driver_replicated_input::has_simulator_or_bootstrap(c)? {
+    if super::driver_replicated_input::validate_profile(c, formal_worlds.is_some())? {
         return Err("guarded execution rejects simulator/bootstrap mutations".into());
     }
     let before: Snapshot = capture::decode_snapshot(before_snapshot_bytes)?;

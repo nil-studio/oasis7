@@ -1,3 +1,4 @@
+import { canStartHostedMap } from "./browser_participant_entry.js";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { createViewerLocalEntry, localCapabilities } from "./viewer_local_entry.js";
 import { createPasskeyAccountClient } from "./viewer_passkey_account_module.js";
@@ -27,7 +28,8 @@ export function LocalGameGate(props) {
     if (namespace && namespace !== caps.namespace) throw new Error("deployment_changed");
     namespace = caps.namespace;
     props.onV2Detected?.();
-    const enabled = caps.enrollment_enabled && caps.first_bind_available === true && reply.passkey?.available === true;
+    const enabled = (!props.mapConfig || (reply.registration_enabled === true && caps.enrollment_recovery === true))
+      && caps.enrollment_enabled && caps.first_bind_available === true && reply.passkey?.available === true;
     if (action === "enroll" && !enabled) throw Object.assign(new Error(), { code: "registration_closed" });
     return enabled;
   }
@@ -101,6 +103,11 @@ export function LocalGameGate(props) {
         entry?.close();
         entry = undefined;
       }
+      if (enrolling && props.mapConfig && !await canStartHostedMap(props.mapConfig, signal)) {
+        if (!signal.aborted) setResult({ phase: "registration_closed" });
+        return;
+      }
+      if (signal.aborted) return;
       entry ??= createViewerLocalEntry({ client: localClient });
       const next = await entry.run(action);
       if (signal.aborted) return;
@@ -108,8 +115,9 @@ export function LocalGameGate(props) {
       if (["account_ready", "existing_session"].includes(next.phase)) {
         const account = await readSession(next.accountId);
         if (!signal.aborted) setResult({ phase: "existing_session", account });
-      } else if (!canStart && ["new_player", "enroll_retry"].includes(next.phase)) {
-        setResult({ phase: "registration_closed" });
+      } else if (["new_player", "enroll_retry"].includes(next.phase)) {
+        const available = canStart && (!props.mapConfig || await canStartHostedMap(props.mapConfig, signal));
+        if (!signal.aborted) setResult(available ? next : { phase: "registration_closed" });
       } else setResult(next);
     } catch (error) {
       if (!signal.aborted) {

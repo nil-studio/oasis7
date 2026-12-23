@@ -3,9 +3,9 @@
 use oasis7_proto::distributed::SnapshotManifest;
 use oasis7_world_state::segmentation as cas;
 
-use oasis7_cas::BlobStore;
 use super::error::WorldError;
 use super::snapshot::{Journal, Snapshot};
+use oasis7_cas::BlobStore;
 
 pub use oasis7_proto::distributed_storage::{JournalSegmentRef, SegmentConfig};
 

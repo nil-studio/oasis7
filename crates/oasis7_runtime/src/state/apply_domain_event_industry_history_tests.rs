@@ -48,7 +48,9 @@ fn compact_settled_industry_history(state: &mut WorldState) {
         state.product_validation_attempts.remove(&job_id);
         state.product_validation_receipts.remove(&job_id);
         state.recipe_completion_receipts.remove(&job_id);
-        state.factory_production_failure_dispositions.remove(&job_id);
+        state
+            .factory_production_failure_dispositions
+            .remove(&job_id);
         state.industry_settlement_orders.remove(&job_id);
     }
 }

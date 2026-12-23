@@ -289,7 +289,8 @@ impl World {
         }
         if !committed {
             crate::service_admission::participant_write::check_unversioned_agent(
-                self, &intent.request.agent_id,
+                self,
+                &intent.request.agent_id,
             )?;
             let mut context = crate::AgentDecisionCausalContextV1::default();
             if let Some(public) = &intent.causal_proposal {

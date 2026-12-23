@@ -57,9 +57,9 @@ impl World {
         work: &mut oasis7_world_incremental::incremental_json_records::JsonWriteWorkV1,
         sink: &mut S,
     ) -> Result<(), oasis7_world_incremental::incremental_field_member::MemberRecordError> {
-        let source = self
-            .borrow_iws_cognition_envelope_v1()
-            .map_err(oasis7_world_incremental::incremental_field_member::MemberRecordError::Invalid)?;
+        let source = self.borrow_iws_cognition_envelope_v1().map_err(
+            oasis7_world_incremental::incremental_field_member::MemberRecordError::Invalid,
+        )?;
         oasis7_world_incremental::incremental_cognition_genesis::prepare_cognition_state_genesis_v1(
             source,
             context,

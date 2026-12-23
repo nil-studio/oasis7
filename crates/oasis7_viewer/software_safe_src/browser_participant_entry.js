@@ -28,11 +28,10 @@ async function boundedText(response, maximum) {
   } finally { try { await reader.cancel(); } catch { /* no raw errors */ } }
 }
 
-// Same-origin authenticated transport shared by the participant and Game Client.
 // Responses remain raw JSON until Rust has verified their signed numeric values.
-export function createBrowserParticipantGateway({ config, accountId, fetchImpl = globalThis.fetch, signal } = {}) {
-  if (config?.endpoint !== "/api/public/hosted-account/v2" || typeof accountId !== "string" || !accountId) fail("participant_configuration_invalid");
-  async function request(path, options = {}, deadline = Date.now() + 30000, callSignal) {
+function participantRequest({ config, fetchImpl = globalThis.fetch, signal }) {
+  if (config?.endpoint !== "/api/public/hosted-account/v2") fail("participant_configuration_invalid");
+  return async function request(path, options = {}, deadline = Date.now() + 30000, callSignal) {
     const stage = ({ "/entry/discovery": "participant_discovery", "/session": "participant_session", "/participant/binding": "participant_binding", "/participant/reservation": "participant_reservation", "/participant/authorize": "participant_authorize", "/participant/owner-view": "participant_owner_view", "/participant/submit": "participant_submit", "/participant/lookup": "participant_lookup", "/entry-owner/control": "owner_control", "/entry-executor/control": "executor_control" })[path];
     const signals = [signal, callSignal].filter(Boolean);
     if (signals.some((item) => item.aborted)) fail("participant_stopped");
@@ -81,7 +80,29 @@ export function createBrowserParticipantGateway({ config, accountId, fetchImpl =
       return await Promise.race([operation, cancelled]);
     } catch (error) { if (error instanceof BrowserParticipantError) { if (error.diagnostic.stage === "participant") error.diagnostic = browserGameDiagnostic({ code: error.code, diagnostic: { ...error.diagnostic, stage } }); throw error; } fail("participant_response_unknown", { stage }); }
     finally { clearTimeout(timer); for (const remove of removers) remove(); }
-  }
+  };
+}
+
+// Only read public discovery before enrollment. Existing players, recovery
+// requests and sign-in must remain independent of new-player availability.
+export async function canStartHostedMap(config, signal) {
+  const request = participantRequest({ config, signal });
+  const info = await discoverBrowserParticipant({ discover: () => request("/entry/discovery") }, config);
+  const policy = info.participant_policy;
+  const phases = info.phase_capabilities;
+  const matches = (actual, expected) => Object.entries(expected).every(([key, value]) => actual?.[key] === value);
+  return policy.authority_source === "governed" && policy.available === true
+    && matches(policy, config.world) && matches(policy.policy, config.world)
+    && matches(policy.policy.identity_namespace, config.identity)
+    && policy.policy.enabled === true && policy.policy.registry_complete === true
+    && ["formal_participant_lookup", "formal_owner_view", "formal_owner_lookup", "formal_device_control",
+      "formal_first_factory", "formal_handover", "formal_task_create", "formal_goal_publish", "complete_cold_entry",
+      "participant_registration"].every(name => phases[name] === true);
+}
+
+export function createBrowserParticipantGateway({ config, accountId, fetchImpl, signal } = {}) {
+  if (typeof accountId !== "string" || !accountId) fail("participant_configuration_invalid");
+  const request = participantRequest({ config, fetchImpl, signal });
   return {
     discover: () => request("/entry/discovery"),
     async gatewayCall(path, body, { rawBody, beforeSend, signal: callSignal } = {}) {

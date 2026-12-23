@@ -290,6 +290,7 @@ jobs:
       RESERVE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-protected-reserve]') }}
       SIZING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-request-sizing]') }}
       CATALOG: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-rule-plan-catalog]') }}
+      BOUND_SOURCE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[compare-bound-source]') }}
       AOT_WORKER: ${{ github.event_name == 'pull_request' && (contains(github.event.pull_request.body, '[compare-rule-plan-aot]') || contains(github.event.pull_request.body, '[compare-rule-plan-catalog]')) }}
       PROFILE_WORKER: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[profile-rule-plan-worker]') }}
       FLOOR_TAIL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[native-floor-tail]') }}
@@ -313,6 +314,10 @@ jobs:
           if [[ "$FLOOR_TAIL" == true && ( "$NATIVE_TAIL" == true || "$COMPARE_REQUESTED" == true ||
                 "$PROFILE_WORKER" == true || "$AOT_WORKER" == true || "$HOST_FLOOR" == true ) ]]; then
             echo "::error::Use [native-floor-tail] only with [run-rule-plan-short]"
+            exit 1
+          fi
+          if [[ "$BOUND_SOURCE" == true && ( "$CATALOG" != true || "$SIZING" == true || "$CHARGE" == true ) ]]; then
+            echo "::error::Source references require the pinned catalog and unchanged sizing and debits"
             exit 1
           fi
           if [[ "$SIGNAL" == true && "$DISPATCH" != true ]]; then
@@ -414,7 +419,7 @@ jobs:
               --working-directory="$PWD" --setenv="PATH=$PATH" --setenv="HOME=$HOME" \
               --property=MemoryAccounting=yes --property=MemoryMax=4G --property=RuntimeMaxSec=600 \
               --setenv="OASIS7_WORKER_CGROUP_PEAK_PATH=/sys/fs/cgroup/system.slice/$unit/memory.peak" \
-              --setenv="OASIS7_WASM_WORKER_TEST_BIN=$PWD/$worker" \
+              --setenv="OASIS7_WASM_WORKER_TEST_BIN=$PWD/$worker" --setenv="OASIS7_BENCH_SAVE_SOURCES=$BOUND_SOURCE" \
               "$PWD/target/release/examples/rule_plan_full_tick_bench" --prepare-catalog "$catalog" \
               --out "$catalog/discovery.json" > output/rule-plan/catalog.txt
             pins=$(sed -n 's/^catalog-pins //p' output/rule-plan/catalog.txt)
@@ -537,6 +542,10 @@ jobs:
               fi
               set -- "$@" "--setenv=OASIS7_BENCH_PROTECTED_CHARGE=$arm"
             fi
+            if [[ "$BOUND_SOURCE" == true ]]; then
+              # Keep the ordinary streaming meter and its shadow checks on both sides.
+              set -- "$@" "--setenv=OASIS7_BENCH_REQUEST_SIZING=stream"
+            fi
             local position=last
             if [[ "$DISPATCH" == true ]]; then
               # Counterbalance the dispatch forms within each untraced arm.
@@ -568,6 +577,7 @@ jobs:
             fi
             if [[ "$RESERVE" == true ]]; then grep -Fx "protected-reserve=$reserve" "$log"; fi
             if [[ "$CHARGE" == true ]]; then grep -Fx "protected-charge=$arm" "$log"; fi
+            if [[ "$BOUND_SOURCE" == true ]]; then grep -Fx "request-sizing=stream" "$log"; fi
             if [[ "$SIZING" == true ]]; then grep -Fx "request-sizing=$arm" "$log"; fi
           }
           out=output/rule-plan
@@ -614,6 +624,10 @@ jobs:
               cold=(--setenv=OASIS7_BENCH_CATALOG_ARM=jit)
               warm=--setenv=OASIS7_BENCH_CATALOG_ARM=aot
               if [[ "${SIZING:-false}" == true || "${CHARGE:-false}" == true ]]; then cold=("$warm"); fi
+              if [[ "${BOUND_SOURCE:-false}" == true ]]; then
+                cold=(--setenv=OASIS7_BENCH_CATALOG_ARM=full)
+                warm=--setenv=OASIS7_BENCH_CATALOG_ARM=reference
+              fi
             fi
             trace=--setenv=OASIS7_BENCH_CHILD_TRACE=1
             measure base "$candidate" "$out/base.json" "$out/base.txt" "$trace" "${cold[@]}"
@@ -981,7 +995,8 @@ jobs:
           sizing = os.environ.get("SIZING") == "true"
           charge = os.environ.get("CHARGE") == "true"
           reserve = os.environ.get("RESERVE") == "true"
-          pinned = sizing or charge
+          bound = os.environ.get("BOUND_SOURCE") == "true"
+          pinned = sizing or charge or bound
 
           def check_graph(row, baseline, trace, prepared):
               key = row["scenario_id"]
@@ -1151,6 +1166,30 @@ jobs:
                             for dispatch, group in groups.items()}
               Path("dispatch.json").write_text(json.dumps(out, indent=2))
 
+          def check_transport(runs):
+              report = {}
+              for name, rows in runs.items():
+                  reference = name.startswith("candidate") or name == "measurements"
+                  report[name] = {}
+                  for key, row in rows.items():
+                      totals = dict(calls=0, logical_bytes=0, file_bytes=0, source_bytes=0)
+                      baseline = runs["base"][key]["host_ticks"]
+                      for tick, h in zip(row["worker_ticks"], baseline, strict=True):
+                          t = tick["transport"]
+                          require(t.keys() == totals.keys() and all(type(v) is int and v >= 0 for v in t.values()), key)
+                          require(t["calls"] == h["batches"] and t["logical_bytes"] == h["canonical_request_bytes"], key)
+                          require(t["source_bytes"] == (h["artifact_bytes"] if reference else 0), key)
+                          if reference and t["calls"]:
+                              require(0 < t["file_bytes"] < t["logical_bytes"] - t["source_bytes"], key)
+                          else:
+                              require(t["file_bytes"] == t["logical_bytes"], key)
+                          for f in totals:
+                              totals[f] += t[f]
+                      report[name][key] = totals
+              for a,b in (("base1","base"),("base2","base"),("candidate1","measurements"),("candidate2","measurements")):
+                  require(report[a] == report[b], (a,b))
+              Path("transport.json").write_text(json.dumps(report, indent=2))
+
           def compare_graph(env, ref):
               runs = {}
               work = {}
@@ -1165,6 +1204,8 @@ jobs:
                       require(0 < sum(w["parallel"] for w in work[name].values()) < calls, name)
               result = {}
               host_report(runs)
+              if bound:
+                  check_transport(runs)
               if os.environ.get("DISPATCH") == "true":
                   dispatch_report(env, runs)
               focus = []
@@ -1182,6 +1223,8 @@ jobs:
                       left, right = ("view","direct") if charge else ("stream","fast")
                       if reserve:
                           left, right = "split", "paired"
+                      if bound:
+                          left, right = "full", "reference"
                       for prefix in ("","traced_"):
                           result[k][prefix+left] = result[k].pop(prefix+"jit")
                           result[k][prefix+right] = result[k].pop(prefix+"aot")
@@ -1196,6 +1239,8 @@ jobs:
                       label = "Protected charge, view vs direct with pinned AOT"
                   if reserve:
                       label = "Host reservation, split vs paired with direct debits and pinned AOT"
+                  if bound:
+                      label = "Full vs source reference, pinned AOT. Logical request bytes stay fixed. See transport.json for file and source bytes"
                   print(f"### {label}, untraced ABBA (diagnostic only)", file=output)
                   print("Nearest-rank tick execution samples. Wall throughput includes submission and GC for advancing runs. Parallel child work overlaps. See graph.json for all rows.", file=output)
                   for k in focus:
@@ -1207,7 +1252,7 @@ jobs:
           if os.environ.get("CATALOG") == "true":
               compare_graph(env, ref)
           lines = ["### Single-use worker, factory wear only", "",
-                   "The same worker executable and full request are used in every arm.",
+                   "The same worker executable and logical request are used in every arm.",
                    "AOT load includes engine init, reading, verification and deserialization.",
                    "Times below are means per advancing tick. The paired report uses untraced samples.", "",
                    "| Run | Traced calls (all wear) | Compile ms | AOT load ms | Whole ms |",

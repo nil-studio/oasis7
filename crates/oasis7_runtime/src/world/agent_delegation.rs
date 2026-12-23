@@ -6,8 +6,8 @@ use super::transition::{
     BorrowedWorldView, DurableCommitConfirmation, PreparedStagedCommit, RootInstallContext,
     StagedTransition, SubsystemDelta, TransitionContext, TransitionReject,
 };
-use crate::service_admission::participant_write::check_unversioned_agent;
 use crate::cognition_recovery::cognition_digest_v1;
+use crate::service_admission::participant_write::check_unversioned_agent;
 use crate::{Action, WorldError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -399,7 +399,6 @@ impl World {
         ledger.grants.insert(grant.grant_id.clone(), grant);
         Ok(())
     }
-
 
     /// Production host binding: selects current scope and derives cost from
     /// the exact native action. No caller/provider accounting is accepted.

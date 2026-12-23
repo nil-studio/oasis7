@@ -546,49 +546,6 @@
   font-size: 11px;
 }
 
-.auth-gate__dialog .trial-mission {
-  display: grid;
-  gap: 12px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-.trial-mission p { margin: 0; }
-.trial-mission small { color: var(--muted); }
-.trial-mission button { min-height: 44px; white-space: normal; }
-.auth-gate__dialog button.trial-action {
-  color: #10221e;
-  background: #9fe1c5;
-  border-color: #9fe1c5;
-  font-weight: 700;
-}
-.auth-gate__dialog button.trial-action:hover { background: #c1f4da; }
-.trial-stock {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px;
-  border-block: 1px solid #5c766c;
-  font-variant-numeric: tabular-nums;
-}
-.trial-stock b { color: #9fe1c5; }
-.trial-mission > *, .trial-field textarea, .trial-field input { min-width: 0; max-width: 100%; }
-.trial-field { display: grid; gap: 6px; }
-.trial-field textarea { width: 100%; resize: vertical; font: inherit; }
-.trial-manual { display: flex; flex-wrap: wrap; gap: 6px; }
-.trial-manual button { flex: 1 1 130px; font-size: 13px; }
-.trial-log { margin: 0; padding-inline-start: 22px; color: var(--muted-strong); font-size: 13px; }
-.trial-field input, .trial-mission select {
-  min-height: 44px;
-  padding-inline: 10px;
-  font: inherit;
-  font-size: 14px;
-  color: inherit;
-  background-color: #1e302b;
-  border: 1px solid #5c766c;
-  border-radius: 10px;
-}
-
 /* Hosted local identity entry. The cover stays separate from the live map. */
 .auth-gate.local-gate {
   grid-template-columns: minmax(0, 1fr);

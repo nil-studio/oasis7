@@ -55,10 +55,9 @@ fn invalid_or_cancelled_prefix_never_changes_table_and_refunds_candidate() {
         vec![slot(0, 1), slot(0, 1)],
         vec![slot(0, 0)],
     ] {
-        assert!(
-            table
-                .prepare_publish_batch(&slots, &memory, &mut |_, _| Ok(()))
-                .is_err()
+        assert_dedup_prepared_err(
+            &table.prepare_publish_batch(&slots, &memory, &mut |_, _| Ok(())),
+            "table .prepare_publish_batch(&slots, &memory, &mut |_, _| Ok(()))",
         );
         assert!(table.slots().is_empty());
         assert_eq!(memory.used(), baseline);
@@ -82,12 +81,11 @@ fn prepared_publication_requires_the_table_owning_memory_pool_before_work() {
     let slots = [slot(1, 1)];
     let baseline = owner.used();
     for input in [&slots[..0], &slots[..]] {
-        assert!(
-            table
-                .prepare_publish_batch(input, &foreign, &mut |_, _| {
-                    panic!("a foreign pool must be refused before probing the table")
-                })
-                .is_err()
+        assert_dedup_prepared_err(
+            &table.prepare_publish_batch(input, &foreign, &mut |_, _| {
+                panic!("a foreign pool must be refused before probing the table")
+            }),
+            "table .prepare_publish_batch(input, &foreign, &mut |_, _| { panic!(\"a...",
         );
         assert!(table.slots().is_empty());
         assert_eq!(foreign.used(), 0);
@@ -112,7 +110,7 @@ fn candidate_memory_n_minus_one_and_n_admission() {
             result.unwrap().install();
             assert_eq!(table.slots().len(), 1);
         } else {
-            assert!(result.is_err());
+            assert_dedup_prepared_err(&result, "result");
             drop(result);
             assert!(table.slots().is_empty());
         }
@@ -170,17 +168,16 @@ fn colliding_cold_lookup_debits_each_actual_probe_and_stops_on_original_work_err
     );
     assert_eq!(calls, 9);
     calls = 0;
-    assert!(
-        table
-            .lookup_metered(&[0; 16], 8 * BUCKETS as u32, &mut |_, _| {
-                calls += 1;
-                if calls == 10 {
-                    Err(std::io::Error::other("cancel"))
-                } else {
-                    Ok(())
-                }
-            })
-            .is_err()
+    assert_dedup_prepared_err(
+        &table.lookup_metered(&[0; 16], 8 * BUCKETS as u32, &mut |_, _| {
+            calls += 1;
+            if calls == 10 {
+                Err(std::io::Error::other("cancel"))
+            } else {
+                Ok(())
+            }
+        }),
+        "table .lookup_metered(&[0; 16], 8 * BUCKETS as u32, &mut |_, _| { cal...",
     );
     assert_eq!(calls, 10);
     assert_eq!(
@@ -211,23 +208,20 @@ fn capacity_preflight_counts_new_streams_across_the_complete_batch() {
             .unwrap();
     }
     let too_many = [a, slot(0, 2), b];
-    assert!(
-        table
-            .preflight_sequences(&too_many, key, &pool, &mut |_, _| Ok(()))
-            .is_err()
+    assert_dedup_prepared_err(
+        &table.preflight_sequences(&too_many, key, &pool, &mut |_, _| Ok(())),
+        "table .preflight_sequences(&too_many, key, &pool, &mut |_, _| Ok(()))",
     );
-    assert!(
-        table
-            .prepare_publish_batch(&too_many, &pool, &mut |_, _| Ok(()))
-            .is_err()
+    assert_dedup_prepared_err(
+        &table.prepare_publish_batch(&too_many, &pool, &mut |_, _| Ok(())),
+        "table .prepare_publish_batch(&too_many, &pool, &mut |_, _| Ok(()))",
     );
     let fits = [a, slot(0, 2), slot(last, 2)];
-    assert!(
-        table
-            .preflight_sequences(&fits, key, &pool, &mut |_, _| Err(std::io::Error::other(
-                "cancel"
-            )))
-            .is_err()
+    assert_dedup_prepared_err(
+        &table.preflight_sequences(&fits, key, &pool, &mut |_, _| {
+            Err(std::io::Error::other("cancel"))
+        }),
+        "table .preflight_sequences(&fits, key, &pool, &mut |_, _| Err(std::io...",
     );
     table
         .preflight_sequences(&fits, key, &pool, &mut |_, _| Ok(()))
@@ -235,4 +229,20 @@ fn capacity_preflight_counts_new_streams_across_the_complete_batch() {
     assert_eq!(table.slots().len(), MAX_SESSIONS - 1);
     assert_eq!(table.classify(&[0; 16], last, 1), SequenceDecision::Execute);
     assert_eq!(pool.used(), baseline);
+}
+
+fn assert_dedup_prepared_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

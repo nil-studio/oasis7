@@ -74,7 +74,7 @@ pub(super) mod action_to_event_economy;
 mod action_to_event_gameplay;
 mod action_to_event_gameplay_meta;
 mod action_to_event_policy_contract;
-pub(in crate::world) use oasis7_runtime_kernel::world::action_to_event_policy_contract_rejection as action_to_event_policy_contract_rejection;
+pub(in crate::world) use oasis7_runtime_kernel::world::action_to_event_policy_contract_rejection;
 pub(super) mod collect_data_command;
 mod core_policy_root;
 mod main_token;
