@@ -5,7 +5,7 @@
 - 配对需求文档：[CI 瘦身、同源熔断与安全退场需求](ci-slimming-and-retirement.prd.md)（`PRD-TESTING-CI-SLIM-001`）
 - 配套运营规程：[CI 瘦身治理原则、分级裁剪方案与安全退场标准流程](ci-slimming-and-retirement-governance.md)
 - 相邻系统设计：[CI 分级执行设计](ci-tiered-execution.design.md)、[CI 控制面通用引擎与业务策略解耦](ci-engine-and-policy-decoupling.design.md)、[版本化 CI 独立基础包设计](ci-versioned-foundation-package.design.md)
-- 审读基线：`nil-studio/oasis7@8bcf4e564ff50af52959faebc8ca31b8aff420d3`
+- 审读基线：`nil-studio/oasis7@8fe65a551a4c0b8063b7c4224050d6154c83a211`
 
 ## 1. 问题、目标与非目标
 
@@ -33,9 +33,9 @@
 
 ## 3. 当前状态、目标状态与差距
 
-| 子系统 | 当前状态（基线 `8bcf4e56`） | 目标状态 | 剩余差距与维护边界 |
+| 子系统 | 当前状态（基线 `8fe65a55`） | 目标状态 | 剩余差距与维护边界 |
 | --- | --- | --- | --- |
-| 工作流资产与过渡脚手架清退 | 活跃 `.github/workflows/*.yml` 已收敛为 21 个文件（16 个独立工作流 + 5 个 `_reusable-*.yml`，含 `#10513` 新增的标签幂等清理工作流 `rust-label-noop-cleanup.yml`）；`pr-fast-preview.yml`、`ecs-build-metrics.yml`、`codeql-rust-model-diagnostic.yml` 已删除，`codeql.yml` 已移出 PR 同步路径，`#10297`/`#10298` 已清退 7,755 行过渡影子代码 | 持续保持零 0 运行死流、零无阻断权高频陪跑、过渡开关 TTL 不超过双版本窗口 | `ci/policy.toml` 已推进至 `ci_version = "1.6.0"`（`#10525`），后续按 Step 4 继续移除残余 `v1` 分区兼容垫片 |
+| 工作流资产与过渡脚手架清退 | 活跃 `.github/workflows/*.yml` 已收敛为 21 个文件（16 个独立工作流 + 5 个 `_reusable-*.yml`，含 `#10513` 新增的标签幂等清理工作流 `rust-label-noop-cleanup.yml`）；`pr-fast-preview.yml`、`ecs-build-metrics.yml`、`codeql-rust-model-diagnostic.yml` 已删除，`codeql.yml` 已移出 PR 同步路径，`#10297`/`#10298` 已清退 7,755 行过渡影子代码，`#10322`/`#10372`/`#10525` 已完成 `ci_version = "1.6.0"` 封版、拆离动态耗时表、退役旧 5 分片 `v1` 协议并关闭 `#10250` | 持续保持零 0 运行死流、零无阻断权高频陪跑、过渡开关 TTL 不超过双版本窗口 | 无未结切换缺口；单 owner 不分片模式与跨 `policy_sha` `N <-> N-1` 验证器分层按常态安全边界维护 |
 | `periodic-full` 同源保鲜与熔断 | `scripts/ci-full-result.py` 与 `tools/oasis7-ci/src/full_result_decision.rs` 均已实现 `SAME_SHA_FRESHNESS_SECONDS = 86400` 及三类跳过/熔断判定，并接入 `rust-full.yml` | 静止期零无效重复重跑、故障期不刷爆账单且绝不掩盖主线红灯或伪造发版资格 | 下游 `ecs-packages.yml`、`release-packages.yml`、`testnet-packages.yml` 升级时持续通过契约单测守护 `verify` 只读回执链路 |
 
 ## 4. 边界、组件结构与设计条款

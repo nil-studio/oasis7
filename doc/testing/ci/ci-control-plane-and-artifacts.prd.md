@@ -6,7 +6,7 @@
 - 上游：[testing 主 PRD](../prd.md#testing-sc-2)
 - 配对系统设计：[CI 控制面通用引擎与业务策略解耦设计](ci-engine-and-policy-decoupling.design.md)、[版本化 CI 独立基础包与五层防回退设计](ci-versioned-foundation-package.design.md)、[CI 基础镜像设计](ci-base-images.design.md)、[Preview provider 原生测试附属产物设计](preview-provider-native-test-artifacts.design.md)
 - 相邻契约：[CI 分级执行 PRD](ci-tiered-execution.prd.md)、[CI 瘦身与退场需求](ci-slimming-and-retirement.prd.md)
-- 审读基线：`nil-studio/oasis7@1b370a8c0f618f9cc29ccac11c4b8c635548b0fa`
+- 审读基线：`nil-studio/oasis7@8fe65a551a4c0b8063b7c4224050d6154c83a211`
 
 ## 1. 定位、目标与非目标
 
@@ -93,10 +93,10 @@ Trace ID: O7-REQ-5179ea10-dd90-49d4-90f3-495180610205
 
 - 系统设计状态：已覆盖
 - 系统设计依据：[附属产物准备、验证与投递合同](preview-provider-native-test-artifacts.design.md#preview-provider-native-design)、[候选构建容器与延迟 WASM 夹具并行合并](ci-base-images.design.md#ci-base-image-trust)
-- 实现状态：已实现待验证
+- 实现状态：已验证
 - 实现与验证依据：[`scripts/ci-test-artifacts.py`](../../../scripts/ci-test-artifacts.py)、[`tools/oasis7-ci/tests/cargo_target_cache_cli.rs`](../../../tools/oasis7-ci/tests/cargo_target_cache_cli.rs)、[`tools/oasis7-ci/tests/phase4_atomic_multicore.rs`](../../../tools/oasis7-ci/tests/phase4_atomic_multicore.rs)、[`scripts/tests/ci-formal-process-ordinary-delivery.test.py`](../../../scripts/tests/ci-formal-process-ordinary-delivery.test.py)
-- 核对日期与基线：`2026-12-21`；基线 `nil-studio/oasis7@8bcf4e564ff50af52959faebc8ca31b8aff420d3`（`#10277` 落地原生 `target-stage` / 回滚与多核 `pack-delivery`，`#10291` 落地并行 `oasis7-wasm-fixtures-candidate` 将候选构建从约 51 分钟压降至 29 分 39 秒）
-- 剩余范围：在 `1.6.0` 切流后进一步清理 `ci-test-artifacts.py` 内的过渡兼容字典并持续观测分片均衡度
+- 核对日期与基线：`2026-12-23`；基线 `nil-studio/oasis7@8fe65a551a4c0b8063b7c4224050d6154c83a211`（含 `#10277` 原生 `target-stage` / 回滚与多核打包、`#10291` 并行 `oasis7-wasm-fixtures-candidate`、`#10372` 正式切流 `oasis7-ci 1.6.0` `target-stage` 并退役旧 5 分片 `ORDINARY_ARTIFACT_PARTITIONS` / `_rollback_restored_target` / `_FALLBACK_EXECUTE_LANE_POLICY` 及关闭 `#10250`、`#10525`/`#10551` 多核 SHA-256 与 `pigz` 并行 `pack/unpack-delivery`，以及 `#10682`/`#10740`/`#10751` 候选编译与执行分片动态均衡闭环）；环境：Hosted Linux CI（`Rust` Run `51354998340` 与 `Rust Full` Run `51127169581` 候选构建、WASM 夹具合流与分片解包门禁）及本地 `oasis7-ci` `cli_contracts`（`cargo_target_cache_cli`、`phase4_atomic_multicore`）与 `ci-formal-process-ordinary-delivery.test.py` 契约单测；验收范围：原生 `target-stage` / `target-restore` 异常自动回滚零残余、有界多核分片打包解包、并行 `oasis7-wasm-fixtures-candidate` 与只读 `sync_builtin_wasm_identity` 同源 fail-closed 合并验签（见 `AC-CI-ART-001`）
+- 剩余范围：无（现存 `_DEFAULT_STRUCTURAL_ARTIFACT_POLICY` 与内联执行车道默认配置仅服务脱离完整工作树的离线单测夹具，`artifact-v1` `partitions=["all"]` 为窄变更单 owner 不分片正式契约，`legacy_viewer_process_consumers` 随旧架构退役主线 `#10573` 独立演进）
 
 <a id="ac-ci-art-001"></a>
 #### AC-CI-ART-001：同源验签注入、缓存恢复回滚与延迟夹具合流验收
@@ -134,7 +134,7 @@ Trace refs: O7-REQ-afda920e-abb8-4509-aae7-9641217e3115；对应 [REQ-CI-IMG-001
 | --- | --- | --- | --- | --- |
 | [REQ-CI-ENG-001](#req-ci-eng-001) | `O7-REQ-5a8a5112-cacd-4e72-aa09-e64b37d68916` | 已覆盖 | 已验证 | `ci-engine-and-policy-decoupling.design.md#three-layer-architecture` |
 | [REQ-CI-PKG-001](#req-ci-pkg-001) | `O7-REQ-50b155b6-f08c-4783-a7c8-7a20f0bfa968` | 已覆盖 | 部分实现 | `ci-versioned-foundation-package.design.md#foundation-package-boundary-and-permissions` |
-| [REQ-CI-ART-001](#req-ci-art-001) | `O7-REQ-5179ea10-dd90-49d4-90f3-495180610205` | 已覆盖 | 已实现待验证 | `preview-provider-native-test-artifacts.design.md#preview-provider-native-design` |
+| [REQ-CI-ART-001](#req-ci-art-001) | `O7-REQ-5179ea10-dd90-49d4-90f3-495180610205` | 已覆盖 | 已验证 | `preview-provider-native-test-artifacts.design.md#preview-provider-native-design` |
 | [REQ-CI-IMG-001](#req-ci-img-001) | `O7-REQ-afda920e-abb8-4509-aae7-9641217e3115` | 已覆盖 | 已验证 | `ci-base-images.design.md#ci-base-image-structure` |
 
 ## 5. 相邻权威与维护触发
