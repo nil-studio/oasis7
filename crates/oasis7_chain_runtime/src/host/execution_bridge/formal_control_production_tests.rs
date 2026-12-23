@@ -19,11 +19,12 @@ struct Run {
 }
 
 impl Run {
+    #[inline(never)]
     fn open(
         &self,
         terminal: &VerifiedFormalReadAnchorV1,
         ordinary_through: u64,
-    ) -> Result<Writer, String> {
+    ) -> Result<Box<Writer>, String> {
         let pins: Vec<_> = self
             .pins
             .iter()
@@ -45,6 +46,7 @@ impl Run {
             self.primary.clone(),
             self.replica.clone(),
         )
+        .map(Box::new)
     }
 
     fn next(
@@ -71,7 +73,9 @@ impl Run {
 
     fn step(&mut self, writer: &mut Writer, actions: Vec<NodeConsensusAction>) {
         let input = self.next(writer, actions);
-        let proof = writer.commit(&input).unwrap();
+        let proof = writer.commit(&input).unwrap_or_else(|err| {
+            panic!("commit at height {} failed: {err}", input.context.height)
+        });
         let id = writer.anchor().head().head().record_id;
         self.pins.push((input, proof_digest(&proof).unwrap()));
         writer.acknowledge(&id).unwrap();
@@ -113,6 +117,27 @@ fn start_action(writer: &Writer, proof: &ProductionProofV1) -> NodeConsensusActi
 
 #[test]
 fn qualified_task_prefix_then_restart_at_debit_and_query_original_after_delivery() {
+    // This end-to-end case nests the ordinary execution driver, the
+    // participant writer and full-world verification. Use the same stack
+    // budget as the formal service tests, without changing production threads.
+    std::thread::Builder::new()
+        .name("participant-production-restart".into())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(check_production_restart)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[inline(never)]
+fn establish_task() -> (
+    Run,
+    Box<World>,
+    VerifiedFormalReadAnchorV1,
+    [ControlProofV1; 2],
+    String,
+    GameTaskFenceV1,
+) {
     let (mut world, _, proofs) = registered();
     let key = &proofs[0].signer.request.account_key;
     let agent = world.capability_revocation_state().participants.bindings[key]
@@ -126,7 +151,7 @@ fn qualified_task_prefix_then_restart_at_debit_and_query_original_after_delivery
             fixtures::h(50),
             |_| fixtures::h(83),
         );
-    let (root, hook, origin, mut proofs) = open_world(world, initial, proofs);
+    let (root, hook, origin, proofs) = open_world(world, initial, proofs);
     drop(hook);
     let mut run = Run {
         root,
@@ -163,16 +188,27 @@ fn qualified_task_prefix_then_restart_at_debit_and_query_original_after_delivery
         );
     }
     let base = ordinary.anchor().clone();
-    let through = base.head().record().position;
-    let task = game_task::current_control(ordinary.world(), &agent)
-        .unwrap()
-        .unwrap();
+    let expected = GameTaskFenceV1::from_control(
+        &game_task::current_control(ordinary.world(), &agent)
+            .unwrap()
+            .unwrap(),
+    );
     drop(ordinary);
+    (run, Box::new(before), base, proofs, agent, expected)
+}
+
+fn check_production_restart() {
+    let (mut run, before, base, mut proofs, agent, expected) = establish_task();
+    let through = base.head().record().position;
     assert_formal_writer_control_err(
         &run.open(&base, through - 1),
         "ordinary result misclassified as controls",
     );
     let mut writer = run.open(&base, through).unwrap();
+    let task = game_task::current_control(writer.world(), &agent)
+        .unwrap()
+        .unwrap();
+    assert_eq!(GameTaskFenceV1::from_control(&task), expected);
     let mut grant = proofs[0].signer.request.clone();
     let ControlChangeV1::Grant(scope) = &mut grant.change else {
         unreachable!()
