@@ -121,15 +121,14 @@ fn unknown_master_foreign_world_bad_signature_and_zero_sequence_are_atomic_rejec
         (damaged, 1),
         (known.encode(), 0),
     ] {
-        assert!(
-            world
-                .append_capability_authorization_event_batch(vec![
-                    CapabilityAuthorizationEvent::SessionDelegationRegistered {
-                        certificate_bytes,
-                        host_tick
-                    }
-                ])
-                .is_err()
+        assert_session_delegation_err(
+            &world.append_capability_authorization_event_batch(vec![
+                CapabilityAuthorizationEvent::SessionDelegationRegistered {
+                    certificate_bytes,
+                    host_tick,
+                },
+            ]),
+            "world .append_capability_authorization_event_batch(vec![ CapabilityAu...",
         );
         assert_eq!(world.snapshot(), before);
     }
@@ -216,26 +215,22 @@ fn registered_delegation_is_rechecked_at_commit_sequence_even_for_expired_intent
     );
     // An expired intent is a no-op only while its registered certificate is
     // still valid at the actual next Host commit sequence.
-    assert!(
-        world
-            .validate_stage_s1_prepared_delegation(&intent, 101, SCOPE_GAMEPLAY, 0)
-            .is_err()
+    assert_session_delegation_err(
+        &world.validate_stage_s1_prepared_delegation(&intent, 101, SCOPE_GAMEPLAY, 0),
+        "world .validate_stage_s1_prepared_delegation(&intent, 101, SCOPE_GAME...",
     );
-    assert!(
-        world
-            .validate_stage_s1_prepared_delegation(&intent, 2, SCOPE_GAMEPLAY, 11)
-            .is_err()
+    assert_session_delegation_err(
+        &world.validate_stage_s1_prepared_delegation(&intent, 2, SCOPE_GAMEPLAY, 11),
+        "world .validate_stage_s1_prepared_delegation(&intent, 2, SCOPE_GAMEPL...",
     );
-    assert!(
-        world
-            .validate_stage_s1_prepared_delegation(&intent, 2, 1 << 63, 0)
-            .is_err()
+    assert_session_delegation_err(
+        &world.validate_stage_s1_prepared_delegation(&intent, 2, 1 << 63, 0),
+        "world .validate_stage_s1_prepared_delegation(&intent, 2, 1 << 63, 0)",
     );
     intent.delegation.certificate_digest[0] ^= 1;
-    assert!(
-        world
-            .validate_stage_s1_prepared_delegation(&intent, 2, SCOPE_GAMEPLAY, 0)
-            .is_err()
+    assert_session_delegation_err(
+        &world.validate_stage_s1_prepared_delegation(&intent, 2, SCOPE_GAMEPLAY, 0),
+        "world .validate_stage_s1_prepared_delegation(&intent, 2, SCOPE_GAMEPL...",
     );
     assert_eq!(world.snapshot(), before);
 }
@@ -345,4 +340,20 @@ fn paid_session_authority_borrows_the_original_writer_and_retained_root() {
     drop(writer);
     drop(lock);
     std::fs::remove_dir_all(directory).unwrap();
+}
+
+fn assert_session_delegation_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

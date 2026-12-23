@@ -290,7 +290,7 @@ fn authority_wal_operations_refuse_short_budget_or_cancellation_without_install(
                     prepared.prepare_wal_operations(maximum, ctx)
                 });
                 if cancel {
-                    assert!(result.is_err());
+                    assert_s1_authority_err(&result, "result");
                 } else {
                     assert!(matches!(
                         result,
@@ -352,7 +352,7 @@ fn stage_s1_commitment_rejects_stale_clock_or_cancellation_before_publication() 
                 let commit_tick = if cancellation { COMMIT } else { COMMIT + 1 };
                 let result = frame.prepare_stage_s1_authorization_root(commit_tick, LIMIT);
                 if cancellation {
-                    assert!(result.is_err());
+                    assert_s1_authority_err(&result, "result");
                 } else {
                     assert!(matches!(
                         result,
@@ -892,13 +892,12 @@ mod intent_session_recheck {
                                 assert_eq!(joined[2].original, wires[1]);
                             }
                             drop(batch);
-                            assert!(
-                                frame
-                                    .admit_stage_s1_batch(writer, &[], &wires, &scope, LIMIT)
-                                    .is_err()
+                            assert_s1_authority_err(
+                                &frame.admit_stage_s1_batch(writer, &[], &wires, &scope, LIMIT),
+                                "frame .admit_stage_s1_batch(writer, &[], &wires, &scope, LIMIT)",
                             );
                         } else {
-                            assert!(result.is_err(), "{case}");
+                            assert_s1_authority_err(&result, case);
                         }
                         assert_aborted(frame);
                     },
@@ -1023,10 +1022,9 @@ mod intent_session_recheck {
                             .as_str(),
                         expected.world().capability_authorization_root()
                     );
-                    assert!(
-                        frame
-                            .record_stage_s1_build(&batch, Some((id, &result)), LIMIT)
-                            .is_err()
+                    assert_s1_authority_err(
+                        &frame.record_stage_s1_build(&batch, Some((id, &result)), LIMIT),
+                        "frame .record_stage_s1_build(&batch, Some((id, &result)), LIMIT)",
                     );
                     assert_aborted(frame);
                 },
@@ -1043,3 +1041,19 @@ mod queue_tests;
 #[cfg(unix)]
 #[path = "paged_tick_stage_s1_authority_batch_tests.rs"]
 mod authority_batch_tests;
+
+fn assert_s1_authority_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

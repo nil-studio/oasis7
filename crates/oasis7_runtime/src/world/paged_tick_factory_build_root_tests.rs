@@ -335,9 +335,12 @@ fn paid_factory_completion_root_refuses_at_last_cancel_without_publishing() {
                 let result = frame.prefix_state_root(MAXIMUM);
                 enabled.set(false);
                 if refuse {
-                    assert!(result.is_err());
+                    assert_factory_build_root_err(&result, "result");
                     assert_eq!(polls.get(), stop.get());
-                    assert!(frame.contribute(|_| Ok(())).is_err());
+                    assert_factory_build_root_err(
+                        &frame.contribute(|_| Ok(())),
+                        "frame.contribute(|_| Ok(()))",
+                    );
                     assert!(frame.base.state.pending_factory_builds.contains_key(&job));
                     assert!(frame.base.state.factories.is_empty());
                     assert!(frame.base.state.factory_construction_receipts.is_empty());
@@ -554,7 +557,10 @@ fn paid_factory_due_census_rejects_an_alias_before_any_append() {
                 );
                 assert!(frame.commands.stage.is_none());
                 assert!(frame.pending_builds.settled.is_empty());
-                assert!(frame.contribute(|_| Ok(())).is_err());
+                assert_factory_build_root_err(
+                    &frame.contribute(|_| Ok(())),
+                    "frame.contribute(|_| Ok(()))",
+                );
             },
         );
     }
@@ -584,9 +590,12 @@ fn paid_factory_due_census_last_stop_aborts_the_complete_private_batch() {
                 let count = frame.commands.stage.as_ref().unwrap().private_event_count();
                 assert_eq!(count, 5);
                 if should_stop {
-                    assert!(result.is_err());
+                    assert_factory_build_root_err(&result, "result");
                     assert_eq!(polls.get(), stop.get());
-                    assert!(frame.prefix_state_root(MAXIMUM).is_err());
+                    assert_factory_build_root_err(
+                        &frame.prefix_state_root(MAXIMUM),
+                        "frame.prefix_state_root(MAXIMUM)",
+                    );
                     assert!(frame.base.state.factories.is_empty());
                     assert_eq!(frame.base.state.pending_factory_builds.len(), 6);
                 } else {
@@ -694,4 +703,20 @@ fn paid_factory_due_census_keeps_a_same_tick_selected_start_pending() {
             );
         },
     );
+}
+
+fn assert_factory_build_root_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
