@@ -249,7 +249,11 @@ fn package_hash_observation(
     hash_us: Option<u128>,
 ) -> std::io::Result<()> {
     // Source filename only: never log a runtime/artifact path, bytes or digest.
-    let source = caller.file().rsplit(['/', '\\']).next().unwrap_or("unknown");
+    let source = caller
+        .file()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("unknown");
     writeln!(
         writer,
         "package_test {event} elapsed_us={elapsed_us} source={source}:{} held_len={held_len:?} read_position={read_position:?} hash_us={hash_us:?}",
