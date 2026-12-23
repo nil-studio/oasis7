@@ -60,7 +60,7 @@ This remains a display obligation: JSON metadata tests do not verify native/wasm
 
 ### Integration and verification
 
-Primary implementation surfaces are `crates/oasis7_world_state/src/events.rs`, `crates/oasis7_world_service/src/consensus_action_payload.rs`, `crates/oasis7_node/src/node_runtime_core.rs`, chain-runtime transfer/explorer APIs, and `oasis7_launcher_backend` (`oasis7_web_launcher` / `oasis7_game_launcher`). （旧 egui `oasis7_client_launcher` 包及其 `transfer_auth` native/wasm 命令已随 #7419 移除，不再作为当前 `main` 验证入口。）
+Primary implementation surfaces are `crates/oasis7_world_state_records/src/events.rs`, `crates/oasis7_world_service/src/consensus_action_payload.rs`, `crates/oasis7_node/src/node_runtime_core.rs`, chain-runtime transfer/explorer APIs, and `oasis7_launcher_backend` (`oasis7_web_launcher` / `oasis7_game_launcher`). （旧 egui `oasis7_client_launcher` 包及其 `transfer_auth` native/wasm 命令已随 #7419 移除，不再作为当前 `main` 验证入口。）
 
 Required targeted evidence (backend/chain scope; chain-side signature verification does not substitute for current client UI, public-network, or restart acceptance):
 

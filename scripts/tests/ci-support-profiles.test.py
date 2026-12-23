@@ -1247,7 +1247,7 @@ run_selected_workspace_support
 
             for benign_path in (
                 'crates/oasis7_formal_protocol/src/lib.rs',
-                'crates/oasis7_world_state/src/events/domain_event.rs',
+                'crates/oasis7_world_state_records/src/events/domain_event.rs',
                 'crates/oasis7_agent_api/src/model.rs',
                 'crates/oasis7_runtime/Cargo.toml',
             ):

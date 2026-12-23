@@ -622,6 +622,9 @@ mod shard_tests {
                     model.types[*name]
                         .0
                         .starts_with("crates/oasis7_world_state")
+                        || model.types[*name]
+                            .0
+                            .starts_with("crates/oasis7_world_state_records")
                 })
                 .cloned()
                 .collect::<BTreeSet<_>>();
@@ -760,7 +763,7 @@ mod shard_tests {
         let action = "crates/oasis7_agent_api/src/world_action/action.rs :: Action";
         let command = "crates/oasis7_agent_api/src/world_action/world_rule.rs :: Rule";
         let wasm = "crates/oasis7_wasm_abi/src/lib.rs :: ModuleEvent";
-        let support = "crates/oasis7_world_state/src/events.rs :: ActionEnvelope";
+        let support = "crates/oasis7_world_state_records/src/events.rs :: ActionEnvelope";
         assert_eq!(world_state_group(action, true), "actions");
         assert_eq!(world_state_group(action, false), "retained_actions");
         assert_eq!(world_state_group(command, true), "commands");

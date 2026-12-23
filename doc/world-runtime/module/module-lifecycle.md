@@ -517,7 +517,7 @@ artifact_identity_hash = H("oasis7/module-artifact-identity/v1",
 #### 从治理提案到正式激活
 
 1. 对照[现行治理发布](../../../crates/oasis7_runtime/src/world/governance_publication.rs)，按同一 proposal_id 和历史治理上下文复验原始提案、获批完整清单摘要及其治理证书。原提案中的 `module_changes` 参与批准摘要。
-2. 按原版本校验并投影模块变更。若解析出变更，按 [without_module_changes](../../../crates/oasis7_world_state/src/manifest.rs) 取应用清单，否则沿用原清单。沿用原清单哈希算法，核对同一发表事务的模块事件、`ManifestUpdated` 及 `Governance::Applied`。只有证明该转换对应本次升级，才以切换前及实际应用后的清单摘要核对 `base_manifest_hash` 和 `new_manifest_hash`。获批摘要与应用摘要可不同，即使相同也要复验治理授权。
+2. 按原版本校验并投影模块变更。若解析出变更，按 [without_module_changes](../../../crates/oasis7_world_state_records/src/manifest.rs) 取应用清单，否则沿用原清单。沿用原清单哈希算法，核对同一发表事务的模块事件、`ManifestUpdated` 及 `Governance::Applied`。只有证明该转换对应本次升级，才以切换前及实际应用后的清单摘要核对 `base_manifest_hash` 和 `new_manifest_hash`。获批摘要与应用摘要可不同，即使相同也要复验治理授权。
 3. 按 `governance_receipt_ref` 的长度和摘要复核治理原件，确认其绑定同一提案及批准决定，排除依赖本次 activation_id 或包含块哈希的循环引用，并以适用 profile 的独立正式证明核对激活 core、包含位置和[生效边界](../design.md#runtime-activation-first-inclusion)。应用事件摘要、签名者列表与治理证书均不能补出缺失的激活证书。缺原件或不能证明三者关联时阻断新版本选取。上述目标不增设现行事件字段。
 
 <a id="activation-evidence-retention"></a>

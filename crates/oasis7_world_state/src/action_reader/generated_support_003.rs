@@ -144,7 +144,7 @@ decode_struct!(oasis7_agent_api::world_action::GovernanceAuthorizedActionV1, rou
     ),
 });
 
-// Source: crates/oasis7_world_state/src/governance.rs :: GovernanceEvent
+// Source: crates/oasis7_world_state_records/src/governance.rs :: GovernanceEvent
 decode_enum!(crate::governance::GovernanceEvent, roundtrip_governance_event, adjacent, "type", "data", {
     "Proposed" => Proposed {
         proposal_id: ("proposal_id", u64, required),
@@ -295,7 +295,7 @@ decode_enum!(crate::governance::GovernanceEvent, roundtrip_governance_event, adj
     },
 });
 
-// Source: crates/oasis7_world_state/src/governance.rs :: GovernanceFinalityEpochSnapshot
+// Source: crates/oasis7_world_state_records/src/governance.rs :: GovernanceFinalityEpochSnapshot
 decode_struct!(crate::governance::GovernanceFinalityEpochSnapshot, roundtrip_governance_finality_epoch_snapshot {
     epoch_id: ("epoch_id", u64, required),
     threshold_bps: ("threshold_bps", u16, default),
@@ -307,7 +307,7 @@ decode_struct!(crate::governance::GovernanceFinalityEpochSnapshot, roundtrip_gov
     validator_stakes: ("validator_stakes", std::collections::BTreeMap<String, u64>, default),
 });
 
-// Source: crates/oasis7_world_state/src/state/industry_state.rs :: LocationAnchorV1
+// Source: crates/oasis7_world_state_records/src/industry_records.rs :: LocationAnchorV1
 decode_struct!(
     crate::state::LocationAnchorV1,
     roundtrip_location_anchor_v1 {
@@ -318,7 +318,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/events/domain_event.rs :: LogisticsOwnerPayout
+// Source: crates/oasis7_world_state_records/src/events/domain_event.rs :: LogisticsOwnerPayout
 decode_struct!(
     crate::events::LogisticsOwnerPayout,
     roundtrip_logistics_owner_payout {
@@ -327,7 +327,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/main_token.rs :: MainTokenGenesisAllocationBucketState
+// Source: crates/oasis7_world_state_records/src/main_token.rs :: MainTokenGenesisAllocationBucketState
 decode_struct!(
     crate::main_token::MainTokenGenesisAllocationBucketState,
     roundtrip_main_token_genesis_allocation_bucket_state {
@@ -342,7 +342,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/main_token.rs :: MainTokenNodePointsBridgeDistribution
+// Source: crates/oasis7_world_state_records/src/main_token.rs :: MainTokenNodePointsBridgeDistribution
 decode_struct!(
     crate::main_token::MainTokenNodePointsBridgeDistribution,
     roundtrip_main_token_node_points_bridge_distribution {
@@ -352,7 +352,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/manifest.rs :: Manifest
+// Source: crates/oasis7_world_state_records/src/manifest.rs :: Manifest
 decode_struct!(
     crate::manifest::Manifest,
     roundtrip_manifest {
@@ -361,14 +361,14 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/manifest.rs :: ManifestPatch
+// Source: crates/oasis7_world_state_records/src/manifest.rs :: ManifestPatch
 decode_struct!(crate::manifest::ManifestPatch, roundtrip_manifest_patch {
     base_manifest_hash: ("base_manifest_hash", String, required),
     ops: ("ops", Vec<crate::manifest::ManifestPatchOp>, required),
     new_version: ("new_version", Option<u64>, default),
 });
 
-// Source: crates/oasis7_world_state/src/manifest.rs :: ManifestPatchOp
+// Source: crates/oasis7_world_state_records/src/manifest.rs :: ManifestPatchOp
 decode_enum!(crate::manifest::ManifestPatchOp, roundtrip_manifest_patch_op, adjacent, "op", "data", {
     "Set" => Set {
         path: ("path", crate::types::PatchPath, required),
@@ -379,7 +379,7 @@ decode_enum!(crate::manifest::ManifestPatchOp, roundtrip_manifest_patch_op, adja
     },
 });
 
-// Source: crates/oasis7_world_state/src/manifest.rs :: ManifestUpdate
+// Source: crates/oasis7_world_state_records/src/manifest.rs :: ManifestUpdate
 decode_struct!(
     crate::manifest::ManifestUpdate,
     roundtrip_manifest_update {
@@ -388,7 +388,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/events.rs :: MaterialMarketQuote
+// Source: crates/oasis7_world_state_records/src/events.rs :: MaterialMarketQuote
 decode_struct!(
     crate::events::MaterialMarketQuote,
     roundtrip_material_market_quote {
@@ -403,7 +403,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/world_event.rs :: ModuleRuntimeChargeEvent
+// Source: crates/oasis7_world_state_records/src/world_event.rs :: ModuleRuntimeChargeEvent
 decode_struct!(
     crate::world_event::ModuleRuntimeChargeEvent,
     roundtrip_module_runtime_charge_event {
@@ -429,7 +429,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/effect.rs :: OriginKind
+// Source: crates/oasis7_world_state_records/src/effect.rs :: OriginKind
 decode_enum!(crate::effect::OriginKind, roundtrip_origin_kind, external, "", "", {
     "reducer" => Reducer,
     "plan" => Plan,
@@ -437,7 +437,7 @@ decode_enum!(crate::effect::OriginKind, roundtrip_origin_kind, external, "", "",
     "system" => System,
 });
 
-// Source: crates/oasis7_world_state/src/service_admission/participant.rs :: ParticipantEntryPolicyV1
+// Source: crates/oasis7_world_state_records/src/service_admission/participant.rs :: ParticipantEntryPolicyV1
 decode_struct!(
     crate::service_admission::participant::ParticipantEntryPolicyV1,
     roundtrip_participant_entry_policy_v1 {
@@ -458,7 +458,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantMigrationBindingV1
+// Source: crates/oasis7_world_state_records/src/service_admission/participant_policy.rs :: ParticipantMigrationBindingV1
 decode_struct!(
     crate::service_admission::participant_policy::ParticipantMigrationBindingV1,
     roundtrip_participant_migration_binding_v1 {
@@ -473,7 +473,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantMigrationManifestV1
+// Source: crates/oasis7_world_state_records/src/service_admission/participant_policy.rs :: ParticipantMigrationManifestV1
 decode_struct!(crate::service_admission::participant_policy::ParticipantMigrationManifestV1, roundtrip_participant_migration_manifest_v1 {
     api_rev: ("api_rev", u32, required),
     policy_digest: ("policy_digest", String, required),
@@ -499,7 +499,7 @@ decode_struct!(crate::service_admission::participant_policy::ParticipantMigratio
     ),
 });
 
-// Source: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantPolicyProofV1
+// Source: crates/oasis7_world_state_records/src/service_admission/participant_policy.rs :: ParticipantPolicyProofV1
 decode_struct!(crate::service_admission::participant_policy::ParticipantPolicyProofV1, roundtrip_participant_policy_proof_v1 {
     manifest: (
         "manifest",
@@ -514,7 +514,7 @@ decode_struct!(crate::service_admission::participant_policy::ParticipantPolicyPr
     signatures: ("signatures", std::collections::BTreeMap<String, String>, required),
 });
 
-// Source: crates/oasis7_world_state/src/policy.rs :: PolicyDecision
+// Source: crates/oasis7_world_state_records/src/policy.rs :: PolicyDecision
 decode_enum!(crate::policy::PolicyDecision, roundtrip_policy_decision, adjacent, "decision", "data", {
     "Allow" => Allow,
     "Deny" => Deny {
@@ -522,7 +522,7 @@ decode_enum!(crate::policy::PolicyDecision, roundtrip_policy_decision, adjacent,
     },
 });
 
-// Source: crates/oasis7_world_state/src/policy.rs :: PolicyDecisionRecord
+// Source: crates/oasis7_world_state_records/src/policy.rs :: PolicyDecisionRecord
 decode_struct!(
     crate::policy::PolicyDecisionRecord,
     roundtrip_policy_decision_record {
@@ -534,7 +534,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/state/industry_state.rs :: ProductValidationAttemptV1
+// Source: crates/oasis7_world_state_records/src/industry_records.rs :: ProductValidationAttemptV1
 decode_struct!(crate::state::ProductValidationAttemptV1, roundtrip_product_validation_attempt_v1 {
     job_id: ("job_id", u64, default),
     validation_index: ("validation_index", Option<u32>, default),
@@ -547,7 +547,7 @@ decode_struct!(crate::state::ProductValidationAttemptV1, roundtrip_product_valid
     ),
 });
 
-// Source: crates/oasis7_world_state/src/state.rs :: ProductValidationDeliveryCursor
+// Source: crates/oasis7_world_state_records/src/industry_records.rs :: ProductValidationDeliveryCursor
 decode_struct!(
     crate::state::ProductValidationDeliveryCursor,
     roundtrip_product_validation_delivery_cursor {
@@ -556,7 +556,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/state/industry_state.rs :: ProductValidationReceiptV1
+// Source: crates/oasis7_world_state_records/src/industry_records.rs :: ProductValidationReceiptV1
 decode_struct!(crate::state::ProductValidationReceiptV1, roundtrip_product_validation_receipt_v1 {
     job_id: ("job_id", u64, default),
     validation_index: ("validation_index", Option<u32>, default),
@@ -575,7 +575,7 @@ decode_struct!(crate::state::ProductValidationReceiptV1, roundtrip_product_valid
     failure_detail: ("failure_detail", Option<String>, default),
 });
 
-// Source: crates/oasis7_world_state/src/governance.rs :: ProposalDecision
+// Source: crates/oasis7_world_state_records/src/governance.rs :: ProposalDecision
 decode_enum!(crate::governance::ProposalDecision, roundtrip_proposal_decision, adjacent, "decision", "data", {
     "Approve" => Approve,
     "Reject" => Reject {
@@ -583,7 +583,7 @@ decode_enum!(crate::governance::ProposalDecision, roundtrip_proposal_decision, a
     },
 });
 
-// Source: crates/oasis7_world_state/src/effect.rs :: ReceiptParticipantSignature
+// Source: crates/oasis7_world_state_records/src/effect.rs :: ReceiptParticipantSignature
 decode_struct!(
     crate::effect::ReceiptParticipantSignature,
     roundtrip_receipt_participant_signature {
@@ -592,7 +592,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/effect.rs :: ReceiptSignature
+// Source: crates/oasis7_world_state_records/src/effect.rs :: ReceiptSignature
 decode_struct!(crate::effect::ReceiptSignature, roundtrip_receipt_signature {
     algorithm: ("algorithm", crate::effect::SignatureAlgorithm, required),
     signature_hex: ("signature_hex", String, required),
@@ -662,7 +662,7 @@ decode_enum!(oasis7_agent_api::world_quote::RejectReason, roundtrip_reject_reaso
     },
 });
 
-// Source: crates/oasis7_world_state/src/rules.rs :: ResourceDelta
+// Source: crates/oasis7_world_state_records/src/rules.rs :: ResourceDelta
 decode_struct!(crate::rules::ResourceDelta, roundtrip_resource_delta {
     entries: (
         "entries",
@@ -671,13 +671,13 @@ decode_struct!(crate::rules::ResourceDelta, roundtrip_resource_delta {
     ),
 });
 
-// Source: crates/oasis7_world_state/src/main_token.rs :: RestrictedStarterClaimRefundSink
+// Source: crates/oasis7_world_state_records/src/main_token.rs :: RestrictedStarterClaimRefundSink
 decode_enum!(crate::main_token::RestrictedStarterClaimRefundSink, roundtrip_restricted_starter_claim_refund_sink, external, "", "", {
     "beneficiary_restricted_balance" => BeneficiaryRestrictedBalance,
     "source_treasury_bucket" => SourceTreasuryBucket,
 });
 
-// Source: crates/oasis7_world_state/src/snapshot.rs :: RollbackEvent
+// Source: crates/oasis7_world_state_records/src/rollback_records.rs :: RollbackEvent
 decode_struct!(
     crate::snapshot::RollbackEvent,
     roundtrip_rollback_event {
@@ -694,7 +694,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/rules.rs :: RuleDecisionRecord
+// Source: crates/oasis7_world_state_records/src/rules.rs :: RuleDecisionRecord
 decode_struct!(crate::rules::RuleDecisionRecord, roundtrip_rule_decision_record {
     action_id: ("action_id", u64, required),
     module_id: ("module_id", String, required),
@@ -705,7 +705,7 @@ decode_struct!(crate::rules::RuleDecisionRecord, roundtrip_rule_decision_record 
     notes: ("notes", Vec<String>, default),
 });
 
-// Source: crates/oasis7_world_state/src/rules.rs :: RuleVerdict
+// Source: crates/oasis7_world_state_records/src/rules.rs :: RuleVerdict
 decode_enum!(crate::rules::RuleVerdict, roundtrip_rule_verdict, external, "", "", {
     "allow" => Allow,
     "deny" => Deny,
@@ -770,7 +770,7 @@ decode_enum!(oasis7_client_api::safe_alternative::SafeAlternativeOperationV1, ro
     },
 });
 
-// Source: crates/oasis7_world_state/src/effect.rs :: SignatureAlgorithm
+// Source: crates/oasis7_world_state_records/src/effect.rs :: SignatureAlgorithm
 decode_enum!(crate::effect::SignatureAlgorithm, roundtrip_signature_algorithm, external, "", "", {
     "hmac_sha256" => HmacSha256,
     "ed25519" => Ed25519,
@@ -787,7 +787,7 @@ decode_generic_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/snapshot.rs :: SnapshotMeta
+// Source: crates/oasis7_world_state_records/src/rollback_records.rs :: SnapshotMeta
 decode_struct!(
     crate::snapshot::SnapshotMeta,
     roundtrip_snapshot_meta {
@@ -795,7 +795,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/task_terminal_v2.rs :: TaskTerminalRecordV2
+// Source: crates/oasis7_world_state_records/src/task_terminal_v2.rs :: TaskTerminalRecordV2
 decode_struct!(crate::task_terminal_v2::TaskTerminalRecordV2, roundtrip_task_terminal_record_v2 {
     schema_revision: ("schema_revision", u32, required),
     original: (
@@ -809,7 +809,7 @@ decode_struct!(crate::task_terminal_v2::TaskTerminalRecordV2, roundtrip_task_ter
     closed: ("closed", oasis7_agent_api::game::GameTaskClosedV2, required),
 });
 
-// Source: crates/oasis7_world_state/src/gameplay_state.rs :: WarParticipantOutcome
+// Source: crates/oasis7_world_state_records/src/gameplay_state.rs :: WarParticipantOutcome
 decode_struct!(
     crate::gameplay_state::WarParticipantOutcome,
     roundtrip_war_participant_outcome {
@@ -820,7 +820,7 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_world_state/src/world_event.rs :: WorldEvent
+// Source: crates/oasis7_world_state_records/src/world_event.rs :: WorldEvent
 decode_struct!(crate::world_event::WorldEvent, roundtrip_world_event {
     id: ("id", u64, required),
     time: ("time", u64, required),
@@ -828,7 +828,7 @@ decode_struct!(crate::world_event::WorldEvent, roundtrip_world_event {
     body: ("body", crate::world_event::WorldEventBody, required),
 });
 
-// Source: crates/oasis7_world_state/src/world_event.rs :: WorldEventBody
+// Source: crates/oasis7_world_state_records/src/world_event.rs :: WorldEventBody
 decode_enum!(crate::world_event::WorldEventBody, roundtrip_world_event_body, adjacent, "kind", "payload", {
     "Domain" => Domain (crate::events::DomainEvent),
     "EffectQueued" => EffectQueued (crate::effect::EffectIntent),

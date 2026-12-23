@@ -62,7 +62,8 @@ impl FinalityKeyRotationRecordV1 {
     }
 }
 
-pub(crate) trait RotationRecord {
+#[doc(hidden)]
+pub trait RotationRecord {
     fn validate_record(&self) -> Result<(), String>;
     fn rotation_id(&self) -> Result<&str, String>;
 }
@@ -87,12 +88,14 @@ pub fn validate_finality_key_rotation_history_capacity(
     }
     Ok(())
 }
-pub(crate) fn deserialize_finality_key_rotations<'de, D: serde::Deserializer<'de>>(
+#[doc(hidden)]
+pub fn deserialize_finality_key_rotations<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<BTreeMap<String, FinalityKeyRotationRecordV1>, D::Error> {
     deserialize_rotation_records(d)
 }
-pub(crate) fn deserialize_rotation_records<
+#[doc(hidden)]
+pub fn deserialize_rotation_records<
     'de,
     R: RotationRecord + Deserialize<'de>,
     D: serde::Deserializer<'de>,
@@ -141,7 +144,8 @@ pub(crate) fn deserialize_rotation_records<
     d.deserialize_map(Rotations(std::marker::PhantomData))
 }
 
-pub(crate) fn serialize_rotation_records<R: RotationRecord + Serialize, S: serde::Serializer>(
+#[doc(hidden)]
+pub fn serialize_rotation_records<R: RotationRecord + Serialize, S: serde::Serializer>(
     records: &BTreeMap<String, R>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
@@ -162,14 +166,10 @@ pub(crate) fn serialize_rotation_records<R: RotationRecord + Serialize, S: serde
     }
     records.serialize(serializer)
 }
-pub(crate) struct FinalityKeyRotationHistoryRef<'a>(
-    pub &'a BTreeMap<String, FinalityKeyRotationRecordV1>,
-);
+#[doc(hidden)]
+pub struct FinalityKeyRotationHistoryRef<'a>(pub &'a BTreeMap<String, FinalityKeyRotationRecordV1>);
 impl Serialize for FinalityKeyRotationHistoryRef<'_> {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         serialize_rotation_records(self.0, s)
     }
 }
-#[cfg(test)]
-#[path = "governance_finality_rotation_tests.rs"]
-pub(super) mod tests;

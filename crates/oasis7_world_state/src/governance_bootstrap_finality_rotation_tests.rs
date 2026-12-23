@@ -379,7 +379,7 @@ fn both_sources_share_capacity_without_changing_individual_bounds() {
         "{overflow_err}"
     );
     let mut state = snapshot();
-    let admitted = super::super::finality_rotation::tests::record("admitted");
+    let admitted = super::super::finality_rotation_tests::record("admitted");
     state
         .state
         .governance_finality_key_rotations

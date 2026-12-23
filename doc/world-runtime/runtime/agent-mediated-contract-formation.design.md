@@ -59,7 +59,7 @@ Trace refs: O7-REQ-16ef3247-1587-4cd8-84ab-03a9bb18a17f。
 
 | 对象/能力 | 当前状态（基线） | 目标状态 | 差距/假设 | 证据或 owner |
 | --- | --- | --- | --- | --- |
-| native 合同动作与状态 | 公开 Open/Accept/Settle；状态 Open/Accepted/Settled/Expired；没有本专题的 Cancel 动作 | 独立版本的非绑定形成协议与一次性双腿结算 | 不能给旧 enum 加语义或把旧 Open 改名 offered | [Action](../../../crates/oasis7_agent_api/src/world_action/action.rs)、[状态](../../../crates/oasis7_world_state/src/gameplay_state.rs) |
+| native 合同动作与状态 | 公开 Open/Accept/Settle；状态 Open/Accepted/Settled/Expired；没有本专题的 Cancel 动作 | 独立版本的非绑定形成协议与一次性双腿结算 | 不能给旧 enum 加语义或把旧 Open 改名 offered | [Action](../../../crates/oasis7_agent_api/src/world_action/action.rs)、[状态](../../../crates/oasis7_world_state_records/src/gameplay_state.rs) |
 | 旧 AtomicExchange | Settle 是 creator 向 counterparty 的一腿付款，带税、成功声誉奖励及限制；Open 到期已可扣 creator 声誉 | 两条明示资源腿同次提交；未提交不改变声誉，成功不新授奖励 | 旧协议不是双腿交换，也不满足 offered 零后果 | [校验][r2]、[到期](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs)、[发布][r3] |
 | Service | Open/Settle 明确拒绝 `service contracts unavailable: collateral/evidence/remedy not implemented`；原子到期筛选排除 Service | 此 profile 仍明确拒绝 | 没有新增服务义务、证据或救济 | [校验][r2]、[发布][r3] |
 | 权限和资源 | 已有 current owner/identity resolver、定向 Data permission；普通 EmitResourceTransfer 检查 GeoPos 厘米距离为 0；旧 Settle 无同项显式检查 | 在一次提交上绑定两方 owner/identity、双方腿、当前位置和各方向 grant | 存在基础设施不证明完整合同接受已接入 | [owner](../../../crates/oasis7_runtime/src/world/industrial_control.rs)、[资源转移][r1]、[Data permission](../../../crates/oasis7_world_state/src/state.rs) |

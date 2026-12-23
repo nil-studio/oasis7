@@ -231,7 +231,7 @@ impl Fixture for oasis7_agent_api::world_action::GovernanceAuthorizedActionV1 {
     }
 }
 
-// Original: crates/oasis7_world_state/src/governance.rs :: GovernanceEvent
+// Original: crates/oasis7_world_state_records/src/governance.rs :: GovernanceEvent
 impl Fixture for crate::governance::GovernanceEvent {
     fn fixture() -> Self {
         Self::Proposed {
@@ -386,7 +386,7 @@ impl Fixture for oasis7_agent_api::world_action::GovernanceFinalityCertificate {
     }
 }
 
-// Original: crates/oasis7_world_state/src/governance.rs :: GovernanceFinalityEpochSnapshot
+// Original: crates/oasis7_world_state_records/src/governance.rs :: GovernanceFinalityEpochSnapshot
 impl Fixture for crate::governance::GovernanceFinalityEpochSnapshot {
     fn fixture() -> Self {
         Self {
@@ -457,7 +457,7 @@ impl Fixture for oasis7_agent_api::world_action::IndustrialRefV1 {
     }
 }
 
-// Original: crates/oasis7_world_state/src/state/industry_state.rs :: LocationAnchorV1
+// Original: crates/oasis7_world_state_records/src/industry_records.rs :: LocationAnchorV1
 impl Fixture for crate::state::LocationAnchorV1 {
     fn fixture() -> Self {
         Self {
@@ -469,7 +469,7 @@ impl Fixture for crate::state::LocationAnchorV1 {
     }
 }
 
-// Original: crates/oasis7_world_state/src/events/domain_event.rs :: LogisticsOwnerPayout
+// Original: crates/oasis7_world_state_records/src/events/domain_event.rs :: LogisticsOwnerPayout
 impl Fixture for crate::events::LogisticsOwnerPayout {
     fn fixture() -> Self {
         Self {
@@ -508,7 +508,7 @@ impl Fixture for oasis7_agent_api::world_action::MainTokenConfig {
     }
 }
 
-// Original: crates/oasis7_world_state/src/main_token.rs :: MainTokenGenesisAllocationBucketState
+// Original: crates/oasis7_world_state_records/src/main_token.rs :: MainTokenGenesisAllocationBucketState
 impl Fixture for crate::main_token::MainTokenGenesisAllocationBucketState {
     fn fixture() -> Self {
         Self {
@@ -564,7 +564,7 @@ impl Fixture for oasis7_agent_api::world_action::MainTokenIssuanceSplitPolicy {
     }
 }
 
-// Original: crates/oasis7_world_state/src/main_token.rs :: MainTokenNodePointsBridgeDistribution
+// Original: crates/oasis7_world_state_records/src/main_token.rs :: MainTokenNodePointsBridgeDistribution
 impl Fixture for crate::main_token::MainTokenNodePointsBridgeDistribution {
     fn fixture() -> Self {
         Self {
@@ -585,7 +585,7 @@ impl Fixture for oasis7_agent_api::world_action::MainTokenTreasuryDistribution {
     }
 }
 
-// Original: crates/oasis7_world_state/src/manifest.rs :: Manifest
+// Original: crates/oasis7_world_state_records/src/manifest.rs :: Manifest
 impl Fixture for crate::manifest::Manifest {
     fn fixture() -> Self {
         Self {
@@ -595,7 +595,7 @@ impl Fixture for crate::manifest::Manifest {
     }
 }
 
-// Original: crates/oasis7_world_state/src/manifest.rs :: ManifestPatch
+// Original: crates/oasis7_world_state_records/src/manifest.rs :: ManifestPatch
 impl Fixture for crate::manifest::ManifestPatch {
     fn fixture() -> Self {
         Self {
@@ -606,7 +606,7 @@ impl Fixture for crate::manifest::ManifestPatch {
     }
 }
 
-// Original: crates/oasis7_world_state/src/manifest.rs :: ManifestPatchOp
+// Original: crates/oasis7_world_state_records/src/manifest.rs :: ManifestPatchOp
 impl Fixture for crate::manifest::ManifestPatchOp {
     fn fixture() -> Self {
         Self::Set {
@@ -625,7 +625,7 @@ impl Fixture for crate::manifest::ManifestPatchOp {
     }
 }
 
-// Original: crates/oasis7_world_state/src/manifest.rs :: ManifestUpdate
+// Original: crates/oasis7_world_state_records/src/manifest.rs :: ManifestUpdate
 impl Fixture for crate::manifest::ManifestUpdate {
     fn fixture() -> Self {
         Self {
@@ -635,7 +635,7 @@ impl Fixture for crate::manifest::ManifestUpdate {
     }
 }
 
-// Original: crates/oasis7_world_state/src/events.rs :: MaterialMarketQuote
+// Original: crates/oasis7_world_state_records/src/events.rs :: MaterialMarketQuote
 impl Fixture for crate::events::MaterialMarketQuote {
     fn fixture() -> Self {
         Self {
@@ -664,7 +664,7 @@ impl Fixture for oasis7_agent_api::world_action::ModuleInstallTarget {
     }
 }
 
-// Original: crates/oasis7_world_state/src/world_event.rs :: ModuleRuntimeChargeEvent
+// Original: crates/oasis7_world_state_records/src/world_event.rs :: ModuleRuntimeChargeEvent
 impl Fixture for crate::world_event::ModuleRuntimeChargeEvent {
     fn fixture() -> Self {
         Self {
@@ -721,7 +721,7 @@ impl Fixture for oasis7_agent_api::world_action::NodeSettlement {
     }
 }
 
-// Original: crates/oasis7_world_state/src/effect.rs :: OriginKind
+// Original: crates/oasis7_world_state_records/src/effect.rs :: OriginKind
 impl Fixture for crate::effect::OriginKind {
     fn fixture() -> Self {
         Self::Reducer
@@ -734,7 +734,7 @@ impl Fixture for crate::effect::OriginKind {
     }
 }
 
-// Original: crates/oasis7_world_state/src/service_admission/participant.rs :: ParticipantEntryPolicyV1
+// Original: crates/oasis7_world_state_records/src/service_admission/participant.rs :: ParticipantEntryPolicyV1
 impl Fixture for crate::service_admission::participant::ParticipantEntryPolicyV1 {
     fn fixture() -> Self {
         Self {
@@ -753,7 +753,7 @@ impl Fixture for crate::service_admission::participant::ParticipantEntryPolicyV1
     }
 }
 
-// Original: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantMigrationBindingV1
+// Original: crates/oasis7_world_state_records/src/service_admission/participant_policy.rs :: ParticipantMigrationBindingV1
 impl Fixture for crate::service_admission::participant_policy::ParticipantMigrationBindingV1 {
     fn fixture() -> Self {
         Self {
@@ -765,7 +765,7 @@ impl Fixture for crate::service_admission::participant_policy::ParticipantMigrat
     }
 }
 
-// Original: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantMigrationManifestV1
+// Original: crates/oasis7_world_state_records/src/service_admission/participant_policy.rs :: ParticipantMigrationManifestV1
 impl Fixture for crate::service_admission::participant_policy::ParticipantMigrationManifestV1 {
     fn fixture() -> Self {
         Self {
@@ -792,7 +792,7 @@ impl Fixture for crate::service_admission::participant_policy::ParticipantMigrat
     }
 }
 
-// Original: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantPolicyProofV1
+// Original: crates/oasis7_world_state_records/src/service_admission/participant_policy.rs :: ParticipantPolicyProofV1
 impl Fixture for crate::service_admission::participant_policy::ParticipantPolicyProofV1 {
     fn fixture() -> Self {
         Self {
@@ -807,7 +807,7 @@ impl Fixture for crate::service_admission::participant_policy::ParticipantPolicy
     }
 }
 
-// Original: crates/oasis7_world_state/src/policy.rs :: PolicyDecision
+// Original: crates/oasis7_world_state_records/src/policy.rs :: PolicyDecision
 impl Fixture for crate::policy::PolicyDecision {
     fn fixture() -> Self {
         Self::Allow
@@ -820,7 +820,7 @@ impl Fixture for crate::policy::PolicyDecision {
     }
 }
 
-// Original: crates/oasis7_world_state/src/policy.rs :: PolicyDecisionRecord
+// Original: crates/oasis7_world_state_records/src/policy.rs :: PolicyDecisionRecord
 impl Fixture for crate::policy::PolicyDecisionRecord {
     fn fixture() -> Self {
         Self {
@@ -833,7 +833,7 @@ impl Fixture for crate::policy::PolicyDecisionRecord {
     }
 }
 
-// Original: crates/oasis7_world_state/src/state/industry_state.rs :: ProductValidationAttemptV1
+// Original: crates/oasis7_world_state_records/src/industry_records.rs :: ProductValidationAttemptV1
 impl Fixture for crate::state::ProductValidationAttemptV1 {
     fn fixture() -> Self {
         Self {
@@ -846,7 +846,7 @@ impl Fixture for crate::state::ProductValidationAttemptV1 {
     }
 }
 
-// Original: crates/oasis7_world_state/src/state.rs :: ProductValidationDeliveryCursor
+// Original: crates/oasis7_world_state_records/src/industry_records.rs :: ProductValidationDeliveryCursor
 impl Fixture for crate::state::ProductValidationDeliveryCursor {
     fn fixture() -> Self {
         Self {
@@ -856,7 +856,7 @@ impl Fixture for crate::state::ProductValidationDeliveryCursor {
     }
 }
 
-// Original: crates/oasis7_world_state/src/state/industry_state.rs :: ProductValidationReceiptV1
+// Original: crates/oasis7_world_state_records/src/industry_records.rs :: ProductValidationReceiptV1
 impl Fixture for crate::state::ProductValidationReceiptV1 {
     fn fixture() -> Self {
         Self {
@@ -871,7 +871,7 @@ impl Fixture for crate::state::ProductValidationReceiptV1 {
     }
 }
 
-// Original: crates/oasis7_world_state/src/governance.rs :: ProposalDecision
+// Original: crates/oasis7_world_state_records/src/governance.rs :: ProposalDecision
 impl Fixture for crate::governance::ProposalDecision {
     fn fixture() -> Self {
         Self::Approve
@@ -884,7 +884,7 @@ impl Fixture for crate::governance::ProposalDecision {
     }
 }
 
-// Original: crates/oasis7_world_state/src/effect.rs :: ReceiptParticipantSignature
+// Original: crates/oasis7_world_state_records/src/effect.rs :: ReceiptParticipantSignature
 impl Fixture for crate::effect::ReceiptParticipantSignature {
     fn fixture() -> Self {
         Self {
@@ -894,7 +894,7 @@ impl Fixture for crate::effect::ReceiptParticipantSignature {
     }
 }
 
-// Original: crates/oasis7_world_state/src/effect.rs :: ReceiptSignature
+// Original: crates/oasis7_world_state_records/src/effect.rs :: ReceiptSignature
 impl Fixture for crate::effect::ReceiptSignature {
     fn fixture() -> Self {
         Self {
@@ -973,7 +973,7 @@ impl Fixture for oasis7_agent_api::world_quote::RejectReason {
     }
 }
 
-// Original: crates/oasis7_world_state/src/rules.rs :: ResourceDelta
+// Original: crates/oasis7_world_state_records/src/rules.rs :: ResourceDelta
 impl Fixture for crate::rules::ResourceDelta {
     fn fixture() -> Self {
         Self { entries: <std::collections::BTreeMap<oasis7_agent_api::world_action::ResourceKind, i64> as Fixture>::fixture(),
@@ -992,7 +992,7 @@ impl Fixture for oasis7_agent_api::world_action::ResourceKind {
     }
 }
 
-// Original: crates/oasis7_world_state/src/main_token.rs :: RestrictedStarterClaimRefundSink
+// Original: crates/oasis7_world_state_records/src/main_token.rs :: RestrictedStarterClaimRefundSink
 impl Fixture for crate::main_token::RestrictedStarterClaimRefundSink {
     fn fixture() -> Self {
         Self::BeneficiaryRestrictedBalance
@@ -1003,7 +1003,7 @@ impl Fixture for crate::main_token::RestrictedStarterClaimRefundSink {
     }
 }
 
-// Original: crates/oasis7_world_state/src/snapshot.rs :: RollbackEvent
+// Original: crates/oasis7_world_state_records/src/rollback_records.rs :: RollbackEvent
 impl Fixture for crate::snapshot::RollbackEvent {
     fn fixture() -> Self {
         Self {
@@ -1048,7 +1048,7 @@ impl Fixture for oasis7_agent_api::world_action::RootOperationV1 {
     }
 }
 
-// Original: crates/oasis7_world_state/src/rules.rs :: RuleDecisionRecord
+// Original: crates/oasis7_world_state_records/src/rules.rs :: RuleDecisionRecord
 impl Fixture for crate::rules::RuleDecisionRecord {
     fn fixture() -> Self {
         Self {
@@ -1063,7 +1063,7 @@ impl Fixture for crate::rules::RuleDecisionRecord {
     }
 }
 
-// Original: crates/oasis7_world_state/src/rules.rs :: RuleVerdict
+// Original: crates/oasis7_world_state_records/src/rules.rs :: RuleVerdict
 impl Fixture for crate::rules::RuleVerdict {
     fn fixture() -> Self {
         Self::Allow

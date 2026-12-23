@@ -151,7 +151,7 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 - 系统设计状态：已覆盖
 - 系统设计依据：[DES-CLAIM-ENTRY-001](gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)
 - 实现状态：未实现
-- 实现与验证依据：当前为后继目标合同，既有认领状态机见 [`crates/oasis7_world_state/src/agent_claims.rs`](../../../crates/oasis7_world_state/src/agent_claims.rs)，固定 starter 与空世界单账号路径不证明逐账号准入
+- 实现与验证依据：当前为后继目标合同，既有认领状态机见 [`crates/oasis7_world_state_records/src/agent_claims.rs`](../../../crates/oasis7_world_state_records/src/agent_claims.rs)，固定 starter 与空世界单账号路径不证明逐账号准入
 - 剩余范围：同世界多账号显式首次注册/绑定、原账号重连恢复及跨入口状态投影闭环验收
 
 <a id="ac-agc-entry-001"></a>
@@ -211,7 +211,7 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 - 系统设计状态：已覆盖
 - 系统设计依据：[既有首聊 gate 投影](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-002)、[service 权威输入后继合同][r3]
 - 实现状态：部分实现
-- 实现与验证依据：已交付文案披露切片验证见配对设计 [11.2 节](gameplay-agent-claim-economy-contract.design.md#first-chat-validation-matrix)与 [`crates/oasis7_world_state/src/agent_claims.rs`][r1]
+- 实现与验证依据：已交付文案披露切片验证见配对设计 [11.2 节](gameplay-agent-claim-economy-contract.design.md#first-chat-validation-matrix)与 [`crates/oasis7_world_state_records/src/agent_claims.rs`][r1]
 - 剩余范围：WorldService 权威输入投影与未知状态刷新/补证后继协议（见配对设计 [11.3 节](gameplay-agent-claim-economy-contract.design.md#claim-entry-service-validation-matrix)）
 
 <a id="req-agc-chat-002"></a>
@@ -224,7 +224,7 @@ Trace refs: O7-REQ-f3f198ce-2afd-4487-a99e-9f371bdd8264, O7-REQ-94ed85c5-c05d-43
 - 系统设计状态：已覆盖
 - 系统设计依据：[认领事实与延后说明](gameplay-agent-claim-economy-contract.design.md#des-claim-chat-003)
 - 实现状态：部分实现
-- 实现与验证依据：本地完整状态延后后果说明验证见配对设计 [11.2 节](gameplay-agent-claim-economy-contract.design.md#first-chat-validation-matrix)与 [`crates/oasis7_world_state/src/agent_claims.rs`][r1]
+- 实现与验证依据：本地完整状态延后后果说明验证见配对设计 [11.2 节](gameplay-agent-claim-economy-contract.design.md#first-chat-validation-matrix)与 [`crates/oasis7_world_state_records/src/agent_claims.rs`][r1]
 - 剩余范围：真实 WorldService 读面下缺失或旧版义务说明的未知状态保守投影与跨入口整体验收
 
 <a id="req-agc-chat-003"></a>
@@ -492,7 +492,7 @@ Trace refs: O7-REQ-42168149-c979-4211-9777-2d72f7050147；O7-REQ-be254f99-9b66-4
 - 当：切换语言或入口、回读旧资料、重新连接或刷新权威状态。
 - 则：当前 gate、义务、未知原因和下一步同义；无权或未实现的读面明确 unavailable，不泄露他人资格。旧值不得跨身份复用，旧 DTO/缺失说明不被转写成零余额或无责任；恢复当前合法投影后才重新提供适用动作。语言兼容通过仅证明显示含义，真实 service 输入、最终提交及跨入口闭环仍需独立验证。
 
-[r1]: ../../../crates/oasis7_world_state/src/agent_claims.rs
+[r1]: ../../../crates/oasis7_world_state_records/src/agent_claims.rs
 [r2]: gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001
 [r3]: gameplay-agent-claim-economy-contract.design.md#des-claim-chat-005
 [r4]: #ac-agc-entry-001

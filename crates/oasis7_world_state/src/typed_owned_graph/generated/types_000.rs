@@ -540,14 +540,14 @@ new_key_proof:oasis7_agent_api::world_action::BootstrapFinalityKeyRotationProofV
 },
 });
 
-// Source: crates/oasis7_world_state/src/rules.rs :: ActionOverrideRecord
+// Source: crates/oasis7_world_state_records/src/rules.rs :: ActionOverrideRecord
 owned_struct!(crate::rules::ActionOverrideRecord,{
 action_id:u64,
 original_action:oasis7_agent_api::world_action::Action,
 override_action:oasis7_agent_api::world_action::Action,
 });
 
-// Source: crates/oasis7_world_state/src/agent_cell.rs :: AgentActivityStatus
+// Source: crates/oasis7_world_state_records/src/agent_cell.rs :: AgentActivityStatus
 owned_enum!(crate::agent_cell::AgentActivityStatus,{
 Idle,
 Executing,
@@ -556,7 +556,7 @@ Waiting,
 Unavailable,
 });
 
-// Source: crates/oasis7_world_state/src/agent_cell.rs :: AgentActivityV1
+// Source: crates/oasis7_world_state_records/src/agent_cell.rs :: AgentActivityV1
 owned_struct!(crate::agent_cell::AgentActivityV1,{
 status:crate::agent_cell::AgentActivityStatus,
 updated_at:u64,
@@ -567,7 +567,7 @@ reason_code:Option<String>,
 reason_summary:Option<String>,
 });
 
-// Source: crates/oasis7_world_state/src/agent_state.rs :: AgentBodyState
+// Source: crates/oasis7_world_state_records/src/agent_state.rs :: AgentBodyState
 owned_struct!(crate::agent_state::AgentBodyState,{
 frame_kind:String,
 slot_capacity:u16,
@@ -576,7 +576,7 @@ expansion_level:u16,
 cargo_entries:Vec<crate::agent_state::CargoEntityEntry>,
 });
 
-// Source: crates/oasis7_world_state/src/agent_cell.rs :: AgentCell
+// Source: crates/oasis7_world_state_records/src/agent_cell.rs :: AgentCell
 owned_struct!(crate::agent_cell::AgentCell,{
 state:crate::agent_state::AgentState,
 mailbox:std::collections::VecDeque<crate::events::DomainEvent>,
@@ -585,7 +585,7 @@ activity:Option<crate::agent_cell::AgentActivityV1>,
 intent:Option<crate::agent_cell::AgentIntentV2>,
 });
 
-// Source: crates/oasis7_world_state/src/agent_claims.rs :: AgentClaimCostQuote
+// Source: crates/oasis7_world_state_records/src/agent_claims.rs :: AgentClaimCostQuote
 owned_struct!(crate::agent_claims::AgentClaimCostQuote,{
 reputation_tier:u8,
 claim_cap:u8,
@@ -636,7 +636,7 @@ Cancelled,
 Disposed,
 });
 
-// Source: crates/oasis7_world_state/src/agent_cell.rs :: AgentIntentV2
+// Source: crates/oasis7_world_state_records/src/agent_cell.rs :: AgentIntentV2
 owned_struct!(crate::agent_cell::AgentIntentV2,{
 schema_version:u32,
 agent_id:String,
@@ -662,7 +662,7 @@ actor_id:String,
 request_digest:String,
 });
 
-// Source: crates/oasis7_world_state/src/state/industry_state.rs :: AgentLocationAuthorityV1
+// Source: crates/oasis7_world_state_records/src/industry_records.rs :: AgentLocationAuthorityV1
 owned_struct!(crate::state::AgentLocationAuthorityV1,{
 agent_id:String,
 location_id:String,
@@ -708,7 +708,7 @@ revoked:bool,
 nonce:u64,
 });
 
-// Source: crates/oasis7_world_state/src/agent_state.rs :: AgentState
+// Source: crates/oasis7_world_state_records/src/agent_state.rs :: AgentState
 owned_struct!(crate::agent_state::AgentState,{
 agent_id:String,
 pos:oasis7_agent_api::world_action::GeoPos,
@@ -726,7 +726,7 @@ thrust_limit:u64,
 cross_section_cm2:u64,
 });
 
-// Source: crates/oasis7_world_state/src/agent_state.rs :: BodyModuleSlot
+// Source: crates/oasis7_world_state_records/src/agent_state.rs :: BodyModuleSlot
 owned_struct!(crate::agent_state::BodyModuleSlot,{
 slot_id:String,
 slot_type:crate::agent_state::BodySlotType,
@@ -734,7 +734,7 @@ installed_module:Option<String>,
 locked:bool,
 });
 
-// Source: crates/oasis7_world_state/src/agent_state.rs :: BodySlotType
+// Source: crates/oasis7_world_state_records/src/agent_state.rs :: BodySlotType
 owned_enum!(crate::agent_state::BodySlotType,{
 Power,
 Sensor,
@@ -773,7 +773,7 @@ OldKeyAuthorization,
 NewKeyPossession,
 });
 
-// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAgentIdentity
+// Source: crates/oasis7_world_state_records/src/capability_authorization.rs :: CapabilityAgentIdentity
 owned_struct!(crate::capability_authorization::CapabilityAgentIdentity,{
 owner_binding:String,
 generation:u64,
@@ -788,7 +788,7 @@ target_kind:String,
 target_id:Option<String>,
 });
 
-// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorityFinalityBinding
+// Source: crates/oasis7_world_state_records/src/capability_authorization.rs :: CapabilityAuthorityFinalityBinding
 owned_struct!(crate::capability_authorization::CapabilityAuthorityFinalityBinding,{
 authority_record_hash:String,
 issuer_id:String,
@@ -806,7 +806,7 @@ finality_block_hash:String,
 finality_status:String,
 });
 
-// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorityFinalityProof
+// Source: crates/oasis7_world_state_records/src/capability_authorization.rs :: CapabilityAuthorityFinalityProof
 owned_struct!(crate::capability_authorization::CapabilityAuthorityFinalityProof,{
 proof_version:u16,
 certificate:oasis7_agent_api::world_action::GovernanceFinalityCertificate,
@@ -814,7 +814,7 @@ binding:crate::capability_authorization::CapabilityAuthorityFinalityBinding,
 signatures:std::collections::BTreeMap<String, String>,
 });
 
-// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorityRecord
+// Source: crates/oasis7_world_state_records/src/capability_authorization.rs :: CapabilityAuthorityRecord
 owned_struct!(crate::capability_authorization::CapabilityAuthorityRecord,{
 issuer_id:String,
 issuer_kind:String,

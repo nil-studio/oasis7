@@ -225,7 +225,7 @@ Body,
 AgentInternal,
 });
 
-// Source: crates/oasis7_world_state/src/world_event.rs :: ModuleRuntimeChargeEvent
+// Source: crates/oasis7_world_state_records/src/world_event.rs :: ModuleRuntimeChargeEvent
 owned_struct!(crate::world_event::ModuleRuntimeChargeEvent,{
 module_id:String,
 trace_id:String,
@@ -529,7 +529,7 @@ Dissolution,
 Reorganization,
 });
 
-// Source: crates/oasis7_world_state/src/effect.rs :: OriginKind
+// Source: crates/oasis7_world_state_records/src/effect.rs :: OriginKind
 owned_enum!(crate::effect::OriginKind,{
 Reducer,
 Plan,
@@ -537,7 +537,7 @@ Module,
 System,
 });
 
-// Source: crates/oasis7_world_state/src/service_admission/participant.rs :: ParticipantEntryPolicyV1
+// Source: crates/oasis7_world_state_records/src/service_admission/participant.rs :: ParticipantEntryPolicyV1
 owned_struct!(crate::service_admission::participant::ParticipantEntryPolicyV1,{
 api_rev:u32,
 world_id:String,
@@ -551,7 +551,7 @@ registry_complete:bool,
 enabled:bool,
 });
 
-// Source: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantMigrationBindingV1
+// Source: crates/oasis7_world_state_records/src/service_admission/participant_policy.rs :: ParticipantMigrationBindingV1
 owned_struct!(crate::service_admission::participant_policy::ParticipantMigrationBindingV1,{
 registration:oasis7_agent_api::game::GameParticipantRegisterV1,
 agent_id:String,
@@ -559,7 +559,7 @@ owner_binding:String,
 owner_generation:u64,
 });
 
-// Source: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantMigrationManifestV1
+// Source: crates/oasis7_world_state_records/src/service_admission/participant_policy.rs :: ParticipantMigrationManifestV1
 owned_struct!(crate::service_admission::participant_policy::ParticipantMigrationManifestV1,{
 api_rev:u32,
 policy_digest:String,
@@ -577,14 +577,14 @@ legacy_owner_state_digest:String,
 entries:Vec<crate::service_admission::SignedReadRequest<crate::service_admission::participant_policy::ParticipantMigrationBindingV1>>,
 });
 
-// Source: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantPolicyProofV1
+// Source: crates/oasis7_world_state_records/src/service_admission/participant_policy.rs :: ParticipantPolicyProofV1
 owned_struct!(crate::service_admission::participant_policy::ParticipantPolicyProofV1,{
 manifest:crate::service_admission::SignedReadRequest<crate::service_admission::participant_policy::ParticipantMigrationManifestV1>,
 certificate:oasis7_agent_api::world_action::GovernanceFinalityCertificate,
 signatures:std::collections::BTreeMap<String, String>,
 });
 
-// Source: crates/oasis7_world_state/src/policy.rs :: PolicyDecision
+// Source: crates/oasis7_world_state_records/src/policy.rs :: PolicyDecision
 owned_enum!(crate::policy::PolicyDecision,{
 Allow,
 Deny{
@@ -592,7 +592,7 @@ reason:String,
 },
 });
 
-// Source: crates/oasis7_world_state/src/policy.rs :: PolicyDecisionRecord
+// Source: crates/oasis7_world_state_records/src/policy.rs :: PolicyDecisionRecord
 owned_struct!(crate::policy::PolicyDecisionRecord,{
 intent_id:String,
 decision:crate::policy::PolicyDecision,
@@ -610,7 +610,7 @@ tradable:bool,
 unlock_stage:String,
 });
 
-// Source: crates/oasis7_world_state/src/state/industry_state.rs :: ProductValidationAttemptV1
+// Source: crates/oasis7_world_state_records/src/industry_records.rs :: ProductValidationAttemptV1
 owned_struct!(crate::state::ProductValidationAttemptV1,{
 job_id:u64,
 validation_index:Option<u32>,
@@ -629,13 +629,13 @@ tradable:bool,
 quality_levels:Vec<String>,
 });
 
-// Source: crates/oasis7_world_state/src/state.rs :: ProductValidationDeliveryCursor
+// Source: crates/oasis7_world_state_records/src/industry_records.rs :: ProductValidationDeliveryCursor
 owned_struct!(crate::state::ProductValidationDeliveryCursor,{
 routed_through_event_id:u64,
 event_id_era:u64,
 });
 
-// Source: crates/oasis7_world_state/src/state/industry_state.rs :: ProductValidationReceiptV1
+// Source: crates/oasis7_world_state_records/src/industry_records.rs :: ProductValidationReceiptV1
 owned_struct!(crate::state::ProductValidationReceiptV1,{
 job_id:u64,
 validation_index:Option<u32>,
@@ -646,7 +646,7 @@ decision:oasis7_wasm_abi::ProductValidationDecision,
 failure_detail:Option<String>,
 });
 
-// Source: crates/oasis7_world_state/src/governance.rs :: Proposal
+// Source: crates/oasis7_world_state_records/src/governance.rs :: Proposal
 owned_struct!(crate::governance::Proposal,{
 id:u64,
 author:String,
@@ -660,7 +660,7 @@ timelock_ticks:u64,
 status:crate::governance::ProposalStatus,
 });
 
-// Source: crates/oasis7_world_state/src/governance.rs :: ProposalDecision
+// Source: crates/oasis7_world_state_records/src/governance.rs :: ProposalDecision
 owned_enum!(crate::governance::ProposalDecision,{
 Approve,
 Reject{
@@ -668,7 +668,7 @@ reason:String,
 },
 });
 
-// Source: crates/oasis7_world_state/src/governance.rs :: ProposalStatus
+// Source: crates/oasis7_world_state_records/src/governance.rs :: ProposalStatus
 owned_enum!(crate::governance::ProposalStatus,{
 Proposed,
 Shadowed{
@@ -705,13 +705,13 @@ expires_at:u64,
 consensus_height:u64,
 });
 
-// Source: crates/oasis7_world_state/src/effect.rs :: ReceiptParticipantSignature
+// Source: crates/oasis7_world_state_records/src/effect.rs :: ReceiptParticipantSignature
 owned_struct!(crate::effect::ReceiptParticipantSignature,{
 signer_node_id:String,
 signature_hex:String,
 });
 
-// Source: crates/oasis7_world_state/src/effect.rs :: ReceiptSignature
+// Source: crates/oasis7_world_state_records/src/effect.rs :: ReceiptSignature
 owned_struct!(crate::effect::ReceiptSignature,{
 algorithm:crate::effect::SignatureAlgorithm,
 signature_hex:String,
@@ -816,7 +816,7 @@ notes:Vec<String>,
 },
 });
 
-// Source: crates/oasis7_world_state/src/rules.rs :: ResourceDelta
+// Source: crates/oasis7_world_state_records/src/rules.rs :: ResourceDelta
 owned_struct!(crate::rules::ResourceDelta,{
 entries:std::collections::BTreeMap<oasis7_agent_api::world_action::ResourceKind, i64>,
 });
@@ -832,7 +832,7 @@ owned_struct!(oasis7_agent_api::world_resource::ResourceStock,{
 amounts:std::collections::BTreeMap<oasis7_agent_api::world_action::ResourceKind, i64>,
 });
 
-// Source: crates/oasis7_world_state/src/main_token.rs :: RestrictedStarterClaimRefundSink
+// Source: crates/oasis7_world_state_records/src/main_token.rs :: RestrictedStarterClaimRefundSink
 owned_enum!(crate::main_token::RestrictedStarterClaimRefundSink,{
 BeneficiaryRestrictedBalance,
 SourceTreasuryBucket,
