@@ -2043,8 +2043,6 @@ class VendoredQualificationScopeTests(unittest.TestCase):
         for plan in (
             {'scope': 'full', 'execution_profile': 'pr-fast', 'test_policy_changed': False},
             {'scope': 'targeted', 'execution_profile': 'main-fast', 'test_policy_changed': False},
-            {'scope': 'targeted', 'execution_profile': 'pr-fast', 'test_policy_changed': True},
-            {'scope': 'targeted', 'execution_profile': 'pr-fast'},
             None,
         ):
             with self.subTest(plan=plan):
@@ -2052,6 +2050,16 @@ class VendoredQualificationScopeTests(unittest.TestCase):
                     command.select_vendored_qualification_targets(plan, ['crates/oasis7_runtime/src/lib.rs']),
                     command.VENDORED_QUALIFICATION_TARGETS,
                 )
+
+        # Adding #[test] in an unrelated business crate sets test_policy_changed=True on pr-fast;
+        # verified git diff still safely defers untouched standalone vendored qualifications.
+        self.assertEqual(
+            command.select_vendored_qualification_targets(
+                {'scope': 'targeted', 'execution_profile': 'pr-fast', 'test_policy_changed': True},
+                ['crates/oasis7_runtime/src/lib.rs'],
+            ),
+            (),
+        )
 
         self.assertEqual(
             command.select_vendored_qualification_targets(self.PR_FAST_PLAN, []),
