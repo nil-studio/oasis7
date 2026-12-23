@@ -16,6 +16,67 @@ function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
 }
 
+const HOVER_RESOURCE_ZH = {
+  electricity: "电力",
+  iron_ingot: "精炼铁锭",
+  refined_iron: "精炼铁锭",
+  iron_ore: "铁矿石",
+  water_ice: "水冰",
+  rare_earth_oxide: "稀土矿",
+  alloy_plate: "合金板",
+  repair_kit: "维修组件",
+  carbon_fuel: "碳燃料",
+  hardware_part: "五金构件",
+  sulfide_ore: "硫化物",
+};
+
+function summarizeHoverCargo(resources, isZh) {
+  if (!resources || typeof resources !== "object") return "";
+  const entries = Object.entries(resources)
+    .filter(([, amt]) => Number(amt) > 0)
+    .slice(0, 2);
+  if (entries.length === 0) return "";
+  return entries
+    .map(([kind, amt]) => {
+      const label = isZh ? (HOVER_RESOURCE_ZH[kind] || kind) : kind.replace(/_/g, " ");
+      return `${label} ×${Number(amt)}`;
+    })
+    .join(" · ");
+}
+
+function findLocationDepot(visualState, loc) {
+  if (!loc) return null;
+  const depots = visualState?.microDepotFacilities || [];
+  return depots.find((d) => {
+    const did = d?.location_id || d?.locationId;
+    if (did && did === loc.id) return true;
+    if (!d?.pos || !loc?.pos) return false;
+    return Math.hypot(Number(d.pos.x_cm) - Number(loc.pos.x_cm), Number(d.pos.y_cm) - Number(loc.pos.y_cm)) < 50_000;
+  }) || null;
+}
+
+function describeDepotChip(depot, locale) {
+  if (!depot) return null;
+  const rem = Number(depot.throughput_remaining_units ?? depot.throughputRemainingUnits);
+  const lim = Number(depot.throughput_limit_units_per_epoch ?? depot.throughputLimitUnitsPerEpoch);
+  const pct = Number.isFinite(rem) && Number.isFinite(lim) && lim > 0
+    ? clamp(Math.round((rem / lim) * 100), 0, 100)
+    : null;
+  const unpaid = (depot.upkeep_paid ?? depot.upkeepPaid) === false;
+  const degraded = String(depot.status || "").toLowerCase() === "degraded" || unpaid || (pct !== null && pct < 30);
+  if (pct === null && !degraded) return null;
+  const pctText = pct !== null ? ` ${pct}%` : "";
+  return {
+    chip: tr(
+      locale,
+      `${degraded ? "⚠ 微仓" : "微仓"}${pctText}${unpaid ? "·欠费" : ""}`,
+      `${degraded ? "! Depot" : "Depot"}${pctText}${unpaid ? "·unpaid" : ""}`,
+    ),
+    tone: degraded ? "warn" : "good",
+    degraded,
+  };
+}
+
 export function formatWorldAxisDistance(cmValue) {
   const num = Number(cmValue);
   if (!Number.isFinite(num)) return null;
@@ -87,22 +148,76 @@ export function formatPixelWorldHoverLabel(visualState, hoverRef, locale) {
   const isZh = core.isLocaleZh(locale);
   let name = "";
   let kindBadge = "";
+  let statusChip = null;
+  let statusTone = null;
+  let extraSpatial = "";
+
   if (hoverRef.kind === "agent") {
     const agent = (visualState.agents || []).find((a) => a.id === hoverRef.id);
     name = pixelWorldReadableAgentLabel(agent, hoverRef.id, isZh);
     kindBadge = tr(locale, "行动体", "Agent");
+    const loc = agent?.location_id ? (visualState.locations || []).find((l) => l.id === agent.location_id) : null;
+    const depotMeta = describeDepotChip(findLocationDepot(visualState, loc), locale);
+    const isActiveCmd = Boolean(agent?.id && agent.id === visualState?.commercialSurface?.active_agent_id);
+    if (depotMeta?.degraded) {
+      statusChip = tr(locale, "⚠ 驻留降级微仓", "! Degraded Hub");
+      statusTone = "warn";
+    } else if (isActiveCmd) {
+      statusChip = tr(locale, "★ 当前调度", "★ Active");
+      statusTone = "good";
+    }
+    extraSpatial = summarizeHoverCargo(agent?.resources, isZh);
   } else if (hoverRef.kind === "location") {
     const loc = (visualState.locations || []).find((l) => l.id === hoverRef.id);
     name = pixelWorldReadableLocationLabel(loc, hoverRef.id, isZh);
     kindBadge = tr(locale, "地点", "Location");
+    const stationedCount = (visualState.agents || []).filter((a) => a.location_id === hoverRef.id).length;
+    const stationedCopy = stationedCount > 0 ? tr(locale, ` · 驻留 ${stationedCount}`, ` · ${stationedCount} stationed`) : "";
+    const depotMeta = describeDepotChip(findLocationDepot(visualState, loc), locale);
+    if (depotMeta) {
+      statusChip = `${depotMeta.chip}${stationedCopy}`;
+      statusTone = depotMeta.tone;
+    } else if (loc?.subsurface_pocket_revealed) {
+      statusChip = `${tr(locale, "⬡ 富矿袋", "⬡ Rich Pocket")}${stationedCopy}`;
+      statusTone = "accent";
+    }
   } else if (hoverRef.kind === "module_visual") {
     const mod = (visualState.moduleVisualEntities || []).find((m) => m.id === hoverRef.id);
     name = pixelWorldReadableModuleLabel(mod, hoverRef.id, isZh);
     kindBadge = tr(locale, "设施", "Facility");
+    if (mod?.active_smelter_hearth || mod?.kind === "factory") {
+      statusChip = tr(locale, "🔥 热态冶炼", "🔥 Active Hearth");
+      statusTone = "warn";
+    }
+    const modPos = mod?.pos || mod?.anchor?.data?.pos;
+    const hub = (mod?.location_id && (visualState.locations || []).find((l) => l.id === mod.location_id))
+      || (modPos
+        ? (visualState.locations || []).reduce((best, loc) => {
+          if (!loc?.pos) return best;
+          const d = Math.hypot(Number(loc.pos.x_cm) - Number(modPos.x_cm), Number(loc.pos.y_cm) - Number(modPos.y_cm));
+          return !best || d < best.d ? { loc, d } : best;
+        }, null)?.loc
+        : null);
+    if (hub) {
+      extraSpatial = tr(
+        locale,
+        `供能: ${pixelWorldReadableLocationLabel(hub, hub.id, isZh)}`,
+        `Hub: ${pixelWorldReadableLocationLabel(hub, hub.id, isZh)}`,
+      );
+    }
   } else if (hoverRef.kind === "hotspot") {
     const hs = (visualState.visualHotspots || []).find((h) => h.id === hoverRef.id);
     name = hs?.label || hoverRef.id;
     kindBadge = pixelWorldHotspotKindLabel(locale, hs?.kind);
+  } else if (hoverRef.kind === "wayfinder") {
+    const inner = hoverRef.targetRef
+      ? formatPixelWorldHoverLabel(visualState, hoverRef.targetRef, locale)
+      : null;
+    return {
+      kindBadge: tr(locale, "屏外导航", "Wayfinder"),
+      name: inner?.name || String(hoverRef.id || ""),
+      spatial: tr(locale, "点击立即居中并锁定该屏外目标", "Click to center camera on target"),
+    };
   } else if (hoverRef.kind === "fragment") {
     const frag = (visualState.fragmentTerrain || []).find((f) => f.id === hoverRef.id);
     if (!frag) return null;
@@ -142,8 +257,15 @@ export function formatPixelWorldHoverLabel(visualState, hoverRef, locale) {
   } else {
     return null;
   }
-  const spatial = formatPixelWorldEntitySpatialTag(visualState, hoverRef, isZh);
-  return { kindBadge, name, spatial };
+
+  const baseSpatial = formatPixelWorldEntitySpatialTag(visualState, hoverRef, isZh);
+  const spatial = [extraSpatial, baseSpatial].filter(Boolean).join(" · ");
+  const out = { kindBadge, name, spatial };
+  if (statusChip) {
+    out.statusChip = statusChip;
+    out.statusTone = statusTone || "accent";
+  }
+  return out;
 }
 
 function radarCoord(pos, bounds, w = 200, h = 106) {
@@ -166,8 +288,8 @@ function computeRadarCameraViewport(camera, w = 200, h = 106) {
   const innerH = h - 24;
   const boxW = clamp(innerW / zoom, 22, innerW);
   const boxH = clamp(innerH / zoom, 16, innerH);
-  const centerX = 12 + innerW * clamp(0.5 - panX / (960 * zoom), 0.08, 0.92);
-  const centerY = 12 + innerH * clamp(0.5 - panY / (540 * zoom), 0.1, 0.9);
+  const centerX = 12 + innerW * clamp(0.5 - panX / (1120 * zoom), 0.08, 0.92);
+  const centerY = 12 + innerH * clamp(0.5 - panY / (680 * zoom), 0.1, 0.9);
   return {
     x: Number(clamp(centerX - boxW / 2, 4, w - 4 - boxW).toFixed(1)),
     y: Number(clamp(centerY - boxH / 2, 4, h - 4 - boxH).toFixed(1)),
@@ -178,6 +300,7 @@ function computeRadarCameraViewport(camera, w = 200, h = 106) {
 
 export function PixelWorldRadarSvg(props) {
   const rs = () => props.renderState?.() || {};
+  const isZh = () => core.isLocaleZh(props.locale());
   const bounds = () => rs().world_bounds || rs().worldBounds || { width_cm: 10000000, depth_cm: 5000000 };
   const locations = () => rs().locations || [];
   const agents = () => rs().agents || [];
@@ -187,6 +310,14 @@ export function PixelWorldRadarSvg(props) {
   const hotspots = () => rs().visual_hotspots || rs().visualHotspots || [];
   const selection = () => props.selection?.() || rs().selection;
   const viewportBox = () => computeRadarCameraViewport(props.cameraState?.());
+
+  const panToWorldPos = (pos) => {
+    if (!pos || typeof props.onPanToRatio !== "function") return;
+    const bw = Math.max(1, Number(bounds().width_cm ?? bounds().widthCm) || 1);
+    const bd = Math.max(1, Number(bounds().depth_cm ?? bounds().depthCm) || 1);
+    props.onPanToRatio(clamp(Number(pos.x_cm) / bw, 0, 1), clamp(Number(pos.y_cm) / bd, 0, 1));
+  };
+
   const handleBackdropClick = (event) => {
     if (typeof props.onPanToRatio !== "function") return;
     const svg = event.currentTarget;
@@ -208,6 +339,7 @@ export function PixelWorldRadarSvg(props) {
       role="img"
       aria-label={tr(props.locale(), "世界战术雷达缩略图（点击任意扇区可快速平移视角）", "World tactical radar overview (click any sector to pan view)")}
       onClick={handleBackdropClick}
+      onMouseLeave={() => props.onHoverNode?.(null)}
     >
       <rect x="1" y="1" width="198" height="104" rx="6" fill="rgba(7, 15, 20, 0.88)" stroke="rgba(110, 231, 183, 0.24)" stroke-width="1" />
       <line x1="100" y1="6" x2="100" y2="100" stroke="rgba(99, 179, 255, 0.12)" stroke-dasharray="2 3" />
@@ -245,7 +377,15 @@ export function PixelWorldRadarSvg(props) {
             <g
               class="pixel-world-radar-svg__node"
               data-radar-target={`module_visual:${mod.id}`}
-              onClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "module_visual", id: mod.id }); }}
+              onMouseOver={() => props.onHoverNode?.({
+                badge: tr(props.locale(), "设施", "Facility"),
+                label: pixelWorldReadableModuleLabel(mod, mod.id, isZh()),
+                tone: "warn",
+              })}
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onSelect?.({ kind: "module_visual", id: mod.id });
+              }}
             >
               <rect x={pt.x - 3.5} y={pt.y - 3} width="7" height="6" rx="1" fill={isSel() ? "#fde68a" : "#d97706"} stroke="#fef3c7" stroke-width="0.9" />
               <Show when={isSel()}>
@@ -263,7 +403,15 @@ export function PixelWorldRadarSvg(props) {
             <g
               class="pixel-world-radar-svg__node"
               data-radar-target={`location:${loc.id}`}
-              onClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "location", id: loc.id }); }}
+              onMouseOver={() => props.onHoverNode?.({
+                badge: tr(props.locale(), "地点", "Hub"),
+                label: pixelWorldReadableLocationLabel(loc, loc.id, isZh()),
+                tone: "good",
+              })}
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onSelect?.({ kind: "location", id: loc.id });
+              }}
             >
               <rect x={pt.x - 4} y={pt.y - 4} width="8" height="8" fill={isSel() ? "#fbbf24" : "#34d399"} stroke="#071318" stroke-width="1" />
               <Show when={isSel()}>
@@ -278,13 +426,25 @@ export function PixelWorldRadarSvg(props) {
           const pt = radarCoord(hs.pos, bounds());
           const isBlocker = hs.kind === "blocker";
           return pt ? (
-            <g data-radar-hotspot={hs.id}>
-              <circle cx={pt.x} cy={pt.y} r="5.8" fill="none" stroke={isBlocker ? "rgba(248, 113, 113, 0.52)" : "rgba(251, 191, 36, 0.48)"} stroke-width="0.9" />
+            <g
+              class="pixel-world-radar-svg__node"
+              data-radar-hotspot={hs.id}
+              onMouseOver={() => props.onHoverNode?.({
+                badge: pixelWorldHotspotKindLabel(props.locale(), hs.kind),
+                label: hs.label || hs.id,
+                tone: isBlocker ? "danger" : "warn",
+              })}
+              onClick={(e) => {
+                e.stopPropagation();
+                panToWorldPos(hs.pos);
+              }}
+            >
+              <circle cx={pt.x} cy={pt.y} r="6.2" fill="rgba(0,0,0,0.01)" stroke={isBlocker ? "rgba(248, 113, 113, 0.58)" : "rgba(251, 191, 36, 0.52)"} stroke-width="0.95" />
               <polygon
-                points={`${pt.x},${pt.y - 3.6} ${pt.x + 3.6},${pt.y} ${pt.x},${pt.y + 3.6} ${pt.x - 3.6},${pt.y}`}
+                points={`${pt.x},${pt.y - 3.8} ${pt.x + 3.8},${pt.y} ${pt.x},${pt.y + 3.8} ${pt.x - 3.8},${pt.y}`}
                 fill={isBlocker ? "#ef4444" : "#f59e0b"}
                 stroke="#fffbeb"
-                stroke-width="0.7"
+                stroke-width="0.75"
               />
             </g>
           ) : null;
@@ -298,7 +458,15 @@ export function PixelWorldRadarSvg(props) {
             <g
               class="pixel-world-radar-svg__node"
               data-radar-target={`agent:${agent.id}`}
-              onClick={(e) => { e.stopPropagation(); props.onSelect?.({ kind: "agent", id: agent.id }); }}
+              onMouseOver={() => props.onHoverNode?.({
+                badge: tr(props.locale(), "行动体", "Agent"),
+                label: pixelWorldReadableAgentLabel(agent, agent.id, isZh()),
+                tone: "accent",
+              })}
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onSelect?.({ kind: "agent", id: agent.id });
+              }}
             >
               <circle cx={pt.x} cy={pt.y} r={isSel() ? "4" : "3.2"} fill={isSel() ? "#f59e0b" : "#60a5fa"} stroke="#fffbeb" stroke-width="0.9" />
               <Show when={isSel()}>
@@ -331,6 +499,7 @@ export function PixelWorldRadarSvg(props) {
 
 export function PixelWorldTacticalRadar(props) {
   const [collapsed, setCollapsed] = createSignal(false);
+  const [radarHover, setRadarHover] = createSignal(null);
   const rs = () => props.renderState?.();
   const hasEntities = () => Boolean((rs()?.locations?.length || 0) + (rs()?.agents?.length || 0) > 0);
   const alertCount = () => (rs()?.visual_hotspots?.length || rs()?.visualHotspots?.length || 0);
@@ -366,8 +535,20 @@ export function PixelWorldTacticalRadar(props) {
             cameraState={props.cameraState}
             onPanToRatio={props.onPanToRatio}
             onSelect={props.onSelect}
+            onHoverNode={setRadarHover}
             testId="tactical-radar-svg"
           />
+          <Show when={radarHover()}>
+            {(info) => (
+              <div
+                class={`pixel-world-tactical-radar__hover pixel-world-tactical-radar__hover--${info().tone || "accent"}`}
+                data-testid="tactical-radar-hover-readout"
+              >
+                <span class="pixel-world-tactical-radar__hover-badge">{info().badge}</span>
+                <strong>{info().label}</strong>
+              </div>
+            )}
+          </Show>
           <div class="pixel-world-tactical-radar__meta">
             <span>{tr(props.locale(), `${rs().locations?.length || 0} 地点`, `${rs().locations?.length || 0} locs`)}</span>
             <span>{tr(props.locale(), `${rs().agents?.length || 0} 行动体`, `${rs().agents?.length || 0} agents`)}</span>

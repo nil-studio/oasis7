@@ -301,6 +301,9 @@ export function PixelWorldCanvasRenderer(props) {
           <div class="pixel-world-canvas__hover-readout" data-testid="pixel-world-hover-readout" role="status" aria-live="polite">
             <span class="pixel-world-canvas__hover-badge">{info().kindBadge}</span>
             <strong>{info().name}</strong>
+            <Show when={info().statusChip}>
+              <span class={`pixel-world-canvas__hover-status pixel-world-canvas__hover-status--${info().statusTone || "accent"}`} data-testid="pixel-world-hover-status">{info().statusChip}</span>
+            </Show>
             <Show when={info().spatial}>
               <span class="pixel-world-canvas__hover-spatial">{info().spatial}</span>
             </Show>
@@ -935,7 +938,22 @@ export function PixelWorldHost(props) {
     }
     runtimeController.onCanvasMount(canvas);
   }
-  onMount(() => runtimeController.mountRuntimeLifecycle(onCleanup));
+  onMount(() => {
+    runtimeController.mountRuntimeLifecycle(onCleanup);
+    const onPanToEntity = (ev) => {
+      const detail = ev?.detail;
+      const bounds = renderState()?.world_bounds;
+      if (!detail?.pos || !bounds) return;
+      const bw = Math.max(1, Number(bounds.width_cm ?? bounds.widthCm) || 1);
+      const bd = Math.max(1, Number(bounds.depth_cm ?? bounds.depthCm) || 1);
+      lockBaselineBeforeManualCamera();
+      spatial.pauseFollow();
+      adapter().panToRatio(Math.min(1, Math.max(0, Number(detail.pos.x_cm) / bw)), Math.min(1, Math.max(0, Number(detail.pos.y_cm) / bd)));
+      if (detail.ref?.kind && detail.ref?.id) adapter().simulateSelect(detail.ref);
+    };
+    window.addEventListener("oasis7:pixel-world-pan-to-entity", onPanToEntity);
+    onCleanup(() => window.removeEventListener("oasis7:pixel-world-pan-to-entity", onPanToEntity));
+  });
   if (props.onAdmissionSurface) {
     // Report readiness from the same controller that authorizes map selection.
     const surface = {

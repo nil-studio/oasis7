@@ -63,6 +63,16 @@ export function AsyncReliefEchoList(props) {
                 </span>
               </div>
               <p data-relief-summary>{echo.summaryLine}</p>
+              <Show when={echo.siteOrLocationId && typeof props.onPanToSite === "function"}>
+                <button
+                  type="button"
+                  class="world-feed__module-locate world-feed__pan-stage"
+                  data-world-feed-pan-stage={`location:${echo.siteOrLocationId}`}
+                  onClick={() => props.onPanToSite(echo.siteOrLocationId)}
+                >
+                  {zh() ? "⊕ 视野居中" : "⊕ Center View"}
+                </button>
+              </Show>
             </article>
           )}
         </For>

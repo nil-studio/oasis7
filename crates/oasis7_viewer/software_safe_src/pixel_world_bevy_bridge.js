@@ -16,6 +16,11 @@ import {
   pixelWorldReadableLocationLabel,
   pixelWorldReadableModuleLabel,
 } from "./pixel_world_identity.js";
+import {
+  computeOffscreenTargetWayfinders,
+  drawOffscreenTargetWayfinders,
+  drawTacticalAgentUnit,
+} from "./pixel_world_tactical_units.js";
 
 
 function clamp(value, min, max) {
@@ -558,38 +563,13 @@ function drawBridgeFrame(canvas, renderState, cameraState, animationMs, hoverSel
       || fallbackPointForEntity(agent.id, width, height, cameraState);
     const isSelected = renderState.selection?.kind === "agent" && renderState.selection?.id === agent.id;
     const isHovered = hoverSelection?.kind === "agent" && hoverSelection?.id === agent.id;
-    const pulse = 1 + (0.08 * Math.sin((animationMs / 240) + index));
-    const size = (isSelected ? 16 : 13.5) * pulse;
-    context.fillStyle = "rgba(2, 6, 14, 0.72)";
-    context.fillRect(point.x - (size / 2) + 1.5, point.y + (size / 2) - 1, size, 3.5);
-    context.fillStyle = isSelected ? "#fde68a" : "#93c5fd";
-    context.fillRect(point.x - 1, point.y - (size / 2) - 4, 2, 4);
-    context.fillStyle = isSelected ? "#f59e0b" : "#3b82f6";
-    context.fillRect(point.x - (size / 2), point.y - (size / 2), size, size);
-    context.fillStyle = isSelected ? "#fffbeb" : "#e0f2fe";
-    context.fillRect(point.x - (size * 0.3), point.y - (size * 0.22), size * 0.6, Math.max(2.5, size * 0.22));
-    context.strokeStyle = isSelected ? "#fef08a" : (isHovered ? "#7dd3fc" : "#bfdbfe");
-    context.lineWidth = 1.8;
-    context.strokeRect(point.x - (size / 2), point.y - (size / 2), size, size);
-    if (isSelected || isHovered) {
-      drawCornerBrackets(
-        context,
-        point.x,
-        point.y,
-        size / 2 + 6,
-        5,
-        isSelected ? "#fbbf24" : "#38bdf8",
-        2.2,
-      );
-    }
     const agentLabel = pixelWorldReadableAgentLabel(agent, agent.id, isZh);
-    drawPillLabel(context, agentLabel, point.x, point.y - size / 2 - 26, {
-      borderColor: isSelected ? "rgba(251, 191, 36, 0.85)" : "rgba(96, 165, 250, 0.48)",
-      textColor: isSelected ? "#fffbeb" : "#e0f2fe",
-      bgColor: isSelected ? "rgba(38, 27, 10, 0.92)" : "rgba(10, 18, 28, 0.88)",
-    });
+    drawTacticalAgentUnit(
+      context, agent, point, index, renderState, isSelected, isHovered, isZh, animationMs, agentLabel, drawPillLabel, drawCornerBrackets,
+    );
   }
 
+  drawOffscreenTargetWayfinders(context, renderState, width, height, cameraState, isZh, hoverSelection, drawPillLabel);
   drawTacticalScaleRuler(context, renderState, width, height, cameraState, isZh, pointerPoint, hoverSelection);
 }
 
@@ -673,10 +653,8 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     return null;
   }
 
-  function centerCameraOnSelection(hit) {
-    if (!mountedCanvas || !lastRenderState?.world_bounds) return false;
-    const pos = findEntityWorldPos(hit);
-    if (!pos) return false;
+  function centerCameraOnWorldPos(pos) {
+    if (!mountedCanvas || !lastRenderState?.world_bounds || !pos) return false;
     const { width, height } = logicalDimensions(mountedCanvas);
     const unpanned = toCanvasPoint(
       pos,
@@ -694,6 +672,10 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
     renderCurrentFrame();
     emitCameraState();
     return true;
+  }
+
+  function centerCameraOnSelection(hit) {
+    return centerCameraOnWorldPos(findEntityWorldPos(hit));
   }
 
   function fatal(error) {
@@ -772,10 +754,23 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
       nextRegions.push({
         kind: "agent",
         id: agent.id,
-        left: point.x - 12,
-        top: point.y - 12,
-        right: point.x + 12,
-        bottom: point.y + 12,
+        left: point.x - 13,
+        top: point.y - 13,
+        right: point.x + 13,
+        bottom: point.y + 15,
+      });
+    }
+
+    for (const wf of computeOffscreenTargetWayfinders(renderState, width, height, cameraState, isZhRenderState(renderState))) {
+      nextRegions.push({
+        kind: "wayfinder",
+        id: wf.id,
+        targetRef: wf.targetRef || null,
+        targetPos: wf.targetPos || null,
+        left: wf.x - wf.width / 2,
+        top: wf.y - 12,
+        right: wf.x + wf.width / 2,
+        bottom: wf.y + 12,
       });
     }
 
@@ -887,6 +882,9 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
         && point.y >= region.top
         && point.y <= region.bottom
       ) {
+        if (region.kind === "wayfinder") {
+          return { kind: "wayfinder", id: region.id, targetRef: region.targetRef, targetPos: region.targetPos };
+        }
         return region.selectLocationId
           ? { kind: region.kind, id: region.id, selectLocationId: region.selectLocationId }
           : { kind: region.kind, id: region.id };
@@ -1016,7 +1014,13 @@ export function createPixelWorldBevyBridge({ onEvent, onFatal } = {}) {
         suppressNextClick = false;
         return;
       }
-      const target = resolveSelectableTarget(hitTest(eventPoint(canvas, event)));
+      const hit = hitTest(eventPoint(canvas, event));
+      if (hit?.kind === "wayfinder") {
+        if (hit.targetPos) centerCameraOnWorldPos(hit.targetPos);
+        if (hit.targetRef) emit({ type: "select_entity", selection: hit.targetRef });
+        return;
+      }
+      const target = resolveSelectableTarget(hit);
       if (!target) return;
       emit({ type: "select_entity", selection: target });
     };
