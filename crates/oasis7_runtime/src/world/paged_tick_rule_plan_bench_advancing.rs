@@ -97,9 +97,21 @@ fn submit_and_install_one_action(
 pub(super) struct AdvancingWorker<'a, C> {
     pub(super) sealed_worker: &'a File,
     pub(super) cancel: C,
+    pub(super) shared_stop: Option<&'a AtomicBool>,
 }
 
-pub(super) fn measure_suite<C: FnMut() -> bool + Copy + 'static>(
+pub(super) fn measure_extra<C: FnMut() -> bool + Copy>(
+    worker: AdvancingWorker<'_, C>,
+    cfg: super::RulePlanBenchRunConfig,
+    digests: &BTreeMap<String, String>,
+) -> (Vec<BenchScenarioJson>, BTreeMap<String, String>) {
+    let mut hashes = digests.clone();
+    let mut rows = Vec::new();
+    measure_suite(worker, cfg, &mut hashes, &mut rows);
+    (rows, hashes)
+}
+
+pub(super) fn measure_suite<C: FnMut() -> bool + Copy>(
     worker: AdvancingWorker<'_, C>,
     cfg: super::RulePlanBenchRunConfig,
     artifact_digests: &mut BTreeMap<String, String>,
@@ -159,7 +171,7 @@ pub(super) fn measure_suite<C: FnMut() -> bool + Copy + 'static>(
 /// drop `TickFrame` and `IndexedCommandControl` before sealing `tx` by value,
 /// promote durable Merkle/value pages into `p`, and install the committed state
 /// and `RootSetV1` onto `owner`.
-fn run_and_commit_advancing_tick<F, C: FnMut() -> bool + Copy + 'static>(
+fn run_and_commit_advancing_tick<F, C: FnMut() -> bool + Copy>(
     owner: &mut PagedActionWorld<BenchPages>,
     p: &BenchPages,
     memory: &MemoryBudget,
@@ -197,8 +209,9 @@ where
     .unwrap();
     let mut tx =
         ExecutionTransaction::begin(parent, [8; 32], p, memory, bench_tx_limits()).unwrap();
-    let stop = AtomicBool::new(false);
-    let mut worker = bench_raw_worker(worker_config.sealed_worker, &stop);
+    let local_stop = AtomicBool::new(false);
+    let stop = worker_config.shared_stop.unwrap_or(&local_stop);
+    let mut worker = bench_raw_worker(worker_config.sealed_worker, stop);
 
     let (
         consensus,
@@ -216,7 +229,7 @@ where
         let control =
             IndexedCommandControl::new(&mut tx, p, &mut sink, &mut ctx, 16_384, BENCH_MAX_OWNED)
                 .unwrap();
-        let phase = build_phase(&*owner, &control, &mut worker, &stop);
+        let phase = build_phase(&*owner, &control, &mut worker, stop);
         let fifo_time = host::span(|t| &mut t.fifo_ns);
         let fifo = phase
             .drain_native_fifo(&mut worker, BENCH_MAX_OWNED)
@@ -429,7 +442,7 @@ where
     (prefix_root, backlog_after)
 }
 
-fn run_one_advancing_power_tick<C: FnMut() -> bool + Copy + 'static>(
+fn run_one_advancing_power_tick<C: FnMut() -> bool + Copy>(
     owner: &mut PagedActionWorld<BenchPages>,
     p: &BenchPages,
     memory: &MemoryBudget,
@@ -521,7 +534,7 @@ fn run_one_advancing_power_tick<C: FnMut() -> bool + Copy + 'static>(
     )
 }
 
-fn run_one_advancing_factory_wear_tick<C: FnMut() -> bool + Copy + 'static>(
+fn run_one_advancing_factory_wear_tick<C: FnMut() -> bool + Copy>(
     owner: &mut PagedActionWorld<BenchPages>,
     p: &BenchPages,
     memory: &MemoryBudget,
@@ -555,7 +568,7 @@ fn run_one_advancing_factory_wear_tick<C: FnMut() -> bool + Copy + 'static>(
 /// (`state_progression = "advancing_committed_state"`) on `diamond_fanin`
 /// (`NativeV0` vs `WasmSynonymous1Mod`), submitting and draining 1 `MoveAgent`
 /// action per tick and running mark-and-sweep page GC at `#8604` checkpoints.
-pub(super) fn measure_advancing_power_scenario<C: FnMut() -> bool + Copy + 'static>(
+pub(super) fn measure_advancing_power_scenario<C: FnMut() -> bool + Copy>(
     worker_config: AdvancingWorker<'_, C>,
     scenario_id: String,
     wasm_enabled: bool,
@@ -716,7 +729,7 @@ pub(super) fn measure_advancing_power_scenario<C: FnMut() -> bool + Copy + 'stat
 /// ticks (`state_progression = "advancing_committed_state"`), submitting and
 /// draining 1 `MaintainFactory` repair action per tick while `rule_factory_wear_v0_1_0.bin`
 /// wears all active factories across ticks.
-pub(super) fn measure_advancing_factory_wear_scenario<C: FnMut() -> bool + Copy + 'static>(
+pub(super) fn measure_advancing_factory_wear_scenario<C: FnMut() -> bool + Copy>(
     worker_config: AdvancingWorker<'_, C>,
     scenario_id: String,
     wasm_enabled: bool,
