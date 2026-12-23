@@ -463,7 +463,7 @@ fn cross_site_factory_rejection_leaves_site_unrevealed() {
         .expect_err("cross-site target_factory_id must be rejected");
     assert!(
         format!("{err:?}").contains(SITE_B),
-        "error should mention target factory site `{SITE_B}`: {err}"
+        "error should mention target factory site `{SITE_B}`: {err:?}"
     );
 
     let reg_after = state.subsurface_discovery_registry().unwrap();
