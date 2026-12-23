@@ -126,7 +126,7 @@ mod rolling_sequence;
 mod runtime_support;
 pub use formal_retention::FormalWorldRetentionPlanV1;
 pub(crate) use oasis7_runtime_kernel::world::threat_heatmap;
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 use oasis7_wasm_router::PreparedSubscription;
 use runtime_support::PreparedSubscriptionCacheEntry;
 pub(crate) use runtime_support::SharedFormalHistoryReader;
