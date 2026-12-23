@@ -1112,8 +1112,25 @@
     right: 10px;
     width: auto;
   }
-  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"]) .stack > [data-viewer-overlay="feed"] {
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"]):not(:has(.pixel-world-exploration-disclosure)) .stack > [data-viewer-overlay="feed"] {
     top: 142px;
+  }
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"] details[open]):not(:has(.pixel-world-exploration-disclosure)) .stack > [data-viewer-overlay="feed"] {
+    top: 188px;
+  }
+}
+@media (max-width: 600px) {
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"]) .pixel-world-exploration-disclosure {
+    top: 9.25rem;
+  }
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"] details[open]) .pixel-world-exploration-disclosure {
+    top: 12.25rem;
+  }
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"]):has(.pixel-world-exploration-disclosure) .stack > [data-viewer-overlay="feed"] {
+    top: 12.25rem;
+  }
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"] details[open]):has(.pixel-world-exploration-disclosure) .stack > [data-viewer-overlay="feed"] {
+    top: 15.25rem;
   }
 }
 .director-surface__header {
