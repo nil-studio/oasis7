@@ -149,10 +149,17 @@ fn active_task(world: &mut World, key: &str) -> GameTaskFenceV1 {
 /// Seed only the physical plant and materials at activation, without any
 /// task, delegation, control, service result, or production operation.
 pub fn factory(world: &mut World, agent: &str) {
+    // Registration has already sealed the current tick. Keep its event
+    // history and authority context while committing the fixture state.
+    world
+        .mutate_state_and_refresh_tick_consensus_for_test(|state| seed_factory(state, agent))
+        .unwrap();
+}
+
+fn seed_factory(state: &mut crate::WorldState, agent: &str) {
     let factory = "foundry";
     let site = MaterialLedgerId::site("input");
-    world
-        .state
+    state
         .agents
         .get_mut(agent)
         .unwrap()
@@ -160,11 +167,11 @@ pub fn factory(world: &mut World, agent: &str) {
         .resources
         .set(ResourceKind::Electricity, 128)
         .unwrap();
-    world.state.material_ledgers.insert(
+    state.material_ledgers.insert(
         site.clone(),
         BTreeMap::from([("iron_ore".into(), 100), ("carbon_fuel".into(), 100)]),
     );
-    world.state.factories.insert(
+    state.factories.insert(
         factory.into(),
         FactoryState {
             factory_id: factory.into(),
