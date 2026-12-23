@@ -11,7 +11,7 @@ fn default_true() -> bool {
     true
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize)]
 pub(crate) struct SettledLandmarkStampVisual {
     pub id: String,
     pub pos: Position,
