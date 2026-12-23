@@ -169,7 +169,8 @@ pub fn build_replication_record_with_epoch(
     })
 }
 
-pub fn build_replication_record(
+#[cfg(test)]
+pub(crate) fn build_replication_record(
     world_id: &str,
     writer_id: &str,
     sequence: u64,
@@ -230,7 +231,8 @@ pub fn apply_replication_record(
     Ok(metadata)
 }
 
-pub fn replay_replication_records(
+#[cfg(test)]
+pub(crate) fn replay_replication_records(
     store: &impl FileStore,
     guard: &mut SingleWriterReplicationGuard,
     entries: &[(FileReplicationRecord, Vec<u8>)],

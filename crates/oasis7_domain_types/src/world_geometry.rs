@@ -125,14 +125,14 @@ fn splitmix64(mut x: u64) -> u64 {
 }
 
 pub const SPACE_UNIT_CM: i64 = 1;
-pub const DEFAULT_CLOUD_WIDTH_KM: i64 = 100;
-pub const DEFAULT_CLOUD_DEPTH_KM: i64 = 100;
-pub const DEFAULT_CLOUD_HEIGHT_KM: i64 = 10;
+pub(crate) const DEFAULT_CLOUD_WIDTH_KM: i64 = 100;
+pub(crate) const DEFAULT_CLOUD_DEPTH_KM: i64 = 100;
+pub(crate) const DEFAULT_CLOUD_HEIGHT_KM: i64 = 10;
 pub const DEFAULT_CLOUD_WIDTH_CM: i64 = DEFAULT_CLOUD_WIDTH_KM * 100_000;
 pub const DEFAULT_CLOUD_DEPTH_CM: i64 = DEFAULT_CLOUD_DEPTH_KM * 100_000;
 pub const DEFAULT_CLOUD_HEIGHT_CM: i64 = DEFAULT_CLOUD_HEIGHT_KM * 100_000;
 
-pub fn space_distance_m(a: GeoPos, b: GeoPos) -> f64 {
+pub(crate) fn space_distance_m(a: GeoPos, b: GeoPos) -> f64 {
     let dx_m = (a.x_cm - b.x_cm) as f64 / 100.0;
     let dy_m = (a.y_cm - b.y_cm) as f64 / 100.0;
     let dz_m = (a.z_cm - b.z_cm) as f64 / 100.0;

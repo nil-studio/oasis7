@@ -1,4 +1,7 @@
 //! Pure formal-profile contracts and cryptographic verification; no storage services.
+
+#![warn(unreachable_pub)]
+
 pub mod controlled_authority;
 pub use oasis7_formal_incremental::incremental_value;
 

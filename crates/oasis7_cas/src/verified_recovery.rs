@@ -1,7 +1,7 @@
 //! Explicit recovery from a complete, already durable Host asset closure.
 use super::*;
 use std::collections::{BTreeSet, HashMap};
-pub const PREPARATION_BYTES: usize = 14 * 1024 * 1024;
+pub(crate) const PREPARATION_BYTES: usize = 14 * 1024 * 1024;
 const MAX_RECOVERY_PINS: usize = 2 * MAX_VERIFIED_BLOBS + MAX_PUBLICATIONS;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RetentionCheckpoint {

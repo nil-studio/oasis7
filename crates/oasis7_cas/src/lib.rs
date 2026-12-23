@@ -1,5 +1,7 @@
 //! Local content-addressed storage, verified blob codecs and file/pin indexes.
 
+#![warn(unreachable_pub)]
+
 use oasis7_proto::world_error::WorldError;
 use serde::de::{DeserializeOwned, Deserializer};
 use serde::{Deserialize, Serialize};

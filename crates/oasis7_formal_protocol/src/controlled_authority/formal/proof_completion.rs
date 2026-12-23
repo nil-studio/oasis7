@@ -1,4 +1,4 @@
-pub const PROOF_COMPLETE_SIGN_DOMAIN_V1: &str = "oasis7.formal.proof_complete.sign.v1";
+pub(crate) const PROOF_COMPLETE_SIGN_DOMAIN_V1: &str = "oasis7.formal.proof_complete.sign.v1";
 use super::*;
 /// Attests that this endpoint durably retained the complete dual-decision proof.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
