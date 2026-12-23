@@ -43,6 +43,10 @@ enum Case {
     CreateDrift,
     CreateWrongReceipt,
     CreateWrongOwner,
+    Prepare,
+    Publish,
+    WrongGoal,
+    StaleGoal,
     Discovery,
     Vacant,
     Bound,
@@ -547,17 +551,25 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
         Case::CreateDrift,
         Case::CreateWrongReceipt,
         Case::CreateWrongOwner,
+        Case::Prepare,
+        Case::Publish,
+        Case::WrongGoal,
+        Case::StaleGoal,
     ] {
         let create = matches!(
             case,
             Case::Create | Case::CreateDrift | Case::CreateWrongReceipt | Case::CreateWrongOwner
+        );
+        let goal = matches!(
+            case,
+            Case::Prepare | Case::Publish | Case::WrongGoal | Case::StaleGoal
         );
         let lookup = matches!(case, Case::Lookup | Case::LookupDrift);
         let mut f = IdentityService::model_executor_test_fixture();
         let (s, t) = (&mut f.service, f.token.as_str());
         let subject = owner(8, "op");
         let task = serve(s, Case::Bound, None);
-        s.participant_entry.as_mut().unwrap().owner_control_enabled = lookup || create;
+        s.participant_entry.as_mut().unwrap().owner_control_enabled = lookup || create || goal;
         let issued = post(s, t, AUTHORIZE, json!(subject)).unwrap();
         if lookup {
             assert_eq!(issued["owner_lookup_publication"], json!(publication(2)));
@@ -575,7 +587,8 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
         ))
         .unwrap();
         let world = e.trust.world.clone();
-        e.owner_control_enabled = lookup || create;
+        e.owner_control_enabled = lookup || create || goal;
+        e.formal_goal_enabled = goal;
         s.participant_entry = Some(e);
         let read = sign_read_request(
             VIEW_JSON_PATH,
@@ -614,11 +627,18 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
                     assert_eq!(q, expected);
                     verify_read_request(VIEW_JSON_PATH, &q.read).unwrap();
                     let anchor = publication(2).anchor;
+                    let task = goal.then(|| json!({
+                        "schema_revision":1,"task_id":"task","world_id":"world","genesis_digest":"genesis",
+                        "branch_id":"main","reorg_epoch":"3","agent_id":"agent-1","owner_binding":"a",
+                        "owner_generation":"1","owner_public_key":q.owner.subject_public_key,
+                        "task_revision":"1","task_status":"suspended","latest_goal_revision":"0",
+                        "active_goal_revision":"0","executor_epoch":"0","executor_id":null,"created_operation_id":"task"
+                    }));
                     let view: ParticipantOwnerControlViewV1 = serde_json::from_value(json!({
                         "canonical_agent_owner":{"agent_id":"agent-1","player_id":"a",
                             "public_key":q.owner.subject_public_key,"world_id":"world","reorg_epoch":3,
                             "canonical_authority":{"branch_id":"main","agent_identity_generation":1},
-                            "current_intent_id":null},"game_task_control":null
+                            "current_intent_id":null},"game_task_control":task
                     })).unwrap();
                     let mut response: ParticipantOwnerControlResponseV1 = serde_json::from_value(json!({
                         "schema_revision":1,"world":world,"logical_tick":20,"view":view,
@@ -676,7 +696,23 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
                     signed(PARTICIPANT_OWNER_VIEW_PATH, &q, response, signer)
                 });
             }
-            if matches!(case, Case::Create | Case::CreateWrongReceipt) {
+            if matches!(case, Case::Prepare | Case::WrongGoal) {
+                exchange(&primary, "/v1/world/formal-owner-goal-prepare", |wire| {
+                    assert_eq!(wire["access"], json!(expected));
+                    let proof = goal_proof("private order");
+                    assert_eq!(wire["prepare"], json!(proof));
+                    let receipt = goal_receipt(if case == Case::WrongGoal {
+                        "different"
+                    } else {
+                        "private order"
+                    });
+                    signed("/v1/world/private-goal/prepare", &proof, receipt, 90)
+                });
+            }
+            if matches!(
+                case,
+                Case::Create | Case::CreateWrongReceipt | Case::Publish
+            ) {
                 use oasis7_client_api::world_service::{
                     AdmissionDurability, FormalReadProfileV1, IntentOutcome, IntentResponse,
                 };
@@ -684,7 +720,13 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
                     assert_eq!(wire["access"], json!(expected));
                     let q: SubmitIntentRequest<WorldServicePayloadV1> =
                         serde_json::from_value(wire["submit"].clone()).unwrap();
-                    assert_eq!(q, signed_task(&expected, "a"));
+                    if case == Case::Publish {
+                        assert_eq!(q, goal_submit(&expected, 1));
+                        assert!(!wire.to_string().contains("private order"));
+                        assert!(wire["prepare"].is_null());
+                    } else {
+                        assert_eq!(q, signed_task(&expected, "a"));
+                    }
                     let received = IntentResponse::<Value> {
                         gameplay_submit_tick: None,
                         terminal_recovery_authority: None,
@@ -693,7 +735,7 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
                         contract_version: 1,
                         correlation: q.correlation.clone(),
                         outcome: IntentOutcome::Received {
-                            durability: if case == Case::Create {
+                            durability: if matches!(case, Case::Create | Case::Publish) {
                                 AdmissionDurability::Volatile
                             } else {
                                 AdmissionDurability::Durable
@@ -707,6 +749,35 @@ fn owner_view_checks_both_signers_and_rechecks_session_and_cursor_before_release
                 serve_owner_lookup(&primary, &verifier, case == Case::LookupDrift);
             }
         });
+        if goal {
+            let op = match case {
+                Case::Prepare | Case::WrongGoal => {
+                    json!({"kind":"formal_goal_prepare","request":goal_proof("private order")})
+                }
+                _ => {
+                    json!({"kind":"formal_goal_publish","request":goal_submit(&request,if case == Case::StaleGoal {2} else {1})})
+                }
+            };
+            let body = json!({"access":request,"operation":op});
+            s.participant_entry.as_mut().unwrap().formal_goal_enabled = false;
+            assert!(
+                matches!(s.entry_owner_route("POST","/entry-owner/control",Some(t),&body,now_ms()).unwrap(),
+                Err(StoreError::Rejected(code)) if code=="owner_control_operation_not_allowed")
+            );
+            s.participant_entry.as_mut().unwrap().formal_goal_enabled = true;
+            let result = s
+                .entry_owner_route("POST", "/entry-owner/control", Some(t), &body, now_ms())
+                .unwrap();
+            task.join().unwrap();
+            match case {
+                Case::WrongGoal => assert!(matches!(result, Err(StoreError::OutcomeUnknown))),
+                Case::StaleGoal => assert!(
+                    matches!(result, Err(StoreError::Rejected(code)) if code=="owner_control_context_mismatch")
+                ),
+                _ => assert_eq!(result.unwrap()["ok"], true),
+            }
+            continue;
+        }
         if create {
             check_task_create(s, t, &request, case);
             task.join().unwrap();
@@ -784,6 +855,7 @@ fn formal_role_does_not_enable_ordinary_control_or_reopen_after_verifier_removal
     assert_eq!(phases["formal_owner_view"], true);
     assert_eq!(phases["formal_owner_lookup"], true);
     assert_eq!(phases["formal_task_create"], true);
+    assert_eq!(phases["formal_goal_publish"], false);
     assert_eq!(phases["complete_cold_entry"], false);
     assert_eq!(phases["owner_control"], false);
     assert_eq!(phases["executor_control"], false);
@@ -962,5 +1034,85 @@ fn check_owner_lookup(
             result.unwrap()["world_response"]["payload"]["outcome"]["status"],
             "rejected"
         );
+    }
+}
+
+use oasis7_client_api::world_service::private_goal::{
+    PreparedGoalReceiptV1, SignedGoalPrepareV1, prepared_goal_commitment, sign_goal_prepare,
+};
+
+fn goal_proof(text: &str) -> SignedGoalPrepareV1 {
+    let content = GoalContentV1 {
+        goal_text: text.into(),
+        soft_constraints: vec![],
+    };
+    sign_goal_prepare(
+        GameGoalPrepareV1 {
+            api_rev: 1,
+            world_id: "world".into(),
+            genesis_digest: "genesis".into(),
+            task_id: "task".into(),
+            agent_id: "agent-1".into(),
+            owner_public_key: owner(8, "op").subject_public_key,
+            owner_binding: "a".into(),
+            owner_generation: DecimalU64(1),
+            branch_id: "main".into(),
+            reorg_epoch: DecimalU64(3),
+            expected_task_revision: DecimalU64(1),
+            expected_latest_goal_revision: DecimalU64(0),
+            goal_revision: DecimalU64(1),
+            client_operation_id: "prep".into(),
+            client_nonce: "ab".repeat(32),
+            goal_digest: game_goal_version_digest("task", DecimalU64(1), &content).unwrap(),
+            content,
+        },
+        &hex::encode([8; 32]),
+    )
+    .unwrap()
+}
+fn goal_receipt(text: &str) -> PreparedGoalReceiptV1 {
+    let owner_proof = goal_proof(text);
+    PreparedGoalReceiptV1 {
+        schema_revision: 1,
+        goal_ref: prepared_goal_commitment(&[3; 32], &owner_proof).unwrap(),
+        reference_salt: hex::encode([3; 32]),
+        owner_proof,
+    }
+}
+fn goal_submit(
+    access: &ParticipantOwnerViewRequestV1,
+    revision: u64,
+) -> SubmitIntentRequest<WorldServicePayloadV1> {
+    let payload = GameGoalPublishV1 {
+        api_rev: 1,
+        world_id: "world".into(),
+        genesis_digest: "genesis".into(),
+        task_id: "task".into(),
+        agent_id: "agent-1".into(),
+        owner_public_key: access.owner.subject_public_key.clone(),
+        owner_binding: "a".into(),
+        owner_generation: DecimalU64(1),
+        branch_id: "main".into(),
+        reorg_epoch: DecimalU64(3),
+        expected_task_revision: DecimalU64(revision),
+        expected_latest_goal_revision: DecimalU64(0),
+        goal_revision: DecimalU64(1),
+        client_operation_id: "publish".into(),
+        prepare_operation_id: "prep".into(),
+        goal_ref: goal_receipt("private order").goal_ref,
+    };
+    let signed_payload = WorldServicePayloadV1::GameGoalPublish(
+        sign_read_request(GAME_GOAL_PUBLISH_DOMAIN, payload, &hex::encode([8; 32])).unwrap(),
+    );
+    let correlation = oasis7_client_api::world_service_correlation::derive_correlation(
+        access.read.request.world.clone(),
+        &signed_payload,
+    )
+    .unwrap();
+    SubmitIntentRequest {
+        contract_version: 1,
+        deadline_unix_ms: None,
+        correlation,
+        signed_payload,
     }
 }

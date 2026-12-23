@@ -14,6 +14,14 @@ use oasis7_client_api::world_service::{
 use std::time::Instant;
 
 pub(super) const FORMAL_OWNER_SUBMIT: &str = "/v1/world/formal-owner-submit";
+use oasis7_client_api::world_service::{
+    private_goal::{PreparedGoalReceiptV1, SignedGoalPrepareV1},
+    private_goal_read::GOAL_PREPARE_PATH,
+};
+enum OwnerWrite<'a> {
+    Submit(&'a TaskSubmit),
+    Prepare(&'a SignedGoalPrepareV1),
+}
 type TaskSubmit = SubmitIntentRequest<WorldServicePayloadV1>;
 
 const KIND: &str = "participant_formal_publication";
@@ -154,7 +162,7 @@ impl IdentityService {
         sid: Option<&str>,
         account: &str,
         request: &ParticipantOwnerViewRequestV1,
-        create: Option<&TaskSubmit>,
+        write: Option<OwnerWrite<'_>>,
     ) -> Result<Value, StoreError> {
         let entry = self.participant_entry.as_ref().ok_or_else(unavailable)?;
         let verifier = entry.formal_verifier.as_ref().ok_or_else(unavailable)?;
@@ -216,8 +224,11 @@ impl IdentityService {
             return Err(unavailable());
         }
         self.store.transaction(current)?;
-        if let Some(q) = create {
-            let result = entry.submit_formal_task(request, q, &primary.payload)?;
+        if let Some(action) = write {
+            let result = match action {
+                OwnerWrite::Prepare(q) => entry.prepare_first_goal(request, q, &primary.payload)?,
+                OwnerWrite::Submit(q) => entry.submit_formal_owner(request, q, &primary.payload)?,
+            };
             self.store.transaction(current)?;
             return Ok(result);
         }
@@ -226,9 +237,73 @@ impl IdentityService {
 }
 
 impl ParticipantEntry {
-    // Admit only a task on the exact empty owner slot qualified by both nodes.
+    // Both nodes must agree on a newly created, suspended task. Only the primary
+    // receives the private proposal, never the independent verifier.
+    fn first_goal_task<'a>(
+        &self,
+        observed: &'a ParticipantOwnerControlResponseV1,
+    ) -> Result<&'a GameTaskControlV1, StoreError> {
+        let owner = &observed.view.canonical_agent_owner;
+        let task = observed
+            .view
+            .game_task_control
+            .as_ref()
+            .ok_or_else(unavailable)?;
+        if !self.formal_goal_enabled
+            || task.schema_revision != 1
+            || task.task_status != GameTaskStatusV1::Suspended
+            || task.executor_epoch.0 != 0
+            || task.executor_id.is_some()
+            || task.executor_binding.is_some()
+            || task.latest_goal_revision.0 != 0
+            || task.active_goal_revision.0 != 0
+            || task.active_goal_reference.is_some()
+            || task.owner_public_key != owner.public_key
+            || task.agent_id != owner.agent_id
+            || task.owner_binding != owner.player_id
+            || task.world_id != owner.world_id
+            || task.genesis_digest != self.trust.world.genesis_digest
+            || task.reorg_epoch.0 != owner.reorg_epoch
+            || task.branch_id != owner.canonical_authority.branch_id
+            || task.owner_generation.0 != owner.canonical_authority.agent_identity_generation
+        {
+            return Err(reject("owner_control_context_mismatch"));
+        }
+        Ok(task)
+    }
+
+    fn prepare_first_goal(
+        &self,
+        access: &ParticipantOwnerViewRequestV1,
+        prepare: &SignedGoalPrepareV1,
+        observed: &ParticipantOwnerControlResponseV1,
+    ) -> Result<Value, StoreError> {
+        #[derive(Serialize)]
+        struct Forward<'a> {
+            access: &'a ParticipantOwnerViewRequestV1,
+            prepare: &'a SignedGoalPrepareV1,
+        }
+        prepare
+            .validate_against(self.first_goal_task(observed)?)
+            .map_err(|_| reject("owner_control_context_mismatch"))?;
+        let response = self.forward_bound(
+            "/v1/world/formal-owner-goal-prepare",
+            GOAL_PREPARE_PATH,
+            &Forward { access, prepare },
+            prepare,
+        )?;
+        let receipt: PreparedGoalReceiptV1 =
+            serde_json::from_value(response["world_response"]["payload"].clone())
+                .map_err(|_| StoreError::OutcomeUnknown)?;
+        receipt
+            .validate_against(prepare)
+            .map_err(|_| StoreError::OutcomeUnknown)?;
+        Ok(response)
+    }
+
+    // Admit only a task creation or the public reference of the first goal.
     // A volatile receipt is never terminal. Use formal_lookup for settlement.
-    fn submit_formal_task(
+    fn submit_formal_owner(
         &self,
         access: &ParticipantOwnerViewRequestV1,
         submit: &TaskSubmit,
@@ -242,22 +317,45 @@ impl ParticipantEntry {
             access: &'a ParticipantOwnerViewRequestV1,
             submit: &'a TaskSubmit,
         }
-        let WorldServicePayloadV1::GameTaskCreate(signed) = &submit.signed_payload else {
-            return Err(reject("owner_control_operation_not_allowed"));
-        };
-        let task = &signed.request;
-        let owner = &observed.view.canonical_agent_owner;
-        if observed.view.game_task_control.is_some()
-            || owner.agent_id != task.agent_id
-            || owner.player_id != task.owner_binding
-            || owner.public_key != signed.subject_public_key
-            || owner.world_id != task.world_id
-            || self.trust.world.genesis_digest != task.genesis_digest
-            || owner.reorg_epoch != task.reorg_epoch.0
-            || owner.canonical_authority.branch_id != task.branch_id
-            || owner.canonical_authority.agent_identity_generation != task.owner_generation.0
-        {
-            return Err(reject("owner_control_context_mismatch"));
+        match &submit.signed_payload {
+            WorldServicePayloadV1::GameTaskCreate(signed) => {
+                let task = &signed.request;
+                let owner = &observed.view.canonical_agent_owner;
+                if observed.view.game_task_control.is_some()
+                    || owner.agent_id != task.agent_id
+                    || owner.player_id != task.owner_binding
+                    || owner.public_key != signed.subject_public_key
+                    || owner.world_id != task.world_id
+                    || self.trust.world.genesis_digest != task.genesis_digest
+                    || owner.reorg_epoch != task.reorg_epoch.0
+                    || owner.canonical_authority.branch_id != task.branch_id
+                    || owner.canonical_authority.agent_identity_generation
+                        != task.owner_generation.0
+                {
+                    return Err(reject("owner_control_context_mismatch"));
+                }
+            }
+            WorldServicePayloadV1::GameGoalPublish(signed) => {
+                let task = self.first_goal_task(observed)?;
+                let q = &signed.request;
+                q.validate().map_err(|_| reject("invalid_request"))?;
+                if q.task_id != task.task_id
+                    || q.agent_id != task.agent_id
+                    || q.world_id != task.world_id
+                    || q.genesis_digest != task.genesis_digest
+                    || q.owner_public_key != task.owner_public_key
+                    || signed.subject_public_key != task.owner_public_key
+                    || q.owner_binding != task.owner_binding
+                    || q.owner_generation != task.owner_generation
+                    || q.branch_id != task.branch_id
+                    || q.reorg_epoch != task.reorg_epoch
+                    || q.expected_task_revision != task.task_revision
+                    || q.expected_latest_goal_revision != task.latest_goal_revision
+                {
+                    return Err(reject("owner_control_context_mismatch"));
+                }
+            }
+            _ => return Err(reject("owner_control_operation_not_allowed")),
         }
         let response = self.forward_bound(
             FORMAL_OWNER_SUBMIT,
@@ -542,6 +640,8 @@ impl IdentityService {
         enum Operation {
             FormalLookup(Box<OwnerLookupV1>),
             FormalTaskCreate(Box<TaskSubmit>),
+            FormalGoalPrepare(Box<SignedGoalPrepareV1>),
+            FormalGoalPublish(Box<TaskSubmit>),
         }
         let envelope: Envelope = parse_request(bytes).map_err(|_| reject("invalid_request"))?;
         if serde_json::to_value(&envelope).map_err(|_| reject("invalid_request"))?
@@ -552,12 +652,37 @@ impl IdentityService {
         let Envelope { access, operation } = envelope;
         let entry = self.participant_entry.as_ref().ok_or_else(unavailable)?;
         self.check_participant_subject(&access.owner.request, account, entry)?;
+        let publish = matches!(&operation, Operation::FormalGoalPublish(_));
         let q = match operation {
             Operation::FormalLookup(q) => q,
-            Operation::FormalTaskCreate(submit) => {
-                submit.validate().map_err(|_| reject("invalid_request"))?;
-                let WorldServicePayloadV1::GameTaskCreate(signed) = &submit.signed_payload else {
+            Operation::FormalGoalPrepare(q) => {
+                if !entry.formal_goal_enabled
+                    || q.subject_public_key != access.owner.subject_public_key
+                    || access.read.request.scope_id != format!("agent:{}", q.request.agent_id)
+                    || access.read.request.deadline_unix_ms.is_some()
+                {
                     return Err(reject("owner_control_operation_not_allowed"));
+                }
+                q.verify().map_err(|_| reject("authentication_failed"))?;
+                return self.formal_owner_action(
+                    sid,
+                    account,
+                    &access,
+                    Some(OwnerWrite::Prepare(&q)),
+                );
+            }
+            Operation::FormalTaskCreate(submit) | Operation::FormalGoalPublish(submit) => {
+                submit.validate().map_err(|_| reject("invalid_request"))?;
+                let (public, agent) = match &submit.signed_payload {
+                    WorldServicePayloadV1::GameTaskCreate(signed) if !publish => {
+                        (&signed.subject_public_key, &signed.request.agent_id)
+                    }
+                    WorldServicePayloadV1::GameGoalPublish(signed)
+                        if publish && entry.formal_goal_enabled =>
+                    {
+                        (&signed.subject_public_key, &signed.request.agent_id)
+                    }
+                    _ => return Err(reject("owner_control_operation_not_allowed")),
                 };
                 let actual = oasis7_client_api::world_service_correlation::derive_correlation(
                     entry.trust.world.clone(),
@@ -567,12 +692,17 @@ impl IdentityService {
                 if submit.deadline_unix_ms.is_some()
                     || access.read.request.deadline_unix_ms.is_some()
                     || actual != submit.correlation
-                    || signed.subject_public_key != access.owner.subject_public_key
-                    || access.read.request.scope_id != format!("agent:{}", signed.request.agent_id)
+                    || public != &access.owner.subject_public_key
+                    || access.read.request.scope_id != format!("agent:{agent}")
                 {
                     return Err(reject("participant_context_mismatch"));
                 }
-                return self.formal_owner_action(sid, account, &access, Some(&submit));
+                return self.formal_owner_action(
+                    sid,
+                    account,
+                    &access,
+                    Some(OwnerWrite::Submit(&submit)),
+                );
             }
         };
         // VIEW_JSON_PATH proves role access. VIEW_PATH independently authorizes

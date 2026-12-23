@@ -58,7 +58,12 @@ impl IdentityService {
             }
             if matches!(
                 body["operation"]["kind"].as_str(),
-                Some("formal_lookup" | "formal_task_create")
+                Some(
+                    "formal_lookup"
+                        | "formal_task_create"
+                        | "formal_goal_prepare"
+                        | "formal_goal_publish"
+                )
             ) {
                 self.store.transaction(|tx| {
                     consume_quota(tx, "entry-owner", &account.account_id, now, 60_000, 120)?;
