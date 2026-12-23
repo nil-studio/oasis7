@@ -105,8 +105,9 @@ fn original_native_descriptor_and_every_component_are_checked_and_bound_to_core(
 }
 #[test]
 fn missing_substituted_and_individually_valid_but_wrong_whole_component_fail() {
+    let (base_native, base_raw) = native();
     for mode in 0..4 {
-        let (mut native, raw) = native();
+        let (mut native, raw) = (base_native.clone(), base_raw.clone());
         if mode == 2 {
             native.components[0].content_digest = fixture::h(99);
         }
@@ -144,8 +145,9 @@ fn missing_substituted_and_individually_valid_but_wrong_whole_component_fail() {
 }
 #[test]
 fn admission_cancel_pool_and_one_less_object_or_bytes_never_return_marker() {
+    let (base_native, base_raw) = native();
     for mode in 0..7 {
-        let (native, raw) = native();
+        let (native, raw) = (base_native.clone(), base_raw.clone());
         let bytes = native.encode().unwrap();
         let length = bytes.len() as u64 + raw.iter().map(|b| b.len() as u64).sum::<u64>();
         let (s, mut objects, core) = prepared(bytes, raw);

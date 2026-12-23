@@ -70,13 +70,19 @@ fn signed_ordinary_runtime_history_retains_the_actual_current_manifest() {
     let baseline = memory.used();
     let measured = FormalBoundedWorkV1::new(1 << 20, 1 << 30).unwrap();
     let prepared = prepare(&measured, &mut || false).unwrap();
-    assert!(finish_ordinary_runtime_history_result_v1(prepared, &f.s.commit).is_err());
+    assert_ordinary_runtime_result_err(
+        &finish_ordinary_runtime_history_result_v1(prepared, &f.s.commit),
+        "finish_ordinary_runtime_history_result_v1(prepared, &f.s.commit)",
+    );
     assert_eq!(memory.used(), baseline);
     let steps = (1 << 20) - measured.remaining_steps();
     let bytes = (1 << 30) - measured.remaining_read_bytes();
     for (steps, bytes) in [(steps - 1, bytes), (steps, bytes - 1)] {
         let short = FormalBoundedWorkV1::new(steps, bytes).unwrap();
-        assert!(prepare(&short, &mut || false).is_err());
+        assert_ordinary_runtime_result_err(
+            &prepare(&short, &mut || false),
+            "prepare(&short, &mut || false)",
+        );
         assert_eq!(memory.used(), baseline);
     }
     let exact = FormalBoundedWorkV1::new(steps, bytes).unwrap();
@@ -104,10 +110,16 @@ fn signed_ordinary_runtime_history_retains_the_actual_current_manifest() {
         &manifest
     );
     let other_pool = MemoryBudget::new(1 << 20, 0).unwrap();
-    assert!(accepted.manifest_for_parent(&fence, &other_pool).is_err());
+    assert_ordinary_runtime_result_err(
+        &accepted.manifest_for_parent(&fence, &other_pool),
+        "accepted.manifest_for_parent(&fence, &other_pool)",
+    );
     let mut wrong = fence;
     wrong.parent_commit[0] ^= 1;
-    assert!(accepted.manifest_for_parent(&wrong, &memory).is_err());
+    assert_ordinary_runtime_result_err(
+        &accepted.manifest_for_parent(&wrong, &memory),
+        "accepted.manifest_for_parent(&wrong, &memory)",
+    );
     drop(accepted);
     assert_eq!(memory.used(), baseline);
     let ample = FormalBoundedWorkV1::new(1 << 20, 1 << 30).unwrap();
@@ -199,5 +211,21 @@ fn ordinary_runtime_history_rejects_duplicate_wrong_roots_and_missing_previous()
         );
         drop(originals);
         assert_eq!(f.s.memory.used(), baseline);
+    }
+}
+
+fn assert_ordinary_runtime_result_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

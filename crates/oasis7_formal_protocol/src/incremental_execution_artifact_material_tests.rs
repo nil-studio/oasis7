@@ -311,19 +311,19 @@ fn signed_manifest_mismatches_do_not_pass_opaque_original_hash_checks() {
             }
         });
         let mut quota = quota(&m);
-        assert!(
-            verify_execution_artifacts(
+        assert_artifact_material_err(
+            &verify_execution_artifacts(
                 &m.core,
                 &m.native,
                 ExecutionArtifactReadContext {
                     objects: &mut m.objects,
                     pages: &m.pages,
-                    memory: &m.s.memory
+                    memory: &m.s.memory,
                 },
                 &mut quota,
-                || false
-            )
-            .is_err()
+                || false,
+            ),
+            "verify_execution_artifacts( &m.core, &m.native, ExecutionArtifactRead...",
         );
     }
 }
@@ -362,19 +362,19 @@ fn missing_data_or_page_and_every_one_less_allowance_fail_closed() {
                 .insert(id, Arc::new(charge.retain(vec![9; 8])));
         }
         let before = m.s.memory.used();
-        assert!(
-            verify_execution_artifacts(
+        assert_artifact_material_err(
+            &verify_execution_artifacts(
                 &m.core,
                 &m.native,
                 ExecutionArtifactReadContext {
                     objects: &mut m.objects,
                     pages: &m.pages,
-                    memory: &m.s.memory
+                    memory: &m.s.memory,
                 },
                 &mut quota,
-                || false
-            )
-            .is_err()
+                || false,
+            ),
+            "verify_execution_artifacts( &m.core, &m.native, ExecutionArtifactRead...",
         );
         assert_eq!(m.s.memory.used(), before);
     }
@@ -489,19 +489,19 @@ fn cancellation_pool_class_and_caught_stream_unwind_never_return_partial_marker(
         let mut quota = quota(&m);
         let reads = m.objects.reads;
         let native = if mode == 2 { &other.native } else { &m.native };
-        assert!(
-            verify_execution_artifacts(
+        assert_artifact_material_err(
+            &verify_execution_artifacts(
                 &m.core,
                 native,
                 ExecutionArtifactReadContext {
                     objects: &mut m.objects,
                     pages: &m.pages,
-                    memory: &m.s.memory
+                    memory: &m.s.memory,
                 },
                 &mut quota,
-                || mode == 0
-            )
-            .is_err()
+                || mode == 0,
+            ),
+            "verify_execution_artifacts( &m.core, native, ExecutionArtifactReadCon...",
         );
         assert_eq!(m.objects.reads, reads);
     }
@@ -538,8 +538,8 @@ fn cancellation_pool_class_and_caught_stream_unwind_never_return_partial_marker(
     m.objects.class = MemoryClass::Ordinary;
     let mut quota = quota(&m);
     let before = m.s.memory.used();
-    assert!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    assert_artifact_material_err(
+        &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             verify_execution_artifacts(
                 &m.core,
                 &m.native,
@@ -551,11 +551,27 @@ fn cancellation_pool_class_and_caught_stream_unwind_never_return_partial_marker(
                 &mut quota,
                 || false,
             )
-        }))
-        .is_err()
+        })),
+        "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { verify_exe...",
     );
     assert_eq!(quota.originals.objects_remaining, 1);
     assert_eq!(quota.originals.bytes_remaining, m.manifest.policy.byte_len);
     assert_eq!(quota.structural.merkle_reads_remaining, 514);
     assert_eq!(m.s.memory.used(), before);
+}
+
+fn assert_artifact_material_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

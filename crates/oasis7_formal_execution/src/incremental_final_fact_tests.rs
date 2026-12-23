@@ -58,10 +58,11 @@ fn final_result_pair_uses_one_frozen_root_and_appends_both_in_order() {
 
 #[test]
 fn final_result_pair_admits_both_before_io_and_rejects_partial_or_wrong_results() {
+    let base_parent = empty_parent();
     for mode in 0..5 {
         let pages = Pages::default();
         let memory = memory();
-        let parent = empty_parent();
+        let parent = base_parent.clone();
         let live = parent.fence().unwrap();
         let mut bounds = limits();
         if mode == 0 {
@@ -187,10 +188,11 @@ fn final_fact_observes_frozen_actual_after_roots_and_preserves_prior_order() {
 }
 #[test]
 fn final_fact_capacity_stale_guard_and_tick_fail_before_callback() {
+    let base_parent = empty_parent();
     for mode in 0..3 {
         let pages = Pages::default();
         let memory = memory();
-        let mut parent = empty_parent();
+        let mut parent = base_parent.clone();
         parent.roots.simulation_tick = 2;
         let live = parent.fence().unwrap();
         let mut limits = limits();
@@ -235,10 +237,11 @@ fn final_fact_capacity_stale_guard_and_tick_fail_before_callback() {
 }
 #[test]
 fn final_fact_producer_error_and_both_cancel_boundaries_return_no_prepared_prefix() {
+    let base_parent = empty_parent();
     for mode in 0..3 {
         let pages = Pages::default();
         let memory = memory();
-        let parent = empty_parent();
+        let parent = base_parent.clone();
         let live = parent.fence().unwrap();
         let mut tx =
             ExecutionTransaction::begin(parent, [1; 32], &pages, &memory, limits()).unwrap();
@@ -291,10 +294,11 @@ fn final_fact_producer_error_and_both_cancel_boundaries_return_no_prepared_prefi
 
 #[test]
 fn final_result_profiles_retain_prior_response_results_in_order() {
+    let base_parent = empty_parent();
     for triple in [false, true] {
         let pages = Pages::default();
         let memory = memory();
-        let parent = empty_parent();
+        let parent = base_parent.clone();
         let live = parent.fence().unwrap();
         let mut tx =
             ExecutionTransaction::begin(parent.clone(), [1; 32], &pages, &memory, limits())
@@ -365,10 +369,11 @@ fn final_result_profiles_retain_prior_response_results_in_order() {
 
 #[test]
 fn final_result_triple_rejects_all_duplicate_pairs_and_releases_failed_outputs() {
+    let base_parent = empty_parent();
     for mode in 0..7 {
         let pages = Pages::default();
         let memory = memory();
-        let parent = empty_parent();
+        let parent = base_parent.clone();
         let live = parent.fence().unwrap();
         let mut bounds = limits();
         if mode == 0 {

@@ -316,7 +316,7 @@ fn duplicate_put_rejects_symlink_dangling_fifo_and_directory_leaves() {
     fs::remove_file(&path).unwrap();
     for destination in [&target, &dir.join("missing-target")] {
         symlink(destination, &path).unwrap();
-        assert!(store.put(&hash, raw).is_err());
+        assert_if_match_compression_err(&store.put(&hash, raw), "store.put(&hash, raw)");
         assert!(
             fs::symlink_metadata(&path)
                 .unwrap()
@@ -331,10 +331,10 @@ fn duplicate_put_rejects_symlink_dangling_fifo_and_directory_leaves() {
     // SAFETY: name owns a NUL-terminated path for the entire call; mode is a
     // valid permission mask. mkfifo neither retains nor writes this pointer.
     assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-    assert!(store.put(&hash, raw).is_err());
+    assert_if_match_compression_err(&store.put(&hash, raw), "store.put(&hash, raw)");
     fs::remove_file(&path).unwrap();
     fs::create_dir(&path).unwrap();
-    assert!(store.put(&hash, raw).is_err());
+    assert_if_match_compression_err(&store.put(&hash, raw), "store.put(&hash, raw)");
     assert!(path.is_dir());
     fs::remove_dir_all(dir).unwrap();
 }
@@ -388,7 +388,10 @@ fn duplicate_put_streams_both_hashes_and_rejects_damaged_encoded_headers() {
             },
         ] {
             fs::write(&path, &malformed).unwrap();
-            assert!(store.put(&hash, &original).is_err());
+            assert_if_match_compression_err(
+                &store.put(&hash, &original),
+                "store.put(&hash, &original)",
+            );
             assert_eq!(fs::read(&path).unwrap(), malformed);
         }
         fs::remove_dir_all(dir).unwrap();
@@ -528,4 +531,20 @@ fn cas_get_range_reads_long_raw_blob_starting_with_compressed_magic() {
         (raw[80..].to_vec(), true)
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+fn assert_if_match_compression_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
