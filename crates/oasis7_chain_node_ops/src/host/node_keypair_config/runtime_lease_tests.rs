@@ -441,3 +441,15 @@ fn assert_runtime_lease_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+#[test]
+fn pure_ed25519_peer_id_matches_libp2p_identity_derivation() {
+    let hex_key = "11223344556677889900aabbccddeeff00112233445566778899aabbccddeeff";
+    let expected = oasis7_node_network::derive_libp2p_identity_keypair(hex_key)
+        .expect("libp2p keypair")
+        .public()
+        .to_peer_id()
+        .to_string();
+    let actual = oasis7_net_core::derive_ed25519_libp2p_peer_id(hex_key).expect("pure peer id");
+    assert_eq!(actual, expected);
+}

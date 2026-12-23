@@ -64,6 +64,7 @@ members = [
     "crates/oasis7_formal_incremental",
     "crates/oasis7_formal_protocol",
     "crates/oasis7_net",
+    "crates/oasis7_net_core",
     "crates/oasis7_node",
     "crates/oasis7_node_network",
     "crates/oasis7_node_replication",

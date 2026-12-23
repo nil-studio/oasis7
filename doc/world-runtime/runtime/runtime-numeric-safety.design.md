@@ -21,7 +21,7 @@
 | Node engine/recovery | `crates/oasis7_node/src/pos_state_store.rs` 及 PosNodeEngine 路径 | height/slot/gap/snapshot 后继值受检；不可表示的 snapshot 拒绝启动。 |
 | Replication | `crates/oasis7_node_replication/src/replication.rs` | writer position 返回 `Result`；local commit 构造透传错误。 |
 | Sequencer/lease | `crates/oasis7_consensus/src/sequencer_mainloop.rs`、`crates/oasis7_consensus_membership/src/lease.rs` | slot/height/term/expiry 先计算，成功后才更新权威状态。 |
-| Membership/clock | `membership_reconciliation.rs`、`membership_recovery/stores.rs`、`dht.rs`、`crates/oasis7_node/src/runtime_util.rs`、`crates/oasis7_net/src/util.rs` | schedule expiry 在写前受检；Duration 窄化按接口选择失败或显式 clamp。net 时钟的边界与测试由下文 `numeric-clock-clamp` 条款维护。 |
+| Membership/clock | `membership_reconciliation.rs`、`membership_recovery/stores.rs`、`dht.rs`、`crates/oasis7_node/src/runtime_util.rs`、`crates/oasis7_net_core/src/util.rs` | schedule expiry 在写前受检；Duration 窄化按接口选择失败或显式 clamp。net 时钟的边界与测试由下文 `numeric-clock-clamp` 条款维护。 |
 | PoS ratio/required stake | `crates/oasis7_proto/src/distributed_pos.rs`、`crates/oasis7_consensus/src/pos.rs`、`crates/oasis7_node_replication/src/pos_validation.rs` | `> 1/2` 判定不通过可能溢出的乘法实现；required stake 以加宽计算和可失败窄化保持三层一致。 |
 | Membership retry/replay | `crates/oasis7_consensus_membership/src/membership_recovery/types.rs`、`mod.rs`、`replay.rs` | retry/backoff、调度/cooldown 与计数/容量后继值先受检；阈值/比率比较保持数学语义；失败不部分持久化。 |
 | Governance archive/audit | `membership_recovery/replay_archive.rs`、`replay_archive_tiered.rs`、`replay_audit.rs` | drill、retention、offload、rollback 与 alert window 的时间/计数异常在状态更新前显式失败。 |
@@ -63,7 +63,7 @@ read current state
 
 产品适用性：N/A；reason=本条只保持 net 时钟辅助函数的有损转换兼容约定，不直接裁决世界效果或承诺精确时刻；scope=duration_millis_to_i64_saturating 与 unix_now_ms_i64 的边界值语义，消费者的 lease/schedule 权威转移仍由各自合同负责。
 
-[`crates/oasis7_net/src/util.rs`](../../../crates/oasis7_net/src/util.rs) 中，`duration_millis_to_i64_saturating` 先通过 `Duration::as_millis()` 得到毫秒值，再以 `i64::try_from` 窄化；超界返回 `i64::MAX`。`unix_now_ms_i64` 对 `SystemTime::now().duration_since(UNIX_EPOCH)` 成功值调用该转换，epoch 前的错误返回 `0`。这些辅助函数只提供时钟读数，不写入世界状态；调用方的 lease、schedule 或持久化转移仍须满足各自受检与原子性合同。
+[`crates/oasis7_net_core/src/util.rs`](../../../crates/oasis7_net_core/src/util.rs) 中，`duration_millis_to_i64_saturating` 先通过 `Duration::as_millis()` 得到毫秒值，再以 `i64::try_from` 窄化；超界返回 `i64::MAX`。`unix_now_ms_i64` 对 `SystemTime::now().duration_since(UNIX_EPOCH)` 成功值调用该转换，epoch 前的错误返回 `0`。这些辅助函数只提供时钟读数，不写入世界状态；调用方的 lease、schedule 或持久化转移仍须满足各自受检与原子性合同。
 
 现有内联单测 `tests::duration_millis_to_i64_saturating_keeps_in_range_values` 验证 `1234 ms` 保值，`tests::duration_millis_to_i64_saturating_clamps_overflow_to_i64_max` 验证 `Duration::from_secs(u64::MAX)` 返回 `i64::MAX`。这两项单测不覆盖系统时间早于 epoch 的分支；该分支目前按源码回读确认，不能写成已经通过真实时钟回拨测试。
 
@@ -122,7 +122,7 @@ rollover 不建立全链路复合 ID ABI：仅 runtime 内持久化 era 并保�
 | 上游 requirement / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
 | [REQ-DWE-001](../../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)；Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607 | [原子数值转移](runtime-numeric-safety.design.md#atomic-numeric-transition) | 专业依据：[PRD-WORLD_RUNTIME-041](../prd.md#prd-world-runtime-041)；规则成本的某个资源项溢出时拒绝动作，其他资源项保持不变。 | 固定候选；按 [rules_enforcement.rs](../../../crates/oasis7_runtime/src/tests/rules_enforcement.rs) 的 `rule_decision_cost_overflow_rejected_without_partial_apply` 执行 L1 回归：`env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib --features test_tier_required rule_decision_cost_overflow_rejected_without_partial_apply`。文档修补仅核对合同与现有断言。 | PR 中的源码回读；运行时记录候选、命令与实际结果。 | 不代表其余 numeric phase、durable write、rollover、长稳或跨节点验收。 |
-| [net clock clamp 专业条款][r1] | [clock clamp][r2] | 范围内毫秒值保留，超界夹到 `i64::MAX`；epoch 前返回 `0` 的当前实现不得被误写成受检错误。 | 固定候选；按 [测试手册 S4][r6] 选择 net 单测，窄命令 `env -u RUSTC_WRAPPER cargo test -p oasis7_net --lib duration_millis_to_i64_saturating_` 对应上文两项内联测试；epoch 前分支另行回读 `crates/oasis7_net/src/util.rs::unix_now_ms_i64`。 | PR 中的代码/测试定位；实际运行时记录两个用例及执行环境。 | 两项单测不验证真实系统时钟回拨、epoch 前分支或消费者的分布式行为。 |
+| [net clock clamp 专业条款][r1] | [clock clamp][r2] | 范围内毫秒值保留，超界夹到 `i64::MAX`；epoch 前返回 `0` 的当前实现不得被误写成受检错误。 | 固定候选；按 [测试手册 S4][r6] 选择 net 单测，窄命令 `env -u RUSTC_WRAPPER cargo test -p oasis7_net --lib duration_millis_to_i64_saturating_` 对应上文两项内联测试；epoch 前分支另行回读 `crates/oasis7_net_core/src/util.rs::unix_now_ms_i64`。 | PR 中的代码/测试定位；实际运行时记录两个用例及执行环境。 | 两项单测不验证真实系统时钟回拨、epoch 前分支或消费者的分布式行为。 |
 | [REQ-DCS-002](../../product/world-infrastructure/distributed-consensus-and-state-availability.prd.md#req-dcs-002)；Trace refs: O7-REQ-3f7d612d-5a6a-4d6d-bb0e-722c44d986f4 | [分配来源与恢复](#numeric-action-allocator-replay) | 专业依据：[Action allocator 恢复](runtime-numeric-safety.prd.md#numeric-action-allocator-replay)；C<T 恢复完整 cursor/queue，后续合法 recipe 正常完成，原已结算 job 不被复用；多事件/拒绝、预分配、pending 和 rollover 各自成立。 | 在 [恢复测试](../../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs) 等入口扩展下表 J1 计划场景，固定同一 source/runtime/manifest/input；目标为 `test_tier_required` 的确定性恢复回归，文档修订仅 S0。 | 实施 PR 的场景、候选、实际命令、cursor/queue 对照及 recipe disposition/费用/产出；与 [共同恢复验收](../design.md#runtime-journal-suffix-validation) 汇总。 | 新记录与场景未实现/未运行；现有边界单测不证明 J1 已修复，也不证明真实部署或完整 signed-pending 服务。 |
 
 <a id="numeric-action-allocator-validation"></a>

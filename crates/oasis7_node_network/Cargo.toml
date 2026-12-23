@@ -14,6 +14,7 @@ libp2p = ["dep:libp2p", "oasis7_net/libp2p"]
 [dependencies]
 oasis7_node_replication = { version = "0.1.0", path = "../oasis7_node_replication" }
 oasis7_net = { version = "0.1.0", path = "../oasis7_net", default-features = false }
+oasis7_net_core = { version = "0.1.0", path = "../oasis7_net_core" }
 oasis7_consensus = { version = "0.1.0", path = "../oasis7_consensus" }
 oasis7_cas = { version = "0.1.0", path = "../oasis7_cas" }
 oasis7_distfs_feedback = { version = "0.1.0", path = "../oasis7_distfs_feedback" }

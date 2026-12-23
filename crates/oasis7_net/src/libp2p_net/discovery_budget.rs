@@ -3,7 +3,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use libp2p::{Multiaddr, PeerId, kad, request_response};
-use serde::{Deserialize, Serialize};
 
 use super::wire_byte_window::WireByteWindow;
 
@@ -37,39 +36,7 @@ struct PendingRendezvousOperation {
     external_addresses_digest: Option<[u8; 32]>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DiscoveryWorkMetricsSnapshot {
-    pub admitted: u64,
-    pub rejected_window: u64,
-    pub rejected_inflight: u64,
-    pub inflight: usize,
-    pub window_starts: usize,
-    pub max_window_starts: usize,
-    pub window_ms: u64,
-    pub max_inflight: usize,
-    pub max_proxy_attempts: usize,
-    pub max_list_ids: usize,
-    pub max_list_bytes: usize,
-    pub max_cooldown_entries: usize,
-}
-impl Default for DiscoveryWorkMetricsSnapshot {
-    fn default() -> Self {
-        Self {
-            admitted: 0,
-            rejected_window: 0,
-            rejected_inflight: 0,
-            inflight: 0,
-            window_starts: 0,
-            max_window_starts: MAX_WINDOW_STARTS,
-            window_ms: 60_000,
-            max_inflight: MAX_INFLIGHT,
-            max_proxy_attempts: MAX_PROXY_ATTEMPTS,
-            max_list_ids: MAX_DISCOVERY_IDS,
-            max_list_bytes: MAX_DISCOVERY_LIST_BYTES,
-            max_cooldown_entries: MAX_COOLDOWN_ENTRIES,
-        }
-    }
-}
+pub use oasis7_net_core::diagnostics::DiscoveryWorkMetricsSnapshot;
 
 #[derive(Default)]
 pub(super) struct DiscoveryWorkBudget {

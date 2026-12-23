@@ -20,7 +20,8 @@ struct ClockState {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct DiscoveryClock(Arc<Mutex<ClockState>>);
+#[doc(hidden)]
+pub struct DiscoveryClock(Arc<Mutex<ClockState>>);
 
 impl PartialEq for DiscoveryClock {
     fn eq(&self, other: &Self) -> bool {
@@ -35,7 +36,8 @@ fn invalid(reason: &str) -> WorldError {
     }
 }
 
-pub(super) fn wall_now_ms() -> Result<i64, WorldError> {
+#[doc(hidden)]
+pub fn wall_now_ms() -> Result<i64, WorldError> {
     let elapsed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| invalid("wall clock precedes Unix epoch"))?;
@@ -47,14 +49,16 @@ impl DiscoveryClock {
     /// UTC lower bound is installed. This does NOT authenticate that bound or
     /// implement cross-process antirollback custody; the caller must supply a
     /// genuine external verifier before it is wired into production consumers.
-    pub(super) fn requiring_independent_floor() -> Self {
+    #[doc(hidden)]
+    pub fn requiring_independent_floor() -> Self {
         Self(Arc::new(Mutex::new(ClockState {
             requires_independent_floor: true,
             ..ClockState::default()
         })))
     }
 
-    pub(super) fn preflight_independent_floor(
+    #[doc(hidden)]
+    pub fn preflight_independent_floor(
         &self,
         floor_ms: i64,
         wall_ms: i64,
@@ -81,7 +85,8 @@ impl DiscoveryClock {
     /// Complete one recovery bootstrap without exposing an unanchored lease.
     /// `floor_ms` must be verified by an independent authority before calling.
     /// It is deliberately impossible to seed a legacy/default clock here.
-    pub(super) fn install_independently_verified_floor(
+    #[doc(hidden)]
+    pub fn install_independently_verified_floor(
         &self,
         floor_ms: i64,
         wall_ms: i64,
@@ -109,7 +114,8 @@ impl DiscoveryClock {
         Ok(())
     }
 
-    pub(super) fn ensure_trusted_floor_ready(&self, floor_ms: i64) -> Result<(), WorldError> {
+    #[doc(hidden)]
+    pub fn ensure_trusted_floor_ready(&self, floor_ms: i64) -> Result<(), WorldError> {
         let state = self.0.lock().map_err(|_| invalid("clock lock poisoned"))?;
         if state.requires_independent_floor && !state.independent_floor_initialized {
             return Err(invalid("independent UTC floor has not been established"));
@@ -120,14 +126,16 @@ impl DiscoveryClock {
         Ok(())
     }
 
-    pub(super) fn seed_persisted_floor(&self, floor_ms: i64) -> Result<(), WorldError> {
+    #[doc(hidden)]
+    pub fn seed_persisted_floor(&self, floor_ms: i64) -> Result<(), WorldError> {
         let mut state = self.0.lock().map_err(|_| invalid("clock lock poisoned"))?;
         state.wall_highwater = Some(state.wall_highwater.map_or(floor_ms, |p| p.max(floor_ms)));
         Ok(())
     }
 
     /// Reject known backward wall samples while retaining the largest sampled wall time.
-    pub(super) fn observe(&self, now: i64, instant: Instant) -> Result<i64, WorldError> {
+    #[doc(hidden)]
+    pub fn observe(&self, now: i64, instant: Instant) -> Result<i64, WorldError> {
         let mut state = self.0.lock().map_err(|_| invalid("clock lock poisoned"))?;
         if state.requires_independent_floor && !state.independent_floor_initialized {
             return Err(invalid("independent UTC floor has not been established"));
@@ -160,11 +168,13 @@ impl DiscoveryClock {
         Ok(now)
     }
 
-    pub(super) fn check(&self, record: &PeerRecord) -> Result<RecordLease, WorldError> {
+    #[doc(hidden)]
+    pub fn check(&self, record: &PeerRecord) -> Result<RecordLease, WorldError> {
         self.check_at(record, wall_now_ms()?, Instant::now())
     }
 
-    pub(super) fn check_at(
+    #[doc(hidden)]
+    pub fn check_at(
         &self,
         record: &PeerRecord,
         now: i64,
@@ -205,33 +215,56 @@ impl DiscoveryClock {
     }
 }
 
+#[doc(hidden)]
+pub trait ReceiverLeaseValidator: std::fmt::Debug + Send + Sync + std::any::Any {
+    fn validate_lease(&self) -> Result<(), WorldError>;
+    fn eq_lease(&self, other: &dyn std::any::Any) -> bool;
+}
+
+#[derive(Debug, Clone)]
+struct DynReceiverLeaseGuard(std::sync::Arc<dyn ReceiverLeaseValidator>);
+
+impl PartialEq for DynReceiverLeaseGuard {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.eq_lease(other.0.as_ref())
+    }
+}
+
+impl Eq for DynReceiverLeaseGuard {}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct RecordLease {
+#[doc(hidden)]
+pub struct RecordLease {
     clock: DiscoveryClock,
     expiry: i64,
     deadline: Instant,
-    receiver_guard: Option<super::receiver_floor::ReceiverLeaseGuard>,
+    receiver_guard: Option<DynReceiverLeaseGuard>,
 }
 
 impl RecordLease {
-    pub(super) fn deadline(&self) -> Instant {
+    #[doc(hidden)]
+    pub fn deadline(&self) -> Instant {
         self.deadline
     }
 
-    pub(super) fn is_valid(&self) -> bool {
+    #[doc(hidden)]
+    pub fn is_valid(&self) -> bool {
         self.validate().is_ok()
     }
 
-    pub(super) fn validate(&self) -> Result<(), WorldError> {
+    #[doc(hidden)]
+    pub fn validate(&self) -> Result<(), WorldError> {
         self.validate_at(wall_now_ms()?, Instant::now())
     }
 
     #[cfg(test)]
-    pub(super) fn is_valid_at(&self, now: i64, instant: Instant) -> bool {
+    #[doc(hidden)]
+    pub fn is_valid_at(&self, now: i64, instant: Instant) -> bool {
         self.validate_at(now, instant).is_ok()
     }
 
-    pub(super) fn validate_at(&self, now: i64, instant: Instant) -> Result<(), WorldError> {
+    #[doc(hidden)]
+    pub fn validate_at(&self, now: i64, instant: Instant) -> Result<(), WorldError> {
         self.clock.observe(now, instant)?;
         // A later forward wall sample can shorten every lease on this clock.
         // Never let an older cached lease outlive a freshly checked copy.
@@ -240,16 +273,14 @@ impl RecordLease {
             return Err(invalid("record lease expired"));
         }
         if let Some(guard) = &self.receiver_guard {
-            guard.validate()?;
+            guard.0.validate_lease()?;
         }
         Ok(())
     }
 
-    pub(super) fn with_receiver_guard(
-        mut self,
-        guard: super::receiver_floor::ReceiverLeaseGuard,
-    ) -> Self {
-        self.receiver_guard = Some(guard);
+    #[doc(hidden)]
+    pub fn with_receiver_guard<G: ReceiverLeaseValidator + 'static>(mut self, guard: G) -> Self {
+        self.receiver_guard = Some(DynReceiverLeaseGuard(std::sync::Arc::new(guard)));
         self
     }
 }

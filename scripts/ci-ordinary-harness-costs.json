@@ -389,6 +389,15 @@
         "elapsed_ms": 3128
       },
       {
+        "package": "oasis7_net_core",
+        "target_kind": "lib",
+        "target_name": "oasis7_net_core",
+        "variant": "required",
+        "mode": "batch",
+        "selector": "",
+        "elapsed_ms": 4000
+      },
+      {
         "package": "oasis7_node",
         "target_kind": "lib",
         "target_name": "oasis7_node",

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use oasis7_node_network::derive_libp2p_identity_keypair;
+use oasis7_net_core::derive_ed25519_libp2p_peer_id;
 use serde::Serialize;
 
 use super::node_keypair_config;
@@ -25,11 +25,8 @@ pub fn run<'a>(args: impl Iterator<Item = &'a str>) -> Result<(), String> {
     let finality_keypair = derive_node_consensus_signer_keypair(node_id.as_str(), &root_keypair)?;
     let libp2p_keypair =
         derive_node_libp2p_identity_keypair_config(node_id.as_str(), &root_keypair)?;
-    let libp2p_peer_id = derive_libp2p_identity_keypair(libp2p_keypair.private_key_hex.as_str())
-        .map_err(|err| format!("derive libp2p identity peer id failed: {err:?}"))?
-        .public()
-        .to_peer_id()
-        .to_string();
+    let libp2p_peer_id = derive_ed25519_libp2p_peer_id(libp2p_keypair.private_key_hex.as_str())
+        .map_err(|err| format!("derive libp2p identity peer id failed: {err}"))?;
     let receipt = IdentityProvisionReceipt {
         schema_version: "oasis7.identity_provision.v1",
         node_id,

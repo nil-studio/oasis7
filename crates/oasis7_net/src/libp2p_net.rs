@@ -1,8 +1,8 @@
+use oasis7_net_core::authenticated_reply;
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
 };
-mod authenticated_reply;
 mod authenticated_requests;
 pub use authenticated_requests::{
     AUTHENTICATED_REQUEST_MAX_BYTES, AUTHENTICATED_RESPONSE_MAX_BYTES,
@@ -23,7 +23,7 @@ mod drop_support;
 mod durable_peer_record_publisher;
 mod encoded_exchange;
 use durable_peer_record_publisher::LocalPeerRecordPublisher;
-pub(crate) mod error_mapping;
+pub(crate) use oasis7_net_core::error_mapping;
 mod inbound_dispatch;
 mod kad_queries;
 mod memory_hold;
@@ -41,7 +41,7 @@ mod peer_record_dial_gate;
 mod peer_record_protocol_dial;
 mod peer_record_refresh;
 mod peer_record_store;
-mod peer_record_time;
+use oasis7_net_core::peer_record_time;
 mod receiver_floor;
 mod rendezvous_client;
 mod rendezvous_operations;
@@ -66,10 +66,10 @@ mod utils;
 mod wire_byte_window;
 mod wire_bytes;
 use crate::error::WorldError;
-pub use config::{
-    Libp2pNetworkConfig, PeerRecordPublicationTransition, PeerRecordReceiverConfig,
-    PeerRecordReceiverMode,
-};
+pub use config::Libp2pNetworkConfig;
+#[cfg(test)]
+use config::PeerRecordReceiverConfig;
+use config::PeerRecordReceiverMode;
 use connection_lifecycle::{
     clear_disconnected_peer_state, failover_after_disconnect, log_active_transport_path,
     prune_redundant_peer_connections, record_established_connection,
@@ -89,7 +89,8 @@ use discovery::{
     peer_record_matches_target, peer_record_world_id, publish_discovery_provider,
     start_peer_discovery_query,
 };
-pub use discovery_budget::DiscoveryWorkMetricsSnapshot;
+#[cfg(test)]
+use discovery_budget::DiscoveryWorkMetricsSnapshot;
 use futures::{FutureExt, StreamExt, channel::mpsc};
 use inbound_dispatch::dispatch_inbound_request;
 #[cfg(test)]
@@ -117,15 +118,9 @@ use peer_record_republish::{
     LocalPeerRecordRepublisher, log_external_addr_confirmed_and_republish,
     log_external_addr_expired_and_republish,
 };
-pub use reachability::{
-    Libp2pReachabilitySnapshot, LiveAutoNatStatus, LiveHolePunchState, LivePublicPortReachability,
-    LiveTransportKind, LiveTransportTransition, LiveTransportTransitionCounters,
-};
+use reachability::Libp2pReachabilitySnapshot;
 use reachability::{note_hole_punch_result, note_relay_reservation_accepted, snapshot_clone};
-pub use resource_budget::{
-    ConnectionBudgetSnapshot, ResourceBudgetRejection, ResourceBudgetSnapshot,
-    ResourceByteBudgetSnapshot, ResourceByteCounts,
-};
+
 use response_workers::ResponseWorkers;
 use runtime_loop::{
     Command, CommandContext, CommandOutcome, CommandResponseSender, CommandStateRefs, Handler,
@@ -141,11 +136,7 @@ use swarm_reachability_events::{
     handle_autonat_event, handle_expired_listen_addr, handle_external_addr_candidate,
     handle_listener_closed, handle_new_listen_addr,
 };
-pub use traffic_metrics::{
-    Libp2pControlPlaneMetricsSnapshot, Libp2pTrafficMetricsSnapshot,
-    TrafficDirectionMetricsSnapshot, TrafficLaneMetricsSnapshot, WireByteDirectionMetricsSnapshot,
-    WireByteLaneMetricsSnapshot,
-};
+use traffic_metrics::Libp2pTrafficMetricsSnapshot;
 use traffic_metrics::{
     SharedLibp2pTrafficMetrics, classify_control_plane_event, init_shared_traffic_metrics,
     record_control_plane_event, record_gossip_inbound, record_request_inbound,

@@ -182,6 +182,16 @@ impl PartialEq for ReceiverLeaseGuard {
 
 impl Eq for ReceiverLeaseGuard {}
 
+impl oasis7_net_core::peer_record_time::ReceiverLeaseValidator for ReceiverLeaseGuard {
+    fn validate_lease(&self) -> Result<(), WorldError> {
+        self.validate()
+    }
+
+    fn eq_lease(&self, other: &dyn std::any::Any) -> bool {
+        other.downcast_ref::<Self>().is_some_and(|rhs| self == rhs)
+    }
+}
+
 impl PeerRecordReceiver {
     pub(super) fn legacy() -> SharedPeerRecordReceiver {
         Arc::new(Self {

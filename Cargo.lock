@@ -5784,6 +5784,7 @@ dependencies = [
  "oasis7_game_client",
  "oasis7_hosted_access",
  "oasis7_net",
+ "oasis7_net_core",
  "oasis7_node",
  "oasis7_node_network",
  "oasis7_node_replication",
@@ -6485,6 +6486,7 @@ dependencies = [
  "futures-timer",
  "hex",
  "libp2p",
+ "oasis7_net_core",
  "oasis7_proto",
  "oasis7_wasm_abi",
  "pin-project",
@@ -6494,6 +6496,22 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "oasis7_net_core"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "bs58",
+ "ed25519-dalek",
+ "hex",
+ "oasis7_proto",
+ "oasis7_wasm_abi",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
  "tracing",
 ]
 
@@ -6541,6 +6559,7 @@ dependencies = [
  "oasis7_distfs_feedback",
  "oasis7_formal_protocol",
  "oasis7_net",
+ "oasis7_net_core",
  "oasis7_node_replication",
  "oasis7_protected_bft",
  "oasis7_proto",
