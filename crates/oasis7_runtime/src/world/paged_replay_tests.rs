@@ -1,7 +1,8 @@
 //! Actual consuming-owner replay, using an original Hot-produced Journal.
 use super::*;
 use crate::world::paged_actions::tests::{
-    Pages, bootstrap, bootstrap_with_roots, limits as tx_limits, no_stop, pages, parent, quota, work,
+    Pages, bootstrap, bootstrap_with_roots, limits as tx_limits, no_stop, pages, parent, quota,
+    work,
 };
 use oasis7_formal_protocol::incremental_value::ValueTreeError;
 
@@ -81,8 +82,7 @@ fn consuming_replay_preserves_original_signed_ack_ids_prefix_and_tick_consensus(
     let fence = parent.fence().unwrap();
     let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let prepared = cold
         .prepare_replay(
             &mut tx,
@@ -150,8 +150,7 @@ fn consuming_replay_rejects_changed_retained_prefix_and_poison_prevents_seal() {
     let tick = parent.roots.simulation_tick;
     let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let error = cold
         .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, &journal, replay_limits())
         .err()
@@ -162,7 +161,10 @@ fn consuming_replay_rejects_changed_retained_prefix_and_poison_prevents_seal() {
     ));
     assert!(ctx.is_poisoned());
     let guard = tx.guard();
-    assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+    assert_paged_replay_err(
+        &tx.seal_with_binding(&guard, &fence, tick),
+        "tx.seal_with_binding(&guard, &fence, tick)",
+    );
     drop(guard);
     drop(error);
     drop(ctx);
@@ -191,8 +193,7 @@ fn consuming_replay_cannot_install_a_sealed_old_simulation_tick() {
     let fence = parent.fence().unwrap();
     let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let prepared = cold
         .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, &journal, replay_limits())
         .unwrap();
@@ -288,7 +289,7 @@ fn consuming_replay_cancel_or_panic_after_real_immutable_output_never_returns_a_
         assert!(hit.get());
         assert!(writes.get() > 0);
         if panic_mode {
-            assert!(result.is_err())
+            assert_paged_replay_err(&result, "result")
         } else {
             let error = result
                 .unwrap()
@@ -309,7 +310,10 @@ fn consuming_replay_cancel_or_panic_after_real_immutable_output_never_returns_a_
         assert!(ctx.is_poisoned());
         assert_eq!(journal, unchanged);
         let guard = tx.guard();
-        assert!(tx.seal_with_binding(&guard, &fence, 1).is_err());
+        assert_paged_replay_err(
+            &tx.seal_with_binding(&guard, &fence, 1),
+            "tx.seal_with_binding(&guard, &fence, 1)",
+        );
         drop(guard);
         drop(sink);
         drop(ctx);
@@ -354,8 +358,7 @@ fn consuming_replay_late_unknown_ack_preserves_paid_error_and_cannot_seal() {
     let fence = parent.fence().unwrap();
     let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let error = cold
         .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, &journal, replay_limits())
         .err()
@@ -370,7 +373,10 @@ fn consuming_replay_late_unknown_ack_preserves_paid_error_and_cannot_seal() {
     assert!(ctx.is_poisoned());
     assert_eq!(journal, unchanged);
     let guard = tx.guard();
-    assert!(tx.seal_with_binding(&guard, &fence, 1).is_err());
+    assert_paged_replay_err(
+        &tx.seal_with_binding(&guard, &fence, 1),
+        "tx.seal_with_binding(&guard, &fence, 1)",
+    );
     drop(guard);
     drop(ctx);
     drop(p);
@@ -458,8 +464,7 @@ fn consuming_replay_original_trusted_command_closes_its_pending_context_on_the_r
         hot.capability_authorization_root
     );
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let snapshot = cold.snapshot(&mut ctx, 32 << 20).unwrap();
     assert_eq!(&*snapshot, &hot.snapshot());
     assert!(!snapshot.capability_effect_receipt_links.is_empty());
@@ -513,8 +518,7 @@ fn consuming_replay_full_original_command_activity_has_its_own_nonce_commit() {
         hot.tick_consensus_records
     );
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let snapshot = cold.snapshot(&mut ctx, 32 << 20).unwrap();
     assert_eq!(&*snapshot, &hot.snapshot());
     assert!(!snapshot.capability_nonce_records.is_empty());
@@ -544,8 +548,7 @@ fn consuming_replay_full_original_activity_without_its_commit_is_rejected_like_h
     let fence = parent.fence().unwrap();
     let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let error = cold
         .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, &journal, replay_limits())
         .err()
@@ -556,9 +559,9 @@ fn consuming_replay_full_original_activity_without_its_commit_is_rejected_like_h
     ));
     assert!(ctx.is_poisoned());
     let guard = tx.guard();
-    assert!(
-        tx.seal_with_binding(&guard, &fence, produced.state.time)
-            .is_err()
+    assert_paged_replay_err(
+        &tx.seal_with_binding(&guard, &fence, produced.state.time),
+        "tx.seal_with_binding(&guard, &fence, produced.state.time)",
     );
     drop(guard);
     drop(error);
@@ -626,8 +629,7 @@ fn consuming_replay_reconciled_action_counter_is_visible_to_the_next_real_safe_a
     let cold = install_original(cold, &p, &journal);
     assert_eq!(cold.state().world.next_action_id, hot.next_action_id);
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let snapshot = cold.snapshot(&mut ctx, 32 << 20).unwrap();
     assert_eq!(&*snapshot, &hot.snapshot());
     assert!(snapshot.pending_actions.iter().any(|a| a.id == before + 1));
@@ -1021,5 +1023,21 @@ fn signed_stage_s1_replay_qualifies_only_the_actual_authorization_root() {
             hot.capability_revocation_state.session_delegations
         );
         assert_eq!(restored.state().world.journal, hot.journal);
+    }
+}
+
+fn assert_paged_replay_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

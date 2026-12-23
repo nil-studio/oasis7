@@ -459,8 +459,10 @@ fn raw_validation_priority_table_is_exact_and_nonmutating() {
 fn materials_routing_trim_and_topup_action_raw_parity_are_exact() {
     let world_key = MaterialLedgerId::world();
     let unrelated = MaterialLedgerId::site("other-41b2");
+    let (base_world, base_event) = fixtures().swap_remove(3);
     for mode in 0..3 {
-        let (world, mut event) = fixtures().swap_remove(3);
+        let world = base_world.clone();
+        let mut event = base_event.clone();
         if let DomainEvent::RestrictedStarterClaimGrantRevoked { revoke_reason, .. } = &mut event {
             *revoke_reason = "  policy  ".into();
         }
@@ -489,7 +491,7 @@ fn materials_routing_trim_and_topup_action_raw_parity_are_exact() {
         world
             .append_event_for_test(
                 WorldEventBody::Domain(DomainEvent::AgentRegistered {
-            registration_contract_version: 0,
+                    registration_contract_version: 0,
                     agent_id: "liveops".into(),
                     pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
                 }),
@@ -548,7 +550,7 @@ fn materials_routing_trim_and_topup_action_raw_parity_are_exact() {
             world
                 .append_event_for_test(
                     WorldEventBody::Domain(DomainEvent::AgentRegistered {
-            registration_contract_version: 0,
+                        registration_contract_version: 0,
                         agent_id: actor.clone(),
                         pos: oasis7_agent_api::world_action::GeoPos::new(index as i64, 0, 0),
                     }),
@@ -633,10 +635,11 @@ fn omitted_issue_and_terminal_guards_are_exact_and_nonmutating() {
     });
     natural(exceeds, issue_event(), "circulating exceeds total");
 
+    let base_grant_world = grant_world();
     for revoked in [false, true] {
         let (_, event) = terminal_event(revoked);
         natural(
-            grant_world(),
+            base_grant_world.clone(),
             event,
             if revoked {
                 "not found for revoke"

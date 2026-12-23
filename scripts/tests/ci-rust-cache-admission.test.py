@@ -254,10 +254,10 @@ class AdmissionTests(unittest.TestCase):
             self.api,
         )['allowed'])
         images = {
-            'rust-image-components': 'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
-            'rust-image-net': 'ci-rust-wasm-build-934d63924a0223abc49f6a9353ff5dddd2d36be2eed9ac891a3946c1829bc84d',
-            'rust-image-support': 'ci-rust-package-runtime-a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352',
-            'rust-image-viewer': 'ci-rust-viewer-0fd5eb8ae5d030fa81e95778f93d67b429990748718ba8dadc4bb2da16e6de7a',
+            'rust-image-components': 'ci-rust-build-components-b4b25dfd8540e305de232a623a7bd69464db24f54989c6f169e50793627d2594',
+            'rust-image-net': 'ci-rust-wasm-build-716c363c299a0c7ff5f3c5368f28f033bbcd4ea68d9dc134f1a1580d664c8623',
+            'rust-image-support': 'ci-rust-package-runtime-7d284330b8393bb840ffe7cfc3af550e7d7d55e2f0649369505eee5242d587ab',
+            'rust-image-viewer': 'ci-rust-viewer-ba6be97a2abd42265427dc31f27acbf9e371a4b85737ed905bb1056e1dff8cf6',
         }
         event = self.root / 'component-image-event.json'
         for family, namespace in images.items():
@@ -372,7 +372,7 @@ class AdmissionTests(unittest.TestCase):
 
     def test_component_image_writer_rejects_a_different_actual_checkout(self):
         family = 'rust-image-components'
-        namespace = 'ci-rust-build-components-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e'
+        namespace = 'ci-rust-build-components-b4b25dfd8540e305de232a623a7bd69464db24f54989c6f169e50793627d2594'
         environment = self.environment | {'OASIS7_DEPENDENCY_CACHE_FAMILY': family,
             'INPUT_SHARED-KEY': namespace, 'GITHUB_JOB': 'rust-image-component-cache'}
         self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])
@@ -942,9 +942,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
 
     # Brand-new 1st-generation image-digest cache namespaces with zero retired predecessors yet.
     # Rotating any namespace listed here out of DEPENDENCY_PLATFORMS fails closed until moved to RETIRED_NAMESPACES.
-    INITIAL_IMAGE_NAMESPACES: frozenset[str] = frozenset((
-        'ci-rust-viewer-0fd5eb8ae5d030fa81e95778f93d67b429990748718ba8dadc4bb2da16e6de7a',
-    ))
+    INITIAL_IMAGE_NAMESPACES: frozenset[str] = frozenset()
 
     @classmethod
     def assert_registry_parity(
@@ -1132,7 +1130,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
         drifted_ordinary['_reusable-rust-ordinary-builds.yml'] = drifted_ordinary[
             '_reusable-rust-ordinary-builds.yml'
         ].replace(
-            'ci-ordinary-image-43b1947a9f5f2aade48713c17cacfa94a974a4ae2beb9109717c7e2aa975aa93',
+            'ci-ordinary-image-7770a165373461eb883e6cc4075018e112bbdeed9328c9f4be64125e9f8404e1',
             'ci-ordinary-image-' + 'f' * 64,
         )
         with self.assertRaisesRegex(AssertionError, "writer 'ordinary-image' shared-key"):
@@ -1143,7 +1141,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
         drifted_formal['_reusable-rust-formal-debug-builds.yml'] = drifted_formal[
             '_reusable-rust-formal-debug-builds.yml'
         ].replace(
-            'ci-formal-debug-deps-image-25ad85234577cc62916e3fd37a234d690dd29b62c70abec783c60d48321a4d4e',
+            'ci-formal-debug-deps-image-b4b25dfd8540e305de232a623a7bd69464db24f54989c6f169e50793627d2594',
             'ci-formal-debug-deps-image-' + 'd' * 64,
         )
         with self.assertRaisesRegex(AssertionError, "writer 'formal-debug-image' shared-key"):

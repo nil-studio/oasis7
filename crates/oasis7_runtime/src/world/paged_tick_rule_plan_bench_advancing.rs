@@ -93,21 +93,83 @@ fn submit_and_install_one_action(
     let _ = ready.install();
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct AdvancingWorker<'a, C> {
+    pub(super) sealed_worker: &'a File,
+    pub(super) cancel: C,
+}
+
+pub(super) fn measure_suite<C: FnMut() -> bool + Copy + 'static>(
+    worker: AdvancingWorker<'_, C>,
+    cfg: super::RulePlanBenchRunConfig,
+    artifact_digests: &mut BTreeMap<String, String>,
+    scenarios: &mut Vec<BenchScenarioJson>,
+) {
+    // The control page includes size_of::<C>() in its metadata admission.
+    // Record the actual type width outside timing, even without host spans.
+    if std::env::var_os("OASIS7_BENCH_CHARGE_DISPATCH").is_some() {
+        eprintln!("charge-callback-bytes={}", std::mem::size_of::<C>());
+    }
+    let steady_rows = if cfg.row_scales.contains(&256) {
+        256
+    } else {
+        cfg.row_scales.iter().copied().max().unwrap_or(1)
+    };
+    let adv_power_native = measure_advancing_power_scenario(
+        worker,
+        format!(
+            "advancing_{}t_diamond_r{steady_rows}_native_v0",
+            cfg.long_steady_ticks
+        ),
+        false,
+        steady_rows,
+        cfg.batch_rows,
+        cfg.long_steady_ticks,
+        artifact_digests,
+    );
+    let adv_power_wasm = measure_advancing_power_scenario(
+        worker,
+        format!(
+            "advancing_{}t_diamond_r{steady_rows}_wasm_synonymous_1mod",
+            cfg.long_steady_ticks
+        ),
+        true,
+        steady_rows,
+        cfg.batch_rows,
+        cfg.long_steady_ticks,
+        artifact_digests,
+    );
+    assert_eq!(
+        adv_power_native.state_root_after,
+        adv_power_wasm.state_root_after
+    );
+    scenarios.push(adv_power_native);
+    scenarios.push(adv_power_wasm);
+
+    super::factory_wear_bench::measure_advancing_pair(
+        worker,
+        cfg,
+        steady_rows,
+        artifact_digests,
+        scenarios,
+    );
+}
+
 /// Execute prologue `build_phase`, complete FIFO + autonomous tail settlement,
 /// drop `TickFrame` and `IndexedCommandControl` before sealing `tx` by value,
 /// promote durable Merkle/value pages into `p`, and install the committed state
 /// and `RootSetV1` onto `owner`.
-fn run_and_commit_advancing_tick<F>(
+fn run_and_commit_advancing_tick<F, C: FnMut() -> bool + Copy + 'static>(
     owner: &mut PagedActionWorld<BenchPages>,
     p: &BenchPages,
     memory: &MemoryBudget,
-    sealed_worker: &File,
+    worker_config: AdvancingWorker<'_, C>,
     build_phase: F,
 ) -> (String, u64)
 where
     F: for<'frame, 'io, 'parent, 'ctx> FnOnce(
         &'frame PagedActionWorld<BenchPages>,
-        &'frame IndexedCommandControl<'io, 'parent, 'ctx, BenchPages, BenchPages, fn() -> bool>,
+        &'frame IndexedCommandControl<'io, 'parent, 'ctx, BenchPages, BenchPages, C>,
         &mut RawCommandWorker<'_>,
         &AtomicBool,
     ) -> TickBeforeFifo<
@@ -117,7 +179,7 @@ where
         'ctx,
         BenchPages,
         BenchPages,
-        fn() -> bool,
+        C,
     >,
 {
     let before = owner.roots().clone();
@@ -130,13 +192,13 @@ where
         &mut q,
         bench_cbor_work(),
         128_000_000,
-        bench_no_stop as fn() -> bool,
+        worker_config.cancel,
     )
     .unwrap();
     let mut tx =
         ExecutionTransaction::begin(parent, [8; 32], p, memory, bench_tx_limits()).unwrap();
     let stop = AtomicBool::new(false);
-    let mut worker = bench_raw_worker(sealed_worker, &stop);
+    let mut worker = bench_raw_worker(worker_config.sealed_worker, &stop);
 
     let (
         consensus,
@@ -367,11 +429,11 @@ where
     (prefix_root, backlog_after)
 }
 
-fn run_one_advancing_power_tick(
+fn run_one_advancing_power_tick<C: FnMut() -> bool + Copy + 'static>(
     owner: &mut PagedActionWorld<BenchPages>,
     p: &BenchPages,
     memory: &MemoryBudget,
-    sealed_worker: &File,
+    worker_config: AdvancingWorker<'_, C>,
     fx: &GovernedPowerBenchWorld,
     wasm_enabled: bool,
     source_rows: &[[u64; 4]],
@@ -381,7 +443,7 @@ fn run_one_advancing_power_tick(
         owner,
         p,
         memory,
-        sealed_worker,
+        worker_config,
         |owner_ref, control, worker, stop| {
             if !wasm_enabled {
                 let mut frame = TickFrame::begin(owner_ref, control).unwrap();
@@ -459,18 +521,18 @@ fn run_one_advancing_power_tick(
     )
 }
 
-fn run_one_advancing_factory_wear_tick(
+fn run_one_advancing_factory_wear_tick<C: FnMut() -> bool + Copy + 'static>(
     owner: &mut PagedActionWorld<BenchPages>,
     p: &BenchPages,
     memory: &MemoryBudget,
-    sealed_worker: &File,
+    worker_config: AdvancingWorker<'_, C>,
     wasm_enabled: bool,
 ) -> (String, u64) {
     run_and_commit_advancing_tick(
         owner,
         p,
         memory,
-        sealed_worker,
+        worker_config,
         |owner_ref, control, worker, _| {
             let route = FactoryDepreciationRoute::WithModules(worker);
             // Keep the native oracle on the exact same governed world.
@@ -493,8 +555,8 @@ fn run_one_advancing_factory_wear_tick(
 /// (`state_progression = "advancing_committed_state"`) on `diamond_fanin`
 /// (`NativeV0` vs `WasmSynonymous1Mod`), submitting and draining 1 `MoveAgent`
 /// action per tick and running mark-and-sweep page GC at `#8604` checkpoints.
-pub(super) fn measure_advancing_power_scenario(
-    sealed_worker: &File,
+pub(super) fn measure_advancing_power_scenario<C: FnMut() -> bool + Copy + 'static>(
+    worker_config: AdvancingWorker<'_, C>,
     scenario_id: String,
     wasm_enabled: bool,
     row_count: usize,
@@ -539,7 +601,7 @@ pub(super) fn measure_advancing_power_scenario(
         &mut owner,
         &p,
         &memory,
-        sealed_worker,
+        worker_config,
         &fx,
         wasm_enabled,
         &rows,
@@ -578,7 +640,7 @@ pub(super) fn measure_advancing_power_scenario(
             &mut owner,
             &p,
             &memory,
-            sealed_worker,
+            worker_config,
             &fx,
             wasm_enabled,
             &rows,
@@ -654,8 +716,8 @@ pub(super) fn measure_advancing_power_scenario(
 /// ticks (`state_progression = "advancing_committed_state"`), submitting and
 /// draining 1 `MaintainFactory` repair action per tick while `rule_factory_wear_v0_1_0.bin`
 /// wears all active factories across ticks.
-pub(super) fn measure_advancing_factory_wear_scenario(
-    sealed_worker: &File,
+pub(super) fn measure_advancing_factory_wear_scenario<C: FnMut() -> bool + Copy + 'static>(
+    worker_config: AdvancingWorker<'_, C>,
     scenario_id: String,
     wasm_enabled: bool,
     factory_count: usize,
@@ -698,7 +760,7 @@ pub(super) fn measure_advancing_factory_wear_scenario(
     }
     let t_cold = Instant::now();
     let (mut last_root, mut last_backlog_after) =
-        run_one_advancing_factory_wear_tick(&mut owner, &p, &memory, sealed_worker, wasm_enabled);
+        run_one_advancing_factory_wear_tick(&mut owner, &p, &memory, worker_config, wasm_enabled);
     let cold_start_ns = u64::try_from(t_cold.elapsed().as_nanos()).unwrap_or(u64::MAX);
     p.gc_to_roots(owner.roots());
 
@@ -761,7 +823,7 @@ pub(super) fn measure_advancing_factory_wear_scenario(
             &mut owner,
             &p,
             &memory,
-            sealed_worker,
+            worker_config,
             wasm_enabled,
         );
         let tick_end = Instant::now();

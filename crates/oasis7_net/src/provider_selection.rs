@@ -58,23 +58,33 @@ impl ProviderSelectionPolicy {
             .map(latency_score)
             .unwrap_or(NEUTRAL_SCORE);
 
-        let total_weight = self.weight_freshness
-            + self.weight_uptime
-            + self.weight_challenge
-            + self.weight_capacity
-            + self.weight_load
-            + self.weight_latency;
+        let weight_freshness = sanitize_weight(self.weight_freshness);
+        let weight_uptime = sanitize_weight(self.weight_uptime);
+        let weight_challenge = sanitize_weight(self.weight_challenge);
+        let weight_capacity = sanitize_weight(self.weight_capacity);
+        let weight_load = sanitize_weight(self.weight_load);
+        let weight_latency = sanitize_weight(self.weight_latency);
 
-        if total_weight <= f64::EPSILON {
+        let total_weight = weight_freshness
+            + weight_uptime
+            + weight_challenge
+            + weight_capacity
+            + weight_load
+            + weight_latency;
+
+        if !total_weight.is_finite() || total_weight <= f64::EPSILON {
             return freshness;
         }
 
-        let score = self.weight_freshness * freshness
-            + self.weight_uptime * uptime
-            + self.weight_challenge * challenge
-            + self.weight_capacity * capacity
-            + self.weight_load * load
-            + self.weight_latency * latency;
+        let score = weight_freshness * freshness
+            + weight_uptime * uptime
+            + weight_challenge * challenge
+            + weight_capacity * capacity
+            + weight_load * load
+            + weight_latency * latency;
+        if !score.is_finite() {
+            return freshness;
+        }
         clamp01(score / total_weight)
     }
 
@@ -143,10 +153,17 @@ fn compare_scored_provider(
     right_score: f64,
 ) -> Ordering {
     right_score
-        .partial_cmp(&left_score)
-        .unwrap_or(Ordering::Equal)
+        .total_cmp(&left_score)
         .then_with(|| right_provider.last_seen_ms.cmp(&left_provider.last_seen_ms))
         .then_with(|| left_provider.provider_id.cmp(&right_provider.provider_id))
+}
+
+fn sanitize_weight(weight: f64) -> f64 {
+    if weight.is_finite() && weight > 0.0 {
+        weight
+    } else {
+        0.0
+    }
 }
 
 fn normalize_ratio_per_mille(ratio: u16) -> f64 {
@@ -169,6 +186,9 @@ fn latency_score(latency_ms: u32) -> f64 {
 }
 
 fn clamp01(value: f64) -> f64 {
+    if !value.is_finite() {
+        return 0.0;
+    }
     value.clamp(0.0, 1.0)
 }
 
@@ -300,6 +320,41 @@ mod tests {
                 .map(|provider| provider.provider_id.as_str())
                 .collect::<Vec<_>>(),
             vec!["peer-a", "peer-b", "peer-c"]
+        );
+    }
+
+    #[test]
+    fn non_finite_and_negative_weights_preserve_finite_scores_and_strict_total_order() {
+        let now_ms = 10_000;
+        let policy = ProviderSelectionPolicy {
+            weight_freshness: f64::NAN,
+            weight_uptime: f64::INFINITY,
+            weight_challenge: f64::NEG_INFINITY,
+            weight_capacity: -5.0,
+            weight_load: 0.0,
+            weight_latency: f64::NAN,
+            max_candidates: 2,
+            ..ProviderSelectionPolicy::default()
+        };
+
+        let candidates = [
+            provider("peer-c", 9_700),
+            provider("peer-a", 9_950),
+            provider("peer-d", 9_600),
+            provider("peer-b", 9_850),
+        ];
+        for candidate in &candidates {
+            let score = policy.score_provider(candidate, now_ms);
+            assert!(score.is_finite() && (0.0..=1.0).contains(&score));
+        }
+
+        let ranked = policy.rank_providers(&candidates, now_ms);
+        assert_eq!(
+            ranked
+                .iter()
+                .map(|provider| provider.provider_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["peer-a", "peer-b"]
         );
     }
 }

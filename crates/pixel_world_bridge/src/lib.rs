@@ -56,6 +56,8 @@ thread_local! {
     static BRIDGE_SHARED: RefCell<BridgeSharedState> = RefCell::new(BridgeSharedState::default());
 }
 
+#[path = "settled_landmark_stamps.rs"]
+mod settled_landmark_stamps;
 #[path = "spatial_display.rs"]
 mod spatial_display;
 
@@ -94,6 +96,8 @@ struct RenderState {
     spatial_crises: Vec<spatial_display::SpatialVisual>,
     #[serde(default)]
     site_beacons: Vec<spatial_display::SpatialVisual>,
+    #[serde(default)]
+    settled_landmark_stamps: Vec<settled_landmark_stamps::SettledLandmarkStampVisual>,
     selection: Option<Selection>,
     #[serde(default)]
     receipt_target: Option<ReceiptTarget>,

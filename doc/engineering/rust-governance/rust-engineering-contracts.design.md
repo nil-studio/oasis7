@@ -51,7 +51,7 @@ engineering 维护者拥有共性配置与检查工具；crate owner 确认 feat
 
 | 对象 | 当前实现与依据 | 目标状态 | 差距 |
 | --- | --- | --- | --- |
-| Workspace | [根 manifest](../../../Cargo.toml) 集中共性依赖、`workspace.package` / `workspace.lints`，当前活跃 75 个 workspace 成员（基线 `f63e4d62`，含 Round 1–3 拆出的 `oasis7_formal_bft`、`oasis7_protected_bft_legacy`、`oasis7_distfs_replicated`、`oasis7_bft_protocol`、`oasis7_formal_execution` 等净室子包；`oasis7` 兼容伞包已于 `#7440` / `#6152` 从 `workspace.members` 退役）；[工具链](../../../rust-toolchain.toml) 固定为 `1.96.0` | 可继承的共性与显式成员差异 | 其余成员按需迁移；每批仍须等价检查，不修改 resolver/profiles/patch |
+| Workspace | [根 manifest](../../../Cargo.toml) 集中共性依赖、`workspace.package` / `workspace.lints`，当前活跃 79 个 workspace 成员（`crates/*` 75 个 + `tools/*` 4 个，基线 `5957881a`，含 Round 1–3 拆出的 `oasis7_formal_bft`、`oasis7_protected_bft_legacy`、`oasis7_distfs_replicated`、`oasis7_bft_protocol`、`oasis7_formal_execution`、`oasis7_runtime_world_host`（`#10591`）、`oasis7_node_network`（`#10594`）等净室子包；`oasis7` 兼容伞包已于 `#7440` / `#6152` 从 `workspace.members` 退役）；[工具链](../../../rust-toolchain.toml) 固定为 `1.96.0` | 可继承的共性与显式成员差异 | 其余成员按需迁移；每批仍须等价检查，不修改 resolver/profiles/patch |
 | Lint | [ci-tests.sh][r15] 使用 `-D warnings`、`-D clippy::correctness`、`-D clippy::suspicious` | 相同规则定义可在本地消费，CI 强度继续明确 | 首批继承保持 correctness=deny、suspicious=warn 的本地级别；CI 继续升级，普通 clippy 不等于所有 CI 组合 |
 | 架构 | [Runtime][r5] 与 [Agent/SDK][r2] 已有边界；[Cargo 检查器][r14]按[当前配置](../../../scripts/cargo-dev-architecture.json)核对声明/闭包及编译（含 `oasis7` 伞包退役禁止边）；[Launcher 检查][r10]保留原范围 | 有作用域的规则、声明与解析闭包检查 | 规则/profile 集合以配置为准，包含后续 custody 边界与已锁定的 `oasis7` 禁止边；现有 Cargo 图不能表达同一 crate 内的错误决策依赖，不证明未登记组合 |
 | 错误事实 | [FormalReadError](../../../crates/oasis7_world_service/src/formal_read_error.rs)已有拒绝/未就绪/历史缺失/内部/完整性分类；[Node 分类][r8]已有 typed facts，[legacy adapter][r11]保留旧文本解释；首条源级规则 `node-network-policy-facts` 已接入[架构检查器][r14] | 保护已完成的类别传播，源级约束只补可定位的内部缺口 | 已有[typed failure 回归](../../../crates/oasis7_node/src/network_bridge_typed_failure_tests.rs)与 `node-network-policy-facts` 正反例回归；不将文本兼容字段列为待删除债务 |
@@ -271,7 +271,7 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；承接 [REQ-RUST-005](
 | `oasis7_distfs` 的 `protected_bft{,_v2,_v3}` → `oasis7_protected_bft` | `main@2a480b0f` 复核共 77 个文件（约 21.4k 生产行、9.8k 测试行），对 `oasis7_distfs` 其余模块零 `crate::` 引用；迁出后 `distfs/Cargo.toml` 移除不再直接使用的 `agent_api`、`consensus`、`bft_protocol`、`postgres` 与 `cryptoki`（其中 `consensus`、`postgres`、`cryptoki` 退出 `distfs` 传递闭包），`distfs`（生产与测试图）及 `runtime`、`world_state`（测试图）不再包含受保护 BFT 代码与 `postgres`，`controlled_authority` 改动也不再重编该单元 | **第二批**（已落地，#8519） |
 | `oasis7_runtime` 中只使用 world_state 重导出的测试套件、`stage_s1` | 这属于测试拓扑调整或叶子模块整理（其中 `stage_s1` 主体已归入 `oasis7_local_wal`） | 可选；待 #8242 逐 unit 耗时就绪及 #8159 稳定后与慢测治理协调 |
 | `oasis7_runtime` 的 `World` 核心 | 188 个 world 文件含 `impl World`；domains、service_admission、world_rules 与 world 双向引用；[单一 commit owner][r34] 合同 | **不实施**：任何抽取都不能让 5 个 normal 消费者摆脱 runtime |
-| `oasis7_chain_runtime` 宿主核心 | execution_bridge、controlled、formal_live、node_lifecycle 等约 92k 生产行处于同一引用环，承载持久化与恢复原子合同 | **不实施**；如有后续，先完成包内整理（取消 `include!("host.rs")` 平铺命名空间） |
+| `oasis7_chain_runtime` 宿主核心 | execution_bridge、controlled、formal_live、node_lifecycle 等约 92k 生产行处于同一引用环，承载持久化与恢复原子合同 | **不实施**（包内 `include!("host.rs")` 平铺命名空间已于 `#10600` 退役并迁入标准 `mod host;`，宿主持久化环不再拆出独立 crate） |
 | `oasis7_wasm_abi`、`oasis7_domain_types`、`oasis7_cas`、`oasis7_formal_protocol` 拆 `*_types` | wasm_abi 拆出 codec 后仅 2/38 个消费者受益；domain_types 已是薄类型包；cas、formal_protocol 的消费者都使用实现，且 formal_protocol 的 ca 与 incremental 互相依赖 | **不实施** |
 
 **首个试点边界：`oasis7_legacy_viewer_host`。**

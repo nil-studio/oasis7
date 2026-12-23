@@ -24,6 +24,7 @@ import { PixelWorldRendererTargets } from './pixel_world_renderer_targets.jsx';
 import { focusViewerAnchor, focusViewerPanel } from "./viewer_navigation.jsx";
 import { PixelWorldHostDiagnostics, describePixelWorldStageFallback } from "./pixel_world_host_diagnostics.jsx";
 import { createPixelWorldHostRuntimeController } from "./pixel_world_host_runtime.js";
+import { settledLandmarkSummaryFromStage } from "./pixel_world_settled_landmark_stamps.js";
 export { pixelWorldSelectedBlockerVisualFixture };
 function tr(locale, zh, en) { return core.isLocaleZh(locale) ? zh : en; }
 function pixelWorldAgentIdentity(agent, fallbackId = "", isLocaleZh = false) {
@@ -175,6 +176,9 @@ export function PixelWorldCanvasRenderer(props) {
           "Canvas 提供当前世界的只读概览；相邻 HUD、焦点栏和命令抽屉提供当前 Agent、阻塞、回执与命令路径。",
           "The canvas provides a read-only overview of the current world; adjacent HUD, focus rail, and command drawer expose the current agent, blocker, receipt, and command path.",
         )}
+        <Show when={settledLandmarkSummaryFromStage(props.renderState?.(), props.renderInput?.(), props.locale())}>
+          {(summary) => ` ${summary()}`}
+        </Show>
       </div>
       <div class="pixel-world-canvas__overlay">
         <Show when={props.rendererProjection?.()} fallback={<>
@@ -1103,7 +1107,7 @@ export function PixelWorldHost(props) {
             <PixelWorldActionReceipt locale={locale} surface={surface} />
           </>}</Show>
           <div class="pixel-world-render-unavailable__header"><span class={`pixel-world-render-unavailable__badge pixel-world-render-unavailable__badge--${stageFallback().tone}`}>{stageFallback().badge}</span></div>
-          {rendererStatus() === "unavailable" ? <><div class="pixel-world-render-unavailable__title">{stageFallback().title}</div><Show when={stageFallback().detail}><div class="pixel-world-render-unavailable__detail">{stageFallback().detail}</div></Show><div class="pixel-world-render-unavailable__actions"><Show when={stageFallback().tone === "degraded"}><a class="pixel-world-render-unavailable__action-link" data-testid="pixel-world-degraded-open-targets" href="#viewer-targets-panel" onClick={focusViewerAnchor}>{stageFallback().targetsLabel}</a></Show><button type="button" class="pixel-world-render-unavailable__retry" onClick={requestReadyMode}>{stageFallback().retryLabel}</button></div></> : <><div class="pixel-world-render-unavailable__title" role="status" aria-live="polite" data-world-resource-stage={resourceStage()}>{stageFallback().resourceCopy}</div><div class="pixel-world-render-unavailable__detail">{stageFallback().derivingCopy}</div></>}
+          {rendererStatus() === "unavailable" ? <><div class="pixel-world-render-unavailable__title">{stageFallback().title}</div><Show when={stageFallback().detail}><div class="pixel-world-render-unavailable__detail">{stageFallback().detail}</div></Show><Show when={settledLandmarkSummaryFromStage(renderState(), renderInput(), locale())}>{(summary) => <div class="pixel-world-render-unavailable__detail" data-testid="pixel-world-landmark-fallback-summary">{summary()}</div>}</Show><div class="pixel-world-render-unavailable__actions"><Show when={stageFallback().tone === "degraded"}><a class="pixel-world-render-unavailable__action-link" data-testid="pixel-world-degraded-open-targets" href="#viewer-targets-panel" onClick={focusViewerAnchor}>{stageFallback().targetsLabel}</a></Show><button type="button" class="pixel-world-render-unavailable__retry" onClick={requestReadyMode}>{stageFallback().retryLabel}</button></div></> : <><div class="pixel-world-render-unavailable__title" role="status" aria-live="polite" data-world-resource-stage={resourceStage()}>{stageFallback().resourceCopy}</div><div class="pixel-world-render-unavailable__detail">{stageFallback().derivingCopy}</div></>}
         </div>
       </Show>
       <Show when={focusMode() && renderState()?.commercial_surface}>

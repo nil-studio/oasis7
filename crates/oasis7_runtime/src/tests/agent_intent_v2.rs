@@ -214,9 +214,9 @@ fn duplicate_intent_identity_is_idempotent_and_conflict_is_not_silent() {
     );
 
     let conflict_event = intent_event("AgentIntentAccepted", conflict);
-    assert!(
-        state.apply_domain_event(&conflict_event, 9).is_err(),
-        "same intent_id with different content must be an explicit conflict"
+    assert_agent_intent_v2_err(
+        &state.apply_domain_event(&conflict_event, 9),
+        "same intent_id with different content must be an explicit conflict",
     );
     assert_eq!(
         serde_json::to_vec(&state).expect("encode conflict state"),
@@ -298,11 +298,9 @@ fn blocked_intent_cannot_resume_without_a_dedicated_authority_proof() {
         "blocked"
     );
     let blocked_state = serde_json::to_vec(&state).expect("encode blocked state");
-    assert!(
-        state
-            .apply_domain_event(&intent_event("AgentIntentTransitioned", resumed), 8)
-            .is_err(),
-        "blocked -> accepted requires a dedicated authority-proof API"
+    assert_agent_intent_v2_err(
+        &state.apply_domain_event(&intent_event("AgentIntentTransitioned", resumed), 8),
+        "blocked -> accepted requires a dedicated authority-proof API",
     );
     assert_eq!(
         state.agents[AGENT_ID].intent.as_ref().unwrap().status,
@@ -312,22 +310,19 @@ fn blocked_intent_cannot_resume_without_a_dedicated_authority_proof() {
         serde_json::to_vec(&state).expect("encode unchanged blocked state"),
         blocked_state
     );
-    assert!(
-        state
-            .apply_domain_event(
-                &intent_event("AgentIntentTransitioned", completed_without_receipt),
-                9
-            )
-            .is_err()
+    assert_agent_intent_v2_err(
+        &state.apply_domain_event(
+            &intent_event("AgentIntentTransitioned", completed_without_receipt),
+            9,
+        ),
+        "state .apply_domain_event( &intent_event(\"AgentIntentTransitioned\",...",
     );
-    assert!(
-        state
-            .apply_domain_event(
-                &intent_event("AgentIntentTransitioned", completed.clone()),
-                9,
-            )
-            .is_err(),
-        "direct WorldState reducers must not accept a completion without a committed receipt witness"
+    assert_agent_intent_v2_err(
+        &state.apply_domain_event(
+            &intent_event("AgentIntentTransitioned", completed.clone()),
+            9,
+        ),
+        "direct WorldState reducers must not accept a completion without a committed receipt witness",
     );
 }
 
@@ -459,16 +454,15 @@ fn provider_advisory_can_persist_only_as_a_proposed_suggestion() {
             .source,
         "provider_advisory"
     );
-    assert!(
-        state
-            .apply_domain_event(
-                &intent_event(
-                    "AgentIntentAccepted",
-                    phase_intent("intent-advisory-accepted", "accepted")
-                ),
-                8,
-            )
-            .is_err()
+    assert_agent_intent_v2_err(
+        &state.apply_domain_event(
+            &intent_event(
+                "AgentIntentAccepted",
+                phase_intent("intent-advisory-accepted", "accepted"),
+            ),
+            8,
+        ),
+        "state .apply_domain_event( &intent_event( \"AgentIntentAccepted\", ph...",
     );
 }
 
@@ -619,3 +613,19 @@ mod raw_publication_transaction_regressions;
 mod receipt_reconciliation;
 #[path = "agent_intent_v2/terminal_and_replay.rs"]
 mod terminal_and_replay;
+
+fn assert_agent_intent_v2_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

@@ -183,7 +183,7 @@ Trace refs: O7-REQ-eaf51cf7-40fa-4d38-b771-5653c499ac59；对应 [REQ-RUST-006](
 - 系统设计依据：[Workspace 五层依赖拓扑](rust-engineering-contracts.design.md#workspace-layering-topology)
 - 实现状态：已验证
 - 实现与验证依据：[根 `Cargo.toml`](../../../Cargo.toml)、[`scripts/cargo-dev-architecture.json`](../../../scripts/cargo-dev-architecture.json)、[`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)
-- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@487ccfa24f11277fd421b47df5fa495e028e0eb6`；环境：Hosted Linux CI（`pr-boundary-gate`、`rust_baseline` 架构图核查）与本地三层全景报表 `--strict` 校验；验收范围：全仓 77 个活跃 workspace 成员 `L0–L4` 五层单向依赖覆盖与 `L0–L3` 切片四环 100% 映射（`unmapped_crates = 0`）、已退役 `crates/oasis7` 伞包零回流及根目录零散落 `vendor-*` 净室归口（见 `AC-RUST-006`）
+- 核对日期与基线：`2026-12-22`；基线 `nil-studio/oasis7@5957881aaf47ce59a093e338da62b6f608092660`；环境：Hosted Linux CI（`pr-boundary-gate`、`rust_baseline` 架构图核查）与本地三层全景报表 `--strict` 校验；验收范围：全仓 79 个活跃 workspace 成员 `L0–L4` 五层单向依赖覆盖与 `L0–L3` 切片四环 100% 映射（`unmapped_crates = 0`）、已退役 `crates/oasis7` 伞包零回流及根目录零散落 `vendor-*` 净室归口（见 `AC-RUST-006`）
 - 剩余范围：无（后续每次新增或拆分 workspace 成员按维护触发同 PR 同步登记依赖层与切片环映射）
 
 <a id="req-rust-007"></a>

@@ -178,7 +178,10 @@ fn cancellation_and_foreign_pool_leave_the_last_funded_material_value_unchanged(
     ));
     assert!(other.is_poisoned());
     cancelled.set(true);
-    assert!(rows.prepare_normalization(1 << 20, &mut ctx).is_err());
+    assert_paged_materials_err(
+        &rows.prepare_normalization(1 << 20, &mut ctx),
+        "rows.prepare_normalization(1 << 20, &mut ctx)",
+    );
     assert!(ctx.is_poisoned());
     assert_eq!(rows.latest.as_ref().unwrap().materials(), &balance(9));
     assert_eq!(memory.used(), retained);
@@ -310,7 +313,10 @@ fn replay_only_normalizes_world_and_whole_patch_is_funded_before_apply() {
     let filler = memory
         .reserve(pool_size - before - peak + 1, MemoryClass::Ordinary)
         .unwrap();
-    assert!(rows.prepare_transit_materials(patch, &mut ctx).is_err());
+    assert_paged_materials_err(
+        &rows.prepare_transit_materials(patch, &mut ctx),
+        "rows.prepare_transit_materials(patch, &mut ctx)",
+    );
     assert!(rows.transit_projection(&mut ctx).unwrap().1.is_empty());
     drop(filler);
     let filler = memory
@@ -441,9 +447,9 @@ fn raw_zero_cannot_change_the_material_bank_without_full_payment() {
     let short = memory
         .reserve((8 << 20) - peak + 1, MemoryClass::Ordinary)
         .unwrap();
-    assert!(
-        rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut ctx)
-            .is_err()
+    assert_paged_materials_err(
+        &rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut ctx),
+        "rows.prepare_raw_agent_material_write(&owner, \"ore\", 0, 1 << 20, &m...",
     );
     assert_eq!(
         rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(),
@@ -457,9 +463,9 @@ fn raw_zero_cannot_change_the_material_bank_without_full_payment() {
     let mut foreign_ctx =
         ControlPageContext::new(&foreign, &mut foreign_io, work(), 1_000_000, || false).unwrap();
     let foreign_baseline = foreign.used();
-    assert!(
-        rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut foreign_ctx)
-            .is_err()
+    assert_paged_materials_err(
+        &rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut foreign_ctx),
+        "rows.prepare_raw_agent_material_write(&owner, \"ore\", 0, 1 << 20, &m...",
     );
     assert_eq!(foreign.used(), foreign_baseline);
     drop(foreign_ctx);
@@ -474,9 +480,9 @@ fn raw_zero_cannot_change_the_material_bank_without_full_payment() {
         .unwrap();
     let cancellation_baseline = memory.used();
     cancel.set(true);
-    assert!(
-        rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut cancelled)
-            .is_err()
+    assert_paged_materials_err(
+        &rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut cancelled),
+        "rows.prepare_raw_agent_material_write(&owner, \"ore\", 0, 1 << 20, &m...",
     );
     assert_eq!(memory.used(), cancellation_baseline);
     drop(cancelled);
@@ -525,4 +531,20 @@ fn module_lifecycle_material_plan_leaves_current_rows_untouched_until_owned_appl
         Some(&balance(41))
     );
     assert_eq!(base.state.materials, balance(3));
+}
+
+fn assert_paged_materials_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

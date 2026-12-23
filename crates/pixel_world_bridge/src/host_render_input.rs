@@ -41,6 +41,12 @@ struct RenderInputV1 {
     world_view_stale: Option<bool>,
     #[serde(default)]
     navigation: Option<Value>,
+    #[serde(
+        default,
+        rename = "settled_landmark_stamps",
+        skip_serializing_if = "Option::is_none"
+    )]
+    settled_landmark_stamps: Option<Vec<Value>>,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -341,5 +347,34 @@ mod tests {
         input["snapshot"]["model"]["agent_genomes"] = json!({});
         assert!(derive(&input.to_string()).is_err());
         assert!(derive(&" ".repeat(MAX_BYTES + 1)).is_err());
+    }
+    #[test]
+    fn settled_landmark_stamps_preserve_backwards_compatibility_and_passthrough() {
+        let legacy = derive(&input().to_string()).unwrap();
+        assert_eq!(legacy["settled_landmark_stamps"], json!([]));
+        let mut with_stamps = input();
+        with_stamps["settled_landmark_stamps"] = json!([{
+            "id": "smelter-01",
+            "pos": {"x_cm": 12.0, "y_cm": 24.0, "z_cm": 0.0},
+            "stamp_bits": 5,
+            "badge_shape": "hearth_arch",
+            "outline_glyph": "⌂",
+            "label": "⌂ Smelter hearth active · △ Critical wear (<20%)",
+            "reduced_motion_static": true
+        }]);
+        let state = derive(&with_stamps.to_string()).unwrap();
+        assert_eq!(
+            state["settled_landmark_stamps"].as_array().unwrap().len(),
+            1
+        );
+        assert_eq!(state["settled_landmark_stamps"][0]["stamp_bits"], 5);
+        assert_eq!(
+            state["settled_landmark_stamps"][0]["badge_shape"],
+            "hearth_arch"
+        );
+        assert_eq!(
+            state["settled_landmark_stamps"][0]["reduced_motion_static"],
+            true
+        );
     }
 }

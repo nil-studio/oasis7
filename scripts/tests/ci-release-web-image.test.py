@@ -381,7 +381,7 @@ class PublishedBaseImageParityTests(unittest.TestCase):
         for wf_rel in (".github/workflows/rust.yml", ".github/workflows/rust-full.yml"):
             drifted_viewer = dict(prod_files)
             drifted_viewer[wf_rel] = drifted_viewer[wf_rel].replace(
-                "          image_source=cf372b4b48d9c586c969e2313b27907875a424f1",
+                "          image_source=15f7efd4116f45b9e6c16b43286a884e149113cc",
                 "          image_source=acc7dcb68bbb9dd4458a305566d1ccd52cd648a5",
                 1,
             )
@@ -394,7 +394,7 @@ class PublishedBaseImageParityTests(unittest.TestCase):
         drifted_py_digest = dict(prod_files)
         drifted_py_digest["scripts/package-release-runtime-container.py"] = drifted_py_digest[
             "scripts/package-release-runtime-container.py"
-        ].replace("a5e52c88121f152ee9cb3a13c68883620719fd89c4acd3ec4b076bdb6d93b352", "f" * 64)
+        ].replace("7d284330b8393bb840ffe7cfc3af550e7d7d55e2f0649369505eee5242d587ab", "f" * 64)
         with self.assertRaisesRegex(AssertionError, "ci-rust-package-runtime pin"):
             self.validate_manifest_and_consumers(
                 M.PUBLISHED_CI_BASE_IMAGES, drifted_py_digest, admission.FAMILIES
@@ -404,7 +404,7 @@ class PublishedBaseImageParityTests(unittest.TestCase):
         drifted_leaf = dict(prod_files)
         drifted_leaf["docker/ci-base/ecs-oss/Dockerfile"] = drifted_leaf[
             "docker/ci-base/ecs-oss/Dockerfile"
-        ].replace("c9fe8c11b6c71fb412eb649eb81b3f0a8c8668b2e21244a799ac21f3f4f10b7b", "e" * 64)
+        ].replace("0cc44289f49301c42cb0842c5cb27c4764bc85a1ee6be38334dfa019b9974219", "e" * 64)
         with self.assertRaisesRegex(AssertionError, "ci-api-runtime pin"):
             self.validate_manifest_and_consumers(
                 M.PUBLISHED_CI_BASE_IMAGES, drifted_leaf, admission.FAMILIES

@@ -342,3 +342,118 @@ fn pending_public_retransmissions_are_coalesced_per_route_without_renewing_deadl
         assert_eq!(state.queues[&a][1].digest, state.queues[&b][0].digest);
     }
 }
+
+#[test]
+fn terminal_assembly_validation_failure_releases_slots_while_inbox_backpressure_retains_partial() {
+    let c = context();
+    let ctx = context_digest(&c).unwrap();
+    let mut inbox = Inbox::new();
+    let peer = PeerId::random();
+
+    // Terminal digest mismatch on a completed multi-chunk payload must immediately release slots/bytes.
+    let invalid_payload = vec![7u8; CHUNK + 128];
+    let claimed_digest = h(42);
+    inbox
+        .receive(
+            peer,
+            Frame::decode(
+                &Frame::encode_chunk(&ctx, &invalid_payload, &claimed_digest, 0).unwrap(),
+                &ctx,
+            )
+            .unwrap(),
+            &c,
+        )
+        .unwrap();
+    assert_eq!(inbox.partial_usage_for_test(), (1, invalid_payload.len()));
+    let err = inbox
+        .receive(
+            peer,
+            Frame::decode(
+                &Frame::encode_chunk(&ctx, &invalid_payload, &claimed_digest, CHUNK).unwrap(),
+                &ctx,
+            )
+            .unwrap(),
+            &c,
+        )
+        .unwrap_err();
+    assert_eq!(err, "public assembled digest mismatch");
+    assert_eq!(inbox.partial_usage_for_test(), (0, 0));
+
+    // Terminal CBOR decode failure with a matching transport digest must also evict immediately.
+    let malformed_cbor = vec![0xff; 64];
+    let malformed_digest = message_digest(&ctx, &malformed_cbor);
+    assert!(
+        inbox
+            .receive(
+                peer,
+                Frame::decode(
+                    &Frame::encode_chunk(&ctx, &malformed_cbor, &malformed_digest, 0).unwrap(),
+                    &ctx,
+                )
+                .unwrap(),
+                &c,
+            )
+            .is_err()
+    );
+    assert_eq!(inbox.partial_usage_for_test(), (0, 0));
+
+    // Fill complete queue to 128 messages and verify transient inbox backpressure retains partial state.
+    let base_vote = match vote() {
+        BftPublicPeerMessageV3::Vote(v) => *v,
+        _ => unreachable!(),
+    };
+    let signing_key = ed25519_dalek::SigningKey::from_bytes(&[17; 32]);
+    for height in 100..228 {
+        let m = BftPublicPeerMessageV3::Vote(Box::new(
+            BftVoteV3::sign(
+                base_vote.scope.clone(),
+                height,
+                0,
+                BftVotePhaseV3::Prevote,
+                h(7),
+                h(8),
+                BftVoteValueV3::Nil,
+                "validator".into(),
+                &signing_key,
+            )
+            .unwrap(),
+        ));
+        let bytes = encode_bft_public_peer_message_v3(&c, &m).unwrap();
+        let d = message_digest(&ctx, &bytes);
+        inbox
+            .receive(
+                PeerId::random(),
+                Frame::decode(&Frame::encode_chunk(&ctx, &bytes, &d, 0).unwrap(), &ctx).unwrap(),
+                &c,
+            )
+            .unwrap();
+    }
+    let backpressured_raw = encode_bft_public_peer_message_v3(&c, &proposal()).unwrap();
+    let backpressured_digest = message_digest(&ctx, &backpressured_raw);
+    let cap_err = inbox
+        .receive(
+            peer,
+            Frame::decode(
+                &Frame::encode_chunk(&ctx, &backpressured_raw, &backpressured_digest, 0).unwrap(),
+                &ctx,
+            )
+            .unwrap(),
+            &c,
+        )
+        .unwrap_err();
+    assert_eq!(cap_err, "public inbox capacity");
+    assert_eq!(inbox.partial_usage_for_test(), (1, backpressured_raw.len()));
+    assert_eq!(inbox.drain(1).len(), 1);
+    inbox
+        .receive(
+            peer,
+            Frame::decode(
+                &Frame::encode_chunk(&ctx, &backpressured_raw, &backpressured_digest, 0).unwrap(),
+                &ctx,
+            )
+            .unwrap(),
+            &c,
+        )
+        .unwrap();
+    assert_eq!(inbox.partial_usage_for_test(), (0, 0));
+}

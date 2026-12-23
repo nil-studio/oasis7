@@ -336,7 +336,7 @@ fn exercise(scenario: Scenario) {
                 | Scenario::Reject
                 | Scenario::ExpiredOnly
         ) {
-            assert!(result.is_err(), "{scenario:?}");
+            assert_s1_queue_err(&result, format!("{scenario:?}"));
             match scenario {
                 Scenario::Cached | Scenario::Gap => {
                     let Err(QueueFailure::Admission(StageS1AuthorityFailure::Sequence {
@@ -503,7 +503,7 @@ fn exercise(scenario: Scenario) {
             );
             assert!(called, "rejected before durability: {result:?}");
             if matches!(scenario, Scenario::Reject) {
-                assert!(result.is_err());
+                assert_s1_queue_err(&result, "result");
                 assert_eq!(owner.state().world.snapshot(), world.snapshot());
                 return 0;
             }
@@ -735,7 +735,7 @@ fn exercise(scenario: Scenario) {
                 8 << 20,
             );
             if matches!(case, Replay::State | Replay::Receipts) {
-                assert!(replay.is_err());
+                assert_s1_queue_err(&replay, "replay");
                 replay_control.with_io(|_, _, _, ctx| assert!(ctx.is_poisoned()));
                 continue;
             }
@@ -760,16 +760,16 @@ fn exercise(scenario: Scenario) {
                     bytes: 32 << 20,
                 };
                 if matches!(scenario, Scenario::Mixed) {
-                    assert!(
-                        cut.install_factory_replay(
+                    assert_s1_queue_err(
+                        &cut.install_factory_replay(
                             &mut owner,
                             identity,
                             (sealed.binding(), after),
                             bounds,
                             &mut replay_ctx,
-                            (writer, WalFence::Local(lock), &mut work)
-                        )
-                        .is_err()
+                            (writer, WalFence::Local(lock), &mut work),
+                        ),
+                        "cut.install_factory_replay( &mut owner, identity, (sealed.binding(), ...",
                     );
                     assert_eq!(owner.state().world.snapshot(), world.snapshot());
                     return 0;
@@ -817,7 +817,7 @@ fn exercise(scenario: Scenario) {
             let image =
                 cut.sealed_image(identity, sealed.binding(), after, bounds, &mut replay_ctx);
             if case == Replay::Successor {
-                assert!(image.is_err());
+                assert_s1_queue_err(&image, "image");
                 assert!(replay_ctx.is_poisoned());
             } else {
                 assert_eq!(image.unwrap().ledger(), digest);
@@ -836,4 +836,30 @@ fn exercise(scenario: Scenario) {
     }
     drop(scope);
     std::fs::remove_dir_all(directory).unwrap();
+}
+
+fn assert_s1_queue_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}
+
+impl std::fmt::Debug for QueueFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Admission(_) => f.write_str("QueueFailure::Admission(..)"),
+            Self::Tail(_) => f.write_str("QueueFailure::Tail(..)"),
+            Self::Execution(_) => f.write_str("QueueFailure::Execution(..)"),
+        }
+    }
 }

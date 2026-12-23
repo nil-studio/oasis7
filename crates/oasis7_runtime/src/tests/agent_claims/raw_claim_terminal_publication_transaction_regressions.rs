@@ -276,8 +276,9 @@ fn reclaim_priorities_and_late_treasury_failures_do_not_remove_claim() {
 fn successes_route_owner_only_preserve_material_precedence_and_match_tick_projection() {
     let world_key = MaterialLedgerId::world();
     let unrelated = MaterialLedgerId::site("claim-terminal-unrelated");
+    let base_cases = [release_fixture(), reclaim_fixture()];
     for mode in 0..3 {
-        for (base, event) in [release_fixture(), reclaim_fixture()] {
+        for (base, event) in base_cases.clone() {
             let mut state = base.state().clone();
             state.materials.insert("legacy".into(), 7);
             state

@@ -1012,3 +1012,133 @@
     --world-selection-feedback-top: 264px;
   }
 }
+
+/* Round 9: LiveControlStatus non-overlapping HUD capsule & Director sticky header / occlusion isolation */
+.live-control-hud {
+  position: fixed;
+  top: 72px;
+  right: 16px;
+  z-index: 27;
+  width: min(420px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(141, 199, 170, 0.34);
+  background: rgba(11, 19, 16, 0.92);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+.live-control-hud[data-live-control-tone="paused"] {
+  border-color: rgba(244, 193, 93, 0.52);
+  background: rgba(26, 21, 12, 0.94);
+}
+.live-control-hud[data-live-control-tone="unconfirmed"] {
+  border-color: rgba(148, 163, 184, 0.38);
+}
+.live-control-hud__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.live-control-hud__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: #4ade80;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.65);
+}
+.live-control-hud[data-live-control-tone="paused"] .live-control-hud__dot {
+  background: #f4c15d;
+  box-shadow: 0 0 8px rgba(244, 193, 93, 0.65);
+}
+.live-control-hud[data-live-control-tone="unconfirmed"] .live-control-hud__dot {
+  background: #94a3b8;
+  box-shadow: none;
+}
+.live-control-hud__headline {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #eef5ef;
+  line-height: 1.35;
+}
+.live-control-hud__details {
+  margin-left: auto;
+}
+.live-control-hud__details[open] {
+  flex: 1 1 100%;
+  margin-left: 0;
+}
+.live-control-hud__summary {
+  cursor: pointer;
+  color: #a9bdb0;
+  font-size: 11px;
+  font-weight: 600;
+  user-select: none;
+}
+.live-control-hud__note {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(152, 177, 150, 0.18);
+  font-size: 11.5px;
+}
+@media (min-width: 641px) {
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"]) [data-viewer-overlay="feed"] {
+    top: 118px;
+  }
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"] details[open]) [data-viewer-overlay="feed"] {
+    top: 168px;
+  }
+  html[data-viewer-active-route="targets"] [data-viewer-overlay="control-state"],
+  html[data-viewer-active-route="command"] [data-viewer-overlay="control-state"],
+  body:has(#viewer-gameplay-details[open]) [data-viewer-overlay="control-state"],
+  body:has(#viewer-diagnostics-panel[open]) [data-viewer-overlay="control-state"],
+  body:has(#viewer-director-panel) [data-viewer-overlay="control-state"],
+  body:has(#viewer-director-panel) [data-viewer-overlay="feed"],
+  body:has(#viewer-director-panel) [data-viewer-overlay="cinematic-entry"],
+  body:has(#viewer-director-panel) [data-viewer-overlay="world-hud"] .pixel-world-canvas__selection,
+  body.pixel-world-focus-active [data-viewer-overlay="control-state"] {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+@media (max-width: 640px) {
+  .live-control-hud {
+    top: 96px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+  }
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"]) .pixel-world-exploration-disclosure {
+    top: 9.25rem;
+  }
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"] details[open]) .pixel-world-exploration-disclosure {
+    top: 12.25rem;
+  }
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"]) .stack > [data-viewer-overlay="feed"],
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"]) .stack > [data-viewer-overlay="feed"][open] {
+    top: 142px;
+  }
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"] details[open]) .stack > [data-viewer-overlay="feed"],
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"] details[open]) .stack > [data-viewer-overlay="feed"][open] {
+    top: 188px;
+  }
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"]):has(.pixel-world-exploration-disclosure) .stack > [data-viewer-overlay="feed"],
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"]):has(.pixel-world-exploration-disclosure) .stack > [data-viewer-overlay="feed"][open] {
+    top: 12.25rem;
+  }
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"] details[open]):has(.pixel-world-exploration-disclosure) .stack > [data-viewer-overlay="feed"],
+  [data-viewer-shell="player-fullscreen"]:has([data-viewer-overlay="control-state"] details[open]):has(.pixel-world-exploration-disclosure) .stack > [data-viewer-overlay="feed"][open] {
+    top: 15.25rem;
+  }
+}
+.director-surface__header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: rgba(12, 18, 15, 0.97);
+  backdrop-filter: blur(8px);
+}

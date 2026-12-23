@@ -685,3 +685,154 @@
   .local-gate__body { padding: 16px; }
   .local-gate__body p { margin-bottom: 12px; }
 }
+
+/* Round 9: Action card badge alignment, Reprioritize tactical goal form, and ControlProof audit disclosure */
+.event-card__title {
+  align-items: flex-start;
+}
+.event-card__title > .badge {
+  flex-shrink: 0;
+  align-self: flex-start;
+}
+.action-grid > .event-card:has([data-reprioritize-open="true"]) {
+  grid-column: 1 / -1;
+  border-color: rgba(244, 193, 93, 0.44);
+  background:
+    radial-gradient(circle at top left, rgba(244, 193, 93, 0.12), transparent 44%),
+    rgba(16, 25, 20, 0.84);
+}
+.reprioritize-action-host {
+  width: 100%;
+}
+.reprioritize-goal-form {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  margin-top: 4px;
+}
+.reprioritize-current-goal {
+  display: grid;
+  gap: 4px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(141, 199, 170, 0.28);
+  background: rgba(11, 20, 16, 0.72);
+}
+.reprioritize-current-goal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.reprioritize-current-goal__label {
+  color: #9dc6af;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.reprioritize-current-goal__fill {
+  min-height: 24px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(141, 199, 170, 0.36);
+  background: rgba(26, 44, 35, 0.82);
+  color: #d7efe1;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.reprioritize-current-goal__value {
+  color: #eef5ef;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.reprioritize-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.reprioritize-preset-chip {
+  min-height: 28px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(208, 168, 91, 0.34);
+  background: rgba(34, 31, 20, 0.72);
+  color: #f3e3bd;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.reprioritize-preset-chip:hover,
+.reprioritize-preset-chip:focus-visible,
+.reprioritize-preset-chip--active {
+  border-color: rgba(244, 193, 93, 0.82);
+  background: rgba(208, 168, 91, 0.24);
+  color: #fffbeb;
+}
+.reprioritize-goal-form__label {
+  color: #dce7de;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.reprioritize-goal-form__textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 76px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(152, 177, 150, 0.34);
+  background: rgba(9, 15, 12, 0.88);
+  color: #f0f6f1;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.reprioritize-goal-form__textarea:focus-visible {
+  outline: 2px solid rgba(244, 193, 93, 0.72);
+  outline-offset: 1px;
+  border-color: rgba(244, 193, 93, 0.72);
+}
+.reprioritize-goal-form__alert {
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(229, 143, 118, 0.48);
+  background: rgba(45, 16, 14, 0.72);
+  color: #ffd5c8;
+}
+.reprioritize-goal-form__pending {
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(99, 179, 255, 0.38);
+  background: rgba(12, 27, 38, 0.72);
+  color: #cfe8ff;
+}
+.reprioritize-goal-form__actions {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.control-proof-card {
+  gap: 8px;
+}
+.control-proof__audit-details {
+  margin-top: 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(152, 177, 150, 0.22);
+  background: rgba(10, 17, 14, 0.56);
+  padding: 8px 10px;
+}
+.control-proof__audit-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  color: #cfe0d2;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.control-proof__audit-body {
+  margin-top: 10px;
+}
