@@ -44,7 +44,26 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
-describe("opt-in hosted game entry", () => {
+describe("hosted game entry", () => {
+  it.each([["zh-CN", "登录后进入游戏", "使用通行密钥登录"], ["en", "Sign In to Play", "Sign in with passkey"]])(
+    "keeps account access without starting a separate game when admission is unavailable (%s)", async (locale, title, label) => {
+      core.state.uiLocale = locale;
+      render(() => <HostedLoginGate />);
+      await waitFor(() => expect(screen.getByRole("button", { name: label })).toBeEnabled());
+      expect(screen.getByRole("dialog", { name: title })).toBeVisible();
+      expect(screen.queryByRole("button", { name: /试玩|trial/i })).toBeNull();
+      expect(posts).toEqual([]);
+      expect(core.joinHostedAccountWorld).not.toHaveBeenCalled();
+      expect(createViewerLocalEntry).not.toHaveBeenCalled();
+    },
+  );
+  it("shows account service errors without creating a new player", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 503, json: async () => ({ error_code: "identity_store_unavailable" }) })));
+    render(() => <HostedLoginGate />);
+    expect(await screen.findByText(/HTTP 503/)).toBeVisible();
+    expect(core.joinHostedAccountWorld).not.toHaveBeenCalled();
+    expect(createViewerLocalEntry).not.toHaveBeenCalled();
+  });
   it("never opens the teaching flow or writes on mount and requests one admission only after a confirmed account", async () => {
     let release;
     run.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));

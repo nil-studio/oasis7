@@ -357,3 +357,41 @@ it("explains local cloned-tab recovery custody without asserting another device 
   expect(notice).not.toContain("另一设备");
   expect(accountErrorNotice(new Error("world_recovery_unavailable"))).toContain("无法安全恢复");
 });
+
+describe("account recovery before explicit world entry", () => {
+  function accountFixture() {
+    const root = document.createElement("div");
+    const client = {
+      capabilities: async () => ({ passkey: { available: true }, registration_enabled: true }),
+      session: async () => ({ account: null }),
+      credentials: async () => ({}), sessions: async () => ({}),
+      register: async () => ({ phase: "operation_committed", next_action: "fresh_authentication" }),
+    };
+    const join = vi.fn();
+    const form = mountPasskeyAccount(root, { client, onJoinWorld: join });
+    return { root, client, join, form };
+  }
+  const expired = async () => { throw { status: 401, code: "session_expired", endpoint: "/session" }; };
+  it("reports expiry after an established session and never silently rejoins", async () => {
+    const { client, form, root, join } = accountFixture();
+    client.session = async () => ({ account: { account_id: "a" } });
+    await form.refresh();
+    expect(root.textContent).toContain("账号已登录");
+    client.session = expired;
+    await form.refresh();
+    expect(root.textContent).toContain("已过期");
+    form.dispose();
+    expect(join).not.toHaveBeenCalled();
+  });
+  it("preserves a committed registration notice through repeated anonymous checks", async () => {
+    const { client, form, root, join } = accountFixture();
+    await form.refresh();
+    client.session = expired;
+    Array.from(root.querySelectorAll("button")).find(b => b.textContent === "免邮箱创建账号").click();
+    await vi.waitFor(() => expect(root.getAttribute("aria-busy")).toBe("false"));
+    expect(root.textContent).toContain("账号已创建");
+    expect(root.textContent).not.toContain("已过期");
+    expect(join).not.toHaveBeenCalled();
+    form.dispose();
+  });
+});
