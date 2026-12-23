@@ -153,6 +153,8 @@ where
     write_bytes: u64,
     operations: u64,
     poisoned: bool,
+    #[cfg(any(test, feature = "test-support"))]
+    direct_charge: bool,
 }
 
 impl<'a, 'io, 'parent, 'ctx, R, W, C> IndexedControlFloorBacking<'a, 'io, 'parent, 'ctx, R, W, C>
@@ -175,6 +177,8 @@ where
             write_bytes: floor.write_bytes,
             operations: floor.operations,
             poisoned: false,
+            #[cfg(any(test, feature = "test-support"))]
+            direct_charge: crate::world::paged_actions::commands::authorization::tick::rule_plan_bench::host::direct_charge(),
         }
     }
 
@@ -249,6 +253,10 @@ where
         let floor = self.work_floor();
         self.control
             .with_io(|_, _, _, ctx| {
+                #[cfg(any(test, feature = "test-support"))]
+                if self.direct_charge {
+                    return ctx.charge_protected_work(&floor, visits, bytes);
+                }
                 ctx.with_protected_work(floor, |r| r.charge_work(visits, bytes))
             })
             .inspect_err(|_| {

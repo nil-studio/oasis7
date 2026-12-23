@@ -249,13 +249,13 @@ class RulePlanShortTests(unittest.TestCase):
                 self.assertEqual(binary == 'original', not name.startswith('floor-'))
                 self.assertEqual('--setenv=OASIS7_BENCH_WEAR_AOT=1' in flags, 'candidate' in name)
 
-        for sizing in ('false', 'true'):
-            env = {**os.environ, 'HOST_FLOOR': 'false', 'CATALOG': 'true', 'SIZING': sizing}
+        for sizing, charge in [('false','false'), ('true','false'), ('false','true')]:
+            env = {**os.environ, 'HOST_FLOOR': 'false', 'CATALOG': 'true', 'SIZING': sizing, 'CHARGE': charge}
             result = subprocess.run(['bash', '-c', mock + block], text=True, capture_output=True, env=env, check=True)
             lines = result.stdout.splitlines()
             self.assertEqual([line.split()[0] for line in lines], ['base','base1','candidate1','candidate2','base2','candidate'])
             for i, line in enumerate(lines):
-                arm = 'aot' if sizing == 'true' or 'candidate' in line else 'jit'
+                arm = 'aot' if 'true' in (sizing, charge) or 'candidate' in line else 'jit'
                 self.assertEqual([a for a in line.split() if 'CATALOG_ARM=' in a], ['--setenv=OASIS7_BENCH_CATALOG_ARM='+arm])
                 self.assertEqual('CHILD_TRACE=1' in line, i in (0, 5))
 

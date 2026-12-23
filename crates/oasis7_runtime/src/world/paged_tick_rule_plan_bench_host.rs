@@ -40,6 +40,8 @@ pub(in crate::world) struct HostTick {
     pub(in crate::world) commit_ns: u64,
     batches: u64,
     checked_batches: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    direct_charge: Option<bool>,
     #[serde(skip)]
     fixed: BTreeMap<String, BTreeMap<String, u64>>,
     artifact_bytes: u64,
@@ -54,6 +56,7 @@ pub(in crate::world) struct HostTick {
 }
 
 thread_local! {
+    static CHARGE: Cell<Option<bool>> = const { Cell::new(None) };
     static SIZING: Cell<Option<bool>> = const { Cell::new(None) };
     static ACTIVE: RefCell<Option<HostTick>> = const { RefCell::new(None) };
 }
@@ -67,13 +70,33 @@ pub(super) fn configure_sizing() -> SizingArm {
         assert!(SIZING.replace(Some(arm == "fast")).is_none());
         eprintln!("request-sizing={}", arm.to_string_lossy());
     }
+    if let Some(arm) = std::env::var_os("OASIS7_BENCH_PROTECTED_CHARGE") {
+        assert!(arm == "direct" || arm == "view");
+        assert!(SIZING.get().is_none());
+        assert!(CHARGE.replace(Some(arm == "direct")).is_none());
+        eprintln!("protected-charge={}", arm.to_string_lossy());
+    }
     SizingArm(PhantomData)
 }
 
 impl Drop for SizingArm {
     fn drop(&mut self) {
         SIZING.set(None);
+        CHARGE.set(None);
     }
+}
+
+// Capture at backing creation. No environment or clock access per debit.
+pub(in crate::world) fn direct_charge() -> bool {
+    let arm = CHARGE.get();
+    if arm.is_some() {
+        ACTIVE.with_borrow_mut(|slot| {
+            if let Some(tick) = slot {
+                tick.direct_charge = arm;
+            }
+        });
+    }
+    arm.unwrap_or(false)
 }
 
 pub(in crate::world) fn fast_sizing() -> bool {
@@ -82,7 +105,7 @@ pub(in crate::world) fn fast_sizing() -> bool {
 
 // Shadow only. Never feed template lengths into the allocator or the request.
 pub(in crate::world) fn record_fixed(group: &str, node: &str, fixed: u64) {
-    if SIZING.get().is_some() {
+    if SIZING.get().is_some() || CHARGE.get().is_some() {
         ACTIVE.with_borrow_mut(|slot| {
             if let Some(tick) = slot {
                 tick.fixed
@@ -95,7 +118,7 @@ pub(in crate::world) fn record_fixed(group: &str, node: &str, fixed: u64) {
 }
 
 pub(in crate::world) fn verify_sizing(group: &str, node: &str, input: &[u8], actual: u64) {
-    if SIZING.get().is_some() {
+    if SIZING.get().is_some() || CHARGE.get().is_some() {
         ACTIVE.with_borrow_mut(|slot| {
             if let Some(tick) = slot {
                 // Fixed excludes the empty input array. The real input is an

@@ -415,3 +415,121 @@ fn temporary_floor_keeps_admission_order_and_releases_only_its_guard() {
     }
     assert_eq!(pool.used(), 0);
 }
+
+#[test]
+fn protected_charge_matches_view_at_each_cancel_and_unwind_boundary() {
+    for ordinary in [0, 64] {
+        for fail_at in 0..=4 {
+            for panic_at_failure in [false, true] {
+                let run = |direct: bool| {
+                    let pool = MemoryBudget::new(65536, 4096).unwrap();
+                    let mut q = io();
+                    let polls = Cell::new(0);
+                    let trace = RefCell::new(Vec::new());
+                    let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || {
+                        polls.set(polls.get() + 1);
+                        trace.borrow_mut().push(pool.used());
+                        let fail = polls.get() == fail_at;
+                        assert!(!(fail && panic_at_failure), "stop");
+                        fail
+                    })
+                    .unwrap();
+                    let mut bound = floor(&ctx, ordinary);
+                    bound.visits -= 1;
+                    bound.work_bytes -= 2;
+                    let before = pool.used();
+                    let result = catch_unwind(AssertUnwindSafe(|| {
+                        if direct {
+                            ctx.charge_protected_work(&bound, 1, 2)
+                        } else {
+                            ctx.with_protected_work(bound, |r| r.charge_work(1, 2))
+                        }
+                    }));
+                    assert_eq!(result.is_err(), fail_at != 0 && panic_at_failure);
+                    assert_eq!(ctx.is_poisoned(), fail_at != 0);
+                    assert_eq!(pool.used(), before);
+                    let left = ctx.work.as_ref().unwrap();
+                    let spent = u64::from(fail_at == 0 || fail_at > 2);
+                    assert_eq!(left.visits_remaining, work().visits_remaining - spent);
+                    assert_eq!(left.bytes_remaining, work().bytes_remaining - 2 * spent);
+                    let status = result.ok().map(|x| format!("{x:?}"));
+                    if fail_at != 0 {
+                        assert!(matches!(
+                            ctx.charge_protected_work(&bound, 0, 0),
+                            Err(ControlPageError::Poisoned)
+                        ));
+                    }
+                    assert_eq!(polls.get(), if fail_at == 0 { 4 } else { fail_at });
+                    drop(ctx);
+                    assert_eq!(pool.used(), 0);
+                    (status, trace.into_inner())
+                };
+                assert_eq!(run(true), run(false));
+            }
+        }
+    }
+}
+
+#[test]
+fn protected_charge_matches_view_for_exhaustion_and_recovery_pressure() {
+    for mode in 0..=12 {
+        let run = |direct: bool| {
+            let pool = MemoryBudget::new(65536, 4096).unwrap();
+            let mut q = io();
+            let polls = Cell::new(0);
+            let mut ctx = ControlPageContext::new(&pool, &mut q, work(), 8, || {
+                polls.set(polls.get() + 1);
+                false
+            })
+            .unwrap();
+            let mut bound = floor(&ctx, 0);
+            bound.visits -= 1;
+            bound.work_bytes -= 2;
+            match mode {
+                1 => bound.visits += 2,
+                2 => bound.work_bytes += 3,
+                3 => bound.nodes += 1,
+                4 => bound.read_bytes += 1,
+                5 => bound.write_bytes += 1,
+                6 => bound.operations += 1,
+                7 => bound.visits += 1,
+                8 => bound.work_bytes += 1,
+                9 => {
+                    bound.visits += 1;
+                    bound.work_bytes += 1;
+                }
+                12 => bound.operations += 1,
+                _ => {}
+            }
+            let peer = pool.clone();
+            let recovery = (mode >= 10).then(|| {
+                peer.reserve(
+                    65536 - 4096 - pool.used() + usize::from(mode != 10),
+                    MemoryClass::Recovery,
+                )
+                .unwrap()
+            });
+            let baseline = pool.used();
+            let result = if direct {
+                ctx.charge_protected_work(&bound, 1, 2)
+            } else {
+                ctx.with_protected_work(bound, |r| r.charge_work(1, 2))
+            };
+            assert_eq!(result.is_ok(), matches!(mode, 0 | 10));
+            assert_eq!(ctx.is_poisoned(), result.is_err());
+            assert_eq!(pool.used(), baseline);
+            let left = ctx.work.as_ref().unwrap();
+            let outcome = (
+                format!("{result:?}"),
+                polls.get(),
+                left.visits_remaining,
+                left.bytes_remaining,
+            );
+            drop(recovery);
+            drop(ctx);
+            assert_eq!(pool.used(), 0);
+            outcome
+        };
+        assert_eq!(run(false), run(true), "mode {mode}");
+    }
+}
