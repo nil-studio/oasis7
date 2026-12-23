@@ -387,10 +387,10 @@ fn wrong_world_raw_duplicate_or_oversized_signed_reply_never_discards_the_packet
     for bad in 1..=4 {
         let (f, listener) = Fixture::new();
         let server = f.clone().serve(listener, true, bad);
-        assert!(f.sdk(true, true).is_err());
+        assert_orthogonal_client_err(&f.sdk(true, true), "f.sdk(true, true)");
         let before = f.pending();
         assert_eq!(before.len(), 1);
-        assert!(f.sdk(false, false).is_err());
+        assert_orthogonal_client_err(&f.sdk(false, false), "f.sdk(false, false)");
         server.join().unwrap();
         assert_eq!(f.pending(), before);
         assert_eq!(f.originals.lock().unwrap().len(), 1);
@@ -400,12 +400,12 @@ fn wrong_world_raw_duplicate_or_oversized_signed_reply_never_discards_the_packet
 fn missing_existing_state_is_not_recreated_and_never_reaches_the_transport() {
     let (f, listener) = Fixture::new();
     let server = f.clone().serve(listener, true, 99);
-    assert!(f.sdk(true, true).is_err());
+    assert_orthogonal_client_err(&f.sdk(true, true), "f.sdk(true, true)");
     server.join().unwrap();
     assert_eq!(f.pending().len(), 1);
     std::fs::rename(f.root.join("state"), f.root.join("saved")).unwrap();
     let failed = f.sdk(false, false);
-    assert!(failed.is_err());
+    assert_orthogonal_client_err(&failed, "failed");
     assert!(
         failed
             .unwrap_err()
@@ -418,7 +418,7 @@ fn missing_existing_state_is_not_recreated_and_never_reaches_the_transport() {
 fn a_valid_service_signature_over_another_intent_digest_is_not_an_ack() {
     let (f, listener) = Fixture::new();
     let server = f.clone().serve(listener, false, 5);
-    assert!(f.sdk(true, true).is_err());
+    assert_orthogonal_client_err(&f.sdk(true, true), "f.sdk(true, true)");
     server.join().unwrap();
     assert_eq!(f.pending().len(), 1);
     assert_eq!(f.originals.lock().unwrap().len(), 1);
@@ -428,7 +428,7 @@ fn a_valid_service_signature_over_another_intent_digest_is_not_an_ack() {
 fn rekeyed_session_reports_unproved_old_epoch_and_never_resigns_or_sends_it() {
     let (mut f, listener) = Fixture::new();
     let server = f.clone().serve(listener, true, 99);
-    assert!(f.sdk(true, true).is_err());
+    assert_orthogonal_client_err(&f.sdk(true, true), "f.sdk(true, true)");
     server.join().unwrap();
     let before = f.pending();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -457,5 +457,21 @@ fn numeric_loopback_origin_matrix_rejects_domains_and_public_addresses() {
     ] {
         Arc::get_mut(&mut f).unwrap().endpoint = endpoint.into();
         assert!(f.sdk(false, false).unwrap_err().contains(expected));
+    }
+}
+
+fn assert_orthogonal_client_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

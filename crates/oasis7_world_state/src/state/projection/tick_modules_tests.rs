@@ -122,8 +122,9 @@ fn complete_module_projection_matches_clone_apply_with_outer_keys_and_metadata()
 
 #[test]
 fn first_freeze_and_removal_of_last_freeze_replace_the_original_presence_bit() {
+    let initial_state = WorldState::default();
     for had_freeze in [false, true] {
-        let mut base = WorldState::default();
+        let mut base = initial_state.clone();
         if had_freeze {
             base.module_admission_freezes
                 .insert("old".into(), freeze("v1"));

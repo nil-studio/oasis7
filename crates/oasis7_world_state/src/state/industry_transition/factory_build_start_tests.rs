@@ -265,8 +265,9 @@ fn latest_site_and_electricity_yield_same_funded_writes_as_hot() {
 
 #[test]
 fn replay_legacy_world_normalizes_before_debits_without_touching_power() {
+    let initial_state = state();
     for world_stock in [None, Some(6)] {
-        let mut base = state();
+        let mut base = initial_state.clone();
         let world = MaterialLedgerId::World;
         base.materials.insert("ore".into(), 7);
         base.material_ledgers.insert(

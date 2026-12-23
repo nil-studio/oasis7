@@ -66,7 +66,10 @@ fn current_owner_observation_binds_the_complete_challenge_and_exact_publication(
     verify(&request).unwrap();
     let expected = anchor_ref(cut.anchor()).unwrap();
     signed.payload.validate_formal(&request, &expected).unwrap();
-    assert!(signed.payload.validate(&request).is_err());
+    assert_participant_owner_err(
+        &signed.payload.validate(&request),
+        "signed.payload.validate(&request)",
+    );
     assert_eq!(
         signed.payload.view.canonical_agent_owner.public_key,
         fixtures::public(72)
@@ -96,13 +99,11 @@ fn current_owner_observation_binds_the_complete_challenge_and_exact_publication(
         .payload
         .validate_formal(&industry, &expected)
         .unwrap();
-    assert!(
-        extended
-            .payload
-            .validate_formal(&request, &expected)
-            .is_err()
+    assert_participant_owner_err(
+        &extended.payload.validate_formal(&request, &expected),
+        "extended .payload .validate_formal(&request, &expected)",
     );
-    assert!(verify(&industry).is_err());
+    assert_participant_owner_err(&verify(&industry), "verify(&industry)");
     let agent = &signed.payload.view.canonical_agent_owner.agent_id;
     assert_eq!(
         extended.payload.view.ordinary_starter,
@@ -116,10 +117,13 @@ fn current_owner_observation_binds_the_complete_challenge_and_exact_publication(
     let mut other = request.clone();
     other.read.request.observation_nonce = Some(fixtures::h(109));
     other.read = sign_read_request(VIEW_JSON_PATH, other.read.request, &fixtures::h(72)).unwrap();
-    assert!(verify(&other).is_err());
+    assert_participant_owner_err(&verify(&other), "verify(&other)");
     let mut replaced = expected;
     replaced.active_authority_id = fixtures::h(110);
-    assert!(signed.payload.validate_formal(&request, &replaced).is_err());
+    assert_participant_owner_err(
+        &signed.payload.validate_formal(&request, &replaced),
+        "signed.payload.validate_formal(&request, &replaced)",
+    );
 
     *service.state.last_error.lock().unwrap() = Some("degraded".into());
     assert_eq!(post(&service, &request).status, 503);
@@ -291,7 +295,10 @@ fn check_formal_task() {
         .published
         .publish(cut.world().clone(), cut.anchor().clone())
         .unwrap();
-    assert!(service.published.guard_owner_enqueue(&pin).is_err());
+    assert_participant_owner_err(
+        &service.published.guard_owner_enqueue(&pin),
+        "service.published.guard_owner_enqueue(&pin)",
+    );
     assert_eq!(queued(), 0);
 
     let reply = enqueue(&grant, &original);
@@ -322,3 +329,19 @@ fn check_formal_task() {
 
 #[path = "formal_live_owner_goal_tests.rs"]
 mod goal_tests;
+
+fn assert_participant_owner_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

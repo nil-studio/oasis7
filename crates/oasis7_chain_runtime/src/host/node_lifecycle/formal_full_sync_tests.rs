@@ -980,16 +980,16 @@ fn operation_budget_is_bound_to_v4_chain_and_local_identity() {
             .unwrap_err()
             .contains("independent issuer grant")
     );
-    assert!(
-        run([
+    assert_formal_full_sync_err(
+        &run([
             "_run",
             "--config",
             path,
             "--incarnation",
-            "not-an-admitted-incarnation"
+            "not-an-admitted-incarnation",
         ]
-        .into_iter())
-        .is_err()
+        .into_iter()),
+        "run([ \"_run\", \"--config\", path, \"--incarnation\", \"not-an-admitted-inc...",
     );
     assert!(!data.join("state/full-sync").exists());
 
@@ -997,23 +997,29 @@ fn operation_budget_is_bound_to_v4_chain_and_local_identity() {
     changed_node["identity"]["chain"]["formal_full_sync"]["transfer_policy"]["max_attempts"] =
         serde_json::json!(3);
     local_io::write(&node_path, &changed_node).unwrap();
-    assert!(model::NodeConfig::load(&node_path).is_err());
+    assert_formal_full_sync_err(
+        &model::NodeConfig::load(&node_path),
+        "model::NodeConfig::load(&node_path)",
+    );
     changed_node = serde_json::to_value(&node).unwrap();
     changed_node["api_version"] = serde_json::json!("oasis7.local-node/v3");
     local_io::write(&node_path, &changed_node).unwrap();
-    assert!(model::NodeConfig::load(&node_path).is_err());
+    assert_formal_full_sync_err(
+        &model::NodeConfig::load(&node_path),
+        "model::NodeConfig::load(&node_path)",
+    );
 
     config["api_version"] = serde_json::json!("oasis7.chain-config/v3");
-    assert!(load(&config).is_err());
+    assert_formal_full_sync_err(&load(&config), "load(&config)");
     config["api_version"] = serde_json::json!("oasis7.chain-config/v4");
     config["formal_full_sync"]["transfer_policy"]["max_inflight_requests"] = serde_json::json!(2);
-    assert!(load(&config).is_err());
+    assert_formal_full_sync_err(&load(&config), "load(&config)");
     config["formal_full_sync"]["transfer_policy"]["max_inflight_requests"] = serde_json::json!(1);
     config["formal_full_sync"]["transfer_policy"]
         .as_object_mut()
         .unwrap()
         .remove("reopen_timeout_ms");
-    assert!(load(&config).is_err());
+    assert_formal_full_sync_err(&load(&config), "load(&config)");
 }
 
 #[test]
@@ -1041,3 +1047,19 @@ fn passive_live_service_fixture_suppresses_autonomous_degrading_ticks_and_stops_
 #[cfg(unix)]
 #[path = "formal_full_sync_shared_exchange_tests.rs"]
 mod shared_exchange_tests;
+
+fn assert_formal_full_sync_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

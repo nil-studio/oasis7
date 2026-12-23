@@ -15,7 +15,10 @@ fn provider_read_mode_requires_exactly_matching_gate_dependencies() {
 
     assert!(validate_full_sync_read_mode_gate_pair(Mode::LegacyV1, false).is_ok());
     assert!(validate_full_sync_read_mode_gate_pair(Mode::V3Required, true).is_ok());
-    assert!(validate_full_sync_read_mode_gate_pair(Mode::LegacyV1, true).is_err());
+    assert_read_gate_err(
+        &validate_full_sync_read_mode_gate_pair(Mode::LegacyV1, true),
+        "validate_full_sync_read_mode_gate_pair(Mode::LegacyV1, true)",
+    );
     let error = validate_full_sync_read_mode_gate_pair(Mode::V3Required, false).unwrap_err();
     assert!(error.contains("no production witness/history and protected-clock adapter"));
 }
@@ -575,23 +578,23 @@ fn service_gate_binding_requires_the_original_trust_world_and_service_signer() {
     gate.validate_service_binding(&fixture.trust, &world, &provider)
         .unwrap();
 
-    assert!(
-        gate.validate_service_binding(&fixture.trust, &world, &public(88))
-            .is_err()
+    assert_read_gate_err(
+        &gate.validate_service_binding(&fixture.trust, &world, &public(88)),
+        "gate.validate_service_binding(&fixture.trust, &world, &public(88))",
     );
     let mut wrong_trust = fixture.trust.clone();
     wrong_trust.issuer_public_key = public(87);
-    assert!(
-        gate.validate_service_binding(&wrong_trust, &world, &provider)
-            .is_err()
+    assert_read_gate_err(
+        &gate.validate_service_binding(&wrong_trust, &world, &provider),
+        "gate.validate_service_binding(&wrong_trust, &world, &provider)",
     );
     let wrong_world = oasis7_client_api::world_service::WorldIdentity {
         world_id: "different-world".into(),
         genesis_digest: world.genesis_digest.clone(),
     };
-    assert!(
-        gate.validate_service_binding(&fixture.trust, &wrong_world, &provider)
-            .is_err()
+    assert_read_gate_err(
+        &gate.validate_service_binding(&fixture.trust, &wrong_world, &provider),
+        "gate.validate_service_binding(&fixture.trust, &wrong_world, &provider)",
     );
 }
 
@@ -1047,17 +1050,45 @@ fn ordinary_v3_configuration_binds_existing_trust_and_node_key_without_rpc() {
         )
         .is_ok()
     );
-    assert!(config.build(&fixture.trust, &key(READER_KEY)).is_err());
+    assert_read_gate_err(
+        &config.build(&fixture.trust, &key(READER_KEY)),
+        "config.build(&fixture.trust, &key(READER_KEY))",
+    );
     let mut invalid = config.clone();
     invalid.evidence_endpoint = "http://example.com/evidence".into();
-    assert!(invalid.build(&fixture.trust, &key(PROVIDER_KEY)).is_err());
+    assert_read_gate_err(
+        &invalid.build(&fixture.trust, &key(PROVIDER_KEY)),
+        "invalid.build(&fixture.trust, &key(PROVIDER_KEY))",
+    );
     let mut other_trust = fixture.trust.clone();
     other_trust.issuer_public_key = public(READER_KEY);
-    assert!(config.build(&other_trust, &key(PROVIDER_KEY)).is_err());
+    assert_read_gate_err(
+        &config.build(&other_trust, &key(PROVIDER_KEY)),
+        "config.build(&other_trust, &key(PROVIDER_KEY))",
+    );
     let mut unknown = serde_json::to_value(&config).unwrap();
     unknown["verified"] = true.into();
-    assert!(serde_json::from_value::<FormalLiveReadAuthorizationV3>(unknown).is_err());
+    assert_read_gate_err(
+        &serde_json::from_value::<FormalLiveReadAuthorizationV3>(unknown),
+        "serde_json::from_value::<FormalLiveReadAuthorizationV3>(unknown)",
+    );
 }
 
 #[path = "formal_live_v3_startup_fixture.rs"]
 pub(crate) mod startup_fixture;
+
+fn assert_read_gate_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

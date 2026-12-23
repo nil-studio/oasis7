@@ -273,17 +273,17 @@ fn node_proofs(
     let mut wrong = body.clone();
     wrong.rotation_id = "wrong-actual-parent".into();
     wrong.authorization.parent_record_id = "a".repeat(64);
-    assert!(
-        node.request_bft_v3_finality_key_rotation_proofs(wrong, Duration::from_secs(120))
-            .is_err()
+    assert_membership_rotation_err(
+        &node.request_bft_v3_finality_key_rotation_proofs(wrong, Duration::from_secs(120)),
+        "node.request_bft_v3_finality_key_rotation_proofs(wrong, Duration::fro...",
     );
     assert!(node.bft_v3_status().unwrap().running);
     let mut duplicate = body.clone();
     duplicate.rotation_id = "duplicate-active-finality-key".into();
     duplicate.new_public_key_hex = hex::encode(fixtures::key(121).verifying_key().to_bytes());
-    assert!(
-        node.request_bft_v3_finality_key_rotation_proofs(duplicate, Duration::from_secs(120))
-            .is_err()
+    assert_membership_rotation_err(
+        &node.request_bft_v3_finality_key_rotation_proofs(duplicate, Duration::from_secs(120)),
+        "node.request_bft_v3_finality_key_rotation_proofs(duplicate, Duration:...",
     );
     assert!(node.bft_v3_status().unwrap().running);
     let valid = node
@@ -295,9 +295,9 @@ fn node_proofs(
     let mut conflict = body.clone();
     conflict.candidate_id = "same-rotation-id-conflicting-admission".into();
     conflict.validate().unwrap();
-    assert!(
-        node.request_bft_v3_finality_key_rotation_proofs(conflict, Duration::from_secs(120))
-            .is_err()
+    assert_membership_rotation_err(
+        &node.request_bft_v3_finality_key_rotation_proofs(conflict, Duration::from_secs(120)),
+        "node.request_bft_v3_finality_key_rotation_proofs(conflict, Duration::...",
     );
     assert!(node.bft_v3_status().unwrap().running);
     assert_eq!(
@@ -847,7 +847,10 @@ fn actual_rotation() {
             .local_signing_public_key(),
         body.new_public_key_hex
     );
-    assert!(lease.start_height_timer(cp.state.revision).is_err());
+    assert_membership_rotation_err(
+        &lease.start_height_timer(cp.state.revision),
+        "lease.start_height_timer(cp.state.revision)",
+    );
     install(&binding, &mut *lease, &mut cp, &schedule, &result, 7);
     let tip9 = commit_with_provisioned_key(
         &actual,
@@ -916,15 +919,14 @@ fn actual_rotation() {
     fresh.decision_height = 10;
     fresh.activation_height = 12;
     fresh.target_epoch = 4;
-    assert!(
-        lease
-            .sign_finality_rotation_proof(
-                current.revision,
-                &current.state_digest,
-                &fresh,
-                FinalityKeyRotationRoleV1::OldKeyAuthorization
-            )
-            .is_err()
+    assert_membership_rotation_err(
+        &lease.sign_finality_rotation_proof(
+            current.revision,
+            &current.state_digest,
+            &fresh,
+            FinalityKeyRotationRoleV1::OldKeyAuthorization,
+        ),
+        "lease .sign_finality_rotation_proof( current.revision, &current.state...",
     );
     assert_eq!(lease.checkpoint().unwrap().state, current);
     drop(lease);
@@ -973,15 +975,14 @@ fn actual_rotation() {
     assert_eq!(retried, original_old_vote);
     assert_eq!(unchanged.state, current);
     assert_eq!(calls.load(Ordering::SeqCst), 0);
-    assert!(
-        lease
-            .sign_finality_rotation_proof(
-                current.revision,
-                &current.state_digest,
-                &fresh,
-                FinalityKeyRotationRoleV1::OldKeyAuthorization
-            )
-            .is_err()
+    assert_membership_rotation_err(
+        &lease.sign_finality_rotation_proof(
+            current.revision,
+            &current.state_digest,
+            &fresh,
+            FinalityKeyRotationRoleV1::OldKeyAuthorization,
+        ),
+        "lease .sign_finality_rotation_proof( current.revision, &current.state...",
     );
     assert_eq!(
         calls.load(Ordering::SeqCst),
@@ -990,4 +991,20 @@ fn actual_rotation() {
     );
     drop(lease);
     server.join().unwrap().unwrap();
+}
+
+fn assert_membership_rotation_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
