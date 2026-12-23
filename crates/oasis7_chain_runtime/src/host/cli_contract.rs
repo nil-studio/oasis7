@@ -827,8 +827,6 @@ pub(crate) enum CommandKind {
     ValidatorMembership,
     NodeLifecycle,
     Operation,
-    LegacyMigration,
-    LegacyRuntime,
     DurableSetControl,
     BftRead,
     BftPrefix,
@@ -872,16 +870,6 @@ pub(crate) const OFFLINE_COMMANDS: &[CommandSpec] = &[
         name: "bft-read",
         kind: CommandKind::BftRead,
         usage: "install --config <read.json> --certificate <qc.cbor> | serve --config <read.json> (install the externally pinned H+1 QC or serve an existing verified fixed cut)",
-    },
-    CommandSpec {
-        name: "legacy-migrate",
-        kind: CommandKind::LegacyMigration,
-        usage: "plan|apply|resume|status (preserving stopped compatibility Observer migration)",
-    },
-    CommandSpec {
-        name: "legacy-run",
-        kind: CommandKind::LegacyRuntime,
-        usage: "--config <legacy-launch.json> (run the migrated compatibility Observer)",
     },
     CommandSpec {
         name: "op",

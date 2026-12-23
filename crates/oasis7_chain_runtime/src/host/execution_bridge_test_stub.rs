@@ -5,9 +5,6 @@ pub(crate) use super::execution_bridge_real_tests::real_execution_bridge::world_
 pub(crate) use super::execution_bridge_real_tests::real_execution_bridge::{
     formal_durable_set_arm, formal_node_hook, formal_writer,
 };
-pub(crate) use super::execution_bridge_real_tests::real_execution_bridge::{
-    legacy_migration_execution_hash, simulator_world_dir_from_execution_world_dir,
-};
 use std::path::Path;
 
 use oasis7_node::{NodeExecutionCommitContext, NodeExecutionCommitResult, NodeExecutionHook};

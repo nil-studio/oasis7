@@ -10,16 +10,16 @@ Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a, O7-REQ-f3f198ce-2afd-44
 定义最小化 Viewer Demo 数据生成方案：通过确定性 CLI 生成 `snapshot.json` + `journal.json`，让新用户低摩擦完成“生成数据 -> 启动 server -> 打开 UI”的闭环。
 
 ## 2. 设计结构
-- CLI 入口层：`oasis7_viewer_demo` 提供场景选择和输出目录参数。
+- 库入口层：`oasis7_chain_runtime::viewer_demo::generate_viewer_demo` 提供场景选择和输出目录参数（历史独立 CLI `oasis7_viewer_demo` / `oasis7_viewer_server` 已于 #10570 退役）。
 - 演示脚本层：按确定性策略选择 agent/location 并生成至少一个事件。
-- 持久化输出层：产出 `snapshot.json` 与 `journal.json` 供 `oasis7_viewer_server` 消费。
-- 文档引导层：README/quick start 给出最小端到端运行路径。
+- 持久化输出层：产出 `snapshot.json` 与 `journal.json` 供 `oasis7_chain_runtime::viewer_server::ViewerServer` 消费。
+- 文档引导层：测试套件与集成用例给出离线回放验证路径。
 
 ## 3. 关键接口 / 入口
-- `oasis7_viewer_demo [scenario] [--out <dir>]`
+- `oasis7_chain_runtime::viewer_demo::generate_viewer_demo(out_dir, scenario)`
 - `snapshot.json`
 - `journal.json`
-- `oasis7_viewer_server` / `oasis7_viewer`
+- `oasis7_chain_runtime::viewer_server::ViewerServer` / `oasis7_viewer`
 
 ## 4. 约束与边界
 - 这是离线 replay demo，不包含 live simulation server。
@@ -37,11 +37,11 @@ Trace refs: O7-REQ-ecbc5765-ec25-4bfe-9aaa-4bbdd0a3064a, O7-REQ-f3f198ce-2afd-44
 
 Owner：viewer_engineer；消费者为 demo CLI、离线 Viewer server 与运行手册。本文解决开发者获取可重复回放输入的问题，不承接正式玩家 live、原生客户端或发布验收。原第 5 节是历史演进顺序，不表示当前实现完成状态。
 
-原生 CLI `oasis7_viewer_demo` 调用 `crates/oasis7_chain_runtime/src/viewer_demo.rs` 中的 `generate_viewer_demo` 初始化场景、计划动作、执行队列，再调用原生归档的 `save_to_dir` 返回动作数与事件数。缺少参数值、场景未知或生成失败时返回非零退出码。离线回放入口使用同一 crate 的 `viewer_server::ViewerServer`，读取快照和日志。生成与回放均可关闭默认特性。
+库模块 `crates/oasis7_chain_runtime/src/viewer_demo.rs` 中的 `generate_viewer_demo` 初始化场景、计划动作、执行队列，再调用原生归档的 `save_to_dir` 返回动作数与事件数（原未发布独立 CLI `oasis7_viewer_demo` 与 `oasis7_viewer_server` 已于 #10570 退役）。离线回放入口使用同一 crate 的 `viewer_server::ViewerServer` 读取快照和日志，并由 `viewer_offline_integration` 与 `local_server_process` 套件覆盖。生成与回放均可关闭默认特性。
 
 ```sh
-env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --no-default-features --bin oasis7_viewer_demo -- --out .data/world_viewer_data
-env -u RUSTC_WRAPPER cargo run -p oasis7_chain_runtime --no-default-features --bin oasis7_viewer_server -- .data/world_viewer_data
+env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --no-default-features --lib viewer_demo::tests
+env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --test viewer_offline_integration
 ```
 
 ### 2.1 需求承接与分配表

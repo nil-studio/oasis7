@@ -10,9 +10,6 @@ mod bootstrap;
 pub(crate) mod formal_full_sync;
 #[path = "node_lifecycle/formal_observer.rs"]
 pub(crate) mod formal_observer;
-#[cfg(unix)]
-#[path = "node_lifecycle/legacy_migration.rs"]
-pub(crate) mod legacy_migration;
 pub(crate) use oasis7_chain_node_ops::node_lifecycle::local_io;
 #[cfg(unix)]
 pub(crate) use oasis7_chain_node_ops::node_lifecycle::migration;
