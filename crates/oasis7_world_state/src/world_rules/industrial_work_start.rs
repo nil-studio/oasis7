@@ -12,7 +12,7 @@ use oasis7_agent_api::world_action::*;
 pub fn validate_industrial_output_capacity(
     state: &WorldState,
     root: &RootOperationV1,
-    plan: &oasis7_wasm_abi::RecipeExecutionPlan,
+    plan: &oasis7_agent_api::RecipeExecutionPlan,
     exclude_job: Option<u64>,
 ) -> Result<(), WorldError> {
     let mut output = std::collections::BTreeMap::<String, u64>::new();

@@ -132,13 +132,13 @@ authority_revision:u64,
 active:bool,
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: FactoryModuleSpec
-owned_struct!(oasis7_wasm_abi::FactoryModuleSpec,{
+// Source: crates/oasis7_agent_api/src/economy.rs :: FactoryModuleSpec
+owned_struct!(oasis7_agent_api::FactoryModuleSpec,{
 factory_id:String,
 display_name:String,
 tier:u8,
 tags:Vec<String>,
-build_cost:Vec<oasis7_wasm_abi::MaterialStack>,
+build_cost:Vec<oasis7_agent_api::MaterialStack>,
 build_time_ticks:u32,
 base_power_draw:i64,
 recipe_slots:u16,
@@ -146,8 +146,8 @@ throughput_bps:u32,
 maintenance_per_tick:i64,
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: FactoryProfileV1
-owned_struct!(oasis7_wasm_abi::FactoryProfileV1,{
+// Source: crates/oasis7_agent_api/src/economy.rs :: FactoryProfileV1
+owned_struct!(oasis7_agent_api::FactoryProfileV1,{
 factory_id:String,
 tier:u8,
 recipe_slots:u16,
@@ -576,7 +576,7 @@ owner_binding_digest:String,
 state_digest:String,
 profile_digest:String,
 plan_digest:String,
-baseline_impacts:oasis7_wasm_abi::SubstitutionImpactV1,
+baseline_impacts:oasis7_agent_api::SubstitutionImpactV1,
 allowed_dispositions:Vec<oasis7_agent_api::world_action::IndustrialDispositionV1>,
 terminal_capacities:std::collections::BTreeMap<String, u64>,
 quoted_at:u64,
@@ -592,7 +592,7 @@ Terminate,
 
 // Source: crates/oasis7_agent_api/src/world_action/industrial_work_command.rs :: IndustrialInputBaselineV1
 owned_struct!(oasis7_agent_api::world_action::IndustrialInputBaselineV1,{
-material_profile:oasis7_wasm_abi::SubstitutionProfileRefV1,
+material_profile:oasis7_agent_api::SubstitutionProfileRefV1,
 unit:String,
 spec:String,
 quality:String,
@@ -601,7 +601,7 @@ custody:String,
 
 // Source: crates/oasis7_agent_api/src/world_action/industrial_work.rs :: IndustrialInputSlotV1
 owned_struct!(oasis7_agent_api::world_action::IndustrialInputSlotV1,{
-material_profile:oasis7_wasm_abi::SubstitutionProfileRefV1,
+material_profile:oasis7_agent_api::SubstitutionProfileRefV1,
 material:String,
 unit:String,
 spec:String,
@@ -780,8 +780,8 @@ manifest:crate::manifest::Manifest,
 manifest_hash:String,
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: MaterialDefaultPriority
-owned_enum!(oasis7_wasm_abi::MaterialDefaultPriority,{
+// Source: crates/oasis7_agent_api/src/economy.rs :: MaterialDefaultPriority
+owned_enum!(oasis7_agent_api::MaterialDefaultPriority,{
 Urgent,
 Standard,
 });
@@ -806,19 +806,19 @@ governance_tax_bps:u16,
 effective_cost_index_ppm:i64,
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: MaterialProfileV1
-owned_struct!(oasis7_wasm_abi::MaterialProfileV1,{
+// Source: crates/oasis7_agent_api/src/economy.rs :: MaterialProfileV1
+owned_struct!(oasis7_agent_api::MaterialProfileV1,{
 kind:String,
 tier:u8,
 category:String,
 stack_limit:i64,
-transport_loss_class:oasis7_wasm_abi::MaterialTransportLossClass,
+transport_loss_class:oasis7_agent_api::MaterialTransportLossClass,
 decay_bps_per_tick:i64,
-default_priority:oasis7_wasm_abi::MaterialDefaultPriority,
+default_priority:oasis7_agent_api::MaterialDefaultPriority,
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: MaterialStack
-owned_struct!(oasis7_wasm_abi::MaterialStack,{
+// Source: crates/oasis7_agent_api/src/economy.rs :: MaterialStack
+owned_struct!(oasis7_agent_api::MaterialStack,{
 kind:String,
 amount:i64,
 });
@@ -829,8 +829,8 @@ Urgent,
 Standard,
 });
 
-// Source: crates/oasis7_wasm_abi/src/economy.rs :: MaterialTransportLossClass
-owned_enum!(oasis7_wasm_abi::MaterialTransportLossClass,{
+// Source: crates/oasis7_agent_api/src/economy.rs :: MaterialTransportLossClass
+owned_enum!(oasis7_agent_api::MaterialTransportLossClass,{
 Low,
 Medium,
 High,

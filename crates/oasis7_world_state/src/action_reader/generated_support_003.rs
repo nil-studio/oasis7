@@ -542,8 +542,8 @@ decode_struct!(crate::state::ProductValidationAttemptV1, roundtrip_product_valid
     module_id: ("module_id", String, default),
     stack: (
         "stack",
-        oasis7_wasm_abi::MaterialStack,
-        scalar(oasis7_wasm_abi::MaterialStack::new(String :: new () , 0))
+        oasis7_agent_api::MaterialStack,
+        scalar(oasis7_agent_api::MaterialStack::new(String :: new () , 0))
     ),
 });
 
@@ -564,13 +564,13 @@ decode_struct!(crate::state::ProductValidationReceiptV1, roundtrip_product_valid
     module_id: ("module_id", String, default),
     stack: (
         "stack",
-        oasis7_wasm_abi::MaterialStack,
-        scalar(oasis7_wasm_abi::MaterialStack::new(String :: new () , 0))
+        oasis7_agent_api::MaterialStack,
+        scalar(oasis7_agent_api::MaterialStack::new(String :: new () , 0))
     ),
     decision: (
         "decision",
-        oasis7_wasm_abi::ProductValidationDecision,
-        scalar(oasis7_wasm_abi::ProductValidationDecision::rejected(String :: new () , 0 , false , Vec :: new () , Vec :: new ()))
+        oasis7_agent_api::ProductValidationDecision,
+        scalar(oasis7_agent_api::ProductValidationDecision::rejected(String :: new () , 0 , false , Vec :: new () , Vec :: new ()))
     ),
     failure_detail: ("failure_detail", Option<String>, default),
 });

@@ -502,7 +502,7 @@ PPE `rollback_stop_new_admission` 继续是精确 artifact 的新准入硬门，
 [r1]: ../../../crates/oasis7_runtime/src/world/economy.rs
 [r2]: ../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs
 [r3]: ../../../crates/oasis7_runtime/src/world/base_layer.rs
-[r4]: ../../../crates/oasis7_wasm_abi/src/economy.rs
+[r4]: ../../../crates/oasis7_agent_api/src/economy.rs
 [r5]: ../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs
 [r6]: ../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs
 [r7]: ../../../crates/oasis7_world_state/src/state/industry_transition/factory_lifecycle.rs

@@ -10,6 +10,13 @@ mod support_003;
 #[path = "generated_wasm.rs"]
 mod wasm;
 
+delegate_shared_seed!(oasis7_agent_api::FactoryModuleSpec, fixture);
+delegate_shared_seed!(oasis7_agent_api::FactoryProfileV1, fixture);
+delegate_shared_seed!(oasis7_agent_api::MaterialProfileV1, fixture);
+delegate_shared_seed!(oasis7_agent_api::MaterialStack, fixture);
+delegate_shared_seed!(oasis7_agent_api::ProductProfileV1, fixture);
+delegate_shared_seed!(oasis7_agent_api::ProductValidationDecision, fixture);
+delegate_shared_seed!(oasis7_agent_api::RecipeProfileV1, fixture);
 delegate_shared_seed!(oasis7_agent_api::game::GameTaskFenceV1, fixture);
 delegate_shared_seed!(oasis7_agent_api::game::GameTaskRevokeAndCloseV2, fixture);
 delegate_shared_seed!(oasis7_agent_api::world_action::Action, fixture);
@@ -52,12 +59,5 @@ delegate_shared_seed!(
     oasis7_proto::gameplay_submission_origin::GameplaySubmissionOrigin,
     fixture
 );
-delegate_shared_seed!(oasis7_wasm_abi::FactoryModuleSpec, fixture);
-delegate_shared_seed!(oasis7_wasm_abi::FactoryProfileV1, fixture);
-delegate_shared_seed!(oasis7_wasm_abi::MaterialProfileV1, fixture);
-delegate_shared_seed!(oasis7_wasm_abi::MaterialStack, fixture);
 delegate_shared_seed!(oasis7_wasm_abi::ModuleManifest, fixture);
 delegate_shared_seed!(oasis7_wasm_abi::ModuleSubscriptionStage, fixture);
-delegate_shared_seed!(oasis7_wasm_abi::ProductProfileV1, fixture);
-delegate_shared_seed!(oasis7_wasm_abi::ProductValidationDecision, fixture);
-delegate_shared_seed!(oasis7_wasm_abi::RecipeProfileV1, fixture);

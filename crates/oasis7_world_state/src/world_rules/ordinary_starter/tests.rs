@@ -2,7 +2,7 @@
 use super::*;
 use crate::agent_state::AgentState;
 use crate::state::{WorldStateProjection, industry_transition::PreparedIndustryEvent};
-use oasis7_wasm_abi::{FactoryProfileV1, MaterialStack, ProductProfileV1};
+use oasis7_agent_api::{FactoryProfileV1, MaterialStack, ProductProfileV1};
 
 const WORLD: &str = "world-genesis-binding";
 const SUPPLIER: &str = "public-supplier";

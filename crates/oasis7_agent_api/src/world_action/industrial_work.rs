@@ -50,7 +50,7 @@ pub struct IndustrialParentV1 {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndustrialInputSlotV1 {
-    pub material_profile: oasis7_wasm_abi::SubstitutionProfileRefV1,
+    pub material_profile: crate::SubstitutionProfileRefV1,
     pub material: String,
     pub unit: String,
     pub spec: String,
@@ -116,7 +116,7 @@ pub struct IndustrialLotAuthorityV1 {
     pub owner_binding_digest: String,
     pub expires_at: u64,
     pub escrow_capacity: u64,
-    pub material_profile: oasis7_wasm_abi::SubstitutionProfileRefV1,
+    pub material_profile: crate::SubstitutionProfileRefV1,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct IndustrialWorkStateV1 {

@@ -1,4 +1,8 @@
 use super::*;
+use crate::{
+    FactoryModuleSpec, FactoryProfileV1, MaterialProfileV1, MaterialStack, ProductProfileV1,
+    ProductValidationDecision, RecipeExecutionPlan, RecipeProfileV1,
+};
 use oasis7_wasm_abi::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

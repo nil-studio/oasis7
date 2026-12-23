@@ -1,7 +1,8 @@
 use super::decimal::strict_optional_map;
 use super::*;
-use oasis7_agent_api::world_quote as native;
-use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack, RecipeExecutionPlan};
+use oasis7_agent_api::{
+    FactoryModuleSpec, MaterialStack, RecipeExecutionPlan, world_quote as native,
+};
 use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

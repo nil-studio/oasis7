@@ -1,6 +1,6 @@
 //! Explicit, certified recipe substitution; a decision carries no economic effect.
 use super::*;
-use oasis7_wasm_abi::{SubstitutionImpactV1, SubstitutionProfileRefV1, SubstitutionQuantityPlanV1};
+use crate::{SubstitutionImpactV1, SubstitutionProfileRefV1, SubstitutionQuantityPlanV1};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -95,7 +95,7 @@ pub enum SubstitutionCandidateKindV1 {
 pub struct SubstitutionCandidateV1 {
     pub candidate_digest: String,
     pub authority: SubstitutionExecutionAuthorityV1,
-    pub rule: Option<oasis7_wasm_abi::SubstitutionRuleV1>,
+    pub rule: Option<crate::SubstitutionRuleV1>,
     pub kind: SubstitutionCandidateKindV1,
     pub plan: Option<SubstitutionQuantityPlanV1>,
     pub native_source_quantity: Option<u64>,
@@ -103,7 +103,7 @@ pub struct SubstitutionCandidateV1 {
     pub candidate_root: Option<RootOperationV1>,
     pub cutover_plan: Option<DispositionPlanV1>,
     pub cutover_plan_digest: Option<String>,
-    pub recipe_plan: Option<oasis7_wasm_abi::RecipeExecutionPlan>,
+    pub recipe_plan: Option<crate::RecipeExecutionPlan>,
     pub causal_equivalent: bool,
     pub conversion_required: bool,
     pub source_remaining: u64,

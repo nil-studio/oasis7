@@ -514,13 +514,13 @@ decode_enum!(oasis7_agent_api::world_action::Action, roundtrip_action, adjacent,
     "BuildFactory" => BuildFactory {
         builder_agent_id: ("builder_agent_id", String, required),
         site_id: ("site_id", String, required),
-        spec: ("spec", oasis7_wasm_abi::FactoryModuleSpec, required),
+        spec: ("spec", oasis7_agent_api::FactoryModuleSpec, required),
     },
     "BuildFactoryWithModule" => BuildFactoryWithModule {
         builder_agent_id: ("builder_agent_id", String, required),
         site_id: ("site_id", String, required),
         module_id: ("module_id", String, required),
-        spec: ("spec", oasis7_wasm_abi::FactoryModuleSpec, required),
+        spec: ("spec", oasis7_agent_api::FactoryModuleSpec, required),
     },
     "MaintainFactory" => MaintainFactory {
         operator_agent_id: ("operator_agent_id", String, required),
@@ -542,7 +542,7 @@ decode_enum!(oasis7_agent_api::world_action::Action, roundtrip_action, adjacent,
         requester_agent_id: ("requester_agent_id", String, required),
         factory_id: ("factory_id", String, required),
         recipe_id: ("recipe_id", String, required),
-        plan: ("plan", oasis7_wasm_abi::RecipeExecutionPlan, required),
+        plan: ("plan", oasis7_agent_api::RecipeExecutionPlan, required),
         logistics_route_ids: ("logistics_route_ids", Vec<String>, default),
         logistics_path_ids: ("logistics_path_ids", Vec<String>, default),
     },
@@ -562,34 +562,34 @@ decode_enum!(oasis7_agent_api::world_action::Action, roundtrip_action, adjacent,
     "ValidateProduct" => ValidateProduct {
         requester_agent_id: ("requester_agent_id", String, required),
         module_id: ("module_id", String, required),
-        stack: ("stack", oasis7_wasm_abi::MaterialStack, required),
-        decision: ("decision", oasis7_wasm_abi::ProductValidationDecision, required),
+        stack: ("stack", oasis7_agent_api::MaterialStack, required),
+        decision: ("decision", oasis7_agent_api::ProductValidationDecision, required),
     },
     "ValidateProductWithModule" => ValidateProductWithModule {
         requester_agent_id: ("requester_agent_id", String, required),
         module_id: ("module_id", String, required),
-        stack: ("stack", oasis7_wasm_abi::MaterialStack, required),
+        stack: ("stack", oasis7_agent_api::MaterialStack, required),
         deterministic_seed: ("deterministic_seed", u64, required),
     },
     "GovernMaterialProfile" => GovernMaterialProfile {
         operator_agent_id: ("operator_agent_id", String, required),
         proposal_id: ("proposal_id", u64, required),
-        profile: ("profile", oasis7_wasm_abi::MaterialProfileV1, required),
+        profile: ("profile", oasis7_agent_api::MaterialProfileV1, required),
     },
     "GovernProductProfile" => GovernProductProfile {
         operator_agent_id: ("operator_agent_id", String, required),
         proposal_id: ("proposal_id", u64, required),
-        profile: ("profile", oasis7_wasm_abi::ProductProfileV1, required),
+        profile: ("profile", oasis7_agent_api::ProductProfileV1, required),
     },
     "GovernRecipeProfile" => GovernRecipeProfile {
         operator_agent_id: ("operator_agent_id", String, required),
         proposal_id: ("proposal_id", u64, required),
-        profile: ("profile", oasis7_wasm_abi::RecipeProfileV1, required),
+        profile: ("profile", oasis7_agent_api::RecipeProfileV1, required),
     },
     "GovernFactoryProfile" => GovernFactoryProfile {
         operator_agent_id: ("operator_agent_id", String, required),
         proposal_id: ("proposal_id", u64, required),
-        profile: ("profile", oasis7_wasm_abi::FactoryProfileV1, required),
+        profile: ("profile", oasis7_agent_api::FactoryProfileV1, required),
     },
     "RotateGovernanceValidatorFinalityKeyV1" => RotateGovernanceValidatorFinalityKeyV1 {
         controller_account_id: ("controller_account_id", String, required),
@@ -640,9 +640,9 @@ decode_enum!(oasis7_agent_api::world_action::MaterialTransitPriority, roundtrip_
 
 // Source: crates/oasis7_agent_api/src/world_action/action.rs :: ModuleProfileChanges
 decode_struct!(oasis7_agent_api::world_action::ModuleProfileChanges, roundtrip_module_profile_changes {
-    product_profiles: ("product_profiles", Vec<oasis7_wasm_abi::ProductProfileV1>, default),
-    recipe_profiles: ("recipe_profiles", Vec<oasis7_wasm_abi::RecipeProfileV1>, default),
-    factory_profiles: ("factory_profiles", Vec<oasis7_wasm_abi::FactoryProfileV1>, default),
+    product_profiles: ("product_profiles", Vec<oasis7_agent_api::ProductProfileV1>, default),
+    recipe_profiles: ("recipe_profiles", Vec<oasis7_agent_api::RecipeProfileV1>, default),
+    factory_profiles: ("factory_profiles", Vec<oasis7_agent_api::FactoryProfileV1>, default),
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/action.rs :: ModuleSourcePackage

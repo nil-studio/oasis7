@@ -222,7 +222,9 @@ impl Model {
             walk(&root.join(p), &mut paths)?;
         }
         for p in [
+            "crates/oasis7_agent_api/src/economy.rs",
             "crates/oasis7_agent_api/src/provider.rs",
+            "crates/oasis7_agent_api/src/recipe_substitution.rs",
             "crates/oasis7_agent_api/src/world_quote/authority.rs",
             "crates/oasis7_agent_api/src/game.rs",
             "crates/oasis7_world_state_records/src/events/domain_event/serialization.rs",
@@ -398,8 +400,13 @@ impl Model {
                     format!("oasis7_agent_api::legacy_scheduler::{n}")
                 } else if p == "crates/oasis7_agent_api/src/world_cognition.rs" {
                     format!("oasis7_agent_api::world_cognition::{n}")
-                } else if p == "crates/oasis7_agent_api/src/provider.rs"
-                    || p == "crates/oasis7_agent_api/src/cognition.rs"
+                } else if [
+                    "crates/oasis7_agent_api/src/cognition.rs",
+                    "crates/oasis7_agent_api/src/economy.rs",
+                    "crates/oasis7_agent_api/src/provider.rs",
+                    "crates/oasis7_agent_api/src/recipe_substitution.rs",
+                ]
+                .contains(&p)
                 {
                     format!("oasis7_agent_api::{n}")
                 } else if p.starts_with("crates/oasis7_agent_api/src/game/")

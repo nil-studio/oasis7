@@ -53,7 +53,7 @@ impl<'a> AgentManufacturingQuoteDigestView<'a> {
 }
 
 // Source: crates/oasis7_agent_api/src/world_quote/factory_catalog.rs :: builtin_factory_spec
-// BUILTIN_FACTORY_SPEC_PROFILE_FINGERPRINT: 0536544f90f76ba152e931754a8d2e410ff1144cca7a59e276c3ab8c3fa887db
+// BUILTIN_FACTORY_SPEC_PROFILE_FINGERPRINT: a4b3861ddf82b06bb024d34db7dc4639254cb48f557c8480ee79a4ec21b2cb5a
 pub struct BuiltinFactorySpecAllocationProfile {
     pub peak_bytes: usize,
     pub work_visits: u64,
@@ -72,10 +72,10 @@ pub fn builtin_factory_spec_allocation_profile(
         .checked_mul(std::mem::size_of::<String>())
         .and_then(|n| {
             n.checked_add(
-                stack_count.checked_mul(std::mem::size_of::<oasis7_wasm_abi::MaterialStack>())?,
+                stack_count.checked_mul(std::mem::size_of::<oasis7_agent_api::MaterialStack>())?,
             )
         })?;
-    let peak_bytes = std::mem::size_of::<oasis7_wasm_abi::FactoryModuleSpec>()
+    let peak_bytes = std::mem::size_of::<oasis7_agent_api::FactoryModuleSpec>()
         .checked_add(static_text)?
         .checked_add(static_vec_bytes)?
         .checked_add(factory_id.len())?;
@@ -89,8 +89,8 @@ pub fn builtin_factory_spec_allocation_profile(
     })
 }
 pub fn factory_module_spec_matches_with_work<E>(
-    left: &oasis7_wasm_abi::FactoryModuleSpec,
-    right: &oasis7_wasm_abi::FactoryModuleSpec,
+    left: &oasis7_agent_api::FactoryModuleSpec,
+    right: &oasis7_agent_api::FactoryModuleSpec,
     work: &mut impl FnMut(u64, u64) -> Result<(), E>,
 ) -> Result<bool, E> {
     work(

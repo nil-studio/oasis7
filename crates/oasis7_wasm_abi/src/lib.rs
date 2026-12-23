@@ -6,12 +6,10 @@ mod canonical_cbor;
 mod canonical_cbor_stream;
 mod capability_v2;
 mod command_envelope;
-mod economy;
 mod gameplay_defaults;
 mod module_artifact_identity_payload;
 mod module_cache;
 pub mod module_raw_output;
-mod recipe_substitution;
 pub mod rule_plan;
 pub use canonical_cbor::encode_canonical_cbor;
 pub use canonical_cbor_stream::{
@@ -21,10 +19,8 @@ pub use canonical_cbor_stream::{
 };
 pub use capability_v2::*;
 pub use command_envelope::*;
-pub use economy::*;
 pub use gameplay_defaults::gameplay_min_players_default;
 pub use module_cache::*;
-pub use recipe_substitution::*;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModuleKind {

@@ -41,7 +41,7 @@
 | --- | --- | --- |
 | 可复建源、工件与身份 | [确定性构建](../wasm/wasm-deterministic-build-pipeline.design.md#sr2-build-contract)、[节点证据接收][r5] | 源输入闭包、真实构建产物与验证结果；不从文件存在推断外部签名或 finality 已验证 |
 | 发布、激活与恢复 | 本文 §§5–6；[activation 合同][r19]、[迁移与 publication](module-lifecycle.md#sr2-migration-publication) | 精确 manifest、实例目标、激活意图、当前批准与失败处置；目标设计和本候选实证分开 |
-| Profile 与经济调用 | [Profile 类型](../../../crates/oasis7_wasm_abi/src/economy.rs)、[发布请求](../../../crates/oasis7_agent_api/src/world_action/action.rs)、[经济动作消费者][r18] | 新 ID 元数据、行为源和实际工厂/物料依赖分别交接；不让一类材料代替另一类 |
+| Profile 与经济调用 | [Profile 类型](../../../crates/oasis7_agent_api/src/economy.rs)、[发布请求](../../../crates/oasis7_agent_api/src/world_action/action.rs)、[经济动作消费者][r18] | 新 ID 元数据、行为源和实际工厂/物料依赖分别交接；不让一类材料代替另一类 |
 | 读面与可观测结果 | [release 状态](../../../crates/oasis7_world_state/src/state.rs)、[release 状态提交][r8]、[Profile reader][r17] | 请求状态、动作结果、实际 profile 内容与运行状态分开呈现；本文文案不宣称专用 UI 已上线 |
 
 本次不改变存储/ABI、节点部署或性能预算；质量目标沿用配对 PRD，实际三节点 SLA、恢复和跨节点一致性仍须既有专业验收。

@@ -151,13 +151,13 @@ fn ledger_access(
 }
 pub fn industrial_effective_consume(
     state: &WorldState,
-    plan: &oasis7_wasm_abi::RecipeExecutionPlan,
+    plan: &oasis7_agent_api::RecipeExecutionPlan,
 ) -> Result<Vec<crate::MaterialStack>, WorldError> {
     current_consume(state, plan, None)
 }
 fn current_consume(
     state: &WorldState,
-    plan: &oasis7_wasm_abi::RecipeExecutionPlan,
+    plan: &oasis7_agent_api::RecipeExecutionPlan,
     industry: Option<&crate::state::TickIndustryEdits>,
 ) -> Result<Vec<crate::MaterialStack>, WorldError> {
     let mut quantities = BTreeMap::<String, i64>::new();
@@ -206,7 +206,9 @@ fn metadata(value: &str) -> Result<(), WorldError> {
     }
     Ok(())
 }
-fn material_profile(profile: &oasis7_wasm_abi::SubstitutionProfileRefV1) -> Result<(), WorldError> {
+fn material_profile(
+    profile: &oasis7_agent_api::SubstitutionProfileRefV1,
+) -> Result<(), WorldError> {
     metadata(&profile.id)?;
     metadata(&profile.version)?;
     if profile.digest.len() != 64

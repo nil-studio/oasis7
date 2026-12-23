@@ -1,6 +1,6 @@
 //! Certified native admission to the shared industrial escrow/work authority.
 use super::{GovernanceFinalityCertificate, IndustrialRefV1, MaterialLedgerId};
-use oasis7_wasm_abi::SubstitutionProfileRefV1;
+use crate::SubstitutionProfileRefV1;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -40,7 +40,7 @@ pub struct IndustrialBaselineAuthorityV1 {
     pub state_digest: String,
     pub profile_digest: String,
     pub plan_digest: String,
-    pub baseline_impacts: oasis7_wasm_abi::SubstitutionImpactV1,
+    pub baseline_impacts: crate::SubstitutionImpactV1,
     pub allowed_dispositions: Vec<super::IndustrialDispositionV1>,
     pub terminal_capacities: BTreeMap<String, u64>,
     pub quoted_at: u64,
