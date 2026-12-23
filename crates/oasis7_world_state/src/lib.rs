@@ -74,6 +74,8 @@ pub mod standing_policy {
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub mod state;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod subsurface_discovery;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod builtin_factory_catalog {
