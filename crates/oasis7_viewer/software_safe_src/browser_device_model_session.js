@@ -122,8 +122,8 @@ export function createBrowserDeviceModelSession({ languageModel = globalThis.Lan
         return result;
       } finally { if (inferenceRevision === current) inferenceRevision = null; }
     },
-    stop,
-    logout: stop,
+    async stop() { return stop(); },
+    async logout() { return stop(); },
     dispose() { disposed = true; stop(); listeners.clear(); },
   };
 }

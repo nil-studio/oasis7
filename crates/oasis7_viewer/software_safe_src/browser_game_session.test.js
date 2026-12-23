@@ -126,6 +126,78 @@ async function ready(env) {
 }
 
 describe("browser game session authorization", () => {
+  it("allows an explicitly selected device provider without BYOK and without creating an unbounded formal run", async () => {
+    const env = setup({ bound: true }); env.hooks.formalSetup = true; env.hooks.formalFactory = true;
+    Object.assign(env.modelState, { source: "device", hasKey: false, checked: true, stopped: false, phase: "ready" });
+    env.modelSession.beginExecution.mockImplementation(async (revision, consent) => {
+      expect(revision).toBe(1); expect(consent).toEqual({ confirmed: true });
+      env.modelState.phase = "running"; return async () => {};
+    });
+    env.modelSession.modelCall = vi.fn(async () => ({ choices: [] }));
+    const session = env.create({ formalOnly: true, modelSource: "device",
+      config: { byokEnabled: false, world: { world_id: "world", genesis_digest: "genesis" } } });
+    const inspected = await session.prepare({ inspectOnly: true });
+    await session.prepare({ confirmedFence: inspected.fence });
+    expect(session.modelSource).toBe("device"); expect(env.runners).toHaveLength(1);
+    expect(env.effects()).toBe(0);
+    const delegation = { permitId: "first", contextOperationId: "preview:first", selection: {
+      kind: "first_production", agentId: "agent", factory: "factory", recipe: "recipe.smelter.iron_ingot",
+      batches: 1, maxElectricity: 8, maxConsume: [{ kind: "iron_ore", amount: 4 }],
+    } };
+    await expect(session.start({ delegation })).rejects.toMatchObject({ code: "run_confirmation_required" });
+    await expect(session.start({ modelConfirmed: true })).rejects.toMatchObject({ code: "run_confirmation_required" });
+    await expect(session.start({ modelConfirmed: true, delegation: { ...delegation, selection: { ...delegation.selection, agentId: "other" } } })).rejects.toMatchObject({ code: "action_permit_scope_mismatch" });
+    expect(env.modelSession.beginExecution).not.toHaveBeenCalled();
+    env.hooks.freshFence = async () => { env.hooks.formalFactory = false; };
+    await expect(session.start({ delegation, modelConfirmed: true })).rejects.toMatchObject({ code: "game_protocol_unavailable" });
+    env.hooks.freshFence = undefined; env.hooks.formalFactory = true;
+    // Restart with a checked current device session after the rejected start.
+    Object.assign(env.modelState, { revision: 1, checked: true, phase: "ready", stopped: false });
+    env.hooks.runnerStart = async (options, run) => {
+      expect(run.delegation).toEqual(delegation);
+      await options.modelCall({ messages: [{ role: "user", content: "fixture" }] });
+    };
+    await session.start({ delegation, modelConfirmed: true });
+    expect(env.modelSession.modelCall).toHaveBeenCalledTimes(1);
+    expect(env.modelSession.beginExecution).toHaveBeenCalledTimes(1);
+    expect(env.effects()).toBe(0); // Fixture runner is not world-authorship evidence.
+  });
+  it("explicit manual selection does not create a runner even with deploy BYOK enabled", async () => {
+    const env = setup({ bound: true });
+    const session = env.create({ modelSource: "manual" });
+    const observed = await session.prepare({ inspectOnly: true });
+    await session.prepare({ confirmedFence: observed.fence });
+    expect(session.modelSession).toBeNull(); expect(env.runners).toHaveLength(0);
+    await expect(session.start({ modelConfirmed: true })).rejects.toMatchObject({ code: "run_confirmation_required" });
+  });
+  it("keeps BYOK behind deploy configuration and requires the same confirmed formal delegation", async () => {
+    const env = setup({ bound: true }); env.hooks.formalSetup = true; env.hooks.formalFactory = true;
+    const session = env.create({ formalOnly: true, modelSource: "byok" });
+    const observed = await session.prepare({ inspectOnly: true });
+    await session.prepare({ confirmedFence: observed.fence });
+    const delegation = { permitId: "first", contextOperationId: "preview:first", selection: {
+      kind: "first_production", agentId: "agent", factory: "factory", recipe: "recipe.smelter.iron_ingot",
+      batches: 1, maxElectricity: 8, maxConsume: [{ kind: "iron_ore", amount: 4 }],
+    } };
+    await expect(session.start({ delegation })).rejects.toMatchObject({ code: "run_confirmation_required" });
+    await expect(session.start({ modelConfirmed: true })).rejects.toMatchObject({ code: "run_confirmation_required" });
+    expect(env.modelSession.beginExecution).not.toHaveBeenCalled();
+    await session.start({ delegation, modelConfirmed: true });
+    expect(env.modelSession.beginExecution).toHaveBeenCalledTimes(1);
+    expect(env.runners[0].options.modelCall).toBeUndefined();
+    const disabled = env.create({ formalOnly: true, modelSource: "byok", config: { byokEnabled: false, world: { world_id: "world", genesis_digest: "genesis" } } });
+    const disabledObserved = await disabled.prepare({ inspectOnly: true });
+    await disabled.prepare({ confirmedFence: disabledObserved.fence });
+    expect(disabled.modelSession).toBeNull();
+    await expect(disabled.start({ delegation, modelConfirmed: true })).rejects.toMatchObject({ code: "run_confirmation_required" });
+  });
+  it("not ready formal factory never exposes a runner for explicitly selected BYOK", async () => {
+    const env = setup({ bound: true }); env.hooks.formalSetup = true;
+    const session = env.create({ formalOnly: true, modelSource: "byok" });
+    const observed = await session.prepare({ inspectOnly: true });
+    expect(await session.prepare({ confirmedFence: observed.fence })).toMatchObject({ ready: false, phase: "formal_bound" });
+    expect(env.runners).toHaveLength(0);
+  });
   it("keeps formal registration separate from private snapshots and production", async () => {
     const env = setup({ bound: false }); env.hooks.formalSetup = true;
     const session = env.create({ formalOnly: true });
