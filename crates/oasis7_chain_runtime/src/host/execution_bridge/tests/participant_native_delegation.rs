@@ -174,11 +174,11 @@ fn native_owner_grant_real_http_install_quote_replay_revoke_and_restore() {
         game_task_tests::create(&identity, &owner, "native-grant-task"),
     );
     let fence = control(&driver.execution_world);
-    assert!(
-        driver
+    assert_native_delegation_err(
+        &driver
             .execution_world
-            .builtin_factory_quote("agent-a", "owner-grant.site", KIND, FACTORY)
-            .is_err()
+            .builtin_factory_quote("agent-a", "owner-grant.site", KIND, FACTORY),
+        "driver .execution_world .builtin_factory_quote(\"agent-a\", \"owner-gran...",
     );
     let original = signed(
         &identity,
@@ -208,11 +208,9 @@ fn native_owner_grant_real_http_install_quote_replay_revoke_and_restore() {
     assert_eq!(receipt["authorization"]["grant"]["owner_id"], "owner-a");
     assert_eq!(receipt["authorization"]["remaining_units"], 14);
     let current = pin(&root, &identity);
-    assert!(
-        current
-            .world
-            .canonical_agent_service_context("agent-a")
-            .is_err()
+    assert_native_delegation_err(
+        &current.world.canonical_agent_service_context("agent-a"),
+        "current .world .canonical_agent_service_context(\"agent-a\")",
     );
     let quote = current
         .world
@@ -267,11 +265,14 @@ fn native_owner_grant_real_http_install_quote_replay_revoke_and_restore() {
     let revoked = settled_http(&root, &node, &signer, &revoke);
     assert_eq!(revoked["authorization"]["grant"]["revision"], 2);
     assert_eq!(revoked["authorization"]["grant"]["revoked"], true);
-    assert!(
-        pin(&root, &identity)
-            .world
-            .builtin_factory_quote("agent-a", "owner-grant.site", KIND, FACTORY)
-            .is_err()
+    assert_native_delegation_err(
+        &pin(&root, &identity).world.builtin_factory_quote(
+            "agent-a",
+            "owner-grant.site",
+            KIND,
+            FACTORY,
+        ),
+        "pin(&root, &identity) .world .builtin_factory_quote(\"agent-a\", \"owner...",
     );
     assert_eq!(settled_http(&root, &node, &signer, &original), receipt);
     drop(guard);
@@ -320,11 +321,11 @@ fn native_owner_grant_rejects_scope_takeover_stale_fence_owner_and_budget() {
     height += 1;
     commit(&mut driver, height, original.clone());
     assert_eq!(game_task_tests::recorded(&driver, &original).rejected, None);
-    assert!(
-        driver
+    assert_native_delegation_err(
+        &driver
             .execution_world
-            .builtin_factory_quote("agent-a", "owner-grant.site", KIND, FACTORY)
-            .is_err()
+            .builtin_factory_quote("agent-a", "owner-grant.site", KIND, FACTORY),
+        "driver .execution_world .builtin_factory_quote(\"agent-a\", \"owner-gran...",
     );
     let overlap = signed(
         &identity,
@@ -377,12 +378,12 @@ fn native_owner_grant_rejects_scope_takeover_stale_fence_owner_and_budget() {
             .execution_world
             .agent_delegation_authorizations("agent-a")
             .unwrap();
-        assert!(
-            oasis7_runtime::service_admission::native_delegation::validate_owner(
+        assert_native_delegation_err(
+            &oasis7_runtime::service_admission::native_delegation::validate_owner(
                 &driver.execution_world,
-                &signed
-            )
-            .is_err()
+                &signed,
+            ),
+            "oasis7_runtime::service_admission::native_delegation::validate_owner(...",
         );
         if field < 7 {
             let request = request(
@@ -414,12 +415,12 @@ fn native_owner_grant_rejects_scope_takeover_stale_fence_owner_and_budget() {
         &hex::encode([99; 32]),
     )
     .unwrap();
-    assert!(
-        oasis7_runtime::service_admission::native_delegation::validate_owner(
+    assert_native_delegation_err(
+        &oasis7_runtime::service_admission::native_delegation::validate_owner(
             &driver.execution_world,
-            &forged
-        )
-        .is_err()
+            &forged,
+        ),
+        "oasis7_runtime::service_admission::native_delegation::validate_owner(...",
     );
     let mut tampered = valid.clone();
     if let GameNativeDelegationOperationV1::Install { limit_units, .. } =
@@ -427,12 +428,12 @@ fn native_owner_grant_rejects_scope_takeover_stale_fence_owner_and_budget() {
     {
         *limit_units = DecimalU64(100);
     }
-    assert!(
-        oasis7_runtime::service_admission::native_delegation::validate_owner(
+    assert_native_delegation_err(
+        &oasis7_runtime::service_admission::native_delegation::validate_owner(
             &driver.execution_world,
-            &tampered
-        )
-        .is_err()
+            &tampered,
+        ),
+        "oasis7_runtime::service_admission::native_delegation::validate_owner(...",
     );
     let mut expired = valid.request.clone();
     expired.client_operation_id = "expired".into();
@@ -596,4 +597,20 @@ fn native_owner_grant_same_block_task_change_invalidates_new_write_but_keeps_ori
         200
     );
     fs::remove_dir_all(dir).unwrap();
+}
+
+fn assert_native_delegation_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

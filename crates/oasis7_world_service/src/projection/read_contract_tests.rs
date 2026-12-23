@@ -405,8 +405,8 @@ fn gameplay_query_reaches_real_game_client_industry_over_signed_json_read() {
         net::TcpListener,
         os::unix::fs::PermissionsExt,
     };
+    let world = populated_world();
     for reader in [7_u8, 8] {
-        let world = populated_world();
         let before = serde_json::to_value(world.snapshot()).unwrap();
         let expected =
             crate::projection::from_authenticated_world(&world, Some("7"), &public(reader))

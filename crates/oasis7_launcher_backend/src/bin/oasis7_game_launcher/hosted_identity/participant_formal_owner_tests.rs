@@ -366,7 +366,10 @@ pub(super) fn check_setup_signatures(
         .as_mut()
         .unwrap()
         .active_goal_reference = None;
-    assert!(validate_setup(&stale, &payload).is_err());
+    assert_formal_owner_err(
+        &validate_setup(&stale, &payload),
+        "validate_setup(&stale, &payload)",
+    );
     match &mut payload {
         WorldServicePayloadV1::Delegation(s) => {
             s.request.generation = 2;
@@ -404,7 +407,10 @@ pub(super) fn check_setup_signatures(
             proof.validate_against(access, observed).unwrap();
             check_context_signatures(access, observed, &proof);
             proof.publication.anchor.position += 1;
-            assert!(proof.validate_against(access, observed).is_err());
+            assert_formal_owner_err(
+                &proof.validate_against(access, observed),
+                "proof.validate_against(access, observed)",
+            );
             proof.publication = publication(2);
             proof.snapshot = sign_read_request(
                 TASK_SNAPSHOT_PATH,
@@ -412,15 +418,24 @@ pub(super) fn check_setup_signatures(
                 &hex::encode([8; 32]),
             )
             .unwrap();
-            assert!(proof.validate_against(access, observed).is_err());
+            assert_formal_owner_err(
+                &proof.validate_against(access, observed),
+                "proof.validate_against(access, observed)",
+            );
             let mut late = observed.clone();
             late.logical_tick = 51;
-            assert!(validate_setup(&late, &executor_submit(case).1.signed_payload).is_err());
+            assert_formal_owner_err(
+                &validate_setup(&late, &executor_submit(case).1.signed_payload),
+                "validate_setup(&late, &executor_submit(case).1.signed_payload)",
+            );
             s.signature_hex = "ff".repeat(64);
         }
         _ => unreachable!(),
     }
-    assert!(validate_setup(observed, &payload).is_err());
+    assert_formal_owner_err(
+        &validate_setup(observed, &payload),
+        "validate_setup(observed, &payload)",
+    );
 }
 
 fn check_context_signatures(
@@ -447,15 +462,43 @@ fn check_context_signatures(
     };
     q.validate_against(access, observed).unwrap();
     q.prepare.request.client_operation_id.push('2');
-    assert!(q.validate_against(access, observed).is_err());
+    assert_formal_owner_err(
+        &q.validate_against(access, observed),
+        "q.validate_against(access, observed)",
+    );
     q.prepare = sign(original.clone(), 8);
-    assert!(q.validate_against(access, observed).is_err());
+    assert_formal_owner_err(
+        &q.validate_against(access, observed),
+        "q.validate_against(access, observed)",
+    );
     original.fence.task_revision.0 += 1;
     q.prepare = sign(original.clone(), 17);
-    assert!(q.validate_against(access, observed).is_err());
+    assert_formal_owner_err(
+        &q.validate_against(access, observed),
+        "q.validate_against(access, observed)",
+    );
     original.fence = scope.snapshot.request.fence.clone();
     original.authority_mode = None;
     original.schema_revision = 1;
     q.prepare = sign(original, 17);
-    assert!(q.validate_against(access, observed).is_err());
+    assert_formal_owner_err(
+        &q.validate_against(access, observed),
+        "q.validate_against(access, observed)",
+    );
+}
+
+fn assert_formal_owner_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

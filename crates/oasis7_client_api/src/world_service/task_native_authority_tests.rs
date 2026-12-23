@@ -157,8 +157,9 @@ fn native_authority_codec_requires_exactly_one_and_never_serializes_provider_pla
 }
 #[test]
 fn native_authority_codec_rejects_wrong_world_fence_signer_root_and_lease() {
+    let (base_native, base_binding) = native_fixture();
     for case in 0..10 {
-        let (mut native, base) = native_fixture();
+        let (mut native, base) = (base_native.clone(), base_binding.clone());
         let fence = native.fence.clone();
         match case {
             0 => native.schema_revision = 2,
@@ -258,8 +259,9 @@ fn scheduler_revision_is_signed_and_only_known_task_prefix_revision_is_valid() {
         world_id: "w".into(),
         genesis_digest: "g".into(),
     };
+    let base_prefix = prefix_fixture();
     for revision in [0, 1, 2, u16::MAX] {
-        let mut prefix = prefix_fixture();
+        let mut prefix = base_prefix.clone();
         prefix.task_prefix_binding_revision = revision;
         for is_prefix in [true, false] {
             let mut request = prefix.clone();

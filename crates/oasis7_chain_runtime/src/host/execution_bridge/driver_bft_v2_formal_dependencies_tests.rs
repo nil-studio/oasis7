@@ -101,19 +101,22 @@ fn external_nodes_are_hash_checked_recorded_once_and_preferred_afterward() {
 #[test]
 fn seed_and_external_hash_mismatches_are_rejected_without_recording() {
     let external = Arc::new(MemoryReader::default());
-    assert!(
-        RecordingBusinessIndexReaderV1::new(
+    assert_bft_v2_deps_err(
+        &RecordingBusinessIndexReaderV1::new(
             external.clone(),
             vec![(blake3_hex(b"different"), b"seed".to_vec())],
-        )
-        .is_err()
+        ),
+        "RecordingBusinessIndexReaderV1::new( external.clone(), vec![(blake3_h...",
     );
 
     let actual = b"actual external bytes".to_vec();
     let requested_digest = blake3_hex(b"different bytes");
     external.set(requested_digest.clone(), actual);
     let reader = RecordingBusinessIndexReaderV1::new(external, Vec::new()).unwrap();
-    assert!(reader.read_node(&requested_digest).is_err());
+    assert_bft_v2_deps_err(
+        &reader.read_node(&requested_digest),
+        "reader.read_node(&requested_digest)",
+    );
     assert!(reader.recorded_nodes().unwrap().is_empty());
 }
 
@@ -121,11 +124,14 @@ fn seed_and_external_hash_mismatches_are_rejected_without_recording() {
 fn invalid_digest_length_and_oversized_nodes_are_rejected() {
     let external = Arc::new(MemoryReader::default());
     let reader = RecordingBusinessIndexReaderV1::new(external.clone(), Vec::new()).unwrap();
-    assert!(reader.read_node("00").is_err());
+    assert_bft_v2_deps_err(&reader.read_node("00"), "reader.read_node(\"00\")");
 
     let oversized = vec![7; BUSINESS_INDEX_MAX_NODE_BYTES + 1];
     let digest = blake3_hex(&oversized);
-    assert!(RecordingBusinessIndexReaderV1::new(external, vec![(digest, oversized)]).is_err());
+    assert_bft_v2_deps_err(
+        &RecordingBusinessIndexReaderV1::new(external, vec![(digest, oversized)]),
+        "RecordingBusinessIndexReaderV1::new(external, vec![(digest, oversized)])",
+    );
 }
 
 #[test]
@@ -154,7 +160,10 @@ fn node_count_and_aggregate_byte_limits_are_enforced() {
     let too_many = (0..=MAX_RETAINED_INDEX_NODES)
         .map(|index| seeded(&index.to_be_bytes()))
         .collect();
-    assert!(RecordingBusinessIndexReaderV1::new(external.clone(), too_many).is_err());
+    assert_bft_v2_deps_err(
+        &RecordingBusinessIndexReaderV1::new(external.clone(), too_many),
+        "RecordingBusinessIndexReaderV1::new(external.clone(), too_many)",
+    );
 
     let node_bytes = BUSINESS_INDEX_MAX_LEAF_BYTES;
     let count = MAX_RETAINED_INDEX_TOTAL_BYTES / node_bytes + 1;
@@ -165,7 +174,10 @@ fn node_count_and_aggregate_byte_limits_are_enforced() {
             seeded(bytes.as_slice())
         })
         .collect();
-    assert!(RecordingBusinessIndexReaderV1::new(external, too_large).is_err());
+    assert_bft_v2_deps_err(
+        &RecordingBusinessIndexReaderV1::new(external, too_large),
+        "RecordingBusinessIndexReaderV1::new(external, too_large)",
+    );
 }
 
 #[test]
@@ -182,7 +194,10 @@ fn cache_writes_are_local_and_strict_replay_rejects_new_nodes() {
     assert_eq!(external.cache_writes.load(Ordering::SeqCst), 0);
 
     let strict = RecordingBusinessIndexReaderV1::new_strict(external.clone(), Vec::new()).unwrap();
-    assert!(strict.cache_content_node(&digest, bytes).is_err());
+    assert_bft_v2_deps_err(
+        &strict.cache_content_node(&digest, bytes),
+        "strict.cache_content_node(&digest, bytes)",
+    );
     assert_eq!(external.cache_writes.load(Ordering::SeqCst), 0);
 }
 
@@ -209,4 +224,20 @@ fn replay_accesses_exclude_unvisited_preloaded_suffix_nodes() {
     assert!(!reader.all_recorded_nodes_accessed().unwrap());
     assert_eq!(reader.read_node(&future.0).unwrap(), Some(future.1));
     assert!(reader.all_recorded_nodes_accessed().unwrap());
+}
+
+fn assert_bft_v2_deps_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
