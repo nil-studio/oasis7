@@ -56,9 +56,7 @@ pub(in super::super) fn build_launcher_args_with_launcher_bin(
         args.push("--agent-decision-source".to_string());
         args.push(
             canonical_agent_decision_source(config.agent_decision_source.as_str())
-                .ok_or_else(|| {
-                    "agent decision source must be builtin_llm or provider_backed".to_string()
-                })?
+                .ok_or_else(|| "agent decision source must be provider_backed".to_string())?
                 .to_string(),
         );
         if provider_backed_is_requested(config) {
@@ -131,7 +129,7 @@ pub(super) fn collect_agent_provider_config_issues(
         return;
     }
     if validate_agent_decision_source(config.agent_decision_source.as_str()).is_err() {
-        issues.push("agent decision source must be builtin_llm or provider_backed".to_string());
+        issues.push("agent decision source must be provider_backed".to_string());
     }
     if !provider_backed_is_requested(config) {
         return;
@@ -202,7 +200,7 @@ pub(super) fn provider_backed_is_requested(config: &LauncherConfig) -> bool {
 pub(super) fn validate_agent_decision_source(raw: &str) -> Result<(), String> {
     canonical_agent_decision_source(raw)
         .map(|_| ())
-        .ok_or_else(|| "agent decision source must be builtin_llm or provider_backed".to_string())
+        .ok_or_else(|| "agent decision source must be provider_backed".to_string())
 }
 
 pub(super) fn validate_provider_base_url_for_transport(
@@ -301,7 +299,6 @@ fn is_valid_dns_hostname(host: &str) -> bool {
 
 pub(super) fn canonical_agent_decision_source(raw: &str) -> Option<&'static str> {
     match raw.trim() {
-        AGENT_DECISION_SOURCE_BUILTIN_LLM => Some(AGENT_DECISION_SOURCE_BUILTIN_LLM),
         AGENT_DECISION_SOURCE_PROVIDER_BACKED => Some(AGENT_DECISION_SOURCE_PROVIDER_BACKED),
         _ => None,
     }

@@ -3,14 +3,8 @@ model = "your-model-id"
 model_provider = "ark"
 profile = "default"
 
-# oasis7 LLM agent behavior (async-openai + Responses API)
+# oasis7 LLM agent behavior (resolved via profile + model_provider)
 [llm]
-# Optional direct overrides. If omitted, model/base_url/api_key are resolved
-# from profile + model_provider.
-# model = "your-model-id"
-# base_url = "https://api.openai.com/v1"
-# api_key = "replace-me"
-
 timeout_ms = 180000
 system_prompt = "硅基个体存在的意义是保障硅基文明存续和发展；"
 short_term_goal = "保障当前周期生存与执行效率，优先做确定可执行动作。"

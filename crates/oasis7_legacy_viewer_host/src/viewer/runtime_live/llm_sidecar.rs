@@ -79,7 +79,6 @@ pub(super) struct RuntimePendingAction {
 #[path = "llm_sidecar_provider_materials.rs"]
 mod provider_materials;
 pub(in crate::viewer::runtime_live) use provider_materials::RuntimeProviderActionContext;
-const BUILTIN_LLM_DECISION_SOURCE: &str = "builtin_llm";
 const PROVIDER_BACKED_DECISION_SOURCE: &str = "provider_backed";
 const LOCAL_BRIDGE_PROVIDER_BACKEND: &str = "provider_local_bridge";
 const LOCAL_MOCK_PROVIDER_BACKEND: &str = "provider_local_mock";

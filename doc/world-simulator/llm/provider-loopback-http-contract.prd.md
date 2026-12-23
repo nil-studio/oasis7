@@ -54,7 +54,7 @@ Native Launcher 探测的[响应预算与安全诊断](provider-loopback-http-co
 | 功能点 | 字段定义 | 按钮/动作行为 | 状态转换 | 排序/计算规则 | 权限逻辑 |
 | --- | --- | --- | --- | --- | --- |
 | Provider 发现 | `provider_id/version/capabilities/health` | launcher 自动探测或手动刷新本机 provider | `offline -> discovered -> ready` | 仅探测 allowlist 端口/路径；info 中的 `capabilities` 是 provider 元数据，不是 Runtime subject-bound capability catalog | 仅本机回环地址 |
-| Provider 选择 | `agent_decision_source=provider_backed`、`agent_provider_backend=provider_local_bridge`、`agent_provider_contract=worldsim_provider_v1`、`agent_provider_transport=loopback_http` | 用户在设置中心选择本地 Local Provider | `builtin_llm -> provider_backed` | UI/文档使用结构化 provider 维度 | 仅本地用户可配 |
+| Provider 选择 | `agent_decision_source=provider_backed`、`agent_provider_backend=provider_local_bridge`、`agent_provider_contract=worldsim_provider_v1`、`agent_provider_transport=loopback_http` | 用户在设置中心确认或切换本地 Local Provider | `unconfigured -> provider_backed` | UI/文档使用结构化 provider 维度（旧 `builtin_llm` 直连决策源已于 #10571 退役） | 仅本地用户可配 |
 | 决策请求 | `POST /v1/world-simulator/decision-context` + `ContinuousAgentRequestContextV1` outer（inner `DecisionRequest`） | runtime 对目标 agent 发起一次带 cognition identity 与 Runtime capability context 的决策请求 | `observed -> requesting -> responded` | 每 tick 每 agent 至多一请求；target route 不接受 bare DTO | 仅本地 runtime 发起 |
 | 结构化决策 | inner `decision/module_command?/provider_error?/diagnostics/trace_payload/memory_write_intents` | provider 可返回 `wait/wait_ticks/act/query/module_command/module_command_response`；outer wrapper 保留 variant | `responded -> validated -> executed/rejected` | candidate 必须先过 schema、capability 与 Runtime validation | Runtime 权威裁定 |
 | 状态反馈 | `POST /v1/world-simulator/feedback-context` + target `FeedbackEnvelopeV1` | runtime 把执行结果按 session/turn/request/receipt correlation 回写 provider | `executed/rejected -> feedback_sent` | 顺序跟随 candidate_action_id/feedback_seq | 仅对应会话可写 |
@@ -118,7 +118,7 @@ Native Launcher 探测的[响应预算与安全诊断](provider-loopback-http-co
 - Discovery & Configuration:
   - 默认探测地址：`127.0.0.1:5841`（可配置）。
   - launcher 设置项：
-    - `agent_decision_source`：`builtin_llm` / `provider_backed`
+    - `agent_decision_source`：`provider_backed`（旧 `builtin_llm` 已于 #10571 退役）
     - `agent_provider_backend`：target loopback 默认使用 `provider_local_bridge`；required mock lane 可使用 `provider_local_mock`。
     - `agent_provider_contract`：当前固定为 `worldsim_provider_v1`
     - `agent_provider_transport`：当前固定为 `loopback_http`

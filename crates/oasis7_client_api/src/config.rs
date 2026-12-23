@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-pub const AGENT_DECISION_SOURCE_BUILTIN_LLM: &str = "builtin_llm";
 pub const AGENT_DECISION_SOURCE_PROVIDER_BACKED: &str = "provider_backed";
 pub const AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE: &str = "provider_local_bridge";
 pub const AGENT_PROVIDER_CONTRACT_WORLDSIM_V1: &str = "worldsim_provider_v1";
@@ -98,7 +97,6 @@ impl ProviderConfig {
 
 pub fn canonical_decision_source(raw: &str) -> Option<&'static str> {
     match raw.trim() {
-        AGENT_DECISION_SOURCE_BUILTIN_LLM => Some(AGENT_DECISION_SOURCE_BUILTIN_LLM),
         AGENT_DECISION_SOURCE_PROVIDER_BACKED => Some(AGENT_DECISION_SOURCE_PROVIDER_BACKED),
         _ => None,
     }
@@ -139,7 +137,7 @@ pub fn canonical_execution_lane(raw: &str) -> Option<&'static str> {
 }
 
 fn default_decision_source() -> String {
-    AGENT_DECISION_SOURCE_BUILTIN_LLM.into()
+    AGENT_DECISION_SOURCE_PROVIDER_BACKED.into()
 }
 fn default_provider_backend() -> String {
     AGENT_PROVIDER_BACKEND_LOCAL_BRIDGE.into()
@@ -172,7 +170,15 @@ mod tests {
 
     #[test]
     fn provider_inputs_are_specific_to_each_field() {
-        for retired in ["agent_direct_connect", "provider_loopback_http"] {
+        assert_eq!(
+            ProviderConfig::default().decision_source,
+            AGENT_DECISION_SOURCE_PROVIDER_BACKED
+        );
+        for retired in [
+            "builtin_llm",
+            "agent_direct_connect",
+            "provider_loopback_http",
+        ] {
             assert_eq!(canonical_decision_source(retired), None);
             assert_eq!(canonical_provider_backend(retired), None);
             assert_eq!(canonical_provider_contract(retired), None);
