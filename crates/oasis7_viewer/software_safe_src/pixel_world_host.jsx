@@ -1006,7 +1006,10 @@ export function PixelWorldHost(props) {
         </div>
       </Show>
       <Show when={spatialSupported()}><details class="pixel-world-exploration-disclosure">
-        <summary>{tr(locale(), "探索世界", "Explore world")}</summary>
+        <summary>
+          <span>{tr(locale(), "探索世界", "Explore world")}</span>
+          <Show when={spatial.state()?.view?.entities?.length}>{(count) => <span class="pixel-world-exploration-disclosure__count" data-testid="exploration-entity-count">{count()}</span>}</Show>
+        </summary>
         <PixelWorldSpatialExplorer controller={spatial} locale={locale()} /></details></Show>
       <div
         class="pixel-world-focus-entry"

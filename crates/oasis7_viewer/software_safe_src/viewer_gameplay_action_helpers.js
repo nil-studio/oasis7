@@ -31,7 +31,7 @@ export function gameplayStageLabel(status, locale) {
   if (status === "branch_ready") {
     return tr(locale, "可以推进", "Ready to Act");
   }
-  if (status === "active") {
+  if (status === "active" || status === "in_progress") {
     return tr(locale, "正在推进", "In Motion");
   }
   if (status === "completed") {

@@ -101,6 +101,45 @@ function closeWorldSummaryOverlay() {
   return true;
 }
 
+function jumpToWorldSummarySection(sectionKey) {
+  if (typeof document === "undefined") {
+    return null;
+  }
+  const gameplay = document.getElementById("viewer-gameplay-details");
+  const diagnostics = document.getElementById("viewer-diagnostics-panel");
+  if (gameplay instanceof HTMLDetailsElement) {
+    gameplay.open = true;
+  }
+  if (sectionKey === "diagnostics") {
+    if (diagnostics instanceof HTMLDetailsElement) {
+      diagnostics.open = true;
+    }
+    window.location.hash = "#viewer-diagnostics-panel";
+    syncActiveViewerRouteHash();
+    const overlay = diagnostics?.closest('[data-viewer-overlay="world-summary"]');
+    if (overlay && diagnostics) {
+      const toolbarH = overlay.querySelector(".world-summary-overlay__toolbar")?.getBoundingClientRect().height || 52;
+      const overlayRect = overlay.getBoundingClientRect();
+      const diagRect = diagnostics.getBoundingClientRect();
+      overlay.scrollTop = Math.max(0, overlay.scrollTop + (diagRect.top - overlayRect.top) - (toolbarH + 10));
+    } else {
+      diagnostics?.scrollIntoView?.({ behavior: "auto", block: "start", inline: "nearest" });
+    }
+    diagnostics?.querySelector("summary")?.focus();
+    return diagnostics;
+  }
+  window.location.hash = "#viewer-gameplay-details";
+  syncActiveViewerRouteHash();
+  const overlay = gameplay?.closest('[data-viewer-overlay="world-summary"]');
+  if (overlay) {
+    overlay.scrollTop = 0;
+  } else {
+    gameplay?.scrollIntoView?.({ behavior: "auto", block: "start", inline: "nearest" });
+  }
+  gameplay?.querySelector("summary")?.focus();
+  return gameplay;
+}
+
 function focusViewerAnchor(event) {
   const href = event.currentTarget.getAttribute("href");
   if (!focusViewerTarget(href)) {
@@ -150,6 +189,10 @@ function installViewerRouteController() {
     const summaryOpen = isWorldSummaryOverlayOpen();
     const worldFeed = typeof document !== "undefined" ? document.getElementById("viewer-world-feed") : null;
     const feedOpen = worldFeed instanceof HTMLDetailsElement && worldFeed.open;
+    const explorationDisclosure = typeof document !== "undefined"
+      ? document.querySelector(".pixel-world-exploration-disclosure")
+      : null;
+    const explorationOpen = explorationDisclosure instanceof HTMLDetailsElement && explorationDisclosure.open;
     const closableHash = [
       "#viewer-targets-panel",
       "#viewer-details-panel",
@@ -162,7 +205,7 @@ function installViewerRouteController() {
       || event.isComposing
       || event.keyCode === 229
       || document.body.classList.contains("pixel-world-focus-active")
-      || (!closableHash && !summaryOpen && !feedOpen)
+      || (!closableHash && !summaryOpen && !feedOpen && !explorationOpen)
     ) {
       return;
     }
@@ -173,6 +216,11 @@ function installViewerRouteController() {
       || window.location.hash === "#viewer-gameplay-details"
     ) {
       closeWorldSummaryOverlay();
+      return;
+    }
+    if (!closableHash && explorationOpen) {
+      explorationDisclosure.open = false;
+      explorationDisclosure.querySelector("summary")?.focus();
       return;
     }
     if (!closableHash && feedOpen) {
@@ -293,4 +341,5 @@ export {
   focusViewerAnchor,
   focusViewerPanel,
   installViewerRouteController,
+  jumpToWorldSummarySection,
 };
