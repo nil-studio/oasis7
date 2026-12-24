@@ -69,18 +69,15 @@ pub fn executor_receipt(
 }
 #[path = "legacy_task_results_executor_work.rs"]
 mod executor_work;
-pub use executor_work::{
-    PaidExecutorReceiptDataV1, executor_receipt_with_work_v1, strong_key_with_work_v1,
-    verify_executor_control_with_work_v1,
-};
+pub(crate) use executor_work::strong_key_with_work_v1;
+use executor_work::{executor_receipt_with_work_v1, verify_executor_control_with_work_v1};
 
 #[path = "legacy_task_results_work.rs"]
 mod work;
-pub use work::{
-    PaidGameTaskControlDataV1, PaidPublishReceiptDataV1, create_control_with_work_v1,
-    publish_receipt_with_work_v1, verify_publish_with_work_v1,
+use work::{
+    create_control_with_work_v1, publish_receipt_with_work_v1, verify_publish_with_work_v1,
 };
 
 #[path = "legacy_task_results_validate_work.rs"]
 mod validate_work;
-pub use validate_work::validate_result_with_work_v1;
+pub(crate) use validate_work::validate_result_with_work_v1;

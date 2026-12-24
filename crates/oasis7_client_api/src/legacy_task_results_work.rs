@@ -7,12 +7,12 @@ use crate::world_service::{
 };
 use oasis7_wasm_abi::CapabilityCanonicalWorkV1;
 use std::mem::size_of;
-pub struct PaidGameTaskControlDataV1<C> {
+pub(super) struct PaidGameTaskControlDataV1<C> {
     value: GameTaskControlV1,
     _fee: Option<C>,
 }
 impl<C> PaidGameTaskControlDataV1<C> {
-    pub fn control(&self) -> &GameTaskControlV1 {
+    pub(super) fn control(&self) -> &GameTaskControlV1 {
         &self.value
     }
     pub(super) fn into_legacy(self) -> GameTaskControlV1 {
@@ -20,12 +20,12 @@ impl<C> PaidGameTaskControlDataV1<C> {
         self.value
     }
 }
-pub struct PaidPublishReceiptDataV1<C> {
+pub(super) struct PaidPublishReceiptDataV1<C> {
     value: PublishReceipt,
     _fee: Option<C>,
 }
 impl<C> PaidPublishReceiptDataV1<C> {
-    pub fn receipt(&self) -> &PublishReceipt {
+    pub(super) fn receipt(&self) -> &PublishReceipt {
         &self.value
     }
     pub(super) fn into_legacy(self) -> PublishReceipt {
@@ -71,7 +71,7 @@ fn reserve<A: CapabilityCanonicalWorkV1>(
         Ok(None)
     }
 }
-pub fn create_control_with_work_v1<A: CapabilityCanonicalWorkV1>(
+pub(super) fn create_control_with_work_v1<A: CapabilityCanonicalWorkV1>(
     request: &SubmitIntentRequest<WorldServicePayloadV1<impl Sized, impl Sized>>,
     source: &A,
 ) -> Result<PaidGameTaskControlDataV1<A::Charge>, ServiceAuthorityWorkErrorV1<A::Charge>> {
@@ -133,7 +133,7 @@ pub fn create_control_with_work_v1<A: CapabilityCanonicalWorkV1>(
         _fee: fee,
     })
 }
-pub fn verify_publish_with_work_v1<A: CapabilityCanonicalWorkV1>(
+pub(super) fn verify_publish_with_work_v1<A: CapabilityCanonicalWorkV1>(
     signed: &SignedReadRequest<GameGoalPublishV1>,
     source: &A,
 ) -> Result<(), ServiceAuthorityWorkErrorV1<A::Charge>> {
@@ -196,7 +196,7 @@ pub fn verify_publish_with_work_v1<A: CapabilityCanonicalWorkV1>(
         source,
     )
 }
-pub fn publish_receipt_with_work_v1<A: CapabilityCanonicalWorkV1>(
+pub(super) fn publish_receipt_with_work_v1<A: CapabilityCanonicalWorkV1>(
     request: &SubmitIntentRequest<WorldServicePayloadV1<impl Sized, impl Sized>>,
     height: u64,
     source: &A,
