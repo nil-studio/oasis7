@@ -134,9 +134,10 @@ fn committed_gate_rejects_foreign_scope_epoch_and_subject_before_callback() {
     let gate = test_gate(&f, source, PROVIDER_INCARNATION);
     let original = grant(base, FormalNodeReadRoleV1::StateSync);
     let calls = AtomicU64::new(0);
+    let base_subject = public(READER_KEY);
     for change in 0..5 {
         let mut who = scope(&f);
-        let mut subject = public(READER_KEY);
+        let mut subject = base_subject.clone();
         match change {
             0 => who.world.world_id = "wrong-world".into(),
             1 => who.world.genesis_digest = issuer_hash(99),

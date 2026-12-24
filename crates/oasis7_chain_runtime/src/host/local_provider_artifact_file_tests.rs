@@ -39,7 +39,7 @@ fn artifact_input_child() {
     // Let the parent distinguish slow process startup from blocking file open.
     fs::write(root.join("entered"), b"opening-explicit-artifact-inputs").unwrap();
     let result = load_module_artifact(&root.join("provider.wasm"), &root.join("metadata.json"));
-    assert!(result.is_err(), "special artifact input must be rejected");
+    assert_provider_artifact_file_err(&result, "special artifact input must be rejected");
 }
 
 fn rejects_fifo_without_writer(input: &str) {
@@ -126,11 +126,39 @@ fn provider_artifacts_require_regular_files_and_retain_bounded_bytes() {
     assert_eq!(digest, oasis7_runtime::blake3_hex(&metadata_bytes));
     let alias = scratch.0.join("wasm-symlink");
     std::os::unix::fs::symlink(&wasm, &alias).unwrap();
-    assert!(load_module_artifact(&alias, &metadata).is_err());
+    assert_provider_artifact_file_err(
+        &load_module_artifact(&alias, &metadata),
+        "load_module_artifact(&alias, &metadata)",
+    );
     let alias = scratch.0.join("metadata-symlink");
     std::os::unix::fs::symlink(&metadata, &alias).unwrap();
-    assert!(load_module_artifact(&wasm, &alias).is_err());
-    assert!(load_module_artifact(&scratch.0, &metadata).is_err());
+    assert_provider_artifact_file_err(
+        &load_module_artifact(&wasm, &alias),
+        "load_module_artifact(&wasm, &alias)",
+    );
+    assert_provider_artifact_file_err(
+        &load_module_artifact(&scratch.0, &metadata),
+        "load_module_artifact(&scratch.0, &metadata)",
+    );
     fs::write(&metadata, vec![b' '; 64 * 1024 + 1]).unwrap();
-    assert!(load_module_artifact(&wasm, &metadata).is_err());
+    assert_provider_artifact_file_err(
+        &load_module_artifact(&wasm, &metadata),
+        "load_module_artifact(&wasm, &metadata)",
+    );
+}
+
+fn assert_provider_artifact_file_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

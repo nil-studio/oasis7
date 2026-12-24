@@ -39,7 +39,10 @@ fn live_context_read_binds_nonce_domain_exact_get_and_reloads_world() {
         observation_nonce: "b2".repeat(32),
         ..a.clone()
     };
-    assert!(verify_live_context_reply(&b, &first, &f.signer.public_key_hex).is_err());
+    assert_private_task_context_live_read_err(
+        &verify_live_context_reply(&b, &first, &f.signer.public_key_hex),
+        "verify_live_context_reply(&b, &first, &f.signer.public_key_hex)",
+    );
 
     let (status, old) = http_with_hook(
         &f.dir,
@@ -61,7 +64,10 @@ fn live_context_read_binds_nonce_domain_exact_get_and_reloads_world() {
     )
     .unwrap();
     old.payload.validate_against(&f.get).unwrap();
-    assert!(verify_live_context_reply(&a, &old, &f.signer.public_key_hex).is_err());
+    assert_private_task_context_live_read_err(
+        &verify_live_context_reply(&a, &old, &f.signer.public_key_hex),
+        "verify_live_context_reply(&a, &old, &f.signer.public_key_hex)",
+    );
 
     let mut different = a.clone();
     let mut get = f.get.request.clone();
@@ -69,7 +75,10 @@ fn live_context_read_binds_nonce_domain_exact_get_and_reloads_world() {
     different.original =
         sign_read_request(TASK_CONTEXT_READ_PATH, get, &hex::encode([73; 32])).unwrap();
     verify_live_context_read(&different).unwrap();
-    assert!(verify_live_context_reply(&different, &first, &f.signer.public_key_hex).is_err());
+    assert_private_task_context_live_read_err(
+        &verify_live_context_reply(&different, &first, &f.signer.public_key_hex),
+        "verify_live_context_reply(&different, &first, &f.signer.public_key_hex)",
+    );
 
     let height = first.payload.current_public_context.read_commit.position + 1;
     f.driver
@@ -104,7 +113,10 @@ fn live_context_read_binds_nonce_domain_exact_get_and_reloads_world() {
             observation_nonce: nonce,
             ..a.clone()
         };
-        assert!(verify_live_context_read(&bad).is_err());
+        assert_private_task_context_live_read_err(
+            &verify_live_context_read(&bad),
+            "verify_live_context_read(&bad)",
+        );
         let (status, body) = http_with_hook(
             &f.dir,
             &f.runtime,
@@ -120,7 +132,10 @@ fn live_context_read_binds_nonce_domain_exact_get_and_reloads_world() {
     }
     let mut unknown = serde_json::to_value(&a).unwrap();
     unknown["extra"] = serde_json::Value::Bool(true);
-    assert!(serde_json::from_value::<TaskContextLiveReadV1>(unknown).is_err());
+    assert_private_task_context_live_read_err(
+        &serde_json::from_value::<TaskContextLiveReadV1>(unknown),
+        "serde_json::from_value::<TaskContextLiveReadV1>(unknown)",
+    );
 }
 
 #[test]
@@ -195,4 +210,20 @@ fn live_context_read_preserves_delivery_drift_and_stop_fence() {
     );
     assert_eq!(status, 403);
     assert!(body.get("payload").is_none());
+}
+
+fn assert_private_task_context_live_read_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

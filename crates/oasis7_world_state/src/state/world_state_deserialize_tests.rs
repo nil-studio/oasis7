@@ -246,12 +246,10 @@ fn preserves_map_order_duplicate_and_unknown_field_behavior() {
 #[test]
 fn every_numeric_key_adapter_preserves_missing_null_and_nonempty_behavior() {
     let oracle = legacy_oracle();
-    let names: Vec<&str> = adapter_payloads()
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    for name in &names {
-        let mut missing = full_default_map();
+    let base_map = full_default_map();
+    let payloads = adapter_payloads();
+    for (name, _) in &payloads {
+        let mut missing = base_map.clone();
         missing.remove(*name);
         assert_eq!(
             serde_json::from_value::<WorldState>(Value::Object(missing)).unwrap(),
@@ -259,7 +257,7 @@ fn every_numeric_key_adapter_preserves_missing_null_and_nonempty_behavior() {
             "missing {name}"
         );
 
-        let mut null_value = full_default_map();
+        let mut null_value = base_map.clone();
         null_value.insert((*name).to_owned(), Value::Null);
         assert!(
             serde_json::from_value::<WorldState>(Value::Object(null_value)).is_err(),
@@ -267,8 +265,8 @@ fn every_numeric_key_adapter_preserves_missing_null_and_nonempty_behavior() {
         );
     }
 
-    for (name, payload) in adapter_payloads() {
-        let mut map = full_default_map();
+    for (name, payload) in payloads {
+        let mut map = base_map.clone();
         map.insert(name.to_owned(), payload);
         let decoded: WorldState = serde_json::from_value(Value::Object(map)).unwrap();
         let encoded = serde_json::to_value(decoded).unwrap();

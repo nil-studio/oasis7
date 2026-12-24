@@ -351,11 +351,12 @@ fn replace_role(package: &mut ClosedRecord, role: ArtifactRole, bytes: Vec<u8>) 
 #[cfg(unix)]
 fn opaque_or_oversized_artifacts_and_unbound_objects_fail_closed() {
     let (s, j) = snapshot();
+    let base_package = package(&s, &j, 41);
     for malformed in [
         vec![0xff],
         vec![0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
     ] {
-        let mut p = package(&s, &j, 41);
+        let mut p = base_package.clone();
         replace_role(&mut p, ArtifactRole::Snapshot, malformed);
         let (t, p) = seal(p);
         assert_bootstrap_anchor_err(
@@ -363,7 +364,7 @@ fn opaque_or_oversized_artifacts_and_unbound_objects_fail_closed() {
             "verify_bootstrap_anchor(&t, &p, &ReleaseSecurityPolicy::default())",
         );
     }
-    let mut p = package(&s, &j, 41);
+    let mut p = base_package.clone();
     replace_role(
         &mut p,
         ArtifactRole::NonceIndex,
@@ -374,7 +375,7 @@ fn opaque_or_oversized_artifacts_and_unbound_objects_fail_closed() {
         &verify_bootstrap_anchor(&t, &p, &ReleaseSecurityPolicy::default()),
         "verify_bootstrap_anchor(&t, &p, &ReleaseSecurityPolicy::default())",
     );
-    let (t, mut p) = seal(package(&s, &j, 41));
+    let (t, mut p) = seal(base_package);
     p.objects.push(object(vec![1, 2, 3], vec![]));
     p.objects
         .sort_by(|a, b| a.content_hash.cmp(&b.content_hash));
