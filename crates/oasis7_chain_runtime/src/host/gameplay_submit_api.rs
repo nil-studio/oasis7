@@ -262,6 +262,7 @@ fn handle_gameplay_submit(
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn parse_gameplay_submit_request(body: &[u8]) -> Result<GameplayActionRequest, String> {
     serde_json::from_slice(body).map_err(|err| format!("invalid gameplay submit request: {err}"))
 }
@@ -404,6 +405,7 @@ fn record_legacy_gameplay_nonce(
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn reset_gameplay_submit_state_for_tests() {
     NEXT_GAMEPLAY_ACTION_ID.store(1, std::sync::atomic::Ordering::Relaxed);
 }
@@ -509,6 +511,6 @@ fn legacy_query(
     .map_err(|e| e.to_string())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "gameplay_submit_api_tests.rs"]
 mod tests;

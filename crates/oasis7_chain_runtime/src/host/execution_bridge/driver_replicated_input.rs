@@ -262,6 +262,6 @@ fn route_with_service_profile<const COLLECT: bool>(
     ))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "driver_replicated_input_tests.rs"]
 mod tests;

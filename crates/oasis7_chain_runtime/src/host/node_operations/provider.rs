@@ -118,6 +118,7 @@ struct SshTransport;
 #[path = "provider_agent.rs"]
 mod agent;
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
 use agent::{Agent, SystemdRunner, receipt, validate_unit_contents};
 pub(super) use agent::{run_agent_stdin, validate_receipt};
 
@@ -455,6 +456,6 @@ fn exchange_with<T: AgentTransport>(
     Ok(response.receipt)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "provider_tests.rs"]
 mod tests;

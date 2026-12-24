@@ -226,7 +226,7 @@ pub(super) fn check(
     Ok((rules.content_hash.clone(), wasm.content_hash.clone()))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
 

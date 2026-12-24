@@ -1,4 +1,5 @@
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
 use super::super::local_io as io;
 use super::{LOCAL_NATIVE_PROFILE, PROFILE, PackageUpgradeV1};
 use sha2::{Digest, Sha256};
@@ -41,6 +42,7 @@ pub(super) fn validate(request: &PackageUpgradeV1) -> Result<(), String> {
 /// captured canonical release path so `io::regular` rejects any internal
 /// symlink without resolving `current` a second time.
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn current_runtime_path(request: &PackageUpgradeV1) -> Result<PathBuf, String> {
     current_runtime_snapshot(request).map(|snapshot| snapshot.path)
 }
@@ -285,7 +287,7 @@ fn snapshot_named_image(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "package_preimage_snapshot_tests.rs"]
 mod snapshot_tests;
 
@@ -530,7 +532,7 @@ fn read_buildinfo(contents: &[u8]) -> Result<BTreeMap<String, String>, String> {
     Ok(fields)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::{
         LOCAL_NATIVE_PROFILE, PackageUpgradeV1, current_runtime_path, current_runtime_snapshot, io,

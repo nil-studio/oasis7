@@ -306,7 +306,7 @@ pub(crate) struct ChainProviderFullStorageProof {
     pub(crate) height: u64,
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::super::status_payload_chain_proof::{
         ChainProofStatus, LatestExecutionCheckpointStatus, LatestWorldHeadProofStatus,

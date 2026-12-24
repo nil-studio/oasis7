@@ -50,6 +50,7 @@ use replay::{
     require_exact_history_target,
 };
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
 use replay::{
     replay_exact_origin_after_verified, replay_exact_origin_after_verified_with_policy,
     replay_exact_origin_from,
@@ -588,6 +589,7 @@ impl FormalLiveHistoryResolver for NativeHistoryResolver {
     }
 
     #[cfg(test)]
+    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
     fn business_result(
         &self,
         cut: &CommitRef,
@@ -1022,6 +1024,6 @@ impl FormalLiveHistoryResolver for NativeHistoryResolver {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "formal_live_history_tests.rs"]
 mod tests;

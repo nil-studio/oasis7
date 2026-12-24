@@ -51,6 +51,7 @@ pub(super) fn requested_anchor_matches(
 /// Scratch state stays within the protocol's page bound; total history length
 /// is limited only by the absolute operation deadline.
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn replay_exact_origin_from(
     external: &VerifiedFormalReadAnchorV1,
     requested: &FormalReadAnchorRefV1,
@@ -74,6 +75,7 @@ pub(super) fn replay_exact_origin_from(
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn replay_exact_origin_from_with_activations(
     external: &VerifiedFormalReadAnchorV1,
     requested: &FormalReadAnchorRefV1,
@@ -150,6 +152,7 @@ pub(super) struct ReplayStepProof {
 /// called only after the proof advances the opaque cursor successfully.
 #[allow(clippy::too_many_arguments)]
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn replay_exact_origin_after_verified(
     external: &VerifiedFormalReadAnchorV1,
     requested: &FormalReadAnchorRefV1,
@@ -191,6 +194,7 @@ pub(super) enum ReplayTargetPolicy {
 /// local candidate still passes the same canonical replay and closure checks.
 #[allow(clippy::too_many_arguments)]
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(super) fn replay_exact_origin_after_verified_with_policy(
     external: &VerifiedFormalReadAnchorV1,
     requested: &FormalReadAnchorRefV1,

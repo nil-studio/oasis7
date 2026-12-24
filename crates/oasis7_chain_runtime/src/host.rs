@@ -932,4 +932,5 @@ pub(crate) fn apply_network_tier_manifest_defaults(options: &mut CliOptions) {
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(unused_imports))]
 pub(crate) use crate::execution_config::EXECUTION_BRIDGE_RETENTION_IN_PROGRESS_MARKER;

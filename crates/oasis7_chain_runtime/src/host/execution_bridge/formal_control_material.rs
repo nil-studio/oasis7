@@ -186,6 +186,7 @@ pub(in super::super) fn replay_material(
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(in super::super) fn fixture_material(
     origin: &VerifiedFormalReadAnchorV1,
     original: &ControlOriginal<'_>,

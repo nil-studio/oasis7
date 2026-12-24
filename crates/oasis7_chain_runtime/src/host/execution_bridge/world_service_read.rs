@@ -387,6 +387,7 @@ pub(crate) fn pin_at_height_with_context(
 
 /// Historical result reads may outlive the retained full material window.
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 pub(crate) fn pin_retained_at_height(
     records: &Path,
     storage: &Path,
@@ -445,6 +446,7 @@ fn load_with_context(
 }
 
 #[cfg(test)]
+#[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]
 fn load_with_cache(
     records: &Path,
     storage: &Path,
@@ -663,6 +665,6 @@ pub(super) fn pin_guarded_with_capture_barrier(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 #[path = "tests/world_service_read_cache.rs"]
 mod cache_tests;

@@ -694,7 +694,7 @@ impl ExplorerStore {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test_tier_full"))]
 mod tests {
     use super::*;
 
