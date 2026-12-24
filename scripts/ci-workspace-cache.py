@@ -375,6 +375,9 @@ def restore_cache(args, report):
         raise ValueError('workspace cache archive is missing or contains extra files')
     with tempfile.TemporaryDirectory(prefix='workspace-restore-', dir=cache.parent) as directory:
         report.update(archive.unpack_archive(cache / ARCHIVE_NAME, Path(directory), maximum))
+        drop_fn = getattr(units, 'drop_vfs_page_cache', None)
+        if callable(drop_fn):
+            report['archive_page_cache_drop'] = drop_fn([cache / ARCHIVE_NAME], min_bytes=0)
         if args.scope == 'ordinary' and (Path(directory) / 'manifest.json').is_file():
             previous = json.loads((Path(directory) / 'manifest.json').read_text()).get('components')
             if previous is not None:
@@ -386,6 +389,8 @@ def restore_cache(args, report):
                                                       for f, d in fs.items() if previous.get(t, {}).get(f) != d)
         report.update(units.cache_restore(ROOT, Path(directory), maximum, consume_source=True,
                                           unrelated_members=unrelated_ordinary_members if args.scope == 'ordinary' else None))
+        if callable(drop_fn) and report.get('restored'):
+            report['page_cache_drop'] = drop_fn([(ROOT / 'target').resolve()])
 
 
 def _fetch_run_jobs(api, run_id) -> list[dict]:
