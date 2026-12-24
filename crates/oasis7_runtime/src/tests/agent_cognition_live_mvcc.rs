@@ -244,7 +244,10 @@ fn unsigned_world_tick_and_reorg_preconditions_accept_values_above_i64_max() {
         )),
     ))
     .expect("decode strict gt tick envelope");
-    assert!(MvccValidator::validate(&world, &strict_gt_tick).is_err());
+    assert_cognition_live_mvcc_err(
+        &MvccValidator::validate(&world, &strict_gt_tick),
+        "MvccValidator::validate(&world, &strict_gt_tick)",
+    );
 
     let high_reorg = i64::MAX as u64 + 1;
     let world = live_world_at(NOW, high_reorg);
@@ -277,7 +280,10 @@ fn unsigned_world_tick_and_reorg_preconditions_accept_values_above_i64_max() {
             high_reorg,
         ))
         .expect("decode strict gt reorg envelope");
-    assert!(MvccValidator::validate(&world, &strict_gt_reorg).is_err());
+    assert_cognition_live_mvcc_err(
+        &MvccValidator::validate(&world, &strict_gt_reorg),
+        "MvccValidator::validate(&world, &strict_gt_reorg)",
+    );
 }
 
 #[test]
@@ -355,4 +361,20 @@ fn agent_intent_binding_mismatch_is_rejected_without_world_effect() {
         .expect_err("AgentIntentV2 request digest mismatch must fail closed");
     assert_eq!(error.code(), "intent_conflict");
     assert_eq!(fingerprint(&world), before);
+}
+
+fn assert_cognition_live_mvcc_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

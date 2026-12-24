@@ -238,7 +238,10 @@ fn governed_cutover_executes_world_and_paged_tick_and_rolls_back_to_v0_while_fai
             .module_artifact_bytes
             .remove(&fx.wasm_hash_hex);
         let before_fifo = missing_blob_world.pending_actions.len();
-        assert!(missing_blob_world.step_with_modules(&mut gov_sb).is_err());
+        assert_factory_wear_cutover_err(
+            &missing_blob_world.step_with_modules(&mut gov_sb),
+            "missing_blob_world.step_with_modules(&mut gov_sb)",
+        );
         assert_eq!(missing_blob_world.pending_actions.len(), before_fifo);
 
         // 4. Governed H=2 (`batch_rows = 1`, 3 rows -> 3 WASM batch calls) on PagedActionWorld
@@ -265,15 +268,21 @@ fn governed_cutover_executes_world_and_paged_tick_and_rolls_back_to_v0_while_fai
                     .unwrap();
             let stop = AtomicBool::new(false);
             let mut w = raw_worker(worker_file, &stop);
-            assert!(
+            assert!(matches!(
                 TickFrame::begin_before_fifo(
                     &owner_h2,
                     &control,
                     FactoryDepreciationRoute::WithModules(&mut w),
                     MAX_OWNED,
+                ),
+                Err(
+                    crate::world::capability_authorization_command_stage::event_route::EventRouteFailure::Fatal(
+                        crate::world::paged_actions::PagedActionError::Invalid(
+                            "governed RulePlan manifest missing VerifiedActiveRulePlan binding",
+                        ),
+                    )
                 )
-                .is_err()
-            );
+            ));
             control.with_io(|_, _, _, c| assert!(c.is_poisoned()));
         }
         owner_h2
@@ -486,4 +495,20 @@ fn governed_cutover_executes_stage_s1_batch_and_recovers_from_wal_deterministica
             799_000
         );
     });
+}
+
+fn assert_factory_wear_cutover_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

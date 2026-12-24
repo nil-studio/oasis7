@@ -324,25 +324,25 @@ fn future_epoch_projection_reuses_source_validation_and_never_falls_back() {
     let source_commit = commit(&world);
     let root = world.current_state_root_hash().unwrap();
 
-    assert!(
-        WorldGovernanceMembershipView::read_for_future_epoch(
+    assert_governance_membership_err(
+        &WorldGovernanceMembershipView::read_for_future_epoch(
             &world,
             &source_commit,
             &root,
             "controlled_single_authority",
             2,
-        )
-        .is_err()
+        ),
+        "WorldGovernanceMembershipView::read_for_future_epoch( &world, &source...",
     );
-    assert!(
-        WorldGovernanceMembershipView::read_for_future_epoch(
+    assert_governance_membership_err(
+        &WorldGovernanceMembershipView::read_for_future_epoch(
             &world,
             &source_commit,
             &root,
             "controlled_single_authority",
             1,
-        )
-        .is_err()
+        ),
+        "WorldGovernanceMembershipView::read_for_future_epoch( &world, &source...",
     );
     assert!(
         WorldGovernanceMembershipView::read_for_future_epoch(
@@ -396,4 +396,20 @@ fn future_epoch_projection_reuses_source_validation_and_never_falls_back() {
     )
     .unwrap();
     assert_eq!(projection.effective_registry, None);
+}
+
+fn assert_governance_membership_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

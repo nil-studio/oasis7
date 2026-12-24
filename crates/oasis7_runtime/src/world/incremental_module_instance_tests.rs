@@ -308,8 +308,8 @@ fn instance_change_output_failure_poison_includes_prior_outer_write() {
     let mut changed = instance();
     changed.owner_agent_id = "x".repeat(5000);
     let mut quota = genesis_io();
-    assert!(
-        crate::contribute_module_instance_change(
+    assert_incremental_module_instance_err(
+        &crate::contribute_module_instance_change(
             &qualification,
             "map-key",
             Some(&changed),
@@ -319,17 +319,36 @@ fn instance_change_output_failure_poison_includes_prior_outer_write() {
                 sink: &mut values,
                 memory: &memory,
                 io: &mut quota,
-                cancelled: || false
+                cancelled: || false,
             },
             4096,
-        )
-        .is_err()
+        ),
+        "crate::contribute_module_instance_change( &qualification, \"map-key\", ...",
     );
     let guard = txn.guard();
-    assert!(txn.seal(&guard, &live, 0).is_err());
+    assert_incremental_module_instance_err(
+        &txn.seal(&guard, &live, 0),
+        "txn.seal(&guard, &live, 0)",
+    );
 }
 
 #[path = "incremental_module_instance_physical_tests.rs"]
 mod physical;
 #[path = "incremental_module_instance_recovery_tests.rs"]
 mod recovery;
+
+fn assert_incremental_module_instance_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

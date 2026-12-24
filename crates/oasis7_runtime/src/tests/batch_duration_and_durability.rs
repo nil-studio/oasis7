@@ -188,14 +188,15 @@ fn starter_three_tier_liquidity_quote_is_read_only_and_matches_frozen_execution_
 
     // Verify 1-to-1 parity between delegated preset quotes and live frozen execution
     // across starter 132 Electricity (122 remaining after 10E smelter build).
+    let base_exec_world = starter_smelter_world(122, 2);
+    let mut delegated_world = base_exec_world.clone();
+    install_recipe_delegation(&mut delegated_world, 200);
     for (preset, expected_batches, expected_duration, expected_power, expected_ingots) in [
         (BatchPreset::Small, 2_u32, 1_u32, 16_i64, 6_i64),
         (BatchPreset::Balanced, 6_u32, 3_u32, 48_i64, 18_i64),
         (BatchPreset::FullLoad, 12_u32, 6_u32, 96_i64, 36_i64),
     ] {
-        let mut exec_world = starter_smelter_world(122, 2);
-        let mut delegated_world = exec_world.clone();
-        install_recipe_delegation(&mut delegated_world, 200);
+        let mut exec_world = base_exec_world.clone();
 
         let preset_quote = delegated_world
             .builtin_recipe_quote_for_preset(STARTER_AGENT, SMELTER_ID, IRON_INGOT_RECIPE, preset)

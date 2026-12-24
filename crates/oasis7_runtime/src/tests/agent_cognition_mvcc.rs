@@ -204,7 +204,10 @@ fn precondition_registry_accepts_supported_paths_and_declared_operators() {
             "missing_behavior": "fail"
         }))
         .expect("decode invalid ordering precondition");
-        assert!(MvccValidator::validate_precondition_shape(&invalid_ordering).is_err());
+        assert_cognition_mvcc_err(
+            &MvccValidator::validate_precondition_shape(&invalid_ordering),
+            "MvccValidator::validate_precondition_shape(&invalid_ordering)",
+        );
     }
     assert_eq!(equality_checked, 14);
 }
@@ -235,9 +238,9 @@ fn runtime_identity_and_resource_registry_reject_noncanonical_or_unknown_values(
         "missing_behavior": "fail"
     }))
     .expect("decode unknown resource precondition");
-    assert!(
-        MvccValidator::validate_precondition_shape(&unknown_resource).is_err(),
-        "unknown resource paths must not pass generic shape validation"
+    assert_cognition_mvcc_err(
+        &MvccValidator::validate_precondition_shape(&unknown_resource),
+        "unknown resource paths must not pass generic shape validation",
     );
 }
 
@@ -368,4 +371,20 @@ fn provider_delay_cannot_block_world_step_or_create_an_effect_before_validation(
     assert_eq!(pending.disposition(), "pending");
     assert_eq!(pending.provider_invocation_count(), 0);
     assert_unchanged(&world, &before);
+}
+
+fn assert_cognition_mvcc_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

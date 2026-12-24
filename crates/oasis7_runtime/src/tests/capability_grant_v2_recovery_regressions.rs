@@ -283,9 +283,9 @@ fn capability_recovery_rejects_effect_only_tail_before_command_commit() {
                 response,
                 &mut retry_sandbox,
             );
-            assert!(
-                retry.is_err(),
-                "an incomplete effect-only transaction must not be retryable"
+            assert_grant_v2_recovery_err(
+                &retry,
+                "an incomplete effect-only transaction must not be retryable",
             );
             assert_eq!(
                 retry_sandbox.calls, 0,
@@ -382,15 +382,31 @@ fn capability_recovery_rejects_emit_only_tail_before_command_commit() {
                 response,
                 &mut retry_sandbox,
             );
-            assert!(
-                retry.is_err(),
-                "an incomplete emit-only transaction must not be retryable"
+            assert_grant_v2_recovery_err(
+                &retry,
+                "an incomplete emit-only transaction must not be retryable",
             );
             assert_eq!(
                 retry_sandbox.calls, 0,
                 "crash recovery must not execute the emit command a second time"
             );
             panic!("emit-only crash tail was accepted instead of returning JournalMismatch");
+        }
+    }
+}
+
+fn assert_grant_v2_recovery_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
         }
     }
 }
