@@ -426,7 +426,7 @@ pub struct World {
     /// Process-local authenticated CAS access. It is intentionally absent from
     /// snapshots and survives only in-memory World clones.
     #[serde(skip, default)]
-    formal_history_reader: Option<formal_retention::AttachedFormalHistory>,
+    pub(crate) formal_history_reader: Option<formal_retention::AttachedFormalHistory>,
     /// Process-local BFT parent and execution phase, rebuilt from the driver's
     /// independently verified cursor; never restored from a Snapshot.
     /// Heap allocation bounds World construction and clone stack frames.
@@ -507,7 +507,7 @@ pub struct World {
     #[serde(default)]
     tick_consensus_rejection_audit_events: Vec<TickConsensusRejectionAuditEvent>,
     #[serde(default)]
-    governance_execution_policy: GovernanceExecutionPolicy,
+    pub(crate) governance_execution_policy: GovernanceExecutionPolicy,
     #[serde(default)]
     governance_finality_epoch_snapshots: BTreeMap<u64, GovernanceFinalityEpochSnapshot>,
     #[serde(default)]

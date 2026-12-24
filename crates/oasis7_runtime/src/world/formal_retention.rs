@@ -42,8 +42,8 @@ const MAX_ESTIMATED_NEW_LEAF_BYTES_PER_PLAN: usize = 16 * 1024 * 1024;
 const MAX_RESULT_BYTES_IN_LEAF: usize = BUSINESS_INDEX_MAX_LEAF_BYTES - 16 * 1024;
 const MAX_INDEXED_RESULT_REFS: usize = 2;
 
-pub(super) struct AttachedFormalHistory {
-    pub(super) parent: Option<VerifiedFormalRetainedHistoryParentV1>,
+pub(crate) struct AttachedFormalHistory {
+    pub(crate) parent: Option<VerifiedFormalRetainedHistoryParentV1>,
     view: FormalRetainedHistoryIndexViewV1,
     reader: super::SharedFormalHistoryReader,
     candidate_installed: bool,

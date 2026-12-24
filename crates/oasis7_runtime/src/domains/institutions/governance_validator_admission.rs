@@ -1,4 +1,4 @@
-use crate::world::governance::{DEFAULT_GOVERNANCE_VALIDATOR_STAKE, FinalityAdmission};
+use crate::world::governance::{DEFAULT_GOVERNANCE_VALIDATOR_STAKE, decode_hex_array};
 use crate::{
     GovernanceFinalitySignerRegistry, GovernanceValidatorAdmissionRecord,
     GovernanceValidatorAdmissionStatus, World, WorldError,

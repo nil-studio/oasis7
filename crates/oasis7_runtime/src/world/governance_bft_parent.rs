@@ -23,8 +23,8 @@ mod header_parent;
 
 #[derive(Debug, Clone)]
 pub(crate) struct BftGovernanceParentV2 {
-    pub(super) schedule: BftGovernanceSchedule,
-    pub(super) controller_registry: Option<GovernanceMainTokenControllerRegistry>,
+    pub(crate) schedule: BftGovernanceSchedule,
+    pub(crate) controller_registry: Option<GovernanceMainTokenControllerRegistry>,
     pub(super) rotation_parent:
         super::governance_finality_key_rotation::FinalityKeyRotationParentV1,
     pub(super) formal_handoff: Option<FormalBftHandoffBinding>,
@@ -35,7 +35,7 @@ pub(crate) struct BftGovernanceParentV2 {
 /// has no conversion to V2: the version-specific capability is retained until
 /// the private World execution phase ends.
 #[derive(Debug, Clone)]
-pub(super) enum BftGovernanceSchedule {
+pub(crate) enum BftGovernanceSchedule {
     V2(BftHeightProposerScheduleV2),
     HeaderV3(BftHeaderHeightScheduleV3),
 }

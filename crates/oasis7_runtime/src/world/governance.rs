@@ -65,7 +65,10 @@ fn local_governance_finality_signing_key(seed_label: &str) -> SigningKey {
     SigningKey::from_bytes(&private_key_bytes)
 }
 
-fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], WorldError> {
+pub(crate) fn decode_hex_array<const N: usize>(
+    raw: &str,
+    label: &str,
+) -> Result<[u8; N], WorldError> {
     decode_hex_array_with_admission(raw, label, &mut FinalityAdmission::hot())
 }
 pub(in crate::world) fn decode_hex_array_with_admission<const N: usize, C: FnMut() -> bool>(
