@@ -22,6 +22,7 @@ pub mod cognition_wake;
 pub mod consensus;
 pub mod control_page_cbor;
 pub mod error;
+pub mod fleet_relay_arbitration;
 pub mod industrial_work;
 pub mod session_delegation;
 pub mod snapshot_view;
