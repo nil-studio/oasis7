@@ -8,14 +8,14 @@
 
 ## 1. Executive Summary
 - Problem Statement: Web UI 验收若缺少统一启动、采样、门禁与故障分级，且未区分 Viewer 页面与 launcher 控制面的驱动优先级，容易出现“看起来可用但证据不可复现”的假通过。
-- Proposed Solution: 保留 agent-browser 作为 Viewer 页面默认闭环方案，但把“逐步执行命令与证据采样”下沉到 `web-ui-agent-browser-closure-manual.manual.md`；本 PRD 只维护边界、成功标准与发布/阻断口径。同时显式规定 `oasis7_web_launcher` / launcher Web 控制面先用 GUI Agent 驱动产品动作，再用页面校验状态与字段，并统一接入当前 repo-owned Web 回归脚本与 fail-fast 处置。
+- Proposed Solution: 保留 agent-browser 作为 Viewer 页面默认闭环方案，但把“逐步执行命令与证据采样”下沉到 `web-ui-agent-browser-closure-manual.manual.md`；本 PRD 只维护边界、成功标准与发布/阻断口径。原 `oasis7_web_launcher` 及其 `/api/gui-agent/*` 接口已随 `#10571`（`#10813` / `#10827`）退役，现行本地启动器栈统一由 `oasis7_game_launcher` 与 `scripts/run-launcher-stack.sh` 编排，并接入当前 repo-owned Web 回归脚本与 fail-fast 处置。
 - Success Criteria:
   - SC-1: S6 Web 闭环流程可由手册命令一键复现，并明确区分 Viewer 与 launcher 控制面两类 surface。
   - SC-2: Viewer 默认 `open ... --headed`，并附带 `--use-angle=gl,--ignore-gpu-blocklist`；实际命中 software renderer 时按 [S6 renderer/验收目的分流](../../../testing-manual.md#testing-software-renderer-scope)，只允许 `viewer` / compat alias 的最小 DOM 闭环继续，不能据此完成 GPU、完整视觉、producer 或 release/playability 验收。
   - SC-3: 至少输出 `snapshot + console + screenshot + state` 证据。
   - SC-4: 当前 repo-owned Web 回归脚本可直接复用手册约束。
   - SC-5: 文档迁移后统一 `.prd.md` 需求与 `.manual.md` 操作手册命名，执行结果记录在实际 PR、CI 与评审中（Issue 按需）并通过治理检查。
-  - SC-6: `oasis7_web_launcher` 的产品动作路径默认走 GUI Agent，不再把 canvas 直点或纯 agent-browser 动作作为首选执行链路。
+  - SC-6: 启动器编排与 Viewer Web 页面职责分离：启动器栈由 `oasis7_game_launcher` / `scripts/run-launcher-stack.sh` 驱动（原 `oasis7_web_launcher` 及 `/api/gui-agent/*` 已随 `#10571` 退役），Viewer 页面闭环统一走 `agent-browser` / Playwright 规范链路。
   - SC-7: 当 Viewer 进入 `renderMode=viewer` 且 auth bootstrap 可用时，QA 可通过专用脚本稳定复验 prompt apply/rollback、chat ack 与消息流采样，并将 `agent_spoke` 缺失分级为可追溯失败签名；仅 canonical Viewer 可通过该回归。
   - SC-8: 当 runtime 以 `OASIS7_RUNTIME_AGENT_CHAT_ECHO=1` 启动时，Viewer Web 闭环应能稳定看到标准 `AgentSpoke` 事件，并将其汇入统一消息流。
 
@@ -26,7 +26,7 @@
 ## 2. User Experience & Functionality
 - User Personas:
   - Web 闭环执行者：按手册运行 agent-browser 并归档证据。
-  - 启动器控制面执行者：通过 GUI Agent 驱动 `oasis7_web_launcher` 产品动作，并用页面核对结果。
+  - 启动器栈执行者：通过 `oasis7_game_launcher` / `scripts/run-launcher-stack.sh` 编排本地栈并用页面核对结果（原 `oasis7_web_launcher` GUI Agent 已随 `#10571` 退役）。
   - 发布负责人：用一键脚本快速判断是否可放行。
   - 故障值守人员：根据 fail-fast 等级快速定位问题归属。
 - User Scenarios & Frequency:
@@ -75,11 +75,11 @@
   - 不在本专题扩展非 Web 场景测试规范。
 
 ## 3. AI System Requirements (If Applicable)
-- Tool Requirements: 使用并通过 `agent-browser 0.37.1` 的 `--version` 验证（二进制缺失时先安装；浏览器依赖用 `agent-browser install` 补齐），并先运行 `doctor --offline --quick --json`；Viewer 页面自动化的每条命令必须绑定 worktree-scoped named session，通过 `session info/list` 记录诊断并显式关闭本轮自有 session。默认通过 `--use-angle=gl,--ignore-gpu-blocklist` 固定硬件 WebGL 路径（可用 `AGENT_BROWSER_ARGS` 覆盖）；`oasis7_web_launcher` 的 GUI Agent 接口用于 launcher 控制面动作驱动；执行环境需保证两者均可直接调用。
+- Tool Requirements: 使用并通过 `agent-browser 0.37.1` 的 `--version` 验证（二进制缺失时先安装；浏览器依赖用 `agent-browser install` 补齐），并先运行 `doctor --offline --quick --json`；Viewer 页面自动化的每条命令必须绑定 worktree-scoped named session，通过 `session info/list` 记录诊断并显式关闭本轮自有 session。默认通过 `--use-angle=gl,--ignore-gpu-blocklist` 固定硬件 WebGL 路径（可用 `AGENT_BROWSER_ARGS` 覆盖）；启动器栈由 `oasis7_game_launcher` 与 `scripts/run-launcher-stack.sh` 编排（原 `oasis7_web_launcher` GUI Agent 接口已随 `#10571` 退役）。
 - Evaluation Strategy: 通过所选 driver 的实际动作结果、门禁通过率和故障分级命中率评估闭环质量；测试 API 可用性只评价显式测试 profile。
 
 ## 4. Technical Specifications
-- Architecture Overview: Web 闭环按 surface 分为两条路径：`oasis7_service_gateway` / Viewer 页面由 `web-ui-agent-browser-closure-manual.manual.md` 负责逐步执行与证据采样，PRD 负责约束与验收；`oasis7_web_launcher` / launcher Web 控制面由 GUI Agent 负责产品动作驱动，再由页面校验状态与字段；发布脚本承载标准化验收与总结。
+- Architecture Overview: Web 闭环按职责分层：`oasis7_service_gateway` / Viewer 页面由 `web-ui-agent-browser-closure-manual.manual.md` 负责逐步执行与证据采样，PRD 负责约束与验收；本地启动器栈统一经 `oasis7_game_launcher` 与 `scripts/run-launcher-stack.sh` 编排（原 `oasis7_web_launcher` 及 `/api/gui-agent/*` 已随 `#10571` 退役）；发布脚本承载标准化验收与总结。
 - Integration Points:
   - `testing-manual.md`
   - `doc/testing/manual/web-ui-agent-browser-closure-manual.manual.md`
@@ -88,7 +88,7 @@
   - `scripts/viewer-software-safe-step-regression.sh`
   - `scripts/viewer-software-safe-chat-regression.sh`
   - `agent-browser 0.37.1` CLI（通过 `PATH` 调用并用 `--version` 验证）
-  - `oasis7_web_launcher` GUI Agent 接口（`/api/gui-agent/*`）
+  - `crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher.rs` 与 `scripts/run-launcher-stack.sh`（原 `oasis7_web_launcher` 及 `/api/gui-agent/*` 已随 `#10571` 退役）
   - `window.__AW_TEST__`（历史 debug/test 接口库存：`runSteps/setMode/focus/select/sendControl/getState`；仅显式测试构建/opt-in 范围适用，不作为 release UI 输入或验收前提）
 - Edge Cases & Error Handling:
   - F1 `ERR_CONNECTION_REFUSED`: launcher 未就绪或已退出；先确认端口监听再重试。
