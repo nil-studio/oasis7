@@ -203,8 +203,10 @@ class WarningTests(unittest.TestCase):
         self.assertLess(scoped_system, full_loop)
         self.assertLess(full_loop, verdict)
         historical = text[full_loop:verdict]
-        self.assertIn('"scripts/${checker}.py" --warn-only', historical)
-        self.assertIn('--repo-root "$repo_root" --full-corpus', historical)
+        self.assertNotIn('--warn-only', historical)
+        self.assertIn('"scripts/${checker}.py" \\\n      --repo-root "$repo_root" --full-corpus', historical)
+        self.assertIn('scripts/check-doc-cargo-test-commands.py', historical)
+        self.assertIn('scripts/check-governance-hygiene-three-tier-report.py', historical)
         for flag in ('--base', '--head', '--worktree'):
             self.assertNotIn(flag, historical)
         self.assertIn('fail "${checker} full-corpus check failed"', historical)
@@ -214,5 +216,25 @@ class WarningTests(unittest.TestCase):
         self.assertIn('scripts/doc-core-content-check.py \\', text)
         self.assertNotIn('document-corpus-inventory-check.py', text)
         self.assertNotIn('continue-on-error',text)
+
+    def test_full_corpus_blocks_hard_factual_errors_unless_warn_only(self):
+        eng_prd = self.root / 'doc/engineering/strict.prd.md'
+        eng_prd.parent.mkdir(parents=True)
+        eng_prd.write_text('# Engineering PRD\n\n### REQ-ENG-001\n- 实现状态：已验证\n', encoding='utf-8')
+        strict_core = self.invoke('doc-core-content-check.py', '--full-corpus')
+        self.assertEqual(strict_core.returncode, 1, strict_core.stdout + strict_core.stderr)
+        self.assertIn('missing-status-evidence', strict_core.stdout)
+        warn_core = self.invoke('doc-core-content-check.py', '--full-corpus', '--warn-only')
+        self.assertEqual(warn_core.returncode, 0, warn_core.stdout + warn_core.stderr)
+        eng_prd.unlink()
+
+        broken_design = self.root / 'doc/system/broken-link.design.md'
+        broken_design.parent.mkdir(parents=True, exist_ok=True)
+        broken_design.write_text('# Compact design\n[upstream](../product/missing.prd.md)\n', encoding='utf-8')
+        strict_sys = self.invoke('system-design-traceability-check.py', '--full-corpus')
+        self.assertEqual(strict_sys.returncode, 1, strict_sys.stdout + strict_sys.stderr)
+        self.assertIn('trace-declared-link-invalid', strict_sys.stdout)
+        warn_sys = self.invoke('system-design-traceability-check.py', '--full-corpus', '--warn-only')
+        self.assertEqual(warn_sys.returncode, 0, warn_sys.stdout + warn_sys.stderr)
 
 if __name__=='__main__': unittest.main()

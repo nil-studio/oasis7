@@ -1,6 +1,85 @@
 //! Pure quote over the same authenticated canonical pin as the captured task.
+use super::quote_common::{PrivateQuoteEndpoint, PrivateQuoteEval, process_private_quote};
 use super::*;
+use oasis7_runtime::RuntimeCognitionBaseBindingV1;
 use oasis7_world_service::task_recipe_quote::*;
+
+struct RecipeQuoteEndpoint;
+
+impl PrivateQuoteEndpoint for RecipeQuoteEndpoint {
+    type Request = TaskRecipeQuoteRequestV1;
+    type Response = TaskRecipeQuoteResponseV1;
+
+    const PATH: &'static str = TASK_RECIPE_QUOTE_PATH;
+    const ACTION_KIND: &'static str = "ScheduleRecipe";
+
+    fn verify_request(proof: &SignedReadRequest<Self::Request>) -> Result<(), PrivateError> {
+        verify_recipe_quote_request(proof).map_err(|_| PrivateError::Invalid)
+    }
+
+    fn context_proof(req: &Self::Request) -> &SignedReadRequest<TaskContextGetV1> {
+        &req.context_proof
+    }
+
+    fn expected_base_binding(req: &Self::Request) -> &RuntimeCognitionBaseBindingV1 {
+        &req.expected_base_binding
+    }
+
+    fn precheck_spec(req: &Self::Request) -> bool {
+        oasis7_runtime::builtin_or_progression_recipe_plan(&req.recipe_id, req.batches).is_some()
+    }
+
+    fn target_object_id(req: &Self::Request) -> &str {
+        req.factory_id.as_str()
+    }
+
+    fn evaluate(
+        req: &Self::Request,
+        eval: PrivateQuoteEval<'_>,
+    ) -> Result<Self::Response, PrivateError> {
+        let denied_response = || {
+            TaskRecipeQuoteResponseV1::Denied(Box::new(TaskRecipeQuoteDeniedV1 {
+                schema_revision: 1,
+                context: eval.context_proof.request.context.clone(),
+                read_commit: eval.pinned.commit.clone(),
+                current_public_context: eval.captured.current_public_context.clone(),
+                reason: RecipeQuoteDenialV1::RecipeNotAuthorized,
+                no_action_submitted: true,
+            }))
+        };
+        if eval.authorized {
+            match eval.pinned.world.builtin_recipe_quote(
+                eval.agent_id,
+                &req.factory_id,
+                &req.recipe_id,
+                req.batches,
+            ) {
+                Ok(quote) => Ok(TaskRecipeQuoteResponseV1::Quote(Box::new(
+                    TaskRecipeQuoteV1 {
+                        schema_revision: 1,
+                        context: eval.context_proof.request.context.clone(),
+                        read_commit: eval.pinned.commit.clone(),
+                        current_public_context: eval.captured.current_public_context.clone(),
+                        quote,
+                    },
+                ))),
+                Err(error) if is_recipe_delegation_denial(&error) => Ok(denied_response()),
+                Err(_) => Err(PrivateError::Forbidden),
+            }
+        } else {
+            Ok(denied_response())
+        }
+    }
+
+    fn validate_output(
+        output: &Self::Response,
+        proof: &SignedReadRequest<Self::Request>,
+    ) -> Result<(), PrivateError> {
+        output
+            .validate_against(proof)
+            .map_err(|_| PrivateError::Recovery)
+    }
+}
 
 pub(super) fn process(
     service: &Service<'_>,
@@ -8,107 +87,7 @@ pub(super) fn process(
     body: &[u8],
     before_delivery: impl FnOnce(),
 ) -> Result<Value, PrivateError> {
-    let proof: SignedReadRequest<TaskRecipeQuoteRequestV1> =
-        parse(body).map_err(|_| PrivateError::Invalid)?;
-    verify_recipe_quote_request(&proof).map_err(|_| PrivateError::Invalid)?;
-    let context_proof = &proof.request.context_proof;
-    let fence = &context_proof.request.context.fence;
-    let pinned = service.pin(None)?;
-    let task = validate_pinned_task(service, &pinned, fence, &proof.subject_public_key, true)?;
-    let pinned = task.pinned;
-    let captured = load_captured(service, store, context_proof, &task)?;
-    let current_base_binding = pinned
-        .world
-        .current_cognition_base_binding()
-        .map_err(|_| PrivateError::Unavailable)?;
-    if !oasis7_client_api::world_service::task_context::task_fenced_base_binding_compatible(
-        &proof.request.expected_base_binding,
-        &current_base_binding,
-        context_proof.request.context.valid_until_tick.0,
-    ) {
-        return Err(PrivateError::QuoteBaseDrift);
-    }
-    if oasis7_runtime::builtin_or_progression_recipe_plan(
-        &proof.request.recipe_id,
-        proof.request.batches,
-    )
-    .is_none()
-    {
-        return Err(PrivateError::Forbidden);
-    }
-    // Classify only missing/ineligible object delegation after authenticating the full task.
-    // Never expose another owner's factory existence or the private grant set.
-    let authorized = pinned
-        .world
-        .agent_delegation_authorizations(&fence.agent_id)
-        .map_err(|_| PrivateError::Forbidden)?
-        .iter()
-        .any(|a| {
-            !a.grant.revoked
-                && a.grant.object_id == proof.request.factory_id
-                && a.grant
-                    .action_kinds
-                    .iter()
-                    .any(|kind| kind == "ScheduleRecipe")
-        });
-    let denied_response = || {
-        TaskRecipeQuoteResponseV1::Denied(Box::new(TaskRecipeQuoteDeniedV1 {
-            schema_revision: 1,
-            context: context_proof.request.context.clone(),
-            read_commit: pinned.commit.clone(),
-            current_public_context: captured.current_public_context.clone(),
-            reason: RecipeQuoteDenialV1::RecipeNotAuthorized,
-            no_action_submitted: true,
-        }))
-    };
-    let output = if authorized {
-        match pinned.world.builtin_recipe_quote(
-            &fence.agent_id,
-            &proof.request.factory_id,
-            &proof.request.recipe_id,
-            proof.request.batches,
-        ) {
-            Ok(quote) => TaskRecipeQuoteResponseV1::Quote(Box::new(TaskRecipeQuoteV1 {
-                schema_revision: 1,
-                context: context_proof.request.context.clone(),
-                read_commit: pinned.commit.clone(),
-                current_public_context: captured.current_public_context.clone(),
-                quote,
-            })),
-            Err(error) if is_recipe_delegation_denial(&error) => denied_response(),
-            Err(_) => return Err(PrivateError::Forbidden),
-        }
-    } else {
-        denied_response()
-    };
-    output
-        .validate_against(&proof)
-        .map_err(|_| PrivateError::Recovery)?;
-    before_delivery();
-    let fresh = service.pin(None)?;
-    let fresh_task = validate_pinned_task(service, &fresh, fence, &proof.subject_public_key, true)?;
-    fresh_task
-        .history
-        .validate_prefix_capture(&context_proof.request.context, &proof.subject_public_key)
-        .map_err(|error| {
-            capture_validation_conflict(
-                &fresh_task.pinned.world,
-                &context_proof.request.context,
-                ReadCheckPoint::Delivery,
-                &error,
-            )
-        })?;
-    check_record_live(
-        fresh_task.pinned,
-        &captured.prepared,
-        Some(ReadCheckPoint::Delivery),
-    )?;
-    if fresh_task.pinned.commit != pinned.commit {
-        return Err(PrivateError::QuoteDeliveryDrift);
-    }
-    service
-        .signed(TASK_RECIPE_QUOTE_PATH, &proof, output)
-        .map_err(PrivateError::from)
+    process_private_quote::<RecipeQuoteEndpoint>(service, store, body, before_delivery)
 }
 
 fn is_recipe_delegation_denial(error: &oasis7_runtime::WorldError) -> bool {

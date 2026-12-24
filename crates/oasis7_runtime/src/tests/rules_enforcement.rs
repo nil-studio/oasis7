@@ -220,31 +220,7 @@ fn install_m1_transfer_rule_from_hash(world: &mut World, wasm_hash: String) {
     world.apply_proposal(proposal_id).unwrap();
 }
 
-#[derive(Debug, Clone)]
-pub(super) struct MapSandbox {
-    outputs: BTreeMap<String, ModuleOutput>,
-}
-
-impl MapSandbox {
-    pub(super) fn new(outputs: BTreeMap<String, ModuleOutput>) -> Self {
-        Self { outputs }
-    }
-}
-
-impl ModuleSandbox for MapSandbox {
-    fn call(&mut self, request: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
-        self.outputs
-            .get(&request.module_id)
-            .cloned()
-            .ok_or_else(|| ModuleCallFailure {
-                module_id: request.module_id.clone(),
-                trace_id: request.trace_id.clone(),
-                code: ModuleCallErrorCode::SandboxUnavailable,
-                detail: "module output missing".to_string(),
-            })
-    }
-}
-
+#[cfg(feature = "test_tier_full")]
 pub(in crate::tests) fn install_rule_modules(
     world: &mut World,
     action_kind: &str,
@@ -315,34 +291,6 @@ pub(in crate::tests) fn install_rule_modules(
         .approve_proposal(proposal_id, "bob", ProposalDecision::Approve)
         .unwrap();
     world.apply_proposal(proposal_id).unwrap();
-}
-
-pub(super) fn rule_decision_with_notes(
-    action_id: u64,
-    verdict: RuleVerdict,
-    override_action: Option<Action>,
-    notes: &[&str],
-) -> RuleDecision {
-    RuleDecision {
-        action_id,
-        verdict,
-        override_action,
-        cost: ResourceDelta::default(),
-        notes: notes.iter().map(|note| note.to_string()).collect(),
-    }
-}
-
-pub(super) fn rule_decision_output(decision: RuleDecision) -> ModuleOutput {
-    ModuleOutput {
-        new_state: None,
-        effects: Vec::new(),
-        emits: vec![ModuleEmit {
-            kind: "rule.decision".to_string(),
-            payload: serde_json::to_value(decision).unwrap(),
-        }],
-        tick_lifecycle: None,
-        output_bytes: 256,
-    }
 }
 
 #[test]

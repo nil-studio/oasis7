@@ -123,10 +123,13 @@ pub(super) fn write_feedback_submit_error(
     error: &str,
 ) -> Result<(), String> {
     let payload = ChainFeedbackSubmitResponse::error(error);
-    let body = serde_json::to_vec_pretty(&payload)
-        .map_err(|err| format!("failed to encode feedback submit error payload: {err}"))?;
-    super::write_json_response(stream, status_code, body.as_slice(), false)
-        .map_err(|err| format!("failed to write feedback submit error response: {err}"))
+    super::runtime_submission::write_submit_json_response(
+        stream,
+        status_code,
+        &payload,
+        "feedback submit error response",
+        false,
+    )
 }
 
 fn build_feedback_id(

@@ -1,4 +1,90 @@
-use super::*;
+use super::super::*;
+use super::pos;
+use oasis7_agent_api::world_action::ResourceKind;
+
+fn register_agents(world: &mut World, agent_ids: &[&str]) {
+    for (index, agent_id) in agent_ids.iter().enumerate() {
+        world.submit_action(Action::RegisterAgent {
+            agent_id: (*agent_id).to_string(),
+            pos: pos(index as i64, 0),
+        });
+    }
+    world.step().expect("register agents");
+}
+
+fn last_domain_event(world: &World) -> &DomainEvent {
+    let event = world.journal().events.last().expect("domain event");
+    let WorldEventBody::Domain(domain_event) = &event.body else {
+        panic!("expected domain event");
+    };
+    domain_event
+}
+
+fn assert_latest_rule_denied_contains(world: &World, needle: &str) {
+    let notes = world
+        .journal()
+        .events
+        .iter()
+        .rev()
+        .find_map(|event| match &event.body {
+            WorldEventBody::Domain(DomainEvent::ActionRejected {
+                reason: RejectReason::RuleDenied { notes },
+                ..
+            }) => Some(notes),
+            _ => None,
+        })
+        .expect("rule denied event");
+    assert!(
+        notes.iter().any(|note| note.contains(needle)),
+        "expected reject note containing '{needle}', got {notes:?}"
+    );
+}
+
+fn authorize_policy_update(world: &mut World, operator_agent_id: &str, proposal_key: &str) {
+    world.submit_action(Action::OpenGovernanceProposal {
+        proposer_agent_id: operator_agent_id.to_string(),
+        proposal_key: proposal_key.to_string(),
+        title: format!("title.{proposal_key}"),
+        description: "runtime proposal".to_string(),
+        options: vec!["approve".to_string(), "reject".to_string()],
+        voting_window_ticks: 1,
+        quorum_weight: 3,
+        pass_threshold_bps: 5_000,
+    });
+    world.step().expect("open governance proposal");
+
+    world.submit_action(Action::CastGovernanceVote {
+        voter_agent_id: operator_agent_id.to_string(),
+        proposal_key: proposal_key.to_string(),
+        option: "approve".to_string(),
+        weight: 3,
+    });
+    world
+        .step()
+        .expect("cast governance vote for policy authorization");
+
+    for _ in 0..2 {
+        let proposal = world
+            .state()
+            .governance_proposals
+            .get(proposal_key)
+            .expect("policy authorization proposal exists");
+        if proposal.status != GovernanceProposalStatus::Open {
+            break;
+        }
+        world
+            .step()
+            .expect("advance governance proposal to finalize");
+    }
+
+    let proposal = world
+        .state()
+        .governance_proposals
+        .get(proposal_key)
+        .expect("policy authorization proposal finalized");
+    assert_eq!(proposal.status, GovernanceProposalStatus::Passed);
+    assert!(proposal.total_weight_at_finalize >= 3);
+}
 
 #[test]
 fn update_gameplay_policy_requires_governance_authorization() {

@@ -31,6 +31,87 @@ STATUS_FIELDS = ('系统设计状态', '实现状态', '系统设计依据', '�
 DESIGN_STATUS = {'未核实', '未设计', '部分覆盖', '已覆盖', '不适用'}
 IMPLEMENTATION_STATUS = {'未核实', '未实现', '部分实现', '已实现待验证', '已验证'}
 ADVISORY_CODES = frozenset({'missing-core-section', 'invalid-structure-tailoring', 'missing-status-field'})
+EXCLUDED_NONPRODUCT_PRD_DIRS = frozenset({
+    'product', '.governance', 'novel', 'novels', 'fiction',
+    'devlog', 'evidence', 'archive', 'templates', 'examples', 'fixtures',
+})
+
+
+def is_nonproduct_prd_path(path: str) -> bool:
+    normalized = Path(path).as_posix()
+    parts = Path(normalized).parts
+    if len(parts) < 3 or parts[0] != 'doc':
+        return False
+    if any(part in EXCLUDED_NONPRODUCT_PRD_DIRS for part in parts[1:-1]):
+        return False
+    return normalized.endswith('.prd.md') or parts[-1] == 'prd.md'
+
+
+def is_governed_prd_path(path: str) -> bool:
+    return (
+        (path.startswith('doc/product/') and (path.endswith('.prd.md') or path.endswith('/prd.md')))
+        or is_nonproduct_prd_path(path)
+    )
+
+
+def prd_lifecycle_value(text: str) -> str:
+    identity = product.document_identity_text(text)
+    for key in ('生命周期', '状态'):
+        val = product.metadata_value(identity, key)
+        if val:
+            cleaned = val.strip('` ').lower()
+            if cleaned in {'superseded', 'retired', 'active'}:
+                return cleaned
+    for _, line in product.visible_lines(text)[:30]:
+        if re.match(r'^ {0,3}##\s', line):
+            break
+        m = re.match(r'^\s*(?:[-+*]\s+)?(?:生命周期|状态)\s*[:：]\s*(.+?)\s*$', line)
+        if m:
+            cleaned = m[1].strip('` ').lower()
+            if cleaned in {'superseded', 'retired', 'active'}:
+                return cleaned
+    return ''
+
+
+def collect_nonproduct_prds(root: Path) -> list[tuple[str, str]]:
+    doc_root = root / 'doc'
+    if not doc_root.exists():
+        return []
+    if doc_root.is_symlink():
+        raise OSError('symlink-not-allowed: doc')
+    documents: list[tuple[str, str]] = []
+
+    def walk_error(error):
+        raise error
+
+    for directory, dirs, files in system.os.walk(doc_root, followlinks=False, onerror=walk_error):
+        parent = Path(directory)
+        for name in sorted(dirs[:]):
+            path = parent / name
+            if name in EXCLUDED_NONPRODUCT_PRD_DIRS:
+                dirs.remove(name)
+            elif path.is_symlink():
+                raise OSError(f'symlink-not-allowed: {path.relative_to(root).as_posix()}')
+        for name in sorted(files):
+            path = parent / name
+            relative = path.relative_to(root).as_posix()
+            if not is_nonproduct_prd_path(relative):
+                continue
+            if path.is_symlink():
+                raise OSError(f'symlink-not-allowed: {relative}')
+            documents.append((relative, system.full_corpus_read(root, path, required=True)))
+    return sorted(documents)
+
+
+def changed_nonproduct_prd_paths(root: Path, source_base: str, head: str, include_worktree: bool) -> list[str]:
+    candidates = set(
+        product.run_git(root, 'diff', '--name-only', '--diff-filter=ACMR', source_base, head, '--', 'doc').splitlines()
+    )
+    if include_worktree:
+        candidates.update(product.run_git(root, 'diff', '--name-only', '--cached', '--diff-filter=ACMR', head, '--', 'doc').splitlines())
+        candidates.update(product.run_git(root, 'diff', '--name-only', '--diff-filter=ACMR', '--', 'doc').splitlines())
+        candidates.update(product.run_git(root, 'ls-files', '--others', '--exclude-standard', '--', 'doc').splitlines())
+    return sorted(path for path in candidates if path and is_nonproduct_prd_path(path))
 
 
 def finding(path, line, code, message):
@@ -221,9 +302,9 @@ def check_status(path, text, *, root=None, read_target=None, read_design_relatio
 
 def newly_broken_status_relations(root, base, head, worktree, selected_paths, read_target, *, read_design_relations=None):
     """Unchanged consumers only pay for newly broken relations, never legacy debt."""
-    paths = set(product.run_git(root, 'ls-tree', '-r', '--name-only', head, '--', 'doc/product').splitlines())
+    paths = set(product.run_git(root, 'ls-tree', '-r', '--name-only', head, '--', 'doc').splitlines())
     if worktree:
-        paths.update(product.run_git(root, 'ls-files', '--others', '--exclude-standard', '--', 'doc/product').splitlines())
+        paths.update(product.run_git(root, 'ls-files', '--others', '--exclude-standard', '--', 'doc').splitlines())
     errors = []
     @lru_cache(maxsize=None)
     def base_reader(target):
@@ -234,14 +315,13 @@ def newly_broken_status_relations(root, base, head, worktree, selected_paths, re
     def relation_findings(path, text, reader, design_relations):
         if not text:
             return []
-        lifecycle = product.metadata_value(product.document_identity_text(text), '生命周期')
-        if lifecycle and lifecycle.strip('` ') in {'superseded', 'retired'}:
+        if prd_lifecycle_value(text) in {'superseded', 'retired'}:
             return []
         return [error for error in check_status(path, text, root=root, read_target=reader,
                                                 read_design_relations=design_relations)
                 if ': invalid-design-evidence:' in error or ': design-feature-relation-missing:' in error]
     for path in sorted(paths - selected_paths):
-        if not (path.endswith('.prd.md') or path.endswith('/prd.md')):
+        if not is_governed_prd_path(path):
             continue
         current = read_target(root / path)
         old = base_reader(root / path)
@@ -288,10 +368,12 @@ def main():
             selected = [(d.path, d.new_text) for d in documents]
             professional = system.collect_full_corpus(root)
             selected.extend(professional)
+            nonproduct_prds = collect_nonproduct_prds(root)
+            selected.extend(nonproduct_prds)
             previous.update((path, system.previous_design_text(root, corpus_head, corpus_head, path, include_worktree=True)) for path, _ in professional if system.is_module_design_overview(path))
             roots = sum(system.is_module_design_overview(path) for path, _ in professional)
             root_contracts = sum(system.is_module_design_overview(path) and system.design_requires_traceability(path, text, previous.get(path)) for path, text in professional)
-            print(f"doc-core-content: full-corpus selected product={len(documents)} professional={len(professional)} (topic-contracts={len(professional) - roots} module-overviews={roots - root_contracts} module-contracts={root_contracts}); professional designs include all lifecycles")
+            print(f"doc-core-content: full-corpus selected product={len(documents)} professional={len(professional)} (topic-contracts={len(professional) - roots} module-overviews={roots - root_contracts} module-contracts={root_contracts}) nonproduct-prd={len(nonproduct_prds)}; professional designs include all lifecycles")
         else:
             base = product.resolve_commit(root, args.base, 'base')
             head = product.resolve_commit(root, args.head, 'head')
@@ -319,27 +401,44 @@ def main():
                 selected.append((relative, text))
                 previous[relative] = system.previous_design_text(root, source_base, head, relative,
                     include_worktree=args.worktree, rename_origins=rename_origins)
+            for relative in changed_nonproduct_prd_paths(root, source_base, head, args.worktree):
+                if any(existing == relative for existing, _ in selected):
+                    continue
+                text = read_target(root / relative)
+                if text is None:
+                    continue
+                old_text = system.committed_target_text(root, source_base, root / relative)
+                if old_text is not None and [
+                    line.strip() for _, line in product.visible_lines(old_text) if line.strip()
+                ] == [
+                    line.strip() for _, line in product.visible_lines(text) if line.strip()
+                ]:
+                    continue
+                selected.append((relative, text))
         read_design_relations = _design_relations_reader(root, read_target)
         errors = []
         if not args.full_corpus:
             errors.extend(newly_broken_status_relations(root, source_base, head, args.worktree,
                 {path for path, _ in selected}, read_target, read_design_relations=read_design_relations))
         for path, text in selected:
-            lifecycle = product.metadata_value(product.document_identity_text(text), '生命周期')
-            if path.startswith('doc/product/') and lifecycle and lifecycle.strip('` ') in {'superseded', 'retired'}:
+            lifecycle = prd_lifecycle_value(text)
+            if is_governed_prd_path(path) and lifecycle in {'superseded', 'retired'}:
                 print(f'doc-core-content: skipped active core/status rules: {path}: lifecycle={lifecycle}; identity and successor remain checked by product content checker')
                 continue
-            core_findings = check_core(path, text, previous.get(path))
-            errors.extend(core_findings)
-            if not core_findings and any('结构裁剪' in line for _, line in product.visible_lines(text)):
-                print(f'::notice::doc-core-content: {path}: 结构裁剪映射可定位；理由、适用范围和风险仍需人工复核')
-            if path.startswith('doc/product/') and (path.endswith('.prd.md') or path.endswith('/prd.md')):
+            if not is_nonproduct_prd_path(path):
+                core_findings = check_core(path, text, previous.get(path))
+                errors.extend(core_findings)
+                if not core_findings and any('结构裁剪' in line for _, line in product.visible_lines(text)):
+                    print(f'::notice::doc-core-content: {path}: 结构裁剪映射可定位；理由、适用范围和风险仍需人工复核')
+            if is_governed_prd_path(path):
                 errors.extend(check_status(path, text, root=root, read_target=read_target,
                                           read_design_relations=read_design_relations))
         print(f'doc-core-content: checked {len(selected)} documents; selected documents scanned in full, including legacy REQ blocks; unrecognized feature prose and evidence truth require human review')
-        if args.full_corpus:
-            return report_findings(errors, True) if errors else 0
-        return report_classified_findings(errors, ADVISORY_CODES) if errors else 0
+        if not errors:
+            return 0
+        if args.full_corpus and args.warn_only:
+            return report_findings(errors, True)
+        return report_classified_findings(errors, ADVISORY_CODES)
     except (OSError, ValueError) as exc:
         print(f'doc-core-content: error: {exc}', file=sys.stderr)
         return 2

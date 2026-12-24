@@ -1848,7 +1848,7 @@
         "../testing/templates/state-sync-closure-evidence-packet-template.md",
         "../../crates/oasis7_runtime/src/tests/persistence.rs",
         "../../crates/oasis7_runtime/src/tests/execution_transaction_regressions.rs",
-        "../../crates/oasis7_runtime/src/tests/effects.rs",
+        "../../crates/oasis7_runtime/tests/suites/pr_fast_runtime/effects.rs",
         "../../crates/oasis7_runtime/src/tests/module_action_loop_release_controls.rs",
         "../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_authoritative_recovery.rs",
         "../../crates/oasis7_runtime/src/tests/economy_priority_logistics_network_tests.rs"
@@ -1944,7 +1944,7 @@
         "../testing/templates/state-sync-closure-evidence-packet-template.md",
         "../../crates/oasis7_runtime/src/tests/persistence.rs",
         "../../crates/oasis7_runtime/src/tests/execution_transaction_regressions.rs",
-        "../../crates/oasis7_runtime/src/tests/effects.rs",
+        "../../crates/oasis7_runtime/tests/suites/pr_fast_runtime/effects.rs",
         "../../crates/oasis7_runtime/src/tests/module_action_loop_release_controls.rs",
         "../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_authoritative_recovery.rs",
         "../../crates/oasis7_runtime/src/tests/economy_priority_logistics_network_tests.rs"
@@ -2042,7 +2042,7 @@
         "../testing/templates/state-sync-closure-evidence-packet-template.md",
         "../../crates/oasis7_runtime/src/tests/persistence.rs",
         "../../crates/oasis7_runtime/src/tests/execution_transaction_regressions.rs",
-        "../../crates/oasis7_runtime/src/tests/effects.rs",
+        "../../crates/oasis7_runtime/tests/suites/pr_fast_runtime/effects.rs",
         "../../crates/oasis7_runtime/src/tests/module_action_loop_release_controls.rs",
         "../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_authoritative_recovery.rs",
         "../../crates/oasis7_runtime/src/tests/economy_priority_logistics_network_tests.rs"
@@ -2158,7 +2158,7 @@
         "../testing/templates/state-sync-closure-evidence-packet-template.md",
         "../../crates/oasis7_runtime/src/tests/persistence.rs",
         "../../crates/oasis7_runtime/src/tests/execution_transaction_regressions.rs",
-        "../../crates/oasis7_runtime/src/tests/effects.rs",
+        "../../crates/oasis7_runtime/tests/suites/pr_fast_runtime/effects.rs",
         "../../crates/oasis7_runtime/src/tests/module_action_loop_release_controls.rs",
         "../../crates/oasis7_chain_runtime/src/host/execution_bridge/tests/driver_authoritative_recovery.rs",
         "../../crates/oasis7_runtime/src/tests/economy_priority_logistics_network_tests.rs"

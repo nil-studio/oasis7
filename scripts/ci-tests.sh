@@ -2295,12 +2295,8 @@ run_product_doc_governance_check() {
       echo "product-doc-content: event did not provide explicit base/head" >&2
       return 1
     }
-    local corpus_args=()
-    if [[ "$tier" != required || "${OASIS7_CI_PROFILE:-}" == periodic-full || "${OASIS7_CI_PROFILE:-}" == candidate-full ]]; then
-      corpus_args=(--full-corpus)
-    fi
     export OASIS7_PRODUCT_DOC_BASE="$base_oid" OASIS7_PRODUCT_DOC_HEAD="$head_oid"
-    run ./scripts/doc-governance-check.sh "${corpus_args[@]}"
+    run ./scripts/doc-governance-check.sh --full-corpus
   else
     run ./scripts/doc-governance-check.sh --full-corpus
   fi

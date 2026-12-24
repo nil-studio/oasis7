@@ -12,7 +12,7 @@ use std::sync::Arc;
 use crate::state::module_instance_transition::PreparedModuleInstance;
 use crate::state::module_marketplace_transition::PreparedModuleMarketplace;
 use crate::state::module_release_transition::PreparedModuleRelease;
-use crate::world::transition::{
+use crate::transaction::{
     BorrowedWorldView, PreparedStagedCommit, RootInstallContext, StagedTransition, SubsystemDelta,
     TransitionContext, TransitionReject,
 };

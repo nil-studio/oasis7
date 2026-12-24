@@ -196,8 +196,8 @@ fn construction_verification_error_and_unwind_drop_before_refund() {
     for construct in [panic_build as Build, panic_verify as Build] {
         let before = DROPS.with(Cell::get);
         let mut allowance = work(1024, 1024);
-        assert!(
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        assert_budgeted_cbor_err(
+            &std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let _ = root(
                     &memory,
                     &mut allowance,
@@ -205,8 +205,8 @@ fn construction_verification_error_and_unwind_drop_before_refund() {
                     ROOT_BYTES,
                     construct,
                 );
-            }))
-            .is_err()
+            })),
+            "std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let _ = ro...",
         );
         assert!(allowance.bytes_remaining < 1024);
         assert_eq!(DROPS.with(Cell::get), before + 1);
@@ -268,9 +268,9 @@ fn paid_transfer_refuses_full_duplicate_and_foreign_destinations() {
         build,
     )
     .unwrap();
-    assert!(
-        paid.append_into_preallocated_vec(&mut values, &mut foreign_fee)
-            .is_err()
+    assert_budgeted_cbor_err(
+        &paid.append_into_preallocated_vec(&mut values, &mut foreign_fee),
+        "paid.append_into_preallocated_vec(&mut values, &mut foreign_fee)",
     );
     assert!(values.is_empty());
     assert_eq!(memory.used(), backing.bytes());
@@ -293,9 +293,9 @@ fn paid_transfer_refuses_full_duplicate_and_foreign_destinations() {
         build,
     )
     .unwrap();
-    assert!(
-        paid.append_into_preallocated_vec(&mut values, &mut fee)
-            .is_err()
+    assert_budgeted_cbor_err(
+        &paid.append_into_preallocated_vec(&mut values, &mut fee),
+        "paid.append_into_preallocated_vec(&mut values, &mut fee)",
     );
     assert_eq!(values.len(), 1);
     assert_eq!(fee.bytes(), ROOT_BYTES);
@@ -327,7 +327,10 @@ fn paid_transfer_refuses_full_duplicate_and_foreign_destinations() {
         build,
     )
     .unwrap();
-    assert!(paid.insert_unique_btree(1, &mut map, &mut fee).is_err());
+    assert_budgeted_cbor_err(
+        &paid.insert_unique_btree(1, &mut map, &mut fee),
+        "paid.insert_unique_btree(1, &mut map, &mut fee)",
+    );
     assert_eq!(map.len(), 1);
     assert_eq!(fee.bytes(), ROOT_BYTES);
     drop(map);
@@ -657,4 +660,20 @@ fn verification_retains_hard_serde_frame_ceiling() {
     assert!(matches!(result, Err(DecodeError::Work)));
     assert_eq!(allowance.max_depth, usize::MAX);
     assert_eq!(memory.used(), 0);
+}
+
+fn assert_budgeted_cbor_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

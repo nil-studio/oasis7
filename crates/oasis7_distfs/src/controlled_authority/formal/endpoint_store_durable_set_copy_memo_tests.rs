@@ -32,21 +32,24 @@ fn healthy_copy_memo_rejects_corrupt_source_seed_and_retained_bytes() {
     let expected = b"original immutable content";
     let id = source.put(expected);
     let mut memo = CopyReadMemo::new(&source, false);
-    assert!(memo.seed(&id, b"wrong inline bytes").is_err());
+    assert_durable_set_copy_memo_err(
+        &memo.seed(&id, b"wrong inline bytes"),
+        "memo.seed(&id, b\"wrong inline bytes\")",
+    );
     assert!(memo.objects.is_empty());
     source
         .objects
         .lock()
         .unwrap()
         .insert(id.clone(), b"wrong source bytes".to_vec());
-    assert!(memo.read_object(&id).is_err());
+    assert_durable_set_copy_memo_err(&memo.read_object(&id), "memo.read_object(&id)");
     assert!(memo.objects.is_empty());
     source.put(expected);
     assert_eq!(memo.read_object(&id).unwrap(), Some(expected.to_vec()));
     assert_eq!(source.reads.load(Ordering::Relaxed), 2);
     memo.objects
         .insert(id.clone(), b"corrupt retained bytes".to_vec());
-    assert!(memo.read_object(&id).is_err());
+    assert_durable_set_copy_memo_err(&memo.read_object(&id), "memo.read_object(&id)");
     assert_eq!(source.reads.load(Ordering::Relaxed), 2);
 }
 
@@ -106,4 +109,20 @@ fn healthy_copy_memo_bounds_objects_bytes_and_oversized_fallback() {
         assert_eq!(memo.bytes, other.len());
     }
     assert_eq!(source.reads.load(Ordering::Relaxed), before + 2);
+}
+
+fn assert_durable_set_copy_memo_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

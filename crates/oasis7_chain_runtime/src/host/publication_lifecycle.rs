@@ -555,55 +555,20 @@ fn create_unique_temp(parent: &Path) -> Result<(PathBuf, File), LifecycleError> 
     Err(LifecycleError::persist("state_temp_collision"))
 }
 
-#[cfg(unix)]
 fn replace_file(temp: &Path, target: &Path) -> Result<(), LifecycleError> {
-    fs::rename(temp, target).map_err(|_| LifecycleError::persist("state_replace_failed"))
+    replace_file_with(
+        temp,
+        target,
+        crate::runtime_file_io::platform_atomic_replace,
+    )
 }
 
-#[cfg(not(unix))]
-fn replace_file(temp: &Path, target: &Path) -> Result<(), LifecycleError> {
-    replace_file_with(temp, target, platform_atomic_replace)
-}
-
-#[cfg(any(not(unix), test))]
 pub(super) fn replace_file_with(
     temp: &Path,
     target: &Path,
     replace: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
 ) -> Result<(), LifecycleError> {
     replace(temp, target).map_err(|_| LifecycleError::persist("state_replace_failed"))
-}
-
-#[cfg(all(not(unix), not(windows)))]
-fn platform_atomic_replace(temp: &Path, target: &Path) -> std::io::Result<()> {
-    fs::rename(temp, target)
-}
-
-#[cfg(windows)]
-fn platform_atomic_replace(temp: &Path, target: &Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{
-        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
-    };
-
-    let source = temp
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect::<Vec<_>>();
-    let destination = target
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect::<Vec<_>>();
-    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
-    // SAFETY: both paths are owned, NUL-terminated UTF-16 buffers that remain
-    // alive for the duration of the call.
-    let replaced = unsafe { MoveFileExW(source.as_ptr(), destination.as_ptr(), flags) };
-    if replaced == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
 }
 
 #[cfg(unix)]

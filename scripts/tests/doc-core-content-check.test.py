@@ -351,8 +351,11 @@ class FullCorpusTests(unittest.TestCase):
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         self.assertIn('invalid-design-evidence', p.stdout)
         full = self.run_checker('doc-core-content-check', '--full-corpus')
-        self.assertEqual(full.returncode, 0, full.stdout + full.stderr)
+        self.assertEqual(full.returncode, 1, full.stdout + full.stderr)
         self.assertIn('invalid-design-evidence', full.stdout)
+        full_warn = self.run_checker('doc-core-content-check', '--full-corpus', '--warn-only')
+        self.assertEqual(full_warn.returncode, 0, full_warn.stdout + full_warn.stderr)
+        self.assertIn('invalid-design-evidence', full_warn.stdout)
         self.put('seed', 'unrelated change')
         next_head = self.commit()
         p = self.run_checker('doc-core-content-check', '--base', head, '--head', next_head)
@@ -521,5 +524,47 @@ class FullCorpusTests(unittest.TestCase):
         self.assertIsNone(module.system.full_corpus_read(self.root, self.root / 'absent'))
         with self.assertRaises(OSError):
             module.system.full_corpus_read(self.root, self.root / 'absent', required=True)
+
+    def test_nonproduct_prd_status_cards_enforced_without_product_core_headings(self):
+        self.put('doc/system/eng.design.md', (
+            '## 问题与目标\n说明\n## 上游需求承接\n'
+            '### 2.1 需求承接与分配表\n'
+            '| 上游 requirement | 具体 obligation | 本设计条款 | 验证方法 | 未覆盖 |\n'
+            '| --- | --- | --- | --- | --- |\n'
+            '| [REQ-ENG-001](../engineering/eng.prd.md#req-eng-001) | 约束 | [条款](#eng-one) | [单测](../../seed) | 无 |\n'
+            '## 设计条款\n### eng-one\n正文\n## 验证\n单测\n## 决策与风险\n无\n'
+        ))
+        valid_eng_prd = (
+            '# 工程专题需求\n- 状态：`active`\n\n'
+            '<a id="req-eng-001"></a>\n### REQ-ENG-001：工程契约\n'
+            '- 系统设计状态：已覆盖\n'
+            '- 系统设计依据：[条款](../system/eng.design.md#eng-one)\n'
+            '- 实现状态：部分实现\n'
+            '- 实现与验证依据：[代码](../../seed)\n'
+            '- 剩余范围：待补齐端到端冒烟\n'
+        )
+        self.put('doc/engineering/eng.prd.md', valid_eng_prd)
+        base = self.commit()
+        full_ok = self.run_checker('doc-core-content-check', '--full-corpus')
+        self.assertEqual(full_ok.returncode, 0, full_ok.stdout + full_ok.stderr)
+        self.assertNotIn('missing-core-section: doc/engineering/eng.prd.md', full_ok.stdout)
+
+        # Break non-product PRD status enum -> fails both scoped and full-corpus
+        self.put('doc/engineering/eng.prd.md', valid_eng_prd.replace('部分实现', 'merged'))
+        head = self.commit()
+        scoped_bad = self.run_checker('doc-core-content-check', '--base', base, '--head', head)
+        self.assertEqual(scoped_bad.returncode, 1, scoped_bad.stdout + scoped_bad.stderr)
+        self.assertIn('invalid-status', scoped_bad.stdout)
+        full_bad = self.run_checker('doc-core-content-check', '--full-corpus')
+        self.assertEqual(full_bad.returncode, 1, full_bad.stdout + full_bad.stderr)
+        self.assertIn('invalid-status', full_bad.stdout)
+
+        # Retired non-product PRD skips active status rules
+        self.put('doc/engineering/eng.prd.md', valid_eng_prd.replace('`active`', '`retired`').replace('部分实现', 'merged'))
+        self.commit()
+        full_retired = self.run_checker('doc-core-content-check', '--full-corpus')
+        self.assertEqual(full_retired.returncode, 0, full_retired.stdout + full_retired.stderr)
+        self.assertIn('skipped active core/status rules: doc/engineering/eng.prd.md', full_retired.stdout)
+
 
 if __name__ == '__main__': unittest.main()

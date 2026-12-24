@@ -152,7 +152,10 @@ fn legacy_cbor_bytes_and_signed_payloads_remain_compatible() {
 fn stream_boundaries_and_invalid_inputs_preserve_decoder_contract() {
     use serde::Deserialize;
     let bytes = [0x01, 0x02];
-    assert!(serde_cbor::from_slice::<u64>(&bytes).is_err());
+    assert_cbor_compatibility_err(
+        &serde_cbor::from_slice::<u64>(&bytes),
+        "serde_cbor::from_slice::<u64>(&bytes)",
+    );
     let mut decoder = serde_cbor::Deserializer::from_slice(&bytes);
     assert_eq!(u64::deserialize(&mut decoder).unwrap(), 1);
     assert_eq!(decoder.byte_offset(), 1);
@@ -160,8 +163,27 @@ fn stream_boundaries_and_invalid_inputs_preserve_decoder_contract() {
     decoder.end().unwrap();
     let mut trailing = serde_cbor::Deserializer::from_slice(&bytes);
     u64::deserialize(&mut trailing).unwrap();
-    assert!(trailing.end().is_err());
+    assert_cbor_compatibility_err(&trailing.end(), "trailing.end()");
     for invalid in [vec![0x1b, 0], vec![0x5f, 0x01, 0xff], vec![0x81; 256]] {
-        assert!(serde_cbor::from_slice::<Value>(&invalid).is_err());
+        assert_cbor_compatibility_err(
+            &serde_cbor::from_slice::<Value>(&invalid),
+            "serde_cbor::from_slice::<Value>(&invalid)",
+        );
+    }
+}
+
+fn assert_cbor_compatibility_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

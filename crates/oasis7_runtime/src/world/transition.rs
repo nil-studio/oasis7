@@ -483,6 +483,14 @@ impl<'a> RootInstallContext<'a> {
             .journal_events_evicted
             .saturating_add(journal_events_evicted);
     }
+
+    pub(crate) fn insert_proposal(
+        &mut self,
+        proposal_id: crate::ProposalId,
+        proposal: crate::Proposal,
+    ) {
+        self.world.proposals.insert(proposal_id, proposal);
+    }
 }
 
 /// A typed subsystem or domain delta staged inside a root transaction.

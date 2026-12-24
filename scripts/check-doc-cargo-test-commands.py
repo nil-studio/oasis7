@@ -159,6 +159,44 @@ def collect_changed_docs(repo_root: Path, base: str, head: str) -> list[Path]:
     return docs
 
 
+def collect_full_corpus_docs(repo_root: Path) -> list[Path]:
+    result = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "-c",
+            "core.quotePath=false",
+            "ls-files",
+            "-z",
+            "--",
+            "doc",
+        ],
+        capture_output=True,
+        check=False,
+    )
+    docs: list[Path] = []
+    if result.returncode == 0 and result.stdout:
+        for raw in result.stdout.split(b"\0"):
+            if not raw:
+                continue
+            rel = raw.decode("utf-8", "surrogateescape")
+            if is_active_doc(rel):
+                p = repo_root / rel
+                if p.is_file() and not p.is_symlink():
+                    docs.append(p)
+        return sorted(docs)
+    doc_dir = repo_root / "doc"
+    if not doc_dir.is_dir() or doc_dir.is_symlink():
+        return []
+    for p in sorted(doc_dir.rglob("*.md")):
+        if p.is_file() and not p.is_symlink():
+            rel = p.relative_to(repo_root).as_posix()
+            if is_active_doc(rel):
+                docs.append(p)
+    return docs
+
+
 def collect_added_doc_lines(repo_root: Path, base: str, head: str) -> list[tuple[str, int, str]]:
     merge_base = _resolve_merge_base(repo_root, base, head)
     result = subprocess.run(
@@ -263,13 +301,24 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="When --base and --head are set, scan only newly added lines in changed active docs",
     )
+    parser.add_argument(
+        "--full-corpus",
+        action="store_true",
+        help="Scan all tracked active Markdown files under doc/",
+    )
     parser.add_argument("--strict", action="store_true", help="Exit non-zero on findings")
     parser.add_argument("files", nargs="*", help="Explicit markdown files to check")
     args = parser.parse_args(argv)
 
+    if args.full_corpus and (args.base or args.head or args.diff_added_only or args.files):
+        parser.error("--full-corpus cannot be combined with --base/--head/--diff-added-only or explicit files")
+
     repo_root = Path(args.repo_root).resolve()
     try:
-        if args.files:
+        if args.full_corpus:
+            doc_paths = collect_full_corpus_docs(repo_root)
+            warnings = check_docs(repo_root, doc_paths)
+        elif args.files:
             doc_paths = [
                 (repo_root / f).resolve()
                 for f in args.files

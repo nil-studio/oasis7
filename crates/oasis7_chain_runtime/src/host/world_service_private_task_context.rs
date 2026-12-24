@@ -367,6 +367,8 @@ mod context_read;
 mod factory_quote;
 #[path = "world_service_private_task_context_projection.rs"]
 mod projection;
+#[path = "world_service_private_quote_common.rs"]
+mod quote_common;
 #[path = "world_service_private_recipe_quote.rs"]
 mod recipe_quote;
 
