@@ -253,6 +253,8 @@ describe("fullscreen map shell contract", () => {
     expect(hasDeclaration(fieldRule, "overflow-wrap", /anywhere/)).toBe(true);
 
     const mobileBlock = terminalShellCss.match(/@media\s*\(max-width:\s*640px\)[\s\S]*$/i)?.[0] || "";
+    expect(mobileBlock).toMatch(/--command-route-chrome-height:\s*110px/i);
+    expect(mobileBlock).toMatch(/--command-sticky-clearance:\s*calc\(var\(--command-route-chrome-height,\s*110px\)\s*\+\s*84px\)/i);
     expect(mobileBlock).toMatch(
       /\.agent-context-lite__decision\s+\.agent-context-lite__gameplay\s*\{[^}]*grid-template-columns\s*:\s*minmax\(0\s*,\s*1fr\)/i,
     );
@@ -433,6 +435,13 @@ describe("fullscreen map shell contract", () => {
     expect(hasDeclaration(chromeRule, "top", /0/)).toBe(true);
     expect(hasDeclaration(chromeRule, "z-index", /[1-9]/)).toBe(true);
     expect(hasDeclaration(chromeRule, "background", /var\(--panel-bg/)).toBe(true);
+    const detailsPanelRules = cssRules(terminalShellCss, /(?:^|\n)\s*#viewer-details-panel\s*$/);
+    expect(
+      detailsPanelRules.some((r) => hasDeclaration(r, "scroll-padding-top", /var\(--command-sticky-clearance\)/)),
+    ).toBe(true);
+    expect(terminalShellCss).toMatch(
+      /#viewer-details-panel\s+\.command-surface__prompt-panel[\s\S]*?scroll-margin-top:\s*var\(--command-sticky-clearance/,
+    );
 
     const responsiveChrome = terminalShellCss.match(
       /@media\s*\(max-width:\s*1240px\)[\s\S]*?(?=@media|$)/i,

@@ -664,6 +664,10 @@ body {
   --panel-bg: #0f1613;
 }
 
+#viewer-targets-panel {
+  scroll-padding-top: 88px;
+}
+
 #viewer-targets-panel > .panel__header {
   position: sticky;
   top: 0;
@@ -674,6 +678,16 @@ body {
 
 #viewer-details-panel {
   --command-route-chrome-height: 148px;
+  --command-sticky-clearance: calc(var(--command-route-chrome-height, 148px) + 12px);
+  scroll-padding-top: var(--command-sticky-clearance);
+}
+
+#viewer-details-panel .field,
+#viewer-details-panel .command-surface__prompt-panel,
+#viewer-details-panel details.command-surface__advanced-details > summary,
+#viewer-details-panel [data-prompt-action],
+#viewer-details-panel [data-prompt-visibility-toggle] {
+  scroll-margin-top: var(--command-sticky-clearance, 160px);
 }
 
 #viewer-details-panel > .command-route-chrome {
