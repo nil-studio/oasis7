@@ -432,6 +432,7 @@ fn stage_compressed_delivery_archive(
     codec: ArchiveCodec,
     metadata_files: &[(&str, &[u8])],
     payload_files: &[VerifiedPayloadSource],
+    pigz_threads: Option<usize>,
 ) -> Result<(PathBuf, u64, u64, f64), String> {
     let meta_names: BTreeSet<&str> = metadata_files.iter().map(|(n, _)| *n).collect();
     if payload_files.iter().any(|p| meta_names.contains(p.rel_path.as_str())) {
@@ -468,6 +469,9 @@ fn stage_compressed_delivery_archive(
                 } else if pigz_available() {
                     let mut c = Command::new("pigz");
                     c.args(["-n", "-1", "-c"]).env_remove("GZIP").env_remove("PIGZ");
+                    if let Some(threads) = pigz_threads.filter(|&n| n >= 1) {
+                        c.args(["-p", &threads.to_string()]);
+                    }
                     c
                 } else {
                     let mut c = Command::new("gzip");
@@ -761,33 +765,57 @@ pub fn pack_delivery_archives_with_jobs(
         receipt_val: JsonValue,
         receipt_bytes: Vec<u8>,
         receipt_name: String,
+        raw_bytes: u64,
     }
-    let tasks: Vec<RolePackTask> = roles
+    let mut tasks: Vec<RolePackTask> = roles
         .iter()
         .map(|role| {
             let receipt_val = build_delivery_receipt(&parent_sha, role, &deliv.layout[role], diagnostic);
             let mut receipt_text = receipt_val.to_pretty_json();
             receipt_text.push('\n');
             let receipt_name = if role == "common" { policy.receipt_names.0.clone() } else { policy.receipt_names.1.clone() };
+            let raw_bytes = verified_by_role[role].iter().map(|p| p.bytes).sum();
             RolePackTask {
                 role: role.clone(),
                 archive_file: out_dir.join(format!("{role}.{}", codec.extension())),
                 receipt_val,
                 receipt_bytes: receipt_text.into_bytes(),
                 receipt_name,
+                raw_bytes,
             }
         })
         .collect();
+    tasks.sort_by(|a, b| b.raw_bytes.cmp(&a.raw_bytes).then_with(|| a.role.cmp(&b.role)));
+
+    let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).max(1);
+    let use_pigz = codec == ArchiveCodec::Gzip && pigz_available();
+    let effective_jobs = if use_pigz {
+        let cap = requested_jobs.unwrap_or(cpus).max(1);
+        let max_concurrent = if cpus >= 4 && tasks.len() >= 2 { 2 } else { 1 };
+        Some(cap.min(max_concurrent).min(tasks.len().max(1)))
+    } else {
+        requested_jobs
+    };
+    let pigz_threads = if use_pigz {
+        Some((cpus / effective_jobs.unwrap_or(1).max(1)).max(1))
+    } else {
+        None
+    };
 
     let staged_paths = std::sync::Mutex::new(Vec::<PathBuf>::new());
-    let packed_roles = match parallel_map_try(&tasks, requested_jobs, |task| {
+    let packed_roles = match parallel_map_try(&tasks, effective_jobs, |task| {
         let meta_entries: Vec<(&str, &[u8])> = if task.role == "common" {
             vec![("manifest.json", parent_bytes.as_slice()), (task.receipt_name.as_str(), task.receipt_bytes.as_slice())]
         } else {
             vec![(task.receipt_name.as_str(), task.receipt_bytes.as_slice())]
         };
-        let (pending, raw_b, comp_b, elapsed) =
-            stage_compressed_delivery_archive(&task.archive_file, codec, &meta_entries, &verified_by_role[&task.role])?;
+        let (pending, raw_b, comp_b, elapsed) = stage_compressed_delivery_archive(
+            &task.archive_file,
+            codec,
+            &meta_entries,
+            &verified_by_role[&task.role],
+            pigz_threads,
+        )?;
         if let Ok(mut guard) = staged_paths.lock() {
             guard.push(pending.clone());
         }

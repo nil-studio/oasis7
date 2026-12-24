@@ -15,7 +15,7 @@ import tomllib
 import tempfile
 
 IMAGE = ('ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:'
-         '7d284330b8393bb840ffe7cfc3af550e7d7d55e2f0649369505eee5242d587ab')
+         'f3d8bab34732c380492310397d23b5743ebc75cf20f22bca6cc85f20747044ab')
 IMAGE_SOURCE = '15f7efd4116f45b9e6c16b43286a884e149113cc'
 IMAGE_INPUTS = tuple('docker/ci-base/package-runtime/' + name for name in
                      ('Dockerfile', 'build.sh', 'artifacts.json', 'prepare.py', 'smoke.py'))
