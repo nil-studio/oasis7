@@ -41,17 +41,17 @@ fn delta_carries_unchanged_records_and_rotates_exact_sequence() {
     assert_eq!(v["update_sequence"], "2");
     assert_eq!(v["carry_forward"], true);
     assert_ne!(v["resume_cursor"], token);
-    assert!(
-        delta::update(
+    assert_world_view_delta_err(
+        &delta::update(
             &mut view("b"),
             &mut baseline,
             "q",
             &token,
             &next,
             &prepared(),
-            true
-        )
-        .is_err()
+            true,
+        ),
+        "delta::update( &mut view(\"b\"), &mut baseline, \"q\", &token, &next, &pr...",
     );
 }
 #[test]
@@ -77,29 +77,29 @@ fn delta_uses_only_explicit_recycle_evidence_for_world_deletion() {
 #[test]
 fn delta_move_upserts_and_query_or_source_change_rejects_cursor() {
     let (mut baseline, token) = baseline(&[object("a", 1)]);
-    assert!(
-        delta::update(
+    assert_world_view_delta_err(
+        &delta::update(
             &mut view("b"),
             &mut baseline,
             "different",
             &token,
             &[],
             &prepared(),
-            true
-        )
-        .is_err()
+            true,
+        ),
+        "delta::update( &mut view(\"b\"), &mut baseline, \"different\", &token, &[...",
     );
-    assert!(
-        delta::update(
+    assert_world_view_delta_err(
+        &delta::update(
             &mut view("b"),
             &mut baseline,
             "q",
             &token,
             &[],
             &prepared(),
-            false
-        )
-        .is_err()
+            false,
+        ),
+        "delta::update( &mut view(\"b\"), &mut baseline, \"q\", &token, &[], &prep...",
     );
     let mut v = view("b");
     delta::update(
@@ -248,4 +248,20 @@ fn retirement_candidates_include_only_previously_visible_factory_entities() {
         std::collections::BTreeSet::from(["visible-factory".into()])
     );
     assert!(delta::seen_factory_ids(&None).is_empty());
+}
+
+fn assert_world_view_delta_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

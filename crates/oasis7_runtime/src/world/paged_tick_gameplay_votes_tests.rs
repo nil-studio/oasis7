@@ -233,12 +233,11 @@ fn gameplay_vote_reads_latest_proposal_and_rejects_before_weight() {
             assert!(frame.gameplay_votes.rows.is_empty());
 
             let foreign = evidence(&outside_frame);
-            assert!(
-                frame
-                    .contribute_gameplay_vote(&front, Some(foreign), MAXIMUM, |_, _| panic!(
-                        "foreign proposal cannot reach the event gate"
-                    ),)
-                    .is_err()
+            assert_gameplay_votes_err(
+                &frame.contribute_gameplay_vote(&front, Some(foreign), MAXIMUM, |_, _| {
+                    panic!("foreign proposal cannot reach the event gate")
+                }),
+                "frame .contribute_gameplay_vote(&front, Some(foreign), MAXIMUM, |_, _...",
             );
             assert_eq!(outside_frame.used(), 0);
             assert!(frame.gameplay_votes.rows.is_empty());
@@ -298,7 +297,7 @@ fn gameplay_vote_child_refunds_exact_capacity_and_final_cancellation() {
                 cancelled.set(true);
                 Ok(true)
             });
-            assert!(result.is_err());
+            assert_gameplay_votes_err(&result, "result");
             assert_eq!(memory.used(), before);
             assert!(frame.gameplay_votes.rows.is_empty());
             assert_eq!(frame.gameplay_votes.base.agents[VOTER].last_active, 0);
@@ -382,7 +381,7 @@ fn vote_root_precharges_both_nested_edit_vectors_before_borrowing() {
                     assert_eq!(edits.rows[0].tallies.len(), 1);
                     assert_eq!(memory.used() - before, exact);
                 } else {
-                    assert!(projected.is_err());
+                    assert_gameplay_votes_err(&projected, "projected");
                 }
                 assert_eq!(memory.used(), before);
             },
@@ -549,5 +548,21 @@ fn paid_finalization_matches_native_deadline_quorum_and_threshold() {
                 );
             },
         );
+    }
+}
+
+fn assert_gameplay_votes_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }

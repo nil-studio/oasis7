@@ -3,8 +3,9 @@ use crate::{STARTER_SMELTER_FACTORY_ID, STARTER_SMELTER_RECIPE_ID};
 
 #[test]
 fn committed_recipe_origin_module_due_completion_preserves_pending_and_legacy() {
+    let base_world = logistics_drone_module_recipe_world("factory.test");
     for has_origin in [false, true] {
-        let mut world = logistics_drone_module_recipe_world("factory.test");
+        let mut world = base_world.clone();
         let mut origin = crate::events::recipe_origin_tests::origin();
         origin.submission.recipe_id = "recipe.test".into();
         let action = Action::ScheduleRecipe {
@@ -74,8 +75,9 @@ fn committed_recipe_origin_module_due_completion_preserves_pending_and_legacy() 
 
 #[test]
 fn starter_settlement_summary_preserves_actual_commitment_and_legacy() {
+    let base_world = logistics_drone_module_recipe_world(STARTER_SMELTER_FACTORY_ID);
     for has_origin in [false, true] {
-        let mut world = logistics_drone_module_recipe_world(STARTER_SMELTER_FACTORY_ID);
+        let mut world = base_world.clone();
         world.set_material_balance("iron_ore", 48).unwrap();
         world
             .set_ledger_material_balance(MaterialLedgerId::site("site-1"), "iron_ore", 48)

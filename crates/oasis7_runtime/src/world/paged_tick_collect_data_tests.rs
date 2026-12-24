@@ -317,7 +317,10 @@ fn collection_overflow_refuses_before_either_balance_or_journal_is_installed() {
             assert!(stocks.is_empty());
             assert!(journal.is_empty());
             assert!(frame.control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
-            assert!(frame.prefix_state_root(MAX).is_err());
+            assert_collect_data_err(
+                &frame.prefix_state_root(MAX),
+                "frame.prefix_state_root(MAX)",
+            );
         },
     );
     assert_eq!(
@@ -438,13 +441,16 @@ fn signed_collection_late_cancellation_preserves_stock_nonce_and_journal() {
                     .last("player", PUBLIC, &mut meter)
                     .unwrap();
                 if stop.is_some() {
-                    assert!(result.is_err());
+                    assert_collect_data_err(&result, "result");
                     assert_eq!(row.resources.get(ResourceKind::Electricity), 4);
                     assert_eq!(row.resources.get(ResourceKind::Data), 5);
                     assert_eq!(journal.len(), 1);
                     assert_eq!(nonce, 1);
                     assert!(frame.control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
-                    assert!(frame.prefix_state_root(MAX).is_err());
+                    assert_collect_data_err(
+                        &frame.prefix_state_root(MAX),
+                        "frame.prefix_state_root(MAX)",
+                    );
                 } else {
                     assert!(result.unwrap().is_some());
                     assert_eq!(row.resources.get(ResourceKind::Electricity), 0);
@@ -472,4 +478,20 @@ fn signed_collection_late_cancellation_preserves_stock_nonce_and_journal() {
     let last = run(None);
     assert!(last > 1);
     assert_eq!(run(Some(last)), last);
+}
+
+fn assert_collect_data_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
