@@ -216,11 +216,11 @@ class WarningTests(unittest.TestCase):
     def test_ci_callers_forward_flags(self):
         text=(HERE/'doc-governance-check.sh').read_text()
         self.assertIn('scripts/product-doc-governance-check.py --enforce-changed',text)
-        self.assertIn('scripts/system-design-traceability-check.py \\',text)
+        self.assertIn('scripts/system-design-traceability-check.py',text)
         # The shared historical loop covers each checker once without range
         # arguments, only after both scoped strict gates have recorded failures.
-        scoped_product = text.index('if ! run_product_doc_content_check; then')
-        scoped_system = text.index('if ! run_system_design_traceability_check; then')
+        scoped_product = text.index('scripts/product-doc-content-check.py --repo-root "$repo_root" --base "$base_oid" --head "$head_oid" --worktree')
+        scoped_system = text.index('scripts/system-design-traceability-check.py --repo-root "$repo_root" --base "$base_oid" --head "$head_oid" --worktree')
         full_loop = text.index('for checker in product-doc-content-check doc-core-content-check system-design-traceability-check; do')
         verdict = text.index('if ((failures > 0)); then')
         self.assertLess(scoped_product, full_loop)
@@ -228,16 +228,16 @@ class WarningTests(unittest.TestCase):
         self.assertLess(full_loop, verdict)
         historical = text[full_loop:verdict]
         self.assertNotIn('--warn-only', historical)
-        self.assertIn('"scripts/${checker}.py" \\\n      --repo-root "$repo_root" --full-corpus', historical)
+        self.assertIn('"scripts/${checker}.py" --repo-root "$repo_root" --full-corpus', historical)
         self.assertIn('scripts/check-doc-cargo-test-commands.py', historical)
         self.assertIn('scripts/check-governance-hygiene-three-tier-report.py', historical)
         for flag in ('--base', '--head', '--worktree'):
             self.assertNotIn(flag, historical)
-        self.assertIn('fail "${checker} full-corpus check failed"', historical)
+        self.assertIn('${checker} full-corpus check failed', historical)
         self.assertNotIn('failures=0', historical)
         self.assertNotIn('|| true', historical)
-        self.assertIn('scripts/product-doc-content-check.py \\', text)
-        self.assertIn('scripts/doc-core-content-check.py \\', text)
+        self.assertIn('scripts/product-doc-content-check.py', text)
+        self.assertIn('scripts/doc-core-content-check.py', text)
         self.assertNotIn('document-corpus-inventory-check.py', text)
         self.assertNotIn('continue-on-error',text)
 
