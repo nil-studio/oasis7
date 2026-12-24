@@ -438,7 +438,7 @@ impl<L: std::borrow::Borrow<Location>> PowerQuoteView<'_, L> {
         for source in self.locations.values() {
             let source = source.borrow();
             let contribution = self.radiation_source_contribution(harvest_pos, source);
-            if contribution <= 0.0 {
+            if !contribution.is_finite() || contribution <= 0.0 {
                 continue;
             }
 
@@ -456,12 +456,26 @@ impl<L: std::borrow::Borrow<Location>> PowerQuoteView<'_, L> {
         let floor = physics.radiation_floor.max(0);
         let floor_cap = physics.radiation_floor_cap_per_tick.max(0);
         let floor_contribution = floor.min(floor_cap) as f64;
-        (near_sources + background + floor_contribution).floor() as i64
+        let total = near_sources + background + floor_contribution;
+        if !total.is_finite() {
+            if total.is_sign_positive() {
+                i64::MAX
+            } else {
+                floor.min(floor_cap)
+            }
+        } else {
+            let floored = total.floor().max(0.0);
+            if floored >= i64::MAX as f64 {
+                i64::MAX
+            } else {
+                floored as i64
+            }
+        }
     }
 
     fn radiation_source_contribution(&self, harvest_pos: GeoPos, source: &Location) -> f64 {
         let emission = source.profile.radiation_emission_per_tick.max(0) as f64;
-        if emission <= 0.0 {
+        if !emission.is_finite() || emission <= 0.0 {
             return 0.0;
         }
 
@@ -471,8 +485,24 @@ impl<L: std::borrow::Borrow<Location>> PowerQuoteView<'_, L> {
         let normalized_distance = surface_distance_cm / source_radius_cm;
 
         let geometric_attenuation = 1.0 / (1.0 + normalized_distance * normalized_distance);
-        let medium_decay = (-self.config.physics.radiation_decay_k * surface_distance_cm).exp();
-        emission * geometric_attenuation * medium_decay
+        let decay_k = self.config.physics.radiation_decay_k;
+        let medium_decay = if surface_distance_cm == 0.0 {
+            if decay_k.is_nan() { 0.0 } else { 1.0 }
+        } else if !decay_k.is_finite() {
+            if decay_k.is_sign_positive() && !decay_k.is_nan() {
+                0.0
+            } else {
+                return 0.0;
+            }
+        } else {
+            (-decay_k * surface_distance_cm).exp()
+        };
+        let contribution = emission * geometric_attenuation * medium_decay;
+        if contribution.is_finite() && contribution > 0.0 {
+            contribution
+        } else {
+            0.0
+        }
     }
 
     pub(super) fn resolve_power_transfer_price(
@@ -613,5 +643,59 @@ impl<L: std::borrow::Borrow<Location>> PowerQuoteView<'_, L> {
                 remaining_power, remaining_runway_ticks, recommended_sale_action
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod non_finite_and_large_span_tests {
+    use super::*;
+    use crate::world_model::{Location, WorldConfig};
+
+    #[test]
+    fn radiation_available_at_preserves_floor_when_decay_constant_is_nan_or_infinite() {
+        let mut config = WorldConfig::default();
+        config.physics.radiation_floor = 7;
+        config.physics.radiation_floor_cap_per_tick = 7;
+        config.physics.radiation_decay_k = f64::NAN;
+
+        let mut source = Location::new("rad-1", "rad-1", GeoPos::new(0, 0, 0));
+        source.profile.radius_cm = 500;
+        source.profile.radiation_emission_per_tick = 100;
+        let mut locations = BTreeMap::new();
+        locations.insert("rad-1".to_string(), source);
+        let agents = BTreeMap::new();
+
+        let view = PowerQuoteView {
+            config: &config,
+            agents: &agents,
+            locations: &locations,
+        };
+        assert_eq!(view.radiation_available_at(GeoPos::new(0, 0, 0)), 7);
+        assert_eq!(view.radiation_available_at(GeoPos::new(1_000, 0, 0)), 7);
+
+        let mut inf_config = config;
+        inf_config.physics.radiation_decay_k = f64::INFINITY;
+        let inf_view = PowerQuoteView {
+            config: &inf_config,
+            agents: &agents,
+            locations: &locations,
+        };
+        assert_eq!(inf_view.radiation_available_at(GeoPos::new(0, 0, 0)), 107);
+        assert_eq!(inf_view.radiation_available_at(GeoPos::new(1_000, 0, 0)), 7);
+    }
+
+    #[test]
+    fn move_towards_geo_pos_handles_full_i64_coordinate_span_without_overflow() {
+        let from = GeoPos::new(i64::MIN, i64::MIN, i64::MIN);
+        let to = GeoPos::new(i64::MAX, i64::MAX, i64::MAX);
+        let moved = super::super::core::move_towards_geo_pos(from, to, 1_000);
+        assert!(moved.x_cm > from.x_cm);
+        assert!(moved.y_cm > from.y_cm);
+        assert!(moved.z_cm > from.z_cm);
+
+        let reverse = super::super::core::move_towards_geo_pos(to, from, 1_000);
+        assert!(reverse.x_cm < to.x_cm);
+        assert!(reverse.y_cm < to.y_cm);
+        assert!(reverse.z_cm < to.z_cm);
     }
 }
