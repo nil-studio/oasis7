@@ -2,7 +2,9 @@ use super::*;
 use crate::{
     incremental_field_member::{MemberRecordLimitsV1, SemanticKeyBudget},
     incremental_test_pages::{Pages, Writer, io as test_io},
+    incremental_world_balances::WorldBalanceFieldV1,
     incremental_world_id_sets::WorldIdSetFieldV1,
+    incremental_world_number_maps::WorldNumberMapFieldV1,
     incremental_world_text_maps::WorldTextMapFieldV1,
 };
 use oasis7_proto::memory_budget::MemoryBudget;
@@ -46,6 +48,16 @@ fn sparse_table_descriptor_rejects_unregistered_and_matches_registered_schemas()
         let desc = field.descriptor().expect("registered id set field");
         assert_eq!(desc.name, field.name());
         assert_eq!(desc.shape, FieldShape::Set);
+    }
+    for field in WorldNumberMapFieldV1::ALL {
+        let desc = field.descriptor().expect("registered number map field");
+        assert_eq!(desc.name, field.name());
+        assert_eq!(desc.shape, FieldShape::Map);
+    }
+    for field in WorldBalanceFieldV1::ALL {
+        let desc = field.descriptor().expect("registered balance field");
+        assert_eq!(desc.name, field.name());
+        assert_eq!(desc.shape, FieldShape::Map);
     }
 }
 
