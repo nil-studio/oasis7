@@ -544,26 +544,30 @@ fn recovery_structure_cannot_mint_ordinary_balance_access() {
     let before = memory.used();
     let mut wrong = roots.clone();
     wrong.world_id.push_str("wrong");
-    assert!(
-        readmit_agent_subtree_structure_ordinary_v1(&proof, &wrong, &memory, || false).is_err()
+    assert_agent_subtree_point_err(
+        &readmit_agent_subtree_structure_ordinary_v1(&proof, &wrong, &memory, || false),
+        "readmit_agent_subtree_structure_ordinary_v1(&proof, &wrong, &memory, ...",
     );
-    assert!(
-        readmit_agent_subtree_structure_ordinary_v1(
+    assert_agent_subtree_point_err(
+        &readmit_agent_subtree_structure_ordinary_v1(
             &proof,
             &roots,
             &MemoryBudget::new(64 << 20, 8 << 20).unwrap(),
-            || false
-        )
-        .is_err()
+            || false,
+        ),
+        "readmit_agent_subtree_structure_ordinary_v1( &proof, &roots, &MemoryB...",
     );
-    assert!(readmit_agent_subtree_structure_ordinary_v1(&proof, &roots, &memory, || true).is_err());
+    assert_agent_subtree_point_err(
+        &readmit_agent_subtree_structure_ordinary_v1(&proof, &roots, &memory, || true),
+        "readmit_agent_subtree_structure_ordinary_v1(&proof, &roots, &memory, ...",
+    );
     let mut polls = 0;
-    assert!(
-        readmit_agent_subtree_structure_ordinary_v1(&proof, &roots, &memory, || {
+    assert_agent_subtree_point_err(
+        &readmit_agent_subtree_structure_ordinary_v1(&proof, &roots, &memory, || {
             polls += 1;
             polls == 2
-        })
-        .is_err()
+        }),
+        "readmit_agent_subtree_structure_ordinary_v1(&proof, &roots, &memory, ...",
     );
     assert_eq!(memory.used(), before);
     let full = memory
@@ -577,8 +581,9 @@ fn recovery_structure_cannot_mint_ordinary_balance_access() {
     let ordinary =
         readmit_agent_subtree_structure_ordinary_v1(&proof, &roots, &memory, || false).unwrap();
     assert_eq!(ordinary.allocation_class(), MemoryClass::Ordinary);
-    assert!(
-        readmit_agent_subtree_structure_ordinary_v1(&ordinary, &roots, &memory, || false).is_err()
+    assert_agent_subtree_point_err(
+        &readmit_agent_subtree_structure_ordinary_v1(&ordinary, &roots, &memory, || false),
+        "readmit_agent_subtree_structure_ordinary_v1(&ordinary, &roots, &memor...",
     );
     let state = fixture::State::new(&pages, &memory);
     let parent = parent(&roots);
@@ -646,10 +651,7 @@ fn recovery_structure_cannot_mint_ordinary_balance_access() {
         &guard,
         &live,
     );
-    assert!(
-        result.is_err(),
-        "Recovery structure minted ordinary balance access"
-    );
+    assert_agent_subtree_point_err(&result, "Recovery structure minted ordinary balance access");
     let guard = tx.guard();
     assert!(matches!(
         tx.seal(&guard, &live, 0),
@@ -679,3 +681,19 @@ fn recovery_structure_cannot_mint_ordinary_balance_access() {
 
 #[path = "incremental_agent_current_presence_tests.rs"]
 mod current_presence_tests;
+
+fn assert_agent_subtree_point_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
+}

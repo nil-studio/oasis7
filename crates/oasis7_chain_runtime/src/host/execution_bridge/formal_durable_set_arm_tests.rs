@@ -114,9 +114,15 @@ fn arm_is_private_immutable_and_exact_retry_survives_reopen() {
     );
 
     let conflict = signed_transition(anchor.authority(), &anchor.head().head(), fixtures::h(125));
-    assert!(reopened.arm(&fixtures::h(125), conflict, &anchor).is_err());
+    assert_durable_set_arm_err(
+        &reopened.arm(&fixtures::h(125), conflict, &anchor),
+        "reopened.arm(&fixtures::h(125), conflict, &anchor)",
+    );
     let pending = FormalDurableSetArmControlV1::new(directory.0.clone(), true).unwrap();
-    assert!(pending.arm(&operation_id, transition, &anchor).is_err());
+    assert_durable_set_arm_err(
+        &pending.arm(&operation_id, transition, &anchor),
+        "pending.arm(&operation_id, transition, &anchor)",
+    );
 }
 
 #[test]
@@ -142,14 +148,16 @@ fn arm_rejects_tampered_private_record_and_signature_identity_mismatch() {
     let last = bytes.len() - 1;
     bytes[last] ^= 1;
     fs::write(&path, &bytes).unwrap();
-    assert!(
-        control
-            .query(&operation_id, status.boundary_position, &anchor)
-            .is_err()
+    assert_durable_set_arm_err(
+        &control.query(&operation_id, status.boundary_position, &anchor),
+        "control .query(&operation_id, status.boundary_position, &anchor)",
     );
 
     let other = signed_transition(anchor.authority(), &anchor.head().head(), fixtures::h(127));
-    assert!(control.arm(&operation_id, other, &anchor).is_err());
+    assert_durable_set_arm_err(
+        &control.arm(&operation_id, other, &anchor),
+        "control.arm(&operation_id, other, &anchor)",
+    );
 }
 
 #[test]
@@ -180,7 +188,7 @@ fn decoder_requires_persisted_selectors_to_equal_signed_body() {
     // away from the signed request they index.
     persisted.operation_id = fixtures::h(129);
     let bytes = to_cbor(&persisted).unwrap();
-    assert!(decode_intent(&bytes).is_err());
+    assert_durable_set_arm_err(&decode_intent(&bytes), "decode_intent(&bytes)");
 }
 
 #[test]
@@ -220,5 +228,24 @@ fn original_arm_reconciliation_survives_pending_and_rejects_other_same_height_cu
         status_for(&intent, &anchor).phase,
         DurableSetArmPhaseV1::Unknown
     );
-    assert!(verify_intent_against_anchor(&intent, &anchor).is_err());
+    assert_durable_set_arm_err(
+        &verify_intent_against_anchor(&intent, &anchor),
+        "verify_intent_against_anchor(&intent, &anchor)",
+    );
+}
+
+fn assert_durable_set_arm_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

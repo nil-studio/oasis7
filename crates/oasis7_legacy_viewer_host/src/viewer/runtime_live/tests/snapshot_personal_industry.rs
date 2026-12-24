@@ -64,12 +64,13 @@ fn snapshot(state: &WorldState) -> PlayerGameplaySnapshot {
 
 #[test]
 fn personal_industry_progress_does_not_inherit_mature_world_stage() {
+    let mut base_state = WorldState::default();
+    base_state
+        .factories
+        .insert("factory.a".into(), factory("agent-a", "factory.a", 6));
     for stage in [IndustryStage::ScaleOut, IndustryStage::Governance] {
-        let mut state = WorldState::default();
+        let mut state = base_state.clone();
         state.industry_progress.stage = stage;
-        state
-            .factories
-            .insert("factory.a".into(), factory("agent-a", "factory.a", 6));
         for repeats in [0, 1, 3] {
             state
                 .factories

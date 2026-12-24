@@ -59,9 +59,9 @@ fn failed_listener(concurrent: bool) -> Arc<Diagnostics> {
     let joined = worker.join();
     drop(socket);
     fs::remove_dir_all(root).unwrap();
-    assert!(
-        joined.is_err(),
-        "actual listener must fail after its connection panics"
+    assert_failure_diagnostics_err(
+        &joined,
+        "actual listener must fail after its connection panics",
     );
     cleanup.complete();
     diagnostics
@@ -147,7 +147,7 @@ fn diagnostic_capacity_and_labels_cannot_publish_arbitrary_text() {
             route(PRIVATE_PANIC);
             panic!("{PRIVATE_PANIC}");
         }));
-        assert!(result.is_err());
+        assert_failure_diagnostics_err(&result, "result");
     }
     let mut bytes = Vec::new();
     diagnostics.write(&mut bytes).unwrap();
@@ -181,7 +181,7 @@ fn dispatcher_error_classification_is_exact_and_does_not_keep_message() {
             dispatcher_error(&message);
             panic!("{PRIVATE_PANIC}");
         }));
-        assert!(result.is_err());
+        assert_failure_diagnostics_err(&result, "result");
         let mut bytes = Vec::new();
         diagnostics.write(&mut bytes).unwrap();
         let output = String::from_utf8(bytes).unwrap();
@@ -207,10 +207,10 @@ fn nested_capture_failure_keeps_its_parent_and_original_stage() {
             panic!("{PRIVATE_PANIC}");
         });
         at(Stage::CaptureJoin);
-        assert!(worker.join().is_err());
+        assert_failure_diagnostics_err(&worker.join(), "worker.join()");
         panic!("listener aggregation");
     }));
-    assert!(result.is_err());
+    assert_failure_diagnostics_err(&result, "result");
     let mut bytes = Vec::new();
     diagnostics.write(&mut bytes).unwrap();
     let output = String::from_utf8(bytes).unwrap();
@@ -239,9 +239,9 @@ fn truncated_actual_request_keeps_read_bytes_and_remains_a_failure() {
     socket.shutdown(std::net::Shutdown::Write).unwrap();
     let joined = worker.join();
     cleanup.complete();
-    assert!(
-        joined.is_err(),
-        "truncated request must not become an empty speculative connection"
+    assert_failure_diagnostics_err(
+        &joined,
+        "truncated request must not become an empty speculative connection",
     );
     let mut bytes = Vec::new();
     diagnostics.write(&mut bytes).unwrap();
@@ -296,4 +296,20 @@ fn blocked_failure_diagnostic_stderr_keeps_bounded_exit() {
     let mut bytes = Vec::new();
     reader.read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, vec![b'x'; filled]);
+}
+
+fn assert_failure_diagnostics_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

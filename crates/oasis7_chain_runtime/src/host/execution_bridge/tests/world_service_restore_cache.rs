@@ -58,12 +58,12 @@ fn complete_journal_key_failures_and_oversized_entries_do_not_reuse_restore() {
     );
     let failed = Key::from_bytes(b"invalid", b"journal");
     for _ in 0..2 {
-        assert!(
-            restore_with(&cache, failed.clone(), || {
+        assert_restore_cache_err(
+            &restore_with(&cache, failed.clone(), || {
                 calls.set(calls.get() + 1);
                 Err(oasis7_runtime::WorldError::JournalMismatch)
-            })
-            .is_err()
+            }),
+            "restore_with(&cache, failed.clone(), || { calls.set(calls.get() + 1);...",
         );
     }
     assert_eq!(calls.get(), 4, "failures cannot create a warm entry");
@@ -72,15 +72,15 @@ fn complete_journal_key_failures_and_oversized_entries_do_not_reuse_restore() {
     let invalid_bytes = serde_cbor::to_vec(&invalid_snapshot).unwrap();
     let journal_bytes = serde_cbor::to_vec(&invalid_journal).unwrap();
     for _ in 0..2 {
-        assert!(
-            restore(
+        assert_restore_cache_err(
+            &restore(
                 &cache,
                 &invalid_bytes,
                 &journal_bytes,
                 invalid_snapshot.clone(),
-                invalid_journal.clone()
-            )
-            .is_err()
+                invalid_journal.clone(),
+            ),
+            "restore( &cache, &invalid_bytes, &journal_bytes, invalid_snapshot.clo...",
         );
     }
     assert!(
@@ -263,7 +263,10 @@ fn actual_restore_cache_never_reuses_release_policy_or_operator_pin() {
         &local_a,
     )
     .unwrap();
-    assert!(restore_with(&unrelated, wrong_key, || Err(WorldError::JournalMismatch)).is_err());
+    assert_restore_cache_err(
+        &restore_with(&unrelated, wrong_key, || Err(WorldError::JournalMismatch)),
+        "restore_with(&unrelated, wrong_key, || Err(WorldError::JournalMismatch))",
+    );
 }
 
 #[test]
@@ -406,8 +409,11 @@ fn warm_local_policy_history_remains_rejected_without_matching_operator_context(
             .policy,
         Some(policy)
     );
-    assert!(run(&super::super::RestoreContext::default()).is_err());
-    assert!(run(&local_context(78)).is_err());
+    assert_restore_cache_err(
+        &run(&super::super::RestoreContext::default()),
+        "run(&super::super::RestoreContext::default())",
+    );
+    assert_restore_cache_err(&run(&local_context(78)), "run(&local_context(78))");
     assert!(
         run(&context).is_ok(),
         "failed foreign contexts cannot damage the approved warm entry"
@@ -417,11 +423,27 @@ fn warm_local_policy_history_remains_rejected_without_matching_operator_context(
 #[test]
 fn trusted_restore_context_rejects_mixed_release_policy_and_local_authority() {
     let local = local_context(77);
-    assert!(
-        super::super::RestoreContext::new(
+    assert_restore_cache_err(
+        &super::super::RestoreContext::new(
             oasis7_runtime::ReleaseSecurityPolicy::production_hardened(),
             local.local,
-        )
-        .is_err()
+        ),
+        "super::super::RestoreContext::new( oasis7_runtime::ReleaseSecurityPol...",
     );
+}
+
+fn assert_restore_cache_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
