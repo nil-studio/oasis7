@@ -405,7 +405,7 @@ fn record_legacy_gameplay_nonce(
 
 #[cfg(test)]
 pub(super) fn reset_gameplay_submit_state_for_tests() {
-    NEXT_GAMEPLAY_ACTION_ID.store(1, Ordering::Relaxed);
+    NEXT_GAMEPLAY_ACTION_ID.store(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn original_digest(bytes: &[u8]) -> Result<String, String> {
