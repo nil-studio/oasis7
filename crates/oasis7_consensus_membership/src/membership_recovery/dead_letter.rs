@@ -422,36 +422,18 @@ impl MembershipRevocationAlertDeadLetterStore for FileMembershipRevocationAlertD
     ) -> Result<(), WorldError> {
         let path = self.dead_letter_path(world_id, node_id)?;
         let archive_path = self.dead_letter_archive_path(world_id, node_id)?;
-        if records.is_empty() {
-            if path.exists() {
-                fs::remove_file(&path)?;
-            }
-            if archive_path.exists() {
-                fs::remove_file(archive_path)?;
-            }
-            return Ok(());
-        }
-
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
-        }
-
-        let mut payload = Vec::new();
+        let mut payload = Vec::with_capacity(records.len());
         for record in records {
             payload.push(serde_json::to_string(record)?);
         }
-        if archive_path.exists() {
-            fs::remove_file(&archive_path)?;
-        }
-        fs::write(path.as_path(), payload.join("\n") + "\n")?;
-        self.compact_jsonl_with_archive(
+        tiered_file_log::replace_jsonl_with_cas_offload(
             path.as_path(),
             archive_path.as_path(),
+            &self.cas_store,
             self.retention.max_dead_letter_records_per_stream,
-        )?;
-        Ok(())
+            DEAD_LETTER_ARCHIVE_COLD_SEGMENT_MAX_LINES,
+            payload.as_slice(),
+        )
     }
 
     fn append_delivery_metrics(

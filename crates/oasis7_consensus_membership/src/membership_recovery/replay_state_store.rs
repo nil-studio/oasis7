@@ -175,7 +175,7 @@ impl MembershipRevocationDeadLetterReplayStateStore
         {
             fs::create_dir_all(parent)?;
         }
-        fs::write(path, serde_json::to_vec(state)?)?;
+        crate::util::write_bytes_atomic(&path, &serde_json::to_vec(state)?)?;
         Ok(())
     }
 }
@@ -209,7 +209,7 @@ impl MembershipRevocationDeadLetterReplayPolicyStore
         {
             fs::create_dir_all(parent)?;
         }
-        fs::write(path, serde_json::to_vec(state)?)?;
+        crate::util::write_bytes_atomic(&path, &serde_json::to_vec(state)?)?;
         Ok(())
     }
 }

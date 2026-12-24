@@ -53,18 +53,52 @@ impl Default for NodePointsConfig {
     }
 }
 
+fn sanitize_non_negative(value: f64) -> f64 {
+    if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+fn ensure_finite_scalar(name: &str, value: f64) -> Result<f64, NodePointsError> {
+    if !value.is_finite() {
+        return Err(NodePointsError {
+            reason: format!("non-finite {name}: {value}"),
+        });
+    }
+    Ok(value)
+}
+
 impl NodePointsConfig {
+    fn validate_finite_parameters(&self) -> Result<(), NodePointsError> {
+        ensure_finite_scalar("weight_compute", self.weight_compute)?;
+        ensure_finite_scalar("weight_storage", self.weight_storage)?;
+        ensure_finite_scalar("weight_uptime", self.weight_uptime)?;
+        ensure_finite_scalar("weight_reliability", self.weight_reliability)?;
+        ensure_finite_scalar(
+            "delegated_compute_multiplier",
+            self.delegated_compute_multiplier,
+        )?;
+        ensure_finite_scalar(
+            "maintenance_compute_multiplier",
+            self.maintenance_compute_multiplier,
+        )?;
+        ensure_finite_scalar("obligation_penalty_points", self.obligation_penalty_points)?;
+        Ok(())
+    }
+
     fn normalized_weights(&self) -> (f64, f64, f64, f64) {
-        let wc = self.weight_compute.max(0.0);
+        let wc = sanitize_non_negative(self.weight_compute);
         let ws = if self.storage_pool_points > 0 {
             0.0
         } else {
-            self.weight_storage.max(0.0)
+            sanitize_non_negative(self.weight_storage)
         };
-        let wu = self.weight_uptime.max(0.0);
-        let wr = self.weight_reliability.max(0.0);
+        let wu = sanitize_non_negative(self.weight_uptime);
+        let wr = sanitize_non_negative(self.weight_reliability);
         let sum = wc + ws + wu + wr;
-        if sum <= f64::EPSILON {
+        if !sum.is_finite() || sum <= f64::EPSILON {
             return (
                 DEFAULT_WEIGHT_COMPUTE,
                 DEFAULT_WEIGHT_STORAGE,
@@ -176,6 +210,10 @@ impl NodePointsLedger {
         &mut self,
         samples: &[NodeContributionSample],
     ) -> Result<EpochSettlementReport, NodePointsError> {
+        self.config.validate_finite_parameters()?;
+        for sample in samples {
+            ensure_finite_scalar("explicit_penalty_points", sample.explicit_penalty_points)?;
+        }
         let mut settlements = samples
             .iter()
             .map(|sample| self.build_settlement(sample))
@@ -409,13 +447,24 @@ fn allocate_awards_for_score(
         return Ok(0);
     }
 
-    let total_score = settlements
-        .iter()
-        .map(|settlement| score_of(settlement).max(0.0))
-        .sum::<f64>();
-    if total_score <= f64::EPSILON {
+    let mut max_score = 0.0_f64;
+    let mut total_score = 0.0_f64;
+    for settlement in settlements.iter() {
+        let raw_score = score_of(settlement);
+        ensure_finite_scalar("settlement_score", raw_score)?;
+        let score = raw_score.max(0.0);
+        max_score = max_score.max(score);
+        total_score += score;
+    }
+    if max_score <= f64::EPSILON || (total_score.is_finite() && total_score <= f64::EPSILON) {
         return Ok(0);
     }
+    let norm_total_score = (!total_score.is_finite()).then(|| {
+        settlements
+            .iter()
+            .map(|s| score_of(s).max(0.0) / max_score)
+            .sum::<f64>()
+    });
 
     let mut distributed = 0u64;
     let mut remainders = Vec::with_capacity(settlements.len());
@@ -431,7 +480,16 @@ fn allocate_awards_for_score(
             continue;
         }
 
-        let exact_points = (pool_points as f64) * score / total_score;
+        let exact_points = if let Some(norm_total) = norm_total_score {
+            (pool_points as f64) * ((score / max_score) / norm_total)
+        } else {
+            let product = (pool_points as f64) * score;
+            if product.is_finite() {
+                product / total_score
+            } else {
+                (pool_points as f64) * (score / total_score)
+            }
+        };
         let floor_points = exact_points.floor() as u64;
         *award_mut(settlement) = floor_points;
         distributed = distributed
@@ -1094,5 +1152,32 @@ mod tests {
         assert_eq!(ledger.epoch_index(), 3);
         assert_eq!(ledger.cumulative_points("node-main"), 0);
         assert_eq!(ledger.cumulative_points("node-storage"), 0);
+    }
+
+    #[test]
+    fn settle_epoch_rejects_non_finite_parameters_and_handles_large_finite_scores() {
+        let mut bad_cfg = compute_only_config(1000);
+        bad_cfg.delegated_compute_multiplier = f64::INFINITY;
+        let mut bad_ledger = NodePointsLedger::new(bad_cfg);
+        let mut s_a = sample("node-a");
+        s_a.delegated_sim_compute_units = 10;
+        let mut s_b = sample("node-b");
+        s_b.delegated_sim_compute_units = 10;
+        assert!(
+            bad_ledger
+                .settle_epoch(&[s_a.clone(), s_b.clone()])
+                .is_err()
+        );
+        assert_eq!(bad_ledger.epoch_index(), 0);
+
+        let mut large_cfg = compute_only_config(1000);
+        large_cfg.delegated_compute_multiplier = 1e304;
+        let mut large_ledger = NodePointsLedger::new(large_cfg);
+        let report = large_ledger
+            .settle_epoch(&[s_a, s_b])
+            .expect("large finite scores must distribute proportionally without product overflow");
+        assert_eq!(report.distributed_points, 1000);
+        assert_eq!(report.settlements[0].awarded_points, 500);
+        assert_eq!(report.settlements[1].awarded_points, 500);
     }
 }

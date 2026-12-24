@@ -279,10 +279,20 @@ impl NodePointsRuntimeCollector {
                     .clamp(0.0, 1.0);
                 let mut verify_pass_ratio = 1.0;
                 if accumulator.error_samples > 0 {
-                    verify_pass_ratio = self.heuristics.degraded_verify_ratio.clamp(0.0, 1.0);
-                    availability_ratio = availability_ratio
-                        .min(self.heuristics.degraded_availability_ratio.clamp(0.0, 1.0));
+                    verify_pass_ratio = clamp_finite_ratio(self.heuristics.degraded_verify_ratio);
+                    availability_ratio = availability_ratio.min(clamp_finite_ratio(
+                        self.heuristics.degraded_availability_ratio,
+                    ));
                 }
+                let explicit_penalty_points = if accumulator.error_samples > 0
+                    && self.heuristics.error_penalty_points.is_finite()
+                {
+                    (self.heuristics.error_penalty_points.max(0.0)
+                        * accumulator.error_samples as f64)
+                        .min(f64::MAX)
+                } else {
+                    0.0
+                };
                 NodeContributionSample {
                     node_id: node_id.clone(),
                     self_sim_compute_units: accumulator.self_sim_compute_units,
@@ -297,8 +307,7 @@ impl NodePointsRuntimeCollector {
                     staked_storage_bytes: accumulator.staked_storage_bytes,
                     verify_pass_ratio,
                     availability_ratio,
-                    explicit_penalty_points: self.heuristics.error_penalty_points.max(0.0)
-                        * accumulator.error_samples as f64,
+                    explicit_penalty_points,
                 }
             })
             .collect()
@@ -398,11 +407,19 @@ fn scale_ticks(ticks: u64, ratio: f64) -> u64 {
     (ticks as f64 * ratio).floor() as u64
 }
 
+fn clamp_finite_ratio(value: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
 fn observation_time_delta(start_ms: i64, end_ms: i64) -> u64 {
     if end_ms <= start_ms {
         return 0;
     }
-    (end_ms - start_ms) as u64
+    end_ms.abs_diff(start_ms)
 }
 
 #[cfg(test)]
@@ -790,5 +807,61 @@ mod tests {
         assert_eq!(settlement_b.storage_reward_score, 0.0);
         assert_eq!(settlement_a.awarded_points, 100);
         assert_eq!(settlement_b.awarded_points, 0);
+    }
+
+    #[test]
+    fn observation_delta_and_non_finite_heuristics_stay_bounded() {
+        assert_eq!(super::observation_time_delta(i64::MIN, 0), 1u64 << 63);
+        assert_eq!(
+            super::observation_time_delta(-1, i64::MAX),
+            i64::MAX as u64 + 1
+        );
+        assert_eq!(super::observation_time_delta(i64::MIN, i64::MAX), u64::MAX);
+        assert_eq!(super::observation_time_delta(10, -10), 0);
+
+        let config = NodePointsConfig {
+            epoch_duration_seconds: 1,
+            epoch_pool_points: 100,
+            ..NodePointsConfig::default()
+        };
+        let heuristics = NodePointsRuntimeHeuristics {
+            degraded_verify_ratio: f64::NAN,
+            degraded_availability_ratio: f64::NAN,
+            error_penalty_points: f64::INFINITY,
+            ..NodePointsRuntimeHeuristics::default()
+        };
+        let mut collector = NodePointsRuntimeCollector::new(config, heuristics);
+        let first = NodePointsRuntimeObservation {
+            node_id: "node-a".to_string(),
+            role: NodePointsRole::Sequencer,
+            tick_count: 10,
+            running: true,
+            uptime_checks_passed: 1,
+            uptime_checks_total: 1,
+            storage_checks_passed: 0,
+            storage_checks_total: 0,
+            staked_storage_bytes: 0,
+            observed_at_unix_ms: 1_000,
+            has_error: true,
+            effective_storage_bytes: 0,
+            storage_challenge_proof_hint: None,
+        };
+        assert!(
+            collector
+                .observe(first.clone())
+                .expect("first sample")
+                .is_none()
+        );
+        let report = collector
+            .observe(NodePointsRuntimeObservation {
+                node_id: "node-b".to_string(),
+                tick_count: 20,
+                observed_at_unix_ms: 2_500,
+                has_error: false,
+                ..first
+            })
+            .expect("settle without NaN poisoning")
+            .expect("epoch settled");
+        assert!(report.settlements.iter().all(|s| s.total_score.is_finite()));
     }
 }

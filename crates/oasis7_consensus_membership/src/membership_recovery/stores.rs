@@ -122,7 +122,7 @@ impl MembershipRevocationCoordinatorStateStore for FileMembershipRevocationCoord
             fs::create_dir_all(parent)?;
         }
         let bytes = serde_json::to_vec(state)?;
-        fs::write(path, bytes)?;
+        crate::util::write_bytes_atomic(&path, &bytes)?;
         Ok(())
     }
 
@@ -255,7 +255,7 @@ impl MembershipRevocationAlertRecoveryStore for FileMembershipRevocationAlertRec
         }
 
         let bytes = serde_json::to_vec(alerts)?;
-        fs::write(path, bytes)?;
+        crate::util::write_bytes_atomic(&path, &bytes)?;
         Ok(())
     }
 }

@@ -201,7 +201,7 @@ impl MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillAlertEve
             existing_state.as_ref(),
             &normalized_state,
         )?;
-        fs::write(path, serde_json::to_vec(&normalized_state)?)?;
+        crate::util::write_bytes_atomic(&path, &serde_json::to_vec(&normalized_state)?)?;
         Ok(())
     }
 }
