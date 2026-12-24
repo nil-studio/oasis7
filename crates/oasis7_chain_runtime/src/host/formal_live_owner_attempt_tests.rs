@@ -102,7 +102,10 @@ fn legacy_live_pid_without_birth_identity_remains_fail_closed() {
         None,
     );
     assert_eq!(process_exit_observation(&record).unwrap(), None);
-    assert!(retry_exit_observation(&record).is_err());
+    assert_formal_live_owner_attempt_err(
+        &retry_exit_observation(&record),
+        "retry_exit_observation(&record)",
+    );
 }
 
 #[test]
@@ -144,15 +147,15 @@ fn failed_attempt_rejects_changed_config_without_replacing_receipts() {
 
     let mut changed = original;
     changed.instance.config_digest = "44".repeat(32);
-    assert!(
-        write_new_owner_attempt(
+    assert_formal_live_owner_attempt_err(
+        &write_new_owner_attempt(
             &path,
             changed,
             next_attempt,
             "birth-two".into(),
             history_digest,
-        )
-        .is_err()
+        ),
+        "write_new_owner_attempt( &path, changed, next_attempt, \"birth-two\".in...",
     );
     assert_eq!(fs::read(&path).unwrap(), owner_before);
     assert_eq!(fs::read(&history_path).unwrap(), history_before);
@@ -167,11 +170,13 @@ fn fixed_read_trust_mismatch_preserves_original_admission() {
     super::super::fixed_trust::publish(&scratch.0, &request, &config, &trust).unwrap();
     let path = scratch.0.join(super::super::fixed_trust::FILE);
     let before = fs::read(&path).unwrap();
-    assert!(
-        super::super::fixed_trust::check(&scratch.0, &request, &"44".repeat(32), &trust,).is_err()
+    assert_formal_live_owner_attempt_err(
+        &super::super::fixed_trust::check(&scratch.0, &request, &"44".repeat(32), &trust),
+        "super::super::fixed_trust::check(&scratch.0, &request, &\"44\".repeat(3...",
     );
-    assert!(
-        super::super::fixed_trust::check(&scratch.0, &request, &config, &"55".repeat(32),).is_err()
+    assert_formal_live_owner_attempt_err(
+        &super::super::fixed_trust::check(&scratch.0, &request, &config, &"55".repeat(32)),
+        "super::super::fixed_trust::check(&scratch.0, &request, &config, &\"55\"...",
     );
     super::super::fixed_trust::check(&scratch.0, &request, &config, &trust).unwrap();
     assert_eq!(fs::read(&path).unwrap(), before);
@@ -207,7 +212,10 @@ fn attempt_history_cap_rejects_without_dropping_old_failure_receipts() {
     let owner_before = fs::read(&path).unwrap();
     let history_before = fs::read(&history_path).unwrap();
 
-    assert!(record_interrupted_attempt(&path, &record, "confirmed_exit_33".into()).is_err());
+    assert_formal_live_owner_attempt_err(
+        &record_interrupted_attempt(&path, &record, "confirmed_exit_33".into()),
+        "record_interrupted_attempt(&path, &record, \"confirmed_exit_33\".into())",
+    );
     assert_eq!(fs::read(&path).unwrap(), owner_before);
     assert_eq!(fs::read(&history_path).unwrap(), history_before);
 }
@@ -266,4 +274,20 @@ fn retry_launch_receipt_rejects_old_generation_and_requires_exact_birth() {
         200,
         Some("new-birth")
     ));
+}
+
+fn assert_formal_live_owner_attempt_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }
