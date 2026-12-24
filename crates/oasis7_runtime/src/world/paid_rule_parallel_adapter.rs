@@ -561,6 +561,8 @@ impl<'id, 's, 'b, B: PaidControlBacking>
                     if let Some(done) = ready {
                         return Ok(done);
                     }
+                    #[cfg(test)]
+                    self.cancel_after_pending_poll_if_armed(stop_ref);
                     #[cfg(any(test, feature = "test-support"))]
                     let _backoff = host::span(|t| &mut t.backoff_ns);
                     std::thread::sleep(Duration::from_micros(250));

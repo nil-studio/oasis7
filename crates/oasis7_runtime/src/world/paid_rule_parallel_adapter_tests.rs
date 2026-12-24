@@ -24,18 +24,16 @@ use oasis7_world_state::control_page_cbor::ControlPageContext;
 use std::{
     fs::File,
     path::Path,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::atomic::{AtomicBool, Ordering},
     thread,
-    time::Duration,
 };
 
 #[derive(Default)]
 pub(super) struct SpawnedWorkerTrace {
     pids: Vec<u32>,
     tempdirs: Vec<std::path::PathBuf>,
+    cancel_on_two_live_workers: bool,
+    cancelled_after_pending_poll: bool,
 }
 
 impl SpawnedWorkerTrace {
@@ -56,6 +54,38 @@ impl PaidParallelRuleRunner<'_> {
 
     pub(in crate::world) fn spawned_tempdirs(&self) -> &[std::path::PathBuf] {
         &self.spawned_trace.tempdirs
+    }
+
+    pub(super) fn cancel_after_pending_poll_if_armed(&mut self, stop: &AtomicBool) {
+        if !self.spawned_trace.cancel_on_two_live_workers
+            || self.in_flight.len() != 2
+            || self.in_flight.iter().any(|entry| {
+                !matches!(
+                    &entry.kind,
+                    InFlightKind::Worker {
+                        state: InFlightWorkerState::Running(_),
+                        ..
+                    }
+                )
+            })
+        {
+            return;
+        }
+
+        // The real polling pass has returned None with both children still in
+        // flight. Deliver external cancellation before the next poll, without
+        // racing host startup or waiting for an unbounded rendezvous.
+        let pids = &self.spawned_trace.pids;
+        assert_eq!(pids.len(), 2);
+        assert_ne!(pids[0], pids[1]);
+        self.spawned_trace.cancel_on_two_live_workers = false;
+        self.spawned_trace.cancelled_after_pending_poll = true;
+        thread::scope(|scope| {
+            scope
+                .spawn(|| stop.store(true, Ordering::Release))
+                .join()
+                .unwrap();
+        });
     }
 }
 
@@ -207,15 +237,25 @@ fn failure_module_id(cause: &WorkerExecutionErrorV1) -> &str {
     }
 }
 
+#[derive(Clone, Copy)]
+enum FailureTrigger {
+    WorkerWallTime(u64),
+    CancelTwoLiveWorkers,
+}
+
 fn run_parallel_failure_case(
     memory: &MemoryBudget,
     worker_file: &File,
     fx: &MultiNodePlanFixture,
     logical_limit: LogicalUsage,
-    wall_time_ms: u64,
+    trigger: FailureTrigger,
     stop: &AtomicBool,
     ordinary_limit: u64,
 ) -> (PaidRuleAdapterError, Vec<u32>, Vec<std::path::PathBuf>) {
+    let wall_time_ms = match trigger {
+        FailureTrigger::WorkerWallTime(ms) => ms,
+        FailureTrigger::CancelTwoLiveWorkers => 10_000,
+    };
     let worker = raw_worker_with_wall(
         WorkerExecutableV1::SealedFd(worker_file),
         stop,
@@ -236,6 +276,8 @@ fn run_parallel_failure_case(
             let layout = build_group_layout(fx);
             let wnodes = build_wire_nodes(fx, &layout.input_widths);
             let mut runner = PaidParallelRuleRunner::new(&worker, work())?;
+            runner.spawned_trace.cancel_on_two_live_workers =
+                matches!(trigger, FailureTrigger::CancelTwoLiveWorkers);
             let res = runner.stage_with_scope(scope, stop, |runner, term_budget| {
                 let mut host = ParallelSingleGroupHost {
                     specs: layout.specs,
@@ -251,6 +293,12 @@ fn run_parallel_failure_case(
                 fx.compiled
                     .stage_parallel_plan(&BINDING, &mut host, term_budget, &mut Running)
             });
+            if matches!(trigger, FailureTrigger::CancelTwoLiveWorkers) {
+                assert!(
+                    runner.spawned_trace.cancelled_after_pending_poll,
+                    "both workers must complete a real pending poll before cancellation"
+                );
+            }
             captured_pids = runner.spawned_pids().to_vec();
             captured_tempdirs = runner.spawned_tempdirs().to_vec();
             res
@@ -488,7 +536,7 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 worker_file,
                 &fx,
                 logical_limit,
-                10_000,
+                FailureTrigger::WorkerWallTime(10_000),
                 &stop,
                 100_000,
             );
@@ -511,8 +559,15 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 500_000,
             );
             let stop = AtomicBool::new(false);
-            let (err, pids, tempdirs) =
-                run_parallel_failure_case(memory, worker_file, &fx, huge_fuel, 120, &stop, 500_000);
+            let (err, pids, tempdirs) = run_parallel_failure_case(
+                memory,
+                worker_file,
+                &fx,
+                huge_fuel,
+                FailureTrigger::WorkerWallTime(120),
+                &stop,
+                500_000,
+            );
             assert_eq!(err.kind, PaidRuleFailureKind::SandboxUnavailable);
             assert!(matches!(
                 err.budget,
@@ -536,23 +591,28 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 ParallelGuestBehavior::InfiniteSpin,
                 500_000,
             );
-            let stop = Arc::new(AtomicBool::new(false));
-            let stop_trigger = stop.clone();
-            let cancel_thread = thread::spawn(move || {
-                thread::sleep(Duration::from_millis(120));
-                stop_trigger.store(true, Ordering::Release);
-            });
+            let stop = AtomicBool::new(false);
             let (err, pids, tempdirs) = run_parallel_failure_case(
                 memory,
                 worker_file,
                 &fx,
                 huge_fuel,
-                10_000,
+                FailureTrigger::CancelTwoLiveWorkers,
                 &stop,
                 500_000,
             );
-            cancel_thread.join().unwrap();
+            assert!(
+                stop.load(Ordering::Acquire),
+                "cancellation must be delivered"
+            );
+            assert_eq!(err.kind, PaidRuleFailureKind::Logical(PortError::Cancelled));
+            assert!(matches!(
+                err.budget,
+                PaidRuleBudgetError::Logical(PortError::Cancelled)
+            ));
             assert_eq!(pids.len(), 2);
+            assert_eq!(tempdirs.len(), 2);
+            assert_ne!(tempdirs[0], tempdirs[1]);
             assert_all_pids_reaped_and_tempdirs_cleaned(&pids, &tempdirs);
             drop(err);
             assert_eq!(memory.used(), baseline);
@@ -580,7 +640,7 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 worker_file,
                 &fx_trap,
                 logical_limit,
-                10_000,
+                FailureTrigger::WorkerWallTime(10_000),
                 &stop,
                 100_000,
             );
@@ -603,7 +663,7 @@ fn first_error_determinism_timeout_and_cancellation_cleanup_all_workers_and_memo
                 worker_file,
                 &fx_rate,
                 logical_limit,
-                10_000,
+                FailureTrigger::WorkerWallTime(10_000),
                 &stop2,
                 100_000,
             );
