@@ -19,7 +19,7 @@ impl World {
         module_command_catalog(&self.module_registry)
     }
 
-    pub(super) fn validate_module_changes(
+    pub(crate) fn validate_module_changes(
         &self,
         changes: &super::super::ModuleChangeSet,
     ) -> Result<(), WorldError> {

@@ -119,19 +119,18 @@ pub(crate) use runtime_support::SharedFormalHistoryReader;
 mod activation_evidence;
 mod gameplay_layer;
 mod gameplay_loop;
-mod governance;
-mod governance_authorization;
+pub(crate) mod governance;
+pub(crate) use crate::domains::institutions::{
+    governance_authorization, governance_proposal_transition, governance_publication,
+    governance_registry_publication,
+};
 mod governance_bft_parent;
 mod governance_bootstrap_finality_key_rotation;
 mod governance_finality_key_rotation;
 mod governance_history;
 mod governance_history_snapshot;
-mod governance_identity_penalty;
 #[cfg(all(test, feature = "test_tier_full"))]
 mod governance_proposal_status_publication_transaction_regressions;
-mod governance_proposal_transition;
-pub(crate) mod governance_publication;
-pub(crate) mod governance_registry_publication;
 pub use governance_history_snapshot::publications::{
     Limits as ManifestHistoryLimits, Publication as ManifestPublication,
     Publications as ManifestPublications, collect as collect_manifest_publications,
@@ -406,7 +405,7 @@ fn default_allow_runtime_source_compile() -> bool {
 pub struct World {
     #[serde(skip)]
     source_compiler: super::module_source_compiler::RuntimeSourceCompiler,
-    manifest: Manifest,
+    pub(crate) manifest: Manifest,
     #[serde(default = "super::cognition_recovery::default_cognition_persistence_projection")]
     pub(crate) cognition: JsonValue,
     pub(crate) module_registry: ModuleRegistry,
@@ -427,16 +426,16 @@ pub struct World {
     /// Process-local authenticated CAS access. It is intentionally absent from
     /// snapshots and survives only in-memory World clones.
     #[serde(skip, default)]
-    formal_history_reader: Option<formal_retention::AttachedFormalHistory>,
+    pub(crate) formal_history_reader: Option<formal_retention::AttachedFormalHistory>,
     /// Process-local BFT parent and execution phase, rebuilt from the driver's
     /// independently verified cursor; never restored from a Snapshot.
     /// Heap allocation bounds World construction and clone stack frames.
     #[serde(skip, default)]
-    bft_governance_parent: Option<Box<governance_bft_parent::BftGovernanceParentV2>>,
+    pub(crate) bft_governance_parent: Option<Box<governance_bft_parent::BftGovernanceParentV2>>,
     /// Process-local verified ActiveRuleBinding capability token, re-verified
     /// against `self.manifest` on every tick and cleared on manifest change.
     #[serde(skip, default)]
-    pub(in crate::world) active_rule_binding: Option<Arc<ActiveRuleBinding>>,
+    pub(crate) active_rule_binding: Option<Arc<ActiveRuleBinding>>,
     pub(crate) journal: Journal,
     pub(crate) next_event_id: WorldEventId,
     #[serde(default)]
@@ -480,8 +479,8 @@ pub struct World {
     /// durable across restart and is resolved only by an actual receipt.
     #[serde(default)]
     capability_effect_receipt_links: BTreeMap<String, CapabilityEffectReceiptLink>,
-    policies: PolicySet,
-    proposals: BTreeMap<ProposalId, Proposal>,
+    pub(crate) policies: PolicySet,
+    pub(crate) proposals: BTreeMap<ProposalId, Proposal>,
     scheduler_cursor: Option<String>,
     #[serde(skip)]
     receipt_signer: Option<ReceiptSigner>,
@@ -502,27 +501,27 @@ pub struct World {
     #[serde(skip)]
     formal_execution_tick: Option<(super::RuntimeCommittedTickContext, bool)>,
     #[serde(skip)]
-    governance_replaying: bool,
+    pub(crate) governance_replaying: bool,
     #[serde(default = "default_tick_consensus_authority_source")]
     tick_consensus_authority_source: String,
     #[serde(default)]
     tick_consensus_rejection_audit_events: Vec<TickConsensusRejectionAuditEvent>,
     #[serde(default)]
-    governance_execution_policy: GovernanceExecutionPolicy,
+    pub(crate) governance_execution_policy: GovernanceExecutionPolicy,
     #[serde(default)]
     governance_finality_epoch_snapshots: BTreeMap<u64, GovernanceFinalityEpochSnapshot>,
     #[serde(default)]
-    governance_emergency_brake_until_tick: Option<WorldTime>,
+    pub(crate) governance_emergency_brake_until_tick: Option<WorldTime>,
     #[serde(default)]
-    governance_identity_penalties: BTreeMap<u64, GovernanceIdentityPenaltyRecord>,
+    pub(crate) governance_identity_penalties: BTreeMap<u64, GovernanceIdentityPenaltyRecord>,
     #[serde(default = "default_next_governance_identity_penalty_id")]
-    next_governance_identity_penalty_id: u64,
+    pub(crate) next_governance_identity_penalty_id: u64,
     #[serde(default)]
     builtin_release_manifest: BuiltinReleaseManifestState,
     #[serde(default)]
     release_security_policy: ReleaseSecurityPolicy,
     #[serde(skip, default)]
-    devlocal_participant_authority: Option<DevLocalParticipantAuthority>,
+    pub(crate) devlocal_participant_authority: Option<DevLocalParticipantAuthority>,
     #[serde(default)]
     rollback_authority_registry: super::RollbackAuthorityRegistry,
     #[serde(default)]

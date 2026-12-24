@@ -244,7 +244,7 @@ pub(crate) struct ProposalFields<'a> {
 impl ProposalFields<'_> {
     /// Materialization belongs to the ordinary Hot adapter. A paid consumer
     /// should build through its charged generated `ProposalParts` port.
-    pub(super) fn into_hot_proposal(self) -> Proposal {
+    pub(crate) fn into_hot_proposal(self) -> Proposal {
         Proposal {
             id: self.id,
             author: self.author.to_owned(),
@@ -301,7 +301,7 @@ pub(crate) enum ProposalTransitionFailure<'a> {
 }
 
 impl ProposalTransitionFailure<'_> {
-    pub(super) fn into_hot_world_error(self) -> WorldError {
+    pub(crate) fn into_hot_world_error(self) -> WorldError {
         match self {
             Self::NotFound { proposal_id } => WorldError::ProposalNotFound { proposal_id },
             Self::InvalidState {

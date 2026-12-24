@@ -2,7 +2,7 @@ use super::*;
 use crate::GovernanceValidatorAdmissionStatus;
 #[path = "governance_finality_admission.rs"]
 mod admission;
-pub(in crate::world) use admission::Admission as FinalityAdmission;
+pub(crate) use admission::Admission as FinalityAdmission;
 impl World {
     pub(crate) fn governance_finality_registry_epoch_snapshot(
         &self,
@@ -174,7 +174,7 @@ impl World {
     ) -> Result<GovernanceFinalitySignerRegistry, WorldError> {
         self.validate_finality_registry_with_admission(registry, &mut FinalityAdmission::hot())
     }
-    pub(super) fn validate_finality_registry_with_admission<C: FnMut() -> bool>(
+    pub(crate) fn validate_finality_registry_with_admission<C: FnMut() -> bool>(
         &self,
         mut registry: GovernanceFinalitySignerRegistry,
         work: &mut FinalityAdmission<'_, '_, C>,

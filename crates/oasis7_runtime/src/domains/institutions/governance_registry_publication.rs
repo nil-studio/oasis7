@@ -1,11 +1,13 @@
-use super::governance::DEFAULT_GOVERNANCE_VALIDATOR_STAKE;
-use super::*;
 use crate::main_token::main_token_account_id_from_node_public_key;
-use crate::{GovernanceEvent, GovernanceValidatorAdmissionStatus};
+use crate::world::governance::DEFAULT_GOVERNANCE_VALIDATOR_STAKE;
+use crate::{
+    GovernanceEvent, GovernanceMainTokenControllerRegistry, GovernanceValidatorAdmissionRecord,
+    GovernanceValidatorAdmissionStatus, World, WorldError,
+};
 pub use oasis7_world_state::world::governance_registry_publication::*;
 
 impl World {
-    pub(super) fn prepare_governance_registry_event(
+    pub(crate) fn prepare_governance_registry_event(
         &self,
         event: &GovernanceEvent,
     ) -> Result<PreparedGovernanceRegistryEvent, WorldError> {

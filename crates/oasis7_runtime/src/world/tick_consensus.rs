@@ -232,7 +232,7 @@ impl World {
         )
     }
 
-    pub(super) fn install_prepared_tick_consensus_record(
+    pub(crate) fn install_prepared_tick_consensus_record(
         &mut self,
         candidate: TickConsensusRecord,
     ) -> Result<(), WorldError> {
@@ -615,7 +615,7 @@ impl World {
         self.state_root_hash_with_module_instance_and_manifest_hash(prepared, &manifest_hash)
     }
 
-    pub(super) fn state_root_hash_with_module_instance_and_manifest_hash(
+    pub(crate) fn state_root_hash_with_module_instance_and_manifest_hash(
         &self,
         prepared: &super::super::state::module_instance_transition::PreparedModuleInstance,
         manifest_hash: &str,

@@ -1,6 +1,6 @@
-use super::super::util::sha256_hex;
-use super::super::{GovernanceEvent, GovernanceIdentityPenaltyStatus, WorldError, WorldEventBody};
-use super::World;
+use crate::World;
+use crate::util::sha256_hex;
+use crate::{GovernanceEvent, GovernanceIdentityPenaltyStatus, WorldError, WorldEventBody};
 
 impl World {
     #[expect(
@@ -140,7 +140,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn validate_governance_identity_field(
+    pub(crate) fn validate_governance_identity_field(
         label: &str,
         value: &str,
     ) -> Result<(), WorldError> {
@@ -158,7 +158,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn validate_governance_identity_evidence_hash(
+    pub(crate) fn validate_governance_identity_evidence_hash(
         evidence_hash: &str,
     ) -> Result<(), WorldError> {
         let trimmed = evidence_hash.trim();
@@ -175,14 +175,14 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn build_identity_penalty_incident_id(
+    pub(crate) fn build_identity_penalty_incident_id(
         target_agent_id: &str,
         evidence_hash: &str,
     ) -> String {
         sha256_hex(format!("identity-incident-v1|{target_agent_id}|{evidence_hash}").as_bytes())
     }
 
-    pub(super) fn build_identity_penalty_chain_hash(
+    pub(crate) fn build_identity_penalty_chain_hash(
         penalty_id: u64,
         target_agent_id: &str,
         evidence_hash: &str,
@@ -197,7 +197,7 @@ impl World {
         )
     }
 
-    pub(super) fn build_identity_penalty_stage_evidence_hash(
+    pub(crate) fn build_identity_penalty_stage_evidence_hash(
         stage: &str,
         actor: &str,
         reason: &str,
@@ -205,7 +205,7 @@ impl World {
         sha256_hex(format!("identity-stage-v1|{stage}|{actor}|{reason}").as_bytes())
     }
 
-    pub(super) fn extend_identity_penalty_chain_hash(
+    pub(crate) fn extend_identity_penalty_chain_hash(
         base_chain_hash: &str,
         stage: &str,
         stage_evidence_hash: &str,

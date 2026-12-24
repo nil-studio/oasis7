@@ -1,6 +1,9 @@
-use super::*;
-
-use crate::{GovernanceValidatorAdmissionRecord, GovernanceValidatorAdmissionStatus};
+use crate::world::governance::{DEFAULT_GOVERNANCE_VALIDATOR_STAKE, decode_hex_array};
+use crate::{
+    GovernanceFinalitySignerRegistry, GovernanceValidatorAdmissionRecord,
+    GovernanceValidatorAdmissionStatus, World, WorldError,
+};
+use std::collections::BTreeMap;
 
 impl World {
     pub(crate) fn governance_validator_admission_status_for_activation_epoch(
@@ -162,7 +165,7 @@ impl World {
         )
     }
 
-    pub(in crate::world) fn resolve_finality_registry_with_admission<C: FnMut() -> bool>(
+    pub(crate) fn resolve_finality_registry_with_admission<C: FnMut() -> bool>(
         &self,
         admissions: &BTreeMap<String, GovernanceValidatorAdmissionRecord>,
         effective_epoch: u64,
@@ -247,7 +250,7 @@ impl World {
 
     // Source ownership must use the same effective decisions as permission
     // projection. A newer administrative request cannot hide a revocation.
-    pub(in crate::world) fn governance_validator_authority_records_at_epoch(
+    pub(crate) fn governance_validator_authority_records_at_epoch(
         admissions: &BTreeMap<String, GovernanceValidatorAdmissionRecord>,
         effective_epoch: u64,
     ) -> BTreeMap<String, &GovernanceValidatorAdmissionRecord> {

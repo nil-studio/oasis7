@@ -1,7 +1,8 @@
 //! Admission for the existing rotation-history Serialize validation, not a
 //! replacement serializer or an authority assertion. The immutable input stays
 //! borrowed; callers retain this scratch owner through the actual hash phase.
-use super::{Admission, StageError};
+use crate::world::effect_event_stage::StageError;
+use crate::world::governance::FinalityAdmission as Admission;
 use crate::{WorldError, WorldState};
 use oasis7_agent_api::world_action::Action;
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
@@ -9,21 +10,18 @@ use oasis7_world_state::control_page_cbor::ControlPageContext;
 use oasis7_world_state::governance::MAX_FINALITY_KEY_ROTATION_RECORDS_V1;
 use std::mem::size_of;
 
-pub(in crate::world) struct StateRotationValidation<'state> {
+pub(crate) struct StateRotationValidation<'state> {
     state: &'state WorldState,
     fee: MemoryReservation,
 }
 impl StateRotationValidation<'_> {
-    pub(in crate::world) fn state(&self) -> &WorldState {
+    pub(crate) fn state(&self) -> &WorldState {
         self.state
     }
 
     /// Keep serializer/error temporaries paid until they have unwound. A bare
     /// original codec error keeps the same error value and takes this charge.
-    pub(in crate::world) fn finish<T>(
-        self,
-        result: Result<T, StageError>,
-    ) -> Result<T, StageError> {
+    pub(crate) fn finish<T>(self, result: Result<T, StageError>) -> Result<T, StageError> {
         match result {
             Err(StageError::World(error)) => Err(StageError::PaidWorld {
                 error,
@@ -39,7 +37,7 @@ impl crate::world::World {
     /// JSON object. Each pass is one invocation of its retained-history Serde
     /// validators. This neither hashes state nor grants the other Hot fields
     /// an owned-memory qualification.
-    pub(in crate::world) fn admit_state_rotation_validation<'state, C: FnMut() -> bool>(
+    pub(crate) fn admit_state_rotation_validation<'state, C: FnMut() -> bool>(
         state: &'state WorldState,
         ctx: &mut ControlPageContext<'_, C>,
         passes: usize,

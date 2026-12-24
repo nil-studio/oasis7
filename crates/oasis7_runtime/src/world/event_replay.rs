@@ -118,10 +118,7 @@ impl ReplayEventControl for HotReplayControl {
 }
 
 impl World {
-    pub(in crate::world) fn replay_from_inner(
-        &mut self,
-        start_index: usize,
-    ) -> Result<(), WorldError> {
+    pub(crate) fn replay_from_inner(&mut self, start_index: usize) -> Result<(), WorldError> {
         let start_index = start_index.min(self.journal.events.len());
         let events: Vec<WorldEvent> = self.journal.events[start_index..].to_vec();
         self.replay_original_events(&events, &mut HotReplayControl)

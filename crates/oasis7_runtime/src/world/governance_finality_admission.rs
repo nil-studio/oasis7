@@ -8,10 +8,7 @@ use oasis7_proto::memory_budget::{
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 use std::{collections::BTreeMap, mem::size_of};
 
-#[path = "governance_state_validation.rs"]
-mod state_validation;
-
-pub(in crate::world) enum Message {
+pub(crate) enum Message {
     Hot(Vec<u8>),
     Paid(ReservedValue<Vec<u8>>),
 }
@@ -24,14 +21,14 @@ impl AsRef<[u8]> for Message {
     }
 }
 
-pub(in crate::world) struct Admission<'a, 'io, C> {
+pub(crate) struct Admission<'a, 'io, C> {
     ctx: Option<&'a mut ControlPageContext<'io, C>>,
     failure: Option<StageError>,
     // All values allocated by the kernel are local and die before this owner.
     fee: Option<MemoryReservation>,
 }
 impl Admission<'static, 'static, fn() -> bool> {
-    pub(in crate::world) fn hot() -> Self {
+    pub(crate) fn hot() -> Self {
         Self {
             ctx: None,
             failure: None,
@@ -40,9 +37,7 @@ impl Admission<'static, 'static, fn() -> bool> {
     }
 }
 impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
-    pub(in crate::world) fn paid(
-        ctx: &'a mut ControlPageContext<'io, C>,
-    ) -> Result<Self, StageError> {
+    pub(crate) fn paid(ctx: &'a mut ControlPageContext<'io, C>) -> Result<Self, StageError> {
         ctx.qualify_owned_control_allocations()?;
         // The escaping error object is a concrete output slot; its String
         // children are admitted separately at each exact formatting site.
@@ -61,7 +56,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         }
         WorldError::JournalMismatch
     }
-    pub(in crate::world) fn work(&mut self, visits: u64, bytes: u64) -> Result<(), WorldError> {
+    pub(crate) fn work(&mut self, visits: u64, bytes: u64) -> Result<(), WorldError> {
         if self.failure.is_some() {
             return Err(WorldError::JournalMismatch);
         }
@@ -72,18 +67,14 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         }
         Ok(())
     }
-    pub(in crate::world) fn texts_work(
-        &mut self,
-        visits: u64,
-        texts: &[&str],
-    ) -> Result<(), WorldError> {
+    pub(crate) fn texts_work(&mut self, visits: u64, texts: &[&str]) -> Result<(), WorldError> {
         let mut bytes = 0usize;
         for text in texts {
             bytes = self.checked(bytes.checked_add(text.len()))?;
         }
         self.work(visits, bytes as u64)
     }
-    pub(in crate::world) fn depth(&mut self, depth: usize) -> Result<(), WorldError> {
+    pub(crate) fn depth(&mut self, depth: usize) -> Result<(), WorldError> {
         if self.failure.is_some() {
             return Err(WorldError::JournalMismatch);
         }
@@ -94,7 +85,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         }
         Ok(())
     }
-    pub(in crate::world) fn reserve(&mut self, bytes: usize) -> Result<(), WorldError> {
+    pub(crate) fn reserve(&mut self, bytes: usize) -> Result<(), WorldError> {
         if self.failure.is_some() {
             return Err(WorldError::JournalMismatch);
         }
@@ -114,22 +105,18 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         }
         Ok(())
     }
-    pub(in crate::world) fn checked(&mut self, value: Option<usize>) -> Result<usize, WorldError> {
+    pub(crate) fn checked(&mut self, value: Option<usize>) -> Result<usize, WorldError> {
         value.ok_or_else(|| self.fail(StageError::Invalid("finality allocation overflow")))
     }
-    pub(in crate::world) fn tree<K, V>(&mut self, entries: usize) -> Result<(), WorldError> {
+    pub(crate) fn tree<K, V>(&mut self, entries: usize) -> Result<(), WorldError> {
         let bytes = self.checked(requested_btree_bytes::<K, V>(entries))?;
         self.reserve(bytes)
     }
-    pub(in crate::world) fn text(&mut self, text: &str) -> Result<(), WorldError> {
+    pub(crate) fn text(&mut self, text: &str) -> Result<(), WorldError> {
         self.work(1, text.len() as u64)?;
         self.reserve(text.len())
     }
-    pub(in crate::world) fn lookup(
-        &mut self,
-        entries: usize,
-        key_bytes: usize,
-    ) -> Result<(), WorldError> {
+    pub(crate) fn lookup(&mut self, entries: usize, key_bytes: usize) -> Result<(), WorldError> {
         // Every nonleaf BTree node has >= two children; bit_length(n) bounds
         // path nodes. Each node has at most eleven key comparisons. Admit
         // both sides of every string comparison before entering std's lookup.
@@ -143,7 +130,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         )?;
         self.work(visits as u64, bytes as u64)
     }
-    pub(in crate::world) fn sort_records<T, F>(
+    pub(crate) fn sort_records<T, F>(
         &mut self,
         records: &mut [&T],
         key: F,
@@ -203,7 +190,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         }
         Ok(())
     }
-    pub(in crate::world) fn canonical<T: serde::Serialize>(
+    pub(crate) fn canonical<T: serde::Serialize>(
         &mut self,
         value: &T,
     ) -> Result<Message, WorldError> {
@@ -218,7 +205,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
                 .map_err(|error| self.error(true, format_args!("{error}")))
         }
     }
-    pub(in crate::world) fn serde_cbor<T: serde::Serialize>(
+    pub(crate) fn serde_cbor<T: serde::Serialize>(
         &mut self,
         value: &T,
     ) -> Result<Message, WorldError> {
@@ -233,11 +220,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
                 .map_err(|error| self.error(true, format_args!("{error}")))
         }
     }
-    pub(in crate::world) fn error(
-        &mut self,
-        policy: bool,
-        args: std::fmt::Arguments<'_>,
-    ) -> WorldError {
+    pub(crate) fn error(&mut self, policy: bool, args: std::fmt::Arguments<'_>) -> WorldError {
         struct Counter<'w, 'a, 'io, C> {
             owner: &'w mut Admission<'a, 'io, C>,
             bytes: usize,
@@ -275,7 +258,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
             WorldError::GovernanceFinalityInvalid { reason }
         }
     }
-    pub(in crate::world) fn formatted(
+    pub(crate) fn formatted(
         &mut self,
         args: std::fmt::Arguments<'_>,
     ) -> Result<Message, WorldError> {
@@ -317,10 +300,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
             None => Message::Hot(output),
         })
     }
-    pub(in crate::world) fn authorization_error(
-        &mut self,
-        args: std::fmt::Arguments<'_>,
-    ) -> WorldError {
+    pub(crate) fn authorization_error(&mut self, args: std::fmt::Arguments<'_>) -> WorldError {
         match self.error(true, args) {
             WorldError::GovernancePolicyInvalid { reason } => {
                 WorldError::CapabilityAuthorizationDenied { reason }
@@ -328,15 +308,12 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
             error => error,
         }
     }
-    pub(in crate::world) fn eq(&mut self, left: &str, right: &str) -> Result<bool, WorldError> {
+    pub(crate) fn eq(&mut self, left: &str, right: &str) -> Result<bool, WorldError> {
         let bytes = self.checked(left.len().checked_add(right.len()))?;
         self.work(1, bytes as u64)?;
         Ok(left == right)
     }
-    pub(in crate::world) fn hash<T: serde::Serialize>(
-        &mut self,
-        value: &T,
-    ) -> Result<String, WorldError> {
+    pub(crate) fn hash<T: serde::Serialize>(&mut self, value: &T) -> Result<String, WorldError> {
         use sha2::{Digest, Sha256};
         let encoded = self.canonical(value)?;
         self.work(
@@ -346,7 +323,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         self.reserve(64)?;
         Ok(hex::encode(Sha256::digest(encoded.as_ref())))
     }
-    pub(in crate::world) fn domain_hash_serde<T: serde::Serialize>(
+    pub(crate) fn domain_hash_serde<T: serde::Serialize>(
         &mut self,
         value: &T,
         domain: &str,
@@ -371,11 +348,11 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         self.reserve(64)?;
         Ok(hex::encode(hash.finalize()))
     }
-    pub(in crate::world) fn hex(&mut self, value: &str) -> Result<(), WorldError> {
+    pub(crate) fn hex(&mut self, value: &str) -> Result<(), WorldError> {
         self.work(1, value.len() as u64)?;
         self.reserve(value.len() / 2)
     }
-    pub(in crate::world) fn normalization(
+    pub(crate) fn normalization(
         &mut self,
         registry: &crate::GovernanceFinalitySignerRegistry,
     ) -> Result<(), WorldError> {
@@ -405,7 +382,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         }
         Ok(())
     }
-    pub(in crate::world) fn authorization(
+    pub(crate) fn authorization(
         &mut self,
         value: &oasis7_agent_api::world_action::GovernanceAuthorizationV1,
     ) -> Result<(), WorldError> {
@@ -442,7 +419,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         }
         Ok(())
     }
-    pub(in crate::world) fn admitted_body(
+    pub(crate) fn admitted_body(
         &mut self,
         value: &oasis7_agent_api::world_action::FinalityKeyRotationBodyV1,
     ) -> Result<(), WorldError> {
@@ -480,7 +457,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
             (old_public_key_hex.len() + new_public_key_hex.len()) as u64,
         )
     }
-    pub(in crate::world) fn bootstrap_body(
+    pub(crate) fn bootstrap_body(
         &mut self,
         value: &oasis7_agent_api::world_action::BootstrapFinalityKeyRotationBodyV1,
     ) -> Result<(), WorldError> {
@@ -520,7 +497,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
             (old_public_key_hex.len() + new_public_key_hex.len()) as u64,
         )
     }
-    pub(in crate::world) fn framed<T: serde::Serialize>(
+    pub(crate) fn framed<T: serde::Serialize>(
         &mut self,
         body: &T,
         domain: &str,
@@ -554,7 +531,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
             None => Message::Hot(output),
         })
     }
-    pub(in crate::world) fn admissions(
+    pub(crate) fn admissions(
         &mut self,
         values: &BTreeMap<String, GovernanceValidatorAdmissionRecord>,
     ) -> Result<(), WorldError> {
@@ -592,7 +569,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         }
         Ok(())
     }
-    pub(in crate::world) fn registry(
+    pub(crate) fn registry(
         &mut self,
         registry: &crate::GovernanceFinalitySignerRegistry,
     ) -> Result<(), WorldError> {
@@ -615,16 +592,13 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         }
         Ok(())
     }
-    pub(in crate::world) fn scratch<T>(&mut self, entries: usize) -> Result<(), WorldError> {
+    pub(crate) fn scratch<T>(&mut self, entries: usize) -> Result<(), WorldError> {
         let bytes = self.checked(entries.checked_mul(size_of::<T>()))?;
         self.reserve(bytes)
     }
     /// Called only after all kernel temporaries have unwound. On failure the
     /// error remains owned before its reservation; no bare error escapes.
-    pub(in crate::world) fn finish(
-        mut self,
-        result: Result<(), WorldError>,
-    ) -> Result<(), StageError> {
+    pub(crate) fn finish(mut self, result: Result<(), WorldError>) -> Result<(), StageError> {
         if let Some(error) = self.failure.take() {
             drop(result);
             return Err(error);

@@ -9,15 +9,15 @@ use crate::WorldStateProjection;
 use oasis7_world_state::codec::state_root_hash;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::super::util::hash_json;
-use super::super::{
+use crate::World;
+use crate::transaction::RootInstallContext;
+use crate::util::hash_json;
+use crate::{
     CausedBy, DomainEvent, GovernanceEvent, GovernanceFinalityCertificate, Manifest,
     ManifestUpdate, ModuleChangeSet, ModuleEvent, ModuleEventKind, ModuleRecord, ModuleRegistry,
     ModuleSubscriptionStage, Proposal, ProposalId, ProposalStatus, TickConsensusRecord, WorldError,
     WorldEvent, WorldEventBody, WorldEventId,
 };
-use super::World;
-use super::transition::RootInstallContext;
 
 use oasis7_world_state::codec::StateRootProjection;
 
@@ -27,7 +27,7 @@ use oasis7_world_state::codec::StateRootProjection;
 /// journal, backpressure, and consensus check without mutating the canonical
 /// world.  Process-local subscription cache entries are invalidated by stable
 /// registry keys at install; no cache value participates in a commitment.
-pub(super) struct PreparedGovernanceProposalApply {
+pub(crate) struct PreparedGovernanceProposalApply {
     applied_hash: String,
     manifest: Manifest,
     module_registry: ModuleRegistry,
@@ -44,7 +44,7 @@ pub(super) struct PreparedGovernanceProposalApply {
 }
 
 impl World {
-    pub(super) fn prepare_proposal_with_finality(
+    pub(crate) fn prepare_proposal_with_finality(
         &self,
         proposal_id: ProposalId,
         finality_certificate: &GovernanceFinalityCertificate,
@@ -218,14 +218,14 @@ impl World {
 }
 
 impl PreparedGovernanceProposalApply {
-    pub(super) fn applied_hash(&self) -> &str {
+    pub(crate) fn applied_hash(&self) -> &str {
         &self.applied_hash
     }
 
     /// Extend the already validated governance projection with its instance
     /// tail. All tail errors propagate to the action caller; no governance
     /// sidecar, cache invalidation, or publication is installed on error.
-    pub(super) fn publish_lifecycle_tail(
+    pub(crate) fn publish_lifecycle_tail(
         self,
         world: &mut World,
         event: DomainEvent,
@@ -234,12 +234,14 @@ impl PreparedGovernanceProposalApply {
         self.publish_lifecycle_tail_with_release(world, event, caused_by, None)
     }
 
-    pub(super) fn publish_lifecycle_tail_with_release(
+    pub(crate) fn publish_lifecycle_tail_with_release(
         mut self,
         world: &mut World,
         event: DomainEvent,
         caused_by: Option<CausedBy>,
-        completion: Option<super::module_release_publication::ModuleReleaseCompletion>,
+        completion: Option<
+            crate::domains::module_lifecycle::module_release_publication::ModuleReleaseCompletion,
+        >,
     ) -> Result<(), WorldError> {
         let (proposal_id, manifest_hash) = match &event {
             DomainEvent::ModuleInstalled {
@@ -340,7 +342,7 @@ impl PreparedGovernanceProposalApply {
                 &instance,
                 &event,
                 completion,
-                super::module_release_publication::ReleasePublicationJournal {
+                crate::domains::module_lifecycle::module_release_publication::ReleasePublicationJournal {
                     next_event_id: self.next_event_id,
                     next_event_id_era: self.next_event_id_era,
                     events: std::mem::take(&mut self.journal_events),
@@ -369,7 +371,7 @@ impl PreparedGovernanceProposalApply {
         Ok(())
     }
 
-    pub(super) fn install(self, world: &mut World) -> Result<String, WorldError> {
+    pub(crate) fn install(self, world: &mut World) -> Result<String, WorldError> {
         let Self {
             applied_hash,
             manifest,
@@ -524,7 +526,7 @@ pub(crate) fn project_module_changes(
     Ok(())
 }
 
-pub(super) fn project_module_event(
+pub(crate) fn project_module_event(
     time: u64,
     event: &ModuleEvent,
     module_registry: &mut ModuleRegistry,
@@ -601,7 +603,7 @@ pub(super) fn project_module_event(
     Ok(())
 }
 
-pub(super) fn state_root_hash_with_manifest(
+pub(crate) fn state_root_hash_with_manifest(
     world: &World,
     manifest: &Manifest,
 ) -> Result<String, WorldError> {
