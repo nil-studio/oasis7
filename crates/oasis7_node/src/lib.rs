@@ -211,7 +211,7 @@ fn required_network_blob_matches(sample_count: usize) -> usize {
 pub struct NodeRuntime {
     config: NodeConfig,
     memory_budget: oasis7_proto::memory_budget::MemoryBudget,
-    bft_config: Option<node_bft_runtime::SelectedNodeBftConfigV1>,
+    bft_config: Option<NodeBftConfigV1>,
     bft_v2_config: Option<node_bft_v2_runtime::SelectedNodeBftConfigV2>,
     bft_v3_config: Option<node_bft_v3_runtime::SelectedNodeBftConfigV3>,
     bft_v3_recovery_batches: Arc<Mutex<Vec<NodeCommittedActionBatch>>>,
@@ -1155,8 +1155,5 @@ mod tests_hardening;
 mod tests_local_commit_recovery;
 #[cfg(test)]
 mod tests_retained_commit_time;
-
-#[cfg(all(test, unix))]
-mod node_bft_protected_test_provider;
 
 pub use oasis7_node_network::network_error_legacy;

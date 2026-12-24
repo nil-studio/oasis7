@@ -1,7 +1,5 @@
 use std::io::Read;
 
-#[cfg(test)]
-use ed25519_dalek::SigningKey;
 use oasis7_bft_protocol::{BftProposalV1, BftVoteV1};
 use oasis7_consensus_tendermint::tendermint_v1::{
     BftProposalIntentV1, BftSigningJournalEventV1, BftVoteIntentV1,
@@ -217,30 +215,3 @@ pub(super) fn find_signed_vote(
     }
     Ok(None)
 }
-
-/// A test-only software implementation can wrap `SigningKey`; production
-/// providers should implement the key-handle contract with protected custody.
-#[cfg(test)]
-pub(crate) struct SoftwareBftSigningKeyV1(SigningKey);
-
-#[cfg(test)]
-impl SoftwareBftSigningKeyV1 {
-    pub(crate) fn new(key: SigningKey) -> Self {
-        Self(key)
-    }
-}
-
-#[cfg(test)]
-impl BftSigningKeyHandleV1 for SoftwareBftSigningKeyV1 {
-    fn public_key_hex(&self) -> String {
-        hex::encode(self.0.verifying_key().to_bytes())
-    }
-
-    fn sign_preimage(&self, preimage: &[u8]) -> Result<[u8; 64], BftSignerError> {
-        use ed25519_dalek::Signer;
-        Ok(self.0.sign(preimage).to_bytes())
-    }
-}
-
-#[cfg(test)]
-fn _test_key_handle_is_only_a_wrapper(_: SigningKey) {}

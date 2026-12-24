@@ -1,8 +1,4 @@
-#[cfg(test)]
-use std::sync::Arc;
 use std::sync::Mutex;
-#[cfg(test)]
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oasis7_bft_protocol::{BftProposalHeaderV1, BftProposalV1, BftVoteV1};
 use oasis7_consensus_tendermint::tendermint_v1::{
@@ -27,8 +23,6 @@ use super::wire::{
 
 #[path = "service_helpers.rs"]
 mod helpers;
-#[cfg(test)]
-pub(crate) use helpers::SoftwareBftSigningKeyV1;
 use helpers::{
     ReplyData, acquire_conflict_reply, bounded_error, find_signed_proposal, find_signed_vote,
     random_token, sign_body, state_reply, validate_lease_credential, validate_request,
@@ -51,8 +45,6 @@ pub struct BftSignerServiceV1 {
     provider_key: Box<dyn BftSigningKeyHandleV1>,
     validator_key: Box<dyn BftSigningKeyHandleV1>,
     runtime: Mutex<BftSignerServiceRuntimeV1>,
-    #[cfg(test)]
-    history_certificate_replays: Arc<AtomicUsize>,
 }
 
 struct BftSignerServiceRuntimeV1 {
@@ -138,8 +130,6 @@ impl BftSignerServiceV1 {
         decode_key(&provider_key.public_key_hex())?;
         let snapshot = backend.load_provisioned(&digest)?;
         let schedule = validate_backend_snapshot(&binding, &snapshot)?;
-        #[cfg(test)]
-        let history_certificate_replays = Arc::new(AtomicUsize::new(snapshot.state.history.len()));
         Ok(Self {
             binding,
             provider_key,
@@ -154,8 +144,6 @@ impl BftSignerServiceV1 {
                 active_lease: None,
                 observed_clock_floor_ms: snapshot.protected_time_floor_ms,
             }),
-            #[cfg(test)]
-            history_certificate_replays,
         })
     }
 
@@ -167,9 +155,6 @@ impl BftSignerServiceV1 {
         BftSignerError,
     > {
         let schedule = validate_backend_snapshot(&self.binding, snapshot)?;
-        #[cfg(test)]
-        self.history_certificate_replays
-            .fetch_add(snapshot.state.history.len(), Ordering::Relaxed);
         Ok(schedule)
     }
 
@@ -185,11 +170,6 @@ impl BftSignerServiceV1 {
         };
         validate_monotonic_state_extension(&self.binding, previous, &next)?;
         Ok(next)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn history_certificate_replay_counter(&self) -> Arc<AtomicUsize> {
-        Arc::clone(&self.history_certificate_replays)
     }
 
     fn handle_session_frame(

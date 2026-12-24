@@ -176,18 +176,6 @@ impl RemoteBftSignerProviderV1 {
         }
         Err(invalid("BFT signer acquire attempts exhausted"))
     }
-
-    #[cfg(test)]
-    pub(super) fn acquire_with_prepare_interleave<F>(
-        &self,
-        binding: &BftSignerBindingV1,
-        after_prepare: F,
-    ) -> Result<Box<dyn BftSignerLeaseV1>, BftSignerError>
-    where
-        F: FnMut(),
-    {
-        self.acquire_inner(binding, after_prepare)
-    }
 }
 
 pub trait BftSignerProviderV1: Send + Sync {

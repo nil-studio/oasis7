@@ -35,7 +35,7 @@ pub(super) struct WorkerSetup {
     pub bft: NodeBftConfigV1,
     pub set: BftValidatorSetV1,
     pub schedule: BftHeightProposerScheduleV1,
-    pub key: Option<SigningKey>,
+    pub key: SigningKey,
     pub hook: Hook,
     pub wal: BftWalStore,
     pub pending: Arc<Mutex<Vec<NodeConsensusAction>>>,
@@ -65,7 +65,7 @@ impl Worker {
         transport::validate_configuration(set, epoch)
     }
     pub(super) fn restore(mut setup: WorkerSetup) -> Result<Self, NodeError> {
-        let now = setup.wal.protected_time_ms()?.unwrap_or_else(now_unix_ms);
+        let now = now_unix_ms();
         let origin = setup.wal.ensure_height_started_at(now)?;
         let machine = BftConsensusMachineV1::new(
             setup.set.clone(),
@@ -89,9 +89,7 @@ impl Worker {
             last_commit: None,
         };
         this.replay()?;
-        if this.setup.key.is_some() {
-            this.clock_base = this.clock_base.max(now_unix_ms());
-        }
+        this.clock_base = this.clock_base.max(now_unix_ms());
         this.clock_origin = Instant::now();
         this.publish_status(None);
         Ok(this)
@@ -151,10 +149,7 @@ impl Worker {
         }
     }
 
-    fn now(&mut self) -> Result<i64, NodeError> {
-        if let Some(now) = self.setup.wal.protected_time_ms()? {
-            return Ok(now);
-        }
+    fn now(&self) -> Result<i64, NodeError> {
         let elapsed = i64::try_from(self.clock_origin.elapsed().as_millis())
             .map_err(|_| error("BFT elapsed clock overflow"))?;
         self.clock_base

@@ -3,8 +3,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use oasis7_bft_protocol::{
-    BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BftCommitCertificateV1, BftProposalV1, BftScopeV1,
-    BftVoteV1,
+    BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BftProposalV1, BftScopeV1, BftVoteV1,
 };
 use oasis7_consensus::tendermint_v1::{
     BFT_MAX_ROUNDS_PER_HEIGHT_V1, BftHeightProposerScheduleV1, BftProposalIntentV1,
@@ -18,12 +17,8 @@ const BFT_WAL_SCHEMA_VERSION: u32 = 4;
 const BFT_WAL_FILE: &str = "tendermint-v1.wal.cbor";
 const BFT_WAL_LOCK_FILE: &str = "tendermint-v1.wal.lock";
 const BFT_WAL_ANCHOR_FILE: &str = "tendermint-v1.anchor.cbor";
-pub const BFT_WAL_PROTECTED_FILE: &str = "tendermint-v1.protected.cbor";
+const BFT_WAL_PROTECTED_FILE: &str = "tendermint-v1.protected.cbor";
 const BFT_WAL_PROTECTED_MARKER_FILE: &str = "tendermint-v1.protected-mode.cbor";
-
-#[path = "node_bft_wal/protected.rs"]
-mod protected;
-use protected::ProtectedWal;
 
 pub type BftWalStateV1 = BftSigningJournalV1;
 pub type BftWalEventV1 = BftSigningJournalEventV1;
@@ -33,7 +28,6 @@ pub struct BftWalStore {
     state: BftWalStateV1,
     local_validator_id: String,
     local_signing_public_key: String,
-    protected: Option<ProtectedWal>,
     _lock: File,
 }
 
@@ -150,7 +144,6 @@ impl BftWalStore {
             state,
             local_validator_id: local_validator_id.to_string(),
             local_signing_public_key: local_signing_public_key.to_string(),
-            protected: None,
             _lock: lock,
         })
     }
@@ -170,9 +163,6 @@ impl BftWalStore {
     /// phase timers. Recovery must reuse this value rather than restarting
     /// timeout windows from process startup time.
     pub fn ensure_height_started_at(&mut self, now_ms: i64) -> Result<i64, NodeError> {
-        if self.protected.is_some() {
-            return protected::start_height_timer(self);
-        }
         if let Some(started_at_ms) = self.state.height_started_at_ms {
             return Ok(started_at_ms);
         }
@@ -265,9 +255,6 @@ impl BftWalStore {
         proposal: BftProposalV1,
         now_ms: i64,
     ) -> Result<(), NodeError> {
-        if self.protected.is_some() {
-            return protected::accept_signed_proposal(self, intent, proposal, now_ms);
-        }
         if self.state.pending_commit.is_some() {
             return Err(NodeError::Consensus {
                 reason: "BFT WAL has a pending commit; proposal signing is closed".into(),
@@ -375,9 +362,6 @@ impl BftWalStore {
         vote: BftVoteV1,
         now_ms: i64,
     ) -> Result<(), NodeError> {
-        if self.protected.is_some() {
-            return protected::accept_signed_vote(self, intent, vote, now_ms);
-        }
         if self.state.pending_commit.is_some() {
             return Err(NodeError::Consensus {
                 reason: "BFT WAL has a pending commit; vote signing is closed".into(),
@@ -496,50 +480,9 @@ impl BftWalStore {
     }
 
     fn persist(&mut self, next: BftWalStateV1) -> Result<(), NodeError> {
-        if self.protected.is_some() {
-            return protected::persist_journal(self, next);
-        }
         persist_state(&self.directory, &next)?;
         self.state = next;
         Ok(())
-    }
-}
-
-impl BftWalStore {
-    pub fn open_protected_for_recovery(
-        directory: &Path,
-        genesis_schedule: &BftHeightProposerScheduleV1,
-        binding: &oasis7_protected_bft::protected_bft::BftSignerBindingV1,
-        has_committed_history: bool,
-        provider: &dyn oasis7_protected_bft::protected_bft::BftSignerProviderV1,
-        driver_history: &[BftCommitCertificateV1],
-    ) -> Result<Self, NodeError> {
-        protected::open_for_recovery(
-            directory,
-            genesis_schedule,
-            binding,
-            has_committed_history,
-            provider,
-            driver_history,
-        )
-    }
-
-    pub fn protected_time_ms(&mut self) -> Result<Option<i64>, NodeError> {
-        protected::protected_time_ms(self)
-    }
-
-    pub fn sign_reserved_proposal(
-        &mut self,
-        intent: &BftProposalIntentV1,
-    ) -> Result<Option<(BftProposalV1, i64)>, NodeError> {
-        protected::sign_reserved_proposal(self, intent)
-    }
-
-    pub fn sign_reserved_vote(
-        &mut self,
-        intent: &BftVoteIntentV1,
-    ) -> Result<Option<(BftVoteV1, i64)>, NodeError> {
-        protected::sign_reserved_vote(self, intent)
     }
 }
 
