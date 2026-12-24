@@ -850,7 +850,7 @@ class RustArchitectureSplitTests(unittest.TestCase):
         name = 'Record Rust architecture execution context'
         self.assertEqual(workflow_step_script(baseline, name), workflow_step_script(architecture, name))
         self.assertIn('--rust-baseline-phase checks', baseline)
-        self.assertIn('ci-rust-build-b4b25dfd8540e305de232a623a7bd69464db24f54989c6f169e50793627d2594',
+        self.assertIn('ci-rust-build-fced7e1dabc5eeb56c2081c0c87c0238fe2932fe9f9521aaa21f4dcf0cc371c6',
                       architecture)
         self.assertIn('save-if: false', architecture)
         script = workflow_step_script(architecture, 'Execute selected architecture profiles')

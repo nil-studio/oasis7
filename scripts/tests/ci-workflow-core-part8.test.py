@@ -214,7 +214,7 @@ def validate_mold_identity_order(steps, *, trusted_image=False, portable_worker=
         assert action not in steps
         action = 'run: python3 .github/actions/setup-linux-mold/setup.py --install-dir "$RUNNER_TEMP/release-web-mold"\n'
         guard = ('run: python3 scripts/ci-release-web-image.py --preflight --image-source '
-                 '15f7efd4116f45b9e6c16b43286a884e149113cc --source "$GITHUB_SHA"\n')
+                 'b6d1b45f278472a09b3983b965f023e0be267916 --source "$GITHUB_SHA"\n')
         assert steps.count(guard) == 1
         assert steps.count(action) == 1
         assert steps.index('uses: actions/checkout@') < steps.index(guard) < steps.index(action)
@@ -278,7 +278,7 @@ class WorkflowCorePart8(unittest.TestCase):
                         filename == 'rust-cache.yml' and name == 'worker-build-cache'
                         and '    container:' in jobs[name]), release_web=(
                         filename == 'rust-cache.yml' and name == 'web-wasm-cache'
-                        and '      image: ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:4cf1cfe044cf59c8823ff36d233e8b3390c9cd9be0fc36e9cc21441baa18c436\n' in jobs[name]))
+                        and '      image: ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:5a58ad02d1380e0156f59a2482e3bc22cdea90628ef5c9b3cbd929938447d704\n' in jobs[name]))
                     if filename == 'rust-cache.yml' and name == 'web-wasm-cache' and '    container:' in jobs[name]:
                         mold = next(part for part in re.findall(r'^      - .*?(?=^      - |\Z)', steps, re.M | re.S)
                                     if 'setup-linux-mold/setup.py' in part)
