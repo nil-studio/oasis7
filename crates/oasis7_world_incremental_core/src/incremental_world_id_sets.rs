@@ -1,7 +1,11 @@
 //! Original single-use IDs; no settlement authority or full World qualification.
 use crate::{
-    incremental_field_member::*, incremental_field_presence::*,
-    incremental_field_read::WorldFieldReadContextV1, incremental_projection::WORLD_STATE_FIELDS,
+    incremental_field_member::*,
+    incremental_field_read::WorldFieldReadContextV1,
+    incremental_sparse_table::{
+        SparseKeyV1, SparseTableGenesisCountersV1, SparseTableLabelsV1, SparseTableSchemaV1,
+        emit_genesis_entry_v1, emit_genesis_metadata_v1, read_authenticated_entry_v1,
+    },
 };
 use oasis7_formal_protocol::{
     incremental_execution::ExecutionWriteV1,
@@ -52,63 +56,27 @@ impl WorldIdSetFieldV1 {
         }
         Ok(())
     }
-    fn descriptor(self) -> Result<FieldDescriptor, ValueTreeError> {
-        WORLD_STATE_FIELDS
-            .iter()
-            .copied()
-            .find(|field| {
-                field.name == self.name()
-                    && field.owner == FieldOwner::WorldState
-                    && field.shape == FieldShape::Set
-                    && field.destination == FieldDestination::State(StateNamespaceV1::Authorization)
-            })
-            .ok_or(ValueTreeError::Invalid("world ID set registration"))
-    }
 }
-fn start<W, C: FnMut() -> bool>(
-    context: &mut MemberRecordWriteContext<'_, W, C>,
-    records: &mut u64,
-) -> Result<(), MemberRecordError> {
-    if (context.cancelled)() {
-        return Err(ValueTreeError::Cancelled.into());
+impl SparseTableSchemaV1 for WorldIdSetFieldV1 {
+    fn field_name(self) -> &'static str {
+        self.name()
     }
-    if *records == 0 {
-        return Err(ValueTreeError::ResourceLimited("world ID set records").into());
+    fn field_shape(self) -> FieldShape {
+        FieldShape::Set
     }
-    *records -= 1;
-    Ok(())
-}
-fn entry<
-    W: ValueNodeWriter,
-    C: FnMut() -> bool,
-    S: FnMut(ReservedValue<ExecutionWriteV1>) -> Result<(), ValueTreeError>,
->(
-    field: WorldIdSetFieldV1,
-    key: WorldIdSetKeyRefV1<'_>,
-    context: &mut MemberRecordWriteContext<'_, W, C>,
-    records: &mut u64,
-    sink: &mut S,
-) -> Result<(), MemberRecordError> {
-    field.check_key(key)?;
-    start(context, records)?;
-    let field = field.descriptor()?;
-    let record = match key {
-        WorldIdSetKeyRefV1::Text(key) => write_member_record_v1(
-            field,
-            WorldFieldRecordKindV1::Entry,
-            key,
-            MemberPayloadRefV1::Unit,
-            context,
-        )?,
-        WorldIdSetKeyRefV1::Action(key) => write_member_record_v1(
-            field,
-            WorldFieldRecordKindV1::Entry,
-            &key,
-            MemberPayloadRefV1::Unit,
-            context,
-        )?,
-    };
-    crate::incremental_field_write::emit(record.field_key, record.value_root, context, sink)
+    fn namespace(self) -> StateNamespaceV1 {
+        StateNamespaceV1::Authorization
+    }
+    fn labels(self) -> SparseTableLabelsV1 {
+        SparseTableLabelsV1 {
+            registration: "world ID set registration",
+            records_limit: "world ID set records",
+            count_overflow: "world ID set count",
+            missing_metadata: "world ID set missing metadata",
+            overlay_pool: "world ID set overlay pool/class",
+            writer_key: "world ID set writer key",
+        }
+    }
 }
 /// Caller admits its source and batch/index, discarding every prefix on error.
 pub fn prepare_world_id_sets_genesis_v1<
@@ -123,35 +91,22 @@ pub fn prepare_world_id_sets_genesis_v1<
 ) -> Result<u64, MemberRecordError> {
     let mut entries = 0u64;
     for field in WorldIdSetFieldV1::ALL {
-        start(context, records)?;
-        let record = write_field_metadata_v1(
-            field.descriptor()?,
-            &mut PresenceRecordWriteContext {
-                sink: &mut *context.sink,
-                memory: context.memory,
-                io: &mut *context.io,
-                key_work: &mut *context.key_work,
-                limits: PresenceRecordLimitsV1 {
-                    semantic_bytes: context.limits.semantic_bytes,
-                    record_bytes: context.limits.record_bytes,
-                },
-                cancelled: &mut context.cancelled,
-            },
-        )?;
-        crate::incremental_field_write::emit(record.field_key, record.value_root, context, sink)?;
+        let descriptor = emit_genesis_metadata_v1(field, context, records, sink)?;
         macro_rules! members {
-            ($values:expr, $kind:ident) => {
+            ($values:expr) => {
                 for key in $values {
-                    entry(
+                    emit_genesis_entry_v1(
                         field,
-                        WorldIdSetKeyRefV1::$kind(key),
+                        descriptor,
+                        key,
+                        MemberPayloadRefV1::Unit,
                         context,
-                        records,
+                        SparseTableGenesisCountersV1 {
+                            remaining_records: records,
+                            emitted_entries: &mut entries,
+                        },
                         sink,
                     )?;
-                    entries = entries
-                        .checked_add(1)
-                        .ok_or(MemberRecordError::Invalid("world ID set count"))?;
                 }
             };
         }
@@ -160,20 +115,19 @@ pub fn prepare_world_id_sets_genesis_v1<
                 source
                     .completed_logistics_route_ids
                     .iter()
-                    .map(String::as_str),
-                Text
+                    .map(String::as_str)
             ),
             WorldIdSetFieldV1::SettledLogisticsTransits => {
-                members!(source.settled_logistics_transit_ids.iter().copied(), Action)
+                members!(source.settled_logistics_transit_ids.iter())
             }
             WorldIdSetFieldV1::RetiredFactories => {
-                members!(source.retired_factory_ids.iter().map(String::as_str), Text)
+                members!(source.retired_factory_ids.iter().map(String::as_str))
             }
             WorldIdSetFieldV1::SettledFactoryBuilds => {
-                members!(source.settled_factory_build_ids.iter().copied(), Action)
+                members!(source.settled_factory_build_ids.iter())
             }
             WorldIdSetFieldV1::SettledRecipeJobs => {
-                members!(source.settled_recipe_job_ids.iter().copied(), Action)
+                members!(source.settled_recipe_job_ids.iter())
             }
         }
     }
@@ -189,28 +143,31 @@ pub fn world_id_set_contains_v1<
     key: WorldIdSetKeyRefV1<'_>,
     context: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
 ) -> Result<bool, ValueTreeError> {
-    context.check()?;
-    field.check_key(key)?;
-    let field = field.descriptor()?;
-    let metadata = WorldFieldKeyV1::new(field, WorldFieldRecordKindV1::Metadata, None)
-        .map_err(ValueTreeError::Invalid)?;
-    let root = context
-        .lookup(&metadata)?
-        .ok_or(ValueTreeError::Invalid("world ID set missing metadata"))?;
-    context.records().presence(&root, &metadata, 0)?;
-    let (key, bytes) = match key {
-        WorldIdSetKeyRefV1::Text(key) => context.key(field, WorldFieldRecordKindV1::Entry, key)?,
-        WorldIdSetKeyRefV1::Action(key) => {
-            context.key(field, WorldFieldRecordKindV1::Entry, &key)?
-        }
+    let validation = field.check_key(key);
+    let decode = |root: &[u8; 32],
+                  encoded: &WorldFieldKeyV1,
+                  bytes: u64,
+                  ctx: &mut WorldFieldReadContextV1<'_, M, R, E, C>| {
+        let _: [u8; 0] = ctx
+            .records()
+            .fixed(root, encoded, bytes, MemberPayloadCodecV1::Unit)?;
+        Ok(())
     };
-    let Some(root) = context.lookup(&key)? else {
-        return Ok(false);
+    let found = match key {
+        WorldIdSetKeyRefV1::Text(k) => read_authenticated_entry_v1(
+            field,
+            SparseKeyV1::checked(k, validation),
+            context,
+            decode,
+        )?,
+        WorldIdSetKeyRefV1::Action(k) => read_authenticated_entry_v1(
+            field,
+            SparseKeyV1::checked(&k, validation),
+            context,
+            decode,
+        )?,
     };
-    let _: [u8; 0] = context
-        .records()
-        .fixed(&root, &key, bytes, MemberPayloadCodecV1::Unit)?;
-    Ok(true)
+    Ok(found.is_some())
 }
 
 #[path = "incremental_world_id_sets_overlay.rs"]
