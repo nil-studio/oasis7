@@ -80,7 +80,11 @@ impl PosNodeStateStore {
     }
 
     fn save_snapshot(&self, snapshot: &PosNodeStateSnapshot) -> Result<(), NodeError> {
-        if let Some(parent) = self.path.parent() {
+        if let Some(parent) = self
+            .path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
             fs::create_dir_all(parent).map_err(|err| NodeError::Replication {
                 reason: format!(
                     "create node pos state dir {} failed: {}",
@@ -89,26 +93,15 @@ impl PosNodeStateStore {
                 ),
             })?;
         }
-        let bytes = serde_json::to_vec_pretty(snapshot).map_err(|err| NodeError::Replication {
-            reason: format!("serialize node pos state failed: {}", err),
-        })?;
-        let temp_path = self.path.with_extension("json.tmp");
-        fs::write(&temp_path, bytes).map_err(|err| NodeError::Replication {
-            reason: format!(
-                "write node pos state temp {} failed: {}",
-                temp_path.display(),
-                err
-            ),
-        })?;
-        fs::rename(&temp_path, &self.path).map_err(|err| NodeError::Replication {
-            reason: format!(
-                "rename node pos state temp {} -> {} failed: {}",
-                temp_path.display(),
-                self.path.display(),
-                err
-            ),
-        })?;
-        Ok(())
+        oasis7_cas::write_json_pretty_atomic(snapshot, &self.path).map_err(|err| {
+            NodeError::Replication {
+                reason: format!(
+                    "persist node pos state {} failed: {:?}",
+                    self.path.display(),
+                    err
+                ),
+            }
+        })
     }
 }
 
@@ -221,14 +214,10 @@ impl PosNodeEngine {
         let mut restored_last_observed_slot = snapshot_last_observed_slot;
         let mut restored_last_observed_tick = snapshot_last_observed_tick;
         if let (Some(genesis_unix_ms), Some(now_ms)) = (self.slot_clock_genesis_unix_ms, now_ms) {
-            let elapsed_ms = if now_ms > genesis_unix_ms {
-                (now_ms - genesis_unix_ms) as u64
-            } else {
-                0
-            };
-            let wall_clock_tick = (((elapsed_ms as u128)
-                .saturating_mul(self.ticks_per_slot as u128))
-                / self.slot_duration_ms as u128) as u64;
+            let elapsed_ms = crate::runtime_util::elapsed_ms_u128(now_ms, genesis_unix_ms);
+            let wall_clock_tick = ((elapsed_ms.saturating_mul(self.ticks_per_slot as u128))
+                / self.slot_duration_ms as u128)
+                .min(u128::from(u64::MAX)) as u64;
             let wall_clock_slot = wall_clock_tick / self.ticks_per_slot;
             restored_next_slot = wall_clock_slot;
             restored_last_observed_slot = wall_clock_slot;

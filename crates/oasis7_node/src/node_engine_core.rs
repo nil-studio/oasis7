@@ -245,13 +245,10 @@ impl PosNodeEngine {
             self.slot_clock_genesis_unix_ms = Some(now_ms.saturating_sub(observed_offset_ms));
         }
         let genesis = self.slot_clock_genesis_unix_ms.unwrap_or(now_ms);
-        let elapsed_ms = if now_ms > genesis {
-            (now_ms - genesis) as u64
-        } else {
-            0
-        };
-        let observed_tick = (((elapsed_ms as u128).saturating_mul(self.ticks_per_slot as u128))
-            / self.slot_duration_ms as u128) as u64;
+        let elapsed_ms = crate::runtime_util::elapsed_ms_u128(now_ms, genesis);
+        let observed_tick = ((elapsed_ms.saturating_mul(self.ticks_per_slot as u128))
+            / self.slot_duration_ms as u128)
+            .min(u128::from(u64::MAX)) as u64;
         if observed_tick > self.last_observed_tick {
             let delta_ticks = observed_tick - self.last_observed_tick;
             if delta_ticks > 1 {
