@@ -9,7 +9,7 @@
 
 ## 适用范围
 - 适用于 `oasis7_service_gateway` + canonical `viewer` Web 页面闭环。
-- 不适用于 `oasis7_web_launcher` / launcher Web 控制面产品动作；后者默认先走 GUI Agent，再用页面校验状态与字段。
+- 本地启动器栈编排统一走 `oasis7_game_launcher` / `./scripts/run-launcher-stack.sh`（原 `oasis7_web_launcher` 及其 `/api/gui-agent/*` 控制面已随 `#10571` 退役）。
 - 本手册只覆盖当前仍存在的 Web 链路，不再覆盖历史第二 Viewer 或退役视觉专项工具。
 - 若目标是纯本地真实 provider-backed 游戏试玩或复现 `agent_chat`，先由操作者提供已授权的隔离 World Service 与通用本地 `oasis7_provider_local_bridge`，再接入 Viewer。下方 live server + `run-viewer-web.sh` 只用于隔离 debug 闭环。纯本地测试不构成 formal/public testnet 接入证据。
 
@@ -190,11 +190,8 @@ OASIS7_RUNTIME_AGENT_CHAT_ECHO=1
 ```
 
 ## launcher 控制面边界
-- `oasis7_web_launcher` 的产品动作默认走 GUI Agent 接口：
-  - `/api/gui-agent/capabilities`
-  - `/api/gui-agent/state`
-  - `/api/gui-agent/action`
-- `agent-browser` 在 launcher 场景里只用于页面加载、字段核对和截图留证。
+- 原 `oasis7_web_launcher` 及其 `/api/gui-agent/*` 接口已随 `#10571`（`#10813` / `#10827`）退役；现行启动器栈通过 `oasis7_game_launcher` 与 `./scripts/run-launcher-stack.sh`（并行 worktree 下经 `./scripts/worktree-harness.sh`）编排启动。
+- `agent-browser` 在启动器拉起的 Viewer 会话里用于页面加载、字段核对和截图留证。
 
 ## Fail-Fast
 - F1 `ERR_CONNECTION_REFUSED`：先检查 4173/5011 监听与主页可达。

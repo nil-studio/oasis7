@@ -44,11 +44,11 @@
 
 ## 3. 当前状态、目标状态与差距
 
-| 组件 / 门禁 | 当前状态（基线 `1861564753`） | 目标状态 | 剩余差距与演进边界 |
+| 组件 / 门禁 | 当前状态（基线 `451daa457d`） | 目标状态 | 剩余差距与演进边界 |
 | --- | --- | --- | --- |
-| `scripts/check-pr-boundaries.sh` | 已开启 `CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"` 与 `TRACE_REFS_GATE_DEFAULT_MODE="blocking"`，全仓 83 个 workspace 成员（含 `#10482` `oasis7_distfs_formal_storage`、`#10524` `oasis7_world_state_control`、`#10591` `oasis7_runtime_world_host`、`#10594` `oasis7_node_network`、`#10665` `oasis7_runtime_kernel`、`#10685` `oasis7_chain_node_ops`、`#10728` `oasis7_world_state_records` 与 `#10783` `oasis7_world_incremental_core`）100% 映射至 `L0–L3` 切片环（`L0=33, L1=18, L2=14, L3=18; unmapped=0`） | 持续覆盖新增拆包，支撑玩家产品域与工程平台域跨层切片精确归属 | 每次物理新增 workspace crate 时须同 PR 登记环号映射（未映射包由三层报表 `--strict` 与边界门禁双重兜底检出） |
+| `scripts/check-pr-boundaries.sh` | 已开启 `CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"` 与 `TRACE_REFS_GATE_DEFAULT_MODE="blocking"`，全仓 84 个 workspace 成员（含 `#10482` `oasis7_distfs_formal_storage`、`#10524` `oasis7_world_state_control`、`#10591` `oasis7_runtime_world_host`、`#10594` `oasis7_node_network`、`#10665` `oasis7_runtime_kernel`、`#10685` `oasis7_chain_node_ops`、`#10728` `oasis7_world_state_records`、`#10783` `oasis7_world_incremental_core` 与 `#10794` `oasis7_net_core`）100% 映射至 `L0–L3` 切片环（`L0=34, L1=18, L2=14, L3=18; unmapped=0`） | 持续覆盖新增拆包，支撑玩家产品域与工程平台域跨层切片精确归属 | 每次物理新增 workspace crate 时须同 PR 登记环号映射（未映射包由三层报表 `--strict` 与边界门禁双重兜底检出） |
 | `scripts/check-rust-hygiene.py` & `check-governance-hygiene-impact.py` | 已支持 `--closed-issue-policy`（`error` / `warn`）分层策略与纯代码 PR 删除活跃文档（反引号、相对链接、引用链接）目标文件的双向阻断（`#10471`），全仓源码卫生违规数为 `0` | PR 严守零关单新增/残留与零悬空删档，主干 `push` 宽区间回扫零误锁 `range_base` | `cargo test` 符号重命名或合并瘦身保持由 `check-doc-cargo-test-commands.py` 走三层报表 `advisory` 观测，不在 `Chore` 切片施加硬阻断 |
-| `scripts/requirement-trace.py` & `check-governance-hygiene-three-tier-report.py` | 已支持全仓 `387/387` 项形式化需求追溯 ID（产品域 `280` + 工程/专业域 `107`，含 `#10770` 私有上下文与 `#10792` CI 产物/瘦身专题签收）二层设计孤儿 `--strict` 硬阻断（`#10587`）、零源码侵入 `reverse --code`（高置信度 `L2 -> L3` 覆盖 `248/387 = 64.08%`）、状态卡 `--signoff-candidates` 三档分层（已验证 `32` 张）与二级 `verified_stale_cards` 巡检（`#10456`/`#10555`） | 作为三层开发体系的单一权威健康探针，驱动成熟卡片有序签收并周期性识别基线后代码漂移 | `verified_stale_cards`、`recent_business_unlogged_cards` 与 PR 标题切片前缀巡检保持非阻断观测，供周期性文档切片对账刷新 |
+| `scripts/requirement-trace.py` & `check-governance-hygiene-three-tier-report.py` | 已支持全仓 `387/387` 项形式化需求追溯 ID（产品域 `280` + 工程/专业域 `107`，含 `#10770` 私有上下文与 `#10792` CI 产物/瘦身专题签收）二层设计孤儿 `--strict` 硬阻断（`#10587`）、零源码侵入 `reverse --code`（高置信度 `L2 -> L3` 覆盖 `248/387 = 64.08%`）、状态卡 `--signoff-candidates` 三档分层（已验证 `34` 张，含 `#10810` 与 `#10841` 闭环签收）与二级 `verified_stale_cards` 巡检（`#10456`/`#10555`） | 作为三层开发体系的单一权威健康探针，驱动成熟卡片有序签收并周期性识别基线后代码漂移 | `verified_stale_cards`、`recent_business_unlogged_cards` 与 PR 标题切片前缀巡检保持非阻断观测，供周期性文档切片对账刷新 |
 
 ## 4. 边界、组件结构与设计条款
 

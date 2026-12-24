@@ -117,7 +117,7 @@ required/full、稳定 check context、changed-path 剪裁、launcher Web 构建
 | 功能点 | 字段定义 | 按钮/动作行为 | 状态转换 | 排序/计算规则 | 权限逻辑 |
 | --- | --- | --- | --- | --- | --- |
 | 分层测试触发 | 改动类型、测试层级、命令集合、changed-path scope | 依据矩阵选择最小必跑集合；PR `required-gate` 先规划 `minimal / targeted / full` 再执行命中的重型组件，必要时追加 launcher Web `trunk build` | `planned -> scoped -> running -> passed/failed` | 本地 `commit` 为按需显式诊断，普通提交 hook 为 no-op；按风险执行 `required`，发布加跑 `full`；docs-only / 无关元数据 PR 允许在 stable context 下退化为 governance/fmt-only；`oasis7_client_launcher` / launcher shared runtime 命中时 required-gate 追加 launcher Web 构建覆盖 | 开发者可执行，发布者可放行 |
-| Web UI 驱动分流 | `surface_type`、`driver`、`evidence_mode` | Viewer 页面通用闭环默认走 `agent-browser`；真实本地栈 + 玩家 UI 操作流程回归走 Playwright 实跑系列；`oasis7_web_launcher` 产品动作默认走 GUI Agent，页面仅做状态/字段校验 | `selected -> driven -> verified` | 先按 surface 分流，再决定是否补充 Canvas/页面采样；Playwright 实跑用例按 `PWT-###` 编号管理 | QA/发布与产品 owner 共同遵循 |
+| Web UI 驱动分流 | `surface_type`、`driver`、`evidence_mode` | Viewer 页面通用闭环默认走 `agent-browser`；真实本地栈 + 玩家 UI 操作流程回归走 Playwright 实跑系列；本地启动器栈经 `oasis7_game_launcher` / `scripts/run-launcher-stack.sh` 编排（原 `oasis7_web_launcher` GUI Agent 已随 `#10571` 退役） | `selected -> driven -> verified` | 先按 surface 分流，再决定是否补充 Canvas/页面采样；Playwright 实跑用例按 `PWT-###` 编号管理 | QA/发布与产品 owner 共同遵循 |
 | 模型视觉评审 | `visual_change_trigger`、`screenshot_set`、`expected_visual_contract`、`automated_evidence`、`verdict`、`confidence`、`human_escalation_needed` | 任何可视化相关代码、样式、资源或可见输出改动默认触发截图评审；对截图执行固定 rubric，输出 visual review card；`verdict=pass` 且 `confidence=high` 可替代 routine 人工视觉 review；`verdict=watch/block/human_escalation` 或 `confidence=medium/low` 必须升级人类 owner，并写明 owner action | `visual_change_detected -> captured -> model_reviewed -> pass/watch/block/escalated` | 先跑确定性测试，再让模型判断视觉；只有明确不影响任何可见 surface 的改动才能豁免且需记录理由；模型只替代截图/布局/可读性类人工 review，不替代 GitHub required review、发布放行、L5 真实玩家验证或对外 claim 审批 | `producer_system_designer` / `qa_engineer` 守边界，命中的 UI owner 处理 findings |
 | Viewer release 语义门禁 | `renderMode`、`lastControlFeedback.stage`、`deltaLogicalTime`、`deltaEventSeq` | `viewer` 下允许 `play/pause` 先返回 `queued`；formal progress 以后续 `step` 的 `completed_advanced` + 正向 world delta 判定；不以兼容入口代签 canonical Viewer | `queued -> completed_advanced` 或 `queued -> blocked` | 主 Web 入口不再要求 `play` 立刻涨 tick，也不再强制 `selectedKind=agent`；若 `llm_required` 显式阻断则按 blocker 合约留痕 | QA/发布维护者维护 |
 | 证据包归档 | 命令、日志、截图、结论、责任人、`player_action`、`world_change_due_to_player`、`player_leverage_score`、`world_activity_only` | 执行后归档并建立索引 | `collecting -> archived -> reviewed` | 按版本与模块分层索引；若 `world_activity_only=yes`，则该样本不能直接支撑玩法放行 | 测试维护者负责最终校验 |
@@ -264,7 +264,7 @@ The receiver includes the GWSC `MIG-01` specimen with structurally valid declare
   - AC-4: 新增测试流程需标注 `test_tier_required` 或 `test_tier_full`。
   - AC-5: 每个迁移批次必须提供“原文约束点 -> 新章节映射”并通过文档治理检查。
   - AC-6: builtin wasm 发布链路治理（Docker canonical build + single canonical token + wasm-determinism-gate + required check + identity/release evidence 输入收敛）具备独立专题与任务追踪。
-  - AC-7: `oasis7_web_launcher` / launcher Web 控制面必须显式标注 GUI Agent 优先，`agent-browser` 仅作为状态、字段与页面加载校验补充。
+  - AC-7: 启动器栈编排与 Viewer Web 采样边界必须显式分离：本地栈由 `oasis7_game_launcher` / `scripts/run-launcher-stack.sh` 拉起（原 `oasis7_web_launcher` 及 GUI Agent 已随 `#10571` 退役），`agent-browser` 负责 Viewer 状态、字段与页面加载校验。
   - AC-8: 对前期工业引导体验的改动，必须能从 `testing-manual.md` 直接跳转到对应 required-tier 手动卡组。
   - AC-9: 同一 release workflow 内，Web release gate 与 `build-web-dist` 必须复用同一组 wasm/cargo cache，bundle 原生二进制构建默认收敛为单次 cargo 调用，避免重复 bootstrap。
   - AC-9B: `release-gate-web` 的 `viewer` 分支必须按当前 live-control 契约验收：`play/pause` 允许 `queued`，后续 `step` 必须收口为 `completed_advanced` 且 `deltaLogicalTime > 0` 或 `deltaEventSeq > 0`；仅接受 canonical Viewer；缺失 world delta 时要给出显式失败签名，而不是把“未即时涨 tick / 未选中 Agent”误判成回归。
@@ -275,7 +275,7 @@ The receiver includes the GWSC `MIG-01` specimen with structurally valid declare
   - AC-11: runtime shard 划分必须按关键路径持续重平衡；`oasis7 --lib --bins` 等中重量级套件不应长期挤占最重 shard。
   - AC-12: `doc/testing/**` 仍可读历史专题的首行标题必须统一使用 `oasis7` / `oasis7 Runtime` 品牌；旧品牌标题仅允许保留在正文历史上下文与证据原文中。
   - AC-13: `token-genesis-allocation-audit-checklist` 专题文档与执行模板落盘，保留 `TASK-TESTING-062` 为原始专题来源，明确创世参数审计项、阻断条件、证据字段与 verdict 口径。
-  - AC-14: 旧桌面/Web 启动器前端（`oasis7_client_launcher` / `oasis7_launcher_ui` 及原单体聚合包）的 Web `trunk build` 已随 `#7326/#7419` 下线退役为 `launcher_web` 兼容空桩（见 `scripts/ci-tests.sh` 与 `scripts/ci-required-scope.json`）；现行 `required-gate` 在命中 `crates/oasis7_launcher_backend/**`、`crates/oasis7_proto/**` 或 `crates/oasis7_wasm_abi/**` 等启动器共享边界改动时执行 `oasis7_launcher_backend` 的 `--no-default-features --all-targets --locked` 及 `oasis7_game_launcher` / `oasis7_web_launcher` 编译门禁，避免仅在发布打包阶段才暴露启动器编译与共享边界回归。
+  - AC-14: 旧桌面/Web 启动器前端（`oasis7_client_launcher` / `oasis7_launcher_ui` 及原单体聚合包）的 Web `trunk build` 已随 `#7326/#7419` 下线退役为 `launcher_web` 兼容空桩（见 `scripts/ci-tests.sh` 与 `scripts/ci-required-scope.json`）；现行 `required-gate` 在命中 `crates/oasis7_launcher_backend/**`、`crates/oasis7_proto/**` 或 `crates/oasis7_wasm_abi/**` 等启动器共享边界改动时执行 `oasis7_launcher_backend` 的 `--no-default-features --all-targets --locked` 及 `oasis7_game_launcher` 编译门禁（原 `oasis7_web_launcher` 已随 `#10571` 退役），避免仅在发布打包阶段才暴露启动器编译与共享边界回归。
   - AC-14A: 仓库必须提供轻量 Web/UI automation smoke，允许 `qa_engineer` 在不启动完整 runtime 栈的前提下，用 fixture 页面复用真 `agent-browser` 验证 `viewer-software-safe-step-regression.sh` 的最小浏览器链路与 summary/state 产物契约；该 smoke 只用于 tooling 预检，不替代正式 S6 证据。
   - AC-14B: 仓库必须维护 Playwright 实跑测试系列入口，记录 `PWT-###` 用例矩阵、真实本地栈/真实 provider/真实 UI 输入的覆盖边界、mock 禁用规则、证据产物要求和新增用例规则；首个用例为 `PWT-001 Real Agent Chat`，后续玩家操作流程必须从该入口扩展。
   - [AC-14C：真实前端与可控时序浏览器回归](#browser-functional-regression)：在现有 JS-required、JS-browser 与真实闭环之间，明确受控依赖的浏览器功能证据和适用边界。
@@ -312,7 +312,7 @@ Trace ID: O7-REQ-d7eec6c8-06c7-4707-8f50-81b19e910c78
 - 剩余范围：fixture-functional 片尚未整体验收；真实认证服务、Runtime/provider、canonical receipt/world delta、跨浏览器、正式 S6/PWT 与实玩仍独立适用
 
 ## 3. AI System Requirements (If Applicable)
-- Tool Requirements: `scripts/ci-tests.sh`、agent-browser 闭环工具、Playwright 实跑脚本、`oasis7_web_launcher` GUI Agent 接口、长跑脚本、结果汇总工具、`scripts/prepare-playability-l4-review.sh`。
+- Tool Requirements: `scripts/ci-tests.sh`、agent-browser 闭环工具、Playwright 实跑脚本、`scripts/run-launcher-stack.sh`（`oasis7_game_launcher` 栈编排；原 `oasis7_web_launcher` GUI Agent 接口已随 `#10571` 退役）、长跑脚本、结果汇总工具、`scripts/prepare-playability-l4-review.sh`。
 - Evaluation Strategy: 通过门禁通过率、缺陷逃逸率、回归定位时长、证据完整度衡量测试体系质量。
 
 ## 4. Technical Specifications
