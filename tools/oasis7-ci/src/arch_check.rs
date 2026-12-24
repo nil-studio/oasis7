@@ -10,10 +10,10 @@ use std::time::Instant;
 
 use crate::arch_check_helpers::{
     allowed_test_path, build_cargo_check_command, build_cargo_tree_command, build_witness,
-    cargo_has_configured_build_target, dep_location_json, evaluate_anchor_reference_rule,
-    evaluate_feature_unification_rule, expanded_paths, extract_metadata_packages, matches_identity,
-    parse_tree_nodes, prefetch_cargo_tree_commands, resolved_declaration, run_vec_cmd,
-    str_slice_json,
+    canonical_build_dedup_key, cargo_has_configured_build_target, dep_location_json,
+    evaluate_anchor_reference_rule, evaluate_feature_unification_rule, expanded_paths,
+    extract_metadata_packages, matches_identity, parse_tree_nodes, prefetch_cargo_tree_commands,
+    resolved_declaration, run_vec_cmd, str_slice_json,
 };
 use crate::arch_feature_policy::{parse_feature_policy_entries, run_clean_cmd};
 use crate::arch_ordinary_policy::{
@@ -55,6 +55,7 @@ pub(crate) struct MetaPackage {
     pub(crate) source: Option<String>,
     pub(crate) manifest_path: String,
     pub(crate) features: BTreeSet<String>,
+    pub(crate) default_feature_deps: BTreeSet<String>,
     pub(crate) has_lib_target: bool,
     pub(crate) has_bin_target: bool,
     pub(crate) is_proc_macro: bool,
@@ -862,25 +863,15 @@ pub fn inspect_architecture(
                     pkg.has_bin_target,
                     cargo_build_target_set,
                 );
-                // When a package declares no `default` feature in Cargo.toml,
-                // `--no-default-features` has zero effect on Cargo's resolved feature
-                // graph or `cfg(feature = ...)`, so default/lightweight profiles
-                // compile the exact same artifact and can safely deduplicate.
-                let dedup_key = if !def_feats && !pkg.features.contains("default") {
-                    build_cargo_check_command(
-                        &pkg.name,
-                        target,
-                        &host,
-                        true,
-                        &pfeats,
-                        pmode,
-                        pkg.has_lib_target,
-                        pkg.has_bin_target,
-                        cargo_build_target_set,
-                    )
-                } else {
-                    build_cmd.clone()
-                };
+                let dedup_key = canonical_build_dedup_key(
+                    pkg,
+                    target,
+                    &host,
+                    def_feats,
+                    &pfeats,
+                    pmode,
+                    cargo_build_target_set,
+                );
 
                 if !builds {
                     let mut m = make_scope();

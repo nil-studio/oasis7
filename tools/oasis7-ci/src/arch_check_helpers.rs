@@ -136,10 +136,12 @@ pub(crate) fn extract_metadata_packages(
             .and_then(JsonValue::as_str)
             .ok_or("missing manifest_path")?
             .to_string();
-        let features = po
-            .get("features")
-            .and_then(JsonValue::as_object)
-            .map(|m| m.keys().cloned().collect())
+        let features_obj = po.get("features").and_then(JsonValue::as_object);
+        let features: BTreeSet<String> = features_obj.map(|m| m.keys().cloned().collect()).unwrap_or_default();
+        let default_feature_deps: BTreeSet<String> = features_obj
+            .and_then(|m| m.get("default"))
+            .and_then(JsonValue::as_array)
+            .map(|a| a.iter().filter_map(JsonValue::as_str).map(ToString::to_string).collect())
             .unwrap_or_default();
 
         let mut has_lib_target = false;
@@ -234,6 +236,7 @@ pub(crate) fn extract_metadata_packages(
             source,
             manifest_path,
             features,
+            default_feature_deps,
             has_lib_target,
             has_bin_target,
             is_proc_macro,
@@ -980,6 +983,32 @@ pub(crate) fn build_cargo_check_command(
     cmd
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn canonical_build_dedup_key(
+    pkg: &MetaPackage,
+    target: &str,
+    host: &str,
+    def_feats: bool,
+    pfeats: &[String],
+    pmode: &str,
+    cargo_build_target_set: bool,
+) -> Vec<String> {
+    let (eff_def, eff_feats): (bool, &[String]) = if !def_feats && !pkg.features.contains("default") {
+        (true, pfeats)
+    } else if !def_feats
+        && !pkg.default_feature_deps.is_empty()
+        && pfeats.iter().cloned().collect::<BTreeSet<_>>() == pkg.default_feature_deps
+    {
+        (true, &[])
+    } else {
+        (def_feats, pfeats)
+    };
+    build_cargo_check_command(
+        &pkg.name, target, host, eff_def, eff_feats, pmode, pkg.has_lib_target, pkg.has_bin_target,
+        cargo_build_target_set,
+    )
+}
+
 pub(crate) fn prefetch_cargo_tree_commands(
     root: &Path,
     unique_cmds: BTreeSet<Vec<String>>,
@@ -1032,7 +1061,35 @@ pub(crate) fn prefetch_cargo_tree_commands(
 
 #[cfg(test)]
 mod tests {
-    use super::{build_cargo_check_command, build_cargo_tree_command};
+    use super::{
+        MetaPackage, build_cargo_check_command, build_cargo_tree_command, canonical_build_dedup_key,
+    };
+
+    #[test]
+    fn canonical_dedup_key_matches_default_equivalent_features() {
+        let host = "x86_64-unknown-linux-gnu";
+        let pkg = MetaPackage {
+            id: "path+file:///tmp/pkg_a#0.1.0".into(),
+            name: "pkg_a".into(),
+            version: "0.1.0".into(),
+            source: None,
+            manifest_path: "/tmp/pkg_a/Cargo.toml".into(),
+            features: ["default", "feat_a", "feat_b"].into_iter().map(Into::into).collect(),
+            default_feature_deps: ["feat_a"].into_iter().map(Into::into).collect(),
+            has_lib_target: true,
+            has_bin_target: false,
+            is_proc_macro: false,
+            dependencies: Vec::new(),
+            resolved_deps: Vec::new(),
+        };
+        let def = canonical_build_dedup_key(&pkg, host, host, true, &[], "production", false);
+        let eq = canonical_build_dedup_key(&pkg, host, host, false, &["feat_a".into()], "production", false);
+        let lw = canonical_build_dedup_key(&pkg, host, host, false, &[], "production", false);
+        let ot = canonical_build_dedup_key(&pkg, host, host, false, &["feat_b".into()], "production", false);
+        assert_eq!(def, eq);
+        assert_ne!(def, lw);
+        assert_ne!(def, ot);
+    }
 
     #[test]
     fn cargo_check_omits_redundant_host_target_unless_override_set() {
