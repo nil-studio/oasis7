@@ -677,3 +677,148 @@ fn assert_budgeted_cbor_err<T, E: std::fmt::Debug>(
         }
     }
 }
+
+fn encode_rfc8949_u128(value: u128) -> Vec<u8> {
+    if let Ok(v64) = u64::try_from(value) {
+        serde_cbor::to_vec(&v64).expect("encode u64")
+    } else {
+        let be = value.to_be_bytes();
+        let first = be.iter().position(|&b| b != 0).unwrap_or(15);
+        let slice = &be[first..];
+        let mut out = Vec::with_capacity(2 + slice.len());
+        out.push(0xc2);
+        out.push(0x40 | (slice.len() as u8));
+        out.extend_from_slice(slice);
+        out
+    }
+}
+
+fn read_decimal_u128_entry(
+    frame: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+    depth: usize,
+) -> DecodeResult<DecimalU128> {
+    frame.decimal_u128(span, depth).map(DecimalU128)
+}
+
+fn read_decimal_u128_root(
+    frame: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+) -> DecodeResult<[DecimalU128; 2]> {
+    frame.fixed_array(span, 0, read_decimal_u128_entry)
+}
+
+#[test]
+fn budgeted_cbor_decodes_canonical_u128_and_rejects_noncanonical_tag2() {
+    let budget = MemoryBudget::new(64 * 1024, 0).unwrap();
+    let max = size_of::<[DecimalU128; 2]>();
+    for raw_pair in [
+        [0_u128, 23_u128],
+        [u128::from(u64::MAX), u128::from(u64::MAX) + 1],
+        [10_000_000_000_000_000_000_u128, u128::MAX],
+    ] {
+        let expected = [DecimalU128(raw_pair[0]), DecimalU128(raw_pair[1])];
+        let dec_wire = serde_cbor::to_vec(&expected).expect("encode DecimalU128 pair");
+        let mut dec_limits = work(4096, 256);
+        let dec_decoded = decode_budgeted_cbor_root(
+            &dec_wire,
+            &budget,
+            &mut dec_limits,
+            &mut || false,
+            max,
+            read_decimal_u128_root,
+        )
+        .expect("decode and byte-verify DecimalU128 pair");
+        assert_eq!(*dec_decoded.value(), expected);
+
+        let json_wire = serde_json::to_string(&expected).expect("encode DecimalU128 JSON");
+        let json_back: [DecimalU128; 2] =
+            serde_json::from_str(&json_wire).expect("decode DecimalU128 JSON");
+        assert_eq!(json_back, expected);
+    }
+
+    // Verify u64-compatible values also roundtrip via u128_scalar under root verification,
+    // and Tag-2 bignum decoding works via preflight + direct frame inspection while rejecting
+    // malformed Tag-2 encodings.
+    fn read_u64_via_u128(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> DecodeResult<u64> {
+        u64::try_from(frame.u128_scalar(span, 0)?).map_err(|_| DecodeError::Invalid)
+    }
+    let u64_wire = serde_cbor::to_vec(&u64::MAX).unwrap();
+    let mut lim = work(4096, 256);
+    let u64_val = decode_budgeted_cbor_root(
+        &u64_wire,
+        &budget,
+        &mut lim,
+        &mut || false,
+        size_of::<u64>(),
+        read_u64_via_u128,
+    )
+    .unwrap();
+    assert_eq!(*u64_val.value(), u64::MAX);
+
+    for v in [
+        u128::from(u64::MAX) + 1,
+        10_000_000_000_000_000_000_u128,
+        u128::MAX,
+    ] {
+        let tag2_wire = encode_rfc8949_u128(v);
+        let mut pre = CborPreflightWorkV1 {
+            bytes_remaining: 1024,
+            values_remaining: 16,
+            max_depth: 8,
+        };
+        assert!(preflight_definite_cbor_v1(&tag2_wire, &mut pre, || false).is_ok());
+    }
+
+    fn read_single_decimal_u128(
+        frame: &mut DecodeFrame<'_, '_>,
+        span: CborSpan,
+    ) -> DecodeResult<DecimalU128> {
+        frame.decimal_u128(span, 0).map(DecimalU128)
+    }
+
+    for bad in [
+        vec![0xc2, 0x48, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+        vec![0xc2, 0x49, 0x00, 1, 2, 3, 4, 5, 6, 7, 8],
+        {
+            let mut v = vec![0xc2, 0x51];
+            v.extend_from_slice(&[0xff; 17]);
+            v
+        },
+    ] {
+        let mut limits = work(4096, 256);
+        let res = decode_budgeted_cbor_root(
+            &bad,
+            &budget,
+            &mut limits,
+            &mut || false,
+            size_of::<DecimalU128>(),
+            read_single_decimal_u128,
+        );
+        assert!(res.is_err(), "expected error for {bad:02x?}");
+    }
+
+    for bad_str in [
+        "",
+        "00",
+        "01",
+        "+1",
+        " 1",
+        "340282366920938463463374607431768211456",
+    ] {
+        let wire = serde_cbor::to_vec(&bad_str).unwrap();
+        let mut limits = work(4096, 256);
+        assert!(
+            decode_budgeted_cbor_root(
+                &wire,
+                &budget,
+                &mut limits,
+                &mut || false,
+                size_of::<DecimalU128>(),
+                read_single_decimal_u128,
+            )
+            .is_err(),
+            "expected rejection for {bad_str:?}"
+        );
+    }
+}

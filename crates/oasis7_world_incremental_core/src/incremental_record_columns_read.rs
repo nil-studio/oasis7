@@ -72,6 +72,7 @@ pub enum ColumnCellV1 {
     Unit,
     Bool(bool),
     U64(u64),
+    U128(u128),
     I64(i64),
     Text(String),
     Root(StateRootV1),

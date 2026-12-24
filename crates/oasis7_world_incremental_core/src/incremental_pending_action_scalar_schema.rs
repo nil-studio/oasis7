@@ -60,6 +60,17 @@ macro_rules! unsigned {
     )+};
 }
 unsigned!(u8, u16, u32, u64);
+impl Scalar for u128 {
+    fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError> {
+        match cell {
+            ColumnCellV1::U128(value) => Ok(value),
+            _ => Err(invalid()),
+        }
+    }
+    fn payload(&self) -> MemberPayloadRefV1<'_> {
+        MemberPayloadRefV1::U128(*self)
+    }
+}
 impl<T: Scalar> Scalar for Option<T> {
     fn restore(cell: ColumnCellV1) -> Result<Self, ValueTreeError> {
         match cell {

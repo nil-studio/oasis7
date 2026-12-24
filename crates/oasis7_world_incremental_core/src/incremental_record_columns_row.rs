@@ -92,6 +92,9 @@ pub(super) fn read_row_into<R: ValueNodeReader, C: FnMut() -> bool>(
         MemberPayloadCodecV1::U64 if payload.len() == 8 => {
             ColumnCellV1::U64(u64::from_be_bytes(payload.as_slice().try_into().unwrap()))
         }
+        MemberPayloadCodecV1::U128 if payload.len() == 16 => {
+            ColumnCellV1::U128(u128::from_be_bytes(payload.as_slice().try_into().unwrap()))
+        }
         MemberPayloadCodecV1::I64 if payload.len() == 8 => {
             ColumnCellV1::I64(i64::from_be_bytes(payload.as_slice().try_into().unwrap()))
         }

@@ -34,6 +34,9 @@ pub enum MemberPayloadCodecV1 {
     IdentityU64Triple = 9,
     RecordRoot = 10,
     FixedU64x7 = 11,
+    U128 = 12,
+    IdentityU128Triple = 13,
+    FixedU128x7 = 14,
 }
 impl MemberPayloadCodecV1 {
     fn parse(tag: u8) -> Result<Self, &'static str> {
@@ -49,6 +52,9 @@ impl MemberPayloadCodecV1 {
             9 => Self::IdentityU64Triple,
             10 => Self::RecordRoot,
             11 => Self::FixedU64x7,
+            12 => Self::U128,
+            13 => Self::IdentityU128Triple,
+            14 => Self::FixedU128x7,
             _ => return Err("member payload codec"),
         })
     }
@@ -61,13 +67,18 @@ impl MemberPayloadCodecV1 {
         if self == Self::IdentityU64Triple && length < 32 {
             return Err("member identity triple length");
         }
+        if self == Self::IdentityU128Triple && length < 56 {
+            return Err("member identity u128 triple length");
+        }
         let fixed = match self {
             Self::Unit => Some(0),
             Self::U64 | Self::I64 => Some(8),
+            Self::U128 => Some(16),
             Self::Bool => Some(1),
             Self::DeliveryCursor => Some(16),
             Self::RecordRoot => Some(RECORD_ROOT_BYTES as u64),
             Self::FixedU64x7 => Some(7 * 8),
+            Self::FixedU128x7 => Some(7 * 16),
             _ => None,
         };
         if fixed.is_some_and(|n| n != length) {
@@ -92,6 +103,12 @@ pub enum MemberPayloadRefV1<'a> {
     },
     RecordRoot(&'a RecordRootRefV1),
     FixedU64x7([u64; 7]),
+    U128(u128),
+    IdentityU128Triple {
+        identity: &'a str,
+        amounts: [u128; 3],
+    },
+    FixedU128x7([u128; 7]),
 }
 impl MemberPayloadRefV1<'_> {
     fn profile(self) -> Result<(MemberPayloadCodecV1, u64), &'static str> {
@@ -116,6 +133,14 @@ impl MemberPayloadRefV1<'_> {
                 (MemberPayloadCodecV1::RecordRoot, RECORD_ROOT_BYTES as u64)
             }
             Self::FixedU64x7(_) => (MemberPayloadCodecV1::FixedU64x7, 7 * 8),
+            Self::U128(_) => (MemberPayloadCodecV1::U128, 16),
+            Self::IdentityU128Triple { identity, .. } => (
+                MemberPayloadCodecV1::IdentityU128Triple,
+                length(identity.len())?
+                    .checked_add(56)
+                    .ok_or("member identity u128 triple overflow")?,
+            ),
+            Self::FixedU128x7(_) => (MemberPayloadCodecV1::FixedU128x7, 7 * 16),
         })
     }
     fn write(self, output: &mut impl Write) -> io::Result<()> {
@@ -134,7 +159,21 @@ impl MemberPayloadRefV1<'_> {
                 })?;
                 output.write_all(&bytes)
             }
+            Self::IdentityU128Triple { identity, amounts } => {
+                output.write_all(&(identity.len() as u64).to_be_bytes())?;
+                output.write_all(identity.as_bytes())?;
+                for amount in amounts {
+                    output.write_all(&amount.to_be_bytes())?;
+                }
+                Ok(())
+            }
             Self::FixedU64x7(values) => {
+                for value in values {
+                    output.write_all(&value.to_be_bytes())?;
+                }
+                Ok(())
+            }
+            Self::FixedU128x7(values) => {
                 for value in values {
                     output.write_all(&value.to_be_bytes())?;
                 }
@@ -142,6 +181,7 @@ impl MemberPayloadRefV1<'_> {
             }
             Self::Unit => Ok(()),
             Self::U64(v) => output.write_all(&v.to_be_bytes()),
+            Self::U128(v) => output.write_all(&v.to_be_bytes()),
             Self::I64(v) => output.write_all(&v.to_be_bytes()),
             Self::Bool(v) => output.write_all(&[u8::from(v)]),
             Self::Text(s) => output.write_all(s.as_bytes()),
