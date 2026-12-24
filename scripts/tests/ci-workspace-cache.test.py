@@ -1509,5 +1509,40 @@ class RealCargoCompact(unittest.TestCase):
             self.assertTrue(unrelated.is_file())
 
 
+    def test_drop_vfs_page_cache_advises_regular_files_and_skips_symlinks(self):
+        with tempfile.TemporaryDirectory() as td_str:
+            root = Path(td_str)
+            big = root / 'libdemo.rlib'
+            small = root / 'tiny.d'
+            link = root / 'link.rlib'
+            big.write_bytes(b'x' * (70 * 1024))
+            small.write_bytes(b'y' * 128)
+            link.symlink_to(big)
+
+            calls = []
+            with unittest.mock.patch.object(cache.units.os, 'posix_fadvise',
+                                   side_effect=lambda fd, off, length, advice: calls.append((off, length, advice)),
+                                   create=True), \
+                 unittest.mock.patch.object(cache.units.os, 'POSIX_FADV_DONTNEED', 4, create=True):
+                rep = cache.units.drop_vfs_page_cache([root], min_bytes=64 * 1024)
+            self.assertTrue(rep['supported'])
+            self.assertEqual(rep['files'], 1)
+            self.assertEqual(rep['bytes'], 70 * 1024)
+            self.assertEqual(calls, [(0, 0, 4)])
+
+            calls.clear()
+            with unittest.mock.patch.object(cache.units.os, 'posix_fadvise',
+                                   side_effect=lambda fd, off, length, advice: calls.append((off, length, advice)),
+                                   create=True), \
+                 unittest.mock.patch.object(cache.units.os, 'POSIX_FADV_DONTNEED', 4, create=True):
+                rep_small = cache.units.drop_vfs_page_cache([small], min_bytes=0)
+            self.assertEqual(rep_small['files'], 1)
+            self.assertEqual(rep_small['bytes'], 128)
+
+            with unittest.mock.patch.object(cache.units.os, 'posix_fadvise', None, create=True):
+                rep_unsup = cache.units.drop_vfs_page_cache([root])
+            self.assertFalse(rep_unsup['supported'])
+            self.assertEqual(rep_unsup['files'], 0)
+
 if __name__ == '__main__':
     unittest.main()

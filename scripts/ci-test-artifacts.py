@@ -2313,6 +2313,58 @@ def ordinary_memory_log(variant, env, policy):
         yield result
     finally:
         emit('after', elapsed_seconds=round(time.monotonic() - started, 3), **result)
+def drop_vfs_page_cache(roots, *, min_bytes=64 * 1024):
+    """Best-effort release of clean sequential-I/O VFS page cache via POSIX_FADV_DONTNEED."""
+    fadvise = getattr(os, 'posix_fadvise', None)
+    dontneed = getattr(os, 'POSIX_FADV_DONTNEED', None)
+    if fadvise is None or dontneed is None:
+        return dict(supported=False, files=0, bytes=0, elapsed_seconds=0.0)
+    started = time.monotonic()
+    o_nofollow = getattr(os, 'O_NOFOLLOW', 0)
+    advised_files = 0
+    advised_bytes = 0
+
+    def _advise_file(path_str, size):
+        nonlocal advised_files, advised_bytes
+        fd = None
+        try:
+            fd = os.open(path_str, os.O_RDONLY | o_nofollow)
+            fadvise(fd, 0, 0, dontneed)
+            advised_files += 1
+            advised_bytes += size
+        except OSError:
+            pass
+        finally:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+    for raw in roots:
+        root = Path(raw)
+        try:
+            st = root.lstat()
+        except OSError:
+            continue
+        if not os.path.islink(root) and root.is_file():
+            _advise_file(str(root), st.st_size)
+        elif not os.path.islink(root) and root.is_dir():
+            for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
+                for name in filenames:
+                    full = os.path.join(dirpath, name)
+                    try:
+                        fst = os.lstat(full)
+                    except OSError:
+                        continue
+                    if os.path.islink(full) or not (fst.st_mode & 0o170000 == 0o100000):
+                        continue
+                    if fst.st_size >= min_bytes:
+                        _advise_file(full, fst.st_size)
+    return dict(supported=True, files=advised_files, bytes=advised_bytes,
+                elapsed_seconds=round(time.monotonic() - started, 3))
+
+
 def run_trusted_prewarm(variant, args, env, *, max_jobs=2):
     bound = max_jobs if type(max_jobs) is int and max_jobs >= 1 else 1
     if 'CARGO_BUILD_JOBS' in env:
@@ -2326,6 +2378,9 @@ def run_trusted_prewarm(variant, args, env, *, max_jobs=2):
     with ordinary_memory_log(variant, child_env, 'trusted_prewarm') as result:
         process = subprocess.run(command, env=child_env, cwd=ROOT)
         result['exit_code'] = process.returncode
+        if process.returncode == 0:
+            dropped = drop_vfs_page_cache([(ROOT / 'target').resolve()])
+            print('ordinary_page_cache_drop=' + json.dumps(dict(phase='trusted_prewarm', variant=variant, **dropped)), flush=True)
         process.check_returncode()
 def _ordinary_workspace_prewarm_layout():
     ws_toml = ROOT / 'Cargo.toml'
