@@ -41,7 +41,7 @@ Gameplay 拥有相称事实、资格、有限机会和复核政策；原线路 a
 | 对象 | 固定基线的源码事实 | 本设计目标与未交付接缝 |
 | --- | --- | --- |
 | 物流供给 | [LogisticsRouteV1](../../../crates/oasis7_world_state/src/state.rs) 有 exact from/to/kind、owner、capacity、reserved、tariff；[注册与停用](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_core.rs)分别记录 requester 为 owner、核对现 owner | 这些原件可作为供给来源；尚无本文 program/review/offer 的正式原 owner producer。原 native 注册字符串和可信 fixture 不能代替当前 owner 签署 |
-| 原路径 | [logistics](../../../crates/oasis7_runtime/src/world/logistics.rs) 验证每 hop 的端点衔接、同 kind、无重复 ledger/route，最多 8 hops；quote 与 action 复用路径解析 | 两个不同 Agent 不能把同一 Agent 源账本冒作共有；可用 A→H、B→H 两条 feeder 共享 H→O 的瓶颈 |
+| 原路径 | [logistics](../../../crates/oasis7_runtime/src/domains/industrial/logistics.rs) 验证每 hop 的端点衔接、同 kind、无重复 ledger/route，最多 8 hops；quote 与 action 复用路径解析 | 两个不同 Agent 不能把同一 Agent 源账本冒作共有；可用 A→H、B→H 两条 feeder 共享 H→O 的瓶颈 |
 | 占用与实际使用 | [material transit reducer](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs) 在开始时逐 route 增 reserved、扣实际源料与 requester tariff，完成后给目的账本入料、释放 route 占用并产生 settlement receipt | 当前 reserved 主要承载原在途占用，没有认可 allocation；需要所有入口共同消费的容量 adapter 和 allocation→transit 原子转换 |
 | 原物流授权 | [delegation](../../../crates/oasis7_runtime/src/world/agent_delegation.rs) 按原 action kind 和 from→to:kind 绑定；带 grant 的 Transfer 要求 source 为该 Agent 账本；原 quote 算 tariff | 认可不取代原 grant。目标 Use 必须复用该验证与一次预算消费，不能只检查新 receipt |
 | 原 owner 操作 | [owner install](../../../crates/oasis7_runtime/src/world/owner_delegation_control.rs) 的正式 allowlist 含 TransferMaterial，不含 RegisterLogisticsRoute | 可用既有正式 Transfer grant；不能宣称已具备所有 route owner 配置/发布流程 |

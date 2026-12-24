@@ -189,7 +189,7 @@ git grep -n -E 'install_m1_power_bootstrap_modules|install_m1_agent_default_modu
 
 判据：可计算范围和未测风险明确；可用容量及依赖有真实输入，所声明交付质量有对应材料。此处不要求新增全面预算表，也不以没有预算批准否认已经完成的有界内容设计。
 
-[r1]: ../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs
+[r1]: ../../../crates/oasis7_runtime/src/domains/industrial/bootstrap_economy.rs
 [r2]: ../../../crates/oasis7_runtime/src/world/gameplay_loop.rs
 [r3]: ../../../crates/oasis7_runtime/src/tests/economy_bootstrap.rs
 [r4]: ../../../crates/oasis7_runtime/src/tests/gameplay_protocol_regressions.rs

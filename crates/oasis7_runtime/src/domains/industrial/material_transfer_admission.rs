@@ -1,14 +1,11 @@
 //! Original TransferMaterial admission over native or latest paid Tick rows.
-use super::{
-    logistics::{
-        MATERIAL_TRANSFER_MAX_DISTANCE_KM, MATERIAL_TRANSFER_MAX_INFLIGHT,
-        material_transit_loss_amount, material_transit_loss_bps_for_kind,
-        material_transit_priority_for_kind, material_transit_ticks,
-        route_source::{self, BorrowedPathPlan, PathInput, PathRejection, RouteSource},
-    },
-    paged_actions::PagedActionError,
-    paid_diagnostic,
+use super::logistics::{
+    MATERIAL_TRANSFER_MAX_DISTANCE_KM, MATERIAL_TRANSFER_MAX_INFLIGHT,
+    material_transit_loss_amount, material_transit_loss_bps_for_kind,
+    material_transit_priority_for_kind, material_transit_ticks,
+    route_source::{self, BorrowedPathPlan, PathInput, PathRejection, RouteSource},
 };
+use crate::world::{paged_actions::PagedActionError, paid_diagnostic};
 use crate::{
     Action, ActionId, DomainEvent, FactoryState, MaterialLedgerId, MaterialTransitPriority,
     RejectReason, World, WorldState, WorldTime,
@@ -26,14 +23,14 @@ use oasis7_world_state::{
 use sha2::{Digest, Sha256};
 use std::{convert::Infallible, fmt, io};
 
-pub(super) struct TransferRequest<'a> {
+pub(crate) struct TransferRequest<'a> {
     pub action_id: ActionId,
     pub actor: &'a str,
     pub path: PathInput<'a>,
 }
 
 impl<'a> TransferRequest<'a> {
-    pub(super) fn from_action(action_id: ActionId, action: &'a Action) -> Option<Self> {
+    pub(crate) fn from_action(action_id: ActionId, action: &'a Action) -> Option<Self> {
         let Action::TransferMaterial {
             requester_agent_id,
             from_ledger,
@@ -75,13 +72,13 @@ impl<'a> TransferRequest<'a> {
     }
 }
 
-pub(super) enum FactoryLedgerLookup<'s> {
+pub(crate) enum FactoryLedgerLookup<'s> {
     Missing,
     Retired,
     Active(&'s FactoryState),
 }
 
-pub(super) trait TransferRead<'s> {
+pub(crate) trait TransferRead<'s> {
     type Error;
 
     fn base_state(&self) -> &'s WorldState;
@@ -104,7 +101,7 @@ pub(super) trait TransferRead<'s> {
     fn pending_count(&mut self) -> Result<usize, Self::Error>;
 }
 
-pub(super) struct TransferPlan<'a, 's> {
+pub(crate) struct TransferPlan<'a, 's> {
     path: BorrowedPathPlan<'a>,
     priority: MaterialTransitPriority,
     transit: Option<TransitTiming>,
@@ -116,7 +113,7 @@ struct TransitTiming {
     loss_bps: i64,
 }
 
-pub(super) enum TransferRejection<'a> {
+pub(crate) enum TransferRejection<'a> {
     MissingActor(&'a str),
     Rule(&'static str),
     Route(PathRejection<'a>),
@@ -434,7 +431,7 @@ fn classify_handoff_for_tick<'s, R: TransferRead<'s>>(
     }
 }
 
-pub(super) fn decide<'a, 's, R: TransferRead<'s>>(
+pub(crate) fn decide<'a, 's, R: TransferRead<'s>>(
     request: &TransferRequest<'a>,
     now: WorldTime,
     routes: &'a impl RouteSource,
@@ -588,7 +585,7 @@ pub(super) fn decide<'a, 's, R: TransferRead<'s>>(
     }))
 }
 
-pub(super) fn ledger_text(ledger: &MaterialLedgerId) -> u64 {
+pub(crate) fn ledger_text(ledger: &MaterialLedgerId) -> u64 {
     match ledger {
         MaterialLedgerId::World => 0,
         MaterialLedgerId::Agent(id)
@@ -709,7 +706,7 @@ impl From<TransferRejection<'_>> for RejectReason {
     }
 }
 
-pub(super) fn transfer_hot(world: &World, request: TransferRequest<'_>) -> DomainEvent {
+pub(crate) fn transfer_hot(world: &World, request: TransferRequest<'_>) -> DomainEvent {
     let accepted = match decide(&request, world.state.time, world, &mut Hot(world))
         .unwrap_or_else(|never| match never {})
     {
@@ -779,7 +776,7 @@ impl io::Write for HasherWriter {
     }
 }
 
-pub(super) fn paid_path_id<C: FnMut() -> bool>(
+pub(crate) fn paid_path_id<C: FnMut() -> bool>(
     route_ids: &[&str],
     id: &mut [u8; 64],
     ctx: &mut ControlPageContext<'_, C>,
@@ -795,7 +792,7 @@ pub(super) fn paid_path_id<C: FnMut() -> bool>(
     hex::encode_to_slice(writer.0.finalize(), id).map_err(|_| PagedActionError::Invalid(PAID_ERROR))
 }
 
-pub(super) fn paid_event<C: FnMut() -> bool>(
+pub(crate) fn paid_event<C: FnMut() -> bool>(
     request: &TransferRequest<'_>,
     admission: Result<TransferPlan<'_, '_>, TransferRejection<'_>>,
     maximum: usize,

@@ -49,7 +49,7 @@ Gameplay 拥有阶段、贡献、首次/重复用途和继续选择的含义；S
 | 原物流及当前授权 | [TransferMaterial](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_core.rs) 解析原路线并检查材料、电费和在途；[agent_delegation](../../../crates/oasis7_runtime/src/world/agent_delegation.rs) 有当前 own-Site 路径，但带 grant 的 Transfer 仅支持 Agent 源账本 | 本版只走当前 owner 的正式 Site 出货；原接受点需关联 beneficiary/control generation；Agent 字段或 route owner 本身不足 |
 | 原物流结算 | [transit reducer](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs) 扣源料、保留 tariff escrow、占路线，完成时入目标账本、释放并付 route owner；[LogisticsSettlementReceiptV1](../../../crates/oasis7_world_state/src/state.rs) 主要保存 job/path/routes/tariff/payout | 必须连同原 start/complete、settled index 和接受身份读取；现有结算 receipt 不单独包含完整材料和个人归因 |
 | 原生下游制造 | [recipe catalog](../../../crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs) 有 `recipe.assembler.gear`：2 iron_ingot → 1 gear，4E；[ScheduleRecipe](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs) 以实际 Site 输入/输出、工厂标签/slot、builder 电力等准入 | 可复用原消费和完成；原 job 尚不提供本 profile 的 G/U 绑定和供应用途证明，不自动结算原需求 |
-| 验证、维护与费用 | [economy resolver](../../../crates/oasis7_runtime/src/world/economy.rs) 优先 exact builtin product module，再找 active product suffix fallback；[bootstrap_economy](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs) 没有 gear 默认 product profile/内置 validator，已有 profile 不被默认覆盖；有效投入会加维护 sink | 必须有受批准的 pinned gear policy 明确 not_required、无适用 active fallback、维护为空；缺配置不等于免费。任何实际模块调用仍按 [module metering](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs) 收费 |
+| 验证、维护与费用 | [economy resolver](../../../crates/oasis7_runtime/src/domains/industrial/economy.rs) 优先 exact builtin product module，再找 active product suffix fallback；[bootstrap_economy](../../../crates/oasis7_runtime/src/domains/industrial/bootstrap_economy.rs) 没有 gear 默认 product profile/内置 validator，已有 profile 不被默认覆盖；有效投入会加维护 sink | 必须有受批准的 pinned gear policy 明确 not_required、无适用 active fallback、维护为空；缺配置不等于免费。任何实际模块调用仍按 [module metering](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs) 收费 |
 | 来源与读取 | [IndustrialWork qualified lot](../../../crates/oasis7_world_state/src/world_rules/industrial_work_admission.rs) 可从真实 aggregate ledger 扣入自身 escrow；[StartRoot](../../../crates/oasis7_world_state/src/world_rules/industrial_work_start.rs) 消耗准确 parents | 本版不用该 escrow：普通 Transfer 不会自动运输其中的 lot。改用 B 零基线和完整有限 writer 闭包；专用 keyed/range 读取、覆盖证明和首次用途索引尚待接通 |
 | 恢复与执行 | [persistence](../../../crates/oasis7_runtime/src/world/persistence.rs) 与原 journal/typed publication 已存在；[step](../../../crates/oasis7_runtime/src/world/step.rs) 先做原工厂折旧和 actions，再 due economy，后 due material transit及其他生命周期 | 新绑定和投影必须进入相同 generation；现有基础不证明新恢复链。原背景 writer 保留，未合入的增量存储工作不是本版可用依赖 |
 
@@ -103,7 +103,7 @@ G 当前修订、取消、缩量、到期和 unknown 遵守 [原需求变化处�
 
 正常 R 是原来已存在的有向单 hop：A output Site → B input Site，kind=iron_ingot，距离 1km，当前容量至少 2，tariff=1E/unit，owner=B。必须读取当前共同 allocator、已有保留/在途、路线权限和可用状态；拥有 route 不赋予取走 A 材料的权利。供给接受不私建容量池，也不挤掉原合法已接受使用。
 
-原 [pure helpers](../../../crates/oasis7_world_state/src/world/pure_helpers.rs) 以 Medium 材料给出 10bps/km，原 [loss helper](../../../crates/oasis7_runtime/src/world/logistics.rs) 得 `floor(2 × 1 × 10 / 10000)=0`；运输时间为 1 tick。开运同时从 A Site 扣 2 iron、把请求人 A 的 2E 放入原 tariff escrow，并占 R 原容量。完成才向 B input Site 加 2 iron、释放同一占用并按原 receipt 付 route owner。实际 profile、费用或 owner 漂移时以原规则和真实 receipt 为准，不把静态算例数值当新退款或结算规则。
+原 [pure helpers](../../../crates/oasis7_world_state/src/world/pure_helpers.rs) 以 Medium 材料给出 10bps/km，原 [loss helper](../../../crates/oasis7_runtime/src/domains/industrial/logistics.rs) 得 `floor(2 × 1 × 10 / 10000)=0`；运输时间为 1 tick。开运同时从 A Site 扣 2 iron、把请求人 A 的 2E 放入原 tariff escrow，并占 R 原容量。完成才向 B input Site 加 2 iron、释放同一占用并按原 receipt 付 route owner。实际 profile、费用或 owner 漂移时以原规则和真实 receipt 为准，不把静态算例数值当新退款或结算规则。
 
 到货是物理事实；G 的 matching adapter 还须在同一提交切点核 exact goal/root/revision、已接受供货绑定、目的 Site/material/单位、实际 received、G 当前窗口/剩余量和既有消费键。只有通过才与原交付事实共同提交 G `delivery-settled += 2`、`remaining -= 2` 和原匹配 receipt；材料到达、数量更新和对应索引不能留下“已减需求但无交付”的可见半状态。
 
@@ -164,7 +164,7 @@ B 在看到原到货与匹配后，从当前合法 U 显式提交原 `ScheduleRe
 
 表中是供给/制造业务本体 delta：A 净扣2E；B 收原 tariff2E、付原生产4E，净扣2E；这条业务链总 E 减4，2E 运费是转移而非第二次 sink。完整账分别为 A `18E+W_A`、B `8E+W_B`，W 包含同窗原模块/自动生命周期/claim等其他实际资源 delta；只有当前合法配置及完整有限来源证明 W_A=W_B=0，才可将18/8写成最终余额，不能停用真实 writer 或漏算费用。其他相关材料 delta 同样按原账保留，B input iron出现额外相关writer即按§5.3返回ambiguous。
 
-原 [工厂折旧](../../../crates/oasis7_runtime/src/world/economy.rs) 在每个step的actions之前执行：t10至t13，A无job，每次1000ppm，共减少4000ppm；B前三次各1000ppm，t13完成前仍有1active job/2slots，减少1500ppm，共减少4500ppm。原耐久变化及事件保留，并用于之后的可用性quote；这项维护不另扣E或材料，不能把spec中的base_power_draw再当本窗额外E sink，也不能把product maintenance为空误解释为工厂无折旧。
+原 [工厂折旧](../../../crates/oasis7_runtime/src/domains/industrial/economy.rs) 在每个step的actions之前执行：t10至t13，A无job，每次1000ppm，共减少4000ppm；B前三次各1000ppm，t13完成前仍有1active job/2slots，减少1500ppm，共减少4500ppm。原耐久变化及事件保留，并用于之后的可用性quote；这项维护不另扣E或材料，不能把spec中的base_power_draw再当本窗额外E sink，也不能把product maintenance为空误解释为工厂无折旧。
 
 本窗没有 A 铁生产/铁 validator 调用，V 的该可选quote无费用，历史成本仍是历史。gear 的批准政策明确无product maintenance、validation not_required 且 registry 无适用 fallback 时，没有该制造验证的 Data 费；其他实际背景模块费仍计入W及完整Data账。缺条件不能沿用静态费用结论。A 多余库存、单纯到货、U接受、RecipeStarted、完成但来源含混、重复同用途分别成为独立对照，不合并成一个成长信号。
 
@@ -267,7 +267,7 @@ SC-31和U producer只接受当前B对其工厂/目的Site及用途的声明；A�
 
 本profile只读报告不执行module，不新增Data/E费用或预算reserve。正常供给/制造业务本体只有原运输2E与B原生产4E，其他实际背景费用按§5.6的W单列；历史A铁生产和历史validator费用从原receipt保留，不再次计入。
 
-若向A显示未来独立铁生产，原 [铁validator](../../../crates/oasis7_builtin_wasm_modules/m4_product_material_iron_ingot/src/lib.rs) 是 `m4.product.material.iron_ingot`、stack limit500；原 [manifest](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs) 为Pure Domain、64MiB、gas2,000,000、call_rate64、max_output_bytes4096、max_effects0、max_emits2。当前profile必须绑定实际artifact owner V及其有效Data20/E10，实际完整canonical CBOR输入≤4096B。原 [fee arithmetic](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs) 给预检上界 `ceil(I/1024)+4+2≤10Data`、`1+0+2+1=4E`；V预算足够，A保有生产8E的能力。
+若向A显示未来独立铁生产，原 [铁validator](../../../crates/oasis7_builtin_wasm_modules/m4_product_material_iron_ingot/src/lib.rs) 是 `m4.product.material.iron_ingot`、stack limit500；原 [manifest](../../../crates/oasis7_runtime/src/domains/industrial/bootstrap_economy.rs) 为Pure Domain、64MiB、gas2,000,000、call_rate64、max_output_bytes4096、max_effects0、max_emits2。当前profile必须绑定实际artifact owner V及其有效Data20/E10，实际完整canonical CBOR输入≤4096B。原 [fee arithmetic](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs) 给预检上界 `ceil(I/1024)+4+2≤10Data`、`1+0+2+1=4E`；V预算足够，A保有生产8E的能力。
 
 真正以后执行时，成功的原模板产生1emit、无effect/new state，实际E=2，实际Data为 `ceil(I/1024)+ceil(O/1024)+1`，I/O须来自真实编码。模板里的output_bytes常量不替代执行器重写的实际输出长度。当前metering对missing owner存在兼容跳过收费分支，本profile不把它解释成免费；owner/预算不足时不展示该独立生产为可执行。未来quote本身无模块调用，因此本正常窗口V由该quote引起的费用为零；V其他原业务的费用仍保留。
 

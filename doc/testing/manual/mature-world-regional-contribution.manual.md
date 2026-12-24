@@ -23,11 +23,11 @@ Trace refs: O7-REQ-bc53557b-b03d-465f-a11d-3b3a33ae29ce。审读基线为 `b65af
 | [原 goal](../../../crates/oasis7_agent_api/src/game/goal.rs)、[SC-31 结算分层](../../product/world-rules-core-gameplay/industrial-demand-goals-and-settlement.prd.md#req-sc31-003) | 当前文本 goal 不提供本例有限输入目标的完整 authority。G 的结构化接受、版本/到期与 matching adapter 是目标接线；不可用自然语言或本手册的变量补签 |
 | [位置/Site 状态](../../../crates/oasis7_world_state/src/state/industry_state.rs)、[建厂 reducer](../../../crates/oasis7_world_state/src/state/industry_transition/factory_lifecycle.rs) | 读取真实 `LocationAnchorV1`、`FactorySiteAuthorityV1` 和工厂 input/output 引用。canonical FactoryBuilt 的 input/output 指向同一 Site，不拆成两份余额 |
 | [当前主体和来源检查](../../../crates/oasis7_runtime/src/world/agent_delegation.rs)、[owner 委托入口](../../../crates/oasis7_runtime/src/world/owner_delegation_control.rs) | 当前 owner 的合法 Site-source 路径与委托执行分开核对；现有 delegation 对 Transfer 的 source 限于该 Agent ledger，不能以推荐或通用 grant 代签 Site-source 写权 |
-| [运输 evaluator](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_core.rs)、[路径/报价](../../../crates/oasis7_runtime/src/world/logistics.rs)、[transit reducer](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs) | 原 start 扣源材料/运费并占容量；原 complete 核对 pending 身份、入目的账、付 route owner 并释放容量。报价不预留，空 route 的 direct 路径不算使用 R |
+| [运输 evaluator](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_core.rs)、[路径/报价](../../../crates/oasis7_runtime/src/domains/industrial/logistics.rs)、[transit reducer](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs) | 原 start 扣源材料/运费并占容量；原 complete 核对 pending 身份、入目的账、付 route owner 并释放容量。报价不预留，空 route 的 direct 路径不算使用 R |
 | [时间/损耗](../../../crates/oasis7_world_state/src/world/pure_helpers.rs)、[原 gear 配方](../../../crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs)、[排产](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy.rs)、[scarcity](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_economy_support.rs) | 损耗由实际 material profile 调整，原配方 iron2→gear1/E4；生产输入在实际 Site，相关 scarcity delay 为0。实际 ready_at 和有效维护输入仍须读取 |
 | [原生产 reducer](../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs)、[稳定线 helper](../../../crates/oasis7_world_state/src/state/industry_transition/mod.rs) | start 的真实 sink 与 completion 分开；稳定线要求至少3次相同 canonical snapshot，个人归属由来源链证明，不由世界总体 stage 推断 |
-| [原 step 次序](../../../crates/oasis7_runtime/src/world/step.rs)、[产品验证/折旧](../../../crates/oasis7_runtime/src/world/economy.rs)、[其他周期](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs) | 先折旧和 action，再 due economy、due transit；不能在到货前排产。产品模块还查实际 `.product.*.<kind>` fallback；折旧、其他模块与生命周期 writer 不能漏算 |
-| [factory catalog](../../../crates/oasis7_agent_api/src/world_quote/factory_catalog.rs)、[原 bootstrap manifest/profile](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs)、[计量公式](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs) | 参数、当前安装内容和真实执行分开。bootstrap 不覆盖既有 profile；限额不是实际费用，原未来调用的 payer/资金也不是免费默认 |
+| [原 step 次序](../../../crates/oasis7_runtime/src/world/step.rs)、[产品验证/折旧](../../../crates/oasis7_runtime/src/domains/industrial/economy.rs)、[其他周期](../../../crates/oasis7_runtime/src/world/gameplay_loop.rs) | 先折旧和 action，再 due economy、due transit；不能在到货前排产。产品模块还查实际 `.product.*.<kind>` fallback；折旧、其他模块与生命周期 writer 不能漏算 |
+| [factory catalog](../../../crates/oasis7_agent_api/src/world_quote/factory_catalog.rs)、[原 bootstrap manifest/profile](../../../crates/oasis7_runtime/src/domains/industrial/bootstrap_economy.rs)、[计量公式](../../../crates/oasis7_runtime_kernel/src/world/incremental_module_fee.rs) | 参数、当前安装内容和真实执行分开。bootstrap 不覆盖既有 profile；限额不是实际费用，原未来调用的 payer/资金也不是免费默认 |
 | [原请求恢复](../../../testing-manual.md#request-recovery-regression)、[存储恢复测试入口](../../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs) | 可扩展原请求、snapshot/journal 和不中断对照；现有测试定义不说明新 goal/归因/首次性索引已接入 |
 
 ## 2. 固定正常前态与独立结果账
@@ -77,7 +77,7 @@ C0 是 t9 完整处理后的切点。G/U 在 C0 前已有真实接受/预声明�
 rg -n 'factory_has_canonical_stable_line|same_recipe_repeat_count' crates/oasis7_world_state/src/state/industry_transition/mod.rs
 rg -n 'TransferMaterial|MaterialTransitStarted|ready_at' crates/oasis7_runtime/src/world/event_processing/action_to_event_core.rs
 rg -n 'process_factory_depreciation|process_due_economy_jobs|process_due_material_transits' crates/oasis7_runtime/src/world/step.rs
-rg -n 'resolve_product_module_for_stack|builtin_product_module_for_kind|maintenance_rate' crates/oasis7_runtime/src/world/economy.rs
+rg -n 'resolve_product_module_for_stack|builtin_product_module_for_kind|maintenance_rate' crates/oasis7_runtime/src/domains/industrial/economy.rs
 ```
 
 ```python

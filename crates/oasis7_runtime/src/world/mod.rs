@@ -28,23 +28,24 @@ pub use agent_intent::{AgentIntentProviderFailureDisposition, AgentIntentRecordO
 mod audit;
 mod base_layer;
 mod body;
-pub(crate) mod bootstrap_economy;
 mod bootstrap_gameplay;
 mod bootstrap_power;
 pub use crate::domains::industrial;
 pub use industrial::{
     BatchPreset, BuiltinFactoryStartPreview, BuiltinRecipeDownstreamAffordability,
-    BuiltinRecipePresetOptionQuote, BuiltinRecipeStartPreview, FactoryDurabilityStepEvaluation,
-    FactoryDurabilityTier, NativeBuiltinFactoryQuote, NativeBuiltinRecipeLiquidityQuote,
-    NativeBuiltinRecipeQuote, ProductValidationQuote, ResolvedAgentOwnerV1,
-    build_world_paced_builtin_recipe_plan, build_world_preset_builtin_recipe_plan,
-    evaluate_world_downstream_affordability, evaluate_world_factory_durability_for_recipe,
-    resolve_world_liquidity_preset_pacing_params, resolve_world_recipe_pacing_params,
+    BuiltinRecipePresetOptionQuote, BuiltinRecipeStartPreview, DIRECT_COLOCATED_QUOTE_PATH_PREFIX,
+    FactoryDurabilityStepEvaluation, FactoryDurabilityTier, LogisticsTransferQuote,
+    NativeBuiltinFactoryQuote, NativeBuiltinRecipeLiquidityQuote, NativeBuiltinRecipeQuote,
+    ProductValidationQuote, ResolvedAgentOwnerV1, build_world_paced_builtin_recipe_plan,
+    build_world_preset_builtin_recipe_plan, evaluate_world_downstream_affordability,
+    evaluate_world_factory_durability_for_recipe, resolve_world_liquidity_preset_pacing_params,
+    resolve_world_recipe_pacing_params,
 };
 pub(crate) use industrial::{
-    factory_build_admission, factory_service_admission, industrial_control,
-    industrial_factory_decision, industrial_product_decision, industrial_recipe_decision,
-    recipe_schedule_admission,
+    bootstrap_economy, economy, economy_product_validation, factory_build_admission,
+    factory_service_admission, industrial_control, industrial_factory_decision,
+    industrial_product_decision, industrial_recipe_decision, logistics,
+    material_transfer_admission, recipe_schedule_admission,
 };
 mod native_resource_basis;
 pub use native_resource_basis::*;
@@ -85,8 +86,6 @@ mod cognition_persistence_validation;
 mod data_permission_admission;
 mod economic_contract_admission;
 mod economic_contract_settlement;
-pub(crate) mod economy;
-mod economy_product_validation;
 mod gameplay_alliance_admission;
 pub(crate) use oasis7_runtime_kernel::world::gameplay_crisis_admission;
 mod gameplay_meta_admission;
@@ -191,9 +190,6 @@ mod war_declaration_admission;
 mod war_declaration_quote;
 pub(crate) use oasis7_runtime_kernel::world::war_settlement;
 pub use war_declaration_quote::WarDeclarationQuote;
-pub(crate) mod logistics;
-mod material_transfer_admission;
-pub use logistics::{DIRECT_COLOCATED_QUOTE_PATH_PREFIX, LogisticsTransferQuote};
 mod market_quote_decision_preview;
 pub use market_quote_decision_preview::{MarketQuoteDecisionPreview, MarketQuoteSupplyDelta};
 mod defaults;

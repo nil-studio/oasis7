@@ -673,7 +673,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn execute_module_call_with_manifest_and_state_key(
+    pub(crate) fn execute_module_call_with_manifest_and_state_key(
         &mut self,
         module_id: &str,
         state_key: &str,

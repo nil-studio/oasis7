@@ -32,7 +32,7 @@ required tier 覆盖同候选单 Runtime 的成功、逐项拒绝、幂等和基
 
 ### 3.1 可立即执行的只读源核对
 
-在固定源码版本读取[铁锭行为源](../../../crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_iron_ingot/src/lib.rs)、[共享模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_recipe_module_template.rs)及[Runtime 消费者](../../../crates/oasis7_runtime/src/world/economy.rs)。独立记录基线的 `4 ore + 1 carbon → 3 ingot + 1 slag`、生产电力 8、duration 1、marker/recipe ID 检查，以及真实 consumer 从 factory ledger/builder 电力读取输入的事实。
+在固定源码版本读取[铁锭行为源](../../../crates/oasis7_builtin_wasm_modules/m4_recipe_smelter_iron_ingot/src/lib.rs)、[共享模板](../../../crates/oasis7_builtin_wasm_modules/_templates/m4_recipe_module_template.rs)及[Runtime 消费者](../../../crates/oasis7_runtime/src/domains/industrial/economy.rs)。独立记录基线的 `4 ore + 1 carbon → 3 ingot + 1 slag`、生产电力 8、duration 1、marker/recipe ID 检查，以及真实 consumer 从 factory ledger/builder 电力读取输入的事实。
 
 将设计样例的候选电力 6 明确标成“未制作的假设”，手算或用普通整数计算器复核以下值。没有实际 candidate bytes、world 或 authority 时到此停止运行部分，不运行 WASM 或提交发布。
 

@@ -1,7 +1,7 @@
 //! Shared interpretation of `RecipeExecutionPlan` for
 //! `Action::ScheduleRecipeWithModule`.
 //!
-//! Both Hot (`world/economy.rs`) and Paged (`world/paged_tick_economy.rs`)
+//! Both Hot (`domains/industrial/economy.rs`) and Paged (`world/paged_tick_economy.rs`)
 //! retain their own preflight checks, live ledger/electricity reads, module
 //! invocation, Rule Modify origin handling, and scheduling installation while
 //! sharing this single decode, rejection-precedence, batch-bound, and

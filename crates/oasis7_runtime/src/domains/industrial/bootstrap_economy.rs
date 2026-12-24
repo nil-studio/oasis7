@@ -1,4 +1,5 @@
-use super::super::{
+use super::World;
+use crate::{
     M4_ECONOMY_MODULE_VERSION, M4_FACTORY_ASSEMBLER_MODULE_ID, M4_FACTORY_MINER_MODULE_ID,
     M4_FACTORY_SMELTER_MODULE_ID, M4_PRODUCT_ALLOY_PLATE_MODULE_ID,
     M4_PRODUCT_CONTROL_CHIP_MODULE_ID, M4_PRODUCT_FACTORY_CORE_MODULE_ID,
@@ -15,11 +16,11 @@ use super::super::{
     ModuleRegistry, ModuleRole, ProductProfileV1, ProposalDecision, RecipeProfileV1, WorldError,
     util,
 };
-use super::World;
 
 const M4_BOOTSTRAP_WASM_MAX_MEM_BYTES: u64 = 64 * 1024 * 1024;
 const M4_BOOTSTRAP_WASM_MAX_GAS: u64 = 2_000_000;
-const M4_BUILTIN_MODULE_IDS_MANIFEST: &str = include_str!("artifacts/m4_builtin_module_ids.txt");
+const M4_BUILTIN_MODULE_IDS_MANIFEST: &str =
+    include_str!("../../world/artifacts/m4_builtin_module_ids.txt");
 
 #[derive(Debug, Clone, Copy)]
 struct M4BootstrapModuleDescriptor {
@@ -205,7 +206,7 @@ impl World {
             serde_json::to_value(&changes)?,
         );
         let manifest = Manifest {
-            version: self.manifest.version.saturating_add(1),
+            version: self.manifest().version.saturating_add(1),
             content: serde_json::Value::Object(content),
         };
 
@@ -218,7 +219,7 @@ impl World {
     }
 
     fn install_m4_profile_catalog_defaults(&mut self) -> Result<(), WorldError> {
-        use super::transition::{
+        use crate::transaction::{
             BorrowedWorldView, DurableCommitConfirmation, StagedTransition, TransitionContext,
             TransitionReject,
         };

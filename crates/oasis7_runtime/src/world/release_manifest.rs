@@ -150,7 +150,7 @@ impl World {
             .filter(|hashes| !hashes.is_empty())
     }
 
-    pub(super) fn load_builtin_wasm_artifact_for_module(
+    pub(crate) fn load_builtin_wasm_artifact_for_module(
         &self,
         module_set: &str,
         module_id: &str,

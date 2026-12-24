@@ -7,7 +7,7 @@
 
 #[test]
 fn economy_module_call_uses_outer_transaction() {
-    let economy_source = include_str!("../world/economy.rs");
+    let economy_source = include_str!("../domains/industrial/economy.rs");
     let economy_call = economy_source
         .split_once("    fn execute_economy_module_call<T: Serialize>(")
         .map(|(_, body)| body)

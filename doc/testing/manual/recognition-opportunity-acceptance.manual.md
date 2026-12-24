@@ -22,7 +22,7 @@ Trace refs: O7-REQ-33e8fa74-7e9d-45ae-82e9-93274f84f026。下列方法区分静�
 | 可复用的真实接缝 | 本手册的检查边界 |
 | --- | --- |
 | [`Action::TransferMaterial`](../../../crates/oasis7_agent_api/src/world_action/action.rs)、[原 action evaluator](../../../crates/oasis7_runtime/src/world/event_processing/action_to_event_core.rs) | 原请求者、source/destination、amount、显式 route_ids 与 auto_reroute；原材料、Electricity、路径及 global inflight 准入仍须成立 |
-| [原路径与 quote](../../../crates/oasis7_runtime/src/world/logistics.rs)、[时间与损耗](../../../crates/oasis7_world_state/src/world/pure_helpers.rs) | quote 不预留容量；显式多跳路径的距离、运费和损耗按原规则计算。空 route 的 legacy direct 动作不能被冒称使用了 R |
+| [原路径与 quote](../../../crates/oasis7_runtime/src/domains/industrial/logistics.rs)、[时间与损耗](../../../crates/oasis7_world_state/src/world/pure_helpers.rs) | quote 不预留容量；显式多跳路径的距离、运费和损耗按原规则计算。空 route 的 legacy direct 动作不能被冒称使用了 R |
 | [原 transit reducer](../../../crates/oasis7_world_state/src/state/industry_transition/material_transit.rs) | start 扣 source 材料与原运费、占各 hop；complete 验证 job 原承诺、入 destination、支付 route owner 并释放占用。`prepare_started_with_reservation(true)` 只跳过源材料再次扣除，仍增加 route reserved，不能当作目标 `L→T` 容量转换 |
 | [原 Agent 委托检查](../../../crates/oasis7_runtime/src/world/agent_delegation.rs)与[原 owner 委托控制](../../../crates/oasis7_runtime/src/world/owner_delegation_control.rs) | 认可不代签 Transfer grant；A/B 必须各自有当前合法执行资格，从本人 Agent ledger 出料。共享 hub 的可见库存不等于二者拥有该库存 |
 | [原 canonical stable-line helper](../../../crates/oasis7_world_state/src/state/industry_transition/mod.rs)、[原 recipe completion](../../../crates/oasis7_world_state/src/state/industry_transition/recipe_lifecycle.rs) | 本 profile 的成熟 witness 取本人原工厂稳定线历史：相同 canonical snapshot 的 repeat count 至少3及其连续完成窗口；当前字段或直接设置 count 不能代替当时实际接受/完成及个人归属证明 |

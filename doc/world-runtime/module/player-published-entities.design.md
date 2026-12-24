@@ -143,7 +143,7 @@ world-first：发布与恢复由权威世界提交；emergence-first：创作者
 | 配方身份 | `recipe.smelter.iron_ingot` | 待制作 `RECIPE_ID = "example.recipe.smelter.iron_ingot.v1"`，与下面 Profile 同值；不覆盖原 ID |
 | 行为参数 | 每批 `iron_ore: 4`、`carbon_fuel: 1`；产出 `iron_ingot: 3`；副产物 `slag: 1`；电力 `8`；计划 `duration_ticks: 1` | 完整保留；数量改变须改行为源并重新构建，不能只改 Profile |
 | 模板匹配 | `REQUIRED_FACTORY_MARKER = "smelter"`；emit kind `economy.recipe_execution_plan` | 模板检查工厂 ID 小写后包含 marker；这不是工厂 ownership/资格授权，也不由 Profile 偏好标签代替 |
-| 原有元数据 | bottleneck `iron_ore`；stage `bootstrap`；preferred factory `smelter` | 取自 [bootstrap 默认 recipe profiles](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs) 的同一配方；不新增材料替代授权 |
+| 原有元数据 | bottleneck `iron_ore`；stage `bootstrap`；preferred factory `smelter` | 取自 [bootstrap 默认 recipe profiles](../../../crates/oasis7_runtime/src/domains/industrial/bootstrap_economy.rs) 的同一配方；不新增材料替代授权 |
 | 依赖 | 既有输入/产出物料、工厂与阶段条件 | 实际世界须查询；样例没有创建物料、工厂实例、库存或电力，不能假定每个世界都有这些依赖 |
 
 下面是完整的 **Profile 变更子对象**，可独立做 JSON 和字段比对；它不是 `ModuleReleaseSubmit` 的完整参数，也不是可提交发布包。空的 product/factory 数组表示本演练不发布这两类 Profile；已有定义不能为了“包完整”再次放入。
@@ -264,5 +264,5 @@ world-first：发布与恢复由权威世界提交；emergence-first：创作者
 [r15]: player-published-entities.design.md#ppe-creator-inputs
 [r16]: player-published-entities.design.md#ppe-creator-change
 [r17]: ../../../crates/oasis7_runtime/src/world/resources.rs
-[r18]: ../../../crates/oasis7_runtime/src/world/economy.rs
+[r18]: ../../../crates/oasis7_runtime/src/domains/industrial/economy.rs
 [r19]: module-lifecycle.md#sr2-activation-contract

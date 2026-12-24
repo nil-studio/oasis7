@@ -1,19 +1,19 @@
-use super::super::{
+use super::World;
+use crate::{
     ActionId, DomainEvent, MaterialStack, ProductValidationAttemptV1, ProductValidationDecision,
     ProductValidationDeliveryCursor, ProductValidationReceiptV1, WorldError, WorldEvent,
     WorldEventBody, WorldEventId,
 };
-use super::World;
 use oasis7_wasm_abi::ModuleSandbox;
 
 #[derive(Default, Debug, PartialEq, Eq)]
-pub(super) struct ValidationRecovery {
-    pub(super) routes: [Option<(usize, u64)>; 2],
-    pub(super) delivered: bool,
+pub(crate) struct ValidationRecovery {
+    pub(crate) routes: [Option<(usize, u64)>; 2],
+    pub(crate) delivered: bool,
 }
 
 impl World {
-    pub(super) fn cached_product_validation_decision(
+    pub(crate) fn cached_product_validation_decision(
         &self,
         job_id: ActionId,
         validation_index: Option<u32>,
@@ -43,7 +43,7 @@ impl World {
         Ok(Some(receipt.decision.clone()))
     }
 
-    pub(super) fn product_validation_receipt_for_output(
+    pub(crate) fn product_validation_receipt_for_output(
         &self,
         job_id: ActionId,
         validation_index: Option<u32>,
@@ -73,7 +73,7 @@ impl World {
         Ok(Some(receipt))
     }
 
-    pub(super) fn append_missing_product_validation_blocker(
+    pub(crate) fn append_missing_product_validation_blocker(
         &mut self,
         job_id: ActionId,
         requester_agent_id: &str,
@@ -113,7 +113,7 @@ impl World {
         clippy::too_many_arguments,
         reason = "Validation resume inputs mirror the persisted product validation transaction identity."
     )]
-    pub(super) fn resume_product_validation_receipt(
+    pub(crate) fn resume_product_validation_receipt(
         &mut self,
         job_id: ActionId,
         validation_index: Option<u32>,
@@ -196,7 +196,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn product_validation_recovery(
+    pub(crate) fn product_validation_recovery(
         &self,
         receipt: &ProductValidationReceiptV1,
         cursor: &ProductValidationDeliveryCursor,
@@ -270,7 +270,7 @@ impl World {
         })
     }
 
-    pub(super) fn route_product_validation_event(
+    pub(crate) fn route_product_validation_event(
         &mut self,
         event: &WorldEvent,
         sandbox: &mut dyn ModuleSandbox,
@@ -279,7 +279,7 @@ impl World {
         self.route_product_validation_event_at(event, event_id_era, sandbox)
     }
 
-    pub(super) fn route_product_validation_event_at(
+    pub(crate) fn route_product_validation_event_at(
         &mut self,
         event: &WorldEvent,
         event_id_era: u64,
@@ -310,7 +310,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn product_validation_event_era_at_tail(
+    pub(crate) fn product_validation_event_era_at_tail(
         event_id: WorldEventId,
         next_event_id: WorldEventId,
         next_event_id_era: u64,
@@ -330,7 +330,7 @@ impl World {
         )
     }
 
-    pub(super) fn product_validation_event_id_era_after_append(
+    pub(crate) fn product_validation_event_id_era_after_append(
         &self,
         event_id: WorldEventId,
     ) -> u64 {
@@ -389,7 +389,7 @@ impl World {
         )
     }
 
-    pub(super) fn product_validation_decision_matches_stack(
+    pub(crate) fn product_validation_decision_matches_stack(
         decision: &ProductValidationDecision,
         stack: &MaterialStack,
     ) -> bool {
@@ -399,7 +399,7 @@ impl World {
             && stack.amount <= decision.stack_limit as i64
     }
 
-    pub(super) fn product_validation_attempt_for_output(
+    pub(crate) fn product_validation_attempt_for_output(
         &self,
         job_id: ActionId,
         validation_index: Option<u32>,
@@ -435,7 +435,7 @@ impl World {
         clippy::too_many_arguments,
         reason = "Validation attempt inputs mirror the persisted product validation event schema."
     )]
-    pub(super) fn record_product_validation_attempt(
+    pub(crate) fn record_product_validation_attempt(
         &mut self,
         job_id: ActionId,
         validation_index: Option<u32>,
@@ -469,7 +469,7 @@ impl World {
         Ok(())
     }
 
-    pub(super) fn fail_closed_product_validation(
+    pub(crate) fn fail_closed_product_validation(
         module_id: &str,
         stack: &MaterialStack,
         reason: impl Into<String>,
@@ -491,7 +491,7 @@ impl World {
     }
 }
 
-pub(super) fn product_validation_event_trace_id(
+pub(crate) fn product_validation_event_trace_id(
     event_id_era: u64,
     event_id: WorldEventId,
     instance_id: &str,
@@ -503,7 +503,7 @@ pub(super) fn product_validation_event_trace_id(
 }
 
 /// One exact formatter for Hot and the pre-admitted native event caller.
-pub(super) fn write_product_validation_event_trace_id(
+pub(crate) fn write_product_validation_event_trace_id(
     event_id_era: u64,
     event_id: WorldEventId,
     instance_id: &str,
@@ -564,7 +564,7 @@ mod tests {
                     validation_index: Some(0),
                     requester_agent_id: "builder".to_string(),
                     module_id: "validator".to_string(),
-                    stack: super::super::super::MaterialStack {
+                    stack: crate::MaterialStack {
                         kind: "steel_plate".to_string(),
                         amount: 1,
                     },

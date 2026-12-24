@@ -12,7 +12,7 @@ const MAX_HOPS: usize = 8;
 const MAX_PATH_SEARCHES: usize = 4_096;
 
 #[derive(Clone, Copy)]
-pub(in crate::world) struct Route<'a> {
+pub(crate) struct Route<'a> {
     /// The map key is authoritative even when a stored row has an older ID.
     pub id: &'a str,
     pub row: &'a LogisticsRouteV1,
@@ -30,7 +30,7 @@ impl Route<'_> {
 
 /// One immutable read of the logistics graph at a specific candidate. The
 /// iterator visits each current outer key once, in ascending key order.
-pub(in crate::world) trait RouteSource {
+pub(crate) trait RouteSource {
     fn route_count(&self) -> usize;
     fn route(&self, key: &str) -> Option<Route<'_>>;
     fn charge_route_lookup<E>(
@@ -154,7 +154,7 @@ pub(super) struct PathCost {
     loss: i64,
 }
 
-pub(in crate::world) struct PathInput<'a> {
+pub(crate) struct PathInput<'a> {
     pub from: &'a MaterialLedgerId,
     pub to: &'a MaterialLedgerId,
     pub kind: &'a str,
@@ -166,7 +166,7 @@ pub(in crate::world) struct PathInput<'a> {
     pub auto_reroute: bool,
 }
 
-pub(in crate::world) struct BorrowedPathPlan<'a> {
+pub(crate) struct BorrowedPathPlan<'a> {
     pub kind: &'a str,
     pub priority: Option<MaterialTransitPriority>,
     pub distance_km: i64,
@@ -176,12 +176,12 @@ pub(in crate::world) struct BorrowedPathPlan<'a> {
 }
 
 impl<'a> BorrowedPathPlan<'a> {
-    pub(in crate::world) fn route_ids(&self) -> impl Iterator<Item = &'a str> {
+    pub(crate) fn route_ids(&self) -> impl Iterator<Item = &'a str> {
         self.path.edges().map(|route| route.id)
     }
 }
 
-pub(in crate::world) enum PathRejection<'a> {
+pub(crate) enum PathRejection<'a> {
     Reason(&'static str),
     MissingRoute(&'a str),
     LegacyTupleMismatch(&'a str),
@@ -214,7 +214,7 @@ pub(super) fn unmetered<T>(result: Result<T, Infallible>) -> T {
     }
 }
 
-pub(in crate::world) fn charge_lookup<E>(
+pub(crate) fn charge_lookup<E>(
     len: usize,
     key: &str,
     meter: &mut impl FnMut(u64, u64) -> Result<(), E>,
@@ -465,7 +465,7 @@ impl<'a> Search<'a, '_> {
 const NO_PATH: PathRejection<'static> =
     PathRejection::Reason("no available logistics path to destination");
 
-pub(in crate::world) fn resolve<'a, E>(
+pub(crate) fn resolve<'a, E>(
     source: &'a impl RouteSource,
     input: &PathInput<'a>,
     mut meter: impl FnMut(u64, u64) -> Result<(), E>,

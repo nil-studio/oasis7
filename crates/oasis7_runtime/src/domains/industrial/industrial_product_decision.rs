@@ -1,7 +1,7 @@
 //! Shared interpretation of `ProductValidationDecision` for
 //! `Action::ValidateProductWithModule`.
 //!
-//! Both Hot (`world/economy.rs`) and Paged (`world/paged_tick_economy.rs`)
+//! Both Hot (`domains/industrial/economy.rs`) and Paged (`world/paged_tick_economy.rs`)
 //! retain their own preflight validation, module invocation, immediate vs due
 //! delivery lifecycle, and commit boundaries while sharing this single decode
 //! and decision-to-resolution projection.

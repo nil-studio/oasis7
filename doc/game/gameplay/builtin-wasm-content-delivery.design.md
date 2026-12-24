@@ -113,7 +113,7 @@ Factory 模块共用 [factory template](../../../crates/oasis7_builtin_wasm_modu
 
 Product 数量为 8，不等于每种材料都有 validator。copper_wire、polymer_resin、gear 没有这组 canonical Product 源；这不删除它们在配方中的产物身份。logistics_drone、module_rack 和 factory_core 在这里是领域材料 kind，不凭名称自动变成物流实体、装配槽位或治理权。
 
-实际 module-backed 请求、artifact 调用和三类 emit 解码由 [`economy.rs`](../../../crates/oasis7_runtime/src/world/economy.rs)接收，领域准入继续检查当前 Agent／工厂／材料和权限。产物完成阶段的 attempt／receipt 与 `ProductValidated` 投递见 [`economy_product_validation.rs`](../../../crates/oasis7_runtime/src/world/economy_product_validation.rs)。模板的 accepted、Runtime 的准入、生产完成和持久化 receipt 是不同事实，交接时必须指出核到了哪一层。
+实际 module-backed 请求、artifact 调用和三类 emit 解码由 [`economy.rs`](../../../crates/oasis7_runtime/src/domains/industrial/economy.rs)接收，领域准入继续检查当前 Agent／工厂／材料和权限。产物完成阶段的 attempt／receipt 与 `ProductValidated` 投递见 [`economy_product_validation.rs`](../../../crates/oasis7_runtime/src/domains/industrial/economy_product_validation.rs)。模板的 accepted、Runtime 的准入、生产完成和持久化 receipt 是不同事实，交接时必须指出核到了哪一层。
 
 ### 3.4 M4 profile：安装时的默认值和实际采用值
 
@@ -276,4 +276,4 @@ M4 则须固定所选 factory／recipe／validator 以及有效 profile。Native
 [r15]: content-production-and-rights.design.md#source-and-rights
 [r16]: content-production-and-rights.design.md#cost-and-capacity
 [r17]: ../../../crates/oasis7_runtime/src/world/bootstrap_power.rs
-[r18]: ../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs
+[r18]: ../../../crates/oasis7_runtime/src/domains/industrial/bootstrap_economy.rs

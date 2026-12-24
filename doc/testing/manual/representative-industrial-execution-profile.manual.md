@@ -36,7 +36,7 @@
 | terminal | 确切owner A、recipient A、T、3iron、owner_inventory_acceptance/rie-v1、parent production/arrival、capacity和独占义务；无需求或奖励消费者 |
 | read/执行限额 | 完整proof/数据封套、有限records/branches/parents与所有页的覆盖标记；不能取前N或删字段后假称完整 |
 
-原生参考入口为 [catalog](../../../crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs)、[material defaults](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs)、[loss/ticks](../../../crates/oasis7_world_state/src/world/pure_helpers.rs)、[qualified import/root](../../../crates/oasis7_world_state/src/world_rules/industrial_work_admission.rs)、[StartRoot](../../../crates/oasis7_world_state/src/world_rules/industrial_work_start.rs)。静态检查只能读这些现有源；后继自动化应扩展原工业/物流/恢复测试职责，不把尚不存在的测试名或文件作为通过证据。
+原生参考入口为 [catalog](../../../crates/oasis7_agent_api/src/world_quote/recipe_catalog.rs)、[material defaults](../../../crates/oasis7_runtime/src/domains/industrial/bootstrap_economy.rs)、[loss/ticks](../../../crates/oasis7_world_state/src/world/pure_helpers.rs)、[qualified import/root](../../../crates/oasis7_world_state/src/world_rules/industrial_work_admission.rs)、[StartRoot](../../../crates/oasis7_world_state/src/world_rules/industrial_work_start.rs)。静态检查只能读这些现有源；后继自动化应扩展原工业/物流/恢复测试职责，不把尚不存在的测试名或文件作为通过证据。
 
 ### 2.2 独立数量与能量复算
 
