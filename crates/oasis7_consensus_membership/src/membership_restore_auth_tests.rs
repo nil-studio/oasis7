@@ -42,6 +42,13 @@ fn membership_restore_authentication_policy_matrix() {
     let empty_keyring = MembershipDirectorySignerKeyring::new();
     let client = MembershipSyncClient::new(Arc::new(InMemoryNetwork::new()));
 
+    let unsigned_snapshot = snapshot();
+    let mut signed_snapshot = unsigned_snapshot.clone();
+    signed_snapshot.signature_key_id = Some("key-1".into());
+    signed_snapshot.signature = Some(signer.sign_snapshot(&signed_snapshot).unwrap());
+    let mut tampered_snapshot = signed_snapshot.clone();
+    tampered_snapshot.reason = Some("modified after signing".into());
+
     // Every combination of the four authentication constraints must fail closed
     // without a usable verifier. A matching claimed signer is not authentication.
     for flags in [8_u8, 2, 0, 1, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15] {
@@ -65,17 +72,14 @@ fn membership_restore_authentication_policy_matrix() {
                 if !signed && tampered {
                     continue;
                 }
-                let mut snapshot = snapshot();
-                if signed {
-                    snapshot.signature_key_id = Some("key-1".into());
-                    snapshot.signature = Some(signer.sign_snapshot(&snapshot).unwrap());
-                    if tampered {
-                        snapshot.reason = Some("modified after signing".into());
-                    }
-                }
+                let snapshot = match (signed, tampered) {
+                    (false, _) => &unsigned_snapshot,
+                    (true, false) => &signed_snapshot,
+                    (true, true) => &tampered_snapshot,
+                };
                 for verifier in 0..4 {
                     let dht = InMemoryDht::new();
-                    dht.put_membership_directory("w1", &snapshot).unwrap();
+                    dht.put_membership_directory("w1", snapshot).unwrap();
                     let mut consensus = QuorumConsensus::new(ConsensusConfig::majority(vec![
                         "seq-1".into(),
                         "seq-2".into(),

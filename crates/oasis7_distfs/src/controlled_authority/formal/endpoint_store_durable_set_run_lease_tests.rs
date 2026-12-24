@@ -138,14 +138,20 @@ fn healthy_scratch_rejects_foreign_entries_and_symlink_leases() {
     let staging = run.staging.clone();
     let foreign = staging.join("not-a-run");
     fs::write(&foreign, []).unwrap();
-    assert!(RunLease::start(&root.0, false).is_err());
+    assert_durable_set_run_lease_err(
+        &RunLease::start(&root.0, false),
+        "RunLease::start(&root.0, false)",
+    );
     fs::remove_file(foreign).unwrap();
     let malformed = staging.join("run-not-a-digest");
     fs::DirBuilder::new()
         .mode(0o700)
         .create(&malformed)
         .unwrap();
-    assert!(RunLease::start(&root.0, false).is_err());
+    assert_durable_set_run_lease_err(
+        &RunLease::start(&root.0, false),
+        "RunLease::start(&root.0, false)",
+    );
     assert!(malformed.exists());
     fs::remove_dir(malformed).unwrap();
     let malicious = staging.join(format!("run-{}", "ab".repeat(32)));
@@ -156,7 +162,26 @@ fn healthy_scratch_rejects_foreign_entries_and_symlink_leases() {
     let outside = root.0.join("outside");
     fs::write(&outside, b"must remain unchanged").unwrap();
     symlink(&outside, malicious.join(LEASE)).unwrap();
-    assert!(RunLease::start(&root.0, false).is_err());
+    assert_durable_set_run_lease_err(
+        &RunLease::start(&root.0, false),
+        "RunLease::start(&root.0, false)",
+    );
     assert_eq!(fs::read(&outside).unwrap(), b"must remain unchanged");
     assert!(run.path.exists());
+}
+
+fn assert_durable_set_run_lease_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
+    }
 }

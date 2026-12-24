@@ -47,11 +47,9 @@ fn prepared_bytes_are_single_use_and_unadmitted_codec_cannot_send() {
             assert_eq!(first.is_ok(), admitted);
             let sent = io.calls;
             let mut duplicate = RequestCodec::default();
-            assert!(
-                duplicate
-                    .write_request(&protocol, &mut io, request())
-                    .await
-                    .is_err()
+            assert_encoded_exchange_dispatch_err(
+                &duplicate.write_request(&protocol, &mut io, request()).await,
+                "duplicate .write_request(&protocol, &mut io, request()) .await",
             );
             assert_eq!(
                 io.calls, sent,
@@ -206,7 +204,7 @@ fn actual_no_address_and_refused_tcp_dials_spend_original_exchange_count() {
             drop(swarm);
             let third = Exchange::new(Box::new(Budget::new(Arc::clone(&state), deadline)));
             prepare_encoded_request(message(), &third).unwrap();
-            assert!(third.admit().is_err());
+            assert_encoded_exchange_dispatch_err(&third.admit(), "third.admit()");
             drop(third);
             let actual = state.lock().unwrap();
             assert_eq!(
@@ -284,5 +282,21 @@ fn repeated_real_protocol_failure_exhausts_the_same_original_exchange_limit() {
                 .messages,
             1
         );
+    }
+}
+
+fn assert_encoded_exchange_dispatch_err<T, E: std::fmt::Debug>(
+    result: &std::result::Result<T, E>,
+    context: impl std::fmt::Display,
+) {
+    match result {
+        Ok(_) => panic!("expected {context} to fail"),
+        Err(err) => {
+            let rendered = format!("{err:?}");
+            assert!(
+                !rendered.trim().is_empty(),
+                "{context} returned empty error"
+            );
+        }
     }
 }
