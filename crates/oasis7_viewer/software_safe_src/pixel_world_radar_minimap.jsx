@@ -23,6 +23,7 @@ import {
   resolveOwnerRoverCallsign,
   syncGameplayBeaconsCrisesCallsign,
 } from "./pixel_world_beacons_crises.js";
+import { formatCallsignDisplay, formatEnglishMaterialLabel } from "./pixel_world_bilingual_labels.js";
 
 function tr(locale, zh, en) {
   return core.isLocaleZh(locale) ? zh : en;
@@ -54,7 +55,7 @@ function summarizeHoverCargo(resources, isZh) {
   if (entries.length === 0) return "";
   return entries
     .map(([kind, amt]) => {
-      const label = isZh ? (HOVER_RESOURCE_ZH[kind] || kind) : kind.replace(/_/g, " ");
+      const label = isZh ? (HOVER_RESOURCE_ZH[kind] || kind) : formatEnglishMaterialLabel(kind);
       return `${label} ×${Number(amt)}`;
     })
     .join(" · ");
@@ -192,7 +193,7 @@ export function formatPixelWorldHoverLabel(visualState, hoverRef, locale) {
     const agent = (visualState.agents || []).find((a) => a.id === hoverRef.id);
     const callsign = resolveOwnerRoverCallsign(hoverRef.id);
     const baseName = pixelWorldReadableAgentLabel(agent, hoverRef.id, isZh);
-    name = callsign ? `${baseName} · 「${callsign}」` : baseName;
+    name = callsign ? `${baseName} · ${formatCallsignDisplay(callsign, isZh)}` : baseName;
     kindBadge = tr(locale, "行动体", "Agent");
     const loc = agent?.location_id ? (visualState.locations || []).find((l) => l.id === agent.location_id) : null;
     const depotMeta = describeDepotChip(findLocationDepot(visualState, loc), locale);

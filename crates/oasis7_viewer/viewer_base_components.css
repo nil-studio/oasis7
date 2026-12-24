@@ -1131,7 +1131,7 @@
 
 /* Round 21: Tactical Owner-Private Callsign Editor Bar */
 .agent-callsign-editor {
-  display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; max-width: 100%;
   padding: 4px 8px; border-radius: 999px;
   border: 1px solid rgba(251, 191, 36, 0.34);
   background: linear-gradient(90deg, rgba(38, 27, 10, 0.65), rgba(10, 19, 26, 0.85));
@@ -1142,7 +1142,7 @@
 }
 html[lang^="en"] .agent-callsign-editor::before { content: "★ Callsign"; }
 .agent-callsign-editor input[data-callsign-input] {
-  width: 11.5rem; min-height: 25px; height: 25px; padding: 2px 9px;
+  flex: 1 1 6.5rem; min-width: 5.2rem; max-width: 11.5rem; min-height: 25px; height: 25px; padding: 2px 9px;
   border-radius: 999px; border: 1px solid rgba(148, 163, 184, 0.32);
   background: rgba(6, 13, 19, 0.88); color: #fffbeb;
   font-size: 12px; font-weight: 600; line-height: 1.2;
@@ -1158,7 +1158,7 @@ html[lang^="en"] .agent-callsign-editor::before { content: "★ Callsign"; }
   border-color: rgba(52, 211, 153, 0.52); background: rgba(16, 185, 129, 0.2); color: #d1fae5;
 }
 @media (min-width: 1024px) {
-  body:has(#viewer-targets-panel:target, #viewer-details-panel:target) [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout {
+  html[data-viewer-active-route="targets"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout, html[data-viewer-active-route="command"] [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout, body:has(#viewer-targets-panel:target, #viewer-details-panel:target) [data-viewer-overlay="world-hud"] .pixel-world-canvas__hover-readout {
     right: 474px; top: 66px; max-width: calc(100vw - 710px); overflow: hidden; white-space: nowrap;
   }
 }

@@ -15,6 +15,9 @@ import { formatWorldAxisDistance } from "./pixel_world_radar_minimap.jsx";
 import { classifyAgentChassisRole, formatAgentChassisRoleLabel } from "./pixel_world_tactical_units.js";
 import { dispatchStagePanToTarget } from "./viewer_command_tactical_cards.jsx";
 import { deriveSettledLandmarkStampBits, SETTLED_LANDMARK_STAMP_BITS } from "./pixel_world_settled_landmark_stamps.js";
+import { describeSiteBeaconSummary, describeSpatialCrisisSummary } from "./pixel_world_beacons_crises.js";
+import { formatBilingualResourceToken, formatEnglishFacilityKindLabel } from "./pixel_world_bilingual_labels.js";
+import { TargetsBeaconsCrisesSection } from "./targets_beacons_crises_section.jsx";
 import {
   gameplayActionButtonBusyAttrs,
   gameplayActionButtonClass,
@@ -71,6 +74,22 @@ export function formatLocalizedTargetResources(resources, locale, fallbackRender
       if (value && typeof value === "object") return `${label} ${JSON.stringify(value)}`;
       return `${label} ×${value}`;
     })
+    .join(" · ");
+}
+
+function formatReadableCardResources(resources, locale, fallbackRenderer) {
+  if (core.isLocaleZh(locale)) {
+    return formatLocalizedTargetResources(resources, locale, fallbackRenderer);
+  }
+  const entries = resources && typeof resources === "object" ? Object.entries(resources) : [];
+  const nonZero = entries.filter(([, value]) => value !== null && value !== undefined);
+  if (!nonZero.length) {
+    return typeof fallbackRenderer === "function" ? fallbackRenderer(resources) : "None";
+  }
+  return nonZero
+    .map(([kind, value]) => (value && typeof value === "object"
+      ? `${formatBilingualResourceToken(kind, NaN, false)} ${JSON.stringify(value)}`
+      : formatBilingualResourceToken(kind, value, false, false)))
     .join(" · ");
 }
 
@@ -140,8 +159,42 @@ export function TargetsPanel(props) {
     });
   };
   const hasPublishedModules = () => allModules().length > 0;
+  const allBeacons = () => {
+    props.observeViewerStateRevision();
+    return core.entityCollections?.().siteBeacons || [];
+  };
+  const allCrises = () => {
+    props.observeViewerStateRevision();
+    return core.entityCollections?.().spatialCrises || [];
+  };
+  const filteredBeacons = () => {
+    const kw = String(filterKey() || "").trim().toLowerCase();
+    const items = allBeacons();
+    if (!kw) return items;
+    const zh = core.isLocaleZh(locale());
+    return items.filter((b) => {
+      const sum = describeSiteBeaconSummary(b, zh);
+      return `${b.id} ${b.label || ""} ${b.material_kind || ""} ${sum.chip} ${sum.detail}`.toLowerCase().includes(kw);
+    });
+  };
+  const filteredCrises = () => {
+    const kw = String(filterKey() || "").trim().toLowerCase();
+    const items = allCrises();
+    if (!kw) return items;
+    const zh = core.isLocaleZh(locale());
+    return items.filter((c) => {
+      const meta = describeSpatialCrisisSummary(c, zh);
+      return `${c.id} ${c.label || ""} ${c.kind || ""} ${meta.name} ${meta.chip}`.toLowerCase().includes(kw);
+    });
+  };
+  const hasPublishedBeacons = () => allBeacons().length > 0;
+  const hasPublishedCrises = () => allCrises().length > 0;
   const totalFilteredCount = () =>
-    lists().agents.length + lists().locations.length + (hasPublishedModules() ? filteredModules().length : 0);
+    lists().agents.length
+    + lists().locations.length
+    + (hasPublishedModules() ? filteredModules().length : 0)
+    + filteredBeacons().length
+    + filteredCrises().length;
 
   const resolveLocationLabel = (locationId) => {
     const id = String(locationId || "").trim();
@@ -198,7 +251,8 @@ export function TargetsPanel(props) {
   const totalAnomalyCount = () =>
     lists().agents.filter(isAnomalyAgent).length
     + lists().locations.filter(isAnomalyLocation).length
-    + (hasPublishedModules() ? filteredModules().filter(isAnomalyModule).length : 0);
+    + (hasPublishedModules() ? filteredModules().filter(isAnomalyModule).length : 0)
+    + filteredCrises().length;
   const myBoundAgentId = () => {
     props.observeViewerStateRevision();
     const id = String(core.state.auth?.boundAgentId || "").trim();
@@ -360,7 +414,9 @@ export function TargetsPanel(props) {
             id="entity-search"
             type="search"
             aria-keyshortcuts="/"
-            placeholder={tr(locale(), "搜索行动体、地点或设施", "Search agents, locations, or facilities")}
+            placeholder={(hasPublishedBeacons() || hasPublishedCrises())
+              ? tr(locale(), "搜索行动体、地点、设施、信标或危机", "Search agents, locations, facilities, beacons, or crises")
+              : tr(locale(), "搜索行动体、地点或设施", "Search agents, locations, or facilities")}
             value={filterKey()}
             onInput={(event) => core.setSelectedSearch(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -427,6 +483,17 @@ export function TargetsPanel(props) {
             {`${tr(locale(), "设施", "Facilities")} (${filteredModules().length})`}
           </button>
         </Show>
+        <Show when={hasPublishedBeacons()}>
+          <button
+            type="button"
+            class={activeCategory() === "beacon" ? "targets-category-tab targets-category-tab--active" : "targets-category-tab"}
+            data-testid="viewer-targets-tab-beacon"
+            aria-pressed={activeCategory() === "beacon" ? "true" : "false"}
+            onClick={() => setActiveCategory(activeCategory() === "beacon" ? "all" : "beacon")}
+          >
+            {`${tr(locale(), "◈ 信标", "◈ Beacons")} (${filteredBeacons().length})`}
+          </button>
+        </Show>
         <Show when={totalAnomalyCount() > 0 || activeCategory() === "alerts"}>
           <button
             type="button"
@@ -454,7 +521,7 @@ export function TargetsPanel(props) {
       </div>
       <Show when={(() => {
         const cat = activeCategory();
-        if (cat === "agent" || cat === "facility") return null;
+        if (cat === "agent" || cat === "facility" || cat === "beacon") return null;
         const items = (displayedLocations() || []).map((loc) => {
           const d = depotForLocation(loc.id);
           if (!d) return null;
@@ -509,6 +576,17 @@ export function TargetsPanel(props) {
           </div>
         )}
       </Show>
+      <TargetsBeaconsCrisesSection
+        locale={locale}
+        activeCategory={activeCategory}
+        hasBeacons={hasPublishedBeacons}
+        hasCrises={hasPublishedCrises}
+        displayedBeacons={filteredBeacons}
+        displayedCrises={filteredCrises}
+        resolveLocationLabel={resolveLocationLabel}
+        isSelectedTarget={isSelectedTarget}
+        onClearFilter={clearTargetFilter}
+      />
       <Show when={activeCategory() === "all" || activeCategory() === "agent" || (activeCategory() === "alerts" && displayedAgents().length > 0)}>
         <div>
           <div class="panel__title panel__title--spaced">{tr(locale(), "行动体", "Agents")}</div>
@@ -586,7 +664,7 @@ export function TargetsPanel(props) {
                         </Show>
                       </div>
                       <div class="list-item__meta">
-                        {`${tr(locale(), "地点", "Location")}: ${resolveLocationLabel(agent().location_id)} · ${tr(locale(), "资源", "Resources")}: ${formatLocalizedTargetResources(agent().resources, locale(), props.renderResourceSummary)}`}
+                        {`${tr(locale(), "地点", "Location")}: ${resolveLocationLabel(agent().location_id)} · ${tr(locale(), "资源", "Resources")}: ${formatReadableCardResources(agent().resources, locale(), props.renderResourceSummary)}`}
                       </div>
                       <AgentActivitySurface activity={agent().activity} locale={locale()} />
                       <div class="list-item__meta">{status().detail}</div>
@@ -702,7 +780,7 @@ export function TargetsPanel(props) {
                       <div class="list-item__meta">
                         {`${tr(locale(), "半径", "Radius")}: ${
                           core.formatPhysicalDistanceCm(location().profile?.radius_cm, locale()) || "-"
-                        } · ${tr(locale(), "资源", "Resources")}: ${formatLocalizedTargetResources(location().resources, locale(), props.renderResourceSummary)}`}
+                        } · ${tr(locale(), "资源", "Resources")}: ${formatReadableCardResources(location().resources, locale(), props.renderResourceSummary)}`}
                       </div>
                     </button>
                   );
@@ -739,7 +817,7 @@ export function TargetsPanel(props) {
                   const readableName = () => pixelWorldReadableModuleLabel(mod, mod.id, core.isLocaleZh(locale()));
                   const kindCopy = () => (core.isLocaleZh(locale())
                     ? (MODULE_KIND_LABELS_ZH[mod.kind] || mod.kind || "设施")
-                    : (mod.kind || "facility"));
+                    : formatEnglishFacilityKindLabel(mod.kind));
                   const isSmelter = () => mod.active_smelter_hearth === true
                     || mod.kind === "factory"
                     || String(mod.factory_kind || "").toLowerCase().includes("smelter");

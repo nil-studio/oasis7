@@ -265,15 +265,18 @@ export function drawTacticalCoordinateAxes(
   const trackerX = survey ? Math.round(survey.pt.x) : null;
   const trackerY = survey ? Math.round(survey.pt.y) : null;
   const rightSafeLimit = Math.min(width - 252, resolveCanvasRightSafeLimit(width) - 34);
+  const hoverBannerActive = Boolean(hoverSelection && hoverSelection.kind !== "hotspot");
+  const inTopCenterHudZone = (px) => px >= width * 0.23 && px <= width * 0.78;
   const showTrackerX = trackerX !== null
     && trackerX >= 224
     && trackerX <= rightSafeLimit
-    && !(focusActive && renderState?.selection?.id && trackerX >= width * 0.19 && trackerX <= width * 0.74);
+    && !((hoverBannerActive || (focusActive && renderState?.selection?.id)) && inTopCenterHudZone(trackerX));
   const showTrackerY = trackerY !== null && trackerY >= (focusActive ? 172 : 132) && trackerY <= (focusActive ? height - 136 : height - 346);
 
   // Top X-axis calibrated survey rail
   for (const tick of model.xTicks) {
     if (!tick.showLabel) continue;
+    if (hoverBannerActive && inTopCenterHudZone(tick.px)) continue;
     if (showTrackerX && Math.abs(tick.px - trackerX) < 58) continue;
     context.strokeStyle = "rgba(110, 231, 183, 0.48)";
     context.lineWidth = 1.2;
@@ -642,8 +645,14 @@ export function drawHotspotMicroCallout(
   if (!rawLabel || (renderState?.visual_hotspots?.length || 0) > 6) return;
   const isBlocker = hs.kind === "blocker";
   const prefix = isBlocker ? "! " : "◆ ";
-  const maxChars = isZh ? 9 : 14;
-  const clipped = rawLabel.length > maxChars ? `${rawLabel.slice(0, maxChars)}…` : rawLabel;
+  const maxChars = isZh ? 9 : 22;
+  let clipped = rawLabel;
+  if (rawLabel.length > maxChars) {
+    let cut = rawLabel.slice(0, maxChars).trimEnd();
+    const sp = !isZh ? cut.lastIndexOf(" ") : -1;
+    if (sp >= 10) cut = cut.slice(0, sp).trimEnd();
+    clipped = `${cut}…`;
+  }
 
   let placeAbove = false;
   const bounds = renderState?.world_bounds;

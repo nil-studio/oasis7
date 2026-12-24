@@ -5,6 +5,7 @@ import {
 } from "./outcome_dispatch_model.js";
 import { pixelWorldReadableLocationLabel } from "./pixel_world_identity.js";
 import { syncSubsurfaceStrataOverlay } from "./pixel_world_subsurface_strata.js";
+import { humanizeStackSummaryForUi } from "./pixel_world_bilingual_labels.js";
 
 function resolveSiteLabel(locationsMap, siteId, isZh) {
   if (!siteId) return "";
@@ -150,12 +151,12 @@ export function SubsurfaceDiscoverySurface(props) {
                 <div class="subsurface-stack-row">
                   <Show when={item.deliveredSummary}>
                     <span class="subsurface-stack-pill subsurface-stack-pill--delivered" data-subsurface-delivered>
-                      {zh() ? `已入仓：${item.deliveredSummary}` : `Delivered: ${item.deliveredSummary}`}
+                      {zh() ? `已入仓：${item.deliveredSummary}` : `Delivered: ${humanizeStackSummaryForUi(item.deliveredSummary, false)}`}
                     </span>
                   </Show>
                   <Show when={item.heldInBufferSummary}>
                     <span class="subsurface-stack-pill subsurface-stack-pill--buffer" data-subsurface-held>
-                      {zh() ? `待运缓冲：${item.heldInBufferSummary}` : `Output buffer: ${item.heldInBufferSummary}`}
+                      {zh() ? `待运缓冲：${item.heldInBufferSummary}` : `Output buffer: ${humanizeStackSummaryForUi(item.heldInBufferSummary, false)}`}
                     </span>
                   </Show>
                 </div>

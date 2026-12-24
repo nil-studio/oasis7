@@ -4,6 +4,7 @@
 
 import { toCanvasPoint } from "./pixel_world_hotspot_projection.js";
 import { resolveCanvasRightSafeLimit } from "./pixel_world_tactical_units.js";
+import { formatEnglishCrisisKindLabel, formatEnglishMaterialLabel } from "./pixel_world_bilingual_labels.js";
 
 const OVERLAY_KEY = "__OASIS7_BEACONS_CRISES_OVERLAY__";
 const OVERLAY_STATE = globalThis[OVERLAY_KEY] || (globalThis[OVERLAY_KEY] = {
@@ -95,8 +96,8 @@ export function formatBeaconMaterialLabel(materialKind, isZh) {
   const raw = String(materialKind || "").trim();
   if (!raw) return isZh ? "物资" : "Material";
   const key = raw.toLowerCase();
-  if (isZh && BEACON_MATERIAL_ZH[key]) return BEACON_MATERIAL_ZH[key];
-  return raw.replace(/_/g, " ");
+  if (isZh) return BEACON_MATERIAL_ZH[key] || raw.replace(/_/g, " ");
+  return formatEnglishMaterialLabel(raw);
 }
 
 export function describeSiteBeaconSummary(beacon, isZh) {
@@ -129,7 +130,7 @@ export function describeSpatialCrisisSummary(crisis, isZh) {
   const rawKind = String(crisis?.kind || "solar_storm").toLowerCase();
   const readableName = (crisis?.label && crisis.label !== crisis?.kind)
     ? String(crisis.label)
-    : (isZh ? (CRISIS_KIND_ZH[rawKind] || rawKind.replace(/_/g, " ")) : rawKind.replace(/_/g, " "));
+    : (isZh ? (CRISIS_KIND_ZH[rawKind] || rawKind.replace(/_/g, " ")) : formatEnglishCrisisKindLabel(rawKind));
   const sev = Number(crisis?.severity);
   const sevPart = Number.isFinite(sev) && sev > 0 ? (isZh ? `严重度 ${sev}` : `Sev ${sev}`) : "";
   const dur = Number(crisis?.expected_active_duration_ticks);
