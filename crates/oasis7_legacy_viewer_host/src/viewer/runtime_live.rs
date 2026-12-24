@@ -817,6 +817,18 @@ impl ViewerRuntimeLiveServer {
                                     &response,
                                 )?;
                             }
+                            agency_control::ParsedAgencyControlFrame::ServiceRecordRequest(
+                                request,
+                            ) => {
+                                let response = {
+                                    let mut server = lock_shared_server(&shared)?;
+                                    server.handle_service_record_control_request(request)
+                                };
+                                agency_control::write_agency_control_response(
+                                    &mut output,
+                                    &response,
+                                )?;
+                            }
                             agency_control::ParsedAgencyControlFrame::Invalid(response) => {
                                 agency_control::write_agency_control_response(
                                     &mut output,

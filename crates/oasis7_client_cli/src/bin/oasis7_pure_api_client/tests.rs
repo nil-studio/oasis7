@@ -724,6 +724,34 @@ fn quote_declare_war_cli_signs_request_and_preserves_logistics_runway_response()
     );
 }
 
+#[test]
+fn set_agent_custom_callsign_agency_control_cli_and_service_record_enrichment_parity() {
+    let req = json!({"type":"agency_control_request","request_id":"cs-1","command":{"operation":"set_agent_custom_callsign","custom_callsign":"Ironclad-1"}}).to_string();
+    let mut args = ArgCursor {
+        args: vec!["agency-control".into(), "--request-json".into(), req],
+        pos: 0,
+    };
+    assert!(matches!(
+        parse_cli(&mut args).unwrap().command,
+        Command::AgencyControl { .. }
+    ));
+    let gp = oasis7_pure_api_client_support::enrich_player_gameplay_capability_summary(json!({
+        "available_actions": [],
+        "agent_service_record": {"agent_id":"a","visible_custom_callsign":"Ironclad-1","badges":[{"kind":"first_ingot_founder"},{"kind":"high_radiation_veteran"},{"kind":"low_battery_clutch_return"},{"kind":"zero_loss_courier_streak"}]}
+    }));
+    assert_eq!(
+        gp["agent_service_record"]["visible_custom_callsign"],
+        "Ironclad-1"
+    );
+    assert_eq!(
+        gp["agent_service_record"]["badges"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+}
+
 fn assert_viewer_decode_err<T, E: std::fmt::Debug>(
     result: &std::result::Result<T, E>,
     context: &str,

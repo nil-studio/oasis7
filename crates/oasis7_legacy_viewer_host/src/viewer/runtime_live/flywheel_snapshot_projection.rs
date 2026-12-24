@@ -334,6 +334,8 @@ impl ViewerRuntimeLiveServer {
             player_id,
             own,
             &f.retained_domain_events,
+            starter_cognitive_folding.owner_electricity,
+            &standing_policies,
         );
         pg.flywheel = Some(Box::new(PlayerFlywheelReadProjectionV1 {
             standing_policies,

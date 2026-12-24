@@ -4,7 +4,7 @@ import { Badge, EmptyState } from "./viewer_ui_primitives.jsx";
 import { CalloutCard, EntityListPendingState } from "./viewer_ui_cards.jsx";
 import { TargetListWindow, createTargetListProjection } from "./target_list_window.jsx";
 import { AgentActivitySurface } from "./agent_activity_surface.jsx";
-import { AgentServiceRecordBadges } from "./agent_service_record_badges.jsx";
+import { AgentCallsignEditor, AgentServiceRecordBadges } from "./agent_service_record_badges.jsx";
 import { resolveAgentServiceRecordView } from "./agent_service_record_model.js";
 import { focusViewerPanel } from "./viewer_navigation.jsx";
 import {
@@ -268,6 +268,14 @@ export function TargetsPanel(props) {
                   )}
                   locale={locale()}
                 />
+                <Show when={isMyAgentSelected()}>
+                  <AgentCallsignEditor
+                    core={core}
+                    agentId={core.state.selectedId}
+                    currentCallsign={core.state.snapshot?.player_gameplay?.agent_service_record?.visible_custom_callsign || ""}
+                    locale={locale()}
+                  />
+                </Show>
               </Show>
             </div>
             <div class="target-lock-bar__actions">

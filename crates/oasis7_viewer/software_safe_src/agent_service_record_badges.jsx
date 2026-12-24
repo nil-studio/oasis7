@@ -1,4 +1,5 @@
-import { For, Show } from "solid-js";
+import { For, Show, createEffect, createSignal } from "solid-js";
+import { MAX_CUSTOM_CALLSIGN_SCALARS, sanitizeCustomCallsign } from "./agent_service_record_model.js";
 
 const CALLSIGN_STYLE = {
   "max-width": "12rem",
@@ -45,5 +46,48 @@ export function AgentServiceRecordBadges(props) {
         </div>
       )}
     </Show>
+  );
+}
+
+export function AgentCallsignEditor(props) {
+  const zh = () => String(props.locale || "en").startsWith("zh");
+  const [draft, setDraft] = createSignal(String(props.currentCallsign || ""));
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal("");
+  createEffect(() => { void props.agentId; setDraft(String(props.currentCallsign || "")); });
+
+  const submit = async (rawValue) => {
+    const agentId = String(props.agentId || "").trim(), send = props.core?.sendAgencyControl;
+    if (!agentId || typeof send !== "function" || busy()) return;
+    const sanitized = sanitizeCustomCallsign(rawValue) || "";
+    setBusy(true); setError("");
+    try {
+      const res = await send(agentId, { operation: "set_agent_custom_callsign", custom_callsign: sanitized }, null, { awaitAck: true });
+      if (res && (res.ok === false || res.status === "error")) setError(String(res.error?.message || res.reason || "rejected"));
+      else setDraft(sanitized);
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div class="agent-callsign-editor" data-callsign-editor data-callsign-agent={props.agentId}>
+      <input
+        type="text"
+        maxLength={MAX_CUSTOM_CALLSIGN_SCALARS * 2}
+        data-callsign-input
+        value={draft()}
+        disabled={busy()}
+        aria-label={zh() ? "私人代号（仅本人可见）" : "Private callsign (owner only)"}
+        placeholder={zh() ? "私人代号（≤24字）" : "Private callsign (≤24)"}
+        onInput={(e) => setDraft(e.currentTarget.value)}
+        onKeyDown={(e) => { if (!e.isComposing && e.keyCode !== 229 && e.key === "Enter") { e.preventDefault(); submit(draft()); } }}
+      />
+      <button type="button" class="route-handoff-btn" data-callsign-save disabled={busy()} onClick={() => submit(draft())}>{zh() ? "保存" : "Save"}</button>
+      <button type="button" class="route-handoff-btn" data-callsign-clear disabled={busy()} onClick={() => submit("")}>{zh() ? "清除" : "Clear"}</button>
+      <Show when={error()}><span class="badge badge--warn" data-callsign-error role="alert">{error()}</span></Show>
+    </div>
   );
 }

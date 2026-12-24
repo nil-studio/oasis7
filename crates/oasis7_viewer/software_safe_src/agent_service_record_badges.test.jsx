@@ -1,6 +1,6 @@
-import { render } from "@solidjs/testing-library";
-import { describe, expect, it } from "vitest";
-import { AgentServiceRecordBadges } from "./agent_service_record_badges.jsx";
+import { fireEvent, render } from "@solidjs/testing-library";
+import { describe, expect, it, vi } from "vitest";
+import { AgentCallsignEditor, AgentServiceRecordBadges } from "./agent_service_record_badges.jsx";
 import {
   MAX_CUSTOM_CALLSIGN_SCALARS,
   resolveAgentServiceRecordView,
@@ -83,5 +83,35 @@ describe("AgentServiceRecordBadges and callsign isolation", () => {
     expect(sig.getAttribute("data-service-record-callsign-private")).toBe("0");
     expect(sig.textContent).toContain("Hauler a1");
     expect(container.textContent).toContain("First-Ingot Founder");
+  });
+
+  it("guards IME composition on Enter and dispatches set_agent_custom_callsign on save/clear", async () => {
+    const sendAgencyControl = vi.fn().mockResolvedValue({ ok: true, status: "ok" });
+    const mockCore = { sendAgencyControl };
+    const { container } = render(() => (
+      <AgentCallsignEditor core={mockCore} agentId="a1" currentCallsign="Alpha" locale="zh-CN" />
+    ));
+    const input = container.querySelector("[data-callsign-input]");
+    fireEvent.input(input, { target: { value: "铁卫\u0000一号" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(sendAgencyControl).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: "Enter", isComposing: false });
+    expect(sendAgencyControl).toHaveBeenCalledWith(
+      "a1",
+      { operation: "set_agent_custom_callsign", custom_callsign: "铁卫一号" },
+      null,
+      { awaitAck: true },
+    );
+
+    await Promise.resolve();
+    const clearBtn = container.querySelector("[data-callsign-clear]");
+    fireEvent.click(clearBtn);
+    expect(sendAgencyControl).toHaveBeenCalledWith(
+      "a1",
+      { operation: "set_agent_custom_callsign", custom_callsign: "" },
+      null,
+      { awaitAck: true },
+    );
   });
 });
