@@ -486,7 +486,7 @@ BFT gossip 使用与旧 PoS gossip 不同的消息变体。线上 envelope 外�
 
 #### 动态集合 NodeRuntime V2 工程入口
 
-Trace refs: O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46。动态集合使用独立的 `NodeRuntime::with_tendermint_v2` API、V2 wire/signing 域、QC 历史与 execution ledger；调用者提供固定 genesis 的 `BftSignerBindingV2`、带固定 trust 的 `RemoteBftSignerProviderV2` 和实际 execution hook。该入口直接运行 Node worker、gossip 与确定性提交；不是 `NodeConsensusMode` 状态字段或正式 profile 的选择器。V1/V2 不共用 ledger，也不从旧签名、旧 WAL 或旧证书推断新集合权限；混用、配置漂移或缺少材料均阻断，迁移不静默降级。 V2 journal 与 schedule 的 proposer priority 保留完整 checked i128 算术，线上使用规范十进制字符串；拒绝整数、正号、前导零、负零、空白、溢出及重复 key。该编码须通过实际 kind/body tagged command 的 canonical CBOR 往返验证，不能只验证裸 journal；V1 编码保持独立。
+Trace refs: O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46。**状态：已替代废弃过渡设计（`NodeRuntime::with_tendermint_v2` 与 `oasis7_protected_bft::protected_bft_v2` 已由 wire-3 `NodeRuntime::with_tendermint_v3*` 与 `protected_bft_v3` 全面承接并下线）**。早期动态集合过渡期曾使用独立的 V2 wire/signing 域、QC 历史与 execution ledger；调用者提供固定 genesis 的 `BftSignerBindingV2`、带固定 trust 的 `RemoteBftSignerProviderV2` 和实际 execution hook。该入口直接运行 Node worker、gossip 与确定性提交；不是 `NodeConsensusMode` 状态字段或正式 profile 的选择器。V1/V2 不共用 ledger，也不从旧签名、旧 WAL 或旧证书推断新集合权限；混用、配置漂移或缺少材料均阻断，迁移不静默降级。 V2 journal 与 schedule 的 proposer priority 保留完整 checked i128 算术，线上使用规范十进制字符串；拒绝整数、正号、前导零、负零、空白、溢出及重复 key。该编码须通过实际 kind/body tagged command 的 canonical CBOR 往返验证，不能只验证裸 journal；V1 编码保持独立。
 
 `NodeRuntimeExecutionDriver` 从原始 V2 QC 链独立重放真实 World，复核治理 parent、动作认证和实际候选 roots，按本节 h/h+1/h+2 合同应用集合。Node 在释放新集合签名前，恢复 provider 的受保护 journal 并对照实际 driver 持久记录完成安装确认；迟到安装与原请求重试沿用前述祖先及 pending 合同。`raw_bft_v2_commit_history_page` 返回原始证书，`bft_v2_status` 只投影进程状态；消费者仍须独立验证完整链及自己的信任起点。历史响应只查询已经验证的连续历史，不在每个轮询请求中重复验证整个证书前缀。
 

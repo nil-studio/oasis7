@@ -35,9 +35,6 @@ mod node_bft_exports;
 #[cfg(test)]
 mod node_bft_integration_tests;
 mod node_bft_runtime;
-mod node_bft_v2_runtime;
-#[cfg(all(test, unix))]
-mod node_bft_v2_test_provider;
 #[cfg(all(feature = "libp2p", not(target_arch = "wasm32")))]
 pub use node_bft_v3_peer_transport::NodeBftLibp2pPeerTransportV3;
 pub use node_bft_v3_peer_transport::{NodeBftPeerTransportV3, NodeBftReceivedPublicV3};
@@ -212,7 +209,6 @@ pub struct NodeRuntime {
     config: NodeConfig,
     memory_budget: oasis7_proto::memory_budget::MemoryBudget,
     bft_config: Option<NodeBftConfigV1>,
-    bft_v2_config: Option<node_bft_v2_runtime::SelectedNodeBftConfigV2>,
     bft_v3_config: Option<node_bft_v3_runtime::SelectedNodeBftConfigV3>,
     bft_v3_recovery_batches: Arc<Mutex<Vec<NodeCommittedActionBatch>>>,
     local_execution_bootstrap: Option<execution_hook::NodeExecutionBootstrap>,
@@ -220,8 +216,6 @@ pub struct NodeRuntime {
     replication_network: Option<NodeReplicationNetworkHandle>,
     replication_network_consensus_enabled: bool,
     gossip_endpoint: Option<Arc<GossipEndpoint>>,
-    #[cfg(test)]
-    gossip_socket_for_test: Option<std::net::UdpSocket>,
     feedback_store: Option<Arc<FeedbackStore>>,
     pending_feedback_announces: Arc<Mutex<Vec<FeedbackAnnounce>>>,
     execution_hook: Option<std::sync::Arc<std::sync::Mutex<Box<dyn NodeExecutionHook>>>>,

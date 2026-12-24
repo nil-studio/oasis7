@@ -268,7 +268,6 @@ impl NodeRuntime {
             config,
             memory_budget,
             bft_config: None,
-            bft_v2_config: None,
             bft_v3_config: None,
             bft_v3_recovery_batches: Arc::new(Mutex::new(Vec::new())),
             local_execution_bootstrap: None,
@@ -276,8 +275,6 @@ impl NodeRuntime {
             replication_network: None,
             replication_network_consensus_enabled: true,
             gossip_endpoint: None,
-            #[cfg(test)]
-            gossip_socket_for_test: None,
             feedback_store,
             pending_feedback_announces: Arc::new(Mutex::new(Vec::new())),
             execution_hook: None,
@@ -441,9 +438,7 @@ impl NodeRuntime {
             .pending_consensus_actions
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if (self.bft_config.is_some()
-            || self.bft_v2_config.is_some()
-            || self.bft_v3_config.is_some())
+        if (self.bft_config.is_some() || self.bft_v3_config.is_some())
             && bft_action_validation::reject_conflicting_queue_id(&pending, &action)?
         {
             return Ok(());

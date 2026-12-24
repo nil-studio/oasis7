@@ -27,7 +27,6 @@ pub use crate::execution_hook::{
     validate_replicated_execution_input_actions,
 };
 pub use crate::node_bft_runtime::{NodeBftConfigV1, NodeBftStatusV1};
-pub use crate::node_bft_v2_runtime::NodeBftStatusV2;
 pub use oasis7_bft_protocol::{
     BFT_MAX_ACTIONS_CBOR_BYTES_V1, BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1,
     BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1, BFT_MAX_IDENTITY_TEXT_BYTES_V1, BFT_PROTOCOL_VERSION_V1,
