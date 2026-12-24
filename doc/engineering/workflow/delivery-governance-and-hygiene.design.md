@@ -55,7 +55,7 @@
 <a id="pr-boundary-and-ring-gate"></a>
 ### 4.1 PR 切片、环跨度与控制面锁门禁
 
-1. **可见正文净化提取**：`extract_body_field` 状态机先完整剥离单行与跨行 `<!-- ... -->` HTML 注释块，再提取 `Slice-Type`、`Allowed-Crates`、`Merge-Hold` 与 `Trace-Refs`，防止模板内置示例注释被误识别或遮蔽真实字段。
+1. **可见正文净化提取与非机器人标题前缀一致性校验**：`extract_body_field` 状态机先完整剥离单行与跨行 `<!-- ... -->` HTML 注释块，再提取 `Slice-Type`、`Allowed-Crates`、`Merge-Hold` 与 `Trace-Refs`，防止模板内置示例注释被误识别或遮蔽真实字段；对豁免自动依赖更新机器人（`dependabot`/`renovate`）之外的 PR，强制要求标题携带合法 `[Slice: <Type>]` 标签，且在正文同时声明 `Slice-Type` 时严格校验二者一致（`#10876`）。
 2. **硬性暂停优先**：检测到 `Merge-Hold: active` 或 `do-not-merge` / `hold` / `implementation:paused` 标签时，在任何 `pr-boundary-override` 豁免判断之前直接返回失败，确保人工暂停令不可被标签绕过。
 3. **切片矩阵与环跨度计算**：
    - 按 `git diff --numstat BASE...HEAD`（剔除 `Cargo.lock`、`package-lock.json` 与静态大型测试夹具）累计有效增删行，对照 `pr-boundary-limits.sh` 阈值表判定；

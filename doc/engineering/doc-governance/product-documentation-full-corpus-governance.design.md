@@ -111,7 +111,7 @@ python3 scripts/product-doc-content-check.py --repo-root <canonical-worktree> --
 
 `--full-corpus` 与 `--base`、`--head`、`--worktree` 互斥，按 repository-relative path 排序。直接调用对适用事实错误返回非零，写作提示不单独改变成功退出；参数、身份、读取、依赖或执行错误必须失败。回归覆盖选择互斥、文件排序、事实/提示分离、正向声明、空树与诊断稳定性。
 
-聚合入口 `doc-governance-check.sh --full-corpus` 先按本次 `base..head` 执行增量范围检查，再对全仓产品文档、专业系统设计与非归档工程/专业 PRD 状态卡执行全语料事实阻断检查（仅显式单跑子检查器传入 `--warn-only` 时降级为盘点告警；写作提示继续保持 advisory），并串联全仓活跃文档 `check-doc-cargo-test-commands.py --full-corpus --strict` 与离线确定性 `check-governance-hygiene-three-tier-report.py --strict`。
+聚合入口 `doc-governance-check.sh --full-corpus` 先按本次 `base..head` 执行增量范围检查，再对全仓产品文档、专业系统设计与非归档工程/专业 PRD 状态卡执行全语料事实及核心承接/验证/结构裁剪版式阻断检查（含 `trace-mapping-format`、`trace-validation-format` 与 `invalid-structure-tailoring` 硬阻断；仅显式单跑子检查器传入 `--warn-only` 时降级为盘点告警，普通章节关键词提示继续保持 advisory），并串联全仓活跃文档 `check-doc-cargo-test-commands.py --full-corpus --strict` 与离线确定性 `check-governance-hygiene-three-tier-report.py --strict`。
 
 全仓存量事实错误清零后，CI `baseline` 默认运行 `doc-governance-check.sh --full-corpus`，同时强制保留本次事件的精确 `OASIS7_PRODUCT_DOC_BASE` / `OASIS7_PRODUCT_DOC_HEAD` 身份对（不用全语料扫描掩盖增量 base/head 校验失败）。
 
