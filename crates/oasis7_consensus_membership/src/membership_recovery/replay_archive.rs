@@ -441,14 +441,8 @@ impl MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillSchedule
         state: &MembershipRevocationDeadLetterReplayRollbackGovernanceRecoveryDrillScheduleState,
     ) -> Result<(), WorldError> {
         let path = self.state_path(world_id, node_id)?;
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
-        }
         let bytes = serde_json::to_vec_pretty(state)?;
-        fs::write(path, bytes)?;
-        Ok(())
+        crate::util::write_bytes_atomic(&path, &bytes)
     }
 }
 

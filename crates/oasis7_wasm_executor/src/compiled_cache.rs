@@ -5,14 +5,51 @@ use oasis7_wasm_abi::{
     BoundedLruCache, ModuleCallErrorCode, ModuleCallFailure, ModuleCallRequest, ModuleLimits,
 };
 use sha2::{Digest, Sha256};
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 const COMPILED_CACHE_MAGIC: &[u8; 8] = b"O7CWASM1";
 const COMPILED_CACHE_VERSION: u32 = 1;
+static COMPILED_CACHE_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn unique_compiled_cache_temp_path(path: &Path) -> PathBuf {
+    let seq = COMPILED_CACHE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("module.cwasm");
+    path.with_file_name(format!(".{file_name}.tmp-{}-{seq}", std::process::id()))
+}
+
+fn write_compiled_cache_atomic(path: &Path, parent: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let temp_path = unique_compiled_cache_temp_path(path);
+    let write_res = (|| -> std::io::Result<()> {
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&temp_path)?;
+        file.write_all(bytes)?;
+        file.sync_all()
+    })();
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&temp_path);
+        return Err(err);
+    }
+    if let Err(err) = fs::rename(&temp_path, path) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(err);
+    }
+    #[cfg(unix)]
+    if let Ok(dir) = fs::File::open(parent) {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
 
 pub(crate) struct CompileModuleOutcome {
     pub(crate) module: Arc<wasmtime::Module>,
@@ -153,14 +190,7 @@ impl WasmExecutor {
             Err(_) => return,
         };
         let wrapped = wrap_compiled_cache_artifact(&serialized);
-        let temp_path = path.with_extension("tmp");
-        if fs::write(&temp_path, wrapped).is_err() {
-            let _ = fs::remove_file(&temp_path);
-            return;
-        }
-        if fs::rename(&temp_path, &path).is_err() {
-            let _ = fs::remove_file(&temp_path);
-        }
+        let _ = write_compiled_cache_atomic(&path, parent, &wrapped);
     }
 
     #[cfg(test)]
@@ -316,7 +346,11 @@ impl CompiledModuleCache {
 
 #[cfg(test)]
 mod compiled_cache_bounds_tests {
-    use super::{COMPILED_CACHE_MAGIC, COMPILED_CACHE_VERSION, unwrap_compiled_cache_artifact};
+    use super::{
+        COMPILED_CACHE_MAGIC, COMPILED_CACHE_VERSION, unique_compiled_cache_temp_path,
+        unwrap_compiled_cache_artifact, write_compiled_cache_atomic,
+    };
+    use std::fs;
 
     #[test]
     fn unwrap_compiled_cache_artifact_rejects_usize_max_payload_len_without_overflow() {
@@ -326,5 +360,30 @@ mod compiled_cache_bounds_tests {
         header.extend_from_slice(&(usize::MAX as u64).to_le_bytes());
         header.extend_from_slice(&[0u8; 32]);
         assert!(unwrap_compiled_cache_artifact(&header).is_none());
+    }
+
+    #[test]
+    fn unique_compiled_cache_temp_path_and_atomic_write_avoid_static_tmp_race() {
+        let dir = std::env::temp_dir().join(format!(
+            "oasis7-compiled-cache-atomic-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let target = dir.join("hash.cwasm");
+        assert_ne!(
+            unique_compiled_cache_temp_path(&target),
+            unique_compiled_cache_temp_path(&target)
+        );
+        write_compiled_cache_atomic(&target, &dir, b"artifact-a").expect("write a");
+        write_compiled_cache_atomic(&target, &dir, b"artifact-b").expect("write b");
+        assert_eq!(fs::read(&target).expect("read target"), b"artifact-b");
+        let leftover: Vec<_> = fs::read_dir(&dir)
+            .expect("list dir")
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(leftover.is_empty());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

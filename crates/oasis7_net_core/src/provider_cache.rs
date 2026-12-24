@@ -1,5 +1,13 @@
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+const DEFAULT_MAX_LOCAL_CONTENT_ENTRIES: usize = 4_096;
+
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 use super::distributed_dht::{DistributedDht, ProviderRecord};
 use super::distributed_index_store::DistributedIndexStore;
@@ -29,6 +37,7 @@ pub struct ProviderCache {
     store: Arc<dyn DistributedIndexStore + Send + Sync>,
     provider_id: String,
     config: ProviderCacheConfig,
+    max_local_content_entries: usize,
     local_content: Arc<Mutex<BTreeMap<(String, String), i64>>>,
     last_republish_ms: Arc<Mutex<i64>>,
 }
@@ -45,9 +54,30 @@ impl ProviderCache {
             store,
             provider_id: provider_id.into(),
             config,
+            max_local_content_entries: DEFAULT_MAX_LOCAL_CONTENT_ENTRIES,
             local_content: Arc::new(Mutex::new(BTreeMap::new())),
             last_republish_ms: Arc::new(Mutex::new(0)),
         }
+    }
+
+    pub fn with_max_local_content_entries(mut self, max_entries: usize) -> Self {
+        self.max_local_content_entries = max_entries.max(1);
+        self
+    }
+
+    fn insert_bounded_local_content(&self, world_id: String, content_hash: String, now_ms: i64) {
+        let mut local = lock_unpoisoned(&self.local_content);
+        let key = (world_id, content_hash);
+        if !local.contains_key(&key)
+            && local.len() >= self.max_local_content_entries
+            && let Some(oldest_key) = local
+                .iter()
+                .min_by_key(|(_, seen_ms)| **seen_ms)
+                .map(|(entry_key, _)| entry_key.clone())
+        {
+            local.remove(&oldest_key);
+        }
+        local.insert(key, now_ms);
     }
 
     pub fn register_local_content(
@@ -78,8 +108,7 @@ impl ProviderCache {
         self.dht
             .publish_provider(world_id, content_hash, &self.provider_id)?;
         self.store.put_provider(world_id, content_hash, record)?;
-        let mut local = self.local_content.lock().expect("lock local content");
-        local.insert((world_id.to_string(), content_hash.to_string()), now_ms);
+        self.insert_bounded_local_content(world_id.to_string(), content_hash.to_string(), now_ms);
         Ok(())
     }
 
@@ -114,7 +143,7 @@ impl ProviderCache {
 
     pub fn republish_local_at(&self, now_ms: i64) -> Result<usize, WorldError> {
         if self.config.republish_interval_ms > 0 {
-            let last = self.last_republish_ms.lock().expect("lock republish");
+            let last = lock_unpoisoned(&self.last_republish_ms);
             if now_ms >= *last
                 && now_ms
                     .checked_sub(*last)
@@ -125,7 +154,7 @@ impl ProviderCache {
         }
 
         let items: Vec<(String, String)> = {
-            let local = self.local_content.lock().expect("lock local content");
+            let local = lock_unpoisoned(&self.local_content);
             local
                 .keys()
                 .map(|(world_id, content_hash)| (world_id.clone(), content_hash.clone()))
@@ -147,13 +176,12 @@ impl ProviderCache {
                 p50_read_latency_ms: None,
             };
             self.store.put_provider(&world_id, &content_hash, record)?;
-            let mut local = self.local_content.lock().expect("lock local content");
-            local.insert((world_id, content_hash), now_ms);
+            self.insert_bounded_local_content(world_id, content_hash, now_ms);
             republished = republished.saturating_add(1);
         }
 
         if self.config.republish_interval_ms > 0 {
-            let mut last = self.last_republish_ms.lock().expect("lock republish");
+            let mut last = lock_unpoisoned(&self.last_republish_ms);
             *last = now_ms;
         }
 
@@ -475,5 +503,51 @@ mod tests {
             .get_providers("w1", "hash-cap")
             .expect("stored providers");
         assert_eq!(stored.len(), 2);
+    }
+
+    #[test]
+    fn provider_cache_evicts_oldest_local_content_and_recovers_from_poisoned_locks() {
+        let config = ProviderCacheConfig {
+            provider_ttl_ms: 1_000,
+            republish_interval_ms: 10,
+            max_providers_per_content: 4,
+        };
+        let dht = Arc::new(InMemoryDht::new());
+        let store = Arc::new(InMemoryIndexStore::new());
+        let cache =
+            ProviderCache::new(dht, store, "node-1", config).with_max_local_content_entries(2);
+
+        cache
+            .register_local_content_at("w1", "oldest", 100)
+            .expect("register oldest");
+        cache
+            .register_local_content_at("w1", "middle", 200)
+            .expect("register middle");
+        cache
+            .register_local_content_at("w1", "newest", 300)
+            .expect("register newest");
+
+        {
+            let local = lock_unpoisoned(&cache.local_content);
+            assert_eq!(local.len(), 2);
+            assert!(!local.contains_key(&("w1".to_string(), "oldest".to_string())));
+            assert!(local.contains_key(&("w1".to_string(), "middle".to_string())));
+            assert!(local.contains_key(&("w1".to_string(), "newest".to_string())));
+        }
+
+        let poisoned_cache = cache.clone();
+        let _ = std::thread::spawn(move || {
+            let _g1 = poisoned_cache.local_content.lock().unwrap();
+            let _g2 = poisoned_cache.last_republish_ms.lock().unwrap();
+            panic!("simulate lock holder panic");
+        })
+        .join();
+
+        assert_eq!(
+            cache
+                .republish_local_at(400)
+                .expect("recover poisoned locks"),
+            2
+        );
     }
 }

@@ -240,12 +240,18 @@ pub(crate) fn write_jsonl_lines(path: &Path, lines: &[String]) -> Result<(), Wor
         }
         return Ok(());
     }
-    let tmp_path = write_jsonl_temp_file(path, lines)?;
-    if let Err(err) = fs::rename(&tmp_path, path) {
-        cleanup_temp_file(Some(tmp_path.as_path()));
-        return Err(err.into());
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
     }
-    Ok(())
+    oasis7_cas::write_file_atomic(path, |file| {
+        for line in lines {
+            file.write_all(line.as_bytes())?;
+            file.write_all(b"\n")?;
+        }
+        Ok(())
+    })
 }
 
 fn write_jsonl_temp_file(path: &Path, lines: &[String]) -> Result<PathBuf, WorldError> {
