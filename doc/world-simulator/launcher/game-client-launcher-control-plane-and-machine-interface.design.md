@@ -128,7 +128,7 @@ Web Launcher 的节点启动使用显式 `--chain-world-id` 或 JSON `chain_worl
 | <a id="launcher-l7-design"></a>L7 健康语义 | mock HTTP 200 healthy/ok=false/degraded/缺字段/错类型，加网络/JSON 失败；断言退出码、未启动和成功产物未生成 | 不需要真实模型；preflight pass 不等于玩法 pass |
 | <a id="launcher-l8-design"></a>L8 metadata | 受控 stack/browser fixture 覆盖默认、绝对/相对/含空格/重复参数与非 headed 直接 exec，核父子实际读写路径 | 不需要真实 provider 或公开发布 |
 
-实际测试文件优先复用现行 `oasis7_launcher_backend` 测试套件（`crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/tests.rs`、`crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/oasis7_web_launcher_tests.rs`、`crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/oasis7_game_launcher_tests.rs`、`crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/viewer_static_dir_tests.rs`；旧 `oasis7_client_launcher` 已在 `#7326/#7419` 退役下线）及相关 launcher/producer shell tests；新增回归绑定实际代码，不在本文虚构函数或通过结果。可见状态变化按 S6 验证，原控制权限和 runtime/session 专业合同保持不变。
+实际测试文件优先复用现行 `oasis7_launcher_backend` 测试套件（`crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/oasis7_game_launcher_tests.rs`、`crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/viewer_static_dir_tests.rs`；旧 `oasis7_client_launcher` 已在 `#7326/#7419` 退役，旧 `oasis7_web_launcher` 及其 GUI-agent/proxy 测试套件随 `#10571` 退役下线并归档于历史提交追溯）及相关 launcher/producer shell tests；新增回归绑定实际代码，不在本文虚构函数或通过结果。可见状态变化按 S6 验证，原控制权限和 runtime/session 专业合同保持不变。
 
 ## 里程碑
 
@@ -179,7 +179,7 @@ Web Launcher 的节点启动使用显式 `--chain-world-id` 或 JSON `chain_worl
 | [REQ-ENTRY-LAUNCH-001][r1] | [声明查询映射设计][r26] | query 只承接已声明查询不可用/chain_disabled 的准确错误和当前状态，不以 operator 查询可达宣称世界可用；专业来源：[声明查询映射][r9] | [oasis7_web_launcher_tests.rs][r2] 与 [测试手册][r3]；按表首 M-QUERY 矩阵核对查询不可用呈现 | 同 [EV][r14] | 同 [UNP][r14] |
 
 [r1]: ../../product/player-entry-distribution/local-launch-session-continuity-and-recovery.prd.md#req-entry-launch-001
-[r2]: ../../../crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/oasis7_web_launcher_tests.rs
+[r2]: ../../../crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/oasis7_game_launcher_tests.rs
 [r3]: ../../../testing-manual.md
 [r4]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-l1
 [r5]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-l3
@@ -190,7 +190,7 @@ Web Launcher 的节点启动使用显式 `--chain-world-id` 或 JSON `chain_worl
 [r10]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-l2
 [r11]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-l4
 [r12]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-l7
-[r13]: ../../../crates/oasis7_launcher_backend/src/bin/oasis7_web_launcher/control_plane/tests.rs
+[r13]: ../../../crates/oasis7_launcher_backend/src/bin/oasis7_game_launcher/oasis7_game_launcher_tests.rs
 [r14]: #l-v
 [r15]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-static-api
 [r16]: game-client-launcher-control-plane-and-machine-interface.prd.md#launcher-capability

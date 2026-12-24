@@ -1,15 +1,5 @@
-#[cfg(test)]
-use super::support::resolve_launcher_bin_from_config;
 use super::support::resolve_viewer_static_dir_for_launcher;
 use super::*;
-
-#[cfg(test)]
-pub(in super::super) fn build_launcher_args(
-    config: &LauncherConfig,
-) -> Result<Vec<String>, String> {
-    let launcher_bin = resolve_launcher_bin_from_config(config, config.launcher_bin.as_str());
-    build_launcher_args_with_launcher_bin(config, launcher_bin.as_str())
-}
 
 pub(in super::super) fn build_launcher_args_with_launcher_bin(
     config: &LauncherConfig,

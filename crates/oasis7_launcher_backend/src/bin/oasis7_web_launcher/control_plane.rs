@@ -3,69 +3,39 @@ use super::*;
 use oasis7_client_api::network_tier_manifest::LoadedNetworkTierManifest;
 use oasis7_proto::storage_profile::StorageProfile;
 use std::io::{BufRead, BufReader, Read};
-use std::net::{TcpListener, TcpStream, ToSocketAddrs};
+use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const CHAIN_TRANSFER_SUBMIT_PATH: &str = "/v1/chain/transfer/submit";
-const CHAIN_FEEDBACK_SUBMIT_PATH: &str = "/v1/chain/feedback/submit";
-const CHAIN_TRANSFER_PROXY_TIMEOUT_MS: u64 = 1_500;
 const CHAIN_RECOVERY_MODE_FRESH_NODE_ID: &str = "fresh_node_id";
 const CHAIN_RECOVERY_PORT_SCAN_LIMIT: u16 = 32;
 const DEFAULT_CHAIN_STATUS_BIND_PORT: u16 = 5121;
 const GAME_STATIC_DIR_ENV: &str = "OASIS7_GAME_STATIC_DIR";
 
-#[path = "control_plane_chain_requests.rs"]
-mod chain_requests;
 #[path = "control_plane/chain_status_probe.rs"]
 mod chain_status_probe;
 #[path = "control_plane/provider_config.rs"]
 mod provider_config;
 #[path = "control_plane/support.rs"]
 mod support;
-#[cfg(test)]
-#[path = "control_plane/tests.rs"]
-mod tests;
-use self::chain_requests::{submit_chain_feedback_remote, submit_chain_transfer_remote};
 pub(super) use self::chain_status_probe::{ChainIdentitySnapshot, query_chain_status_endpoint};
-#[cfg(test)]
-pub(super) use self::provider_config::build_launcher_args;
 pub(super) use self::provider_config::build_launcher_args_with_launcher_bin;
 use self::provider_config::*;
-#[cfg(test)]
-use self::support::resolve_viewer_static_env_override;
 use self::support::{
-    chain_execution_world_dir, encoded_query_pair, resolve_chain_runtime_bin_from_config,
-    resolve_chain_world_id, resolve_launcher_bin_from_config, resolve_runtime_host,
-    resolve_viewer_static_dir_for_launcher, spawn_child_process, stop_child_process,
+    chain_execution_world_dir, encoded_query_pair, host_for_url,
+    resolve_chain_runtime_bin_from_config, resolve_chain_world_id,
+    resolve_launcher_bin_from_config, resolve_runtime_host, resolve_viewer_static_dir_for_launcher,
+    spawn_child_process, stop_child_process,
 };
-
-pub(super) fn host_for_url(host: &str) -> String {
-    support::host_for_url(host)
-}
 
 pub(super) fn parse_config_request(body: &[u8], action: &str) -> Result<LauncherConfig, String> {
     let mut config: LauncherConfig = serde_json::from_slice(body)
         .map_err(|err| format!("parse {action} request JSON failed: {err}"))?;
     normalize_chain_network_tier_config(&mut config)?;
     Ok(config)
-}
-
-pub(super) fn parse_chain_transfer_request(
-    body: &[u8],
-) -> Result<ChainTransferSubmitRequest, String> {
-    serde_json::from_slice(body)
-        .map_err(|err| format!("parse chain transfer request JSON failed: {err}"))
-}
-
-pub(super) fn parse_chain_feedback_request(
-    body: &[u8],
-) -> Result<ChainFeedbackSubmitRequest, String> {
-    serde_json::from_slice(body)
-        .map_err(|err| format!("parse chain feedback request JSON failed: {err}"))
 }
 
 fn local_chain_runtime_is_blocked(config: &LauncherConfig) -> bool {
@@ -82,102 +52,6 @@ fn local_chain_runtime_blocked_error(config: &LauncherConfig) -> String {
             "deployment_mode={} is invalid; local chain runtime remains disabled and public join stays on the guest/player session lane while node onboarding remains operator-managed",
             config.deployment_mode.trim()
         ),
-    }
-}
-
-pub(super) fn submit_chain_transfer(
-    state: &mut ServiceState,
-    request: &ChainTransferSubmitRequest,
-) -> ChainTransferSubmitResponse {
-    if !state.config.chain_enabled {
-        let response =
-            ChainTransferSubmitResponse::error("chain_disabled", "chain runtime is disabled");
-        state.append_log("chain transfer submit rejected: chain runtime is disabled");
-        state.mark_updated();
-        return response;
-    }
-    if matches!(
-        deployment_mode_from_config(&state.config),
-        DeploymentMode::HostedPublicJoin
-    ) {
-        let response = ChainTransferSubmitResponse::error(
-            "strong_auth_required",
-            "hosted public join blocks main token transfer until the dedicated strong-auth lane lands; legacy viewer signer bootstrap is preview-only",
-        );
-        state.append_log(
-            "chain transfer submit rejected: hosted_public_join requires strong_auth/private plane",
-        );
-        state.mark_updated();
-        return response;
-    }
-
-    let chain_status_bind = state.config.chain_status_bind.clone();
-    match submit_chain_transfer_remote(chain_status_bind.as_str(), request) {
-        Ok(response) => {
-            if response.ok {
-                let action_id = response
-                    .action_id
-                    .map(|value| value.to_string())
-                    .unwrap_or_else(|| "n/a".to_string());
-                state.append_log(format!(
-                    "chain transfer submitted via control plane (action_id={action_id})"
-                ));
-            } else {
-                let error_code = response
-                    .error_code
-                    .as_deref()
-                    .map(|code| format!(" ({code})"))
-                    .unwrap_or_default();
-                let error_text = response.error.as_deref().unwrap_or("unknown error");
-                state.append_log(format!(
-                    "chain transfer rejected by runtime{error_code}: {error_text}"
-                ));
-            }
-            state.mark_updated();
-            response
-        }
-        Err(err) => {
-            let response = ChainTransferSubmitResponse::error("proxy_error", err.clone());
-            state.append_log(format!("chain transfer proxy failed: {err}"));
-            state.mark_updated();
-            response
-        }
-    }
-}
-
-pub(super) fn submit_chain_feedback(
-    state: &mut ServiceState,
-    request: &ChainFeedbackSubmitRequest,
-) -> ChainFeedbackSubmitResponse {
-    if !state.config.chain_enabled {
-        let response = ChainFeedbackSubmitResponse::error("chain runtime is disabled");
-        state.append_log("chain feedback submit rejected: chain runtime is disabled");
-        state.mark_updated();
-        return response;
-    }
-
-    let chain_status_bind = state.config.chain_status_bind.clone();
-    match submit_chain_feedback_remote(chain_status_bind.as_str(), request) {
-        Ok(response) => {
-            if response.ok {
-                let feedback_id = response.feedback_id.as_deref().unwrap_or("n/a");
-                let event_id = response.event_id.as_deref().unwrap_or("n/a");
-                state.append_log(format!(
-                    "chain feedback submitted via control plane (feedback_id={feedback_id}, event_id={event_id})"
-                ));
-            } else {
-                let error_text = response.error.as_deref().unwrap_or("unknown error");
-                state.append_log(format!("chain feedback rejected by runtime: {error_text}"));
-            }
-            state.mark_updated();
-            response
-        }
-        Err(err) => {
-            let response = ChainFeedbackSubmitResponse::error(err.clone());
-            state.append_log(format!("chain feedback proxy failed: {err}"));
-            state.mark_updated();
-            response
-        }
     }
 }
 
@@ -754,12 +628,6 @@ pub(super) fn build_game_url(config: &LauncherConfig, request_host: Option<&str>
     )
 }
 
-#[cfg(test)]
-pub(super) fn validate_game_config(config: &LauncherConfig) -> Vec<String> {
-    let launcher_bin = resolve_launcher_bin_from_config(config, config.launcher_bin.as_str());
-    validate_game_config_with_launcher_bin(config, launcher_bin.as_str())
-}
-
 pub(super) fn validate_game_config_with_launcher_bin(
     config: &LauncherConfig,
     launcher_bin: &str,
@@ -1101,10 +969,6 @@ fn effective_chain_runtime_role(config: &LauncherConfig) -> Result<String, Strin
     }
     Ok(role)
 }
-
-#[cfg(test)]
-#[path = "control_plane/observer_registry_launcher_tests.rs"]
-mod observer_registry_launcher_tests;
 
 pub(super) fn finalize_chain_start_outcome(
     state: &ServiceState,
